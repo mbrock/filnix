@@ -6,13 +6,17 @@ import tempfile
 from pathlib import Path
 
 
-root, manifest, out = map(Path, sys.argv[1:])
+root, manifest, out = map(Path, sys.argv[1:4])
+program = sys.argv[4] if len(sys.argv) > 4 else 'hello'
 tools = (root / 'bin/as').resolve().parent
-exe = root / 'bin/hello'
-objects = [f.split('-', 1)[1].removesuffix('.terms') for f in manifest.read_text().splitlines()]
+exe = root / 'bin' / program
 sections = {(obj, sec): (int(base, 16), int(size, 16)) for sec, base, size, obj in re.findall(
-    r'^ (\.\S+) +(0x\w+) +(0x\w+) (?:src/|lib/libhello\.a\()(\S+?\.o)\)?$',
-    (root / 'hello.map').read_text(), re.M)}
+    r'^ (\.\S+) +(0x\w+) +(0x\w+) (?:src/|obj/|lib/libhello\.a\()(\S+?\.o)\)?$',
+    (root / (program + '.map')).read_text(), re.M)}
+if len(sys.argv) > 4:
+    terms = {p.name.split('-', 1)[1].removesuffix('.terms'): p.name for p in (root / 'terms').glob('*.terms')}
+    manifest.write_text(''.join(terms[obj] + '\n' for obj, sec in sections if sec == '.text'))
+objects = [f.split('-', 1)[1].removesuffix('.terms') for f in manifest.read_text().splitlines()]
 
 
 def run(tool, *args):
@@ -136,6 +140,20 @@ def observe(f):
             raise ValueError(f'{f}:{p}: invalid return address')
     return [(offsets[p], inverse.setdefault(offsets[p], p)) for p in range(len(lines))], calls, encodings, labels
 
+
+if len(sys.argv) > 4:
+    from ranges import ranges
+    with (out / 'layout.tsv').open('w') as layout, (out / 'calls').open('w') as dest:
+        for i, f in enumerate(objects):
+            rows, calls, _, _ = observe(f)
+            for p, (x, q) in enumerate(rows):
+                print(f, p, x, q, sep='\t', file=layout)
+            for p, s, x in calls:
+                print(i, p, s, x, file=dest)
+    with (out / 'pairs').open('w') as dest:
+        for pair in ranges(root, manifest, out / 'layout.tsv'):
+            print(*pair, file=dest)
+    sys.exit(0)
 
 names, observations, placed, targets = [], [], set(), set()
 providers = {}

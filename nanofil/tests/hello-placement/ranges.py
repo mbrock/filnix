@@ -9,8 +9,8 @@ from pathlib import Path
 def ranges(root, objects, layout):
     # The manifest that generates HelloOffsets.units also decides who wins a tie.
     names = [f.split('-', 1)[1].removesuffix('.terms') for f in objects.read_text().splitlines()]
-    if len(names) != 38 or len(set(names)) != len(names):
-        raise ValueError('expected 38 different Hello objects')
+    if not names or len(set(names)) != len(names):
+        raise ValueError('expected distinct input objects')
     tables = {name: [] for name in names}
     with layout.open() as source:
         for name, pc, x, q in csv.reader(source, delimiter='\t'):
@@ -70,6 +70,8 @@ def ranges(root, objects, layout):
 
 if __name__ == '__main__':
     root, objects, layout = map(Path, sys.argv[1:])
+    if len(objects.read_text().splitlines()) != 38:
+        raise ValueError('expected 38 Hello objects')
     rows = ranges(root, objects, layout)
     print('(** The linker shares these thunk bodies. Do not edit. *)')
     print('From Stdlib Require Import List String. Import ListNotations. Local Open Scope string_scope.')

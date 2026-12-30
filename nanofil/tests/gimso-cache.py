@@ -89,34 +89,36 @@ after("variadic_thunk", take("variadic_thunk_fast") +
       "let variadic_thunk = coverage_once variadic_thunk_fast")
 
 # label_pc returns the line after the first matching symbolic label.
-target = "target1" if "let seek target1 = function" in source else "target0"
+target, = re.findall(r'^let seek (target\d+) = function', source, re.M)
+code, = re.findall(r'^let rec label_pc (code\d*) target\d+ =', source, re.M)
+index, = re.findall(r'^let head outputs (index\d+) f pl rc =', source, re.M)
 require(f"""let seek {target} = function
 | Label s ->
   (match s with
    | LInt _ -> Some {target}
    | LSym name0 -> if (=) name0 {target} then None else Some {target})
 | _ -> Some {target}""")
-replace(f"""let rec label_pc code {target} =
-  match code with
+replace(f"""let rec label_pc {code} {target} =
+  match {code} with
   | [] -> None
   | l :: rest ->
     (match seek {target} l with
      | Some _ ->
        option_map (fun x -> Stdlib.Int.succ x) (label_pc rest {target})
      | None -> Some (Stdlib.Int.succ 0))""", """
-let labels = coverage_once (fun code ->
+let coverage_labels = coverage_once (fun code ->
   let table = Hashtbl.create 512 in
   List.iteri (fun i -> function
     | Label (LSym n) when not (Hashtbl.mem table n) -> Hashtbl.add table n (i+1)
     | _ -> ()) code;
   table)
-let label_pc code name = Hashtbl.find_opt (labels code) name""")
+let label_pc code name = Hashtbl.find_opt (coverage_labels code) name""")
 
 # start needs prefix lengths, not copies of all preceding lines. Keep the
 # extracted rules for entry shims, block labels and within-block offsets.
 for expression in ("concat (concat outputs)",
-                   "app (output_lines (firstn index0 outputs)) (allocated_head f pl rc)",
-                   "app (head outputs index0 f pl rc)\n    (preceding_blocks rc n0 (allocated_blocks pl))",
+                   f"app (output_lines (firstn {index} outputs)) (allocated_head f pl rc)",
+                   f"app (head outputs {index} f pl rc)\n    (preceding_blocks rc n0 (allocated_blocks pl))",
                    "app (emitted_block rc eb rest) (preceding_blocks rc k rest)"):
     require(expression)
 after("before_block", """
@@ -151,9 +153,10 @@ for tail in ("(symbol_lines (entry_plan f p) r.rc_cx)",
             f"(offsets outputs).(i) + List.length {tail}")
 
 # Like firstn, stop at the end even for a shorter output list.
-replace("List.length (head os x.index x.fn x.lowered x.context)",
+context, = re.findall(r'head os x.index x.fn x.lowered x.(context\d*)\)', source)
+replace(f"List.length (head os x.index x.fn x.lowered x.{context})",
         "(let a = offsets os in a.(min x.index (Array.length a - 1)) + "
-        "List.length (allocated_head x.fn x.lowered x.context))")
+        f"List.length (allocated_head x.fn x.lowered x.{context}))")
 after("quiet", """
 let lines_by_pc = coverage_once (fun os -> Array.of_list (output_lines os))
 let slice os pc size =
@@ -161,4 +164,31 @@ let slice os pc size =
   if pc >= Array.length a then []
   else Array.to_list (Array.sub a pc (min size (Array.length a - pc)))""")
 replace("firstn size1 (skipn pc (output_lines os))", "slice os pc size1")
+if 'let build_image =' in source:
+    # Every address lookup visits the same immutable line tables. Share
+    # their indices across the files of this one image, never across runs.
+    after('index0', '''
+let index0 =
+  let tables = ref [] in fun xs p ->
+    match List.find_opt (fun (ys,q,_) -> xs == ys && p == q) !tables with
+    | Some (_,_,t) -> t
+    | None -> let t = index0 xs p in tables := (xs,p,t)::!tables; t''')
+    after('all', 'let all = twice all')
+    after('visible0', 'let visible0 = coverage_once visible0')
+    # Resolution asks each object about every weak name. Only these three
+    # directives need an index. Their sole operand is a symbolic string.
+    require('let has ls l =\n  if in_dec line_dec l ls then true else false')
+    after('has', '''
+let has =
+  let indexed = function
+    | Dir (DWeak (LSym _) | DHidden (LSym _) | DGlobl (LSym _)) -> true
+    | _ -> false in
+  let tables = ref [] in fun ls l ->
+    if not (indexed l) then has ls l else
+    let table = match List.find_opt (fun (xs,_) -> xs == ls) !tables with
+    | Some (_,t) -> t
+    | None -> let t = Hashtbl.create 128 in
+      List.iter (fun d -> if indexed d then Hashtbl.replace t d ()) ls;
+      tables := (ls,t)::!tables; t in
+    Hashtbl.mem table l''')
 print(source)

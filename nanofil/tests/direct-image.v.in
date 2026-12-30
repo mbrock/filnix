@@ -1,0 +1,49 @@
+From Nanofil Require Import Syntax Semantics.
+From Backend Require ImageBuild ImageEnvironment ImageLines ImageViews Ownership Placement Resolution
+  DirectManifest DirectSafety DirectInventory DirectEntry DirectNarrow DirectCheck DirectFrame
+  DirectSelect SelectInvoke SelectScope SelectFamilies SelectDriver ImageLocalBindings SelectRuntime
+  LibraryChoice LibrarySafety DirectGetter SelectEval.
+
+(* Keep the image decisions and the individual tests that diagnose
+   a refusal in the same extraction. The OCaml driver checks their agreement. *)
+Definition build_image := ImageBuild.check.
+Definition resolve_image := Resolution.check.
+Definition place_image := Placement.check.
+Definition manifest_image := @DirectManifest.check.
+Definition provided_image := @DirectManifest.providers_ok.
+Definition library_image := @LibrarySafety.checked.
+Definition library_file := @LibrarySafety.accepts.
+Definition library_route := @LibraryChoice.check.
+Definition provided_op := @DirectManifest.provided.
+Definition image_lookup := Ownership.locate.
+Definition select_image := @DirectSafety.checked.
+Definition inventory_image := @DirectSafety.inventory.
+Definition narrow_image := @DirectNarrow.checked.
+Definition manifest_op := @DirectManifest.test.
+Definition inventory_item := DirectInventory.item_ok.
+Definition narrow_item := DirectNarrow.test.
+Definition narrow_file := DirectNarrow.check.
+Definition entry_file := @DirectEntry.check.
+Definition entry_item := DirectEntry.target.
+Definition select_file := @DirectSafety.accepts.
+Definition direct_route := @DirectCheck.route.
+Definition getter_provide := @DirectGetter.library.
+Definition direct_site := DirectSelect.selected.
+Definition mixed_site := DirectSelect.mixed.
+Definition mixed_scope := SelectInvoke.no_local_objects.
+Definition family_site := SelectFamilies.family_with true false.
+Definition is_flat md := DirectFrame.flat md (fun _ => true).
+Definition view := ImageEnvironment.view_of.
+Set Extraction Output Directory "extraction".
+Extraction "nanofil_backend.ml" decode_module Asm.rev_lines_parts module_code_allocated Amd64Compiled.force_pieces
+  build_image resolve_image place_image manifest_image select_image inventory_image narrow_image
+  provided_image library_image library_file library_route provided_op image_lookup DirectManifest.scan_by
+  manifest_op inventory_item narrow_item narrow_file entry_file entry_item select_file direct_route direct_site mixed_site mixed_scope
+  family_site getter_provide is_flat view ImageBuild.files ImageBuild.inert ImageBuild.check_file ImageBuild.replay
+  ImageBuild.local ImageLines.checked ImageEnvironment.item_ok ImageEnvironment.cache_at ImageEnvironment.imports
+  ImageEnvironment.fits ImageEnvironment.rows Ownership.enumerate Ownership.number Ownership.all Ownership.classified
+  Ownership.selected Placement.pair_ok Resolution.resolve Resolution.test Resolution.keys DirectManifest.scan
+  DirectManifest.image SelectDriver.items_of SelectEval.has_home_fast SelectEval.homes SelectEval.present_fast
+  SelectEval.checked_since_fast SelectEval.variadic_thunk_fast
+  SelectScope.includes SelectScope.closed_calls SelectFamilies.fam_outside ImageViews.at_file SelectRuntime.arena_world
+  name_text find_direct find_alias is_free_name EmitData.linkage_flags EmitData.has_readonly.
