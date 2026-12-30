@@ -10,6 +10,7 @@ From Backend Require Import Asm Plan Layout EmitObject Regs Amd64Word Amd64Memor
   SelectFragment SelectMoves SelectReturn SelectCall SelectThunkExit SelectInline SelectRelease
   SelectAdapterFrame SelectAdapterExit SelectAdapterResume SelectThunkRead SelectStack SelectDriver.
 From Backend Require SelectRuntime SelectResult SelectTrace.
+From Backend Require Import SelectRouting SelectInv.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope list_scope.
@@ -18,14 +19,14 @@ Local Open Scope Z_scope.
 Section Back.
 Context {OutsideStep : OpenIR.effect} {result : FileCall.exit_contract}
   (w : SelectRuntime.world) (md : Syntax.module) (os : list (list (list line)))
-  {rt : Amd64Flow.linkage} (a : addresses rt (output_lines os)) (hs : nat -> nat -> havoc)
+  {rt : Amd64Flow.linkage} (a : addresses rt (output_lines os)) (route : routing a)
   (c : function_call) (ge : genv) (rep : function_call -> lconfig -> nat -> machine -> Prop)
   (l : lconfig).
 Let outer := call_machine c.
 Let code := output_lines os.
 Let cut := cuts os md.
 Let lo := layout_of md.
-Let run := segment FileCall.owned result a hs ge lo cut rep c.
+Let run := run_by route (OutsideStep:=OutsideStep) FileCall.owned result ge lo cut rep c.
 
 (** The caller expects its result as soon as it regains control.
     We take the IR return step when the machine jumps back to the caller. *)
@@ -98,8 +99,9 @@ Proof.
     [ins "pop" "q" [reg "r13"]; ins "pop" "q" [reg "r12"]; ins "pop" "q" [reg "rbx"]; ins0 "ret" []]) in *.
   replace (cut first) with (match lines with [] => cut first | _ => false end)
     by (destruct lines; [reflexivity|symmetry; apply Inside; cbn [List.length]; lia]).
-  refine (placed_continuation FileCall.owned result a hs c ge lo cut rep _ _ l _ _ _ _ _
-    (rt_refl _ _ _) Body eq_refl ltac:(intros; apply Inside; lia) Run).
+  refine (placed_by route FileCall.owned result ge lo cut rep c _ _ l _ _ _ _ _
+    (rt_refl _ _ _) Body eq_refl ltac:(intros; apply Inside; lia)
+    (routed_exit a c ge lo l route (fn_ret f) res done drop true _ first v ltac:(cbn in Kind |- *; tauto) Res Run)).
   intros dst next t i _ (-> & -> & g & h & ->) Dst. change (i = last) in Dst. subst i.
   set (z := restored c (fn_ret f) (released drop g v) mid true h).
   assert (ZMap : mapped z = mapped v) by (unfold z,restored,staged; rewrite NoLane; apply (released_map drop g v)).
@@ -109,7 +111,7 @@ Proof.
   { intro sh. unfold z,outer. rewrite restored_word. unfold staged. rewrite NoLane. unfold result_half. destruct (clear_half (fn_ret f) sh); [reflexivity|].
     apply released_reg. now destruct sh. }
   rewrite TypeF in Res.
-  refine (thunk_result a hs c ge lo cut rep l last z out retok exc exit caller d res srcs x low Res Offsets Unique Read Rest
+  refine (thunk_result a route c ge lo cut rep l last z out retok exc exit caller d res srcs x low Res Offsets Unique Read Rest
     Space _ _ Label _ _ (eq_trans (ZWord false) Data) (eq_trans (ZWord true) Shadow) _).
   5: {
     intros y YBytes YMap YBP YRegs YClear Value.
@@ -120,7 +122,8 @@ Proof.
       split; [rewrite YBP; unfold z,restored,staged; rewrite NoLane; change (get_reg S64 RBP (released drop g v) = stack entry - 8); rewrite released_reg by easy; congruence|].
       split; [intros; unfold accessible; rewrite YMap,ZMap; apply Pages; lia|]. rewrite !ReadY by lia. auto. }
     unfold cut. rewrite End by (cbn [epilogue List.length]; lia).
-    refine (placed_continuation FileCall.owned result a hs c ge lo cut rep _ _ l _ _ _ _ _
+    refine (placed_local route c ge lo cut rep _ _ l _ epilogue exit l y
+      ltac:(intros i Member state; repeat (destruct Member as [<-|Member]; [apply ordinary_here; discriminate|]); contradiction)
       (rt_refl _ _ _) Exit eq_refl ltac:(intros; apply End; lia)
       (return_cut _ _ _ _ _ (return_to_caller a c ge lo l exit resume entry y ltac:(lia) ltac:(fold outer; lia) Saved Size PC) _)).
     1: { intros target next t i _ [-> RunNext] Target. change (i = resume) in Target. now subst i. }

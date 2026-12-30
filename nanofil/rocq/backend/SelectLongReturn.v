@@ -10,6 +10,7 @@ From Backend Require Import Asm Plan Layout Emit Regs Amd64Word Amd64Memory Amd6
   Gimso SelectRep SelectFile SelectFragment SelectMoves SelectReturn SelectCall SelectStack SelectResult
   SelectImportLane SelectDriver SelectInv SelectRelease SelectReservation SelectSpill SelectLanes.
 From Backend Require SelectRuntime SelectRetained SelectForwardTrace LocatedReplay SelectMapLocal.
+From Backend Require Import SelectRouting.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope list_scope.
@@ -23,15 +24,15 @@ Context {OutsideStep : OpenIR.effect}.
 Context (w : SelectRuntime.world) (md : Syntax.module) (os : list (list (list line)))
   {rt : linkage} (a : addresses rt (output_lines os)) (ge : genv).
 Let lo := layout_of md.
-Theorem nested_longs hs (LocalExit : SelectCall.local_exit result) c inner pc u resume f st b src arg prefix lf cs m fuel caller d e rc links K ro arrays x y :
+Theorem nested_longs_by (route : routing a) (LocalExit : SelectCall.local_exit result) c inner pc u resume f st b src arg prefix lf cs m fuel caller d e rc links K ro arrays x y :
   let s := call_machine inner in let pd := mkPending (binding_of caller (Longs d e)) None in
   let fr := mkLFrame f st [] None (Exec b prefix (JRets [src;arg])) in
   let l := mkLConfig fr ((lf,pd)::cs) m fuel in
   let ret := mkLConfig (mkLFrame f st [] None (Exec b [] (JRets [src;arg]))) ((lf,pd)::cs) m fuel in
   let lines := rejump_lines rc b None (EJumpPlain (PReturnTyped [L;L] [src;arg])) in
-  program_ok md ge -> local_path ge lo [] l ret ->
+  stays_on route lines -> program_ok md ge -> local_path ge lo [] l ret ->
   balance w allow_locals c lf cs m -> saved_locals md c lf cs ->
-  SelectRuntime.ready w md c -> returns_outside a c /\ SelectRuntime.sites_for w md c a ->
+  SelectRuntime.ready w md c -> returns_outside a c /\ services route w md c ->
   (exists entry, label_pc (output_lines os) (call_label c) = Some entry) ->
   reached md ge c l -> LocatedReplay.replay md ge c l -> backed c u -> SelectRetained.retained_on w md c l u K ro arrays ->
   SelectRetained.waiting_all w md K m ro u ((lf,pd)::cs) links ->
@@ -48,9 +49,9 @@ Theorem nested_longs hs (LocalExit : SelectCall.local_exit result) c inner pc u 
   input_word false rc s u (view (lo_place lo f) st) arg y ->
   lines <> [] -> Amd64LoopGuard.placed_at (output_lines os) pc lines ->
   (forall j, (pc < j < pc + List.length lines)%nat -> cuts os md j = false) ->
-  segment FileCall.owned result a hs ge lo (cuts os md) (rep os md (inv w md os a ge allow_locals)) c false l pc u.
+  run_by route (OutsideStep:=OutsideStep) FileCall.owned result ge lo (cuts os md) (rep os md (inv_by w md os a ge allow_locals route)) c false l pc u.
 Proof.
-  intros s pd fr l ret lines Program Local Bank SavedLF Ready External Origin Path Replay Map Roots Parents Origins Slots Free
+  intros s pd fr l ret lines Stay Program Local Bank SavedLF Ready External Origin Path Replay Map Roots Parents Origins Slots Free
     (Objects & Suffix & Window & Site & Point & Bound & Address & Room & Stack & pl & Plan & Ctx & Dst & Dst' & Ne)
     Control (parent & before & rest & Suspended & Framed & NZ & Back & Old) Child Limit Chain Borrow Frame Area Apart Ret Word Word' Nonempty Here Interior.
   pose proof Program as (Valid & Plain & Keep & Env).
@@ -61,7 +62,7 @@ Proof.
   { destruct Path as (z & init & first & Neg & Start & Reach). exists z,init,first. split; [exact Neg|].
     split; [exact Start|eapply append_core; eassumption]. }
   assert (Run : fragment result a inner ge lo
-      (fun dst next v => dst = Some (Resume resume) /\ rep os md (inv w md os a ge allow_locals) c next resume v) lines pc l u).
+      (fun dst next v => dst = Some (Resume resume) /\ rep os md (inv_by w md os a ge allow_locals route) c next resume v) lines pc l u).
   { unfold lines. rewrite SelectNumericReturn.emitted by reflexivity.
     refine (SelectNumericReturn.move_number inner a ge lo rc f st _ l l pc L src x false false u _ eq_refl Word (proj1 Frame) (rt_refl _ _ _) _).
     intro i. refine (SelectNumericReturn.move_number inner a ge lo rc f st _ l ret i L arg y true false _ _ eq_refl
@@ -113,8 +114,8 @@ Proof.
         (fun Top' Meta => SelectMapLocal.unlink_map _ _ _ _ _ _ _ Slots Top' Meta Same Bytes) Free SavedLF Plan Ctx Framed _ Point Head
         (proj2 (proj2 (chain_bounds _ _ _ _ _ _ Tail))) Apart Same Private ltac:(intros; apply Bytes; lia) _ _).
       - intros n Cl _ [Eq|[Eq|[]]]; subst n; [specialize (Only _ Cl)|specialize (Only' _ Cl)]; discriminate.
-      - exists (released (packet_bytes inner) (hs 0%nat 0%nat) v). split; [|split; [apply released_bytes|apply released_reg; discriminate]].
-        destruct (here _ _ _ _ _ _ _ _ (Fresh (hs 0%nat 0%nat))) as (q & r & P & Q & Body').
+      - exists (released (packet_bytes inner) (fun _ => false) v). split; [|split; [apply released_bytes|apply released_reg; discriminate]].
+        destruct (here _ _ _ _ _ _ _ _ (Fresh (fun _ => false))) as (q & r & P & Q & Body').
         cbn [lc_frame with_store lf_fn] in P,Q. rewrite Plan in P. injection P as <-. rewrite Ctx in Q. injection Q as <-.
         exact (body_frame _ _ _ _ _ Body').
       - intros _ Active. apply SelectRetained.at_cut; [exact Empty|]. eapply in_body; [exact (fun n => Point n None)|exact Active]. }
@@ -136,8 +137,8 @@ Proof.
   pose proof (nested_fragment LocalExit md c inner _ _ _ a ge lo _ lines pc l u resume Chain Borrow
     ltac:(apply (resolve _ _ a); auto) Run) as Whole.
   destruct lines; [contradiction|].
-  refine (placed_segment FileCall.owned result a hs c ge lo (cuts os md) (rep os md (inv w md os a ge allow_locals))
-    _ _ l _ _ _ _ _ (rt_refl _ _ _) Here eq_refl Interior Whole).
+  refine (segment_local route c ge lo (cuts os md) (rep os md (inv_by w md os a ge allow_locals route))
+    _ _ l _ _ _ _ _ Stay (rt_refl _ _ _) Here eq_refl Interior Whole).
   intros dst next v j Reach (-> & Done) Target. change (j = resume) in Target. subst j. split; [|exact Done].
   destruct Suffix as (item & Y & InR & _). apply existsb_exists. exists item. split; [exact Y|].
   apply existsb_exists. exists resume. split; [now right|apply Nat.eqb_refl].

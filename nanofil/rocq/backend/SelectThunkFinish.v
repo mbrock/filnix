@@ -12,6 +12,7 @@ From Backend Require Import Asm Plan Layout Regs Amd64Word Amd64Memory Amd64Mach
 From Nanofil Require Machine.
 From Backend Require SelectReleaseLocals SelectContext SelectReserved SelectEndLocals SelectAuxCut.
 From Backend Require SelectRuntime SelectResult SelectForwardTrace SelectRetained LocatedReplay.
+From Backend Require Import SelectRouting.
 Import ListNotations.
 Local Open Scope Z_scope.
 
@@ -67,7 +68,7 @@ Qed.
 Section Finish.
 Context {OutsideStep : OpenIR.effect} {result : FileCall.exit_contract}
   (w : SelectRuntime.world) (md : Syntax.module) (os : list (list (list line)))
-  {rt : linkage} (a : addresses rt (output_lines os)) (ge : genv) (hs : nat -> nat -> havoc)
+  {rt : linkage} (a : addresses rt (output_lines os)) (ge : genv) (route : routing a)
   (c : function_call) (s parent before u entry mid : machine) (rc : rctx)
   (lf : lframe) (cs : list (lframe * pending)) (prior m : Memory.mem) (locals : list (name * option oid)) (fuel : Z)
   (f : func) (st : store) (b : name) (j : jump) (d : SelectResult.destination)
@@ -77,13 +78,13 @@ Let lo := layout_of md.
 Let pd := mkPending (SelectResult.result_binding rc d) None.
 Let fr := mkLFrame f st locals None (Exec b [] j).
 Let l := mkLConfig fr ((lf,pd)::cs) prior fuel.
-Let run := segment FileCall.owned result a hs ge lo (cuts os md)
-  (rep os md (inv_at w md os a ge allow_locals (pending_names d))) c.
+Let run := run_by route (OutsideStep:=OutsideStep) FileCall.owned result ge lo (cuts os md)
+  (rep os md (inv_at_by w md os a ge allow_locals route (pending_names d))) c.
 
 Theorem finish_thunk K ro arrays resume v x cap lw :
   invalidate_locals locals prior = Some m -> SelectReleaseLocals.released_locals K prior m -> SelectEndLocals.returned_rows w ((lf,pd)::cs) prior m -> SelectRuntime.represents_memory w u m ->
   balance w allow_locals c lf cs m ->
-  program_ok md ge -> SelectRuntime.ready w md c -> returns_outside a c /\ SelectRuntime.sites_for w md c a ->
+  program_ok md ge -> SelectRuntime.ready w md c -> returns_outside a c /\ services route w md c ->
   (exists i, label_pc (output_lines os) (call_label c) = Some i) -> reached md ge c l ->
   LocatedReplay.replay md ge c l -> backed c u -> SelectRetained.retained_on w md c l u K ro arrays ->
   SelectRetained.waiting_all w md K prior ro u ((lf,pd)::cs) links ->
@@ -117,7 +118,7 @@ Proof.
   { intros p Away. split; [apply Agree; [rewrite Thread; lia|tauto]|now rewrite Same]. }
   assert (Stack : forall p, stack s + 8 <= p < stack outer + 8 -> bytes v p = bytes u p).
   { intros p P. apply Agree; [lia|]. intro In. exact (proj2 (proj2 (SelectRuntime.initial_cc _ _ _ Ready) p In) ltac:(fold outer; lia)). }
-  set (t := released outgoing (hs 0 0) v).
+  set (t := released outgoing (fun _ => false) v).
   assert (TopEntry : top_link entry v = top_link entry entry).
   { assert (Eq : tls s = tls parent) by congruence. unfold top_link in *. now rewrite TLS,<- Eq,Top,Eq,Head,<- Link. }
   assert (Fresh : body (lo_place lo (lf_fn lf)) rc parent (refresh (lf_store lf) t) t).
@@ -140,7 +141,7 @@ Proof.
     - unfold t. now rewrite released_bytes.
     - exists pl,rc. auto. }
   pose proof (SelectForwardTrace.caller_cut _ _ _ _ _ _ _ _ _ _ Valid Plain Reads Env Ready Reach) as Empty.
-  destruct (thunk_bind w md os a ge c parent entry rc lf cs m fuel f st b j outgoing resume v (hs 0 0) d x cap
+  destruct (thunk_bind w md os a ge c parent entry rc lf cs m fuel f st b j outgoing resume v (fun _ => false) d x cap
     Ready Saved Control Empty Current Ret Value Clear Data) as (out & BoundStep & Phase & Read).
   set (next := mkLConfig (with_store lf out) cs m fuel).
   pose proof (pop_step ge lo f st locals b j lf pd cs prior m fuel out x cap Pop Value BoundStep) as Step.
@@ -149,7 +150,7 @@ Proof.
   assert (Cut : cuts os md resume = true).
   { destruct Suffix as (y & Y & InR & _). apply existsb_exists. exists y. split; [exact Y|].
     apply existsb_exists. exists resume. split; [now right|apply Nat.eqb_refl]. }
-  rewrite Cut. apply leaf. split; [exact Site|]. constructor; try assumption.
+  rewrite Cut. apply as_tree, SelectRun.leaf. split; [exact Site|]. constructor; try assumption.
   - destruct Reach as (n & init & first & Neg & Start & Path). exists n,init,first. split; [exact Neg|].
     split; [exact Start|eapply append_core; [exact Path|now apply rt_step]].
   - exact (replay_pop _ _ _ _ _ _ _ _ Program Ready Replay Step Pop Gone).

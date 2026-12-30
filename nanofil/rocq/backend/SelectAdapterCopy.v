@@ -10,6 +10,7 @@ From Backend Require Import Asm Plan Layout Regs Amd64Word Amd64Memory Amd64Mach
   SelectFile SelectMoves SelectReturn SelectStack SelectCall SelectFlight SelectSpill SelectInline
   SelectAdapterFrame SelectAdapterRead SelectAdapterStep SelectAdapterBind SelectAdapterTail OpenIR OpenLocated SelectImportLane.
 From Backend Require SelectResult LocatedCuts LocatedNeed.
+From Backend Require Import SelectRouting.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope list_scope.
@@ -55,7 +56,7 @@ Definition copied pm st v x cap r out := match r with
 
 Section Copy.
 Context {OutsideStep : OpenIR.effect}.
-Context {rt code} (a : addresses rt code) (hs : nat -> nat -> havoc) (c : function_call)
+Context {rt code} (a : addresses rt code) (route : routing a) (c : function_call)
   (ge : genv) (cut : nat -> bool) (rep : function_call -> lconfig -> nat -> machine -> Prop)
   (result : FileCall.exit_contract) (md : Syntax.module) (start : lconfig)
   (lf : lframe) (x lw : Z) (cap : Values.cap)
@@ -64,9 +65,17 @@ Let sy := Abi.module_symbols md.
 Let lo := allocated_layout sy.
 Let pm := lo_place lo (lf_fn lf).
 Let bind := copied pm (lf_store lf) v x cap.
-Let run := segment FileCall.owned result a hs ge lo cut rep c.
+Let run := run_by route (OutsideStep:=OutsideStep) FileCall.owned result ge lo cut rep c.
 Let failure := [ins "mov" "q" [reg "rdx";reg "rdi"];ins "mov" "l" [imm 8;reg "esi"];
   ins "xor" "l" [reg "edx";reg "edx"];ins0 "call" [plt "filc_cc_rets_check_failure"];ins0 "ud2" []].
+
+Lemma copy_here d k lower :
+  stays_on route (rgeneric_slot_copy rc (Cell 0 k (CellValue (Tmp d)) lower)).
+Proof.
+  destruct lower as [[[n|z|]|]|]; unfold rgeneric_slot_copy,rstore_key,slot_store,with_slot;
+    destruct (nm_find _ _); repeat match goal with |- context [slot ?cx ?key] => destruct (slot cx key) end;
+    intros i Member u; repeat (destruct Member as [<-|Member]; [apply ordinary_here; discriminate|]); contradiction.
+Qed.
 
 Theorem copy_result dest pc exc retok finish :
   let lines := copy_lines rc dest exc retok finish in let last := (pc + List.length lines)%nat in
@@ -103,7 +112,7 @@ Proof.
     - assert (G : slot_ok rc parent z e) by (destruct Good; constructor; assumption).
       split; [right; exists e; auto|intro; exists e; auto]. }
   destruct dest as [[[d|]|d]|[|] d|]; try contradiction.
-  2: { refine (discard_result a hs c ge lo cut rep result start pc v exc finish Here Interior Clear _).
+  2: { refine (discard_result a route c ge lo cut rep result start pc v exc finish Here Interior Clear _).
        intro h. apply (End (refresh (lf_store lf) v)); [reflexivity|].
        split; [exact (flags_body _ _ _ _ _ _ _ Body)|]. split; [unfold local_bytes; reflexivity|]. split; [reflexivity|].
        split; unfold preserved_lowers,outside_data; reflexivity. }
@@ -127,7 +136,7 @@ Proof.
       (unfold lines,copy_lines,cell,k; cbn [binding_of lane_class SelectResult.result_binding destination_result]; destruct (temp_is_w rc d);
         unfold rgeneric_results,Abi.generic_result; cbn [Abi.result_tos Abi.indexed map fst snd flat_map]; rewrite app_nil_r, <- !app_assoc; reflexivity);
     unfold last in *; rewrite Shape in Here,Interior,End;
-    refine (take_result a hs c ge lo cut rep result start pc rc parent v exc retok failure (rgeneric_slot_copy rc cell) finish ltac:(discriminate) Unique Here Interior Framed Area Bounds Frame TLS Clear Size _);
+    refine (take_result a route c ge lo cut rep result start pc rc parent v exc retok failure (rgeneric_slot_copy rc cell) finish (copy_here _ _ _) ltac:(discriminate) Unique Here Interior Framed Area Bounds Frame TLS Clear Size _);
     intros h h'; set (z := checked c v h h');
     destruct (Move h h' d Dest) as [Home' Spill];
     exists (save_data c rc parent d z); split;
@@ -151,7 +160,7 @@ Proof.
     { unfold lines,copy_lines,binding_of,SelectResult.result_binding,destination_result,cell,rgeneric_results,Abi.generic_result.
       cbn [Abi.result_tos Abi.indexed map fst snd flat_map]. rewrite app_nil_r, <- !app_assoc. reflexivity. }
     unfold last in *. rewrite Shape in Here,Interior,End.
-    refine (take_result a hs c ge lo cut rep result start pc rc parent v exc retok failure (rgeneric_slot_copy rc cell) finish ltac:(discriminate) Unique Here Interior Framed Area Bounds Frame TLS Clear Size _).
+    refine (take_result a route c ge lo cut rep result start pc rc parent v exc retok failure (rgeneric_slot_copy rc cell) finish (copy_here _ _ _) ltac:(discriminate) Unique Here Interior Framed Area Bounds Frame TLS Clear Size _).
     intros h h'. set (z := checked c v h h'). set (mid := save_data c rc parent d z).
     destruct (Move h h' d Dest) as [Home' Spill].
     assert (Good' : slot_ok rc parent z off) by (destruct Good; constructor; assumption).

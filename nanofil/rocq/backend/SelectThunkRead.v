@@ -11,6 +11,7 @@ From Backend Require Import Asm Plan Layout EmitThunk Regs Amd64Word Amd64Memory
   SelectPanic SelectInline SelectSpanGuard SelectJump SelectPacket SelectGenericRead
   Amd64Labels Amd64LoopGuard SelectRoutes EmitObject.
 From Backend Require SelectResult.
+From Backend Require Import SelectRouting SelectInv.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope list_scope.
@@ -28,7 +29,8 @@ Lemma checked_size pc v out retok dst :
   fragment result a c ge lo
     (fun t next u => t = Some (Named retok) /\ next = l /\
       exists h g, u = set_flags g (binary_flags BCmp S64 8 8) (tested h v))
-    ([ins "test" "b" [imm 1;reg "al"];ins0 "jnz" [sym out]] ++ rets_check 8 retok) pc l v.
+    [ins "test" "b" [imm 1;reg "al"];ins0 "jnz" [sym out];
+     ins "cmp" "q" [imm 8;reg "rdx"];ins0 "jae" [sym retok]] pc l v.
 Proof.
   intros Clear Size Label. apply result_test; [exact Clear|]. intro h.
   eapply branch_test with (dst:=dst) (cc:=CondAE) (effect:=binary_flags BCmp S64 (get_reg S64 RDX (tested h v)) 8);
@@ -74,10 +76,10 @@ End Read.
 Local Open Scope nat_scope.
 Section Tail.
 Context {OutsideStep : OpenIR.effect} {result : FileCall.exit_contract} {rt code}
-  (a : addresses rt code) (hs : nat -> nat -> havoc) (c : function_call) (ge : genv)
+  (a : addresses rt code) (route : routing a) (c : function_call) (ge : genv)
   (lo : layout) (cut : nat -> bool) (rep : function_call -> lconfig -> nat -> machine -> Prop)
   (l : lconfig).
-Let run := segment FileCall.owned result a hs ge lo cut rep c.
+Let run := run_by route (OutsideStep:=OutsideStep) FileCall.owned result ge lo cut rep c.
 Let s := call_machine c.
 
 (** The jump target follows the label at the end of the size check.
@@ -105,18 +107,22 @@ Proof.
     rewrite length_app. cbn [List.length]. rewrite Nat.add_1_r,Nat.add_succ_r. now apply local_target. }
   rewrite length_app,Nat.add_assoc in Inside.
   rewrite Inside by (change (List.length prefix) with 10; lia).
-  refine (placed_continuation FileCall.owned result a hs c ge lo cut rep _ _ l _ _ _ _ _
-    (rt_refl _ _ _) First eq_refl _ (checked_size a c ge lo l pc v out retok _ Clear Size Label)).
+  destruct (placed_split code pc (firstn 4 prefix) (skipn 4 prefix) First) as [Check _].
+  refine (placed_local route c ge lo cut rep _ _ l _ _ _ _ _
+    _ (rt_refl _ _ _) Check eq_refl _ (checked_size a c ge lo l pc v out retok _ Clear Size Label)).
   - intros t q u j _ (-> & -> & h & g & ->) Eq. cbn in Eq. rewrite Label in Eq. injection Eq as <-.
     set (z := set_flags g (binary_flags BCmp S64 8 8) (tested h v)).
     change (run (cut (pc + List.length prefix)) l (pc + List.length prefix) z).
     replace (cut (pc + List.length prefix)) with (match tail with [] => cut (pc + List.length prefix) | _ => false end)
       by (destruct tail; [reflexivity|symmetry; apply Inside; cbn [List.length]; lia]).
-    refine (placed_continuation FileCall.owned result a hs c ge lo cut rep _ _ l _ _ _ _ _
-      (rt_refl _ _ _) Rest eq_refl _ (read_words a c ge lo l _ z out dst pair x low Space Back Base Exit Data Shadow)).
+    refine (placed_local route c ge lo cut rep _ _ l _ _ _ _ _
+      _ (rt_refl _ _ _) Rest eq_refl _ (read_words a c ge lo l _ z out dst pair x low Space Back Base Exit Data Shadow)).
     + intros t q u j _ (-> & -> & k & ->) Eq. cbn in Eq. rewrite Exit in Eq. injection Eq as <-. apply Done.
+    + destruct pair; intros i Member u;
+        repeat (destruct Member as [<-|Member]; [apply ordinary_here; discriminate|]); contradiction.
     + intros. apply Inside. lia.
-  - intros. apply Inside. lia.
+  - intros i [<-|[<-|[<-|[<-|[]]]]] u; apply ordinary_here; discriminate.
+  - intros. apply Inside. cbn [prefix firstn rets_check app List.length] in *. lia.
 Qed.
 
 (** The thunk returns each half in its usual register. The caller
@@ -154,10 +160,11 @@ Proof.
     { apply result_test; [exact Clear|]. intro h. apply success_flag. intro k.
       eapply jump_line; [now exists dst|apply rt_refl|]. split; [reflexivity|]. split; [reflexivity|now exists h,k]. }
     rewrite Inside by (cbn; lia).
-    refine (placed_continuation FileCall.owned result a hs c ge lo cut rep _ _ l _ _ _ _ _
-      (rt_refl _ _ _) Here eq_refl _ Run).
+    refine (placed_local route c ge lo cut rep _ _ l _ _ _ _ _
+      _ (rt_refl _ _ _) Here eq_refl _ Run).
     + intros t q u j _ (-> & -> & h & k & ->) Eq. cbn in Eq. rewrite Exit in Eq. injection Eq as <-.
       apply Done; try reflexivity; try exact I; intros r [<-|[<-|[<-|[<-|[<-|[]]]]]]; reflexivity.
+    + intros i [<-|[<-|[<-|[<-|[]]]]] u; apply ordinary_here; discriminate.
     + intros. apply Inside. lia.
   - injection Res as <-. injection Offsets as <-.
     refine (checked_words pc v out retok dst true x low Unique Here Inside Space Back Base Exit Clear Size Data Shadow _).

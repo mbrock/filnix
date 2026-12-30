@@ -7,7 +7,7 @@ From Stdlib Require Fin.
 From Nanofil Require Import Syntax Semantics.
 From Backend Require Import SelectTerms SelectCrossEdge FunctionImage Amd64File
   Amd64AuditCompiler Amd64Compiled SelectRouting SelectDriver SelectFamilies.
-From Backend Require ImageViews ImagePolicy ImageSelection ImageLibrary ImageRedirect
+From Backend Require ImageViews ImagePolicy ImageSelection ImageLibrary ImageRedirect ImageDriver
   ImageEnter ImageLibraryRow ImageFreeRow ImageSafety SelectScope SelectRuntime Regs LinkedIR OpenLocated.
 
 Section File.
@@ -76,6 +76,24 @@ Proof.
     rewrite Forall_forall in Rows.
     exact (Rows g Member os a mode Built Listing Policy x c l pc u eq_refl Path
       (proj2 (andb_true_iff _ _) (conj Outside Pass)) Site).
+Qed.
+
+(** The saved address can point into the same file even when the
+    image contains other files. In that case the caller resumes under
+    the same routing policy that brought control to the return. *)
+Lemma return_channel s : built A -> entry files locate relocate w i c ->
+  ImageDriver.returns_only md s = true ->
+  forall os (a : addresses (rt A) (output_lines os)) (mode : routing a),
+    force_pieces (Regs.module_code_allocated md) = Some os ->
+    A = File md (output_lines os) (rt A) a (env A) (table A) ->
+    policy_of mode = ImagePolicy.policy files locate units relocate w L i ->
+    channel_on (OutsideStep:=E) w md os a (env A) false mode (fun d => d = c) s.
+Proof.
+  intros (Valid & [Plain Reads] & (parts & Build & Code & Unique) & Env) [Honest _] Checks os a mode Built _ _.
+  change (force_pieces (Regs.module_code_allocated md) = Some parts) in Build.
+  rewrite Built in Build. injection Build as <-.
+  refine (ImageDriver.return_channel E w md (env A) os a mode c s Valid Plain Reads Built _ Env Honest Checks).
+  now rewrite Code in Unique.
 Qed.
 
 (** After the call returns, the caller still has to read its result

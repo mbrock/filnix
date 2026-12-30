@@ -1,14 +1,14 @@
 (** A linked caller follows a file until it reaches a call or a
     return. At each cut we restart the instruction proof with the
     actual run of the caller, including any calls it has completed. *)
-From Stdlib Require Import List ZArith Relations.
+From Stdlib Require Import List Bool ZArith Relations.
 From Nanofil Require Import Syntax Memory Semantics.
 From Backend Require Import Asm Amd64Machine Amd64Flow Amd64Procedure Amd64ProcedureLoop Amd64File
   Amd64AuditCompiler Amd64Compiled Amd64Labels Located LocatedAllocation Gimso
   OpenLocated SelectRep SelectFile SelectDriver SelectRouting SelectTrack.
 From Backend Require SelectRuntime SelectRun SelectFamilies SelectFileExit SelectTyped OpenIR Regs LocatedTyped SelectLiveness.
 
-From Backend Require SelectScope.
+From Backend Require SelectScope SelectInv ImageLibraryLines.
 
 Section Driver.
 Context (E : OpenIR.effect) (w : SelectRuntime.world) (md : Syntax.module)
@@ -34,6 +34,35 @@ Context (E : OpenIR.effect) (w : SelectRuntime.world) (md : Syntax.module)
   (mode : routing a) (c : function_call) (s : func -> bool).
 Let allowed := fun d => d = c.
 Let task := SelectFamilies.row (OutsideStep:=E) w md os a ge false mode allowed.
+
+(** A local return can resume a waiting caller even if an earlier call
+    left this file. We check only the selected functions. An indirect
+    call that needs a run-time choice still needs its own proof. *)
+Definition returns_only := forallb (fun x => negb (s (fn x)) ||
+  (negb (SelectFamilies.fam_dynamic md x) &&
+    (negb (SelectFamilies.fam_return x) || ImageLibraryLines.ordinary (emitted x)))) (items md).
+
+Lemma return_channel : validated md -> plain_module md -> no_dropped_reads md ->
+  force_pieces (Regs.module_code_allocated md) = Some os -> unique_labels (output_lines os) = true ->
+  environment_of md rt ge -> SelectRuntime.honest w rt -> returns_only = true ->
+  SelectFamilies.channel_on (OutsideStep:=E) w md os a ge false mode allowed s.
+Proof.
+  intros Valid Plain Reads Built Unique Env Honest Checks x d l pc u _ Actual Selected Kind Site Cut Machine Inv.
+  unfold returns_only in Checks. pose proof (proj1 (forallb_forall _ _) Checks x (proj1 Site)) as Check.
+  cbn beta in Check. rewrite Selected in Check. cbn [negb orb] in Check. apply andb_true_iff in Check as [No Test].
+  apply negb_true_iff in No. rewrite No,orb_false_r in Kind. rewrite Kind in Test.
+  assert (Typed : forall d l, SelectRuntime.ready w md d -> SelectLiveness.reached md ge d l ->
+    LocatedTyped.located_operands (layout_of md) l).
+  { intros f m Ok (fuel & init & first & Neg & Start & Reach). destruct Env as [Base _].
+    exact (SelectTyped.open_operands md ge _ _ _ _ _ _ Valid Plain Reads (proj1 Base)
+      (proj1 (proj1 (SelectRuntime.ready_at _ _ _ Ok))) Start
+      (SelectTyped.typed_call w md Valid ge f fuel init first Base Ok Neg Start) m Reach). }
+  destruct (SelectFamilies.return_run_by (OutsideStep:=E) w md os a ge (fun _ _ _ => false) false false Built Unique Typed mode
+    (SelectRuntime.linked_origins _ _ Honest) Valid Plain Reads (environment_base _ _ _ Env)
+    x d l pc u Kind Site Cut Machine Inv Actual (ImageLibraryLines.plain mode _ Test)) as [Normal|Pair]; [left|now right].
+  eapply settle_by with (before:=rep os md (SelectInv.inv_by w md os a ge false mode)); [|exact Normal].
+  intros last j v _ [At State]. exists last. split; [apply rt_refl|]. split; [exact At|now left].
+Qed.
 
 Theorem start : validated md -> SelectScope.covered_on SelectFamilies.family md s ->
   force_pieces (Regs.module_code_allocated md) = Some os -> unique_labels (output_lines os) = true ->

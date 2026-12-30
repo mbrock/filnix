@@ -11,6 +11,7 @@ From Backend Require Import Asm Plan Layout Regs Amd64Word Amd64Memory Amd64Mach
   SelectAdapterStep SelectAdapterExit SelectAdapterResume SelectAdapterCopy SelectAdapterRoots SelectRelease.
 From Backend Require SelectResult SelectRetained SelectRuntime LocatedReplay.
 From Backend Require SelectThunkFinish SelectReleaseLocals.
+From Backend Require Import SelectRouting.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope list_scope.
@@ -23,7 +24,7 @@ Section Finish.
 Context {result : FileCall.exit_contract}.
 Context {OutsideStep : OpenIR.effect}.
 Context (w : SelectRuntime.world) (md : Syntax.module) (os : list (list (list line)))
-  {rt : Amd64Flow.linkage} (a : addresses rt (output_lines os)) (ge : genv) (hs : nat -> nat -> havoc)
+  {rt : Amd64Flow.linkage} (a : addresses rt (output_lines os)) (ge : genv) (route : routing a)
   (c : function_call) (s parent before u : machine) (caller : rctx) (pl : plan)
   (lf : lframe) (cs : list (lframe * pending)) (prior m : Memory.mem) (locals : list (name * option oid)) (fuel : Z)
   (f : func) (st : store) (b : name) (j : jump) (dest : SelectImportLane.output) (links ls : list Z).
@@ -35,14 +36,14 @@ Let l := mkLConfig fr ((lf,pd)::cs) prior fuel.
 Let outer := call_machine c.
 Let code := output_lines os.
 Let cut := cuts os md.
-Let run := segment FileCall.owned result a hs ge lo cut
-  (rep os md (inv w md os a ge allow_locals)) c.
+Let run := run_by route (OutsideStep:=OutsideStep) FileCall.owned result ge lo cut
+  (rep os md (inv_by w md os a ge allow_locals route)) c.
 
 Theorem finish_adapter K ro arrays resume v x cap lw drop extra :
   invalidate_locals locals prior = Some m -> SelectReleaseLocals.released_locals K prior m -> SelectEndLocals.returned_rows w ((lf,pd)::cs) prior m -> SelectRuntime.represents_memory w u m ->
   balance w allow_locals c lf cs m ->
   unique_labels code = true -> program_ok md ge -> SelectRuntime.ready w md c ->
-  returns_outside a c /\ SelectRuntime.sites_for w md c a ->
+  returns_outside a c /\ services route w md c ->
   (exists entry, label_pc code (call_label c) = Some entry) -> reached md ge c l ->
   LocatedReplay.replay md ge c l -> backed c u -> SelectRetained.retained_on w md c l u K ro arrays ->
   SelectRetained.waiting_all w md K prior ro u ((lf,pd)::cs) links ->
@@ -100,8 +101,9 @@ Proof.
   assert (Nonempty : lines <> []) by (unfold lines; intro E; apply app_eq_nil in E as [_ E]; destruct extra; discriminate).
   replace (cut resume) with (match lines with [] => cut resume | _ => false end)
     by (destruct lines; [reflexivity|symmetry; apply Interior; cbn [List.length]; lia]).
-  refine (placed_continuation FileCall.owned result a hs c ge lo cut
-    (rep os md (inv w md os a ge allow_locals)) _ (resume + List.length lines)%nat l _ lines resume l v (rt_refl _ _ _) BodyAt eq_refl ltac:(intros; apply Interior; lia) Run).
+  refine (placed_by route FileCall.owned result ge lo cut
+    (rep os md (inv_by w md os a ge allow_locals route)) c _ (resume + List.length lines)%nat l _ lines resume l v (rt_refl _ _ _) BodyAt eq_refl ltac:(intros; apply Interior; lia)
+    (routed_exit a c ge lo l route (fn_ret f) res done drop extra _ resume v Kind Res Run)).
   intros dst next t i _ (-> & -> & g & h & ->) Dst. change (i = last) in Dst. subst i.
   set (z := restored c (fn_ret f) (released drop g v) before extra h).
   pose proof (adapter_body w md c Ready lf pd cs s u links parent before ls caller Chain drop extra Link Frame Apart v SP Bytes Floor Regs pl (fn_ret f) g h Plan Ctx Body BP Top) as Fresh.
@@ -132,7 +134,7 @@ Proof.
   assert (Size : forall sh, wrap S64 (result_half sh (clear_half (fn_ret f) sh) (staged (fn_ret f) v)) = result_half sh (clear_half (fn_ret f) sh) (staged (fn_ret f) v)).
   { intro sh. unfold result_half. destruct (clear_half (fn_ret f) sh); [reflexivity|apply wrap_small,get_reg_range]. }
   assert (LW : wrap S64 lw = lw) by (rewrite <- Shadow; apply Size).
-  refine (copy_result a hs c ge cut (rep os md (inv w md os a ge allow_locals)) result md l lf x lw cap
+  refine (copy_result a route c ge cut (rep os md (inv_by w md os a ge allow_locals route)) result md l lf x lw cap
     parent z caller pl dest last exc retok finish Unique _ _ Valid Member Ctx Space BackZ (bounds_at w md os a _ _ _ _ Current) Parent
     Framed (area w md rt _ _ _ _ _ Current pl caller Plan Ctx) Fresh _ Home Zero ltac:(destruct extra; reflexivity) _ LW _ _ _).
   - unfold copy_lines. rewrite <- Pair. exact TailAt.
@@ -157,7 +159,7 @@ Proof.
     assert (State : active_frame w md os a c parent next t).
     { refine (keep_frame_local w md os a _ _ _ _ next t Ready Current _ eq_refl Map' eq_refl Local).
       exists pl,caller. exact (conj Plan (conj Ctx New)). }
-    apply finish_channel; [unfold copy_lines; rewrite <- Pair; exact Exit|]. intros pc StartAt. constructor; try assumption.
+    apply finish_channel_by; [unfold copy_lines; rewrite <- Pair; exact Exit|]. intros pc StartAt. constructor; try assumption.
     + destruct Path as (n & init & first & Neg & Init & Reach). exists n,init,first. split; [exact Neg|].
       split; [exact Init|eapply append_core; [exact Reach|now apply rt_step]].
     + exact (replay_pop _ _ _ _ _ _ _ _ Program Ready Replay Step Pop Gone).

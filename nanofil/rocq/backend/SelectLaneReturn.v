@@ -10,6 +10,7 @@ From Backend Require Import Asm Plan Layout Emit Regs Amd64Word Amd64Memory Amd6
   Gimso SelectRep SelectFile SelectFragment SelectMoves SelectReturn SelectCall SelectStack SelectResult
   SelectImportLane SelectDriver SelectInv SelectRelease SelectReservation SelectSpill SelectLanes.
 From Backend Require SelectRuntime SelectRetained SelectForwardTrace LocatedReplay SelectMapLocal.
+From Backend Require Import SelectRouting.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope list_scope.
@@ -134,15 +135,15 @@ Qed.
     caller's temporary. The machine still holds it in XMM0. We show
     that the caller saves the same value regardless of which flags
     change when it discards the stack arguments. *)
-Theorem nested_lane hs (LocalExit : SelectCall.local_exit result) c inner pc u resume f st b src prefix lf cs m fuel caller p d rc links K ro arrays x :
+Theorem nested_lane_by (route : routing a) (LocalExit : SelectCall.local_exit result) c inner pc u resume f st b src prefix lf cs m fuel caller p d rc links K ro arrays x :
   let s := call_machine inner in let pd := mkPending (binding_of caller (Lane p d)) None in
   let fr := mkLFrame f st [] None (Exec b prefix (JRet src)) in
   let l := mkLConfig fr ((lf,pd)::cs) m fuel in
   let ret := mkLConfig (mkLFrame f st [] None (Exec b [] (JRet src))) ((lf,pd)::cs) m fuel in
   let lines := rejump_lines rc b None (EJumpPlain (PReturnValue (RClass (lane_class p)) src Plan.Registers)) in
-  program_ok md ge -> local_path ge lo [] l ret ->
+  stays_on route lines -> program_ok md ge -> local_path ge lo [] l ret ->
   balance w allow_locals c lf cs m -> saved_locals md c lf cs ->
-  SelectRuntime.ready w md c -> returns_outside a c /\ SelectRuntime.sites_for w md c a ->
+  SelectRuntime.ready w md c -> returns_outside a c /\ services route w md c ->
   (exists entry, label_pc (output_lines os) (call_label c) = Some entry) ->
   reached md ge c l -> LocatedReplay.replay md ge c l -> backed c u -> SelectRetained.retained_on w md c l u K ro arrays ->
   SelectRetained.waiting_all w md K m ro u ((lf,pd)::cs) links ->
@@ -158,9 +159,9 @@ Theorem nested_lane hs (LocalExit : SelectCall.local_exit result) c inner pc u r
   fn_ret f = RClass (lane_class p) -> input_word (short p) rc s u (view (lo_place lo f) st) src x ->
   lines <> [] -> Amd64LoopGuard.placed_at (output_lines os) pc lines ->
   (forall j, (pc < j < pc + List.length lines)%nat -> cuts os md j = false) ->
-  segment FileCall.owned result a hs ge lo (cuts os md) (rep os md (inv w md os a ge allow_locals)) c false l pc u.
+  run_by route (OutsideStep:=OutsideStep) FileCall.owned result ge lo (cuts os md) (rep os md (inv_by w md os a ge allow_locals route)) c false l pc u.
 Proof.
-  intros s pd fr l ret lines Program Local Bank SavedLF Ready External Origin Path Replay Map Roots Parents Origins Slots Free
+  intros s pd fr l ret lines Stay Program Local Bank SavedLF Ready External Origin Path Replay Map Roots Parents Origins Slots Free
     (Objects & Suffix & Window & Site & Point & Bound & Address & Room & Stack & pl & Plan & Ctx & Wide & Class & Only & Home)
     Control (parent & before & rest & Suspended & Framed & NZ & Back & Old) Child Limit Chain Borrow Frame Area Apart Ret Word Nonempty Here Interior.
   pose proof Program as (Valid & Plain & Keep & Env).
@@ -171,7 +172,7 @@ Proof.
   { destruct Path as (z & init & first & Neg & Start & Reach). exists z,init,first. split; [exact Neg|].
     split; [exact Start|eapply append_core; eassumption]. }
   assert (Run : fragment result a inner ge lo
-      (fun dst next v => dst = Some (Resume resume) /\ rep os md (inv w md os a ge allow_locals) c next resume v) lines pc l u).
+      (fun dst next v => dst = Some (Resume resume) /\ rep os md (inv_by w md os a ge allow_locals route) c next resume v) lines pc l u).
   { refine (return_lane a inner ge lo pc resume f st [] b src l lf pd cs m fuel rc u x p _ Skip Frame Area Word Bound Address _).
     intros v Bytes Same Clear Value SP BP Top Regs. fold s in Bytes.
     set (pm := lo_place lo (lf_fn lf)). set (z := read_lane p XMM0 v).
@@ -209,8 +210,8 @@ Proof.
         (fun Top' Meta => SelectMapLocal.unlink_map _ _ _ _ _ _ _ Slots Top' Meta Same Bytes) Free SavedLF Plan Ctx Framed _ Point Head
         (proj2 (proj2 (chain_bounds _ _ _ _ _ _ Tail))) Apart Same Private ltac:(intros; apply Bytes; lia) _ _).
       - intros n C _ [Eq|[]]. subst n. specialize (Only _ C). destruct p; discriminate.
-      - exists (released (packet_bytes inner) (hs 0%nat 0%nat) v). split; [|split; [apply released_bytes|apply released_reg; discriminate]].
-        destruct (here _ _ _ _ _ _ _ _ (Fresh (hs 0%nat 0%nat))) as (q & r & P & Q & Body').
+      - exists (released (packet_bytes inner) (fun _ => false) v). split; [|split; [apply released_bytes|apply released_reg; discriminate]].
+        destruct (here _ _ _ _ _ _ _ _ (Fresh (fun _ => false))) as (q & r & P & Q & Body').
         cbn [lc_frame with_store lf_fn] in P,Q. rewrite Plan in P. injection P as <-. rewrite Ctx in Q. injection Q as <-.
         exact (body_frame _ _ _ _ _ Body').
       - intros _ Active. apply SelectRetained.at_cut; [exact Empty|]. eapply in_body; [exact (fun n => Point n None)|exact Active]. }
@@ -231,8 +232,8 @@ Proof.
   pose proof (nested_fragment LocalExit md c inner _ _ _ a ge lo _ lines pc l u resume Chain Borrow
     ltac:(apply (resolve _ _ a); auto) Run) as Whole.
   destruct lines; [contradiction|].
-  refine (placed_segment FileCall.owned result a hs c ge lo (cuts os md) (rep os md (inv w md os a ge allow_locals))
-    _ _ l _ _ _ _ _ (rt_refl _ _ _) Here eq_refl Interior Whole).
+  refine (segment_local route c ge lo (cuts os md) (rep os md (inv_by w md os a ge allow_locals route))
+    _ _ l _ _ _ _ _ Stay (rt_refl _ _ _) Here eq_refl Interior Whole).
   intros dst next v j Reach (-> & Done) Dst. change (j = resume) in Dst. subst j. split; [|exact Done].
   destruct Suffix as (y & Y & InR & _). apply existsb_exists. exists y. split; [exact Y|].
   apply existsb_exists. exists resume. split; [now right|apply Nat.eqb_refl].

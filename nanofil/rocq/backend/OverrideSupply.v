@@ -5,7 +5,7 @@ From Nanofil Require Import Syntax Semantics.
 From Backend Require Import Asm Layout Regs Amd64File Amd64Compiled Amd64AuditCompiler
   Gimso SelectRuntime SelectDriver SelectTerms SelectRouting SelectFamilies SelectCrossEdge
   SelectStubExample SelectLinkExample SelectCrossRun SelectCrossImage SelectCrossExample
-  SelectCrossPair FunctionImage OverrideExample ImageSelection OverrideRows.
+  SelectCrossPair FunctionImage OverrideExample ImageSelection OverrideRows ImageDriver.
 From Backend Require SelectScope OpenIR.
 Import ListNotations.
 
@@ -17,9 +17,8 @@ Proof.
   intros Honest Labels. destruct (files_good leaf_id) as (Valid & Cover & (_ & _ & _ & Unique) & Env).
   refine (supply E w dst leaf_env callee_rt c (pieces dst) target r (fun _ => true) eq_refl eq_refl
     (proj2 (SelectScope.whole _ _) Cover) _ _).
-  - refine (channel E w dst leaf_env (pieces dst) target r c eq_refl Honest eq_refl Valid
-      (proj1 Cover) (proj1 (proj2 Cover)) Unique Env _).
-    intros f [Eq|[]]. injection Eq as <-. intros b i [<-|[]] Bad. contradiction.
+  - exact (ImageDriver.return_channel E w dst leaf_env (pieces dst) target r c (fun _ => true)
+      Valid (proj1 Cover) (proj1 (proj2 Cover)) eq_refl Unique Env Honest eq_refl).
   - change (Forall (SelectFamilies.row (OutsideStep:=E) w dst (pieces dst) target leaf_env false r (fun d => d = c)) [fam_entry]).
     constructor; [exact (entry E w dst leaf_env (pieces dst) target r c eq_refl Honest eq_refl Labels)|constructor].
 Qed.
@@ -35,10 +34,8 @@ Proof.
   pose proof (runtime_ok caller_rt (or_introl eq_refl)) as Honest.
   refine (supply E shared md SelectStubExample.env caller_rt call (pieces md) caller r (fun _ => true) eq_refl eq_refl
     (proj2 (SelectScope.whole _ _) Cover) _ _).
-  - refine (channel E shared md SelectStubExample.env (pieces md) caller r call eq_refl Honest eq_refl Valid
-      (proj1 Cover) (proj1 (proj2 Cover)) Unique Env _).
-    intros f [Eq|[]]. injection Eq as <-. intros b i [<-|[<-|[<-|[]]]] Bad; try contradiction.
-    destruct Bad as [<-|[]]. reflexivity.
+  - exact (ImageDriver.return_channel E shared md SelectStubExample.env (pieces md) caller r call (fun _ => true)
+      Valid (proj1 Cover) (proj1 (proj2 Cover)) eq_refl Unique Env Honest eq_refl).
   - change (Forall (task E r) [fam_entry; fam_jump; fam_branch; fam_outside md]).
     constructor; [exact (entry E shared md SelectStubExample.env (pieces md) caller r call eq_refl Honest eq_refl Labels)|].
     constructor; [exact (jump E shared md SelectStubExample.env (pieces md) caller r call eq_refl)|].

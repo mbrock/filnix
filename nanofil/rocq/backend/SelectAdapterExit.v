@@ -8,7 +8,7 @@ From Backend Require Import Asm Plan Layout EmitObject Regs Amd64Word Amd64Memor
   Amd64Step Amd64Asm Amd64Flow Amd64Procedure Amd64ProcedureLoop Amd64AuditDecode
   Amd64AuditEffect Amd64AuditDecodeProof Amd64AllocatedHome Amd64StaticUsesLines Amd64File
   Located Gimso SelectRep SelectFile SelectFragment SelectMoves SelectReturn SelectCall
-  SelectPanic SelectThunkExit SelectInline SelectRelease SelectReservation Amd64Xmm SelectMixed.
+  SelectPanic SelectThunkExit SelectInline SelectRelease SelectReservation Amd64Xmm SelectMixed SelectRouting.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope list_scope.
@@ -116,6 +116,23 @@ Qed.
 Definition save_size (extra : bool) := if extra then 16 else 0.
 Definition extra_pops (extra : bool) := if extra then
   [ins "pop" "q" [reg "r13"]; ins "pop" "q" [reg "r12"]] else [].
+
+(** The adapter has already called the body. Only ordinary instructions
+    and a label remain between the return and the caller's size check. *)
+Lemma routed_exit {E : OpenIR.effect} {result : FileCall.exit_contract} (route : routing a)
+    r res done drop extra post pc v :
+  let lines := tl (generic_entry_call res drop done) ++ extra_pops extra ++
+    [ins "pop" "q" [reg "rbx"]; ins0 "ret" []] in
+  In r [RVoid; RClass W; RClass L; RClass P; RClass Double] -> Abi.adapter_return r = Some res ->
+  fragment result a c ge lo post lines pc l v ->
+  SelectRun.fragment_with a E (policy_of route) FileCall.owned result ge lo c post lines pc l v.
+Proof.
+  intros lines Kind Res. apply SelectRun.instruction_fragment_lift.
+  unfold lines. rewrite (exit_lines _ _ _ _ Kind Res).
+  apply Forall_forall. unfold release, stage_lines, extra_pops.
+  destruct (drop >? 0), (double_result r), extra; intros i Member;
+    repeat (destruct Member as [<-|Member]; [exact I || (intro u; apply (ordinary_here route); discriminate)|]); contradiction.
+Qed.
 
 Definition extra_words (extra : bool) before v p := if extra then
   read_at S64 (bytes v) p = get_reg S64 R13 before /\

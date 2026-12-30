@@ -10,6 +10,7 @@ From Backend Require Import Asm Plan Layout Regs Amd64Word Amd64Memory Amd64Mach
   SelectStack SelectCall SelectReturn SelectDriver SelectInv SelectFile SelectFragment SelectMoves
   SelectAdapterStep SelectAdapterExit SelectAdapterResume SelectAdapterFinish SelectThunkBack SelectThunkBind SelectThunkFinish.
 From Backend Require SelectResult SelectRetained SelectRuntime LocatedReplay SelectReleaseLocals SelectLaneReturn Amd64Xmm.
+From Backend Require Import SelectRouting.
 Import ListNotations.
 Local Open Scope Z_scope.
 
@@ -20,21 +21,21 @@ Section Return.
 Context {result : FileCall.exit_contract}.
 Context {OutsideStep : OpenIR.effect}.
 Context (w : SelectRuntime.world) (md : Syntax.module) (os : list (list (list line)))
-  {rt : linkage} (a : addresses rt (output_lines os)) (ge : genv) (hs : nat -> nat -> havoc).
+  {rt : linkage} (a : addresses rt (output_lines os)) (ge : genv) (route : routing a).
 Let lo := layout_of md.
 Let code := output_lines os.
 Let cut := cuts os md.
-Let run skip := segment FileCall.owned result a hs ge lo cut
-  (rep os md (inv_at w md os a ge allow_locals skip)).
+Let run skip := run_by route (OutsideStep:=OutsideStep) FileCall.owned result ge lo cut
+  (rep os md (inv_at_by w md os a ge allow_locals route skip)).
 
-Theorem nested_adapter (LocalExit : SelectCall.local_exit result) c s pc u f st locals after b j prefix lf pd cs m fuel rc links q K ro arrays :
+Theorem nested_adapter_by (LocalExit : SelectCall.local_exit result) c s pc u f st locals after b j prefix lf pd cs m fuel rc links q K ro arrays :
   let l := mkLConfig (mkLFrame f st locals None (Exec b prefix j)) ((lf,pd)::cs) m fuel in
   let ret := mkLConfig (mkLFrame f st locals None (Exec b [] j)) ((lf,pd)::cs) m fuel in
   let lines := rejump_lines rc b None (EJumpPlain q) in
-  unique_labels code = true -> program_ok md ge -> local_path ge lo [] l ret ->
+  stays_on route lines -> unique_labels code = true -> program_ok md ge -> local_path ge lo [] l ret ->
   invalidate_locals locals m = Some after -> SelectReleaseLocals.released_locals K m after -> SelectEndLocals.returned_rows w ((lf,pd)::cs) m after -> SelectRuntime.represents_memory w u after ->
   balance w allow_locals c lf cs after ->
-  SelectRuntime.ready w md c -> returns_outside a c /\ SelectRuntime.sites_for w md c a ->
+  SelectRuntime.ready w md c -> returns_outside a c /\ services route w md c ->
   (exists entry, label_pc code (call_label c) = Some entry) -> reached md ge c l ->
   LocatedReplay.replay md ge c l -> backed c u -> SelectRetained.retained_on w md c l u K ro arrays ->
   SelectRetained.waiting_all w md K m ro u ((lf,pd)::cs) links ->
@@ -57,7 +58,7 @@ Theorem nested_adapter (LocalExit : SelectCall.local_exit result) c s pc u f st 
   lines <> [] -> placed_at code pc lines -> (forall i, (pc < i < pc + List.length lines)%nat -> cut i = false) ->
   run [] c false l pc u \/ exists n, run [n] c false l pc u.
 Proof.
-  intros l ret lines Unique Program Local Pop Gone Rows History Bank Ready Outside Origin Path Replay Map Roots Waiting Origins Slots Free Chain Child Limit Negative Frame Area
+  intros l ret lines Stay Unique Program Local Pop Gone Rows History Bank Ready Outside Origin Path Replay Map Roots Waiting Origins Slots Free Chain Child Limit Negative Frame Area
     Cases Input Nonempty Here Interior.
   pose proof (local_run _ _ _ _ _ Local) as Skip.
   assert (Reach : reached md ge c ret).
@@ -82,7 +83,7 @@ Proof.
       unfold adapter_window in Window. destruct (Abi.generic_result _) as [need cells] eqn:Pair in Window.
       destruct Window as (_ & _ & res & done & retok & exc & finish & last & Res & _ & Kind & Bound & Address & Tail).
       exists inner,resume,[]. refine (conj Eq (conj Borrow (conj Bound (conj Address (conj (or_introl eq_refl) _))))).
-      intros v x cap lw. refine (finish_adapter w md os a ge hs c s parent before u caller pl lf cs m after locals fuel f st b j d links ls K ro arrays resume v x cap lw
+      intros v x cap lw. refine (finish_adapter w md os a ge route c s parent before u caller pl lf cs m after locals fuel f st b j d links ls K ro arrays resume v x cap lw
       (stack_bytes (SelectHomes.stack_words f)) false Pop Gone Rows History Bank
       Unique Program Ready Outside Origin Reach (replay_local _ _ _ _ _ _ _ Program Ready Replay Local) Map _ Waiting Origins Slots Free Chain Child Limit Apart Plan Ctx
       Objects Home _ _ Framed NZ Back (conj Normal (conj (fun _ => Empty) (conj Negative Point))) (Old after fuel) Low).
@@ -99,13 +100,13 @@ Proof.
         assert (NoLane : double_result (fn_ret f) = false) by
           (rewrite TypeF; destruct d as [[n|]|n]; cbn [SelectResult.result_type destination_type]; try destruct (temp_is_w caller n); reflexivity).
         unfold staged in Data,Shadow. rewrite NoLane in Data,Shadow.
-        refine (thunk_back w md os a hs c ge (rep os md (inv_at w md os a ge allow_locals (pending_names d))) ret lf _ cs s u links parent before ls caller entry mid outgoing alloc drop d f v last x lw
+        refine (thunk_back w md os a route c ge (rep os md (inv_at_by w md os a ge allow_locals route (pending_names d))) ret lf _ cs s u links parent before ls caller entry mid outgoing alloc drop d f v last x lw
           Unique Ready Chain Link Window TypeF Last PC Apart Low ltac:(unfold backed; rewrite Same; exact Map) Bytes Clear Data Shadow SP BP Regs _ resume Address Bound).
         intros y Agree Pages FrameBP Stack Registers Zero Words.
         assert (Size : forall sh, wrap S64 (result_half sh (clear_half (fn_ret f) sh) v) = result_half sh (clear_half (fn_ret f) sh) v).
         { intro sh. unfold result_half. destruct (clear_half (fn_ret f) sh); [reflexivity|apply wrap_small,get_reg_range]. }
         destruct (chain_bounds _ _ _ _ _ _ Chain) as (_ & _ & Thread).
-        refine (finish_thunk w md os a ge hs c s parent before u entry mid caller lf cs m after locals fuel f st b j d outgoing alloc drop links ls K ro arrays last y x cap lw
+        refine (finish_thunk w md os a ge route c s parent before u entry mid caller lf cs m after locals fuel f st b j d outgoing alloc drop links ls K ro arrays last y x cap lw
           Pop Gone Rows History Bank Program Ready Outside Origin Reach (replay_local _ _ _ _ _ _ _ Program Ready Replay Local) Map _ Waiting Slots Free Chain Child Limit Apart Low Objects Saved Link Framed NZ Back
           (conj Normal (conj (fun _ => Empty) (conj Negative Point))) (Old after fuel) TypeF Value Root _ (eq_trans Pages Same) _ FrameBP Stack Registers Zero _ _).
         * destruct Roots; constructor; assumption.
@@ -120,7 +121,7 @@ Proof.
       unfold promoted_window in Window. destruct (Abi.generic_result _) as [need cells] eqn:Pair in Window.
       destruct Window as (res & done & retok & exc & finish & last & Res & _ & Kind & Bound & Address & Tail).
       exists inner,resume,[]. refine (conj Eq (conj Borrow (conj Bound (conj Address (conj (or_introl eq_refl) _))))).
-      intros v x cap lw. refine (finish_adapter w md os a ge hs c s parent before u caller pl lf cs m after locals fuel f st b j d links ls K ro arrays resume v x cap lw pop true
+      intros v x cap lw. refine (finish_adapter w md os a ge route c s parent before u caller pl lf cs m after locals fuel f st b j d links ls K ro arrays resume v x cap lw pop true
         Pop Gone Rows History Bank Unique Program Ready Outside Origin Reach (replay_local _ _ _ _ _ _ _ Program Ready Replay Local) Map _ Waiting Origins Slots Free Chain Child Limit Apart Plan Ctx
         Objects Home _ _ Framed NZ Back (conj Normal (conj (fun _ => Empty) (conj Negative Point))) (Old after fuel) Low).
       + destruct Roots; constructor; assumption.
@@ -154,8 +155,8 @@ Proof.
         unfold body_value; rewrite TypeF; destruct half; auto. }
   pose proof (nested_fragment LocalExit md c inner _ _ _ a ge lo _ lines pc l u resume Chain Borrow ltac:(apply (resolve _ _ a); auto) Run) as Whole.
   enough (run skip c false l pc u) by (destruct Kind as [->|(n & ->)]; [now left|right; now exists n]).
-  destruct lines; [contradiction|]. refine (placed_continuation FileCall.owned result a hs c ge lo cut
-    (rep os md (inv_at w md os a ge allow_locals skip)) _ _ l _ _ _ _ _ (rt_refl _ _ _) Here eq_refl Interior Whole).
+  destruct lines; [contradiction|]. refine (placed_local route c ge lo cut
+    (rep os md (inv_at_by w md os a ge allow_locals route skip)) _ _ l _ _ _ _ _ Stay (rt_refl _ _ _) Here eq_refl Interior Whole).
   intros dst next v i _ [-> End] Dst. change (i = resume) in Dst. now subst i.
 Qed.
 End Return.

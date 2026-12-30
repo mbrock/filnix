@@ -168,7 +168,7 @@ Proof.
   intros cut run Res Off Unique Exit [Here Inside] Space Back BX TLS Kind
     Clear (body & Size & x & low & cap & [Data Shadow] & Root & Raw & Value) Done.
   rewrite TLS in Data,Shadow.
-  refine (thunk_result a hs c ge (layout_of md) cut rep l pc v (label ++ ".out")%string (label ++ ".retok")%string
+  refine (thunk_result a (SelectRouting.FileRun a hs) c ge (layout_of md) cut rep l pc v (label ++ ".out")%string (label ++ ".retok")%string
     (label ++ ".exc")%string exit rc d res srcs x low Res Off Unique Here Inside Space Back BX Exit Clear Size Data Shadow _).
   intros t Bytes Map BP Regs Zero Words.
   assert (Home : home_lower w K m ro t low cap).

@@ -67,7 +67,7 @@ Proof.
   change (allocated_context (Abi.module_symbols md) f pl = Some r) in B. rewrite Ctx in B. injection B as <-.
   pose proof (body_frame _ _ _ _ _ Body) as Frame.
   rewrite TLS in Data,Shadow. assert (LW : wrap S64 lw = lw) by (rewrite <- Shadow; apply wrap_small,read_at_range).
-  refine (copy_result a hs c ge (cuts os md) after result md l lf x lw cap parent v rc pl dest pc exc retok finish
+  refine (copy_result a (SelectRouting.FileRun a hs) c ge (cuts os md) after result md l lf x lw cap parent v rc pl dest pc exc retok finish
     Unique Here Inside V Member Ctx (initial_cc _ _ _ Ready) Back (bounds_at _ _ _ _ _ _ _ _ State)
     (proj2 (proj2 (chain_bounds _ _ _ _ _ _ Chain))) Framed (area _ _ _ _ _ _ _ _ State pl rc Plan Ctx)
     Body _ Home Clear Len _ LW Data Shadow _).
