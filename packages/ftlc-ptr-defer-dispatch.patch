@@ -1,7 +1,6 @@
 --- a/src/front/parser_impl.h
 +++ b/src/front/parser_impl.h
-@@ -3556,6 +3556,7 @@
-     };
+@@ -3557,6 +3557,7 @@
      UnorderedMap<String, Vec<MfpBase>> mfp_bases_;
      OrderedMap<String, FpInfo> fp_dispatchers_;
      UnorderedMap<i64, Var*> pizlo_tokens_;

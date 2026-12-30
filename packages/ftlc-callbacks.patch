@@ -1,8 +1,6 @@
 --- a/src/front/parser.cpp
 +++ b/src/front/parser.cpp
-@@ -256,6 +256,11 @@
-     if (view_on_) prog_.view = build_view();
-     prog_.fn_ids = first_func_id + i64(func_by_id_.size()) - 1;
+@@ -258,4 +258,9 @@
      prog_.first_fn_id = first_func_id;
      prog_.fn_by_id = func_by_id_;
 +    // An initializer can take a callback's address without calling it in

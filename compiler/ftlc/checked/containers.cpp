@@ -85,6 +85,8 @@ int main(int argc, char **) {
     } catch (const std::out_of_range &e) {
         if (!*e.what() || view.at(1) != '2') return 9;
     }
+    if (view.find('2', 1) != 1 || view.find("42") != 0 || view.find("42", 1) != view.npos ||
+        view.find("", 2) != 2 || view.find("", 3) != view.npos) return 24;
     std::vector<int> numbers(1, 42);
     try {
         numbers.at(1);

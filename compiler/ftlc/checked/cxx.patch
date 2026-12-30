@@ -1,3 +1,15 @@
+--- a/src/front/hooks.h
++++ b/src/front/hooks.h
+@@ -36,2 +36,3 @@
+     X(rt_statics_register) X(rt_stdc) X(rt_str_append_raw) X(rt_str_capacity) X(rt_str_cmp) X(rt_str_lt)             \
++    X(rt_str_cmp_raw)                                                                                               \
+     X(rt_str_cmp_cstr) X(rt_str_cmp_lit) X(rt_str_cstr) X(rt_str_eq) X(rt_str_eq_raw) X(rt_str_fill) X(rt_str_free)  \
+--- a/src/rt/runtime/core.c
++++ b/src/rt/runtime/core.c
+@@ -22,2 +22,3 @@
+              rt_str_cmp = __ftl_str_cmp, rt_str_lt = __ftl_str_lt, rt_str_cmp_cstr = __ftl_str_cmp_cstr,
++             rt_str_cmp_raw = __ftl_str_cmp_raw,
+              rt_str_cmp_lit = __ftl_str_cmp_lit, rt_str_cstr = __ftl_str_cstr,
 --- a/src/front/sema_funcptr.cpp
 +++ b/src/front/sema_funcptr.cpp
 @@ -128,7 +128,7 @@
@@ -28,7 +40,7 @@
 +        if (prog_.cxx) {
 +            for (const char* name : {"sdata", "slen", "ssetlen", "str_free", "str_copy", "str_append_raw", "str_push",
 +                    "str_substr", "cmp_bytes", "str_lt", "str_eq", "memeq", "str_find_raw", "str_find_char", "hash_str",
-+                    "index_of", "str_from_u64", "str_from_i64", "parse_u64",
++                    "find_raw", "index_of", "str_from_u64", "str_from_i64", "parse_u64",
 +                    "str_hash", "vec_set_capacity", "vec_alloc", "reverse", "node_free", "free_later", "scap", "fmt_u64", "str_set", "str_cat",
 +                    "u64_dec_fast", "msg_put", "terminate_msg", "guard_acquire", "guard_release", "guard_abort"})
 +                prog_.roots.push_back(rt(String("__pz_checked___ftl_") + name));
@@ -66,28 +78,16 @@
          } else if (r->ty->is_string()) {
              if (op == ExprKind::Eq || op == ExprKind::Ne) {
                  Expr* eq = rt_call(HookId::rt_str_eq, {a, addr_of(materialize(r))}, loc);
-@@ -528,6 +528,10 @@
-
- Expr* Parser::str_data(Expr* s) {
-     Expr* m = str_mask(s);
+@@ -529,4 +530,8 @@
+     Type* pt = cxx() && obj_const(s) ? ptr(Types::qual(char_type, Type::cv_const)) : char_ptr_type;
+     Expr* heap = member(s, str_off(HookId::str_data), char_ptr_type);
 +    if (parse_setup.pizlo_stack) {
-+        Type* p = cxx() && obj_const(s) ? ptr(Types::qual(char_type, Type::cv_const)) : char_ptr_type;
-+        return cond_of({p, m, cast(member(s, str_off(HookId::str_data), char_ptr_type), p), cast(addr_of(s), p)}, s->loc);
++        Expr* large = bin(ExprKind::Lt, cmp_type(), str_flag(s), int_lit(0, long_type));
++        return cond_of({pt, large, cast(heap, pt), cast(addr_of(s), pt)}, s->loc);
 +    }
-     Expr* heap_part = bin(ExprKind::BitAnd, long_type, cast(member(s, str_off(HookId::str_data), char_ptr_type), long_type), m);
-     Expr* in_part =
-         bin(ExprKind::BitAnd, long_type, cast(addr_of(s), long_type),
-@@ -1087,7 +1092,8 @@
-         if (o->kind == ExprKind::Str) {
-             i64 n;
-             Expr* p = str_lit_expr(o, &n);
--            return rt_call(HookId::rt_str_cmp_lit, {a, p, int_lit(n, long_type)}, loc);
-+            return rt_call(parse_setup.pizlo_stack ? HookId::rt_str_cmp_raw : HookId::rt_str_cmp_lit,
-+                           {a, p, int_lit(n, long_type)}, loc);
-         }
-         return rt_call(HookId::rt_str_cmp_cstr, {a, rvalue(o)}, loc);
-     }
-@@ -2046,8 +2052,9 @@
+     return cast(str_select(s, cast(heap, long_type), cast(addr_of(s), long_type)), pt);
+ }
+@@ -2046,8 +2051,9 @@
          Var* ps = new_temp(ptr(vt), loc);
          Expr* seq = assign(var_ref(ps, loc), addr_of(m));
          for (u32 off = 0; off < vt->size; off += 8) {
@@ -358,7 +358,7 @@
  }
 --- a/src/rt/prelude/memory.hpp
 +++ b/src/rt/prelude/memory.hpp
-@@ -250,7 +250,12 @@
+@@ -250,8 +250,13 @@
  extern int __ftl_threaded;
 +inline bool __ftl_cb_atomic() {
 +  // Checked code must not read the native runtime's mutable thread flag.
@@ -373,12 +373,14 @@
  inline bool __ftl_cb_inc_nz(long* n) {
 -  if (__builtin_expect(__ftl_threaded, 0)) {
 +  if (__ftl_cb_atomic()) {
-@@ -270,4 +275,4 @@
+     long c = __builtin_ftl_asm(11 | 8 << 8, 0, n __FTL_ORDER(0));
+@@ -270,5 +275,5 @@
  inline void __ftl_cb_weak_release(long* n) {
    __ftl_cb* b = (__ftl_cb*)n;
 -  if (__builtin_expect(__ftl_threaded, 0)) {
 +  if (__ftl_cb_atomic()) {
      if (__builtin_ftl_asm(14 | 8 << 8, 0, &b->w, -1L __FTL_ORDER(4)) == 1) __ftl_cb_free(b);
+   } else if (--b->w == 0) __ftl_cb_free(b);
 @@ -290,4 +295,4 @@
  inline void __ftl_cb_release(long* n) {
 -  if (__builtin_expect(__ftl_threaded, 0)) {

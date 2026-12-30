@@ -254,7 +254,7 @@ index b51d2c2..0904ac1 100644
 @@ -7558,6 +7560,24 @@ void Parser::check_global_redecl(u32 name, Type* ty, DeclSpec& ds, SrcLoc loc) {
  
  void Parser::global_var_init(u32 name, Type* ty, DeclSpec& ds, SrcLoc loc) {
-     ConstexprInit cx_init(c_constexpr_init_, !cxx() && ds.is_constexpr);
+     Override cx_init(c_constexpr_init_, !cxx() && ds.is_constexpr);
 +    if (parse_setup.pizlo_stack && !in_runtime()) {
 +        // Reject definitions before they can overwrite a runtime initializer,
 +        // even if no checked function ever takes the variable's address.
@@ -1055,7 +1055,7 @@ index 5219d73..cde54fe 100644
                  c->imm = e->ival;
                  f_->constant_p |= asm_imm_kind(e->ival) == AsmOp::ConstantP;
                  f_->naked_asm |= asm_imm_kind(e->ival) == AsmOp::NakedBlob;
-@@ -3479,14 +3503,16 @@ class Lowerer {
+@@ -3479,16 +3503,18 @@ class Lowerer {
      }
  
      Inst* conditional_value(Expr* e) {
@@ -1063,6 +1063,8 @@ index 5219d73..cde54fe 100644
 +        // Both arms of an aggregate conditional yield the address of the selected object.
 +        Ty ty = e->ty->is_aggregate() ? addr_ty_ : value_ty(e->ty);
          if (e->ty->kind == TypeKind::Void) ty = Ty::None;
+         if (e->kind == ExprKind::Cond && e->eager_select)
+             return emit(Op::Select, ty, {value(e->a), value(e->b), value(e->c)});
          if (e->kind == ExprKind::Cond && (ty == Ty::I32 || ty == Ty::I64) && e->b->kind == ExprKind::Int
              && e->c->kind == ExprKind::Int && e->a->kind == ExprKind::Var && !e->a->ty->is_float() && in_loop_cond_) {
              return emit(Op::Select, ty, {zero_test(value(e->a)),iconst(e->b->ival, ty), iconst(e->c->ival, ty)});

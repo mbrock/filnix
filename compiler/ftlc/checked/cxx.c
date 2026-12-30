@@ -81,22 +81,24 @@ int __pz_checked___ftl_str_eq(struct __ftl_string *a, struct __ftl_string *b) {
     return __ftl_slen(a) == __ftl_slen(b) && !memcmp(__ftl_sdata(a), __ftl_sdata(b), __ftl_slen(a));
 }
 int __pz_checked___ftl_memeq(const char *a, const char *b, long n) { return !memcmp(a, b, n); }
-long __pz_checked___ftl_str_find_raw(struct __ftl_string *s, const char *p, long n, long from) {
-    long len = __ftl_slen(s);
+long __pz_checked___ftl_find_raw(const char *s, long len, const char *p, long n, long from) {
     if (from < 0 || from > len || n < 0 || n > len - from) return -1;
+    if (!n) return from;
     for (long i = from; i <= len - n; ++i)
-        if (!memcmp(__ftl_sdata(s) + i, p, n)) return i;
+        if (!memcmp(s + i, p, n)) return i;
     return -1;
 }
-long __pz_checked___ftl_str_find_char(struct __ftl_string *s, int c, long from) {
-    char ch = c;
-    return __pz_checked___ftl_str_find_raw(s, &ch, 1, from);
+long __pz_checked___ftl_str_find_raw(struct __ftl_string *s, const char *p, long n, long from) {
+    return __pz_checked___ftl_find_raw(__ftl_sdata(s), __ftl_slen(s), p, n, from);
 }
 long __pz_checked___ftl_index_of(const char *p, long from, long n, int c) {
     if (from < 0) return -1;
     for (long i = from; i < n; ++i)
         if ((unsigned char)p[i] == (unsigned char)c) return i;
     return -1;
+}
+long __pz_checked___ftl_str_find_char(struct __ftl_string *s, int c, long from) {
+    return __pz_checked___ftl_index_of(__ftl_sdata(s), from, __ftl_slen(s), c);
 }
 unsigned long __pz_checked___ftl_hash_str(const char *p, long n) {
     unsigned long h = 14695981039346656037UL;

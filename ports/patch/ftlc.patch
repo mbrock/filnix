@@ -111,8 +111,7 @@ the worker template, so put its definition with the other parallel helpers.
 +#endif
 --- a/src/support/support.cpp
 +++ b/src/support/support.cpp
-@@ -211,14 +211,3 @@
- bool in_parallel_job() { return in_job; }
+@@ -212,13 +212,2 @@
  thread_local jmp_buf* worker_fatal_jmp = nullptr;
 -template <class F>
 -static void catch_worker_fatal(F&& fn) {
