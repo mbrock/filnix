@@ -32,17 +32,15 @@ Definition external_address s := if String.eqb s fip then base + Z.pos archive e
     | Some (_,x) => x
     | None => if String.eqb s "filc_free_singleton" then 0x810000 else 0x820000 end end.
 
-(** The zmemmove getter returns a payload eight bytes short of a
-    sixteen-byte boundary. We give it a separate synthetic slot here.
-    The example below checks that the observed payload fails the contract.
-    We also use synthetic slots for library data. *)
+(** We use the observed offsets for all library function objects,
+    including zmemmove. Library data still occupies synthetic slots. *)
 Fixpoint slot (n : name) (rs : list row) : Z := match rs with
   | [] => 0 | r :: tail => if name_eqb n (key r) then 0 else 4096 + slot n tail end.
 Definition payload n := match Term.lookup n library_objects with
   | Some (lib,b,_,_) => load lib + b | None => base + 0x63d30 end.
 Definition sample := LayoutAt base
   (fun n => (Cache (0x900000 + slot n inventory0) (0x900100 + slot n inventory0),false))
-  (fun n => if name_eqb n (TAtom "zmemmove") then 0xb00000 else payload n)
+  payload
   (fun n => if name_eqb n (TAtom "atexit") then Some (1066,base + Z.pos archive) else
     match Term.lookup n library_objects with
     | Some (lib,_,tag,x) => if tag =? 0 then None else Some (tag,load lib + x)
@@ -55,7 +53,7 @@ Definition fit r := match provider r with
     | Data _ _ => let b := payload_base (fst (library sample (key r))) in
       (16 <=? b) && (b <? 2^48) && (b mod 2 =? 0)
     | Function _ => let b := library_function sample (key r) in
-      (16 <=? b) && (b <? 2^48) && (b mod 16 =? 0) end end.
+      (16 <=? b) && (b <? 2^48) && (b mod 8 =? 0) end end.
 Lemma fits_all : forallb fit (inventory offsets) = true.
 Proof. vm_compute. reflexivity. Qed.
 Lemma good : admissible sample offsets.
@@ -259,11 +257,22 @@ Proof.
 Qed.
 End Imports.
 
-Definition observed_layout := LayoutAt base (library sample) payload (library_fast sample)
-  external_address (fun _ => []).
-Example unaligned : payload (TAtom "zmemmove") = pizlo + 0x2cd008 /\ ~ admissible observed_layout offsets.
+(** The same address passes for a library object and fails for a compiled
+    definition. Moving the library object four bytes also fails. *)
+Example alignment :
+  let n := TAtom "zmemmove" in let b := pizlo + 0x2cd008 in
+  lower (relocate sample offsets) n = Some b /\
+  valid_base (Row n None [0%nat] (Function b)) = true /\
+  valid_base (Row n (Some 1%nat) [0%nat] (Function b)) = false /\
+  valid_base (Row n None [0%nat] (Function (b+4))) = false.
+Proof. vm_compute. repeat split. Qed.
+
+Definition shifted := LayoutAt base (library sample)
+  (fun n => if name_eqb n (TAtom "zmemmove") then payload n + 4 else payload n)
+  (library_fast sample) external_address (fun _ => []).
+Example unaligned : ~ admissible shifted offsets.
 Proof.
-  split; [vm_compute; reflexivity|]. intros (_ & _ & Rows).
+  intros (_ & _ & Rows).
   pose (r := Row (TAtom "zmemmove") None [0%nat] (Function 16)).
   assert (Hit : In r (inventory offsets)) by (vm_compute; repeat (first [left; reflexivity | right])).
   pose proof (proj2 (proj2 (Rows r Hit))) as Bad. vm_compute in Bad. discriminate.

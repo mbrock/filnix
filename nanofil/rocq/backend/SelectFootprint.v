@@ -21,10 +21,13 @@ Definition singleton_at v lw :=
   header_at (set_reg S64 RCX lw v) lw (mkRegion (global_id lw) lw GlobalData Freed) true /\
   accessible S64 (lw - 8) v = true /\ read_at S64 (bytes v) (lw - 8) = 7 * 2^48.
 
-(** A function object has no data payload. Its upper bound equals its
-    lower bound, and its second word holds the lower and the flags. *)
+(** A standalone world checks only word alignment because it does not
+    know who supplied the function object. The image also checks that
+    compiled definitions start on sixteen-byte boundaries. The flags
+    mark this read-only function as global, so the collector skips it
+    before it rounds any address down to a heap allocation boundary. *)
 Definition function_header v b :=
-  16 <= b < 2^48 /\ b mod 16 = 0 /\ accessible S64 (b-16) v = true /\
+  16 <= b < 2^48 /\ b mod 8 = 0 /\ accessible S64 (b-16) v = true /\
   read_at S64 (bytes v) (b-16) = b /\ accessible S64 (b-8) v = true /\
   read_at S64 (bytes v) (b-8) = b + 131 * 2^48.
 

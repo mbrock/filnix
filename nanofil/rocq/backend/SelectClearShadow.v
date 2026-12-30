@@ -32,7 +32,7 @@ Proof.
       destruct B as (i & E & B). assert (i = b) by (unfold object_cap in E; destruct (ro i),(ro b); congruence). subst i.
       exact (lower_even _ _ _ _ (headers_on _ _ _ _ _ Heap _ _ B F)).
     + exact (lower_even _ _ _ _ H).
-    + apply Z.mod_divide; [lia|]. exists (8 * (src / 16)). pose proof (Z.div_mod src 16 ltac:(lia)). lia.
+    + apply Z.mod_divide; [lia|]. exists (4 * (src / 8)). pose proof (Z.div_mod src 8 ltac:(lia)). lia.
 Qed.
 
 Lemma source_kind : src = 0 \/ (exists i r, src = Values.addr i /\ K i /\ object_region i (m_regions m) = Some r) \/

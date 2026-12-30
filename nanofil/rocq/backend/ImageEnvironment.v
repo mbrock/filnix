@@ -120,9 +120,13 @@ Definition view_of T i w := World (fun s v => compiled T s = false /\ valid_call
   (borrows w) (represents_memory w)
   (lock_state w) (getter_pair w) (cache_at T i) (origins T i) (singleton_base T)
   (lower T) (fast T) (foreign_function T) (imports T i) (registered_frame w) (local_space w).
+(** The compiler aligns each function object to sixteen bytes. A library
+    can pack its static function objects consecutively at word boundaries. *)
 Definition valid_base r := let b := ptr_addr (pointer r) in
   (16 <=? b) && (b <? 2^48) && Z.even b &&
-  match value r with Function _ => b mod 16 =? 0 | _ => true end.
+  match value r with
+  | Function _ => b mod (match provider r with Some _ => 16 | None => 8 end) =? 0
+  | _ => true end.
 Definition coherent T := unique (map (fun r => name_text (key r)) (shared T)) &&
   forallb valid_base (inventory T).
 Definition at_address T i s x := negb (outside T s) &&
@@ -203,7 +207,7 @@ Definition admissible L T := 0 <= bias L /\ bias L mod 16 = 0 /\
   | Some _ => bias L + ptr_addr (pointer r) < 2^48
   | None => readers r <> [] /\ match value r with
       | Data _ _ => let b := payload_base (fst (library L (key r))) in 16 <= b < 2^48 /\ b mod 2 = 0
-      | Function _ => let b := library_function L (key r) in 16 <= b < 2^48 /\ b mod 16 = 0 end end.
+      | Function _ => let b := library_function L (key r) in 16 <= b < 2^48 /\ b mod 8 = 0 end end.
 Definition layout_claim := forall T H i md L, admissible L T ->
   candidate T H i md <> None -> candidate (relocate L T) H i md <> None.
 

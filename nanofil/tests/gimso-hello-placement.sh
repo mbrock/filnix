@@ -120,6 +120,7 @@ closed Census missing missing-free.log
 closed Joint library_entry library-entry.log
 closed Joint two_entries library-examples.log
 closed Joint wrong_target library-control.log
+closed Joint alignment alignment.log
 closed Joint unaligned alignment-control.log
 closed HelloOrigins links origin-links.log
 closed HelloOrigins both origin-rows.log

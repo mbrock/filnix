@@ -76,7 +76,7 @@ Proof.
     + destruct (library L (key r)) as [h so]. cbn in *. destruct Rows as [Range Par].
       rewrite !andb_true_iff, Z.leb_le, Z.ltb_lt. repeat split; try lia. now apply Half.
     + cbn in *. destruct Rows as [Range Par]. rewrite !andb_true_iff, Z.leb_le, Z.ltb_lt, Z.eqb_eq. repeat split; try lia.
-      apply Half. apply Z.mod_divide in Par; [|lia]. destruct Par as [k ->]. replace (k*16) with (k*8*2) by lia. apply Z.mod_mul. lia.
+      apply Half. apply Z.mod_divide in Par; [|lia]. destruct Par as [k ->]. replace (k*8) with (k*4*2) by lia. apply Z.mod_mul. lia.
 Qed.
 
 Lemma coherent_shift : coherent T = true -> coherent T' = true.
