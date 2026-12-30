@@ -1,28 +1,24 @@
-# Build-platform code generators whose output targets Fil-C.
+# Fil-C and checked FTLC need native tools that generate C for the ported
+# libraries. The native package set keeps its ordinary tools.
 #
 # GLib's gdbus-codegen and glib-genmarshal, Meson's mkenums_simple, valac,
 # gtkdoc-scangobj and the introspection scanner's gdump.c emit C for the
-# package being built. Under Fil-C that C must treat GType as a pointer.
-# Like a compiler, these tools are target-dependent, so patch them in the
-# package set whose target is Fil-C (pkgsBuildHost): splicing then selects
-# them for Fil-C nativeBuildInputs.
-# The native package set, whose target is not Fil-C, keeps its ordinary tools.
+# package being built. The GLib port treats GType as a pointer, so the
+# generated C must do the same. Nixpkgs selects the patched tools from
+# pkgsBuildHost when it resolves nativeBuildInputs for the target.
 #
 # GLib and gobject-introspection are native twins of the Fil-C ports, at the
 # same versions: generated code must only use APIs the target GLib has, and
 # Meson negotiates scanner options by the build GI's version. Only the
 # target-neutral parts of the port patches apply; the rest assume Fil-C.
 #
-# The twins are tools, not libraries for the build platform. Replacing
-# pkgsBuildHost's glib would relink every native library there against GLib
-# 2.80.4 (Pango, GTK, Qt, glibmm, SDL's PipeWire...), rebuilding them outside
-# the binary cache and breaking those that need a newer GLib. So the twins
-# are built from pkgsBuildHost but only the Fil-C set's view of it,
-# `pkgsBuildHost` (and so `buildPackages` and splicing), names them; native
-# packages inside pkgsBuildHost keep the ordinary GLib.
+# Only the target's view of pkgsBuildHost exposes the twins. Replacing GLib
+# inside pkgsBuildHost would rebuild native libraries such as Pango and GTK
+# outside the binary cache. Some need a newer GLib than the port provides.
 final: prev:
 let
   inherit (prev) lib;
+  ported = platform: platform.isFilc || (platform.isFtlcChecked or false);
 
   # The ports DSL for package set `pkgs`, applied to one of its packages.
   dsl = pkgs: import ./default.nix { inherit lib pkgs; };
@@ -243,7 +239,7 @@ let
       ];
     };
 in
-if prev.stdenv.targetPlatform.isFilc && !prev.stdenv.hostPlatform.isFilc then
+if ported prev.stdenv.targetPlatform && !ported prev.stdenv.hostPlatform then
   let
     inherit (dsl prev) patch use;
   in
@@ -280,7 +276,7 @@ if prev.stdenv.targetPlatform.isFilc && !prev.stdenv.hostPlatform.isFilc then
     ];
   }
 else if
-  prev.stdenv.hostPlatform.isFilc && !prev.stdenv.buildPlatform.isFilc
+  ported prev.stdenv.hostPlatform && !ported prev.stdenv.buildPlatform
 then
   {
     # The default targetPackages.stdenv.cc bootstraps an ordinary LLVM cross

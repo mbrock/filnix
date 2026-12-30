@@ -39,50 +39,63 @@ let
       blockRustGo ? false,
       crossOverlays ? [ ],
       permittedInsecurePackages ? [ ],
+      checkedStdenv ? null,
     }:
     let
       cc = if staging then filcc-staging else filcc;
+      checked = checkedStdenv != null;
     in
     import nixpkgs {
       localSystem = system;
-      crossSystem.config = "${pkgs.stdenv.hostPlatform.parsed.cpu.name}-unknown-linux-gnufilc0";
+      crossSystem =
+        if checked then
+          {
+            inherit system;
+            isStatic = true;
+            isFtlcChecked = true;
+          }
+        else
+          {
+            config = "${pkgs.stdenv.hostPlatform.parsed.cpu.name}-unknown-linux-gnufilc0";
+          };
       config.permittedInsecurePackages = permittedInsecurePackages;
       # Nixpkgs 26.11 marks GTK 2 broken to announce its removal; it
       # still builds, natively and for Fil-C.
       config.problems.handlers."gtk+".broken = "ignore";
       config.replaceCrossStdenv =
-        { buildPackages, baseStdenv }:
-        let
-          stdenv = baseStdenv.override {
-            inherit cc;
-          };
-        in
-        if blockRustGo then
-          import ../lib/block-rust-go.nix {
-            inherit (buildPackages) lib stdenvAdapters;
-          } stdenv
+        if checked then
+          checkedStdenv
         else
-          stdenv;
-      crossOverlays = [
-        (final: prev: {
-          gnufilc0 = cc;
-        })
-        (import ../ports/overlay.nix pkgs)
-      ]
-      ++ nixlib.optional (system == "x86_64-linux") (
-        import ../ports/fil-rust.nix {
-          inherit pkgs filcc-staging;
-        }
-      )
-      # tzdata's now.ck compares zones from the build date on, so
-      # 2026c fails it from 2026-11-01 (Vancouver and Phoenix agree from
-      # then). It lints the data, not zic or zdump; run the rest.
-      ++ [
-        (final: prev: {
-          tzdata = prev.tzdata.overrideAttrs { checkTarget = "check_mild back.ck"; };
-        })
-      ]
-      ++ crossOverlays;
+          { buildPackages, baseStdenv }:
+          let
+            stdenv = baseStdenv.override {
+              inherit cc;
+            };
+          in
+          if blockRustGo then
+            import ../lib/block-rust-go.nix {
+              inherit (buildPackages) lib stdenvAdapters;
+            } stdenv
+          else
+            stdenv;
+      crossOverlays =
+        nixlib.optional (!checked) (final: prev: { gnufilc0 = cc; })
+        ++ [ (import ../ports/overlay.nix pkgs) ]
+        # The Rust bridge emits Fil-C objects, not FTLC source archives.
+        ++ nixlib.optional (!checked && system == "x86_64-linux") (
+          import ../ports/fil-rust.nix {
+            inherit pkgs filcc-staging;
+          }
+        )
+        # tzdata's now.ck compares zones from the build date on, so
+        # 2026c fails it from 2026-11-01 (Vancouver and Phoenix agree from
+        # then). It lints the data, not zic or zdump; run the rest.
+        ++ [
+          (final: prev: {
+            tzdata = prev.tzdata.overrideAttrs { checkTarget = "check_mild back.ck"; };
+          })
+        ]
+        ++ crossOverlays;
 
       overlays = [
         (import ../ports/build-tools.nix)

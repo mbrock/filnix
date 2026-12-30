@@ -2,8 +2,7 @@
 # them at link time with --pizlo-object, then links the checked object against
 # either FUGC or the small collector via ftlc-ptr-link.
 {
-  nixpkgs,
-  pkgs,
+  mkPkgsFilc,
   filcc-staging,
   collector ? "fugc",
   crossOverlays ? [ ],
@@ -12,37 +11,26 @@ assert builtins.elem collector [
   "fugc"
   "small"
 ];
-import nixpkgs {
-  localSystem = "x86_64-linux";
-  crossSystem = {
-    system = "x86_64-linux";
-    isStatic = true;
-  };
+mkPkgsFilc {
   crossOverlays = [
     (final: prev: {
       ftlc = final.stdenv.cc.cc;
-      # Fil-C's OpenSSL recipe uses native assembly. The checked Python
-      # patches target 3.14 rather than Fil-C's 3.12. Perl needs the
-      # Fil-C port's pointer tables for the stash cache and XS modules.
-      _filFtlcUpstream = {
-        inherit (prev)
-          openssl
-          python3
-          ;
-      };
-    })
-    (import ../ports/overlay.nix pkgs)
-    (final: prev: {
-      inherit (prev._filFtlcUpstream)
-        openssl
-        python3
-        ;
+      # The GC and static-module patches target CPython 3.14, not the
+      # Fil-C port's 3.12. Use the patched interpreter for its scope too.
+      python3 = prev.python314;
+      python314 = final.python3;
+      python3Packages = prev.lib.dontRecurseIntoAttrs final.python3.pkgs;
+      perl5 = final.perl;
+      perl5Packages = final.perl.pkgs;
+      perlPackages = prev.lib.dontRecurseIntoAttrs final.perl5Packages;
+      # runtimeShell needs the same configure probes and pointer fixes.
+      bashNonInteractive = final.bash.override { interactive = false; };
     })
     (import ../ftlc-ports "common.nix")
     (import ../ftlc-ports "checked.nix")
   ]
   ++ crossOverlays;
-  config.replaceCrossStdenv =
+  checkedStdenv =
     { buildPackages, baseStdenv }:
     let
       baseFtlc = buildPackages.callPackage ../packages/ftlc.nix { };

@@ -34,8 +34,7 @@
         args:
         import ./flake/fil-ftlc.nix (
           {
-            inherit nixpkgs;
-            inherit (x86Set) pkgs filcc-staging;
+            inherit (x86Set) mkPkgsFilc filcc-staging;
           }
           // args
         );

@@ -5,6 +5,8 @@ pkgs: final: prev:
 let
   portDSL = import ./default.nix { inherit (pkgs) lib pkgs; };
   portList = import ../ports.nix { inherit pkgs prev final; };
+  host = prev.stdenv.hostPlatform;
+  portedTarget = host.isFilc || (host.isFtlcChecked or false);
 
   # A program from the Fil-C sysroot's glibc.
   libcTool =
@@ -15,13 +17,24 @@ let
     '';
 in
 portDSL.makeOverlay portList final prev
-// pkgs.lib.optionalAttrs prev.stdenv.hostPlatform.isFilc {
+// pkgs.lib.optionalAttrs host.isFilc {
   ftlc = (final.callPackage ../packages/ftlc.nix { }).overrideAttrs {
     # The slab and arena allocators reconstruct pointers from integer addresses.
     NIX_CFLAGS_COMPILE = "-DFTLC_SYSTEM_MALLOC -DFTLC_ASAN_ARENA";
     patches = [ ./patch/ftlc.patch ];
   };
 
+  # These adapters call the Fil-C allocator and collector directly.
+  boehmgc = final.callPackage ./boehmgc { inherit (prev) boehmgc; };
+  jemalloc = final.callPackage ./jemalloc { inherit (prev) jemalloc; };
+
+  getent = libcTool "getent";
+  getconf = libcTool "getconf";
+  unixtools = prev.unixtools // {
+    inherit (final) getent getconf;
+  };
+}
+// pkgs.lib.optionalAttrs portedTarget {
   # libunwind's unwinder is hand-written assembly without SaRCAsm
   # annotations, and cannot follow Fil-C frames anyway. Packages that check
   # availability (GStreamer, strace, ...) then build without it.
@@ -183,18 +196,6 @@ portDSL.makeOverlay portList final prev
 
   qt6 = prev.qt6.overrideScope (import ./qt6.nix { inherit pkgs final; });
 
-  # Boehm GC's API on Fil-C's own collector (docs/boehm-on-fugc.md).
-  boehmgc = final.callPackage ./boehmgc { inherit (prev) boehmgc; };
-
-  # unixtools takes glibc's getent and getconf only when libc is "glibc", and
-  # NetBSD's otherwise, which do not evaluate here. The Fil-C sysroot has
-  # glibc's.
-  getent = libcTool "getent";
-  getconf = libcTool "getconf";
-  unixtools = prev.unixtools // {
-    inherit (final) getent getconf;
-  };
-
   # The Emacs port (the 30.1 fork, ports.nix) has no GUI; the -nox variants
   # come from Nixpkgs' Emacs scope and would miss the port (and bring native
   # compilation along). emacs30 was its name before Nixpkgs 26.11.
@@ -210,11 +211,8 @@ portDSL.makeOverlay portList final prev
   tree-sitter = final.callPackage ./tree-sitter.nix {
     inherit (prev) tree-sitter;
   };
-
-  # jemalloc's API on Fil-C's own allocator (docs/jemalloc-on-fugc.md).
-  jemalloc = final.callPackage ./jemalloc { inherit (prev) jemalloc; };
 }
-// pkgs.lib.optionalAttrs prev.stdenv.hostPlatform.isFilc (
+// pkgs.lib.optionalAttrs portedTarget (
   import ./php.nix { inherit final prev; }
   // import ./nix.nix { inherit pkgs final prev; }
 )

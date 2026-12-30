@@ -8,7 +8,9 @@
   withSafeAssembly ? false,
   ...
 }:
-
+let
+  inherit (stdenv.hostPlatform) isStatic;
+in
 stdenv.mkDerivation rec {
   pname = "openssl";
   version = "3.5.9";
@@ -19,8 +21,9 @@ stdenv.mkDerivation rec {
   };
 
   # NIX_SSL_CERT_FILE overrides the default CA file, as in Nixpkgs.
-  patches = [
-    ./patch/openssl-3.5.9.patch
+  # The assembly forwarders call the Fil-C runtime, which static FTLC
+  # objects cannot link. The portable C build uses upstream C sources.
+  patches = lib.optional (!isStatic) ./patch/openssl-3.5.9.patch ++ [
     "${path}/pkgs/development/libraries/openssl/3.5/nix-ssl-cert-file.patch"
   ];
 
@@ -33,7 +36,7 @@ stdenv.mkDerivation rec {
   setOutputFlags = false; # Don't let stdenv add --bindir/--libdir flags
 
   nativeBuildInputs = [ perl ];
-  buildInputs = [ zlib ];
+  buildInputs = lib.optional (!isStatic) zlib;
 
   postPatch = ''
     patchShebangs Configure config
@@ -46,16 +49,32 @@ stdenv.mkDerivation rec {
   # The older port uses runtime forwarders into ordinary assembly. They cover
   # the x86_64 assembly only, so aarch64 builds the C implementations.
   configureFlags =
-    lib.optional (
-      !withSafeAssembly && !stdenv.hostPlatform.isAarch64
-    ) "-yolo-assembler"
-    ++ lib.optional stdenv.hostPlatform.isAarch64 "no-asm"
+    (
+      if isStatic then
+        [
+          "no-asm"
+          "no-shared"
+          "no-module"
+          "no-afalgeng"
+          "no-ct"
+          "enable-ec_nistp_64_gcc_128"
+        ]
+      else
+        lib.optional (
+          !withSafeAssembly && !stdenv.hostPlatform.isAarch64
+        ) "-yolo-assembler"
+        ++ lib.optional stdenv.hostPlatform.isAarch64 "no-asm"
+        ++ [
+          "shared"
+          "zlib"
+        ]
+    )
     ++ [
-      "shared"
-      "zlib"
       "--prefix=${placeholder "out"}"
       "--openssldir=etc/ssl"
       "--libdir=lib"
+    ]
+    ++ lib.optionals (!isStatic) [
       "--with-zlib-lib=${zlib}/lib"
       "--with-zlib-include=${zlib}/include"
     ];
