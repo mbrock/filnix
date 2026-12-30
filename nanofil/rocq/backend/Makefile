@@ -373,7 +373,7 @@ AMD64 = Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Asm Amd64Xmm Amd64Tota
   DirectReturn DirectCall DirectPolicy DirectFrame DirectHistory DirectMachine DirectManifest \
   LibraryMixed LibraryOffer LibraryReceipt LibraryRegistered LibraryCut LibraryFree LibrarySegment LibraryTransmit \
   DirectGetter DirectSelect DirectCheck DirectPrefix DirectResources LibraryChoice LibraryEmpty LibrarySafety \
-  DirectSafety DirectNarrow DirectGrants DirectBuild DirectControl DirectPoll LibraryPolarity LibraryNested
+  DirectSafety DirectNarrow DirectGrants DirectBuild DirectControl DirectPoll StackPair LibraryPolarity LibraryNested
 
 REGS = OrderProof RegsProof LivenessRounds LivenessSweep LivenessCells RegsLiveSets \
   RegsLiveTotal RegsGenKill RegsLiveFixed RegsLivePaths RegsColorChoice RegsColorSafe \

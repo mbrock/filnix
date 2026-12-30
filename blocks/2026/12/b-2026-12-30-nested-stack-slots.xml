@@ -1,0 +1,12 @@
+<block id="b-2026-12-30-nested-stack-slots" kind="finding" actor="T-01a2bf78-1625-74c9-9b34-a5f5869aa811" created="2026-12-30T19:34:59Z">
+  <title>How a fifth argument exposed an impossible stack requirement</title>
+  <about path="nanofil/rocq/backend/StackObstruction.v"/>
+  <about path="nanofil/rocq/backend/StackWindow.v"/>
+  <about path="nanofil/rocq/backend/DirectBuild.v"/>
+  <about path="nanofil/rocq/backend/StackPair.v"/>
+  <tag name="formal"/>
+  <p>Fil-C passes the first four integers in registers. The caller puts the fifth on its private stack. The IR cannot see that stack, so two machines can agree on every IR object and still disagree about whether the fifth argument is accessible.</p>
+  <p>Why did the example with two pointers pass? It used all four argument registers but no stack slots. As soon as the caller used a slot, the old rule demanded that both machines map it. No caller could meet that demand.</p>
+  <p>The new proof follows the machine that actually runs. It checks that each instruction keeps the stack mapped, then uses that fact when the callee returns. Helpers outside the compiled image must preserve the same mapping if they return.</p>
+  <p>In the two-file example, the caller passes 1, 2, 3, 4 and 57. Rocq checks that the other file receives 57 in the slot just above the return address.</p>
+</block>

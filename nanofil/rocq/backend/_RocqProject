@@ -1961,5 +1961,6 @@ DirectGrants.v
 DirectBuild.v
 DirectControl.v
 DirectPoll.v
+StackPair.v
 LibraryPolarity.v
 LibraryNested.v
