@@ -64,10 +64,12 @@ proofs Ordinary HelloLinked | tee "$out/linkage.log"
 proofs Joint & joint=$!
 wait "$routes"
 proofs HelloOrdinary HelloValues
+proofs ServiceCheck HelloServices & services=$!
 wait "$plans"
 proofs HelloOrigins OriginMemory
 wait "$joint"
 proofs OriginJoint
+wait "$services"
 wait "$bytes"
 # An unrelated closed lemma in the same file cannot answer this query.
 closed() {
@@ -87,6 +89,7 @@ closed HelloTargets targets_at targets.log
 closed RouteChecks checked_at checked.log
 closed HelloOrdinary ordinary ordinary-getters.log
 closed HelloValues values values.log
+closed HelloServices services_on services.log
 closed HelloLinked linked linked.log
 closed HelloLinked placement_at placement-at.log
 closed HelloLinked unchanged_helper helper.log

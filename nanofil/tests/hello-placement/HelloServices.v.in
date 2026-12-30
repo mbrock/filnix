@@ -1,0 +1,116 @@
+(** A call inside a [[thunk]] can fetch a function pointer even when
+    the caller never copies that pointer in the IR. We check the direct
+    call in the caller and the function definition in the provider. *)
+From Stdlib Require Import List String ZArith Bool Lia.
+From Nanofil Require Import Term Syntax Semantics.
+From Backend Require Import Asm Layout Amd64Flow Amd64File Amd64ProcedureLoop Gimso SelectRuntime
+  SelectCrossEdge ImageEnvironment Service ImageViews FunctionImage.
+From Backend Require Abi Plan SelectImport ImageCalls ImageSymbols SelectFunctionGet.
+From Hello Require Import HelloOffsets.
+Require Import Observed ReplayDirect Routes Bridge HelloFiles Owners OwnerProof HelloPlacement
+  HelloTargets Archive HelloOrdinary HelloValues ServiceCheck.
+Import ListNotations.
+Local Opaque offsets units listing points seen all enumerate.
+
+Lemma used md n c : existsb (use_of c n) md = true ->
+  if c then (exists f b d args, In (IFunc f) md /\ In b (fn_blocks f) /\ In (Call d (Global n) args) (b_insts b))
+  else copies_global md n.
+Proof.
+  intros Test. apply existsb_exists in Test as (it & F & Test). destruct it as [f| | |]; try discriminate.
+  unfold use_of in Test. apply existsb_exists in Test as (b & B & Test).
+  apply existsb_exists in Test as (ins & I & Test).
+  destruct c; cbn beta iota in Test; repeat match type of Test with
+    | context [match ?x with _ => _ end] => destruct x; try discriminate end;
+    apply term_eqb_eq in Test; subst; unfold copies_global; eauto 9.
+Qed.
+
+Lemma classified i s a j q : ServiceCheck.checked i s a = true -> locate 0 (Z.pos a) = Some (j,q) ->
+  let n := ir_name s in s = getter_symbol (name_text n) /\ i <> j /\ label_pc (lines j) s = Some q /\
+  ((outside_name (source i) n /\ SelectFunctionGet.function_ok (source j) n = true) \/ value_only_import (source i) n).
+Proof.
+  unfold ServiceCheck.checked. cbv zeta. intros Check Hit. rewrite Hit in Check.
+  rewrite !andb_true_iff in Check. destruct Check as [[Name K] [Ne Test]].
+  apply String.eqb_eq in Name. rewrite negb_true_iff,Nat.eqb_neq in Ne.
+  split; [exact Name|]. split; [congruence|].
+  destruct (label_pc _ _) as [p|]; [|discriminate]. apply andb_true_iff in Test as [Eq Test].
+  apply Nat.eqb_eq in Eq. subst p. split; [reflexivity|].
+  unfold kind in K. destruct (find_direct _ _) eqn:Direct; [discriminate|].
+  destruct (find_alias _ _) eqn:Alias; [discriminate|].
+  destruct (Abi.getter_target _ _) eqn:Get; try discriminate.
+  rewrite !andb_true_iff,!negb_true_iff in K. destruct K as [[Key Data] Free]. apply term_eqb_eq in Key. subst.
+  destruct (existsb (use_of true _) _) eqn:Calls.
+  - apply andb_true_iff in Test as [Body NoData]. left. split; [|exact Body].
+    split; [exact (used _ _ true Calls)|]. repeat split; try assumption.
+    intros lk al items Member. apply (proj1 (forallb_forall _ _) NoData) in Member.
+    cbn beta iota in Member. unfold name_eqb in Member. rewrite term_eqb_refl in Member. discriminate.
+  - rewrite andb_true_iff,negb_true_iff in Test. destruct Test as [Copy No]. right.
+    split; [exact (used _ _ false Copy)|]. repeat split; assumption.
+Qed.
+
+Section Image.
+Variable L : layout.
+Variable H : helpers.
+Variable choose : Fin.t 38 -> Z -> option string.
+Hypothesis Ad : admissible L offsets.
+Variable bindings : Fin.t 38 -> SelectImport.imports.
+Variable other : nat -> string -> option Z.
+Variable extra : nat -> list string.
+Variables (chosen : Term.name -> option (Z * Z)) (loaded : Term.name -> option (SelectRuntime.cache * bool))
+  (entered : Term.name -> option Z).
+Hypothesis Fidelity : loader_fidelity L offsets (referenced extra) (resolved L other) chosen loaded entered.
+Let U := relocate L offsets.
+Let image := files L H (archive_key L choose) Ad bindings.
+Let global := locate (bias L).
+Variable V : @views 38.
+
+(** The caller imports the function object. The provider must name
+    its header sixteen bytes before the pointer that the caller receives. *)
+Lemma called i j n seed : at_file V i = view_of U (idx i) seed -> outside_name (source i) n ->
+  SelectFunctionGet.function_ok (source j) n = true -> getter_binding image (at_file V i) i j n.
+Proof.
+  intros View Outside Body. rewrite View.
+  destruct (ImageCalls.called_import offsets L (idx i) seed (source i) n
+    (proj1 (forallb_forall _ _) checked_calls _ (member i)) Outside) as [Import [b Lower]].
+  left. exists b. split; [now left|]. split; [exact Body|]. split; [exact Import|]. split; [exact Lower|].
+  exact (ImageSymbols.function_symbol U (idx j) n b (ImageSymbols.symbols_move offsets L (idx j)
+    (proj1 (forallb_forall _ _) checked_symbols _ (member j))) Lower).
+Qed.
+
+(** We start at the call line so repeated uses of a name cannot hide
+    a missing observation. Each nonlocal call either leaves the image
+    or reaches a getter whose object agrees with the caller's view. *)
+Theorem services_on scope : library_sound U H ->
+  (forall i, scope i = true -> exists seed, at_file V i = view_of U (idx i) seed) ->
+  direct_services_on image global V scope.
+Proof.
+  intros Sound Views i Active l s A Here Local Call.
+  change (In l (listing (idx i))) in Here. apply In_nth_error in Here as [p Line].
+  destruct (observed_at _ p l s (bound i) Line Call) as (a & Hit & _).
+  pose proof (proj1 (forallb_forall _ _) (proj1 (forallb_forall _ _) ServiceCheck.census i (full _ i)) _ Hit) as Check.
+  unfold service in Check. destruct (target a && negb (String.eqb s fi)) eqn:Out.
+  - apply andb_true_iff in Out as [Miss Ne]. apply negb_true_iff in Ne.
+    destruct (routes _ _ _ _ (bound i) Hit) as (_ & Class & Plt & _).
+    rewrite Ne,orb_false_r in Class. apply String.eqb_neq in Ne.
+    destruct (plt_agrees _ _ _ _ _ _ _ Fidelity _ _ _ _ (bound i) Hit (Plt (eq_trans (eq_sym Class) Miss)) Ne) as [Sym _].
+    left. intros x Addr. change (symbol (relocate L offsets) (idx i) s = Some x) in Addr.
+    rewrite Sym in Addr. injection Addr as <-. exact (miss L _ Miss).
+  - unfold local_call in Local. rewrite Call in Local. change (label_pc (lines i) s = None) in Local.
+    rewrite Local in Check. apply andb_true_iff in Check as [Plt Test].
+    destruct (locate 0 (Z.pos a)) as [[j q]|] eqn:Dest.
+    2: { unfold ServiceCheck.checked in Test. rewrite Dest,andb_false_r in Test. discriminate. }
+    destruct (classified _ _ _ _ _ Test Dest) as (Name & Ne & Label & Kind).
+    assert (NotFi : s <> fi) by (rewrite Name; discriminate).
+    destruct (plt_agrees _ _ _ _ _ _ _ Fidelity _ _ _ _ (bound i) Hit Plt NotFi) as [Sym _].
+    assert (Found : global (biased L a) = Some (j,q)).
+    { unfold global,locate,biased. rewrite Z.add_comm,Z.add_simpl_r. unfold locate in Dest. rewrite Z.sub_0_r in Dest. exact Dest. }
+    destruct (Views i Active) as [seed View]. right. exists j,q,(ir_name s). split; [exact Name|].
+    split.
+    + unfold getter_route. rewrite <- Name. split; [exact Ne|]. split; [exact Label|]. exists (biased L a). now split.
+    + destruct Kind as [[Outside Body]|Value]; [exact (called i j _ seed View Outside Body)|].
+      rewrite Name in Sym. destruct (HelloValues.values L H choose Ad bindings other extra chosen loaded entered
+        Fidelity V i seed View Sound _ Value _ Sym) as [Absent|(k & r & Here & _ & Binding)].
+      * unfold global in Found. congruence.
+      * unfold global in Found. rewrite Found in Here. injection Here as <- <-. exact Binding.
+Qed.
+End Image.
+Print Assumptions services_on.

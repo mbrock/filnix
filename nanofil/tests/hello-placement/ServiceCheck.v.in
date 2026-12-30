@@ -1,0 +1,43 @@
+(** Hello calls a [[getter]] when it copies a global address or when a
+    [[thunk]] needs a function pointer. We check both uses against the
+    line where the linked call lands. *)
+From Stdlib Require Import List String ZArith Bool Lia.
+From Nanofil Require Import Term Syntax Semantics.
+From Nanofil Require Validate.
+From Backend Require Import Asm Layout Amd64ProcedureLoop ImageEnvironment SelectRuntime.
+From Backend Require Abi Plan SelectFunctionGet.
+Require Import Observed ReplayDirect Bridge Owners HelloTargets.
+Import ListNotations.
+
+Definition use_of (call : bool) n it := match it with
+  | IFunc f => existsb (fun b => existsb (fun ins => match ins with
+    | Call _ (Global k) _ => call && name_eqb k n
+    | Let _ P Copy [Global k] => negb call && name_eqb k n
+    | _ => false end) (b_insts b)) (fn_blocks f)
+  | _ => false end.
+Definition kind md n := match find_direct n md,find_alias n md,Abi.getter_target (Abi.module_symbols md) n with
+  | None,None,Plan.GetExternal k => name_eqb k n && negb (Validate.data_named md n) && negb (is_free_name n)
+  | _,_,_ => false end.
+
+(** Removing the prefix gives a candidate name. We rebuild the symbol
+    and compare it with the operand before accepting the name. *)
+Definition ir_name s := TAtom (substring (String.length (getter_symbol EmptyString)) (String.length s) s).
+Definition checked i s a := let n := ir_name s in let md := source i in
+  String.eqb s (getter_symbol (name_text n)) && kind md n &&
+  match locate 0 (Z.pos a) with
+  | Some (j,q) => negb (Nat.eqb (idx i) (idx j)) &&
+    match label_pc (lines j) s with
+    | Some p => Nat.eqb p q &&
+      if existsb (use_of true n) md then SelectFunctionGet.function_ok (source j) n &&
+        forallb (fun it => match it with IData k _ _ _ => negb (name_eqb k n) | _ => true end) md
+      else existsb (use_of false n) md && negb (existsb (fun it => Validate.calls_global it n) md)
+    | None => false end
+  | None => false end.
+
+(** The archive supplies atexit, but the call still names a local
+    thunk. We check its label instead of treating it as an outside call. *)
+Definition service i (t : nat * string * positive) := let '(_,s,a) := t in
+  if target a && negb (String.eqb s fi) then true else
+  match label_pc (lines i) s with Some _ => true | None => Routes.via_plt (idx i) s && checked i s a end.
+Lemma census : forallb (fun i => forallb (service i) (seen (idx i))) (enumerate 38) = true.
+Proof. vm_compute. reflexivity. Qed.
