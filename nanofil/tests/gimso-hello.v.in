@@ -201,24 +201,8 @@ Proof.
   rewrite Built. exact Sites.
 Qed.
 
-(* The runner inserts the same decision procedure that the counter extracts. *)
-@RETAINS@
+From Backend Require Import SelectReads.
 
-Definition plain_reads md := forallb (fun it => match it with
-  | IFunc f => plain_function f && match Fuse.fused_blocks (fn_params f) (fn_blocks f) with
-    | Some bs => let reads := Abi.auxiliary_reads bs in forallb (fun b =>
-        forallb (fun i => if retains reads i then true else false) (b_insts b)) (fn_blocks f)
-    | None => false end
-  | _ => true end) md.
-Lemma plain_ok md : plain_reads md = true -> plain_module md /\ no_dropped_reads md.
-Proof.
-  unfold plain_reads. rewrite forallb_forall. intro Ok. split.
-  - intros f Here. specialize (Ok _ Here). now apply andb_true_iff in Ok as [Ok _].
-  - intros f p r bs b i Here _ _ F B I. specialize (Ok _ Here). cbn beta iota in Ok.
-    apply andb_true_iff in Ok as [_ Ok]. rewrite F in Ok.
-    apply forallb_forall with (x:=b) in Ok; [|exact B]. apply forallb_forall with (x:=i) in Ok; [|exact I].
-    now destruct (retains _ _).
-Qed.
 Definition certified t n := match decode_module t with
   | Some m => covered family m /\ rows m (fam_outside m) = repeat true n
   | None => False end.

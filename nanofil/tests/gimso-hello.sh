@@ -15,8 +15,7 @@ compile() {
     -R "$work" Probe "$work/$1.v"
 }
 
-sed -n '/^Definition retains /,/^Defined\./p' "$tests/gimso-coverage.v.in" > "$work/retains"
-sed -e "/^@RETAINS@/r $work/retains" -e '/^@RETAINS@/d' "$tests/gimso-hello.v.in" > "$work/Check.v"
+cp "$tests/gimso-hello.v.in" "$work/Check.v"
 compile Check
 
 while read -r object count; do

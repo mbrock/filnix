@@ -44,13 +44,8 @@ compile() {
     -R "$out" Hello "$out/$1.v" </dev/null
 }
 
-# Reuse the counter's retained-read decision and the Hello selection proof.
-{
-  sed -n '1,/^From Backend Require Import LocatedAllocation\./p' "$tests/gimso-hello.v.in"
-  sed -n '/^Definition retains /,/^Defined\./p' "$tests/gimso-coverage.v.in"
-  sed -n '/^Definition plain_reads /,/^Qed\./p' "$tests/gimso-hello.v.in"
-  cat <<'EOF'
-From Stdlib Require Import ZArith.
+cat >"$out/Check.v" <<'EOF'
+From Stdlib Require Import List String ZArith.
 From Backend Require Import Asm Amd64Compiled Amd64AuditCompiler Amd64Labels Gimso.
 
 Definition lines (g : option (list (list (list line)))) :=
@@ -71,7 +66,6 @@ Proof.
   exists os. exact (conj eq_refl (conj eq_refl Labels)).
 Qed.
 EOF
-} >"$out/Check.v"
 if [[ -n $image ]]; then
   cat >>"$out/Check.v" <<'EOF'
 From Stdlib Require Import Uint63 Ascii.
@@ -98,7 +92,7 @@ build() {
     <"$terms/$1" >"$out/$input.v"
   cat >>"$out/$input.v" <<EOF
 From Nanofil Require Import Syntax Transport.
-From Backend Require Import LocatedAllocation Amd64Compiled Gimso.
+From Backend Require Import LocatedAllocation Amd64Compiled Gimso SelectReads.
 From Hello Require Import Check.
 
 Definition source := match decode_module ${input}_term with Some m => m | None => [] end.

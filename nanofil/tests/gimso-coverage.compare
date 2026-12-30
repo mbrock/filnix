@@ -18,7 +18,15 @@ extract() (
   cd "$tmp/$2"
   sed '/^Set Extraction Output Directory/,$d' "$tree/backend/Extract.v" > Coverage.v
   cat "$here/gimso-coverage.v.in" >> Coverage.v
-  rocq c -q -vok -R "$tree/theories" Nanofil -R "$tree/backend" Backend Coverage.v
+  set -- -R "$tree/theories" Nanofil -R "$tree/backend" Backend
+  # Older trees kept this decision in the coverage template.
+  if [ ! -f "$tree/backend/SelectReads.vo" ]; then
+    mkdir shared
+    cp "$here/../rocq/backend/SelectReads.v" shared/
+    set -- "$@" -R shared Backend
+    rocq c -q "$@" shared/SelectReads.v
+  fi
+  rocq c -q -vok "$@" Coverage.v
   sed '/^let report =/,$d' "$tree/backend/extraction/main.ml" > reader.ml
 )
 extract "$1" before
