@@ -1,0 +1,16 @@
+% Text IR can request three results, which NFB cannot encode. Three
+% integer results used to add 133 to the tag, just like an integer
+% argument. The adapter must trap on missing arguments in the first call
+% and missing results in the second, even though neither uses the tuple.
+func(take_int, local, void, [param(w,tmp(x))], [block(s, [], [], ret)]).
+func(take_float, local, void, [param(s,tmp(x))], [block(s, [], [], ret)]).
+func(short_args, export, l, [], [
+    block(s, [], [let(tmp(f), p, copy, [global(take_int)]),
+        call(tuple([result(tmp(a),l), result(tmp(b),l), result(tmp(c),l)]), tmp(f), [])], ret(const(41)))
+]).
+func(short_result, export, l, [], [
+    block(s, [], [let(tmp(f), p, copy, [global(take_float)]),
+        call(tuple([result(tmp(a),l), result(tmp(b),l), result(tmp(c),l)]), tmp(f), [arg(l,const(7))])], ret(const(42)))
+]).
+run(short_args, []).
+run(short_result, []).

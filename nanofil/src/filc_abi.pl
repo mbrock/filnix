@@ -95,18 +95,18 @@ lower_function(Pools, Module, Func, LiveBlocks,
 %! signature(+Ret, +ParamKs, -Sig) is det.
 %
 %  Sig is Fil-C's fast-call signature number for a function returning
-%  Ret (a class, void or tuple([K1, K2])) on parameters of classes
+%  Ret (a class, void or a tuple) on parameters of classes
 %  ParamKs: 1 + R + 133 * A, R and A the bijective base-11 encodings of
 %  the return and argument word digits, independent of native
-%  locations. More than 16 IR arguments have no fast signature, and
-%  get never_signature/1. It names private bodies, pizlonatedFIP<Sig>_F.
+%  locations. Three integer results contribute 133, just like one
+%  integer argument. Keep the return code below that first argument digit.
 signature(Ret, ParamKs, Sig) :-
     ret_kinds(Ret, RetKs),
     maplist(class_digit, RetKs, RetDigits),
     maplist(class_digit, ParamKs, ArgDigits),
     length(ArgDigits, NArgs),
-    (   NArgs =< 16
-    ->  bijective_value(RetDigits, R), bijective_value(ArgDigits, A),
+    (   NArgs =< 16, bijective_value(RetDigits, R), R < 133
+    ->  bijective_value(ArgDigits, A),
         Sig is 1 + R + 133 * A
     ;   never_signature(Sig)
     ).
@@ -114,7 +114,7 @@ signature(Ret, ParamKs, Sig) :-
 %! never_signature(-Sig) is det.
 %
 %  The backend counts IR arguments before it splits pointers into words.
-%  Above 16 arguments it uses this marker for private names and sends
+%  Above 16 arguments or two results it uses this marker and sends
 %  indirect calls straight to the generic entry. The public object has
 %  signature zero, even when the function takes a fixed argument list.
 never_signature(18446744073709551615).

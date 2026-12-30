@@ -153,7 +153,7 @@ Proof.
   assert (Same : ret = return_words r) by (destruct r as [k| | |]; try destruct k; cbn in R; discriminate || now injection R).
   subst ret. destruct (all_some class_digit (return_words r)) as [rs|] eqn:A; try discriminate.
   destruct (all_some class_digit ks) as [ds|] eqn:B; try discriminate. cbn beta iota zeta.
-  destruct (Zlength ks <=? 16); intros [= <-]; exists rs,ds.
+  destruct (andb _ _); intros [= <-]; exists rs,ds.
   all: split; [reflexivity|]; split; [reflexivity|]; intro N; reflexivity || contradiction.
 Qed.
 Lemma converted f r args xs ys : (length (fn_params f) <= length args)%nat ->

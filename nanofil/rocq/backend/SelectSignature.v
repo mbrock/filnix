@@ -44,7 +44,7 @@ Proof.
   assert (Ret : ret_kinds r = Some (return_words r)).
   { destruct r as [k| | |]; try reflexivity. inversion R as [|? ? C _]; subst. destruct C as [->|[->| ->]]; reflexivity. }
   rewrite Ret. cbn. rewrite (digits _ R),(digits _ K). cbn zeta.
-  destruct (Zlength ks <=? 16); intro Eq; injection Eq as <-; intro Range; [|lia]. split; [|reflexivity].
+  destruct (andb _ _); intro Eq; injection Eq as <-; intro Range; [|lia]. split; [|reflexivity].
   destruct (return_words r) as [|k [|k' tl]]; [change (0 <= 0 < 133); lia| |cbn in Len; lia].
   destruct k; cbn [number digit map bijective_value]; lia.
 Qed.

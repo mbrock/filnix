@@ -27,7 +27,7 @@ Proof.
   destruct (Plan.all_some Abi.class_digit ks) eqn:R; [|discriminate].
   destruct (Plan.all_some Abi.class_digit (map Validate.arg_class args)) eqn:A; [|discriminate].
   pose proof (Digits _ _ R). pose proof (Digits _ _ A).
-  cbn [fst snd]. destruct (_ <=? _); [|discriminate].
+  cbn [fst snd]. destruct (andb _ _); [|discriminate].
   match goal with |- Some ?x <> _ => assert (Positive : 0 < x) by lia; generalize Positive; generalize x end.
   intros z Pos Eq. injection Eq as ->. lia.
 Qed.

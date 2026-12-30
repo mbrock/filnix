@@ -73,12 +73,14 @@ Definition word_codes (r : ret_type) (ks : list class) : option (Z * Z) :=
   let* ads := all_some class_digit ks in
   Some (bijective_value rds, bijective_value ads).
 
-(** As `signature/3`: Fil-C's fast-call signature number, 1 + R +
-    133 * A, or the [never_signature] for more than 16 arguments. It
-    names private bodies. *)
+(** The fast entry encodes the return classes below the first argument
+    digit. Three integer results already contribute 133, just like one
+    integer argument. Use the generic entry when the return code reaches
+    that digit or the call passes more than sixteen arguments. *)
 Definition signature (r : ret_type) (ks : list class) : option Z :=
   let* c := word_codes r ks in
-  Some (if Zlength ks <=? 16 then 1 + fst c + 133 * snd c else never_signature).
+  Some (if (Zlength ks <=? 16) && (fst c <? 133)
+        then 1 + fst c + 133 * snd c else never_signature).
 
 (** As `return_protocol/2`: how a function of the return type r
     returns: through a buffer if more than two integer words come
