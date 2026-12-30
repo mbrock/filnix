@@ -155,8 +155,8 @@ make CC=ftlc-checked</pre>
   <div class="page-frame">
     <h2>What runs checked today</h2>
     <div class="prose">
-      <p>Bash, Perl and GNU coreutils now run with either collector. In <a href="https://github.com/mbrock/filnix/commit/3852291650df919a53b9a068a1be1432139b606b">one run with FTLC 0.5.6</a>, 141 Nix attributes built and passed our checks with FUGC. All except CPython also passed with the small collector.</p>
-      <p>We count Nix attributes because those are the names you can build. Two names can refer to the same project: <code>xxd</code> wraps <code>tinyxxd</code>. The tests vary too. Lua passed its official suites, but for many packages we tried one small task. For FreeType we rendered a glyph from DejaVu Sans.</p>
+      <p>With FTLC 0.5.6, 248 Nix attributes built and passed our checks with both collectors, including Bash, Perl and GNU coreutils. CPython passed only with FUGC, bringing its total to 249. The <a href="https://github.com/mbrock/filnix/commit/c1649ec1496f6cc903252addfa36d1242e9f4814">latest sweep</a> added 108 attributes. We kept the <a href="https://github.com/mbrock/filnix/commit/3852291650df919a53b9a068a1be1432139b606b">earlier results</a> after verifying that Nix still produced the same derivations.</p>
+      <p>We count Nix attributes because those are the names you can build. Several names can refer to one project: we tested five versions of Lua, and <code>xxd</code> wraps <code>tinyxxd</code>. The tests vary too. For Lua 5.1 through 5.4 we compiled and ran a program that uses coroutines. For FreeType we rendered a glyph from DejaVu Sans.</p>
       <p>Both checked package sets start with Fil-C’s package definitions and apply <a href="https://github.com/mbrock/filnix/tree/main/ftlc-ports">FTLC patches</a> on top. That lets us share fixes such as the one for OpenSSL’s secure heap. With either collector, a read through a stale pointer now traps after OpenSSL unmaps the heap.</p>
     </div>
   </div>
