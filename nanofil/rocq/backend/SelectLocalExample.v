@@ -209,3 +209,19 @@ Definition word_output := Eval vm_compute in
 
 Example child_word w : direct_safe w word_caller direct_word word_output.
 Proof. check_direct word_output. Qed.
+
+Definition void_caller := ir_fn{ "export" "parent"(L %"x") -> (RClass L) {
+  @"entry": call void $"child"(L %"x") => ret #7
+} }.
+
+Definition direct_void := [IFunc void_caller; IFunc ir_fn{ "export" "child"(L %"arg") -> RVoid {
+  @"entry": alloca "cell" 8;
+    %"write" : A = (CheckLocal (TAtom "cell") 0 8 Write 8);
+    store Wl [%"write" + 0] <- %"arg" => ret void
+} }].
+
+Definition void_output := Eval vm_compute in
+  match force_pieces (module_code_allocated direct_void) with Some os => os | None => [] end.
+
+Example child_void w : direct_safe w void_caller direct_void void_output.
+Proof. check_direct void_output. Qed.

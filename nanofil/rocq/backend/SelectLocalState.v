@@ -39,7 +39,7 @@ Definition uninstalled rc s := uninstalled_at rc (stack s - 8).
 Lemma active_base md s l u : active md s l u -> get_reg S64 RBP u = stack s - 8.
 Proof. intros (pl & rc & _ & _ & Body). exact (proj1 (body_frame _ _ _ _ _ Body)). Qed.
 
-Definition local_return r := match r with RClass (W | L) => true | _ => false end.
+Definition local_return r := match r with RVoid | RClass (W | L) => true | _ => false end.
 
 Definition nested_kind md f := variadic_func f = true \/
   (local_return (fn_ret f) = true /\ SelectRuntime.nested md /\

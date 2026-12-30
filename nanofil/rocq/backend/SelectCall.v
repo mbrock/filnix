@@ -691,12 +691,12 @@ Qed.
 
 (** A void return refreshes the caller's volatile registers. The
     caller tests the exception flag without assigning any result. *)
-Lemma return_empty {result : FileCall.exit_contract} md outer {rt code} (a : addresses rt code) c ge pc resume f st b first
-    lf cs m fuel rc u links pl caller parent before rest :
+Lemma return_empty {result : FileCall.exit_contract} md outer {rt code} (a : addresses rt code) c ge pc resume f st locals b first
+    lf cs prior m fuel rc u links pl caller parent before rest :
   let sy := Abi.module_symbols md in let lo := allocated_layout sy in let s := call_machine c in
   let pm := lo_place lo (lf_fn lf) in let pd := mkPending CVoid None in
-  let l := mkLConfig (mkLFrame f st [] None (Exec b [] JRetVoid)) ((lf,pd)::cs) m fuel in
-  lreachable ge lo first l ->
+  let l := mkLConfig (mkLFrame f st locals None (Exec b [] JRetVoid)) ((lf,pd)::cs) prior fuel in
+  lreachable ge lo first l -> invalidate_locals locals prior = Some m ->
   chain md (call_machine outer) ((lf,pd)::cs) s u links -> frame rc s u -> exit_area rc s u ->
   suspended md (call_machine outer) cs parent before rest caller s s -> body pm caller parent (lf_store lf) before ->
   (stack (call_machine outer) + 8 <= tls s \/ tls s + 24 <= stack s) -> fn_ret f = RVoid ->
@@ -710,7 +710,7 @@ Lemma return_empty {result : FileCall.exit_contract} md outer {rt code} (a : add
     forall h, pending_result (active md parent next) caller None (released (packet_bytes c) h v))
     (rejump_lines rc b None (EJumpPlain (PReturnVoid Plan.Registers))) pc first u.
 Proof.
-  intros sy lo s pm pd l Skip Chain Frame Area Suspended State Apart Ret Bound Address Pos Stack Plan Ctx.
+  intros sy lo s pm pd l Skip Pop Chain Frame Area Suspended State Apart Ret Bound Address Pos Stack Plan Ctx.
   eapply numeric_exit; [exact Frame|exact Area|exact Bound|exact Address|].
   intros v Map Bytes Clear D C _ SP BP Top Regs.
   fold s in Bytes.
@@ -718,7 +718,7 @@ Proof.
   assert (Step : lstep ge lo l (mkLConfig (with_store lf st') cs m fuel)).
   { eapply lstep_return with (s1:=st') (c':=mkConfig (frame_of lo lf) (callers_of lo cs) m fuel);
       [apply step_next|reflexivity|apply refresh_loses|].
-    - reflexivity.
+    - cbn -[return_step]. unfold return_step. cbn -[invalidate_locals]. now rewrite Pop.
     - split; [intros n k H [Bad|Bad]; [exact (False_rect _ Bad)|now elim Bad]|reflexivity]. }
   exists (mkLConfig (with_store lf st') cs m fuel). split; [eapply rt_trans; [exact Skip|now apply rt_step]|]. split; [reflexivity|].
   split; [exists st'; auto|]. split; [exact Map|]. split.

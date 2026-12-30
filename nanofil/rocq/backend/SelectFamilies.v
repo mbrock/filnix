@@ -1679,9 +1679,8 @@ Proof.
            Program Ready Path P R Locals LiveState Out) as [_ Release].
          destruct (Release u (SelectRetained.history_at _ _ _ _ _ _ _ _ Kept)) as (after & Pop & History & Gone).
          refine (nested_return w md os a ge schedule (SelectFileExit.local_result OutsideStep w ge) c inner _ u resume (fn x) st locals (b_label b) (b_jump b) xs lf cs m after fuel caller d
-           (context x) ls q K ro arrays V Plain Keep Env ReturnPath Pop Gone _ _ (SelectBank.refund w c locals m after Bank Pop) Ready Outside (ex_intro _ entry At) Path Replay Map _ _ SavedMap Released
+           (context x) ls q K ro arrays V Plain Keep Env ReturnPath Pop Gone _ (SelectBank.refund w c locals m after Bank Pop) Ready Outside (ex_intro _ entry At) Path Replay Map _ _ SavedMap Released
            (Saved after fuel) _ _ Links Limit Chain Borrow (body_frame _ _ _ _ _ Body0) Area Apart _ (proj2 Lines) Here Interior).
-         - intros ->. apply Free. destruct Return as [Return|[[_ Bad]|[_ Bad]]]; try discriminate. now rewrite Return.
          - intros v Slots0. eapply SelectAuxCut.grow; [exact Slots0|]. intros i r KeptI Found. split; [exact KeptI|]. exists r. now rewrite (SelectReleaseLocals.kept_region _ _ _ Gone i KeptI).
          - pose proof (SelectReleaseLocals.retained_after Gone w (call_machine c) u ro arrays History (SelectContext.project_heap _ _ _ _ _ _ _ _ Kept)) as NewHeap.
            pose proof (SelectReleaseLocals.held_after Gone _ _ _ _ _ _ (SelectRetained.outside_at _ _ _ _ _ _ _ _ Kept)).

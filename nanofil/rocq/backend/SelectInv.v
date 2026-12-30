@@ -1100,7 +1100,7 @@ Theorem nested_return_by (LocalExit : SelectCall.local_exit result) c inner pc u
   let lines := rejump_lines rc b None (EJumpPlain op) in
   stays_on mode lines -> validated md -> plain_module md -> no_dropped_reads md -> program_environment md ge ->
   local_path ge lo [] l ret -> invalidate_locals locals prior = Some m ->
-  SelectReleaseLocals.released_locals K prior m -> (d = None -> locals = []) ->
+  SelectReleaseLocals.released_locals K prior m ->
   (forall v, mapped_slots w (call_machine c) K prior v -> mapped_slots w (call_machine c) K m v) ->
   SelectRuntime.preserves w (call_memory c) m ->
   SelectRuntime.ready w md c -> returns_outside a c /\ services mode w md c ->
@@ -1125,7 +1125,7 @@ Theorem nested_return_by (LocalExit : SelectCall.local_exit result) c inner pc u
   (forall j, pc < j < pc + List.length lines -> cuts outputs md j = false) ->
   run_by mode (OutsideStep:=OutsideStep) FileCall.owned result ge lo (cuts outputs md) (rep outputs md (inv_by mode)) c false l pc u.
 Proof.
-  intros s pd fr l ret lines LocalLines Valid Plain Keep Env Local Pop Gone Void Grow Bank Ready External Origin Path Replay Map Roots Parents Slots Free
+  intros s pd fr l ret lines LocalLines Valid Plain Keep Env Local Pop Gone Grow Bank Ready External Origin Path Replay Map Roots Parents Slots Free
     (Objects & Suffix & Window & Site & Point & Bound & Address & Room & Stack & pl & Plan & Ctx & Result)
     Control (parent & before & rest & Suspended & Framed & NZ & Back & Old) Child Limit Chain Borrow Frame Area Apart Input Nonempty Here Interior.
   destruct (here _ _ _ _ Old) as (p & q & P & Q & Body). cbn [lc_frame lf_fn] in P,Q.
@@ -1179,9 +1179,8 @@ Proof.
           -- unfold t,released. destruct (packet_bytes inner >? 0)%Z; reflexivity.
           -- pose proof (private_slot _ _ _ _ (get_reg S64 RDX t) Good Restored) as Safe. unfold t,released in Safe |- *.
              destruct (packet_bytes inner >? 0)%Z; exact Safe.
-    - specialize (Void eq_refl). subst locals. change (Some prior = Some m) in Pop. injection Pop as ->.
-      destruct Input as (-> & -> & Ret). eapply result_post; [exact (return_empty md c a inner ge pc resume f st b l lf cs m fuel rc u links pl caller
-        parent before rest Skip Chain Frame Area Suspended Body Apart Ret Bound Address (proj1 Room) Stack Plan Ctx)|].
+    - destruct Input as (-> & -> & Ret). eapply result_post; [exact (return_empty md c a inner ge pc resume f st locals b l lf cs prior m fuel rc u links pl caller
+        parent before rest Skip Pop Chain Frame Area Suspended Body Apart Ret Bound Address (proj1 Room) Stack Plan Ctx)|].
       intros dst next v (A & B & C & D & E & F). exact (conj A (conj B (conj C (conj D (conj E (or_introl F)))))). }
   pose proof (nested_fragment LocalExit md c inner _ _ _ a ge lo _ lines pc l u resume Chain Borrow
     ltac:(apply (resolve _ _ a); auto) Run) as Whole.
