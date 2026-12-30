@@ -1,0 +1,182 @@
+(** If two proofs require different addresses for the same symbol, no
+    executable can satisfy both. We give Hello one set of addresses that
+    works for both placement and linking. This example does not verify
+    the real loader, the runtime services or the execution of Hello. *)
+From Stdlib Require Import List String ZArith Bool Lia.
+From Nanofil Require Import Term Syntax Values.
+From Backend Require Import ImageEnvironment ImageRows ImageSymbols Service SelectRuntime
+  Amd64ProcedureLoop FunctionImage.
+From Backend Require SelectImport.
+From Hello Require Import HelloOffsets.
+Require Import Observed ReplayDirect AllLines Routes Bridge HelloPlacement LabelCheck
+  LocalSymbols Archive Ordinary HelloFiles Owners HelloLinked.
+Require Controls.
+Import ListNotations.
+Local Open Scope string_scope.
+Local Open Scope Z_scope.
+
+(** We add a synthetic load bias to each observed first hop. The archive
+    supplies the implementation of atexit. We assign free's implementation
+    0x800000 and the free singleton 0x810000. Other unobserved external
+    names share the synthetic default 0x820000. *)
+Definition base := 0x400000.
+Definition pin := first (flat_map seen ids).
+Definition external_address s := if String.eqb s fip then base + Z.pos archive else
+  match pin s with Some a => base + Z.pos a | None =>
+    if String.eqb s "pizlonatedFIP1065_free" then 0x800000 else
+    if String.eqb s "filc_free_singleton" then 0x810000 else 0x820000 end.
+
+(** We need aligned addresses for library objects without loading the
+    libraries. We assign each name a synthetic slot 4096 bytes from the
+    next one. Only free and atexit get fast entries in this example. *)
+Fixpoint slot (n : name) (rs : list row) : Z := match rs with
+  | [] => 0 | r :: tail => if name_eqb n (key r) then 0 else 4096 + slot n tail end.
+Definition sample := LayoutAt base
+  (fun n => (Cache (0x900000 + slot n inventory0) (0x900100 + slot n inventory0),false))
+  (fun n => 0xb00000 + slot n inventory0)
+  (fun n => if name_eqb n (TAtom "free") then Some (1065,0x800000) else
+    if name_eqb n (TAtom "atexit") then Some (1066,base + Z.pos archive) else None)
+  external_address (fun _ => []).
+Definition fit r := match provider r with
+  | Some _ => bias sample + ptr_addr (pointer r) <? 2^48
+  | None => negb (Nat.eqb (List.length (readers r)) 0) &&
+    match value r with
+    | Data _ _ => let b := payload_base (fst (library sample (key r))) in
+      (16 <=? b) && (b <? 2^48) && (b mod 2 =? 0)
+    | Function _ => let b := library_function sample (key r) in
+      (16 <=? b) && (b <? 2^48) && (b mod 16 =? 0) end end.
+Lemma fits_all : forallb fit (inventory offsets) = true.
+Proof. vm_compute. reflexivity. Qed.
+Lemma good : admissible sample offsets.
+Proof.
+  split; [change (0 <= 0x400000); lia|]. split; [reflexivity|].
+  intros r R. pose proof fits_all as C. apply forallb_forall with (x:=r) in C; auto.
+  unfold fit in C. destruct (provider r); [now apply Z.ltb_lt|].
+  rewrite andb_true_iff,negb_true_iff,Nat.eqb_neq in C. destruct C as [N C].
+  split; [intro E; rewrite E in N; contradiction|]. destruct (value r);
+    rewrite !andb_true_iff,Z.leb_le,Z.ltb_lt,Z.eqb_eq in C; exact C.
+Qed.
+
+(** Each call through the procedure linkage table must have an observed
+    destination. An external name must select the same first hop across
+    files. A compiled getter must agree with its offset in the caller. *)
+Definition valid_pin i s a :=
+  if outside offsets s then
+    match pin s with
+    | Some b => Pos.eqb a b && existsb (fun e => String.eqb s (fst e)) (labels offsets i)
+    | None => false end
+  else agrees offsets i s (Z.pos a).
+Definition test_file i := forallb (fun s => match first (seen i) s with
+  | Some a => valid_pin i s a | None => false end) (nodup string_dec (plt_names i)).
+Lemma all_pins : forallb test_file ids = true.
+Proof. vm_compute. reflexivity. Qed.
+Lemma bounded i s : via_plt i s = true -> (i < 38)%nat.
+Proof.
+  intro E. destruct (Nat.lt_ge_cases i 38); auto.
+  unfold via_plt,plt_names,listing in E. rewrite nth_overflow in E; [discriminate|exact H].
+Qed.
+Local Opaque listing seen points offsets all.
+Lemma pin_symbol i s a : (i < 38)%nat -> String.eqb s fip = false ->
+  valid_pin i s a = true -> symbol (relocate sample offsets) i s = Some (biased sample a).
+Proof.
+  intros B Ne. unfold valid_pin. destruct (outside offsets s) eqn:Out.
+  2: { intro C. exact (known sample i s (Z.pos a) B C). }
+  destruct (pin s) as [b|] eqn:Pin; [|discriminate].
+  rewrite andb_true_iff,Pos.eqb_eq,existsb_exists. intros [<- [[t z] [H Eq]]].
+  cbn [fst] in Eq. apply String.eqb_eq in Eq. subst t.
+  rewrite (label_symbol sample _ _ _ B H). unfold place. cbn [fst snd]. rewrite Out.
+  change (Some (external_address s) = Some (base + Z.pos a)).
+  unfold external_address. now rewrite Ne,Pin.
+Qed.
+
+(** We give the resolver no fallback address for a PLT call. For the
+    other names, taking the first matching label is sound because the
+    generated tables contain no duplicate names. *)
+Definition other i s := if via_plt i s then None else if (i <? 38)%nat then
+  option_map snd (find (fun t => String.eqb s (fst t)) (names (relocate sample offsets) i))
+  else fallback sample i s.
+Lemma other_eq i s : via_plt i s = false -> other i s = symbol (relocate sample offsets) i s.
+Proof.
+  intro P. unfold other. rewrite P. destruct (i <? 38)%nat eqn:B; [apply Nat.ltb_lt in B|reflexivity].
+  assert (U : In i (map fst units)).
+  { change (In i (seq 0 38)). apply in_seq. lia. }
+  apply in_map_iff in U as ([j md] & E & InFile). cbn [fst] in E. subst j.
+  pose proof checked_symbols as Check. apply forallb_forall with (x:=(i,md)) in Check; [|exact InFile].
+  pose proof (symbols_move offsets sample i Check) as M. apply andb_true_iff in M as [Unique _].
+  unfold symbol. destruct (find _ _) as [[t a]|] eqn:E.
+  - apply find_some in E as [H Eq]. apply String.eqb_eq in Eq. subst s.
+    rewrite (single _ _ _ Unique H). reflexivity.
+  - destruct (filter _ _) as [|p ps] eqn:F; [reflexivity|].
+    assert (In p (filter (fun t => String.eqb s (fst t)) (names (relocate sample offsets) i)))
+      by (rewrite F; now left).
+    apply filter_In in H as [Hit Yes]. rewrite (find_none _ _ E p Hit) in Yes. discriminate.
+Qed.
+Lemma agrees_all i s : resolved sample other i s = symbol (relocate sample offsets) i s.
+Proof.
+  unfold resolved. destruct (Nat.eqb i 5 && String.eqb s fip) eqn:F.
+  - rewrite andb_true_iff,Nat.eqb_eq,String.eqb_eq in F. destruct F as [-> ->].
+    unfold relocation. rewrite archive_seen,supplied. reflexivity.
+  - destruct (Nat.eqb i 5 && String.eqb s fi) eqn:G.
+    + rewrite andb_true_iff,Nat.eqb_eq,String.eqb_eq in G. destruct G as [-> ->].
+      pose proof (proj1 Controls.archive_override) as E. rewrite E. symmetry.
+      exact (LocalSymbols.linked sample 5 fi 3359 ltac:(lia) E).
+    + destruct (via_plt i s) eqn:P; [|now apply other_eq].
+      pose proof (bounded i s P) as B.
+      pose proof all_pins as C. apply forallb_forall with (x:=i) in C; [|unfold ids; apply in_seq; lia].
+      unfold via_plt in P. apply existsb_exists in P as (t & T & Eq). apply String.eqb_eq in Eq. subst t.
+      unfold test_file in C. apply forallb_forall with (x:=s) in C; [|now apply nodup_In].
+      unfold relocation. destruct (first (seen i) s) as [a|] eqn:E; [|discriminate].
+      destruct (sighting i s a E) as [p Hit]. symmetry. apply pin_symbol; auto.
+      exact (proj1 (routes i p s a B Hit)).
+Qed.
+
+(** The observations of loaded objects and signatures come from the
+    sample layout itself. We can supply any additional references since
+    the resolver agrees on every name. *)
+Definition chosen := fast (relocate sample offsets).
+Definition data n := Some (library sample n).
+Definition fn n := Some (library_function sample n).
+Lemma faithful extra : loader_fidelity sample offsets (referenced extra) (resolved sample other) chosen data fn.
+Proof.
+  split; [intros i s x; rewrite agrees_all; auto|].
+  split; [intros i s Ref; rewrite agrees_all; auto|].
+  split; [intros n p; auto|]. intros r _ _. destruct (value r); reflexivity.
+Qed.
+Section Witness.
+Variable H : helpers.
+Variable choose : Fin.t 38 -> Z -> option string.
+Variable bindings : Fin.t 38 -> SelectImport.imports.
+Let img := files sample H (archive_key sample choose) good bindings.
+Let global := locate (bias sample).
+Let rel i := relocation sample (fallback sample) (idx i).
+Theorem joint extra : admissible sample offsets /\
+  loader_fidelity sample offsets (referenced extra) (resolved sample other) chosen data fn /\
+  placed img global (fun _ => O) rel /\ image_linked img global (fun _ => O) rel.
+Proof.
+  split; [exact good|]. split; [exact (faithful extra)|]. split.
+  - exact (HelloLinked.placement_at sample H choose good bindings other extra chosen data fn (faithful extra)).
+  - exact (HelloLinked.linked sample H choose good bindings other extra chosen data fn (faithful extra)).
+Qed.
+End Witness.
+
+(** A call can skip the code that its name denotes in the caller's file.
+    Hello calls atexit in the archive and xmemdup in another compiled
+    file. Neither call changes the address of the caller's local [[thunk]]. *)
+Definition sym := resolved sample other.
+Definition call := relocation sample (fallback sample).
+Example first_hop : other 5 "pizlonated_stderr" = None /\
+  sym 5 "pizlonated_stderr" = Some (base+0xae60) /\ call 5 "pizlonated_stderr" = Some (base+0xae60).
+Proof. vm_compute. easy. Qed.
+Example bypass : sym 5 fi = Some (base+0xd500) /\ sym 5 fip = Some (base+0x594b0) /\
+  call 5 fi = Some (base+0x594b0).
+Proof. vm_compute. easy. Qed.
+Definition weak := "pizlonatedFI2536_xmemdup".
+Example compiled_override : via_plt 0 weak = false /\ sym 0 weak = Some (base+0x297b0) /\
+  call 0 weak = Some (base+0x34770) /\ sym 9 "pizlonatedFIP2536_xmemdup" = Some (base+0x34770).
+Proof. vm_compute. easy. Qed.
+Example conflated extra : ~loader_fidelity sample offsets (referenced extra) call chosen data fn.
+Proof.
+  intros [Sound _]. pose proof (proj1 bypass) as E. unfold sym in E. rewrite agrees_all in E.
+  assert (Ne : Some (base+0x594b0) <> Some (base+0xd500)) by discriminate.
+  exact (Ne (eq_trans (eq_sym (proj2 (proj2 bypass))) (Sound _ _ _ E))).
+Qed.

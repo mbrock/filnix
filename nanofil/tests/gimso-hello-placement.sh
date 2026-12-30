@@ -59,6 +59,7 @@ proofs HelloTargets RouteChecks & routes=$!
 proofs Archive
 wait "$declarations"
 proofs Ordinary HelloLinked | tee "$out/linkage.log"
+proofs Joint
 wait "$routes"
 wait "$bytes"
 # An unrelated closed lemma in the same file cannot answer this query.
@@ -77,3 +78,4 @@ closed HelloLinked unchanged_helper helper.log
 closed Archive unchanged relocation.log
 closed Archive exclusive archive.log
 closed Decisions changed_override override.log
+closed Joint joint joint.log
