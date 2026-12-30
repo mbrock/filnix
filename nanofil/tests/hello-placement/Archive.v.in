@@ -1,0 +1,81 @@
+(** Hello calls the archive implementation of atexit through a local
+    weak [[thunk]] name. The two names have distinct addresses in the
+    caller's symbol table even though the call bypasses the thunk. *)
+From Stdlib Require Import List String ZArith Bool Lia.
+From Backend Require Import ImageEnvironment Service Amd64ProcedureLoop.
+From Hello Require Import HelloOffsets.
+Require Import Observed ReplayDirect Routes Bridge HelloFiles HelloPlacement AllLines LocalSymbols LabelCheck.
+Local Open Scope Z_scope.
+
+Definition archive := 0x594b0%positive.
+Lemma archive_seen : first (seen 5) fi = Some archive.
+Proof. vm_compute. reflexivity. Qed.
+Lemma archive_alone : forallb (fun i => forallb (fun t =>
+  if Pos.eqb (snd t) archive then String.eqb (snd (fst t)) fi else true) (seen i)) ids = true.
+Proof. vm_compute. reflexivity. Qed.
+Lemma exclusive i p s : (i < 38)%nat -> In (p,s,archive) (seen i) -> i = 5%nat /\ s = fi.
+Proof.
+  intros B Hit. pose proof archive_alone as C.
+  apply forallb_forall with (x:=i) in C; [|unfold ids; apply in_seq; lia].
+  apply forallb_forall with (x:=(p,s,archive)) in C; [|exact Hit].
+  change (String.eqb s fi = true) in C. apply String.eqb_eq in C. split; [|exact C].
+  destruct (routes i p s archive B Hit) as (_ & _ & _ & Site). exact (proj1 (Site C)).
+Qed.
+Lemma absent : label_pc (listing 5) fip = None.
+Proof.
+  pose proof names_checked as C. apply forallb_forall with (x:=5%nat) in C; [|unfold ids; apply in_seq; lia].
+  destruct (label_pc (listing 5) fip) as [p|] eqn:E; [|reflexivity].
+  pose proof (proj2 (checked_at _ _ _ _ C E)) as F.
+  assert (G : outside offsets fip = true) by (vm_compute; reflexivity). congruence.
+Qed.
+Lemma supplied L : symbol (relocate L offsets) 5 fip = Some (external L fip).
+Proof.
+  assert (Label : In (fip,0) (labels offsets 5)).
+  { assert (C : existsb (fun e => String.eqb (fst e) fip && Z.eqb (snd e) 0) (labels offsets 5) = true)
+      by (vm_compute; reflexivity).
+    apply existsb_exists in C as ([s x] & Hit & E). cbn [fst snd] in E.
+    rewrite andb_true_iff,String.eqb_eq,Z.eqb_eq in E. now destruct E as [-> ->]. }
+  rewrite (label_symbol L 5 fip 0 ltac:(lia) Label). reflexivity.
+Qed.
+
+Local Opaque listing seen points offsets.
+Section Loader.
+Variable L : layout.
+Variable other : nat -> string -> option Z.
+Variable extra : nat -> list string.
+Variables (chosen : Term.name -> option (Z * Z)) (loaded : Term.name -> option (SelectRuntime.cache * bool))
+  (entered : Term.name -> option Z).
+Hypothesis Fidelity : loader_fidelity L offsets (referenced extra) (resolved L other) chosen loaded entered.
+Definition fallback := symbol (relocate L offsets).
+Definition archive_key (choose : Fin.t 38 -> Z -> option string) i x :=
+  if Nat.eqb (idx i) 5 && Z.eqb x (biased L archive) then Some fip else choose i x.
+Lemma unchanged i p s a : (i < 38)%nat -> In (p,s,a) (seen i) ->
+  relocation L fallback i s = relocation L other i s.
+Proof.
+  intros B Hit. destruct (observed i p s a B Hit) as (_ & First & _).
+  unfold relocation. now rewrite First.
+Qed.
+Lemma cases i s : resolved L fallback i s = resolved L other i s \/
+  resolved L fallback i s = fallback i s.
+Proof.
+  unfold resolved,relocation. destruct (Nat.eqb i 5 && String.eqb s fip) eqn:E.
+  - apply andb_true_iff in E as [I _]. apply Nat.eqb_eq in I. subst i. rewrite archive_seen. now left.
+  - destruct (Nat.eqb i 5 && String.eqb s fi); [now left|].
+    destruct (via_plt i s); [destruct (first (seen i) s); auto|now right].
+Qed.
+Lemma specialized : loader_fidelity L offsets (referenced extra) (resolved L fallback) chosen loaded entered.
+Proof.
+  destruct Fidelity as (Sound & Complete & Rest). split.
+  - intros i s x E. destruct (cases i s) as [-> | ->]; [now apply Sound|exact E].
+  - split; [|exact Rest]. intros i s Ref. destruct (cases i s) as [-> | ->]; [now apply Complete|auto].
+Qed.
+Lemma archive_helper choose i : idx i = 5%nat ->
+  helper L (archive_key choose) i (biased L archive) = Some fip.
+Proof.
+  intro I. pose proof (proj1 Fidelity _ _ _ (supplied L)) as E.
+  change (relocation L other 5 fi = Some (external L fip)) in E.
+  unfold relocation in E. rewrite archive_seen in E. injection E as Eq.
+  unfold helper,archive_key. rewrite I,Z.eqb_refl. cbn [andb Nat.eqb].
+  rewrite supplied,absent,<-Eq,Z.eqb_refl. reflexivity.
+Qed.
+End Loader.

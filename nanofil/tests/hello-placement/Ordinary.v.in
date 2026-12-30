@@ -1,0 +1,36 @@
+(** A [[getter]] in another file has no label in the caller's listing.
+    The caller's symbol table still records its address. We check that
+    address for each direct call that bypasses the linkage table. *)
+From Stdlib Require Import List String ZArith Bool Lia.
+From Backend Require Import ImageEnvironment Service.
+From Hello Require Import HelloOffsets.
+Require Import Observed ReplayDirect Routes Bridge HelloPlacement Owners OwnerProof LabelCheck LocalSymbols Archive Decisions.
+Local Open Scope Z_scope.
+Definition ordinary i := let ws := names i in
+  forallb (fun t => let s := snd (fst t) in
+    if has ws s then true else if outside offsets s then negb (String.eqb s fi)
+    else agrees offsets (idx i) s (Z.pos (snd t))) (seen (idx i)).
+Lemma others : forallb ordinary (enumerate 38) = true.
+Proof. vm_compute. reflexivity. Qed.
+Lemma known L i s x : (i < 38)%nat -> agrees offsets i s x = true ->
+  symbol (relocate L offsets) i s = Some (bias L + x).
+Proof.
+  intros B C. unfold agrees in C. rewrite andb_true_iff,negb_true_iff in C.
+  destruct C as [Local Hit]. apply existsb_exists in Hit as ([t a] & Label & Eq).
+  cbn [fst snd] in Eq. rewrite andb_true_iff,Z.eqb_eq,String.eqb_eq in Eq. destruct Eq as [<- <-].
+  rewrite (label_symbol L _ _ _ B Label). unfold place. cbn [fst snd]. now rewrite Local.
+Qed.
+Local Opaque listing seen points offsets.
+Lemma normal L other extra chosen loaded entered i s :
+  loader_fidelity L offsets (referenced extra) (resolved L other) chosen loaded entered ->
+  has (names i) s = false -> relocation L (fallback L) (idx i) s = symbol (relocate L offsets) (idx i) s.
+Proof.
+  intros F N. unfold relocation. destruct (first (seen (idx i)) s) as [a|] eqn:A; [|reflexivity].
+  destruct (sighting _ _ _ A) as (p & Hit). pose proof others as C.
+  apply forallb_forall with (x:=i) in C; [|apply full]. unfold ordinary in C.
+  apply forallb_forall with (x:=(p,s,a)) in C; [|exact Hit]. cbn [fst snd] in C. rewrite N in C.
+  symmetry. destruct (outside offsets s) eqn:O.
+  - rewrite negb_true_iff,String.eqb_neq in C. destruct (routes _ _ _ _ (bound i) Hit) as (_ & _ & P & _).
+    exact (proj1 (plt_agrees _ _ _ _ _ _ _ F _ _ _ _ (bound i) Hit (P O) C)).
+  - exact (known L _ _ _ (bound i) C).
+Qed.

@@ -1,0 +1,59 @@
+(** A strong alias can bypass a caller's weak [[thunk]]. We collect
+    aliases from every listing, then compare each selected definition
+    with the address in the caller's instruction. *)
+From Stdlib Require Import List String ZArith Bool Lia FMapPositive.
+From Backend Require Import Asm Amd64ProcedureLoop ImageLines ImageEnvironment.
+From Hello Require Import HelloOffsets.
+Require Import Observed ReplayDirect Routes Bridge Owners OwnerProof.
+Import ListNotations.
+Local Open Scope Z_scope.
+Definition weak l := match l with Dir (DWeak (LSym s)) => [s] | _ => [] end.
+Definition hidden l := match l with Dir (DHidden (LSym s)) => [s] | _ => [] end.
+Definition exported l := match l with Dir (DGlobl (LSym s)) => [s] | _ => [] end.
+Definition alias l := match l with
+  | Dir (DSet (LSym s) (ELit (LSym t))) => [(s,t)] | _ => [] end.
+Definition body i := listing (idx i).
+Definition label i s := label_pc (body i) s.
+Definition at_pc i p := offset (points (idx i)) p.
+Definition names i := flat_map weak (body i).
+Definition has ss s := existsb (String.eqb s) ss.
+Definition strong i := let gs := flat_map exported (body i) in
+  flat_map (fun st => if has gs (fst st) then
+    match label i (snd st) with Some q => [(fst st,i,q)] | _ => [] end else [])
+    (flat_map alias (body i)).
+Definition aliases := flat_map strong (enumerate 38).
+Definition candidates (xs : list (string * id * nat)) (i : id) s :=
+  filter (fun e => String.eqb s (fst (fst e)) && negb (Fin.eqb i (snd (fst e)))) xs.
+Definition alone (ls : indices) (j : id) q a :=
+  match owner ls a with Some (k,r) => Fin.eqb j k && Nat.eqb q (Z.to_nat r) | _ => false end &&
+  forallb (fun e => if Fin.eqb j (fst e) then true else
+    match PositiveMap.find a (snd e) with None => true | _ => false end) ls.
+Definition weak_test xs ls i s :=
+  has (flat_map hidden (body i)) s &&
+  match label i s, first (seen (idx i)) s with
+  | Some p,Some a => match candidates xs i s with
+    | [] => if String.eqb s fi then Nat.eqb (idx i) 5 && negb (Z.eqb (at_pc i p) (Z.pos a))
+            else Z.eqb (at_pc i p) (Z.pos a)
+    | [(_,j,q)] => Z.eqb (at_pc j q) (Z.pos a) && alone ls j q a
+    | _ => false end
+  | _,_ => false end.
+Definition weak_rows := flat_map (fun i => map (fun s => (i,s)) (names i)) (enumerate 38).
+Definition common (rs : list (id * string)) (r : id * string) :=
+  let '(i,s) := r in forallb (fun t => if String.eqb s (snd t) then
+    match first (seen (idx i)) s, first (seen (idx (fst t))) s with
+    | Some a,Some b => Pos.eqb a b | _,_ => false end else true) rs.
+Lemma decisions : (let xs := aliases in let ls := all in
+  forallb (fun i => forallb (weak_test xs ls i) (names i)) (enumerate 38)) = true.
+Proof. vm_compute. reflexivity. Qed.
+Lemma consistent : (let rs := weak_rows in forallb (common rs) rs) = true.
+Proof. vm_compute. reflexivity. Qed.
+
+(** The call from quotearg to xmemdup must enter the implementation
+    in xmalloc. Moving only the alias to the next line must fail. *)
+Example changed_override :
+  let i : id := Fin.F1 in let s := "pizlonatedFI2536_xmemdup"%string in
+  let ls := all in match candidates aliases i s with
+  | [(_,j,q)] => idx j = 9%nat /\ first (seen (idx i)) s = Some 0x34770%positive /\
+      weak_test [(s,j,q)] ls i s = true /\ weak_test [(s,j,S q)] ls i s = false
+  | _ => False end.
+Proof. vm_compute. easy. Qed.

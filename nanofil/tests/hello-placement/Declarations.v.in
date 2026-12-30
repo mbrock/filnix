@@ -1,0 +1,88 @@
+(** An override needs both a global declaration and an alias whose
+    target is a label. Searching all files also lets us rule out a
+    second implementation of the same weak [[thunk]]. *)
+From Stdlib Require Import List String ZArith Bool Lia FMapPositive.
+From Backend Require Import Asm Amd64ProcedureLoop ImageLines.
+Require Import Observed ReplayDirect Routes Bridge Owners OwnerProof Decisions.
+Import ListNotations.
+Local Open Scope Z_scope.
+Local Opaque listing seen points.
+
+Lemma has_spec ss s : has ss s = true <-> In s ss.
+Proof.
+  unfold has. rewrite existsb_exists. split.
+  - intros (t & Hit & E). now apply String.eqb_eq in E as ->.
+  - intro H. exists s. split; [exact H|apply String.eqb_refl].
+Qed.
+Lemma decl i s : In s (names i) <-> In (Dir (DWeak (LSym s))) (body i).
+Proof.
+  unfold names. rewrite in_flat_map. split.
+  - intros (l & H & E). destruct l as [| | |d]; try contradiction.
+    destruct d; try contradiction. destruct s0; try contradiction. destruct E as [->|[]]. exact H.
+  - intro H. eexists. split; [exact H|now left].
+Qed.
+Lemma global_decl i s : has (flat_map exported (body i)) s = true <-> In (Dir (DGlobl (LSym s))) (body i).
+Proof.
+  rewrite has_spec,in_flat_map. split.
+  - intros (l & H & E). destruct l as [| | |d]; try contradiction.
+    destruct d; try contradiction. destruct s0; try contradiction. destruct E as [->|[]]. exact H.
+  - intro H. eexists. split; [exact H|now left].
+Qed.
+Lemma hidden_decl i s : has (flat_map hidden (body i)) s = true -> In (Dir (DHidden (LSym s))) (body i).
+Proof.
+  rewrite has_spec,in_flat_map. intros (l & H & E). destruct l as [| | |d]; try contradiction.
+  destruct d; try contradiction. destruct s0; try contradiction. destruct E as [->|[]]. exact H.
+Qed.
+Lemma set_decl i s t : In (s,t) (flat_map alias (body i)) <->
+  In (Dir (DSet (LSym s) (ELit (LSym t)))) (body i).
+Proof.
+  rewrite in_flat_map. split.
+  - intros (l & H & E). destruct l as [| | |d]; try contradiction.
+    destruct d; try contradiction. destruct s0; try contradiction. destruct e as [a|]; try contradiction.
+    destruct a; try contradiction. destruct E as [E|[]]. injection E as -> ->. exact H.
+  - intro H. eexists. split; [exact H|now left].
+Qed.
+Lemma entries i s t j q : In (t,j,q) (candidates aliases i s) <->
+  s = t /\ i <> j /\ In (Dir (DGlobl (LSym t))) (body j) /\
+  exists u, In (Dir (DSet (LSym t) (ELit (LSym u)))) (body j) /\ label j u = Some q.
+Proof.
+  unfold candidates,aliases. rewrite filter_In,in_flat_map. cbn [fst snd].
+  rewrite andb_true_iff,String.eqb_eq,negb_true_iff,<-not_true_iff_false,Fin.eqb_eq.
+  split.
+  - intros [(k & _ & Hit) [Eq Ne]]. unfold strong in Hit.
+    apply in_flat_map in Hit as ([v u] & SetLine & Hit). cbn [fst snd] in Hit.
+    destruct (has _ v) eqn:G; [|contradiction]. destruct (label k u) eqn:F; [|contradiction].
+    destruct Hit as [E|[]]. injection E as -> -> ->. split; [exact Eq|]. split; [exact Ne|].
+    split; [now apply global_decl|]. exists u. split; [now apply set_decl|exact F].
+  - intros (Eq & Ne & G & u & D & F). split; [|now split]. exists j. split; [apply full|].
+    unfold strong. apply in_flat_map. exists (t,u). split; [now apply set_decl|].
+    cbn [fst snd]. apply global_decl in G. rewrite G,F. now left.
+Qed.
+Lemma distinct b j q a : alone all j q a = true ->
+  locate b (b + Z.pos a) = Some (j,q) /\ forall k, j <> k -> lookup (points (idx k)) (Z.pos a) = None.
+Proof.
+  unfold alone. rewrite andb_true_iff. intros [Own Miss]. split.
+  - unfold locate. replace (b + Z.pos a - b) with (Z.pos a) by lia.
+    destruct (owner all a) as [[k r]|]; [|discriminate].
+    rewrite andb_true_iff,Fin.eqb_eq,Nat.eqb_eq in Own. now destruct Own as [-> ->].
+  - intros k Ne. apply forallb_forall with (x:=(k,ix k)) in Miss.
+    + cbn [fst snd] in Miss. destruct (Fin.eqb j k) eqn:E; [now apply Fin.eqb_eq in E|].
+      change (option_map Z.to_nat (PositiveMap.find a (ix k)) = None).
+      destruct (PositiveMap.find a (ix k)); [discriminate|reflexivity].
+    + unfold all. apply in_map_iff. exists k. split; [reflexivity|apply full].
+Qed.
+Local Opaque enumerate names.
+Lemma member i s : In s (names i) -> In (i,s) weak_rows.
+Proof.
+  intro H. unfold weak_rows. rewrite in_flat_map. exists i. split; [apply full|].
+  apply in_map_iff. exists s. now split.
+Qed.
+Local Opaque weak_rows.
+Lemma agree i j s a b : In s (names i) -> In s (names j) ->
+  first (seen (idx i)) s = Some a -> first (seen (idx j)) s = Some b -> a = b.
+Proof.
+  intros I J A B. pose proof consistent as C. cbv zeta in C.
+  apply forallb_forall with (x:=(i,s)) in C; [|now apply member]. unfold common in C.
+  apply forallb_forall with (x:=(j,s)) in C; [|now apply member]. cbn [fst snd] in C.
+  rewrite String.eqb_refl,A,B in C. now apply Pos.eqb_eq.
+Qed.

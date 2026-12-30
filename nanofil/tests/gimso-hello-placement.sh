@@ -49,12 +49,17 @@ wait "$labels"
 proofs HelloFiles
 proofs HelloBytes & bytes=$!
 wait "$owners"
+proofs Decisions Declarations & declarations=$!
 wait "$folds"
 wait "$control"
 proofs Controls
 proofs HelloPlacement | tee "$out/placement.log"
 wait "$getters"
-proofs HelloTargets RouteChecks
+proofs HelloTargets RouteChecks & routes=$!
+proofs Archive
+wait "$declarations"
+proofs Ordinary HelloLinked | tee "$out/linkage.log"
+wait "$routes"
 wait "$bytes"
 # An unrelated closed lemma in the same file cannot answer this query.
 closed() {
@@ -66,3 +71,9 @@ closed HelloBytes continuation continuation.log
 closed HelloPlacement placement closure.log
 closed HelloTargets targets_at targets.log
 closed RouteChecks checked_at checked.log
+closed HelloLinked linked linked.log
+closed HelloLinked placement_at placement-at.log
+closed HelloLinked unchanged_helper helper.log
+closed Archive unchanged relocation.log
+closed Archive exclusive archive.log
+closed Decisions changed_override override.log

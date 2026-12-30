@@ -1,0 +1,155 @@
+(** Hello links all its files into one executable. Each weak [[thunk]]
+    either keeps its own address, yields to a unique compiled function,
+    or calls the archive implementation of atexit. Names absent from
+    the calls use the caller's symbol table. *)
+From Stdlib Require Import List String ZArith Bool Lia.
+From Backend Require Import Amd64Flow Amd64File SelectCrossEdge ImageEnvironment Service FunctionImage.
+From Backend Require ImageLines SelectImport.
+From Hello Require Import HelloOffsets.
+Require Import Observed ReplayDirect AllLines Routes Bridge HelloFiles Owners OwnerProof LocalSymbols HelloPlacement
+  Archive Decisions Declarations Ordinary.
+Import ListNotations.
+Local Open Scope Z_scope.
+Local Opaque listing seen points offsets all aliases names candidates enumerate.
+Section Image.
+Variable L : layout.
+Variable H : helpers.
+Variable choose : Fin.t 38 -> Z -> option string.
+Hypothesis Ad : admissible L offsets.
+Variable bindings : Fin.t 38 -> SelectImport.imports.
+Variable other : nat -> string -> option Z.
+Variable extra : nat -> list string.
+Variables (chosen : Term.name -> option (Z * Z)) (loaded : Term.name -> option (SelectRuntime.cache * bool))
+  (entered : Term.name -> option Z).
+Hypothesis Fidelity : loader_fidelity L offsets (referenced extra) (resolved L other) chosen loaded entered.
+Let image := files L H (archive_key L choose) Ad bindings.
+Let global := locate (bias L).
+Let reloc i := relocation L (fallback L) (idx i).
+Let over := overrides image (fun _ => O).
+Let away := bound_outside image global (fun _ => O) reloc.
+
+Lemma declared i s p : weak_entry image i s p -> In s (names i).
+Proof. intros [D _]. now apply decl. Qed.
+Lemma candidate_in i s j q : over i s j q -> In (s,j,q) (candidates aliases i s).
+Proof.
+  intros (Ne & _ & _ & G & D). apply (proj2 (entries i s s j q)). split; [reflexivity|].
+  split; [exact Ne|]. split; [exact G|exact D].
+Qed.
+Lemma inspected i s : In s (names i) -> weak_test aliases all i s = true.
+Proof.
+  intro N. pose proof decisions as C. cbv zeta in C.
+  apply forallb_forall with (x:=i) in C; [|apply full]. now apply forallb_forall with (x:=s) in C.
+Qed.
+Lemma seen_weak i s p : weak_entry image i s p -> exists a, first (seen (idx i)) s = Some a.
+Proof.
+  intro W. pose proof (inspected _ _ (declared _ _ _ W)) as C.
+  unfold weak_test in C. apply andb_true_iff in C as [_ C].
+  destruct (label i s); [|discriminate]. destruct (first (seen (idx i)) s); [eauto|discriminate].
+Qed.
+Lemma archive_bound i p : idx i = 5%nat -> weak_entry image i fi p ->
+  (forall j q, ~ over i fi j q) -> at_pc i p <> Z.pos archive -> away i fi (biased L archive).
+Proof.
+  intros I W No Ne. exists p,fip. split; [exact W|]. split; [exact No|].
+  split; [unfold reloc,relocation; now rewrite I,archive_seen|]. split.
+  - change (bias L + Z.pos archive <> bias L + at_pc i p). lia.
+  - assert (T : target archive = true) by (vm_compute; reflexivity).
+    split; [exact (miss L _ T)|]. split.
+    + intro k. exact (no_line _ _ (biased L archive) (bias L) (bound k) T eq_refl).
+    + exact (archive_helper _ _ _ _ _ _ Fidelity choose i I).
+Qed.
+Lemma resolve i s :
+  (exists j q, over i s j q /\ unique_line image global j q /\
+    reloc i s = Some (address_of (addr (image j)) q) /\
+    forall k r, over i s k r -> k = j /\ r = q) \/
+  ((forall j q, ~ over i s j q) /\ reloc i s = symbol_address (rt (image i)) s) \/
+  (s = fi /\ away i s (biased L archive)).
+Proof.
+  destruct (has (names i) s) eqn:N.
+  2: { right. left. split; [|exact (normal _ _ _ _ _ _ _ _ Fidelity N)].
+       intros j q (_ & _ & [p W] & _). apply declared in W. apply has_spec in W. congruence. }
+  apply has_spec in N. pose proof (inspected _ _ N) as C. unfold weak_test in C.
+  apply andb_true_iff in C as [Hidden C]. destruct (label i s) as [p|] eqn:P; [|discriminate].
+  destruct (first (seen (idx i)) s) as [a|] eqn:A; [|discriminate].
+  assert (W : weak_entry image i s p).
+  { split; [exact (proj1 (decl i s) N)|]. split; [exact (hidden_decl _ _ Hidden)|exact P]. }
+  destruct (candidates aliases i s) as [|[[t j] q] rest] eqn:E.
+  - right. assert (No : forall j q, ~ over i s j q).
+    { intros j q Ovr. apply candidate_in in Ovr. rewrite E in Ovr. contradiction. }
+    destruct (String.eqb s fi) eqn:F.
+    + apply String.eqb_eq in F. subst s. right. split; [reflexivity|].
+      rewrite andb_true_iff,Nat.eqb_eq,negb_true_iff,Z.eqb_neq in C. destruct C as [I Ne].
+      rewrite I,archive_seen in A. injection A as <-. now apply archive_bound with p.
+    + left. split; [exact No|]. apply Z.eqb_eq in C.
+      change (relocation L (fallback L) (idx i) s = symbol (relocate L offsets) (idx i) s).
+      unfold relocation. rewrite A,(LocalSymbols.linked L _ _ _ (bound i) P). unfold at_pc in C. now rewrite C.
+  - destruct rest; [|discriminate]. left. exists j,q.
+    assert (Hit : In (t,j,q) (candidates aliases i s)) by (rewrite E; now left).
+    destruct (proj1 (entries i s t j q) Hit) as (<- & Ne & G & D). split.
+    + split; [exact Ne|]. split; [reflexivity|]. split; [now exists p|]. split; [exact G|exact D].
+    + rewrite andb_true_iff,Z.eqb_eq in C. destruct C as [Eq One]. split.
+      * destruct (distinct (bias L) _ _ _ One) as [Own Miss].
+        change (global (bias L + at_pc j q) = Some (j,q) /\ forall k, j <> k ->
+          ImageLines.lookup (points (idx k)) (bias L + at_pc j q - bias L) = None).
+        rewrite Eq. split; [exact Own|]. replace (bias L + Z.pos a - bias L) with (Z.pos a) by lia. exact Miss.
+      * split.
+        -- change (reloc i s = Some (bias L + at_pc j q)). unfold reloc,relocation. rewrite A,Eq. reflexivity.
+        -- intros k r Ovr. apply candidate_in in Ovr. rewrite E in Ovr.
+           destruct Ovr as [Ovr|[]]. injection Ovr as -> ->. split; reflexivity.
+Qed.
+
+Lemma same i s p : weak_entry image i s p -> (forall k r, ~ over i s k r) ->
+  (forall x, ~ away i s x) -> reloc i s = Some (address_of (addr (image i)) p).
+Proof.
+  intros (_ & _ & P) No Here. destruct (resolve i s) as [(j & q & Ovr & _)|[[_ Eq]|[_ Out]]].
+  - contradiction (No j q Ovr).
+  - rewrite Eq. exact (LocalSymbols.linked L _ _ _ (bound i) P).
+  - contradiction (Here _ Out).
+Qed.
+Lemma only_archive i s x : away i s x -> s = fi.
+Proof.
+  intros (p & key & W & No & R & Ne & _). destruct (resolve i s) as [(j & q & Ovr & _)|[[_ Eq]|[F _]]].
+  - contradiction (No j q Ovr).
+  - destruct W as (_ & _ & P). rewrite Eq in R.
+    assert (S : symbol_address (rt (image i)) s = Some (address_of (addr (image i)) p))
+      by exact (LocalSymbols.linked L _ _ _ (bound i) P). congruence.
+  - exact F.
+Qed.
+Lemma unit_five i p : weak_entry image i fi p -> idx i = 5%nat.
+Proof.
+  intro W. destruct (seen_weak _ _ _ W) as [a A]. destruct (sighting _ _ _ A) as [k Hit].
+  destruct (routes _ _ _ _ (bound i) Hit) as (_ & _ & _ & Site). exact (proj1 (Site eq_refl)).
+Qed.
+Theorem linked : image_linked image global (fun _ => O) reloc.
+Proof.
+  split.
+  - intros i s. destruct (resolve i s) as [Ovr|[Eq|[_ Out]]].
+    + left. exact Ovr.
+    + right. left. exact Eq.
+    + right. right. exists (biased L archive). exact Out.
+  - split.
+    + intros i j s p q _ I J NI NJ HI HJ. pose proof (same _ _ _ I NI HI) as X.
+      pose proof (same _ _ _ J NJ HJ) as Y. destruct (seen_weak _ _ _ I) as [a A].
+      destruct (seen_weak _ _ _ J) as [b B].
+      pose proof (agree _ _ _ _ _ (declared _ _ _ I) (declared _ _ _ J) A B) as Eq.
+      subst b. unfold reloc,relocation in X,Y. rewrite A in X. rewrite B in Y. congruence.
+    + intros i j s x q _ Out W. pose proof (only_archive _ _ _ Out) as Eq. subst s.
+      assert (I : i = j).
+      { destruct Out as (p & _ & V & _). apply Fin.to_nat_inj.
+        exact (eq_trans (unit_five _ _ V) (eq_sym (unit_five _ _ W))). }
+      now subst j.
+Qed.
+Lemma placement_at : placed image global (fun _ => O) reloc.
+Proof.
+  exact (placement L H (archive_key L choose) Ad bindings (fallback L) extra chosen loaded entered
+    (specialized _ _ _ _ _ _ Fidelity)).
+Qed.
+Lemma unchanged_helper i x : (idx i <> 5%nat \/ x <> biased L archive) ->
+  helper L (archive_key L choose) i x = helper L choose i x.
+Proof.
+  intro Ne. unfold helper,archive_key.
+  destruct (Nat.eqb (idx i) 5 && Z.eqb x (biased L archive)) eqn:E; [|reflexivity].
+  rewrite andb_true_iff,Nat.eqb_eq,Z.eqb_eq in E. tauto.
+Qed.
+End Image.
+Check linked.
+Check placement_at.
