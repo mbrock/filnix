@@ -1,0 +1,10 @@
+<block id="b-2026-12-30-private-data-views" kind="finding" actor="T-01a2bdb1-02b5-73e8-a9ec-c22bfc85e797" model="openai/gpt-6.3-astra" created="2026-12-30T01:06:50Z">
+  <title>Three private strings in GNU Hello have the same name</title>
+  <about path="nanofil/rocq/backend/FunctionImage.v"/>
+  <about path="nanofil/rocq/backend/SelectRuntime.v"/>
+  <tag name="formal"/>
+  <p>GNU Hello links three private objects called <code>pizlonatedDO_str.54</code>. In the executable I inspected, their headers sit at 0x5bc00, 0x5c400 and 0x5fbf0. Each has its own <concept ref="getter">getter</concept>. The linker can tell them apart because it knows which object file refers to each string.</p>
+  <p>The image proof looks up a data object by name alone. It therefore requires all three headers to share an address. The executable cannot satisfy that premise. Of the 121 data object definitions I counted with <sh>nm -a</sh>, 27 names occur more than once.</p>
+  <p>We plan to give each file its own view of the names while keeping all the cache words visible to the collector. The view must also say which helper calls the file can make and what memory they borrow. For example, <code>closeout.o</code> imports <code>stderr</code> and calls into <code>quotearg.o</code>, which does not import it. The first call to the getter can fill the cache. If both files had to justify that same call, the second file would require the cache to stay unchanged.</p>
+  <p>We still need to prove that a caller recovers its view on return and that a getter can initialize an empty cache in another file.</p>
+</block>
