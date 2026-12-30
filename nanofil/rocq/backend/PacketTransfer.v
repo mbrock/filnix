@@ -42,7 +42,8 @@ Proof.
   - split; [exact Words|]. split.
     + rewrite Base. apply retained_rebind. exact (wide_retained w md origin (physical c) (erase F) Ready Base (enter _ _ _ _ Entry) Links Space v m K ro arr State Lock).
     + split; [rewrite <- Thread; exact Lock|]. split.
-      * rewrite Loan,Base. refine (wide_backed w origin (physical c) (erase F) Base (enter _ _ _ _ Entry) v m K ro arr State D Overflow Loan _ _ (bytes_held _ _ _ _ _ _ _ _ Held)).
+      * rewrite Loan,Base. refine (wide_backed w origin (physical c) (erase F) Base (enter _ _ _ _ Entry) v D
+          (Overflow v m (history _ _ _ _ _ _ _ State)) Loan _ _ (bytes_held _ _ _ _ _ _ _ _ Held)).
         -- intros x X. exact (Back x (proj2 (physical_loan c x Adapter) X)).
         -- intros x Range Miss. apply Complete. right. rewrite Base. split; [exact Range|].
            intros [R|R]; apply Miss; [apply lent_stack; exact R|right; exact R].

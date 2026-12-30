@@ -35,7 +35,8 @@ Qed.
 
 Theorem restore E w md origin c F thread D ge pc v o m :
   let a := call_machine origin in let s := call_machine c in
-  ready w md origin -> stack_space w origin -> overflow_backed w origin -> outer F = a -> loan F = lent origin ->
+  ready w md origin -> stack_space w origin -> (represents_memory w v m -> slots_at origin v) ->
+  outer F = a -> loan F = lent origin ->
   valid_context w F c -> entered F w c -> surviving a s -> registered_at w thread c F D ->
   compiled_delivery E (rebind w D) ge c pc v o m ->
   delivered_open_with E F (rebind w D) ge c pc v o m.
@@ -52,7 +53,8 @@ Proof.
   - split; [exact Words|]. split.
     + rewrite Base. apply retained_rebind. exact (wide_retained w md origin c F Ready Base Entry Links Space v m K ro arr State Lock).
     + split; [rewrite <- Thread; exact Lock|]. split.
-      * rewrite Loan,Base. refine (wide_backed w origin c F Base Entry v m K ro arr State D Overflow Loan Back _ (bytes_held _ _ _ _ _ _ _ _ Held)).
+      * rewrite Loan,Base. refine (wide_backed w origin c F Base Entry v D
+          (Overflow (history _ _ _ _ _ _ _ State)) Loan Back _ (bytes_held _ _ _ _ _ _ _ _ Held)).
         intros x Range Miss. apply Complete. right. rewrite Base. now split.
       * split; [rewrite <- Thread,<- Limit; exact End|]. split; [|exact (conj Held Reserve)].
         exact (compiled_entries w D (outer F) s v (SelectContext.kept F) (call_memory c) K m

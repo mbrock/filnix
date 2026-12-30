@@ -36,13 +36,12 @@ Context (mode : routing a).
 Let result := ReturnCut.result L w ge.
 Hypothesis Envs : LinkedRows.environments L.
 Hypothesis Space : SelectCrossProtect.stack_space w c.
-Hypothesis Overflow : SelectCrossProtect.overflow_backed w c.
 Let base := call_machine c.
 Let lo := layout_of md.
 Let cut := cuts os md.
 Let E := LinkedIR.E_link L.
 Let rel := rep os md (SelectTrack.tracking E md ge (fun _ => True) (Lift.recorded w L (inv_by w md os a ge true mode))).
-Let accepts b D inner k t := exists o last, ReturnCut.result L (ImageViews.active_world V target D) (environment b) inner (Returned k) t o last.
+Let accepts b D inner k t := SelectCrossProtect.slots_at c t /\ exists o last, ReturnCut.result L (ImageViews.active_world V target D) (environment b) inner (Returned k) t o last.
 
 Lemma cross l site b xs zs s u pl rc d sig symbol p v start initial :
   let f := lf_fn (lc_frame l) in let args := site_args site in let n := site_name site in
@@ -150,7 +149,7 @@ Proof.
     unfold child in Safe,High'. rewrite pushed_stack in Safe,High' by lia. intuition lia.
   - exact Leave.
   - exact Offer.
-  - intros t (o & final & slots & Clean & Book) _.
+  - intros t (Overflow & o & final & slots & Clean & Book) _.
     pose proof (mixed_values _ _ _ _ _ _ _ _ ge Given) as Args.
     assert (Moved : SelectFileExit.cleanup_result E (SelectRuntime.rebind w D) (environment b) slots inner (Returned k) t o final).
     { destruct Clean as [Base Done0]. split; [exact Base|]. intros j Eq.

@@ -148,8 +148,9 @@ Proof. vm_compute. reflexivity. Qed.
 Import IRNotation.
 Definition four := ir_fn{ "export" "f"(P %"x", P %"y") -> (RClass P) { @"start": => ret %"x" } }.
 Definition five := ir_fn{ "export" "f"(P %"x", P %"y", W %"z") -> (RClass P) { @"start": => ret %"x" } }.
-Example boundary : DirectNarrow.check SelectCrossImage.shared [IFunc four] = true /\
-  DirectNarrow.check SelectCrossImage.shared [IFunc five] = false /\
+Example boundary : DirectNarrow.registers four = true /\ DirectNarrow.registers five = false /\
+  DirectNarrow.check SelectCrossImage.shared [IFunc four] = true /\
+  DirectNarrow.check SelectCrossImage.shared [IFunc five] = true /\
   forallb (fun f => match Validate.valid [IFunc f],force_pieces (Regs.module_code_allocated [IFunc f]) with
     | Some true,Some _ => true | _,_ => false end) [four;five] = true.
 Proof. vm_compute. repeat split. Qed.

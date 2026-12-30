@@ -26,13 +26,13 @@ Variable D : footprint.
 Let A := files i.
 Let w := active_world V i D.
 Let k p := address_of (addr A) (S p).
-Definition answer j D' b xs m u p v := exists o last,
+Definition answer c j D' b xs m u p v := SelectCrossProtect.slots_at c v /\ exists o last,
   ReturnCut.result L (active_world V j D') (environment b) (invoke b xs m u (k p)) (Returned (k p)) v o last.
 Inductive request (c:function_call) (p:nat) : line -> machine -> (machine -> Prop) -> Prop :=
 | public name j q site b xs m F thread D' u :
   overrides files units i name j q -> pushable files i p u ->
   direct_ask w A c site b xs m p u F thread D' name ->
-  request c p (ins0 "call" [sym name]) u (answer j D' b xs m u p).
+  request c p (ins0 "call" [sym name]) u (answer c j D' b xs m u p).
 Definition policy := SelectRun.Policy (ImagePolicy.prefix files locate relocate i)
   (ImagePolicy.leaves files locate relocate i) request (fun _ _ => True).
 Lemma extends : SelectRun.extends_here (addr A) policy.
@@ -62,8 +62,7 @@ Definition routes (B:footprint) (origin:function_call) := forall site b xs m p u
     the machine actually calls it. *)
 Definition links (B:footprint) (origin:function_call) := let W := active_world V i B in
   fast_rows W /\
-  PacketRoot.stack_space W origin /\ PacketRoot.overflow_backed W origin /\
-  routes B origin.
+  PacketRoot.stack_space W origin /\ routes B origin.
 Hypothesis Place : placed files locate units relocate.
 Lemma admit (sites : world -> id -> function_call -> Prop) c site b xs m p u F thread D' name j q :
   let inner := invoke b xs m u (k p) in

@@ -1,13 +1,13 @@
-(** A function that receives every argument in a register needs no
-    mapping above the return address. We also check that no function
-    allocates local objects or copies an unpinned value-only import. *)
+(** The loader can check two requirements before any call runs. No
+    function may allocate local objects or copy an unpinned value-only
+    import. The stack proof handles arguments that spill to memory. *)
 From Stdlib Require Import List String ZArith Bool Lia.
 From Stdlib Require Fin.
 From Nanofil Require Import Term Syntax Values Memory Semantics Steps ExternalMachine.
 From Backend Require Import Asm Plan Layout Amd64Machine Amd64Flow Amd64File Gimso SelectRep SelectRuntime SelectTerms
   SelectCrossEdge SelectImport FunctionImage ImageViews.
 From Backend Require PacketRoot ImageEnter Ownership.
-From Backend Require DirectSafety DirectInventory DirectManifest.
+From Backend Require DirectSafety DirectInventory DirectManifest StackWindow.
 Import ListNotations.
 Local Open Scope Z_scope.
 Definition registers f := snd (fst (typed_locations (Abi.fast_params (fn_params f)) Registers)) =? 0.
@@ -18,7 +18,7 @@ Definition pinned w md op := match op with
     | _,_ => true end
   | _ => true end.
 Definition test w md it := match it with
-  | IFunc f => registers f && flat f && forallb (fun b => forallb (pinned w md) (b_insts b)) (fn_blocks f)
+  | IFunc f => flat f && forallb (fun b => forallb (pinned w md) (b_insts b)) (fn_blocks f)
   | _ => true end.
 Definition check w md := forallb (test w md) md.
 Lemma no_cold w md c : check w md = true -> DirectInventory.pending w md c.
@@ -31,14 +31,7 @@ Qed.
 Lemma no_locals w md f : check w md = true -> In (IFunc f) md -> local_objects f = [].
 Proof.
   intros Ok F. pose proof (proj1 (forallb_forall _ _) Ok _ F) as H. cbn [test] in H.
-  rewrite !andb_true_iff in H. destruct H as [[_ Flat] _]. unfold flat in Flat. destruct (local_objects f); congruence.
-Qed.
-Lemma no_overflow w md c : check w md = true -> ready w md c -> PacketRoot.overflow_backed w c.
-Proof.
-  intros Ok R v m Mem x Range. pose proof (proj1 (proj1 (initial_call _ _ _ R))) as F.
-  pose proof (proj1 (forallb_forall _ _) Ok _ F) as H. cbn [test] in H.
-  rewrite !andb_true_iff in H. destruct H as [[Reg _] _]. unfold registers in Reg. apply Z.eqb_eq in Reg.
-  unfold PacketRoot.stack_end in Range. rewrite Reg in Range. destruct (PacketRoot.adapter c); lia.
+  rewrite !andb_true_iff in H. destruct H as [Flat _]. unfold flat in Flat. destruct (local_objects f); congruence.
 Qed.
 Section Image.
 Context {count:nat}.
@@ -84,14 +77,15 @@ Proof.
 Qed.
 Definition below i D c := called i D c /\ stack (call_machine c) < stack (call_machine first).
 Theorem resources (sites : world -> id -> function_call -> Prop) : checked = true -> PacketRoot.stack_space (at_file V start) first ->
+  (forall i, StackWindow.keeps first (rt (files i))) ->
   (forall i D c, below i D c -> honest (W i D) (rt (files i))) ->
   (forall i D c, below i D c -> sites (W i D) i c) ->
   DirectSafety.resources_for raw units V providers locate relocate start first sites.
 Proof.
-  intros Check Space Runtime Sites. split; [exact Space|].
+  intros Check Space Maps Runtime Sites. split; [exact Space|].
   assert (Ok : forall i D, check (W i D) (program (files i)) = true).
   { intros i D. exact (proj1 (forallb_forall _ _) Check i (Ownership.full _ i)). }
-  split; [intros i D c _ _ R; exact (no_overflow _ _ _ (Ok i D) R)|].
+  split; [exact Maps|].
   intros i D c Called Less. pose proof (conj Called Less) as Child.
   split; [exact (no_cold _ _ _ (Ok i D))|]. split; [|exact (conj (Runtime i D c Child) (Sites i D c Child))].
   destruct Called as (log & rest & p & _ & _ & Why). pose proof (proj1 (explained _ _ _ _ _ _ Why)) as Member.

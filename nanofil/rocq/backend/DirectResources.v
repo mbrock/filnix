@@ -7,7 +7,7 @@ From Nanofil Require Import Term Syntax Values Memory Semantics ExternalMachine.
 From Backend Require Import Asm Amd64Machine Amd64Flow Amd64Procedure Amd64File Gimso SelectRep SelectRuntime SelectTerms
   SelectCrossEdge SelectImport FunctionImage ImageViews Amd64Compiled Regs.
 From Backend Require LinkedIR LinkedRows SelectReturn PacketRoot ImageEnter Ownership ImageAdmission ImagePolicy.
-From Backend Require DirectEntry DirectInventory DirectManifest.
+From Backend Require DirectEntry DirectInventory DirectManifest StackWindow.
 Section Direct.
 Context {count:nat}.
 Local Abbreviation id := (Fin.t count).
@@ -32,8 +32,7 @@ Proof. intros Inv j. exact (proj1 (forallb_forall _ _) Inv j (Ownership.full _ j
     that the machine reaches. A strictly lower stack pointer distinguishes
     nested calls from the initial call. *)
 Definition resources_for (sites : world -> id -> function_call -> Prop) := PacketRoot.stack_space (at_file V start) first /\
-  (forall i D c, called i D c -> ImageAdmission.entry_with files sites (W i D) i c -> ready (W i D) (program (files i)) c ->
-    PacketRoot.overflow_backed (W i D) c) /\
+  (forall i, StackWindow.keeps first (rt (files i))) /\
   forall i D c, called i D c -> (stack (call_machine c) < stack (call_machine first))%Z ->
     DirectInventory.pending (W i D) (program (files i)) c /\ local_requirements (W i D) (program (files i)) c /\
     honest (W i D) (rt (files i)) /\ sites (W i D) i c.

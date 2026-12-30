@@ -9,7 +9,7 @@ From Backend Require ImageViews.
 From Backend Require Import Asm Amd64Machine Amd64Flow Amd64Procedure Amd64File Gimso SelectRuntime
   SelectCrossEdge FunctionImage.
 From Backend Require LinkedIR SelectReturn ImageHistory.
-From Backend Require ReturnCut.
+From Backend Require ReturnCut StackWindow.
 Import ListNotations.
 
 Section History.
@@ -29,7 +29,7 @@ Local Abbreviation same := (ImageHistory.same files locate units V L start first
 Definition actual i D c v := exists o m, ReturnCut.result L (ImageViews.active_world V i D) (env (files i)) c
   (Returned (SelectReturn.caller_pc (call_machine c))) v o m.
 Definition accepts_all log i j q v := forall rest caller D c, account log rest i caller D c ->
-  exists frame tail, rest = frame :: tail /\ j = owner frame /\ q = resume frame /\ accepts frame v /\ actual i D c v.
+  exists frame tail, rest = frame :: tail /\ j = owner frame /\ q = resume frame /\ accepts frame v /\ actual i D c v /\ StackWindow.full first v.
 
 Local Abbreviation replay := (ImageHistory.replay files locate relocate).
 Local Abbreviation returning := (ImageHistory.returning files locate relocate).
@@ -58,7 +58,7 @@ Definition suspend log i p u j q := forall rest caller D c, account log rest i c
   caller = i /\ exists frame owner' D' child,
     account (into i p u j q :: log) (frame :: rest) j owner' D' child /\
     owner frame = i /\ resume frame = S p /\ saved frame = D /\ parent frame = c /\
-    forall v, actual j D' child v -> replay i p u i (S p) v -> holds rest i i D c (S p) v.
+    forall v, actual j D' child v -> StackWindow.full first v -> replay i p u i (S p) v -> holds rest i i D c (S p) v.
 
 Lemma enter log i p u op suf args h j q v :
   stack log i p u -> nth_error (code (files i)) p = Some (Ins op suf args) ->
@@ -78,7 +78,7 @@ Proof.
   assert (Restore : forall rest caller D c, account log rest i caller D c ->
     account (back j i (S p) t :: later) rest i caller D c /\ holds rest i caller D c (S p) t).
   { intros rest caller D c Before. destruct (Push _ _ _ _ Before) as (-> & g & e & R & z & InChild & G & Q & Saved & Parent & Continue).
-    destruct (All _ _ _ _ InChild) as (g' & rest' & Eq & _ & _ & Accept & Actual). injection Eq as Eq _; subst g'.
+    destruct (All _ _ _ _ InChild) as (g' & rest' & Eq & _ & _ & Accept & Actual & Full). injection Eq as Eq _; subst g'.
     split; [|now apply Continue]. pose proof (pop _ _ _ _ _ _ _ later rest g j e R z t (proj1 (Same _ _ _ _) InChild) Accept) as After.
     now rewrite G,Q,Saved,Parent in After. }
   assert (Before : forall rest caller D c, account (back j i (S p) t :: later) rest i caller D c -> account log rest i caller D c).

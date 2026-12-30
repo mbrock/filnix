@@ -36,7 +36,7 @@ Theorem through md origin inner F thread D src dst site j v o last child m :
   LinkedRows.environments L -> L src (site_name site) = Some (dst,call_function inner) ->
   fn_name (call_function inner) = site_name site -> find_fn dst (site_name site) = Some (Semantics.Defined (call_function inner)) ->
   fn_ret (call_function inner) = Abi.result_ret (site_result site) ->
-  ready w md origin -> stack_space w origin -> overflow_backed w origin ->
+  ready w md origin -> stack_space w origin -> SelectCrossProtect.slots_at origin v ->
   outer F = call_machine origin -> loan F = lent origin -> valid_context w F inner -> entered F w inner ->
   surviving (call_machine origin) (call_machine inner) -> registered_at w thread inner F D ->
   ExitHistory.trace w L m (call_memory inner) -> Ledger.account w (call_memory inner) last ->
@@ -47,7 +47,7 @@ Theorem through md origin inner F thread D src dst site j v o last child m :
 Proof.
   intros Envs Link Name Found Sig Ready Space Overflow Base Loan Context Enter Survive Reg Before Account [_ Done].
   destruct (Done j eq_refl) as (t & Given & Fit & Typed & Pop).
-  pose proof (SelectCrossRestore.restore E w md origin inner F thread D dst j v o t Ready Space Overflow
+  pose proof (SelectCrossRestore.restore E w md origin inner F thread D dst j v o t Ready Space (fun _ => Overflow)
     Base Loan Context Enter Survive Reg Given) as Delivery.
   destruct Enter as (_ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & Bytes & Objects & Empty & _).
   destruct Given as (fr & fuel & ir & K & ro & arr & Frame & Neg & Path & Stack & Final & _ & Clean & _).

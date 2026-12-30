@@ -47,7 +47,6 @@ Let sy := Abi.module_symbols md.
 Let lo := layout_of md.
 Hypothesis Envs : LinkedRows.environments L.
 Hypothesis StackSpace : SelectCrossProtect.stack_space w c.
-Hypothesis Overflow : SelectCrossProtect.overflow_backed w c.
 Let effect := LinkedIR.E_link L.
 (** The runtime must answer for this specific function. The linker
     must leave the call at its local thunk and place both the getter
@@ -197,7 +196,7 @@ Proof.
   { intros; apply Quiet; lia. }
   { now rewrite Len. }
   intros p v Resume Range Space Packet Bound Line Open.
-  refine (DirectCall.cross files i other V D L md os a ge (table A) c mode Envs StackSpace Overflow atcall
+  refine (DirectCall.cross files i other V D L md os a ge (table A) c mode Envs StackSpace atcall
     (mkCallSite (b_label b) res name args rest (b_jump b)) binding xs zs s u (lowered x) rc d sig target p v _ _
     Listing _ Honest Inv (extend_run _ _ _ _ _ _ Actual (OpenLocated.lift_run _ _ _ _ _ (local_run _ _ _ _ _ Loc))) Before Objects Empty Bank AtCall
     (replay_local w md ge c _ _ [] Program Ready Replay Loc) _ _ (fun _ _ H => H) _ State' eq_refl Member Older Plan Ctx Linked Depth Home eq_refl
@@ -275,7 +274,7 @@ Theorem straight_row : built A -> image_linked files locate units relocate ->
     state c l pc u -> run_by mode (OutsideStep:=effect) FileCall.owned (ReturnCut.result L w ge) ge lo
       (cuts os md) (rep os md state) c false l pc u.
 Proof.
-  intros Good Linker (Rows & _ & _ & Resolve) Honest Fixed os a mode Built Listing Policy x l pc u Passed NoResume
+  intros Good Linker (Rows & _ & Resolve) Honest Fixed os a mode Built Listing Policy x l pc u Passed NoResume
     (n & sig & r & args & dst & q & Request & Object & Route).
   refine (row_by false Good Linker Resolve Honest Fixed os a mode Built Listing Policy x l pc u Passed NoResume _).
   exists n,sig,r,args. split; [exact Request|left]. exists j,dst,q. auto.
@@ -356,7 +355,7 @@ Let result := ReturnCut.result L w ge.
     kinds of outside calls use the same cursor, including its pending
     pointer state and its rule for a local [[getter]]. *)
 Theorem start_by enabled s os p : (forall j, built (files j)) -> image_linked files locate units relocate ->
-  PacketRoot.stack_space w c -> PacketRoot.overflow_backed w c -> DirectPolicy.routes files units V L i D c ->
+  PacketRoot.stack_space w c -> DirectPolicy.routes files units V L i D c ->
   services_at files locate V i -> LinkedRows.environments L ->
   force_pieces (Regs.module_code_allocated md) = Some os ->
   SelectScope.all_on (family_with true false) md s = true -> cases_by enabled s os ->
@@ -367,7 +366,7 @@ Theorem start_by enabled s os p : (forall j, built (files j)) -> image_linked fi
   SelectRuntime.ready w md c -> label_pc (code A) (call_label c) = Some p ->
   DirectMachine.cursor files locate units relocate V L i D c p (call_machine c).
 Proof.
-  intros All Linker Space Overflow Routes Services Envs Built Family Cases Release Resolve Admit Honest Outside Sites Ready At.
+  intros All Linker Space Routes Services Envs Built Family Cases Release Resolve Admit Honest Outside Sites Ready At.
   pose proof (All i) as Good. fold A in Good. destruct Good as (Valid & [Plain Reads] & (out & Build & Listing & Unique) & Env).
   fold md in Build. rewrite Built in Build. injection Build as <-.
   pose proof (proj1 (DirectPolicy.extends files locate units relocate V L i D) c p At) as Pre.
@@ -454,13 +453,13 @@ Proof.
       + exact (Carry (pending d) _ _ _ (fun _ _ _ h => or_intror (ex_intro _ d h)) Trace Actual Next).
     - apply (Embed normal _ _ _ (fun _ _ _ h => or_introl h)).
       pose proof (SelectRuntime.initial_call _ _ _ Ready) as [[_ (spec & u0 & _ & _ & _ & _ & _ & Fixed)] _].
-      unfold PacketRoot.stack_space,PacketRoot.overflow_backed,PacketRoot.stack_end,PacketRoot.adapter in Space,Overflow. rewrite Fixed in Space,Overflow.
+      unfold PacketRoot.stack_space,PacketRoot.stack_end,PacketRoot.adapter in Space. rewrite Fixed in Space.
       assert (NoneHere : resumes os md x = []) by now destruct (resumes os md x).
       rewrite orb_true_iff,andb_true_iff in Call. destruct Call as [[Enabled Builtin]|Call].
-      + exact (row_by files locate units relocate V L i D c Envs Space Overflow true
+      + exact (row_by files locate units relocate V L i D c Envs Space true
           (All i) Linker Routes Honest Ready os a m Built Eq Policy x l pc u Builtin NoneHere
           (Release x (proj1 Site) Here Enabled Builtin) Site Cut Prefix Empty State).
-      + exact (row_by files locate units relocate V L i D c Envs Space Overflow false
+      + exact (row_by files locate units relocate V L i D c Envs Space false
           (All i) Linker Routes Honest Ready os a m Built Eq Policy x l pc u Call NoneHere (Resolve x (proj1 Site) Here Call) Site Cut Prefix Empty State).
     - apply (Carry normal _ _ _ (fun _ _ _ h => or_introl h) Trace Actual).
       refine (DirectGetter.run files locate units relocate V i D os a m c x l pc u Linker Services
@@ -480,8 +479,8 @@ Theorem start s os p : (forall j, built (files j)) -> image_linked files locate 
   SelectRuntime.ready w md c -> label_pc (code A) (call_label c) = Some p ->
   DirectMachine.cursor files locate units relocate V L i D c p (call_machine c).
 Proof.
-  intros All Linker (Rows & Space & Overflow & Routes) Services Envs Built (Family & Cases & Resolve).
-  refine (start_by false s os p All Linker Space Overflow Routes Services Envs Built Family Cases ltac:(discriminate) _).
+  intros All Linker (Rows & Space & Routes) Services Envs Built (Family & Cases & Resolve).
+  refine (start_by false s os p All Linker Space Routes Services Envs Built Family Cases ltac:(discriminate) _).
   intros x X Here Call. destruct (Resolve x X Here Call) as (j & n & sig & r & args & dst & q & Request & Object & Route).
   exists n,sig,r,args. split; [exact Request|left]. exists j,dst,q. auto.
 Qed.

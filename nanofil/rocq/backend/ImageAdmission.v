@@ -79,22 +79,25 @@ Qed.
     view of the heap and use that same memory for the IR return. *)
 Lemma accept j site b xs m p u F thread D' :
   let inner := invoke b xs m u (address_of (addr A) (S p)) in
-  LinkedRows.environments L -> PacketRoot.stack_space w c -> PacketRoot.overflow_backed w c ->
+  LinkedRows.environments L -> PacketRoot.stack_space w c ->
   variadic_func (callee b) = false ->
   L (env A) (site_name site) = Some (env (files j),callee b) ->
   fn_name (callee b) = site_name site -> find_fn (env (files j)) (site_name site) = Some (Semantics.Defined (callee b)) ->
   fn_ret (callee b) = Abi.result_ret (site_result site) -> continuation F = address_of (addr A) (S p) ->
   valid_context w F inner -> entered F w inner -> SelectCrossMap.provenance w (program A) c F inner ->
-  registered_at w thread inner F D' -> returned files V L i D j site b xs m p u F D'.
+  registered_at w thread inner F D' -> forall x v o before, (forall t, represents_memory w v t -> slots_at c v) ->
+    PacketRoot.result (LinkedIR.E_link L) (active_world V j D') (env (files j)) inner (Returned x) v o before ->
+    x = address_of (addr A) (S p) /\ exists t, delivered_open_with (LinkedIR.E_link L) F (rebind w D') (env (files j)) inner (address_of (addr A) (S p)) v o t /\
+      LinkedIR.accepted (LinkedIR.E_link L) (env A) site xs m o t.
 Proof.
-  intros inner Envs Space Overflow Nonvar Link Name Found Sig Cont Context Enter (_ & Ready & Base & Loan & _ & Survive & _)
-    Registered x v o before Result.
-  unfold PacketRoot.result,PacketRoot.adapter in Result. cbn [invoke call_function] in Result. rewrite Nonvar in Result.
+  intros inner Envs Space Nonvar Link Name Found Sig Cont Context Enter (_ & Ready & Base & Loan & _ & Survive & _)
+    Registered x v o before Overflow Result.
+  unfold inner,PacketRoot.result,PacketRoot.adapter in Result. cbn [invoke call_function] in Result. rewrite Nonvar in Result.
   destruct (ViewTransport.returned V D' j i _ _ _ _ _ _ _ Result) as [_ Report].
   destruct (Report x eq_refl) as (t & Delivered & Fit & Typed).
   pose proof (initial_call _ _ _ Ready) as [[_ (spec & u0 & _ & _ & _ & _ & _ & Fixed)] _].
-  unfold PacketRoot.stack_space,PacketRoot.overflow_backed,PacketRoot.stack_end,PacketRoot.adapter in Space,Overflow. rewrite Fixed in Space,Overflow.
-  pose proof (restore (LinkedIR.E_link L) w (program A) c inner F thread D' (env (files j)) x v o t Ready Space Overflow
+  unfold PacketRoot.stack_space,PacketRoot.stack_end,PacketRoot.adapter in Space. rewrite Fixed in Space.
+  pose proof (restore (LinkedIR.E_link L) w (program A) c inner F thread D' (env (files j)) x v o t Ready Space (Overflow t)
     Base Loan Context Enter Survive Registered Delivered) as Whole.
   pose proof Whole as (fr & fuel & ir & K & ro & arr & Start & Neg & Steps & End & Final & _ & Clean & _ & Address & _).
   rewrite Cont in Address. subst x. split; [reflexivity|]. exists t. split; [exact Whole|].
@@ -109,6 +112,14 @@ Proof.
   exact (LinkedRows.E_link_boundary _ _ _ _ _ _ _ Envs Effect Canonical Empty Fit (ex_intro _ ys Packet)).
 Qed.
 
+(** The older image rules supply a mapping for every represented state.
+    A fixed caller can specialize it to the state where its callee returns. *)
+Lemma fixed_slots : ready w (program A) c -> PacketRoot.overflow_backed w c -> overflow_backed w c.
+Proof.
+  intro Ready. pose proof (initial_call _ _ _ Ready) as [[_ (spec & u0 & _ & _ & _ & _ & _ & Fixed)] _].
+  unfold PacketRoot.overflow_backed,PacketRoot.stack_end,PacketRoot.adapter. rewrite Fixed. exact (fun H => H).
+Qed.
+
 Theorem direct_return : direct_acceptance files locate unit_of relocate V L i D c.
 Proof.
   intros Envs (_ & Links & Start) site b xs m p u F thread D' name j q Ask Over.
@@ -116,7 +127,8 @@ Proof.
   destruct (Route _ _ _ _ _ _ _ _ _ _ _ _ Ask Over) as ([[Link _] Found] & Entry & _).
   destruct Ask as (_ & _ & Name & Sig & _ & _ & _ & _ & _ & Cont & _ & _ & Context & Enter & Source & Reg).
   destruct Entry as (_ & _ & _ & _ & _ & _ & _ & Nonvar & _).
-  exact (accept j site b xs m p u F thread D' Envs Space Overflow Nonvar Link Name Found Sig Cont Context Enter Source Reg).
+  intros x v o before. exact (accept j site b xs m p u F thread D' Envs Space Nonvar Link Name Found Sig Cont Context Enter Source Reg
+    x v o before (fixed_slots (proj1 (proj2 Source)) Overflow v)).
 Qed.
 
 Theorem thunk_return : thunk_acceptance files locate unit_of relocate V L i D c.
@@ -129,6 +141,7 @@ Proof.
   destruct Ask as [(Resolve & _ & _ & Cont & _ & _ & Context & Enter & Source) Reg].
   destruct Resolve as (_ & _ & _ & _ & Name & Target & _ & Sig & _). rewrite Env in Target.
   destruct Entry as (_ & _ & _ & _ & _ & _ & _ & Nonvar & _).
-  exact (accept j site b xs m p u F thread D' Envs Space Overflow Nonvar Link Name Target Sig Cont Context Enter Source Reg).
+  intros x v o before. exact (accept j site b xs m p u F thread D' Envs Space Nonvar Link Name Target Sig Cont Context Enter Source Reg
+    x v o before (fixed_slots (proj1 (proj2 Source)) Overflow v)).
 Qed.
 End Calls.

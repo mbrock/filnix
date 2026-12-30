@@ -129,7 +129,7 @@ Lemma choose p u op suf args h j q v : cur p u -> nth_error (code A) p = Some (I
   step files locate relocate i p h (Ins op suf args) u = Some (next j q (Some (into i p u j q)),v) ->
   exists name site b xs m F thread B, Ins op suf args = ins0 "call" [sym name] /\ overrides files units i name j q /\
     direct_ask w A c site b xs m p u F thread B name /\ pushable files i p u /\
-    forall t, DirectPolicy.answer files V L i j B b xs m u p t -> ImageHistory.replay files locate relocate i p u i (S p) t -> cur (S p) t.
+    forall t, DirectPolicy.answer files V L i c j B b xs m u p t -> ImageHistory.replay files locate relocate i p u i (S p) t -> cur (S p) t.
 Proof.
   intros (Prefix & cut & rep & l & Restart & Path & Tree) At Push.
   pose proof (proj1 (UniqueCheck.away files locate relocate i _ _ _ _ _ _ _ Push)) as Away.

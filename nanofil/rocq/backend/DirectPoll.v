@@ -157,7 +157,7 @@ Qed.
 Example positive : ImagePolicy.selected_sites files locate relocate arena_world one c.
 Proof.
   exact (DirectGrants.sites files views c locate relocate one empty_frame c law (or_introl eq_refl)
-    (DirectGrants.registers arena_world program c eq_refl (or_introl eq_refl))).
+    (or_introl eq_refl)).
 Qed.
 Example needed : exists v, reaches files locate relocate one c [] one 23 v /\
   valid_call arena_world poll_helper v /\ borrows arena_world c poll_helper v.

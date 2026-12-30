@@ -1932,6 +1932,10 @@ DirectReturn.v
 DirectCall.v
 DirectPolicy.v
 DirectFrame.v
+DirectInventory.v
+DirectEntry.v
+StackWindow.v
+StackObstruction.v
 DirectHistory.v
 DirectMachine.v
 DirectManifest.v
@@ -1946,8 +1950,6 @@ LibraryTransmit.v
 DirectGetter.v
 DirectSelect.v
 DirectCheck.v
-DirectInventory.v
-DirectEntry.v
 DirectPrefix.v
 DirectResources.v
 LibraryChoice.v

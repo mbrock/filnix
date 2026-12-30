@@ -34,7 +34,7 @@ Proof.
     destruct IR as (o & m & Done & Exit & Old & _). exists o,m. exact (conj Done (conj Exit Old)).
   - intros j ->. destruct Result as [(o & m & _ & _ & _ & Report)|[[Bad|Bad]|Bad]]; try discriminate; try contradiction.
     destruct (Report j eq_refl) as (t & Delivered & Bounds).
-    pose proof (restore E w src origin c F thread D ge j v o t Ready Space Overflow Base Loan
+    pose proof (restore E w src origin c F thread D ge j v o t Ready Space (Overflow v t) Base Loan
       Context Enter Survive Registered Delivered) as Whole.
     split; [|exists o,t; now split]. destruct Whole as (fr & fuel & ir & K & ro & arr & _ & _ & _ & _ & _ & _ & _ & _ & Address & _).
     exact Address.

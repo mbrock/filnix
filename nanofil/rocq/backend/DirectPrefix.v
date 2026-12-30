@@ -9,7 +9,7 @@ From Backend Require Import Asm Layout Amd64Word Amd64Memory Amd64Machine Amd64S
   Amd64Procedure Amd64ProcedureLoop Amd64File Gimso SelectTerms SelectRep SelectRuntime
   SelectImport SelectCrossEdge FunctionImage FileCuts ImageViews.
 From Backend Require LinkedIR LinkedRows ImagePolicy SelectReturn ImagePoint ImageAdmission ImageEnter PacketRoot UniqueCheck.
-From Backend Require DirectEntry DirectInventory DirectPolicy ReturnCut DirectMachine DirectHistory.
+From Backend Require DirectEntry DirectInventory DirectPolicy ReturnCut DirectMachine DirectHistory StackWindow.
 Import ListNotations.
 Local Open Scope string_scope.
 Section Direct.
@@ -32,11 +32,11 @@ Let W := active_world V.
 Let pc c := SelectReturn.caller_pc (call_machine c).
 Definition finish rest i D c := forall v, actual i D c v ->
   match locate (pc c) with
-  | Some (j,q) => ImagePoint.resumes rest j q v
+  | Some (j,q) => StackWindow.full first v -> ImagePoint.resumes rest j q v
   | None => rest = [] /\ pc c = pc first end.
 Definition holds rest i caller D c p u := caller = i /\ scope i = true /\
   (admitted (W i D) i c /\ DirectInventory.anchor (W i D) first c /\
-   PacketRoot.stack_space (W i D) c /\ (stack (call_machine c) <= stack (call_machine first))%Z /\
+   PacketRoot.stack_space (W i D) c /\ ((stack (call_machine c) <= stack (call_machine first))%Z /\ StackWindow.within first c) /\
    ImageEnter.called files locate units relocate V L start first i D c) /\
   ready (W i D) (program (files i)) c /\
   finish rest i D c /\ cur i D c p u.
@@ -48,6 +48,7 @@ Hypothesis Envs : LinkedRows.environments L.
 Hypothesis Place : placed files locate units relocate.
 Hypothesis Linked : image_linked files locate units relocate.
 Hypothesis RootSpace : PacketRoot.stack_space (at_file V start) first.
+Hypothesis Maps : forall i, StackWindow.keeps first (rt (files i)).
 Hypothesis Links : forall i D c, ImageEnter.called files locate units relocate V L start first i D c ->
   admitted (W i D) i c -> ready (W i D) (program (files i)) c ->
   PacketRoot.stack_space (W i D) c -> DirectPolicy.links files units V L i D c.
@@ -70,7 +71,7 @@ Hypothesis Select : forall i D c p, scope i = true -> admitted (W i D) i c ->
     needs a destination only for those transfers. *)
 Definition crossings := forall i D c, ImageEnter.called files locate units relocate V L start first i D c ->
   admitted (W i D) i c -> ready (W i D) (program (files i)) c -> PacketRoot.stack_space (W i D) c ->
-  PacketRoot.overflow_backed (W i D) c /\ DirectPolicy.routes files units V L i D c.
+  DirectPolicy.routes files units V L i D c.
 Section Transfers.
 Hypothesis Routes : crossings.
 Lemma suspend_by log i p u op suf args h j q v : all log i p u -> nth_error (code (files i)) p = Some (Ins op suf args) ->
@@ -81,14 +82,14 @@ Proof.
   destruct (Cover _ _ _ _ Parent) as (-> & Scope & Start & Ready & End & Cursor).
   destruct (DirectMachine.choose files locate units relocate V L i D c Linked _ _ _ _ _ _ _ _ _ Cursor At Step)
     as (name & site & b & xs & m & F & thread & B & Form & Over & Ask & Push & Resume).
-  destruct (Routes i D c (proj2 (proj2 (proj2 (proj2 Start)))) (proj1 Start) Ready (proj1 (proj2 (proj2 Start)))) as [_ Resolve].
+  pose proof (Routes i D c (proj2 (proj2 (proj2 (proj2 Start)))) (proj1 Start) Ready (proj1 (proj2 (proj2 Start)))) as Resolve.
   pose proof (proj1 (Resolve _ _ _ _ _ _ _ _ _ _ _ _ Ask Over)) as Route.
   pose proof Ask as (_ & _ & _ & _ & _ & _ & _ & _ & _ & Cont & _ & _ & _ & Enter & _).
   pose proof (eq_trans (proj1 Enter) Cont) as Pc.
   split; [reflexivity|]. eexists. exists j,B. eexists. split; [eapply FunctionImage.direct; eassumption|].
   split; [reflexivity|]. split; [reflexivity|]. split; [reflexivity|]. split; [reflexivity|].
-  intros t Actual Replay. split; [reflexivity|]. split; [exact Scope|]. split; [exact Start|]. split; [exact Ready|]. split; [exact End|].
-  apply Resume; [|exact Replay]. unfold DirectPolicy.answer. rewrite (proj1 (proj2 Route)).
+  intros t Actual Map Replay. split; [reflexivity|]. split; [exact Scope|]. split; [exact Start|]. split; [exact Ready|]. split; [exact End|].
+  apply Resume; [|exact Replay]. unfold DirectPolicy.answer. split; [exact (proj2 (proj1 (proj2 (proj2 (proj2 Start)))) t Map)|]. rewrite (proj1 (proj2 Route)).
   unfold DirectHistory.actual in Actual. rewrite Pc in Actual. exact Actual.
 Qed.
 Lemma packet_result j B child v : ready (W j B) (program (files j)) child -> actual j B child v ->
@@ -119,7 +120,7 @@ Proof.
   all: destruct (Cover _ _ _ _ Parent) as (_ & Scope & Start & Ready & End & Cursor);
     destruct (DirectMachine.choose files locate units relocate V L i old origin Linked _ _ _ _ _ _ _ _ _ Cursor At Step)
       as (symbol & s0 & b0 & xs0 & m0 & f0 & th0 & d0 & Eq & Over0 & Ask0 & Push & Resume).
-  - destruct Start as (Start & Anchor & ParentSpace & Bound & Called).
+  - destruct Start as (Start & Anchor & ParentSpace & [Bound Within] & Called).
     assert (Reached : ImageEnter.called files locate units relocate V L start first j D' C).
     { do 3 eexists. split; [exact Reach|]. split; [exact (proj2 (proj2 Target))|exact Why]. }
     pose proof (proj1 (proj2 Closed i Scope) _ _ _ Over) as There.
@@ -127,21 +128,25 @@ Proof.
     fold C in Enter0,Less. assert (Smaller : (stack (call_machine C) < stack (call_machine first))%Z) by (exact (Z.lt_le_trans _ _ _ Less Bound)).
     pose proof (DirectEntry.inherit_space _ (W j D') _ _ _ Enter0 Base Less eq_refl ParentSpace) as ChildSpace.
     destruct (Dynamic j _ _ Reached Smaller) as (Cold & Locals & Runtime & Sites).
-    destruct (Routes i old origin Called Start Ready ParentSpace) as [Overflow Resolve].
+    pose proof (Routes i old origin Called Start Ready ParentSpace) as Resolve.
     destruct (Resolve _ _ _ _ _ _ _ _ _ _ _ _ Ask Over) as [Route Found].
     destruct (DirectEntry.cross V first i j old origin A B site b xs m p u F thread D' name
       (InventoryOK j) (Good j There) Anchor Ask Found (Table i _ _ (proj1 Ask)) (proj1 (proj2 Push))
       Cold ltac:(destruct Locals; constructor; assumption)) as [Cross Anchor2].
     destruct (DirectPolicy.admit files locate units relocate V L i old Linked (Good i Scope) Place
       sites origin site b xs m p u F thread D' name j q Start Over Ask Route Cross Runtime Sites) as (_ & Unique & _ & Child & FixedChild & _ & Pc).
-    split; [reflexivity|]. split; [exact There|]. split; [exact (conj Child (conj Anchor2 (conj ChildSpace (conj (Z.lt_le_incl _ _ Smaller) Reached))))|]. split; [exact FixedChild|]. split.
+    pose proof (StackWindow.child first origin C _ _ F _ FixedChild (proj1 Anchor2) Enter0 Base Less Bound) as Slots.
+    split; [reflexivity|]. split; [exact There|].
+    split; [exact (conj Child (conj Anchor2 (conj ChildSpace (conj (conj (Z.lt_le_incl _ _ Smaller) Slots) Reached))))|].
+    split; [exact FixedChild|]. split.
     + intros y Actual. destruct (packet_result _ _ _ _ FixedChild Actual) as (o & before & Result).
+      unfold pc,C,K,A. rewrite Pc,(proj1 Unique). intro Map.
       pose proof (proj1 Route) as Link.
       destruct Cross as (_ & _ & _ & _ & _ & _ & _ & Nonvar & _).
       destruct Ask as (_ & _ & Name & Sig & _ & _ & _ & _ & _ & Cont & _ & _ & Context & Enter & Source & Reg).
       destruct (ImageAdmission.accept files V L i old origin j site b xs m p u F thread D'
-        Envs ParentSpace Overflow Nonvar Link Name Found Sig Cont Context Enter Source Reg _ y o before Result)
-        as [Address Delivery]. unfold C,K,A. rewrite Address,(proj1 Unique).
+        Envs ParentSpace Nonvar Link Name Found Sig Cont Context Enter Source Reg _ y o before (fun _ _ => Within y Map) Result)
+        as [Address Delivery].
       eexists. exists tail. split; [reflexivity|]. split; [reflexivity|]. split; [reflexivity|now exists o].
     + apply Select; [exact There|exact Child| |exact FixedChild|exact ChildSpace|exact (proj2 (proj2 Target))].
       do 3 eexists. split; [exact Reach|]. split; [exact (proj2 (proj2 Target))|exact Why].
@@ -149,36 +154,43 @@ Proof.
   - destruct Ask as (_ & _ & _ & _ & _ & _ & _ & Line & _). unfold A in Line. rewrite At,Eq in Line. discriminate.
   - rewrite At,Eq in Here. injection Here as <-. destruct Ask0 as (_ & _ & _ & _ & _ & [sig [_ [-> _]]] & _). discriminate.
 Qed.
-Lemma matched rest i caller D c p u op suf args h j q v : holds rest i caller D c p u ->
+Lemma matched rest i caller D c p u op suf args h j q v : StackWindow.full first v -> holds rest i caller D c p u ->
   nth_error (code (files i)) p = Some (Ins op suf args) ->
   step files locate relocate i p h (Ins op suf args) u = Some (next j q (Some (back i j q v)),v) ->
   exists frame tail, rest = frame :: tail /\ j = owner frame /\ q = resume frame /\ accepts frame v /\ actual i D c v.
 Proof.
-  intros (_ & _ & _ & _ & End & Cursor) At Step.
+  intros Map (_ & _ & _ & _ & End & Cursor) At Step.
   destruct (DirectMachine.exiting files locate units relocate V L i D c Linked _ _ _ _ _ _ _ _ Cursor At Step) as (Hit & Result).
-  specialize (End v Result). unfold pc in End. rewrite Hit in End. destruct End as (fr & tail & Eq & Owner & Addr & Accept).
+  specialize (End v Result). unfold pc in End. rewrite Hit in End. specialize (End Map). destruct End as (fr & tail & Eq & Owner & Addr & Accept).
   exists fr,tail. auto.
 Qed.
-Theorem prefixes_by log i p u : reaches files locate relocate start first log i p u -> live log i p u.
+(** Each step keeps the root stack mapped. When a callee returns, we
+    use that fact at the return state to recover the caller's slots. *)
+Theorem prefixes_by log i p u : reaches files locate relocate start first log i p u -> live log i p u /\ StackWindow.full first u.
 Proof.
   intro Run. induction Run as [p Label|log i p u name Run IH Label|log i p u op suf args h j q change v Run IH At Step].
-  - constructor.
+  - split; [|exact (StackWindow.initial _ _ _ Fixed)]. constructor.
     + do 4 eexists. apply initial.
     + intros rest caller D c Why. inversion Why; subst rest caller D c.
       split; [reflexivity|]. split; [exact (proj1 Closed)|]. split; [|split; [exact Fixed|]; split].
       * split; [exact Entry|]. split; [split; [reflexivity|intros; now split]|].
-        split; [exact RootSpace|]. split; [apply Z.le_refl|].
+        split; [exact RootSpace|]. split; [split; [apply Z.le_refl|exact (StackWindow.inside _ _ _ _ Fixed eq_refl (Z.le_refl _))]|].
         exists [],[],p. split; [now apply begin_at|]. split; [exact Label|apply initial].
       * intros t _. rewrite Outside. now split.
       * apply Select; [exact (proj1 Closed)|exact Entry| |exact Fixed|exact RootSpace|exact Label].
         exists [],[],p. split; [now apply begin_at|]. split; [exact Label|apply initial].
     + intros later j q v Same All Return. destruct (All _ _ _ _ (initial _ _ _ _ _ _ _)) as (frame & tail & Eq & _). discriminate.
-  - assert (Replay : ImageHistory.replay files locate relocate i p u i (S p) u).
+  - destruct IH as [IH M]. split; [|exact M]. assert (Replay : ImageHistory.replay files locate relocate i p u i (S p) u).
     { intros s a history n Reach Depth. exists history. split; [eapply skip; eassumption|exact Depth]. }
     eapply DirectHistory.advance; [exact IH|exact Replay|]. inversion IH as [???? _ Cover _]; subst.
     intros rest caller D c Why. destruct (Cover _ _ _ _ Why) as (Eq & Scope & Start & Ready & End & Cursor).
     exact (conj Eq (conj Scope (conj Start (conj Ready (conj End (DirectMachine.label files locate units relocate V L i D c p u name Cursor Label)))))).
-  - pose proof IH as Before. inversion IH as [???? Seen Cover Resume]; subst.
+  - destruct IH as [IH M]. pose proof IH as Before. inversion IH as [???? Seen Cover Resume]; subst.
+    assert (Map : StackWindow.full first v).
+    { destruct Seen as (r & d & e & f & Why). destruct (Cover _ _ _ _ Why) as (_ & Scope & _ & R & _ & C).
+      exact (StackWindow.next_full files locate relocate first i p h _ u j q change v (Maps i)
+        (proj1 (DirectMachine.audit files locate units relocate V L i e f Linked (Good i Scope) R _ _ C) _ _ _ At) Step M). }
+    split; [|exact Map].
     destruct (event_of files locate relocate _ _ _ _ _ _ _ _ _ Step) as [[Eq Evt]|[Evt|Evt]]; subst change.
     1: subst j.
     + assert (Replay : ImageHistory.replay files locate relocate i p u i q v).
@@ -192,14 +204,14 @@ Proof.
       * exact (every_by _ _ _ _ _ _ _ _ _ _ _ Cover At Step
           (execute files locate relocate start first log i p u op suf args h j q (Some (into i p u j q)) v Run At Step)).
     + apply Resume; [unfold ImageHistory.same; intros; reflexivity| |].
-      * intros rest caller D c Why. exact (matched _ _ _ _ _ _ _ _ _ _ _ _ _ _ (Cover _ _ _ _ Why) At Step).
+      * intros rest caller D c Why. destruct (matched _ _ _ _ _ _ _ _ _ _ _ _ _ _ Map (Cover _ _ _ _ Why) At Step) as (fr & tail & Eq & Owner & Addr & Accept & Actual). exists fr,tail. exact (conj Eq (conj Owner (conj Addr (conj Accept (conj Actual Map))))).
       * intros s a history n Reach Depth. exists (back i j q v :: history). split.
         -- exact (execute files locate relocate s a history i p u op suf args h j q (Some (back i j q v)) v Reach At Step).
         -- now apply shallower.
 Qed.
 Theorem safe_by : safe_execution files locate units relocate V L start first.
 Proof.
-  intros log i p u Run A. pose proof (prefixes_by _ _ _ _ Run) as Stack.
+  intros log i p u Run A. pose proof (prefixes_by _ _ _ _ Run) as [Stack M].
   inversion Stack as [???? Seen Cover _]; subst. pose proof Seen as (r & a & d & f & Why).
   destruct (Cover _ _ _ _ Why) as (_ & InScope & _ & Ready & _ & Current).
   destruct (DirectMachine.audit files locate units relocate V L i d f Linked (Good i InScope) Ready _ _ Current) as (Rec & Prog & _).
@@ -210,7 +222,8 @@ Proof.
     destruct (DirectMachine.exiting files locate units relocate V L i D c Linked _ _ _ _ _ _ _ _ Cursor At Step) as (-> & Miss & Result).
     specialize (End v Result). unfold pc in End. now rewrite Miss in End.
   - intros op suf args h j q v At Step.
-    destruct (matched _ _ _ _ _ _ _ _ _ _ _ _ _ _ (Cover _ _ _ _ Account) At Step) as (fr & tail & Eq & Owner & Addr & Accept & _).
+    pose proof (StackWindow.next_full files locate relocate first i p h _ u j q _ v (Maps i) (Rec _ _ _ At) Step M) as Map.
+    destruct (matched _ _ _ _ _ _ _ _ _ _ _ _ _ _ Map (Cover _ _ _ _ Account) At Step) as (fr & tail & Eq & Owner & Addr & Accept & _).
     exists fr,tail. auto.
   - destruct (DirectMachine.audit files locate units relocate V L i D c Linked (Good i Scope) Fixed0 _ _ Cursor)
       as (_ & _ & ir & (fr & fuel & Frame & Path) & Permits).
@@ -230,7 +243,7 @@ Lemma every log i p u op suf args h j q v : all log i p u -> nth_error (code (fi
   all (into i p u j q :: log) j q v.
 Proof. exact (every_by direct_crossings log i p u op suf args h j q v). Qed.
 Theorem prefixes log i p u : reaches files locate relocate start first log i p u -> live log i p u.
-Proof. exact (prefixes_by direct_crossings log i p u). Qed.
+Proof. intro Run. exact (proj1 (prefixes_by direct_crossings log i p u Run)). Qed.
 Theorem safe : safe_execution files locate units relocate V L start first.
 Proof. exact (safe_by direct_crossings). Qed.
 End Direct.

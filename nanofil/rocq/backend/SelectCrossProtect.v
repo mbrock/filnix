@@ -16,8 +16,9 @@ Definition between s a x := stack s <= x < stack a+8.
     address. The runtime keeps these pages mapped throughout the call. *)
 Definition stack_end o := stack (call_machine o) + 8 + 8 * Z.max 0
   (snd (fst (Layout.typed_locations (Abi.fast_params (fn_params (call_function o))) Plan.Registers))).
-Definition overflow_backed w o := let a := call_machine o in
-  forall v m, represents_memory w v m -> forall x, stack a+8 <= x < stack_end o -> mapped v x = mapped a x.
+Definition slots_at o v := let a := call_machine o in
+  forall x, stack a+8 <= x < stack_end o -> mapped v x = mapped a x.
+Definition overflow_backed w o := forall v m, represents_memory w v m -> slots_at o v.
 
 (** A callee can allocate objects while the caller waits. The runtime
     keeps their headers, contents and [[shadow]] arrays off the stack
@@ -192,7 +193,7 @@ Proof.
   - intros x X. destruct (metadata_intact _ _ _ _ _ _ _ State x X) as [B M].
     rewrite B,M. exact (metadata_intact _ _ _ _ _ _ _ Prior x X).
 Qed.
-Theorem wide_backed D : overflow_backed w o -> loan F = lent o -> backed c v ->
+Theorem wide_backed D : slots_at o v -> loan F = lent o -> backed c v ->
   (forall x, stack s + 8 <= x < stack a + 8 -> ~ lent c x -> private D x) ->
   frame_unchanged D s v -> backed o v.
 Proof.
@@ -207,7 +208,7 @@ Proof.
     destruct X as [R|R].
     + apply lent_stack. fold s. fold a in R. lia.
     + right. unfold cc,cc_at in *. fold s. now rewrite T.
-  - rewrite Init. apply (Overflow v m (history _ _ _ _ _ _ _ State) x).
+  - rewrite Init. apply (Overflow x).
     unfold lent,cc,cc_at in X,L. cbn zeta in X,L. fold s in L. fold a in X. unfold stack_end. fold a. lia.
 Qed.
 End Return.

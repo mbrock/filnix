@@ -7,7 +7,7 @@ From Stdlib Require Fin.
 From Nanofil Require Import Term Syntax Values Memory Semantics ExternalMachine.
 From Backend Require Import Asm Layout Amd64Machine Amd64Flow Amd64AuditDecode Amd64File
   Gimso SelectTerms SelectRep SelectRuntime SelectCrossEdge FunctionImage ImageViews.
-From Backend Require SelectExternal ImagePolicy DirectNarrow.
+From Backend Require SelectExternal ImagePolicy.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope Z_scope.
@@ -41,14 +41,14 @@ Variable first : function_call.
     call and respect its loan for every represented, coherent input.
     This law makes no assumption about where a callee returns. *)
 Definition grants := forall i c n v m, let w := at_file V i in let s := call_machine c in
-  In n (names (files i) w) -> frame first s -> DirectNarrow.registers (call_function c) = true ->
+  In n (names (files i) w) -> frame first s -> In (IFunc (call_function c)) (program (files i)) ->
   represents_memory w v m -> (site s n v \/ data_getter_site w c n v) ->
   coherent v (lock_state w (bytes v) (tls s)) -> valid_call w n v /\ borrows w c n v.
 
 (** The instruction itself identifies the requested helper. We do not
     use the execution prefix or a prediction of a later return. *)
 Theorem sites locate relocate i D c : grants -> frame first (call_machine c) ->
-  DirectNarrow.registers (call_function c) = true ->
+  In (IFunc (call_function c)) (program (files i)) ->
   ImagePolicy.selected_sites files locate relocate (active_world V i D) i c.
 Proof.
   intros Law Frame Reg p l n v m _ _ _ [(key & Here & Ordinary & Test) _] At Kind Mem Input Lock.
@@ -88,11 +88,4 @@ Proof.
     rewrite Base in Lim,T. split; [exact (down _ _ _ (proj1 IHWhy) Lim T Lo Less Align)|constructor; tauto].
   - split; [tauto|constructor; tauto].
   - destruct IHWhy as [_ Tail]. inversion Tail; subst; auto.
-Qed.
-
-Lemma registers w md c : DirectNarrow.check w md = true -> In (IFunc (call_function c)) md ->
-  DirectNarrow.registers (call_function c) = true.
-Proof.
-  intros Check Member. pose proof (proj1 (forallb_forall _ _) Check _ Member) as Ok.
-  cbn [DirectNarrow.test] in Ok. rewrite !andb_true_iff in Ok. tauto.
 Qed.
