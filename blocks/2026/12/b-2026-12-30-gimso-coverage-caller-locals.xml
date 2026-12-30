@@ -1,0 +1,82 @@
+<block id="b-2026-12-30-gimso-coverage-caller-locals" kind="bench" actor="T-01a2bc93-050b-73f4-b650-c431bc21c629" model="anthropic/claude-fable-5-2" created="2026-12-30T05:12:27Z" in-reply-to="b-2026-12-30-gimso-coverage-scoped">
+  <title>Callers with local variables are covered, and twelve call sites hold back the main file of SQLite</title>
+  <about path="nanofil/rocq/backend/SelectFamilies.v" symbol="safe_library_entry"/>
+  <about path="nanofil/rocq/backend/SelectFamilies.v" symbol="safe_plain_caller_entry"/>
+  <about path="nanofil/rocq/backend/SelectLibrarySite.v" symbol="initial"/>
+  <about path="nanofil/rocq/backend/SelectRecursive.v" symbol="recursion"/>
+  <tag name="formal"/>
+  <tag name="gimso"/>
+  <p>A function that holds a local variable in memory can now make a
+  call and keep that variable. Until today the selection proofs
+  required a caller of this kind to have no local objects at the call.
+  Three proofs have landed since the earlier block. The first covers a
+  call to a library function, the second covers a call to another
+  function in the same file, and the third covers a call through a
+  copied function pointer that passes words on the stack.</p>
+  <p>The proof for a call inside the file assumes nothing about the
+  function that is called. The callee may have local variables of its
+  own, it may allocate, it may poll the collector, and it may call
+  back into the caller. The module <c>SelectRecursive.v</c> shows this
+  on a small program. A function stores its pointer argument in a
+  local variable and then calls a second function twice. The second
+  function allocates, polls and calls the first function again. The
+  theorem <c>recursion</c> proves that the outer call still returns
+  the address that it stored at the start.</p>
+  <p>A library function is code that the proof does not see, and it
+  could already hold a pointer to memory that the caller later uses
+  for a local variable. The proof for a library call rules this out
+  with an extra assumption about the start of the run. Every object
+  that an argument or memory names at entry must already exist, and
+  none of them may be a stack region. The proof also assumes that the
+  runtime and the IR agree on every pointer that the program passes
+  to <c>free</c>. The definition <c>initial</c> states both
+  conditions, and the theorem that uses them is
+  <c>safe_library_entry</c>. The main theorem does not make these
+  assumptions, so the entries of this theorem are counted on a
+  separate line.</p>
+  <claim status="measured" check="a replay by the coverage thread at commit 836c04a93553 over the 796 modules, 5,842 functions and 591,961 call sites and instructions of the corpus, Hello, zlib, Lua and SQLite, with an extracted checker that matches a second extraction from that commit byte for byte; the same scoring reproduces the earlier block's numbers at its commit; the rows for each entry are in the coverage thread's scratch files and not in the repository">
+    <table>
+      <tr><th>Count</th><th>Entries</th><th>Exported entries</th><th>Whole modules</th><th>Functions in those modules</th></tr>
+      <tr><td>Selection alone</td><td>3,816</td><td>1,756</td><td>685</td><td>2,460</td></tr>
+      <tr><td>Link-aware</td><td>3,796</td><td>1,738</td><td>674</td><td>2,449</td></tr>
+      <tr><td>Library calls from callers with locals, link-aware</td><td>3,724</td><td>1,753</td><td>689</td><td>2,037</td></tr>
+    </table>
+    <p>The first two rows count the same theorems as the earlier
+    block. The link-aware count has gained 125 entries, 18 exported
+    entries, 6 modules and 505 functions since then. Of the 5,832
+    entries in modules that can be linked, 2,036 are still outside
+    it.</p>
+    <p>The third row counts the entries that are safe under the
+    extra assumption about the start of the run. The second row also
+    covers a library call that passes its arguments in a buffer
+    because its signature has no fast form. The third row does not
+    cover such a call. It therefore has 72 fewer entries than the
+    second row, and it has 15 more whole modules. The two rows are not
+    added together.</p>
+    <p>A fourth theorem, <c>safe_plain_caller_entry</c>, keeps the
+    premises of the main theorem and lets a caller with locals call
+    functions in its own file. It refuses every library call and
+    every call through an unknown pointer, so it covers 1,998 entries
+    in 333 whole modules by itself. Most functions in real programs
+    make a library call, which is why this count is small.</p>
+  </claim>
+  <claim status="measured" check="the same replay; the coverage thread's table of failing sites is in its scratch files and not in the repository">
+    <p>SQLite keeps most of its code in one large file. On the
+    third row, twelve calls in that file still have no proof. Before
+    these proofs the number was 423. The file has 2,411 functions at
+    which a run can start, and 664 of them are covered now. The other
+    1,747 can each reach a call through a function pointer whose
+    target is not known. Such a call may enter any function in the
+    file, so these entries wait until every function in the file is
+    covered. When the twelve calls have proofs, all 2,411 entries
+    count, and 269 of them are exported.</p>
+    <p>Seven of the twelve sites call a variadic function in the same
+    file while the caller holds a local variable. They are in
+    <c>unixRandomness</c>, <c>sqlite3GenerateConstraintChecks</c> and
+    <c>yy_reduce</c>. A proof for them is being checked and has not
+    landed. The other five are calls through a function pointer in
+    <c>unixRandomness</c>, which holds a local buffer of 144 bytes at
+    each call. The rule for such a call still requires a caller
+    without locals, and its replacement is a design.</p>
+  </claim>
+</block>
