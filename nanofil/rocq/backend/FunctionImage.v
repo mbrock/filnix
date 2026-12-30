@@ -22,6 +22,8 @@ From Backend Require Import Asm Layout Amd64Word Amd64Memory Amd64Machine Amd64S
   SelectCrossEdge SelectCrossLinks Amd64AuditRegisters Amd64AuditTransfer
   SelectFunctionGet.
 From Backend Require LinkedIR LinkedRows SelectFree SelectLibrary SelectCrossMap SelectPacket SelectImportPacket Plan Abi EmitThunk LocatedAllocation.
+From Backend Require PacketRoot SelectNamedTarget SelectVariadicDepth Regs Amd64StaticUsesLines.
+From Backend Require Import Amd64AuditInterface.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope Z_scope.
@@ -297,7 +299,8 @@ Definition services_at i := services_under (ImageViews.at_file V i) i.
 Definition direct_services := forall i, services_at i.
 Definition direct_services_on (s : id -> bool) := forall i, s i = true -> services_at i.
 
-Definition entry w i c := let A := files i in honest w (rt A) /\ ready w (program A) c /\
+Definition entry w i c := let A := files i in honest w (rt A) /\
+  (ready w (program A) c \/ PacketRoot.Generic.ready w (program A) c) /\
   returns_outside (addr A) c /\ image_sites w i c.
 
 (** A public direct call clears RSI. The thunk would have loaded the
@@ -330,6 +333,64 @@ Definition direct_ask w A origin site b xs m p u F thread D name :=
 Definition direct_route A B site b q := L (env A) (site_name site) = Some (env B,callee b) /\
   environment b = env B /\ label_pc (code B) (symbol_name b) = Some q.
 
+(** The caller can pass a double as a word after the last named
+    argument. For each named argument, the type in the buffer must
+    match the type the function expects. We first check this for a
+    file that neither defines nor imports data. *)
+Definition defines_packet B site := exists g,
+  In (IFunc g) (program B) /\ fn_name g = site_name site /\
+  variadic_func g = true /\ local_objects g = [] /\ SelectNamedTarget.separate g = true /\
+  function_ok (program B) (site_name site) = true /\
+  PacketRoot.prefix_ok g (SelectLibrary.buffer_args (site_args site)) /\
+  (forall n lk a items, ~ In (IData n lk a items) (program B)) /\
+  (forall n, ~ value_only_import (program B) n).
+
+Definition generic_route A B site b q := let n := site_name site in
+  L (env A) n = Some (env B,callee b) /\ environment b = env B /\
+  find_fn (env B) n = Some (Semantics.Defined (callee b)) /\
+  symbol_name b = impl_symbol 0 (name_text n) /\ label_pc (code B) (symbol_name b) = Some q.
+
+Definition adapter_link W B g := let name := impl_symbol 0 (name_text (fn_name g)) in
+  exists body, linked_word (rt B) (name ++ ".body") 0 = Some body /\
+    body_read (rt B) (code B) body 8 Read /\ forall v m, represents_memory W v m ->
+      accessible S64 body v = true /\ forall pl pc,
+      Abi.lower_function (Abi.module_symbols (program B)) g = Some pl ->
+      label_pc (code B) (impl_symbol (Plan.pl_sig pl) (name_text (fn_name g))) = Some pc ->
+      word_at v body = address_of (addr B) pc.
+
+Definition generic_static W B origin child :=
+  let md := program B in let s := call_machine origin in
+  (forall n, local_value md n -> exists b, function_lower W n = Some b) /\
+  (forall f, In (IFunc f) md -> forall which, In which ["c";"n"] ->
+    exists o info, In (Some (name_text (fn_name f),which),o,info) (origin_table W) /\
+      forall pl, Abi.lower_function (Abi.module_symbols md) f = Some pl ->
+        origin_counts s info (if setjmp_func f then pl else Regs.share_param_lowers f pl)) /\
+  (forall o info, listed W o info -> o <> 0 /\ word_at s o = info) /\
+  (forall f spec, In (IFunc f) md -> function_interface (Abi.module_symbols md) f = Some spec ->
+    Amd64AuditWorld.stack_depth (bounds spec) <= limit s) /\
+  adapter_link W B (call_function child) /\
+  local_requirements W md child /\
+  (forall n g sig, local_fast md n g sig -> exists entry, fast_object W n = Some (sig,entry)) /\
+  (forall n, outside_name md n -> imported W n = true /\ exists b, function_lower W n = Some b).
+
+(** The caller needs enough stack space for the function the linker
+    picked. A built file cannot define the same name twice, so this
+    is the function that [defines_packet] found. The return address
+    must also tell us which file to resume. *)
+Definition packet_links (view : id -> world) i w origin :=
+  let A := files i in forall site b xs m p u F thread D' j r,
+    let B := files j in let W := rebind (view j) D' in let g := callee b in
+    let sy := Abi.module_symbols (program B) in
+    let c := invoke b xs m u (address_of (addr A) (S p)) in
+    SelectLibrary.generic_ask w (program A) (addr A) (table A) origin site b xs m p u F thread D' ->
+    getter_route i j r (site_name site) -> defines_packet B site ->
+    exists q, locate (SelectLibrary.target u) = Some (j,q) /\
+      generic_route A B site b q /\ unique_line i (S p) /\
+      generic_static W B origin c /\ honest W (rt B) /\ image_sites W j c /\
+      exists pl rc, Abi.lower_function sy g = Some pl /\ Amd64StaticUsesLines.allocated_context sy g pl = Some rc /\
+        SelectVariadicDepth.promotion_depth (SelectLibrary.buffer_args (site_args site)) +
+          PacketRoot.drop g + 16 + Z.max 0 (SelectRep.depth rc) <= stack_slack.
+
 (** The linker identifies the file and the line after the entry label.
     The caller sees an external symbol there. The processor sees code.
     The runtime still supplies the registered memory and stack laws.
@@ -337,11 +398,12 @@ Definition direct_route A B site b q := L (env A) (site_name site) = Some (env B
     For a generic call we also check that the [[getter]] lies outside
     the image, since an alias can lead back to a compiled function.
 
-    A generic call into a compiled file has no account yet. An entry
-    that reaches one cannot satisfy [rows_on]. *)
+    A shared thunk leaves two possible owners for the continuation.
+    Neither caller can then establish [unique_line]. *)
 Definition links_under (view : id -> world) i := forall D origin,
   let A := files i in let w := rebind (view i) D in entry w i origin ->
   (SelectLibrary.linked_imports w (program A) (addr A) (env A) (table A) /\
+   packet_links view i w origin /\
    forall site b xs m p u F thread D',
      SelectLibrary.generic_ask w (program A) (addr A) (table A) origin site b xs m p u F thread D' ->
      (forall x, symbol_address (rt A) (getter_symbol (name_text (site_name site))) = Some x -> locate x = None) ->
@@ -349,7 +411,7 @@ Definition links_under (view : id -> world) i := forall D origin,
      locate (SelectLibrary.target u) = None /\ L (env A) (site_name site) = None /\
      SelectLibrary.library_answer w (addr A) (env A) (LinkedIR.E_link L) site b xs m p u F D') /\
   SelectFree.free_links w (addr A) (program A) (env A) /\
-  stack_space w origin /\ overflow_backed w origin /\
+  PacketRoot.stack_space w origin /\ PacketRoot.overflow_backed w origin /\
   (forall site b xs m p u F thread D' name j q,
     let B := files j in let c := invoke b xs m u (address_of (addr A) (S p)) in
     direct_ask w A origin site b xs m p u F thread D' name -> overrides i name j q ->
@@ -399,6 +461,11 @@ Definition receives A B w D' F c k site xs m v := exists o t,
   delivered_open_with (LinkedIR.E_link L) F (rebind w D') (env B) c k v o t /\
   LinkedIR.accepted (LinkedIR.E_link L) (env A) site xs m o t.
 
+Definition generic_receives A B w D' F c k site xs m v :=
+  let E := LinkedIR.E_link L in let W := rebind w D' in
+  exists o t, PacketRoot.packet_delivery E (fun K => returned_slots W F c v K t)
+    F W (env B) c k v o t /\ LinkedIR.accepted E (env A) site xs m o t.
+
 (** When a getter runs in another file, the caller still owns the stack
     space. We track which file supplies the instructions and which file
     owns the IR call separately. Returning restores both to the caller. *)
@@ -418,6 +485,14 @@ Inductive explains : list event -> list suspended -> id -> id -> footprint -> fu
     explains log rest i i D origin -> ask w A origin site b xs m p u F thread D' ->
     routes L A B site b u -> label_pc (code B) (symbol_name b) = Some q ->
     explains (into i p u j q :: log) (Suspend i (S p) D origin receive :: rest) j j D' c
+| generic_push log rest i D origin p u j q site b xs m F thread D' r :
+    let A := files i in let B := files j in let w := ImageViews.active_world V i D in
+    let k := address_of (addr A) (S p) in let c := invoke b xs m u k in
+    explains log rest i i D origin ->
+    SelectLibrary.generic_ask w (program A) (addr A) (table A) origin site b xs m p u F thread D' ->
+    getter_route i j r (site_name site) -> defines_packet B site -> generic_route A B site b q ->
+    explains (into i p u j q :: log)
+      (Suspend i (S p) D origin (generic_receives A B w D' F c k site xs m) :: rest) j j D' c
 | get log rest i D origin p u j q n receive l :
     explains log rest i i D origin -> getter_route i j q n ->
     nth_error (code (files i)) p = Some l -> helper_form l = ins0 "call" [plt (getter_symbol (name_text n))] ->
@@ -427,9 +502,9 @@ Inductive explains : list event -> list suspended -> id -> id -> footprint -> fu
     explains log (frame :: rest) j caller D c -> accepts frame v ->
     explains (back j (owner frame) (resume frame) v :: log) rest (owner frame) (owner frame) (saved frame) (parent frame).
 
-(** Every call into another file follows an override or a getter route.
-    Even a thunk's indirect call has a matching getter route. Each
-    return goes back to a frame's owner, which was already in scope. *)
+(** To check just part of a program, we need to know that calls cannot
+    escape to an unchecked file. We include the targets of overrides
+    and getters. A return goes back to a file we already included. *)
 Definition closed_scope (s : id -> bool) := s start = true /\ forall i, s i = true ->
   (forall name j q, overrides i name j q -> s j = true) /\
   (forall j q n, getter_route i j q n -> s j = true).
@@ -462,7 +537,7 @@ Definition safe_execution : Prop :=
         exists frame tail, rest = frame :: tail /\ j = owner frame /\ q = resume frame /\ accepts frame v) /\
       exists ir, ir_reaches (LinkedIR.E_link L) (env (files caller)) c ir /\
       forall access, amd64_attempts (addr A) p u access ->
-        owns FileCall.owned (rt A) (code A) c ir u access \/ capability_permits ir access.
+        owns PacketRoot.image_owned (rt A) (code A) c ir u access \/ capability_permits ir access.
 
 Definition image_safety_on s : Prop := closed_scope s ->
   (forall i, s i = true -> built (files i)) -> (forall i, s i = true -> needs_dynamic (program (files i)) = false) ->

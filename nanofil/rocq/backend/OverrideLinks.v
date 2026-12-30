@@ -4,7 +4,7 @@
 From Stdlib Require Import List String ZArith Bool Lia.
 From Stdlib Require Fin.
 From Nanofil Require Import Term Syntax Values Memory Semantics ExternalMachine.
-From Backend Require ImageViews.
+From Backend Require ImageViews ImagePoint.
 From Backend Require Import Asm Plan Abi Layout Regs Amd64Flow Amd64Step Amd64File Amd64Machine
   Amd64Word Amd64Memory Amd64Procedure Amd64Compiled Amd64AuditCompiler Amd64AuditInterface Amd64ProcedureLoop
   Gimso SelectRuntime SelectRep SelectRebind SelectRetained SelectContext SelectFramed SelectFramedSafety
@@ -57,23 +57,29 @@ Proof.
   apply child_sites; [reflexivity|lia].
 Qed.
 
-(** The link must also explain offers at the indirect instruction
-    in the unused thunk. Its return address differs from the one
-    that the direct call pushes. Both addresses belong to the caller. *)
+Lemma fixed_files i : ImagePoint.fixed_file (pair i).
+Proof. intros f In0. destruct (either_file i) as [->| ->]; destruct In0 as [Eq|[]]; injection Eq as <-; reflexivity. Qed.
+
+(** The caller contains two ways to reach the same function. The
+    processor takes the direct call, but the linker must also account
+    for the return address that the indirect call would push. *)
 Lemma linked : image_links pair locate units relocate (ImageViews.constant shared) SelectCrossPair.lookup.
 Proof.
-  intros i D origin A w (_ & Ready & _). destruct (stack_laws i D origin Ready) as [Space Overflow].
+  intros i D origin A w (_ & Either & _). pose proof (ImagePoint.fixed_ready _ _ _ (fixed_files i) Either) as Ready.
+  destruct (stack_laws i D origin Ready) as [Space Overflow].
   assert (Fast : linked_imports w (program A) (SelectCrossEdge.addr A) (SelectCrossEdge.env A) (SelectCrossEdge.table A)).
   { unfold A. destruct (either_file i) as [->| ->]; [exact (rows D)|]. split; [intros; discriminate|].
     intros n f b d args H. contradiction (closed_leaf _ H). }
   split.
   - split; [now apply SelectLibrary.fast_table|].
+    split; [apply ImagePoint.fixed_packet_links; exact fixed_files|].
     intros site b xs m p u F thread D' (Row & No & _) _ _.
-    destruct (proj1 Fast _ _ Row) as (_ & _ & _ & _ & _ & _ & _ & _ & _ & _ & tag & dest & Object & _).
+    destruct (proj1 Fast _ _ Row) as (_ & _ & _ & _ & _ & _ & _ & _ & _ & _ & tag & dest & Object & _);
     congruence.
   - split.
     { intros Need. contradiction (no_free i Need). }
-    split; [exact Space|]. split; [exact Overflow|]. split.
+    split; [unfold PacketRoot.stack_space,PacketRoot.stack_end; rewrite (ImagePoint.fixed_not_adapter _ _ _ Ready); exact Space|].
+    split; [unfold PacketRoot.overflow_backed,PacketRoot.stack_end; rewrite (ImagePoint.fixed_not_adapter _ _ _ Ready); exact Overflow|]. split.
     { intros site b xs m p u F thread D' name j q B c Ask Over. unfold c,B,A,w in *.
       destruct (only_override _ _ _ _ Over) as [-> [-> [-> ->]]].
       destruct Ask as (Row & _ & _ & _ & Args & _ & _ & _ & _ & _ & _ & Room & _ & Enter & (_ & _ & Base & _) & _).

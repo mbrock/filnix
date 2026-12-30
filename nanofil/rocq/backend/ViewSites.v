@@ -31,7 +31,7 @@ Qed.
 
 Theorem consumer_entry : FunctionImage.entry files locate reloc (w src) src (entry src).
 Proof.
-  split; [apply honest_views|]. split; [apply hit_ready|]. split; [vm_compute; reflexivity|].
+  split; [apply honest_views|]. split; [left; apply hit_ready|]. split; [vm_compute; reflexivity|].
   intros log j p l name u m A _ _ _ Run [-> _] At [[Local [Form Here]]|(a & _ & _ & _ & Target)].
   - destruct (no_helper _ _ _ _ Run) as [n Tail]. cbn [safe_path] in Tail.
     change (nth_error (listing src) p = Some l) in At. rewrite At in Tail.

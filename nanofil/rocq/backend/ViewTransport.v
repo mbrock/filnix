@@ -4,7 +4,7 @@
 From Stdlib Require Import List ZArith.
 From Backend Require Import Amd64Machine Amd64File SelectRuntime SelectTerms SelectRetained
   SelectContext SelectMap SelectFramedSafety SelectFileExit ImageViews.
-From Backend Require SelectInv SelectImport SelectCrossMap.
+From Backend Require SelectInv SelectImport SelectCrossMap PacketRoot.
 Section Transfer.
 Context {count : nat} (V : @views count) (D : footprint).
 Local Abbreviation W i := (active_world V i D).
@@ -63,6 +63,21 @@ Proof.
     split; [exact Lock|]. split; [exact Loan|]. split; [exact Limit|].
     split; [exact (conj (shape _ j _ _ _ _ _ Scan) (conj Cells Aux))|].
     destruct Hold as [[Bytes Slots Space Survive Pins Rows] Room]. split; [|exact Room].
+    constructor; [exact Bytes|exact Slots|exact Space|exact Survive|exact Pins|exact Rows].
+Qed.
+Lemma packet_returned i j E ge c why v o m :
+  PacketRoot.result E (W i) ge c why v o m -> PacketRoot.result E (W j) ge c why v o m.
+Proof.
+  unfold PacketRoot.result. destruct (PacketRoot.adapter c); [|apply returned].
+  destruct why; try exact (fun x => x).
+  intros [Delivery Rest]. split; [|exact Rest].
+  destruct Delivery as (fr & fuel & ir & K & ro & a & Frame & Neg & Path & Nil & Final & Same & Drop & Out & Pc & Restore & Links & Words & Heap & Lock & Loan & Limit & (Scan & Cells & Aux) & Hold).
+  exists fr,fuel,ir,K,ro,a. do 10 (split; [assumption|]). split.
+  - intros p q C. destruct (Links p q C) as (A & B & L & Tail). exact (conj A (conj B (conj (origin _ j _ _ L) Tail))).
+  - split; [exact Words|]. split; [exact (keep _ j _ _ _ _ _ _ Heap)|].
+    split; [exact Lock|]. split; [exact Loan|]. split; [exact Limit|].
+    split; [exact (conj (shape _ j _ _ _ _ _ Scan) (conj Cells Aux))|].
+    destruct Hold as [Bytes Slots Space Survive Pins Rows].
     constructor; [exact Bytes|exact Slots|exact Space|exact Survive|exact Pins|exact Rows].
 Qed.
 End Transfer.

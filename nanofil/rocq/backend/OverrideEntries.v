@@ -7,7 +7,7 @@ From Backend Require Import Asm Layout Amd64File Amd64AuditInterface Amd64Proced
   Gimso SelectRuntime SelectDriver SelectTerms SelectRouting SelectFamilies SelectCrossEdge
   SelectStubExample SelectLinkExample SelectCrossRun SelectCrossImage SelectCrossExample
   SelectCrossPair FunctionImage OverrideExample ImageSelection OverrideSupply.
-From Backend Require OverrideReplay LinkedIR ImageSafety ImageEnter.
+From Backend Require OverrideReplay LinkedIR ImageSafety ImageEnter OverrideLinks.
 Import ListNotations.
 
 Lemma root D c : ready (rebind shared D) md c ->
@@ -31,7 +31,8 @@ Lemma rows : (forall Linked Services, task E (routed Linked Services) fam_branch
   (forall Linked Services, task E (routed Linked Services) (fam_outside md)) ->
   ImageSafety.rows_on pair locate units relocate (ImageViews.constant shared) SelectCrossPair.lookup source_id call (fun _ => true).
 Proof.
-  intros Branch Outside _ Linked Services _ _ _ _ _ _ _ i D c Active A w [Honest [Ready _]] Called.
+  intros Branch Outside _ Linked Services _ _ _ _ _ _ _ i D c Active A w [Honest [Either _]] Called.
+  pose proof (ImagePoint.fixed_ready _ _ _ (OverrideLinks.fixed_files i) Either) as Ready.
   unfold w,A in *. destruct (either_file i) as [->| ->].
   - destruct (root _ _ Ready Called) as [-> ->].
     exact (source E (routed Linked (Services _ Active)) (fun _ _ => eq_refl) (Branch _ _) (Outside _ _)).

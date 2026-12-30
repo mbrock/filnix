@@ -11,6 +11,24 @@ From Backend Require Import Asm Layout Amd64Word Amd64Memory Amd64Machine Amd64S
 From Backend Require SelectFileExit SelectReturn LinkedIR.
 Import ListNotations.
 
+Definition fixed_file (A : file) := forall f, In (IFunc f) (program A) -> variadic_func f = false.
+Lemma fixed_ready A w c : fixed_file A -> (ready w (program A) c \/ PacketRoot.Generic.ready w (program A) c) -> ready w (program A) c.
+Proof.
+  intros All [Ok|G]; [exact Ok|]. destruct (PacketRoot.Generic.initial_call _ _ _ G) as (In0 & Adapter & _).
+  unfold PacketRoot.adapter in Adapter. rewrite (All _ In0) in Adapter. discriminate.
+Qed.
+Lemma fixed_not_adapter w md c : ready w md c -> PacketRoot.adapter c = false.
+Proof. intro R. destruct (initial_call _ _ _ R) as [[_ (spec & u & _ & _ & _ & _ & _ & F)] _]. unfold PacketRoot.adapter. now rewrite F. Qed.
+
+Lemma fixed_owned c m v p n r : PacketRoot.adapter c = false ->
+  (PacketRoot.image_owned c m v p n r <-> FileCall.owned c m v p n r).
+Proof.
+  intro Fixed. split; intros [S|[T|[Param|Rest]]];
+    [now left|right; now left| |right; right; now right|now left|right; now left| |right; right; now right].
+  - right; right; left. exact (proj2 Param).
+  - right; right; left. now split.
+Qed.
+
 Section Points.
 Context {count : nat}.
 Local Abbreviation id := (Fin.t count).
@@ -23,6 +41,17 @@ Variable L : LinkedIR.links.
 Variable first : function_call.
 Let E := LinkedIR.E_link L.
 
+Lemma fixed_packet_links view i w origin : (forall j, fixed_file (files j)) ->
+  packet_links files locate relocate L view i w origin.
+Proof.
+  unfold packet_links. cbn zeta. intros All site b xs m p u F thread D' j r Ask Route (f & Member & _ & Var & _).
+  rewrite (All j f Member) in Var. discriminate.
+Qed.
+
+(** Only callers with a fixed argument list can call another file here.
+    This restriction also applies when the caller just wants the address
+    of a function. A function that takes its arguments in a buffer must
+    therefore be a leaf in the examples below. *)
 Definition cuts i D c inv := direct_cut files locate units relocate V L i D c inv /\
   thunk_cut files locate relocate V L i D c inv /\ getter_cut files locate relocate V i D c inv /\
   inside_cut files locate relocate V L i D c inv /\
@@ -42,7 +71,7 @@ Definition finish rest i D c := forall x v o m, x = SelectReturn.caller_pc (call
   end.
 
 Definition visiting rest i caller c p u := let A := files i in
-  (exists ir, ir_reaches E (env (files caller)) c ir) /\
+  (PacketRoot.adapter c = false /\ exists ir, ir_reaches E (env (files caller)) c ir) /\
   exists state : nat -> machine -> Prop, state p u /\
     forall r t, state r t -> recognised (code A) r /\ progress files locate relocate i r t /\
       (forall ir access, amd64_attempts (addr A) r t access -> owns FileCall.owned (rt A) (code A) c ir t access) /\
@@ -90,7 +119,7 @@ Lemma observe rest i caller D c p u : point rest i caller D c p u -> let A := fi
   exists ir, ir_reaches E (env (files caller)) c ir /\ forall access, amd64_attempts (addr A) p u access ->
     owns FileCall.owned (rt A) (code A) c ir u access \/ capability_permits ir access.
 Proof.
-  intros [(-> & Entry & End & inv & (_ & _ & _ & [_ Inside] & _) & Active)|[[ir IR] [state [Here All]]]] A.
+  intros [(-> & Entry & End & inv & (_ & _ & _ & [_ Inside] & _) & Active)|[[_ [ir IR]] [state [Here All]]]] A.
   - destruct (Inside _ _ Active) as (Rec & Prog & Access & _ & Run).
     split; [exact Rec|]. split; [exact Prog|]. split; [|split; [|exact Access]].
     all: intros op suf args h; intros until v; intros At Step; unfold step in Step;

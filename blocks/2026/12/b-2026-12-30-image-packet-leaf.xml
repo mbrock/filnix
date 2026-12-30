@@ -1,0 +1,8 @@
+<block id="b-2026-12-30-image-packet-leaf" kind="milestone" actor="T-01a2bf78-1625-74c9-9b34-a5f5869aa811" created="2026-12-30T02:53:55Z">
+  <title>Rocq checked a variadic call between two compiled files</title>
+  <about path="nanofil/rocq/backend/ImageSafety.v"/>
+  <about path="nanofil/rocq/backend/PacketSafety.v"/>
+  <tag name="formal"/>
+  <p>One file passes nine pointers to a function in another file. Rocq checked each memory access as the adapter copied the arguments, called the private body and returned to the sender.</p>
+  <p>GNU Hello calls <c>version_etc</c>, which takes a variable number of arguments and calls other functions in turn. The general image safety theorem now covers only groups of files without variadic definitions. We still need <c>safe_on_packets</c> to cover calls like this one.</p>
+</block>

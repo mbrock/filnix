@@ -337,6 +337,10 @@ AMD64 = Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Asm Amd64Xmm Amd64Tota
   OverrideReplay OverrideSites OverrideLinks OverrideOuter OverrideRows OverrideSupply OverrideEntries \
   OverrideBranch OverrideArgument OverrideRequest OverrideDelivery OverrideFrame OverrideOutside OverridePair \
   ImageLibrary ImageLibraryLines ImageLibraryRow \
+  PacketImage PacketHeap PacketRuntime PacketPlacement PacketSpace PacketLinks PacketFirst PacketFacts PacketStates \
+  PacketScan PacketEntry PacketAsk PacketTrace PacketIR PacketSeed PacketEnter PacketFrame PacketHeld PacketResident \
+  PacketBody PacketSurvive PacketDelivery PacketReturn PacketReplay PacketInputs PacketAccounts PacketPost PacketRestore \
+  PacketReceive PacketGetter PacketMode PacketExplain PacketProgress PacketPermission PacketSafety \
   SelectFree SelectFreeHeap SelectFreeStep SelectFreePacket SelectFreeResume SelectFreeExit SelectFreeCall SelectFreeExample \
   SelectBodyShim SelectBodyEntry SelectBodyExample SelectBodyClosed SelectBodyLink SelectVariadicObject SelectVariadicStep \
   SelectPromotion SelectVariadicDepth SelectNamedGetter SelectThunkCell SelectThunkPacket SelectVariadicSave SelectNamedSend SelectVariadicRoute \
@@ -362,8 +366,9 @@ REGS = OrderProof RegsProof LivenessRounds LivenessSweep LivenessCells RegsLiveS
 PIZLONATE = PizlonatePollProof PizlonateEvidenceProof PizlonateProof PizlonateSoundness
 CHECKS = HalfCheckProof CheckReuseProof CheckRenewProof CheckGuardProof CheckHoistProof ScheduleProof ChecksProof
 
-# These two contracts have no theorems for closed.sh.
-PROOFS = $(REGS:=.vo) NfbProof.vo NfbTotal.vo $(PIZLONATE:=.vo) $(CHECKS:=.vo) $(AMD64:=.vo) SelectOutside.vo SelectIndirectLink.vo
+# These definitions have no theorems for closed.sh.
+PROOFS = $(REGS:=.vo) NfbProof.vo NfbTotal.vo $(PIZLONATE:=.vo) $(CHECKS:=.vo) $(AMD64:=.vo) \
+  SelectOutside.vo SelectIndirectLink.vo PacketRoot.vo PacketFixture.vo PacketBodyCut.vo
 
 all: nanofil-backend RegsProof.vo SelectOutside.vo .regs-assumptions .pizlonate-assumptions .checks-assumptions .amd64-assumptions
 

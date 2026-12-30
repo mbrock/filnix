@@ -1,7 +1,7 @@
-(** The caller reaches no runtime helper. We check each possible
-    choice of flags through the call and back to the outer return.
-    The callee may also start with other arguments. Its fast path
-    stays inside its file until the return instruction. *)
+(** Can either function call a runtime helper? We follow the caller
+    through every choice of processor flags until it returns. We also
+    check that the callee stays in its file when it receives other
+    arguments at its fast entry. *)
 From Stdlib Require Import List String ZArith Bool Lia.
 From Stdlib Require Fin.
 From Nanofil Require Import Term Syntax Values Memory Semantics ExternalMachine.
@@ -54,7 +54,7 @@ Qed.
 
 Lemma initial : entry pair locate relocate shared source_id call.
 Proof.
-  split; [apply runtime_ok; now left|]. split; [exact caller_ready|].
+  split; [apply runtime_ok; now left|]. split; [left; exact caller_ready|].
   split; [exact (proj2 (proj2 first_call))|exact first_sites].
 Qed.
 

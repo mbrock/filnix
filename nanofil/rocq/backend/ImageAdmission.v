@@ -36,7 +36,7 @@ Lemma child j p F thread D' inner :
 Proof.
   intros Ne [_ Apart] Honest Cont Wire Context Enter (Valid & Ready & Base & Loan & Less & Links & Rows & Mapped & Args)
     Reg Entry Runtime Sites. split; [exact Runtime|]. split.
-  - refine (cross_ready_without_sites V D i j (program A) (program (files j)) c F inner thread D' (rt A)
+  - left. refine (cross_ready_without_sites V D i j (program A) (program (files j)) c F inner thread D' (rt A)
       Valid Ready Honest Entry Base Loan Less Wire Enter Links Rows _ Args Reg).
     split; [exact Mapped|]. destruct Context as (_ & _ & _ & _ & Words). now rewrite Base in Words.
   - split; [|exact Sites]. change (line_at (addr (files j)) (SelectReturn.caller_pc (call_machine inner)) = None).
@@ -71,7 +71,7 @@ Qed.
     view of the heap and use that same memory for the IR return. *)
 Lemma accept j site b xs m p u F thread D' :
   let inner := invoke b xs m u (address_of (addr A) (S p)) in
-  LinkedRows.environments L -> stack_space w c -> overflow_backed w c ->
+  LinkedRows.environments L -> PacketRoot.stack_space w c -> PacketRoot.overflow_backed w c ->
   L (env A) (site_name site) = Some (env (files j),callee b) ->
   fn_name (callee b) = site_name site -> find_fn (env (files j)) (site_name site) = Some (Semantics.Defined (callee b)) ->
   fn_ret (callee b) = Abi.result_ret (site_result site) -> continuation F = address_of (addr A) (S p) ->
@@ -82,6 +82,8 @@ Proof.
     Registered x v o before Result.
   destruct (ViewTransport.returned V D' j i _ _ _ _ _ _ _ Result) as [_ Report].
   destruct (Report x eq_refl) as (t & Delivered & Fit & Typed).
+  pose proof (initial_call _ _ _ Ready) as [[_ (spec & u0 & _ & _ & _ & _ & _ & Fixed)] _].
+  unfold PacketRoot.stack_space,PacketRoot.overflow_backed,PacketRoot.stack_end,PacketRoot.adapter in Space,Overflow. rewrite Fixed in Space,Overflow.
   pose proof (restore (LinkedIR.E_link L) w (program A) c inner F thread D' (env (files j)) x v o t Ready Space Overflow
     Base Loan Context Enter Survive Registered Delivered) as Whole.
   pose proof Whole as (fr & fuel & ir & K & ro & arr & Start & Neg & Steps & End & Final & _ & Clean & _ & Address & _).

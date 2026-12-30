@@ -1,7 +1,12 @@
 (** The processor follows the return address in memory. The proof
     follows all the IR calls that could have put it there. We show
     that they agree on where to resume and that each caller accepts
-    the result the processor actually delivered. *)
+    the result the processor actually delivered.
+
+    When a caller passes arguments in a buffer, we still need to prove
+    that the callee can read them and the caller can accept the result.
+    Since [explains] now includes these calls between compiled files,
+    the image theorems require a scope without variadic definitions. *)
 From Stdlib Require Import List String ZArith.
 From Stdlib Require Fin.
 From Nanofil Require Import Syntax Semantics ExternalMachine.
@@ -25,6 +30,7 @@ Variable start : id.
 Variable first : function_call.
 Section Scope.
 Variable scope : id -> bool.
+Hypothesis FixedFiles : forall i, scope i = true -> fixed_file (files i).
 Let holds := scoped_point files locate units relocate V L first scope.
 Let live := ImageHistory.stack files locate units relocate V L start first holds.
 
@@ -60,7 +66,7 @@ Proof.
       split; [exact (proj1 (Cover _ _ _ _ Why))|]. eapply move; [exact (proj2 (Cover _ _ _ _ Why))|exact Replay|]. right. now exists op,suf,args,h.
     + eapply ImageHistory.enter; [exact Before|exact At|exact Step| |].
       * exact (ImagePush.chosen files locate units relocate V L start first scope Good Place Linked Links _ _ _ _ _ _ _ _ _ Cover At Step).
-      * exact (ImageEnter.every files locate units relocate V L start first scope Good Place Linked Links Envs Services Closed Select
+      * exact (ImageEnter.every files locate units relocate V L start first scope Good Place Linked Links Envs Services Closed FixedFiles Select
           _ _ _ _ _ _ _ _ _ Cover At Step
           (execute files locate relocate start first log i p u op suf args h j q (Some (into i p u j q)) v Run At Step)).
     + apply Resume; [unfold same; intros; reflexivity| |].
@@ -72,12 +78,10 @@ Proof.
         -- now apply shallower.
 Qed.
 
-(** This premise is not yet proved for any image. It assumes, for each
-    entry the run calls, the instruction proofs that the single-file
-    theorem derives from [covered]: every row and return in the entry's
-    scope, under the image's choice of local and foreign calls. Those
-    rows contain the access checks. The theorem below adds only the
-    bookkeeping across files. *)
+(** The proof checks only functions that the program calls. For each
+    one we need a proof that its instructions access memory safely and
+    return correctly. These proofs must use the same destinations that
+    the linker chose for calls between files. *)
 Definition rows_on := closed_scope files locate units start scope ->
   forall (Linked : image_linked files locate units relocate) (Services : direct_services_on files locate V scope),
   (forall i, scope i = true -> built (files i)) -> (forall i, scope i = true -> needs_dynamic (program (files i)) = false) ->
@@ -95,7 +99,8 @@ Proof.
       ImageEnter.called files locate units relocate V L start first j D c ->
       exists inv, cuts files locate units relocate V L j D c inv).
   { intros j D c InScope Start Called. specialize (Rows Closed Linked Services Good Static Envs Place Free Data Links j D c InScope Start Called).
-    destruct Start as (Honest & Ready & External & Sites). pose proof (Good j InScope) as (Valid & _ & Built & Env).
+    destruct Start as (Honest & Either & External & Sites). pose proof (Good j InScope) as (Valid & _ & Built & Env).
+    pose proof (fixed_ready _ _ _ (FixedFiles j InScope) Either) as Ready.
     destruct (start_file _ _ _ _ _ _ _ _ _ Rows Valid Built Env Honest Ready External
       (ImagePolicy.sites files locate relocate (ImageViews.active_world V j D) j c Sites)) as (cut & state & Seed & Restart).
     exists (ImageArms.inv files locate units relocate V L j D c cut state). split.
@@ -107,7 +112,14 @@ Proof.
   inversion Stack as [???? Seen Cover _]; subst. pose proof Seen as (r & a & d & f & Why).
   destruct (observe _ _ _ _ _ _ _ _ _ _ _ _ _ _ (proj2 (Cover _ _ _ _ Why))) as (Rec & Prog & _).
   split; [exact Rec|]. split; [exact Prog|]. split; [exact Seen|]. intros rest caller D c Account.
-  exact (proj2 (proj2 (observe _ _ _ _ _ _ _ _ _ _ _ _ _ _ (proj2 (Cover _ _ _ _ Account))))).
+  pose proof (proj2 (Cover _ _ _ _ Account)) as Point.
+  destruct (observe _ _ _ _ _ _ _ _ _ _ _ _ _ _ Point) as (_ & _ & Outer & Back & ir & Reach & Safe).
+  assert (Fixed : PacketRoot.adapter c = false).
+  { destruct Point as [(_ & (_ & Either & _) & _)|[[Eq _] _]]; [|exact Eq].
+    exact (fixed_not_adapter _ _ _ (fixed_ready _ _ _ (FixedFiles i (proj1 (Cover _ _ _ _ Account))) Either)). }
+  split; [exact Outer|]. split; [exact Back|]. exists ir. split; [exact Reach|]. intros x Touch.
+  destruct (Safe _ Touch) as [[Own|Other]|Cap]; [left; left|left; now right|now right].
+  exact (proj2 (fixed_owned _ _ _ _ _ _ Fixed) Own).
 Qed.
 End Scope.
 
@@ -122,10 +134,10 @@ Definition rows := forall (Linked : image_linked files locate units relocate) (S
     supplied (LinkedIR.E_link L) w (program A) (env A) (rt A) c (addr A)
       (mode files locate units relocate V L i D Linked (Services i)).
 
-Theorem safe : rows -> image_safety files locate units relocate V L start first.
+Theorem safe : (forall i, fixed_file (files i)) -> rows -> image_safety files locate units relocate V L start first.
 Proof.
-  intros Rows Good Static Envs Place Linked Free Data Services Links.
-  refine (safe_on (fun _ => true) _ _ (fun i _ => Good i) (fun i _ => Static i) Envs Place Linked
+  intros All Rows Good Static Envs Place Linked Free Data Services Links.
+  refine (safe_on (fun _ => true) (fun i _ => All i) _ _ (fun i _ => Good i) (fun i _ => Static i) Envs Place Linked
     (fun i _ => Free i) (fun i _ => Data i) (fun i _ => Services i) (fun i _ => Links i)).
   - intros _ Link Service Build Fixed Env Layout Release Values Calls i D c InScope.
     exact (Rows Link (fun j => Service j InScope) (fun j => Build j InScope) (fun j => Fixed j InScope)
@@ -158,6 +170,7 @@ Lemma links_at_shared i : links_at files locate units relocate V L i =
 Proof. unfold links_at,V. destruct base. reflexivity. Qed.
 
 Corollary safe_on_shared scope :
+  (forall i, scope i = true -> fixed_file (files i)) ->
   (closed_scope files locate units start scope ->
    forall (Linked : image_linked files locate units relocate) (Services : direct_services_on files locate V scope),
    (forall i, scope i = true -> built (files i)) -> (forall i, scope i = true -> needs_dynamic (program (files i)) = false) ->
@@ -175,11 +188,12 @@ Corollary safe_on_shared scope :
   entry files locate relocate base start first -> locate (SelectReturn.caller_pc (call_machine first)) = None ->
   safe_execution files locate units relocate V L start first.
 Proof.
-  intro Rows. pose proof (safe_on files locate units relocate V L start first scope Rows) as Safe.
+  intros Fixed Rows. pose proof (safe_on files locate units relocate V L start first scope Fixed Rows) as Safe.
   unfold image_safety_on,V in Safe. rewrite ImageViews.constant_file in Safe. exact Safe.
 Qed.
 
 Corollary safe_shared :
+  (forall i, fixed_file (files i)) ->
   (forall (Linked : image_linked files locate units relocate) (Services : direct_services files locate V),
    (forall i, built (files i)) -> (forall i, needs_dynamic (program (files i)) = false) ->
    LinkedRows.environments L -> placed files locate units relocate -> external_free files locate units ->
@@ -194,7 +208,7 @@ Corollary safe_shared :
   image_links files locate units relocate V L -> entry files locate relocate base start first ->
   locate (SelectReturn.caller_pc (call_machine first)) = None -> safe_execution files locate units relocate V L start first.
 Proof.
-  intro Rows. pose proof (safe files locate units relocate V L start first Rows) as Safe.
+  intros Fixed Rows. pose proof (safe files locate units relocate V L start first Fixed Rows) as Safe.
   unfold image_safety,V in Safe. rewrite ImageViews.constant_file in Safe. exact Safe.
 Qed.
 End Shared.

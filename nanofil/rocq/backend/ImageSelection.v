@@ -54,13 +54,13 @@ Definition mode := ImageRun (addr A) (policy files locate unit_of relocate w L i
   (ImagePolicy.extend files locate unit_of relocate w L i) (ImageOpcode.ordinary files locate relocate i)
   (ImageRoutes.runtime files locate unit_of relocate V i Linked Services).
 
-Theorem four : built A -> entry files locate relocate w i c ->
+Theorem four : built A -> entry files locate relocate w i c -> ready w (program A) c ->
   supplied E w (program A) (env A) (rt A) c (addr A) mode ->
   exists inv, direct_cut files locate unit_of relocate V L i D c inv /\
     thunk_cut files locate relocate V L i D c inv /\
     getter_cut files locate relocate V i D c inv /\ inside_cut files locate relocate V L i D c inv.
 Proof.
-  intros Good (Honest & Ready & Outside & Sites) Rows.
+  intros Good (Honest & _ & Outside & Sites) Ready Rows.
   destruct Good as [Valid [Covered [Built Env]]].
   destruct (start_file _ _ _ _ _ _ _ _ _ Rows Valid Built Env Honest Ready Outside
     (ImagePolicy.sites files locate relocate w i c Sites)) as (cut & state & Seed & Restart).

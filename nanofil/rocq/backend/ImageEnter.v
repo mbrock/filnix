@@ -33,6 +33,7 @@ Hypothesis Links : image_links_on files locate units relocate V L scope.
 Hypothesis Envs : LinkedRows.environments L.
 Hypothesis Services : direct_services_on files locate V scope.
 Hypothesis Closed : closed_scope files locate units start scope.
+Hypothesis Fixed : forall i, scope i = true -> fixed_file (files i).
 (** A file may export functions that this program never calls. We
     ask for their instruction proofs only when the processor reaches
     their entry with a matching account of the arguments. *)
@@ -82,13 +83,13 @@ Proof.
     { inversion Chosen; subst. split; [assumption|]. split; [assumption|]. split; [assumption|].
       exists b. split; [exact Lower|exact (proj1 (linked_functions _ _ Runtime _ _ Lower))]. }
     destruct (ImageGetter.getter files locate relocate V i D c j q name p u m answer (Good j ThereIn) Runtime
-      (proj1 (proj2 Entry)) Target Bind Mem Chosen Unique Room Align Limit Low High) as (state & Here & All).
+      (fixed_ready _ _ _ (Fixed i InScope) (proj1 (proj2 Entry))) Target Bind Mem Chosen Unique Room Align Limit Low High) as (state & Here & All).
     assert (Same : forall v, answer v -> receive v).
     { rewrite Getter in Form. injection Form as Text. destruct Chosen as [y _ _ Y]. destruct Request as [z' _ _ Z].
       pose proof (proj1 (linked_functions _ _ Runtime _ _ Y)) as Ysym.
       pose proof (proj1 (linked_functions _ _ Runtime _ _ Z)) as Zsym.
       rewrite Text,Zsym in Ysym. injection Ysym as Eq'. assert (y = z') by lia. now subst y. }
-    right. split; [now exists ir|]. exists state. split; [exact Here|]. intros pc t H.
+    right. split; [split; [exact (fixed_not_adapter _ _ _ (fixed_ready _ _ _ (Fixed i InScope) (proj1 (proj2 Entry))))|now exists ir]|]. exists state. split; [exact Here|]. intros pc t H.
     destruct (All _ _ H) as (Rec & Prog & Own & Line & Run).
     split; [exact Rec|]. split; [exact Prog|]. split; [exact Own|]. split; [exact Line|].
     intros l h action v Here' Step. destruct (Run _ _ _ _ Here' Step) as [Next|[Back Return]]; [now left|].
@@ -111,7 +112,11 @@ Proof.
     destruct (_ && _)%bool; [now inversion Step|discriminate]. }
   unfold holds. inversion Why as [|log' tail src old origin pc t dst r site b xs m F thread D' name A B W K C Parent Over Ask Target|
     log' tail src old origin pc t dst r site b xs m F thread D' A B W K C R Parent Ask Target Label|
+    log' tail src old origin pc t dst r site b xs m F thread D' rr A B W K C Parent Ask Route Packet Target|
     log' tail src old origin pc t dst r n receive line Parent Route Here Form Request|]; subst caller D c; subst.
+  3: { pose proof (proj1 (Cover _ _ _ _ Parent)) as InScope.
+       pose proof (proj2 (proj2 Closed i InScope) _ _ _ Route) as There.
+       destruct Packet as (g & Member & _ & Var & _). rewrite (Fixed j There g Member) in Var. discriminate. }
   all: destruct (Cover _ _ _ _ Parent) as [InScope [(_ & Entry & End & inv & Cuts & Active)|[_ [state [Start All]]]]];
     [|destruct (All _ _ Start) as (_ & _ & _ & _ & Run);
       destruct (Run _ _ _ _ At Step) as [(k' & Eq & _)|(k' & r' & Eq & _)]; discriminate].

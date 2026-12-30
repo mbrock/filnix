@@ -24,7 +24,8 @@ Proof.
   assert (Free : external_free pair locate units) by (intros j Need; contradiction (no_free j Need)).
   assert (Static : forall j, needs_dynamic (program (pair j)) = false) by
     (intro j; destruct (either_file j) as [->| ->]; reflexivity).
-  refine (ImageSafety.safe_on pair locate units relocate (ImageViews.constant shared) SelectCrossPair.lookup source_id call (fun _ => true) Rows
+  refine (ImageSafety.safe_on pair locate units relocate (ImageViews.constant shared) SelectCrossPair.lookup source_id call (fun _ => true)
+    (fun i _ => fixed_files i) Rows
     _ _ (fun i _ => Static i) environments layout linked_pair (fun i _ => Free i) (fun i _ => no_external_data i)
     (fun i _ => services i) (fun i _ => linked i) OverrideSites.initial eq_refl).
   - repeat split; reflexivity.
@@ -37,7 +38,7 @@ Fixpoint outer (rest : list (@suspended 2)) i c := match rest with
 
 Lemma original log rest i j D c : explains pair locate units (ImageViews.constant shared) SelectCrossPair.lookup source_id call log rest i j D c ->
   outer rest j c.
-Proof. intro Why. induction Why; [now split|exact IHWhy|exact IHWhy|exact IHWhy|exact IHWhy]. Qed.
+Proof. intro Why. induction Why; [now split|exact IHWhy|exact IHWhy|exact IHWhy|exact IHWhy|exact IHWhy]. Qed.
 
 Theorem safe_return : exists log u v,
   reaches pair locate relocate source_id call log source_id 43 u /\
@@ -52,5 +53,7 @@ Proof.
   destruct (All _ _ _ _ Why) as (Final & _ & Safe).
   destruct (Final _ _ _ _ _ _ At Step) as [-> _].
   exists log,u,v. split; [exact Run|]. split; [exact Step|]. split; [exact Result|].
-  destruct (original _ _ _ _ _ _ Why) as [-> ->]. exact Safe.
+  destruct (original _ _ _ _ _ _ Why) as [-> ->]. destruct Safe as (ir & Reach & Access). exists ir. split; [exact Reach|].
+  intros x Touch. destruct (Access _ Touch) as [[Own|Other]|Cap]; [left; left|left; now right|now right].
+  destruct Own as [S|[T|[[_ Param]|Rest]]]; [now left|right; now left|right; right; now left|right; right; now right].
 Qed.
