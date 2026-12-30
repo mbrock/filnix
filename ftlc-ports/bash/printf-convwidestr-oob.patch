@@ -1,0 +1,25 @@
+--- a/builtins/printf.def
++++ b/builtins/printf.def
+@@ -1624,10 +1624,18 @@ convwidestr (wchar_t *ws, int prec)
+ #if defined (HAVE_WCSNRTOMBS)
+       rlen = wcsnrtombs (ret, &ts, prec, rsize, &state);
+ #else
+-      wc = ws[prec];
+-      ws[prec] = L'\0';
+-      rlen = wcsrtombs (ret, &ts, rsize, &state);
+-      ws[prec] = wc;
++      {
++        size_t wlen = wcslen (ws);
++        if ((size_t)prec < wlen)
++          {
++            wc = ws[prec];
++            ws[prec] = L'\0';
++            rlen = wcsrtombs (ret, &ts, rsize, &state);
++            ws[prec] = wc;
++          }
++        else
++          rlen = wcsrtombs (ret, &ts, rsize, &state);
++      }
+ #endif
+     }
+   else
