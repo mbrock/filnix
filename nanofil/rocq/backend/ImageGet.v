@@ -45,7 +45,7 @@ Proof.
   destruct (proj1 Linked i s) as [(j & q & (_ & _ & [a Weak] & _) & _)|[[_ Link]|(x & a & key & Weak & _)]];
     [exact (False_rect _ (Public a Weak))| |exact (False_rect _ (Public a Weak))].
   pose proof (@Amd64File.linked _ _ (addr A) s p Label) as Address.
-  pose proof (proj2 (@Amd64File.resolve _ _ (addr A) (address_of (addr A) p) p) (conj Bound eq_refl)) as Line.
+  destruct (Amd64File.covers _ _ (addr A) p Bound) as (dst & Line & _).
   unfold ImagePolicy.leaves,foreign,destination,file_decode,local_call,outside_call. destruct remote; cbn [get_operand helper_form ins0 sym plt]; fold s.
   all: unfold A in Label,Address,Line; rewrite Label,Link,Address,Z.eqb_refl; unfold FunctionImage.lookup; rewrite Line;
     destruct (Fin.eq_dec i i); [reflexivity|contradiction].

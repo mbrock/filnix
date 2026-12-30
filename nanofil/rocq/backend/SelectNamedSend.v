@@ -64,7 +64,8 @@ Theorem send_run {result : FileCall.exit_contract} ge pc entry alloc rc parent b
   let name := impl_symbol 0 (name_text n) in let sp := stack entry in let bottom := sp-24-alloc in
   let last := (pc + List.length (lines args))%nat in
   honest w rt -> ready w md c -> variadic_link w md a n g -> variadic_site md n g ->
-  label_pc code name = Some dst -> (dst < List.length code)%nat -> (last < List.length code)%nat ->
+  label_pc code name = Some dst -> entry_label code name = true ->
+  (dst < List.length code)%nat -> (last < List.length code)%nat ->
   guarded w s entry bottom (lc_mem l) n zs v -> backed c entry ->
   8 + 8*Z.of_nat (List.length zs) <= alloc <= stack_slack ->
   8 <= bottom -> limit s - stack_slack <= bottom-8 -> sp+8 <= stack s ->
@@ -74,7 +75,7 @@ Theorem send_run {result : FileCall.exit_contract} ge pc entry alloc rc parent b
     fragment result a c ge lo (fun d next mid => d = Some (Named name) /\ next = l /\ sent c entry alloc R args xs (address_of a last) mid)
       [generic_line] (pc + List.length (setup args))%nat l u).
 Proof.
-  intros name sp bottom last H Ready Links Site Label Bound Resume Guard Back Fit Low Floor Top Pack Count.
+  intros name sp bottom last H Ready Links Site Label Used Bound Resume Guard Back Fit Low Floor Top Pack Count.
   pose proof Guard as (Saved & SP & M & Bytes & BX & Reg & Hist & (b & Pin & Obj) & Words).
   pose proof (proj1 Saved) as BP. fold sp in BP. assert (Map : backed c v) by (unfold backed; now rewrite M).
   assert (All : saved c v 0 0 zs).
@@ -92,10 +93,12 @@ Proof.
   destruct Links as (b' & body & adapter & Pin' & [Max Read] & Address & _). rewrite Pin in Pin'. injection Pin' as <-.
   destruct (Read _ _ History) as (_ & _ & Access & Word).
   assert (End : S (pc + List.length (setup args)) = last) by (unfold last,lines; rewrite length_app; cbn [List.length]; lia).
+  assert (Target : line_at a (word_at u (b+8)) = Some dst).
+  { rewrite Word,(Address _ Label). exact (enters_at _ _ _ _ _ Label Bound Used). }
   split.
   { unfold effective_address. cbn [address_base address_displacement]. pose proof (get_reg_range S64 RSI u).
-    rewrite Base,wrap_small by lia. apply resolve. split; [exact Bound|symmetry; exact (eq_trans Word (Address _ Label))]. }
-  eapply (enter_generic w a c ge lo result _ _ n name b dst u l H Pin Max Access (eq_trans Word (Address _ Label)) Base Label Bound);
+    rewrite Base,wrap_small by lia. exact Target. }
+  eapply (enter_generic w a c ge lo result _ _ n name b dst u l H Pin Max Access Target Base Label);
     [lia|fold s; lia|fold s; lia|unfold accessible; rewrite Mu; apply (SelectTrace.stack_word _ _ _ _ _ Ready Map); fold s; lia|].
   rewrite End. split; [reflexivity|]. split; [reflexivity|]. eapply pushed; try eassumption; try lia.
   apply wrap_small. now apply address_word.

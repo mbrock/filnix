@@ -75,7 +75,7 @@ Proof.
   intros Name Low pc l name v m _ _ Outside Reach Here Actual.
   assert (Inside : (pc <= 16)%nat).
   { refine (SelectGetterExample.getter_only target (fun p => (p <= 16)%nat) 16 20 c 12 pc v
-      _ eq_refl eq_refl ltac:(vm_compute; lia) (leaf_all _ Low) Outside Reach). now rewrite Name. }
+      _ eq_refl eq_refl (leaf_all _ Low) Outside Reach). now rewrite Name. }
   destruct Actual as [[Local Form]|(p & _ & _ & _ & Bad)]; [|discriminate].
   assert (NoneHere : forallb (fun i => match nth_error listing i with
     | Some line => match helper_form line with Ins "call" None [OPlt _] => false | _ => true end

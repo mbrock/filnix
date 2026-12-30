@@ -30,6 +30,19 @@ Proof.
   - rewrite <- Nat.add_assoc. apply Here. rewrite nth_error_app2 by lia. now rewrite Nat.add_sub_swap,Nat.sub_diag by lia.
 Qed.
 
+(** When a sequence ends with a call, its successor is the line
+    the processor selects on return, even if a label shares its address. *)
+Lemma placed_return {rt code} (a : addresses rt code) pc lines :
+  placed_at code pc lines -> pc + List.length lines < List.length code ->
+  (exists prefix suf args, lines = prefix ++ [Ins "call" suf args]) ->
+  line_at a (address_of a (pc + List.length lines)) = Some (pc + List.length lines).
+Proof.
+  intros Here Bound (prefix & suf & args & ->).
+  destruct (placed_split _ _ _ _ Here) as [_ Tail]. destruct (placed_cons _ _ _ _ Tail) as [At _].
+  rewrite length_app in Bound |- *. cbn [List.length] in Bound |- *.
+  rewrite Nat.add_1_r,Nat.add_succ_r in Bound |- *. exact (Amd64File.returns_to _ _ a _ _ _ At Bound).
+Qed.
+
 Lemma local_target code pc name : unique_labels code = true -> nth_error code pc = Some (label name) ->
   label_pc code name = Some (S pc).
 Proof.

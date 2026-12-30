@@ -111,7 +111,7 @@ Lemma fast {rt'} (link : addresses rt' listing) pc v :
   returns_outside link c -> amd64_reaches link c pc v -> (pc <= 16)%nat.
 Proof.
   eapply (SelectGetterExample.getter_only link (fun p => (p <= 16)%nat) 16 16 c 12);
-    try reflexivity; [vm_compute; lia|vm_compute; repeat constructor].
+    try reflexivity; [vm_compute; repeat constructor].
 Qed.
 
 Example redirected_ready : SelectRuntime.ready_all model md c.

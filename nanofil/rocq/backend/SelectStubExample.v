@@ -201,7 +201,7 @@ Proof.
         | Some out => output_lines out | None => [] end). now rewrite Build. }
     clear Eq. subst listing.
     pose proof (SelectGetterExample.getter_only a inside 28 43 request 24 pc v eq_refl eq_refl eq_refl
-      ltac:(vm_compute; lia) (start_path a) Outside Reach) as Bound.
+      (start_path a) Outside Reach) as Bound.
     unfold inside in Bound. do 29 (destruct pc as [|pc]; [injection Here as E; subst l;
       destruct Actual as [[Local Form]|[arg [Decode _]]]; try discriminate|]). all: try lia.
 Qed.

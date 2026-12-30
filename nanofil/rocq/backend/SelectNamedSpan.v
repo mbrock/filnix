@@ -7,7 +7,7 @@ From Nanofil Require Import Term Syntax Values Memory Semantics.
 From Backend Require Import Asm Plan Layout Regs EmitObject Amd64Word Amd64Machine Amd64File
   Amd64ProcedureLoop Amd64LoopGuard Amd64AuditCompiler Gimso SelectRep SelectReturn SelectDriver
   SelectAdapterFrame SelectOutsideForm SelectImportSegment SelectImportPacket SelectSnapshotLines.
-From Backend Require SelectNamedSend SelectStubPrefix SelectResult SelectThunkExit EmitThunk.
+From Backend Require SelectNamedSend SelectStubPrefix SelectResult SelectThunkExit EmitThunk SelectRoutes.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope list_scope.
@@ -46,8 +46,8 @@ Lemma spans_spec os md {rt} (a : addresses rt (output_lines os)) n sig args rc d
     label_pc code (target n sig) = Some entry /\ straight md os entry (prefix n sig args) /\
     label_pc code (prefix_name n sig ++ ".generic") = Some send /\ straight md os send lines /\
     last < List.length code /\
-    forall mid t drop resume, caller_pc mid = address_of a last -> caller_pc t = address_of a resume ->
-      resume < List.length code -> straight md os resume (finish name res drop) ->
+    forall mid t drop resume, caller_pc mid = address_of a last -> line_at a (caller_pc t) = Some resume ->
+      straight md os resume (finish name res drop) ->
       thunk_window md os a rc d g mid t drop.
 Proof.
   intros code lines name Obj Result. unfold spans,spans_for. fold code. fold (out n sig).
@@ -61,7 +61,9 @@ Proof.
   { pose proof (proj1 Tail 0%nat _ eq_refl) as At. rewrite Nat.add_0_r in At. fold code lines in At.
     apply nth_error_Some. rewrite At. discriminate. }
   exists entry,send. split; [reflexivity|]. split; [exact Start|]. split; [reflexivity|].
-  split; [exact Send|]. split; [exact Bound|]. intros mid t drop resume Mid T Size Body.
+  split; [exact Send|]. split; [exact Bound|]. intros mid t drop resume Mid T Body.
+  assert (Back : line_at a (caller_pc mid) = Some (send + List.length lines)).
+  { rewrite Mid. apply (SelectRoutes.placed_return a send lines (proj1 Send) Bound). do 3 eexists. reflexivity. }
   assert (Return : Abi.adapter_return (fn_ret g) = Some res).
   { unfold Abi.public_object in Obj. cbn zeta in Obj. destruct (Abi.adapter_return _) as [r|]; [|discriminate].
     destruct (variadic_func g); [congruence|]. destruct (Abi.signature _ _) as [sg|]; [|discriminate].

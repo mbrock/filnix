@@ -279,7 +279,7 @@ Proof.
   assert (Follows : SelectGetterExample.follows a (fun i => In i path) 33 146 0 32 5 s).
   { vm_compute. repeat first [split|intro|left; reflexivity|right|reflexivity]. }
   pose proof (SelectGetterExample.getter_only a (fun i => In i path) 33 146 request 32 pc v eq_refl eq_refl eq_refl
-      ltac:(vm_compute; lia) Follows Outside Reach) as Bound.
+      Follows Outside Reach) as Bound.
   destruct Actual as [[Local Form]|(p & _ & _ & _ & Bad)]; [|discriminate].
   assert (Only : forallb (fun i => match nth_error code i with
       | Some line => match local_call code line,helper_form line with

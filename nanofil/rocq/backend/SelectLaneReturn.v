@@ -24,7 +24,7 @@ Lemma return_lane {result : FileCall.exit_contract} {rt code} (a : addresses rt 
   let s := call_machine c in let k := lane_class p in let pm := lo_place lo f in
   let l := mkLConfig (mkLFrame f st locals None (Exec b [] (JRet src))) ((lf,pd)::cs) m fuel in
   lreachable ge lo first l -> frame rc s u -> exit_area rc s u -> input_word (short p) rc s u (view pm st) src x ->
-  (resume < List.length code)%nat -> caller_pc s = address_of a resume ->
+  line_at a (caller_pc s) = Some resume ->
   (forall v, (forall q, q < tls s + 16 \/ tls s + 24 <= q -> bytes v q = bytes u q) ->
     mapped v = mapped u -> get_reg S64 RAX v = 0 ->
     value_x ge (view pm st) k src = Some (WInt (read_lane p XMM0 v)) ->
@@ -34,7 +34,7 @@ Lemma return_lane {result : FileCall.exit_contract} {rt code} (a : addresses rt 
   fragment result a c ge lo post
     (rejump_lines rc b None (EJumpPlain (PReturnValue (RClass k) src Plan.Registers))) pc first u.
 Proof.
-  intros s k pm l Skip Frame Area Input Bound Address Finish.
+  intros s k pm l Skip Frame Area Input Address Finish.
   set (z := lane p). set (y := wrap z x). set (v := set_reg S64 RAX y u).
   assert (Value : value_x ge (view pm st) k src = Some (WInt y)).
   { pose proof (input_value _ _ _ ge _ _ _ (short p) Input) as Read. unfold value_x in *.
@@ -52,7 +52,7 @@ Proof.
   - intro h'. replace (width (short p)) with z by (destruct p; reflexivity).
     fold y v. rewrite (proj1 (scalar_progress a h' (S pc) _ _ v Decode)).
     exists l. split; [apply rt_refl|]. left. split; [reflexivity|].
-    eapply numeric_exit; [| |exact Bound|exact Address|].
+    eapply numeric_exit; [| |exact Address|].
     + destruct Frame as (BP & SP & TP & Regs & Words). split; [exact BP|]. split; [exact SP|]. split; [exact TP|].
       split; [|exact Words]. intros r CS Miss. specialize (Regs r CS Miss). destruct r; exact Regs.
     + destruct Area. constructor; assumption.
@@ -162,7 +162,7 @@ Theorem nested_lane_by (route : routing a) (LocalExit : SelectCall.local_exit re
   run_by route (OutsideStep:=OutsideStep) FileCall.owned result ge lo (cuts os md) (rep os md (inv_by w md os a ge allow_locals route)) c false l pc u.
 Proof.
   intros s pd fr l ret lines Stay Program Local Bank SavedLF Ready External Origin Path Replay Map Roots Parents Origins Slots Free
-    (Objects & Suffix & Window & Site & Point & Bound & Address & Room & Stack & pl & Plan & Ctx & Wide & Class & Only & Home)
+    (Objects & Suffix & Window & Site & Point & Address & Room & Stack & pl & Plan & Ctx & Wide & Class & Only & Home)
     Control (parent & before & rest & Suspended & Framed & NZ & Back & Old) Child Limit Chain Borrow Frame Area Apart Ret Word Nonempty Here Interior.
   pose proof Program as (Valid & Plain & Keep & Env).
   destruct (here _ _ _ _ _ _ _ _ Old) as (q & r & A & B & Body). cbn [lc_frame lf_fn] in A,B.
@@ -173,7 +173,7 @@ Proof.
     split; [exact Start|eapply append_core; eassumption]. }
   assert (Run : fragment result a inner ge lo
       (fun dst next v => dst = Some (Resume resume) /\ rep os md (inv_by w md os a ge allow_locals route) c next resume v) lines pc l u).
-  { refine (return_lane a inner ge lo pc resume f st [] b src l lf pd cs m fuel rc u x p _ Skip Frame Area Word Bound Address _).
+  { refine (return_lane a inner ge lo pc resume f st [] b src l lf pd cs m fuel rc u x p _ Skip Frame Area Word Address _).
     intros v Bytes Same Clear Value SP BP Top Regs. fold s in Bytes.
     set (pm := lo_place lo (lf_fn lf)). set (z := read_lane p XMM0 v).
     destruct (replace_cell (refresh (lf_store lf) v) (pm_home pm d) (CWord (WInt z))) as (out & Other & Cell).
@@ -230,7 +230,7 @@ Proof.
       + unfold released. destruct (packet_bytes inner >? 0); exact Cell.
     all: exact Bank. }
   pose proof (nested_fragment LocalExit md c inner _ _ _ a ge lo _ lines pc l u resume Chain Borrow
-    ltac:(apply (resolve _ _ a); auto) Run) as Whole.
+    Address Run) as Whole.
   destruct lines; [contradiction|].
   refine (segment_local route c ge lo (cuts os md) (rep os md (inv_by w md os a ge allow_locals route))
     _ _ l _ _ _ _ _ Stay (rt_refl _ _ _) Here eq_refl Interior Whole).

@@ -182,7 +182,7 @@ Qed.
 Lemma bounded pc v : honest arena_world rt -> returns_outside a c -> amd64_reaches a c pc v -> inside pc.
 Proof.
   intro H. eapply (SelectGetterExample.getter_only a inside 50 50 c 46 pc v);
-    [reflexivity|reflexivity|reflexivity|vm_compute; lia|].
+    [reflexivity|reflexivity|reflexivity|].
   change (path 46 5 s).
   assert (Origin : symbol_address rt ".Lspin..origin_c" = Some 28416).
   { exact (proj1 (linked_origins _ _ H "spin" "c" 28416 25600

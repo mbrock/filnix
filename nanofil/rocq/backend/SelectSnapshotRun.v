@@ -42,15 +42,15 @@ Theorem execute {OutsideStep : OpenIR.effect} {result : FileCall.exit_contract} 
   Forall2 (fetch v b (lc_mem l) n) ws zs -> Forall2 (fetch v b (lc_mem l) n) ops vals ->
   List.length vals = spills k ->
   linked_word rt (g ++ ".body") 0 = Some body -> body_read rt code body 8 Read ->
-  accessible S64 body t = true -> read_at S64 (bytes t) body = address_of a target ->
+  accessible S64 body t = true -> line_at a (read_at S64 (bytes t) body) = Some target ->
   (forall u, line_at a (SelectRuntime.word_at u (get_reg S64 RSI u)) = Some target -> stays mode SelectFastCall.indirect_line u) ->
-  (target < List.length code)%nat -> (resume < List.length code)%nat ->
+  (resume < List.length code)%nat ->
   unique_labels code = true -> placed_at code pc program -> (forall j, (pc < j < resume)%nat -> cut j = false) ->
   (forall z, bare z = fill bank ws zs t ->
     run (cut target) l target (push_address (prepared z body) (address_of a resume))) -> run false l pc v.
 Proof.
   intros s t program resume run Ready Held Back Mem Fresh Empty Root A D Fit Range Floor Enough Count Len
-    Stable Fetch Stack Slots Link Own Map Word LocalTarget Bound Last Unique Here Open Done.
+    Stable Fetch Stack Slots Link Own Map Word LocalTarget Last Unique Here Open Done.
   assert (Small : wrap S64 b = b) by (rewrite <- A; apply wrap_small,get_reg_range).
   destruct (stage a w md c lo l v b k ops vals K ro arrays m xs Ready Held Back Mem Fresh Root A Fit Range Floor
     (Forall2_length Stack) Slots (full_words _ _ _ _ _ _ Stack Small))
@@ -95,7 +95,7 @@ Proof.
     assert (Same : bytes z = bytes t /\ mapped z = mapped t).
     { rewrite <- Y,B,P. destruct zs as [|x0 [|x' [|x'' [|x''' tail]]]]; now split. }
     assert (ZP : stack z = stack t) by (unfold stack; rewrite Regs,place_other by (cbn; intuition discriminate); now rewrite <- Y).
-    refine (enter a mode ge lo cut rep c l _ z _ body target Link Own _ _ LocalTarget Bound Last ltac:(fold s; lia)
+    refine (enter a mode ge lo cut rep c l _ z _ body target Link Own _ _ LocalTarget Last ltac:(fold s; lia)
       ltac:(fold s; lia) _ Jump ltac:(apply Open; lia) ltac:(apply Open; lia) _).
     + unfold accessible. now rewrite (proj2 Same).
     + now rewrite (proj1 Same).

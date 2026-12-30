@@ -155,15 +155,15 @@ Theorem exit_adapter {result : FileCall.exit_contract} r res done pc v before la
   inline_space c -> backed c v -> get_reg S64 RBX v = tls s -> get_reg S64 RAX v = 0 ->
   0 <= drop <= 496 -> limit s - stack_slack <= stack v -> p + 8 <= stack s ->
   (forall x, start <= x <= p+8 -> accessible S64 x v = true) -> extra_words extra before v start ->
-  read_at S64 (bytes v) p = get_reg S64 RBX before -> (last < List.length code)%nat ->
-  read_at S64 (bytes v) (p+8) = address_of a last ->
+  read_at S64 (bytes v) p = get_reg S64 RBX before ->
+  line_at a (read_at S64 (bytes v) (p+8)) = Some last ->
   fragment result a c ge lo
     (fun dst next t => dst = Some (Resume last) /\ next = l /\
       exists g h, t = restored r (released drop g v) before extra h)
     (tl (generic_entry_call res drop done) ++ extra_pops extra ++
       [ins "pop" "q" [reg "rbx"]; ins0 "ret" []]) pc l v.
 Proof.
-  intros start p Kind Res Space Back Base Clear Drop Low High Map Extra BX Bound Addr.
+  intros start p Kind Res Space Back Base Clear Drop Low High Map Extra BX Addr.
   assert (Pos : 0 <= save_size extra) by (destruct extra; cbn; lia).
   pose proof (get_reg_range S64 RSP s) as Max. pose proof (get_reg_range S64 RSP v) as Min.
   fold (stack s) in Max. fold (stack v) in Min.
@@ -214,8 +214,8 @@ Proof.
   { unfold z. apply pop_word; [reflexivity|eauto|exact Next|fold s; lia| |].
     - unfold accessible. rewrite (proj2 Y). apply Map. lia.
     - rewrite (proj1 Y),Read by lia. exact BX. }
-  eapply return_inside with (entry:=z) (next:=l); [exact Bound| | |reflexivity|fold s; lia|apply rt_refl|].
-  - unfold caller_pc. rewrite After. change (read_at S64 (bytes y) (p+8) = address_of a last).
+  eapply return_inside with (entry:=z) (resume:=last) (next:=l); [ | |reflexivity|fold s; lia|apply rt_refl|].
+  - unfold caller_pc. rewrite After. change (line_at a (read_at S64 (bytes y) (p+8)) = Some last).
     rewrite (proj1 Y),Read by lia. exact Addr.
   - rewrite After. change (accessible S64 (p+8) y = true). unfold accessible. rewrite (proj2 Y). apply Map. lia.
   - split; [reflexivity|]. split; [reflexivity|]. exists g,h. rewrite After.

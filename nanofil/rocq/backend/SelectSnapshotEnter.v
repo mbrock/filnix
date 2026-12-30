@@ -51,9 +51,9 @@ Theorem enter {OutsideStep : OpenIR.effect} {result : FileCall.exit_contract} w 
   parameters im (allocated_placement g pl ctx) (body_sources g) (incoming_registers pl) = true ->
   Abi.public_object g = Some (GenericOnly need ws res) -> In (fn_ret g) [RVoid;RClass W;RClass L;RClass P] ->
   linked_word rt (generic ++ ".body") 0 = Some body -> body_read rt code body 8 Read ->
-  (forall h, SelectRuntime.represents_memory w h mem -> accessible S64 body h = true /\ read_at S64 (bytes h) body = address_of a target) ->
+  (forall h, SelectRuntime.represents_memory w h mem -> accessible S64 body h = true /\ line_at a (read_at S64 (bytes h) body) = Some target) ->
   (forall state, line_at a (SelectRuntime.word_at state (get_reg S64 RSI state)) = Some target -> stays mode SelectFastCall.indirect_line state) ->
-  (target < List.length code)%nat -> unique_labels code = true -> placed_at code pc program ->
+  unique_labels code = true -> placed_at code pc program ->
   (forall i, (pc <= i < pc + List.length program)%nat -> cut i = false) ->
   (forall y resume more arr words h,
     let inner := child generic g ys mem y body (address_of a resume) in let t := call_machine inner in
@@ -71,12 +71,12 @@ Theorem enter {OutsideStep : OpenIR.effect} {result : FileCall.exit_contract} w 
     (forall p, p < stack h \/ stack v <= p -> bytes h p = bytes v p) ->
     (forall r, r <> RSP -> r <> RAX -> r <> R12 -> r <> R13 -> get_reg S64 r h = get_reg S64 r v) ->
     List.length (firstn 4 ws) = List.length words -> bare y = fill bank (firstn 4 ws) words h ->
-    (resume < List.length code)%nat -> placed_at code resume (finish generic res (pop k)) ->
+    line_at a (address_of a resume) = Some resume -> placed_at code resume (finish generic res (pop k)) ->
     (forall i, (resume <= i < resume + List.length (finish generic res (pop k)))%nat -> cut i = false) ->
     run (cut target) next target t) -> exists cfg, lreachable ge lo l cfg /\ run (cut pc) cfg pc v.
 Proof.
   intros s sy lo ps n k mem ys fn run program Receipt Ready Back Held Fresh Empty Root A D Words
-    Range Floor Pack Types Enough Count Fit Var Unique Plan Ctx Inputs Object Ret Link Own Read LocalTarget Bound Labels Here Open Done.
+    Range Floor Pack Types Enough Count Fit Var Unique Plan Ctx Inputs Object Ret Link Own Read LocalTarget Labels Here Open Done.
   set (tmp := mkLConfig (lc_frame l) (lc_callers l) mem fuel).
   destruct (packet_values w md c tmp v K ro arrays m xs b _ _ _ _ _ _ _ g _ Pack Types Var Enough eq_refl Fresh Empty Root (Held tmp eq_refl))
     as (more & arr & zs & Grow & Prior & New & Given & Fetch).
@@ -119,7 +119,7 @@ Proof.
   exists next. split; [exact Step|]. rewrite Open by (unfold finish; rewrite !length_app; cbn [List.length]; lia).
   refine (execute w md a mode ge lo cut rep c next pc v K ro arrays m xs b generic k ts values ops vals n body target
     Ready (Held next eq_refl) Back eq_refl Fresh Empty Root A D Fit ltac:(fold s; lia) ltac:(fold s; lia) Enough Count
-    ltac:(unfold values; rewrite length_firstn; lia) Reads Bank Stack Slots Link Own Map Word LocalTarget Bound Last Labels Head
+    ltac:(unfold values; rewrite length_firstn; lia) Reads Bank Stack Slots Link Own Map Word LocalTarget Last Labels Head
     ltac:(intros; apply Open; unfold prefix in *; lia) _).
   intros y Image. fold h z in Image. set (t := push_address (prepared y body) (address_of a resume)).
   assert (Init : seed rt (child generic g ys mem y body (address_of a resume)) im (lo_place lo g) (body_sources g) (bindings fn ys) = init).
@@ -128,7 +128,11 @@ Proof.
   assert (Pair : forall world, initial world = t -> paired_at world (SelectRuntime.home_lower w more mem ro v) (fn_params fn) [] (args_of fn) (bindings fn ys)).
   { intros world Eq. exact (packet_entry world _ fn ys zs y h body _ Given Wide Unique Scratch ltac:(lia) Extra Eq). }
   specialize (Done y resume more arr values h). cbn zeta in Done. rewrite Init in Done.
-  refine (Done Step Past Grow Prior Start Typed Load _ SP Pages Same Kept Size Image Last End _).
+  assert (Lookup : line_at a (address_of a resume) = Some resume).
+  { apply (placed_return a pc prefix Head Last). unfold prefix,SelectSnapshotRun.lines,SelectSnapshotJump.jump.
+    rewrite !app_assoc. eexists (_ ++ [_;_])%list. do 2 eexists.
+    rewrite <- (app_assoc _ [_;_] [_]). reflexivity. }
+  refine (Done Step Past Grow Prior Start Typed Load _ SP Pages Same Kept Size Image Lookup End _).
   - intros Private Low High.
     pose proof (private_metadata _ _ _ _ _ Ready Private) as Meta.
     destruct (roots w md g (b_label first) init ys mem ro t more v Var Load Meta Pair) as [Args Incoming].

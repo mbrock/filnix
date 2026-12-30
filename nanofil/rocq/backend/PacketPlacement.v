@@ -34,7 +34,7 @@ Proof.
   intro At. unfold locate. destruct (either_file i) as [->| ->].
   - change (line_at caller x = Some p) in At. now rewrite At.
   - change (line_at target x = Some p) in At. rewrite At. destruct (line_at caller x) eqn:E; [|reflexivity].
-    apply resolve in E as [L Eq]. apply resolve in At as [_ Eq'].
+    apply Amd64File.located in E as [L Eq]. apply Amd64File.located in At as [_ Eq'].
     change (loc 4096 n = x) in Eq. change (loc 32768 p = x) in Eq'.
     assert (Bound : (List.length left_code < 400)%nat) by (vm_compute; lia). unfold loc in *. lia.
 Qed.

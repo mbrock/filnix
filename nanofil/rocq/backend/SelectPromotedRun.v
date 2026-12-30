@@ -138,12 +138,12 @@ Proof.
       (conversion _ _ _ _ _ Enough ltac:(cbn in Ret |- *; tauto) Conv) Blocks Var (Fresh ys) Load Words FreshB) as (One & Two & Past).
     split; [eapply rt_trans; [apply rt_step; exact One|apply rt_step; exact Two]|exact Past].
   - right. split; [reflexivity|]. split; [exact Home|]. split; [exact Send|]. split; [exact Protected|].
-    intros t' resume Addr Fits End Clear SavedPC. unfold promoted_window,tail,return_lines in *.
+    intros t' resume Addr End Clear SavedPC. unfold promoted_window,tail,return_lines in *.
     destruct (Abi.generic_result (SelectImportLane.binding_of rc d)).
     exists res,(generic ++ ".done")%string,(local_label (rc_cx rc) block (decimal idx) "retok"),
       (special_label (rc_cx rc) "exc"),(local_label (rc_cx rc) block (decimal idx) "done"),last.
-    split; [exact Result|]. split; [exact Protocol|]. split; [exact Ret|]. split; [exact Fits|]. split; [exact Addr|].
-    split; [exact Last|]. split; [rewrite SavedPC; exact (saved_address a _ _ Last)|].
+    split; [exact Result|]. split; [exact Protocol|]. split; [exact Ret|]. split; [exact Addr|].
+    split; [rewrite SavedPC; unfold entry; rewrite saved_address by exact Last; exact (Amd64File.returns_to _ _ a _ _ _ Line Last)|].
     split; [exact End|]. split; [exact There|]. split; [exact Clear|]. split; [|exact Exit].
     intros i I. apply Free. split; [unfold last in *; lia|exact (proj2 I)].
 Qed.

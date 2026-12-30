@@ -10,7 +10,7 @@ From Backend Require Import SelectRouting Asm Plan Layout Regs EmitObject Amd64W
   SelectDriver SelectCall SelectPacket SelectFile SelectRoutes SelectRetained SelectHomes SelectImportLane SelectReturn
   SelectMap SelectLayout SelectWindows SelectInv SelectRuntime SelectPromotion SelectPromotionRoots
   SelectVariadicSave SelectImportFrame SelectSnapshotLayout SelectSnapshotStage SelectSnapshotLines SelectVariadicStep.
-From Backend Require LocatedReplay SelectResult SelectSuspended SelectGenericSend SelectVariadicRoute
+From Backend Require SelectCallee SelectFastTarget LocatedReplay SelectResult SelectSuspended SelectGenericSend SelectVariadicRoute
   SelectSnapshotEnter SelectNamedEntry SelectNamedFrame SelectSnapshotLive
   SelectGenericWords SelectSnapshotFrame SelectAdapterFrame SelectSnapshotPredict
   SelectMapActive SelectCollect SelectTrace SelectAuxOrigin SelectReserved SelectAuxRow.
@@ -70,7 +70,7 @@ Theorem invoke {OutsideStep : OpenIR.effect} {result : FileCall.exit_contract} w
   (forall state, line_at a (SelectRuntime.word_at state (get_reg S64 RSI state)) = Some target -> stays mode SelectFastCall.indirect_line state) ->
   (target < List.length code)%nat -> unique_labels code = true -> placed_at code (S pc) program ->
   (forall i, (S pc <= i < S pc + List.length program)%nat -> cut i = false) ->
-  (let window := fun (W : machine -> nat -> Prop) => forall t last, caller_pc t = address_of a last -> (last < List.length code)%nat ->
+  (let window := fun (W : machine -> nat -> Prop) => forall t last, line_at a (caller_pc t) = Some last ->
     placed_at code last (finish generic res (pop k)) ->
     (forall i, (last <= i < last + List.length (finish generic res (pop k)))%nat -> cut i = false) ->
     W t last in
@@ -158,10 +158,15 @@ Proof.
   { split; [intros; apply (proj1 Ext),Sub; assumption|]. intros i obj RowF [T|D]; apply (proj2 Ext _ _ RowF); [left; now apply Sub|now right]. }
   destruct (older w md c l u v J ro arrays more mem flags Ready TLS Prefix Linked Traced ScanU Lock Loan Call TraceExt)
     as (Links & Scan & Top & Free). fold s in Links,Scan,Top,Free.
+  assert (Dest : line_at a (address_of a target) = Some target).
+  { pose proof (SelectCallee.public_target _ _ _ _ _ Listed Labels) as Label.
+    unfold target,start in *. rewrite EntryAt,F in Bound |- *.
+    exact (enters_at _ _ _ _ _ Label Bound (SelectFastTarget.listed_entry _ _ _ _ _ _ Listed Label)). }
   refine (SelectSnapshotEnter.enter w md a mode ge cut rel c (S pc) v more flags arr l callers m fuel (view (lo_place lo f) st) args g xs ys first b
     rc parent before R raw (lowered x) (context x) im generic need ws res body target (fun init => Receipt b init Extent Words Fresh) Ready BackV Held Fresh Empty Root
     eq_refl Pair Words ltac:(fold s; lia) ltac:(fold s; lia) Pack Types Enough Small Fit Var Unique Lower CtxG Inputs
-    Object Ret Link Own (fun h => Read h _) LocalTarget Bound Labels HerePC Open _).
+    Object Ret Link Own _ LocalTarget Labels HerePC Open _).
+  { intros h History. destruct (Read h _ History) as [Access Word]. split; [exact Access|now rewrite Word]. }
   intros y last final arrays' zs h inner t init next Steps Past Grow Previous New Typed Load Receive SP Pages Outside Keep Len Bank Last End Clear.
   destruct (SelectSnapshotFrame.pushed w md c u v y body (address_of a last) k h _ zs Ready Map Loan Call TLS Limit BX Fit
     ltac:(fold s; lia) ltac:(fold s; lia) SP Pages Outside Keep Len Bank)
@@ -169,7 +174,9 @@ Proof.
   change (stack t + 8 + pop k = stack u) in Pos. change (limit t = limit s) in Limit'.
   pose proof (pop_size k Fit) as Drop.
   destruct (Receive Change ltac:(lia) ltac:(fold s k; lia)) as (Args & Incoming & Borrow & Index).
-  assert (Return : caller_pc t = address_of a last) by exact (saved_address a _ _ Last).
+  assert (Return : line_at a (caller_pc t) = Some last).
+  { assert (SavedWord : caller_pc t = address_of a last) by exact (saved_address a _ _ (proj1 (Amd64File.located _ _ a _ _ Last))).
+    now rewrite SavedWord. }
   assert (Aligned : stack t mod 16 = 8).
   { replace (stack t) with (stack u - 8 - pop k) by lia.
     rewrite Zminus_mod,(Zminus_mod (stack u) 8),Align,(proj2 Drop). reflexivity. }
@@ -186,7 +193,7 @@ Proof.
       exists inner,rc,dest,resume,parent,before,ls,entry,mid,outgoing,alloc,(pop k).
       split; [reflexivity|]. split; [exact Borrow|]. split; [exact Away|]. split; [exact Pending|].
       split; [exact ResultType|]. split; [exact Var|]. split; [exact Saved|]. split; [exact LinkFrame|].
-      split; [exact (Window t last Return Last End Clear)|]. split; [exact Framed|]. split; [exact NZ|].
+      split; [exact (Window t last Return End Clear)|]. split; [exact Framed|]. split; [exact NZ|].
       split; [exact Back|]. split; [reflexivity|]. split; [exact SavedLocal|]. intros. destruct State. constructor; assumption.
     - destruct (SelectNamedFrame.promoted_chain md s cs parent before ls rc entry u (SelectSnapshotPredict.prepared y body)
         (address_of a last) (pop k) lf pd pl Susp Send Protect LowY Pos ltac:(lia) (proj2 Drop) Thread Limit'
@@ -196,7 +203,7 @@ Proof.
       exists inner,rc,d,last,parent,before,ls. split; [reflexivity|]. split; [exact Borrow|]. split; [exact Away|].
       split; [exact Var|]. split; [exact Pending|]. split; [now exists pl|]. split; [exact Home|].
       split.
-      { apply (Window t last Return Last End Clear). pose proof (proj1 Protect).
+      { apply (Window t last Return End Clear). pose proof (proj1 Protect).
         replace (stack t + pop k + 32) with (stack entry) by lia.
         pose proof (proj1 (chain_bounds _ _ _ _ _ _ Chain)). apply read_at_agree.
         intros i I. change (0 <= i < 8) in I. apply Older. lia. }

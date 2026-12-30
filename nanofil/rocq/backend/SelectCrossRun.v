@@ -96,7 +96,7 @@ Proof.
   intros pc l name v m _ _ Outside Reach Here Actual.
   assert (Inside : (pc <= 16)%nat).
   { exact (SelectGetterExample.getter_only target (fun p => (p <= 16)%nat) 16 20 child 12 pc v
-      eq_refl eq_refl eq_refl ltac:(vm_compute; lia) leaf_path Outside Reach). }
+      eq_refl eq_refl eq_refl leaf_path Outside Reach). }
   destruct Actual as [[Local Form]|(p & _ & _ & _ & Bad)]; [|discriminate].
   assert (NoneHere : forallb (fun i => match nth_error listing i with
     | Some line => match helper_form line with Ins "call" None [OPlt _] => false | _ => true end

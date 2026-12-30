@@ -52,11 +52,11 @@ Qed.
 Theorem return_to_caller {result : FileCall.exit_contract} pc resume entry v :
   let sp := stack entry in let base := call_machine c in
   24 <= sp -> limit base - stack_slack + 24 <= sp <= stack base -> saved_words entry v ->
-  (resume < List.length code)%nat -> caller_pc entry = address_of a resume ->
+  line_at a (caller_pc entry) = Some resume ->
   fragment result a c ge lo
     (fun dst next t => dst = Some (Resume resume) /\ next = l /\ t = unwind entry v) epilogue pc l v.
 Proof.
-  intros sp base Low Range (BP & Map & R12val & BX & Saved & PC) Bound Addr.
+  intros sp base Low Range (BP & Map & R12val & BX & Saved & PC) Addr.
   pose proof (get_reg_range S64 RSP entry) as High. fold (stack entry) sp in High.
   fold sp in BP,Map,R12val,BX,Saved,PC. unfold epilogue.
   set (u := set_reg S64 RSP (sp-24) v).
@@ -83,8 +83,8 @@ Proof.
     - fold base. lia. }
   assert (SP : stack z = sp).
   { unfold z,pop,stack. rewrite get_set_reg_other,get_set_reg_same by easy. rewrite wrap_small by lia. lia. }
-  eapply return_inside with (entry:=entry) (next:=l); [exact Bound| | |exact SP|fold base sp; lia|apply rt_refl|now repeat split].
-  - unfold caller_pc at 1. rewrite SP. exact (eq_trans PC Addr).
+  eapply return_inside with (entry:=entry) (next:=l); [ | |exact SP|fold base sp; lia|apply rt_refl|now repeat split].
+  - unfold caller_pc at 1. rewrite SP. change (line_at a (read_at S64 (bytes v) sp) = Some resume). now rewrite PC.
   - rewrite SP. apply Map. lia.
 Qed.
 End Exit.

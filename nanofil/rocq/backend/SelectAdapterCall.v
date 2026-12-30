@@ -17,17 +17,15 @@ Lemma enter_generic w {rt code} (a : addresses rt code) c ge lo (result : FileCa
   (post : option target -> lconfig -> machine -> Prop) pc n name b dst u l :
   let s := call_machine c in
   honest w rt -> function_lower w n = Some b -> b+24 <= size_modulus S64 ->
-  accessible S64 (b+8) u = true -> word_at u (b+8) = address_of a dst -> get_reg S64 RSI u = b ->
-  label_pc code name = Some dst -> (dst < List.length code)%nat -> (S pc < List.length code)%nat ->
+  accessible S64 (b+8) u = true -> line_at a (word_at u (b+8)) = Some dst -> get_reg S64 RSI u = b ->
+  label_pc code name = Some dst -> (S pc < List.length code)%nat ->
   8 <= stack u <= stack s -> limit s - stack_slack <= stack u - 8 ->
   accessible S64 (stack u - 8) u = true ->
   post (Some (Named name)) l (push_address u (address_of a (S pc))) ->
   fragment result a c ge lo post [generic_line] pc l u.
 Proof.
-  intros s Honest Pin Top Map Word Base Label Bound Next Range Low Push Done.
+  intros s Honest Pin Top Map Target Base Label Next Range Low Push Done.
   pose proof (proj1 (linked_functions _ _ Honest _ _ Pin)) as Link.
-  assert (Target : line_at a (word_at u (b+8)) = Some dst).
-  { apply resolve. now split. }
   assert (D : file_decode code generic_line = Some (Extra (Indirect (mkAddress RSI 8)))) by reflexivity.
   assert (Addr : effective_address (mkAddress RSI 8) u = b+8).
   { change (wrap S64 (get_reg S64 RSI u + 8) = b+8). pose proof (get_reg_range S64 RSI u).
@@ -53,17 +51,20 @@ Lemma enter_adapter w md {rt code} (a : addresses rt code) c ge lo (result : Fil
   find_direct n md = Some (Semantics.Defined g) -> function_lower w n = Some b ->
   Abi.public_object g = Some (FastAndGeneric sig need ws res) ->
   represents_memory w u (lc_mem l) -> get_reg S64 RSI u = b ->
-  label_pc code name = Some dst -> (dst < List.length code)%nat -> (S pc < List.length code)%nat ->
+  label_pc code name = Some dst -> entry_label code name = true ->
+  (dst < List.length code)%nat -> (S pc < List.length code)%nat ->
   8 <= stack u <= stack s -> limit s - stack_slack <= stack u - 8 ->
   accessible S64 (stack u - 8) u = true ->
   post (Some (Named name)) l (push_address u (address_of a (S pc))) ->
   fragment result a c ge lo post [generic_line] pc l u.
 Proof.
-  intros s name Honest Links Dynamic Find Pin Object Hist Base Label Bound.
+  intros s name Honest Links Dynamic Find Pin Object Hist Base Label Used Bound.
   destruct (Links Dynamic) as (_ & Rows & Generic & _).
   destruct (Rows _ _ _ _ _ _ _ Find Pin Object) as (entry & Row).
   destruct (linked_fast _ _ Honest _ _ _ Row) as (base & adapter & Lower & _ & Top & Read).
   rewrite Pin in Lower. injection Lower as <-. destruct (Read _ _ Hist) as (_ & _ & _ & _ & Map & _).
-  refine (enter_generic w a c ge lo result post pc n name b dst u l Honest Pin Top Map _ Base Label Bound).
-  eapply Generic; try eassumption. now exists need,ws,res.
+  refine (enter_generic w a c ge lo result post pc n name b dst u l Honest Pin Top Map _ Base Label).
+  replace (word_at u (b+8)) with (address_of a dst).
+  - exact (enters_at _ _ _ _ _ Label Bound Used).
+  - symmetry. eapply Generic; try eassumption. now exists need,ws,res.
 Qed.

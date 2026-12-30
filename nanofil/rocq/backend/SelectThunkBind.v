@@ -37,7 +37,7 @@ Theorem thunk_bind d x cap :
     lstep ge lo l next /\ phase_at w md os a (pending_names d) c next resume v /\
     match d with SelectResult.Pair n => read_temp pm out n P = Some (WPtr (mkPtr x cap)) | _ => True end.
 Proof.
-  intros pd l Ready (Objects & Suffix & Window & _ & Point & _ & _ & Room & _ & pl & Plan & Ctx & Result)
+  intros pd l Ready (Objects & Suffix & Window & _ & Point & _ & Room & _ & pl & Plan & Ctx & Result)
     Control Empty Current Ret Value Clear Data.
   destruct (here _ _ _ _ _ _ _ _ Current) as (p & q & A & B & Fresh).
   change (Abi.lower_function (Abi.module_symbols md) (lf_fn lf) = Some p) in A. rewrite Plan in A. injection A as <-.

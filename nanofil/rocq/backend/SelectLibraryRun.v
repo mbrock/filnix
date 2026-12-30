@@ -112,7 +112,7 @@ Proof.
   assert (Room : import_room args = true) by (unfold import_room,stack_slack; apply Z.leb_le; fold pop alloc; lia).
   refine (transmit_segment w md os a ge hs c LocalExit s u pc f st locals label lead rest j cs m fuel pl rc (General dest) n (SelectLibrarySpan.symbol_for n tag) args xs zs start
     Honest Machine Inv State Neg Skip Member Suffix Plan Ctx Framed Depth Room Mixed Label Len Here Inside (proj1 Tail) _).
-  intros ls entry K ro arrays links Route Reach Replay SizePC Address NZ Sep Frame Saved SP Base Range Aligned Map Bytes Locals Homes Active Packet Old New Slots Scan Lock Child Parents Linked Frames All.
+  intros ls entry K ro arrays links Route Reach Replay Address NZ Sep Frame Saved SP Base Range Aligned Map Bytes Locals Homes Active Packet Old New Slots Scan Lock Child Parents Linked Frames All.
   fold pop in SP. fold base in Range. fold l cut rel run.
   destruct (chain_bounds _ _ _ _ _ _ Child) as (High & Limit & Thread).
   pose proof (limit_apart _ _ _ _ _ _ _ Ready (chain_nil md base base)) as Apart. fold base in Apart.
@@ -199,7 +199,7 @@ Proof.
       ltac:(intros r In; rewrite RegY; [now apply Regs|destruct r; simpl in In |- *; intuition discriminate]) Top Parents' Words Root
       NewHeap Lock' Back' Limit' Slots' Held Reserve) as [SavedWords Done].
     refine (leave_thunk w md os a ge hs c s rc (General dest) pop resume l call exit y initial pc u Inv Spare Tail Cut Next End _).
-      eapply conclude; [exact (return_to_caller a c ge lo l exit resume entry y ltac:(lia) ltac:(fold base; lia) SavedWords SizePC Address)|].
+      eapply conclude; [exact (return_to_caller a c ge lo l exit resume entry y ltac:(lia) ltac:(fold base; lia) SavedWords Address)|].
       intros dst last' z (-> & -> & ->). split; [reflexivity|]. split; [reflexivity|exact Done].
 Qed.
 End CallerMode.

@@ -7,7 +7,7 @@ From Nanofil Require Import Term Syntax Semantics Steps Dominance.
 From Backend Require Import Asm Plan Layout Regs Amd64ProcedureLoop Amd64Labels Amd64StaticUsesLines
   Amd64Survives Amd64AuditCompiler Amd64Compiled SelectLayout SelectDriver SelectWindows SelectRep
   SelectCallee SelectPacket SelectHomes SelectFunctionGet SelectPollStep.
-From Backend Require SelectMixedWire SelectDynamicForm SelectInvoke.
+From Backend Require SelectMixedWire SelectDynamicForm SelectInvoke SelectGenericPosition.
 Import ListNotations.
 Local Open Scope nat_scope.
 
@@ -36,13 +36,7 @@ Proof.
     specialize (Slots i At). change (0 <= i /\ 8*i+8 <= stack_bytes (stack_words g))%Z in Slots.
     unfold stack_bytes,sixteen in Slots.
     assert ((stack_words g+1)/2 < 1)%Z by (apply Z.div_lt_upper_bound; lia). lia. }
-  assert (Sig : pl_sig pl = tag).
-  { clear -Lower Object. unfold Abi.public_object in Object. destruct (Abi.adapter_return _); [|discriminate].
-    destruct (variadic_func g); [discriminate|]. destruct (Abi.signature _ _) as [sg|] eqn:Sig; [|discriminate].
-    destruct (Z.eqb sg Abi.never_signature); [discriminate|]. injection Object as <- _ _ _.
-    unfold Abi.lower_function in Lower. rewrite Sig in Lower.
-    repeat match type of Lower with context [match ?x with Some _ => _ | None => _ end] => destruct x; [|discriminate] end.
-    injection Lower as <-. reflexivity. }
+  pose proof (SelectGenericPosition.fast_signature _ _ _ _ _ _ _ Lower Object) as Sig.
   destruct (In_nth_error _ _ (find_direct_in _ _ _ Find)) as [i AtFn].
   destruct (emitted_listing _ _ _ _ Built AtFn Simple) as (plan & ctx & L & A & Listed).
   rewrite Lower in L. injection L as <-. rewrite Alloc in A. injection A as <-.

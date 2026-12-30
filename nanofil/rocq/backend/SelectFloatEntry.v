@@ -33,7 +33,7 @@ Lemma fast k x (K : k = Single \/ k = Double) {rt} (a : addresses rt (listing k)
   returns_outside a (request k x) -> amd64_reaches a (request k x) pc v -> (pc <= 18)%nat.
 Proof.
   destruct K as [->| ->]; eapply (SelectGetterExample.getter_only a (fun p => (p <= 18)%nat) 18 18 _ 14);
-    try reflexivity; [vm_compute; lia|vm_compute; repeat constructor|vm_compute; lia|vm_compute; repeat constructor].
+    try reflexivity; [vm_compute; repeat constructor|vm_compute; repeat constructor].
 Qed.
 
 Definition bits k := match k with Single => 17 | _ => 4294967313 end.

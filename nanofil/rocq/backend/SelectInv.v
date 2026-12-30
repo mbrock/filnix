@@ -293,7 +293,7 @@ Definition saved_continuation s outgoing lf cs m fuel caller d resume :=
   resume_suffix resume /\ channel_window lf cs caller (channels_of d) outgoing resume /\
   (exists x, site outputs md x (mkLConfig lf cs m fuel) resume) /\
   (forall name pred, lf_at lf <> Enter name pred) /\
-  resume < List.length (output_lines outputs) /\ caller_pc s = address_of a resume /\
+  line_at a (caller_pc s) = Some resume /\
   (0 <= outgoing <= stack_slack - 16)%Z /\
   (stack s + 8 + outgoing = get_reg S64 RBP s - depth caller)%Z /\
   exists pl, Abi.lower_function sy (lf_fn lf) = Some pl /\ allocated_context sy (lf_fn lf) pl = Some caller /\
@@ -443,23 +443,23 @@ Fixpoint returns_to c s f cs := match cs with
     caller reaches it through a thunk and an adapter. *)
 Lemma nested_address c s f cs : returns_to c s f cs -> cs <> [] ->
   exists inner pc, s = call_machine inner /\ borrowed c inner /\
-    pc < List.length (output_lines outputs) /\ caller_pc s = address_of a pc.
+    line_at a (caller_pc s) = Some pc.
 Proof.
   destruct cs as [|[lf pd] rest]; [contradiction|]. intros [Direct|[Adapter|[Thunk|Promoted]]] _.
   - destruct Direct as (inner & caller & d & pc & -> & Loan & _ & _ & _ & Saved & _).
-    destruct (Saved (call_memory c) 0%Z) as (_ & _ & _ & _ & _ & Bound & PC & _).
+    destruct (Saved (call_memory c) 0%Z) as (_ & _ & _ & _ & _ & PC & _).
     exists inner,pc. auto.
   - destruct Adapter as (_ & inner & caller & d & pc & parent & before & ls & Eq & Loan & _ & _ & _ & _ & Window & _).
     unfold adapter_window in Window. destruct (Abi.generic_result _) in Window.
-    destruct Window as (_ & _ & res & done & ok & exc & finish & last & _ & _ & _ & Bound & PC & _).
+    destruct Window as (_ & _ & res & done & ok & exc & finish & last & _ & _ & _ & PC & _).
     exists inner,pc. auto.
   - destruct Thunk as (inner & caller & d & resume & parent & before & ls & entry & mid & outgoing & alloc & pop &
       Eq & Loan & _ & _ & _ & _ & _ & _ & Window & _).
-    destruct Window as (res & srcs & done & out & ok & exc & pc & last & exit & _ & _ & _ & _ & Bound & PC & _).
+    destruct Window as (res & srcs & done & out & ok & exc & pc & last & exit & _ & _ & _ & _ & PC & _).
     exists inner,pc. auto.
   - destruct Promoted as (inner & caller & d & pc & parent & before & ls & Eq & Loan & _ & _ & _ & _ & _ & Window & _).
     unfold promoted_window in Window. destruct (Abi.generic_result _) in Window.
-    destruct Window as (res & done & ok & exc & finish & last & _ & _ & _ & Bound & PC & _).
+    destruct Window as (res & done & ok & exc & finish & last & _ & _ & _ & PC & _).
     exists inner,pc. auto.
 Qed.
 
@@ -1191,7 +1191,7 @@ Theorem nested_return_by (LocalExit : SelectCall.local_exit result) c inner pc u
   run_by mode (OutsideStep:=OutsideStep) FileCall.owned result ge lo (cuts outputs md) (rep outputs md (inv_by mode)) c false l pc u.
 Proof.
   intros s pd fr l ret lines LocalLines Valid Plain Keep Env Local Pop Gone Grow Bank SavedLF Ready External Origin Path Replay Map Roots Parents Slots Free
-    (Objects & Suffix & Window & Site & Point & Bound & Address & Room & Stack & pl & Plan & Ctx & Result)
+    (Objects & Suffix & Window & Site & Point & Address & Room & Stack & pl & Plan & Ctx & Result)
     Control (parent & before & rest & Suspended & Framed & NZ & Back & Old) Child Limit Chain Borrow Frame Area Apart Input Nonempty Here Interior.
   destruct (here _ _ _ _ Old) as (p & q & P & Q & Body). cbn [lc_frame lf_fn] in P,Q.
   rewrite Plan in P. injection P as <-. rewrite Ctx in Q. injection Q as <-.
@@ -1207,9 +1207,9 @@ Proof.
   { destruct d as [d|].
     - destruct Input as (half & src & x & -> & -> & Ret & Word). destruct Result as (Member & Only & [(r & Dest & Home & Saved)|(e & Dest & At & Home)]).
       + eapply result_post; [exact (return_register md c a inner ge pc resume f st locals b src l lf cs prior m fuel rc u links x pl caller d r
-          parent before rest half Skip Chain Frame Area Suspended Body Apart Ret Word Bound Address (proj1 Room) Stack Plan Ctx Pop Dest Home Member Only Saved)|].
+          parent before rest half Skip Chain Frame Area Suspended Body Apart Ret Word Address (proj1 Room) Stack Plan Ctx Pop Dest Home Member Only Saved)|].
         intros dst next v (A & B & C & D & E & F). exact (conj A (conj B (conj C (conj D (conj E (or_introl F)))))).
-      + refine (return_scalar a inner ge lo pc resume f st locals b src l lf pd cs prior fuel rc u x half _ Skip Frame Area Word Bound Address _).
+      + refine (return_scalar a inner ge lo pc resume f st locals b src l lf pd cs prior fuel rc u x half _ Skip Frame Area Word Address _).
         intros v (Bytes & Same & Clear & Value & SP & BP & Top & Regs). fold s in Bytes.
         set (t := released (packet_bytes inner) (hs 0 0) v).
         pose proof (released_body md (call_machine c) lf cs s v parent rest pl caller before (packet_bytes inner) (hs 0 0)
@@ -1246,10 +1246,10 @@ Proof.
           -- pose proof (private_slot _ _ _ _ (get_reg S64 RDX t) Good Restored) as Safe. unfold t,released in Safe |- *.
              destruct (packet_bytes inner >? 0)%Z; exact Safe.
     - destruct Input as (-> & -> & Ret). eapply result_post; [exact (return_empty md c a inner ge pc resume f st locals b l lf cs prior m fuel rc u links pl caller
-        parent before rest Skip Pop Chain Frame Area Suspended Body Apart Ret Bound Address (proj1 Room) Stack Plan Ctx)|].
+        parent before rest Skip Pop Chain Frame Area Suspended Body Apart Ret Address (proj1 Room) Stack Plan Ctx)|].
       intros dst next v (A & B & C & D & E & F). exact (conj A (conj B (conj C (conj D (conj E (or_introl F)))))). }
   pose proof (nested_fragment LocalExit md c inner _ _ _ a ge lo _ lines pc l u resume Chain Borrow
-    ltac:(apply (resolve _ _ a); auto) Run) as Whole.
+    Address Run) as Whole.
   destruct lines; [contradiction|].
   refine (resume_segment_by c pc u _ _ resume fr lf pd cs prior m fuel caller d s parent ret (packet_bytes inner) LocalLines (conj Valid (conj Plain (conj Keep Env))) Ready External Origin Path _
     Map Bank _ Suffix Room Window Control _ Point Site Here Interior Whole).
@@ -1312,14 +1312,14 @@ Theorem nested_pair_by (LocalExit : SelectCall.local_exit result) c inner pc u r
   run_by mode (OutsideStep:=OutsideStep) FileCall.owned result ge lo (cuts outputs md) (rep outputs md (inv_at_by mode [d])) c false l pc u.
 Proof.
   intros s pd fr l ret lines LocalLines Program Local Ready External Bank SavedLF Origin Path Replay Map Roots Parents Slots Free
-    (Objects & Suffix & Window & Site & Point & Bound & Address & Room & Stack & pl & Plan & Ctx & off & Wide & Low & Lower & Member & Only & Place)
+    (Objects & Suffix & Window & Site & Point & Address & Room & Stack & pl & Plan & Ctx & off & Wide & Low & Lower & Member & Only & Place)
     Control (parent & before & rest & Suspended & Framed & NZ & Back & Old) Child Limit Chain Borrow Frame Area Apart Ret Input Value Root Nonempty Here Interior.
   pose proof (local_run _ _ _ _ _ Local) as Skip.
   destruct (here _ _ _ _ Old) as (p & q & A & B & Body). cbn [lc_frame lf_fn] in A,B.
   rewrite Plan in A. injection A as <-. rewrite Ctx in B. injection B as <-.
   assert (Run : fragment result a inner ge lo (fun dst next v => dst = Some (Resume resume) /\
     rep outputs md (inv_at_by mode [d]) c next resume v) lines pc l u).
-  { refine (SelectResult.numeric_pair a inner ge lo pc resume rc b src u x lw l ret _ Skip Frame Area Input Bound Address _).
+  { refine (SelectResult.numeric_pair a inner ge lo pc resume rc b src u x lw l ret _ Skip Frame Area Input Address _).
     intros v Same Bytes Clear D C SP BP Top Regs. fold s in Bytes.
     set (t0 := released (packet_bytes inner) (hs 0 0) v).
     pose proof (released_body md (call_machine c) lf cs s v parent rest pl caller before (packet_bytes inner) (hs 0 0)
@@ -1406,7 +1406,7 @@ Proof.
       intros Meta Active. split; [exact Active|]. eexists. split; [exact Read|]. rewrite C.
       eapply SelectRetained.home_change; [exact Root|reflexivity|auto|auto|exact Meta]. }
   pose proof (nested_fragment LocalExit md c inner _ _ _ a ge lo _ lines pc l u resume Chain Borrow
-    ltac:(apply (resolve _ _ a); auto) Run) as Whole.
+    Address Run) as Whole.
   destruct lines; [contradiction|]. refine (segment_local mode c ge lo (cuts outputs md)
     (rep outputs md (inv_at_by mode [d])) _ _ l _ _ _ _ _ LocalLines (rt_refl _ _ _) Here eq_refl Interior Whole).
   intros dst next v j _ [-> State] Dst. change (j = resume) in Dst. subst j. split; [|exact State].

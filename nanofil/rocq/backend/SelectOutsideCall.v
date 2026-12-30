@@ -41,8 +41,8 @@ Theorem outside_call_run l site b pc u entry parent before pl rc ls K ro arrays 
   SelectCrossMap.provenance w md c F inner ->
   resolved w rt a ge table site b u -> nth_error (output_lines os) pc = Some fast_line ->
   nth_error (output_lines os) (S pc) = Some (ins0 "jmp" [sym out]) ->
-  label_pc (output_lines os) out = Some exit -> (resume < List.length (output_lines os))%nat ->
-  caller_pc entry = address_of a resume -> limit base <= stack entry + 8 + pop ->
+  label_pc (output_lines os) out = Some exit ->
+  line_at a (caller_pc entry) = Some resume -> limit base <= stack entry + 8 + pop ->
   Abi.lower_function (Abi.module_symbols md) f = Some pl -> allocated_context (Abi.module_symbols md) f pl = Some rc ->
   rc_framed rc = true -> frame_link rc parent <> 0 -> home_of pm rc dest -> site_result site = binding_of rc dest ->
   active_frame w md os a c parent l before -> backed c before ->
@@ -63,7 +63,7 @@ Theorem outside_call_run l site b pc u entry parent before pl rc ls K ro arrays 
   SelectFramedSafety.valid_context w F inner /\ SelectContext.entered F w inner /\
   fragment result a c ge lo (after_import parent rc dest pop resume l site out exit pc) [fast_line] pc l u.
 Proof.
-  intros lf f pm k inner child links F pop Program Ready Reach Replay Control Live Local Site Honest Origin Link Here Jump Label Bound Addr Floor
+  intros lf f pm k inner child links F pop Program Ready Reach Replay Control Live Local Site Honest Origin Link Here Jump Label Addr Floor
     Plan Ctx Framed NZ Home Res State Map Suspended SP Saves SizeEq CheckRoom Given Packet Align Back Limit TLS Heap Lock Chain Top Frames All Arrays Rows Linked Trace Origins Scan.
   set (D := SelectFramedSafety.suspend md (waiting_calls l site) links c inner (SelectRuntime.registered_frame w) K).
   pose proof (proj1 (chain_bounds _ _ _ _ _ _ Chain)) as High.
@@ -142,7 +142,7 @@ Proof.
   exists l. split; [apply rt_refl|]. left. split; [reflexivity|]. split; [reflexivity|]. split; [reflexivity|].
   apply jump_line with (last:=l); [now exists exit|apply rt_refl|]. split; [reflexivity|]. split; [reflexivity|].
   pose proof (get_reg_range S64 RSP child) as Nonneg. fold (stack child) in Nonneg.
-  eapply conclude; [exact (return_to_caller a c ge lo l exit resume entry v ltac:(lia) ltac:(fold base; lia) Saved Bound Addr)|].
+  eapply conclude; [exact (return_to_caller a c ge lo l exit resume entry v ltac:(lia) ltac:(fold base; lia) Saved Addr)|].
   intros dst last t (-> & -> & ->). split; [reflexivity|]. split; [reflexivity|exact Done].
 Qed.
 End Outside.

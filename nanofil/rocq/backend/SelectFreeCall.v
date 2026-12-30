@@ -23,7 +23,7 @@ Theorem free_call_run {allow_locals : bool} {result : FileCall.exit_contract} {O
   frame_ready l -> local_objects f = [] -> call_at l site -> site_result site = CVoid -> invocation md ge l site src p ->
   SelectRuntime.honest w rt -> accessible S64 (get_reg S64 RSI u) u = true ->
   SelectRuntime.word_at u (get_reg S64 RSI u) = addr -> line_at a addr = None -> external_at a addr = Some implementation ->
-  label_pc (output_lines os) out = Some exit -> (resume < List.length (output_lines os))%nat -> caller_pc entry = address_of a resume ->
+  label_pc (output_lines os) out = Some exit -> line_at a (caller_pc entry) = Some resume ->
   Abi.lower_function (Abi.module_symbols md) f = Some pl -> allocated_context (Abi.module_symbols md) f pl = Some rc ->
   rc_framed rc = true -> frame_link rc parent <> 0 -> active_frame w md os a c parent l before -> backed c before ->
   suspended md base (lc_callers l) parent before ls rc entry entry -> stack entry + 8 = get_reg S64 RBP entry - depth rc ->
@@ -38,7 +38,7 @@ Theorem free_call_run {allow_locals : bool} {result : FileCall.exit_contract} {O
   fragment result a c ge lo
     (after_import (allow_locals:=allow_locals) (result:=result) w md os a ge c parent rc (SelectImportLane.General (Plain None)) 0 resume l site out exit pc) [fast_line] pc l u.
 Proof.
-  intros base lo f links Program Ready Reach Replay Control Objects At Void Site Honest Access Word Local External Label Bound Addr
+  intros base lo f links Program Ready Reach Replay Control Objects At Void Site Honest Access Word Local External Label Addr
     Plan Ctx Framed NZ State Map Suspended SP Saves TLS Head Chain Linked Back Frames All Heap Slots Lock Offer Library.
   pose proof Offer as (Range & _ & _ & _ & _ & Row & _). fold base in Range.
   pose proof (proj1 (SelectRuntime.linked_functions _ _ Honest _ _ Row)) as Symbol.
@@ -69,6 +69,6 @@ Proof.
   exists l. split; [apply rt_refl|]. left. split; [reflexivity|]. split; [reflexivity|]. split; [reflexivity|].
   apply jump_line with (last:=l); [now exists exit|apply rt_refl|]. split; [reflexivity|]. split; [reflexivity|].
   pose proof (get_reg_range S64 RSP u) as Nonneg. fold (stack u) in Nonneg. pose proof Saves as (_ & Low & _).
-  eapply conclude; [exact (return_to_caller a c ge lo l exit resume entry v ltac:(lia) ltac:(fold base; lia) Saved Bound Addr)|].
+  eapply conclude; [exact (return_to_caller a c ge lo l exit resume entry v ltac:(lia) ltac:(fold base; lia) Saved Addr)|].
   intros dst last t (-> & -> & ->). split; [reflexivity|]. split; [reflexivity|exact Done].
 Qed.

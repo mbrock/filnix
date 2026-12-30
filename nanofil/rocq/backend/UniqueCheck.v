@@ -20,11 +20,10 @@ Context {count : nat} (files : Fin.t count -> file) (locate : Z -> option (Fin.t
 Let A := files i.
 Let share p j q := folded files locate units relocate i p j q \/ folded files locate units relocate j q i p.
 
-Lemma unshared p : placed files locate units relocate -> p < List.length (code A) ->
+Lemma unshared p : placed files locate units relocate -> line_at (addr A) (address_of (addr A) p) = Some p ->
   (forall j q, ~ share p j q) -> unique_line files locate i p.
 Proof.
-  intros [_ Places] Bound No. set (x := address_of (addr A) p).
-  assert (Here : line_at (addr A) x = Some p) by (apply resolve; auto).
+  intros [_ Places] Here No. set (x := address_of (addr A) p) in *.
   assert (Own : locate x = Some (i,p)).
   { destruct (Places _ _ _ Here) as [Own|(j & q & _ & Other)]; [exact Own|].
     exfalso. apply (No j q). now left. }
@@ -108,7 +107,9 @@ Proof.
     destruct (Links D c Start) as (_ & _ & _ & _ & _ & _ & _ & _ & _ & Calls).
     destruct (Calls _ _ _ _ _ _ _ _ _ Ask) as [(t & r & _ & _ & _ & _ & _ & _ & _ & _ & Unique & _)|(_ & Miss & _)];
       [exact Unique|congruence].
-  - apply unshared; [exact (proj1 Entry)|exact Bound|]. intros k r Share.
+  - apply unshared; [exact (proj1 Entry)| |].
+    { destruct (direct_shape _ _ Call) as (args & ->). eapply Amd64File.returns_to; eassumption. }
+    intros k r Share.
     destruct (direct_out _ _ _ _ _ Shape Good Share At Call) as (y & Y & Miss). congruence.
 Qed.
 End Image.

@@ -62,14 +62,14 @@ Lemma child_admitted i j w origin site b xs m pc u F thread D :
   cross_file_entry w (program B) origin c -> honest (rebind w D) (rt B) ->
   sites_for (rebind w D) (program B) c (addr B) -> admitted (rebind w D) B c.
 Proof.
-  intros A B c Apart Ne Honest [[_ [_ [[out Jump] [Cont [_ [Wire [Context [Enter Source]]]]]]]] Reg] Entry Runtime Sites.
+  intros A B c Apart Ne Honest [[_ [Call [[out Jump] [Cont [_ [Wire [Context [Enter Source]]]]]]]] Reg] Entry Runtime Sites.
   destruct Source as (Valid & Ready & Base & Loan & Less & Links & Rows & Mapped & Args).
   split; [exact Runtime|]. split.
   - refine (cross_ready w (program A) (program B) origin F c thread D (rt A) (addr B)
       Valid Ready Honest Entry Base Loan Less Wire Enter Links Rows _ Args Reg Sites).
     split; [exact Mapped|]. destruct Context as (_ & _ & _ & _ & Words). now rewrite Base in Words.
   - change (line_at (addr B) (SelectReturn.caller_pc (call_machine c)) = None).
-    unfold c. rewrite (proj1 Enter), Cont. apply (Apart i j Ne _ (S pc)). apply resolve. split; [|reflexivity].
+    unfold c. rewrite (proj1 Enter), Cont. apply (Apart i j Ne _ (S pc)). apply (Amd64File.returns_to _ _ _ _ _ _ Call).
     apply (proj1 (nth_error_Some (code A) (S pc))). rewrite Jump. discriminate.
 Qed.
 

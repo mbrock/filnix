@@ -71,8 +71,8 @@ Definition adapter_window md os {rt} (a : addresses rt (output_lines os)) lf cs 
   exists res done retok exc finish last,
     Abi.adapter_return (fn_ret f) = Some res /\ ar_return res = Registers /\
     In (fn_ret f) [RVoid; RClass W; RClass L; RClass P; RClass Double] /\
-    (resume < List.length code)%nat /\ caller_pc s = address_of a resume /\
-    (last < List.length code)%nat /\ read_at S64 (bytes s) (stack s+pop+16) = address_of a last /\
+    line_at a (caller_pc s) = Some resume /\
+    line_at a (read_at S64 (bytes s) (stack s+pop+16)) = Some last /\
     let body := tl (generic_entry_call res pop done) ++ [ins "pop" "q" [reg "rbx"]; ins0 "ret" []] in
     let tail := [ins "test" "b" [imm 1; reg "al"]; ins0 "jnz" [sym exc]] ++
       rgeneric_results caller need results retok ++ [label finish] in
@@ -111,8 +111,8 @@ Definition thunk_window md os {rt} (a : addresses rt (output_lines os)) caller d
     Abi.adapter_return (fn_ret f) = Some res /\ ar_return res = Registers /\
     channel_offsets (ar_copies res) = Some srcs /\
     In (fn_ret f) [RVoid; RClass W; RClass L; RClass P] /\
-    (resume < List.length code)%nat /\ caller_pc s = address_of a resume /\
-    (last < List.length code)%nat /\ caller_pc mid = address_of a last /\
+    line_at a (caller_pc s) = Some resume /\
+    line_at a (caller_pc mid) = Some last /\
     label_pc code out = Some exit /\
     let body := tl (generic_entry_call res pop done) ++
       [ins "pop" "q" [reg "r13"]; ins "pop" "q" [reg "r12"]; ins "pop" "q" [reg "rbx"]; ins0 "ret" []] in
@@ -132,8 +132,8 @@ Definition promoted_window md os {rt} (a : addresses rt (output_lines os)) lf cs
   exists res done retok exc finish last,
     Abi.adapter_return (fn_ret f) = Some res /\ ar_return res = Registers /\
     In (fn_ret f) [RVoid; RClass W; RClass L; RClass P] /\
-    (resume < List.length code)%nat /\ caller_pc s = address_of a resume /\
-    (last < List.length code)%nat /\ read_at S64 (bytes s) (stack s+pop+32) = address_of a last /\
+    line_at a (caller_pc s) = Some resume /\
+    line_at a (read_at S64 (bytes s) (stack s+pop+32)) = Some last /\
     let body := tl (generic_entry_call res pop done) ++
       [ins "pop" "q" [reg "r13"]; ins "pop" "q" [reg "r12"]; ins "pop" "q" [reg "rbx"]; ins0 "ret" []] in
     let tail := [ins "test" "b" [imm 1; reg "al"]; ins0 "jnz" [sym exc]] ++

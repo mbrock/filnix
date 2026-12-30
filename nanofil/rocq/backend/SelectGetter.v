@@ -386,8 +386,8 @@ Proof.
   intros t Ret Bytes Maps X Y Regs.
   assert (Stack : stack t = stack v) by (apply (Regs RSP); discriminate).
   eapply return_inside with (entry:=t) (resume:=S pc) (next:=l).
-  - exact Bound.
-  - unfold caller_pc. rewrite Bytes, Stack. exact Word.
+  - unfold caller_pc. rewrite Bytes, Stack. change (line_at a (caller_pc v) = Some (S pc)).
+    fold v in Word. rewrite Word. exact (Amd64File.returns_to _ _ a _ _ _ Here Bound).
   - unfold accessible. rewrite Stack, SP, Maps. exact Map.
   - reflexivity.
   - rewrite Stack. fold s. unfold stack_slack. lia.

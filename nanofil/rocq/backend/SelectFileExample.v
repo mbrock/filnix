@@ -268,7 +268,7 @@ Proof.
     pose proof (get_reg_range S64 RDX s) as X. fold x in X.
     assert (Valid : (23 < List.length code)%nat) by (vm_compute; lia).
     pose proof (address_word _ _ a 23 Valid) as Addr.
-    assert (Back : line_at a (address_of a 23) = Some 23%nat) by (apply resolve; now split).
+    assert (Back : line_at a (address_of a 23) = Some 23%nat) by (eapply (Amd64File.returns_to _ _ a 22); [reflexivity|assumption]).
     destruct R as [m|m u Saved SP TP RA|m u Saved SP AX].
     + do 4 advance. overflow. do 9 advance. run. do 2 advance. run.
       exists (nested x m). split; [apply suspend|]. apply leaf. apply called; [constructor| | |];

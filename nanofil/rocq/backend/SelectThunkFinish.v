@@ -108,7 +108,7 @@ Proof.
     Objects Saved (Susp & Head & Mem & Out & Alloc & Drop & Amount & Pos & Nonneg & _) Framed NZ Back Control Old Ret Value Root
     Agree Same Top BP SP Regs Clear Data Shadow.
   pose proof Program as (Valid & Plain & Reads & Env).
-  pose proof Saved as (Done & Suffix & Window & Site & Point & _ & _ & Room & Floor & pl & Plan & Ctx & Home).
+  pose proof Saved as (Done & Suffix & Window & Site & Point & _ & Room & Floor & pl & Plan & Ctx & Home).
   pose proof Susp as (Tail & _ & _ & Snapshot & _ & TLS & Link & _).
   destruct (chain_bounds _ _ _ _ _ _ Chain) as (_ & _ & Thread).
   destruct (chain_bounds _ _ _ _ _ _ Tail) as (_ & _ & Parent).

@@ -157,7 +157,7 @@ Proof.
     destruct (restore_word w md c u v y t _ Ready Keep SP Head eq_refl B (address_word _ _ a _ Bound) eq_refl eq_refl
       (fun _ => Regs) ltac:(fold s; lia) (proj2 Range) Frame Away Map) as (Word & Access & Restored).
     eapply return_inside with (entry:=y) (resume:=S pc) (next:=l);
-      [exact Bound|exact Word|exact Access|reflexivity|rewrite (intact_sp _ _ _ _ Keep); fold s; unfold stack_slack; lia|apply rt_refl|].
+      [unfold caller_pc; unfold word_at in Word; rewrite Word; exact (Amd64File.returns_to _ _ a _ _ _ Here Bound)|exact Access|reflexivity|rewrite (intact_sp _ _ _ _ Keep); fold s; unfold stack_slack; lia|apply rt_refl|].
     split; [reflexivity|]. split; [reflexivity|]. eapply Next;
       [exact Global|exact Restored| |exact Free| | |exact Grow| |exact Root].
     - rewrite Head,Arg in Origin. destruct Origin as [Same|Same]; [left|now right].

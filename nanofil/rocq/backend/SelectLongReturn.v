@@ -52,7 +52,7 @@ Theorem nested_longs_by (route : routing a) (LocalExit : SelectCall.local_exit r
   run_by route (OutsideStep:=OutsideStep) FileCall.owned result ge lo (cuts os md) (rep os md (inv_by w md os a ge allow_locals route)) c false l pc u.
 Proof.
   intros s pd fr l ret lines Stay Program Local Bank SavedLF Ready External Origin Path Replay Map Roots Parents Origins Slots Free
-    (Objects & Suffix & Window & Site & Point & Bound & Address & Room & Stack & pl & Plan & Ctx & Dst & Dst' & Ne)
+    (Objects & Suffix & Window & Site & Point & Address & Room & Stack & pl & Plan & Ctx & Dst & Dst' & Ne)
     Control (parent & before & rest & Suspended & Framed & NZ & Back & Old) Child Limit Chain Borrow Frame Area Apart Ret Word Word' Nonempty Here Interior.
   pose proof Program as (Valid & Plain & Keep & Env).
   destruct (here _ _ _ _ _ _ _ _ Old) as (q & r & A & B & Body). cbn [lc_frame lf_fn] in A,B.
@@ -67,7 +67,7 @@ Proof.
     refine (SelectNumericReturn.move_number inner a ge lo rc f st _ l l pc L src x false false u _ eq_refl Word (proj1 Frame) (rt_refl _ _ _) _).
     intro i. refine (SelectNumericReturn.move_number inner a ge lo rc f st _ l ret i L arg y true false _ _ eq_refl
       (SelectNumericReturn.still_readable _ _ _ _ _ _ _ L x eq_refl Word') (proj1 Frame) Skip _).
-    intro j. eapply numeric_exit; [apply SelectNumericReturn.intact,SelectNumericReturn.intact; exact Frame|destruct Area; constructor; assumption|exact Bound|exact Address|].
+    intro j. eapply numeric_exit; [apply SelectNumericReturn.intact,SelectNumericReturn.intact; exact Frame|destruct Area; constructor; assumption|exact Address|].
     intros v Same Bytes Clear D C _ SP BP Top Regs. fold s in Bytes.
     change (mapped v = mapped u) in Same.
     change (forall q, q < tls s + 16 \/ tls s + 24 <= q -> bytes v q = bytes u q) in Bytes.
@@ -135,7 +135,7 @@ Proof.
       + rewrite released_reg by discriminate. exact Cell'.
     all: exact Bank. }
   pose proof (nested_fragment LocalExit md c inner _ _ _ a ge lo _ lines pc l u resume Chain Borrow
-    ltac:(apply (resolve _ _ a); auto) Run) as Whole.
+    Address Run) as Whole.
   destruct lines; [contradiction|].
   refine (segment_local route c ge lo (cuts os md) (rep os md (inv_by w md os a ge allow_locals route))
     _ _ l _ _ _ _ _ Stay (rt_refl _ _ _) Here eq_refl Interior Whole).

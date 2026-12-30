@@ -203,7 +203,8 @@ Proof.
   refine (push_snapshot w md os a Valid Honest c f st locals b rest j cs m fuel pl rc s u ls entry d resume
     (Exec b (call::rest) j) target g ys Ready Back Neg State
     (SelectRetained.metadata_at _ _ _ _ _ _ _ _ Heap) Change Same ltac:(fold outer; lia) ltac:(lia) Align' Ret Size _ _ _ Args
-    Chain Count Saved Child Framed NZ Member Suffix Plan Ctx Objects Home Resume _ Site (saved_address a pre resume Bound) _ _ Fixed PaidTarget).
+    Chain Count Saved Child Framed NZ Member Suffix Plan Ctx Objects Home Resume _ Site
+    ltac:(unfold entry; rewrite (saved_address a pre resume Bound), <- End; apply (Amd64File.returns_to _ _ a _ _ _ At); now rewrite End) _ _ Fixed PaidTarget).
   - right. intros i Hit. specialize (Slots i Hit). cbn [call_machine]. fold outer. lia.
   - intros i Hit. exact (proj1 (Slots i Hit)).
   - intros p r Lower Alloc. specialize (Reserve _ _ Lower Alloc). lia.

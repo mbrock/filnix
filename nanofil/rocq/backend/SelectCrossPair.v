@@ -57,7 +57,7 @@ Qed.
 Lemma disjoint : separated_code pair.
 Proof.
   assert (Apart : forall x p, line_at target x = Some p -> line_at caller x = None).
-  { intros x p E. apply resolve in E as [Bound <-].
+  { intros x p E. apply Amd64File.located in E as [Bound <-].
     assert (All : forallb (fun i => match line_at caller (addr i) with None => true | _ => false end)
       (seq 0 (List.length listing)) = true) by (vm_compute; reflexivity).
     apply forallb_forall with (x:=p) in All; [|rewrite in_seq; lia].
@@ -215,7 +215,7 @@ Proof.
   - assert (Inside : In pc route).
     { assert (Found : existsb (Nat.eqb pc) route = true).
       { refine (SelectGetterExample.getter_only caller (fun j => existsb (Nat.eqb j) route = true) 43 28 call 67 pc v
-        eq_refl eq_refl eq_refl ltac:(vm_compute; lia) _ Outside Reach).
+        eq_refl eq_refl eq_refl _ Outside Reach).
         vm_compute. repeat constructor. }
       apply existsb_exists in Found as (j & InRoute & Eq). apply Nat.eqb_eq in Eq. now subst j. }
     assert (Only : forallb (fun i => match nth_error code i with

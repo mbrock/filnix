@@ -99,7 +99,7 @@ Theorem route {OutsideStep : OpenIR.effect} {result : FileCall.exit_contract} w 
     run false l at_call t) -> run (cut pc) l pc v.
 Proof.
   intros lo code cut s run name sp bottom last tail Built Unique H Ready Links Site Ok Object Guard Back Fit Low Floor Top Pack Count Enough Reach Here Bound Clear LocalTarget Next.
-  destruct (variadic_position _ _ _ _ _ _ _ Built Unique Ok (proj1 Site) Object) as (dst & Label & Body & Inside).
+  destruct (variadic_position _ _ _ _ _ _ _ Built Unique Ok (proj1 Site) Object) as (Used & dst & Label & Body & Inside).
   fold code name cut in Body,Inside,Label.
   assert (Index : (dst < List.length code)%nat).
   { rewrite (proj1 (split_adapter _ _ _ _)) in Body. destruct (placed_cons _ _ _ _ Body) as [First _].
@@ -107,7 +107,7 @@ Proof.
   assert (Size : (pc < last)%nat) by (unfold last,lines; rewrite length_app; cbn [List.length]; lia).
   assert (Nonempty : lines args <> []) by (intro E; unfold last in Size; rewrite E in Size; cbn in Size; lia).
   pose proof (send_run (result:=result) w md a c lo l ge pc entry alloc rc parent before e R args xs zs n g dst v
-    H Ready Links Site Label Index Bound Guard Back Fit ltac:(lia) ltac:(fold s; lia) Top Pack Count) as Send.
+    H Ready Links Site Label Used Index Bound Guard Back Fit ltac:(lia) ltac:(fold s; lia) Top Pack Count) as Send.
   assert (End : (pc + List.length (setup args) < last)%nat) by (unfold last,lines; rewrite length_app; cbn [List.length]; lia).
   unfold lines in Here.
   destruct (placed_split _ _ _ _ Here) as [Init Rest]. destruct (placed_cons _ _ _ _ Rest) as [Call _].

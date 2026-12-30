@@ -143,7 +143,7 @@ Proof.
     clear Eq. subst code.
     assert (Bound : (pc <= 22)%nat).
     { eapply (SelectGetterExample.getter_only a (fun p => (p <= 22)%nat) 22 22 request 18);
-        try reflexivity; [vm_compute; lia|vm_compute; repeat constructor|exact Outside|exact Reach]. }
+        try reflexivity; [vm_compute; repeat constructor|exact Outside|exact Reach]. }
     do 23 (destruct pc as [|pc]; [injection Here as E; subst l;
       destruct Actual as [[_ Form]|[addr [Decode _]]]; discriminate|]). lia.
 Qed.

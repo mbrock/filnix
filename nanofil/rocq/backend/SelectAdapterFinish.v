@@ -57,7 +57,7 @@ Theorem finish_adapter K ro arrays resume v x cap lw drop extra :
   (let '(need,results) := Abi.generic_result (SelectImportLane.binding_of caller dest) in
    exists res done retok exc finish last,
      Abi.adapter_return (fn_ret f) = Some res /\ In (fn_ret f) [RVoid; RClass W; RClass L; RClass P; RClass Double] /\
-     (last < List.length code)%nat /\ read_at S64 (bytes s) (stack s+drop+save_size extra+16) = address_of a last /\
+     line_at a (read_at S64 (bytes s) (stack s+drop+save_size extra+16)) = Some last /\
      let body := tl (generic_entry_call res drop done) ++ extra_pops extra ++ [ins "pop" "q" [reg "rbx"]; ins0 "ret" []] in
      let tail := [ins "test" "b" [imm 1; reg "al"]; ins0 "jnz" [sym exc]] ++
        rgeneric_results caller need results retok ++ [label finish] in
@@ -93,10 +93,10 @@ Proof.
   destruct (adapter_saved w md c Ready lf pd cs s u links parent before ls caller Chain drop extra Link Frame Apart v SP Bytes Floor Regs BackV)
     as (BX & PagesV & Extra & Save & Addr).
   remember (Abi.generic_result (SelectImportLane.binding_of caller dest)) as pair eqn:Pair. destruct pair as [need cells].
-  destruct Window as (res & done & retok & exc & finish & last & Res & Kind & Bound & Address & BodyAt & TailAt & Interior & Rest & Exit).
-  rewrite Address in Addr.
+  destruct Window as (res & done & retok & exc & finish & last & Res & Kind & Address & BodyAt & TailAt & Interior & Rest & Exit).
+  rewrite <- Addr in Address.
   pose proof (exit_adapter a c ge lo l (result:=result) (fn_ret f) res done resume v before last drop extra
-    Kind Res Space BackV BX Clear Amount Floor ltac:(lia) PagesV Extra Save Bound Addr) as Run.
+    Kind Res Space BackV BX Clear Amount Floor ltac:(lia) PagesV Extra Save Address) as Run.
   set (lines := tl (generic_entry_call res drop done) ++ extra_pops extra ++ [ins "pop" "q" [reg "rbx"];ins0 "ret" []]) in *.
   assert (Nonempty : lines <> []) by (unfold lines; intro E; apply app_eq_nil in E as [_ E]; destruct extra; discriminate).
   replace (cut resume) with (match lines with [] => cut resume | _ => false end)

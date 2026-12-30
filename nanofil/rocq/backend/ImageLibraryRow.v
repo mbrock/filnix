@@ -165,7 +165,7 @@ Proof.
     LocalCall Honest Machine Inv State Neg Skip Member Older Plan Ctx Linked Depth Room Given Target Len Here _ _ _).
   { intros; apply Quiet; lia. }
   { now rewrite Len. }
-  intros ls child K ro arrays links _ Reach History Bound Address NZ Sep State' Saved SP Base Range Aligned Map Bytes Live Homes Active Packet Heap' New Slots Scan Lock Child Parents Connected Frames All.
+  intros ls child K ro arrays links _ Reach History Address NZ Sep State' Saved SP Base Range Aligned Map Bytes Live Homes Active Packet Heap' New Slots Scan Lock Child Parents Connected Frames All.
   refine (thunk_segment_by w md os a ge (only files i name) c mode
     (mkLConfig (mkLFrame (fn x) st [] None (Exec (b_label b) (call::rest) (b_jump b))) cs m fuel)
     (mkCallSite (b_label b) res name args rest (b_jump b)) sig dst entry exit
@@ -174,7 +174,7 @@ Proof.
     Reach History _ Live Homes ltac:(split; [intros i0 SavedRow; exact (False_rect _ (SelectProjection.no_saved _ (proj1 Bank) i0 SavedRow))|];
       split; [intro Has; exfalso; exact (Has Objects)|discriminate])
     eq_refl Route Sig Object NoGetter Setup Fast Out End _ _ _
-    Bound Address Plan Ctx Linked NZ Home eq_refl State' Saved (eq_trans SP Base) _ Aligned Room _ _ eq_refl Active _ Packet Heap' New Scan Lock Child Parents Connected Frames All).
+    Address Plan Ctx Linked NZ Home eq_refl State' Saved (eq_trans SP Base) _ Aligned Room _ _ eq_refl Active _ Packet Heap' New Scan Lock Child Parents Connected Frames All).
   - intros b' R. change (only files i name name = Some b') in R. unfold only in R. rewrite term_eqb_refl in R.
     destruct (Lookup name b' R) as (Ext & Find & Global & _ & NotFree & Named & Reporter & CheckKey & Dispatch).
     fold w in Dispatch. rewrite Object in Dispatch. destruct Dispatch as (Found & Fixed & Sym & Key).

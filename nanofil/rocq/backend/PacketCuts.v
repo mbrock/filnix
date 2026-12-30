@@ -48,7 +48,7 @@ Proof.
       assert (Next : execute_n (S n) (h::hs) = (src,t0,v)).
       { cbn [execute_n tl hd]. rewrite Hist,At. cbn [hd]. unfold step. now rewrite Local,Halted,Hit. }
       destruct Place as [-> ->]. destruct Shape as (-> & ks & m0 & f & _ & _ & -> & _ & (si & C & th & Ask) & _).
-      pose proof (proj1 layout _ _ _ Hit) as Addr. apply resolve in Addr as [_ Addr]. change (k = x) in Addr. subst x.
+      pose proof (proj1 layout _ _ _ Hit) as Addr. apply Amd64File.located in Addr as [_ Addr]. change (k = x) in Addr. subst x.
       split; [vm_compute; reflexivity|]. exists RetVoid,(post m0). rewrite (replay_state _ _ _ _ _ Next).
       exact (leaf_result ks (h::hs) m0 si C th D Ask).
     + destruct More as (-> & -> & -> & ->). destruct Shape as (_ & -> & -> & ->).

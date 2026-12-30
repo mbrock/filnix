@@ -46,9 +46,9 @@ Theorem arrive w md os {rt} (a : addresses rt (output_lines os)) ge c s u f st l
   (forall p r, Abi.lower_function sy g = Some p -> allocated_context sy g p = Some r -> pop + depth r + 32 <= limit outer) ->
   (forall e, packet_at g ys (SelectWire.direct_args md g) e -> loaded (lo_place lo g) (bindings g ys) (init e)) ->
   Abi.adapter_return (fn_ret g) = Some res -> ar_return res = Plan.Registers ->
-  (resume < List.length code)%nat -> placed_at code resume body ->
+  line_at a (address_of a resume) = Some resume -> placed_at code resume body ->
   (forall i, (resume <= i < resume + List.length body)%nat -> cuts os md i = false) ->
-  (last < List.length code)%nat -> placed_at code last tail ->
+  line_at a (address_of a last) = Some last -> placed_at code last tail ->
   (forall i, (last <= i < last + List.length tail)%nat -> cuts os md i = false) ->
   channel_exit md os lf cs (last + List.length tail)%nat ->
   lstep ge lo l next /\ backed c entry /\ SelectRetained.resident w md c next entry /\
@@ -97,10 +97,10 @@ Proof.
     { destruct Receipt as [Given _]. clear -Given. induction Given; constructor; cbn in *; intuition. }
     exists res,(name ++ ".done")%string,(local_label (rc_cx rc) block (decimal idx) "retok"),
       (special_label (rc_cx rc) "exc"),(local_label (rc_cx rc) block (decimal idx) "done"),last.
-    split; [exact Return|]. split; [exact Reg|]. split; [exact Ret|]. split; [exact Bound|].
-    split; [apply saved_address; exact Bound|]. split; [exact Last|]. split.
+    split; [exact Return|]. split; [exact Reg|]. split; [exact Ret|].
+    split; [unfold entry; rewrite saved_address by exact (proj1 (located _ _ a _ _ Bound)); exact Bound|]. split.
     - rewrite Image,Pos,read_write_at_apart by (cbn; lia). replace (stack t-8+pop+16) with (stack t+pop+8) by ring.
-      rewrite Addr,wrap_small; [reflexivity|now apply address_word].
+      rewrite Addr,wrap_small; [exact Last|apply address_word; exact (proj1 (located _ _ a _ _ Last))].
     - exact (conj Here (conj There (conj Inside (conj Free Exit)))). }
   assert (Private : private_change outer u entry).
   { intros x Away. unfold stack_slack in Away. split; [|now rewrite <- Map]. rewrite Image.

@@ -121,10 +121,11 @@ Proof.
     as (entry_pc & send & Label & [Prefix Clear] & Send & [Transfer Quiet] & Last & Finish).
   refine (transmit_segment_by w md os a ge c mode Local parent u pc f st locals label lead tail j cs m fuel pl rc (General d) name (SelectOutsideForm.target name sig) args xs raw entry_pc
     Stay Honest Machine Inv State Neg Skip Member Suffix Plan Ctx Framed Depth Room Mixed Label Len Here Inside (proj1 Window) _).
-  intros ls entry K ro arrays links Route Reach Replay SizePC Address NZ Sep Frame Saved SP Base Range Aligned Map Bytes Live Homes Active Packet Old New Slots Scan Lock Child Parents Linked Frames All.
+  intros ls entry K ro arrays links Route Reach Replay Address NZ Sep Frame Saved SP Base Range Aligned Map Bytes Live Homes Active Packet Old New Slots Scan Lock Child Parents Linked Frames All.
   fold outgoing in SP. fold base in Range.
   pose proof (save_resume md os a (proj1 Program) outgoing f st locals label tail j cs pl rc entry (General d) resume Member Plan Ctx (proj1 SavedLocal) Home
-    Resume Window Next Address ltac:(unfold stack_slack; lia) (eq_trans SP Base)) as Continue.
+    Resume Window Next Address
+    ltac:(unfold stack_slack; lia) (eq_trans SP Base)) as Continue.
   destruct (chain_bounds _ _ _ _ _ _ Child) as (High & Limit & Thread).
   pose proof (limit_apart _ _ _ _ _ _ _ Ready (chain_nil md base base)) as Apart.
   assert (Low : 0 <= limit base - stack_slack).
@@ -194,6 +195,6 @@ Proof.
       * left. exists d,mid,outgoing,alloc,resume. split; [reflexivity|]. split; [reflexivity|]. split; [exact Ret|]. split; [exact Continue|].
         split; [exact SP|]. split; [exact Mid|]. split; [exact Out|]. split; [exact Alloc|]. split; [exact Total|].
         split; [exact Saves|]. split; [exact Protected|]. split; [exact RBX|].
-        intros t' last Addr Fits End ClearEnd. exact (Finish mid t' _ last PC Addr Fits (conj End ClearEnd)).
+        intros t' last Addr End ClearEnd. exact (Finish mid t' _ last PC Addr (conj End ClearEnd)).
 Qed.
 End CallerMode.

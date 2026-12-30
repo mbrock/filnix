@@ -44,7 +44,7 @@ Proof.
   assert (Steps : fragment result a c ge lo post (getter_lines n) dst l v).
   { eapply local_pair; [exact Symbol|exact Small|].
     eapply return_inside with (entry:=v) (resume:=S pc) (next:=l);
-      [exact Bound|exact Word| |reflexivity|fold s; lia|apply rt_refl|now repeat split].
+      [change (line_at a (caller_pc v) = Some (S pc)); rewrite Word; exact (Amd64File.returns_to _ _ a _ _ _ Here Bound)| |reflexivity|fold s; lia|apply rt_refl|now repeat split].
     change (accessible S64 (stack v) v = true). rewrite SP. exact Map. }
   assert (Stay : stays_on mode (getter_lines n)) by (apply ImageLibraryLines.plain; reflexivity).
   refine (SelectInv.placed_local mode c ge lo cut rep _ (dst+3)%nat l _ (getter_lines n) dst l v

@@ -19,8 +19,8 @@ Lemma nested_pc w md os rt (a : addresses rt (output_lines os)) c s f cs :
   returns_to w md os a c s f cs -> cs <> [] -> exists pc, line_at a (caller_pc s) = Some pc.
 Proof.
   intros Cont Nonempty.
-  destruct (nested_address w md os a c s f cs Cont Nonempty) as (inner & pc & _ & _ & Range & Address).
-  exists pc. apply resolve. now split.
+  destruct (nested_address w md os a c s f cs Cont Nonempty) as (inner & pc & _ & _ & Address).
+  now exists pc.
 Qed.
 
 Definition body_ok f pl rc :=

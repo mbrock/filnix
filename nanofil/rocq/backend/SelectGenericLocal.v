@@ -163,7 +163,8 @@ Proof.
     destruct (arrive w md os a ge c s u f st locals b rest j cs m fuel pl rc d q n base args xs g first bs (init ys) target last
       resume v need h ys words t res (".L" ++ name_text n ++ "..generic")%string block idx Valid Honest Plain Reads Env Ready Path
       Back Roots State Neg Member Suffix Plan Ctx Framed Depth Objects Cells Home Prep Q Checked Sent Found Blocks Fixed Paid Enough Ret Conv
-      Count Receipt Len Stores ltac:(intros p z P0 A; specialize (Reserve Enough p z P0 A); fold outer pop; lia) (Load Enough ys) Return Protocol Index At Inside Last
+      Count Receipt Len Stores ltac:(intros p z P0 A; specialize (Reserve Enough p z P0 A); fold outer pop; lia) (Load Enough ys) Return Protocol Index At Inside
+      (Amd64File.returns_to _ _ a _ _ _ Line Last)
       There ltac:(intros i I; apply Free; fold tail in I; unfold last; split; [lia|exact (proj2 I)]) Exit) as (Step & Back' & Live & Incoming & Args & Room & Bot & Top).
     eexists. split; [exact (rt_step _ _ _ _ Step)|].
     exact (End Enough ys t (address_of a resume) Count Step Back' Live Incoming Args Room Bot Top).

@@ -71,7 +71,10 @@ Proof. intro Rest. split; [unfold inside; lia|exact Rest]. Qed.
 
 Lemma resume n v : word_at v (stack v) = address_of a 23 ->
   path n 23 (set_reg S64 RSP (stack v + 8) v) -> path (S n) 50 v.
-Proof. intros Word Rest. split; [unfold inside; lia|now split]. Qed.
+Proof.
+  intros Word Rest. split; [unfold inside; lia|]. split; [|exact Rest].
+  rewrite Word. eapply (Amd64File.returns_to _ _ a 22); [reflexivity|vm_compute; lia].
+Qed.
 
 Lemma after_call n v : honest model rt -> word_at v (stack v) = address_of a 23 ->
   path n 23 (set_reg S64 RSP (stack v + 8) (set_reg S64 RDX 4096 (set_reg S64 RAX 4096 v))) ->
@@ -145,7 +148,7 @@ Proof.
         | Some out => output_lines out | None => [] end). now rewrite Build. }
     clear Eq. subst listing.
     pose proof (SelectGetterExample.getter_only a inside 33 50 request 32 pc v eq_refl eq_refl eq_refl
-      ltac:(vm_compute; lia) (start_path a H) Outside Reach) as Bound.
+      (start_path a H) Outside Reach) as Bound.
     unfold inside in Bound. do 51 (destruct pc as [|pc]; [injection Here as E; subst l;
       destruct Actual as [[Local Form]|[arg [Decode _]]]; try discriminate|]). all: try lia.
 Qed.

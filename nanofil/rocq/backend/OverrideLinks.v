@@ -124,7 +124,7 @@ Proof.
       split; [exact Start|]. split; [exact Honest|]. split; [exact Sites|].
       assert (Hit : line_at caller (address_of caller (S p)) = Some (S p)).
       { change (SelectCrossEdge.code (pair source_id)) with code in Jump.
-        apply resolve. split; [apply nth_error_Some; rewrite Jump; discriminate|reflexivity]. }
+        apply (Amd64File.returns_to _ _ caller _ _ _ Here). apply nth_error_Some. rewrite Jump. discriminate. }
       split.
       * split; [exact (local_line source_id _ _ Hit)|]. intros j Other. exact (disjoint source_id j Other _ _ Hit).
       * apply term_eqb_eq in Name. rewrite Name. exists 28%nat. split; [discriminate|]. split; [reflexivity|].

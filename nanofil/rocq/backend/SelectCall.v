@@ -62,20 +62,19 @@ Proof.
     right. exists (Named name). split; [exact Label|]. unfold push_address in Done. now rewrite SP in Done.
 Qed.
 
-Lemma return_inside {result : FileCall.exit_contract} pc resume entry u l next : (resume < List.length code)%nat ->
-  caller_pc u = address_of a resume -> accessible S64 (stack u) u = true ->
+Lemma return_inside {result : FileCall.exit_contract} pc resume entry u l next :
+  line_at a (caller_pc u) = Some resume -> accessible S64 (stack u) u = true ->
   stack u = stack entry -> limit s - stack_slack <= stack entry <= stack s ->
   lreachable ge lo l next -> post (Some (Resume resume)) next (set_reg S64 RSP (stack entry + 8) u) ->
   fragment result a c ge lo post [ins0 "ret" []] pc l u.
 Proof.
-  intros InFile Word Readable SP Range Reach Done. split.
+  intros Resolve Readable SP Range Reach Done. split.
   - exists (Basic Return). split; [reflexivity|]. intros p n r Touch.
     rewrite file_attempted_basic in Touch.
     change (Some (wrap S64 (stack u + 0),8,Read) = Some (p,n,r)) in Touch.
     rewrite Z.add_0_r, wrap_small in Touch by apply get_reg_range.
     injection Touch as <- <- <-. left. left. fold s. split; [lia|]. split; [lia|discriminate].
   - intro h. rewrite pop_address by exact Readable.
-    assert (Resolve : line_at a (caller_pc u) = Some resume) by (apply (resolve _ _ a); auto).
     rewrite Resolve, SP. exists next. split; [exact Reach|]. right. exists (Resume resume). now split.
 Qed.
 End Transfer.
@@ -567,7 +566,7 @@ Qed.
 Lemma numeric_exit {result : FileCall.exit_contract} {rt code} (a : addresses rt code) c ge lo post pc resume l rc u :
   let s := call_machine c in
   frame rc s u -> exit_area rc s u ->
-  (resume < List.length code)%nat -> caller_pc s = address_of a resume ->
+  line_at a (caller_pc s) = Some resume ->
   (forall v, mapped v = mapped u ->
     (forall p, p < tls s + 16 \/ tls s + 24 <= p -> bytes v p = bytes u p) ->
     get_reg S64 RAX v = 0 -> get_reg S64 RDX v = get_reg S64 RDX u ->
@@ -577,7 +576,7 @@ Lemma numeric_exit {result : FileCall.exit_contract} {rt code} (a : addresses rt
     exists next, lreachable ge lo l next /\ post (Some (Resume resume)) next v) ->
   fragment result a c ge lo post (rframe_pop rc ++ rsuccess rc Plan.Registers) pc l u.
 Proof.
-  intros s Frame Area Bound Address End. apply unwind; [exact Area|exact Frame|].
+  intros s Frame Area Address End. apply unwind; [exact Area|exact Frame|].
   intros j t Map Bytes Top Base Link RA Saved Word Clear D C X Regs.
   pose proof (exit_limit _ _ _ Area) as Limit. pose proof (exit_nonneg _ _ _ Area). unfold at_slot in Limit.
   set (v := set_reg S64 RSP (stack s) (set_reg S64 RBP (get_reg S64 RBP s) t)).
@@ -598,8 +597,8 @@ Proof.
     + exact Top.
     + intros r CS. specialize (Regs r CS). destruct r; exact Regs.
     + eapply return_inside with (entry:=s) (next:=next) (resume:=resume);
-        [exact Bound| | |exact SP|fold s; unfold stack_slack; lia|exact Return|exact Done].
-      * unfold caller_pc at 1. rewrite SP, <- Address. exact Word.
+        [ | |exact SP|fold s; unfold stack_slack; lia|exact Return|exact Done].
+      * unfold caller_pc. rewrite SP. change (line_at a (read_at S64 (bytes t) (stack (call_machine c))) = Some resume). now rewrite Word.
       * rewrite SP. exact RA.
 Qed.
 
@@ -612,7 +611,7 @@ Theorem return_scalar {result : FileCall.exit_contract} {rt code} (a : addresses
   let l := mkLConfig (mkLFrame f st locals None (Exec b [] (JRet src))) ((lf,pd)::cs) m fuel in
   lreachable ge lo first l ->
   frame rc s u -> exit_area rc s u -> input_word half rc s u (view pm st) src x ->
-  (resume < List.length code)%nat -> caller_pc s = address_of a resume ->
+  line_at a (caller_pc s) = Some resume ->
   (forall v, (forall p, p < tls s + 16 \/ tls s + 24 <= p -> bytes v p = bytes u p) /\
     mapped v = mapped u /\ get_reg S64 RAX v = 0 /\
     value_x ge (view pm st) k src = Some (WInt (get_reg S64 RDX v)) /\
@@ -623,7 +622,7 @@ Theorem return_scalar {result : FileCall.exit_contract} {rt code} (a : addresses
   fragment result a c ge lo post
     (rejump_lines rc b None (EJumpPlain (PReturnValue (RClass k) src Plan.Registers))) pc first u.
 Proof.
-  intros s k pm l Skip (BP & SP & TP & Regs & Words) Area Input Bound Address Finish.
+  intros s k pm l Skip (BP & SP & TP & Regs & Words) Area Input Address Finish.
   assert (Lines : rejump_lines rc b None (EJumpPlain (PReturnValue (RClass k) src Plan.Registers)) =
     rload rc src k "d" ++ rframe_pop rc ++ rsuccess rc Plan.Registers).
   { unfold k. destruct half; reflexivity. }
@@ -631,7 +630,7 @@ Proof.
     as (op & suf & args & Load & Safe & Step).
   rewrite Lines. fold k in Load. rewrite Load. split; [exact Safe|]. intro h. rewrite Step.
   exists l. split; [exact Skip|]. left. split; [reflexivity|].
-  eapply numeric_exit; [| |exact Bound|exact Address|].
+  eapply numeric_exit; [| |exact Address|].
   - split; [exact BP|]. split; [exact SP|]. split; [exact TP|]. split; [|exact Words].
     intros r CS Miss. specialize (Regs r CS Miss). destruct r; exact Regs.
   - destruct Area. constructor; assumption.
@@ -653,7 +652,7 @@ Theorem return_register {result : FileCall.exit_contract} md outer {rt code} (a 
   suspended md (call_machine outer) cs parent before rest caller s s -> body pm caller parent (lf_store lf) before ->
   (stack (call_machine outer) + 8 <= tls s \/ tls s + 24 <= stack s) ->
   fn_ret f = RClass (if source then W else L) -> input_word source rc s u (view (lo_place lo f) st) src x ->
-  (resume < List.length code)%nat -> caller_pc s = address_of a resume ->
+  line_at a (caller_pc s) = Some resume ->
   0 <= packet_bytes c -> stack s + 8 + packet_bytes c = get_reg S64 RBP s - depth caller ->
   Abi.lower_function sy (lf_fn lf) = Some pl -> allocated_context sy (lf_fn lf) pl = Some caller ->
   invalidate_locals locals m = Some m' -> nm_find d (rc_reg caller) = Some r -> pm_home pm d = HReg r ->
@@ -668,9 +667,9 @@ Theorem return_register {result : FileCall.exit_contract} md outer {rt code} (a 
     (rejump_lines rc b None (EJumpPlain (PReturnValue (RClass (if source then W else L)) src Plan.Registers))) pc
     first u.
 Proof.
-  intros sy lo s pm half k pd Skip Chain Frame Area Suspended State Apart Ret Input Bound Address Pos Stack Plan Ctx Free Dest Home
+  intros sy lo s pm half k pd Skip Chain Frame Area Suspended State Apart Ret Input Address Pos Stack Plan Ctx Free Dest Home
     Member Unique Saved.
-  eapply return_scalar with (half:=source); [exact Skip|exact Frame|exact Area|exact Input|exact Bound|exact Address|].
+  eapply return_scalar with (half:=source); [exact Skip|exact Frame|exact Area|exact Input|exact Address|].
   intros v (Bytes & Map & Clear & Value & SP & BP & Top & Regs).
   fold s in Bytes.
   pose proof (released_body md (call_machine outer) lf cs s v parent rest pl caller before (packet_bytes c) (fun _ => false)
@@ -700,7 +699,7 @@ Lemma return_empty {result : FileCall.exit_contract} md outer {rt code} (a : add
   chain md (call_machine outer) ((lf,pd)::cs) s u links -> frame rc s u -> exit_area rc s u ->
   suspended md (call_machine outer) cs parent before rest caller s s -> body pm caller parent (lf_store lf) before ->
   (stack (call_machine outer) + 8 <= tls s \/ tls s + 24 <= stack s) -> fn_ret f = RVoid ->
-  (resume < List.length code)%nat -> caller_pc s = address_of a resume ->
+  line_at a (caller_pc s) = Some resume ->
   0 <= packet_bytes c -> stack s + 8 + packet_bytes c = get_reg S64 RBP s - depth caller ->
   Abi.lower_function sy (lf_fn lf) = Some pl -> allocated_context sy (lf_fn lf) pl = Some caller ->
   fragment result a c ge lo (fun dst next v => dst = Some (Resume resume) /\
@@ -710,8 +709,8 @@ Lemma return_empty {result : FileCall.exit_contract} md outer {rt code} (a : add
     forall h, pending_result (active md parent next) caller None (released (packet_bytes c) h v))
     (rejump_lines rc b None (EJumpPlain (PReturnVoid Plan.Registers))) pc first u.
 Proof.
-  intros sy lo s pm pd l Skip Pop Chain Frame Area Suspended State Apart Ret Bound Address Pos Stack Plan Ctx.
-  eapply numeric_exit; [exact Frame|exact Area|exact Bound|exact Address|].
+  intros sy lo s pm pd l Skip Pop Chain Frame Area Suspended State Apart Ret Address Pos Stack Plan Ctx.
+  eapply numeric_exit; [exact Frame|exact Area|exact Address|].
   intros v Map Bytes Clear D C _ SP BP Top Regs.
   fold s in Bytes.
   set (st' := refresh (lf_store lf) v).

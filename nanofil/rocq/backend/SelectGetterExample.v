@@ -49,7 +49,7 @@ Fixpoint follows (fuel pc : nat) (v : machine) : Prop :=
   | O => False
   | S n => allowed pc /\
     if Nat.eqb pc outer then word_at v (stack v) = resume else
-    if Nat.eqb pc inner then word_at v (stack v) = address_of a 23 /\
+    if Nat.eqb pc inner then line_at a (word_at v (stack v)) = Some 23%nat /\
       follows n 23 (set_reg S64 RSP (stack v + 8) v) else
     match nth_error listing pc with
     | Some (Label _) => follows n (S pc) v
@@ -75,7 +75,10 @@ Proof. intro Rest. split; [unfold inside; lia|exact Rest]. Qed.
 
 Lemma resume_path n v : word_at v (stack v) = address_of a 23 ->
   path n 23 (set_reg S64 RSP (stack v + 8) v) -> path (S n) 169 v.
-Proof. intros R N. split; [apply in_getter; reflexivity|]. split; assumption. Qed.
+Proof.
+  intros R N. split; [apply in_getter; reflexivity|]. split; [|exact N].
+  rewrite R. eapply (Amd64File.returns_to _ _ a 22); [reflexivity|vm_compute; lia].
+Qed.
 
 Local Ltac advance :=
   eapply instruction; [unfold inside; lia|reflexivity|reflexivity|reflexivity|intro];
@@ -141,11 +144,10 @@ End Path.
 Lemma getter_only {rt listing} (a : addresses rt listing) allowed outer inner call fuel0 pc v :
   label_pc listing (call_label call) = Some 5%nat ->
   nth_error listing outer = Some (ins0 "ret" []) -> nth_error listing inner = Some (ins0 "ret" []) ->
-  (23 < List.length listing)%nat ->
   follows a allowed outer inner (word_at (call_machine call) (stack (call_machine call))) fuel0 5 (call_machine call) ->
   returns_outside a call -> amd64_reaches a call pc v -> allowed pc.
 Proof.
-  intros Entry Outer Inner Room Init Outside (hs & tick & Reach).
+  intros Entry Outer Inner Init Outside (hs & tick & Reach).
   unfold returns_outside in Outside.
   assert (Path : exists fuel, follows a allowed outer inner (word_at (call_machine call) (stack (call_machine call))) fuel pc v).
   { induction Reach as [pc Start|n pc u name _ [fuel IH] Here|n pc u op suf args t j _ [fuel IH] Here Go].
@@ -162,17 +164,16 @@ Proof.
         unfold word_at, stack in Step. rewrite Step, Outside in Go. discriminate.
       + destruct (Nat.eqb_spec pc inner).
         * subst pc. rewrite Inner in Here. injection Here as E F G. subst op suf args. destruct Step as [Word Rest].
-          assert (Return : line_at a (address_of a 23) = Some 23%nat) by (apply resolve; now split).
           cbn [file_step local_call helper_form extra_decode is_ret procedure_step] in Go.
           destruct (accessible S64 (get_reg S64 RSP u) u); [|discriminate].
-          unfold word_at, stack in Word. rewrite Word, Return in Go. injection Go as E F. subst j t. now exists fuel.
+          unfold word_at, stack in Word. rewrite Word in Go. injection Go as E F. subst j t. now exists fuel.
         * rewrite Here in Step. specialize (Step (hs n pc)). rewrite Go in Step. now exists fuel. }
   destruct Path as [[|fuel] Bound]; [contradiction|exact (proj1 Bound)].
 Qed.
 
 Lemma hit_only {rt} (a : addresses rt code) pc v : honest model rt -> returns_outside a c -> amd64_reaches a c pc v -> inside pc.
 Proof.
-  intro H. eapply (getter_only a inside 47 169 c 50); try reflexivity; [vm_compute; lia|now apply start_path].
+  intro H. eapply (getter_only a inside 47 169 c 50); try reflexivity. now apply start_path.
 Qed.
 
 Lemma only_object b r : object_region b (m_regions memory) = Some r -> b = global_id 64 /\ r = obj.

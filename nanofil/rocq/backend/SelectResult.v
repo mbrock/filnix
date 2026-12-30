@@ -245,7 +245,7 @@ Lemma numeric_pair {result : FileCall.exit_contract} {rt code} (a : addresses rt
     (post : option target -> lconfig -> machine -> Prop) :
   let s := call_machine c in
   lreachable ge lo first last -> frame rc s u -> exit_area rc s u -> pair_input rc s u src x lw ->
-  (resume < List.length code)%nat -> caller_pc s = address_of a resume ->
+  line_at a (caller_pc s) = Some resume ->
   (forall v, mapped v = mapped u ->
     (forall p, p < tls s + 16 \/ tls s + 24 <= p -> bytes v p = bytes u p) ->
     get_reg S64 RAX v = 0 -> get_reg S64 RDX v = wrap S64 x -> get_reg S64 RCX v = lw ->
@@ -254,13 +254,13 @@ Lemma numeric_pair {result : FileCall.exit_contract} {rt code} (a : addresses rt
     exists next, lreachable ge lo last next /\ post (Some (Resume resume)) next v) ->
   fragment result a c ge lo post (rejump_lines rc b None (EJumpPlain (PReturnValue (RClass P) src Registers))) pc first u.
 Proof.
-  intros s Skip Frame Area Input Bound Address Done.
+  intros s Skip Frame Area Input Address Done.
   destruct (pair_loads a c lo rc u first src x lw Area (proj1 Frame) Input)
     as [(op & suf & args & Load & Safe & Step) (op' & suf' & args' & Lower & Safe' & Step')].
   cbn [rejump_lines rpjump_lines rret_value]. rewrite Load,Lower.
   split; [exact Safe|]. intro h. rewrite Step. exists first. split; [apply rt_refl|]. left. split; [reflexivity|].
   split; [exact Safe'|]. intro h'. rewrite Step'. exists last. split; [exact Skip|]. left. split; [reflexivity|].
-  eapply numeric_exit; [| |exact Bound|exact Address|].
+  eapply numeric_exit; [| |exact Address|].
   - destruct Frame as (BP & SP & TP & Regs & Words).
     split; [exact BP|]. split; [exact SP|]. split; [exact TP|]. split; [|exact Words].
     intros r CS Miss. specialize (Regs r CS Miss). destruct r; exact Regs.

@@ -95,7 +95,7 @@ Theorem route {result : FileCall.exit_contract} {OutsideStep : OpenIR.effect} w 
   (forall h ys zs t, (List.length ps <= List.length args)%nat -> variadic_func f = false ->
     Abi.adapter_return (fn_ret f) = Some res -> ar_return res = Plan.Registers ->
     convert ps args xs = Some ys -> List.length ys = List.length ps -> SelectGenericRead.receipt R ps ys zs t ->
-    SelectGenericRead.installed (ready_bank c u need h) t pop -> (resume < List.length code)%nat -> placed_at code resume tail ->
+    SelectGenericRead.installed (ready_bank c u need h) t pop -> line_at a (address_of a resume) = Some resume -> placed_at code resume tail ->
     (forall j, (resume <= j < resume + List.length tail)%nat -> cut j = false) ->
     exists next, lreachable ge lo l next /\ after c next target
       (push_address t (address_of a resume))) ->
@@ -103,7 +103,7 @@ Theorem route {result : FileCall.exit_contract} {OutsideStep : OpenIR.effect} w 
 Proof.
   intros s ps code name impl pop lines resume tail cut Built Unique Ready Honest Pin Row Ok Find Object Zero Types Result
     Len Fit Space Back Packet TLS Size Base Range Floor Label Target Cut Map Addr Short Next.
-  destruct (position _ _ _ _ _ _ _ _ Built Unique Ok Find Object) as (index & At & Body & Inside).
+  destruct (position _ _ _ _ _ _ _ _ Built Unique Ok Find Object) as (_ & index & At & Body & Inside).
   fold name code in At. rewrite Label in At. injection At as <-.
   destruct (Nat.lt_ge_cases (List.length args) (List.length ps)) as [Few|Enough].
   { assert (Need : need = 8 * Z.of_nat (List.length ps)).
@@ -133,7 +133,10 @@ Proof.
     + subst need ws. refine (invoke w md a c ge lo l u pc name dst f args xs R n base tag entry target post
         Ready Honest Pin Row Zero Types (conj Enough Len) Pos Space Back Packet TLS Size Base (conj Room (proj2 Range)) Safe Fail
         Target Map Addr Bound _).
-      intros h ys zs t Conv Given Fetch Fits. destruct (Next h ys zs t Enough Fixed Return Reg Conv Given Fetch Fits Bound Exit
+      intros h ys zs t Conv Given Fetch Fits.
+      assert (Lookup : line_at a (address_of a resume) = Some resume).
+      { apply (placed_return a pc lines Prefix Bound). unfold lines,prologue. rewrite !app_assoc. do 3 eexists. reflexivity. }
+      destruct (Next h ys zs t Enough Fixed Return Reg Conv Given Fetch Fits Lookup Exit
         ltac:(unfold resume; intros; apply Inside; lia)) as (next & Reach & End).
       exists next. split; [exact Reach|now split].
 Qed.

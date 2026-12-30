@@ -142,7 +142,7 @@ Proof.
   3: { contradiction (Local x Outside). }
   { exact (False_rect _ (No j q Over)). }
   pose proof (@Amd64File.linked _ _ (addr A) s p Label) as Address.
-  pose proof (proj2 (@Amd64File.resolve _ _ (addr A) (address_of (addr A) p) p) (conj Bound eq_refl)) as Line.
+  destruct (Amd64File.covers _ _ (addr A) p Bound) as (dst & Line & _).
   unfold ImagePolicy.leaves,foreign,destination,file_decode,local_call,outside_call. cbn [helper_form ins0 sym plt].
   unfold A in Label,Address,Line. rewrite Label,Link,Address,Z.eqb_refl. unfold lookup. rewrite Line.
   destruct (Fin.eq_dec i i); [reflexivity|contradiction].

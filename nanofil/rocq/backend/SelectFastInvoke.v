@@ -100,10 +100,20 @@ Proof.
   { destruct Frame as (BP & SP & _). unfold entry. rewrite pushed_stack by (change (8 <= stack v); lia).
     change (wrap S64 (stack v - 8 + 8) = get_reg S64 RBP v - depth rc).
     replace (stack v - 8 + 8) with (stack v) by lia. rewrite wrap_small by apply get_reg_range. now rewrite Stack,Base,BP,SP. }
+  set (moves := fast_moves rc args td off).
+  set (at_call := (pc + List.length moves)%nat).
+  assert (Parts : lines = moves ++ [indirect_line]).
+  { unfold lines,moves,fast_moves. rewrite (fast_lines _ _ _ _ _ _ _ _ _ _ Given Fits Thread Aux),<- app_assoc. reflexivity. }
+  rewrite Parts in Here. destruct (SelectRoutes.placed_split _ _ _ _ Here) as [Setup Call]. fold at_call in Call.
+  assert (Lookup : line_at a (caller_pc entry) = Some resume).
+  { unfold entry. rewrite saved_address by exact Bound.
+    assert (End : resume = S at_call) by (unfold resume,at_call; rewrite Parts,length_app; cbn; lia).
+    rewrite End in Bound |- *. pose proof (Call 0%nat indirect_line eq_refl) as At. rewrite Nat.add_0_r in At.
+    exact (Amd64File.returns_to _ _ a _ _ _ At Bound). }
   destruct (pushed_call w md os a ge Valid Honest Plain Reads Env c s u f st locals b [] rest j cs m fuel pl rc d call args xs zs
     g first bs init target resume ls entry (Single.raw_call_defs _ _ _) Ready Path Back Roots State Neg eq_refl Member Suffix Plan
     Ctx Framed Depth Objects Cells Result Given Fits Ret Params Blocks Fixed Unique PaidTarget Reserve Load Resume Window Site Chain Count Saved Child Args
-    (saved_address a t resume Bound) SP (ex_intro _ t (conj eq_refl (conj Stack (conj Bytes Mapped)))) Lanes)
+    Lookup SP (ex_intro _ t (conj eq_refl (conj Stack (conj Bytes Mapped)))) Lanes)
     as (Back' & NextRoots & Incoming).
   set (post := fun dest l' t' => dest = Some (Named target) /\ l' = next /\ t' = entry).
   destruct (current_call w md os a c s f cs Cont) as (parent & Eq & Borrow).
@@ -112,13 +122,8 @@ Proof.
     args xs zs td off base target n dst next) as Run. cbn zeta in Run. rewrite <- Eq,<- Len in Run.
   specialize (Run Area Frame Given Fits Thread Extent Aux Off Word Small Label Link Map Addr Bound Range ltac:(lia) Push
     (rt_step _ _ _ _ Step) ltac:(repeat split)).
-  set (moves := fast_moves rc args td off).
-  set (at_call := (pc + List.length moves)%nat).
   assert (SizeMoves : at_call = S (S (pc + List.length zs))).
   { unfold at_call,moves,fast_moves. rewrite length_app,(proj1 (load_shapes _ _ _ _ _ _ _ _ bank [] Given Fits)). cbn. lia. }
-  assert (Parts : lines = moves ++ [indirect_line]).
-  { unfold lines,moves,fast_moves. rewrite (fast_lines _ _ _ _ _ _ _ _ _ _ Given Fits Thread Aux),<- app_assoc. reflexivity. }
-  rewrite Parts in Here. destruct (SelectRoutes.placed_split _ _ _ _ Here) as [Setup Call]. fold at_call in Call.
   assert (Stay : stays_on route moves).
   { apply ImageLibraryLines.plain. unfold moves,fast_moves. apply ImageLibraryLines.append. split; [|reflexivity].
     clear - rc args. generalize bank. generalize (Abi.fast_args args). induction l as [|[k src] ws IH]; intros [|r rs]; try reflexivity.

@@ -111,7 +111,7 @@ Proof.
     destruct Past as [d Prev]. destruct (IH d Prev) as [-> [-> Reach]].
     assert (Inside : (p <= 16)%nat).
     { refine (SelectGetterExample.getter_only target (fun k => (k <= 16)%nat) 16 20 c 12 p u
-        _ eq_refl eq_refl ltac:(vm_compute; lia) (SelectCrossLeaf.leaf_all _ Low) Outside Reach). now rewrite Name. }
+        _ eq_refl eq_refl (SelectCrossLeaf.leaf_all _ Low) Outside Reach). now rewrite Name. }
     assert (No : op <> "call").
     { assert (All : forallb (fun k => match nth_error listing k with
         | Some (Ins nm _ _) => negb (String.eqb nm "call") | _ => true end) (seq 0 17) = true) by reflexivity.

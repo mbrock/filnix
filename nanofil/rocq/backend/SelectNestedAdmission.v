@@ -61,7 +61,8 @@ Proof.
   { eapply prefix_unique; [exact Prefix|exact Linked|]. now rewrite <- (Forall2_length Saves),<- (Forall2_length All). }
   subst ls'.
   destruct (nested_address w md os a c v f callers Ret ltac:(discriminate))
-    as (child & resume & _ & _ & Range & PC).
+    as (child & resume & _ & _ & Lookup).
+  destruct (Amd64File.located _ _ a _ _ Lookup) as [Range PC]. symmetry in PC.
   exists resume,ls,K,ro,arrays. split; [exact Range|]. split; [exact (Forall2_length Saves)|].
   split.
   - intros x cap Slot. refine (projected_trace w md rt c l (lc_callers l) v v ls K ro arrays V Plain Reads Ready Honest Back Chain

@@ -60,7 +60,7 @@ Proof.
     + change (line_at caller x = Some p) in At. now rewrite At.
     + change (index b x = Some p) in At. rewrite At.
       destruct (line_at caller x) as [q|] eqn:E; [|reflexivity].
-      apply resolve in E as [_ <-]. apply find_some in At. rewrite in_seq,Z.eqb_eq in At.
+      apply Amd64File.located in E as [_ <-]. apply find_some in At. rewrite in_seq,Z.eqb_eq in At.
       change ((0 <= p < 0 + 191)%nat /\ 1000 + Z.of_nat p = 4096 + 256 * Z.of_nat q) in At. lia.
 Qed.
 

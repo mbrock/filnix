@@ -134,7 +134,7 @@ Proof.
         -- reflexivity.
         -- intros; lia.
         -- eapply return_inside with (entry:=z) (resume:=S pc) (next:=l);
-             [exact Bound|exact Word|exact Ret|reflexivity|rewrite (intact_sp _ _ _ _ Back); fold s; unfold stack_slack; lia|apply rt_refl|].
+             [unfold caller_pc; unfold word_at in Word; rewrite Word; exact (Amd64File.returns_to _ _ a _ _ _ Here Bound)|exact Ret|reflexivity|rewrite (intact_sp _ _ _ _ Back); fold s; unfold stack_slack; lia|apply rt_refl|].
            split; [reflexivity|]. split; [reflexivity|]. apply (Next t b cap K' ro' arr);
              [now rewrite Same|exact Restored| |exact Free| | |exact Grow| |].
            ++ rewrite Head',Head,Arg',Arg in Origin. destruct Origin as [Old|Old]; [left|now right].

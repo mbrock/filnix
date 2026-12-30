@@ -102,8 +102,8 @@ Proof.
       pose proof (proj1 (proj2 (body_frame _ _ _ _ _ Body))). unfold at_slot in *. lia.
     - rewrite (proj1 (proj2 (chain_bounds _ _ _ _ _ _ Child))), (proj1 (proj2 (chain_bounds _ _ _ _ _ _ Chain))). reflexivity. }
   right. split; [exact Neg|]. split; [exact Borrow|]. split.
-  - exists resume. apply (resolve _ _ a). unfold adapter_window in Window. destruct (Abi.generic_result _) in Window.
-    destruct Window as (_ & _ & res' & done & retok & exc & finish & last & _ & _ & _ & Bound & Addr & _). split; [exact Bound|now symmetry].
+  - exists resume. unfold adapter_window in Window. destruct (Abi.generic_result _) in Window.
+    destruct Window as (_ & _ & res' & done & retok & exc & finish & last & _ & _ & _ & Addr & _). exact Addr.
   - split; [eexists; split; [exact Child|exact Parents]|]. split; [exact Links|]. split.
     + exact (save_adapter w md os a c inner f st locals pt b rest j cs m fuel pl rc s u ls entry d resume
         Back eq_refl Borrow Apart State Link Framed NZ Plan Ctx Home Objects Window Fixed).

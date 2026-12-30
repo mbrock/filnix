@@ -191,14 +191,14 @@ Lemma export_void c inner fr lf pd cs m fuel links u K ro arrays rc pc resume :
   SelectRetained.waiting_all w md K m ro u ((lf,pd)::cs) links ->
   SelectMapLocal.return_map w K m outer s u ->
   SelectRuntime.lock_state w (bytes u) (tls outer) = SelectRuntime.released ->
-  frame rc s u -> exit_area rc s u -> (resume < List.length (output_lines os))%nat ->
-  caller_pc s = address_of a resume ->
+  frame rc s u -> exit_area rc s u ->
+  line_at a (caller_pc s) = Some resume ->
   fragment (FileCall.result (SelectRuntime.function_lower w)) a inner ge lo
     (fun dst next v => dst = Some (Resume resume) /\ next = l /\ returned_void c inner l links v)
     (rframe_pop rc ++ rsuccess rc Plan.Registers) pc l u.
 Proof.
-  intros s outer l Ready Back Chain Links Limit Apart Kept Waiting Slots Free Frame Area Bound Addr.
-  eapply numeric_exit; [exact Frame|exact Area|exact Bound|exact Addr|].
+  intros s outer l Ready Back Chain Links Limit Apart Kept Waiting Slots Free Frame Area Addr.
+  eapply numeric_exit; [exact Frame|exact Area|exact Addr|].
   intros v Map Bytes Clear _ _ _ SP BP Top Saved. fold s in Bytes.
   pose proof (proj2 (proj2 (chain_bounds _ _ _ _ _ _ Chain))) as TLS.
   assert (Private : private_change outer u v).
@@ -244,7 +244,7 @@ Theorem resume_void allow_locals c inner lf cs m fuel rc resume parent before re
     a hs ge lo (cuts os md) (rep os md (inv w md os a ge allow_locals)) c false next resume v.
 Proof.
   intros s pd l next [Valid [Plain [Reads Env]]] Ready Outside Start Path Replay Ret
-    (_ & Suffix & Window & Site & Point & Bound & Address & Room & Stack & pl & Plan & Ctx & _)
+    (_ & Suffix & Window & Site & Point & Address & Room & Stack & pl & Plan & Ctx & _)
     Suspended Framed NZ Back Old Control Chain Apart Saved Reserved
     ([_ [SP [BP [Regs Top]]]] & Map & Limit & Links & Same & Clear & K & ro & arrays & Heap & Waiting & Slots & Free).
   pose proof Old as [(p & q & P & Q & Body) _ _ _ _ _ _ _ _].
@@ -349,7 +349,7 @@ Proof.
   assert (Bound : (25 < List.length code)%nat) by (vm_compute; lia).
   eexists. eexists. split; [reflexivity|]. split; [reflexivity|]. split; [reflexivity|]. split.
   - change (line_at a (read_at S64 (write_at S64 (bytes before) 131432 (address_of a 25)) 131432) = Some 25%nat).
-    rewrite read_write_at_same,wrap_small by (apply address_word; exact Bound). apply resolve. auto.
+    rewrite read_write_at_same,wrap_small by (apply address_word; exact Bound). eapply (Amd64File.returns_to _ _ a 24); [reflexivity|exact Bound].
   - vm_compute. easy.
 Qed.
 

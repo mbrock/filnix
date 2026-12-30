@@ -19,6 +19,22 @@ Import ListNotations.
 Local Open Scope list_scope.
 Local Open Scope Z_scope.
 
+Lemma direct_resume {rt code} (a : addresses rt code) pc prefix rc private target :
+  let resume := SelectCall.continuation private (pc + List.length prefix)%nat in
+  placed_at code pc (prefix ++ direct_lines rc private [] target) ->
+  (resume < List.length code)%nat -> line_at a (address_of a resume) = Some resume.
+Proof.
+  intros resume Here Bound.
+  set (k := if private then 1%nat else 2%nat).
+  assert (At : nth_error code (pc + (List.length prefix + k)) = Some (ins0 "call" [sym target])).
+  { apply Here. rewrite nth_error_app2 by lia. rewrite Nat.add_comm, Nat.add_sub.
+    unfold k. destruct private; unfold direct_lines,rprivate_call,rfast_call;
+      cbn; unfold EmitInst.entry_call,slot_load,with_slot; destruct (slot (rc_cx rc) KThread); reflexivity. }
+  replace resume with (S (pc + (List.length prefix + k))) in Bound |- * by
+    (unfold resume,SelectCall.continuation,k; destruct private; lia).
+  exact (Amd64File.returns_to _ _ a _ _ _ At Bound).
+Qed.
+
 Definition wide_home pm rc n := temp_is_w rc n = false /\ call_home pm rc (SelectResult.Plain (Some n)).
 
 Definition local_home pm rc d := match d with
@@ -44,16 +60,14 @@ Lemma save_resume outgoing f st locals b rest j cs pl rc entry d resume :
   SelectLocalState.done_at lf -> local_home pm rc d ->
   resume_suffix md os resume -> channel_window md os lf cs rc (channels_of d) outgoing resume ->
   (forall m fuel, exists x, site os md x (mkLConfig lf cs m fuel) resume) ->
-  caller_pc entry = address_of a resume -> 0 <= outgoing <= stack_slack - 16 ->
+  line_at a (caller_pc entry) = Some resume -> 0 <= outgoing <= stack_slack - 16 ->
   stack entry + 8 + outgoing = get_reg S64 RBP entry - depth rc ->
   forall m fuel, saved_continuation md os a entry outgoing lf cs m fuel rc d resume.
 Proof.
   intros lf pm Member Plan Ctx Local Result Suffix Window Site Address Room SP.
   - intros m' fuel'. split; [exact Local|]. split; [exact Suffix|]. split; [exact Window|]. split; [apply Site|].
-    split; [intros; discriminate|]. split.
-    + destruct Window as [Here _]. unfold release in Here. destruct (outgoing >? 0),d as [[]|p n|x y]; specialize (Here 0%nat _ eq_refl); rewrite Nat.add_0_r in Here;
-        apply nth_error_Some; congruence.
-    + split; [exact Address|]. split; [exact Room|]. split; [exact SP|]. exists pl.
+    split; [intros; discriminate|].
+    split; [exact Address|]. split; [exact Room|]. split; [exact SP|]. exists pl.
       split; [exact Plan|]. split; [exact Ctx|].
       assert (Only : forall n k, In (n,k) (pm_temps pm) -> forall t, In (n,t) (pm_temps pm) -> t = k).
       { intros n k Class t Temp. unfold pm,lo,layout_of in Class,Temp. rewrite LocatedNeed.allocated_inventory in Class,Temp.
@@ -93,7 +107,7 @@ Lemma save_caller c inner f st locals pt b rest j cs m fuel pl rc s u ls entry d
   saved_locals md c lf cs -> local_home pm rc d ->
   resume_suffix md os resume -> channel_window md os lf cs rc (channels_of d) (packet_bytes inner) resume ->
   (forall m fuel, exists x, site os md x (mkLConfig lf cs m fuel) resume) ->
-  caller_pc entry = address_of a resume -> 0 <= packet_bytes inner <= stack_slack - 16 ->
+  line_at a (caller_pc entry) = Some resume -> 0 <= packet_bytes inner <= stack_slack - 16 ->
   stack entry + 8 + packet_bytes inner = get_reg S64 RBP entry - depth rc ->
   variadic_func (call_function inner) = false -> returns_to w md os a c entry (call_function inner) ((lf,pd)::cs).
 Proof.
@@ -132,7 +146,7 @@ Lemma push_snapshot c f st locals b rest j cs m fuel pl rc s u ls entry d resume
   saved_locals md c lf cs -> local_home pm rc d ->
   resume_suffix md os resume -> channel_window md os lf cs rc (channels_of d) (packet_bytes inner) resume ->
   (forall m fuel, exists x, site os md x (mkLConfig lf cs m fuel) resume) ->
-  caller_pc entry = address_of a resume -> 0 <= packet_bytes inner <= stack_slack - 16 ->
+  line_at a (caller_pc entry) = Some resume -> 0 <= packet_bytes inner <= stack_slack - 16 ->
   stack entry + 8 + packet_bytes inner = get_reg S64 RBP entry - depth rc ->
   variadic_func g = false ->
   (forall p r, Abi.lower_function sy g = Some p -> allocated_context sy g p = Some r -> SelectRuntime.local_target g r = true) ->
@@ -153,9 +167,7 @@ Proof.
     - pose proof (proj2 (proj1 (proj2 (proj2 Saved)))). pose proof (proj1 (proj2 (body_frame _ _ _ _ _ Body))). unfold at_slot in *. lia.
     - rewrite (proj1 (proj2 (chain_bounds _ _ _ _ _ _ Child))), (proj1 (proj2 (chain_bounds _ _ _ _ _ _ Chain))). reflexivity. }
   right. split; [exact Neg|]. split; [exact Borrow|]. split.
-  - exists resume. apply (resolve _ _ a). split; [|now symmetry].
-    destruct Window as [Here _]. unfold release in Here. destruct (packet_bytes inner >? 0),d as [[]|p n| ]; specialize (Here 0%nat _ eq_refl); rewrite Nat.add_0_r in Here;
-      apply nth_error_Some; congruence.
+  - now exists resume.
   - split; [eexists; split; [exact Child|exact Parents]|]. split; [exact Links|]. split.
     + exact (save_caller c inner f st locals pt b rest j cs m fuel pl rc s u ls entry d resume Back eq_refl Borrow
         Apart Ret State Saved Framed NZ Member Plan Ctx Local Result Resume Window Site Address Room SP Fixed).
@@ -177,9 +189,8 @@ Proof.
   destruct cs as [|[lf pd] cs].
   - intro Same. exists c. split; [exact Same|now left].
   - intro Cont. destruct (nested_address w md os a c s f _ Cont ltac:(discriminate))
-      as (parent & resume & Eq & Borrow & Bound & Addr).
-    exists parent. split; [exact Eq|]. right. split; [exact Borrow|]. exists resume. apply (resolve _ _ a).
-    split; [exact Bound|now symmetry].
+      as (parent & resume & Eq & Borrow & Addr).
+    exists parent. split; [exact Eq|]. right. split; [exact Borrow|]. now exists resume.
 Qed.
 
 Hypothesis Plain : plain_module md.
@@ -214,7 +225,7 @@ Lemma pushed_call c s u f st locals b lead rest j cs m fuel pl rc d call args xs
   (forall m fuel, exists x, site os md x (mkLConfig lf cs m fuel) resume) ->
   chain md outer cs s u ls -> Forall2 (SelectSuspended.caller md rt u) cs ls ->
   suspended md outer cs s u ls rc entry entry -> chain md outer callers entry entry (frame_link rc s::ls) ->
-  packet g xs entry -> caller_pc entry = address_of a resume -> wrap S64 (stack entry + 8) = get_reg S64 RBP entry - depth rc ->
+  packet g xs entry -> line_at a (caller_pc entry) = Some resume -> wrap S64 (stack entry + 8) = get_reg S64 RBP entry - depth rc ->
   (exists t, entry = push_address t (address_of a resume) /\ stack t = stack u /\ bytes t = bytes u /\ mapped t = mapped u) ->
   (forall r, In r bank -> get_reg S64 (snd r) entry = get_reg S64 (snd r) (SelectPacket.place bank zs u)) ->
   backed c entry /\ SelectRetained.resident w md c next entry /\
@@ -330,6 +341,7 @@ Proof.
   { destruct Window as [At _]. unfold release in At. destruct (pop >? 0),d as [[]|p n| ]; specialize (At 0%nat _ eq_refl); rewrite Nat.add_0_r in At;
       apply nth_error_Some; congruence. }
   pose proof (private_bounds md f pl rc s u Valid Member Plan Ctx Framed Area) as Bounds.
+  pose proof (direct_resume a pc (direct_setup rc private ws) rc private target Here Bound) as Lookup.
   destruct (current_call c s f cs Cont) as (parent & Eq & Borrow).
   destruct (chain_bounds _ _ _ _ _ _ Chain) as (High & SameLimit & SameThread).
   assert (LowStack : 0 <= limit outer - stack_slack /\
@@ -361,6 +373,7 @@ Proof.
   refine (segment_local route c ge lo (cuts os md) after _ resume l _ _ _ _ _
     Stay (rt_refl _ _ _) Here (eq_sym Len) Inside Outer).
   intros dest next entry where' Reach (-> & -> & Address & SP & Base & Map & Bytes & [Saved Child] & Pair) To.
+  assert (Landing : line_at a (caller_pc entry) = Some resume) by (rewrite Address; exact Lookup).
   change (label_pc (output_lines os) target = Some where') in To. rewrite Label in To. injection To as <-.
   rewrite Framed in Child. split; [exact Cut|].
   fold ws pop in SP,Bytes.
@@ -404,7 +417,7 @@ Proof.
   pose proof (proj1 (proj2 (chain_bounds _ _ _ _ _ _ Child))) as EntryLimit. fold outer in EntryLimit.
   refine (push_snapshot c f st locals b rest j cs m fuel pl rc s u ls entry d resume pt target g xs Ready Back Neg State
     (SelectRetained.metadata_at _ _ _ _ _ _ _ _ Heap) Change Same ltac:(fold outer; lia) ltac:(lia) Align' (or_introl Ret) Size _ _ _ Args
-    Chain Count Saved Child Framed NZ Member Suffix Plan Ctx Complete Result Resume _ Site Address _ _ Fixed Target).
+    Chain Count Saved Child Framed NZ Member Suffix Plan Ctx Complete Result Resume _ Site Landing _ _ Fixed Target).
   - right. intros i At. specialize (Slots i At). cbn [call_machine]. fold outer. lia.
   - intros i At. exact (proj1 (Slots i At)).
   - intros p r Lower Alloc. specialize (Reserve _ _ Lower Alloc). lia.

@@ -18,15 +18,15 @@ Lemma enter {OutsideStep : OpenIR.effect} {result : FileCall.exit_contract} {rt 
   let s := call_machine c in let run := run_by mode FileCall.owned result ge lo cut rep c in
   let resume := (pc+3)%nat in
   linked_word rt name 0 = Some body -> body_read rt code body 8 Read ->
-  accessible S64 body v = true -> read_at S64 (bytes v) body = address_of a target ->
+  accessible S64 body v = true -> line_at a (read_at S64 (bytes v) body) = Some target ->
   (forall u, line_at a (SelectRuntime.word_at u (get_reg S64 RSI u)) = Some target -> stays mode SelectFastCall.indirect_line u) ->
-  (target < List.length code)%nat -> (resume < List.length code)%nat ->
+  (resume < List.length code)%nat ->
   8 <= stack v <= stack s -> limit s - stack_slack <= stack v - 8 ->
   accessible S64 (stack v-8) v = true -> placed_at code pc (jump name) ->
   cut (S pc) = false -> cut (S (S pc)) = false ->
   run (cut target) l target (push_address (prepared v body) (address_of a resume)) -> run false l pc v.
 Proof.
-  intros s run resume Link Own Map Word LocalTarget Bound Next Range Low Push Here First Second Done.
+  intros s run resume Link Own Map Target LocalTarget Next Range Low Push Here First Second Done.
   unfold linked_word in Link. destruct (symbol_address _ _) as [p|] eqn:Addr; [|discriminate].
   destruct (_ && _)%bool eqn:Fit; [|discriminate]. rewrite Z.add_0_r in Link. injection Link as ->.
   rewrite !Bool.andb_true_iff,!Z.leb_le in Fit.
@@ -49,14 +49,12 @@ Proof.
   unfold resume in *. replace (pc+3)%nat with (S (S (S pc))) in * by lia.
   eapply routed_line; [exact Call| | |].
   - apply LocalTarget. unfold t,prepared. rewrite get_set_reg_same by reflexivity.
-    rewrite (wrap_small S64 body) by lia. change (line_at a (read_at S64 (bytes v) body) = Some target).
-    apply resolve. now split.
+    rewrite (wrap_small S64 body) by lia. exact Target.
   - eexists. split; [exact D|]. intros p z r [Load|[_ Write]].
     + injection Load as <- <- <-. rewrite At. right. left. left. now right.
     + change (Some (wrap S64 (stack v-8),8,Syntax.Write) = Some (p,z,r)) in Write.
       rewrite SP in Write. injection Write as <- <- <-. left. left. fold s. intuition lia.
   - intro h2. rewrite (extra_decoded a h2 _ _ _ t D). cbn [extra_step].
-    assert (Target : line_at a (read_at S64 (bytes v) body) = Some target) by (apply resolve; now split).
     rewrite At. change (accessible S64 body t) with (accessible S64 body v). change (bytes t) with (bytes v).
     rewrite Map,Target. unfold enter_local. change (get_reg S64 RSP t) with (stack v).
     apply Nat.ltb_lt in Next. rewrite Next,SP. change (accessible S64 (stack v-8) t) with (accessible S64 (stack v-8) v).

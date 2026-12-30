@@ -68,7 +68,7 @@ Proof.
   { pose proof (exit_limit _ _ _ Area) as Low. pose proof (exit_nonneg _ _ _ Area).
     destruct (chain_bounds _ _ _ _ _ _ Chain) as (_ & Lim & _). unfold at_slot in Low. unfold stack_slack. lia. }
   assert (Continue : exists inner resume skip, s = call_machine inner /\ borrowed c inner /\
-    (resume < List.length code)%nat /\ caller_pc s = address_of a resume /\ (skip = [] \/ exists n, skip = [n]) /\
+    line_at a (caller_pc s) = Some resume /\ (skip = [] \/ exists n, skip = [n]) /\
     forall v x cap lw, body_value ge (view (lo_place lo f) st) f j x cap -> SelectRuntime.home_lower w K m ro u lw cap ->
     (forall p, p < tls s + 16 \/ tls s + 24 <= p -> bytes v p = bytes u p) ->
     mapped v = mapped u -> get_reg S64 RAX v = 0 ->
@@ -81,8 +81,8 @@ Proof.
     - destruct Adapter as (inner & caller & d & resume & parent & before & ls & Eq & Borrow & Apart & Pending & (pl & Plan & Ctx) & Home & Window & Link &
         Framed & NZ & Back & Normal & Objects & Point & Old). subst pd.
       unfold adapter_window in Window. destruct (Abi.generic_result _) as [need cells] eqn:Pair in Window.
-      destruct Window as (_ & _ & res & done & retok & exc & finish & last & Res & _ & Kind & Bound & Address & Tail).
-      exists inner,resume,[]. refine (conj Eq (conj Borrow (conj Bound (conj Address (conj (or_introl eq_refl) _))))).
+      destruct Window as (_ & _ & res & done & retok & exc & finish & last & Res & _ & Kind & Address & Tail).
+      exists inner,resume,[]. refine (conj Eq (conj Borrow (conj Address (conj (or_introl eq_refl) _)))).
       intros v x cap lw. refine (finish_adapter w md os a ge route c s parent before u caller pl lf cs m after locals fuel f st b j d links ls K ro arrays resume v x cap lw
       (stack_bytes (SelectHomes.stack_words f)) false Pop Gone Rows History Bank
       Unique Program Ready Outside Origin Reach (replay_local _ _ _ _ _ _ _ Program Ready Replay Local) Map _ Waiting Origins Slots Free Chain Child Limit Apart Plan Ctx
@@ -92,16 +92,16 @@ Proof.
       + destruct Link as (Susp & Drop & _ & Gap & BX & Save). unfold saved_link. cbn [save_size]. rewrite Z.add_0_r.
         refine (conj Susp (conj _ (conj Gap (conj BX (conj Save I))))). lia.
     - destruct Thunk as (inner & caller & d & last & parent & before & ls & entry & mid & outgoing & alloc & drop & Eq & Borrow & Apart & Pending & TypeF & _ & Saved & Link & Window & Framed & NZ & Back & Normal & Objects & Old).
-      subst pd. specialize (Saved after fuel). pose proof Saved as (_ & _ & _ & _ & Point & Last & PC & _).
-      pose proof Window as (res & srcs & done & out & retok & exc & resume & retpc & exit & _ & _ & _ & _ & Bound & Address & _).
-      exists inner,resume,(pending_names d). refine (conj Eq (conj Borrow (conj Bound (conj Address (conj _ _))))).
+      subst pd. specialize (Saved after fuel). pose proof Saved as (_ & _ & _ & _ & Point & PC & _).
+      pose proof Window as (res & srcs & done & out & retok & exc & resume & retpc & exit & _ & _ & _ & _ & Address & _).
+      exists inner,resume,(pending_names d). refine (conj Eq (conj Borrow (conj Address (conj _ _)))).
       + destruct d; [now left|right; eexists; reflexivity].
       + intros v x cap lw Value Root Bytes Same Clear Data Shadow SP BP Top Regs.
         assert (NoLane : double_result (fn_ret f) = false) by
           (rewrite TypeF; destruct d as [[n|]|n]; cbn [SelectResult.result_type destination_type]; try destruct (temp_is_w caller n); reflexivity).
         unfold staged in Data,Shadow. rewrite NoLane in Data,Shadow.
         refine (thunk_back w md os a route c ge (rep os md (inv_at_by w md os a ge allow_locals route (pending_names d))) ret lf _ cs s u links parent before ls caller entry mid outgoing alloc drop d f v last x lw
-          Unique Ready Chain Link Window TypeF Last PC Apart Low ltac:(unfold backed; rewrite Same; exact Map) Bytes Clear Data Shadow SP BP Regs _ resume Address Bound).
+          Unique Ready Chain Link Window TypeF PC Apart Low ltac:(unfold backed; rewrite Same; exact Map) Bytes Clear Data Shadow SP BP Regs _ resume Address).
         intros y Agree Pages FrameBP Stack Registers Zero Words.
         assert (Size : forall sh, wrap S64 (result_half sh (clear_half (fn_ret f) sh) v) = result_half sh (clear_half (fn_ret f) sh) v).
         { intro sh. unfold result_half. destruct (clear_half (fn_ret f) sh); [reflexivity|apply wrap_small,get_reg_range]. }
@@ -119,8 +119,8 @@ Proof.
         Framed & NZ & Back & Normal & Objects & Point & Old). subst pd.
       set (pop := stack_bytes (Z.of_nat (List.length (Abi.fast_params (fn_params f)) - 2))) in *.
       unfold promoted_window in Window. destruct (Abi.generic_result _) as [need cells] eqn:Pair in Window.
-      destruct Window as (res & done & retok & exc & finish & last & Res & _ & Kind & Bound & Address & Tail).
-      exists inner,resume,[]. refine (conj Eq (conj Borrow (conj Bound (conj Address (conj (or_introl eq_refl) _))))).
+      destruct Window as (res & done & retok & exc & finish & last & Res & _ & Kind & Address & Tail).
+      exists inner,resume,[]. refine (conj Eq (conj Borrow (conj Address (conj (or_introl eq_refl) _)))).
       intros v x cap lw. refine (finish_adapter w md os a ge route c s parent before u caller pl lf cs m after locals fuel f st b j d links ls K ro arrays resume v x cap lw pop true
         Pop Gone Rows History Bank Unique Program Ready Outside Origin Reach (replay_local _ _ _ _ _ _ _ Program Ready Replay Local) Map _ Waiting Origins Slots Free Chain Child Limit Apart Plan Ctx
         Objects Home _ _ Framed NZ Back (conj Normal (conj (proj1 (proj1 Objects)) (conj Negative Point))) (Old after fuel) Low).
@@ -131,29 +131,29 @@ Proof.
         * lia.
         * replace (stack s+pop+16+8) with (stack s+pop+24) by lia. exact SaveBX.
         * replace (stack s+pop+8+8) with (stack s+pop+16) by lia. exact Save12. }
-  destruct Continue as (inner & resume & skip & -> & Borrow & Bound & Address & Kind & Done).
+  destruct Continue as (inner & resume & skip & -> & Borrow & Address & Kind & Done).
   assert (Null : SelectRuntime.home_lower w K m ro u 0 CNone) by (apply null_home; reflexivity).
   assert (Run : fragment result a inner ge lo
       (fun dst next v => dst = Some (Resume resume) /\ run skip c (cut resume) next resume v) lines pc l u).
   { unfold lines. destruct Input as [(-> & -> & TypeF)|[(src & x & lw & cap & -> & -> & TypeF & Pair & Value & Root)|
       [(src & x & -> & -> & TypeF & Word)|(half & src & x & -> & -> & TypeF & Word)]]].
-    - eapply numeric_exit; [exact Frame|exact Area|exact Bound|exact Address|].
+    - eapply numeric_exit; [exact Frame|exact Area|exact Address|].
       intros v Same Bytes Clear D C _ SP BP Top Regs. exists ret. split; [exact Skip|]. split; [reflexivity|].
       refine (Done v 0 CNone 0 _ Null Bytes Same Clear _ _ SP BP Top Regs); unfold body_value; rewrite TypeF; auto.
-    - refine (SelectResult.numeric_pair a inner ge lo pc resume rc b src u x lw l ret _ Skip Frame Area Pair Bound Address _).
+    - refine (SelectResult.numeric_pair a inner ge lo pc resume rc b src u x lw l ret _ Skip Frame Area Pair Address _).
       intros v Same Bytes Clear D C SP BP Top Regs. exists ret. split; [apply rt_refl|]. split; [reflexivity|].
       refine (Done v (wrap S64 x) cap lw _ Root Bytes Same Clear _ _ SP BP Top Regs); unfold body_value; rewrite TypeF; eassumption.
-    - refine (SelectLaneReturn.return_lane a inner ge lo pc resume f st locals b src l lf _ cs m fuel rc u x Amd64Xmm.DoubleLane _ Skip Frame Area Word Bound Address _).
+    - refine (SelectLaneReturn.return_lane a inner ge lo pc resume f st locals b src l lf _ cs m fuel rc u x Amd64Xmm.DoubleLane _ Skip Frame Area Word Address _).
       intros v Bytes Same Clear Value SP BP Top Regs. exists ret. split; [apply rt_refl|]. split; [reflexivity|].
       refine (Done v (wrap S64 (xmm_bits v XMM0)) CNone 0 _ Null Bytes Same Clear _ _ SP BP Top Regs);
         unfold body_value; rewrite TypeF; try reflexivity; try exact (conj Value eq_refl).
       change (get_reg S64 RDX (set_reg S64 RDX (wrap S64 (xmm_bits v XMM0)) v) = wrap S64 (xmm_bits v XMM0)).
       rewrite get_set_reg_same by easy. apply wrap_wrap.
-    - refine (return_scalar a inner ge lo pc resume f st locals b src l lf _ cs m fuel rc u x half _ Skip Frame Area Word Bound Address _).
+    - refine (return_scalar a inner ge lo pc resume f st locals b src l lf _ cs m fuel rc u x half _ Skip Frame Area Word Address _).
       intros v (Bytes & Same & Clear & Value & SP & BP & Top & Regs). exists ret. split; [apply rt_refl|]. split; [reflexivity|].
       refine (Done v (get_reg S64 RDX v) CNone 0 _ Null Bytes Same Clear _ _ SP BP Top Regs);
         unfold body_value; rewrite TypeF; destruct half; auto. }
-  pose proof (nested_fragment LocalExit md c inner _ _ _ a ge lo _ lines pc l u resume Chain Borrow ltac:(apply (resolve _ _ a); auto) Run) as Whole.
+  pose proof (nested_fragment LocalExit md c inner _ _ _ a ge lo _ lines pc l u resume Chain Borrow Address Run) as Whole.
   enough (run skip c false l pc u) by (destruct Kind as [->|(n & ->)]; [now left|right; now exists n]).
   destruct lines; [contradiction|]. refine (placed_local route c ge lo cut
     (rep os md (inv_at_by w md os a ge allow_locals route skip)) _ _ l _ _ _ _ _ Stay (rt_refl _ _ _) Here eq_refl Interior Whole).
