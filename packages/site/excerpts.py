@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""excerpts.py SITE SRC: fill the drawn code and concept links of the course.
+"""excerpts.py SITE SRC: fill drawn code and concept links in articles.
 
-A page under SITE/course asks for definitions and concepts by name, so that
+A page asks for definitions and concepts by name, so that
 what it shows is what the repository has:
 
 - <div data-rocq="PAGE" data-names="a b"></div> gets the declarations a and
@@ -13,6 +13,7 @@ what it shows is what the repository has:
 A name that is not there fails the build.
 """
 import html
+import itertools
 import os
 import posixpath
 import re
@@ -92,7 +93,8 @@ def concept(src, rel, cid, shown):
 
 def main(site, src):
     n = 0
-    for dirpath, _, files in os.walk(os.path.join(site, "course")):
+    roots = (os.path.join(site, name) for name in ("course", "certified-c"))
+    for dirpath, _, files in itertools.chain.from_iterable(map(os.walk, roots)):
         for f in files:
             if not f.endswith(".html"):
                 continue

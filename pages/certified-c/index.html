@@ -4,21 +4,28 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>What if I change one byte of a pointer? · Filnix</title>
-<meta name="description" content="Follow two C functions through nanofil’s certified compiler to the AMD64 instructions that check a pointer and read four bytes.">
+<meta name="description" content="Follow two C functions through nanofil’s certified compiler. See how the Rocq proof connects an AMD64 load to the capability that permits it.">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&amp;family=Public+Sans:ital,wght@0,100..900;1,100..900&amp;display=swap">
 <link rel="stylesheet" href="../style.css">
+<style>
+main.reading p { text-align: start; }
+.excerpt { margin: 1em 0; padding: .8em 1em; border: 1px solid var(--rule); border-radius: .55em; background: #fffefa; overflow-x: auto; }
+.excerpt .clause { margin: 0; }
+.excerpt .rq-proof { margin: .6em 0 0; }
+</style>
 </head>
 <body>
 <header class="library"></header>
 <div class="status"><div class="page-frame status-frame">
   <nav class="crumbs" aria-label="Breadcrumb"><a class="crumb" href="../explainers/">Explainers</a><span class="crumb-sep">›</span><span class="crumb current">Certified C</span></nav>
-  <span class="status-right"><a href="../nanofil/rocq/rocq-backend-Certified.html#copied_safe">Proof</a></span>
+  <span class="status-right"><a href="#proof">Proof</a></span>
 </div></div>
 <main class="page-frame reading">
 <h1>What if I change one byte of a pointer?</h1>
 <p>Suppose I have a pointer to the second integer in an array. I cast the address of the pointer to <code>unsigned char *</code> and flip one bit. Can I still use the pointer?</p>
 <p>We tried it twice. The first time we got the first integer in the array. The second time Fil-C stopped the program. Nanofil’s certified compiler accepted the whole program, including the part that failed.</p>
-<p>To see why, let’s move the pointer back one integer the usual way first. Well, almost the usual way.</p>
+<p>How can a compiler certify a program that asks to read outside its allocation? It can let us ask as long as the processor stops short of making the unauthorized read. We’ll follow one read from C down to AMD64, then see <a href="#proof">how we prove that guarantee</a>.</p>
+<p>Let’s move the pointer back one integer the usual way first. Well, almost the usual way.</p>
 <h2>Which side of the brackets gets the pointer?</h2>
 <pre data-draw="c">int last(int *end) {
     return (-1)[end];
@@ -81,7 +88,7 @@
     movq (%rax), %rax
     movq %rsi, %rcx</pre>
 <p>Does permission to read a pointer give us permission to follow it? Watch <code>%rax</code> in the first instruction. It starts out pointing at the slot and ends up holding whatever address we cooked up.</p>
-<p>It doesn’t. The compiler starts over with the four-byte check we saw in <code>last</code>. It compares the edited address with the bounds of the original array object, even if the new address happens to point into some other object.</p>
+<p>The check on the slot has done its job. The compiler starts over with the four-byte check we saw in <code>last</code>. It compares the edited address with the bounds of the original array object, even if the new address happens to point into some other object.</p>
 <h2>What happened on the four runs?</h2>
 <p>Here’s the rest of the program. Save the three C examples in order as <code>bits.c</code>. The arguments just select a call.</p>
 <pre data-draw="c">int main(int argc, char **argv) {
@@ -100,12 +107,49 @@ as bits.s -o bits.o
 <p>With three arguments we got a particularly nice diagnostic. The runtime printed three addresses. Here are their last four hex digits: the proposed address was <code>e254</code>, the lower was <code>e270</code> and the upper was <code>e280</code>.</p>
 <p>So the pointer started at <code>e274</code>. Flipping bit two would have taken us to <code>e270</code>, right on the first integer. Flipping bit five took us to <code>e254</code>, 28 bytes before the object. On another run the same bit flip can move the address forward instead.</p>
 <p>Also, count the bytes from <code>e270</code> to <code>e280</code>. We asked for eight and the runtime gave us sixteen. Fil-C checks the bounds of the allocation. You can’t use this check to enforce every C array bound, or to make this trick portable C.</p>
+<h2 id="proof">What would we have to prove about this instruction?</h2>
+<pre data-draw="amd64">    movl (%rax), %r10d</pre>
+<p>Stop the processor just before this line. We can <a href="../nanofil/rocq/rocq-backend-SelectLoadLine.html#load_decode">decode the instruction</a> and say exactly what it will try to do: read four bytes starting at the address in <code>%rax</code>. We don’t have to let it try and see whether it faults. In fact, the wrong four bytes might be mapped and perfectly readable.</p>
+<p>There’s no mention of a capability in that instruction. And if we look back a few lines and find a bounds check, how do we know the processor went through it? Perhaps a jump landed just after the check. Perhaps we checked the right register and then reused it for something else.</p>
+<p>Imagine running the same call on two machines. One executes AMD64. The other executes the IR, so it knows about pointers and permissions. Whenever the first machine tries to read or write memory, we have to show how the second can get to a state that justifies the access.</p>
+<h2>Where does the permission come from?</h2>
+<p>Suppose two calls to a function put a local variable at the same address. How could we tell the two objects apart? Here’s how we describe a pointer and an object’s identity in Rocq, the proof assistant we use.</p>
+<div class="dterm dterm-rocq" data-rocq="rocq-theories-core-Values" data-names="ptr oid"></div>
+<p>The pointer pairs an address with a capability. For an ordinary data pointer the capability names an object by its base address and a generation. If we free the object and allocate another at the same address, the new object gets a different generation. An old pointer still names the old object.</p>
+<p>The IR keeps a list of regions. Each records an object’s identity, where it ends and whether it’s still alive. In <code>flip</code> we changed the address in the pointer. We didn’t change which region to look up. The model can therefore ask whether the original object allows the read at the new address.</p>
+<p>There’s a subtle choice here. Suppose we could justify a read by finding <em>any</em> pointer in the program that permitted it. Then an unrelated pointer to the next object could excuse a read past the end of this one. Here’s what we require instead for an ordinary load.</p>
+<div class="dterm dterm-rocq" data-rocq="rocq-backend-SelectTerms" data-names="access_through"></div>
+<p>Read the last line first. We want permission from capability <code>c</code> for <code>n</code> bytes at address <code>p</code>. Where can we get <code>c</code>? We have to find a name <code>q</code> that the next IR instruction actually uses, look it up and find a pointer carrying that capability.</p>
+<p>We can now explain a slightly odd feature of this definition. The pointer can carry one address while we read at another. That’s exactly what we want in <code>last</code>, where we use the capability of <code>end</code> to read four bytes <em>before</em> it.</p>
+<h2>How do the two machines agree?</h2>
+<p>Try to find the instruction that saves the result of the check. The IR gives that result a name, <code>chk0</code>, and the very next instruction uses it. But there’s no move between the last branch and the load.</p>
+<p>We split the problem in two. First we prove that assigning registers and stack slots preserves the values the IR needs. Then we prove that the AMD64 instructions work with those locations. That gives us three ways to describe the same read.</p>
+<p>Take the call that returned 42. We passed a pointer just beyond the two integers. If the array starts at <code>0xe270</code>, that pointer holds <code>0xe278</code>. In the <strong>named IR</strong> we subtract four and give the result a name. Once we’ve checked it, we give the same pointer a second name.</p>
+<p>Do both names need space on the machine? We can answer this in a version of the IR where we say where each value lives. We call it the <strong>located IR</strong>. The argument needs a register for its address and a stack slot for its lower. But the <a href="../nanofil/rocq/rocq-backend-SelectLoadResult.html#ghost_rep">proof can remember</a> the result of the check without making the processor save another copy.</p>
+<p>On <strong>AMD64</strong>, just getting past the last branch tells us the check succeeded. But did we check the same thing? The IR looks up a region. The processor has only a number in <code>%rcx</code> and some bytes in a header. We have to show that these give the bounds of the very object the IR looked up.</p>
+<p>Even with the same bounds the machines do different arithmetic. If the object ends at <code>0xe280</code>, the IR asks whether <code>0xe274 + 4 ≤ 0xe280</code>. The processor asks whether <code>0xe274 ≤ 0xe280 − 4</code>. Moving the four across looks harmless until you remember that subtracting four from zero gives an enormous unsigned number. The <a href="../nanofil/rocq/rocq-backend-SelectScalar.html#retained_check">proof of the check</a> has to account for the branch that catches that case.</p>
+<h2>What does one piece of the proof look like?</h2>
+<p>Here’s the lemma we use once the check has succeeded. Read the lines above the bar as facts we have to supply, and the lines below as what we get in return. Look for two sizes: <code>n</code> is how much we checked, and <code>size_bytes z</code> is how much the instruction reads.</p>
+<div class="dterm dterm-rocq" data-rocq="rocq-backend-SelectScalar" data-names="payload_read"></div>
+<p>For our <code>movl</code> both sizes are four. Suppose the compiler had checked only three bytes. To use this lemma we’d have to prove that four is at most three. We couldn’t, even if every test happened to run with plenty of room left in the array.</p>
+<p>What do we get for our trouble? The three lines below the bar say that the pointer permits the read, that the machine can read those bytes and that both machines see the same bytes.</p>
+<p>Which pointer did we use to get permission? In this example we can use the argument to <code>last</code>. Open the proof and look for <code>exists q, raw, cap</code>. We fill in those three blanks with the name of the argument, its address and its capability. We use the pointer at <code>0xe278</code> to justify reading at <code>0xe274</code>.</p>
+<p>Farther down, look for <code>Bound</code>. We know the checked range fits in the object. We know the load starts at the same address and reads at most that many bytes. Rocq can now do the arithmetic for us. That’s what <code>by lia</code> does on that line.</p>
+<p>There’s one more wrinkle. The load writes <code>%r10d</code>. That destroys the address of <code>end</code> in <code>%r10</code>! If we’d insisted that every IR name always agree with its register, we’d be stuck. The <a href="../nanofil/rocq/rocq-backend-SelectTerms.html#access_matches">allocation proof</a> lets us recover what the next instruction uses. After the load, <code>last</code> needs the integer and has no further use for <code>end</code>.</p>
 <h2>Who checks the reads in the check?</h2>
-<p>Go back to <code>movq -16(%rcx), %rdx</code>. The header is outside the range that the C pointer lets us read. If the compiler had used the address we edited as the base of that instruction, the check itself could read somebody else’s memory.</p>
-<p>The <a href="../nanofil/rocq/rocq-backend-Gimso.html#memory_safe">safety theorem</a> asks about each memory access the modeled processor attempts, including the ones in the check. The proof accounts for the stack slot as part of the call frame and the header as metadata for a genuine lower. The integer read needs permission from a capability in a reachable IR state.</p>
-<p>Suppose we made a mistake and checked just three bytes. How would the proof catch it? First we <a href="../nanofil/rocq/rocq-backend-SelectLoadLine.html#load_decode">decode the instruction</a> to find out what the processor will try to do. Our <code>movl</code> attempts to read four bytes at <code>%rax</code>. We can tell that much even if the read would fail.</p>
-<p>Then we <a href="../nanofil/rocq/rocq-backend-SelectLoadSegment.html#load_segment_by">put the check and the load together</a>. We have to show that the address we checked is the one we use, and that the number of bytes we read is at most the number we checked. With our hypothetical mistake we’d have to prove that four is at most three.</p>
-<p>Rocq proves this once for a whole family of loads. When you pass <code>--certified</code>, nanofil checks that the final IR validates, that the proof covers the whole file and that the assembly labels are unique. If a check fails, you get no listing. If it succeeds, the <a href="../nanofil/rocq/rocq-backend-Certified.html#copied_safe">compiler theorem</a> applies to the same listing the ordinary optimized compiler produces.</p>
+<p>We still owe an explanation for two earlier reads. The processor fetched the lower from the call’s stack frame. Then <code>movq -16(%rcx), %rdx</code> read the header, which is deliberately outside the bytes the C pointer can read.</p>
+<p>Could we just allow any read sixteen bytes before a pointer? Then we could edit the pointer and trick the check itself into reading somebody else’s memory. For the <a href="../nanofil/rocq/rocq-backend-SelectScalar.html#header_owned">header read</a> we have to show that we started from a genuine lower and stayed within the header. For the stack slot we have to show that it fits in the space set aside for this call.</p>
+<p>Now we can read the definition of memory safety. Start at the bottom. Each access needs one of two justifications. The frame and header reads use <code>owns</code>. The read of the integer uses <code>capability_permits</code>.</p>
+<div class="dterm dterm-rocq" data-rocq="rocq-backend-Gimso" data-names="memory_safe"></div>
+<p>Look at the order of the questions. Pick any machine state we can reach. We have to recognize the instruction and show the machine can take a step. Then we have to exhibit a reachable IR state that justifies every access the instruction attempts. We can stop in the middle of a check, or a million trips around a loop. We never had to assume the program returns.</p>
+<h2>How does that cover a program nobody has seen before?</h2>
+<p>We prove how to handle a <a href="../nanofil/rocq/rocq-backend-SelectLoadSegment.html#load_segment_by">whole sequence of instructions</a> at a time. On the failure path we have to account for the call that reports the error. On success we justify the load and leave the registers and memory in a state the next piece of the proof can use. At a branch we have to do that for whichever way the processor goes.</p>
+<p>The result has a short statement. GIMSO stands for “Garbage In, Memory Safety Out.” The program here is IR. There’s no premise saying the C programmer used pointers correctly.</p>
+<div class="dterm dterm-rocq" data-rocq="rocq-backend-Gimso" data-names="GIMSO"></div>
+<p>Remember the worry that a jump might skip the check? We start at function entry and follow the steps the processor actually took. Each time it takes a step, we prove that the located IR can still account for the new machine state. Sometimes the IR can stay put while the processor takes several steps. You can see this <a href="../nanofil/rocq/rocq-backend-SelectFile.html#arrives_located">argument by induction</a> at work in the proof above, where it uses <code>arrives_located</code>.</p>
+<p>Now stop at the load. We find permission for it in the located IR with <code>line_state</code>. To get back to the names we started with, we use <code>allocation</code>. Near the end of the proof, <code>access_matches</code> tells us that looking up the argument by name gives us the same pointer we used to justify the read.</p>
+<p>What if we load a pointer instead of an integer, as we did in <code>flip</code>? Now the processor also reads shadow memory. The integer load lemma can’t justify that extra read. This is how we extend <code>covered</code>: we prove how to handle the extra instructions and teach the compiler to recognize when the proof applies.</p>
+<p>When you run <code>--certified</code>, nanofil checks that the final IR validates, that the proof covers the whole file and that the assembly labels are unique. It doesn’t run Rocq again for your program. If a check fails, you get no listing. Otherwise the <a href="../nanofil/rocq/rocq-backend-Certified.html#copied_safe">compiler theorem</a> connects those checks to the same listing the ordinary optimized compiler produces.</p>
 <p>The theorem assumes a properly prepared call, correct linking and a runtime that keeps its promises. It concerns the AMD64 listing in the model. It doesn’t verify our assembler or linker, or prove that the frontend understood the C. The numbers 17 and 42 came from running the program. The guarantee we wanted also applies to the two runs that never returned an integer.</p>
 </main>
 </body>
