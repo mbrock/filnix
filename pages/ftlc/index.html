@@ -27,8 +27,9 @@
   <div class="page-frame split">
     <div>
       <h1>Building with FTLC</h1>
-      <p>Fil-C makes ordinary C and C++ memory-safe, but it sits on top of LLVM, so compiling a real program takes seconds instead of tenths of a second. <a href="https://github.com/rysana-os/ftlc">FTLC</a> is the opposite kind of compiler: it compiles C and C++ in a blink with its own standard library and optimizer, and no runtime safety checks at all.</p>
-      <p>In Filnix we package plain FTLC as <code>pkgsFtlc</code> so you can build Nixpkgs software with it, and we have been building a memory-safe variant called checked FTLC (<code>pkgsFtlcChecked</code>) that puts Fil-C’s bounds checks and concurrent garbage collector directly inside FTLC. This page shows how to try both, how checked FTLC works without LLVM, what runs checked today, and what it costs.</p>
+      <p>When you change one line of C++, how long do you wait to see what it did? Fil-C uses LLVM to compile your program with memory checks. Even a small program can take seconds to build that way.</p>
+      <p><a href="https://github.com/rysana-os/ftlc">FTLC</a> has its own optimizer and code generator. It builds the C++ compressor <code>lzip</code> in 0.16 seconds on a machine where Fil-C takes 6.33 seconds. But plain FTLC lets a bad pointer write past the end of a buffer.</p>
+      <p>Can we catch that write without going through LLVM? In Filnix we’re trying just that. We call our experimental compiler checked FTLC.</p>
     </div>
     <figure class="hero-media">
       <video controls playsinline preload="none" width="1080" height="1080" poster="poster.jpg" src="pkgsFtlc.mp4" aria-label="How to try a package with FTLC, with 20 builds at actual speed, a GCC comparison and a failed build"></video>
@@ -56,7 +57,7 @@
     </svg>
     <div>
       <h3>Build and run a checked package</h3>
-      <p>This builds GNU Hello with checked FTLC and FUGC. You can substitute another attribute such as <code>mawk</code>, <code>sqlite</code>, <code>lua5_5_compat</code>, or <code>python3</code>, or download <a href="ring.awk" download>ring.awk</a> and run <code class="nowrap">mawk -f ring.awk</code> to draw the torus from the video.</p>
+      <p>This builds GNU Hello with checked FTLC and FUGC. To draw the torus from the video, replace <code>hello</code> in the build command with <code>mawk</code>, download <a href="ring.awk" download>ring.awk</a> and run <code>./result/bin/mawk -f ring.awk</code>.</p>
     </div>
     <pre data-draw="bash">nix build github:mbrock/filnix#pkgsFtlcChecked.hello
 ./result/bin/hello</pre>
@@ -83,13 +84,13 @@ make CC=ftlc-checked</pre>
 <section class="checked-arch" id="checked">
   <div class="page-frame">
     <h2>How checked FTLC works without LLVM</h2>
-    <p class="lead">Fil-C gets its memory safety by instrumenting LLVM IR, which gives you LLVM’s optimization pipeline and also LLVM’s compile times. Checked FTLC asks a simpler question: can we insert Fil-C’s safety checks inside FTLC’s own optimizer, keep FTLC’s fast code generator and C library, and still use Fil-C’s real garbage collector?</p>
+    <p class="lead">To catch a write past the end of a buffer, the compiler needs to know which buffer the pointer came from. Plain FTLC turns pointers into ordinary 64-bit integers early on. By the time it sees the write, it has lost that information.</p>
 
     <div class="pair">
       <div class="prose">
-        <p>Stock FTLC turns pointers into plain 64-bit integers early in compilation. Checked FTLC keeps pointers distinct long enough for a new pass to pair every pointer with a capability and insert bounds checks, store barriers, and collection polls before FTLC optimizes the function.</p>
-        <p>The central trick is sharing Fil-C’s memory layout. Every allocation places its upper bound and shadow metadata in the 16 bytes directly before its payload, and every function registers its live pointers in a standard Fil-C root frame. Because both runtimes read that same layout, one compiled object links against either a small single-threaded collector or real concurrent FUGC from <code>libpizlo.so</code> without recompiling.</p>
-        <p>Real C programs immediately run into two habits that break naive checked compilers. First, libraries such as SQLite, Lua, zlib, and bzip2 store pointers to local stack variables inside heap streams or outer parser frames while a call is active. Checked FTLC allocates those escaping locals on the heap and revokes their bounds when the function returns, so use-after-return still traps while unmodified libraries keep working. Second, <code>setjmp</code> and <code>longjmp</code> must coordinate with collection, so checked FTLC matches Fil-C’s per-site jump buffers and traps on stale or unwound buffers. On FUGC, native pthreads run checked code, allocation, atomics, and blocking libc calls in parallel, because blocking system calls leave FUGC while they wait.</p>
+        <p>Checked FTLC keeps pointers distinct long enough to pair each one with a capability that identifies its allocation. When you advance a pointer, its address changes but its capability stays the same. The compiler inserts a check that the whole write fits inside that allocation.</p>
+        <p>What if the buffer no longer exists? Take a function that saves a pointer to a local variable in a stream, as zlib does. The stream can use that pointer while the function runs. Once the function returns, even a read of the first byte is a bug.</p>
+        <p>Checked FTLC puts that local variable on the heap and resets its size to zero when the function returns. The same bounds check now catches the stale pointer. The garbage collector can wait until the last pointer disappears before it reuses the storage.</p>
       </div>
 
       <figure class="arch-figure">
@@ -154,9 +155,9 @@ make CC=ftlc-checked</pre>
   <div class="page-frame">
     <h2>What runs checked today</h2>
     <div class="prose">
-      <p>Checked FTLC started with six small test targets. Today 35 of the 39 packages in <code>pkgsFtlc</code> build and pass their tests checked. All of them work in <code>pkgsFtlcChecked</code>, and all except CPython also work in <code>pkgsFtlcCheckedSmall</code>.</p>
-      <p>The passing set includes large C and C++ programs, not just small utilities. CPython 3.14.10 runs checked on FUGC with 77 built-in modules, including sockets, <code>asyncio</code>, <code>curses</code>, SQLite, and compression, and passes more than 1,600 tests in our extended run. Unmodified Lua 5.4.9 and Lua 5.5.1 pass their official suites, and SQLite passes both in-memory and on-disk journal tests. OpenSSL passes its 749 command tests with either collector, and reading its secure heap after the heap is unmapped traps. Building the 71 Unix tools in <code>sbase</code> even caught two real four-byte buffer overflows in upstream checksum utilities. Checked C++ support with exceptions and standard containers also passes upstream suites for tools such as <code>lzip</code>, <code>re2c</code>, and <code>expat</code>.</p>
-      <p>Four packages from <code>pkgsFtlc</code> remain unfinished: Perl, Bash, <code>cmark</code>, and <code>minizip</code>. <code>cmark</code> builds checked and traps in one API test, while <code>minizip</code> hits a conflict between two copies of zlib’s headers that also affects plain FTLC. Package fixes live in <a href="https://github.com/mbrock/filnix/tree/main/ftlc-ports"><code>ftlc-ports/</code></a>, with shared rules in <code>common.nix</code> and checked-only rules in <code>checked.nix</code> on top of Fil-C’s patch set.</p>
+      <p>Bash, Perl and GNU coreutils now run with either collector. In <a href="https://github.com/mbrock/filnix/commit/3852291650df919a53b9a068a1be1432139b606b">one run with FTLC 0.5.6</a>, 141 Nix attributes built and passed our checks with FUGC. All except CPython also passed with the small collector.</p>
+      <p>We count Nix attributes because those are the names you can build. Two names can refer to the same project: <code>xxd</code> wraps <code>tinyxxd</code>. The tests vary too. Lua passed its official suites, but for many packages we tried one small task. For FreeType we rendered a glyph from DejaVu Sans.</p>
+      <p>Both checked package sets start with Fil-C’s package definitions and apply <a href="https://github.com/mbrock/filnix/tree/main/ftlc-ports">FTLC patches</a> on top. That lets us share fixes such as the one for OpenSSL’s secure heap. With either collector, a read through a stale pointer now traps after OpenSSL unmaps the heap.</p>
     </div>
   </div>
 </section>
@@ -165,8 +166,9 @@ make CC=ftlc-checked</pre>
   <div class="page-frame">
     <h2>How fast is it?</h2>
     <div class="prose">
-      <p>Plain FTLC is dramatic at compile time. Compiling and linking the C++ compressor <code>lzip</code> takes 0.16 seconds with FTLC, compared with 3.34 seconds with GCC and 6.33 seconds with Fil-C, while GCC’s binary compresses our 6.36 MiB test archive only 19 milliseconds faster than FTLC (158 ms vs 177 ms). Adding memory checks is not free: single-threaded checked programs typically run 2× to 7× slower than plain FTLC, and allocation-heavy workloads cost more. For example, <code>lzip</code> compresses in 246 ms checked against 80 ms plain, and CPython’s seven-module unittest slice takes 9.5 seconds checked against 0.79 seconds plain (with Fil-C 3.12 at 1.82 seconds).</p>
-      <p>Multi-threaded code is where linking against real FUGC pays off. Four independent in-memory SQLite clients finish close to Fil-C, and disabling SQLite’s global memory-statistics lock makes four checked clients 2.3× faster than one. A pure math loop scales 3.7× across four workers, and four threads reading and writing private files match plain FTLC.</p>
+      <p>Does plain FTLC still compile quickly when the program is a whole game? With <a href="https://github.com/mbrock/ftlc/tree/filnix-patches/examples/moppe">patches for Moppe</a>, we compiled all 460 C and C++ files in one invocation in 35 seconds. Clang’s unity build took 375 seconds, though it shared the machine with other work. Both builds rendered the same first frame, byte for byte.</p>
+      <p>That game ran without memory checks. When we turn checks on, the cost shows up at run time. In one compression test, <code>lzip</code> took 80 ms plain and 246 ms checked. A single SQLite client spent more than twenty times as long on the same updates.</p>
+      <p>Seeing the whole program helps the compiler avoid some of that work. For example, if no call in a loop can change a buffer’s bounds and no other thread or signal can interfere, the compiler can load the bounds once and still check every access. Our <a href="https://github.com/mbrock/filnix/commit/14c26f4f">first round of optimizations</a> cut median time on a 4 MiB LZ4 test by 12% with FUGC and 19% with the small collector. Other programs saw smaller, less consistent gains.</p>
     </div>
 
     <div class="table-scroll">
@@ -221,12 +223,11 @@ make CC=ftlc-checked</pre>
 
 <section class="page-frame paths" id="paths">
   <h2>Where to read the code</h2>
-  <p class="paths-intro">Filnix explores FTLC in four places, and only the second and fourth insert memory checks into the programs they compile.</p>
+  <p class="paths-intro">If you want to see where the compiler inserts the checks, start with <a href="https://github.com/mbrock/filnix/blob/main/compiler/ftlc/checked/pizlo.cpp"><code>pizlo.cpp</code></a>. The Nix code decides which compiler builds each program.</p>
   <ul class="piece-list">
-    <li><a href="https://github.com/mbrock/filnix/blob/main/flake/ftlc.nix"><code>pkgsFtlc</code></a> and <a href="https://github.com/mbrock/filnix/tree/main/ftlc-ports"><code>ftlc-ports/</code></a> build Nixpkgs packages with plain unchecked FTLC 0.5.5 as static native executables.</li>
-    <li><a href="https://github.com/mbrock/filnix/blob/main/flake/fil-ftlc.nix"><code>pkgsFtlcChecked</code></a>, <code>pkgsFtlcCheckedSmall</code>, <a href="https://github.com/mbrock/filnix/tree/main/ftlc-ports"><code>ftlc-ports/</code></a>, and <a href="https://github.com/mbrock/filnix/tree/main/compiler/ftlc/checked"><code>compiler/ftlc/checked/</code></a> build checked programs with FUGC or the small collector.</li>
+    <li><a href="https://github.com/mbrock/filnix/blob/main/flake/ftlc.nix"><code>pkgsFtlc</code></a> builds static executables with plain FTLC.</li>
+    <li><a href="https://github.com/mbrock/filnix/blob/main/flake/fil-ftlc.nix"><code>pkgsFtlcChecked</code> and <code>pkgsFtlcCheckedSmall</code></a> build checked programs with FUGC and the small collector respectively.</li>
     <li><a href="https://github.com/mbrock/filnix/blob/main/packages/ftlc.nix"><code>pkgsFilc.ftlc</code></a> compiles FTLC itself with Fil-C, protecting the compiler process while its output stays ordinary native code.</li>
-    <li><a href="https://github.com/mbrock/filnix/tree/main/experiments/ftlc-nanofil"><code>experiments/ftlc-nanofil/</code></a> and <a href="../nanofil/">nanofil</a> explore a separate backend that targets the full Fil-C calling convention directly, alongside our Rocq-verified reference compiler.</li>
   </ul>
 </section>
 
