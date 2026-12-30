@@ -1699,6 +1699,7 @@ OverridePair.v
 ImageLibrary.v
 ImageLibraryLines.v
 ImageLibraryRow.v
+ImageFreeRow.v
 ImageRedirectPacket.v
 ImageRedirectReturn.v
 ImageRedirectCall.v

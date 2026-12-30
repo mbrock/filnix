@@ -1,6 +1,7 @@
-(** The linker sends this call to another file without running a
-    [[thunk]]. The caller registers its own suspended frame and shows
-    how the collector can find every pointer in the outgoing packet. *)
+(** When the linker sends a call into another file, the collector may
+    run there. It must still find the caller's pointers. The caller
+    registers its frame before the call so the collector can find the
+    [[root]] words even when the call skips the local [[thunk]]. *)
 From Stdlib Require Import String List ZArith Lia Relations.
 From Stdlib Require Fin.
 From Nanofil Require Import Term Maps Syntax Values Memory Semantics Machine Steps Dominance ExternalMachine.
