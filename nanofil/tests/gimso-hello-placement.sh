@@ -63,6 +63,7 @@ wait "$declarations"
 proofs Ordinary HelloLinked | tee "$out/linkage.log"
 proofs Joint & joint=$!
 wait "$routes"
+proofs FreeCalls Census HelloFree & free=$!
 proofs HelloOrdinary HelloValues
 proofs ServiceCheck HelloServices & services=$!
 wait "$plans"
@@ -70,6 +71,7 @@ proofs HelloOrigins OriginMemory
 wait "$joint"
 proofs OriginJoint
 wait "$services"
+wait "$free"
 wait "$bytes"
 # An unrelated closed lemma in the same file cannot answer this query.
 closed() {
@@ -97,6 +99,8 @@ closed Archive unchanged relocation.log
 closed Archive exclusive archive.log
 closed Decisions changed_override override.log
 closed Joint joint joint.log
+closed HelloFree external_free free.log
+closed Census missing missing-free.log
 closed HelloOrigins links origin-links.log
 closed HelloOrigins both origin-rows.log
 closed OriginJoint joint origin-joint.log

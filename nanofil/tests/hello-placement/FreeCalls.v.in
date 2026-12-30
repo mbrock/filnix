@@ -1,0 +1,31 @@
+(** We start with calls in the IR so that a missing [[getter]] cannot
+    hide a file that needs the library implementation of free. *)
+From Stdlib Require Import List String ZArith Bool.
+From Nanofil Require Import Term Syntax Semantics.
+From Backend Require Import Layout.
+From Backend Require Plan SelectFree.
+Require Import Observed ReplayDirect Bridge Owners Decisions HelloTargets.
+Import ListNotations.
+Local Open Scope string_scope.
+
+Definition calls_free md := existsb (fun it => match it with
+  | IFunc f => existsb (fun b => existsb (fun ins => match ins with
+    | Call CVoid (Global n) [Arg P src] => name_eqb n free_name && SelectFree.argument src
+    | _ => false end) (b_insts b)) (fn_blocks f)
+  | _ => false end) md.
+Lemma calls i : SelectFree.required (source i) -> calls_free (source i) = true.
+Proof.
+  intros (_ & _ & _ & _ & f & b & src & F & B & I & A).
+  apply existsb_exists. exists (IFunc f). split; [exact F|].
+  apply existsb_exists. exists b. split; [exact B|].
+  apply existsb_exists. eexists. split; [exact I|exact A].
+Qed.
+Definition get := getter_symbol "free".
+Definition thunk := entry_symbol (Plan.SigNumber 1065) "free".
+Definition witnessed obs := match first obs get with Some a => target a | None => false end.
+Lemma coverage : forallb (fun i => negb (calls_free (source i)) || witnessed (seen (idx i))) (enumerate 38) = true.
+Proof. vm_compute. reflexivity. Qed.
+Lemma no_alias : forallb (fun e => negb (String.eqb (fst (fst e)) thunk)) aliases = true.
+Proof. vm_compute. reflexivity. Qed.
+Print Assumptions coverage.
+Print Assumptions no_alias.

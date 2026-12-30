@@ -1,0 +1,44 @@
+(** A call to free needs a library entry only if the file does not
+    supply its own definition. We check the exact callers against the IR. *)
+From Stdlib Require Import List String ZArith Bool.
+From Nanofil Require Import Term Syntax Semantics.
+From Backend Require Abi Plan SelectFree.
+Require Import Observed ReplayDirect Bridge Owners OwnerProof HelloTargets FreeCalls.
+Import ListNotations.
+Local Open Scope nat_scope.
+Definition external_only md := match find_direct free_name md, find_alias free_name md,
+  Abi.getter_target (Abi.module_symbols md) free_name with
+  | None,None,Plan.GetExternal n => name_eqb n free_name &&
+    forallb (fun t => match t with IData s _ _ _ => negb (name_eqb s free_name) | _ => true end) md
+  | _,_,_ => false end.
+Lemma imports : forallb (fun i => negb (calls_free (source i)) || external_only (source i)) (enumerate 38) = true.
+Proof. vm_compute. reflexivity. Qed.
+Lemma exact_callers i : SelectFree.required (source i) <-> calls_free (source i) = true.
+Proof.
+  split; [apply calls|]. intro A. pose proof imports as H.
+  apply forallb_forall with (x:=i) in H; [|apply full]. rewrite A in H. cbn [negb orb] in H.
+  unfold external_only in H. unfold SelectFree.required.
+  destruct (find_direct _ _); [discriminate|]. destruct (find_alias _ _); [discriminate|].
+  destruct (Abi.getter_target _ _); try discriminate.
+  apply andb_true_iff in H as [N H]. apply term_eqb_eq in N. subst.
+  do 3 (split; [reflexivity|]). split.
+  - intros lk a items M. apply forallb_forall with (x:=IData free_name lk a items) in H; [discriminate|exact M].
+  - unfold calls_free in A. apply existsb_exists in A as (it & F & A). destruct it as [f| | |]; try discriminate.
+    apply existsb_exists in A as (b & B & A). apply existsb_exists in A as (ins & I & A).
+    destruct ins as [| | | |r v args| | | | | |]; try discriminate.
+    destruct r; try discriminate. destruct v; try discriminate.
+    destruct args as [|[k src] rest]; try discriminate. destruct k; try discriminate.
+    destruct rest; try discriminate.
+    apply andb_true_iff in A as [E A]. apply term_eqb_eq in E. subst. exists f,b,src. repeat split; assumption.
+Qed.
+Example callers : map idx (filter (fun i => calls_free (source i)) (enumerate 38)) = [0;3;5;7;15].
+Proof. vm_compute. reflexivity. Qed.
+Example getters : map (fun i => first (seen i) get) [0;3;5;7;15] = repeat (Some 44880%positive) 5.
+Proof. vm_compute. reflexivity. Qed.
+Example missing : witnessed (seen 5) = true /\
+  witnessed (filter (fun t => negb (String.eqb (snd (fst t)) get)) (seen 5)) = false.
+Proof. vm_compute. easy. Qed.
+Print Assumptions exact_callers.
+Print Assumptions callers.
+Print Assumptions getters.
+Print Assumptions missing.

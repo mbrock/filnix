@@ -1,0 +1,72 @@
+(** We check the destination of the [[getter]] for free in every file
+    that calls it. The function object supplies a separate implementation
+    address. The runtime must keep that address outside the image unless
+    the line tables already rule it out. *)
+From Stdlib Require Import List String ZArith Bool Lia.
+From Backend Require Import Amd64Flow SelectCrossEdge ImageEnvironment Service FunctionImage.
+From Backend Require HelloResidual ImageLines SelectImport SelectFree.
+From Hello Require Import HelloOffsets.
+Require Import Observed ReplayDirect AllLines Routes Bridge Owners OwnerProof HelloFiles HelloPlacement
+  LocalSymbols Archive Decisions HelloLinked HelloTargets FreeCalls.
+Local Open Scope Z_scope.
+
+Lemma supplied L i : symbol (relocate L offsets) (idx i) SelectFree.implementation =
+  Some (external L SelectFree.implementation).
+Proof.
+  assert (C : forallb (fun j => existsb (fun e => String.eqb (fst e) SelectFree.implementation &&
+    Z.eqb (snd e) 0) (labels offsets j)) ids = true) by (vm_compute; reflexivity).
+  apply forallb_forall with (x:=idx i) in C; [|unfold ids; apply in_seq; pose proof (bound i); lia].
+  apply existsb_exists in C as ([s x] & Hit & E). cbn [fst snd] in E.
+  rewrite andb_true_iff,String.eqb_eq,Z.eqb_eq in E. destruct E as [-> ->].
+  rewrite (label_symbol L _ _ _ (bound i) Hit). reflexivity.
+Qed.
+
+Local Opaque listing seen points offsets all aliases units targets.
+Section Image.
+Variable L : layout.
+Variable H : helpers.
+Variable choose : Fin.t 38 -> Z -> option string.
+Hypothesis Ad : admissible L offsets.
+Variable bindings : Fin.t 38 -> SelectImport.imports.
+Variable other : nat -> string -> option Z.
+Variable extra : nat -> list string.
+Variables (chosen : Term.name -> option (Z * Z)) (loaded : Term.name -> option (SelectRuntime.cache * bool))
+  (entered : Term.name -> option Z).
+Hypothesis Fidelity : loader_fidelity L offsets (referenced extra) (resolved L other) chosen loaded entered.
+Let image := files L H (archive_key L choose) Ad bindings.
+Let global := locate (bias L).
+Let reloc i := relocation L (fallback L) (idx i).
+Let rows i := points (idx i).
+Hypothesis Entry : forall i, HelloResidual.free_entry image L rows targets i.
+
+Lemma getter_at i : SelectFree.required (source i) ->
+  exists x, symbol (relocate L offsets) (idx i) get = Some x /\ global x = None.
+Proof.
+  intro Req. pose proof FreeCalls.coverage as C.
+  apply forallb_forall with (x:=i) in C; [|apply full]. rewrite (calls i Req) in C.
+  change (witnessed (seen (idx i)) = true) in C. unfold witnessed in C.
+  destruct (first (seen (idx i)) get) as [a|] eqn:A; [|discriminate].
+  destruct (sighting _ _ _ A) as (p & Hit).
+  destruct (routes _ _ _ _ (bound i) Hit) as (_ & _ & Plt & _).
+  exists (biased L a). split; [|exact (miss L a C)].
+  exact (proj1 (plt_agrees _ _ _ _ _ _ _ Fidelity _ _ _ _ (bound i) Hit (Plt eq_refl) ltac:(discriminate))).
+Qed.
+
+Theorem external_free : external_free_on image global (fun _ => O) reloc (fun _ => true).
+Proof.
+  intros i _ Req. split; [exact (getter_at i Req)|]. split.
+  - exists (external L SelectFree.implementation). split; [exact (supplied L i)|].
+    refine (HelloResidual.library_miss image global reloc L rows targets (fun _ => O)
+      (placement_at _ _ _ _ _ _ _ _ _ _ Fidelity) (fun _ _ => eq_refl) _ _ (Entry i Req _ (supplied L i))).
+    intros j a A. assert (T : target a = true).
+    { apply existsb_exists. exists a. split; [exact A|apply Pos.eqb_refl]. }
+    exact (no_line _ a (Z.pos a) 0 (bound j) T eq_refl).
+  - split.
+    + intros j q Ovr. apply candidate_in in Ovr. unfold candidates in Ovr.
+      pose proof (proj1 (filter_In _ _ _) Ovr) as [Hit _].
+      pose proof (proj1 (forallb_forall _ _) no_alias (thunk,j,q) Hit) as N. discriminate.
+    + intros x Out. pose proof (only_archive L H choose Ad bindings _ _ _ _ _ Fidelity i thunk x Out) as E.
+      discriminate.
+Qed.
+End Image.
+Print Assumptions external_free.
