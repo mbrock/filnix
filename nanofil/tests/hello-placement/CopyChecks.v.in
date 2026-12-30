@@ -1,0 +1,13 @@
+(** An address supplied by another file must not name a line in the
+    caller. Local lookup would take priority over the provider. *)
+From Stdlib Require Import List String ZArith.
+From Backend Require ImageValue ImageLines.
+Require Import Observed Owners Bridge HelloTargets GetterData.
+Definition absent (maps : list ImageLines.rows) (g : nat * nat * string * positive * nat * nat) :=
+  let '(i,_,_,_,j,q) := g in
+  match ImageLines.lookup (List.nth i maps nil) (ImageLines.offset (points j) q) with
+  | None => true | Some _ => false end.
+Lemma separate : forallb (absent (map points (seq 0 38))) getters = true.
+Proof. vm_compute. reflexivity. Qed.
+Lemma calls : forallb (fun i => ImageValue.checked (source i) (lines i)) (enumerate 38) = true.
+Proof. vm_compute. reflexivity. Qed.

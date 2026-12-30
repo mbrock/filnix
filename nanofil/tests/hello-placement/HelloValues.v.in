@@ -1,0 +1,95 @@
+(** A copy can name a library object or another file's definition.
+    We use the linked call and the caller's own line table to tell
+    which file the machine enters, without assuming helper permissions. *)
+From Stdlib Require Import List String ZArith Bool Lia.
+From Nanofil Require Import Term Syntax.
+From Backend Require Import Asm Layout Amd64Flow Amd64File Amd64ProcedureLoop Gimso SelectCrossEdge
+  ImageEnvironment Service ImageViews FunctionImage.
+From Backend Require SelectImport SelectGetterForm SelectDriver ImageValue ImageLines SelectRuntime.
+From Hello Require Import HelloOffsets.
+Require Import Observed ReplayDirect Routes Bridge HelloFiles Owners OwnerProof HelloPlacement GetterData
+  GetterAgreement HelloTargets Archive Certificates HelloOrdinary CopyChecks.
+Import ListNotations.
+Local Opaque offsets units listing points seen getters all.
+
+Lemma absent_here i p s a j q : In (idx i,p,s,a,j,q) getters ->
+  ImageLines.lookup (points (idx i)) (ImageLines.offset (points j) q) = None.
+Proof.
+  intro Member. pose proof (proj1 (forallb_forall _ _) separate _ Member) as Check.
+  rewrite <- (GetterAgreement.get points _ (bound i)).
+  revert Check. unfold absent. cbn beta iota. fold AllLines.ids. intro Check.
+  destruct (ImageLines.lookup _ _); [discriminate|reflexivity].
+Qed.
+
+Lemma eligible i n : value_only_import (source i) n ->
+  SelectGetterForm.imported_ok (source i) n = true.
+Proof.
+  intro Value. pose proof (proj1 (forallb_forall _ _) calls i (full _ i)) as Test.
+  destruct (ImageValue.copied _ _ _ Test Value) as (_ & Label & _).
+  destruct Value as (_ & Get & Direct & Alias & Data & Free & _).
+  destruct (Certificates.certified _ (bound i)) as (_ & _ & os & Build & Lines & _).
+  unfold SelectGetterForm.imported_ok. rewrite Get,Direct,Alias,Data,Free.
+  unfold source in *. unfold lines in Label. rewrite Build,<-Lines.
+  unfold SelectDriver.outside_code,name_eqb. rewrite Label,term_eqb_refl. reflexivity.
+Qed.
+
+Section Hello.
+Variable L : layout.
+Variable H : helpers.
+Variable choose : Fin.t 38 -> Z -> option string.
+Hypothesis Ad : admissible L offsets.
+Variable bindings : Fin.t 38 -> SelectImport.imports.
+Variable other : nat -> string -> option Z.
+Variable extra : nat -> list string.
+Variables (chosen : Term.name -> option (Z * Z)) (loaded : Term.name -> option (SelectRuntime.cache * bool))
+  (entered : Term.name -> option Z).
+Hypothesis Fidelity : loader_fidelity L offsets (referenced extra) (resolved L other) chosen loaded entered.
+Let U := relocate L offsets.
+Let image := files L H (archive_key L choose) Ad bindings.
+Let global := locate (bias L).
+Let reloc i := relocation L (fallback L) (idx i).
+Variable V : @views 38.
+
+Theorem values i seed : at_file V i = view_of U (idx i) seed -> library_sound U H -> value_at image global V i.
+Proof.
+  intros View Sound n Value x Symbol. pose proof (eligible i n Value) as Ok.
+  pose proof (HelloTargets.imported i n (proj1 Value) Ok) as Cover.
+  set (s := getter_symbol (name_text n)) in *.
+  change (symbol U (idx i) s = Some x) in Symbol.
+  destruct (global x) as [[j q]|] eqn:Hit; [right|now left].
+  pose proof (specialized L other extra chosen loaded entered Fidelity) as Loader.
+  unfold accounted in Cover. destruct (row_for i s) as [[[[[[k p] t] a] h] r]|] eqn:E.
+  2: { destruct (first (seen (idx i)) s) as [a|] eqn:First; [|discriminate].
+       destruct (sighting _ _ _ First) as [p Here].
+       destruct (routes _ _ _ _ (bound i) Here) as (_ & Class & Plt & _).
+       assert (Ne : s <> fi) by discriminate. apply String.eqb_neq in Ne.
+       rewrite Ne,orb_false_r in Class. apply String.eqb_neq in Ne.
+       destruct (plt_agrees _ _ _ _ _ _ _ Loader _ _ _ _ (bound i) Here (Plt (eq_trans (eq_sym Class) Cover)) Ne) as [Addr _].
+       unfold U in Symbol. rewrite Addr in Symbol. injection Symbol as <-.
+       unfold global in Hit. rewrite (HelloPlacement.miss L a Cover) in Hit. discriminate. }
+  unfold row_for in E. apply find_some in E as [Member Eq]. cbn beta iota in Eq.
+  apply andb_true_iff in Eq as [K S]. apply Nat.eqb_eq in K. apply String.eqb_eq in S. subst k t.
+  destruct (GetterAgreement.getter _ _ _ _ _ _ _ _ _ _ _ _ _ Loader Member) as (Sym & Addr & _).
+  unfold U in Symbol. rewrite Sym in Symbol. injection Symbol as <-.
+  pose proof (absent_here i p s a h r Member) as Miss.
+  assert (Local : line_at (addr (image i)) (bias L + ImageLines.offset (points h) r) = None).
+  { unfold image. rewrite HelloFiles.lines,Z.add_comm,Z.add_simpl_r. exact Miss. }
+  assert (Ne : i <> j).
+  { intro Same. subst j. pose proof (OwnerProof.sound _ _ _ _ Hit) as Present.
+    unfold image in Local. rewrite HelloFiles.lines in Local. change (number i) with (idx i) in Present. congruence. }
+  pose proof (proj2 (proj2 (ordinary L H choose Ad bindings other extra chosen loaded entered Fidelity V i
+    (SelectRuntime.registered_frame (at_file V i)) seed View Sound)) n (proj1 Value) Ok) as Resolve.
+  assert (Away : foreign image global reloc i (ins0 "call" [plt s]) (witness 0 false) = Some (j,q)).
+  { unfold foreign. assert (Dest : destination image global reloc i (ins0 "call" [plt s]) (witness 0 false) =
+      match reloc i s with Some x => FunctionImage.lookup image global i x | None => None end).
+    { unfold destination,file_decode,local_call. cbn [helper_form ins0 plt].
+      destruct (label_pc (code (image i)) s); reflexivity. }
+    rewrite Dest. unfold reloc,FunctionImage.lookup. rewrite Addr,Local,Hit.
+    destruct (Fin.eq_dec i j); [contradiction|reflexivity]. }
+  destruct (Resolve _ _ _ Away) as [Route [Func|(g & flag & Data & _)]].
+  - exists j,q. split; [reflexivity|]. split; [exact Route|]. left. exact Func.
+  - exists j,q. split; [reflexivity|]. split; [exact Route|]. right. now exists g.
+Qed.
+End Hello.
+Check values.
+Print Assumptions values.

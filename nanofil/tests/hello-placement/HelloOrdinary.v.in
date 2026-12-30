@@ -1,0 +1,50 @@
+(** When Hello copies a global pointer, which file supplies it?
+    We match each caller with its compiled listing and follow the
+    linked [[getter]] call to the file that defines the object. *)
+From Stdlib Require Import List String ZArith Lia.
+From Backend Require Import Gimso SelectCrossEdge ImageEnvironment Service ImageViews.
+From Backend Require FunctionImage SelectImport SelectWeak ImageGet ImageGetterRow SelectGetterForm
+  ImageGetterBindings ImageCalls ImageSymbols.
+From Hello Require Import HelloOffsets.
+Require Import Bridge HelloFiles Owners HelloTargets RouteChecks Archive HelloBuilt.
+Local Opaque offsets units Observed.listing Owners.all.
+
+Lemma member i : In (idx i, source i) units.
+Proof. exact (unit_at _ (bound i)). Qed.
+
+Section Hello.
+Variable L : layout.
+Variable H : helpers.
+Variable choose : Fin.t 38 -> Z -> option string.
+Hypothesis Ad : admissible L offsets.
+Variable bindings : Fin.t 38 -> SelectImport.imports.
+Variable other : nat -> string -> option Z.
+Variable extra : nat -> list string.
+Variables (chosen : Term.name -> option (Z * Z)) (loaded : Term.name -> option (SelectRuntime.cache * bool))
+  (entered : Term.name -> option Z).
+Hypothesis Fidelity : loader_fidelity L offsets (referenced extra) (resolved L other) chosen loaded entered.
+Let U := relocate L offsets.
+Let image := files L H (archive_key L choose) Ad bindings.
+Let global := locate (bias L).
+Let reloc i := relocation L (fallback L) (idx i).
+Variable V : @views 38.
+
+Theorem ordinary i D seed : at_file V i = view_of U (idx i) seed -> library_sound U H ->
+  SelectWeak.weak_links (active_world V i D) (program (image i)) (env (image i)) /\
+  ImageGet.visible (code (image i)) = true /\
+  forall n, copies_global (program (image i)) n -> SelectGetterForm.imported_ok (program (image i)) n = true ->
+    ImageGetterRow.resolution image global reloc V i D n.
+Proof.
+  intros View Sound.
+  pose proof (built_at L H (archive_key L choose) Ad bindings Sound i) as Built.
+  refine (ImageGetterBindings.ordinary_getters offsets idx source lines i (route i) L H image global reloc V D seed
+    (fun _ => eq_refl) (fun _ => eq_refl) eq_refl (fun _ => eq_refl) View
+    (fun j => all_files _ _ H (member j)) _ Ad (RouteChecks.checked_at i) _ Built _).
+  - intro j. exact (proj1 (forallb_forall _ _) checked_symbols _ (member j)).
+  - exact (proj1 (forallb_forall _ _) checked_calls _ (member i)).
+  - exact (targets_at L H (archive_key L choose) Ad bindings (fallback L) extra chosen loaded entered
+      (specialized L other extra chosen loaded entered Fidelity) i).
+Qed.
+End Hello.
+Check ordinary.
+Print Assumptions ordinary.

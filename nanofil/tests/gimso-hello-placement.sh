@@ -55,12 +55,14 @@ wait "$control"
 proofs Controls
 proofs HelloPlacement | tee "$out/placement.log"
 wait "$getters"
-proofs HelloTargets RouteChecks & routes=$!
+proofs HelloTargets RouteChecks CopyChecks & routes=$!
 proofs Archive
 wait "$declarations"
 proofs Ordinary HelloLinked | tee "$out/linkage.log"
-proofs Joint
+proofs Joint & joint=$!
 wait "$routes"
+proofs HelloOrdinary HelloValues
+wait "$joint"
 wait "$bytes"
 # An unrelated closed lemma in the same file cannot answer this query.
 closed() {
@@ -73,6 +75,8 @@ closed HelloBuilt built_at built.log
 closed HelloPlacement placement closure.log
 closed HelloTargets targets_at targets.log
 closed RouteChecks checked_at checked.log
+closed HelloOrdinary ordinary ordinary-getters.log
+closed HelloValues values values.log
 closed HelloLinked linked linked.log
 closed HelloLinked placement_at placement-at.log
 closed HelloLinked unchanged_helper helper.log
