@@ -43,6 +43,7 @@ static bool checked(const Function* f) {
             (!f->c_runtime && (f->name.find("::") != String::npos || f->name.find('<') != String::npos ||
                                f->name.starts_with("operator") || f->name == "endl" ||
                                f->name == "ws" || f->name == "noskipws" || f->name == "skipws" ||
+                               f->name == "uppercase" || f->name == "nouppercase" ||
                                f->name == "hex" || f->name == "oct" || f->name == "dec" || f->name == "__ftl_space" ||
                                f->name == "__ftl_throw_bad_cast" || f->name.starts_with("__ftl_cb_") ||
                                f->name == "__ftl_tie_flush" || f->name == "__ftl_tie_flush_slow" || f->name == "__ftl_errbuf" ||
@@ -54,6 +55,7 @@ static bool checked(const Function* f) {
                                f->name == "__ftl_oor_fail" || f->name == "__ftl_put_slow" ||
                                f->name == "__ftl_str_len_check" || f->name == "__ftl_str_length_fail" ||
                                f->name == "__ftl_str_range" || f->name == "__ftl_str_range_fail" ||
+                               f->name == "__ftl_sv_range" ||
                                f->name == "__ftl_str_resize" || f->name == "__ftl_sv_eq" ||
                                f->name == "__ftl_str_find_of" || f->name == "__ftl_str_find_of_n" ||
                                f->name == "__ftl_str_rfind" || f->name == "__ftl_sv_rfind" || f->name == "__ftl_sv_rfind_char" ||

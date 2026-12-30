@@ -1,4 +1,5 @@
 #include <string>
+#include <string_view>
 #include <vector>
 #include <unordered_map>
 #include <cstdio>
@@ -48,6 +49,15 @@ int main(int argc, char **) {
     std::string dst("ab"), src("wxyz");
     dst.append(src, 1, 2);
     char bytes[] = {'4', '2'};
+    std::string_view view(bytes, argc == 7 ? 3 : 2);
+    try {
+        return view.at(2) != 0;
+    } catch (const std::out_of_range &e) {
+        if (!*e.what() || view.at(1) != '2') return 9;
+    }
+    std::ostringstream output;
+    output << std::hex << std::uppercase << 42 << std::nouppercase << 42;
+    if (output.str() != "2A2a") return 10;
     dst.replace(1, 1, bytes, argc == 4 ? 3 : 2);
     if (dst != "a42xy") return 6;
     // Splicing a string into itself must copy the source before growth frees it.
