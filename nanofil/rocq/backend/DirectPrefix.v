@@ -143,9 +143,9 @@ Proof.
       unfold pc,C,K,A. rewrite Pc,(proj1 Unique). intro Map.
       pose proof (proj1 Route) as Link.
       destruct Cross as (_ & _ & _ & _ & _ & _ & _ & Nonvar & _).
-      destruct Ask as (_ & _ & Name & Sig & _ & _ & _ & _ & _ & Cont & _ & _ & Context & Enter & Source & Reg).
+      destruct Ask as (_ & _ & Name & Sig & Params & (tag & Code & _) & _ & _ & _ & Cont & _ & _ & Context & Enter & Source & Reg).
       destruct (ImageAdmission.accept files V L i old origin j site b xs m p u F thread D'
-        Envs ParentSpace Nonvar Link Name Found Sig Cont Context Enter Source Reg _ y o before (fun _ _ => Within y Map) Result)
+        Envs ParentSpace Nonvar Link Name Found Sig Params (ex_intro _ tag Code) Cont Context Enter Source Reg _ y o before (fun _ _ => Within y Map) Result)
         as [Address Delivery].
       eexists. exists tail. split; [reflexivity|]. split; [reflexivity|]. split; [reflexivity|now exists o].
     + apply Select; [exact There|exact Child| |exact FixedChild|exact ChildSpace|exact (proj2 (proj2 Target))].

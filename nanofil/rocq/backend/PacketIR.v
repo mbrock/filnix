@@ -40,7 +40,8 @@ Qed.
 Lemma accepted : LinkedIR.accepted E (env A) site xs m RetVoid t.
 Proof.
   assert (Effect : E (env A) site xs m RetVoid t).
-  { exists 1%nat. split; [reflexivity|]. split; [reflexivity|]. exists fr,(-1),finish,RetVoid.
+  { exists 1%nat. split; [reflexivity|]. split; [reflexivity|].
+    exists (repeat null 4),None,fr,(-1),finish,RetVoid. split; [reflexivity|].
     split; [reflexivity|]. split; [lia|]. split; [apply steps|]. split; [reflexivity|]. split; [exact stopped|]. now split. }
   split; [exact Effect|]. intros _. eapply LinkedRows.E_link_boundary; [exact environments|exact Effect|exact (initial_bytes _ _ _ first_ready)|exact (proj2 (initial_regions _ _ _ first_ready))|exact fit|now exists []].
 Qed.

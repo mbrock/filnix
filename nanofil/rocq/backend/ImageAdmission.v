@@ -8,7 +8,7 @@ From Backend Require Import Asm Layout Amd64Word Amd64Memory Amd64Machine Amd64S
   Amd64Procedure Amd64ProcedureLoop Amd64File Gimso SelectTerms SelectRep SelectRuntime
   SelectContext SelectFramedSafety SelectImport SelectCrossEntry SelectCrossEdge FunctionImage FileCuts ImageCore.
 From Backend Require Import SelectCrossProtect SelectCrossRestore ImageViews.
-From Backend Require LinkedIR LinkedRows SelectCrossMap ViewTransport.
+From Backend Require LinkedIR LinkedExact LinkedRows SelectCrossMap ViewTransport.
 Local Open Scope Z_scope.
 
 (** Callers can supply permissions for every reachable helper or just
@@ -83,14 +83,17 @@ Lemma accept j site b xs m p u F thread D' :
   variadic_func (callee b) = false ->
   L (env A) (site_name site) = Some (env (files j),callee b) ->
   fn_name (callee b) = site_name site -> find_fn (env (files j)) (site_name site) = Some (Semantics.Defined (callee b)) ->
-  fn_ret (callee b) = Abi.result_ret (site_result site) -> continuation F = address_of (addr A) (S p) ->
+  fn_ret (callee b) = Abi.result_ret (site_result site) ->
+  map fst (fn_params (callee b)) = map SelectPacket.arg_class (site_args site) ->
+  (exists tag, Abi.call_signature (site_result site) (site_args site) = Some tag) ->
+  continuation F = address_of (addr A) (S p) ->
   valid_context w F inner -> entered F w inner -> SelectCrossMap.provenance w (program A) c F inner ->
   registered_at w thread inner F D' -> forall x v o before, (forall t, represents_memory w v t -> slots_at c v) ->
     PacketRoot.result (LinkedIR.E_link L) (active_world V j D') (env (files j)) inner (Returned x) v o before ->
     x = address_of (addr A) (S p) /\ exists t, delivered_open_with (LinkedIR.E_link L) F (rebind w D') (env (files j)) inner (address_of (addr A) (S p)) v o t /\
       LinkedIR.accepted (LinkedIR.E_link L) (env A) site xs m o t.
 Proof.
-  intros inner Envs Space Nonvar Link Name Found Sig Cont Context Enter (_ & Ready & Base & Loan & _ & Survive & _)
+  intros inner Envs Space Nonvar Link Name Found Sig Params [tag Code] Cont Context Enter (_ & Ready & Base & Loan & _ & Survive & _)
     Registered x v o before Overflow Result.
   unfold inner,PacketRoot.result,PacketRoot.adapter in Result. cbn [invoke call_function] in Result. rewrite Nonvar in Result.
   destruct (ViewTransport.returned V D' j i _ _ _ _ _ _ _ Result) as [_ Report].
@@ -104,6 +107,8 @@ Proof.
   destruct (Typed (site_result site) Sig) as [ys Packet].
   assert (Effect : LinkedIR.E_link L (env A) site xs m o t).
   { refine (LinkedIR.compiled_return _ _ _ _ _ _ _ _ _ Link Name Found _).
+    destruct Enter as (_ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & Args & _).
+    apply (proj2 (LinkedExact.exact_abi _ _ _ site xs _ _ _ tag Sig Params Code Args)).
     exists fr,fuel,ir,o. split; [exact Start|]. split; [exact Neg|]. split; [exact Steps|].
     split; [exact End|]. split; [exact Final|]. split; [exact Clean|].
     destruct (site_result site),o; try contradiction; reflexivity. }
@@ -125,9 +130,9 @@ Proof.
   intros Envs (_ & Links & Start) site b xs m p u F thread D' name j q Ask Over.
   destruct (Links D c Start) as (_ & _ & Space & Overflow & Route & _).
   destruct (Route _ _ _ _ _ _ _ _ _ _ _ _ Ask Over) as ([[Link _] Found] & Entry & _).
-  destruct Ask as (_ & _ & Name & Sig & _ & _ & _ & _ & _ & Cont & _ & _ & Context & Enter & Source & Reg).
+  destruct Ask as (_ & _ & Name & Sig & Params & (tag & Code & _) & _ & _ & _ & Cont & _ & _ & Context & Enter & Source & Reg).
   destruct Entry as (_ & _ & _ & _ & _ & _ & _ & Nonvar & _).
-  intros x v o before. exact (accept j site b xs m p u F thread D' Envs Space Nonvar Link Name Found Sig Cont Context Enter Source Reg
+  intros x v o before. exact (accept j site b xs m p u F thread D' Envs Space Nonvar Link Name Found Sig Params (ex_intro _ tag Code) Cont Context Enter Source Reg
     x v o before (fixed_slots (proj1 (proj2 Source)) Overflow v)).
 Qed.
 
@@ -139,9 +144,9 @@ Proof.
     [|rewrite Hit in Miss; discriminate].
   rewrite Hit in Found. inversion Found; subst k r.
   destruct Ask as [(Resolve & _ & _ & Cont & _ & _ & Context & Enter & Source) Reg].
-  destruct Resolve as (_ & _ & _ & _ & Name & Target & _ & Sig & _). rewrite Env in Target.
+  destruct Resolve as (_ & _ & _ & _ & Name & Target & _ & Sig & Params & (tag & Code & _) & _). rewrite Env in Target.
   destruct Entry as (_ & _ & _ & _ & _ & _ & _ & Nonvar & _).
-  intros x v o before. exact (accept j site b xs m p u F thread D' Envs Space Nonvar Link Name Target Sig Cont Context Enter Source Reg
+  intros x v o before. exact (accept j site b xs m p u F thread D' Envs Space Nonvar Link Name Target Sig Params (ex_intro _ tag Code) Cont Context Enter Source Reg
     x v o before (fixed_slots (proj1 (proj2 Source)) Overflow v)).
 Qed.
 End Calls.

@@ -4,7 +4,7 @@
 From Stdlib Require Import List Relations ZArith Lia.
 From Nanofil Require Import Term Maps Syntax Values Memory Runtime Ops Semantics Machine Steps
   Identity Validate ExternalCalls ExternalMachine.
-From Backend Require Import OpenIR.
+From Backend Require Import OpenIR Amd64Word.
 From Backend Require LocatedMemory.
 Import ListNotations.
 Local Open Scope Z_scope.
@@ -28,11 +28,41 @@ Definition runs (E : OpenIR.effect) dst f xs m r o t := exists fr fuel ir raw,
   open_reachable E dst (mkConfig fr [] m fuel) ir /\ c_callers ir = [] /\ final dst ir raw /\
   invalidate_locals (fr_locals (c_frame ir)) (c_mem ir) = Some t /\ deliver r raw = Some o.
 
+(** A fast call can share a tag across integer widths. A caller that
+    requests a 32-bit integer observes only the low half of the result. *)
+Definition observed r body := match r,body with
+  | CResult _ W, Ret (WInt x) => Ret (WInt (wrap S32 x))
+  | _, _ => body end.
+
+(** A data return already supplies a packet of pointers. For other
+    normal returns the caller uses the conversion saved at entry.
+    A trap ends the run in the callee and cannot resume the caller. *)
+Definition delivery r (words : option (list class * list class)) raw :=
+  match raw with
+  | RetData _ => deliver r raw
+  | Ret _ | RetVoid | Rets _ =>
+      match words with
+      | Some (cw,kw) => converted_outcome cw kw raw
+      | None => Some (observed r raw)
+      end
+  | _ => None
+  end.
+
+(** The callee binds its fixed parameters from converted words. Its
+    variadic [[snapshot]] keeps the original packet, including any extra
+    arguments. Both views follow the same rule as an in-file call. *)
+Definition crossing E dst f s xs m o t := exists ys words fr fuel ir raw,
+  indirect_call_conv f (site_result s) (site_args s) xs = Some (Converted ys words) /\
+  packet_frame f (ys,xs) = Some fr /\ fuel < 0 /\
+  open_reachable E dst (mkConfig fr [] m fuel) ir /\ c_callers ir = [] /\ final dst ir raw /\
+  invalidate_locals (fr_locals (c_frame ir)) (c_mem ir) = Some t /\
+  delivery (site_result s) words raw = Some o.
+
 Definition extend (L : links) (E : OpenIR.effect) : OpenIR.effect := fun ge s xs m o t =>
   match L ge (site_name s) with
   | None => E_safe ge s xs m o t
   | Some (dst,f) => fn_name f = site_name s /\ find_fn dst (site_name s) = Some (Defined f) /\
-      runs E dst f xs m (site_result s) o t
+      crossing E dst f s xs m o t
   end.
 
 Fixpoint E_n (L : links) (n : nat) : OpenIR.effect :=
@@ -74,6 +104,14 @@ Proof.
   exists fr,fuel,ir,raw. split; [assumption|]. split; [assumption|]. split; [eapply lift_path; eassumption|exact Post].
 Qed.
 
+Lemma lift_crossing E F : includes E F -> forall dst f s xs m o t,
+  crossing E dst f s xs m o t -> crossing F dst f s xs m o t.
+Proof.
+  intros Sub dst f s xs m o t (ys & words & fr & fuel & ir & raw & Conv & Frame & Neg & Path & Post).
+  exists ys,words,fr,fuel,ir,raw. split; [exact Conv|]. split; [exact Frame|]. split; [exact Neg|].
+  split; [exact (lift_path _ _ Sub _ _ _ Path)|exact Post].
+Qed.
+
 Lemma deeper L n k : (n <= k)%nat -> includes (E_n L n) (E_n L k).
 Proof.
   assert (Next : forall j, includes (E_n L j) (E_n L (S j))).
@@ -82,7 +120,7 @@ Proof.
     - change (extend L (E_n L j) ge s xs m o t) in Run.
       change (extend L (E_n L (S j)) ge s xs m o t). unfold extend in *.
       destruct (L ge (site_name s)) as [[dst f]|]; auto.
-      destruct Run as (N & F & R). split; [assumption|]. split; [assumption|]. eapply lift_runs; eassumption. }
+      destruct Run as (N & F & R). split; [assumption|]. split; [assumption|]. eapply lift_crossing; eassumption. }
   intro H. induction H; [intros ge s xs m o t R; exact R|].
   intros ge s xs mem0 o t R. apply Next. now apply IHle.
 Qed.
@@ -102,18 +140,18 @@ Qed.
 Theorem compiled_return L ge s xs m o t dst f :
   L ge (site_name s) = Some (dst,f) -> fn_name f = site_name s ->
   find_fn dst (site_name s) = Some (Defined f) ->
-  runs (E_link L) dst f xs m (site_result s) o t -> E_link L ge s xs m o t.
+  crossing (E_link L) dst f s xs m o t -> E_link L ge s xs m o t.
 Proof.
-  intros Link N F (fr & fuel & ir & raw & Frame & Neg & Path & Post).
+  intros Link N F (ys & words & fr & fuel & ir & raw & Conv & Frame & Neg & Path & Post).
   destruct (finite_depth _ _ _ _ Path) as [n Run]. exists (S n). cbn [E_n]. unfold extend. rewrite Link.
-  split; [assumption|]. split; [assumption|]. exists fr,fuel,ir,raw. auto.
+  split; [assumption|]. split; [assumption|]. exists ys,words,fr,fuel,ir,raw. auto 6.
 Qed.
 
 Theorem caller_step L ge c s xs o t e dst f :
   open_site ge c s -> map_option (arg_x ge (fr_env (c_frame c))) (site_args s) = Some xs ->
   L ge (site_name s) = Some (dst,f) -> fn_name f = site_name s ->
   find_fn dst (site_name s) = Some (Defined f) ->
-  runs (E_link L) dst f xs (c_mem c) (site_result s) o t ->
+  crossing (E_link L) dst f s xs (c_mem c) o t ->
   returned_env (site_result s) o (fr_env (c_frame c)) = Some e ->
   open_step (E_link L) ge c (resume_external c s e t).
 Proof. intros. eapply open_return; [eassumption|eassumption|eapply compiled_return; eassumption|eassumption]. Qed.

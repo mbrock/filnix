@@ -7,7 +7,7 @@ From Nanofil Require Import Term Syntax Values Memory Runtime Semantics Machine 
 From Backend Require Import Asm Amd64Word Amd64Memory Amd64Machine Amd64Flow Amd64Procedure Amd64File
   Amd64ProcedureLoop SelectTerms Gimso OpenIR SelectFile SelectRep SelectRuntime SelectContext
   SelectFramedSafety SelectImport SelectCrossExit.
-From Backend Require LinkedIR LinkedRows SelectDriver SelectFamilies.
+From Backend Require LinkedIR LinkedExact LinkedRows SelectDriver SelectFamilies.
 Import ListNotations.
 Local Open Scope Z_scope.
 
@@ -54,11 +54,13 @@ Proof.
   intros k c Envs [[Resolve [_ [_ [_ [_ [_ [_ [Enter _]]]]]]]] Reg] [Link [Env _]] [_ Dispatch] Frame.
   unfold answer. fold k c. destruct (call_helper _ _ _) as [v|].
   2: { exists CallbackExit. exact (conj Dispatch I). }
-  destruct Resolve as (_ & _ & _ & _ & Name & Found & _ & Sig & _). rewrite Env in Found |- *.
+  destruct Resolve as (_ & _ & _ & _ & Name & Found & _ & Sig & Params & (tag & Code & _) & _). rewrite Env in Found |- *.
   destruct (proj2 (Frame _ _ Dispatch) k eq_refl) as (_ & o & t & Delivery & Fit & Typed).
   exists o,t. split; [exact Delivery|]. destruct (Typed (site_result site) Sig) as [ys Packet].
   assert (Effect : LinkedIR.E_link L (env A) site xs m o t).
   { refine (LinkedIR.compiled_return _ _ _ _ _ _ _ _ _ Link Name Found _).
+    destruct Enter as (_ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & Args & _).
+    apply (proj2 (LinkedExact.exact_abi _ _ _ site xs _ _ _ tag Sig Params Code Args)).
     destruct Delivery as (fr & fuel & ir & K & ro & arr & Start & Neg & Steps & End & Final & _ & Clean & _).
     exists fr,fuel,ir,o. split; [exact Start|]. split; [exact Neg|]. split; [exact Steps|].
     split; [exact End|]. split; [exact Final|]. split; [exact Clean|].

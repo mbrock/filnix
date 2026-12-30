@@ -1595,6 +1595,7 @@ LocatedReuse.v
 LocatedForward.v
 OpenIR.v
 LinkedIR.v
+LinkedExact.v
 LinkedRows.v
 SelectLocalFrame.v
 OpenLocated.v
@@ -1728,6 +1729,8 @@ ImageArms.v
 ImageSelection.v
 PacketTransfer.v
 PacketCore.v
+LinkedPacket.v
+LinkedPacketExample.v
 PacketAdmission.v
 ImageHistory.v
 ImagePoint.v

@@ -242,9 +242,9 @@ Proof.
   - change (extend L (E_n L n) ge s xs m o t) in Eff. unfold extend in Eff.
     destruct (L ge (site_name s)) as [[dst f]|] eqn:Found; [|exact (leaves _ _ _ _ _ _ Eff Bytes Empty)].
     destruct (Links _ _ _ _ Found) as [Free Env].
-    destruct Eff as (_ & _ & fr & fuel & ir & raw & Frame & _ & Path & Stack & _ & Clean & _).
+    destruct Eff as (_ & _ & ys & words & fr & fuel & ir & raw & _ & Frame & _ & Path & Stack & _ & Clean & _).
     assert (B : book m m [fr_locals fr]).
-    { eapply (enter_book m m [] f (xs,xs) fr); [apply begin_book; [exact Empty|intros b (? & [] & _)]|exact Frame]. }
+    { eapply (enter_book m m [] f (ys,xs) fr); [apply begin_book; [exact Empty|intros b (? & [] & _)]|exact Frame]. }
     destruct (path_book _ _ m _ _ IHn Free Env Path (conj Bytes B)) as [Last Q].
     unfold frames in Q. rewrite Stack in Q. split.
     + exact (LocatedMemory.invalidate_memory _ _ _ Last Clean).

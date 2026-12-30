@@ -156,7 +156,7 @@ Proof.
       destruct (Done0 _ Eq) as (z & Delivery & Rest). exists z.
       exact (conj (ViewTransport.transport V D target i E _ _ _ _ _ _ Delivery) Rest). }
     destruct (ThroughExit.through L w md c inner F thread D ge (environment b) site k t o final slots (call_memory c)
-      Envs Link Name FoundFn Ret Ready Space Overflow eq_refl eq_refl Context Enter Past Reg Before (Book k eq_refl) Moved)
+      Envs Link Name FoundFn Ret Params (ex_intro _ sig Sig) Ready Space Overflow eq_refl eq_refl Context Enter Past Reg Before (Book k eq_refl) Moved)
       as (m & Delivered & Accepted & Paid & Trace).
     assert (Scoped : SelectLibraryLocals.scoped (waiting_calls l site) (lc_mem l) m).
     { intros z size SavedRow. exfalso. refine (no_saved _ _ z SavedRow).

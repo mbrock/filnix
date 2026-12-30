@@ -30,7 +30,7 @@ Proof.
   destruct r as [|d ty|]; try (now left). destruct ty; try (now left).
   destruct o as [[x| |]| | | | | | | |]; try (now left).
   destruct Read as [Clear <-]. right. split; [reflexivity|]. split; [exact Clear|].
-  unfold observed,get_reg. now rewrite wrap_narrower by (cbn; lia).
+  unfold observed,LinkedIR.observed,get_reg. now rewrite wrap_narrower by (cbn; lia).
 Qed.
 
 Theorem run_import {result : FileCall.exit_contract} {OutsideStep : OpenIR.effect} w md os {rt} (a : addresses rt (output_lines os)) ge hs c l call b tag adapter base sig pc v block q

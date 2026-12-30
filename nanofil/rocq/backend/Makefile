@@ -320,7 +320,7 @@ AMD64 = Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Asm Amd64Xmm Amd64Tota
   SelectAtomicRead SelectAtomicSetup SelectAtomicCall SelectAtomicFrame SelectAtomicRoots SelectAtomicDiagnostic \
   SelectCasExample \
   SelectShadowKeep SelectPointerLive SelectPointerDemand SelectPointerFrame SelectPointerSegment SelectPointerLoad \
-  LocatedReplay LocatedReuse LocatedForward OpenIR LinkedIR LinkedRows SelectLocalFrame OpenLocated OpenReplay OpenSoundness OpenExample \
+  LocatedReplay LocatedReuse LocatedForward OpenIR LinkedIR LinkedExact LinkedRows SelectLocalFrame OpenLocated OpenReplay OpenSoundness OpenExample \
   SelectImportPacket SelectWideImport SelectImport SelectThunkExit SelectThunkRead SelectImportFrame SelectImportLive SelectImportResult SelectImportRoots \
   SelectImportResume SelectImportEntry SelectImportExit SelectOutsideCall SelectImportExample \
   SelectNine SelectLinkExample SelectStubSave SelectStubFrame SelectStubPrefix SelectStubRun \
@@ -339,7 +339,7 @@ AMD64 = Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Asm Amd64Xmm Amd64Tota
   AdapterFiles AdapterReady AdapterRun AdapterVisit AdapterMiss \
   ImageGetter BodyCheck OrdinaryCheck OrdinaryBound UniqueCheck StructureCheck \
   ImageAccess ImageDriver ImagePolicy ImageOpcode ImageRoutes ImageArms ImageSelection \
-  PacketTransfer PacketCore PacketAdmission \
+  PacketTransfer PacketCore LinkedPacket LinkedPacketExample PacketAdmission \
   ImageHistory ImagePoint ImagePush ImageEnter ImageSafety \
   OverrideReplay OverrideSites OverrideLinks OverrideRows OverrideSupply OverrideEntries \
   OverrideBranch OverrideArgument OverrideRequest OverrideDelivery OverrideFrame OverrideOutside OverridePair \

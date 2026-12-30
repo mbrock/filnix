@@ -37,7 +37,7 @@ Proof.
   pose proof (values _ _ _ _ _ _ _ H) as Eq. subst vs.
   destruct H as (_ & _ & _ & _ & _ & _ & _ & _ & _ & _ & Cont & _ & _ & (_ & _ & Base & _) & Enter & Reg).
   destruct Enter as (_ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & Can & _).
-  exists RetVoid,(post m0). split; [|exact (accept _ _ Empty Can N R)].
+  exists RetVoid,(post m0). split; [|exact (accept _ _ Empty Can N R Args)].
   exists fr,(-1),(final0 m0),(kept F),(readonly F),(arrays F).
   destruct (ir0 E _ Empty) as (Path & Call & Stop & Free).
   split; [reflexivity|]. split; [lia|]. split; [exact Path|]. split; [exact Call|]. split; [exact Stop|].

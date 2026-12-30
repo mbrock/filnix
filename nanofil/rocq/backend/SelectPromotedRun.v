@@ -135,7 +135,7 @@ Proof.
     unfold saved in Conv. rewrite saved_conversion in Conv.
     destruct (SelectVariadicStep.indirect_receipt w md c ge f st locals b rest j cs m fuel r q args n base g xs ys (pd_conv pd) first bs init base'
       Program Ready Replay Extent ltac:(unfold value_x; fold lo pm; now rewrite Q) Global Actual Found
-      (conversion _ _ _ _ _ Enough ltac:(cbn in Ret |- *; tauto) Conv) Blocks Var (Fresh ys) Load Words FreshB) as (One & Two & Past).
+      (conversion _ _ _ _ _ Enough ltac:(clear -Ret; cbn in Ret |- *; tauto) Conv) Blocks Var (Fresh ys) Load Words FreshB) as (One & Two & Past).
     split; [eapply rt_trans; [apply rt_step; exact One|apply rt_step; exact Two]|exact Past].
   - right. split; [reflexivity|]. split; [exact Home|]. split; [exact Send|]. split; [exact Protected|].
     intros t' resume Addr End Clear SavedPC. unfold promoted_window,tail,return_lines in *.

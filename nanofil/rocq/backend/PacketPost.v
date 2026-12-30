@@ -35,11 +35,13 @@ Proof.
   eapply rt_trans; [apply snapshot; reflexivity|]. eapply rt_trans with (y:=proceed (snap (mkMem mem [] aux atom))); apply rt_step,OpenIR.open_core,step_next; reflexivity.
 Qed.
 Lemma accept site0 m0 : m_regions m0 = [] -> LocatedMemory.canonical_memory m0 -> site_name site0 = name -> site_result site0 = CVoid ->
+   site_args site0 = args ->
    LinkedIR.accepted E (env A) site0 xs m0 RetVoid (post m0).
 Proof.
-  intros Empty Can N R. assert (Effect : E (env A) site0 xs m0 RetVoid (post m0)).
-  { exists 1%nat. cbn [LinkedIR.E_n]. unfold LinkedIR.extend. rewrite N,R. split; [reflexivity|]. split; [reflexivity|].
-    exists fr,(-1),(final0 m0),RetVoid. split; [reflexivity|]. split; [lia|].
+  intros Empty Can N R Args. assert (Effect : E (env A) site0 xs m0 RetVoid (post m0)).
+  { exists 1%nat. cbn [LinkedIR.E_n]. unfold LinkedIR.extend. rewrite N. split; [reflexivity|]. split; [reflexivity|].
+    exists (repeat null 4),None,fr,(-1),(final0 m0),RetVoid. rewrite R,Args. split; [reflexivity|].
+    split; [reflexivity|]. split; [lia|].
     destruct (ir0 (LinkedIR.E_n lookup 0) _ Empty) as (Path & C & Stop & Freed). repeat split; assumption. }
   split; [exact Effect|]. intros _. eapply LinkedRows.E_link_boundary; [exact environments|exact Effect|exact Can| | |rewrite R; now exists []].
   - rewrite Empty. intros b r0 Bad. discriminate.

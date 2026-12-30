@@ -7,7 +7,7 @@ From Nanofil Require Import Term Syntax Values Memory Semantics ExternalMachine 
 From Backend Require Import Asm Layout Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Flow
   Amd64Procedure Amd64ProcedureLoop Amd64File Gimso SelectTerms SelectRep SelectRuntime
   SelectContext SelectFramedSafety SelectImport SelectCrossEntry SelectCrossEdge FunctionImage ImageViews.
-From Backend Require LinkedIR LinkedRows SelectCrossMap ViewTransport PacketTransfer PacketCore Amd64EmitGlobals PacketRoot SelectLibrary SelectReturn SelectInv SelectStack.
+From Backend Require LinkedIR LinkedPacket LinkedRows SelectCrossMap ViewTransport PacketTransfer PacketCore Amd64EmitGlobals PacketRoot SelectLibrary SelectReturn SelectInv SelectStack.
 Import ListNotations.
 Local Open Scope Z_scope.
 Lemma before md (g f:func) k l : validated md -> nth_error md k = Some (IFunc g) -> nth_error md l = Some (IFunc f) ->
@@ -59,7 +59,7 @@ Proof.
   destruct Route as (Route & Env & Find & Symbol & Label).
   destruct Ask as (Row & Zero & (f & block & Fun & Block & Site) & Lower & _ & _ & _ & _ & _ & Room & Cont & _ & Valid & Provenance & Enter & Reg).
   destruct (Rows _ _ Row) as (Outside & _ & _ & _ & _ & Name & _).
-  destruct (Calls _ _ _ _ _ Outside Fun Block Site) as (b' & sig & Row' & _ & Sig & Capable).
+  destruct (Calls _ _ _ _ _ Outside Fun Block Site) as (b' & sig & Row' & Code & Sig & Capable).
   change (table A (site_name site) = Some b') in Row'. rewrite Row in Row'. injection Row' as <-.
   unfold w,active_world in Zero. rewrite Zero in Capable.
   destruct Def as (g & Member & N & Var & NoLocal & Separate & Ok & Pre & pl & rc & Plan & Context & Range).
@@ -105,6 +105,7 @@ Proof.
   destruct (Typed (site_result site) Sig) as [ys Packet].
   assert (Effect : LinkedIR.E_link L (env A) site xs m o t).
   { refine (LinkedIR.compiled_return _ _ _ _ _ _ _ _ _ Route Name Find _).
+    apply (proj2 (LinkedPacket.buffer_prefix _ _ _ site xs _ _ _ _ _ _ sig Pre Cells Sig Code)).
     exists fr,fuel,ir,o. split; [exact First|]. split; [exact Neg|]. split; [exact Steps|].
     split; [exact End|]. split; [exact Final|]. split; [exact Clean|].
     destruct (site_result site),o; try contradiction; reflexivity. }

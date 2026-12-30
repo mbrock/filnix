@@ -214,10 +214,10 @@ Definition generic_header w base generic := base+24 <= size_modulus S64 /\
   forall v m, represents_memory w v m -> accessible S64 (base+16) v = true /\
     word_at v (base+16) = 0 /\ accessible S64 (base+8) v = true /\ word_at v (base+8) = generic.
 
-(** A local object must point to this file's adapter. The linked images
-    we checked did not exercise a fixed definition over the signature
-    limit or a strong export that another shared library preempts.
-    The linker must still establish the address in both cases. *)
+(** A local function object must point to this file's adapter. The linker
+    must check the address even when a fixed function has too many
+    parameters for a fast entry. It must also handle a shared library
+    that overrides a strong export. Our examples cover neither case. *)
 Definition dynamic_links_on (s : func -> bool) w md {rt code} (a : addresses rt code) ge := needs_dynamic md = true ->
   (forall n g b, find_direct n md = Some (Semantics.Defined g) -> function_lower w n = Some b ->
     lookup n (ge_globals ge) = Some (mkPtr b (Fn n))) /\
@@ -280,9 +280,7 @@ Definition compatible_result := SelectResult.compatible_result.
 
 (** A fast callee returns its own value in RDX. A caller that asks
     for a 32-bit integer observes only the low half of that value. *)
-Definition observed r body := match r,body with
-  | CResult _ W, Ret (WInt x) => Ret (WInt (wrap S32 x))
-  | _, _ => body end.
+Definition observed := LinkedIR.observed.
 
 (** The signature counts both integer widths as one class. For a fast
     call we also compare the IR classes. This comparison concerns all

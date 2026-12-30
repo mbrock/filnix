@@ -6,7 +6,7 @@ From Stdlib Require Import List.
 From Nanofil Require Import Syntax Values Memory Semantics ExternalMachine.
 From Backend Require Import Amd64Procedure SelectTerms SelectRep SelectRuntime SelectRetained SelectContext
   SelectFramedSafety SelectImport SelectCrossProtect SelectFileExit.
-From Backend Require LinkedIR LinkedRows SelectLocalFrame SelectCrossRestore History Ledger ExitHistory.
+From Backend Require LinkedIR LinkedExact LinkedRows SelectLocalFrame SelectCrossRestore History Ledger ExitHistory.
 
 Lemma refund w m last child t : Ledger.account w m last -> invalidate_locals child last = Some t ->
   LinkedIR.rows m t -> History.carry w m last child.
@@ -36,6 +36,8 @@ Theorem through md origin inner F thread D src dst site j v o last child m :
   LinkedRows.environments L -> L src (site_name site) = Some (dst,call_function inner) ->
   fn_name (call_function inner) = site_name site -> find_fn dst (site_name site) = Some (Semantics.Defined (call_function inner)) ->
   fn_ret (call_function inner) = Abi.result_ret (site_result site) ->
+  map fst (fn_params (call_function inner)) = map SelectPacket.arg_class (site_args site) ->
+  (exists tag, Abi.call_signature (site_result site) (site_args site) = Some tag) ->
   ready w md origin -> stack_space w origin -> SelectCrossProtect.slots_at origin v ->
   outer F = call_machine origin -> loan F = lent origin -> valid_context w F inner -> entered F w inner ->
   surviving (call_machine origin) (call_machine inner) -> registered_at w thread inner F D ->
@@ -45,14 +47,15 @@ Theorem through md origin inner F thread D src dst site j v o last child m :
     LinkedIR.accepted E src site (call_arguments inner) (call_memory inner) o t /\
     History.paid w (call_memory inner) t /\ ExitHistory.trace w E m t.
 Proof.
-  intros Envs Link Name Found Sig Ready Space Overflow Base Loan Context Enter Survive Reg Before Account [_ Done].
+  intros Envs Link Name Found Sig Params [tag Code] Ready Space Overflow Base Loan Context Enter Survive Reg Before Account [_ Done].
   destruct (Done j eq_refl) as (t & Given & Fit & Typed & Pop).
   pose proof (SelectCrossRestore.restore E w md origin inner F thread D dst j v o t Ready Space (fun _ => Overflow)
     Base Loan Context Enter Survive Reg Given) as Delivery.
-  destruct Enter as (_ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & Bytes & Objects & Empty & _).
+  destruct Enter as (_ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & Bytes & Objects & Empty & Args & _).
   destruct Given as (fr & fuel & ir & K & ro & arr & Frame & Neg & Path & Stack & Final & _ & Clean & _).
   assert (Effect : E src site (call_arguments inner) (call_memory inner) o t).
   { refine (LinkedIR.compiled_return _ _ _ _ _ _ _ _ _ Link Name Found _).
+    apply (proj2 (LinkedExact.exact_abi _ _ _ site _ _ _ _ tag Sig Params Code Args)).
     exists fr,fuel,ir,o. split; [exact Frame|]. split; [exact Neg|]. split; [exact Path|].
     split; [exact Stack|]. split; [exact Final|]. split; [exact Clean|].
     destruct (Typed _ Sig) as [ys Packet]. destruct (site_result site),o; try contradiction; reflexivity. }
