@@ -2,7 +2,7 @@
     the callee will return. We check the call immediately. We check
     later helper requests only on paths the processor actually takes. *)
 
-From Stdlib Require Import List String ZArith.
+From Stdlib Require Import List String ZArith Relations.
 From Nanofil Require Import Syntax Values Memory Semantics.
 From Backend Require Import Asm Amd64Word Amd64Machine Amd64Flow Amd64Procedure
   Amd64ProcedureLoop Amd64File Located LocatedAllocation SelectTerms Gimso SelectFile SelectFragment.
@@ -80,6 +80,46 @@ Fixpoint fragment_with (lines : list line) p l u : Prop :=
       | None => False end
   | _ => False end.
 End Plan.
+
+(** A caller may need evidence about allocations that the ordinary
+    call contract forgets. We follow the stronger IR path to each cut
+    and exit before we project the steps to the ordinary contract.
+    After a transfer we extend the path with the steps supplied by
+    that return, so we never have to reconstruct them from registers. *)
+Theorem carry_path {rt code} (a : addresses rt code) (E F : OpenIR.effect) r owned result target ge lo c cut rep after
+    root stop l pc u :
+  (forall site xs m o t, E ge site xs m o t -> F ge site xs m o t) ->
+  (forall last j v, OpenLocated.open_lreachable E ge lo root last -> rep c last j v -> after c last j v) ->
+  (forall last why v o, OpenLocated.open_lreachable E ge lo root last ->
+    result c why v o (lc_mem last) -> target c why v o (lc_mem last)) ->
+  tree a E r owned result ge lo c cut rep stop l pc u -> OpenLocated.open_lreachable E ge lo root l ->
+  tree a F r owned target ge lo c cut after stop l pc u.
+Proof.
+  intros Project Leaf Exit.
+  assert (Forget : forall x y, OpenLocated.open_lreachable E ge lo x y -> OpenLocated.open_lreachable F ge lo x y).
+  { intros x y Steps. induction Steps.
+    - apply rt_step. destruct H; [now apply OpenLocated.located_core|].
+      eapply OpenLocated.located_import; [eassumption|eassumption|eassumption|apply Project; eassumption|eassumption..].
+    - apply rt_refl.
+    - eapply rt_trans; eassumption. }
+  revert stop l pc u. fix IH 5. intros stop l pc u T Path.
+  destruct T as [l pc u State|l next pc u n At Steps Tail|l pc u op suf args x At Permit Stay Next Halt Progress|
+    l pc u op suf args accept x At Permit Away Ask Resume].
+  - apply leaf. exact (Leaf _ _ _ Path State).
+  - eapply label_step; [exact At|exact Steps|]. apply (IH _ _ _ _ Tail).
+    eapply rt_trans; [exact Path|now apply OpenLocated.lift_run].
+  - eapply local_step; [exact At|exact Permit|exact Stay| | |exact Progress].
+    + intros h j v Choice Step. destruct (Next h j v Choice Step) as (m & Steps & More).
+      exists m. split; [now apply Forget|]. apply (IH _ _ _ _ More). eapply rt_trans; eassumption.
+    + intros h why v Choice Step. specialize (Halt h why v Choice Step).
+      destruct why as [[j| |]| | | |]; try exact Halt.
+      all: destruct Halt as (last & o & Steps & Final & Reason & Result); exists last,o;
+        split; [exact Steps|]; split; [exact Final|]; split; [exact Reason|];
+        eapply Exit; [eapply rt_trans; [exact Path|now apply OpenLocated.lift_run]|exact Result].
+  - eapply transfer; [exact At|exact Permit|exact Away|exact Ask|]. intros v Accept Prefix.
+    destruct (Resume v Accept Prefix) as (m & Steps & More). exists m. split; [now apply Forget|].
+    apply (IH _ _ _ _ More). eapply rt_trans; eassumption.
+Qed.
 
 (** The invariant promises a segment whenever the processor reaches
     its first line. Accepting a possible result alone cannot establish
