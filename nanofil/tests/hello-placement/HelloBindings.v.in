@@ -1,0 +1,76 @@
+(** The import table also serves calls through a function object. We
+    restrict the table to names that the caller actually imports, so a
+    lookup through an object cannot select an unrelated private function. *)
+From Stdlib Require Import List String Bool ZArith.
+From Nanofil Require Import Term Syntax Semantics ExternalMachine Steps.
+From Backend Require Import SelectRuntime SelectCrossEdge SelectCrossLinks ImageEnvironment Layout Plan.
+From Backend Require SelectImport SelectStubGetter FunctionImage.
+From Hello Require Import HelloOffsets.
+Require Import Owners OwnerProof HelloTargets HelloFiles HelloLinks HelloImports.
+Import ListNotations.
+Local Open Scope string_scope.
+
+Definition calls md := flat_map (fun it => match it with
+  | IFunc f => flat_map (fun b => flat_map (fun op => match op with
+    | Call _ (Global n) _ => [n] | _ => [] end) (b_insts b)) (fn_blocks f)
+  | _ => [] end) md.
+Definition requested md n := existsb (name_eqb n) (calls md) && SelectStubGetter.accepts md [] RefStrong n.
+Lemma request md n : requested md n = true <-> outside_name md n.
+Proof.
+  unfold requested. rewrite andb_true_iff,existsb_exists. split.
+  - intros [(t & I & N) A]. apply term_eqb_eq in N. subst t.
+    unfold calls in I. apply in_flat_map in I as (it & F & I). destruct it as [f| | |]; try contradiction.
+    apply in_flat_map in I as (b & B & I). apply in_flat_map in I as (op & O & I).
+    destruct op; try contradiction. match type of O with In (Call _ ?v _) _ => destruct v end;
+      try contradiction. destruct I as [<-|[]].
+    exact (proj1 (SelectStubGetter.outside _ _ _ _ _ _ _ _ A F B O)).
+  - intros [(f & b & d & args & F & B & I) [D [A [T [Data Free]]]]]. split.
+    + exists n. split; [|apply term_eqb_refl]. unfold calls. apply in_flat_map.
+      exists (IFunc f). split; [exact F|]. apply in_flat_map. exists b. split; [exact B|].
+      apply in_flat_map. exists (Call d (Global n) args). split; [exact I|now left].
+    + unfold SelectStubGetter.accepts,SelectStubGetter.external. rewrite D,A,T,Free.
+      cbn [Amd64ProcedureLoop.label_pc]. rewrite term_eqb_refl, andb_true_l,andb_true_r.
+      apply negb_true_iff,not_true_iff_false. intros Bad. apply existsb_exists in Bad as (it & M & Eq).
+      destruct it; try discriminate. apply term_eqb_eq in Eq. subst. eapply Data. exact M.
+Qed.
+
+Definition tag n := match fast offsets n with Some (sig,_) => sig | None => 0%Z end.
+Definition target n := impl_symbol (tag n) (name_text n).
+Section Image.
+Variable L : layout.
+Variable H : helpers.
+Variable choose : Fin.t 38 -> Z -> option string.
+Hypothesis Ad : admissible L offsets.
+Variable library_rows : Fin.t 38 -> SelectImport.imports.
+Let raw := files L H choose Ad library_rows.
+Definition bindings i : SelectImport.imports := fun n =>
+  if requested (source i) n then
+    match K L H choose Ad library_rows (env (raw i)) n with
+    | Some (dst,g) => Some (SelectImport.Binding (target n) g dst)
+    | None => library_rows i n end
+  else None.
+Let image := files L H choose Ad bindings.
+Let links := K L H choose Ad bindings.
+
+Lemma selected i n b : SelectCrossEdge.table (image i) n = Some b -> outside_name (source i) n.
+Proof.
+  change (SelectCrossEdge.table (image i)) with (bindings i). unfold bindings.
+  destruct (requested _ _) eqn:R; [intros; now apply request|discriminate].
+Qed.
+Lemma compiled i n j g : outside_name (source i) n -> In (IFunc g) (source j) -> fn_name g = n ->
+  SelectCrossEdge.table (image i) n = Some (SelectImport.Binding (target n) g (env (image j))).
+Proof.
+  intros Out M N. change (SelectCrossEdge.table (image i)) with (bindings i). unfold bindings at 1.
+  rewrite (proj2 (request _ _) Out).
+  rewrite (resolves L H choose Ad library_rows (env (raw i)) i n j g Out M N). reflexivity.
+Qed.
+Lemma agreement i site b j : SelectCrossEdge.table (image i) (site_name site) = Some b -> defines (image j) site ->
+  links (env (image i)) (site_name site) = Some (env (image j),SelectImport.callee b) /\
+  SelectImport.environment b = env (image j) /\ SelectImport.symbol_name b = target (site_name site).
+Proof.
+  intros Row (g & M & N). pose proof (selected _ _ _ Row) as Out.
+  rewrite (compiled _ _ _ _ Out M N) in Row. injection Row as <-.
+  exact (conj (resolves L H choose Ad bindings (env (image i)) i _ j g Out M N) (conj eq_refl eq_refl)).
+Qed.
+End Image.
+Print Assumptions agreement.

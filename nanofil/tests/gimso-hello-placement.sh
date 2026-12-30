@@ -55,7 +55,7 @@ wait "$control"
 proofs Controls
 proofs HelloPlacement | tee "$out/placement.log"
 wait "$getters"
-proofs HelloTargets RouteChecks CopyChecks HelloLinks HelloImports & routes=$!
+proofs HelloTargets RouteChecks CopyChecks HelloLinks HelloImports HelloBindings & routes=$!
 proofs Archive
 wait "$declarations"
 proofs Ordinary HelloLinked | tee "$out/linkage.log"
@@ -77,6 +77,7 @@ closed HelloLinks private_copies private.log
 closed HelloLinks environments_at environments.log
 closed HelloLinks outside outside.log
 closed HelloImports resolves resolves.log
+closed HelloBindings agreement agreement.log
 closed HelloPlacement placement closure.log
 closed HelloTargets targets_at targets.log
 closed RouteChecks checked_at checked.log
