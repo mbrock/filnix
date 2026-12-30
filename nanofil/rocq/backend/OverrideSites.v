@@ -44,7 +44,7 @@ Lemma first_sites : image_sites pair locate relocate shared source_id call.
 Proof.
   intros log j p l name u m A _ _ _ Run [-> _] At Actual _ [(_ & _ & _ & Kind)|[Listed _]].
   2: { unfold data_getter in Listed. rewrite Bool.andb_true_iff in Listed. destruct Listed as [_ Bad]. discriminate. }
-  destruct Actual as [[Local Form]|(a & _ & _ & _ & Target)].
+  destruct Actual as [[Local [Form _]]|(a & _ & _ & _ & Target)].
   - destruct (caller_path _ _ _ _ Run) as [n Tail]. cbn [path] in Tail. unfold A in *. rewrite At in Tail.
     destruct l as [| |op suf args|]; try discriminate; try contradiction.
     destruct Tail as [Plain _]. unfold ordinary in Plain. rewrite Local,Form in Plain. discriminate.
@@ -132,5 +132,5 @@ Proof.
   intros Name Low log j p l name u m A Honest Build Outside Run [-> Level] At Actual.
   destruct (leaf_path_only _ _ _ _ _ Name Low Outside Run O Level) as [_ [_ Reach]].
   eapply SelectCrossLeaf.any_sites; [exact Name|exact Low|exact Honest|exact Build|exact Outside|exact Reach|exact At|].
-  destruct Actual as [H|(a & _ & _ & _ & Bad)]; [now left|discriminate].
+  destruct Actual as [[Local [Form _]]|(a & _ & _ & _ & Bad)]; [left; now split|discriminate].
 Qed.

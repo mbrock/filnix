@@ -70,10 +70,14 @@ Qed.
 (** The runtime contract concerns only calls that this invocation
     makes itself. A nested caller supplies its own contract. *)
 Lemma sites c : image_sites files locate relocate w i c ->
-  sites_for_by (prefix c) (fun x => locate x = None) w (program A) c (addr A).
+  sites_for_by (fun p u => prefix c p u /\ forall l, nth_error (code A) p = Some l -> leaves l u = false)
+    (fun x => locate x = None) w (program A) c (addr A).
 Proof.
-  intros Sites p l name u m Honest Built Outside (log & Run & Depth) At.
-  exact (Sites log i p l name u m Honest Built Outside Run (conj eq_refl Depth) At).
+  intros Sites p l name u m Honest Built Outside [(log & Run & Depth) Here] At Kind.
+  apply (Sites log i p l name u m Honest Built Outside Run (conj eq_refl Depth) At).
+  destruct Kind as [[Local Form]|Indirect]; [|now right].
+  left. split; [exact Local|]. split; [exact Form|]. specialize (Here l At).
+  unfold leaves in Here. destruct (foreign files locate relocate i l u); [discriminate|reflexivity].
 Qed.
 
 Lemma push p u j q l : foreign files locate relocate i l u = Some (j,q) -> pushable files i p u ->

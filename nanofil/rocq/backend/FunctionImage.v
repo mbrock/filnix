@@ -259,7 +259,7 @@ Definition in_scope (i : id) log j := j = i /\ depth log O.
 Definition image_sites w i c := forall log j p l name u m, let A := files j in
   honest w (rt A) -> compiles_to_amd64 (program A) (code A) -> returns_outside (addr A) c ->
   reaches i c log j p u -> in_scope i log j -> nth_error (code A) p = Some l ->
-  ((local_call (code A) l = None /\ helper_form l = ins0 "call" [plt name]) \/
+  ((local_call (code A) l = None /\ helper_form l = ins0 "call" [plt name] /\ foreign j l u = None) \/
    (exists a, file_decode (code A) l = Some (Extra (Indirect a)) /\
       let x := effective_address a u in accessible S64 x u = true /\
       locate (word_at u x) = None /\ external_at (addr A) (word_at u x) = Some name)) ->

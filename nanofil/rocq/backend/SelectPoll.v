@@ -181,6 +181,7 @@ Lemma call_loan_by w md c {rt code} (a : addresses rt code) (mode : routing a) p
 Proof.
   intros H Comp [Out Sites] Reach Here Runtime Hist Site Lock.
   pose proof (SelectExternal.compiled_external md code name Comp Runtime) as External.
+  pose proof (service_here mode c pc v _ Reach Here (runtime_here mode pc name v Here External Runtime)) as Service.
   eapply Sites; try eassumption; [left; split; [exact External|reflexivity]|now left].
 Qed.
 

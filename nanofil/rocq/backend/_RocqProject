@@ -1658,6 +1658,7 @@ ViewFiles.v
 ViewHonest.v
 ViewReady.v
 ViewRun.v
+ViewSites.v
 ViewGetter.v
 FileCuts.v
 ImageCore.v

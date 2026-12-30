@@ -103,7 +103,7 @@ Proof.
     assert (Site : data_getter_site w c name u).
     { split; [exact (classified _ _ _ _ Row)|]. split; [fold s; lia|now split]. }
     assert (Comp : compiles_to_amd64 md code) by (exists outputs; auto).
-    destruct (proj2 Out pc _ name u _ H Comp (proj1 Out) Reach Here (or_introl (conj External eq_refl))
+    destruct (proj2 Out pc _ name u _ H Comp (proj1 Out) (service_here mode c pc u _ Reach Here Route) Here (or_introl (conj External eq_refl))
       (history_at _ _ _ _ _ _ _ _ State) (or_intror Site) (locks_at _ _ _ _ _ _ _ _ State)) as [Valid Loan].
     refine (borrowed_line_by w md a mode ge lo cut rep c l pc u name Route Ready H Reach Here External _ _ Valid Loan _ _).
     - unfold reporter,name. simpl. intuition discriminate.

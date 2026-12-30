@@ -49,10 +49,23 @@ Definition stays x u := SelectRun.leaves policy_of x u = false.
     same proof of the whole list for every starting state. *)
 Definition stays_on lines := forall x, In x lines -> forall u, stays x u.
 
-(** When a function pointer names code in another file, the runtime
-    owes no answer. We check the address against the whole image
-    instead of just the file that contains the call. *)
-Definition services w md c := SelectRuntime.sites_for_by (reaches c)
+(** The caller needs permission to invoke a runtime helper only when
+    the call stays in its file. A [[getter]] in another file runs its
+    own instructions, even when the caller lists it as an import. *)
+Definition service_prefix c := match mode with
+  | FileRun _ hs => amd64_reaches a c
+  | ImageRun _ r _ _ _ _ => fun p u => SelectRun.prefix r c p u /\
+      forall l, nth_error code p = Some l -> SelectRun.leaves r l u = false end.
+
+Lemma service_here c p u l : reaches c p u -> nth_error code p = Some l ->
+  stays l u -> service_prefix c p u.
+Proof.
+  unfold service_prefix,reaches,stays,policy_of. destruct mode; [auto|].
+  intros Run At Here. split; [exact Run|].
+  intros x Eq. rewrite At in Eq. injection Eq as Same. now subst x.
+Qed.
+
+Definition services w md c := SelectRuntime.sites_for_by (service_prefix c)
   (match mode with FileRun _ _ => fun x => line_at a x = None
    | ImageRun _ _ outside _ _ _ => outside end) w md c a.
 
