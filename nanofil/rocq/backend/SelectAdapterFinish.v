@@ -23,10 +23,10 @@ Context (w : SelectRuntime.world) (md : Syntax.module) (os : list (list (list li
   {rt : Amd64Flow.linkage} (a : addresses rt (output_lines os)) (ge : genv) (hs : nat -> nat -> havoc)
   (c : function_call) (s parent before u : machine) (caller : rctx) (pl : plan)
   (lf : lframe) (cs : list (lframe * pending)) (prior m : Memory.mem) (locals : list (name * option oid)) (fuel : Z)
-  (f : func) (st : store) (b : name) (j : jump) (dest : SelectResult.destination) (links ls : list Z).
+  (f : func) (st : store) (b : name) (j : jump) (dest : SelectImportLane.output) (links ls : list Z).
 Let lo := layout_of md.
 Let pm := lo_place lo (lf_fn lf).
-Let pd := converted_pending (SelectResult.result_binding caller dest) (fn_ret f).
+Let pd := converted_pending (SelectImportLane.binding_of caller dest) (fn_ret f).
 Let fr := mkLFrame f st locals None (Exec b [] j).
 Let l := mkLConfig fr ((lf,pd)::cs) prior fuel.
 Let outer := call_machine c.
@@ -49,8 +49,8 @@ Theorem finish_adapter K ro arrays resume v x cap lw drop extra :
   stack outer + 8 <= tls s \/ tls s + 24 <= stack s ->
   Abi.lower_function (Abi.module_symbols md) (lf_fn lf) = Some pl ->
   allocated_context (Abi.module_symbols md) (lf_fn lf) pl = Some caller ->
-  local_objects (lf_fn lf) = [] -> call_home pm caller dest ->
-  (let '(need,results) := Abi.generic_result (SelectResult.result_binding caller dest) in
+  local_objects (lf_fn lf) = [] -> SelectImportLane.dynamic_home pm caller dest ->
+  (let '(need,results) := Abi.generic_result (SelectImportLane.binding_of caller dest) in
    exists res done retok exc finish last,
      Abi.adapter_return (fn_ret f) = Some res /\ In (fn_ret f) [RVoid; RClass W; RClass L; RClass P; RClass Double] /\
      (last < List.length code)%nat /\ read_at S64 (bytes s) (stack s+drop+save_size extra+16) = address_of a last /\
@@ -88,7 +88,7 @@ Proof.
   assert (Floor : limit outer - stack_slack <= stack v) by lia.
   destruct (adapter_saved w md c Ready lf pd cs s u links parent before ls caller Chain drop extra Link Frame Apart v SP Bytes Floor Regs BackV)
     as (BX & PagesV & Extra & Save & Addr).
-  remember (Abi.generic_result (SelectResult.result_binding caller dest)) as pair eqn:Pair. destruct pair as [need cells].
+  remember (Abi.generic_result (SelectImportLane.binding_of caller dest)) as pair eqn:Pair. destruct pair as [need cells].
   destruct Window as (res & done & retok & exc & finish & last & Res & Kind & Bound & Address & BodyAt & TailAt & Interior & Rest & Exit).
   rewrite Address in Addr.
   pose proof (exit_adapter a c ge lo l (result:=result) (fn_ret f) res done resume v before last drop extra
@@ -145,7 +145,7 @@ Proof.
     set (next := mkLConfig (with_store lf out) cs m fuel).
     assert (Step : lstep ge lo l next).
     { apply (SelectThunkFinish.pop_step ge lo f st locals b j lf pd cs prior m fuel out x cap Pop Value).
-      unfold pd. destruct (SelectResult.result_binding caller dest) as [|d k|ds]; try contradiction.
+      unfold pd. destruct (SelectImportLane.binding_of caller dest) as [|d k|ds]; try contradiction.
       - change (out = refresh (lf_store lf) z) in Copy. unfold next. rewrite Copy.
         exact (discard_converted ge _ f st b j lf cs m fuel x cap z Value).
       - destruct Copy as (Kind' & Temp & Only & Read & Other).

@@ -31,16 +31,14 @@ Qed.
     show that the caller runs only the register moves. *)
 Lemma argument_trace {rt code} (a : addresses rt code) c lo l rc u e R args xs zs :
   let s := call_machine c in let ws := Abi.fast_args args in let pop := reservation ws in
-  exit_area rc s u -> frame rc s u -> packed rc s u e R args xs zs ->
+  exit_area rc s u -> frame rc s u -> SelectMixed.mixed rc s u e R args xs zs ->
   0 <= pop <= stack_slack - 16 -> pop <= stack u -> limit s <= stack u -> stack u <= stack s ->
   (forall p, stack u - pop <= p -> p+8 <= stack u -> accessible S64 p u = true) ->
   trace a c lo l (setup rc ws) u (fun v => sources_intact rc s u v /\ stack v = stack u - pop /\
     (forall p, p < stack v \/ stack u <= p -> bytes v p = bytes u p) /\
     (pop = 0 -> bytes v = bytes u) /\ packet ws zs v (stack v)).
 Proof.
-  intros s ws pop Area Frame Given Room Enough Low High Access.
-  assert (Values : SelectMixed.mixed rc s u e R args xs zs).
-  { clear -Given. induction Given; [constructor|destruct half; eapply SelectMixed.scalar; eauto; reflexivity|now apply SelectMixed.pointer]. }
+  intros s ws pop Area Frame Values Room Enough Low High Access.
   pose proof (argument_loads a c lo l rc u _ _ _ _ _ Area (proj1 Frame) Values) as Loads.
   pose proof (SelectMixed.mixed_fit _ _ _ _ _ _ _ _ Values) as Fits. fold ws in Loads,Fits.
   pose proof (proj1 (proj2 Frame)) as Floor. rewrite <- (app_nil_r (setup _ _)).
@@ -74,7 +72,7 @@ Lemma fast_segment {result : FileCall.exit_contract} (LocalExit : SelectCall.loc
   SelectRuntime.ready w md c -> backed c u -> SelectRetained.resident w md c l u -> active_frame w md os a c s l u ->
   Abi.lower_function sy f = Some pl -> allocated_context sy f pl = Some rc -> rc_framed rc = true ->
   slot (rc_cx rc) KAux = Some off -> 8 <= off <= depth rc -> contents s u off = base ->
-  packed rc s u e R args xs zs -> 0 <= pop <= stack_slack - 16 -> placed_at (output_lines os) pc lines ->
+  SelectMixed.mixed rc s u e R args xs zs -> 0 <= pop <= stack_slack - 16 -> placed_at (output_lines os) pc lines ->
   (forall i, (pc < i < last)%nat -> cuts os md i = false) ->
   (forall j v, let t := prepare_fast (tls s) base v in S j = last -> SelectRuntime.represents_memory w t (lc_mem l) ->
     sources_intact rc s u v -> stack v + pop = stack u ->

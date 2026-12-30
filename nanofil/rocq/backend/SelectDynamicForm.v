@@ -7,7 +7,7 @@ From Stdlib Require Import List String ZArith Bool.
 From Nanofil Require Import Term Syntax Semantics Steps Dominance.
 From Backend Require Import Asm Text Plan Layout Regs Emit Fuse Amd64Word Amd64Machine Amd64AuditCompiler
   Amd64AllocatedHome Amd64StaticUsesLines Amd64Compiled Located Gimso SelectRep SelectDriver SelectLayout
-  SelectInvoke.
+  SelectInvoke SelectImportLane SelectPacket.
 From Backend Require SelectImport SelectResult SelectMemoryALU SelectFastSource SelectFastWindow SelectFastForm
   SelectAuxSlot SelectFunctionGet SelectDirect SelectGenericSetup SelectAdapterCall SelectExternal SelectHomes SelectWire.
 From Backend Require SelectIndirectSetup SelectReservation SelectNamedTarget SelectSnapshotLayout SelectRuntime.
@@ -72,8 +72,41 @@ Definition local_path md sig args result item := match item with
     | _,_ => false end
   | _ => true end.
 
+(** Only the dynamic branch accepts a Double channel. A copied function
+    still uses the integer and pointer decoder. *)
+Definition dispatch idx d p sig args size cells need results :=
+  EPlain idx (PAbi [AOrigin; AReserveResult Registers;
+    ADispatch (Tmp p) sig Registers (Abi.fast_args args) (channels_of d) size cells need results;
+    AReleaseResult Registers]).
+
+Definition decode op := match op with
+  | EPlain idx (PAbi [AOrigin; AReserveResult Registers;
+      ADispatch (Tmp p) sig Registers ws ch size cells need results; AReleaseResult Registers]) =>
+    if Z.eqb sig Abi.never_signature then None else
+    let packet := fun d : output => option_map (fun args => (idx,d,p,sig,args,size,cells,need,results)) (unpack ws) in
+    match ch with
+    | ChSlots [] => packet (General (SelectResult.Plain None))
+    | ChSlots [KTmp d] => packet (General (SelectResult.Plain (Some d)))
+    | ChSlots [KTmp d;KLower (KTmp e)] => if name_eqb d e then packet (General (SelectResult.Pair d)) else None
+    | ChFloat Double d => packet (Lane Amd64Xmm.DoubleLane d)
+    | _ => None end
+  | _ => None end.
+
+Lemma decode_spec op idx d p sig args size cells need results : decode op = Some (idx,d,p,sig,args,size,cells,need,results) ->
+  op = dispatch idx d p sig args size cells need results /\ Z.eqb sig Abi.never_signature = false /\
+  match d with General _ | Lane Amd64Xmm.DoubleLane _ => True | _ => False end.
+Proof.
+  unfold decode. repeat match goal with
+  | |- (if Z.eqb ?s Abi.never_signature then _ else _) = _ -> _ => destruct (Z.eqb s Abi.never_signature) eqn:Fast; [discriminate|]
+  | |- (if name_eqb ?d ?e then _ else _) = _ -> _ => destruct (name_eqb d e) eqn:Eq; [apply name_eqb_true in Eq; subst e|discriminate]
+  | |- option_map _ (unpack ?ws) = _ -> _ =>
+      destruct (unpack ws) eqn:Same; [apply unpack_spec in Same; subst ws|discriminate]
+  | |- match ?v with _ => _ end = _ -> _ => destruct v; cbn beta zeta; try discriminate end.
+  all: injection 1; intros; subst; split; [reflexivity|now split].
+Qed.
+
 Definition return_lines rc b idx d :=
-  let '(need,out) := Abi.generic_result (SelectResult.result_binding rc d) in
+  let '(need,out) := Abi.generic_result (binding_of rc d) in
   let cx := rc_cx rc in
   [ins "test" "b" [imm 1;reg "al"]; ins0 "jnz" [sym (special_label cx "exc")]] ++
   rgeneric_results rc need out (local_label cx b (decimal idx) "retok") ++
@@ -84,19 +117,19 @@ Definition slow_lines rc b idx args d :=
    label (local_label (rc_cx rc) b (decimal idx) "generic")] ++
   SelectGenericSetup.setup rc args ++ SelectAdapterCall.generic_line :: return_lines rc b idx d.
 
-Definition admits (destination_ok : plan_item -> SelectResult.destination -> bool)
+Definition admits (destination_ok : plan_item -> output -> bool)
     (packet_ok : plan_item -> list arg -> bool) (pointer_source : plan_item -> value -> bool)
     (placement_of : plan_item -> placement) md x := match action x with
   | Instruction ord eb off op =>
-    match SelectFastForm.decode op,nth_error (fn_blocks (fn x)) ord,local_objects (fn x) with
+    match decode op,nth_error (fn_blocks (fn x)) ord,local_objects (fn x) with
     | Some (idx,d,p,sig,args,size,cells,need,results),Some b,[] =>
-      let rc := context x in let r := SelectResult.result_binding rc d in
+      let rc := context x in let r := binding_of rc d in
       match SelectFastSource.copied_function (fn x) p,slot (rc_cx rc) KAux,Abi.call_signature r args with
       | None,Some aux,Some actual =>
         let ws := Abi.fast_args args in
         let fast := SelectFastWindow.prefix rc (eb_label eb) idx p sig ++ SelectIndirectSetup.fast_send rc ws in
         let result := SelectReservation.release (SelectReservation.reservation ws) ++
-          rfast_result rc Plan.Registers (SelectResult.result_slots d) in
+          rfast_result rc Plan.Registers (channels_of d) in
         let slow := slow_lines rc (eb_label eb) idx args d in
         rc_framed rc && (depth rc mod 16 =? 0) && destination_ok x d && packet_ok x args &&
         pointer_source x (Tmp p) && SelectAuxSlot.aux_slot rc (placement_of x) aux &&
@@ -104,7 +137,7 @@ Definition admits (destination_ok : plan_item -> SelectResult.destination -> boo
         (sig =? actual) && (0 <=? sig) && (sig <? size_modulus S64) && has_dispatch (pl_blocks (lowered x)) &&
         (if SelectMemoryALU.same_lines (emitted x) (fast ++ result ++ slow) then true else false) &&
         forallb (uninterrupted SelectExternal.runtime_name) slow && SelectFastWindow.single_resume fast result &&
-        forallb (local_path md sig args (SelectResult.result_type rc d)) md
+        forallb (local_path md sig args (type_of rc d)) md
       | _,_,_ => false end
     | _,_,_ => false end
   | _ => false end.

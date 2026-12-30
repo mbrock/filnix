@@ -11,7 +11,7 @@ From Backend Require Import Asm Plan Layout Regs Amd64Word Amd64Memory Amd64Mach
   OpenIR OpenLocated OpenReplay SelectImport SelectImportRoots SelectImportResult SelectImportFrame
   SelectFree SelectFreeHeap SelectFreeExit SelectImportLane SelectFragment SelectMoves SelectInvoke
   SelectPacket Amd64AuditDecode Amd64AuditEffect SelectTerms.
-From Backend Require SelectFreeLocated SelectMap SelectMixedWire.
+From Backend Require SelectFreeLocated SelectMap SelectMixedWire SelectMixed.
 Import ListNotations.
 Local Open Scope Z_scope.
 
@@ -130,14 +130,14 @@ Qed.
 Local Open Scope string_scope.
 
 Lemma packet rc s u e (R : Z -> cap -> Prop) args xs zs v k :
-  [P] = map arg_class args -> packed rc s u e R args xs zs ->
+  [P] = map arg_class args -> SelectMixed.mixed rc s u e R args xs zs ->
   SelectMixedWire.packet (Abi.fast_args args) zs (push_address v k) (stack (push_address v k)+8) ->
   exists p src, xs = [WPtr p] /\ args = [Arg P src] /\ get_reg S64 RDX v = ptr_addr p /\ R (get_reg S64 RCX v) (ptr_cap p).
 Proof.
   intros Params Given Wire. destruct args as [|[ty src] [|a args]]; try discriminate.
   injection Params as <-. inversion Given; subst.
-  - destruct half; discriminate.
-  - match goal with H : packed _ _ _ _ _ [] _ _ |- _ => inversion H; subst end.
+  - discriminate.
+  - match goal with H : SelectMixed.mixed _ _ _ _ _ [] _ _ |- _ => inversion H; subst end.
     inversion Wire as [|? ? ? ? Data Tail]; subst. inversion Tail as [|? ? ? ? Lower _]; subst.
     destruct Data as (r & [D|[D|[D|[D|[]]]]] & Addr); inversion D; subst r.
     destruct Lower as (r & [C|[C|[C|[C|[]]]]] & Low); inversion C; subst r.

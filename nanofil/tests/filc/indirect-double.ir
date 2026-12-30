@@ -1,0 +1,23 @@
+% Both paths return the first argument. The second argument leaves a
+% different word in the next buffer cell when the signature mismatches.
+func(first_double, local, d, [param(d,tmp(x)),param(d,tmp(y))], [
+    block(s, [], [], ret(tmp(x)))
+]).
+func(first_long, local, l, [param(l,tmp(x)),param(l,tmp(y))], [
+    block(s, [], [], ret(tmp(x)))
+]).
+func(send, local, l, [param(p,tmp(fn)),param(l,tmp(x)),param(l,tmp(y))], [
+    block(s, [], [let(tmp(a),d,cast,[tmp(x)]),let(tmp(b),d,cast,[tmp(y)]),
+        call(result(tmp(r),d),tmp(fn),[arg(d,tmp(a)),arg(d,tmp(b))]),
+        let(tmp(bits),l,cast,[tmp(r)])],ret(tmp(bits)))
+]).
+func(matching, export, l, [param(l,tmp(x)),param(l,tmp(y))], [
+    block(s, [], [let(tmp(fn),p,copy,[global(first_double)]),
+        call(result(tmp(bits),l),global(send),[arg(p,tmp(fn)),arg(l,tmp(x)),arg(l,tmp(y))])],ret(tmp(bits)))
+]).
+func(adapted, export, l, [param(l,tmp(x)),param(l,tmp(y))], [
+    block(s, [], [let(tmp(fn),p,copy,[global(first_long)]),
+        call(result(tmp(bits),l),global(send),[arg(p,tmp(fn)),arg(l,tmp(x)),arg(l,tmp(y))])],ret(tmp(bits)))
+]).
+run(matching, [4607182418800017445,4611686018427387959]).
+run(adapted, [4611686018427387959,4607182418800017445]).

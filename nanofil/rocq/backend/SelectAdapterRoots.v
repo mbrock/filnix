@@ -6,7 +6,7 @@ From Stdlib Require Import List ZArith Lia.
 From Nanofil Require Import Term Maps Syntax Values Memory Semantics Dominance Steps.
 From Backend Require Import Asm Plan Layout Regs Amd64Word Amd64Memory Amd64Machine Amd64Step
   Amd64AllocatedHome Amd64Flow Amd64ProcedureLoop Amd64StaticUsesLines Amd64File Located LocatedAllocation
-  Amd64AuditCompiler Gimso SelectRep SelectStack SelectCall SelectReturn SelectDriver SelectInv SelectAdapterCopy.
+  Amd64AuditCompiler Gimso SelectRep SelectStack SelectCall SelectReturn SelectDriver SelectInv SelectAdapterCopy SelectImportLane.
 From Backend Require SelectResult SelectForwardWindow SelectForwardTrace SelectRetained SelectRuntime LocatedLive LocatedNeed LocatedCuts.
 Import ListNotations.
 Local Open Scope Z_scope.
@@ -15,22 +15,42 @@ Section Roots.
 Context (w : SelectRuntime.world) (md : Syntax.module) (os : list (list (list line)))
   {rt : linkage} (addr : addresses rt (output_lines os)) (ge : genv) (c : function_call)
   (s parent u v : machine) (caller : rctx) (pl : plan) (lf : lframe) (cs : list (lframe * pending))
-  (m : Memory.mem) (fuel : Z) (fr : lframe) (dest : SelectResult.destination) (links : list Z).
+  (m : Memory.mem) (fuel : Z) (fr : lframe) (dest : output) (links : list Z).
 Let lo := layout_of md.
 Let pm := lo_place lo (lf_fn lf).
-Let pd := converted_pending (SelectResult.result_binding caller dest) (fn_ret (lf_fn fr)).
+
+Lemma copy_cases x cap lw out t : validated md -> In (IFunc (lf_fn lf)) md -> dynamic_home pm caller dest ->
+  installed pm caller parent v dest x cap lw out t ->
+  ((forall n, In (n,P) (function_temps (lf_fn lf)) -> ~ In n (Single.result_names (binding_of caller dest))) /\
+    preserved_lowers parent v t out /\ outside_data caller parent v t) \/
+  exists d, dest = General (SelectResult.Pair d).
+Proof.
+  intros Valid Member Home (_ & _ & _ & Writes).
+  destruct dest as [[[d|]|d]|[|] d|]; try contradiction; [|left; split; [intros ? ? []|exact Writes]|right; now exists d|].
+  all: left; split; [|exact Writes]; intros n C [Eq|[]]; subst n.
+  - assert (Class : In (d,if temp_is_w caller d then W else L) (pm_temps pm)).
+    { destruct Home as [(r & _ & _ & H)|(e & _ & _ & _ & H)]; exact H. }
+    unfold pm,lo,layout_of in Class. rewrite LocatedNeed.allocated_inventory in Class.
+    pose proof (LocatedCuts.unique_class _ _ _ _ (valid_function_temps _ _ Valid Member) Class C).
+    destruct (temp_is_w caller d); discriminate.
+  - destruct Home as [Class _]. unfold pm,lo,layout_of in Class. rewrite LocatedNeed.allocated_inventory in Class.
+    discriminate (LocatedCuts.unique_class _ _ _ _ (valid_function_temps _ _ Valid Member) Class C).
+Qed.
+
+Let pd := converted_pending (binding_of caller dest) (fn_ret (lf_fn fr)).
 Let l := mkLConfig fr ((lf,pd)::cs) m fuel.
 
 (** A scalar result may overwrite a spill slot. The copy preserves
     every slot that still holds a pointer lower in the new store. *)
-Lemma scalar_copy_roots d x cap lw out t :
+Lemma scalar_copy_roots out t :
   let next := mkLConfig (with_store lf out) cs m fuel in
   local_objects (lf_fn lf) = [] -> program_ok md ge -> SelectRuntime.ready w md c -> SelectRuntime.origin_links w rt ->
   In (IFunc (lf_fn lf)) md -> Abi.lower_function (Abi.module_symbols md) (lf_fn lf) = Some pl ->
   allocated_context (Abi.module_symbols md) (lf_fn lf) pl = Some caller -> frame_ready next ->
   SelectForwardWindow.vacant (lf_fn lf) (lf_at lf) -> SelectRetained.resident w md c next v ->
   frame caller parent v -> active_frame w md os addr c parent next t ->
-  installed pm caller parent v (SelectResult.Plain d) x cap lw out t -> SelectRetained.resident w md c next t.
+  body pm caller parent out t /\ SelectFragment.local_bytes parent v t /\ mapped t = mapped v /\
+  preserved_lowers parent v t out /\ outside_data caller parent v t -> SelectRetained.resident w md c next t.
 Proof.
   intros next Objects Program Ready Origins Member Plan Ctx Control Empty Prior Frame State (Body & Local & Map' & Writes & Payload).
   pose proof (proj2 (proj2 (proj2 Control))) as Point.
@@ -60,7 +80,7 @@ Lemma installed_roots prior K ro arrays x cap lw out t :
   (top_link (call_machine c) v = top_link s s -> SelectRuntime.metadata_kept w u v ->
     SelectMap.mapped_slots w (call_machine c) K m v) ->
   SelectRuntime.lock_state w (bytes u) (tls (call_machine c)) = SelectRuntime.released ->
-  In (IFunc (lf_fn lf)) md -> local_objects (lf_fn lf) = [] -> call_home pm caller dest ->
+  In (IFunc (lf_fn lf)) md -> local_objects (lf_fn lf) = [] -> dynamic_home pm caller dest ->
   Abi.lower_function (Abi.module_symbols md) (lf_fn lf) = Some pl ->
   allocated_context (Abi.module_symbols md) (lf_fn lf) pl = Some caller -> rc_framed caller = true ->
   frame_ready next -> top_link s s = frame_link caller parent -> tls parent = tls (call_machine c) ->
@@ -79,23 +99,17 @@ Proof.
     read_temp pm out n P = Some (WPtr (mkPtr a k)) -> pm_lower pm n = HSlot e ->
     e mod 8 = 0 -> contents parent mid e = contents parent v e).
   { intros mid Old n a k e Read Low. apply (Old e k). rewrite <- Low. now apply (LocatedLive.lower_read _ _ _ a). }
-  destruct dest as [d|d].
-  - assert (Unique : forall n, In (n,P) (pm_temps pm) -> ~ In n (Single.result_names (pd_res pd))).
-    { destruct d as [d|]; [|intros ? ? []].
-      assert (Class : In (d,if temp_is_w caller d then W else L) (pm_temps pm)).
-      { destruct Home as [(r & _ & _ & H)|(e & _ & _ & _ & H)]; exact H. }
-      intros n C [Eq|[]]. subst n. unfold pm,lo,layout_of in C,Class. rewrite LocatedNeed.allocated_inventory in C,Class.
-      pose proof (LocatedCuts.unique_class _ _ _ _ (valid_function_temps _ _ Valid Member) Class C).
-      destruct (temp_is_w caller d); discriminate. }
+  destruct (copy_cases x cap lw out t Valid Member Home (conj Body (conj Local (conj Map' Writes)))) as [[Unique Scalar]|[d Eq]].
+  - rewrite <- LocatedNeed.allocated_inventory with (sy:=Abi.module_symbols md) in Unique.
     assert (Prior : SelectRetained.resident w md c next v).
     { refine (return_roots w md ge c s parent u v caller pl pd [] lf cs m fuel out fr K ro arrays links
         Valid Plain Keep Env Ready Path Step Chain Waiting Roots Slots Free Objects Plan Ctx Framed (fun n C _ => Unique n C)
         Point Head TLS Apart Map Private Same (ex_intro _ v (conj Frame (conj eq_refl eq_refl))) _).
       intros _ Active. apply SelectRetained.at_cut; [exact Empty|].
       apply (in_body w md c next v K ro (fun n => Point n None)). exact Active. }
-    exact (scalar_copy_roots d x cap lw out t Objects (conj Valid (conj Plain (conj Keep Env))) Ready Origins Member Plan Ctx
-      Control Empty Prior Frame State (conj Body (conj Local (conj Map' Writes)))).
-  - destruct Writes as (off & mid & Low & Good & Read & Bytes & Old & Payload).
+    exact (scalar_copy_roots out t Objects (conj Valid (conj Plain (conj Keep Env))) Ready Origins Member Plan Ctx
+      Control Empty Prior Frame State (conj Body (conj Local (conj Map' Scalar)))).
+  - subst dest. destruct Writes as (off & mid & Low & Good & Read & Bytes & Old & Payload).
     set (z := set_reg S64 RCX lw v).
     assert (Word : get_reg S64 RCX z = lw) by (unfold z; rewrite get_set_reg_same by easy; exact LW).
     assert (Prior : SelectRetained.resident_with [d] w md c next z).

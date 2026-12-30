@@ -34,7 +34,7 @@ Let finish e := mkConfig (Semantics.mkFrame (lf_fn lf) e (lf_locals lf) (lf_doom
   (callers_of lo cs) m fuel.
 
 Lemma converted_step r : body_value ge (view (lo_place lo f) st) f j x cap ->
-  r = CVoid \/ (exists d k, r = CResult d k /\ In k [W;L;P]) ->
+  r = CVoid \/ (exists d k, r = CResult d k /\ In k [W;L;P;Double]) ->
   let e := match r with CResult d k => put d (receive k x cap) old | _ => old end in
   step ge (config_of lo (start r)) = Next (finish e).
 Proof.
@@ -43,8 +43,9 @@ Proof.
     try match type of Value with _ /\ _ => destruct Value as [V E]; rewrite E end;
     cbn -[value_x view return_step converted_pending]; try rewrite Ret;
     cbn -[value_x view return_step converted_pending] in *; first [rewrite V|rewrite Value];
-    intros [->|(d & k & -> & [<-|[<-|[<-|[]]]])]; try reflexivity.
-  all: change (Next (finish (put d (WInt (wrap S32 (wrap S32 x))) old)) = Next (finish (put d (WInt (wrap S32 x)) old)));
+    intros [->|(d & k & -> & [<-|[<-|[<-|[<-|[]]]]])]; try reflexivity.
+  all: first [change (Next (finish (put d (WInt (wrap S32 (wrap S32 x))) old)) = Next (finish (put d (WInt (wrap S32 x)) old)))
+             |change (Next (finish (put d (WInt (wrap S64 (wrap S64 x))) old)) = Next (finish (put d (WInt (wrap S64 x)) old)))];
     now rewrite wrap_wrap.
 Qed.
 
@@ -52,7 +53,7 @@ Qed.
     not it reads the result. Every other home keeps its old value
     unless the caller uses it for the destination. *)
 Lemma bind_converted d k v out :
-  body_value ge (view (lo_place lo f) st) f j x cap -> In k [W;L;P] ->
+  body_value ge (view (lo_place lo f) st) f j x cap -> In k [W;L;P;Double] ->
   In (d,k) (pm_temps pm) -> (forall t, In (d,t) (pm_temps pm) -> t = k) ->
   read_temp pm out d k = Some (receive k x cap) ->
   (forall h, ~ occupies pm d k h -> out h = refresh (lf_store lf) v h) ->

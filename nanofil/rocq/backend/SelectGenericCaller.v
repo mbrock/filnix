@@ -10,9 +10,17 @@ From Backend Require Import Asm Plan Layout Regs Amd64Word Amd64Memory Amd64Mach
   SelectReturn SelectDriver SelectInv SelectLocal SelectFragment SelectFile SelectInvoke SelectPacket
   SelectSpill SelectGenericSend SelectGenericSetup SelectAdapterCall SelectRoutes.
 From Backend Require SelectRuntime SelectRetained SelectNamedGetter.
+From Backend Require Import SelectImport.
 Import ListNotations.
 Local Open Scope list_scope.
 Local Open Scope Z_scope.
+
+Lemma same_setup rc args : setup rc (buffer_args args) = setup rc args.
+Proof.
+  unfold setup,buffer_args,Abi.generic_args. rewrite length_map. f_equal.
+  generalize 0. induction args as [|[k src] args IH]; intro i; [reflexivity|].
+  destruct k; cbn [map Abi.indexed flat_map]; now rewrite IH.
+Qed.
 
 Lemma setup_segment {result : FileCall.exit_contract} (LocalExit : SelectCall.local_exit result) {OutsideStep : OpenIR.effect} w md os {rt} (a : addresses rt (output_lines os)) ge hs c s u l pc pl rc off base e R args xs zs
     (after : function_call -> lconfig -> nat -> machine -> Prop) :
@@ -21,10 +29,10 @@ Lemma setup_segment {result : FileCall.exit_contract} (LocalExit : SelectCall.lo
   SelectRuntime.ready w md c -> backed c u -> SelectRetained.resident w md c l u -> active_frame w md os a c s l u ->
   Abi.lower_function sy f = Some pl -> allocated_context sy f pl = Some rc -> rc_framed rc = true ->
   slot (rc_cx rc) KAux = Some off -> 8 <= off <= depth rc -> contents s u off = base -> wrap S64 base = base ->
-  packed rc s u e R args xs zs -> (length args <= 32)%nat -> placed_at (output_lines os) pc (lines ++ [generic_line]) ->
+  packed rc s u e R (buffer_args args) xs zs -> (length args <= 32)%nat -> placed_at (output_lines os) pc (lines ++ [generic_line]) ->
   (forall i, (pc < i <= last)%nat -> cuts os md i = false) ->
   amd64_reaches a c pc u ->
-  (forall v, amd64_reaches a c last v -> prepared s u v base args -> packet_at c R v 0 args xs -> backed c v ->
+  (forall v, amd64_reaches a c last v -> prepared s u v base args -> packet_at c R v 0 (buffer_args args) xs -> backed c v ->
     SelectRuntime.represents_memory w v (lc_mem l) -> nth_error (output_lines os) last = Some generic_line ->
     segment FileCall.owned result a hs ge lo (cuts os md) after c false l last v) ->
   segment FileCall.owned result a hs ge lo (cuts os md) after c false l pc u.
@@ -40,10 +48,12 @@ Proof.
   destruct (current_call w md os a c s f (lc_callers l) Cont) as (parent & Eq & Borrow).
   assert (Nonempty : lines <> []).
   { unfold lines,setup. intro E. repeat apply app_eq_nil in E as [_ E]. discriminate. }
-  set (post := fun (dst : option target) cfg v => dst = None /\ cfg = l /\ prepared s u v base args /\ packet_at c R v 0 args xs).
+  assert (Len : length (buffer_args args) = length args) by (unfold buffer_args; apply length_map).
+  set (post := fun (dst : option target) cfg v => dst = None /\ cfg = l /\ prepared s u v base args /\ packet_at c R v 0 (buffer_args args) xs).
   assert (Run : fragment result a parent ge lo post lines pc l u).
-  { pose proof (run_setup a parent lo l rc u d off base e R args xs zs c) as Send. cbn zeta in Send. rewrite <- Eq in Send.
-    specialize (Send Area Frame Framed (conj High Same) TLS (SelectRuntime.initial_cc _ _ _ Ready) Back Slot Bound Aux Range Word Small Given Size).
+  { pose proof (run_setup a parent lo l rc u d off base e R (buffer_args args) xs zs c) as Send. cbn zeta in Send. rewrite <- Eq in Send.
+    specialize (Send Area Frame Framed (conj High Same) TLS (SelectRuntime.initial_cc _ _ _ Ready) Back Slot Bound Aux Range Word Small Given ltac:(lia)).
+    unfold prepared in Send. rewrite same_setup,Len in Send.
     eapply trace_fragment; [exact Nonempty|exact Send|]. intros v [Prep Packet]. exists l. split; [apply rt_refl|].
     split; [reflexivity|]. split; [reflexivity|]. split; [exact Prep|].
     eapply move_packet with (c:=parent) (u:=v); [now rewrite <- Eq|intros; reflexivity|lia|lia|exact Packet]. }

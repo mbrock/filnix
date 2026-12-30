@@ -18,6 +18,13 @@ Local Open Scope string_scope.
 Local Open Scope list_scope.
 Local Open Scope Z_scope.
 
+Lemma saved_conversion ps args xs : convert ps (SelectImport.buffer_args args) xs = convert ps args xs.
+Proof.
+  unfold convert,SelectImport.buffer_args. revert args xs.
+  induction ps as [|[k n] ps IH]; intros [|[j v] args] [|x xs]; try reflexivity.
+  cbn [List.length firstn map combine map2_option fst snd arg_class]. rewrite IH. destruct j; reflexivity.
+Qed.
+
 (** Both adapters start at the caller's stack pointer. The inline
     argument stores leave the full reserve below that pointer. *)
 Lemma adapter_room w md os {rt} (a : addresses rt (output_lines os)) c s l u pl rc :
@@ -52,7 +59,8 @@ Lemma only_short {result : FileCall.exit_contract} (LocalExit : SelectCall.local
   backed c u -> SelectRetained.resident w md c l u -> active_frame w md os a c s l u ->
   Abi.lower_function sy f = Some pl -> allocated_context sy f pl = Some rc -> rc_framed rc = true -> depth rc mod 16 = 0 ->
   lookup q (view pm st) = Some (WPtr (mkPtr base (Fn n))) ->
-  function_check_res ge (mkPtr base (Fn n)) = Some ok -> packed rc s u (view pm st) R args xs zs ->
+  function_check_res ge (mkPtr base (Fn n)) = Some ok -> packed rc s u (view pm st) R (SelectImport.buffer_args args) xs zs ->
+  map_option (arg_x ge (view pm st)) args = Some xs ->
   slot (rc_cx rc) KAux = Some off -> 8 <= off <= depth rc -> contents s u off = base -> wrap S64 base = base ->
   SelectRuntime.function_lower w n = Some base -> SelectImport.dynamic_links w md a ge -> SelectImport.needs_dynamic md = true ->
   Abi.weak_defined sy n = false -> SelectFunctionGet.function_ok md n = true ->
@@ -62,7 +70,7 @@ Lemma only_short {result : FileCall.exit_contract} (LocalExit : SelectCall.local
   (forall i, (pc < i <= last)%nat -> cuts os md i = false) ->
   segment FileCall.owned result a hs ge lo (cuts os md) after c false l pc u.
 Proof.
-  intros sy lo pm l code lines last Built Unique Honest Env Ready Machine Back Roots State Plan Ctx Framed Depth Q Checked Given
+  intros sy lo pm l code lines last Built Unique Honest Env Ready Machine Back Roots State Plan Ctx Framed Depth Q Checked Given Sent
     Aux Off Word Small Pin Links Dynamic Strong Ok Find Object Len Few Fits Room Here Last Free.
   refine (setup_segment LocalExit w md os a ge hs c s u l pc pl rc off base _ R args xs zs after Ready Back Roots State Plan Ctx Framed
     Aux Off Word Small Given Len Here Free Machine _).
@@ -82,13 +90,13 @@ Proof.
     Built Unique Ready Mapped _ _ Body Inside _ _ _); try lia.
   1: change (get_reg S64 RDX v < need); lia.
   assert (Found : find_fn ge n = Some (Semantics.Defined g)) by (unfold find_fn; now rewrite (proj1 Env),Find).
-  exact (short_call ge lo f st [] b rest j cs m fuel r q n base args g xs Q Checked (packed_values _ _ _ _ _ _ _ _ ge Given) Found Few).
+  exact (short_call ge lo f st [] b rest j cs m fuel r q n base args g xs Q Checked Sent Found Few).
 Qed.
 
 Theorem local_call {result : FileCall.exit_contract} (LocalExit : SelectCall.local_exit result) {OutsideStep : OpenIR.effect} w md os {rt} (a : addresses rt (output_lines os)) ge hs c s u pc f st b rest j cs m fuel pl rc d q n base off
     args xs zs g first bs init dst tag addr need ws res block idx (after : function_call -> lconfig -> nat -> machine -> Prop) :
   let sy := Abi.module_symbols md in let lo := layout_of md in let outer := call_machine c in let pm := lo_place lo f in
-  let r := SelectResult.result_binding rc d in let call := RawCall r (Tmp q) args in
+  let r := SelectImportLane.binding_of rc d in let call := RawCall r (Tmp q) args in
   let l := mkLConfig (mkLFrame f st [] None (Exec b (call::rest) j)) cs m fuel in
   let lf := mkLFrame f st [] None (Exec b rest j) in let pd := converted_pending r (fn_ret g) in
   let callers := (lf,pd)::cs in let code := output_lines os in let target := impl_symbol tag (name_text n) in
@@ -100,8 +108,9 @@ Theorem local_call {result : FileCall.exit_contract} (LocalExit : SelectCall.loc
   SelectRuntime.ready w md c -> amd64_reaches a c pc u -> reached md ge c l -> backed c u -> SelectRetained.resident w md c l u ->
   active_frame w md os a c s l u -> fuel < 0 -> In (IFunc f) md -> SelectSuspended.call_suffix lf ->
   Abi.lower_function sy f = Some pl -> allocated_context sy f pl = Some rc -> rc_framed rc = true -> depth rc mod 16 = 0 ->
-  local_objects f = [] -> call_home pm rc d -> lookup q (view pm st) = Some (WPtr (mkPtr base (Fn n))) ->
-  function_check_res ge (mkPtr base (Fn n)) = Some ok -> packed rc s u (view pm st) R args xs zs ->
+  local_objects f = [] -> SelectImportLane.dynamic_home pm rc d -> lookup q (view pm st) = Some (WPtr (mkPtr base (Fn n))) ->
+  function_check_res ge (mkPtr base (Fn n)) = Some ok -> packed rc s u (view pm st) R (SelectImport.buffer_args args) xs zs ->
+  map_option (arg_x ge (view pm st)) args = Some xs ->
   slot (rc_cx rc) KAux = Some off -> 8 <= off <= depth rc -> contents s u off = base -> wrap S64 base = base ->
   SelectRuntime.function_lower w n = Some base -> SelectImport.dynamic_links w md a ge -> SelectImport.needs_dynamic md = true ->
   SelectRuntime.fast_object w n = Some (tag,addr) -> SelectFunctionGet.function_ok md n = true ->
@@ -127,7 +136,7 @@ Theorem local_call {result : FileCall.exit_contract} (LocalExit : SelectCall.loc
   segment FileCall.owned result a hs ge lo (cuts os md) after c false l pc u.
 Proof.
   intros sy lo outer pm r call l lf pd callers code target lines last tail pop R Built Unique Valid Honest Plain Reads Env Ready Machine Path
-    Back Roots State Neg Member Suffix Plan Ctx Framed Depth Objects Home Q Checked Given Aux Off Word Small Pin Links Dynamic Row
+    Back Roots State Neg Member Suffix Plan Ctx Framed Depth Objects Home Q Checked Given Sent Aux Off Word Small Pin Links Dynamic Row
     Ok Find Object Blocks Types Ret Len Fit Reserve Load Label Bound Cut Here Last There Free Exit End.
   refine (setup_segment LocalExit w md os a ge hs c s u l pc pl rc off base _ R args xs zs after Ready Back Roots State Plan Ctx Framed
     Aux Off Word Small Given Len Here ltac:(intros; apply Free; unfold last,lines; lia) Machine _).
@@ -136,8 +145,10 @@ Proof.
   destruct (adapter_room _ _ _ _ _ _ _ _ _ _ Ready Back State Plan Ctx Framed Depth) as (TLS & Low & Floor).
   fold outer in TLS,Low,Floor.
   assert (Found : find_fn ge n = Some (Semantics.Defined g)) by (unfold find_fn; now rewrite (proj1 Env),Find).
-  pose proof (packed_values _ _ _ _ _ _ _ _ ge Given) as Sent.
-  refine (SelectGenericJump.jump w md os a c ge lo hs l v _ g args xs R n base tag addr dst need ws res after Built Unique
+  pose proof (SelectGenericJump.jump (result:=result) w md os a c ge lo hs l v (pc + List.length lines)%nat g (SelectImport.buffer_args args) xs R n base tag addr dst need ws res after) as Jump.
+  assert (Length : List.length (SelectImport.buffer_args args) = List.length args) by apply length_map.
+  cbn zeta in Jump. rewrite !Length in Jump.
+  refine (Jump Built Unique
     Ready Honest Pin Links Dynamic Row Ok Find Object _ Types Ret Len _ Mapped Packet Hist (eq_trans Thread TLS) Size Base
     ltac:(fold outer; unfold stack_slack in Low; lia) ltac:(fold outer; unfold stack_slack; lia) Line Last Label Bound Cut _ _).
   - intros K ro _. apply SelectFlow.null_home. reflexivity.
@@ -146,6 +157,7 @@ Proof.
     change (0 <= pop) in Nonneg. fold pop outer. lia.
   - exact (short_call ge lo f st [] b rest j cs m fuel r q n base args g xs Q Checked Sent Found).
   - intros resume h ys words t Enough Fixed Return Protocol Conv Count Receipt Stores Index At Inside.
+    rewrite saved_conversion in Conv.
     destruct (arrive w md os a ge c s u f st b rest j cs m fuel pl rc d q n base args xs g first bs (init ys) target last
       resume v need h ys words t res (".L" ++ name_text n ++ "..generic")%string block idx Valid Honest Plain Reads Env Ready Path
       Back Roots State Neg Member Suffix Plan Ctx Framed Depth Objects Home Prep Q Checked Sent Found Blocks Fixed Enough Ret Conv

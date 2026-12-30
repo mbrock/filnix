@@ -2,16 +2,17 @@
     save its [[lower]]. We show that the caller can take it from RCX
     just as it would after a call within the file. *)
 
-From Stdlib Require Import List ZArith Lia Relations.
+From Stdlib Require Import String List ZArith Lia Relations.
 From Nanofil Require Import Term Maps Syntax Values Memory Semantics Machine Steps Dominance Single ExternalMachine.
 From Backend Require Import Asm Plan Layout Regs Amd64Word Amd64Memory Amd64Machine Amd64Step
   Amd64Flow Amd64Procedure Amd64ProcedureLoop Amd64File Amd64Labels Amd64LoopGuard Amd64AuditCompiler
   Amd64AllocatedHome Amd64StaticUsesLines Located LocatedAllocation Gimso SelectRep SelectFile SelectStack
   SelectCall SelectDriver SelectInv SelectRetained SelectProjection SelectInvoke SelectMoves SelectResult SelectFragment
   OpenIR OpenLocated OpenReplay SelectImportLive SelectImportResult SelectImportRoots SelectImportLane.
-From Backend Require Import SelectRelease.
+From Backend Require Import SelectRelease Amd64Xmm Amd64Asm.
 From Backend Require SelectRuntime SelectFramed LocatedCuts LocatedNeed SelectStoreHeap.
 Import ListNotations.
+Local Open Scope string_scope.
 Local Open Scope Z_scope.
 
 Theorem resume_fast {OutsideStep : OpenIR.effect} w md os {rt} (a : addresses rt (output_lines os)) ge c l call xs o m v entry parent pl rc
@@ -24,22 +25,22 @@ Theorem resume_fast {OutsideStep : OpenIR.effect} w md os {rt} (a : addresses rt
   frame_ready l -> local_objects f = [] -> open_site ge (config_of lo l) call ->
   map_option (arg_x ge (view pm (lf_store lf))) (site_args call) = Some xs -> LinkedIR.accepted OutsideStep ge call xs (lc_mem l) o m ->
   Abi.lower_function (Abi.module_symbols md) f = Some pl -> allocated_context (Abi.module_symbols md) f pl = Some rc ->
-  rc_framed rc = true -> call_home pm rc dest -> site_result call = result_binding rc dest ->
+  rc_framed rc = true -> dynamic_home pm rc dest -> site_result call = binding_of rc dest ->
   0 <= pop <= stack_slack - 16 -> (forall h, active_frame w md os a c parent fresh (released pop h v)) ->
   backed c v -> chain md base (lc_callers l) parent v ls ->
   length (lc_callers l) = length ls ->
   SelectRuntime.typed (projection md (waiting_calls l call) (frame_link rc parent :: ls) base entry) w K m ro v ->
   SelectFramed.retained_world w md c m v K ro arrays -> SelectMap.mapped_slots w base K m v ->
   SelectRuntime.lock_state w (bytes v) (tls base) = SelectRuntime.released ->
-  caller_registers m v K ro (result_type rc dest) k o ->
+  SelectRuntime.origin_links w rt -> caller_registers m v K ro (type_of rc dest) k o ->
   (forall p, o = Ret (WPtr p) -> SelectRuntime.home_lower w K m ro v (get_reg S64 RCX v) (ptr_cap p)) ->
   resume_suffix md os pc -> (forall st, let next := resume_at l call m st in
-    channel_window md os (lc_frame next) (lc_callers l) rc (result_slots dest) pop pc /\ exists x, site os md x next pc) ->
+    channel_window md os (lc_frame next) (lc_callers l) rc (channels_of dest) pop pc /\ exists x, site os md x next pc) ->
   exists next, open_lstep OutsideStep ge lo l next /\ rep os md (inv_at w md os a ge
-    (match dest with Plain _ => [] | Pair d => [d] end)) c next pc v.
+    (match dest with General (Pair d) => [d] | _ => [] end)) c next pc v.
 Proof.
   intros lo base lf f pm fresh Reserved Program Ready Reach Replay Outside Origin Control Objects Site Args Safe Plan Ctx Framed Home Res
-    Room States Back Chain Size Saved Heap Scan Lock Regs Root Suffix Window.
+    Room States Back Chain Size Saved Heap Scan Lock Origins Regs Root Suffix Window.
   rename v into raw. set (v := released pop (fun _ => false) raw).
   pose proof (States (fun _ => false)) as State. fold v in State.
   pose proof Program as (V & PlainOK & Reads & Env).
@@ -55,17 +56,18 @@ Proof.
     { change (function_placement (Abi.module_symbols md) f = allocated_placement f pl rc). unfold function_placement. now rewrite Plan,Ctx. }
     rewrite Eq in Class,At. exact (slots _ _ _ _ _ _ _ _ State pl rc d kind off Plan Ctx Class At). }
   pose proof (LinkedIR.packet_ok _ _ _ _ (proj2 Safe (conj (proj1 Replay) (proj1 (proj2 Replay))))) as Packet.
-  assert (Returned : caller_registers m v K ro (result_type rc dest) k o).
+  assert (Returned : caller_registers m v K ro (type_of rc dest) k o).
   { unfold v,released. destruct (pop >? 0); [|exact Regs].
-    destruct dest as [[d|]|d]; cbn [result_type destination_type] in Regs |- *; try destruct (temp_is_w rc d);
+    destruct dest as [[[d|]|d]|[|] d|]; try contradiction; cbn [type_of lane_class result_type destination_type] in Regs |- *; try destruct (temp_is_w rc d);
       destruct o as [[x|p|]| | | | | | | |]; try exact Regs.
     all: destruct Regs as [(Clear & Addr & Low)|Bad]; [left; split; [exact Clear|split; [exact Addr|]]|now right];
       eapply (SelectStoreHeap.lower_same _ m _ raw); [reflexivity|reflexivity|intros; reflexivity|exact Low]. }
   change (body (function_placement (Abi.module_symbols md) f) rc parent (refresh (lf_store lf) raw) v) in Body.
   replace (refresh (lf_store lf) raw) with (refresh (lf_store lf) v) in Body by
     (unfold v,released; destruct (pop >? 0); reflexivity).
-  destruct (bind_packet (LinkedIR.accepted OutsideStep) md ge l call xs m v Site Args o c parent pl rc (General dest) K ro k Safe V Member Plan Ctx
-    Bounds Body Slots Home Res Packet Returned) as (st & Move & Pending).
+  assert (Place : home_of pm rc dest) by (destruct dest as [|[|] d|]; contradiction || exact Home).
+  destruct (bind_packet (LinkedIR.accepted OutsideStep) md ge l call xs m v Site Args o c parent pl rc dest K ro k Safe V Member Plan Ctx
+    Bounds Body Slots Place Res Packet Returned) as (st & Move & Pending).
   destruct (open_replay_import _ _ _ _ _ _ _ _ _ _ V PlainOK Reads Env Ready Replay Move Safe) as (Actual & Step & After).
   destruct (Window st) as [Win Point]. set (next := resume_at l call m st) in *.
   pose proof (import_cut _ _ _ _ _ _ call st m Program Ready Reach (proj2 (site_instruction _ _ _ Site))) as Empty.
@@ -83,10 +85,17 @@ Proof.
   { unfold v,released. destruct (pop >? 0); intros s off h G; destruct G; constructor; assumption. }
   assert (FrameAt : forall s h, frame rc s v -> frame rc s (released pop h raw)).
   { unfold v,released. destruct (pop >? 0); auto. }
+  assert (LaneRoots : forall d, dest = Lane DoubleLane d -> resident w md c next raw).
+  { intros d Eq. subst dest. destruct Home as (Temp & Wide & Home).
+    refine (recover_roots w md c l call st m raw entry parent pl rc ls K ro arrays [] pop (fun n A B C => proj2 (Keep n A B C))
+      Objects Plan Ctx Framed Frame Chain Size Saved World Scan Lock _ (at_cut _ _ _ _ _ _ _ Empty)).
+    intros n Class _. rewrite Res. intros [Eq|[]]. subst n.
+    unfold pm,lo,layout_of in Temp. rewrite LocatedNeed.allocated_inventory in Temp.
+    discriminate (LocatedCuts.unique_class _ _ _ _ (valid_function_temps _ _ V Member) Temp Class). }
   exists next. split; [exact Actual|]. split; [exact Point|]. constructor; try assumption.
   - destruct Reach as (fuel & init & first & Neg & Start & Path). exists fuel,init,first. split; [exact Neg|].
     split; [exact Start|eapply rt_trans; [exact Path|now apply rt_step]].
-  - destruct dest as [d|d].
+  - destruct dest as [[d|d]|[|] d|]; try contradiction.
     + refine (resuming w md os a c next pc raw rc (General (Plain d)) Suffix _ ltac:(intros; discriminate)).
       split; [exact Control'|]. exists pop. split; [exact Room|]. split; [exact Win|].
       destruct Pending as [P|(n & e & -> & Clear & Dest & At & Good & Cell & Write)].
@@ -128,7 +137,37 @@ Proof.
         -- unfold v,released. destruct (pop >? 0); reflexivity.
         -- assert (Local : local_bytes parent v (install_pair parent e off g v)) by now apply pair_local with rc.
            unfold v,released in Local |- *. destruct (pop >? 0); exact Local.
-  - destruct dest as [d|d].
+    + specialize (LaneRoots d eq_refl). destruct Pending as [Clear Write]. destruct Home as (Temp & Wide & H).
+      refine (resuming w md os a c next pc raw rc (Lane DoubleLane d) Suffix _ ltac:(intros; discriminate)).
+      split; [exact Control'|]. exists pop. split; [exact Room|]. split; [exact Win|].
+      intros h t. split; [unfold t; now rewrite RegEq by easy|]. intro g.
+      unfold rstore_key. destruct (nm_find d (rc_reg rc)) as [r|] eqn:Dest.
+      * rewrite Wide. eexists. split.
+        -- eapply decoded_move with (i:=IMov S64 (SReg RAX) (home_register r));
+             [auto|destruct r; reflexivity|intros; discriminate|reflexivity].
+        -- split; [unfold t,released; destruct (pop >? 0); exact Back|]. split.
+           ++ exists parent. apply Restore; [|unfold t,v,released; destruct (pop >? 0); reflexivity|intros p Away; unfold t,v,released; destruct (pop >? 0); reflexivity].
+              destruct (Write g) as (q & z & Low & Ctx' & [Homes F]). exists q,z. split; [exact Low|]. split; [exact Ctx'|].
+              unfold t,v,released in Homes,F |- *. destruct (pop >? 0); constructor; assumption.
+           ++ eapply register_roots; [exact Ready|exact LaneRoots|intros; discriminate| | |]; unfold t,released; destruct (pop >? 0),r; reflexivity.
+      * destruct Write as (e & At & Good & Cell & Write). unfold slot_store,with_slot. rewrite At.
+        assert (Ok : slot_ok rc parent (extracted DoubleLane g t) e) by (pose proof (GoodAt parent e h Good) as G; destruct G; constructor; assumption).
+        pose proof (FrameAt parent h Frame) as Before.
+        eexists. split; [exact (save_slot a c lo next parent Bounds rc (extracted DoubleLane g t) e "rax" RAX eq_refl Ok (proj1 Before))|].
+        split; [unfold t,released; destruct (pop >? 0); exact Back|].
+        set (word := get_reg S64 RAX (extracted DoubleLane g t)).
+        assert (Current : active_frame w md os a c parent next
+          (set_bytes (write_at S64 (bytes t) (at_slot parent e) word) (extracted DoubleLane g t))).
+        { apply Restore.
+          - destruct (Write g) as (q & z & Low & Ctx' & [Homes F]). exists q,z. split; [exact Low|]. split; [exact Ctx'|].
+            unfold word,t,v,released in Homes,F |- *. destruct (pop >? 0); constructor; assumption.
+          - unfold t,v,released. destruct (pop >? 0); reflexivity.
+          - pose proof (private_slot _ _ _ _ word Good Frame) as Local. unfold t,v,released in Local |- *. destruct (pop >? 0); exact Local. }
+        split; [now exists parent|]. eapply scalar_roots with (z:=word);
+          [exact Objects|exact Ready|exact Control'|exact Empty|exact LaneRoots|exact Plan|exact Ctx|exact Current|exact Frame|exact Good|exact Cell|
+           | | | |exact Origins|exact Program|exact Member|now exists d]; unfold t,v,released; destruct (pop >? 0); reflexivity.
+  - destruct dest as [[d|d]|[|] d|]; try contradiction.
+    3: exact (LaneRoots d eq_refl).
     + refine (recover_roots w md c l call st m raw entry parent pl rc ls K ro arrays [] pop (fun n A B C => proj2 (Keep n A B C))
         Objects Plan Ctx Framed Frame Chain Size Saved World Scan Lock _ (at_cut _ _ _ _ _ _ _ Empty)).
       intros n Class _. rewrite Res. destruct d as [d|]; [|easy]. intros [Eq|[]]. subst n.

@@ -67,6 +67,48 @@ Example result_classes : validated [IFunc Returns.caller; IFunc (Returns.other S
   Returns.accepts Double = true /\ Returns.accepts Single = false /\ Returns.accepts Extended = false.
 Proof. vm_compute. now repeat split. Qed.
 
+(** The caller casts the returned double back to a long. A matching
+    target returns the bits in XMM0. The integer target returns them
+    through the adapter's first buffer word. *)
+Module DoubleBits.
+Definition send := ir_fn{ "export" "send"(P %"fn", L %"x", L %"y") -> (RClass L) {
+  @"entry": %"a" : Double = Cast %"x"; %"b" : Double = Cast %"y";
+    %"q" : F = CheckFunction %"fn";
+    rawcall %"r" : Double = %"q"(Double %"a", Double %"b");
+    %"bits" : L = Cast %"r" => ret %"bits"
+} }.
+Definition first k := ir_fn{ "local" "first"(k %"x", k %"y") -> (RClass k) {
+  @"entry": => ret %"x"
+} }.
+Definition program k := [IFunc send; IFunc (first k)].
+End DoubleBits.
+Import DoubleBits.
+
+Example double_routes : forall k, k = Double \/ k = L -> validated (program k) /\
+  existsb (fam_dynamic (program k)) (items (program k)) = true /\
+  all_in_family family (program k) = true.
+Proof. intros k [->| ->]; vm_compute; now repeat split. Qed.
+
+Example double_safe k (K : k = Double \/ k = L) : exists lines, compiles_to_amd64 (program k) lines /\
+  forall w imports, memory_safe OpenIR.E_safe (SelectRuntime.honest w) (SelectRuntime.ready w) FileCall.owned
+    (SelectLibrary.links OpenIR.E_safe w imports) (SelectFamilies.sites w) (program k) lines.
+Proof.
+  destruct (double_routes k K) as (Valid & _ & Checked).
+  assert (Covered : covered family (program k)).
+  { split.
+    - intros g [E|[E|[]]]; injection E as <-; destruct K as [->| ->]; reflexivity.
+    - split; [|exact Checked]. intros g pl rc bs b i [E|[E|[]]]; injection E as <-;
+        intros _ _ _ B I; cbn [fn_blocks send first In] in B;
+        destruct B as [<-|[]]; cbn [b_insts In] in I; repeat destruct I as [<-|I]; contradiction || exact Logic.I. }
+  assert (Labels : match force_pieces (module_code_allocated (program k)) with
+    | Some os => Amd64Labels.unique_labels (output_lines os) | None => false end = true)
+    by (destruct K as [->| ->]; vm_compute; reflexivity).
+  destruct (force_pieces (module_code_allocated (program k))) as [os|] eqn:Code; [|discriminate].
+  set (lines := output_lines os).
+  assert (Built : compiles_to_amd64 (program k) lines) by (exists os; auto).
+  exists lines. split; [exact Built|]. intros w imports. exact (SelectFamilies.safe OpenIR.E_safe w imports _ lines Valid Covered Built).
+Qed.
+
 (** Lua calls its writer with four arguments. We must check every
     local target, including the two-argument function that writes a
     number. The proof does not predict which target the writer names. *)

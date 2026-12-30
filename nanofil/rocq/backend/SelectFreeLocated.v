@@ -46,7 +46,7 @@ Proof.
     - exists old. split; [exact (Step RetVoid old Success eq_refl eq_refl)|].
       split; [intros a t InT [Bad|Bad]; easy|now rewrite Copy].
     - destruct Copy as (Kind & Temp & Only & Read & Other). exists (put d (receive k 0 CNone) old). split.
-      + apply (Step (Ret (receive k 0 CNone)) _ Success); destruct Kind as [<-|[<-|[<-|[]]]]; reflexivity.
+      + apply (Step (Ret (receive k 0 CNone)) _ Success); destruct Kind as [<-|[<-|[<-|[<-|[]]]]]; reflexivity.
       + split; [|intros h Clear; apply Other; exact (Clear d k Temp (or_introl (or_introl eq_refl)))].
         intros a t InT Write. rewrite lookup_put_name in *.
         destruct (name_eqb a d) eqn:Eq.

@@ -44,7 +44,7 @@ Definition measure x := match action x with
       let check := fun bytes => if SelectMemoryALU.same_lines (emitted x)
         (SelectFastWindow.prefix rc (eb_label eb) idx p sig ++ SelectIndirectSetup.fast_send rc ws ++
          SelectReservation.release bytes ++ rfast_result rc Registers (SelectResult.result_slots d) ++
-         SelectDynamicForm.slow_lines rc (eb_label eb) idx args d) then true else false in
+         SelectDynamicForm.slow_lines rc (eb_label eb) idx args (SelectImportLane.General d)) then true else false in
       [(List.length ws,pop,fam_dynamic md x,check pop,check (pop+16))]
     | None => [] end
   | _ => [] end.

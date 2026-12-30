@@ -21,7 +21,7 @@ Let lo := layout_of md.
 
 Theorem enter_body c s u f st b lead rest j cs m fuel pl rc d q args g first bs init target resume ls entry ys :
   let outer := call_machine c in let pm := lo_place lo f in
-  let res := SelectResult.result_binding rc d in let pt := Exec b (lead ++ RawCall res (Tmp q) args :: rest) j in
+  let res := SelectImportLane.binding_of rc d in let pt := Exec b (lead ++ RawCall res (Tmp q) args :: rest) j in
   let l := mkLConfig (mkLFrame f st [] None pt) cs m fuel in
   let lf := mkLFrame f st [] None (Exec b rest j) in let pd := converted_pending res (fn_ret g) in
   let callers := (lf,pd)::cs in let next := entry_state g init first callers m fuel in
@@ -30,7 +30,7 @@ Theorem enter_body c s u f st b lead rest j cs m fuel pl rc d q args g first bs 
   SelectRuntime.honest w rt -> SelectRuntime.ready w md c -> reached md ge c l -> backed c u ->
   SelectRetained.resident w md c l u -> active_frame w md os a c s l u -> fuel < 0 -> Fuse.prepared_insts lead = [] ->
   In (IFunc f) md -> SelectSuspended.call_suffix lf -> Abi.lower_function sy f = Some pl ->
-  allocated_context sy f pl = Some rc -> rc_framed rc = true -> frame_link rc s <> 0 -> local_objects f = [] -> call_home pm rc d ->
+  allocated_context sy f pl = Some rc -> rc_framed rc = true -> frame_link rc s <> 0 -> local_objects f = [] -> SelectImportLane.dynamic_home pm rc d ->
   length ys = length (fn_params g) ->
   (forall world, initial world = entry -> paired_at world (fun lw cap => forall K ro,
     SelectRetained.active_demands w md c l u K ro -> SelectRuntime.home_lower w K m ro u lw cap)
@@ -40,7 +40,7 @@ Theorem enter_body c s u f st b lead rest j cs m fuel pl rc d q args g first bs 
   (packet_at g ys (SelectWire.direct_args md g) entry -> loaded (lo_place lo g) (bindings g ys) init) ->
   chain md outer cs s u ls -> Forall2 (SelectSuspended.caller md rt u) cs ls ->
   adapter_link md outer cs s u ls rc entry (stack_bytes (SelectHomes.stack_words g)) -> chain md outer callers entry entry (frame_link rc s::ls) ->
-  adapter_window md os a lf cs rc d g entry resume ->
+  adapter_window md os a lf cs rc res g entry resume ->
   (stack outer + 8 <= tls entry \/ tls entry + 24 <= stack entry) ->
   stack u <= stack outer -> limit outer - stack_slack + 8 <= stack entry -> stack entry mod 16 = 8 ->
   mapped entry = mapped u -> private_change outer u entry ->

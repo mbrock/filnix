@@ -42,7 +42,7 @@ From Backend Require SelectFastSource SelectFastForm SelectFastWindow SelectFast
   SelectFastStep SelectFunctionGet SelectAuxSlot.
 From Backend Require SelectDynamicForm SelectDynamicEntry SelectDynamicWindow SelectDynamicTarget SelectDynamicReject
   SelectRejected SelectGenericLocal SelectGenericSetup SelectGenericStack SelectIndirectRun SelectFastSetup SelectAdapterFrame OpenIR.
-From Backend Require SelectIndirectSetup SelectIndirectLocal SelectIndirectWords SelectGenericWords.
+From Backend Require SelectIndirectSetup SelectIndirectLocal SelectIndirectWords SelectGenericWords SelectGenericRead.
 From Nanofil Require ExternalMachine.
 Import ListNotations.
 Local Open Scope string_scope.
@@ -458,9 +458,10 @@ Definition fast_at md x (choose : name -> Z -> option name) := match action x wi
   | _ => false end.
 
 Definition fam_fast md x := fast_at md x (fun p _ => SelectFastSource.copied_function (fn x) p).
-Definition dynamic_packet x args := Nat.leb (List.length args) 32 && forallb (argument_ok x) args &&
+Definition dynamic_packet x args := Nat.leb (List.length args) 32 &&
+  forallb (fun arg => match arg with Arg Double v => word_input x Double v | _ => argument_ok x arg end) args &&
   (reservation (Abi.fast_args args) + 16 <=? stack_slack).
-Definition fam_dynamic := SelectDynamicForm.admits call_destination dynamic_packet pointer_source placement_of.
+Definition fam_dynamic := SelectDynamicForm.admits import_destination dynamic_packet pointer_source placement_of.
 
 Definition family_for enabled (md : Syntax.module) x := fam_entry x || fam_body x || fam_return x || fam_flight x || SelectAdjust.fam_adjust x ||
   fam_copy x || SelectAddress.fam_address x || fam_jump x || fam_branch x || fam_phi x || SelectConstPhi.fam_goto_phi x ||
@@ -3650,9 +3651,9 @@ Proof.
       (rep os md rel) (rep os md (finish_call []))); [|exact Run].
     intros last k v _ [At State']. exists last. split; [apply rt_refl|]. split; [exact At|now left]. }
   unfold fam_dynamic,SelectDynamicForm.admits in Ok. destruct (action x) as [| |ord eb off op| |] eqn:Act; try discriminate.
-  destruct (SelectFastForm.decode op) as [[[[[[[[[idx d] p] sig] args] size] cells] need] results]|] eqn:Dec; [|discriminate].
-  pose proof (SelectFastForm.decode_spec _ _ _ _ _ _ _ _ _ _ Dec) as [Form HasFast]. subst op.
-  set (op := SelectFastForm.fast_op idx d p sig args size cells need results) in *.
+  destruct (SelectDynamicForm.decode op) as [[[[[[[[[idx d] p] sig] args] size] cells] need] results]|] eqn:Dec; [|discriminate].
+  pose proof (SelectDynamicForm.decode_spec _ _ _ _ _ _ _ _ _ _ Dec) as (Form & HasFast & Channel). subst op.
+  set (op := SelectDynamicForm.dispatch idx d p sig args size cells need results) in *.
   destruct (nth_error _ _) as [b|] eqn:B; [|discriminate]. destruct (local_objects _) eqn:Objects; [|discriminate].
   destruct (SelectFastSource.copied_function _ _) eqn:Unknown; [discriminate|].
   destruct (slot _ _) as [aux|] eqn:Slot; [|discriminate].
@@ -3660,13 +3661,14 @@ Proof.
   rewrite !andb_true_iff,!Z.eqb_eq,Z.leb_le,Z.ltb_lt in Ok.
   destruct Ok as [[[[[[[[[[[[[[Linked Depth] Dest] Input] Pointer] Aux] Source] Eq] Low] High] Dispatch] Emitted] Free] Single] Paths].
   subst actual. destruct (SelectMemoryALU.same_lines _ _) as [Slow|]; [|discriminate].
-  pose proof (call_destination_spec _ _ Dest) as Home.
+  assert (Home : dynamic_home (placement_of x) (context x) d).
+  { pose proof (import_destination_spec _ _ Dest) as H. destruct d as [|[|] dst|]; contradiction || exact H. }
   set (rc := context x) in *.
   destruct (SelectFastWindow.emitted_fast _ _ _ _ _ _ _ _ _ _ _ _ _ Act HasFast) as [middle Code].
   unfold SelectFastWindow.invoke in Code. rewrite SelectIndirectSetup.split_send in Code.
   set (outgoing := reservation (Abi.fast_args args)) in *.
   set (invoke := SelectFastWindow.prefix rc (eb_label eb) idx p sig ++ SelectIndirectSetup.fast_send rc (Abi.fast_args args)) in *.
-  set (result := release outgoing ++ rfast_result rc Plan.Registers (SelectResult.result_slots d)) in *.
+  set (result := release outgoing ++ rfast_result rc Plan.Registers (channels_of d)) in *.
   set (done := local_label (rc_cx rc) (eb_label eb) (decimal idx) "done") in *.
   set (extra := ins0 "jmp" [sym done] :: middle ++ [label done]) in *.
   assert (Split : emitted x = invoke ++ result ++ extra).
@@ -3692,7 +3694,7 @@ Proof.
   rewrite Src,<- app_assoc in Point. cbn [app] in Point. rewrite <- Rest in Point. injection Point as -> -> ->.
   pose proof Program as (_ & Plain & Reads & Env).
   destruct (item_facts _ _ X) as (Member & _ & Plan & Ctx & _). apply nth_error_In in Member.
-  set (call := RawCall (SelectResult.result_binding rc d) (Tmp q) args) in *.
+  set (call := RawCall (binding_of rc d) (Tmp q) args) in *.
   set (check := Let q F CheckFunction [Tmp p]) in *.
   pose proof (local_locations ge lo [] (fn x) st [] cs (b_label b) lead (check::call::rest) (b_jump b) m fuel Skip) as Loc.
   destruct (carry_path _ _ _ _ _ _ _ Valid Plain Reads Env Ready Path Loc) as [AtCheck _].
@@ -3737,7 +3739,7 @@ Proof.
     destruct (SelectLocal.call_space _ _ _ _ _ _ _ _ Ready Back Chain Frame Area Linked
       (entry_aligned _ _ _ _ _ _ _ _ State) Depth) as (Range & Floor & _).
     rewrite Rest in Real.
-    destruct (call_window os md x ord eb b pre group post off op (General d) invoke extra st [] cs outgoing Built X List Act B E Align Prefix Pick Real
+    destruct (call_window os md x ord eb b pre group post off op d invoke extra st [] cs outgoing Built X List Act B E Align Prefix Pick Real
       Code (or_intror (ex_intro _ done (ex_intro _ _ (conj eq_refl Jump)))) Return Returns Placed) as (Here & Inside & _).
     unfold invoke,SelectFastWindow.prefix,SelectFastSetup.guard_lines in Here,Inside.
     rewrite <- !app_assoc,app_assoc in Here. rewrite !length_app in Inside.
@@ -3765,7 +3767,7 @@ Proof.
   destruct (carry_path _ _ _ _ _ _ _ Valid Plain Reads Env Ready Path Steps) as [AtCall _].
   pose proof (replay_local _ _ _ _ _ _ _ Program Ready Replay Steps) as CallReplay.
   rewrite Rest in Real.
-  destruct (call_window os md x ord eb b pre group post off op (General d) invoke extra last [] cs outgoing Built X List Act B E Align Prefix Pick Real
+  destruct (call_window os md x ord eb b pre group post off op d invoke extra last [] cs outgoing Built X List Act B E Align Prefix Pick Real
     Code (or_intror (ex_intro _ done (ex_intro _ _ (conj eq_refl Jump)))) Return Returns Placed)
     as (Here & Inside & Suffix & Window & Site).
   rewrite <- Rest in Window,Site.
@@ -3795,7 +3797,7 @@ Proof.
     (rep os md (finish_call skip)) c false
     (at_inst (fn x) st [] cs (b_label b) (lead ++ check::call::rest) (b_jump b) m fuel) (start os x) u).
   { unfold skip in Run. destruct (find_fn ge n); [now left|].
-    destruct (sig =? tag); [destruct d|]; [now left|right; eexists; exact Run|now left]. }
+    destruct (sig =? tag); [destruct d as [[d|d]|p' n'|]|]; try now left. right; eexists; exact Run. }
   refine (SelectFastPrefix.fast_prefix (SelectFileExit.local_result OutsideStep w ge) w md os a ge hs c s _ _ u (lowered x) rc aux p n base sig tag entry dst (start os x) (eb_label eb) idx
     _ Valid Plain Reads Env Honest Ready Path State Back Roots Steps eq_refl eq_refl eq_refl eq_refl
     ltac:(intros; discriminate) ltac:(intros; discriminate) Only Plan Ctx Body Aux Slot ltac:(intro H; now elim (H Objects)) Pair Header Link Pin Row _ Guard
@@ -3806,11 +3808,17 @@ Proof.
   destruct Input as [[Len Input] SpaceOut]. fold outgoing in SpaceOut.
   assert (Fits : 0 <= outgoing <= stack_slack - 16).
   { split; [exact (proj1 (proj2 (proj2 (proj2 (SelectMixedWire.wire_layout _)))))|lia]. }
-  destruct (packet_at_call x c s last cs b [] call rest m fuel v args false X Ready At AtCall Input
+  assert (KindsIn : SelectIndirectWords.supported args /\ forallb (mixed_argument x) args = true).
+  { unfold SelectIndirectWords.supported. rewrite Forall_forall,forallb_forall. rewrite forallb_forall in Input.
+    split; intros [k z] Hit; specialize (Input _ Hit); destruct k; try discriminate; simpl; auto. }
+  destruct KindsIn as [Supported Mixed].
+  destruct (packet_at_call x c s last cs b [] call rest m fuel v args true X Ready At AtCall Mixed
     ltac:(intros z InZ; now right) ltac:(intros; assumption)) as (xs & zs & Given).
+  pose proof (SelectIndirectRun.saved_packet _ _ _ _ _ _ _ _ Supported Given) as Buffered.
+  pose proof (SelectMixed.mixed_values _ _ _ _ _ _ _ _ ge Given) as ValuesIn.
   destruct (SelectAuxSlot.aux_slot_ok _ _ _ _ _ Aux (area _ _ _ _ _ _ _ _ State _ _ Plan Ctx)) as [Safe _].
   destruct Target as [(g & bytes & ws & res & Find & Obj)|(binding & adapter & ImportRow & Promise)].
-  2: { set (site := ExternalMachine.mkCallSite (b_label b) (SelectResult.result_binding rc d) n args rest (b_jump b)).
+  2: { set (site := ExternalMachine.mkCallSite (b_label b) (binding_of rc d) n args rest (b_jump b)).
        set (here := at_inst (fn x) last [] cs (b_label b) (call::rest) (b_jump b) m fuel).
        assert (CheckedSite : SelectImport.indirect_site ge (config_of lo here) site).
        { destruct ImportRow as (_ & Find & _). split; [reflexivity|]. exists q,base. split; [reflexivity|].
@@ -3821,14 +3829,15 @@ Proof.
        refine (SelectIndirectRun.send_import (SelectFileExit.local_result OutsideStep w ge) w md os a ge hs c here site binding tag adapter base sig _ b q s v (lowered x) rc d xs zs
          (special_label (rc_cx rc) "exc") (local_label (rc_cx rc) (eb_label eb) (decimal idx) "retok") done aux
          Reached (SelectBank.refund w c [] m m Spare eq_refl) Program Ready Honest AtCall CallReplay Outside Origin At Back' Live _ Objects Member InBlock (proj2 Both) Older Plan Ctx
-         Linked Depth Home eq_refl CheckedSite Pin ImportRow Promise Signature Given Len Fits Slot (slot_range _ _ _ _ Safe)
+         Linked Depth Home eq_refl CheckedSite Pin ImportRow Promise Signature Given Supported Len Fits Slot (slot_range _ _ _ _ Safe)
          Word Small Unique _).
        - split; [reflexivity|]. split; [reflexivity|]. split; [exact Neg|intros; discriminate].
        - rewrite Z.eqb_sym. cbn [site ExternalMachine.site_args]. fold guard lines. destruct (tag =? sig).
          + split; [exact Invoke|]. split; [intros; apply Inside; lia|].
            split; [|split; [exact Suffix|]].
            * destruct Window as [PlacedResult _]. apply nth_error_Some.
-             unfold release in PlacedResult. destruct (outgoing >? 0),d; specialize (PlacedResult 0%nat _ eq_refl); rewrite Nat.add_0_r in PlacedResult; congruence.
+             unfold release in PlacedResult. destruct (outgoing >? 0),d as [[z|z]|p' z|];
+               specialize (PlacedResult 0%nat _ eq_refl); rewrite Nat.add_0_r in PlacedResult; congruence.
            * intros st' m'. split; [|exists x; exact (Site m' fuel)].
              destruct Window as (W & I & D). split; [exact W|]. split; [exact I|exact D].
          + split; [exact Len|]. split; [exact Setup|]. split; [exact Bound|]. split; [exact TailAt|].
@@ -3853,19 +3862,19 @@ Proof.
          destruct (SelectBodyEntry.body_spec _ _ _ CheckBody) as
            (first & bs & im' & rs & Blocks & _ & _ & _ & Image' & _ & _ & _ & _ & _ & _ & _ & _ & _ & Installed & _).
          assert (Nested : local_objects g <> [] -> SelectRuntime.nested md).
-         { intro Has. exists (fn x),b,g,(SelectResult.result_binding rc d),args. split; [exact Member|]. split; [exact InBlock|].
+         { intro Has. exists (fn x),b,g,(binding_of rc d),args. split; [exact Member|]. split; [exact InBlock|].
            split; [exact (Steps.find_direct_in _ _ _ Find)|]. split; [exact Has|]. right. right. exists (Tmp q). exact (proj2 Both). }
          apply (Lift []). refine (SelectPromotedRun.invoke (SelectFileExit.local_result OutsideStep w ge) w md os a ge hs c s v dst
            (fn x) last (b_label b) rest (b_jump b) cs m fuel (lowered x) rc d q n base aux args xs zs g first bs sz params out
            (eb_label eb) idx (Item i g pl ctx Entry) im' body Built Unique (SelectBank.refund w c [] m m Spare eq_refl)
            Program Honest Ready Outside Origin Reached AtCall CallReplay Back' Live
-           At Neg Member Older Plan Ctx Linked Depth Objects Home Q GlobalOk Given Slot (slot_range _ _ _ _ Safe) Word Small Pin Links Dynamic
+           At Neg Member Older Plan Ctx Linked Depth Objects Home Q GlobalOk Buffered ValuesIn Slot (slot_range _ _ _ _ Safe) Word Small Pin Links Dynamic
            Strong Ok Find Obj' Blocks Types Ret Nested Var Sep Enough Room Y eq_refl eq_refl Listed Image' Lower Alloc Installed Cell Permit ReadBody
            InCode Setup Bound TailAt _ Exit).
          intros i' I. apply Open. split; [unfold ret in *; lia|exact (proj2 I)]. }
     refine (SelectGenericLocal.only_short (SelectFileExit.local_result OutsideStep w ge) w md os a ge hs c s v dst (fn x) last (b_label b) rest (b_jump b) cs m fuel (lowered x)
-      rc (SelectResult.result_binding rc d) q n base aux args xs zs _ g sz params out (rep os md (finish_call []))
-      Built Unique Honest Env Ready Reached Back' Live At Plan Ctx Linked Depth Q Checked Given Slot (slot_range _ _ _ _ Safe) Word Small
+      rc (binding_of rc d) q n base aux args xs zs _ g sz params out (rep os md (finish_call []))
+      Built Unique Honest Env Ready Reached Back' Live At Plan Ctx Linked Depth Q Checked Buffered ValuesIn Slot (slot_range _ _ _ _ Safe) Word Small
       Pin Links Dynamic Strong Ok Find Obj' Len Few FitsSize Room Setup Bound _).
     intros i I. apply Open. unfold ret. lia. }
   destruct Obj as [Obj|(_ & _ & Other)]; [|congruence].
@@ -3879,10 +3888,11 @@ Proof.
     (match fn_ret g with RVoid | RClass (W | L | P | Double) => true | _ => false end) = true /\
     ((List.length (fn_params g) <= List.length args)%nat -> SelectDynamicForm.private_inputs md g pl ctx = true) /\
     (if tag =? sig then fn_name g = n /\ List.length (fn_params g) = List.length args /\
-      SelectResult.compatible_result (fn_ret g) (SelectResult.result_type rc d) /\
+      SelectResult.compatible_result (fn_ret g) (type_of rc d) /\
       pop = outgoing /\ (outgoing = 0 \/ outgoing + 16 + Z.max 0 (depth ctx) <= stack_slack) /\
-      exists ys, indirect_call_conv g (SelectResult.result_binding rc d) args xs = Some (Converted ys None) /\
-        SelectGenericWords.delivered (fun lw cap => forall K ro,
+      exists ys, indirect_call_conv g (binding_of rc d) args xs = Some (Converted ys None) /\
+        Semantics.same_words (map fst (fn_params g)) (map SelectPacket.arg_class args) = true /\
+        SelectGenericRead.adapted (fun lw cap => forall K ro,
           SelectRetained.active_demands w md c (at_inst (fn x) last [] cs (b_label b) (call::rest) (b_jump b) m fuel) v K ro ->
           SelectRuntime.home_lower w K m ro v lw cap) (fn_params g) ys zs
      else ((List.length args < List.length (fn_params g))%nat /\ 8 * Z.of_nat (List.length (fn_params g)) < 2147483648) \/
@@ -3902,19 +3912,20 @@ Proof.
     { pose proof (Forall2_length (SelectIndirectWords.kinds _ _ Params)) as Size. now rewrite !length_map in Size. }
     assert (Allowed : In (fn_ret g) [RVoid; RClass W; RClass L; RClass P; RClass Syntax.Single; RClass Double]).
     { destruct Ret as [->|[[-> _]|[-> _]]]; try (cbn; tauto).
-      destruct d as [[z|]|z]; cbn [SelectResult.result_type SelectCall.destination_type]; try destruct (temp_is_w rc z); cbn; tauto. }
-    assert (Compatible : SelectImport.compatible_result (fn_ret g) (Abi.result_ret (SelectResult.result_binding rc d))).
-    { replace (Abi.result_ret (SelectResult.result_binding rc d)) with (SelectResult.result_type rc d).
+      destruct d as [[[z|]|z]|[|] z|]; try contradiction; cbn [type_of lane_class SelectResult.result_type SelectCall.destination_type]; try destruct (temp_is_w rc z); cbn; tauto. }
+    assert (Compatible : SelectImport.compatible_result (fn_ret g) (Abi.result_ret (binding_of rc d))).
+    { replace (Abi.result_ret (binding_of rc d)) with (type_of rc d).
       - exact Ret.
-      - destruct d as [[z|]|z]; cbn [SelectResult.result_type SelectResult.result_binding SelectCall.destination_result SelectCall.destination_type]; try destruct (temp_is_w rc z); reflexivity. }
-    destruct (SelectIndirectWords.fast_values _ _ _ _ _ _ _ _ g (SelectResult.result_binding rc d) Given Allowed Compatible Params)
+      - destruct d as [[[z|]|z]|p' z|]; reflexivity. }
+    destruct (SelectIndirectWords.fast_values _ _ _ _ _ _ _ _ g (binding_of rc d) Given Supported Allowed Compatible Params)
       as (ys & Conv & Sent).
-    assert (Same : pop = outgoing) by exact (proj1 (SelectIndirectWords.matching_layout _ _ _ _ _ _ _ _ _ _ Given Sent)).
+    assert (Same : pop = outgoing) by exact (proj1 (SelectIndirectWords.matching_layout _ _ Params)).
     split.
     - unfold SelectDynamicForm.generic_inputs. clear -Sent. generalize dependent (fn_params g). intros ps D. induction D; cbn; auto.
+      destruct H as [<-|[<-|[<-|[]]]]; exact IHD.
     - split.
       + destruct Ret as [->|[[-> _]|[-> _]]]; try reflexivity.
-        destruct d as [[z|]|z]; cbn [SelectResult.result_type SelectCall.destination_type]; try destruct (temp_is_w rc z); reflexivity.
+        destruct d as [[[z|]|z]|[|] z|]; try contradiction; cbn [type_of lane_class SelectResult.result_type SelectCall.destination_type]; try destruct (temp_is_w rc z); reflexivity.
       + assert (More : SelectDynamicForm.private_inputs md g pl ctx = true /\
           (outgoing = 0 \/ outgoing + 16 + Z.max 0 (depth ctx) <= stack_slack)).
         { destruct Fit as [Short|(ctx' & A & Room & Check)].
@@ -3926,7 +3937,7 @@ Proof.
             now rewrite (proj2 (Z.ltb_ge _ _) Few).
           - rewrite Alloc in A. injection A as <-. split; [exact Check|now right]. }
         split; [intros; exact (proj1 More)|]. refine (conj Name (conj Enough (conj Ret (conj Same (conj (proj2 More) _))))).
-        now exists ys. }
+        exists ys. now repeat split. }
   destruct Common as (ctx & Alloc & Paid & Ok & Kinds & Result & CheckInputs & Fit).
   destruct (SelectDynamicEntry.body_target os md _ _ _ _ _ _ _ _ Built Unique Find Ok Obj Lower Alloc Kinds Result)
     as (Types & Ret & NoStack & i & Y & Listed & TargetLabel & Boundary).
@@ -3975,12 +3986,12 @@ Proof.
     limit (call_machine c) - stack_slack <= stack t -> (0 < stack_words g -> stack t + 24 <= stack (call_machine c)) ->
     rep os md (finish_call []) c next (start os body) (push_address pre' addr')).
   { destruct (tag =? sig).
-    - destruct Fit as (Name & Enough & ReturnType & Same & Room & ys & Conv & Sent).
+    - destruct Fit as (Name & Enough & ReturnType & Same & Room & ys & Conv & Match & Sent).
       refine (SelectIndirectLocal.invoke w md os a ge (SelectFileExit.local_result OutsideStep w ge) hs c s v
         (start os x + List.length guard)%nat (fn x) last (b_label b) rest (b_jump b) cs m fuel (lowered x) rc d q n base aux args xs ys zs
         g first bs (init ys) (start os body) target (rep os md (finish_call [])) Valid Honest Plain Reads Env Ready AtCall Back' Live At Neg
         Member Older Plan Ctx Linked Depth Objects Home Given Fits Q Checked Slot (slot_range _ _ _ _ Safe) Word Small Link _ Found ReturnType
-        Conv Sent Blocks Fixed _ (Load ltac:(lia) ys) TargetLabel Boundary Suffix Window (fun mem t => ex_intro _ x (Site mem t)) Invoke
+        Conv Match Sent Blocks Fixed _ (Load ltac:(lia) ys) TargetLabel Boundary Suffix Window (fun mem t => ex_intro _ x (Site mem t)) Invoke
         ltac:(intros j J; fold guard lines in J; apply Inside; lia) _).
       + intros machine' Hist. destruct (SelectRuntime.linked_fast _ _ Honest _ _ _ Row) as (base' & generic & Pin' & _ & _ & Read').
         rewrite Pin in Pin'. injection Pin' as <-. split; [exact (proj1 (Read' _ _ Hist))|].
@@ -3995,7 +4006,7 @@ Proof.
           change (0 <= limit (initial world) - stack_slack) in L. rewrite <- Init in L. lia.
       + intros pre' addr' t next Step Back'' Roots' Incoming Args PushLow PacketLow PacketTop.
         refine (Arrive ltac:(lia) ys pre' addr' _ _ Step Back'' Roots' Incoming Args PushLow PacketLow _).
-        * exact (proj1 (SelectGenericWords.locations _ _ _ _ Sent)).
+        * clear -Sent. induction Sent; cbn; congruence.
         * intros Positive. assert (1 <= (stack_words g+1)/2) by (apply Z.div_le_lower_bound; lia).
           fold t. fold outgoing in PacketTop. unfold pop,stack_bytes,sixteen in Same. lia.
     - assert (Reserve : (List.length (fn_params g) <= List.length args)%nat ->
@@ -4006,7 +4017,7 @@ Proof.
       refine (SelectGenericLocal.local_call (SelectFileExit.local_result OutsideStep w ge) w md os a ge hs c s v dst (fn x) last (b_label b) rest (b_jump b) cs m fuel (lowered x)
     rc d q n base aux args xs zs g first bs init (start os body) tag entry bytes ws res (eb_label eb) idx (rep os md (finish_call []))
     Built Unique Valid Honest Plain Reads Env Ready Reached AtCall Back' Live At Neg Member Older Plan Ctx Linked Depth Objects Home
-    Q Checked Given Slot (slot_range _ _ _ _ Safe) Word Small Pin Links Dynamic Row Ok Find Obj Blocks Types Ret Len _ Reserve Load
+    Q Checked Buffered ValuesIn Slot (slot_range _ _ _ _ Safe) Word Small Pin Links Dynamic Row Ok Find Obj Blocks Types Ret Len _ Reserve Load
     TargetLabel InCode Boundary Setup Bound TailAt Open Exit _).
       + destruct Fit as [Short|[CountG Room]]; [now left|right; split; [exact CountG|lia]].
       + intros Enough ys pre' addr' t next Size Step Back'' Roots' Incoming Args PushLow PacketLow PacketTop.
@@ -4033,7 +4044,7 @@ Proof.
     - pose proof Agree as [(B0 & M0 & _ & BP & _) _]. eapply register_roots; [exact Ready|exact Roots'| |exact B0|exact M0|exact BP].
       intros _ _; right. intros K' ro' _. apply (proj2 (SelectGenericStack.setup_roots rt (inner ys t) z w md K' _ ro' _ Agree)).
     - intro Has. assert (Nested : SelectRuntime.nested md).
-      { exists (fn x),b,g,(SelectResult.result_binding rc d),args. split; [exact Member|]. split; [exact InBlock|].
+      { exists (fn x),b,g,(binding_of rc d),args. split; [exact Member|]. split; [exact InBlock|].
         split; [exact (Steps.find_direct_in _ _ _ Find)|]. split; [exact Has|]. right. right. exists (Tmp q). exact (proj2 Both). }
       split; [intros _; exact (fixed_nested md g pl ctx Lower Alloc Paid Has Nested)|].
       split; [now right|exact (SelectBank.refund w c [] m m Spare eq_refl)].

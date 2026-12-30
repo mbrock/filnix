@@ -48,14 +48,14 @@ Qed.
 
 Lemma save_adapter w md os {rt} (a : addresses rt (output_lines os)) c inner f st pt b rest j cs m fuel pl rc s u ls entry d resume :
   let outer := call_machine c in let lf := mkLFrame f st [] None (Exec b rest j) in
-  let g := call_function inner in let pd := converted_pending (SelectResult.result_binding rc d) (fn_ret g) in
+  let g := call_function inner in let pd := converted_pending (SelectImportLane.binding_of rc d) (fn_ret g) in
   backed c u -> call_machine inner = entry -> borrowed c inner ->
   (stack outer + 8 <= tls entry \/ tls entry + 24 <= stack entry) ->
   active_frame w md os a c s (mkLConfig (mkLFrame f st [] None pt) cs m fuel) u ->
   adapter_link md outer cs s u ls rc entry (stack_bytes (SelectHomes.stack_words g)) -> rc_framed rc = true -> frame_link rc s <> 0 ->
   Abi.lower_function (Abi.module_symbols md) f = Some pl ->
-  allocated_context (Abi.module_symbols md) f pl = Some rc -> call_home (lo_place (layout_of md) f) rc d ->
-  local_objects f = [] -> adapter_window md os a lf cs rc d g entry resume -> variadic_func g = false -> returns_to w md os a c entry g ((lf,pd)::cs).
+  allocated_context (Abi.module_symbols md) f pl = Some rc -> SelectImportLane.dynamic_home (lo_place (layout_of md) f) rc d ->
+  local_objects f = [] -> adapter_window md os a lf cs rc (SelectImportLane.binding_of rc d) g entry resume -> variadic_func g = false -> returns_to w md os a c entry g ((lf,pd)::cs).
 Proof.
   intros outer lf g pd Back Machine Borrow Apart State Link Framed NZ Plan Ctx Home Objects Window.
   intros Fixed. right. left. split; [exact Fixed|]. exists inner,rc,d,resume,s,u,ls. split; [now symmetry|]. split; [exact Borrow|]. split; [exact Apart|].

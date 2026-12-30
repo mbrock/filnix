@@ -341,11 +341,81 @@ Definition generic_provenance o F c args := let base := call_machine o in let v 
   SelectRetained.surviving base v /\ SelectCrossMap.rows w md base v (top v) /\ SelectMap.outer_mapped base v /\
   SelectGenericSend.packet_at c (home_lower w K m (readonly F) v) v 0 args (call_arguments c).
 
+(** The generic caller saves all 64 bits of a double. A variadic callee
+    copies every auxiliary word when it promotes the packet, so the
+    caller must clear the double's auxiliary word too. Only the saved
+    cells use this description. The signature, register assignments and
+    IR conversion still use the original argument classes. *)
+Definition buffer_args (args : list arg) :=
+  map (fun a => match a with Arg Double src => Arg L src | _ => a end) args.
+
 Definition offered_indirect o site c pc F (fast : bool) :=
+  continuation F = address_of a (S pc) /\ (S pc < List.length code)%nat /\ valid_context w F c /\
+  (if fast then SelectCrossMap.provenance w md o F c else generic_provenance o F c (buffer_args (site_args site))) /\
+  if fast then nth_error code pc = Some fast_line /\ wire F = args_of (call_function c) /\ entered F w c
+  else nth_error code pc = Some generic_line /\ entered_generic F w c (buffer_args (site_args site)).
+
+(** A call without doubles gives the adapter exactly the same packet
+    as before, including every pointer and its [[lower]]. *)
+Lemma offered_without_double o site c pc F fast :
+  (forall src, ~ In (Arg Double src) (site_args site)) ->
+  offered_indirect o site c pc F fast <->
   continuation F = address_of a (S pc) /\ (S pc < List.length code)%nat /\ valid_context w F c /\
   (if fast then SelectCrossMap.provenance w md o F c else generic_provenance o F c (site_args site)) /\
   if fast then nth_error code pc = Some fast_line /\ wire F = args_of (call_function c) /\ entered F w c
   else nth_error code pc = Some generic_line /\ entered_generic F w c (site_args site).
+Proof.
+  intro NoDouble. assert (Same : buffer_args (site_args site) = site_args site).
+  { unfold buffer_args. revert NoDouble. generalize (site_args site).
+    intros args. induction args as [|[k src] rest IH]; intro NoneD; [reflexivity|].
+    cbn [map]. rewrite IH by (intros v InV; apply (NoneD v); now right).
+    destruct k; try reflexivity. exfalso. apply (NoneD src). now left. }
+  unfold offered_indirect. now rewrite Same.
+Qed.
+
+Lemma buffered_packet c R v args : forall xs i,
+  SelectGenericSend.packet_at c R v i args xs ->
+  SelectGenericSend.packet_at c R v i (buffer_args args) xs.
+Proof.
+  induction args as [|[k src] rest IH]; intros [|x xs] i H; try contradiction; [exact I|].
+  destruct H as [(data & aux & Cell & D) Rest].
+  destruct k; try (split; [exists data,aux; split; assumption|apply IH; exact Rest]).
+  all: exfalso; destruct x; exact D.
+Qed.
+
+Lemma offered_plain o site c pc F (fast : bool) :
+  continuation F = address_of a (S pc) /\ (S pc < List.length code)%nat /\ valid_context w F c /\
+  (if fast then SelectCrossMap.provenance w md o F c else generic_provenance o F c (site_args site)) /\
+  (if fast then nth_error code pc = Some fast_line /\ wire F = args_of (call_function c) /\ entered F w c
+   else nth_error code pc = Some generic_line /\ entered_generic F w c (site_args site)) ->
+  offered_indirect o site c pc F fast.
+Proof.
+  destruct fast; [exact (fun H => H)|]. intros (Pc & Bound & Valid & Origin & Line & Entry).
+  split; [exact Pc|]. split; [exact Bound|]. split; [exact Valid|]. split.
+  - unfold generic_provenance in *. repeat (destruct Origin as [H Origin]; split; [exact H|]; clear H).
+    now apply buffered_packet.
+  - split; [exact Line|]. unfold entered_generic in *.
+    unfold buffer_args. rewrite length_map.
+    repeat (destruct Entry as [H Entry]; split; [exact H|]; clear H).
+    now apply buffered_packet.
+Qed.
+
+(** Reading a double through the adapter uses the same bits as reading
+    a long, even when the callee expects a pointer. *)
+Lemma buffered_conversion f r args xs :
+  indirect_call_conv f r (buffer_args args) xs = indirect_call_conv f r args xs.
+Proof.
+  unfold indirect_call_conv,buffer_args. rewrite length_map.
+  generalize (map fst (fn_params f)) as ps. intros ps.
+  destruct (Nat.ltb _ _); [reflexivity|].
+  match goal with
+  | |- (match ?l with Some _ => _ | None => _ end) = (match ?r with Some _ => _ | None => _ end) =>
+    enough (Same : l = r) by now rewrite Same
+  end.
+  revert args xs. induction ps as [|p ps IH]; intros [|[k src] args] [|x xs]; try reflexivity.
+  cbn [List.length firstn map combine map2_option fst snd].
+  rewrite IH. destruct k; reflexivity.
+Qed.
 
 Definition indirect_site (cfg : config) site :=
   let fr := c_frame cfg in let n := site_name site in
@@ -399,7 +469,12 @@ Definition adapter_free o F D inner site u :=
 (** The promise covers only calls in the selected functions.
     The adapter checks the byte count before calling the body. When
     the packet is short, the link records the argument-size failure.
-    The caller observes only that the outside function ended the run. *)
+    The caller observes only that the outside function ended the run.
+
+    A mismatched call that sends a double is now offered too. Its cell
+    holds a 64-bit word with a zero auxiliary word. When [needs_dynamic]
+    is true, a [RawCall] with a double argument in the selected scope
+    asks more of every outside function object with a different tag. *)
 Definition promise_at_on (s : func -> bool) n base b tag adapter o := forall site cfg xs pc u F thread D sig,
   site_name site = n -> indirect_site cfg site ->
   (exists f block q, In (IFunc f) md /\ s f = true /\ In block (fn_blocks f) /\

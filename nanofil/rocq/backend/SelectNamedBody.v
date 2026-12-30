@@ -23,7 +23,7 @@ Theorem invoke {OutsideStep : OpenIR.effect} {result : FileCall.exit_contract} w
     (a : addresses rt (output_lines os)) hs ge c pc u K ro arrays f st label tail j cs m fuel d pt pd args g xs ys first bs
     rc parent before R raw pl im generic need ws res body x entry ls :
   let code := output_lines os in let s := call_machine c in let sy := Abi.module_symbols md in let lo := layout_of md in
-  let r := SelectResult.result_binding rc d in
+  let r := binding_of rc d in
   let l := mkLConfig (mkLFrame f st [] None pt) cs m fuel in let lf := mkLFrame f st [] None (Exec label tail j) in
   let callers := (lf,pd)::cs in let links := frame_link rc parent::ls in
   let k := List.length (Abi.fast_params (fn_params g)) in let n := List.length (fn_params g) in
@@ -69,16 +69,16 @@ Theorem invoke {OutsideStep : OpenIR.effect} {result : FileCall.exit_contract} w
     placed_at code last (finish generic res (pop k)) ->
     (forall i, (last <= i < last + List.length (finish generic res (pop k)))%nat -> cut i = false) ->
     W t last in
-   (exists mid outgoing alloc resume, pd = mkPending r None /\ fn_ret g = SelectResult.result_type rc d /\
-    (forall m fuel, saved_continuation md os a entry outgoing lf cs m fuel rc (General d) resume) /\
+   (exists dest mid outgoing alloc resume, d = General dest /\ pd = mkPending r None /\ fn_ret g = SelectResult.result_type rc dest /\
+    (forall m fuel, saved_continuation md os a entry outgoing lf cs m fuel rc d resume) /\
     stack entry + 8 + outgoing = stack before /\ stack mid + 32 + alloc = stack entry /\
     0 <= outgoing /\ 0 <= alloc /\ outgoing + alloc + 64 <= 1072 /\
     thunk_saves entry mid /\ protected mid u /\ get_reg S64 RBX mid = tls s /\
-    window (fun t _ => thunk_window md os a rc d g mid t (pop k))) \/
+    window (fun t _ => thunk_window md os a rc dest g mid t (pop k))) \/
    (pd = SelectAdapterFrame.converted_pending r (fn_ret g) /\ local_objects f = [] /\
-    SelectAdapterFrame.call_home (lo_place lo f) rc d /\ stack entry + 8 = stack before /\ protected entry u /\
+    dynamic_home (lo_place lo f) rc d /\ stack entry + 8 = stack before /\ protected entry u /\
     window (fun t last => read_at S64 (bytes t) (stack t + pop k + 32) = caller_pc entry ->
-      SelectAdapterFrame.promoted_window md os a lf cs rc d g t last (pop k)))) ->
+      SelectAdapterFrame.promoted_window md os a lf cs rc r g t last (pop k)))) ->
   segment FileCall.owned result a hs ge lo cut rel c false l pc u.
 Proof.
   intros code s sy lo r l lf callers links k n target cut rel program Reserve Program Ready Honest Built External Origin Reach Replay Neg
@@ -158,14 +158,14 @@ Proof.
   assert (Frames : chain md s callers t t links /\
     (forall p, stack entry <= p < stack s+8 -> bytes t p = bytes entry p) /\
     (stack s+8 <= tls t \/ tls t+24 <= stack t -> returns_to w md os a c t g callers)).
-  { destruct Route as [(mid & outgoing & alloc & resume & Pending & ResultType & Saved & Send & Adapter & Out & Size & Room & Saves & Protect & Reg & Window)|
+  { destruct Route as [(dest & mid & outgoing & alloc & resume & -> & Pending & ResultType & Saved & Send & Adapter & Out & Size & Room & Saves & Protect & Reg & Window)|
       (Pending & EmptyF & Home & Send & Protect & Window)].
     - destruct (SelectNamedFrame.frame w md c parent before cs lf pd ls pl rc entry mid u v y body (address_of a last) k h _ zs outgoing alloc
         Ready Map Loan Call TLS Limit BX Fit ltac:(fold s; lia) ltac:(fold s; lia) Align SP Pages Outside Keep Len Bank Susp Send Adapter
         Out Size Room Saves Protect Reg Head Top Same Plan Ctx Body Framed NZ Apart)
         as (LinkFrame & Child & _ & _ & _ & _ & Older & _).
       split; [exact Child|]. split; [exact Older|]. intro Away. right. right. left.
-      exists inner,rc,d,resume,parent,before,ls,entry,mid,outgoing,alloc,(pop k).
+      exists inner,rc,dest,resume,parent,before,ls,entry,mid,outgoing,alloc,(pop k).
       split; [reflexivity|]. split; [exact Borrow|]. split; [exact Away|]. split; [exact Pending|].
       split; [exact ResultType|]. split; [exact Var|]. split; [exact Saved|]. split; [exact LinkFrame|].
       split; [exact (Window t last Return Last End Clear)|]. split; [exact Framed|]. split; [exact NZ|].

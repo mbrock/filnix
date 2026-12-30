@@ -62,8 +62,8 @@ Definition adapter_link md outer cs parent before ls caller s pop :=
   stack s + pop + 24 = stack before /\ get_reg S64 RBX s = tls parent /\
   read_at S64 (bytes s) (stack s+pop+8) = get_reg S64 RBX before.
 
-Definition adapter_window md os {rt} (a : addresses rt (output_lines os)) lf cs caller d f s resume :=
-  let code := output_lines os in let r := SelectResult.result_binding caller d in
+Definition adapter_window md os {rt} (a : addresses rt (output_lines os)) lf cs caller r f s resume :=
+  let code := output_lines os in
   let '(need,results) := Abi.generic_result r in
   let pop := stack_bytes (SelectHomes.stack_words f) in
   (List.length (fn_params f) <= 32)%nat /\
@@ -126,8 +126,8 @@ Definition thunk_window md os {rt} (a : addresses rt (output_lines os)) caller d
 (** An indirect variadic call returns through the adapter alone. The
     adapter stores the result in the thread buffer and restores three
     registers. The caller reads the result at its own width. *)
-Definition promoted_window md os {rt} (a : addresses rt (output_lines os)) lf cs caller d f s resume pop :=
-  let code := output_lines os in let r := SelectResult.result_binding caller d in
+Definition promoted_window md os {rt} (a : addresses rt (output_lines os)) lf cs caller r f s resume pop :=
+  let code := output_lines os in
   let '(need,results) := Abi.generic_result r in
   exists res done retok exc finish last,
     Abi.adapter_return (fn_ret f) = Some res /\ ar_return res = Registers /\

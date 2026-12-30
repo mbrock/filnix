@@ -27,19 +27,20 @@ Definition receives actual formal x y :=
   packet_at F SelectFreeLink.model inner.
 
 Lemma check_width actual formal x y :
-  packed SelectGate.rc SelectFreeLink.before SelectFreeLink.before [] (fun _ _ => False)
+  SelectMixed.mixed SelectGate.rc SelectFreeLink.before SelectFreeLink.before [] (fun _ _ => False)
     [Arg actual (Const x)] [WInt x] [x] ->
+  (actual = W \/ actual = L) ->
   same_words [formal] [actual] = true -> wrap S64 x = x ->
   indirect_call_conv (target formal) CVoid [Arg actual (Const x)] [WInt x] = Some (Converted [WInt y] None) ->
   receives actual formal x y.
 Proof.
-  intros Packed Kinds Fits Eq.
-  destruct (fast_values _ _ _ _ _ _ _ _ (target formal) CVoid Packed (or_introl eq_refl) (or_introl eq_refl) Kinds)
+  intros Packed A Kinds Fits Eq.
+  assert (Ok : supported [Arg actual (Const x)]) by (constructor; [destruct A as [->| ->]; cbn; auto|constructor]).
+  destruct (fast_values _ _ _ _ _ _ _ _ (target formal) CVoid Packed Ok (or_introl eq_refl) (or_introl eq_refl) Kinds)
     as (ys & Conv & Sent). rewrite Eq in Conv. injection Conv as <-.
   unfold receives. cbn zeta.
-  assert (Types : (actual = W \/ actual = L) /\ (formal = W \/ formal = L)).
-  { inversion Packed; subst. destruct half,formal; discriminate || auto. }
-  destruct Types as [A B]. split; [destruct A as [->| ->]; reflexivity|].
+  assert (B : formal = W \/ formal = L) by (destruct A as [->| ->]; destruct formal; discriminate || auto).
+  split; [destruct A as [->| ->]; reflexivity|].
   split; [destruct B as [->| ->]; do 3 eexists; reflexivity|].
   assert (Read : get_reg S64 RDX (push_address (place bank [x] SelectFreeLink.before) 777) = x).
   { change (wrap S64 (wrap S64 x) = x). now rewrite !Fits. }
@@ -50,10 +51,10 @@ Proof.
 Qed.
 
 Example widen : receives W L 4294967295 4294967295.
-Proof. apply check_width; try reflexivity. apply (integer _ _ _ _ _ true _ 4294967295); [reflexivity|constructor]. Qed.
+Proof. apply check_width; try reflexivity; try tauto. apply (SelectMixed.scalar _ _ _ _ _ W true _ 4294967295); [reflexivity|reflexivity|constructor]. Qed.
 
 Example narrow : receives L W 4294967303 7.
-Proof. apply check_width; try reflexivity. apply (integer _ _ _ _ _ false _ 4294967303); [reflexivity|constructor]. Qed.
+Proof. apply check_width; try reflexivity; try tauto. apply (SelectMixed.scalar _ _ _ _ _ L false _ 4294967303); [reflexivity|reflexivity|constructor]. Qed.
 
 (** A supplied tag cannot make the link row accept a different kind. *)
 Definition reject actual formal := forall w md rt code (a : addresses rt code) ge n base b tag adapter f block q r src,

@@ -107,13 +107,7 @@ Proof.
     exists b,sig. rewrite Fast. exact (conj Row (conj Sig (conj Ret (conj eq_refl (conj Params Rest))))).
 Qed.
 
-(** The thunk saves a double as a 64-bit word without changing its bits.
-    A variadic callee copies every auxiliary word when it promotes the
-    packet, so the thunk must clear the double's auxiliary word too.
-    Only the saved packet uses this description. The call signature and
-    the choice of registers still use the original argument classes. *)
-Definition buffer_args (args : list arg) :=
-  map (fun a => match a with Arg Double src => Arg L src | _ => a end) args.
+Abbreviation buffer_args := SelectImport.buffer_args.
 
 Definition target u := word_at u (get_reg S64 RSI u + function_object_generic_entry).
 Section Caller.

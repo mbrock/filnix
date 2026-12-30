@@ -10,29 +10,36 @@ From Backend Require Import Asm Plan Layout Emit Regs Amd64Word Amd64Memory Amd6
   SelectReturn SelectMoves SelectDriver SelectInv SelectLocal SelectFragment SelectFile SelectDirect SelectLiveness
   SelectInvoke SelectPacket SelectFastStep SelectFastCall SelectInstall SelectHomes SelectReservation SelectWire
   SelectGenericStack SelectIndirectSetup SelectRelease SelectCallRoots.
-From Backend Require SelectSuspended SelectRuntime SelectRetained SelectResult SelectMixedWire SelectIndirectWords SelectTrace SelectGenericWords.
+From Backend Require SelectSuspended SelectRuntime SelectRetained SelectResult SelectMixedWire SelectIndirectWords SelectTrace SelectGenericWords SelectGenericRead SelectMixed.
 Import ListNotations.
 Local Open Scope list_scope.
 Local Open Scope Z_scope.
 
 Lemma preload_packet md g rc s u e R args xs ys zs t addr w :
   let entry := push_address (preload md g t) addr in
-  packed rc s u e R args xs zs -> SelectGenericWords.delivered R (fn_params g) ys zs ->
+  SelectMixed.mixed rc s u e R args xs zs -> SelectGenericRead.adapted R (fn_params g) ys zs ->
+  Semantics.same_words (map fst (fn_params g)) (map arg_class args) = true ->
   (forall n k, In (k,n) (fn_params g) -> In (P,n) (fn_params g) -> k = P) ->
   8 <= stack t -> SelectMixedWire.packet (Abi.fast_args args) zs (push_address t addr) (stack (push_address t addr)+8) ->
   initial w = entry -> paired_at w R (fn_params g) [] (direct_args md g) (bindings g ys).
 Proof.
-  intros entry Given Sent Unique Low Packet Init.
+  intros entry Given Sent Match Unique Low Packet Init.
   set (pub := World (push_address t addr) (objects w) (read_only w) (authority w)).
-  pose proof (SelectIndirectWords.packet_words pub _ _ _ _ _ _ _ _ Given Packet) as Read.
-  assert (Layout : inputs g = SelectMixedWire.locations (Abi.fast_args args)).
-  { exact (proj2 (SelectIndirectWords.matching_layout _ _ _ _ _ _ _ _ _ _ Given Sent)). }
-  rewrite <- Layout in Read.
+  pose proof (SelectIndirectWords.packet_words pub _ _ _ _ _ _ _ _ g Given Match Packet) as Read.
   pose proof (preload_inputs md g t addr w Low Init) as Transfer.
-  unfold direct_args,bindings. eapply SelectGenericWords.bind_received; [exact Sent|apply incl_refl|exact Unique| |now intros n].
-  clear -Read Transfer. induction Read as [|x z ls more H Read IHRead]; [constructor|].
-  constructor; [exact (eq_trans (Transfer x (or_introl eq_refl)) H)|].
-  apply IHRead. intros loc Hit. apply Transfer. now right.
+  assert (X : xmm_bits (initial w) = xmm_bits (initial pub)).
+  { rewrite Init. unfold entry,preload. destruct (_ && _)%bool; try destruct (1 <? stack_words g); reflexivity. }
+  unfold direct_args,bindings. eapply bind_packet with (i:=0); [exact Sent|apply incl_refl|exact Unique| |now intros n].
+  clear -Read Transfer X. fold pub in Transfer. revert Transfer zs Read.
+  generalize (inputs g), (SelectGenericWords.params 0 (fn_params g)). intros ls ws. revert ls.
+  induction ws as [|op ws IH]; intros [|loc ls] Transfer zs Read;
+    inversion Read as [|? ? ? ? Word Rest]; subst; constructor.
+  - specialize (Transfer loc (or_introl eq_refl)). cbn [fst snd] in Word |- *.
+    unfold SelectMixed.arrived,incoming_float in Word |- *. destruct loc; destruct (direct_mode md g);
+      cbn [direct_location] in Transfer |- *;
+      repeat match goal with | |- context [if ?b then _ else _] => destruct b end;
+      now rewrite ?Transfer,?X.
+  - apply IH; [intros l Hit; apply Transfer; now right|exact Rest].
 Qed.
 
 (** The processor saves the address of the release instruction. The
@@ -43,7 +50,7 @@ Theorem invoke {OutsideStep : OpenIR.effect} w md os {rt} (a : addresses rt (out
     hs c s u pc f st b rest j cs m fuel pl rc d q n base off args xs ys zs g first bs init dst target
     (after : function_call -> lconfig -> nat -> machine -> Prop) :
   let sy := Abi.module_symbols md in let lo := layout_of md in let outer := call_machine c in let pm := lo_place lo f in
-  let res := SelectResult.result_binding rc d in let call := RawCall res (Tmp q) args in
+  let res := SelectImportLane.binding_of rc d in let call := RawCall res (Tmp q) args in
   let l := mkLConfig (mkLFrame f st [] None (Exec b (call::rest) j)) cs m fuel in
   let lf := mkLFrame f st [] None (Exec b rest j) in let callers := (lf,mkPending res None)::cs in
   let ws := Abi.fast_args args in let pop := reservation ws in
@@ -52,7 +59,7 @@ Theorem invoke {OutsideStep : OpenIR.effect} w md os {rt} (a : addresses rt (out
   SelectRuntime.ready w md c -> reached md ge c l -> backed c u -> SelectRetained.resident w md c l u ->
   active_frame w md os a c s l u -> fuel < 0 -> In (IFunc f) md -> SelectSuspended.call_suffix lf ->
   Abi.lower_function sy f = Some pl -> allocated_context sy f pl = Some rc -> rc_framed rc = true -> depth rc mod 16 = 0 ->
-  local_objects f = [] -> call_home pm rc d -> packed rc s u (view pm st)
+  local_objects f = [] -> SelectImportLane.dynamic_home pm rc d -> SelectMixed.mixed rc s u (view pm st)
     (fun lw cap => forall K ro, SelectRetained.active_demands w md c l u K ro -> SelectRuntime.home_lower w K m ro u lw cap)
     args xs zs -> 0 <= pop <= stack_slack - 16 ->
   lookup q (view pm st) = Some (WPtr (mkPtr base (Fn n))) -> function_check_res ge (mkPtr base (Fn n)) = Some ok ->
@@ -60,15 +67,16 @@ Theorem invoke {OutsideStep : OpenIR.effect} w md os {rt} (a : addresses rt (out
   symbol_address rt (function_object_symbol (name_text n)) = Some (base-16) ->
   (forall t, SelectRuntime.represents_memory w t m -> accessible S64 base t = true /\ line_at a (read_at S64 (bytes t) base) = Some dst) ->
   find_fn ge n = Some (Semantics.Defined g) ->
-  SelectResult.compatible_result (fn_ret g) (SelectResult.result_type rc d) ->
+  SelectResult.compatible_result (fn_ret g) (SelectImportLane.type_of rc d) ->
   indirect_call_conv g res args xs = Some (Converted ys None) ->
-  SelectGenericWords.delivered
+  Semantics.same_words (map fst (fn_params g)) (map arg_class args) = true ->
+  SelectGenericRead.adapted
     (fun lw cap => forall K ro, SelectRetained.active_demands w md c l u K ro -> SelectRuntime.home_lower w K m ro u lw cap)
     (fn_params g) ys zs -> fn_blocks g = first::bs -> variadic_func g = false ->
   (forall p r, Abi.lower_function sy g = Some p -> allocated_context sy g p = Some r -> pop + 16 + depth r <= limit outer) ->
   (forall entry, packet_at g ys (direct_args md g) entry -> loaded (lo_place lo g) (bindings g ys) (init entry)) ->
   label_pc (output_lines os) target = Some dst -> cuts os md dst = true ->
-  resume_suffix md os resume -> channel_window md os lf cs rc (SelectResult.result_slots d) pop resume ->
+  resume_suffix md os resume -> channel_window md os lf cs rc (SelectImportLane.channels_of d) pop resume ->
   (forall m fuel, exists x, site os md x (mkLConfig lf cs m fuel) resume) -> placed_at (output_lines os) pc lines ->
   (forall i, (pc < i < resume)%nat -> cuts os md i = false) ->
   (forall t addr, let entry := push_address (preload md g t) addr in let next := entry_state g (init entry) first callers m fuel in
@@ -79,7 +87,7 @@ Theorem invoke {OutsideStep : OpenIR.effect} w md os {rt} (a : addresses rt (out
   segment FileCall.owned result a hs ge lo (cuts os md) after c false l pc u.
 Proof.
   intros sy lo outer pm res call l lf callers ws pop lines resume Valid Honest Plain Reads Env Ready Path Back Roots State Neg
-    Member Suffix Plan Ctx Framed Depth Objects Result Given Room Q Checked Aux Off Word Small Link Target Find Ret Conv Sent Blocks
+    Member Suffix Plan Ctx Framed Depth Objects Result Given Room Q Checked Aux Off Word Small Link Target Find Ret Conv Match Sent Blocks
     Fixed Reserve Load Label Cut Resume Window Site Here Inside Exit.
   refine (fast_segment LocalExit w md os a ge hs c s u l pc pl rc off base _ _ args xs zs after
     Ready Back Roots State Plan Ctx Framed Aux Off Word Given Room Here Inside _).
@@ -97,7 +105,7 @@ Proof.
   { destruct (SelectRuntime.ready_at _ _ _ Ready) as [[_ (spec & world & _ & _ & _ & Init & (_ & _ & _ & L & Away & _) & _)] _].
     unfold outer. rewrite Init. now split. }
   assert (Bound : (resume < List.length (output_lines os))%nat).
-  { destruct Window as [AtResult _]. unfold release in AtResult. destruct (pop >? 0),d;
+  { destruct Window as [AtResult _]. unfold release in AtResult. destruct (pop >? 0),d as [[]|p n'|x y];
       specialize (AtResult 0%nat _ eq_refl); rewrite Nat.add_0_r in AtResult; apply nth_error_Some; congruence. }
   assert (Unique : forall x k, In (k,x) (fn_params g) -> In (P,x) (fn_params g) -> k = P).
   { pose proof (find_fn_in _ _ _ Find) as G. rewrite (proj1 Env) in G.
@@ -110,15 +118,16 @@ Proof.
   assert (Pair : forall env, initial env = entry -> paired_at env
     (fun lw cap => forall K ro, SelectRetained.active_demands w md c l u K ro -> SelectRuntime.home_lower w K m ro u lw cap)
     (fn_params g) [] (direct_args md g) (bindings g ys)).
-  { intros env Init. exact (preload_packet md g _ _ _ _ _ _ _ _ _ t _ env Given Sent Unique ltac:(change (8 <= stack v); lia) (Wire _) Init). }
+  { intros env Init. exact (preload_packet md g _ _ _ _ _ _ _ _ _ t _ env Given Sent Match Unique ltac:(change (8 <= stack v); lia) (Wire _) Init). }
   assert (Args : packet_at g ys (direct_args md g) entry) by (intros env Init; exact (packet_pair _ _ _ _ (Pair env Init))).
-  pose proof (proj1 (SelectGenericWords.locations _ _ _ _ Sent)) as Size.
+  assert (Size : List.length ys = List.length (fn_params g)).
+  { clear -Sent. induction Sent; cbn; congruence. }
   assert (Step : lstep ge lo l next).
   { eapply raw_suspend with (g:=g) (xs:=xs)
       (fr:=Semantics.mkFrame g (bindings g ys) (map (fun xs => (fst xs,None)) (local_objects g)) None
         (Enter (b_label first) None)); [exact Q|exact Checked| |exact Find|exact Conv|
           |exact (Load entry Args)].
-    - exact (packed_values _ _ _ _ _ _ _ _ ge Given).
+    - exact (SelectMixed.mixed_values _ _ _ _ _ _ _ _ ge Given).
     - unfold packet_frame. now rewrite Blocks,Fixed,<- Size,Nat.ltb_irrefl,firstn_all. }
   destruct (current_call w md os a c s f cs Cont) as (parent & Eq & Borrow).
   set (post := fun dest l' t' => dest = Some (Named target) /\ l' = next /\ t' = push_address t (address_of a resume)).
@@ -183,15 +192,16 @@ Proof.
   refine (Exit t _ Step Back' NextRoots _ Args ltac:(fold pre; lia) ltac:(fold pre entry; lia) ltac:(fold pre entry; lia)).
   destruct NextRoots as (K & ro & arrays & Heap & _).
   pose proof (proj1 (proj2 (proj2 (proj2 (proj2 (proj2 Saved)))))) as Thread.
-  destruct (SelectIndirectWords.matching_layout _ _ _ _ _ _ _ _ _ _ Given Sent) as [Packet Layout].
+  destruct (SelectIndirectWords.matching_layout _ _ Match) as [Packet Layout].
   change (packet_bytes (mkFunctionCall target g ys m entry) = pop) in Packet.
   assert (Slots : forall i, In (LocStack i) (inputs g) -> 0 <= i /\ 8*i + 8 <= pop).
   { change (inputs g = SelectMixedWire.locations ws) in Layout. rewrite Layout. exact Indices. }
   pose proof (proj1 (proj2 (chain_bounds _ _ _ _ _ _ Child))) as EntryLimit. fold outer in EntryLimit.
-  refine (push_snapshot w md os a Valid Honest c f st b rest j cs m fuel pl rc s u ls entry (SelectImportLane.General d) resume
+  assert (Home : local_home pm rc d) by (destruct d as [|[|] dst'|]; contradiction || exact Result).
+  refine (push_snapshot w md os a Valid Honest c f st b rest j cs m fuel pl rc s u ls entry d resume
     (Exec b (call::rest) j) target g ys Ready Back Neg State
     (SelectRetained.metadata_at _ _ _ _ _ _ _ _ Heap) Change Same ltac:(fold outer; lia) ltac:(lia) Align' Ret Size _ _ _ Args
-    Chain Count Saved Child Framed NZ Member Suffix Plan Ctx Objects Result Resume _ Site (saved_address a pre resume Bound) _ _ Fixed).
+    Chain Count Saved Child Framed NZ Member Suffix Plan Ctx Objects Home Resume _ Site (saved_address a pre resume Bound) _ _ Fixed).
   - right. intros i Hit. specialize (Slots i Hit). cbn [call_machine]. fold outer. lia.
   - intros i Hit. exact (proj1 (Slots i Hit)).
   - intros p r Lower Alloc. specialize (Reserve _ _ Lower Alloc). lia.

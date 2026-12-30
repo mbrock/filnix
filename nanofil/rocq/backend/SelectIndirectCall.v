@@ -129,7 +129,8 @@ Proof.
       by (rewrite Name; exact Convert).
     rewrite Sym. destruct (call_helper rt "pizlonated2ET1065" u) as [v|].
     - destruct Run as [m Return].
-      destruct (adapter_exit w c F D inner u p v m (site_args site) thread site words Parent eq_refl NZ Ctx Entry Reg Void Scalar Convert Return)
+      rewrite <- buffered_conversion in Convert.
+      destruct (adapter_exit w c F D inner u p v m (buffer_args (site_args site)) thread site words Parent eq_refl NZ Ctx Entry Reg Void Scalar Convert Return)
         as [Bounds [o Done]]. rewrite Cont in Done.
       exists l. split; [apply rt_refl|]. left. do 3 (split; [reflexivity|]). exists o,m.
       split; [exact Done|]. split; [|exact Void]. split; [exact IsFree|]. split; [exact External|].

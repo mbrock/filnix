@@ -37,7 +37,7 @@ Proof. intro Stop. rewrite dispatch. unfold indirect_free. now rewrite Convert,L
 
 Lemma continued m' o e : free_res (WPtr p) m = Some (ok,m') ->
   (match r with CVoid => o = RetVoid | CResult _ P => o = Ret (WPtr (mkPtr 0 CNone))
-   | CResult _ W | CResult _ L => o = Ret (WInt 0) | _ => False end) ->
+   | CResult _ W | CResult _ L | CResult _ Double => o = Ret (WInt 0) | _ => False end) ->
   returned_env r o (fr_env fr) = Some e ->
   inst_step ge fr m call = Some (IContinue e (fr_locals fr) m').
 Proof.

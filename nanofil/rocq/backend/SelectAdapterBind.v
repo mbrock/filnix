@@ -86,7 +86,7 @@ Let lo := allocated_layout sy.
 Let pm := lo_place lo (lf_fn lf).
 Let fresh := refresh (lf_store lf) v.
 Context (bind : call_result -> store -> Prop).
-Hypothesis Bind : forall d k out, In k [W;L;P] -> In (d,k) (pm_temps pm) ->
+Hypothesis Bind : forall d k out, In k [W;L;P;Double] -> In (d,k) (pm_temps pm) ->
   (forall t, In (d,t) (pm_temps pm) -> t = k) -> read_temp pm out d k = Some (receive k x cap) ->
   (forall h, ~ occupies pm d k h -> out h = fresh h) -> bind (CResult d k) out.
 Hypothesis Ctx : allocated_context sy (lf_fn lf) pl = Some rc.
@@ -94,19 +94,21 @@ Hypothesis Body : body pm rc parent fresh v.
 Hypothesis Read : read_at S64 (bytes v) (tls (call_machine c) + offset false 0) = x.
 Hypothesis Only : forall n k, In (n,k) (pm_temps pm) -> forall t, In (n,t) (pm_temps pm) -> t = k.
 
-Lemma bind_integer d : let k := if temp_is_w rc d then W else L in
+Lemma bind_scalar d k : (k = (if temp_is_w rc d then W else L) \/ (k = Double /\ temp_is_w rc d = false)) ->
   data_home pm rc parent v d -> In (d,k) (pm_temps pm) ->
   let t := save_data c rc parent d v in
   exists out, bind (CResult d k) out /\
     body pm rc parent out t /\ local_bytes parent v t /\ mapped t = mapped v /\
     forall e q, out (HSlot e) = CCap q -> e mod 8 = 0 -> contents parent t e = contents parent v e.
 Proof.
-  intros k Home Member t. destruct (write_data c _ _ _ _ _ _ _ _ _ _ Ctx Body Home Read)
+  intros Kind Home Member t. destruct (write_data c _ _ _ _ _ _ _ _ _ _ Ctx Body Home Read)
     as (out & Other & Cell & State & Local & Map & Slots).
   exists out. split.
   - refine (Bind d k out _ Member (Only _ _ Member) _ _).
-    + unfold k. destruct (temp_is_w rc d); cbn; auto.
-    + fold lo pm. unfold k. destruct (temp_is_w rc d); unfold read_temp; now rewrite Cell.
+    + destruct Kind as [->|[-> _]]; destruct (temp_is_w rc d); cbn; auto.
+    + fold lo pm. destruct Kind as [->|[-> Wide]].
+      * destruct (temp_is_w rc d); unfold read_temp; now rewrite Cell.
+      * rewrite Wide in Cell. unfold read_temp. now rewrite Cell.
     + intros h Free. apply Other. intro E. apply Free. now left.
   - split; [exact State|]. split; [exact Local|]. split; [exact Map|]. intros e q Eq. apply Slots.
     intro E. rewrite E,Eq in Cell. destruct (temp_is_w rc d); discriminate.

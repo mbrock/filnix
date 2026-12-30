@@ -338,11 +338,11 @@ Definition adapter_case c s f lf pd rest (prior : machine -> Prop) :=
   exists inner caller d resume parent before ls,
     s = call_machine inner /\ borrowed c inner /\
     (stack (call_machine c) + 8 <= tls s \/ tls s + 24 <= stack s)%Z /\
-    pd = converted_pending (SelectResult.result_binding caller d) (fn_ret f) /\
+    pd = converted_pending (binding_of caller d) (fn_ret f) /\
     (exists pl, Abi.lower_function (Abi.module_symbols md) (lf_fn lf) = Some pl /\
       allocated_context (Abi.module_symbols md) (lf_fn lf) pl = Some caller) /\
-    call_home (lo_place lo (lf_fn lf)) caller d /\
-    adapter_window md outputs a lf rest caller d f s resume /\
+    dynamic_home (lo_place lo (lf_fn lf)) caller d /\
+    adapter_window md outputs a lf rest caller (binding_of caller d) f s resume /\
     adapter_link md (call_machine c) rest parent before ls caller s (Layout.stack_bytes (SelectHomes.stack_words f)) /\
     rc_framed caller = true /\ frame_link caller parent <> 0%Z /\ backed c before /\
     lf_doomed lf = None /\ lf_locals lf = [] /\ local_objects (lf_fn lf) = [] /\ (forall name pred, lf_at lf <> Enter name pred) /\
@@ -375,11 +375,11 @@ Definition promoted_case c s f lf pd rest (prior : machine -> Prop) :=
     s = call_machine inner /\ borrowed c inner /\
     (stack (call_machine c) + 8 <= tls s \/ tls s + 24 <= stack s)%Z /\
     variadic_func f = true /\
-    pd = converted_pending (SelectResult.result_binding caller d) (fn_ret f) /\
+    pd = converted_pending (binding_of caller d) (fn_ret f) /\
     (exists pl, Abi.lower_function (Abi.module_symbols md) (lf_fn lf) = Some pl /\
       allocated_context (Abi.module_symbols md) (lf_fn lf) pl = Some caller) /\
-    call_home (lo_place lo (lf_fn lf)) caller d /\
-    promoted_window md outputs a lf rest caller d f s resume pop /\
+    dynamic_home (lo_place lo (lf_fn lf)) caller d /\
+    promoted_window md outputs a lf rest caller (binding_of caller d) f s resume pop /\
     suspended md (call_machine c) rest parent before ls caller restore s /\
     (0 <= pop <= 496)%Z /\ (pop mod 16 = 0)%Z /\ (stack s + pop + 40 = stack before)%Z /\
     get_reg S64 RBX s = tls parent /\

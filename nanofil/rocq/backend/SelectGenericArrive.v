@@ -20,7 +20,7 @@ Local Open Scope Z_scope.
 Theorem arrive w md os {rt} (a : addresses rt (output_lines os)) ge c s u f st b rest j cs m fuel pl rc d q n base args xs
     g first bs init target last resume v need h ys zs installed res name block idx :
   let sy := Abi.module_symbols md in let lo := layout_of md in let outer := call_machine c in let pm := lo_place lo f in
-  let r := SelectResult.result_binding rc d in let call := RawCall r (Tmp q) args in
+  let r := SelectImportLane.binding_of rc d in let call := RawCall r (Tmp q) args in
   let l := mkLConfig (mkLFrame f st [] None (Exec b (call::rest) j)) cs m fuel in
   let lf := mkLFrame f st [] None (Exec b rest j) in let pd := converted_pending r (fn_ret g) in
   let callers := (lf,pd)::cs in let adapter := push_address v (address_of a last) in
@@ -32,7 +32,7 @@ Theorem arrive w md os {rt} (a : addresses rt (output_lines os)) ge c s u f st b
   SelectRuntime.ready w md c -> reached md ge c l -> backed c u -> SelectRetained.resident w md c l u ->
   active_frame w md os a c s l u -> fuel < 0 -> In (IFunc f) md -> SelectSuspended.call_suffix lf ->
   Abi.lower_function sy f = Some pl -> allocated_context sy f pl = Some rc -> rc_framed rc = true -> depth rc mod 16 = 0 ->
-  local_objects f = [] -> call_home pm rc d -> prepared s u v base args -> lookup q (view pm st) = Some (WPtr (mkPtr base (Fn n))) ->
+  local_objects f = [] -> SelectImportLane.dynamic_home pm rc d -> prepared s u v base args -> lookup q (view pm st) = Some (WPtr (mkPtr base (Fn n))) ->
   function_check_res ge (mkPtr base (Fn n)) = Some ok -> map_option (arg_x ge (view pm st)) args = Some xs ->
   find_fn ge n = Some (Semantics.Defined g) -> fn_blocks g = first::bs -> variadic_func g = false ->
   (List.length (fn_params g) <= List.length args)%nat -> In (fn_ret g) [RVoid;RClass W;RClass L;RClass P;RClass Double] ->
@@ -87,9 +87,9 @@ Proof.
   { apply wrap_small. pose proof (get_reg_range S64 RSP t). fold (stack t) in *. lia. }
   assert (Image : bytes entry = write_at S64 (bytes t) (stack t-8) (address_of a resume)).
   { unfold entry,push_address. cbn [bytes set_bytes set_reg]. now rewrite Small. }
-  assert (Window : adapter_window md os a lf cs rc d g entry resume).
+  assert (Window : adapter_window md os a lf cs rc (SelectImportLane.binding_of rc d) g entry resume).
   { unfold adapter_window. unfold tail,return_lines in There,Free,Exit.
-    destruct (Abi.generic_result (SelectResult.result_binding rc d)) as [amount out].
+    destruct (Abi.generic_result (SelectImportLane.binding_of rc d)) as [amount out].
     fold pop. split; [lia|].
     split.
     { destruct Receipt as [Given _]. clear -Given. induction Given; constructor; cbn in *; intuition. }

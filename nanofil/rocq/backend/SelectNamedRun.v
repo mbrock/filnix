@@ -139,7 +139,7 @@ Proof.
       { eapply packet_change; [exact Passed|]. intros lw cap Root. eapply home_change; [exact (Root K ro Active)|reflexivity|auto|auto|exact Meta]. }
       assert (AlignedT : stack t mod 16 = 0).
       { replace (stack t) with (stack entry - alloc - 56) by lia. rewrite Zminus_mod,(Zminus_mod (stack entry) alloc),Align,Aligned. reflexivity. }
-      refine (SelectNamedBody.invoke (result:=result) w md os a hs ge c at_call t K ro arrays f st label tail j cs m fuel d
+      refine (SelectNamedBody.invoke (result:=result) w md os a hs ge c at_call t K ro arrays f st label tail j cs m fuel (General d)
         (Exec label insts j) (mkPending r None) cells g xs (firstn n xs) first bs rc parent u R raw pl im generic need ws res body x entry ls
         (SelectBank.refund w c [] m m Spare eq_refl) Program Ready Honest Comp External Origin Reach Replay Neg Back Frame Framed NZ Sep Plan Ctx Saved (proj2 RangeT)
         Child Parents All New BackT Held Free Head Lim Help Callers ScanT Above TLS BX RSI Payload Count Reached Call
@@ -153,7 +153,7 @@ Proof.
       * intros b init Extent Words FreshB Load. eapply SelectVariadicStep.receipt;
           [exact Program|exact Ready|exact Replay|exact Extent|exact (SelectMixed.mixed_values _ _ _ _ _ _ _ _ _ Mixed)|exact Find|
            fold n; lia|exact Blocks|exact (proj1 (proj2 Site))|exact Fresh|exact Load|exact Words|exact FreshB].
-      * left. exists mid,outgoing,alloc,resume. split; [reflexivity|]. split; [exact Ret|]. split; [exact Continue|].
+      * left. exists d,mid,outgoing,alloc,resume. split; [reflexivity|]. split; [reflexivity|]. split; [exact Ret|]. split; [exact Continue|].
         split; [exact SP|]. split; [exact Mid|]. split; [exact Out|]. split; [exact Alloc|]. split; [exact Total|].
         split; [exact Saves|]. split; [exact Protected|]. split; [exact RBX|].
         intros t' last Addr Fits End ClearEnd. exact (Finish mid t' _ last PC Addr Fits (conj End ClearEnd)).

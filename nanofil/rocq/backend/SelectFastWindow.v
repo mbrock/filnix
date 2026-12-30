@@ -50,14 +50,15 @@ Proof.
   destruct Here as [<-|[]]. lia.
 Qed.
 
-Lemma emitted_fast x ord eb off idx d p sig args size cells need results :
+Lemma emitted_fast x ord eb off idx ch p sig args size cells need results :
   let rc := context x in let b := eb_label eb in let done := local_label (rc_cx rc) b (decimal idx) "done" in
-  action x = Instruction ord eb off (fast_op idx d p sig args size cells need results) ->
+  action x = Instruction ord eb off (EPlain idx (PAbi [AOrigin; AReserveResult Registers;
+    ADispatch (Tmp p) sig Registers (Abi.fast_args args) ch size cells need results; AReleaseResult Registers])) ->
   Z.eqb sig Abi.never_signature = false ->
-  exists middle, emitted x = invoke rc b idx p sig args ++ rfast_result rc Registers (SelectResult.result_slots d) ++
+  exists middle, emitted x = invoke rc b idx p sig args ++ rfast_result rc Registers ch ++
     ins0 "jmp" [sym done] :: middle ++ [label done].
 Proof.
-  intros rc b done Act Fast. unfold emitted. rewrite Act. unfold fast_op,invoke,prefix,guard_lines,compare_lines,signature_test.
+  intros rc b done Act Fast. unfold emitted. rewrite Act. unfold invoke,prefix,guard_lines,compare_lines,signature_test.
   cbn [reinst_lines rpinst_lines flat_map raction_lines app]. rewrite app_nil_r. unfold rindirect_call.
   rewrite Fast.
   rewrite <- !app_assoc. eexists. rewrite <- app_assoc, <- app_assoc, <- app_assoc, <- app_assoc.

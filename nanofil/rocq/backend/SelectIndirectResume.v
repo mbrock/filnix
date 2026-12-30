@@ -42,7 +42,7 @@ Theorem resume_generic {result : FileCall.exit_contract} {OutsideStep : OpenIR.e
   (if is_free_name (site_name site) then SelectFreeLocated.success ge l site xs m /\ fn_ret (call_function inner) = RVoid
    else LinkedIR.accepted OutsideStep ge site xs (lc_mem l) o m) ->
   Abi.lower_function (Abi.module_symbols md) f = Some pl -> allocated_context (Abi.module_symbols md) f pl = Some rc ->
-  rc_framed rc = true -> call_home pm rc dest -> site_result site = SelectResult.result_binding rc dest ->
+  rc_framed rc = true -> SelectImportLane.dynamic_home pm rc dest -> site_result site = SelectImportLane.binding_of rc dest ->
   active_frame w md os a c parent fresh v -> backed c v -> chain md base (lc_callers l) parent v ls ->
   length (lc_callers l) = length ls ->
   typed (projection md (waiting_calls l site) (frame_link rc parent :: ls) base entry) w K m ro v ->
@@ -107,18 +107,14 @@ Proof.
     + pose proof (import_cut _ _ _ _ _ _ site out m Program Ready Reach (SelectFreeLocated.invocation _ _ _ _ Site)) as Empty.
       assert (World : retained_on w md c next v K ro arrays).
       { destruct Heap as (cfg & Eq & Heap). destruct Heap. rewrite Eq in *. constructor; assumption. }
-      destruct dest as [d|d].
+      destruct (copy_cases md parent v rc lf dest x cap lw out t V Member Home Installed) as [[Separate Scalar]|[d Eq]].
       * refine (scalar_copy_roots w md os a ge c parent v rc pl (resume_frame_at site lf (lf_store lf)) (lc_callers l)
-          m (lc_fuel l) d x cap lw out t Objects Program Ready Origins Member Plan Ctx Control' Empty _ Frame Current Installed).
+          m (lc_fuel l) out t Objects Program Ready Origins Member Plan Ctx Control' Empty _ Frame Current
+          (conj New (conj Local (conj Map Scalar)))).
         refine (recover_roots w md c l site out m v entry parent pl rc ls K ro arrays [] 0 (fun n A B C => proj2 (Keep n A B C))
           Objects Plan Ctx Framed Frame Chain Size Saved World Scan Lock _ (at_cut _ _ _ _ _ _ _ Empty)).
-        intros n Class _. rewrite Res. destruct d as [d|]; [|easy]. intros [Eq|[]]. subst n.
-        assert (Temp : In (d,if temp_is_w rc d then W else L) (pm_temps pm)) by
-          (destruct Home as [(r & _ & _ & H)|(e & _ & _ & _ & H)]; exact H).
-        unfold pm,lo,layout_of in Temp. rewrite LocatedNeed.allocated_inventory in Temp.
-        pose proof (LocatedCuts.unique_class _ _ _ _ (valid_function_temps _ _ V Member) Temp Class).
-        destruct (temp_is_w rc d); discriminate.
-      * destruct Writes as (off & mid & Low & Good & Read & Bytes & Old & Payload).
+        intros n Class _. rewrite Res. exact (Separate n Class).
+      * subst dest. destruct Writes as (off & mid & Low & Good & Read & Bytes & Old & Payload).
         set (z := set_reg S64 RCX lw v).
         assert (Word : get_reg S64 RCX z = lw) by (unfold z; rewrite get_set_reg_same by easy; exact LW).
         assert (Before : frame rc parent z).

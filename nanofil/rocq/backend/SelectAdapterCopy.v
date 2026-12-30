@@ -8,7 +8,7 @@ From Backend Require Import Asm Plan Layout Regs Amd64Word Amd64Memory Amd64Mach
   Amd64AllocatedHome Amd64Flow Amd64Procedure Amd64ProcedureLoop Amd64Labels Amd64LoopGuard
   Amd64StaticUsesLines Amd64File Located LocatedAllocation LocatedLive Gimso SelectRep SelectFragment
   SelectFile SelectMoves SelectReturn SelectStack SelectCall SelectFlight SelectSpill SelectInline
-  SelectAdapterFrame SelectAdapterRead SelectAdapterStep SelectAdapterBind SelectAdapterTail OpenIR OpenLocated.
+  SelectAdapterFrame SelectAdapterRead SelectAdapterStep SelectAdapterBind SelectAdapterTail OpenIR OpenLocated SelectImportLane.
 From Backend Require SelectResult LocatedCuts LocatedNeed.
 Import ListNotations.
 Local Open Scope string_scope.
@@ -34,22 +34,21 @@ Qed.
 Definition installed pm rc parent v dest x cap lw out t :=
   body pm rc parent out t /\ local_bytes parent v t /\ mapped t = mapped v /\
   match dest with
-  | SelectResult.Plain _ => preserved_lowers parent v t out /\ outside_data rc parent v t
-  | SelectResult.Pair d => exists off mid,
+  | General (SelectResult.Pair d) => exists off mid,
       pm_lower pm d = HSlot off /\ slot_ok rc parent v off /\
       read_temp pm out d P = Some (WPtr (mkPtr x cap)) /\
       bytes t = write_at S64 (bytes mid) (at_slot parent off) lw /\ preserved_lowers parent v mid out /\ outside_data rc parent v mid
-  end.
+  | _ => preserved_lowers parent v t out /\ outside_data rc parent v t end.
 
 Definition copy_lines rc dest exc retok finish :=
-  let '(need,cells) := Abi.generic_result (SelectResult.result_binding rc dest) in
+  let '(need,cells) := Abi.generic_result (binding_of rc dest) in
   [ins "test" "b" [imm 1;reg "al"];ins0 "jnz" [sym exc]] ++ rgeneric_results rc need cells retok ++ [label finish].
 
 (** A caller copies the result in the same way whether the function
     lives in this file or another one. Only the IR step differs. *)
 Definition copied pm st v x cap r out := match r with
   | CVoid => out = refresh st v
-  | CResult d k => In k [W;L;P] /\ In (d,k) (pm_temps pm) /\
+  | CResult d k => In k [W;L;P;Double] /\ In (d,k) (pm_temps pm) /\
       (forall t, In (d,t) (pm_temps pm) -> t = k) /\ read_temp pm out d k = Some (receive k x cap) /\
       (forall h, ~ occupies pm d k h -> out h = refresh st v h)
   | _ => False end.
@@ -77,16 +76,16 @@ Theorem copy_result dest pc exc retok finish :
   inline_space c -> backed c v -> within c parent -> tls parent = tls (call_machine c) ->
   rc_framed rc = true -> exit_area rc parent v -> body pm rc parent (refresh (lf_store lf) v) v ->
   (forall d k e, In (d,k) (pm_temps pm) -> occupies pm d k (HSlot e) -> slot_ok rc parent v e) ->
-  call_home pm rc dest ->
+  dynamic_home pm rc dest ->
   get_reg S64 RAX v = 0 -> get_reg S64 RDX v = 8 -> wrap S64 x = x -> wrap S64 lw = lw ->
   read_at S64 (bytes v) (tls (call_machine c) + offset false 0) = x ->
   read_at S64 (bytes v) (tls (call_machine c) + offset true 0) = lw ->
-  (forall out t, bind (SelectResult.result_binding rc dest) out -> installed pm rc parent v dest x cap lw out t ->
+  (forall out t, bind (binding_of rc dest) out -> installed pm rc parent v dest x cap lw out t ->
     exists next, open_lreachable OutsideStep ge lo start next /\ run (cut last) next last t) ->
   run (cut pc) start pc v.
 Proof.
   intros lines last Unique Here Interior Valid Member Ctx Space Back Bounds TLS Framed Area Body Slots Home Clear Size X LW Data Shadow End.
-  assert (Bind : forall h h' d k out, In k [W;L;P] -> In (d,k) (pm_temps pm) ->
+  assert (Bind : forall h h' d k out, In k [W;L;P;Double] -> In (d,k) (pm_temps pm) ->
     (forall t, In (d,t) (pm_temps pm) -> t = k) -> read_temp pm out d k = Some (receive k x cap) ->
     (forall r, ~ occupies pm d k r -> out r = refresh (lf_store lf) (checked c v h h') r) -> bind (CResult d k) out).
   { intros h h' d k out Kind Temp Only Read Other. repeat split; assumption. }
@@ -103,32 +102,39 @@ Proof.
     - split; [now left|destruct Reg as (r & R & _); congruence].
     - assert (G : slot_ok rc parent z e) by (destruct Good; constructor; assumption).
       split; [right; exists e; auto|intro; exists e; auto]. }
-  destruct dest as [[d|]|d].
+  destruct dest as [[[d|]|d]|[|] d|]; try contradiction.
   2: { refine (discard_result a hs c ge lo cut rep result start pc v exc finish Here Interior Clear _).
        intro h. apply (End (refresh (lf_store lf) v)); [reflexivity|].
        split; [exact (flags_body _ _ _ _ _ _ _ Body)|]. split; [unfold local_bytes; reflexivity|]. split; [reflexivity|].
        split; unfold preserved_lowers,outside_data; reflexivity. }
-  - set (k := if temp_is_w rc d then W else L).
-    assert (Dest : data_home pm rc parent v d /\ In (d,k) (pm_temps pm)).
+  1: set (k := if temp_is_w rc d then W else L); assert (Kind : k = (if temp_is_w rc d then W else L) \/ (k = Double /\ temp_is_w rc d = false)) by now left.
+  1: assert (Dest : data_home pm rc parent v d /\ In (d,k) (pm_temps pm)).
     { destruct Home as [(r & Dest & H & Class)|(e & Dest & At & H & Class)]; split; try assumption.
       - left. now exists r.
       - right. exists e. exact (conj Dest (conj At (conj H (Slots d k e Class (or_introl (eq_sym H)))))). }
-    destruct Dest as [Dest Class].
-    set (cell := Cell 0 k (CellValue (Tmp d)) None).
+  3: destruct Home as (Class & Wide & Place); set (k := Double);
+       assert (Kind : k = (if temp_is_w rc d then W else L) \/ (k = Double /\ temp_is_w rc d = false)) by (now right);
+       assert (Dest : data_home pm rc parent v d /\ In (d,k) (pm_temps pm)).
+  3: { split; [|exact Class]. destruct (nm_find d (rc_reg rc)) as [r|] eqn:R.
+         - left. now exists r.
+         - destruct Place as (e & At & H). right. exists e. exact (conj R (conj At (conj H (Slots d k e Class (or_introl (eq_sym H)))))). }
+  3: clear Class.
+  1,3: (destruct Dest as [Dest Class];
+    set (cell := Cell 0 k (CellValue (Tmp d)) None);
     assert (Shape : lines = ([ins "test" "b" [imm 1;reg "al"];ins0 "jnz" [sym exc]] ++ slot_load (rc_cx rc) KThread "rsi" ++
       ins "cmp" "q" [imm 8;reg "rdx"] :: ins0 "jae" [sym retok] :: failure ++ [label retok]) ++
-      (rgeneric_slot_copy rc cell ++ [label finish])).
-    { unfold lines,copy_lines,SelectResult.result_binding,destination_result,cell,k. destruct (temp_is_w rc d);
-        unfold rgeneric_results,Abi.generic_result; cbn [Abi.result_tos Abi.indexed map fst snd flat_map]; rewrite app_nil_r, <- !app_assoc; reflexivity. }
-    unfold last in *. rewrite Shape in Here,Interior,End.
-    refine (take_result a hs c ge lo cut rep result start pc rc parent v exc retok failure (rgeneric_slot_copy rc cell) finish ltac:(discriminate) Unique Here Interior Framed Area Bounds Frame TLS Clear Size _).
-    intros h h'. set (z := checked c v h h').
-    destruct (Move h h' d Dest) as [Home' Spill].
-    exists (save_data c rc parent d z). split.
-    + exact (copy_cell a c lo start rc parent d z k None Space Back Bounds (Base h h') (proj1 Frame) Spill ltac:(discriminate)).
-    + destruct (bind_integer c sy lf x cap parent z rc pl bind (Bind h h') Ctx (checked_body _ _ _ _ _ _ _ _ Body) Data Only d Home' Class)
-        as (out & Step & State & Local & Map & Writes). apply (End out); [exact Step|].
-      exact (conj State (conj Local (conj Map (conj Writes (data_only c rc parent d z Spill))))).
+      (rgeneric_slot_copy rc cell ++ [label finish])) by
+      (unfold lines,copy_lines,cell,k; cbn [binding_of lane_class SelectResult.result_binding destination_result]; destruct (temp_is_w rc d);
+        unfold rgeneric_results,Abi.generic_result; cbn [Abi.result_tos Abi.indexed map fst snd flat_map]; rewrite app_nil_r, <- !app_assoc; reflexivity);
+    unfold last in *; rewrite Shape in Here,Interior,End;
+    refine (take_result a hs c ge lo cut rep result start pc rc parent v exc retok failure (rgeneric_slot_copy rc cell) finish ltac:(discriminate) Unique Here Interior Framed Area Bounds Frame TLS Clear Size _);
+    intros h h'; set (z := checked c v h h');
+    destruct (Move h h' d Dest) as [Home' Spill];
+    exists (save_data c rc parent d z); split;
+    [exact (copy_cell a c lo start rc parent d z k None Space Back Bounds (Base h h') (proj1 Frame) Spill ltac:(discriminate))|];
+    destruct (bind_scalar c sy lf x cap parent z rc pl bind (Bind h h') Ctx (checked_body _ _ _ _ _ _ _ _ Body) Data Only d k Kind Home' Class)
+        as (out & Step & State & Local & Map & Writes); apply (End out); [exact Step|];
+    exact (conj State (conj Local (conj Map (conj Writes (data_only c rc parent d z Spill)))))).
   - assert (Dest : exists off, data_home pm rc parent v d /\ In (d,P) (pm_temps pm) /\
       temp_is_w rc d = false /\ slot (rc_cx rc) (KLower (KTmp d)) = Some off /\
       pm_lower pm d = HSlot off /\ pm_home pm d <> HSlot off).
@@ -142,7 +148,7 @@ Proof.
     assert (Shape : lines = ([ins "test" "b" [imm 1;reg "al"];ins0 "jnz" [sym exc]] ++ slot_load (rc_cx rc) KThread "rsi" ++
       ins "cmp" "q" [imm 8;reg "rdx"] :: ins0 "jae" [sym retok] :: failure ++ [label retok]) ++
       (rgeneric_slot_copy rc cell ++ [label finish])).
-    { unfold lines,copy_lines,SelectResult.result_binding,destination_result,cell,rgeneric_results,Abi.generic_result.
+    { unfold lines,copy_lines,binding_of,SelectResult.result_binding,destination_result,cell,rgeneric_results,Abi.generic_result.
       cbn [Abi.result_tos Abi.indexed map fst snd flat_map]. rewrite app_nil_r, <- !app_assoc. reflexivity. }
     unfold last in *. rewrite Shape in Here,Interior,End.
     refine (take_result a hs c ge lo cut rep result start pc rc parent v exc retok failure (rgeneric_slot_copy rc cell) finish ltac:(discriminate) Unique Here Interior Framed Area Bounds Frame TLS Clear Size _).

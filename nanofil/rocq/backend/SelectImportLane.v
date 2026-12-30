@@ -31,6 +31,10 @@ Definition home_of pm rc dest := match dest with
       | Some r => pm_home pm d = HReg r
       | None => exists e, slot (rc_cx rc) (KTmp d) = Some e /\ pm_home pm d = HSlot e end end.
 
+Definition dynamic_home pm rc dest := match dest with
+  | General _ | Lane DoubleLane _ => home_of pm rc dest
+  | _ => False end.
+
 (** A plain result or pointer pair keeps the original return channel,
     pending binding, type and caller home. Only a lane uses XMM0. *)
 Lemma general_continuation pm rc d :
