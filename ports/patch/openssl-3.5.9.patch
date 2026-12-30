@@ -2370,26 +2370,17 @@ index 4b240e1..b7b5606 100644
 +}
  #endif
 diff --git a/crypto/mem_sec.c b/crypto/mem_sec.c
-index 21275d6..0b2758e 100644
 --- a/crypto/mem_sec.c
 +++ b/crypto/mem_sec.c
-@@ -86,6 +86,8 @@ BOOL
- #define MAP_ANON MAP_ANONYMOUS
+@@ -563,6 +563,7 @@
  #endif
  
-+#include <stdfil.h>
-+
- #ifndef OPENSSL_NO_SECURE_MEMORY
- static size_t secure_mem_used;
- 
-@@ -106,6 +108,7 @@ static int sh_allocated(const char *ptr);
- 
- int CRYPTO_secure_malloc_init(size_t size, size_t minsize)
- {
-+    zerror("Cannot do secure malloc in Fil-C");
- #ifndef OPENSSL_NO_SECURE_MEMORY
-     int ret = 0;
- 
+-#if defined(OPENSSL_SYS_LINUX) && defined(MLOCK_ONFAULT) && defined(SYS_mlock2)
++/* Fil-C traps on SYS_mlock2 before the ENOSYS fallback can call mlock. */
++#if defined(OPENSSL_SYS_LINUX) && defined(MLOCK_ONFAULT) && defined(SYS_mlock2) && !defined(__FILC__)
+     if (syscall(SYS_mlock2, sh.arena, sh.arena_size, MLOCK_ONFAULT) < 0) {
+         if (errno == ENOSYS) {
+             if (mlock(sh.arena, sh.arena_size) < 0)
 diff --git a/crypto/modes/aesni_gcm_asm_forward.c b/crypto/modes/aesni_gcm_asm_forward.c
 new file mode 100644
 index 0000000..be5a4bd
@@ -3948,24 +3939,6 @@ index f32d2f6..ff97005 100644
  plan skip_all => "QUIC protocol is not supported by this OpenSSL build"
      if disabled('quic');
  
-diff --git a/test/recipes/90-test_secmem.t b/test/recipes/90-test_secmem.t
-deleted file mode 100644
-index 764391b..0000000
---- a/test/recipes/90-test_secmem.t
-+++ /dev/null
-@@ -1,12 +0,0 @@
--#! /usr/bin/env perl
--# Copyright 2015-2016 The OpenSSL Project Authors. All Rights Reserved.
--#
--# Licensed under the Apache License 2.0 (the "License").  You may not use
--# this file except in compliance with the License.  You can obtain a copy
--# in the file LICENSE in the source distribution or at
--# https://www.openssl.org/source/license.html
--
--
--use OpenSSL::Test::Simple;
--
--simple_test("test_secmem", "secmemtest");
 diff --git a/test/recipes/90-test_shlibload.t b/test/recipes/90-test_shlibload.t
 deleted file mode 100644
 index 67afff6..0000000

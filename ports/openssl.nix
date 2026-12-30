@@ -67,7 +67,10 @@ stdenv.mkDerivation rec {
 
   enableParallelBuilding = true;
 
-  doCheck = false;
+  doCheck = true;
+  preCheck = "patchShebangs util test";
+  checkTarget = "test";
+  checkFlags = [ "TESTS=test_secmem" ];
 
   # skip man pages, takes a long time and you already have them
   installTargets = [
