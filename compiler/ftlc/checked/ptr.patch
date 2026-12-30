@@ -140,7 +140,7 @@ index c6a38e3..ece9aa9 100644
      Vec<String> unit_names;
      if (units && units->size() > 1) {
          String cwd = current_dir();
-@@ -3426,10 +3436,25 @@ int compile(Options& opt, Vec<Unit>* units, const char* object) {
+@@ -3426,10 +3436,28 @@ int compile(Options& opt, Vec<Unit>* units, const char* object) {
      Vec<IR::UndefinedUse> undefined_uses;
      lo.undefined = &undefined_uses;
      lo.link = !opt.assembly;
@@ -151,6 +151,9 @@ index c6a38e3..ece9aa9 100644
      IR::Module mod = IR::lower(prog, lo);
 +    if (opt.pizlo_stack) {
 +        if (opt.emit_ptr_ir) fatal("--pizlo-stack: use --emit-ir to inspect the instrumented program");
++        // A macro can hide an archive reference from source_names. Retry
++        // before instrumentation rejects the unresolved call as native.
++        if (!undefined_uses.empty() && !opt.assembly) link_again(prog, undefined_uses);
 +        IR::pizlo_stack(mod, opt.pizlo_stress, opt.opt_level >= 2, opt.pizlo_object);
 +    }
 +    if (opt.emit_ptr_ir) {

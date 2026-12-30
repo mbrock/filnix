@@ -57,7 +57,9 @@ mkPkgsFilc {
           build/ftlc -c private/value.c -o value.o
           ar rcs libanswer.a value.o
           rm -r private value.o
-          echo 'int answer(void); int main(void) { return answer() != 37; }' > consumer.c
+          # The source scan cannot see which archive member the macro calls.
+          echo '#define query answer' > public.h
+          printf '#include "public.h"\nint query(void); int main(void) { return query() != 37; }\n' > consumer.c
           build/ftlc --pizlo-stack consumer.c -L. -lanswer -o consumer
           ./consumer
 
