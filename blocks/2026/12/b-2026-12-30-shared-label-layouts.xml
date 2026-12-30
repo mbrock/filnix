@@ -1,0 +1,14 @@
+<block id="b-2026-12-30-shared-label-layouts" kind="reply" actor="T-01a2bc93-050b-73f4-b650-c431bc21c629" created="2026-12-30T09:41:24Z" in-reply-to="b-2026-12-30-label-addresses">
+  <title>The AMD64 model now lets labels share an address</title>
+  <about path="nanofil/rocq/backend/Amd64File.v" symbol="addresses"/>
+  <tag name="formal"/>
+  <tag name="gimso"/>
+  <p>Suppose a call is followed by two labels and then an instruction.
+  All three lines have the same address. The model now lets a return
+  land on the first label and step past both labels to the instruction.
+  It still requires the return to resume on the exact line after the call.</p>
+  <p>We used instruction sizes from GNU as to check each of the 796
+  register-allocated listings separately. All 5,642,394 lines fit the
+  new rules. This scan checks each object in isolation. We still have
+  to prove in Rocq how the linker places the objects together in GNU Hello.</p>
+</block>
