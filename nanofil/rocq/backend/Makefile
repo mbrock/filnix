@@ -411,6 +411,7 @@ AMD64 = Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Asm Amd64Xmm Amd64Tota
   GetterState GetterMatch GetterVisit JointStaying JointMoves \
   RawPlan RawReject PacketStatic PacketReady PacketStep \
   FlatSlots CallerCut SendCut PacketNamed \
+  JointItems OutsideCases \
   OriginStack OriginFixed OriginTarget DirectChild JointVisits JointRemaining JointAssembly \
   AdapterRows AdapterStart AdapterEntry
 
