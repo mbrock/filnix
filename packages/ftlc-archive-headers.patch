@@ -75,7 +75,7 @@
          String forced = take_forced_includes(own[k]);
          IncludeFiles inc{u.include_dirs, u.quote_count};
          resolve_forced(forced, inc, u.cxx);
-@@ -3360,8 +3392,11 @@
+@@ -3414,9 +3446,12 @@
              for (const String& h : *list)
                  if (struct stat st; seen.insert(h).second && stat(h.c_str(), &st) == 0
                      && S_ISREG(st.st_mode)) {
@@ -87,6 +87,7 @@
 +                    u.headers.push_back(hex + path);
 +                    if (!path.starts_with("/nix/store/")) u.snapshots.emplace_back(path, std::move(text));
                  }
+         if (cache_session) cache_session->inputs_done();
          link_summary(prog, cxx, u);
          String obj = Ftl::Backend::object_file(serialize_unit(u));
 --- a/src/front/include_expand.cpp
@@ -138,17 +139,17 @@
      if (included_text_filter) owned = included_text_filter(s), s = owned;
      return s;
  }
-@@ -152,6 +172,10 @@
-
- String file_id(const String& path, usize* size = nullptr, int at = -1, const char* rel = nullptr) {
-     Ftl::Track::probe(path);
+@@ -162,6 +182,10 @@
+     bool tracked = Ftl::Track::on();
+     String observed, id = found ? Ftl::Track::file_identity(st, tracked ? &observed : nullptr) : String();
+     if (tracked) Ftl::Track::add(Ftl::Track::File, path, std::move(observed));
 +    if (size && !archived_headers.empty()) {
 +        String key = header_key(path);
 +        if (archived_headers.contains(key)) return key;
 +    }
-     struct stat st;
-     if (at == -2 || (at >= 0 ? fstatat(at, rel, &st, 0) : stat(path.c_str(), &st)) != 0 || S_ISDIR(st.st_mode))
-         return "";
+     if (id.empty()) return id;
+     if (size && S_ISREG(st.st_mode) && st.st_size > 0 && st.st_size < (i64{1} << 31)) *size = usize(st.st_size);
+     return id;
 @@ -195,6 +219,7 @@
      }
      UnorderedMap<String, bool> subdirs{};

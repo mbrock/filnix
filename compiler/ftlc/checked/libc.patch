@@ -112,11 +112,20 @@
 -    return r ? r - h : -1;
 -  }
    for (long i = pos; i >= 0; i--)
-@@ -138,6 +134,2 @@
+@@ -133,15 +129,2 @@
  long __ftl_sv_find_of(const char* h, long n, const char* set, long m, long pos, bool in, bool fwd) {
--  if ((__builtin_ftl_isa() & 256) && in && m >= 1 && m <= 4) {
+-#if defined(__aarch64__)
+-  if (in && m >= 1 && m <= 4)
+-#else
+-  if ((__builtin_ftl_isa() & 256) && in && m >= 1 && m <= 4)
+-#endif
+-  {
 -    if (fwd) return pos < 0 || pos >= n ? -1 : __ftl_find_any32(h, pos, n, set, m);
+-#if defined(__aarch64__)
+-    return n < 1 ? -1 : __ftl_rfind_any32(h, pos < 0 || pos >= n ? n - 1 : pos, set, m);
+-#else
 -    if (n >= 128 && (pos < 0 || pos >= 127)) return __ftl_rfind_any32(h, pos < 0 || pos >= n ? n - 1 : pos, set, m);
+-#endif
 -  }
    if (in && !fwd && m >= 1 && m <= 4) {
 @@ -153,3 +145,3 @@

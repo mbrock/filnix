@@ -189,7 +189,7 @@ index 8ab96601..b79bd450 100644
 @@ -3754,7 +3785,7 @@ StringView uncached_variable() {
  
  bool cache_key(const Options& opt, int argc, char** argv, const Ftl::BuildCache::Config& cfg, Ftl::Hash128& key,
-                Ftl::Hash128& pack) {
+                Ftl::Hash128& pack, Ftl::Hash128 (*related)[2] = nullptr) {
 -    if (opt.emit_ir || opt.syntax_only || opt.preprocess || opt.assembly || opt.time_phases
 +    if (opt.emit_ir || opt.pizlo_stack || opt.syntax_only || opt.preprocess || opt.assembly || opt.time_phases
          || opt.time_json || opt.plugin_trace || !opt.facts.empty()
@@ -767,7 +767,7 @@ index 72c9d0f..e79067f 100644
 @@ -33,6 +34,7 @@ constexpr Ty ptr_mem_ty = target_ptr_size == 4 ? Ty::I32 : Ty::I64;
      X(FRound32) X(FExt) X(FTrunc) X(Bitcast)                                                      \
      X(Select) X(Call) X(Syscall) X(Phi) X(MemCopy) X(Splat) X(VSad) X(VPack) X(VLane) X(VOp) X(VToInt) X(VMem) \
-     X(VConst) X(GOp) X(Ovf) X(CallHi)                                                                  \
+     X(VConst) X(GOp) X(Ovf) X(CallHi) X(AddC) X(SubB) X(Carry)                                                                  \
 +    X(PtrToInt) X(IntToPtr)                                                                       \
      X(Br) X(CondBr) X(Switch) X(Ret) X(Unreachable)
  

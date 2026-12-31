@@ -88,16 +88,17 @@ the worker template, so put its definition with the other parallel helpers.
 +#ifndef FTLC_BACKEND_UNIT
  #include "support/support.cpp"
  #include "plugin/plugin.cpp"
-@@ -49,4 +50,8 @@
+@@ -49,4 +50,9 @@
  #include "front/lint.cpp"
  #include "front/lifetime.cpp"
 +#else
-+#include "front/parser.h"
++#include "support/common.h"
 +#include "support/hash.h"
++#include "front/parser.h"
 +#include "support/parallel.h"
  #include "ir/print.cpp"
  #include "ir/cfg.cpp"
-@@ -126,4 +131,6 @@
+@@ -126,4 +132,6 @@
  #include "os/macos/macho.cpp"
  #endif
 +#endif
