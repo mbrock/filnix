@@ -1,7 +1,8 @@
 (** A signature miss preserves the sender's original packet and chooses
     a converted prefix for the provider. The collector can discard
     garbage before the provider reads the packet because every pointer
-    it receives has a source among the live [[root]]s. *)
+    it receives has a source among the live [[root]]s.
+    No top-level theorem uses this entry proof yet. *)
 From Stdlib Require Import List String ZArith Lia Bool.
 From Stdlib Require Fin.
 From Nanofil Require Import Term Syntax Values Memory Semantics ExternalMachine Steps.

@@ -1,6 +1,7 @@
 (** The processor changes files without changing memory. The collector
     can drop untraced objects when the provider starts, but it must
-    still find the [[root]]s pinned by the suspended frames. *)
+    still find the [[root]]s pinned by the suspended frames.
+    No top-level theorem uses this heap proof yet. *)
 From Stdlib Require Import List String ZArith Lia.
 From Nanofil Require Import Term Maps Syntax Values Memory Runtime Semantics.
 From Backend Require Import Plan Abi EmitData Layout Amd64Machine Amd64Flow Amd64File Amd64Procedure Gimso SelectRep

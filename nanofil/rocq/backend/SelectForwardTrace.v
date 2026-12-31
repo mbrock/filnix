@@ -133,9 +133,9 @@ Definition seed md l p ptr :=
   needed f (lf_at fr) p /\ read_temp (lo_place (layout_of md) f) (lf_store fr) p P = Some (WPtr ptr) /\
   exists a n r al, 0 < n /\ access_res (lc_mem l) a (ptr_cap ptr) n r al = Some ok.
 
-Lemma prior w md ge c l next p q ptr :
+Lemma prior_member md ge c l next p q ptr :
   validated md -> plain_module md -> no_dropped_reads md -> program_environment md ge ->
-  SelectRuntime.ready w md c -> reached md ge c l -> lstep ge (layout_of md) l next -> lc_callers next = lc_callers l ->
+  In (IFunc (call_function c)) md -> reached md ge c l -> lstep ge (layout_of md) l next -> lc_callers next = lc_callers l ->
   forward_window md (lc_frame next) p q ptr ->
   let fr := lc_frame l in let pm := lo_place (layout_of md) (lf_fn fr) in
   (forward_window md fr p q ptr /\ forall h, occupies pm p P h -> lf_store (lc_frame next) h = lf_store fr h) \/
@@ -143,7 +143,7 @@ Lemma prior w md ge c l next p q ptr :
 Proof.
   intros V Plain Reads Env Ready Reach Step Same.
   pose proof (needed_layout md V Plain Reads) as Layout.
-  destruct (reached_live _ _ _ _ _ V Plain Reads Env Ready Reach) as (state & Inv & History & _).
+  destruct (reached_live_member _ _ _ _ V Plain Reads Env Ready Reach) as (state & Inv & History & _).
   destruct Env as [G _]. subst md. set (lo := layout_of (ge_module ge)) in *.
   destruct Step as [lf ds m fuel s0 d s1 s2 s3 f pm L S Callers During W After| |];
     try solve [cbn [lc_callers] in Same; apply (f_equal (@length _)) in Same; simpl in Same; lia].
@@ -232,12 +232,24 @@ Proof.
     unfold read_temp in Out |- *. now rewrite Saved in Out by (simpl; auto).
 Qed.
 
+Lemma prior w md ge c l next p q ptr :
+  validated md -> plain_module md -> no_dropped_reads md -> program_environment md ge ->
+  SelectRuntime.ready w md c -> reached md ge c l -> lstep ge (layout_of md) l next -> lc_callers next = lc_callers l ->
+  forward_window md (lc_frame next) p q ptr ->
+  let fr := lc_frame l in let pm := lo_place (layout_of md) (lf_fn fr) in
+  (forward_window md fr p q ptr /\ forall h, occupies pm p P h -> lf_store (lc_frame next) h = lf_store fr h) \/
+  (seed md l p ptr /\ read_temp pm (lf_store (lc_frame next)) p P = Some (WPtr ptr)).
+Proof.
+  intros V P R G Ready.
+  exact (prior_member md ge c l next p q ptr V P R G (proj1 (proj1 (SelectRuntime.ready_at _ _ _ Ready)))).
+Qed.
+
 (** A fragment may contain the check itself. In that case we recover
     the pointer at the check, when the IR still needs it. Otherwise
     the previous fragment already supplied the address and root. *)
-Lemma trace w md ge c l next results p q ptr :
+Lemma trace_member md ge c l next results p q ptr :
   validated md -> plain_module md -> no_dropped_reads md -> program_environment md ge ->
-  SelectRuntime.ready w md c -> reached md ge c l -> local_path ge (layout_of md) results l next ->
+  In (IFunc (call_function c)) md -> reached md ge c l -> local_path ge (layout_of md) results l next ->
   forward_window md (lc_frame next) p q ptr ->
   let fr := lc_frame l in let pm := lo_place (layout_of md) (lf_fn fr) in
   (forward_window md fr p q ptr /\ forall h, occupies pm p P h -> lf_store (lc_frame next) h = lf_store fr h) \/
@@ -246,11 +258,11 @@ Lemma trace w md ge c l next results p q ptr :
 Proof.
   intros V Plain Reads Env Ready Reach Steps. revert Reach.
   induction Steps as [x y (Step & Same & Regions & Defs)|x|x y z First IH Last JH]; intros Reach Win.
-  - destruct (prior _ _ _ _ _ _ _ _ _ V Plain Reads Env Ready Reach Step Same Win) as [Old|[Input Read]].
+  - destruct (prior_member _ _ _ _ _ _ _ _ V Plain Reads Env Ready Reach Step Same Win) as [Old|[Input Read]].
     + now left.
     + right. split; [exists x; split; [apply rt_refl|exact Input]|exact Read].
   - left; auto.
-  - destruct (carry_path _ _ _ _ _ _ _ V Plain Reads Env Ready Reach First) as (Mid & Fn & _).
+  - destruct (carry_path_member _ _ _ _ _ _ V Plain Reads Env Ready Reach First) as (Mid & Fn & _).
     specialize (JH Mid Win). cbn zeta in JH. rewrite Fn in JH.
     destruct JH as [[Earlier Keep]|[[a [Prefix Check]] Read]].
     + destruct (IH Reach Earlier) as [[Old Eq]|[Origin Read]].
@@ -260,18 +272,40 @@ Proof.
     + right. split; [exists a; split; [eapply rt_trans; eassumption|exact Check]|exact Read].
 Qed.
 
+Lemma trace w md ge c l next results p q ptr :
+  validated md -> plain_module md -> no_dropped_reads md -> program_environment md ge ->
+  SelectRuntime.ready w md c -> reached md ge c l -> local_path ge (layout_of md) results l next ->
+  forward_window md (lc_frame next) p q ptr ->
+  let fr := lc_frame l in let pm := lo_place (layout_of md) (lf_fn fr) in
+  (forward_window md fr p q ptr /\ forall h, occupies pm p P h -> lf_store (lc_frame next) h = lf_store fr h) \/
+  ((exists mid, local_path ge (layout_of md) results l mid /\ seed md mid p ptr) /\
+    read_temp pm (lf_store (lc_frame next)) p P = Some (WPtr ptr)).
+Proof.
+  intros V P R G Ready.
+  exact (trace_member md ge c l next results p q ptr V P R G (proj1 (proj1 (SelectRuntime.ready_at _ _ _ Ready)))).
+Qed.
+
 (** The caller resumes immediately after the call that suspended it.
     No check from before the call can authorize a reuse here. *)
-Lemma caller_cut w md ge c fr caller pd cs m fuel :
+Lemma caller_cut_member md ge c fr caller pd cs m fuel :
   validated md -> plain_module md -> no_dropped_reads md -> program_environment md ge ->
-  SelectRuntime.ready w md c -> reached md ge c (mkLConfig fr ((caller,pd)::cs) m fuel) ->
+  In (IFunc (call_function c)) md -> reached md ge c (mkLConfig fr ((caller,pd)::cs) m fuel) ->
   vacant (lf_fn caller) (lf_at caller).
 Proof.
   intros V Plain Reads Env Ready Reach.
-  destruct (reached_live _ _ _ _ _ V Plain Reads Env Ready Reach) as (state & Inv & _).
+  destruct (reached_live_member _ _ _ _ V Plain Reads Env Ready Reach) as (state & Inv & _).
   destruct caller as [g st ls why pt]. cbn [lf_fn lf_at].
   inversion Inv as [f e s locals bad point cs0 ds mem t D M Stack R Cov A]; subst.
   cbn [callers_of frame_of map fst snd lf_fn lf_at lf_store lf_locals lf_doomed] in Stack.
   inversion Stack; subst. match goal with Site : call_site _ _ _ _ _ |- _ => inversion Site; subst end.
   eapply helper_cut; [eassumption|]. destruct i; contradiction || discriminate.
+Qed.
+
+Lemma caller_cut w md ge c fr caller pd cs m fuel :
+  validated md -> plain_module md -> no_dropped_reads md -> program_environment md ge ->
+  SelectRuntime.ready w md c -> reached md ge c (mkLConfig fr ((caller,pd)::cs) m fuel) ->
+  vacant (lf_fn caller) (lf_at caller).
+Proof.
+  intros V P R G Ready.
+  exact (caller_cut_member md ge c fr caller pd cs m fuel V P R G (proj1 (proj1 (SelectRuntime.ready_at _ _ _ Ready)))).
 Qed.

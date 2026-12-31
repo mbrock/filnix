@@ -1,9 +1,8 @@
 (** The adapter chooses the private machine only after the runtime has
     copied its arguments. We run the prologue with that machine before
-    asking the body proof to restart at the first block. The skip list
-    is empty at entry because no result is pending. The body can have
-    more blocks, but this proof excludes static variadic functions with
-    a private entry because they need a different prologue. *)
+    asking the body proof to restart at the first block. The body can
+    have more blocks, but a static variadic function with a private
+    entry needs a different prologue. *)
 From Stdlib Require Import String List ZArith Lia Relations.
 From Nanofil Require Import Term Syntax Values Memory Semantics.
 From Backend Require Import Asm Plan Layout Regs EmitObject Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Flow
@@ -18,6 +17,7 @@ Local Open Scope string_scope.
 Local Open Scope list_scope.
 Local Open Scope Z_scope.
 
+From Backend Require RootPaths.
 Section Provider.
 Context (E : OpenIR.effect) (w : world) (md : Syntax.module) (os : list (list (list line)))
   {rt : linkage} (a : addresses rt (output_lines os)) (mode : routing a) (ge : genv)
@@ -77,7 +77,7 @@ Definition ready dst x first bs im ws res address outside :=
 
 Theorem enter dst x first bs im ws res address outside (rep : function_call -> lconfig -> nat -> machine -> Prop) :
   ready dst x first bs im ws res address outside ->
-  (forall l p u, body c l p u -> rep c l p u) ->
+  (forall l p u, RootPaths.executing l -> body c l p u -> rep c l p u) ->
   ProviderCursor.cursor a mode c (fun p u => reaches mode c p u /\
     exists l, open_reached E md ge c l /\ run (initial rep) c (cut p) l p u) dst (call_machine c).
 Proof.
@@ -120,7 +120,7 @@ Proof.
   set (next := at_inst f init (SelectLocalStart.pending f) [] (b_label first) rest (b_jump first) mem (-2)).
   assert (Steps : run rep c false l (start os x) t).
   { exact (RootPosition.enter E w md os a mode ge c result inner test allow_locals sites [] rep _ _ l t next _
-      Nonempty Here Stay Interior AtLabel Cut (Site next eq_refl eq_refl) (Include next _) Segment). }
+      Nonempty Here Stay Interior AtLabel Cut (Site next eq_refl eq_refl) (fun v => Include next _ v (conj eq_refl I)) Segment). }
   destruct (cut (start os x)); [apply as_tree,SelectRun.leaf;now right|now apply lift].
 Qed.
 End Provider.
@@ -133,7 +133,7 @@ Inductive selected E w md rt ge c (test : PacketRoot.adapter c = true) dst :
 | select os (a : addresses rt (output_lines os)) (mode : routing a) allow_locals sites x first bs im ws res address outside
     (rep : function_call -> lconfig -> nat -> machine -> Prop) :
     ready w md os a mode ge c sites dst x first bs im ws res address outside ->
-    (forall l p u, RootPosition.body E w md os a ge c test allow_locals sites [] c l p u -> rep c l p u) ->
+    (forall l p u, RootPaths.executing l -> RootPosition.body E w md os a ge c test allow_locals sites [] c l p u -> rep c l p u) ->
     (forall l p u, reaches mode c p u -> rep c l p u ->
       run_by mode (OutsideStep:=E) BufferEntry.owned (ProviderDelivery.result E w ge) ge (layout_of md)
         (cuts os md) rep c false l p u) ->

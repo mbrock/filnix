@@ -1,6 +1,7 @@
 (** A packet caller lends the next function its stack and thread header.
     The next [[frame]] starts lower on the same stack. Its loan therefore
-    fits even when the packet caller has no incoming stack arguments. *)
+    fits even when the packet caller has no incoming stack arguments.
+    No top-level theorem uses this stack proof yet. *)
 From Stdlib Require Import List ZArith Lia.
 From Stdlib Require Fin.
 From Nanofil Require Import Values Syntax Semantics ExternalMachine.

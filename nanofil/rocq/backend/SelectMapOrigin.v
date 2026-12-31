@@ -6,7 +6,7 @@ From Stdlib Require Import List String ZArith Lia.
 From Nanofil Require Import Term Syntax Values Memory Semantics.
 From Backend Require Import Plan Layout Regs Amd64Word Amd64Memory Amd64Machine Amd64Flow
   Amd64Step Amd64Survives Amd64StaticUsesLines SelectTerms SelectRep SelectRuntime SelectMap SelectMapKeep.
-From Backend Require SelectRoots.
+From Backend Require SelectRoots SelectRetained.
 Import ListNotations.
 Local Open Scope Z_scope.
 
@@ -16,14 +16,16 @@ Definition loaded w v o p :=
   (forall d, d = 16 \/ d = 36 \/ d = 40 -> accessible S32 (info+d) v = true) /\
   origin_counts v info p.
 
-Lemma loaded_origin w md rt c v f pl which o :
-  ready w md c -> origin_links w rt -> metadata_kept w (call_machine c) v ->
+(** A private body reads the same [[origin]] records as its public
+    adapter. The metadata at entry suffices for either calling convention. *)
+Lemma loaded_origin_by w md rt c v f pl which o :
+  SelectRetained.preservation w md c -> origin_links w rt -> metadata_kept w (call_machine c) v ->
   In (IFunc f) md -> Abi.lower_function (Abi.module_symbols md) f = Some pl ->
   In which ["n"%string;"c"%string] -> symbol_address rt (origin_label (name_text (fn_name f)) which) = Some o ->
   loaded w v o (entry_plan f pl).
 Proof.
   intros Ready Honest Meta Fn Plan Kind Symbol.
-  destruct (initial_origins _ _ _ Ready) as (Origins & Records & Pages).
+  destruct (SelectRetained.entry_origins _ _ _ Ready) as (Origins & Records & Pages).
   destruct (Origins _ Fn which ltac:(simpl in Kind |- *; tauto)) as (addr & info & Entry & Counts).
   destruct (Honest _ _ _ _ Entry) as [Addr _]. rewrite Symbol in Addr. injection Addr as <-.
   assert (Listed : listed w o info) by (eexists; exact Entry).
@@ -39,6 +41,13 @@ Proof.
     + unfold origin_counts. rewrite (proj1 (Keep 16 ltac:(auto))),(proj1 (Keep 36 ltac:(auto))),(proj1 (Keep 40 ltac:(auto))).
       unfold entry_plan,share_param_lowers in *. destruct (setjmp_func f),(shared_flights f); exact Counts.
 Qed.
+
+Lemma loaded_origin w md rt c v f pl which o :
+  ready w md c -> origin_links w rt -> metadata_kept w (call_machine c) v ->
+  In (IFunc f) md -> Abi.lower_function (Abi.module_symbols md) f = Some pl ->
+  In which ["n"%string;"c"%string] -> symbol_address rt (origin_label (name_text (fn_name f)) which) = Some o ->
+  loaded w v o (entry_plan f pl).
+Proof. intro R. exact (loaded_origin_by w md rt c v f pl which o (SelectRetained.fixed_preservation _ _ _ R)). Qed.
 
 Theorem switch_origin w K m v thread floor h old new p :
   loaded w v old p -> loaded w v new p -> all_slots w K m v thread floor h old ->

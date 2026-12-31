@@ -1816,6 +1816,7 @@ PacketExit.v
 PacketHost.v
 PacketWitness.v
 PacketCuts.v
+LeafServices.v
 PacketSafety.v
 PacketNonleaf.v
 ImageOrigin.v
@@ -1829,10 +1830,17 @@ RootBridge.v
 RootInstall.v
 RootEntry.v
 RootReturn.v
+RootPaths.v
 RootProvider.v
 RootLeave.v
 RootServices.v
 RootPacket.v
+RootWindow.v
+RootSnapshot.v
+LeafDriver.v
+LeafPlan.v
+LeafCuts.v
+LeafSafety.v
 RootFixture.v
 RootLast.v
 RootBoth.v
@@ -2099,6 +2107,7 @@ PacketChoice.v
 PacketSend.v
 PacketReceipt.v
 PacketAccess.v
+ProviderDriver.v
 PacketDriver.v
 PacketFast.v
 PacketAccessChange.v

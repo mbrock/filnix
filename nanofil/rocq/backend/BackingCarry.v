@@ -1,6 +1,7 @@
 (** A getter suspends its caller without replacing the current record.
     A return restores the previous [[frame]], so the history must also
-    retain the stack mapping of each suspended parent. *)
+    retain the stack mapping of each suspended parent.
+    No top-level theorem uses this history proof yet. *)
 From Stdlib Require Import List String ZArith Lia.
 From Stdlib Require Fin.
 From Nanofil Require Import Values Syntax Semantics ExternalMachine.

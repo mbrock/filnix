@@ -1,5 +1,6 @@
 (** A missed call identifies a function through the destination environment.
-    Without the build certificate the destination program can omit it. *)
+    Without the build certificate the destination program can omit it.
+    No top-level theorem uses this counterexample. *)
 From Stdlib Require Import List Fin.
 From Backend Require Import SelectCrossEdge SelectTerms SelectRuntime.
 From Backend Require Import RelayFirst.

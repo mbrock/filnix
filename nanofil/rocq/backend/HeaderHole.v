@@ -1,6 +1,7 @@
 (** A packet caller can preserve an unmapped byte in the thread header.
     The loader tables and the [[snapshot]] remain readable. The child
-    still needs the original admission proof to read the stack limit. *)
+    still needs the original admission proof to read the stack limit.
+    No top-level theorem uses this counterexample. *)
 From Stdlib Require Import List String Bool ZArith Lia Relations.
 From Nanofil Require Import Term Maps Syntax Values Memory Semantics ExternalMachine.
 From Backend Require Import Asm Plan Abi Layout Regs Amd64Flow Amd64Step Amd64ProcedureLoop Amd64File

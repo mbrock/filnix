@@ -1,6 +1,7 @@
 (** A signature miss can change the named arguments without changing
     the [[snapshot]]. The adapter reads the original packet and binds
-    the converted prefix in its private frame. *)
+    the converted prefix in its private frame.
+    No top-level theorem uses this entry contract yet. *)
 From Stdlib Require Import List Bool ZArith Lia.
 From Stdlib Require Fin.
 From Nanofil Require Import Term Syntax Values Memory Runtime Semantics ExternalMachine.

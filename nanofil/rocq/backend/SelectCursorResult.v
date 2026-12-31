@@ -17,16 +17,11 @@ Import ListNotations.
 Local Open Scope list_scope.
 Local Open Scope Z_scope.
 
-Section CallerMode.
-Context {allow_locals : bool}.
-
 Section File.
 Context {OutsideStep : OpenIR.effect} {result : FileCall.exit_contract}.
 Context (w : SelectRuntime.world) (md : Syntax.module) (os : list (list (list line)))
   {rt : linkage} (a : addresses rt (output_lines os)) (ge : genv) (mode : routing a).
 Let lo := layout_of md.
-Let run initial := run_by mode (OutsideStep:=OutsideStep) FileCall.owned result ge lo (cuts os md)
-  (region_post initial (rep os md (inv_by w md os a ge allow_locals mode))).
 
 Lemma pair_cells pm st current d dest addr cap :
   In (d,P) (pm_temps pm) -> (forall k, In (d,k) (pm_temps pm) -> k = P) ->
@@ -73,13 +68,18 @@ Proof.
       * intros s t Slots. exact (proj1 (address_home _ x pm s t d dest Ctx Pm Kept Addr Slots)).
 Qed.
 
-Lemma write_pair x c s st src current locals cs b lead trail rest j m next fuel op d pc u t cap :
+Context (post : function_call -> lconfig -> nat -> machine -> Prop).
+Let run := run_by mode (OutsideStep:=OutsideStep) FileCall.owned result ge lo (cuts os md) post.
+
+(** The private [[frame]] fixes the destination slots. The public caller
+    lends the stack bytes that contain them. *)
+Lemma write_pair x c inner s st src current locals cs b lead trail rest j m next fuel op d pc u t cap :
   let f := fn x in let rc := context x in let pm := lo_place lo f in
   let i := Let d P op src in let ins := lead ++ i :: trail ++ rest in
   let l := cursor f st locals cs b ins j m fuel in let physical := cursor f current locals cs b ins j next fuel in
   let v := WPtr (mkPtr (get_reg S64 RAX t) cap) in
   validated md -> In x (items md) -> result_ok x d = true ->
-  active_frame w md os a c s physical u -> unchanged u t RAX ->
+  within c s -> active_frame w md os a inner s physical u -> unchanged u t RAX ->
   prepared_insts lead = [] -> prepared_insts trail = [] -> m_regions next = m_regions m ->
   (forall out, writes pm [d] (view pm st) (put d v (view pm st)) current out ->
     lstep ge lo (cursor f st locals cs b (i :: trail ++ rest) j m fuel)
@@ -89,9 +89,9 @@ Lemma write_pair x c s st src current locals cs b lead trail rest j m next fuel 
     pm_lower pm d = HSlot dest -> local_path ge lo [d] l last -> active md s last z ->
     mapped z = mapped u -> local_bytes s u z -> lower_update rc s u z current out dest (get_reg S64 RCX t) cap ->
     untouched_words pm s u z ->
-    run m c (cuts os md (S (S pc))) last (S (S pc)) z) -> run m c false l pc t.
+    run c (cuts os md (S (S pc))) last (S (S pc)) z) -> run c false l pc t.
 Proof.
-  intros f rc pm i ins l physical v Valid X Dest Frame Same Lead Trail Regions Step Here Open Exit.
+  intros f rc pm i ins l physical v Valid X Dest Bound Frame Same Lead Trail Regions Step Here Open Exit.
   destruct (item_facts _ _ X) as (At & _ & Plan & Ctx & _). apply nth_error_In in At.
   assert (Pm : pm = allocated_placement f (lowered x) rc).
   { unfold pm,lo,layout_of,f,rc. cbn [allocated_layout lo_place]. unfold function_placement. now rewrite Plan,Ctx. }
@@ -113,7 +113,7 @@ Proof.
     eapply rt_trans; [|exact (local_locations ge lo [d] f out locals cs b trail rest j next fuel Trail)].
     apply rt_step. split; [exact (Step out Write)|split; [reflexivity|split; [exact Regions|intros n _ D _ _; exact D]]]. }
   refine (save_pair_by a mode ge lo (cuts os md) _ c l pc t pm rc s current mid out d dest cap
-    Member' LD Out Wide Slot (bounds_at _ _ _ _ _ _ _ _ Frame) (Slots dest (or_intror (conj eq_refl (eq_sym LD))))
+    Member' LD Out Wide Slot Bound (Slots dest (or_intror (conj eq_refl (eq_sym LD))))
     Current Address Word Root Cell Here Open _).
   intros z Final M Local (Written & Cap & Away & Keep) Words. exists last. split; [exact (local_run _ _ _ _ _ Reach)|].
   apply (Exit _ _ dest LD Reach); [exists (lowered x),rc; auto|congruence| | |].
@@ -124,4 +124,3 @@ Proof.
   - intros e Al Free. rewrite (Words e Al Free). unfold contents. now rewrite Bytes.
 Qed.
 End File.
-End CallerMode.

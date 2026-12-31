@@ -1,7 +1,8 @@
 (** A compiled sender passes 4294967303 to a variadic function with a
     32-bit first parameter. The [[fast-generic-convention|adapter]] binds seven and retains the
     original word for the snapshot. The provider also imports a sink,
-    so the loader must find that function in its inventory. *)
+    so the loader must find that function in its inventory.
+    No top-level theorem uses this example. *)
 From Stdlib Require Import List ZArith Lia.
 From Nanofil Require Import Term Syntax Values Memory Semantics ExternalMachine.
 From Backend Require Import Amd64File Gimso SelectTerms SelectRep SelectRuntime SelectContext

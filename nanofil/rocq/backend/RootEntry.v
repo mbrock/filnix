@@ -181,8 +181,8 @@ Proof.
 Qed.
 
 (** Entering a block extends the public execution without changing the heap. *)
-Lemma paths E md ge c l next : program_ok md ge -> In (IFunc (call_function c)) md ->
-  local_path ge (layout_of md) [] l next -> reached md ge c l -> LocatedReplay.replay md ge c l ->
+Lemma paths E md ge c l next results : program_ok md ge -> In (IFunc (call_function c)) md ->
+  local_path ge (layout_of md) results l next -> reached md ge c l -> LocatedReplay.replay md ge c l ->
   open_reached E md ge c l -> reached md ge c next /\ LocatedReplay.replay md ge c next /\ open_reached E md ge c next.
 Proof.
   intros (V & Plain & Reads & Env) M Path. induction Path as [l next (Step & _ & Same & _)|l|l mid next _ A _ B].
@@ -273,7 +273,7 @@ Proof.
       Plan Ctx Origins Pos Fits Words Free Saves Test Vacant Map Safe Installed Active Bits Agree Space) as (Frame & Hold & Keep).
     destruct (journey w md ge c b bs st base Program Ready Blocks Fresh End Load) as [Reach Replay].
     pose proof (SelectFamilies.enter ge (layout_of md) f st b bs [] (-1) mem locs rest ltac:(lia) Blocks Phis Split Erased) as Path0.
-    destruct (paths E md ge c l next Program M Path0 Reach Replay Path) as (Reached & Replayed & Actual).
+    destruct (paths E md ge c l next [] Program M Path0 Reach Replay Path) as (Reached & Replayed & Actual).
     split; [reflexivity|]. split; [reflexivity|]. split; [exact (local_run _ _ _ _ _ Path0)|]. split; [|now split].
     assert (Control : frame_ready next).
     { split; [reflexivity|]. split; [intro;unfold next,at_inst,SelectLocalStart.pending;cbn;now rewrite No|]. split; [cbn;lia|discriminate]. }

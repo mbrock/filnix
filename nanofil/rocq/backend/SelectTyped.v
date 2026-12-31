@@ -135,27 +135,46 @@ Proof.
       exact (conj M (conj Form (ex_intro _ _ (conj Next Present)))).
 Qed.
 
-(** The argument bounds hold at entry. The IR preserves the types of
-    the bindings as execution passes from one function to another. *)
+(** The type proof needs the named arguments and the initial memory.
+    The caller may also supply extra words for the [[snapshot]]. *)
+Definition inputs_ok md c := In (IFunc (call_function c)) md /\ canonical_memory (call_memory c) /\
+  pointer_arguments (call_arguments c) /\ canonical_args (call_function c) (call_arguments c).
+
+(** A fixed call supplies exactly as many arguments as the function names. *)
+Lemma fixed_inputs w md c : validated md -> SelectRuntime.ready w md c -> inputs_ok md c.
+Proof.
+  intros V Ready. destruct (argument_bounds _ _ _ V Ready) as (M & Ptr & A).
+  split; [exact M|]. split; [exact (SelectRuntime.initial_bytes w md c Ready)|]. split; [exact Ptr|].
+  unfold canonical_args. pose proof (Forall2_length A) as Len. rewrite length_map in Len.
+  rewrite firstn_all2; [exact A|now rewrite Len].
+Qed.
+
+(** The IR preserves the types of the bindings as execution passes from
+    one function to another. *)
+Theorem bindings_inputs md : validated md ->
+  forall ge c fuel init first,
+  program_environment md ge -> inputs_ok md c ->
+  starts (layout_of md) (call_function c) (call_arguments c) (call_memory c) fuel init first ->
+  forall state, open_reachable LinkedIR.E_boundary ge init state -> LocatedBindings.state_form md state.
+Proof.
+  intros V ge c fuel init first [G Env] (M & Mem & Ptr & A) Start.
+  assert (Initial : state_form md init).
+  { refine (bindings_run md ge _ _ _ fuel init V G M Env Mem Ptr A _ init (rt_refl _ _ _)).
+    destruct Start as (fr & st & F & _ & Init & _). now exists fr. }
+  intros state Run. enough (canonical_memory (c_mem state) /\ state_form md state) by tauto.
+  assert (Bytes : canonical_memory (c_mem init)).
+  { destruct Start as (fr & st & _ & _ & -> & _). exact Mem. }
+  clear Start. induction Run; [eapply import_step; eassumption|auto|].
+  destruct (IHRun1 Initial Bytes). now apply IHRun2.
+Qed.
+
+(** The ordinary entry contract supplies the initial types directly. *)
 Theorem bindings_call w md : validated md ->
   forall ge c fuel init first,
   program_environment md ge -> SelectRuntime.ready w md c ->
   starts (layout_of md) (call_function c) (call_arguments c) (call_memory c) fuel init first ->
   forall state, open_reachable LinkedIR.E_boundary ge init state -> LocatedBindings.state_form md state.
-Proof.
-  intros V ge c fuel init first [G Env] Ready Start.
-  destruct (argument_bounds _ _ _ V Ready) as (M & Ptr & A).
-  assert (Initial : state_form md init).
-  { refine (bindings_run md ge _ _ _ fuel init V G M Env (SelectRuntime.initial_bytes w md c Ready) Ptr _ _ init (rt_refl _ _ _)).
-  - unfold canonical_args. pose proof (Forall2_length A) as Len. rewrite length_map in Len.
-    rewrite firstn_all2; [exact A|now rewrite Len].
-  - destruct Start as (fr & st & F & _ & Init & _). now exists fr. }
-  intros state Run. enough (canonical_memory (c_mem state) /\ state_form md state) by tauto.
-  assert (Bytes : canonical_memory (c_mem init)).
-  { destruct Start as (fr & st & _ & _ & -> & _). exact (SelectRuntime.initial_bytes w md c Ready). }
-  clear Start. induction Run; [eapply import_step; eassumption|auto|].
-  destruct (IHRun1 Initial Bytes). now apply IHRun2.
-Qed.
+Proof. intros V ge c fuel init first G R. exact (bindings_inputs md V ge c fuel init first G (fixed_inputs _ _ _ V R)). Qed.
 
 (** If the caller supplies values of the right types, each instruction
     can rely on the types of its operands. The selector uses this fact
@@ -195,9 +214,9 @@ Qed.
 (** A pointer that the function will use later can survive several
     instructions without appearing among their operands. The IR still
     binds its name, and the allocator keeps both words readable. *)
-Theorem needed_pointer w md ge c l state n :
+Theorem needed_pointer_inputs md ge c l state n :
   let fr := lc_frame l in let f := lf_fn fr in
-  validated md -> plain_module md -> program_environment md ge -> SelectRuntime.ready w md c ->
+  validated md -> plain_module md -> program_environment md ge -> inputs_ok md c ->
   LocatedLive.invariant needed (layout_of md) md state l ->
   (exists fuel init first, starts (layout_of md) (call_function c) (call_arguments c) (call_memory c) fuel init first /\
     open_reachable LinkedIR.E_boundary ge init state) ->
@@ -205,7 +224,7 @@ Theorem needed_pointer w md ge c l state n :
   exists p, read_temp (lo_place (layout_of md) f) (lf_store fr) n P = Some (WPtr p).
 Proof.
   intros fr f V Plain Env Ready Link (fuel & init & first & Start & Run). subst f fr.
-  pose proof (bindings_call w md V ge c fuel init first Env Ready Start state Run) as Form.
+  pose proof (bindings_inputs md V ge c fuel init first Env Ready Start state Run) as Form.
   destruct Link as [f e st ls why pt cs ds m z D M Stack R Cov Agree].
   destruct Form as (_ & _ & Bound & E & Entry & Present). cbn [lc_frame lf_fn lf_store lf_at fr_env fr_fn fr_at c_frame] in *.
   intros Class Need. pose proof (LocatedSharedCaps.needed_ready md f pt n V M (Plain f M) Need) as Known.
@@ -216,3 +235,14 @@ Proof.
   - intros k K. unfold layout_of in K. rewrite allocated_inventory in K.
     now rewrite (unique_class _ _ _ _ (valid_function_temps _ _ V M) K Class).
 Qed.
+
+(** A fixed caller supplies these inputs through its ordinary entry contract. *)
+Theorem needed_pointer w md ge c l state n :
+  let fr := lc_frame l in let f := lf_fn fr in
+  validated md -> plain_module md -> program_environment md ge -> SelectRuntime.ready w md c ->
+  LocatedLive.invariant needed (layout_of md) md state l ->
+  (exists fuel init first, starts (layout_of md) (call_function c) (call_arguments c) (call_memory c) fuel init first /\
+    open_reachable LinkedIR.E_boundary ge init state) ->
+  In (n,P) (function_temps f) -> needed f (lf_at fr) n ->
+  exists p, read_temp (lo_place (layout_of md) f) (lf_store fr) n P = Some (WPtr p).
+Proof. intros fr f V P0 G R. exact (needed_pointer_inputs md ge c l state n V P0 G (fixed_inputs _ _ _ V R)). Qed.

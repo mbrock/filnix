@@ -1,6 +1,7 @@
 (** A [[snapshot]] can outlive the last frame that points to it.
     A valid stack map classifies each slot, but it does not promise
-    that every object left in memory has a slot. *)
+    that every object left in memory has a slot.
+    No top-level theorem uses this counterexample. *)
 From Stdlib Require Import List ZArith.
 From Nanofil Require Import Values Memory.
 From Backend Require Import SelectRep SelectRuntime SelectContext SelectFramedSafety

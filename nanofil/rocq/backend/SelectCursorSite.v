@@ -30,23 +30,25 @@ Let lo := layout_of md.
 Let rel := inv_by w md os a ge allow_locals mode.
 Let run initial := run_by mode (OutsideStep:=OutsideStep) FileCall.owned result ge lo (cuts os md) (region_post initial (rep os md rel)).
 
-Lemma window_at x c l pc u ord eb off idx actions i :
+(** Both calling conventions use the same instruction boundaries. The
+    next cut starts at a real item even when the allocator erased some
+    locations on either side of the instruction. *)
+Lemma cursor_window x c l pc u ord eb off idx actions i (P : Prop) :
   force_pieces (module_code_allocated md) = Some os ->
   action x = Instruction ord eb off (EPlain idx (PAbi actions)) -> cursor_op actions = Some i ->
   forallb (uninterrupted runtime_name) (emitted x) = true ->
-  site os md x l pc -> rel c l pc u ->
+  site os md x l pc -> phase w md os a c l pc u ->
   (forall s st locals cs b lead trail rest j m fuel,
     l = cursor (fn x) st locals cs b (lead ++ i :: trail ++ rest) j m fuel ->
     prepared_insts lead = [] -> prepared_insts trail = [] ->
     frame_ready l -> active_frame w md os a c s l u ->
     placed_at (output_lines os) pc (emitted x) ->
     (forall h, (pc < h < pc + List.length (emitted x))%nat -> cuts os md h = false) ->
-    (forall out v next, let last := cursor (fn x) out locals cs b rest j next fuel in
-      local_path ge lo (map fst (Validate.inst_temp_defs i)) l last -> active_frame w md os a c s last v ->
-      backed c v -> SelectLocalState.live w md c last v -> resident w md c last v -> run m c (cuts os md (pc + List.length (emitted x))%nat)
-        last (pc + List.length (emitted x))%nat v) -> run (lc_mem l) c false l pc u) -> run (lc_mem l) c false l pc u.
+    ordinary_cut os md (pc + List.length (emitted x))%nat ->
+    (forall out next, let last := cursor (fn x) out locals cs b rest j next fuel in
+      frame_ready last /\ exists y, site os md y last (pc + List.length (emitted x))%nat) -> P) -> P.
 Proof.
-  intros Built Act Op No (X & Fn & Listing & Match) Inv Body.
+  intros Built Act Op No (X & Fn & Listing & Match) Phase Body.
   assert (Empty : resumes os md x = []).
   { apply no_resumes. apply Forall_forall. intros line InL. apply forallb_forall with (x:=line) in No; [|exact InL].
     exact (uninterrupted_outside _ _ _ (fun name => runtime_external _ _ name Built) No). }
@@ -55,7 +57,6 @@ Proof.
   { destruct (lf_at _) as [|name [pred|]|]; try contradiction. destruct Match as [Here|[R _]]; [exact Here|].
     rewrite Empty in R. contradiction. }
   clear Match. destruct Here as [Start Site].
-  pose proof Inv as [Ready Outside Origin Path Replay Map Phase Roots Program _ Reserved].
   destruct Phase as [inner fr st cs fuel pc u Frame Load Seed Incoming Before|l pc u Control [entry Active] _|l pc u r' z Resume _ _|].
   4: { destruct Site as (b & pre & g & post & _ & _ & _ & _ & _ & Point & _). discriminate. }
   - destruct Site as (b & pre & g & post & _ & _ & _ & _ & _ & Point & _).
@@ -79,19 +80,46 @@ Proof.
        List.length (flat_map (reinst_lines (context x) (eb_label eb)) (flat_map chosen (pre ++ [g]))))%nat).
     { unfold start,emitted. rewrite Act,flat_map_app,Prefix,flat_map_app,length_app.
       cbn [flat_map]. rewrite Pick,app_nil_r. cbn [flat_map]. rewrite app_nil_r. lia. }
-    refine (Body entry st locals cs (b_label b) lead (trail ++ extra) rest (b_jump b) m fuel _ Lead _ Control Active Placed _ _).
+    refine (Body entry st locals cs (b_label b) lead (trail ++ extra) rest (b_jump b) m fuel _ Lead _ Control Active Placed _ _ _).
     + unfold cursor. now rewrite <- !app_assoc.
     + unfold prepared_insts in *. now rewrite flat_map_app,Trail,Extra.
     + intros h Range. apply (window_interior os md x (start os x) h Built X (Nat.le_refl _)).
       unfold window. rewrite Empty,Nat.sub_diag. cbn [skipn find]. lia.
-    + intros out v next last Steps Frame Back Alive Resident. rewrite End,Cut. apply as_tree. apply SelectRun.leaf. split; [exact (SelectForwardKeep.regions _ _ _ _ _ Steps)|]. split; [now apply Site'|].
+    + rewrite End. now split.
+    + intros out next last. split; [|rewrite End; now apply Site'].
+      split; [reflexivity|]. split; [exact Objects|]. split; [exact Neg|discriminate].
+  - subst pc. destruct Resume as (y & Y & R & Bound). pose proof (resume_bound os md _ _ R).
+    destruct (file_apart os md x y Built X Y) as [->|[A|A]]; unfold finish in *; lia.
+Qed.
+
+(** A fixed caller restarts with the same reservation at the next cut. *)
+Lemma window_at x c l pc u ord eb off idx actions i :
+  force_pieces (module_code_allocated md) = Some os ->
+  action x = Instruction ord eb off (EPlain idx (PAbi actions)) -> cursor_op actions = Some i ->
+  forallb (uninterrupted runtime_name) (emitted x) = true ->
+  site os md x l pc -> rel c l pc u ->
+  (forall s st locals cs b lead trail rest j m fuel,
+    l = cursor (fn x) st locals cs b (lead ++ i :: trail ++ rest) j m fuel ->
+    prepared_insts lead = [] -> prepared_insts trail = [] ->
+    frame_ready l -> active_frame w md os a c s l u ->
+    placed_at (output_lines os) pc (emitted x) ->
+    (forall h, (pc < h < pc + List.length (emitted x))%nat -> cuts os md h = false) ->
+    (forall out v next, let last := cursor (fn x) out locals cs b rest j next fuel in
+      local_path ge lo (map fst (Validate.inst_temp_defs i)) l last -> active_frame w md os a c s last v ->
+      backed c v -> SelectLocalState.live w md c last v -> resident w md c last v -> run m c (cuts os md (pc + List.length (emitted x))%nat)
+        last (pc + List.length (emitted x))%nat v) -> run (lc_mem l) c false l pc u) -> run (lc_mem l) c false l pc u.
+Proof.
+  intros Built Act Op No Site Inv Body.
+  pose proof Inv as [Ready Outside Origin Path Replay Map Phase Roots Program _ Reserved].
+  refine (cursor_window x c l pc u ord eb off idx actions i _ Built Act Op No Site Phase _).
+  intros entry st locals cs b lead trail rest j m fuel Eq Lead Trail Control Active Placed Open [Cut Begin] Site'.
+  subst l. refine (Body entry st locals cs b lead trail rest j m fuel eq_refl Lead Trail Control Active Placed Open _).
+    + intros out v next last Steps Frame Back Alive Resident. rewrite Cut. apply as_tree. apply SelectRun.leaf. split; [exact (SelectForwardKeep.regions _ _ _ _ _ Steps)|]. split; [exact (proj2 (Site' out next))|].
       constructor; try assumption.
       * destruct Program as (V & Plain & Reads & Env). exact (proj1 (carry_path _ _ _ _ _ _ _ V Plain Reads Env Ready Path Steps)).
       * exact (replay_local _ _ _ _ _ _ _ Program Ready Replay Steps).
-      * apply running; [|now exists entry|exact Begin]. split; [reflexivity|]. split; [exact Objects|]. split; [exact Neg|discriminate].
+      * apply running; [exact (proj1 (Site' out next))|now exists entry|exact Begin].
       * unfold balance,SelectBank.spare,SelectBank.base_spare,SelectBank.reserved in *. rewrite (SelectForwardKeep.regions _ _ _ _ _ Steps). exact Reserved.
-  - subst pc. destruct Resume as (y & Y & R & Bound). pose proof (resume_bound os md _ _ R).
-    destruct (file_apart os md x y Built X Y) as [->|[A|A]]; unfold finish in *; lia.
 Qed.
 End File.
 End CallerMode.

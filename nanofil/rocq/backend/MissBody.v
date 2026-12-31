@@ -1,6 +1,7 @@
 (** A packet caller need not satisfy the fixed calling convention.
     Its preserved [[origin]] tables and the loader's checked inventory
-    suffice to install the provider's view of the same machine. *)
+    suffice to install the provider's view of the same machine.
+    No top-level theorem uses this provider proof yet. *)
 From Stdlib Require Import List String ZArith Lia.
 From Nanofil Require Import Term Maps Syntax Values Memory Runtime Semantics.
 From Backend Require Import Plan Abi EmitData Layout Amd64Machine Amd64Flow Amd64File Amd64Procedure Gimso SelectRep

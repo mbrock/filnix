@@ -8,7 +8,7 @@ From Backend Require Import Asm Plan Regs Amd64Flow Amd64File Amd64Word Amd64Mac
   Amd64Procedure Amd64AuditCompiler Amd64Compiled Amd64LoopGuard Gimso SelectTerms SelectRuntime
   SelectCrossEdge FunctionImage SelectRouting SelectDriver PacketFixture PacketImage PacketHeap
   PacketPlacement PacketSpace PacketStates PacketSeed.
-From Backend Require RootProvider RootKind PacketRoot ImagePolicy ImageSelection PacketAsk PacketSafety
+From Backend Require RootProvider RootKind PacketRoot ImagePolicy ImageSelection PacketAsk LeafServices
   PacketRuntime PacketLinks SelectFastCall SelectInv SelectVariadicSave SelectVariadicRoute.
 Import ListNotations.
 Local Open Scope Z_scope.
@@ -16,7 +16,7 @@ Local Open Scope Z_scope.
 Definition pieces := Eval vm_compute in
   match force_pieces (module_code_allocated other) with Some os => os | None => [] end.
 Definition mode D := ImageSelection.mode pair locate units relocate (ImageViews.constant shared)
-  PacketImage.lookup dst D linked (PacketSafety.services dst).
+  PacketImage.lookup dst D linked (LeafServices.services dst).
 Definition support D := RootKind.support (rebind shared D) other pieces target (mode D).
 
 (** The entry contract covers the promotion helper with the physical

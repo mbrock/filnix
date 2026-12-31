@@ -776,27 +776,26 @@ Local Open Scope Z_scope.
 (** A private instruction can only change words in the youngest row.
     The return sequence uses this fact too, with the stack pointer
     restored before the caller writes its result. *)
-Lemma local_map c s l u v t pl rc K :
+Lemma local_map_by c inner s l u v t pl rc K :
   let f := lf_fn (lc_frame l) in let sy := Abi.module_symbols md in
-  SelectRuntime.ready w md c -> SelectRuntime.origin_links w rt -> validated md -> In (IFunc f) md ->
+  stack (call_machine inner) <= stack (call_machine c) -> tls (call_machine inner) = tls (call_machine c) ->
+  callers_linked w (call_machine inner) s u -> SelectRetained.preservation w md c ->
+  SelectRuntime.origin_links w rt -> validated md -> In (IFunc f) md ->
   Abi.lower_function sy f = Some pl -> allocated_context sy f pl = Some rc ->
-  active_frame c s l v -> frame rc s t -> bytes t = bytes u -> local_bytes s u v -> mapped v = mapped u ->
+  active_frame inner s l v -> frame rc s t -> bytes t = bytes u -> local_bytes s u v -> mapped v = mapped u ->
   SelectRuntime.metadata_kept w (call_machine c) u -> SelectRuntime.metadata_kept w u v ->
   SelectAuxPrivate.preserves_arrays w (call_machine c) K (lc_mem l) s f pl rc u v ->
   keeps_ordinary w K (lc_mem l) rc s u v (Amd64Survives.entry_plan f pl) -> mapped_slots w (call_machine c) K (lc_mem l) u ->
   mapped_slots w (call_machine c) K (lc_mem l) v.
 Proof.
-  intros f sy Ready Origins Valid Fn Plan Ctx State Frame Bytes Local Map Init Meta Arrays Update (Outer & Words & Scan).
+  intros f sy Low Thread Links Preserve Origins Valid Fn Plan Ctx State Frame Bytes Local Map Init Meta Arrays Update (Outer & Words & Scan).
   destruct (suspended_at _ _ _ _ State) as (ls & Chain & _).
-  pose proof (proj2 (proj2 (chain_bounds _ _ _ _ _ _ Chain))) as TLS.
+  pose proof (eq_trans (proj2 (proj2 (chain_bounds _ _ _ _ _ _ Chain))) Thread) as TLS.
   destruct (here _ _ _ _ State) as (q & r & Lower & Alloc & Body).
   unfold f,sy in *. rewrite Plan in Lower. injection Lower as <-. rewrite Ctx in Alloc. injection Alloc as <-.
   pose proof (body_frame _ _ _ _ _ Body) as After. pose proof (area _ _ _ _ State _ _ Plan Ctx) as Area.
   assert (NZ : rc_framed rc = true -> frame_link rc s <> 0).
   { intro H. pose proof (proj1 (exit_link _ _ _ Area H)). pose proof (exit_low _ _ _ Area). unfold frame_link,at_slot. lia. }
-  assert (Links : callers_linked w (call_machine c) s u).
-  { eapply keep_links; [exact Ready|exact (links _ _ _ _ State)| |intros; symmetry; apply Local; lia].
-    intros x Away. destruct (outer_change _ _ _ _ (bounds_at _ _ _ _ State) Map Local x Away). now split. }
   apply (frame_words _ _ _ _ _ _ _ _ TLS Frame Bytes NZ) in Words as [Row Tail].
   apply (SelectAuxRow.frame_arrays _ _ _ _ _ _ _ _ TLS Frame Bytes NZ) in Scan as [Young Older].
   assert (Same : rc_framed rc = true -> SelectRuntime.word_at v (frame_link rc s+8) = SelectRuntime.word_at u (frame_link rc s+8)).
@@ -809,7 +808,7 @@ Proof.
   assert (Loaded : rc_framed rc = true -> SelectMapOrigin.loaded w u (SelectRuntime.word_at u (frame_link rc s+8))
     (Amd64Survives.entry_plan (lf_fn (lc_frame l)) pl)).
   { intro H. destruct (current_origin _ _ _ _ State _ _ Plan Ctx H) as (which & Kind & Addr).
-    rewrite (Same H) in Addr. eapply SelectMapOrigin.loaded_origin; eassumption. }
+    rewrite (Same H) in Addr. eapply SelectMapOrigin.loaded_origin_by; eassumption. }
   split; [unfold outer_mapped; now rewrite Map|]. split.
   2: { apply (SelectAuxRow.frame_arrays _ _ _ _ _ _ _ _ TLS After eq_refl NZ). split.
        - intro H. rewrite (Same H). exact (Arrays H _ (Loaded H) (Young H)).
@@ -822,6 +821,25 @@ Proof.
   - eapply words_above with (floor:=stack s+8); [exact Tail| |intros; apply Local; lia|exact Meta|].
     + intros p o Path. destruct (Links _ _ Path) as (Lo & _ & List & _). auto.
     + intros x obj Keep At. split; [exact Keep|now exists obj].
+Qed.
+
+(** A fixed call uses the same machine for the public and private entries.
+    Its entry contract lets us recover the links before the write. *)
+Lemma local_map c s l u v t pl rc K :
+  let f := lf_fn (lc_frame l) in let sy := Abi.module_symbols md in
+  SelectRuntime.ready w md c -> SelectRuntime.origin_links w rt -> validated md -> In (IFunc f) md ->
+  Abi.lower_function sy f = Some pl -> allocated_context sy f pl = Some rc ->
+  active_frame c s l v -> frame rc s t -> bytes t = bytes u -> local_bytes s u v -> mapped v = mapped u ->
+  SelectRuntime.metadata_kept w (call_machine c) u -> SelectRuntime.metadata_kept w u v ->
+  SelectAuxPrivate.preserves_arrays w (call_machine c) K (lc_mem l) s f pl rc u v ->
+  keeps_ordinary w K (lc_mem l) rc s u v (Amd64Survives.entry_plan f pl) -> mapped_slots w (call_machine c) K (lc_mem l) u ->
+  mapped_slots w (call_machine c) K (lc_mem l) v.
+Proof.
+  intros f sy Ready Origins Valid Fn Plan Ctx State Frame Bytes Local Map.
+  refine (local_map_by c c s l u v t pl rc K (Z.le_refl _) eq_refl _
+    (SelectRetained.fixed_preservation _ _ _ Ready) Origins Valid Fn Plan Ctx State Frame Bytes Local Map).
+  eapply keep_links; [exact Ready|exact (links _ _ _ _ State)| |intros; symmetry; apply Local; lia].
+  intros x Away. destruct (outer_change _ _ _ _ (bounds_at _ _ _ _ State) Map Local x Away). now split.
 Qed.
 
 Local Close Scope Z_scope.

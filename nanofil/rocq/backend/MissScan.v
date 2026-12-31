@@ -1,7 +1,8 @@
 (** The caller already supplies a readable stack map. We only have to
     prove that the new rows lie in the caller's loan and that earlier
     rows still belong to its callers. This argument works for a caller
-    whose [[snapshot]] replaced its incoming stack parameters. *)
+    whose [[snapshot]] replaced its incoming stack parameters.
+    No top-level theorem uses this stack map proof yet. *)
 From Stdlib Require Import List ZArith Lia.
 From Nanofil Require Import Term Syntax Values Memory Semantics.
 From Backend Require Import Plan Layout Regs Amd64Machine Amd64Word Amd64Memory Amd64Flow

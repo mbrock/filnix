@@ -350,8 +350,9 @@ AMD64 = Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Asm Amd64Xmm Amd64Tota
   PacketScan PacketEntry PacketAsk PacketTrace PacketIR PacketSeed PacketEnter PacketFrame PacketHeld PacketResident \
   PacketBody PacketSurvive PacketDelivery PacketReturn PacketReplay PacketInputs PacketAccounts PacketPost PacketRestore \
   PacketReceive PacketGetter PacketMode PacketExplain PacketProgress PacketPermission \
-  PacketExit PacketHost PacketWitness PacketCuts PacketSafety PacketNonleaf \
-  ImageOrigin ImageOriginBody ImageEntering RootKind RootCut RootCredit RootPosition RootBridge RootInstall RootEntry RootReturn RootProvider RootLeave RootServices RootPacket \
+  PacketExit PacketHost PacketWitness PacketCuts LeafServices PacketSafety PacketNonleaf \
+  ImageOrigin ImageOriginBody ImageEntering RootKind RootCut RootCredit RootPosition RootBridge RootInstall RootEntry RootReturn RootPaths RootProvider RootLeave RootServices RootPacket \
+  RootWindow RootSnapshot LeafDriver LeafPlan LeafCuts LeafSafety \
   RootFixture RootLast RootBoth ImageTwoCalls ImageReplay ImageOuterChain ImageEnteringTest SameFileVariadic LocalImage \
   SelectFree SelectFreeHeap SelectFreeStep SelectFreePacket SelectFreeResume SelectFreeExit SelectFreeCall SelectFreeExample \
   SelectBodyShim SelectBodyEntry SelectBodyExample SelectBodyClosed SelectBodyLink SelectVariadicObject SelectVariadicStep \
@@ -388,7 +389,7 @@ AMD64 = Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Asm Amd64Xmm Amd64Tota
   ProviderLoan ProviderRoot ProviderFinish ProviderTail ProviderReturn \
   ProviderFrames ProviderCollect ProviderOuter ProviderScan ProviderPrefix ProviderPromote ProviderOpen \
   ProviderPushed ProviderPrivate ProviderReceipt ProviderValues ProviderEnter ProviderBody \
-  PacketVisit PacketManifest PacketChoice PacketSend PacketReceipt PacketAccess PacketDriver PacketFast \
+  PacketVisit PacketManifest PacketChoice PacketSend PacketReceipt PacketAccess ProviderDriver PacketDriver PacketFast \
   PacketAccessChange PacketGuard PacketBridge PacketSegment PacketRow \
   Redirect DeliveryDesign DeliveryProof DeliveryGrant Returning DeliveryControl DirectFrameWitness DirectRoute BadDelivery \
   End \

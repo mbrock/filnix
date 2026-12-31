@@ -78,8 +78,8 @@ Proof.
     refine (SelectPair.run_trace_by a mode ge lo (cuts os md) _ c cur _ _ _ _ _ Trace Load ltac:(cbn [List.length]; intros; apply Open; lia) _).
     { intros line [<-|[]] state. apply ordinary_here. discriminate. }
     intros z <-.
-    refine (write_pair w md os a ge mode x c s st [Tmp q] (after_poll st t) locals cs b [] trail rest j m next fuel VaArg d _ t v
-      (aux_at next addr) Valid X Dest _ Stable eq_refl Trail Regions _ Save ltac:(cbn [List.length]; apply Open; lia) _).
+    refine (write_pair w md os a ge mode _ x c c s st [Tmp q] (after_poll st t) locals cs b [] trail rest j m next fuel VaArg d _ t v
+      (aux_at next addr) Valid X Dest (bounds_at _ _ _ _ _ _ _ _ Frame) _ Stable eq_refl Trail Regions _ Save ltac:(cbn [List.length]; apply Open; lia) _).
     + destruct Frame; now constructor.
     + intros final Wrote. rewrite Value in Wrote. exact (SelectCursorStep.advanced md ge f st locals cs b d q P _ j m fuel p Word t final _ _ Get Wrote).
     + intros final r dest last D More Active M Private Update _. rewrite Reg,C in Update.

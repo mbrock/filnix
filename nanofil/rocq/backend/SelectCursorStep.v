@@ -10,21 +10,24 @@ From Backend Require SelectTyped SelectRuntime SelectFootprint.
 Import ListNotations.
 Local Open Scope Z_scope.
 
-Lemma snapshot_value w md ge c l label d off rest j :
+(** The type of the hidden [[snapshot]] depends on the initial bindings,
+    regardless of how the caller delivered the arguments. *)
+Lemma snapshot_value md ge c l label d off rest j :
   let fr := lc_frame l in let f := lf_fn fr in let pm := lo_place (layout_of md) f in
   validated md -> plain_module md -> no_dropped_reads md -> program_environment md ge ->
-  SelectRuntime.ready w md c -> reached md ge c l ->
+  SelectTyped.inputs_ok md c -> reached md ge c l ->
   lf_at fr = Exec label (Let d P VaArgs [Const off] :: rest) j ->
   In (va_snapshot,P) (function_temps f) -> exists p,
     lookup va_snapshot (view pm (lf_store fr)) = Some (WPtr p) /\
     read_temp pm (lf_store fr) va_snapshot P = Some (WPtr p).
 Proof.
   intros fr f pm V Plain Reads Env Ready Reach At Temp.
-  destruct (reached_live _ _ _ _ _ V Plain Reads Env Ready Reach) as (state & Link & _ & History).
-  destruct (SelectTyped.needed_pointer _ _ _ _ _ _ _ V Plain Env Ready Link History Temp
+  destruct (reached_live_member _ _ _ _ V Plain Reads Env (proj1 Ready) Reach) as (state & Link & _ & History).
+  destruct (SelectTyped.needed_pointer_inputs _ _ _ _ _ _ V Plain Env Ready Link History Temp
     ltac:(change (needed f (lf_at fr) va_snapshot); rewrite At; apply LocatedNeed.snapshot)) as [p Read].
   exists p. split; [|exact Read].
-  rewrite (pointer_view md f _ _ V (proj1 (reached_ready _ _ _ _ _ V Plain Reads Env Ready Reach)) Temp).
+  assert (Member : In (IFunc f) md) by (unfold f,fr; inversion Link; subst; assumption).
+  rewrite (pointer_view md f _ _ V Member Temp).
   exact Read.
 Qed.
 

@@ -5,7 +5,8 @@
     Lifting that restriction requires proofs for the floating-point
     register bank. Single also needs support in the packet check.
     The current proof requires an empty list of local objects and a
-    [[snapshot]] parameter whose name differs from every named argument. *)
+    [[snapshot]] parameter whose name differs from every named argument.
+    No top-level theorem uses this provider check yet. *)
 From Stdlib Require Import List Bool ZArith.
 From Nanofil Require Import Syntax Semantics.
 From Backend Require Abi SelectRep PacketRoot SelectNamedTarget Amd64StaticUsesLines.
