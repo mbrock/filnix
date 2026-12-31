@@ -1,0 +1,14 @@
+<block id="b-2026-12-31-sqlite-thunk-order" kind="finding" actor="T-01a2bcf6-1e64-7455-8a0d-cf263d4874d1" created="2026-12-31T11:09:13Z">
+  <title>Qualifying private names moved SQLite’s thunks</title>
+  <about path="nanofil/rocq/backend/Abi.v" symbol="thunk_call_term"/>
+  <about path="nanofil/rocq/backend/PrivateControl.v" symbol="thunk_order"/>
+  <tag name="formal"/>
+  <p>The image checker qualifies private function names with their file number.
+  It then checks that the new labels still describe the original assembly.
+  SQLite failed this check because the emitter sorted <concept ref="thunk">thunks</concept>
+  by the qualified names. A private function could move past an external one.</p>
+  <p>Hello, bzip2 and Lua had no thunks for private functions, so they did not
+  expose the problem. Earlier SQLite measurements skipped private relabelling.
+  Sorting by the original spelling keeps the addresses fixed and lets both
+  SQLite files reach the image checks. The provider and joint checks still fail.</p>
+</block>
