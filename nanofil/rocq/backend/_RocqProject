@@ -2386,6 +2386,12 @@ AdapterCas.v
 RootForwardEvidence.v
 RootForward.v
 AdapterForward.v
+RootAfter.v
+RootCursorHeap.v
+RootCursorCall.v
+RootCursorPointer.v
+RootCursorScalar.v
+RootConsume.v
 AdapterSplit.v
 AdapterLocal.v
 RootResume.v

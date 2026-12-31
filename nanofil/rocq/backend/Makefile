@@ -440,6 +440,7 @@ AMD64 = Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Asm Amd64Xmm Amd64Tota
   RootStoreResult RootStoreSegment RootStore AdapterStore \
   RootCasResult RootCasSegment RootCas AdapterCas \
   RootForwardEvidence RootForward AdapterForward \
+  RootAfter RootCursorHeap RootCursorCall RootCursorPointer RootCursorScalar RootConsume \
   AdapterExit FailureBoundary AdapterGuard AdapterLocals AdapterFrame \
   SplitSetup SplitProtect SplitRestore SplitMoves SplitDelivery SplitReturn AdapterCompiled \
   AdapterFinish AdapterPointer AdapterScalar AdapterWide \
