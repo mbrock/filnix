@@ -19,9 +19,11 @@ From Backend Require ReturnCut RootSaved ProviderRoot RootPush RootProtect RootC
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope Z_scope.
+Section PrivateRoots.
+Context {extra : list Values.ptr}.
 Section Import.
 Variable L : LinkedIR.links.
-Local Abbreviation OutsideStep := (LinkedIR.E_link L).
+Local Abbreviation OutsideStep := (LinkedIR.E_link_roots extra L).
 Context (w : SelectRuntime.world) (md : Syntax.module) (os : list (list (list line)))
   {rt : linkage} (a : addresses rt (output_lines os)) (ge : genv)
   (c : function_call).
@@ -184,7 +186,7 @@ Qed.
 End Transfer.
 Context (test : PacketRoot.adapter c = true).
 
-Local Abbreviation result := (ReturnCut.result L w ge).
+Local Abbreviation result := (ReturnCut.result (extra:=extra) L w ge).
 Let routed mode := RootPosition.body OutsideStep w md os a ge c test false (RootKind.support w md os a mode) [].
 Let via mode := run_by mode (OutsideStep:=OutsideStep) BufferEntry.owned result ge lo cut (routed mode) c.
 Theorem transmit_segment_by mode (LocalExit : SelectCall.local_exit result) s u pc f st locals label rest j cs m fuel pl rc d n symbol args xs zs start :
@@ -229,3 +231,4 @@ Proof.
   intros ls entry K ro arrays links Path Replay Address NZ Sep Frame Saved SP Base Range Aligned Map Bytes _.
   exact (Next ls entry K ro arrays Path Replay Address NZ Sep Frame Saved SP Base Range Aligned Map Bytes).
 Qed. End Import.
+End PrivateRoots.

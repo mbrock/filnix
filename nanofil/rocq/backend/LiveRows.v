@@ -14,6 +14,8 @@ Import ListNotations.
 Local Open Scope list_scope.
 Local Open Scope Z_scope.
 
+Section PrivateRoots.
+Context {extra : list Values.ptr}.
 Definition planned md f := exists pl rc, Abi.lower_function (Abi.module_symbols md) f = Some pl /\
   allocated_context (Abi.module_symbols md) f pl = Some rc.
 
@@ -95,12 +97,12 @@ Theorem caller D c l site xs u :
   let w := active_world V i D in
   Joint.checked_with raw units V providers locate relocate library provide marks (JointFamilies.dyn arms) (JointFamilies.local arms) = true ->
   program_ok md ge -> In (IFunc (call_function c)) md -> SelectLiveness.reached md ge c l ->
-  OpenLocated.open_reached (LinkedIR.E_link L) md ge c l ->
+  OpenLocated.open_reached (LinkedIR.E_link_roots extra L) md ge c l ->
   (exists K ro, SelectRetained.caller_demands w md c l u K ro) -> SelectLocalState.live w md c l u ->
   balance w true c (lc_frame l) (lc_callers l) (lc_mem l) ->
   SelectImportRoots.call_at l site ->
   map_option (arg_x ge (fr_env (c_frame (config_of (layout_of md) l)))) (site_args site) = Some xs ->
-  CallerCut.cut raw V providers i D BufferedOrigin.ordinary c l site xs.
+  CallerCut.cut (extra:=extra) raw V providers i D BufferedOrigin.ordinary c l site xs.
 Proof.
   intros w Pass (Valid & Plain & Reads & Env) Member Path Actual Roots Live Bank Call Args.
   split.
@@ -142,11 +144,11 @@ Qed.
 (** The fixed driver keeps its allocation trace for the resumption. *)
 Corollary fixed root first D c l site xs os {rt} (a:addresses rt (output_lines os)) (mode:routing a) pc u :
   let w := active_world V i D in
-  JointFamilies.Gates arms raw locate units relocate V providers library provide marks root first ->
-  tracking (LinkedIR.E_link L) md ge (fun _ => True) (Lift.recorded w L (inv_by w md os a ge true mode)) c l pc u ->
+  JointFamilies.Gates (extra:=extra) arms raw locate units relocate V providers library provide marks root first ->
+  tracking (LinkedIR.E_link_roots extra L) md ge (fun _ => True) (Lift.recorded (extra:=extra) w L (inv_by w md os a ge true mode)) c l pc u ->
   SelectImportRoots.call_at l site ->
   map_option (arg_x ge (fr_env (c_frame (config_of (layout_of md) l)))) (site_args site) = Some xs ->
-  JointInvariant.cut raw V providers i D BufferedOrigin.ordinary c l site xs.
+  JointInvariant.cut (extra:=extra) raw V providers i D BufferedOrigin.ordinary c l site xs.
 Proof.
   intros w (_ & _ & _ & _ & _ & _ & _ & ((Pass & _) & _) & _) [[Trace Inv] [_ Actual]] Call Args.
   destruct Inv as [Ready Out Origin Path Replay Back Phase Roots Program Live Bank].
@@ -160,11 +162,11 @@ Qed.
 (** The adapter keeps its public entry and follows the private machine. *)
 Corollary adapter root first D c l site xs os {rt} (a:addresses rt (output_lines os)) sites inner pc u :
   let w := active_world V i D in
-  JointFamilies.Gates arms raw locate units relocate V providers library provide marks root first ->
+  JointFamilies.Gates (extra:=extra) arms raw locate units relocate V providers library provide marks root first ->
   PacketRoot.adapter c = true -> RootCut.current w md os a ge true sites [] c inner l pc u ->
-  OpenLocated.open_reached (LinkedIR.E_link L) md ge c l -> SelectImportRoots.call_at l site ->
+  OpenLocated.open_reached (LinkedIR.E_link_roots extra L) md ge c l -> SelectImportRoots.call_at l site ->
   map_option (arg_x ge (fr_env (c_frame (config_of (layout_of md) l)))) (site_args site) = Some xs ->
-  CallerCut.cut raw V providers i D BufferedOrigin.ordinary c l site xs.
+  CallerCut.cut (extra:=extra) raw V providers i D BufferedOrigin.ordinary c l site xs.
 Proof.
   intros w (_ & _ & _ & _ & _ & _ & _ & ((Pass & _) & _) & _) Test [Facts _ _ Program Path _ _ _ _ _ Roots Live Bank] Actual.
   pose proof (ImageOrigin.initial _ _ _ Facts) as Ready. unfold ImageOrigin.source in Ready. rewrite Test in Ready.
@@ -173,3 +175,4 @@ Proof.
     (ex_intro _ K (ex_intro _ ro Wait)) Live Bank).
 Qed.
 End Image.
+End PrivateRoots.

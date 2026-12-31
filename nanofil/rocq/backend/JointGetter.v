@@ -16,6 +16,8 @@ From Backend Require BufferedEvent SelectLibrary OpenIR.
 From Backend Require PacketVisit JointInvariant JointFamilies DirectManifest PacketBridge BufferEntry.
 Import ListNotations.
 Local Open Scope Z_scope.
+Section PrivateRoots.
+Context {extra : list Values.ptr}.
 Section Send.
 Context {count:nat}.
 Context {pointer : JointInvariant.test count}.
@@ -29,7 +31,7 @@ Variable relocate : id -> string -> option Z.
 Let provider := DirectManifest.owner providers.
 Let files := NextChoice.image raw provider V.
 Let L := NextChoice.links files provider.
-Let E := LinkedIR.E_link L.
+Let E := LinkedIR.E_link_roots extra L.
 Variable i : id.
 Variable D : footprint.
 Let A := files i.
@@ -48,14 +50,14 @@ Hypothesis Send : SelectLibrarySpan.send_pc (code A) n tag args entry = Some sen
 
 Variable start : id.
 Variable first : function_call.
-Hypothesis Offer : JointFamilies.GetOffer raw locate units relocate V providers start first.
+Hypothesis Offer : JointFamilies.GetOffer (extra:=extra) raw locate units relocate V providers start first.
 Lemma getter origin how m x obj : let g := getter_pc entry args in let s := call_machine origin in
   image_linked files locate units relocate -> outside_name (program A) n ->
   imported w n = true -> function_lower w n = Some obj ->
   limit x = limit s -> represents_memory w x m -> pushable files i g x ->
   stack x <= stack s -> limit s - stack_slack <= stack x-8 ->
   file_decode (code A) (ins0 "call" [plt (getter_symbol (name_text n))]) = Some (Basic (Invoke (getter_symbol (name_text n)))) /\
-  JointInvariant.remote pointer raw locate units relocate V providers start first i D how origin g
+  JointInvariant.remote (extra:=extra) pointer raw locate units relocate V providers start first i D how origin g
     (ins0 "call" [plt (getter_symbol (name_text n))]) x (PacketVisit.pair x obj).
 Proof.
   intros g s Link Outside Imported Lower Limit Mem Push High Floor.
@@ -75,12 +77,12 @@ Variable how : BufferedOrigin.binding.
 Variable result : FileCall.exit_contract.
 Variable cut : nat -> bool.
 Variable rep : function_call -> lconfig -> nat -> machine -> Prop.
-Let policy := policy_of (JointInvariant.mode pointer raw locate units relocate V providers start first Linked Services i D how).
+Let policy := policy_of (JointInvariant.mode (extra:=extra) pointer raw locate units relocate V providers start first Linked Services i D how).
 Let run (B:file) := SelectRun.tree (addr B) E policy BufferEntry.owned result (env A) (layout_of (program A)) origin cut rep.
 
 Lemma transfer (B:file) l pc x op suf operands accept : let line := Ins op suf operands in
   nth_error (code B) pc = Some line -> permitted BufferEntry.owned (addr B) (layout_of (program A)) origin l x line ->
-  JointInvariant.remote pointer raw locate units relocate V providers start first i D how origin pc line x accept ->
+  JointInvariant.remote (extra:=extra) pointer raw locate units relocate V providers start first i D how origin pc line x accept ->
   (forall y, accept y -> run B (cut (S pc)) l (S pc) y) -> run B false l pc x.
 Proof.
   intros line Here Access Remote Next.
@@ -107,3 +109,4 @@ Proof.
   left. left. fold (stack x) s. rewrite wrap_small; [lia|]. pose proof (get_reg_range S64 RSP x). unfold stack in *. lia.
 Qed.
 End Send.
+End PrivateRoots.

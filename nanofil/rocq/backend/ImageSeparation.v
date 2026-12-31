@@ -12,6 +12,8 @@ Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope Z_scope.
 
+Section PrivateRoots.
+Context {extra : list Values.ptr}.
 Lemma map_option_length {A B} (f : A -> option B) l r : Semantics.map_option f l = Some r -> List.length r = List.length l.
 Proof.
   revert r. induction l as [|a l IH]; intros r H; cbn [Semantics.map_option] in H.
@@ -24,12 +26,12 @@ Section Sep.
 Context {count:nat} (files : Fin.t count -> file) (locate : Z -> option (Fin.t count * nat))
   (units : Fin.t count -> nat) (relocate : Fin.t count -> string -> option Z)
   (V : @ImageViews.views count) (L : LinkedIR.links) (start : Fin.t count) (first : function_call).
-Local Abbreviation E := (ImageExtended.explains_extended files locate units relocate V L start first).
-Local Abbreviation entered := (GenericMiss.generic_entry files locate relocate V L).
-Local Abbreviation miss := (GenericMiss.miss files locate relocate V L).
-Local Abbreviation refused := (Refusal.refused files locate relocate V L).
-Local Abbreviation fast := (FastEvent.fast files locate relocate V L).
-Local Abbreviation outgoing := (BufferedEvent.buffered_call files locate units V L).
+Local Abbreviation E := (ImageExtended.explains_extended_roots (extra:=extra) files locate units relocate V L start first).
+Local Abbreviation entered := (GenericMiss.generic_entry_roots files locate relocate V L extra).
+Local Abbreviation miss := (GenericMiss.miss_roots files locate relocate V L extra).
+Local Abbreviation refused := (Refusal.refused_roots files locate relocate V L extra).
+Local Abbreviation fast := (FastEvent.fast_roots (extra:=extra) files locate relocate V L).
+Local Abbreviation outgoing := (BufferedEvent.buffered_call_roots (extra:=extra) files locate units V L).
 
 Ltac clash Line At := let Bad := fresh "Bad" in
   pose proof (eq_trans (eq_sym Line) At) as Bad; cbv in Bad; discriminate Bad.
@@ -232,3 +234,4 @@ Proof.
       pose proof (eq_trans (eq_sym H) Line) as Bad; discriminate Bad end.
 Qed.
 End Sep.
+End PrivateRoots.

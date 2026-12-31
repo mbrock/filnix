@@ -16,6 +16,9 @@ Local Open Scope Z_scope.
 
 (** The entry accepts either the direct convention or a checked function
     object. The caller proves how the machine chose this particular key. *)
+From Backend Require PrivateHeap.
+Section PrivateRoots.
+Context {extra : list Values.ptr}.
 Definition tag_ok r site := match Abi.call_signature (site_result site) (site_args site) with
   | Some tag => Z.eqb tag (signature r) | None => false end.
 Definition entry w {rt code} (a : addresses rt code) ge (lib : manifest) md origin how
@@ -37,7 +40,7 @@ Definition entry w {rt code} (a : addresses rt code) ge (lib : manifest) md orig
   BufferedOrigin.fast w md origin how F inner.
 
 Definition receive w ge site xs m F D inner k v := exists o t,
-  LibraryOffer.delivery F (rebind w D) inner k v o t /\ E_safe ge site xs m o t.
+  LibraryOffer.delivery F (rebind w D) inner k v o t /\ (E_roots extra) ge site xs m o t.
 Definition answer rt w ge site xs m F D inner k u service :=
   match call_helper rt service u with
   | Some v => receive w ge site xs m F D inner k v
@@ -53,14 +56,14 @@ Definition per_entry w {rt code} (a : addresses rt code) ge lib md origin how :=
     A library result supplies an external effect rather than an IR body. *)
 Theorem receipt w ge site xs m F D b k u v o t :
   let inner := invoke b xs m u k in
-  LibraryOffer.delivery F (rebind w D) inner k v o t -> E_safe ge site xs m o t ->
+  LibraryOffer.delivery F (rebind w D) inner k v o t -> (E_roots extra) ge site xs m o t ->
   SelectIndirectExit.returned_at F (rebind w D) inner k v site o t true.
 Proof.
   intros inner (K & ro & arrays & _ & Rest) Safe.
   exists K,ro,arrays.
   destruct Rest as (A1 & A2 & A3 & A4 & A5 & A6 & A7 & A8 & A9).
   repeat (split; [assumption|]).
-  exact (SelectLibrary.library_preserves (rebind w D) ge site xs m o t Safe).
+  exact (SelectLibrary.library_preserves (rebind w D) ge site _ m o t (PrivateHeap.effect_arguments _ _ _ _ _ _ _ Safe)).
 Qed.
 
 Section Image.
@@ -93,3 +96,4 @@ Definition local_answer p l u (accept : machine -> Prop) := exists service,
     (exists why, run = Some (Halt (RuntimeStop service why),u) /\
       SelectFile.runtime_exception (RuntimeStop service why) u).
 End Image.
+End PrivateRoots.

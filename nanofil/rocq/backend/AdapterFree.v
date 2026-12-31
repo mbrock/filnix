@@ -22,6 +22,8 @@ From Backend Require Import ImageRedirect OpenLocated SelectTrack.
 From Backend Require Import SelectLiveness.
 From Backend Require RootCut RootCallRow RootDelivery RootCarry RootSaved RootReturn PacketRoot NextChoice DirectManifest AdapterSplit AdapterExit AdapterCases ImageOrigin.
 From Backend Require RootLibraryTransmit AdapterFreeSegment.
+Section PrivateRoots.
+Context {extra : list Values.ptr}.
 Section Image.
 Context {count:nat}.
 Local Abbreviation id := (Fin.t count).
@@ -42,13 +44,13 @@ Let w := ImageViews.active_world V i D.
 Let md := program A.
 Let ge := env A.
 Let lo := layout_of md.
-Let effect := LinkedIR.E_link L.
+Let effect := LinkedIR.E_link_roots extra L.
 Theorem row_by : image_linked files locate units relocate -> SelectRuntime.honest w (rt A) -> PacketRoot.adapter c = true ->
   forall os (a : addresses (rt A) (output_lines os)) (mode : routing a),
     force_pieces (Regs.module_code_allocated md) = Some os ->
     A = File md (output_lines os) (rt A) a ge (table A) ->
     SelectRun.leaves (policy_of mode) = ImagePolicy.leaves files locate relocate i ->
-    AdapterSplit.row raw V providers i D c os a mode (fun x => fam_free md x = true /\ resumes os md x = [] /\
+    AdapterSplit.row (extra:=extra) raw V providers i D c os a mode (fun x => fam_free md x = true /\ resumes os md x = [] /\
       free_at files locate units relocate i /\ ge_free ge = free_res /\ SelectFree.free_links w (addr A) md ge).
 Proof.
   intros Linker Honest Test os a mode Built Listing Policy x l pc u base (X & Fn & List & Match) Cut Machine AtStart Now Actual Bank
@@ -149,7 +151,7 @@ Proof.
   assert (LocalFast : forall v, SelectRuntime.word_at v (get_reg S64 RSI v) = dst -> stays mode SelectImport.fast_line v).
   { intros v Word. unfold stays. rewrite Policy. exact (fast_here files locate i relocate v dst Word OutOfImage). }
   apply (AdapterExit.provider mode effect w ge).
-  refine (RootLibraryTransmit.transmit_by L w md os a ge c base true (AdapterExit.checked effect w ge)
+  refine (RootLibraryTransmit.transmit_by (extra:=extra) L w md os a ge c base true (AdapterExit.checked effect w ge)
     (AdapterCases.either effect w md os a ge mode c) Test mode (AdapterExit.local effect w ge)
     s u (start os x) (fn x) st [] (b_label b) lead rest (b_jump b) cs m fuel (lowered x) rc d name target args xs zs entry
     LocalCall Honest Inv State Neg Skip Member Older Plan Ctx Linked Depth Room Given Target Len Here _ _ _).
@@ -175,3 +177,4 @@ Proof.
   - intros z Z. apply Bytes. unfold RootSaved.window in Z. lia.
 Qed.
 End Image.
+End PrivateRoots.

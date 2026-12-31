@@ -20,7 +20,7 @@ Definition bad_places : addresses bad_run code := Build_addresses bad_run code (
   (returns_to _ _ addresses1) (enters_at _ _ addresses1) (external_at addresses1)
   (external_linked _ _ addresses1) (Amd64File.linked _ _ addresses1).
 
-Lemma refuted : ~ per_entry shared bad_places env (manifest 8193) md call BufferedOrigin.ordinary.
+Lemma refuted : ~ per_entry (extra:=nil) shared bad_places env (manifest 8193) md call BufferedOrigin.ordinary.
 Proof.
   intro P.
   assert (E : entry shared bad_places env (manifest 8193) md call BufferedOrigin.ordinary SelectCrossExample.edge row

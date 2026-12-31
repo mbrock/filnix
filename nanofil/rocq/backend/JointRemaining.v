@@ -10,6 +10,8 @@ From Backend Require DirectManifest NextChoice Push BufferedOrigin BufferedEvent
   LinkedRows SelectReturn.
 From Backend Require JointFamilies JointInvariant JointVisits DirectChild PacketStep LibraryOffer.
 Import ListNotations.
+Section PrivateRoots.
+Context {extra : list Values.ptr}.
 Section Image.
 Context {count:nat}.
 Context {arms : JointFamilies.tests count}.
@@ -29,17 +31,17 @@ Let files := NextChoice.image raw (DirectManifest.owner providers) V.
 Let L := NextChoice.links files (DirectManifest.owner providers).
 Variable Linked : image_linked files locate units relocate.
 Variable Services : direct_services files locate V.
-Let inv := JointInvariant.inv (JointFamilies.ptr arms) raw locate units relocate V providers start first Linked Services.
-Hypothesis Gates : JointFamilies.Gates arms raw locate units relocate V providers library provide marks start first.
-Hypothesis Select : JointFamilies.Select raw locate units relocate V providers start first Linked Services (JointFamilies.ptr arms).
-Hypothesis Return : JointFamilies.DReturn raw locate units relocate V providers start first.
-Hypothesis Packet : JointFamilies.PReturn raw locate units relocate V providers start first.
-Hypothesis Get : JointFamilies.GetVisit raw locate units relocate V providers start first.
-Theorem remaining : JointFamilies.Remaining raw locate units relocate V providers start first Linked Services (JointFamilies.ptr arms).
+Let inv := JointInvariant.inv (extra:=extra) (JointFamilies.ptr arms) raw locate units relocate V providers start first Linked Services.
+Hypothesis Gates : JointFamilies.Gates (extra:=extra) arms raw locate units relocate V providers library provide marks start first.
+Hypothesis Select : JointFamilies.Select (extra:=extra) raw locate units relocate V providers start first Linked Services (JointFamilies.ptr arms).
+Hypothesis Return : JointFamilies.DReturn (extra:=extra) raw locate units relocate V providers start first.
+Hypothesis Packet : JointFamilies.PReturn (extra:=extra) raw locate units relocate V providers start first.
+Hypothesis Get : JointFamilies.GetVisit (extra:=extra) raw locate units relocate V providers start first.
+Theorem remaining : JointFamilies.Remaining (extra:=extra) raw locate units relocate V providers start first Linked Services (JointFamilies.ptr arms).
 Proof.
   intros log i p u j q v rest D c how Cross Why Here line NamedLine Named.
   pose proof Gates as (Good & Place & Envs & _ & Laws & _ & Check & (_ & PlainBinding & _) & _ & _ & Runtime & _).
-  destruct (JointVisits.visits raw locate units relocate V providers start first Linked Services Good Get
+  destruct (JointVisits.visits (extra:=extra) raw locate units relocate V providers start first Linked Services Good Get
     log i p u j q v rest D c how Cross Here line NamedLine Named) as [Room Done].
   pose proof Here as [(_ & _ & Entry & _)|[Bad _]]; [|contradiction].
   pose proof Cross as (Run & _ & _ & op & suf & args & h & At & Step).
@@ -49,20 +51,20 @@ Proof.
     overrides files units i name j q -> direct_route L A B site b q ->
     (direct_ask w A c site b xs m p u F thread d name \/
       (BufferedOrigin.buffered c = true /\ BufferedOrigin.direct_ask w A c how site b xs m p u F thread d name)) ->
-    entry_account files V L first j child BufferedOrigin.ordinary ->
-    inv ((Suspend i (S p) D c (receives L A B w d F child k site xs m),how)::rest) j j d child BufferedOrigin.ordinary q v).
+    child_account files V L first extra j child BufferedOrigin.ordinary ->
+    inv ((Suspend i (S p) D c (receives_roots L extra A B w d F child k site xs m),how)::rest) j j d child BufferedOrigin.ordinary q v).
   { intros site b xs m F thread d name child Over Route Ask Facts.
     assert (Machine : v = call_machine child).
     { unfold FunctionImage.step in Step. unfold files in Away. rewrite Away in Step. unfold enter_local in Step.
       destruct (_ && _)%bool; [now inversion Step|discriminate]. }
-    assert (Called : NativeEntry.called_at files locate units relocate V L start first j d child BufferedOrigin.ordinary).
-    { exists (into i p u j q::log),((Suspend i (S p) D c (receives L A B w d F child k site xs m),how)::rest),q.
+    assert (Called : NativeEntry.called_at_roots (extra:=extra) files locate units relocate V L start first j d child BufferedOrigin.ordinary).
+    { exists (into i p u j q::log),((Suspend i (S p) D c (receives_roots L extra A B w d F child k site xs m),how)::rest),q.
       split; [rewrite <- Machine; exact (execute files locate relocate start first log i p u op suf args h j q (Some (into i p u j q)) v Run At Step)|].
       split; [exact (proj2 (proj2 Route))|]. destruct Ask as [Ord|[Buf Ask]].
       - eapply ImageExtended.override_call; eassumption.
       - eapply ImageExtended.buffered_call; [exact Why| |exact Facts]. eapply BufferedEvent.public; eassumption. }
-    destruct (DirectChild.direct raw locate units relocate V providers start first PlainBinding Good Place Laws Check Runtime
-      (JointFamilies.fixed_rows arms _ _ _ _ _ _ _ _ _ _ _ Gates)
+    destruct (DirectChild.direct (extra:=extra) raw locate units relocate V providers start first PlainBinding Good Place Laws Check Runtime
+      (JointFamilies.fixed_rows (extra:=extra) arms _ _ _ _ _ _ _ _ _ _ _ Gates)
       i D c how p u j q site b xs m F thread d name Entry Room Over Route Ask Facts Called) as (Pc & Hit & Child).
     change (SelectReturn.caller_pc (call_machine child) = k) in Pc.
     change (locate k = Some (i,S p)) in Hit.
@@ -83,7 +85,8 @@ Proof.
       match goal with H : BufferedOrigin.ask _ _ _ _ _ _ _ _ _ _ _ _ _ |- _ => destruct H as (_ & Fast & _) end.
       pose proof (eq_trans (eq_sym Line) Fast) as Eq. injection Eq as ->.
       destruct Form as [[s E]|[[s E]|[E _]]]; discriminate.
-    + eapply (PacketStep.child raw locate units relocate V providers library provide marks start first Gates Packet Linked Services Select
+    + eapply (PacketStep.child (extra:=extra) raw locate units relocate V providers library provide marks start first Gates Packet Linked Services Select
         i D c how log p u j q v rest Cross Why Here); eassumption.
 Qed.
 End Image.
+End PrivateRoots.

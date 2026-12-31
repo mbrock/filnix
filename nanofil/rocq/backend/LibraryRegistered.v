@@ -17,10 +17,12 @@ Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope Z_scope.
 
+Section PrivateRoots.
+Context {extra : list Values.ptr}.
 Section Outside.
 Context {allow_locals : bool}.
 Variable L : LinkedIR.links.
-Local Abbreviation OutsideStep := (LinkedIR.E_link L).
+Local Abbreviation OutsideStep := (LinkedIR.E_link_roots extra L).
 Context (w : SelectRuntime.world) (md : Syntax.module) (os : list (list (list line)))
   {rt : linkage} (a : addresses rt (output_lines os)) (ge : genv) (table : LibraryOffer.manifest) (c : function_call).
 Let lo := layout_of md.
@@ -38,8 +40,8 @@ Theorem outside_call_run l site b pc u entry parent before pl rc ls K ro arrays 
   let links := frame_link rc parent :: ls in let F := import_context md c l site b k child links K ro arrays in
   let pop := import_pop (site_args site) in
   program_ok md ge -> SelectRuntime.ready w md c -> open_reached LinkedIR.E_boundary md ge c l -> open_replay LinkedIR.E_boundary md ge c l ->
-  frame_ready l -> SelectLocalState.live w md c l before -> LibraryReceipt.rows allow_locals md ge l site xs ->
-  external_site ge (config_of lo l) site -> LibraryOffer.contract w a ge table md c ->
+  frame_ready l -> SelectLocalState.live w md c l before -> LibraryReceipt.rows (extra:=extra) allow_locals md ge l site xs ->
+  external_site ge (config_of lo l) site -> LibraryOffer.contract (extra:=extra) w a ge table md c ->
   L ge (site_name site) = None -> ExitHistory.trace w OutsideStep (call_memory c) (lc_mem l) ->
   SelectCrossMap.provenance w md c F inner ->
   LibraryOffer.identified w a ge table site b u -> nth_error (output_lines os) pc = Some fast_line ->
@@ -128,8 +130,8 @@ Proof.
   destruct (call_helper rt (symbol_name b) u) as [v|].
   2: { destruct Honest as (why & Stop & Allowed). unfold without_return,runtime_stop. rewrite Stop. now left. }
   destruct Honest as (o & m & Delivery & Effect).
-  destruct (LibraryMixed.through _ _ _ _ _ _ _ _ _ Miss Before Effect) as (Safe & _ & After & _).
-  pose proof (SelectLibrary.library_preserves w _ _ _ _ _ _ Effect) as Reserve.
+  destruct (LibraryMixed.through (extra:=extra) _ _ _ _ _ _ _ _ _ Miss Before Effect) as (Safe & _ & After & _).
+  pose proof (SelectLibrary.library_preserves w _ _ _ _ _ _ (PrivateHeap.effect_arguments _ _ _ _ _ _ _ Effect)) as Reserve.
   assert (ReturnType : fn_ret (callee b) = type_of rc dest).
   { rewrite Ret,Res. destruct dest as [[[d|]|d]|p d|x y]; reflexivity. }
   destruct Delivery as (K' & ro' & arrays' & _ & (_ & _ & BP & Regs & Head) &
@@ -140,7 +142,7 @@ Proof.
   assert (Result : FileCall.registers K' ro' m (type_of rc dest) k v o).
   { destruct dest as [[[d|]|d]|p d|x y]; cbn [type_of result_type destination_type] in Words |- *;
       try destruct (temp_is_w rc d); exact Words. }
-  destruct (LibraryReceipt.resume_delivery (allow_locals:=allow_locals) (result:=result) w md os a ge c l site b xs o m u entry parent before pl rc ls K ro arrays dest k resume
+  destruct (LibraryReceipt.resume_delivery (extra:=extra) (allow_locals:=allow_locals) (result:=result) w md os a ge c l site b xs o m u entry parent before pl rc ls K ro arrays dest k resume
     v v (lent inner) K' ro' arrays' Program Ready Reach Replay Control Live
     Local Effect
     Site (SelectMixed.mixed_values _ _ _ _ _ _ _ _ _ Given)
@@ -154,3 +156,4 @@ Proof.
   intros dst last t (-> & -> & ->). split; [reflexivity|]. split; [reflexivity|exact Done].
 Qed.
 End Outside.
+End PrivateRoots.

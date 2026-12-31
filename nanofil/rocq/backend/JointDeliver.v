@@ -137,13 +137,13 @@ Proof.
 Qed.
 End Return.
 Theorem returning (available : bool) caller i origin how n : DirectGrants.frame first (call_machine origin) ->
-  per_entry (JointHeap.W caller) (SelectCrossEdge.addr ((files available) i)) (env ((files available) i)) (LibraryChoice.named library i n) (program ((files available) i)) origin how.
+  per_entry (extra:=nil) (JointHeap.W caller) (SelectCrossEdge.addr ((files available) i)) (env ((files available) i)) (LibraryChoice.named library i n) (program ((files available) i)) origin how.
 Proof.
   intros Frame site b xs m k u F thread D ((r & Found & _ & Key & _ & Ret & _) & _ & _ & _ & _ & _ & Result & _ & Cont & _ & _ & Valid & Enter & Prov) c Reg.
   unfold LibraryChoice.named,library in Found. destruct (term_eqb (site_name site) n) eqn:E; [|discriminate].
   apply term_eqb_eq in E. destruct (name_eqb n (TAtom "inner")) eqn:N; [|discriminate]. apply term_eqb_eq in N.
   injection Found as <-. rewrite E,N in Key. change (RClass Syntax.W = fn_ret (callee b)) in Ret.
-  unfold DeliveryDesign.answer. rewrite Key. change (receive (JointHeap.W caller) (env ((files available) i)) site xs m F D c k (nine u)).
+  unfold DeliveryDesign.answer. rewrite Key. change (receive (extra:=nil) (JointHeap.W caller) (env ((files available) i)) site xs m F D c k (nine u)).
   exists (Semantics.Ret (WInt 9)),m. split.
   - destruct Prov as [(_ & _ & Base & _ & Smaller & _) _].
     refine (deliver caller b xs m k u F thread D (eq_sym Ret) _ Cont _ Valid Enter Reg).

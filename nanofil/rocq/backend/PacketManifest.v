@@ -10,6 +10,8 @@ From Backend Require DirectPolicy DirectManifest NextBranch NextChoice LinkedIR 
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope Z_scope.
+Section PrivateRoots.
+Context {extra : list Values.ptr}.
 Section Manifest.
 Context {count:nat}.
 Local Abbreviation id := (Fin.t count).
@@ -101,7 +103,7 @@ From Backend Require PacketVisit.
 Definition request i D c p line u accept :=
   DirectPolicy.request files locate units relocate V L i D c p line u accept \/
   PacketVisit.visit files locate relocate V i D c p line u accept \/
-  (line = SelectIndirectLink.generic_line /\ NextChoice.branch files owner locate relocate V i D c p u accept).
+  (line = SelectIndirectLink.generic_line /\ NextChoice.branch (extra:=extra) files owner locate relocate V i D c p u accept).
 Definition policy i D := SelectRun.Policy (ImagePolicy.prefix files locate relocate i)
   (ImagePolicy.leaves files locate relocate i) (request i D) (fun _ _ => True).
 Lemma extends i D : SelectRun.extends_here (addr (files i)) (policy i D).
@@ -136,14 +138,15 @@ Lemma dispatch i D origin site sig entry send u b xs m F thread childD :
   SelectLibrarySpan.send_pc (code (files i)) n tag (site_args site) entry = Some send ->
   BufferedOrigin.generic_ask (active_world V i D) (program (files i)) (addr (files i)) (table (files i))
     origin BufferedOrigin.ordinary site b xs m p u F thread childD ->
-  (exists d, OpenIR.open_ir_reaches (LinkedIR.E_link L) (env (files i)) origin d /\ c_mem d = m) ->
+  (exists d, OpenIR.open_ir_reaches (LinkedIR.E_link_roots extra L) (env (files i)) origin d /\ c_mem d = m) ->
   FileCuts.pushable files i p u ->
   exists j q accept, foreign files locate relocate i SelectIndirectLink.generic_line u = Some (j,q) /\
     request i D origin p SelectIndirectLink.generic_line u accept.
 Proof.
   intros n tag p Test At Send Ask Offer Push.
-  destruct (NextBranch.checked raw owner locate relocate V i site sig entry send Built Test (Load i site sig)
+  destruct (NextBranch.checked (extra:=extra) raw owner locate relocate V i site sig entry send Built Test (Load i site sig)
     At Send D origin u b xs m F thread childD Ask Offer Push) as (j & q & accept & Away & Branch).
   exists j,q,accept. split; [exact Away|]. right. right. now split.
 Qed.
 End Manifest.
+End PrivateRoots.

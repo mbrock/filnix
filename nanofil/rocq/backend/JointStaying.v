@@ -11,6 +11,8 @@ From Backend Require BufferedOrigin DirectManifest NextChoice SelectFile Joint S
 From Backend Require JointInvariant SelectSignatures JointFamilies.
 Import ListNotations.
 Local Open Scope Z_scope.
+Section PrivateRoots.
+Context {extra : list Values.ptr}.
 Section Rows.
 Context {count:nat}.
 Context {pointer : JointInvariant.test count}.
@@ -44,7 +46,7 @@ Lemma run p l u key (accept:machine -> Prop) a x dst :
   locate dst = None -> external_at (addr A) dst = Some key -> entry_for (addr A) dst key ->
   (match call_helper (rt A) key u with Some v => accept v | None =>
     exists why, helper_stop (rt A) key u = Some why /\ SelectFile.runtime_exception (RuntimeStop key why) u end) ->
-  SelectSignatures.local_step pointer raw locate units relocate V providers start first Linked Services i D how p l u key accept.
+  SelectSignatures.local_step (extra:=extra) pointer raw locate units relocate V providers start first Linked Services i D how p l u key accept.
 Proof.
   intros Decode Outside Addr Read Word Away Ext (Line & other & At & Report & Ne & _) Answer.
   rewrite Ext in At. injection At as <-.
@@ -62,10 +64,10 @@ Qed.
 Variable c : function_call.
 (** The thunk calls through the first word of the function object.
     The library registration identifies the routine at that address. *)
-Lemma thunk : SelectSignatures.Thunk pointer raw locate units relocate V providers library below start first Linked Services i D c how.
+Lemma thunk : SelectSignatures.Thunk (extra:=extra) pointer raw locate units relocate V providers library below start first Linked Services i D c how.
 Proof.
   intros x site b xs m p u F thread d k inner (Route & Grant & sig & Req) Entry Reg Read (r & Spec & Word).
-  unfold Joint.grant in Grant. cbn zeta in Grant. rewrite Route,Req in Grant.
+  unfold Joint.grant_roots in Grant. cbn zeta in Grant. rewrite Route,Req in Grant.
   specialize (Grant site b xs m k u F thread d Entry Reg).
   unfold Joint.choose_route in Route. cbn zeta in Route. rewrite Req in Route.
   do 3 (match type of Route with (if ?test then _ else _) = _ => destruct test eqn:?; try discriminate end).
@@ -83,12 +85,12 @@ Proof.
 Qed.
 (** The generic call reads the second word. A caller that received a
     packet must use the contract for the arguments it actually received. *)
-Lemma generic : SelectSignatures.Generic pointer raw locate units relocate V providers library below start first Linked Services i D c how.
+Lemma generic : SelectSignatures.Generic (extra:=extra) pointer raw locate units relocate V providers library below start first Linked Services i D c how.
 Proof.
   intros x site b xs m p u F thread d r obj key k inner (Route & Grant & sig & Req) Tied Spec Pin Ext Ask.
-  unfold Joint.grant in Grant. cbn zeta in Grant. rewrite Route,Req in Grant.
+  unfold Joint.grant_roots in Grant. cbn zeta in Grant. rewrite Route,Req in Grant.
   assert (Response : generic_header w obj (LibraryMixed.destination r) /\
-    SelectLibrary.library_answer w (addr A) (env A) OpenIR.E_safe site b xs m p u F d).
+    SelectLibrary.library_answer w (addr A) (env A) (OpenIR.E_roots extra) site b xs m p u F d).
   { destruct (BufferedOrigin.buffered c) eqn:Buf.
     - destruct (Grant r obj key Spec Pin Ext) as [Header Law]. split; [exact Header|].
       exact (Law _ _ _ _ _ _ _ _ _ Ask).
@@ -129,8 +131,9 @@ Proof.
 Qed.
 End Call.
 
-Theorem Thunk : JointFamilies.Thunk raw locate units relocate V providers library below start first Linked Services pointer.
+Theorem Thunk : JointFamilies.Thunk (extra:=extra) raw locate units relocate V providers library below start first Linked Services pointer.
 Proof. intros i D c how. exact (thunk i D how c). Qed.
-Theorem Generic : JointFamilies.Generic raw locate units relocate V providers library below start first Linked Services pointer.
+Theorem Generic : JointFamilies.Generic (extra:=extra) raw locate units relocate V providers library below start first Linked Services pointer.
 Proof. intros i D c how. exact (generic i D how c). Qed.
 End Rows.
+End PrivateRoots.

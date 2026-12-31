@@ -14,6 +14,7 @@ Import ListNotations.
 Local Open Scope string_scope.
 
 Section Driver.
+Context {extra : list Values.ptr}.
 Context {count:nat}.
 Local Abbreviation id := (Fin.t count).
 Variable files : id -> file.
@@ -22,7 +23,7 @@ Variable units : id -> nat.
 Variable relocate : id -> string -> option Z.
 Variable V : @views count.
 Variable L : LinkedIR.links.
-Let E := LinkedIR.E_link L.
+Let E := LinkedIR.E_link_roots extra L.
 Variable i : id.
 Let A := files i.
 Variable request : function_call -> nat -> line -> machine -> (machine -> Prop) -> Prop.

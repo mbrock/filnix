@@ -13,6 +13,8 @@ From Backend Require Import DirectGetter.
 From Backend Require JointFamilies JointInvariant JointPolicy BufferedOrigin BufferedEvent NextChoice DirectManifest.
 Import ListNotations.
 Local Open Scope string_scope.
+Section PrivateRoots.
+Context {extra : list Values.ptr}.
 Section Image.
 Context {count : nat}.
 Context {pointer : JointInvariant.test count}.
@@ -96,10 +98,10 @@ Variable providers : list (name * id).
 Variable start : id.
 Variable first : function_call.
 Let files := NextChoice.image raw (DirectManifest.owner providers) V.
-Lemma visit i D c p n j q v accept : JointFamilies.GetOffer raw locate units relocate V providers start first ->
+Lemma visit i D c p n j q v accept : JointFamilies.GetOffer (extra:=extra) raw locate units relocate V providers start first ->
   SelectRuntime.ready (active_world V i D) (program (files i)) c ->
   DirectPolicy.visiting files locate relocate V i D c p n j q v accept ->
-  JointInvariant.request pointer raw locate units relocate V providers start first i D BufferedOrigin.ordinary c p
+  JointInvariant.request (extra:=extra) pointer raw locate units relocate V providers start first i D BufferedOrigin.ordinary c p
     (ins0 "call" [plt (DirectProvider.sym_of n)]) v accept.
 Proof.
   intros Offer Ready (Check & Kind & Hit & Route & Room & Align & Limit & Low & Range & [m Memory] & Contract & Ask).
@@ -110,3 +112,4 @@ Proof.
   - exact (Offer i D c BufferedOrigin.ordinary j q p (ins0 "call" [plt (DirectProvider.sym_of n)]) v n accept Route eq_refl (or_introl Ask)).
 Qed.
 End Joint.
+End PrivateRoots.

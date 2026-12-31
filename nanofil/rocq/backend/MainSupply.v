@@ -53,7 +53,7 @@ Theorem supplied : Joint.Supply raw units V providers locate relocate library pr
 Proof.
   intros i D c how A _ Frame _. split; [intros n Bad;discriminate|]. split; [intros;apply loans|].
   intros x Member. pose proof (proj1 (forallb_forall _ _) (scan i) x Member) as Good.
-  unfold permitted,route in Good. unfold Joint.grant. cbn zeta.
+  unfold permitted,route in Good. unfold Joint.grant_roots. cbn zeta.
   destruct (Joint.choose_route _ _ _ _ _ _ _ _ _ _); try discriminate; try exact I.
   destruct (ImageRedirect.request x) as [[[[n tag] d] args]|]; [|discriminate].
   apply term_eqb_eq in Good. subst n. destruct (BufferedOrigin.buffered c) eqn:B.

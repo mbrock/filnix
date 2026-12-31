@@ -74,7 +74,7 @@ Hypothesis Routes : forall i D c, called i D c -> admitted (W i D) i c ->
 Let crossing := Push.crossing files locate relocate start first first.
 Lemma override log i p u j q v rest D origin how : crossing log i p u j q v ->
   account log rest i i D origin how -> state rest i i D origin how p u ->
-  Push.override files units V L first state i p u j q v rest D origin how.
+  Push.override (extra:=nil) files units V L first state i p u j q v rest D origin how.
 Proof.
   intros (Run & _ & _ & op & suf & args & h & At & Step) Parent
     [(-> & _ & _ & Scope & Start & Anchor & ParentSpace & Bound & Within & Called & Ready & End & Cursor)|(_ & _ & Ne & _)]; [|contradiction].

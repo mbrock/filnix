@@ -12,6 +12,8 @@ From Backend Require JointPolicy JointInvariant BufferedOrigin PacketRoot Buffer
 Import ListNotations.
 From Backend Require Import Amd64Compiled Amd64AuditCompiler Plan Layout Emit.
 From Backend Require JointFamilies DirectGrants Regs.
+Section PrivateRoots.
+Context {extra : list Values.ptr}.
 Section Image.
 Context {count:nat}.
 Context {pointer : JointInvariant.test count}.
@@ -30,32 +32,32 @@ Let L := NextChoice.links files owner.
 Variable Linked : image_linked files locate units relocate.
 Variable Services : direct_services files locate V.
 Definition Driver := forall i D c p os, let A := files i in let md := program A in let w := active_world V i D in
-  JointInvariant.entry raw locate units relocate V providers start first i D c BufferedOrigin.ordinary ->
+  JointInvariant.entry (extra:=extra) raw locate units relocate V providers start first i D c BufferedOrigin.ordinary ->
   ready w md c -> force_pieces (Regs.module_code_allocated md) = Some os ->
   label_pc (code A) (call_label c) = Some p ->
   forall (a:addresses (rt A) (output_lines os)) (m:routing a),
     A = File md (output_lines os) (rt A) a (env A) (table A) ->
-    policy_of m = policy_of (JointInvariant.mode pointer raw locate units relocate V providers start first Linked Services i D BufferedOrigin.ordinary) ->
+    policy_of m = policy_of (JointInvariant.mode (extra:=extra) pointer raw locate units relocate V providers start first Linked Services i D BufferedOrigin.ordinary) ->
     returns_outside a c -> services m w md c ->
-    DirectSelect.starts_here (LinkedIR.E_link L) (ReturnCut.result L w (env A)) md (env A) _ _ a m c p.
+    DirectSelect.starts_here (LinkedIR.E_link_roots extra L) (ReturnCut.result (extra:=extra) L w (env A)) md (env A) _ _ a m c p.
 Variable i : id.
 Variable D : footprint.
 Variable c : function_call.
 Let A := files i.
 Let w := active_world V i D.
-Let E := LinkedIR.E_link L.
-Let result := ReturnCut.result L w (env A).
-Let mode := JointInvariant.mode pointer raw locate units relocate V providers start first Linked Services i D BufferedOrigin.ordinary.
+Let E := LinkedIR.E_link_roots extra L.
+Let result := ReturnCut.result (extra:=extra) L w (env A).
+Let mode := JointInvariant.mode (extra:=extra) pointer raw locate units relocate V providers start first Linked Services i D BufferedOrigin.ordinary.
 Lemma fixed p : ready w (program A) c -> label_pc (code A) (call_label c) = Some p ->
   DirectSelect.starts_here E result (program A) (env A) _ _ (addr A) mode c p ->
-  JointInvariant.cur pointer raw locate units relocate V providers start first Linked Services i D c BufferedOrigin.ordinary p (call_machine c).
+  JointInvariant.cur (extra:=extra) pointer raw locate units relocate V providers start first Linked Services i D c BufferedOrigin.ordinary p (call_machine c).
 Proof.
   intros Ready At (cut & rep & l & Restart & (fuel & init & s & Neg & (fr & st & Frame & Load & _ & Eq) & Path) & Tree).
   pose proof (BufferedEvent.fixed _ _ _ Ready) as Fixed.
   unfold BufferedOrigin.buffered in Fixed. apply orb_false_iff in Fixed as [Adapter Buffer].
   pose proof (PacketAccessChange.fixed (addr A) E (policy_of mode) result (env A) (layout_of (program A)) c cut rep _ _ Ready) as Both.
   apply ProviderCursor.handoff. split.
-  - exact (proj1 (PacketManifest.extends raw units V providers locate relocate i D) c p At).
+  - exact (proj1 (PacketManifest.extends (extra:=extra) raw units V providers locate relocate i D) c p At).
   - exists cut,rep,l. unfold SharedExit.at_label,BufferedOrigin.fixed_buffer. rewrite Buffer,Adapter. split.
     + intros m q u Prefix Run. apply (proj1 (Both _ _ _ _)). apply Restart; [exact Prefix|]. now apply (proj2 (Both _ _ _ _)).
     + split; [|exact (proj1 (Both _ _ _ _) Tree)]. exists s. split; [|exact Path].
@@ -65,9 +67,9 @@ Qed.
 Lemma start_fixed p : Driver -> built A ->
   DirectGrants.guarded_grants files V first locate relocate ->
   JointFamilies.Helpers raw locate relocate V providers first ->
-  JointInvariant.entry raw locate units relocate V providers start first i D c BufferedOrigin.ordinary ->
+  JointInvariant.entry (extra:=extra) raw locate units relocate V providers start first i D c BufferedOrigin.ordinary ->
   ready w (program A) c -> label_pc (code A) (call_label c) = Some p ->
-  JointInvariant.cur pointer raw locate units relocate V providers start first Linked Services i D c BufferedOrigin.ordinary p (call_machine c).
+  JointInvariant.cur (extra:=extra) pointer raw locate units relocate V providers start first Linked Services i D c BufferedOrigin.ordinary p (call_machine c).
 Proof.
   intros Run (_ & _ & (os & Build & Listing & _) & _) Grants Helpers Entry Ready At.
   pose proof Entry as (_ & _ & _ & _ & Outside & _ & Frame & _).
@@ -78,3 +80,4 @@ Proof.
   exact (Run i D c p os Entry Ready Build At).
 Qed.
 End Image.
+End PrivateRoots.

@@ -19,18 +19,20 @@ From Backend Require ReturnCut Lift ExitHistory FunctionImage ImageViews DirectM
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope Z_scope.
+Section PrivateRoots.
+Context {extra : list Values.ptr}.
 Section Import.
 Variable L : LinkedIR.links.
-Local Abbreviation OutsideStep := (LinkedIR.E_link L).
+Local Abbreviation OutsideStep := (LinkedIR.E_link_roots extra L).
 Local Abbreviation allow_locals := true.
 Context (w : SelectRuntime.world) (md : Syntax.module) (os : list (list (list line)))
   {rt : linkage} (a : addresses rt (output_lines os)) (ge : genv)
   (c : function_call).
 Let base := call_machine c.
 Let lo := layout_of md.
-Local Abbreviation result := (ReturnCut.result L w ge).
+Local Abbreviation result := (ReturnCut.result (extra:=extra) L w ge).
 Let cut := cuts os md.
-Let routed mode := rep os md (tracking OutsideStep md ge (fun _ => True) (Lift.recorded w L (inv_by w md os a ge true mode))).
+Let routed mode := rep os md (tracking OutsideStep md ge (fun _ => True) (Lift.recorded (extra:=extra) w L (inv_by w md os a ge true mode))).
 Let via mode := run_by mode (OutsideStep:=OutsideStep) FileCall.owned result ge lo cut (routed mode) c.
 (** The local call pushes a return address but does not create an IR
     frame. We advance over any source locations when the processor
@@ -133,3 +135,4 @@ Proof.
   destruct Homes as [Exclude Homes]. split; [exact Exclude|exact Homes].
 Qed.
 End Import.
+End PrivateRoots.

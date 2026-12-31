@@ -13,6 +13,8 @@ From Backend Require BufferedOrigin BufferedGetter DirectManifest NextChoice Pac
 From Backend Require JointInvariant GetterCut.
 Import ListNotations.
 Local Open Scope string_scope.
+Section PrivateRoots.
+Context {extra : list Values.ptr}.
 Section Rows.
 Context {count:nat}.
 Local Abbreviation id := (Fin.t count).
@@ -27,8 +29,8 @@ Variable first : function_call.
 Let owner := DirectManifest.owner providers.
 Let files := NextChoice.image raw owner V.
 Let L := NextChoice.links files owner.
-Let E := LinkedIR.E_link L.
-Let entry := JointInvariant.entry raw locate units relocate V providers start first.
+Let E := LinkedIR.E_link_roots extra L.
+Let entry := JointInvariant.entry (extra:=extra) raw locate units relocate V providers start first.
 Variable i : id.
 Variable D : footprint.
 Variable c : function_call.
@@ -37,7 +39,7 @@ Let A := files i.
 Let w := active_world V i D.
 Definition paid site xs m o t := LinkedIR.accepted E (env A) site xs m o t /\ History.paid w m t.
 Definition returned j d child v := exists o last,
-  PacketDriver.result raw V providers j d child child (Returned (SelectReturn.caller_pc (call_machine child))) v o last.
+  PacketDriver.result (extra:=extra) raw V providers j d child child (Returned (SelectReturn.caller_pc (call_machine child))) v o last.
 Definition Direct := forall j q p u site b xs m F thread d name v,
   let k := address_of (addr A) (S p) in let child := invoke b xs m u k in
   LinkedRows.environments L -> entry i D c how -> entry j d child BufferedOrigin.ordinary ->
@@ -62,7 +64,7 @@ Definition requested j n x u receive := getter_request files w c i j n x u recei
   (x = ins0 "call" [plt (getter_symbol (name_text n))] /\ BufferedGetter.request files w c how i j n u receive).
 Definition Offer := forall j q p x u n receive,
   getter_route files locate i j q n -> helper_form x = ins0 "call" [plt (getter_symbol (name_text n))] ->
-  requested j n x u receive -> JointInvariant.offer raw locate units relocate V providers start first i D j q how c p x u receive.
+  requested j n x u receive -> JointInvariant.offer (extra:=extra) raw locate units relocate V providers start first i D j q how c p x u receive.
 Definition Visit := forall log rest j q p x u n receive v,
   built A -> built (files j) -> entry i D c how -> ImagePolicy.prefix files locate relocate i c p u ->
   Push.crossing files locate relocate start first (BufferedOrigin.lender first) log i p u j q v ->
@@ -70,5 +72,6 @@ Definition Visit := forall log rest j q p x u n receive v,
   GetterCut.physical raw locate relocate V providers i D j q how c p x u ->
   getter_route files locate i j q n -> helper_form x = ins0 "call" [plt (getter_symbol (name_text n))] ->
   requested j n x u receive ->
-  JointInvariant.visit raw locate relocate V providers first ((Suspend i (S p) D c receive,how)::rest) j i D c how q v.
+  JointInvariant.visit (extra:=extra) raw locate relocate V providers first ((Suspend i (S p) D c receive,how)::rest) j i D c how q v.
 End Rows.
+End PrivateRoots.

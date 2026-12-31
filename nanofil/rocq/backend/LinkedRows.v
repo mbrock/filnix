@@ -209,9 +209,9 @@ Definition preserves (E : OpenIR.effect) := forall ge s xs m o t,
   E ge s xs m o t -> LocatedMemory.canonical_memory m -> freed_empty (m_regions m) ->
   LocatedMemory.canonical_memory t /\ book m t [].
 
-Lemma leaves : preserves E_safe.
+Lemma leaves_roots extra : preserves (E_roots extra).
 Proof.
-  intros ge s xs m o t Safe _ Empty. destruct (library_rows _ _ _ _ _ _ Safe) as [[Old New] P].
+  intros ge s xs m o t Safe _ Empty. destruct (library_rows_roots extra _ _ _ _ _ _ Safe) as [[Old New] P].
   destruct Safe as (born & u & src & wr & rel & ys & Grow & _ & _ & Local & Bytes & _).
   split; [exact Bytes|]. constructor; [assumption| | |].
   - assert (Eu : freed_empty (m_regions u)).
@@ -225,6 +225,9 @@ Proof.
   - intros b r A Z. destruct (New _ _ A Z); auto.
 Qed.
 
+Lemma leaves : preserves E_safe.
+Proof. exact (leaves_roots []). Qed.
+
 Lemma path_book E ge m c d : preserves E -> ge_free ge = free_res -> LocatedMemory.canonical_environment ge ->
   open_reachable E ge c d -> LocatedMemory.canonical_memory (c_mem c) /\ book m (c_mem c) (frames c) ->
   LocatedMemory.canonical_memory (c_mem d) /\ book m (c_mem d) (frames d).
@@ -235,12 +238,14 @@ Proof.
     exact (conj After (append_book _ _ _ _ B Q)).
 Qed.
 
-Theorem nested L n : environments L -> preserves (E_n L n).
+Section PrivateRoots.
+Variable extra : list Values.ptr.
+Theorem nested_roots L n : environments L -> preserves (E_n_roots extra L n).
 Proof.
   intro Links. induction n; intros ge s xs m o t Eff Bytes Empty.
-  - exact (leaves ge s xs m o t (proj2 Eff) Bytes Empty).
-  - change (extend L (E_n L n) ge s xs m o t) in Eff. unfold extend,extend_roots in Eff.
-    destruct (L ge (site_name s)) as [[dst f]|] eqn:Found; [|exact (leaves _ _ _ _ _ _ Eff Bytes Empty)].
+  - exact (leaves_roots extra ge s xs m o t (proj2 Eff) Bytes Empty).
+  - change (extend_roots extra L (E_n_roots extra L n) ge s xs m o t) in Eff. unfold extend_roots in Eff.
+    destruct (L ge (site_name s)) as [[dst f]|] eqn:Found; [|exact (leaves_roots extra _ _ _ _ _ _ Eff Bytes Empty)].
     destruct (Links _ _ _ _ Found) as [Free Env].
     destruct Eff as (_ & _ & ys & words & fr & fuel & ir & raw & _ & Frame & _ & Path & Stack & _ & Clean & _).
     assert (B : book m m [fr_locals fr]).
@@ -251,15 +256,28 @@ Proof.
     + exact (leave_book _ _ _ _ _ Q Clean).
 Qed.
 
-Theorem E_n_boundary L n ge s xs m o t : environments L -> E_n L n ge s xs m o t ->
+Theorem E_n_boundary_roots L n ge s xs m o t : environments L -> E_n_roots extra L n ge s xs m o t ->
   LocatedMemory.canonical_memory m -> freed_empty (m_regions m) -> objects_fit (m_regions t) ->
   (exists ys, result_packet (site_result s) o ys) -> boundary s m o t.
 Proof.
-  intros Env Eff Bytes Empty Fit Packet. destruct (nested L n Env _ _ _ _ _ _ Eff Bytes Empty) as [B Q].
+  intros Env Eff Bytes Empty Fit Packet. destruct (nested_roots L n Env _ _ _ _ _ _ Eff Bytes Empty) as [B Q].
   constructor; [assumption|assumption|exact (conj Fit (empty_rows _ _ _ Q))|exact (kept_ids _ _ _ Q)|now apply close_book].
 Qed.
+
+Theorem E_link_boundary_roots L ge s xs m o t : environments L -> E_link_roots extra L ge s xs m o t ->
+  LocatedMemory.canonical_memory m -> freed_empty (m_regions m) -> objects_fit (m_regions t) ->
+  (exists ys, result_packet (site_result s) o ys) -> boundary s m o t.
+Proof. intros Env [n Eff]. exact (E_n_boundary_roots _ _ _ _ _ _ _ _ Env Eff). Qed.
+End PrivateRoots.
+Theorem nested L n : environments L -> preserves (E_n L n).
+Proof. exact (nested_roots [] L n). Qed.
+
+Theorem E_n_boundary L n ge s xs m o t : environments L -> E_n L n ge s xs m o t ->
+  LocatedMemory.canonical_memory m -> freed_empty (m_regions m) -> objects_fit (m_regions t) ->
+  (exists ys, result_packet (site_result s) o ys) -> boundary s m o t.
+Proof. exact (E_n_boundary_roots [] L n ge s xs m o t). Qed.
 
 Theorem E_link_boundary L ge s xs m o t : environments L -> E_link L ge s xs m o t ->
   LocatedMemory.canonical_memory m -> freed_empty (m_regions m) -> objects_fit (m_regions t) ->
   (exists ys, result_packet (site_result s) o ys) -> boundary s m o t.
-Proof. intros Env [n Eff]. exact (E_n_boundary _ _ _ _ _ _ _ _ Env Eff). Qed.
+Proof. exact (E_link_boundary_roots [] L ge s xs m o t). Qed.

@@ -33,7 +33,7 @@ Variable i : id.
 Variable D : footprint.
 Let A := files i.
 Let w := active_world V i D.
-Let pol := PacketManifest.policy raw units V providers locate relocate i D.
+Let pol := PacketManifest.policy (extra:=nil) raw units V providers locate relocate i D.
 Variable site : call_site.
 Variable sig : Z.
 Let n := site_name site.

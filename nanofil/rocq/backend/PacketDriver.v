@@ -12,6 +12,8 @@ From Backend Require PacketManifest PacketAccess.
 Import ListNotations.
 Local Open Scope string_scope.
 
+Section PrivateRoots.
+Context {extra : list Values.ptr}.
 Section Driver.
 Context {count:nat}.
 Local Abbreviation id := (Fin.t count).
@@ -24,16 +26,16 @@ Variable providers : list (Term.name * id).
 Let owner := DirectManifest.owner providers.
 Let files := NextChoice.image raw owner V.
 Let L := NextChoice.links files owner.
-Let E := LinkedIR.E_link L.
+Let E := LinkedIR.E_link_roots extra L.
 Variable i : id.
 Variable D : footprint.
 Let A := files i.
 Let w := active_world V i D.
-Let pol := PacketManifest.policy raw units V providers locate relocate i D.
+Let pol := PacketManifest.policy (extra:=extra) raw units V providers locate relocate i D.
 Hypothesis Linked : image_linked files locate units relocate.
 Variable services : services_at files locate V i.
 Definition mode := ImageRun (addr A) pol (fun x => locate x = None)
-  (PacketManifest.extends raw units V providers locate relocate i D)
+  (PacketManifest.extends (extra:=extra) raw units V providers locate relocate i D)
   (ImageOpcode.ordinary files locate relocate i)
   (ImageRoutes.runtime files locate units relocate V i Linked services).
 From Backend Require ReturnCut SelectReturn ProviderDelivery.
@@ -41,7 +43,7 @@ Variable c : function_call.
 (** A variadic adapter must return its result through the packet. A fixed
     body can use its ordinary return registers. *)
 From Backend Require BufferedOrigin SharedExit.
-Definition result := SharedExit.at_label raw V providers i D c.
+Definition result := SharedExit.at_label (extra:=extra) raw V providers i D c.
 Let run := run_by mode (OutsideStep:=E) BufferEntry.owned result (env A) (layout_of (program A)).
 Lemma leaves p x u accept : SelectRun.request pol c p x u accept ->
   exists j q, foreign files locate relocate i x u = Some (j,q) /\ pushable files i p u.
@@ -55,13 +57,13 @@ Proof.
 Qed.
 From Backend Require ImageHistory UniqueCheck ProviderDriver.
 Local Abbreviation ask := (SelectRun.request pol).
-Let extend := PacketManifest.extends raw units V providers locate relocate i D.
-Definition body := ProviderDriver.body files locate units relocate V L i ask extend Linked services c result.
-Definition cursor := ProviderDriver.cursor files locate units relocate V L i ask extend Linked services c result.
-Definition enter := ProviderDriver.enter files locate units relocate V L i ask extend Linked services c result.
-Definition label := ProviderDriver.label files locate units relocate V L i ask extend Linked services c result.
-Definition inside := ProviderDriver.inside files locate units relocate V L i ask extend Linked services c result leaves.
-Definition audit := ProviderDriver.audit files locate units relocate V L i ask extend Linked services c result leaves.
+Let extend := PacketManifest.extends (extra:=extra) raw units V providers locate relocate i D.
+Definition body := ProviderDriver.body (extra:=extra) files locate units relocate V L i ask extend Linked services c result.
+Definition cursor := ProviderDriver.cursor (extra:=extra) files locate units relocate V L i ask extend Linked services c result.
+Definition enter := ProviderDriver.enter (extra:=extra) files locate units relocate V L i ask extend Linked services c result.
+Definition label := ProviderDriver.label (extra:=extra) files locate units relocate V L i ask extend Linked services c result.
+Definition inside := ProviderDriver.inside (extra:=extra) files locate units relocate V L i ask extend Linked services c result leaves.
+Definition audit := ProviderDriver.audit (extra:=extra) files locate units relocate V L i ask extend Linked services c result leaves.
 (** A cross-file step suspends the caller. A matching receipt and the
     history of the return let us resume at the following line. *)
 Lemma choose p u op suf args h j q v : cursor p u -> nth_error (code A) p = Some (Ins op suf args) ->
@@ -121,3 +123,4 @@ Proof.
   destruct (locate _) as [[j q]|] eqn:Hit; inversion Step; subst; cbn zeta; eauto.
 Qed.
 End Driver.
+End PrivateRoots.

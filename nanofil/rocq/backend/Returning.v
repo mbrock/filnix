@@ -135,13 +135,13 @@ Proof.
   - exact Hide.
 Qed.
 
-Theorem returning how : per_entry shared places env (manifest 8193) md call how.
+Theorem returning how : per_entry (extra:=nil) shared places env (manifest 8193) md call how.
 Proof.
   intros site b xs m k u F thread D ((r & Found & _ & Key & _ & Ret & _) & _ & _ & _ & _ & _ & Result & _ & Cont & _ & _ & Valid & Enter & Prov) c Reg.
   unfold manifest in Found. destruct (term_eqb (site_name site) inner) eqn:E; [|discriminate].
   apply term_eqb_eq in E. injection Found as <-. rewrite E in Key.
   change (RClass W = fn_ret (callee b)) in Ret.
-  unfold answer. rewrite Key. change (receive shared env site xs m F D c k (nine u)).
+  unfold answer. rewrite Key. change (receive (extra:=nil) shared env site xs m F D c k (nine u)).
   exists (Semantics.Ret (WInt 9)),m. split.
   - destruct Prov as [(_ & _ & Base & _ & Smaller & _) _].
     exact (deliver b xs m k u F thread D (eq_sym Ret) Base Cont Smaller Valid Enter Reg).

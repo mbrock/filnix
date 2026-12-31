@@ -15,6 +15,8 @@ From Backend Require SelectSignatures LibraryGeneric LibraryMixed SelectLibrary.
 From Stdlib Require Import Relations.
 Import ListNotations.
 Local Open Scope Z_scope.
+Section PrivateRoots.
+Context {extra : list Values.ptr}.
 Section Send.
 Context {count:nat}.
 Context {arms : JointFamilies.tests count}.
@@ -28,7 +30,7 @@ Variable relocate : id -> string -> option Z.
 Let provider := DirectManifest.owner providers.
 Let files := NextChoice.image raw provider V.
 Let L := NextChoice.links files provider.
-Let E := LinkedIR.E_link L.
+Let E := LinkedIR.E_link_roots extra L.
 Variable i : id.
 Variable D : footprint.
 Let A := files i.
@@ -47,7 +49,7 @@ Variable c : function_call.
 Variable result : FileCall.exit_contract.
 Variable cut : nat -> bool.
 Variable rep : function_call -> lconfig -> nat -> machine -> Prop.
-Let policy := policy_of (JointInvariant.mode (JointFamilies.ptr arms) raw locate units relocate V providers start first Linked Services i D BufferedOrigin.ordinary).
+Let policy := policy_of (JointInvariant.mode (extra:=extra) (JointFamilies.ptr arms) raw locate units relocate V providers start first Linked Services i D BufferedOrigin.ordinary).
 Let run (B:file) := SelectRun.tree (addr B) E policy BufferEntry.owned result (env A) (layout_of (program A)) c cut rep.
 
 Lemma access l u obj dest : let s := call_machine c in
@@ -70,37 +72,37 @@ Proof.
 Qed.
 
 Lemma transfer library provide marks
-    (G : JointFamilies.Gates arms raw locate units relocate V providers library provide marks start first)
-    (Return : JointFamilies.PReturn raw locate units relocate V providers start first)
-    (Pop : JointFamilies.Pop raw V providers) (B:file) l u b xs F thread childD obj dest :
+    (G : JointFamilies.Gates (extra:=extra) arms raw locate units relocate V providers library provide marks start first)
+    (Return : JointFamilies.PReturn (extra:=extra) raw locate units relocate V providers start first)
+    (Pop : JointFamilies.Pop (extra:=extra) raw V providers) (B:file) l u b xs F thread childD obj dest :
   let k := address_of (addr B) (S p) in let s := call_machine c in
-  A = B -> JointInvariant.entry raw locate units relocate V providers start first i D c BufferedOrigin.ordinary ->
+  A = B -> JointInvariant.entry (extra:=extra) raw locate units relocate V providers start first i D c BufferedOrigin.ordinary ->
   NextChoice.check files provider locate relocate V i site sig = true ->
   label_pc (code B) (SelectLibrarySpan.symbol_for n tag) = Some entry ->
   SelectLibrarySpan.send_pc (code B) n tag args entry = Some send ->
-  CallerCut.cut raw V providers i D BufferedOrigin.ordinary c l site xs ->
+  CallerCut.cut (extra:=extra) raw V providers i D BufferedOrigin.ordinary c l site xs ->
   In (IFunc (lf_fn (lc_frame l))) (program A) ->
   (find_fn (env A) n = None /\ external_target (env A) n = true /\ is_free_name n = false) ->
   honest w (rt B) -> fn_ret (callee b) = Abi.result_ret (site_result site) ->
   function_lower w n = Some obj -> generic_header w obj dest ->
   BufferedOrigin.generic_ask w (program A) (addr B) (table A) c BufferedOrigin.ordinary site b xs (lc_mem l) p u F thread childD ->
   accessible S64 (stack u-8) u = true -> 8 <= stack u <= stack s -> limit s - stack_slack <= stack u-8 ->
-  (forall v, AdapterPacket.reply L w (env A) c l site xs F (rebind w childD) (invoke b xs (lc_mem l) u k) k v ->
+  (forall v, AdapterPacket.reply (extra:=extra) L w (env A) c l site xs F (rebind w childD) (invoke b xs (lc_mem l) u k) k v ->
     run B (cut (S p)) l (S p) v) -> run B false l p u.
 Proof.
   intros k s Eq Entry Check At Send Cut Member Target Honest Ret Lower Header Ask Page Range Low Next.
   subst B. pose proof G as (Built & _ & _ & _ & Laws & _ & _ & _ & _ & Load & _).
   pose proof Ask as (_ & _ & _ & Pin & _ & _ & _ & Call & _ & _ & _ & Bound & _).
-  destruct (FixedSend.adapter raw units V providers locate relocate i D site sig entry send Built Check (Load i site sig)
+  destruct (FixedSend.adapter (extra:=extra) raw units V providers locate relocate i D site sig entry send Built Check (Load i site sig)
     At Send start first library provide marks G Return Pop c l u b xs F thread childD Cut Ask (conj Bound (conj (proj1 Range) Page)))
     as (j & Owner & Remote).
-  refine (JointGetter.transfer (pointer:=JointFamilies.ptr arms) raw units V providers locate relocate i D start first Linked Services c BufferedOrigin.ordinary
+  refine (JointGetter.transfer (extra:=extra) (pointer:=JointFamilies.ptr arms) raw units V providers locate relocate i D start first Linked Services c BufferedOrigin.ordinary
     result cut rep A l p u _ _ _ _ Call _ Remote _).
   - exact (access l u obj dest Honest Lower Header Pin Range Low).
   - intros v [_ (o & t & Packet & Receipt)]. apply Next.
-    destruct (SendCut.live raw V providers i locate units relocate library provide marks start first D c BufferedOrigin.ordinary
+    destruct (SendCut.live (extra:=extra) raw V providers i locate units relocate library provide marks start first D c BufferedOrigin.ordinary
       l site xs G Entry Cut Target) as (_ & _ & Live).
-    destruct (LiveReturn.resume raw V providers i D c l site xs o t Live Receipt) as [Bank Keep].
+    destruct (LiveReturn.resume (extra:=extra) raw V providers i D c l site xs o t Live Receipt) as [Bank Keep].
     destruct Receipt as (Accepted & Paid & _).
     destruct Packet as (fr & fuel & ir & K & ro & arrays & _ & _ & _ & _ & _ & _ & _ & _ & _ & Rest & Parents & Words &
       Heap & Lock & Back & Limit & Slots & Held).
@@ -111,20 +113,20 @@ Proof.
     apply (FastRoom.pending c w _ _ Paid); [apply (proj1 (Laws i))|apply (proj2 (Laws i))]; eexists; split; eassumption.
 Qed.
 Lemma library_call library provide marks
-    (G : JointFamilies.Gates arms raw locate units relocate V providers library provide marks start first)
-    (Generic : JointFamilies.Generic raw locate units relocate V providers library marks start first Linked Services (JointFamilies.ptr arms))
+    (G : JointFamilies.Gates (extra:=extra) arms raw locate units relocate V providers library provide marks start first)
+    (Generic : JointFamilies.Generic (extra:=extra) raw locate units relocate V providers library marks start first Linked Services (JointFamilies.ptr arms))
     (B:file) x l u b xs F thread childD r obj key :
   let k := address_of (addr B) (S p) in let s := call_machine c in
-  A = B -> JointInvariant.entry raw locate units relocate V providers start first i D c BufferedOrigin.ordinary ->
-  SelectSignatures.grant raw locate units relocate V providers library marks i D c BufferedOrigin.ordinary x Joint.generic site ->
+  A = B -> JointInvariant.entry (extra:=extra) raw locate units relocate V providers start first i D c BufferedOrigin.ordinary ->
+  SelectSignatures.grant (extra:=extra) raw locate units relocate V providers library marks i D c BufferedOrigin.ordinary x Joint.generic site ->
   library i n = Some r -> external_at (addr B) (LibraryMixed.destination r) = Some key ->
-  CallerCut.cut raw V providers i D BufferedOrigin.ordinary c l site xs ->
+  CallerCut.cut (extra:=extra) raw V providers i D BufferedOrigin.ordinary c l site xs ->
   In (IFunc (lf_fn (lc_frame l))) (program A) -> L (env A) n = None ->
   (find_fn (env A) n = None /\ external_target (env A) n = true /\ is_free_name n = false) ->
   honest w (rt B) -> function_lower w n = Some obj -> generic_header w obj (LibraryMixed.destination r) ->
   BufferedOrigin.generic_ask w (program A) (addr B) (LibraryGeneric.only (env A) n r key) c BufferedOrigin.ordinary site b xs (lc_mem l) p u F thread childD ->
   8 <= stack u <= stack s -> limit s - stack_slack <= stack u-8 ->
-  (forall v, AdapterPacket.reply L w (env A) c l site xs F (rebind w childD) (invoke b xs (lc_mem l) u k) k v ->
+  (forall v, AdapterPacket.reply (extra:=extra) L w (env A) c l site xs F (rebind w childD) (invoke b xs (lc_mem l) u k) k v ->
     run B (cut (S p)) l (S p) v) -> run B false l p u.
 Proof.
   intros k s Eq Entry Grant Spec Ext Cut Member Miss Target Honest Lower Header Ask Range Low Next. subst B.
@@ -136,7 +138,7 @@ Proof.
     change (file_step (addr A) h p generic_line u = Some (Amd64File.Go j,v)) in Go. rewrite Go in Step.
     destruct Step as [(y & Eq & o & t & Delivery & Safe)|(why & Bad & _)]; [|discriminate]. injection Eq as -> ->.
     exists l. split; [apply rt_refl|]. apply Next.
-    destruct (AdapterPaid.receive raw locate units relocate V providers i D c library provide marks start first l site xs o t
+    destruct (AdapterPaid.receive (extra:=extra) raw locate units relocate V providers i D c library provide marks start first l site xs o t
       G Entry Cut Member Miss Target (proj1 Safe)) as (Accepted & Paid & Keep & Bank & Pending).
     destruct Delivery as (K & ro & arrays & _ & Rest & Parents & Bit & Words & Heap & Lock & Back & Limit & Slots & Held & _).
     exists o,t,K,ro,arrays. repeat (split; [assumption|]). exact Pending.
@@ -170,3 +172,4 @@ Proof.
     change (file_step a h g line x = helper_result rt g (getter_symbol (name_text n)) x) in Step.
     unfold line,ins0,helper_result in Step. rewrite Step,Call,Quiet. exists l. split; [apply rt_refl|now apply Next].
 Qed.
+End PrivateRoots.

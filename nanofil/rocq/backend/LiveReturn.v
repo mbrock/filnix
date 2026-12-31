@@ -8,6 +8,9 @@ From Backend Require Import SelectTerms SelectCrossEdge ImageViews Located Local
 From Backend Require Joint DirectManifest NextChoice SelectInv SelectReserved SelectProjection
   SelectImportRoots SelectLibraryLocals ImageExtended LocalLinked LinkedIR History.
 Import ListNotations.
+From Backend Require PrivateCalls PrivateHeap.
+Section PrivateRoots.
+Context {extra : list Values.ptr}.
 Section Image.
 Context {count:nat}.
 Variable raw : Fin.t count -> file.
@@ -21,25 +24,27 @@ Record suspended i D c l site xs : Prop := {
   bank : SelectInv.balance (active_world V i D) true c (lc_frame l) (lc_callers l) (lc_mem l);
   rows : SelectReserved.local_rows (active_world V i D) (lc_mem l) (waiting l);
   sources : ImageExtended.needs files L i -> input files (env (files i)) site xs (lc_mem l);
-  charged : forall b, SelectProjection.saved_row (SelectImportRoots.waiting_calls l site) b -> ImageExtended.needs files L i
+  charged : forall b, SelectProjection.saved_row (SelectImportRoots.waiting_calls l site) b -> ImageExtended.needs files L i;
+  private : PrivateHeap.registered extra (lc_mem l)
 }.
 Lemma resume i D c l site xs o t : suspended i D c l site xs ->
-  Joint.receipt raw V providers i D l site xs o t ->
+  Joint.receipt (extra:=extra) raw V providers i D l site xs o t ->
   SelectInv.balance (active_world V i D) true c (lc_frame l) (lc_callers l) t /\
   SelectLibraryLocals.scoped (SelectImportRoots.waiting_calls l site) (lc_mem l) t.
 Proof.
-  intros [B R S N] [_ [[_ Pay] More]]. split.
+  intros [B R S N _] [_ [[_ Pay] More]]. split.
   - exact (Pay c (waiting l) R B).
   - intros b n Saved. exact (proj1 (More (N b Saved)) b n Saved).
 Qed.
 Lemma pop i D c l site xs o t : targets files L -> suspended i D c l site xs ->
-  LinkedIR.accepted (LinkedIR.E_link L) (env (files i)) site xs (lc_mem l) o t ->
-  History.paid (active_world V i D) (lc_mem l) t -> Joint.receipt raw V providers i D l site xs o t.
+  LinkedIR.accepted (LinkedIR.E_link_roots extra L) (env (files i)) site xs (lc_mem l) o t ->
+  History.paid (active_world V i D) (lc_mem l) t -> Joint.receipt (extra:=extra) raw V providers i D l site xs o t.
 Proof.
-  intros T [_ _ S _] A P. split; [exact A|]. split; [exact P|]. intro N.
-  destruct (LocalLinked.linked files L T _ _ _ _ _ _ (proj1 A) (S N)) as (_ & _ & G & (_ & Aux & Words) & Rows & Result).
+  intros T [_ _ S _ Roots] A P. split; [exact A|]. split; [exact P|]. intro N.
+  destruct (PrivateCalls.linked files L extra T _ _ _ _ _ _ (conj Roots (proj1 A)) (S N)) as (_ & _ & G & (_ & Aux & Words) & Rows & Result).
   split; [exact (scoped _ _ Rows _)|]. split; [exact G|]. split; [exact Aux|].
   destruct Result as [(ys & Packet)|(ys & -> & _)]; [|destruct ys as [|x [|y zs]]; first [exact I|exact Words]].
   destruct (site_result site),o; first [contradiction|exact I|exact Words].
 Qed.
 End Image.
+End PrivateRoots.

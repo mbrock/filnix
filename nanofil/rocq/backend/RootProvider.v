@@ -169,9 +169,9 @@ From Backend Require PacketDriver NextChoice DirectManifest LinkedIR.
 Theorem cursor {count} (raw : Fin.t count -> file) locate units relocate V providers i D Linked services c test dst :
   let owner := DirectManifest.owner providers in let files := NextChoice.image raw owner V in
   let E := LinkedIR.E_link (NextChoice.links files owner) in let A := files i in
-  let mode := PacketDriver.mode raw locate units relocate V providers i D Linked services in
+  let mode := PacketDriver.mode (extra:=nil) raw locate units relocate V providers i D Linked services in
   selected E (active_world V i D) (program A) (rt A) (env A) c test dst (code A) (addr A) mode ->
-  PacketDriver.cursor raw locate units relocate V providers i D Linked services c dst (call_machine c).
+  PacketDriver.cursor (extra:=nil) raw locate units relocate V providers i D Linked services c dst (call_machine c).
 Proof.
   intros owner files E A mode Selection.
   destruct (handoff _ _ _ _ _ _ _ _ _ _ _ Selection) as (cut & rep & Again & Start).

@@ -11,6 +11,9 @@ From Backend Require DirectManifest ImageLibrary SelectOutsideForm
 Local Open Scope string_scope.
 Local Open Scope Z_scope.
 
+From Backend Require PrivateHeap.
+Section PrivateRoots.
+Context {extra : list Values.ptr}.
 Record spec := Spec {
   signature : Z; getter : Z; destination : Z;
   result : ret_type; params : list class
@@ -103,18 +106,20 @@ End Routes.
 (** A library may allocate and free objects. Its effect preserves the
     caller's reservations even when the region list changes. *)
 Lemma through w (L : LinkedIR.links) ge site xs initial m o t : L ge (site_name site) = None ->
-  ExitHistory.trace w (LinkedIR.E_link L) initial m -> E_safe ge site xs m o t ->
-  LinkedIR.accepted (LinkedIR.E_link L) ge site xs m o t /\ History.paid w m t /\
-  ExitHistory.trace w (LinkedIR.E_link L) initial t /\ Ledger.account w initial t.
+  ExitHistory.trace w (LinkedIR.E_link_roots extra L) initial m -> (E_roots extra) ge site xs m o t ->
+  LinkedIR.accepted (LinkedIR.E_link_roots extra L) ge site xs m o t /\ History.paid w m t /\
+  ExitHistory.trace w (LinkedIR.E_link_roots extra L) initial t /\ Ledger.account w initial t.
 Proof.
   intros Miss Before Safe.
-  assert (Accept : LinkedIR.accepted (LinkedIR.E_link L) ge site xs m o t).
-  { split; [exists O; exact (conj Miss Safe)|exact (LinkedIR.E_safe_boundary _ _ _ _ _ _ Safe)]. }
+  pose proof (PrivateHeap.effect_arguments _ _ _ _ _ _ _ Safe) as Small.
+  assert (Accept : LinkedIR.accepted (LinkedIR.E_link_roots extra L) ge site xs m o t).
+  { split; [exists O; exact (conj Miss Safe)|exact (LinkedIR.E_safe_boundary _ _ _ _ _ _ Small)]. }
   assert (Paid : History.paid w m t).
-  { split; [exact (proj2 (LinkedIR.library_rows _ _ _ _ _ _ Safe))|].
+  { split; [exact (proj2 (LinkedIR.library_rows _ _ _ _ _ _ Small))|].
     intros c ls _ Spare High Stable lo n Start N Room.
-    exact (SelectBank.library_reserved _ _ _ _ _ _ _ _ _ _ Safe (Z.le_trans _ _ _ High Start)
+    exact (SelectBank.library_reserved _ _ _ _ _ _ _ _ _ _ Small (Z.le_trans _ _ _ High Start)
       (Spare High Stable lo n Start N Room)). }
   pose proof (ExitHistory.returned _ _ _ _ _ _ _ _ _ Before Accept Paid) as After.
   exact (conj Accept (conj Paid (conj After (ExitHistory.account _ _ _ _ After)))).
 Qed.
+End PrivateRoots.

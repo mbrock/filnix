@@ -24,6 +24,8 @@ From Backend Require Joint JointInvariant JointFamilies NextChoice ImageViews Di
 From Backend Require FastStatic FastOffer FastRoom LiveReturn SendCut PacketChoice FileCuts ImageRoutes.
 From Backend Require SplitReturn SplitDelivery.
 Local Open Scope string_scope.
+Section PrivateRoots.
+Context {extra : list Values.ptr}.
 Section Image.
 Context {count : nat}.
 Context {arms : JointFamilies.tests count}.
@@ -53,17 +55,17 @@ Variable root : id.
 Variable first : function_call.
 Variable Linker : image_linked files locate units relocate.
 Variable Services : direct_services files locate V.
-Let E := LinkedIR.E_link L.
-Hypothesis Gates : JointFamilies.Gates arms raw locate units relocate V providers library provide marks root first.
-Hypothesis DReturn : JointFamilies.DReturn raw locate units relocate V providers root first.
-Hypothesis Pop : JointFamilies.Pop raw V providers.
-Hypothesis Entry : JointInvariant.entry raw locate units relocate V providers root first i D c BufferedOrigin.ordinary.
+Let E := LinkedIR.E_link_roots extra L.
+Hypothesis Gates : JointFamilies.Gates (extra:=extra) arms raw locate units relocate V providers library provide marks root first.
+Hypothesis DReturn : JointFamilies.DReturn (extra:=extra) raw locate units relocate V providers root first.
+Hypothesis Pop : JointFamilies.Pop (extra:=extra) raw V providers.
+Hypothesis Entry : JointInvariant.entry (extra:=extra) raw locate units relocate V providers root first i D c BufferedOrigin.ordinary.
 Context {result : FileCall.exit_contract} (Local : local_exit result).
 Variable os : list (list (list line)).
 Variable a : addresses (rt A) (output_lines os).
 Variable mode : routing a.
 Hypothesis Listing : A = File md (output_lines os) (rt A) a ge (table A).
-Hypothesis Policy : policy_of mode = policy_of (JointInvariant.mode (JointFamilies.ptr arms) raw locate units relocate V providers root first Linker Services i D BufferedOrigin.ordinary).
+Hypothesis Policy : policy_of mode = policy_of (JointInvariant.mode (extra:=extra) (JointFamilies.ptr arms) raw locate units relocate V providers root first Linker Services i D BufferedOrigin.ordinary).
 Lemma cross x sig j pair base l site pl rc s u start v p xs zs dest initial :
   let f := lf_fn (lc_frame l) in let args := site_args site in let n := site_name site in
   let symbol := SelectOutsideForm.target n sig in let pc := S p in
@@ -73,7 +75,7 @@ Lemma cross x sig j pair base l site pl rc s u start v p xs zs dest initial :
   ImageRedirect.request x = Some (n,sig,site_result site,args) -> PacketChoice.route raw locate units relocate V providers library i x = true ->
   provider n = Some j -> fast_object (ImageViews.shared_world V) n = Some pair ->
   outside_name md n -> Abi.call_signature (site_result site) args = Some sig ->
-  CallerCut.cut raw V providers i D BufferedOrigin.ordinary c l site xs ->
+  CallerCut.cut (extra:=extra) raw V providers i D BufferedOrigin.ordinary c l site xs ->
   PacketRoot.adapter c = true -> RootCut.current w md os a ge true (RootKind.support w md os a mode) [] c base initial start u ->
   open_reached E md ge c l -> Ledger.account w (call_memory c) (lc_mem l) ->
   open_reached LinkedIR.E_boundary md ge c l -> open_replay LinkedIR.E_boundary md ge c l ->
@@ -111,13 +113,13 @@ Proof.
   { unfold BufferedOrigin.direct_ask. cbn zeta. split; [exact Row|]. split; [exact Outside|]. split; [exact Named|].
     split; [exact Ret|]. split; [exact Params|]. split; [exists sig; auto|]. rewrite Listing.
     exact (conj Line (conj Bound (conj Zero (conj Cont (conj Wire (conj Floor (conj Valid (conj Enter (conj Source Reg))))))))). }
-  pose proof (FastOffer.offer raw locate units relocate V providers library provide marks root first Gates DReturn Pop i D c _ other point l site b xs p v F thread childD symbol Caller Ask Target Found Route Link Push) as Offer.
+  pose proof (FastOffer.offer (extra:=extra) raw locate units relocate V providers library provide marks root first Gates DReturn Pop i D c _ other point l site b xs p v F thread childD symbol Caller Ask Target Found Route Link Push) as Offer.
   pose proof (ImageRoutes.redirect files locate units relocate i Linker (ins0 "call" [sym symbol]) v symbol other point eq_refl Route) as Foreign.
-  destruct (SendCut.live raw V providers i locate units relocate library provide marks root first D c _ l site xs Gates Entry Caller Target)
+  destruct (SendCut.live (extra:=extra) raw V providers i locate units relocate library provide marks root first D c _ l site xs Gates Entry Caller Target)
     as (_ & _ & Susp).
   rewrite Open. apply as_tree. rewrite Policy.
   eapply SelectRun.transfer with (accept:=fun t => SelectCrossProtect.slots_at (BufferedOrigin.lender c) t /\ exists o z,
-    delivered_open_with E F (rebind w childD) (env (files other)) inner k t o z /\ Joint.receipt raw V providers i D l site xs o z); [exact Line| | | |].
+    delivered_open_with E F (rebind w childD) (env (files other)) inner k t o z /\ Joint.receipt (extra:=extra) raw V providers i D l site xs o z); [exact Line| | | |].
   - destruct (label_pc (output_lines os) symbol) as [destpc|] eqn:FoundPC; [|contradiction].
     change (local_call (output_lines os) (Ins "call" None [sym symbol]) = Some destpc) in FoundPC.
     exists (Direct destpc). split; [unfold file_decode; now rewrite FoundPC|].
@@ -131,7 +133,7 @@ Proof.
     + split; [left; left; now exists symbol|]. split; [intros|intros [Bad|Bad]]; discriminate.
     + fold provider files A in Offer. rewrite Listing in Offer. exact Offer.
   - intros y (_ & o & t & Delivery & Receipt) _.
-    destruct (LiveReturn.resume raw V providers i D c l site xs o t Susp Receipt) as [Bank Scope].
+    destruct (LiveReturn.resume (extra:=extra) raw V providers i D c l site xs o t Susp Receipt) as [Bank Scope].
     destruct Receipt as (Accepted & Paid & _).
     assert (Pending : local_objects f <> [] -> SelectLocalPrefix.declarations (site_rest site) <> [] -> forall low z,
       fst (local_space w) <= low -> SelectLocalSpace.room (low,snd (local_space w)) (lc_mem l) z ->
@@ -149,3 +151,4 @@ Proof.
     + auto.
 Qed.
 End Image.
+End PrivateRoots.

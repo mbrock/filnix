@@ -99,17 +99,17 @@ Hypothesis StartWith : forall i D c p, scope i = true -> admitted (W i D) i c ->
     safe for every other explanation of the same push. *)
 Hypothesis ChooseFast : forall log i p u j q v, crossing log i p u j q v ->
   other i p fast_line -> nth_error (code (files i)) p = Some fast_line ->
-  Spine.covers files locate units relocate V L start first cursor log i p u ->
-  Spine.suspend files locate units relocate V L start first first cursor actual log i p u j q.
+  Spine.covers (extra:=nil) files locate units relocate V L start first cursor log i p u ->
+  Spine.suspend (extra:=nil) files locate units relocate V L start first first cursor actual log i p u j q.
 Hypothesis Fast : forall log i p u j q v rest D origin how, crossing log i p u j q v ->
   explains_extended files locate units relocate V L start first log rest i i D origin how ->
-  cursor rest i i D origin how p u -> Push.fast files locate relocate V L first cursor i p u j q v rest D origin how.
+  cursor rest i i D origin how p u -> Push.fast (extra:=nil) files locate relocate V L first cursor i p u j q v rest D origin how.
 
 Lemma swap c m v p n r : agrees c -> PacketRoot.image_owned c m v p n r -> BufferEntry.owned c m v p n r.
 Proof. unfold agrees,BufferEntry.owned,PacketRoot.image_owned. intros ->. exact (fun H => H). Qed.
 
 Lemma audit rest i caller D c how p u : cursor rest i caller D c how p u -> StackWindow.full first u ->
-  Spine.observe files locate relocate L first first actual rest i caller D c how p u.
+  Spine.observe (extra:=nil) files locate relocate L first first actual rest i caller D c how p u.
 Proof.
   intros [(-> & Global & -> & Scope & Start & Anchor & Space & Bound & Within & Called & Ready & End & Cursor)|
     (-> & Global & Ne & Agree & Visit)] Full.
@@ -193,35 +193,35 @@ Proof.
   - right; left. now exists n.
 Qed.
 Lemma thunk log i p u j q v rest D origin how : crossing log i p u j q v -> cursor rest i i D origin how p u ->
-  Push.thunk files V L first cursor i p u j q v rest D origin how.
+  Push.thunk (extra:=nil) files V L first cursor i p u j q v rest D origin how.
 Proof.
   intros Move Here. destruct (parent _ _ _ _ _ _ _ _ _ _ _ Move Here) as (_ & _ & op & suf & args & At & Form).
   intros site b xs m F thread d C Ask. exfalso. destruct Ask as [(_ & Line & (out & Jump) & _) _].
   rewrite At in Line. destruct Form as [(name & Eq)|[(n & Eq)|(Eq & No)]];[rewrite Eq in Line;discriminate|rewrite Eq in Line;discriminate|exact (No out Jump)].
 Qed.
 Lemma generic log i p u j q v rest D origin how : crossing log i p u j q v -> cursor rest i i D origin how p u ->
-  Push.generic files locate V L first cursor i p u j q v rest D origin how.
+  Push.generic (extra:=nil) files locate V L first cursor i p u j q v rest D origin how.
 Proof.
   intros Move Here. destruct (parent _ _ _ _ _ _ _ _ _ _ _ Move Here) as (_ & _ & op & suf & args & At & Form).
   intros site b xs m F thread d r C Ask. exfalso. destruct Ask as (_ & _ & _ & _ & _ & _ & _ & Line & _).
   rewrite At in Line. destruct Form as [(name & Eq)|[(n & Eq)|(Eq & No)]]; rewrite Eq in Line; discriminate.
 Qed.
 Lemma missed log i p u j q v rest D origin how : crossing log i p u j q v -> cursor rest i i D origin how p u ->
-  Push.missed files locate relocate V L first cursor i p u j q v rest D origin how.
+  Push.missed (extra:=nil) files locate relocate V L first cursor i p u j q v rest D origin how.
 Proof.
   intros Move Here. destruct (parent _ _ _ _ _ _ _ _ _ _ _ Move Here) as (_ & _ & op & suf & args & At & Form).
   intros d c bound receive (raw & s & cfg & F & ys & words & fr & [Line _] & _). exfalso.
   rewrite At in Line. destruct Form as [(name & Eq)|[(n & Eq)|(Eq & No)]]; rewrite Eq in Line; discriminate.
 Qed.
 Lemma refused log i p u j q v rest D origin how : crossing log i p u j q v -> cursor rest i i D origin how p u ->
-  Push.refused files locate relocate V L cursor i p u j q v rest D origin how.
+  Push.refused (extra:=nil) files locate relocate V L cursor i p u j q v rest D origin how.
 Proof.
   intros Move Here. destruct (parent _ _ _ _ _ _ _ _ _ _ _ Move Here) as (_ & _ & op & suf & args & At & Form).
   intros receive (d & raw & s & cfg & F & [Line _] & _). exfalso.
   rewrite At in Line. destruct Form as [(name & Eq)|[(n & Eq)|(Eq & No)]]; rewrite Eq in Line; discriminate.
 Qed.
 Lemma buffered log i p u j q v rest D origin how : crossing log i p u j q v -> cursor rest i i D origin how p u ->
-  Push.buffered files locate units V L first cursor i p u j q v rest D origin how.
+  Push.buffered (extra:=nil) files locate units V L first cursor i p u j q v rest D origin how.
 Proof.
   intros Move Here. destruct (parent _ _ _ _ _ _ _ _ _ _ _ Move Here) as (_ & Ready & _).
   intros d c receive Out. exfalso.
@@ -267,8 +267,8 @@ Qed.
 (** The caller resumes with the result of the child it selected. A
     getter supplies its answer directly, without an IR function return. *)
 Lemma choose log i p u j q v : crossing log i p u j q v ->
-  Spine.covers files locate units relocate V L start first cursor log i p u ->
-  Spine.suspend files locate units relocate V L start first first cursor actual log i p u j q.
+  Spine.covers (extra:=nil) files locate units relocate V L start first cursor log i p u ->
+  Spine.suspend (extra:=nil) files locate units relocate V L start first first cursor actual log i p u j q.
 Proof.
   intros Move Cover. pose proof Move as (Run & Full & Next & op & suf & args & h & At & Step).
   intros rest caller D c how Parent.
@@ -304,8 +304,8 @@ Qed.
 Theorem by_request (AtCall : DirectCursor.dynamic files locate units relocate V L start first sites) :
   safe_extended files locate units relocate V L start first.
 Proof.
-  apply (Spine.safe files locate units relocate V L start first first cursor actual HelpersKeepStack (StackWindow.initial _ _ _ Fixed) begin audit at_label local).
-  apply (Push.push files locate units relocate V L start first first cursor actual).
+  apply (Spine.safe (extra:=nil) files locate units relocate V L start first first cursor actual HelpersKeepStack (StackWindow.initial _ _ _ Fixed) begin audit at_label local).
+  apply (Push.push (extra:=nil) files locate units relocate V L start first first cursor actual).
   - exact choose.
   - intros log i p u j q v rest D origin how Move Parent Here.
     split; [exact (DirectCursor.override files locate units relocate V L start first scope sites request Closed other Cases (fun i p l E => proj1 (OtherForm i p l E)) Good Envs Place Linked Table

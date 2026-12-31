@@ -9,6 +9,8 @@ From Backend Require BufferedOrigin DirectManifest NextChoice BufferEntry JointI
 Import ListNotations.
 Local Open Scope string_scope.
 
+Section PrivateRoots.
+Context {extra : list Values.ptr}.
 Section State.
 Context {count:nat}.
 Local Abbreviation id := (Fin.t count).
@@ -45,7 +47,7 @@ Definition runs (state:nat -> machine -> Prop) := forall r t, state r t ->
     the caller's own IR execution. *)
 Lemma package rest q v state : i <> j -> validated (program (files i)) ->
   BufferedOrigin.source (active_world V i D) (program (files i)) c how -> runs state -> state q v ->
-  JointInvariant.visit raw locate relocate V providers first ((Suspend i (S p) D c receive,how)::rest) j i D c how q v.
+  JointInvariant.visit (extra:=extra) raw locate relocate V providers first ((Suspend i (S p) D c receive,how)::rest) j i D c how q v.
 Proof.
   intros Apart Valid Src Run Start. destruct (JointAudit.frame _ _ _ _ Valid Src) as (_ & fr & Frame).
   exists state. split; [exact Start|]. intros r t Here.
@@ -67,3 +69,4 @@ Proof.
       * inversion Back; subst. exact I.
 Qed.
 End State.
+End PrivateRoots.

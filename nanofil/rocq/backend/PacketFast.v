@@ -32,8 +32,8 @@ Variable invariant : list (@suspended count * BufferedOrigin.binding) -> id -> i
     start with the converted arguments. This lemma supplies no such proof. *)
 Lemma no_fast start first log p u j q v rest how :
   Push.crossing files locate relocate start first (BufferedOrigin.lender first) log i p u j q v ->
-  PacketDriver.cursor raw locate units relocate V providers i D Linked services origin p u ->
-  Push.fast files locate relocate V L first invariant i p u j q v rest D origin how.
+  PacketDriver.cursor (extra:=nil) raw locate units relocate V providers i D Linked services origin p u ->
+  Push.fast (extra:=nil) files locate relocate V L first invariant i p u j q v rest D origin how.
 Proof.
   intros (_ & _ & _ & op & suf & args & h & At & Step) Cursor d c receive Fast Facts.
   destruct (PacketDriver.choose raw locate units relocate V providers i D Linked services origin

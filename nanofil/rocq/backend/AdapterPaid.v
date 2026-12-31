@@ -10,6 +10,9 @@ From Backend Require NextChoice DirectManifest JointFamilies JointInvariant Buff
 From Backend Require FastRoom.
 Import ListNotations.
 Local Open Scope Z_scope.
+From Backend Require PrivateHeap.
+Section PrivateRoots.
+Context {extra : list Values.ptr}.
 Section Receipt.
 Context {count:nat}.
 Context {arms : JointFamilies.tests count}.
@@ -30,13 +33,13 @@ Let A := files i.
 Let w := active_world V i D.
 Lemma receive library provide marks start first l site xs o t :
   let n := site_name site in let f := lf_fn (lc_frame l) in
-  JointFamilies.Gates arms raw locate units relocate V providers library provide marks start first ->
-  JointInvariant.entry raw locate units relocate V providers start first i D c BufferedOrigin.ordinary ->
-  CallerCut.cut raw V providers i D BufferedOrigin.ordinary c l site xs ->
+  JointFamilies.Gates (extra:=extra) arms raw locate units relocate V providers library provide marks start first ->
+  JointInvariant.entry (extra:=extra) raw locate units relocate V providers start first i D c BufferedOrigin.ordinary ->
+  CallerCut.cut (extra:=extra) raw V providers i D BufferedOrigin.ordinary c l site xs ->
   In (IFunc f) (program A) -> L (env A) n = None ->
   (find_fn (env A) n = None /\ external_target (env A) n = true /\ is_free_name n = false) ->
-  OpenIR.E_safe (env A) site xs (lc_mem l) o t ->
-  LinkedIR.accepted (LinkedIR.E_link L) (env A) site xs (lc_mem l) o t /\ History.paid w (lc_mem l) t /\
+  (OpenIR.E_roots extra) (env A) site xs (lc_mem l) o t ->
+  LinkedIR.accepted (LinkedIR.E_link_roots extra L) (env A) site xs (lc_mem l) o t /\ History.paid w (lc_mem l) t /\
   SelectLibraryLocals.scoped (SelectImportRoots.waiting_calls l site) (lc_mem l) t /\
   SelectInv.balance w true c (lc_frame l) (lc_callers l) t /\
   (local_objects f <> [] -> SelectLocalPrefix.declarations (site_rest site) <> [] -> forall low z,
@@ -45,17 +48,19 @@ Lemma receive library provide marks start first l site xs o t :
 Proof.
   intros n f G Entry Cut Member Miss Target Safe.
   pose proof G as (_ & _ & _ & Targets & Laws & _).
-  destruct (SendCut.live raw V providers i locate units relocate library provide marks start first D c BufferedOrigin.ordinary
+  destruct (SendCut.live (extra:=extra) raw V providers i locate units relocate library provide marks start first D c BufferedOrigin.ordinary
     l site xs G Entry Cut Target) as (_ & _ & Live).
-  assert (Accepted : LinkedIR.accepted (LinkedIR.E_link L) (env A) site xs (lc_mem l) o t).
-  { split; [exists O; exact (conj Miss Safe)|exact (proj2 (LinkedIR.accept_library _ _ _ _ _ _ Safe))]. }
+  pose proof (PrivateHeap.effect_arguments _ _ _ _ _ _ _ Safe) as Small.
+  assert (Accepted : LinkedIR.accepted (LinkedIR.E_link_roots extra L) (env A) site xs (lc_mem l) o t).
+  { split; [exists O; exact (conj Miss Safe)|exact (proj2 (LinkedIR.accept_library _ _ _ _ _ _ Small))]. }
   assert (Paid : History.paid w (lc_mem l) t).
-  { split; [exact (proj2 (LinkedIR.library_rows _ _ _ _ _ _ Safe))|].
+  { split; [exact (proj2 (LinkedIR.library_rows _ _ _ _ _ _ Small))|].
     intros origin ls _ Spare High Stable lo z Start N Room.
-    exact (SelectBank.library_reserved _ _ _ _ _ _ _ _ _ _ Safe (Z.le_trans _ _ _ High Start) (Spare High Stable lo z Start N Room)). }
-  pose proof (LiveReturn.pop raw V providers i D c l site xs o t Targets Live Accepted Paid) as Receipt.
-  destruct (LiveReturn.resume raw V providers i D c l site xs o t Live Receipt) as [Bank Keep].
+    exact (SelectBank.library_reserved _ _ _ _ _ _ _ _ _ _ Small (Z.le_trans _ _ _ High Start) (Spare High Stable lo z Start N Room)). }
+  pose proof (LiveReturn.pop (extra:=extra) raw V providers i D c l site xs o t Targets Live Accepted Paid) as Receipt.
+  destruct (LiveReturn.resume (extra:=extra) raw V providers i D c l site xs o t Live Receipt) as [Bank Keep].
   repeat (split; [assumption|]). intros Has _.
   apply (FastRoom.pending c w _ _ Paid); [apply (proj1 (Laws i))|apply (proj2 (Laws i))]; eexists; split; eassumption.
 Qed.
 End Receipt.
+End PrivateRoots.

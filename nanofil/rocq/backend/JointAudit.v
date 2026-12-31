@@ -14,6 +14,8 @@ Import ListNotations.
 (** A converted packet supplies its own frame. For an ordinary call,
     the arguments cover every named parameter and validation gives
     the function an entry block. *)
+Section PrivateRoots.
+Context {extra : list Values.ptr}.
 Lemma frame w md c how : validated md -> BufferedOrigin.source w md c how ->
   In (IFunc (call_function c)) md /\ exists fr,
     BufferedOrigin.entry_frame how (call_function c) (call_arguments c) = Some fr.
@@ -56,10 +58,10 @@ Variable Services : direct_services files locate V.
     memory operands. The original words in a variadic [[snapshot]]
     can differ from the arguments bound to named parameters. *)
 Lemma access i c how p u l : let A := files i in built A -> In (IFunc (call_function c)) (program A) ->
-  JointPolicy.path raw V providers i how (JointInvariant.initial raw V providers i c) l ->
+  JointPolicy.path (private:=extra) raw V providers i how (JointInvariant.initial raw V providers i c) l ->
   (forall op suf args, nth_error (code A) p = Some (Ins op suf args) ->
     permitted BufferEntry.owned (addr A) (layout_of (program A)) c l u (Ins op suf args)) ->
-  recognised (code A) p /\ exists ir, BufferedOrigin.reaches_from how (LinkedIR.E_link L) (env A) c ir /\
+  recognised (code A) p /\ exists ir, BufferedOrigin.reaches_from how (LinkedIR.E_link_roots extra L) (env A) c ir /\
     forall a, amd64_attempts (addr A) p u a -> owns BufferEntry.owned (rt A) (code A) c ir u a \/ capability_permits ir a.
 Proof.
   intros A (Valid & [Plain Reads] & _ & Env) Member (s & (fr & st & fuel & _ & Frame & Load & ->) & Path) Permit.
@@ -67,7 +69,7 @@ Proof.
   pose (args := match how with BufferedOrigin.ordinary => (call_arguments c,call_arguments c)
     | BufferedOrigin.packet ys xs => (ys,xs) end).
   assert (F : packet_frame (call_function c) args = Some fr) by (destruct how; exact Frame).
-  destruct (PacketRun.packet_run (LinkedIR.E_link L) _ Valid Plain Reads (env A) _ _ _ _ _ _
+  destruct (PacketRun.packet_run (LinkedIR.E_link_roots extra L) _ Valid Plain Reads (env A) _ _ _ _ _ _
     (proj1 (environment_base _ _ _ Env)) Member F Load l Path) as (ir & Run & Inv & Cut).
   assert (Match : LocatedAllocation.matches (layout_of (program A)) ir l).
   { pose proof (proj1 (environment_base _ _ _ Env)) as Eq.
@@ -94,20 +96,20 @@ Qed.
 (** An instruction that returns must satisfy the continuation saved
     when the caller suspended. Only the first call can leave the image. *)
 Theorem audit : (forall i, built (files i)) ->
-  JointFamilies.Audit raw locate units relocate V providers start first Linked Services pointer.
+  JointFamilies.Audit (extra:=extra) raw locate units relocate V providers start first Linked Services pointer.
 Proof.
   intros Good rest i caller D c how p u [(-> & _ & (_ & _ & Source & _) & Finish & Current)|
     (_ & state & Now & Visit)] Full.
   2: exact (proj1 (Visit p u Now) Full).
   destruct (frame _ _ _ _ (proj1 (Good i)) (proj1 Source)) as [Member Frame].
-  pose (policy := JointInvariant.policy pointer raw locate units relocate V providers start first i D).
-  pose (result := fun _ : BufferedOrigin.binding => PacketDriver.result raw V providers i D c).
+  pose (policy := JointInvariant.policy (extra:=extra) pointer raw locate units relocate V providers start first i D).
+  pose (result := fun _ : BufferedOrigin.binding => PacketDriver.result (extra:=extra) raw V providers i D c).
   pose (init := JointInvariant.initial raw V providers i c).
-  destruct (JointPolicy.audit raw locate units relocate V providers i D how policy Linked (Services i) c
+  destruct (JointPolicy.audit (private:=extra) raw locate units relocate V providers i D how policy Linked (Services i) c
     (fun _ => BufferEntry.owned) result init (fun r t l => access i c how r t l (Good i) Member)
     p u (Good i) Member Frame Current) as (Rec & Prog & Access).
-  pose proof (JointPolicy.exiting raw locate units relocate V providers i D how policy Linked (Services i) c
-    (fun _ => BufferEntry.owned) result init (PacketDriver.returning raw V providers i D c) p u) as Exit.
+  pose proof (JointPolicy.exiting (private:=extra) raw locate units relocate V providers i D how policy Linked (Services i) c
+    (fun _ => BufferEntry.owned) result init (PacketDriver.returning (extra:=extra) raw V providers i D c) p u) as Exit.
   split; [exact Rec|]. split; [exact Prog|]. split.
   - intros op suf args h x v At Step.
     destruct (Exit op suf args h _ v Current At Step) as (-> & Gone & Report).
@@ -117,3 +119,4 @@ Proof.
     specialize (Finish v Report). rewrite Hit in Finish. exact (Finish Space).
 Qed.
 End Image.
+End PrivateRoots.

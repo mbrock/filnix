@@ -371,7 +371,7 @@ AMD64 = Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Asm Amd64Xmm Amd64Tota
   VariadicDiagnostic SelectCursorForm SelectCursorMoves SelectCursorRead \
   SelectCursorResult SelectCursorSite SelectCursorStep SelectSnapshot SelectCursorHeap SelectCursorCall \
   SelectCursorShadow SelectCursorPayload SelectCursorPointer SelectCursorScalar SelectConsume SelectLongExample \
-  InitialCaps InitialStep LocalEffect Marked Flavours SelectReads Certified CertifiedShared \
+  InitialCaps InitialStep PrivateHeap LocalEffect Marked Flavours SelectReads Certified CertifiedShared \
   ImageBuild ImagePrivate PrivateControl Ownership Placement GetterReturn Resolution ReplayControl PlacementControl ResolutionControl \
   History Ledger ExitHistory ThroughExit Lift ReturnCut Dispatch SameFileVariadicRow \
   ImageGlobals DirectInventory DirectEntry StackWindow StackObstruction LocalObstruction \
@@ -401,7 +401,7 @@ AMD64 = Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Asm Amd64Xmm Amd64Tota
   End HighCache \
   Hit HitMachine HitPush HitFrame HitReturn HitEntry HitCursor HitHandler HitControl \
   LocalNested LocalPush LocalPath LocalEnd LocalPop LocalWrite LocalBind LocalContinue LocalJump LocalEnter \
-  LocalCore LocalLinked LocalCounter LocalSite LocalRoot LocalOffer \
+  LocalCore LocalLinked PrivateCalls LocalCounter LocalSite LocalRoot LocalOffer \
   LData LMachine LIR LPath LBank LRun LReady LPilot LGraph LReject LPremises LStacked LReuse \
   Joint JointFiles JointWorld JointSpace JointEntry JointBase JointHeap JointLinks JointPublish \
   JointCopy JointPromote JointReturns JointHonest JointPacket JointDeliver JointServices JointCore \
@@ -459,7 +459,7 @@ AMD64 = Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Asm Amd64Xmm Amd64Tota
   RootFunction RootData RootReceive RootCross AdapterGetter AdapterComplete \
   LinkedSafety LinkedEquivalence LinkedStack LinkedControl \
   PairFiles PairLinks PairEntry PairDeliver PairRuntime PairControl PairReplay \
-  EchoScalar Provider EchoFiles EchoLinks EchoEntry EchoRuntime EchoDeliver EchoControl EchoReplay ReplyControl \
+  EchoScalar Provider EchoFiles EchoLinks EchoEntry EchoRuntime EchoDeliver EchoControl EchoReplay ReplyControl ErrnoExample \
   ValueFiles ValueLinks ValueEntry ValueRuntime ValueDeliver ValueControl ValueReplay \
   LiveFiles LiveLinks LiveEntry LiveSlot LiveEffects LiveFrames LiveRuntime LiveDeliver LiveControl LiveReplay \
   Inventory LocalExclude \

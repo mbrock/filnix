@@ -17,6 +17,8 @@ Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope Z_scope.
 
+Section PrivateRoots.
+Context {extra : list Values.ptr}.
 Definition classes_dec (a b : class) : {a=b}+{a<>b}.
 Proof. decide equality. Defined.
 Definition same_result (a b : ret_type) : {a=b}+{a<>b}.
@@ -176,7 +178,7 @@ Definition loader site sig := check site sig = true -> forall j base f q,
 Variable D : footprint.
 Variable origin : function_call.
 Let src := active_world V i D.
-Let E := LinkedIR.E_link links.
+Let E := LinkedIR.E_link_roots extra links.
 Definition branch p u accept := exists site sig j b xs m F thread childD q r,
   let B := files j in let k := address_of (addr A) (S p) in let c := invoke b xs m u k in
   check site sig = true /\
@@ -188,3 +190,4 @@ Definition branch p u accept := exists site sig j b xs m F thread childD q r,
   accept = (fun v => SelectCrossProtect.slots_at (BufferedOrigin.lender origin) v /\ exists o t,
     PacketRoot.result E (active_world V j childD) (env B) c (Returned k) v o t /\ Ledger.account src m t).
 End Route.
+End PrivateRoots.

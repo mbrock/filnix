@@ -9,6 +9,8 @@ From Backend Require OpenIR LocatedSharedCaps.
 Import ListNotations.
 
 From Backend Require Import SelectScope.
+Section PrivateRoots.
+Context {extra : list Values.ptr}.
 Definition flat md (s : func -> bool) :=
   forallb (fun it => match it with
     | IFunc f => negb (s f) || forallb (fun b => forallb (stays md (fun _ => false)) (b_insts b)) (fn_blocks f)
@@ -119,10 +121,10 @@ Variable w : SelectRuntime.world.
 Variable md : Syntax.module.
 Variable os : list (list (list line)).
 Context {rt : linkage} (a : addresses rt (output_lines os)) (ge : genv) (mode : routing a).
-Let E := LinkedIR.E_link L.
-Let result := ReturnCut.result L w ge.
+Let E := LinkedIR.E_link_roots extra L.
+Let result := ReturnCut.result (extra:=extra) L w ge.
 Let state := inv_by w md os a ge true mode.
-Let tracked := tracking E md ge (fun _ => True) (Lift.recorded w L state).
+Let tracked := tracking E md ge (fun _ => True) (Lift.recorded (extra:=extra) w L state).
 
 (** Several IR instructions can share a machine address. We follow
     the copies that emit no code until we find the instruction that
@@ -167,7 +169,7 @@ Theorem seeded s enabled : validated md -> plain_module md -> no_dropped_reads m
     FileCall.owned result md os a mode (services mode w md) ge tracked.
 Proof.
   intros V P K B U H T S Env.
-  destruct (Dispatch.seeded L w md os a ge mode true V P K B U H T s enabled S Env) as [Seed Run].
+  destruct (Dispatch.seeded (extra:=extra) L w md os a ge mode true V P K B U H T s enabled S Env) as [Seed Run].
   constructor.
   - intros c pc R O At. destruct (Seed c pc R O At) as (fr & st & fuel & F & N & Load & Cut & Site & Inv).
     exists fr,st,fuel. split; [exact F|]. split; [exact N|]. split; [exact Load|]. split; [exact Cut|].
@@ -179,3 +181,4 @@ Proof.
       (Run x c l pc u Ok Site Cut Reach Inv) I Actual).
 Qed.
 End Check.
+End PrivateRoots.

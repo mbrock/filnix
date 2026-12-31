@@ -128,7 +128,7 @@ Theorem actual :
 Proof.
   intro E. assert (Push : E arrive stack0 j j saved_bytes child BufferedOrigin.ordinary).
   { eapply fast_call; [apply start_at|exact instance|].
-    rewrite (flat_specialization files V link first no_locals). split.
+    cbn [child_account]. rewrite (flat_specialization files V link first no_locals). split.
     - apply room_of_requirements with (D:=saved_bytes). apply flat_locals; [reflexivity|].
       intros g [Eq|[]]. injection Eq as <-. reflexivity.
     - intros z n g flag w0 _ _ Row. discriminate. }

@@ -11,6 +11,8 @@ From Backend Require BufferedOrigin BufferedEvent PacketRoot JointFamilies Direc
   MarkCall MarkRoute Ownership LibraryOffer.
 From Backend Require Import SelectFamilies Amd64Compiled.
 From Backend Require JointReceipt PacketStatic.
+Section PrivateRoots.
+Context {extra : list Values.ptr}.
 Section Image.
 Context {count:nat}.
 Context {arms : JointFamilies.tests count}.
@@ -65,7 +67,7 @@ Qed.
 (** The physical argument cells agree with the provider's fixed
     prefix. The caller can therefore accept the adapter's result
     without converting any of those arguments. *)
-Theorem packet : JointFamilies.PReturn raw locate units relocate V providers start first.
+Theorem packet : JointFamilies.PReturn (extra:=extra) raw locate units relocate V providers start first.
 Proof.
   intros i D c how j q p u site b xs m F thread d r v k child Envs Scan
     (_ & _ & _ & _ & _ & _ & _ & Space & Within & _) _ _ _ (Link & _ & Found & Label & _) Ask (o & last & Done) Full.
@@ -91,9 +93,10 @@ Proof.
   unfold buffer_args in Len. rewrite length_map in Len.
   pose proof (LinkedExact.converted _ _ _ _ _ Len (LinkedExact.equal_result _ _ _ Ret Code)
     (LinkedPacket.wire _ _ _ _ _ _ _ Same Cells)) as Conv.
-  destruct (ThroughPacket.through_by L w (BufferedOrigin.lender c) child F thread d (env (files i)) (env (files j)) site k v o last m _
+  destruct (ThroughPacket.through_by (extra:=extra) L w (BufferedOrigin.lender c) child F thread d (env (files i)) (env (files j)) site k v o last m _
     Envs Link Name Found Ret Conv Roots Room Slots Base Loan Valid Enter Survive Reg (ExitHistory.begin _ _ m) (Book k eq_refl) Report)
     as (Delivery & Accepted & Paid & _).
   exists o,last. exact (conj Delivery (conj Accepted Paid)).
 Qed.
 End Image.
+End PrivateRoots.

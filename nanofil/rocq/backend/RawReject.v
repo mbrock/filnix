@@ -7,6 +7,8 @@ From Backend Require Import Plan Layout Regs Amd64Survives SelectDriver SelectCr
 From Backend Require SelectScope Joint DirectManifest NextChoice LibraryOffer Ownership BufferedOrigin NativeEntry GenericMiss.
 From Backend Require Import RawPlan.
 Import ListNotations.
+Section PrivateRoots.
+Context {extra : list Values.ptr}.
 Section Image.
 Context {count:nat}.
 Local Abbreviation id := (Fin.t count).
@@ -53,7 +55,7 @@ Proof.
   apply numbered_in. eexists off,_. split; [exact Op|now left].
 Qed.
 Lemma no_miss i p u j q D origin how d c bound receive :
-  ~ GenericMiss.miss files locate relocate V L i p u j q D origin how d c bound receive.
+  ~ GenericMiss.miss_roots files locate relocate V L extra i p u j q D origin how d c bound receive.
 Proof.
   intros (a & site & cfg & F & ys & words & fr & Pk & _).
   destruct Pk as (_ & _ & _ & _ & _ & xs & f & symbol & sig & thread & _ & _ & _ &
@@ -61,7 +63,7 @@ Proof.
   exact (excluded i g b _ tmp _ Member Block Raw).
 Qed.
 Lemma history start first log stack i caller D c how :
-  explains_extended files locate units relocate V L start first log stack i caller D c how ->
+  explains_extended_roots (extra:=extra) files locate units relocate V L start first log stack i caller D c how ->
   how = BufferedOrigin.ordinary /\ Forall (fun fh => snd fh = BufferedOrigin.ordinary) stack.
 Proof.
   induction 1; cbn zeta in *.
@@ -73,6 +75,7 @@ Proof.
   - exfalso. eapply no_miss. exact H0.
 Qed.
 Theorem ordinary start first i D c how :
-  NativeEntry.called_at files locate units relocate V L start first i D c how -> how = BufferedOrigin.ordinary.
+  NativeEntry.called_at_roots (extra:=extra) files locate units relocate V L start first i D c how -> how = BufferedOrigin.ordinary.
 Proof. intros (log & rest & p & _ & _ & Why). exact (proj1 (history _ _ _ _ _ _ _ _ _ Why)). Qed.
 End Image.
+End PrivateRoots.

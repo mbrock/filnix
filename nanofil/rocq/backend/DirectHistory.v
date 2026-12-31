@@ -26,7 +26,7 @@ Variable first : function_call.
 Let account := explains files locate units V L start first.
 Local Abbreviation seen := (ImageHistory.seen files locate units V L start first).
 Local Abbreviation same := (ImageHistory.same files locate units V L start first).
-Definition actual i D c v := exists o m, ReturnCut.result L (ImageViews.active_world V i D) (env (files i)) c
+Definition actual i D c v := exists o m, ReturnCut.result (extra:=nil) L (ImageViews.active_world V i D) (env (files i)) c
   (Returned (SelectReturn.caller_pc (call_machine c))) v o m.
 (** A getter runs in the provider's file on behalf of the caller. It
     satisfies the saved frame without returning from an IR function. *)

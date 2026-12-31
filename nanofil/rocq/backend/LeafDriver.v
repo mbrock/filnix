@@ -41,12 +41,12 @@ Definition result := ProviderDelivery.result E w (env A).
 From Backend Require ProviderDriver.
 Local Abbreviation ask := (SelectRun.request pol).
 Let extend := ImagePolicy.extend files locate units relocate w L i.
-Definition cursor := ProviderDriver.cursor files locate units relocate V L i ask extend Linked services c result.
-Definition enter := ProviderDriver.enter files locate units relocate V L i ask extend Linked services c result.
-Definition label := ProviderDriver.label files locate units relocate V L i ask extend Linked services c result.
-Definition inside := ProviderDriver.inside files locate units relocate V L i ask extend Linked services c result
+Definition cursor := ProviderDriver.cursor (extra:=nil) files locate units relocate V L i ask extend Linked services c result.
+Definition enter := ProviderDriver.enter (extra:=nil) files locate units relocate V L i ask extend Linked services c result.
+Definition label := ProviderDriver.label (extra:=nil) files locate units relocate V L i ask extend Linked services c result.
+Definition inside := ProviderDriver.inside (extra:=nil) files locate units relocate V L i ask extend Linked services c result
   (fun _ _ _ _ bad => False_rect _ bad).
-Definition audit := ProviderDriver.audit files locate units relocate V L i ask extend Linked services c result
+Definition audit := ProviderDriver.audit (extra:=nil) files locate units relocate V L i ask extend Linked services c result
   (fun _ _ _ _ bad => False_rect _ bad).
 Lemma stays_here p u x : cursor p u -> nth_error (code A) p = Some x -> foreign files locate relocate i x u = None.
 Proof.

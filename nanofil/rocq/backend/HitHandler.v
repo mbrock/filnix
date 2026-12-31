@@ -51,7 +51,7 @@ Let crossing := Push.crossing files locate relocate start first first.
     supplies the receipt that this particular explanation requires. *)
 Theorem fast log i p u j q v rest D origin how : crossing log i p u j q v ->
   account log rest i i D origin how -> state rest i i D origin how p u ->
-  Push.fast files locate relocate V L first state i p u j q v rest D origin how.
+  Push.fast (extra:=nil) files locate relocate V L first state i p u j q v rest D origin how.
 Proof.
  intros (Run & _ & _ & op & suf & args & h & At & Step) Parent Current d c receive Fast Facts.
  destruct Fast as [i D origin how p u j q site b xs ys m F thread d A B w k C Route Ask].
@@ -110,8 +110,8 @@ Qed.
     proof. Its actual return supplies the cleanup and the ledger. *)
 Theorem choose log i p u j q v : crossing log i p u j q v ->
  nth_error (code (files i)) p = Some fast_line ->
- Spine.covers files locate units relocate V L start first state log i p u ->
- Spine.suspend files locate units relocate V L start first first state (DirectCursor.actual files V L) log i p u j q.
+ Spine.covers (extra:=nil) files locate units relocate V L start first state log i p u ->
+ Spine.suspend (extra:=nil) files locate units relocate V L start first first state (DirectCursor.actual files V L) log i p u j q.
 Proof.
  intros (_ & _ & _ & op & suf & args & h & At & Step) Line Cover rest caller D c how Parent.
  destruct (Cover _ _ _ _ _ Parent) as [(-> & Global & -> & Scope & Start & Anchor & Space & Bound & Within & Called & Ready & End & Cursor)|

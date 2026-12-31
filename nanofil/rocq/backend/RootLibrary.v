@@ -43,7 +43,7 @@ Proof.
 Qed.
 
 Context (root : function_call) (test : PacketRoot.adapter c = true).
-Local Abbreviation result := (ReturnCut.result L w ge).
+Local Abbreviation result := (ReturnCut.result (extra:=nil) L w ge).
 
 (** The private caller pushes the return address. The public adapter
     owns the packet and the IR history. We join them at the call,

@@ -49,8 +49,10 @@ Let lo := layout_of md.
 Hypothesis Envs : LinkedRows.environments L.
 Hypothesis StackSpace : SelectCrossProtect.stack_space w c.
 Let effect := LinkedIR.E_link L.
+Section PrivateRoots.
+Context {extra : list Values.ptr}.
 Definition buffer_path n r args dst :=
-  exists lib b obj, SelectLibrary.library_imports w md (addr A) ge lib OpenIR.E_safe c /\
+  exists lib b obj, SelectLibrary.library_imports w md (addr A) ge lib (OpenIR.E_roots extra) c /\
     lib n = Some b /\ find_fn ge n = None /\ external_target ge n = true /\ is_free_name n = false /\
     fn_ret (SelectImport.callee b) = Abi.result_ret r /\ SelectRuntime.fast_object w n = None /\
     SelectRuntime.function_lower w n = Some obj /\ SelectImport.generic_header w obj dst /\
@@ -63,13 +65,14 @@ Definition library_path n sig r args := let target := SelectOutsideForm.target n
     locate dst = None /\ symbol_address (rt A) (getter_symbol (name_text n)) = Some g /\ locate g = None /\
     (forall k q, ~ overrides files units i target k q) /\
     (forall z, ~ bound_outside files locate units relocate i target z) /\
-    ((exists lib, LibraryOffer.contract w (addr A) ge lib md c /\
+    ((exists lib, LibraryOffer.contract (extra:=extra) w (addr A) ge lib md c /\
       forall label rest jump, LibrarySegment.row w (addr A) ge lib (mkCallSite label r n args rest jump) sig dst) \/
      buffer_path n r args dst).
+End PrivateRoots.
 Definition path x := exists n sig r args, request x = Some (n,sig,r,args) /\
   ((exists k dst q, SelectRuntime.fast_object w n = Some (sig,dst) /\
     overrides files units i (SelectOutsideForm.target n sig) k q /\ DirectPolicy.rows_for files i w n) \/
-   library_path n sig r args).
+   library_path (extra:=nil) n sig r args).
 Definition release := free_at files locate units relocate i /\ ge_free ge = free_res /\ SelectFree.free_links w (addr A) md ge.
 Theorem row_by (builtin : bool) : built A -> image_linked files locate units relocate ->
   DirectPolicy.routes files units V L i D c -> SelectRuntime.honest w (rt A) ->
@@ -82,8 +85,8 @@ Theorem row_by (builtin : bool) : built A -> image_linked files locate units rel
     (if builtin then release else path x) ->
     site os md x l pc -> cuts os md pc = true -> reaches mode c pc u ->
     Forall (fun p => local_objects (lf_fn (fst p)) = [] /\ lf_locals (fst p) = []) (lc_callers l) ->
-    let state := tracking effect md ge (fun _ => True) (Lift.recorded w L (inv_by w md os a ge true mode)) in
-    state c l pc u -> run_by mode (OutsideStep:=effect) FileCall.owned (ReturnCut.result L w ge) ge lo
+    let state := tracking effect md ge (fun _ => True) (Lift.recorded (extra:=nil) w L (inv_by w md os a ge true mode)) in
+    state c l pc u -> run_by mode (OutsideStep:=effect) FileCall.owned (ReturnCut.result (extra:=nil) L w ge) ge lo
       (cuts os md) (rep os md state) c false l pc u.
 Proof.
   intros Good Linker Resolve Honest Fixed os a mode Built Listing Policy x l pc u Passed NoResume
@@ -168,8 +171,8 @@ Proof.
   assert (Paths : (exists other dst point, SelectRuntime.fast_object w name = Some (sig,dst) /\
     overrides files units i target other point /\ DirectPolicy.rows_for files i w name /\ SelectRuntime.outside_name md name) \/
     exists dst g, ((exists lib, SelectRuntime.fast_object w name = Some (sig,dst) /\
-      LibrarySegment.route L w md os a ge lib c atcall (mkCallSite (b_label b) res name args rest (b_jump b)) sig dst d) \/
-      (builtin = false /\ L ge name = None /\ SelectRuntime.outside_name md name /\ buffer_path name res args dst)) /\
+      LibrarySegment.route (extra:=nil) L w md os a ge lib c atcall (mkCallSite (b_label b) res name args rest (b_jump b)) sig dst d) \/
+      (builtin = false /\ L ge name = None /\ SelectRuntime.outside_name md name /\ buffer_path (extra:=nil) name res args dst)) /\
       locate dst = None /\ symbol_address (rt A) (getter_symbol (name_text name)) = Some g /\ locate g = None /\
       (forall k q, ~ overrides files units i target k q) /\ (forall z, ~ bound_outside files locate units relocate i target z)).
   { destruct builtin.
@@ -202,13 +205,13 @@ Proof.
   destruct Paths as [(other & dst & point & Object & Route & Rows & External)|Library].
   { destruct (Rows _ _ res args sig dst External Member InBlock InCall Object)
     as (binding & Row & Find & Global & NotFree & Named & Ret & Params & Impl).
-  refine (DirectCall.setup (OutsideStep:=effect) w md os a ge c (rep os md tracked) mode (ReturnCut.local L w ge)
+  refine (DirectCall.setup (OutsideStep:=effect) w md os a ge c (rep os md tracked) mode (ReturnCut.local (extra:=nil) L w ge)
     s u (start os x) (fn x) st (b_label b) lead rest (b_jump b) cs m fuel (lowered x) rc d name target args xs zs
     Inv State Skip Member Plan Ctx Linked Depth Room Given Len Here _ _ _).
   { intros; apply Quiet; lia. }
   { now rewrite Len. }
   intros p v Resume Range Space Packet Bound Line Open.
-  refine (DirectCall.cross files i other V D L md os a ge (table A) c mode Envs StackSpace atcall
+  refine (DirectCall.cross (extra:=nil) files i other V D L md os a ge (table A) c mode Envs StackSpace atcall
     (mkCallSite (b_label b) res name args rest (b_jump b)) binding xs zs s u (lowered x) rc d sig target p v _ _
     Listing _ Honest Inv (extend_run _ _ _ _ _ _ Actual (OpenLocated.lift_run _ _ _ _ _ (local_run _ _ _ _ _ Loc))) Before Objects Empty Bank AtCall
     (replay_local w md ge c _ _ [] Program Ready Replay Loc) _ _ (fun _ _ H => H) _ State' eq_refl Member Older Plan Ctx Linked Depth Home eq_refl
@@ -250,7 +253,7 @@ Proof.
   destruct Branch as [(lib & Object & Route)|(OrdinaryCall & Miss & External & lib & binding & obj & Imports & Row & Find & Global & Free & Ret & Object & Pin & Header & Entry & Capable)].
   2: { rewrite OrdinaryCall in Generic. cbn [orb] in Generic.
     unfold ge,md in Imports. rewrite Listing in Imports,Entry,Unique.
-    refine (LibraryBuffer.library_segment L w md os a ge lib c mode s u (start os x) (fn x) st [] (b_label b) lead rest (b_jump b) cs m fuel
+    refine (LibraryBuffer.library_segment (extra:=nil) L w md os a ge lib c mode s u (start os x) (fn x) st [] (b_label b) lead rest (b_jump b) cs m fuel
       (lowered x) rc d name sig args xs zs binding obj dst Honest Imports Unique Miss Before
       (extend_run _ _ _ _ _ _ Actual (OpenLocated.lift_run _ _ _ _ _ (local_run _ _ _ _ _ Loc))) LocalCall LocalSetup _
       Machine Inv State Neg Skip Member Older Plan Ctx Linked Depth (fun _ => eq_refl) _ Home _ _ Row External Find Global Free Ret _
@@ -270,7 +273,7 @@ Proof.
     - rewrite Len. intros; apply Next; reflexivity. }
   assert (LocalFast : forall v, SelectRuntime.word_at v (get_reg S64 RSI v) = dst -> stays mode SelectImport.fast_line v).
   { intros v Word. unfold stays. rewrite Policy. exact (fast_here files locate i relocate v dst Word OutOfImage). }
-  refine (LibraryTransmit.transmit_segment_by L w md os a ge c mode (ReturnCut.local L w ge)
+  refine (LibraryTransmit.transmit_segment_by (extra:=nil) L w md os a ge c mode (ReturnCut.local (extra:=nil) L w ge)
     s u (start os x) (fn x) st [] (b_label b) lead rest (b_jump b) cs m fuel (lowered x) rc d name target args xs zs entry
     LocalCall Honest Machine Inv State Neg Skip Member Older Plan Ctx Linked Depth Room _ Target Len Here _ _ _).
   { eapply transfer_mixed; [exact Given|]. intros lw cap Root K ro H. apply Root.
@@ -279,7 +282,7 @@ Proof.
   { now rewrite Len. }
   clear State'.
   intros ls child K ro arrays links _ Reach History Address NZ Sep State' Saved SP Base Range Aligned Map Bytes Live Homes Active Packet Heap' New Slots Scan Lock Child Parents Connected Frames All.
-  refine (LibrarySegment.thunk_segment_by L w md os a ge lib c mode atcall
+  refine (LibrarySegment.thunk_segment_by (extra:=nil) L w md os a ge lib c mode atcall
     (mkCallSite (b_label b) res name args rest (b_jump b)) sig dst entry exit
     (SelectCall.continuation false (start os x + List.length (SelectMixedCaller.setup rc (Abi.fast_args args)))%nat) (lowered x) rc d s u ls child xs zs K ro arrays _ _
     Honest Object Route Before (extend_run _ _ _ _ _ _ Actual (OpenLocated.lift_run _ _ _ _ _ (local_run _ _ _ _ _ Loc))) LocalSetup LocalFast Inv Bank
@@ -310,8 +313,8 @@ Theorem straight_row : built A -> image_linked files locate units relocate ->
       overrides files units i (SelectOutsideForm.target n sig) j q) ->
     site os md x l pc -> cuts os md pc = true -> reaches mode c pc u ->
     Forall (fun p => local_objects (lf_fn (fst p)) = [] /\ lf_locals (fst p) = []) (lc_callers l) ->
-    let state := tracking effect md ge (fun _ => True) (Lift.recorded w L (inv_by w md os a ge true mode)) in
-    state c l pc u -> run_by mode (OutsideStep:=effect) FileCall.owned (ReturnCut.result L w ge) ge lo
+    let state := tracking effect md ge (fun _ => True) (Lift.recorded (extra:=nil) w L (inv_by w md os a ge true mode)) in
+    state c l pc u -> run_by mode (OutsideStep:=effect) FileCall.owned (ReturnCut.result (extra:=nil) L w ge) ge lo
       (cuts os md) (rep os md state) c false l pc u.
 Proof.
   intros Good Linker (Rows & _ & Resolve) Honest Fixed os a mode Built Listing Policy x l pc u Passed NoResume
@@ -405,7 +408,7 @@ Definition cases := cases_by false (DirectGetter.library files V i).
 Definition checks s os := SelectScope.all_on (family_with true false) md s = true /\ cases s os /\
   forall x, In x (items md) -> s (fn x) = true -> fam_outside md x = true -> resolved x.
 Let E := LinkedIR.E_link L.
-Let result := ReturnCut.result L w ge.
+Let result := ReturnCut.result (extra:=nil) L w ge.
 (** Local calls can leave a caller waiting for a pointer result. Both
     kinds of outside calls use the same cursor, including its pending
     pointer state and its rule for a local [[getter]]. *)
@@ -436,10 +439,10 @@ Proof.
       (proj1 (proj1 (SelectRuntime.ready_at _ _ _ Ok))) Start
       (SelectTyped.typed_call w md Valid ge d fuel init first Base Ok Neg Start) l Reach). }
   pose proof (environment_base _ _ _ Env) as Base.
-  destruct (DirectFrame.seeded L w md os a ge m s false Valid Plain Reads Built Unique Honest Typed Family Base) as [Seed Run].
+  destruct (DirectFrame.seeded (extra:=nil) L w md os a ge m s false Valid Plain Reads Built Unique Honest Typed Family Base) as [Seed Run].
   set (normal := inv_by w md os a ge true m).
   set (pending := fun d => inv_at_by w md os a ge true m [d]).
-  set (track := fun inv => tracking E md ge (fun _ => True) (Lift.recorded w L inv)).
+  set (track := fun inv => tracking E md ge (fun _ => True) (Lift.recorded (extra:=nil) w L inv)).
   set (state := fun d l j v => track normal d l j v \/ exists dest, track (pending dest) d l j v).
   set (settled := fun d l j v => (track normal d l j v /\ exists y, site os md y l j /\ fam_silent y = false) \/
     exists dest, track (pending dest) d l j v).
@@ -448,7 +451,7 @@ Proof.
     step (track inv) l pc u -> step settled l pc u).
   { intros inv l pc u Into Tree. unfold step in *. eapply settle_by; [|exact Tree].
     intros last j v _ [Y S]. destruct (Into _ _ _ S) as [N|P].
-    - destruct (DirectFrame.settle L w md os a ge m Built Typed Valid (SelectRuntime.linked_origins _ _ Honest)
+    - destruct (DirectFrame.settle (extra:=nil) L w md os a ge m Built Typed Valid (SelectRuntime.linked_origins _ _ Honest)
         c last j v (conj Y N)) as (next & Steps & End & y & Site & Active).
       exists next. split; [exact Steps|]. split; [now exists y|]. left. split; [exact End|now exists y].
     - exists last. split; [apply rt_refl|exact (conj Y (or_intror P))]. }
@@ -457,7 +460,7 @@ Proof.
     run_by m (OutsideStep:=E) FileCall.owned result ge lo (cuts os md) (region_post mem (rep os md inv)) c false l pc u -> step settled l pc u).
   { intros inv l pc u Into mem H Actual Tree. apply (Embed inv _ _ _ Into).
     exact (track_by a m ge (fun _ => True) _ _ _ _ _ _ result result (fun _ _ _ _ _ h => h)
-      (Lift.from_memory m E _ result ge lo _ os md inv c l pc u w L mem Tree H) I Actual). }
+      (Lift.from_memory (extra:=nil) m E _ result ge lo _ os md inv c l pc u w L mem Tree H) I Actual). }
   set (branch := SelectRun.tree a E (policy_of m) FileCall.owned result ge lo c (cuts os md) (rep os md settled)).
   assert (Restart : forall l pc u, reaches m c pc u -> branch (cuts os md pc) l pc u -> branch false l pc u).
   { intros l pc u Prefix Tree. destruct (cuts os md pc) eqn:Cut; [|exact Tree].
@@ -493,13 +496,13 @@ Proof.
     destruct Class as (Here & Older & [Test|(LocalCall & Calls & Stay)]).
     2: { apply (Carry normal _ _ _ (fun _ _ _ h => or_introl h) _ Trace Actual).
          exact (call_preserving (OutsideStep:=E) w md os a ge (fun _ _ _ => false) true false Built Unique Typed Valid s Family
-           (ReturnCut.local L w ge) m Honest x c l pc u Calls (local_call _ LocalCall) Site Cut Prefix Inv Stay). }
+           (ReturnCut.local (extra:=nil) L w ge) m Honest x c l pc u Calls (local_call _ LocalCall) Site Cut Prefix Inv Stay). }
     unfold selected_by in Test. rewrite Active,orb_false_l in Test. rewrite !orb_true_iff,!andb_true_iff in Test.
     destruct Test as [[[Ok|[Ret Local]]|[Call NoneLeft]]|Get].
     - exact (Embed normal _ _ _ (fun _ _ _ h => or_introl h) (Run x c l pc u Ok Site Cut Prefix State)).
     - pose proof (return_preserving (OutsideStep:=E) w md os a ge (fun _ _ _ => false) true false Built Unique Typed m
         (SelectRuntime.linked_origins _ _ Honest) Valid Plain Reads Base x c l pc u Ret Site Cut Prefix Inv Actual
-        (ImageLibraryLines.plain m _ Local) result (ReturnCut.local L w ge)
+        (ImageLibraryLines.plain m _ Local) result (ReturnCut.local (extra:=nil) L w ge)
         (fun why v o Done => ex_intro _ _ (conj Done (fun k _ => ExitHistory.account _ _ _ _ Trace)))) as Back.
       destruct (lc_callers l); [apply Back|]. destruct Back as (after & Pop & Next).
       pose proof (ExitHistory.popped _ _ _ _ _ _ Trace Pop) as After. destruct Next as [Next|[d Next]].

@@ -11,6 +11,8 @@ From Backend Require Joint DirectManifest NextChoice BufferedOrigin DirectGrants
 From Backend Require JointFamilies.
 Import ListNotations.
 Local Open Scope string_scope.
+Section PrivateRoots.
+Context {extra : list Values.ptr}.
 Section Image.
 Context {count:nat}.
 Context {pointer : JointInvariant.test count}.
@@ -31,10 +33,10 @@ Let L := NextChoice.links files owner.
 
 (** A registration can redirect a weak symbol only when no compiled
     provider owns it. The packet table and the linked IR must agree. *)
-Theorem redirect : JointFamilies.Redirect raw locate units relocate V providers library below.
+Theorem redirect : JointFamilies.Redirect (extra:=extra) raw locate units relocate V providers library below.
 Proof.
   intros i D c how x n sig d args Route Grant Req Link.
-  unfold Joint.grant in Grant. cbn zeta in Grant. rewrite Route in Grant.
+  unfold Joint.grant_roots in Grant. cbn zeta in Grant. rewrite Route in Grant.
   assert (Extra : Redirect.additional raw locate relocate V providers library i n sig d args = true).
   { unfold Joint.choose_route in Route. cbn zeta in Route.
     destruct (_ && _); [discriminate|]. destruct (Joint.outside _ _); [|discriminate].
@@ -54,7 +56,7 @@ Proof.
   split; [exact Bound|]. intros p u site b xs m F thread childD Name k child Entry Reg At Size Zero.
   specialize (Grant n sig d args Req Extra). subst n sig.
   exists (LibraryMixed.key (site_name site) r).
-  refine (DeliveryProof.direct_delivery files locate units relocate i (active_world V i D) L c how p u site b xs m F thread childD
+  refine (DeliveryProof.direct_delivery (extra:=extra) files locate units relocate i (active_world V i D) L c how p u site b xs m F thread childD
     (LibraryChoice.named library i (site_name site)) r _ Grant).
   split; [unfold LibraryChoice.named; now rewrite term_eqb_refl|].
   exact (conj Empty (conj Absent (conj Bound (conj At (conj Size (conj Zero (conj Entry Reg))))))).
@@ -62,9 +64,9 @@ Qed.
 
 (** The free check keeps the stub local and both runtime addresses
     outside the image. Its grant supplies the heap effect. *)
-Theorem free : JointFamilies.Free raw locate units relocate V providers library below.
+Theorem free : JointFamilies.Free (extra:=extra) raw locate units relocate V providers library below.
 Proof.
-  intros i D c how x Route Grant. unfold Joint.grant in Grant. cbn zeta in Grant. rewrite Route in Grant.
+  intros i D c how x Route Grant. unfold Joint.grant_roots in Grant. cbn zeta in Grant. rewrite Route in Grant.
   split; [|exact Grant]. unfold Joint.choose_route in Route. cbn zeta in Route.
   destruct (_ && _) eqn:Test.
   - apply andb_true_iff in Test as [Enabled _]. unfold LibraryChoice.enabled in Enabled.
@@ -104,7 +106,7 @@ Qed.
 (** A call through the generic slot cannot use the fast slot. A named
     import excludes rejection by its row, and a converted packet excludes
     rejection by the argument count that the processor saw. *)
-Theorem exclude Linked Services : JointFamilies.Exclude raw locate units relocate V providers start first Linked Services pointer.
+Theorem exclude Linked Services : JointFamilies.Exclude (extra:=extra) raw locate units relocate V providers start first Linked Services pointer.
 Proof.
   intros i D c how p u j q v rest l Built At Form.
   fold owner files in At, Form |- *.
@@ -114,7 +116,7 @@ Proof.
   - intros site b xs m F thread d child [(_ & Line & _) _]. contradiction.
   - split.
     + intros d child reply Event. exfalso. apply No.
-      exact (proj1 (ImageSeparation.fast_lines files locate relocate V L i p u j q D c how d child reply Event)).
+      exact (proj1 (ImageSeparation.fast_lines (extra:=extra) files locate relocate V L i p u j q D c how d child reply Event)).
     + intros reply Bad. exfalso. pose proof Bad as (d & rawCall & site & cfg & F & [Line [Away _]] & _).
       rewrite At in Line. destruct Form as [(s & ->)|[(s & ->)|[_ [Named|Converted]]]]; try discriminate.
       * destruct Named as (n & b & Row & Pin & Fast & Symbol & Label). exact (Away n b Row Pin Fast Symbol Label).
@@ -122,3 +124,4 @@ Proof.
         exact (Refusal.separate files locate relocate V L i p u j q E a from childD child bound receive D c how reply Built Miss Bad).
 Qed.
 End Image.
+End PrivateRoots.

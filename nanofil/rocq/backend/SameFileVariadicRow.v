@@ -40,15 +40,15 @@ Theorem row enabled s : built A -> image_linked files locate units relocate ->
     thunk_with true false false true md x = true -> SameFileVariadic.selected files units relocate V i x = true ->
     SameFileVariadic.loader files V i x ->
     site os md x l pc -> cuts os md pc = true -> reaches mode c pc u ->
-    let state := tracking E md ge (fun _ => True) (Lift.recorded w L (inv_by w md os a ge true mode)) in
-    state c l pc u -> run_by mode (OutsideStep:=E) FileCall.owned (ReturnCut.result L w ge) ge (layout_of md)
+    let state := tracking E md ge (fun _ => True) (Lift.recorded (extra:=nil) w L (inv_by w md os a ge true mode)) in
+    state c l pc u -> run_by mode (OutsideStep:=E) FileCall.owned (ReturnCut.result (extra:=nil) L w ge) ge (layout_of md)
       (cuts os md) (rep os md state) c false l pc u.
 Proof.
   intros Good Linked Honest All os a mode Built Listing Policy x l pc u Scope Calls Pass Pick Load Site Cut Machine
     state [[Before Inv] [_ Actual]].
   pose proof (ImageOutside.call_operands files V i D Good) as Typed.
   destruct Good as (Valid & _ & (_ & _ & _ & Unique) & _). fold A in Unique. rewrite Listing in Unique.
-  set (record := Lift.recorded w L (inv_by w md os a ge true mode)).
+  set (record := Lift.recorded (extra:=nil) w L (inv_by w md os a ge true mode)).
   refine (track_by a mode ge (fun _ => True) record c false l pc u _ _ (fun _ _ _ _ _ H => H) _ I Actual).
   refine (thunk_to (OutsideStep:=E) w md os a ge (fun _ _ _ => false) true enabled Built Unique Typed Valid s All mode
     (table A) false false true _ (rep os md record) (ReturnCut.local L w ge) ltac:(discriminate) Honest x c l pc u

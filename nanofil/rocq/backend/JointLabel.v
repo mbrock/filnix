@@ -50,7 +50,7 @@ Theorem supplied_image_at_label :
   let units i := unit_at (Ownership.number count i) in
   let relocate i := Resolution.resolve T patches (Ownership.number count i) in
   let W := at_file V start_file in
-  JointFamilies.FixedRows JointFamilies.disabled raw locate units relocate V providers start_file first ->
+  JointFamilies.FixedRows (extra:=nil) JointFamilies.disabled raw locate units relocate V providers start_file first ->
   Resolution.check T base listing points count unit_at patches choose = true ->
   Placement.check T base source listing points count unit_at (Resolution.resolve T patches) pairs = true ->
   PacketManifest.providers_ok raw units V providers locate relocate = true ->
@@ -69,15 +69,15 @@ Proof.
   intros T base source listing points count Accepted choose H unit_at patches pairs V providers library provide marks start first
     raw owner files L locate units relocate W FixedRows Resolve Place Providers Inventory Checked Library Services Honest Fixed Outside
     Rows Space Maps Loans Reserve Load Runtime Supply.
-  pose proof (JointOpen.families AdapterComplete.rows) as Families.
+  pose proof (JointOpen.families (extra:=nil) AdapterComplete.rows) as Families.
   destruct (JointBuildFacts.world T base source listing points count Accepted choose H unit_at patches pairs V providers start first
     Resolve Place Library Outside) as (Good & Placed & Linked & Envs & Returns).
-  pose proof (proj2 (JointAssembly.disabled_conditions raw locate units relocate V providers library provide marks start first) Checked) as Conditions.
+  pose proof (proj2 (JointAssembly.disabled_conditions (extra:=nil) raw locate units relocate V providers library provide marks start first) Checked) as Conditions.
   pose proof Conditions as (_ & _ & Routed & _).
   assert (Protect : JointFamilies.Protected JointFamilies.disabled raw locate units relocate V providers library provide marks).
   { exact (MarkRoute.protected raw locate units relocate V providers library provide marks _ Joint.disabled Routed). }
   pose proof (LocalNested.next_targets files owner Good (fun _ => eq_refl)) as Targets.
-  assert (G : JointFamilies.Gates JointFamilies.disabled raw locate units relocate V providers library provide marks start first).
+  assert (G : JointFamilies.Gates (extra:=nil) JointFamilies.disabled raw locate units relocate V providers library provide marks start first).
   { split; [exact Good|]. split; [exact Placed|]. split; [exact Envs|]. split; [exact Targets|].
     split; [exact (JointRoot.laws _ _ _ _ _ Reserve)|]. split; [exact Providers|]. split; [exact Inventory|].
     split; [exact Conditions|]. split; [exact Loans|]. split; [exact Load|]. split; [exact Runtime|].
@@ -86,7 +86,7 @@ Proof.
   assert (Keep : forall i, StackWindow.keeps (BufferedOrigin.lender first) (rt (files i))).
   { exact (fun i => proj1 (DirectBuild.on_helpers T H (BufferedOrigin.lender first) (Ownership.number count i)) Maps). }
   exact (JointAssembly.run raw locate units relocate V providers library provide marks start first Families Linked Services G
-    Reserve Fixed Honest Outside Returns Rows Space Keep).
+    Reserve Fixed Honest Outside Returns Rows Space (fun p h => False_rect _ h) Keep).
 Qed.
 
 (** The checked image fixes the code, line addresses and providers.
@@ -107,7 +107,7 @@ Theorem linked_memory_safe_at_label (image : LinkedSafety.linked_image)
   let units i := unit_at (Ownership.number count i) in
   let relocate i := Resolution.resolve T patches (Ownership.number count i) in
   let W := at_file V start in let physical := BufferedOrigin.lender first in
-  JointFamilies.FixedRows JointFamilies.disabled raw locate units relocate V names start first ->
+  JointFamilies.FixedRows (extra:=nil) JointFamilies.disabled raw locate units relocate V names start first ->
   FixedActivation.admission W (files start) first ->
   locate (SelectReturn.caller_pc (call_machine first)) = None ->
   ImageExtended.globals files V (call_memory first) -> PacketRoot.stack_space W physical ->

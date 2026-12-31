@@ -21,6 +21,8 @@ Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope Z_scope.
 
+Section PrivateRoots.
+Context {extra : list Values.ptr}.
 Section Call.
 Context {count : nat}.
 Local Abbreviation id := (Fin.t count).
@@ -33,15 +35,15 @@ Variable L : LinkedIR.links.
 Context (md : Syntax.module) (os : list (list (list line)))
   {rt : linkage} (a : addresses rt (output_lines os)) (ge : genv) (table : imports) (c : function_call).
 Context (mode : routing a).
-Let result := ReturnCut.result L w ge.
+Let result := ReturnCut.result (extra:=extra) L w ge.
 Hypothesis Envs : LinkedRows.environments L.
 Hypothesis Space : SelectCrossProtect.stack_space w c.
 Let base := call_machine c.
 Let lo := layout_of md.
 Let cut := cuts os md.
-Let E := LinkedIR.E_link L.
-Let rel := rep os md (SelectTrack.tracking E md ge (fun _ => True) (Lift.recorded w L (inv_by w md os a ge true mode))).
-Let accepts b D inner k t := SelectCrossProtect.slots_at c t /\ exists o last, ReturnCut.result L (ImageViews.active_world V target D) (environment b) inner (Returned k) t o last.
+Let E := LinkedIR.E_link_roots extra L.
+Let rel := rep os md (SelectTrack.tracking E md ge (fun _ => True) (Lift.recorded (extra:=extra) w L (inv_by w md os a ge true mode))).
+Let accepts b D inner k t := SelectCrossProtect.slots_at c t /\ exists o last, ReturnCut.result (extra:=extra) L (ImageViews.active_world V target D) (environment b) inner (Returned k) t o last.
 
 Lemma cross l site b xs zs s u pl rc d sig symbol p v start initial :
   let f := lf_fn (lc_frame l) in let args := site_args site in let n := site_name site in
@@ -155,7 +157,7 @@ Proof.
     { destruct Clean as [Base Done0]. split; [exact Base|]. intros j Eq.
       destruct (Done0 _ Eq) as (z & Delivery & Rest). exists z.
       exact (conj (ViewTransport.transport V D target i E _ _ _ _ _ _ Delivery) Rest). }
-    destruct (ThroughExit.through L w md c inner F thread D ge (environment b) site k t o final slots (call_memory c)
+    destruct (ThroughExit.through (extra:=extra) L w md c inner F thread D ge (environment b) site k t o final slots (call_memory c)
       Envs Link Name FoundFn Ret Params (ex_intro _ sig Sig) Ready Space Overflow eq_refl eq_refl Context Enter Past Reg Before (Book k eq_refl) Moved)
       as (m & Delivered & Accepted & Paid & Trace).
     assert (Scoped : SelectLibraryLocals.scoped (waiting_calls l site) (lc_mem l) m).
@@ -168,7 +170,7 @@ Proof.
     pose proof (DirectReturn.delivered (result:=result) (OutsideStep:=E) w md os a ge c true l site b xs o m v s u pl rc ls K ro arrays d k (S p) t
       Program Ready Reach Replay Control ltac:(discriminate) Alive NoDecl (fun _ => Scoped) (fun _ => proj2 Paid c _ LocalRows Reserve) Site Args Accepted Plan Ctx Framed Home Res Ret
       Amount State Back Saved Pos Room Child Frames Reserve New (SelectRuntime.linked_origins _ _ Honest) Away Context Delivered) as Return.
-    destruct (DirectReturn.resume w md os a ge c L true mode s rc d pop (S p) l site t initial start u m Inv Reserve Trace Tail Done Next Return)
+    destruct (DirectReturn.resume (extra:=extra) w md os a ge c L true mode s rc d pop (S p) l site t initial start u m Inv Reserve Trace Tail Done Next Return)
       as (next & Step & Run). exists next. split; [exact Step|]. now apply as_tree.
 Qed.
 End Call.
@@ -289,3 +291,4 @@ Proof.
   exact (setup_with_locals mode LocalExit s u pc f st [] label lead rest j cs m fuel pl rc d n symbol args xs zs).
 Qed.
 End Setup.
+End PrivateRoots.

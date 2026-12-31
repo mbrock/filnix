@@ -14,6 +14,8 @@ From Backend Require JointOpen AdapterCases ArrivalSetup AdapterExit RootArrival
   RootUnreachable RootLoad RootNullLoad RootTouch RootLocalAccess AdapterAlloc AdapterDeclaration AdapterStore AdapterCas AdapterForward AdapterPointerLoad.
 From Backend Require Import Amd64Labels.
 Import ListNotations.
+Section PrivateRoots.
+Context {extra : list Values.ptr}.
 Section Image.
 Context {count:nat}.
 Context {arms : JointFamilies.tests count}.
@@ -31,7 +33,7 @@ Variable start : id.
 Variable first : function_call.
 Let owner := DirectManifest.owner providers.
 Let files := NextChoice.image raw owner V.
-Let E := LinkedIR.E_link (NextChoice.links files owner).
+Let E := LinkedIR.E_link_roots extra (NextChoice.links files owner).
 Variable i : id.
 Variable D : footprint.
 Variable c : function_call.
@@ -42,7 +44,7 @@ Let ge := env A.
 Variable os : list (list (list line)).
 Variable a : addresses (rt A) (output_lines os).
 Variable m : routing a.
-Let row (fam : plan_item -> bool) := AdapterSplit.row raw V providers i D c os a m (fun x => fam x = true).
+Let row (fam : plan_item -> bool) := AdapterSplit.row (extra:=extra) raw V providers i D c os a m (fun x => fam x = true).
 Let handles (fam : plan_item -> bool) := AdapterCases.handles E w md os a ge m c [] (fun x _ => fam x = true).
 Let arrival := ArrivalSetup.handler (OutsideStep:=E) w md os a ge m.
 
@@ -63,8 +65,8 @@ Proof.
 Qed.
 
 
-Lemma dispatch : JointFamilies.Gates arms raw locate units relocate V providers library provide marks start first ->
-  PacketRoot.adapter c = true -> JointInvariant.entry raw locate units relocate V providers start first i D c BufferedOrigin.ordinary ->
+Lemma dispatch : JointFamilies.Gates (extra:=extra) arms raw locate units relocate V providers library provide marks start first ->
+  PacketRoot.adapter c = true -> JointInvariant.entry (extra:=extra) raw locate units relocate V providers start first i D c BufferedOrigin.ordinary ->
   force_pieces (module_code_allocated md) = Some os -> row (Dispatch.handles md).
 Proof.
   intros G Test Entry Built.
@@ -99,9 +101,9 @@ Proof.
     constructor; [apply handle; exact (RootPlain.fence_row E w md os a ge m c Built Links Test)|].
     constructor; [apply arrive; [exact Honest|exact Built|exact Test|exact (RootUnreachable.unreachable w md os a ge m Unique)]|].
     constructor; [apply arrive; [exact Honest|exact Built|exact Test|exact (RootLoad.load w md os a ge m Unique)]|].
-    constructor; [exact (AdapterPointerLoad.pointer_load raw locate units relocate V providers library provide marks start first i D c os a m G Test Entry Built)|].
-    constructor; [exact (AdapterStore.local_store raw locate units relocate V providers library provide marks start first i D c os a m G Test Entry Built)|].
-    constructor; [exact (AdapterCas.local_cas raw locate units relocate V providers library provide marks start first i D c os a m G Test Entry Built)|].
+    constructor; [exact (AdapterPointerLoad.pointer_load (extra:=extra) raw locate units relocate V providers library provide marks start first i D c os a m G Test Entry Built)|].
+    constructor; [exact (AdapterStore.local_store (extra:=extra) raw locate units relocate V providers library provide marks start first i D c os a m G Test Entry Built)|].
+    constructor; [exact (AdapterCas.local_cas (extra:=extra) raw locate units relocate V providers library provide marks start first i D c os a m G Test Entry Built)|].
     constructor; [apply arrive; [exact Honest|exact Built|exact Test|exact (RootNullLoad.null_load w md os a ge m Unique)]|].
     constructor; [apply arrive; [exact Honest|exact Built|exact Test|exact (RootTouch.touch w md os a ge m Unique)]|].
     constructor; [apply handle; apply RootSnapshotRow.row; assumption|].
@@ -121,16 +123,17 @@ Proof.
     constructor; [apply handle; apply (RootClear.row w md os a ge m c false (fun _ v => match v with Const _ => true | _ => false end)); try assumption; intros x [| |]; easy|].
     constructor; [apply handle; apply (RootClear.row w md os a ge m c false (fun x v => match v with Tmp n => SelectClearForm.saved_source x n | _ => false end)); try assumption; intros x [| |]; easy|].
     constructor; [apply handle; apply (RootClear.row w md os a ge m c true (fun x v => match v with Tmp n => SelectClearForm.saved_source x n | Const _ => true | _ => false end)); try assumption; intros x [| |]; easy|].
-    constructor; [exact (AdapterForward.local_forward raw locate units relocate V providers library provide marks start first i D c os a m G Test Entry Built)|].
+    constructor; [exact (AdapterForward.local_forward (extra:=extra) raw locate units relocate V providers library provide marks start first i D c os a m G Test Entry Built)|].
     constructor; [apply handle; apply RootPolling.row; assumption|].
     constructor. }
   intros x l p u inner Site Cut Prefix Start Now Path Bank Ok.
   unfold Dispatch.handles in Ok. rewrite !orb_true_iff in Ok.
   destruct Ok as [[Ok|Ok]|Ok].
-  - exact (AdapterAlloc.local_alloc raw locate units relocate V providers library provide marks start first i D c os a m G Test Entry Built x l p u inner Site Cut Prefix Start Now Path Bank Ok).
-  - exact (AdapterDeclaration.local_declaration raw locate units relocate V providers library provide marks start first i D c os a m G Test Entry Built x l p u inner Site Cut Prefix Start Now Path Bank Ok).
+  - exact (AdapterAlloc.local_alloc (extra:=extra) raw locate units relocate V providers library provide marks start first i D c os a m G Test Entry Built x l p u inner Site Cut Prefix Start Now Path Bank Ok).
+  - exact (AdapterDeclaration.local_declaration (extra:=extra) raw locate units relocate V providers library provide marks start first i D c os a m G Test Entry Built x l p u inner Site Cut Prefix Start Now Path Bank Ok).
   - apply existsb_exists in Ok as (fam & Member & Ok).
     apply Forall_forall with (x:=fam) in Rows; [|exact Member].
     exact (Rows x l p u inner Site Cut Prefix Start Now Path Bank Ok).
 Qed.
 End Image.
+End PrivateRoots.

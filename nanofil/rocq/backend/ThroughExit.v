@@ -8,10 +8,12 @@ From Backend Require Import Amd64Procedure SelectTerms SelectRep SelectRuntime S
   SelectFramedSafety SelectImport SelectCrossProtect SelectFileExit.
 From Backend Require LinkedIR LinkedExact LinkedRows SelectLocalFrame SelectCrossRestore History Ledger ExitHistory.
 
+Section PrivateRoots.
+Context {extra : list Values.ptr}.
 Lemma refund w m last child t : Ledger.account w m last -> invalidate_locals child last = Some t ->
   LinkedIR.rows m t -> History.carry w m last child.
 Proof.
-  intros (extra & [P Bank] & Rows & New) Pop [_ Born].
+  intros (locals & [P Bank] & Rows & New) Pop [_ Born].
   split; [exact P|]. intros c ls Prior S High Stable lo k Start K R.
   destruct (Bank c ls Prior S High Stable lo k Start K R) as (A & B & C & D & Clear).
   repeat split; try assumption. intros x X b r At Life. destruct (Clear x X b r At Life) as [Hit|Away]; [|now right].
@@ -26,7 +28,7 @@ Qed.
 
 Section Return.
 Variable L : LinkedIR.links.
-Local Abbreviation E := (LinkedIR.E_link L).
+Local Abbreviation E := (LinkedIR.E_link_roots extra L).
 Variable w : world.
 
 (** The callee supplies one memory after cleanup. The machine delivers
@@ -54,12 +56,12 @@ Proof.
   destruct Enter as (_ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & Bytes & Objects & Empty & Args & _).
   destruct Given as (fr & fuel & ir & K & ro & arr & Frame & Neg & Path & Stack & Final & _ & Clean & _).
   assert (Effect : E src site (call_arguments inner) (call_memory inner) o t).
-  { refine (LinkedIR.compiled_return _ _ _ _ _ _ _ _ _ Link Name Found _).
+  { refine (LinkedIR.compiled_return_roots extra _ _ _ _ _ _ _ _ _ Link Name Found _).
     apply (proj2 (LinkedExact.exact_abi _ _ _ site _ _ _ _ tag Sig Params Code Args)).
     exists fr,fuel,ir,o. split; [exact Frame|]. split; [exact Neg|]. split; [exact Path|].
     split; [exact Stack|]. split; [exact Final|]. split; [exact Clean|].
     destruct (Typed _ Sig) as [ys Packet]. destruct (site_result site),o; try contradiction; reflexivity. }
-  pose proof (LinkedRows.E_link_boundary _ _ _ _ _ _ _ Envs Effect Bytes Empty Fit (Typed _ Sig)) as Bound.
+  pose proof (LinkedRows.E_link_boundary_roots extra _ _ _ _ _ _ _ Envs Effect Bytes Empty Fit (Typed _ Sig)) as Bound.
   assert (Accepted : LinkedIR.accepted E src site (call_arguments inner) (call_memory inner) o t)
     by exact (conj Effect (fun _ => Bound)).
   pose proof (refund _ _ _ _ _ Account Pop (LinkedIR.lifetimes _ _ _ _ Bound)) as Carry.
@@ -67,3 +69,4 @@ Proof.
   exists t. exact (conj Delivery (conj Accepted (conj Paid (ExitHistory.returned w E _ _ _ _ _ _ _ Before Accepted Paid)))).
 Qed.
 End Return.
+End PrivateRoots.

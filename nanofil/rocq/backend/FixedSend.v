@@ -13,6 +13,8 @@ From Backend Require JointInvariant JointFamilies Joint SelectLibrary BufferedEv
 From Backend Require CallerCut PacketNamed.
 Import ListNotations.
 Local Open Scope Z_scope.
+Section PrivateRoots.
+Context {extra : list Values.ptr}.
 Section Send.
 Context {count:nat}.
 Context {arms : JointFamilies.tests count}.
@@ -26,7 +28,7 @@ Variable relocate : id -> string -> option Z.
 Let provider := DirectManifest.owner providers.
 Let files := NextChoice.image raw provider V.
 Let L := NextChoice.links files provider.
-Let E := LinkedIR.E_link L.
+Let E := LinkedIR.E_link_roots extra L.
 Variable i : id.
 Variable D : footprint.
 Let A := files i.
@@ -51,10 +53,10 @@ Definition answer c l u b xs F childD j (v : machine) :=
       SelectCrossProtect.slots_at (BufferedOrigin.lender c) v /\ exists o t,
       let child := invoke b xs (lc_mem l) u k in
       PacketRoot.packet_delivery E (fun K => SelectFramedSafety.returned_slots (rebind w childD) F child v K t)
-        F (rebind w childD) (env (files j)) child k v o t /\ Joint.receipt raw V providers i D l site xs o t.
+        F (rebind w childD) (env (files j)) child k v o t /\ Joint.receipt (extra:=extra) raw V providers i D l site xs o t.
 
 Definition sent c l u b xs F childD := exists j, provider n = Some j /\
-  JointInvariant.remote (JointFamilies.ptr arms) raw locate units relocate V providers start first i D BufferedOrigin.ordinary c p generic_line u
+  JointInvariant.remote (extra:=extra) (JointFamilies.ptr arms) raw locate units relocate V providers start first i D BufferedOrigin.ordinary c p generic_line u
     (answer c l u b xs F childD j).
 
 (** The checker tests the continuation immediately after the setup
@@ -64,7 +66,7 @@ Lemma transmit c l u b xs F thread childD :
   BufferedOrigin.generic_ask w (program A) (addr A) (table A) c BufferedOrigin.ordinary site b xs (lc_mem l) p u F thread childD ->
   pushable files i p u ->
   (forall j q r, getter_route files locate i j r n -> defines_packet (files j) site -> generic_route L A (files j) site b q ->
-    unique_line files locate i (S p) -> JointInvariant.offer raw locate units relocate V providers start first i D j q
+    unique_line files locate i (S p) -> JointInvariant.offer (extra:=extra) raw locate units relocate V providers start first i D j q
       BufferedOrigin.ordinary c p generic_line u (answer c l u b xs F childD j)) ->
   sent c l u b xs F childD.
 Proof.
@@ -93,9 +95,9 @@ Proof.
 Qed.
 
 (** A fixed caller can use the packet offer with its full history. *)
-Theorem event (Named : JointFamilies.Named raw locate units relocate V providers start first) c l u b xs F thread childD :
+Theorem event (Named : JointFamilies.Named (extra:=extra) raw locate units relocate V providers start first) c l u b xs F thread childD :
   SelectRuntime.ready w (program A) c ->
-  JointInvariant.cut raw V providers i D BufferedOrigin.ordinary c l site xs ->
+  JointInvariant.cut (extra:=extra) raw V providers i D BufferedOrigin.ordinary c l site xs ->
   SelectLibrary.generic_ask w (program A) (addr A) (table A) c site b xs (lc_mem l) p u F thread childD ->
   pushable files i p u -> sent c l u b xs F childD.
 Proof.
@@ -108,15 +110,16 @@ Qed.
 (** An adapter records the remaining space instead of the allocation
     history. It uses the same destination and return address. *)
 Theorem adapter library provide marks
-    (G : JointFamilies.Gates arms raw locate units relocate V providers library provide marks start first)
-    (Return : JointFamilies.PReturn raw locate units relocate V providers start first)
-    (Pop : JointFamilies.Pop raw V providers) c l u b xs F thread childD :
-  CallerCut.cut raw V providers i D BufferedOrigin.ordinary c l site xs ->
+    (G : JointFamilies.Gates (extra:=extra) arms raw locate units relocate V providers library provide marks start first)
+    (Return : JointFamilies.PReturn (extra:=extra) raw locate units relocate V providers start first)
+    (Pop : JointFamilies.Pop (extra:=extra) raw V providers) c l u b xs F thread childD :
+  CallerCut.cut (extra:=extra) raw V providers i D BufferedOrigin.ordinary c l site xs ->
   BufferedOrigin.generic_ask w (program A) (addr A) (table A) c BufferedOrigin.ordinary site b xs (lc_mem l) p u F thread childD ->
   pushable files i p u -> sent c l u b xs F childD.
 Proof.
   intros Cut Ask Push. refine (transmit _ _ _ _ _ _ _ _ Ask Push _).
-  intros j q r. exact (PacketNamed.offer raw locate units relocate V providers library provide marks start first
+  intros j q r. exact (PacketNamed.offer (extra:=extra) raw locate units relocate V providers library provide marks start first
     G Return Pop i D c _ j q r l site b xs p u F thread childD Cut Ask).
 Qed.
 End Send.
+End PrivateRoots.

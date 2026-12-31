@@ -25,6 +25,8 @@ From Backend Require Joint JointInvariant JointFamilies NextChoice ImageViews Di
   LibraryGeneric LibraryChoice ImageRedirect SelectOutsideForm Redirect DeliveryDesign DeliveryGrant CallerCut AdapterCases
   SelectRun BufferEntry ImagePolicy.
 Local Open Scope string_scope.
+Section PrivateRoots.
+Context {extra : list Values.ptr}.
 Section Image.
 Context {count : nat}.
 Context {arms : JointFamilies.tests count}.
@@ -54,15 +56,15 @@ Variable startFile : id.
 Variable first : function_call.
 Variable Linker : image_linked files locate units relocate.
 Variable Services : direct_services files locate V.
-Let E := LinkedIR.E_link L.
-Hypothesis Gates : JointFamilies.Gates arms raw locate units relocate V providers library provide marks startFile first.
-Hypothesis Entry : JointInvariant.entry raw locate units relocate V providers startFile first i D c BufferedOrigin.ordinary.
+Let E := LinkedIR.E_link_roots extra L.
+Hypothesis Gates : JointFamilies.Gates (extra:=extra) arms raw locate units relocate V providers library provide marks startFile first.
+Hypothesis Entry : JointInvariant.entry (extra:=extra) raw locate units relocate V providers startFile first i D c BufferedOrigin.ordinary.
 Variable os : list (list (list line)).
 Variable a : addresses (rt A) (output_lines os).
 Variable mode : routing a.
 Hypothesis Listing : A = File md (output_lines os) (rt A) a ge (table A).
-Hypothesis Policy : policy_of mode = policy_of (JointInvariant.mode (JointFamilies.ptr arms) raw locate units relocate V providers startFile first Linker Services i D BufferedOrigin.ordinary).
-Hypothesis Runtime : JointFamilies.Thunk raw locate units relocate V providers library marks startFile first Linker Services (JointFamilies.ptr arms).
+Hypothesis Policy : policy_of mode = policy_of (JointInvariant.mode (extra:=extra) (JointFamilies.ptr arms) raw locate units relocate V providers startFile first Linker Services i D BufferedOrigin.ordinary).
+Hypothesis Runtime : JointFamilies.Thunk (extra:=extra) raw locate units relocate V providers library marks startFile first Linker Services (JointFamilies.ptr arms).
 Variable root : function_call.
 Local Abbreviation result := (AdapterExit.checked E w ge).
 Local Abbreviation local_result := (AdapterExit.local E w ge).
@@ -84,9 +86,9 @@ Theorem segment x s u pc f st locals label lead rest j cs m fuel pl rc d n sig a
   let R := fun lw cap => forall K ro, active_demands w md c initial u K ro -> home_lower w K m ro u lw cap in
   let run := run_by mode (OutsideStep:=E) BufferEntry.owned result ge lo cut (AdapterCases.either E w md os a ge mode c) c in
   honest w (rt A) -> PacketRoot.adapter c = true ->
-  SelectSignatures.grant raw locate units relocate V providers library marks i D c BufferedOrigin.ordinary x Joint.thunk call ->
+  SelectSignatures.grant (extra:=extra) raw locate units relocate V providers library marks i D c BufferedOrigin.ordinary x Joint.thunk call ->
   provider n = None -> LibraryMixed.runtime raw V providers locate relocate library i n sig res args = true ->
-  CallerCut.cut raw V providers i D BufferedOrigin.ordinary c l call xs -> outside_name md n ->
+  CallerCut.cut (extra:=extra) raw V providers i D BufferedOrigin.ordinary c l call xs -> outside_name md n ->
   RootDelivery.indexed_with w md os a ge root true E mode c initial pc u -> active_frame w md os a root s initial u ->
   fuel < 0 -> Fuse.prepared_insts lead = [] -> In (IFunc f) md -> SelectSuspended.call_suffix lf ->
   Abi.lower_function sy f = Some pl -> allocated_context sy f pl = Some rc ->
@@ -127,7 +129,7 @@ Proof.
   pose proof Root as (_ & (_ & _ & _ & _ & T0 & L0 & _) & _). fold base in Less,T0,L0.
   destruct (RootSaved.limits _ _ _ _ Ready) as (Low & Apart & _). fold base in Low,Apart.
   set (rel := AdapterCases.either E w md os a ge mode c).
-  refine (RootLibraryTransmit.transmit_by L w md os a ge c root true result rel test mode local_result s u pc f st locals label lead rest j cs m fuel pl rc d n (target n sig) args xs zs start
+  refine (RootLibraryTransmit.transmit_by (extra:=extra) L w md os a ge c root true result rel test mode local_result s u pc f st locals label lead rest j cs m fuel pl rc d n (target n sig) args xs zs start
     LocalCall Honest Inv State Neg Skip Member Suffix Plan Ctx Framed Depth Room Mixed Target Len Here Inside (proj1 Tail) _).
   intros ls entry K ro arrays links Reach Replay Address NZ Sep Frame Saved SP Base Range Aligned Map Bytes Roots Active Current Packet Old New Slots Scan Lock Child Parents Linked Frames All.
   pose proof (local_locations ge lo [] f st locals cs label lead body j m fuel Skip) as Loc.
@@ -193,7 +195,7 @@ Proof.
       (RootSegment.adapter_fragment local_result c root a ge lo _ _ _ _ _ apc Root Lookup0
         (jump_line a root ge lo (fun dst mid z => dst = Some (Named (out n sig)) /\ mid = l /\ z = y) _ _ _ _ l (ex_intro _ exit Label) (rt_refl _ _ _) (conj eq_refl (conj eq_refl eq_refl))))).
     intros dst mid z j' _ (-> & -> & ->) To. change (label_pc code (out n sig) = Some j') in To. rewrite Label in To. injection To as <-.
-    destruct (AdapterPaid.receive raw locate units relocate V providers i D c library provide marks startFile first l call xs o t
+    destruct (AdapterPaid.receive (extra:=extra) raw locate units relocate V providers i D c library provide marks startFile first l call xs o t
       Gates Entry Caller Member Lookup (conj Find (conj Global Free)) Safe) as (Accepted & Paid & Scope & Balance & Pending).
     destruct Delivery as (K' & ro' & arrays' & _ & (_ & _ & BP & Regs & Top) & Links & (Words & Ptr) & Heap' & Lock' & Back' & Limit' & Slots' & Held).
     assert (Kind : fn_ret (callee b) = type_of rc d).
@@ -221,3 +223,4 @@ Proof.
   intros dst mid v j' _ (-> & -> & Done) To. change (j' = fast) in To. now subst j'.
 Qed.
 End Image.
+End PrivateRoots.

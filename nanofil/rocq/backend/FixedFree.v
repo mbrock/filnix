@@ -27,6 +27,8 @@ From Backend Require DirectGetter.
 From Backend Require LibraryOffer LibraryReceipt LibrarySegment LibraryTransmit SelectProjection
   LibraryBuffer LibraryPacket SelectLibrary.
 From Backend Require LibrarySegment.
+Section PrivateRoots.
+Context {extra : list Values.ptr}.
 Section Image.
 Context {count : nat}.
 Local Abbreviation id := (Fin.t count).
@@ -48,7 +50,7 @@ Let sy := Abi.module_symbols md.
 Let lo := layout_of md.
 Hypothesis Envs : LinkedRows.environments L.
 Hypothesis StackSpace : SelectCrossProtect.stack_space w c.
-Let effect := LinkedIR.E_link L.
+Let effect := LinkedIR.E_link_roots extra L.
 Definition release := free_at files locate units relocate i /\ ge_free ge = free_res /\ SelectFree.free_links w (addr A) md ge.
 Theorem row_by : built A -> image_linked files locate units relocate ->
   SelectRuntime.honest w (rt A) ->
@@ -59,8 +61,8 @@ Theorem row_by : built A -> image_linked files locate units relocate ->
     SelectRun.leaves (policy_of mode) = ImagePolicy.leaves files locate relocate i ->
     forall x l pc u, fam_free md x = true -> resumes os md x = [] -> release ->
     site os md x l pc -> cuts os md pc = true -> reaches mode c pc u ->
-    let state := tracking effect md ge (fun _ => True) (Lift.recorded w L (inv_by w md os a ge true mode)) in
-    state c l pc u -> run_by mode (OutsideStep:=effect) FileCall.owned (ReturnCut.result L w ge) ge lo
+    let state := tracking effect md ge (fun _ => True) (Lift.recorded (extra:=extra) w L (inv_by w md os a ge true mode)) in
+    state c l pc u -> run_by mode (OutsideStep:=effect) FileCall.owned (ReturnCut.result (extra:=extra) L w ge) ge lo
       (cuts os md) (rep os md state) c false l pc u.
 Proof.
   intros Good Linker Honest Fixed os a mode Built Listing Policy x l pc u Passed NoResume
@@ -143,7 +145,7 @@ Proof.
   destruct (call_successor os md x ord eb b pre group post off op X List Act Index E Align Prefix Pick Real) as [Done Next].
   rewrite <- Rest in Next. unfold finish in Done,Next. rewrite Code,length_app,Nat.add_assoc in Done,Next.
   assert (Library : exists dst g lib, SelectRuntime.fast_object w name = Some (sig,dst) /\
-    LibrarySegment.route L w md os a ge lib c atcall (mkCallSite (b_label b) res name args rest (b_jump b)) sig dst d /\
+    LibrarySegment.route (extra:=extra) L w md os a ge lib c atcall (mkCallSite (b_label b) res name args rest (b_jump b)) sig dst d /\
     is_free_name name = true /\ locate dst = None /\ symbol_address (rt A) (getter_symbol (name_text name)) = Some g /\ locate g = None /\
     (forall k q, ~ overrides files units i target k q) /\ (forall z, ~ bound_outside files locate units relocate i target z)).
   { destruct Choice as (Away & FreeOp & Lib).
@@ -172,7 +174,7 @@ Proof.
     refine (getter_here files locate i units relocate name g v Linker _ Symbol OutsideGetter). fold A; rewrite Listing; exact NoGetter. }
   assert (LocalFast : forall v, SelectRuntime.word_at v (get_reg S64 RSI v) = dst -> stays mode SelectImport.fast_line v).
   { intros v Word. unfold stays. rewrite Policy. exact (fast_here files locate i relocate v dst Word OutOfImage). }
-  refine (LibraryTransmit.transmit_segment_by L w md os a ge c mode (ReturnCut.local L w ge)
+  refine (LibraryTransmit.transmit_segment_by (extra:=extra) L w md os a ge c mode (ReturnCut.local (extra:=extra) L w ge)
     s u (start os x) (fn x) st [] (b_label b) lead rest (b_jump b) cs m fuel (lowered x) rc d name target args xs zs entry
     LocalCall Honest Machine Inv State Neg Skip Member Older Plan Ctx Linked Depth Room _ Target Len Here _ _ _).
   { eapply transfer_mixed; [exact Given|]. intros lw cap Root K ro H. apply Root.
@@ -181,7 +183,7 @@ Proof.
   { now rewrite Len. }
   clear State'.
   intros ls child K ro arrays links _ Reach History Address NZ Sep State' Saved SP Base Range Aligned Map Bytes Live Homes Active Packet Heap' New Slots Scan Lock Child Parents Connected Frames All.
-  refine (LibrarySegment.thunk_segment_when L w md os a ge lib c mode atcall
+  refine (LibrarySegment.thunk_segment_when (extra:=extra) L w md os a ge lib c mode atcall
     (mkCallSite (b_label b) res name args rest (b_jump b)) sig dst entry exit
     (SelectCall.continuation false (start os x + List.length (SelectMixedCaller.setup rc (Abi.fast_args args)))%nat) (lowered x) rc d s u ls child xs zs K ro arrays _ _
     Honest Object Route Before (extend_run _ _ _ _ _ _ Actual (OpenLocated.lift_run _ _ _ _ _ (local_run _ _ _ _ _ Loc))) LocalSetup LocalFast Inv Bank
@@ -201,3 +203,4 @@ Proof.
     exact (proj2 (proj2 (SelectPollPath.follow _ _ _ _ _ _ J m ro u Valid Plain Reads Env Ready Path Loc Small))).
 Qed.
 End Image.
+End PrivateRoots.

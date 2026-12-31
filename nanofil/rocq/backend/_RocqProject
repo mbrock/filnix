@@ -1963,6 +1963,7 @@ SelectScopedExample.v
 SelectLongExample.v
 InitialCaps.v
 InitialStep.v
+PrivateHeap.v
 LocalEffect.v
 Marked.v
 Flavours.v
@@ -2188,6 +2189,7 @@ LocalJump.v
 LocalEnter.v
 LocalCore.v
 LocalLinked.v
+PrivateCalls.v
 LocalCounter.v
 LocalSite.v
 LocalRoot.v
@@ -2518,6 +2520,7 @@ EchoDeliver.v
 EchoControl.v
 EchoReplay.v
 ReplyControl.v
+ErrnoExample.v
 ValueFiles.v
 ValueLinks.v
 ValueEntry.v

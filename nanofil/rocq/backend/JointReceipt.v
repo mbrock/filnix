@@ -12,6 +12,8 @@ From Backend Require BufferedOrigin BufferedEvent ColdOrigin PacketRoot PacketTr
 From Backend Require MissScan SharedExit.
 Local Open Scope Z_scope.
 
+Section PrivateRoots.
+Context {extra : list Values.ptr}.
 Lemma lender w md c how F child : BufferedOrigin.provenance w md c how F child -> PacketRoot.stack_space w (BufferedOrigin.lender c) ->
   let o := BufferedOrigin.lender c in
   (exists K,caller_roots w K (call_machine o) (call_memory o)) /\ stack_space w o /\
@@ -42,12 +44,12 @@ Variable first : function_call.
 Let owner := DirectManifest.owner providers.
 Let files := NextChoice.image raw owner V.
 Let L := NextChoice.links files owner.
-Let E := LinkedIR.E_link L.
+Let E := LinkedIR.E_link_roots extra L.
 
 (** A positive signature rules out the adapter entry. We use the
     memory after local cleanup both for the caller's restored frame
     and for the linked IR step. *)
-Theorem direct : JointFamilies.DReturn raw locate units relocate V providers start first.
+Theorem direct : JointFamilies.DReturn (extra:=extra) raw locate units relocate V providers start first.
 Proof.
   intros i D c how j q p u site b xs m F thread d name v k child Envs
     (_ & _ & _ & _ & _ & _ & _ & Space & Within & _) _ _ [Link _] Ask (o & last & Done) Full.
@@ -78,12 +80,13 @@ Proof.
   destruct Enter as (_ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & Bytes & _ & Empty & Args & _).
   destruct Given as (fr & fuel & ir & K & ro & arr & Frame & Neg & Path & Stack & Final & _ & Clean & _).
   assert (Effect : E (env (files i)) site xs m o t).
-  { refine (LinkedIR.compiled_return _ _ _ _ _ _ _ _ _ Link Name Found _).
+  { refine (LinkedIR.compiled_return_roots extra _ _ _ _ _ _ _ _ _ Link Name Found _).
     apply (proj2 (LinkedExact.exact_abi _ _ _ site xs _ _ _ tag Sig Params Code Args)).
     exists fr,fuel,ir,o. do 6 (split; [assumption|]).
     destruct (Typed _ Sig) as [ys Packet]. destruct (site_result site),o; try contradiction; reflexivity. }
-  pose proof (LinkedRows.E_link_boundary _ _ _ _ _ _ _ Envs Effect Bytes Empty Fit (Typed _ Sig)) as Bound.
+  pose proof (LinkedRows.E_link_boundary_roots extra _ _ _ _ _ _ _ Envs Effect Bytes Empty Fit (Typed _ Sig)) as Bound.
   split; [exact (conj Effect (fun _ => Bound))|].
   exact (History.finish w _ _ _ _ (ThroughExit.refund w _ _ _ _ (Book k eq_refl) Pop (LinkedIR.lifetimes _ _ _ _ Bound)) Pop).
 Qed.
 End Image.
+End PrivateRoots.

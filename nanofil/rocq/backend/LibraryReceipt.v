@@ -18,6 +18,9 @@ Local Open Scope Z_scope.
 (** The caller reclaims its packet before it tests the exception flag.
     The addition changes only the stack pointer and flags, so the
     result still describes the same IR step. *)
+From Backend Require PrivateHeap.
+Section PrivateRoots.
+Context {extra : list Values.ptr}.
 Definition back_at (receipt : Memory.mem -> Prop) {allow_locals : bool} {result : FileCall.exit_contract} {OutsideStep : OpenIR.effect} w md os {rt} (a : addresses rt (output_lines os)) ge c parent rc dest pop resume l site t :=
   let lo := layout_of md in
   fragment result a c ge lo (fun dst here v => dst = None /\ here = l /\ exists m, receipt m /\
@@ -63,8 +66,8 @@ Proof.
 Qed.
 
 Definition rows allow md ge l site xs :=
-  (forall b, saved_row (lc_callers l) b -> InitialCaps.sources_ok ge xs (lc_mem l)) /\
-  (local_objects (lf_fn (lc_frame l)) <> [] -> allow = true /\ InitialCaps.sources_ok ge xs (lc_mem l) /\
+  (forall b, saved_row (lc_callers l) b -> InitialCaps.sources_ok ge (map WPtr extra ++ xs) (lc_mem l)) /\
+  (local_objects (lf_fn (lc_frame l)) <> [] -> allow = true /\ InitialCaps.sources_ok ge (map WPtr extra ++ xs) (lc_mem l) /\
     (SelectLocalPrefix.declarations (site_rest site) <> [] -> SelectLibraryRoom.nesting md = true)).
 
 (** A library routine and a compiled function restore the same registers
@@ -245,7 +248,7 @@ Lemma restore_delivery {allow_locals : bool} {result : FileCall.exit_contract} {
   program_ok md ge -> SelectRuntime.ready w md c -> open_reached LinkedIR.E_boundary md ge c l -> open_replay LinkedIR.E_boundary md ge c l ->
   frame_ready l -> SelectLocalState.live w md c l before ->
   (forall d, saved_row (lc_callers l) d -> keeps_rows K (lc_mem l) m) ->
-  (local_objects f <> [] -> InitialCaps.sources_ok ge xs (lc_mem l) /\ E_safe ge site xs (lc_mem l) o m /\
+  (local_objects f <> [] -> InitialCaps.sources_ok ge (map WPtr extra ++ xs) (lc_mem l) /\ (E_roots extra) ge site xs (lc_mem l) o m /\
     (SelectLocalPrefix.declarations (site_rest site) <> [] -> SelectLibraryRoom.nesting md = true)) ->
   external_site ge (config_of (layout_of md) l) site ->
   map_option (arg_x ge (view pm (lf_store lf))) (site_args site) = Some xs -> LinkedIR.accepted OutsideStep ge site xs (lc_mem l) o m ->
@@ -281,11 +284,11 @@ Proof.
     exact (SelectLibraryLocals.scope_rows _ K _ _ (fun b H => proj1 (proj1 (SelectLibraryLocals.older_rows _ _ _ _ _ _ _ _ _ _ _ PriorChain Waiting) b H)) Keeps).
   - intro Has. destruct (Local Has) as (Sources & Effect & _).
     exact (SelectLibraryLocals.scope_rows _ (fun _ => False) _ _ (fun _ _ h => h) (fun _ _ =>
-      SelectLibraryLocals.outside_rows _ _ _ _ _ _ _ Sources (conj (proj1 Replay) (proj1 (proj2 Replay))) Effect)).
+      SelectLibraryLocals.outside_rows _ _ _ _ _ _ _ Sources (conj (proj1 Replay) (proj1 (proj2 Replay))) (PrivateHeap.effect_arguments _ _ _ _ _ _ _ Effect))).
   - intros Has Pending low n. destruct (Local Has) as (_ & Effect & Test).
     destruct Program as (Valid & Plain & Reads & Env).
     pose proof (proj1 (reached_ready _ _ _ _ _ Valid Plain Reads Env Ready Reach)) as Member.
-    exact (SelectLibraryRoom.pending_room _ _ _ _ _ _ _ _ _ _ _ _ Ready Member Has (Test Pending) Effect).
+    exact (SelectLibraryRoom.pending_room _ _ _ _ _ _ _ _ _ _ _ _ Ready Member Has (Test Pending) (PrivateHeap.effect_arguments _ _ _ _ _ _ _ Effect)).
 Qed.
 
 Theorem resume_delivery {allow_locals : bool} {result : FileCall.exit_contract} {OutsideStep : OpenIR.effect} w md os {rt} (a : addresses rt (output_lines os)) ge c l site b xs o m u entry parent before
@@ -298,7 +301,7 @@ Theorem resume_delivery {allow_locals : bool} {result : FileCall.exit_contract} 
   let W := SelectRuntime.rebind w D in
   program_ok md ge -> SelectRuntime.ready w md c -> open_reached LinkedIR.E_boundary md ge c l -> open_replay LinkedIR.E_boundary md ge c l ->
   frame_ready l -> SelectLocalState.live w md c l before ->
-  rows allow_locals md ge l site xs -> E_safe ge site xs (lc_mem l) o m ->
+  rows allow_locals md ge l site xs -> (E_roots extra) ge site xs (lc_mem l) o m ->
   external_site ge (config_of (layout_of md) l) site ->
   map_option (arg_x ge (view pm (lf_store lf))) (site_args site) = Some xs -> LinkedIR.accepted OutsideStep ge site xs (lc_mem l) o m ->
   Abi.lower_function (Abi.module_symbols md) f = Some pl -> allocated_context (Abi.module_symbols md) f pl = Some rc ->
@@ -332,14 +335,15 @@ Proof.
     State Map Suspended SP Room Saves TLS Head Chain Frames Prior Origins Away Context BY MY BP Regs Top
     Child Words Root Heap Lock Back Limit Slots Held _).
   - intros d Found.
-    exact (SelectLibraryLocals.outside_rows _ _ _ _ _ _ K (Allows d Found) (conj (proj1 Replay) (proj1 (proj2 Replay))) Actual).
+    exact (SelectLibraryLocals.outside_rows _ _ _ _ _ _ K (Allows d Found) (conj (proj1 Replay) (proj1 (proj2 Replay))) (PrivateHeap.effect_arguments _ _ _ _ _ _ _ Actual)).
   - intro Has. destruct (Active Has) as (_ & Sources & Test). auto.
   - unfold balance. destruct allow_locals.
     + intros Spare H Stable lo n Start N Space. exact (SelectBank.library_reserved _ _ _ _ _ _ _ _ _ _
-        Actual (Z.le_trans _ _ _ H Start) (Spare H Stable lo n Start N Space)).
+        (PrivateHeap.effect_arguments _ _ _ _ _ _ _ Actual) (Z.le_trans _ _ _ H Start) (Spare H Stable lo n Start N Space)).
     + intros [OldFrames Spare]. split; [exact OldFrames|].
       assert (Decls : local_objects f = []).
       { destruct (local_objects f) eqn:E; [reflexivity|]. exfalso. apply Bool.diff_false_true. apply Active. change (local_objects f <> []). rewrite E. discriminate. }
       rewrite (proj1 (proj2 Control) Decls) in Spare.
       exact (SelectBank.resume _ _ _ _ (SelectBank.chain _ _ _ _ (SelectBank.refund w c [] _ _ Spare eq_refl) Reserve)).
 Qed.
+End PrivateRoots.

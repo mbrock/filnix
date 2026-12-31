@@ -19,18 +19,20 @@ Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope list_scope.
 Local Open Scope Z_scope.
+Section PrivateRoots.
+Context {extra : list Values.ptr}.
 Section Buffer.
 Variable L : LinkedIR.links.
-Local Abbreviation OutsideStep := (LinkedIR.E_link L).
+Local Abbreviation OutsideStep := (LinkedIR.E_link_roots extra L).
 Local Abbreviation allow_locals := true.
 Context (w : world) (md : Syntax.module) (os : list (list (list line))) {rt : linkage}
     (a : addresses rt (output_lines os)) (ge : genv) (table : imports) (c : function_call).
-Local Abbreviation result := (ReturnCut.result L w ge).
+Local Abbreviation result := (ReturnCut.result (extra:=extra) L w ge).
 Theorem library_segment (mode : routing a)
     s u pc f st locals label lead rest j cs m fuel pl rc d n sig args xs zs b obj addr :
   let tag := SigNumber sig in
   let code := output_lines os in let base := call_machine c in let lo := layout_of md in
-  let cut := cuts os md in let record := Lift.recorded w L (inv_by w md os a ge allow_locals mode) in
+  let cut := cuts os md in let record := Lift.recorded (extra:=extra) w L (inv_by w md os a ge allow_locals mode) in
   let res := binding_of rc d in let call := mkCallSite label res n args rest j in
   let body := Call res (Global n) args :: rest in
   let initial := mkLConfig (mkLFrame f st locals None (Exec label (lead ++ body) j)) cs m fuel in
@@ -41,7 +43,7 @@ Theorem library_segment (mode : routing a)
   let resume := SelectCall.continuation false (pc + List.length (SelectMixedCaller.setup rc ws))%nat in
   let moves := release pop ++ rfast_result rc Registers (channels_of d) in let last := (resume + List.length moves)%nat in
   let R := fun lw cap => forall K ro, active_demands w md c initial u K ro -> home_lower w K m ro u lw cap in
-  honest w rt -> SelectLibrary.library_imports w md a ge table E_safe c -> unique_labels code = true ->
+  honest w rt -> SelectLibrary.library_imports w md a ge table (E_roots extra) c -> unique_labels code = true ->
   L ge n = None -> ExitHistory.trace w OutsideStep (call_memory c) m -> open_reached OutsideStep md ge c l ->
   stays_on mode lines -> stays_on mode (SelectOutsideForm.setup n sig args) ->
   (forall v, word_at v (effective_address (mkAddress RSI 8) v) = addr -> stays mode generic_line v) ->
@@ -49,7 +51,7 @@ Theorem library_segment (mode : routing a)
   fuel < 0 -> Fuse.prepared_insts lead = [] -> In (IFunc f) md -> SelectSuspended.call_suffix lf ->
   Abi.lower_function (Abi.module_symbols md) f = Some pl -> allocated_context (Abi.module_symbols md) f pl = Some rc ->
   rc_framed rc = true -> depth rc mod 16 = 0 -> (local_objects f = [] -> locals = []) ->
-  LibraryReceipt.rows allow_locals md ge l call xs -> home_of (lo_place lo f) rc d ->
+  LibraryReceipt.rows (extra:=extra) allow_locals md ge l call xs -> home_of (lo_place lo f) rc d ->
   SelectMixed.mixed rc s u (view (lo_place lo f) st) R args xs zs ->
   (exists block, In block (fn_blocks f) /\ In (Call res (Global n) args) (b_insts block)) ->
   table n = Some b -> outside_name md n -> find_fn ge n = None -> external_target ge n = true -> is_free_name n = false ->
@@ -79,7 +81,7 @@ Proof.
   change (8 + 8 * Zlength ws <= alloc) in Fit. change (alloc mod 16 = 0) in Align.
   rewrite Zlength_correct,Width in Fit.
   assert (Room : import_room args = true) by (unfold import_room,stack_slack; apply Z.leb_le; fold pop alloc; lia).
-  refine (LibraryTransmit.transmit_segment_by L w md os a ge c mode (ReturnCut.local L w ge) s u pc f st locals label lead rest j cs m fuel pl rc (General dest) n (SelectLibrarySpan.symbol_for n tag) args xs zs start
+  refine (LibraryTransmit.transmit_segment_by (extra:=extra) L w md os a ge c mode (ReturnCut.local (extra:=extra) L w ge) s u pc f st locals label lead rest j cs m fuel pl rc (General dest) n (SelectLibrarySpan.symbol_for n tag) args xs zs start
     LocalCall Honest Machine Inv State Neg Skip Member Suffix Plan Ctx Framed Depth Room Mixed Label Len Here Inside (proj1 Tail) _).
   intros ls entry K ro arrays links Route Reach Replay Address NZ Sep Frame Saved SP Base Range Aligned Map Bytes Locals Homes Active Packet Old New Slots Scan Lock Child Parents Linked Frames All.
   fold pop in SP. fold base in Range. fold l cut.
@@ -154,8 +156,8 @@ Proof.
     intros y BY MY BPY RegY Words Root.
     assert (Control : frame_ready l) by (split; [reflexivity|]; split; [exact Names|]; split; [exact Neg|intros; discriminate]).
     assert (Site : external_site ge (config_of lo l) call) by (split; [reflexivity|]; split; [reflexivity|]; split; [exact Find|now split]).
-    destruct (LibraryMixed.through w L ge call xs _ m o m' Miss Before (proj1 Safe)) as (Accepted & _ & After & _).
-    destruct (LibraryReceipt.resume_delivery (allow_locals:=allow_locals) (result:=result) w md os a ge c l call b xs o m' t entry s u pl rc ls K ro arrays (General dest) k resume
+    destruct (LibraryMixed.through (extra:=extra) w L ge call xs _ m o m' Miss Before (proj1 Safe)) as (Accepted & _ & After & _).
+    destruct (LibraryReceipt.resume_delivery (extra:=extra) (allow_locals:=allow_locals) (result:=result) w md os a ge c l call b xs o m' t entry s u pl rc ls K ro arrays (General dest) k resume
       v' y (reserved child) K' ro' arrays' Program Ready Reach Replay Control Locals
       Effects (proj1 Safe)
       Site (SelectMixed.mixed_values _ _ _ _ _ _ _ _ _ Mixed)
@@ -163,8 +165,9 @@ Proof.
       Saves ThreadMid Head Chain Frames Heap (linked_origins _ _ Honest) Away Valid BY MY (eq_trans BPY BP)
       ltac:(intros r In; rewrite RegY; [now apply Regs|destruct r; simpl in In |- *; intuition discriminate]) Top Parents' Words Root
       NewHeap Lock' Back' Limit' Slots' Held Reserve _ After) as [SavedWords Done].
-    refine (LibraryCut.leave_thunk_by L w md os a ge c mode s rc (General dest) pop resume l call exit y initial pc u Inv Spare Tail Cut Next End _).
+    refine (LibraryCut.leave_thunk_by (extra:=extra) L w md os a ge c mode s rc (General dest) pop resume l call exit y initial pc u Inv Spare Tail Cut Next End _).
       eapply conclude; [exact (return_to_caller a c ge lo l exit resume entry y ltac:(lia) ltac:(fold base; lia) SavedWords Address)|].
       intros dst last' z (-> & -> & ->). split; [reflexivity|]. split; [reflexivity|exact Done].
 Qed.
 End Buffer.
+End PrivateRoots.

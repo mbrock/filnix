@@ -12,6 +12,8 @@ Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope Z_scope.
 
+Section PrivateRoots.
+Context {extra : list Values.ptr}.
 Lemma unsigned fuel n s : prefix "-" s = false -> prefix "-" (digits fuel n s) = false.
 Proof.
   revert n s. induction fuel as [|fuel IH]; intros n s H; [exact H|].
@@ -47,12 +49,12 @@ Qed.
 Theorem buffered_thunk w rt code (a : addresses rt code) ge lib md origin how
     site b xs m k u F thread D :
   let inner := invoke b xs m u k in let child := SelectTerms.call_machine inner in let args := ExternalMachine.site_args site in
-  per_entry w a ge lib md origin how -> identified w a ge lib site b u ->
+  per_entry (extra:=extra) w a ge lib md origin how -> identified w a ge lib site b u ->
   SelectContext.continuation F = k ->
   SelectRep.limit child <= SelectRep.stack child + 2 * SelectImportPacket.import_pop args + SelectImportPacket.import_alloc args + 40 ->
   SelectContext.wire F = SelectRep.args_of (callee b) -> SelectFramedSafety.valid_context w F inner ->
   SelectContext.entered F w inner -> BufferedOrigin.fast w md origin how F inner ->
-  registered_at w thread inner F D -> answer rt w ge site xs m F D inner k u (symbol_name b).
+  registered_at w thread inner F D -> answer (extra:=extra) rt w ge site xs m F D inner k u (symbol_name b).
 Proof.
   intros inner child args Grant Id Cont Limit Wire Valid Enter FastSource Reg.
   apply (Grant site b xs m k u F thread D); [|exact Reg].
@@ -67,7 +69,7 @@ Proof.
 Qed.
 
 Theorem thunk_corollary w rt code (a : addresses rt code) ge lib md origin :
-  per_entry w a ge lib md origin BufferedOrigin.ordinary -> LibraryOffer.contract w a ge lib md origin.
+  per_entry (extra:=extra) w a ge lib md origin BufferedOrigin.ordinary -> LibraryOffer.contract (extra:=extra) w a ge lib md origin.
 Proof.
   intros Grant site b xs m pc u F thread D
     (Id & _ & _ & Cont & Limit & Wire & Valid & Enter & Prov) k inner Reg.
@@ -83,10 +85,10 @@ Theorem direct_delivery {count} files locate units relocate i w L origin how p u
   let l := ins0 "call" [sym name] in let k := address_of (addr A) (S p) in
   let inner := invoke b xs m u k in
   @admitted count files locate units relocate i w L origin how p u site b xs m F thread D lib r ->
-  per_entry w (addr A) (env A) lib (program A) origin how ->
+  per_entry (extra:=extra) w (addr A) (env A) lib (program A) origin how ->
   foreign files locate relocate i l u = None /\ outside_call files locate relocate i l = Some (key n r) /\
   forall h, let run := file_step (addr A) h p (routed_line files locate relocate i l) u in
-    (exists v, run = Some (Go (S p),v) /\ receive w (env A) site xs m F D inner k v) \/
+    (exists v, run = Some (Go (S p),v) /\ receive (extra:=extra) w (env A) site xs m F D inner k v) \/
     (exists why, run = Some (Halt (RuntimeStop (key n r) why),u) /\
       SelectFile.runtime_exception (RuntimeStop (key n r) why) u).
 Proof.
@@ -104,3 +106,4 @@ Proof.
   - left. exists v. split; [reflexivity|exact Answer].
   - destruct Answer as (why & Halt & Allowed). right. exists why. now rewrite Halt.
 Qed.
+End PrivateRoots.

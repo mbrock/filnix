@@ -23,6 +23,8 @@ From Backend Require Joint JointInvariant JointFamilies NextChoice ImageViews Di
   SelectRun BufferEntry ImagePolicy.
 From Backend Require AdapterPaid AdapterFast SplitReturn SplitDelivery.
 Local Open Scope string_scope.
+Section PrivateRoots.
+Context {extra : list Values.ptr}.
 Section Image.
 Context {count : nat}.
 Context {arms : JointFamilies.tests count}.
@@ -52,16 +54,16 @@ Variable root : id.
 Variable first : function_call.
 Variable Linker : image_linked files locate units relocate.
 Variable Services : direct_services files locate V.
-Let E := LinkedIR.E_link L.
-Hypothesis Gates : JointFamilies.Gates arms raw locate units relocate V providers library provide marks root first.
-Hypothesis Runtime : JointFamilies.Redirect raw locate units relocate V providers library marks.
-Hypothesis Entry : JointInvariant.entry raw locate units relocate V providers root first i D c BufferedOrigin.ordinary.
+Let E := LinkedIR.E_link_roots extra L.
+Hypothesis Gates : JointFamilies.Gates (extra:=extra) arms raw locate units relocate V providers library provide marks root first.
+Hypothesis Runtime : JointFamilies.Redirect (extra:=extra) raw locate units relocate V providers library marks.
+Hypothesis Entry : JointInvariant.entry (extra:=extra) raw locate units relocate V providers root first i D c BufferedOrigin.ordinary.
 Context {result : FileCall.exit_contract} (Local : local_exit result).
 Variable os : list (list (list line)).
 Variable a : addresses (rt A) (output_lines os).
 Variable mode : routing a.
 Hypothesis Listing : A = File md (output_lines os) (rt A) a ge (table A).
-Hypothesis Policy : policy_of mode = policy_of (JointInvariant.mode (JointFamilies.ptr arms) raw locate units relocate V providers root first Linker Services i D BufferedOrigin.ordinary).
+Hypothesis Policy : policy_of mode = policy_of (JointInvariant.mode (extra:=extra) (JointFamilies.ptr arms) raw locate units relocate V providers root first Linker Services i D BufferedOrigin.ordinary).
 Lemma cross x sig base l site pl rc s u start v p xs zs dest initial :
   let f := lf_fn (lc_frame l) in let args := site_args site in let n := site_name site in
   let symbol := SelectOutsideForm.target n sig in let pc := S p in
@@ -69,9 +71,9 @@ Lemma cross x sig base l site pl rc s u start v p xs zs dest initial :
   let lines := (release pop ++ rfast_result rc Registers (channels_of dest))%list in
   let last := (pc + length lines)%nat in
   Joint.choose_route raw units V providers locate relocate library marks i x = Joint.redirect ->
-  Joint.grant raw units V providers locate relocate library marks i D c BufferedOrigin.ordinary x ->
+  Joint.grant_roots (extra:=extra) raw units V providers locate relocate library marks i D c BufferedOrigin.ordinary x ->
   ImageRedirect.request x = Some (n,sig,site_result site,args) -> Redirect.extra raw locate relocate V providers library i x = true ->
-  CallerCut.cut raw V providers i D BufferedOrigin.ordinary c l site xs ->
+  CallerCut.cut (extra:=extra) raw V providers i D BufferedOrigin.ordinary c l site xs ->
   PacketRoot.adapter c = true -> RootCut.current w md os a ge true (RootKind.support w md os a mode) [] c base initial start u ->
   open_reached E md ge c l -> Ledger.account w (call_memory c) (lc_mem l) ->
   open_reached LinkedIR.E_boundary md ge c l -> open_replay LinkedIR.E_boundary md ge c l ->
@@ -123,7 +125,7 @@ Proof.
   fold provider files A in Answer. rewrite Listing in Answer.
   destruct (Answer Call Reg Line Bound Zero) as (service & Foreign & Outside & Step).
   rewrite Open. apply as_tree. rewrite Policy.
-  eapply SelectRun.transfer with (accept:=DeliveryDesign.receive w ge site xs (lc_mem l) F childD inner k); [exact Line| | | |].
+  eapply SelectRun.transfer with (accept:=DeliveryDesign.receive (extra:=extra) w ge site xs (lc_mem l) F childD inner k); [exact Line| | | |].
   - destruct (label_pc (output_lines os) symbol) as [dst|] eqn:Found; [|contradiction].
     change (local_call (output_lines os) (Ins "call" None [sym symbol]) = Some dst) in Found.
     exists (Direct dst). split; [unfold file_decode; now rewrite Found|].
@@ -136,10 +138,10 @@ Proof.
   - right. exists service. split; [exact Foreign|]. split; [exact Outside|].
     exact Step.
   - intros y (o & t & Delivery & Safe) _.
-    destruct (AdapterPaid.receive raw locate units relocate V providers i D c library provide marks root first l site xs o t
+    destruct (AdapterPaid.receive (extra:=extra) raw locate units relocate V providers i D c library provide marks root first l site xs o t
       Gates Entry Caller Member Miss (conj Find (conj Global Free)) Safe) as (Accepted & Paid & Scope & Bank & Pending).
     destruct (Return y o t Accepted Paid Scope Bank Pending
-      (DeliveryDesign.receipt w ge site xs (lc_mem l) F childD b k v y o t Delivery Safe)) as (next & Path & Run).
+      (DeliveryDesign.receipt (extra:=extra) w ge site xs (lc_mem l) F childD b k v y o t Delivery Safe)) as (next & Path & Run).
     exists next. split; [exact Path|]. rewrite <- Policy. apply as_tree in Run.
     eapply SelectRun.carry_path with (root:=next); [| | |exact Run|apply rt_refl].
     + auto.
@@ -147,3 +149,4 @@ Proof.
     + auto.
 Qed.
 End Image.
+End PrivateRoots.

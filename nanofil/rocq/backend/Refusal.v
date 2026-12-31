@@ -143,9 +143,9 @@ Qed.
 (** The processor fixes the packet size in RDX. The entry label
     identifies the callee even if two accounts give different IR names.
     Its fixed prefix cannot be both short and long enough. *)
-Theorem separate i p u j q D o how D' c bound r E a from reply : built (files j) ->
-  GenericMiss.miss files locate relocate V L i p u j q D o how D' c bound r ->
-  refused i p u j q E a from reply -> False.
+Theorem separate {extra} i p u j q D o how D' c bound r E a from reply : built (files j) ->
+  GenericMiss.miss_roots files locate relocate V L extra i p u j q D o how D' c bound r ->
+  refused_roots extra i p u j q E a from reply -> False.
 Proof.
   intros Good (raw1 & site1 & cfg1 & F1 & ys & words & fr & First & Ok & _)
     (d & raw2 & site2 & cfg2 & F2 & Second & Trap & _).

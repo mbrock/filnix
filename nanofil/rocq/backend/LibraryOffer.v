@@ -14,6 +14,8 @@ From Backend Require LibraryMixed.
 Import ListNotations.
 Local Open Scope Z_scope.
 
+Section PrivateRoots.
+Context {extra : list Values.ptr}.
 Lemma open_bytes w md ge c l : program_ok md ge -> ready w md c -> open_reached LinkedIR.E_boundary md ge c l ->
   LocatedMemory.canonical_memory (lc_mem l).
 Proof.
@@ -74,7 +76,7 @@ Definition contract w {rt code} (a : addresses rt code) ge library md origin :=
   let k := address_of a (S pc) in let inner := invoke b xs m u k in
   registered_at w thread inner F D ->
   match call_helper rt (symbol_name b) u with
-  | Some v => exists o t, delivery F (rebind w D) inner k v o t /\ E_safe ge site xs m o t
+  | Some v => exists o t, delivery F (rebind w D) inner k v o t /\ (E_roots extra) ge site xs m o t
   | None => exists why, helper_stop rt (symbol_name b) u = Some why /\
       SelectFile.runtime_exception (RuntimeStop (symbol_name b) why) u
   end.
@@ -131,3 +133,4 @@ Proof.
   set (env := Amd64AuditWorld.World child m ro (fun _ => CNone)).
   exact (import_received _ _ _ _ _ _ _ _ _ env Given Params Packet).
 Qed.
+End PrivateRoots.

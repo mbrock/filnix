@@ -9,6 +9,8 @@ From Backend Require ImageViews LinkedIR BufferedOrigin StackWindow FastEvent Ge
 From Backend Require Spine EntryCarry.
 Import ListNotations.
 Local Open Scope string_scope.
+Section PrivateRoots.
+Context {extra : list Values.ptr}.
 Section Cases.
 Context {count:nat}.
 Local Abbreviation id := (Fin.t count).
@@ -24,8 +26,8 @@ Variable first : function_call.
 Variable stack_owner : function_call.
 Variable invariant : list (@suspended count * binding) -> id -> id -> footprint -> function_call -> binding -> nat -> machine -> Prop.
 Variable actual : @suspended count -> binding -> id -> id -> footprint -> function_call -> binding -> machine -> Prop.
-Let account := explains_extended files locate units relocate V L start first.
-Let covered := Spine.covers files locate units relocate V L start first invariant.
+Let account := explains_extended_roots (extra:=extra) files locate units relocate V L start first.
+Let covered := Spine.covers (extra:=extra) files locate units relocate V L start first invariant.
 Let run := reaches files locate relocate start first.
 Let W := ImageViews.active_world V.
 Definition crossing log i p u j q v := run log i p u /\ StackWindow.full stack_owner u /\ StackWindow.full stack_owner v /\
@@ -39,8 +41,9 @@ Lemma every_entry log i p u j q v rest D c how :
   crossing log i p u j q v -> account (into i p u j q :: log) rest j j D c how ->
   entry_account files V L first j c how.
 Proof.
-  intros Root _ Why. inversion Why; subst; clear Why; try assumption.
-  all: exact (proj1 (EntryCarry.carried files V locate units relocate L start first _ _ _ _ _ _ _ Root ltac:(eassumption))).
+  intros Root _ Why. inversion Why; subst; clear Why.
+  all: try match goal with H : child_account _ _ _ _ _ _ _ _ |- _ => apply child_facts in H; exact (proj1 H) end.
+  all: exact (proj1 (EntryCarry.carried (extra:=extra) files V locate units relocate L start first _ _ _ _ _ _ _ Root ltac:(eassumption))).
 Qed.
 
 Section One.
@@ -53,27 +56,27 @@ Let k := address_of (addr A) (S p).
 Let child receive who d c bound := invariant ((Suspend i (S p) D origin receive,how)::rest) j who d c bound q v.
 Definition override := forall site b xs m F thread d name, let c := invoke b xs m u k in
   overrides files units i name j q -> direct_ask w A origin site b xs m p u F thread d name ->
-  direct_route L A B site b q -> entry_account files V L first j c BufferedOrigin.ordinary ->
-  child (receives L A B w d F c k site xs m) j d c BufferedOrigin.ordinary.
+  direct_route L A B site b q -> child_account files V L first extra j c BufferedOrigin.ordinary ->
+  child (receives_roots L extra A B w d F c k site xs m) j d c BufferedOrigin.ordinary.
 Definition thunk := forall site b xs m F thread d, let c := invoke b xs m u k in
   ask w A origin site b xs m p u F thread d -> routes L A B site b u ->
-  label_pc (code B) (symbol_name b) = Some q -> entry_account files V L first j c BufferedOrigin.ordinary ->
-  child (receives L A B w d F c k site xs m) j d c BufferedOrigin.ordinary.
+  label_pc (code B) (symbol_name b) = Some q -> child_account files V L first extra j c BufferedOrigin.ordinary ->
+  child (receives_roots L extra A B w d F c k site xs m) j d c BufferedOrigin.ordinary.
 Definition generic := forall site b xs m F thread d r, let c := invoke b xs m u k in
   SelectLibrary.generic_ask w (program A) (addr A) (table A) origin site b xs m p u F thread d ->
   getter_route files locate i j r (site_name site) -> defines_packet B site -> generic_route L A B site b q ->
-  entry_account files V L first j c BufferedOrigin.ordinary -> child (generic_receives L A B w d F c k site xs m) j d c BufferedOrigin.ordinary.
+  child_account files V L first extra j c BufferedOrigin.ordinary -> child (generic_receives_roots L extra A B w d F c k site xs m) j d c BufferedOrigin.ordinary.
 Definition getter := forall n receive l, getter_route files locate i j q n -> nth_error (code A) p = Some l ->
   helper_form l = ins0 "call" [plt (getter_symbol (name_text n))] -> getter_request files w origin i j n l u receive ->
   child receive i D origin how.
-Definition fast := forall d c receive, FastEvent.fast files locate relocate V L i p u j q D origin how d c receive ->
-  entry_account files V L first j c BufferedOrigin.ordinary -> child receive j d c BufferedOrigin.ordinary.
-Definition missed := forall d c bound receive, GenericMiss.miss files locate relocate V L i p u j q D origin how d c bound receive ->
-  entry_account files V L first j c bound -> child receive j d c bound.
-Definition refused := forall receive, Refusal.refused files locate relocate V L i p u j q D origin how receive ->
+Definition fast := forall d c receive, FastEvent.fast_roots (extra:=extra) files locate relocate V L i p u j q D origin how d c receive ->
+  child_account files V L first extra j c BufferedOrigin.ordinary -> child receive j d c BufferedOrigin.ordinary.
+Definition missed := forall d c bound receive, GenericMiss.miss_roots files locate relocate V L extra i p u j q D origin how d c bound receive ->
+  child_account files V L first extra j c bound -> child receive j d c bound.
+Definition refused := forall receive, Refusal.refused_roots files locate relocate V L extra i p u j q D origin how receive ->
   child receive i D origin how.
-Definition buffered := forall d c receive, BufferedEvent.buffered_call files locate units V L i p u j q D origin how d c receive ->
-  entry_account files V L first j c BufferedOrigin.ordinary -> child receive j d c BufferedOrigin.ordinary.
+Definition buffered := forall d c receive, BufferedEvent.buffered_call_roots (extra:=extra) files locate units V L i p u j q D origin how d c receive ->
+  child_account files V L first extra j c BufferedOrigin.ordinary -> child receive j d c BufferedOrigin.ordinary.
 Definition buffered_getter := forall n receive, getter_route files locate i j q n ->
   nth_error (code A) p = Some (ins0 "call" [plt (getter_symbol (name_text n))]) ->
   BufferedGetter.request files w origin how i j n u receive -> child receive i D origin how.
@@ -82,7 +85,7 @@ End One.
 
 (** The caller picks one child whose result will let it resume. *)
 Hypothesis Choose : forall log i p u j q v, crossing log i p u j q v -> covered log i p u ->
-  Spine.suspend files locate units relocate V L start first stack_owner invariant actual log i p u j q.
+  Spine.suspend (extra:=extra) files locate units relocate V L start first stack_owner invariant actual log i p u j q.
 (** Other calls might put the same words in the same registers. Each
     of them must also justify running the code at the destination. *)
 Hypothesis Every : forall log i p u j q v rest D origin how, crossing log i p u j q v ->
@@ -90,7 +93,7 @@ Hypothesis Every : forall log i p u j q v rest D origin how, crossing log i p u 
 Theorem push log i p u op suf args h j q v : run log i p u -> covered log i p u ->
   StackWindow.full stack_owner u -> StackWindow.full stack_owner v -> nth_error (code (files i)) p = Some (Ins op suf args) ->
   step files locate relocate i p h (Ins op suf args) u = Some (next j q (Some (into i p u j q)),v) ->
-  Spine.suspend files locate units relocate V L start first stack_owner invariant actual log i p u j q /\ covered (into i p u j q::log) j q v.
+  Spine.suspend (extra:=extra) files locate units relocate V L start first stack_owner invariant actual log i p u j q /\ covered (into i p u j q::log) j q v.
 Proof.
   intros Run Cover Full Next At Step.
   assert (Move : crossing log i p u j q v) by (split; [exact Run|]; split; [exact Full|]; split; [exact Next|]; exists op,suf,args,h; now split).
@@ -109,3 +112,4 @@ Proof.
   - eapply BufGet; eassumption.
 Qed.
 End Cases.
+End PrivateRoots.

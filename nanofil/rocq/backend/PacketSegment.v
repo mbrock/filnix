@@ -52,12 +52,12 @@ Context (os : list (list (list line))) (a : addresses runtime (output_lines os))
 Let B := File md (output_lines os) runtime a ge table.
 Hypothesis Listing : A = B.
 Hypothesis Space : SelectCrossProtect.stack_space w (BufferedOrigin.lender c).
-Local Abbreviation result := (ReturnCut.result L w ge).
+Local Abbreviation result := (ReturnCut.result (extra:=nil) L w ge).
 Theorem segment (mode : routing a)
     s u pc f st locals label lead rest j cs m fuel pl rc d n sig args xs zs b obj addr :
   let tag := SigNumber sig in
   let code := output_lines os in let base := call_machine c in let lo := layout_of md in
-  let cut := cuts os md in let record := Lift.recorded w L (inv_by w md os a ge allow_locals mode) in
+  let cut := cuts os md in let record := Lift.recorded (extra:=nil) w L (inv_by w md os a ge allow_locals mode) in
   let res := binding_of rc d in let call := mkCallSite label res n args rest j in
   let body := Call res (Global n) args :: rest in
   let initial := mkLConfig (mkLFrame f st locals None (Exec label (lead ++ body) j)) cs m fuel in
@@ -68,7 +68,7 @@ Theorem segment (mode : routing a)
   let resume := SelectCall.continuation false (pc + List.length (SelectMixedCaller.setup rc ws))%nat in
   let moves := release pop ++ rfast_result rc Registers (channels_of d) in let last := (resume + List.length moves)%nat in
   let R := fun lw cap => forall K ro, active_demands w md c initial u K ro -> home_lower w K m ro u lw cap in
-  honest w runtime -> policy_of mode = PacketManifest.policy raw units V providers locate relocate index footprint0 ->
+  honest w runtime -> policy_of mode = PacketManifest.policy (extra:=nil) raw units V providers locate relocate index footprint0 ->
   unique_labels code = true -> NextChoice.check files provider locate relocate V index call sig = true ->
   NextChoice.loader files provider locate relocate V index call sig ->
   ExitHistory.trace w OutsideStep (call_memory c) m -> open_reached OutsideStep md ge c l -> stays_on mode lines ->

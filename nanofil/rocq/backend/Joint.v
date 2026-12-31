@@ -31,6 +31,9 @@ Local Open Scope Z_scope.
 
 (** The checker and the runtime consume the same decision for each
     allocated item. A compiled destination never needs a library effect. *)
+From Backend Require PrivateHeap.
+Section PrivateRoots.
+Context {extra : list Values.ptr}.
 Inductive route := internal | compiled | thunk | generic | redirect | release | reject.
 
 Section Image.
@@ -71,7 +74,7 @@ Proof.
 Qed.
 
 Lemma missed_edge i p u j q D c how d child binding receive :
-  GenericMiss.miss files locate relocate V L i p u j q D c how d child binding receive ->
+  GenericMiss.miss_roots files locate relocate V L extra i p u j q D c how d child binding receive ->
   ImageExtended.body_edge files L i j.
 Proof.
   intros (r & site & cfg & F & ys & words & fr & Entry & _).
@@ -97,7 +100,7 @@ Qed.
     so each right side refers to the packet image. *)
 Lemma library_transport i D c how x n sig d args :
   let A := files i in let w := at_file V i in let W := active_world V i D in
-  let extra := fun name tag result ys =>
+  let redirect_ok := fun name tag result ys =>
     match owner name,library i name,Abi.call_signature result ys with
     | None,Some r,Some s => Z.eqb tag (LibraryMixed.signature r) && Z.eqb s tag && LibraryMixed.abi r result ys &&
       LibraryMixed.exact_entry files V providers i name r && ImageLibrary.external_fast files locate i w name tag &&
@@ -114,15 +117,15 @@ Lemma library_transport i D c how x n sig d args :
       ImageLibrary.local_entry files i relocate (SelectOutsideForm.target n sig)
     | _,_ => false end /\
   Redirect.extra raw locate relocate V providers library i x =
-    match ImageRedirect.request x with Some (a,b,e,ys) => extra a b e ys | None => false end /\
-  (LibraryGeneric.grant raw V providers library i D c n <->
+    match ImageRedirect.request x with Some (a,b,e,ys) => redirect_ok a b e ys | None => false end /\
+  (LibraryGeneric.grant (extra:=extra) raw V providers library i D c n <->
     forall r obj key, library i n = Some r -> function_lower w n = Some obj ->
     external_at (addr A) (LibraryMixed.destination r) = Some key ->
     generic_header W obj (LibraryMixed.destination r) /\
-    SelectLibrary.library_imports W (program A) (addr A) (env A) (LibraryGeneric.only (env A) n r key) OpenIR.E_safe c) /\
-  (DeliveryGrant.grant raw locate relocate V providers library i D c how x <->
-    forall a b e ys, ImageRedirect.request x = Some (a,b,e,ys) -> extra a b e ys = true ->
-    DeliveryDesign.per_entry W (addr A) (env A) (LibraryChoice.named library i a) (program A) c how).
+    SelectLibrary.library_imports W (program A) (addr A) (env A) (LibraryGeneric.only (env A) n r key) (OpenIR.E_roots extra) c) /\
+  (DeliveryGrant.grant (extra:=extra) raw locate relocate V providers library i D c how x <->
+    forall a b e ys, ImageRedirect.request x = Some (a,b,e,ys) -> redirect_ok a b e ys = true ->
+    DeliveryDesign.per_entry (extra:=extra) W (addr A) (env A) (LibraryChoice.named library i a) (program A) c how).
 Proof. cbv zeta. split; [reflexivity|]. split; [reflexivity|]. split; [reflexivity|]. split; reflexivity. Qed.
 
 (** The assembler can override a weak symbol. Check every matching
@@ -292,7 +295,7 @@ Definition account := ImageExtended.entry_account files V L first.
     rows and the sources of returned pointers. The induction must prove
     this receipt rather than assume it at the root. *)
 Definition receipt i D l site xs o t := let m := lc_mem l in
-  LinkedIR.accepted (LinkedIR.E_link L) (env (files i)) site xs m o t /\
+  LinkedIR.accepted (LinkedIR.E_link_roots extra L) (env (files i)) site xs m o t /\
   History.paid (active_world V i D) m t /\ (ImageExtended.needs files L i ->
   SelectLibraryLocals.scoped (SelectImportRoots.waiting_calls l site) m t /\ identities t /\
   (forall a, InitialCaps.ordinary t (m_aux t a)) /\
@@ -305,11 +308,11 @@ Definition PacketLoad := forall i site sig, NextChoice.loader files owner locate
 (** An entry needs both a machine prefix from the root and an explanation
     of that prefix under [ImageExtended]. Neither contract below requires
     an execution to exist. *)
-Let called := NativeEntry.called_at files locate units relocate V L start_file first.
+Let called := NativeEntry.called_at_roots (extra:=extra) files locate units relocate V L start_file first.
 (** Both caller and child must have reached their entries. Given the
     caller's frame and a direct override, named packet call or buffered
     body call, the runtime must be honest at the child's ordinary binding. *)
-Definition RuntimeAtChild := forall i D origin how p u j q d c,
+Definition RuntimeAtChild_roots := forall i D origin how p u j q d c,
   let A := files i in let B := files j in let w := active_world V i D in
   DirectGrants.frame first (call_machine origin) -> called i D origin how ->
   ((exists site b xs m F thread name, c = invoke b xs m u (address_of (addr A) (S p)) /\
@@ -318,34 +321,34 @@ Definition RuntimeAtChild := forall i D origin how p u j q d c,
    (exists site b xs m F thread r, c = invoke b xs m u (address_of (addr A) (S p)) /\
     SelectLibrary.generic_ask w (program A) (addr A) (table A) origin site b xs m p u F thread d /\
     getter_route files locate i j r (site_name site) /\ defines_packet B site /\ generic_route L A B site b q) \/
-   (exists receive, BufferedEvent.buffered_call files locate units V L i p u j q D origin how d c receive)) ->
+   (exists receive, BufferedEvent.buffered_call_roots (extra:=extra) files locate units V L i p u j q D origin how d c receive)) ->
   called j d c BufferedOrigin.ordinary -> honest (active_world V j d) (rt B).
 
 (** A public adapter does not meet the fixed caller's entry condition.
     The generic contract uses the caller's actual argument sources. *)
-Definition buffered_generic i D c how n := let A := files i in let w := active_world V i D in
+Definition buffered_generic_roots i D c how n := let A := files i in let w := active_world V i D in
   forall r obj key, library i n = Some r -> function_lower w n = Some obj ->
   external_at (addr A) (LibraryMixed.destination r) = Some key ->
   generic_header w obj (LibraryMixed.destination r) /\
   forall site b xs m p u F thread d,
     BufferedOrigin.generic_ask w (program A) (addr A) (LibraryGeneric.only (env A) n r key)
       c how site b xs m p u F thread d ->
-    SelectLibrary.library_answer w (addr A) (env A) OpenIR.E_safe site b xs m p u F d.
+    SelectLibrary.library_answer w (addr A) (env A) (OpenIR.E_roots extra) site b xs m p u F d.
 
 (** A fast call and a call redirected past its local stub both need
     delivery for this entry. A generic call uses the buffered contract
     only when the caller receives its arguments through a buffer. *)
-Definition grant i D c how x := let A := files i in let w := active_world V i D in
+Definition grant_roots i D c how x := let A := files i in let w := active_world V i D in
   match choose_route i x with
   | release => SelectFree.free_links w (addr A) (program A) (env A)
   | internal | compiled | reject => True
-  | redirect => DeliveryGrant.grant raw locate relocate V providers library i D c how x
+  | redirect => DeliveryGrant.grant (extra:=extra) raw locate relocate V providers library i D c how x
   | kind => match ImageRedirect.request x with
     | Some (n,_,_,_) => let named := LibraryChoice.named library i n in
       match kind with
-      | thunk => DeliveryDesign.per_entry w (addr A) (env A) named (program A) c how
-      | generic => if BufferedOrigin.buffered c then buffered_generic i D c how n
-                   else LibraryGeneric.grant raw V providers library i D c n
+      | thunk => DeliveryDesign.per_entry (extra:=extra) w (addr A) (env A) named (program A) c how
+      | generic => if BufferedOrigin.buffered c then buffered_generic_roots i D c how n
+                   else LibraryGeneric.grant (extra:=extra) raw V providers library i D c n
       | _ => True end
     | None => True end end.
 
@@ -362,18 +365,76 @@ Definition loans i D c := let A := files i in let w := active_world V i D in
     getter contracts at the physical lender. Buffered entries also need
     helper loans there. The grants cover every item in the file, even
     when the execution never reaches that item. *)
-Definition Supply := forall i D c how, let A := files i in
+Definition Supply_roots := forall i D c how, let A := files i in
   called i D c how -> DirectGrants.frame first (call_machine c) ->
   BufferedOrigin.source (active_world V i D) (program A) c how ->
   DirectGetter.supply files locate relocate V i D (BufferedOrigin.lender c) (provide i) /\
   (BufferedOrigin.buffered c = true -> loans i D c) /\
-  forall x, In x (items (program A)) -> grant i D c how x.
+  forall x, In x (items (program A)) -> grant_roots i D c how x.
 End Image.
 
 (** The owner supplies the files, link map and first call, and chooses
     the helpers, views, providers, library registrations, getter routes
     and file marks. The conclusion ranges over every execution from the
     entry and every explanation of its suspended callers. *)
+Definition supplied_image_roots : Prop :=
+  forall T base source listing points count
+    (** The build check replays compilation and verifies the base address,
+        line maps, local labels and candidate environments. *)
+    (Accepted : ImageBuild.check T base source listing points count = true)
+    choose H unit_at patches pairs V providers library provide protected_leaf start_file first,
+  let raw := ImageBuild.files T base source listing points count Accepted choose H (fun _ _ => None) in
+  let owner := DirectManifest.owner providers in
+  let files := NextChoice.image raw owner V in let L := NextChoice.links files owner in
+  let locate := Ownership.locate count points base in
+  let units i := unit_at (Ownership.number count i) in
+  let relocate i := Resolution.resolve T patches (Ownership.number count i) in
+  let W := at_file V start_file in
+  (** Resolution checks symbol bindings against link units and relocations.
+      Placement checks the addresses of lines, including shared weak copies. *)
+  Resolution.check T base listing points count unit_at patches choose = true ->
+  Placement.check T base source listing points count unit_at (Resolution.resolve T patches) pairs = true ->
+  (** Compiled providers must match the call signatures and the required
+      prefixes of packet arguments. *)
+  PacketManifest.providers_ok raw units V providers locate relocate = true ->
+  (** The entry check uses the first machine state to check data names,
+      origins and stack bounds for every file. *)
+  forallb (fun i => DirectEntry.check V first i (program (files i))) (Ownership.enumerate count) = true ->
+  JointChecked raw units V providers locate relocate library provide protected_leaf = true ->
+  (** External data getters must agree with the inventory. A helper with
+      no local label must resolve outside the image or reach a matching
+      compiled getter. *)
+  ImageEnvironment.library_sound T H -> direct_services files locate V ->
+  (** The root runtime must implement its memory and helper contracts.
+      The first call must agree with its machine, memory and registered
+      [[root|roots]]. Its return address must lie outside the image. *)
+  honest W (rt (files start_file)) -> ready W (program (files start_file)) first ->
+  locate (SelectReturn.caller_pc (call_machine first)) = None ->
+  (** A file can copy an imported data address before its getter runs.
+      The object must already be live. In every represented state the
+      root stack must stay separate from objects and their metadata. *)
+  ImageExtended.globals files V (call_memory first) -> PacketRoot.stack_space W first ->
+  (** Returning helpers without compiled providers must preserve the
+      stack mapping. The loan scan covers even dead calls without a local
+      or foreign compiled destination. Only initialization end requires
+      an active initializer on the thread in RDI, pending caches outside
+      reserved storage and a frame within the entry stack. Other helpers
+      may receive arbitrary argument registers subject to site conditions.
+      Their contracts can allow a stop or an unchanged return. *)
+  DirectBuild.stack_contract T H first -> DirectGrants.guarded_grants files V first locate relocate ->
+  PrivateHeap.registered extra (call_memory first) ->
+  LocalRoot raw V providers start_file first -> PacketLoad raw V providers locate relocate ->
+  RuntimeAtChild_roots raw units V providers locate relocate start_file first ->
+  Supply_roots raw units V providers locate relocate library provide protected_leaf start_file first ->
+  ImageExtended.safe_extended_roots (extra:=extra) files locate units relocate V L start_file first.
+End PrivateRoots.
+
+(** Clients with no private roots keep the original contracts. They do
+    not have to prove registration for the empty list. *)
+Definition RuntimeAtChild {count : nat} := @RuntimeAtChild_roots nil count.
+Definition Supply {count : nat} := @Supply_roots nil count.
+Definition buffered_generic {count : nat} := @buffered_generic_roots nil count.
+Definition grant {count : nat} := Eval cbv beta delta [grant_roots] in @grant_roots nil count.
 Definition supplied_image : Prop :=
   forall T base source listing points count
     (** The build check replays compilation and verifies the base address,

@@ -15,6 +15,8 @@ Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope Z_scope.
 
+Section PrivateRoots.
+Context {extra : list Values.ptr}.
 Definition binding_for ge n r key := Binding key
   (mkFunc n n (result r) (map (fun k => (k,n)) (params r)) []) ge.
 Definition only ge n r key : imports := fun k => if term_eqb k n then Some (binding_for ge n r key) else None.
@@ -63,13 +65,13 @@ Definition grant D c n := forall r obj key, library i n = Some r -> function_low
   external_at (addr A) (destination r) = Some key ->
   generic_header (active_world V i D) obj (destination r) /\
   SelectLibrary.library_imports (active_world V i D) (program A) (addr A) (env A)
-    (only (env A) n r key) E_safe c.
+    (only (env A) n r key) (E_roots extra) c.
 
 Variable units : id -> nat.
 Lemma checked D c n sig d args : check n sig d args = true -> grant D c n ->
   let W := active_world V i D in let target := SelectOutsideForm.target n sig in
   exists table b obj dst g,
-    SelectLibrary.library_imports W (program A) (addr A) (env A) table E_safe c /\
+    SelectLibrary.library_imports W (program A) (addr A) (env A) table (E_roots extra) c /\
     DirectManifest.lookup raw V providers (env A) n = None /\ table n = Some b /\
     find_fn (env A) n = None /\ external_target (env A) n = true /\ is_free_name n = false /\
     fn_ret (callee b) = Abi.result_ret d /\ fast_object W n = None /\ function_lower W n = Some obj /\
@@ -102,3 +104,4 @@ Proof.
     unfold ImageLibrary.local_entry in Here. rewrite Lab,Rel in Here. now apply Z.eqb_eq in Here.
 Qed.
 End Route.
+End PrivateRoots.

@@ -26,6 +26,8 @@ Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope list_scope.
 Local Open Scope Z_scope.
+Section PrivateRoots.
+Context {extra : list Values.ptr}.
 Section Buffer.
 Context {count : nat}.
 Context {arms : JointFamilies.tests count}.
@@ -55,21 +57,21 @@ Variable Services : direct_services files locate V.
 Variable library : id -> LibraryOffer.manifest.
 Variable provide : id -> name -> bool.
 Variable marks : id -> bool.
-Hypothesis Gates : JointFamilies.Gates arms raw locate units relocate V providers library provide marks root first.
-Hypothesis Offer : JointFamilies.GetOffer raw locate units relocate V providers root first.
-Hypothesis PReturn : JointFamilies.PReturn raw locate units relocate V providers root first.
-Hypothesis Pop : JointFamilies.Pop raw V providers.
-Local Abbreviation OutsideStep := (LinkedIR.E_link L).
+Hypothesis Gates : JointFamilies.Gates (extra:=extra) arms raw locate units relocate V providers library provide marks root first.
+Hypothesis Offer : JointFamilies.GetOffer (extra:=extra) raw locate units relocate V providers root first.
+Hypothesis PReturn : JointFamilies.PReturn (extra:=extra) raw locate units relocate V providers root first.
+Hypothesis Pop : JointFamilies.Pop (extra:=extra) raw V providers.
+Local Abbreviation OutsideStep := (LinkedIR.E_link_roots extra L).
 Local Abbreviation allow_locals := true.
 Context (os : list (list (list line))) (a : addresses runtime (output_lines os)) (c : function_call).
 Let B := File md (output_lines os) runtime a ge table.
 Hypothesis Listing : A = B.
-Local Abbreviation result := (ReturnCut.result L w ge).
+Local Abbreviation result := (ReturnCut.result (extra:=extra) L w ge).
 Theorem segment (mode : routing a)
     s u pc f st locals label lead rest j cs m fuel pl rc d n sig args xs zs b obj addr :
   let tag := SigNumber sig in
   let code := output_lines os in let base := call_machine c in let lo := layout_of md in
-  let cut := cuts os md in let record := Lift.recorded w L (inv_by w md os a ge allow_locals mode) in
+  let cut := cuts os md in let record := Lift.recorded (extra:=extra) w L (inv_by w md os a ge allow_locals mode) in
   let res := binding_of rc d in let call := mkCallSite label res n args rest j in
   let body := Call res (Global n) args :: rest in
   let initial := mkLConfig (mkLFrame f st locals None (Exec label (lead ++ body) j)) cs m fuel in
@@ -80,7 +82,7 @@ Theorem segment (mode : routing a)
   let resume := SelectCall.continuation false (pc + List.length (SelectMixedCaller.setup rc ws))%nat in
   let moves := release pop ++ rfast_result rc Registers (channels_of d) in let last := (resume + List.length moves)%nat in
   let R := fun lw cap => forall K ro, active_demands w md c initial u K ro -> home_lower w K m ro u lw cap in
-  honest w runtime -> policy_of mode = policy_of (JointInvariant.mode (JointFamilies.ptr arms) raw locate units relocate V providers root first Linker Services index footprint0 BufferedOrigin.ordinary) ->
+  honest w runtime -> policy_of mode = policy_of (JointInvariant.mode (extra:=extra) (JointFamilies.ptr arms) raw locate units relocate V providers root first Linker Services index footprint0 BufferedOrigin.ordinary) ->
   unique_labels code = true -> NextChoice.check files provider locate relocate V index call sig = true ->
   NextChoice.loader files provider locate relocate V index call sig ->
   ExitHistory.trace w OutsideStep (call_memory c) m -> open_reached OutsideStep md ge c l -> stays_on mode lines ->
@@ -88,8 +90,8 @@ Theorem segment (mode : routing a)
   fuel < 0 -> Fuse.prepared_insts lead = [] -> In (IFunc f) md -> SelectSuspended.call_suffix lf ->
   Abi.lower_function (Abi.module_symbols md) f = Some pl -> allocated_context (Abi.module_symbols md) f pl = Some rc ->
   rc_framed rc = true -> depth rc mod 16 = 0 -> (local_objects f = [] -> locals = []) ->
-  CallerCut.cut raw V providers index footprint0 BufferedOrigin.ordinary c l call xs ->
-  LiveReturn.suspended raw V providers index footprint0 c l call xs ->
+  CallerCut.cut (extra:=extra) raw V providers index footprint0 BufferedOrigin.ordinary c l call xs ->
+  LiveReturn.suspended (extra:=extra) raw V providers index footprint0 c l call xs ->
   home_of (lo_place lo f) rc d ->
   SelectMixed.mixed rc s u (view (lo_place lo f) st) R args xs zs ->
   (exists block, In block (fn_blocks f) /\ In (Call res (Global n) args) (b_insts block)) ->
@@ -120,7 +122,7 @@ Proof.
   change (8 + 8 * Zlength ws <= alloc) in Fit. change (alloc mod 16 = 0) in Align.
   rewrite Zlength_correct,Width in Fit.
   assert (Room : import_room args = true) by (unfold import_room,stack_slack; apply Z.leb_le; fold pop alloc; lia).
-  refine (LibraryTransmit.transmit_segment_by L w md os a ge c mode (ReturnCut.local L w ge) s u pc f st locals label lead rest j cs m fuel pl rc (General dest) n (SelectLibrarySpan.symbol_for n tag) args xs zs start
+  refine (LibraryTransmit.transmit_segment_by (extra:=extra) L w md os a ge c mode (ReturnCut.local (extra:=extra) L w ge) s u pc f st locals label lead rest j cs m fuel pl rc (General dest) n (SelectLibrarySpan.symbol_for n tag) args xs zs start
     LocalCall Honest Machine Inv State Neg Skip Member Suffix Plan Ctx Framed Depth Room Mixed Label Len Here Inside (proj1 Tail) _).
   intros ls entry K ro arrays links Route Reach Replay Address NZ Sep Frame Saved SP Base Range Aligned Map Bytes Locals Homes Active Packet Old New Slots Scan Lock Child Parents Linked Frames All.
   fold pop in SP. fold base in Range. fold l cut.
@@ -145,7 +147,7 @@ Proof.
     ltac:(lia) ltac:(fold base; lia)
     ltac:(intros q Lq Hq; fold base in Hq; apply (SelectTrace.stack_word _ _ _ _ _ Ready MapEntry); fold base; lia) Prefix Clear _ _).
   { intros x Call Size Silent _ LX HX MX RangeX FloorX ResumeX. apply as_tree. rewrite Policy.
-    refine (JointSend.getter raw units V providers locate relocate index footprint0 root first Linker Services Offer call sig start send Built Check At0 Send0
+    refine (JointSend.getter (extra:=extra) raw units V providers locate relocate index footprint0 root first Linker Services Offer call sig start send Built Check At0 Send0
       c result cut rel B l x obj Listing Linker Outside (proj1 (initial_import _ _ _ Ready n Outside)) Pin Call Size Silent LX HX MX RangeX FloorX _).
     intros y Pair. specialize (ResumeX y Pair). apply as_tree in ResumeX. now rewrite Policy in ResumeX. }
   intros v Guard.
@@ -187,11 +189,11 @@ Proof.
     pose proof (SelectLibraryRun.same_lines args) as SameSetup.
     unfold SelectNamedSend.lines in SameSetup. apply app_inv_tail in SameSetup.
     rewrite SameSetup. apply as_tree. rewrite Policy.
-    refine (JointSend.handoff raw units V providers locate relocate index footprint0 root first Linker Services call sig start send Built Check Load At0 Send0
+    refine (JointSend.handoff (extra:=extra) raw units V providers locate relocate index footprint0 root first Linker Services call sig start send Built Check Load At0 Send0
       c result cut rel library provide marks Gates PReturn Pop B l t b xs F thread D Listing Honest Ready CallCut Ask
       ltac:(change (S at_call < List.length code)%nat; now rewrite <- Index) Page ltac:(fold base; lia) ltac:(fold base; lia) _).
     intros provider_id v' o m' _ Delivery Receipt _.
-    destruct (LiveReturn.resume raw V providers index footprint0 c l call xs o m' Susp Receipt) as [Shift Scope].
+    destruct (LiveReturn.resume (extra:=extra) raw V providers index footprint0 c l call xs o m' Susp Receipt) as [Shift Scope].
     destruct Receipt as (Accepted & Paid & _).
     pose proof (ExitHistory.returned w OutsideStep _ _ _ _ _ _ _ Before Accepted Paid) as After.
     assert (Prior : SelectLibraryLocals.scoped cs m m').
@@ -224,8 +226,9 @@ Proof.
       Saves ThreadMid Head Chain Frames Heap (linked_origins _ _ Honest) Away Valid BY MY (eq_trans BPY BP)
       ltac:(intros r In; rewrite RegY; [now apply Regs|destruct r; simpl in In |- *; intuition discriminate]) Top Parents' Words Root
       NewHeap Lock' Back' Limit' Slots' Held (fun _ => Shift) _ After) as [SavedWords Done].
-    refine (LibraryCut.leave_thunk_by L w md os a ge c mode s rc (General dest) pop resume l call exit y initial pc u Inv Spare Tail Cut Next End _).
+    refine (LibraryCut.leave_thunk_by (extra:=extra) L w md os a ge c mode s rc (General dest) pop resume l call exit y initial pc u Inv Spare Tail Cut Next End _).
       eapply conclude; [exact (return_to_caller a c ge lo l exit resume entry y ltac:(lia) ltac:(fold base; lia) SavedWords Address)|].
       intros dst last' z (-> & -> & ->). split; [reflexivity|]. split; [reflexivity|exact Done].
 Qed.
 End Buffer.
+End PrivateRoots.

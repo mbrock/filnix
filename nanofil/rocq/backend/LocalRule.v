@@ -131,7 +131,7 @@ Definition Gates_by dyn := (forall i, built (files i)) /\
   Joint.checked_with raw units V providers locate relocate library provide marks dyn arm = true.
 
 Lemma fixed dyn : Gates_by dyn -> targets_by arm ->
-  Rows.fixed pointer raw locate units relocate V providers root first Linked Services arm.
+  Rows.fixed (extra:=nil) pointer raw locate units relocate V providers root first Linked Services arm.
 Proof.
   intros [Built Pass] Words i D c os A md ge w Entry Ready Build a m Eq Policy x l pc u Site Cut Reach Track Hit.
   destruct Entry as (_ & _ & _ & Honest & _).

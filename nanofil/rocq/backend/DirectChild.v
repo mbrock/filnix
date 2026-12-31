@@ -11,6 +11,8 @@ From Backend Require JointFamilies FixedActivation.
 From Backend Require JointInvariant OriginTarget OriginFixed.
 Import ListNotations.
 Local Open Scope Z_scope.
+Section PrivateRoots.
+Context {extra : list Values.ptr}.
 Section Image.
 Context {count:nat}.
 Local Abbreviation id := (Fin.t count).
@@ -25,15 +27,15 @@ Variable first : function_call.
 Let owner := DirectManifest.owner providers.
 Let files := NextChoice.image raw owner V.
 Let L := NextChoice.links files owner.
-Hypothesis PlainBinding : JointFamilies.plain raw locate units relocate V providers start first.
+Hypothesis PlainBinding : JointFamilies.plain (extra:=extra) raw locate units relocate V providers start first.
 Hypothesis Good : forall i, built (files i).
 Hypothesis Place : placed files locate units relocate.
 Hypothesis Laws : forall i, view_laws files V i.
 Hypothesis Check : forallb (fun i => DirectEntry.check V first i (program (files i))) (Ownership.enumerate count) = true.
-Hypothesis Runtime : Joint.RuntimeAtChild raw units V providers locate relocate start first.
+Hypothesis Runtime : Joint.RuntimeAtChild_roots (extra:=extra) raw units V providers locate relocate start first.
 Context {arms : JointFamilies.tests count}.
-Hypothesis FixedRows : JointFamilies.FixedRows arms raw locate units relocate V providers start first.
-Lemma direct : forall i D c how, JointFamilies.DirectRow raw locate units relocate V providers start first i D c how.
+Hypothesis FixedRows : JointFamilies.FixedRows (extra:=extra) arms raw locate units relocate V providers start first.
+Lemma direct : forall i D c how, JointFamilies.DirectRow (extra:=extra) raw locate units relocate V providers start first i D c how.
 Proof.
   intros i D c how p u j q site b xs m F thread d name A B w k child
     Entry Room Over Route Ask Account Reached.
@@ -70,6 +72,7 @@ Proof.
   pose proof (find_fn_in _ _ _ Found) as Member.
   change (In (IFunc (callee b)) (ge_module (env (files j)))) in Member.
   rewrite (proj1 (environment_base _ _ _ (proj2 (proj2 (proj2 (Good j)))))) in Member.
+  apply child_facts in Account as [Account Roots].
   destruct (proj1 Account) as [Local Global].
   destruct (OriginTarget.cross V first i j D c A B site b xs m p u F thread d name
     Plain (proj1 (forallb_forall _ _) Check j (Ownership.full _ j)) (Good j) Anchor Honest Send Found Fast (proj1 (proj2 Room))
@@ -93,9 +96,10 @@ Proof.
   - change (line_at (addr B) (SelectReturn.caller_pc (call_machine child)) = None). rewrite PC,Cont. exact (proj2 Unique j (proj1 Over)).
   - split; [exact Anchor2|]. split; [exact (DirectGrants.down _ _ _ Frame Lim TLS Low Less Align)|].
     unfold BufferedOrigin.lender at 1. rewrite Off. split; [exact (DirectEntry.inherit_space _ (active_world V j d) _ _ _ Enter Base Less eq_refl Space)|].
-    split; [|congruence].
+    split; [|split; [congruence|exact Roots]].
     unfold BufferedOrigin.lender at 2. rewrite Off. eapply StackWindow.child; [exact Fixed|rewrite StackWindow.machine_of_lender; exact (proj1 Anchor2)|exact Enter|exact Base|exact Less|].
     rewrite StackWindow.machine_of_lender.
     destruct Frame as [->|(_ & _ & [_ High] & _)]; lia.
 Qed.
 End Image.
+End PrivateRoots.

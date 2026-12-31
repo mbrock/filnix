@@ -12,6 +12,8 @@ Import ListNotations.
 Local Open Scope list_scope.
 Local Open Scope Z_scope.
 
+Section PrivateRoots.
+Context {extra : list Values.ptr}.
 Definition plain : list (plan_item -> bool) :=
   [fam_entry; fam_body; SelectAdjust.fam_adjust; SelectAddress.fam_address;
    SelectCompare.fam_compare; SelectPredicate.fam_predicate; SelectExtend.fam_extend;
@@ -39,8 +41,8 @@ Variable md : Syntax.module.
 Variable os : list (list (list line)).
 Context {rt : linkage} (a : addresses rt (output_lines os)) (ge : genv) (mode : routing a).
 Variable borrowed : bool.
-Local Abbreviation E := (LinkedIR.E_link L).
-Let result := ReturnCut.result L w ge.
+Local Abbreviation E := (LinkedIR.E_link_roots extra L).
+Let result := ReturnCut.result (extra:=extra) L w ge.
 Let state := inv_by w md os a ge borrowed mode.
 Hypothesis Valid : validated md.
 Hypothesis Plain : plain_module md.
@@ -58,8 +60,8 @@ Proof.
   assert (Failure : FileCall.accepts_failure result).
   { intros c v o m H. exists []. split; [split; [exact H|discriminate]|discriminate]. }
   unfold plain. repeat apply Forall_cons; [..|apply Forall_nil].
-  - exact (SelectFamilies.entry_run_by w md os a ge (fun _ _ _ => false) borrowed false Built (ReturnCut.local L w ge) mode Honest).
-  - exact (SelectFamilies.body_run_by w md os a ge (fun _ _ _ => false) borrowed false Built (ReturnCut.local L w ge) mode Honest).
+  - exact (SelectFamilies.entry_run_by w md os a ge (fun _ _ _ => false) borrowed false Built (ReturnCut.local (extra:=extra) L w ge) mode Honest).
+  - exact (SelectFamilies.body_run_by w md os a ge (fun _ _ _ => false) borrowed false Built (ReturnCut.local (extra:=extra) L w ge) mode Honest).
   - exact (SelectAdjust.run_adjust_by w md os a ge mode Valid Built Typed Origins).
   - exact (SelectAddress.run_address_by w md os a ge mode Valid Plain Keep Built Typed Origins).
   - exact (SelectCompare.run_compare_by w md os a ge mode Valid Plain Keep Built Typed Origins).
@@ -113,9 +115,9 @@ Qed.
 (** For a heap object, we record the address the allocator returned.
     For a local object, we check that it fits inside the frame. *)
 Theorem dispatch (Environment : program_environment md ge) x c l pc u : handles md x = true ->
-  site os md x l pc -> cuts os md pc = true -> reaches mode c pc u -> Lift.recorded w L state c l pc u ->
+  site os md x l pc -> cuts os md pc = true -> reaches mode c pc u -> Lift.recorded (extra:=extra) w L state c l pc u ->
   run_by mode (OutsideStep:=E) FileCall.owned result ge (layout_of md) (cuts os md)
-    (rep os md (Lift.recorded w L state)) c false l pc u.
+    (rep os md (Lift.recorded (extra:=extra) w L state)) c false l pc u.
 Proof.
   intros Ok Site Cut Reach [Before Inv]. unfold handles in Ok. rewrite !orb_true_iff in Ok.
   destruct Ok as [[Heap|Local]|Other].
@@ -129,7 +131,7 @@ Proof.
     intros base n r j v Bounds Size High Memory [Point Next]. split; [exact Point|]. split; [|exact Next].
     rewrite Memory. exact (ExitHistory.local w E _ _ base n Before Bounds Size High).
   - apply existsb_exists in Other as (test & Member & Good). pose proof (rows Environment) as All.
-    rewrite Forall_forall in All. apply Lift.lift; [exact (All test Member x c l pc u Good Site Cut Reach Inv)|exact Before].
+    rewrite Forall_forall in All. apply (Lift.lift (extra:=extra)); [exact (All test Member x c l pc u Good Site Cut Reach Inv)|exact Before].
 Qed.
 
 (** The entry proof loads the arguments once. The history starts in
@@ -137,7 +139,7 @@ Qed.
 Theorem seeded s enabled : SelectScope.all_on (family_with borrowed enabled) md s = true ->
   program_environment md ge ->
   family_by (OutsideStep:=E) handles (fun prog c => SelectRuntime.ready w prog c /\ s (call_function c) = true)
-    FileCall.owned result md os a mode (services mode w md) ge (Lift.recorded w L state).
+    FileCall.owned result md os a mode (services mode w md) ge (Lift.recorded (extra:=extra) w L state).
 Proof.
   intros Checks Env. constructor; [|exact (dispatch Env)].
   intros c pc [Ready Selected] Outside At.
@@ -147,3 +149,4 @@ Proof.
   split; [now exists x|]. split; [apply ExitHistory.begin|exact State].
 Qed.
 End Execution.
+End PrivateRoots.

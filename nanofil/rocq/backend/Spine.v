@@ -10,6 +10,8 @@ From Backend Require Import Asm Amd64Machine Amd64Flow Amd64Procedure Amd64Proce
   Gimso SelectRuntime SelectCrossEdge FunctionImage ImageExtended.
 From Backend Require ImageViews LinkedIR BufferedOrigin ImageHistory StackWindow SelectReturn BufferEntry.
 Import ListNotations.
+Section PrivateRoots.
+Context {extra : list Values.ptr}.
 Section Prefix.
 Context {count:nat}.
 Local Abbreviation id := (Fin.t count).
@@ -24,7 +26,7 @@ Variable L : LinkedIR.links.
 Variable start : id.
 Variable first : function_call.
 Variable stack_owner : function_call.
-Let account := explains_extended files locate units relocate V L start first.
+Let account := explains_extended_roots (extra:=extra) files locate units relocate V L start first.
 Let run := reaches files locate relocate start first.
 Let replay := ImageHistory.replay files locate relocate.
 Let returning := ImageHistory.returning files locate relocate.
@@ -113,7 +115,7 @@ Definition observe rest i caller D c how p u := let A := files i in
   (forall op suf args h j q v, nth_error (code A) p = Some (Ins op suf args) ->
     step files locate relocate i p h (Ins op suf args) u = Some (next j q (Some (back i j q v)),v) ->
     StackWindow.full stack_owner v -> matched rest i caller D c how j q v) /\
-  exists ir, BufferedOrigin.reaches_from how (LinkedIR.E_link L) (env (files caller)) c ir /\
+  exists ir, BufferedOrigin.reaches_from how (LinkedIR.E_link_roots extra L) (env (files caller)) c ir /\
     forall access, amd64_attempts (addr A) p u access ->
       owns BufferEntry.owned (rt A) (code A) c ir u access \/ capability_permits ir access.
 
@@ -179,7 +181,7 @@ Proof.
         -- now apply shallower.
 Qed.
 
-Theorem safe : safe_extended files locate units relocate V L start first.
+Theorem safe : safe_extended_roots (extra:=extra) files locate units relocate V L start first.
 Proof.
   intros log i p u Run A. destruct (prefixes _ _ _ _ Run) as [Stack Full].
   inversion Stack as [???? Seen Cover _]; subst. pose proof Seen as (r & a & d & f & way & Why).
@@ -192,3 +194,4 @@ Proof.
   exists frame,prev,tail. auto.
 Qed.
 End Prefix.
+End PrivateRoots.

@@ -14,6 +14,8 @@ From Backend Require ImageGet ImagePolicy SelectRuntime SelectFamilies SelectRun
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope Z_scope.
+Section PrivateRoots.
+Context {extra : list Values.ptr}.
 Section Image.
 Context {count:nat}.
 Context {pointer : JointInvariant.test count}.
@@ -39,10 +41,10 @@ Variable c : function_call.
 Variable os : list (list (list line)).
 Variable a : addresses (rt A) (output_lines os).
 Variable m : routing a.
-Let mode := JointInvariant.mode pointer raw locate units relocate V providers start first Linked Services i D BufferedOrigin.ordinary.
+Let mode := JointInvariant.mode (extra:=extra) pointer raw locate units relocate V providers start first Linked Services i D BufferedOrigin.ordinary.
 
 Lemma imported {E result} provide n :
-  JointFamilies.GetOffer raw locate units relocate V providers start first ->
+  JointFamilies.GetOffer (extra:=extra) raw locate units relocate V providers start first ->
   PacketRoot.adapter c = true -> code A = output_lines os -> policy_of m = policy_of mode ->
   supply files locate relocate V i D (BufferedOrigin.lender c) provide -> provide n = true ->
   imported_ok md n = true -> copies_global md n -> RootGetCore.core E result w md os a ge m c n true.
@@ -57,7 +59,7 @@ Proof.
       destruct (Term.lookup _ _) as [[v cap]|]; [|discriminate]. destruct cap; try discriminate.
       rewrite !andb_true_iff,Z.eqb_eq in Agree. destruct Agree as [[_ ->] NameEq]. apply term_eqb_eq in NameEq. now subst. }
   destruct (SelectRun.leaves (policy_of m) line u) eqn:Away.
-  - destruct (RootCross.remote (pointer:=pointer) raw locate units relocate V providers start first i D c provide n p u l K ro arr
+  - destruct (RootCross.remote (extra:=extra) (pointer:=pointer) raw locate units relocate V providers start first i D c provide n p u l K ro arr
       Linked (Services i) Offer Honest Env Test Ready Supply Bind Kind ltac:(rewrite <- Code in Missing,At,Size; assumption) Function
       ltac:(rewrite <- Code in Missing,At,Size; assumption) ltac:(rewrite <- Code in Missing,At,Size; assumption) ltac:(rewrite Policy in Away; exact Away) Room State Roots Keep)
       as (accept & Request & Resume).
@@ -75,10 +77,10 @@ Proof.
 Qed.
 
 Lemma row provide : RootGetCore.local ->
-  JointFamilies.GetOffer raw locate units relocate V providers start first ->
+  JointFamilies.GetOffer (extra:=extra) raw locate units relocate V providers start first ->
   FunctionImage.built A -> SelectRuntime.honest w (rt A) -> PacketRoot.adapter c = true ->
   force_pieces (module_code_allocated md) = Some os -> policy_of m = policy_of mode ->
-  AdapterSplit.row raw V providers i D c os a m (fun x => accepts provide os md x = true /\
+  AdapterSplit.row (extra:=extra) raw V providers i D c os a m (fun x => accepts provide os md x = true /\
     supply files locate relocate V i D (BufferedOrigin.lender c) provide).
 Proof.
   intros Local Offer (_ & _ & (out & Build & Code & Unique) & Env) Honest Test Built Policy
@@ -97,3 +99,4 @@ Proof.
     exact (ImageGet.here files locate units relocate i n dst false t Visible Linked Label Bound).
 Qed.
 End Image.
+End PrivateRoots.

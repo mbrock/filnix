@@ -16,6 +16,8 @@ From Backend Require SelectTrack.
 Import ListNotations.
 Local Open Scope Z_scope.
 
+Section PrivateRoots.
+Context {extra : list Values.ptr}.
 Definition back_at {allow_locals : bool} {result : FileCall.exit_contract} {OutsideStep : OpenIR.effect} w md os {rt} (a : addresses rt (output_lines os)) ge c parent rc dest pop resume l site t m :=
   let lo := layout_of md in
   fragment result a c ge lo (fun dst here v => dst = None /\ here = l /\
@@ -202,7 +204,7 @@ Qed.
 Local Open Scope nat_scope.
 Let cut := cuts os md.
 Context (L : LinkedIR.links) (borrow : bool).
-Let routed mode := rep os md (Lift.recorded w L (inv_by w md os a ge borrow mode)).
+Let routed mode := rep os md (Lift.recorded (extra:=extra) w L (inv_by w md os a ge borrow mode)).
 
 (** If the packet fits in registers, the call itself takes the IR step.
     Otherwise the stack adjustment takes that step before the first move. *)
@@ -210,7 +212,7 @@ Lemma resume mode parent rc dest pop resume l call r initial start u m :
   let moves := rfast_result rc Registers (channels_of dest) in
   let last := resume + length (release pop ++ moves) in
   inv_by w md os a ge borrow mode c initial start u -> balance w borrow c (lc_frame l) (lc_callers l) (lc_mem l) ->
-  ExitHistory.trace w (LinkedIR.E_link L) (call_memory c) m -> straight md os resume (release pop ++ moves) ->
+  ExitHistory.trace w (LinkedIR.E_link_roots extra L) (call_memory c) m -> straight md os resume (release pop ++ moves) ->
   ordinary_cut os md last -> (forall m st, exists y, site os md y (resume_at l call m st) last) ->
   back_at (allow_locals:=borrow) (OutsideStep:=OutsideStep) (result:=result) w md os a ge c parent rc dest pop resume l call r m ->
   advance_by (OutsideStep:=OutsideStep) a c ge lo cut (routed mode) result mode l resume r.
@@ -238,3 +240,4 @@ Proof.
   destruct (release pop); [exact Done|exists l; split; [apply rt_refl|exact Done]].
 Qed.
 End Return.
+End PrivateRoots.

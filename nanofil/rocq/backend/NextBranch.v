@@ -14,6 +14,8 @@ From Backend Require DirectProvider SelectLibrarySpan SelectThunkPacket SelectLi
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope Z_scope.
+Section PrivateRoots.
+Context {extra : list Values.ptr}.
 Section Derive.
 Context {count:nat}.
 Local Abbreviation id := (Fin.t count).
@@ -153,7 +155,7 @@ Qed.
 Variable D : footprint.
 Variable origin : function_call.
 Let src := active_world V i D.
-Let E := LinkedIR.E_link L.
+Let E := LinkedIR.E_link_roots extra L.
 Lemma request u b xs m F thread childD :
   let k := address_of (addr A) (S p) in let c := invoke b xs m u k in
   table A n = Some b -> (exists f block, In (IFunc f) (program A) /\ In block (fn_blocks f) /\
@@ -165,7 +167,7 @@ Lemma request u b xs m F thread childD :
   entered_generic F src c (buffer_args args) -> registered_generic src thread c F childD ->
   (exists d, BufferedOrigin.reaches_from BufferedOrigin.ordinary E (env A) origin d /\ c_mem d = m) ->
   exists j q, foreign files locate relocate i generic_line u = Some (j,q) /\
-    branch files provider locate relocate V i D origin p u (fun v => SelectCrossProtect.slots_at (BufferedOrigin.lender origin) v /\
+    branch (extra:=extra) files provider locate relocate V i D origin p u (fun v => SelectCrossProtect.slots_at (BufferedOrigin.lender origin) v /\
       exists o last, PacketRoot.result E (active_world V j childD) (env (files j)) c (Returned k) v o last /\
         Ledger.account src m last).
 Proof.
@@ -197,10 +199,11 @@ Lemma checked u b xs m F thread childD :
   BufferedOrigin.generic_ask src (program A) (addr A) (table A) origin BufferedOrigin.ordinary site b xs m p u F thread childD ->
   (exists d, BufferedOrigin.reaches_from BufferedOrigin.ordinary E (env A) origin d /\ c_mem d = m) ->
   pushable files i p u -> exists j q accept, foreign files locate relocate i generic_line u = Some (j,q) /\
-    branch files provider locate relocate V i D origin p u accept.
+    branch (extra:=extra) files provider locate relocate V i D origin p u accept.
 Proof.
   intros (Row & _ & Member & Pin & Mem & _ & _ & Call & Test & Room & Cont & _ & Context & Source & Cells & Reg) Path Push.
   destruct (request u b xs m F thread childD Row Member Pin Mem Call Test Push Room Cont Context Source Cells Reg Path)
     as (j & q & Away & Branch). exists j,q. eexists. exact (conj Away Branch).
 Qed.
 End Derive.
+End PrivateRoots.

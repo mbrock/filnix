@@ -13,6 +13,9 @@ From Backend Require SelectIndirectLink.
 From Backend Require PushPlan JointPolicy DirectArms GetterCut.
 Import ListNotations.
 Local Open Scope string_scope.
+From Backend Require PrivateHeap.
+Section PrivateRoots.
+Context {extra : list Values.ptr}.
 Definition test count := Fin.t count -> list (list (list line)) -> plan_item -> bool.
 Section Image.
 Context {count:nat}.
@@ -31,8 +34,8 @@ Variable first : function_call.
 Let owners := DirectManifest.owner providers.
 Let files := NextChoice.image raw owners V.
 Let L := NextChoice.links files owners.
-Let why := explains_extended files locate units relocate V L start first.
-Let actual := PushPlan.actual raw V providers.
+Let why := explains_extended_roots (extra:=extra) files locate units relocate V L start first.
+Let actual := PushPlan.actual (extra:=extra) raw V providers.
 Let prefix := ImagePolicy.prefix files locate relocate.
 Let crossing := Push.crossing files locate relocate start first (BufferedOrigin.lender first).
 Let replay := ImageHistory.replay files locate relocate.
@@ -40,15 +43,16 @@ Definition initial i c how l := exists fr st fuel,
   (fuel < 0)%Z /\ BufferedOrigin.entry_frame how (call_function c) (call_arguments c) = Some fr /\
   loaded (lo_place (layout_of (program (files i))) (call_function c)) (fr_env fr) st /\
   l = mkLConfig (Located.placed fr st) [] (call_memory c) fuel.
-Definition cut i D := DirectArms.cut raw V providers i D (initial i).
+Definition cut i D := DirectArms.cut (extra:=extra) raw V providers i D (initial i).
 Definition entry i D c how := let A := files i in let w := active_world V i D in
-  NativeEntry.called_at files locate units relocate V L start first i D c how /\
+  NativeEntry.called_at_roots (extra:=extra) files locate units relocate V L start first i D c how /\
   entry_account files V L first i c how /\ FixedActivation.entry w A c how /\
   honest w (rt A) /\ returns_outside (addr A) c /\ DirectInventory.anchor w first c /\
   DirectGrants.frame first (call_machine c) /\ PacketRoot.stack_space w (BufferedOrigin.lender c) /\ StackWindow.within (BufferedOrigin.lender first) (BufferedOrigin.lender c) /\
-  (PacketRoot.adapter c = true -> FunctionImage.adapter_link w A (call_function c)).
+  (PacketRoot.adapter c = true -> FunctionImage.adapter_link w A (call_function c)) /\
+  PrivateHeap.registered extra (call_memory c).
 Definition finish (rest:frames) i D c how := forall v,
-  (exists o m, SharedExit.at_label raw V providers i D c c (Returned (SelectReturn.caller_pc (call_machine c))) v o m) ->
+  (exists o m, SharedExit.at_label (extra:=extra) raw V providers i D c c (Returned (SelectReturn.caller_pc (call_machine c))) v o m) ->
   match locate (SelectReturn.caller_pc (call_machine c)) with
   | Some (j,q) => StackWindow.full (BufferedOrigin.lender first) v -> Spine.matched actual rest i i D c how j q v
   | None => rest = [] /\ SelectReturn.caller_pc (call_machine c) = SelectReturn.caller_pc (call_machine first)
@@ -79,23 +83,24 @@ Definition remote i D how c p x u accept := exists j q,
   foreign files locate relocate i x u = Some (j,q) /\ pushable files i p u /\ selected i D j q how c p x u accept.
 Definition policy i D := JointPolicy.Policy raw locate relocate V providers i
   (fun _ _ _ _ _ _ => False) (remote i D) (selected i D) (fun _ _ _ _ _ _ => iff_refl _).
-Definition request i D how := JointPolicy.request raw locate units relocate V providers i D how (policy i D).
+Definition request i D how := JointPolicy.request (private:=extra) raw locate units relocate V providers i D how (policy i D).
 Variable Linked : image_linked files locate units relocate.
 Variable Services : direct_services files locate V.
-Definition mode i D how := JointPolicy.mode raw locate units relocate V providers i D how (policy i D) Linked (Services i).
-Definition cur i D c how := JointPolicy.cursor raw locate units relocate V providers i D how (policy i D)
-  Linked (Services i) c (fun _ => BufferEntry.owned) (fun _ => SharedExit.at_label raw V providers i D c) (initial i c).
+Definition mode i D how := JointPolicy.mode (private:=extra) raw locate units relocate V providers i D how (policy i D) Linked (Services i).
+Definition cur i D c how := JointPolicy.cursor (private:=extra) raw locate units relocate V providers i D how (policy i D)
+  Linked (Services i) c (fun _ => BufferEntry.owned) (fun _ => SharedExit.at_label (extra:=extra) raw V providers i D c) (initial i c).
 Definition body rest i D c how p u := entry i D c how /\ finish rest i D c how /\ cur i D c how p u.
 Definition visit rest i caller D c how p u := exists state : nat -> machine -> Prop, state p u /\
   forall r t, state r t ->
-    (StackWindow.full (BufferedOrigin.lender first) t -> Spine.observe files locate relocate L first (BufferedOrigin.lender first) actual rest i caller D c how r t) /\
+    (StackWindow.full (BufferedOrigin.lender first) t -> Spine.observe (extra:=extra) files locate relocate L first (BufferedOrigin.lender first) actual rest i caller D c how r t) /\
     (forall n, nth_error (code (files i)) r = Some (Label (LSym n)) -> state (S r) t) /\
     forall op suf args h j q change v, nth_error (code (files i)) r = Some (Ins op suf args) ->
       FunctionImage.step files locate relocate i r h (Ins op suf args) t = Some (next j q change,v) ->
       match change with None => j=i /\ state q v | Some (into _ _ _ _ _) => False | Some (back _ _ _ _) => True end.
 Definition inv := PushPlan.invariant raw locate relocate V providers first body visit.
-Definition Choose := PushPlan.Choose raw locate units relocate V providers start first body visit.
-Definition Every := PushPlan.Every raw locate units relocate V providers start first body visit.
+Definition Choose := PushPlan.Choose (extra:=extra) raw locate units relocate V providers start first body visit.
+Definition Every := PushPlan.Every (extra:=extra) raw locate units relocate V providers start first body visit.
 Definition select := forall i D c how p, entry i D c how ->
   label_pc (code (files i)) (call_label c) = Some p -> cur i D c how p (call_machine c).
 End Image.
+End PrivateRoots.

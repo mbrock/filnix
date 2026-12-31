@@ -11,6 +11,8 @@ From Backend Require JointFamilies GetterState GetterMatch.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope Z_scope.
+Section PrivateRoots.
+Context {extra : list Values.ptr}.
 Section Visit.
 Context {count:nat}.
 Local Abbreviation id := (Fin.t count).
@@ -26,7 +28,7 @@ Let files := NextChoice.image raw (DirectManifest.owner providers) V.
 
 (** The getter saves the caller's binding. Its reply suffices to
     resume the caller even when the caller entered through an adapter. *)
-Theorem offer : JointFamilies.GetOffer raw locate units relocate V providers start first.
+Theorem offer : JointFamilies.GetOffer (extra:=extra) raw locate units relocate V providers start first.
 Proof.
   intros i D c how j q p x u n receive Route Form Request log rest v _ At Why _ _.
   exists receive,i,D,c,how. split; [|now intros t Reply].
@@ -37,7 +39,7 @@ Qed.
 
 (** A warm getter only needs the physical stack loan. A cold getter
     also calls two helpers, which must respect the saved binding. *)
-Theorem visit : JointFamilies.GetVisit raw locate units relocate V providers start first.
+Theorem visit : JointFamilies.GetVisit (extra:=extra) raw locate units relocate V providers start first.
 Proof.
   intros i D c how log rest j q p x u n receive v (Valid & _ & _ & Env) Build
     (_ & _ & [Src _] & Honest & _) Prefix (_ & _ & _ & op & suf & args & h & Line & Step)
@@ -46,7 +48,7 @@ Proof.
   unfold enter_local in Step. destruct (_ && _)%bool; [|discriminate].
   assert (Start : v = push_address u (address_of (addr (files i)) (S p))) by (inversion Step; reflexivity).
   clear Step Eq. subst v. fold files in At,Away,Push,Route,Build,Env,Valid,Src,Honest.
-  pose proof (GetterState.package raw locate relocate V providers first i j D c how p receive rest q
+  pose proof (GetterState.package (extra:=extra) raw locate relocate V providers first i j D c how p receive rest q
     (push_address u (address_of (addr (files i)) (S p)))) as Pack.
   destruct (Physical _ Form) as [[accept Visit]|(k & m & X & Check & Kind & _ & Mem & Limit & Low & High & Contract)].
   - destruct (PacketVisit.run files locate relocate V i D c j q p u x accept Build Honest Away Visit)
@@ -108,3 +110,4 @@ Proof.
         [now left|right; now left|right; right; now exists key,why].
 Qed.
 End Visit.
+End PrivateRoots.

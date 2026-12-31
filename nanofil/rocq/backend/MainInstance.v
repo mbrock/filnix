@@ -13,12 +13,12 @@ From Backend Require JointFamilies JointLabel NextChoice Joint ImageExtended Lin
 From Backend Require Import MainGrants MainLinks MainHonest MainSupply.
 From Backend Require ResolutionControl BufferedOrigin FixedActivation.
 Lemma child : Joint.RuntimeAtChild raw units V providers locate relocate root first.
-Proof. unfold Joint.RuntimeAtChild. intros. apply runtime. Qed.
+Proof. unfold Joint.RuntimeAtChild,Joint.RuntimeAtChild_roots. intros. apply runtime. Qed.
 Lemma same : LinkedSafety.accepted linked choices H V first accepted_image = accepted.
 Proof. apply (UIP_dec bool_dec). Qed.
 
 (** The linked image passes the checker with the original caller frame in place. *)
-Theorem instance : JointFamilies.FixedRows JointFamilies.disabled raw locate units relocate V providers root first ->
+Theorem instance : JointFamilies.FixedRows (extra:=nil) JointFamilies.disabled raw locate units relocate V providers root first ->
   ImageExtended.safe_extended files locate units relocate V (NextChoice.links files owner) root first.
 Proof.
   intro Rows.
@@ -34,7 +34,7 @@ Proof.
 Qed.
 
 (** We can also supply each check separately to the theorem for an explicit image. *)
-Theorem direct : JointFamilies.FixedRows JointFamilies.disabled raw locate units relocate V providers root first ->
+Theorem direct : JointFamilies.FixedRows (extra:=nil) JointFamilies.disabled raw locate units relocate V providers root first ->
   ImageExtended.safe_extended files locate units relocate V (NextChoice.links files owner) root first.
 Proof.
   intro Rows.

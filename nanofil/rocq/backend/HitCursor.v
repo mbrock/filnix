@@ -68,7 +68,7 @@ Definition edge p u j := scope j = true /\ unique_line files locate i (S p) /\
 Definition offer c p u j q accept := edge p u j /\ exists d child receive,
  FastEvent.fast files locate relocate V L i p u j q D c BufferedOrigin.ordinary d child receive /\
  entry_account files V L first j child BufferedOrigin.ordinary /\ accept = (fun v => SelectCrossProtect.slots_at c v /\
- exists o m, ReturnCut.result L (active_world V j d) (env (files j)) child
+ exists o m, ReturnCut.result (extra:=nil) L (active_world V j d) (env (files j)) child
    (Returned (address_of (addr A) (S p))) v o m).
 (** Named requests keep their original meaning. *)
 Definition request c p l u accept := DirectPolicy.request files locate units relocate V L i D c p l u accept \/
@@ -76,7 +76,7 @@ Definition request c p l u accept := DirectPolicy.request files locate units rel
 (** Only the request changes. The image still decides when execution leaves. *)
 Definition policy := SelectRun.Policy (ImagePolicy.prefix files locate relocate i)
  (ImagePolicy.leaves files locate relocate i) request (fun _ _ => True).
-Let branch := SelectRun.tree (addr A) (LinkedIR.E_link L) policy FileCall.owned (ReturnCut.result L w (env A))
+Let branch := SelectRun.tree (addr A) (LinkedIR.E_link L) policy FileCall.owned (ReturnCut.result (extra:=nil) L w (env A))
  (env A) (layout_of (program A)).
 Let pre := ImagePolicy.prefix files locate relocate i.
 (** The cursor keeps the IR path and the remaining instruction proof together. *)

@@ -30,6 +30,8 @@ From Backend Require Joint JointInvariant JointFamilies DirectManifest NextChoic
 From Backend Require NextBranch LiveRows JointSegment RowsAtCut FastCross.
 From Backend Require LibraryMixed LibraryGeneric LibraryChoice DirectSelect SelectLibraryRoom SelectLocalPrefix.
 From Backend Require DeliveryProof DeliveryGrant DeliveryDesign Redirect LiveReturn.
+Section PrivateRoots.
+Context {extra : list Values.ptr}.
 Section Fixed.
 Context {count:nat}.
 Context {arms : JointFamilies.tests count}.
@@ -48,14 +50,14 @@ Variable first : function_call.
 Let owner := DirectManifest.owner providers.
 Let files := NextChoice.image raw owner V.
 Let L := NextChoice.links files owner.
-Let effect := LinkedIR.E_link L.
+Let effect := LinkedIR.E_link_roots extra L.
 Variable Linker : image_linked files locate units relocate.
 Variable Services : direct_services files locate V.
-Hypothesis Gates : JointFamilies.Gates arms raw locate units relocate V providers library provide marks root first.
-Hypothesis Return : JointFamilies.PReturn raw locate units relocate V providers root first.
-Hypothesis Offer : JointFamilies.GetOffer raw locate units relocate V providers root first.
-Hypothesis Pop : JointFamilies.Pop raw V providers.
-Hypothesis Redirected : JointFamilies.Redirect raw locate units relocate V providers library marks.
+Hypothesis Gates : JointFamilies.Gates (extra:=extra) arms raw locate units relocate V providers library provide marks root first.
+Hypothesis Return : JointFamilies.PReturn (extra:=extra) raw locate units relocate V providers root first.
+Hypothesis Offer : JointFamilies.GetOffer (extra:=extra) raw locate units relocate V providers root first.
+Hypothesis Pop : JointFamilies.Pop (extra:=extra) raw V providers.
+Hypothesis Redirected : JointFamilies.Redirect (extra:=extra) raw locate units relocate V providers library marks.
 Variable i : id.
 Variable D : SelectRuntime.footprint.
 Variable c : function_call.
@@ -68,21 +70,21 @@ Let lo := layout_of md.
 
 (** The checked item identifies the call. Its position in the running
     function gives us the caller's live objects and return address. *)
-Theorem row : JointInvariant.entry raw locate units relocate V providers root first i D c BufferedOrigin.ordinary ->
+Theorem row : JointInvariant.entry (extra:=extra) raw locate units relocate V providers root first i D c BufferedOrigin.ordinary ->
   SelectRuntime.ready w md c -> forall os (a:addresses (rt A) (output_lines os)) (mode:routing a),
   force_pieces (Regs.module_code_allocated md) = Some os -> A = File md (output_lines os) (rt A) a ge (table A) ->
-  policy_of mode = policy_of (JointInvariant.mode (JointFamilies.ptr arms) raw locate units relocate V providers root first Linker Services i D BufferedOrigin.ordinary) ->
+  policy_of mode = policy_of (JointInvariant.mode (extra:=extra) (JointFamilies.ptr arms) raw locate units relocate V providers root first Linker Services i D BufferedOrigin.ordinary) ->
   forall x l pc u, Joint.outside md x = true -> resumes os md x = [] ->
   (exists n sig d args, request x = Some (n,sig,d,args) /\
     ((PacketChoice.route raw locate units relocate V providers library i x = true /\
       exists j, owner n = Some j /\ SelectRuntime.fast_object (ImageViews.shared_world V) n = None) \/
-     DirectSelect.library_path files locate units relocate V L i D c n sig d args \/
+     DirectSelect.library_path (extra:=extra) files locate units relocate V L i D c n sig d args \/
      (Joint.choose_route raw units V providers locate relocate library marks i x = Joint.redirect /\
-      Joint.grant raw units V providers locate relocate library marks i D c BufferedOrigin.ordinary x /\
+      Joint.grant_roots (extra:=extra) raw units V providers locate relocate library marks i D c BufferedOrigin.ordinary x /\
       Redirect.extra raw locate relocate V providers library i x = true))) ->
   site os md x l pc -> cuts os md pc = true -> reaches mode c pc u ->
-  let state := tracking effect md ge (fun _ => True) (Lift.recorded w L (inv_by w md os a ge true mode)) in
-  state c l pc u -> run_by mode (OutsideStep:=effect) FileCall.owned (ReturnCut.result L w ge) ge lo
+  let state := tracking effect md ge (fun _ => True) (Lift.recorded (extra:=extra) w L (inv_by w md os a ge true mode)) in
+  state c l pc u -> run_by mode (OutsideStep:=effect) FileCall.owned (ReturnCut.result (extra:=extra) L w ge) ge lo
     (cuts os md) (rep os md state) c false l pc u.
 Proof.
   intros Entry Fixed os a mode Built Listing Policy x l pc u Passed NoResume
@@ -178,7 +180,7 @@ Proof.
   pose proof (extend_run _ _ _ _ _ _ Actual (OpenLocated.lift_run _ _ _ _ _ (local_run _ _ _ _ _ Loc))) as Reached.
   assert (Waiting : exists K ro, SelectRetained.caller_demands w md c atcall u K ro).
   { destruct Roots as (K & ro & arrays & _ & _ & _ & Wait & _). now exists K,ro. }
-  pose proof (LiveRows.caller raw locate units relocate V providers library provide marks i D c atcall site xs u Pass
+  pose proof (LiveRows.caller (extra:=extra) raw locate units relocate V providers library provide marks i D c atcall site xs u Pass
     Program (proj1 (proj1 (SelectRuntime.ready_at _ _ _ Ready))) AtCall Reached Waiting Alive Bank eq_refl
     (SelectMixed.mixed_values _ _ _ _ _ _ _ _ ge Given)) as CallCut.
   destruct Paths as [(Test & j0 & Own & Obj)|[Choices|(Test & Grant & Extra)]].
@@ -215,9 +217,9 @@ Proof.
     { apply ImageLibraryLines.caller. intro v. unfold stays. rewrite Policy.
       refine (direct_here files locate i units relocate target entry v Linker NoOverride NoBound _ _); fold A; rewrite Listing; [exact Target|exact InRange]. }
     fold files A in Miss. fold owner files A in Unique. rewrite Listing in Miss,Unique.
-    destruct (SendCut.live raw V providers i locate units relocate library provide marks root first D c _ atcall site xs Gates Entry CallCut (conj Find (conj Global Free)))
+    destruct (SendCut.live (extra:=extra) raw V providers i locate units relocate library provide marks root first D c _ atcall site xs Gates Entry CallCut (conj Find (conj Global Free)))
       as (_ & _ & Susp).
-    refine (JointSegment.segment raw units V providers locate relocate i D All Linker root first Services library provide marks Gates Offer Return Pop os a c Listing mode
+    refine (JointSegment.segment (extra:=extra) raw units V providers locate relocate i D All Linker root first Services library provide marks Gates Offer Return Pop os a c Listing mode
       s u (start os x) (fn x) st locals (b_label b) lead rest (b_jump b) cs m fuel (lowered x) rc d name sig args xs zs binding obj _
       Honest Policy Unique Checked (Load site sig) Before
       (extend_run _ _ _ _ _ _ Actual (OpenLocated.lift_run _ _ _ _ _ (local_run _ _ _ _ _ Loc))) LocalCall
@@ -241,10 +243,10 @@ Proof.
     { destruct Branch as [(lib & Imports & Rows)|(lib & binding & obj & Imports & Row & Find & Global & Free & _)].
       - destruct (Rows (b_label b) rest (b_jump b)) as (r & _ & _ & _ & _ & _ & Find & Global & Free & _). auto.
       - auto. }
-    destruct (SendCut.live raw V providers i locate units relocate library provide marks root first D c _ atcall site xs Gates Entry CallCut TargetAt)
+    destruct (SendCut.live (extra:=extra) raw V providers i locate units relocate library provide marks root first D c _ atcall site xs Gates Entry CallCut TargetAt)
       as (_ & _ & Susp).
-    assert (Effects : LibraryReceipt.rows true md ge atcall site xs).
-    { apply (RowsAtCut.rows raw V providers i D c atcall site xs Susp Member).
+    assert (Effects : LibraryReceipt.rows (extra:=extra) true md ge atcall site xs).
+    { apply (RowsAtCut.rows (extra:=extra) raw V providers i D c atcall site xs Susp Member).
       change (local_objects (fn x) <> [] -> SelectLocalPrefix.declarations rest <> [] -> SelectLibraryRoom.nesting md = true).
       intros Has Pending. destruct (local_objects (fn x)); [contradiction|]. unfold done_call in Permit. rewrite Orig in Permit.
       change (match SelectLocalPrefix.declarations rest with [] => true | _ => false end || SelectLibraryRoom.nesting md = true) in Permit.
@@ -260,7 +262,7 @@ Proof.
       refine (getter_here files locate i units relocate name g v Linker _ Symbol OutsideGetter). fold A; rewrite Listing; exact NoGetter. }
     destruct Branch as [(lib & Imports & Rows)|(lib & binding & obj & Imports & Row & Find & Global & Free & Ret & Object & Pin & Header & AtEntry & Capable)].
     2: { fold A in Imports,AtEntry. rewrite Listing in Imports,AtEntry,Unique.
-      refine (LibraryBuffer.library_segment L w md os a ge lib c mode s u (start os x) (fn x) st locals (b_label b) lead rest (b_jump b) cs m fuel
+      refine (LibraryBuffer.library_segment (extra:=extra) L w md os a ge lib c mode s u (start os x) (fn x) st locals (b_label b) lead rest (b_jump b) cs m fuel
         (lowered x) rc d name sig args xs zs binding obj dst Honest Imports Unique Miss Before
         (extend_run _ _ _ _ _ _ Actual (OpenLocated.lift_run _ _ _ _ _ (local_run _ _ _ _ _ Loc))) LocalCall LocalSetup _
         Machine Inv State Neg Skip Member Older Plan Ctx Linked Depth Local Effects Home _ _ Row External Find Global Free Ret _
@@ -280,11 +282,11 @@ Proof.
     pose proof (Rows (b_label b) rest (b_jump b)) as Named.
     fold A in Imports,Named. rewrite Listing in Imports,Named.
     pose proof Named as (r & _ & _ & _ & _ & _ & _ & _ & _ & Object & _).
-    assert (Route : LibrarySegment.route L w md os a ge lib c atcall site sig dst d).
+    assert (Route : LibrarySegment.route (extra:=extra) L w md os a ge lib c atcall site sig dst d).
     { left. exact (conj External (conj Named (conj Imports Miss))). }
     assert (LocalFast : forall v, SelectRuntime.word_at v (get_reg S64 RSI v) = dst -> stays mode SelectImport.fast_line v).
     { intros v Word. unfold stays. rewrite Policy. exact (fast_here files locate i relocate v dst Word OutOfImage). }
-    refine (LibraryTransmit.transmit_segment_by L w md os a ge c mode (ReturnCut.local L w ge)
+    refine (LibraryTransmit.transmit_segment_by (extra:=extra) L w md os a ge c mode (ReturnCut.local (extra:=extra) L w ge)
       s u (start os x) (fn x) st locals (b_label b) lead rest (b_jump b) cs m fuel (lowered x) rc d name target args xs zs entry
       LocalCall Honest Machine Inv State Neg Skip Member Older Plan Ctx Linked Depth Room _ Target Len Here _ _ _).
     { eapply transfer_mixed; [exact Given|]. intros lw cap Root K ro H. apply Root.
@@ -293,7 +295,7 @@ Proof.
     { now rewrite Len. }
     clear State'.
     clear Live All. intros ls child K ro arrays links _ Reach History Address NZ Sep State' Saved SP Base Range Aligned Map Bytes Live Homes Active Packet Heap' New Slots Scan Lock Child Parents Connected Frames All.
-    refine (LibrarySegment.thunk_segment_by L w md os a ge lib c mode atcall
+    refine (LibrarySegment.thunk_segment_by (extra:=extra) L w md os a ge lib c mode atcall
       (mkCallSite (b_label b) res name args rest (b_jump b)) sig dst entry exit
       (SelectCall.continuation false (start os x + List.length (SelectMixedCaller.setup rc (Abi.fast_args args)))%nat) (lowered x) rc d s u ls child xs zs K ro arrays _ _
       Honest Object Route Before (extend_run _ _ _ _ _ _ Actual (OpenLocated.lift_run _ _ _ _ _ (local_run _ _ _ _ _ Loc))) LocalSetup LocalFast Inv Bank
@@ -323,15 +325,15 @@ Proof.
   assert (PlainFn : variadic_func (SelectImport.callee binding) = false).
   { unfold binding,LibraryGeneric.binding_for,variadic_func. cbn. rewrite Ret. destruct res; reflexivity. }
   assert (TargetAt : find_fn ge name = None /\ external_target ge name = true /\ is_free_name name = false) by auto.
-  destruct (SendCut.live raw V providers i locate units relocate library provide marks root first D c _ atcall site xs Gates Entry CallCut TargetAt)
+  destruct (SendCut.live (extra:=extra) raw V providers i locate units relocate library provide marks root first D c _ atcall site xs Gates Entry CallCut TargetAt)
     as (_ & _ & Susp).
-  refine (DirectCall.setup_with_locals (OutsideStep:=effect) w md os a ge c (rep os md tracked) mode (ReturnCut.local L w ge)
+  refine (DirectCall.setup_with_locals (OutsideStep:=effect) w md os a ge c (rep os md tracked) mode (ReturnCut.local (extra:=extra) L w ge)
     s u (start os x) (fn x) st locals (b_label b) lead rest (b_jump b) cs m fuel (lowered x) rc d name target args xs zs
     Inv State Skip Member Plan Ctx Linked Depth Room Given Len Here _ _ _).
   { intros; apply Quiet; lia. }
   { now rewrite Len. }
   intros p v Resume Range Space Packet Bound Line Open.
-  refine (FastCross.cross_by raw i V providers D md os a ge (table A) c mode atcall
+  refine (FastCross.cross_by (extra:=extra) raw i V providers D md os a ge (table A) c mode atcall
     (mkCallSite (b_label b) res name args rest (b_jump b)) binding xs zs s u (lowered x) rc d target p v _ _
     Listing _ Honest Inv Reached Before Susp Bank AtCall
     (replay_local w md ge c _ _ [] Program Ready Replay Loc) _ Alive (fun _ _ H => H) (Laws i) State' eq_refl Member Older Plan Ctx Linked Depth Home eq_refl
@@ -353,12 +355,12 @@ Proof.
         rewrite BufferedOrigin.fast_fixed by exact (BufferedEvent.fixed _ _ _ Ready). exact Provenance. }
     pose proof (Reply p v site binding xs m F thread D' eq_refl Ask Reg Line Bound Zero) as Answer.
     pose proof Answer as (service & Foreign & Route & _). fold target in Foreign,Route.
-    rewrite Policy. exists (DeliveryDesign.receive w ge site xs m F D' (SelectImport.invoke binding xs m v (address_of a (S p))) (address_of a (S p))).
+    rewrite Policy. exists (DeliveryDesign.receive (extra:=extra) w ge site xs m F D' (SelectImport.invoke binding xs m v (address_of a (S p))) (address_of a (S p))).
     split; [change (ImagePolicy.leaves files locate relocate i (ins0 "call" [sym target]) v = true); unfold ImagePolicy.leaves; now rewrite Foreign,Route|].
     split; [right; exact Answer|]. clear Safe. intros t (o & last & Delivery & Safe). exists o,last. split.
-    + exact (DeliveryDesign.receipt w ge site xs m F D' binding _ v t o last Delivery Safe).
-    + destruct (LibraryMixed.through w L ge site xs _ m o last Miss Before Safe) as (Accepted & Paid & _).
-      exact (LiveReturn.pop raw V providers i D c atcall site xs o last (proj1 (proj2 (proj2 (proj2 Gates)))) Susp Accepted Paid).
+    + exact (DeliveryDesign.receipt (extra:=extra) w ge site xs m F D' binding _ v t o last Delivery Safe).
+    + destruct (LibraryMixed.through (extra:=extra) w L ge site xs _ m o last Miss Before Safe) as (Accepted & Paid & _).
+      exact (LiveReturn.pop (extra:=extra) raw V providers i D c atcall site xs o last (proj1 (proj2 (proj2 (proj2 Gates)))) Susp Accepted Paid).
   - split; [reflexivity|]. split; [exact Local|]. split; [exact Neg|intros; discriminate].
   - repeat split; assumption.
   - intros K ro Active. exact (proj2 (proj2 (SelectPollPath.follow _ _ _ _ _ _ K m ro u Valid Plain Reads Env Ready Path Loc Active))).
@@ -369,3 +371,4 @@ Proof.
   - rewrite <- Resume,Len. intros; apply Next; reflexivity.
 Qed.
 End Fixed.
+End PrivateRoots.

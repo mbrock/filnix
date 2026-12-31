@@ -38,7 +38,7 @@ Definition cases := forall i D c p l u accept, request i D c p l u accept ->
 Hypothesis Cases : cases.
 Let pol i D := SelectRun.Policy (ImagePolicy.prefix files locate relocate i)
  (ImagePolicy.leaves files locate relocate i) (request i D) (fun _ _ => True).
-Let result i D := ReturnCut.result L (active_world V i D) (env (files i)).
+Let result i D := ReturnCut.result (extra:=nil) L (active_world V i D) (env (files i)).
 Let branch i D c := SelectRun.tree (addr (files i)) (LinkedIR.E_link L) (pol i D) FileCall.owned (result i D)
   (env (files i)) (layout_of (program (files i))) c.
 Let pre := ImagePolicy.prefix files locate relocate.

@@ -10,6 +10,8 @@ From Backend Require AdapterEntry Joint JointFamilies JointInvariant LinkedIR Bu
   ImageRedirect SelectFree PacketChoice LibraryMixed Redirect.
 From Backend Require AdapterCases JointItems OutsideCases Rows.
 Import ListNotations.
+Section PrivateRoots.
+Context {extra : list Values.ptr}.
 Section Image.
 Context {count:nat}.
 Context {arms : JointFamilies.tests count}.
@@ -27,14 +29,14 @@ Variable start : id.
 Variable first : function_call.
 Let owner := DirectManifest.owner providers.
 Let files := NextChoice.image raw owner V.
-Let E := LinkedIR.E_link (NextChoice.links files owner).
+Let E := LinkedIR.E_link_roots extra (NextChoice.links files owner).
 Variable Linked : image_linked files locate units relocate.
 Variable Services : direct_services files locate V.
-Let entry := JointInvariant.entry raw locate units relocate V providers start first.
-Let mode := JointInvariant.mode (JointFamilies.ptr arms) raw locate units relocate V providers start first Linked Services.
+Let entry := JointInvariant.entry (extra:=extra) raw locate units relocate V providers start first.
+Let mode := JointInvariant.mode (extra:=extra) (JointFamilies.ptr arms) raw locate units relocate V providers start first Linked Services.
 Let choose := Joint.choose_route raw units V providers locate relocate library marks.
-Let grant := Joint.grant raw units V providers locate relocate library marks.
-Let gates := JointFamilies.Gates arms raw locate units relocate V providers library provide marks start first.
+Let grant := Joint.grant_roots (extra:=extra) raw units V providers locate relocate library marks.
+Let gates := JointFamilies.Gates (extra:=extra) arms raw locate units relocate V providers library provide marks start first.
 Section Rows.
 Variable i : id.
 Variable D : footprint.
@@ -86,7 +88,7 @@ Definition branches :=
 (** The call's entry account supplies the loans for getters and named
     calls. The free rule turns its grant into the runtime links needed
     to release an object. *)
-Lemma normal : gates -> row (fun x => JointFamilies.dyn arms i os x = true) -> JointFamilies.Free raw locate units relocate V providers library marks ->
+Lemma normal : gates -> row (fun x => JointFamilies.dyn arms i os x = true) -> JointFamilies.Free (extra:=extra) raw locate units relocate V providers library marks ->
   entry i D c BufferedOrigin.ordinary -> force_pieces (module_code_allocated md) = Some os -> branches ->
   AdapterCases.handles E w md os a ge m c [] (fun x _ => fam_silent x = false).
 Proof.
@@ -119,8 +121,8 @@ Definition cases := forall i D c (test:PacketRoot.adapter c = true) os, let A :=
 
 (** The same handlers serve the first block and every later cut.
     The proof keeps the public call fixed across all those segments. *)
-Theorem restart : gates -> Rows.adapter (JointFamilies.ptr arms) raw locate units relocate V providers start first Linked Services (JointFamilies.dyn arms) -> JointFamilies.Free raw locate units relocate V providers library marks -> cases ->
-  AdapterEntry.restart (arms:=arms) raw locate units relocate V providers start first Linked Services.
+Theorem restart : gates -> Rows.adapter (extra:=extra) (JointFamilies.ptr arms) raw locate units relocate V providers start first Linked Services (JointFamilies.dyn arms) -> JointFamilies.Free (extra:=extra) raw locate units relocate V providers library marks -> cases ->
+  AdapterEntry.restart (extra:=extra) (arms:=arms) raw locate units relocate V providers start first Linked Services.
 Proof.
   intros Gates Dynamic Free All i D c test os A w md Entry Built a m Eq Policy sites.
   pose proof (All i D c test os Entry Built a m Eq Policy) as Rows.
@@ -131,3 +133,4 @@ Proof.
 Qed.
 End Image.
 Print Assumptions restart.
+End PrivateRoots.

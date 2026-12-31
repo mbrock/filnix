@@ -11,6 +11,8 @@ From Backend Require LibraryChoice ImageRedirect.
 From Backend Require Import Redirect DeliveryDesign.
 Import ListNotations.
 Local Open Scope string_scope.
+Section PrivateRoots.
+Context {extra : list Values.ptr}.
 Section Image.
 Context {count:nat}.
 Local Abbreviation id := (Fin.t count).
@@ -28,7 +30,7 @@ Let w := at_file V i.
 Definition grant D c how x := forall n sig d args,
   ImageRedirect.request x = Some (n,sig,d,args) ->
   Redirect.additional raw locate relocate V providers library i n sig d args = true ->
-  per_entry (ImageViews.active_world V i D) (addr A) (env A) (LibraryChoice.named library i n) (program A) c how.
+  per_entry (extra:=extra) (ImageViews.active_world V i D) (addr A) (env A) (LibraryChoice.named library i n) (program A) c how.
 
 Lemma checked_redirect n sig d args : image_linked files locate units relocate ->
   additional raw locate relocate V providers library i n sig d args = true ->
@@ -75,3 +77,4 @@ Proof.
   exists r. repeat (first [assumption | split | symmetry; assumption]).
 Qed.
 End Image.
+End PrivateRoots.

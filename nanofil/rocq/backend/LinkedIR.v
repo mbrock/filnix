@@ -121,20 +121,22 @@ Proof.
   split; [exact (lift_path _ _ Sub _ _ _ Path)|exact Post].
 Qed.
 
-Lemma deeper L n k : (n <= k)%nat -> includes (E_n L n) (E_n L k).
+Section PrivateRoots.
+Variable extra : list Values.ptr.
+Lemma deeper_roots L n k : (n <= k)%nat -> includes (E_n_roots extra L n) (E_n_roots extra L k).
 Proof.
-  assert (Next : forall j, includes (E_n L j) (E_n L (S j))).
+  assert (Next : forall j, includes (E_n_roots extra L j) (E_n_roots extra L (S j))).
   { intro j. induction j; intros ge s xs m o t Run.
-    - destruct Run as [No Leaf]. cbn [E_n E_n_roots]. unfold extend_roots. now rewrite No.
-    - change (extend L (E_n L j) ge s xs m o t) in Run.
-      change (extend L (E_n L (S j)) ge s xs m o t). unfold extend,extend_roots in *.
+    - destruct Run as [No Leaf]. cbn [E_n_roots]. unfold extend_roots. now rewrite No.
+    - change (extend_roots extra L (E_n_roots extra L j) ge s xs m o t) in Run.
+      change (extend_roots extra L (E_n_roots extra L (S j)) ge s xs m o t). unfold extend_roots in *.
       destruct (L ge (site_name s)) as [[dst f]|]; auto.
       destruct Run as (N & F & R). split; [assumption|]. split; [assumption|]. eapply lift_crossing; eassumption. }
   intro H. induction H; [intros ge s xs m o t R; exact R|].
   intros ge s xs mem0 o t R. apply Next. now apply IHle.
 Qed.
 
-Lemma finite_depth L dst c d : open_reachable (E_link L) dst c d -> exists n, open_reachable (E_n L n) dst c d.
+Lemma finite_depth_roots L dst c d : open_reachable (E_link_roots extra L) dst c d -> exists n, open_reachable (E_n_roots extra L n) dst c d.
 Proof.
   intro Path. induction Path.
   - destruct H as [c d Step|c s xs o t e Site Args [n R] Bind].
@@ -142,19 +144,32 @@ Proof.
     + exists n. apply rt_step. eapply open_return; eassumption.
   - exists O. apply rt_refl.
   - destruct IHPath1 as [n A], IHPath2 as [k B]. exists (Nat.max n k). eapply rt_trans.
-    + exact (lift_path _ _ (deeper L _ _ (Nat.le_max_l n k)) _ _ _ A).
-    + exact (lift_path _ _ (deeper L _ _ (Nat.le_max_r n k)) _ _ _ B).
+    + exact (lift_path _ _ (deeper_roots L _ _ (Nat.le_max_l n k)) _ _ _ A).
+    + exact (lift_path _ _ (deeper_roots L _ _ (Nat.le_max_r n k)) _ _ _ B).
 Qed.
+
+Theorem compiled_return_roots L ge s xs m o t dst f :
+  L ge (site_name s) = Some (dst,f) -> fn_name f = site_name s ->
+  find_fn dst (site_name s) = Some (Defined f) ->
+  crossing (E_link_roots extra L) dst f s xs m o t -> E_link_roots extra L ge s xs m o t.
+Proof.
+  intros Link N F (ys & words & fr & fuel & ir & raw & Conv & Frame & Neg & Path & Post).
+  destruct (finite_depth_roots _ _ _ _ Path) as [n Run]. exists (S n). cbn [E_n_roots]. unfold extend_roots. rewrite Link.
+  split; [assumption|]. split; [assumption|]. exists ys,words,fr,fuel,ir,raw. auto 6.
+Qed.
+
+End PrivateRoots.
+Lemma deeper L n k : (n <= k)%nat -> includes (E_n L n) (E_n L k).
+Proof. exact (deeper_roots [] L n k). Qed.
+
+Lemma finite_depth L dst c d : open_reachable (E_link L) dst c d -> exists n, open_reachable (E_n L n) dst c d.
+Proof. exact (finite_depth_roots [] L dst c d). Qed.
 
 Theorem compiled_return L ge s xs m o t dst f :
   L ge (site_name s) = Some (dst,f) -> fn_name f = site_name s ->
   find_fn dst (site_name s) = Some (Defined f) ->
   crossing (E_link L) dst f s xs m o t -> E_link L ge s xs m o t.
-Proof.
-  intros Link N F (ys & words & fr & fuel & ir & raw & Conv & Frame & Neg & Path & Post).
-  destruct (finite_depth _ _ _ _ Path) as [n Run]. exists (S n). cbn [E_n_roots]. unfold extend_roots. rewrite Link.
-  split; [assumption|]. split; [assumption|]. exists ys,words,fr,fuel,ir,raw. auto 6.
-Qed.
+Proof. exact (compiled_return_roots [] L ge s xs m o t dst f). Qed.
 
 Theorem caller_step L ge c s xs o t e dst f :
   open_site ge c s -> map_option (arg_x ge (fr_env (c_frame c))) (site_args s) = Some xs ->
@@ -165,7 +180,7 @@ Theorem caller_step L ge c s xs o t e dst f :
   open_step (E_link L) ge c (resume_external c s e t).
 Proof. intros. eapply open_return; [eassumption|eassumption|eapply compiled_return; eassumption|eassumption]. Qed.
 
-Lemma library_rows ge s xs m o t : E_safe ge s xs m o t -> rows m t /\ persists m t.
+Lemma library_rows_roots extra ge s xs m o t : E_roots extra ge s xs m o t -> rows m t /\ persists m t.
 Proof.
   intros (born & u & src & wr & rel & ys & G & _ & _ & Local & _).
   assert (Grow : persists m u /\ rows m u).
@@ -186,6 +201,9 @@ Proof.
     destruct (Regions _ _ Z) as (y & Y & [->|(_ & Kind & Life & _)]); destruct Block; congruence.
   - intros b r Absent At. destruct (Regions _ _ At) as (y & Y & [->|(_ & _ & _ & ->)]); auto.
 Qed.
+
+Lemma library_rows ge s xs m o t : E_safe ge s xs m o t -> rows m t /\ persists m t.
+Proof. exact (library_rows_roots [] ge s xs m o t). Qed.
 
 Theorem E_safe_boundary ge s xs m o t : E_safe ge s xs m o t -> regions_ok m -> boundary s m o t.
 Proof.

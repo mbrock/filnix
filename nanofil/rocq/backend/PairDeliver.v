@@ -130,13 +130,13 @@ Proof.
 Qed.
 End Return.
 Theorem returning caller i origin how : DirectGrants.frame first (call_machine origin) ->
-  per_entry (PairLinks.W caller) (SelectCrossEdge.addr (files i)) (env (files i)) (LibraryChoice.named library i (TAtom "inner")) (program (files i)) origin how.
+  per_entry (extra:=nil) (PairLinks.W caller) (SelectCrossEdge.addr (files i)) (env (files i)) (LibraryChoice.named library i (TAtom "inner")) (program (files i)) origin how.
 Proof.
   intros Frame site b xs m k u F thread D ((r & Found & _ & Key & _ & Ret & _) & _ & _ & _ & _ & _ & Result & _ & Cont & _ & _ & Valid & Enter & Prov) c Reg.
   unfold LibraryChoice.named,library in Found. destruct (term_eqb (site_name site) (TAtom "inner")) eqn:E; [|discriminate].
   apply term_eqb_eq in E.
   injection Found as <-. rewrite E in Key. change (RClass Syntax.W = fn_ret (callee b)) in Ret.
-  unfold DeliveryDesign.answer. rewrite Key. change (receive (PairLinks.W caller) (env (files i)) site xs m F D c k (nine u)).
+  unfold DeliveryDesign.answer. rewrite Key. change (receive (extra:=nil) (PairLinks.W caller) (env (files i)) site xs m F D c k (nine u)).
   exists (Semantics.Ret (WInt 9)),m. split.
   - destruct Prov as [(_ & _ & Base & _ & Smaller & _) _].
     refine (deliver caller b xs m k u F thread D (eq_sym Ret) _ Cont _ Valid Enter Reg).

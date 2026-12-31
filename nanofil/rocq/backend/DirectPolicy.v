@@ -66,7 +66,7 @@ Let A := files i.
 Let w := active_world V i D.
 Let k p := address_of (addr A) (S p).
 Definition answer c j D' b xs m u p v := SelectCrossProtect.slots_at c v /\ exists o last,
-  ReturnCut.result L (active_world V j D') (environment b) (invoke b xs m u (k p)) (Returned (k p)) v o last.
+  ReturnCut.result (extra:=nil) L (active_world V j D') (environment b) (invoke b xs m u (k p)) (Returned (k p)) v o last.
 Definition visiting c p n j q u receive := let line := ins0 "call" [plt (DirectProvider.sym_of n)] in
   DirectProvider.check files locate relocate V i n = true /\
   (value_only_import (program A) n \/ outside_name (program A) n) /\

@@ -81,8 +81,8 @@ Definition miss_roots extra i p u j q D origin how D' child bound receive :=
     (env (files i)) (env (files j)) F D' raw (address_of (addr (files i)) (S p)) v site o t).
 Definition miss := miss_roots [].
 
-Theorem grounded i p u j q D origin how D' child bound receive :
-  miss i p u j q D origin how D' child bound receive ->
+Theorem grounded {extra} i p u j q D origin how D' child bound receive :
+  miss_roots extra i p u j q D origin how D' child bound receive ->
   call_machine child = push_address u (address_of (addr (files i)) (S p)) /\
   label_pc (code (files j)) (call_label child) = Some q /\
   (exists n, L (env (files i)) n = Some (env (files j), call_function child)) /\

@@ -15,6 +15,8 @@ From Backend Require DirectChild PacketNamed.
 Import ListNotations.
 Local Open Scope Z_scope.
 Local Open Scope string_scope.
+Section PrivateRoots.
+Context {extra : list Values.ptr}.
 Section Image.
 Context {count:nat}.
 Context {arms : JointFamilies.tests count}.
@@ -33,34 +35,35 @@ Variable first : function_call.
 Let owner := DirectManifest.owner providers.
 Let files := NextChoice.image raw owner V.
 Let L := NextChoice.links files owner.
-Hypothesis Gates : JointFamilies.Gates arms raw locate units relocate V providers library provide mark start first.
-Hypothesis Return : JointFamilies.DReturn raw locate units relocate V providers start first.
-Hypothesis Pop : JointFamilies.Pop raw V providers.
+Hypothesis Gates : JointFamilies.Gates (extra:=extra) arms raw locate units relocate V providers library provide mark start first.
+Hypothesis Return : JointFamilies.DReturn (extra:=extra) raw locate units relocate V providers start first.
+Hypothesis Pop : JointFamilies.Pop (extra:=extra) raw V providers.
 
 (** We pass the free space to the provider at the checked continuation.
     When the provider returns, its receipt lets us restore the caller. *)
 Theorem offer : forall i D c how j q l site b xs p u F thread d name,
   let A := files i in let w := active_world V i D in
   let B := files j in let m := lc_mem l in let k := address_of (addr A) (S p) in let child := invoke b xs m u k in
-  CallerCut.cut raw V providers i D how c l site xs ->
+  CallerCut.cut (extra:=extra) raw V providers i D how c l site xs ->
   BufferedOrigin.direct_ask w A c how site b xs m p u F thread d name ->
   (find_fn (env A) (site_name site) = None /\ external_target (env A) (site_name site) = true /\ is_free_name (site_name site) = false) ->
   find_fn (env B) (site_name site) = Some (Semantics.Defined (callee b)) ->
   overrides files units i name j q -> direct_route L A B site b q -> pushable files i p u ->
-  JointInvariant.offer raw locate units relocate V providers start first i D j q how c p (ins0 "call" [sym name]) u
+  JointInvariant.offer (extra:=extra) raw locate units relocate V providers start first i D j q how c p (ins0 "call" [sym name]) u
     (fun t => SelectCrossProtect.slots_at (BufferedOrigin.lender c) t /\ exists o z,
-      SelectFramedSafety.delivered_open_with (LinkedIR.E_link L) F (rebind w d) (env B) child k t o z /\
-      Joint.receipt raw V providers i D l site xs o z).
+      SelectFramedSafety.delivered_open_with (LinkedIR.E_link_roots extra L) F (rebind w d) (env B) child k t o z /\
+      Joint.receipt (extra:=extra) raw V providers i D l site xs o z).
 Proof.
   intros i D c how j q l site b xs p u F thread d name A w B m k child Cut Ask External Find Over Route Room
     log rest v Cross Line Why Entry Prefix.
   pose proof Gates as (Built & Place & Envs & Targets & Laws & Scan & Check & (Pass & PlainBinding & Routed & _) & _ & Load & Runtime & _).
   pose proof (PlainBinding _ _ _ _ (proj1 Entry)) as Eq. subst how.
   pose proof Ask as (_ & [Member _] & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & Enter & [(_ & _ & Base & _ & Less & _) _] & _).
-  destruct (SendCut.live raw V providers i locate units relocate library provide mark start first D c _ l site xs Gates Entry Cut External)
+  destruct (SendCut.live (extra:=extra) raw V providers i locate units relocate library provide mark start first D c _ l site xs Gates Entry Cut External)
     as (Globals & Clear & Saved).
-  assert (Account : entry_account files V L first j child BufferedOrigin.ordinary).
-  { pose proof Entry as (_ & Parent & _ & _ & _ & _ & Frame & _).
+  assert (Account : child_account files V L first extra j child BufferedOrigin.ordinary).
+  { apply child_facts. split; [|destruct Saved; assumption].
+    pose proof Entry as (_ & Parent & _ & _ & _ & _ & Frame & _).
     apply LocalRoot.entry.
     - pose proof (find_fn_in _ _ _ Find) as InB.
       change (In (IFunc (callee b)) (ge_module (env (files j)))) in InB.
@@ -76,7 +79,7 @@ Proof.
       split; [|exact (conj (conj (Ids j) (conj Aux Args)) Ids)].
       pose proof (Clear (MarkRoute.predecessor raw locate units relocate V providers library provide mark (JointFamilies.dyn arms) (JointFamilies.local arms) Routed (proj1 Pass) Scan Built i j Edge Need)) as Empty.
       change (SelectBank.spare (shared_world V) c (LiveReturn.waiting l) m) in Bank. rewrite Empty in Bank.
-      destruct (PacketNamed.reserve raw locate units relocate V providers library provide mark start first Gates j Need) as [High Stable].
+      destruct (PacketNamed.reserve (extra:=extra) raw locate units relocate V providers library provide mark start first Gates j Need) as [High Stable].
       pose proof (proj1 (proj2 Parent Here)) as Before.
       change (SelectLocalSpace.room (local_space (shared_world V)) (call_memory c) (bound files first)) in Before.
       change (SelectLocalSpace.room (local_space (shared_world V)) m (bound files first)).
@@ -89,13 +92,13 @@ Proof.
     (BufferedOrigin.buffered c = true /\ BufferedOrigin.direct_ask w A c BufferedOrigin.ordinary site b xs m p u F thread d name)).
   { destruct (BufferedOrigin.buffered c) eqn:Buf; [now right|]. left.
     unfold BufferedOrigin.direct_ask in Ask. cbn zeta in Ask. rewrite BufferedOrigin.fast_fixed in Ask by exact Buf. exact Ask. }
-  set (frame := Suspend i (S p) D c (receives L A B w d F child k site xs m)).
-  assert (Next : explains_extended files locate units relocate V L start first (into i p u j q::log)
+  set (frame := Suspend i (S p) D c (receives_roots L extra A B w d F child k site xs m)).
+  assert (Next : explains_extended_roots (extra:=extra) files locate units relocate V L start first (into i p u j q::log)
     ((frame,BufferedOrigin.ordinary)::rest) j j d child BufferedOrigin.ordinary).
   { destruct Event as [Ord|[Buf Send]].
     - eapply ImageExtended.override_call; eassumption.
     - eapply ImageExtended.buffered_call; [exact Why| |exact Account]. eapply BufferedEvent.public; eassumption. }
-  assert (Called : NativeEntry.called_at files locate units relocate V L start first j d child BufferedOrigin.ordinary).
+  assert (Called : NativeEntry.called_at_roots (extra:=extra) files locate units relocate V L start first j d child BufferedOrigin.ordinary).
   { exists (into i p u j q::log),((frame,BufferedOrigin.ordinary)::rest),q. split; [|exact (conj (proj2 (proj2 Route)) Next)].
     destruct Cross as (Run & _ & _ & op & suf & args & h & At & Step).
     pose proof (proj1 (UniqueCheck.away files locate relocate i _ _ _ _ _ _ _ Step)) as Away.
@@ -103,8 +106,8 @@ Proof.
     { unfold FunctionImage.step in Step. fold owner files in Step. rewrite Away in Step. unfold enter_local in Step.
       destruct (_ && _)%bool; [now inversion Step|discriminate]. }
     rewrite <- Machine. exact (execute files locate relocate start first log i p u op suf args h j q (Some (into i p u j q)) v Run At Step). }
-  destruct (DirectChild.direct raw locate units relocate V providers start first PlainBinding Built Place Laws Check Runtime
-      (JointFamilies.fixed_rows arms _ _ _ _ _ _ _ _ _ _ _ Gates)
+  destruct (DirectChild.direct (extra:=extra) raw locate units relocate V providers start first PlainBinding Built Place Laws Check Runtime
+      (JointFamilies.fixed_rows (extra:=extra) arms _ _ _ _ _ _ _ _ _ _ _ Gates)
     i D c _ p u j q site b xs m F thread d name Entry Room Over Route Event Account Called) as (_ & _ & Child).
   do 5 eexists. split; [exact Next|]. intros t _ Actual Full _.
   destruct (Return i D c _ j q p u site b xs m F thread d name t Envs Entry Child Over Route Event (Actual eq_refl) Full)
@@ -112,3 +115,4 @@ Proof.
   split; [exact Slots|]. exists o,z. split; [exact Delivery|exact (Pop i D c l site xs o z Saved Accepted Paid)].
 Qed.
 End Image.
+End PrivateRoots.

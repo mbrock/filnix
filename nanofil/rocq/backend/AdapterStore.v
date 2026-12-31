@@ -10,6 +10,8 @@ From Backend Require JointFamilies JointInvariant LinkedIR BufferedOrigin Packet
   ImageLocalBindings AdapterSplit JointItems RootCallRow ImageLibrary SelectRun.
 From Backend Require Import Amd64ProcedureLoop.
 Import ListNotations.
+Section PrivateRoots.
+Context {extra : list Values.ptr}.
 Section Image.
 Context {count:nat}.
 Context {arms : JointFamilies.tests count}.
@@ -27,9 +29,9 @@ Variable start : id.
 Variable first : function_call.
 Let owner := DirectManifest.owner providers.
 Let files := NextChoice.image raw owner V.
-Let E := LinkedIR.E_link (NextChoice.links files owner).
-Let entry := JointInvariant.entry raw locate units relocate V providers start first.
-Let gates := JointFamilies.Gates arms raw locate units relocate V providers library provide marks start first.
+Let E := LinkedIR.E_link_roots extra (NextChoice.links files owner).
+Let entry := JointInvariant.entry (extra:=extra) raw locate units relocate V providers start first.
+Let gates := JointFamilies.Gates (extra:=extra) arms raw locate units relocate V providers library provide marks start first.
 Section Rows.
 Variable i : id.
 Variable D : footprint.
@@ -43,7 +45,7 @@ Variable a : addresses (rt A) (output_lines os).
 Variable m : routing a.
 Theorem local_store : gates -> PacketRoot.adapter c = true -> entry i D c BufferedOrigin.ordinary ->
   force_pieces (module_code_allocated md) = Some os ->
-  AdapterSplit.row raw V providers i D c os a m (fun x => SelectStoreForm.fam_store x = true).
+  AdapterSplit.row (extra:=extra) raw V providers i D c os a m (fun x => SelectStoreForm.fam_store x = true).
 Proof.
   intros (Good & _) Test (_ & _ & _ & Honest & _) Built x l p u inner Site Cut Prefix Start Now Path Bank Ok.
   destruct (Good i) as (_ & _ & (out & Build & Code & Unique) & _).
@@ -54,3 +56,4 @@ Proof.
 Qed.
 End Rows.
 End Image.
+End PrivateRoots.

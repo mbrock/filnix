@@ -14,6 +14,9 @@ Import ListNotations.
 (** The source facts about an argument depend on its binding and memory,
     even in a [[doomed|doomed frame]]. We inspect the same bindings
     without asserting a step from that frame. *)
+From Backend Require PrivateHeap PrivateCalls.
+Section PrivateRoots.
+Context {extra : list Values.ptr}.
 Lemma arguments_at {count} (files:Fin.t count -> file) ge c site xs m :
   valid (ge_module ge) = Some true -> state files ge m c ->
   fr_at (c_frame c) = Exec (site_label site)
@@ -40,41 +43,42 @@ Let A := files i.
 Let ge := env A.
 Let md := program A.
 Theorem live locate units relocate library provide marks root first D c how l site xs :
-  JointFamilies.Gates arms raw locate units relocate V providers library provide marks root first ->
-  JointInvariant.entry raw locate units relocate V providers root first i D c how ->
-  CallerCut.cut raw V providers i D how c l site xs ->
+  JointFamilies.Gates (extra:=extra) arms raw locate units relocate V providers library provide marks root first ->
+  JointInvariant.entry (extra:=extra) raw locate units relocate V providers root first i D c how ->
+  CallerCut.cut (extra:=extra) raw V providers i D how c l site xs ->
   (find_fn ge (site_name site) = None /\ external_target ge (site_name site) = true /\ is_free_name (site_name site) = false) ->
   globals files V (lc_mem l) /\
   ((forall f, In (IFunc f) md -> local_objects f = []) -> LiveReturn.waiting l = []) /\
-  LiveReturn.suspended raw V providers i D c l site xs.
+  LiveReturn.suspended (extra:=extra) raw V providers i D c l site xs.
 Proof.
   intros (Good & _ & Envs & Targets & _ & _ & _ & _ & _ & _ & _ & _ & _ & Free & _)
-    (_ & Account & Src & _) ((initial & (fr & st & fuel & _ & F & Load & ->) & Path) & Call & Args & Bank & Rows) Target.
+    (_ & Account & Src & _ & _ & _ & _ & _ & _ & _ & Roots) ((initial & (fr & st & fuel & _ & F & Load & ->) & Path) & Call & Args & Bank & Rows) Target.
   destruct (Good i) as (Valid & (Plain & Reads) & _ & Env).
   destruct (environment_base _ _ _ Env) as [Module Canon].
   destruct (LiveCut.inputs _ _ _ _ Valid (proj1 Src)) as (M & Bytes & Empty & Typed).
   assert (Frame : packet_frame (call_function c) (LiveCut.args_of how c) = Some fr) by (destruct how; exact F).
   destruct (PacketRun.packet_run _ _ Valid Plain Reads _ _ _ _ _ _ _ Module M Frame Load _ Path)
     as (d & Run & Inv & _).
-  split.
-  { assert (Sub : LinkedRows.preserves (LinkedIR.E_link L)).
-    { intros a s ys b o t [n Eff]. exact (LinkedRows.nested L n Envs _ _ _ _ _ _ Eff). }
+  assert (Sub : LinkedRows.preserves (LinkedIR.E_link_roots extra L)).
+    { intros a s ys b o t [n Eff]. exact (LinkedRows.nested_roots extra L n Envs _ _ _ _ _ _ Eff). }
     assert (B : LinkedRows.book (call_memory c) (call_memory c) [fr_locals fr]).
     { eapply LinkedRows.enter_book; [apply LinkedRows.begin_book; [exact Empty|intros b (? & [] & _)]|exact Frame]. }
     destruct (LinkedRows.path_book _ _ (call_memory c) _ _ Sub (Free i) Canon Run (conj Bytes B)) as [_ End].
-    intros j n g flag t Value No Row. destruct (proj2 (proj1 Account) j n g flag Value No Row) as (r & Found & Kind & Live).
+  split.
+  { intros j n g flag t Value No Row. destruct (proj2 (proj1 Account) j n g flag Value No Row) as (r & Found & Kind & Live).
     destruct Inv. exists r. split; [apply (LinkedRows.untouched _ _ _ End _ _ Found); left; congruence|auto]. }
   split.
   { intro Flat. eapply FlatSlots.waiting; [exact Inv|]. eapply FlatSlots.path; [|exact Run|].
     - rewrite Module. exact Flat.
     - constructor; [exact (FlatSlots.enter _ _ _ (Flat _ M) Frame)|constructor]. }
-  constructor; [exact Bank|exact Rows| |].
+  constructor; [exact Bank|exact Rows| | |].
+  3: { destruct Inv. exact (PrivateHeap.retained _ _ _ (LinkedRows.kept_ids _ _ _ End) Roots). }
   - intro Need.
     assert (Valid' : valid (ge_module ge) = Some true) by (unfold ge,A,files,owner; rewrite Module; exact Valid).
     assert (M' : In (IFunc (call_function c)) (ge_module ge)) by (unfold ge,A,files,owner; rewrite Module; exact M).
     pose proof (LiveCut.start raw V providers i _ _ _ fuel _ Valid' M' Bytes Empty Typed Frame Account Need) as Initial.
-    pose proof (LocalPath.path files (LocalCore.core files) _ _ _ _ _ Valid' (Free i) Canon (LocalLinked.linked files L Targets)
-      (proj1 (proj2 Initial)) Run Initial) as State.
+    destruct (PrivateCalls.reached files L extra _ _ _ _ Targets Valid' (Free i) Canon
+      (proj1 (proj2 Initial)) Roots Initial Run) as [State _].
     destruct Inv as [f e store ls why pt cs ds m ticks defs Member Stack R Cov Agree].
     refine (arguments_at files ge _ site xs _ Valid' State Call Target _).
     unfold SelectImportRoots.call_at in Call. cbn [lc_frame lf_at] in Call. subst pt.
@@ -90,14 +94,15 @@ Proof.
 Qed.
 
 Corollary facts locate units relocate library provide marks root first D c how l site xs :
-  JointFamilies.Gates arms raw locate units relocate V providers library provide marks root first ->
-  JointInvariant.entry raw locate units relocate V providers root first i D c how ->
-  JointInvariant.cut raw V providers i D how c l site xs ->
+  JointFamilies.Gates (extra:=extra) arms raw locate units relocate V providers library provide marks root first ->
+  JointInvariant.entry (extra:=extra) raw locate units relocate V providers root first i D c how ->
+  JointInvariant.cut (extra:=extra) raw V providers i D how c l site xs ->
   (find_fn ge (site_name site) = None /\ external_target ge (site_name site) = true /\ is_free_name (site_name site) = false) ->
   globals files V (lc_mem l) /\
   ((forall f, In (IFunc f) md -> local_objects f = []) -> LiveReturn.waiting l = []) /\
-  LiveReturn.suspended raw V providers i D c l site xs.
+  LiveReturn.suspended (extra:=extra) raw V providers i D c l site xs.
 Proof.
-  intros G Entry Cut. exact (live _ _ _ _ _ _ _ _ _ _ _ _ _ _ G Entry (CallerCut.forget _ _ _ _ _ _ _ _ _ _ Cut)).
+  intros G Entry Cut. exact (live _ _ _ _ _ _ _ _ _ _ _ _ _ _ G Entry (CallerCut.forget (extra:=extra) _ _ _ _ _ _ _ _ _ _ Cut)).
 Qed.
 End Image.
+End PrivateRoots.

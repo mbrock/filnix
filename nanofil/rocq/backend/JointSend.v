@@ -19,6 +19,8 @@ From Backend Require FixedSend.
 From Backend Require PacketBridge.
 Import ListNotations.
 Local Open Scope Z_scope.
+Section PrivateRoots.
+Context {extra : list Values.ptr}.
 Section Send.
 Context {count:nat}.
 Context {arms : JointFamilies.tests count}.
@@ -32,7 +34,7 @@ Variable relocate : id -> string -> option Z.
 Let provider := DirectManifest.owner providers.
 Let files := NextChoice.image raw provider V.
 Let L := NextChoice.links files provider.
-Let E := LinkedIR.E_link L.
+Let E := LinkedIR.E_link_roots extra L.
 Variable i : id.
 Variable D : footprint.
 Let A := files i.
@@ -41,8 +43,8 @@ Variable start : id.
 Variable first : function_call.
 Variable Linker : image_linked files locate units relocate.
 Variable Services : direct_services files locate V.
-Hypothesis Offer : JointFamilies.GetOffer raw locate units relocate V providers start first.
-Let pol := policy_of (JointInvariant.mode (JointFamilies.ptr arms) raw locate units relocate V providers start first Linker Services i D BufferedOrigin.ordinary).
+Hypothesis Offer : JointFamilies.GetOffer (extra:=extra) raw locate units relocate V providers start first.
+Let pol := policy_of (JointInvariant.mode (extra:=extra) (JointFamilies.ptr arms) raw locate units relocate V providers start first Linker Services i D BufferedOrigin.ordinary).
 Variable site : call_site.
 Variable sig : Z.
 Let n := site_name site.
@@ -92,32 +94,32 @@ Qed.
 Variable library : id -> LibraryOffer.manifest.
 Variable provide : id -> name -> bool.
 Variable marks : id -> bool.
-Hypothesis Gates : JointFamilies.Gates arms raw locate units relocate V providers library provide marks start first.
-Hypothesis Return : JointFamilies.PReturn raw locate units relocate V providers start first.
-Hypothesis Pop : JointFamilies.Pop raw V providers.
+Hypothesis Gates : JointFamilies.Gates (extra:=extra) arms raw locate units relocate V providers library provide marks start first.
+Hypothesis Return : JointFamilies.PReturn (extra:=extra) raw locate units relocate V providers start first.
+Hypothesis Pop : JointFamilies.Pop (extra:=extra) raw V providers.
 Lemma handoff (B : file) l u b xs F thread childD :
   let c := invoke b xs (lc_mem l) u (address_of (addr B) (S p)) in
   let base := get_reg S64 RSI u in let s := call_machine origin in
   A = B -> honest w (rt A) -> SelectRuntime.ready w (program A) origin ->
-  CallerCut.cut raw V providers i D BufferedOrigin.ordinary origin l site xs ->
+  CallerCut.cut (extra:=extra) raw V providers i D BufferedOrigin.ordinary origin l site xs ->
   SelectLibrary.generic_ask w (program A) (addr B) (table A) origin site b xs (lc_mem l) p u F thread childD ->
   (S p < List.length (code B))%nat -> accessible S64 (stack u-8) u = true ->
   limit (call_machine origin) - stack_slack <= stack u - 8 -> 8 <= stack u <= stack (call_machine origin) ->
   (forall j v o t, provider n = Some j ->
     PacketRoot.packet_delivery E (fun K => SelectFramedSafety.returned_slots (rebind w childD) F c v K t)
       F (rebind w childD) (env (files j)) c (address_of (addr B) (S p)) v o t ->
-    Joint.receipt raw V providers i D l site xs o t ->
+    Joint.receipt (extra:=extra) raw V providers i D l site xs o t ->
     ImagePolicy.prefix files locate relocate i origin (S p) v ->
     exists next, open_lreachable E ge lo l next /\ run B (cut (S p)) next (S p) v) -> run B false l p u.
 Proof.
   intros c base s <- Honest Ready Cut Ask Len Map Low Range Resume.
   assert (Push : pushable files i p u) by exact (conj Len (conj (proj1 Range) Map)).
   apply (proj2 (BufferedOrigin.generic_ask_fixed _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ (BufferedEvent.fixed _ _ _ Ready))) in Ask.
-  destruct (FixedSend.adapter raw units V providers locate relocate i D site sig entry send Built Check Load At Send start first library provide marks Gates Return Pop origin l u b xs F thread childD Cut Ask Push) as (j & Owner0 & Remote).
+  destruct (FixedSend.adapter (extra:=extra) raw units V providers locate relocate i D site sig entry send Built Check Load At Send start first library provide marks Gates Return Pop origin l u b xs F thread childD Cut Ask Push) as (j & Owner0 & Remote).
   pose proof Remote as (dst0 & q & Away & _).
   set (m:=lc_mem l) in *.
   destruct Ask as (Row & _ & Member & Pin & Mem & Access & _ & Call & Test & Room & Cont & _ & Context & Source & Cells & Reg).
-  eapply SelectRun.transfer with (accept:=FixedSend.answer raw V providers i D site send origin l u b xs F childD j); [exact Call| | | |].
+  eapply SelectRun.transfer with (accept:=FixedSend.answer (extra:=extra) raw V providers i D site send origin l u b xs F childD j); [exact Call| | | |].
   - pose proof (proj1 (linked_functions _ _ Honest _ _ Pin)) as Object.
     destruct static as (dst & binding & point & r & obj & _ & _ & Lower & Owner & _ & _ & _ & _ & (_ & _ & Found & Label & Pc) & _).
     rewrite Label in Pc. destruct (Load Check dst obj (callee binding) point Owner Lower Found Pc) as [[Bound _] _].
@@ -137,3 +139,4 @@ Proof.
   - intros v [Slots (o & t & Done & Receipt)] Prefix. exact (Resume j v o t Owner0 Done Receipt Prefix).
 Qed.
 End Send.
+End PrivateRoots.

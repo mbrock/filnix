@@ -40,9 +40,9 @@ Definition named n : LibraryOffer.manifest := fun k => if term_eqb k n then libr
 Definition grant x := forall n sig d args, request x = Some (n,sig,d,args) ->
   DirectManifest.owner providers n = None ->
   if LibraryMixed.runtime raw V providers locate relocate library i n sig d args
-  then LibraryOffer.contract w (addr A) ge (named n) md c
+  then LibraryOffer.contract (extra:=nil) w (addr A) ge (named n) md c
   else LibraryGeneric.check raw locate relocate V providers library i n sig d args = true ->
-       LibraryGeneric.grant raw V providers library i D c n.
+       LibraryGeneric.grant (extra:=nil) raw V providers library i D c n.
 (** Free has its own runtime contract. We ask for it only when a
     selected function uses the registered implementation. *)
 Definition enabled := match library i free_name, DirectManifest.owner providers free_name with

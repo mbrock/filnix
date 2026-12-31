@@ -88,7 +88,7 @@ Proof. intros -> [(t & [= <-] & Ans)|(why & Bad & _)]; [exact Ans|discriminate].
 
 Theorem returned : here 33 u /\ get_reg S64 RSI u = 0 /\ packet rel /\
   file_step places (quiet 0 33) 33 (FunctionImage.routed_line files local_pc rel single line33) u = Some (Go 34,nine u) /\
-  receive shared env SelectCrossExample.edge [WInt 0] ArenaEntry.m F saved direct_child k (nine u) /\
+  receive (extra:=nil) shared env SelectCrossExample.edge [WInt 0] ArenaEntry.m F saved direct_child k (nine u) /\
   here 34 (nine u) /\ get_reg S64 RDX (nine u) = 9.
 Proof.
   split; [exact reached|]. split; [reflexivity|]. split; [exact admitted_here|].
@@ -98,7 +98,7 @@ Proof.
   specialize (Run (quiet 0 33)).
   assert (Step : file_step places (quiet 0 33) 33 (FunctionImage.routed_line files local_pc rel single line33) u = Some (Go 34,nine u)) by reflexivity.
   split; [exact Step|]. split.
-  { exact (normal_return (receive shared env SelectCrossExample.edge [WInt 0] ArenaEntry.m F saved direct_child k)
+  { exact (normal_return (receive (extra:=nil) shared env SelectCrossExample.edge [WInt 0] ArenaEntry.m F saved direct_child k)
       _ _ _ u impl Step Run). }
   split; [|reflexivity].
   eapply FunctionImage.execute with (change:=None) (op:="call") (suf:=None) (args:=[sym OverrideExample.symbol]) (h:=quiet 0 33);

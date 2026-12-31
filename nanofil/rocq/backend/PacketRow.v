@@ -53,13 +53,13 @@ Theorem row : (forall j, built (files j)) -> image_linked files locate units rel
   forall os (a : addresses (rt A) (output_lines os)) (mode : routing a),
     force_pieces (Regs.module_code_allocated md) = Some os ->
     A = File md (output_lines os) (rt A) a ge (table A) ->
-    policy_of mode = PacketManifest.policy raw units V providers locate relocate i D ->
+    policy_of mode = PacketManifest.policy (extra:=nil) raw units V providers locate relocate i D ->
     forall x l pc u, thunk_family false false md x = true -> resumes os md x = [] ->
     PacketChoice.packet_path raw locate relocate V providers i x ->
     site os md x l pc -> cuts os md pc = true -> reaches mode c pc u ->
     Forall (fun p => local_objects (lf_fn (fst p)) = [] /\ lf_locals (fst p) = []) (lc_callers l) ->
-    let state := tracking effect md ge (fun _ => True) (Lift.recorded w L (inv_by w md os a ge true mode)) in
-    state c l pc u -> run_by mode (OutsideStep:=effect) BufferEntry.owned (ReturnCut.result L w ge) ge lo
+    let state := tracking effect md ge (fun _ => True) (Lift.recorded (extra:=nil) w L (inv_by w md os a ge true mode)) in
+    state c l pc u -> run_by mode (OutsideStep:=effect) BufferEntry.owned (ReturnCut.result (extra:=nil) L w ge) ge lo
       (cuts os md) (rep os md state) c false l pc u.
 Proof.
   intros All Linker Load Honest Fixed os a mode Built Listing Policy x l pc u Passed NoResume

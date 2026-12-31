@@ -161,7 +161,7 @@ Definition fast := @fast_roots [].
 
 (** The machine push fixes the child's return address. The route fixes
     its entry label and function, and the caller supplies its memory. *)
-Theorem grounded i p u j q D o how D' c r : fast i p u j q D o how D' c r ->
+Theorem grounded {extra} i p u j q D o how D' c r : fast_roots (extra:=extra) i p u j q D o how D' c r ->
   call_machine c = push_address u (address_of (addr (files i)) (S p)) /\
   label_pc (code (files j)) (call_label c) = Some q /\
   (exists n, L (env (files i)) n = Some (env (files j), call_function c)) /\

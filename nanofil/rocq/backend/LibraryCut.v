@@ -14,16 +14,18 @@ From Backend Require SelectRuntime SelectRetained SelectRun ReturnCut Lift ExitH
 From Backend Require LibraryReceipt LibraryRegistered.
 Import ListNotations.
 Local Open Scope nat_scope.
+Section PrivateRoots.
+Context {extra : list Values.ptr}.
 Section Return.
 Variable L : LinkedIR.links.
-Local Abbreviation OutsideStep := (LinkedIR.E_link L).
+Local Abbreviation OutsideStep := (LinkedIR.E_link_roots extra L).
 Local Abbreviation allow_locals := true.
 Context (w : SelectRuntime.world) (md : Syntax.module) (os : list (list (list line)))
   {rt : linkage} (a : addresses rt (output_lines os)) (ge : genv) (c : function_call).
-Local Abbreviation result := (ReturnCut.result L w ge).
+Local Abbreviation result := (ReturnCut.result (extra:=extra) L w ge).
 Let lo := layout_of md.
 Let cut := cuts os md.
-Let routed mode := rep os md (Lift.recorded w L (inv_by w md os a ge allow_locals mode)).
+Let routed mode := rep os md (Lift.recorded (extra:=extra) w L (inv_by w md os a ge allow_locals mode)).
 Let run mode := run_by mode (OutsideStep:=OutsideStep) FileCall.owned result ge lo cut (routed mode) c.
 
 Definition straight pc lines := placed_at (output_lines os) pc lines /\
@@ -81,10 +83,10 @@ Theorem import_return_by mode parent rc dest pop resume l call out exit pc v ini
   ordinary_cut os md last -> (forall m st, exists y, site os md y (resume_at l call m st) last) ->
   straight exit epilogue -> label_pc (output_lines os) out = Some exit ->
   straight pc [fast_line;ins0 "jmp" [sym out]] ->
-  fragment result a c ge lo (LibraryRegistered.after_import (allow_locals:=allow_locals) (result:=result) L w md os a ge c parent rc dest pop resume l call out exit pc) [fast_line] pc l v ->
+  fragment result a c ge lo (LibraryRegistered.after_import (extra:=extra) (allow_locals:=allow_locals) (result:=result) L w md os a ge c parent rc dest pop resume l call out exit pc) [fast_line] pc l v ->
   open_reached OutsideStep md ge c l ->
   run_by mode (OutsideStep:=OutsideStep) FileCall.owned result ge lo cut
-    (rep os md (tracking OutsideStep md ge (fun _ => True) (Lift.recorded w L (inv_by w md os a ge true mode)))) c (cut pc) l pc v.
+    (rep os md (tracking OutsideStep md ge (fun _ => True) (Lift.recorded (extra:=extra) w L (inv_by w md os a ge true mode)))) c (cut pc) l pc v.
 Proof.
   intros moves last Local Inv Reserve Tail Cut Site End Label [Pair No] [Safe Step] Actual.
   refine (track_by a mode ge (fun _ => True) _ c _ l pc v result result (fun _ _ _ _ _ H => H) _ I Actual).
@@ -103,3 +105,4 @@ Proof.
   exact (leave_thunk_by mode parent rc dest pop resume l call exit z initial start u Inv Reserve Tail Cut Site End Ret).
 Qed.
 End Return.
+End PrivateRoots.

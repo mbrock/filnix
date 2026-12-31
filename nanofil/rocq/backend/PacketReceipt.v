@@ -60,7 +60,7 @@ Proof.
   intros base lf f pm inner child links F pop D W Program Ready Reach Replay Control Live Decls Empty Site Args Safe Plan Ctx Framed NZ Home Res
     State Map Suspended SP Room Saves TLS Head Chain Frames Prior Origins Away Context BY MY BP Regs Top
     Child Words Root Heap Lock Back Limit Slots Held Reserve.
-  refine (LibraryReceipt.restore_delivery (allow_locals:=true) (result:=result) w md os a ge c l site b xs o m u entry parent before
+  refine (LibraryReceipt.restore_delivery (extra:=nil) (allow_locals:=true) (result:=result) w md os a ge c l site b xs o m u entry parent before
     pl rc ls K ro arrays dest k pc v y loan K' ro' arrays' Program Ready Reach Replay Control Live _ _ Site Args Safe Plan Ctx Framed NZ Home Res
     State Map Suspended SP Room Saves TLS Head Chain Frames Prior Origins Away Context BY MY BP Regs Top
     Child Words Root Heap Lock Back Limit Slots Held _).

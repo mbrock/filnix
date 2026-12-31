@@ -13,6 +13,8 @@ From Backend Require PacketDriver BufferedOrigin ReturnCut SelectReturn Provider
 Import ListNotations.
 Local Open Scope string_scope.
 
+Section PrivateRoots.
+Context {private : list Values.ptr}.
 Section Driver.
 Context {count:nat}.
 Local Abbreviation id := (Fin.t count).
@@ -25,7 +27,7 @@ Variable providers : list (Term.name * id).
 Let owner := DirectManifest.owner providers.
 Let files := NextChoice.image raw owner V.
 Let L := NextChoice.links files owner.
-Let E := LinkedIR.E_link L.
+Let E := LinkedIR.E_link_roots private L.
 Variable i : id.
 Variable D : footprint.
 Let A := files i.
@@ -46,7 +48,7 @@ Record policy := Policy {
     exists j q, foreign files locate relocate i l u = Some (j,q) /\ pushable files i p u /\ offer j q b c p l u accept
 }.
 Variable R : policy.
-Definition old c p l u accept := legacy R how c p l u accept /\ PacketManifest.request raw units V providers locate relocate i D c p l u accept.
+Definition old c p l u accept := legacy R how c p l u accept /\ PacketManifest.request (extra:=private) raw units V providers locate relocate i D c p l u accept.
 Definition prior c p l u accept := old c p l u accept \/ extra R how c p l u accept.
 Definition request c p l u accept := prior c p l u accept \/ local_answer p l u accept.
 Definition pol := SelectRun.Policy (ImagePolicy.prefix files locate relocate i)
@@ -55,12 +57,12 @@ Hypothesis Linked : image_linked files locate units relocate.
 Lemma leaves c p l u accept : prior c p l u accept ->
   exists j q, foreign files locate relocate i l u = Some (j,q) /\ pushable files i p u.
 Proof.
-  intros [[_ Remote]|More]; [exact (PacketDriver.leaves raw locate units relocate V providers i D Linked c p l u accept Remote)|].
+  intros [[_ Remote]|More]; [exact (PacketDriver.leaves (extra:=private) raw locate units relocate V providers i D Linked c p l u accept Remote)|].
   apply (offered R) in More as (j & q & F & P & _). now exists j,q.
 Qed.
 Variable services : services_at files locate V i.
 Definition mode := ImageRun (addr A) pol (fun x => locate x = None)
-  (PacketManifest.extends raw units V providers locate relocate i D)
+  (PacketManifest.extends (extra:=private) raw units V providers locate relocate i D)
   (ImageOpcode.ordinary files locate relocate i)
   (ImageRoutes.runtime files locate units relocate V i Linked services).
 Variable c : function_call.
@@ -98,7 +100,7 @@ Qed.
 Definition verdict why v := match why with
   | Procedure (Returned k) => exists o last, result c (Returned k) v o last
   | _ => True end.
-Let extend := PacketManifest.extends raw units V providers locate relocate i D.
+Let extend := PacketManifest.extends (extra:=private) raw units V providers locate relocate i D.
 Lemma label p u n : cursor p u -> nth_error (code A) p = Some (Label (LSym n)) -> cursor (S p) u.
 Proof.
   intros H At. inversion H as [p0 u0 Body|p0 u0 op suf args x Here]; subst; [|rewrite At in Here; discriminate].
@@ -267,3 +269,4 @@ Proof.
   destruct (locate _) as [[j q]|] eqn:Hit; inversion Step; subst; cbn zeta; eauto.
 Qed.
 End Driver.
+End PrivateRoots.

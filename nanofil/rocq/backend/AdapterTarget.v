@@ -10,6 +10,8 @@ From Backend Require BufferedOrigin SelectLibrarySpan LinkedIR Joint DirectManif
   LibraryGeneric LibraryMixed SelectLibrary NextBranch SelectOutsideForm ImageRedirect PacketChoice LibraryChoice PacketRoot.
 Import ListNotations.
 Local Open Scope Z_scope.
+Section PrivateRoots.
+Context {extra : list Values.ptr}.
 Section Targets.
 Context {count:nat}.
 Local Abbreviation id := (Fin.t count).
@@ -34,7 +36,7 @@ Definition choice x := exists n sig d args, ImageRedirect.request x = Some (n,si
   PacketChoice.route raw locate units relocate V providers library i x = true /\
   ((exists j, provider n = Some j /\ fast_object w n = None) \/
     (Joint.choose_route raw units V providers locate relocate library marks i x = Joint.generic /\
-     Joint.grant raw units V providers locate relocate library marks i D c BufferedOrigin.ordinary x /\
+     Joint.grant_roots (extra:=extra) raw units V providers locate relocate library marks i D c BufferedOrigin.ordinary x /\
      provider n = None /\ LibraryMixed.runtime raw V providers locate relocate library i n sig d args = false)).
 Definition resolved x site sig := let n := site_name site in let args := site_args site in
   let target := SelectOutsideForm.target n sig in
@@ -47,7 +49,7 @@ Definition resolved x site sig := let n := site_name site in let args := site_ar
      (exists r key g, imports = LibraryGeneric.only ge n r key /\ dst = LibraryMixed.destination r /\
        library i n = Some r /\ external_at (addr A) dst = Some key /\ L ge n = None /\
        symbol_address (rt A) (getter_symbol (name_text n)) = Some g /\ locate g = None /\
-       SelectSignatures.grant raw locate units relocate V providers library marks i D c BufferedOrigin.ordinary x Joint.generic site)).
+       SelectSignatures.grant (extra:=extra) raw locate units relocate V providers library marks i D c BufferedOrigin.ordinary x Joint.generic site)).
 
 Lemma resolve x label d name args rest jump sig entry :
   let site := mkCallSite label d name args rest jump in let target := SelectOutsideForm.target name sig in
@@ -86,9 +88,9 @@ Proof.
     change (label_pc (code A) target = Some h) in Target'. rewrite At in Target'. injection Target' as <-.
     change (relocate i target = Some z) in Rel'. rewrite Rel in Rel'. injection Rel' as <-. now elim Diff.
   - rewrite Own in Route. unfold LibraryChoice.check in Route. rewrite Request in Route. fold provider in Route. rewrite Own,Check in Route.
-    assert (Evidence : SelectSignatures.grant raw locate units relocate V providers library marks i D c BufferedOrigin.ordinary x Joint.generic site)
+    assert (Evidence : SelectSignatures.grant (extra:=extra) raw locate units relocate V providers library marks i D c BufferedOrigin.ordinary x Joint.generic site)
       by (split; [exact Kind|split; [exact Grant|now exists sig]]).
-    unfold Joint.grant in Grant. cbn zeta in Grant. rewrite Kind,Request in Grant.
+    unfold Joint.grant_roots in Grant. cbn zeta in Grant. rewrite Kind,Request in Grant.
     unfold BufferedOrigin.buffered in Grant. rewrite Test in Grant. cbn in Grant.
     change (LibraryGeneric.check raw locate relocate V providers library i name sig d args = true) in Route.
     unfold LibraryGeneric.check in Route. fold provider in Route. rewrite Own in Route.
@@ -116,3 +118,4 @@ Proof.
     split; [|exact (conj Get (conj Gone Evidence))]. unfold L,NextChoice.links. cbn [site site_name]. rewrite Own. now destruct (find_fn _ _).
 Qed.
 End Targets.
+End PrivateRoots.
