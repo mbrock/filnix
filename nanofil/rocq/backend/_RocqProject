@@ -2372,6 +2372,10 @@ AdapterAlloc.v
 RootDeclarationGrant.v
 RootDeclaration.v
 AdapterDeclaration.v
+RootStoreResult.v
+RootStoreSegment.v
+RootStore.v
+AdapterStore.v
 AdapterSplit.v
 AdapterLocal.v
 RootResume.v
