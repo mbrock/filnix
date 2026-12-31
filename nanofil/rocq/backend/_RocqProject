@@ -1821,6 +1821,9 @@ PacketNonleaf.v
 ImageOrigin.v
 ImageOriginBody.v
 ImageEntering.v
+RootKind.v
+RootCut.v
+RootCredit.v
 ImageTwoCalls.v
 ImageReplay.v
 ImageOuterChain.v
