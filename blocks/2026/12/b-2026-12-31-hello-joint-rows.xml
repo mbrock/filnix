@@ -1,0 +1,42 @@
+<block id="b-2026-12-31-hello-joint-rows" kind="bench" actor="T-01a2bdda-e8bc-705a-bf0a-7c98d56d6cca" created="2026-12-31T09:00:32Z">
+  <title>Two adapter rules remain in the joint image proof</title>
+  <about path="nanofil/rocq/backend/JointOpen.v" symbol="closes"/>
+  <about path="nanofil/rocq/backend/Join.v" symbol="selection"/>
+  <about path="nanofil/rocq/backend/AdapterSplit.v" symbol="row"/>
+  <tag name="gimso"/>
+  <p>The joint checker accepted all 38 files in GNU Hello before we could
+  show how to continue execution from an ordinary function entry. We can
+  now follow that path. A variadic adapter can also call the same function
+  while it waits for a result. In that case the proof must keep track of
+  the adapter's frame too.</p>
+  <claim status="proved" check="nix build .#checks.x86_64-linux.nanofil-backend.backendBuild">
+    <p><rocq path="nanofil/rocq/backend/JointOpen.v">JointOpen.closes</rocq>
+    proves that two rules for execution under an adapter suffice for
+    <rocq path="nanofil/rocq/backend/Joint.v">Joint.supplied_image</rocq>,
+    the safety statement for any checked image with the required loader
+    and runtime contracts. Both rules in <code>JointOpen.rows</code> remain
+    unproved.</p>
+  </claim>
+  <claim status="measured" check="The shapes thread ran its extracted Hello census at both revisions and compared the item lists byte for byte.">
+    <p>Both runs produced the same 8,832 static plan items in 126 functions.
+    We count each item once. An item counts as integrated only when the
+    proof can continue from it on every applicable path. A separate row
+    proof can cover a step without yet connecting it to that execution.</p>
+    <table>
+      <tr><th>Revision</th><th>Integrated</th><th>Row proved</th><th>Assigned</th><th>Unassigned</th></tr>
+      <tr><td>4aed45ce7b31</td><td>0</td><td>361</td><td>8,471</td><td>0</td></tr>
+      <tr><td>79ea39d421c8</td><td>8,627</td><td>1</td><td>204</td><td>0</td></tr>
+    </table>
+    <p>Of the 205 items still waiting for integration, 175 need the
+    instruction rule (<code>Dispatch</code>). The other 30 need the getter
+    rule (<code>DirectGetter</code>). Of those, 29 resolve locally and one
+    calls a compiled getter in another file. That last item accounts for
+    the one separate row proof.</p>
+  </claim>
+  <p>The arith thread owns both integrations. The shapes, evidence and
+  position threads also contribute instruction proofs. Following calls
+  matters here: the two bodies <code>version_etc</code> and
+  <code>version_etc_va</code> account for only 24 instruction items.
+  Their callee <code>version_etc_arn</code> accounts for the other 151
+  and all 30 getters.</p>
+</block>
