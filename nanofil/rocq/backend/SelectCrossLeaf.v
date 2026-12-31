@@ -16,7 +16,7 @@ Local Abbreviation path := (SelectGetterExample.follows target (fun p => (p <= 1
 
 Lemma instruction k n pc v op suf args : (pc < 16)%nat -> nth_error listing pc = Some (Ins op suf args) ->
   (forall h, match file_step target h pc (Ins op suf args) v with
-    | Some (Go j,t) => path k n j t | _ => True end) -> path k (S n) pc v.
+    | Some (Go j,t) => path k n j t | Some (Halt (Escaped _),_) => False | _ => True end) -> path k (S n) pc v.
 Proof.
   intros I At Step. split; [lia|]. rewrite (proj2 (Nat.eqb_neq pc 16) ltac:(lia)),
     (proj2 (Nat.eqb_neq pc 20) ltac:(lia)), At. exact Step.

@@ -114,7 +114,7 @@ Proof.
   intro h. rewrite (indirect_external a h pc _ _ u key Decode ltac:(now rewrite Addr)
     ltac:(now rewrite Addr) ltac:(now rewrite Addr)),Reporter. apply String.eqb_neq in NotCheck. rewrite NotCheck.
   unfold helper_result. rewrite (proj1 (Same u)). destruct (Nat.ltb _ _) eqn:Short in Promise.
-  { destruct Promise as (_ & No & Stop & _). rewrite No. unfold runtime_stop. rewrite (proj2 (Same u)),Stop. now left. }
+  { destruct Promise as (_ & No & Stop & _). rewrite No. unfold without_return,runtime_stop. rewrite (proj2 (Same u)),Stop. now left. }
   destruct (is_free_name n) eqn:IsFree.
   { assert (Generic : fast = false) by (destruct fast; [specialize (Ordinary eq_refl); discriminate|reflexivity]).
     destruct Row as (_ & _ & Row & _). rewrite IsFree in Row.
@@ -135,7 +135,7 @@ Proof.
       exists l. split; [apply rt_refl|]. left. do 3 (split; [reflexivity|]). exists o,m.
       split; [exact Done|]. split; [|exact Void]. split; [exact IsFree|]. split; [exact External|].
       split; [exists p,words; split; [exact Conv|exact (conj (Linked p _) (proj1 Return))]|exact Bounds].
-    - destruct Run as (why & Stop & Allowed). unfold runtime_stop. rewrite Adapter,Stop.
+    - destruct Run as (why & Stop & Allowed). unfold without_return,runtime_stop. rewrite Adapter,Stop.
       destruct Allowed as [->|(reason & Trap & Diagnosis)]; [now left|]. right. exists l,reason. split; [apply rt_refl|].
       split; [exact (SelectFreeLocated.failed md ge l site xs p words Site Args IsFree External Conv (Linked p _) reason Trap)|].
       destruct Diagnosis as [->|[-> Global]].
@@ -145,6 +145,6 @@ Proof.
   destruct (call_helper rt symbol u) as [v|] eqn:Run.
   - exists l. split; [apply rt_refl|]. left. do 3 (split; [reflexivity|]).
     destruct Promise as (o & m & Delivery & Safe). exists o,m. split; [now apply ordinary_return with (environment b)|exact Safe].
-  - destruct Promise as (why & Stop & Allowed). unfold runtime_stop. rewrite (proj2 (Same u)),Stop. now left.
+  - destruct Promise as (why & Stop & Allowed). unfold without_return,runtime_stop. rewrite (proj2 (Same u)),Stop. now left.
 Qed.
 End Transfer.

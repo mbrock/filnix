@@ -65,7 +65,7 @@ Definition exclusive j q := let x := pc j q in
 Definition ordinary i p x := if x =? pc i p then
   match global x with Some _ => true | None => false end else
   match global x, ImageBuild.helper T listing count choose i x with
-  | None,Some _ => forallb (fun j => misses j x) ids | _,_ => false end.
+  | None,Some key => negb (String.eqb key "_setjmp"%string) && forallb (fun j => misses j x) ids | _,_ => false end.
 Definition test i s := match weak i s with
   | None => eq_addr (rel i s) (symbol T (idx i) s)
   | Some p => match rel i s with
@@ -172,7 +172,8 @@ Proof.
       destruct (global _); discriminate.
     + apply Z.eqb_neq in Here. destruct (global x) eqn:M; [discriminate|].
       destruct (ImageBuild.helper _ _ _ _ _ _) as [key|] eqn:Key; [|discriminate].
-      right. exists x,p,key. refine (conj Entry (conj No (conj R (conj Here (conj M (conj _ Key)))))).
+      apply andb_true_iff in C as [Native C]. apply negb_true_iff, String.eqb_neq in Native.
+      right. exists x,p,key. refine (conj Entry (conj No (conj R (conj Here (conj M (conj _ (conj Key Native))))))).
       intro k. apply miss. exact (proj1 (forallb_forall _ _) C k (full _ k)).
   - apply andb_true_iff in C as [Eq One]. apply Z.eqb_eq in Eq. subst x.
     left. exists j,q. split.

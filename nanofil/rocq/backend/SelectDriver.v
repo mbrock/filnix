@@ -410,6 +410,18 @@ Proof.
   - unfold choices. now rewrite Nat.ltb_irrefl.
 Qed.
 
+Lemma reaches_resume {rt code} (a : addresses rt code) c pc u op suf args h why v j :
+  amd64_reaches a c pc u -> nth_error code pc = Some (Ins op suf args) ->
+  file_step a h pc (Ins op suf args) u = Some (Halt why,v) ->
+  resumes_at a (call_machine c) why v = Some j -> amd64_reaches a c j v.
+Proof.
+  intros (hs & tick & Run) Here Step Back.
+  set (choices := fun n p => if Nat.ltb n tick then hs n p else h).
+  exists choices,(S tick). eapply at_resume; [|exact Here| |exact Back].
+  - eapply same_prefix; [exact Run|]. intros n p Lt. unfold choices. now rewrite (proj2 (Nat.ltb_lt n tick) Lt).
+  - unfold choices. now rewrite Nat.ltb_irrefl.
+Qed.
+
 (** A helper needs evidence that the processor could reach the call.
     We extend the run along each path so the next instruction can
     use that evidence too. *)

@@ -44,7 +44,7 @@ Proof.
     + unfold file_decode. change (local_call _ _) with (label_pc code atomic_name). rewrite External. reflexivity.
     + intros p n r Touch. injection Touch as <- <- <-. left.
       eapply return_slot; [exact (initial_call _ _ _ Ready)|fold outer; lia].
-  - intro h. pose proof (external_plt a h pc atomic_name v External ltac:(discriminate)) as Step.
+  - intro h. pose proof (external_plt a h pc atomic_name v External ltac:(discriminate) ltac:(discriminate)) as Step.
     change (reporter_reason atomic_name) with (@None Semantics.outcome) in Step.
     unfold helper_result,ins0 in Step. rewrite Call in Step. rewrite Step.
     exists l. split; [apply rt_refl|exact (Done t more arr Keep Mapped Bytes AX Grow Old Next New)].

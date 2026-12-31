@@ -70,10 +70,10 @@ Qed.
 
 Lemma reroutes i name x : bound_outside files locate units relocate i name x ->
   exists key, outside_call files locate relocate i (ins0 "call" [sym name]) = Some key /\
-    external_at (addr (files i)) x = Some key.
+    external_at (addr (files i)) x = Some key /\ key <> "_setjmp"%string.
 Proof.
-  intros (p & key & (_ & _ & Label) & _ & Link & Apart & Out & Miss & Key).
-  exists key. split; [|exact Key]. unfold outside_call,lookup. cbn [helper_form ins0 sym plt].
+  intros (p & key & (_ & _ & Label) & _ & Link & Apart & Out & Miss & Key & Native).
+  exists key. split; [|now split]. unfold outside_call,lookup. cbn [helper_form ins0 sym plt].
   rewrite Label,Link,Miss,Out, (proj2 (Z.eqb_neq _ _) Apart). exact Key.
 Qed.
 

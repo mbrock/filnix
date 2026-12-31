@@ -28,6 +28,7 @@ Proof.
   - exact (getters D i).
   - intros v m [_ Keep]. exists 32. split; [reflexivity|]. split; [vm_compute; easy|].
     apply all_mapped_spec. intros k K. change (0 <= k < 4) in K. apply Keep. unfold fixed. lia.
+  - reflexivity.
 Qed.
 Lemma sound : ImageEnvironment.library_sound T runtime.
 Proof.

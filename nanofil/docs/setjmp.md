@@ -25,7 +25,13 @@ explicit diagnostic. The interpreter and the Rocq model (`op_res_int` in
 pointer with no capability standing for the runtime's jmpbuf, and then
 the result 0. The stored pointer's address is `Buf`'s own, so like the
 jmpbuf it is not null, and `free` through it traps. They do not model a second return, so a longjmp stays an
-external call the interpreter cannot run and the model is stuck on.
+external call the interpreter cannot run and the core model is stuck on.
+[Jumps.v](../rocq/theories/external/Jumps.v) adds the second return in a
+machine built around the core step. The two machines store different
+words in `Buf`. The core rule stores the address of `Buf` with no
+capability. `Jumps.first` stores the new jump buffer's own address with
+the capability `Special JumpBuffer`, as the runtime does, and the core
+rule for setjmp never runs in that machine.
 The longjmp family uses ordinary Fil-C calls.
 
 The backend uses the destination `D` to name the slot that holds the

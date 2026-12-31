@@ -67,7 +67,7 @@ Proof.
   destruct (cap_fits ro a c && (a mod al =? 0) && (a + sz <=? r_end r)) eqn:E; [|discriminate].
   intros H. injection H as <- <-. apply andb_true_iff in E as [E Hsz]. apply andb_true_iff in E as [Hc Hal].
   apply Z.eqb_eq in Hal. apply Z.leb_le in Hsz. split; [|split; [exact Hal|split; [exact Hsz|exact Er]]].
-  unfold obj_ptr. destruct c as [|b'|b'|f|e]; try discriminate Hc; cbn [cap_fits] in Hc;
+  unfold obj_ptr. destruct c as [|b'|b'|f|e|token]; try discriminate Hc; cbn [cap_fits] in Hc;
     apply andb_true_iff in Hc as [Hro Hb]; apply Z.eqb_eq in Hb; subst b'; destruct ro; try discriminate Hro; reflexivity.
 Qed.
 

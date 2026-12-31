@@ -121,7 +121,7 @@ Example cold_honest : honest model runtime.
 Proof.
   assert (Empty : forall v, coherent v released).
   { intro v. split; [constructor|]. split; [intros x Bad; contradiction|]. split; [auto|constructor]. }
-  constructor; try (unfold contract; intros; discriminate).
+  constructor; try (unfold contract; intros; discriminate); try (intros ? ? _; reflexivity).
   - intros n g flag Found. destruct (entry _ _ _ Found) as (-> & -> & ->). vm_compute. easy.
   - intros n which o info [E|[E|[]]]; inversion E; subst; split; reflexivity.
   - reflexivity.
@@ -230,13 +230,13 @@ Fixpoint path (fuel pc : nat) (v : machine) : Prop :=
   | S n => inside pc /\ match nth_error code pc with
     | Some (Label _) => path n (S pc) v
     | Some l => forall h, match file_step a h pc l v with
-      | Some (Go j,t) => path n j t | _ => True end
+      | Some (Go j,t) => path n j t | Some (Halt (Escaped _),_) => False | _ => True end
     | None => False end
   end.
 
 Lemma instruction n pc v op suf args : inside pc -> nth_error code pc = Some (Ins op suf args) ->
   (forall h, match file_step a h pc (Ins op suf args) v with
-    | Some (Go j,t) => path n j t | _ => True end) -> path (S n) pc v.
+    | Some (Go j,t) => path n j t | Some (Halt (Escaped _),_) => False | _ => True end) -> path (S n) pc v.
 Proof. intros I At Step. split; [exact I|]. now rewrite At. Qed.
 
 Local Ltac advance :=
@@ -267,20 +267,23 @@ Proof.
   advance. change (file_step a h16 26 _ u16) with (Amd64File.extra_step a h16 26 (LoadLinked ".LpizlonatedGP_node" 0 RAX) u16). unfold Amd64File.extra_step. rewrite First.
   advance. change (file_step a h17 27 _ u17) with (Amd64File.extra_step a h17 27 (LoadLinked ".LpizlonatedGP_node" 8 RDX) u17). unfold Amd64File.extra_step. rewrite Second.
   do 5 advance. load_symbol GP. advance. load_symbol Object.
-  advance. rewrite (external_plt a _ 38 begin_name _ eq_refl ltac:(discriminate)).
-  unfold helper_result. rewrite (no_return rt u24 H eq_refl eq_refl). unfold runtime_stop.
-  destruct (helper_stop _ _ _); exact I.
+  advance. rewrite (external_plt a _ 38 begin_name _ eq_refl ltac:(discriminate) ltac:(discriminate)).
+  unfold helper_result. rewrite (no_return rt u24 H eq_refl eq_refl). unfold without_return,runtime_stop.
+  rewrite (helpers_stay _ _ H) by (right; right; simpl; tauto). destruct (helper_stop _ _ _); exact I.
 Qed.
 
 Lemma cold_only pc v : honest model rt -> amd64_reaches a c pc v -> inside pc.
 Proof.
   intros H (hs & tick & Reach).
   assert (Path : exists fuel, path fuel pc v).
-  { induction Reach as [pc Start|n pc u name _ [fuel IH] Here|n pc u op suf args t j _ [fuel IH] Here Go].
+  { induction Reach as [pc Start|n pc u name _ [fuel IH] Here|n pc u op suf args t j _ [fuel IH] Here Go|
+      n pc u op suf args why t j _ [fuel IH] Here Go Back].
     - change (Some 58%nat = Some pc) in Start. injection Start as E. subst pc. exists 27%nat. now apply start_path.
     - destruct fuel; [contradiction|]. cbn [path] in IH. rewrite Here in IH. exists fuel. exact (proj2 IH).
     - destruct fuel; [contradiction|]. cbn [path] in IH. rewrite Here in IH.
-      destruct IH as [_ Step]. specialize (Step (hs n pc)). rewrite Go in Step. now exists fuel. }
+      destruct IH as [_ Step]. specialize (Step (hs n pc)). rewrite Go in Step. now exists fuel.
+    - destruct why; try discriminate. destruct fuel; [contradiction|]. cbn [path] in IH. rewrite Here in IH.
+      destruct IH as [_ Step]. specialize (Step (hs n pc)). rewrite Go in Step. contradiction. }
   destruct Path as [[|fuel] Bound]; [contradiction|exact (proj1 Bound)].
 Qed.
 End Path.

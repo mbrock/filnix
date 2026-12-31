@@ -263,7 +263,7 @@ Qed.
 Local Lemma focused_access m c a n r al :
   access_res (focused m c) a c n r al = access_res m a c n r al.
 Proof.
-  destruct c as [|base|base| |]; try reflexivity;
+  destruct c as [|base|base| | | ]; try reflexivity;
     cbn [access_res cap_access_res focused m_regions cursor_regions];
     destruct (object_region base (m_regions m)) as [reg|] eqn:Here; try reflexivity;
     cbn [object_region]; now rewrite (object_region_base _ _ _ Here), oid_eqb_refl.

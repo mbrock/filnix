@@ -58,6 +58,7 @@ Proof.
     split; [reflexivity|]. intros n g flag Entry x Range. split; reflexivity.
   - intros c name v t Eq _ Call _ x _. apply checked_valid in Eq as [_ ->]. injection Call as <-. now split.
   - intros name v Eq. apply checked_valid in Eq as [_ ->]. discriminate.
+  - reflexivity.
   - unfold atomic_update. intros c v K m ro arrays b p Input. apply checked_valid in Input as [_ Bad]; discriminate.
   - unfold atomic_update. intros c v K m ro arrays b p Input. apply checked_valid in Input as [_ Bad]; discriminate.
   - intros name c v K m ro arrays [_ Bad]; discriminate.

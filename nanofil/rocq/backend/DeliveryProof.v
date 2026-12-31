@@ -95,11 +95,11 @@ Proof.
   pose proof (Grant site b xs m k u F thread D Entry Reg) as Answer.
   destruct Entry as [(s & Found & _ & Key & _ & _ & _ & Ext & [Miss (service & Seen & Plain & Other & _)] & _) _].
   rewrite Row in Found. injection Found as <-. rewrite Ext in Seen. injection Seen as <-.
-  destruct (ImageBinding.reroutes _ _ _ _ _ _ _ Bound) as (y & Route & At).
+  destruct (ImageBinding.reroutes _ _ _ _ _ _ _ Bound) as (y & Route & At & Native).
   rewrite Ext in At. injection At as <-. split; [exact (ImageBinding.missed _ _ _ _ _ _ _ u Bound)|].
   split; [exact Route|]. intros h. unfold l,name,n,routed_line. rewrite Route,external_plt,Plain
-    by (try exact Other; exact (proj2 (@external_linked _ _ (addr (files i)) _ _ Ext))).
-  unfold answer in Answer. rewrite Key in Answer. unfold helper_result,runtime_stop.
+    by (try exact Other; try exact Native; exact (proj2 (@external_linked _ _ (addr (files i)) _ _ Ext))).
+  unfold answer in Answer. rewrite Key in Answer. unfold helper_result,without_return,runtime_stop.
   destruct (call_helper _ _ _) as [v|] eqn:Call.
   - left. exists v. split; [reflexivity|exact Answer].
   - destruct Answer as (why & Halt & Allowed). right. exists why. now rewrite Halt.

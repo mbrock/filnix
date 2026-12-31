@@ -112,7 +112,7 @@ Proof.
     + intros h j v Choice Step. destruct (Next h j v Choice Step) as (m & Steps & More).
       exists m. split; [now apply Forget|]. apply (IH _ _ _ _ More). eapply rt_trans; eassumption.
     + intros h why v Choice Step. specialize (Halt h why v Choice Step).
-      destruct why as [[j| |]| | | |]; try exact Halt.
+      destruct why as [[j| |]| | | | |]; try exact Halt.
       all: destruct Halt as (last & o & Steps & Final & Reason & Result); exists last,o;
         split; [exact Steps|]; split; [exact Final|]; split; [exact Reason|];
         eapply Exit; [eapply rt_trans; [exact Path|now apply OpenLocated.lift_run]|exact Result].

@@ -26,7 +26,7 @@ Lemma classify {OutsideStep : OpenIR.effect} K m ro u lw cap addr sig args resul
         (tag = 0 /\ 0 < sig /\ Abi.public_object g = Some (GenericOnly need ws res)))) \/
      exists b adapter, indirect_row w md a ge n lw b tag adapter /\ promise OutsideStep w md a ge n lw b tag adapter).
 Proof.
-  intros Dynamic Links Account All Root. destruct cap as [|b|b|n|ext];
+  intros Dynamic Links Account All Root. destruct cap as [|b|b|n|ext|token];
     try (left; split; [reflexivity|intros; discriminate]).
   2: { destruct Root as [[[Native _]|(b & obj & _ & _ & _ & Eq & _)]|(n & Eq & _)]; try discriminate.
        - inversion Native as [|id]; subst. destruct (ro id); discriminate.

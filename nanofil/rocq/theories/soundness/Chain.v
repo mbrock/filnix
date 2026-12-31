@@ -194,7 +194,7 @@ Lemma cap_access_aligned : forall c rs a size r al,
   cap_access_res c rs a size r al = Some ok -> a mod al = 0.
 Proof.
   unfold cap_access_res. intros c rs a size r al H.
-  destruct c as [| base | base | f | n]; try discriminate H;
+  destruct c as [| base | base | f | n|token]; try discriminate H;
     destruct (object_region base rs) as [reg|]; try discriminate H;
     destruct ((addr base <=? a) && (a + size <=? r_end reg)); try discriminate H;
     injection H as H.
@@ -236,7 +236,7 @@ Proof.
   assert (Hdiv : forall a, A + a = 2 ^ 64 * ((A + a) / 2 ^ 64) + raw_address A a)
     by (intros a; apply Z.div_mod; lia).
   unfold cap_access_res in *.
-  destruct c as [| base | base | f | n]; try discriminate H1.
+  destruct c as [| base | base | f | n|token]; try discriminate H1.
   all: destruct (object_region base rs) as [reg|] eqn:E; try discriminate H1.
   all: pose proof (Hfit _ _ E) as Hend';
     destruct ((addr base <=? raw_address A l1) && (raw_address A l1 + s1 <=? r_end reg)) eqn:B1; [|discriminate H1];

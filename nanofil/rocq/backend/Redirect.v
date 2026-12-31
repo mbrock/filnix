@@ -36,7 +36,7 @@ Proof.
   destruct (ImageBinding.agree _ _ _ _ _ _ _ Link Call) as [y Bound].
   pose proof Bound as (p & s & _ & _ & Y & _). rewrite Rel in Y. injection Y as <-.
   destruct (ImageBinding.reroutes _ _ _ _ _ _ _ Bound) as (label & H & Key).
-  rewrite Call in H. injection H as <-. split; [exact Bound|]. split; [exact Key|].
+  rewrite Call in H. injection H as <-. split; [exact Bound|]. split; [exact (proj1 Key)|].
   split; [reflexivity|]. intro u. now apply (ImageBinding.missed files locate units relocate i target dst).
 Qed.
 End Check.

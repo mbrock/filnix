@@ -255,7 +255,7 @@ Lemma allocated_old_access : forall m q base a c size rights align,
   access_res (allocated m q base) a c size rights align = Some ok.
 Proof.
   intros m q base a c size rights align Hnew Ha.
-  unfold access_res, cap_access_res in Ha. destruct c as [|old|old|f|f]; try discriminate.
+  unfold access_res, cap_access_res in Ha. destruct c as [|old|old|f|f|token]; try discriminate.
   all: destruct (object_region old (m_regions m)) as [reg|] eqn:E; try discriminate.
   all: unfold access_res, cap_access_res;
     rewrite (allocated_old_region m q base old reg Hnew E); exact Ha.
@@ -1540,7 +1540,7 @@ Proof.
   pose proof (string_at_length bytes m (ptr_addr p) Hstring) as [Hbytes Hnul].
   assert (Hnonneg : 0 <= Z.of_nat (length bytes)) by lia.
   unfold access_res, cap_access_res in Ha.
-  destruct (ptr_cap p) as [|base|base|f|f] eqn:Hcap; try discriminate.
+  destruct (ptr_cap p) as [|base|base|f|f|token] eqn:Hcap; try discriminate.
   all: destruct (object_region base (m_regions m)) as [reg|] eqn:Hreg; try discriminate.
   all: destruct ((addr base <=? ptr_addr p) &&
       (ptr_addr p + (Z.of_nat (length bytes) + 1) <=? r_end reg)) eqn:Hbounds;

@@ -15,7 +15,7 @@ Local Open Scope Z_scope.
 Definition atomic_name := "filc_load_ptr_atomic_with_manual_tracking_outline".
 
 Lemma atomic_partial : partial atomic_name.
-Proof. right. right. right. now left. Qed.
+Proof. right. right. now left. Qed.
 
 (** The atomic helper reads both words from a box. A direct entry
     instead takes its address from the ordinary payload. *)

@@ -124,7 +124,7 @@ Proof.
   - destruct name; try contradiction. intro Path. eapply IH; [eapply skip; eassumption|exact Path].
   - intro All. specialize (All (quiet 0 p)). destruct (step _ _ _ _ _ _ _ _) as [[[j q change|why] v]|] eqn:Step; try contradiction.
     + eapply IH; [eapply FunctionImage.execute; eassumption|exact All].
-    + destruct why as [reason| | | |]; try contradiction. destruct reason; try contradiction.
+    + destruct why as [reason| | | | |]; try contradiction. destruct reason; try contradiction.
       destruct All as [E End]. subst. destruct End as (-> & -> & Result).
       change (Some (Ins "ret" None []) = Some (Ins op suf args)) in At. injection At as <- <- <-.
       exists log,u,v. split; [exact Run|]. split; [reflexivity|]. split; [exact Step|].

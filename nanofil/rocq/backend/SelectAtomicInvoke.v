@@ -31,7 +31,7 @@ Proof.
   intros run name outer Ready H Comp Out Hist Lock Range Align Thread Reach Here Done.
   assert (Site : SelectRuntime.site outer name v).
   { split; [unfold name; destruct cas; [exact Range|rewrite Z.sub_0_r in Range; exact Range]|]. split; [exact Align|]. split; [now left|].
-    right. left. unfold name,partial,partial_helpers. do 4 right. destruct cas; [right|]; now left. }
+    right. left. unfold name,partial,partial_helpers. do 3 right. destruct cas; [right|]; now left. }
   assert (Runtime : SelectExternal.runtime_name name = true) by (unfold name; destruct cas; reflexivity).
   destruct (call_loan_by w md c a mode pc name v (lc_mem l) H Comp Out Reach Here Runtime
     ltac:(unfold name,reporter;destruct cas;simpl;intuition discriminate) Hist Site Lock
@@ -45,10 +45,10 @@ Proof.
       unfold name. destruct cas; reflexivity.
     + intros p n r Touch. injection Touch as <- <- <-. left.
       eapply return_slot; [exact (initial_call _ _ _ Ready)|fold outer; destruct cas; lia].
-  - intro h. pose proof (external_plt a h pc name v External ltac:(unfold name; destruct cas; discriminate)) as Step.
+  - intro h. pose proof (external_plt a h pc name v External ltac:(unfold name; destruct cas; discriminate) ltac:(unfold name; destruct cas; discriminate)) as Step.
     assert (No : reporter_reason name = None) by (unfold name; destruct cas; reflexivity).
     rewrite No in Step. unfold helper_result,ins0 in Step. destruct (call_helper rt name v) as [t|] eqn:Call.
     + rewrite Step. apply (Done (borrowed_ok _ _ H _ _ _ _ Input Loan Call)).
       eapply reach_step; [exact Reach|exact Here|eapply runtime_here; eassumption|exact Step].
-    + unfold runtime_stop in Step. rewrite Done in Step. rewrite Step. now left.
+    + unfold without_return,runtime_stop in Step. rewrite Done in Step. rewrite Step. now left.
 Qed.

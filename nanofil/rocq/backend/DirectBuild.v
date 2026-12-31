@@ -33,12 +33,14 @@ Lemma on_helpers T H first i : stack_contract T H first <->
 Proof.
   unfold stack_contract,StackWindow.keeps,ImageEnvironment.compiled,ImageEnvironment.runtime,ImageEnvironment.graft.
   cbn [call_helper ImageEnvironment.answer]. split.
-  - intros Law n u v. specialize (Law n u v). destruct (ImageEnvironment.route T n) as [r|]; [|now apply Law].
+  - intros Law n u v [Call|[x Bad]]; [|discriminate Bad]. revert Call. cbn [call_helper].
+    specialize (Law n u v). destruct (ImageEnvironment.route T n) as [r|]; [|now apply Law].
     destruct (ImageEnvironment.provider r); [|now apply Law]. unfold ImageEnvironment.fake.
     destruct (ImageEnvironment.value r).
     + intros [= <-] _ x _. reflexivity.
     + destruct (_ =? _)%Z; [intros [= <-] M; exact M|discriminate].
-  - intros Law n u v. specialize (Law n u v). destruct (ImageEnvironment.route T n) as [r|]; [|auto].
+  - intros Law n u v. specialize (fun Call => Law n u v (or_introl Call)). cbn [call_helper] in Law.
+    destruct (ImageEnvironment.route T n) as [r|]; [|auto].
     destruct (ImageEnvironment.provider r); [discriminate|auto].
 Qed.
 Section Builder.

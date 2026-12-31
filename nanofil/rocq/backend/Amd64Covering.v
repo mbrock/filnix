@@ -49,7 +49,7 @@ Proof.
     exact (Coverage.aligned_divisor a al align Positive
              (access_aligned _ _ _ _ _ _ Pass) Div). }
   unfold access_res, cap_access_res in *.
-  destruct c as [|base|base|f|name]; try discriminate;
+  destruct c as [|base|base|f|name|token]; try discriminate;
     destruct (object_region base (m_regions m)) as [r|]; try discriminate;
     destruct ((addr base <=? a) && (a + n <=? r_end r)) eqn:Bounds; try discriminate;
     rewrite andb_true_iff, !Z.leb_le in Bounds;

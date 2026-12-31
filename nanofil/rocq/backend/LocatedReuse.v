@@ -140,8 +140,8 @@ Qed.
 
 Lemma equal_cap a b : cap_eqb a b = true -> a = b.
 Proof.
-  destruct a,b; try discriminate; try reflexivity; intro E; f_equal;
-    first [now apply oid_eqb_eq | now apply term_eqb_eq].
+  destruct a,b; try discriminate; try reflexivity; cbn [cap_eqb]; rewrite ?andb_true_iff; intro E;
+    f_equal; first [now apply oid_eqb_eq | now apply special_kind_eqb_eq | now apply term_eqb_eq].
 Qed.
 
 (** The IR reports an alias failure if an earlier check produced a

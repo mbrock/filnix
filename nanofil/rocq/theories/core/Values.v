@@ -62,16 +62,50 @@ Proof. apply oid_eqb_eq. reflexivity. Qed.
 (** Each global object starts at generation zero at its assigned address. *)
 Definition global_id (base : Z) : oid := Oid base O.
 
+(** The runtime keeps some of its own data in special objects and hands the
+    program pointers to them. The object's header names its type. This list
+    has every type in `c: filc_runtime.h` except functions, which have
+    capabilities of their own. *)
+Inductive special_kind : Type :=
+| ThreadObject (* the runtime's record of a thread *)
+| SignalHandler (* a handler that the program installed for a signal *)
+| PtrTable (* a table that encodes pointers as integers *)
+| PtrTableArray (* the array of pointers inside such a table *)
+| DlHandle (* a library handle, as `dlopen` returns it *)
+| JumpBuffer (* the state that a setjmp saved *)
+| ExactPtrTable (* a table that encodes a pointer as its own address *)
+| WeakPointer (* a pointer that does not keep its target alive *)
+| WeakMap (* a map that does not keep its keys alive *)
+| FinalizerQueue (* a queue of objects that wait for finalization *)
+| FiberContext (* the saved state of a fiber *)
+| LlvmJit. (* a wrapper around an object of the LLVM JIT *)
+
+(** The header stores the type as this number. *)
+Definition special_type (k : special_kind) : Z :=
+  match k with
+  | ThreadObject => 2 | SignalHandler => 3 | PtrTable => 4 | PtrTableArray => 5
+  | DlHandle => 6 | JumpBuffer => 7 | ExactPtrTable => 8 | WeakPointer => 9
+  | WeakMap => 10 | FinalizerQueue => 11 | FiberContext => 12 | LlvmJit => 13
+  end.
+Definition special_kind_eqb k l := special_type k =? special_type l.
+Lemma special_kind_eqb_eq k l : special_kind_eqb k l = true <-> k = l.
+Proof. split; [destruct k,l; (reflexivity || discriminate)|intros ->; apply Z.eqb_refl]. Qed.
+
 (** A [cap] is the [[capability]] that a pointer carries beside its
     integer address to identify which memory object, if any, the pointer
     may access. An object capability records the object's [[identity]].
-    Its [[region]] in memory holds the current bounds. *)
+    Its [[region]] in memory holds the current bounds. A special object
+    has no region, because the program may not access it. Its identity is
+    the address after its header, the [[lower]] of the native pointer. The
+    pointer's own address can differ. A pointer from `dlopen`, for example,
+    holds the C library's handle. *)
 Inductive cap : Type :=
 | CNone (* a null or forged pointer with no target object *)
 | Obj (base : oid) (* a writable object *)
 | Ro (base : oid) (* a read-only object *)
 | Fn (f : name) (* a function defined in the current module *)
-| External (n : name). (* a symbol defined outside the current module *)
+| External (n : name) (* a symbol defined outside the current module *)
+| Special (k : special_kind) (i : oid). (* one of the runtime's own objects *)
 
 (** The function [cap_eqb] tests whether two capabilities name the same
     object or symbol with the same access rights. *)
@@ -79,6 +113,7 @@ Definition cap_eqb (c c' : cap) : bool :=
   match c, c' with
   | CNone, CNone => true
   | Obj b, Obj b' | Ro b, Ro b' => oid_eqb b b'
+  | Special k b, Special k' b' => special_kind_eqb k k' && oid_eqb b b'
   | Fn f, Fn f' | External f, External f' => name_eqb f f'
   | _, _ => false
   end.

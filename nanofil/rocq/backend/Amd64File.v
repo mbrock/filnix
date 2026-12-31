@@ -169,7 +169,8 @@ Lemma anchored_unique {rt code} (a : addresses rt code) i j :
 Proof. intros I J Eq. rewrite Eq,J in I. now injection I. Qed.
 
 Inductive file_exit := Procedure (why : procedure_exit) | InvalidOpcode | DivisionFault
-| Reporter (o : Semantics.outcome) | RuntimeStop (name : string) (why : stop_reason).
+| Reporter (o : Semantics.outcome) | RuntimeStop (name : string) (why : stop_reason)
+| Escaped (address : Z).
 Inductive action := Go (pc : nat) | Halt (why : file_exit).
 
 (** A reporter never returns. Its exit must match the IR outcome it
@@ -215,10 +216,22 @@ Definition advance_file code pc (r : option (procedure_action * machine)) :=
 Definition runtime_stop rt name s :=
   option_map (fun why => (Halt (RuntimeStop name why),s)) (helper_stop rt name s).
 
+(** The runtime carries out [longjmp] by loading a saved stack pointer and
+    jumping to a saved address. Its caller never sees a return. The model
+    allows this only when the helper has neither a return nor a stop. The
+    step itself only reports the address. Whether this call goes on from
+    there depends on the stack pointer it started with, which [arrives]
+    knows and a single step does not. *)
+Definition without_return rt name s :=
+  match runtime_stop rt name s with
+  | Some stop => Some stop
+  | None => option_map (fun out => (Halt (Escaped (fst out)),snd out)) (helper_resume rt name s)
+  end.
+
 Definition helper_result rt pc name s :=
   match call_helper rt name s with
   | Some v => Some (Go (S pc),v)
-  | None => runtime_stop rt name s
+  | None => without_return rt name s
   end.
 
 (** The procedure runner reports no successor for both a processor
@@ -226,7 +239,7 @@ Definition helper_result rt pc name s :=
     stop only at a call for which the procedure found no return. *)
 Definition procedure_failure rt h l s : option (action * machine) :=
   match audit_decode l with
-  | Some (Invoke name) => runtime_stop rt name s
+  | Some (Invoke name) => without_return rt name s
   | Some Trap => Some (Halt InvalidOpcode,s)
   | Some (Ordinary i) =>
       match step h i s with
@@ -260,6 +273,7 @@ Inductive extra_opcode :=
 | Payload (name : string) (dst : gpr)
 | Indirect (a : address)
 | Report (o : Semantics.outcome)
+| Capture
 | ShiftCL (kind : shift_kind) (half : bool) (dst : gpr)
 | Scalar (op : xmm_op)
 | Btc (index : Z) (dst : gpr)
@@ -298,7 +312,10 @@ Definition extra_decode l :=
       option_map (Payload name) (sized_register S64 (OReg dst))
   | Ins "call" (Some "q") [OInd (OMem d b)] => option_map Indirect (memory_operand (OMem d b))
   | Ins "call" None [OSym (ELit (LSym name))] | Ins "call" None [OPlt (LSym name)] =>
-      option_map Report (reporter_reason name)
+      match reporter_reason name with
+      | Some why => Some (Report why)
+      | None => if String.eqb name "_setjmp" then Some Capture else None
+      end
   | Ins "mov" _ _ | Ins "movabs" _ _ | Ins "lea" _ _ => None
   | Ins op suffix [OReg src; OReg dst] => option_map Scalar (xmm_decode op suffix src dst)
   | _ => None
@@ -340,6 +357,22 @@ Definition enter_local pc dst s :=
     Some (Go dst, set_reg S64 RSP sp (set_bytes saved s))
   else None.
 
+(** The native [_setjmp] copies its own return address into the buffer, so
+    the model must show it the word that the call pushes. Other helpers
+    never look at that word. The stack pointer keeps the value that it has
+    after the return. Only a direct call gets the word. The compiler never
+    calls [_setjmp] through a pointer, because the C frontend refuses to
+    take its address.
+
+    The contract for ordinary helpers in [SelectRuntime.honest] does not
+    cover this call, and no function that the safety theorem admits makes
+    it. A theorem about captures must describe the state built here. *)
+Definition capture_input pc s :=
+  let sp := wrap S64 (get_reg S64 RSP s - 8) in
+  if Nat.ltb (S pc) (List.length code) && accessible S64 sp s
+  then Some (set_bytes (write_at S64 (bytes s) sp (address_of addrs (S pc))) s)
+  else None.
+
 (** A conversion to an unsigned long flips bit 63 after converting the
     low part. BTC copies the old bit to carry and preserves the zero
     flag. The processor leaves the other arithmetic flags undefined. *)
@@ -362,6 +395,7 @@ Definition extra_step h pc op s : option (action * machine) :=
       | Fault _ => None
       end
   | Report why => Some (Halt (Reporter why),s)
+  | Capture => match capture_input pc s with Some u => helper_result rt pc "_setjmp" u | None => None end
   | PopReg dst =>
       let sp := get_reg S64 RSP s in
       if accessible S64 sp s then
@@ -460,8 +494,24 @@ Proof.
   cbn [audit_step step]. rewrite Zero. reflexivity.
 Qed.
 
+(** A function can be running twice. If the inner run jumps to a buffer
+    of the outer one, the saved address names a line of this file even
+    though the inner call is over. The address cannot tell the two apart,
+    but the stack pointer can. The stack grows down, so every frame made
+    since the entry saved a stack pointer below the entry's.
+
+    For a frame that is older than the entry we rely on its caller. When
+    that frame made the buffer, its stack pointer must not have been below
+    the one it had at the call that led here. Compiled functions satisfy
+    this, but a second stack could break it. A jump to such a frame would
+    then count as one that goes on, and more states would need a proof. *)
+Definition resumes_at entry why t := match why with
+  | Escaped a => if get_reg S64 RSP t <? get_reg S64 RSP entry then line_at addrs a else None
+  | _ => None end.
+
 (** Labels take no time. A transfer between functions spends exactly
-    one tick, just as a branch within a function does. *)
+    one tick, just as a branch within a function does. A jump back into
+    a frame of this call spends one tick too. *)
 Inductive arrives (hs : nat -> nat -> havoc) entry s : nat -> nat -> machine -> Prop :=
 | at_entry pc : label_pc code entry = Some pc -> arrives hs entry s O pc s
 | at_label n pc u name : arrives hs entry s n pc u ->
@@ -469,7 +519,11 @@ Inductive arrives (hs : nat -> nat -> havoc) entry s : nat -> nat -> machine -> 
 | at_next n pc u op suffix args v next : arrives hs entry s n pc u ->
     nth_error code pc = Some (Ins op suffix args) ->
     file_step (hs n pc) pc (Ins op suffix args) u = Some (Go next,v) ->
-    arrives hs entry s (S n) next v.
+    arrives hs entry s (S n) next v
+| at_resume n pc u op suffix args why v next : arrives hs entry s n pc u ->
+    nth_error code pc = Some (Ins op suffix args) ->
+    file_step (hs n pc) pc (Ins op suffix args) u = Some (Halt why,v) ->
+    resumes_at s why v = Some next -> arrives hs entry s (S n) next v.
 End File.
 
 (** We keep the procedure decoder for ordinary lines. A direct call
@@ -508,7 +562,7 @@ Definition attempted o u :=
   | Extra (Scalar _) | Extra (Btc _ _) | Extra Mfence => None
   | Extra (LoadLinked _ _ _) | Extra (Payload _ _) | Extra (ShiftCL _ _ _) => None
   | Extra (PopReg _) => Some (get_reg S64 RSP u, 8, Syntax.Read)
-  | Direct _ | Extra (PushReg _) | Extra (Report _) => push_access u
+  | Direct _ | Extra (PushReg _) | Extra (Report _) | Extra Capture => push_access u
   | Basic op =>
       match touches op with
       | Operand addr n need => Some (effective_address addr u, n, need)
@@ -643,19 +697,20 @@ Proof.
 Qed.
 
 Lemma external_plt {rt code} (addrs : addresses rt code) h pc name s :
-  label_pc code name = None -> name <> "filc_optimized_access_check_fail" ->
+  label_pc code name = None -> name <> "filc_optimized_access_check_fail" -> name <> "_setjmp" ->
   file_step addrs h pc (ins0 "call" [plt name]) s =
     match reporter_reason name with
     | Some why => Some (Halt (Reporter why),s)
     | None => helper_result rt pc name s
     end.
 Proof.
-  intros Outside Other. unfold file_step. cbn [ins0 local_call helper_form plt extra_decode is_ret].
+  intros Outside Other Native. unfold file_step. cbn [ins0 local_call helper_form plt extra_decode is_ret].
+  apply String.eqb_neq in Native. rewrite Native.
   destruct (reporter_reason name); [now rewrite Outside|].
   rewrite Outside, (procedure_helper rt h name s Other).
   unfold helper_result. destruct (call_helper rt name s); [reflexivity|].
   apply String.eqb_neq in Other.
-  change (procedure_failure rt h (ins0 "call" [plt name]) s = runtime_stop rt name s).
+  change (procedure_failure rt h (ins0 "call" [plt name]) s = without_return rt name s).
   unfold procedure_failure.
   change (audit_decode (ins0 "call" [plt name])) with
     (Some (if String.eqb name "filc_optimized_access_check_fail" then Fail else Invoke name)).
@@ -663,7 +718,7 @@ Proof.
 Qed.
 
 Lemma external_symbol {rt code} (addrs : addresses rt code) h pc name s :
-  label_pc code name = None -> name <> "filc_optimized_access_check_fail" ->
+  label_pc code name = None -> name <> "filc_optimized_access_check_fail" -> name <> "_setjmp" ->
   file_step addrs h pc (ins0 "call" [sym name]) s =
     match reporter_reason name with
     | Some why => Some (Halt (Reporter why),s)
@@ -713,15 +768,33 @@ Proof.
 Qed.
 
 (** If a byte changes, the caller can point either to the exact write
-    that covered it or to a returning helper. The helper's contract
-    determines which bytes of the caller's memory it may change. *)
+    that covered it or to a helper that returned or resumed elsewhere.
+    The helper's contract determines which bytes it may change. *)
+Definition helper_reply rt name s v :=
+  call_helper rt name s = Some v \/ exists a, helper_resume rt name s = Some (a,v).
+Lemma without_return_reply rt name s act v :
+  without_return rt name s = Some (act,v) -> v = s \/ helper_reply rt name s v.
+Proof.
+  unfold without_return, runtime_stop, helper_reply. destruct (helper_stop _ _ _).
+  - intro E. injection E as _ <-. now left.
+  - destruct (helper_resume _ _ _) as [[a t]|]; [|discriminate].
+    intro E. injection E as _ <-. right. right. now exists a.
+Qed.
+Lemma helper_result_reply rt pc name s act v :
+  helper_result rt pc name s = Some (act,v) -> v = s \/ helper_reply rt name s v.
+Proof.
+  unfold helper_result. destruct (call_helper rt name s) eqn:Call; [|apply without_return_reply].
+  intro E. injection E as _ <-. right. now left.
+Qed.
+
 Lemma extra_frame {rt code} (addrs : addresses rt code) h pc l op s act v q :
   file_decode code l = Some (Extra op) -> file_step addrs h pc l s = Some (act,v) ->
   bytes v q <> bytes s q ->
   (exists p, file_attempted addrs (Extra op) s p 8 Syntax.Write /\ p <= q < p + 8) \/
   (exists a name, op = Indirect a /\
     external_at addrs (read_at S64 (bytes s) (effective_address a s)) = Some name /\
-    call_helper rt name s = Some v).
+    helper_reply rt name s v) \/
+  (exists u, op = Capture /\ capture_input addrs pc s = Some u /\ helper_reply rt "_setjmp" u v).
 Proof.
   intro D. rewrite (extra_decoded addrs h pc l _ s D).
   destruct op; cbn [extra_step].
@@ -742,11 +815,13 @@ Proof.
       destruct (reporter_reason name); [intros E; inversion E; subst; now intros H|].
       destruct (String.eqb _ _).
       * intros E. inversion E. subst. now intros H.
-      * unfold helper_result. destruct (call_helper _ _ _) eqn:Call.
-        -- intros E. inversion E. subst. intros _. right. exists a, name. split; [reflexivity|]. now split.
-        -- unfold runtime_stop. destruct (helper_stop _ _ _); [|discriminate].
-           intros E. inversion E. subst. now intros H.
+      * intros E Changed. destruct (helper_result_reply _ _ _ _ _ _ E) as [->|Reply]; [now contradiction Changed|].
+        right. left. now exists a, name.
   - intros E. inversion E. subst. now intros H.
+  - destruct (capture_input _ _ _) as [u|] eqn:Input; [|discriminate]. intros E Changed.
+    destruct (helper_result_reply _ _ _ _ _ _ E) as [->|Reply]; [|right; right; now exists u].
+    left. unfold capture_input in Input. destruct (_ && _); [|discriminate]. injection Input as <-.
+    exists (wrap S64 (get_reg S64 RSP s - 8)). split; [reflexivity|]. eapply changed_word. exact Changed.
   - destruct (shift_progress addrs h pc l _ _ _ s D) as [out [NextShift [_ Same]]].
     rewrite NextShift. intros E. inversion E. subst. rewrite Same. now intros H.
   - intros E. inversion E. subst. rewrite (proj1 (xmm_frame _ _)). now intros H.
@@ -759,7 +834,7 @@ Qed.
     the loaded address names a line in it. *)
 Definition internal_step {rt code} (addrs : addresses rt code) op u : Prop :=
   match op with
-  | Basic (Invoke _) => False
+  | Basic (Invoke _) | Extra Capture => False
   | Extra (Indirect a) => line_at addrs (read_at S64 (bytes u) (effective_address a u)) <> None
   | _ => True
   end.
@@ -815,6 +890,7 @@ Proof.
         -- right. split; [exact Read|reflexivity].
         -- eapply changed_word. exact Changed.
       * intro E. inversion E. subst. intros _. split; [reflexivity|now intros q H].
+      * intros _ [].
       * destruct kind, half; intro E; inversion E; subst; intros _; split; try reflexivity; now intros q H.
       * intro E. inversion E. subst. intros _. destruct (xmm_frame op u) as [B M].
         split; [exact M|]. rewrite B. congruence.

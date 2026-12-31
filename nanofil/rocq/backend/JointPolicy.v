@@ -135,7 +135,7 @@ Proof.
       destruct (Next h q v I Step) as (m & Move & Tail). apply ProviderCursor.handoff.
       split; [exact P|]. exists cut,rep,m. split; [exact Restart|].
       split; [eapply advance; eassumption|now apply Restart].
-    + specialize (Halted h why v I Step). destruct why as [[k| |]| | | |]; try exact I.
+    + specialize (Halted h why v I Step). destruct why as [[k| |]| | | | |]; try exact I.
       destruct Halted as (last & o & _ & _ & _ & Done). now exists o,(lc_mem last).
   - unfold x,y in *. rewrite At in Here. injection Here as <- <- <-.
     destruct Ask as [Remote|(service & _ & _ & Answer)].
@@ -182,15 +182,16 @@ Proof.
     split; [eapply advance; eassumption|now apply Restart].
 Qed.
 Lemma ordinary p u x : stays mode x u ->
-  (forall h, exists act v, file_step (addr A) h p x u = Some (act,v)) ->
+  (forall h, exists act v, file_step (addr A) h p x u = Some (act,v) /\
+     match act with Halt (Escaped _) => False | _ => True end) ->
   forall h, exists a v, step files locate relocate i p h x u = Some (a,v).
 Proof.
   intros Local Progress h. change (ImagePolicy.leaves files locate relocate i x u = false) in Local.
   unfold ImagePolicy.leaves in Local. destruct (foreign files locate relocate i x u) eqn:F; [discriminate|].
   destruct (outside_call files locate relocate i x) eqn:O; [discriminate|].
-  unfold step,routed_line. rewrite F,O. fold A. destruct (Progress h) as ([j|why] & v & Step); rewrite Step.
+  unfold step,routed_line. rewrite F,O. fold A. destruct (Progress h) as ([j|why] & v & Step & Inside); rewrite Step.
   - eexists. eexists. reflexivity.
-  - destruct why as [[k| |]| | | |]; try (eexists; eexists; reflexivity).
+  - destruct why as [[k| |]| | | | |]; try (eexists; eexists; reflexivity); [|contradiction Inside].
     destruct (locate k) as [[j q]|]; eexists; eexists; reflexivity.
 Qed.
 (** The adapter uses the entry frame to justify its accesses. Once the
@@ -212,7 +213,8 @@ Proof.
        split; [intros op' suf' args' At; rewrite Here in At; injection At as <- <- <-; now exists o|].
        split.
        - intros op' suf' args' At. fold A in At. rewrite Here in At. injection At as <- <- <-.
-         apply ordinary; [exact Local|]. intro h. destruct (More h) as [(q & v & Go & _)|(name & v & Stop)]; eauto.
+         apply ordinary; [exact Local|]. intro h. destruct (More h) as [(q & v & Go & _)|(name & v & Stop)];
+           do 2 eexists; (split; [eassumption|exact I]).
        - exists (mkConfig fr [] (call_memory c) (-1)%Z). split.
          + exists fr,(-1)%Z. split; [exact Frame|apply Relation_Operators.rt_refl].
          + intros [a n r] (op' & suf' & args' & effect & At & Dec & Touch).
@@ -227,7 +229,9 @@ Proof.
   - unfold x in *. destruct (permission_at _ _ _ _ _ _ _ _ Access) as (last & Move & Permit).
     destruct (Check p u last) as [Rec Safe]; [eapply advance; [exact Path|now apply lift_run]|intros op' suf' args' At; rewrite Here in At; injection At as <- <- <-; exact Permit|].
     split; [exact Rec|]. split; [|exact Safe]. intros op' suf' args' At. fold A in At. rewrite Here in At. injection At as <- <- <-.
-    apply ordinary; [exact Local|exact (fun h => Progress h I)].
+    apply ordinary; [exact Local|]. intro h. destruct (Progress h I) as (act & v & Step). exists act,v.
+    split; [exact Step|]. destruct act as [q|why]; [exact I|]. specialize (Halted h why v I Step).
+    destruct why; try exact I. exact Halted.
   - unfold x in *. destruct (Check p u l Path) as [Rec Safe]; [intros op' suf' args' At; rewrite Here in At; injection At as <- <- <-; exact Access|].
     split; [exact Rec|]. split; [|exact Safe]. intros op' suf' args' At h. fold A in At. rewrite Here in At. injection At as <- <- <-.
     destruct Ask as [Remote|(service & No & _ & Answer)].
@@ -244,7 +248,7 @@ Proof.
   { destruct (enter_local _ _ _ _) as [[[|] t]|]; discriminate. }
   destruct (file_step _ _ _ _ _) as [[[r|why] t]|] eqn:X; try discriminate.
   - inversion Step; subst. exact (inside p u op suf args h (Go q) v Current At F X).
-  - destruct why as [[x| |]| | | |]; try discriminate. destruct (locate x) as [[j r]|]; discriminate.
+  - destruct why as [[x| |]| | | | |x]; try discriminate; destruct (locate x) as [[j r]|]; discriminate.
 Qed.
 Lemma exiting p u op suf args h action v : cursor p u -> nth_error (code A) p = Some (Ins op suf args) ->
   step files locate relocate i p h (Ins op suf args) u = Some (action,v) ->
@@ -256,7 +260,8 @@ Lemma exiting p u op suf args h action v : cursor p u -> nth_error (code A) p = 
 Proof.
   intros Current At Step. unfold step in Step. destruct (foreign _ _ _ _ _ _) as [[j r]|] eqn:F.
   { destruct (enter_local _ _ _ _) as [[[|] t]|]; inversion Step; auto. }
-  destruct (file_step _ _ _ _ _) as [[[r|[[x| |]| | | |]] t]|] eqn:X; try (inversion Step; exact I).
+  destruct (file_step _ _ _ _ _) as [[[r|[[x| |]| | | | |]] t]|] eqn:X; try (inversion Step; exact I);
+    [|destruct (locate _) as [[j r]|]; inversion Step; exact I].
   destruct (inside p u op suf args h (Halt (Procedure (Returned x))) t Current At F X) as (o & last & Done).
   pose proof (returning x t o last Done) as Pc. subst x.
   destruct (locate _) as [[j q]|] eqn:Hit; inversion Step; subst; cbn zeta; eauto.

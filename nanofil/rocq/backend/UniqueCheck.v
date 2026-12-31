@@ -67,7 +67,7 @@ Proof.
   - unfold enter_local. destruct (Nat.ltb _ _ && _)%bool eqn:Check; [|discriminate].
     intro Eq. split; [congruence|]. apply Bool.andb_true_iff in Check. now apply Nat.ltb_lt.
   - destruct (file_step _ _ _ _ _) as [[[n|why] t]|]; try discriminate.
-    destruct why as [[x| |]| | | |]; try discriminate. destruct (locate x) as [[k r]|]; discriminate.
+    destruct why as [[x| |]| | | | |x]; try discriminate; destruct (locate x) as [[k r]|]; discriminate.
 Qed.
 
 Lemma named_or_indirect l u j q : foreign files locate relocate i l u = Some (j,q) ->

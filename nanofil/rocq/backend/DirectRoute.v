@@ -57,7 +57,7 @@ Proof.
     + split; [|split; [|reflexivity]]; vm_compute; repeat first [left; reflexivity|right].
     + split; [intros j q [Ne _]; apply Ne; symmetry; apply singleton|].
       split; [reflexivity|]. split; [vm_compute; discriminate|]. split; [reflexivity|].
-      split; [intro j; reflexivity|reflexivity].
+      split; [intro j; reflexivity|split; [reflexivity|discriminate]].
   - split; [reflexivity|]. split; [vm_compute; lia|]. split; [reflexivity|].
     split; [|exact DirectFrameWitness.registered_stack]. split.
     + exists (spec_at 8193). do 7 (split; [reflexivity|]). split.

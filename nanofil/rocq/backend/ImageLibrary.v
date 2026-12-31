@@ -123,8 +123,8 @@ Proof.
   cbn [helper_form ins0 plt]. rewrite Miss.
   change (local_call (code A) (ins0 "call" [plt s]) = None) in Miss. rewrite Miss.
   cbn [extra_decode helper_form ins0 plt].
-  destruct (reporter_reason s); cbn [option_map].
-  2: destruct (audit_decode (ins0 "call" [plt s])); cbn [option_map].
+  destruct (reporter_reason s); [|destruct (String.eqb s "_setjmp"%string)]; cbn [option_map].
+  3: destruct (audit_decode (ins0 "call" [plt s])); cbn [option_map].
   all: unfold A in Symbol; rewrite Link,Symbol; unfold lookup; rewrite Out; destruct (line_at _ _); [|reflexivity].
   all: destruct (Fin.eq_dec i i); [reflexivity|contradiction].
 Qed.

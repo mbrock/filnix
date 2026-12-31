@@ -123,7 +123,7 @@ Proof.
     pose proof (get_reg_range S64 RSP v) as Bound. fold (stack v) in Bound.
     rewrite wrap_small by lia. unfold stack_slack. lia.
   - intros n E. injection E as <-. split; [exact Local|]. split; [exact Foreign|]. unfold helper. fold W s. tauto.
-  - intro h. pose proof (external_plt (addr B) h pc name v Local ltac:(destruct Names as [<-|[<-|[]]]; discriminate)) as Step.
+  - intro h. pose proof (external_plt (addr B) h pc name v Local ltac:(destruct Names as [<-|[<-|[]]]; discriminate) ltac:(destruct Names as [<-|[<-|[]]]; discriminate)) as Step.
     assert (No : reporter_reason name = None) by (destruct Names as [<-|[<-|[]]]; reflexivity).
     assert (Silent : routed_line files locate relocate j (ins0 "call" [plt name]) = ins0 "call" [plt name]).
     { unfold routed_line,outside_call. cbn [helper_form ins0 plt]. fold B. now rewrite Local. }
@@ -134,7 +134,7 @@ Proof.
       apply (Next t Valid Loan Physical eq_refl (borrowed_ok _ _ H _ _ _ _ Input Loan Call)).
       exists log. split; [exact Depth|]. exact (FunctionImage.execute _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ Reach At Run).
     + assert (Ordinary : ~ reporter name) by (destruct Names as [<-|[<-|[]]]; unfold reporter; simpl; intuition discriminate).
-      destruct (total _ _ H name v Input Ordinary Call) as [why Halt]. unfold runtime_stop in Step. rewrite Halt in Step.
+      destruct (total _ _ H name v Input Ordinary Call) as [why Halt]. unfold without_return,runtime_stop in Step. rewrite Halt in Step.
       exists (done (RuntimeStop name why)),v. split.
       * unfold step. fold B. unfold ins0 in *. rewrite Foreign,Silent,Step. reflexivity.
       * right; right. exists name,why. split; [reflexivity|]. split; [reflexivity|]. split; [exact Call|].

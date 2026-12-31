@@ -143,7 +143,7 @@ Qed.
 Theorem honest_rebind : honest w rt -> honest next rt.
 Proof.
   intros H. destruct H as [Data Origins Singleton Functions Fast Getter Imported Mark Start End Promote Reloc Cursor Return
-    Growth Poll Ensure Barrier Alloc Aligned Stops Partial Borrowed Registered Total Stop AStore ACas ARead].
+    Growth Poll Ensure Barrier Alloc Aligned Stops Partial Borrowed Registered Total Stop Stay AStore ACas ARead].
   constructor; try assumption.
   - intros n g flag Row name v t V C. destruct (Imported n g flag Row v t V C) as (Call & Origin & S & Rest).
     refine (conj Call (conj Origin (conj _ Rest))). intro K. exact (survive _ _ _ _ _ V C (S K)).

@@ -200,7 +200,7 @@ Defined.
 
 Example linked : honest model rt.
 Proof.
-  constructor; try (unfold contract; intros; discriminate).
+  constructor; try (unfold contract; intros; discriminate); try (intros ? ? _; reflexivity).
   - intros n which o info [E|[E|[]]]; inversion E; subst; split; reflexivity.
   - reflexivity.
   - intros n b Found. destruct (pin _ _ Found) as [-> ->]. split; [reflexivity|exact fixed_header].
@@ -240,7 +240,7 @@ Proof.
   - destruct label; try discriminate. eapply IH. eapply at_label; eassumption.
   - destruct (file_step _ _ _ _ _) as [[[j|why] t]|] eqn:Go; try discriminate.
     + eapply IH. eapply at_next; eassumption.
-    + destruct why as [why| | | |]; try discriminate. destruct why as [[|p|p]| |]; try discriminate.
+    + destruct why as [why| | | | |]; try discriminate. destruct why as [[|p|p]| |]; try discriminate.
       intro Eq. injection Eq as <-. exists quiet,tick,pc,u,op,suf,args. now repeat split.
 Qed.
 

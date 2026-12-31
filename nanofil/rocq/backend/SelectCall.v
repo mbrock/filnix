@@ -768,6 +768,13 @@ Proof.
     match type of D with context [match ?v with _ => _ end] => destruct v end].
 Qed.
 
+Lemma never_returned rt name u why v :
+  without_return rt name u <> Some (Halt (Procedure why),v).
+Proof.
+  unfold without_return,runtime_stop. destruct (helper_stop _ _ _); [discriminate|].
+  destruct (helper_resume _ _ _); discriminate.
+Qed.
+
 Lemma returned_outside {rt code} (a : addresses rt code) h pc line u v op addr :
   file_decode code line = Some op ->
   file_step a h pc line u = Some (Halt (Procedure (Returned addr)),v) -> line_at a addr = None.
@@ -783,8 +790,10 @@ Proof.
       * unfold enter_local. destruct (_ && _); discriminate.
       * destruct (external_at _ _) as [name|]; [|discriminate]. destruct (reporter_reason name); [discriminate|].
         destruct (String.eqb _ _); [discriminate|]. unfold helper_result.
-        destruct (call_helper _ _ _); [discriminate|]. unfold runtime_stop. destruct (helper_stop _ _ _); discriminate.
+        destruct (call_helper _ _ _); [discriminate|]. intros _ Bad. destruct (never_returned _ _ _ _ _ Bad).
     + discriminate.
+    + destruct (capture_input _ _ _); [|discriminate]. unfold helper_result. destruct (call_helper _ _ _); [discriminate|].
+      intros _ Bad. destruct (never_returned _ _ _ _ _ Bad).
     + destruct (Amd64Step.step _ _ _); discriminate.
     + discriminate.
     + discriminate.
@@ -803,7 +812,7 @@ Proof.
         end; discriminate.
       * unfold procedure_failure. rewrite D. destruct o; try discriminate.
         -- destruct (Amd64Step.step _ _ _) as [|fault]; [|destruct fault]; discriminate.
-        -- unfold runtime_stop. destruct (helper_stop _ _ _); discriminate.
+        -- intro Bad. destruct (never_returned _ _ _ _ _ Bad).
 Qed.
 
 (** A local return must use the saved address, which the caller resolves
@@ -832,7 +841,7 @@ Proof.
     + destruct Step as (next & Path & [[-> More]|Exit]); exists next; split; try assumption.
       * left. split; [reflexivity|now apply IH].
       * now right.
-    + destruct why as [[addr| |]| | | |]; try exact Step.
+    + destruct why as [[addr| |]| | | | |]; try exact Step.
       2: { destruct Step as (last & out & Path & Final & Exit & Fail).
            exists last,out. split; [exact Path|]. split; [exact Final|]. split; [exact Exit|].
            exact (proj2 LocalExit inner outer _ _ _ Fail). }

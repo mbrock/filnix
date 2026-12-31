@@ -63,9 +63,10 @@ Proof.
   - destruct e; [discriminate|]. destruct (IH Empty) as [-> Reach].
     unfold step in Step. destruct (foreign _ _ _ _ _ _) as [[a b]|].
     { destruct (enter_local _ _ _ _) as [[[|] t]|]; discriminate. }
-    destruct (file_step _ _ _ _ _) as [[[z|[[y| |]| | | |]] t]|] eqn:Go; try discriminate.
+    destruct (file_step _ _ _ _ _) as [[[z|[[y| |]| | | | |y]] t]|] eqn:Go; try discriminate.
     + injection Step as <- <- <-. split; [reflexivity|].
       rewrite (ImageBinding.conservative _ _ _ _ _ _ original_pair) in Go.
       exact (SelectDriver.reaches_step caller call p u op suf args h z t Reach At Go).
     + destruct (locate y) as [[a b]|]; discriminate.
+    + destruct (locate y); discriminate.
 Qed.

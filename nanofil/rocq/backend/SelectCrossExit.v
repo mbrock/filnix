@@ -30,7 +30,7 @@ Proof.
   pose proof (SelectFamilies.file_outcomes E W table ge c md code Valid Cover Built rt a ge c why v
     Honest Env (conj eq_refl Link) (conj (proj1 (proj1 (initial_call _ _ _ Entry))) (conj (conj Entry eq_refl) Outside)) Sites Stop) as Result.
   split.
-  - destruct Result as [IR|Other]; [left|now right]. destruct why as [reason| | | |]; try exact IR.
+  - destruct Result as [IR|Other]; [left|now right]. destruct why as [reason| | | | |]; try exact IR.
     destruct IR as (o & m & Done & Exit & Old & _). exists o,m. exact (conj Done (conj Exit Old)).
   - intros j ->. destruct Result as [(o & m & _ & _ & _ & Report)|[[Bad|Bad]|Bad]]; try discriminate; try contradiction.
     destruct (Report j eq_refl) as (t & Delivered & Bounds).

@@ -65,7 +65,7 @@ Proof.
     + intros p len need Touch. rewrite file_attempted_basic in Touch. injection Touch as <- <- <-.
       left. left. fold (stack v). rewrite wrap_small; [lia|]. pose proof (get_reg_range S64 RSP v). unfold stack in *. lia.
   - intros h pc. exists t. split.
-    + rewrite (external_plt a h pc _ v Label ltac:(discriminate)).
+    + rewrite (external_plt a h pc _ v Label ltac:(discriminate) ltac:(discriminate)).
       change (helper_result rt pc (getter_symbol (name_text n)) v = Some (Go (S pc),t)). unfold helper_result. now rewrite Call.
     + split; [exact Map|]. split; [exact Bytes|]. split; [exact Kept|]. split; [|now exists b].
       apply (proj1 (private_stable _ _ _ R v t m Hist ltac:(intros x Away; split; [apply Bytes; lia|now rewrite Map]))).

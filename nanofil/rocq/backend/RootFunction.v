@@ -36,7 +36,7 @@ Proof.
     + intros p len need Touch. rewrite file_attempted_basic in Touch. injection Touch as <- <- <-.
       left. left. fold (stack u). rewrite wrap_small; [unfold stack_slack; lia|].
       pose proof (get_reg_range S64 RSP u). unfold stack in *. lia.
-  - intro h. pose proof (external_plt a h pc _ u External ltac:(discriminate)) as Step.
+  - intro h. pose proof (external_plt a h pc _ u External ltac:(discriminate) ltac:(discriminate)) as Step.
     unfold ins0 in Step. rewrite Step.
     unfold helper_result. fold name in Call. rewrite Call. exists l. split; [apply rt_refl|]. apply Next.
     rewrite Limit in Bytes. fold s in Bytes,Low,Range.

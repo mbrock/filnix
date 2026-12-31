@@ -56,7 +56,7 @@ Proof.
       ltac:(now rewrite Addr) ltac:(now rewrite Addr,Word) ltac:(now rewrite Addr,Word)),Report.
     apply String.eqb_neq in Ne. rewrite Ne. unfold helper_result. destruct (call_helper (rt A) key u) as [v|].
     + left. now exists v.
-    + destruct Answer as (why & Stop & Good). right. exists why. unfold runtime_stop. now rewrite Stop.
+    + destruct Answer as (why & Stop & Good). right. exists why. unfold without_return,runtime_stop. now rewrite Stop.
 Qed.
 Variable c : function_call.
 (** The thunk calls through the first word of the function object.

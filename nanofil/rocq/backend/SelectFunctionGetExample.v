@@ -54,7 +54,7 @@ Local Abbreviation path := (SelectGetterExample.follows a inside 33 50 0).
 Lemma instruction n pc v op suf args : inside pc -> Nat.eqb pc 33 = false -> Nat.eqb pc 50 = false ->
   nth_error code pc = Some (Ins op suf args) ->
   (forall h, match file_step a h pc (Ins op suf args) v with
-    | Some (Go j,t) => path n j t | _ => True end) -> path (S n) pc v.
+    | Some (Go j,t) => path n j t | Some (Halt (Escaped _),_) => False | _ => True end) -> path (S n) pc v.
 Proof. intros I N R At Step. split; [exact I|]. now rewrite N,R,At. Qed.
 
 Local Ltac advance :=

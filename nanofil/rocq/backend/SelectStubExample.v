@@ -81,6 +81,7 @@ Qed.
 Lemma linked fallback : honest model (runtime fallback).
 Proof.
   constructor; try (unfold contract; intros; contradiction); try (intros; contradiction);
+    try (intros ? ? _; reflexivity);
     try (try unfold contract; try unfold atomic_update; intros; match goal with H : checked_input _ _ _ |- _ => apply checked_valid in H; contradiction end).
   - intros; discriminate.
   - intros n which o info [E|[E|[]]]; inversion E; subst; split; reflexivity.
@@ -113,7 +114,7 @@ Definition inside pc := (pc <= 28)%nat.
 Lemma instruction {r} (a : addresses r code) n pc v op suf args : inside pc ->
   Nat.eqb pc 28 = false -> Nat.eqb pc 43 = false -> nth_error code pc = Some (Ins op suf args) ->
   (forall h, match file_step a h pc (Ins op suf args) v with
-    | Some (Go j,t) => SelectGetterExample.follows a inside 28 43 0 n j t | _ => True end) ->
+    | Some (Go j,t) => SelectGetterExample.follows a inside 28 43 0 n j t | Some (Halt (Escaped _),_) => False | _ => True end) ->
   SelectGetterExample.follows a inside 28 43 0 (S n) pc v.
 Proof. intros I N R At Step. split; [exact I|]. now rewrite N,R,At. Qed.
 

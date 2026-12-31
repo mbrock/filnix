@@ -361,7 +361,7 @@ Proof.
   intros x m r m' H.
   destruct x as [a | p | c size]; simpl in H; try discriminate.
   - inversion H; auto.
-  - unfold cap_free_res in H. destruct (ptr_cap p) as [ | base | base | f | n ];
+  - unfold cap_free_res in H. destruct (ptr_cap p) as [ | base | base | f | n|token];
       try (inversion H; auto; fail); try discriminate;
       unfold object_free_res in H;
       destruct (Z.eqb (ptr_addr p) 0); try (inversion H; auto; fail);

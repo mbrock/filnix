@@ -131,10 +131,12 @@ Qed.
 (** The IR has neither a stack limit nor a divide exception. Its
     integer division is total, so allowing a divide fault establishes
     memory safety alone. The explicit invalid opcode must match a
-    reachable [Unreachable] jump. *)
+    reachable [Unreachable] jump. The IR rules here have no [longjmp],
+    so nothing justifies leaving the file through one. *)
 Definition finished s l why v :=
   match why with
   | Procedure StackOverflow | DivisionFault => True
+  | Escaped _ => False
   | InvalidOpcode => exists last, lreachable ge lo l last /\ lfinal ge lo last Unreachable
   | Reporter o => exists last, lreachable ge lo l last /\ lfinal ge lo last o
   | RuntimeStop name stop => runtime_exception (RuntimeStop name stop) v \/
@@ -196,6 +198,8 @@ Proof.
   - destruct IHPath as (fr & st & fuel & l & F & N & L & Reach & R).
     destruct (sel_step sel _ _ _ _ _ _ _ _ _ _ R H H0) as (l' & More & R').
     exists fr, st, fuel, l'. repeat split; try assumption. eapply rt_trans; eassumption.
+  - destruct why; try discriminate. destruct IHPath as (fr & st & fuel & l & _ & _ & _ & _ & R).
+    contradiction (sel_stop sel _ _ _ _ _ _ _ _ _ _ R H H0).
 Qed.
 
 (** ## Finite segments

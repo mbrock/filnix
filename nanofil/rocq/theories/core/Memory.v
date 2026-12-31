@@ -52,6 +52,8 @@ Inductive reason : Type :=
 | ArgumentSize | ReturnSize | InvalidFree | DoubleFree
 | TooBig | OutOfMemory
 | Alias | Span | Half | WhyLimit
+| WrongSpecial (* a longjmp whose pointer does not name a jump buffer *)
+| Inactive (* the name for a longjmp to a buffer whose frame has returned; no rule produces it yet *)
 | Early (r : reason) (* a [[check_ahead]] trapped with r on bytes that only a later access needs *)
 | Ahead (r : reason). (* a [[doomed]] run terminated before reaching the access that needed those bytes *)
 
@@ -232,7 +234,7 @@ Definition cap_access_res (c : cap) (rs : list region) (a size : Z)
     (r : rights) (align : Z) : option (res unit) :=
   match c with
   | CNone => Some (RTrap NullCapability)
-  | Fn _ => Some (RTrap OutOfBounds)
+  | Fn _ | Special _ _ => Some (RTrap OutOfBounds)
   | External _ => None
   | Obj base =>
       match object_region base rs with
@@ -357,7 +359,7 @@ Definition object_free_res (base : oid) (a : Z) (m : mem) : option (res unit * m
 Definition cap_free_res (c : cap) (a : Z) (m : mem) : option (res unit * mem) :=
   match c with
   | External _ => None
-  | CNone | Fn _ => Some (if Z.eqb a 0 then ok else RTrap InvalidFree, m)
+  | CNone | Fn _ | Special _ _ => Some (if Z.eqb a 0 then ok else RTrap InvalidFree, m)
   | Obj base | Ro base => object_free_res base a m
   end.
 

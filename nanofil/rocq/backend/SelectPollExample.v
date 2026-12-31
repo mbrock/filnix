@@ -55,17 +55,22 @@ Definition inside pc := (5 <= pc <= 27)%nat.
 Definition confined pc := match nth_error code pc with
   | Some (Label _) => Nat.leb (S pc) 27
   | Some l => match file_decode code l with
-    | Some (Basic op) => negb (is_ret l) && forallb (fun dst => match next_pc code pc dst with
+    | Some (Basic op) => negb (is_ret l) && match op with Invoke name => existsb (String.eqb name) site_helpers | _ => true end &&
+      forallb (fun dst => match next_pc code pc dst with
       | Some j => Nat.leb 5 j && Nat.leb j 27 | None => true end) (successors op)
     | _ => false end
   | None => false end.
 
-Lemma loop_bounds {rt} (a : addresses rt code) pc v : amd64_reaches a c pc v -> inside pc.
+Lemma listed name : existsb (String.eqb name) site_helpers = true -> compiler_call name.
+Proof. intro Found. apply existsb_exists in Found as (n & Hit & Eq). apply String.eqb_eq in Eq. subst n. right. now right. Qed.
+
+Lemma loop_bounds {rt} (a : addresses rt code) pc v : honest arena_world rt -> amd64_reaches a c pc v -> inside pc.
 Proof.
+  intro Honest.
   assert (Check : forall i, inside i -> confined i = true).
   { assert (All : forallb confined (seq 5 23) = true) by (vm_compute; reflexivity).
     rewrite forallb_forall in All. intros i Range. apply All. apply in_seq. unfold inside in Range. lia. }
-  intros (hs & tick & Run). induction Run as [pc Start|n pc u name _ IH Here|n pc u op suf args t j _ IH Here Go].
+  intros (hs & tick & Run). induction Run as [pc Start|n pc u name _ IH Here|n pc u op suf args t j _ IH Here Go|n pc u op suf args why t j _ IH Here Go Back].
   - change (Some 5%nat = Some pc) in Start. injection Start as E. subst pc. unfold inside. lia.
   - specialize (Check _ IH). unfold confined in Check. rewrite Here in Check. apply Nat.leb_le in Check.
     unfold inside in *. lia.
@@ -73,7 +78,7 @@ Proof.
     unfold file_decode in Check. unfold file_step in Go.
     destruct (local_call _ _) eqn:Local; [discriminate|]. destruct (extra_decode _) eqn:Extra; [discriminate|].
     destruct (audit_decode _) as [i|] eqn:Decode; [|discriminate].
-    apply andb_true_iff in Check as [Ret Edges]. apply negb_true_iff in Ret.
+    apply andb_true_iff in Check as [Check Edges]. apply andb_true_iff in Check as [Ret Internal]. apply negb_true_iff in Ret.
     rewrite Ret, (audit_decode_sound _ _ _ _ _ Decode) in Go.
     destruct (audit_step _ _ _ _) as [[ [dst|why] z]|] eqn:Step; [|discriminate|].
     + pose proof (continues_to _ _ _ _ _ _ Step) as Edge.
@@ -82,7 +87,20 @@ Proof.
       apply andb_true_iff in Edges. now rewrite !Nat.leb_le in Edges.
     + unfold procedure_failure in Go. rewrite Decode in Go. destruct i; try discriminate.
       * destruct (step _ _ _) as [z|[]]; discriminate.
-      * unfold runtime_stop in Go. destruct (helper_stop _ _ _); discriminate.
+      * unfold without_return,runtime_stop in Go. rewrite (helpers_stay _ _ Honest) in Go by exact (listed _ Internal).
+        destruct (helper_stop _ _ _); discriminate.
+  - destruct why; try discriminate. specialize (Check _ IH). unfold confined in Check. rewrite Here in Check.
+    unfold file_decode in Check. unfold file_step in Go.
+    destruct (local_call _ _) eqn:Local; [discriminate|]. destruct (extra_decode _) eqn:Extra; [discriminate|].
+    destruct (audit_decode _) as [i|] eqn:Decode; [|discriminate].
+    apply andb_true_iff in Check as [Check _]. apply andb_true_iff in Check as [Ret Internal]. apply negb_true_iff in Ret.
+    rewrite Ret, (audit_decode_sound _ _ _ _ _ Decode) in Go.
+    destruct (audit_step _ _ _ _) as [[ [dst|end_] z]|]; cbn [advance_file] in Go;
+      [destruct (next_pc _ _ _); discriminate|discriminate|].
+    unfold procedure_failure in Go. rewrite Decode in Go. destruct i; try discriminate.
+    + destruct (step _ _ _) as [z|[]]; discriminate.
+    + unfold without_return,runtime_stop in Go. rewrite (helpers_stay _ _ Honest) in Go by exact (listed _ Internal).
+      destruct (helper_stop _ _ _); discriminate.
 Qed.
 
 Lemma outer_frame : caller_roots arena_world (fun _ => False) s ArenaEntry.m.
@@ -162,10 +180,10 @@ Proof.
   - apply flat_locals; [reflexivity|]. intros g [E|[]]. injection E as <-. reflexivity.
   - apply sample_inline; reflexivity.
   - apply empty_confined.
-  - intros rt listing a pc l name v mem _ (out & Build & Eq & _) _ Reach Here Actual _ _ _.
+  - intros rt listing a pc l name v mem Honest (out & Build & Eq & _) _ Reach Here Actual _ _ _.
     assert (Compiled : force_pieces (module_code_allocated program) = Some output) by (vm_compute; reflexivity).
     rewrite Compiled in Build. injection Build as E. subst out listing.
-    split; [|exact Above]. pose proof (loop_bounds a pc v Reach) as Bound. unfold inside in Bound.
+    split; [|exact Above]. pose proof (loop_bounds a pc v Honest Reach) as Bound. unfold inside in Bound.
     assert (Sites : forallb (fun i => match nth_error code i with
       | Some line => match file_decode code line with Some (Extra (Indirect _)) => false | _ => true end &&
         match helper_form line with Ins "call" None [OPlt (LSym n)] => String.eqb n poll_helper | _ => true end

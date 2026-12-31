@@ -93,7 +93,7 @@ Proof.
   { destruct (enter_local _ _ _ _) as [[[|] t]|]; discriminate. }
   destruct (file_step _ _ _ _ _) as [[[r|why] t]|] eqn:X; try discriminate.
   - inversion Step; subst. exact (inside p u op suf args h (Go q) v Current At F X).
-  - destruct why as [[x| |]| | | |]; try discriminate. destruct (locate x) as [[j r]|]; discriminate.
+  - destruct why as [[x| |]| | | | |x]; try discriminate; destruct (locate x) as [[j r]|]; discriminate.
 Qed.
 Lemma returning x v o t : result c (Returned x) v o t -> x = SelectReturn.caller_pc (call_machine c).
 Proof.
@@ -114,7 +114,8 @@ Lemma exiting p u op suf args h action v : cursor p u -> nth_error (code A) p = 
 Proof.
   intros Current At Step. unfold step in Step. destruct (foreign _ _ _ _ _ _) as [[j r]|] eqn:F.
   { destruct (enter_local _ _ _ _) as [[[|] t]|]; inversion Step; auto. }
-  destruct (file_step _ _ _ _ _) as [[[r|[[x| |]| | | |]] t]|] eqn:X; try (inversion Step; exact I).
+  destruct (file_step _ _ _ _ _) as [[[r|[[x| |]| | | | |x]] t]|] eqn:X; try (inversion Step; exact I).
+  2: { destruct (locate x); inversion Step; exact I. }
   destruct (inside p u op suf args h (Halt (Procedure (Returned x))) t Current At F X) as (o & last & Done).
   pose proof (returning x t o last Done) as Pc. subst x.
   destruct (locate _) as [[j q]|] eqn:Hit; inversion Step; subst; cbn zeta; eauto.

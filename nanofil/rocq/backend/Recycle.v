@@ -241,6 +241,7 @@ Proof.
     + subst name. injection Stop as Eq. now left.
     + subst name. injection Stop as Eq. now left.
     + unfold reporter in Report. repeat destruct Report as [E|Report]; try contradiction; subst name; discriminate.
+  - intros name v _. reflexivity.
   - unfold atomic_update. intros c v K m ro arrays b p Input. destruct (checked_valid _ _ _ Input) as [Bad|[Bad|[Bad|Report]]]; try discriminate.
     repeat destruct Report as [Bad|Report]; try discriminate. contradiction.
   - unfold atomic_update. intros c v K m ro arrays b p Input. destruct (checked_valid _ _ _ Input) as [Bad|[Bad|[Bad|Report]]]; try discriminate.

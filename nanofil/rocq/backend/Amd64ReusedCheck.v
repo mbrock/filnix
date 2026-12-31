@@ -119,7 +119,7 @@ Lemma span_outcomes m a c n rights al own :
   end.
 Proof.
   intro Size. unfold access_res, cap_access_res, readonly_access_res, aligned_res.
-  destruct c as [|base|base|fn|ext]; try (right; eexists; split; [reflexivity|auto]);
+  destruct c as [|base|base|fn|ext|token]; try (right; eexists; split; [reflexivity|auto]);
     try exact I.
   all: destruct (object_region base (m_regions m)) as [r|]; [|exact I].
   all: destruct ((addr base <=? a) && (a + n <=? r_end r)) eqn:Whole;

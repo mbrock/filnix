@@ -68,7 +68,7 @@ Qed.
 Lemma op_write o k m xs x t b : Forall (away b) xs -> op_res o k xs m = Some (OpRes (RVal x) t) -> protected b m t.
 Proof.
   intros A E. destruct o; unfold op_res,op_res_int,float_integer in E; cases E; inversion E; subst;
-    try solve [intros i _; now split].
+    try solve [intros ? _; now split].
   all: inversion A as [|w ws Head Tail]; subst; specialize (proj1 (Head _ eq_refl)) as N.
   - destruct p0 as [[u| |] t]; cbn in *; try discriminate. eapply cas; eassumption.
   - destruct p0 as [[u| |] t]; cbn in *; try discriminate. eapply va; eassumption.

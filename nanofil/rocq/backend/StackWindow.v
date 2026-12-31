@@ -74,8 +74,9 @@ Proof.
 Qed.
 
 (** Ordinary instructions can write bytes without changing the mapping.
-    Both direct and indirect helper calls need the runtime's guarantee. *)
-Definition keeps first rt := forall n u v, call_helper rt n u = Some v -> full first u -> full first v.
+    Both direct and indirect helper calls need the runtime's guarantee,
+    whether the helper returns or resumes somewhere else. *)
+Definition keeps first rt := forall n u v, helper_reply rt n u v -> full first u -> full first v.
 Lemma preserve first rt code (a : addresses rt code) h pc l op u act v : keeps first rt ->
   file_decode code l = Some op -> file_step a h pc l u = Some (act,v) -> full first u -> full first v.
 Proof.
@@ -89,16 +90,20 @@ Proof.
     injection Decode as Eq. subst insn. rewrite (audit_decode_sound rt h _ _ u E) in Step.
     cbn [audit_step] in Step. unfold procedure_failure in Step. rewrite E in Step.
     destruct (call_helper rt _ u) eqn:H; destruct (is_ret l); try discriminate.
-    + cbn [option_map advance_file] in Step. destruct (next_pc _ _ _); [|discriminate]. injection Step as _ <-. eapply Law; eassumption.
-    + unfold runtime_stop in Step. destruct (helper_stop _ _ _); [|discriminate]. injection Step as _ <-. exact M.
+    + cbn [option_map advance_file] in Step. destruct (next_pc _ _ _); [|discriminate]. injection Step as _ <-. eapply Law; [left; exact H|exact M].
+    + destruct (without_return_reply _ _ _ _ _ Step) as [->|Reply]; [exact M|]. eapply Law; eassumption.
   - destruct extra; try solve [apply Internal; exact I].
-    rewrite (extra_decoded a h pc l _ u Decode) in Step. cbn [extra_step] in Step.
-    destruct (accessible _ _ _); [|discriminate]. cbn [internal_step] in Internal.
-    destruct (line_at _ _); [apply Internal; discriminate|]. destruct (external_at _ _); [|discriminate].
-    destruct (reporter_reason _); [injection Step as _ <-; exact M|].
-    destruct (String.eqb _ _); [injection Step as _ <-; exact M|]. unfold helper_result in Step.
-    destruct (call_helper _ _ _) eqn:H; [injection Step as _ <-; eapply Law; eassumption|].
-    unfold runtime_stop in Step. destruct (helper_stop _ _ _); [|discriminate]. injection Step as _ <-. exact M.
+    + rewrite (extra_decoded a h pc l _ u Decode) in Step. cbn [extra_step] in Step.
+      destruct (accessible _ _ _); [|discriminate]. cbn [internal_step] in Internal.
+      destruct (line_at _ _); [apply Internal; discriminate|]. destruct (external_at _ _); [|discriminate].
+      destruct (reporter_reason _); [injection Step as _ <-; exact M|].
+      destruct (String.eqb _ _); [injection Step as _ <-; exact M|].
+      destruct (helper_result_reply _ _ _ _ _ _ Step) as [->|Reply]; [exact M|]. eapply Law; eassumption.
+    + rewrite (extra_decoded a h pc l _ u Decode) in Step. cbn [extra_step] in Step.
+      destruct (capture_input a pc u) as [t|] eqn:Input; [|discriminate].
+      assert (T : full first t).
+      { unfold capture_input in Input. destruct (_ && _); [|discriminate]. injection Input as <-. exact M. }
+      destruct (helper_result_reply _ _ _ _ _ _ Step) as [->|Reply]; [exact T|]. eapply Law; eassumption.
 Qed.
 Lemma next_full {count} (files : Fin.t count -> file) locate relocate first i p h l u j q evt v :
   keeps first (rt (files i)) -> (exists op, file_decode (code (files i)) l = Some op) ->
@@ -109,8 +114,9 @@ Proof.
   - assert (D : exists op, file_decode (code (files i)) (routed_line files locate relocate i l) = Some op).
     { unfold routed_line. destruct (outside_call _ _ _ _ _) as [key|]; [|exact Dec].
       unfold file_decode. destruct (local_call _ _); [eexists; reflexivity|]. cbn [extra_decode ins0 plt helper_form].
-      destruct (reporter_reason key); [eexists; reflexivity|]. eexists; reflexivity. }
+      destruct (reporter_reason key); [eexists; reflexivity|].
+      destruct (String.eqb key "_setjmp"%string); eexists; reflexivity. }
     destruct D as [op D]. destruct (file_step _ _ _ _ _) as [[act t]|] eqn:E; [|discriminate].
     pose proof (preserve _ _ _ _ _ _ _ _ _ _ _ Law D E M) as T.
-    destruct act as [r|[[x| |]| | | |]]; try discriminate; try destruct (locate x) as [[k r]|]; inversion Step; subst; exact T.
+    destruct act as [r|[[x| |]| | | | |x]]; try discriminate; try destruct (locate x) as [[k r]|]; inversion Step; subst; exact T.
 Qed.

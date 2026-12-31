@@ -87,6 +87,7 @@ Proof.
   - intros name v Input _ Call. apply checked_valid in Input as [[[-> _]|(-> & R & _)]| ->]; try (exists Exhausted; reflexivity).
     change ((if reg64_at v RDI =? 128 then Some (finish v) else None) = None) in Call. rewrite R in Call. discriminate.
   - intros name v why Input _ Stop. apply checked_valid in Input as [[[-> _]|[-> _]]| ->]; try discriminate; injection Stop as <-; [now right|now left].
+  - intros ? ? _. reflexivity.
   - unfold atomic_update. intros c v K m ro arrays b p Input. apply checked_valid in Input as [[[Bad _]|[Bad _]]|Bad]; discriminate.
   - unfold atomic_update. intros c v K m ro arrays b p Input. apply checked_valid in Input as [[[Bad _]|[Bad _]]|Bad]; discriminate.
   - intros name c v K m ro arrays [[[Bad _]|[Bad _]]|Bad]; discriminate.

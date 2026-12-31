@@ -37,7 +37,7 @@ Proof.
     eapply at_next with (pc:=6%nat). eapply at_next with (pc:=5%nat).
     apply at_entry. reflexivity.
     all: reflexivity.
-  - split; reflexivity.
+  - repeat split; reflexivity.
 Qed.
 
 Fixpoint before_stop {rt} (a : addresses rt listing) fuel pc v : Prop :=
@@ -47,6 +47,7 @@ Fixpoint before_stop {rt} (a : addresses rt listing) fuel pc v : Prop :=
     | Some (Label _) => before_stop a n (S pc) v
     | Some l => forall h, match file_step a h pc l v with
       | Some (Go j,t) => before_stop a n j t
+      | Some (Halt (Escaped _),_) => False
       | _ => True end
     | None => False end
   end.
@@ -56,12 +57,15 @@ Lemma no_helper {rt} (a : addresses rt listing) pc v :
 Proof.
   intros (hs & tick & Reach).
   assert (Path : exists fuel, before_stop a fuel pc v).
-  { induction Reach as [pc Start|n pc u name _ [fuel IH] Here|n pc u op suf args t j _ [fuel IH] Here Go].
+  { induction Reach as [pc Start|n pc u name _ [fuel IH] Here|n pc u op suf args t j _ [fuel IH] Here Go|
+      n pc u op suf args why t j _ [fuel IH] Here Go Back].
     - change (Some 5%nat = Some pc) in Start. injection Start as <-.
       exists 5%nat. vm_compute. repeat constructor.
     - destruct fuel; [contradiction|]. cbn [before_stop] in IH. rewrite Here in IH. exists fuel. exact (proj2 IH).
     - destruct fuel; [contradiction|]. cbn [before_stop] in IH. rewrite Here in IH.
-      specialize (proj2 IH (hs n pc)) as Step. rewrite Go in Step. now exists fuel. }
+      specialize (proj2 IH (hs n pc)) as Step. rewrite Go in Step. now exists fuel.
+    - destruct why; try discriminate. destruct fuel; [contradiction|]. cbn [before_stop] in IH. rewrite Here in IH.
+      specialize (proj2 IH (hs n pc)) as Step. rewrite Go in Step. contradiction. }
   destruct Path as [[|fuel] Path]; [contradiction|exact (proj1 Path)].
 Qed.
 

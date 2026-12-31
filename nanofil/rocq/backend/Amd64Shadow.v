@@ -28,6 +28,7 @@ Definition native_lower (symbols : name -> Z) (c : cap) : Z :=
   | CNone => 0
   | Obj base | Ro base => addr base
   | Fn n | External n => symbols n
+  | Special _ i => addr i
   end.
 
 (** The low bit of a plain lower must be free for the box tag.

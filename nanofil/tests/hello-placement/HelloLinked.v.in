@@ -55,7 +55,7 @@ Proof.
   - assert (T : target archive = true) by (vm_compute; reflexivity).
     split; [exact (miss L _ T)|]. split.
     + intro k. exact (no_line _ _ (biased L archive) (bias L) (bound k) T eq_refl).
-    + exact (archive_helper _ _ _ _ _ _ Fidelity choose i I).
+    + split; [exact (archive_helper _ _ _ _ _ _ Fidelity choose i I)|discriminate].
 Qed.
 Lemma resolve i s :
   (exists j q, over i s j q /\ unique_line image global j q /\

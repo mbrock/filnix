@@ -65,13 +65,16 @@ Lemma on_route pc v : amd64_reaches a call pc v -> In pc route.
 Proof.
   intros (hs & tick & Run).
   assert (Path : exists pcs, incl pcs route /\ follows pcs pc v).
-  { induction Run as [pc Start|n pc u name _ (pcs & Sub & Path) Here|n pc u op suf args t j _ (pcs & Sub & Path) Here Step].
+  { induction Run as [pc Start|n pc u name _ (pcs & Sub & Path) Here|n pc u op suf args t j _ (pcs & Sub & Path) Here Step|
+      n pc u op suf args why t j _ (pcs & Sub & Path) Here Step Back].
     - change (Some 5%nat = Some pc) in Start. injection Start as <-. exists route. split; [apply incl_refl|exact trace].
     - destruct pcs; [contradiction|]. cbn [follows] in Path. rewrite Here in Path.
       exists pcs. split; [intros i H; apply Sub; now right|exact (proj2 Path)].
     - destruct pcs; [contradiction|]. cbn [follows] in Path. rewrite Here in Path.
       specialize (proj2 Path (hs n pc)) as Next. rewrite Step in Next.
-      exists pcs. split; [intros i H; apply Sub; now right|exact Next]. }
+      exists pcs. split; [intros i H; apply Sub; now right|exact Next].
+    - destruct why; try discriminate. destruct pcs; [contradiction|]. cbn [follows] in Path. rewrite Here in Path.
+      specialize (proj2 Path (hs n pc)) as Next. rewrite Step in Next. contradiction. }
   destruct Path as ([|i pcs] & Sub & Path); [contradiction|]. apply Sub. left. exact (proj1 Path).
 Qed.
 

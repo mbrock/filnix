@@ -78,7 +78,7 @@ Proof.
   destruct (symbol T (idx j) s) as [b|] eqn:B; [|discriminate].
   rewrite !andb_true_iff, !Z.eqb_eq. intros [[[<- <-] <-] Miss].
   exists x. refine (conj eq_refl (conj eq_refl (conj _ (conj A (conj B
-    (conj (fun _ => eq_refl) (fun _ => eq_refl))))))).
+    (conj (fun _ => eq_refl) (conj (fun _ => eq_refl) (fun _ => eq_refl)))))))).
   destruct (global x) as [[k r]|]; [right|now left].
   unfold inside,ImageFold.label_at in Miss.
   rewrite !andb_true_iff,!negb_true_iff,!Nat.eqb_neq,existsb_exists in Miss.

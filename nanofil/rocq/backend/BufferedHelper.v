@@ -21,14 +21,14 @@ Theorem invoke {E : OpenIR.effect} {result : FileCall.exit_contract} w md {rt os
   BufferedBase.ready w md c -> honest w rt ->
   reaches mode c pc v -> nth_error (output_lines os) pc = Some (ins0 "call" [plt name]) ->
   stays mode (ins0 "call" [plt name]) v -> label_pc (output_lines os) name = None ->
-  ~ reporter name -> limit (call_machine c)-1072 <= stack v <= stack (call_machine c) ->
+  name <> "_setjmp" -> ~ reporter name -> limit (call_machine c)-1072 <= stack v <= stack (call_machine c) ->
   checked_input w name v -> borrows w d name v ->
   (forall why, allowed_stop w name v why -> finished result ge lo c l (RuntimeStop name why) v) ->
   (forall t, valid_call w name v -> borrows w d name v -> call_helper rt name v = Some t ->
     borrowed_storage w d name v t -> reaches mode c (S pc) t ->
     exists next, lreachable ge lo l next /\ run (cut (S pc)) next (S pc) t) -> run false l pc v.
 Proof.
-  intros run d Ready H Reach Here Local External Ordinary Range Valid Loan Stop Return.
+  intros run d Ready H Reach Here Local External Native Ordinary Range Valid Loan Stop Return.
   assert (Other : name <> "filc_optimized_access_check_fail") by (intro Bad; apply Ordinary; subst; unfold reporter; simpl; auto).
   assert (No : reporter_reason name = None).
   { unfold reporter_reason. repeat match goal with |- context [if String.eqb name ?s then _ else _] =>
@@ -42,15 +42,17 @@ Proof.
          change (0 <= limit (call_machine c) - stack_slack) in Low.
          fold (stack v). unfold stack_slack in *. rewrite wrap_small by lia. lia. }
     unfold file_decode. change (local_call _ _) with (label_pc (output_lines os) name). rewrite External.
-    change (extra_decode _) with (option_map Report (reporter_reason name)). rewrite No.
+    change (extra_decode _) with (match reporter_reason name with
+      | Some why => Some (Report why) | None => if String.eqb name "_setjmp" then Some Capture else None end).
+    rewrite No. apply String.eqb_neq in Native. rewrite Native.
     change (audit_decode _) with (Some (if String.eqb name "filc_optimized_access_check_fail" then Fail else Invoke name)).
     apply String.eqb_neq in Other. now rewrite Other.
-  - intro h. pose proof (external_plt a h pc name v External Other) as Step.
+  - intro h. pose proof (external_plt a h pc name v External Other Native) as Step.
     rewrite No in Step. unfold ins0 in Step. unfold helper_result in Step. destruct (call_helper rt name v) as [t|] eqn:Call.
     + rewrite Step. apply (Return t (checked_valid w name v Valid) Loan eq_refl (borrowed_ok _ _ H d name v t Valid Loan Call)).
       eapply reach_step; [exact Reach|exact Here|exact Local|exact Step].
     + destruct (total _ _ H name v Valid Ordinary Call) as [why Halt].
-      unfold runtime_stop in Step. rewrite Halt in Step. rewrite Step. apply Stop. eapply stop_ok; eassumption.
+      unfold without_return,runtime_stop in Step. rewrite Halt in Step. rewrite Step. apply Stop. eapply stop_ok; eassumption.
 Qed.
 
 (** A compiled runtime call stays in this file. The service rule checks
@@ -97,10 +99,13 @@ Theorem line {E : OpenIR.effect} {result : FileCall.exit_contract} w md {rt os}
     exists next, lreachable ge lo l next /\ run (cut (S pc)) next (S pc) t) -> run false l pc v.
 Proof.
   intros run d Ready H Comp Out Reach Here Runtime Other Ordinary Site Hist Lock Guard.
+  assert (Native : name <> "_setjmp").
+  { intro Eq. subst name. destruct Site as (_ & _ & _ & Listed). unfold compiler_call,reporter,partial,partial_helpers,site_helpers in Listed.
+    simpl in Listed. intuition discriminate. }
   pose proof (SelectExternal.compiled_external _ _ _ Comp Runtime) as External.
   pose proof (runtime_here mode pc name v Here External Runtime) as Local.
   destruct (grant w md a mode c l pc v name Ready H Comp Out Reach Here Runtime Other Ordinary Site Hist Lock Guard) as [Input Loan].
-  refine (invoke w md a mode ge lo cut rep c l pc v name Ready H Reach Here Local External Ordinary _ Input Loan).
+  refine (invoke w md a mode ge lo cut rep c l pc v name Ready H Reach Here Local External Native Ordinary _ Input Loan).
   destruct Site as [Range _]. destruct (_ || _)%bool in Range; [lia|].
   destruct (String.eqb _ _) in Range; [lia|]. destruct (String.eqb _ _) in Range; lia.
 Qed.

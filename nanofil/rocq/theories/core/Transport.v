@@ -573,6 +573,7 @@ Definition ecap (c : cap) : term :=
   | Ro b => TApp "ro" [TInt (addr b)]
   | Fn f => TApp "fn" [f]
   | External n => TApp "ext" [n]
+  | Special k i => TApp "special" [TInt (special_type k); TInt (addr i)]
   end.
 
 (** Given a run-time [word], [eword] encodes an integer as a [TInt], a
@@ -606,6 +607,8 @@ Fixpoint ereason (r : reason) : term :=
   | Span => TAtom "span"
   | Half => TAtom "half"
   | WhyLimit => TAtom "limit"
+  | WrongSpecial => TAtom "wrong_special"
+  | Inactive => TAtom "inactive"
   | Early r' => TApp "early" [ereason r']
   | Ahead r' => TApp "ahead" [ereason r']
   end.

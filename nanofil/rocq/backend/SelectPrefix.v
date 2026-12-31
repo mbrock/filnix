@@ -22,7 +22,11 @@ Inductive prefix (hs : nat -> nat -> havoc) : nat -> nat -> machine -> Prop :=
 | inside tick pc u op suf args dst v : prefix hs tick pc u ->
     nth_error code pc = Some (Ins op suf args) ->
     file_step a (hs tick pc) pc (Ins op suf args) u = Some (Go dst,v) ->
-    ~ resumes (Ins op suf args) u dst -> prefix hs (S tick) dst v.
+    ~ resumes (Ins op suf args) u dst -> prefix hs (S tick) dst v
+| jump_inside tick pc u op suf args why dst v : prefix hs tick pc u ->
+    nth_error code pc = Some (Ins op suf args) ->
+    file_step a (hs tick pc) pc (Ins op suf args) u = Some (Halt why,v) ->
+    resumes_at a (call_machine c) why v = Some dst -> prefix hs (S tick) dst v.
 
 (** A return to a line in the file ends this call even though the
     machine keeps running. A trap or an external return stops the file. *)
@@ -34,19 +38,22 @@ Definition ends why v := exists hs tick pc u op suf args,
 
 Lemma follows hs tick pc v : prefix hs tick pc v ->
   arrives a hs (call_label c) (call_machine c) tick pc v.
-Proof. intro P. induction P; [now apply at_entry|eapply at_label|eapply at_next]; eassumption. Qed.
+Proof. intro P. induction P; [now apply at_entry|eapply at_label|eapply at_next|eapply at_resume]; eassumption. Qed.
 
 (** The outer caller can justify a helper call in a descendant. Its
     execution reaches the descendant's entry and follows the same steps
     from there, choosing the flags that the descendant used. *)
-Lemma from_outer o hs tick pc v :
+Lemma from_outer o hs tick pc v : stack (call_machine c) <= stack (call_machine o) ->
   (forall j, label_pc code (call_label c) = Some j -> amd64_reaches a o j (call_machine c)) ->
   prefix hs tick pc v -> amd64_reaches a o pc v.
 Proof.
-  intros At P. induction P.
+  intros Below At P. induction P.
   - now apply At.
   - destruct IHP as (flags & n & Run). exists flags,n. eapply at_label; eassumption.
   - eapply reaches_step; eassumption.
+  - eapply reaches_resume; [eassumption..|]. destruct why; try discriminate. cbn [resumes_at] in *.
+    destruct (Z.ltb_spec (get_reg S64 RSP v) (get_reg S64 RSP (call_machine c))) as [Inner|]; [|discriminate].
+    unfold stack in Below. rewrite (proj2 (Z.ltb_lt _ _) (Z.lt_le_trans _ _ _ Inner Below)). assumption.
 Qed.
 
 Hypothesis outside : line_at a (continuation F) = None.
@@ -54,7 +61,7 @@ Hypothesis outside : line_at a (continuation F) = None.
 Lemma external_prefix hs tick pc v : arrives a hs (call_label c) (call_machine c) tick pc v ->
   prefix hs tick pc v.
 Proof.
-  intro Run. induction Run; [now apply start|eapply label_step; eassumption|].
+  intro Run. induction Run; [now apply start|eapply label_step; eassumption| |eapply jump_inside; eassumption].
   eapply inside; [eassumption|eassumption|eassumption|]. intros (_ & _ & _ & Eq). congruence.
 Qed.
 

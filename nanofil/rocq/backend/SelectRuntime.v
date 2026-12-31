@@ -838,21 +838,29 @@ Definition reporter name := In name ["filc_optimized_stack_access_check_fail"; "
   "filc_stack_overflow_failure"; "filc_check_function_call_fail"].
 
 (** For these calls we know how to pass arguments and receive results.
-    We still need to describe what the calls do to memory. For example,
-    a jump back to a saved environment must identify the stack frame
-    where the program will return a second time.
+    We still need to describe what the calls do to memory.
 
-    A world for this contract must not accept [filc_jmp_buf_recreate] or
-    [zlongjmp]. The contract would require every such call to return, as
-    [buffer_call_returns] shows. The first can fail an assertion of the
-    runtime on a later visit to a setjmp, and the second never returns.
-    The setjmp contract, which is not in this directory yet, describes
-    both. *)
+    A world for this contract must not accept [filc_jmp_buf_recreate],
+    [_setjmp] or [zlongjmp]. The contract would require every such call to
+    return, as [buffer_call_returns] shows. The first can fail an assertion
+    of the runtime on a later visit to a setjmp, and the third never
+    returns. The machine shows the second the word that it pushes
+    ([Amd64File.capture_input]), so a contract about the state before the
+    push would describe a call that never happens. The setjmp contract,
+    which is not in this directory yet, describes all three. *)
 Definition partial_helpers := ["filc_allocate_thread_local"; "filc_allocate_thread_local_with_ptrs";
-  "_setjmp"; "filc_load_ptr_atomic_with_manual_tracking_outline";
+  "filc_load_ptr_atomic_with_manual_tracking_outline";
   "filc_store_ptr_atomic_outline"; "filc_strong_cas_ptr_with_manual_tracking";
   "filc_defer_or_run_global_ctor"; "filc_run_global_dtor"].
 Definition partial name := In name partial_helpers.
+Definition site_helpers := [begin_name; end_name; poll_helper;
+  "filc_promote_args_to_heap"; "filc_execute_constant_relocations";
+  "filc_get_next_ptr_bytes_for_va_arg"; "filc_prepare_to_return_with_data";
+  "filc_thread_ensure_cc_outline_buffer_slow"; "filc_object_ensure_aux_ptr_outline";
+  "filc_store_barrier_for_lower_slow"; "filc_allocate"; "filc_allocate_with_alignment"].
+
+(** The emitter calls these names for its own purposes. *)
+Definition compiler_call name := reporter name \/ partial name \/ In name site_helpers.
 
 (** A helper may install an origin or advance a cursor. The atomic
     helpers and callbacks can also write through user pointers, so
@@ -1023,8 +1031,8 @@ Definition atomic_update (rt : Amd64Flow.linkage) (cas : bool) :=
   end.
 
 (** Can the program resume after it calls the runtime? We assume that
-    setjmp returns the first time and that the runtime completes the
-    handshake, runs the barrier and releases the lock. We do not prove
+    the runtime completes the handshake, runs the barrier and releases
+    the lock. We do not prove
     that the C code returns. The relevant code is in filc_runtime.c at
     lines 1867, 2398–2445 and 6850–6857.
 
@@ -1127,6 +1135,14 @@ Record honest (rt : Amd64Flow.linkage) : Prop := {
     exists why, helper_stop rt name v = Some why;
   stop_ok : forall name v why, checked_input name v -> call_helper rt name v = None ->
     helper_stop rt name v = Some why -> allowed_stop name v why;
+  (** We assume that a helper which the compiler calls for its own purposes
+      never leaves through a [longjmp]. The real runtime does not promise
+      this, because three kinds of helper run the program's code: the poll
+      runs signal handlers that were deferred, and two others run the
+      constructors and the destructors of global objects. A program whose
+      handler, constructor or destructor jumps out of the helper that runs
+      it does not meet this contract. *)
+  helpers_stay : forall name v, compiler_call name -> helper_resume rt name v = None;
   atomic_store_ok : atomic_update rt false;
   atomic_cas_ok : atomic_update rt true;
   atomic_read_ok : let name := "filc_load_ptr_atomic_with_manual_tracking_outline" in
@@ -1160,12 +1176,8 @@ Proof. intro Valid. apply (must_return rt H _ _ Valid); [unfold reporter; simpl;
 Lemma end_returns rt (H : honest rt) v : valid_call w end_name v -> exists t, call_helper rt end_name v = Some t.
 Proof. intro Valid. apply (must_return rt H _ _ Valid); [unfold reporter; simpl; intuition discriminate|easy]. Qed.
 
-Lemma setjmp_returns rt (H : honest rt) v : valid_call w "_setjmp" v -> exists t, call_helper rt "_setjmp" v = Some t.
-Proof. intro Valid. apply (must_return rt H _ _ Valid); [unfold reporter; simpl; intuition discriminate|easy]. Qed.
-
-(** The real runtime does not meet this for the calls that create a
-    jump buffer or jump to one, so a world must keep those two out of
-    [valid_call]. *)
+(** The real runtime does not meet this for the calls that manage jump
+    buffers, so a world must keep them out of [valid_call]. *)
 Lemma buffer_call_returns rt (H : honest rt) name v : In name ["filc_jmp_buf_recreate"; "_setjmp"; "zlongjmp"] ->
   valid_call w name v -> exists t, call_helper rt name v = Some t.
 Proof.
@@ -1236,12 +1248,6 @@ Proof.
   intros b (p & o & Link & _). contradiction (Empty p o Link).
 Qed.
 
-Definition site_helpers := [begin_name; end_name; poll_helper;
-  "filc_promote_args_to_heap"; "filc_execute_constant_relocations";
-  "filc_get_next_ptr_bytes_for_va_arg"; "filc_prepare_to_return_with_data";
-  "filc_thread_ensure_cc_outline_buffer_slow"; "filc_object_ensure_aux_ptr_outline";
-  "filc_store_barrier_for_lower_slow"; "filc_allocate"; "filc_allocate_with_alignment"].
-
 (** How much stack space can a function use after its last limit check?
     A [[getter]] needs two words to save the return address and RBX.
     If the name is an alias, the extra call and the saved RAX cost
@@ -1263,8 +1269,8 @@ Definition site s name v :=
    then limit s - 16 else if String.eqb name "filc_promote_args_to_heap"
    then limit s - 1072 else limit s) <= stack v <= stack s /\ stack v mod 16 = 0 /\
   (reg64_at v RDI = tls s \/ reporter name \/
-   In name ["filc_get_next_ptr_bytes_for_va_arg"; "filc_load_ptr_atomic_with_manual_tracking_outline"; "_setjmp"]) /\
-  (reporter name \/ partial name \/ In name site_helpers).
+   In name ["filc_get_next_ptr_bytes_for_va_arg"; "filc_load_ptr_atomic_with_manual_tracking_outline"]) /\
+  compiler_call name.
 
 
 (** The caller may pass the free singleton in a register or on the
@@ -1847,7 +1853,7 @@ Theorem arena_honest_with symbols : origin_links arena_world (arena_runtime symb
   symbols "filc_free_singleton" = Some 2048 -> symbols "filc_current_marking_state" = Some 32 ->
   honest arena_world (arena_runtime symbols).
 Proof.
-  intros Links Free Mark. constructor; try (unfold contract; intros; discriminate); try exact Links; try exact Free.
+  intros Links Free Mark. constructor; try (unfold contract; intros; discriminate); try exact Links; try exact Free; try (intros ? ? _; reflexivity).
   - intros v m Hist. exists 32. split; [exact Mark|]. split; [vm_compute; easy|].
     apply all_mapped_spec. intros i I. change (0 <= i < 4) in I. apply (arena_storage _ _ Hist). lia.
   - intros K v t _ E. change (Some v = Some t) in E. injection E as E. subst t.
@@ -2006,6 +2012,7 @@ Fixpoint prefix (fuel pc : nat) (v : machine) : Prop :=
     | Some (Label _) => prefix n (S pc) v
     | Some l => forall h, match file_step a h pc l v with
       | Some (Go j,t) => prefix n j t
+      | Some (Halt (Escaped _),_) => False
       | _ => True end
     | None => False end
   end.
@@ -2020,7 +2027,8 @@ Lemma fast_only {rt} (a : addresses rt listing) pc v :
 Proof.
   intros Outside (hs & tick & Reach).
   assert (Path : exists fuel, prefix a fuel pc v).
-  { induction Reach as [pc Start|n pc u name _ [fuel IH] Here|n pc u op suf args t j _ [fuel IH] Here Go].
+  { induction Reach as [pc Start|n pc u name _ [fuel IH] Here|n pc u op suf args t j _ [fuel IH] Here Go|
+      n pc u op suf args why t j _ [fuel IH] Here Go Back].
     - change (Some 5%nat = Some pc) in Start. injection Start as E. subst pc.
       exists 11%nat. vm_compute. repeat constructor.
     - destruct fuel; [contradiction|]. cbn [prefix] in IH.
@@ -2033,7 +2041,14 @@ Proof.
         cbn [file_step local_call helper_form extra_decode is_ret Amd64Procedure.procedure_step] in Go.
         destruct (accessible S64 (get_reg S64 RSP u) u); [|discriminate].
         unfold word_at, stack in Return. rewrite Return, Outside in Go. discriminate.
-      + rewrite Here in IH. specialize (proj2 IH (hs n pc)) as Step. rewrite Go in Step. now exists fuel. }
+      + rewrite Here in IH. specialize (proj2 IH (hs n pc)) as Step. rewrite Go in Step. now exists fuel.
+    - destruct why; try discriminate. destruct fuel; [contradiction|]. cbn [prefix] in IH.
+      destruct (Nat.eqb_spec pc 15).
+      + subst pc. injection Here as E F G. subst op suf args.
+        cbn [file_step local_call helper_form extra_decode is_ret Amd64Procedure.procedure_step] in Go.
+        destruct (accessible S64 (get_reg S64 RSP u) u); [|discriminate].
+        destruct (line_at _ _); discriminate.
+      + rewrite Here in IH. specialize (proj2 IH (hs n pc)) as Step. rewrite Go in Step. contradiction. }
   destruct Path as [[|fuel] Bound]; [contradiction|exact (proj1 Bound)].
 Qed.
 
@@ -2236,7 +2251,7 @@ Qed.
     runtime serves the warm getter only. It cannot initialize data. *)
 Example warm_runtime : honest model runtime.
 Proof.
-  constructor; try (unfold contract; intros; discriminate); try (intros; discriminate).
+  constructor; try (unfold contract; intros; discriminate); try (intros; discriminate); try (intros ? ? _; reflexivity).
   - exact (proj1 (proj2 published_hit)).
   - intros n which o info [E|[E|[]]]; inversion E; subst; split; reflexivity.
   - reflexivity.

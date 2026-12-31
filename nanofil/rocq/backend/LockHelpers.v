@@ -99,7 +99,8 @@ Theorem runtime_for i D symbols : let link := mkLinkage symbols (call_helper (rt
   symbols "filc_free_singleton" = Some 2048 -> symbols "filc_current_marking_state" = Some 32 ->
   (packet = true -> symbols "pizlonatedFO_address" = Some 40960) -> honest (W i D) link.
 Proof.
-  intros link DH Data Origins Free Mark Provider. constructor; try solve [intros; discriminate | unfold contract; intros v t [[Bad _]|[Bad _]]; discriminate].
+  intros link DH Data Origins Free Mark Provider. constructor; try solve [intros; discriminate | unfold contract; intros v t [[Bad _]|[Bad _]]; discriminate];
+    try (intros ? ? _; reflexivity).
   - exact Data.
   - exact Origins.
   - exact Free.

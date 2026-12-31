@@ -40,7 +40,7 @@ Proof.
     (ex_intro _ name (conj Here (conj Ord (or_intror (proj1 Site)))))) Here (or_introl (conj External eq_refl))
     (history_at _ _ _ _ _ _ _ _ State) (or_intror Site) (locks_at _ _ _ _ _ _ _ _ State)
     ltac:(intros Bad; discriminate)) as [Valid Loan].
-  refine (RootHelper.invoke w md a mode ge _ _ rep c l pc u name Ready H Reach Here Route External Ord _ Valid Loan _ _).
+  refine (RootHelper.invoke w md a mode ge _ _ rep c l pc u name Ready H Reach Here Route External ltac:(unfold name; discriminate) Ord _ Valid Loan _ _).
   - fold s. lia.
   - intros why Halt. change (if data_getter w name then why = BeginOverflow \/ why = Exhausted else False) in Halt.
     rewrite (proj1 Site) in Halt. destruct Halt as [->| ->]; left; exact I.

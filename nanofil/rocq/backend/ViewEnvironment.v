@@ -113,7 +113,7 @@ Proof.
 Qed.
 Lemma view_honest i : honest (model i) (link i).
 Proof.
-  constructor; try (unfold contract; intros; discriminate).
+  constructor; try (unfold contract; intros; discriminate); try (intros ? ? _; reflexivity).
   - apply links.
   - intros n which o info E. both i; destruct E as [E|[E|[E|[E|[]]]]]; try discriminate;
       injection E as A B C D; subst; vm_compute; easy.

@@ -995,7 +995,7 @@ Definition returned_data (m : mem) (x : word) : option (list word + reason) :=
             else Some (inl (data_words m a (Z.to_nat (Z.max 0 (r_end r - a) / 8))))
         end
     | CNone => Some (inr NullCapability)
-    | Fn _ => Some (inr OutOfBounds)
+    | Fn _ | Special _ _ => Some (inr OutOfBounds)
     | External _ => None
     end in
   match x with

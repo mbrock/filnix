@@ -47,7 +47,7 @@ Lemma relay_writable m p d :
   access_res m (ptr_addr p) (ptr_cap p) 8 Write 1 = Some ok.
 Proof.
   unfold relay_read_result, relay_write_result, access_res, cap_access_res.
-  destruct (ptr_cap p) as [|base|base| |]; try discriminate.
+  destruct (ptr_cap p) as [|base|base| | | ]; try discriminate.
   - auto.
   - destruct (object_region base (m_regions m)); [|discriminate].
     intros _ H. destruct ((_ <=? _) && (_ <=? _)) in H; discriminate.
@@ -73,7 +73,7 @@ Lemma renew_relay m p result :
   renew_res result p m = Some (checked_res result (WPtr p)).
 Proof.
   unfold relay_read_result, access_res, cap_access_res.
-  destruct (ptr_cap p) as [|base|base| |]; try discriminate;
+  destruct (ptr_cap p) as [|base|base| | | ]; try discriminate;
     destruct (object_region base (m_regions m)) as [reg|]; try discriminate;
     destruct ((_ <=? _) && (_ <=? _)); try discriminate;
     cbn [readonly_access_res]; unfold aligned_res; rewrite Z.mod_1_r;

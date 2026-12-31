@@ -91,7 +91,7 @@ Proof.
   split; [intro Bad; contradiction|].
   change (call_helper (SelectCrossEdge.rt (pair source_id)) (symbol_name binding) u) with (dispatch impl u).
   unfold dispatch. rewrite String.eqb_refl.
-  destruct (execute target 12 5 (push_address u resume)) as [[[j|[why| | | |]] v]|] eqn:Run; try reflexivity.
+  destruct (execute target 12 5 (push_address u resume)) as [[[j|[why| | | | |]] v]|] eqn:Run; try reflexivity.
   destruct why as [x| | ]; try reflexivity. destruct (Z.eqb_spec x resume); [subst x|reflexivity].
   refine (executed target (invoke binding xs m u resume) 12 5 _ 0 (Halt (Procedure (Returned resume))) v _ Run).
   apply at_entry. reflexivity.

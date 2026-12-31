@@ -72,7 +72,7 @@ Proof.
     + destruct Step as (next & Path & [[-> More]|Exit]); exists next; split; try assumption.
       * left. split; [reflexivity|now apply IH].
       * now right.
-    + destruct why as [[addr| |]| | | |]; try exact Step.
+    + destruct why as [[addr| |]| | | | |]; try exact Step.
       2: { destruct Step as (last & out & Path & Final & Exit & Fail).
            exists last,out. split; [exact Path|]. split; [exact Final|]. split; [exact Exit|].
            exact (proj2 LocalExit inner outer _ _ _ Fail). }

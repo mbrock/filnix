@@ -51,6 +51,7 @@ Proof.
     rewrite invoke in Call. injection Call as <-. exact (borrowed e c Loan).
   - intros c n v t Input Loan Call _ x X. destruct (checked_valid _ _ _ Input) as (e & -> & ->).
     rewrite invoke in Call. injection Call as <-. split; [apply high_same; change (176 <= x < 184) in X; lia|reflexivity].
+  - intros name v _. reflexivity.
   - exact (updates false).
   - exact (updates true).
 Qed.

@@ -101,21 +101,22 @@ Proof.
       destruct (Next h q v I Step) as (m & Move & Tail). apply ProviderCursor.handoff.
       split; [exact P|]. exists cut,rep,m. split; [exact Restart|].
       split; [eapply extend_run; eassumption|now apply Restart].
-    + specialize (Halted h why v I Step). destruct why as [[k| |]| | | |]; try exact I.
+    + specialize (Halted h why v I Step). destruct why as [[k| |]| | | | |]; try exact I.
       destruct Halted as (last & o & _ & _ & _ & Done). now exists o,(lc_mem last).
   - destruct (leaves _ _ _ _ Ask) as (j & q & Hit & _). rewrite At in Here. assert (Eq : x = y) by congruence.
     rewrite <- Eq,Away in Hit. discriminate.
 Qed.
 Lemma ordinary p u x : stays mode x u ->
-  (forall h, exists act v, file_step (addr A) h p x u = Some (act,v)) ->
+  (forall h, exists act v, file_step (addr A) h p x u = Some (act,v) /\
+     match act with Halt (Escaped _) => False | _ => True end) ->
   forall h, exists a v, step files locate relocate i p h x u = Some (a,v).
 Proof.
   intros Local Progress h. change (ImagePolicy.leaves files locate relocate i x u = false) in Local.
   unfold ImagePolicy.leaves in Local. destruct (foreign files locate relocate i x u) eqn:F; [discriminate|].
   destruct (outside_call files locate relocate i x) eqn:O; [discriminate|].
-  unfold step,routed_line. rewrite F,O. fold A. destruct (Progress h) as ([j|why] & v & Step); rewrite Step.
+  unfold step,routed_line. rewrite F,O. fold A. destruct (Progress h) as ([j|why] & v & Step & Inside); rewrite Step.
   - eexists. eexists. reflexivity.
-  - destruct why as [[k| |]| | | |]; try (eexists; eexists; reflexivity).
+  - destruct why as [[k| |]| | | | |]; try (eexists; eexists; reflexivity); [|contradiction Inside].
     destruct (locate k) as [[j q]|]; eexists; eexists; reflexivity.
 Qed.
 (** The adapter uses the entry frame to justify its accesses. Once the
@@ -132,7 +133,8 @@ Proof.
        split; [intros op' suf' args' At; rewrite Here in At; injection At as <- <- <-; now exists o|].
        split.
        - intros op' suf' args' At. fold A in At. rewrite Here in At. injection At as <- <- <-.
-         apply ordinary; [exact Local|]. intro h. destruct (More h) as [(q & v & Go & _)|(name & v & Stop)]; eauto.
+         apply ordinary; [exact Local|]. intro h. destruct (More h) as [(q & v & Go & _)|(name & v & Stop)];
+           do 2 eexists; (split; [eassumption|exact I]).
        - exists (mkConfig fr [] (call_memory c) (-1)%Z). split.
          + exists fr,(-1)%Z. split; [exact Frame|apply Relation_Operators.rt_refl].
          + intros [a n r] (op' & suf' & args' & effect & At & Dec & Touch).
@@ -148,7 +150,9 @@ Proof.
   - unfold x in *. destruct (permission_at _ _ _ _ _ _ _ _ Access) as (last & Move & Permit).
     destruct (Check last Valid Covered Env Member) as [Rec Safe]; [eapply extend_run; [exact Path|now apply lift_run]|intros op' suf' args' At; rewrite Here in At; injection At as <- <- <-; exact Permit|].
     split; [exact Rec|]. split; [|exact Safe]. intros op' suf' args' At. fold A in At. rewrite Here in At. injection At as <- <- <-.
-    apply ordinary; [exact Local|exact (fun h => Progress h I)].
+    apply ordinary; [exact Local|]. intro h. destruct (Progress h I) as (act & v & Step). exists act,v.
+    split; [exact Step|]. destruct act as [q|why]; [exact I|]. specialize (Halted h why v I Step).
+    destruct why; try exact I. exact Halted.
   - unfold x in *. destruct (Check l Valid Covered Env Member Path) as [Rec Safe]; [intros op' suf' args' At; rewrite Here in At; injection At as <- <- <-; exact Access|].
     split; [exact Rec|]. split; [|exact Safe]. intros op' suf' args' At h. fold A in At. rewrite Here in At. injection At as <- <- <-.
     destruct (leaves _ _ _ _ Ask) as (j & q & Hit & Push). exact (ImagePolicy.push files locate relocate i p u j q _ Hit Push h).

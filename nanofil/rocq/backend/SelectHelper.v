@@ -21,14 +21,14 @@ Theorem borrowed_line_by {OutsideStep : OpenIR.effect} {result : FileCall.exit_c
   let run := run_by mode (OutsideStep:=OutsideStep) FileCall.owned result ge lo cut rep c in
   SelectRuntime.ready w md c -> honest w rt ->
   reaches mode c pc v -> nth_error code pc = Some (ins0 "call" [plt name]) ->
-  label_pc code name = None -> ~ reporter name -> limit (call_machine c)-1072 <= stack v <= stack (call_machine c) ->
+  label_pc code name = None -> name <> "_setjmp" -> ~ reporter name -> limit (call_machine c)-1072 <= stack v <= stack (call_machine c) ->
   checked_input w name v -> borrows w c name v ->
   (forall why, allowed_stop w name v why -> finished result ge lo c l (RuntimeStop name why) v) ->
   (forall t, valid_call w name v -> borrows w c name v -> call_helper rt name v = Some t ->
     borrowed_storage w c name v t -> reaches mode c (S pc) t ->
     exists next, lreachable ge lo l next /\ run (cut (S pc)) next (S pc) t) -> run false l pc v.
 Proof.
-  intros run Ready H Reach Here External Ordinary Range Valid Loan Stop Return.
+  intros run Ready H Reach Here External Native Ordinary Range Valid Loan Stop Return.
   assert (Other : name <> "filc_optimized_access_check_fail") by (intro E; apply Ordinary; subst; unfold reporter; simpl; auto).
   assert (No : reporter_reason name = None).
   { unfold reporter_reason. repeat match goal with |- context [if String.eqb name ?s then _ else _] =>
@@ -40,15 +40,17 @@ Proof.
          eapply return_slot; [exact (initial_call _ _ _ Ready)|exact Range]. }
     unfold file_decode.
     change (local_call _ _) with (label_pc code name). rewrite External.
-    change (extra_decode _) with (option_map Report (reporter_reason name)). rewrite No.
+    change (extra_decode _) with (match reporter_reason name with
+      | Some why => Some (Report why) | None => if String.eqb name "_setjmp" then Some Capture else None end).
+    rewrite No. apply String.eqb_neq in Native. rewrite Native.
     change (audit_decode _) with (Some (if String.eqb name "filc_optimized_access_check_fail" then Fail else Invoke name)).
     apply String.eqb_neq in Other. now rewrite Other.
-  - intro h. pose proof (external_plt a h pc name v External Other) as Step.
+  - intro h. pose proof (external_plt a h pc name v External Other Native) as Step.
     rewrite No in Step. unfold ins0 in Step. unfold helper_result in Step. destruct (call_helper rt name v) as [t|] eqn:Call.
     + rewrite Step. apply (Return t (checked_valid w name v Valid) Loan eq_refl (borrowed_ok _ _ H c name v t Valid Loan Call)).
       eapply reach_step; [exact Reach|exact Here|exact Local|exact Step].
     + destruct (total _ _ H name v Valid Ordinary Call) as [why Halt].
-      unfold runtime_stop in Step. rewrite Halt in Step. rewrite Step. apply Stop. eapply stop_ok; eassumption.
+      unfold without_return,runtime_stop in Step. rewrite Halt in Step. rewrite Step. apply Stop. eapply stop_ok; eassumption.
 Qed.
 
 Theorem helper_line_by {OutsideStep : OpenIR.effect} {result : FileCall.exit_contract} w md {rt code} (a : addresses rt code) (mode : routing a) ge lo cut rep c l pc v name :
@@ -65,10 +67,13 @@ Theorem helper_line_by {OutsideStep : OpenIR.effect} {result : FileCall.exit_con
     exists next, lreachable ge lo l next /\ run (cut (S pc)) next (S pc) t) -> run false l pc v.
 Proof.
   intros run Ready H Comp Out Reach Here Runtime Other Ordinary Site Hist Lock Guard.
+  assert (Native : name <> "_setjmp").
+  { intro E. subst name. destruct Site as (_ & _ & _ & Listed). unfold compiler_call,reporter,partial,partial_helpers,site_helpers in Listed.
+    simpl in Listed. intuition discriminate. }
   pose proof (SelectExternal.compiled_external md code name Comp Runtime) as External.
   destruct (call_loan_by _ _ _ a mode _ _ _ _ H Comp Out Reach Here Runtime Ordinary Hist Site Lock Guard) as [Valid Loan].
   assert (Input : checked_input w name v) by (unfold checked_input; now rewrite (proj2 (String.eqb_neq _ _) Other)).
-  refine (borrowed_line_by w md a mode ge lo cut rep c l pc v name (runtime_here mode pc name v Here External Runtime) Ready H Reach Here External Ordinary _ Input Loan).
+  refine (borrowed_line_by w md a mode ge lo cut rep c l pc v name (runtime_here mode pc name v Here External Runtime) Ready H Reach Here External Native Ordinary _ Input Loan).
   destruct Site as [Range _]. destruct (_ || _)%bool in Range; [lia|].
   destruct (String.eqb _ _) in Range; [lia|]. destruct (String.eqb _ _) in Range; lia.
 Qed.

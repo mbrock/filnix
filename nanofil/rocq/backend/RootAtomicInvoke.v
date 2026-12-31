@@ -32,7 +32,7 @@ Proof.
   intros run name outer Ready H Comp Out Hist Lock Range Align Thread Reach Here Done.
   assert (Site : SelectRuntime.site outer name v).
   { split; [unfold name; destruct cas; [exact Range|rewrite Z.sub_0_r in Range; exact Range]|]. split; [exact Align|]. split; [now left|].
-    right. left. unfold name,partial,partial_helpers. do 4 right. destruct cas; [right|]; now left. }
+    right. left. unfold name,partial,partial_helpers. do 3 right. destruct cas; [right|]; now left. }
   assert (Runtime : SelectExternal.runtime_name name = true) by (unfold name; destruct cas; reflexivity).
   pose proof (SelectExternal.compiled_external _ _ _ Comp Runtime) as External.
   pose proof (runtime_here mode pc name v Here External Runtime) as Local.
@@ -51,10 +51,11 @@ Proof.
       change (0 <= limit outer - stack_slack) in Low. fold (stack v) outer.
       pose proof (get_reg_range S64 RSP v) as Bound. fold (stack v) in Bound.
       unfold stack_slack in *. destruct cas; rewrite wrap_small by lia; lia.
-  - intro h. pose proof (external_plt a h pc name v External ltac:(unfold name; destruct cas; discriminate)) as Step.
+  - intro h. pose proof (external_plt a h pc name v External ltac:(unfold name; destruct cas; discriminate)
+      ltac:(unfold name; destruct cas; discriminate)) as Step.
     assert (No : reporter_reason name = None) by (unfold name; destruct cas; reflexivity).
     rewrite No in Step. unfold helper_result,ins0 in Step. destruct (call_helper rt name v) as [t|] eqn:Call.
     + rewrite Step. apply (Done (borrowed_ok _ _ H _ _ _ _ Input Loan Call)).
       eapply reach_step; [exact Reach|exact Here|exact Local|exact Step].
-    + unfold runtime_stop in Step. rewrite Done in Step. rewrite Step. now left.
+    + unfold without_return,runtime_stop in Step. rewrite Done in Step. rewrite Step. now left.
 Qed.

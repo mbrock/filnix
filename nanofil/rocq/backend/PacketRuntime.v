@@ -54,7 +54,7 @@ Lemma runtime_ok D i : high D -> honest (rebind shared D) (rt (pair i)).
 Proof.
   intro High. destruct (either_file i) as [->| ->];
     [change (honest (rebind shared D) (runtime left_rows left_code))|change (honest (rebind shared D) (runtime right_rows right_code))];
-    constructor; try (unfold contract; intros; discriminate); try reflexivity.
+    constructor; try (unfold contract; intros; discriminate); try (intros ? ? _; reflexivity); try reflexivity.
   all: try solve [intros n which o info [E|[E|[E|[E|[]]]]]; inversion E; subst; split; reflexivity].
   all: try solve [intros n b Row; destruct (pin _ _ _ Row) as [-> ->]; split; [reflexivity|]; intros v t (_ & Fix & _);
     destruct (read_fixed v 41024 Fix ltac:(lia) ltac:(lia)) as [A B]; destruct (read_fixed v 41032 Fix ltac:(lia) ltac:(lia)) as [C E];

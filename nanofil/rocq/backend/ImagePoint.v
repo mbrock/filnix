@@ -119,7 +119,7 @@ Proof.
     { destruct (enter_local _ _ _ _) as [[[|] t]|]; discriminate. }
     specialize (Run op suf args h At F). destruct (file_step _ _ _ _ _) as [[[r|why] t]|] eqn:X; try discriminate.
     + inversion Step; subst. now apply (proj1 Run q v).
-    + destruct why as [[x| |]| | | |]; try discriminate. destruct (locate x) as [[j r]|]; discriminate.
+    + destruct why as [[x| |]| | | | |x]; try discriminate; destruct (locate x) as [[j r]|]; discriminate.
   - right. split; [exact IR|]. exists state. split; [|exact All].
     destruct (All _ _ Here) as (_ & _ & _ & Form & Run).
     destruct Way as [(name & Eq & -> & ->)|(op & suf & args & h & Eq & Step)].
@@ -143,7 +143,7 @@ Proof.
     all: intros op suf args h; intros until v; intros At Step; unfold step in Step;
       destruct (foreign _ _ _ _ _ _) as [[k r]|] eqn:F;
       [destruct (enter_local _ _ _ _) as [[[|] t]|]; discriminate|];
-      destruct (file_step _ _ _ _ _) as [[[z|[[y| |]| | | |]] t]|] eqn:X; try discriminate;
+      destruct (file_step _ _ _ _ _) as [[[z|[[y| |]| | | | |y]] t]|] eqn:X; try discriminate;
       destruct (locate y) as [[k r]|] eqn:Hit; try discriminate;
       destruct (proj2 (Run op suf args h At F) y t X) as [Pc (o & m & Result)];
       specialize (End _ _ _ _ Pc Result); rewrite Hit in End; inversion Step; subst; exact End.

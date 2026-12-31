@@ -111,8 +111,9 @@ Proof.
   destruct Ask as [s j' q' site b xs m F thread D' Over Args|
     s x site b xs m F thread D' Bound Args Key Answer|
     l n j' q' m receive NoLabel Getter Rest|site b xs m F thread D' sig Request _ Sig Jump|site b xs m F thread D' j' q' rr kk Ask _ Route Def Hit].
-  - change (option_map Report (reporter_reason s) = Some (Indirect a)) in Extra.
-    destruct (reporter_reason s); discriminate.
+  - change ((match reporter_reason s with
+      | Some why => Some (Report why) | None => if String.eqb s "_setjmp" then Some Capture else None end) = Some (Indirect a)) in Extra.
+    destruct (reporter_reason s); [|destruct (String.eqb s "_setjmp")]; discriminate.
   - rewrite (ImageBinding.missed _ _ _ _ _ _ _ _ Bound) in Away. discriminate.
   - destruct (FileCuts.direct_shape _ _ Getter) as [args ->].
     cbn [extra_decode] in Extra.
@@ -142,10 +143,10 @@ Proof.
   - destruct (ImageBinding.agree _ _ _ _ _ _ _ Linked Call) as (x & a & k & _ & No & _).
     contradiction (No j q Over).
   - destruct Key as [_ (k & Ext & Plain & Other & Same)].
-    destruct (ImageBinding.reroutes _ _ _ _ _ _ _ Bound) as (y & Seen & At).
+    destruct (ImageBinding.reroutes _ _ _ _ _ _ _ Bound) as (y & Seen & At & Native).
     rewrite Seen in Call. injection Call as <-. rewrite Ext in At. injection At as <-.
-    unfold routed_line. rewrite Seen, external_plt,Plain by (try exact Other; exact (proj2 (@external_linked _ _ (addr A) x k Ext))).
-    unfold helper_result,runtime_stop, A. destruct (Same u) as [Return Stop]. rewrite Return,Stop.
+    unfold routed_line. rewrite Seen, external_plt,Plain by (try exact Other; try exact Native; exact (proj2 (@external_linked _ _ (addr A) x k Ext))).
+    unfold helper_result,without_return,runtime_stop, A. destruct (Same u) as [Return Stop]. rewrite Return,Stop.
     unfold answer in Answer. cbn zeta in Answer. destruct (call_helper _ _ _) as [v|].
     + left. exists v. now split.
     + destruct Answer as (why & Halted & _). right. exists why. now rewrite Halted.
@@ -189,7 +190,8 @@ Proof.
       { intros op' suf' args' At h. fold A in At. rewrite Here in At. injection At as O Suf Args. subst.
         unfold step,routed_line. rewrite Stay,Silent. fold A. destruct (Progress h I) as ([j|why] & v & Step); rewrite Step.
         - eexists. eexists. reflexivity.
-        - destruct why as [[k| |]| | | |]; try (eexists; eexists; reflexivity).
+        - pose proof (Halt h why v I Step) as Ended.
+          destruct why as [[k| |]| | | | |]; try (eexists; eexists; reflexivity); [|contradiction Ended].
           destruct (locate k) as [[j q]|]; eexists; eexists; reflexivity. }
       split; [exact Safe|]. split; [intros name At; fold A in At; congruence|].
       intros op' suf' args' h. cbn zeta. intros At _. fold A in At. rewrite Here in At. injection At as O Suf Args. subst. split.

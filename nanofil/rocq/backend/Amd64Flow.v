@@ -38,11 +38,15 @@ Inductive stop_reason := Exhausted | SizePanic | AlignmentPanic | BeginOverflow
 
 (** The file runner consults [helper_stop] only when [call_helper]
     has no successor. A missing contract supplies neither result. *)
-Record linkage := mkLinkage {
+Record linkage := mkResumingLinkage {
   symbol_address : string -> option Z;
   call_helper : string -> machine -> option machine;
-  helper_stop : string -> machine -> option stop_reason
+  helper_stop : string -> machine -> option stop_reason;
+  helper_resume : string -> machine -> option (Z * machine)
 }.
+
+(** A runtime without [longjmp] returns to its caller or stops. *)
+Abbreviation mkLinkage a h s := (mkResumingLinkage a h s (fun _ _ => None)).
 
 Definition no_stops (_ : string) (_ : machine) : option stop_reason := None.
 Definition no_helpers := mkLinkage (fun _ => None) (fun _ _ => None) no_stops.

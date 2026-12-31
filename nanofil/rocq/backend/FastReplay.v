@@ -110,7 +110,7 @@ Proof.
   - unfold FunctionImage.step in End |- *. cbn zeta in End |- *. destruct (foreign _ _ _ _ _ _) as [[y r]|].
     + destruct (enter_local _ _ _ _) as [[[v|why] h]|]; contradiction.
     + destruct (file_step _ _ _ _ _) as [[[v|why] h]|]; try contradiction.
-      destruct why as [why| | | |]; try contradiction. destruct why; try contradiction.
+      destruct why as [why| | | | |x]; try contradiction; [|destruct (locate x); contradiction]. destruct why; try contradiction.
       destruct (locate _) as [[y r]|]; [|contradiction]. destruct End as [-> ->]. reflexivity.
 Qed.
 

@@ -154,14 +154,14 @@ Fixpoint path (fuel pc : nat) (v : machine) : Prop :=
     match nth_error code pc with
     | Some (Label _) => path n (S pc) v
     | Some l => forall h, match file_step a h pc l v with
-      | Some (Go j,t) => path n j t | _ => True end
+      | Some (Go j,t) => path n j t | Some (Halt (Escaped _),_) => False | _ => True end
     | None => False end
   end.
 
 Lemma instruction n pc v op suf args : (5 <= pc <= 38)%nat -> (pc = 25%nat -> handshake v) ->
   nth_error code pc = Some (Ins op suf args) ->
   (forall h, match file_step a h pc (Ins op suf args) v with
-    | Some (Go j,t) => path n j t | _ => True end) -> path (S n) pc v.
+    | Some (Go j,t) => path n j t | Some (Halt (Escaped _),_) => False | _ => True end) -> path (S n) pc v.
 Proof. intros I Hand At Step. split; [exact I|]. split; [exact Hand|]. now rewrite At. Qed.
 
 Local Ltac advance :=
@@ -228,9 +228,9 @@ Lemma at_poll v : honest model rt -> returns_outside a c -> handshake v -> path 
 Proof.
   intros H Outside Hand. eapply instruction; [lia|auto|reflexivity|]. intro h.
   change (Ins "call" None [OPlt (LSym "filc_pollcheck_slow")]) with (ins0 "call" [plt poll_helper]).
-  rewrite (external_plt a h 25 poll_helper v eq_refl ltac:(discriminate)).
+  rewrite (external_plt a h 25 poll_helper v eq_refl ltac:(discriminate) ltac:(discriminate)).
   unfold helper_result. destruct (call_helper rt poll_helper v) as [t|] eqn:Call.
-  2: { unfold runtime_stop. destruct (helper_stop _ _ _); exact I. }
+  2: { unfold without_return,runtime_stop. rewrite (helpers_stay _ _ H) by (right; right; simpl; tauto). destruct (helper_stop _ _ _); exact I. }
   destruct (poll_ok _ _ H (fun _ => False) v t (conj eq_refl Hand) Call) as [[Conv _] _].
   destruct Hand as (SP & BP & _ & Top & _ & _ & Thread & Return & _).
   apply after_poll; [exact Outside|rewrite <- BP; apply (registers_kept _ _ _ _ Conv); vm_compute; intuition discriminate| |].
@@ -260,11 +260,14 @@ Lemma fast_only pc v : honest model rt -> returns_outside a c -> amd64_reaches a
   (5 <= pc <= 38)%nat /\ (pc = 25%nat -> handshake v).
 Proof.
   intros H Outside (hs & tick & Reach). assert (Path : exists fuel, path fuel pc v).
-  { induction Reach as [pc Start|n pc u name _ [fuel IH] Here|n pc u op suf args t j _ [fuel IH] Here Go].
+  { induction Reach as [pc Start|n pc u name _ [fuel IH] Here|n pc u op suf args t j _ [fuel IH] Here Go|
+      n pc u op suf args why t j _ [fuel IH] Here Go Back].
     - change (Some 5%nat = Some pc) in Start. injection Start as E. subst pc. exists 34%nat. now apply fast_path.
     - destruct fuel; [contradiction|]. cbn [path] in IH. rewrite Here in IH. exists fuel. exact (proj2 (proj2 IH)).
     - destruct fuel; [contradiction|]. cbn [path] in IH. rewrite Here in IH.
-      destruct IH as (_ & _ & Step). specialize (Step (hs n pc)). rewrite Go in Step. now exists fuel. }
+      destruct IH as (_ & _ & Step). specialize (Step (hs n pc)). rewrite Go in Step. now exists fuel.
+    - destruct why; try discriminate. destruct fuel; [contradiction|]. cbn [path] in IH. rewrite Here in IH.
+      destruct IH as (_ & _ & Step). specialize (Step (hs n pc)). rewrite Go in Step. contradiction. }
   destruct Path as [[|fuel] Bound]; [contradiction|exact (conj (proj1 Bound) (proj1 (proj2 Bound)))].
 Qed.
 End Path.

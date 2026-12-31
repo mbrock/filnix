@@ -105,7 +105,8 @@ Definition same_operand i j o :=
           EmitData.linkage_flags lk = Some (TAtom "export",fs))) /\
       symbol_address (rt (files i)) s = Some x /\ symbol_address (rt (files j)) s = Some x /\
       (forall u, call_helper (rt (files i)) s u = call_helper (rt (files j)) s u) /\
-      (forall u, helper_stop (rt (files i)) s u = helper_stop (rt (files j)) s u)
+      (forall u, helper_stop (rt (files i)) s u = helper_stop (rt (files j)) s u) /\
+      (forall u, helper_resume (rt (files i)) s u = helper_resume (rt (files j)) s u)
   | OReg _ | OImm (ELit (LInt _)) | OMem (LInt _) _ | OInd (OMem (LInt _) _) => True
   | _ => False
   end.
@@ -167,12 +168,20 @@ Definition getter_return_pc i p j := let x := address_of (addr (files i)) (S p) 
 
     The image theorem covers the getter call and the call that passes
     the pointer. It makes no claim about the registered function's own
-    run, whether the library starts it after main returns or inside exit. *)
+    run, whether the library starts it after main returns or inside exit.
+
+    The library function is never [_setjmp], whose call pushes a word that
+    the machine shows to the runtime. The compiler calls [_setjmp] directly
+    and emits no thunk for it.
+
+    The library may not jump into the image either. This machine has no
+    step for a call that resumes at a line of any file, including the
+    file that made the call, so a safe run never contains one. *)
 Definition bound_outside i name x := exists p key,
   weak_entry i name p /\ (forall j q, ~ overrides i name j q) /\
   relocate i name = Some x /\ x <> address_of (addr (files i)) p /\
   locate x = None /\ (forall k, line_at (addr (files k)) x = None) /\
-  external_at (addr (files i)) x = Some key.
+  external_at (addr (files i)) x = Some key /\ key <> "_setjmp".
 
 (** The theorem cannot read the executable. The proof for each program
     must check where each direct call goes and which file supplies the
@@ -269,6 +278,11 @@ Definition step i p h l u : option (action * machine) :=
           | Some (j,q) => Some (next j q (Some (back i j q v)),v)
           | None => Some (done (Procedure (Returned x)),v)
           end
+      | Some (Halt (Escaped x),v) =>
+          match locate x with
+          | Some _ => None
+          | None => Some (done (Escaped x),v)
+          end
       | Some (Halt why,v) => Some (done why,v)
       | None => None
       end
@@ -281,9 +295,10 @@ Lemma event_of i p h l u j q change v : step i p h l u = Some (next j q change,v
 Proof.
   unfold step. destruct (foreign i l u) as [[k r]|].
   - destruct (enter_local _ _ _ _) as [[[|] t]|]; try discriminate. intro Eq. inversion Eq; subst. right. now left.
-  - destruct (file_step _ _ _ _ _) as [[[z|[[y| |]| | | |]] t]|]; try discriminate.
+  - destruct (file_step _ _ _ _ _) as [[[z|[[y| |]| | | | |]] t]|]; try discriminate.
     + intro Eq. inversion Eq; subst. left. now split.
     + destruct (locate y) as [[k r]|]; try discriminate. intro Eq. inversion Eq; subst. right. now right.
+    + destruct (locate address); discriminate.
 Qed.
 
 (** We can follow a call into the next file even if it never returns.

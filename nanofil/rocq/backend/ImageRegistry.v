@@ -51,7 +51,7 @@ Theorem bridge T i md n : coherent T = true ->
 Proof.
   intro Good. unfold function_pointer,image_env. cbn [ge_registry ge_globals].
   destruct (lookup n (globals T i)) as [[a c]|] eqn:L; [|reflexivity].
-  destruct c as [| | |k|]; try reflexivity.
+  destruct c as [| | |k| | ]; try reflexivity.
   destruct (visible_row _ _ _ _ _ L) as (-> & r & Here & <- & Kind).
   unfold lower. rewrite (function_row T r Good Here). cbn [option_map]. unfold pointer. now rewrite Kind.
 Qed.
@@ -60,7 +60,7 @@ Theorem accepts T i md a c : coherent T = true ->
   (function_check_res (image_env T i md) (mkPtr a c) = Some ok <->
     exists n, c = Fn n /\ lower T n = Some a).
 Proof.
-  intro Good. unfold function_check_res. cbn [ptr_cap]. destruct c as [| | |n|];
+  intro Good. unfold function_check_res. cbn [ptr_cap]. destruct c as [| | |n| |kind token];
     try (split; [discriminate|intros (k & E & _); discriminate]).
   rewrite (bridge _ _ _ _ Good). destruct (lower T n) as [b|] eqn:Low; cbn [option_map ptr_addr].
   - destruct (Z.eqb_spec b a) as [->|Ne]; split.

@@ -62,12 +62,12 @@ Proof.
       change (limit s - stack_slack <= wrap S64 (stack v - 8) /\ wrap S64 (stack v - 8) + 8 <= stack s + 8 /\
         (Write = Write -> wrap S64 (stack v - 8) + 8 <= stack s)).
       unfold stack_slack in Low |- *. rewrite wrap_small by lia. lia.
-  - intro h. pose proof (external_plt a h pc helper v External ltac:(discriminate)) as Step.
+  - intro h. pose proof (external_plt a h pc helper v External ltac:(discriminate) ltac:(discriminate)) as Step.
     assert (No : reporter_reason helper = None) by reflexivity. rewrite No in Step.
     unfold ins0,helper_result in Step. destruct (call_helper rt helper v) as [t|] eqn:Call.
     2: { assert (Ordinary : ~ reporter helper) by (unfold helper,reporter; simpl; intuition discriminate).
          destruct (total _ _ H helper v Input Ordinary Call) as [why Halt].
-         unfold runtime_stop in Step. rewrite Halt in Step. rewrite Step.
+         unfold without_return,runtime_stop in Step. rewrite Halt in Step. rewrite Step.
          destruct (stop_ok _ _ H helper v why Input Call Halt) as [->|[_ Large]]; [right; now exists helper,v|].
          unfold max_allocation_size in Large. lia. }
     left. exists (S pc),t. split; [exact Step|]. apply ProviderCursor.handoff.

@@ -35,7 +35,7 @@ Proof. repeat split; auto. Qed.
 
 Example linked : honest imports link.
 Proof.
-  constructor; try (unfold contract; intros; discriminate).
+  constructor; try (unfold contract; intros; discriminate); try (intros ? ? _; reflexivity).
   - intros n g flag Found. destruct (published_entry _ _ _ Found) as (-> & -> & ->).
     split; [vm_compute; easy|]. split; [reflexivity|]. split; [reflexivity|].
     exists warm,warm,obj. split; [reflexivity|]. split; [reflexivity|]. split; [reflexivity|].

@@ -118,6 +118,7 @@ Qed.
 Lemma linked_image : honest model rt.
 Proof.
   constructor; try (unfold contract; intros; contradiction); try (intros; contradiction);
+    try (intros ? ? _; reflexivity);
     try (try unfold contract; try unfold atomic_update; intros; match goal with H : checked_input _ _ _ |- _ => apply checked_valid in H; contradiction end).
   - intros n g flag. cbn [model data_cache]. cache_rows n; vm_compute; easy.
   - intros n which o info Member. repeat (destruct Member as [E|Member]; [injection E as A B C D; subst; now split|]). contradiction.

@@ -44,7 +44,7 @@ Proof.
   - apply as_tree. eapply local_step; [exact At|now apply ProviderLoan.permission|exact Stay| | |exact Progress].
     + intros h j v Choice Step. destruct (Go h j v Choice Step) as (m & Path & Tail).
       exists m. split; [exact Path|]. apply as_tree. rewrite <- More. exact (IH _ _ _ _ Tail).
-    + intros h why v Choice Step. specialize (Halt h why v Choice Step). destruct why as [[j| |]| | | |]; exact Halt.
+    + intros h why v Choice Step. specialize (Halt h why v Choice Step). destruct why as [[j| |]| | | | |]; exact Halt.
   - contradiction.
 Qed.
 End Transfer.

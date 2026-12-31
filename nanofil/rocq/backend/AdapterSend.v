@@ -165,7 +165,7 @@ Proof.
     + unfold file_decode. change (local_call _ _) with (label_pc code (getter_symbol (name_text n))). now rewrite NoGetter.
     + intros p len need Touch. rewrite file_attempted_basic in Touch. injection Touch as <- <- <-.
       left. left. fold (stack x) s. rewrite wrap_small; [lia|]. pose proof (get_reg_range S64 RSP x). unfold stack in *. lia.
-  - intro h. pose proof (external_plt a h g _ x NoGetter ltac:(discriminate)) as Step.
+  - intro h. pose proof (external_plt a h g _ x NoGetter ltac:(discriminate) ltac:(discriminate)) as Step.
     change (file_step a h g line x = helper_result rt g (getter_symbol (name_text n)) x) in Step.
     unfold line,ins0,helper_result in Step. rewrite Step,Call,Quiet. exists l. split; [apply rt_refl|now apply Next].
 Qed.

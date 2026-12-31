@@ -192,7 +192,7 @@ Proof.
   destruct Trace as (-> & Cursor & Local & Trace). destruct (run 11 39 v) as [[last u]|] eqn:Rest; [|contradiction].
   destruct Trace as [-> Result].
   destruct (file_step link (quiet O 50) 50 (ins0 "ret" []) u) as [[[dst|why] t]|] eqn:Halted; try contradiction.
-  destruct why as [why| | | |]; try contradiction. destruct why as [[|p|p]| |]; try contradiction.
+  destruct why as [why| | | | |]; try contradiction. destruct why as [[|p|p]| |]; try contradiction.
   assert (Start : arrives link quiet (call_label c) s O 5 s) by (apply at_entry; reflexivity).
   destruct (executed _ _ _ _ _ _ Start First) as [k At].
   destruct (executed _ _ _ _ _ _ At Rest) as [j Ret].

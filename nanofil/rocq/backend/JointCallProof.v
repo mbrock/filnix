@@ -84,8 +84,10 @@ Proof.
   rewrite Here in At. injection At as Eq. subst l.
   destruct Kind as [[Local Form]|[a [Dec _]]].
   2: { unfold file_decode in Dec. destruct (local_call _ _); [discriminate|].
-       change (extra_decode _) with (option_map Report (reporter_reason key)) in Dec.
-       destruct (reporter_reason key); [discriminate|]. cbn [option_map] in Dec. destruct (audit_decode _); discriminate. }
+       change (extra_decode _) with (match reporter_reason key with
+         | Some why => Some (Report why) | None => if String.eqb key "_setjmp" then Some Capture else None end) in Dec.
+       destruct (reporter_reason key); [discriminate|]. destruct (String.eqb key "_setjmp"); [discriminate|].
+       destruct (audit_decode _); discriminate. }
   change (ins0 "call" [plt key] = ins0 "call" [plt n]) in Form. injection Form as Eq. subst key.
   refine (Loans n v m _ Local _ Mem Input Lock Valid).
   - unfold DirectGrants.names. apply in_flat_map. exists (ins0 "call" [plt n]).

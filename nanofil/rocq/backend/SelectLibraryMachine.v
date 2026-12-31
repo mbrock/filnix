@@ -101,7 +101,7 @@ Proof.
     ltac:(now rewrite Addr) ltac:(now rewrite Addr)),Reporter. apply String.eqb_neq in NotCheck. rewrite NotCheck.
   unfold helper_result. rewrite (proj1 (Same u)). destruct (call_helper rt logical u) as [v|].
   - exists l. split; [apply rt_refl|]. left. do 3 (split; [reflexivity|]). exact Reply.
-  - destruct Reply as (why & Stop & Allowed). unfold runtime_stop. rewrite (proj2 (Same u)),Stop. now left.
+  - destruct Reply as (why & Stop & Allowed). unfold without_return,runtime_stop. rewrite (proj2 (Same u)),Stop. now left.
 Qed.
 
 (** The library needs to know which arguments the caller sent. We

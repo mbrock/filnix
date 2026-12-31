@@ -1873,7 +1873,7 @@ Proof.
   unfold free_res, cap_free_res, object_free_res in *.
   destruct x as [a | [a c] | lc ls]; cbn [ptr_addr ptr_cap] in *; try discriminate Hf.
   - destruct (a =? 0); injection Hf as <- <-; exists m2; auto.
-  - destruct c as [| base | base | fn | ext]; try discriminate Hf;
+  - destruct c as [| base | base | fn | ext|token]; try discriminate Hf;
       try solve [destruct (a =? 0); injection Hf as <- <-; exists m2; auto];
       (destruct (a =? 0); [injection Hf as <- <-; exists m2; auto|]);
       rewrite <- Hrg;
@@ -2087,8 +2087,9 @@ Lemma cap_eq_of_not_all : forall tc (c1 c2 : cap),
 Proof.
   intros tc c1 c2 Himp Hn. destruct (cap_eqb c1 c2) eqn:Ec.
   - destruct c1, c2; cbn in Ec; try discriminate; try reflexivity;
-      try (apply oid_eqb_eq in Ec; congruence); apply term_eqb_eq in Ec; congruence.
-  - exfalso; apply Hn, Himp; intros ->; destruct c2; cbn in Ec;
+      try (apply oid_eqb_eq in Ec; congruence); try (apply term_eqb_eq in Ec; congruence).
+    apply andb_true_iff in Ec as [Kind Id]. apply special_kind_eqb_eq in Kind. apply oid_eqb_eq in Id. congruence.
+  - exfalso; apply Hn, Himp; intros ->; destruct c2 as [| | | | |[] ?]; cbn in Ec;
       try rewrite oid_eqb_refl in Ec; try rewrite term_eqb_refl in Ec; discriminate.
 Qed.
 
@@ -2703,7 +2704,7 @@ Proof.
               destruct Ep as [<- <-].
               destruct k; cbn [op_res fmt_of op_res_int] in Hp1; try discriminate Hp1.
               rewrite Hreg in Hp1.
-              destruct c1p as [|base|base|fn|ext]; cbn in Hp1;
+              destruct c1p as [|base|base|fn|ext|token]; cbn in Hp1;
                 try (destruct (object_region base (m_regions (c_mem c2))) as [reg|] eqn:Ereg; cbn in Hp1; [|discriminate Hp1]);
                 injection Hp1 as <- <-;
                 (split; [unfold leak_of; rewrite Eat1, <- Hat; cbn; rewrite Hcb, Ew1, Ew2; reflexivity|]);
@@ -3319,10 +3320,11 @@ Lemma cap_free_res_keeps : forall c a m r m',
   cap_free_res c a m = Some (r, m') -> kept m m'.
 Proof.
   intros c a m r m' H.
-  destruct c as [| base | base | fn | ext];
+  destruct c as [| base | base | fn | ext|token];
     [cbn [cap_free_res] in H; injection H as <- <-; apply kept_refl | |
     |cbn [cap_free_res] in H; injection H as <- <-; apply kept_refl
-    |cbn [cap_free_res] in H; discriminate H].
+    |cbn [cap_free_res] in H; discriminate H
+    |cbn [cap_free_res] in H; injection H as <- <-; apply kept_refl].
   all: cbn [cap_free_res] in H; unfold object_free_res in H;
   destruct (a =? 0); [injection H as <- <-; apply kept_refl|];
   destruct (object_region base (m_regions m)) as [reg|] eqn:Ereg; [|discriminate H];
@@ -3367,7 +3369,7 @@ Lemma access_res_not_refusal : forall m a c sz r al why,
 Proof.
   intros m a c sz r al why H [-> | ->];
     unfold access_res, cap_access_res, readonly_access_res, aligned_res in H;
-    destruct c as [|b|b|?|?]; try discriminate H;
+    destruct c as [|b|b|?|?|?]; try discriminate H;
     try (injection H as H; discriminate H);
     destruct (object_region b (m_regions m)); try discriminate H;
     destruct ((addr b <=? a) && _); try destruct r; try destruct (a mod al =? 0);
@@ -3647,7 +3649,7 @@ Proof.
       destruct xs as [|x1 [|]]; try (cbn in Es; discriminate Es).
       cbn -[ge_free free_res] in Es; rewrite Hfree in Es.
       assert (Hfr_no_ref : forall xx mm rr mm', free_res xx mm = Some (RTrap rr, mm') -> ~ refusal rr).
-      { intros [aa | [aa [|b0|b0|fn0|ex0]] | ? ?] mm rr mm' Hcf;
+      { intros [aa | [aa [|b0|b0|fn0|ex0|token]] | ? ?] mm rr mm' Hcf;
           cbn [free_res cap_free_res ptr_cap ptr_addr] in Hcf; try unfold object_free_res in Hcf;
           repeat match type of Hcf with context [match ?x with _ => _ end] =>
             lazymatch x with context [match _ with _ => _ end] => fail | _ => destruct x; try discriminate Hcf end end;

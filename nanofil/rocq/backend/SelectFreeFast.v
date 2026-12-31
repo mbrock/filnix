@@ -213,7 +213,7 @@ Proof.
   rewrite (proj1 Check),(proj2 Check). unfold helper_result. specialize (Library _ _ _ _ _ _ _ Offer).
   destruct (call_helper rt implementation u) as [v|].
   - exists l. split; [apply rt_refl|]. left. now repeat split; try reflexivity.
-  - destruct Library as (why & Stop & Allowed). unfold runtime_stop. rewrite Stop.
+  - destruct Library as (why & Stop & Allowed). unfold without_return,runtime_stop. rewrite Stop.
     destruct (stopped _ _ _ _ Allowed) as [->|(reason & Trap & Match)]; [now left|].
     right. exists l,reason. split; [apply rt_refl|]. split; [|now left].
     refine (SelectFreeLocated.failed md ge l site _ p None Site Args _ _ Conv (Linked p _) reason Trap);

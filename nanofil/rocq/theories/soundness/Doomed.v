@@ -405,7 +405,7 @@ Lemma doom_from_checks : forall m b c s1 s2 r al x1 w,
     addr base <= b /\ b + s1 <= r_end reg /\ r_end reg < b + s2.
 Proof.
   unfold access_res, cap_access_res. intros m b c s1 s2 r al x1 w H1 Hn H2.
-  destruct c as [| base | base | g | g];
+  destruct c as [| base | base | g | g|token];
     try (injection H1 as <-; exfalso; eapply Hn; reflexivity); try discriminate H1.
   all: destruct (object_region base (m_regions m)) as [reg|] eqn:Er; [|discriminate H1].
   all: exists base, reg; split; [auto|]; split; [exact Er|].

@@ -51,8 +51,8 @@ Proof.
   cbn [helper_form ins0 plt]. rewrite NoLabel.
   change (local_call (code A) (ins0 "call" [plt name]) = None) in NoLabel. rewrite NoLabel.
   cbn [extra_decode helper_form ins0 plt].
-  destruct (reporter_reason name); cbn [option_map].
-  2: destruct (audit_decode (ins0 "call" [plt name])); cbn [option_map].
+  destruct (reporter_reason name); [|destruct (String.eqb name "_setjmp")]; cbn [option_map].
+  3: destruct (audit_decode (ins0 "call" [plt name])); cbn [option_map].
   all: rewrite Link; destruct (symbol_address (rt (files i)) name) as [x|]; [|reflexivity].
   all: unfold lookup; rewrite (Outside x eq_refl); destruct (line_at (addr (files i)) x); [|reflexivity].
   all: destruct (Fin.eq_dec i i); [reflexivity|contradiction].

@@ -12,6 +12,8 @@
     returning a block of data, imported calls without a numbered signature
     and entry from inside a global initializer. Floating arithmetic is
     limited to single and double precision, so x87 long double is excluded.
+    The runtimes we describe may return from a call or stop, but they never
+    resume at a state saved earlier, as longjmp does.
     A library must account for callbacks during
     a call. We exclude handlers run by exit and callbacks after the entry
     returns. The checker excludes variadic functions that own local

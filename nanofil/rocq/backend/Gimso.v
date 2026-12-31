@@ -242,6 +242,9 @@ Proof.
   - eapply at_next; [|exact H|].
     + apply IHRun. intros i p Earlier. apply Same. now apply Nat.lt_lt_succ_r.
     + rewrite Same by apply Nat.lt_succ_diag_r. exact H0.
+  - eapply at_resume; [|exact H| |exact H1].
+    + apply IHRun. intros i p Earlier. apply Same. now apply Nat.lt_lt_succ_r.
+    + rewrite Same by apply Nat.lt_succ_diag_r. exact H0.
 Qed.
 
 (** ## What does GIMSO guarantee?
@@ -434,6 +437,7 @@ Definition ir_outcome environment call why state :=
       same_exit reason o /\ result call reason state o m
   | InvalidOpcode => exists m, ir_finishes environment call Unreachable m
   | DivisionFault => False
+  | Escaped _ => False
   | Reporter o => exists m, ir_finishes environment call o m
   | RuntimeStop name stop => exists m reason, ir_finishes environment call (Semantics.Trap reason) m /\
       helper_trap name m state stop reason
@@ -498,7 +502,7 @@ Proof.
     destruct (allocation program Valid Covered environment _ _ _ _ _ _ (proj1 (environment_base _ _ _ Module)) Member Start last
       (rt_trans _ _ _ _ _ Prefix (OpenLocated.lift_run _ _ _ _ _ Tail))) as (ir & Reach & (_ & _ & Mem & _) & _ & Final).
     exists fr, fuel, ir. repeat split; try assumption. exact (Final _ Done). }
-  destruct why as [reason| | |reason|name stop].
+  destruct why as [reason| | |reason|name stop|address].
   - destruct reason; [| |right; left; left; reflexivity].
     all: destruct Ended as (last & o & Tail & Done & Exit & Result).
     all: left; exists o, (lc_mem last); split; [exact (Finish _ _ Tail Done)|now split].
@@ -508,6 +512,7 @@ Proof.
   - destruct Ended as [Exempt|(last & reason & Tail & Done & Match)].
     + right. right. exact Exempt.
     + left. exists (lc_mem last), reason. split; [exact (Finish _ _ Tail Done)|exact Match].
+  - destruct Ended.
 Qed.
 
 End Gimso.

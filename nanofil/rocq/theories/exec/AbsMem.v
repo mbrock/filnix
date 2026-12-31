@@ -467,7 +467,7 @@ Proof using Type.
 Qed.
 
 Lemma cap_eqb_same c : cap_eqb c c = true.
-Proof using Type. destruct c; cbn; try reflexivity; try apply oid_eqb_refl; apply term_eqb_refl. Qed.
+Proof using Type. destruct c as [| | | | |[] ?]; cbn; try reflexivity; try apply oid_eqb_refl; apply term_eqb_refl. Qed.
 
 (** A full check, a renewed check and a half check all pass for a
     located pointer and return it. *)

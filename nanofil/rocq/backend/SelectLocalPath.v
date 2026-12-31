@@ -56,7 +56,7 @@ Local Abbreviation path := (SelectGetterExample.follows a inside 50 50 0).
 Lemma instruction n pc v op suf args : inside pc -> Nat.eqb pc 50 = false ->
   nth_error code pc = Some (Ins op suf args) ->
   (forall h, match file_step a h pc (Ins op suf args) v with
-    | Some (Go j,t) => path n j t | _ => True end) -> path (S n) pc v.
+    | Some (Go j,t) => path n j t | Some (Halt (Escaped _),_) => False | _ => True end) -> path (S n) pc v.
 Proof. intros I N At Step. split; [exact I|]. now rewrite N,At. Qed.
 
 Local Ltac advance :=
@@ -118,9 +118,9 @@ Lemma handshake v : honest arena_world rt -> saved v -> reg64_at v RDI = 128 -> 
 Proof.
   intros H (SP & BP & Thread & Return & Top) TLS. eapply instruction; [unfold inside; lia|reflexivity|reflexivity|].
   intro h. change (Ins "call" None [OPlt (LSym "filc_pollcheck_slow")]) with (ins0 "call" [plt poll_helper]).
-  rewrite (external_plt a h 39 poll_helper v eq_refl ltac:(discriminate)).
+  rewrite (external_plt a h 39 poll_helper v eq_refl ltac:(discriminate) ltac:(discriminate)).
   unfold helper_result. destruct (call_helper rt poll_helper v) as [t|] eqn:Call.
-  2: { unfold runtime_stop. destruct (helper_stop _ _ _); exact I. }
+  2: { unfold without_return,runtime_stop. rewrite (helpers_stay _ _ H) by (right; right; simpl; tauto). destruct (helper_stop _ _ _); exact I. }
   destruct (poll_ok _ _ H (fun _ => False) v t (or_introl eq_refl) Call) as [[Conv _] _].
   assert (T : top v = 131304) by (unfold top; rewrite TLS; exact Top).
   apply restore; [rewrite <- BP; apply (registers_kept _ _ _ _ Conv); vm_compute; intuition discriminate| |].
@@ -167,9 +167,9 @@ Lemma reserve v : honest arena_world rt -> saved v -> reg64_at v RDI = 128 -> pa
 Proof.
   intros H (SP & BP & Thread & Last & Top) TLS. eapply instruction; [unfold inside; lia|reflexivity|reflexivity|].
   intro h. change (Ins "call" None [OPlt (LSym "filc_allocate")]) with (ins0 "call" [plt "filc_allocate"]).
-  rewrite (external_plt a h 23 "filc_allocate" v eq_refl ltac:(discriminate)).
+  rewrite (external_plt a h 23 "filc_allocate" v eq_refl ltac:(discriminate) ltac:(discriminate)).
   unfold helper_result. destruct (call_helper rt "filc_allocate" v) as [t|] eqn:Call.
-  2: { unfold runtime_stop. destruct (helper_stop _ _ _); exact I. }
+  2: { unfold without_return,runtime_stop. rewrite (helpers_stay _ _ H) by (right; right; simpl; tauto). destruct (helper_stop _ _ _); exact I. }
   destruct (allocate_ok _ _ H (fun _ => False) v t (or_intror (or_introl eq_refl)) Call) as [[Conv Link] _].
   apply initialize; [exact H|].
   split; [rewrite <- SP; apply (registers_kept _ _ _ _ Conv); vm_compute; intuition discriminate|].

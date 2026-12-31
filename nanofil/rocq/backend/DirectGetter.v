@@ -64,8 +64,8 @@ Proof.
   1,3: rewrite Missing in Label; discriminate.
   unfold ImagePolicy.leaves,foreign,destination,file_decode,outside_call,local_call.
   cbn [helper_form ins0 plt]. rewrite Missing. cbn [extra_decode helper_form ins0 plt].
-  destruct (reporter_reason s); cbn [option_map].
-  2: destruct (audit_decode (ins0 "call" [plt s])); cbn [option_map].
+  destruct (reporter_reason s); [|destruct (String.eqb s "_setjmp")]; cbn [option_map].
+  3: destruct (audit_decode (ins0 "call" [plt s])); cbn [option_map].
   all: rewrite Link; destruct (symbol_address (rt (files i)) s) as [x|]; [|reflexivity].
   all: unfold FunctionImage.lookup; rewrite (Away x eq_refl); destruct (line_at (addr (files i)) x); [|reflexivity].
   all: destruct (Fin.eq_dec i i); [reflexivity|contradiction].

@@ -60,7 +60,7 @@ Proof.
     by (vm_compute; now split).
   rewrite (proj1 Name),(proj2 Name). unfold helper_result.
   destruct (call_helper rt implementation u) as [v|].
-  2: { destruct Library as (why & Stop & Allowed). unfold runtime_stop. rewrite Stop.
+  2: { destruct Library as (why & Stop & Allowed). unfold without_return,runtime_stop. rewrite Stop.
        destruct (stopped _ _ _ _ Allowed) as [->|(reason & Trap & Match)]; [now left|].
        right. exists l,reason. split; [apply rt_refl|]. split; [exact (refused _ _ _ _ _ _ _ Site Trap)|now left]. }
   destruct (free_exit (allow_locals:=allow_locals) (result:=result) w md os a ge c l site src p u v entry parent before pl rc ls K ro arrays resume Program Ready Reach Replay

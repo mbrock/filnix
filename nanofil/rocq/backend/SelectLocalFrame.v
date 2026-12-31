@@ -92,7 +92,7 @@ Qed.
 Lemma write_owner m b x a c n al : exclusive m b x -> access_res m a c n Write al = Some ok ->
   a <= x < a + n -> c = Obj b.
 Proof.
-  intros [_ Only] Access Inside. destruct c as [|d|d| |]; try discriminate;
+  intros [_ Only] Access Inside. destruct c as [|d|d| | | ]; try discriminate;
     unfold access_res,cap_access_res in Access;
     destruct (object_region d (m_regions m)) as [r|] eqn:At; try discriminate;
     destruct (_ && _) eqn:Range; try discriminate.
@@ -132,7 +132,7 @@ Lemma visible_supplied xs globals K m ro arrays v c : heap_on K m ro arrays v ->
   supplied xs globals m c -> visible K m c.
 Proof.
   intros Heap Empty Args Globals Reach. induction Reach as [p A|p G|c a From IH Access]; auto.
-  destruct c as [|d|d| |]; try discriminate;
+  destruct c as [|d|d| | | ]; try discriminate;
     unfold access_res,cap_access_res in Access;
     destruct (object_region d (m_regions m)) as [r|] eqn:At; try discriminate;
     destruct (_ && _) eqn:Range; try discriminate;

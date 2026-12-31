@@ -59,9 +59,9 @@ Proof.
     as (E & b & out & k & _ & _ & _ & _ & _ & [(live & Walk & _)|(access & tail & live & Eq & _ & _ & Pair)]).
   { destruct (walks_cons _ _ _ _ _ Walk) as (xs & ys & Step & _). rewrite raw_call_alone in Step. discriminate. }
   injection Eq as <- _. destruct Pair as [(fb & pre & [Cover|Touch] & _)|(_ & d & p & actual & [a cap] & Call & Look & Check)]; try discriminate.
-  injection Call as _ -> _. destruct cap as [| | |n|]; try discriminate.
+  injection Call as _ -> _. destruct cap as [| | |n| | ]; try discriminate.
   unfold function_check_res,function_pointer in Check. cbn [ptr_cap ptr_addr strict ge_registry ge_globals] in Check.
-  destruct (lookup n gs) as [[x cap]|] eqn:L; [|discriminate]. destruct cap as [| | |m|]; try discriminate.
+  destruct (lookup n gs) as [[x cap]|] eqn:L; [|discriminate]. destruct cap as [| | |m| | ]; try discriminate.
   pose proof (Names _ _ _ L) as ->. cbn [ptr_addr] in Check. destruct (Z.eqb_spec x a); [subst|discriminate].
   cbn [fst] in Look. exists a,m. split; [cbn [value_x]; now rewrite Look|exact L].
 Qed.
@@ -82,7 +82,7 @@ Proof.
     destruct (fr_doomed (c_frame c)) eqn:D; [reflexivity|].
     cbn [inst_step]. change (value_x ge) with (value_x strict).
     destruct (value_x strict _ P v) as [[|[a cap]|]|] eqn:Val; try reflexivity.
-    destruct cap as [| | |n|]; try reflexivity.
+    destruct cap as [| | |n| | ]; try reflexivity.
     pose proof (operand _ _ _ _ _ _ _ _ J D At Val) as L.
     rewrite (checked a n L). unfold function_check_res. cbn [ptr_cap].
     rewrite (visible_function strict _ _ L eq_refl). cbn [ptr_addr]. now rewrite Z.eqb_refl.

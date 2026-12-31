@@ -121,7 +121,7 @@ Proof.
     ltac:(now rewrite AddrOf) ltac:(now rewrite AddrOf) ltac:(now rewrite AddrOf)),Reporter.
   apply String.eqb_neq in Check. rewrite Check. unfold helper_result. rewrite (proj1 (Same u)).
   destruct (call_helper rt (symbol_name b) u) as [v|].
-  2: { destruct Honest as (why & Stop & Allowed). unfold runtime_stop. rewrite (proj2 (Same u)),Stop. now left. }
+  2: { destruct Honest as (why & Stop & Allowed). unfold without_return,runtime_stop. rewrite (proj2 (Same u)),Stop. now left. }
   destruct Honest as (o & m & Delivery & Safe).
   assert (ReturnType : fn_ret (callee b) = type_of rc dest).
   { rewrite Ret,Res. destruct dest as [[[d|]|d]|p d|x y]; reflexivity. }

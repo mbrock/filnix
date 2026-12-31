@@ -49,7 +49,7 @@ Proof.
   intros Label Range. exists p. split; [exact Label|]. split; [exact Range|].
   split.
   - intros j q [Ne [Same _]]. destruct (either_file j) as [->| ->]; [contradiction|discriminate].
-  - intros x (q & key & _ & _ & _ & _ & _ & _ & External). discriminate.
+  - intros x (q & key & _ & _ & _ & _ & _ & _ & External & _). discriminate.
 Qed.
 Lemma binding D : SelectImport.variadic_link (rebind shared D) together map0 (TAtom "leaf") leaf.
 Proof.

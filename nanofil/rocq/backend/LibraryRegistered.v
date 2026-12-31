@@ -126,7 +126,7 @@ Proof.
     ltac:(now rewrite AddrOf) ltac:(now rewrite AddrOf) ltac:(rewrite AddrOf; now rewrite Word)),Reporter.
   apply String.eqb_neq in Check. rewrite Check. unfold helper_result.
   destruct (call_helper rt (symbol_name b) u) as [v|].
-  2: { destruct Honest as (why & Stop & Allowed). unfold runtime_stop. rewrite Stop. now left. }
+  2: { destruct Honest as (why & Stop & Allowed). unfold without_return,runtime_stop. rewrite Stop. now left. }
   destruct Honest as (o & m & Delivery & Effect).
   destruct (LibraryMixed.through _ _ _ _ _ _ _ _ _ Miss Before Effect) as (Safe & _ & After & _).
   pose proof (SelectLibrary.library_preserves w _ _ _ _ _ _ Effect) as Reserve.

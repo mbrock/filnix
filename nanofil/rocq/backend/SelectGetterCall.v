@@ -113,7 +113,7 @@ Proof.
       (ex_intro _ name (conj Here (conj Ord (or_intror (proj1 Site)))))) Here (or_introl (conj External eq_refl))
       (history_at _ _ _ _ _ _ _ _ State) (or_intror Site) (locks_at _ _ _ _ _ _ _ _ State)
       ltac:(intros Bad; discriminate)) as [Valid Loan].
-    refine (borrowed_line_by w md a mode ge lo cut rep c l pc u name Route Ready H Reach Here External _ _ Valid Loan _ _).
+    refine (borrowed_line_by w md a mode ge lo cut rep c l pc u name Route Ready H Reach Here External ltac:(unfold name; discriminate) _ _ Valid Loan _ _).
     - unfold reporter,name. simpl. intuition discriminate.
     - fold s. lia.
     - intros why Halt. change (if data_getter w name then why = BeginOverflow \/ why = Exhausted else False) in Halt.

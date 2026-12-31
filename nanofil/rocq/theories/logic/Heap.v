@@ -295,7 +295,7 @@ Proof.
       [left; apply term_eqb_eq; exact E |
        right; intros ->; rewrite term_eqb_refl in E; discriminate]) : EqDecision term)).
   pose (eqc := (ltac:(intros x y; change ({x = y} + {x <> y});
-    decide equality; first [apply eqt | apply oid_eq_dec]) : EqDecision cap)).
+    decide equality; first [apply eqt | apply oid_eq_dec | decide equality]) : EqDecision cap)).
   destruct l, v; cbn [checked_piece]; try apply _;
     destruct (object_region b (m_regions m)); apply _.
 Defined.
@@ -633,7 +633,7 @@ Lemma traps_as_freed_allocated m q base c :
   traps_as_freed (m_regions (allocated m q base)) c.
 Proof.
   intros Safe H a size r align Hs. specialize (H a size r align Hs).
-  unfold cap_access_res in *. destruct c as [|b|b|f|n]; try exact H;
+  unfold cap_access_res in *. destruct c as [|b|b|f|n|token]; try exact H;
     destruct (object_region b (m_regions m)) eqn:E; try discriminate;
     rewrite (allocated_old_region m q base _ _ Safe E); exact H.
 Qed.

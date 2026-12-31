@@ -358,7 +358,7 @@ by dterm-rocq:
 
 | Rocq definition | Source | Notes | In the model |
 | --- | --- | --- | --- |
-| `cap := CNone \| Obj base \| Ro base \| Fn f \| External n` | `cap_access_res/7`: `none`, `obj(Base)`, `ro(Base)`, `fn(F)`, `ext(N)` | identity, never bounds | [cap](../rocq/theories/core/Values.v#cap) |
+| `cap := CNone \| Obj base \| Ro base \| Fn f \| External n \| Special kind id` | `cap_access_res/7`: `none`, `obj(Base)`, `ro(Base)`, `fn(F)`, `ext(N)`; the interpreter has no `Special` | identity, never bounds; `Special` names one of the runtime's own objects, such as a jump buffer or a thread, and permits no access, call or free | [cap](../rocq/theories/core/Values.v#cap) |
 | `ptr := { ptr_addr : Z; ptr_cap : cap }` | `ptr(Addr, Cap)` | the indivisible flight pair | [ptr](../rocq/theories/core/Values.v#ptr) |
 | `region := { r_base; r_end; r_kind; r_life }` | `region(Base, End, Kind, Life)` | bounds live here, looked up by identity | [region](../rocq/theories/core/Memory.v#region) |
 | `mem := { m_bytes; m_regions; m_aux }` | `mem(Bytes, Regions, Next, Aux)` | aux maps slot address to stored capability; Next became the freshness condition `fresh` | [mem](../rocq/theories/core/Memory.v#mem), [fresh](../rocq/theories/core/Memory.v#fresh) |
@@ -596,6 +596,14 @@ In the live campaign, [OsWrite.v](../rocq/glibc/zsys/OsWrite.v) and
 what a write accepts at the runtime boundary. The event does not record
 bytes still buffered in glibc or certify final delivery to a reader.
 
+### Second returns
+
+[Jumps.v](../rocq/theories/external/Jumps.v) gives `longjmp` a meaning without
+changing `Semantics.step`. Its machine keeps a table of jump buffers beside
+each frame. A jump ends the frames it passes and continues the frame whose
+table names the buffer, with the temporaries that `setjmp` recorded. The
+safety theorem for compiled code does not use this machine yet.
+
 ### Campaign 4, milestone 2: guarded machine integration
 
 [ExternalMachine.v](../rocq/theories/external/ExternalMachine.v) is a labelled
@@ -770,6 +778,7 @@ the property sorts every way a run can end:
 | How a run ends | interp.pl | Counts as | Why |
 | --- | --- | --- | --- |
 | `Trap r`, r one of `NullCapability`, `OutOfBounds`, `Misaligned`, `Readonly`, `NotAFunction`, `ArgumentSize`, `ReturnSize`, `InvalidFree`, `DoubleFree` | `trap(Reason)` | a panic | a capability check failed: without Fil-C, a memory safety error |
+| `WrongSpecial`, `Inactive` | native only | a panic | a `longjmp` whose pointer names no jump buffer, or a buffer whose frame has returned. No run of `Semantics.step` ends this way. [Jumps.v](../rocq/theories/external/Jumps.v) answers a bad pointer with `WrongSpecial`, and nothing in the model produces `Inactive` yet |
 | `Trap (Early r)` | `trap(early(R))` | a panic | a `check_ahead` trapped early on a failure the run was going to reach |
 | `Unchecked r` | `unchecked(Reason)` | impossible | soundness of checking: never, in a valid module |
 | `Trap OutOfMemory` | `trap(out_of_memory)` | not a panic | the runtime refused an allocation it cannot hold; any runtime may (Runtime.v), so no program could be proved free of it |

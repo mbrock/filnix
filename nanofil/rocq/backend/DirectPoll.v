@@ -125,7 +125,7 @@ Theorem loan_missing : ready no_loan program c /\ honest no_loan rt /\ (forall u
 Proof.
   assert (H : honest no_loan rt).
   { pose proof (proj1 (proj2 reached_loan)) as Old. destruct Old. constructor; try assumption;
-      try (unfold contract; intros; discriminate); try (unfold atomic_update; intros; contradiction).
+      try (unfold contract; intros; discriminate); try (intros ? ? _; reflexivity); try (unfold atomic_update; intros; contradiction).
     - intros K v t _ E. change (Some v = Some t) in E. injection E as E. subst t.
       split; [split; [constructor; unfold Amd64AuditTransfer.kept_regs; auto|reflexivity]|].
       intros m ro arrays Hist _ Heap. split; [exact Hist|]. split; auto.

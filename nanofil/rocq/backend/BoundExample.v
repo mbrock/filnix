@@ -86,7 +86,8 @@ Proof.
   exists 136%nat,SelectStubExample.impl. split.
   - split; [|split; [|reflexivity]]; vm_compute; repeat first [left; reflexivity|right].
   - split; [apply no_override|]. split; [reflexivity|]. split; [discriminate|].
-    split; [reflexivity|]. split; [intro k; destruct (either k) as [->| ->]|]; reflexivity.
+    split; [reflexivity|]. split; [intro k; destruct (either k) as [->| ->]; reflexivity|].
+    split; [reflexivity|discriminate].
 Qed.
 
 Lemma resolved : image_linked image where_at units route.
@@ -143,7 +144,7 @@ Proof.
   - destruct name; try contradiction. intro Path. eapply IH; [eapply skip; eassumption|exact Path].
   - destruct (step _ _ _ _ _ _ _ _) as [[[j q [e|]|why] v]|] eqn:Step; try contradiction.
     + intros [-> [_ Path]]. eapply IH; [eapply FunctionImage.execute with (change:=None); eassumption|exact Path].
-    + destruct why as [reason| | | |]; try contradiction. destruct reason; try contradiction.
+    + destruct why as [reason| | | | |]; try contradiction. destruct reason; try contradiction.
       intros [-> [-> Result]]. change (Some (Ins "ret" None []) = Some (Ins op suf args)) in At.
       injection At as <- <- <-. exists u,v. auto.
 Qed.

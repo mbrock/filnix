@@ -120,11 +120,12 @@ Proof.
     pose proof (ImageOpcode.ordinary pair locate relocate leaf_id op suf args u No) as Local.
     unfold ImagePolicy.leaves in Local. unfold step in Step. destruct (foreign _ _ _ _ _ _) as [[k r]|]; [discriminate|].
     unfold routed_line in Step. destruct (outside_call _ _ _ _ _) eqn:Silent; [discriminate|].
-    destruct (file_step _ _ _ _ _) as [[[z|[[y| |]| | | |]] t]|] eqn:Go; try discriminate.
+    destruct (file_step _ _ _ _ _) as [[[z|[[y| |]| | | | |y]] t]|] eqn:Go; try discriminate.
     + inversion Step; subst. destruct (IH n Level) as [-> _]. split; [reflexivity|]. split; [reflexivity|].
       exact (SelectDriver.reaches_step target c p u op suf args h q v Reach At Go).
     + destruct (locate y) as [[k r]|]; [|discriminate]. inversion Step; subst. inversion Level; subst.
       match goal with H : depth log (S _) |- _ => discriminate (proj1 (IH _ H)) end.
+    + destruct (locate y); discriminate.
 Qed.
 
 Lemma child_sites w c : call_label c = impl -> 8 <= stack (call_machine c) ->

@@ -73,7 +73,7 @@ Proof.
     + pose proof (proj2 (proj2 (DirectPolicy.extends files locate units relocate V L i D)) c p u op suf args h q v Prefix At Local Step) as P.
       destruct (Next h q v I Step) as (m & Move & Tail). split; [exact P|]. exists cut,rep,m. split; [exact Restart|].
       split; [eapply extend_run; eassumption|now apply Restart].
-    + specialize (Halted h why v I Step). destruct why as [[k| |]| | | |]; try exact I.
+    + specialize (Halted h why v I Step). destruct why as [[k| |]| | | | |]; try exact I.
       destruct Halted as (last & o & _ & _ & _ & Done). now exists o,(lc_mem last).
   - unfold x,y in *. rewrite At in Here. injection Here as <- <- <-.
     apply Cases in Ask as [Ask|(_ & j & q & F & _)];[|discriminate (eq_trans (eq_sym F) Away)].
@@ -135,7 +135,8 @@ Proof.
     destruct (outside_call files locate relocate i (Ins op suf args)) eqn:O; [discriminate|].
     unfold step,routed_line. rewrite F,O. destruct (Progress h I) as ([j|why] & v & Step); rewrite Step.
     + eexists. eexists. reflexivity.
-    + destruct why as [[k| |]| | | |]; try (eexists; eexists; reflexivity).
+    + pose proof (Halted h why v I Step) as Ended.
+      destruct why as [[k| |]| | | | |]; try (eexists; eexists; reflexivity); [|contradiction Ended].
       destruct (locate k) as [[j q]|]; eexists; eexists; reflexivity.
   - unfold x in *. destruct (Check l Path) as [Rec Safe]; [intros op' suf' args' At; rewrite Here in At; injection At as <- <- <-; exact Access|].
     split; [exact Rec|]. split; [|exact Safe]. intros op' suf' args' At h. fold A in At. rewrite Here in At. injection At as <- <- <-.
@@ -187,7 +188,7 @@ Proof.
   { destruct (enter_local _ _ _ _) as [[[|] t]|]; discriminate. }
   destruct (file_step _ _ _ _ _) as [[[r|why] t]|] eqn:X; try discriminate.
   - inversion Step; subst. exact (inside files locate units relocate V L request other Cases Linked i D c p u op suf args h (Go q) v Current At F X).
-  - destruct why as [[x| |]| | | |]; try discriminate. destruct (locate x) as [[j r]|]; discriminate.
+  - destruct why as [[x| |]| | | | |x]; try discriminate; destruct (locate x) as [[j r]|]; discriminate.
 Qed.
 Lemma exiting p u op suf args h action v : cur p u -> nth_error (code A) p = Some (Ins op suf args) ->
   step files locate relocate i p h (Ins op suf args) u = Some (action,v) ->
@@ -198,7 +199,8 @@ Lemma exiting p u op suf args h action v : cur p u -> nth_error (code A) p = Som
 Proof.
   intros Current At Step. unfold step in Step. destruct (foreign _ _ _ _ _ _) as [[j r]|] eqn:F.
   { destruct (enter_local _ _ _ _) as [[[|] t]|]; inversion Step; auto. }
-  destruct (file_step _ _ _ _ _) as [[[r|[[x| |]| | | |]] t]|] eqn:X; try (inversion Step; exact I).
+  destruct (file_step _ _ _ _ _) as [[[r|[[x| |]| | | | |x]] t]|] eqn:X; try (inversion Step; exact I).
+  2: { destruct (locate x); inversion Step; exact I. }
   pose proof (inside files locate units relocate V L request other Cases Linked i D c p u op suf args h (Halt (Procedure (Returned x))) t Current At F X) as Done.
   pose proof Done as (o & last & ls & [Base _] & _).
   assert (Pc:x = SelectReturn.caller_pc (call_machine c)) by exact (proj1 (proj2 Base)). subst x.

@@ -55,7 +55,7 @@ Fixpoint follows (fuel pc : nat) (v : machine) : Prop :=
     | Some (Label _) => follows n (S pc) v
     | Some l => forall h, match file_step a h pc l v with
       | Some (Go j,t) => follows n j t
-      | _ => True end
+      | Some (Halt (Escaped _),_) => False | _ => True end
     | None => False end
   end.
 End Returns.
@@ -67,7 +67,7 @@ Local Abbreviation path := (follows a inside 47 169 0).
 Lemma instruction n pc v op suf args : inside pc -> Nat.eqb pc 47 = false -> Nat.eqb pc 169 = false ->
   nth_error code pc = Some (Ins op suf args) ->
   (forall h, match file_step a h pc (Ins op suf args) v with
-    | Some (Go j,t) => path n j t | _ => True end) -> path (S n) pc v.
+    | Some (Go j,t) => path n j t | Some (Halt (Escaped _),_) => False | _ => True end) -> path (S n) pc v.
 Proof. intros I N R At Step. split; [exact I|]. now rewrite N,R,At. Qed.
 
 Lemma skip_label n v : path n 20 v -> path (S n) 19 v.
@@ -150,7 +150,8 @@ Proof.
   intros Entry Outer Inner Init Outside (hs & tick & Reach).
   unfold returns_outside in Outside.
   assert (Path : exists fuel, follows a allowed outer inner (word_at (call_machine call) (stack (call_machine call))) fuel pc v).
-  { induction Reach as [pc Start|n pc u name _ [fuel IH] Here|n pc u op suf args t j _ [fuel IH] Here Go].
+  { induction Reach as [pc Start|n pc u name _ [fuel IH] Here|n pc u op suf args t j _ [fuel IH] Here Go|
+      n pc u op suf args why t j _ [fuel IH] Here Go Back].
     - rewrite Entry in Start. injection Start as <-. now exists fuel0.
     - destruct fuel; [contradiction|]. cbn [follows] in IH.
       destruct (Nat.eqb_spec pc outer); [subst pc; rewrite Outer in Here; discriminate|].
@@ -167,7 +168,15 @@ Proof.
           cbn [file_step local_call helper_form extra_decode is_ret procedure_step] in Go.
           destruct (accessible S64 (get_reg S64 RSP u) u); [|discriminate].
           unfold word_at, stack in Word. rewrite Word in Go. injection Go as E F. subst j t. now exists fuel.
-        * rewrite Here in Step. specialize (Step (hs n pc)). rewrite Go in Step. now exists fuel. }
+        * rewrite Here in Step. specialize (Step (hs n pc)). rewrite Go in Step. now exists fuel.
+    - destruct why; try discriminate. destruct fuel; [contradiction|]. cbn [follows] in IH. destruct IH as [_ Step].
+      assert (Ret : ins0 "ret" [] = Ins op suf args -> False).
+      { clear Step. intros [= <- <- <-]. cbn [file_step local_call helper_form extra_decode is_ret procedure_step] in Go.
+        destruct (accessible S64 (get_reg S64 RSP u) u); [|discriminate].
+        match type of Go with context [line_at ?x ?y] => destruct (line_at x y) end; discriminate. }
+      destruct (Nat.eqb_spec pc outer); [subst pc; rewrite Outer in Here; injection Here as <- <- <-; now destruct (Ret eq_refl)|].
+      destruct (Nat.eqb_spec pc inner); [subst pc; rewrite Inner in Here; injection Here as <- <- <-; now destruct (Ret eq_refl)|].
+      rewrite Here in Step. specialize (Step (hs n pc)). rewrite Go in Step. contradiction. }
   destruct Path as [[|fuel] Bound]; [contradiction|exact (proj1 Bound)].
 Qed.
 
@@ -343,7 +352,7 @@ Defined.
 
 Lemma linked_runtime : honest model rt.
 Proof.
-  constructor; try (unfold contract; intros; discriminate).
+  constructor; try (unfold contract; intros; discriminate); try (intros ? ? _; reflexivity).
   - intros n g flag Found. destruct (published_entry _ _ _ Found) as (-> & -> & ->). vm_compute. easy.
   - intros n which o info [E|[E|[]]]; inversion E; subst; split; reflexivity.
   - reflexivity.

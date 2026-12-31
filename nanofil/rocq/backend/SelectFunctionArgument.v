@@ -134,7 +134,7 @@ Qed.
 
 Lemma linked_image : honest model runtime.
 Proof.
-  constructor; try (unfold contract; intros; discriminate).
+  constructor; try (unfold contract; intros; discriminate); try (intros ? ? _; reflexivity).
   - intros n which o info [E|[E|[]]]; inversion E; subst; split; reflexivity.
   - reflexivity.
   - intros n b Found. destruct (pin _ _ Found) as [-> ->]. split; [reflexivity|exact image_header].
@@ -180,6 +180,7 @@ Fixpoint prefix (fuel pc : nat) (v : machine) : Prop :=
     | Some (Label _) => prefix n (S pc) v
     | Some l => forall h, match file_step a h pc l v with
       | Some (Go j,t) => prefix n j t
+      | Some (Halt (Escaped _),_) => False
       | _ => True end
     | None => False end
   end.
@@ -188,7 +189,8 @@ Lemma fast_argument pc v : returns_outside a c -> amd64_reaches a c pc v -> (pc 
 Proof.
   intros Outside (hs & tick & Reach).
   assert (Path : exists fuel, prefix fuel pc v).
-  { induction Reach as [pc Start|n pc u name _ [fuel IH] Here|n pc u op suf args t j _ [fuel IH] Here Go].
+  { induction Reach as [pc Start|n pc u name _ [fuel IH] Here|n pc u op suf args t j _ [fuel IH] Here Go|
+      n pc u op suf args why t j _ [fuel IH] Here Go Back].
     - change (Some 5%nat = Some pc) in Start. injection Start as E. subst pc.
       exists 18%nat. vm_compute. repeat constructor.
     - destruct fuel; [contradiction|]. cbn [prefix] in IH.
@@ -201,7 +203,14 @@ Proof.
         cbn [file_step local_call helper_form extra_decode is_ret Amd64Procedure.procedure_step] in Go.
         destruct (accessible S64 (get_reg S64 RSP u) u); [|discriminate].
         unfold word_at, stack in Return. rewrite Return, Outside in Go. discriminate.
-      + rewrite Here in IH. specialize (proj2 IH (hs n pc)) as Step. rewrite Go in Step. now exists fuel. }
+      + rewrite Here in IH. specialize (proj2 IH (hs n pc)) as Step. rewrite Go in Step. now exists fuel.
+    - destruct why; try discriminate. destruct fuel; [contradiction|]. cbn [prefix] in IH.
+      destruct (Nat.eqb_spec pc 26).
+      + subst pc. injection Here as E F G. subst op suf args.
+        cbn [file_step local_call helper_form extra_decode is_ret Amd64Procedure.procedure_step] in Go.
+        destruct (accessible S64 (get_reg S64 RSP u) u); [|discriminate].
+        destruct (line_at _ _); discriminate.
+      + rewrite Here in IH. specialize (proj2 IH (hs n pc)) as Step. rewrite Go in Step. contradiction. }
   destruct Path as [[|fuel] Bound]; [contradiction|exact (proj1 Bound)].
 Qed.
 End Fast.

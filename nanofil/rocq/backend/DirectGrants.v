@@ -94,8 +94,9 @@ Proof.
   { destruct Kind as [[Local Form]|[a [Dec _]]].
     - split; [|exact Local]. change (ins0 "call" [plt key] = ins0 "call" [plt n]) in Form. now injection Form.
     - unfold file_decode in Dec. destruct (local_call _ _); [discriminate|].
-      change (extra_decode _) with (option_map Report (reporter_reason key)) in Dec.
-      destruct (reporter_reason key); [discriminate|]. cbn [option_map] in Dec. destruct (audit_decode _); discriminate. }
+      change (extra_decode _) with (match reporter_reason key with
+        | Some why => Some (Report why) | None => if String.eqb key "_setjmp" then Some Capture else None end) in Dec.
+      destruct (reporter_reason key); [discriminate|]. destruct (String.eqb key "_setjmp"); [discriminate|]. cbn [option_map] in Dec. destruct (audit_decode _); discriminate. }
   destruct Same as [-> Local]. refine (Law i c n v m Local _ _ Frame Reg Mem Input Lock).
   { specialize (Stay _ Here). unfold ImagePolicy.leaves in Stay. destruct (foreign _ _ _ _ _ _) eqn:E in Stay; [discriminate|exact E]. }
   unfold names. apply in_flat_map. exists (ins0 "call" [plt n]). split; [eapply nth_error_In; eassumption|].

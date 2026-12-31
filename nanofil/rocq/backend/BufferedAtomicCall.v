@@ -49,7 +49,7 @@ Proof.
       pose proof (proj1 (BufferedBase.limits _ _ _ Ready)) as Low.
       left. pose proof (get_reg_range S64 RSP v) as Bound. fold (stack v) in Bound |- *.
       fold outer in Low |- *. unfold stack_slack in *. rewrite wrap_small by lia. lia.
-  - intro h. pose proof (external_plt a h pc atomic_name v External ltac:(discriminate)) as Step.
+  - intro h. pose proof (external_plt a h pc atomic_name v External ltac:(discriminate) ltac:(discriminate)) as Step.
     change (reporter_reason atomic_name) with (@None Semantics.outcome) in Step.
     unfold helper_result,ins0 in Step. rewrite Call in Step. rewrite Step.
     exists l. split; [apply rt_refl|exact (Done t more arr Keep Mapped Bytes AX Grow Old Next New)].

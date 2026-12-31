@@ -65,6 +65,7 @@ Proof.
   - intros c name v t Input _ Call _ x X. contradiction.
   - intros name v Input _ _. apply checked_valid in Input as [[-> _]| ->]; exists Exhausted; reflexivity.
   - intros name v why Input _ Stop. apply checked_valid in Input as [[-> _]| ->]; injection Stop as <-; [now right|now left].
+  - reflexivity.
 Qed.
 Lemma sound : ImageEnvironment.library_sound T runtime.
 Proof.

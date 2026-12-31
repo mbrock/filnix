@@ -28,13 +28,14 @@ Proof.
       split; [reflexivity|]. apply enter. unfold enter_local in Push. destruct (_ && _); [|discriminate].
       injection Push as _ <-. unfold stack,word_at. rewrite get_set_reg_same by reflexivity. rewrite wrap_wrap.
       cbn [set_reg set_bytes bytes]. rewrite read_write_at_same,Return. reflexivity.
-    + destruct (file_step _ _ _ _ _) as [[[r|[[z| |]| | | |]] t]|] eqn:Local; try discriminate.
+    + destruct (file_step _ _ _ _ _) as [[[r|[[z| |]| | | | |z]] t]|] eqn:Local; try discriminate.
       * injection Step as J Q Event T. subst j q e v. destruct (IH _ _ E) as [-> Path]. split; [reflexivity|].
         rewrite ImageBinding.symbolic in Local by exact Symbols.
         rewrite Provider in At,Local. change (nth_error (listing dst) p = Some (Ins op suf args)) in At.
         destruct Path as [p u n Lab _|p u _ _ Next]; [congruence|].
         apply (Next h). unfold at_line. rewrite (@nth_error_nth _ _ _ _ _ At). exact Local.
       * destruct (find_line z) as [[a b]|]; [|discriminate]. injection Step as J Q Event T. subst e. discriminate.
+      * destruct (find_line z); discriminate.
 Qed.
 Lemma pc p : nth_error (listing src) p = Some (ins0 "call" [plt (getter_symbol (name_text key))]) -> p = 22%nat.
 Proof.

@@ -43,7 +43,7 @@ Proof.
     + intros h j v Choice Step. destruct (Next h j v Choice Step) as (next & Path & More).
       exists next. split; [exact Path|]. apply (IH _ _ _ _ More). eapply extend_run; eassumption.
     + intros h why v Choice Step. specialize (Halt h why v Choice Step).
-      destruct why as [[j| |]| | | |]; try exact Halt.
+      destruct why as [[j| |]| | | | |]; try exact Halt.
       all: destruct Halt as (last & o & Steps & Final & Exit & Result); exists last,o.
       all: split; [exact Steps|].
       all: split; [exact Final|].

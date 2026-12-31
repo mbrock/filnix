@@ -167,7 +167,7 @@ Proof using Hpt Hs.
   destruct (lookup n0 (fr_env fr)) as [w|] eqn:Ew; [|discriminate Hst].
   destruct w as [u | pb | c0 sz]; simpl in Hst; try discriminate Hst.
   unfold op_res, op_res_int in Hst. cbn beta iota zeta in Hst.
-  destruct (ptr_cap pb) as [| base | base | fn | x] eqn:Ec.
+  destruct (ptr_cap pb) as [| base | base | fn | x|token] eqn:Ec.
   (* A capability that is not an object's: the test holds 0. *)
   all: try (injection Hst as <- _ _; rewrite lookup_put, name_eqb_refl in He1;
             exists 0; split; [symmetry; exact He1 | intros []; reflexivity]).

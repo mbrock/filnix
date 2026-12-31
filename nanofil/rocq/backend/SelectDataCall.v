@@ -77,7 +77,7 @@ Proof.
   assert (Input : checked_input w helper v) by exact (conj Valid Guard).
   pose proof (SelectExternal.compiled_external md code helper Built eq_refl) as External.
   refine (borrowed_line_by w md a mode ge lo cut rep c l pc v helper (runtime_here mode pc helper v Here External eq_refl)
-    Ready H Reach Here External _ _ Input Loan _ _).
+    Ready H Reach Here External ltac:(discriminate) _ _ Input Loan _ _).
   - unfold helper,reporter; simpl; intuition discriminate.
   - lia.
   - intros why Stop. change (why = Exhausted) in Stop. subst why. now left.
