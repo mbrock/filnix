@@ -7,7 +7,11 @@ explicit instruction in its intermediate representation (IR). A proof
 in Rocq shows that a module the IR validator accepts can panic on a
 bad index but can never perform an unchecked access. An optional
 checker gives a [memory safety guarantee for whole x86-64 functions](../rocq/backend/Amd64AuditSafety.v)
-that pass its checks.
+that pass its checks. Rocq also proves memory safety for a
+[certified assembly file](../rocq/backend/Certified.v#copied_safe) and for
+[calls across linked files](formal.md#what-happens-when-a-call-crosses-files)
+when the image passes its checks and the loader, runtime and libraries
+meet their contracts.
 
 ## Start
 

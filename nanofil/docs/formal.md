@@ -26,6 +26,86 @@ enforces that rule?
   proper call frame, accurate metadata and a runtime that respects
   the caller's permissions.
 
+## What happens when a call crosses files?
+
+Suppose a function passes a pointer to a local variable to another
+file. The caller still needs its stack when the call returns. For
+[one certified file](../rocq/backend/Certified.v#copied_safe), the proof
+relies on a contract for the outside call. For a compiled callee in a
+[linked image](../rocq/backend/LinkedSafety.v#linked_memory_safe), we can
+follow the processor into the other file and back.
+
+The [image check](../rocq/backend/LinkedSafety.v#check_image) reproduces
+the assembly from the IR and checks symbol resolution, code placement,
+call targets, entry data and instruction selection. Passing these checks
+alone does not establish safety. Five groups of obligations remain:
+
+- The loader supplies the [entry state](../rocq/backend/LinkedSafety.v#entry_state).
+  The registers and memory must agree with the arguments. Imported data
+  whose address a file copies as a value must be live. The return address
+  must lie outside the image.
+- Whoever relates machine memory to IR memory proves the
+  [representation laws](../rocq/backend/LinkedSafety.v#representation_laws).
+  In every represented state the stack stays clear of the heap, local
+  changes preserve the representation and packet calls can read their targets.
+- The linker accounts for [helper and getter destinations](../rocq/backend/LinkedSafety.v#link_facts).
+  For example, a call to obtain a function address can reach a compiled
+  definition in another file or a library service.
+- The runtime author proves the [helper contracts](../rocq/backend/LinkedSafety.v#runtime_contract),
+  including which stack bytes each helper can borrow. The
+  [stack proof](../rocq/backend/LinkedStack.v#history) confines private
+  bytes to the entry reserve and bytes already registered by the caller.
+  A getter that initializes data must also justify its helper calls.
+- The library author accounts for [calls outside the image](../rocq/backend/LinkedSafety.v#library_contract),
+  including deallocation. When a library call returns, its memory
+  changes, including those made by callbacks, must obey the IR rules.
+
+Under these conditions, `linked_memory_safe` follows one thread until
+it stops or returns outside the image. Each reached instruction decodes
+and can step. One IR state reachable from the active function’s own
+entry justifies **every access that instruction attempts**, even one
+that faults. The machine uses storage reserved for that purpose, such
+as a saved register slot, or a capability permits the access. Returns
+go to the suspended caller or the original return address.
+
+The [four-file example](../rocq/backend/LinkedControl.v#safe) keeps a
+local object live across a call. In the [two-file example](../rocq/backend/PairControl.v#safe),
+the [machine replay](../rocq/backend/PairReplay.v) follows a compiled
+getter, a library call and `free(NULL)`.
+Both use model runtimes. Three details matter when applying the proof
+to a Linux process:
+
+1. The proof starts with a direct call. Fil-C passes an argument packet
+   to the adapter for `main` instead. That startup path remains outside
+   the proof.
+2. The stack needs backing down to the runtime limit and its extra
+   margin. On Linux this relies on the kernel growing the stack on demand.
+3. A library getter must leave memory outside the stack unchanged.
+   Eager binding prevents the first call from changing a linker slot.
+
+The proof excludes calls through function pointers, `setjmp`, functions
+that return a block of data, imported calls without numbered signatures
+and x87 `long double` arithmetic. It excludes entry during global
+initialization and callbacks after the entry returns.
+External data lookup assumes no races, thread-local data, indirect
+function resolvers or changes by the dynamic loader.
+
+For example, GNU Hello registers `close_stdout` with `atexit`. The
+proof covers the registration call. When `exit(0)` runs the handler,
+the model can [stop at the library call](../rocq/backend/SelectFile.v#runtime_exception)
+with `CallbackExit`. The theorem says nothing about the handler’s own
+memory accesses, even though its code is in the image.
+
+A variadic function cannot own local objects. A file defining one cannot
+copy an imported function’s address without calling it directly. To
+protect suspended locals, a file with local objects must mark the
+[compiled targets the checker follows](../rocq/backend/Joint.v#edges).
+Marked files cannot own local objects and pass the restriction on.
+
+We are still proving **outcome preservation for linked programs**.
+Memory safety alone does not show that a machine stop agrees with an
+IR result or a permitted exception.
+
 ## When do we also know the result?
 
 A memory-safe compiler could still choose the wrong byte to read.
