@@ -17,7 +17,7 @@ From Backend Require Import Asm Amd64Flow Amd64File Gimso SelectTerms SelectRunt
 From Backend Require Resolution ImageBuild Ownership LinkedRows PacketRoot SelectReturn Placement ImageEnvironment ImageLines.
 From Backend Require DirectManifest DirectSafety DirectNarrow DirectGrants ImagePolicy LibraryOffer LibrarySafety LibraryEmpty.
 From Backend Require Import SelectRep.
-From Backend Require StackWindow DirectGetter DirectProvider ImageEnter ImageExtended.
+From Backend Require StackWindow DirectGetter DirectProvider ImageEnter ImageExtended DirectUpgrade.
 
 (** The machine checks each compiled step. For a helper outside the
     image, the runtime must keep the root stack mapped if it returns. *)
@@ -153,7 +153,7 @@ Proof.
   intros Offers Small Space Maps Runtime Sites.
   pose proof (ImageBuild.sound T base source listing points count Accepted choose H
     (DirectManifest.imports_at raw V providers) Library) as Good.
-  apply (ImageExtended.upgrade_flat raw locate units relocate V providers start first Good Small
+  apply (DirectUpgrade.upgrade_flat raw locate units relocate V providers start first Good Small
     (ImageExtended.ready_agreement _ _ _ Fixed)).
   apply (library_safe Offers).
   exact (DirectNarrow.resources raw units V providers locate relocate start first
@@ -173,7 +173,7 @@ Proof.
   intros Offers Small Space Maps Runtime Law.
   pose proof (ImageBuild.sound T base source listing points count Accepted choose H
     (DirectManifest.imports_at raw V providers) Library) as Good.
-  apply (ImageExtended.upgrade_flat raw locate units relocate V providers start first Good Small
+  apply (DirectUpgrade.upgrade_flat raw locate units relocate V providers start first Good Small
     (ImageExtended.ready_agreement _ _ _ Fixed)).
   refine (library_safe_by (ImagePolicy.selected_sites files locate relocate) (fun _ _ _ x => x) _ Offers _).
   - apply (DirectGrants.sites files V first locate relocate start (registered_frame (at_file V start)) first Law (or_introl eq_refl)).

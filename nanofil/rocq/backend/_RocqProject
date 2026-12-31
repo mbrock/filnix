@@ -1943,6 +1943,7 @@ DirectProvider.v
 DirectProviderExample.v
 DirectPolicy.v
 DirectFrame.v
+ImageGlobals.v
 DirectInventory.v
 DirectEntry.v
 StackWindow.v
@@ -1997,6 +1998,7 @@ ImageExtended.v
 EntryCarry.v
 ImageSeparation.v
 ScopeCheck.v
+DirectUpgrade.v
 DirectBuild.v
 DirectControl.v
 DirectPoll.v

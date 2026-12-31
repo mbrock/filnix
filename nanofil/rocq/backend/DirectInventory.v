@@ -7,15 +7,14 @@ From Nanofil Require Import Term Syntax Values Memory Semantics Steps ExternalMa
 From Backend Require Import Asm Plan Abi Layout EmitData Regs Amd64Machine Amd64Flow Amd64File
   Amd64Word Amd64Memory Amd64AuditWorld Amd64AuditInterface Gimso SelectTerms SelectRep SelectRuntime
   SelectContext SelectImport SelectCrossEdge FunctionImage ImageViews SelectCrossEntry.
+From Backend Require ImageGlobals.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope Z_scope.
-Definition pin w n := match function_lower w n with Some _ => true | None => false end.
-Definition foreign_fn w n := imported w n && pin w n.
-Lemma pin_ok w n : pin w n = true -> exists b, function_lower w n = Some b.
-Proof. unfold pin. destruct (function_lower w n); [eauto|discriminate]. Qed.
-Lemma foreign_ok w n : foreign_fn w n = true -> imported w n = true /\ exists b, function_lower w n = Some b.
-Proof. unfold foreign_fn. rewrite andb_true_iff. intros [A B]. exact (conj A (pin_ok w n B)). Qed.
+Abbreviation pin := ImageGlobals.pin.
+Abbreviation foreign_fn := ImageGlobals.foreign_fn.
+Abbreviation pin_ok := ImageGlobals.pin_ok.
+Abbreviation foreign_ok := ImageGlobals.foreign_ok.
 Definition local_fn w n g := pin w n && match public_object g with
   | Some (FastAndGeneric sig _ _ _) => match fast_object w n with Some (k,_) => Z.eqb k sig | _ => false end
   | _ => true end.
@@ -46,8 +45,7 @@ Definition item_ok w md s it := match it with
     | None => true end
   | _ => true end.
 Definition check w md s := forallb (item_ok w md s) md.
-Definition live m g := exists obj, object_region (global_id (payload_base g)) (m_regions m) = Some obj /\
-  r_kind obj = GlobalData /\ r_life obj = Live.
+Abbreviation live := ImageGlobals.live.
 
 (** A function can copy the address of imported data before the runtime
     fills the cache. If either word is zero, the runtime must show that
