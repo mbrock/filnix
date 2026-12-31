@@ -2344,6 +2344,8 @@ RootNested.v
 RootEndLocals.v
 RootDispatch.v
 AdapterReturn.v
+RootStoreFrame.v
+RootStoreRetained.v
 AdapterExit.v
 FailureBoundary.v
 AdapterGuard.v

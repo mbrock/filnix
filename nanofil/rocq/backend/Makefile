@@ -419,6 +419,7 @@ AMD64 = Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Asm Amd64Xmm Amd64Tota
   RootResume RootLane RootTuple RootDirectWide RootBothExit RootPairExit RootPlainExit \
   RootEnd RootOuter RootBuffer RootTransport RootSavedWords RootBack RootBind RootCopy \
   RootConvert RootThunkFinish RootNested RootEndLocals RootDispatch AdapterReturn \
+  RootStoreFrame RootStoreRetained \
   RootDemand RootAdvance RootLet RootAdd \
   ArrivalStack ArrivalSpace ArrivalArrays ArrivalMap ArrivalSetup RootArrival RootBody \
   RootPhiInput RootJump RootPhiMoves RootPhi RootPositionRows RootRoutes \
