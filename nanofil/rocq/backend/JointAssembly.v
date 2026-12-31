@@ -8,7 +8,7 @@ From Nanofil Require Import Term Syntax Semantics ExternalMachine.
 From Backend Require Import Asm Amd64Machine Amd64Flow Amd64Procedure Amd64ProcedureLoop Amd64File Gimso
   SelectTerms SelectRuntime SelectRep SelectCrossEdge FunctionImage ImageViews ImageExtended.
 From Backend Require DirectManifest NextChoice Joint DirectBuild Ownership Resolution LocalNested SelectReturn.
-From Backend Require JointFamilies JointAdapter JointStart JointRoot JointBuildFacts JointCallProof JointAudit MarkRoute.
+From Backend Require JointFamilies JointAdapter JointStart JointRoot JointBuildFacts JointCallProof JointAudit MarkRoute GetterVisit.
 Definition all_families := forall count raw locate units relocate V providers library provide marks start first Linked Services,
   @JointFamilies.Families count raw locate units relocate V providers library provide marks start first Linked Services.
 Theorem assemble : all_families -> Joint.supplied_image.
@@ -19,7 +19,7 @@ Proof.
   destruct (JointBuildFacts.world T base source listing points count Accepted choose H unit_at patches pairs V providers start first
     Resolve Place Library Outside) as (Good & Placed & Linked & Envs & Returns).
   destruct (Families count raw locate units relocate V providers library provide marks start first Linked Services)
-    as (Direct & Packet & Offer & Visit & Thunk & Generic & Named &
+    as (Direct & Packet & Thunk & Generic & Named &
         Select & Entries & Remaining & Label & Inside & Choose).
   assert (Protect : JointFamilies.Protected raw locate units relocate V providers library provide marks).
   { exact (MarkRoute.protected raw locate units relocate V providers library provide marks). }
@@ -31,7 +31,8 @@ Proof.
     split; [exact Supply|]. split; [exact (Protect Checked Providers Good)|intros; reflexivity]. }
   assert (Pop : JointFamilies.Pop raw V providers).
   { intros i D c l site xs o t. exact (LiveReturn.pop raw V providers i D c l site xs o t Targets). }
-  specialize (Select G (Direct G) Pop (Named G (Packet G) Pop) (Offer G)
+  specialize (Select G (Direct G) Pop (Named G (Packet G) Pop)
+    (GetterVisit.offer raw locate units relocate V providers start first)
     (JointCallProof.redirect raw locate units relocate V providers library marks)
     (JointCallProof.free raw locate units relocate V providers library marks)
     (JointCallProof.helpers raw locate relocate V providers first) (Thunk G) (Generic G)).
@@ -41,7 +42,8 @@ Proof.
     (JointAudit.audit raw locate units relocate V providers start first Linked Services Good)
     (Label G) (Inside G) (Choose G) _).
   intros log i p u j q v rest D c how Move Why Here.
-  destruct (Remaining G Select (Direct G) (Packet G) (Visit G) log i p u j q v rest D c how Move Why Here)
+  destruct (Remaining G Select (Direct G) (Packet G) (GetterVisit.visit raw locate units relocate V providers start first)
+    log i p u j q v rest D c how Move Why Here)
     as (Override & Buffered & Getter & BufferedGetter & l & At & Form).
   destruct (Entries G Select (Packet G) i D c how log p u j q v rest Move Why Here) as [Gen Miss].
   destruct (JointCallProof.exclude raw locate units relocate V providers start first Linked Services
