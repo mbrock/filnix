@@ -12,6 +12,8 @@ From Backend Require BufferedOrigin DirectManifest NextChoice Push Spine StackWi
 From Backend Require PacketManifest DirectEntry Ownership LinkedRows LocalNested LinkedIR History Located.
 From Backend Require PushPlan JointInvariant JointLocalCalls LiveReturn SelectSignatures ReturnRows.
 From Backend Require Import SelectImport FileCuts.
+From Backend Require Import Plan Layout Regs SelectDriver.
+From Backend Require Rows Indirect MarkRoute MarkCall.
 From Backend Require FixedActivation.
 Module Returns := ReturnRows.
 Module Library := SelectSignatures.
@@ -19,8 +21,16 @@ Module Shapes := JointLocalCalls.
 Module Locals := LiveReturn.
 Module Cursor := JointInvariant.
 Import ListNotations.
+Definition test count := Fin.t count -> list (list (list line)) -> plan_item -> bool.
+Record tests count := Tests { local : test count; ptr : test count; abort : Indirect.decoder }.
+Arguments local {count} _.
+Arguments ptr {count} _.
+Arguments abort {count} _.
+Definition dyn {count} (arms:tests count) : test count := fun i os x => local arms i os x || ptr arms i os x.
+Definition disabled {count} := Tests count Joint.disabled Joint.disabled (fun _ _ _ => False).
 Section Signature.
 Context {count:nat}.
+Variable arms : tests count.
 Local Abbreviation id := (Fin.t count).
 Local Abbreviation binding := BufferedOrigin.binding.
 Local Abbreviation stack := (list (@suspended count * binding)).
@@ -39,7 +49,24 @@ Let owner := DirectManifest.owner providers.
 Let files := NextChoice.image raw owner V.
 Let L := NextChoice.links files owner.
 Let D0 := registered_frame (at_file V start).
-Let checked := Joint.JointChecked raw units V providers locate relocate library provide protected_leaf.
+Let checked := Joint.checked_with raw units V providers locate relocate library provide protected_leaf (dyn arms) (local arms).
+(** This temporary premise fails as soon as a generic miss starts a
+    child with a packet binding. We must remove it before enabling
+    pointer calls. In [Join.selection], the fixed cursor must handle
+    both bindings. The binding-aware versions of [DirectChild.direct]
+    and [PacketStep.push] must use the direct and packet rows of
+    [FixedRows]. In [FastOffer.offer] and [PacketNamed.offer], the
+    corresponding offer proofs must keep the caller's binding and
+    use [FixedSender.ready] when they suspend the caller. *)
+Definition plain := forall i D c how, NativeEntry.called_at files locate units relocate V L start first i D c how ->
+  how = BufferedOrigin.ordinary.
+Definition restrictions := forall i os n d args a idx p f pl rc ord eb off, MarkCall.actions n (Call d (Global n) args) a ->
+  find_direct n (program (files i)) = None ->
+  dyn arms i os (Item p f pl rc (Instruction ord eb off (EPlain idx (PAbi a)))) = false.
+Definition checked_calls := checked = true /\ restrictions.
+Definition conditions := checked_calls /\ plain /\ MarkRoute.routed raw V providers protected_leaf (dyn arms) /\
+  (forall i os x, local arms i os x = true -> ptr arms i os x = false) /\
+  Indirect.requires raw locate V providers protected_leaf (abort arms) (ptr arms).
 Definition Protected := checked = true -> PacketManifest.providers_ok raw units V providers locate relocate = true ->
   (forall i, built (files i)) -> forall i, needs files L i -> protected_leaf i = false.
 Definition RootAccount := Joint.LocalRoot raw V providers start first ->
@@ -106,7 +133,7 @@ Definition Gates :=
   LocalNested.targets files L /\ (forall i, view_laws files V i) /\
   PacketManifest.providers_ok raw units V providers locate relocate = true /\
   forallb (fun i => DirectEntry.check V first i (program (files i))) (Ownership.enumerate count) = true /\
-  checked = true /\ DirectGrants.guarded_grants files V first locate relocate /\
+  conditions /\ DirectGrants.guarded_grants files V first locate relocate /\
   Joint.PacketLoad raw V providers locate relocate /\
   Joint.RuntimeAtChild raw units V providers locate relocate start first /\
   Joint.Supply raw units V providers locate relocate library provide protected_leaf start first /\
@@ -139,7 +166,8 @@ Definition Remaining := forall log i p u j q v rest D c how,
   Push.buffered_getter files locate V inv i p u j q v rest D c how /\
   exists l, nth_error (code (files i)) p = Some l /\ Shapes.form raw V providers locate relocate i D p u j q l.
 Definition Families :=
-  Gates -> DReturn -> Pop -> Named -> GetOffer -> Redirect -> Free -> Helpers -> Thunk -> Generic -> Select.
+  Gates -> DReturn -> Pop -> Named -> GetOffer -> Redirect -> Free -> Helpers -> Thunk -> Generic ->
+  Rows.handles raw locate units relocate V providers start first Linked Services (dyn arms) -> Select.
 Definition Adapter := (forall i, StackWindow.keeps (BufferedOrigin.lender first) (rt (files i))) ->
   Joint.LocalRoot raw V providers start first -> FixedActivation.admission (at_file V start) (files start) first ->
   globals files V (call_memory first) -> Begin -> Audit -> LabelStep -> Inside -> Choose -> Every ->

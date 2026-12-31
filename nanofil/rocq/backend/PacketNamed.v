@@ -9,12 +9,13 @@ From Backend Require Import Asm Layout Amd64Machine Amd64Flow Amd64ProcedureLoop
 From Backend Require DirectManifest NextChoice Push BufferedOrigin BufferedEvent UniqueCheck NativeEntry
   SelectReturn Joint LibraryOffer JointInvariant JointFamilies JointPolicy PacketDriver BufferEntry SelectLibrary
   DirectGrants LocalRoot LiveReturn SelectBank SelectLocalSpace.
-From Backend Require PacketStep PacketStatic MarkRoute RawReject SelectIndirectLink SelectCrossProtect SelectFramedSafety PacketRoot LinkedIR.
+From Backend Require PacketStep PacketStatic MarkRoute SelectIndirectLink SelectCrossProtect SelectFramedSafety PacketRoot LinkedIR.
 From Backend Require CallerCut SendCut.
 Import ListNotations.
 Local Open Scope Z_scope.
 Section Image.
 Context {count:nat}.
+Context {arms : JointFamilies.tests count}.
 Local Abbreviation id := (Fin.t count).
 Variable raw : id -> file.
 Variable locate : Z -> option (id * nat).
@@ -30,7 +31,7 @@ Variable first : function_call.
 Let owner := DirectManifest.owner providers.
 Let files := NextChoice.image raw owner V.
 Let L := NextChoice.links files owner.
-Hypothesis Gates : JointFamilies.Gates raw locate units relocate V providers library provide mark start first.
+Hypothesis Gates : JointFamilies.Gates arms raw locate units relocate V providers library provide mark start first.
 Hypothesis Return : JointFamilies.PReturn raw locate units relocate V providers start first.
 Hypothesis Pop : JointFamilies.Pop raw V providers.
 
@@ -57,8 +58,8 @@ Theorem offer : forall i D c how j q r l site b xs p u F thread d,
 Proof.
   intros i D c how j q r l site b xs p u F thread d A w B m k child Cut Ask Get Def Route Unique
     log rest v Cross Line Why Entry Prefix.
-  pose proof Gates as (Built & _ & Envs & Targets & _ & Scan & _ & Pass & _ & Load & _).
-  pose proof (RawReject.ordinary _ _ _ _ _ _ _ _ _ Pass _ _ _ _ _ _ (proj1 Entry)) as Eq. subst how.
+  pose proof Gates as (Built & _ & Envs & Targets & _ & Scan & _ & (Pass & PlainBinding & Routed & _) & _ & Load & _).
+  pose proof (PlainBinding _ _ _ _ (proj1 Entry)) as Eq. subst how.
   pose proof Ask as (_ & Miss & Member & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & [(_ & _ & Base & _ & Less & _) _] & Enter & _).
   destruct (PacketStatic.recover raw locate units relocate V providers library provide mark Pass Scan Built Load
     i j r site b q Miss Member Get Route) as (sig & _ & _ & _ & External & _).
@@ -79,7 +80,7 @@ Proof.
       pose proof (later files L i j Edge Need) as Here.
       destruct Saved as [Bank _ Sources _]. destruct (Sources Here) as (_ & _ & Ids & (_ & Aux & Args) & _).
       split; [|exact (conj (conj (Ids j) (conj Aux Args)) Ids)].
-      pose proof (Clear (MarkRoute.predecessor raw locate units relocate V providers library provide mark Pass Scan Built i j Edge Need)) as Empty.
+      pose proof (Clear (MarkRoute.predecessor raw locate units relocate V providers library provide mark (JointFamilies.dyn arms) (JointFamilies.local arms) Routed (proj1 Pass) Scan Built i j Edge Need)) as Empty.
       change (SelectBank.spare (shared_world V) c (LiveReturn.waiting l) m) in Bank. rewrite Empty in Bank.
       destruct (reserve j Need) as [High Stable].
       pose proof (proj1 (proj2 Parent Here)) as Before.

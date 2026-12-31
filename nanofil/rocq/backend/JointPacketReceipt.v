@@ -10,9 +10,10 @@ From Backend Require BufferedOrigin BufferedEvent PacketRoot JointFamilies Direc
   ViewTransport LinkedIR LinkedExact LinkedRows ThroughPacket ExitHistory PacketManifest NextBranch LinkedPacket
   MarkCall MarkRoute Ownership LibraryOffer.
 From Backend Require Import SelectFamilies Amd64Compiled.
-From Backend Require JointReceipt.
+From Backend Require JointReceipt PacketStatic.
 Section Image.
 Context {count:nat}.
+Context {arms : JointFamilies.tests count}.
 Local Abbreviation id := (Fin.t count).
 Variable raw : id -> file.
 Variable locate : Z -> option (id * nat).
@@ -29,7 +30,7 @@ Let owner := DirectManifest.owner providers.
 Let files := NextChoice.image raw owner V.
 Let L := NextChoice.links files owner.
 Hypothesis Built : forall i, built (files i).
-Hypothesis Pass : Joint.JointChecked raw units V providers locate relocate library provide mark = true.
+Hypothesis Pass : JointFamilies.checked_calls arms raw locate units relocate V providers library provide mark.
 
 (** The provider scan skips local aliases. We recover the checked
     call instruction to show that this name cannot be such an alias. *)
@@ -48,21 +49,7 @@ Proof.
   destruct (find_fn (env (files j)) n) as [[g|]|] eqn:Found; try discriminate. injection Link as Eq _. subst dst.
   unfold find_fn in NoneHere. rewrite (proj1 (environment_base _ _ _ (proj2 (proj2 (proj2 (Built i)))))) in NoneHere.
   destruct (find_direct _ _) eqn:Direct; [discriminate|].
-  assert (Alias : find_alias n (program (files i)) = None).
-  { pose proof (proj1 (forallb_forall _ _) Pass i (Ownership.full _ i)) as H.
-    unfold Joint.file_check in H. apply andb_true_iff in H as [_ H].
-    destruct (force_pieces _) as [os|]; [|discriminate]. apply andb_true_iff in H as [_ H].
-    destruct (MarkCall.checked_call _ _ _ _ _ _ H F B I (MarkCall.named _ _ _)) as (p & pl & rc & ord & eb & off & idx & a & Act & S).
-    set (x := Item p f pl rc (Instruction ord eb off (EPlain idx (PAbi a)))) in *.
-    unfold Joint.selected in S. apply andb_true_iff in S as [_ S]. unfold Joint.choose_route in S.
-    fold files owner in S. destruct (_ && fam_free _ x) eqn:Free.
-    - apply andb_true_iff in Free as [_ Free].
-      destruct (MarkRoute.external_call _ _ _ idx p f pl rc ord eb off true _ Act Free) as (? & ? & ? & ? & ? & _ & _ & Alias & _). exact Alias.
-    - destruct (Joint.outside _ x) eqn:Out.
-      + destruct (MarkRoute.external_call _ _ _ idx p f pl rc ord eb off false _ Act Out) as (? & ? & ? & ? & ? & _ & _ & Alias & _). exact Alias.
-      + pose proof (MarkRoute.local_refused _ _ _ idx p f pl rc ord eb off (provide i) os _ Act Direct) as No.
-        exfalso. apply Bool.diff_true_false. rewrite <- No. symmetry. apply orb_true_iff.
-        apply orb_true_iff in S as [Other|Local]; [now left|right; now apply andb_true_iff in Local as [Local _]]. }
+  pose proof (PacketStatic.no_alias raw locate units relocate V providers library provide mark Pass i n f block _ _ Direct F B I) as Alias.
   pose proof (DirectManifest.inspect raw (PacketManifest.provided raw units V providers locate relocate) i n f block _ _ Scan F B I) as R.
   change (find_direct n (program (raw i)) = None) in Direct. change (find_alias n (program (raw i)) = None) in Alias.
   unfold PacketManifest.provided in R. fold owner in R. rewrite Owner,Miss,Direct,Alias in R.

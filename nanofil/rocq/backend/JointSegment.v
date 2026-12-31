@@ -28,6 +28,7 @@ Local Open Scope list_scope.
 Local Open Scope Z_scope.
 Section Buffer.
 Context {count : nat}.
+Context {arms : JointFamilies.tests count}.
 Local Abbreviation id := (Fin.t count).
 Variable raw : id -> file.
 Variable units : id -> nat.
@@ -54,7 +55,7 @@ Variable Services : direct_services files locate V.
 Variable library : id -> LibraryOffer.manifest.
 Variable provide : id -> name -> bool.
 Variable marks : id -> bool.
-Hypothesis Gates : JointFamilies.Gates raw locate units relocate V providers library provide marks root first.
+Hypothesis Gates : JointFamilies.Gates arms raw locate units relocate V providers library provide marks root first.
 Hypothesis Offer : JointFamilies.GetOffer raw locate units relocate V providers root first.
 Hypothesis PReturn : JointFamilies.PReturn raw locate units relocate V providers root first.
 Hypothesis Pop : JointFamilies.Pop raw V providers.

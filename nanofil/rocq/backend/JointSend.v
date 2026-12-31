@@ -21,6 +21,7 @@ Import ListNotations.
 Local Open Scope Z_scope.
 Section Send.
 Context {count:nat}.
+Context {arms : JointFamilies.tests count}.
 Local Abbreviation id := (Fin.t count).
 Variable raw : id -> file.
 Variable units : id -> nat.
@@ -91,7 +92,7 @@ Qed.
 Variable library : id -> LibraryOffer.manifest.
 Variable provide : id -> name -> bool.
 Variable marks : id -> bool.
-Hypothesis Gates : JointFamilies.Gates raw locate units relocate V providers library provide marks start first.
+Hypothesis Gates : JointFamilies.Gates arms raw locate units relocate V providers library provide marks start first.
 Hypothesis Return : JointFamilies.PReturn raw locate units relocate V providers start first.
 Hypothesis Pop : JointFamilies.Pop raw V providers.
 Lemma handoff (B : file) l u b xs F thread childD :

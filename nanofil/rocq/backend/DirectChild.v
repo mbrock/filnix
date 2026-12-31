@@ -8,7 +8,7 @@ From Backend Require Import Asm Layout Amd64Machine Amd64Flow Amd64ProcedureLoop
 From Backend Require DirectManifest NextChoice Push BufferedOrigin BufferedEvent UniqueCheck NativeEntry
   LinkedRows SelectReturn StructureCheck DirectEntry DirectGrants Joint Ownership StackWindow EntryCarry LibraryOffer.
 From Backend Require JointFamilies FixedActivation.
-From Backend Require JointInvariant RawReject OriginTarget OriginFixed.
+From Backend Require JointInvariant OriginTarget OriginFixed.
 Import ListNotations.
 Local Open Scope Z_scope.
 Section Image.
@@ -25,10 +25,7 @@ Variable first : function_call.
 Let owner := DirectManifest.owner providers.
 Let files := NextChoice.image raw owner V.
 Let L := NextChoice.links files owner.
-Variable library : id -> LibraryOffer.manifest.
-Variable provide : id -> name -> bool.
-Variable protected_leaf : id -> bool.
-Hypothesis Pass : Joint.JointChecked raw units V providers locate relocate library provide protected_leaf = true.
+Hypothesis PlainBinding : JointFamilies.plain raw locate units relocate V providers start first.
 Hypothesis Good : forall i, built (files i).
 Hypothesis Place : placed files locate units relocate.
 Hypothesis Laws : forall i, view_laws files V i.
@@ -43,7 +40,7 @@ Proof.
   { exact (proj1 (proj2 (FixedRows i D c how (proj1 Entry) Plain)) p u j q site b xs m F thread d name Entry Room Over Route Ask Account Reached). }
   destruct Entry as (Called & _ & _ & Honest & _ & Anchor & Frame & Space & _).
   apply (proj1 (StackWindow.physical_space w c Plain)) in Space.
-  pose proof (RawReject.ordinary _ _ _ _ _ _ _ _ _ Pass _ _ _ _ _ _ Called) as Eq. subst how.
+  pose proof (PlainBinding _ _ _ _ Called) as Eq. subst how.
   assert (Honest2 : honest (active_world V j d) (rt B)).
   { apply (Runtime i D c BufferedOrigin.ordinary p u j q d child Frame Called); [|exact Reached].
     destruct Ask as [Ord|[Buf Ask]].

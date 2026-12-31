@@ -31,6 +31,7 @@ From Backend Require SplitSetup AdapterRedirect AdapterCompiled.
 From Backend Require RootLocalReturn SelectForwardKeep Redirect PacketChoice.
 Section Image.
 Context {count : nat}.
+Context {arms : JointFamilies.tests count}.
 Local Abbreviation id := (Fin.t count).
 Variable raw : id -> file.
 Variable locate : Z -> option (id * nat).
@@ -57,7 +58,7 @@ Variable root : id.
 Variable first : function_call.
 Variable Linker : image_linked files locate units relocate.
 Variable Services : direct_services files locate V.
-Hypothesis Gates : JointFamilies.Gates raw locate units relocate V providers library provide marks root first.
+Hypothesis Gates : JointFamilies.Gates arms raw locate units relocate V providers library provide marks root first.
 Hypothesis Return : JointFamilies.PReturn raw locate units relocate V providers root first.
 Hypothesis Pop : JointFamilies.Pop raw V providers.
 Hypothesis Offer : JointFamilies.GetOffer raw locate units relocate V providers root first.
@@ -79,7 +80,7 @@ Proof.
     (Passed & NoResume & Grant & Choice).
   fold provider files A md ge w in X,Fn,List,Match,Cut,Machine,AtStart,Now,Actual,Account,Passed,NoResume.
   pose proof (conj Now (conj Actual Account)) as Inv.
-  pose proof Gates as (All & _ & _ & _ & _ & _ & _ & Pass & _ & Load & _).
+  pose proof Gates as (All & _ & _ & _ & _ & _ & _ & ((Pass & _) & _) & _ & Load & _).
   pose proof Entry as (_ & _ & _ & Honest & _).
   pose proof (All i) as Good. fold provider files A in Good.
   destruct Good as (Valid & [Ordinary ReadsOk] & (_ & _ & _ & Unique) & Environment).

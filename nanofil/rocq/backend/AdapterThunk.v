@@ -27,6 +27,7 @@ From Backend Require Joint JointInvariant JointFamilies NextChoice ImageViews Di
 Local Open Scope string_scope.
 Section Image.
 Context {count : nat}.
+Context {arms : JointFamilies.tests count}.
 Local Abbreviation id := (Fin.t count).
 Variable raw : id -> file.
 Variable locate : Z -> option (id * nat).
@@ -54,7 +55,7 @@ Variable first : function_call.
 Variable Linker : image_linked files locate units relocate.
 Variable Services : direct_services files locate V.
 Let E := LinkedIR.E_link L.
-Hypothesis Gates : JointFamilies.Gates raw locate units relocate V providers library provide marks startFile first.
+Hypothesis Gates : JointFamilies.Gates arms raw locate units relocate V providers library provide marks startFile first.
 Hypothesis Entry : JointInvariant.entry raw locate units relocate V providers startFile first i D c BufferedOrigin.ordinary.
 Variable os : list (list (list line)).
 Variable a : addresses (rt A) (output_lines os).

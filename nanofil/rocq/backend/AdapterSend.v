@@ -17,6 +17,7 @@ Import ListNotations.
 Local Open Scope Z_scope.
 Section Send.
 Context {count:nat}.
+Context {arms : JointFamilies.tests count}.
 Local Abbreviation id := (Fin.t count).
 Variable raw : id -> file.
 Variable units : id -> nat.
@@ -69,7 +70,7 @@ Proof.
 Qed.
 
 Lemma transfer library provide marks
-    (G : JointFamilies.Gates raw locate units relocate V providers library provide marks start first)
+    (G : JointFamilies.Gates arms raw locate units relocate V providers library provide marks start first)
     (Return : JointFamilies.PReturn raw locate units relocate V providers start first)
     (Pop : JointFamilies.Pop raw V providers) (B:file) l u b xs F thread childD obj dest :
   let k := address_of (addr B) (S p) in let s := call_machine c in
@@ -110,7 +111,7 @@ Proof.
     apply (FastRoom.pending c w _ _ Paid); [apply (proj1 (Laws i))|apply (proj2 (Laws i))]; eexists; split; eassumption.
 Qed.
 Lemma library_call library provide marks
-    (G : JointFamilies.Gates raw locate units relocate V providers library provide marks start first)
+    (G : JointFamilies.Gates arms raw locate units relocate V providers library provide marks start first)
     (Generic : JointFamilies.Generic raw locate units relocate V providers library marks start first Linked Services)
     (B:file) x l u b xs F thread childD r obj key :
   let k := address_of (addr B) (S p) in let s := call_machine c in

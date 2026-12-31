@@ -10,10 +10,10 @@ From Backend Require AdapterEntry Joint JointFamilies JointInvariant LinkedIR Bu
   DirectGetter Dispatch AdapterSplit AdapterPointer AdapterWide RootSilent AdapterReturn AdapterLocal AdapterFree AdapterNamed
   JointPacketReceipt JointAssembly Join FixedExternal SelectRun.
 
-Definition rows := forall count (raw : Fin.t count -> file) locate units relocate V providers library provide marks start first,
+Definition rows := forall count arms (raw : Fin.t count -> file) locate units relocate V providers library provide marks start first,
   let files := NextChoice.image raw (DirectManifest.owner providers) V in
   forall (Linked:image_linked files locate units relocate) (Services:direct_services files locate V),
-  JointFamilies.Gates raw locate units relocate V providers library provide marks start first ->
+  JointFamilies.Gates arms raw locate units relocate V providers library provide marks start first ->
   JointFamilies.GetOffer raw locate units relocate V providers start first ->
   forall i D c (test:PacketRoot.adapter c = true) os, let A := files i in let md := program A in
   JointInvariant.entry raw locate units relocate V providers start first i D c BufferedOrigin.ordinary ->
@@ -28,16 +28,16 @@ Definition rows := forall count (raw : Fin.t count -> file) locate units relocat
 Theorem families : rows -> JointAssembly.all_families.
 Proof.
   intro Open.
-  intros count raw locate units relocate V providers library provide marks start first Linked Services
-    G Direct Pop Named Offer Redirect Free Helpers Thunk Generic.
-  pose proof G as (Good & _ & _ & _ & _ & _ & _ & Pass & _).
+  intros count arms raw locate units relocate V providers library provide marks start first Linked Services
+    G Direct Pop Named Offer Redirect Free Helpers Thunk Generic (FixedRows & AdapterRows & BufferedRows).
+  pose proof G as (Good & _ & _ & _ & _ & _ & _ & (Pass & _) & _).
   pose proof (JointPacketReceipt.packet raw locate units relocate V providers library provide marks start first Good Pass) as Packet.
-  refine (Join.selection raw locate units relocate V providers library provide marks start first Linked Services G Offer Helpers
+  refine (Join.selection raw locate units relocate V providers library provide marks start first Linked Services G FixedRows Offer Helpers
     (FixedExternal.external raw locate units relocate V providers library provide marks start first Linked Services G Free Direct Packet Offer Pop Redirect)
     (AdapterEntry.adapter raw locate units relocate V providers library provide marks start first Linked Services G Helpers
-      (AdapterSplit.restart raw locate units relocate V providers library provide marks start first Linked Services G Free _))).
+      (AdapterSplit.restart raw locate units relocate V providers library provide marks start first Linked Services G AdapterRows Free _))).
   intros i D c Test os A Entry Built a m Eq Policy.
-  destruct (Open count raw locate units relocate V providers library provide marks start first Linked Services G Offer
+  destruct (Open count arms raw locate units relocate V providers library provide marks start first Linked Services G Offer
     i D c Test os Entry Built a m Eq Policy) as [Plain Get].
   pose proof Entry as (_ & _ & _ & Honest & _).
   pose proof (linked_origins _ _ Honest) as Origins.

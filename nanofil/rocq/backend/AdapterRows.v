@@ -39,8 +39,8 @@ Let A := NextChoice.image raw (DirectManifest.owner providers) V i.
 
 (** The call names a function in this module. Its entry item therefore
     passed the adapter check even if no previous call reached it. *)
-Lemma find_entry units locate relocate library provide marks :
-  all_in_family (Joint.selected raw units V providers locate relocate library provide marks i os) md = true ->
+Lemma find_entry units locate relocate library provide marks {dyn} :
+  all_in_family (Joint.selected_by raw units V providers locate relocate library provide marks dyn i os) md = true ->
   PacketRoot.Generic.ready w md c ->
   exists x, In x (items md) /\ fn x = f /\ action x = Entry /\ Joint.adapter_ok raw V providers i os x = true.
 Proof.
@@ -55,7 +55,7 @@ Proof.
   { apply item_origin. exists k,f,pl,rc. repeat split; try assumption. now left. }
   exists (Item k f pl rc Entry). split; [exact X|]. split; [reflexivity|]. split; [reflexivity|].
   pose proof (SelectScope.checked_on _ _ _ _ Rows X eq_refl) as Check.
-  unfold Joint.selected in Check. apply andb_true_iff in Check as [Check _]. apply andb_true_iff in Check as [_ Check].
+  unfold Joint.selected_by in Check. apply andb_true_iff in Check as [Check _]. apply andb_true_iff in Check as [_ Check].
   cbn [action fn] in Check. now rewrite Var in Check.
 Qed.
 

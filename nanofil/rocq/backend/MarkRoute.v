@@ -68,7 +68,18 @@ Let owner := DirectManifest.owner providers.
 Let files := NextChoice.image raw owner V.
 Let L := NextChoice.links files owner.
 Let fast := fast_object (shared_world V).
-Hypothesis Pass : Joint.JointChecked raw units V providers locate relocate library provide mark = true.
+Definition routed (test : id -> list (list (list line)) -> plan_item -> bool) :=
+  forall i os n op a idx p f pl rc ord eb off k, actions n op a ->
+  test i os (Item p f pl rc (Instruction ord eb off (EPlain idx (PAbi a)))) = true ->
+  owner n = Some k -> find_fn (env (files i)) n = None -> Joint.edge raw V providers mark i k = true.
+Lemma combine left right : routed left -> routed right -> routed (fun i os x => left i os x || right i os x).
+Proof.
+  intros Lhs Rhs i os n op a idx p f pl rc ord eb off k Act H O M.
+  apply orb_true_iff in H as [H|H]; [eapply Lhs|eapply Rhs]; eassumption.
+Qed.
+Variables dyn local : id -> list (list (list line)) -> plan_item -> bool.
+Hypothesis Routed : routed dyn.
+Hypothesis Pass : Joint.checked_with raw units V providers locate relocate library provide mark dyn local = true.
 Hypothesis Scan : PacketManifest.providers_ok raw units V providers locate relocate = true.
 Hypothesis Built : forall i, built (files i).
 
@@ -138,16 +149,16 @@ Proof.
   destruct (owner n) as [k|] eqn:Owner; [|discriminate].
   cbv zeta in Link. destruct (find_fn (env (files k)) n) as [[h|]|]; try discriminate.
   injection Link as Eq _. exists k. split; [now symmetry|].
-  unfold find_fn in Miss. rewrite module_eq in Miss. destruct (find_direct _ _) eqn:Direct; [discriminate|].
+  pose proof Miss as Absent. unfold find_fn in Miss. rewrite module_eq in Miss. destruct (find_direct _ _) eqn:Direct; [discriminate|].
   assert (C : exists op, In op (b_insts b) /\ source_call n op).
   { destruct Call as [I|[[x I]|[x I]]]; eexists; (split; [exact I|constructor]). }
   destruct C as (op & I & C).
   pose proof (proj1 (forallb_forall _ _) Pass i (Ownership.full _ i)) as H.
-  unfold Joint.file_check in H. apply andb_true_iff in H as [_ H].
+  unfold Joint.file_check_with in H. apply andb_true_iff in H as [_ H].
   destruct (force_pieces _) as [os|]; [|discriminate]. apply andb_true_iff in H as [_ H].
   destruct (checked_call _ _ _ _ _ _ H F B I C) as (p & pl & rc & ord & eb & off & idx & a & Act & S).
   set (x := Item p f pl rc (Instruction ord eb off (EPlain idx (PAbi a)))) in *.
-  unfold Joint.selected in S. apply andb_true_iff in S as [_ S]. unfold Joint.choose_route in S.
+  unfold Joint.selected_by in S. apply andb_true_iff in S as [_ S]. unfold Joint.choose_route in S.
   fold files owner in S. destruct (_ && fam_free _ x) eqn:Free.
   - apply andb_true_iff in Free as [_ Free].
     destruct (external_call _ _ _ idx p f pl rc ord eb off true _ Act Free) as (r & ys & sig & dest & zs & E & _ & Alias & Yes).
@@ -161,7 +172,8 @@ Proof.
       * destruct (Joint.edges _ _ _ _ _ _ _ _ _) eqn:Edges; [|discriminate].
         exact (propagated _ _ _ _ _ _ _ Owner Req R Ex Edges).
       * unfold Redirect.extra,Redirect.additional in S. rewrite Req in S. fold owner in S. rewrite Owner in S. discriminate.
-    + pose proof (local_refused _ _ _ idx p f pl rc ord eb off (provide i) os _ Act Direct) as Refused.
+    + destruct (dyn i os x) eqn:Dynamic; [exact (Routed i os n op a idx p f pl rc ord eb off k Act Dynamic Owner Absent)|].
+      rewrite orb_false_l in S. pose proof (local_refused _ _ _ idx p f pl rc ord eb off (provide i) os _ Act Direct) as Refused.
       exfalso. apply Bool.diff_true_false. rewrite <- Refused. symmetry. apply orb_true_iff.
       apply orb_true_iff in S as [Other|Local]; [now left|right; now apply andb_true_iff in Local as [Local _]].
 Qed.
@@ -175,7 +187,7 @@ Proof.
     assert (M : program (files i) = program (files k)) by (now rewrite <- !module_eq,Eq);
     destruct (mark k) eqn:Mark; try reflexivity.
   - rewrite M in F. pose proof (proj1 (forallb_forall _ _) Pass k (Ownership.full _ k)) as H.
-    unfold Joint.file_check in H. apply andb_true_iff in H as [H _].
+    unfold Joint.file_check_with in H. apply andb_true_iff in H as [H _].
     assert (T : Joint.has raw V providers k = true).
     { unfold Joint.has. apply existsb_exists. exists (IFunc f). split; [exact F|].
       unfold no_local_objects. destruct (local_objects f); [contradiction|reflexivity]. }

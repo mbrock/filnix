@@ -53,6 +53,7 @@ Qed.
 
 Section Image.
 Context {count:nat}.
+Context {arms : JointFamilies.tests count}.
 Local Abbreviation id := (Fin.t count).
 Variable raw : id -> file.
 Variable locate : Z -> option (id * nat).
@@ -73,12 +74,12 @@ Let ge := env A.
 
 (** The file check supplies a register assignment for every function.
     This also gives us the assignments of callers below the active frame. *)
-Lemma plans : Joint.JointChecked raw units V providers locate relocate library provide marks = true ->
+Lemma plans : Joint.checked_with raw units V providers locate relocate library provide marks (JointFamilies.dyn arms) (JointFamilies.local arms) = true ->
   forall f, In (IFunc f) md -> planned md f.
 Proof.
   intros Pass f F. apply In_nth_error in F as [j At].
   pose proof (proj1 (forallb_forall _ _) Pass i (Ownership.full _ i)) as H.
-  unfold Joint.file_check in H. apply andb_true_iff in H as [_ H].
+  unfold Joint.file_check_with in H. apply andb_true_iff in H as [_ H].
   destruct (force_pieces _) as [os|]; [|discriminate]. apply andb_true_iff in H as [_ All].
   assert (M : In (items_of (Abi.module_symbols md) j (IFunc f)) (pieces md)).
   { apply numbered_in. exists j,(IFunc f). split; [exact At|now left]. }
@@ -92,7 +93,7 @@ Qed.
     membership in the file to recover the names of all live slots. *)
 Theorem caller D c l site xs u :
   let w := active_world V i D in
-  Joint.JointChecked raw units V providers locate relocate library provide marks = true ->
+  Joint.checked_with raw units V providers locate relocate library provide marks (JointFamilies.dyn arms) (JointFamilies.local arms) = true ->
   program_ok md ge -> In (IFunc (call_function c)) md -> SelectLiveness.reached md ge c l ->
   OpenLocated.open_reached (LinkedIR.E_link L) md ge c l ->
   (exists K ro, SelectRetained.caller_demands w md c l u K ro) -> SelectLocalState.live w md c l u ->
@@ -141,13 +142,13 @@ Qed.
 (** The fixed driver keeps its allocation trace for the resumption. *)
 Corollary fixed root first D c l site xs os {rt} (a:addresses rt (output_lines os)) (mode:routing a) pc u :
   let w := active_world V i D in
-  JointFamilies.Gates raw locate units relocate V providers library provide marks root first ->
+  JointFamilies.Gates arms raw locate units relocate V providers library provide marks root first ->
   tracking (LinkedIR.E_link L) md ge (fun _ => True) (Lift.recorded w L (inv_by w md os a ge true mode)) c l pc u ->
   SelectImportRoots.call_at l site ->
   map_option (arg_x ge (fr_env (c_frame (config_of (layout_of md) l)))) (site_args site) = Some xs ->
   JointInvariant.cut raw V providers i D BufferedOrigin.ordinary c l site xs.
 Proof.
-  intros w (_ & _ & _ & _ & _ & _ & _ & Pass & _) [[Trace Inv] [_ Actual]] Call Args.
+  intros w (_ & _ & _ & _ & _ & _ & _ & ((Pass & _) & _) & _) [[Trace Inv] [_ Actual]] Call Args.
   destruct Inv as [Ready Out Origin Path Replay Back Phase Roots Program Live Bank].
   destruct Roots as (K & ro & arrays & _ & _ & _ & Wait & _).
   destruct (caller D c l site xs u Pass Program (proj1 (proj1 (ready_at _ _ _ Ready))) Path Actual
@@ -159,13 +160,13 @@ Qed.
 (** The adapter keeps its public entry and follows the private machine. *)
 Corollary adapter root first D c l site xs os {rt} (a:addresses rt (output_lines os)) sites inner pc u :
   let w := active_world V i D in
-  JointFamilies.Gates raw locate units relocate V providers library provide marks root first ->
+  JointFamilies.Gates arms raw locate units relocate V providers library provide marks root first ->
   PacketRoot.adapter c = true -> RootCut.current w md os a ge true sites [] c inner l pc u ->
   OpenLocated.open_reached (LinkedIR.E_link L) md ge c l -> SelectImportRoots.call_at l site ->
   map_option (arg_x ge (fr_env (c_frame (config_of (layout_of md) l)))) (site_args site) = Some xs ->
   CallerCut.cut raw V providers i D BufferedOrigin.ordinary c l site xs.
 Proof.
-  intros w (_ & _ & _ & _ & _ & _ & _ & Pass & _) Test [Facts _ _ Program Path _ _ _ _ _ Roots Live Bank] Actual.
+  intros w (_ & _ & _ & _ & _ & _ & _ & ((Pass & _) & _) & _) Test [Facts _ _ Program Path _ _ _ _ _ Roots Live Bank] Actual.
   pose proof (ImageOrigin.initial _ _ _ Facts) as Ready. unfold ImageOrigin.source in Ready. rewrite Test in Ready.
   destruct Roots as (K & ro & arrays & _ & _ & _ & Wait & _).
   exact (caller D c l site xs u Pass Program (proj1 (PacketRoot.Generic.initial_call _ _ _ Ready)) Path Actual

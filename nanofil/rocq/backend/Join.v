@@ -5,9 +5,10 @@ From Stdlib Require Import List String ZArith.
 From Nanofil Require Import Term Syntax Semantics ExternalMachine.
 From Backend Require Import Amd64ProcedureLoop SelectTerms SelectCrossEdge FunctionImage ImageViews.
 From Backend Require JointInvariant JointFamilies NextChoice DirectManifest BufferedOrigin PacketRoot LibraryOffer.
-From Backend Require Fixed JointFixed RawReject.
+From Backend Require Fixed JointFixed Rows.
 Section Image.
 Context {count:nat}.
+Context {arms : JointFamilies.tests count}.
 Local Abbreviation id := (Fin.t count).
 Variable raw : id -> file.
 Variable locate : Z -> option (id * nat).
@@ -23,26 +24,26 @@ Variable first : function_call.
 Let files := NextChoice.image raw (DirectManifest.owner providers) V.
 Variable Linked : image_linked files locate units relocate.
 Variable Services : direct_services files locate V.
-Let gates := JointFamilies.Gates raw locate units relocate V providers library provide marks start first.
+Let gates := JointFamilies.Gates arms raw locate units relocate V providers library provide marks start first.
 Let select := JointFamilies.Select raw locate units relocate V providers start first Linked Services.
 Definition adapter := forall i D c p, JointInvariant.entry raw locate units relocate V providers start first i D c BufferedOrigin.ordinary ->
   PacketRoot.adapter c = true -> label_pc (code (files i)) (call_label c) = Some p ->
   JointInvariant.cur raw locate units relocate V providers start first Linked Services i D c BufferedOrigin.ordinary p (call_machine c).
-Theorem selection : gates -> JointFamilies.GetOffer raw locate units relocate V providers start first ->
+Theorem selection : gates -> Rows.fixed raw locate units relocate V providers start first Linked Services (JointFamilies.dyn arms) -> JointFamilies.GetOffer raw locate units relocate V providers start first ->
   JointFamilies.Helpers raw locate relocate V providers first ->
   Fixed.External raw locate units relocate V providers library marks start first Linked Services -> adapter -> select.
 Proof.
-  intros Gates Get Helpers Outside Adapt i D c how p Entry At.
-  pose proof Gates as (Good & _ & _ & _ & _ & _ & _ & Pass & Grants & _).
+  intros Gates Dynamic Get Helpers Outside Adapt i D c how p Entry At.
+  pose proof Gates as (Good & _ & _ & _ & _ & _ & _ & (_ & PlainBinding & _) & Grants & _).
   pose proof Entry as (Called & _ & Source & _).
   destruct (BufferedOrigin.fixed_buffer c) eqn:B.
-  { exact (proj1 (JointFamilies.fixed_rows _ _ _ _ _ _ _ _ _ _ _ Gates i D c how Called B) Linked Services p Entry At). }
+  { exact (proj1 (JointFamilies.fixed_rows arms _ _ _ _ _ _ _ _ _ _ _ Gates i D c how Called B) Linked Services p Entry At). }
   destruct Source as [Source _].
-  pose proof (RawReject.ordinary _ _ _ _ _ _ _ _ _ Pass _ _ _ _ _ _ Called) as Eq. subst how.
+  pose proof (PlainBinding _ _ _ _ Called) as Eq. subst how.
   unfold BufferedOrigin.source in Source. rewrite B in Source. destruct (PacketRoot.adapter c) eqn:Kind.
   - exact (Adapt i D c p Entry Kind At).
   - exact (JointFixed.start_fixed raw locate units relocate V providers start first Linked Services i D c p
-      (Fixed.fixed raw locate units relocate V providers library provide marks start first Linked Services Gates Get Outside)
+      (Fixed.fixed raw locate units relocate V providers library provide marks start first Linked Services Gates Dynamic Get Outside)
       (Good i) Grants Helpers Entry Source At).
 Qed.
 End Image.

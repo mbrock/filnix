@@ -8,8 +8,10 @@ From Backend Require Import Asm Plan Layout Regs Amd64Flow Amd64File Gimso Selec
   FunctionImage ImageViews SelectInvoke SelectDriver SelectFamilies SelectImportLane Amd64Compiled SelectImport.
 From Backend Require Joint PacketManifest DirectManifest Ownership NextChoice LibraryOffer NextBranch MarkRoute.
 From Backend Require Import MarkCall.
+From Backend Require JointFamilies.
 Section Image.
 Context {count:nat}.
+Context {arms : JointFamilies.tests count}.
 Local Abbreviation id := (Fin.t count).
 Variable raw : id -> file.
 Variable locate : Z -> option (id * nat).
@@ -24,7 +26,7 @@ Let owner := DirectManifest.owner providers.
 Let files := NextChoice.image raw owner V.
 Let L := NextChoice.links files owner.
 Let fast := fast_object (shared_world V).
-Hypothesis Pass : Joint.JointChecked raw units V providers locate relocate library provide mark = true.
+Hypothesis Pass : JointFamilies.checked_calls arms raw locate units relocate V providers library provide mark.
 Hypothesis Scan : PacketManifest.providers_ok raw units V providers locate relocate = true.
 Hypothesis Built : forall i, built (files i).
 Hypothesis Load : Joint.PacketLoad raw V providers locate relocate.
@@ -35,19 +37,20 @@ Lemma no_alias i n f block d args : find_direct n (program (files i)) = None ->
   In (IFunc f) (program (files i)) -> In block (fn_blocks f) ->
   In (Call d (Global n) args) (b_insts block) -> find_alias n (program (files i)) = None.
 Proof.
-  intros Direct F B I. pose proof (proj1 (forallb_forall _ _) Pass i (Ownership.full _ i)) as H.
-  unfold Joint.file_check in H. apply andb_true_iff in H as [_ H].
+  intros Direct F B I. pose proof Pass as [Checked Restrict]. pose proof (proj1 (forallb_forall _ _) Checked i (Ownership.full _ i)) as H.
+  unfold Joint.file_check_with in H. apply andb_true_iff in H as [_ H].
   destruct (force_pieces _) as [os|]; [|discriminate]. apply andb_true_iff in H as [_ H].
   destruct (checked_call _ _ _ _ _ _ H F B I (MarkCall.named n d args)) as
     (p & pl & rc & ord & eb & off & idx & a & Act & S).
   set (x := Item p f pl rc (Instruction ord eb off (EPlain idx (PAbi a)))) in *.
-  unfold Joint.selected in S. apply andb_true_iff in S as [_ S]. unfold Joint.choose_route in S.
+  unfold Joint.selected_by in S. apply andb_true_iff in S as [_ S]. unfold Joint.choose_route in S.
   destruct (_ && fam_free _ x) eqn:Free.
   - apply andb_true_iff in Free as [_ Free].
     destruct (MarkRoute.external_call _ _ _ idx p f pl rc ord eb off true _ Act Free) as (_ & _ & _ & _ & _ & _ & _ & Alias & _). exact Alias.
   - destruct (Joint.outside _ x) eqn:Out.
     + destruct (MarkRoute.external_call _ _ _ idx p f pl rc ord eb off false _ Act Out) as (_ & _ & _ & _ & _ & _ & _ & Alias & _). exact Alias.
-    + pose proof (MarkRoute.local_refused _ _ _ idx p f pl rc ord eb off (provide i) os _ Act Direct) as Refused.
+    + pose proof (Restrict i os _ _ _ _ idx p f pl rc ord eb off Act Direct) as No. fold x in No. rewrite No,orb_false_l in S.
+      pose proof (MarkRoute.local_refused _ _ _ idx p f pl rc ord eb off (provide i) os _ Act Direct) as Refused.
       exfalso. apply Bool.diff_true_false. rewrite <- Refused. symmetry. apply orb_true_iff.
       apply orb_true_iff in S as [Other|Local]; [now left|right; now apply andb_true_iff in Local as [Local _]].
 Qed.

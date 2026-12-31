@@ -9,8 +9,10 @@ From Backend Require Import Asm Amd64Flow Amd64File Gimso SelectTerms SelectRunt
 From Backend Require Joint DirectInventory DirectEntry DirectManifest Ownership NextChoice ImageExtended ImageGlobals LibraryOffer.
 Import ListNotations.
 
+From Backend Require JointFamilies.
 Section Image.
 Context {count:nat}.
+Context {arms : JointFamilies.tests count}.
 Local Abbreviation id := (Fin.t count).
 Variable raw : id -> file.
 Variable locate : Z -> option (id * nat).
@@ -26,7 +28,7 @@ Let files := NextChoice.image raw (DirectManifest.owner providers) V.
 (** The check covers copies in other functions too, since the entry
     condition describes the whole file that contains the adapter. *)
 Theorem imported_value first i D c : let md := program (files i) in
-  Joint.JointChecked raw units V providers locate relocate library provide marks = true ->
+  Joint.checked_with raw units V providers locate relocate library provide marks (JointFamilies.dyn arms) (JointFamilies.local arms) = true ->
   DirectEntry.check V first i md = true ->
   In (IFunc (call_function c)) md -> variadic_func (call_function c) = true ->
   ImageExtended.globals files V (call_memory c) ->
@@ -37,7 +39,7 @@ Theorem imported_value first i D c : let md := program (files i) in
 Proof.
   intros md Checked Inventory Member Var Globals n Value.
   pose proof (proj1 (forallb_forall _ _) Checked i (Ownership.full _ i)) as File.
-  unfold Joint.file_check in File. apply andb_true_iff in File as [File _].
+  unfold Joint.file_check_with in File. apply andb_true_iff in File as [File _].
   apply andb_true_iff in File as [_ Guard]. unfold Joint.packet_values in Guard.
   apply orb_true_iff in Guard as [NoneHere|All].
   { apply negb_true_iff in NoneHere. exfalso. rewrite <- not_true_iff_false in NoneHere.

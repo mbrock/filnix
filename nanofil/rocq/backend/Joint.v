@@ -227,26 +227,28 @@ Definition selected := selected_by disabled.
 Definition file_check := file_check_by disabled.
 Definition JointChecked := checked_by disabled.
 
-Lemma no_reject i x : JointChecked = true -> In x (items (program (files i))) -> choose_route i x <> reject.
+Lemma no_reject_by dyn local i x : checked_with dyn local = true -> In x (items (program (files i))) -> choose_route i x <> reject.
 Proof.
   intros Pass Member Bad. pose proof (proj1 (forallb_forall _ _) Pass i (Ownership.full _ i)) as T.
-  unfold file_check in T. apply andb_true_iff in T as [_ T].
+  unfold file_check_with in T. apply andb_true_iff in T as [_ T].
   destruct (force_pieces _) as [os|]; [|discriminate]. apply andb_true_iff in T as [_ T].
-  pose proof (SelectDriver.checked _ _ x T Member) as S. unfold selected in S.
+  pose proof (SelectDriver.checked _ _ x T Member) as S. unfold selected_by in S.
   apply andb_true_iff in S as [_ S]. rewrite Bad in S. discriminate.
 Qed.
+Lemma no_reject i x : JointChecked = true -> In x (items (program (files i))) -> choose_route i x <> reject.
+Proof. exact (no_reject_by disabled disabled i x). Qed.
 
 (** If marks propagate along body edges, a marked file cannot reach
     local storage. We still have to prove that propagation from the
     checks. [supplied_image] does not ask the loader to assume it. *)
-Lemma certificate : JointChecked = true ->
+Lemma certificate_by dyn local : checked_with dyn local = true ->
   (forall i j, ImageExtended.body_edge files L i j -> protected_leaf i = true -> protected_leaf j = true) ->
   forall i, ImageExtended.needs files L i -> protected_leaf i = false.
 Proof.
   intros Pass Closed i N. induction N as [i f Member Has|i j E _ IH].
   - destruct (protected_leaf i) eqn:B; [|reflexivity].
     pose proof (proj1 (forallb_forall _ _) Pass i (Ownership.full _ i)) as T.
-    unfold file_check in T. apply andb_true_iff in T as [T _].
+    unfold file_check_with in T. apply andb_true_iff in T as [T _].
     assert (H : has i = true).
     { unfold has. apply existsb_exists. exists (IFunc f). split; [exact Member|].
       unfold SelectInvoke.no_local_objects. destruct (local_objects f); [contradiction|reflexivity]. }
@@ -254,6 +256,10 @@ Proof.
   - destruct (protected_leaf i) eqn:B; [|reflexivity]. rewrite (Closed i j E B) in IH. discriminate.
 Qed.
 
+Lemma certificate : JointChecked = true ->
+  (forall i j, ImageExtended.body_edge files L i j -> protected_leaf i = true -> protected_leaf j = true) ->
+  forall i, ImageExtended.needs files L i -> protected_leaf i = false.
+Proof. exact (certificate_by disabled disabled). Qed.
 Variable start_file : id.
 Variable first : function_call.
 (** The reserve covers the largest padded local budget of any function

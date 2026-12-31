@@ -1,0 +1,68 @@
+(** When the checker accepts a call through a function pointer, the
+    loader must connect the registered addresses to the code it loaded.
+    A file with no accepted pointer calls needs none of these facts. *)
+From Stdlib Require Import List String ZArith Bool.
+From Stdlib Require Fin.
+From Nanofil Require Import Term Syntax Values Semantics ExternalMachine.
+From Backend Require Import Asm Amd64Machine Amd64Flow Amd64File Amd64Word Amd64ProcedureLoop
+  SelectTerms SelectDriver SelectRuntime SelectImport SelectCrossEdge FunctionImage ImageViews.
+From Backend Require ImageEnvironment ImageBuild Ownership DirectManifest NextChoice BufferEntry Joint.
+From Backend Require Provider OutsideRow Inventory Sites SelectDynamicForm SelectImportLane.
+Local Open Scope Z_scope.
+Module I := ImageEnvironment.
+Section Image.
+Context {count:nat}.
+Local Abbreviation id := (Fin.t count).
+Variable raw : id -> file.
+Variable locate : Z -> option (id * nat).
+Variable V : @views count.
+Variable providers : list (name * id).
+Let owner := DirectManifest.owner providers.
+Let files := NextChoice.image raw owner V.
+Let L := NextChoice.links files owner.
+Definition child_runtime := forall i j q D d child F thread,
+  let w := active_world V i D in honest w (rt (files i)) ->
+  label_pc (code (files j)) (call_label child) = Some q ->
+  (registered_at w thread child F d \/ registered_generic w thread child F d) ->
+  honest (active_world V j d) (rt (files j)).
+Definition registry T := I.coherent T = true /\ forall i,
+  env (files i) = I.image_env T (Ownership.number count i) (program (files i)).
+(** Every file in the registered image uses the same deallocator. *)
+Lemma registered_free T i : registry T -> ge_free (env (files i)) = Memory.free_res.
+Proof. intros [_ Env]. rewrite Env. reflexivity. Qed.
+Definition words T := forall i j n b f l q, I.lower T n = Some b -> owner n = Some j ->
+  find_fn (env (files j)) n = Some (Semantics.Defined f) -> BufferEntry.label f = Some l ->
+  label_pc (code (files j)) l = Some q -> forall u m, represents_memory (at_file V i) u m ->
+  Amd64Step.accessible S64 (b+8) u = true /\ word_at u (b+8) = address_of (addr (files j)) q.
+(** The service receives the result and arguments of this instruction.
+    The loader cannot choose a different signature for a difficult site. *)
+Definition outside T abort i x :=
+  match SelectDriver.action x with
+  | Instruction _ _ _ op => match SelectDynamicForm.decode op with
+    | Some (_,out,_,tag,args,_,_,_,_) => let d := SelectImportLane.binding_of (context x) out in
+      forall n b, Inventory.outside T n b ->
+        let w := at_file V i in let sig := OutsideRow.object_tag w n in
+        exists g selected generic key, OutsideRow.lookup w n = Some g /\
+          OutsideRow.route tag sig = Some selected /\
+          forall D, OutsideRow.row OpenIR.E_safe files locate i (active_world V i D) abort n b g generic key selected sig d args
+    | None => False end
+  | _ => False end.
+Definition decoder := string -> machine -> Provider.refusal -> Prop.
+(** A pointer test may restrict the accepted sites further. Every site
+    it accepts must pass the image check and have an outside service. *)
+Definition requires marks (abort:decoder) (ptr:id -> list (list (list line)) -> plan_item -> bool) :=
+  (exists i os x, ptr i os x = true) -> exists T,
+    child_runtime /\ registry T /\ (forall n, function_lower (shared_world V) n = I.lower T n) /\
+    words T /\ forall i os x, ptr i os x = true ->
+      Sites.full raw V providers locate marks T i os x = true /\ outside T abort i x.
+Lemma disabled marks abort : requires marks abort Joint.disabled.
+Proof. intros (i & os & x & Accepted). discriminate. Qed.
+End Image.
+Lemma build T base source listing points count (ok : ImageBuild.check T base source listing points count = true)
+    choose H V providers (start:Fin.t count) :
+  registry (ImageBuild.files T base source listing points count ok choose H (fun _ _ => None)) V providers T.
+Proof.
+  split; [|reflexivity]. pose proof (ImageBuild.row_ok _ _ _ _ _ _ ok start) as R.
+  unfold ImageBuild.check_file in R. apply andb_true_iff in R as [_ R]. unfold I.candidate in R.
+  destruct (_ && _)%bool eqn:Ok; [|discriminate]. rewrite !andb_true_iff in Ok. tauto.
+Qed.

@@ -16,6 +16,7 @@ From Backend Require Import Amd64Labels.
 Import ListNotations.
 Section Image.
 Context {count:nat}.
+Context {arms : JointFamilies.tests count}.
 Local Abbreviation id := (Fin.t count).
 Variable raw : id -> file.
 Variable locate : Z -> option (id * nat).
@@ -62,7 +63,7 @@ Proof.
 Qed.
 
 
-Lemma dispatch : JointFamilies.Gates raw locate units relocate V providers library provide marks start first ->
+Lemma dispatch : JointFamilies.Gates arms raw locate units relocate V providers library provide marks start first ->
   PacketRoot.adapter c = true -> JointInvariant.entry raw locate units relocate V providers start first i D c BufferedOrigin.ordinary ->
   force_pieces (module_code_allocated md) = Some os -> row (Dispatch.handles md).
 Proof.

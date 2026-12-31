@@ -30,6 +30,7 @@ From Backend Require Joint JointInvariant JointFamilies DirectManifest NextChoic
 From Backend Require FastStatic FastOffer FastCross LiveRows.
 Section Fixed.
 Context {count:nat}.
+Context {arms : JointFamilies.tests count}.
 Local Abbreviation id := (Fin.t count).
 Variable raw : id -> file.
 Variable locate : Z -> option (id * nat).
@@ -48,7 +49,7 @@ Let L := NextChoice.links files owner.
 Let effect := LinkedIR.E_link L.
 Variable Linker : image_linked files locate units relocate.
 Variable Services : direct_services files locate V.
-Hypothesis Gates : JointFamilies.Gates raw locate units relocate V providers library provide marks root first.
+Hypothesis Gates : JointFamilies.Gates arms raw locate units relocate V providers library provide marks root first.
 Hypothesis Return : JointFamilies.DReturn raw locate units relocate V providers root first.
 Hypothesis Pop : JointFamilies.Pop raw V providers.
 Variable i : id.
@@ -78,7 +79,7 @@ Proof.
   intros Entry Fixed os a mode Built Listing Policy x l pc u Passed NoResume Test
     (n0 & sig0 & d0 & args0 & j & pair & Req & Own & Obj)
     (X & Fn & List & Match) Cut Machine tracked [[Before Inv] [_ Actual]].
-  pose proof Gates as (All & _ & _ & _ & Laws & _ & _ & Pass & _). pose proof (All i) as Good.
+  pose proof Gates as (All & _ & _ & _ & Laws & _ & _ & ((Pass & _) & _) & _). pose proof (All i) as Good.
   pose proof Entry as (_ & _ & _ & Honest & _).
   destruct Good as (Valid & [Ordinary ReadsOk] & (_ & _ & _ & Unique) & Environment).
   assert (Typed : forall d l, SelectRuntime.ready w md d -> reached md ge d l -> located_operands lo l).

@@ -25,6 +25,7 @@ From Backend Require AdapterPaid AdapterFast SplitReturn SplitDelivery.
 Local Open Scope string_scope.
 Section Image.
 Context {count : nat}.
+Context {arms : JointFamilies.tests count}.
 Local Abbreviation id := (Fin.t count).
 Variable raw : id -> file.
 Variable locate : Z -> option (id * nat).
@@ -52,7 +53,7 @@ Variable first : function_call.
 Variable Linker : image_linked files locate units relocate.
 Variable Services : direct_services files locate V.
 Let E := LinkedIR.E_link L.
-Hypothesis Gates : JointFamilies.Gates raw locate units relocate V providers library provide marks root first.
+Hypothesis Gates : JointFamilies.Gates arms raw locate units relocate V providers library provide marks root first.
 Hypothesis Runtime : JointFamilies.Redirect raw locate units relocate V providers library marks.
 Hypothesis Entry : JointInvariant.entry raw locate units relocate V providers root first i D c BufferedOrigin.ordinary.
 Context {result : FileCall.exit_contract} (Local : local_exit result).

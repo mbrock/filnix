@@ -30,6 +30,7 @@ Proof. destruct A as [md ls rt a ge tbl]. cbn. intros -> Out L S Run. exact (Run
 
 Section Image.
 Context {count:nat}.
+Context {arms : JointFamilies.tests count}.
 Local Abbreviation id := (Fin.t count).
 Variable raw : id -> file.
 Variable locate : Z -> option (id * nat).
@@ -67,13 +68,13 @@ Definition restart := forall i D c (test:PacketRoot.adapter c = true) os,
 
 (** Once the body can restart, the checked adapter and the helper loans
     suffice to begin execution at the public label. *)
-Theorem adapter : JointFamilies.Gates raw locate units relocate V providers library provide marks start first ->
+Theorem adapter : JointFamilies.Gates arms raw locate units relocate V providers library provide marks start first ->
   JointFamilies.Helpers raw locate relocate V providers first -> restart ->
   forall i D c p, entry i D c BufferedOrigin.ordinary -> PacketRoot.adapter c = true ->
   label_pc (code (files i)) (call_label c) = Some p ->
   JointInvariant.cur raw locate units relocate V providers start first Linked Services i D c BufferedOrigin.ordinary p (call_machine c).
 Proof.
-  intros (Good & _ & _ & _ & _ & _ & _ & Pass & Grants & _ & _ & Supply & _) Helpers Restart i D c p Entry Test At.
+  intros (Good & _ & _ & _ & _ & _ & _ & ((Pass & _) & _) & Grants & _ & _ & Supply & _) Helpers Restart i D c p Entry Test At.
   pose proof Entry as (Called & _ & Source & Honest & Out & _ & Frame & Space & _ & Link).
   pose proof (proj1 (proj2 (Supply i D c _ Called Frame (proj1 Source)))) as Loans.
   destruct Source as [Source _]. unfold BufferedOrigin.source,BufferedOrigin.fixed_buffer in Source.
@@ -83,7 +84,7 @@ Proof.
   pose proof (AdapterStart.loans raw locate units relocate V providers start first Linked Services i D c Test Help) as Sites.
   destruct (Good i) as (Valid & [Plain Reads] & (os & Build & Code & Unique) & Env).
   pose proof (proj1 (forallb_forall _ _) Pass i (Ownership.full _ i)) as Check.
-  unfold Joint.file_check in Check. apply andb_true_iff in Check as [_ Check]. fold owner files in Check,Build.
+  unfold Joint.file_check_with in Check. apply andb_true_iff in Check as [_ Check]. fold owner files in Check,Build.
   rewrite Build in Check. apply andb_true_iff in Check as [_ Rows].
   destruct (AdapterRows.find_entry _ _ _ _ _ _ _ _ _ _ _ _ _ _ Rows Source) as (x & X & Fn & Act & Ok).
   apply (AdapterStart.cursor raw locate units relocate V providers start first Linked Services i D c p Test).

@@ -9,7 +9,7 @@ From Backend Require Import Asm Layout Amd64Machine Amd64Flow Amd64ProcedureLoop
 From Backend Require DirectManifest NextChoice Push BufferedOrigin BufferedEvent UniqueCheck NativeEntry
   SelectReturn Joint LibraryOffer JointInvariant JointFamilies JointPolicy PacketDriver BufferEntry SelectLibrary
   DirectGrants LocalRoot LiveReturn SelectBank SelectLocalSpace.
-From Backend Require PacketStep PacketStatic MarkRoute RawReject SelectIndirectLink SelectCrossProtect SelectFramedSafety PacketRoot LinkedIR.
+From Backend Require PacketStep PacketStatic MarkRoute SelectIndirectLink SelectCrossProtect SelectFramedSafety PacketRoot LinkedIR.
 From Backend Require CallerCut SendCut.
 From Backend Require DirectChild PacketNamed.
 Import ListNotations.
@@ -17,6 +17,7 @@ Local Open Scope Z_scope.
 Local Open Scope string_scope.
 Section Image.
 Context {count:nat}.
+Context {arms : JointFamilies.tests count}.
 Local Abbreviation id := (Fin.t count).
 Variable raw : id -> file.
 Variable locate : Z -> option (id * nat).
@@ -32,7 +33,7 @@ Variable first : function_call.
 Let owner := DirectManifest.owner providers.
 Let files := NextChoice.image raw owner V.
 Let L := NextChoice.links files owner.
-Hypothesis Gates : JointFamilies.Gates raw locate units relocate V providers library provide mark start first.
+Hypothesis Gates : JointFamilies.Gates arms raw locate units relocate V providers library provide mark start first.
 Hypothesis Return : JointFamilies.DReturn raw locate units relocate V providers start first.
 Hypothesis Pop : JointFamilies.Pop raw V providers.
 
@@ -53,8 +54,8 @@ Theorem offer : forall i D c how j q l site b xs p u F thread d name,
 Proof.
   intros i D c how j q l site b xs p u F thread d name A w B m k child Cut Ask External Find Over Route Room
     log rest v Cross Line Why Entry Prefix.
-  pose proof Gates as (Built & Place & Envs & Targets & Laws & Scan & Check & Pass & _ & Load & Runtime & _).
-  pose proof (RawReject.ordinary _ _ _ _ _ _ _ _ _ Pass _ _ _ _ _ _ (proj1 Entry)) as Eq. subst how.
+  pose proof Gates as (Built & Place & Envs & Targets & Laws & Scan & Check & (Pass & PlainBinding & Routed & _) & _ & Load & Runtime & _).
+  pose proof (PlainBinding _ _ _ _ (proj1 Entry)) as Eq. subst how.
   pose proof Ask as (_ & [Member _] & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & Enter & [(_ & _ & Base & _ & Less & _) _] & _).
   destruct (SendCut.live raw V providers i locate units relocate library provide mark start first D c _ l site xs Gates Entry Cut External)
     as (Globals & Clear & Saved).
@@ -73,7 +74,7 @@ Proof.
       pose proof (later files L i j Edge Need) as Here.
       destruct Saved as [Bank _ Sources _]. destruct (Sources Here) as (_ & _ & Ids & (_ & Aux & Args) & _).
       split; [|exact (conj (conj (Ids j) (conj Aux Args)) Ids)].
-      pose proof (Clear (MarkRoute.predecessor raw locate units relocate V providers library provide mark Pass Scan Built i j Edge Need)) as Empty.
+      pose proof (Clear (MarkRoute.predecessor raw locate units relocate V providers library provide mark (JointFamilies.dyn arms) (JointFamilies.local arms) Routed (proj1 Pass) Scan Built i j Edge Need)) as Empty.
       change (SelectBank.spare (shared_world V) c (LiveReturn.waiting l) m) in Bank. rewrite Empty in Bank.
       destruct (PacketNamed.reserve raw locate units relocate V providers library provide mark start first Gates j Need) as [High Stable].
       pose proof (proj1 (proj2 Parent Here)) as Before.
@@ -102,8 +103,8 @@ Proof.
     { unfold FunctionImage.step in Step. fold owner files in Step. rewrite Away in Step. unfold enter_local in Step.
       destruct (_ && _)%bool; [now inversion Step|discriminate]. }
     rewrite <- Machine. exact (execute files locate relocate start first log i p u op suf args h j q (Some (into i p u j q)) v Run At Step). }
-  destruct (DirectChild.direct raw locate units relocate V providers start first library provide mark Pass Built Place Laws Check Runtime
-      (JointFamilies.fixed_rows _ _ _ _ _ _ _ _ _ _ _ Gates)
+  destruct (DirectChild.direct raw locate units relocate V providers start first PlainBinding Built Place Laws Check Runtime
+      (JointFamilies.fixed_rows arms _ _ _ _ _ _ _ _ _ _ _ Gates)
     i D c _ p u j q site b xs m F thread d name Entry Room Over Route Event Account Called) as (_ & _ & Child).
   do 5 eexists. split; [exact Next|]. intros t _ Actual Full _.
   destruct (Return i D c _ j q p u site b xs m F thread d name t Envs Entry Child Over Route Event (Actual eq_refl) Full)

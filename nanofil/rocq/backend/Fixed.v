@@ -28,10 +28,11 @@ From Backend Require LibraryOffer LibraryReceipt LibrarySegment LibraryTransmit 
   LibraryBuffer LibraryPacket SelectLibrary.
 From Backend Require JointInvariant JointFamilies JointPolicy NextChoice DirectManifest Joint BufferedOrigin PacketManifest.
 From Backend Require BufferedEvent.
-From Backend Require JointItems.
+From Backend Require JointItems Rows.
 From Backend Require LocalLine JointFixed FixedGetter.
 Section Image.
 Context {count:nat}.
+Context {arms : JointFamilies.tests count}.
 Local Abbreviation id := (Fin.t count).
 Variable raw : id -> file.
 Variable locate : Z -> option (id * nat).
@@ -63,18 +64,19 @@ Definition External := forall i D c os, let A := files i in let md := program A 
     (choose i x <> Joint.internal /\ choose i x <> Joint.reject /\ resumes os md x = []) ->
     run_by m (OutsideStep:=E) FileCall.owned (ReturnCut.result L w ge) ge (layout_of md) (cuts os md)
       (rep os md (tracking E md ge (fun _ => True) (Lift.recorded w L (inv_by w md os a ge true m)))) c false l pc u.
-Theorem fixed : JointFamilies.Gates raw locate units relocate V providers library provide marks start first ->
+Theorem fixed : JointFamilies.Gates arms raw locate units relocate V providers library provide marks start first ->
+  Rows.fixed raw locate units relocate V providers start first Linked Services (JointFamilies.dyn arms) ->
   JointFamilies.GetOffer raw locate units relocate V providers start first ->
   External -> JointFixed.Driver raw locate units relocate V providers start first Linked Services.
 Proof.
-  intros (Good & _ & _ & _ & _ & _ & _ & Pass & _ & _ & _ & Supply & _) Offer Other i D c p os A md w Entry Ready Built At.
+  intros (Good & _ & _ & _ & _ & _ & _ & ((Pass & _) & _) & _ & _ & _ & Supply & _) Dynamic Offer Other i D c p os A md w Entry Ready Built At.
   pose proof Entry as (Called & _ & Source & Honest & _ & _ & Framed & _). fold A w in Honest.
   pose proof (proj1 (Supply i D c _ Called Framed (proj1 Source))) as Provide.
   unfold BufferedOrigin.lender in Provide. rewrite (BufferedEvent.fixed _ _ _ Ready) in Provide.
   pose proof (Good i) as (Valid & [Plain Reads] & (out & Build & Listing & Unique) & Env).
   fold A md in Valid,Plain,Reads,Build,Listing,Unique,Env. rewrite Built in Build. injection Build as <-.
   pose proof (proj1 (PacketManifest.extends raw units V providers locate relocate i D) c p At) as Pre.
-  pose proof (JointItems.family raw units V providers locate relocate library provide marks Pass i os Built) as Family.
+  pose proof (JointItems.family raw units V providers locate relocate library provide marks (JointFamilies.dyn arms) (JointFamilies.local arms) Pass i os Built) as Family.
   set (s := fun _ : func => true). set (ge := env A). set (lo := layout_of md). set (result := ReturnCut.result L w ge).
   intros a m Eq Policy O Service. rewrite Listing in At,Unique.
   assert (Typed : forall d l, SelectRuntime.ready w md d -> reached md ge d l -> located_operands lo l).
@@ -113,8 +115,10 @@ Proof.
     2: { apply (Carry normal _ _ _ (fun _ _ _ h => or_introl h) _ Trace Actual).
          exact (finish_pointer_by w md os a ge true m c l pc u dest (SelectRuntime.linked_origins _ _ Honest) Pend). }
     pose proof State as [[Trace Inv] [_ Actual]].
-    destruct (JointItems.active raw units V providers locate relocate library provide marks Pass i os Built x (proj1 Site) Active)
-      as [Ok|[[Ret Local]|[Get|[[Call Cert]|Out]]]].
+    destruct (JointItems.active_by raw units V providers locate relocate library provide marks (JointFamilies.dyn arms) (JointFamilies.local arms) Pass i os Built x (proj1 Site) Active)
+      as [Hit|[Ok|[[Ret Local]|[Get|[[Call Cert]|Out]]]]].
+    - apply (Embed normal _ _ _ (fun _ _ _ h => or_introl h)).
+      exact (Dynamic i D c os Entry Ready Built a m Eq Policy x l pc u Site Cut Prefix State Hit).
     - exact (Embed normal _ _ _ (fun _ _ _ h => or_introl h) (Run x c l pc u Ok Site Cut Prefix State)).
     - pose proof (return_preserving (OutsideStep:=E) w md os a ge (fun _ _ _ => false) true false Built Unique Typed m
         (SelectRuntime.linked_origins _ _ Honest) Valid Plain Reads Base x c l pc u Ret Site Cut Prefix Inv Actual

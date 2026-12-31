@@ -5,7 +5,7 @@ From Backend Require Joint JointOpen AdapterDispatchRows AdapterGetter AdapterLo
 
 Theorem rows : JointOpen.rows.
 Proof.
-  intros count raw locate units relocate V providers library provide marks start first files Linked Services
+  intros count arms raw locate units relocate V providers library provide marks start first files Linked Services
     G Offer i D c Test os A md Entry Built a m Eq Policy.
   split.
   - exact (AdapterDispatchRows.dispatch raw locate units relocate V providers library provide marks start first i D c os a m G Test Entry Built).

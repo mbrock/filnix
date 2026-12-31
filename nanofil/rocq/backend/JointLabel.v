@@ -72,13 +72,15 @@ Proof.
   pose proof (JointOpen.families AdapterComplete.rows) as Families.
   destruct (JointBuildFacts.world T base source listing points count Accepted choose H unit_at patches pairs V providers start first
     Resolve Place Library Outside) as (Good & Placed & Linked & Envs & Returns).
-  assert (Protect : JointFamilies.Protected raw locate units relocate V providers library provide marks).
-  { exact (MarkRoute.protected raw locate units relocate V providers library provide marks). }
+  pose proof (proj2 (JointAssembly.disabled_conditions raw locate units relocate V providers library provide marks start first) Checked) as Conditions.
+  pose proof Conditions as (_ & _ & Routed & _).
+  assert (Protect : JointFamilies.Protected JointFamilies.disabled raw locate units relocate V providers library provide marks).
+  { exact (MarkRoute.protected raw locate units relocate V providers library provide marks _ Joint.disabled Routed). }
   pose proof (LocalNested.next_targets files owner Good (fun _ => eq_refl)) as Targets.
-  assert (G : JointFamilies.Gates raw locate units relocate V providers library provide marks start first).
+  assert (G : JointFamilies.Gates JointFamilies.disabled raw locate units relocate V providers library provide marks start first).
   { split; [exact Good|]. split; [exact Placed|]. split; [exact Envs|]. split; [exact Targets|].
     split; [exact (JointRoot.laws _ _ _ _ _ Reserve)|]. split; [exact Providers|]. split; [exact Inventory|].
-    split; [exact Checked|]. split; [exact Loans|]. split; [exact Load|]. split; [exact Runtime|].
+    split; [exact Conditions|]. split; [exact Loans|]. split; [exact Load|]. split; [exact Runtime|].
     split; [exact Supply|]. split; [exact (Protect Checked Providers Good)|]. split; [intros; reflexivity|].
     exact FixedRows. }
   assert (Keep : forall i, StackWindow.keeps (BufferedOrigin.lender first) (rt (files i))).

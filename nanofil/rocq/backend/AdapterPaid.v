@@ -12,6 +12,7 @@ Import ListNotations.
 Local Open Scope Z_scope.
 Section Receipt.
 Context {count:nat}.
+Context {arms : JointFamilies.tests count}.
 Local Abbreviation id := (Fin.t count).
 Variable raw : id -> file.
 Variable locate : Z -> option (id * nat).
@@ -29,7 +30,7 @@ Let A := files i.
 Let w := active_world V i D.
 Lemma receive library provide marks start first l site xs o t :
   let n := site_name site in let f := lf_fn (lc_frame l) in
-  JointFamilies.Gates raw locate units relocate V providers library provide marks start first ->
+  JointFamilies.Gates arms raw locate units relocate V providers library provide marks start first ->
   JointInvariant.entry raw locate units relocate V providers start first i D c BufferedOrigin.ordinary ->
   CallerCut.cut raw V providers i D BufferedOrigin.ordinary c l site xs ->
   In (IFunc f) (program A) -> L (env A) n = None ->

@@ -12,6 +12,7 @@ From Backend Require JointFamilies JointInvariant JointVisits DirectChild Packet
 Import ListNotations.
 Section Image.
 Context {count:nat}.
+Context {arms : JointFamilies.tests count}.
 Local Abbreviation id := (Fin.t count).
 Variable raw : id -> file.
 Variable locate : Z -> option (id * nat).
@@ -29,7 +30,7 @@ Let L := NextChoice.links files (DirectManifest.owner providers).
 Variable Linked : image_linked files locate units relocate.
 Variable Services : direct_services files locate V.
 Let inv := JointInvariant.inv raw locate units relocate V providers start first Linked Services.
-Hypothesis Gates : JointFamilies.Gates raw locate units relocate V providers library provide marks start first.
+Hypothesis Gates : JointFamilies.Gates arms raw locate units relocate V providers library provide marks start first.
 Hypothesis Select : JointFamilies.Select raw locate units relocate V providers start first Linked Services.
 Hypothesis Return : JointFamilies.DReturn raw locate units relocate V providers start first.
 Hypothesis Packet : JointFamilies.PReturn raw locate units relocate V providers start first.
@@ -37,7 +38,7 @@ Hypothesis Get : JointFamilies.GetVisit raw locate units relocate V providers st
 Theorem remaining : JointFamilies.Remaining raw locate units relocate V providers start first Linked Services.
 Proof.
   intros log i p u j q v rest D c how Cross Why Here.
-  pose proof Gates as (Good & Place & Envs & _ & Laws & _ & Check & Pass & _ & _ & Runtime & _).
+  pose proof Gates as (Good & Place & Envs & _ & Laws & _ & Check & (_ & PlainBinding & _) & _ & _ & Runtime & _).
   destruct (JointVisits.visits raw locate units relocate V providers start first Linked Services Good Get
     log i p u j q v rest D c how Cross Here) as [Room Done].
   pose proof Here as [(_ & _ & Entry & _)|[Bad _]]; [|contradiction].
@@ -60,8 +61,8 @@ Proof.
       split; [exact (proj2 (proj2 Route))|]. destruct Ask as [Ord|[Buf Ask]].
       - eapply ImageExtended.override_call; eassumption.
       - eapply ImageExtended.buffered_call; [exact Why| |exact Facts]. eapply BufferedEvent.public; eassumption. }
-    destruct (DirectChild.direct raw locate units relocate V providers start first library provide marks Pass Good Place Laws Check Runtime
-      (JointFamilies.fixed_rows _ _ _ _ _ _ _ _ _ _ _ Gates)
+    destruct (DirectChild.direct raw locate units relocate V providers start first PlainBinding Good Place Laws Check Runtime
+      (JointFamilies.fixed_rows arms _ _ _ _ _ _ _ _ _ _ _ Gates)
       i D c how p u j q site b xs m F thread d name Entry Room Over Route Ask Facts Called) as (Pc & Hit & Child).
     change (SelectReturn.caller_pc (call_machine child) = k) in Pc.
     change (locate k = Some (i,S p)) in Hit.

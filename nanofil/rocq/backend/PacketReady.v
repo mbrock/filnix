@@ -29,8 +29,10 @@ Proof.
   unfold BufferedOrigin.source in Ask. rewrite Plain,Same in Ask. exact Ask.
 Qed.
 
+From Backend Require JointFamilies.
 Section Image.
 Context {count:nat}.
+Context {arms : JointFamilies.tests count}.
 Local Abbreviation id := (Fin.t count).
 Variable raw : id -> file.
 Variable locate : Z -> option (id * nat).
@@ -45,7 +47,7 @@ Variable first : function_call.
 Let owner := DirectManifest.owner providers.
 Let files := NextChoice.image raw owner V.
 Let L := NextChoice.links files owner.
-Hypothesis Pass : Joint.JointChecked raw units V providers locate relocate library provide mark = true.
+Hypothesis Pass : JointFamilies.checked_calls arms raw locate units relocate V providers library provide mark.
 Hypothesis Scan : PacketManifest.providers_ok raw units V providers locate relocate = true.
 Hypothesis Built : forall i, built (files i).
 Hypothesis Load : Joint.PacketLoad raw V providers locate relocate.
@@ -94,7 +96,7 @@ Proof.
         apply (proj1 (proj2 Origins)). exact (ViewTransport.origin V D j i _ _ Listed).
       + apply (proj1 (proj2 (initial_origins _ _ _ Ready))). exact (ViewTransport.origin V D j i _ _ Listed).
     - split; [exact (DirectInventory.own t (program B) first Test)|]. split.
-      + exact (JointValues.imported_value raw locate units relocate V providers library provide mark first j d child Pass Inventory InG Var Globals).
+      + exact (JointValues.imported_value raw locate units relocate V providers library provide mark first j d child (proj1 Pass) Inventory InG Var Globals).
       + split; [exact (Adapter d)|]. split; [exact (requirements files V j d child (Laws j) InG Room)|].
         split; [exact (DirectInventory.fast t (program B) first Test)|exact (DirectInventory.imports t (program B) first Test)]. }
   split.

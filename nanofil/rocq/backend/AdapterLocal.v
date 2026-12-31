@@ -11,6 +11,7 @@ From Backend Require Import Amd64ProcedureLoop.
 Import ListNotations.
 Section Image.
 Context {count:nat}.
+Context {arms : JointFamilies.tests count}.
 Local Abbreviation id := (Fin.t count).
 Variable raw : id -> file.
 Variable locate : Z -> option (id * nat).
@@ -30,7 +31,7 @@ Variable Linked : image_linked files locate units relocate.
 Variable Services : direct_services files locate V.
 Let entry := JointInvariant.entry raw locate units relocate V providers start first.
 Let mode := JointInvariant.mode raw locate units relocate V providers start first Linked Services.
-Let gates := JointFamilies.Gates raw locate units relocate V providers library provide marks start first.
+Let gates := JointFamilies.Gates arms raw locate units relocate V providers library provide marks start first.
 Section Rows.
 Variable i : id.
 Variable D : footprint.
@@ -51,12 +52,12 @@ Lemma local_call : gates -> PacketRoot.adapter c = true -> entry i D c BufferedO
   AdapterSplit.row raw V providers i D c os a m (fun x => fam_call_for true md x = true /\
     forallb (ImageLocalBindings.local_line (code A)) (emitted x) = true).
 Proof.
-  intros (Good & _ & _ & _ & _ & _ & _ & Pass & _) Test (_ & _ & _ & Honest & _) Built Policy
+  intros (Good & _ & _ & _ & _ & _ & _ & ((Pass & _) & _) & _) Test (_ & _ & _ & Honest & _) Built Policy
     x l p u inner Site Cut Prefix Start Now Path Bank [Ok Lines].
   destruct (Good i) as (_ & _ & (out & Build & Code & Unique) & _).
   change (force_pieces (module_code_allocated md) = Some out) in Build.
   rewrite Built in Build. injection Build as <-. rewrite Code in Unique.
-  pose proof (JointItems.family raw units V providers locate relocate library provide marks Pass i os Built) as All.
+  pose proof (JointItems.family raw units V providers locate relocate library provide marks (JointFamilies.dyn arms) (JointFamilies.local arms) Pass i os Built) as All.
   assert (Stay : stays_on m (emitted x)).
   { intros line InLine v. apply forallb_forall with (x:=line) in Lines; [|exact InLine].
     destruct line as [| |op suf args|]; try discriminate. unfold ImageLocalBindings.local_line in Lines.

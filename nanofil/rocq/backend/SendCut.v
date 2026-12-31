@@ -28,6 +28,7 @@ Qed.
 
 Section Image.
 Context {count:nat}.
+Context {arms : JointFamilies.tests count}.
 Variable raw : Fin.t count -> file.
 Variable V : @views count.
 Variable providers : list (name * Fin.t count).
@@ -39,7 +40,7 @@ Let A := files i.
 Let ge := env A.
 Let md := program A.
 Theorem live locate units relocate library provide marks root first D c how l site xs :
-  JointFamilies.Gates raw locate units relocate V providers library provide marks root first ->
+  JointFamilies.Gates arms raw locate units relocate V providers library provide marks root first ->
   JointInvariant.entry raw locate units relocate V providers root first i D c how ->
   CallerCut.cut raw V providers i D how c l site xs ->
   (find_fn ge (site_name site) = None /\ external_target ge (site_name site) = true /\ is_free_name (site_name site) = false) ->
@@ -89,7 +90,7 @@ Proof.
 Qed.
 
 Corollary facts locate units relocate library provide marks root first D c how l site xs :
-  JointFamilies.Gates raw locate units relocate V providers library provide marks root first ->
+  JointFamilies.Gates arms raw locate units relocate V providers library provide marks root first ->
   JointInvariant.entry raw locate units relocate V providers root first i D c how ->
   JointInvariant.cut raw V providers i D how c l site xs ->
   (find_fn ge (site_name site) = None /\ external_target ge (site_name site) = true /\ is_free_name (site_name site) = false) ->

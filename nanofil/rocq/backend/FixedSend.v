@@ -15,6 +15,7 @@ Import ListNotations.
 Local Open Scope Z_scope.
 Section Send.
 Context {count:nat}.
+Context {arms : JointFamilies.tests count}.
 Local Abbreviation id := (Fin.t count).
 Variable raw : id -> file.
 Variable units : id -> nat.
@@ -107,7 +108,7 @@ Qed.
 (** An adapter records the remaining space instead of the allocation
     history. It uses the same destination and return address. *)
 Theorem adapter library provide marks
-    (G : JointFamilies.Gates raw locate units relocate V providers library provide marks start first)
+    (G : JointFamilies.Gates arms raw locate units relocate V providers library provide marks start first)
     (Return : JointFamilies.PReturn raw locate units relocate V providers start first)
     (Pop : JointFamilies.Pop raw V providers) c l u b xs F thread childD :
   CallerCut.cut raw V providers i D BufferedOrigin.ordinary c l site xs ->

@@ -12,6 +12,7 @@ From Backend Require Import Amd64ProcedureLoop.
 Import ListNotations.
 Section Image.
 Context {count:nat}.
+Context {arms : JointFamilies.tests count}.
 Local Abbreviation id := (Fin.t count).
 Variable raw : id -> file.
 Variable locate : Z -> option (id * nat).
@@ -28,7 +29,7 @@ Let owner := DirectManifest.owner providers.
 Let files := NextChoice.image raw owner V.
 Let E := LinkedIR.E_link (NextChoice.links files owner).
 Let entry := JointInvariant.entry raw locate units relocate V providers start first.
-Let gates := JointFamilies.Gates raw locate units relocate V providers library provide marks start first.
+Let gates := JointFamilies.Gates arms raw locate units relocate V providers library provide marks start first.
 Section Rows.
 Variable i : id.
 Variable D : footprint.

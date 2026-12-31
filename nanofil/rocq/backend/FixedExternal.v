@@ -32,6 +32,7 @@ From Backend Require OutsideCases FastRow.
 From Backend Require FixedFree RuntimePath NamedRoutes Fixed JointFixed.
 Section Image.
 Context {count:nat}.
+Context {arms : JointFamilies.tests count}.
 Local Abbreviation id := (Fin.t count).
 Variable raw : id -> file.
 Variable locate : Z -> option (id * nat).
@@ -52,7 +53,7 @@ Variable Services : direct_services files locate V.
 Let mode := JointInvariant.mode raw locate units relocate V providers start first Linked Services.
 Let entry := JointInvariant.entry raw locate units relocate V providers start first.
 Let choose := Joint.choose_route raw units V providers locate relocate library marks.
-Hypothesis Gates : JointFamilies.Gates raw locate units relocate V providers library provide marks start first.
+Hypothesis Gates : JointFamilies.Gates arms raw locate units relocate V providers library provide marks start first.
 Hypothesis Free : JointFamilies.Free raw locate units relocate V providers library marks.
 Hypothesis Direct : JointFamilies.DReturn raw locate units relocate V providers start first.
 Hypothesis Packet : JointFamilies.PReturn raw locate units relocate V providers start first.
@@ -82,6 +83,6 @@ Proof.
       exact (RuntimePath.local_path raw locate units relocate V providers library marks i D c x n sig d args Ready Req Own Route Grant (or_intror (conj Way Run))).
     + refine (Other _ Site Cut Prefix State). exists n,sig,d,args. split; [exact Req|]. right. right. auto.
 Qed.
-Theorem driver : JointFixed.Driver raw locate units relocate V providers start first Linked Services.
-Proof. exact (Fixed.fixed raw locate units relocate V providers library provide marks start first Linked Services Gates Offer external). Qed.
+Theorem driver : Rows.fixed raw locate units relocate V providers start first Linked Services (JointFamilies.dyn arms) -> JointFixed.Driver raw locate units relocate V providers start first Linked Services.
+Proof. intro Dynamic. exact (Fixed.fixed raw locate units relocate V providers library provide marks start first Linked Services Gates Dynamic Offer external). Qed.
 End Image.

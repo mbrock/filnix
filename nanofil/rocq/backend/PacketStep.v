@@ -8,10 +8,11 @@ From Backend Require Import Asm Layout Amd64Machine Amd64Flow Amd64ProcedureLoop
   SelectTerms SelectRuntime SelectImport SelectCrossEdge FunctionImage ImageViews ImageExtended FileCuts.
 From Backend Require DirectManifest NextChoice Push BufferedOrigin BufferedEvent UniqueCheck NativeEntry
   SelectReturn Joint LibraryOffer JointInvariant JointFamilies JointPolicy PacketDriver BufferEntry SelectLibrary.
-From Backend Require PacketChild PacketReady RawReject.
+From Backend Require PacketChild PacketReady LocalExclude.
 Import ListNotations.
 Section Image.
 Context {count:nat}.
+Context {arms : JointFamilies.tests count}.
 Local Abbreviation id := (Fin.t count).
 Variable raw : id -> file.
 Variable locate : Z -> option (id * nat).
@@ -29,7 +30,7 @@ Let files := NextChoice.image raw owner V.
 Let L := NextChoice.links files owner.
 Let entry := JointInvariant.entry raw locate units relocate V providers start first.
 Let why := explains_extended files locate units relocate V L start first.
-Hypothesis Gates : JointFamilies.Gates raw locate units relocate V providers library provide mark start first.
+Hypothesis Gates : JointFamilies.Gates arms raw locate units relocate V providers library provide mark start first.
 Hypothesis Return : JointFamilies.PReturn raw locate units relocate V providers start first.
 
 (** The child starts with the return address that the machine pushed.
@@ -38,13 +39,13 @@ Lemma push i D c how : JointFamilies.PacketRow raw locate units relocate V provi
 Proof.
   intros log p u j q v rest site b xs m F thread d r A B w k child receive Cross Why Entry Ask Get Def Route Unique Account.
   destruct (BufferedOrigin.fixed_buffer c) eqn:Plain.
-  { exact (proj2 (proj2 (JointFamilies.fixed_rows _ _ _ _ _ _ _ _ _ _ _ Gates i D c how (proj1 Entry) Plain))
+  { exact (proj2 (proj2 (JointFamilies.fixed_rows arms _ _ _ _ _ _ _ _ _ _ _ Gates i D c how (proj1 Entry) Plain))
       log p u j q v rest site b xs m F thread d r Cross Why Entry Ask Get Def Route Unique Account). }
   destruct Cross as (Run & _ & _ & op & suf & args & h & At & Step).
   destruct Entry as (Called & _ & _ & Honest & _ & Anchor & Frame & Space & _).
   apply (proj1 (StackWindow.physical_space w c Plain)) in Space.
-  destruct Gates as (Built & _ & _ & _ & Laws & Scan & Check & Pass & _ & Load & Runtime & _).
-  pose proof (RawReject.ordinary _ _ _ _ _ _ _ _ _ Pass _ _ _ _ _ _ Called) as Eq. subst how.
+  destruct Gates as (Built & _ & _ & _ & Laws & Scan & Check & (Pass & PlainBinding & _) & _ & Load & Runtime & _).
+  pose proof (PlainBinding _ _ _ _ Called) as Eq. subst how.
   pose proof (proj1 (UniqueCheck.away files locate relocate i _ _ _ _ _ _ _ Step)) as Away.
   assert (Machine : v = call_machine child).
   { fold owner files in Step. unfold FunctionImage.step in Step. rewrite Away in Step. unfold enter_local in Step.
@@ -107,7 +108,7 @@ Proof.
     assert (Event : SelectLibrary.generic_ask w (program A) (addr A) (table A) c site b xs m p u F thread d \/
       (BufferedOrigin.buffered c = true /\ BufferedOrigin.generic_ask w (program A) (addr A) (table A) c how site b xs m p u F thread d)).
     { destruct (BufferedOrigin.buffered c) eqn:Buf; [now right|]. left.
-      pose proof (RawReject.ordinary _ _ _ _ _ _ _ _ _ Pass _ _ _ _ _ _ (proj1 Entry)) as Eq. subst how.
+      pose proof (LocalExclude.ordinary _ _ _ _ (proj1 (proj1 (proj2 (proj2 Entry)))) Buf) as Eq. subst how.
       now apply BufferedOrigin.generic_ask_fixed in Ask. }
     destruct (Return i D c how j q p u site b xs m F thread d r t Envs Scan Entry Child Get Def Route Event Actual Full)
       as (_ & o & last & Delivery & Accepted & Paid).
@@ -123,12 +124,18 @@ Proof.
   intros i D c how log p u j q v rest Cross Why Here. split.
   - intros site b xs m F thread d r inner Ask Get Def Route Account.
     pose proof Ask as (_ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & (_ & Ready & _) & _).
-    destruct Gates as (_ & _ & _ & _ & _ & _ & _ & Pass & _).
-    pose proof (proj1 (RawReject.history _ _ _ _ _ _ _ _ _ Pass _ _ _ _ _ _ _ _ _ Why)) as Eq. subst how.
+    pose proof Here as [(_ & _ & (_ & _ & Source & _) & _)|[Bad _]]; [|contradiction].
+    pose proof (LocalExclude.ordinary _ _ _ _ (proj1 Source) (BufferedEvent.fixed _ _ _ Ready)) as Eq. subst how.
     eapply (child i D c BufferedOrigin.ordinary log p u j q v rest Cross Why Here site b xs m F thread d r);
       try eassumption.
     apply BufferedOrigin.generic_ask_fixed; [exact (BufferedEvent.fixed _ _ _ Ready)|exact Ask].
-  - intros d inner bound receive Miss. destruct Gates as (_ & _ & _ & _ & _ & _ & _ & Pass & _).
-    exfalso. eapply (RawReject.no_miss _ _ _ _ _ _ _ _ _ Pass). exact Miss.
+  - intros d inner bound receive Miss. destruct Here as [(_ & _ & _ & _ & Cur)|[Bad _]]; [|contradiction].
+    pose proof Cross as (_ & _ & _ & op & suf & args & h & At & Step).
+    destruct (JointPolicy.choose raw locate units relocate V providers i D how
+      (JointInvariant.policy raw locate units relocate V providers start first i D) Linked (Services i) c
+      (fun _ => BufferEntry.owned) (fun _ => PacketDriver.result raw V providers i D c)
+      (JointInvariant.initial raw V providers i c) p u op suf args h j q v Cur At Step)
+      as (accept & [[Bad _]|[[Form _] _]] & _); [contradiction|].
+    exfalso. exact (LocalExclude.named raw locate relocate V providers i D j q _ p u c how d inner bound receive At Form Miss).
 Qed.
 End Image.
