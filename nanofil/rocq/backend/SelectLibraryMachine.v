@@ -137,7 +137,8 @@ Proof.
   assert (SU : stack u = bottom) by (unfold stack; rewrite G by (simpl; auto); exact SP).
   assert (History : represents_memory w u (lc_mem l)).
   { refine (proj1 (private_stable _ _ _ Ready v u _ Hist _)). intros p Away. split; [apply Same; tauto|now rewrite Mu]. }
-  apply (Reply u SU History Base Size TLS). eapply SelectNamedSend.pushed; try eassumption; try lia.
+  apply (Reply u SU History Base Size TLS).
+  eapply SelectNamedSend.pushed; [exact (initial_cc _ _ _ Ready)|..]; try eassumption; try lia.
   apply wrap_small. now apply address_word.
 Qed.
 

@@ -27,13 +27,13 @@ Let s := call_machine c.
 
 Lemma pushed entry alloc R args xs addr v u n zs b :
   let sp := stack entry in let bottom := sp-24-alloc in let mid := push_address u addr in
-  ready w md c -> 8 <= alloc -> 8 <= bottom -> limit s - stack_slack <= bottom-8 -> sp+8 <= stack s ->
+  inline_space c -> 8 <= alloc -> 8 <= bottom -> limit s - stack_slack <= bottom-8 -> sp+8 <= stack s ->
   (List.length args <= 32)%nat -> wrap S64 addr = addr ->
   guarded w s entry bottom (lc_mem l) n zs v -> SelectGenericSetup.prepared s v u b args ->
   packet_at c R u 0 args xs -> sent c entry alloc R args xs addr mid.
 Proof.
-  intros sp bottom mid Ready Fit Low Floor Top Count Small (Saved & SP & Map & Bytes & BX & Reg & _) (Mu & TLS & _ & Size & Same & G) Packet.
-  fold sp in Bytes. pose proof (initial_cc _ _ _ Ready) as Space.
+  intros sp bottom mid Space Fit Low Floor Top Count Small (Saved & SP & Map & Bytes & BX & Reg & _) (Mu & TLS & _ & Size & Same & G) Packet.
+  fold sp in Bytes.
   assert (SU : stack u = bottom) by (unfold stack; rewrite G by (simpl; auto); exact SP).
   assert (SM : stack mid = bottom-8) by (unfold mid; rewrite pushed_stack by lia; lia).
   assert (BP : get_reg S64 RBP mid = get_reg S64 RBP v) by (change (get_reg S64 RBP u = get_reg S64 RBP v); apply G; simpl; auto).
@@ -100,7 +100,8 @@ Proof.
     rewrite Base,wrap_small by lia. exact Target. }
   eapply (enter_generic w a c ge lo result _ _ n name b dst u l H Pin Max Access Target Base Label);
     [lia|fold s; lia|fold s; lia|unfold accessible; rewrite Mu; apply (SelectTrace.stack_word _ _ _ _ _ Ready Map); fold s; lia|].
-  rewrite End. split; [reflexivity|]. split; [reflexivity|]. eapply pushed; try eassumption; try lia.
+  rewrite End. split; [reflexivity|]. split; [reflexivity|].
+  eapply pushed; [exact (initial_cc _ _ _ Ready)|..]; try eassumption; try lia.
   apply wrap_small. now apply address_word.
 Qed.
 End Send.
