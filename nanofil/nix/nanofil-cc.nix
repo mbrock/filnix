@@ -1,7 +1,7 @@
-# nanofil-cc: a CC for building C packages with nanofil. A compile (-c
-# of one .c file) is preprocessed by filcc with the same flags, compiled
-# by nanofil (with $NANOFIL_OPT, e.g. -O) and assembled by GNU as, and
-# the object's name is appended to $NANOFIL_LOG; -std=c23 or gnu23 also
+# nanofil-cc builds C packages with nanofil. For a single .c file with -c,
+# filcc preprocesses with the same flags, nanofil compiles with $NANOFIL_OPT
+# and GNU as assembles the object. The wrapper appends the object's name
+# to $NANOFIL_LOG. The option -std=c23 or -std=gnu23 also
 # sets NANOFIL_STD=c23, so nanofil reads C23's keywords, and C90 modes or
 # -fgnu89-inline set NANOFIL_STD=gnu89, for GNU inline semantics; -fno-builtin,
 # -fno-builtin-memcpy, -fno-builtin-memmove and -ffreestanding keep every
@@ -12,8 +12,8 @@
 # call of libm's, which sets errno. __SIZEOF_INT128__ and
 # __BITINT_MAXWIDTH__ are not defined, since nanofil refuses __int128 and
 # has no _BitInt. With NANOFIL_KEEP_I=DIR the preprocessed file is
-# also copied into DIR. Anything else
-# (linking, configure probes) goes to filcc unchanged. On SWI, nanofil
+# also copied into DIR. filcc links with eager binding so the first call
+# to a getter cannot write a lazy binding slot. On SWI, nanofil
 # runs from a saved state built here, which starts in 0.05 s instead of
 # 0.26 s. With terms = true (rocq-gate.nix) a compile instead writes the
 # checked module nanofil would emit (`checked-terms`) into
@@ -91,10 +91,11 @@ pkgs.writeShellScript "nanofil-cc" ''
   ${pkgs.lib.optionalString (compiler != "prolog") ''
     export NANOFIL_GALLINA=${gallinaBin}/bin/nanofil-frontend FILCC=${filcc}/bin/clang
   ''}
-  out= src= compile= copies= inline= args=()
+  out= src= compile= copies= inline= args=() link=(-Wl,-z,now,-z,relro)
   while [ $# -gt 0 ]; do
     case $1 in
-      -c) compile=1 ;;
+      -c) compile=1; link=() ;;
+      -E|-S|-M|-MM|-fsyntax-only|-r) link=(); args+=("$1") ;;
       -o) out=$2; shift ;;
       -std=c23|-std=gnu23|-std=c2x|-std=gnu2x) export NANOFIL_STD=c23; args+=("$1") ;;
       -std=c89|-std=c90|-std=gnu89|-std=gnu90|-std=iso9899:1990|-std=iso9899:199409|-ansi|-fgnu89-inline)
@@ -113,7 +114,7 @@ pkgs.writeShellScript "nanofil-cc" ''
     shift
   done
   if [ -z "$compile" ] || [ -z "$src" ]; then
-    exec ${filcc}/bin/clang "''${args[@]}" ''${out:+-o "$out"}
+    exec ${filcc}/bin/clang "''${args[@]}" "''${link[@]}" ''${out:+-o "$out"}
   fi
   : "''${out:=$(basename "''${src%.c}").o}"
   # nanofil refuses __int128 and has no _BitInt, so neither is

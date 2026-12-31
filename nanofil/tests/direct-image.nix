@@ -10,6 +10,11 @@ let
   pkgs = import flake.inputs.nixpkgs { system = "x86_64-linux"; };
   checks = flake.checks.x86_64-linux;
   backend = checks.nanofil-backend.backendBuild;
+  cc = import (flake.outPath + "/nanofil/nix/nanofil-cc.nix") {
+    inherit pkgs;
+    filcc = flake.packages.x86_64-linux.filcc-staging;
+    terms = true;
+  };
   emit =
     pkgs.runCommandCC "image-allocated"
       {
@@ -35,7 +40,7 @@ let
       done
       link() {
         grep -vx "$2.o" compiled | sed 's|^|obj/|' >inputs
-        ${flake.packages.x86_64-linux.filcc-staging}/bin/clang @inputs -Wl,-Map,$1.map -lm -ldl -o bin/$1
+        ${cc} @inputs -Wl,-Map,$1.map -lm -ldl -o bin/$1
       }
       link ${a} ${b}
       link ${b} ${a}

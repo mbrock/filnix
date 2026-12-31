@@ -69,6 +69,7 @@ let
           export NANOFIL_OPT="${opt}" NANOFIL_LOG=$PWD/nanofil.log
           make -j$NIX_BUILD_CORES CC=$cc
           ${helpers.checkAllObjects { name = "hello"; }}
+          readelf -dW hello | grep -E '\(FLAGS\).*BIND_NOW|\(FLAGS_1\).*NOW'
           run_all >../nanofil.out
           diff -u ${reference}/ref.out ../nanofil.out
           FUGC_SCRIBBLE=1 FUGC_VERIFY=1 run_all >../nanofil-gc.out

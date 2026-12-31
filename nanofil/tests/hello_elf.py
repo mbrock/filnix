@@ -40,7 +40,10 @@ def relro(image, *, library=False):
             tags[tag] = val
     else:
         raise ValueError('unterminated PT_DYNAMIC')
-    extra = {14, 30, 0x70000000, 0x70000001, 0x70000003, 0x6ffffffc, 0x6ffffffd} if library else set()
+    # GNU ld emits DT_FLAGS with DF_BIND_NOW for an eagerly bound PIE.
+    extra = {14, 30, 0x70000000, 0x70000001, 0x70000003, 0x6ffffffc, 0x6ffffffd} if library else {30}
+    if not library and 30 in tags:
+        require(tags[30] == 8, 'unexpected DT_FLAGS in executable')
     require(tags.keys() <= extra | {2, 3, 5, 6, 7, 8, 9, 10, 11, 12, 13, 20, 21, 23, 25, 26, 27, 28, 29,
                             0x6ffffef5, 0x6ffffff0, 0x6ffffff9, 0x6ffffffb, 0x6ffffffe, 0x6fffffff},
             'unsupported dynamic tag')
