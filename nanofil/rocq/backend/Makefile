@@ -413,7 +413,7 @@ AMD64 = Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Asm Amd64Xmm Amd64Tota
   FlatSlots CallerCut SendCut PacketNamed FixedSend LiveRows \
   JointItems OutsideCases \
   OriginStack OriginFixed OriginTarget DirectChild JointVisits JointRemaining JointAssembly \
-  AdapterRows AdapterStart AdapterEntry AdapterCases AdapterSplit AdapterLocal \
+  AdapterRows AdapterStart AdapterEntry AdapterCases RootSilent AdapterSplit AdapterLocal \
   AdapterExit AdapterGuard AdapterLocals AdapterFrame \
   AdapterFinish AdapterPointer AdapterScalar
 

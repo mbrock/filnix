@@ -2277,6 +2277,7 @@ AdapterRows.v
 AdapterStart.v
 AdapterEntry.v
 AdapterCases.v
+RootSilent.v
 AdapterSplit.v
 AdapterLocal.v
 AdapterExit.v
