@@ -2,28 +2,48 @@
     that keeps the argument vector alive. The image passes the checker
     and meets the contracts with no private library [[root|roots]].
 
-    GNU Hello and bzip2 both match the entry ABI in native runs. Neither
-    start meets the full entry premise yet. Their callers retain special
-    objects that the heap model cannot represent, and Linux backs part of
-    the required stack on demand. *)
+    A real process needs more than the argument vector. The runtime
+    must identify the [[handle|handles]] it issued, and Linux must back
+    the stack as it grows. A snapshot alone establishes neither fact. *)
 
-From Stdlib Require Import List Bool ZArith Eqdep_dec.
+From Stdlib Require Import List Bool ZArith Eqdep_dec Lia.
 From Backend Require Import SelectRuntime SelectTerms SelectCrossEdge ImageViews MainFiles MainReplay MainSpace MainAdmission.
-From Backend Require JointLabel NextChoice Joint ImageExtended LinkedSafety.
+From Backend Require CheckedStart EntryLoader EntryCore Frozen MainLaws NextChoice Joint ImageExtended LinkedSafety.
 From Backend Require Import MainGrants MainLinks MainHonest MainSupply.
 From Backend Require BufferedOrigin FixedActivation.
+Import ListNotations.
+Local Open Scope Z_scope.
+
 Lemma child : Joint.RuntimeAtChild raw units V providers locate relocate root first.
 Proof. unfold Joint.RuntimeAtChild,Joint.RuntimeAtChild_roots. intros. apply runtime. Qed.
 Lemma same : LinkedSafety.accepted linked choices H V first accepted_image = accepted.
 Proof. apply (UIP_dec bool_dec). Qed.
 
-(** The linked image passes the checker with the original caller frame in place. *)
+Definition frames : list Frozen.frame := [(132504,0,3200,3264,[2;0;0],[b;12288])].
+Definition keys := Frozen.retained objects frames [] [].
+
+(** The caller keeps the function object and the argument vector in
+    two slots. The checker follows those slots from the saved frame. *)
+Lemma checked : CheckedStart.check linked choices H V root objects [] payload initial
+  (call_label first) main argc argv accepted_image [] keys argv frames [] 2064
+  (EntryLoader.descriptors T O) [b;bw;4096] = true.
+Proof. vm_compute. reflexivity. Qed.
+
 Theorem instance : ImageExtended.safe_extended files locate units relocate V (NextChoice.links files owner) root first.
 Proof.
-  pose proof (JointLabel.linked_memory_safe_at_label (extra:=nil) linked choices H V root first accepted_image) as Apply.
-  cbn zeta in Apply. unfold LinkedSafety.files in Apply. rewrite same in Apply.
-  exact (Apply admitted_start eq_refl globals stack_space (fun p h => False_rect _ h) locals packet sound services
+  pose proof (CheckedStart.safe linked choices H V root objects [] payload initial (call_label first)
+    main argc argv accepted_image [] O keys argv frames [] 2064 (EntryLoader.descriptors T O)
+    [b;bw;4096] eq_refl checked (EntryLoader.view T O model)) as Apply.
+  unfold LinkedSafety.files in Apply. change (LinkedSafety.accepted linked choices H V _ accepted_image)
+    with (LinkedSafety.accepted linked choices H V first accepted_image) in Apply. rewrite same in Apply.
+  assert (Provider : EntryCore.provider W0 (files root) first).
+  { constructor; [exact MainLaws.laws| |].
+    - intros s t m Hist Change. split; [exact (MainLaws.stable s t m Hist Change)|reflexivity].
+    - apply flat_locals; [reflexivity|]. intros g [E|[]]. injection E as <-. reflexivity. }
+  refine (Apply _ (fun k i bad => False_rect _ bad) start eq_refl eq_refl Provider _ stack_space packet sound services
     (runtime root empty_frame) maps guarded child supplied).
+  - intros x X. change (98304 <= x < 132432) in X. change ((x <? 2^47-16) = true). apply Z.ltb_lt. lia.
+  - discriminate.
 Qed.
 Lemma room : BufferedOrigin.room (program (files root)) first.
 Proof.

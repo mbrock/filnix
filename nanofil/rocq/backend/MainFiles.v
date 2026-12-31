@@ -7,7 +7,7 @@ From Backend Require Import Asm Layout Amd64Word Amd64Memory Amd64Machine Amd64P
   Amd64Poll SelectRuntime SelectTerms SelectCrossEdge ImageEnvironment FunctionImage.
 From Backend Require ImageBuild MachineReplay ResolutionControl Resolution Ownership NextChoice DirectManifest
   ImageViews JointWorld JointFiles LibraryMixed PacketManifest DirectEntry Placement Joint.
-From Backend Require LinkedSafety.
+From Backend Require LinkedSafety Frozen.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope list_scope.
@@ -58,8 +58,9 @@ Definition H := Helpers helper (fun _ _ => None).
 Definition argv := Oid 12288 O.
 Definition ptr := WPtr (mkPtr 12288 (Obj argv)).
 Definition argc := 2^32 + 1.
-Definition mem0 := mkMem (write_at S64 (fun _ => 0) 12288 12288) [mkRegion argv 12304 Heap Live]
-  (fun x => if x =? 12288 then Obj argv else CNone) (fun _ => None).
+Definition objects : list Frozen.object := [(12288,12304,12416,[],[12288;0])].
+Definition payload := Frozen.words 12288 [12288;0] (Frozen.M.empty Z).
+Definition mem0 := Frozen.memory objects [] payload.
 Definition words := Eval vm_compute in JointFiles.object_words b (pos entry) (pos ".Lmain..generic") sig ++
   JointFiles.object_words bw (pos worker_label) (pos ".Lworker..generic") 1 ++ JointFiles.object_words 4096 0 8193 0 ++
   [(128,131072);(2048,2064);(2056,7*2^48);(256,argc);(264,12288);(272,12288);(520,12288);(528,12288);

@@ -4,9 +4,9 @@
     and meets the contracts below, one reachable IR state justifies all
     the accesses at each instruction, including those that would fault.
 
-    The theorem starts at a direct call to the entry function. The Fil-C
-    runtime passes a packet to the generic adapter for main instead, so
-    the theorem does not yet cover that start.
+    This theorem starts at a direct call. When the runtime passes an
+    argument packet to the public [[fast-generic-convention|adapter]],
+    [CheckedStart.safe] checks that entry against the same linked image.
 
     The claim excludes calls through function pointers, setjmp, functions
     returning a block of data, imported calls without a numbered signature

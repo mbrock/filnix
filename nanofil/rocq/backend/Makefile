@@ -533,7 +533,10 @@ AMD64 = Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Asm Amd64Xmm Amd64Tota
   BufferedThunk BufferedPacket BufferedFreeSegment BufferedBridge \
   BufferedFree BufferedNamed BufferedChildren BufferedComplete \
   BufferedLabel JointLabel MainInstance BufferedControl \
-  PlainHandles StackCompatibility SlotControl
+  PlainHandles StackCompatibility SlotControl \
+  HeapCheck Physical StartWalk CallerChain CallerRoots EntryPacket EntryFinite \
+  EntryInventory EntryMetadata EntryCore EntryHeap EntryShadow EntrySpace \
+  EntryBridge EntryLoader EntryChecked EntryDecision EntryLinked EntryStorage CheckedStart
 
 REGS = OrderProof RegsProof LivenessRounds LivenessSweep LivenessCells RegsLiveSets \
   RegsLiveTotal RegsGenKill RegsLiveFixed RegsLivePaths RegsColorChoice RegsColorSafe \
@@ -548,7 +551,8 @@ CHECKS = HalfCheckProof CheckReuseProof CheckRenewProof CheckGuardProof CheckHoi
 # These definitions have no theorems for closed.sh.
 PROOFS = $(REGS:=.vo) NfbProof.vo NfbTotal.vo $(PIZLONATE:=.vo) $(CHECKS:=.vo) $(AMD64:=.vo) \
   SelectOutside.vo SelectIndirectLink.vo PacketRoot.vo PacketBodyCut.vo ImageCold.vo NextRequest.vo Eligible.vo \
-  PushPlan.vo DirectArms.vo GetterCut.vo JointInvariant.vo ReturnRows.vo SelectSignatures.vo JointLocalCalls.vo JointFamilies.vo PacketChild.vo RootGetCore.vo Catalog.vo PointerCatalog.vo
+  PushPlan.vo DirectArms.vo GetterCut.vo JointInvariant.vo ReturnRows.vo SelectSignatures.vo JointLocalCalls.vo JointFamilies.vo PacketChild.vo RootGetCore.vo Catalog.vo PointerCatalog.vo \
+  Frozen.vo
 
 all: nanofil-backend RegsProof.vo SelectOutside.vo .regs-assumptions .pizlonate-assumptions .checks-assumptions .amd64-assumptions
 

@@ -1,12 +1,12 @@
 (** A linked caller holds the main function and its argument vector.
     The vector contains a pointer to itself and a null terminator.
-    Neither captured libc start satisfies this premise yet. Both
-    include special objects that the heap relation cannot represent. *)
+    This example needs only ordinary objects. A libc caller can also
+    keep a thread [[handle]] and a jump buffer alive. *)
 From Stdlib Require Import List Bool ZArith Lia.
 From Nanofil Require Import Term Syntax Values Memory Semantics ExternalMachine Runtime.
 From Backend Require Import Asm Layout Amd64Word Amd64Memory Amd64Machine Amd64File
   SelectRep SelectRuntime SelectTerms SelectHeap SelectCrossEdge.
-From Backend Require BufferedOrigin FixedActivation BufferBody BufferEntry EntryTarget MainHonest.
+From Backend Require BufferedOrigin FixedActivation BufferBody BufferEntry EntryTarget EntryFinite MainHonest.
 From Backend Require Import MainFiles MainReplay MainCells MainRoots MainSpace MainHeap MainTables MainLaws MainProtected.
 Local Open Scope Z_scope.
 
@@ -18,8 +18,7 @@ Lemma body : BufferBody.body W0 (source O) first.
 Proof.
   constructor.
   - exact start.
-  - intro a. change (0 <= write_at S64 (fun _ => 0) 12288 12288 a < 256).
-    unfold write_at,write_bytes. destruct (_ && _)%bool; [apply Z.mod_pos_bound|];lia.
+  - apply EntryFinite.canonical.
   - split; intros i r At; destruct (only mem0 _ _ eq_refl At) as [-> ->]; [vm_compute;easy|discriminate].
   - reflexivity.
   - intros n y x E X. rewrite (BufferEntry.buffer_loan first eq_refl).
