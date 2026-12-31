@@ -56,20 +56,24 @@ Let lo := layout_of (program A).
 Let ge := env A.
 Let run (B : file) := SelectRun.tree (addr B) E pol FileCall.owned result ge lo origin cut rep.
 
-Lemma getter (B : file) l x obj : let g := getter_pc entry args in let s := call_machine origin in
-  A = B -> image_linked files locate units relocate -> outside_name (program A) n ->
+(** The loader identifies the getter and the address where it returns.
+    Both kinds of caller use this visit, even though they keep different
+    records of the calls that have already returned. *)
+Lemma getter_visit m x obj : let g := getter_pc entry args in let s := call_machine origin in
+  let key := getter_symbol (name_text n) in let line := ins0 "call" [plt key] in
+  image_linked files locate units relocate -> outside_name (program A) n ->
   imported w n = true -> function_lower w n = Some obj ->
-  nth_error (code B) g = Some (ins0 "call" [plt (getter_symbol (name_text n))]) ->
-  (S g < List.length (code B))%nat -> cut (S g) = false -> limit x = limit s -> represents_memory w x (lc_mem l) ->
-  accessible S64 (stack x-8) x = true -> 8 <= stack x <= stack s -> limit s - stack_slack <= stack x-8 ->
-  (forall y, PacketVisit.pair x obj y -> run B false l (S g) y) -> run B false l g x.
+  limit x = limit s -> represents_memory w x m -> pushable files i g x ->
+  stack x <= stack s -> limit s - stack_slack <= stack x-8 ->
+  file_decode (code A) line = Some (Basic (Invoke key)) /\
+  (exists j r, foreign files locate relocate i line x = Some (j,r)) /\
+  PacketVisit.visit files locate relocate V i D origin g line x (PacketVisit.pair x obj).
 Proof.
-  intros g s <- [Link _] Outside Imported Lower Call Bound Quiet Limit Mem Map Range Floor Resume.
+  intros g s key line [Link _] Outside Imported Lower Limit Mem Push High Floor.
   destruct static as (j & b & q & r & base & _ & _ & Pin & _ & _ & _ & Route & _ & _ &
     (_ & _ & _ & _ & Name & _) & [Hit Apart] & Symbol & Shape & _ & _ & _ & _ & _ & Remote & _).
   change (function_lower w n = Some base) in Pin. rewrite Lower in Pin. injection Pin as <-.
   pose proof Route as (Ne & _ & z & Addr & Found).
-  set (key := getter_symbol (name_text n)) in *.
   change (match label_pc (code A) key,symbol_address (rt A) key with
     | None,Some a => match line_at (addr A) a with None => true | _ => false end | _,_ => false end = true) in Remote.
   change (symbol_address (rt A) key = Some z) in Addr. rewrite Addr in Remote. destruct (label_pc (code A) key) eqn:Miss; [discriminate|].
@@ -79,23 +83,38 @@ Proof.
     - fold A in Bad. congruence.
     - now rewrite Eq.
     - fold A in Bad. congruence. }
-  set (line := ins0 "call" [plt key]).
   assert (Decode : file_decode (code A) line = Some (Basic (Invoke key))).
   { unfold file_decode. change (local_call _ _) with (label_pc (code A) key). now rewrite Miss. }
   assert (Away : foreign files locate relocate i line x = Some (j,r)).
   { unfold foreign,destination. fold A. rewrite Decode. unfold line. cbn [helper_form ins0 plt].
     rewrite Rel. unfold FunctionImage.lookup. fold A. rewrite Local,Found. now destruct (Fin.eq_dec i j). }
   unfold shape in Shape. rewrite !andb_true_iff in Shape. destruct Shape as [[_ Ok] _]. rewrite Name in Ok.
+  split; [exact Decode|]. split; [now exists j,r|].
+  exists j,r,n,m,obj. split; [reflexivity|]. split; [exact Away|].
+  split; [exact Push|]. split; [exact Route|]. split; [exact (conj Hit (Apart j Ne))|].
+  split; [exact (conj (or_introl Outside) (conj Ok (conj Imported (conj Lower Symbol))))|].
+  split; [exact Mem|]. split; [exact Limit|]. split; [lia|]. now split.
+Qed.
+
+Lemma getter (B : file) l x obj : let g := getter_pc entry args in let s := call_machine origin in
+  A = B -> image_linked files locate units relocate -> outside_name (program A) n ->
+  imported w n = true -> function_lower w n = Some obj ->
+  nth_error (code B) g = Some (ins0 "call" [plt (getter_symbol (name_text n))]) ->
+  (S g < List.length (code B))%nat -> cut (S g) = false -> limit x = limit s -> represents_memory w x (lc_mem l) ->
+  accessible S64 (stack x-8) x = true -> 8 <= stack x <= stack s -> limit s - stack_slack <= stack x-8 ->
+  (forall y, PacketVisit.pair x obj y -> run B false l (S g) y) -> run B false l g x.
+Proof.
+  intros g s <- Link Outside Imported Lower Call Bound Quiet Limit Mem Map Range Floor Resume.
+  destruct (getter_visit _ _ _ Link Outside Imported Lower Limit Mem (conj Bound (conj (proj1 Range) Map))
+    (proj2 Range) Floor) as (Decode & (j & r & Away) & Visit).
+  set (key := getter_symbol (name_text n)) in *.
+  set (line := ins0 "call" [plt key]) in *.
   eapply SelectRun.transfer with (accept:=PacketVisit.pair x obj); [exact Call| | | |].
   - exists (Basic (Invoke key)). split; [exact Decode|].
     + intros a len need Touch. rewrite file_attempted_basic in Touch. injection Touch as <- <- <-.
       left. left. fold (stack x) s. rewrite wrap_small; [lia|]. pose proof (get_reg_range S64 RSP x). unfold stack in *. lia.
   - change (ImagePolicy.leaves files locate relocate i line x = true). unfold ImagePolicy.leaves. now rewrite Away.
-  - right. left. exists j,r,n,(lc_mem l),obj. split; [reflexivity|]. split; [exact Away|].
-    split; [exact (conj Bound (conj (proj1 Range) Map))|]. split; [exact Route|].
-    split; [exact (conj Hit (Apart j Ne))|].
-    split; [exact (conj (or_introl Outside) (conj Ok (conj Imported (conj Lower Symbol))))|].
-    split; [exact Mem|]. split; [exact Limit|]. split; [lia|]. now split.
+  - right. now left.
   - intros y Pair _. exists l. split; [constructor 2|rewrite Quiet; now apply Resume].
 Qed.
 

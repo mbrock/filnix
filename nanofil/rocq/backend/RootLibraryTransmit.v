@@ -27,11 +27,15 @@ Context (w : SelectRuntime.world) (md : Syntax.module) (os : list (list (list li
 Let lo := layout_of md.
 Context (root : function_call) (test : PacketRoot.adapter c = true).
 Let base := call_machine root.
-Local Abbreviation result := (ReturnCut.result L w ge).
 Let cut := cuts os md.
-Let routed mode := RootPosition.body OutsideStep w md os a ge c test false (RootKind.support w md os a mode) [].
+Section Transfer.
+Context (allow_locals : bool) (result : FileCall.exit_contract).
+Let routed mode := RootPosition.body OutsideStep w md os a ge c test allow_locals (RootKind.support w md os a mode) [].
 Let via mode := run_by mode (OutsideStep:=OutsideStep) BufferEntry.owned result ge lo cut (routed mode) c.
-Theorem transmit_segment_by mode (LocalExit : SelectCall.local_exit result) s u pc f st locals label rest j cs m fuel pl rc d n symbol args xs zs start :
+
+(** The caller can own local objects while the thunk runs. We pass the
+    locations of their roots to the proof that follows the call. *)
+Theorem transmit_with mode (LocalExit : SelectCall.local_exit result) s u pc f st locals label rest j cs m fuel pl rc d n symbol args xs zs start :
   let res := binding_of rc d in let call := mkCallSite label res n args rest j in
   let body := Call res (Global n) args :: rest in
   let l := mkLConfig (mkLFrame f st locals None (Exec label body j)) cs m fuel in
@@ -40,7 +44,7 @@ Theorem transmit_segment_by mode (LocalExit : SelectCall.local_exit result) s u 
   let resume := SelectCall.continuation false (pc + List.length (SelectMixedCaller.setup rc ws))%nat in
   let moves := (release pop ++ rfast_result rc Registers (channels_of d))%list in
   stays_on mode lines -> SelectRuntime.honest w rt ->
-  RootDelivery.indexed w md os a ge root OutsideStep mode c l pc u -> active_frame w md os a root s l u -> fuel < 0 ->
+  RootDelivery.indexed_with w md os a ge root allow_locals OutsideStep mode c l pc u -> active_frame w md os a root s l u -> fuel < 0 ->
   In (IFunc f) md -> SelectSuspended.call_suffix lf -> Abi.lower_function (Abi.module_symbols md) f = Some pl ->
   allocated_context (Abi.module_symbols md) f pl = Some rc -> rc_framed rc = true -> depth rc mod 16 = 0 ->
   import_room args = true ->
@@ -57,7 +61,7 @@ Theorem transmit_segment_by mode (LocalExit : SelectCall.local_exit result) s u 
     stack u = get_reg S64 RBP entry - depth rc -> limit base <= stack u <= stack base ->
     stack entry mod 16 = 8 -> mapped entry = mapped u -> (forall p, stack u <= p -> bytes entry p = bytes u p) ->
 
-    active_demands w md c l u K ro -> packet ws zs entry (stack entry+8) ->
+    local_roots w md c l u K ro -> active_demands w md c l u K ro -> packet ws zs entry (stack entry+8) ->
     retained_on w md c l u K ro arrays -> retained_on w md c l entry K ro arrays ->
     SelectMap.mapped_slots w (call_machine c) K m u -> SelectMap.mapped_slots w (call_machine c) K m entry ->
     SelectRuntime.lock_state w (bytes entry) (tls (call_machine c)) = SelectRuntime.released ->
@@ -114,5 +118,52 @@ Proof.
   destruct (RootProtect.adapter_stub_live LinkedIR.E_boundary w md os a ge c root l call pl rc s u ls entry K ro arrays Program Ready Honest Path (direct_at _ _ Site) State Member Suffix
     Plan Ctx Framed Chain Count Saved Map Bytes ltac:(lia) Heap Active Older Back Slots Free) as (Scan & New & Lock & Parents & Linked & Frames & All).
   refine (Next ls entry K ro arrays Path Replay ltac:(rewrite Address; exact Return) NZ Sep
-    State Saved SP Base ltac:(lia) Aligned' Map ltac:(intros; apply Bytes; lia) Active Packet Heap New Slots Scan Lock Child Parents Linked Frames All).
+    State Saved SP Base ltac:(lia) Aligned' Map ltac:(intros; apply Bytes; lia) Homes Active Packet Heap New Slots Scan Lock Child Parents Linked Frames All).
+Qed.
+End Transfer.
+
+Local Abbreviation result := (ReturnCut.result L w ge).
+Let routed mode := RootPosition.body OutsideStep w md os a ge c test false (RootKind.support w md os a mode) [].
+Let via mode := run_by mode (OutsideStep:=OutsideStep) BufferEntry.owned result ge lo cut (routed mode) c.
+Theorem transmit_segment_by mode (LocalExit : SelectCall.local_exit result) s u pc f st locals label rest j cs m fuel pl rc d n symbol args xs zs start :
+  let res := binding_of rc d in let call := mkCallSite label res n args rest j in
+  let body := Call res (Global n) args :: rest in
+  let l := mkLConfig (mkLFrame f st locals None (Exec label body j)) cs m fuel in
+  let lf := mkLFrame f st locals None (Exec label rest j) in let ws := Abi.fast_args args in
+  let pop := import_pop args in let lines := SelectMixedCaller.invoke rc ws symbol in
+  let resume := SelectCall.continuation false (pc + List.length (SelectMixedCaller.setup rc ws))%nat in
+  let moves := (release pop ++ rfast_result rc Registers (channels_of d))%list in
+  stays_on mode lines -> SelectRuntime.honest w rt ->
+  RootDelivery.indexed w md os a ge root OutsideStep mode c l pc u -> active_frame w md os a root s l u -> fuel < 0 ->
+  In (IFunc f) md -> SelectSuspended.call_suffix lf -> Abi.lower_function (Abi.module_symbols md) f = Some pl ->
+  allocated_context (Abi.module_symbols md) f pl = Some rc -> rc_framed rc = true -> depth rc mod 16 = 0 ->
+  import_room args = true ->
+  mixed rc s u (view (lo_place lo f) st) (fun lw cap => forall K ro, active_demands w md c l u K ro ->
+    SelectRuntime.home_lower w K m ro u lw cap) args xs zs ->
+  label_pc (output_lines os) symbol = Some start ->
+  resume = (pc + List.length lines)%nat -> placed_at (output_lines os) pc lines ->
+  (forall i, (pc < i < resume)%nat -> cut i = false) -> placed_at (output_lines os) resume moves ->
+  (forall ls entry K ro arrays, let links := frame_link rc s :: ls in
+    reached md ge c l -> open_replay LinkedIR.E_boundary md ge c l ->
+    line_at a (caller_pc entry) = Some resume ->
+    frame_link rc s <> 0 -> frame_link rc s <> tls s + 16 -> active_frame w md os a root s l u ->
+    suspended md base cs s u ls rc entry entry -> stack entry + 8 + pop = stack u ->
+    stack u = get_reg S64 RBP entry - depth rc -> limit base <= stack u <= stack base ->
+    stack entry mod 16 = 8 -> mapped entry = mapped u -> (forall p, stack u <= p -> bytes entry p = bytes u p) ->
+
+    active_demands w md c l u K ro -> packet ws zs entry (stack entry+8) ->
+    retained_on w md c l u K ro arrays -> retained_on w md c l entry K ro arrays ->
+    SelectMap.mapped_slots w (call_machine c) K m u -> SelectMap.mapped_slots w (call_machine c) K m entry ->
+    SelectRuntime.lock_state w (bytes entry) (tls (call_machine c)) = SelectRuntime.released ->
+    chain md base (waiting_calls l call) entry entry links ->
+    Forall2 (SelectSuspended.caller md rt entry) (waiting_calls l call) links -> callers_linked w base entry entry ->
+    (chain md base cs s u ls /\ waiting_all w md K m ro u cs ls /\ SelectRuntime.metadata_kept w (call_machine c) u) -> Forall2 (waiting w md K m ro entry) (waiting_calls l call) links -> via mode (cut start) l start entry) ->
+  via mode false l pc u.
+Proof.
+  intros res call insts l lf ws pop lines resume moves LocalLines Honest Inv State Neg Member Suffix Plan Ctx Framed Depth
+    Room Given Label Len Here Inside Tail Next.
+  refine (transmit_with false result mode LocalExit s u pc f st locals label rest j cs m fuel pl rc d n symbol args xs zs start
+    LocalLines Honest Inv State Neg Member Suffix Plan Ctx Framed Depth Room Given Label Len Here Inside Tail _).
+  intros ls entry K ro arrays links Path Replay Address NZ Sep Frame Saved SP Base Range Aligned Map Bytes _.
+  exact (Next ls entry K ro arrays Path Replay Address NZ Sep Frame Saved SP Base Range Aligned Map Bytes).
 Qed. End Import.
