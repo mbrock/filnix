@@ -31,7 +31,7 @@ Lemma read_packet {rt code} (a : addresses rt code) lo l w md c how u R args xs 
   let ws := Abi.generic_params (map fst ps) in let ts := map (adapter_word false) ws in
   let ls := fst (fst (typed_locations ws Plan.Registers)) in let pop := stack_bytes (SelectHomes.stack_words f) in
   let owner := BufferedOrigin.lender c in
-  FixedActivation.fixed_ready w md c how -> R 0 CNone -> Forall (fun p => In (fst p) [W;L;P;Double]) ps ->
+  BufferedOrigin.fixed_ready w md c how -> R 0 CNone -> Forall (fun p => In (fst p) [W;L;P;Double]) ps ->
   (List.length ps <= List.length args <= 32)%nat -> pop <= stack u <= stack s ->
   limit s - stack_slack <= stack u - pop -> SelectGenericSend.packet_at c R s 0 args xs ->
   FixedSender.backed c u -> get_reg S64 RBX u = tls s -> (forall x, cc s x -> bytes u x = bytes s x) ->

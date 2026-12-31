@@ -61,10 +61,10 @@ Hypothesis Pop : JointFamilies.Pop raw V providers.
 Hypothesis Redirect : JointFamilies.Redirect raw locate units relocate V providers library marks.
 Lemma external : Fixed.External raw locate units relocate V providers library marks start first Linked Services.
 Proof.
-  pose proof Gates as (Good & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & Supply & _ & FreeOp).
+  pose proof Gates as (Good & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & Supply & _ & FreeOp & _).
   intros i D c os A md ge w Entry Ready Built a m Eq Policy x l pc u Site Cut Prefix State Out.
   pose proof Entry as (Called & _ & Source & Honest & _ & _ & Frame & _).
-  pose proof (proj2 (proj2 (Supply i D c _ Called Frame Source)) x (proj1 Site)) as Grant.
+  pose proof (proj2 (proj2 (Supply i D c _ Called Frame (proj1 Source))) x (proj1 Site)) as Grant.
   apply (OutsideCases.split_route raw units V providers locate relocate library marks i os x _ Out).
   - intros Resume Route Ok. destruct (Free i D c _ x Route Grant) as [Away Links].
     exact (FixedFree.row_by files locate units relocate V L i D c (Good i) Linked Honest Ready os a m Built Eq

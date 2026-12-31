@@ -24,8 +24,24 @@ Lemma inputs w md c how : validated md -> BufferedOrigin.source w md c how ->
   In (IFunc (call_function c)) md /\ canonical_memory (call_memory c) /\ freed_empty (m_regions (call_memory c)) /\
   Forall2 form (map fst (fn_params (call_function c))) (firstn (length (fn_params (call_function c))) (fst (args_of how c))).
 Proof.
-  intros V S. destruct how as [|ys xs].
-  - assert (H : SelectTyped.inputs_ok md c /\ freed_empty (m_regions (call_memory c))).
+  intros V S.
+  assert (Packet : forall ys xs, BufferedOrigin.packet_ready w md c ys xs ->
+    In (IFunc (call_function c)) md /\ canonical_memory (call_memory c) /\ freed_empty (m_regions (call_memory c)) /\
+    Forall2 form (map fst (fn_params (call_function c))) (firstn (length (fn_params (call_function c))) ys)).
+  { clear S. intros ys xs S.
+    destruct S as (M & _ & _ & B & _ & site & words & K & ro & fr & (_ & _ & Conv & _ & Data & _) & _).
+    split; [exact M|]. split; [exact (BufferBody.memory_ok _ _ _ B)|]. split; [exact (proj2 (BufferBody.regions _ _ _ B))|].
+    pose proof (sent _ _ _ _ _ _ Data) as Forms. cbn [BufferedOrigin.with_arguments call_arguments] in Forms,Conv.
+    unfold indirect_call_conv in Conv. destruct (Nat.ltb _ _) eqn:Len; [discriminate|].
+    destruct (map2_option _ _ _) as [zs|] eqn:Map; [|discriminate]. injection Conv as <- <-.
+    assert (Typed : Forall2 form (map fst (fn_params (call_function c))) zs).
+    { eapply convert_words; [exact Forms|rewrite length_map with (f:=arg_class); now apply Nat.ltb_ge|rewrite firstn_map; exact Map]. }
+    cbn [args_of fst]. rewrite firstn_all2; [exact Typed|apply Forall2_length in Typed; rewrite length_map in Typed; lia].
+  }
+  destruct how as [|ys xs]; [|exact (Packet ys xs S)].
+  - cbn [BufferedOrigin.source] in S. destruct (BufferedOrigin.fixed_buffer c).
+    + destruct S as (_ & site & xs & P & _). exact (Packet (call_arguments c) xs (BufferedOrigin.source_ok _ _ _ _ _ P)).
+    + assert (H : SelectTyped.inputs_ok md c /\ freed_empty (m_regions (call_memory c))).
     { cbn [BufferedOrigin.source] in S. destruct (PacketRoot.adapter c).
       - split; [|exact (proj2 (PacketRoot.Generic.initial_regions _ _ _ S))].
         destruct (PacketRoot.Generic.initial_call _ _ _ S) as (M & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ &
@@ -38,14 +54,6 @@ Proof.
       rewrite <- (firstn_skipn (length (fn_params (call_function c))) (call_arguments c)). apply in_or_app. now left. }
     cbn [args_of fst]. clear - P Args. unfold LocatedTyped.canonical_args in Args. induction Args; [constructor|]. inversion P; subst.
     constructor; [destruct H as [C _]; destruct x,y; first [exact C|assumption]|auto].
-  - destruct S as (M & _ & _ & B & _ & site & words & K & ro & fr & (_ & _ & Conv & _ & Data & _) & _).
-    split; [exact M|]. split; [exact (BufferBody.memory_ok _ _ _ B)|]. split; [exact (proj2 (BufferBody.regions _ _ _ B))|].
-    pose proof (sent _ _ _ _ _ _ Data) as Forms. cbn [BufferedOrigin.with_arguments call_arguments] in Forms,Conv.
-    unfold indirect_call_conv in Conv. destruct (Nat.ltb _ _) eqn:Len; [discriminate|].
-    destruct (map2_option _ _ _) as [zs|] eqn:Map; [|discriminate]. injection Conv as <- <-.
-    assert (Typed : Forall2 form (map fst (fn_params (call_function c))) zs).
-    { eapply convert_words; [exact Forms|rewrite length_map with (f:=arg_class); now apply Nat.ltb_ge|rewrite firstn_map; exact Map]. }
-    cbn [args_of fst]. rewrite firstn_all2; [exact Typed|apply Forall2_length in Typed; rewrite length_map in Typed; lia].
 Qed.
 
 Lemma members live md cs ds : LocatedLive.stack live md cs ds ->

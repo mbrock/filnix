@@ -103,6 +103,7 @@ Proof.
       destruct (_ && _)%bool; [now inversion Step|discriminate]. }
     rewrite <- Machine. exact (execute files locate relocate start first log i p u op suf args h j q (Some (into i p u j q)) v Run At Step). }
   destruct (DirectChild.direct raw locate units relocate V providers start first library provide mark Pass Built Place Laws Check Runtime
+      (JointFamilies.fixed_rows _ _ _ _ _ _ _ _ _ _ _ Gates)
     i D c _ p u j q site b xs m F thread d name Entry Room Over Route Event Account Called) as (_ & _ & Child).
   do 5 eexists. split; [exact Next|]. intros t _ Actual Full _.
   destruct (Return i D c _ j q p u site b xs m F thread d name t Envs Entry Child Over Route Event (Actual eq_refl) Full)

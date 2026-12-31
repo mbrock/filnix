@@ -77,7 +77,7 @@ Proof. intros (t & H & L). exists t. split; [exact (BTied.forget _ _ _ _ _ _ _ _
 Definition at_label {count} (files : Fin.t count -> file) (V : @views count) providers i D c : FileCall.exit_contract :=
   let owner := DirectManifest.owner providers in let image := NextChoice.image files owner V in
   let L := NextChoice.links image owner in let E := LinkedIR.E_link L in let w := active_world V i D in
-  if FixedActivation.fixed_buffer c then fun b why v o m => match why with
+  if BufferedOrigin.fixed_buffer c then fun b why v o m => match why with
   | Returned k => BTied.returned E w (env (image i)) b k v o m
   | AccessFailure => FileCall.result (function_lower w) b AccessFailure v o m
   | StackOverflow => True end

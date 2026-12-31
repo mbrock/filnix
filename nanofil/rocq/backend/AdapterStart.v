@@ -58,7 +58,7 @@ Proof.
     (JointInvariant.policy raw locate units relocate V providers start first i D) Linked (Services i) c
     (fun _ => BufferEntry.owned) (fun _ => PacketDriver.result raw V providers i D c)
     (JointInvariant.initial raw V providers i c) cut rep p (call_machine c) _ _);
-    unfold PacketDriver.result; rewrite test; [exact Restart|].
+    unfold PacketDriver.result,SharedExit.at_label,BufferedOrigin.fixed_buffer; rewrite test,Bool.andb_false_r; [exact Restart|].
   clear Selected. revert Begin. generalize (call_machine c). revert p. fix IH 3. intros p u H.
   destruct H as [p u [Reach [l [(fuel & init & s & Neg & (fr & st & Frame & Load & _ & Eq) & Path) Tree]]]|p u op suf args x Here Stay Access Step].
   - apply ProviderCursor.handoff. split; [exact Reach|]. exists l. split; [|exact Tree].

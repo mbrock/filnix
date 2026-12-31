@@ -69,7 +69,7 @@ Theorem fixed : JointFamilies.Gates raw locate units relocate V providers librar
 Proof.
   intros (Good & _ & _ & _ & _ & _ & _ & Pass & _ & _ & _ & Supply & _) Offer Other i D c p os A md w Entry Ready Built At.
   pose proof Entry as (Called & _ & Source & Honest & _ & _ & Framed & _). fold A w in Honest.
-  pose proof (proj1 (Supply i D c _ Called Framed Source)) as Provide.
+  pose proof (proj1 (Supply i D c _ Called Framed (proj1 Source))) as Provide.
   unfold BufferedOrigin.lender in Provide. rewrite (BufferedEvent.fixed _ _ _ Ready) in Provide.
   pose proof (Good i) as (Valid & [Plain Reads] & (out & Build & Listing & Unique) & Env).
   fold A md in Valid,Plain,Reads,Build,Listing,Unique,Env. rewrite Built in Build. injection Build as <-.

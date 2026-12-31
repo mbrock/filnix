@@ -51,11 +51,11 @@ Lemma fixed p : ready w (program A) c -> label_pc (code A) (call_label c) = Some
 Proof.
   intros Ready At (cut & rep & l & Restart & (fuel & init & s & Neg & (fr & st & Frame & Load & _ & Eq) & Path) & Tree).
   pose proof (BufferedEvent.fixed _ _ _ Ready) as Fixed.
-  unfold BufferedOrigin.buffered in Fixed. apply orb_false_iff in Fixed as [Adapter _].
+  unfold BufferedOrigin.buffered in Fixed. apply orb_false_iff in Fixed as [Adapter Buffer].
   pose proof (PacketAccessChange.fixed (addr A) E (policy_of mode) result (env A) (layout_of (program A)) c cut rep _ _ Ready) as Both.
   apply ProviderCursor.handoff. split.
   - exact (proj1 (PacketManifest.extends raw units V providers locate relocate i D) c p At).
-  - exists cut,rep,l. unfold PacketDriver.result. rewrite Adapter. split.
+  - exists cut,rep,l. unfold SharedExit.at_label,BufferedOrigin.fixed_buffer. rewrite Buffer,Adapter. split.
     + intros m q u Prefix Run. apply (proj1 (Both _ _ _ _)). apply Restart; [exact Prefix|]. now apply (proj2 (Both _ _ _ _)).
     + split; [|exact (proj1 (Both _ _ _ _) Tree)]. exists s. split; [|exact Path].
       exists fr,st,fuel. split; [exact Neg|]. split; [exact Frame|]. now split.

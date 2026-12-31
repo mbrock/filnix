@@ -5,7 +5,7 @@ From Stdlib Require Fin.
 From Nanofil Require Import Term Syntax Semantics ExternalMachine.
 From Backend Require Import Asm Amd64Machine Amd64Flow Amd64Procedure Amd64File Gimso
   SelectTerms SelectRuntime SelectCrossEdge FunctionImage ImageViews ImageExtended.
-From Backend Require BufferedOrigin DirectManifest NextChoice Push Spine PacketDriver SelectReturn ImagePolicy.
+From Backend Require BufferedOrigin DirectManifest NextChoice Push Spine SharedExit SelectReturn ImagePolicy.
 Import ListNotations.
 Section Plan.
 Context {count:nat}.
@@ -24,7 +24,7 @@ Let owner := DirectManifest.owner providers.
 Let files := NextChoice.image raw owner V.
 Let L := NextChoice.links files owner.
 Definition actual (_ : @suspended count) (_ : binding) (i caller : id) D c (_ : binding) v :=
-  caller = i -> exists o m, PacketDriver.result raw V providers i D c c
+  caller = i -> exists o m, SharedExit.at_label raw V providers i D c c
     (Returned (SelectReturn.caller_pc (call_machine c))) v o m.
 Definition return_to (rest:stack) c :=
   match rest with
@@ -38,12 +38,12 @@ Variable visit : stack -> id -> id -> footprint -> function_call -> binding -> n
 Definition invariant rest i caller D c how p u :=
   (caller = i /\ body_point rest i c how p u /\ body rest i D c how p u) \/
   (caller <> i /\ visit rest i caller D c how p u).
-Let crossing := Push.crossing files locate relocate start first.
+Let crossing := Push.crossing files locate relocate start first (BufferedOrigin.lender first).
 Let why := explains_extended files locate units relocate V L start first.
 Definition Every := forall log i p u j q v rest D c how,
   crossing log i p u j q v -> why log rest i i D c how -> invariant rest i i D c how p u ->
   Push.handlers files locate units relocate V L first invariant i p u j q v rest D c how.
 Definition Choose := forall log i p u j q v, crossing log i p u j q v ->
   Spine.covers files locate units relocate V L start first invariant log i p u ->
-  Spine.suspend files locate units relocate V L start first invariant actual log i p u j q.
+  Spine.suspend files locate units relocate V L start first (BufferedOrigin.lender first) invariant actual log i p u j q.
 End Plan.

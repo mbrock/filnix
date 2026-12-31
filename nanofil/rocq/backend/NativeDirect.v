@@ -42,7 +42,7 @@ Let actual := DirectCursor.actual files V L.
 Let called := DirectCursor.called files locate units relocate V L start first.
 Let admitted := ImageAdmission.entry_with files sites.
 Let W := active_world V.
-Let crossing := Push.crossing files locate relocate start first.
+Let crossing := Push.crossing files locate relocate start first first.
 
 (** ## What the caller supplies *)
 
@@ -100,7 +100,7 @@ Hypothesis StartWith : forall i D c p, scope i = true -> admitted (W i D) i c ->
 Hypothesis ChooseFast : forall log i p u j q v, crossing log i p u j q v ->
   other i p fast_line -> nth_error (code (files i)) p = Some fast_line ->
   Spine.covers files locate units relocate V L start first cursor log i p u ->
-  Spine.suspend files locate units relocate V L start first cursor actual log i p u j q.
+  Spine.suspend files locate units relocate V L start first first cursor actual log i p u j q.
 Hypothesis Fast : forall log i p u j q v rest D origin how, crossing log i p u j q v ->
   explains_extended files locate units relocate V L start first log rest i i D origin how ->
   cursor rest i i D origin how p u -> Push.fast files locate relocate V L first cursor i p u j q v rest D origin how.
@@ -109,7 +109,7 @@ Lemma swap c m v p n r : agrees c -> PacketRoot.image_owned c m v p n r -> Buffe
 Proof. unfold agrees,BufferEntry.owned,PacketRoot.image_owned. intros ->. exact (fun H => H). Qed.
 
 Lemma audit rest i caller D c how p u : cursor rest i caller D c how p u -> StackWindow.full first u ->
-  Spine.observe files locate relocate L first actual rest i caller D c how p u.
+  Spine.observe files locate relocate L first first actual rest i caller D c how p u.
 Proof.
   intros [(-> & Global & -> & Scope & Start & Anchor & Space & Bound & Within & Called & Ready & End & Cursor)|
     (-> & Global & Ne & Agree & Visit)] Full.
@@ -268,7 +268,7 @@ Qed.
     getter supplies its answer directly, without an IR function return. *)
 Lemma choose log i p u j q v : crossing log i p u j q v ->
   Spine.covers files locate units relocate V L start first cursor log i p u ->
-  Spine.suspend files locate units relocate V L start first cursor actual log i p u j q.
+  Spine.suspend files locate units relocate V L start first first cursor actual log i p u j q.
 Proof.
   intros Move Cover. pose proof Move as (Run & Full & Next & op & suf & args & h & At & Step).
   intros rest caller D c how Parent.
@@ -304,8 +304,8 @@ Qed.
 Theorem by_request (AtCall : DirectCursor.dynamic files locate units relocate V L start first sites) :
   safe_extended files locate units relocate V L start first.
 Proof.
-  apply (Spine.safe files locate units relocate V L start first cursor actual HelpersKeepStack (StackWindow.initial _ _ _ Fixed) begin audit at_label local).
-  apply (Push.push files locate units relocate V L start first cursor actual).
+  apply (Spine.safe files locate units relocate V L start first first cursor actual HelpersKeepStack (StackWindow.initial _ _ _ Fixed) begin audit at_label local).
+  apply (Push.push files locate units relocate V L start first first cursor actual).
   - exact choose.
   - intros log i p u j q v rest D origin how Move Parent Here.
     split; [exact (DirectCursor.override files locate units relocate V L start first scope sites request Closed other Cases (fun i p l E => proj1 (OtherForm i p l E)) Good Envs Place Linked Table

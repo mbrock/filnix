@@ -40,7 +40,7 @@ Qed.
 Lemma landing {count} (files : Fin.t count -> file) locate relocate i w c how tag need ws res h t :
   let A := files i in let s := call_machine c in let f := call_function c in
   let pop := stack_bytes (SelectHomes.stack_words f) in
-  FixedActivation.target w A c -> FixedActivation.fixed_ready w (program A) c how -> honest w (rt A) ->
+  FixedActivation.target w A c -> BufferedOrigin.fixed_ready w (program A) c how -> honest w (rt A) ->
   Abi.public_object f = Some (FastAndGeneric tag need ws res) ->
   installed (ready_bank c s need h) t pop ->
   exists pc, label_pc (code A) (impl_symbol tag (name_text (fn_name f))) = Some pc /\

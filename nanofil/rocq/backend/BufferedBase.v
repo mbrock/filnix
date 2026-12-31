@@ -7,11 +7,11 @@ From Backend Require Import Asm Plan Layout Amd64Word Amd64Memory Amd64Machine A
   SelectRetained SelectHeap SelectFootprint SelectDriver SelectInv SelectRouting SelectFragment SelectReturn.
 From Backend Require BufferedOrigin BufferBody BufferEntry PacketRoot ColdOrigin BufferedEvent RootKind RootCarry
   ProviderDelivery Ledger OpenLocated SelectCall AdapterExit SelectRun PacketTransfer.
-From Backend Require BTied FixedSender FixedPublic FixedActivation FixedAnchor SharedExit BufferedFrame BufferedSaved BufferedCut.
+From Backend Require BTied FixedSender FixedPublic FixedAnchor SharedExit BufferedFrame BufferedSaved BufferedCut.
 Import ListNotations.
 Local Open Scope Z_scope.
 Definition ready w md c := BufferedOrigin.buffered c = true /\ exists how, FixedSender.ready w md c how.
-Lemma cases w md c : ready w md c -> PacketRoot.Generic.ready w md c \/ exists how, FixedActivation.fixed_ready w md c how.
+Lemma cases w md c : ready w md c -> PacketRoot.Generic.ready w md c \/ exists how, BufferedOrigin.fixed_ready w md c how.
 Proof.
   intros [Test [how R]]. destruct (FixedSender.cases _ _ _ _ R) as [[S _]|F]; [|right; now exists how].
   apply ColdOrigin.source_entry in S as [Fast|G]; [pose proof (BufferedEvent.fixed _ _ _ Fast);congruence|now left].
@@ -90,7 +90,7 @@ Definition state E ge m c skip l p u := exists inner, current ge (support m) ski
 Definition either E ge m c d l p u := d = c /\ (exists x, site os md x l p) /\
   (state E ge m c [] l p u \/ exists dest, state E ge m c [dest] l p u).
 End Body.
-Definition result E w ge c why v o mem := if FixedActivation.fixed_buffer c then
+Definition result E w ge c why v o mem := if BufferedOrigin.fixed_buffer c then
   match why with
   | Returned k => BTied.returned E w ge c k v o mem
   | AccessFailure => FileCall.result (function_lower w) c AccessFailure v o mem
@@ -101,7 +101,7 @@ Definition checked E w ge c why v o mem := match why with
 Lemma local E w ge : SelectCall.local_exit (checked E w ge).
 Proof.
   split; [|intros;assumption]. intros c j v o m. cbn [checked]. unfold result.
-  destruct (FixedActivation.fixed_buffer c); [|exact (proj1 (AdapterExit.local E w ge) c j v o m)].
+  destruct (BufferedOrigin.fixed_buffer c); [|exact (proj1 (AdapterExit.local E w ge) c j v o m)].
   intro R. destruct (SharedExit.post _ _ _ _ _ _ _ _ R) as [t Pair]. revert Pair.
   intros [[(fr & fuel & ir & K & ro & arrays & _ & _ & _ & _ & _ & _ & _ & _ & Eq & _) _] _]. exact Eq.
 Qed.

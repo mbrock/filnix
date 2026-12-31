@@ -29,7 +29,7 @@ Let inv := JointInvariant.inv raw locate units relocate V providers start first 
 Hypothesis Built : forall i, built (files i).
 Hypothesis Visit : JointFamilies.GetVisit raw locate units relocate V providers start first.
 Theorem visits log i p u j q v rest D c how :
-  Push.crossing files locate relocate start first log i p u j q v -> inv rest i i D c how p u ->
+  Push.crossing files locate relocate start first (BufferedOrigin.lender first) log i p u j q v -> inv rest i i D c how p u ->
   pushable files i p u /\
   Push.getter files locate V inv i p u j q v rest D c how /\
   Push.buffered_getter files locate V inv i p u j q v rest D c how /\

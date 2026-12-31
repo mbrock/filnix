@@ -38,14 +38,15 @@ Definition request w c how i j n u receive :=
     retained_on w (program (files i)) c l u K ro arrays /\ SelectCold.entry_roots w c l K u /\
     receive = result w i c l K ro u g flag.
 
-(** With an ordinary binding, only a variadic adapter can have received
+(** When the fixed adapter is excluded, only a variadic adapter can have received
     a packet. The original rule already uses its physical loan. *)
-Lemma ordinary w c i j n u receive : request w c BufferedOrigin.ordinary i j n u receive ->
+Lemma ordinary w c i j n u receive : BufferedOrigin.fixed_buffer c = false -> request w c BufferedOrigin.ordinary i j n u receive ->
   getter_request files w c i j n (ins0 "call" [plt (getter_symbol (name_text n))]) u receive.
 Proof.
-  intros (Buf & Src & l & K & ro & arr & g & flag & Data & Import & Plain & Miss & Room & State & Roots & ->).
+  intros PlainEntry (Buf & Src & l & K & ro & arr & g & flag & Data & Import & Plain & Miss & Room & State & Roots & ->).
+  cbn [BufferedOrigin.source] in Src. rewrite PlainEntry in Src.
   assert (Adapter : PacketRoot.adapter c = true).
-  { cbn [BufferedOrigin.source] in Src. destruct (PacketRoot.adapter c); [reflexivity|].
+  { destruct (PacketRoot.adapter c); [reflexivity|].
     rewrite (BufferedEvent.fixed _ _ _ Src) in Buf. discriminate. }
   replace (result w i c l K ro u g flag) with (cold_result files w i c l K ro u g flag).
   - eapply getter_cold_request; [reflexivity|exact Src|eassumption..].

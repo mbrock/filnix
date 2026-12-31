@@ -4,6 +4,7 @@
 From Stdlib Require Import List String ZArith.
 From Stdlib Require Fin.
 From Nanofil Require Import Syntax Semantics ExternalMachine.
+From Backend Require FixedActivation.
 From Backend Require Import Asm Amd64ProcedureLoop Gimso SelectTerms SelectRuntime SelectCrossEdge
   FunctionImage ImageViews ImageExtended.
 From Backend Require LinkedIR EntryCarry DirectInventory BufferedOrigin.
@@ -36,7 +37,7 @@ Proof. intros (log & rest & p & _ & _ & Why). exact (proj1 (threaded _ _ _ _ _ _
     callee's locals. The caller must show that they fit when it selects
     the callee. For a leaf with locals, [LocalOffer.offer] recovers
     the reserve before the callee allocates its first object. *)
-Lemma resources i D c how : ready (at_file V start) (program (files start)) first ->
+Lemma resources i D c how : FixedActivation.admission (at_file V start) (files start) first ->
   globals files V (call_memory first) -> view_laws files V i ->
   In (IFunc (call_function c)) (program (files i)) -> called_at i D c how ->
   DirectInventory.pending (active_world V i D) (program (files i)) c /\

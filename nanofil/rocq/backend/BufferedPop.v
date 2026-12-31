@@ -15,7 +15,7 @@ From Backend Require Import Amd64LoopGuard Amd64Flow Asm Amd64AuditCompiler.
 From Backend Require FixedAnchor FixedActivation BufferedBase.
 Definition drop c := stack_bytes (SelectHomes.stack_words (call_function c)).
 Definition kinds c := In (fn_ret (call_function c)) [RVoid;RClass W;RClass L;RClass P;RClass Double].
-Lemma bounds w md c how : FixedActivation.fixed_ready w md c how -> kinds c /\ 0 <= drop c <= 496.
+Lemma bounds w md c how : BufferedOrigin.fixed_ready w md c how -> kinds c /\ 0 <= drop c <= 496.
 Proof.
   intros (_ & site & xs & (_ & _ & _ & _ & _ & _ & _ & _ & _ & words & K & ro & fr & (Check & Count & _) & _) & _).
   unfold BufferEntry.check in Check. repeat rewrite Bool.andb_true_iff in Check.

@@ -11,7 +11,7 @@ From Backend Require Import Amd64Word Amd64Machine Amd64Procedure Amd64File Sele
   SelectCrossProtect Amd64ProcedureLoop FunctionImage FileCuts ImageViews Receipt BufferReturn.
 From Backend Require BufferEntry BufferBody BufferCells ViewTransport LinkedIR LinkedRows ExitHistory Ledger.
 Local Open Scope Z_scope.
-From Backend Require BufferedOrigin GenericMiss ColdOrigin PacketTransfer SelectRetained.
+From Backend Require BufferedOrigin GenericMiss MissScan PacketTransfer SelectRetained.
 Section Leave.
 Context {count : nat}.
 Local Abbreviation id := (Fin.t count).
@@ -36,7 +36,7 @@ Proof.
       Link & Found & Name & _ & Label & _ & Child & _ & Valid & (( _ & Source & Base & Loan & _ & Survive & _) & _) & Entry & Reg & _)
     Envs Space Slots Trace Account Report.
   assert (Preserve : SelectRetained.preservation src (program (files i)) origin).
-  { destruct how; [exact (ColdOrigin.source_preservation _ _ _ Source)|now destruct Source as (_ & _ & _ & _ & ? & _)]. }
+  { exact (MissScan.preserve _ _ _ _ Source). }
   assert (Ready : SelectRetained.preservation src (program (files i)) (BufferedOrigin.lender origin)).
   { unfold BufferedOrigin.lender. destruct (BufferedOrigin.buffered origin); [destruct Preserve; constructor; assumption|assumption]. }
   assert (Same : call_machine (BufferedOrigin.lender origin) = call_machine origin)

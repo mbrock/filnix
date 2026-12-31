@@ -176,5 +176,5 @@ Proof.
   intros owner files E A mode Selection.
   destruct (handoff _ _ _ _ _ _ _ _ _ _ _ Selection) as (cut & rep & Again & Start).
   refine (PacketDriver.enter raw locate units relocate V providers i D Linked services c cut rep dst (call_machine c) _ _);
-    unfold PacketDriver.result; rewrite test; assumption.
+    unfold PacketDriver.result,SharedExit.at_label,BufferedOrigin.fixed_buffer; rewrite test,Bool.andb_false_r; assumption.
 Qed.

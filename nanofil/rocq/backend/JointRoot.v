@@ -4,6 +4,7 @@
 From Stdlib Require Import List String Bool ZArith.
 From Stdlib Require Fin.
 From Nanofil Require Import Term Syntax Semantics ExternalMachine.
+From Backend Require FixedActivation.
 From Backend Require Import Asm Amd64Machine Amd64Flow Amd64Procedure Amd64File Gimso
   SelectTerms SelectRuntime SelectRep SelectCrossEdge FunctionImage ImageViews ImageExtended.
 From Backend Require BufferedOrigin DirectManifest NextChoice Joint Ownership EntryCarry SelectInvoke.
@@ -31,11 +32,11 @@ Proof.
   split; intros [f [Member Has]]; destruct (Reserve (local_file i f Member Has)) as [Every _];
     destruct (Every i) as [High Stable]; [apply High|apply Stable]; now exists f.
 Qed.
-Lemma root : ready (at_file V start) (program (files start)) first -> globals files V (call_memory first) ->
+Lemma root : FixedActivation.admission (at_file V start) (files start) first -> globals files V (call_memory first) ->
   entry_account files V L first start first BufferedOrigin.ordinary.
 Proof.
   intros Ready Rows. split.
-  - split; [|exact Rows]. exact (room_of_requirements files V start (registered_frame (at_file V start)) first (initial_locals _ _ _ Ready)).
+  - split; [|exact Rows]. exact (room_of_requirements files V start (registered_frame (at_file V start)) first (FixedActivation.locals _ _ _ Ready)).
   - intro Need. assert (Local : Joint.locals raw V providers = true).
     { clear Reserve Ready. induction Need as [i f Member Has|i j Edge Need IH]; [exact (local_file i f Member Has)|exact IH]. }
     destruct (Reserve Local) as (_ & Space & Ids & Sources). exact (conj Space (conj Sources (conj Ids I))).

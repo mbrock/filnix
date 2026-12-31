@@ -71,7 +71,7 @@ Hypothesis Select : forall i D c p, scope i = true -> admitted (W i D) i c -> ca
   label_pc (code (files i)) (call_label c) = Some p -> cur i D c p (call_machine c).
 Hypothesis Routes : forall i D c, called i D c -> admitted (W i D) i c ->
   ready (W i D) (program (files i)) c -> PacketRoot.stack_space (W i D) c -> DirectPolicy.routes files units V L i D c.
-Let crossing := Push.crossing files locate relocate start first.
+Let crossing := Push.crossing files locate relocate start first first.
 Lemma override log i p u j q v rest D origin how : crossing log i p u j q v ->
   account log rest i i D origin how -> state rest i i D origin how p u ->
   Push.override files units V L first state i p u j q v rest D origin how.

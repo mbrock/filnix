@@ -98,7 +98,7 @@ Proof.
   assert (Adapter : PacketRoot.adapter child = true).
   { unfold PacketRoot.adapter,child. cbn [call_function call_label invoke]. rewrite Var,Label,Name,String.eqb_refl. reflexivity. }
   assert (Pc : SelectReturn.caller_pc (call_machine child) = k) by exact (eq_trans (proj1 Enter) Cont).
-  unfold PacketDriver.result in Done. rewrite Adapter,Pc in Done. destruct Done as [Result Book].
+  unfold PacketDriver.result,SharedExit.at_label,BufferedOrigin.fixed_buffer in Done. rewrite Adapter,Bool.andb_false_r,Pc in Done. destruct Done as [Result Book].
   pose proof (ViewTransport.packet_returned V d j i _ _ _ _ _ _ _ Result) as Report.
   unfold PacketRoot.result in Report. rewrite Adapter in Report.
   unfold buffer_args in Len. rewrite length_map in Len.

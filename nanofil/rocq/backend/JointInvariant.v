@@ -6,7 +6,7 @@ From Stdlib Require Fin.
 From Nanofil Require Import Term Syntax Values Memory Semantics ExternalMachine.
 From Backend Require Import Asm Layout Amd64Machine Amd64Flow Amd64Procedure Amd64ProcedureLoop Amd64File
   Located LocatedAllocation Gimso SelectTerms SelectRuntime SelectCrossEdge FunctionImage ImageViews ImageExtended FileCuts SelectDriver.
-From Backend Require BufferedOrigin DirectManifest NextChoice Push Spine PacketDriver SelectReturn ImagePolicy
+From Backend Require BufferedOrigin DirectManifest NextChoice Push Spine FixedActivation SharedExit SelectReturn ImagePolicy
   DirectInventory NativeEntry PacketRoot DirectGrants StackWindow ImageHistory BufferEntry Joint LinkedIR.
 From Backend Require Import Amd64Word SelectRep SelectImport.
 From Backend Require SelectIndirectLink.
@@ -32,7 +32,7 @@ Let L := NextChoice.links files owners.
 Let why := explains_extended files locate units relocate V L start first.
 Let actual := PushPlan.actual raw V providers.
 Let prefix := ImagePolicy.prefix files locate relocate.
-Let crossing := Push.crossing files locate relocate start first.
+Let crossing := Push.crossing files locate relocate start first (BufferedOrigin.lender first).
 Let replay := ImageHistory.replay files locate relocate.
 Definition initial i c how l := exists fr st fuel,
   (fuel < 0)%Z /\ BufferedOrigin.entry_frame how (call_function c) (call_arguments c) = Some fr /\
@@ -41,14 +41,14 @@ Definition initial i c how l := exists fr st fuel,
 Definition cut i D := DirectArms.cut raw V providers i D (initial i).
 Definition entry i D c how := let A := files i in let w := active_world V i D in
   NativeEntry.called_at files locate units relocate V L start first i D c how /\
-  entry_account files V L first i c how /\ BufferedOrigin.source w (program A) c how /\
+  entry_account files V L first i c how /\ FixedActivation.entry w A c how /\
   honest w (rt A) /\ returns_outside (addr A) c /\ DirectInventory.anchor w first c /\
-  DirectGrants.frame first (call_machine c) /\ PacketRoot.stack_space w c /\ StackWindow.within first (BufferedOrigin.lender c) /\
+  DirectGrants.frame first (call_machine c) /\ PacketRoot.stack_space w (BufferedOrigin.lender c) /\ StackWindow.within (BufferedOrigin.lender first) (BufferedOrigin.lender c) /\
   (PacketRoot.adapter c = true -> FunctionImage.adapter_link w A (call_function c)).
 Definition finish (rest:frames) i D c how := forall v,
-  (exists o m, PacketDriver.result raw V providers i D c c (Returned (SelectReturn.caller_pc (call_machine c))) v o m) ->
+  (exists o m, SharedExit.at_label raw V providers i D c c (Returned (SelectReturn.caller_pc (call_machine c))) v o m) ->
   match locate (SelectReturn.caller_pc (call_machine c)) with
-  | Some (j,q) => StackWindow.full first v -> Spine.matched actual rest i i D c how j q v
+  | Some (j,q) => StackWindow.full (BufferedOrigin.lender first) v -> Spine.matched actual rest i i D c how j q v
   | None => rest = [] /\ SelectReturn.caller_pc (call_machine c) = SelectReturn.caller_pc (call_machine first)
   end.
 Definition offer i D j q how c p (x:line) u (accept:machine -> Prop) :=
@@ -56,7 +56,7 @@ Definition offer i D j q how c p (x:line) u (accept:machine -> Prop) :=
   why log rest i i D c how -> entry i D c how -> prefix i c p u ->
   exists receive who d child bound, let frame := Suspend i (S p) D c receive in
     why (into i p u j q::log) ((frame,how)::rest) j who d child bound /\
-    forall t, receive t -> actual frame how j who d child bound t -> StackWindow.full first t ->
+    forall t, receive t -> actual frame how j who d child bound t -> StackWindow.full (BufferedOrigin.lender first) t ->
       replay i p u i (S p) t -> accept t.
 Definition form i D j q x u := let w := active_world V i D in
   (exists s, x = ins0 "call" [sym s]) \/ (exists s, x = ins0 "call" [plt s]) \/
@@ -78,11 +78,11 @@ Variable Linked : image_linked files locate units relocate.
 Variable Services : direct_services files locate V.
 Definition mode i D how := JointPolicy.mode raw locate units relocate V providers i D how (policy i D) Linked (Services i).
 Definition cur i D c how := JointPolicy.cursor raw locate units relocate V providers i D how (policy i D)
-  Linked (Services i) c (fun _ => BufferEntry.owned) (fun _ => PacketDriver.result raw V providers i D c) (initial i c).
+  Linked (Services i) c (fun _ => BufferEntry.owned) (fun _ => SharedExit.at_label raw V providers i D c) (initial i c).
 Definition body rest i D c how p u := entry i D c how /\ finish rest i D c how /\ cur i D c how p u.
 Definition visit rest i caller D c how p u := exists state : nat -> machine -> Prop, state p u /\
   forall r t, state r t ->
-    (StackWindow.full first t -> Spine.observe files locate relocate L first actual rest i caller D c how r t) /\
+    (StackWindow.full (BufferedOrigin.lender first) t -> Spine.observe files locate relocate L first (BufferedOrigin.lender first) actual rest i caller D c how r t) /\
     (forall n, nth_error (code (files i)) r = Some (Label (LSym n)) -> state (S r) t) /\
     forall op suf args h j q change v, nth_error (code (files i)) r = Some (Ins op suf args) ->
       FunctionImage.step files locate relocate i r h (Ins op suf args) t = Some (next j q change,v) ->

@@ -16,7 +16,7 @@ Definition ge := mkGenv md globals free_res.
 Definition ownerCall := mkFunctionCall ".Lowner..generic" f [] m0 input.
 Definition pre := allocated m0 (local_req 8) lo.
 Definition post := match invalidate_locals own pre with Some t => t | _ => pre end.
-Example compiled : validated md /\ family md = true /\ compiles_to_amd64 md (MachineReplay.listing md) /\ FixedActivation.fixed_buffer ownerCall = true.
+Example compiled : validated md /\ family md = true /\ compiles_to_amd64 md (MachineReplay.listing md) /\ BufferedOrigin.fixed_buffer ownerCall = true.
 Proof. split; [vm_compute; easy|]. split; [vm_compute; easy|]. split; [apply MachineReplay.compiled; vm_compute; easy|reflexivity]. Qed.
 Lemma run E : exists fr ir, call_frame f [] = Some fr /\ ir_runs E ge (mkConfig fr [] m0 (-1)) ir /\
   c_callers ir = [] /\ final ge ir RetVoid /\ c_mem ir = pre /\ fr_locals (c_frame ir) = own /\

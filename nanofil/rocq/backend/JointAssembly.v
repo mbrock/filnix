@@ -1,7 +1,6 @@
-(** The linked image is safe if every instruction and call family
-    meets its obligations. The hypothesis [all_families] remains
-    unproved. We show how those proofs would fit together without
-    adding any requirements to the loader. *)
+(** The image proof follows a call from its entry label. For a fast
+    start, the checked history rules out every call that would need
+    the fixed adapter rows. *)
 From Stdlib Require Import List String Bool ZArith.
 From Stdlib Require Fin.
 From Nanofil Require Import Term Syntax Semantics ExternalMachine.
@@ -11,24 +10,27 @@ From Backend Require DirectManifest NextChoice Joint DirectBuild Ownership Resol
 From Backend Require JointReceipt JointPacketReceipt.
 From Backend Require JointFamilies JointAdapter JointStart JointRoot JointBuildFacts JointCallProof JointAudit MarkRoute GetterVisit JointStaying.
 From Backend Require JointMoves PacketStep PacketNamed JointRemaining.
+From Backend Require FixedActivation FixedAgreement RawReject BufferedOrigin BufferedEvent.
 Definition all_families := forall count raw locate units relocate V providers library provide marks start first Linked Services,
   @JointFamilies.Families count raw locate units relocate V providers library provide marks start first Linked Services.
-Theorem assemble : all_families -> Joint.supplied_image.
+
+(** A fast entry and a fixed adapter use the same induction once the
+    caller supplies the stack mapping and the rows for its entry label. *)
+Lemma run {count} (raw : Fin.t count -> file) locate units relocate V providers library provide marks start first :
+  let files := NextChoice.image raw (DirectManifest.owner providers) V in
+  let L := NextChoice.links files (DirectManifest.owner providers) in let W := at_file V start in
+  all_families -> image_linked files locate units relocate -> direct_services files locate V ->
+  JointFamilies.Gates raw locate units relocate V providers library provide marks start first ->
+  Joint.LocalRoot raw V providers start first -> FixedActivation.admission W (files start) first ->
+  honest W (rt (files start)) -> locate (SelectReturn.caller_pc (call_machine first)) = None ->
+  returns_outside (addr (files start)) first -> globals files V (call_memory first) ->
+  PacketRoot.stack_space W (BufferedOrigin.lender first) ->
+  (forall i, StackWindow.keeps (BufferedOrigin.lender first) (rt (files i))) ->
+  safe_extended files locate units relocate V L start first.
 Proof.
-  intros Families T base source listing points count Accepted choose H unit_at patches pairs V providers library provide marks start first
-    raw owner files L locate units relocate W Resolve Place Providers Inventory Checked Library Services Honest Fixed Outside
-    Rows Space Maps Loans Reserve Load Runtime Supply.
-  destruct (JointBuildFacts.world T base source listing points count Accepted choose H unit_at patches pairs V providers start first
-    Resolve Place Library Outside) as (Good & Placed & Linked & Envs & Returns).
+  intros files L W Families Linked Services G Reserve Admission Honest Outside Returns Rows Separate Keep.
+  pose proof G as (Good & _ & _ & Targets & _ & _ & _ & Checked & _).
   pose proof (Families count raw locate units relocate V providers library provide marks start first Linked Services) as Select.
-  assert (Protect : JointFamilies.Protected raw locate units relocate V providers library provide marks).
-  { exact (MarkRoute.protected raw locate units relocate V providers library provide marks). }
-  pose proof (LocalNested.next_targets files owner Good (fun _ => eq_refl)) as Targets.
-  assert (G : JointFamilies.Gates raw locate units relocate V providers library provide marks start first).
-  { split; [exact Good|]. split; [exact Placed|]. split; [exact Envs|]. split; [exact Targets|].
-    split; [exact (JointRoot.laws _ _ _ _ _ Reserve)|]. split; [exact Providers|]. split; [exact Inventory|].
-    split; [exact Checked|]. split; [exact Loans|]. split; [exact Load|]. split; [exact Runtime|].
-    split; [exact Supply|]. split; [exact (Protect Checked Providers Good)|intros; reflexivity]. }
   assert (Pop : JointFamilies.Pop raw V providers).
   { intros i D c l site xs o t. exact (LiveReturn.pop raw V providers i D c l site xs o t Targets). }
   pose proof (JointReceipt.direct raw locate units relocate V providers start first) as Direct.
@@ -42,8 +44,8 @@ Proof.
     (JointStaying.Thunk raw locate units relocate V providers library marks start first Linked Services)
     (JointStaying.Generic raw locate units relocate V providers library marks start first Linked Services)).
   refine (JointAdapter.adapter raw locate units relocate V providers start first Linked Services
-    (fun i => proj1 (DirectBuild.on_helpers T H first (Ownership.number count i)) Maps)
-    Reserve Fixed Rows (JointStart.begin raw locate units relocate V providers start first Fixed Honest Outside Returns Space Linked Services Select)
+    Keep
+    Reserve Admission Rows (JointStart.begin raw locate units relocate V providers start first Admission Honest Outside Returns Separate Linked Services Select)
     (JointAudit.audit raw locate units relocate V providers start first Linked Services Good)
     (JointMoves.labels raw locate units relocate V providers start first Linked Services)
     (JointMoves.inside raw locate units relocate V providers start first Linked Services)
@@ -58,4 +60,31 @@ Proof.
   destruct (JointCallProof.exclude raw locate units relocate V providers start first Linked Services
     i D c how p u j q v rest l (Good j) At Form) as (Th & Fast & Ref).
   exact (conj Override (conj Th (conj Gen (conj Getter (conj Fast (conj Miss (conj Ref (conj Buffered BufferedGetter)))))))).
+Qed.
+Theorem assemble : all_families -> Joint.supplied_image.
+Proof.
+  intros Families T base source listing points count Accepted choose H unit_at patches pairs V providers library provide marks start first
+    raw owner files L locate units relocate W Resolve Place Providers Inventory Checked Library Services Honest Fixed Outside
+    Rows Space Maps Loans Reserve Load Runtime Supply.
+  destruct (JointBuildFacts.world T base source listing points count Accepted choose H unit_at patches pairs V providers start first
+    Resolve Place Library Outside) as (Good & Placed & Linked & Envs & Returns).
+  assert (Protect : JointFamilies.Protected raw locate units relocate V providers library provide marks).
+  { exact (MarkRoute.protected raw locate units relocate V providers library provide marks). }
+  pose proof (LocalNested.next_targets files owner Good (fun _ => eq_refl)) as Targets.
+  assert (G : JointFamilies.Gates raw locate units relocate V providers library provide marks start first).
+  { split; [exact Good|]. split; [exact Placed|]. split; [exact Envs|]. split; [exact Targets|].
+    split; [exact (JointRoot.laws _ _ _ _ _ Reserve)|]. split; [exact Providers|]. split; [exact Inventory|].
+    split; [exact Checked|]. split; [exact Loans|]. split; [exact Load|]. split; [exact Runtime|].
+    split; [exact Supply|]. split; [exact (Protect Checked Providers Good)|]. split; [intros; reflexivity|].
+    intros i D c how Called Buffer. exfalso.
+    pose proof (FixedAgreement.called files locate units relocate V L start first Good (ready_agreement _ _ _ Fixed)
+      (RawReject.no_miss _ _ _ _ _ _ _ _ _ Checked) i D c how Called) as Plain. congruence. }
+  pose proof (FixedActivation.fast_admission W (files start) first Fixed) as Admission.
+  assert (Physical : BufferedOrigin.lender first = first).
+  { unfold BufferedOrigin.lender. now rewrite (BufferedEvent.fixed _ _ _ Fixed). }
+  assert (Keep : forall i, StackWindow.keeps (BufferedOrigin.lender first) (rt (files i))).
+  { rewrite Physical. exact (fun i => proj1 (DirectBuild.on_helpers T H first (Ownership.number count i)) Maps). }
+  assert (Separate : PacketRoot.stack_space W (BufferedOrigin.lender first)) by now rewrite Physical.
+  exact (run raw locate units relocate V providers library provide marks start first Families Linked Services G
+    Reserve Admission Honest Outside Returns Rows Separate Keep).
 Qed.

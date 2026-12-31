@@ -26,7 +26,7 @@ Context {how : BufferedOrigin.binding}.
 Context (E0 : OpenIR.effect) (w : SelectRuntime.world) (md : Syntax.module) (os : list (list (list line)))
   {rt : linkage} (a : addresses rt (output_lines os)) (ge : genv) (route : routing a).
 Let lo := layout_of md.
-Theorem handle c root x l pc u : FixedActivation.fixed_buffer c = true ->
+Theorem handle c root x l pc u : BufferedOrigin.fixed_buffer c = true ->
   force_pieces (module_code_allocated md) = Some os ->
   unique_labels (output_lines os) = true -> SelectRuntime.origin_links w rt ->
   site os md x l pc -> item_start os md pc -> BufferedInvoke.indexed (how:=how) w md os a ge root E0 route c l pc u ->
@@ -39,7 +39,7 @@ Proof.
   - destruct Indexed as (Now & Actual & Account).
     exact (BufferedOuter.bottom E0 w md os rt a route ge _ c root x l pc u how _ Fixed Built Site Parents Family Stay Now Actual Account).
   - assert (Test : BufferedOrigin.buffered c = true).
-    { unfold FixedActivation.fixed_buffer in Fixed. apply andb_true_iff in Fixed as [T _].
+    { unfold BufferedOrigin.fixed_buffer in Fixed. apply andb_true_iff in Fixed as [T _].
       unfold BufferedOrigin.buffered. now rewrite T,orb_true_r. }
     exact (BufferedDispatch.handle (how:=how) E0 w md os a ge route c root x l pc u ltac:(congruence) Test Built Unique Origins Site Start Indexed Family Stay).
 Qed.

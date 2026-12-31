@@ -40,7 +40,7 @@ Qed.
 Theorem visit : JointFamilies.GetVisit raw locate units relocate V providers start first.
 Proof.
   intros i D c how log rest j q p x u n receive v (Valid & _ & _ & Env) Build
-    (_ & _ & Src & Honest & _) Prefix (_ & _ & _ & op & suf & args & h & Line & Step)
+    (_ & _ & [Src _] & Honest & _) Prefix (_ & _ & _ & op & suf & args & h & Line & Step)
     At Away Push Physical Route Form Req.
   rewrite At in Line. injection Line as Eq. rewrite <- Eq in Step. unfold step in Step. rewrite Away in Step.
   unfold enter_local in Step. destruct (_ && _)%bool; [|discriminate].

@@ -11,7 +11,7 @@ From Backend Require PacketRoot RootKind RootCut RootPosition RootEnd RootReturn
 Import ListNotations.
 Local Open Scope list_scope.
 
-From Backend Require BufferedEnd BufferedBase BufferedPop FixedActivation BufferedFrame.
+From Backend Require BufferedEnd BufferedBase BufferedPop BufferedOrigin BufferedFrame.
 From Backend Require Import Emit.
 From Stdlib Require Import String. Local Open Scope list_scope.
 Lemma uninterrupted md os x j : let rc := context x in
@@ -54,7 +54,7 @@ Qed.
 
 (** After the result loads, the private epilogue returns to the adapter. *)
 Theorem outer E w md os rt (a : addresses rt (output_lines os)) (mode : routing a) ge rep c inner x st locals b j m fuel u how sites xs
-    (test : FixedActivation.fixed_buffer c = true) :
+    (test : BufferedOrigin.fixed_buffer c = true) :
   let l := at_inst (fn x) st locals [] b xs j m fuel in let pc := start os x in let rc := context x in
   force_pieces (module_code_allocated md) = Some os -> In x (items md) -> fn x = call_function c ->
   BufferedEnd.checked x j -> emitted x = RootReturn.loads rc (fn_ret (fn x)) j ++ rframe_pop rc ++ rsuccess rc Registers ->
@@ -76,7 +76,7 @@ Qed.
 
 (** Only the public result kinds can leave the bottom [[frame]]. The fixed adapter accepts a Double in XMM0 as well as integer, pointer and void returns. *)
 Theorem bottom E w md os rt (a : addresses rt (output_lines os)) (mode : routing a) ge rep c inner x l pc u how sites
-    (test : FixedActivation.fixed_buffer c = true) :
+    (test : BufferedOrigin.fixed_buffer c = true) :
   force_pieces (module_code_allocated md) = Some os -> site os md x l pc -> lc_callers l = [] ->
   fam_return x = true -> stays_on mode (emitted x) -> BufferedBase.current w md os a how ge sites [] c inner l pc u ->
   OpenLocated.open_reached E md ge c l -> Ledger.account w (call_memory c) (lc_mem l) ->
@@ -84,7 +84,7 @@ Theorem bottom E w md os rt (a : addresses rt (output_lines os)) (mode : routing
 Proof.
   intros Pieces (X & Fn & List & Match) Bottom Ok Stay Now Actual Bank.
   pose proof Now as [_ _ _ _ Path _ _ Anchor Control _ _ _ _].
-  pose proof test as T. unfold FixedActivation.fixed_buffer in T. apply andb_true_iff in T as [_ N]. apply negb_true_iff in N.
+  pose proof test as T. unfold BufferedOrigin.fixed_buffer in T. apply andb_true_iff in T as [_ N]. apply negb_true_iff in N.
   unfold BufferedBase.anchor,BufferedFrame.anchor in Anchor. rewrite N in Anchor.
   destruct Anchor as [[Ready _] _]. destruct (BufferedPop.bounds _ _ _ _ Ready) as [Allowed _]. unfold BufferedPop.kinds in Allowed.
   assert (Entry : fn x = call_function c) by (rewrite <- Fn; exact (SelectOutermost.entry_function _ _ _ _ Path Bottom)).

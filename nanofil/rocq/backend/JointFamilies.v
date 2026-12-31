@@ -11,6 +11,8 @@ From Backend Require BufferedOrigin DirectManifest NextChoice Push Spine StackWi
   DirectGrants PacketRoot LibraryOffer ImagePolicy SelectReturn.
 From Backend Require PacketManifest DirectEntry Ownership LinkedRows LocalNested LinkedIR History Located.
 From Backend Require PushPlan JointInvariant JointLocalCalls LiveReturn SelectSignatures ReturnRows.
+From Backend Require Import SelectImport FileCuts.
+From Backend Require FixedActivation.
 Module Returns := ReturnRows.
 Module Library := SelectSignatures.
 Module Shapes := JointLocalCalls.
@@ -41,15 +43,15 @@ Let checked := Joint.JointChecked raw units V providers locate relocate library 
 Definition Protected := checked = true -> PacketManifest.providers_ok raw units V providers locate relocate = true ->
   (forall i, built (files i)) -> forall i, needs files L i -> protected_leaf i = false.
 Definition RootAccount := Joint.LocalRoot raw V providers start first ->
-  ready (at_file V start) (program (files start)) first -> globals files V (call_memory first) ->
+  FixedActivation.admission (at_file V start) (files start) first -> globals files V (call_memory first) ->
   entry_account files V L first start first BufferedOrigin.ordinary.
 Definition Views := Joint.LocalRoot raw V providers start first -> forall i, view_laws files V i.
 Definition Initial p := label_pc (code (files start)) (call_label first) = Some p /\
   NativeEntry.called_at files locate units relocate V L start first start D0 first BufferedOrigin.ordinary /\
   PushPlan.body_point raw locate relocate V providers first [] start first BufferedOrigin.ordinary p (call_machine first) /\
   entry_account files V L first start first BufferedOrigin.ordinary /\
-  BufferedOrigin.source (active_world V start D0) (program (files start)) first BufferedOrigin.ordinary /\
-  DirectGrants.frame first (call_machine first) /\ StackWindow.full first (call_machine first).
+  FixedActivation.entry (active_world V start D0) (files start) first BufferedOrigin.ordinary /\
+  DirectGrants.frame first (call_machine first) /\ StackWindow.full (BufferedOrigin.lender first) (call_machine first).
 Variable Linked : image_linked files locate units relocate.
 Variable Services : direct_services files locate V.
 Definition body := Cursor.body raw locate units relocate V providers start first Linked Services.
@@ -58,7 +60,7 @@ Let inv := PushPlan.invariant raw locate relocate V providers first body visit.
 Let actual := PushPlan.actual raw V providers.
 Definition Begin := forall p, Initial p -> body [] start D0 first BufferedOrigin.ordinary p (call_machine first).
 Definition Audit := forall rest i caller D c how p u, inv rest i caller D c how p u ->
-  StackWindow.full first u -> Spine.observe files locate relocate L first actual rest i caller D c how p u.
+  StackWindow.full (BufferedOrigin.lender first) u -> Spine.observe files locate relocate L first (BufferedOrigin.lender first) actual rest i caller D c how p u.
 Definition LabelStep := forall rest i caller D c how p u n, inv rest i caller D c how p u ->
   nth_error (code (files i)) p = Some (Label (LSym n)) -> inv rest i caller D c how (S p) u.
 Definition Inside := forall rest i caller D c how p u op suf args h q v, inv rest i caller D c how p u ->
@@ -66,6 +68,39 @@ Definition Inside := forall rest i caller D c how p u op suf args h q v, inv res
   step files locate relocate i p h (Ins op suf args) u = Some (next i q None,v) -> inv rest i caller D c how q v.
 Definition Choose := PushPlan.Choose raw locate units relocate V providers start first body visit.
 Definition Every := PushPlan.Every raw locate units relocate V providers start first body visit.
+(** The fixed adapter can call another file before returning through
+    its own epilogue. The caller keeps its binding across both kinds
+    of named call. The cursor and the two entry rules share that binding. *)
+Let entry := Cursor.entry raw locate units relocate V providers start first.
+Let why := explains_extended files locate units relocate V L start first.
+Definition DirectRow i D c how := forall p u j q site b xs m F thread d name,
+  let A := files i in let B := files j in let w := active_world V i D in
+  let k := address_of (addr A) (S p) in let child := invoke b xs m u k in
+  entry i D c how -> pushable files i p u -> overrides files units i name j q ->
+  direct_route L A B site b q ->
+  (direct_ask w A c site b xs m p u F thread d name \/
+   (BufferedOrigin.buffered c = true /\ BufferedOrigin.direct_ask w A c how site b xs m p u F thread d name)) ->
+  entry_account files V L first j child BufferedOrigin.ordinary ->
+  NativeEntry.called_at files locate units relocate V L start first j d child BufferedOrigin.ordinary ->
+  SelectReturn.caller_pc (call_machine child) = k /\ locate k = Some (i,S p) /\
+  entry j d child BufferedOrigin.ordinary.
+Definition PacketRow i D c how := forall log p u j q v rest site b xs m F thread d r,
+  let A := files i in let B := files j in let w := active_world V i D in
+  let k := address_of (addr A) (S p) in let child := invoke b xs m u k in
+  let receive := generic_receives L A B w d F child k site xs m in
+  Push.crossing files locate relocate start first (BufferedOrigin.lender first) log i p u j q v -> why log rest i i D c how -> entry i D c how ->
+  BufferedOrigin.generic_ask w (program A) (addr A) (table A) c how site b xs m p u F thread d ->
+  getter_route files locate i j r (site_name site) -> defines_packet B site -> generic_route L A B site b q ->
+  unique_line files locate i (S p) -> entry_account files V L first j child BufferedOrigin.ordinary ->
+  v = call_machine child /\ SelectReturn.caller_pc (call_machine child) = k /\
+  why (into i p u j q::log) ((Suspend i (S p) D c receive,how)::rest) j j d child BufferedOrigin.ordinary /\
+  entry j d child BufferedOrigin.ordinary.
+Definition FixedRows := forall i D c how,
+  NativeEntry.called_at files locate units relocate V L start first i D c how ->
+  BufferedOrigin.fixed_buffer c = true ->
+  (forall linked services p, entry i D c how -> label_pc (code (files i)) (call_label c) = Some p ->
+    Cursor.cur raw locate units relocate V providers start first linked services i D c how p (call_machine c)) /\
+  DirectRow i D c how /\ PacketRow i D c how.
 Definition Gates :=
   (forall i, built (files i)) /\ placed files locate units relocate /\ LinkedRows.environments L /\
   LocalNested.targets files L /\ (forall i, view_laws files V i) /\
@@ -76,7 +111,9 @@ Definition Gates :=
   Joint.RuntimeAtChild raw units V providers locate relocate start first /\
   Joint.Supply raw units V providers locate relocate library provide protected_leaf start first /\
   (forall i, needs files L i -> protected_leaf i = false) /\
-  (forall i, ge_free (env (files i)) = Memory.free_res).
+  (forall i, ge_free (env (files i)) = Memory.free_res) /\ FixedRows.
+Lemma fixed_rows : Gates -> FixedRows.
+Proof. intros (_ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & Rows). exact Rows. Qed.
 Definition DReturn := forall i D c how, Returns.Direct raw locate units relocate V providers start first i D c how.
 Definition PReturn := forall i D c how, Returns.Packet raw locate units relocate V providers start first i D c how.
 Definition GetOffer := forall i D c how, Returns.Offer raw locate units relocate V providers start first i D c how.
@@ -94,7 +131,7 @@ Definition Helpers := forall i D c, Shapes.Helpers raw V providers locate reloca
 Definition Exclude := forall i D c how, Shapes.Exclude raw V providers locate relocate first i D c how inv.
 Definition Select := Cursor.select raw locate units relocate V providers start first Linked Services.
 Definition Remaining := forall log i p u j q v rest D c how,
-  Push.crossing files locate relocate start first log i p u j q v ->
+  Push.crossing files locate relocate start first (BufferedOrigin.lender first) log i p u j q v ->
   explains_extended files locate units relocate V L start first log rest i i D c how -> inv rest i i D c how p u ->
   Push.override files units V L first inv i p u j q v rest D c how /\
   Push.buffered files locate units V L first inv i p u j q v rest D c how /\
@@ -103,8 +140,8 @@ Definition Remaining := forall log i p u j q v rest D c how,
   exists l, nth_error (code (files i)) p = Some l /\ Shapes.form raw V providers locate relocate i D p u j q l.
 Definition Families :=
   Gates -> DReturn -> Pop -> Named -> GetOffer -> Redirect -> Free -> Helpers -> Thunk -> Generic -> Select.
-Definition Adapter := (forall i, StackWindow.keeps first (rt (files i))) ->
-  Joint.LocalRoot raw V providers start first -> ready (at_file V start) (program (files start)) first ->
+Definition Adapter := (forall i, StackWindow.keeps (BufferedOrigin.lender first) (rt (files i))) ->
+  Joint.LocalRoot raw V providers start first -> FixedActivation.admission (at_file V start) (files start) first ->
   globals files V (call_memory first) -> Begin -> Audit -> LabelStep -> Inside -> Choose -> Every ->
   safe_extended files locate units relocate V L start first.
 End Signature.

@@ -4,7 +4,7 @@
 From Backend Require BufferedFrame FixedSender.
 From Backend Require BufferedOrigin.
 From Stdlib Require Import String List ZArith Lia Bool.
-From Backend Require FixedAnchor FixedActivation.
+From Backend Require FixedAnchor.
 From Nanofil Require Import Term Syntax Semantics.
 From Backend Require Import Asm Amd64Machine Amd64Flow Amd64File Amd64AuditCompiler Amd64ProcedureLoop Gimso Located SelectTerms SelectRep SelectRuntime SelectRouting.
 From Backend Require OpenIR ImageOrigin ImageEntering SelectInv SelectRetained SelectLocalState
@@ -70,9 +70,9 @@ Record current (allow_locals : bool) (sites : function_call -> Prop) (skip : lis
 End Cuts.
 
 (** The fixed label selects the same stack and saved words that the entry proof established. *)
-Lemma fixed w md os rt (a : addresses rt (output_lines os)) how c inner u : FixedActivation.fixed_buffer c = true ->
+Lemma fixed w md os rt (a : addresses rt (output_lines os)) how c inner u : BufferedOrigin.fixed_buffer c = true ->
   BufferedFrame.anchor w md os a (FixedAnchor.tail w md os a how) c inner u = FixedAnchor.anchor w md os a how c inner u.
 Proof.
-  unfold FixedActivation.fixed_buffer,BufferedFrame.anchor. intros H.
+  unfold BufferedOrigin.fixed_buffer,BufferedFrame.anchor. intros H.
   apply andb_true_iff in H as [_ N]. apply negb_true_iff in N. now rewrite N.
 Qed.

@@ -35,8 +35,11 @@ Proof.
   intros Gates Get Helpers Outside Adapt i D c how p Entry At.
   pose proof Gates as (Good & _ & _ & _ & _ & _ & _ & Pass & Grants & _).
   pose proof Entry as (Called & _ & Source & _).
+  destruct (BufferedOrigin.fixed_buffer c) eqn:B.
+  { exact (proj1 (JointFamilies.fixed_rows _ _ _ _ _ _ _ _ _ _ _ Gates i D c how Called B) Linked Services p Entry At). }
+  destruct Source as [Source _].
   pose proof (RawReject.ordinary _ _ _ _ _ _ _ _ _ Pass _ _ _ _ _ _ Called) as Eq. subst how.
-  unfold BufferedOrigin.source in Source. destruct (PacketRoot.adapter c) eqn:Kind.
+  unfold BufferedOrigin.source in Source. rewrite B in Source. destruct (PacketRoot.adapter c) eqn:Kind.
   - exact (Adapt i D c p Entry Kind At).
   - exact (JointFixed.start_fixed raw locate units relocate V providers start first Linked Services i D c p
       (Fixed.fixed raw locate units relocate V providers library provide marks start first Linked Services Gates Get Outside)

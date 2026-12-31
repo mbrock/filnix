@@ -42,7 +42,7 @@ Local Abbreviation id := (Fin.t count).
 Lemma cross i j D origin A B site b xs m p u F thread D' name :
   let w := active_world V i D in let t := active_world V j D in let md := program B in
   let c := invoke b xs m u (address_of (addr A) (S p)) in
-  check V root j md = true -> built B -> DirectInventory.anchor w root origin -> honest w (rt A) ->
+  BufferedOrigin.fixed_buffer origin = false -> check V root j md = true -> built B -> DirectInventory.anchor w root origin -> honest w (rt A) ->
   BufferedOrigin.direct_ask w A origin BufferedOrigin.ordinary site b xs m p u F thread D' name ->
   find_fn (env B) (site_name site) = Some (Semantics.Defined (callee b)) ->
   (exists sig x, fast_object (shared_world V) (site_name site) = Some (sig,x) /\
@@ -50,11 +50,12 @@ Lemma cross i j D origin A B site b xs m p u F thread D' name :
   8 <= stack u -> DirectInventory.pending t md c -> local_requirements t md c ->
   cross_file_entry t md origin c /\ DirectInventory.anchor (active_world V j D') root c.
 Proof.
-  intros w t md c Check Built [Limit Keep] Honest Ask Found (sig & x & Fast & Label) Push Cold Locals.
+  intros w t md c Plain Check Built [Limit Keep] Honest Ask Found (sig & x & Fast & Label) Push Cold Locals.
   apply andb_true_iff in Check as [Test Targets].
   change (DirectInventory.check t md (call_machine root) = true) in Test.
   destruct Ask as (_ & _ & Named & _ & Params & _ & _ & _ & _ & _ & _ & Floor & _ & Enter & Src & _).
   destruct Src as [(_ & Ready & Base & Loan & _) _]. fold c in Enter.
+  cbn [BufferedOrigin.source] in Ready. rewrite Plain in Ready.
   change (ImageOrigin.source w (program A) origin) in Ready.
   pose proof Enter as (_ & _ & _ & _ & _ & Lim & _ & _ & State & _).
   pose proof (metadata_intact _ _ _ _ _ _ _ State) as Meta. rewrite Base in Meta,Lim.

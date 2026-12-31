@@ -9,6 +9,7 @@ From Backend Require Import Asm Plan Layout Amd64Machine Amd64Word Amd64Memory A
   Amd64Procedure Amd64ProcedureLoop Amd64File Amd64AuditDecode Amd64AuditDecodeProof Gimso SelectRep
   SelectTerms SelectRuntime SelectContext SelectCrossEdge FunctionImage ImageViews.
 From Backend Require PacketRoot DirectEntry SelectCrossStack SelectCrossProtect ImagePoint.
+From Backend Require FixedActivation BufferedOrigin BufferedEvent PacketTransfer BufferEntry.
 Import ListNotations.
 Local Open Scope Z_scope.
 Definition area c x := limit (call_machine c) - stack_slack <= x < SelectCrossProtect.stack_end c.
@@ -32,6 +33,29 @@ Proof.
   pose proof (Z.mod_pos_bound (x-stack (Amd64AuditWorld.initial env)-8) 8 ltac:(lia)) as Mod. fold i in Eq.
   apply (proj1 (proj2 (proj2 (Args i (proj2 (Words i) ltac:(lia)))) x ltac:(unfold Amd64AuditWorld.sp; unfold stack in *; lia))).
 Qed.
+(** The public adapter borrows through the return address. Its packet
+    takes the place of the incoming stack slots of a fast call. *)
+Lemma physical_initial w A c : FixedActivation.admission w A c ->
+  full (BufferedOrigin.lender c) (call_machine c).
+Proof.
+  unfold FixedActivation.admission. destruct (BufferedOrigin.fixed_buffer c) eqn:B.
+  - intros (_ & _ & _ & site & xs & (_ & _ & _ & _ & _ & _ & _ & _ & _ &
+      words & K & ro & fr & _ & _ & (_ & _ & Map) & _) & _).
+    unfold BufferedOrigin.fixed_buffer in B. apply andb_true_iff in B as [B _].
+    unfold BufferedOrigin.lender,BufferedOrigin.buffered. rewrite B,orb_true_r.
+    intros x X. apply Map. left.
+    change (limit (call_machine c) - stack_slack <= x < stack (call_machine c) + 8 + 8*0) in X. rewrite Z.mul_0_r,Z.add_0_r in X. exact X.
+  - intro Ready. unfold BufferedOrigin.lender. rewrite (BufferedEvent.fixed _ _ _ Ready). exact (initial _ _ _ Ready).
+Qed.
+Lemma physical_space w c : BufferedOrigin.fixed_buffer c = false ->
+  PacketRoot.stack_space w (BufferedOrigin.lender c) <-> PacketRoot.stack_space w c.
+Proof.
+  unfold BufferedOrigin.lender,BufferedOrigin.buffered,BufferedOrigin.fixed_buffer.
+  destruct (PacketRoot.adapter c) eqn:A; [|destruct (BufferEntry.buffer c); [discriminate|easy]].
+  unfold PacketRoot.stack_space,PacketRoot.stack_end. rewrite A. cbn [orb]. destruct (PacketRoot.adapter (PacketTransfer.physical c)); reflexivity.
+Qed.
+Lemma machine_of_lender c : call_machine (BufferedOrigin.lender c) = call_machine c.
+Proof. unfold BufferedOrigin.lender. destruct (BufferedOrigin.buffered c); reflexivity. Qed.
 Lemma inside first c w md : ready w md c -> limit (call_machine c) = limit (call_machine first) ->
   SelectCrossProtect.stack_end c <= SelectCrossProtect.stack_end first -> within first c.
 Proof.

@@ -16,7 +16,7 @@ Local Open Scope Z_scope.
 Theorem deliver E w md ge c l v drop o K ro arr g h :
   let s := call_machine c in let r := fn_ret (call_function c) in let m := lc_mem l in
   let t := SelectAdapterExit.restored c r (released drop g v) s false h in
-  BufferedBase.ready w md c -> FixedActivation.fixed_buffer c = true -> In r [RVoid;RClass W;RClass L;RClass P;RClass Double] -> SelectInv.program_ok md ge -> open_reached E md ge c l ->
+  BufferedBase.ready w md c -> BufferedOrigin.fixed_buffer c = true -> In r [RVoid;RClass W;RClass L;RClass P;RClass Double] -> SelectInv.program_ok md ge -> open_reached E md ge c l ->
   lc_callers l = [] -> (forall n b, In (n,Some b) (lf_locals (lc_frame l)) -> ~ K b) ->
   (forall u, represents_memory w u m -> exists post, invalidate_locals (lf_locals (lc_frame l)) m = Some post /\ represents_memory w u post /\ released_locals K m post) -> lfinal ge (layout_of md) l o ->
   same_exit (Returned (caller_pc s)) o -> objects_fit (m_regions m) -> SelectFileExit.packet r o ->
@@ -51,7 +51,7 @@ Proof.
   split.
   { intros x X. apply Back. unfold BufferedOrigin.lent. rewrite (proj1 Ready).
     change (BufferEntry.loan c x) in X. unfold BufferEntry.loan,BufferEntry.stack_words in X.
-    unfold FixedActivation.fixed_buffer in Fixed. apply Bool.andb_true_iff in Fixed as [F _]. rewrite F in X. exact X. }
+    unfold BufferedOrigin.fixed_buffer in Fixed. apply Bool.andb_true_iff in Fixed as [F _]. rewrite F in X. exact X. }
   split; [exact Limit|]. split; [|exact (held_after Gone _ _ _ _ _ _ (outside_at _ _ _ _ _ _ _ _ Heap))].
   destruct Slots as (Shape & Slots & Arrays & Cover).
   split; [exact Shape|]. split; [exact (proj2 (slots_after Gone _ _ _ _ _ _ (conj Shape Slots)))|].

@@ -59,22 +59,37 @@ Lemma forward_needs : ready (ImageViews.at_file V start) (program (files start))
   forall i D c, called i D c -> entry_facts files V i c.
 Proof.
   intros Ready Init Lift i D c Old. destruct (Lift i D c Old) as (log & rest & p & _ & _ & Why).
-  exact (EntryCarry.facts files V locate units relocate L start first log rest i i D c _ Ready Init Why).
+  exact (EntryCarry.facts files V locate units relocate L start first log rest i i D c _ (FixedActivation.fast_admission _ _ _ Ready) Init Why).
+Qed.
+
+(** A getter borrows the caller's frame. To identify the entry label
+    of that frame, we keep the execution just before each crossing. *)
+Local Fixpoint prefixes (log : list (@event count)) : Prop := match log with
+  | [] => True
+  | e :: tail => (exists p u, reaches files locate relocate start first tail
+      (match e with into i _ _ _ _ | FunctionImage.back i _ _ _ => i end) p u) /\ prefixes tail
+  end.
+Local Lemma prefix_runs log i p u : reaches files locate relocate start first log i p u -> prefixes log.
+Proof.
+  induction 1; [exact I|assumption|].
+  destruct (event_of files locate relocate _ _ _ _ _ _ _ _ _ H1) as [[_ ->]|[-> | ->]];
+    [assumption|split; [do 2 eexists; eassumption|assumption]|split; [do 2 eexists; eassumption|assumption]].
 Qed.
 
 (** An old explanation rules out every new kind of call in the log,
     including calls that have already returned. In particular, all
     suspended callers and the active function keep ordinary bindings. *)
-Lemma back log stack j who d child how : extended log stack j who d child how ->
-  forall rest i caller D c, old log rest i caller D c ->
+Lemma back log stack j who d child how : built_at_calls files locate units relocate V L start first -> agrees first -> extended log stack j who d child how ->
+  forall rest i caller D c, prefixes log -> old log rest i caller D c ->
     how = BufferedOrigin.ordinary /\ exists r, stack = ordinary_stack r /\ old log r j who d child.
 Proof.
-  intro X. induction X; intros r0 i0 j0 d0 c0 Past.
+  intros Good Root X. induction X; intros r0 i0 j0 d0 c0 Runs Past.
   1: split; [reflexivity|exists []; split; [reflexivity|constructor]].
   all: assert (Suffix : exists r i j d c, old log r i j d c) by
     (inversion Past; subst; do 5 eexists; eassumption).
+  all: destruct Runs as [(pc & state & Run) Earlier].
   all: destruct Suffix as (rh & ih & jh & dh & ch & Hist);
-    destruct (IHX _ _ _ _ _ Hist) as [-> (r1 & Eq & Prev)].
+    destruct (IHX _ _ _ _ _ Earlier Hist) as [-> (r1 & Eq & Prev)].
   - subst rest. split; [reflexivity|]. eexists. split; [|eapply direct; eassumption]. reflexivity.
   - subst rest. split; [reflexivity|]. eexists. split; [|eapply FunctionImage.push; eassumption]. reflexivity.
   - subst rest. split; [reflexivity|]. eexists. split; [|eapply generic_push; eassumption]. reflexivity.
@@ -85,28 +100,32 @@ Proof.
   - exfalso. destruct H as (raw & s & cfg & F & ys & words & fr & Packet & _). eapply GenericMiss.excludes; [exact Packet|exact Past].
   - exfalso. destruct H as (d & raw & s & cfg & F & Packet & _). eapply GenericMiss.excludes; [exact Packet|exact Past].
   - exfalso. eapply BufferedEvent.excludes; [exact H|exact Prev|exact Past].
-  - subst rest. split; [reflexivity|]. eexists. split.
-    2: eapply FunctionImage.get; [exact Prev|exact H|exact H0|reflexivity|exact (BufferedGetter.ordinary _ _ _ _ _ _ _ _ H1)].
+  - subst rest.
+    pose proof (proj1 (history_agreement files locate units relocate V L start first Good Root _ _ _ _ Run _ _ _ _ Prev)) as Agree.
+    assert (Plain : BufferedOrigin.fixed_buffer origin = false).
+    { unfold BufferedOrigin.fixed_buffer,agrees in *. rewrite Agree. now destruct (PacketRoot.adapter origin). }
+    split; [reflexivity|]. eexists. split.
+    2: eapply FunctionImage.get; [exact Prev|exact H|exact H0|reflexivity|exact (BufferedGetter.ordinary _ _ _ _ _ _ _ _ Plain H1)].
     reflexivity.
 Qed.
 
 (** A call through a pointer can also pass its arguments unchanged.
     We use the original safety proof to rule out such calls along the
     path that the machine took. *)
-Lemma backward : safe_execution files locate units relocate V L start first ->
+Lemma backward : built_at_calls files locate units relocate V L start first -> agrees first -> safe_execution files locate units relocate V L start first ->
   forall i D c how, called_at i D c how -> how = BufferedOrigin.ordinary /\ called i D c.
 Proof.
-  intros Safe i D c how (log & rest & p & Run & Label & Why).
+  intros Good Root Safe i D c how (log & rest & p & Run & Label & Why).
   destruct (Safe log i p _ Run) as (_ & _ & (r & caller & d & o & One) & _).
-  destruct (back _ _ _ _ _ _ _ Why _ _ _ _ _ One) as [-> (r1 & _ & Old)]. split; [reflexivity|]. now exists log,r1,p.
+  destruct (back _ _ _ _ _ _ _ Good Root Why _ _ _ _ _ (prefix_runs _ _ _ _ Run) One) as [-> (r1 & _ & Old)]. split; [reflexivity|]. now exists log,r1,p.
 Qed.
 
-Local Theorem conservative log rest i caller D c : old log rest i caller D c ->
+Local Theorem conservative log rest i caller D c : built_at_calls files locate units relocate V L start first -> agrees first -> prefixes log -> old log rest i caller D c ->
   forall stack j who d child how, extended log stack j who d child how <->
     how = BufferedOrigin.ordinary /\ exists r, stack = ordinary_stack r /\ old log r j who d child.
 Proof.
-  intros H stack j who d child how. split.
-  - intro X. exact (back _ _ _ _ _ _ _ X _ _ _ _ _ H).
+  intros Good Root Runs H stack j who d child how. split.
+  - intro X. exact (back _ _ _ _ _ _ _ Good Root X _ _ _ _ _ Runs H).
   - intros [-> [r [-> X]]]. now apply lift.
 Qed.
 
@@ -120,7 +139,7 @@ Proof.
   split; [exact K|]. split; [exact P|]. split.
   - do 5 eexists. eapply lift. exact One.
   - intros stack caller d child how X.
-    destruct (proj1 (conservative _ _ _ _ _ _ One _ _ _ _ _ _) X) as [-> [rest [-> Old]]].
+    destruct (proj1 (conservative _ _ _ _ _ _ Good Root (prefix_runs _ _ _ _ R) One _ _ _ _ _ _) X) as [-> [rest [-> Old]]].
     destruct (All _ _ _ _ Old) as (End & Back & ir & Reach & Own).
     split; [intros; destruct (End _ _ _ _ _ _ ltac:(eassumption) ltac:(eassumption)) as [-> Eq]; now split|].
     split.

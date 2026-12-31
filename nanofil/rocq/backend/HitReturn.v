@@ -4,6 +4,7 @@
 
 From Stdlib Require Import List ZArith Lia.
 From Nanofil Require Import Term Syntax Values Memory Semantics ExternalMachine.
+From Backend Require MissScan.
 From Backend Require Import Amd64Word Amd64Machine Amd64Procedure Amd64File SelectTerms SelectRep SelectStack
   SelectRuntime SelectRetained SelectMap SelectContext SelectFramed SelectFramedSafety SelectImport SelectAdmission
   SelectRebind SelectCrossProtect SelectFileExit SelectMapKeep SelectAuxKeep.
@@ -76,7 +77,7 @@ Proof.
  pose proof Ask as (_ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & (_ & _ & Context & [(Valid & Source & Base & Loan & _ & Links & _) _] & _ & _ & Entry) & _ & Reg & _).
  assert (Roots:exists K, caller_roots w K (call_machine lender) (call_memory lender)).
  { unfold lender,BufferedOrigin.lender. assert (P:preservation w (program A) origin).
-   { destruct how;[apply ColdOrigin.source_preservation;exact Source|exact (proj1 (proj2 (proj2 (proj2 (proj2 Source)))))]. }
+   { exact (MissScan.preserve _ _ _ _ Source). }
    destruct (BufferedOrigin.buffered origin);exact (entry_frames _ _ _ P). }
  assert (Base':outer F = call_machine lender) by (unfold lender,BufferedOrigin.lender;destruct (BufferedOrigin.buffered origin);exact Base).
  assert (Loan':loan F = lent lender) by (unfold lender,BufferedOrigin.lender;unfold BufferedOrigin.lent in Loan;destruct (BufferedOrigin.buffered origin);exact Loan).

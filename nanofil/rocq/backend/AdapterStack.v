@@ -58,7 +58,7 @@ Proof.
   fold base in Less,Thread0,Lim0,Head0.
   assert (SameTop : top_link (call_machine root) (call_machine root) = top_link base base).
   { unfold top_link. rewrite Thread0. exact Head0. }
-  assert (Source : BufferedOrigin.source w md c BufferedOrigin.ordinary) by (unfold BufferedOrigin.source; now rewrite Adapter).
+  assert (Source : BufferedOrigin.source w md c BufferedOrigin.ordinary) by (unfold BufferedOrigin.source,BufferedOrigin.fixed_buffer; now rewrite Adapter,Bool.andb_false_r).
   destruct (RootSendLinks.sent_links_by w md rt c root l entry child cs nodes K ro arrays
     V Plain Reads Ready Honest Chain Parents Linked Back Heap Slots Lock All (proj1 Range) ltac:(lia) Map' (fun p _ => Same p) TLS0)
     as (NewChain & Head & Links & Back' & New & Free & Wait & Register & Shape & Window).

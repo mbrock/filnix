@@ -39,7 +39,7 @@ Qed.
 (** The private machine supplies the result word. The public call
     accounts for the memory accesses and the final IR step. *)
 Theorem boundary_from E w md os rt (a : addresses rt (output_lines os)) (mode : routing a) ge rep c inner x st locals b j m fuel u how sites xs
-    (test : FixedActivation.fixed_buffer c = true) :
+    (test : BufferedOrigin.fixed_buffer c = true) :
   let l := at_inst (fn x) st locals [] b [] j m fuel in let pc := start os x in let rc := context x in
   let result := BufferedBase.result E w ge in
   Amd64Compiled.force_pieces (module_code_allocated md) = Some os -> In x (items md) -> fn x = call_function c ->
@@ -57,7 +57,7 @@ Proof.
   pose proof State as [Facts [Out _] _ Program Path Replay Back Anchor Control Phase Roots LiveState _].
   destruct Phase as [[_ Phase]|[Suffix _]]; [|now elim (SelectFamilies.fresh_cut md os Pieces x X)].
   assert (Test : BufferedOrigin.buffered c = true /\ PacketRoot.adapter c = false).
-  { unfold FixedActivation.fixed_buffer in test. apply Bool.andb_true_iff in test as [T N]. apply Bool.negb_true_iff in N. unfold BufferedOrigin.buffered. rewrite N,T. easy. }
+  { unfold BufferedOrigin.fixed_buffer in test. apply Bool.andb_true_iff in test as [T N]. apply Bool.negb_true_iff in N. unfold BufferedOrigin.buffered. rewrite N,T. easy. }
   pose proof (BufferedBase.start _ _ _ _ how _ _ _ (proj1 Test) Facts Anchor) as Setup.
   destruct Setup as [Ready Root _ Prior _ _].
   unfold BufferedBase.anchor,BufferedFrame.anchor in Anchor. rewrite (proj2 Test) in Anchor.

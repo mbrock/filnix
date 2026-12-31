@@ -19,7 +19,7 @@ Proof.
   refine (SelectRun.carry_path a E E _ _ (BufferedBase.checked E w ge) _ ge lo c cut rep rep l stop l pc u
     (fun _ _ _ _ _ h => h) (fun _ _ _ _ h => h) _ Run (rt_refl _ _ _)).
   intros last why v o _ Done. destruct why; try exact Done.
-  unfold BufferedBase.result. destruct (FixedActivation.fixed_buffer c); [now left|].
+  unfold BufferedBase.result. destruct (BufferedOrigin.fixed_buffer c); [now left|].
   split; [|discriminate]. unfold PacketRoot.result. destruct (PacketRoot.adapter c); [exact Done|].
   split; [now left|discriminate].
 Qed.

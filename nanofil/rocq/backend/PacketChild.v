@@ -27,7 +27,7 @@ Variable Linked : image_linked files locate units relocate.
 Variable Services : direct_services files locate V.
 Let inv := JointInvariant.inv raw locate units relocate V providers start first Linked Services.
 Definition Child := forall i D c how log p u j q v rest,
-  Push.crossing files locate relocate start first log i p u j q v ->
+  Push.crossing files locate relocate start first (BufferedOrigin.lender first) log i p u j q v ->
   explains_extended files locate units relocate V L start first log rest i i D c how -> inv rest i i D c how p u ->
   forall site b xs m F thread d r,
   let A := files i in let B := files j in let w := active_world V i D in

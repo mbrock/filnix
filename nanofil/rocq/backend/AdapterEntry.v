@@ -75,8 +75,10 @@ Theorem adapter : JointFamilies.Gates raw locate units relocate V providers libr
 Proof.
   intros (Good & _ & _ & _ & _ & _ & _ & Pass & Grants & _ & _ & Supply & _) Helpers Restart i D c p Entry Test At.
   pose proof Entry as (Called & _ & Source & Honest & Out & _ & Frame & Space & _ & Link).
-  pose proof (proj1 (proj2 (Supply i D c _ Called Frame Source))) as Loans.
-  unfold BufferedOrigin.source in Source. rewrite Test in Source.
+  pose proof (proj1 (proj2 (Supply i D c _ Called Frame (proj1 Source)))) as Loans.
+  destruct Source as [Source _]. unfold BufferedOrigin.source,BufferedOrigin.fixed_buffer in Source.
+  rewrite Test,Bool.andb_false_r in Source.
+  apply (proj1 (StackWindow.physical_space (active_world V i D) c ltac:(unfold BufferedOrigin.fixed_buffer; now rewrite Test,Bool.andb_false_r))) in Space.
   pose proof (Helpers i D c Grants Frame (proj1 (PacketRoot.Generic.initial_call _ _ _ Source)) Loans) as Help.
   pose proof (AdapterStart.loans raw locate units relocate V providers start first Linked Services i D c Test Help) as Sites.
   destruct (Good i) as (Valid & [Plain Reads] & (os & Build & Code & Unique) & Env).

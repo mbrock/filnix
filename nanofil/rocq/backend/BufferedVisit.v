@@ -16,13 +16,11 @@ Local Open Scope Z_scope.
 Lemma physical_lender c : ImageOrigin.lender (PacketTransfer.physical c) = PacketTransfer.physical c.
 Proof. unfold ImageOrigin.lender. destruct (PacketRoot.adapter _); reflexivity. Qed.
 
+From Backend Require MissScan.
 Lemma protected w md c how : BufferedOrigin.source w md c how ->
   ColdOrigin.preservation_and_separation w md (PacketTransfer.physical c).
 Proof.
-  intro Src. assert (Facts : preservation w md c).
-  { destruct how.
-    - exact (ColdOrigin.source_preservation _ _ _ Src).
-    - destruct Src as (_ & _ & _ & _ & R & _). exact R. }
+  intro Src. pose proof (MissScan.preserve _ _ _ _ Src) as Facts.
   split.
   - destruct Facts. constructor; assumption.
   - rewrite physical_lender. intros x Priv Loan. apply (entry_private _ _ _ Facts x Priv).

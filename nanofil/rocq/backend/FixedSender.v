@@ -5,21 +5,21 @@ From Backend Require Import SelectTerms SelectRep SelectRuntime BufferedOrigin A
 From Backend Require ImageOrigin PacketRoot BufferEntry BufferBody PacketTransfer.
 From Backend Require FixedActivation.
 Local Open Scope Z_scope.
-Definition ready w md o how := FixedActivation.source w md o how /\ match how with
-  | ordinary => True | packet _ _ => FixedActivation.fixed_ready w md o how end.
+Definition ready w md o how := BufferedOrigin.source w md o how /\ match how with
+  | ordinary => True | packet _ _ => BufferedOrigin.fixed_ready w md o how end.
 Definition backed o v := forall x, BufferedOrigin.lent o x -> mapped v x = mapped (call_machine o) x.
 Lemma cases w md o how : ready w md o how ->
   (ImageOrigin.source w md o /\ BufferedOrigin.lent o = ImageOrigin.lent o) \/
-  FixedActivation.fixed_ready w md o how.
+  BufferedOrigin.fixed_ready w md o how.
 Proof.
-  destruct how; [|intros [_ R]; now right]. intros [S _]. unfold FixedActivation.source in S.
-  destruct (FixedActivation.fixed_buffer o) eqn:F; [now right|]. left. split; [exact S|].
-  unfold BufferedOrigin.lent,buffered,ImageOrigin.lent,FixedActivation.fixed_buffer in *.
+  destruct how; [|intros [_ R]; now right]. intros [S _]. unfold BufferedOrigin.source in S.
+  destruct (BufferedOrigin.fixed_buffer o) eqn:F; [now right|]. left. split; [exact S|].
+  unfold BufferedOrigin.lent,buffered,ImageOrigin.lent,BufferedOrigin.fixed_buffer in *.
   destruct (PacketRoot.adapter o) eqn:A.
   - unfold PacketRoot.lent,PacketRoot.stack_end. rewrite A. reflexivity.
   - destruct (BufferEntry.buffer o); [discriminate|reflexivity].
 Qed.
-Lemma bounds w md o how : let s := call_machine o in FixedActivation.fixed_ready w md o how ->
+Lemma bounds w md o how : let s := call_machine o in BufferedOrigin.fixed_ready w md o how ->
   stack s + 8 <= size_modulus S64 /\ inline_space o /\ 0 <= limit s - stack_slack /\
   (tls s + 24 <= limit s - stack_slack \/ stack s + 8 <= tls s) /\
   forall x, limit s - stack_slack <= x < stack s + 8 \/ tls s <= x < tls s + 24 ->

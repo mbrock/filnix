@@ -9,23 +9,24 @@ From Backend Require Import Asm Layout Amd64Machine Amd64Flow Amd64File Gimso Se
 From Backend Require Joint PacketManifest DirectManifest Ownership NextChoice LibraryOffer PacketRoot BufferedOrigin
   JointValues DirectEntry DirectInventory ViewTransport ImageOrigin OriginAdmission Amd64ByteOpenLookup PacketTransfer
   StackWindow SelectCrossProtect DirectGrants.
-From Backend Require PacketStatic.
+From Backend Require FixedActivation PacketStatic.
 Local Open Scope Z_scope.
 
 (** The two descriptions of the caller lend the same bytes. *)
 Lemma ordinary w md rt code (a : addresses rt code) table c site b xs m p u F thread d :
+  BufferedOrigin.fixed_buffer c = false ->
   BufferedOrigin.generic_ask w md a table c BufferedOrigin.ordinary site b xs m p u F thread d ->
   ImageOrigin.generic_ask w md a table c site b xs m p u F thread d.
 Proof.
-  intro Ask. assert (Same : BufferedOrigin.lent c = ImageOrigin.lent c).
+  intros Plain Ask. assert (Same : BufferedOrigin.lent c = ImageOrigin.lent c).
   { unfold BufferedOrigin.lent,BufferedOrigin.buffered,ImageOrigin.lent.
     destruct (PacketRoot.adapter c) eqn:E.
     - cbn [orb]. unfold SelectRep.lent,PacketRoot.lent,PacketRoot.stack_end. rewrite E. reflexivity.
     - pose proof Ask as (_ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & [(_ & Ready & _) _] & _).
-      cbn [BufferedOrigin.source] in Ready. rewrite E in Ready.
+      cbn [BufferedOrigin.source] in Ready. rewrite Plain,E in Ready.
       rewrite (ready_agreement _ _ _ Ready),E. reflexivity. }
   unfold BufferedOrigin.generic_ask,BufferedOrigin.generic,BufferedOrigin.provenance in Ask.
-  rewrite Same in Ask. exact Ask.
+  unfold BufferedOrigin.source in Ask. rewrite Plain,Same in Ask. exact Ask.
 Qed.
 
 Section Image.
@@ -56,17 +57,17 @@ Hypothesis Check : forallb (fun i => DirectEntry.check V first i (program (files
 Lemma receive i j D c site b xs m p u F thread d q r :
   let A := files i in let B := files j in let w := active_world V i D in let t := active_world V j d in
   let child := invoke b xs m u (address_of (addr A) (S p)) in
-  honest w (rt A) -> DirectInventory.anchor w first c -> DirectGrants.frame first (call_machine c) ->
+  BufferedOrigin.fixed_buffer c = false -> honest w (rt A) -> DirectInventory.anchor w first c -> DirectGrants.frame first (call_machine c) ->
   PacketRoot.stack_space w c ->
   BufferedOrigin.generic_ask w (program A) (addr A) (table A) c BufferedOrigin.ordinary site b xs m p u F thread d ->
   getter_route files locate i j r (site_name site) -> defines_packet B site -> generic_route L A B site b q ->
   entry_account files V L first j child BufferedOrigin.ordinary ->
-  BufferedOrigin.source t (program B) child BufferedOrigin.ordinary /\ DirectInventory.anchor t first child /\
-  DirectGrants.frame first (call_machine child) /\ PacketRoot.stack_space t child /\
-  StackWindow.within first (BufferedOrigin.lender child) /\ FunctionImage.adapter_link t B (call_function child).
+  FixedActivation.entry t B child BufferedOrigin.ordinary /\ DirectInventory.anchor t first child /\
+  DirectGrants.frame first (call_machine child) /\ PacketRoot.stack_space t (BufferedOrigin.lender child) /\
+  StackWindow.within (BufferedOrigin.lender first) (BufferedOrigin.lender child) /\ FunctionImage.adapter_link t B (call_function child).
 Proof.
-  intros A B w t child Honest [Limit Keep] Frame Space Ask Get Def Route [[Room Globals] _].
-  pose proof (ordinary _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ Ask) as Send.
+  intros A B w t child Plain Honest [Limit Keep] Frame Space Ask Get Def Route [[Room Globals] _].
+  pose proof (ordinary _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ Plain Ask) as Send.
   pose proof Send as (_ & Miss & Member & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & [(_ & Ready & Base & _ & Less & _) _] & Enter & _).
   destruct (PacketStatic.recover raw locate units relocate V providers library provide mark Pass Scan Built Load
     i j r site b q Miss Member Get Route) as (sig & _ & _ & Shape & _ & Adapter).
@@ -97,13 +98,15 @@ Proof.
       + split; [exact (Adapter d)|]. split; [exact (requirements files V j d child (Laws j) InG Room)|].
         split; [exact (DirectInventory.fast t (program B) first Test)|exact (DirectInventory.imports t (program B) first Test)]. }
   split.
-  - cbn [BufferedOrigin.source]. rewrite Ad. exact (OriginAdmission.ready V D i j A B c site b xs m p u F thread d L q
+  - unfold FixedActivation.entry,BufferedOrigin.source,BufferedOrigin.fixed_buffer. rewrite Ad,Bool.andb_false_r.
+    split; [|discriminate]. exact (OriginAdmission.ready V D i j A B c site b xs m p u F thread d L q
       Honest Static (Built j) Def Route N (proj1 (NextChoice.prefix_sound _ _ Pre)) Cap Send).
   - split.
     + split; [now rewrite Lim|]. intros a H. specialize (Keep a (Transfer a H)). specialize (Meta a (Transfer a H)).
       destruct Keep,Meta. split; congruence.
     + split; [exact (DirectGrants.down _ _ _ Frame Lim TLS Low Less Align)|]. split.
-      * intros v m0 Rep K ro arr Heap x Range. apply (Space v m0 Rep K ro arr Heap x).
+      * apply (proj2 (StackWindow.physical_space t child ltac:(unfold BufferedOrigin.fixed_buffer; now rewrite Ad,Bool.andb_false_r))).
+        intros v m0 Rep K ro arr Heap x Range. apply (Space v m0 Rep K ro arr Heap x).
         unfold PacketRoot.stack_end in *. rewrite Ad in Range. destruct (PacketRoot.adapter c); lia.
       * split; [|exact (Adapter d)]. unfold BufferedOrigin.lender,BufferedOrigin.buffered. rewrite Ad.
         intros v _ x Range. change (stack (call_machine child)+8 <= x < stack (call_machine child)+8+8*0) in Range. lia.

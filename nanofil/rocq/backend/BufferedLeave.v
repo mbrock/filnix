@@ -13,7 +13,7 @@ From Backend Require Import SelectInv SelectWindows LocatedTyped LocatedBindings
 Import ListNotations.
 Local Open Scope Z_scope.
 Local Open Scope list_scope.
-From Backend Require BufferedReturn BufferedPop BufferedLinks BufferedBase BufferedSegment FixedActivation FixedSender.
+From Backend Require BufferedReturn BufferedPop BufferedLinks BufferedBase BufferedSegment BufferedOrigin FixedSender.
 From Nanofil Require Import Machine.
 From Backend Require Import SelectReleaseLocals.
 
@@ -23,7 +23,7 @@ Lemma leave_from E w md {rt code} (a : addresses rt code) (mode : routing a) ge 
   let s := call_machine c in let t := call_machine inner in let f := call_function c in let lo := layout_of md in
   let l := at_inst f st locals [] b [] j m fuel in let r := fn_ret f in
   let result := BufferedBase.result E w ge in
-  BufferedBase.ready w md c -> FixedActivation.fixed_buffer c = true -> returns_outside a c -> SelectInv.program_ok md ge -> open_reached E md ge c l ->
+  BufferedBase.ready w md c -> BufferedOrigin.fixed_buffer c = true -> returns_outside a c -> SelectInv.program_ok md ge -> open_reached E md ge c l ->
   objects_fit (m_regions m) -> Ledger.account w (call_memory c) m ->
   BufferedPop.at_tail a cut c inner resume -> BufferedBase.root c inner ->
   (forall n b, In (n,Some b) locals -> ~ K b) ->

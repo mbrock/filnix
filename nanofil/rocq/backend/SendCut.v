@@ -47,11 +47,11 @@ Theorem live locate units relocate library provide marks root first D c how l si
   ((forall f, In (IFunc f) md -> local_objects f = []) -> LiveReturn.waiting l = []) /\
   LiveReturn.suspended raw V providers i D c l site xs.
 Proof.
-  intros (Good & _ & Envs & Targets & _ & _ & _ & _ & _ & _ & _ & _ & _ & Free)
+  intros (Good & _ & Envs & Targets & _ & _ & _ & _ & _ & _ & _ & _ & _ & Free & _)
     (_ & Account & Src & _) ((initial & (fr & st & fuel & _ & F & Load & ->) & Path) & Call & Args & Bank & Rows) Target.
   destruct (Good i) as (Valid & (Plain & Reads) & _ & Env).
   destruct (environment_base _ _ _ Env) as [Module Canon].
-  destruct (LiveCut.inputs _ _ _ _ Valid Src) as (M & Bytes & Empty & Typed).
+  destruct (LiveCut.inputs _ _ _ _ Valid (proj1 Src)) as (M & Bytes & Empty & Typed).
   assert (Frame : packet_frame (call_function c) (LiveCut.args_of how c) = Some fr) by (destruct how; exact F).
   destruct (PacketRun.packet_run _ _ Valid Plain Reads _ _ _ _ _ _ _ Module M Frame Load _ Path)
     as (d & Run & Inv & _).

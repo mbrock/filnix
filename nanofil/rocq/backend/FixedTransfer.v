@@ -19,7 +19,7 @@ Definition transfer := forall w md os rt (a : addresses rt (output_lines os)) ge
   let pop := stack_bytes (SelectHomes.stack_words f) in
   built A -> force_pieces (module_code_allocated md) = Some os -> unique_labels (output_lines os) = true ->
   all_in_family family md = true -> honest w rt ->
-  FixedActivation.target w A c -> FixedActivation.fixed_ready w md c how ->
+  FixedActivation.target w A c -> BufferedOrigin.fixed_ready w md c how ->
   exists site xs words K ro tag need ws res q,
     BufferEntry.cells w (with_arguments c xs) K ro site (call_arguments c) words /\
     (match how with ordinary => True | packet ys raw => ys = call_arguments c /\ raw = xs end) /\
@@ -33,7 +33,7 @@ Definition transfer := forall w md os rt (a : addresses rt (output_lines os)) ge
       let b := mkFunctionCall (impl_symbol tag (name_text (fn_name f))) f (call_arguments c) (call_memory c) u in
       SelectRuntime.ready w md b /\ FixedAnchor.anchor w md os a how c b u.
 
-Lemma thread_top w md c how u : FixedActivation.fixed_ready w md c how ->
+Lemma thread_top w md c how u : BufferedOrigin.fixed_ready w md c how ->
   tls u = tls (call_machine c) -> tls u + 24 <= size_modulus S64.
 Proof.
   intros Ready ->. destruct (FixedSender.bounds _ _ _ _ Ready) as (_ & (Top & _) & _). lia.

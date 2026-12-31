@@ -15,7 +15,7 @@ Section Entry.
 Context (w : world) (md : Syntax.module) (os : list (list (list line)))
   {rt : linkage} (a : addresses rt (output_lines os)) (how : BufferedOrigin.binding).
 Definition tail c b := let f := call_function c in let s := call_machine c in let t := call_machine b in
-  FixedActivation.fixed_ready w md c how /\
+  BufferedOrigin.fixed_ready w md c how /\
   (exists tag need ws res pc,
     Abi.public_object f = Some (FastAndGeneric tag need ws res) /\
     b = mkFunctionCall (impl_symbol tag (name_text (fn_name f))) f (call_arguments c) (call_memory c) t /\

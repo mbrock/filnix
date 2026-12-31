@@ -1,7 +1,6 @@
-(** We derive the joint image safety statement from two rows that we
-    have not yet proved. The first covers the instruction families in
-    a variadic function body. The second covers calls from that body
-    to compiled [[getter|getters]]. *)
+(** Ordinary instructions and compiled getters complete the proof for
+    variadic bodies. We use the same instruction families whether the
+    first call enters the fast function or its public adapter. *)
 From Stdlib Require Import List String Bool ZArith.
 From Stdlib Require Fin.
 From Nanofil Require Import Term Syntax Semantics ExternalMachine.
@@ -26,9 +25,9 @@ Definition rows := forall count (raw : Fin.t count -> file) locate units relocat
   AdapterSplit.row raw V providers i D c os a m (fun x => DirectGetter.accepts (provide i) os md x = true /\
     DirectGetter.supply files locate relocate V i D (BufferedOrigin.lender c) (provide i)).
 
-Theorem closes : rows -> Joint.supplied_image.
+Theorem families : rows -> JointAssembly.all_families.
 Proof.
-  intro Open. apply JointAssembly.assemble.
+  intro Open.
   intros count raw locate units relocate V providers library provide marks start first Linked Services
     G Direct Pop Named Offer Redirect Free Helpers Thunk Generic.
   pose proof G as (Good & _ & _ & _ & _ & _ & _ & Pass & _).
@@ -56,3 +55,6 @@ Proof.
   exact (AdapterNamed.row raw locate units relocate V providers i D c library provide marks start first Linked Services
     G Packet Pop Offer Generic Redirect Direct Thunk Entry Test os a m Built Eq Policy).
 Qed.
+
+Theorem closes : rows -> Joint.supplied_image.
+Proof. intro Open. exact (JointAssembly.assemble (families Open)). Qed.

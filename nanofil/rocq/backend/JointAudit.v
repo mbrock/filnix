@@ -20,6 +20,9 @@ Lemma frame w md c how : validated md -> BufferedOrigin.source w md c how ->
 Proof.
   intros V S. destruct how as [|ys xs].
   2: { destruct S as (M & _ & _ & _ & _ & site & words & K & ro & fr & _ & F). split; [exact M|now exists fr]. }
+  cbn [BufferedOrigin.source] in S. destruct (BufferedOrigin.fixed_buffer c).
+  { destruct S as (_ & site & xs & (M & Fixed & _ & _ & _ & _ & _ & _ & _ & words & K & ro & fr & _ & F & _) & _).
+    split; [exact M|]. exists fr. cbn [BufferedOrigin.entry_frame]. unfold packet_frame,call_frame in *. now rewrite Fixed in F |- *. }
   assert (A : In (IFunc (call_function c)) md /\ LocatedTyped.canonical_args (call_function c) (call_arguments c)).
   { cbn [BufferedOrigin.source] in S. destruct (PacketRoot.adapter c).
     - destruct (PacketRoot.Generic.initial_call _ _ _ S) as (M & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ &
@@ -95,7 +98,7 @@ Proof.
   intros Good rest i caller D c how p u [(-> & _ & (_ & _ & Source & _) & Finish & Current)|
     (_ & state & Now & Visit)] Full.
   2: exact (proj1 (Visit p u Now) Full).
-  destruct (frame _ _ _ _ (proj1 (Good i)) Source) as [Member Frame].
+  destruct (frame _ _ _ _ (proj1 (Good i)) (proj1 Source)) as [Member Frame].
   pose (policy := JointInvariant.policy raw locate units relocate V providers start first i D).
   pose (result := fun _ : BufferedOrigin.binding => PacketDriver.result raw V providers i D c).
   pose (init := JointInvariant.initial raw V providers i c).

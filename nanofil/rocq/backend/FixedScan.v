@@ -12,7 +12,7 @@ From Backend Require Import SelectCrossMap Amd64Step Amd64Layout Amd64Lowering.
 From Backend Require SelectAuxKeep SelectRoots PacketRoot ImageOrigin OriginScan BufferedOrigin.
 From Backend Require FixedSender FixedActivation.
 Local Open Scope Z_scope.
-Lemma stack_word w md c how v p : FixedActivation.fixed_ready w md c how -> FixedSender.backed c v ->
+Lemma stack_word w md c how v p : BufferedOrigin.fixed_ready w md c how -> FixedSender.backed c v ->
   limit (call_machine c) - stack_slack <= p -> p <= stack (call_machine c) -> accessible S64 p v = true.
 Proof.
   intros Ready Map Low High. apply all_mapped_spec. intros i I. change (0 <= i < 8) in I.
@@ -24,7 +24,7 @@ Theorem linked_row w md c how v f pl rc s floor o :
   let base := call_machine c in let sy := Abi.module_symbols md in
   Validate.valid md = Some true -> In (IFunc f) md ->
   Abi.lower_function sy f = Some pl -> allocated_context sy f pl = Some rc ->
-  FixedActivation.fixed_ready w md c how -> FixedSender.backed c v -> loaded w v o (entry_plan f pl) ->
+  BufferedOrigin.fixed_ready w md c how -> FixedSender.backed c v -> loaded w v o (entry_plan f pl) ->
   limit base - stack_slack <= floor <= at_slot s (depth rc) -> stack s <= stack base ->
   (stack base+8 <= tls base \/ tls base+thread_reserve <= floor) ->
   frame_map w v (tls base) floor (frame_link rc s) o /\ covered_row base v (frame_link rc s) o.

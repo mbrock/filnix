@@ -1,7 +1,7 @@
 (** A store changes the memory that the runtime sees. It must
     leave both halves of a published cache and every pending cache
     unchanged, as well as the roots of the suspended callers. *)
-From Backend Require BufferedBase FixedActivation.
+From Backend Require BufferedBase BufferedOrigin.
 
 From Stdlib Require Import List ZArith Bool Lia.
 From Nanofil Require Import Term Syntax Values Memory Semantics.
@@ -74,7 +74,7 @@ Proof.
   intros s m Ready H Mem Live Found Alive Lo Hi Map Store.
   pose proof (retained_heap _ _ _ _ _ _ _ _ H) as Heap.
   pose proof (protected_at _ _ _ _ _ _ _ _ H) as Apart.
-  pose proof (match BufferedBase.cases _ _ _ Ready with or_introl G => payload_stable _ _ _ G | or_intror (ex_intro _ _ fixed) => FixedActivation.scalar _ _ _ (proj1 (proj1 fixed)) end) as Stable.
+  pose proof (match BufferedBase.cases _ _ _ Ready with or_introl G => payload_stable _ _ _ G | or_intror (ex_intro _ _ fixed) => BufferedOrigin.scalar _ _ _ (proj1 (proj1 fixed)) end) as Stable.
   destruct (Stable v t m K ro arrays base obj a z val
     (history_at _ _ _ _ _ _ _ _ H) Heap Live Found Alive Lo Hi Map Store) as [Hist Lock].
   fold s in Lock, Apart.
@@ -112,7 +112,7 @@ Proof.
   intros s m Ready H Mem Source Keep Found Alive Pos NZ RW Pass Range Map Store.
   pose proof (retained_heap _ _ _ _ _ _ _ _ H) as Heap.
   pose proof (protected_at _ _ _ _ _ _ _ _ H) as Apart.
-  pose proof (match BufferedBase.cases _ _ _ Ready with or_introl G => pointer_stable _ _ _ G | or_intror (ex_intro _ _ fixed) => FixedActivation.pointer _ _ _ (proj1 (proj1 fixed)) end) as Stable.
+  pose proof (match BufferedBase.cases _ _ _ Ready with or_introl G => pointer_stable _ _ _ G | or_intror (ex_intro _ _ fixed) => BufferedOrigin.pointer _ _ _ (proj1 (proj1 fixed)) end) as Stable.
   destruct (Stable v t m K ro arrays base obj a (mkPtr addr cap) lw
     (history_at _ _ _ _ _ _ _ _ H) Heap Keep Found Alive Pos NZ RW Pass Source Range Map Store) as [Hist Lock].
   destruct (BufferedBase.limits _ _ _ Ready) as (_ & _ & _ & Origins & _).

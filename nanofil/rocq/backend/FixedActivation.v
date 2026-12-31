@@ -5,12 +5,12 @@ From Nanofil Require Import Term Syntax Values Memory Semantics ExternalMachine.
 From Backend Require Import Asm Plan Layout Amd64Word Amd64Memory Amd64Machine Amd64Flow Amd64Procedure
   Amd64ProcedureLoop Amd64File Amd64AuditInterface Amd64AuditCompiler SelectRep SelectRuntime SelectTerms
   SelectCrossEdge SelectImport SelectRetained FunctionImage BufferedOrigin Amd64Step Amd64StaticUsesLines SelectFootprint SelectHeap.
-From Backend Require BufferEntry BufferBody SelectContext SelectHomes SelectReturn ImageExtended SelectFramed
+From Backend Require BufferEntry BufferBody SelectContext SelectHomes SelectReturn SelectFramed
   SelectIndirectLink InitialCaps Gimso LinkedIR.
 From Backend Require Import Amd64Published.
 Import ListNotations.
 Local Open Scope Z_scope.
-From Backend Require PacketRoot BufferedEvent LiveCut SelectVariadicDepth.
+From Backend Require PacketRoot BufferedEvent SelectVariadicDepth.
 Definition headers w (B:file) f b q :=
   (forall u m, represents_memory w u m -> accessible S64 (b+8) u = true /\
     word_at u (b+8) = address_of (addr B) q) /\
@@ -40,63 +40,13 @@ Definition target w (A:file) c := let f := call_function c in let s := call_mach
     exists rc, allocated_context (Abi.module_symbols (program A)) f pl = Some rc /\
       16 + stack_bytes (SelectHomes.stack_words f) + Z.max 0 (SelectRep.depth rc) <= stack_slack.
 
-Definition packet_entry w md c site xs := let f := call_function c in
-  let s := call_machine c in let m := call_memory c in let ys := call_arguments c in
-  In (IFunc f) md /\ variadic_func f = false /\ BufferEntry.label f = Some (call_label c) /\
-  BufferBody.body w md c /\ SelectRetained.preservation w md c /\
-  SelectContext.static_link w md s (limit s) /\
-  stack s mod 16 = 8 /\ stack s + 8 <= size_modulus S64 /\
-  (exists thread, stack s <= stack thread /\ SelectRuntime.confined thread (lender c) (registered_frame w)) /\
-  exists words K ro fr,
-    BufferEntry.cells w (with_arguments c xs) K ro site ys words /\ packet_frame f (ys,xs) = Some fr /\
-    backing (limit s - stack_slack) (Amd64AuditWorld.World s m ro (fun _ => CNone)) /\
-    private_heap s K m ro (arrays_of s) s /\
-    (forall x, reserved s x -> forall b obj, K b -> object_region b (m_regions m) = Some obj ->
-      (x < Values.addr b - 16 \/ Z.max (Values.addr b) (r_end obj) <= x) /\ ~ in_array (arrays_of s) b obj x) /\
-    caller_roots w K s m /\ cache_state w K m ro s /\ shadow_rules w s K m (arrays_of s) s /\
-    protected_apart w s K m (arrays_of s) s /\ BufferBody.registration (registered_frame w) w c K ro.
-
-Record laws (w:world) (md:Syntax.module) (c:function_call) : Prop := {
-  fast_names : forall n g sig, local_fast md n g sig -> exists entry, fast_object w n = Some (sig,entry);
-  imports : forall n, outside_name md n -> imported w n = true /\ exists b, function_lower w n = Some b;
-  imported_values : forall n, Gimso.value_only_import md n ->
-    (exists g flag obj, imported_data w n = Some (g,flag) /\
-      object_region (global_id (payload_base g)) (m_regions (call_memory c)) = Some obj /\
-      r_kind obj = GlobalData /\ r_life obj = Live) \/
-    (imported w n = true /\ exists b, function_lower w n = Some b);
-  scalar : forall v t m (K : oid -> Prop) ro arrays b obj a z value,
-    represents_memory w v m -> heap_on K m ro arrays v -> K b -> object_region b (m_regions m) = Some obj ->
-    r_life obj = Live -> Values.addr b <= a -> a + Z.of_nat (size_bytes z) <= r_end obj -> mapped t = mapped v ->
-    (forall x, bytes t x = write_at z (bytes v) a value x) ->
-    represents_memory w t (store_bytes m a (Z.of_nat (size_bytes z)) value) /\
-    lock_state w (bytes t) (tls (call_machine c)) = lock_state w (bytes v) (tls (call_machine c));
-  pointer : forall v t m (K : oid -> Prop) ro arrays b obj a p lw,
-    represents_memory w v m -> heap_on K m ro arrays v -> K b -> object_region b (m_regions m) = Some obj ->
-    r_life obj = Live -> pointer_position (Values.addr b) obj a -> arrays b <> 0 -> ro b = false ->
-    access_res m a (Obj b) 8 Write 8 = Some ok -> home_lower w K m ro v lw (ptr_cap p) ->
-    0 <= ptr_addr p < 2^64 -> mapped t = mapped v ->
-    (forall x, bytes t x = write_at S64 (write_at S64 (bytes v) (arrays b + (a-Values.addr b)) lw) a (ptr_addr p) x) ->
-    represents_memory w t (store_aux (store_bytes m a 8 (ptr_addr p)) a (ptr_cap p)) /\
-    lock_state w (bytes t) (tls (call_machine c)) = lock_state w (bytes v) (tls (call_machine c))
-}.
-Definition fixed_buffer c := andb (BufferEntry.buffer c) (negb (PacketRoot.adapter c)).
-Definition room md c := let s := call_machine c in let f := call_function c in
-  forall pl rc, Abi.lower_function (Abi.module_symbols md) f = Some pl ->
-    allocated_context (Abi.module_symbols md) f pl = Some rc ->
-    Z.max (limit s - stack_slack) (SelectRep.depth rc) + 24 + stack_bytes (SelectHomes.stack_words f) <= stack s.
-Definition fixed_ready w md c how := (laws w md c /\ room md c) /\ exists site xs,
-  packet_entry w md c site xs /\ match how with
-  | ordinary => True | packet ys raw => ys = call_arguments c /\ raw = xs end.
-Definition source w md c how := match how with
-  | ordinary => if fixed_buffer c then fixed_ready w md c ordinary else BufferedOrigin.source w md c ordinary
-  | packet ys xs => packet_ready w md c ys xs end.
-Definition entry w A c how := source w (program A) c how /\ (fixed_buffer c = true ->
+Definition entry w A c how := BufferedOrigin.source w (program A) c how /\ (fixed_buffer c = true ->
   target w A c /\ match how with ordinary => True | packet _ _ => fixed_ready w (program A) c how end).
 Lemma activation w A c how : entry w A c how -> fixed_buffer c = true ->
   target w A c /\ fixed_ready w (program A) c how.
 Proof.
   intros [Src Target] B. destruct (Target B) as [T P]. split; [exact T|].
-  destruct how; [unfold source in Src; now rewrite B in Src|exact P].
+  destruct how; [unfold BufferedOrigin.source in Src; now rewrite B in Src|exact P].
 Qed.
 Definition admission w A c := if fixed_buffer c then
   target w A c /\ laws w (program A) c /\ limit (call_machine c) <= stack (call_machine c) /\
@@ -126,7 +76,7 @@ Proof.
   assert ((hi+1)/2 < 31) by (apply Z.div_lt_upper_bound; lia). lia.
 Qed.
 Lemma root_room w A c site xs : target w A c -> limit (call_machine c) <= stack (call_machine c) ->
-  packet_entry w (program A) c site xs -> room (program A) c.
+  packet_entry w (program A) c site xs -> BufferedOrigin.room (program A) c.
 Proof.
   intros (_ & q & _ & _ & pl & Plan & rc & Ctx & Size) Limit
     (_ & _ & _ & _ & _ & _ & Align & _ & _ & ws & K & ro & fr & (Check & Enough & _) & _ & (Low & _) & _).
@@ -136,29 +86,25 @@ Proof.
   intros p r P C. rewrite Plan in P. injection P as <-. rewrite Ctx in C. injection C as <-.
   pose proof (Z.div_mod (stack (call_machine c)) 16 ltac:(lia)). unfold stack_slack in *. lia.
 Qed.
-Lemma inner_room md c pl rc u : let f := call_function c in room md c ->
+Lemma inner_room md c pl rc u : let f := call_function c in BufferedOrigin.room md c ->
   Abi.lower_function (Abi.module_symbols md) f = Some pl -> allocated_context (Abi.module_symbols md) f pl = Some rc ->
   stack u + 16 + stack_bytes (SelectHomes.stack_words f) = stack (call_machine c) -> limit u = limit (call_machine c) ->
   limit u - stack_slack + 8 <= stack u /\ SelectRep.depth rc + 8 + 16 <= stack u + 16.
 Proof. intros f R P C SP L. specialize (R _ _ P C). unfold f in *. lia. Qed.
+(** Both entry conventions reserve the local objects before the body runs. *)
+Lemma locals w A c : admission w A c -> local_requirements w (program A) c.
+Proof.
+  unfold admission. destruct (fixed_buffer c); [|apply initial_locals].
+  intros (_ & _ & _ & site & xs & (_ & _ & _ & Body & _) & _). exact (BufferBody.local _ _ _ Body).
+Qed.
 Lemma initial w A c : admission w A c -> entry w A c ordinary.
 Proof.
-  unfold admission,entry,source. destruct (fixed_buffer c) eqn:B.
+  unfold admission,entry,BufferedOrigin.source. destruct (fixed_buffer c) eqn:B.
   - intros (Target & Laws & Limit & site & xs & Packet & _). split; [|auto].
     split; [exact (conj Laws (root_room _ _ _ _ _ Target Limit Packet))|]. exists site,xs. auto.
   - intro Ready. split; [|discriminate]. pose proof (BufferedEvent.fixed _ _ _ Ready) as No.
     unfold buffered in No. apply Bool.orb_false_iff in No as [No _]. cbn [BufferedOrigin.source]. now rewrite No.
 Qed.
-Lemma source_ok w md c site xs : packet_entry w md c site xs ->
-  BufferedOrigin.source w md c (packet (call_arguments c) xs).
-Proof.
-  intros (Member & Fixed & Label & Body & Stable & _ & _ & _ & _ &
-    words & K & ro & fr & Cells & Frame & _).
-  unfold BufferedOrigin.source,packet_ready. rewrite Fixed.
-  exact (conj Member (conj Label (conj eq_refl (conj Body (conj Stable
-    (ex_intro _ site (ex_intro _ words (ex_intro _ K (ex_intro _ ro (ex_intro _ fr (conj Cells Frame))))))))))).
-Qed.
-
 Lemma erase w md c how : fixed_ready w md c how -> exists xs,
   BufferedOrigin.source w md c (packet (call_arguments c) xs) /\
   entry_frame how (call_function c) (call_arguments c) = call_frame (call_function c) (call_arguments c) /\

@@ -44,7 +44,7 @@ Definition Direct := forall j q p u site b xs m F thread d name v,
   overrides files units i name j q -> direct_route L A (files j) site b q ->
   (direct_ask w A c site b xs m p u F thread d name \/
     (BufferedOrigin.buffered c = true /\ BufferedOrigin.direct_ask w A c how site b xs m p u F thread d name)) ->
-  returned j d child v -> StackWindow.full first v ->
+  returned j d child v -> StackWindow.full (BufferedOrigin.lender first) v ->
   SelectCrossProtect.slots_at (BufferedOrigin.lender c) v /\ exists o t,
     SelectFramedSafety.delivered_open_with E F (rebind w d) (env (files j)) child k v o t /\ paid site xs m o t.
 Definition Packet := forall j q p u site b xs m F thread d r v,
@@ -54,7 +54,7 @@ Definition Packet := forall j q p u site b xs m F thread d r v,
   getter_route files locate i j r (site_name site) -> defines_packet (files j) site -> generic_route L A (files j) site b q ->
   (SelectLibrary.generic_ask w (program A) (addr A) (table A) c site b xs m p u F thread d \/
     (BufferedOrigin.buffered c = true /\ BufferedOrigin.generic_ask w (program A) (addr A) (table A) c how site b xs m p u F thread d)) ->
-  returned j d child v -> StackWindow.full first v ->
+  returned j d child v -> StackWindow.full (BufferedOrigin.lender first) v ->
   SelectCrossProtect.slots_at (BufferedOrigin.lender c) v /\ exists o t,
     PacketRoot.packet_delivery E (fun K => SelectFramedSafety.returned_slots (rebind w d) F child v K t)
       F (rebind w d) (env (files j)) child k v o t /\ paid site xs m o t.
@@ -65,7 +65,7 @@ Definition Offer := forall j q p x u n receive,
   requested j n x u receive -> JointInvariant.offer raw locate units relocate V providers start first i D j q how c p x u receive.
 Definition Visit := forall log rest j q p x u n receive v,
   built A -> built (files j) -> entry i D c how -> ImagePolicy.prefix files locate relocate i c p u ->
-  Push.crossing files locate relocate start first log i p u j q v ->
+  Push.crossing files locate relocate start first (BufferedOrigin.lender first) log i p u j q v ->
   nth_error (code A) p = Some x -> foreign files locate relocate i x u = Some (j,q) -> pushable files i p u ->
   GetterCut.physical raw locate relocate V providers i D j q how c p x u ->
   getter_route files locate i j q n -> helper_form x = ins0 "call" [plt (getter_symbol (name_text n))] ->

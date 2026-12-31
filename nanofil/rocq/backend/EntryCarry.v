@@ -3,6 +3,7 @@
     objects and space for locals that we had at entry. *)
 From Stdlib Require Import List.
 From Stdlib Require Fin.
+From Backend Require FixedActivation.
 From Backend Require Import SelectRuntime SelectTerms SelectRep SelectCrossEdge FunctionImage ImageViews ImageExtended.
 From Backend Require DirectInventory BufferedOrigin.
 Section Image.
@@ -34,14 +35,14 @@ Proof. exact (carried_by locate units relocate L start first log rest j i D c ho
 (** An ordinary root already supplies the space for its own file.
     Projecting just these facts does not require a larger root reserve. *)
 Lemma facts locate units relocate L start first log rest j i D c how :
-  ready (at_file V start) (program (files start)) first -> globals files V (call_memory first) ->
+  FixedActivation.admission (at_file V start) (files start) first -> globals files V (call_memory first) ->
   explains_extended files locate units relocate V L start first log rest j i D c how ->
   entry_facts files V i c.
 Proof.
   intros Ready Init Why. refine (proj1 (carried_by locate units relocate L start first log rest j i D c how
     (fun k x _ => entry_facts files V k x) (fun _ _ _ H => proj1 H) _ Why)).
   split; [|exact Init]. apply room_of_requirements with (D:=registered_frame (at_file V start)).
-  exact (initial_locals _ _ _ Ready).
+  exact (FixedActivation.locals _ _ _ Ready).
 Qed.
 
 Lemma pending i D c : globals files V (call_memory c) ->

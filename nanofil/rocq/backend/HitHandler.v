@@ -45,7 +45,7 @@ Hypothesis Dynamic : forall j D c, called j D c ->
 Hypothesis Select : forall i D c p, scope i = true -> admitted (W i D) i c -> called i D c ->
   ready (W i D) (program (files i)) c -> PacketRoot.stack_space (W i D) c ->
   label_pc (code (files i)) (call_label c) = Some p -> cur i D c p (call_machine c).
-Let crossing := Push.crossing files locate relocate start first.
+Let crossing := Push.crossing files locate relocate start first first.
 (** The instruction fixes the destination. For each explanation of its
     arguments, we prove that the child can start and that its return
     supplies the receipt that this particular explanation requires. *)
@@ -111,7 +111,7 @@ Qed.
 Theorem choose log i p u j q v : crossing log i p u j q v ->
  nth_error (code (files i)) p = Some fast_line ->
  Spine.covers files locate units relocate V L start first state log i p u ->
- Spine.suspend files locate units relocate V L start first state (DirectCursor.actual files V L) log i p u j q.
+ Spine.suspend files locate units relocate V L start first first state (DirectCursor.actual files V L) log i p u j q.
 Proof.
  intros (_ & _ & _ & op & suf & args & h & At & Step) Line Cover rest caller D c how Parent.
  destruct (Cover _ _ _ _ _ Parent) as [(-> & Global & -> & Scope & Start & Anchor & Space & Bound & Within & Called & Ready & End & Cursor)|

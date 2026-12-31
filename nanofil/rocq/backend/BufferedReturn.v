@@ -11,13 +11,13 @@ From Backend Require SelectInv SelectFileExit PacketRoot Ledger.
 Import ListNotations.
 Local Open Scope Z_scope.
 
-From Backend Require BufferedPop BufferedFinish BufferedDelivery BufferedResult BufferedTail BufferedBase FixedActivation FixedSender.
+From Backend Require BufferedPop BufferedFinish BufferedDelivery BufferedResult BufferedTail BufferedBase BufferedOrigin FixedSender.
 From Nanofil Require Import Machine.
 From Backend Require Import SelectReleaseLocals.
 Theorem resume E w md {rt code} (a : addresses rt code) (mode : routing a) ge cut rep c l pc v inner o K ro arr :
   let s := call_machine c in let b := call_machine inner in let m := lc_mem l in let r := fn_ret (call_function c) in
   let drop := BufferedPop.drop c in
-  BufferedBase.ready w md c -> FixedActivation.fixed_buffer c = true -> returns_outside a c -> SelectInv.program_ok md ge -> open_reached E md ge c l ->
+  BufferedBase.ready w md c -> BufferedOrigin.fixed_buffer c = true -> returns_outside a c -> SelectInv.program_ok md ge -> open_reached E md ge c l ->
   lc_callers l = [] -> (forall n b, In (n,Some b) (lf_locals (lc_frame l)) -> ~ K b) ->
   (forall u, represents_memory w u m -> exists post, invalidate_locals (lf_locals (lc_frame l)) m = Some post /\ represents_memory w u post /\ released_locals K m post) -> lfinal ge (layout_of md) l o ->
   same_exit (Returned (caller_pc s)) o -> objects_fit (m_regions m) -> SelectFileExit.packet r o ->

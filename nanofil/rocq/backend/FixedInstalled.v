@@ -13,7 +13,7 @@ Local Open Scope Z_scope.
 Lemma installed w md c how need h t pc label K ro zs pl rc :
   let s := call_machine c in let f := call_function c in let u := push_address t pc in
   let pop := stack_bytes (SelectHomes.stack_words f) in
-  validated md -> FixedActivation.fixed_ready w md c how ->
+  validated md -> BufferedOrigin.fixed_ready w md c how ->
   Abi.lower_function (Abi.module_symbols md) f = Some pl -> allocated_context (Abi.module_symbols md) f pl = Some rc ->
   receipt (home_lower w K (call_memory c) ro s) (fn_params f) (call_arguments c) zs t ->
   SelectGenericRead.installed (ready_bank c s need h) t pop ->

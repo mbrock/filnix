@@ -40,7 +40,8 @@ From Backend Require ReturnCut SelectReturn ProviderDelivery.
 Variable c : function_call.
 (** A variadic adapter must return its result through the packet. A fixed
     body can use its ordinary return registers. *)
-Definition result := if PacketRoot.adapter c then ProviderDelivery.result E w (env A) else ReturnCut.result L w (env A).
+From Backend Require BufferedOrigin SharedExit.
+Definition result := SharedExit.at_label raw V providers i D c.
 Let run := run_by mode (OutsideStep:=E) BufferEntry.owned result (env A) (layout_of (program A)).
 Lemma leaves p x u accept : SelectRun.request pol c p x u accept ->
   exists j q, foreign files locate relocate i x u = Some (j,q) /\ pushable files i p u.
@@ -96,7 +97,9 @@ Proof.
 Qed.
 Lemma returning x v o t : result c (Returned x) v o t -> x = SelectReturn.caller_pc (call_machine c).
 Proof.
-  unfold result. destruct (PacketRoot.adapter c) eqn:Adapter.
+  unfold result,SharedExit.at_label. destruct (BufferedOrigin.fixed_buffer c).
+  { intros (post & [(fr & fuel & ir & K & ro & arrays & _ & _ & _ & _ & _ & _ & _ & _ & _ & Pc & _) _] & _). exact Pc. }
+  destruct (PacketRoot.adapter c) eqn:Adapter.
   - unfold ProviderDelivery.result,PacketRoot.result. rewrite Adapter.
     intros [[(fr & fuel & ir & K & ro & arrays & _ & _ & _ & _ & _ & _ & _ & _ & Pc & _) _] _]. exact Pc.
   - intros (ls & [Base _] & _). exact (proj1 (proj2 Base)).

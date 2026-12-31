@@ -89,12 +89,12 @@ Lemma normal : gates -> JointFamilies.Free raw locate units relocate V providers
   entry i D c BufferedOrigin.ordinary -> force_pieces (module_code_allocated md) = Some os -> branches ->
   AdapterCases.handles E w md os a ge m c [] (fun x _ => fam_silent x = false).
 Proof.
-  intros (_ & _ & _ & _ & _ & _ & _ & Pass & _ & _ & _ & Supply & _ & FreeOp) Free
+  intros (_ & _ & _ & _ & _ & _ & _ & Pass & _ & _ & _ & Supply & _ & FreeOp & _) Free
     (Called & _ & Source & _ & _ & _ & Frame & _) Built
     (_ & Resume & _ & Plain & Return & Get & Call & Release & Named) x l p u inner Site Cut Prefix Empty Now Path Bank.
   destruct (AdapterCases.position w md os a ge m c inner l p u Now) as [Start|Suffix];
     [|exact (Resume x l p u inner Site Cut Prefix Suffix Now Path Bank)].
-  destruct (Supply i D c _ Called Frame Source) as (Provide & _ & Grants).
+  destruct (Supply i D c _ Called Frame (proj1 Source)) as (Provide & _ & Grants).
   pose proof (Grants x (proj1 Site)) as Grant.
   destruct (JointItems.active raw units V providers locate relocate library provide marks Pass i os Built x (proj1 Site) Empty)
     as [Step|[[Ret Stay]|[Getter|[Local|Other]]]].

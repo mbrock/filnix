@@ -23,6 +23,7 @@ Variable V : @ImageViews.views count.
 Variable L : LinkedIR.links.
 Variable start : id.
 Variable first : function_call.
+Variable stack_owner : function_call.
 Let account := explains_extended files locate units relocate V L start first.
 Let run := reaches files locate relocate start first.
 Let replay := ImageHistory.replay files locate relocate.
@@ -46,13 +47,13 @@ Definition accepts_all log i j q v := forall rest caller D c how, account log re
 Definition suspend log i p u j q := forall rest caller D c how, account log rest i caller D c how ->
   caller = i /\ exists receive who B child bound, let frame := Suspend i (S p) D c receive in
     account (into i p u j q :: log) ((frame,how)::rest) j who B child bound /\
-    forall v, receive v -> actual frame how j who B child bound v -> StackWindow.full first v ->
+    forall v, receive v -> actual frame how j who B child bound v -> StackWindow.full stack_owner v ->
       replay i p u i (S p) v -> invariant rest i i D c how (S p) v.
 
 Local Unset Elimination Schemes.
 Inductive resumable : list (@event count) -> id -> nat -> machine -> Prop :=
 | layer log i p u : seen log i -> covers log i p u ->
-    (forall later j q v, same log later i -> accepts_all log i j q v -> StackWindow.full first v ->
+    (forall later j q v, same log later i -> accepts_all log i j q v -> StackWindow.full stack_owner v ->
        returning i p u j q v -> resumable (back i j q v :: later) j q v) -> resumable log i p u.
 
 Lemma advance log i p u q v : resumable log i p u -> replay i p u i q v -> covers log i q v -> resumable log i q v.
@@ -72,7 +73,7 @@ Proof.
   refine (ImageHistory.enter_with files locate relocate
     (fun l s k w D (x : function_call * binding) => account l s k w D (fst x) (snd x))
     (fun s k w D x => invariant s k w D (fst x) (snd x))
-    (fun s k w D x dst pc t => matched s k w D (fst x) (snd x) dst pc t /\ StackWindow.full first t)
+    (fun s k w D x dst pc t => matched s k w D (fst x) (snd x) dst pc t /\ StackWindow.full stack_owner t)
     resumable log i p u op suf args h j q v _ _ _ At Step _ _ _).
   - intros l k b t (s & w & D & [c way] & Why) Each Back. constructor.
     + now exists s,w,D,c,way.
@@ -111,7 +112,7 @@ Definition observe rest i caller D c how p u := let A := files i in
     rest = [] /\ x = SelectReturn.caller_pc (call_machine first)) /\
   (forall op suf args h j q v, nth_error (code A) p = Some (Ins op suf args) ->
     step files locate relocate i p h (Ins op suf args) u = Some (next j q (Some (back i j q v)),v) ->
-    StackWindow.full first v -> matched rest i caller D c how j q v) /\
+    StackWindow.full stack_owner v -> matched rest i caller D c how j q v) /\
   exists ir, BufferedOrigin.reaches_from how (LinkedIR.E_link L) (env (files caller)) c ir /\
     forall access, amd64_attempts (addr A) p u access ->
       owns BufferEntry.owned (rt A) (code A) c ir u access \/ capability_permits ir access.
@@ -123,15 +124,15 @@ Definition observe rest i caller D c how p u := let A := files i in
     destination of a return. *)
 
 (** Runtime helpers keep the root's stack addresses mapped. *)
-Hypothesis HelpersKeepStack : forall i, StackWindow.keeps first (rt (files i)).
+Hypothesis HelpersKeepStack : forall i, StackWindow.keeps stack_owner (rt (files i)).
 (** The initial machine maps the root's stack before execution starts. *)
-Hypothesis RootStackMapped : StackWindow.full first (call_machine first).
+Hypothesis RootStackMapped : StackWindow.full stack_owner (call_machine first).
 (** The selector shows how execution starts at the first function's label. *)
 Hypothesis Start : forall p, label_pc (code (files start)) (call_label first) = Some p ->
   invariant [] start start (registered_frame (ImageViews.at_file V start)) first BufferedOrigin.ordinary p (call_machine first).
 (** The active instruction must justify its accesses and any return. *)
 Hypothesis Audit : forall rest i caller D c how p u, invariant rest i caller D c how p u ->
-  StackWindow.full first u -> observe rest i caller D c how p u.
+  StackWindow.full stack_owner u -> observe rest i caller D c how p u.
 (** Skipping a label preserves the invariant without changing registers. *)
 Hypothesis Label : forall rest i caller D c how p u n, invariant rest i caller D c how p u ->
   nth_error (code (files i)) p = Some (Label (LSym n)) -> invariant rest i caller D c how (S p) u.
@@ -142,12 +143,12 @@ Hypothesis Inside : forall rest i caller D c how p u op suf args h q v, invarian
 (** A call must say how each caller will resume and how each possible
     callee starts running. *)
 Hypothesis Push : forall log i p u op suf args h j q v, run log i p u -> covers log i p u ->
-  StackWindow.full first u -> StackWindow.full first v ->
+  StackWindow.full stack_owner u -> StackWindow.full stack_owner v ->
   nth_error (code (files i)) p = Some (Ins op suf args) ->
   step files locate relocate i p h (Ins op suf args) u = Some (next j q (Some (into i p u j q)),v) ->
   suspend log i p u j q /\ covers (into i p u j q :: log) j q v.
 
-Lemma prefixes log i p u : run log i p u -> resumable log i p u /\ StackWindow.full first u.
+Lemma prefixes log i p u : run log i p u -> resumable log i p u /\ StackWindow.full stack_owner u.
 Proof.
   intro Run. induction Run as [p At|log i p u n Run IH At|log i p u op suf args h j q change v Run IH At Step].
   - split; [|exact RootStackMapped]. constructor.
@@ -161,7 +162,7 @@ Proof.
     + intros rest caller D c how Why. eapply Label; [exact (Cover _ _ _ _ _ Why)|exact At].
   - destruct IH as [IH Full]. inversion IH as [???? (r & d & e & f & way & Why) Cover Resume]; subst.
     pose proof (proj1 (Audit _ _ _ _ _ _ _ _ (Cover _ _ _ _ _ Why) Full)) as Rec.
-    pose proof (StackWindow.next_full files locate relocate first i p h _ u j q change v (HelpersKeepStack i)
+    pose proof (StackWindow.next_full files locate relocate stack_owner i p h _ u j q change v (HelpersKeepStack i)
       (Rec _ _ _ At) Step Full) as Next. split; [|exact Next].
     destruct (event_of files locate relocate _ _ _ _ _ _ _ _ _ Step) as [[Eq Evt]|[Evt|Evt]]; subst change.
     + subst j. eapply advance; [exact IH| |].
@@ -186,7 +187,7 @@ Proof.
   split; [exact Rec|]. split; [exact Prog|]. split; [exact Seen|]. intros rest caller D c how X.
   destruct (Audit _ _ _ _ _ _ _ _ (Cover _ _ _ _ _ X) Full) as (_ & _ & End & Back & Allow).
   split; [exact End|]. split; [|exact Allow]. intros op suf args h j q v At Step.
-  destruct (Back _ _ _ _ _ _ _ At Step (StackWindow.next_full files locate relocate first i p h _ u j q _ v
+  destruct (Back _ _ _ _ _ _ _ At Step (StackWindow.next_full files locate relocate stack_owner i p h _ u j q _ v
     (HelpersKeepStack i) (Rec _ _ _ At) Step Full)) as (frame & prev & tail & Eq & Owner & Pc & Accept & _).
   exists frame,prev,tail. auto.
 Qed.

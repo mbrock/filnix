@@ -45,9 +45,9 @@ Proof.
 Qed.
 
 Lemma called i D c how : NativeEntry.called_at files locate units relocate V L start first i D c how ->
-  FixedActivation.fixed_buffer c = false.
+  BufferedOrigin.fixed_buffer c = false.
 Proof.
   intros (log & rest & p & _ & _ & Why). pose proof (proj1 (history _ _ _ _ _ _ _ Why)) as Eq.
-  unfold FixedActivation.fixed_buffer, agrees in *. rewrite Eq. now destruct (PacketRoot.adapter c).
+  unfold BufferedOrigin.fixed_buffer, agrees in *. rewrite Eq. now destruct (PacketRoot.adapter c).
 Qed.
 End Agreement.

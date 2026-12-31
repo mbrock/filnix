@@ -21,13 +21,14 @@ Variable V : @ImageViews.views count.
 Variable L : LinkedIR.links.
 Variable start : id.
 Variable first : function_call.
+Variable stack_owner : function_call.
 Variable invariant : list (@suspended count * binding) -> id -> id -> footprint -> function_call -> binding -> nat -> machine -> Prop.
 Variable actual : @suspended count -> binding -> id -> id -> footprint -> function_call -> binding -> machine -> Prop.
 Let account := explains_extended files locate units relocate V L start first.
 Let covered := Spine.covers files locate units relocate V L start first invariant.
 Let run := reaches files locate relocate start first.
 Let W := ImageViews.active_world V.
-Definition crossing log i p u j q v := run log i p u /\ StackWindow.full first u /\ StackWindow.full first v /\
+Definition crossing log i p u j q v := run log i p u /\ StackWindow.full stack_owner u /\ StackWindow.full stack_owner v /\
   exists op suf args h, nth_error (code (files i)) p = Some (Ins op suf args) /\
     step files locate relocate i p h (Ins op suf args) u = Some (next j q (Some (into i p u j q)),v).
 
@@ -81,15 +82,15 @@ End One.
 
 (** The caller picks one child whose result will let it resume. *)
 Hypothesis Choose : forall log i p u j q v, crossing log i p u j q v -> covered log i p u ->
-  Spine.suspend files locate units relocate V L start first invariant actual log i p u j q.
+  Spine.suspend files locate units relocate V L start first stack_owner invariant actual log i p u j q.
 (** Other calls might put the same words in the same registers. Each
     of them must also justify running the code at the destination. *)
 Hypothesis Every : forall log i p u j q v rest D origin how, crossing log i p u j q v ->
   account log rest i i D origin how -> invariant rest i i D origin how p u -> handlers i p u j q v rest D origin how.
 Theorem push log i p u op suf args h j q v : run log i p u -> covered log i p u ->
-  StackWindow.full first u -> StackWindow.full first v -> nth_error (code (files i)) p = Some (Ins op suf args) ->
+  StackWindow.full stack_owner u -> StackWindow.full stack_owner v -> nth_error (code (files i)) p = Some (Ins op suf args) ->
   step files locate relocate i p h (Ins op suf args) u = Some (next j q (Some (into i p u j q)),v) ->
-  Spine.suspend files locate units relocate V L start first invariant actual log i p u j q /\ covered (into i p u j q::log) j q v.
+  Spine.suspend files locate units relocate V L start first stack_owner invariant actual log i p u j q /\ covered (into i p u j q::log) j q v.
 Proof.
   intros Run Cover Full Next At Step.
   assert (Move : crossing log i p u j q v) by (split; [exact Run|]; split; [exact Full|]; split; [exact Next|]; exists op,suf,args,h; now split).

@@ -5,6 +5,7 @@ From Stdlib Require Import List ZArith.
 From Nanofil Require Import Term Syntax Values Memory Runtime Semantics ExternalMachine.
 From Backend Require Import Amd64Procedure Amd64File SelectTerms SelectRep SelectRuntime SelectContext
   SelectFramedSafety SelectImport SelectCrossProtect SelectIndirectLink SelectRetained.
+From Backend Require MissScan.
 From Backend Require LinkedIR LinkedRows History Ledger ExitHistory ThroughPacket PacketRoot BufferedOrigin ColdOrigin.
 Import ListNotations.
 Section Return.
@@ -29,7 +30,7 @@ Theorem through md origin inner F thread D src dst site j v o t m args :
   History.paid w (call_memory inner) t /\ ExitHistory.trace w E m t.
 Proof.
   intros Envs Link Name Found Sig Conv Ready Space Slots Base Loan Context Enter Survive Reg Before Account Given.
-  pose proof (entry_frames _ _ _ (ColdOrigin.source_preservation w md origin Ready)) as Roots.
+  pose proof (entry_frames _ _ _ (MissScan.preserve w md origin _ Ready)) as Roots.
   unfold BufferedOrigin.lender in Space,Slots. unfold BufferedOrigin.lent in Loan.
   destruct (BufferedOrigin.buffered origin).
   - exact (ThroughPacket.through_by L w (PacketTransfer.physical origin) inner F thread D src dst site j v o t m args

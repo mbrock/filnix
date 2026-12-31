@@ -61,6 +61,7 @@ Proof.
       - eapply ImageExtended.override_call; eassumption.
       - eapply ImageExtended.buffered_call; [exact Why| |exact Facts]. eapply BufferedEvent.public; eassumption. }
     destruct (DirectChild.direct raw locate units relocate V providers start first library provide marks Pass Good Place Laws Check Runtime
+      (JointFamilies.fixed_rows _ _ _ _ _ _ _ _ _ _ _ Gates)
       i D c how p u j q site b xs m F thread d name Entry Room Over Route Ask Facts Called) as (Pc & Hit & Child).
     change (SelectReturn.caller_pc (call_machine child) = k) in Pc.
     change (locate k = Some (i,S p)) in Hit.

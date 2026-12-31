@@ -43,7 +43,7 @@ Proof.
   intros Good Free Place Linked Ok Inv Resources Entry Fixed Outside Start Narrow.
   pose proof (LibrarySafety.safe_by raw units V providers locate relocate start first sites
     Good Free Place Linked Ok Inv Resources Entry Fixed Outside Start) as Safe.
-  pose proof (DirectUpgrade.backward files locate units relocate V L start first Safe) as Old.
+  pose proof (DirectUpgrade.backward files locate units relocate V L start first (fun _ i _ _ _ _ _ _ _ => Good i) (ImageExtended.ready_agreement _ _ _ Fixed) Safe) as Old.
   destruct Resources as (Space & Maps & Dynamic).
   refine (NativeDirect.safe files locate units relocate V L start first (fun _ => true) sites _
     (fun i _ => Good i) (DirectManifest.environments raw V providers Good Free) Place Linked Space Maps _

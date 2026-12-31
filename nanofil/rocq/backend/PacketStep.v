@@ -34,25 +34,20 @@ Hypothesis Return : JointFamilies.PReturn raw locate units relocate V providers 
 
 (** The child starts with the return address that the machine pushed.
     The extended history records which caller supplied its arguments. *)
-Lemma push i D c how log p u j q v rest site b xs m F thread d r :
-  let A := files i in let B := files j in let w := active_world V i D in
-  let k := address_of (addr A) (S p) in let child := invoke b xs m u k in
-  let receive := generic_receives L A B w d F child k site xs m in
-  Push.crossing files locate relocate start first log i p u j q v -> why log rest i i D c how -> entry i D c how ->
-  BufferedOrigin.generic_ask w (program A) (addr A) (table A) c how site b xs m p u F thread d ->
-  getter_route files locate i j r (site_name site) -> defines_packet B site -> generic_route L A B site b q ->
-  unique_line files locate i (S p) -> entry_account files V L first j child BufferedOrigin.ordinary ->
-  v = call_machine child /\ SelectReturn.caller_pc (call_machine child) = k /\
-  why (into i p u j q::log) ((Suspend i (S p) D c receive,how)::rest) j j d child BufferedOrigin.ordinary /\
-  entry j d child BufferedOrigin.ordinary.
+Lemma push i D c how : JointFamilies.PacketRow raw locate units relocate V providers start first i D c how.
 Proof.
-  intros A B w k child receive (Run & _ & _ & op & suf & args & h & At & Step) Why
-    (Called & _ & _ & Honest & _ & Anchor & Frame & Space & _) Ask Get Def Route Unique Account.
+  intros log p u j q v rest site b xs m F thread d r A B w k child receive Cross Why Entry Ask Get Def Route Unique Account.
+  destruct (BufferedOrigin.fixed_buffer c) eqn:Plain.
+  { exact (proj2 (proj2 (JointFamilies.fixed_rows _ _ _ _ _ _ _ _ _ _ _ Gates i D c how (proj1 Entry) Plain))
+      log p u j q v rest site b xs m F thread d r Cross Why Entry Ask Get Def Route Unique Account). }
+  destruct Cross as (Run & _ & _ & op & suf & args & h & At & Step).
+  destruct Entry as (Called & _ & _ & Honest & _ & Anchor & Frame & Space & _).
+  apply (proj1 (StackWindow.physical_space w c Plain)) in Space.
   destruct Gates as (Built & _ & _ & _ & Laws & Scan & Check & Pass & _ & Load & Runtime & _).
   pose proof (RawReject.ordinary _ _ _ _ _ _ _ _ _ Pass _ _ _ _ _ _ Called) as Eq. subst how.
   pose proof (proj1 (UniqueCheck.away files locate relocate i _ _ _ _ _ _ _ Step)) as Away.
   assert (Machine : v = call_machine child).
-  { unfold FunctionImage.step in Step. rewrite Away in Step. unfold enter_local in Step.
+  { fold owner files in Step. unfold FunctionImage.step in Step. rewrite Away in Step. unfold enter_local in Step.
     destruct (_ && _)%bool; [now inversion Step|discriminate]. }
   pose proof Ask as (_ & _ & _ & _ & _ & _ & _ & _ & _ & _ & Cont & _ & _ & _ & Enter & _).
   assert (Pc : SelectReturn.caller_pc (call_machine child) = k) by exact (eq_trans (proj1 Enter) Cont).
@@ -71,7 +66,7 @@ Proof.
   { do 2 eexists. exists q. split; [rewrite <- Machine; exact (execute files locate relocate start first log i p u op suf args h j q (Some (into i p u j q)) v Run At Step)|].
     split; [exact (proj2 (proj2 (proj2 (proj2 Route))))|exact Next]. }
   destruct (PacketReady.receive raw locate units relocate V providers library provide mark first Pass Scan Built Load Laws Check
-    i j D c site b xs m p u F thread d q r Honest Anchor Frame Space Ask Get Def Route Account)
+    i j D c site b xs m p u F thread d q r Plain Honest Anchor Frame Space Ask Get Def Route Account)
     as (Source & Anchor2 & Frame2 & Space2 & Window & Link).
   split; [exact Reached|]. split; [exact Account|]. split; [exact Source|]. split.
   - apply (Runtime i D c BufferedOrigin.ordinary p u j q d child Frame Called); [|exact Reached].

@@ -15,7 +15,9 @@ Local Open Scope Z_scope.
 (** Both bindings retain the caller's stack map and metadata. *)
 Lemma preserve w md o how : BufferedOrigin.source w md o how -> preservation w md o.
 Proof.
-  destruct how; [apply ColdOrigin.source_preservation|]. intros (_ & _ & _ & _ & P & _). exact P.
+  destruct how; [|intros (_ & _ & _ & _ & P & _); exact P].
+  cbn [BufferedOrigin.source]. destruct (BufferedOrigin.fixed_buffer o); [|apply ColdOrigin.source_preservation].
+  intros (_ & site & xs & (_ & _ & _ & _ & P & _) & _). exact P.
 Qed.
 
 (** Each row describes either a private frame or an older caller.

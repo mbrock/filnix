@@ -9,24 +9,23 @@ From Backend Require Import Asm Plan Layout Amd64Machine Amd64Flow Amd64Procedur
   SelectCrossEdge FunctionImage ImageViews SelectFileExit.
 From Backend Require BufferedOrigin BufferedEvent ColdOrigin PacketRoot PacketTransfer JointFamilies DirectManifest
   NextChoice HitReturn ViewTransport LinkedIR LinkedExact LinkedRows History ThroughExit.
+From Backend Require MissScan SharedExit.
 Local Open Scope Z_scope.
 
-Lemma lender w md c how F child : BufferedOrigin.provenance w md c how F child -> PacketRoot.stack_space w c ->
+Lemma lender w md c how F child : BufferedOrigin.provenance w md c how F child -> PacketRoot.stack_space w (BufferedOrigin.lender c) ->
   let o := BufferedOrigin.lender c in
   (exists K,caller_roots w K (call_machine o) (call_memory o)) /\ stack_space w o /\
   outer F = call_machine o /\ loan F = lent o /\ surviving (call_machine o) (call_machine child).
 Proof.
   intros (_ & Src & Base & Loan & _ & Survive & _) Space o.
-  assert (P : preservation w md c).
-  { destruct how; [exact (ColdOrigin.source_preservation _ _ _ Src)|now destruct Src as (_ & _ & _ & _ & ? & _)]. }
-  pose proof (entry_frames _ _ _ P) as Roots.
-  unfold o,BufferedOrigin.lender,BufferedOrigin.buffered,BufferedOrigin.lent in *.
-  unfold BufferedOrigin.buffered in Loan. unfold PacketRoot.stack_space,PacketRoot.stack_end in Space.
-  destruct (PacketRoot.adapter c), (BufferEntry.buffer c); cbn [orb] in Loan |- *.
-  all: split; [exact Roots|split; [|exact (conj Base (conj Loan Survive))]].
-  all: try exact Space.
-  intros v m M K ro arr Heap x X. apply (Space v m M K ro arr Heap x).
-  change (limit (call_machine c) - stack_slack <= x < stack (call_machine c) + 8 + 8*0) in X. lia.
+  pose proof (entry_frames _ _ _ (MissScan.preserve _ _ _ _ Src)) as Roots.
+  unfold o,BufferedOrigin.lender,BufferedOrigin.lent in *. destruct (BufferedOrigin.buffered c) eqn:B.
+  - split; [exact Roots|]. split; [|exact (conj Base (conj Loan Survive))].
+    unfold PacketRoot.stack_space,PacketRoot.stack_end in Space.
+    destruct (PacketRoot.adapter (PacketTransfer.physical c)); exact Space.
+  - unfold BufferedOrigin.buffered in B. apply orb_false_iff in B as [Ad _].
+    unfold PacketRoot.stack_space,PacketRoot.stack_end in Space. rewrite Ad in Space.
+    exact (conj Roots (conj Space (conj Base (conj Loan Survive)))).
 Qed.
 
 Section Image.
@@ -70,7 +69,9 @@ Proof.
   { unfold PacketRoot.adapter,child. cbn [call_function call_label invoke]. rewrite Label,Name.
     apply andb_false_iff. right. apply String.eqb_neq,not_eq_sym,BufferedEvent.symbols. exact (BufferedEvent.positive _ _ _ Code). }
   assert (Pc : SelectReturn.caller_pc (call_machine child) = k) by exact (eq_trans (proj1 Enter) Cont).
-  unfold PacketDriver.result in Done. rewrite Plain,Pc in Done.
+  pose proof (ImageExtended.fixed_child b xs m u k _ _ _ _ Code Label) as Agree.
+  unfold ImageExtended.agrees in Agree. fold child in Agree.
+  unfold PacketDriver.result,SharedExit.at_label,BufferedOrigin.fixed_buffer in Done. rewrite Agree,Plain,Pc in Done.
   destruct Done as (ls & [_ Finish] & Book). destruct (Finish k eq_refl) as (t & Given & Fit & Typed & Pop).
   pose proof (ViewTransport.transport V d j i _ _ _ _ _ _ _ Given) as Moved.
   exists o,t. split; [exact (HitReturn.restore_by E w _ child F thread d _ k v o t Roots Room (fun _ => Slots) Base Loan Valid Enter Survive Reg Moved)|].

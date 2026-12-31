@@ -88,7 +88,10 @@ Proof.
     eapply home_change; [exact (Root J ro Demands)|reflexivity|auto|auto|exact Meta]. }
   assert (Origin : BufferedOrigin.fast w md c BufferedOrigin.ordinary F inner).
   { split; [|exact (SelectCrossCaller.sources_from_live w F inner _ _ _ _ _ _ (Move _ Live) Params Packet)].
-    split; [exact V|]. split; [exact (ImageOrigin.initial _ _ _ Facts)|]. split; [reflexivity|].
+    split; [exact V|]. split.
+    { unfold BufferedOrigin.source,BufferedOrigin.fixed_buffer. rewrite Adapter,Bool.andb_false_r.
+      pose proof (ImageOrigin.initial _ _ _ Facts) as R. unfold ImageOrigin.source in R. now rewrite Adapter in R. }
+    split; [reflexivity|].
     split; [exact (SplitProtect.same_loan _ Adapter)|]. exact (conj Strict (conj Past (conj Rows Pages))). }
   destruct (chain_bounds _ _ _ _ _ _ Child) as (High' & Limit & TLS).
   destruct (RootSaved.root _ _ _ _ Setup) as (_ & (_ & _ & _ & _ & Th & Lim & Head & _) & _).
