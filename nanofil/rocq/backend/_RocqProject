@@ -2233,4 +2233,5 @@ JointRoot.v
 JointBuildFacts.v
 JointAdapter.v
 JointStart.v
+JointCallProof.v
 JointAssembly.v

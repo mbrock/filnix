@@ -103,7 +103,6 @@ Definition Remaining := forall log i p u j q v rest D c how,
   exists l, nth_error (code (files i)) p = Some l /\ Shapes.form raw V providers locate relocate i D p u j q l.
 Definition Families :=
   Protected /\ (Gates -> DReturn) /\ (Gates -> PReturn) /\ (Gates -> GetOffer) /\ (Gates -> GetVisit) /\
-  (Gates -> Redirect) /\ (Gates -> Free) /\ (Gates -> Helpers) /\ (Gates -> Exclude) /\
   (Gates -> Thunk) /\ (Gates -> Generic) /\ (Gates -> PReturn -> Pop -> Named) /\
   (Gates -> DReturn -> Pop -> Named -> GetOffer -> Redirect -> Free -> Helpers -> Thunk -> Generic -> Select) /\
   (Gates -> Select -> PReturn -> Entries) /\ (Gates -> Select -> DReturn -> PReturn -> GetVisit -> Remaining) /\
