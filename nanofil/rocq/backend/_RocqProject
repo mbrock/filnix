@@ -2278,6 +2278,10 @@ AdapterStart.v
 AdapterEntry.v
 AdapterCases.v
 AdapterSplit.v
+AdapterExit.v
+AdapterGuard.v
+AdapterLocals.v
+AdapterFrame.v
 AdapterFinish.v
 AdapterPointer.v
 AdapterScalar.v
