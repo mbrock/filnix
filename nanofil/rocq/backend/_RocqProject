@@ -2282,6 +2282,12 @@ RowsAtCut.v
 RuntimePath.v
 FixedFree.v
 NamedRoutes.v
+LocalLine.v
+FixedGetter.v
+JointFixed.v
+Fixed.v
+Join.v
+FixedExternal.v
 OriginStack.v
 OriginFixed.v
 OriginTarget.v

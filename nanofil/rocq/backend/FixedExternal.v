@@ -1,0 +1,87 @@
+(** Every external item in an ordinary function body runs to the next
+    cut under the image contracts. We use the checked route to choose
+    the call rule, then return control to the fixed entry driver. *)
+From Stdlib Require Import List String Bool ZArith Lia Relations.
+From Stdlib Require Fin.
+From Nanofil Require Import Term Maps Syntax Values Memory Semantics Dominance ExternalMachine.
+From Backend Require Import SelectTerms SelectCrossEdge FunctionImage.
+From Backend Require Abi Amd64AuditInterface Amd64AuditWorld SelectPacket SelectImportPacket
+  ImageViews ImageRedirectCall ImageRedirectSetup ImageRoutes ImageBinding.
+From Backend Require Import Asm Plan Layout Emit Regs Fuse Amd64Word Amd64Memory Amd64Machine Amd64AllocatedHome
+  Amd64Step Amd64Flow Amd64Procedure Amd64ProcedureLoop Amd64LoopGuard Amd64Labels Amd64AuditCompiler
+  Amd64Compiled Amd64File Located LocatedAllocation LocatedTyped Gimso SelectRep SelectFile SelectLayout
+  SelectMoves SelectReturn SelectDriver SelectInv SelectWindows SelectRouting SelectInvoke SelectDirect
+  SelectReservation SelectImportLane SelectFamilies SelectImportRun ImageLibrary.
+From Backend Require SelectTyped SelectRuntime SelectScope SelectFileExit SelectCall SelectPollPath SelectLibrarySpan
+  SelectImport SelectOutsideForm SelectStubGetter SelectMixedCaller SelectRoutes SelectSuspended SelectCrossEdge
+  FunctionImage ImagePolicy ImageLibraryLines ImageSelection LinkedIR SelectRun.
+Import ListNotations.
+Local Open Scope string_scope.
+Local Open Scope list_scope.
+Local Open Scope Z_scope.
+From Backend Require Import ImageRedirect OpenLocated SelectTrack.
+From Backend Require SelectCrossProtect LinkedRows InitialCaps Marked FileCuts.
+From Backend Require Lift ReturnCut Dispatch ExitHistory PacketRoot DirectFrame DirectMachine.
+From Backend Require DirectCall DirectPolicy ImageLocalBindings SelectLifetime SelectReserved.
+From Backend Require DirectGetter.
+From Backend Require LibraryOffer LibraryReceipt LibrarySegment LibraryTransmit SelectProjection
+  LibraryBuffer LibraryPacket SelectLibrary.
+From Backend Require JointInvariant JointFamilies JointPolicy NextChoice DirectManifest Joint BufferedOrigin PacketManifest.
+From Backend Require BufferedEvent.
+From Backend Require OutsideCases FastRow.
+From Backend Require FixedFree RuntimePath NamedRoutes Fixed JointFixed.
+Section Image.
+Context {count:nat}.
+Local Abbreviation id := (Fin.t count).
+Variable raw : id -> file.
+Variable locate : Z -> option (id * nat).
+Variable units : id -> nat.
+Variable relocate : id -> string -> option Z.
+Variable V : @ImageViews.views count.
+Variable providers : list (name * id).
+Variable library : id -> LibraryOffer.manifest.
+Variable provide : id -> name -> bool.
+Variable marks : id -> bool.
+Variable start : id.
+Variable first : function_call.
+Let files := NextChoice.image raw (DirectManifest.owner providers) V.
+Let L := NextChoice.links files (DirectManifest.owner providers).
+Let E := LinkedIR.E_link L.
+Variable Linked : image_linked files locate units relocate.
+Variable Services : direct_services files locate V.
+Let mode := JointInvariant.mode raw locate units relocate V providers start first Linked Services.
+Let entry := JointInvariant.entry raw locate units relocate V providers start first.
+Let choose := Joint.choose_route raw units V providers locate relocate library marks.
+Hypothesis Gates : JointFamilies.Gates raw locate units relocate V providers library provide marks start first.
+Hypothesis Free : JointFamilies.Free raw locate units relocate V providers library marks.
+Hypothesis Direct : JointFamilies.DReturn raw locate units relocate V providers start first.
+Hypothesis Packet : JointFamilies.PReturn raw locate units relocate V providers start first.
+Hypothesis Offer : JointFamilies.GetOffer raw locate units relocate V providers start first.
+Hypothesis Pop : JointFamilies.Pop raw V providers.
+Hypothesis Redirect : JointFamilies.Redirect raw locate units relocate V providers library marks.
+Lemma external : Fixed.External raw locate units relocate V providers library marks start first Linked Services.
+Proof.
+  pose proof Gates as (Good & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & Supply & _ & FreeOp).
+  intros i D c os A md ge w Entry Ready Built a m Eq Policy x l pc u Site Cut Prefix State Out.
+  pose proof Entry as (Called & _ & Source & Honest & _ & _ & Frame & _).
+  pose proof (proj2 (proj2 (Supply i D c _ Called Frame Source)) x (proj1 Site)) as Grant.
+  apply (OutsideCases.split_route raw units V providers locate relocate library marks i os x _ Out).
+  - intros Resume Route Ok. destruct (Free i D c _ x Route Grant) as [Away Links].
+    exact (FixedFree.row_by files locate units relocate V L i D c (Good i) Linked Honest Ready os a m Built Eq
+      (f_equal SelectRun.leaves Policy) x l pc u Ok Resume (conj Away (conj (FreeOp i) Links)) Site Cut Prefix State).
+  - intros n sig d args Resume Test Req Cases.
+    pose proof (NamedRoutes.row raw locate units relocate V providers library provide marks start first Linked Services Gates Packet Offer Pop Redirect i D c Entry Ready os a m Built Eq Policy x l pc u Test Resume) as Other.
+    destruct Cases as [[Way [Route [j [Own _]]]]|[[Way [Route [Own Run]]]|[[Way [Route [Own Run]]]|[Way [_ Extra]]]]].
+    + destruct (SelectRuntime.fast_object (ImageViews.shared_world V) n) as [pair|] eqn:Obj.
+      * refine (FastRow.row raw locate units relocate V providers library provide marks start first Linked Services Gates Direct Pop i D c Entry Ready os a m Built Eq Policy x l pc u Test Resume Route _ Site Cut Prefix State).
+        exists n,sig,d,args,j,pair. auto.
+      * refine (Other _ Site Cut Prefix State). exists n,sig,d,args. split; [exact Req|]. left. split; [exact Route|now exists j].
+    + refine (Other _ Site Cut Prefix State). exists n,sig,d,args. split; [exact Req|]. right. left.
+      exact (RuntimePath.local_path raw locate units relocate V providers library marks i D c x n sig d args Ready Req Own Route Grant (or_introl (conj Way Run))).
+    + refine (Other _ Site Cut Prefix State). exists n,sig,d,args. split; [exact Req|]. right. left.
+      exact (RuntimePath.local_path raw locate units relocate V providers library marks i D c x n sig d args Ready Req Own Route Grant (or_intror (conj Way Run))).
+    + refine (Other _ Site Cut Prefix State). exists n,sig,d,args. split; [exact Req|]. right. right. auto.
+Qed.
+Theorem driver : JointFixed.Driver raw locate units relocate V providers start first Linked Services.
+Proof. exact (Fixed.fixed raw locate units relocate V providers library provide marks start first Linked Services Gates Offer external). Qed.
+End Image.
