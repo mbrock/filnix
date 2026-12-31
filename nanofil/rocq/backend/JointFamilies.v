@@ -103,8 +103,7 @@ Definition Remaining := forall log i p u j q v rest D c how,
   exists l, nth_error (code (files i)) p = Some l /\ Shapes.form raw V providers locate relocate i D p u j q l.
 Definition Families :=
   (Gates -> PReturn -> Pop -> Named) /\
-  (Gates -> DReturn -> Pop -> Named -> GetOffer -> Redirect -> Free -> Helpers -> Thunk -> Generic -> Select) /\
-  (Gates -> Select -> DReturn -> PReturn -> GetVisit -> Remaining).
+  (Gates -> DReturn -> Pop -> Named -> GetOffer -> Redirect -> Free -> Helpers -> Thunk -> Generic -> Select).
 Definition Adapter := (forall i, StackWindow.keeps first (rt (files i))) ->
   Joint.LocalRoot raw V providers start first -> ready (at_file V start) (program (files start)) first ->
   globals files V (call_memory first) -> Begin -> Audit -> LabelStep -> Inside -> Choose -> Every ->

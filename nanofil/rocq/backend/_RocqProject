@@ -2256,4 +2256,10 @@ PacketStatic.v
 PacketReady.v
 PacketChild.v
 PacketStep.v
+OriginStack.v
+OriginFixed.v
+OriginTarget.v
+DirectChild.v
+JointVisits.v
+JointRemaining.v
 JointAssembly.v

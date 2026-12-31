@@ -409,7 +409,8 @@ AMD64 = Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Asm Amd64Xmm Amd64Tota
   JointPolicy LiveReturn JointRoot JointBuildFacts JointAdapter JointStart JointCallProof JointAudit \
   MarkCall MarkRoute JointReceipt JointPacketReceipt \
   GetterState GetterMatch GetterVisit JointStaying JointMoves \
-  RawPlan RawReject PacketStatic PacketReady PacketStep JointAssembly
+  RawPlan RawReject PacketStatic PacketReady PacketStep \
+  OriginStack OriginFixed OriginTarget DirectChild JointVisits JointRemaining JointAssembly
 
 REGS = OrderProof RegsProof LivenessRounds LivenessSweep LivenessCells RegsLiveSets \
   RegsLiveTotal RegsGenKill RegsLiveFixed RegsLivePaths RegsColorChoice RegsColorSafe \
