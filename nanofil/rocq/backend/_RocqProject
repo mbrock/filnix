@@ -2925,3 +2925,6 @@ LocalItem.v
 LocalBridge.v
 LocalRows.v
 LocalSafety.v
+LocalReady.v
+LocalSupply.v
+LocalFull.v

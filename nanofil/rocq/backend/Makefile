@@ -540,7 +540,8 @@ AMD64 = Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Asm Amd64Xmm Amd64Tota
   LocalCollect LocalFixedRow LocalFrame LocalLanding LocalLinks LocalOlder \
   LocalPacket LocalPacketEnter LocalPromotion LocalProtect LocalReceipt LocalSave \
   LocalStart LocalLive LocalNamedPath LocalBody LocalTransmit LocalRoute \
-  LocalNamedPrefix LocalRun LocalItem LocalBridge LocalRows LocalSafety
+  LocalNamedPrefix LocalRun LocalItem LocalBridge LocalRows LocalSafety \
+  LocalReady LocalSupply LocalFull
 
 REGS = OrderProof RegsProof LivenessRounds LivenessSweep LivenessCells RegsLiveSets \
   RegsLiveTotal RegsGenKill RegsLiveFixed RegsLivePaths RegsColorChoice RegsColorSafe \
