@@ -17,18 +17,18 @@ Local Open Scope Z_scope.
 Lemma no_hole w u : hole_at w implementation u = None.
 Proof. vm_compute. reflexivity. Qed.
 
-(** An indirect call records the frame chain after pushing its return
-    address. The helper receives the state before that push, so its
-    stack can start one word higher than the recorded stack. *)
-Lemma helper_callers w c s u v K K' m m' name : tls u = tls (call_machine c) ->
+(** An adapter links its private frames below the public entry point.
+    The collector still uses the public stack limit when it scans the
+    auxiliary arrays. We keep these two stack boundaries separate. *)
+Lemma helper_callers_by w c outer s u v K K' m m' name : tls u = tls (call_machine c) ->
   stack u <= stack s + 8 -> top_link u u = top_link s s ->
-  callers_linked w (call_machine c) s u -> frame_storage w c name u v -> metadata_kept w u v ->
+  callers_linked w outer s u -> frame_storage w c name u v -> metadata_kept w u v ->
   hole_at w name u = None ->
   (forall b obj, K b -> object_region b (m_regions m) = Some obj ->
     K' b /\ exists next, object_region b (m_regions m') = Some next) ->
   stack u <= stack (call_machine c)+8 -> let h := top_link u u in
   SelectMap.slot_words w K m u h (word_at u (h+8)) /\ SelectMap.mapped_aux w (call_machine c) K m u h (word_at u (h+8)) ->
-  callers_linked w (call_machine c) s v /\ SelectMap.slot_words w K' m' v h (word_at v (h+8)) /\ SelectMap.mapped_aux w (call_machine c) K' m' v h (word_at v (h+8)).
+  callers_linked w outer s v /\ SelectMap.slot_words w K' m' v h (word_at v (h+8)) /\ SelectMap.mapped_aux w (call_machine c) K' m' v h (word_at v (h+8)).
 Proof.
   intros TLS Step Head Old Storage Meta Hole More Low head [Words Rows]. unfold callers_linked in *.
   rewrite <- Head in Old |- *. fold head in Old |- *.
@@ -65,6 +65,20 @@ Proof.
     split; [exact Good|]. split; [exact Safe|]. cbn zeta. intros NZ j J.
     eapply SelectMapKeep.classified_more; [intros; now split|exact More|exact (Items NZ j J)].
 Qed.
+
+(** An indirect call records the frame chain after pushing its return
+    address. The helper receives the state before that push, so its
+    stack can start one word higher than the recorded stack. *)
+Lemma helper_callers w c s u v K K' m m' name : tls u = tls (call_machine c) ->
+  stack u <= stack s + 8 -> top_link u u = top_link s s ->
+  callers_linked w (call_machine c) s u -> frame_storage w c name u v -> metadata_kept w u v ->
+  hole_at w name u = None ->
+  (forall b obj, K b -> object_region b (m_regions m) = Some obj ->
+    K' b /\ exists next, object_region b (m_regions m') = Some next) ->
+  stack u <= stack (call_machine c)+8 -> let h := top_link u u in
+  SelectMap.slot_words w K m u h (word_at u (h+8)) /\ SelectMap.mapped_aux w (call_machine c) K m u h (word_at u (h+8)) ->
+  callers_linked w (call_machine c) s v /\ SelectMap.slot_words w K' m' v h (word_at v (h+8)) /\ SelectMap.mapped_aux w (call_machine c) K' m' v h (word_at v (h+8)).
+Proof. exact (helper_callers_by w c (call_machine c) s u v K K' m m' name). Qed.
 
 (** Free keeps a region for each object. The argument promotion
     helper uses the same proof when it adds a new region. *)
