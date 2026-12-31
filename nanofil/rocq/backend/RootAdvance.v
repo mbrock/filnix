@@ -21,18 +21,21 @@ Let lo := layout_of md.
 
 (** A branch writes the slots at the end of one block. A [[phi]] can
     then change which names depend on them at the next block. *)
-Lemma edge_roots s l pc u mid v next : origin_links w rt -> current l pc u ->
+Lemma edge_roots_from s l u mid v next : origin_links w rt ->
+  ImageOrigin.facts w md c -> program_ok md ge -> SelectLiveness.reached md ge c l ->
+  RootKind.anchor w md os a c inner u -> resident w md c l u -> SelectLocalState.live w md c l u ->
   active_frame w md os a inner s l u ->
   In (IFunc (lf_fn (lc_frame l))) md -> (forall b, lf_at (lc_frame l) <> Enter b None) ->
   SelectRep.active md s mid v ->
   (private_effect s l u mid v /\ exists results, local_path ge lo results l mid /\ slot_flow lo s l u (lf_store (lc_frame mid)) v results) ->
-  SelectRep.active md s next v -> private_effect s l u next v -> frame_ready next ->
+  SelectRep.active md s next v -> private_effect s l u next v ->
+  (forall b, lf_at (lc_frame next) <> Enter b None) ->
   lf_locals (lc_frame next) = lf_locals (lc_frame l) -> untouched_words (lo_place lo (lf_fn (lc_frame l))) s u v ->
   (forall K ro, body_demands w md mid v K ro -> body_demands w md next v K ro) ->
   active_frame w md os a inner s next v /\ resident w md c next v.
 Proof.
-  intros Origins [Ready Outside Origin Program Path Replay Back Anchor _ _ Roots Alive Bank] State Member First Mid
-    [Effect (results & Local & Slots)] After (Mem & CS & _ & Map & Fn & Bytes) Frame Locals Words Transfer.
+  intros Origins Ready Program Path Anchor Roots Alive State Member First Mid
+    [Effect (results & Local & Slots)] After (Mem & CS & _ & Map & Fn & Bytes) Last Locals Words Transfer.
   pose proof (RootCarry.setup w md os a c inner test u Ready Anchor) as Setup.
   pose proof (RootSaved.ready _ _ _ _ Setup) as G.
   pose proof (proj1 (PacketRoot.Generic.initial_call _ _ _ G)) as M.
@@ -47,7 +50,6 @@ Proof.
   { destruct (RootSaved.limits _ _ _ _ Setup) as (_ & Apart & _).
     destruct (chain_bounds _ _ _ _ _ _ Chain) as (High & Lim & Thread).
     eapply keep_frame_metadata; [exact Meta|lia|exact State|exact After|exact CS|exact Map|exact Fn|exact Bytes]. }
-  pose proof (fun b => proj2 (proj2 (proj2 Frame)) b None) as Last.
   split.
   - exact New.
   - destruct Program as (Valid & Plain & Reads & Env).
@@ -86,6 +88,40 @@ Proof.
     apply Same. apply Same in Waiting.
     eapply local_callers; [exact Chain|exact Count| |exact (here _ _ _ _ _ _ _ _ State)|exact After|exact CS|now rewrite Mem|rewrite Mem; apply same_rows|exact Bytes|exact Meta|exact Waiting].
     eapply higher_chain; [exact Chain|]. intros. apply Bytes. lia.
+Qed.
+
+(** At the start of an item the cut supplies the public path and the
+    private frame together. A branch that has already entered a poll
+    supplies them separately to [edge_roots_from]. *)
+Lemma edge_roots_enter s l pc u mid v next : origin_links w rt -> current l pc u ->
+  active_frame w md os a inner s l u ->
+  In (IFunc (lf_fn (lc_frame l))) md -> (forall b, lf_at (lc_frame l) <> Enter b None) ->
+  SelectRep.active md s mid v ->
+  (private_effect s l u mid v /\ exists results, local_path ge lo results l mid /\ slot_flow lo s l u (lf_store (lc_frame mid)) v results) ->
+  SelectRep.active md s next v -> private_effect s l u next v ->
+  (forall b, lf_at (lc_frame next) <> Enter b None) ->
+  lf_locals (lc_frame next) = lf_locals (lc_frame l) -> untouched_words (lo_place lo (lf_fn (lc_frame l))) s u v ->
+  (forall K ro, body_demands w md mid v K ro -> body_demands w md next v K ro) ->
+  active_frame w md os a inner s next v /\ resident w md c next v.
+Proof.
+  intros Origins [Ready _ _ Program Path _ _ Anchor _ _ Roots Alive _].
+  exact (edge_roots_from s l u mid v next Origins Ready Program Path Anchor Roots Alive).
+Qed.
+
+(** A completed edge has already entered its target block. *)
+Lemma edge_roots s l pc u mid v next : origin_links w rt -> current l pc u ->
+  active_frame w md os a inner s l u ->
+  In (IFunc (lf_fn (lc_frame l))) md -> (forall b, lf_at (lc_frame l) <> Enter b None) ->
+  SelectRep.active md s mid v ->
+  (private_effect s l u mid v /\ exists results, local_path ge lo results l mid /\ slot_flow lo s l u (lf_store (lc_frame mid)) v results) ->
+  SelectRep.active md s next v -> private_effect s l u next v -> frame_ready next ->
+  lf_locals (lc_frame next) = lf_locals (lc_frame l) -> untouched_words (lo_place lo (lf_fn (lc_frame l))) s u v ->
+  (forall K ro, body_demands w md mid v K ro -> body_demands w md next v K ro) ->
+  active_frame w md os a inner s next v /\ resident w md c next v.
+Proof.
+  intros Origins Now State Member First Mid Flow After Effect Frame.
+  exact (edge_roots_enter s l pc u mid v next Origins Now State Member First Mid Flow After Effect
+    (fun b => proj2 (proj2 (proj2 Frame)) b None)).
 Qed.
 
 (** For an ordinary instruction, the last store already describes the
