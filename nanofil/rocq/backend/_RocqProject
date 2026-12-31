@@ -2263,3 +2263,6 @@ DirectChild.v
 JointVisits.v
 JointRemaining.v
 JointAssembly.v
+AdapterRows.v
+AdapterStart.v
+AdapterEntry.v
