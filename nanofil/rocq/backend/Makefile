@@ -405,6 +405,7 @@ AMD64 = Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Asm Amd64Xmm Amd64Tota
   Joint JointFiles JointWorld JointSpace JointEntry JointBase JointHeap JointLinks JointPublish \
   JointCopy JointPromote JointReturns JointHonest JointPacket JointDeliver JointServices JointCore \
   JointLoans JointInstance JointReplay JointExhaust ReturnControl ReturnRoutes \
+  JointValues JointValueControl JointAlias \
   JointPolicy LiveReturn JointRoot JointBuildFacts JointAdapter JointStart JointCallProof JointAudit \
   MarkCall MarkRoute JointReceipt JointPacketReceipt \
   GetterState GetterMatch GetterVisit JointStaying JointMoves JointAssembly

@@ -61,7 +61,8 @@ Proof.
     - destruct (Joint.outside _ x) eqn:Out.
       + destruct (MarkRoute.external_call _ _ _ idx p f pl rc ord eb off false _ Act Out) as (? & ? & ? & ? & ? & _ & _ & Alias & _). exact Alias.
       + pose proof (MarkRoute.local_refused _ _ _ idx p f pl rc ord eb off (provide i) os _ Act Direct) as No.
-        exact (False_rect _ (Bool.diff_true_false (eq_trans (eq_sym S) No))). }
+        exfalso. apply Bool.diff_true_false. rewrite <- No. symmetry. apply orb_true_iff.
+        apply orb_true_iff in S as [Other|Local]; [now left|right; now apply andb_true_iff in Local as [Local _]]. }
   pose proof (DirectManifest.inspect raw (PacketManifest.provided raw units V providers locate relocate) i n f block _ _ Scan F B I) as R.
   change (find_direct n (program (raw i)) = None) in Direct. change (find_alias n (program (raw i)) = None) in Alias.
   unfold PacketManifest.provided in R. fold owner in R. rewrite Owner,Miss,Direct,Alias in R.

@@ -2222,6 +2222,9 @@ JointReplay.v
 JointExhaust.v
 ReturnControl.v
 ReturnRoutes.v
+JointValues.v
+JointValueControl.v
+JointAlias.v
 PushPlan.v
 JointPolicy.v
 DirectArms.v

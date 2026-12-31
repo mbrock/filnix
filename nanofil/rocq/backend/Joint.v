@@ -6,7 +6,9 @@
 
     The claim covers one thread from one entry until it stops or returns
     outside the image. It covers registration with atexit, but excludes
-    handlers run by exit or after main returns. A library contract must
+    handlers run by exit or after main returns. It also excludes files
+    that define a variadic function and copy an imported function's
+    address without calling that function directly. A library contract must
     account for callbacks during the call. *)
 From Stdlib Require Import List String Bool ZArith.
 From Stdlib Require Fin.
@@ -181,10 +183,26 @@ Definition selected i os md x :=
   | reject => false
   | internal => fam_silent x || Dispatch.handles md x ||
     (fam_return x && ImageLibraryLines.ordinary (emitted x)) ||
-    DirectGetter.accepts (provide i) os md x || fam_call_for true md x
+    DirectGetter.accepts (provide i) os md x ||
+    (fam_call_for true md x && forallb (ImageLocalBindings.local_line (code (files i))) (emitted x))
   | _ => match resumes os md x with [] => true | _ => false end end.
+(** A packet entry requires every value-only import in its file to
+    denote live data. A direct call to the same name takes that name
+    out of [value_only_import]. *)
+Definition packet_value w md op := match op with
+  | Let _ P Copy [Global n] =>
+    match Abi.getter_target (Abi.module_symbols md) n, find_direct n md, find_alias n md with
+    | GetExternal _, None, None => Validate.data_named md n || is_free_name n ||
+        existsb (fun it => Validate.calls_global it n) md || negb (ImageGlobals.foreign_fn w n)
+    | _,_,_ => true end
+  | _ => true end.
+Definition packet_values w md :=
+  negb (existsb (fun it => match it with IFunc f => variadic_func f | _ => false end) md) ||
+  forallb (fun it => match it with
+    | IFunc f => forallb (fun b => forallb (packet_value w md) (b_insts b)) (fn_blocks f)
+    | _ => true end) md.
 Definition file_check i := let A := files i in let md := program A in
-  negb (protected_leaf i && has i) &&
+  negb (protected_leaf i && has i) && packet_values (at_file V i) md &&
   match force_pieces (module_code_allocated md) with
   | Some os => (DirectFrame.flat md (fun _ => true) ||
       (SelectScope.closed_calls md (fun _ => true) && ImageLocalBindings.checked md (code A) (fun _ => true))) &&

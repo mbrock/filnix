@@ -1,0 +1,8 @@
+<block id="b-2026-12-31-joint-packet-imports" kind="finding" actor="T-01a2bf78-1625-74c9-9b34-a5f5869aa811" created="2026-12-31T06:36:15Z">
+  <title>A copied function address exposed a gap in the packet entry proof</title>
+  <about path="nanofil/rocq/backend/Joint.v"/>
+  <about path="nanofil/rocq/backend/JointValueControl.v"/>
+  <tag name="formal"/>
+  <p>The joint checks accepted a variadic function that copied another file's function address without calling it. The induction could not enter that function because the packet entry rule requires every such import in the file to denote live data.</p>
+  <p>The checker now refuses this combination. None of the 136 files we surveyed in five linked images has it. We deferred the more general repair: admitting function addresses at packet entry would also extend the runtime's obligations to the newly admitted calls.</p>
+</block>

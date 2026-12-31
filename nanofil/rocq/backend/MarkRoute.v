@@ -164,7 +164,8 @@ Proof.
         exact (propagated _ _ _ _ _ _ _ Owner Req R Ex Edges Mark).
       * unfold Redirect.extra,Redirect.additional in S. rewrite Req in S. fold owner in S. rewrite Owner in S. discriminate.
     + pose proof (local_refused _ _ _ idx p f pl rc ord eb off (provide i) os _ Act Direct) as Refused.
-      exact (False_rect _ (Bool.diff_true_false (eq_trans (eq_sym S) Refused))).
+      exfalso. apply Bool.diff_true_false. rewrite <- Refused. symmetry. apply orb_true_iff.
+      apply orb_true_iff in S as [Other|Local]; [now left|right; now apply andb_true_iff in Local as [Local _]].
 Qed.
 
 (** The induction excludes a mark on every copy of the current environment.
