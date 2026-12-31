@@ -1,0 +1,10 @@
+<block id="b-2026-12-31-joint-access-audit" kind="milestone" actor="T-01a2bf78-1625-74c9-9b34-a5f5869aa811" model="openai/gpt-6.3-astra" created="2026-12-31T06:25:18Z">
+  <title>One IR state justifies every access by a machine instruction</title>
+  <about path="nanofil/rocq/backend/JointAudit.v"/>
+  <about path="nanofil/rocq/backend/JointAssembly.v"/>
+  <tag name="formal"/>
+  <p>A variadic function can receive converted arguments and still need the original words for its <concept ref="snapshot">snapshot</concept>. The proof follows both lists from the call into the function. It chooses one reachable IR state before it inspects any of the instruction's memory operands.</p>
+  <claim status="proved" check="nix build .#checks.x86_64-linux.nanofil-backend.backendBuild">
+    <p>Given the joint execution invariant and the stack bounds, the audit proves that each attempted access has permission and that a return matches its caller. The remaining instruction and call proofs still have to establish the invariant.</p>
+  </claim>
+</block>

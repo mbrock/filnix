@@ -8,7 +8,7 @@ From Nanofil Require Import Term Syntax Semantics ExternalMachine.
 From Backend Require Import Asm Amd64Machine Amd64Flow Amd64Procedure Amd64ProcedureLoop Amd64File Gimso
   SelectTerms SelectRuntime SelectRep SelectCrossEdge FunctionImage ImageViews ImageExtended.
 From Backend Require DirectManifest NextChoice Joint DirectBuild Ownership Resolution LocalNested SelectReturn.
-From Backend Require JointFamilies JointAdapter JointStart JointRoot JointBuildFacts JointCallProof.
+From Backend Require JointFamilies JointAdapter JointStart JointRoot JointBuildFacts JointCallProof JointAudit.
 Definition all_families := forall count raw locate units relocate V providers library provide marks start first Linked Services,
   @JointFamilies.Families count raw locate units relocate V providers library provide marks start first Linked Services.
 Theorem assemble : all_families -> Joint.supplied_image.
@@ -20,7 +20,7 @@ Proof.
     Resolve Place Library Outside) as (Good & Placed & Linked & Envs & Returns).
   destruct (Families count raw locate units relocate V providers library provide marks start first Linked Services)
     as (Protect & Direct & Packet & Offer & Visit & Thunk & Generic & Named &
-        Select & Entries & Remaining & Audit & Label & Inside & Choose).
+        Select & Entries & Remaining & Label & Inside & Choose).
   pose proof (LocalNested.next_targets files owner Good (fun _ => eq_refl)) as Targets.
   assert (G : JointFamilies.Gates raw locate units relocate V providers library provide marks start first).
   { split; [exact Good|]. split; [exact Placed|]. split; [exact Envs|]. split; [exact Targets|].
@@ -36,7 +36,8 @@ Proof.
   refine (JointAdapter.adapter raw locate units relocate V providers start first Linked Services
     (fun i => proj1 (DirectBuild.on_helpers T H first (Ownership.number count i)) Maps)
     Reserve Fixed Rows (JointStart.begin raw locate units relocate V providers start first Fixed Honest Outside Returns Space Linked Services Select)
-    (Audit G) (Label G) (Inside G) (Choose G) _).
+    (JointAudit.audit raw locate units relocate V providers start first Linked Services Good)
+    (Label G) (Inside G) (Choose G) _).
   intros log i p u j q v rest D c how Move Why Here.
   destruct (Remaining G Select (Direct G) (Packet G) (Visit G) log i p u j q v rest D c how Move Why Here)
     as (Override & Buffered & Getter & BufferedGetter & l & At & Form).

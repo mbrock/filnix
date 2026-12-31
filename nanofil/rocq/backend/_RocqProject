@@ -2234,4 +2234,5 @@ JointBuildFacts.v
 JointAdapter.v
 JointStart.v
 JointCallProof.v
+JointAudit.v
 JointAssembly.v

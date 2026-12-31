@@ -405,7 +405,7 @@ AMD64 = Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Asm Amd64Xmm Amd64Tota
   Joint JointFiles JointWorld JointSpace JointEntry JointBase JointHeap JointLinks JointPublish \
   JointCopy JointPromote JointReturns JointHonest JointPacket JointDeliver JointServices JointCore \
   JointLoans JointInstance JointReplay JointExhaust \
-  JointPolicy LiveReturn JointRoot JointBuildFacts JointAdapter JointStart JointCallProof JointAssembly
+  JointPolicy LiveReturn JointRoot JointBuildFacts JointAdapter JointStart JointCallProof JointAudit JointAssembly
 
 REGS = OrderProof RegsProof LivenessRounds LivenessSweep LivenessCells RegsLiveSets \
   RegsLiveTotal RegsGenKill RegsLiveFixed RegsLivePaths RegsColorChoice RegsColorSafe \
