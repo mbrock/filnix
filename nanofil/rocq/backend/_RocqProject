@@ -2329,6 +2329,7 @@ RootEndLocals.v
 RootDispatch.v
 AdapterReturn.v
 AdapterExit.v
+FailureBoundary.v
 AdapterGuard.v
 AdapterLocals.v
 AdapterFrame.v
