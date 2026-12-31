@@ -2554,6 +2554,16 @@ LiveRuntime.v
 LiveDeliver.v
 LiveControl.v
 LiveReplay.v
+ErrFiles.v
+ErrLinks.v
+ErrEntry.v
+ErrSlot.v
+ErrEffects.v
+ErrFrames.v
+ErrRuntime.v
+ErrDeliver.v
+ErrControl.v
+ErrReplay.v
 Inventory.v
 LocalExclude.v
 OutsideRow.v
