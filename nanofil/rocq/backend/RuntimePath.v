@@ -1,0 +1,58 @@
+(** When no file owns a name, the caller can use a library [[thunk]]
+    or the generic entry. We recover the library contract for the
+    path that the image check selected. *)
+From Stdlib Require Import List String Bool ZArith.
+From Stdlib Require Fin.
+From Nanofil Require Import Term Syntax Semantics ExternalMachine.
+From Backend Require Import Asm Layout Amd64Flow Amd64ProcedureLoop Amd64File Gimso SelectTerms SelectRuntime SelectImport SelectCrossEdge FunctionImage ImageViews SelectCrossEntry.
+From Backend Require Resolution DirectManifest NextChoice PacketManifest SelectPacket ImageRedirect PacketChoice DirectCheck LibraryChoice LibraryOffer SelectOutsideForm.
+Import ListNotations.
+Local Open Scope string_scope.
+From Backend Require Joint BufferedOrigin BufferedEvent DeliveryProof LibraryMixed LibraryGeneric LibrarySegment DirectSelect.
+Section Static.
+Context {count:nat}.
+Local Abbreviation id := (Fin.t count).
+Variable raw : id -> file.
+Variable locate : Z -> option (id * nat).
+Variable units : id -> nat.
+Variable relocate : id -> string -> option Z.
+Variable V : @views count.
+Variable providers : list (name * id).
+Variable library : id -> LibraryOffer.manifest.
+Let owner := DirectManifest.owner providers.
+Let files := NextChoice.image raw owner V.
+Let L := NextChoice.links files owner.
+Variable marks : id -> bool.
+Variable i : id.
+Variable D : footprint.
+Variable c : function_call.
+Let A := files i.
+Let choose := Joint.choose_route raw units V providers locate relocate library marks i.
+Let grant := Joint.grant raw units V providers locate relocate library marks i D c BufferedOrigin.ordinary.
+Let path := DirectSelect.library_path files locate units relocate V L i D c.
+Lemma local_path x n sig d args : ready (active_world V i D) (program A) c ->
+  ImageRedirect.request x = Some (n,sig,d,args) -> owner n = None ->
+  PacketChoice.route raw locate units relocate V providers library i x = true -> grant x ->
+  ((choose x = Joint.thunk /\ LibraryMixed.runtime raw V providers locate relocate library i n sig d args = true) \/
+   (choose x = Joint.generic /\ LibraryMixed.runtime raw V providers locate relocate library i n sig d args = false)) ->
+  path n sig d args.
+Proof.
+  intros Ready Req Own Test Grant Branch.
+  assert (Miss : L (env A) n = None) by (unfold L,NextChoice.links; rewrite Own; now destruct (find_fn _ _)).
+  unfold grant,Joint.grant in Grant. fold choose in Grant.
+  destruct Branch as [[Way Fast]|[Way Slow]]; rewrite Way,Req in Grant.
+  - destruct (LibraryMixed.checked_runtime raw units V providers locate relocate library i n sig d args Own Fast) as [r Bound].
+    pose proof Bound as (_ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & Gone & Symbol & Outside & _ & _ & _ & NoOverride & NoBound & _).
+    exists (LibraryMixed.destination r),(LibraryMixed.getter r). do 6 (split; [assumption|]).
+    left. exists (LibraryChoice.named library i n). split; [now apply DeliveryProof.thunk_corollary|].
+    intros label rest jump. set (site := mkCallSite label d n args rest jump).
+    destruct (LibrarySegment.checked raw units V providers locate relocate library i D site sig r Bound) as (_ & _ & Row).
+    unfold LibrarySegment.row,LibraryChoice.named. cbn [site_name]. rewrite term_eqb_refl. exact Row.
+  - rewrite (BufferedEvent.fixed _ _ _ Ready) in Grant.
+    unfold PacketChoice.route in Test. fold owner in Test. rewrite Req,Own in Test.
+    unfold LibraryChoice.check in Test. fold owner in Test. rewrite Req,Own,Slow in Test.
+    destruct (LibraryGeneric.checked raw locate relocate V providers library i units D c n sig d args Test Grant)
+      as (lib & b & obj & dst & g & Law & _ & Row & Find & Ext & Free & Ret & Object & Pin & Header & Entry & Cap & Gone & Symbol & Outside & NoOverride & NoBound).
+    exists dst,g. do 6 (split; [assumption|]). right. exists lib,b,obj. repeat (first [assumption | split]).
+Qed.
+End Static.

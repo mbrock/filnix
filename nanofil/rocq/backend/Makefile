@@ -414,6 +414,7 @@ AMD64 = Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Asm Amd64Xmm Amd64Tota
   FlatSlots CallerCut SendCut PacketNamed FixedSend LiveRows \
   FastRoom FastStatic FastOffer FastCross FastRow \
   JointItems OutsideCases \
+  JointSend JointSegment RowsAtCut RuntimePath FixedFree NamedRoutes \
   OriginStack OriginFixed OriginTarget DirectChild JointVisits JointRemaining JointAssembly \
   AdapterRows AdapterStart AdapterEntry AdapterCases RootSilent AdapterSplit AdapterLocal \
   RootResume RootLane RootTuple RootDirectWide RootBothExit RootPairExit RootPlainExit \

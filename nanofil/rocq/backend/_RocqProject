@@ -2276,6 +2276,12 @@ FastCross.v
 FastRow.v
 JointItems.v
 OutsideCases.v
+JointSend.v
+JointSegment.v
+RowsAtCut.v
+RuntimePath.v
+FixedFree.v
+NamedRoutes.v
 OriginStack.v
 OriginFixed.v
 OriginTarget.v
