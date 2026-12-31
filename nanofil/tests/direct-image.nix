@@ -89,7 +89,7 @@ let
         python3 observe.py ${root} $dir/objects $dir ${program}
         python3 ${./direct-image.py} ${root} $dir >$dir/table
         echo 'revision=${rev} cached=${builtins.toJSON cached} image=${root} tls_limit=1048576' >$out/report
-        for check in build resolve place manifest provided select library getter inventory narrow; do
+        for check in build resolve place manifest provided select library getter inventory narrow flat; do
           python3 ${./watch.py} --label ${program}-$check --timeout 3600 -- \
             ${pkgs.time}/bin/time -f "cost $check %e %M" -o cost ${driver} ${root} "$dir" 1048576 "$check" | tee -a $out/report
           cat cost >>$out/report
@@ -99,12 +99,14 @@ let
         awk -v program=${program} '
           $1 == "file" && $2 == "build" { files++ }
           $1 == "file" && $2 != "select" && $2 != "manifest" && $4 != "pass" {
-            if ($2 != "getter") library[$3] = 1
-            if ($2 != "library") getter[$3] = 1
+            if ($2 != "getter" && $2 != "flat") library[$3] = 1
+            if ($2 != "library" && $2 != "flat") getter[$3] = 1
+            if ($2 != "library" && $2 != "narrow") supplied[$3] = 1
           }
           $1 == "image" && $2 == "narrow" { l = files - length(library); g = files - length(getter) }
           END { print "summary", program, "files", files, "library", files-length(library),
-                      "getter", files-length(getter), "before-narrow", l, g }
+                      "getter", files-length(getter), "before-narrow", l, g,
+                      "DirectNoLocalsBuild.supplied-file-checks", files-length(supplied) }
         ' $out/report | tee -a $out/report
         # The report keeps each refusal. The cover counts a file only when
         # the proposed rules remove every blocker on its compiled route.

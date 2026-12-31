@@ -1,6 +1,6 @@
 From Nanofil Require Import Syntax Semantics.
 From Backend Require ImageBuild ImageEnvironment ImageLines ImageViews Ownership Placement Resolution
-  DirectManifest DirectSafety DirectInventory DirectEntry DirectNarrow DirectCheck DirectFrame
+  DirectManifest DirectSafety DirectInventory DirectEntry DirectNarrow DirectNoLocals DirectCheck DirectFrame
   DirectSelect SelectInvoke SelectScope SelectFamilies SelectDriver ImageLocalBindings SelectRuntime
   LibraryChoice LibrarySafety DirectGetter SelectEval ImagePrivate.
 
@@ -27,6 +27,9 @@ Definition image_lookup := Ownership.locate.
 Definition select_image := @DirectSafety.checked.
 Definition inventory_image := @DirectSafety.inventory.
 Definition narrow_image := @DirectNarrow.checked.
+Definition flat_image := @DirectNoLocals.checked.
+Definition flat_item := DirectNoLocals.test.
+Definition flat_file := DirectNoLocals.check.
 Definition manifest_op := @DirectManifest.test.
 Definition inventory_item := DirectInventory.item_ok.
 Definition narrow_item := DirectNarrow.test.
@@ -47,7 +50,7 @@ Definition view := ImageEnvironment.view_of.
 Set Extraction Output Directory "extraction".
 Extraction "nanofil_backend.ml" decode_module Asm.rev_lines_parts module_code_allocated Amd64Compiled.force_pieces
   private_prepare private_rows private_rename private_qualify private_relabel ImagePrivate.original
-  getter_file getter_compiled
+  getter_file getter_compiled flat_image flat_item flat_file
   build_image resolve_image place_image manifest_image select_image inventory_image narrow_image
   provided_image library_image library_file library_route provided_op image_lookup DirectManifest.scan_by
   manifest_op inventory_item narrow_item narrow_file entry_file entry_item select_file direct_route direct_site mixed_site mixed_scope

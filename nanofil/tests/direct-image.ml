@@ -204,6 +204,7 @@ let whole () = match check with
   | "select" -> select_image count linked unit_at views
   | "inventory" -> inventory_image count raw views providers first
   | "narrow" -> narrow_image count raw views providers
+  | "flat" -> flat_image count raw views providers
   | _ -> invalid_arg check
 let item_name = function
   | IFunc f -> name_text f.fn_name | IData (n,_,_,_) -> name_text n
@@ -298,6 +299,11 @@ let failure id =
   | "inventory" ->
     if entry_file count views first id md then None else
     (match item (inventory_item w md machine) with None -> item (entry_item views.shared_world md) | r -> r)
+  | "flat" -> if flat_file md then None else begin
+      List.iter (function IFunc f as it when not (flat_item it) ->
+        refusal f "-" "scope" "locals" "-" | _ -> ()) md;
+      item flat_item
+    end
   | "narrow" -> if narrow_file w md then None else begin
       List.iter (function IFunc f ->
         if not (mixed_scope f) then refusal f "-" "scope" "locals" "-";

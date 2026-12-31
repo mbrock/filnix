@@ -14,7 +14,7 @@ import sys
 
 rules = {'image-variadic': 'a', 'getter': 'b', 'indirect': 'c', 'unpinned': 'd',
          'variadic': 'e', 'locals': 'f', 'borrowed': 'f'}
-common = {'build', 'resolve', 'place', 'provided', 'inventory', 'narrow'}
+common = {'build', 'resolve', 'place', 'provided', 'inventory'}
 
 for report in map(Path, sys.argv[1:]):
     checks = defaultdict(dict)
@@ -29,13 +29,15 @@ for report in map(Path, sys.argv[1:]):
         elif line.startswith('summary '):
             program = line.split()[1]
 
+    # Older reports only measured the stricter check for pinned imports.
+    entry = 'flat' if any('flat' in row for row in checks.values()) else 'narrow'
     blockers = {}
     for obj, row in checks.items():
-        for check in ('getter', 'library', 'narrow'):
+        for check in ('getter', 'library', entry):
             if bool(sites[obj, check]) != (row[check] != 'pass'):
                 raise ValueError(f'{obj}: incomplete {check} diagnostics')
-        blocked = {k for k in common - {'narrow'} if row[k] != 'pass'}
-        blockers[obj] = blocked | sites[obj, 'getter'] | sites[obj, 'narrow']
+        blocked = {k for k in common if row[k] != 'pass'}
+        blockers[obj] = blocked | sites[obj, 'getter'] | sites[obj, entry]
         if blockers[obj]:
             print('blocked', program, obj, ','.join(sorted(blockers[obj])))
 
