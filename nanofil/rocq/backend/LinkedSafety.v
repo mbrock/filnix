@@ -22,6 +22,10 @@
     the compiled targets it checks to carry marks too. A marked file
     cannot own local objects.
 
+    We cannot yet discharge the library contract for real libc when a
+    call sets errno or a second [__errno_location] call returns the
+    same pointer.
+
     The accepted examples exercise a generic library call in [EchoControl],
     an imported data address used only as a value in [ValueControl] and
     a call to free on a live object in [LiveControl]. *)
