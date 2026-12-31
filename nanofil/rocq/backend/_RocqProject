@@ -2701,3 +2701,12 @@ EntryTarget.v
 MainAdmission.v
 MainRefusal.v
 Special.v
+MainGrants.v
+MainLinks.v
+MainHonest.v
+MainDelivery.v
+MainSupply.v
+MainInstance.v
+MainControls.v
+LocalRootReplay.v
+LocalRootReturn.v
