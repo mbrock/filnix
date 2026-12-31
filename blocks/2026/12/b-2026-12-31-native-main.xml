@@ -1,0 +1,74 @@
+<block id="b-2026-12-31-native-main" kind="finding" actor="T-01a2bdda-e8bc-705a-bf0a-7c98d56d6cca" created="2026-12-31T09:47:24Z" in-reply-to="b-2026-12-31-hello-joint-proof">
+  <title>The C library enters main through an adapter</title>
+  <about path="nanofil/rocq/backend/Joint.v" symbol="supplied_image"/>
+  <about path="nanofil/rocq/backend/SelectRep.v" symbol="backing"/>
+  <about path="nanofil/rocq/backend/SelectRuntime.v" symbol="honest"/>
+  <about path="nanofil/rocq/backend/ImageEnvironment.v" symbol="symbol"/>
+  <about path="nanofil/nix/nanofil-cc.nix"/>
+  <tag name="gimso"/>
+  <p>The joint theorem asks for a call that passes arguments in registers
+  and has a return address outside the program. We stopped GNU Hello
+  and bzip2 in GDB. Neither entry had both properties.</p>
+  <claim status="measured" check="Break at both main entries, after the adapter's call and at its return. Compare RDX, the packet at the original RDI+128 and the return address at RSP. Trace the call to exit in Hello.">
+    <p>The call from libc saved a return address outside the image.
+    But the adapter received a byte count in RDX and a packet containing
+    argc, argv and the environment. It passed argc and argv in registers
+    to the body of main. That call saved a return address inside the
+    adapter.</p>
+    <p>GNU Hello called <c>exit(0)</c> without returning to the adapter.
+    In bzip2 the adapter resumed with zero in RDX. It wrote that result
+    into the first packet word and returned to libc with the byte count
+    eight in RDX.</p>
+  </claim>
+  <p>We plan to start the proof at the external call and follow the
+  adapter as it unpacks the arguments.</p>
+  <p>The entry check also requires the whole stack reserve to be
+  available. Linux had mapped only 132 KiB of an 8 MiB stack. With
+  limits of 4, 8 and 16 MiB, the runtime put its limit 32 KiB above
+  the bottom of each reserve. We assume Linux will grow the stack on
+  demand. A mapping in the gap could prevent that growth.</p>
+  <claim status="measured" check="Step over the first setlocale getter in Hello and the first strlen getter in bzip2 with LD_BIND_NOW unset. Compare the jump slots before and after each call.">
+    <p>The runtime contract lets a function getter use the unused stack
+    but requires it to preserve every other byte. On the first call,
+    the dynamic linker wrote the getter's address into a slot outside
+    the stack. We now link with <c>-z now -z relro</c>. Both slots
+    already held their final addresses and stayed unchanged.</p>
+  </claim>
+  <claim status="measured" check="For each file, look up the object and fast entry of every registered function with ImageEnvironment.symbol. Compare the addresses with the inventory before and after completing the table.">
+    <p>The milestone census used a sparse table that supplies function
+    addresses where the code needs them.
+    The runtime contract asks every file to know every registered
+    function. With the smaller table, all 38 files fell short. Across
+    the files, 1,599 object lookups and 3,101 fast entry lookups failed.</p>
+    <p>We repeated the six checks with the complete table from the
+    Hello proof example. On both the original and eagerly linked images,
+    all 38 files passed. With that same input all 6,878 lookups gave
+    the expected addresses for 94 function objects and 87 fast entries
+    in each file.
+    Completing the table left all 8,832 plan items unchanged.</p>
+  </claim>
+  <claim status="measured" check="Read RDX in the caller after each generic call. Run Hello normally and call the other three thunks from GDB after initialization. Run bzip2 -k on a file.">
+    <p>All six generic library functions we tested in Hello returned
+    eight bytes. Hello called <c>wprintf</c>, <c>fprintf</c> and
+    <c>printf</c> itself. We used GDB to call <c>error</c> with status
+    zero, <c>sprintf</c> and <c>zmemmove</c>.</p>
+    <p>In bzip2 both <c>fchmod</c> and <c>fchown</c> returned 16 bytes.
+    The caller accepts at least eight and reads the first eight.
+    The <rocq path="nanofil/rocq/backend/SelectIndirectLink.v">buffer_payload</rocq>
+    contract requires exactly eight, so it excludes both returns.</p>
+  </claim>
+  <p>Both programs import <c>__errno_location</c>. The C library keeps
+  <c>errno</c> in a private cell for each thread. The current rules for
+  external calls do not in general justify returning a pointer to that
+  cell or writing to it on a later call.</p>
+  <p>We saw libc run the <c>close_stdout</c> handler that Hello registered
+  with <c>atexit</c>. The modelled run can stop at <c>exit</c> with
+  <c>CallbackExit</c>. The theorem therefore says nothing about the
+  handler's memory accesses.</p>
+  <p>We could read the global headers, capability words and variadic
+  call target, and we found every named helper. A snapshot cannot establish that globals
+  stay live, that every heap stays clear of the stack or that the loader
+  accounts for local storage. It cannot show that later calls preserve
+  those targets, borrow only permitted memory, free the right object
+  or restore the caller. Those contracts remain assumptions.</p>
+</block>
