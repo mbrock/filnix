@@ -458,7 +458,9 @@ AMD64 = Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Asm Amd64Xmm Amd64Tota
   RootCollect RootScanGetter RootGetSetup RootGetCall RootGetRun \
   RootFunction RootData RootReceive RootCross AdapterGetter AdapterComplete \
   LinkedSafety LinkedEquivalence LinkedStack LinkedControl \
-  PairFiles PairLinks PairEntry PairDeliver PairRuntime PairControl PairReplay
+  PairFiles PairLinks PairEntry PairDeliver PairRuntime PairControl PairReplay \
+  EchoScalar EchoFiles EchoLinks EchoEntry EchoRuntime EchoDeliver EchoControl EchoReplay \
+  ValueFiles ValueLinks ValueEntry ValueRuntime ValueDeliver ValueControl ValueReplay
 
 REGS = OrderProof RegsProof LivenessRounds LivenessSweep LivenessCells RegsLiveSets \
   RegsLiveTotal RegsGenKill RegsLiveFixed RegsLivePaths RegsColorChoice RegsColorSafe \

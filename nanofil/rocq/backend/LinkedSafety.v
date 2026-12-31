@@ -22,8 +22,7 @@
     the compiled targets it checks to carry marks too. A marked file
     cannot own local objects.
 
-    The accepted examples do not yet exercise a generic library call,
-    an imported data address used only as a value or free on a live object. *)
+    The accepted examples do not yet exercise free on a live object. *)
 From Stdlib Require Import List String Bool ZArith.
 From Stdlib Require Fin.
 From Nanofil Require Import Term Syntax.
