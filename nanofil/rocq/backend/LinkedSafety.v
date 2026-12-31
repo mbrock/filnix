@@ -22,7 +22,9 @@
     the compiled targets it checks to carry marks too. A marked file
     cannot own local objects.
 
-    The accepted examples do not yet exercise free on a live object. *)
+    The accepted examples exercise a generic library call in [EchoControl],
+    an imported data address used only as a value in [ValueControl] and
+    a call to free on a live object in [LiveControl]. *)
 From Stdlib Require Import List String Bool ZArith.
 From Stdlib Require Fin.
 From Nanofil Require Import Term Syntax.

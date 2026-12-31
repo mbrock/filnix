@@ -460,7 +460,8 @@ AMD64 = Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Asm Amd64Xmm Amd64Tota
   LinkedSafety LinkedEquivalence LinkedStack LinkedControl \
   PairFiles PairLinks PairEntry PairDeliver PairRuntime PairControl PairReplay \
   EchoScalar EchoFiles EchoLinks EchoEntry EchoRuntime EchoDeliver EchoControl EchoReplay \
-  ValueFiles ValueLinks ValueEntry ValueRuntime ValueDeliver ValueControl ValueReplay
+  ValueFiles ValueLinks ValueEntry ValueRuntime ValueDeliver ValueControl ValueReplay \
+  LiveFiles LiveLinks LiveEntry LiveSlot LiveEffects LiveFrames LiveRuntime LiveDeliver LiveControl LiveReplay
 
 REGS = OrderProof RegsProof LivenessRounds LivenessSweep LivenessCells RegsLiveSets \
   RegsLiveTotal RegsGenKill RegsLiveFixed RegsLivePaths RegsColorChoice RegsColorSafe \
