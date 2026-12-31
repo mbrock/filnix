@@ -42,7 +42,8 @@ Proof.
   - apply andb_true_iff in Test as [Body NoData]. left. split; [|exact Body].
     split; [exact (used _ _ true Calls)|]. repeat split; try assumption.
     intros lk al items Member. apply (proj1 (forallb_forall _ _) NoData) in Member.
-    cbn beta iota in Member. unfold name_eqb in Member. rewrite term_eqb_refl in Member. discriminate.
+    destruct lk; try reflexivity.
+    all: cbn beta iota in Member; unfold name_eqb in Member; rewrite term_eqb_refl in Member; discriminate.
   - rewrite andb_true_iff,negb_true_iff in Test. destruct Test as [Copy No]. right.
     split; [exact (used _ _ false Copy)|]. repeat split; assumption.
 Qed.

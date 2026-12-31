@@ -53,7 +53,7 @@ Proof. vm_compute. reflexivity. Qed.
 Example changed_override :
   let i : id := Fin.F1 in let s := "pizlonatedFI2536_xmemdup"%string in
   let ls := all in match candidates aliases i s with
-  | [(_,j,q)] => idx j = 9%nat /\ first (seen (idx i)) s = Some 0x34770%positive /\
+  | [(_,j,q)] => idx j = 9%nat /\ first (seen (idx i)) s = Some (Z.to_pos xmemdup_entry) /\
       weak_test [(s,j,q)] ls i s = true /\ weak_test [(s,j,S q)] ls i s = false
   | _ => False end.
 Proof. vm_compute. easy. Qed.

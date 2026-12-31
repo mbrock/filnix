@@ -24,13 +24,13 @@ Example repeated_call :
 Proof. vm_compute. easy. Qed.
 
 Example archive_override : label_pc (listing 5) fi = Some 3359 /\
-  offset (points 5) 3359 = 0xd500%Z /\ first (seen 5) fi = Some 0x594b0%positive /\
-  label_pc (listing 5) fip = None /\ target 0x594b0 = true /\ target 0xd500 = false.
+  offset (points 5) 3359 = local_atexit /\ first (seen 5) fi = Some (Z.to_pos archive_entry) /\
+  label_pc (listing 5) fip = None /\ target (Z.to_pos archive_entry) = true /\ target (Z.to_pos local_atexit) = false.
 Proof. vm_compute. easy. Qed.
 
 Definition name := "pizlonatedFI2___ctype_get_mb_cur_max".
-Example wrong_label : LabelCheck.agrees offsets 1 name 96960 = true /\
-  LabelCheck.agrees offsets 1 name 96961 = false.
+Example wrong_label : LabelCheck.agrees offsets 1 name ctype_entry = true /\
+  LabelCheck.agrees offsets 1 name (ctype_entry + 1)%Z = false.
 Proof. vm_compute. easy. Qed.
 
 Example wrong_owner : selected all (1,13336,0,19030,58,name) = true /\

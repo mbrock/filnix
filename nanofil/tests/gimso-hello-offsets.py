@@ -39,9 +39,12 @@ targets = {int(a, 16): int(b, 16) for a, b in re.findall(r'^\s*([0-9a-f]+):[^\n]
 
 # A direct import needs the function object's address even when the
 # caller never copies it. The free thunk also needs the library object.
+# An empty extern(variadic) declaration keeps the call thunk local.
+# It defines no data getter. The call below still records the import.
 scan = r'''current_prolog_flag(argv,Files),forall(nth0(I,Files,F),(
     read_file_to_terms(F,[module(Is)],[]),
-    forall(member(data(N,L,_,_),Is),format('~w data ~w ~w~n',[I,N,L])),
+    forall((member(data(N,L,_,Items),Is), (L,Items)\=(extern(variadic),[])),
+           format('~w data ~w ~w~n',[I,N,L])),
     forall(member(func(N,L,_,_,_),Is),format('~w fn ~w ~w~n',[I,N,L])),
     forall((sub_term(call(_,global(K),_),Is),K\=zgc_free),format('~w call ~w~n',[I,K])),
     forall(sub_term(let(_,p,copy,[global(K)]),Is),format('~w copy ~w~n',[I,K]))))'''
@@ -54,6 +57,7 @@ uses = set()
 names = []
 basenames = []
 retained = set()
+thunks = {}
 sections = {(obj, section): (int(start, 16), int(size, 16))
             for section, start, size, obj in re.findall(
                 r'^ (\.\S+) +(0x\w+) +(0x\w+) (?:src/|lib/libhello\.a\()(\S+?\.o)\)?$',
@@ -71,6 +75,10 @@ for i, f in enumerate(files):
     base = one({one(addresses[n]) - a for a, k, n in sy if k == 'T' and n.startswith('pizlonated_')})
     if base != sections[obj, '.text'][0]:
         raise ValueError(f'conflicting text base: {obj}')
+    # Preserve each caller's copy even when calls bind to a strong alias.
+    for a, k, n in sy:
+        if k == 'W':
+            thunks[obj, n] = base + a
     retained.update(n for a, k, n in sy if k == 'W' and one(addresses[n]) == base + a)
     for line in inventory.splitlines():
         if not line.startswith(f'{i} '):
@@ -237,8 +245,30 @@ for i, obj in enumerate(basenames):
 private = [(i, gp, b) for (i, k), (gp, b, _) in data.items() if k == 'str.54']
 if len({b for _, _, b in private}) != 3:
     raise ValueError('expected three private str.54 payloads')
+
+# Compare the placement examples with symbols and PLT entries, independently
+# of the call destinations and line offsets that observe.py reads.
+def plt(name):
+    return int(one(re.findall(r'^([0-9a-f]+) <' + re.escape(name) + r'@plt>:', dis, re.M)), 16)
+
+
+examples = {
+    'archive_entry': one(addresses['pizlonatedFIP1066_atexit']),
+    'archive_payload': one(addresses['pizlonatedFO_atexit']) + 16,
+    'local_atexit': thunks['hello.o', 'pizlonatedFI1066_atexit'],
+    'local_xmemdup': thunks['libhello_a-quotearg.o', 'pizlonatedFI2536_xmemdup'],
+    'xmemdup_entry': one(addresses['pizlonatedFIP2536_xmemdup']),
+    'ctype_entry': one(addresses['pizlonatedFI2___ctype_get_mb_cur_max']),
+    'version_adapter': one(addresses['pizlonatedFIP0_version_etc']),
+    'stderr_plt': plt('pizlonated_stderr'),
+    'free_plt': plt('pizlonated_free'),
+    'strlen_entry': entries['strlen'][3],
+    'fprintf_entry': entries['fprintf'][3],
+    'zmemmove_payload': entries['zmemmove'][1],
+}
 template = Path(__file__).with_suffix('.v.in').read_text()
 text = (template.replace('@IMPORTS@', ' '.join(names))
+        .replace('@EXAMPLES@', '\n'.join(f'Definition {k} : Z := {v:#x}.' for k, v in examples.items()))
         .replace('@UNITS@', ';\n  '.join(f'({i}%nat,{n}.source)' for i, n in enumerate(names)))
         .replace('@ROWS@', ';\n  '.join(rows))
         .replace('@LIBRARIES@', ';\n  '.join(observations))

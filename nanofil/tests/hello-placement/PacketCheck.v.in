@@ -4,11 +4,12 @@
 From Stdlib Require Import List String ZArith Bool.
 From Nanofil Require Import Term Syntax Semantics ExternalMachine.
 From Backend Require Import Layout SelectRuntime.
+From Hello Require HelloOffsets.
 Require Import Bridge Owners OwnerProof Decisions HelloTargets HelloLinks HelloImports HelloBindings.
 Local Open Scope string_scope.
 Local Open Scope Z_scope.
 Definition version := TAtom "version_etc".
-Definition adapter := 0x309bf.
+Definition adapter := HelloOffsets.version_adapter.
 Definition expected i n j := Nat.eqb (idx i) 5 && name_eqb n version &&
   match label j (target n) with Some q => Z.eqb (at_pc j q) adapter | None => false end.
 Lemma packets : forallb (fun i => forallb (fun n => if requested (source i) n then

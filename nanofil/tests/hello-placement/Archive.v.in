@@ -7,7 +7,7 @@ From Hello Require Import HelloOffsets.
 Require Import Observed ReplayDirect Routes Bridge HelloFiles HelloPlacement AllLines LocalSymbols LabelCheck.
 Local Open Scope Z_scope.
 
-Definition archive := 0x594b0%positive.
+Definition archive := Z.to_pos archive_entry.
 Lemma archive_seen : first (seen 5) fi = Some archive.
 Proof. vm_compute. reflexivity. Qed.
 Lemma archive_alone : forallb (fun i => forallb (fun t =>

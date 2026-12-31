@@ -4,6 +4,7 @@
     destinations of repeated calls. Indirect calls have no fixed name. *)
 From Stdlib Require Import List String ZArith Bool Lia.
 From Backend Require Import Asm Amd64File ImageLines.
+From Hello Require HelloOffsets.
 Require Import Observed.
 Import ListNotations.
 Local Open Scope string_scope.
@@ -22,7 +23,7 @@ Definition valid (code : list line) obs (t : nat * string * positive) :=
   let '(p,s,a) := t in
   match nth_error code p, first obs s with
   | Some l, Some b => existsb (String.eqb s) (operand l) && Pos.eqb a b &&
-      (if String.eqb s fi then Pos.eqb a 0x594b0 && target a
+      (if String.eqb s fi then Pos.eqb a (Z.to_pos HelloOffsets.archive_entry) && target a
        else if target a then direct l else true)
   | _,_ => false end.
 
@@ -44,7 +45,7 @@ Proof. vm_compute. reflexivity. Qed.
 
 Lemma observed i p s a : i < 38 -> In (p,s,a) (seen i) ->
   In s (refs i) /\ first (seen i) s = Some a /\
-  (s = fi -> a = 0x594b0%positive) /\
+  (s = fi -> a = Z.to_pos HelloOffsets.archive_entry) /\
   (s <> fi -> target a = true -> exists l, nth_error (listing i) p = Some l /\ direct l = true).
 Proof.
   intros Bound Here. pose proof all_calls as All.

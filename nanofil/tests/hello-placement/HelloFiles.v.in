@@ -17,8 +17,10 @@ Local Open Scope Z_scope.
 Lemma small L : admissible L offsets -> 0 <= bias L < 2^48.
 Proof.
   intros [Low [_ All]]. split; [exact Low|].
-  specialize (All (hd (Row (TAtom "") None [] (Function 0)) inventory0) (or_introl eq_refl)).
-  change (bias L + 0x643c0 < 2^48) in All. lia.
+  set (r := hd (Row (TAtom "") None [] (Function 0)) inventory0).
+  specialize (All r (or_introl eq_refl)).
+  change (bias L + ptr_addr (pointer r) < 2^48) in All.
+  assert (0 <= ptr_addr (pointer r)) by (vm_compute; easy). lia.
 Qed.
 
 Local Opaque listing points offsets units.

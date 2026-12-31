@@ -10,6 +10,7 @@ From Hello Require @IMPORTS@.
 Definition units := [@UNITS@].
 Definition inventory0 := [@ROWS@].
 Definition library_objects := [@LIBRARIES@].
+@EXAMPLES@
 Definition reserved_name (_ : nat) (p : option nat) n := match p with
   | None => n
   | Some j => TAtom ("reserve." ++ decimal (Z.of_nat j) ++ "." ++ name_text n)%string end.

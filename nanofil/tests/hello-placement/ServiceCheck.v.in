@@ -29,7 +29,9 @@ Definition checked i s a := let n := ir_name s in let md := source i in
     match label_pc (lines j) s with
     | Some p => Nat.eqb p q &&
       if existsb (use_of true n) md then SelectFunctionGet.function_ok (source j) n &&
-        forallb (fun it => match it with IData k _ _ _ => negb (name_eqb k n) | _ => true end) md
+        forallb (fun it => match it with
+          | IData _ LExternVariadic _ [] => true
+          | IData k _ _ _ => negb (name_eqb k n) | _ => true end) md
       else existsb (use_of false n) md && negb (existsb (fun it => Validate.calls_global it n) md)
     | None => false end
   | None => false end.

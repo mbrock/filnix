@@ -3,6 +3,7 @@
 From Stdlib Require Import List String ZArith Bool.
 From Nanofil Require Import Term Syntax Semantics.
 From Backend Require Abi Plan SelectFree.
+From Hello Require HelloOffsets.
 Require Import Observed ReplayDirect Bridge Owners OwnerProof HelloTargets FreeCalls.
 Import ListNotations.
 Local Open Scope nat_scope.
@@ -33,7 +34,7 @@ Proof.
 Qed.
 Example callers : map idx (filter (fun i => calls_free (source i)) (enumerate 38)) = [0;3;5;7;15].
 Proof. vm_compute. reflexivity. Qed.
-Example getters : map (fun i => first (seen i) get) [0;3;5;7;15] = repeat (Some 44880%positive) 5.
+Example getters : map (fun i => first (seen i) get) [0;3;5;7;15] = repeat (Some (Z.to_pos HelloOffsets.free_plt)) 5.
 Proof. vm_compute. reflexivity. Qed.
 Example missing : witnessed (seen 5) = true /\
   witnessed (filter (fun t => negb (String.eqb (snd (fst t)) get)) (seen 5)) = false.

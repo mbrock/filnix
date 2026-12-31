@@ -47,6 +47,46 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  hello-image:
+    name: Hello image and placement
+    if: github.event_name != 'push'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 240
+    env:
+      NIX_CONFIG: |
+        extra-substituters = https://filc.cachix.org
+        extra-trusted-public-keys = filc.cachix.org-1:8rA7kXyu1HaJuMTsAKfA9fU/+r8YtLv5KiZ5hfDNZMk=
+        builders =
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: cachix/install-nix-action@v31
+      - name: Require cached staging toolchain, never rebuild LLVM here
+        run: python3 scripts/ci-cache-check.py packages.x86_64-linux.filcc-staging
+      - name: Build the allocated image at the checked-out revision
+        run: |
+          python3 nanofil/tests/watch.py --label hello-image --timeout 3600 -- \
+            nix build -L --impure -f nanofil/tests/gimso-hello-image.nix --argstr rev "$GITHUB_SHA" \
+              -o "$RUNNER_TEMP/image" 2>&1 | tee hello-image.log
+      # The scripts generate offsets, observed instructions, fold ranges and
+      # origin bytes from this image before Rocq checks the resulting tables.
+      - name: Check Hello listings and placement
+        run: |
+          image=$RUNNER_TEMP/image
+          tree=$(sed -n 's/^backend=//p' "$image/manifest")/tree/rocq
+          python3 nanofil/tests/watch.py --label hello-built --timeout 1800 -- \
+            nix develop .#checks.x86_64-linux.nanofil-backend -c nanofil/tests/gimso-hello-built.sh \
+              "$tree" "$image/terms" "$RUNNER_TEMP/built" "$image" 2>&1 | tee hello-built.log
+          python3 nanofil/tests/watch.py --label hello-placement --timeout 9000 -- \
+            nix develop .#checks.x86_64-linux.nanofil-backend -c nanofil/tests/gimso-hello-placement.sh \
+              "$tree" "$image" "$RUNNER_TEMP/built" "$RUNNER_TEMP/placement" 2>&1 | tee hello-placement.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: hello-image
+          path: hello-*.log
+
   check:
     name: ${{ github.event_name == 'push' && 'Smoke' || 'Full suite' }}
     runs-on: ubuntu-24.04

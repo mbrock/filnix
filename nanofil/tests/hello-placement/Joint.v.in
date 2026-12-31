@@ -26,20 +26,27 @@ Definition entries := map (fun p => let '(n,(lib,_,tag,x)) := p in
   (Layout.impl_symbol tag (Layout.name_text n),load lib + x)) library_objects.
 Definition pick (_ : Fin.t 38) x := option_map fst (find (fun p => Z.eqb x (snd p)) entries).
 Definition pin := first (flat_map seen ids).
+
+(** The sample assigns synthetic addresses to helpers without a linked
+    entry. It keeps the free singleton separate from the other helpers. *)
+Definition synthetic_free := 0x810000.
+Definition synthetic_helper := 0x820000.
 Definition external_address s := if String.eqb s fip then base + Z.pos archive else
   match pin s with Some a => base + Z.pos a | None =>
     match find (fun p => String.eqb s (fst p)) entries with
     | Some (_,x) => x
-    | None => if String.eqb s "filc_free_singleton" then 0x810000 else 0x820000 end end.
+    | None => if String.eqb s "filc_free_singleton" then synthetic_free else synthetic_helper end end.
 
 (** We use the observed offsets for all library function objects,
     including zmemmove. Library data still occupies synthetic slots. *)
+Definition synthetic_cache := 0x900000.
+Definition synthetic_payload := 0x900100.
 Fixpoint slot (n : name) (rs : list row) : Z := match rs with
   | [] => 0 | r :: tail => if name_eqb n (key r) then 0 else 4096 + slot n tail end.
 Definition payload n := match Term.lookup n library_objects with
-  | Some (lib,b,_,_) => load lib + b | None => base + 0x63d30 end.
+  | Some (lib,b,_,_) => load lib + b | None => base + archive_payload end.
 Definition sample := LayoutAt base
-  (fun n => (Cache (0x900000 + slot n inventory0) (0x900100 + slot n inventory0),false))
+  (fun n => (Cache (synthetic_cache + slot n inventory0) (synthetic_payload + slot n inventory0),false))
   payload
   (fun n => if name_eqb n (TAtom "atexit") then Some (1066,base + Z.pos archive) else
     match Term.lookup n library_objects with
@@ -58,7 +65,7 @@ Lemma fits_all : forallb fit (inventory offsets) = true.
 Proof. vm_compute. reflexivity. Qed.
 Lemma good : admissible sample offsets.
 Proof.
-  split; [change (0 <= 0x400000); lia|]. split; [reflexivity|].
+  split; [change (0 <= base); unfold base; lia|]. split; [reflexivity|].
   intros r R. pose proof fits_all as C. apply forallb_forall with (x:=r) in C; auto.
   unfold fit in C. destruct (provider r); [now apply Z.ltb_lt|].
   rewrite andb_true_iff,negb_true_iff,Nat.eqb_neq in C. destruct C as [N C].
@@ -174,19 +181,19 @@ End Witness.
 Definition sym := resolved sample other.
 Definition call := relocation sample (fallback sample).
 Example first_hop : other 5 "pizlonated_stderr" = None /\
-  sym 5 "pizlonated_stderr" = Some (base+0xae60) /\ call 5 "pizlonated_stderr" = Some (base+0xae60).
+  sym 5 "pizlonated_stderr" = Some (base+stderr_plt) /\ call 5 "pizlonated_stderr" = Some (base+stderr_plt).
 Proof. vm_compute. easy. Qed.
-Example bypass : sym 5 fi = Some (base+0xd500) /\ sym 5 fip = Some (base+0x594b0) /\
-  call 5 fi = Some (base+0x594b0).
+Example bypass : sym 5 fi = Some (base+local_atexit) /\ sym 5 fip = Some (base+archive_entry) /\
+  call 5 fi = Some (base+archive_entry).
 Proof. vm_compute. easy. Qed.
 Definition weak := "pizlonatedFI2536_xmemdup".
-Example compiled_override : via_plt 0 weak = false /\ sym 0 weak = Some (base+0x297b0) /\
-  call 0 weak = Some (base+0x34770) /\ sym 9 "pizlonatedFIP2536_xmemdup" = Some (base+0x34770).
+Example compiled_override : via_plt 0 weak = false /\ sym 0 weak = Some (base+local_xmemdup) /\
+  call 0 weak = Some (base+xmemdup_entry) /\ sym 9 "pizlonatedFIP2536_xmemdup" = Some (base+xmemdup_entry).
 Proof. vm_compute. easy. Qed.
 Example conflated extra : ~loader_fidelity sample offsets (referenced extra) call chosen data fn.
 Proof.
   intros [Sound _]. pose proof (proj1 bypass) as E. unfold sym in E. rewrite agrees_all in E.
-  assert (Ne : Some (base+0x594b0) <> Some (base+0xd500)) by discriminate.
+  assert (Ne : Some (base+archive_entry) <> Some (base+local_atexit)) by discriminate.
   exact (Ne (eq_trans (eq_sym (proj2 (proj2 bypass))) (Sound _ _ _ E))).
 Qed.
 
@@ -240,19 +247,19 @@ Proof.
     unfold place. cbn [fst snd]. rewrite Out. change ((if x =? external_address s then Some s else None) = Some s).
     now rewrite Addr,Z.eqb_refl.
 Qed.
-Example two_entries : chosen (TAtom "strlen") = Some (1066,libc+0x77fb40) /\
+Example two_entries : chosen (TAtom "strlen") = Some (1066,libc+strlen_entry) /\
   chosen (TAtom "fprintf") = None /\
-  SelectImport.entry_for (SelectCrossEdge.addr (image unit5)) (libc+0x77fb40) "pizlonatedFIP1066_strlen" /\
-  SelectImport.entry_for (SelectCrossEdge.addr (image unit5)) (libc+0x564930) "pizlonatedFIP0_fprintf".
+  SelectImport.entry_for (SelectCrossEdge.addr (image unit5)) (libc+strlen_entry) "pizlonatedFIP1066_strlen" /\
+  SelectImport.entry_for (SelectCrossEdge.addr (image unit5)) (libc+fprintf_entry) "pizlonatedFIP0_fprintf".
 Proof.
   split; [vm_compute; reflexivity|]. split; [vm_compute; reflexivity|].
   split; apply library_entry; vm_compute; repeat (first [left; reflexivity | right]).
 Qed.
 Example wrong_target : ~ SelectImport.entry_for (SelectCrossEdge.addr (image unit5))
-  (libc+0x77fb41) "pizlonatedFIP1066_strlen".
+  (libc+strlen_entry+1) "pizlonatedFIP1066_strlen".
 Proof.
   intros (_ & k & Key & _).
-  change (helper sample (archive_key sample pick) unit5 (libc+0x77fb41) = Some k) in Key.
+  change (helper sample (archive_key sample pick) unit5 (libc+strlen_entry+1) = Some k) in Key.
   vm_compute in Key. discriminate.
 Qed.
 End Imports.
@@ -260,7 +267,7 @@ End Imports.
 (** The same address passes for a library object and fails for a compiled
     definition. Moving the library object four bytes also fails. *)
 Example alignment :
-  let n := TAtom "zmemmove" in let b := pizlo + 0x2cd008 in
+  let n := TAtom "zmemmove" in let b := pizlo + zmemmove_payload in
   lower (relocate sample offsets) n = Some b /\
   valid_base (Row n None [0%nat] (Function b)) = true /\
   valid_base (Row n (Some 1%nat) [0%nat] (Function b)) = false /\
