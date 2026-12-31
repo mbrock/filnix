@@ -80,13 +80,7 @@ Qed.
     result moves may start there. *)
 Lemma position inner l p u : current [] c inner l p u -> item_start os md p \/ SelectInv.resume_suffix md os p.
 Proof.
-  intros [_ _ _ _ _ _ _ _ _ Phase _ _ _]. change (SelectInv.phase w md os a inner l p u) in Phase.
-  destruct Phase as [child fr st cs fuel pc v _ _ _ _ (x & X & At & _)|l pc v _ _ Start|l pc v rc d Resume _ _|child f b st cs fuel pc v Entry].
-  - left. now exists x.
-  - now left.
-  - now right.
-  - destruct Entry as (_ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & x & im & X & _ & At & _).
-    left. now exists x.
+  intros [_ _ _ _ _ _ _ _ _ [[Start _]|[Suffix _]] _ _ _]; auto.
 Qed.
 
 Definition handles skip (P:plan_item -> nat -> Prop) := forall x l p u inner, site os md x l p -> cut p = true -> reaches m c p u ->

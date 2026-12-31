@@ -354,7 +354,8 @@ Proof.
   - intros x _. reflexivity.
   - exact stronger.
   - intros _ _. split;[reflexivity|]. split;[intros;reflexivity|]. split;[vm_compute;easy|intros;discriminate].
-  - exact (Actual.run W0).
+  - left. split; [|exact (Actual.run W0)].
+    exists (nth 3 (items md) first). split; [apply nth_In;vm_compute;lia|vm_compute;reflexivity].
   - exact (resident0 (proj2 unchanged)).
   - intro Bad. contradiction Bad. reflexivity.
   - split; [constructor|]. intro High. change (2^47 <= 16) in High. lia.

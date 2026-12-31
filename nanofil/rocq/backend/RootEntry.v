@@ -286,7 +286,7 @@ Proof.
       * unfold ImageOrigin.backed,ImageOrigin.lent. rewrite Adapter. exact Back.
       * exact (conj (links_held _ _ _ _ _ _ _ _ (outside_at _ _ _ _ _ _ _ _ Heap)) (conj (metadata_at _ _ _ _ _ _ _ _ Heap) (conj Links Keep))).
     + now intros.
-    + apply running; [exact Control|now exists t|exact Last].
+    + left. split; [exact Last|apply running; [exact Control|now exists t|exact Last]].
     + intro Bad. exfalso. exact (Bad No).
     + pose proof (bank w c mem f Paid No) as Spare. destruct allow_locals.
       * unfold balance. cbn [next at_inst lc_frame lc_callers lf_locals flat_map]. now rewrite app_nil_r.

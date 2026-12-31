@@ -99,6 +99,8 @@ Proof.
     cbn [reinst_lines rpinst_lines flat_map raction_lines app]. fold rc. destruct (private_callee rc name); now rewrite ?app_nil_r. }
   unfold matches in Match. rewrite Act in Match.
   pose proof (proj1 Inv) as [Facts _ _ Program Path _ _ Anchor _ Phase _ LiveState _].
+  destruct Phase as [[_ Phase]|[Suffix _]].
+  2: { destruct AtStart as (y & Y & Eq). rewrite Eq in Suffix. now elim (fresh_cut md os Built y Y). }
   pose proof (RootCarry.setup _ _ _ _ _ _ Test _ Facts Anchor) as Setup.
   pose proof (RootSaved.ready _ _ _ _ Setup) as Ready.
   pose proof (PacketRoot.Generic.initial_call _ _ _ Ready) as (Public & _ & NoRoot & _ & _ & _ & _ & SpaceAt & _).

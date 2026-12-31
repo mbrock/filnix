@@ -57,7 +57,7 @@ Proof.
   - unfold ImageOrigin.backed. now rewrite Same.
   - exact (proj2 (proj2 (RootPaths.frame _ _ _ _ _ _ _ _ test Anchor (bounds_at _ _ _ _ _ _ _ _ State))) v Local).
   - intros _ _. exact Frame.
-  - apply running; eauto.
+  - left. split; [exact Start|apply running; eauto].
 Qed.
 
 (** We follow the private instructions up to the next cut. Since none

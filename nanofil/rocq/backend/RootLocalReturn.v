@@ -201,7 +201,7 @@ Proof.
     - unfold ImageOrigin.backed,ImageOrigin.lent. now rewrite Adapter.
     - exact (RootCarry.carry _ _ _ _ _ _ Adapter _ _ Ready Exit (rt_step _ _ _ _ (RootSaved.spill _ _ _ _ _ _ Change))).
     - intros _ Bad. discriminate.
-    - unfold entry_state. refine (arriving w md os a base (mkFunctionCall target g xs m entry)
+    - left. split; [now exists x|]. unfold entry_state. refine (arriving w md os a base (mkFunctionCall target g xs m entry)
         (Semantics.mkFrame g (bindings g xs) (SelectLocalStart.pending g) None (Enter (b_label first) None))
         (init entry) callers fuel dst entry (SelectCall.packet_frame_at _ _ _ _ Size Blocks Fixed) (Load entry Args) (Seed entry) Arrive _).
       exists x. split; [exact Item|]. split; [exact Start|]. destruct Kind as [K|K]; rewrite K.
@@ -456,8 +456,9 @@ Proof.
   - unfold ImageOrigin.backed,ImageOrigin.lent. now rewrite (proj1 (RootSaved.root _ _ _ _ Ready)).
   - exact (RootCarry.carry _ _ _ _ _ _ (proj1 (RootSaved.root _ _ _ _ Ready)) _ _ Ready Exit Writes).
   - intros _ _. exact Control.
-  - refine (resuming w md outputs a base next resume v rc (SelectImportLane.General (SelectResult.Plain None)) Suffix _ Point). split; [exact Control|].
-    exists (packet_bytes inner). exact (conj Room (conj Window (or_introl Pending))). }
+  - right. split; [exact Suffix|]. split; [exact Control|].
+    exists rc,(SelectImportLane.General (SelectResult.Plain None)),(packet_bytes inner).
+    exact (conj Room (conj Window (or_introl Pending))). }
   pose proof Suspended as (Tail & _ & _ & _ & _ & TLS & Link & _).
     assert (Head : top_link s s = frame_link rc parent).
     { unfold top_link at 1. rewrite TLS. rewrite (frame_top _ _ _ (body_frame _ _ _ _ _ Body)),Framed in Link. exact Link. }

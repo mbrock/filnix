@@ -141,6 +141,7 @@ Proof.
   intros l pc rc result Pieces X Fn Input State Actual Account.
   destruct State as [Now|[_ (y & first & bs & store & fuel' & base & resume & im & Bad & _)]]; [|discriminate].
   destruct Now as [[Ready _ _] [Out _] _ Program Path Replay Back Anchor _ Phase Roots _ _].
+  destruct Phase as [[_ Phase]|[Suffix _]]; [|now elim (SelectFamilies.fresh_cut md os Pieces x X)].
   unfold ImageOrigin.source in Ready. unfold ImageOrigin.backed,ImageOrigin.lent in Back. unfold RootKind.anchor in Anchor.
   rewrite test in Ready,Back,Anchor.
   destruct Anchor as (pl & base & resume & _ & _ & _ & _ & Return & Addr & Tail & Loan & _ & Prior & _ & _ & Keep).

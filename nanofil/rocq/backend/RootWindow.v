@@ -12,7 +12,7 @@ From Backend Require Import Asm Plan Layout Regs Fuse Amd64Word Amd64Machine Amd
   Amd64Survives SelectMoves SelectLoadForm SelectRoutes SelectWindows SelectLoad SelectLet SelectCompare
   SelectInv LocatedNeed SelectTyped SelectTerms SelectAllocForm SelectLiveness SelectPointerFrame
   SelectSpill SelectFlightInputs SelectALU SelectExternal SelectCursorForm SelectRouting.
-From Backend Require SelectRuntime.
+From Backend Require SelectRuntime SelectFamilies.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope list_scope.
@@ -52,6 +52,14 @@ Lemma window_at x l pc u ord eb off idx actions i :
 Proof.
   intros Built Act Op No Site [Stack _] Inv Reach Account Body.
   pose proof Inv as [Ready Outside Origin Program Path Replay Map Anchor _ Phase Roots _ Reserved].
+  destruct Phase as [[_ Phase]|[Suffix _]].
+  2: { destruct Site as (X & _ & _ & Match). unfold matches in Match. rewrite Act in Match.
+       destruct (lf_at _) as [|name [pred|]|]; try contradiction.
+       destruct Match as [[-> _]|[Resume _]]; [now elim (SelectFamilies.fresh_cut md os Built x X)|].
+       assert (Empty : resumes os md x = []).
+       { apply no_resumes. apply Forall_forall. intros line InL. apply forallb_forall with (x:=line) in No; [|exact InL].
+         exact (uninterrupted_outside _ _ _ (fun name => runtime_external _ _ name Built) No). }
+       rewrite Empty in Resume. contradiction. }
   refine (SelectCursorSite.cursor_window w md os a x inner l pc u ord eb off idx actions i _ Built Act Op No Site Phase _).
   intros entry st locals cs b lead trail rest j m fuel Eq Lead Trail Control Active Placed Open [Cut Begin] Site'.
   subst l. refine (Body entry st locals cs b lead trail rest j m fuel eq_refl Lead Trail Control Active Placed Open Cut _).
@@ -63,7 +71,7 @@ Proof.
       pose proof (proj1 (Site' out m)) as Ready'.
       constructor; try assumption.
       * intros; exact Ready'.
-      * apply running; [exact Ready'|now exists entry|exact Begin].
+      * left. split; [exact Begin|apply running; [exact Ready'|now exists entry|exact Begin]].
 Qed.
 End File.
 End CallerMode.

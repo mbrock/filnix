@@ -235,7 +235,7 @@ Proof.
       destruct Base as (pl & i & pc & P & E & F & D & R & L & C & X & M & U & T & H & Keep).
       exists pl,i,pc. repeat (split; [assumption|]). intros x Range. rewrite Same,Sent,Keep; assumption || reflexivity.
     - intros _ _. exact Frame.
-    - apply running; eauto.
+    - left. split; [exact Start|apply running; eauto].
     - exact (Kept Reserve). }
   destruct (release pop); [exact Done|exists l; split; [apply rt_refl|exact Done]].
 Qed.
