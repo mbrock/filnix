@@ -2298,6 +2298,13 @@ AdapterExit.v
 AdapterGuard.v
 AdapterLocals.v
 AdapterFrame.v
+SplitSetup.v
+SplitProtect.v
+SplitRestore.v
+SplitMoves.v
+SplitDelivery.v
+SplitReturn.v
+AdapterCompiled.v
 AdapterFinish.v
 AdapterPointer.v
 AdapterScalar.v
