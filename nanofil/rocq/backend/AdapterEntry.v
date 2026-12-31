@@ -60,7 +60,8 @@ Definition restart := forall i D c (test:PacketRoot.adapter c = true) os,
   forall (a:addresses (rt A) (output_lines os)) (m:routing a),
   A = File md (output_lines os) (rt A) a (env A) (table A) -> policy_of m = policy_of (mode i D BufferedOrigin.ordinary) ->
   let sites := RootKind.support w md os a m in
-  exists rep, (forall l p u, RootPaths.executing l -> RootPosition.body E w md os a (env A) c test true sites [] c l p u -> rep c l p u) /\
+  exists rep, (forall l p u, RootPaths.executing l -> RootPosition.body E w md os a (env A) c test true sites [] c l p u ->
+    exists next, Located.lreachable (env A) (layout_of md) l next /\ rep c next p u) /\
   forall l p u, reaches m c p u -> rep c l p u -> run_by m (OutsideStep:=E) BufferEntry.owned
     (ProviderDelivery.result E w (env A)) (env A) (layout_of md) (cuts os md) rep c false l p u.
 

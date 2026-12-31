@@ -75,9 +75,13 @@ Definition ready dst x first bs im ws res address outside :=
   (forall u, line_at a (word_at u (get_reg S64 RSI u)) = Some target -> stays mode SelectFastCall.indirect_line u) /\
   (target <= pc \/ pc + len <= target)%nat /\ (forall i, (pc <= i < pc + len)%nat -> cut i = false).
 
+(** The first block may start with copies that emit no machine code.
+    The label lets the IR perform those copies before the next line
+    checks which operands may access memory. *)
 Theorem enter dst x first bs im ws res address outside (rep : function_call -> lconfig -> nat -> machine -> Prop) :
   ready dst x first bs im ws res address outside ->
-  (forall l p u, RootPaths.executing l -> body c l p u -> rep c l p u) ->
+  (forall l p u, RootPaths.executing l -> body c l p u ->
+    exists next, lreachable ge (layout_of md) l next /\ rep c next p u) ->
   ProviderCursor.cursor a mode c (fun p u => reaches mode c p u /\
     exists l, open_reached E md ge c l /\ run (initial rep) c (cut p) l p u) dst (call_machine c).
 Proof.
@@ -119,8 +123,10 @@ Proof.
   rewrite Nat.add_1_r in Segment.
   set (next := at_inst f init (SelectLocalStart.pending f) [] (b_label first) rest (b_jump first) mem (-2)).
   assert (Steps : run rep c false l (start os x) t).
-  { exact (RootPosition.enter E w md os a mode ge c result inner test allow_locals sites [] rep _ _ l t next _
-      Nonempty Here Stay Interior AtLabel Cut (Site next eq_refl eq_refl) (fun v => Include next _ v (conj eq_refl I)) Segment). }
+  { eapply settle_by with (before:=RootPaths.restrict body).
+    - intros last j v _ [Exec State]. exact (Include last j v Exec State).
+    - exact (RootPosition.enter E w md os a mode ge c result inner test allow_locals sites [] (RootPaths.restrict body) _ _ l t next _
+        Nonempty Here Stay Interior AtLabel Cut (Site next eq_refl eq_refl) (fun v H => conj (conj eq_refl I) H) Segment). }
   destruct (cut (start os x)); [apply as_tree,SelectRun.leaf;now right|now apply lift].
 Qed.
 End Provider.
@@ -133,7 +139,8 @@ Inductive selected E w md rt ge c (test : PacketRoot.adapter c = true) dst :
 | select os (a : addresses rt (output_lines os)) (mode : routing a) allow_locals sites x first bs im ws res address outside
     (rep : function_call -> lconfig -> nat -> machine -> Prop) :
     ready w md os a mode ge c sites dst x first bs im ws res address outside ->
-    (forall l p u, RootPaths.executing l -> RootPosition.body E w md os a ge c test allow_locals sites [] c l p u -> rep c l p u) ->
+    (forall l p u, RootPaths.executing l -> RootPosition.body E w md os a ge c test allow_locals sites [] c l p u ->
+      exists next, lreachable ge (layout_of md) l next /\ rep c next p u) ->
     (forall l p u, reaches mode c p u -> rep c l p u ->
       run_by mode (OutsideStep:=E) BufferEntry.owned (ProviderDelivery.result E w ge) ge (layout_of md)
         (cuts os md) rep c false l p u) ->

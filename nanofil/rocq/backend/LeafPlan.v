@@ -2,7 +2,7 @@
     named parameters. Its adapter calls a private [[frame]] after the
     promotion helper copies the arguments. We check the emitted code
     and the public caller's obligations together. *)
-From Stdlib Require Import List String ZArith Lia.
+From Stdlib Require Import List String ZArith Lia Relations.
 From Nanofil Require Import Syntax Semantics.
 From Backend Require Import Asm Plan Regs Amd64Flow Amd64File Amd64Word Amd64Machine Amd64Memory Amd64Step
   Amd64Procedure Amd64AuditCompiler Amd64Compiled Amd64LoopGuard Gimso SelectTerms SelectRuntime
@@ -55,7 +55,7 @@ Proof.
   pose proof Ready as (_ & _ & _ & Honest & _ & Built & _ & _ & _ & _ & _ & _ & Fn & _).
   set (rep := RootPaths.restrict (RootPosition.body E (rebind shared D) other pieces target leaf_env c test false (support D) [])).
   refine (RootProvider.select E _ _ _ _ c test q pieces target (mode D) false (support D) item0 first0 [] image0 ws res 41472 (fun x => locate x = None) rep Ready _ _).
-  - intros l p v State Body. exact (conj State Body).
+  - intros l p v State Body. exists l. split; [apply rt_refl|exact (conj State Body)].
   - intros l pc u Reach (State & _ & [x Site] & Cut).
     pose proof State as [Callers Exec0]. destruct l as [[f st0 locals doom pt] cs mem fuel].
     cbn [lc_callers lc_frame lf_at] in Callers,Exec0. subst cs. destruct pt as [| |b xs j]; try contradiction.
