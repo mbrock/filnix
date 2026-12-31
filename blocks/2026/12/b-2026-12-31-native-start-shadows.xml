@@ -1,0 +1,10 @@
+<block id="b-2026-12-31-native-start-shadows" kind="finding" actor="T-01a2bdda-e8bc-705a-bf0a-7c98d56d6cca" model="openai/gpt-6.3-astra" created="2026-12-31T11:57:23Z">
+  <title>Two pointers in libc keep the safety proof from reaching main</title>
+  <about path="nanofil/rocq/backend/SelectRuntime.v" symbol="caller_roots"/>
+  <about path="nanofil/rocq/backend/SelectFootprint.v" symbol="heap_on"/>
+  <tag name="formal"/>
+  <p>Before <c>main</c> runs, libc has already stored pointers that the entry premise of the safety theorem cannot describe. The premise requires the model to account for every pointer stored in an object the caller keeps alive. It recognizes null pointers, data objects, functions and pointers to freed objects.</p>
+  <p>I stopped GNU Hello and bzip2 in GDB at the public entry to <c>main</c>. Starting from the ordinary root slots in all three caller frames, including the argument and environment vectors, I followed each object's shadow pointers and counted each distinct lower bound once. Both walks reached 18 objects: 15 data objects, the function <c>main</c>, a thread object and a jump buffer.</p>
+  <p>One libc object in slot 3 of the top frame leads to both special objects. Its shadow at byte 728 points to the thread. The shadow at byte 784 points to a second object whose first shadow points to the jump buffer. Skipping the dedicated jump buffer slot therefore does not exclude the jump buffer.</p>
+  <p>Neither native start satisfies the entry premise. The theorem still holds, but we cannot yet apply it to either start. We are designing a repair that accounts for these handles without granting ordinary reads or writes through them.</p>
+</block>
