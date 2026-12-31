@@ -410,7 +410,7 @@ AMD64 = Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Asm Amd64Xmm Amd64Tota
   MarkCall MarkRoute LiveCut JointReceipt JointPacketReceipt \
   GetterState GetterMatch GetterVisit JointStaying JointMoves \
   RawPlan RawReject PacketStatic PacketReady PacketStep \
-  FlatSlots SendCut PacketNamed \
+  FlatSlots CallerCut SendCut PacketNamed \
   OriginStack OriginFixed OriginTarget DirectChild JointVisits JointRemaining JointAssembly \
   AdapterRows AdapterStart AdapterEntry
 

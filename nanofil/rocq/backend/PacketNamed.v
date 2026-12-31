@@ -9,7 +9,8 @@ From Backend Require Import Asm Layout Amd64Machine Amd64Flow Amd64ProcedureLoop
 From Backend Require DirectManifest NextChoice Push BufferedOrigin BufferedEvent UniqueCheck NativeEntry
   SelectReturn Joint LibraryOffer JointInvariant JointFamilies JointPolicy PacketDriver BufferEntry SelectLibrary
   DirectGrants LocalRoot LiveReturn SelectBank SelectLocalSpace.
-From Backend Require PacketStep PacketStatic SendCut MarkRoute RawReject.
+From Backend Require PacketStep PacketStatic MarkRoute RawReject SelectIndirectLink SelectCrossProtect SelectFramedSafety PacketRoot LinkedIR.
+From Backend Require CallerCut SendCut.
 Import ListNotations.
 Local Open Scope Z_scope.
 Section Image.
@@ -42,16 +43,26 @@ Qed.
 
 (** We pass the free space to the provider at the checked continuation.
     When the provider returns, its receipt lets us restore the caller. *)
-Theorem named : JointFamilies.Named raw locate units relocate V providers start first.
+Theorem offer : forall i D c how j q r l site b xs p u F thread d,
+  let A := files i in let w := active_world V i D in
+  let B := files j in let m := lc_mem l in let k := address_of (addr A) (S p) in let child := invoke b xs m u k in
+  CallerCut.cut raw V providers i D how c l site xs ->
+  BufferedOrigin.generic_ask w (program A) (addr A) (table A) c how site b xs m p u F thread d ->
+  getter_route files locate i j r (site_name site) -> defines_packet B site -> generic_route L A B site b q ->
+  unique_line files locate i (S p) ->
+  JointInvariant.offer raw locate units relocate V providers start first i D j q how c p SelectIndirectLink.generic_line u
+    (fun t => SelectCrossProtect.slots_at (BufferedOrigin.lender c) t /\ exists o z,
+      PacketRoot.packet_delivery (LinkedIR.E_link L) (fun K => SelectFramedSafety.returned_slots (rebind w d) F child t K z)
+        F (rebind w d) (env B) child k t o z /\ Joint.receipt raw V providers i D l site xs o z).
 Proof.
-  intros i D c how j q r l site b xs p u F thread d B m k child Cut Ask Get Def Route Unique
+  intros i D c how j q r l site b xs p u F thread d A w B m k child Cut Ask Get Def Route Unique
     log rest v Cross Line Why Entry Prefix.
   pose proof Gates as (Built & _ & Envs & Targets & _ & Scan & _ & Pass & _ & Load & _).
   pose proof (RawReject.ordinary _ _ _ _ _ _ _ _ _ Pass _ _ _ _ _ _ (proj1 Entry)) as Eq. subst how.
   pose proof Ask as (_ & Miss & Member & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & [(_ & _ & Base & _ & Less & _) _] & Enter & _).
   destruct (PacketStatic.recover raw locate units relocate V providers library provide mark Pass Scan Built Load
     i j r site b q Miss Member Get Route) as (sig & _ & _ & _ & External & _).
-  destruct (SendCut.facts raw V providers i locate units relocate library provide mark start first D c _ l site xs Gates Entry Cut External)
+  destruct (SendCut.live raw V providers i locate units relocate library provide mark start first D c _ l site xs Gates Entry Cut External)
     as (Globals & Clear & Saved).
   assert (Account : entry_account files V L first j child BufferedOrigin.ordinary).
   { pose proof Entry as (_ & Parent & _ & _ & _ & _ & Frame & _).
@@ -88,5 +99,11 @@ Proof.
   destruct (Return i D c _ j q p u site b xs m F thread d r t Envs Scan Entry Child Get Def Route Event (Actual eq_refl) Full)
     as (Slots & o & z & Delivery & Accepted & Paid).
   split; [exact Slots|]. exists o,z. split; [exact Delivery|exact (Pop i D c l site xs o z Saved Accepted Paid)].
+Qed.
+
+Corollary named : JointFamilies.Named raw locate units relocate V providers start first.
+Proof.
+  intros i D c how j q r l site b xs p u F thread d B m k child Cut.
+  exact (offer i D c how j q r l site b xs p u F thread d (CallerCut.forget _ _ _ _ _ _ _ _ _ _ Cut)).
 Qed.
 End Image.
