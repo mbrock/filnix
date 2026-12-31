@@ -70,34 +70,14 @@ Lemma enter log i p u op suf args h j q v :
   suspend log i p u j q -> covers (into i p u j q :: log) j q v -> stack (into i p u j q :: log) j q v.
 Proof.
   intros Stack At Step Push Cover. inversion Stack as [???? Seen _ Resume]; subst.
-  destruct Seen as (r & a & d & f & Old).
-  destruct (Push _ _ _ _ Old) as (_ & frame & owner' & D' & child & New & Owner & Pc & _).
-  constructor; [now exists (frame :: r),owner',D',child|exact Cover|].
-  intros later k b t Same All Return.
-  destruct (All _ _ _ _ New) as (fr & tail & Eq & K & B & _). injection Eq as Eq _; subst fr. rewrite Owner in K. rewrite Pc in B. subst k b.
-  assert (Replay : replay i p u i (S p) t).
-  { intros s z history n Run Depth. apply (Return s z (into i p u j q :: history) n).
-    - exact (execute files locate relocate s z history i p u op suf args h j q (Some (into i p u j q)) v Run At Step).
-    - now apply deeper. }
-  assert (Restore : forall rest caller D c, account log rest i caller D c ->
-    account (back j i (S p) t :: later) rest i caller D c /\ holds rest i caller D c (S p) t).
-  { intros rest caller D c Before. destruct (Push _ _ _ _ Before) as (-> & g & e & R & z & InChild & G & Q & Saved & Parent & Continue).
-    destruct (All _ _ _ _ InChild) as (g' & rest' & Eq & _ & _ & Accept & Actual & Full). injection Eq as Eq _; subst g'.
-    split; [|now apply Continue]. pose proof (pop _ _ _ _ _ _ _ later rest g j e R z t (proj1 (Same _ _ _ _) InChild) Accept) as After.
-    now rewrite G,Q,Saved,Parent in After. }
-  assert (Before : forall rest caller D c, account (back j i (S p) t :: later) rest i caller D c -> account log rest i caller D c).
-  { intros rest caller D c After. unfold account in After. inversion After; subst.
-    match goal with H : explains _ _ _ _ _ _ _ later _ _ _ _ _ |- _ =>
-      pose proof (proj2 (Same _ _ _ _) H) as Earlier end.
-    unfold account in Earlier. inversion Earlier; subst; assumption. }
-  constructor.
-  - exists r,a,d,f. exact (proj1 (Restore _ _ _ _ Old)).
-  - intros rest caller D c Done. exact (proj2 (Restore _ _ _ _ (Before _ _ _ _ Done))).
-  - intros final dest pc y More Accepted Back. apply Resume.
-    + intros rest caller D c. split.
-      * intro E. exact (proj1 (More _ _ _ _) (proj1 (Restore _ _ _ _ E))).
-      * intro E. exact (Before _ _ _ _ (proj2 (More _ _ _ _) E)).
-    + intros rest caller D c E. exact (Accepted _ _ _ _ (proj1 (Restore _ _ _ _ E))).
-    + intros s z history n Run Depth. destruct (Replay _ _ _ _ Run Depth) as (more & Next & Size). exact (Back _ _ _ _ Next Size).
+  refine (ImageHistory.enter_with files locate relocate account holds _ stack log i p u op suf args h j q v
+    layer Seen Resume At Step Cover _ (ImageHistory.before_call files locate units V L start first log i p u j q)).
+  intros rest caller D c Old.
+  destruct (Push _ _ _ _ Old) as (-> & g & e & R & z & Child & G & Q & Saved & Parent & Continue).
+  exists (g :: rest),e,R,z. split; [exact Child|].
+  intros later k b t New (fr & tail & Eq & K & B & Accept & Actual & Full). injection Eq as Eq _; subst fr.
+  split; [congruence|]. split; [congruence|]. intro Replay. split; [|now apply Continue].
+  pose proof (pop _ _ _ _ _ _ _ later rest g j e R z t New Accept) as After.
+  now rewrite G,Q,Saved,Parent in After.
 Qed.
 End History.

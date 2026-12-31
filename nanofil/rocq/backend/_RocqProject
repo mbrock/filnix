@@ -1999,7 +1999,13 @@ ImageExtended.v
 EntryCarry.v
 ImageSeparation.v
 ScopeCheck.v
+NativeEntry.v
+Spine.v
+Push.v
+DirectCursor.v
+NativeDirect.v
 DirectUpgrade.v
+NativeCompatibility.v
 DirectBuild.v
 DirectControl.v
 DirectPoll.v
@@ -2012,6 +2018,7 @@ FastPair.v
 FastEntry.v
 FastFrame.v
 FastReplay.v
+Separate.v
 BindingTest.v
 MachineControl.v
 RelayFirst.v
@@ -2035,3 +2042,4 @@ PacketSend.v
 PacketReceipt.v
 PacketAccess.v
 PacketDriver.v
+PacketFast.v

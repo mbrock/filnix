@@ -1,13 +1,13 @@
-(** A checked direct image already has an explanation for every
-    machine history. We reuse those explanations and show that the
-    extra call rules cannot give a different account of the same log. *)
+(** A program that calls functions by name can use the safety rules
+    for programs that also call through pointers. We show that the
+    extra rules cannot change which calls explain a given execution. *)
 From Stdlib Require Import List String ZArith Bool.
 From Stdlib Require Fin.
 From Nanofil Require Import Syntax.
 From Backend Require Import Gimso SelectTerms SelectRuntime SelectImport SelectCrossEdge
   FunctionImage ImageExtended.
 From Backend Require GenericMiss BufferEntry BufferedOrigin BufferedEvent LinkedIR ImageViews PacketRoot.
-From Backend Require DirectNarrow DirectManifest Ownership.
+From Backend Require DirectNarrow DirectManifest Ownership NativeEntry ImageEnter EntryCarry.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope list_scope.
@@ -26,9 +26,9 @@ Variable first : function_call.
 Local Abbreviation old := (FunctionImage.explains files locate units V L start first).
 Local Abbreviation extended := (explains_extended files locate units relocate V L start first).
 
-(** The original rules do not constrain the memory at a call. To reuse
-    an explanation we need the entry facts for every memory that those
-    rules allow. [upgrade_flat] derives them from the file checks. *)
+(** A callee needs space for its local variables and access to imported
+    data. The old rules allow any memory at a call, so we must meet
+    both requirements in every such memory. *)
 Hypothesis Room : forall ge n j b xs m u k, L ge n = Some (env (files j),callee b) ->
   entry_facts files V j (invoke b xs m u k).
 
@@ -41,16 +41,35 @@ Proof.
   - eapply generic_call; [eassumption|eassumption|eassumption|eassumption|eassumption|eapply Room; exact (proj1 H3)].
 Qed.
 
+Let called := ImageEnter.called files locate units relocate V L start first.
+Let called_at := NativeEntry.called_at files locate units relocate V L start first.
+
+(** The machine runs the same code. We record that each caller passed
+    its arguments without converting them. *)
+Lemma forward i D c : called i D c -> called_at i D c BufferedOrigin.ordinary.
+Proof.
+  intros (log & rest & p & Run & Label & Why).
+  exists log,(ordinary_stack rest),p. split; [exact Run|]. split; [exact Label|]. now apply lift.
+Qed.
+
+(** Any replacement for the memory premise must still justify the
+    resources of every entry that the old rules admit. *)
+Lemma forward_needs : ready (ImageViews.at_file V start) (program (files start)) first -> globals files V (call_memory first) ->
+  (forall i D c, called i D c -> called_at i D c BufferedOrigin.ordinary) ->
+  forall i D c, called i D c -> entry_facts files V i c.
+Proof.
+  intros Ready Init Lift i D c Old. destruct (Lift i D c Old) as (log & rest & p & _ & _ & Why).
+  exact (proj1 (EntryCarry.carried files V locate units relocate L start first log rest i i D c _ Ready Init Why)).
+Qed.
+
 (** An old explanation rules out every new kind of call in the log,
     including calls that have already returned. In particular, all
     suspended callers and the active function keep ordinary bindings. *)
-Local Theorem conservative log rest i caller D c : old log rest i caller D c ->
-  forall stack j who d child how, extended log stack j who d child how <->
+Lemma back log stack j who d child how : extended log stack j who d child how ->
+  forall rest i caller D c, old log rest i caller D c ->
     how = BufferedOrigin.ordinary /\ exists r, stack = ordinary_stack r /\ old log r j who d child.
 Proof.
-  intros H stack j who d child how. split.
-  2: intros [-> [r [-> X]]]; now apply lift.
-  intro X. revert rest i caller D c H. induction X; intros r0 i0 j0 d0 c0 Past.
+  intro X. induction X; intros r0 i0 j0 d0 c0 Past.
   1: split; [reflexivity|exists []; split; [reflexivity|constructor]].
   all: assert (Suffix : exists r i j d c, old log r i j d c) by
     (inversion Past; subst; do 5 eexists; eassumption).
@@ -66,6 +85,26 @@ Proof.
   - exfalso. destruct H as (raw & s & cfg & F & ys & words & fr & Packet & _). eapply GenericMiss.excludes; [exact Packet|exact Past].
   - exfalso. destruct H as (d & raw & s & cfg & F & Packet & _). eapply GenericMiss.excludes; [exact Packet|exact Past].
   - exfalso. eapply BufferedEvent.excludes; [exact H|exact Prev|exact Past].
+Qed.
+
+(** A call through a pointer can also pass its arguments unchanged.
+    We use the original safety proof to rule out such calls along the
+    path that the machine took. *)
+Lemma backward : safe_execution files locate units relocate V L start first ->
+  forall i D c how, called_at i D c how -> how = BufferedOrigin.ordinary /\ called i D c.
+Proof.
+  intros Safe i D c how (log & rest & p & Run & Label & Why).
+  destruct (Safe log i p _ Run) as (_ & _ & (r & caller & d & o & One) & _).
+  destruct (back _ _ _ _ _ _ _ Why _ _ _ _ _ One) as [-> (r1 & _ & Old)]. split; [reflexivity|]. now exists log,r1,p.
+Qed.
+
+Local Theorem conservative log rest i caller D c : old log rest i caller D c ->
+  forall stack j who d child how, extended log stack j who d child how <->
+    how = BufferedOrigin.ordinary /\ exists r, stack = ordinary_stack r /\ old log r j who d child.
+Proof.
+  intros H stack j who d child how. split.
+  - intro X. exact (back _ _ _ _ _ _ _ X _ _ _ _ _ H).
+  - intros [-> [r [-> X]]]. now apply lift.
 Qed.
 
 (** This proof reuses an existing account of every reachable log.
@@ -97,19 +136,47 @@ End Accounts.
 (** The current checker excludes both local allocations and copies of
     unpinned imports. Neither condition therefore requires a new promise
     from the loader when we reuse a safety proof for a checked image. *)
+Section Narrow.
+Context {count : nat}.
+Variable raw : Fin.t count -> file.
+Variable V : @ImageViews.views count.
+Variable providers : list (Term.name * Fin.t count).
+Let files := DirectManifest.image raw V providers.
+Let L := DirectManifest.lookup raw V providers.
+Hypothesis Good : forall i, built (files i).
+Hypothesis Ok : DirectNarrow.checked raw V providers = true.
+Let Check j : DirectNarrow.check (ImageViews.at_file V j) (program (files j)) = true :=
+  proj1 (forallb_forall _ _) Ok j (Ownership.full _ j).
+
+Lemma laws j : view_laws files V j.
+Proof. split; intros (g & Member & Locals); exfalso; exact (Locals (DirectNarrow.no_locals _ _ _ (Check j) Member)). Qed.
+
+Lemma no_cold m : globals files V m.
+Proof.
+    intros i name g flag w ((f & block & d & F & B & I) & _ & Direct & Alias & Data & Free & Calls) No Row.
+    assert (P : DirectNarrow.check w (program (files i)) = true) by exact (Check i).
+    pose proof (proj1 (forallb_forall _ _) P _ F) as H. cbn [DirectNarrow.test] in H. apply Bool.andb_true_iff in H as [_ H].
+    pose proof (proj1 (forallb_forall _ _) (proj1 (forallb_forall _ _) H _ B) _ I) as Pin.
+    cbn [DirectNarrow.pinned] in Pin. rewrite Direct,Alias,Data,No,Free,Calls in Pin. discriminate.
+Qed.
+
+Lemma entries ge n j b xs m u k : L ge n = Some (env (files j),callee b) -> entry_facts files V j (invoke b xs m u k).
+Proof.
+  intro Found. split; [|apply no_cold]. apply room_of_requirements with (D:=empty_frame). apply flat_locals.
+  - exact (DirectNarrow.no_locals _ _ _ (Check j) (DirectNarrow.linked raw V providers Good ge n j b Found)).
+  - intros g Member. exact (DirectNarrow.no_locals _ _ _ (Check j) Member).
+Qed.
+
+Lemma forward_narrow locate units relocate start first i D c :
+  ImageEnter.called files locate units relocate V L start first i D c ->
+  NativeEntry.called_at files locate units relocate V L start first i D c BufferedOrigin.ordinary.
+Proof. apply forward. exact entries. Qed.
+End Narrow.
+
 Theorem upgrade_flat {count} (raw : Fin.t count -> file) locate units relocate V providers start first :
   let files := DirectManifest.image raw V providers in let L := DirectManifest.lookup raw V providers in
   (forall i, built (files i)) -> DirectNarrow.checked raw V providers = true ->
   agrees first -> safe_execution files locate units relocate V L start first -> safe_extended files locate units relocate V L start first.
 Proof.
-  intros files L Good Ok Agree. apply upgrade; [|exact Good|exact Agree]. intros ge n j b xs m u k Found.
-  pose proof (proj1 (forallb_forall _ _) Ok j (Ownership.full _ j)) as Check.
-  split.
-  - apply room_of_requirements with (D:=empty_frame). apply flat_locals; [exact (DirectNarrow.no_locals _ _ _ Check (DirectNarrow.linked raw V providers Good ge n j b Found))|].
-    intros g Member. exact (DirectNarrow.no_locals _ _ _ Check Member).
-  - intros i name g flag w ((f & block & d & F & B & I) & _ & Direct & Alias & Data & Free & Calls) No Row.
-    assert (P : DirectNarrow.check w (program (files i)) = true) by exact (proj1 (forallb_forall _ _) Ok i (Ownership.full _ i)).
-    pose proof (proj1 (forallb_forall _ _) P _ F) as H. cbn [DirectNarrow.test] in H. apply Bool.andb_true_iff in H as [_ H].
-    pose proof (proj1 (forallb_forall _ _) (proj1 (forallb_forall _ _) H _ B) _ I) as Pin.
-    cbn [DirectNarrow.pinned] in Pin. rewrite Direct,Alias,Data,No,Free,Calls in Pin. discriminate.
+  intros files L Good Ok Agree. apply upgrade; [exact (entries raw V providers Good Ok)|exact Good|exact Agree].
 Qed.
