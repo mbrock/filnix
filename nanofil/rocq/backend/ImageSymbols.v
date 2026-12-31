@@ -82,7 +82,7 @@ Qed.
     a compiled getter need not have an answer in the library. *)
 Theorem loaded_file T L H i md w : admissible L T -> candidate T H i md <> None ->
   let D := relocate L T in hello_service D i w H ->
-  let rt := runtime D (graft D H) i in let ge := mkGenv md (globals D i) free_res in
+  let rt := runtime D (graft D H) i in let ge := image_env D i md in
   honest (view_of D i w) rt /\ environment_of md rt ge /\
   forall r, In r (rows T i) -> lookup (key r) (ge_globals ge) = Some (pointer (shift L r)).
 Proof.

@@ -66,12 +66,32 @@ Inductive fn_def : Type := Defined (f : func) | Outside (n : name).
 (** The global environment [genv] holds the decoded [module], the
     global symbol table mapping each top-level name to its allocated
     [ptr], and the [[runtime]] deallocator [ge_free] invoked when the
-    program calls `c: free`. *)
-Record genv : Type := mkGenv {
+    program calls `c: free`. A linked image also records the addresses
+    of functions whose pointers can cross file boundaries. *)
+Record genv : Type := mkEnvironment {
   ge_module : module;
   ge_globals : list (name * ptr);
-  ge_free : word -> mem -> option (res unit * mem)
+  ge_free : word -> mem -> option (res unit * mem);
+  ge_registry : option (name -> option Z)
 }.
+
+Abbreviation mkGenv md gs free := (mkEnvironment md gs free None).
+
+(** A linked file can receive a function pointer without importing its name.
+    A visible function already has its address. A local data object with
+    the same name must not hide a function pointer from another file. *)
+Definition function_pointer ge n :=
+  let local := lookup n (ge_globals ge) in
+  match ge_registry ge, local with
+  | None, _ | _, Some (mkPtr _ (Fn _)) => local
+  | Some addresses, _ => option_map (fun b => mkPtr b (Fn n)) (addresses n)
+  end.
+
+Lemma visible_function ge n p : lookup n (ge_globals ge) = Some p -> ptr_cap p = Fn n ->
+  function_pointer ge n = Some p.
+Proof.
+  destruct p as [b c]. intros L [= ->]. unfold function_pointer. rewrite L. now destruct (ge_registry ge).
+Qed.
 
 (** Given a symbol [name] and a module's item list, [find_direct]
     searches for a [Defined] or [Outside] function with that exact
@@ -380,7 +400,7 @@ Definition invalidate_locals (locals : list (name * option oid)) (m : mem) : opt
 Definition function_check_res (ge : genv) (p : ptr) : option (res unit) :=
   match ptr_cap p with
   | Fn f =>
-      Some (match lookup f (ge_globals ge) with
+      Some (match function_pointer ge f with
             | Some fp => if ptr_addr fp =? ptr_addr p then ok else RTrap NotAFunction
             | None => RTrap NotAFunction
             end)

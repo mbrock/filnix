@@ -43,7 +43,7 @@ Proof.
   destruct Local as (_ & _ & g & Find). exists b,g. split; [exact Row|]. split; [now apply (Header v m)|].
   split; [exact Symbol|]. split; [exact Lookup|]. split.
   - unfold find_fn. now rewrite (proj1 (environment_base _ _ _ Env)), Find.
-  - unfold function_check_res. cbn [ptr_cap]. rewrite Lookup. cbn [ptr_addr]. now rewrite Z.eqb_refl.
+  - unfold function_check_res. cbn [ptr_cap]. rewrite (visible_function _ _ _ Lookup eq_refl). cbn [ptr_addr]. now rewrite Z.eqb_refl.
 Qed.
 
 Definition getter_lines n := [ins "lea" "q" [ORip (payload_of (function_object_symbol (name_text n))); reg "rax"];

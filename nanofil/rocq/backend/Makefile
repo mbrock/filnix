@@ -332,7 +332,7 @@ AMD64 = Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Asm Amd64Xmm Amd64Tota
   FunctionImage ImageBinding ImageSightings ImageLines ImageFold ImageBytes OverrideExample FoldExample BoundExample \
   SharedLayout SharedBranches \
   ViewFiles ViewHonest ViewReady ViewRun ViewSites ViewGetter \
-  ImageEnvironment ImageRows ImageShift ImageCalls ImageGraft Service ImageServices ImageInventory ImageSymbols ViewEnvironment \
+  ImageEnvironment ImageRows ImageRegistry ImageLinks ImageFixed ImageShift ImageCalls ImageGraft Service ImageServices ImageInventory ImageSymbols ViewEnvironment \
   HelloResidual \
   FileCuts ImageCore ImageAdmission ColdOrigin ColdPath ColdViews ColdLines ColdSteps ColdInit ColdVisit ViewCold \
   LockHeap LockPublish LockHelpers LockPath LockSites LockLinks LockReady LockRoots LockRequest LockReturn \
@@ -373,7 +373,7 @@ AMD64 = Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Asm Amd64Xmm Amd64Tota
   DirectReturn DirectCall DirectProvider DirectProviderExample DirectPolicy DirectFrame DirectHistory DirectVisit DirectMachine DirectManifest \
   LibraryMixed LibraryOffer LibraryGeneric LibraryReceipt LibraryRegistered LibraryCut LibraryFree LibrarySegment LibraryTransmit \
   LibraryPacket LibraryBuffer \
-  DirectGetter DirectFunctionExample DirectSelect DirectCheck DirectPrefix DirectResources LibraryChoice LibraryEmpty LibrarySafety \
+  DirectGetter DirectFunctionExample DirectSelect DirectLinks DirectCheck DirectPrefix DirectResources LibraryChoice LibraryEmpty LibrarySafety \
   DirectSafety DirectNarrow DirectGrants DirectBuild DirectControl DirectPoll StackPair LibraryPolarity LibraryNested LibraryVariadic \
   BufferEntry BufferBody BufferCells BufferSize Receipt BufferReturn BufferCross Pointwise ThroughPacket NarrowReturn VoidReturn \
   FastEvent ImageExtended FastPair FastEntry FastFrame FastReplay \

@@ -43,7 +43,7 @@ Theorem invoke {result : FileCall.exit_contract} (LocalExit : SelectCall.local_e
   Abi.lower_function sy f = Some pl -> allocated_context sy f pl = Some rc -> rc_framed rc = true -> depth rc mod 16 = 0 ->
   (allow_locals = false -> local_objects f = []) -> saved_locals md c lf cs ->
   (local_objects f <> [] -> SelectLocalState.live w md c l u /\ SelectLocalState.done_at (lc_frame l)) -> SelectImportLane.dynamic_home pm rc d -> lookup q (view pm st) = Some (WPtr (mkPtr base (Fn n))) ->
-  lookup n (ge_globals ge) = Some (mkPtr base (Fn n)) -> packed rc s u (view pm st) R (SelectImport.buffer_args args) xs zs ->
+  function_pointer ge n = Some (mkPtr base (Fn n)) -> packed rc s u (view pm st) R (SelectImport.buffer_args args) xs zs ->
   map_option (arg_x ge (view pm st)) args = Some xs ->
   slot (rc_cx rc) KAux = Some off -> 8 <= off <= depth rc -> contents s u off = base -> wrap S64 base = base ->
   function_lower w n = Some base -> SelectImport.dynamic_links w md a ge -> SelectImport.needs_dynamic md = true ->

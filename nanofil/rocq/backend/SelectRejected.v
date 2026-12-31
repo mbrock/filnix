@@ -55,7 +55,7 @@ Theorem rejected_operand {rt code} (a : addresses rt code) w md c ge lo l v K ro
   let lw := get_reg S64 RCX u in let addr := get_reg S64 RAX u in
   retained_on w md c l v K ro arrays -> lower_on K (lc_mem l) ro v lw cap ->
   linked_lower rt ro lw cap -> bytes u = bytes v -> mapped u = mapped v ->
-  (forall n, cap = Fn n -> lookup n (ge_globals ge) = Some (mkPtr lw (Fn n))) ->
+  (forall n, cap = Fn n -> function_pointer ge n = Some (mkPtr lw (Fn n))) ->
   function_check_res ge (mkPtr addr cap) = Some (RTrap NotAFunction) -> rejected a c lo l u.
 Proof.
   intros lw addr Held Root Link Bytes Map Global Bad. unfold rejected. fold lw addr. intro NZ.

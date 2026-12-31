@@ -289,7 +289,7 @@ Definition observed := LinkedIR.observed.
     has a name that the linker chooses. *)
 Definition indirect_row n base b tag adapter :=
   let g := callee b in
-  lookup n (ge_globals ge) = Some (mkPtr base (Fn n)) /\ find_fn ge n = None /\
+  function_pointer ge n = Some (mkPtr base (Fn n)) /\ find_fn ge n = None /\
   (if is_free_name n then n = free_name /\ g = free_signature n /\ tag = 1065 /\
      adapter = "pizlonated2ET1065" /\ SelectFree.free_library w a ge
    else find_fn (environment b) n = Some (Semantics.Defined g)) /\
@@ -429,7 +429,7 @@ Definition indirect_site (cfg : config) site :=
     fr_at fr = Exec (site_label site)
       (RawCall (site_result site) (Tmp q) (site_args site) :: site_rest site) (site_jump site) /\
     value_x ge (fr_env fr) F (Tmp q) = Some (WPtr (mkPtr b (Fn n))) /\
-    lookup n (ge_globals ge) = Some (mkPtr b (Fn n)) /\
+    function_pointer ge n = Some (mkPtr b (Fn n)) /\
     function_check_res ge (mkPtr b (Fn n)) = Some ok /\ find_fn ge n = None.
 
 Lemma ordinary_site cfg site : indirect_site cfg site /\ is_free_name (site_name site) = false <->

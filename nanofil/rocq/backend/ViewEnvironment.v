@@ -43,7 +43,7 @@ Definition seed j := World (valid_call (w j)) (borrows (w j))
   (data_cache (w j)) (origin_table (w j)) (singleton (w j)) (function_lower (w j))
   (fast_object (w j)) (imported (w j)) (imported_data_names (w j)) (registered_frame (w j)) (local_space (w j)).
 Definition model j := view_of image (unit_id j) (seed j).
-Definition environment j := mkGenv (md j) (globals image (unit_id j)) free_res.
+Definition environment j := image_env image (unit_id j) (md j).
 
 Lemma constructed j : candidate image service (unit_id j) (md j) = Some (environment j,link j).
 Proof.
@@ -176,7 +176,7 @@ Definition units j := File (md j) (listing j) (link j) (placement j) (environmen
 Definition calling := SelectImportExample.program ++ md src.
 Definition inner := TAtom "inner".
 Lemma direct_call : imports_ok image calling = true /\ outside_name calling inner /\
-    candidate image service 0 calling = Some (mkGenv calling (globals image 0) free_res,link src) /\
+    candidate image service 0 calling = Some (image_env image 0 calling,link src) /\
     Term.lookup inner (globals image 0) = Some (mkPtr 4096 (Fn inner)) /\
     imported (model src) inner = true /\ function_lower (model src) inner = Some 4096.
 Proof.

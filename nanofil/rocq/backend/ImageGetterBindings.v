@@ -91,7 +91,7 @@ Proof.
   unfold candidate in C. destruct (_ && _)%bool eqn:Ok in C; [|contradiction].
   assert (In (shift L r) (rows U (index i))) as Here.
   { unfold U. rewrite rows_shift. apply in_map,filter_In. split; [exact R|]. unfold visible. now rewrite Read,orb_true_r. }
-  exact (rows_lookup U H (index i) md (mkGenv md (globals U (index i)) free_res) (runtime U H (index i))
+  exact (rows_lookup U H (index i) md (image_env U (index i) md) (runtime U H (index i))
     (shift L r) ltac:(unfold candidate; now rewrite Ok) Here).
 Qed.
 

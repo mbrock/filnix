@@ -3778,7 +3778,7 @@ Theorem fast_at_run_by (route : routing a) (HereFast : forall v dst, line_at a (
   SelectScope.outgoing md scope (fn x) ->
   (forall p sig n, choose p sig = Some n -> SelectFastSource.copied_function (fn x) p = Some n \/
     exists base entry, lookup p (view (lo_place lo (fn x)) (lf_store (lc_frame l))) = Some (WPtr (mkPtr base (Fn n))) /\
-      lookup n (ge_globals ge) = Some (mkPtr base (Fn n)) /\ SelectRuntime.function_lower w n = Some base /\
+      function_pointer ge n = Some (mkPtr base (Fn n)) /\ SelectRuntime.function_lower w n = Some base /\
       SelectRuntime.fast_object w n = Some (sig,entry)) ->
   fast_at md x choose = true -> site os md x l pc -> cuts os md pc = true -> reaches route c pc u -> inv_by w md os a ge borrowed route c l pc u ->
   run_by route (OutsideStep:=OutsideStep) FileCall.owned (SelectFileExit.file_result OutsideStep w ge) ge lo (cuts os md) (rep os md (inv_by w md os a ge borrowed route)) c false l pc u.
@@ -3831,14 +3831,14 @@ Proof.
   pose proof (replay_local _ _ _ _ _ _ _ Program Ready Replay Loc) as CheckReplay.
   pose proof Roots as (K & ro & arrays & Heap & _ & [Active _] & _).
   assert (Resolved : exists base entry, lookup p (view (lo_place lo (fn x)) st) = Some (WPtr (mkPtr base (Fn n))) /\
-    lookup n (ge_globals ge) = Some (mkPtr base (Fn n)) /\ SelectRuntime.function_lower w n = Some base /\
+    function_pointer ge n = Some (mkPtr base (Fn n)) /\ SelectRuntime.function_lower w n = Some base /\
     SelectRuntime.fast_object w n = Some (sig,entry)).
   { destruct Choose as [Copied|Dynamic]; [|exact Dynamic].
     pose proof (SelectFastForm.copied_local _ _ _ _ _ _ _ Member Copied Callee) as Local.
     destruct (SelectFunctionGet.function_address md rt ge w c n u m Environment' Honest Ready Local
       (SelectRetained.history_at _ _ _ _ _ _ _ _ Heap)) as (base & def & Pin & _ & _ & GlobalOk & _).
     destruct (SelectRuntime.initial_fast _ _ _ Ready _ _ _ (Fast Local)) as [entry Row].
-    exists base,entry. split; [|auto].
+    exists base,entry. split; [|split; [exact (visible_function _ _ _ GlobalOk eq_refl)|auto]].
     exact (SelectFastSource.checked_copy _ _ _ _ _ _ _ _ _ _ _ _ Valid Plain Reads Env Ready AtCheck CheckReplay eq_refl eq_refl Copied GlobalOk). }
   destruct Resolved as (base & entry & Value & GlobalOk & Pin & Row).
   destruct (SelectRuntime.linked_functions _ _ Honest _ _ Pin) as [Link Header].
@@ -4089,9 +4089,9 @@ Proof.
   apply (SelectImport.restrict_accounts _ _ _ _ _ scope (fun _ => true) (fun f Here _ => Whole f Here)) in Account.
   assert (Resolution :
     (function_check_res ge (mkPtr addr cap) = Some (RTrap NotAFunction) /\
-      (forall n, cap = Fn n -> lookup n (ge_globals ge) = Some (mkPtr lw (Fn n)))) \/
+      (forall n, cap = Fn n -> function_pointer ge n = Some (mkPtr lw (Fn n)))) \/
     exists n tag entry, cap = Fn n /\ addr = lw /\ SelectRuntime.function_lower w n = Some lw /\
-      lookup n (ge_globals ge) = Some (mkPtr lw (Fn n)) /\
+      function_pointer ge n = Some (mkPtr lw (Fn n)) /\
       (SelectRuntime.fast_object w n = Some (tag,entry) \/ (tag = 0 /\ SelectRuntime.fast_object w n = None /\
         exists generic, SelectImport.generic_header w lw generic)) /\
       (SelectImport.needs_dynamic md = true \/ (tag = sig /\ SelectRuntime.fast_object w n = Some (tag,entry))) /\
@@ -4116,7 +4116,7 @@ Proof.
       rewrite Value in Copied. injection Copied as -> ->.
       rewrite (SelectRejected.pinned_function _ _ _ _ _ _ _ Root) in Pin. injection Pin as <-.
       right. exists n,sig,entry. split; [reflexivity|]. split; [reflexivity|].
-      split; [now apply (SelectRejected.pinned_function _ _ _ _ _ _ _ Root)|]. split; [exact GlobalOk|].
+      split; [now apply (SelectRejected.pinned_function _ _ _ _ _ _ _ Root)|]. split; [exact (visible_function _ _ _ GlobalOk eq_refl)|].
       split; [now left|]. split; [right; now split|]. left. exists g,bytes,ws,res.
       split; [exact Find|]. split; [now left|]. now apply SelectDynamicForm.path_spec.
     - pose proof (SelectImport.dynamic_site _ _ _ _ _ Member InBlock (proj1 Both) Copy) as Dynamic.

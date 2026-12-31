@@ -257,7 +257,7 @@ Proof using Hi.
     by exact (hello_image_fn_sym _ _ (or_introl eq_refl)).
   split_and!; try lia; try obj; try ro; try reflexivity.
   - exact (hello_image_fn_sym _ _ (or_intror (or_introl eq_refl))).
-  - unfold function_check_res. cbn [ptr_cap ptr_addr ge_globals]. rewrite Hc. reflexivity.
+  - unfold function_check_res. cbn [ptr_cap ptr_addr function_pointer ge_registry ge_globals]. rewrite Hc. reflexivity.
 Qed.
 
 End facts.

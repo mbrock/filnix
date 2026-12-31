@@ -27,7 +27,7 @@ Qed.
 
 Lemma fast_target os {rt} (a : addresses rt (output_lines os)) w ge n b sig entry i g pl rc v m :
   honest w rt -> represents_memory w v m -> function_lower w n = Some b ->
-  lookup n (ge_globals ge) = Some (mkPtr b (Fn n)) ->
+  function_pointer ge n = Some (mkPtr b (Fn n)) ->
   find_fn ge n = Some (Semantics.Defined g) -> fn_name g = n ->
   fast_object w n = Some (sig,entry) -> listing os i g pl rc ->
   label_pc (output_lines os) (impl_symbol sig (name_text n)) = Some (start os (Item i g pl rc Entry)) ->

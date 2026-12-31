@@ -110,6 +110,7 @@ Definition imports T i := map key (filter (fun r => reads i r &&
   match value r with Data _ _ => true | _ => false end) (inventory T)).
 Definition functions T := filter (fun r => match value r with Function _ => true | _ => false end) (inventory T).
 Definition lower T n := option_map (fun r => ptr_addr (pointer r)) (named (functions T) n).
+Definition image_env T i md := mkEnvironment md (globals T i) free_res (Some (lower T)).
 Definition foreign_function T n := match named (functions T) n with
   | Some r => match readers r with [] => false | _ => true end | None => false end.
 
@@ -162,11 +163,18 @@ Definition item_ok md i rs it := match it with
   | IFunc f => forallb (fun b => forallb (fun ins => match ins with
       | Let _ P Copy [Global n] => copy_ok md i rs n | _ => true end) (b_insts b)) (fn_blocks f)
   | _ => true end.
+
+(** After checking a pointer, the interpreter looks for its body in
+    the current file first. A definition or alias here must not divert
+    a call to a function that another file owns. *)
+Definition local_owner md i r :=
+  match find_fn (mkGenv md [] free_res) (key r) with
+  | Some _ => owns i r | None => true end.
 Definition candidate T H i md := let rs := rows T i in
   if unique (map fst (names T i)) && unique (map (fun r => name_text (key r)) rs) &&
      coherent T && unique (map (fun p => name_text (fst p)) (caches T i)) &&
-     forallb (fits T i) rs && forallb (item_ok md i rs) md
-  then Some (mkGenv md (globals T i) free_res, runtime T H i) else None.
+     forallb (fits T i) rs && forallb (item_ok md i rs) md && forallb (local_owner md i) (functions T)
+  then Some (image_env T i md, runtime T H i) else None.
 
 Definition constructor_claim := forall T H i md ge rt,
   getter_sound T H -> candidate T H i md = Some (ge,rt) -> environment_of md rt ge.

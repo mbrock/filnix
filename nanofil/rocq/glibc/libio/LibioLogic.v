@@ -92,7 +92,8 @@ Definition ge_fn (ge : genv) (n : string) (gf : func) : Prop :=
 (** Such a function's pointer passes `c: check_function`. *)
 Lemma ge_fn_check ge n gf : ge_fn ge n gf -> function_check_res ge (sym_ptr ge n) = Some ok.
 Proof.
-  intros (a & Hl & _ & _). unfold sym_ptr, function_check_res. rewrite Hl. cbn. rewrite Hl. cbn.
+  intros (a & Hl & _ & _). unfold sym_ptr, function_check_res. rewrite Hl. cbn [ptr_cap].
+  rewrite (visible_function ge _ _ Hl eq_refl). cbn.
   rewrite Z.eqb_refl. reflexivity.
 Qed.
 

@@ -1678,6 +1678,9 @@ ViewSites.v
 ViewGetter.v
 ImageEnvironment.v
 ImageRows.v
+ImageRegistry.v
+ImageLinks.v
+ImageFixed.v
 ImageShift.v
 ImageCalls.v
 ImageGraft.v
@@ -1963,6 +1966,7 @@ LibraryBuffer.v
 DirectGetter.v
 DirectFunctionExample.v
 DirectSelect.v
+DirectLinks.v
 DirectCheck.v
 DirectPrefix.v
 DirectResources.v

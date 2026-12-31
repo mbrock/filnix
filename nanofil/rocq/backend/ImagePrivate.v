@@ -77,7 +77,7 @@ Definition prepare (sources : list Syntax.module) :=
   then Some rs else None.
 
 (** The loader can omit functions whose address nobody takes. If it
-    supplies a row for a local function, only the owner may see it. *)
+    supplies a row for a local function, only the owner may name it. *)
 Definition row_ok rs row := let n := ImageEnvironment.key row in original n &&
   match ImageEnvironment.provider row with
   | None => true

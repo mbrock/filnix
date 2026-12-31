@@ -179,7 +179,7 @@ Proof using Hfn.
   pose proof D1 as (p & -> & Hl & Hc).
   exists (put d (WPtr p) e). split.
   - intros f ls l rest j cs m fuel _. apply rule_check_function; [exact Ev|].
-    unfold function_check_res. rewrite Hc, Hl, Z.eqb_refl. reflexivity.
+    unfold function_check_res. rewrite Hc, (visible_function _ _ _ Hl Hc), Z.eqb_refl. reflexivity.
   - exists ρ1. apply M_bind; [exact HM1 | exact W1 | exact D1].
 Qed.
 

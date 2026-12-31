@@ -2,11 +2,11 @@
     its function pointer to the second, where the same spelling would
     otherwise select the wrong function object. *)
 From Stdlib Require Import List String Bool ZArith.
-From Nanofil Require Import Term Syntax Values Semantics.
+From Nanofil Require Import Term Syntax Values Memory Semantics.
 From Nanofil Require IRNotation.
 From Backend Require Import Asm Layout Amd64Compiled Amd64AuditCompiler Located
   SelectRep SelectRuntime ImageEnvironment ImagePrivate.
-From Backend Require Regs ImageBuild.
+From Backend Require Regs ImageBuild ImageLinks.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope Z_scope.
@@ -63,6 +63,34 @@ Example library_homonym : prepare [left] = Some [a] /\
   Emit.decode_private "image_private(02,writer)" = None /\
   Emit.decode_private "image_private(12,writer)" = Some (12,"writer").
 Proof. vm_compute. repeat split. Qed.
+
+(** The second file receives the first writer without importing it.
+    The link must reach the first body even with no direct calls or
+    fast entries. Removing that body or its file fails the check. *)
+Definition source i := if Nat.eqb i 0 then qualify a left else qualify b right.
+Definition receiver := image_env image 1 (source 1%nat).
+Example callback : lookup x (ge_globals receiver) = None /\
+  function_check_res receiver (mkPtr 4096 (Fn x)) = Some ok /\
+  function_check_res receiver (mkPtr 8192 (Fn x)) = Some (RTrap NotAFunction) /\
+  ImageLinks.checked image source 2 = true /\
+  ImageLinks.checked image source 1 = false /\
+  ImageLinks.checked image (fun _ => source 1%nat) 2 = false /\
+  ImageLinks.links image source (fun _ _ => None) receiver x =
+    Some (image_env image 0 (source 0%nat),mkFunc x (fn_linkage first) (fn_ret first) [] (fn_blocks first)).
+Proof. vm_compute. repeat split. Qed.
+
+(** An unqualified name could enter the wrong body after the check.
+    We reject the collision even when the second definition is weak
+    or the interpreter reaches it through an alias. *)
+Definition unqualified := Table (fun _ => []) [Row writer (Some 0%nat) [] (Function 4096)]
+  (fun _ _ n => n) (fun _ => None) (fun _ => false) (fun _ => []) 16.
+Definition weak_writer := mkFunc writer (TAtom "weak") (fn_ret second) [] (fn_blocks second).
+Example collision H : candidate unqualified H 1 [IFunc echo] =
+    Some (image_env unqualified 1 [IFunc echo],runtime unqualified H 1) /\
+  candidate unqualified H 1 right = None /\
+  candidate unqualified H 1 [IFunc weak_writer] = None /\
+  candidate unqualified H 1 [IAlias writer (TAtom "export") (fn_name echo); IFunc echo] = None.
+Proof. repeat split; reflexivity. Qed.
 
 Example refusals : prepare [left; left] = None /\ prepare [left; [IFunc forged]] = None /\
   prepare [[IData (TAtom "slot") LLocal 8 [Sym x 0]]] = None /\

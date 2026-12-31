@@ -729,6 +729,6 @@ Proof using Type.
 Qed.
 
 Lemma fn_check g p : lookup g (ge_globals ge) = Some p -> ptr_cap p = Fn g -> function_check_res ge p = Some ok.
-Proof using Type. intros Hl Hc. unfold function_check_res. rewrite Hc, Hl, Z.eqb_refl. reflexivity. Qed.
+Proof using Type. intros Hl Hc. unfold function_check_res. rewrite Hc, (visible_function _ _ _ Hl Hc), Z.eqb_refl. reflexivity. Qed.
 
 End call.

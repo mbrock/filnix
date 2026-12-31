@@ -141,7 +141,7 @@ Qed.
 Theorem moved H i md : candidate T H i md <> None -> candidate T' H i md <> None.
 Proof.
   unfold candidate. destruct (_ && _)%bool eqn:Checks; [|contradiction]. intros _.
-  rewrite !andb_true_iff in Checks. destruct Checks as [[[[[A B] C] D] E] F].
+  rewrite !andb_true_iff in Checks. destruct Checks as [[[[[[A B] C] D] E] F] G].
   assert (Rows : forall r, In r (rows T i) -> In r (inventory T)) by (intros r R; unfold rows in R; now apply filter_In in R).
   replace (_ && _)%bool with true; [discriminate|]. symmetry. rewrite !andb_true_iff. repeat split.
   - now rewrite label_names.
@@ -150,6 +150,9 @@ Proof.
   - now rewrite cache_names.
   - rewrite rows_shift. rewrite forallb_forall in *. intros x X. apply in_map_iff in X as (r & <- & R). apply fits_shift; auto. unfold rows in R. now apply filter_In in R.
   - rewrite forallb_forall in *. intros it I. apply item_shift. auto.
+  - unfold functions in *. cbn [inventory T' relocate]. rewrite filter_map.
+    + rewrite forallb_forall in G |- *. intros x X. apply in_map_iff in X as (r & <- & R). exact (G r R).
+    + intros r _. unfold shift. cbn. destruct (provider r),(value r); reflexivity.
 Qed.
 End Shift.
 

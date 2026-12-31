@@ -100,7 +100,7 @@ Lemma indirect_receipt w md c ge f st locals b rest j cs m fuel r q args name ad
   program_ok md ge -> SelectRuntime.ready w md c -> LocatedReplay.replay md ge c l ->
   (xs <> [] -> base + req_extent (packet_request xs) <= 2^48) ->
   value_x ge (view (lo_place lo f) st) F (Tmp q) = Some (WPtr (mkPtr addr (Fn name))) ->
-  lookup name (ge_globals ge) = Some (mkPtr addr (Fn name)) ->
+  function_pointer ge name = Some (mkPtr addr (Fn name)) ->
   map_option (arg_x ge (view (lo_place lo f) st)) args = Some xs ->
   find_fn ge name = Some (Defined g) -> indirect_call_conv g r args xs = Some (Converted ys conv) ->
   fn_blocks g = first::bs -> variadic_func g = true ->

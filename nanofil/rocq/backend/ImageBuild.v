@@ -96,7 +96,7 @@ Variable imports : Fin.t count -> SelectImport.imports.
 Definition files i := let j := idx i in let r := runtime T (graft T H) j in
   File (source j) (listing j) r
     (ImageLines.build _ _ (lines i) base small r (helper i) (valid i) (linked i))
-    (mkGenv (source j) (globals T j) free_res) (imports i).
+    (image_env T j (source j)) (imports i).
 
 Theorem sound : library_sound T H -> forall i, built (files i).
 Proof.

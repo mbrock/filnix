@@ -48,7 +48,7 @@ Theorem rows_lookup : lookup_claim.
 Proof.
   intros T H i md ge rt r Cand R. unfold candidate in Cand.
   destruct (_ && _)%bool eqn:Checks in Cand; [|discriminate]. injection Cand as <- <-.
-  rewrite !andb_true_iff in Checks. destruct Checks as [[[[[_ Names] _] _] _] _].
+  rewrite !andb_true_iff in Checks. destruct Checks as [[[[[[_ Names] _] _] _] _] _].
   cbn. unfold globals. revert R Names. generalize (rows T i). intros rs.
   induction rs as [|x xs IH]; [contradiction|]. cbn. rewrite andb_true_iff,negb_true_iff.
   intros [->|InTail] [No Rest].
@@ -63,7 +63,7 @@ Lemma claim : constructor_claim.
 Proof.
   intros T H i md ge rt Sound Cand. unfold candidate in Cand.
   destruct (_ && _)%bool eqn:Checks in Cand; [|discriminate]. injection Cand as <- <-.
-  rewrite !andb_true_iff in Checks. destruct Checks as [[[[[Labels Names] Req] _] Fits] Items].
+  rewrite !andb_true_iff in Checks. destruct Checks as [[[[[[Labels Names] Req] _] Fits] Items] _].
   apply andb_true_iff in Req as [_ Bases]. rewrite forallb_forall in Bases.
   rewrite forallb_forall in Fits, Items.
   assert (Row : forall r, In r (rows T i) -> In r (inventory T) /\ visible i r = true).

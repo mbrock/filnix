@@ -24,7 +24,7 @@ Inductive supplied (xs : list Values.word) (globals : list ptr) (m : Memory.mem)
 Definition effect := genv -> call_site -> list word -> Memory.mem -> outcome -> Memory.mem -> Prop.
 
 (** A checked pointer may name a function that another file defines.
-    We require the global table to give that function the same address
+    We require the function table to give that function the same address
     and [[capability]]. A pointer with an [External] capability cannot
     pass the function check. *)
 Definition checked_indirect_site (ge : genv) (c : config) (site : call_site) :=
@@ -33,7 +33,7 @@ Definition checked_indirect_site (ge : genv) (c : config) (site : call_site) :=
     fr_at fr = Exec (site_label site)
       (RawCall (site_result site) (Tmp q) (site_args site) :: site_rest site) (site_jump site) /\
     value_x ge (fr_env fr) F (Tmp q) = Some (WPtr (mkPtr b (Fn n))) /\
-    lookup n (ge_globals ge) = Some (mkPtr b (Fn n)) /\
+    function_pointer ge n = Some (mkPtr b (Fn n)) /\
     function_check_res ge (mkPtr b (Fn n)) = Some ok /\
     find_fn ge n = None /\ is_free_name n = false.
 

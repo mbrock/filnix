@@ -50,7 +50,7 @@ Proof.
   rewrite Row in Import. injection Import as E. subst flag ro. rewrite Symbols in GP,Obj.
   pose proof (moved L T Valid H k _ Candidate) as Checked. fold U in Checked.
   unfold candidate in Checked. destruct (_ && _)%bool eqn:Ok in Checked; [|contradiction].
-  rewrite !andb_true_iff in Ok. destruct Ok as [[[[[Labels _] _] Caches] Fits] Items].
+  rewrite !andb_true_iff in Ok. destruct Ok as [[[[[[Labels _] _] Caches] Fits] Items] _].
   rewrite forallb_forall in Fits,Items. specialize (Items _ Member). cbn [item_ok] in Items. rewrite Flags in Items.
   destruct (named (rows U k) n) as [r|] eqn:Named; [|discriminate].
   destruct (named_spec _ _ _ Named) as (_ & Here & Key). rewrite !andb_true_iff in Items.

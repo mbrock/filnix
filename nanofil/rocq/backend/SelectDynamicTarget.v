@@ -17,9 +17,9 @@ Lemma classify {OutsideStep : OpenIR.effect} K m ro u lw cap addr sig args resul
   needs_dynamic md = true -> dynamic_links w md a ge -> accounts OutsideStep w md a ge ->
   forallb (local_path md sig args result) md = true -> home_lower w K m ro u lw cap ->
   (function_check_res ge (mkPtr addr cap) = Some (RTrap NotAFunction) /\
-    (forall n, cap = Fn n -> lookup n (ge_globals ge) = Some (mkPtr lw (Fn n)))) \/
+    (forall n, cap = Fn n -> function_pointer ge n = Some (mkPtr lw (Fn n)))) \/
   exists n tag entry, cap = Fn n /\ addr = lw /\ function_lower w n = Some lw /\
-    lookup n (ge_globals ge) = Some (mkPtr lw (Fn n)) /\
+    function_pointer ge n = Some (mkPtr lw (Fn n)) /\
     (fast_object w n = Some (tag,entry) \/ (tag = 0 /\ fast_object w n = None /\ exists generic, generic_header w lw generic)) /\
     ((exists g need ws res, find_direct n md = Some (Semantics.Defined g) /\
        (Abi.public_object g = Some (FastAndGeneric tag need ws res) \/
@@ -34,7 +34,7 @@ Proof.
   pose proof (SelectRejected.pinned_function _ _ _ _ _ _ _ Root) as Pin.
   destruct (Links Dynamic) as (Globals & Fast & _ & Generic & _).
   destruct (Account Dynamic n lw Pin) as [[g Find]|(b & tag & adapter & Row & Promise)].
-  - pose proof (Globals _ _ _ Find Pin) as Global.
+  - pose proof (visible_function _ _ _ (Globals _ _ _ Find Pin) eq_refl) as Global.
     destruct (Z.eqb_spec lw addr) as [<-|Diff].
     + destruct (local_spec _ _ _ _ _ _ All Find) as [(need & ws & res & Object & Pos & Strong & _)|
         (tag & need & ws & res & _ & Object & _)].

@@ -90,7 +90,7 @@ Proof using Type.
   - reflexivity.
   - change (function_check_res (mkGenv hello_image_module img_globals fr) (mkPtr (img_a "main") (Fn (TAtom "main")))
       = Some ok).
-    unfold function_check_res. cbn [ptr_cap ptr_addr ge_globals]. rewrite hello_main_sym. vm_compute. reflexivity.
+    unfold function_check_res. cbn [ptr_cap ptr_addr function_pointer ge_registry ge_globals]. rewrite hello_main_sym. vm_compute. reflexivity.
   - lia.
   - lia.
   - lia.
