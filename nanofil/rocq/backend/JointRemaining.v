@@ -29,18 +29,18 @@ Let files := NextChoice.image raw (DirectManifest.owner providers) V.
 Let L := NextChoice.links files (DirectManifest.owner providers).
 Variable Linked : image_linked files locate units relocate.
 Variable Services : direct_services files locate V.
-Let inv := JointInvariant.inv raw locate units relocate V providers start first Linked Services.
+Let inv := JointInvariant.inv (JointFamilies.ptr arms) raw locate units relocate V providers start first Linked Services.
 Hypothesis Gates : JointFamilies.Gates arms raw locate units relocate V providers library provide marks start first.
-Hypothesis Select : JointFamilies.Select raw locate units relocate V providers start first Linked Services.
+Hypothesis Select : JointFamilies.Select raw locate units relocate V providers start first Linked Services (JointFamilies.ptr arms).
 Hypothesis Return : JointFamilies.DReturn raw locate units relocate V providers start first.
 Hypothesis Packet : JointFamilies.PReturn raw locate units relocate V providers start first.
 Hypothesis Get : JointFamilies.GetVisit raw locate units relocate V providers start first.
-Theorem remaining : JointFamilies.Remaining raw locate units relocate V providers start first Linked Services.
+Theorem remaining : JointFamilies.Remaining raw locate units relocate V providers start first Linked Services (JointFamilies.ptr arms).
 Proof.
-  intros log i p u j q v rest D c how Cross Why Here.
+  intros log i p u j q v rest D c how Cross Why Here line NamedLine Named.
   pose proof Gates as (Good & Place & Envs & _ & Laws & _ & Check & (_ & PlainBinding & _) & _ & _ & Runtime & _).
   destruct (JointVisits.visits raw locate units relocate V providers start first Linked Services Good Get
-    log i p u j q v rest D c how Cross Here) as [Room Done].
+    log i p u j q v rest D c how Cross Here line NamedLine Named) as [Room Done].
   pose proof Here as [(_ & _ & Entry & _)|[Bad _]]; [|contradiction].
   pose proof Cross as (Run & _ & _ & op & suf & args & h & At & Step).
   pose proof (proj1 (UniqueCheck.away files locate relocate i _ _ _ _ _ _ _ Step)) as Away.

@@ -12,6 +12,7 @@ From Backend Require FixedActivation PacketTransfer BufferEntry.
 Import ListNotations.
 Section Start.
 Context {count:nat}.
+Context {pointer : JointInvariant.test count}.
 Local Abbreviation id := (Fin.t count).
 Variable raw : id -> file.
 Variable locate : Z -> option (id * nat).
@@ -50,8 +51,8 @@ Proof.
 Qed.
 Variable Linked : image_linked files locate units relocate.
 Variable Services : direct_services files locate V.
-Lemma begin : JointInvariant.select raw locate units relocate V providers start first Linked Services ->
-  JointFamilies.Begin raw locate units relocate V providers start first Linked Services.
+Lemma begin : JointInvariant.select pointer raw locate units relocate V providers start first Linked Services ->
+  JointFamilies.Begin raw locate units relocate V providers start first Linked Services pointer.
 Proof.
   intros Select p Init. destruct (enter p Init) as [Entry Finish].
   exact (conj Entry (conj Finish (Select _ _ _ _ p Entry (proj1 Init)))).

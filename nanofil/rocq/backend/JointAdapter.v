@@ -12,6 +12,7 @@ From Backend Require FixedActivation.
 Import ListNotations.
 Section AdapterProof.
 Context {count:nat}.
+Context {pointer : JointInvariant.test count}.
 Local Abbreviation id := (Fin.t count).
 Variable raw : id -> file.
 Variable locate : Z -> option (id * nat).
@@ -39,10 +40,10 @@ Proof.
 Qed.
 Variable Linked : image_linked files locate units relocate.
 Variable Services : direct_services files locate V.
-Theorem adapter : JointFamilies.Adapter raw locate units relocate V providers start first Linked Services.
+Theorem adapter : JointFamilies.Adapter raw locate units relocate V providers start first Linked Services pointer.
 Proof.
   intros Keeps Reserve Fixed Rows Begin Audit Label Inside Choose Every.
-  pose (inv := JointInvariant.inv raw locate units relocate V providers start first Linked Services).
+  pose (inv := JointInvariant.inv pointer raw locate units relocate V providers start first Linked Services).
   pose (actual := PushPlan.actual raw V providers).
   refine (Spine.safe files locate units relocate V L start first (BufferedOrigin.lender first) inv actual Keeps
     (StackWindow.physical_initial _ _ _ Fixed) _ Audit Label Inside _).

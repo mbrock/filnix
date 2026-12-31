@@ -15,6 +15,7 @@ Import ListNotations.
 Local Open Scope string_scope.
 Section Image.
 Context {count : nat}.
+Context {pointer : JointInvariant.test count}.
 Local Abbreviation id := (Fin.t count).
 Variable files : id -> file.
 Variable locate : Z -> option (id * nat).
@@ -84,6 +85,7 @@ Qed.
 End Image.
 Section Joint.
 Context {count : nat}.
+Context {pointer : JointInvariant.test count}.
 Local Abbreviation id := (Fin.t count).
 Variable raw : id -> file.
 Variable locate : Z -> option (id * nat).
@@ -97,12 +99,12 @@ Let files := NextChoice.image raw (DirectManifest.owner providers) V.
 Lemma visit i D c p n j q v accept : JointFamilies.GetOffer raw locate units relocate V providers start first ->
   SelectRuntime.ready (active_world V i D) (program (files i)) c ->
   DirectPolicy.visiting files locate relocate V i D c p n j q v accept ->
-  JointInvariant.request raw locate units relocate V providers start first i D BufferedOrigin.ordinary c p
+  JointInvariant.request pointer raw locate units relocate V providers start first i D BufferedOrigin.ordinary c p
     (ins0 "call" [plt (DirectProvider.sym_of n)]) v accept.
 Proof.
   intros Offer Ready (Check & Kind & Hit & Route & Room & Align & Limit & Low & Range & [m Memory] & Contract & Ask).
   left. right. exists j,q. split; [exact Hit|]. split; [exact Room|]. split.
-  - split; [right; left; eexists; reflexivity|]. split; [|discriminate]. intros y _ k _. right. exists n,m.
+  - split; [left; right; left; eexists; reflexivity|]. split; [|intros [Bad|Bad]; discriminate]. intros y _ k _. right. exists n,m.
     unfold BufferedOrigin.lender. rewrite (BufferedEvent.fixed _ _ _ Ready).
     exact (conj eq_refl (conj Check (conj Kind (conj Route (conj Memory (conj Limit (conj Low (conj Range Contract)))))))).
   - exact (Offer i D c BufferedOrigin.ordinary j q p (ins0 "call" [plt (DirectProvider.sym_of n)]) v n accept Route eq_refl (or_introl Ask)).

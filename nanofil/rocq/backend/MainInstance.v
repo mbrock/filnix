@@ -18,7 +18,7 @@ Lemma same : LinkedSafety.accepted linked choices H V first accepted_image = acc
 Proof. apply (UIP_dec bool_dec). Qed.
 
 (** The linked image passes the checker with the original caller frame in place. *)
-Theorem instance : JointFamilies.FixedRows raw locate units relocate V providers root first ->
+Theorem instance : JointFamilies.FixedRows JointFamilies.disabled raw locate units relocate V providers root first ->
   ImageExtended.safe_extended files locate units relocate V (NextChoice.links files owner) root first.
 Proof.
   intro Rows.
@@ -34,7 +34,7 @@ Proof.
 Qed.
 
 (** We can also supply each check separately to the theorem for an explicit image. *)
-Theorem direct : JointFamilies.FixedRows raw locate units relocate V providers root first ->
+Theorem direct : JointFamilies.FixedRows JointFamilies.disabled raw locate units relocate V providers root first ->
   ImageExtended.safe_extended files locate units relocate V (NextChoice.links files owner) root first.
 Proof.
   intro Rows.

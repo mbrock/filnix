@@ -42,7 +42,7 @@ Variable first : function_call.
 Variable Linker : image_linked files locate units relocate.
 Variable Services : direct_services files locate V.
 Hypothesis Offer : JointFamilies.GetOffer raw locate units relocate V providers start first.
-Let pol := policy_of (JointInvariant.mode raw locate units relocate V providers start first Linker Services i D BufferedOrigin.ordinary).
+Let pol := policy_of (JointInvariant.mode (JointFamilies.ptr arms) raw locate units relocate V providers start first Linker Services i D BufferedOrigin.ordinary).
 Variable site : call_site.
 Variable sig : Z.
 Let n := site_name site.
@@ -83,7 +83,7 @@ Proof.
       left. left. fold (stack x) s. rewrite wrap_small; [lia|]. pose proof (get_reg_range S64 RSP x). unfold stack in *. lia.
   - change (ImagePolicy.leaves files locate relocate i line x = true). unfold ImagePolicy.leaves. fold provider files n key line in Away; now rewrite Away.
   - left. right. exists j,r. split; [exact Away|]. split; [exact (conj Bound (conj (proj1 Range) Map))|]. split.
-    + split; [right; left; now exists key|]. split; [intros a Form dest Eq; left; eauto|intros Bad; discriminate].
+    + split; [left; right; left; now exists key|]. split; [intros a Form dest Eq; left; eauto|intros [Bad|Bad]; discriminate].
     + destruct (PacketVisit.request _ _ _ _ _ _ _ _ _ _ _ _ _ Away Visit) as (value & G & Form & Request).
       exact (Offer i D origin BufferedOrigin.ordinary j r g line x value _ G Form (or_introl Request)).
   - intros y Pair _. exists l. split; [constructor 2|rewrite Quiet; now apply Resume].

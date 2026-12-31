@@ -13,6 +13,7 @@ From Backend Require JointInvariant.
 Import ListNotations.
 Section Rows.
 Context {count:nat}.
+Variable pointer : JointInvariant.test count.
 Local Abbreviation id := (Fin.t count).
 Variable raw : id -> file.
 Variable locate : Z -> option (id * nat).
@@ -28,15 +29,15 @@ Let files := NextChoice.image raw (DirectManifest.owner providers) V.
 Let L := NextChoice.links files (DirectManifest.owner providers).
 Variable Linked : image_linked files locate units relocate.
 Variable Services : direct_services files locate V.
-Let body := JointInvariant.body raw locate units relocate V providers start first Linked Services.
-Let inv := JointInvariant.inv raw locate units relocate V providers start first Linked Services.
+Let body := JointInvariant.body pointer raw locate units relocate V providers start first Linked Services.
+Let inv := JointInvariant.inv pointer raw locate units relocate V providers start first Linked Services.
 Variable i : id.
 Variable D : footprint.
 Variable c : function_call.
 Variable how : BufferedOrigin.binding.
 Let A := files i.
 Let w := active_world V i D.
-Let mode := JointInvariant.mode raw locate units relocate V providers start first Linked Services i D how.
+Let mode := JointInvariant.mode pointer raw locate units relocate V providers start first Linked Services i D how.
 Definition local_step p line u service (accept : machine -> Prop) :=
   foreign files locate relocate i line u = None /\ outside_call files locate relocate i line = None /\
   SelectRouting.stays mode line u /\ forall h,
@@ -73,6 +74,7 @@ Definition Named := forall j q r l site b xs p u F thread d,
 Definition Entries := forall log p u j q v rest,
   Push.crossing files locate relocate start first (BufferedOrigin.lender first) log i p u j q v ->
   explains_extended files locate units relocate V L start first log rest i i D c how -> inv rest i i D c how p u ->
+  forall l, nth_error (code (files i)) p = Some l -> JointInvariant.form raw V providers i D j q l u ->
   Push.generic files locate V L first inv i p u j q v rest D c how /\
   Push.missed files locate relocate V L first inv i p u j q v rest D c how.
 End Rows.

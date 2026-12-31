@@ -30,7 +30,7 @@ Let E := LinkedIR.E_link (NextChoice.links files owner).
 Variable Linked : image_linked files locate units relocate.
 Variable Services : direct_services files locate V.
 Let entry := JointInvariant.entry raw locate units relocate V providers start first.
-Let mode := JointInvariant.mode raw locate units relocate V providers start first Linked Services.
+Let mode := JointInvariant.mode (JointFamilies.ptr arms) raw locate units relocate V providers start first Linked Services.
 Let gates := JointFamilies.Gates arms raw locate units relocate V providers library provide marks start first.
 Section Rows.
 Variable i : id.

@@ -13,6 +13,7 @@ Import ListNotations.
 Local Open Scope string_scope.
 Section Image.
 Context {count:nat}.
+Context {pointer : JointInvariant.test count}.
 Local Abbreviation id := (Fin.t count).
 Variable raw : id -> file.
 Variable locate : Z -> option (id * nat).
@@ -103,7 +104,7 @@ Qed.
 (** A call through the generic slot cannot use the fast slot. A named
     import excludes rejection by its row, and a converted packet excludes
     rejection by the argument count that the processor saw. *)
-Theorem exclude Linked Services : JointFamilies.Exclude raw locate units relocate V providers start first Linked Services.
+Theorem exclude Linked Services : JointFamilies.Exclude raw locate units relocate V providers start first Linked Services pointer.
 Proof.
   intros i D c how p u j q v rest l Built At Form.
   fold owner files in At, Form |- *.

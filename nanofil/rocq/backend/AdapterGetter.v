@@ -16,6 +16,7 @@ Local Open Scope string_scope.
 Local Open Scope Z_scope.
 Section Image.
 Context {count:nat}.
+Context {pointer : JointInvariant.test count}.
 Local Abbreviation id := (Fin.t count).
 Variable raw : id -> file.
 Variable locate : Z -> option (id * nat).
@@ -38,7 +39,7 @@ Variable c : function_call.
 Variable os : list (list (list line)).
 Variable a : addresses (rt A) (output_lines os).
 Variable m : routing a.
-Let mode := JointInvariant.mode raw locate units relocate V providers start first Linked Services i D BufferedOrigin.ordinary.
+Let mode := JointInvariant.mode pointer raw locate units relocate V providers start first Linked Services i D BufferedOrigin.ordinary.
 
 Lemma imported {E result} provide n :
   JointFamilies.GetOffer raw locate units relocate V providers start first ->
@@ -56,7 +57,7 @@ Proof.
       destruct (Term.lookup _ _) as [[v cap]|]; [|discriminate]. destruct cap; try discriminate.
       rewrite !andb_true_iff,Z.eqb_eq in Agree. destruct Agree as [[_ ->] NameEq]. apply term_eqb_eq in NameEq. now subst. }
   destruct (SelectRun.leaves (policy_of m) line u) eqn:Away.
-  - destruct (RootCross.remote raw locate units relocate V providers start first i D c provide n p u l K ro arr
+  - destruct (RootCross.remote (pointer:=pointer) raw locate units relocate V providers start first i D c provide n p u l K ro arr
       Linked (Services i) Offer Honest Env Test Ready Supply Bind Kind ltac:(rewrite <- Code in Missing,At,Size; assumption) Function
       ltac:(rewrite <- Code in Missing,At,Size; assumption) ltac:(rewrite <- Code in Missing,At,Size; assumption) ltac:(rewrite Policy in Away; exact Away) Room State Roots Keep)
       as (accept & Request & Resume).

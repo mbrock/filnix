@@ -20,7 +20,7 @@ Definition rows := forall count arms (raw : Fin.t count -> file) locate units re
   force_pieces (module_code_allocated md) = Some os ->
   forall (a:addresses (rt A) (output_lines os)) (m:routing a),
   A = File md (output_lines os) (rt A) a (env A) (table A) ->
-  policy_of m = policy_of (JointInvariant.mode raw locate units relocate V providers start first Linked Services i D BufferedOrigin.ordinary) ->
+  policy_of m = policy_of (JointInvariant.mode (JointFamilies.ptr arms) raw locate units relocate V providers start first Linked Services i D BufferedOrigin.ordinary) ->
   AdapterSplit.row raw V providers i D c os a m (fun x => Dispatch.handles md x = true) /\
   AdapterSplit.row raw V providers i D c os a m (fun x => DirectGetter.accepts (provide i) os md x = true /\
     DirectGetter.supply files locate relocate V i D (BufferedOrigin.lender c) (provide i)).

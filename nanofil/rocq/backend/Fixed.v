@@ -50,7 +50,7 @@ Let L := NextChoice.links files (DirectManifest.owner providers).
 Let E := LinkedIR.E_link L.
 Variable Linked : image_linked files locate units relocate.
 Variable Services : direct_services files locate V.
-Let mode := JointInvariant.mode raw locate units relocate V providers start first Linked Services.
+Let mode := JointInvariant.mode (JointFamilies.ptr arms) raw locate units relocate V providers start first Linked Services.
 Let entry := JointInvariant.entry raw locate units relocate V providers start first.
 Let choose := Joint.choose_route raw units V providers locate relocate library marks.
 Definition External := forall i D c os, let A := files i in let md := program A in let ge := env A in
@@ -65,9 +65,9 @@ Definition External := forall i D c os, let A := files i in let md := program A 
     run_by m (OutsideStep:=E) FileCall.owned (ReturnCut.result L w ge) ge (layout_of md) (cuts os md)
       (rep os md (tracking E md ge (fun _ => True) (Lift.recorded w L (inv_by w md os a ge true m)))) c false l pc u.
 Theorem fixed : JointFamilies.Gates arms raw locate units relocate V providers library provide marks start first ->
-  Rows.fixed raw locate units relocate V providers start first Linked Services (JointFamilies.dyn arms) ->
+  Rows.fixed (JointFamilies.ptr arms) raw locate units relocate V providers start first Linked Services (JointFamilies.dyn arms) ->
   JointFamilies.GetOffer raw locate units relocate V providers start first ->
-  External -> JointFixed.Driver raw locate units relocate V providers start first Linked Services.
+  External -> JointFixed.Driver (pointer:=JointFamilies.ptr arms) raw locate units relocate V providers start first Linked Services.
 Proof.
   intros (Good & _ & _ & _ & _ & _ & _ & ((Pass & _) & _) & _ & _ & _ & Supply & _) Dynamic Offer Other i D c p os A md w Entry Ready Built At.
   pose proof Entry as (Called & _ & Source & Honest & _ & _ & Framed & _). fold A w in Honest.
@@ -132,7 +132,7 @@ Proof.
       assert (Visit : forall j n dst q v accept, DirectPolicy.visiting files locate relocate V i D c j n dst q v accept ->
         SelectRun.request (policy_of m) c j (ins0 "call" [plt (DirectProvider.sym_of n)]) v accept).
       { rewrite Policy. intros j n dst q v accept Ask.
-        exact (FixedGetter.visit raw locate units relocate V providers start first i D c j n dst q v accept Offer Ready Ask). }
+        exact (FixedGetter.visit (pointer:=JointFamilies.ptr arms) raw locate units relocate V providers start first i D c j n dst q v accept Offer Ready Ask). }
       exact (FixedGetter.run (E:=E) (result:=result) files locate units relocate V i D (provide i) os a m c x l pc u Linked (Services i)
         Valid Built Listing Unique Env Honest Ready (f_equal SelectRun.leaves Policy) Visit Provide Get Site Cut Prefix Inv).
     - apply (Carry normal _ _ _ (fun _ _ _ h => or_introl h) _ Trace Actual).

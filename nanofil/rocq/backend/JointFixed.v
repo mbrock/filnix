@@ -14,6 +14,7 @@ From Backend Require Import Amd64Compiled Amd64AuditCompiler Plan Layout Emit.
 From Backend Require JointFamilies DirectGrants Regs.
 Section Image.
 Context {count:nat}.
+Context {pointer : JointInvariant.test count}.
 Local Abbreviation id := (Fin.t count).
 Variable raw : id -> file.
 Variable locate : Z -> option (id * nat).
@@ -34,7 +35,7 @@ Definition Driver := forall i D c p os, let A := files i in let md := program A 
   label_pc (code A) (call_label c) = Some p ->
   forall (a:addresses (rt A) (output_lines os)) (m:routing a),
     A = File md (output_lines os) (rt A) a (env A) (table A) ->
-    policy_of m = policy_of (JointInvariant.mode raw locate units relocate V providers start first Linked Services i D BufferedOrigin.ordinary) ->
+    policy_of m = policy_of (JointInvariant.mode pointer raw locate units relocate V providers start first Linked Services i D BufferedOrigin.ordinary) ->
     returns_outside a c -> services m w md c ->
     DirectSelect.starts_here (LinkedIR.E_link L) (ReturnCut.result L w (env A)) md (env A) _ _ a m c p.
 Variable i : id.
@@ -44,10 +45,10 @@ Let A := files i.
 Let w := active_world V i D.
 Let E := LinkedIR.E_link L.
 Let result := ReturnCut.result L w (env A).
-Let mode := JointInvariant.mode raw locate units relocate V providers start first Linked Services i D BufferedOrigin.ordinary.
+Let mode := JointInvariant.mode pointer raw locate units relocate V providers start first Linked Services i D BufferedOrigin.ordinary.
 Lemma fixed p : ready w (program A) c -> label_pc (code A) (call_label c) = Some p ->
   DirectSelect.starts_here E result (program A) (env A) _ _ (addr A) mode c p ->
-  JointInvariant.cur raw locate units relocate V providers start first Linked Services i D c BufferedOrigin.ordinary p (call_machine c).
+  JointInvariant.cur pointer raw locate units relocate V providers start first Linked Services i D c BufferedOrigin.ordinary p (call_machine c).
 Proof.
   intros Ready At (cut & rep & l & Restart & (fuel & init & s & Neg & (fr & st & Frame & Load & _ & Eq) & Path) & Tree).
   pose proof (BufferedEvent.fixed _ _ _ Ready) as Fixed.
@@ -66,7 +67,7 @@ Lemma start_fixed p : Driver -> built A ->
   JointFamilies.Helpers raw locate relocate V providers first ->
   JointInvariant.entry raw locate units relocate V providers start first i D c BufferedOrigin.ordinary ->
   ready w (program A) c -> label_pc (code A) (call_label c) = Some p ->
-  JointInvariant.cur raw locate units relocate V providers start first Linked Services i D c BufferedOrigin.ordinary p (call_machine c).
+  JointInvariant.cur pointer raw locate units relocate V providers start first Linked Services i D c BufferedOrigin.ordinary p (call_machine c).
 Proof.
   intros Run (_ & _ & (os & Build & Listing & _) & _) Grants Helpers Entry Ready At.
   pose proof Entry as (_ & _ & _ & _ & Outside & _ & Frame & _).

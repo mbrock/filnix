@@ -71,7 +71,7 @@ Let lo := layout_of md.
 Theorem row : JointInvariant.entry raw locate units relocate V providers root first i D c BufferedOrigin.ordinary ->
   SelectRuntime.ready w md c -> forall os (a:addresses (rt A) (output_lines os)) (mode:routing a),
   force_pieces (Regs.module_code_allocated md) = Some os -> A = File md (output_lines os) (rt A) a ge (table A) ->
-  policy_of mode = policy_of (JointInvariant.mode raw locate units relocate V providers root first Linker Services i D BufferedOrigin.ordinary) ->
+  policy_of mode = policy_of (JointInvariant.mode (JointFamilies.ptr arms) raw locate units relocate V providers root first Linker Services i D BufferedOrigin.ordinary) ->
   forall x l pc u, Joint.outside md x = true -> resumes os md x = [] ->
   (exists n sig d args, request x = Some (n,sig,d,args) /\
     ((PacketChoice.route raw locate units relocate V providers library i x = true /\

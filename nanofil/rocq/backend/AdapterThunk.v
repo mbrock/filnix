@@ -61,8 +61,8 @@ Variable os : list (list (list line)).
 Variable a : addresses (rt A) (output_lines os).
 Variable mode : routing a.
 Hypothesis Listing : A = File md (output_lines os) (rt A) a ge (table A).
-Hypothesis Policy : policy_of mode = policy_of (JointInvariant.mode raw locate units relocate V providers startFile first Linker Services i D BufferedOrigin.ordinary).
-Hypothesis Runtime : JointFamilies.Thunk raw locate units relocate V providers library marks startFile first Linker Services.
+Hypothesis Policy : policy_of mode = policy_of (JointInvariant.mode (JointFamilies.ptr arms) raw locate units relocate V providers startFile first Linker Services i D BufferedOrigin.ordinary).
+Hypothesis Runtime : JointFamilies.Thunk raw locate units relocate V providers library marks startFile first Linker Services (JointFamilies.ptr arms).
 Variable root : function_call.
 Local Abbreviation result := (AdapterExit.checked E w ge).
 Local Abbreviation local_result := (AdapterExit.local E w ge).

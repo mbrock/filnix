@@ -12,6 +12,7 @@ Import ListNotations.
 Local Open Scope string_scope.
 Section Crossings.
 Context {count:nat}.
+Context {pointer : JointInvariant.test count}.
 Local Abbreviation id := (Fin.t count).
 Variable raw : id -> file.
 Variable locate : Z -> option (id * nat).
@@ -25,11 +26,25 @@ Let files := NextChoice.image raw (DirectManifest.owner providers) V.
 Let L := NextChoice.links files (DirectManifest.owner providers).
 Variable Linked : image_linked files locate units relocate.
 Variable Services : direct_services files locate V.
-Let inv := JointInvariant.inv raw locate units relocate V providers start first Linked Services.
+Let inv := JointInvariant.inv pointer raw locate units relocate V providers start first Linked Services.
 Hypothesis Built : forall i, built (files i).
 Hypothesis Visit : JointFamilies.GetVisit raw locate units relocate V providers start first.
+Lemma classify log i p u j q v rest D c how :
+  Push.crossing files locate relocate start first (BufferedOrigin.lender first) log i p u j q v -> inv rest i i D c how p u ->
+  exists l, nth_error (code (files i)) p = Some l /\
+    (JointInvariant.form raw V providers i D j q l u \/ JointInvariant.window pointer raw V providers i p l).
+Proof.
+  intros (_ & _ & _ & op & suf & args & h & At & Step) [(_ & _ & _ & _ & Cur)|[Bad _]]; [|contradiction].
+  destruct (JointPolicy.choose raw locate units relocate V providers i D how
+    (JointInvariant.policy pointer raw locate units relocate V providers start first i D) Linked (Services i) c
+    (fun _ => BufferEntry.owned) (fun _ => PacketDriver.result raw V providers i D c)
+    (JointInvariant.initial raw V providers i c) p u op suf args h j q v Cur At Step)
+    as (accept & [[Bad _]|[[Kind _] _]] & _); [contradiction|].
+  eexists. exact (conj At Kind).
+Qed.
 Theorem visits log i p u j q v rest D c how :
   Push.crossing files locate relocate start first (BufferedOrigin.lender first) log i p u j q v -> inv rest i i D c how p u ->
+  forall l, nth_error (code (files i)) p = Some l -> JointInvariant.form raw V providers i D j q l u ->
   pushable files i p u /\
   Push.getter files locate V inv i p u j q v rest D c how /\
   Push.buffered_getter files locate V inv i p u j q v rest D c how /\
@@ -38,10 +53,11 @@ Proof.
   intros Cross [(_ & (_ & _ & Prefix) & Entry & _ & Cur)|[Bad _]]; [|contradiction].
   pose proof Cross as (_ & _ & _ & op & suf & args & h & At & Step).
   destruct (JointPolicy.choose raw locate units relocate V providers i D how
-    (JointInvariant.policy raw locate units relocate V providers start first i D) Linked (Services i) c
+    (JointInvariant.policy pointer raw locate units relocate V providers start first i D) Linked (Services i) c
     (fun _ => BufferEntry.owned) (fun _ => PacketDriver.result raw V providers i D c)
     (JointInvariant.initial raw V providers i c) p u op suf args h j q v Cur At Step)
-    as (accept & [[Bad _]|[[Form [Getter _]] _]] & _); [contradiction|].
+    as (accept & [[Bad _]|[[_ [Getter _]] _]] & _); [contradiction|].
+  intros line LineAt Form. rewrite At in LineAt. injection LineAt as <-.
   pose proof (proj1 (UniqueCheck.away files locate relocate i _ _ _ _ _ _ _ Step)) as Away.
   assert (Room : pushable files i p u).
   { assert (Out : ImagePolicy.leaves files locate relocate i (Ins op suf args) u <> false).

@@ -50,7 +50,7 @@ Let L := NextChoice.links files (DirectManifest.owner providers).
 Let E := LinkedIR.E_link L.
 Variable Linked : image_linked files locate units relocate.
 Variable Services : direct_services files locate V.
-Let mode := JointInvariant.mode raw locate units relocate V providers start first Linked Services.
+Let mode := JointInvariant.mode (JointFamilies.ptr arms) raw locate units relocate V providers start first Linked Services.
 Let entry := JointInvariant.entry raw locate units relocate V providers start first.
 Let choose := Joint.choose_route raw units V providers locate relocate library marks.
 Hypothesis Gates : JointFamilies.Gates arms raw locate units relocate V providers library provide marks start first.
@@ -60,7 +60,7 @@ Hypothesis Packet : JointFamilies.PReturn raw locate units relocate V providers 
 Hypothesis Offer : JointFamilies.GetOffer raw locate units relocate V providers start first.
 Hypothesis Pop : JointFamilies.Pop raw V providers.
 Hypothesis Redirect : JointFamilies.Redirect raw locate units relocate V providers library marks.
-Lemma external : Fixed.External raw locate units relocate V providers library marks start first Linked Services.
+Lemma external : Fixed.External (arms:=arms) raw locate units relocate V providers library marks start first Linked Services.
 Proof.
   pose proof Gates as (Good & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & Supply & _ & FreeOp & _).
   intros i D c os A md ge w Entry Ready Built a m Eq Policy x l pc u Site Cut Prefix State Out.
@@ -83,6 +83,6 @@ Proof.
       exact (RuntimePath.local_path raw locate units relocate V providers library marks i D c x n sig d args Ready Req Own Route Grant (or_intror (conj Way Run))).
     + refine (Other _ Site Cut Prefix State). exists n,sig,d,args. split; [exact Req|]. right. right. auto.
 Qed.
-Theorem driver : Rows.fixed raw locate units relocate V providers start first Linked Services (JointFamilies.dyn arms) -> JointFixed.Driver raw locate units relocate V providers start first Linked Services.
+Theorem driver : Rows.fixed (JointFamilies.ptr arms) raw locate units relocate V providers start first Linked Services (JointFamilies.dyn arms) -> JointFixed.Driver (pointer:=JointFamilies.ptr arms) raw locate units relocate V providers start first Linked Services.
 Proof. intro Dynamic. exact (Fixed.fixed raw locate units relocate V providers library provide marks start first Linked Services Gates Dynamic Offer external). Qed.
 End Image.

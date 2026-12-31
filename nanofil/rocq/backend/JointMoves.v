@@ -9,6 +9,7 @@ From Backend Require DirectManifest NextChoice BufferEntry PacketDriver.
 From Backend Require JointFamilies JointInvariant JointPolicy.
 Section Moves.
 Context {count:nat}.
+Context {pointer : JointInvariant.test count}.
 Local Abbreviation id := (Fin.t count).
 Variable raw : id -> file.
 Variable locate : Z -> option (id * nat).
@@ -21,12 +22,12 @@ Variable first : function_call.
 Let files := NextChoice.image raw (DirectManifest.owner providers) V.
 Variable Linked : image_linked files locate units relocate.
 Variable Services : direct_services files locate V.
-Local Notation policy := (JointInvariant.policy raw locate units relocate V providers start first).
+Local Notation policy := (JointInvariant.policy pointer raw locate units relocate V providers start first).
 Local Notation init := (JointInvariant.initial raw V providers).
 Local Notation result := (PacketDriver.result raw V providers).
 
 (** Skipping a label preserves the call depth and the machine state. *)
-Theorem labels : JointFamilies.LabelStep raw locate units relocate V providers start first Linked Services.
+Theorem labels : JointFamilies.LabelStep raw locate units relocate V providers start first Linked Services pointer.
 Proof.
   intros rest i caller D c how p u n H At.
   destruct H as [(Eq & (Tie & Back & log & R & Depth) & Entry & Finish & Cur)|(Ne & state & Here & More)].
@@ -40,7 +41,7 @@ Qed.
 
 (** A step without a call event advances either the selected body or
     the adapter that is preparing its arguments. *)
-Theorem inside : JointFamilies.Inside raw locate units relocate V providers start first Linked Services.
+Theorem inside : JointFamilies.Inside raw locate units relocate V providers start first Linked Services pointer.
 Proof.
   intros rest i caller D c how p u op suf args h q v H At Step.
   destruct H as [(Eq & (Tie & Back & log & R & Depth) & Entry & Finish & Cur)|(Ne & state & Here & More)].
@@ -56,7 +57,7 @@ Qed.
 
 (** An adapter cannot issue this call. The selected body supplies the
     callee's entry and a continuation for the actual return path. *)
-Theorem choose : JointFamilies.Choose raw locate units relocate V providers start first Linked Services.
+Theorem choose : JointFamilies.Choose raw locate units relocate V providers start first Linked Services pointer.
 Proof.
   intros log i p u j q v Cross Cover rest caller D c how Why.
   pose proof Cross as (_ & _ & _ & op & suf & args & h & At & Step).

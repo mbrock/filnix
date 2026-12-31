@@ -62,17 +62,17 @@ Hypothesis Gates : JointFamilies.Gates arms raw locate units relocate V provider
 Hypothesis Return : JointFamilies.PReturn raw locate units relocate V providers root first.
 Hypothesis Pop : JointFamilies.Pop raw V providers.
 Hypothesis Offer : JointFamilies.GetOffer raw locate units relocate V providers root first.
-Hypothesis Runtime : JointFamilies.Generic raw locate units relocate V providers library marks root first Linker Services.
+Hypothesis Runtime : JointFamilies.Generic raw locate units relocate V providers library marks root first Linker Services (JointFamilies.ptr arms).
 Hypothesis Redirects : JointFamilies.Redirect raw locate units relocate V providers library marks.
 Hypothesis DirectReturn : JointFamilies.DReturn raw locate units relocate V providers root first.
-Hypothesis Thunks : JointFamilies.Thunk raw locate units relocate V providers library marks root first Linker Services.
+Hypothesis Thunks : JointFamilies.Thunk raw locate units relocate V providers library marks root first Linker Services (JointFamilies.ptr arms).
 Let effect := LinkedIR.E_link L.
 Theorem row : JointInvariant.entry raw locate units relocate V providers root first i D c BufferedOrigin.ordinary ->
   PacketRoot.adapter c = true ->
   forall os (a : addresses (rt A) (output_lines os)) (mode : routing a),
     force_pieces (Regs.module_code_allocated md) = Some os ->
     A = File md (output_lines os) (rt A) a ge (table A) ->
-    policy_of mode = policy_of (JointInvariant.mode raw locate units relocate V providers root first Linker Services i D BufferedOrigin.ordinary) ->
+    policy_of mode = policy_of (JointInvariant.mode (JointFamilies.ptr arms) raw locate units relocate V providers root first Linker Services i D BufferedOrigin.ordinary) ->
     AdapterSplit.row raw V providers i D c os a mode
       (AdapterSplit.named raw locate units relocate V providers library marks i D c os).
 Proof.
@@ -218,7 +218,7 @@ Proof.
     - intros e send Label Send gpc v Line Size Quiet0 Limit Mem Page Range Floor Aligned Import Next0.
       destruct Route as [[_ Checked]|(r & key & g & _ & _ & _ & _ & _ & Symbol & Away & _)].
       + apply as_tree. rewrite Policy.
-        refine (JointGetter.visit raw units V providers locate relocate i D site0 sig e send All Checked
+        refine (JointGetter.visit (pointer:=JointFamilies.ptr arms) raw units V providers locate relocate i D site0 sig e send All Checked
           ltac:(fold provider files A; rewrite Listing; exact Label) ltac:(fold provider files A; rewrite Listing; exact Send)
           root first Offer Linker Services c BufferedOrigin.ordinary result (cuts os md) rel B atcall v obj Listing Outside Import Pin
           Line Size Quiet0 Limit Mem Page Range Floor _).

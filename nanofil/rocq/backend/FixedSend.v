@@ -54,7 +54,7 @@ Definition answer c l u b xs F childD j (v : machine) :=
         F (rebind w childD) (env (files j)) child k v o t /\ Joint.receipt raw V providers i D l site xs o t.
 
 Definition sent c l u b xs F childD := exists j, provider n = Some j /\
-  JointInvariant.remote raw locate units relocate V providers start first i D BufferedOrigin.ordinary c p generic_line u
+  JointInvariant.remote (JointFamilies.ptr arms) raw locate units relocate V providers start first i D BufferedOrigin.ordinary c p generic_line u
     (answer c l u b xs F childD j).
 
 (** The checker tests the continuation immediately after the setup
@@ -87,7 +87,7 @@ Proof.
     unfold FunctionImage.lookup. fold A. fold files A in Miss,Located. rewrite Acc,Word,Miss,Located.
     destruct (Fin.eq_dec i j); [exact (False_rect _ (proj1 Get e))|reflexivity]. }
   split; [exact Push|]. split.
-  - split; [right; right; split; [reflexivity|exists n,b; auto]|].
+  - split; [left; right; right; split; [reflexivity|exists n,b; auto]|].
     split; [intros name Bad; discriminate|exact (fun _ => Unique)].
   - exact (Offer j q r Get Def Route Unique).
 Qed.

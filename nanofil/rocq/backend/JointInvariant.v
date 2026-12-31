@@ -13,8 +13,10 @@ From Backend Require SelectIndirectLink.
 From Backend Require PushPlan JointPolicy DirectArms GetterCut.
 Import ListNotations.
 Local Open Scope string_scope.
+Definition test count := Fin.t count -> list (list (list line)) -> plan_item -> bool.
 Section Image.
 Context {count:nat}.
+Variable ptr : test count.
 Local Abbreviation id := (Fin.t count).
 Local Abbreviation binding := BufferedOrigin.binding.
 Local Abbreviation frames := (list (@suspended count * binding)).
@@ -63,10 +65,14 @@ Definition form i D j q x u := let w := active_world V i D in
   (x = SelectIndirectLink.generic_line /\ exists n b, table (files i) n = Some b /\
     function_lower w n = Some (get_reg S64 RSI u) /\ fast_object w n = None /\
     symbol_name b = impl_symbol 0 (name_text n) /\ label_pc (code (files j)) (symbol_name b) = Some q).
-Definition physical i D j q how c p x u := form i D j q x u /\
+Definition window i p l := exists os x off, let A := files i in let md := program A in
+  Amd64Compiled.force_pieces (Regs.module_code_allocated md) = Some os /\ In x (items md) /\ ptr i os x = true /\
+  p = (SelectDriver.start os x + off)%nat /\ nth_error (emitted x) off = Some l /\
+  nth_error (code A) p = Some l /\ (l = fast_line \/ l = SelectIndirectLink.generic_line).
+Definition physical i D j q how c p x u := (form i D j q x u \/ window i p x) /\
   (forall n, helper_form x = ins0 "call" [plt (getter_symbol (name_text n))] ->
     GetterCut.physical raw locate relocate V providers i D j q how c p x u) /\
-  (x = SelectIndirectLink.generic_line -> unique_line files locate i (S p)).
+  (x = fast_line \/ x = SelectIndirectLink.generic_line -> unique_line files locate i (S p)).
 Definition selected i D j q how c p x u accept :=
   physical i D j q how c p x u /\ offer i D j q how c p x u accept.
 Definition remote i D how c p x u accept := exists j q,

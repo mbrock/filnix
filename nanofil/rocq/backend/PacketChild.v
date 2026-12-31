@@ -11,6 +11,7 @@ From Backend Require JointInvariant.
 Import ListNotations.
 Section Image.
 Context {count:nat}.
+Context {pointer : JointInvariant.test count}.
 Local Abbreviation id := (Fin.t count).
 Variable raw : id -> file.
 Variable locate : Z -> option (id * nat).
@@ -25,7 +26,7 @@ Let files := NextChoice.image raw owner V.
 Let L := NextChoice.links files owner.
 Variable Linked : image_linked files locate units relocate.
 Variable Services : direct_services files locate V.
-Let inv := JointInvariant.inv raw locate units relocate V providers start first Linked Services.
+Let inv := JointInvariant.inv pointer raw locate units relocate V providers start first Linked Services.
 Definition Child := forall i D c how log p u j q v rest,
   Push.crossing files locate relocate start first (BufferedOrigin.lender first) log i p u j q v ->
   explains_extended files locate units relocate V L start first log rest i i D c how -> inv rest i i D c how p u ->

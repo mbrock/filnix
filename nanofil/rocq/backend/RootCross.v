@@ -14,6 +14,7 @@ Local Open Scope string_scope.
 Local Open Scope Z_scope.
 Section Image.
 Context {count:nat}.
+Context {pointer : JointInvariant.test count}.
 Local Abbreviation id := (Fin.t count).
 Variable raw : id -> file.
 Variable locate : Z -> option (id * nat).
@@ -45,7 +46,7 @@ Theorem remote c provide n p u l K ro arr :
   retained_on w md c l u K ro arr -> entry_roots w c l K u ->
   (forall t, kept_regs u t caller_saved -> mapped t = mapped u ->
     (forall x, ~ (limit s - stack_slack <= x < stack u) -> bytes t x = bytes u x) -> intact w (PacketTransfer.physical c) u t) ->
-  exists accept, JointInvariant.request raw locate units relocate V providers start first i D BufferedOrigin.ordinary c p line u accept /\
+  exists accept, JointInvariant.request pointer raw locate units relocate V providers start first i D BufferedOrigin.ordinary c p line u accept /\
     forall t, accept t -> getter_return w md ge (PacketTransfer.physical c) n u l K ro t.
 Proof.
   intros s line Linked Services Offer H Env Test Ready Supply Bind Kind Missing Function At Size Leaves Room State Roots Keep.
@@ -66,7 +67,7 @@ Proof.
   destruct Room as (Range & Align & Limit & Low & Sep & Access). fold s in Range,Limit,Low,Sep.
   left. right. exists j,q. split; [exact Hit|]. split; [split; [exact Size|split; [lia|apply Access; now left]]|].
   split; [|exact (Offer i D c BufferedOrigin.ordinary j q p line u n accept Route eq_refl (or_introl Request))].
-  split; [right; left; eexists; reflexivity|]. split; [|discriminate].
+  split; [left; right; left; eexists; reflexivity|]. split; [|intros [Bad|Bad]; discriminate].
   intros _ _ key _. right. exists n,(lc_mem l). split; [reflexivity|]. split; [exact Check|]. split; [exact Kind|].
   split; [exact Route|]. split; [exact (history_at _ _ _ _ _ _ _ _ State)|]. split; [exact Limit|].
   split; [rewrite Limit; unfold stack_slack; lia|now split].

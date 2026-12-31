@@ -79,22 +79,22 @@ Qed.
 
 Variable Linked : image_linked files locate units relocate.
 Variable Services : direct_services files locate V.
-Hypothesis Select : JointFamilies.Select raw locate units relocate V providers start first Linked Services.
+Hypothesis Select : JointFamilies.Select raw locate units relocate V providers start first Linked Services (JointFamilies.ptr arms).
 
 (** The selected instruction supplies the unique continuation. Another
     copy of the same indirect call could have a shared return address. *)
-Theorem child : PacketChild.Child raw locate units relocate V providers start first Linked Services.
+Theorem child : PacketChild.Child (pointer:=JointFamilies.ptr arms) raw locate units relocate V providers start first Linked Services.
 Proof.
   intros i D c how log p u j q v rest Cross Why [(_ & _ & Entry & _ & Cur)|[Bad _]]; [|contradiction].
   intros site b xs m F thread d r A B w k inner Ask Get Def Route Account.
   pose proof Cross as (_ & _ & _ & op & suf & args & h & At & Step).
   destruct (JointPolicy.choose raw locate units relocate V providers i D how
-    (JointInvariant.policy raw locate units relocate V providers start first i D) Linked (Services i) c
+    (JointInvariant.policy (JointFamilies.ptr arms) raw locate units relocate V providers start first i D) Linked (Services i) c
     (fun _ => BufferEntry.owned) (fun _ => PacketDriver.result raw V providers i D c)
     (JointInvariant.initial raw V providers i c) p u op suf args h j q v Cur At Step)
     as (accept & [[Bad _]|[(_ & _ & Single) _]] & _); [contradiction|].
   pose proof Ask as (_ & _ & _ & _ & _ & _ & _ & Line & _).
-  pose proof (eq_trans (eq_sym At) Line) as Same. specialize (Single ltac:(congruence)). rename Single into Unique.
+  pose proof (eq_trans (eq_sym At) Line) as Same. specialize (Single ltac:(right; congruence)). rename Single into Unique.
   destruct (push i D c how log p u j q v rest site b xs m F thread d r Cross Why Entry Ask Get Def Route Unique Account)
     as (Machine & Pc & _ & Child).
   pose proof (proj2 (proj2 (proj2 (proj2 Route)))) as Label.
@@ -119,9 +119,9 @@ Qed.
 
 (** A fixed caller uses the same entry rule. The checker excludes the
     raw dispatch that could have produced a signature miss. *)
-Theorem entries : JointFamilies.Entries raw locate units relocate V providers start first Linked Services.
+Theorem entries : JointFamilies.Entries raw locate units relocate V providers start first Linked Services (JointFamilies.ptr arms).
 Proof.
-  intros i D c how log p u j q v rest Cross Why Here. split.
+  intros i D c how log p u j q v rest Cross Why Here line At Form. split.
   - intros site b xs m F thread d r inner Ask Get Def Route Account.
     pose proof Ask as (_ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & (_ & Ready & _) & _).
     pose proof Here as [(_ & _ & (_ & _ & Source & _) & _)|[Bad _]]; [|contradiction].
@@ -129,13 +129,7 @@ Proof.
     eapply (child i D c BufferedOrigin.ordinary log p u j q v rest Cross Why Here site b xs m F thread d r);
       try eassumption.
     apply BufferedOrigin.generic_ask_fixed; [exact (BufferedEvent.fixed _ _ _ Ready)|exact Ask].
-  - intros d inner bound receive Miss. destruct Here as [(_ & _ & _ & _ & Cur)|[Bad _]]; [|contradiction].
-    pose proof Cross as (_ & _ & _ & op & suf & args & h & At & Step).
-    destruct (JointPolicy.choose raw locate units relocate V providers i D how
-      (JointInvariant.policy raw locate units relocate V providers start first i D) Linked (Services i) c
-      (fun _ => BufferEntry.owned) (fun _ => PacketDriver.result raw V providers i D c)
-      (JointInvariant.initial raw V providers i c) p u op suf args h j q v Cur At Step)
-      as (accept & [[Bad _]|[[Form _] _]] & _); [contradiction|].
+  - intros d inner bound receive Miss.
     exfalso. exact (LocalExclude.named raw locate relocate V providers i D j q _ p u c how d inner bound receive At Form Miss).
 Qed.
 End Image.

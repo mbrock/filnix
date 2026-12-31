@@ -13,6 +13,7 @@ From Backend Require BufferedBase FixedSender SharedExit.
 Import ListNotations.
 Section Image.
 Context {count:nat}.
+Variable pointer : JointInvariant.test count.
 Local Abbreviation id := (Fin.t count).
 Variable raw : id -> file.
 Variable locate : Z -> option (id * nat).
@@ -27,7 +28,7 @@ Let L := NextChoice.links files (DirectManifest.owner providers).
 Let E := LinkedIR.E_link L.
 Variable Linked : image_linked files locate units relocate.
 Variable Services : direct_services files locate V.
-Let mode := JointInvariant.mode raw locate units relocate V providers start first Linked Services.
+Let mode := JointInvariant.mode pointer raw locate units relocate V providers start first Linked Services.
 Let entry := JointInvariant.entry raw locate units relocate V providers start first.
 Local Abbreviation test := (id -> list (list (list line)) -> plan_item -> bool).
 Section Packet.
@@ -77,7 +78,8 @@ Definition adapter (arm:test) := forall i D c (test:PacketRoot.adapter c = true)
   OpenLocated.open_reached E md ge c l -> Ledger.account w (call_memory c) (lc_mem l) -> arm i os x = true ->
   run_by m (OutsideStep:=E) BufferEntry.owned (ProviderDelivery.result E w ge) ge (layout_of md) (cuts os md)
     (AdapterCases.either E w md os a ge m c) c false l p u.
-(** The dynamic test selects the calls that all three callers must handle. *)
+(** The [ptr] test opens the cursor only for pointer calls, while
+    [dyn] selects both pointer calls and local variadic calls. *)
 Definition handles arm := fixed arm /\ adapter arm /\ buffered arm.
 Lemma empty : handles (fun _ _ _ => false).
 Proof. split; [unfold fixed|split; [unfold adapter|unfold buffered,buffered_item]]; intros; discriminate. Qed.

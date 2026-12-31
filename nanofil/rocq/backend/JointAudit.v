@@ -36,6 +36,7 @@ Qed.
 
 Section Image.
 Context {count:nat}.
+Context {pointer : JointInvariant.test count}.
 Local Abbreviation id := (Fin.t count).
 Variable raw : id -> file.
 Variable locate : Z -> option (id * nat).
@@ -93,13 +94,13 @@ Qed.
 (** An instruction that returns must satisfy the continuation saved
     when the caller suspended. Only the first call can leave the image. *)
 Theorem audit : (forall i, built (files i)) ->
-  JointFamilies.Audit raw locate units relocate V providers start first Linked Services.
+  JointFamilies.Audit raw locate units relocate V providers start first Linked Services pointer.
 Proof.
   intros Good rest i caller D c how p u [(-> & _ & (_ & _ & Source & _) & Finish & Current)|
     (_ & state & Now & Visit)] Full.
   2: exact (proj1 (Visit p u Now) Full).
   destruct (frame _ _ _ _ (proj1 (Good i)) (proj1 Source)) as [Member Frame].
-  pose (policy := JointInvariant.policy raw locate units relocate V providers start first i D).
+  pose (policy := JointInvariant.policy pointer raw locate units relocate V providers start first i D).
   pose (result := fun _ : BufferedOrigin.binding => PacketDriver.result raw V providers i D c).
   pose (init := JointInvariant.initial raw V providers i c).
   destruct (JointPolicy.audit raw locate units relocate V providers i D how policy Linked (Services i) c

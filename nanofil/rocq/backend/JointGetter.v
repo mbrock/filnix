@@ -18,6 +18,7 @@ Import ListNotations.
 Local Open Scope Z_scope.
 Section Send.
 Context {count:nat}.
+Context {pointer : JointInvariant.test count}.
 Local Abbreviation id := (Fin.t count).
 Variable raw : id -> file.
 Variable units : id -> nat.
@@ -54,7 +55,7 @@ Lemma getter origin how m x obj : let g := getter_pc entry args in let s := call
   limit x = limit s -> represents_memory w x m -> pushable files i g x ->
   stack x <= stack s -> limit s - stack_slack <= stack x-8 ->
   file_decode (code A) (ins0 "call" [plt (getter_symbol (name_text n))]) = Some (Basic (Invoke (getter_symbol (name_text n)))) /\
-  JointInvariant.remote raw locate units relocate V providers start first i D how origin g
+  JointInvariant.remote pointer raw locate units relocate V providers start first i D how origin g
     (ins0 "call" [plt (getter_symbol (name_text n))]) x (PacketVisit.pair x obj).
 Proof.
   intros g s Link Outside Imported Lower Limit Mem Push High Floor.
@@ -63,7 +64,7 @@ Proof.
   set (key := getter_symbol (name_text n)) in *.
   set (line := ins0 "call" [plt key]) in *.
   split; [exact Decode|]. exists j,r. split; [exact Away|]. split; [exact Push|]. split.
-  - split; [right; left; now exists key|]. split; [intros a Form dest Eq; left; eauto|intros Bad; discriminate].
+  - split; [left; right; left; now exists key|]. split; [intros a Form dest Eq; left; eauto|intros [Bad|Bad]; discriminate].
   - destruct (PacketVisit.request _ _ _ _ _ _ _ _ _ _ _ _ _ Away Visit) as (value & G & Form & Request).
     exact (Offer i D origin how j r g line x value _ G Form (or_introl Request)).
 Qed.
@@ -74,12 +75,12 @@ Variable how : BufferedOrigin.binding.
 Variable result : FileCall.exit_contract.
 Variable cut : nat -> bool.
 Variable rep : function_call -> lconfig -> nat -> machine -> Prop.
-Let policy := policy_of (JointInvariant.mode raw locate units relocate V providers start first Linked Services i D how).
+Let policy := policy_of (JointInvariant.mode pointer raw locate units relocate V providers start first Linked Services i D how).
 Let run (B:file) := SelectRun.tree (addr B) E policy BufferEntry.owned result (env A) (layout_of (program A)) origin cut rep.
 
 Lemma transfer (B:file) l pc x op suf operands accept : let line := Ins op suf operands in
   nth_error (code B) pc = Some line -> permitted BufferEntry.owned (addr B) (layout_of (program A)) origin l x line ->
-  JointInvariant.remote raw locate units relocate V providers start first i D how origin pc line x accept ->
+  JointInvariant.remote pointer raw locate units relocate V providers start first i D how origin pc line x accept ->
   (forall y, accept y -> run B (cut (S pc)) l (S pc) y) -> run B false l pc x.
 Proof.
   intros line Here Access Remote Next.

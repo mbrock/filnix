@@ -9,6 +9,7 @@ From Backend Require BufferedOrigin DirectManifest NextChoice Joint PacketRoot R
 Import ListNotations.
 Section Image.
 Context {count:nat}.
+Context {pointer : JointInvariant.test count}.
 Local Abbreviation id := (Fin.t count).
 Variable raw : id -> file.
 Variable locate : Z -> option (id * nat).
@@ -29,7 +30,7 @@ Variable c : function_call.
 Let A := files i.
 Let w := active_world V i D.
 Let E := LinkedIR.E_link L.
-Let mode := JointInvariant.mode raw locate units relocate V providers start first Linked Services i D BufferedOrigin.ordinary.
+Let mode := JointInvariant.mode pointer raw locate units relocate V providers start first Linked Services i D BufferedOrigin.ordinary.
 
 (** The helper borrows no incoming stack slots. Erasing the arguments
     preserves the entry label and the machine that reaches the helper. *)
@@ -51,11 +52,11 @@ Qed.
     the first body state supplies the initial [[frame]] for the IR run. *)
 Lemma cursor p (test : PacketRoot.adapter c = true) :
   RootProvider.selected E w (program A) (rt A) (env A) c test p (code A) (addr A) mode ->
-  JointInvariant.cur raw locate units relocate V providers start first Linked Services i D c BufferedOrigin.ordinary p (call_machine c).
+  JointInvariant.cur pointer raw locate units relocate V providers start first Linked Services i D c BufferedOrigin.ordinary p (call_machine c).
 Proof.
   intro Selected. destruct (RootProvider.handoff _ _ _ _ _ _ _ _ _ _ _ Selected) as (cut & rep & Restart & Begin).
   refine (JointPolicy.enter raw locate units relocate V providers i D BufferedOrigin.ordinary
-    (JointInvariant.policy raw locate units relocate V providers start first i D) Linked (Services i) c
+    (JointInvariant.policy pointer raw locate units relocate V providers start first i D) Linked (Services i) c
     (fun _ => BufferEntry.owned) (fun _ => PacketDriver.result raw V providers i D c)
     (JointInvariant.initial raw V providers i c) cut rep p (call_machine c) _ _);
     unfold PacketDriver.result,SharedExit.at_label,BufferedOrigin.fixed_buffer; rewrite test,Bool.andb_false_r; [exact Restart|].

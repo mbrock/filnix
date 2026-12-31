@@ -50,7 +50,7 @@ Theorem supplied_image_at_label :
   let units i := unit_at (Ownership.number count i) in
   let relocate i := Resolution.resolve T patches (Ownership.number count i) in
   let W := at_file V start_file in
-  JointFamilies.FixedRows raw locate units relocate V providers start_file first ->
+  JointFamilies.FixedRows JointFamilies.disabled raw locate units relocate V providers start_file first ->
   Resolution.check T base listing points count unit_at patches choose = true ->
   Placement.check T base source listing points count unit_at (Resolution.resolve T patches) pairs = true ->
   PacketManifest.providers_ok raw units V providers locate relocate = true ->
@@ -107,7 +107,7 @@ Theorem linked_memory_safe_at_label (image : LinkedSafety.linked_image)
   let units i := unit_at (Ownership.number count i) in
   let relocate i := Resolution.resolve T patches (Ownership.number count i) in
   let W := at_file V start in let physical := BufferedOrigin.lender first in
-  JointFamilies.FixedRows raw locate units relocate V names start first ->
+  JointFamilies.FixedRows JointFamilies.disabled raw locate units relocate V names start first ->
   FixedActivation.admission W (files start) first ->
   locate (SelectReturn.caller_pc (call_machine first)) = None ->
   ImageExtended.globals files V (call_memory first) -> PacketRoot.stack_space W physical ->

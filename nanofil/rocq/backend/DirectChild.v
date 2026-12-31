@@ -31,7 +31,8 @@ Hypothesis Place : placed files locate units relocate.
 Hypothesis Laws : forall i, view_laws files V i.
 Hypothesis Check : forallb (fun i => DirectEntry.check V first i (program (files i))) (Ownership.enumerate count) = true.
 Hypothesis Runtime : Joint.RuntimeAtChild raw units V providers locate relocate start first.
-Hypothesis FixedRows : JointFamilies.FixedRows raw locate units relocate V providers start first.
+Context {arms : JointFamilies.tests count}.
+Hypothesis FixedRows : JointFamilies.FixedRows arms raw locate units relocate V providers start first.
 Lemma direct : forall i D c how, JointFamilies.DirectRow raw locate units relocate V providers start first i D c how.
 Proof.
   intros i D c how p u j q site b xs m F thread d name A B w k child

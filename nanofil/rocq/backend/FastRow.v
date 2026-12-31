@@ -67,7 +67,7 @@ Let lo := layout_of md.
 Theorem row : JointInvariant.entry raw locate units relocate V providers root first i D c BufferedOrigin.ordinary ->
   SelectRuntime.ready w md c -> forall os (a:addresses (rt A) (output_lines os)) (mode:routing a),
   force_pieces (Regs.module_code_allocated md) = Some os -> A = File md (output_lines os) (rt A) a ge (table A) ->
-  policy_of mode = policy_of (JointInvariant.mode raw locate units relocate V providers root first Linker Services i D BufferedOrigin.ordinary) ->
+  policy_of mode = policy_of (JointInvariant.mode (JointFamilies.ptr arms) raw locate units relocate V providers root first Linker Services i D BufferedOrigin.ordinary) ->
   forall x l pc u, Joint.outside md x = true -> resumes os md x = [] ->
   PacketChoice.route raw locate units relocate V providers library i x = true ->
   (exists n sig d args j pair, request x = Some (n,sig,d,args) /\ owner n = Some j /\ SelectRuntime.fast_object (ImageViews.shared_world V) n = Some pair) ->
@@ -196,7 +196,7 @@ Proof.
     rewrite Policy. destruct Link as [Hit [Dst _]]. split; [now rewrite Dst|]. split; [now rewrite Dst|]. split.
     + change (ImagePolicy.leaves files locate relocate i (ins0 "call" [sym target]) v = true). unfold ImagePolicy.leaves. now rewrite Foreign.
     + left. right. exists other,point. split; [exact Foreign|]. split; [exact Push|]. split.
-      * split; [left; now exists target|]. split; intros; discriminate.
+      * split; [left; left; now exists target|]. split; [intros|intros [Bad|Bad]]; discriminate.
       * unfold BufferedOrigin.lender in Offer. rewrite Buf,<-Dst in Offer. fold owner files A in Offer. rewrite Listing in Offer. exact Offer.
   - split; [reflexivity|]. split; [exact Local|]. split; [exact Neg|intros; discriminate].
   - destruct TargetAt as (Missing & Global & Free). repeat split; assumption.

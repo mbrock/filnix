@@ -47,7 +47,7 @@ Variable c : function_call.
 Variable result : FileCall.exit_contract.
 Variable cut : nat -> bool.
 Variable rep : function_call -> lconfig -> nat -> machine -> Prop.
-Let policy := policy_of (JointInvariant.mode raw locate units relocate V providers start first Linked Services i D BufferedOrigin.ordinary).
+Let policy := policy_of (JointInvariant.mode (JointFamilies.ptr arms) raw locate units relocate V providers start first Linked Services i D BufferedOrigin.ordinary).
 Let run (B:file) := SelectRun.tree (addr B) E policy BufferEntry.owned result (env A) (layout_of (program A)) c cut rep.
 
 Lemma access l u obj dest : let s := call_machine c in
@@ -94,7 +94,7 @@ Proof.
   destruct (FixedSend.adapter raw units V providers locate relocate i D site sig entry send Built Check (Load i site sig)
     At Send start first library provide marks G Return Pop c l u b xs F thread childD Cut Ask (conj Bound (conj (proj1 Range) Page)))
     as (j & Owner & Remote).
-  refine (JointGetter.transfer raw units V providers locate relocate i D start first Linked Services c BufferedOrigin.ordinary
+  refine (JointGetter.transfer (pointer:=JointFamilies.ptr arms) raw units V providers locate relocate i D start first Linked Services c BufferedOrigin.ordinary
     result cut rep A l p u _ _ _ _ Call _ Remote _).
   - exact (access l u obj dest Honest Lower Header Pin Range Low).
   - intros v [_ (o & t & Packet & Receipt)]. apply Next.
@@ -112,7 +112,7 @@ Proof.
 Qed.
 Lemma library_call library provide marks
     (G : JointFamilies.Gates arms raw locate units relocate V providers library provide marks start first)
-    (Generic : JointFamilies.Generic raw locate units relocate V providers library marks start first Linked Services)
+    (Generic : JointFamilies.Generic raw locate units relocate V providers library marks start first Linked Services (JointFamilies.ptr arms))
     (B:file) x l u b xs F thread childD r obj key :
   let k := address_of (addr B) (S p) in let s := call_machine c in
   A = B -> JointInvariant.entry raw locate units relocate V providers start first i D c BufferedOrigin.ordinary ->

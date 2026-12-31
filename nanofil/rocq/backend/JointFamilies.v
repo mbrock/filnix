@@ -21,7 +21,7 @@ Module Shapes := JointLocalCalls.
 Module Locals := LiveReturn.
 Module Cursor := JointInvariant.
 Import ListNotations.
-Definition test count := Fin.t count -> list (list (list line)) -> plan_item -> bool.
+Definition test := JointInvariant.test.
 Record tests count := Tests { local : test count; ptr : test count; abort : Indirect.decoder }.
 Arguments local {count} _.
 Arguments ptr {count} _.
@@ -81,7 +81,9 @@ Definition Initial p := label_pc (code (files start)) (call_label first) = Some 
   DirectGrants.frame first (call_machine first) /\ StackWindow.full (BufferedOrigin.lender first) (call_machine first).
 Variable Linked : image_linked files locate units relocate.
 Variable Services : direct_services files locate V.
-Definition body := Cursor.body raw locate units relocate V providers start first Linked Services.
+Section CursorProof.
+Variable pointer : test count.
+Definition body := Cursor.body pointer raw locate units relocate V providers start first Linked Services.
 Definition visit := Cursor.visit raw locate relocate V providers first.
 Let inv := PushPlan.invariant raw locate relocate V providers first body visit.
 Let actual := PushPlan.actual raw V providers.
@@ -126,7 +128,7 @@ Definition FixedRows := forall i D c how,
   NativeEntry.called_at files locate units relocate V L start first i D c how ->
   BufferedOrigin.fixed_buffer c = true ->
   (forall linked services p, entry i D c how -> label_pc (code (files i)) (call_label c) = Some p ->
-    Cursor.cur raw locate units relocate V providers start first linked services i D c how p (call_machine c)) /\
+    Cursor.cur (ptr arms) raw locate units relocate V providers start first linked services i D c how p (call_machine c)) /\
   DirectRow i D c how /\ PacketRow i D c how.
 Definition Gates :=
   (forall i, built (files i)) /\ placed files locate units relocate /\ LinkedRows.environments L /\
@@ -149,27 +151,34 @@ Definition Pop := forall i D c l site xs o t, Locals.suspended raw V providers i
   LinkedIR.accepted (LinkedIR.E_link L) (env (files i)) site xs (Located.lc_mem l) o t ->
   History.paid (active_world V i D) (Located.lc_mem l) t -> Joint.receipt raw V providers i D l site xs o t.
 Definition Named := forall i D c how, Library.Named raw locate units relocate V providers start first i D c how.
-Definition Entries := forall i D c how, Library.Entries raw locate units relocate V providers start first Linked Services i D c how.
-Definition Thunk := forall i D c how, Library.Thunk raw locate units relocate V providers library protected_leaf start first Linked Services i D c how.
-Definition Generic := forall i D c how, Library.Generic raw locate units relocate V providers library protected_leaf start first Linked Services i D c how.
+Definition Entries := forall i D c how, Library.Entries pointer raw locate units relocate V providers start first Linked Services i D c how.
+Definition Thunk := forall i D c how, Library.Thunk pointer raw locate units relocate V providers library protected_leaf start first Linked Services i D c how.
+Definition Generic := forall i D c how, Library.Generic pointer raw locate units relocate V providers library protected_leaf start first Linked Services i D c how.
 Definition Redirect := forall i D c how, Shapes.RedirectStep raw units V providers locate relocate library protected_leaf i D c how.
 Definition Free := forall i D c how, Shapes.FreeStep raw units V providers locate relocate library protected_leaf i D c how.
 Definition Helpers := forall i D c, Shapes.Helpers raw V providers locate relocate first i D c.
 Definition Exclude := forall i D c how, Shapes.Exclude raw V providers locate relocate first i D c how inv.
-Definition Select := Cursor.select raw locate units relocate V providers start first Linked Services.
+Definition Select := Cursor.select pointer raw locate units relocate V providers start first Linked Services.
+Definition Foreign := forall log i p u j q v rest D c how l,
+  Push.crossing files locate relocate start first (BufferedOrigin.lender first) log i p u j q v ->
+  explains_extended files locate units relocate V L start first log rest i i D c how -> inv rest i i D c how p u ->
+  nth_error (code (files i)) p = Some l -> Cursor.window pointer raw V providers i p l ->
+  Push.handlers files locate units relocate V L first inv i p u j q v rest D c how.
 Definition Remaining := forall log i p u j q v rest D c how,
   Push.crossing files locate relocate start first (BufferedOrigin.lender first) log i p u j q v ->
   explains_extended files locate units relocate V L start first log rest i i D c how -> inv rest i i D c how p u ->
+  forall l, nth_error (code (files i)) p = Some l -> Cursor.form raw V providers i D j q l u ->
   Push.override files units V L first inv i p u j q v rest D c how /\
   Push.buffered files locate units V L first inv i p u j q v rest D c how /\
   Push.getter files locate V inv i p u j q v rest D c how /\
   Push.buffered_getter files locate V inv i p u j q v rest D c how /\
   exists l, nth_error (code (files i)) p = Some l /\ Shapes.form raw V providers locate relocate i D p u j q l.
-Definition Families :=
-  Gates -> DReturn -> Pop -> Named -> GetOffer -> Redirect -> Free -> Helpers -> Thunk -> Generic ->
-  Rows.handles raw locate units relocate V providers start first Linked Services (dyn arms) -> Select.
 Definition Adapter := (forall i, StackWindow.keeps (BufferedOrigin.lender first) (rt (files i))) ->
   Joint.LocalRoot raw V providers start first -> FixedActivation.admission (at_file V start) (files start) first ->
   globals files V (call_memory first) -> Begin -> Audit -> LabelStep -> Inside -> Choose -> Every ->
   safe_extended files locate units relocate V L start first.
+End CursorProof.
+Definition Families :=
+  Gates -> DReturn -> Pop -> Named -> GetOffer -> Redirect -> Free -> Helpers -> Thunk (ptr arms) -> Generic (ptr arms) ->
+  Rows.handles (ptr arms) raw locate units relocate V providers start first Linked Services (dyn arms) -> Select (ptr arms).
 End Signature.

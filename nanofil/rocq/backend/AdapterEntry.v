@@ -50,7 +50,7 @@ Variable Linked : image_linked files locate units relocate.
 Variable Services : direct_services files locate V.
 Let E := LinkedIR.E_link L.
 Let entry := JointInvariant.entry raw locate units relocate V providers start first.
-Let mode := JointInvariant.mode raw locate units relocate V providers start first Linked Services.
+Let mode := JointInvariant.mode (JointFamilies.ptr arms) raw locate units relocate V providers start first Linked Services.
 
 (** The body proof must accept the state that the prologue constructs.
     Whenever the machine reaches another cut in that state relation,
@@ -72,7 +72,7 @@ Theorem adapter : JointFamilies.Gates arms raw locate units relocate V providers
   JointFamilies.Helpers raw locate relocate V providers first -> restart ->
   forall i D c p, entry i D c BufferedOrigin.ordinary -> PacketRoot.adapter c = true ->
   label_pc (code (files i)) (call_label c) = Some p ->
-  JointInvariant.cur raw locate units relocate V providers start first Linked Services i D c BufferedOrigin.ordinary p (call_machine c).
+  JointInvariant.cur (JointFamilies.ptr arms) raw locate units relocate V providers start first Linked Services i D c BufferedOrigin.ordinary p (call_machine c).
 Proof.
   intros (Good & _ & _ & _ & _ & _ & _ & ((Pass & _) & _) & Grants & _ & _ & Supply & _) Helpers Restart i D c p Entry Test At.
   pose proof Entry as (Called & _ & Source & Honest & Out & _ & Frame & Space & _ & Link).
@@ -81,13 +81,13 @@ Proof.
   rewrite Test,Bool.andb_false_r in Source.
   apply (proj1 (StackWindow.physical_space (active_world V i D) c ltac:(unfold BufferedOrigin.fixed_buffer; now rewrite Test,Bool.andb_false_r))) in Space.
   pose proof (Helpers i D c Grants Frame (proj1 (PacketRoot.Generic.initial_call _ _ _ Source)) Loans) as Help.
-  pose proof (AdapterStart.loans raw locate units relocate V providers start first Linked Services i D c Test Help) as Sites.
+  pose proof (AdapterStart.loans (pointer:=JointFamilies.ptr arms) raw locate units relocate V providers start first Linked Services i D c Test Help) as Sites.
   destruct (Good i) as (Valid & [Plain Reads] & (os & Build & Code & Unique) & Env).
   pose proof (proj1 (forallb_forall _ _) Pass i (Ownership.full _ i)) as Check.
   unfold Joint.file_check_with in Check. apply andb_true_iff in Check as [_ Check]. fold owner files in Check,Build.
   rewrite Build in Check. apply andb_true_iff in Check as [_ Rows].
   destruct (AdapterRows.find_entry _ _ _ _ _ _ _ _ _ _ _ _ _ _ Rows Source) as (x & X & Fn & Act & Ok).
-  apply (AdapterStart.cursor raw locate units relocate V providers start first Linked Services i D c p Test).
+  apply (AdapterStart.cursor (pointer:=JointFamilies.ptr arms) raw locate units relocate V providers start first Linked Services i D c p Test).
   refine (listing E (files i) _ c Test p os _ _ Code Out Sites Sites _).
   intros a m Eq Policy Outside Site Support. fold owner files in Code,Unique,Link. rewrite Code in At,Unique.
   specialize (Link Test). rewrite Eq in Link.

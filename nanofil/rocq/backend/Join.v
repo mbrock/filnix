@@ -25,13 +25,13 @@ Let files := NextChoice.image raw (DirectManifest.owner providers) V.
 Variable Linked : image_linked files locate units relocate.
 Variable Services : direct_services files locate V.
 Let gates := JointFamilies.Gates arms raw locate units relocate V providers library provide marks start first.
-Let select := JointFamilies.Select raw locate units relocate V providers start first Linked Services.
+Let select := JointFamilies.Select raw locate units relocate V providers start first Linked Services (JointFamilies.ptr arms).
 Definition adapter := forall i D c p, JointInvariant.entry raw locate units relocate V providers start first i D c BufferedOrigin.ordinary ->
   PacketRoot.adapter c = true -> label_pc (code (files i)) (call_label c) = Some p ->
-  JointInvariant.cur raw locate units relocate V providers start first Linked Services i D c BufferedOrigin.ordinary p (call_machine c).
-Theorem selection : gates -> Rows.fixed raw locate units relocate V providers start first Linked Services (JointFamilies.dyn arms) -> JointFamilies.GetOffer raw locate units relocate V providers start first ->
+  JointInvariant.cur (JointFamilies.ptr arms) raw locate units relocate V providers start first Linked Services i D c BufferedOrigin.ordinary p (call_machine c).
+Theorem selection : gates -> Rows.fixed (JointFamilies.ptr arms) raw locate units relocate V providers start first Linked Services (JointFamilies.dyn arms) -> JointFamilies.GetOffer raw locate units relocate V providers start first ->
   JointFamilies.Helpers raw locate relocate V providers first ->
-  Fixed.External raw locate units relocate V providers library marks start first Linked Services -> adapter -> select.
+  Fixed.External (arms:=arms) raw locate units relocate V providers library marks start first Linked Services -> adapter -> select.
 Proof.
   intros Gates Dynamic Get Helpers Outside Adapt i D c how p Entry At.
   pose proof Gates as (Good & _ & _ & _ & _ & _ & _ & (_ & PlainBinding & _) & Grants & _).

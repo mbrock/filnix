@@ -31,7 +31,7 @@ Let E := LinkedIR.E_link (NextChoice.links files owner).
 Variable Linked : image_linked files locate units relocate.
 Variable Services : direct_services files locate V.
 Let entry := JointInvariant.entry raw locate units relocate V providers start first.
-Let mode := JointInvariant.mode raw locate units relocate V providers start first Linked Services.
+Let mode := JointInvariant.mode (JointFamilies.ptr arms) raw locate units relocate V providers start first Linked Services.
 Let choose := Joint.choose_route raw units V providers locate relocate library marks.
 Let grant := Joint.grant raw units V providers locate relocate library marks.
 Let gates := JointFamilies.Gates arms raw locate units relocate V providers library provide marks start first.
@@ -119,8 +119,8 @@ Definition cases := forall i D c (test:PacketRoot.adapter c = true) os, let A :=
 
 (** The same handlers serve the first block and every later cut.
     The proof keeps the public call fixed across all those segments. *)
-Theorem restart : gates -> Rows.adapter raw locate units relocate V providers start first Linked Services (JointFamilies.dyn arms) -> JointFamilies.Free raw locate units relocate V providers library marks -> cases ->
-  AdapterEntry.restart raw locate units relocate V providers start first Linked Services.
+Theorem restart : gates -> Rows.adapter (JointFamilies.ptr arms) raw locate units relocate V providers start first Linked Services (JointFamilies.dyn arms) -> JointFamilies.Free raw locate units relocate V providers library marks -> cases ->
+  AdapterEntry.restart (arms:=arms) raw locate units relocate V providers start first Linked Services.
 Proof.
   intros Gates Dynamic Free All i D c test os A w md Entry Built a m Eq Policy sites.
   pose proof (All i D c test os Entry Built a m Eq Policy) as Rows.
