@@ -2,7 +2,8 @@
     initial store until the helper returns the address of the saved
     arguments. We check each machine step and its permissions before
     handing the returned machine to the body proof. The entry proof
-    stops at this cursor. No image driver consumes it yet. *)
+    stops at this cursor. [PacketDriver.enter] follows the cursor
+    until it can match the returned machine to an IR state. *)
 From Backend Require BufferEntry.
 From Stdlib Require Import List String ZArith Lia Relations.
 From Nanofil Require Import Term Syntax Values Memory Semantics.
