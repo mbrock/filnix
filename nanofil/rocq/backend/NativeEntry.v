@@ -34,8 +34,8 @@ Proof. intros (log & rest & p & _ & _ & Why). exact (proj1 (threaded _ _ _ _ _ _
 
     A call into another file might leave too little space for the
     callee's locals. The caller must show that they fit when it selects
-    the callee. We can currently meet this part of [Offer] only for
-    functions that allocate no locals, as [flat] requires. *)
+    the callee. For a leaf with locals, [LocalOffer.offer] recovers
+    the reserve before the callee allocates its first object. *)
 Lemma resources i D c how : ready (at_file V start) (program (files start)) first ->
   globals files V (call_memory first) -> view_laws files V i ->
   In (IFunc (call_function c)) (program (files i)) -> called_at i D c how ->

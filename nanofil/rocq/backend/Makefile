@@ -396,7 +396,10 @@ AMD64 = Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Asm Amd64Xmm Amd64Tota
   PacketAccessChange PacketGuard PacketBridge PacketSegment PacketRow \
   Redirect DeliveryDesign DeliveryProof DeliveryGrant Returning DeliveryControl DirectFrameWitness DirectRoute BadDelivery \
   End HighCache \
-  Hit HitMachine HitPush HitFrame HitReturn HitEntry HitCursor HitHandler HitControl
+  Hit HitMachine HitPush HitFrame HitReturn HitEntry HitCursor HitHandler HitControl \
+  LocalNested LocalPush LocalPath LocalEnd LocalPop LocalWrite LocalBind LocalContinue LocalJump LocalEnter \
+  LocalCore LocalLinked LocalCounter LocalSite LocalRoot LocalOffer \
+  LData LMachine LIR LPath LBank LRun LReady LPilot LGraph LReject LPremises LStacked LReuse
 
 REGS = OrderProof RegsProof LivenessRounds LivenessSweep LivenessCells RegsLiveSets \
   RegsLiveTotal RegsGenKill RegsLiveFixed RegsLivePaths RegsColorChoice RegsColorSafe \

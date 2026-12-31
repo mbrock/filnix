@@ -219,8 +219,13 @@ Proof.
     rewrite Policy. split; [now rewrite Dst|]. split; [now rewrite Dst|]. split.
     + cbn [DirectPolicy.policy SelectRun.leaves]. unfold ImagePolicy.leaves.
       now rewrite (ImageRoutes.redirect files locate units relocate i Linker (ins0 "call" [sym target]) v target other point eq_refl Route).
-    + pose proof (DirectPolicy.selected w L md ge c atcall Program Ready
-        (extend_run _ _ _ _ _ _ Actual (OpenLocated.lift_run _ _ _ _ _ (local_run _ _ _ _ _ Loc))) eq_refl Empty Bank) as ProofAt.
+    + assert (ProofAt : DirectPolicy.picked w L A c (mkCallSite (b_label b) res name args rest (b_jump b)) xs m).
+      { assert (Reached : open_reached effect md ge c atcall) by
+          exact (extend_run _ _ _ _ _ _ Actual (OpenLocated.lift_run _ _ _ _ _ (local_run _ _ _ _ _ Loc))).
+        split; [exact (DirectPolicy.selected w L md ge c atcall Program Ready Reached eq_refl Empty Bank)|].
+        exists atcall. split; [exact Reached|]. split; [reflexivity|]. split.
+        - left. exact (conj eq_refl (conj eq_refl (conj Find (conj Global NotFree)))).
+        - exact (SelectMixed.mixed_values _ _ _ _ _ _ _ _ ge Given). }
       pose proof (DirectPolicy.public files locate units relocate V L i D c p _ _ _ _ _ _ _ _ _ _ _ Route Push Ask ProofAt) as Offer.
       unfold DirectPolicy.answer in Offer. fold A in Offer. rewrite Listing in Offer. exact Offer.
   - split; [reflexivity|]. split; [reflexivity|]. split; [exact Neg|intros; discriminate].

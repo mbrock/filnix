@@ -3,13 +3,13 @@
     the caller sent and which result lets it resume at that address. *)
 From Stdlib Require Import List String ZArith Lia.
 From Stdlib Require Fin.
-From Nanofil Require Import Term Syntax Values Memory Semantics ExternalMachine.
+From Nanofil Require Import Term Maps Syntax Values Memory Semantics ExternalMachine.
 From Backend Require Import Asm Layout Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Flow
   Amd64Procedure Amd64ProcedureLoop Amd64File Gimso SelectTerms SelectRep SelectRuntime
   SelectContext SelectFramedSafety SelectImport SelectCrossEntry SelectCrossEdge FunctionImage FileCuts ImageViews.
 From Backend Require DirectProvider LinkedIR LinkedRows ImagePolicy ImageAdmission ImageRoutes ImageCore SelectRun SelectRouting
   UniqueCheck StructureCheck ImageOpcode SelectFileExit SelectReturn PacketRoot ReturnCut.
-From Backend Require Located OpenLocated OpenReplay OpenIR SelectInv SelectBank.
+From Backend Require Located OpenLocated OpenReplay OpenIR SelectInv SelectBank SelectDriver.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope Z_scope.
@@ -22,6 +22,15 @@ Import Located OpenLocated OpenReplay OpenIR SelectInv SelectBank.
 Definition at_offer w L ge c m :=
   (exists d, open_ir_reaches (LinkedIR.E_link L) ge c d /\ c_mem d = m) /\
   preserves w (call_memory c) m.
+
+(** A reachable memory alone does not tell us where the argument
+    pointers came from. Keep the read at the selected instruction so
+    the caller can justify each pointer in the callee's packet. *)
+Definition picked w L A c site xs m :=
+  let ge := env A in let md := program A in let lo := SelectDriver.layout_of md in
+  at_offer w L ge c m /\ exists l, open_reached (LinkedIR.E_link L) md ge c l /\
+    lc_mem l = m /\ open_site ge (config_of lo l) site /\
+    map_option (arg_x ge (fr_env (c_frame (config_of lo l)))) (site_args site) = Some xs.
 
 (** No active frame holds local objects at this call, so the caller can
     recover its entire reservation before passing control to the callee. *)
@@ -70,7 +79,7 @@ Inductive request (c:function_call) (p:nat) : line -> machine -> (machine -> Pro
 | public name j q site b xs m F thread D' u :
   overrides files units i name j q -> pushable files i p u ->
   direct_ask w A c site b xs m p u F thread D' name ->
-  at_offer w L (env A) c m ->
+  picked w L A c site xs m ->
   request c p (ins0 "call" [sym name]) u (answer c j D' b xs m u p)
 | getter n j q u receive : visiting c p n j q u receive ->
   request c p (ins0 "call" [plt (DirectProvider.sym_of n)]) u receive.

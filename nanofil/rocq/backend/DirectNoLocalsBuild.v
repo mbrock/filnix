@@ -17,8 +17,12 @@
     The entry facts now exclude accounts that lack live imported data.
 
     [supplied] also handles registered library calls and compiled
-    getters. The checks still refuse calls through pointers, variadic
-    and generic providers in the image, and functions with local objects.
+    getters. [with_leaves] lets a leaf allocate local objects if the
+    loader reserves space and accounts for the initial pointers. The
+    selector still refuses to suspend a caller with locals. Both rules
+    exclude calls through pointers and variadic and generic providers.
+    The leaf proof starts from an ordinary call frame, so it does not
+    cover callers that entered through an argument packet.
 
     The driver counts files that pass their part of the image checks.
     Each file must pass for its image to qualify. The theorem applies
@@ -36,6 +40,7 @@ From Backend Require Import Asm Amd64Flow Amd64File Amd64Compiled Regs Gimso Sel
 From Backend Require Resolution ImageBuild Ownership PacketRoot SelectReturn Placement ImageEnvironment ImageLines.
 From Backend Require DirectManifest DirectSafety DirectGrants DirectBuild DirectNoLocals ImageExtended
   NativeDirect DirectCursor LibraryChoice LibrarySafety LibraryGeneric LibraryEmpty DirectGetter.
+From Backend Require LocalRoot LocalOffer EntryCarry BufferedOrigin.
 
 Section Builder.
 Variable T : ImageEnvironment.table.
@@ -88,14 +93,18 @@ Hypothesis Runtime : forall i D origin site b xs m p u F thread d name j q,
 
 (** The driver checks every function. The runtime supplies library
     effects and getter contracts for calls that meet the entry conditions. *)
-Theorem supplied library provide : DirectManifest.providers_ok raw units V providers = true ->
+Theorem with_leaves library provide :
+  (DirectNoLocals.checked raw V providers = true \/ LocalRoot.reserve files V first start) ->
+  DirectManifest.providers_ok raw units V providers = true ->
   forallb (accepts library provide) (Ownership.enumerate count) = true ->
   (forall i D c, called i D c -> DirectGrants.frame first (call_machine c) -> ready (active_world V i D) (program (files i)) c ->
     DirectGetter.supply files locate relocate V i D c (provide i) /\
     LibraryChoice.grants raw locate relocate V providers library i D c (fun _ => true)) ->
   ImageExtended.safe_extended files locate units relocate V L start first.
 Proof.
-  intros Ok Check Supply.
+  intros Arena Ok Check Supply.
+  assert (Laws : forall j, ImageExtended.view_laws files V j).
+  { destruct Arena as [Flat|Reserve]; [exact (DirectNoLocals.laws raw V providers Flat)|exact (LocalRoot.laws files V first start Reserve)]. }
   destruct (Resolution.combined T base listing points count unit_at patches choose Resolve source Accepted H
     (DirectManifest.imports_at raw V providers) pairs Place Library) as (Good & Placed & Linked).
   assert (Returns : returns_outside (addr (files start)) first).
@@ -107,7 +116,7 @@ Proof.
     (fun _ _ c => DirectGrants.frame first (call_machine c)) _ (fun i _ => Good i) Envs Placed Linked Space
     (fun i => proj1 (DirectBuild.on_helpers T H first (Ownership.number count i)) Maps) _
     (DirectSafety.entry raw V providers first Inventory) (conj Honest (conj (or_introl Fixed) (conj Returns (or_introl eq_refl))))
-    Fixed Outside _ _ (DirectNoLocals.laws raw V providers Small) Globals _ _).
+    Fixed Outside _ _ Laws Globals _ _).
   - split; [reflexivity|]. intros i _. split; intros; reflexivity.
   - intros i n b Row. change (DirectManifest.imports_at raw V providers i n = Some b) in Row.
     unfold DirectManifest.imports_at,DirectManifest.binding_at in Row. destruct (find_fn _ _); [discriminate|].
@@ -122,15 +131,29 @@ Proof.
       Ok eq_refl Stack Grant (Services i) Envs Build Test eq_refl RuntimeAt Return
       (DirectGrants.routed_sites files V first locate relocate i D c Law Frame (proj1 (proj1 (initial_call _ _ _ Ready)))) Ready Label).
   - intros i D c _ _ _ _. exact (DirectManifest.owned_route raw units V providers locate relocate Linked Ok i D c).
-  - intros i D origin site b xs m p u F thread d name j q _ _ Rows Ready _ _ Route Path.
-    apply (ImageExtended.flat_specialization files V L first (fun z f => DirectNoLocals.empty _ f
-      (proj1 (forallb_forall _ _) Small z (Ownership.full _ z)))).
-    exact (DirectNoLocals.offer raw V providers Good (fun _ => eq_refl) Small i _ origin j site b xs m u _ q Ready Rows Route Path).
+  - intros i D origin site b xs m p u F thread d name j q _ Called Rows Ready Ask _ Route Frame Pick.
+    destruct Arena as [Flat|Reserve].
+    + apply (ImageExtended.flat_specialization files V L first (fun z f => DirectNoLocals.empty _ f
+        (proj1 (forallb_forall _ _) Flat z (Ownership.full _ z)))).
+      exact (DirectNoLocals.offer raw V providers Good (fun _ => eq_refl) Flat i _ origin j site b xs m u _ q Ready Rows Route (proj1 Pick)).
+    + destruct Called as (log & rest & pc & _ & _ & Why).
+      pose proof (LocalRoot.root files V first L start Reserve Fixed Globals) as Root.
+      pose proof (proj1 (EntryCarry.carried files V locate units relocate L start first log rest i i D origin BufferedOrigin.ordinary Root Why)) as Parent.
+      exact (LocalOffer.offer raw V providers Good (fun _ => eq_refl) first start i D origin site b xs m p u F thread d name j q
+        Reserve Parent Ready Ask Route Frame Pick).
   - intros i D origin site b xs m p u F thread d name j q c Frame Ask Over Route Reached _.
     split; [exact (Runtime _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ Frame Ask Over Route Reached)|].
-    destruct Ask as (_ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & (_ & Lo & Align & _ & _ & Lim & Thread & _) & (_ & _ & Base & _ & Less & _) & _).
-    rewrite Base in Lim,Thread. exact (DirectGrants.down _ _ _ Frame Lim Thread Lo Less Align).
+    exact (LocalOffer.down raw V providers first i D origin site b xs m p u F thread d name Frame Ask).
 Qed.
+
+(** A program without locals needs no promise about an arena. *)
+Corollary supplied library provide : DirectManifest.providers_ok raw units V providers = true ->
+  forallb (accepts library provide) (Ownership.enumerate count) = true ->
+  (forall i D c, called i D c -> DirectGrants.frame first (call_machine c) -> ready (active_world V i D) (program (files i)) c ->
+    DirectGetter.supply files locate relocate V i D c (provide i) /\
+    LibraryChoice.grants raw locate relocate V providers library i D c (fun _ => true)) ->
+  ImageExtended.safe_extended files locate units relocate V L start first.
+Proof. exact (with_leaves library provide (or_introl Small)). Qed.
 
 (** If a compiled file supplies every function, no library call needs
     an effect contract. The ordinary getter check supplies each getter. *)

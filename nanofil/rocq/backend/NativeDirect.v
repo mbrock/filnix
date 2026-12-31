@@ -81,7 +81,7 @@ Hypothesis Offer : forall i D origin site b xs m p u F thread B name j q,
   ready (W i D) (program (files i)) origin ->
   direct_ask (W i D) (files i) origin site b xs m p u F thread B name -> overrides files units i name j q ->
   direct_route L (files i) (files j) site b q ->
-  DirectPolicy.at_offer (W i D) L (env (files i)) origin m ->
+  sites (W i D) i origin -> DirectPolicy.picked (W i D) L (files i) origin site xs m ->
   entry_account files V L first j (invoke b xs m u (address_of (addr (files i)) (S p))) BufferedOrigin.ordinary.
 
 Section ByPolicy.
@@ -286,7 +286,8 @@ Proof.
   - destruct (Routes i D c Called Start Ready Space _ _ _ _ _ _ _ _ _ _ _ _ Ask Over) as [Route Found].
     pose proof Ask as (_ & _ & _ & _ & _ & _ & _ & _ & _ & Cont & _ & _ & _ & Enter & _).
     pose proof (eq_trans (proj1 Enter) Cont) as Pc.
-    pose proof (Offer i D c site b xs m p u F thread B name j q Scope Called Global Ready Ask Over Route Offered) as Facts.
+    pose proof (Offer i D c site b xs m p u F thread B name j q Scope Called Global Ready Ask Over Route
+      (proj2 (proj2 (proj2 Start))) Offered) as Facts.
     eexists. exists j,B. eexists. exists BufferedOrigin.ordinary. cbv zeta. split.
     + eapply override_call; [exact Parent|exact Over|exact Ask|exact Route|exact Facts].
     + intros t _ Actual Map Replay. specialize (Actual eq_refl). left. split; [reflexivity|]. split; [exact Global|].

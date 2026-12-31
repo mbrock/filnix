@@ -1,0 +1,9 @@
+<block id="b-2026-12-31-linked-leaf-locals" kind="milestone" actor="T-01a2bdb1-02b5-73e8-a9ec-c22bfc85e797" created="2026-12-31T04:29:48Z">
+  <title>A direct call can enter a leaf that allocates local objects</title>
+  <about path="nanofil/rocq/backend/DirectNoLocalsBuild.v" symbol="with_leaves"/>
+  <about path="nanofil/rocq/backend/LocalOffer.v"/>
+  <tag name="formal"/>
+  <p>Zlib's <c>inflate_table</c> needs local storage even though it makes no further calls. The old proof ruled out every file that allocated a local object. The new proof covers a leaf reached by an ordinary call. It checks where the argument pointers came from and uses the space the loader reserved for locals.</p>
+  <p>Across five images, 73 of 136 files passed the old checks and 75 pass the new ones. Only <code>inftrees.o</code> changed, once in zlib's <code>example</code> and once in <code>minigzip</code>. These counts cover the driver's file checks. No whole image passes yet.</p>
+  <p>GNU Hello's <code>libhello_a-trim.o</code> and <code>libhello_a-mbslen.o</code> still fail. Their workers call other functions while their own local objects remain live. The caller must recover those objects and their saved pointers when the callee returns.</p>
+</block>
