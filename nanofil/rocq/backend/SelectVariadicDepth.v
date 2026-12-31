@@ -32,8 +32,12 @@ Proof.
       destruct (bank_locations ks rs x s) as [[ls top] used]. cbn [fst snd] in *. lia.
 Qed.
 
+(** The largest supported packet has 32 arguments. The caller and the
+    thunk together reserve at most this many bytes for its promotion. *)
+Abbreviation promotion_bound := (1072%Z).
+
 Lemma mixed_depth args : (length args <= 32)%nat ->
-  0 <= import_pop args /\ 0 <= import_alloc args /\ promotion_depth args <= 1072.
+  0 <= import_pop args /\ 0 <= import_alloc args /\ promotion_depth args <= promotion_bound.
 Proof.
   intro Count.
   assert (Words : (length (Abi.fast_args args) <= 2 * length args)%nat).
@@ -55,11 +59,11 @@ Qed.
     body needs its incoming packet and two pushes before it checks
     the stack limit. *)
 Lemma stack_room args lim before entry adapter helper body pop depth :
-  promotion_depth args <= 1072 -> 0 <= import_pop args -> 0 <= import_alloc args ->
+  promotion_depth args <= promotion_bound -> 0 <= import_pop args -> 0 <= import_alloc args ->
   0 <= pop -> lim <= before ->
   entry + 8 + import_pop args = before -> adapter + 8 + 24 + import_alloc args = entry ->
   helper + 24 = adapter -> body + 8 + pop = helper ->
   promotion_depth args + pop + 16 + Z.max 0 depth <= SelectRep.stack_slack ->
-  lim - 1072 <= helper <= before /\ lim - SelectRep.stack_slack <= helper - 8 /\
+  lim - promotion_bound <= helper <= before /\ lim - SelectRep.stack_slack <= helper - 8 /\
   lim - SelectRep.stack_slack + depth <= body - 8 /\ lim - SelectRep.stack_slack <= body - 8.
 Proof. unfold promotion_depth. lia. Qed.
