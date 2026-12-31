@@ -379,7 +379,8 @@ AMD64 = Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Asm Amd64Xmm Amd64Tota
   BufferedOrigin BufferedEvent FastEvent GenericMiss AdapterLabel Refusal ImageExtended EntryCarry ImageSeparation ScopeCheck \
   DirectUpgrade DirectBuild DirectControl DirectPoll StackPair LibraryPolarity LibraryNested LibraryVariadic \
   MachineReplay FastPair FastEntry FastFrame FastReplay BindingTest MachineControl RelayFirst RelayControl \
-  OriginLimits OriginScan OriginCore OriginAdmission NextChoice NamedRows NextBranch NextThrough
+  OriginLimits OriginScan OriginCore OriginAdmission NextChoice NamedRows NextBranch NextThrough \
+  ProviderCursor ProviderResult ProviderDelivery
 
 REGS = OrderProof RegsProof LivenessRounds LivenessSweep LivenessCells RegsLiveSets \
   RegsLiveTotal RegsGenKill RegsLiveFixed RegsLivePaths RegsColorChoice RegsColorSafe \

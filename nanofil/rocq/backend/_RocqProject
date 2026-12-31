@@ -2024,3 +2024,6 @@ NextChoice.v
 NamedRows.v
 NextBranch.v
 NextThrough.v
+ProviderCursor.v
+ProviderResult.v
+ProviderDelivery.v
