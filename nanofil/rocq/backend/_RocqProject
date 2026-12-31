@@ -1826,6 +1826,11 @@ RootCut.v
 RootCredit.v
 RootPosition.v
 RootBridge.v
+RootInstall.v
+RootEntry.v
+RootReturn.v
+RootProvider.v
+RootLeave.v
 ImageTwoCalls.v
 ImageReplay.v
 ImageOuterChain.v
