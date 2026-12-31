@@ -2467,8 +2467,6 @@ AdapterFinish.v
 AdapterPointer.v
 AdapterScalar.v
 AdapterWide.v
-AdapterFreeHeap.v
-AdapterFreeLinks.v
 AdapterFreeSetup.v
 AdapterFreeResume.v
 AdapterFreeExit.v

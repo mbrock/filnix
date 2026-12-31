@@ -15,7 +15,7 @@ Import ListNotations.
 Local Open Scope Z_scope.
 From Backend Require Import SelectFragment SelectFreeExit.
 From Backend Require RootSaved RootMoves PacketRoot PacketTransfer ProviderRoot ColdOrigin History SelectPollStep.
-From Backend Require AdapterFreeLinks AdapterFreeHeap AdapterFreeResume.
+From Backend Require AdapterFreeResume.
 
 Definition resumed {result : FileCall.exit_contract} w md os {rt} (a : addresses rt (output_lines os)) ge c root l site t parent rc pc :=
   let lf := lc_frame l in exists m, let next := resume_at l site m (refresh (lf_store lf) t) in
@@ -82,7 +82,7 @@ Proof.
     K b /\ exists next, object_region b (m_regions m) = Some next).
   { intros b obj Keep Found. split; [exact Keep|].
     destruct (region_after _ _ _ _ _ Free Found) as [SameRow|(_ & _ & Changed)]; eauto. }
-  destruct (AdapterFreeLinks.helper_callers_by w c (call_machine root) u u v K K (lc_mem l) m implementation TLS ltac:(lia) eq_refl Linked Storage Meta (no_hole _ _) More ltac:(fold base; lia) Words) as [Still Scan].
+  destruct (SelectFreeExit.helper_callers_by w c (call_machine root) u u v K K (lc_mem l) m implementation TLS ltac:(lia) eq_refl Linked Storage Meta (no_hole _ _) More ltac:(fold base; lia) Words) as [Still Scan].
   assert (Slots : SelectMap.mapped_slots w base K m t).
   { refine (SelectMapLocal.same_words w K m base v t eq_refl eq_refl _). split.
     - unfold SelectMap.outer_mapped. now rewrite Map'.
@@ -113,7 +113,7 @@ Proof.
     pose proof (Bounds (frame_link rc parent + 8) (or_intror (or_intror (conj Framed eq_refl)))).
     split; [lia|]. split; [exact NZ|]. split; [lia|now exists ls]. }
   set (next := resume_at l site m (refresh (lf_store (lc_frame l)) t)).
-  destruct (AdapterFreeHeap.retained_after_by w md c (PacketTransfer.physical c) l next K ro arrays u v p Preserve eq_refl Heap Prefix Free Loan Held Hist Kept) as [After Unlocked].
+  destruct (SelectFreeHeap.retained_after_by w md c (PacketTransfer.physical c) l next K ro arrays u v p Preserve eq_refl Heap Prefix Free Loan Held Hist Kept) as [After Unlocked].
   destruct (bounds_after _ _ _ _ _ _ _ _ _ Home Image Free (proj1 Replay) (proj1 (proj2 Replay))) as [Fit Empty].
   exists m. refine (AdapterFreeResume.resume_free w md os a ge c root l site src p m t entry parent pl rc ls K ro arrays pc Program Ready Reach Replay Control
     Objects At Void Site Free Fit Empty Plan Ctx Framed Restored Mapped Older Size _
