@@ -456,7 +456,7 @@ AMD64 = Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Asm Amd64Xmm Amd64Tota
   JointGetter AdapterFast AdapterTarget AdapterPaid AdapterReceipt AdapterStack \
   AdapterRedirect AdapterPacket AdapterSend AdapterThunk AdapterNamed AdapterDispatchRows \
   RootCollect RootScanGetter RootGetSetup RootGetCall RootGetRun \
-  RootFunction RootData RootReceive RootCross AdapterGetter
+  RootFunction RootData RootReceive RootCross AdapterGetter AdapterComplete
 
 REGS = OrderProof RegsProof LivenessRounds LivenessSweep LivenessCells RegsLiveSets \
   RegsLiveTotal RegsGenKill RegsLiveFixed RegsLivePaths RegsColorChoice RegsColorSafe \
