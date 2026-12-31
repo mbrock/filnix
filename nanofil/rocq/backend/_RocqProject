@@ -2545,6 +2545,10 @@ Rows.v
 Sites.v
 SiteMarks.v
 Indirect.v
+LocalRule.v
+LocalTable.v
+LocalBad.v
+LocalRefusal.v
 TwoBase.v
 TwoRows.v
 TwoDeliver.v
