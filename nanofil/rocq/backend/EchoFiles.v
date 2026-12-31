@@ -40,7 +40,9 @@ Definition objects := [ImageEnvironment.Row (TAtom "inner") None [O] (ImageEnvir
 Definition impl := "echo".
 Definition labels (_:nat) := List.concat locals ++ [("filc_free_singleton",2048);("filc_current_marking_state",32);(impl,8193);("pizlonated_inner",8194);(SelectFree.implementation,8201);("pizlonated_free",8202)].
 Definition T := ImageEnvironment.Table labels objects (fun _ _ n => n) fast (fun _ => false) (fun _ => origins) 2064.
-Definition echo u := set_reg S64 RAX 0 u.
+Section Reply.
+Variable count : Z.
+Definition echo u := set_reg S64 RDX count (set_reg S64 RAX 0 u).
 Definition answer (n:string) u := if String.eqb n impl then Some (echo u) else if String.eqb n poll_helper then Some u else
   if String.eqb n "pizlonated_inner" then ImageEnvironment.fake (ImageEnvironment.Row (TAtom "inner") None [O] (ImageEnvironment.Function 4096)) u else
   if String.eqb n "pizlonated_free" then ImageEnvironment.fake (ImageEnvironment.Row free_name None [O] (ImageEnvironment.Function 5120)) u else SelectFreeExample.fallback n u.
@@ -75,3 +77,4 @@ Proof. vm_compute. reflexivity. Qed.
 Definition raw := ImageBuild.files T 0 source lines points 2 accepted choose runtime (fun _ _ => None).
 Definition rt i := SelectCrossEdge.rt (raw i).
 Definition files := NextChoice.image raw (DirectManifest.owner providers) V.
+End Reply.

@@ -6,6 +6,7 @@ From Backend Require Import Asm Amd64Machine SelectRuntime SelectCrossEdge Funct
 From Backend Require Import EchoFiles.
 Import ListNotations.
 Local Open Scope Z_scope.
+Local Abbreviation files := (EchoFiles.files 8).
 Definition run n := replay files locate relocate n [] root 5 s.
 Definition check n i p (P : machine -> Prop) := match run n with
   | Some (_,j,q,u) => j=i /\ q=p /\ P u | None => False end.

@@ -10,13 +10,17 @@ From Backend Require Import Asm Layout Regs Amd64Word Amd64Memory Amd64Machine A
 From Backend Require SelectNine LibraryMixed SelectMapStack DirectGrants LibraryChoice LockHeap LockHelpers.
 From Backend Require Import SelectGenericSend SelectIndirectLink SelectLibrary OpenIR.
 From Backend Require BufferedOrigin LibraryGeneric.
-From Backend Require EchoScalar.
+From Backend Require EchoScalar EchoRuntime Joint LinkedIR.
 From Backend Require Import EchoFiles EchoLinks.
 Import ListNotations.
 Local Open Scope Z_scope.
 
 Lemma base_frame input : DirectGrants.frame first input -> limit input = 131072 /\ tls input = 128 /\ 98312 <= stack input <= 131400.
 Proof. intros [->|(L & T & R & _)]; [vm_compute; easy|]. change (98312 <= stack input < 131400) in R. split; [exact L|]. split; [exact T|lia]. Qed.
+Section Reply.
+Variable count : Z.
+Hypothesis Enough : 8 <= count < 2^64.
+Local Abbreviation echo := (EchoFiles.echo count).
 Section Return.
 Variable caller : footprint.
 Local Abbreviation shared := (EchoLinks.W caller).
@@ -90,7 +94,11 @@ Proof.
     - change (listed shared o (word_at t o)). now rewrite (proj1 (counts_kept _ _ _ _ Meta C)).
     - split; [exact E|]. rewrite High by lia. exact G. }
   split; [reflexivity|]. split.
-  { exists (Ret (WInt z)). split; [apply exact_space; exact PacketSize|]. exists z,0,CNone. split.
+  { exists (Ret (WInt z)). split.
+    { destruct (site_result site); try discriminate. cbn [result_space].
+      unfold t,EchoFiles.echo. rewrite get_set_reg_same by easy.
+      rewrite wrap_small; [exact Enough|change (0 <= count < 2^64); lia]. }
+    exists z,0,CNone. split.
     - destruct Cell as [Data Aux]. split; [etransitivity; [|exact Data]|etransitivity; [|exact Aux]];
         apply read_at_agree; intros j J; apply Bytes; left; change (call_machine c) with s; rewrite TLS;
         change (0 <= j < 8) in J; cbv [SelectInline.offset thread_cc_inline_buffer thread_cc_inline_aux_buffer]; lia.
@@ -146,10 +154,8 @@ Proof.
   - exact Hide.
 Qed.
 End Return.
-From Backend Require EchoRuntime.
-From Backend Require Joint LinkedIR.
 Theorem returning caller i origin how : DirectGrants.frame first (call_machine origin) ->
-  Joint.buffered_generic raw V providers library i caller origin how (TAtom "inner").
+  Joint.buffered_generic (raw count) V providers library i caller origin how (TAtom "inner").
 Proof.
   intros Frame r obj key Spec Lower Key. injection Spec as <-. injection Lower as <-.
   assert (K : impl = key) by (destruct (EchoRuntime.indices i) as [->| ->]; injection Key; auto).
@@ -165,9 +171,10 @@ Proof.
       repeat destruct Call as [E|Call]; try contradiction; try discriminate; injection E as A C; rewrite <- A,<- C; split; reflexivity. }
   destruct Shape as [Result Args]. rewrite Args in Enter.
   pose proof Enter as (_ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & Canon & _).
-  destruct (deliver caller (LibraryGeneric.binding_for (env (files i)) (TAtom "inner") (LibraryMixed.Spec 0 8194 8193 (RClass Syntax.W) [Syntax.W]) impl) xs m _ u F thread D site (Const 0) Result eq_refl ltac:(now rewrite Base) Cont
+  destruct (deliver caller (LibraryGeneric.binding_for (env (files count i)) (TAtom "inner") (LibraryMixed.Spec 0 8194 8193 (RClass Syntax.W) [Syntax.W]) impl) xs m _ u F thread D site (Const 0) Result eq_refl ltac:(now rewrite Base) Cont
     (Z.lt_le_trans _ _ _ Smaller (proj2 (proj2 (proj2 (base_frame _ Frame))))) Valid Enter Reg) as (z & Range & Delivered).
   unfold library_answer. cbn zeta. destruct (EchoRuntime.indices i) as [->| ->]; change (call_helper _ _ u) with (Some (echo u)).
   all: exists (Ret (WInt z)),m; split; [exact Delivered|]; apply LinkedIR.accept_library;
     exact (EchoScalar.scalar_effect _ site xs m z Canon Result Range).
 Qed.
+End Reply.

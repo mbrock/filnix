@@ -1,6 +1,7 @@
-(** A single loader and runtime serve the compiled getter, library
-    thunk and free sites. The model never allocates, so the root
-    calls free(NULL) through the real deallocation thunk. *)
+(** The library reports how many bytes it returned. The [[thunk]]
+    reads one cell, so any unsigned count of at least eight suffices.
+    The model never allocates, so the root calls free(NULL) through
+    the real deallocation thunk. *)
 From Stdlib Require Import List Bool String ZArith Eqdep_dec.
 From Nanofil Require Import Term Syntax Values Memory Semantics.
 From Backend Require Import Asm Amd64Machine Amd64Flow Amd64ProcedureLoop SelectTerms SelectRuntime SelectCrossEdge SelectDriver ImageViews.
@@ -12,6 +13,11 @@ Local Open Scope string_scope.
 Local Open Scope Z_scope.
 Definition image := LinkedSafety.Build_linked_image T 0 source lines points 2 ResolutionControl.same patch [].
 Definition choices := LinkedSafety.Build_routing_choices image choose providers library provide below.
+Section Reply.
+Variable count : Z.
+Hypothesis Enough : 8 <= count < 2^64.
+Local Abbreviation runtime := (EchoFiles.runtime count).
+Local Abbreviation files := (EchoFiles.files count).
 Example passes : LinkedSafety.check_image image choices runtime V first = true.
 Proof. vm_compute. reflexivity. Qed.
 Lemma same_build : LinkedSafety.accepted image choices runtime V first passes = EchoFiles.accepted.
@@ -53,11 +59,11 @@ Proof.
   destruct (Joint.choose_route _ _ _ _ _ _ _ _ _ _); try discriminate; try exact I.
   - destruct (ImageRedirect.request x) as [[[[n tag] d] args]|]; [|discriminate].
     apply term_eqb_eq in Good. subst n. destruct (BufferedOrigin.buffered c) eqn:B.
-    + exact (EchoDeliver.returning D i c how Frame).
-    + intros r obj key R L K. destruct (EchoDeliver.returning D i c BufferedOrigin.ordinary Frame r obj key R L K) as [H A].
+    + exact (EchoDeliver.returning count Enough D i c how Frame).
+    + intros r obj key R L K. destruct (EchoDeliver.returning count Enough D i c BufferedOrigin.ordinary Frame r obj key R L K) as [H A].
       split; [exact H|]. intros site b xs m p u F thread delta Ask.
       apply A with (thread:=thread). now apply (proj2 (BufferedOrigin.generic_ask_fixed _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ B)).
-  - exact (EchoRuntime.free D i).
+  - exact (EchoRuntime.free count D i).
 Qed.
 Lemma getter i n : provide i n = true -> DirectGetter.provided image_files loc rel V i n = true.
 Proof.
@@ -70,21 +76,21 @@ Proof. destruct (indices i) as [->| ->]; vm_compute; reflexivity. Qed.
 Example linked : LinkedSafety.link_facts image choices runtime V root first passes.
 Proof.
   constructor; unfold LinkedSafety.at_entry, LinkedSafety.files; try rewrite same_build.
-  - exact EchoRuntime.services.
+  - exact (EchoRuntime.services count).
   - intros i D c how _ _ _. exact (getter i).
 Qed.
 Example supplied : LinkedSafety.runtime_contract image choices runtime V root first passes.
 Proof.
   constructor; try unfold LinkedSafety.at_entry; try unfold LinkedSafety.files; try rewrite same_build.
-  - exact EchoRuntime.sound.
-  - exact (honest_at root empty_frame).
-  - exact EchoRuntime.maps.
+  - exact (EchoRuntime.sound count).
+  - exact (honest_at count root empty_frame).
+  - exact (EchoRuntime.maps count).
   - intros i c n v m w s _ _ N. change (In n (DirectGrants.names (files i) (active_world V i empty_frame))) in N.
     rewrite no_loans in N. contradiction.
-  - exact (LinkedStack.child built unit_map V providers loc rel root first (fun j d _ => honest_at j d)).
+  - exact (LinkedStack.child built unit_map V providers loc rel root first (fun j d _ => honest_at count j d)).
   - intros i D c how At _ _ n _ _.
     refine (LinkedStack.getter built unit_map V providers loc rel root first i D c how
-      (fun j d _ => honest_at j d) _ At).
+      (fun j d _ => honest_at count j d) _ At).
     intros k j q _ _ _ p u g flag _ _ _ Bad. discriminate.
   - intros i D c how _ _ _ _ n v m N. change (In n (DirectGrants.names (files i) (active_world V i D))) in N.
     rewrite no_loans in N. contradiction.
@@ -118,3 +124,4 @@ Proof.
   split; [right; right; now left|reflexivity].
 Qed.
 Definition safe := LinkedSafety.linked_memory_safe image choices runtime V root first passes loaded laws linked supplied external.
+End Reply.

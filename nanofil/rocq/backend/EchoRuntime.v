@@ -15,7 +15,11 @@ Local Open Scope string_scope.
 Local Open Scope Z_scope.
 Lemma indices i : i = root \/ i = li.
 Proof. pose proof (Ownership.full 2 i) as H. change (In i [root;li]) in H. cbn [In] in H. intuition. Qed.
-Lemma honest_at i D : honest (active_world V i D) (EchoFiles.rt i).
+Section Reply.
+Variable count : Z.
+Local Abbreviation runtime := (EchoFiles.runtime count).
+Local Abbreviation files := (EchoFiles.files count).
+Lemma honest_at i D : honest (active_world V i D) (EchoFiles.rt count i).
 Proof.
   constructor; try (unfold contract; intros; contradiction); try (intros; contradiction);
     try (try unfold contract; try unfold atomic_update; intros; match goal with H : checked_input _ _ _ |- _ => apply checked_valid in H; contradiction end).
@@ -23,9 +27,9 @@ Proof.
   - intros n which o info E. change (In (Some (n,which),o,info) origins) in E.
     repeat destruct E as [E|E]; try contradiction; injection E as A B C F; subst; split; reflexivity.
   - reflexivity.
-  - exact (functions D i).
-  - exact (fast_links D i).
-  - exact (getters D i).
+  - exact (functions count D i).
+  - exact (fast_links count D i).
+  - exact (getters count D i).
   - intros v m [_ Keep]. exists 32. split; [reflexivity|]. split; [vm_compute; easy|].
     apply all_mapped_spec. intros k K. change (0 <= k < 4) in K. apply Keep. unfold fixed. lia.
 Qed.
@@ -42,7 +46,7 @@ Proof.
 Qed.
 Lemma maps : DirectBuild.stack_contract T runtime first.
 Proof.
-  intros n u t _ E. change (answer n u = Some t) in E. unfold answer,SelectFreeExample.fallback in E.
+  intros n u t _ E. change (answer count n u = Some t) in E. unfold answer,SelectFreeExample.fallback in E.
   cbn [ImageEnvironment.fake ImageEnvironment.value] in E.
   repeat match type of E with context [if ?k then _ else _] => destruct k end; try discriminate; injection E as <-; auto.
 Qed.
@@ -99,3 +103,4 @@ Proof.
     + split; [intros; now split|]. split; [exact Hist|]. split; [exact Heap|].
       split; [auto|]. split; [auto|]. split; auto.
 Qed.
+End Reply.

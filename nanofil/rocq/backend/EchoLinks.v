@@ -26,6 +26,9 @@ Ltac fast_cases n tag entry Row :=
   change (EchoFiles.fast n = Some (tag,entry)) in Row; unfold EchoFiles.fast in Row;
   repeat match type of Row with context [if ?k then _ else _] => destruct k eqn:? end; try discriminate;
   match goal with H : name_eqb n _ = true |- _ => apply term_eqb_eq in H; subst n end; injection Row as <- <-.
+Section Reply.
+Variable count : Z.
+Local Abbreviation rt := (EchoFiles.rt count).
 Lemma functions D i : forall n b, function_lower (W D) n = Some b ->
     symbol_address (rt i) (function_object_symbol (name_text n)) = Some (b-16) /\
     forall v m, represents_memory (W D) v m -> function_header v b.
@@ -65,6 +68,7 @@ Proof.
   - split; [reflexivity|]. split; [reflexivity|]. split; [|apply ImageGraft.pair_regs; lia].
     intros r Not. unfold ImageEnvironment.pair_result. rewrite !get_set_reg_other; try reflexivity; intro E; subst r; apply Not; cbn; auto.
 Qed.
+End Reply.
 Lemma meta D x : metadata (W D) x -> 1024 <= x < 81904.
 Proof.
   intros [Free|[(o & info & (k & E) & Range)|(n & b & Row & R)]]; [change (2048 <= x < 2064) in Free; lia| |].
