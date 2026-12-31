@@ -2278,6 +2278,10 @@ AdapterStart.v
 AdapterEntry.v
 AdapterCases.v
 RootSilent.v
+RootDemand.v
+RootAdvance.v
+RootLet.v
+RootAdd.v
 AdapterSplit.v
 AdapterLocal.v
 AdapterExit.v

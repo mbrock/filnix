@@ -414,6 +414,7 @@ AMD64 = Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Asm Amd64Xmm Amd64Tota
   JointItems OutsideCases \
   OriginStack OriginFixed OriginTarget DirectChild JointVisits JointRemaining JointAssembly \
   AdapterRows AdapterStart AdapterEntry AdapterCases RootSilent AdapterSplit AdapterLocal \
+  RootDemand RootAdvance RootLet RootAdd \
   AdapterExit AdapterGuard AdapterLocals AdapterFrame \
   AdapterFinish AdapterPointer AdapterScalar
 
