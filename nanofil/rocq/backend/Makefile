@@ -404,9 +404,10 @@ AMD64 = Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Asm Amd64Xmm Amd64Tota
   LData LMachine LIR LPath LBank LRun LReady LPilot LGraph LReject LPremises LStacked LReuse \
   Joint JointFiles JointWorld JointSpace JointEntry JointBase JointHeap JointLinks JointPublish \
   JointCopy JointPromote JointReturns JointHonest JointPacket JointDeliver JointServices JointCore \
-  JointLoans JointInstance JointReplay JointExhaust \
+  JointLoans JointInstance JointReplay JointExhaust ReturnControl ReturnRoutes \
   JointPolicy LiveReturn JointRoot JointBuildFacts JointAdapter JointStart JointCallProof JointAudit \
-  MarkCall MarkRoute GetterState GetterMatch GetterVisit JointStaying JointMoves JointAssembly
+  MarkCall MarkRoute JointReceipt JointPacketReceipt \
+  GetterState GetterMatch GetterVisit JointStaying JointMoves JointAssembly
 
 REGS = OrderProof RegsProof LivenessRounds LivenessSweep LivenessCells RegsLiveSets \
   RegsLiveTotal RegsGenKill RegsLiveFixed RegsLivePaths RegsColorChoice RegsColorSafe \
