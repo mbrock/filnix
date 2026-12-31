@@ -40,6 +40,7 @@ on:
       - nanofil/src/pizlonate.pl
       - nanofil/src/promote.pl
       - nanofil/src/schedule.pl
+      - scripts/publish-backend
       - .github/workflows/nanofil-backend.yml
   schedule:
     - cron: "17 5,17 * * *"

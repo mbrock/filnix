@@ -8,12 +8,13 @@
 #
 # Main is the integration branch. Tests, Rocq and the site run in CI after
 # the push, and a red run is fixed forward on main; nothing else waits for
-# them. The one thing checked before main moves is that the toolchain
+# them. Before main moves, ship checks that the toolchain
 # foundations in scripts/ship-outputs.txt are in the public caches, since
 # every orb and CI job would otherwise compile LLVM. Pushes that cannot
 # change them (foundations_unaffected in scripts/git-hooks/lib.sh: nanofil,
 # docs, pages, workflows) skip that check. If main moves during the push,
-# ship rebases and pushes again.
+# ship rebases and pushes again. On swa, also publish the backend proof
+# objects before CI asks for them, including after a rebase.
 #
 # When a foundation is missing: on the host that runs the cache publisher
 # (swa), this builds only incomplete outputs at the candidate commit,
@@ -184,6 +185,12 @@ if [ $publish_only = 1 ]; then
   exit 0
 fi
 for attempt in 1 2 3 4 5; do
+  if [ "$publish" = 1 ] && [ -x /usr/local/libexec/filnix-publish-backend ] &&
+    ! git diff --quiet origin/main "$sha" -- nanofil/rocq/backend nanofil/rocq/theories \
+      nanofil/nix/{backend-build,rocq,rocq-packages}.nix scripts/publish-backend .github/workflows/nanofil-backend.yml; then
+    python3 nanofil/tests/watch.py --label 'Publish backend proofs' --timeout 28800 -- \
+      scripts/publish-backend "git+file://$filnix_root?rev=$sha"
+  fi
   [ "$(git rev-parse HEAD)" = "$sha" ] || { echo "ship: HEAD changed; not pushing $sha" >&2; exit 1; }
   if git push origin "$sha:refs/heads/main"; then
     echo "ship: main is $sha"

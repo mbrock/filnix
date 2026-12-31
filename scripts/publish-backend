@@ -1,0 +1,19 @@
+#!/usr/bin/env bash
+# Publish the same per-file roots as deploy/cache/publish-backend, but for
+# the candidate commit. The timer sees main only after CI has started.
+set -euo pipefail
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+drv=$(nix eval --raw "$1#checks.x86_64-linux.nanofil-backend.backendBuild.drvPath")
+nix-store -q --references "$drv" | grep -E -- '-nanofil-(backend-(closed-)?|rocq-)[A-Z].*\.drv$' > "$work/inputs"
+mapfile -t inputs < "$work/inputs"
+
+# Reuse the green gate or realize any inputs changed by the rebase. Keep
+# them rooted through the upload, but never upload the assembled tree.
+nix build --max-jobs 6 --option min-free 0 --out-link "$work/root" \
+  "$drv^out" "${inputs[@]/%/^out}"
+nix-store -q --outputs "${inputs[@]}" |
+  sudo -n systemd-run --quiet --wait --pipe --collect -p User=filnix-cache -p Group=filnix-observe \
+    --setenv=PATH=/nix/var/nix/profiles/default/bin:/usr/bin:/bin --setenv=HOME=/var/lib/filnix-cache \
+    -p LoadCredential=cachix.dhall:/etc/filnix-cache/cachix.dhall \
+    /bin/sh -c 'exec cachix --config "$CREDENTIALS_DIRECTORY/cachix.dhall" push --jobs 4 --num-concurrent-chunks 2 filc'
