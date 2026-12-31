@@ -2392,6 +2392,15 @@ RootCursorCall.v
 RootCursorPointer.v
 RootCursorScalar.v
 RootConsume.v
+RootPointerHomes.v
+RootPointerSegment.v
+RootAtomicSetup.v
+RootAtomicRead.v
+RootAtomicFrame.v
+RootAtomicCall.v
+RootAtomicRoots.v
+RootPointerLoad.v
+AdapterPointerLoad.v
 AdapterSplit.v
 AdapterLocal.v
 RootResume.v
