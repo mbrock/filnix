@@ -31,7 +31,10 @@ Proof.
     + unfold SelectStubGetter.accepts,SelectStubGetter.external. rewrite D,A,T,Free.
       cbn [Amd64ProcedureLoop.label_pc]. rewrite term_eqb_refl, andb_true_l,andb_true_r.
       apply negb_true_iff,not_true_iff_false. intros Bad. apply existsb_exists in Bad as (it & M & Eq).
-      destruct it; try discriminate. apply term_eqb_eq in Eq. subst. eapply Data. exact M.
+      destruct it as [| |z lk al its|]; try discriminate.
+      assert (E2 : name_eqb n z = true) by (destruct lk; first [exact Eq|discriminate]).
+      apply term_eqb_eq in E2. subst z. pose proof (Data _ _ _ M) as Bad2.
+      first [contradiction Bad2|subst lk; discriminate Eq].
 Qed.
 
 Definition tag n := match fast offsets n with Some (sig,_) => sig | None => 0%Z end.

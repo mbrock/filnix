@@ -9,7 +9,7 @@ From Hello Require Import HelloOffsets.
 Require Import Observed Bridge HelloFiles Certificates.
 
 Lemma environment T H i md : candidate T H i md <> None -> library_sound T H ->
-  environment_of md (runtime T (graft T H) i) (mkGenv md (globals T i) free_res).
+  environment_of md (runtime T (graft T H) i) (image_env T i md).
 Proof.
   unfold candidate. destruct (_ && _)%bool eqn:E; [|contradiction]. intros _ Sound.
   assert (C : coherent T = true) by (rewrite !andb_true_iff in E; tauto).

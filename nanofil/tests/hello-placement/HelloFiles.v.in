@@ -53,7 +53,7 @@ Definition files i := let md := snd (List.nth (idx i) units (O,nil)) in
   File md (listing (idx i)) r
     (build _ _ (accepted i) _ (small L Ad) r (helper i) (valid i)
       (fun n p => LocalSymbols.linked L (idx i) n p (bound i)))
-    (mkGenv md (globals U (idx i)) free_res) (bindings i).
+    (image_env U (idx i) md) (bindings i).
 Lemma local_layout i : assembled (addr (files i)).
 Proof. apply faithful. Qed.
 Lemma lines i x : line_at (addr (files i)) x = lookup (points (idx i)) (x-bias L).
