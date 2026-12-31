@@ -1824,6 +1824,8 @@ ImageEntering.v
 RootKind.v
 RootCut.v
 RootCredit.v
+RootPosition.v
+RootBridge.v
 ImageTwoCalls.v
 ImageReplay.v
 ImageOuterChain.v
