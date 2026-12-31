@@ -147,7 +147,7 @@ make CC=ftlc-checked</pre>
       </figure>
     </div>
 
-    <p class="caveat">Sharing <code>libpizlo.so</code> does not make checked FTLC ABI-compatible with <code>filcc</code>. It keeps FTLC’s own calling convention and C library, so you cannot pass checked pointers across a boundary into a Fil-C library. Checked mode also stops short of full Fil-C parity in a few corners: threaded <code>setjmp</code>, threaded <code>fork</code>, and raw syscalls are still rejected. The <a href="https://github.com/mbrock/filnix/blob/main/compiler/ftlc/checked/README.md">checked FTLC README</a> documents the runtime layout, internal flags, and limits in detail.</p>
+    <p class="caveat"><a href="../libpizlo/">How much of libpizlo do we need?</a> explains why the same write can trap with one collector and succeed with the other. Even when we link <code>libpizlo.so</code>, checked FTLC keeps its own calling convention and C library, so you cannot pass checked pointers to a library built by <code>filcc</code>. We reject threaded <code>setjmp</code>, threaded <code>fork</code> and raw syscalls. The <a href="https://github.com/mbrock/filnix/blob/main/compiler/ftlc/checked/README.md">checked FTLC README</a> documents the runtime layout, internal flags and limits.</p>
   </div>
 </section>
 
@@ -155,7 +155,7 @@ make CC=ftlc-checked</pre>
   <div class="page-frame">
     <h2>What runs checked today</h2>
     <div class="prose">
-      <p>With FTLC 0.5.6, 310 Nix attributes built and passed our checks with both collectors, including Bash, Perl and GNU coreutils. CPython passed only with FUGC, bringing its total to 311. The <a href="https://github.com/mbrock/filnix/commit/61f7168d7c1b8de78d012f1c02be8c3007ee0263">latest sweep</a> added 62 attributes. We kept the <a href="https://github.com/mbrock/filnix/commit/c1649ec1496f6cc903252addfa36d1242e9f4814">earlier results</a> after verifying that Nix still produced the same derivations.</p>
+      <p>With <a href="https://github.com/mbrock/filnix/commit/7f3ed9fedad10c06532984a1d17c9feedf052952">FTLC 0.5.10</a>, 310 Nix attributes built and passed our checks with both collectors, including Bash, Perl and GNU coreutils. CPython passed only with FUGC, bringing its total to 311.</p>
       <p>We count Nix attributes because those are the names you can build. Several names can refer to one project: we tested five versions of Lua, and <code>xxd</code> wraps <code>tinyxxd</code>. The tests vary too. For Lua 5.1 through 5.4 we compiled and ran a program that uses coroutines. For FreeType we rendered a glyph from DejaVu Sans.</p>
       <p>Both checked package sets start with Fil-C’s package definitions and apply <a href="https://github.com/mbrock/filnix/tree/main/ftlc-ports">FTLC patches</a> on top. That lets us share fixes such as the one for OpenSSL’s secure heap. With either collector, a read through a stale pointer now traps after OpenSSL unmaps the heap.</p>
     </div>

@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 360">
+  <title>For malloc(17), FUGC gives the program 32 bytes and the small collector gives it 17.</title>
+  <defs>
+    <pattern id="slots" width="17" height="48" patternUnits="userSpaceOnUse" x="48">
+      <path d="M0 0V48" stroke="#13293a" stroke-width="4"/>
+    </pattern>
+    <pattern id="padding" width="12" height="12" patternUnits="userSpaceOnUse">
+      <rect width="12" height="12" fill="#ffcb79"/>
+      <path d="M-1 1L1 -1M0 12L12 0M11 13L13 11" stroke="#b3642b" stroke-width="2"/>
+    </pattern>
+  </defs>
+  <rect width="640" height="360" fill="#13293a"/>
+  <g fill="#fffbf3" font-family="Public Sans, sans-serif" font-size="26" font-weight="600">
+    <text x="48" y="50" font-family="DM Mono, monospace" font-weight="400">malloc(17)</text>
+    <text x="48" y="115">FUGC</text>
+    <text x="592" y="115" text-anchor="end" fill="#ffcb79">32 bytes</text>
+    <text x="48" y="254">Small collector</text>
+    <text x="592" y="254" text-anchor="end" fill="#98ebd0">17 bytes</text>
+  </g>
+  <path fill="#98ebd0" d="M48 132h289v48H48zM48 271h289v48H48z"/>
+  <path fill="url(#padding)" d="M337 132h255v48H337z"/>
+  <path fill="url(#slots)" d="M48 132h544v48H48zM48 271h289v48H48z"/>
+  <path d="M337 67V333" stroke="#fffbf3" stroke-width="2" stroke-dasharray="5 5"/>
+</svg>

@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>How much of libpizlo do we need? · Filnix</title>
+<link rel="canonical" href="https://filnix.org/libpizlo/">
+<meta name="description" content="How checked FTLC runs with or without Fil-C’s libpizlo, why the same access can trap in only one build, and what Nanofil assumes about the runtime.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&amp;family=Public+Sans:wght@100..900&amp;display=swap">
+<link rel="stylesheet" href="../style.css">
+<link rel="stylesheet" href="../ftlc/ftlc.css">
+<style>
+  .hero-media img { display: block; width: 100%; height: auto; }
+  .ftlc-page .prose { margin-inline: auto; overflow-wrap: anywhere; }
+</style>
+</head>
+<body>
+<header class="library"><!-- the site's band: packages/site/chrome.py --></header>
+<main class="ftlc-page">
+<section class="opening">
+  <div class="page-frame split">
+    <div>
+      <h1>How much of libpizlo do we need?</h1>
+      <p>Suppose you ask <code>malloc</code> for 17 bytes and write to the eighteenth. Can we tell you whether the write will trap just by looking at the machine code that checks it?</p>
+      <p>With <a href="../ftlc/">checked FTLC</a>, we can link the same object file twice and get both answers. We didn’t fork Fil-C’s runtime, libpizlo. We wrote our own runtime for FTLC and gave it two ways to manage the heap. Only one needs libpizlo.</p>
+    </div>
+    <figure class="hero-media">
+      <img src="poster.svg" alt="FUGC gives the program 32 bytes. The small collector gives it 17." width="640" height="360">
+      <figcaption>Each column marks one byte. Fil-C’s allocator rounds the size up to a multiple of 16 bytes. The bounds check lets the program write to the striped bytes too.</figcaption>
+    </figure>
+  </div>
+</section>
+
+<section class="page-frame packages">
+  <div class="prose">
+    <h2>Who sets the upper bound?</h2>
+    <p>We wanted to keep FTLC’s fast compiler and its C library. That ruled out running Fil-C’s instrumentation pass as usual: FTLC never goes through LLVM. So we wrote <a href="https://github.com/mbrock/filnix/blob/main/compiler/ftlc/checked/pizlo.cpp">a pass for FTLC’s own intermediate language</a>. You turn it on with <code>ftlc -fchecked-pointers</code>.</p>
+    <p>Say <code>p</code> points at the first byte. When we compute <code>p + 17</code>, we keep a second value, the capability, pointing at the start of the allocation. Like Fil-C, we put a 16-byte header immediately before that address. The compiler checks that the write starts at or above the base and ends within the upper bound it reads from the header.</p>
+    <p>By default, <a href="https://github.com/mbrock/filnix/blob/main/compiler/ftlc/checked/fugc_rt.c">our adapter</a> calls <code>filc_allocate</code> in the staging build of <code>libpizlo.so</code>. We get Fil-C’s actual concurrent collector, FUGC, including its rounding rule. The write to <code>p[17]</code> fits. This tells us the write stayed inside the allocation. It doesn’t tell us the programmer asked for enough bytes.</p>
+    <p>Add <code>-fuse-gc=small</code> and <a href="https://github.com/mbrock/filnix/blob/main/compiler/ftlc/checked/small_rt.c">our collector</a> gets storage from the host C library and sets the upper bound to <code>p + 17</code>. Now the write traps. Both builds empty the bounds on <code>free</code>, so even a write to <code>p[0]</code> through the old pointer traps.</p>
+  </div>
+</section>
+
+<section class="checked-arch">
+  <div class="page-frame">
+    <div class="prose">
+      <h2>Where did we put the other half of the pointer?</h2>
+      <p>When we store a pointer in a struct, the address takes up the usual eight bytes. We keep the capability in a corresponding slot in a separate array, the shadow. The header points to that array. A heap buffer that only ever holds text need never acquire one.</p>
+      <p>That’s why we had to change libc too. In <a href="https://github.com/mbrock/filnix/blob/main/compiler/ftlc/checked/streams.c">one test</a> we write the first byte of a pointer to a file, then read it back over the same byte. No bits change. In fact, <code>fread</code> returns zero because it didn’t get a whole element. But it did write one byte, so our checked version clears that pointer’s shadow slot. The pointer beside it still works.</p>
+      <p>We adapted FTLC’s libc and wrote <a href="https://github.com/mbrock/filnix/blob/main/compiler/ftlc/checked/runtime.c">runtime wrappers</a> that check buffers before handing them to native code and track what came back. We still use FTLC’s calling convention. Sharing a collector doesn’t let us pass a checked pointer to a library built by <code>filcc</code>.</p>
+      <p>The small collector stops the program’s only thread, starts at globals and the capabilities saved in call frames, and follows shadows to mark live objects. It then sweeps the heap. With FUGC, workers can run checked code on native pthreads while the collector marks. The compiler emits write barriers so the collector learns about newly stored pointers, and polls even in loops that never allocate. FUGC can replace a stale capability in a frame with one that always traps, so we reload it after collection.</p>
+    </div>
+  </div>
+</section>
+
+<section class="checked-packages">
+  <div class="page-frame">
+    <div class="prose">
+      <h2>What if a function never returns?</h2>
+      <p>A function can leave a pointer to a local variable in a heap object. We put the local on the heap too, but give it the lifetime of the call. Even with FUGC we narrow its bounds back to the local’s size. On return we revoke it. What if <code>longjmp</code> skips the return?</p>
+      <p>Our <code>setjmp</code> keeps the latest machine state and live capabilities for each call site in each active frame. It puts a serial number in the jump buffer and a marker in its shadow. Our <code>longjmp</code> checks the marker and looks up the serial number in the active frames. It revokes the locals in the frames it skips and restores the saved roots. We reject <code>setjmp</code> and <code>fork</code> in threaded programs.</p>
+      <p>OpenSSL’s secure heap poses a similar problem. If we let Linux reuse an unmapped address, an old pointer could reach a new mapping. Our <code>munmap</code> revokes the whole mapping and discards its contents, but keeps the address range inaccessible and reserved. That costs virtual address space. We support private anonymous mappings with guard pages, and reject file mappings and <code>MAP_FIXED</code>.</p>
+      <p>We use <a href="../ftlc/#packages">Nixpkgs programs</a> to find out what we missed. With FTLC 0.5.10, 310 Nix attributes passed functional checks on both collectors. Those checks exercise particular uses, and we don’t claim Fil-C’s full safety guarantee for checked FTLC. The <a href="../ftlc/#benchmarks">cost varies too</a>: one compression run took 80 ms with plain FTLC and 246 ms with checks and FUGC.</p>
+    </div>
+  </div>
+</section>
+
+<section class="page-frame paths">
+  <div class="prose">
+    <h2>What does a proof need from libpizlo?</h2>
+    <p>Our other compiler, <a href="../gimso/">Nanofil</a>, targets Fil-C’s calling convention. For its proofs we ask the question in reverse. What must any runtime promise for the compiler to rely on a check?</p>
+    <p>For example, suppose the program frees an object and then the collector runs. In <a href="https://github.com/mbrock/filnix/blob/main/nanofil/rocq/theories/core/Runtime.v">Nanofil’s single-threaded model</a>, the collector may replace a stored capability for that object with another one that traps on every nonempty access. It may also leave it alone. Either way, the old pointer can’t become usable again.</p>
+    <p>We wrote the simplest runtime we could in Gallina, Rocq’s programming language. It hands out fresh addresses in increasing order, never reuses them and does nothing at a collection point. Rocq <a href="https://github.com/mbrock/filnix/blob/main/nanofil/rocq/theories/core/RuntimeWitness.v">checks that it meets the contract</a>. That gives us one implementation for which all the promises hold together.</p>
+    <p>We can ask the same questions of upstream libpizlo and of checked FTLC. We <a href="https://github.com/mbrock/filnix/blob/main/nanofil/docs/runtime-axioms.md">test the assumptions against native Fil-C</a>, but we haven’t proved that either native runtime satisfies the contract. And a proof about Nanofil’s checks says nothing by itself about the checks our FTLC pass emits.</p>
+  </div>
+</section>
+</main>
+</body>
+</html>
