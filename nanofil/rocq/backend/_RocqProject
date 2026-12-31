@@ -2337,6 +2337,7 @@ RootUpdate.v
 RootReuse.v
 RootAccessPath.v
 RootReport.v
+RootLoan.v
 RootAccessRun.v
 RootReadWindow.v
 RootReadFacts.v

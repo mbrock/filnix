@@ -429,7 +429,7 @@ AMD64 = Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Asm Amd64Xmm Amd64Tota
   RootHelper RootHeld RootPollWindow RootPollRun RootPollPrepare \
   RootPollLines RootPollHelper RootPollEdge RootPollResume RootPollMap \
   RootUpdate \
-  RootReuse RootAccessPath RootReport RootAccessRun RootReadWindow RootReadFacts \
+  RootReuse RootAccessPath RootReport RootLoan RootAccessRun RootReadWindow RootReadFacts \
   RootUnreachable RootNullLoad RootTouch RootLoadSegment RootLoad RootLocalArrays RootLocalPrivate \
   RootLocalWrite RootLocalNext RootLocalStore RootLocalPointerStore RootLocalRead RootLocalAccess \
   AdapterExit FailureBoundary AdapterGuard AdapterLocals AdapterFrame \
