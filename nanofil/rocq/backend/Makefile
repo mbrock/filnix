@@ -32,7 +32,7 @@ AMD64 = Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Asm Amd64Xmm Amd64Tota
   Amd64PanicLink Amd64Poll Amd64FullCheck Amd64FullCheckSemantics Amd64FullCheckReached \
   Amd64Lowering Amd64AllocatedPool \
   Amd64AllocatedFrame Amd64AllocatedDefs \
-  Amd64ProofSources Amd64ProofMaps Amd64ProofPrefix Amd64Setjmp Amd64AllocatedFailure \
+  Amd64ProofSources Amd64ProofMaps Amd64ProofPrefix Amd64Setjmp Amd64SetjmpLayout Amd64AllocatedFailure \
   Amd64FlightFailure Amd64FunctionStore Amd64FunctionStoreExamples Amd64AllocatedChoice \
   Amd64AllocatedAgreement Amd64AllocatedSlice Amd64AllocatedSpillExample Amd64ReusedPlan \
   Amd64ReusedFunction Amd64Walkthrough Amd64ReusedStack Amd64AllocatedAhead Amd64Deferred \
