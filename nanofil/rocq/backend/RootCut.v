@@ -18,8 +18,9 @@ Context (E : OpenIR.effect) (w : world) (md : Syntax.module) (os : list (list (l
 (** A wide return can write two stack slots. The private caller owns
     those writes, but the public call still owns the heap. The stores
     must leave the adapter's saved registers and return address intact.
-    The proof of [AdapterWide.resume] consumes this condition. We have
-    yet to prove that returning from a nested call establishes it. *)
+    [WideReturn.resumed] exhibits this case at a real wide return.
+    Branch 5 of the adapter proof must establish it for nested returns
+    in general, so that [AdapterWide.resume] can finish the moves. *)
 Definition wide_post o inner l u v := ImageOrigin.backed o v /\
   (exists s, SelectInv.active_frame w md os a inner s l v /\ local_bytes s u v) /\
   SelectRetained.resident w md o l v /\ SelectLocalState.live w md o l v.
@@ -142,7 +143,6 @@ Proof.
     now rewrite Same.
 Qed.
 End Cuts.
-Print Assumptions general_phase.
 Print Assumptions fixed.
 Print Assumptions saved.
 Print Assumptions credit.

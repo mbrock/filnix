@@ -353,6 +353,7 @@ AMD64 = Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Asm Amd64Xmm Amd64Tota
   PacketExit PacketHost PacketWitness PacketCuts LeafServices PacketSafety PacketNonleaf \
   ImageOrigin ImageOriginBody ImageEntering RootKind RootCut RootCredit RootPosition RootBridge RootInstall RootEntry RootReturn RootPaths RootProvider RootLeave RootServices RootPacket \
   RootWindow RootSnapshot LeafDriver LeafPlan LeafCuts LeafSafety \
+  WideFixture WideHeap WidePost WideFrame WideReturn \
   RootFixture RootLast RootBoth ImageTwoCalls ImageReplay ImageOuterChain ImageEnteringTest SameFileVariadic LocalImage \
   RootSaved RootCarry RootScan RootPush RootRecovery RootTrace RootProtect RootRestore \
   RootSegment RootMoves RootDelivery RootFastReturn RootThunkReturn RootLocalReturn RootCallRow RootCallControl \

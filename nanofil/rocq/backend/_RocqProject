@@ -1825,6 +1825,11 @@ ImageOriginBody.v
 ImageEntering.v
 RootKind.v
 RootCut.v
+WideFixture.v
+WideHeap.v
+WidePost.v
+WideFrame.v
+WideReturn.v
 RootCredit.v
 RootPosition.v
 RootBridge.v
