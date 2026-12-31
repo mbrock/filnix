@@ -1,0 +1,163 @@
+(** The helper returns nine for every admitted argument and leaves memory
+    alone. The logical call writes a return address below the caller's
+    stack. Neither the helper nor the collector needs to read that word.
+    No top theorem uses this route yet. *)
+From Stdlib Require Import List String ZArith Lia.
+From Nanofil Require Import Term Syntax Values Memory Semantics ExternalMachine.
+From Backend Require Import Asm Layout Regs Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Flow
+  Amd64ProcedureLoop Amd64File Gimso SelectRep SelectRuntime SelectStack SelectRetained
+  SelectContext SelectFramed SelectFramedSafety SelectImport SelectMap SelectMapKeep
+  SelectStubExample SelectLinkExample SelectCrossRun SelectCrossImage SelectCrossCut LibraryPolarity.
+From Backend Require SelectNine LibraryMixed SelectCrossExample SelectMapStack.
+From Backend Require Import DeliveryDesign.
+Import ListNotations.
+Local Open Scope Z_scope.
+
+Definition nine u := set_reg S64 RAX 0 (set_reg S64 RDX 9 u).
+Definition run := mkLinkage symbols (call_helper (runtime (fun name u =>
+  if String.eqb name impl then Some (nine u) else None))) (fun _ _ => None).
+Definition places : addresses run code := Build_addresses run code (address_of addresses1) (line_at addresses1)
+  (address_word _ _ addresses1) (located _ _ addresses1) (covers _ _ addresses1)
+  (returns_to _ _ addresses1) (enters_at _ _ addresses1) (external_at addresses1)
+  (external_linked _ _ addresses1) (Amd64File.linked _ _ addresses1).
+
+Lemma pop u k : let s := push_address u k in stack s < 131400 ->
+  stack (nine u) = stack s + 8 /\ forall x, x < stack s \/ stack s + 8 <= x -> bytes (nine u) x = bytes s x.
+Proof.
+  intros s Hi. assert (Sp : stack s = wrap S64 (stack u - 8)).
+  { unfold s,stack,push_address. rewrite get_set_reg_same by easy. apply wrap_wrap. }
+  split.
+  - change (stack u = stack s + 8). transitivity (wrap S64 (stack s + 8)).
+    + rewrite Sp,wrap_add_l,Z.sub_add. symmetry. apply wrap_small,get_reg_range.
+    + apply wrap_small. pose proof (get_reg_range S64 RSP s). unfold stack in *.
+      change (size_modulus S64) with 18446744073709551616. lia.
+  - intros x Range. rewrite Sp in Range. symmetry. apply write_bytes_outside. exact Range.
+Qed.
+
+Lemma deliver b xs m k u F thread D : let c := invoke b xs m u k in let s := call_machine c in
+  fn_ret (callee b) = RClass W -> outer F = input -> continuation F = k -> stack s < 131400 ->
+  valid_context shared F c -> entered F shared c -> registered_at shared thread c F D ->
+  LibraryOffer.delivery F (rebind shared D) c k (nine u) (Ret (WInt 9)) m.
+Proof.
+  intros c s Ret Base Cont Hi' (Links & _ & _ & ((ls & End) & Frames) & Words & _)
+    (Pc & Low & Align & Back & _ & Limit & TLS & Hi & Heap & _ & _)
+    ((Bound & Number & _ & Roots & _ & Hide & _) & _ & _ & _ & Pins).
+  change (limit s - stack_slack + 8 <= stack s) in Low.
+  change (stack s mod 16 = 8) in Align.
+  change (limit s = limit (outer F)) in Limit. change (tls s = tls (outer F)) in TLS.
+  change (stack s <= stack (outer F)) in Hi. rewrite Base in Limit,TLS,Hi.
+  change (limit s = 131072) in Limit. change (tls s = 128) in TLS.
+  change (stack s <= 131400) in Hi. unfold stack_slack in Low.
+  set (t := nine u).
+  destruct (pop u k Hi') as [SP Bytes].
+  change (stack t = stack s + 8) in SP.
+  change (forall x, x < stack s \/ stack s + 8 <= x -> bytes t x = bytes s x) in Bytes.
+  assert (Meta : metadata_kept shared s t).
+  { intros x X. split; [apply Bytes; pose proof (metadata_span x X); lia|reflexivity]. }
+  assert (High : forall x, stack s + 8 <= x -> word_at t x = word_at s x).
+  { intros x X. apply read_at_agree. intros i I. apply Bytes. lia. }
+  assert (T : word_at t 128 = limit s).
+  { unfold limit. rewrite TLS. apply read_at_agree. intros i I. cbn in I. apply Bytes. lia. }
+  set (h := top_link (outer F) s). set (a := word_at s (h+8)).
+  assert (Head : top_link (outer F) t = h).
+  { unfold h,top_link. rewrite Base. change (word_at t 144 = word_at s 144).
+    apply read_at_agree. intros i I. cbn in I. apply Bytes. lia. }
+  assert (H : top s = h) by (change (top_link s s = h); unfold h,top_link; now rewrite Base,TLS).
+  assert (Floor : forall p o, frame_chain s h a p o -> stack s + 8 <= p)
+    by (intros p o Path; exact (proj1 (Frames p o Path))).
+  assert (Origin : h <> 0 -> word_at t (h+8) = a).
+  { intros NZ. apply High. pose proof (Floor _ _ (current _ _ _ NZ)). lia. }
+  destruct (same_chain s t h a ls End) as [Chain Lift].
+  { intros p o Path. pose proof (Floor _ _ Path). split; [apply High|intros; apply High]; lia. }
+  assert (Lift' : forall p o, frame_chain t h (word_at t (h+8)) p o -> frame_chain s h a p o).
+  { intros p o Path. apply Lift. rewrite <- Origin; [exact Path|induction Path; assumption]. }
+  exists (kept F),(readonly F),(arrays F). split; [now symmetry|]. split.
+  { split; [now rewrite <- Cont|]. split; [rewrite SP; symmetry; apply wrap_small; change (size_modulus S64) with 18446744073709551616; lia|].
+    split; [reflexivity|]. split; [intros r [<-|[<-|[<-|[<-|[<-|[]]]]]]; reflexivity|].
+    change (top_link s t = top_link s s). unfold top_link. rewrite TLS. unfold h,top_link in Head. rewrite Base in Head. exact Head. }
+  split.
+  { intros p o Path. change (frame_chain t (top s) (word_at t (top s+8)) p o) in Path.
+    rewrite H in Path. apply Lift' in Path. pose proof (Floor _ _ Path) as P.
+    destruct (Links p o ltac:(change (frame_chain s (top s) (word_at s (top s+8)) p o); now rewrite H)) as (A & B & C & E & G).
+    change (listed shared o (word_at s o)) in C.
+    split; [exact A|]. split; [exact B|]. split.
+    - change (listed shared o (word_at t o)). now rewrite (proj1 (counts_kept _ _ _ _ Meta C)).
+    - split; [exact E|]. rewrite High by lia. exact G. }
+  split.
+  { unfold words_on,FileCall.returned_words. cbn [c invoke call_function]. rewrite Ret. repeat split. }
+  destruct Heap as [[[Empty Fixed] Info] Locks Caches Storage Published Apart Shadows Metadata].
+  change (m_regions m = []) in Empty. split.
+  { constructor.
+    - split; [split; [exact Empty|]|].
+      + intros x X. change (bytes t x = image x /\ mapped t x = true).
+        rewrite Bytes by (unfold fixed in X; lia). exact (Fixed x X).
+      + intros x X. change (bytes t x = image x). rewrite (proj1 (Meta x X)). exact (Info x X).
+    - split; [constructor|]. split; [intros x Bad; contradiction|]. split; [auto|constructor].
+    - intros g Bad. contradiction.
+    - intros v Map Change. apply Storage; [exact Map|]. intros x Outside. split; [|exact (proj2 (Change x Outside))].
+      rewrite (proj1 (Change x Outside)). apply Bytes. rewrite Base in Outside.
+      assert (~ (131072 - 32768 <= x < 131400)) by (intro Bad; apply Outside; now left).
+      pose proof (Z.div_mod (stack s) 16 ltac:(discriminate)) as Div. rewrite Align in Div. lia.
+    - intros n g flag. discriminate.
+    - intros x P id obj K Found. rewrite Empty in Found. discriminate.
+    - split; [intros lw id flag|intros lw n]; intros (d & r & z & _ & Found & _); rewrite Empty in Found; discriminate.
+    - intros x X. split; [rewrite (proj1 (Meta x X)); exact (proj1 (Metadata x X))|exact (proj2 (Metadata x X))]. }
+  split; [reflexivity|]. split; [exact Back|]. split; [rewrite Base; exact (eq_trans T Limit)|].
+  split.
+  { split; [|intros id Word j obj Eq Live At; split; [exact Live|now exists obj]].
+    change (all_slots shared (kept F) m t (tls (outer F)) (stack t) (top_link (outer F) t)
+      (word_at t (top_link (outer F) t+8))). rewrite Head,SP.
+    split; [split; [now exists ls|]|].
+    - intros p o Path. specialize (Frames p o (Lift' _ _ Path)).
+      destruct Frames as (Lo & P & Q & Apart' & NZ & O & List & A & B & C & Size & Slots).
+      destruct (counts_kept _ _ _ _ Meta List) as (Eq & _ & Cnt).
+      unfold frame_map. cbn zeta. rewrite Eq. unfold frame_apart_at,ordinary.
+      rewrite (proj1 (Cnt 16 ltac:(auto))), (proj1 (Cnt 36 ltac:(auto))), (proj1 (Cnt 40 ltac:(auto))).
+      exact (conj Lo (conj P (conj Q (conj Apart' (conj NZ (conj O (conj List (conj A (conj B (conj C (conj Size Slots))))))))))).
+    - intros p o Path i I. apply Lift' in Path. pose proof (Floor _ _ Path).
+      destruct (Frames p o Path) as (_ & _ & _ & _ & _ & _ & List & _).
+      destruct (counts_kept _ _ _ _ Meta List) as (Eq & _ & Cnt).
+      unfold ordinary in I. rewrite Eq,(proj1 (Cnt 16 ltac:(auto))),(proj1 (Cnt 36 ltac:(auto))),(proj1 (Cnt 40 ltac:(auto))) in I.
+      rewrite High by lia. eapply classified_more; [exact Meta| |exact (Words _ _ Path i I)].
+      intros id obj Keep At. split; [exact Keep|now exists obj]. }
+  constructor.
+  - intros x X. split; [apply Bytes; right; exact (proj1 (proj1 (Bound x X)))|reflexivity].
+  - intros p cap Root. rewrite High by (apply (proj1 (proj1 (Bound p (proj1 (Number p cap Root) p ltac:(lia)))))).
+    exact (home_change shared _ _ _ _ _ _ s t _ _ (Roots p cap Root) eq_refl
+      (fun _ Y => conj Y eq_refl) (fun _ _ _ _ => eq_refl) Meta).
+  - intros x X id obj K Found. rewrite Empty in Found. discriminate.
+  - change (surviving s t). intros p o Path. unfold linked_frame,saved_origin in Path. rewrite H in Path.
+    assert (NZ : h <> 0) by (induction Path; assumption).
+    rewrite (proj2 (Z.eqb_neq _ _) NZ) in Path. pose proof (Floor _ _ Path) as P.
+    split; [now apply High|]. split; [apply High; lia|]. intros q X. split; [|reflexivity].
+    apply High. exact (storage_floor s (stack s+8) p o q (stack s+8) (Z.le_refl _) ltac:(lia) X).
+  - intros id Pin. exact (proj2 (proj1 (Pins id) Pin)).
+  - exact Hide.
+Qed.
+
+Theorem returning how : per_entry shared places env (manifest 8193) md call how.
+Proof.
+  intros site b xs m k u F thread D ((r & Found & _ & Key & _ & Ret & _) & _ & _ & _ & _ & _ & Result & _ & Cont & _ & _ & Valid & Enter & Prov) c Reg.
+  unfold manifest in Found. destruct (term_eqb (site_name site) inner) eqn:E; [|discriminate].
+  apply term_eqb_eq in E. injection Found as <-. rewrite E in Key.
+  change (RClass W = fn_ret (callee b)) in Ret.
+  unfold answer. rewrite Key. change (receive shared env site xs m F D c k (nine u)).
+  exists (Semantics.Ret (WInt 9)),m. split.
+  - destruct Prov as [(_ & _ & Base & _ & Smaller & _) _].
+    exact (deliver b xs m k u F thread D (eq_sym Ret) Base Cont Smaller Valid Enter Reg).
+  - apply SelectNine.effect_nine; [|congruence].
+    destruct Enter as (_ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & Canon & _). exact Canon.
+Qed.
+Example reached_packet : entry shared places env (manifest 8193) md call BufferedOrigin.ordinary SelectCrossExample.edge row
+  [WInt 0] ArenaEntry.m resume at_call frame /\ registered_at shared input child frame saved_bytes /\
+  call_helper run impl at_call = Some (nine at_call).
+Proof.
+  split; [|split; [exact registered_stack|reflexivity]].
+  destruct SelectCrossExample.actual_offer as (_ & _ & _ & Rest).
+  split.
+  - exists (spec_at 8193). do 7 (split; [reflexivity|]). split.
+    + split; [reflexivity|]. exists impl. repeat split; discriminate.
+    + right. repeat split; vm_compute; reflexivity.
+  - do 7 (split; [reflexivity|]). destruct Rest as (C & L & W & V & E & P).
+    do 5 (split; [assumption|]). apply BufferedOrigin.fast_fixed; [reflexivity|exact P].
+Qed.
