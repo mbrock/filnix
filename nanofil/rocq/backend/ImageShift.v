@@ -125,17 +125,21 @@ Proof.
   { intros n r N. unfold named in N. destruct (filter _ _) as [|x [|y ys]] eqn:E; try discriminate. injection N as ->.
     assert (In r (filter (fun r => name_eqb n (key r)) (rows T i))) by (rewrite E; now left).
     apply filter_In in H as [H _]. unfold rows in H. now apply filter_In in H. }
+  assert (Target : forall n, copy_ok md i (rows T i) n = true -> copy_ok md i (map sh (rows T i)) n = true).
+  { intro n. unfold copy_ok. rewrite named_shift. destruct (named (rows T i) n) as [r|] eqn:N; [|discriminate]. cbn [option_map].
+    pose proof (kind r (Named n r N)) as K. change (owns i (sh r)) with (owns i r). change (reads i (sh r)) with (reads i r).
+    destruct (value r), (value (sh r)); try contradiction; auto. }
   destruct it as [f| |n lk al items|]; try (intro; exact H); cbn [item_ok].
   - rewrite !forallb_forall. intros All b B. specialize (All b B). rewrite forallb_forall in *. intros ins I. specialize (All ins I).
     destruct ins as [d k o xs| | | | | | | | | | ]; try exact All. destruct k; try exact All. destruct o; try exact All.
     destruct xs as [|[| |n] [|y ys]]; try exact All.
-    unfold copy_ok in *. rewrite named_shift. destruct (named (rows T i) n) as [r|] eqn:N; [|discriminate]. cbn [option_map].
-    pose proof (kind r (Named n r N)) as K. change (owns i (sh r)) with (owns i r). change (reads i (sh r)) with (reads i r).
-    destruct (value r), (value (sh r)); try contradiction; exact All.
+    now apply Target.
   - rewrite named_shift. destruct (EmitData.linkage_flags lk) as [[tag fs]|]; [|exact (fun H => H)].
     destruct (named (rows T i) n) as [r|] eqn:N; [|discriminate]. cbn [option_map].
-    change (owns i (sh r)) with (owns i r). change (readers (sh r)) with (readers r). rewrite !andb_true_iff. intros [[Own Tag] Kind].
-    split; [now split|]. unfold sh,shift,owns in *. cbn. destruct (provider r); [|discriminate]. destruct (value r); exact Kind.
+    change (owns i (sh r)) with (owns i r). change (readers (sh r)) with (readers r). rewrite !andb_true_iff. intros [[[Own Tag] Kind] Refs].
+    split.
+    + split; [now split|]. unfold sh,shift,owns in *. cbn. destruct (provider r); [|discriminate]. destruct (value r); exact Kind.
+    + rewrite forallb_forall in *. intros x X. specialize (Refs x X). destruct x; try exact Refs. now apply Target.
 Qed.
 
 Theorem moved H i md : candidate T H i md <> None -> candidate T' H i md <> None.

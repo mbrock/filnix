@@ -54,7 +54,7 @@ Proof.
   rewrite forallb_forall in Fits,Items. specialize (Items _ Member). cbn [item_ok] in Items. rewrite Flags in Items.
   destruct (named (rows U k) n) as [r|] eqn:Named; [|discriminate].
   destruct (named_spec _ _ _ Named) as (_ & Here & Key). rewrite !andb_true_iff in Items.
-  destruct Items as [[Own _] Kind]. destruct (value r) as [h bit|] eqn:Value; [|discriminate].
+  destruct Items as [[[Own _] Kind] _]. destruct (value r) as [h bit|] eqn:Value; [|discriminate].
   apply Bool.eqb_prop in Kind. subst bit. specialize (Fits r Here). unfold fits in Fits.
   rewrite Own,Value in Fits. apply andb_true_iff in Fits as [NoRead Addr].
   cbn in NoRead. apply negb_true_iff in NoRead. rewrite NoRead,Key in Addr. cbn [orb] in Addr.

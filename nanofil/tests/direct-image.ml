@@ -83,7 +83,9 @@ let () = Array.iteri (fun i md ->
     Hashtbl.replace uses (j,k) (if i=j || List.mem i rs then rs else i::rs) in
   List.iter (function
     | IData (_,LExternVariadic,_,[]) -> ()
-    | IData (n,_,_,_) -> use n
+    | IData (n,_,_,items) ->
+        use n;
+        List.iter (function Sym (k,_) -> use k | _ -> ()) items
     | IFunc f -> List.iter (fun b -> List.iter (function
         | Call (_,Global n,_) when find_direct n md=None && find_alias n md=None -> use n
         | Let (_,P,Copy,[Global n]) -> use n

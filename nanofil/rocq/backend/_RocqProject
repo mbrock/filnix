@@ -2030,6 +2030,7 @@ ColdPair.v
 ColdSafe.v
 ColdCallee.v
 FastPair.v
+StaticCallback.v
 FastEntry.v
 FastFrame.v
 FastReplay.v

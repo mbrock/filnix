@@ -1,0 +1,9 @@
+<block id="b-2026-12-31-static-callbacks" kind="finding" actor="T-01a2c6ad-fa65-7788-ac28-af935f1d08eb" model="openai/gpt-6.3-astra" created="2026-12-31T03:46:14Z">
+  <title>Static tables can hold the only reference to a callback</title>
+  <about path="nanofil/rocq/backend/StaticCallback.v"/>
+  <about path="nanofil/rocq/backend/ImageEnvironment.v"/>
+  <tag name="formal"/>
+  <p>The image builder followed instructions that copy function addresses but missed pointers in static initializers. That left three deflate callbacks out of each zlib image and 156 functions out of each Lua image. GNU Hello had no missing functions.</p>
+  <p>The old check accepted a two-file image without the callback. Once the getter published the table, the entry proof had to account for its shadow pointer. No function row supplied its address, so <c>ready</c> was false for that memory.</p>
+  <p>The builder now follows each relocation, and the checker requires a visible target. Adding the missing row makes the same entry state ready without changing a byte.</p>
+</block>

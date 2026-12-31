@@ -153,11 +153,14 @@ Definition copy_ok md i rs n := match named rs n with
         reads i r && negb (Validate.data_named md n) && negb (is_free_name n) &&
         match obj with Function _ => true | Data _ _ => negb (existsb (fun it => Validate.calls_global it n) md) end
     | _,_,_,_ => false end end.
+(** A static initializer can publish a pointer without executing a
+    copy. Its relocation needs the same visible target as a copy. *)
 Definition item_ok md i rs it := match it with
   | IData n lk _ items => match EmitData.linkage_flags lk, named rs n with
     | Some (tag,fs), Some r => owns i r &&
         (match readers r with [] => true | _ => term_eqb tag (TAtom "export") end) &&
-        match value r with Data _ ro => Bool.eqb ro (EmitData.has_readonly fs) | _ => false end
+        (match value r with Data _ ro => Bool.eqb ro (EmitData.has_readonly fs) | _ => false end) &&
+        forallb (fun x => match x with Sym k _ => copy_ok md i rs k | _ => true end) items
     | None,_ => match lk,items with LExternVariadic,[] => true | _,_ => false end
     | _,_ => false end
   | IFunc f => forallb (fun b => forallb (fun ins => match ins with

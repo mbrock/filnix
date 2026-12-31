@@ -81,7 +81,7 @@ Proof.
     specialize (Items _ Member). cbn in Items. rewrite Flags in Items.
     destruct (named (rows T i) n) as [r|] eqn:Named; [|discriminate].
     destruct (named_spec _ _ _ Named) as (Look & R & Key).
-    rewrite !andb_true_iff in Items. destruct Items as [[Own _] Kind].
+    rewrite !andb_true_iff in Items. destruct Items as [[[Own _] Kind] _].
     destruct (value r) as [g ro|b] eqn:Value; [|discriminate]. apply eqb_prop in Kind. subst ro.
     specialize (Fits r R). unfold fits in Fits. rewrite Value,Own in Fits. rewrite !andb_true_iff in Fits.
     destruct Fits as [NoRead Addr]. cbn in NoRead. apply negb_true_iff in NoRead. rewrite NoRead in Addr.
