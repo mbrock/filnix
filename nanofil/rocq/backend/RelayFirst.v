@@ -304,7 +304,7 @@ Proof.
     split; [exists send; eexists; exists (TAtom "q"); split; [now left|split; [now left|right;now left]]|].
     do 2 (split; [reflexivity|]). split; [left;reflexivity|]. split; [reflexivity|]. split; [right;vm_compute;easy|]. split; [vm_compute;easy|].
     do 2 (split; [vm_compute;reflexivity|]). do 8 (split; [reflexivity|]).
-    split; [|split; [|split;[exact arrived|exact registered_stack]]].
+    split; [|split; [|split;[exact arrived|split;[exact registered_stack|vm_compute; easy]]]].
     + split; [exact caller_link|]. split; [intros x cap Bad; contradiction|].
       split; [intros x X;exact X|exact scan].
     + split; [|apply cells]. split; [vm_compute;reflexivity|]. split; [exact caller_ready|].

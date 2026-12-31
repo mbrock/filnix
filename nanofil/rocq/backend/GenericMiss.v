@@ -16,7 +16,7 @@ From Nanofil Require Import Term Maps Syntax Values Memory Semantics ExternalMac
 From Backend Require Import Asm Plan Layout Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Flow Amd64File
   Amd64ProcedureLoop Gimso SelectRep SelectTerms SelectRuntime SelectContext SelectCrossEdge
   SelectImport SelectIndirectLink SelectFramedSafety FunctionImage ImageViews FileCuts.
-From Backend Require BufferEntry Receipt LinkedIR BufferedOrigin SelectLibrary.
+From Backend Require BufferEntry Receipt LinkedIR BufferedOrigin SelectLibrary SelectVariadicDepth.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope Z_scope.
@@ -37,7 +37,9 @@ Definition no_named_generic_row (i : id) (u : machine) (j : id) (q : nat) := for
   fast_object (at_file V i) n = None -> symbol_name b = impl_symbol 0 (name_text n) ->
   label_pc (code (files j)) (symbol_name b) <> Some q.
 
-(** The adapter sees the original words even when conversion fails. This
+(** The adapter sees the original words even when conversion fails. The
+    sender must leave room for the adapter because it does not check
+    the stack limit before it promotes the arguments. This
     rule refuses tuple results, including the wide results whose signature
     now selects the generic entry. *)
 Definition generic_entry (i : id) (p : nat) (u : machine) (j : id) (q : nat) (D : footprint)
@@ -62,7 +64,8 @@ Definition generic_entry (i : id) (p : nat) (u : machine) (j : id) (q : nat) (D 
     BufferEntry.check f site = true /\ BufferEntry.label f = Some symbol /\ label_pc (code B) symbol = Some q /\
     child = mkFunctionCall symbol f xs m (push_address u k) /\ continuation F = k /\ valid_context w F child /\
     BufferedOrigin.generic w (program A) origin how F child (buffer_args args) /\
-    entered_generic F w child (buffer_args args) /\ registered_generic w thread child F D'.
+    entered_generic F w child (buffer_args args) /\ registered_generic w thread child F D' /\
+    limit u <= stack (call_machine child) - 24 + SelectVariadicDepth.promotion_depth args.
 
 (** A fixed body binds the converted prefix. A variadic body retains the
     whole snapshot. Both use the frame fixed by this conversion. *)
