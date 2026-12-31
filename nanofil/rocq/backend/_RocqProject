@@ -2064,6 +2064,7 @@ DirectNoLocalsBuild.v
 ColdPair.v
 ColdSafe.v
 ColdCallee.v
+GuardedLock.v
 FastPair.v
 StaticCallback.v
 FastEntry.v
@@ -2148,6 +2149,7 @@ DirectFrameWitness.v
 DirectRoute.v
 BadDelivery.v
 End.v
+HighCache.v
 Hit.v
 HitMachine.v
 HitPush.v

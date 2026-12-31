@@ -168,7 +168,7 @@ Corollary library_finite : grants (ImagePolicy.selected_sites files locate reloc
   PacketRoot.stack_space (at_file V start) first ->
   stack_contract T H first ->
   (forall i D c, below i D c -> honest (active_world V i D) (rt (files i))) ->
-  DirectGrants.routed_grants files V first locate relocate -> ImageExtended.safe_extended files locate units relocate V L start first.
+  DirectGrants.guarded_grants files V first locate relocate -> ImageExtended.safe_extended files locate units relocate V L start first.
 Proof.
   intros Offers Small Space Maps Runtime Law.
   pose proof (ImageBuild.sound T base source listing points count Accepted choose H
@@ -215,6 +215,6 @@ Corollary finite : DirectNarrow.checked raw V providers = true ->
   PacketRoot.stack_space (at_file V start) first ->
   stack_contract T H first ->
   (forall i D c, below i D c -> honest (active_world V i D) (rt (files i))) ->
-  DirectGrants.routed_grants files V first locate relocate -> ImageExtended.safe_extended files locate units relocate V L start first.
+  DirectGrants.guarded_grants files V first locate relocate -> ImageExtended.safe_extended files locate units relocate V L start first.
 Proof. exact (library_finite _ _ owned selected (empty _)). Qed.
 End Builder.

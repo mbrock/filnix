@@ -109,7 +109,7 @@ Proof.
   { intros l At. change (Some (ins0 "call" [plt poll_helper]) = Some l) in At. injection At as <-. reflexivity. }
   destruct (Sites 23%nat (ins0 "call" [plt poll_helper]) poll_helper v ArenaEntry.m H compiled eq_refl
     (conj Need (conj (ex_intro _ [] (conj Reach empty_depth)) Stay))
-    eq_refl (or_introl (conj eq_refl eq_refl)) Hist (or_introl Site) Lock) as [A B].
+    eq_refl (or_introl (conj eq_refl eq_refl)) Hist (or_introl Site) Lock ltac:(intros Bad; discriminate)) as [A B].
   exact (ex_intro _ v (conj Reach (conj A B))).
 Qed.
 Theorem rejected : ready (deny arena_world) program c /\ honest (deny arena_world) rt /\

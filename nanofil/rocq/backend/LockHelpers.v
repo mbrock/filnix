@@ -63,7 +63,8 @@ Proof.
 Qed.
 Section Provider.
 Variable packet : bool.
-Local Abbreviation W := (configured packet).
+Variable imports : Fin.t 2 -> list name.
+Local Abbreviation W := (world_for packet imports).
 Lemma storage i D c name v t : high_frame D -> high (call_machine c) -> permit name v ->
   call_helper (rt i) name v = Some t -> borrowed_storage (W i D) c name v t.
 Proof.
@@ -93,17 +94,19 @@ Qed.
 
 (** Both files protect the same bytes. The consumer lists a library
     symbol as well, but neither file calls the library as a helper. *)
-Theorem runtime_by i D : high_frame D -> (packet = true -> i = dst) -> honest (W i D) (rt i).
+Theorem runtime_for i D symbols : let link := mkLinkage symbols (call_helper (rt i)) (helper_stop (rt i)) in
+  high_frame D -> data_links (W i D) link -> origin_links (W i D) link ->
+  symbols "filc_free_singleton" = Some 2048 -> symbols "filc_current_marking_state" = Some 32 ->
+  (packet = true -> symbols "pizlonatedFO_address" = Some 40960) -> honest (W i D) link.
 Proof.
-  intros DH Provider. constructor; try solve [intros; discriminate | unfold contract; intros v t [[Bad _]|[Bad _]]; discriminate].
-  - intros n g flag E. change (data_cache (w i) n = Some (g,flag)) in E.
-    pose proof (links i n g flag E) as L. rows_cases i E; destruct packet; exact L.
-  - exact (linked_origins _ _ (honest_views i)).
-  - exact (linked_singleton _ _ (honest_views i)).
-  - intros n b Row. destruct (pin packet n b Row) as [P [-> ->]]. specialize (Provider P). subst i.
-    split; [reflexivity|intros v m H; rewrite P in H; exact (proj2 H)].
+  intros link DH Data Origins Free Mark Provider. constructor; try solve [intros; discriminate | unfold contract; intros v t [[Bad _]|[Bad _]]; discriminate].
+  - exact Data.
+  - exact Origins.
+  - exact Free.
+  - intros n b Row. destruct (pin packet n b Row) as [P [-> ->]].
+    split; [exact (Provider P)|intros v m H; rewrite P in H; exact (proj2 H)].
   - intros n g flag Found name v t [[Bad _]|[Bad _]]; unfold name,getter_symbol in Bad; discriminate.
-  - intros v m Rep. destruct (underlying packet v m Rep) as [Map _]. exists 32. split; [both i; vm_compute; reflexivity|]. split; [vm_compute; easy|].
+  - intros v m Rep. destruct (underlying packet v m Rep) as [Map _]. exists 32. split; [exact Mark|]. split; [vm_compute; easy|].
     apply all_mapped_spec. intros k I. change (0 <= k < 4) in I. apply Map. lia.
   - intros v t P Call. destruct (helper i _ _ _ P Call) as [(_ & A & ->)|[Bad _]]; [|discriminate].
     destruct (allowed_facts _ A) as (R & _ & _ & _ & _ & _ & T & O).
@@ -111,7 +114,7 @@ Proof.
     + destruct P as [[_ [M N]]|[Bad _]]; [now apply lock_return|discriminate].
     + split.
       * intros _. rewrite (proj1 (word _ _ (starts v) (top v+8) ltac:(lia))). destruct (reg64_at v RSI =? 0); auto.
-      * intros K m ro arr Hist _ Heap. exact (unchanged_heap packet i D v _ begin_name DH (starts v) K m ro arr Hist Heap).
+      * intros K m ro arr Hist _ Heap. exact (unchanged_heap packet imports i D v _ begin_name DH (starts v) K m ro arr Hist Heap).
   - intros v t P Call. destruct (helper i _ _ _ P Call) as [[Bad _]|[_ ->]]; [discriminate|].
     pose proof P as Valid. destruct Valid as [[Bad _]|(_ & R & S & L & C)]; [discriminate|].
     split; [exact (convention_ok i _ _ _ _ P Call R)|].
@@ -122,12 +125,22 @@ Proof.
   - intros c name v t Input _ Call _ x Priv. destruct (footprint i _ _ _ (checked_valid _ _ _ Input) Call) as (_ & [M E] & _).
     split; [apply E; specialize (DH x Priv); lia|now rewrite M].
   - intros name v Input _ Call. apply checked_valid in Input as [[-> _]|(-> & R & _)]; [exists Exhausted; reflexivity|].
-    unfold rt in Call. cbn [call_helper] in Call. rewrite R in Call. discriminate.
+    unfold link,rt in Call. cbn [call_helper] in Call. rewrite R in Call. discriminate.
   - intros name v why Input _ Stop. apply checked_valid in Input as [[-> _]|[-> _]]; [injection Stop as <-; now right|discriminate].
   - unfold atomic_update. intros c v K m ro arrays b p Input. apply checked_valid in Input as [[Bad _]|[Bad _]]; discriminate.
   - unfold atomic_update. intros c v K m ro arrays b p Input. apply checked_valid in Input as [[Bad _]|[Bad _]]; discriminate.
   - intros name c v K m ro arrays [[Bad _]|[Bad _]]; discriminate.
 Qed.
 End Provider.
+Theorem runtime_by packet i D : high_frame D -> (packet = true -> i = dst) -> honest (configured packet i D) (rt i).
+Proof.
+  intros DH Provider. refine (runtime_for packet (imports_of V) i D (ViewFiles.symbols i) DH _ _ _ _ _).
+  - intros n g flag E. change (data_cache (w i) n = Some (g,flag)) in E.
+    pose proof (links i n g flag E) as L. rows_cases i E; destruct packet; exact L.
+  - exact (linked_origins _ _ (honest_views i)).
+  - exact (linked_singleton _ _ (honest_views i)).
+  - both i; vm_compute; reflexivity.
+  - intro P. rewrite (Provider P). reflexivity.
+Qed.
 Corollary runtime i D : high_frame D -> honest (W i D) (rt i).
 Proof. intro H. apply runtime_by; [exact H|discriminate]. Qed.

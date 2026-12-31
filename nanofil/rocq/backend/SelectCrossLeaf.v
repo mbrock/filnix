@@ -4,7 +4,7 @@
     cannot introduce another runtime call on this path. *)
 
 From Stdlib Require Import List String ZArith Bool Lia.
-From Backend Require Import Asm Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Flow
+From Backend Require Import Asm Layout Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Flow
   Amd64Procedure Amd64ProcedureLoop Amd64AuditDecode Amd64AuditDecodeProof Amd64File
   Gimso SelectTerms SelectRep SelectRuntime SelectCrossRun.
 From Backend Require SelectGetterExample.
@@ -70,15 +70,22 @@ Proof.
                   | replace (get_reg S64 RSP s - 8 + -16) with (get_reg S64 RSP s - 24) by lia; apply below; lia].
 Qed.
 
-Lemma any_sites w c : call_label c = SelectStubExample.impl -> 8 <= stack (call_machine c) -> sites_for w dst c target.
+Lemma no_helper c pc l name v : call_label c = SelectStubExample.impl -> 8 <= stack (call_machine c) ->
+  returns_outside target c -> amd64_reaches target c pc v -> nth_error listing pc = Some l ->
+  helper_form l <> ins0 "call" [plt name].
 Proof.
-  intros Name Low pc l name v m _ _ Outside Reach Here Actual.
+  intros Name Low Outside Reach Here Form.
   assert (Inside : (pc <= 16)%nat).
   { refine (SelectGetterExample.getter_only target (fun p => (p <= 16)%nat) 16 20 c 12 pc v
       _ eq_refl eq_refl (leaf_all _ Low) Outside Reach). now rewrite Name. }
-  destruct Actual as [[Local Form]|(p & _ & _ & _ & Bad)]; [|discriminate].
   assert (NoneHere : forallb (fun i => match nth_error listing i with
     | Some line => match helper_form line with Ins "call" None [OPlt _] => false | _ => true end
     | None => false end) (seq 0 17) = true) by (vm_compute; reflexivity).
   apply forallb_forall with (x:=pc) in NoneHere; [rewrite Here,Form in NoneHere; discriminate|rewrite in_seq; lia].
+Qed.
+
+Lemma any_sites w c : call_label c = SelectStubExample.impl -> 8 <= stack (call_machine c) -> sites_for w dst c target.
+Proof.
+  intros Name Low pc l name v m _ _ Outside Reach Here [[_ Form]|(p & _ & _ & _ & Bad)]; [|discriminate].
+  exfalso. exact (no_helper c pc l name v Name Low Outside Reach Here Form).
 Qed.

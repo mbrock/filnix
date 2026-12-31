@@ -259,7 +259,8 @@ Proof.
   assert (Lock : coherent v released).
   { split; [constructor|]. split; [intros x Bad; contradiction|]. split; [auto|constructor]. }
   destruct (proj2 loop_ready rt code link 23%nat (ins0 "call" [plt poll_helper]) poll_helper v
-    ArenaEntry.m H compiled eq_refl Reach eq_refl (or_introl (conj eq_refl eq_refl)) Hist (or_introl Site) Lock) as [Valid Loan].
+    ArenaEntry.m H compiled eq_refl Reach eq_refl (or_introl (conj eq_refl eq_refl)) Hist (or_introl Site) Lock
+    ltac:(intros Bad; discriminate)) as [Valid Loan].
   exists v. split; [exact Reach|]. split; [reflexivity|]. split; [exact Top|].
   split; [exact Valid|]. split; [exact Loan|]. split; [reflexivity|].
   split; [exact (borrowed_ok _ _ H _ poll_helper _ _ Valid Loan eq_refl)|].

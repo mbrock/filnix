@@ -1416,6 +1416,15 @@ Definition data_getter_site w c name v :=
   data_getter w name = true /\ limit (call_machine c) <= stack v <= stack (call_machine c) /\
   stack v mod 16 = 0 /\ reg64_at v RDI = tls (call_machine c).
 
+(** A released lock is coherent, but the runtime cannot finish an
+    initialization that nobody started. The getter must show that the
+    thread it passes to the helper still owns an active initializer.
+    Publishing pending caches must also leave the caller's stack intact.
+    Only the end helper has these additional input conditions. *)
+Definition helper_input w s name v := name = end_name ->
+  let g := lock_state w (bytes v) (reg64_at v RDI) in
+  active g <> [] /\ caches_apart s g /\ reg64_at v RBP + 8 <= stack s.
+
 (** The runtime chooses which calls it accepts. Each helper call that
     the processor reaches under this link must meet that contract and
     borrow only storage that the caller holds. *)
@@ -1428,7 +1437,8 @@ Definition sites_for_by (reach : nat -> machine -> Prop) (outside : Z -> Prop)
         let p := effective_address a v in accessible S64 p v = true /\
         outside (word_at v p) /\ external_at addrs (word_at v p) = Some name)) ->
     represents_memory w v m -> (site (call_machine c) name v \/ data_getter_site w c name v) ->
-    coherent v (lock_state w (bytes v) (tls (call_machine c))) -> valid_call w name v /\ borrows w c name v.
+    coherent v (lock_state w (bytes v) (tls (call_machine c))) ->
+    helper_input w (call_machine c) name v -> valid_call w name v /\ borrows w c name v.
 
 Definition sites_for w md c {rt code} (addrs : line_addresses rt code) :=
   sites_for_by (amd64_reaches addrs c) (fun x => line_at addrs x = None) w md c addrs.

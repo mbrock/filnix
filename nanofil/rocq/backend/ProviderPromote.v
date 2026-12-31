@@ -42,11 +42,12 @@ Proof.
   assert (SameMachine : call_machine physical = s) by (unfold physical,ImageOrigin.lender; destruct (PacketRoot.adapter c); reflexivity).
   assert (Outside : returns_outside a physical) by (unfold returns_outside; rewrite SameMachine; exact Out).
   assert (Lend : valid_call w helper v /\ borrows w physical helper v).
-  { refine (Sites pc line helper v m H Built Outside (conj Reach _) Here _ (history_at _ _ _ _ _ _ _ _ State) _ _).
+  { refine (Sites pc line helper v m H Built Outside (conj Reach _) Here _ (history_at _ _ _ _ _ _ _ _ State) _ _ _).
     - intros x X. rewrite Here in X. now injection X as <-.
     - left. split; [exact External|reflexivity].
     - left. now rewrite SameMachine.
-    - rewrite SameMachine. exact (locks_at _ _ _ _ _ _ _ _ State). }
+    - rewrite SameMachine. exact (locks_at _ _ _ _ _ _ _ _ State).
+    - intros Bad; discriminate. }
   destruct Lend as [Valid Loan].
   assert (Input : checked_input w helper v) by exact Valid.
   eapply ProviderCursor.local; [exact Here|exact Local| |].

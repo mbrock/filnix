@@ -73,7 +73,7 @@ Proof.
   { split; [exact Room|]. split; [exact Align|]. split; [now left|]. right; right. unfold helper,site_helpers; simpl; tauto. }
   destruct (call_loan_by w md c a mode pc helper v m H Built Outside Reach Here eq_refl
     ltac:(unfold helper,reporter;simpl;intuition discriminate)
-    (history_at _ _ _ _ _ _ _ _ Held) Site (locks_at _ _ _ _ _ _ _ _ Held)) as [Valid Loan].
+    (history_at _ _ _ _ _ _ _ _ Held) Site (locks_at _ _ _ _ _ _ _ _ Held) ltac:(intros Bad; discriminate)) as [Valid Loan].
   assert (Input : checked_input w helper v) by exact (conj Valid Guard).
   pose proof (SelectExternal.compiled_external md code helper Built eq_refl) as External.
   refine (borrowed_line_by w md a mode ge lo cut rep c l pc v helper (runtime_here mode pc helper v Here External eq_refl)

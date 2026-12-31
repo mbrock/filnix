@@ -101,7 +101,8 @@ Proof.
     ltac:(lia) TLS NZ Fn Plan Ctx Framed Body ltac:(right; now left) Symbol Heap Live (proj2 (proj2 Scanned)) All) as (Kept & Roots & Now & Older).
   assert (Entry : entry_roots w c l (fun x => K x /\ traced w K u (passed u) m x) u).
   { split; [exact (eq_trans TLS Thread)|]. split; [exact Free|]. split; [exact Low|]. split.
-    - unfold reg64_at. rewrite (proj1 Frame). lia.
+    - unfold reg64_at. rewrite (proj1 Frame). split; [lia|].
+      rewrite Z.sub_add. exact High.
     - split; [eapply bounds; [exact (links _ _ _ _ _ _ _ _ State)|exact High|exact Frame|exact Framed|exact TLS|exact Low|lia]|].
       split; [eapply active_prefix; [exact Chain|exact Frame|exact Framed|exact (eq_trans TLS Thread)| |exact NZ|]; lia|].
       split; [|exact Roots].

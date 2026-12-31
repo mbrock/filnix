@@ -62,7 +62,7 @@ Proof.
   assert (Skip : lreachable ge (layout_of md) l cur).
   { exact (local_run _ _ _ _ _ (local_locations ge (layout_of md) [] f st locals cs b lead ins j m fuel Lead)). }
   eapply (helper_line_by w md a mode ge _ _ rep c l pc v helper); [exact Ready|exact H|exact Built|exact Out|exact Reach|exact Line|
-    |discriminate| | |exact (proj1 Input)|exact (locks_at _ _ _ _ _ _ _ _ Actual)| |].
+    |discriminate| | |exact (proj1 Input)|exact (locks_at _ _ _ _ _ _ _ _ Actual)|intros Bad; discriminate| |].
   - reflexivity.
   - unfold helper,reporter; simpl; intuition discriminate.
   - split; [change (limit (call_machine c) <= stack u <= stack (call_machine c)); lia|].

@@ -385,7 +385,7 @@ AMD64 = Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Asm Amd64Xmm Amd64Tota
   DirectBuild Alias DirectControl DirectPoll StackPair LibraryPolarity LibraryNested LibraryVariadic \
   MachineReplay FastPair StaticCallback FastEntry FastFrame FastReplay Separate BindingTest MachineControl RelayFirst RelayControl \
   MissEntry BackingStep BackingCarry MissScan MissHeap MissBody FromMiss NoEntry HeaderHole Garbage MissControl \
-  DirectNoLocals DirectNoLocalsBuild ColdPair ColdSafe ColdCallee \
+  DirectNoLocals DirectNoLocalsBuild ColdPair ColdSafe ColdCallee GuardedLock \
   OriginLimits OriginScan OriginCore OriginAdmission NextChoice NamedRows NextBranch NextThrough \
   ProviderCursor ProviderResult ProviderDelivery \
   ProviderLoan ProviderRoot ProviderFinish ProviderTail ProviderReturn \
@@ -395,7 +395,7 @@ AMD64 = Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Asm Amd64Xmm Amd64Tota
   PacketVisit PacketManifest PacketChoice PacketSend PacketReceipt PacketAccess ProviderDriver PacketDriver PacketFast \
   PacketAccessChange PacketGuard PacketBridge PacketSegment PacketRow \
   Redirect DeliveryDesign DeliveryProof DeliveryGrant Returning DeliveryControl DirectFrameWitness DirectRoute BadDelivery \
-  End \
+  End HighCache \
   Hit HitMachine HitPush HitFrame HitReturn HitEntry HitCursor HitHandler HitControl
 
 REGS = OrderProof RegsProof LivenessRounds LivenessSweep LivenessCells RegsLiveSets \

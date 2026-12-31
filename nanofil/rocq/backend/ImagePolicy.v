@@ -94,7 +94,7 @@ Definition selected_sites c :=
 
 Lemma sites c : image_sites files locate relocate w i c -> selected_sites c.
 Proof.
-  intros Sites p l name u m Honest Built Outside [_ [(log & Run & Depth) Here]] At Kind Mem Site Lock.
+  intros Sites p l name u m Honest Built Outside [_ [(log & Run & Depth) Here]] At Kind Mem Site Lock _.
   refine (let R := Sites log i p l name u m Honest Built Outside Run (conj eq_refl Depth) At _ Mem Site Lock in
     conj (proj1 R) (proj1 (proj2 R))).
   destruct Kind as [[Local Form]|Indirect]; [|now right].
@@ -108,7 +108,7 @@ Lemma lender_sites c : image_sites files locate relocate w i c ->
   sites_for_by (fun p u => prefix c p u /\ forall l, nth_error (code A) p = Some l -> leaves l u = false)
     (fun x => locate x = None) w (program A) (ImageOrigin.lender c) (addr A).
 Proof.
-  intros Sites p l name u m Honest Built Outside [(log & Run & Depth) Here] At Kind Mem Site Lock.
+  intros Sites p l name u m Honest Built Outside [(log & Run & Depth) Here] At Kind Mem Site Lock _.
   assert (Same : call_machine (ImageOrigin.lender c) = call_machine c)
     by (unfold ImageOrigin.lender; destruct (PacketRoot.adapter c); reflexivity).
   unfold returns_outside in Outside. unfold data_getter_site in Site. rewrite Same in Outside,Site,Lock.

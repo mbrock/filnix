@@ -186,7 +186,7 @@ Proof.
   pose proof (history_at _ _ _ _ _ _ _ _ State) as History. pose proof (locks_at _ _ _ _ _ _ _ _ State) as Lock.
   pose proof (retained_heap _ _ _ _ _ _ _ _ State) as Heap.
   eapply (helper_line_by w md a mode ge lo cut rep c l pc v helper);
-    [exact R|exact H|exact Built|exact Sites|exact Reach|exact Line|reflexivity|discriminate| | |exact History|exact Lock| |].
+    [exact R|exact H|exact Built|exact Sites|exact Reach|exact Line|reflexivity|discriminate| | |exact History|exact Lock|intros Bad; discriminate| |].
   - unfold helper,reporter; simpl; intuition discriminate.
   - split; [exact Range|]. split; [exact Align|]. split; [now left|]. right. right. unfold helper,site_helpers. simpl. tauto.
   - intros why [->|[_ Large]]; [now left|]. unfold max_allocation_size in Large. lia.

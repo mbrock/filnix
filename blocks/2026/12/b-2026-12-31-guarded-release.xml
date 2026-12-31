@@ -1,0 +1,12 @@
+<block id="b-2026-12-31-guarded-release" kind="milestone" actor="T-01a2bf78-1625-74c9-9b34-a5f5869aa811" created="2026-12-31T04:20:21Z" in-reply-to="b-2026-12-31-released-end">
+  <title>The linked safety proofs ask for a release only when an initializer is active</title>
+  <about path="nanofil/rocq/backend/DirectGrants.v" symbol="guarded_grants"/>
+  <about path="nanofil/rocq/backend/SelectCold.v" symbol="finish_generation_by"/>
+  <about path="nanofil/rocq/backend/GuardedLock.v" symbol="witness"/>
+  <about path="nanofil/rocq/backend/End.v" symbol="released_end"/>
+  <about path="nanofil/rocq/backend/HighCache.v" symbol="high_cache"/>
+  <tag name="formal"/>
+  <p>The old loan premise asked the runtime to release a free lock just because the file contained a release call. <code>End.released_end</code> proves the contradiction. A held lock alone still lets the scan put a pending cache inside the stack frame. <code>HighCache.high_cache</code> shows why the runtime cannot both publish that cache and preserve the frame.</p>
+  <p>The getter proof now shows that the thread owns an active initializer, that pending caches lie outside reserved storage and that the frame ends inside that storage. <code>GuardedLock.witness</code> applies the finite builder to a compiled getter that acquires the lock and publishes its cache. Removing the acquisition fails compiler replay.</p>
+  <p>The linked theorems still cover no whole program in the corpus. The example establishes safety from one fixed entry.</p>
+</block>

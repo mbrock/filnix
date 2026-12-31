@@ -70,7 +70,7 @@ Hypothesis Globals : ImageExtended.globals files V (call_memory first).
 Hypothesis Small : DirectNoLocals.checked raw V providers = true.
 Hypothesis Space : PacketRoot.stack_space (at_file V start) first.
 Hypothesis Maps : DirectBuild.stack_contract T H first.
-Hypothesis Law : DirectGrants.routed_grants files V first locate relocate.
+Hypothesis Law : DirectGrants.guarded_grants files V first locate relocate.
 Let called := DirectCursor.called files locate units relocate V L start first.
 Let accepts library := LibrarySafety.accepts_with raw units V providers locate relocate library (fun _ _ => true).
 

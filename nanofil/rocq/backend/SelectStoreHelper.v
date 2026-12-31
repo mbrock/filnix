@@ -119,7 +119,7 @@ Proof.
   destruct (collect_frame w md rt c curr s u ls _ which pl rc K ro arrays original Valid Plain Reads Ready H Map Chain Parents
     ltac:(lia) TLS NZ Fn Plan Ctx Framed Body Either Symbol Current Live (proj2 (proj2 Scanned)) All) as (Kept & Roots & Now & Older).
   assert (Before : retained_on w md c l u small ro arrays) by (destruct Kept; constructor; assumption).
-  eapply (helper_line_by w md a mode ge _ _ rep c l pc u name); [exact Ready|exact H|exact Built|exact Out|exact Reach|exact Line| |destruct Kind as [->|[->|[->| ->]]]; discriminate| | |exact (history_at _ _ _ _ _ _ _ _ Heap)|exact (locks_at _ _ _ _ _ _ _ _ Heap)| |].
+  eapply (helper_line_by w md a mode ge _ _ rep c l pc u name); [exact Ready|exact H|exact Built|exact Out|exact Reach|exact Line| |destruct Kind as [->|[->|[->| ->]]]; discriminate| | |exact (history_at _ _ _ _ _ _ _ _ Heap)|exact (locks_at _ _ _ _ _ _ _ _ Heap)|destruct Kind as [->|[->|[->| ->]]]; intros Bad; discriminate| |].
   - destruct Kind as [->|[->|[->| ->]]]; reflexivity.
   - destruct Kind as [->|[->|[->| ->]]]; unfold reporter; simpl; intuition discriminate.
   - split; [destruct Kind as [->|[->|[->| ->]]]; change (limit (call_machine c) <= stack u <= stack (call_machine c)); lia|].

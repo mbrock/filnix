@@ -34,7 +34,8 @@ Proof.
     right. left. unfold name,partial,partial_helpers. do 5 right. destruct cas; [right|]; now left. }
   assert (Runtime : SelectExternal.runtime_name name = true) by (unfold name; destruct cas; reflexivity).
   destruct (call_loan_by w md c a mode pc name v (lc_mem l) H Comp Out Reach Here Runtime
-    ltac:(unfold name,reporter;destruct cas;simpl;intuition discriminate) Hist Site Lock) as [Valid Loan].
+    ltac:(unfold name,reporter;destruct cas;simpl;intuition discriminate) Hist Site Lock
+    ltac:(unfold name; destruct cas; intros Bad; discriminate)) as [Valid Loan].
   assert (Input : checked_input w name v) by (unfold name in *; destruct cas; exact Valid).
   specialize (Done Input Loan).
   pose proof (SelectExternal.compiled_external md code name Comp Runtime) as External.

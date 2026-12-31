@@ -27,8 +27,10 @@ Definition represented (packet : bool) v m := if packet then history v m /\ func
 Definition lower (packet : bool) n := if packet && name_eqb n (TAtom "address") then Some 40976 else None.
 Definition base packet := World permit (fun c _ _ => high (call_machine c)) (represented packet) generation
   (getter_pair model) table [] 2064 (lower packet) (fun _ => None) (fun _ => false) [] empty_frame (0,0).
-Definition settings packet := Views (base packet) (fun _ => permit) (fun _ c _ _ => high (call_machine c))
-  (rows_of V) (imports_of V) (origins_of V) (same_rows V) (same_origins V).
+Definition layout_for packet imports := Views (base packet) (fun _ => permit) (fun _ c _ _ => high (call_machine c))
+  (rows_of V) imports (origins_of V) (same_rows V) (same_origins V).
+Definition settings packet := layout_for packet (imports_of V).
+Definition world_for packet imports i D := active_world (layout_for packet imports) i D.
 Definition configured packet i D := active_world (settings packet) i D.
 Definition views2 := settings false.
 Definition W := configured false.
@@ -126,14 +128,14 @@ Proof.
     [change (2048 <= x < 2064) in Free; lia| |destruct (pin packet n d Row) as [_ [_ ->]]; lia|discriminate].
   both i; destruct E as [E|[E|[E|[E|[]]]]]; injection E as A B C; subst; unfold sample_address in *; lia.
 Qed.
-Lemma apart_by packet i D s v m K ro arr : high s -> history v m -> describes K ro arr -> protected_apart (configured packet i D) s K m arr v.
+Lemma apart_by packet imports i D s v m K ro arr : high s -> history v m -> describes K ro arr -> protected_apart (world_for packet imports i D) s K m arr v.
 Proof.
   intros High (_ & _ & R & _) S x Word b r Keep Found. rewrite R in Found.
   destruct (only_object _ _ Found) as [-> ->]. destruct (S Keep) as [_ Null].
   split; [change (x < 48 \/ 80 <= x)|split; [intros [Bad _]|intros a q (o & _ & _ & Bad & _)]; contradiction].
   destruct Word as [Range|Meta|Frame|n g flag Entry Range|g Pending Range|u b r a lw Change Keep' F P NZ].
   - destruct High. unfold reserved,cc,cc_at in Range. lia.
-  - pose proof (metadata_high _ _ _ _ Meta). lia.
+  - pose proof (metadata_high packet i D x Meta). lia.
   - destruct Frame as (p & o & _ & HighP & Range). destruct High as [_ [_ H]].
     destruct Range as [[Range|(j & [Lo _] & Range)]|(q & Aux & Range)]; try lia.
     pose proof (storage_floor s (stack s+8) p o q 80 ltac:(lia) ltac:(lia) Aux). lia.
@@ -143,4 +145,4 @@ Proof.
       try contradiction; destruct Pending as [<-|[]]; change (16 <= x < 16+16) in Range; lia.
   - rewrite R in F. destruct (only_object _ _ F) as [-> _]. contradiction.
 Qed.
-Definition apart := apart_by false.
+Definition apart := apart_by false (imports_of V).

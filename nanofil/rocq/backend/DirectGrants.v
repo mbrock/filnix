@@ -2,7 +2,13 @@
     The selector asks for a loan at a direct helper call or a data
     [[getter]]. We collect those names from each file. A local label
     or a link to another file can send the call to compiled code.
-    Only the remaining calls need permission from the runtime. *)
+    Only the remaining calls need permission from the runtime.
+
+    The input guard repairs the premise for initialization end alone.
+    The scan still admits arbitrary argument registers for begin,
+    relocations, promotion, cursor operations and poll, subject to the
+    site conditions. The runtime contract allows those helpers to stop
+    or to return without changing the machine. *)
 From Stdlib Require Import List String ZArith Bool Lia.
 From Stdlib Require Fin.
 From Nanofil Require Import Term Syntax Values Memory Semantics ExternalMachine.
@@ -62,9 +68,23 @@ Definition routed_grants := forall i c n v m, let w := at_file V i in let s := c
 Lemma routed : grants -> routed_grants.
 Proof. intros Law i c n v m. cbv zeta. intros _ _. exact (Law i c n v m). Qed.
 
+(** The scan sees the release instruction even when the lock is free.
+    Selection supplies the missing fact about the helper's input before
+    it asks the runtime to release the lock. *)
+Definition guarded_grants := forall i c n v m, let w := at_file V i in let s := call_machine c in
+  local_call (code (files i)) (ins0 "call" [plt n]) = None ->
+  foreign files locate relocate i (ins0 "call" [plt n]) v = None ->
+  In n (names (files i) w) -> frame first s -> In (IFunc (call_function c)) (program (files i)) ->
+  represents_memory w v m -> (site s n v \/ data_getter_site w c n v) ->
+  coherent v (lock_state w (bytes v) (tls s)) -> helper_input w s n v -> valid_call w n v /\ borrows w c n v.
+
+Lemma guarded : routed_grants -> guarded_grants.
+Proof. intros Law i c n v m w s Local Stay Names Frame Member Mem Input Lock _.
+  exact (Law i c n v m Local Stay Names Frame Member Mem Input Lock). Qed.
+
 (** Selection rules out a local call when it decodes the helper.
     The execution prefix rules out a transfer to another file. *)
-Theorem routed_sites i D c : routed_grants -> frame first (call_machine c) ->
+Theorem routed_sites i D c : guarded_grants -> frame first (call_machine c) ->
   In (IFunc (call_function c)) (program (files i)) ->
   ImagePolicy.selected_sites files locate relocate (active_world V i D) i c.
 Proof.
@@ -88,7 +108,7 @@ Qed.
 Corollary sites i D c : grants -> frame first (call_machine c) ->
   In (IFunc (call_function c)) (program (files i)) ->
   ImagePolicy.selected_sites files locate relocate (active_world V i D) i c.
-Proof. intro Law. exact (routed_sites i D c (routed Law)). Qed.
+Proof. intro Law. exact (routed_sites i D c (guarded (routed Law))). Qed.
 End Image.
 
 Lemma down first a b : frame first a -> limit b = limit a -> tls b = tls a ->

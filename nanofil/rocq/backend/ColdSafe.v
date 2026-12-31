@@ -113,7 +113,8 @@ Theorem safe : ImageExtended.safe_extended files locate units relocate views2 (D
 Proof.
   refine (DirectNoLocalsBuild.supplied symbols 0 source lines points 2 accepted (fun _ _ => None) helpers
     ResolutionControl.same patch [] views2 [] src origin _ _ _ _ services (ColdPair.linked src empty_frame _) fixed _ globals _
-    (proj1 (stack_laws src empty_frame origin LockReady.admitted above)) maps routed _ LibraryEmpty.empty provide _ _ _).
+    (proj1 (stack_laws src empty_frame origin LockReady.admitted above)) maps
+    (DirectGrants.guarded _ _ _ _ _ routed) _ LibraryEmpty.empty provide _ _ _).
   - vm_compute. reflexivity.
   - vm_compute. reflexivity.
   - vm_compute. reflexivity.
