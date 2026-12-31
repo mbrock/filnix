@@ -2533,6 +2533,8 @@ LiveRuntime.v
 LiveDeliver.v
 LiveControl.v
 LiveReplay.v
+Inventory.v
+LocalExclude.v
 FixedActivation.v
 FixedAgreement.v
 FixedSender.v

@@ -462,6 +462,7 @@ AMD64 = Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Asm Amd64Xmm Amd64Tota
   EchoScalar EchoFiles EchoLinks EchoEntry EchoRuntime EchoDeliver EchoControl EchoReplay \
   ValueFiles ValueLinks ValueEntry ValueRuntime ValueDeliver ValueControl ValueReplay \
   LiveFiles LiveLinks LiveEntry LiveSlot LiveEffects LiveFrames LiveRuntime LiveDeliver LiveControl LiveReplay \
+  Inventory LocalExclude \
   FixedActivation FixedAgreement FixedSender FixedPublic FixedLimits FixedScan FixedPosition FixedAnchor \
   FixedTransfer FixedPacket FixedInstalled FixedRead FixedLanding DoubleResult BTied SharedExit BLive \
   BufferedFrame BufferedSaved BufferedCut BufferedAdvance BufferedLet BufferedSlots \
