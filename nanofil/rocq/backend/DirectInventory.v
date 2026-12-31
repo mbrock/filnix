@@ -34,8 +34,13 @@ Definition record_ok s md f which (r : option (string * string) * Z * Z) := matc
     | Some pl => counts s info (if setjmp_func f then pl else share_param_lowers f pl)
     | None => true end
   | _ => false end.
+(** A file cannot define a name that its view lists as imported data.
+    Otherwise a call to a local function or alias could look like a
+    request for the imported object's [[getter]]. *)
 Definition item_ok w md s it := match it with
-  | IFunc f => forallb (fun block => forallb (op_ok w md) (b_insts block)) (fn_blocks f) &&
+  | IAlias n _ _ => negb (existsb (name_eqb n) (imported_data_names w))
+  | IFunc f => negb (existsb (name_eqb (fn_name f)) (imported_data_names w)) &&
+    forallb (fun block => forallb (op_ok w md) (b_insts block)) (fn_blocks f) &&
     forallb (fun which => existsb (record_ok s md f which) (origin_table w)) ["c";"n"] &&
     match function_interface (module_symbols md) f with
     | Some spec => stack_depth (bounds spec) <=? limit s | None => true end
@@ -63,7 +68,7 @@ Hypothesis Checked : check w md (call_machine root) = true.
 Lemma at_op f block op : In (IFunc f) md -> In block (fn_blocks f) -> In op (b_insts block) -> op_ok w md op = true.
 Proof.
   intros F B I. pose proof (proj1 (forallb_forall _ _) Checked _ F) as H. cbn [item_ok] in H.
-  apply andb_true_iff in H as [H _]. apply andb_true_iff in H as [H _].
+  apply andb_true_iff in H as [H _]. apply andb_true_iff in H as [H _]. apply andb_true_iff in H as [_ H].
   exact (proj1 (forallb_forall _ _) (proj1 (forallb_forall _ _) H _ B) _ I).
 Qed.
 Lemma copied n : copies_global md n -> op_ok w md (Let n P Copy [Global n]) = true.

@@ -1,7 +1,8 @@
 (** Which runtime helpers need permission to borrow the caller's stack?
     The selector asks for a loan at a direct helper call or a data
-    [[getter]]. We collect those names from each file and ask the
-    runtime to grant the loans for inputs that meet the ABI. *)
+    [[getter]]. We collect those names from each file. A local label
+    or a link to another file can send the call to compiled code.
+    Only the remaining calls need permission from the runtime. *)
 From Stdlib Require Import List String ZArith Bool Lia.
 From Stdlib Require Fin.
 From Nanofil Require Import Term Syntax Values Memory Semantics ExternalMachine.
@@ -45,27 +46,49 @@ Definition grants := forall i c n v m, let w := at_file V i in let s := call_mac
   represents_memory w v m -> (site s n v \/ data_getter_site w c n v) ->
   coherent v (lock_state w (bytes v) (tls s)) -> valid_call w n v /\ borrows w c n v.
 
-(** The instruction itself identifies the requested helper. We do not
-    use the execution prefix or a prediction of a later return. *)
-Theorem sites locate relocate i D c : grants -> frame first (call_machine c) ->
+Variable locate : Z -> option (id * nat).
+Variable relocate : id -> string -> option Z.
+
+(** A compiled call can have the same name as a runtime helper.
+    The runtime owes a loan only when the call finds neither a local
+    label nor a destination in another file. *)
+Definition routed_grants := forall i c n v m, let w := at_file V i in let s := call_machine c in
+  local_call (code (files i)) (ins0 "call" [plt n]) = None ->
+  foreign files locate relocate i (ins0 "call" [plt n]) v = None ->
+  In n (names (files i) w) -> frame first s -> In (IFunc (call_function c)) (program (files i)) ->
+  represents_memory w v m -> (site s n v \/ data_getter_site w c n v) ->
+  coherent v (lock_state w (bytes v) (tls s)) -> valid_call w n v /\ borrows w c n v.
+
+Lemma routed : grants -> routed_grants.
+Proof. intros Law i c n v m. cbv zeta. intros _ _. exact (Law i c n v m). Qed.
+
+(** Selection rules out a local call when it decodes the helper.
+    The execution prefix rules out a transfer to another file. *)
+Theorem routed_sites i D c : routed_grants -> frame first (call_machine c) ->
   In (IFunc (call_function c)) (program (files i)) ->
   ImagePolicy.selected_sites files locate relocate (active_world V i D) i c.
 Proof.
-  intros Law Frame Reg p l n v m _ _ _ [(key & Here & Ordinary & Test) _] At Kind Mem Input Lock.
+  intros Law Frame Reg p l n v m _ _ _ [(key & Here & Ordinary & Test) [_ Stay]] At Kind Mem Input Lock.
   rewrite Here in At. injection At as <-.
-  assert (Same : key = n).
-  { destruct Kind as [[_ Form]|[a [Dec _]]].
-    - change (ins0 "call" [plt key] = ins0 "call" [plt n]) in Form. now injection Form.
+  assert (Same : key = n /\ local_call (code (files i)) (ins0 "call" [plt key]) = None).
+  { destruct Kind as [[Local Form]|[a [Dec _]]].
+    - split; [|exact Local]. change (ins0 "call" [plt key] = ins0 "call" [plt n]) in Form. now injection Form.
     - unfold file_decode in Dec. destruct (local_call _ _); [discriminate|].
       change (extra_decode _) with (option_map Report (reporter_reason key)) in Dec.
       destruct (reporter_reason key); [discriminate|]. cbn [option_map] in Dec. destruct (audit_decode _); discriminate. }
-  subst key. refine (Law i c n v m _ Frame Reg Mem Input Lock).
+  destruct Same as [-> Local]. refine (Law i c n v m Local _ _ Frame Reg Mem Input Lock).
+  { specialize (Stay _ Here). unfold ImagePolicy.leaves in Stay. destruct (foreign _ _ _ _ _ _) eqn:E in Stay; [discriminate|exact E]. }
   unfold names. apply in_flat_map. exists (ins0 "call" [plt n]). split; [eapply nth_error_In; eassumption|].
   change (In n (if wants (at_file V i) n then [n] else [])).
   assert (Want : wants (at_file V i) n = true).
   { unfold wants. destruct (report n); [contradiction|now apply orb_true_iff]. }
   rewrite Want. now left.
 Qed.
+
+Corollary sites i D c : grants -> frame first (call_machine c) ->
+  In (IFunc (call_function c)) (program (files i)) ->
+  ImagePolicy.selected_sites files locate relocate (active_world V i D) i c.
+Proof. intro Law. exact (routed_sites i D c (routed Law)). Qed.
 End Image.
 
 Lemma down first a b : frame first a -> limit b = limit a -> tls b = tls a ->

@@ -237,7 +237,7 @@ Theorem safe : ImageExtended.safe_extended files locate units relocate views
 Proof.
   refine (DirectBuild.finite symbols 0 source lines points 2 accepted (fun _ _ => None) helpers
     ResolutionControl.same patch [] views providers source_id request _ _ _ _ _ _ services
-    (linked source_id) root_ready _ _ _ stack_law _ no_loans).
+    (linked source_id) root_ready _ _ _ stack_law _ (DirectGrants.routed _ _ _ _ _ no_loans)).
   - vm_compute. reflexivity.
   - vm_compute. reflexivity.
   - vm_compute. reflexivity.

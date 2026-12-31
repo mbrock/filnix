@@ -168,7 +168,7 @@ Corollary library_finite : grants (ImagePolicy.selected_sites files locate reloc
   PacketRoot.stack_space (at_file V start) first ->
   stack_contract T H first ->
   (forall i D c, below i D c -> honest (active_world V i D) (rt (files i))) ->
-  DirectGrants.grants files V first -> ImageExtended.safe_extended files locate units relocate V L start first.
+  DirectGrants.routed_grants files V first locate relocate -> ImageExtended.safe_extended files locate units relocate V L start first.
 Proof.
   intros Offers Small Space Maps Runtime Law.
   pose proof (ImageBuild.sound T base source listing points count Accepted choose H
@@ -176,11 +176,11 @@ Proof.
   apply (DirectUpgrade.upgrade_flat raw locate units relocate V providers start first Good Small
     (ImageExtended.ready_agreement _ _ _ Fixed)).
   refine (library_safe_by (ImagePolicy.selected_sites files locate relocate) (fun _ _ _ x => x) _ Offers _).
-  - apply (DirectGrants.sites files V first locate relocate start (registered_frame (at_file V start)) first Law (or_introl eq_refl)).
+  - apply (DirectGrants.routed_sites files V first locate relocate start (registered_frame (at_file V start)) first Law (or_introl eq_refl)).
     exact (proj1 (proj1 (initial_call _ _ _ Fixed))).
   - refine (DirectNarrow.resources raw units V providers locate relocate start first Good Fixed _ Small Space (fun i => proj1 (on_helpers T H first (Ownership.number count i)) Maps) Runtime _).
     intros i D c [(log & rest & p & _ & _ & Why) _].
-    apply (DirectGrants.sites files V first locate relocate i D c Law
+    apply (DirectGrants.routed_sites files V first locate relocate i D c Law
       (proj1 (DirectGrants.frames files locate units V L start first _ _ _ _ _ _ Why))).
     exact (proj1 (DirectNarrow.explained raw units V providers locate relocate start first Good Fixed _ _ _ _ _ _ Why)).
 Qed.
@@ -215,6 +215,6 @@ Corollary finite : DirectNarrow.checked raw V providers = true ->
   PacketRoot.stack_space (at_file V start) first ->
   stack_contract T H first ->
   (forall i D c, below i D c -> honest (active_world V i D) (rt (files i))) ->
-  DirectGrants.grants files V first -> ImageExtended.safe_extended files locate units relocate V L start first.
+  DirectGrants.routed_grants files V first locate relocate -> ImageExtended.safe_extended files locate units relocate V L start first.
 Proof. exact (library_finite _ _ owned selected (empty _)). Qed.
 End Builder.
