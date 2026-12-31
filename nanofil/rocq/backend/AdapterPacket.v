@@ -37,7 +37,7 @@ Local Abbreviation result := (AdapterExit.checked OutsideStep w ge).
 Local Abbreviation local_result := (AdapterExit.local OutsideStep w ge).
 Definition reply l site xs F W inner k v := exists o t K ro arrays,
   SelectFramed.restored inner k v /\ callers_linked W (outer F) (call_machine inner) v /\
-  Z.land (get_reg S8 RAX v) 1 = 0 /\ (exists body, buffer_payload W K t ro inner v (site_result site) body o) /\
+  Z.land (get_reg S8 RAX v) 1 = 0 /\ (exists body, library_payload W K t ro inner v (site_result site) body o) /\
   retained W (outer F) t v K ro arrays /\ lock_state W (bytes v) (tls (outer F)) = released /\
   (forall x, loan F x -> mapped v x = mapped (outer F) x) /\ word_at v (tls (outer F)) = limit (outer F) /\
   returned_slots W F inner v K t /\ holds (registered_frame W) W inner t v K ro arrays /\

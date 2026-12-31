@@ -56,7 +56,7 @@ Proof.
     (result_half true (clear_half r true) (staged r v))).
   { split; unfold t; rewrite restored_word; unfold result_half,staged; destruct (double_result r), (clear_half r _); try reflexivity;
       try (now rewrite released_reg by easy); unfold released; destruct (drop >? 0); reflexivity. }
-  unfold buffer_result,buffer_payload. fold r. fold s.
+  unfold buffer_result,buffer_payload,buffer_cell. fold r. fold s.
   assert (Flag : get_reg S64 RAX t = 0).
   { replace (get_reg S64 RAX t) with (get_reg S64 RAX (released drop g v)) by
       (unfold t,restored,staged; destruct (double_result r); reflexivity). rewrite released_reg by easy.

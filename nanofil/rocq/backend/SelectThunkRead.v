@@ -10,7 +10,7 @@ From Backend Require Import Asm Plan Layout EmitThunk Regs Amd64Word Amd64Memory
   Located Gimso SelectRep SelectFile SelectFragment SelectMoves SelectReturn SelectCall
   SelectPanic SelectInline SelectSpanGuard SelectJump SelectPacket SelectGenericRead
   Amd64Labels Amd64LoopGuard SelectRoutes EmitObject.
-From Backend Require SelectResult.
+From Backend Require SelectResult SelectIndirectLink.
 From Backend Require Import SelectRouting SelectInv.
 Import ListNotations.
 Local Open Scope string_scope.
@@ -22,13 +22,13 @@ Context {result : FileCall.exit_contract} {rt code} (a : addresses rt code)
   (c : function_call) (ge : genv) (lo : layout) (l : lconfig).
 Let s := call_machine c.
 
-(** The adapter always reports one data word for a scalar or pointer.
-    The conditional jump therefore skips the entire failure path. *)
+(** The unsigned comparison accepts any count large enough for one
+    word. The caller never reads the rest of a longer reply. *)
 Lemma checked_size pc v out retok dst :
-  Z.land (get_reg S8 RAX v) 1 = 0 -> get_reg S64 RDX v = 8 -> label_pc code retok = Some dst ->
+  Z.land (get_reg S8 RAX v) 1 = 0 -> 8 <= get_reg S64 RDX v < 2^64 -> label_pc code retok = Some dst ->
   fragment result a c ge lo
     (fun t next u => t = Some (Named retok) /\ next = l /\
-      exists h g, u = set_flags g (binary_flags BCmp S64 8 8) (tested h v))
+      exists h g, u = set_flags g (binary_flags BCmp S64 (get_reg S64 RDX v) 8) (tested h v))
     [ins "test" "b" [imm 1;reg "al"];ins0 "jnz" [sym out];
      ins "cmp" "q" [imm 8;reg "rdx"];ins0 "jae" [sym retok]] pc l v.
 Proof.
@@ -37,7 +37,11 @@ Proof.
     [exact Label| |reflexivity|reflexivity|reflexivity|].
   - exists (Basic (Ordinary (IBinary BCmp S64 (SImm 8) RDX))). split; [reflexivity|].
     intros p n r E. rewrite file_attempted_basic in E. discriminate.
-  - intro g. change (get_reg S64 RDX (tested h v)) with (get_reg S64 RDX v). rewrite Size.
+  - intro g. change (get_reg S64 RDX (tested h v)) with (get_reg S64 RDX v).
+    assert (Jump : condition_holds CondAE (flags (set_flags g
+      (binary_flags BCmp S64 (get_reg S64 RDX v) 8) (tested h v))) = true).
+    { change (negb (get_reg S64 RDX v <? 8) = true). now apply Bool.negb_true_iff,Z.ltb_ge,Size. }
+    cbv zeta. rewrite Jump.
     split; [reflexivity|]. split; [reflexivity|]. now exists h,g.
 Qed.
 
@@ -90,11 +94,11 @@ Lemma checked_words pc v out retok dst (pair : bool) x low :
   unique_labels code = true -> placed_at code pc (prefix ++ tail) ->
   (forall j, pc <= j < pc + List.length (prefix ++ tail) -> cut j = false) ->
   inline_space c -> backed c v -> get_reg S64 RBX v = tls s -> label_pc code out = Some dst ->
-  Z.land (get_reg S8 RAX v) 1 = 0%Z -> get_reg S64 RDX v = 8%Z ->
+  Z.land (get_reg S8 RAX v) 1 = 0%Z -> (8 <= get_reg S64 RDX v < 2^64)%Z ->
   read_at S64 (bytes v) (tls s + offset false 0)%Z = x ->
   read_at S64 (bytes v) (tls s + offset true 0)%Z = low ->
   (forall h g k, run (cut dst) l dst (cleared k (words pair x low
-    (set_flags g (binary_flags BCmp S64 8 8) (tested h v))))) -> run (cut pc) l pc v.
+    (set_flags g (binary_flags BCmp S64 (get_reg S64 RDX v) 8) (tested h v))))) -> run (cut pc) l pc v.
 Proof.
   intros prefix tail Unique Here Inside Space Back Base Exit Clear Size Data Shadow Done.
   destruct (placed_split _ _ _ _ Here) as [First Rest].
@@ -111,7 +115,7 @@ Proof.
   refine (placed_local route c ge lo cut rep _ _ l _ _ _ _ _
     _ (rt_refl _ _ _) Check eq_refl _ (checked_size a c ge lo l pc v out retok _ Clear Size Label)).
   - intros t q u j _ (-> & -> & h & g & ->) Eq. cbn in Eq. rewrite Label in Eq. injection Eq as <-.
-    set (z := set_flags g (binary_flags BCmp S64 8 8) (tested h v)).
+    set (z := set_flags g (binary_flags BCmp S64 (get_reg S64 RDX v) 8) (tested h v)).
     change (run (cut (pc + List.length prefix)) l (pc + List.length prefix) z).
     replace (cut (pc + List.length prefix)) with (match tail with [] => cut (pc + List.length prefix) | _ => false end)
       by (destruct tail; [reflexivity|symmetry; apply Inside; cbn [List.length]; lia]).
@@ -135,7 +139,7 @@ Theorem thunk_result pc v out retok exc dst caller d res srcs x low :
   channel_offsets (ar_copies res) = Some srcs -> unique_labels code = true ->
   placed_at code pc lines -> (forall j, pc <= j < pc + List.length lines -> cut j = false) ->
   inline_space c -> backed c v -> get_reg S64 RBX v = tls s -> label_pc code out = Some dst ->
-  Z.land (get_reg S8 RAX v) 1 = 0%Z -> get_reg S64 RDX v = 8%Z ->
+  Z.land (get_reg S8 RAX v) 1 = 0%Z -> SelectIndirectLink.result_space (SelectResult.result_binding caller d) v ->
   read_at S64 (bytes v) (tls s + offset false 0)%Z = x ->
   read_at S64 (bytes v) (tls s + offset true 0)%Z = low ->
   (forall t, bytes t = bytes v -> mapped t = mapped v -> get_reg S64 RBP t = get_reg S64 RBP v ->

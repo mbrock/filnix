@@ -105,7 +105,8 @@ Proof.
       Heap & Lock & Back & Limit & Slots & Held).
     destruct (Words (site_result site) Ret) as [Zero Payload].
     exists o,t,K,ro,arrays. split; [exact Rest|]. split; [exact Parents|]. split; [now apply SelectCall.clear_bit|].
-    split; [now exists o|]. repeat (split; [assumption|]). intros Has _.
+    split; [exact (SelectLibrarySpan.compiled_reply Payload)|].
+    repeat (split; [assumption|]). intros Has _.
     apply (FastRoom.pending c w _ _ Paid); [apply (proj1 (Laws i))|apply (proj2 (Laws i))]; eexists; split; eassumption.
 Qed.
 Lemma library_call library provide marks

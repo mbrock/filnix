@@ -13,6 +13,15 @@ Local Open Scope string_scope.
 Local Open Scope list_scope.
 Local Open Scope Z_scope.
 
+(** A compiled callee returns exactly one cell. The same [[thunk]]
+    also accepts a library reply with more space after that cell. *)
+Lemma compiled_reply {w K m ro c v r o} :
+  SelectIndirectLink.buffer_payload w K m ro c v r o o ->
+  exists body, SelectIndirectLink.library_payload w K m ro c v r body o.
+Proof.
+  intros [Size Cell]. exists o. split; [now apply SelectIndirectLink.exact_space|exact Cell].
+Qed.
+
 (** The compiler puts the generic label after the fast call's jump.
     No allocation separates that label from the first copy when all
     the arguments fit in the thread buffer. *)
@@ -158,7 +167,7 @@ Theorem receive {OutsideStep : OpenIR.effect} {result : FileCall.exit_contract} 
   inline_space c -> backed c v -> get_reg S64 RBX v = tls (call_machine c) ->
   tls (call_machine inner) = tls (call_machine c) -> fn_ret (call_function inner) = SelectResult.result_type rc d ->
   Z.land (get_reg S8 RAX v) 1 = 0%Z ->
-  (exists body, buffer_payload w K m ro inner v (SelectResult.result_binding rc d) body o) ->
+  (exists body, library_payload w K m ro inner v (SelectResult.result_binding rc d) body o) ->
   (forall t, bytes t = bytes v -> mapped t = mapped v -> get_reg S64 RBP t = get_reg S64 RBP v ->
     (forall r, In r [R13;R14;R15;RBX;R12] -> get_reg S64 r t = get_reg S64 r v) ->
     caller_registers m t K ro (SelectResult.result_type rc d) k o ->

@@ -211,7 +211,7 @@ Proof.
     assert (RBX : get_reg S64 RBX v' = tls base) by (exact (eq_trans (Regs HRbx ltac:(simpl; auto)) BX)).
     refine (SelectLibrarySpan.receive (OutsideStep:=OutsideStep) (result:=result) (rebind w D) md os a mode c ge rel l after v' exit p rc dest adapter srcs
       inner K' m' ro' o k Result Copies Unique Exit Return (initial_cc _ _ _ Ready) Back' RBX ThreadMid Kind
-      (SelectCall.clear_bit _ ClearBit) ltac:(exists o; exact Payload) _).
+      (SelectCall.clear_bit _ ClearBit) (SelectLibrarySpan.compiled_reply Payload) _).
     intros y BY MY BPY RegY Words Root.
     assert (Control : frame_ready l) by (split; [reflexivity|]; split; [exact Names|]; split; [exact Neg|intros; discriminate]).
     assert (Site : external_site ge (config_of lo l) call) by (split; [reflexivity|]; split; [reflexivity|]; split; [exact Find|now split]).

@@ -90,7 +90,7 @@ Proof.
     - change (listed shared o (word_at t o)). now rewrite (proj1 (counts_kept _ _ _ _ Meta C)).
     - split; [exact E|]. rewrite High by lia. exact G. }
   split; [reflexivity|]. split.
-  { exists (Ret (WInt z)). split; [exact PacketSize|]. exists z,0,CNone. split.
+  { exists (Ret (WInt z)). split; [apply exact_space; exact PacketSize|]. exists z,0,CNone. split.
     - destruct Cell as [Data Aux]. split; [etransitivity; [|exact Data]|etransitivity; [|exact Aux]];
         apply read_at_agree; intros j J; apply Bytes; left; change (call_machine c) with s; rewrite TLS;
         change (0 <= j < 8) in J; cbv [SelectInline.offset thread_cc_inline_buffer thread_cc_inline_aux_buffer]; lia.

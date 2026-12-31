@@ -134,7 +134,7 @@ Definition generic_ask origin site b xs m p u F thread D :=
     returns with the exception bit set. *)
 Definition library_delivery F W c k v site o t := exists K ro arrays,
   k = continuation F /\ SelectFramed.restored c k v /\ SelectInv.callers_linked W (outer F) (call_machine c) v /\
-  Z.land (get_reg S8 RAX v) 1 = 0 /\ (exists body, buffer_payload W K t ro c v (site_result site) body o) /\
+  Z.land (get_reg S8 RAX v) 1 = 0 /\ (exists body, library_payload W K t ro c v (site_result site) body o) /\
   retained W (outer F) t v K ro arrays /\ lock_state W (bytes v) (tls (outer F)) = released /\
   (forall x, loan F x -> mapped v x = mapped (outer F) x) /\ word_at v (tls (outer F)) = limit (outer F) /\
   returned_slots W F c v K t /\ SelectRetained.holds (registered_frame W) W c t v K ro arrays /\

@@ -128,6 +128,6 @@ Proof.
   - unfold backed. rewrite ZMap. exact Map.
   - unfold z,restored,pop. rewrite get_set_reg_other,get_set_reg_same by easy. rewrite wrap_small by apply get_reg_range. exact (eq_trans Thread TLS).
   - apply clear_bit. unfold z,restored,staged. rewrite NoLane. change (get_reg S64 RAX (released drop g v) = 0). now rewrite released_reg by easy.
-  - reflexivity.
+  - apply SelectIndirectLink.exact_space. reflexivity.
 Qed.
 End Back.

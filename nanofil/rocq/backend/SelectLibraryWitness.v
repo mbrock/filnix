@@ -294,7 +294,7 @@ Proof.
       split; [right; change (152 <= 131264); lia|]. split; [exact (proj1 (proj2 (proj2 listed_child)))|].
       split; [left; change (131280 <= 131400); lia|]. intro Bad. exfalso. apply Bad. reflexivity.
     + split; [reflexivity|]. split.
-      * exists RetVoid. split; [reflexivity|]. exists 0,0,CNone. split; [now split|].
+      * exists RetVoid. split; [exact I|]. exists 0,0,CNone. split; [now split|].
         split; [left; left; split; [constructor|now left]|repeat split].
       * split; [apply retained_rebind; exact retained_heap|]. split; [reflexivity|]. split; [intros; reflexivity|]. split; [reflexivity|].
         split; [split; [exact returned_map|intros b _ i r _ Keep At; split; [exact Keep|now exists r]]|].

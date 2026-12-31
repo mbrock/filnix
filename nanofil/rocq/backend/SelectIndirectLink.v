@@ -35,8 +35,8 @@ Definition entered_generic F w c args :=
     for a void return. The caller reads them in its own result class.
     The adapter copies a single through EDX, so the high half of
     the word is zero. It copies a double through RDX. *)
-Definition buffer_payload w K m ro c v r body o :=
-  get_reg S64 RDX v = 8 /\ exists x lw cap,
+Definition buffer_cell w K m ro c v r body o :=
+  exists x lw cap,
   SelectGenericSend.cell_at (call_machine c) v 0 x lw /\ home_lower w K m ro v lw cap /\
   (match fn_ret (call_function c),body with
    | RVoid,RetVoid => x = 0 /\ lw = 0 /\ cap = CNone
@@ -45,6 +45,22 @@ Definition buffer_payload w K m ro c v r body o :=
    | RClass Single,Ret (WInt z) | RClass Double,Ret (WInt z) => x = z /\ lw = 0 /\ cap = CNone
    | _,_ => False end) /\
   match r with CVoid => o = RetVoid | CResult _ k => o = Ret (SelectAdapterStep.receive k x cap) | _ => False end.
+
+(** Compiled adapters report exactly one word, even for a void return. *)
+Definition buffer_payload w K m ro c v r body o :=
+  get_reg S64 RDX v = 8 /\ buffer_cell w K m ro c v r body o.
+
+(** A library can return more bytes than the caller reads. The thunk
+    skips the unsigned size check when the caller expects no value. *)
+Definition result_space r v := match r with
+  | CVoid => True
+  | _ => 8 <= get_reg S64 RDX v < 2^64 end.
+
+Definition library_payload w K m ro c v r body o :=
+  result_space r v /\ buffer_cell w K m ro c v r body o.
+
+Lemma exact_space r v : get_reg S64 RDX v = 8 -> result_space r v.
+Proof. intros Size. destruct r; cbn [result_space]; try exact I; rewrite Size; now split. Qed.
 
 (** Our adapter clears the whole register. A library need only clear
     the exception bit that the thunk tests before reading the result. *)
