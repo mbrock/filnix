@@ -4,7 +4,7 @@
     grammar rules do with their difference lists, so no text is ever
     copied to be joined: SQLite's assembly is about 100 MB. *)
 
-From Stdlib Require Import String ZArith List Ascii.
+From Stdlib Require Import String ZArith List Ascii Bool.
 Import ListNotations.
 Local Open Scope string_scope.
 
@@ -66,3 +66,29 @@ Example decimal_neg : decimal (-1080) = "-1080"%string.
 Proof. reflexivity. Qed.
 Example decimal_big : decimal 18446744073709551615 = "18446744073709551615"%string.
 Proof. reflexivity. Qed.
+
+(** The image checker reserves the atom [image_private(Owner,Name)] for
+    a local function. A C identifier cannot contain parentheses, so the
+    frontend never produces this spelling. The checker verifies that we
+    recover both fields before it accepts a key. *)
+Definition private_prefix := "image_private(".
+Fixpoint private_fields (s : string) (owner : Z) := match s with
+  | EmptyString => None
+  | String c rest =>
+      if Ascii.eqb c ","%char then
+        let last := Nat.pred (String.length rest) in
+        if String.eqb (substring last 1 rest) ")"
+        then Some (owner,substring 0 last rest) else None
+      else let d := Z.of_N (N_of_ascii c) - 48 in
+        if (0 <=? d) && (d <? 10) then private_fields rest (10 * owner + d) else None end.
+Definition private_key i n := (private_prefix ++ decimal i ++ "," ++ n ++ ")")%string.
+Definition decode_private s :=
+  if String.prefix private_prefix s then
+    match private_fields (substring (String.length private_prefix) (String.length s) s) 0 with
+    | Some (i,n) => if String.eqb (private_key i n) s then Some (i,n) else None
+    | None => None end
+  else None.
+
+(** The object file records the original spelling in its origins and
+    uses that spelling to order its [[thunk]]s. *)
+Definition original_spelling s := match decode_private s with Some (_,n) => n | None => s end.

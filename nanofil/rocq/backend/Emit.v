@@ -5,7 +5,7 @@
     corpus (emit.sh).
 
     What is not ported yet is a [todo] line (Layout.v). *)
-From Stdlib Require Import String ZArith List Bool Ascii.
+From Stdlib Require Import String ZArith List Bool.
 From Nanofil Require Import Term Syntax Maps.
 From Backend Require Import Text Asm Plan PlanTerm Liveness Layout EmitOps EmitInst EmitObject.
 Import ListNotations.
@@ -652,33 +652,14 @@ Definition check_origin (name : string) (k : check_kind) : list line :=
    Dir (DByte (LInt (ck_align k)) [LInt 0; LInt (if ck_write k then 1 else 0)]); zero 1;
    quad_sym origin; quad_sym origin; quad_int 0].
 
-(** The image checker reserves the atom [image_private(Owner,Name)] for
-    a local function. A C identifier cannot contain parentheses, so the
-    frontend never produces this spelling. The checker verifies that we
-    recover both fields before it accepts a key. *)
-Definition private_prefix := "image_private(".
-Fixpoint private_fields (s : string) (owner : Z) := match s with
-  | EmptyString => None
-  | String c rest =>
-      if Ascii.eqb c ","%char then
-        let last := Nat.pred (String.length rest) in
-        if String.eqb (substring last 1 rest) ")"
-        then Some (owner,substring 0 last rest) else None
-      else let d := Z.of_N (N_of_ascii c) - 48 in
-        if (0 <=? d) && (d <? 10) then private_fields rest (10 * owner + d) else None end.
-Definition private_key i n := (private_prefix ++ decimal i ++ "," ++ n ++ ")")%string.
-Definition decode_private s :=
-  if String.prefix private_prefix s then
-    match private_fields (substring (String.length private_prefix) (String.length s) s) 0 with
-    | Some (i,n) => if String.eqb (private_key i n) s then Some (i,n) else None
-    | None => None end
-  else None.
+Definition private_key := Text.private_key.
+Definition decode_private := Text.decode_private.
 
 (** Labels need the owner, but the [[origin]] contains the original
     name as bytes that the runtime can read. *)
 Definition origins (cx : ctx) (p : plan) (kinds : list check_kind) : list line :=
   let name := cx_name cx in
-  let display := match decode_private name with Some (_,s) => s | None => name end in
+  let display := original_spelling name in
   let name_label := (".L" ++ name ++ "..name")%string in
   let nroots := Zlength (fr_roots (pl_frame p)) in
   [Dir (DSection SRodata); label name_label; Dir (DAsciz (LSym display));

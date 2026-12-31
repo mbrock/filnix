@@ -21,6 +21,7 @@
 From Stdlib Require Import String ZArith List Bool.
 From Nanofil Require Import Term Syntax Validate Maps Cfg Transport.
 From Backend Require Import Order Plan Fuse Liveness FrameSlots.
+From Backend Require Text.
 Import ListNotations.
 Local Open Scope Z_scope.
 Local Open Scope list_scope.
@@ -638,10 +639,12 @@ Definition sigref_term (s : sigref) : term :=
   | SigNever r a => TApp "never" [TApp "-" [TInt r; TInt a]]
   end.
 
-(** As `t(F, Sig, Ret, Ks)`, the term `lower_thunks/2` sorts thunk
-    calls by. *)
+(** Relabelling a private function must leave its [[thunk]] at the
+    same address. We sort by the original name as [lower_thunks/2]
+    does, but keep the qualified name on the call itself. *)
 Definition thunk_call_term (c : thunk_call) : term :=
-  TApp "t" [tc_name c; sigref_term (tc_sig c); eret (tc_ret c); TList (map eclass (tc_classes c))].
+  let key := match tc_name c with TAtom s => TAtom (Text.original_spelling s) | n => n end in
+  TApp "t" [key; sigref_term (tc_sig c); eret (tc_ret c); TList (map eclass (tc_classes c))].
 
 (** The thunk call of a direct call of f returning r on arguments of
     the classes ks, if its target is a thunk and it has a signature. *)

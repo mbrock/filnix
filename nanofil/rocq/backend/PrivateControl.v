@@ -21,6 +21,17 @@ Definition send := ir_fn{ "export" "send"() -> (RClass P) {
 } }.
 Definition echo := ir_fn{ "export" "echo"(P %"p") -> (RClass P) { @"start": => ret %"p" } }.
 Definition forged := ir_fn{ "export" "image_private(0,writer)"() -> RVoid { @"start": => ret void } }.
+Definition write := ir_fn{ "local" "writer"(P %"p") -> RVoid {
+  @"start": %"args" : P = VaArgs #8 => ret void
+} }.
+Definition flush := ir_fn{ "local" "flush"(P %"p") -> RVoid {
+  @"start": %"args" : P = VaArgs #8 => ret void
+} }.
+Definition log := ir_fn{ "export" "log"(P %"p") -> RVoid {
+  @"start": call void $"writer"(P %"p", P %"p");
+    call void $"flush"(P %"p", P %"p");
+    call void $"keep"(P %"p") => ret void
+} }.
 End Source.
 Import Source.
 Definition left := [IFunc first; IFunc send].
@@ -43,6 +54,13 @@ Definition replay r md := match force_pieces (Regs.module_code_allocated md) wit
 Example original_bytes : prepare [left;right] = Some [a;b] /\
   replay a left = true /\ replay b right = true.
 Proof. vm_compute. repeat split. Qed.
+
+(** The external [[thunk]] for keep lies between flush and writer.
+    Giving both local names the same prefix must not move writer past keep. *)
+Example thunk_order :
+  let md := [IFunc write; IFunc flush; IFunc log] in
+  replay (plan 0 md) md = true.
+Proof. vm_compute. reflexivity. Qed.
 
 (** The second file has no global binding for the first writer. It
     can still receive that writer's [[capability]] in a pointer argument. *)
