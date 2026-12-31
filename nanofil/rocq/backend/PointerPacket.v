@@ -1,0 +1,104 @@
+(** A fixed adapter receives a packet even when its caller also
+    entered through an adapter. We transfer the caller's stack and
+    root guarantees to the new activation. *)
+From Stdlib Require Import List String ZArith Lia.
+From Nanofil Require Import Term Syntax Semantics Steps ExternalMachine.
+From Backend Require Import Asm Layout Amd64Machine Amd64Flow Amd64ProcedureLoop Amd64File Gimso
+  SelectTerms SelectRep SelectRuntime SelectImport SelectCrossEdge FunctionImage ImageViews ImageExtended FileCuts.
+From Backend Require DirectManifest NextChoice BufferedOrigin BufferedEvent NativeEntry LinkedRows SelectReturn
+  DirectEntry DirectGrants Ownership StackWindow EntryCarry JointFamilies FixedActivation JointInvariant
+  PointerTarget PointerReady FastEvent FixedSender Indirect PacketRoot.
+Local Open Scope Z_scope.
+Section Image.
+Context {extra : list Values.ptr}.
+Context {count:nat}.
+Local Abbreviation id := (Fin.t count).
+Variable raw : id -> file.
+Variable locate : Z -> option (id * nat).
+Variable units : id -> nat.
+Variable relocate : id -> string -> option Z.
+Variable V : @views count.
+Variable providers : list (name * id).
+Variable start : id.
+Variable first : function_call.
+Let owner := DirectManifest.owner providers.
+Let files := NextChoice.image raw owner V.
+Let L := NextChoice.links files owner.
+Let entry := JointInvariant.entry (extra:=extra) raw locate units relocate V providers start first.
+Let called := NativeEntry.called_at_roots (extra:=extra) files locate units relocate V L start first.
+From Backend Require Import SelectRetained SelectContext Amd64Procedure.
+From Backend Require DirectInventory ViewTransport ColdOrigin BufferCells BufferEntry FromMiss GenericMiss
+  PointerChild PointerMiss MissPacket MissHeap PacketTransfer SelectCrossProtect Room.
+Hypothesis PlainBinding : JointFamilies.binding_ok (extra:=extra) raw locate units relocate V providers start first.
+Hypothesis Good : forall i, built (files i).
+Hypothesis Laws : forall i, view_laws files V i.
+Hypothesis Check : forallb (fun i => DirectEntry.check V first i (program (files i))) (Ownership.enumerate count) = true.
+Hypothesis Runtime : Indirect.child_runtime raw V providers.
+Lemma packet i j D d c how p u q a s cfg F ys words fr :
+  let w := active_world V i D in let dst := active_world V j d in let A := files i in let B := files j in
+  let child := BufferedOrigin.with_arguments a ys in let bound := BufferedOrigin.packet ys (call_arguments a) in
+  entry i D c how -> GenericMiss.generic_entry_roots files locate relocate V L extra i p u j q D c how d a s cfg F ->
+  variadic_func (call_function a) = false ->
+  indirect_call_conv (call_function a) (site_result s) (site_args s) (call_arguments a) = Some (Converted ys words) ->
+  packet_frame (call_function a) (ys,call_arguments a) = Some fr ->
+  child_account files V L first extra j child bound -> called j d child bound ->
+  FixedActivation.target dst B child -> Room.fits (program B) (call_function a) (site_args s) = true -> entry j d child bound.
+Proof.
+  intros w dst A B child bound Entry Ask Fixed Conv Bind Account Called Target Fits.
+  pose proof Ask as Event.
+  pose proof (PointerChild.sender raw locate units relocate V providers start first PlainBinding _ _ _ _ Entry) as Ready.
+  destruct Entry as (_ & _ & _ & Honest & _ & [Limit Keep] & Frame & Space & _).
+  destruct Ask as (_ & _ & Route & _ & [Unique Outside] & xs & f & symbol & sig & thread & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ &
+    _ & Found & _ & Test & Label & Pc & Raw & Cont & Context & [(Valid & _ & Base & Loan & Less & Links & Rows & Map) Args] & Enter & Reg & _).
+  assert (Ne : i <> j).
+  { unfold foreign in Route. destruct (destination _ _ _ _ _ _) as [[k r]|]; [|discriminate]. destruct (Fin.eq_dec i k); [discriminate|]. congruence. }
+  pose proof (find_fn_in _ _ _ Found) as Member.
+  rewrite (proj1 (environment_base _ _ _ (proj2 (proj2 (proj2 (Good j)))))) in Member.
+  assert (Fn : call_function a = f) by now rewrite Raw.
+  assert (Lab : call_label a = symbol) by now rewrite Raw.
+  rewrite <- Fn in Member,Test,Label. rewrite <- Lab in Label,Pc.
+  pose proof (FromMiss.enough _ _ _ _ _ _ Conv) as Enough.
+  destruct (BufferCells.bind F w a s Test Enough Enter) as (ys' & words' & _ & _ & Conv' & _ & _ & Pointers & Canon).
+  rewrite Conv in Conv'. injection Conv' as <- <-.
+  pose proof (proj1 (Bool.andb_true_iff _ _) (proj1 (forallb_forall _ _) Check j (Ownership.full _ j))) as [Inventory _].
+  let t := constr:(active_world V j D) in change (DirectInventory.check t (program B) (call_machine first) = true) in Inventory.
+  assert (Static : static_link (active_world V j D) (program B) (call_machine c) (limit (call_machine c))).
+  { apply (DirectInventory.static _ _ first c Inventory).
+    - split; [exact Limit|]. intros x H. exact (Keep x (ViewTransport.meta V D j i x H)).
+    - intros z info Listed. apply (proj1 (proj2 (entry_origins _ _ _ (FixedSender.preservation _ _ _ _ Ready)))). exact (ViewTransport.origin V D j i _ _ Listed). }
+  apply child_facts in Account as [Account Roots].
+  destruct (proj1 Account) as [Local Global].
+  destruct Context as (_ & _ & _ & _ & Slots). rewrite Base in Slots.
+  pose proof (MissPacket.cross_packet V D i j (program A) (program B) c how F a thread d (rt A) s ys words fr
+    Valid Ready Honest Static (DirectInventory.own _ _ first Inventory)
+    (requirements files V j D child (Laws j) Member Local) Member Fixed Label Test Enough Conv Bind Pointers Canon Base Loan Less Enter Links Rows (conj Map Slots) Args Reg) as Packet.
+  pose proof Enter as (Ret & Low & Align & _ & Lim & TLS & _ & State & _). rewrite Base in Lim,TLS.
+  assert (Law : BufferedOrigin.laws dst (program B) child).
+  { pose proof (FixedSender.cases _ _ _ _ Ready) as Either. constructor.
+    - exact (DirectInventory.fast dst _ first Inventory).
+    - exact (DirectInventory.imports dst _ first Inventory).
+    - destruct Packet as (_ & _ & _ & _ & _ & _ & _ & _ & _ & z & K & ro & he & _ & _ & _ & _ & _ & _ & Cache & _).
+      intros n Val. destruct (DirectInventory.values dst _ first Inventory child K ro Cache (EntryCarry.pending files V j d child Global) n Val) as [(g & flag & G & obj & O)|Fn0]; [left; exists g,flag,obj;auto|now right].
+    - change (tls (call_machine child) = tls (call_machine c)) in TLS. rewrite TLS. destruct Either as [[R _]|[[R _] _]]; [|exact (BufferedOrigin.scalar _ _ _ R)].
+      apply ColdOrigin.source_entry in R as [R|R]; [exact (payload_stable _ _ _ R)|exact (PacketRoot.Generic.payload_stable _ _ _ R)].
+    - change (tls (call_machine child) = tls (call_machine c)) in TLS. rewrite TLS. destruct Either as [[R _]|[[R _] _]]; [|exact (BufferedOrigin.pointer _ _ _ R)].
+      apply ColdOrigin.source_entry in R as [R|R]; [exact (pointer_stable _ _ _ R)|exact (PacketRoot.Generic.pointer_stable _ _ _ R)]. }
+  pose proof (Room.missed files locate relocate V L i p u j q D c how d a s cfg F ys Event Packet Fits) as Room.
+  split; [exact Called|]. split; [exact Account|]. split; [exact (PointerMiss.activation files V j d a ys s Target Law Room Packet)|].
+  split; [exact (Runtime i j q D d a F thread Honest Pc (or_intror Reg))|]. split.
+  - change (line_at (addr B) (SelectReturn.caller_pc (call_machine a)) = None). rewrite Ret,Cont. exact (Outside j Ne).
+  - split.
+    + split; [exact (eq_trans Lim Limit)|]. intros x H. pose proof (metadata_intact _ _ _ _ _ _ _ State x (ViewTransport.meta V D j i x H)) as Meta.
+      rewrite Base in Meta. specialize (Keep x (ViewTransport.meta V D j i x H)). unfold child. cbn [BufferedOrigin.with_arguments call_machine]. destruct Keep,Meta. split;congruence.
+    + split; [exact (DirectGrants.down _ _ _ Frame Lim TLS Low Less Align)|].
+      assert (Buf : BufferedOrigin.buffered child = true).
+      { unfold child,BufferedOrigin.buffered,BufferEntry.buffer. cbn [BufferedOrigin.with_arguments call_function call_label]. now rewrite Label,String.eqb_refl,Bool.orb_true_r. }
+      unfold BufferedOrigin.lender at 1 3. rewrite Buf. split.
+      * intros v m Hist K ro arr Heap x Range. apply (Space v m Hist K ro arr Heap x).
+        unfold PacketRoot.stack_end in *. rewrite StackWindow.machine_of_lender.
+        destruct (PacketRoot.adapter (BufferedOrigin.lender c)), (PacketRoot.adapter (PacketTransfer.physical child));
+          change (limit (call_machine a) - stack_slack <= x < stack (call_machine a) + 8 + 8 * 0) in Range; lia.
+      * split; [|split; [|exact Roots]; unfold child,PacketRoot.adapter; cbn [BufferedOrigin.with_arguments call_function]; rewrite Fixed;discriminate].
+        intros v Full x Range. change (stack (call_machine a)+8 <= x < stack (call_machine a)+8+8*0) in Range. lia.
+Qed.
+End Image.

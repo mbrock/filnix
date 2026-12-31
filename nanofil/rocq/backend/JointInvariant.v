@@ -9,7 +9,7 @@ From Backend Require Import Asm Layout Amd64Machine Amd64Flow Amd64Procedure Amd
 From Backend Require BufferedOrigin DirectManifest NextChoice Push Spine FixedActivation SharedExit SelectReturn ImagePolicy
   DirectInventory NativeEntry PacketRoot DirectGrants StackWindow ImageHistory BufferEntry Joint LinkedIR.
 From Backend Require Import Amd64Word SelectRep SelectImport.
-From Backend Require SelectIndirectLink.
+From Backend Require SelectIndirectLink GenericMiss HitCursor.
 From Backend Require PushPlan JointPolicy DirectArms GetterCut.
 Import ListNotations.
 Local Open Scope string_scope.
@@ -69,11 +69,17 @@ Definition form i D j q x u := let w := active_world V i D in
   (x = SelectIndirectLink.generic_line /\ exists n b, table (files i) n = Some b /\
     function_lower w n = Some (get_reg S64 RSI u) /\ fast_object w n = None /\
     symbol_name b = impl_symbol 0 (name_text n) /\ label_pc (code (files j)) (symbol_name b) = Some q).
-Definition window i p l := exists os x off, let A := files i in let md := program A in
+(** The caller records the instruction it reached and the space for
+    its return address. On a tag match it also records the checked
+    signature. On a miss the adapter must differ from a named call. *)
+Definition window i j q p l u := exists os x off, let A := files i in let md := program A in
   Amd64Compiled.force_pieces (Regs.module_code_allocated md) = Some os /\ In x (items md) /\ ptr i os x = true /\
   p = (SelectDriver.start os x + off)%nat /\ nth_error (emitted x) off = Some l /\
-  nth_error (code A) p = Some l /\ (l = fast_line \/ l = SelectIndirectLink.generic_line).
-Definition physical i D j q how c p x u := (form i D j q x u \/ window i p x) /\
+  nth_error (code A) p = Some l /\ pushable files i p u /\ unique_line files locate i (S p) /\
+  ((l = fast_line /\ (limit u <= stack u)%Z /\ HitCursor.tag_checked files locate V L i u /\
+      (forall out, nth_error (code A) (S p) <> Some (ins0 "jmp" [sym out]))) \/
+   (l = SelectIndirectLink.generic_line /\ GenericMiss.no_named_generic_row files V i u j q)).
+Definition physical i D j q how c p x u := (form i D j q x u \/ window i j q p x u) /\
   (forall n, helper_form x = ins0 "call" [plt (getter_symbol (name_text n))] ->
     GetterCut.physical raw locate relocate V providers i D j q how c p x u) /\
   (x = fast_line \/ x = SelectIndirectLink.generic_line -> unique_line files locate i (S p)).

@@ -36,7 +36,7 @@ Definition words T := forall i j n b f l q, I.lower T n = Some b -> owner n = So
   Amd64Step.accessible S64 (b+8) u = true /\ word_at u (b+8) = address_of (addr (files j)) q.
 (** The service receives the result and arguments of this instruction.
     The loader cannot choose a different signature for a difficult site. *)
-Definition outside T abort i x :=
+Definition outside {extra} T abort i x :=
   match SelectDriver.action x with
   | Instruction _ _ _ op => match SelectDynamicForm.decode op with
     | Some (_,out,_,tag,args,_,_,_,_) => let d := SelectImportLane.binding_of (context x) out in
@@ -44,18 +44,19 @@ Definition outside T abort i x :=
         let w := at_file V i in let sig := OutsideRow.object_tag w n in
         exists g selected generic key, OutsideRow.lookup w n = Some g /\
           OutsideRow.route tag sig = Some selected /\
-          forall D, OutsideRow.row OpenIR.E_safe files locate i (active_world V i D) abort n b g generic key selected sig d args
+          forall D, OutsideRow.row (OpenIR.E_roots extra) files locate i (active_world V i D) abort n b g generic key selected sig d args
     | None => False end
   | _ => False end.
 Definition decoder := string -> machine -> Provider.refusal -> Prop.
 (** A pointer test may restrict the accepted sites further. Every site
     it accepts must pass the image check and have an outside service. *)
-Definition requires marks (abort:decoder) (ptr:id -> list (list (list line)) -> plan_item -> bool) :=
+Definition requires_roots extra marks (abort:decoder) (ptr:id -> list (list (list line)) -> plan_item -> bool) :=
   (exists i os x, ptr i os x = true) -> exists T,
     child_runtime /\ registry T /\ (forall n, function_lower (shared_world V) n = I.lower T n) /\
     words T /\ forall i os x, ptr i os x = true ->
-      Sites.full raw V providers locate marks T i os x = true /\ outside T abort i x.
-Lemma disabled marks abort : requires marks abort Joint.disabled.
+      Sites.full raw V providers locate marks T i os x = true /\ outside (extra:=extra) T abort i x.
+Definition requires := requires_roots nil.
+Lemma disabled {extra} marks abort : requires_roots extra marks abort Joint.disabled.
 Proof. intros (i & os & x & Accepted). discriminate. Qed.
 End Image.
 Lemma build T base source listing points count (ok : ImageBuild.check T base source listing points count = true)

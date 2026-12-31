@@ -40,7 +40,8 @@ Hypothesis Get : JointFamilies.GetVisit (extra:=extra) raw locate units relocate
 Theorem remaining : JointFamilies.Remaining (extra:=extra) raw locate units relocate V providers start first Linked Services (JointFamilies.ptr arms).
 Proof.
   intros log i p u j q v rest D c how Cross Why Here line NamedLine Named.
-  pose proof Gates as (Good & Place & Envs & _ & Laws & _ & Check & (_ & PlainBinding & _) & _ & _ & Runtime & _).
+  pose proof Gates as (Good & Place & Envs & _ & Laws & _ & Check & _ & _ & _ & Runtime & _).
+  pose proof (JointFamilies.bindings arms _ _ _ _ _ _ _ _ _ _ _ Gates) as PlainBinding.
   destruct (JointVisits.visits (extra:=extra) raw locate units relocate V providers start first Linked Services Good Get
     log i p u j q v rest D c how Cross Here line NamedLine Named) as [Room Done].
   pose proof Here as [(_ & _ & Entry & _)|[Bad _]]; [|contradiction].

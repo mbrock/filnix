@@ -11,21 +11,18 @@ From Backend Require JointReceipt JointPacketReceipt.
 From Backend Require JointFamilies JointAdapter JointStart JointRoot JointBuildFacts JointCallProof JointAudit MarkRoute GetterVisit JointStaying.
 From Backend Require JointMoves PacketStep PacketNamed JointRemaining.
 From Backend Require FixedActivation FixedAgreement RawReject BufferedOrigin BufferedEvent.
-From Backend Require Indirect Rows JointVisits.
+From Backend Require Indirect Rows JointVisits PointerHandlers.
 Section PrivateRoots.
 Context {extra : list Values.ptr}.
 Definition all_families := forall count arms raw locate units relocate V providers library provide marks start first Linked Services,
   @JointFamilies.Families extra count arms raw locate units relocate V providers library provide marks start first Linked Services.
-(** The gates still require [JointFamilies.plain]. We must remove that
-    premise before enabling a pointer call that can start a packet child. *)
 Theorem assemble_by {count} (arms : JointFamilies.tests count) raw locate units relocate V providers library provide marks start first Linked Services :
   all_families -> JointFamilies.Gates (extra:=extra) arms raw locate units relocate V providers library provide marks start first ->
   Rows.handles (extra:=extra) (JointFamilies.ptr arms) raw locate units relocate V providers start first Linked Services (JointFamilies.dyn arms) ->
-  JointFamilies.Foreign (extra:=extra) raw locate units relocate V providers start first Linked Services (JointFamilies.ptr arms) ->
   JointFamilies.Select (extra:=extra) raw locate units relocate V providers start first Linked Services (JointFamilies.ptr arms) /\
   JointFamilies.Every (extra:=extra) raw locate units relocate V providers start first Linked Services (JointFamilies.ptr arms).
 Proof.
-  intros Families G Dynamic Foreign.
+  intros Families G Dynamic.
   pose proof G as (Good & _ & _ & Targets & _ & _ & _ & (Calls & _) & _).
   pose proof (Families count arms raw locate units relocate V providers library provide marks start first Linked Services) as Select.
   assert (Pop : JointFamilies.Pop (extra:=extra) raw V providers).
@@ -43,7 +40,8 @@ Proof.
   split; [exact Select|]. intros log i p u j q v rest D c how Move Why Here.
   destruct (JointVisits.classify (extra:=extra) raw locate units relocate V providers start first Linked Services
     log i p u j q v rest D c how Move Here) as (line & Line & [Named|Window]).
-  2: { exact (Foreign log i p u j q v rest D c how line Move Why Here Line Window). }
+  2: { exact (PointerHandlers.handlers (extra:=extra) raw locate units relocate V providers start first library provide marks Linked Services arms
+         G Select log i p u j q v rest D c how line Move Why Here Line Window). }
   destruct (JointRemaining.remaining (extra:=extra) raw locate units relocate V providers library provide marks start first Linked Services
     G Select Direct Packet (GetterVisit.visit (extra:=extra) raw locate units relocate V providers start first)
     log i p u j q v rest D c how Move Why Here line Line Named)
@@ -57,11 +55,12 @@ Qed.
 
 (** A fast entry and a fixed adapter use the same induction once the
     caller supplies the stack mapping and the rows for its entry label. *)
-Lemma run {count} (raw : Fin.t count -> file) locate units relocate V providers library provide marks start first :
+Lemma run {count} (arms : JointFamilies.tests count) (raw : Fin.t count -> file) locate units relocate V providers library provide marks start first :
   let files := NextChoice.image raw (DirectManifest.owner providers) V in
   let L := NextChoice.links files (DirectManifest.owner providers) in let W := at_file V start in
-  all_families -> image_linked files locate units relocate -> direct_services files locate V ->
-  JointFamilies.Gates (extra:=extra) JointFamilies.disabled raw locate units relocate V providers library provide marks start first ->
+  all_families -> forall (Linked : image_linked files locate units relocate) (Services : direct_services files locate V),
+  JointFamilies.Gates (extra:=extra) arms raw locate units relocate V providers library provide marks start first ->
+  Rows.handles (extra:=extra) (JointFamilies.ptr arms) raw locate units relocate V providers start first Linked Services (JointFamilies.dyn arms) ->
   Joint.LocalRoot raw V providers start first -> FixedActivation.admission W (files start) first ->
   honest W (rt (files start)) -> locate (SelectReturn.caller_pc (call_machine first)) = None ->
   returns_outside (addr (files start)) first -> globals files V (call_memory first) ->
@@ -70,12 +69,10 @@ Lemma run {count} (raw : Fin.t count -> file) locate units relocate V providers 
   (forall i, StackWindow.keeps (BufferedOrigin.lender first) (rt (files i))) ->
   safe_extended_roots (extra:=extra) files locate units relocate V L start first.
 Proof.
-  intros files L W Families Linked Services G Reserve Admission Honest Outside Returns Rows Separate Roots Keep.
+  intros files L W Families Linked Services G Dynamic Reserve Admission Honest Outside Returns Rows Separate Roots Keep.
   pose proof G as (Good & _ & _ & Targets & _ & _ & _ & (Calls & _) & _).
-  assert (Foreign : JointFamilies.Foreign (extra:=extra) raw locate units relocate V providers start first Linked Services Joint.disabled).
-  { intros log i p u j q v rest D c how l _ _ _ _ (os & x & off & _ & _ & Hit & _). discriminate. }
-  destruct (assemble_by JointFamilies.disabled raw locate units relocate V providers library provide marks start first Linked Services
-    Families G (Rows.empty (extra:=extra) Joint.disabled raw locate units relocate V providers start first Linked Services) Foreign) as [Select Every].
+  destruct (assemble_by arms raw locate units relocate V providers library provide marks start first Linked Services
+    Families G Dynamic) as [Select Every].
   exact (JointAdapter.adapter (extra:=extra) raw locate units relocate V providers start first Linked Services
     Keep
     Reserve Admission Rows (JointStart.begin (extra:=extra) raw locate units relocate V providers start first Admission Honest Outside Returns Separate Roots Linked Services Select)
@@ -87,13 +84,13 @@ Qed.
 
 (** Neither test accepts an item at the disabled setting. The original
     checker also rules out any history that carries a packet binding. *)
-Lemma disabled_conditions {count} (raw : Fin.t count -> file) locate units relocate V providers library provide marks start first :
-  JointFamilies.conditions (extra:=extra) JointFamilies.disabled raw locate units relocate V providers library provide marks start first <->
+Lemma disabled_conditions {count} (raw : Fin.t count -> file) locate units relocate V providers library provide marks :
+  JointFamilies.conditions (extra:=extra) JointFamilies.disabled raw locate units relocate V providers library provide marks <->
   Joint.JointChecked raw units V providers locate relocate library provide marks = true.
 Proof.
   split; [intros [[Checked _] _]; exact Checked|intro Checked].
   split; [split; [exact Checked|unfold JointFamilies.restrictions; intros; reflexivity]|].
-  split; [exact (RawReject.ordinary (extra:=extra) _ _ _ _ _ _ _ _ _ Checked start first)|].
+  split; [red; intros; reflexivity|].
   split; [unfold MarkRoute.routed; intros; discriminate|].
   split; [discriminate|apply Indirect.disabled].
 Qed.
@@ -105,7 +102,7 @@ Proof.
     Rows Space Maps Loans Roots Reserve Load Runtime Supply.
   destruct (JointBuildFacts.world T base source listing points count Accepted choose H unit_at patches pairs V providers start first
     Resolve Place Library Outside) as (Good & Placed & Linked & Envs & Returns).
-  pose proof (proj2 (disabled_conditions raw locate units relocate V providers library provide marks start first) Checked) as Conditions.
+  pose proof (proj2 (disabled_conditions raw locate units relocate V providers library provide marks) Checked) as Conditions.
   pose proof Conditions as (_ & _ & Routed & _).
   assert (Protect : JointFamilies.Protected JointFamilies.disabled raw locate units relocate V providers library provide marks).
   { exact (MarkRoute.protected raw locate units relocate V providers library provide marks _ Joint.disabled Routed). }
@@ -125,7 +122,8 @@ Proof.
   assert (Keep : forall i, StackWindow.keeps (BufferedOrigin.lender first) (rt (files i))).
   { rewrite Physical. exact (fun i => proj1 (DirectBuild.on_helpers T H first (Ownership.number count i)) Maps). }
   assert (Separate : PacketRoot.stack_space W (BufferedOrigin.lender first)) by now rewrite Physical.
-  exact (run raw locate units relocate V providers library provide marks start first Families Linked Services G
+  exact (run JointFamilies.disabled raw locate units relocate V providers library provide marks start first Families Linked Services G
+    (Rows.empty (extra:=extra) Joint.disabled raw locate units relocate V providers start first Linked Services)
     Reserve Admission Honest Outside Returns Rows Separate Roots Keep).
 Qed.
 End PrivateRoots.

@@ -417,7 +417,10 @@ AMD64 = Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Asm Amd64Xmm Amd64Tota
   JointSend JointSegment RowsAtCut RuntimePath FixedFree NamedRoutes \
   LocalLine FixedGetter JointFixed Fixed Join FixedExternal JointOpen \
   LocalGetterFacts LocalGetterHelper LocalGetterCold LocalGetterCall AdapterLocalGetter \
-  OriginStack OriginFixed OriginTarget DirectChild JointVisits JointRemaining JointAssembly \
+  OriginStack OriginFixed OriginTarget DirectChild JointVisits JointRemaining \
+  PointerPlan PointerBinding PointerPath PointerStop PointerVisit PointerMiss PointerDestination \
+  PointerRefusal PointerTarget PointerReady MissPacket PointerChild PointerPacket PointerLeave \
+  PointerForeign PointerHandlers JointAssembly \
   AdapterRows AdapterStart AdapterEntry AdapterCases RootSilent AdapterSplit AdapterLocal \
   RootResume RootLane RootTuple RootDirectWide RootBothExit RootPairExit RootPlainExit \
   RootEnd RootOuter RootBuffer RootTransport RootSavedWords RootBack RootBind RootCopy \
@@ -498,7 +501,7 @@ AMD64 = Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Asm Amd64Xmm Amd64Tota
   BufferedStoreState BufferedStoreHelper BufferedStoreSlow BufferedStoreMoves \
   BufferedStoreBarrier BufferedStoreEnsure BufferedStoreInterval BufferedAtomicInvoke \
   BufferedAtomicStoreSetup BufferedAtomicStoreFrame BufferedAtomicUpdate BufferedAtomicPayload \
-  BufferedClearSegment BufferedClear BufferedPolling JointLabel \
+  BufferedClearSegment BufferedClear BufferedPolling JointLabel PointerImage \
   MainFiles MainReplay MainCells MainSpace MainRoots MainHeap MainTables MainLaws \
   MainProtected EntryTarget MainAdmission MainRefusal Special \
   MainGrants MainLinks MainHonest MainDelivery MainSupply MainInstance MainControls \

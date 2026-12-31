@@ -22,10 +22,10 @@ Variable V : @views count.
 Variable L : LinkedIR.links.
 
 (** The caller recovers the slots it lent, even if it entered through an adapter. *)
-Lemma leave : forall i p u j q D origin how D' raw site cfg F v o t first,
-  let src := active_world V i D in let dst := active_world V j D' in let E := LinkedIR.E_link L in
+Lemma leave {extra} : forall i p u j q D origin how D' raw site cfg F v o t first,
+  let src := active_world V i D in let dst := active_world V j D' in let E := LinkedIR.E_link_roots extra L in
   let k := address_of (addr (files i)) (S p) in
-  GenericMiss.generic_entry files locate relocate V L i p u j q D origin how D' raw site cfg F ->
+  GenericMiss.generic_entry_roots files locate relocate V L extra i p u j q D origin how D' raw site cfg F ->
   LinkedRows.environments L -> stack_space src (BufferedOrigin.lender origin) -> slots_at (BufferedOrigin.lender origin) v ->
   ExitHistory.trace src E first (call_memory raw) -> Ledger.account dst (call_memory raw) t ->
   BufferReturn.report E dst (env (files j)) raw k v site o t ->
@@ -44,7 +44,7 @@ Proof.
   assert (Lent : loan F = SelectRep.lent (BufferedOrigin.lender origin))
     by (unfold BufferedOrigin.lender,BufferedOrigin.lent in *; destruct (BufferedOrigin.buffered origin); assumption).
   rewrite Child in *.
-  refine (BufferReturn.resume L src (program (files i)) (BufferedOrigin.lender origin) (mkFunctionCall symbol f xs (c_mem cfg) (push_address u k)) F thread D' (env (files i)) (env (files j)) k v site o t first
+  refine (BufferReturn.resume (extra:=extra) L src (program (files i)) (BufferedOrigin.lender origin) (mkFunctionCall symbol f xs (c_mem cfg) (push_address u k)) F thread D' (env (files i)) (env (files j)) k v site o t first
     Envs Link Name Found Label Ready Space Slots (eq_trans Base (eq_sym Same)) Lent Valid Entry _ Reg Trace Account _).
   { now rewrite Same. }
   destruct Report as (ys & words & raw & fr & fuel & ir & K & ro & arr & Conv & Out & Frame & Neg & Run & Stack & Final & Exit & Clean & Free &

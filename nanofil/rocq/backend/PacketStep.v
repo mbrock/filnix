@@ -46,8 +46,8 @@ Proof.
   destruct Cross as (Run & _ & _ & op & suf & args & h & At & Step).
   destruct Entry as (Called & _ & _ & Honest & _ & Anchor & Frame & Space & _).
   apply (proj1 (StackWindow.physical_space w c Plain)) in Space.
-  destruct Gates as (Built & _ & _ & _ & Laws & Scan & Check & (Pass & PlainBinding & _) & _ & Load & Runtime & _).
-  pose proof (PlainBinding _ _ _ _ Called) as Eq. subst how.
+  pose proof (JointFamilies.bindings arms _ _ _ _ _ _ _ _ _ _ _ Gates i D c how Called Plain) as Eq. subst how.
+  destruct Gates as (Built & _ & _ & _ & Laws & Scan & Check & (Pass & _) & _ & Load & Runtime & _).
   pose proof (proj1 (UniqueCheck.away files locate relocate i _ _ _ _ _ _ _ Step)) as Away.
   assert (Machine : v = call_machine child).
   { fold owner files in Step. unfold FunctionImage.step in Step. rewrite Away in Step. unfold enter_local in Step.

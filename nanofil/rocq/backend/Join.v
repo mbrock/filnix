@@ -36,12 +36,12 @@ Theorem selection : gates -> Rows.fixed (extra:=extra) (JointFamilies.ptr arms) 
   Fixed.External (extra:=extra) (arms:=arms) raw locate units relocate V providers library marks start first Linked Services -> adapter -> select.
 Proof.
   intros Gates Dynamic Get Helpers Outside Adapt i D c how p Entry At.
-  pose proof Gates as (Good & _ & _ & _ & _ & _ & _ & (_ & PlainBinding & _) & Grants & _).
+  pose proof Gates as (Good & _ & _ & _ & _ & _ & _ & _ & Grants & _).
   pose proof Entry as (Called & _ & Source & _).
   destruct (BufferedOrigin.fixed_buffer c) eqn:B.
   { exact (proj1 (JointFamilies.fixed_rows (extra:=extra) arms _ _ _ _ _ _ _ _ _ _ _ Gates i D c how Called B) Linked Services p Entry At). }
   destruct Source as [Source _].
-  pose proof (PlainBinding _ _ _ _ Called) as Eq. subst how.
+  pose proof (JointFamilies.bindings arms _ _ _ _ _ _ _ _ _ _ _ Gates i D c how Called B) as Eq. subst how.
   unfold BufferedOrigin.source in Source. rewrite B in Source. destruct (PacketRoot.adapter c) eqn:Kind.
   - exact (Adapt i D c p Entry Kind At).
   - exact (JointFixed.start_fixed (extra:=extra) raw locate units relocate V providers start first Linked Services i D c p

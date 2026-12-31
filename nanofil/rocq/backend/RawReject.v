@@ -44,7 +44,8 @@ Proof.
   destruct (Abi.lower_function _ _) as [pl|] eqn:Lower; [|discriminate].
   destruct (allocated_context _ _ _) as [rc|]; [|discriminate]. injection Part as <-.
   destruct (RawPlan.lowered _ _ _ _ _ _ _ Lower Block Raw)
-    as (pb & p & sig & rt & ws & ch & size & cells & need & out & Pb & Pi).
+    as (pb & p & sig & rt & ch & size & cells & need & out & _ & Pb & Pi).
+  set (ws := Abi.fast_args args) in *.
   set (reads := plan_read_counts_acc (pl_blocks pl) nm_empty).
   destruct (kept_block_instruction reads pb (dispatch p sig rt ws ch size cells need out) eq_refl Pi) as (idx & _ & Op).
   pose proof (selected_block_in pl pb Pb) as Eb.

@@ -61,10 +61,10 @@ Qed.
 
 (** The machine return, the linked call and the allocation history
     all use the memory left after the callee frees its locals. *)
-Theorem through L w A B origin how s b xs ys m p u F thread D q v o last child initial :
- let E := LinkedIR.E_link L in let k := address_of (addr A) (S p) in let c := invoke b ys m u k in
+Theorem through {extra} L w A B origin how s b xs ys m p u F thread D q v o last child initial :
+ let E := LinkedIR.E_link_roots extra L in let k := address_of (addr A) (S p) in let c := invoke b ys m u k in
  let lender := BufferedOrigin.lender origin in
- LinkedRows.environments L -> FastEvent.fast_ask L w A B origin how s b xs ys m p u F thread D q ->
+ LinkedRows.environments L -> FastEvent.fast_ask_roots extra L w A B origin how s b xs ys m p u F thread D q ->
  compatible_result (fn_ret (callee b)) (Abi.result_ret (site_result s)) ->
  stack_space w lender -> slots_at lender v -> ExitHistory.trace w E initial m -> Ledger.account w m last ->
  cleanup_result E (rebind w D) (env B) child c (Returned k) v o last ->
@@ -86,7 +86,7 @@ Proof.
  destruct Entry as (_ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & Bytes & _ & Empty & _).
  pose proof (result _ _ _ Match Typed) as Packet.
  pose proof (FastEvent.same_exit_effect _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ Ask Delivery Packet) as Effect.
- pose proof (LinkedRows.E_link_boundary _ _ _ _ _ _ _ Envs Effect Bytes Empty Fit Packet) as Bound.
+ pose proof (LinkedRows.E_link_boundary_roots extra _ _ _ _ _ _ _ Envs Effect Bytes Empty Fit Packet) as Bound.
  assert (Accepted : LinkedIR.accepted E (env A) s xs m (LinkedIR.observed (site_result s) o) t) by exact (conj Effect (fun _ => Bound)).
  pose proof (ThroughExit.refund _ _ _ _ _ Account Pop (LinkedIR.lifetimes _ _ _ _ Bound)) as Carry.
  pose proof (History.finish _ _ _ _ _ Carry Pop) as Paid.

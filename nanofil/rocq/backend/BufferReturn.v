@@ -26,8 +26,8 @@ Definition report E w dst c k v site o t :=
   context_slots w s K t v (stack v) /\ holds (registered_frame w) w c t v K ro arr /\
   objects_fit (m_regions t) /\ exists zs, result_packet (site_result site) o zs.
 
-Theorem resume L w md origin c F thread D src dst k v site o t first :
-  let E := LinkedIR.E_link L in let s := call_machine c in let a := call_machine origin in
+Theorem resume {extra} L w md origin c F thread D src dst k v site o t first :
+  let E := LinkedIR.E_link_roots extra L in let s := call_machine c in let a := call_machine origin in
   LinkedRows.environments L -> L src (site_name site) = Some (dst,call_function c) ->
   fn_name (call_function c) = site_name site -> find_fn dst (site_name site) = Some (Semantics.Defined (call_function c)) ->
   BufferEntry.label (call_function c) = Some (call_label c) ->
@@ -42,9 +42,9 @@ Proof.
       Restore & Parents & Words & Small & Lock & Back & End & Slots & Held & Fit & Typed).
   pose proof Entry as (Addr & _ & _ & _ & Limit & Thread & High & _ & _ & _ & _ & _ & Bytes & _ & Empty & _).
   assert (Eff : E src site (call_arguments c) (call_memory c) o t).
-  { refine (LinkedIR.compiled_return L _ _ _ _ _ _ _ _ Link Name Found _).
+  { refine (LinkedIR.compiled_return_roots extra L _ _ _ _ _ _ _ _ Link Name Found _).
     exists ys,words,fr,fuel,ir,raw. repeat first [assumption|split]. }
-  pose proof (LinkedRows.E_link_boundary L _ _ _ _ _ _ Envs Eff Bytes Empty Fit Typed) as Bound.
+  pose proof (LinkedRows.E_link_boundary_roots extra L _ _ _ _ _ _ Envs Eff Bytes Empty Fit Typed) as Bound.
   pose proof (ThroughExit.refund w (call_memory c) t [] t Account eq_refl (LinkedIR.lifetimes _ _ _ _ Bound)) as Paid.
   assert (Accept : LinkedIR.accepted E src site (call_arguments c) (call_memory c) o t) by exact (conj Eff (fun _ => Bound)).
   split; [|eapply ExitHistory.returned; eassumption].

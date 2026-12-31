@@ -34,12 +34,12 @@ Hypothesis Visit : JointFamilies.GetVisit (extra:=extra) raw locate units reloca
 Lemma classify log i p u j q v rest D c how :
   Push.crossing files locate relocate start first (BufferedOrigin.lender first) log i p u j q v -> inv rest i i D c how p u ->
   exists l, nth_error (code (files i)) p = Some l /\
-    (JointInvariant.form raw V providers i D j q l u \/ JointInvariant.window pointer raw V providers i p l).
+    (JointInvariant.form raw V providers i D j q l u \/ JointInvariant.window pointer raw locate V providers i j q p l u).
 Proof.
   intros (_ & _ & _ & op & suf & args & h & At & Step) [(_ & _ & _ & _ & Cur)|[Bad _]]; [|contradiction].
-  destruct (JointPolicy.choose raw locate units relocate V providers i D how
-    (JointInvariant.policy pointer raw locate units relocate V providers start first i D) Linked (Services i) c
-    (fun _ => BufferEntry.owned) (fun _ => PacketDriver.result raw V providers i D c)
+  destruct (JointPolicy.choose (private:=extra) raw locate units relocate V providers i D how
+    (JointInvariant.policy (extra:=extra) pointer raw locate units relocate V providers start first i D) Linked (Services i) c
+    (fun _ => BufferEntry.owned) (fun _ => PacketDriver.result (extra:=extra) raw V providers i D c)
     (JointInvariant.initial raw V providers i c) p u op suf args h j q v Cur At Step)
     as (accept & [[Bad _]|[[Kind _] _]] & _); [contradiction|].
   eexists. exact (conj At Kind).

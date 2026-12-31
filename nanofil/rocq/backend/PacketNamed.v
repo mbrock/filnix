@@ -10,7 +10,7 @@ From Backend Require DirectManifest NextChoice Push BufferedOrigin BufferedEvent
   SelectReturn Joint LibraryOffer JointInvariant JointFamilies JointPolicy PacketDriver BufferEntry SelectLibrary
   DirectGrants LocalRoot LiveReturn SelectBank SelectLocalSpace.
 From Backend Require PacketStep PacketStatic MarkRoute SelectIndirectLink SelectCrossProtect SelectFramedSafety PacketRoot LinkedIR.
-From Backend Require CallerCut SendCut.
+From Backend Require CallerCut SendCut LocalExclude.
 Import ListNotations.
 Local Open Scope Z_scope.
 Section PrivateRoots.
@@ -60,8 +60,7 @@ Theorem offer : forall i D c how j q r l site b xs p u F thread d,
 Proof.
   intros i D c how j q r l site b xs p u F thread d A w B m k child Cut Ask Get Def Route Unique
     log rest v Cross Line Why Entry Prefix.
-  pose proof Gates as (Built & _ & Envs & Targets & _ & Scan & _ & (Pass & PlainBinding & Routed & _) & _ & Load & _).
-  pose proof (PlainBinding _ _ _ _ (proj1 Entry)) as Eq. subst how.
+  pose proof Gates as (Built & _ & Envs & Targets & _ & Scan & _ & (Pass & _ & Routed & _) & _ & Load & _).
   pose proof Ask as (_ & Miss & Member & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & [(_ & _ & Base & _ & Less & _) _] & Enter & _).
   destruct (PacketStatic.recover raw locate units relocate V providers library provide mark Pass Scan Built Load
     i j r site b q Miss Member Get Route) as (sig & _ & _ & _ & External & _).
@@ -98,8 +97,10 @@ Proof.
     i D c _ log p u j q v rest site b xs m F thread d r Cross Why Entry Ask Get Def Route Unique Account) as (_ & _ & Next & Child).
   do 5 eexists. split; [exact Next|]. intros t _ Actual Full _.
   assert (Event : SelectLibrary.generic_ask (active_world V i D) (program (files i)) (addr (files i)) (table (files i)) c site b xs m p u F thread d \/
-    (BufferedOrigin.buffered c = true /\ BufferedOrigin.generic_ask (active_world V i D) (program (files i)) (addr (files i)) (table (files i)) c BufferedOrigin.ordinary site b xs m p u F thread d)).
-  { destruct (BufferedOrigin.buffered c) eqn:Buf; [now right|]. left. now apply BufferedOrigin.generic_ask_fixed in Ask. }
+    (BufferedOrigin.buffered c = true /\ BufferedOrigin.generic_ask (active_world V i D) (program (files i)) (addr (files i)) (table (files i)) c how site b xs m p u F thread d)).
+  { destruct (BufferedOrigin.buffered c) eqn:Buf; [now right|]. left.
+    pose proof (LocalExclude.ordinary _ _ _ _ (proj1 (proj1 (proj2 (proj2 Entry)))) Buf) as Eq. subst how.
+    now apply BufferedOrigin.generic_ask_fixed in Ask. }
   destruct (Return i D c _ j q p u site b xs m F thread d r t Envs Scan Entry Child Get Def Route Event (Actual eq_refl) Full)
     as (Slots & o & z & Delivery & Accepted & Paid).
   split; [exact Slots|]. exists o,z. split; [exact Delivery|exact (Pop i D c l site xs o z Saved Accepted Paid)].

@@ -14,7 +14,7 @@ From Backend Require PushPlan JointInvariant JointLocalCalls LiveReturn SelectSi
 From Backend Require Import SelectImport FileCuts.
 From Backend Require Import Plan Layout Regs SelectDriver.
 From Backend Require Rows Indirect MarkRoute MarkCall.
-From Backend Require FixedActivation.
+From Backend Require FixedActivation PointerBinding.
 Module Returns := ReturnRows.
 Module Library := SelectSignatures.
 Module Shapes := JointLocalCalls.
@@ -52,27 +52,20 @@ Let files := NextChoice.image raw owner V.
 Let L := NextChoice.links files owner.
 Let D0 := registered_frame (at_file V start).
 Let checked := Joint.checked_with raw units V providers locate relocate library provide protected_leaf (dyn arms) (local arms).
-(** This temporary premise fails as soon as a generic miss starts a
-    child with a packet binding. We must remove it before enabling
-    pointer calls. In [Join.selection], the fixed cursor must handle
-    both bindings. The binding-aware versions of [DirectChild.direct]
-    and [PacketStep.push] must use the direct and packet rows of
-    [FixedRows]. In [FastOffer.offer] and [PacketNamed.offer], the
-    corresponding offer proofs must keep the caller's binding and
-    use [FixedSender.ready] when they suspend the caller. *)
-Definition plain := forall i D c how, NativeEntry.called_at_roots (extra:=extra) files locate units relocate V L start first i D c how ->
-  how = BufferedOrigin.ordinary.
+(** Only a fixed function that entered through its packet adapter may
+    carry a packet binding. The history proves this for suspended
+    callers as well as the current call. *)
+Definition binding_ok := forall i D c how, NativeEntry.called_at_roots (extra:=extra) files locate units relocate V L start first i D c how ->
+  BufferedOrigin.fixed_buffer c = false -> how = BufferedOrigin.ordinary.
 Definition restrictions := forall i os n d args a idx p f pl rc ord eb off, MarkCall.actions n (Call d (Global n) args) a ->
   find_direct n (program (files i)) = None ->
   dyn arms i os (Item p f pl rc (Instruction ord eb off (EPlain idx (PAbi a)))) = false.
 Definition checked_calls := checked = true /\ restrictions.
-(** [Indirect.requires] asks [OutsideRow] to use the empty root list.
-    Before we enable pointer tests together with private roots, we must
-    either index that obligation by the same roots or prove a monotonicity
-    lemma that lifts the empty-list result to the larger list. *)
-Definition conditions := checked_calls /\ plain /\ MarkRoute.routed raw V providers protected_leaf (dyn arms) /\
+(** The local test must leave pointer dispatches to the pointer test.
+    Outside adapters preserve the same private roots as the linked image. *)
+Definition conditions := checked_calls /\ PointerPlan.named_only (local arms) /\ MarkRoute.routed raw V providers protected_leaf (dyn arms) /\
   (forall i os x, local arms i os x = true -> ptr arms i os x = false) /\
-  Indirect.requires raw locate V providers protected_leaf (abort arms) (ptr arms).
+  Indirect.requires_roots raw locate V providers extra protected_leaf (abort arms) (ptr arms).
 Definition Protected := checked = true -> PacketManifest.providers_ok raw units V providers locate relocate = true ->
   (forall i, built (files i)) -> forall i, needs files L i -> protected_leaf i = false.
 Definition RootAccount := Joint.LocalRoot raw V providers start first ->
@@ -149,6 +142,12 @@ Definition Gates :=
   (forall i, ge_free (env (files i)) = Memory.free_res) /\ FixedRows.
 Lemma fixed_rows : Gates -> FixedRows.
 Proof. intros (_ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & Rows). exact Rows. Qed.
+Lemma bindings : Gates -> binding_ok.
+Proof.
+  intros (_ & _ & _ & _ & _ & _ & _ & ([Pass _] & Local & _ & _ & Need) & _).
+  exact (PointerBinding.ordinary (extra:=extra) raw units V providers locate relocate library provide protected_leaf
+    (ptr arms) (local arms) (abort arms) Local Pass Need start first).
+Qed.
 Definition DReturn := forall i D c how, Returns.Direct (extra:=extra) raw locate units relocate V providers start first i D c how.
 Definition PReturn := forall i D c how, Returns.Packet (extra:=extra) raw locate units relocate V providers start first i D c how.
 Definition GetOffer := forall i D c how, Returns.Offer (extra:=extra) raw locate units relocate V providers start first i D c how.
@@ -168,7 +167,7 @@ Definition Select := Cursor.select (extra:=extra) pointer raw locate units reloc
 Definition Foreign := forall log i p u j q v rest D c how l,
   Push.crossing files locate relocate start first (BufferedOrigin.lender first) log i p u j q v ->
   explains_extended_roots (extra:=extra) files locate units relocate V L start first log rest i i D c how -> inv rest i i D c how p u ->
-  nth_error (code (files i)) p = Some l -> Cursor.window pointer raw V providers i p l ->
+  nth_error (code (files i)) p = Some l -> Cursor.window pointer raw locate V providers i j q p l u ->
   Push.handlers (extra:=extra) files locate units relocate V L first inv i p u j q v rest D c how.
 Definition Remaining := forall log i p u j q v rest D c how,
   Push.crossing files locate relocate start first (BufferedOrigin.lender first) log i p u j q v ->

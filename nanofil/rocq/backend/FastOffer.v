@@ -10,7 +10,7 @@ From Backend Require DirectManifest NextChoice Push BufferedOrigin BufferedEvent
   SelectReturn Joint LibraryOffer JointInvariant JointFamilies JointPolicy PacketDriver BufferEntry SelectLibrary
   DirectGrants LocalRoot LiveReturn SelectBank SelectLocalSpace.
 From Backend Require PacketStep PacketStatic MarkRoute SelectIndirectLink SelectCrossProtect SelectFramedSafety PacketRoot LinkedIR.
-From Backend Require CallerCut SendCut.
+From Backend Require CallerCut SendCut LocalExclude.
 From Backend Require DirectChild PacketNamed.
 Import ListNotations.
 Local Open Scope Z_scope.
@@ -56,8 +56,8 @@ Theorem offer : forall i D c how j q l site b xs p u F thread d name,
 Proof.
   intros i D c how j q l site b xs p u F thread d name A w B m k child Cut Ask External Find Over Route Room
     log rest v Cross Line Why Entry Prefix.
-  pose proof Gates as (Built & Place & Envs & Targets & Laws & Scan & Check & (Pass & PlainBinding & Routed & _) & _ & Load & Runtime & _).
-  pose proof (PlainBinding _ _ _ _ (proj1 Entry)) as Eq. subst how.
+  pose proof Gates as (Built & Place & Envs & Targets & Laws & Scan & Check & (Pass & _ & Routed & _) & _ & Load & Runtime & _).
+  pose proof (JointFamilies.bindings arms _ _ _ _ _ _ _ _ _ _ _ Gates) as PlainBinding.
   pose proof Ask as (_ & [Member _] & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & Enter & [(_ & _ & Base & _ & Less & _) _] & _).
   destruct (SendCut.live (extra:=extra) raw V providers i locate units relocate library provide mark start first D c _ l site xs Gates Entry Cut External)
     as (Globals & Clear & Saved).
@@ -89,17 +89,18 @@ Proof.
       split; [exact Pos|]. split; [exact Mod|]. split; [exact End|]. split; [exact Fit|].
       intros x Range a obj At Life. destruct (Free x Range a obj At Life) as [[]|Ok]. exact Ok. }
   assert (Event : direct_ask w A c site b xs m p u F thread d name \/
-    (BufferedOrigin.buffered c = true /\ BufferedOrigin.direct_ask w A c BufferedOrigin.ordinary site b xs m p u F thread d name)).
+    (BufferedOrigin.buffered c = true /\ BufferedOrigin.direct_ask w A c how site b xs m p u F thread d name)).
   { destruct (BufferedOrigin.buffered c) eqn:Buf; [now right|]. left.
+    pose proof (LocalExclude.ordinary _ _ _ _ (proj1 (proj1 (proj2 (proj2 Entry)))) Buf) as Eq. subst how.
     unfold BufferedOrigin.direct_ask in Ask. cbn zeta in Ask. rewrite BufferedOrigin.fast_fixed in Ask by exact Buf. exact Ask. }
   set (frame := Suspend i (S p) D c (receives_roots L extra A B w d F child k site xs m)).
   assert (Next : explains_extended_roots (extra:=extra) files locate units relocate V L start first (into i p u j q::log)
-    ((frame,BufferedOrigin.ordinary)::rest) j j d child BufferedOrigin.ordinary).
+    ((frame,how)::rest) j j d child BufferedOrigin.ordinary).
   { destruct Event as [Ord|[Buf Send]].
     - eapply ImageExtended.override_call; eassumption.
     - eapply ImageExtended.buffered_call; [exact Why| |exact Account]. eapply BufferedEvent.public; eassumption. }
   assert (Called : NativeEntry.called_at_roots (extra:=extra) files locate units relocate V L start first j d child BufferedOrigin.ordinary).
-  { exists (into i p u j q::log),((frame,BufferedOrigin.ordinary)::rest),q. split; [|exact (conj (proj2 (proj2 Route)) Next)].
+  { exists (into i p u j q::log),((frame,how)::rest),q. split; [|exact (conj (proj2 (proj2 Route)) Next)].
     destruct Cross as (Run & _ & _ & op & suf & args & h & At & Step).
     pose proof (proj1 (UniqueCheck.away files locate relocate i _ _ _ _ _ _ _ Step)) as Away.
     assert (Machine : v = call_machine child).

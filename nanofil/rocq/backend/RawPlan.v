@@ -32,8 +32,8 @@ Qed.
 Definition dispatch p sig rt ws ch size cells need out := PAbi [AOrigin; AReserveResult rt;
   ADispatch p sig rt ws ch size cells need out; AReleaseResult rt].
 Lemma lowered sy f pl b r n args : lower_function sy f = Some pl -> In b (fn_blocks f) ->
-  In (RawCall r (Tmp n) args) (b_insts b) -> exists pb p sig rt ws ch size cells need out,
-  In pb (pl_blocks pl) /\ In (dispatch p sig rt ws ch size cells need out) (pb_insts pb).
+  In (RawCall r (Tmp n) args) (b_insts b) -> exists pb p sig rt ch size cells need out,
+  call_signature r args = Some sig /\ In pb (pl_blocks pl) /\ In (dispatch p sig rt (fast_args args) ch size cells need out) (pb_insts pb).
 Proof.
   unfold lower_function. intros Done Block Raw.
   destruct (Fuse.fused_blocks _ _) as [bs|] eqn:Fused; [|discriminate].
@@ -53,6 +53,6 @@ Proof.
   { apply in_flat_map. exists (RawCall r (Tmp n) args). split; [exact Raw|now left]. }
   destruct (fused _ _ _ _ _ _ _ _ Emit Prep) as [p Use].
   destruct (all_some_in _ _ _ _ Acts Use) as [pi [Result At]]. cbn [lower_inst] in Result.
-  destruct (call_signature _ _); [|discriminate]. destruct (fast_result _); [|discriminate]. injection Result as <-.
-  do 10 eexists. split; [exact InPlan|exact At].
+  destruct (call_signature _ _) eqn:Sig; [|discriminate]. destruct (fast_result _); [|discriminate]. injection Result as <-.
+  do 9 eexists. split; [reflexivity|]. split; [exact InPlan|exact At].
 Qed.

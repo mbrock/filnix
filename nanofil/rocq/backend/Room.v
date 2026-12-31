@@ -14,10 +14,10 @@ Definition fits md f args := let sy := Abi.module_symbols md in
       Z.max 0 (SelectRep.depth rc) <=? stack_slack
     | None => false end
   | None => false end.
-Lemma missed {count} files locate relocate (V : @ImageViews.views count) L i p u j q D o how d inner site cfg F ys :
+Lemma missed {count extra} files locate relocate (V : @ImageViews.views count) L i p u j q D o how d inner site cfg F ys :
   let W := ImageViews.active_world V j d in let md := program (files j) in
   let child := BufferedOrigin.with_arguments inner ys in
-  GenericMiss.generic_entry files locate relocate V L i p u j q D o how d inner site cfg F ->
+  GenericMiss.generic_entry_roots files locate relocate V L extra i p u j q D o how d inner site cfg F ->
   BufferedOrigin.packet_entry W md child site (call_arguments inner) ->
   fits md (call_function inner) (site_args site) = true -> BufferedOrigin.room md child.
 Proof.

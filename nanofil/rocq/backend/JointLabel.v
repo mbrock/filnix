@@ -72,7 +72,7 @@ Proof.
   pose proof (JointOpen.families (extra:=nil) AdapterComplete.rows) as Families.
   destruct (JointBuildFacts.world T base source listing points count Accepted choose H unit_at patches pairs V providers start first
     Resolve Place Library Outside) as (Good & Placed & Linked & Envs & Returns).
-  pose proof (proj2 (JointAssembly.disabled_conditions (extra:=nil) raw locate units relocate V providers library provide marks start first) Checked) as Conditions.
+  pose proof (proj2 (JointAssembly.disabled_conditions (extra:=nil) raw locate units relocate V providers library provide marks) Checked) as Conditions.
   pose proof Conditions as (_ & _ & Routed & _).
   assert (Protect : JointFamilies.Protected JointFamilies.disabled raw locate units relocate V providers library provide marks).
   { exact (MarkRoute.protected raw locate units relocate V providers library provide marks _ Joint.disabled Routed). }
@@ -85,7 +85,8 @@ Proof.
     exact FixedRows. }
   assert (Keep : forall i, StackWindow.keeps (BufferedOrigin.lender first) (rt (files i))).
   { exact (fun i => proj1 (DirectBuild.on_helpers T H (BufferedOrigin.lender first) (Ownership.number count i)) Maps). }
-  exact (JointAssembly.run raw locate units relocate V providers library provide marks start first Families Linked Services G
+  exact (JointAssembly.run JointFamilies.disabled raw locate units relocate V providers library provide marks start first Families Linked Services G
+    (Rows.empty (extra:=nil) Joint.disabled raw locate units relocate V providers start first Linked Services)
     Reserve Fixed Honest Outside Returns Rows Space (fun p h => False_rect _ h) Keep).
 Qed.
 
