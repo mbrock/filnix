@@ -2040,6 +2040,11 @@ NextThrough.v
 ProviderCursor.v
 ProviderResult.v
 ProviderDelivery.v
+ProviderLoan.v
+ProviderRoot.v
+ProviderFinish.v
+ProviderTail.v
+ProviderReturn.v
 PacketVisit.v
 PacketManifest.v
 PacketChoice.v

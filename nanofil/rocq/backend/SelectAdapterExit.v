@@ -149,21 +149,22 @@ Definition restored r v before extra h :=
 (** The body has already popped its own return address. The adapter
     releases any stack arguments before testing the exception bit.
     After copying the result it restores its registers in reverse order. *)
-Theorem exit_adapter {result : FileCall.exit_contract} r res done pc v before last drop extra :
+Theorem exit_adapter_by {result : FileCall.exit_contract} r res done pc v before drop extra post :
   let start := stack v + drop in let p := start + save_size extra in
   In r [RVoid; RClass W; RClass L; RClass P; RClass Double] -> Abi.adapter_return r = Some res ->
   inline_space c -> backed c v -> get_reg S64 RBX v = tls s -> get_reg S64 RAX v = 0 ->
   0 <= drop <= 496 -> limit s - stack_slack <= stack v -> p + 8 <= stack s ->
   (forall x, start <= x <= p+8 -> accessible S64 x v = true) -> extra_words extra before v start ->
   read_at S64 (bytes v) p = get_reg S64 RBX before ->
-  line_at a (read_at S64 (bytes v) (p+8)) = Some last ->
-  fragment result a c ge lo
-    (fun dst next t => dst = Some (Resume last) /\ next = l /\
-      exists g h, t = restored r (released drop g v) before extra h)
+  (forall i z g h, stack z = p + 8 -> caller_pc z = read_at S64 (bytes v) (p+8) ->
+    accessible S64 (stack z) z = true ->
+    set_reg S64 RSP (stack z + 8) z = restored r (released drop g v) before extra h ->
+    fragment result a c ge lo post [ins0 "ret" []] i l z) ->
+  fragment result a c ge lo post
     (tl (generic_entry_call res drop done) ++ extra_pops extra ++
       [ins "pop" "q" [reg "rbx"]; ins0 "ret" []]) pc l v.
 Proof.
-  intros start p Kind Res Space Back Base Clear Drop Low High Map Extra BX Addr.
+  intros start p Kind Res Space Back Base Clear Drop Low High Map Extra BX ReturnStep.
   assert (Pos : 0 <= save_size extra) by (destruct extra; cbn; lia).
   pose proof (get_reg_range S64 RSP s) as Max. pose proof (get_reg_range S64 RSP v) as Min.
   fold (stack s) in Max. fold (stack v) in Min.
@@ -191,9 +192,7 @@ Proof.
   { unfold y,p. destruct extra; [|cbn [extra_restored save_size]; lia].
     unfold extra_restored,pop,stack. rewrite get_set_reg_other,get_set_reg_same by easy.
     cbn [save_size] in *. rewrite wrap_small by lia. lia. }
-  enough (forall i, fragment result a c ge lo
-    (fun dst next t => dst = Some (Resume last) /\ next = l /\
-      exists g h, t = restored r (released drop g v) before extra h)
+  enough (forall i, fragment result a c ge lo post
     [ins "pop" "q" [reg "rbx"]; ins0 "ret" []] i l y) as Finish.
   { unfold y in Finish. destruct extra; [|apply Finish]. cbn [extra_words] in Extra. destruct Extra as [R13val R12val].
     cbn [save_size] in *. set (q := pop R13 start (get_reg S64 R13 before) u).
@@ -214,12 +213,36 @@ Proof.
   { unfold z. apply pop_word; [reflexivity|eauto|exact Next|fold s; lia| |].
     - unfold accessible. rewrite (proj2 Y). apply Map. lia.
     - rewrite (proj1 Y),Read by lia. exact BX. }
-  eapply return_inside with (entry:=z) (resume:=last) (next:=l); [ | |reflexivity|fold s; lia|apply rt_refl|].
-  - unfold caller_pc. rewrite After. change (line_at a (read_at S64 (bytes y) (p+8)) = Some last).
-    rewrite (proj1 Y),Read by lia. exact Addr.
+  apply (ReturnStep _ z g h After).
+  - unfold caller_pc. rewrite After. change (read_at S64 (bytes y) (p+8) = read_at S64 (bytes v) (p+8)).
+    rewrite (proj1 Y). apply Read. lia.
   - rewrite After. change (accessible S64 (p+8) y = true). unfold accessible. rewrite (proj2 Y). apply Map. lia.
-  - split; [reflexivity|]. split; [reflexivity|]. exists g,h. rewrite After.
+  - rewrite After.
     replace (p + 8 + 8) with (p + 16) by lia. unfold restored. fold w. rewrite SP. reflexivity.
+Qed.
+
+(** A return address inside this file resumes the suspended caller. *)
+Theorem exit_adapter {result : FileCall.exit_contract} r res done pc v before last drop extra :
+  let start := stack v + drop in let p := start + save_size extra in
+  In r [RVoid; RClass W; RClass L; RClass P; RClass Double] -> Abi.adapter_return r = Some res ->
+  inline_space c -> backed c v -> get_reg S64 RBX v = tls s -> get_reg S64 RAX v = 0 ->
+  0 <= drop <= 496 -> limit s - stack_slack <= stack v -> p + 8 <= stack s ->
+  (forall x, start <= x <= p+8 -> accessible S64 x v = true) -> extra_words extra before v start ->
+  read_at S64 (bytes v) p = get_reg S64 RBX before ->
+  line_at a (read_at S64 (bytes v) (p+8)) = Some last ->
+  fragment result a c ge lo
+    (fun dst next t => dst = Some (Resume last) /\ next = l /\
+      exists g h, t = restored r (released drop g v) before extra h)
+    (tl (generic_entry_call res drop done) ++ extra_pops extra ++
+      [ins "pop" "q" [reg "rbx"]; ins0 "ret" []]) pc l v.
+Proof.
+  intros start p Kind Res Space Back Base Clear Drop Low High Map Extra BX Addr.
+  refine (exit_adapter_by r res done pc v before drop extra _ Kind Res Space Back Base Clear Drop Low High Map Extra BX _).
+  intros i z g h After Top OK Done.
+  assert (Pos : 0 <= save_size extra) by (destruct extra; cbn; lia).
+  eapply return_inside with (entry:=z) (resume:=last) (next:=l);
+    [now rewrite Top|exact OK|reflexivity|fold s; lia|apply rt_refl|].
+  split; [reflexivity|]. split; [reflexivity|]. now exists g,h.
 Qed.
 
 Lemma restored_word r v before extra h shadow :
