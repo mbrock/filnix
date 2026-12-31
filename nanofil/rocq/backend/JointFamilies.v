@@ -129,7 +129,11 @@ Definition FixedRows := forall i D c how,
   (forall linked services p, entry i D c how -> label_pc (code (files i)) (call_label c) = Some p ->
     Cursor.cur (extra:=extra) (ptr arms) raw locate units relocate V providers start first linked services i D c how p (call_machine c)) /\
   DirectRow i D c how /\ PacketRow i D c how.
-Definition Gates :=
+(** A fixed adapter can make a named call before it returns. We need
+    the image checks to prove that call without assuming the very
+    cursor that will use the proof. The last conjunct supplies the
+    cursor only after we have proved its instruction and child rules. *)
+Definition gates_with (tail : Prop) :=
   (forall i, built (files i)) /\ placed files locate units relocate /\ LinkedRows.environments L /\
   LocalNested.targets files L /\ (forall i, view_laws files V i) /\
   PacketManifest.providers_ok raw units V providers locate relocate = true /\
@@ -139,15 +143,23 @@ Definition Gates :=
   Joint.RuntimeAtChild_roots (extra:=extra) raw units V providers locate relocate start first /\
   Joint.Supply_roots (extra:=extra) raw units V providers locate relocate library provide protected_leaf start first /\
   (forall i, needs files L i -> protected_leaf i = false) /\
-  (forall i, ge_free (env (files i)) = Memory.free_res) /\ FixedRows.
+  (forall i, ge_free (env (files i)) = Memory.free_res) /\ tail.
+Definition BeforeRows := gates_with True.
+Definition Gates := gates_with FixedRows.
+Lemma before_rows : Gates -> BeforeRows.
+Proof.
+  intro Checks. do 14 (destruct Checks as [Fact Checks]; split; [exact Fact|clear Fact]). exact I.
+Qed.
 Lemma fixed_rows : Gates -> FixedRows.
 Proof. intros (_ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & Rows). exact Rows. Qed.
-Lemma bindings : Gates -> binding_ok.
+Lemma bindings_before : BeforeRows -> binding_ok.
 Proof.
   intros (_ & _ & _ & _ & _ & _ & _ & ([Pass _] & Local & _ & _ & Need) & _).
   exact (PointerBinding.ordinary (extra:=extra) raw units V providers locate relocate library provide protected_leaf
     (ptr arms) (local arms) (abort arms) Local Pass Need start first).
 Qed.
+Lemma bindings : Gates -> binding_ok.
+Proof. intro G. exact (bindings_before (before_rows G)). Qed.
 Definition DReturn := forall i D c how, Returns.Direct (extra:=extra) raw locate units relocate V providers start first i D c how.
 Definition PReturn := forall i D c how, Returns.Packet (extra:=extra) raw locate units relocate V providers start first i D c how.
 Definition GetOffer := forall i D c how, Returns.Offer (extra:=extra) raw locate units relocate V providers start first i D c how.

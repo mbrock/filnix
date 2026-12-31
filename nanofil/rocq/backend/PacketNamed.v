@@ -37,18 +37,22 @@ Hypothesis Gates : JointFamilies.Gates (extra:=extra) arms raw locate units relo
 Hypothesis Return : JointFamilies.PReturn (extra:=extra) raw locate units relocate V providers start first.
 Hypothesis Pop : JointFamilies.Pop (extra:=extra) raw V providers.
 
-Lemma reserve j : needs files L j -> 2^47 <= fst (local_space (shared_world V)) /\ stable (shared_world V).
+Section BeforeCursor.
+Hypothesis Early : JointFamilies.BeforeRows (extra:=extra) arms raw locate units relocate V providers library provide mark start first.
+
+Lemma reserve_before j : needs files L j -> 2^47 <= fst (local_space (shared_world V)) /\ stable (shared_world V).
 Proof.
-  destruct Gates as (_ & _ & _ & _ & Laws & _).
+  destruct Early as (_ & _ & _ & _ & Laws & _).
   induction 1 as [i f M Has|i j E N IH]; [|exact IH].
   destruct (Laws i) as [High Stable]. exact (conj (High (ex_intro _ f (conj M Has))) (Stable (ex_intro _ f (conj M Has)))).
 Qed.
 
 (** We pass the free space to the provider at the checked continuation.
     When the provider returns, its receipt lets us restore the caller. *)
-Theorem offer : forall i D c how j q r l site b xs p u F thread d,
+Theorem offer_by : forall i D c how j q r l site b xs p u F thread d,
   let A := files i in let w := active_world V i D in
   let B := files j in let m := lc_mem l in let k := address_of (addr A) (S p) in let child := invoke b xs m u k in
+  JointFamilies.PacketRow (extra:=extra) raw locate units relocate V providers start first i D c how ->
   CallerCut.cut (extra:=extra) raw V providers i D how c l site xs ->
   BufferedOrigin.generic_ask w (program A) (addr A) (table A) c how site b xs m p u F thread d ->
   getter_route files locate i j r (site_name site) -> defines_packet B site -> generic_route L A B site b q ->
@@ -58,13 +62,13 @@ Theorem offer : forall i D c how j q r l site b xs p u F thread d,
       PacketRoot.packet_delivery (LinkedIR.E_link_roots extra L) (fun K => SelectFramedSafety.returned_slots (rebind w d) F child t K z)
         F (rebind w d) (env B) child k t o z /\ Joint.receipt (extra:=extra) raw V providers i D l site xs o z).
 Proof.
-  intros i D c how j q r l site b xs p u F thread d A w B m k child Cut Ask Get Def Route Unique
+  intros i D c how j q r l site b xs p u F thread d A w B m k child PushChild Cut Ask Get Def Route Unique
     log rest v Cross Line Why Entry Prefix.
-  pose proof Gates as (Built & _ & Envs & Targets & _ & Scan & _ & (Pass & _ & Routed & _) & _ & Load & _).
+  pose proof Early as (Built & _ & Envs & Targets & _ & Scan & _ & (Pass & _ & Routed & _) & _ & Load & _).
   pose proof Ask as (_ & Miss & Member & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & [(_ & _ & Base & _ & Less & _) _] & Enter & _).
   destruct (PacketStatic.recover raw locate units relocate V providers library provide mark Pass Scan Built Load
     i j r site b q Miss Member Get Route) as (sig & _ & _ & _ & External & _).
-  destruct (SendCut.live (extra:=extra) raw V providers i locate units relocate library provide mark start first D c _ l site xs Gates Entry Cut External)
+  destruct (SendCut.live_before (extra:=extra) raw V providers i locate units relocate library provide mark start first D c _ l site xs Early Entry Cut External)
     as (Globals & Clear & Saved).
   assert (Account : child_account files V L first extra j child BufferedOrigin.ordinary).
   { apply child_facts. split; [|destruct Saved; assumption].
@@ -84,7 +88,7 @@ Proof.
       split; [|exact (conj (conj (Ids j) (conj Aux Args)) Ids)].
       pose proof (Clear (MarkRoute.predecessor raw locate units relocate V providers library provide mark (JointFamilies.dyn arms) (JointFamilies.local arms) Routed (proj1 Pass) Scan Built i j Edge Need)) as Empty.
       change (SelectBank.spare (shared_world V) c (LiveReturn.waiting l) m) in Bank. rewrite Empty in Bank.
-      destruct (reserve j Need) as [High Stable].
+      destruct (reserve_before j Need) as [High Stable].
       pose proof (proj1 (proj2 Parent Here)) as Before.
       change (SelectLocalSpace.room (local_space (shared_world V)) (call_memory c) (bound files first)) in Before.
       change (SelectLocalSpace.room (local_space (shared_world V)) m (bound files first)).
@@ -93,8 +97,7 @@ Proof.
       destruct (Bank Before) as (Pos & Mod & End & Fit & Free).
       split; [exact Pos|]. split; [exact Mod|]. split; [exact End|]. split; [exact Fit|].
       intros x Range a obj At Life. destruct (Free x Range a obj At Life) as [[]|Ok]. exact Ok. }
-  destruct (PacketStep.push (extra:=extra) raw locate units relocate V providers library provide mark start first Gates
-    i D c _ log p u j q v rest site b xs m F thread d r Cross Why Entry Ask Get Def Route Unique Account) as (_ & _ & Next & Child).
+  destruct (PushChild log p u j q v rest site b xs m F thread d r Cross Why Entry Ask Get Def Route Unique Account) as (_ & _ & Next & Child).
   do 5 eexists. split; [exact Next|]. intros t _ Actual Full _.
   assert (Event : SelectLibrary.generic_ask (active_world V i D) (program (files i)) (addr (files i)) (table (files i)) c site b xs m p u F thread d \/
     (BufferedOrigin.buffered c = true /\ BufferedOrigin.generic_ask (active_world V i D) (program (files i)) (addr (files i)) (table (files i)) c how site b xs m p u F thread d)).
@@ -104,6 +107,26 @@ Proof.
   destruct (Return i D c _ j q p u site b xs m F thread d r t Envs Scan Entry Child Get Def Route Event (Actual eq_refl) Full)
     as (Slots & o & z & Delivery & Accepted & Paid).
   split; [exact Slots|]. exists o,z. split; [exact Delivery|exact (Pop i D c l site xs o z Saved Accepted Paid)].
+Qed.
+End BeforeCursor.
+
+Lemma reserve j : needs files L j -> 2^47 <= fst (local_space (shared_world V)) /\ stable (shared_world V).
+Proof. exact (reserve_before (JointFamilies.before_rows arms _ _ _ _ _ _ _ _ _ _ _ Gates) j). Qed.
+Theorem offer : forall i D c how j q r l site b xs p u F thread d,
+  let A := files i in let w := active_world V i D in
+  let B := files j in let m := lc_mem l in let k := address_of (addr A) (S p) in let child := invoke b xs m u k in
+  CallerCut.cut (extra:=extra) raw V providers i D how c l site xs ->
+  BufferedOrigin.generic_ask w (program A) (addr A) (table A) c how site b xs m p u F thread d ->
+  getter_route files locate i j r (site_name site) -> defines_packet B site -> generic_route L A B site b q ->
+  unique_line files locate i (S p) ->
+  JointInvariant.offer (extra:=extra) raw locate units relocate V providers start first i D j q how c p SelectIndirectLink.generic_line u
+    (fun t => SelectCrossProtect.slots_at (BufferedOrigin.lender c) t /\ exists o z,
+      PacketRoot.packet_delivery (LinkedIR.E_link_roots extra L) (fun K => SelectFramedSafety.returned_slots (rebind w d) F child t K z)
+        F (rebind w d) (env B) child k t o z /\ Joint.receipt (extra:=extra) raw V providers i D l site xs o z).
+Proof.
+  intros i D c how j q r l site b xs p u F thread d.
+  exact (offer_by (JointFamilies.before_rows arms _ _ _ _ _ _ _ _ _ _ _ Gates) i D c how j q r l site b xs p u F thread d
+    (PacketStep.push (extra:=extra) raw locate units relocate V providers library provide mark start first Gates i D c how)).
 Qed.
 
 Corollary named : JointFamilies.Named (extra:=extra) raw locate units relocate V providers start first.

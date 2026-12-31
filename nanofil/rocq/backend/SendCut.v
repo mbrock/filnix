@@ -42,8 +42,8 @@ Variable i : Fin.t count.
 Let A := files i.
 Let ge := env A.
 Let md := program A.
-Theorem live locate units relocate library provide marks root first D c how l site xs :
-  JointFamilies.Gates (extra:=extra) arms raw locate units relocate V providers library provide marks root first ->
+Theorem live_before locate units relocate library provide marks root first D c how l site xs :
+  JointFamilies.BeforeRows (extra:=extra) arms raw locate units relocate V providers library provide marks root first ->
   JointInvariant.entry (extra:=extra) raw locate units relocate V providers root first i D c how ->
   CallerCut.cut (extra:=extra) raw V providers i D how c l site xs ->
   (find_fn ge (site_name site) = None /\ external_target ge (site_name site) = true /\ is_free_name (site_name site) = false) ->
@@ -91,6 +91,18 @@ Proof.
     destruct At as [Eq|Tail].
     + injection Eq as <- <-. exact Member.
     + exact (LiveCut.members _ _ _ _ Stack _ (in_map (fun p => (frame_of (layout_of md) (fst p), snd p)) ds (lf,pd) Tail)).
+Qed.
+Theorem live locate units relocate library provide marks root first D c how l site xs :
+  JointFamilies.Gates (extra:=extra) arms raw locate units relocate V providers library provide marks root first ->
+  JointInvariant.entry (extra:=extra) raw locate units relocate V providers root first i D c how ->
+  CallerCut.cut (extra:=extra) raw V providers i D how c l site xs ->
+  (find_fn ge (site_name site) = None /\ external_target ge (site_name site) = true /\ is_free_name (site_name site) = false) ->
+  globals files V (lc_mem l) /\
+  ((forall f, In (IFunc f) md -> local_objects f = []) -> LiveReturn.waiting l = []) /\
+  LiveReturn.suspended (extra:=extra) raw V providers i D c l site xs.
+Proof.
+  intro G. exact (live_before locate units relocate library provide marks root first D c how l site xs
+    (JointFamilies.before_rows arms _ _ _ _ _ _ _ _ _ _ _ G)).
 Qed.
 
 Corollary facts locate units relocate library provide marks root first D c how l site xs :
