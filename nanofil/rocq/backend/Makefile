@@ -355,7 +355,7 @@ AMD64 = Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Asm Amd64Xmm Amd64Tota
   RootWindow RootSnapshot LeafDriver LeafPlan LeafCuts LeafSafety \
   RootFixture RootLast RootBoth ImageTwoCalls ImageReplay ImageOuterChain ImageEnteringTest SameFileVariadic LocalImage \
   RootSaved RootCarry RootScan RootPush RootRecovery RootTrace RootProtect RootRestore \
-  RootSegment RootMoves RootDelivery RootFastReturn RootThunkReturn RootLocalReturn RootCallControl \
+  RootSegment RootMoves RootDelivery RootFastReturn RootThunkReturn RootLocalReturn RootCallRow RootCallControl \
   SelectFree SelectFreeHeap SelectFreeStep SelectFreePacket SelectFreeResume SelectFreeExit SelectFreeCall SelectFreeExample \
   SelectBodyShim SelectBodyEntry SelectBodyExample SelectBodyClosed SelectBodyLink SelectVariadicObject SelectVariadicStep \
   SelectPromotion SelectVariadicDepth SelectNamedGetter SelectThunkCell SelectThunkPacket SelectVariadicSave SelectNamedSend SelectVariadicRoute \

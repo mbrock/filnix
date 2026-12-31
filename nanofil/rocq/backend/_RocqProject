@@ -1859,6 +1859,7 @@ RootDelivery.v
 RootFastReturn.v
 RootThunkReturn.v
 RootLocalReturn.v
+RootCallRow.v
 RootCallControl.v
 ImageTwoCalls.v
 ImageReplay.v
