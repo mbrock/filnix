@@ -25,10 +25,13 @@ Definition local_line listing l := match l with
     else true
   | _ => false end.
 
-Definition checked md listing (s : func -> bool) :=
+(** A same-file variadic call needs its own binding check, even if
+    another rule also accepts the instruction. *)
+Definition checked_by (local : plan_item -> bool) md listing (s : func -> bool) :=
   forallb (fun x => negb (s (fn x)) ||
-    (negb (fam_variadic md x) && (negb (fam_call md x) || forallb (local_line listing) (emitted x))))
+    ((local x || negb (fam_variadic md x)) && (negb (fam_call md x) || forallb (local_line listing) (emitted x))))
     (items md).
+Definition checked := checked_by (fun _ => false).
 
 Section File.
 Context {count : nat}.
@@ -59,7 +62,7 @@ Theorem bindings (V : @ImageViews.views count) (D : SelectRuntime.footprint) s :
   (forall x, In x (items md) -> s (fn x) && fam_variadic md x = true ->
     ImageOutside.named_binding files locate units relocate V i D x).
 Proof.
-  unfold checked. rewrite forallb_forall. intros All. split;
+  unfold checked,checked_by. rewrite forallb_forall. intros All. split;
     intros x Member Pass; specialize (All x Member); apply andb_true_iff in Pass as [Pick Family];
     rewrite Pick,Family in All; cbn [negb orb andb] in All.
   - apply andb_true_iff in All as [_ Lines]. intros l InLine.

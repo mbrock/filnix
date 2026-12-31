@@ -203,20 +203,26 @@ Definition packet_values w md :=
   forallb (fun it => match it with
     | IFunc f => forallb (fun b => forallb (packet_value w md) (b_insts b)) (fn_blocks f)
     | _ => true end) md.
-Definition file_check_by i := let A := files i in let md := program A in
+(** The pointer rule can select an instruction, but only the local
+    rule can certify a variadic call to a definition in this file. *)
+Variable local : id -> list (list (list line)) -> plan_item -> bool.
+Definition file_check_with i := let A := files i in let md := program A in
   negb (protected_leaf i && has i) && packet_values (at_file V i) md &&
   match force_pieces (module_code_allocated md) with
   | Some os => (DirectFrame.flat md (fun _ => true) ||
-      (SelectScope.closed_calls md (fun _ => true) && ImageLocalBindings.checked md (code A) (fun _ => true))) &&
+      (SelectScope.closed_calls md (fun _ => true) &&
+       ImageLocalBindings.checked_by (local i os) md (code A) (fun _ => true))) &&
       all_in_family (selected_by i os) md
   | None => false end.
 (** Every file must pass. We check the allocated plan, local bindings,
     adapter entries and continuations, including items that never run.
     [no_reject] rules out a rejected route for each of those items. *)
-Definition checked_by := forallb file_check_by all.
+Definition checked_with := forallb file_check_with all.
 End Selection.
 
 Definition disabled (_ : id) (_ : list (list (list line))) (_ : plan_item) := false.
+Definition file_check_by dyn := file_check_with dyn disabled.
+Definition checked_by dyn := checked_with dyn disabled.
 Definition selected := selected_by disabled.
 Definition file_check := file_check_by disabled.
 Definition JointChecked := checked_by disabled.
