@@ -380,6 +380,7 @@ AMD64 = Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Asm Amd64Xmm Amd64Tota
   NativeEntry Spine Push DirectCursor NativeDirect DirectUpgrade NativeCompatibility \
   DirectBuild Alias DirectControl DirectPoll StackPair LibraryPolarity LibraryNested LibraryVariadic \
   MachineReplay FastPair FastEntry FastFrame FastReplay Separate BindingTest MachineControl RelayFirst RelayControl \
+  DirectNoLocals DirectNoLocalsBuild ColdPair ColdSafe ColdCallee \
   OriginLimits OriginScan OriginCore OriginAdmission NextChoice NamedRows NextBranch NextThrough \
   ProviderCursor ProviderResult ProviderDelivery \
   ProviderLoan ProviderRoot ProviderFinish ProviderTail ProviderReturn \

@@ -2021,6 +2021,11 @@ LibraryPolarity.v
 LibraryNested.v
 LibraryVariadic.v
 MachineReplay.v
+DirectNoLocals.v
+DirectNoLocalsBuild.v
+ColdPair.v
+ColdSafe.v
+ColdCallee.v
 FastPair.v
 FastEntry.v
 FastFrame.v

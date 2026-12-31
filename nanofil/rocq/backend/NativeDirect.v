@@ -268,18 +268,25 @@ Proof.
       split; [reflexivity|]. do 8 (split; [assumption|]). split; [exact End|]. exact (Resume t Return Replay).
 Qed.
 
-Theorem safe : safe_extended files locate units relocate V L start first.
+Theorem safe_by (AtCall : DirectCursor.dynamic files locate units relocate V L start first sites) :
+  safe_extended files locate units relocate V L start first.
 Proof.
   apply (Spine.safe files locate units relocate V L start first cursor actual HelpersKeepStack (StackWindow.initial _ _ _ Fixed) begin audit at_label local).
   apply (Push.push files locate units relocate V L start first cursor actual).
   - exact choose.
   - intros log i p u j q v rest D origin how Move Parent Here.
     split; [exact (DirectCursor.override files locate units relocate V L start first scope sites Closed Good Envs Place Linked Table
-      InventoryOK Laws Dynamic Select Routes log i p u j q v rest D origin how Move Parent Here)|].
+      InventoryOK Laws AtCall Select Routes log i p u j q v rest D origin how Move Parent Here)|].
     split; [exact (thunk _ _ _ _ _ _ _ _ _ _ _ Move Here)|]. split; [exact (generic _ _ _ _ _ _ _ _ _ _ _ Move Here)|].
     split; [exact (getter _ _ _ _ _ _ _ _ _ _ _ Move Here)|].
     split; [exact (DirectCursor.no_fast files locate units relocate V L start first scope sites Linked log i p u j q v rest D origin how Move Here)|].
     split; [exact (missed _ _ _ _ _ _ _ _ _ _ _ Move Here)|]. split; [exact (refused _ _ _ _ _ _ _ _ _ _ _ Move Here)|].
     split; [exact (buffered _ _ _ _ _ _ _ _ _ _ _ Move Here)|]. exact (buffered_getter _ _ _ _ _ _ _ _ _ _ _ Move Here).
+Qed.
+
+Theorem safe : safe_extended files locate units relocate V L start first.
+Proof.
+  apply safe_by. intros i D origin site b xs m p u F thread d name j q c _ _ _ _.
+  exact (Dynamic j d c).
 Qed.
 End Close.

@@ -50,8 +50,13 @@ Hypothesis Table : forall i n b, table (files i) n = Some b ->
   exists sig x, fast_object (shared_world V) n = Some (sig,x) /\ symbol_name b = impl_symbol sig (name_text n).
 Hypothesis InventoryOK : forall j, DirectEntry.check V first j (program (files j)) = true.
 Hypothesis Laws : forall j, view_laws files V j.
-Hypothesis Dynamic : forall j D c, called j D c ->
-  (stack (call_machine c) < stack (call_machine first))%Z -> honest (W j D) (rt (files j)) /\ sites (W j D) j c.
+Definition dynamic := forall i D origin site b xs m p u F thread d name j q,
+  let c := invoke b xs m u (address_of (addr (files i)) (S p)) in
+  sites (W i D) i origin -> direct_ask (W i D) (files i) origin site b xs m p u F thread d name ->
+  overrides files units i name j q -> direct_route L (files i) (files j) site b q ->
+  called j d c -> (stack (call_machine c) < stack (call_machine first))%Z ->
+  honest (W j d) (rt (files j)) /\ sites (W j d) j c.
+Hypothesis Dynamic : dynamic.
 Hypothesis Select : forall i D c p, scope i = true -> admitted (W i D) i c -> called i D c ->
   ready (W i D) (program (files i)) c -> PacketRoot.stack_space (W i D) c ->
   label_pc (code (files i)) (call_label c) = Some p -> cur i D c p (call_machine c).
@@ -94,7 +99,8 @@ Proof.
   pose proof Ask as (_ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & Enter0 & (_ & _ & Base & _ & Less & _) & _).
   fold C in Enter0,Less. pose proof (Z.lt_le_trans _ _ _ Less Bound) as Smaller.
   pose proof (DirectEntry.inherit_space _ (W j d) _ _ _ Enter0 Base Less eq_refl ParentSpace) as ChildSpace.
-  destruct (Dynamic j _ _ Reached Smaller) as [Runtime Sites].
+  destruct (Dynamic i D origin site b xs m p u F thread d name j q
+    (proj2 (proj2 (proj2 Start))) Ask Over Target Reached Smaller) as [Runtime Sites].
   destruct (Routes i D origin Called Start Ready ParentSpace _ _ _ _ _ _ _ _ _ _ _ _ Ask Over) as [Route Found].
   pose proof (find_fn_in _ _ _ Found) as Member.
   rewrite (proj1 (environment_base _ _ _ (proj2 (proj2 (proj2 (Good j There)))))) in Member.
