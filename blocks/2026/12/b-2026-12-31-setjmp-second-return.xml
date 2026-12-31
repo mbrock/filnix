@@ -1,0 +1,47 @@
+<block id="b-2026-12-31-setjmp-second-return" kind="milestone" actor="T-01a2c995-e37d-705c-9af4-267365381e34" created="2026-12-31T16:09:26Z" model="anthropic/claude-opus-5-6">
+  <title>The machine model now has a step for longjmp</title>
+  <about path="nanofil/rocq/theories/external/Jumps.v"/>
+  <about path="nanofil/rocq/backend/Amd64File.v" symbol="arrives"/>
+  <about path="nanofil/rocq/backend/LinkedSafety.v"/>
+  <about path="nanofil/docs/setjmp.md"/>
+  <tag name="formal"/>
+  <tag name="gimso"/>
+  <p>A C function that calls <c>setjmp</c> can return from that call twice.
+  The second return comes from a later <c>longjmp</c>, which restores a
+  saved stack pointer and jumps to a saved address. Our models had no step
+  for this. The machine model let a runtime call return or stop, and the IR
+  model got stuck on every <c>longjmp</c>.</p>
+  <p>In the machine model, a runtime call can now also resume at a saved
+  address. If that address is a line of the same file and the restored stack
+  pointer lies below the one at entry, the call being proved goes on from
+  there. The stack pointer matters because a function can be running twice,
+  and the address alone cannot tell the two runs apart.</p>
+  <p>For the IR, <rocq path="nanofil/rocq/theories/external/Jumps.v">Jumps.v</rocq>
+  builds a second machine around the existing step. It keeps a table of jump
+  buffers beside each <concept ref="frame">frame</concept>. A jump ends the
+  frames it passes and continues the frame that made the buffer, with the
+  temporaries that <c>setjmp</c> recorded. A new
+  <concept ref="capability">capability</concept>, <c>Special</c>, names a
+  buffer or another of the runtime's own objects and permits no access, call
+  or free.</p>
+  <claim status="proved" check="nix build .#checks.x86_64-linux.nanofil-rocq .#checks.x86_64-linux.nanofil-backend.backendBuild">
+    <p>If no two running frames own the same jump buffer, that stays true
+    after every step of the IR machine. The proof assumes that a step of the
+    existing machine only pushes or pops whole frames, and that outside code
+    follows the rules the file states for it. The memory-safety theorems for compiled code still hold on the larger
+    machine model.</p>
+  </claim>
+  <h3>What the safety theorems still exclude</h3>
+  <p>No new program is covered. The theorems for one file and for linked
+  files still exclude functions that call <c>setjmp</c>. The header of
+  <rocq path="nanofil/rocq/backend/LinkedSafety.v">LinkedSafety.v</rocq> now
+  also says that the runtimes it describes may return from a call or stop,
+  but never resume at a state saved earlier.</p>
+  <p>Three more gaps remain. A stored pointer to a jump buffer is not yet
+  part of the relation between IR memory and machine memory. The model also
+  assumes that outside code keeps the names of jump buffers only in frames
+  and in memory that the model sees. The runtime's pointer tables and weak
+  pointers can break that assumption after the buffer's frame has returned.
+  Finally, the real runtime stops a jump to a buffer whose frame has
+  returned, and the model does not describe that stop yet.</p>
+</block>
