@@ -8,7 +8,7 @@ From Nanofil Require Import Term Syntax Semantics ExternalMachine.
 From Backend Require Import Asm Amd64Machine Amd64Flow Amd64Procedure Amd64ProcedureLoop Amd64File Gimso
   SelectTerms SelectRuntime SelectRep SelectCrossEdge FunctionImage ImageViews ImageExtended.
 From Backend Require DirectManifest NextChoice Joint DirectBuild Ownership Resolution LocalNested SelectReturn.
-From Backend Require JointFamilies JointAdapter JointStart JointRoot JointBuildFacts JointCallProof JointAudit.
+From Backend Require JointFamilies JointAdapter JointStart JointRoot JointBuildFacts JointCallProof JointAudit MarkRoute.
 Definition all_families := forall count raw locate units relocate V providers library provide marks start first Linked Services,
   @JointFamilies.Families count raw locate units relocate V providers library provide marks start first Linked Services.
 Theorem assemble : all_families -> Joint.supplied_image.
@@ -19,8 +19,10 @@ Proof.
   destruct (JointBuildFacts.world T base source listing points count Accepted choose H unit_at patches pairs V providers start first
     Resolve Place Library Outside) as (Good & Placed & Linked & Envs & Returns).
   destruct (Families count raw locate units relocate V providers library provide marks start first Linked Services)
-    as (Protect & Direct & Packet & Offer & Visit & Thunk & Generic & Named &
+    as (Direct & Packet & Offer & Visit & Thunk & Generic & Named &
         Select & Entries & Remaining & Label & Inside & Choose).
+  assert (Protect : JointFamilies.Protected raw locate units relocate V providers library provide marks).
+  { exact (MarkRoute.protected raw locate units relocate V providers library provide marks). }
   pose proof (LocalNested.next_targets files owner Good (fun _ => eq_refl)) as Targets.
   assert (G : JointFamilies.Gates raw locate units relocate V providers library provide marks start first).
   { split; [exact Good|]. split; [exact Placed|]. split; [exact Envs|]. split; [exact Targets|].
