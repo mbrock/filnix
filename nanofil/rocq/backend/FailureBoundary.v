@@ -1,5 +1,5 @@
 (** A data return checks alignment before bounds. An ordinary access
-    checks bounds first, even for a misaligned [[pointer]]. The two
+    [[check]] tests bounds first, even for a misaligned pointer. The two
     rules therefore disagree at address 1 below a live object that
     starts at 16. The universal failure contract includes this state
     whether or not a compiled program can reach it. *)
