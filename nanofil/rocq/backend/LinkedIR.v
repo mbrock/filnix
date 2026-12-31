@@ -58,19 +58,28 @@ Definition crossing E dst f s xs m o t := exists ys words fr fuel ir raw,
   invalidate_locals (fr_locals (c_frame ir)) (c_mem ir) = Some t /\
   delivery (site_result s) words raw = Some o.
 
-Definition extend (L : links) (E : OpenIR.effect) : OpenIR.effect := fun ge s xs m o t =>
+(** Every crossing uses the same private [[root|roots]]. Only a call
+    that leaves the linked image draws directly on this authority. *)
+Definition extend_roots extra (L : links) (E : OpenIR.effect) : OpenIR.effect := fun ge s xs m o t =>
   match L ge (site_name s) with
-  | None => E_safe ge s xs m o t
+  | None => E_roots extra ge s xs m o t
   | Some (dst,f) => fn_name f = site_name s /\ find_fn dst (site_name s) = Some (Defined f) /\
       crossing E dst f s xs m o t
   end.
 
-Fixpoint E_n (L : links) (n : nat) : OpenIR.effect :=
+Section Roots.
+Variable extra : list Values.ptr.
+Fixpoint E_n_roots (L : links) (n : nat) : OpenIR.effect :=
   match n with
-  | O => fun ge s xs m o t => L ge (site_name s) = None /\ E_safe ge s xs m o t
-  | S k => extend L (E_n L k)
+  | O => fun ge s xs m o t => L ge (site_name s) = None /\ E_roots extra ge s xs m o t
+  | S k => extend_roots extra L (E_n_roots L k)
   end.
-Definition E_link L : OpenIR.effect := fun ge s xs m o t => exists n, E_n L n ge s xs m o t.
+End Roots.
+Definition E_link_roots extra L : OpenIR.effect := fun ge s xs m o t => exists n, E_n_roots extra L n ge s xs m o t.
+
+Definition extend := extend_roots [].
+Definition E_n := E_n_roots [].
+Definition E_link := E_link_roots [].
 
 (** The caller retains each object identity, even when the call frees
     its storage. Its own stack objects keep their bounds. A caller with
@@ -116,9 +125,9 @@ Lemma deeper L n k : (n <= k)%nat -> includes (E_n L n) (E_n L k).
 Proof.
   assert (Next : forall j, includes (E_n L j) (E_n L (S j))).
   { intro j. induction j; intros ge s xs m o t Run.
-    - destruct Run as [No Leaf]. cbn [E_n]. unfold extend. now rewrite No.
+    - destruct Run as [No Leaf]. cbn [E_n E_n_roots]. unfold extend_roots. now rewrite No.
     - change (extend L (E_n L j) ge s xs m o t) in Run.
-      change (extend L (E_n L (S j)) ge s xs m o t). unfold extend in *.
+      change (extend L (E_n L (S j)) ge s xs m o t). unfold extend,extend_roots in *.
       destruct (L ge (site_name s)) as [[dst f]|]; auto.
       destruct Run as (N & F & R). split; [assumption|]. split; [assumption|]. eapply lift_crossing; eassumption. }
   intro H. induction H; [intros ge s xs m o t R; exact R|].
@@ -143,7 +152,7 @@ Theorem compiled_return L ge s xs m o t dst f :
   crossing (E_link L) dst f s xs m o t -> E_link L ge s xs m o t.
 Proof.
   intros Link N F (ys & words & fr & fuel & ir & raw & Conv & Frame & Neg & Path & Post).
-  destruct (finite_depth _ _ _ _ Path) as [n Run]. exists (S n). cbn [E_n]. unfold extend. rewrite Link.
+  destruct (finite_depth _ _ _ _ Path) as [n Run]. exists (S n). cbn [E_n_roots]. unfold extend_roots. rewrite Link.
   split; [assumption|]. split; [assumption|]. exists ys,words,fr,fuel,ir,raw. auto 6.
 Qed.
 

@@ -16,9 +16,10 @@ Local Open Scope Z_scope.
 
 (** A receipt ties the machine return and the caller's linked effect
     to the same final memory. *)
-Definition fast_receives L A B w D' F c k site xs m v := exists raw t,
-  delivered_open_with (LinkedIR.E_link L) F (rebind w D') (env B) c k v raw t /\
-  LinkedIR.accepted (LinkedIR.E_link L) (env A) site xs m (LinkedIR.observed (site_result site) raw) t.
+Definition fast_receives_roots extra L A B w D' F c k site xs m v := exists raw t,
+  delivered_open_with (LinkedIR.E_link_roots extra L) F (rebind w D') (env B) c k v raw t /\
+  LinkedIR.accepted (LinkedIR.E_link_roots extra L) (env A) site xs m (LinkedIR.observed (site_result site) raw) t.
+Definition fast_receives := fast_receives_roots [].
 
 Lemma fixed_frame f xs ys : variadic_func f = false -> packet_frame f (ys,xs) = call_frame f ys.
 Proof. unfold packet_frame,call_frame. intros H. now rewrite H. Qed.
@@ -72,10 +73,10 @@ Qed.
 (** A [[thunk]] jumps after the call. A pointer call tests the result
     flag instead. The caller must also identify the function object,
     the entry address and the arguments that the callee receives. *)
-Definition fast_ask L w A B origin how site b xs ys m p u F thread D' q :=
+Definition fast_ask_roots extra L w A B origin how site b xs ys m p u F thread D' q :=
   let n := site_name site in let k := address_of (addr A) (S p) in let c := invoke b ys m u k in
   LinkedPacket.matched site (callee b) = true /\ fn_name (callee b) = n /\ is_free_name n = false /\
-  (exists cfg, BufferedOrigin.reaches_from how (LinkedIR.E_link L) (env A) origin cfg /\ c_mem cfg = m /\
+  (exists cfg, BufferedOrigin.reaches_from how (LinkedIR.E_link_roots extra L) (env A) origin cfg /\ c_mem cfg = m /\
     indirect_site (env A) cfg site /\ map_option (arg_x (env A) (fr_env (c_frame cfg))) (site_args site) = Some xs) /\
   table A n = Some b /\ find_fn (env B) n = Some (Semantics.Defined (callee b)) /\
   direct_route L A B site b q /\
@@ -90,6 +91,7 @@ Definition fast_ask L w A B origin how site b xs ys m p u F thread D' q :=
     wire F = args_of (call_function c) /\ entered F w c) /\
   result_guard (code A) p (site_args site) /\
   registered_at w thread c F D' /\ (forall ds, site_result site <> CTuple ds).
+Definition fast_ask := fast_ask_roots [].
 
 (** When both signatures agree exactly, conversion preserves typed arguments.
     The next instruction still distinguishes the call from a [[thunk]]. *)
@@ -144,14 +146,18 @@ Variable V : @ImageViews.views count.
 Variable L : LinkedIR.links.
 Local Abbreviation active := (ImageViews.active_world V).
 
-Inductive fast : id -> nat -> machine -> id -> nat -> footprint -> function_call -> BufferedOrigin.binding ->
+Section Roots.
+Context {extra : list Values.ptr}.
+Inductive fast_roots : id -> nat -> machine -> id -> nat -> footprint -> function_call -> BufferedOrigin.binding ->
   footprint -> function_call -> (machine -> Prop) -> Prop :=
 | fast_push i D origin how p u j q site b xs ys m F thread D' :
     let A := files i in let B := files j in let w := active i D in
     let k := address_of (addr A) (S p) in let c := invoke b ys m u k in
     foreign files locate relocate i fast_line u = Some (j,q) ->
-    fast_ask L w A B origin how site b xs ys m p u F thread D' q ->
-    fast i p u j q D origin how D' c (fast_receives L A B w D' F c k site xs m).
+    fast_ask_roots extra L w A B origin how site b xs ys m p u F thread D' q ->
+    fast_roots i p u j q D origin how D' c (fast_receives_roots extra L A B w D' F c k site xs m).
+End Roots.
+Definition fast := @fast_roots [].
 
 (** The machine push fixes the child's return address. The route fixes
     its entry label and function, and the caller supplies its memory. *)

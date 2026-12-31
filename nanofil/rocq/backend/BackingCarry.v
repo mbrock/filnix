@@ -37,18 +37,18 @@ Proof.
   - destruct IHWhy as [Here Tail]. split; [exact Here|constructor; assumption].
   - destruct IHWhy as [_ Tail]. inversion Tail; subst. split; assumption.
   - destruct IHWhy as [Here Tail]. split; [|constructor; assumption].
-    match goal with H : FastEvent.fast _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ |- _ => destruct H as [? ? ? ? ? ? ? ? ? ? ? ? ? ? ? ? ? ? ? ? ? ? Ask] end.
+    match goal with H : @FastEvent.fast_roots _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ |- _ => destruct H as [? ? ? ? ? ? ? ? ? ? ? ? ? ? ? ? ? ? ? ? ? ? Ask] end.
     destruct Ask as (_ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & (_ & _ & _ & Src & _ & _ & Enter) & _).
     exact (push_fast _ _ _ _ _ _ Here Src Enter).
   - destruct IHWhy as [Here Tail]. split; [|constructor; assumption].
-    match goal with H : GenericMiss.miss _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ |- _ =>
+    match goal with H : GenericMiss.miss_roots _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ |- _ =>
       destruct H as (raw & site & cfg & F & ys & words & fr & X & _ & -> & _) end.
     destruct X as (_ & _ & _ & _ & _ & xs & f & symbol & sig & thread & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ &
       _ & _ & _ & _ & _ & _ & _ & _ & _ & Src & Enter & _).
     exact (BackingStep.push _ _ _ _ _ _ _ Here Src Enter).
   - destruct IHWhy as [Here Tail]. split; [exact Here|constructor; assumption].
   - destruct IHWhy as [Here Tail]. split; [|constructor; assumption].
-    match goal with H : BufferedEvent.buffered_call _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ |- _ => destruct H as
+    match goal with H : @BufferedEvent.buffered_call_roots _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ |- _ => destruct H as
       [? ? ? ? ? ? ? ? ? ? ? ? ? ? ? ? ? ? ? ? ? ? ? Ask|? ? ? ? ? ? ? ? ? ? ? ? ? ? ? ? ? ? ? ? ? Ask|
        ? ? ? ? ? ? ? ? ? ? ? ? ? ? ? ? ? ? ? ? ? ? Ask] end.
     + destruct Ask as (_ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & Enter & Src & _).

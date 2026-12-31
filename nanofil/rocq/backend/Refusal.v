@@ -48,7 +48,7 @@ Proof.
   intros Route Trap [[[|n] Run] _].
   - destruct Run as [Bad _]. congruence.
   - change (LinkedIR.extend L (LinkedIR.E_n L n) ge s xs m o t) in Run.
-    unfold LinkedIR.extend in Run. rewrite Route in Run.
+    unfold LinkedIR.extend,LinkedIR.extend_roots in Run. rewrite Route in Run.
     destruct Run as (_ & _ & ys & words & fr & fuel & ir & raw & Converted & _). congruence.
 Qed.
 
@@ -114,10 +114,11 @@ Variable relocate : id -> string -> option Z.
 Variable V : @views count.
 Variable L : LinkedIR.links.
 
-Definition refused i p u j q D origin how (receive : machine -> Prop) := exists D' raw site cfg F,
-  GenericMiss.generic_entry files locate relocate V L i p u j q D origin how D' raw site cfg F /\
+Definition refused_roots extra i p u j q D origin how (receive : machine -> Prop) := exists D' raw site cfg F,
+  GenericMiss.generic_entry_roots files locate relocate V L extra i p u j q D origin how D' raw site cfg F /\
   indirect_call_conv (call_function raw) (site_result site) (site_args site) (call_arguments raw) = Some (ConvTrap ArgumentSize) /\
   reaches_reporter files locate relocate j origin q (call_machine raw) /\ receive = (fun _ => False).
+Definition refused := refused_roots [].
 Theorem tied i p u j q D origin how receive : refused i p u j q D origin how receive ->
   let A := files i in let B := files j in let ge := env A in
   (forall v, ~ receive v) /\ reaches_reporter files locate relocate j origin q (push_address u (address_of (addr A) (S p))) /\

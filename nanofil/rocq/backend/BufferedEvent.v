@@ -125,26 +125,30 @@ Proof.
   rewrite H in G. injection G as Same _. apply (separated _ _ _ _ Adapter R). unfold mark in *. congruence.
 Qed.
 
-Inductive buffered_call : id -> nat -> machine -> id -> nat -> footprint -> function_call -> BufferedOrigin.binding ->
+Section Roots.
+Context {extra : list Values.ptr}.
+Inductive buffered_call_roots : id -> nat -> machine -> id -> nat -> footprint -> function_call -> BufferedOrigin.binding ->
     footprint -> function_call -> (machine -> Prop) -> Prop :=
 | public i p u j q D o how site b xs m F thread D' name :
     let A := files i in let B := files j in let w := active_world V i D in
     let k := address_of (addr A) (S p) in let c := invoke b xs m u k in
     BufferedOrigin.buffered o = true -> overrides files units i name j q ->
     BufferedOrigin.direct_ask w A o how site b xs m p u F thread D' name -> direct_route L A B site b q ->
-    buffered_call i p u j q D o how D' c (receives L A B w D' F c k site xs m)
+    buffered_call_roots i p u j q D o how D' c (receives_roots L extra A B w D' F c k site xs m)
 | thunk i p u j q D o how site b xs m F thread D' :
     let A := files i in let B := files j in let w := active_world V i D in
     let k := address_of (addr A) (S p) in let c := invoke b xs m u k in
     BufferedOrigin.buffered o = true -> BufferedOrigin.ask w A o how site b xs m p u F thread D' ->
     routes L A B site b u -> label_pc (code B) (symbol_name b) = Some q ->
-    buffered_call i p u j q D o how D' c (receives L A B w D' F c k site xs m)
+    buffered_call_roots i p u j q D o how D' c (receives_roots L extra A B w D' F c k site xs m)
 | named_packet i p u j q D o how site b xs m F thread D' r :
     let A := files i in let B := files j in let w := active_world V i D in
     let k := address_of (addr A) (S p) in let c := invoke b xs m u k in
     BufferedOrigin.buffered o = true -> BufferedOrigin.generic_ask w (program A) (addr A) (table A) o how site b xs m p u F thread D' ->
     getter_route files locate i j r (site_name site) -> defines_packet B site -> generic_route L A B site b q ->
-    buffered_call i p u j q D o how D' c (generic_receives L A B w D' F c k site xs m).
+    buffered_call_roots i p u j q D o how D' c (generic_receives_roots L extra A B w D' F c k site xs m).
+End Roots.
+Definition buffered_call := @buffered_call_roots [].
 
 Lemma excludes i p u j q D o how D' c receive : buffered_call i p u j q D o how D' c receive ->
   forall log before, old log before i i D o -> forall rest z caller d req,

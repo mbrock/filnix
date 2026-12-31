@@ -727,14 +727,16 @@ Qed.
 Variable start : id.
 Variable first : function_call.
 
-Definition receives A B w D' F c k site xs m v := exists o t,
-  delivered_open_with (LinkedIR.E_link L) F (rebind w D') (env B) c k v o t /\
-  LinkedIR.accepted (LinkedIR.E_link L) (env A) site xs m o t.
+Definition receives_roots extra A B w D' F c k site xs m v := exists o t,
+  delivered_open_with (LinkedIR.E_link_roots extra L) F (rebind w D') (env B) c k v o t /\
+  LinkedIR.accepted (LinkedIR.E_link_roots extra L) (env A) site xs m o t.
+Definition receives := receives_roots [].
 
-Definition generic_receives A B w D' F c k site xs m v :=
-  let E := LinkedIR.E_link L in let W := rebind w D' in
+Definition generic_receives_roots extra A B w D' F c k site xs m v :=
+  let E := LinkedIR.E_link_roots extra L in let W := rebind w D' in
   exists o t, PacketRoot.packet_delivery E (fun K => returned_slots W F c v K t)
     F W (env B) c k v o t /\ LinkedIR.accepted E (env A) site xs m o t.
+Definition generic_receives := generic_receives_roots [].
 
 (** When a getter runs in another file, the caller still owns the stack
     space. We track which file supplies the instructions and which file

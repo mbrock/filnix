@@ -97,7 +97,7 @@ Proof.
     exact (resume_at files locate units relocate V L start first later rest (Suspend i (S p) D c g)
       way j e R z tag t New Accept).
   - intros later t Same rest caller D [c way] After. unfold account in After. inversion After; subst.
-    match goal with H : explains_extended _ _ _ _ _ _ _ _ later ?s _ ?w ?B ?z ?tag |- _ =>
+    match goal with H : @explains_extended_roots _ _ _ _ _ _ _ _ _ _ later ?s _ ?w ?B ?z ?tag |- _ =>
       pose proof (proj2 (Same s w B (z,tag)) H) as Earlier end.
     unfold account in Earlier. inversion Earlier; subst; assumption.
 Qed.

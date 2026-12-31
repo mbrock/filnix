@@ -78,7 +78,7 @@ Theorem nested_by : body_case -> forall n, protects (E_n L n).
 Proof.
   intros Body n. induction n; intros ge s xs m o t Eff H.
   - exact (leaf _ _ _ _ _ _ (proj2 Eff) H).
-  - change (extend L (E_n L n) ge s xs m o t) in Eff. unfold extend in Eff.
+  - change (extend L (E_n L n) ge s xs m o t) in Eff. unfold extend,extend_roots in Eff.
     destruct (L ge (site_name s)) as [[dst f]|] eqn:F; [|exact (leaf _ _ _ _ _ _ Eff H)].
     destruct Eff as (Name & Found & Path). exact (Body _ IHn _ _ _ _ _ _ _ _ F Name Found Path H).
 Qed.

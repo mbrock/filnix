@@ -239,7 +239,7 @@ Theorem nested L n : environments L -> preserves (E_n L n).
 Proof.
   intro Links. induction n; intros ge s xs m o t Eff Bytes Empty.
   - exact (leaves ge s xs m o t (proj2 Eff) Bytes Empty).
-  - change (extend L (E_n L n) ge s xs m o t) in Eff. unfold extend in Eff.
+  - change (extend L (E_n L n) ge s xs m o t) in Eff. unfold extend,extend_roots in Eff.
     destruct (L ge (site_name s)) as [[dst f]|] eqn:Found; [|exact (leaves _ _ _ _ _ _ Eff Bytes Empty)].
     destruct (Links _ _ _ _ Found) as [Free Env].
     destruct Eff as (_ & _ & ys & words & fr & fuel & ir & raw & _ & Frame & _ & Path & Stack & _ & Clean & _).

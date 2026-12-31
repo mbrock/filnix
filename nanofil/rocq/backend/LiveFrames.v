@@ -20,9 +20,9 @@ Proof.
  - match goal with R : generic_route _ _ _ _ _ _ |- _ => destruct R as [Bad _]; rewrite absent in Bad; discriminate end.
  - split; [apply IHE|constructor; apply IHE].
  - destruct IHE as [_ Rest]. inversion Rest;subst. now split.
- - match goal with R : FastEvent.fast _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ |- _ =>
+ - match goal with R : @FastEvent.fast_roots _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ |- _ =>
      destruct (FastEvent.grounded _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ R) as (_ & _ & (n & Bad) & _); rewrite absent in Bad;discriminate end.
- - match goal with R : GenericMiss.miss _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ |- _ =>
+ - match goal with R : GenericMiss.miss_roots _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ |- _ =>
      destruct (GenericMiss.grounded _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ R) as (_ & _ & (n & Bad) & _); rewrite absent in Bad;discriminate end.
  - split; [apply IHE|constructor;apply IHE].
  - destruct IHE as [[_ Eq] _]. subst origin. inversion H;discriminate.

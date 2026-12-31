@@ -84,7 +84,7 @@ Proof.
       exact (Away _ _ Row Pin Fast Label Pc) end.
   - exfalso. match goal with H : nth_error _ _ = Some ?l, G : helper_form ?l = _ |- _ =>
       pose proof (eq_trans (eq_sym H) At) as Bad; injection Bad as ->; discriminate G end.
-  - exfalso. match goal with H : FastEvent.fast _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ |- _ =>
+  - exfalso. match goal with H : @FastEvent.fast_roots _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ |- _ =>
       destruct (fast_lines _ _ _ _ _ _ _ _ _ _ _ H) as [Line _] end. clash Line At.
   - left. eauto 10.
   - right. eauto 8.
@@ -135,9 +135,9 @@ Proof.
   - exfalso. match goal with H : nth_error _ _ = Some ?l, G : helper_form ?l = _ |- _ =>
       pose proof (eq_trans (eq_sym H) At) as Bad; injection Bad as ->; discriminate G end.
   - split; [reflexivity|]. eauto 8.
-  - exfalso. match goal with H : GenericMiss.miss _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ |- _ =>
+  - exfalso. match goal with H : GenericMiss.miss_roots _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ |- _ =>
       destruct H as (raw & s & cfg & F & ys & ws & fr & [Line _] & _) end. clash Line At.
-  - exfalso. match goal with H : Refusal.refused _ _ _ _ _ _ _ _ _ _ _ _ _ _ |- _ =>
+  - exfalso. match goal with H : Refusal.refused_roots _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ |- _ =>
       destruct H as (d0 & raw & s & cfg & F & [Line _] & _) end. clash Line At.
   - exfalso. eapply outgoing_not_fast; eassumption.
   - exfalso. match goal with H : nth_error _ _ = Some (ins0 _ [plt _]) |- _ => rewrite H in At; discriminate At end.
@@ -152,7 +152,7 @@ Lemma labels_by log rest i caller D c how : E log rest i caller D c how ->
 Proof.
   induction 1; cbn zeta in *.
   { exists (mark first). auto. }
-  all: destruct IHexplains_extended as (x & Eq & Head); cbn [stack_of]; rewrite Eq.
+  all: destruct IHexplains_extended_roots as (x & Eq & Head); cbn [stack_of]; rewrite Eq.
   - rewrite (Head eq_refl). eexists. split; [reflexivity|]. intros _. apply label_at.
     match goal with R : direct_route _ _ _ _ _ _ |- _ => exact (proj2 (proj2 R)) end.
   - rewrite (Head eq_refl). eexists. split; [reflexivity|]. intros _. apply label_at. assumption.
@@ -213,12 +213,12 @@ Proof.
         destruct H as (_ & _ & _ & _ & _ & _ & _ & Line & _) end.
     all: match goal with H : nth_error _ _ = Some ?l, G : helper_form ?l = _ |- _ =>
       pose proof (eq_trans (eq_sym H) Line) as Bad; injection Bad as ->; discriminate G end.
-  - exfalso. match goal with H : FastEvent.fast _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ |- _ =>
+  - exfalso. match goal with H : @FastEvent.fast_roots _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ |- _ =>
       destruct (fast_lines _ _ _ _ _ _ _ _ _ _ _ H) as [At No] end.
     eapply outgoing_not_fast; eassumption.
-  - exfalso. match goal with H : GenericMiss.miss _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ |- _ =>
+  - exfalso. match goal with H : GenericMiss.miss_roots _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ |- _ =>
       destruct H as (raw & s & cfg & F & ys & ws & fr & Pk & _) end. eapply outgoing_not_packet; eassumption.
-  - exfalso. match goal with H : Refusal.refused _ _ _ _ _ _ _ _ _ _ _ _ _ _ |- _ =>
+  - exfalso. match goal with H : Refusal.refused_roots _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ |- _ =>
       destruct H as (d0 & raw & s & cfg & F & Pk & _) end. eapply outgoing_not_packet; eassumption.
   - split; [reflexivity|]. eauto 8.
   - exfalso. inversion Out; subst; cbn zeta in *.

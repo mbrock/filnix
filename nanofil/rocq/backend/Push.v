@@ -95,7 +95,7 @@ Proof.
   intros Run Cover Full Next At Step.
   assert (Move : crossing log i p u j q v) by (split; [exact Run|]; split; [exact Full|]; split; [exact Next|]; exists op,suf,args,h; now split).
   split; [exact (Choose _ _ _ _ _ _ _ Move Cover)|]. intros rest who d c bound Why.
-  inversion Why; subst; match goal with Parent : explains_extended _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ |- _ =>
+  inversion Why; subst; match goal with Parent : @explains_extended_roots _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ |- _ =>
     pose proof (Every _ _ _ _ _ _ _ _ _ _ _ Move Parent (Cover _ _ _ _ _ Parent)) as Cases end.
   all: destruct Cases as (Ovr & Th & Gen & Get & Fast & Miss & Ref & Buf & BufGet).
   - eapply Ovr; eassumption.

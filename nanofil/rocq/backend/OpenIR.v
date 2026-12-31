@@ -6,7 +6,14 @@
     If the callee traps, exits or runs forever, the caller never reaches
     the next instruction. We can still check safety up to the call.
     Only a normal return lets the caller take an [open_step]. We will
-    need separate rules to compare the ways a program can stop. *)
+    need separate rules to compare the ways a program can stop.
+
+    A library can keep a private [[root]], such as the address of the
+    thread's errno cell. The theorem instance fixes these roots for the
+    whole run. Each library call can use the entire object, including its
+    capability slots, and follow the capabilities it loads transitively.
+    It may release a root or any writable heap object reached through it
+    while that object is live. *)
 
 From Stdlib Require Import List Relations ZArith Lia.
 From Backend Require Import SelectTerms.
@@ -118,11 +125,10 @@ Definition result_packet r o ys := match r, o with
 (** A global function pointer supplies its function identity. It cannot
     authorize a write because [writable_span] requires an object capability.
     A stack object can supply writable bytes, but [local_effect] allows
-    only live heap objects to become empty. This contract excludes a
-    library that frees an object it did not receive from the caller
-    while the caller still holds a pointer to it. *)
-Definition E_safe : effect := fun ge site xs m o m' =>
-  let offered := supplied xs (map snd (ge_globals ge)) m in
+    only live heap objects to become empty. A library may obtain their
+    capabilities from arguments, globals or its own private roots. *)
+Definition E_roots (extra : list ptr) : effect := fun ge site xs m o m' =>
+  let offered := supplied xs (extra ++ map snd (ge_globals ge)) m in
   exists born extended sources writes releases ys,
     grows m born extended /\
     (forall s, In s (sources ++ writes) -> offered (ptr_cap (span_ptr s))) /\
@@ -131,6 +137,8 @@ Definition E_safe : effect := fun ge site xs m o m' =>
     local_effect sources writes releases born extended m' /\
     LocatedMemory.canonical_memory m' /\ result_packet (site_result site) o ys /\
     Forall (word_authority sources born m) ys.
+
+Definition E_safe := E_roots [].
 
 Definition regions_ok m := objects_fit (m_regions m) /\ freed_empty (m_regions m).
 Definition bounded_bases m := forall b r, object_region b (m_regions m) = Some r -> addr b <= 2^48.

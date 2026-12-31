@@ -24,7 +24,7 @@ Lemma history log rest i caller D c how : explains log rest i caller D c how ->
 Proof.
   induction 1; cbn zeta in *.
   1: split; [exact Root|constructor].
-  all: destruct IHexplains_extended as [Prev Saved].
+  all: destruct IHexplains_extended_roots as [Prev Saved].
   all: try solve [now apply Forall_cons_iff in Saved].
   all: split; [|constructor; assumption]; try exact Prev.
   - destruct H1 as (_ & _ & _ & _ & _ & (sig & Sig & _ & Name) & _). eapply fixed_child; eassumption.

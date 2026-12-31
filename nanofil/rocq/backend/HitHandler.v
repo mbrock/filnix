@@ -126,7 +126,7 @@ Proof.
  split;[reflexivity|]. do 8 (split;[assumption|]). split;[exact End|].
  apply Resume;[|exact Replay]. split;[exact (Within t Map)|].
  assert (Pc : SelectReturn.caller_pc (call_machine child) = address_of (addr (files i)) (S p)).
- { inversion Fast;subst. match goal with H:FastEvent.fast_ask _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ |- _ =>
+ { inversion Fast;subst. match goal with H:FastEvent.fast_ask_roots _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ |- _ =>
    destruct H as (_ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & (Cont & _ & _ & _ & _ & _ & Enter) & _);
    exact (eq_trans (proj1 Enter) Cont) end. }
  unfold DirectHistory.actual in Actual. rewrite Pc in Actual. exact Actual.

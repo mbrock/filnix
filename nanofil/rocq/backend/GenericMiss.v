@@ -42,7 +42,7 @@ Definition no_named_generic_row (i : id) (u : machine) (j : id) (q : nat) := for
     the stack limit before it promotes the arguments. This
     rule refuses tuple results, including the wide results whose signature
     now selects the generic entry. *)
-Definition generic_entry (i : id) (p : nat) (u : machine) (j : id) (q : nat) (D : footprint)
+Definition generic_entry_roots extra (i : id) (p : nat) (u : machine) (j : id) (q : nat) (D : footprint)
     (origin : function_call) how (D' : footprint) (child : function_call) site cfg F :=
   let A := files i in let B := files j in let w := active_world V i D in
   let k := address_of (addr A) (S p) in let base := get_reg S64 RSI u in
@@ -51,7 +51,7 @@ Definition generic_entry (i : id) (p : nat) (u : machine) (j : id) (q : nat) (D 
   unique_line files locate i (S p) /\
   exists xs f symbol sig thread,
     let n := site_name site in let args := site_args site in let m := c_mem cfg in
-    BufferedOrigin.reaches_from how (LinkedIR.E_link L) (env A) origin cfg /\ indirect_site (env A) cfg site /\ is_free_name n = false /\
+    BufferedOrigin.reaches_from how (LinkedIR.E_link_roots extra L) (env A) origin cfg /\ indirect_site (env A) cfg site /\ is_free_name n = false /\
     (exists g block tmp, In (IFunc g) (program A) /\ In block (fn_blocks g) /\
       In (RawCall (site_result site) (Tmp tmp) args) (b_insts block)) /\
     Semantics.map_option (arg_x (env A) (fr_env (c_frame cfg))) args = Some xs /\
@@ -66,18 +66,20 @@ Definition generic_entry (i : id) (p : nat) (u : machine) (j : id) (q : nat) (D 
     BufferedOrigin.generic w (program A) origin how F child (buffer_args args) /\
     entered_generic F w child (buffer_args args) /\ registered_generic w thread child F D' /\
     limit u <= stack (call_machine child) - 24 + SelectVariadicDepth.promotion_depth args.
+Definition generic_entry := generic_entry_roots [].
 
 (** A fixed body binds the converted prefix. A variadic body retains the
     whole snapshot. Both use the frame fixed by this conversion. *)
-Definition miss i p u j q D origin how D' child bound receive :=
+Definition miss_roots extra i p u j q D origin how D' child bound receive :=
   exists raw site cfg F ys words fr,
   let f := call_function raw in let xs := call_arguments raw in
-  generic_entry i p u j q D origin how D' raw site cfg F /\
+  generic_entry_roots extra i p u j q D origin how D' raw site cfg F /\
   indirect_call_conv f (site_result site) (site_args site) xs = Some (Converted ys words) /\
   child = BufferedOrigin.with_arguments raw (if variadic_func f then xs else ys) /\
   bound = BufferedOrigin.packet ys xs /\ packet_frame f (ys,xs) = Some fr /\
-  receive = (fun v => exists o t, Receipt.receipt (LinkedIR.E_link L) (active_world V i D)
+  receive = (fun v => exists o t, Receipt.receipt (LinkedIR.E_link_roots extra L) (active_world V i D)
     (env (files i)) (env (files j)) F D' raw (address_of (addr (files i)) (S p)) v site o t).
+Definition miss := miss_roots [].
 
 Theorem grounded i p u j q D origin how D' child bound receive :
   miss i p u j q D origin how D' child bound receive ->

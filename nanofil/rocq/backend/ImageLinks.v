@@ -54,9 +54,9 @@ Theorem called count ge r j s xs m o t : checked count = true -> In r (functions
 Proof.
   intros Ok Here Owner Miss Name [depth E].
   destruct (complete _ _ _ _ Ok Here Owner Miss) as (_ & f & Link & Find & _).
-  destruct depth as [|k]; cbn [LinkedIR.E_n] in E.
+  destruct depth as [|k]; cbn [LinkedIR.E_n_roots] in E.
   - rewrite Name,Link in E. destruct E. discriminate.
-  - unfold LinkedIR.extend in E. rewrite Name,Link in E.
+  - unfold LinkedIR.extend_roots in E. rewrite Name,Link in E.
     exists f. split; [exact Find|].
     eapply LinkedIR.lift_crossing; [|exact (proj2 (proj2 E))]. intros. now exists k.
 Qed.

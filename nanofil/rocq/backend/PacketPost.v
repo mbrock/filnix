@@ -39,7 +39,7 @@ Lemma accept site0 m0 : m_regions m0 = [] -> LocatedMemory.canonical_memory m0 -
    LinkedIR.accepted E (env A) site0 xs m0 RetVoid (post m0).
 Proof.
   intros Empty Can N R Args. assert (Effect : E (env A) site0 xs m0 RetVoid (post m0)).
-  { exists 1%nat. cbn [LinkedIR.E_n]. unfold LinkedIR.extend. rewrite N. split; [reflexivity|]. split; [reflexivity|].
+  { exists 1%nat. cbn [LinkedIR.E_n_roots]. unfold LinkedIR.extend_roots. rewrite N. split; [reflexivity|]. split; [reflexivity|].
     exists (repeat null 4),None,fr,(-1),(final0 m0),RetVoid. rewrite R,Args. split; [reflexivity|].
     split; [reflexivity|]. split; [lia|].
     destruct (ir0 (LinkedIR.E_n lookup 0) _ Empty) as (Path & C & Stop & Freed). repeat split; assumption. }
