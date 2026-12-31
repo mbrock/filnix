@@ -472,7 +472,22 @@ AMD64 = Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Asm Amd64Xmm Amd64Tota
   BufferedPhiInput BufferedJump BufferedPhiMoves BufferedPhi BufferedUnreachable \
   BufferedNullLoad BufferedTouch BufferedLoad BufferedAtomicCall BufferedAtomicRoots BufferedPointerLoad \
   BufferedPollMoves BufferedPollRoots BufferedPollHelper BufferedPollEdge BufferedPollResume BufferedPollMap \
-  BufferedPollCompose BufferedArm BufferedBranch
+  BufferedPollCompose BufferedArm BufferedBranch \
+  BufferedArrivalArrays BufferedLocalArrays BufferedLocalPrivate BufferedLocalWrite \
+  BufferedEndLocals BufferedDeclarationGrant BufferedLocalNext BufferedDeclaration \
+  BufferedLocalRead BufferedLocalStore BufferedLocalPointerStore BufferedLocalAccess \
+  BufferedStoreFrame BufferedStoreRetained BufferedStore BufferedCas \
+  BufferedForward BufferedArrivalSpace BufferedArrivalStack BufferedEntryArrays \
+  BufferedArrivalMap BufferedArrivalSetup BufferedBody BufferedArrival \
+  BufferedGrant BufferedAllocSetup BufferedAllocation BufferedSnapshotRow \
+  BufferedPush BufferedInvoke BufferedEntryFunction BufferedCallRow \
+  BufferedReturnRoots BufferedMoves BufferedResume BufferedTransport \
+  BufferedBuffer BufferedLane BufferedTuple BufferedCopy \
+  BufferedDirectWide BufferedThunkFinish BufferedConvert BufferedBothExit \
+  BufferedNested BufferedPlainExit BufferedPairExit BufferedDispatch \
+  BufferedFinish BufferedTail BufferedLinks BufferedResult \
+  BufferedPop BufferedDelivery BufferedReturn BufferedLeave \
+  BufferedEnd BufferedOuter BufferedFixed
 
 REGS = OrderProof RegsProof LivenessRounds LivenessSweep LivenessCells RegsLiveSets \
   RegsLiveTotal RegsGenKill RegsLiveFixed RegsLivePaths RegsColorChoice RegsColorSafe \
