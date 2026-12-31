@@ -2083,3 +2083,7 @@ HitMachine.v
 HitPush.v
 HitFrame.v
 HitReturn.v
+HitEntry.v
+HitCursor.v
+HitHandler.v
+HitControl.v

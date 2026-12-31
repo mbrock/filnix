@@ -8,7 +8,7 @@ From Backend Require Import Asm Layout Amd64Word Amd64Memory Amd64Machine Amd64S
   Amd64Procedure Amd64ProcedureLoop Amd64File Gimso SelectTerms SelectRep SelectRuntime
   SelectImport SelectCrossEdge FunctionImage FileCuts ImageViews ImageExtended.
 From Backend Require LinkedIR LinkedRows ImagePoint ImageAdmission PacketRoot UniqueCheck.
-From Backend Require DirectEntry DirectInventory DirectPolicy DirectMachine StackWindow.
+From Backend Require DirectEntry DirectInventory DirectPolicy DirectMachine DirectHistory StackWindow.
 From Backend Require BufferedOrigin EntryCarry DirectPrefix Push NativeEntry.
 Import ListNotations.
 Local Open Scope string_scope.
@@ -25,8 +25,14 @@ Variable start : id.
 Variable first : function_call.
 Variable scope : id -> bool.
 Variable sites : world -> id -> function_call -> Prop.
+Variable request : DirectMachine.ByRequest.requests count.
 Let admitted := ImageAdmission.entry_with files sites.
-Let cur := DirectMachine.cursor files locate units relocate V L.
+Let cur := DirectMachine.ByRequest.cursor files locate relocate V L request.
+
+(** The processor may return from a getter on behalf of the caller.
+    Only a body return supplies an outcome from the IR. *)
+Definition actual (frame : @suspended count) (prev : BufferedOrigin.binding) (i caller : id) D c (how : BufferedOrigin.binding) v :=
+  caller = i -> DirectHistory.actual files V L i D c v.
 Let W := active_world V.
 Let account := explains_extended files locate units relocate V L start first.
 Definition called i D c := NativeEntry.called_at files locate units relocate V L start first i D c BufferedOrigin.ordinary.
@@ -42,6 +48,9 @@ Definition state (rest : list (@suspended count * BufferedOrigin.binding)) i cal
   (how = BufferedOrigin.ordinary /\ globals files V (call_memory c) /\
     caller <> i /\ agrees c /\ ImagePoint.visiting files locate relocate V L (map fst rest) i caller D c p u).
 Hypothesis Closed : closed_scope files locate units start scope.
+Variable other : id -> nat -> line -> Prop.
+Hypothesis Cases : DirectMachine.ByRequest.cases files locate units relocate V L request other.
+Hypothesis Indirect : forall i p l, other i p l -> l = fast_line.
 Hypothesis Good : forall i, scope i = true -> built (files i).
 Hypothesis Envs : LinkedRows.environments L.
 Hypothesis Place : placed files locate units relocate.
@@ -63,17 +72,6 @@ Hypothesis Select : forall i D c p, scope i = true -> admitted (W i D) i c -> ca
 Hypothesis Routes : forall i D c, called i D c -> admitted (W i D) i c ->
   ready (W i D) (program (files i)) c -> PacketRoot.stack_space (W i D) c -> DirectPolicy.routes files units V L i D c.
 Let crossing := Push.crossing files locate relocate start first.
-Lemma no_fast log i p u j q v rest D origin how : crossing log i p u j q v ->
-  state rest i i D origin how p u -> Push.fast files locate relocate V L state i p u j q v rest D origin how.
-Proof.
-  intros (_ & _ & _ & op & suf & args & h & At & Step) [(_ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & Cursor)|(_ & _ & Ne & _)];
-    [|contradiction]. intros d c receive Fast Facts.
-  destruct Fast as [i D origin how p u j q site b xs ys m F thread d A B w k c Route Ask].
-  destruct Ask as (_ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & (_ & _ & _ & _ & Line & _) & _).
-  destruct (DirectMachine.choose files locate units relocate V L i D origin Linked _ _ _ _ _ _ _ _ _ Cursor At Step)
-    as [(name & s & b0 & xs0 & m0 & f & th & d0 & Eq & _)|(n & r & Eq & _)];
-    unfold A in Line; rewrite At,Eq in Line; discriminate.
-Qed.
 Lemma override log i p u j q v rest D origin how : crossing log i p u j q v ->
   account log rest i i D origin how -> state rest i i D origin how p u ->
   Push.override files units V L state i p u j q v rest D origin how.
@@ -81,7 +79,10 @@ Proof.
   intros (Run & _ & _ & op & suf & args & h & At & Step) Parent
     [(-> & _ & _ & Scope & Start & Anchor & ParentSpace & Bound & Within & Called & Ready & End & Cursor)|(_ & _ & Ne & _)]; [|contradiction].
   intros site b xs m F thread d name C Over Ask Target [Room Global].
-  destruct (DirectMachine.choose files locate units relocate V L i D origin Linked _ _ _ _ _ _ _ _ _ Cursor At Step)
+  destruct (DirectMachine.ByRequest.choose files locate units relocate V L i D origin request other Cases Linked
+    _ _ _ _ _ _ _ _ _ Cursor At Step) as [Extra|Named].
+  { destruct Ask as (_ & _ & _ & _ & _ & _ & Line & _). rewrite At,(Indirect _ _ _ Extra) in Line. discriminate. }
+  destruct Named
     as [(symbol & s0 & b0 & xs0 & m0 & f0 & th0 & d0 & Eq & Over0 & Ask0 & Can & _)|(key & answer & Eq & _)].
   2: { destruct Ask as (_ & _ & _ & _ & _ & _ & Line & _). rewrite At,Eq in Line. discriminate. }
   pose proof (proj1 (UniqueCheck.away files locate relocate i _ _ _ _ _ _ _ Step)) as Away.
