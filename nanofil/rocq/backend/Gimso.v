@@ -440,10 +440,26 @@ Definition ir_outcome environment call why state :=
   end.
 
 (** The IR has no processor faults or limits on runtime storage.
-    It also lacks exits from callbacks. Apart from division faults,
-    stack overflow, runtime memory exhaustion, requests above the heap's
-    maximum alignment and callback exits,
-    every machine stop must match an outcome of the IR call. *)
+    It also lacks exits from callbacks and assertions about the runtime's
+    private state. Apart from division faults, stack overflow, runtime
+    memory exhaustion, requests above the heap's maximum alignment,
+    callback exits and failed runtime assertions, every machine stop must
+    match an outcome of the IR call.
+
+    A call into another file or a library, a redirected call and a
+    callback may each report a failed assertion, and we excuse the stop.
+    They could already report exhausted memory in the same places, with
+    the same excuse. No contract in this directory names the new reason
+    for a particular call yet. The contract for setjmp, which we are still
+    proving, will name it for two. The function [zlongjmp] stops when the
+    thread defers signals less deeply than it did at the matching setjmp.
+    The function [filc_jmp_buf_recreate] stops on a second visit to a
+    setjmp when the thread's native frame or its number of allocation
+    roots has changed.
+
+    The base contract gives this reason to no helper that compiled code
+    calls for its own purposes, as [helpers_never_assert] shows. A failed
+    check of a pointer or a jump token still needs a matching trap. *)
 Definition preserves_outcomes program assembly :=
   forall runtime (addrs : line_addresses runtime assembly) environment call why state,
     honest runtime -> environment_of program runtime environment -> linked runtime assembly addrs program environment ->

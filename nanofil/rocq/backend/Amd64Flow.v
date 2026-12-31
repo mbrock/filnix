@@ -25,10 +25,14 @@ Local Open Scope Z_scope.
 
 (** A helper can stop the program instead of returning to the caller.
     A failed check records the lower word and, when available, the IR
-    diagnosis. A missing diagnosis denotes a pointer to freed storage. *)
+    diagnosis. A missing diagnosis denotes a pointer to freed storage.
+
+    The runtime also checks its own private state with assertions that
+    say nothing about the program's pointers. We use [FailedAssertion]
+    when one of these assertions stops the process. *)
 Inductive stop_reason := Exhausted | SizePanic | AlignmentPanic | BeginOverflow
 | FailedCheck (lower : Z) (diagnostic : option Memory.reason) | CallbackExit
-| FailedFreeGlobal (lower : Z).
+| FailedFreeGlobal (lower : Z) | FailedAssertion.
 
 (** The file runner consults [helper_stop] only when [call_helper]
     has no successor. A missing contract supplies neither result. *)

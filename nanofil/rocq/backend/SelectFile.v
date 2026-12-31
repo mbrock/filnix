@@ -13,15 +13,17 @@ Import ListNotations.
 Local Open Scope Z_scope.
 
 (** A native program can run out of stack or exit through a callback.
-    The IR models neither event. It also leaves allocation requests
-    to the runner, which reports [OutOfMemory] if the allocator refuses.
+    An imported runtime call can also fail an assertion about the
+    runtime's own state. The IR models none of these events. It leaves
+    allocation requests to the runner, which reports [OutOfMemory] if the
+    allocator refuses.
 
     On x86-64 the runtime rejects alignments above half a heap chunk
     (262144 bytes, filc_runtime.h:4029). The validator limits requests
     to 4096 bytes, so a correctly compiled allocation fits. *)
 Definition runtime_exception why v :=
   match why with
-  | RuntimeStop _ (Exhausted | BeginOverflow | CallbackExit) => True
+  | RuntimeStop _ (Exhausted | BeginOverflow | CallbackExit | FailedAssertion) => True
   | RuntimeStop _ AlignmentPanic => 262144 < get_reg S64 RDX v
   | _ => False
   end.

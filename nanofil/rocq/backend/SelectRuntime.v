@@ -953,6 +953,22 @@ Definition allowed_stop name v (why : stop_reason) :=
   | _ => if data_getter w name then why = BeginOverflow \/ why = Exhausted else False
   end.
 
+(** An imported call may stop because the runtime fails one of its own
+    assertions, and [preserves_outcomes] in Gimso.v excuses that stop.
+    This contract never gives that reason to a helper, so the excuse
+    cannot hide a stop at a call that the compiler inserts. *)
+Lemma helpers_never_assert name v : allowed_stop name v FailedAssertion -> False.
+Proof.
+  set (others := if data_getter w name then FailedAssertion = BeginOverflow \/ FailedAssertion = Exhausted else False).
+  assert (Other : others -> False) by (subst others; destruct (data_getter w name); intuition discriminate).
+  assert (Cursor : cursor_failure v FailedAssertion -> False) by (intros (? & ? & Bad & _); discriminate Bad).
+  unfold allowed_stop. fold others. clearbody others.
+  repeat match goal with
+    | |- others -> False => exact Other
+    | |- match ?x with _ => _ end -> False => destruct x end.
+  all: first [exact Cursor|intro Bad; decompose [or and ex] Bad; discriminate].
+Qed.
+
 (** An atomic read takes both words from the box when the tag is odd.
     Otherwise it pairs the primary address with the direct [[lower]]. *)
 Definition atomic_pair v a array base :=
