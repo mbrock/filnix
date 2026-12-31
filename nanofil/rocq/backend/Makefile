@@ -423,6 +423,9 @@ AMD64 = Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Asm Amd64Xmm Amd64Tota
   ArrivalStack ArrivalSpace ArrivalArrays ArrivalMap ArrivalSetup RootArrival RootBody \
   RootPhiInput RootJump RootPhiMoves RootPhi RootPositionRows RootRoutes \
   RootSlots RootInteger RootCounts RootMath RootReal \
+  RootHelper RootHeld RootPollWindow RootPollRun RootPollPrepare \
+  RootPollLines RootPollHelper RootPollEdge RootPollResume RootPollMap \
+  RootUpdate \
   AdapterExit FailureBoundary AdapterGuard AdapterLocals AdapterFrame \
   SplitSetup SplitProtect SplitRestore SplitMoves SplitDelivery SplitReturn AdapterCompiled \
   AdapterFinish AdapterPointer AdapterScalar AdapterWide \

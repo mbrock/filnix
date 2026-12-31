@@ -2310,6 +2310,17 @@ RootInteger.v
 RootCounts.v
 RootMath.v
 RootReal.v
+RootHelper.v
+RootHeld.v
+RootPollWindow.v
+RootPollRun.v
+RootPollPrepare.v
+RootPollLines.v
+RootPollHelper.v
+RootPollEdge.v
+RootPollResume.v
+RootPollMap.v
+RootUpdate.v
 AdapterSplit.v
 AdapterLocal.v
 RootResume.v
