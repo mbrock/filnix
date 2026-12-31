@@ -16,6 +16,8 @@ From Backend Require Import Asm Layout Amd64Word Amd64Memory Amd64Machine Amd64S
   SelectContext SelectFramedSafety SelectImport SelectCrossEdge FunctionImage.
 From Backend Require GenericMiss Refusal BufferEntry Amd64ByteOpenLookup Amd64WordFile.
 From Backend Require BufferedOrigin BufferedEvent LinkedIR ImageViews PacketRoot FastEvent.
+From Backend Require DirectNarrow DirectManifest Ownership DirectInventory.
+From Backend Require Import SelectLocalSpace.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope list_scope.
@@ -34,6 +36,40 @@ Variable first : function_call.
 Local Abbreviation old := (FunctionImage.explains files locate units V L start first).
 Local Abbreviation active := (ImageViews.active_world V).
 
+(** Before the first getter fills a cache, a copy of an imported address
+    still needs a live object. We keep this fact for every file because
+    the next call can transfer control to another file. *)
+Definition globals m := forall i n g flag, let w := ImageViews.at_file V i in
+  value_only_import (program (files i)) n -> DirectInventory.foreign_fn w n = false ->
+  imported_data w n = Some (g,flag) -> DirectInventory.live m g.
+
+(** This reserve is provisional. If a caller holds a live local at the
+    base of the reserve, its child cannot allocate from the same base.
+    The flat check below rules out local objects in both frames. *)
+Definition entry_room j c := let space := local_space (ImageViews.at_file V j) in
+  (local_objects (call_function c) <> [] -> room space (call_memory c) (budget (local_objects (call_function c)))) /\
+  (nested (program (files j)) -> room space (call_memory c) (local_credit c)).
+Definition entry_facts j c := entry_room j c /\ globals (call_memory c).
+
+(** Even a leaf may allocate a local. We need the address bound and
+    stability whenever any function in this file has locals. *)
+Definition view_laws j := let w := ImageViews.at_file V j in let md := program (files j) in
+  ((exists g, In (IFunc g) md /\ local_objects g <> []) -> 2^47 <= fst (local_space w)) /\
+  ((exists g, In (IFunc g) md /\ local_objects g <> []) -> stable w).
+
+Lemma room_of_requirements j D c : local_requirements (active j D) (program (files j)) c -> entry_room j c.
+Proof. intros [Own Nested _ _]. exact (conj Own Nested). Qed.
+
+Lemma requirements j D c : view_laws j -> In (IFunc (call_function c)) (program (files j)) ->
+  entry_room j c -> local_requirements (active j D) (program (files j)) c.
+Proof.
+  intros [High Stable] Member [Own Nested]. constructor; [exact Own|exact Nested| |].
+  { intros (f & b & g & d & args & _ & _ & Called & Local & _). exact (High (ex_intro _ _ (conj Called Local))). }
+  intros [Local|(f & b & g & d & args & _ & _ & Called & Local & _)].
+  - exact (Stable (ex_intro _ _ (conj Member Local))).
+  - exact (Stable (ex_intro _ _ (conj Called Local))).
+Qed.
+
 Inductive explains_extended : list (@event count) -> list (@suspended count * BufferedOrigin.binding) -> id -> id -> footprint -> function_call -> BufferedOrigin.binding -> Prop :=
 | start_at : explains_extended [] [] start start (registered_frame (ImageViews.at_file V start)) first BufferedOrigin.ordinary
 | override_call log rest i D origin how p u j q site b xs m F thread D' name :
@@ -41,6 +77,7 @@ Inductive explains_extended : list (@event count) -> list (@suspended count * Bu
     let k := address_of (addr A) (S p) in let c := invoke b xs m u k in
     explains_extended log rest i i D origin how -> overrides files units i name j q ->
     direct_ask w A origin site b xs m p u F thread D' name -> direct_route L A B site b q ->
+    entry_facts j c ->
     explains_extended (into i p u j q :: log)
       ((Suspend i (S p) D origin (receives L A B w D' F c k site xs m),how) :: rest) j j D' c BufferedOrigin.ordinary
 | thunk_call log rest i D origin how p u j q site b xs m F thread D' :
@@ -48,6 +85,7 @@ Inductive explains_extended : list (@event count) -> list (@suspended count * Bu
     let k := address_of (addr A) (S p) in let c := invoke b xs m u k in
     explains_extended log rest i i D origin how -> ask w A origin site b xs m p u F thread D' ->
     routes L A B site b u -> label_pc (code B) (symbol_name b) = Some q ->
+    entry_facts j c ->
     explains_extended (into i p u j q :: log)
       ((Suspend i (S p) D origin (receives L A B w D' F c k site xs m),how) :: rest) j j D' c BufferedOrigin.ordinary
 | generic_call log rest i D origin how p u j q site b xs m F thread D' r :
@@ -56,6 +94,7 @@ Inductive explains_extended : list (@event count) -> list (@suspended count * Bu
     explains_extended log rest i i D origin how ->
     SelectLibrary.generic_ask w (program A) (addr A) (table A) origin site b xs m p u F thread D' ->
     getter_route files locate i j r (site_name site) -> defines_packet B site -> generic_route L A B site b q ->
+    entry_facts j c ->
     explains_extended (into i p u j q :: log)
       ((Suspend i (S p) D origin (generic_receives L A B w D' F c k site xs m),how) :: rest) j j D' c BufferedOrigin.ordinary
 | getter_call log rest i D origin how p u j q n receive l :
@@ -68,10 +107,12 @@ Inductive explains_extended : list (@event count) -> list (@suspended count * Bu
     explains_extended (back j (owner frame) (resume frame) v :: log) rest (owner frame) (owner frame) (saved frame) (parent frame) previous
 | fast_call log rest i D origin how p u j q D' c receive :
     explains_extended log rest i i D origin how -> FastEvent.fast files locate relocate V L i p u j q D origin how D' c receive ->
+    entry_facts j c ->
     explains_extended (into i p u j q :: log)
       ((Suspend i (S p) D origin receive,how) :: rest) j j D' c BufferedOrigin.ordinary
 | missed_call log rest i D origin how p u j q D' c bound receive :
     explains_extended log rest i i D origin how -> GenericMiss.miss files locate relocate V L i p u j q D origin how D' c bound receive ->
+    entry_facts j c ->
     explains_extended (into i p u j q :: log)
       ((Suspend i (S p) D origin receive,how) :: rest) j j D' c bound
 | refused_call log rest i D origin how p u j q receive :
@@ -80,6 +121,7 @@ Inductive explains_extended : list (@event count) -> list (@suspended count * Bu
       ((Suspend i (S p) D origin receive,how) :: rest) j i D origin how
 | buffered_call log rest i D origin how p u j q D' c receive :
     explains_extended log rest i i D origin how -> BufferedEvent.buffered_call files locate units V L i p u j q D origin how D' c receive ->
+    entry_facts j c ->
     explains_extended (into i p u j q :: log)
       ((Suspend i (S p) D origin receive,how) :: rest) j j D' c BufferedOrigin.ordinary.
 Definition safe_extended : Prop :=
@@ -155,16 +197,25 @@ Qed.
 
 Definition ordinary_stack (rest : list (@suspended count)) := map (fun frame => (frame,BufferedOrigin.ordinary)) rest.
 
-Lemma lift log rest i caller D c : old log rest i caller D c ->
+(** The original rules do not constrain the memory at a call. To reuse
+    an explanation we need the entry facts for every memory that those
+    rules allow. [upgrade_flat] derives them from the file checks. *)
+Hypothesis Room : forall ge n j b xs m u k, L ge n = Some (env (files j),callee b) ->
+  entry_facts j (invoke b xs m u k).
+
+Local Lemma lift log rest i caller D c : old log rest i caller D c ->
   explains_extended log (ordinary_stack rest) i caller D c BufferedOrigin.ordinary.
 Proof.
-  induction 1; cbn [ordinary_stack map] in *; solve [econstructor; eassumption].
+  induction 1; cbn [ordinary_stack map] in *; try solve [econstructor; eassumption].
+  - eapply override_call; [eassumption|eassumption|eassumption|eassumption|eapply Room; exact (proj1 H2)].
+  - eapply thunk_call; [eassumption|eassumption|eassumption|eassumption|eapply Room; exact (proj1 H1)].
+  - eapply generic_call; [eassumption|eassumption|eassumption|eassumption|eassumption|eapply Room; exact (proj1 H3)].
 Qed.
 
 (** An old explanation rules out every new kind of call in the log,
     including calls that have already returned. In particular, all
     suspended callers and the active function keep ordinary bindings. *)
-Theorem conservative log rest i caller D c : old log rest i caller D c ->
+Local Theorem conservative log rest i caller D c : old log rest i caller D c ->
   forall stack j who d child how, explains_extended log stack j who d child how <->
     how = BufferedOrigin.ordinary /\ exists r, stack = ordinary_stack r /\ old log r j who d child.
 Proof.
@@ -269,7 +320,7 @@ Qed.
 (** This proof reuses an existing account of every reachable log.
     An image that actually takes one of the new calls needs its own
     proof that the extended rules explain that call. *)
-Theorem upgrade_reachable : built_at_calls -> agrees first ->
+Local Theorem upgrade_reachable : built_at_calls -> agrees first ->
   safe_execution files locate units relocate V L start first -> safe_extended.
 Proof.
   intros Good Root Safe log i p u R. destruct (Safe log i p u R) as (K & P & (r & j & D & c & One) & All).
@@ -287,7 +338,27 @@ Proof.
       unfold agrees in Agree. unfold owns,BufferEntry.owned,PacketRoot.image_owned in Own |- *. now rewrite Agree.
 Qed.
 
-Theorem upgrade : (forall i, built (files i)) -> agrees first ->
+Local Theorem upgrade : (forall i, built (files i)) -> agrees first ->
   safe_execution files locate units relocate V L start first -> safe_extended.
 Proof. intro Good. apply upgrade_reachable. intros log i p u rest D c R X. apply Good. Qed.
 End Accounts.
+
+(** The current checker excludes both local allocations and copies of
+    unpinned imports. Neither condition therefore requires a new promise
+    from the loader when we reuse a safety proof for a checked image. *)
+Theorem upgrade_flat {count} (raw : Fin.t count -> file) locate units relocate V providers start first :
+  let files := DirectManifest.image raw V providers in let L := DirectManifest.lookup raw V providers in
+  (forall i, built (files i)) -> DirectNarrow.checked raw V providers = true ->
+  agrees first -> safe_execution files locate units relocate V L start first -> safe_extended files locate units relocate V L start first.
+Proof.
+  intros files L Good Ok Agree. apply upgrade; [|exact Good|exact Agree]. intros ge n j b xs m u k Found.
+  pose proof (proj1 (forallb_forall _ _) Ok j (Ownership.full _ j)) as Check.
+  split.
+  - apply room_of_requirements with (D:=empty_frame). apply flat_locals; [exact (DirectNarrow.no_locals _ _ _ Check (DirectNarrow.linked raw V providers Good ge n j b Found))|].
+    intros g Member. exact (DirectNarrow.no_locals _ _ _ Check Member).
+  - intros i name g flag w ((f & block & d & F & B & I) & _ & Direct & Alias & Data & Free & Calls) No Row.
+    assert (P : DirectNarrow.check w (program (files i)) = true) by exact (proj1 (forallb_forall _ _) Ok i (Ownership.full _ i)).
+    pose proof (proj1 (forallb_forall _ _) P _ F) as H. cbn [DirectNarrow.test] in H. apply Bool.andb_true_iff in H as [_ H].
+    pose proof (proj1 (forallb_forall _ _) (proj1 (forallb_forall _ _) H _ B) _ I) as Pin.
+    cbn [DirectNarrow.pinned] in Pin. rewrite Direct,Alias,Data,No,Free,Calls in Pin. discriminate.
+Qed.

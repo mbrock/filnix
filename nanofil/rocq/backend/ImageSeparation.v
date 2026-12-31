@@ -168,7 +168,9 @@ Proof.
     unfold foreign in Away. destruct (destination _ _ _ _ _ _) as [[z t]|]; [|discriminate].
     destruct (Fin.eq_dec i z); congruence.
   - rewrite (Head eq_refl). eexists. split; [reflexivity|]. intros _. apply label_at.
-    destruct H0; [exact (proj2 (proj2 H3))|assumption|exact (proj2 (proj2 (proj2 (proj2 H4))))].
+    destruct H0; [|assumption|].
+    + match goal with R : direct_route _ _ _ _ _ _ |- _ => exact (proj2 (proj2 R)) end.
+    + match goal with R : generic_route _ _ _ _ _ _ |- _ => exact (proj2 (proj2 (proj2 (proj2 R)))) end.
 Qed.
 Lemma different log before i D origin rest D' other w md how next : E log before i i D origin how ->
   BufferedOrigin.buffered origin = true -> E log rest i i D' other next -> ready w md other -> False.

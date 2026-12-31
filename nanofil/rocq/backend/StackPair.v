@@ -9,7 +9,7 @@ From Backend Require Import Asm Plan Abi Layout Regs Amd64Flow Amd64Step Amd64Pr
   Gimso Amd64NativeHeap Amd64Machine Amd64Word Amd64Memory Amd64Procedure SelectRep SelectFootprint
   SelectRuntime SelectTerms SelectCrossEdge FunctionImage ImageViews SelectCrossPair SelectRebind.
 From Backend Require ImageEnvironment ImageBuild ImageLines Placement Resolution ResolutionControl
-  SelectCrossImage Ownership DirectManifest DirectSafety DirectNarrow DirectGrants DirectBuild PacketRoot.
+  SelectCrossImage Ownership DirectManifest DirectSafety DirectNarrow DirectGrants DirectBuild PacketRoot ImageExtended.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope list_scope.
@@ -232,7 +232,7 @@ Qed.
 
 (** The same program that reaches the fifth argument satisfies the
     safety theorem for every execution from this entry. *)
-Theorem safe : safe_execution files locate units relocate views
+Theorem safe : ImageExtended.safe_extended files locate units relocate views
   (DirectManifest.lookup raw views providers) source_id request.
 Proof.
   refine (DirectBuild.finite symbols 0 source lines points 2 accepted (fun _ _ => None) helpers

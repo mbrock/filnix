@@ -124,7 +124,10 @@ Theorem actual :
   receipt result /\ E returned [] i i empty_frame first BufferedOrigin.ordinary.
 Proof.
   intro E. assert (Push : E arrive stack0 j j saved_bytes child BufferedOrigin.ordinary).
-  { eapply fast_call; [apply start_at|exact instance]. }
+  { eapply fast_call; [apply start_at|exact instance|]. split.
+    - apply room_of_requirements with (D:=saved_bytes). apply flat_locals; [reflexivity|].
+      intros g [Eq|[]]. injection Eq as <-. reflexivity.
+    - intros z n g flag w0 _ _ Row. discriminate. }
   split; [exact (reached_run 40 arrive j 5 sent at40)|]. split; [vm_compute;repeat split|].
   split; [exact Push|]. split; [exact (reached_run 52 returned i (S p) result at52)|].
   split; [vm_compute;repeat split|]. split; [exact receive|].
