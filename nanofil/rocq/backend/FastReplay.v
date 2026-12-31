@@ -5,18 +5,18 @@
 From Stdlib Require Import List String ZArith Lia Relations.
 From Nanofil Require Import Term Syntax Values Memory Semantics ExternalMachine.
 From Backend Require Import Asm Layout Amd64Machine Amd64ProcedureLoop Amd64File Gimso OpenIR SelectTerms SelectRuntime SelectContext SelectRep SelectFramedSafety SelectImport SelectCrossEdge FunctionImage.
-From Backend Require LinkedIR ImageViews SelectFreeLink.
+From Backend Require LinkedIR ImageViews SelectFreeLink BufferedOrigin.
 From Backend Require Import FastEvent ImageExtended FastPair FastEntry FastFrame.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope Z_scope.
 
 Definition receipt := fast_receives link A B w saved_bytes frame child k site [WInt wide] ArenaEntry.m.
-Definition stack0 := [Suspend i (S p) empty_frame first receipt].
+Definition stack0 := [(Suspend i (S p) empty_frame first receipt,BufferedOrigin.ordinary)].
 Definition arrive := [into i p u j 5].
 Definition returned := back j i (S p) result :: arrive.
 
-Lemma request : fast_ask link w A B first site bind [WInt wide] [WInt 7] ArenaEntry.m p u frame input saved_bytes 5.
+Lemma request : fast_ask link w A B first BufferedOrigin.ordinary site bind [WInt wide] [WInt 7] ArenaEntry.m p u frame input saved_bytes 5.
 Proof.
   do 3 (split; [reflexivity|]). split.
   - eexists. split.
@@ -42,9 +42,9 @@ Proof. exists (Ret (WInt 7)),ArenaEntry.m. split; [exact delivered_seven|exact l
 
 Definition units0 (_ : Fin.t 2) := O.
 Definition event0 := fast files locate no_reloc V link.
-Lemma instance : event0 i p u j 5%nat empty_frame first saved_bytes child receipt.
+Lemma instance : event0 i p u j 5%nat empty_frame first BufferedOrigin.ordinary saved_bytes child receipt.
 Proof.
-  exact (fast_push files locate no_reloc V link i empty_frame first p u j 5%nat site bind [WInt wide] [WInt 7]
+  exact (fast_push files locate no_reloc V link i empty_frame first BufferedOrigin.ordinary p u j 5%nat site bind [WInt wide] [WInt 7]
     ArenaEntry.m frame input saved_bytes ltac:(vm_compute;reflexivity) request).
 Qed.
 
@@ -119,15 +119,15 @@ Proof. apply (sound n [] i 5 input). apply begin_at; reflexivity. Qed.
 Theorem actual :
   let E := explains_extended files locate units0 no_reloc V link i first in
   reaches files locate no_reloc i first arrive j 5 sent /\ hit arrive j 5 sent /\
-  E arrive stack0 j j saved_bytes child /\
+  E arrive stack0 j j saved_bytes child BufferedOrigin.ordinary /\
   reaches files locate no_reloc i first returned i (S p) result /\ resumed returned i (S p) result /\
-  receipt result /\ E returned [] i i empty_frame first.
+  receipt result /\ E returned [] i i empty_frame first BufferedOrigin.ordinary.
 Proof.
-  intro E. assert (Push : E arrive stack0 j j saved_bytes child).
+  intro E. assert (Push : E arrive stack0 j j saved_bytes child BufferedOrigin.ordinary).
   { eapply fast_call; [apply start_at|exact instance]. }
   split; [exact (reached_run 40 arrive j 5 sent at40)|]. split; [vm_compute;repeat split|].
   split; [exact Push|]. split; [exact (reached_run 52 returned i (S p) result at52)|].
   split; [vm_compute;repeat split|]. split; [exact receive|].
-  exact (resume_at files locate units0 no_reloc V link i first arrive [] (Suspend i (S p) empty_frame first receipt)
-    j j saved_bytes child result Push receive).
+  exact (resume_at files locate units0 no_reloc V link i first arrive [] (Suspend i (S p) empty_frame first receipt) BufferedOrigin.ordinary
+    j j saved_bytes child BufferedOrigin.ordinary result Push receive).
 Qed.

@@ -8,7 +8,7 @@ From Nanofil Require Import Term Syntax Values Memory Runtime Semantics External
 From Backend Require Import Asm Layout Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Flow
   Amd64Procedure Amd64ProcedureLoop Amd64File Gimso SelectTerms SelectRep SelectRuntime
   SelectContext SelectFramedSafety SelectImport SelectCrossEdge FunctionImage.
-From Backend Require LinkedIR LinkedExact LinkedPacket SelectPacket ImageViews ImageOrigin Abi.
+From Backend Require LinkedIR LinkedExact LinkedPacket SelectPacket ImageViews BufferedOrigin Abi.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope list_scope.
@@ -47,10 +47,10 @@ Qed.
 (** A [[thunk]] jumps after the call. A pointer call tests the result
     flag instead. The caller must also identify the function object,
     the entry address and the arguments that the callee receives. *)
-Definition fast_ask L w A B origin site b xs ys m p u F thread D' q :=
+Definition fast_ask L w A B origin how site b xs ys m p u F thread D' q :=
   let n := site_name site in let k := address_of (addr A) (S p) in let c := invoke b ys m u k in
   LinkedPacket.matched site (callee b) = true /\ fn_name (callee b) = n /\ is_free_name n = false /\
-  (exists cfg, ir_reaches (LinkedIR.E_link L) (env A) origin cfg /\ c_mem cfg = m /\
+  (exists cfg, BufferedOrigin.reaches_from how (LinkedIR.E_link L) (env A) origin cfg /\ c_mem cfg = m /\
     indirect_site (env A) cfg site /\ map_option (arg_x (env A) (fr_env (c_frame cfg))) (site_args site) = Some xs) /\
   table A n = Some b /\ find_fn (env B) n = Some (Semantics.Defined (callee b)) /\
   direct_route L A B site b q /\
@@ -61,28 +61,28 @@ Definition fast_ask L w A B origin site b xs ys m p u F thread D' q :=
   accessible S64 (get_reg S64 RSI u) u = true /\ word_at u (get_reg S64 RSI u) = address_of (addr B) q /\
   indirect_call_conv (callee b) (site_result site) (site_args site) xs = Some (Converted ys None) /\
   (continuation F = k /\ (S p < List.length (code A))%nat /\ valid_context w F c /\
-    ImageOrigin.fast w (program A) origin F c /\ nth_error (code A) p = Some fast_line /\
+    BufferedOrigin.fast w (program A) origin how F c /\ nth_error (code A) p = Some fast_line /\
     wire F = args_of (call_function c) /\ entered F w c) /\
   nth_error (code A) (S p) = Some (ins "test" "b" [imm 1;reg "al"]) /\
   registered_at w thread c F D' /\ (forall ds, site_result site <> CTuple ds).
 
 (** When both signatures agree exactly, conversion preserves typed arguments.
     The next instruction still distinguishes the call from a [[thunk]]. *)
-Lemma exact_request L w A B origin site b xs ys m p u F thread D' q tag :
+Lemma exact_request L w A B origin how site b xs ys m p u F thread D' q tag :
   fn_ret (callee b) = Abi.result_ret (site_result site) ->
   map fst (fn_params (callee b)) = map SelectPacket.arg_class (site_args site) ->
   Abi.call_signature (site_result site) (site_args site) = Some tag ->
   Forall2 (fun a x => word_at_class (fst a) x = Some x) (fn_params (callee b)) xs ->
-  (fast_ask L w A B origin site b xs ys m p u F thread D' q <->
-    ys = xs /\ fast_ask L w A B origin site b xs xs m p u F thread D' q).
+  (fast_ask L w A B origin how site b xs ys m p u F thread D' q <->
+    ys = xs /\ fast_ask L w A B origin how site b xs xs m p u F thread D' q).
 Proof.
   intros Sig Args Code Typed. split; [intro R|now intros [-> R]].
   pose proof R as (_ & _ & _ & _ & _ & _ & _ & _ & _ & _ & Conv & _).
   rewrite (LinkedExact.exact_conv _ _ _ tag Sig Args Code Typed) in Conv. injection Conv as <-. now split.
 Qed.
 
-Lemma not_thunk L w A B origin site b xs ys m p u F thread D' q :
-  fast_ask L w A B origin site b xs ys m p u F thread D' q ->
+Lemma not_thunk L w A B origin how site b xs ys m p u F thread D' q :
+  fast_ask L w A B origin how site b xs ys m p u F thread D' q ->
   forall w' origin' s b' zs m' G th D, ~ ask w' A origin' s b' zs m' p u G th D.
 Proof.
   intros (_ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & No & _) w' origin' s b' zs m' G th D
@@ -91,8 +91,8 @@ Qed.
 
 (** When the child returns, its execution supplies the linked effect.
     The call itself makes no promise that the child will return. *)
-Lemma same_exit_effect L w A B origin site b xs ys m p u F thread D' q v raw t :
-  fast_ask L w A B origin site b xs ys m p u F thread D' q ->
+Lemma same_exit_effect L w A B origin how site b xs ys m p u F thread D' q v raw t :
+  fast_ask L w A B origin how site b xs ys m p u F thread D' q ->
   let k := address_of (addr A) (S p) in
   delivered_open_with (LinkedIR.E_link L) F (rebind w D') (env B) (invoke b ys m u k) k v raw t ->
   (exists zs, OpenIR.result_packet (site_result site) (LinkedIR.observed (site_result site) raw) zs) ->
@@ -119,24 +119,24 @@ Variable V : @ImageViews.views count.
 Variable L : LinkedIR.links.
 Local Abbreviation active := (ImageViews.active_world V).
 
-Inductive fast : id -> nat -> machine -> id -> nat -> footprint -> function_call ->
+Inductive fast : id -> nat -> machine -> id -> nat -> footprint -> function_call -> BufferedOrigin.binding ->
   footprint -> function_call -> (machine -> Prop) -> Prop :=
-| fast_push i D origin p u j q site b xs ys m F thread D' :
+| fast_push i D origin how p u j q site b xs ys m F thread D' :
     let A := files i in let B := files j in let w := active i D in
     let k := address_of (addr A) (S p) in let c := invoke b ys m u k in
     foreign files locate relocate i fast_line u = Some (j,q) ->
-    fast_ask L w A B origin site b xs ys m p u F thread D' q ->
-    fast i p u j q D origin D' c (fast_receives L A B w D' F c k site xs m).
+    fast_ask L w A B origin how site b xs ys m p u F thread D' q ->
+    fast i p u j q D origin how D' c (fast_receives L A B w D' F c k site xs m).
 
 (** The machine push fixes the child's return address. The route fixes
     its entry label and function, and the caller supplies its memory. *)
-Theorem grounded i p u j q D o D' c r : fast i p u j q D o D' c r ->
+Theorem grounded i p u j q D o how D' c r : fast i p u j q D o how D' c r ->
   call_machine c = push_address u (address_of (addr (files i)) (S p)) /\
   label_pc (code (files j)) (call_label c) = Some q /\
   (exists n, L (env (files i)) n = Some (env (files j), call_function c)) /\
   represents_memory (active i D) (call_machine c) (call_memory c).
 Proof.
-  intros X. destruct X as [i D origin p u j q s b xs ys m F thread D' A B w k c Route Ask].
+  intros X. destruct X as [i D origin how p u j q s b xs ys m F thread D' A B w k c Route Ask].
   destruct Ask as (_ & _ & _ & _ & _ & _ & (Link & _ & Label) & _ & _ & _ & _ & Off & _).
   destruct Off as (_ & _ & _ & _ & _ & _ & Enter).
   destruct Enter as (_ & _ & _ & _ & _ & _ & _ & _ & Ret & _). destruct Ret as [Hist].

@@ -288,7 +288,10 @@ Qed.
 
 (** We can follow a call into the next file even if it never returns.
     At each instruction the processor may choose new values for any
-    flags that the instruction leaves undefined. *)
+    flags that the instruction leaves undefined. The machine checks
+    only the label at [begin_at]. The safety theorems also require
+    a ready entry. As [ImageExtended.entry_agreement] shows, that
+    excludes a fixed function starting at its generic label. *)
 Inductive reaches (start : id) (first : function_call) : list event -> id -> nat -> machine -> Prop :=
 | begin_at p : label_pc (code (files start)) (call_label first) = Some p ->
     reaches start first [] start p (call_machine first)
