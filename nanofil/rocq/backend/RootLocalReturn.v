@@ -82,12 +82,12 @@ Theorem invoke_segment_with (allow_locals : bool) {result : FileCall.exit_contra
     SelectLayout.listing os (index x) (fn x) (lowered x) (context x) /\
     (action x = Entry -> has_private_entry (entry_plan (fn x) (lowered x)) = true ->
       shim (fn x) (lowered x) (context x) = [label (private_label (cx_name (rc_cx (context x))))])) ->
-  RootDelivery.calls_with OutsideStep w md os a route ge c result allow_locals (RootKind.Adapter base test) false l pc u.
+  run_by route (OutsideStep:=OutsideStep) BufferEntry.owned result ge lo (cuts os md)
+    (rep os md (RootDelivery.indexed_with w md os a ge base allow_locals OutsideStep route)) c false l pc u.
 Proof.
   intros outer pm res private target call pt l lf callers ws pop resume lines Stay Adapter [[Facts Outside Origin Program Path Replay Map0 Exit _ _ Roots Live Bank] [Actual Account]] State Neg Skip
     Member Suffix Plan Ctx Framed Depth LimitLocals Done Result Given Types Mode Room Find Ret Params Blocks Fixed Reserve Load Label Cut
     Resume Window Site Len Here Inside Nested Seed (x & Item & Start & Kind & Fn & Listed & Shim).
-  apply RootDelivery.adapter_with.
   pose proof Program as (Valid & Plain & Reads & Env).
   assert (Target : forall p r, Abi.lower_function sy g = Some p -> allocated_context sy g p = Some r -> SelectRuntime.local_target g r = true).
   { destruct (local_objects g) eqn:Obj; [intros; unfold SelectRuntime.local_target; now rewrite Obj|].
@@ -278,6 +278,7 @@ Proof.
   intros outer pm res private target call pt l lf callers ws pop resume lines Stay Test Inv State Neg Skip
     Member Suffix Plan Ctx Framed Depth Empty _ [Done _] Home Given Types Mode Room Find Ret Params Blocks Fixed Reserve Load Label Cut
     Resume Window Site Len Here Inside NoneHere Seed (x & Item & Start & Kind & Fn & Listed & Shim).
+  apply RootDelivery.adapter.
   refine (invoke_segment_with false LocalExit route base c s u pc f st locals b lead rest j cs m fuel pl rc d name sig args xs zs
     g first bs init dst Stay Test Inv State Neg Skip Member Suffix Plan Ctx Framed Depth Empty Done Home Given Types Mode Room Find
     Ret Params Blocks Fixed Reserve Load Label Cut Resume Window Site Len Here Inside _ Seed _).
