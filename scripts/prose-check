@@ -686,8 +686,19 @@ def main() -> int:
         if not items and not dom_issues:
             continue
 
-        with ThreadPoolExecutor(max_workers=4) as pool:
-            evaluated = list(pool.map(lambda it: evaluate_item(it, api_key), items))
+        try:
+            with ThreadPoolExecutor(max_workers=4) as pool:
+                evaluated = list(pool.map(lambda it: evaluate_item(it, api_key), items))
+        except urllib.error.HTTPError as err:
+            # An unpaid, revoked or throttled account must not block a push.
+            if err.code not in (401, 402, 403, 429):
+                raise
+            print(
+                f"prose-check: Jev refused the request (HTTP {err.code} {err.reason}); running structural checks only",
+                file=sys.stderr,
+            )
+            api_key = None
+            evaluated = [evaluate_item(it, None) for it in items]
 
         prose_scores = [r["readability"] for r in evaluated if r["role"] == "prose" and r["readability"] is not None]
         avg_read = round(sum(prose_scores) / len(prose_scores), 2) if prose_scores else None
