@@ -89,6 +89,7 @@ Proof.
   - left. eauto 10.
   - right. eauto 8.
   - exfalso. eapply outgoing_not_packet; eassumption.
+  - exfalso. match goal with H : nth_error _ _ = Some (ins0 _ [plt _]) |- _ => rewrite H in At; discriminate At end.
 Qed.
 
 Theorem miss_or_refused i p u j q D o how D' c bound r E0 a from reply : built (files j) ->
@@ -139,6 +140,7 @@ Proof.
   - exfalso. match goal with H : Refusal.refused _ _ _ _ _ _ _ _ _ _ _ _ _ _ |- _ =>
       destruct H as (d0 & raw & s & cfg & F & [Line _] & _) end. clash Line At.
   - exfalso. eapply outgoing_not_fast; eassumption.
+  - exfalso. match goal with H : nth_error _ _ = Some (ins0 _ [plt _]) |- _ => rewrite H in At; discriminate At end.
 Qed.
 Import BufferedEvent.
 
@@ -171,6 +173,8 @@ Proof.
     destruct H0; [|assumption|].
     + match goal with R : direct_route _ _ _ _ _ _ |- _ => exact (proj2 (proj2 R)) end.
     + match goal with R : generic_route _ _ _ _ _ _ |- _ => exact (proj2 (proj2 (proj2 (proj2 R)))) end.
+  - rewrite (Head eq_refl). eexists. split; [reflexivity|]. intro Same. contradict Same.
+    match goal with R : getter_route _ _ _ _ _ _ |- _ => exact (not_eq_sym (proj1 R)) end.
 Qed.
 Lemma different log before i D origin rest D' other w md how next : E log before i i D origin how ->
   BufferedOrigin.buffered origin = true -> E log rest i i D' other next -> ready w md other -> False.
@@ -217,5 +221,14 @@ Proof.
   - exfalso. match goal with H : Refusal.refused _ _ _ _ _ _ _ _ _ _ _ _ _ _ |- _ =>
       destruct H as (d0 & raw & s & cfg & F & Pk & _) end. eapply outgoing_not_packet; eassumption.
   - split; [reflexivity|]. eauto 8.
+  - exfalso. inversion Out; subst; cbn zeta in *.
+    all: match goal with
+    | H : BufferedOrigin.direct_ask _ _ _ _ _ _ _ _ _ _ _ _ _ _ |- _ =>
+        destruct H as (_ & _ & _ & _ & _ & (sig & _ & -> & _) & Line & _)
+    | H : BufferedOrigin.ask _ _ _ _ _ _ _ _ _ _ _ _ _ |- _ => destruct H as (_ & Line & _)
+    | H : BufferedOrigin.generic_ask _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ |- _ =>
+        destruct H as (_ & _ & _ & _ & _ & _ & _ & Line & _) end.
+    all: match goal with H : nth_error _ _ = Some (ins0 _ [plt _]) |- _ =>
+      pose proof (eq_trans (eq_sym H) Line) as Bad; discriminate Bad end.
 Qed.
 End Sep.

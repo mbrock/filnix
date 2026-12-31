@@ -376,7 +376,7 @@ AMD64 = Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Asm Amd64Xmm Amd64Tota
   DirectGetter DirectFunctionExample DirectSelect DirectLinks DirectCheck DirectPrefix DirectResources LibraryChoice LibraryEmpty LibrarySafety \
   DirectSafety DirectNarrow DirectGrants \
   BufferEntry BufferBody BufferCells BufferSize Receipt BufferReturn BufferCross Pointwise ThroughPacket NarrowReturn VoidReturn \
-  BufferedOrigin BufferedEvent FastEvent GenericMiss AdapterLabel Refusal ImageExtended EntryCarry ImageSeparation ScopeCheck \
+  BufferedOrigin BufferedEvent BufferedGetter BufferedVisit FastEvent GenericMiss AdapterLabel Refusal ImageExtended EntryCarry ImageSeparation ScopeCheck \
   NativeEntry Spine Push DirectCursor NativeDirect DirectUpgrade NativeCompatibility \
   DirectBuild DirectControl DirectPoll StackPair LibraryPolarity LibraryNested LibraryVariadic \
   MachineReplay FastPair FastEntry FastFrame FastReplay Separate BindingTest MachineControl RelayFirst RelayControl \

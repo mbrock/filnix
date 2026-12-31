@@ -25,6 +25,7 @@ Proof.
   - split; [apply H0|constructor; apply IHWhy].
   - split; [apply IHWhy|constructor; apply IHWhy].
   - split; [apply H0|constructor; apply IHWhy].
+  - split; [apply IHWhy|constructor; apply IHWhy].
 Qed.
 
 Lemma pending i D c : globals files V (call_memory c) ->

@@ -5,9 +5,9 @@
 
     A variadic function binds the converted parameters but reads the
     original words with va_arg. We save that choice of arguments with
-    each suspended caller and restore it on return. The getter rule
-    still requires the original request, so it does not cover a cold
-    getter from a fixed function entered through its adapter. *)
+    each suspended caller and restore it on return. A function that
+    received a packet can ask a [[getter]] to initialize a global.
+    No theorem yet proves that such a caller resumes after the visit. *)
 From Stdlib Require Import List String ZArith Bool.
 From Stdlib Require Fin.
 From Nanofil Require Import Term Syntax Values Memory Runtime Semantics ExternalMachine.
@@ -16,7 +16,7 @@ From Backend Require Import Asm Layout Amd64Word Amd64Memory Amd64Machine Amd64S
   SelectContext SelectFramedSafety SelectImport SelectCrossEdge FunctionImage.
 From Backend Require GenericMiss Refusal BufferEntry Amd64ByteOpenLookup Amd64WordFile.
 From Backend Require BufferedOrigin BufferedEvent LinkedIR ImageViews PacketRoot FastEvent.
-From Backend Require ImageGlobals.
+From Backend Require ImageGlobals BufferedGetter.
 From Backend Require Import SelectLocalSpace.
 Import ListNotations.
 Local Open Scope string_scope.
@@ -123,7 +123,14 @@ Inductive explains_extended : list (@event count) -> list (@suspended count * Bu
     explains_extended log rest i i D origin how -> BufferedEvent.buffered_call files locate units V L i p u j q D origin how D' c receive ->
     entry_facts j c ->
     explains_extended (into i p u j q :: log)
-      ((Suspend i (S p) D origin receive,how) :: rest) j j D' c BufferedOrigin.ordinary.
+      ((Suspend i (S p) D origin receive,how) :: rest) j j D' c BufferedOrigin.ordinary
+(** The caller received the packet. The getter receives no stack arguments. *)
+| buffered_getter log rest i D origin how p u j q n receive :
+    explains_extended log rest i i D origin how -> getter_route files locate i j q n ->
+    nth_error (code (files i)) p = Some (ins0 "call" [plt (getter_symbol (name_text n))]) ->
+    BufferedGetter.request files (active i D) origin how i j n u receive ->
+    explains_extended (into i p u j q :: log)
+      ((Suspend i (S p) D origin receive,how) :: rest) j i D origin how.
 Definition safe_extended : Prop :=
   forall log i p u, reaches files locate relocate start first log i p u -> let A := files i in
     recognised (code A) p /\ progress files locate relocate i p u /\

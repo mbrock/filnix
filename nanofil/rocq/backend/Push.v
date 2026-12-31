@@ -61,7 +61,10 @@ Definition refused := forall receive, Refusal.refused files locate relocate V L 
   child receive i D origin how.
 Definition buffered := forall d c receive, BufferedEvent.buffered_call files locate units V L i p u j q D origin how d c receive ->
   entry_facts files V j c -> child receive j d c BufferedOrigin.ordinary.
-Definition handlers := override /\ thunk /\ generic /\ getter /\ fast /\ missed /\ refused /\ buffered.
+Definition buffered_getter := forall n receive, getter_route files locate i j q n ->
+  nth_error (code A) p = Some (ins0 "call" [plt (getter_symbol (name_text n))]) ->
+  BufferedGetter.request files w origin how i j n u receive -> child receive i D origin how.
+Definition handlers := override /\ thunk /\ generic /\ getter /\ fast /\ missed /\ refused /\ buffered /\ buffered_getter.
 End One.
 
 (** The caller picks one child whose result will let it resume. *)
@@ -81,7 +84,7 @@ Proof.
   split; [exact (Choose _ _ _ _ _ _ _ Move Cover)|]. intros rest who d c bound Why.
   inversion Why; subst; match goal with Parent : explains_extended _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ |- _ =>
     pose proof (Every _ _ _ _ _ _ _ _ _ _ _ Move Parent (Cover _ _ _ _ _ Parent)) as Cases end.
-  all: destruct Cases as (Ovr & Th & Gen & Get & Fast & Miss & Ref & Buf).
+  all: destruct Cases as (Ovr & Th & Gen & Get & Fast & Miss & Ref & Buf & BufGet).
   - eapply Ovr; eassumption.
   - eapply Th; eassumption.
   - eapply Gen; eassumption.
@@ -90,5 +93,6 @@ Proof.
   - eapply Miss; eassumption.
   - eapply Ref; eassumption.
   - eapply Buf; eassumption.
+  - eapply BufGet; eassumption.
 Qed.
 End Cases.

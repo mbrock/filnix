@@ -204,6 +204,12 @@ Proof.
   assert (B : BufferedOrigin.buffered origin = true) by (inversion Out; assumption).
   exact (BufferedEvent.separated _ _ _ _ B Ready eq_refl).
 Qed.
+Lemma buffered_getter log i p u j q v rest D origin how : crossing log i p u j q v -> cursor rest i i D origin how p u ->
+  Push.buffered_getter files locate V cursor i p u j q v rest D origin how.
+Proof.
+  intros Move Here. destruct (parent _ _ _ _ _ _ _ _ _ _ _ Move Here) as (_ & Ready & _).
+  intros n receive _ _ [B _]. exfalso. exact (BufferedEvent.separated _ _ _ _ B Ready eq_refl).
+Qed.
 
 Lemma getter log i p u j q v rest D origin how : crossing log i p u j q v -> cursor rest i i D origin how p u ->
   Push.getter files locate V cursor i p u j q v rest D origin how.
@@ -274,6 +280,6 @@ Proof.
     split; [exact (getter _ _ _ _ _ _ _ _ _ _ _ Move Here)|].
     split; [exact (DirectCursor.no_fast files locate units relocate V L start first scope sites Linked log i p u j q v rest D origin how Move Here)|].
     split; [exact (missed _ _ _ _ _ _ _ _ _ _ _ Move Here)|]. split; [exact (refused _ _ _ _ _ _ _ _ _ _ _ Move Here)|].
-    exact (buffered _ _ _ _ _ _ _ _ _ _ _ Move Here).
+    split; [exact (buffered _ _ _ _ _ _ _ _ _ _ _ Move Here)|]. exact (buffered_getter _ _ _ _ _ _ _ _ _ _ _ Move Here).
 Qed.
 End Close.

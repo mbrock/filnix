@@ -44,7 +44,7 @@ Local Ltac row k := let E := fresh in let P := match goal with P : placed_at _ _
   pose proof (P k _ eq_refl) as E; rewrite ?Nat.add_succ_r, ?Nat.add_0_r in E; exact E.
 
 Lemma initialize d pc v l K ro arrays n g flag :
-  ImageOrigin.source w (program A) c -> honest W (rt B) -> compiles_to_amd64 (program B) (code B) ->
+  ColdOrigin.preservation_and_separation w (program A) c -> honest W (rt B) -> compiles_to_amd64 (program B) (code B) ->
   provider_sites files locate relocate W i c j q p u ->
   placed_at (code B) pc (skipn 5 (slow_lines d)) -> at_pc pc v ->
   8 <= stack v -> limit s - 32 <= stack v <= stack s -> stack v mod 16 = 0 -> reg64_at v RBX = tls s ->
@@ -86,7 +86,7 @@ Proof.
     rewrite (intact_regs _ _ _ _ Keep RBX) by (simpl; intuition discriminate). exact BX. }
   assert (Head : top x = top v) by (unfold top at 1; rewrite T; exact (intact_top _ _ _ _ U)).
   assert (After : retained_on w (program A) c l x K ro arrays).
-  { eapply retained_change_by; [exact (ColdOrigin.source_preservation _ _ _ Ready)|exact State|reflexivity|]. intros a _. split; reflexivity. }
+  { eapply retained_change_by; [exact (proj1 Ready)|exact State|reflexivity|]. intros a _. split; reflexivity. }
   assert (SP := intact_sp _ _ _ _ U).
   eapply (invoke_helper files locate relocate V D i c j p u receive q _ x end_name _ ltac:(now rewrite SP) H Comp Sites R4);
     [row 4%nat|right; now left|now rewrite SP|now rewrite SP|exact T|discriminate|exact (history_at _ _ _ _ _ _ _ _ After)|exact (locks_at _ _ _ _ _ _ _ _ After)|].

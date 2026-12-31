@@ -7,7 +7,7 @@ From Nanofil Require Import Syntax.
 From Backend Require Import Gimso SelectTerms SelectRuntime SelectImport SelectCrossEdge
   FunctionImage ImageExtended.
 From Backend Require GenericMiss BufferEntry BufferedOrigin BufferedEvent LinkedIR ImageViews PacketRoot.
-From Backend Require DirectNarrow DirectManifest Ownership NativeEntry ImageEnter EntryCarry.
+From Backend Require DirectNarrow DirectManifest Ownership NativeEntry ImageEnter EntryCarry BufferedGetter.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope list_scope.
@@ -85,6 +85,9 @@ Proof.
   - exfalso. destruct H as (raw & s & cfg & F & ys & words & fr & Packet & _). eapply GenericMiss.excludes; [exact Packet|exact Past].
   - exfalso. destruct H as (d & raw & s & cfg & F & Packet & _). eapply GenericMiss.excludes; [exact Packet|exact Past].
   - exfalso. eapply BufferedEvent.excludes; [exact H|exact Prev|exact Past].
+  - subst rest. split; [reflexivity|]. eexists. split.
+    2: eapply FunctionImage.get; [exact Prev|exact H|exact H0|reflexivity|exact (BufferedGetter.ordinary _ _ _ _ _ _ _ _ H1)].
+    reflexivity.
 Qed.
 
 (** A call through a pointer can also pass its arguments unchanged.

@@ -32,11 +32,11 @@ Let s := call_machine c.
     caller supplies [miss] from the same [cache_state] that supplies
     [published] when both words are nonzero. [SelectCold.entry_roots]
     requires the lock to be released before the call. *)
-Definition request j q n p u l K ro arrays g flag receive :=
+Definition request_by (source : Prop) j q n p u l K ro arrays g flag receive :=
   nth_error (code A) p = Some (ins0 "call" [plt (getter_symbol (name_text n))]) /\
   foreign files locate relocate i (ins0 "call" [plt (getter_symbol (name_text n))]) u = Some (j,q) /\
   (exists log, reaches files locate relocate i c log i p u /\ depth log O) /\
-  ImageOrigin.source w (program A) c /\ built (files j) /\ honest (active_world V j D) (rt (files j)) /\
+  source /\ built (files j) /\ honest (active_world V j D) (rt (files j)) /\
   getter_route files locate i j q n /\ getter_return_pc files locate i p j /\
   pushable files i p u /\ FunctionImage.room c u /\ data_binding files w i j n g /\
   imported_data w n = Some (g,flag) /\ provider_row files w (at_file V j) i j n /\
@@ -44,6 +44,8 @@ Definition request j q n p u l K ro arrays g flag receive :=
   FunctionImage.provider_sites files locate relocate (active_world V j D) i c j q p u /\ miss u g /\
   retained_on w (program A) c l u K ro arrays /\ SelectCold.entry_roots w c l K u /\
   receive = FunctionImage.cold_result files w i c l K ro u g flag.
+
+Definition request := request_by (ImageOrigin.source w (program A) c).
 
 (** The getter passes the original RSI to the start helper. A zero
     leaves the saved origin of the top frame in force. *)

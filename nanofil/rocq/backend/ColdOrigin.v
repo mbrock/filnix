@@ -16,6 +16,11 @@ Proof.
     destruct (PacketRoot.Generic.initial_call _ _ _ R) as (_ & Bad & _). congruence.
 Qed.
 
+(** The helpers must preserve the caller's roots. They cannot borrow
+    any byte that the caller registered as private. *)
+Definition preservation_and_separation w md c := preservation w md c /\
+  forall x, private (registered_frame w) x -> ~ lent (ImageOrigin.lender c) x.
+
 (** The physical loan omits argument words that the adapter never
     received. The helper still preserves all the saved registers and
     the same stack up to and including the public return address. *)

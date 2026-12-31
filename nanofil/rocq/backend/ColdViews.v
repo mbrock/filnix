@@ -67,7 +67,7 @@ Proof.
         split; [exact (shadow j i _ _ _ _ Shadow')|]. split; [exact Heap'|]. split; [exact (apart j i _ _ _ _ Space')|]. now split.
 Qed.
 
-Hypothesis Ready : ImageOrigin.source w (program A) c.
+Hypothesis Ready : ColdOrigin.preservation_and_separation w (program A) c.
 Hypothesis H : honest W (rt B).
 Lemma held name v t K m ro arr K' ro' arr' :
   checked_input W name v -> borrows W (ImageOrigin.lender c) name v -> call_helper (rt B) name v = Some t ->
@@ -79,10 +79,10 @@ Lemma held name v t K m ro arr K' ro' arr' :
   holds D w c m t K' ro' arr'.
 Proof.
   intros Valid Loan Call (_ & _ & _ & _ & Meta & Frames & _) (SP & NZ & Low & ls & Prefix) Initial Held Space Back Move.
-  pose proof (ColdOrigin.source_preservation _ _ _ Ready) as Facts.
+  pose proof (proj1 Ready) as Facts.
   apply (held_change_by w (program A) c v t K m ro arr K' m ro' arr' Facts Held);
     [apply (registered_ok _ _ H _ _ _ _ Valid Loan Call)| | |exact Back|].
-  - exact (ColdOrigin.private_outside _ _ _ Ready).
+  - exact (proj2 Ready).
   - eapply helper_surviving_by; [exact Facts|exact (links_held _ _ _ _ _ _ _ _ Held)|eassumption..].
   - apply Space. exact (space_held _ _ _ _ _ _ _ _ Held).
   - intros lw cap. now apply Move.

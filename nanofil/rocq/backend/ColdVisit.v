@@ -53,15 +53,18 @@ Qed.
 
 (** The provider runs its emitted [[getter]] with the caller's roots.
     On return the processor pops the same address that the call saved. *)
-Theorem visit n l K ro arrays g flag receive :
-  cold_structure files locate relocate V D i c j q n p u l K ro arrays g flag receive.
+Theorem visit_by (source : Prop) n l K ro arrays g flag receive :
+  (source -> ColdOrigin.preservation_and_separation w (program A) c) ->
+  request_by files locate relocate V D i c source j q n p u l K ro arrays g flag receive ->
+  exists state, visits files locate relocate V D i c j p u receive state /\ state q (push_address u (address_of (addr A) (S p))).
 Proof.
+  intro Protect.
   intros (Line & Route & (log & Reach & Depth) & Source & (_ & _ & (os & Built & Code & Unique) & _) & H &
     (Ne & Label & _) & (Hit & Apart) & (Bound & Low & Page) & (Range & Align & _ & Limit & Sep & Maps) &
     Data & Import & Provider & (lk & a & items & fs & Member & Flags & Flag & Empty) & Sites & Miss & State & Roots & Eq).
   subst receive. exists (ColdPath.path files locate relocate V D i c j p u (cold_result files w i c l K ro u g flag)).
   split; [apply ColdPath.covers|]. fold A B w W s in Source,Code,Unique,H,Label,Bound,Range,Limit,Sep,Import,State,Roots,Member.
-  pose proof (ColdOrigin.source_preservation _ _ _ Source) as Ready.
+  apply Protect in Source. pose proof (proj1 Source) as Ready.
   assert (Comp : compiles_to_amd64 (program B) (code B)) by (exists os; now auto).
   destruct (Provider g flag Data Import) as [Cache Local].
   pose proof (linked_data _ _ H _ _ _ Cache) as Links.
@@ -193,5 +196,12 @@ Proof.
                  rewrite get_set_reg_same by reflexivity. now apply wrap_small.
               ** exists K',ro',arr. split; [exact More|]. split; [|now split].
                  eapply retained_change_by; [exact Ready|exact After|reflexivity|]. intros r _. split; reflexivity.
+Qed.
+Theorem visit n l K ro arrays g flag receive :
+  cold_structure files locate relocate V D i c j q n p u l K ro arrays g flag receive.
+Proof.
+  intro Req. eapply visit_by; [|exact Req]. intro Src. split.
+  - exact (ColdOrigin.source_preservation _ _ _ Src).
+  - exact (ColdOrigin.private_outside _ _ _ Src).
 Qed.
 End Cold.
