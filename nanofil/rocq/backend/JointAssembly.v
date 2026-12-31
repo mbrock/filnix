@@ -8,7 +8,7 @@ From Nanofil Require Import Term Syntax Semantics ExternalMachine.
 From Backend Require Import Asm Amd64Machine Amd64Flow Amd64Procedure Amd64ProcedureLoop Amd64File Gimso
   SelectTerms SelectRuntime SelectRep SelectCrossEdge FunctionImage ImageViews ImageExtended.
 From Backend Require DirectManifest NextChoice Joint DirectBuild Ownership Resolution LocalNested SelectReturn.
-From Backend Require JointFamilies JointAdapter JointStart JointRoot JointBuildFacts JointCallProof JointAudit MarkRoute GetterVisit.
+From Backend Require JointFamilies JointAdapter JointStart JointRoot JointBuildFacts JointCallProof JointAudit MarkRoute GetterVisit JointStaying.
 Definition all_families := forall count raw locate units relocate V providers library provide marks start first Linked Services,
   @JointFamilies.Families count raw locate units relocate V providers library provide marks start first Linked Services.
 Theorem assemble : all_families -> Joint.supplied_image.
@@ -19,7 +19,7 @@ Proof.
   destruct (JointBuildFacts.world T base source listing points count Accepted choose H unit_at patches pairs V providers start first
     Resolve Place Library Outside) as (Good & Placed & Linked & Envs & Returns).
   destruct (Families count raw locate units relocate V providers library provide marks start first Linked Services)
-    as (Direct & Packet & Thunk & Generic & Named &
+    as (Direct & Packet & Named &
         Select & Entries & Remaining & Label & Inside & Choose).
   assert (Protect : JointFamilies.Protected raw locate units relocate V providers library provide marks).
   { exact (MarkRoute.protected raw locate units relocate V providers library provide marks). }
@@ -35,7 +35,9 @@ Proof.
     (GetterVisit.offer raw locate units relocate V providers start first)
     (JointCallProof.redirect raw locate units relocate V providers library marks)
     (JointCallProof.free raw locate units relocate V providers library marks)
-    (JointCallProof.helpers raw locate relocate V providers first) (Thunk G) (Generic G)).
+    (JointCallProof.helpers raw locate relocate V providers first)
+    (JointStaying.Thunk raw locate units relocate V providers library marks start first Linked Services)
+    (JointStaying.Generic raw locate units relocate V providers library marks start first Linked Services)).
   refine (JointAdapter.adapter raw locate units relocate V providers start first Linked Services
     (fun i => proj1 (DirectBuild.on_helpers T H first (Ownership.number count i)) Maps)
     Reserve Fixed Rows (JointStart.begin raw locate units relocate V providers start first Fixed Honest Outside Returns Space Linked Services Select)
