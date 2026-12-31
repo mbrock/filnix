@@ -494,7 +494,9 @@ AMD64 = Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Asm Amd64Xmm Amd64Tota
   BufferedStoreState BufferedStoreHelper BufferedStoreSlow BufferedStoreMoves \
   BufferedStoreBarrier BufferedStoreEnsure BufferedStoreInterval BufferedAtomicInvoke \
   BufferedAtomicStoreSetup BufferedAtomicStoreFrame BufferedAtomicUpdate BufferedAtomicPayload \
-  BufferedClearSegment BufferedClear BufferedPolling
+  BufferedClearSegment BufferedClear BufferedPolling JointLabel \
+  MainFiles MainReplay MainCells MainSpace MainRoots MainHeap MainTables MainLaws \
+  MainProtected EntryTarget MainAdmission MainRefusal Special
 
 REGS = OrderProof RegsProof LivenessRounds LivenessSweep LivenessCells RegsLiveSets \
   RegsLiveTotal RegsGenKill RegsLiveFixed RegsLivePaths RegsColorChoice RegsColorSafe \
