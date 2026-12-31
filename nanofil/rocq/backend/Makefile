@@ -507,7 +507,27 @@ AMD64 = Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Asm Amd64Xmm Amd64Tota
   MainGrants MainLinks MainHonest MainDelivery MainSupply MainInstance MainControls \
   LocalRootReplay LocalRootReturn EmptyBounds HandleHeader HandleCaptures \
   FixedWindow FixedOlder FixedRegistered FixedInside FixedPrivate FixedResume FixedStart \
-  SetjmpNeighbour
+  SetjmpNeighbour \
+  BufferedChannel BufferedChildScan BufferedCollect BufferedData \
+  BufferedEntryFast BufferedFunction BufferedGetCore BufferedGetSetup \
+  BufferedInitial BufferedItems BufferedLibraryPrefix BufferedOlder \
+  BufferedPaid BufferedPrefix BufferedProtect BufferedReceive \
+  BufferedRecovery BufferedRegister BufferedSendRun BufferedSettle \
+  BufferedSplitSetup BufferedSuspended BufferedTarget BufferedThunkReturn \
+  BufferedTrace BufferedTransmit BufferedScalar BufferedChildFixed \
+  BufferedScanGetter BufferedLocalGetterRow BufferedInstalled BufferedGuard \
+  BufferedFreeSetup BufferedSplitRestore BufferedHandoff BufferedLibraryTransmit \
+  BufferedCross BufferedSplitMoves BufferedFreeResume BufferedLibraryPacket \
+  BufferedSilent BufferedPointer BufferedSplitProtect BufferedSendLinks \
+  BufferedSend BufferedWide BufferedChildTarget BufferedChildCore \
+  BufferedGetCall BufferedSetup BufferedSplitDelivery BufferedFreeExit \
+  BufferedPacketFrame BufferedFastFrame BufferedRestart BufferedChildDirect \
+  BufferedChildAdmission BufferedGetRun BufferedFast BufferedSplitReturn \
+  BufferedReceipt BufferedFreeReturn BufferedFreeCall BufferedChildPacket \
+  BufferedGetterRow BufferedBegin BufferedRedirect BufferedCompiled \
+  BufferedThunk BufferedPacket BufferedFreeSegment BufferedBridge \
+  BufferedFree BufferedNamed BufferedChildren BufferedComplete \
+  BufferedLabel BufferedControl
 
 REGS = OrderProof RegsProof LivenessRounds LivenessSweep LivenessCells RegsLiveSets \
   RegsLiveTotal RegsGenKill RegsLiveFixed RegsLivePaths RegsColorChoice RegsColorSafe \
