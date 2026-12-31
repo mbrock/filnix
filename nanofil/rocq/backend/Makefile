@@ -377,6 +377,8 @@ AMD64 = Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Asm Amd64Xmm Amd64Tota
   DirectReturn DirectCall DirectProvider DirectProviderExample DirectPolicy DirectFrame DirectHistory DirectVisit DirectMachine DirectManifest \
   LibraryMixed LibraryOffer LibraryGeneric LibraryReceipt LibraryRegistered LibraryCut LibraryFree LibrarySegment LibraryTransmit \
   LibraryPacket LibraryBuffer \
+  RootSendLinks RootSendRun RootLibraryPrefix RootLibraryPacket RootLibraryRows \
+  RootLibraryFrame RootLibraryTransmit RootLibrary RootSendControl \
   DirectGetter DirectFunctionExample DirectSelect DirectLinks DirectCheck DirectPrefix DirectResources LibraryChoice LibraryEmpty LibrarySafety \
   DirectSafety DirectNarrow DirectGrants \
   BufferEntry BufferBody BufferCells BufferSize Receipt BufferReturn BufferCross Pointwise ThroughPacket NarrowReturn VoidReturn \

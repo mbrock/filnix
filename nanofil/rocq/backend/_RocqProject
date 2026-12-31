@@ -2007,6 +2007,15 @@ LibrarySegment.v
 LibraryTransmit.v
 LibraryPacket.v
 LibraryBuffer.v
+RootSendLinks.v
+RootSendRun.v
+RootLibraryPrefix.v
+RootLibraryPacket.v
+RootLibraryRows.v
+RootLibraryFrame.v
+RootLibraryTransmit.v
+RootLibrary.v
+RootSendControl.v
 DirectGetter.v
 DirectFunctionExample.v
 DirectSelect.v
