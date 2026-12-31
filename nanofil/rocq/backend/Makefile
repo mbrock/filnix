@@ -389,6 +389,7 @@ AMD64 = Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Asm Amd64Xmm Amd64Tota
   ProviderLoan ProviderRoot ProviderFinish ProviderTail ProviderReturn \
   ProviderFrames ProviderCollect ProviderOuter ProviderScan ProviderPrefix ProviderPromote ProviderOpen \
   ProviderPushed ProviderPrivate ProviderReceipt ProviderValues ProviderEnter ProviderBody \
+  ConvertedValues ConvertedPath ConvertedEnter ConvertedResult PacketRun IndexedReport ConvertedDelivery ConvertedLeave \
   PacketVisit PacketManifest PacketChoice PacketSend PacketReceipt PacketAccess ProviderDriver PacketDriver PacketFast \
   PacketAccessChange PacketGuard PacketBridge PacketSegment PacketRow \
   Redirect DeliveryDesign DeliveryProof DeliveryGrant Returning DeliveryControl DirectFrameWitness DirectRoute BadDelivery \

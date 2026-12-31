@@ -31,7 +31,7 @@ Theorem resume L w md origin c F thread D src dst k v site o t first :
   LinkedRows.environments L -> L src (site_name site) = Some (dst,call_function c) ->
   fn_name (call_function c) = site_name site -> find_fn dst (site_name site) = Some (Semantics.Defined (call_function c)) ->
   BufferEntry.label (call_function c) = Some (call_label c) ->
-  ready w md origin -> stack_space w origin -> slots_at origin v -> outer F = a -> loan F = lent origin ->
+  preservation w md origin -> stack_space w origin -> slots_at origin v -> outer F = a -> loan F = lent origin ->
   valid_context w F c -> entered_generic F w c (buffer_args (site_args site)) -> surviving a s -> registered_generic w thread c F D ->
   ExitHistory.trace w E first (call_memory c) -> Ledger.account w (call_memory c) t ->
   report E (rebind w D) dst c k v site o t ->
@@ -53,7 +53,7 @@ Proof.
   split; [exact (eq_trans (proj1 Restore) Addr)|]. split; [exact Restore|]. split.
   - exact (returned_links w F c v Valid Parents (fun p t L => proj1 (links_held _ _ _ _ _ _ _ _ Held p t L))).
   - split; [exact Words|]. split.
-    + rewrite Base. apply retained_rebind. exact (wide_retained w md origin (physical c) (erase F) Ready Base (enter _ _ _ _ Entry) Links Space v t K ro arr State Lock).
+    + rewrite Base. apply retained_rebind. exact (wide_retained_by w origin (physical c) (erase F) (entry_frames _ _ _ Ready) Base (enter _ _ _ _ Entry) Links Space v t K ro arr State Lock).
     + split; [rewrite <- Thread; exact Lock|]. split.
       * rewrite Loan,Base. refine (wide_backed w origin (physical c) (erase F) Base (enter _ _ _ _ Entry) v D
           Overflow Loan _ _ (bytes_held _ _ _ _ _ _ _ _ Held)).

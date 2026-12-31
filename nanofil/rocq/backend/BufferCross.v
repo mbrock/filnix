@@ -70,7 +70,8 @@ Proof.
   intros ((_ & Link & _ & Found & Name & _ & Label & _) & _ & _ & _ & _ & Valid &
     (_ & Ready & Base & Loan & _ & Survive & _) & Entry & Reg & _) Envs Space Slots Trace Account Report.
   refine (BufferReturn.resume L src (program A) origin c F thread D (env A) (env B) k v site o t first
-    Envs Link Name Found Label Ready Space Slots Base Loan Valid Entry Survive Reg Trace Account _).
+    Envs Link Name Found Label (SelectRetained.fixed_preservation _ _ _ Ready)
+    Space Slots Base Loan Valid Entry Survive Reg Trace Account _).
   destruct Report as (ys & words & raw & fr & fuel & ir & K & ro & arr & Conv & Out & Frame & Neg & Run & Stack & Final & Exit & Clean & Free &
     Restore & Parents & Words & Heap & Lock & Back & End & (Scan & Cells & Aux) & Held & Fit & Typed).
   exists ys,words,raw,fr,fuel,ir,K,ro,arr. do 11 (split; [assumption|]). split.
