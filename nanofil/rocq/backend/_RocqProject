@@ -2278,6 +2278,7 @@ AdapterStart.v
 AdapterEntry.v
 AdapterCases.v
 AdapterSplit.v
+AdapterLocal.v
 AdapterExit.v
 AdapterGuard.v
 AdapterLocals.v
