@@ -2488,3 +2488,13 @@ AdapterSend.v
 AdapterThunk.v
 AdapterNamed.v
 AdapterDispatchRows.v
+RootCollect.v
+RootScanGetter.v
+RootGetSetup.v
+RootGetCall.v
+RootGetRun.v
+RootFunction.v
+RootData.v
+RootReceive.v
+RootCross.v
+AdapterGetter.v
