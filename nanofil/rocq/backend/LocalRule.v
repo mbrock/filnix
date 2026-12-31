@@ -8,7 +8,7 @@ From Backend Require Import Asm Plan Layout Regs Amd64Word Amd64Machine Amd64Flo
   Amd64Procedure Amd64Step Amd64ProcedureLoop Amd64File Amd64Compiled SelectTerms SelectRuntime SelectCrossEdge
   FunctionImage ImageViews SelectDriver SelectFamilies SelectInvoke MarkCall Gimso SelectRouting.
 From Backend Require Rows DirectManifest NextChoice SameFileVariadic SameFileVariadicRow
-  SelectImport SelectScope Joint LibraryOffer Ownership SelectRun JointInvariant Sites RawPlan.
+  SelectImport SelectScope Joint LibraryOffer Ownership SelectRun JointInvariant Sites RawPlan ObjectWords.
 Local Open Scope string_scope.
 Local Open Scope Z_scope.
 Section Image.
@@ -92,11 +92,8 @@ Definition targets_by (local : id -> listing -> plan_item -> bool) := forall i o
     SelectImport.variadic_site md n g -> function_lower w n = Some b ->
     label_pc (code A) (impl_symbol 0 (name_text n)) = Some q ->
     linked_word (rt A) (impl_symbol 0 (name_text n) ++ ".body") 0 = Some body ->
-    SelectImport.generic_header w b (address_of (addr A) q) /\
-    forall v m, represents_memory w v m -> accessible S64 body v = true /\
-      forall pl p, Abi.lower_function (Abi.module_symbols md) g = Some pl ->
-        label_pc (code A) (impl_symbol (pl_sig pl) (name_text n)) = Some p ->
-        word_at v body = address_of (addr A) p.
+    ObjectWords.header w b None (address_of (addr A) q) 0 /\
+    ObjectWords.body w md (addr A) n g body.
 Lemma disabled : targets_by Joint.disabled.
 Proof. intros i os x A md w Build Member Hit. discriminate. Qed.
 

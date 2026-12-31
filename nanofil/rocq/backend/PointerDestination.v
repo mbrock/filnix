@@ -49,8 +49,10 @@ Proof.
   pose proof Ask as (_ & _ & Route & _ & _ & xs & f & label & sig & thread & _ & _ & _ &
     (g & b & tmp & Member & Block & Raw) & _ & Lower & Rep & Signature & Mismatch & Bound & _ & _ &
     Link & Found & Name & _ & Label & Pc & Child & _).
-  destruct (PointerPlan.checked raw units V providers locate relocate library provide protected_leaf ptr local Local Pass _ _ _ _ _ _ Member Block Raw) as (os & x & z & eb & off & idx & v & tag & rt0 & ch & size & cells & need & out & Ok & _).
-  destruct (Need (ex_intro _ i (ex_intro _ os (ex_intro _ x Ok)))) as (T & _ & _ & Low & Words & Full).
+  destruct (PointerPlan.checked raw units V providers locate relocate library provide protected_leaf ptr local Local Pass _ _ _ _ _ _ Member Block Raw) as (os & x & z & eb & off & idx & v & tag & rt0 & ch & size & cells & need & out & Ok & Built & HereX & _).
+  destruct (Need (ex_intro _ i (ex_intro _ os (ex_intro _ x Ok)))) as (T & _ & _ & Low & Load & Full).
+  pose proof (ImageWords.adapter raw locate V providers protected_leaf T ptr i os x
+    (conj Built (conj HereX (conj Ok (proj1 (Full i os x Ok))))) Load) as Words.
   destruct (PointerPlan.source raw units V providers locate relocate library provide protected_leaf ptr local Local Pass T _ _ _ _ _ _ Member Block Raw
     (fun k os x H => proj1 (Full _ _ _ H))) as (dest & tag0 & Sig & Ne & Rows).
   rewrite Signature in Sig. injection Sig as <-.

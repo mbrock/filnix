@@ -2565,6 +2565,15 @@ Sites.v
 SiteMarks.v
 Indirect.v
 SelfFast.v
+ObjectWords.v
+ImageWords.v
+LocalWords.v
+WordImage.v
+WordControl.v
+VarImage.v
+VarControl.v
+FastObject.v
+FastControl.v
 LocalRule.v
 LocalTable.v
 LocalBad.v

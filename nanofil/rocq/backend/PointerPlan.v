@@ -43,7 +43,8 @@ Proof.
 Qed.
 Lemma checked i f b r n args : In (IFunc f) (program (files i)) -> In b (fn_blocks f) ->
   In (RawCall r (Tmp n) args) (b_insts b) -> exists os x ord eb off idx p sig rt ch size cells need out,
-    ptr i os x = true /\ call_signature r args = Some sig /\
+    ptr i os x = true /\ Amd64Compiled.force_pieces (module_code_allocated (program (files i))) = Some os /\
+    In x (items (program (files i))) /\ call_signature r args = Some sig /\
     SelectDriver.action x = Instruction ord eb off (EPlain idx (dispatch p sig rt (fast_args args) ch size cells need out)).
 Proof.
   intros Member Block Raw. pose proof (proj1 (forallb_forall _ _) Pass i (Ownership.full _ i)) as T.
@@ -51,9 +52,9 @@ Proof.
   destruct (Amd64Compiled.force_pieces _) as [os|]; [|discriminate]. apply andb_true_iff in T as [_ T].
   apply In_nth_error in Member as [k At]. rewrite <- SelectScope.all_functions in T.
   destruct (SelectScope.selected_piece _ _ _ _ _ T At eq_refl) as [xs [Part All]].
-  cbn [items_of] in Part. destruct (setjmp_func _); [discriminate|].
+  cbn [items_of] in Part. destruct (setjmp_func _) eqn:Jump; [discriminate|].
   destruct (Abi.lower_function _ _) as [pl|] eqn:Lower; [|discriminate].
-  destruct (allocated_context _ _ _) as [rc|]; [|discriminate]. injection Part as <-.
+  destruct (allocated_context _ _ _) as [rc|] eqn:Ctx; [|discriminate]. injection Part as <-.
   destruct (lowered _ _ _ _ _ _ _ Lower Block Raw)
     as (pb & p & sig & rt & ch & size & cells & need & out & Sig & Pb & Pi).
   set (ws := fast_args args) in *.
@@ -61,11 +62,15 @@ Proof.
   destruct (kept_block_instruction reads pb (dispatch p sig rt ws ch size cells need out) eq_refl Pi) as (idx & _ & Op).
   pose proof (selected_block_in pl pb Pb) as Eb.
   apply In_nth_error in Eb as [ord Eb]. apply In_nth_error in Op as [off Op].
-  exists os,(Item k f pl rc (Instruction ord (build_eblock reads pb) off (EPlain idx (dispatch p sig rt ws ch size cells need out)))),ord,(build_eblock reads pb),off,idx,p,sig,rt,ch,size,cells,need,out.
-  split; [|now split]. apply (reject i os (program (files i)) k f pl rc ord (build_eblock reads pb) off idx p sig rt ws ch size cells need out).
-  apply (proj1 (forallb_forall _ _) All). right. apply in_or_app. right. apply numbered_in.
-  exists ord,(build_eblock reads pb). split; [exact Eb|]. apply in_or_app. right. apply in_or_app. left.
-  apply numbered_in. eexists off,_. split; [exact Op|now left].
+  set (x := Item k f pl rc (Instruction ord (build_eblock reads pb) off (EPlain idx (dispatch p sig rt ws ch size cells need out)))).
+  assert (Here : In x (function_items k f pl rc)).
+  { right. apply in_or_app. right. apply numbered_in.
+    exists ord,(build_eblock reads pb). split; [exact Eb|]. apply in_or_app. right. apply in_or_app. left.
+    apply numbered_in. eexists off,_. split; [exact Op|now left]. }
+  exists os,x,ord,(build_eblock reads pb),off,idx,p,sig,rt,ch,size,cells,need,out.
+  split; [apply (reject i os (program (files i)) k f pl rc ord (build_eblock reads pb) off idx p sig rt ws ch size cells need out);
+    exact (proj1 (forallb_forall _ _) All x Here)|].
+  split; [reflexivity|]. split; [apply item_origin; exists k,f,pl,rc; auto 6|now split].
 Qed.
 Lemma injective args args' : fast_args args = fast_args args' -> args = args'.
 Proof.
@@ -79,7 +84,7 @@ Lemma source T i g b r tmp args : In (IFunc g) (program (files i)) -> In b (fn_b
     forallb (Sites.row raw V providers locate protected_leaf i d args sig) (map ImageEnvironment.key (ImageEnvironment.functions T)) = true.
 Proof.
   intros Member Block Raw Test. destruct (checked _ _ _ _ _ _ Member Block Raw) as
-    (os & x & ord & eb & off & idx & p & sig & rt & ch & size & cells & need & out & Ok & Sig & Act).
+    (os & x & ord & eb & off & idx & p & sig & rt & ch & size & cells & need & out & Ok & _ & _ & Sig & Act).
   specialize (Test i os x Ok). unfold Sites.full,Sites.check,Sites.site_ok in Test.
   do 2 apply andb_true_iff in Test as [Test _]. apply andb_true_iff in Test as [_ Test]. rewrite Act in Test.
   match type of Test with context [SelectDynamicForm.decode ?op] =>

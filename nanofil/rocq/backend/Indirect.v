@@ -7,7 +7,7 @@ From Nanofil Require Import Term Syntax Values Semantics ExternalMachine.
 From Backend Require Import Asm Amd64Machine Amd64Flow Amd64File Amd64Word Amd64ProcedureLoop
   SelectTerms SelectDriver SelectRuntime SelectImport SelectCrossEdge FunctionImage ImageViews.
 From Backend Require ImageEnvironment ImageBuild Ownership DirectManifest NextChoice BufferEntry Joint.
-From Backend Require Provider OutsideRow Inventory Sites SelectDynamicForm SelectImportLane.
+From Backend Require Provider OutsideRow Inventory Sites SelectDynamicForm SelectImportLane ImageWords.
 Local Open Scope Z_scope.
 Module I := ImageEnvironment.
 Section Image.
@@ -30,10 +30,7 @@ Definition registry T := I.coherent T = true /\ forall i,
 (** Every file in the registered image uses the same deallocator. *)
 Lemma registered_free T i : registry T -> ge_free (env (files i)) = Memory.free_res.
 Proof. intros [_ Env]. rewrite Env. reflexivity. Qed.
-Definition words T := forall i j n b f l q, I.lower T n = Some b -> owner n = Some j ->
-  find_fn (env (files j)) n = Some (Semantics.Defined f) -> BufferEntry.label f = Some l ->
-  label_pc (code (files j)) l = Some q -> forall u m, represents_memory (at_file V i) u m ->
-  Amd64Step.accessible S64 (b+8) u = true /\ word_at u (b+8) = address_of (addr (files j)) q.
+Definition words := ImageWords.words raw V providers.
 (** The service receives the result and arguments of this instruction.
     The loader cannot choose a different signature for a difficult site. *)
 Definition outside {extra} T abort i x :=
@@ -53,7 +50,7 @@ Definition decoder := string -> machine -> Provider.refusal -> Prop.
 Definition requires_roots extra marks (abort:decoder) (ptr:id -> list (list (list line)) -> plan_item -> bool) :=
   (exists i os x, ptr i os x = true) -> exists T,
     child_runtime /\ registry T /\ (forall n, function_lower (shared_world V) n = I.lower T n) /\
-    words T /\ forall i os x, ptr i os x = true ->
+    ImageWords.targets raw locate V providers marks T ptr /\ forall i os x, ptr i os x = true ->
       Sites.full raw V providers locate marks T i os x = true /\ outside (extra:=extra) T abort i x.
 Definition requires := requires_roots nil.
 Lemma disabled {extra} marks abort : requires_roots extra marks abort Joint.disabled.

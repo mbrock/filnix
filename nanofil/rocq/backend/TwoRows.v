@@ -44,7 +44,10 @@ Proof.
     apply SelectRebind.honest_rebind; [|exact Honest]. constructor; intros; match goal with
     | H : valid_call _ _ _ |- _ => destruct H as [_ Bad]; contradiction end.
   - split; [exact (Indirect.build T 0 (src miss) (ls miss) points 1 built choose helpers V [] i)|].
-    split; [reflexivity|]. split; [intros j k n b f l q _ No; discriminate|].
+    split; [reflexivity|]. split.
+    { split.
+      - intros j os x Check b fast generic tag (k & n & f & l & q & Low & No & _). discriminate.
+      - intros j os x Check A ord eb off op idx out p sig args size cells need results n b g Act Dec Low No. discriminate. }
     intros j os x. rewrite (single j). unfold test. rewrite andb_true_iff. intros [Full Guard].
     split; [exact Full|]. unfold Indirect.outside. destruct (action x) as [| |a b c op| |]; try discriminate.
     destruct (SelectDynamicForm.decode op) as [((((((((idx,out),p),sig),args),size),cells),need),results)|]; [|discriminate].
