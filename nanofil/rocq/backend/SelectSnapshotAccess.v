@@ -58,9 +58,9 @@ Qed.
 (** Each stack write leaves the [[snapshot]] and its [[aux]] array
     untouched. The adapter can therefore read the remaining words
     with the same authority and obtain the same pointer bounds. *)
-Lemma after_spill w md c lo l v K ro arrays m xs b label :
+Lemma after_spill_by w md c lo l v K ro arrays m xs b label :
   let lf := lc_frame l in let f := lf_fn lf in let n := length (fn_params f) in
-  ready w md c -> retained_on w md c l v K ro arrays -> lc_mem l = promoted m xs b ->
+  preservation w md c -> retained_on w md c l v K ro arrays -> lc_mem l = promoted m xs b ->
   (xs <> [] -> fresh m (packet_request xs) b) -> (xs <> [] -> K (Memory.new_id m b) /\ ro (Memory.new_id m b) = true) ->
   (n <= length xs)%nat -> variadic_func f = true -> lf_at lf = Enter label None ->
   (xs <> [] -> lookup va_snapshot (view (lo_place lo f) (lf_store lf)) = Some (WPtr (mkPtr b (Ro (Memory.new_id m b))))) ->
@@ -69,7 +69,7 @@ Lemma after_spill w md c lo l v K ro arrays m xs b label :
     forall op z, fetch v b (lc_mem l) n op z -> fetch u b (lc_mem l) n op z.
 Proof.
   intros lf f n Ready Held Mem Fresh Root Len Var At Ptr u Map Change.
-  pose proof (retained_change _ _ _ _ _ _ _ _ _ Ready Held Map Change) as New.
+  pose proof (retained_change_by _ _ _ _ _ _ _ _ _ Ready Held Map Change) as New.
   split; [exact (access _ _ _ lo _ _ _ _ _ _ _ _ _ New Mem Fresh Root Len Var At Ptr)|].
   assert (Array : forall t, retained_on w md c l t K ro arrays -> (0 < n)%nat -> Amd64Aux.aux_address (Amd64Machine.bytes t) b = arrays (Memory.new_id m b)).
   { intros t State Pos. assert (Ne : xs <> []) by (intros E; rewrite E in Len; cbn in Len; lia).
@@ -89,3 +89,6 @@ Proof.
   apply (proj2 (protected_at _ _ _ _ _ _ _ _ Held _ (protect_reserved _ _ _ _ _ _ _ R) _ _ (proj1 (Root Ne)) Region)).
   unfold SelectHeap.in_array. split; [exact NZ|cbn [addr new_id]; lia].
 Qed.
+
+Definition after_spill w md c lo l v K ro arrays m xs b label (ready : ready w md c) :=
+  after_spill_by w md c lo l v K ro arrays m xs b label (fixed_preservation w md c ready).

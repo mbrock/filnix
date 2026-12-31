@@ -27,11 +27,12 @@ Proof.
   destruct (get_reg S64 R13 t =? 0); reflexivity.
 Qed.
 
-Theorem execute {OutsideStep : OpenIR.effect} {result : FileCall.exit_contract} w md {rt code}
+Theorem execute_by {OutsideStep : OpenIR.effect} {result : FileCall.exit_contract} w md {rt code}
     (a : addresses rt code) (mode : routing a) ge lo cut rep c l pc v K ro arrays m xs b g k ws zs ops vals n body target :
   let s := call_machine c in let t := staged k ops vals v b in let program := lines k ws zs ops vals g in
   let resume := (pc + List.length program)%nat in let run := run_by mode FileCall.owned result ge lo cut rep c in
-  SelectRuntime.ready w md c -> retained_on w md c l v K ro arrays -> backed c v ->
+  preservation w md c -> (forall t p, backed c t -> limit s - stack_slack <= p -> p <= stack s -> accessible S64 p t = true) ->
+  retained_on w md c l v K ro arrays -> backed c v ->
   lc_mem l = promoted m xs b -> (xs <> [] -> fresh m (packet_request xs) b) -> (xs = [] -> b = 0) ->
   (xs <> [] -> K (Memory.new_id m b) /\ ro (Memory.new_id m b) = true) -> get_reg S64 RAX v = b -> get_reg S64 RDX v = b ->
   (k <= 64)%nat -> 504 <= stack v <= stack s -> limit s - stack_slack <= stack v - 504 ->
@@ -49,10 +50,10 @@ Theorem execute {OutsideStep : OpenIR.effect} {result : FileCall.exit_contract} 
   (forall z, bare z = fill bank ws zs t ->
     run (cut target) l target (push_address (prepared z body) (address_of a resume))) -> run false l pc v.
 Proof.
-  intros s t program resume run Ready Held Back Mem Fresh Empty Root A D Fit Range Floor Enough Count Len
+  intros s t program resume run Ready Mapped Held Back Mem Fresh Empty Root A D Fit Range Floor Enough Count Len
     Stable Fetch Stack Slots Link Own Map Word LocalTarget Last Unique Here Open Done.
   assert (Small : wrap S64 b = b) by (rewrite <- A; apply wrap_small,get_reg_range).
-  destruct (stage a w md c lo l v b k ops vals K ro arrays m xs Ready Held Back Mem Fresh Root A Fit Range Floor
+  destruct (stage_by a w md c lo l v b k ops vals K ro arrays m xs Ready Held Back Mem Fresh Root A Fit Range Floor
     (Forall2_length Stack) Slots (full_words _ _ _ _ _ _ Stack Small))
     as (_ & SP & Pages & Outside & _ & Base & Aux & _). fold t in SP,Pages,Outside,Base,Aux.
   pose proof (pop_size k Fit) as Size.
@@ -81,7 +82,7 @@ Proof.
   assert (Array : (0 < n)%nat -> get_reg S64 R13 x = Amd64Aux.aux_address (Amd64Machine.bytes v) b).
   { intro N. rewrite Saved by (cbn; intuition discriminate). change (get_reg S64 R13 (bare u) = Amd64Aux.aux_address (Amd64Machine.bytes v) b).
     rewrite Image. apply R13a. destruct (Fresh ltac:(intro E; rewrite E in Enough; cbn in Enough; lia)) as [[Low _] _]. lia. }
-  refine (spill a c lo l mode ge cut rep b n g Count Unique w md v Ready Back Stable ops vals Stack _ x 0
+  refine (spill_by a c lo l mode ge cut rep b n g Count Unique v Mapped Back Stable ops vals Stack _ x 0
     (eq_trans Mx Mu) Private Ptr Array ltac:(lia) ltac:(lia) ltac:(fold s; lia) ltac:(fold s; lia) Stores
     ltac:(intros; apply Open; unfold stores; lia) _).
   intros y Final. assert (Y : bare y = t) by (unfold t,staged,stacked; rewrite <- Image; change (bare y = written ops vals 0 (reserved k u)); now rewrite <- Exact,written_bare).
@@ -99,6 +100,12 @@ Proof.
       ltac:(fold s; lia) _ Jump ltac:(apply Open; lia) ltac:(apply Open; lia) _).
     + unfold accessible. now rewrite (proj2 Same).
     + now rewrite (proj1 Same).
-    + apply (SelectTrace.stack_word w md c z _ Ready); [unfold backed; now rewrite (proj2 Same),Pages|fold s; lia|fold s; lia].
+    + apply (Mapped z); [unfold backed; now rewrite (proj2 Same),Pages|fold s; lia|fold s; lia].
     + now apply Done.
 Qed.
+
+Definition execute {OutsideStep : OpenIR.effect} {result : FileCall.exit_contract} w md {rt code}
+    (a : addresses rt code) mode ge lo cut rep c l pc v K ro arrays m xs b g k ws zs ops vals n body target
+    (ready : SelectRuntime.ready w md c) :=
+  execute_by (OutsideStep:=OutsideStep) (result:=result) w md a mode ge lo cut rep c l pc v K ro arrays m xs b g k
+    ws zs ops vals n body target (fixed_preservation w md c ready) (fun t p => SelectTrace.stack_word w md c t p ready).

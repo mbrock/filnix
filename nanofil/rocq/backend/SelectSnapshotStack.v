@@ -127,14 +127,15 @@ Proof.
       * reflexivity.
 Qed.
 
-Context (world : SelectRuntime.world) (md : Syntax.module) (v : machine).
-Hypothesis Ready : SelectRuntime.ready world md c.
+Context (v : machine).
+Hypothesis Mapped : forall t p, backed c t -> limit (call_machine c) - stack_slack <= p ->
+  p <= stack (call_machine c) -> accessible S64 p t = true.
 Hypothesis Back : backed c v.
 Hypothesis Stable : forall u, mapped u = mapped v -> private_change (call_machine c) v u ->
   reads c lo l u b n /\ ((0 < n)%nat -> Amd64Aux.aux_address (Amd64Machine.bytes u) b = Amd64Aux.aux_address (Amd64Machine.bytes v) b) /\
   forall op z, fetch v b (lc_mem l) n op z -> fetch u b (lc_mem l) n op z.
 
-Lemma spill ws zs : Forall2 (fetch v b (lc_mem l) n) ws zs ->
+Lemma spill_by ws zs : Forall2 (fetch v b (lc_mem l) n) ws zs ->
   forall pc u i, mapped u = mapped v -> private_change (call_machine c) v u ->
   get_reg S64 R12 u = b -> ((0 < n)%nat -> get_reg S64 R13 u = Amd64Aux.aux_address (Amd64Machine.bytes v) b) ->
   0 <= i -> 8*i + 8*Z.of_nat (List.length zs) <= 496 -> limit (call_machine c) - stack_slack <= stack u ->
@@ -159,7 +160,7 @@ Proof.
     assert (Pages : backed c t) by (unfold backed; now rewrite M,Map).
     pose proof (get_reg_range S64 RSP u) as Range. fold (stack u) in Range.
     destruct (write_argument a c lo l t (8*i) ltac:(unfold stack_slack; lia) ltac:(lia) ltac:(lia) ltac:(lia)
-      (SelectTrace.stack_word world md c t (stack t+8*i) Ready Pages ltac:(lia) ltac:(lia))) as (op & suf & args & Eq & Permit & Move).
+      (Mapped t (stack t+8*i) Pages ltac:(lia) ltac:(lia))) as (op & suf & args & Eq & Permit & Move).
     injection Eq as <- <- <-. eapply routed_line; [exact Line|apply ordinary_here; discriminate|exact Permit|]. intro h. rewrite Move,Value,SP,B.
     exists l. split; [apply rt_refl|]. rewrite Open by lia.
     set (next := set_bytes (write_at S64 (bytes u) (stack u+8*i) z) t).
@@ -173,3 +174,8 @@ Proof.
     + intros out Image. apply Done. cbn [written]. rewrite <- Exact,Image. exact (eq_sym (written_bare ws zs (i+1) next)).
 Qed.
 End Stores.
+
+Definition spill {OutsideStep : OpenIR.effect} {result : FileCall.exit_contract} {rt code} (a : addresses rt code)
+    c lo l mode ge cut rep b n g count unique w md v (ready : SelectRuntime.ready w md c) :=
+  spill_by (OutsideStep:=OutsideStep) (result:=result) a c lo l mode ge cut rep b n g count unique v
+    (fun t p => SelectTrace.stack_word w md c t p ready).
