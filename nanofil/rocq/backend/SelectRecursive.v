@@ -129,8 +129,8 @@ Ltac write_cell H id base Check Raw :=
 (** Each callback starts with the saved address in the older frame.
     The new local has a different identity, so ending its lifetime
     leaves the older object live for the next callback. *)
-Lemma callback E globals free registry m i z n o caller dest :
-  let ge := mkEnvironment recursive globals free registry in
+Lemma callback E globals free registry opaque m i z n o caller dest :
+  let ge := mkEnvironment recursive globals free registry opaque in
   saved m i z -> finishes E ge (mkConfig
     (mkFrame reenter (put (TAtom "q") (WPtr (mkPtr 0 CNone)) []) [] None
       (Exec (TAtom "entry") [ir{ %"fresh" : P = (Alloc 8) #16}] ir{ goto poll "again"}))
@@ -166,7 +166,7 @@ Lemma value E ge p m fuel fr o : ge_module ge = recursive -> 0 <= ptr_addr p < 2
   call_frame remember [WPtr p; WInt 1] = Some fr -> finishes E ge (mkConfig fr [] m fuel) o ->
   same_exit (Returned 0) o -> o = Ret (WInt (ptr_addr p)).
 Proof.
-  intros Module Range Neg Frame Run Exit. destruct ge as [md globals free registry]. cbn in Module. subst md.
+  intros Module Range Neg Frame Run Exit. destruct ge as [md globals free registry opaque]. cbn in Module. subst md.
   destruct fuel as [|n|n]; try lia.
   cbn in Frame. injection Frame as <-.
   tick Run. tick Run. destruct Run as (b & Fresh & Run).
@@ -175,8 +175,8 @@ Proof.
   assert (S : saved (written m b p) (new_id m b) (ptr_addr p)).
   { split; [exact F|]. change (load_bytes (written m b p) b 8 = ptr_addr p). unfold written.
     rewrite ExternalCalls.stored_bytes_value by lia. apply Z.mod_small. exact Range. }
-  do 4 tick Run. apply (callback _ _ _ _ _ _ _ _ _ _ _ S) in Run as (t & v & k & T & Run).
-  do 2 tick Run. apply (callback _ _ _ _ _ _ _ _ _ _ _ T) in Run as (u & y & j & [U Bytes] & Run).
+  do 4 tick Run. apply (callback _ _ _ _ _ _ _ _ _ _ _ _ S) in Run as (t & v & k & T & Run).
+  do 2 tick Run. apply (callback _ _ _ _ _ _ _ _ _ _ _ _ T) in Run as (u & y & j & [U Bytes] & Run).
   do 3 tick Run. rewrite Z.add_0_r in Run. change (addr (new_id m b)) with b in Run, Bytes.
   pose proof (read_cell _ _ _ _ F U (Check Read)) as Access.
   rewrite Access in Run. reduce_run Run. tick Run. rewrite Raw,Access in Run. reduce_run Run.

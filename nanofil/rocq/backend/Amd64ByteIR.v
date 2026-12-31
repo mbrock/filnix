@@ -88,7 +88,7 @@ Lemma byte_grant_bounds m p :
 Proof.
   intros Fit Grant.
   unfold access_res, cap_access_res in Grant.
-  destruct (ptr_cap p) as [|base|base| | | ]; try discriminate;
+  destruct (ptr_cap p) as [|base|base| | | | ]; try discriminate;
     destruct (object_region base (m_regions m)) as [reg|] eqn:Here; try discriminate;
     destruct ((_ <=? _) && (_ <=? _)) eqn:Inside; try discriminate.
   rewrite andb_true_iff, !Z.leb_le in Inside.

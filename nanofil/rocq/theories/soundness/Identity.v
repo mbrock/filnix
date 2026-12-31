@@ -335,7 +335,7 @@ Lemma persists_access : forall m m' a c size r al u,
   access_res m' a c size r al = Some (RVal u) \/ access_res m' a c size r al = Some (RTrap OutOfBounds).
 Proof.
   unfold access_res, cap_access_res. intros m m' a c size r al u Hp Hs H.
-  destruct c as [| base | base | f | n|token]; try discriminate H;
+  destruct c as [| base | base | f | n | token | ]; try discriminate H;
     destruct (object_region base (m_regions m)) as [reg|] eqn:E; try discriminate H;
     destruct (Hp _ _ E) as [E' | E']; rewrite E'; [left; exact H | right | left; exact H | right];
     pose proof (object_region_base _ _ _ E) as Hb; simpl; rewrite Hb;

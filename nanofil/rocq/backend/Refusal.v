@@ -22,7 +22,8 @@ Qed.
 (** We put the provider first in a synthetic environment to exhibit
     the IR trap. The linked semantics has no step at all for this
     conversion, so the caller cannot receive a result. *)
-Definition resolve ge f := mkEnvironment (IFunc f :: ge_module ge) (ge_globals ge) (ge_free ge) (ge_registry ge).
+Definition resolve ge f := mkEnvironment (IFunc f :: ge_module ge) (ge_globals ge) (ge_free ge)
+  (ge_registry ge) (ge_opaque ge).
 Lemma resolved_trap ge cfg site f xs why : indirect_site ge cfg site -> fn_name f = site_name site ->
   map_option (arg_x ge (fr_env (c_frame cfg))) (site_args site) = Some xs ->
   indirect_call_conv f (site_result site) (site_args site) xs = Some (ConvTrap why) ->

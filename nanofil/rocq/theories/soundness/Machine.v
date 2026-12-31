@@ -100,7 +100,7 @@ Lemma access_in : forall m a c size r align u,
   forall b, a <= b < a + size -> in_object m b.
 Proof.
   unfold access_res, cap_access_res. intros m a c size r align u H b Hb.
-  destruct c as [| base | base | f | n|token]; try discriminate;
+  destruct c as [| base | base | f | n | token | b']; try discriminate;
     destruct (object_region base (m_regions m)) as [reg|] eqn:E; try discriminate;
     destruct ((addr base <=? a) && (a + size <=? r_end reg)) eqn:Eb; try discriminate;
     apply andb_true_iff in Eb as [E1 E2]; apply Z.leb_le in E1; apply Z.leb_le in E2;

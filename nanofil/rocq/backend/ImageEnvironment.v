@@ -19,15 +19,18 @@ Inductive object := Data (pair : cache) (readonly : bool) | Function (lower : Z)
 Record row := Row {
   key : name; provider : option nat; readers : list nat; value : object
 }.
-Record table := Table {
+Record table := WithOpaque {
   labels : nat -> list (string * Z);
   inventory : list row;
   reserve : nat -> option nat -> name -> name;
   fast : name -> option (Z * Z);
   outside : string -> bool;
   origins : nat -> ImageViews.origin_rows;
-  singleton_base : Z
+  singleton_base : Z;
+  opaque_rows : list Z
 }.
+Definition Table labels rows reserve fast outside origins singleton :=
+  WithOpaque labels rows reserve fast outside origins singleton [].
 Record helpers := Helpers {
   answer : string -> machine -> option machine;
   stop : string -> machine -> option stop_reason
@@ -110,7 +113,7 @@ Definition imports T i := map key (filter (fun r => reads i r &&
   match value r with Data _ _ => true | _ => false end) (inventory T)).
 Definition functions T := filter (fun r => match value r with Function _ => true | _ => false end) (inventory T).
 Definition lower T n := option_map (fun r => ptr_addr (pointer r)) (named (functions T) n).
-Definition image_env T i md := mkEnvironment md (globals T i) free_res (Some (lower T)).
+Definition image_env T i md := mkEnvironment md (globals T i) free_res (Some (lower T)) (opaque_rows T).
 Definition foreign_function T n := match named (functions T) n with
   | Some r => match readers r with [] => false | _ => true end | None => false end.
 
@@ -128,8 +131,13 @@ Definition valid_base r := let b := ptr_addr (pointer r) in
   match value r with
   | Function _ => b mod (match provider r with Some _ => 16 | None => 8 end) =? 0
   | _ => true end.
+(** An unnamed function needs the same address range and word alignment
+    as a library function. It must not alias a named function. *)
+Definition separate T := forallb (fun b => (16 <=? b) && (b <? 2^48) && (b mod 8 =? 0) &&
+  negb (existsb (fun r => ptr_addr (pointer r) =? b)
+  (functions T))) (opaque_rows T).
 Definition coherent T := unique (map (fun r => name_text (key r)) (shared T)) &&
-  forallb valid_base (inventory T).
+  (forallb valid_base (inventory T) && separate T).
 Definition at_address T i s x := negb (outside T s) &&
   match alone (filter (fun p => String.eqb s (fst p)) (labels T i)) with
   | Some (_,y) => x =? y | None => false end.
@@ -207,14 +215,16 @@ Definition shift L r := Row (key r) (provider r) (readers r)
    | None, Function _ => Function (library_function L (key r)) end).
 Definition place L T (p : string * Z) :=
   (fst p,if outside T (fst p) then external L (fst p) else bias L + snd p).
-Definition relocate L T := Table (fun i => map (place L T) (labels T i))
+Definition relocate L T := WithOpaque (fun i => map (place L T) (labels T i))
   (map (shift L) (inventory T)) (reserve T)
   (fun n => match named (functions T) n with
      | Some r => match provider r with
        | None => library_fast L n
        | Some _ => option_map (fun p => (fst p,bias L + snd p)) (fast T n) end
-     | None => None end) (outside T) (loaded_origins L) (external L "filc_free_singleton" + 16).
+     | None => None end) (outside T) (loaded_origins L) (external L "filc_free_singleton" + 16)
+  (opaque_rows T).
 Definition admissible L T := 0 <= bias L /\ bias L mod 16 = 0 /\
+  separate (relocate L T) = true /\
   forall r, In r (inventory T) -> match provider r with
   | Some _ => bias L + ptr_addr (pointer r) < 2^48
   | None => readers r <> [] /\ match value r with
@@ -222,6 +232,39 @@ Definition admissible L T := 0 <= bias L /\ bias L mod 16 = 0 /\
       | Function _ => let b := library_function L (key r) in 16 <= b < 2^48 /\ b mod 8 = 0 end end.
 Definition layout_claim := forall T H i md L, admissible L T ->
   candidate T H i md <> None -> candidate (relocate L T) H i md <> None.
+
+(** When the loader uses [Table], every function has a name. Moving
+    the executable preserves this fact and adds no placement constraint. *)
+Section Ordinary.
+Variable T : table.
+Hypothesis Empty : opaque_rows T = [].
+Lemma separate_ordinary : separate T = true.
+Proof. unfold separate. now rewrite Empty. Qed.
+Lemma coherent_ordinary : coherent T = (unique (map (fun r => name_text (key r)) (shared T)) &&
+  forallb valid_base (inventory T)).
+Proof. unfold coherent. now rewrite separate_ordinary, andb_true_r. Qed.
+Lemma image_env_ordinary i md : image_env T i md =
+  mkEnvironment md (globals T i) free_res (Some (lower T)) [].
+Proof. unfold image_env. now rewrite Empty. Qed.
+Lemma relocate_ordinary L : relocate L T = Table (fun i => map (place L T) (labels T i))
+  (map (shift L) (inventory T)) (reserve T)
+  (fun n => match named (functions T) n with
+     | Some r => match provider r with
+       | None => library_fast L n
+       | Some _ => option_map (fun p => (fst p,bias L + snd p)) (fast T n) end
+     | None => None end) (outside T) (loaded_origins L) (external L "filc_free_singleton" + 16).
+Proof. unfold relocate. now rewrite Empty. Qed.
+Lemma admissible_ordinary L : admissible L T <-> 0 <= bias L /\ bias L mod 16 = 0 /\
+  forall r, In r (inventory T) -> match provider r with
+  | Some _ => bias L + ptr_addr (pointer r) < 2^48
+  | None => readers r <> [] /\ match value r with
+      | Data _ _ => let b := payload_base (fst (library L (key r))) in 16 <= b < 2^48 /\ b mod 2 = 0
+      | Function _ => let b := library_function L (key r) in 16 <= b < 2^48 /\ b mod 8 = 0 end end.
+Proof. unfold admissible. rewrite relocate_ordinary. split.
+  - intros (Low & Align & _ & Rows). exact (conj Low (conj Align Rows)).
+  - intros (Low & Align & Rows). exact (conj Low (conj Align (conj eq_refl Rows))).
+Qed.
+End Ordinary.
 
 (** Two readers can each see an unambiguous name while the same
     helper would have to return two different objects. The image

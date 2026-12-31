@@ -12,7 +12,7 @@ Local Open Scope Z_scope.
 Lemma pin n x : function_lower W0 n = Some x -> x = 17760 \/ x = 33568 \/ x = 4096.
 Proof.
   change (function_lower W0 n) with (ImageEnvironment.lower T n).
-  unfold ImageEnvironment.lower,named. cbn [functions T inventory filter value key].
+  unfold ImageEnvironment.lower,named. cbn [functions T Table inventory filter value key].
   repeat match goal with |- context[if ?t then _ else _] => destruct t end;
     intro E; try discriminate; injection E as <-; first [left;reflexivity|right;left;reflexivity|right;right;reflexivity].
 Qed.

@@ -179,7 +179,7 @@ Lemma loop_read_grant w :
   loop_access w Write = Some ok -> loop_access w Read = Some ok.
 Proof.
   unfold loop_access, access_res, cap_access_res.
-  destruct (authority w RCX) as [|base|base| | | ]; try discriminate; try auto.
+  destruct (authority w RCX) as [|base|base| | | | ]; try discriminate; try auto.
   destruct (object_region base (m_regions (objects w))) as [reg|]; [|discriminate].
   destruct ((addr base <=? _) && (_ <=? r_end reg)); discriminate.
 Qed.

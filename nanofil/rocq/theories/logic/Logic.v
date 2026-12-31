@@ -301,7 +301,7 @@ Qed.
 Lemma live_capq_facts σ dq c reg : heap_interp σ -∗ live_capq dq c reg -∗ ⌜~ freed_in (m_regions (ls_mem σ)) c⌝.
 Proof using Type.
   iIntros "Hσ H". iAssert (⌜forall b, c = Obj b \/ c = Ro b -> live_at (ls_mem σ) b reg⌝)%I with "[Hσ H]" as %Hl.
-  - destruct c as [|b|b|g|n|token]; cbn [live_capq];
+  - destruct c as [|b|b|g|n|token|]; cbn [live_capq];
       try (iPureIntro; intros b' [Hc|Hc]; discriminate Hc);
       iDestruct (ptsq_facts with "Hσ H") as %([Hlv _] & _); iPureIntro;
       intros b' [Hc|Hc]; inversion Hc; subst; exact Hlv.

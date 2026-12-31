@@ -51,7 +51,7 @@ Proof. exact (classified files locate V scan names). Qed.
 Ltac cases n b Row :=
   change (ImageEnvironment.lower T n = Some b) in Row;
   unfold ImageEnvironment.lower,ImageEnvironment.named in Row;
-  cbn [ImageEnvironment.functions T ImageEnvironment.inventory filter ImageEnvironment.value ImageEnvironment.key] in Row;
+  cbn [ImageEnvironment.functions T ImageEnvironment.Table ImageEnvironment.inventory filter ImageEnvironment.value ImageEnvironment.key] in Row;
   repeat match type of Row with context [if ?k then _ else _] => destruct k eqn:? end; try discriminate;
   match goal with H : name_eqb n _ = true |- _ => apply term_eqb_eq in H; subst n end; injection Row as <-.
 Local Abbreviation WW := (active_world V root).

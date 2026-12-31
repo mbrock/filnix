@@ -15,22 +15,25 @@ Variable gs : list (name * ptr).
 Variable free : word -> Memory.mem -> option (res unit * Memory.mem).
 (** An empty registry lets us recover a visible function binding from
     any successful check. We compare both machines with this one. *)
-Let strict := mkEnvironment md gs free (Some (fun _ => None)).
+Let strict := mkEnvironment md gs free (Some (fun _ => None)) [].
 Hypothesis Names : forall s a n, lookup s gs = Some (mkPtr a (Fn n)) -> s = n.
+Hypothesis Named : forall s a b, lookup s gs <> Some (mkPtr a (OpaqueFn b)).
 Hypothesis Valid : checked_module md.
 Hypothesis Fixed : needs_dynamic md = false.
 
-Lemma operand c l q v rest j a n : justified strict md c -> fr_doomed (c_frame c) = None ->
+Lemma operand c l q v rest j a cap : justified strict md c -> fr_doomed (c_frame c) = None ->
   fr_at (c_frame c) = Exec l (Let q F CheckFunction [v] :: rest) j ->
-  value_x strict (fr_env (c_frame c)) P v = Some (WPtr (mkPtr a (Fn n))) ->
-  lookup n gs = Some (mkPtr a (Fn n)).
+  value_x strict (fr_env (c_frame c)) P v = Some (WPtr (mkPtr a cap)) ->
+  (match cap with Fn _ | OpaqueFn _ => True | _ => False end) ->
+  exists s, lookup s gs = Some (mkPtr a cap).
 Proof.
-  intros [[[Shape [Bad|Scope]] _] _] Good At Val; [contradiction|].
-  assert (Global : forall s, value_x strict (fr_env (c_frame c)) P (Global s) = Some (WPtr (mkPtr a (Fn n))) ->
-      lookup n gs = Some (mkPtr a (Fn n))).
-  { intro s. cbn [value_x strict ge_globals]. destruct (lookup s gs) eqn:L; [|discriminate].
-    intros [= ->]. now rewrite (Names _ _ _ L) in L. }
-  destruct v as [p|z|s]; [|discriminate|now apply (Global s)].
+  intros [[[Shape [Bad|Scope]] _] _] Good At Val Kind; [contradiction|].
+  assert (Global : forall s, value_x strict (fr_env (c_frame c)) P (Global s) = Some (WPtr (mkPtr a cap)) ->
+      exists t, lookup t gs = Some (mkPtr a cap)).
+  { intros s Found. exists s. cbn [value_x strict ge_globals] in Found. destruct (lookup s gs) eqn:L.
+    - injection Found as ->. reflexivity.
+    - destruct cap; try contradiction; discriminate. }
+  destruct v as [p|z|s]; [|destruct cap; try contradiction; discriminate|now apply (Global s)].
   unfold shaped in Shape. cbv zeta in Shape. rewrite At in Shape.
   destruct Shape as (M & Reach & b & k & B & Bound & Suffix & Jump).
   destruct (skipn_cons _ _ _ _ _ (eq_sym Suffix)) as (Nth & _).
@@ -59,15 +62,18 @@ Proof.
     as (E & b & out & k & _ & _ & _ & _ & _ & [(live & Walk & _)|(access & tail & live & Eq & _ & _ & Pair)]).
   { destruct (walks_cons _ _ _ _ _ Walk) as (xs & ys & Step & _). rewrite raw_call_alone in Step. discriminate. }
   injection Eq as <- _. destruct Pair as [(fb & pre & [Cover|Touch] & _)|(_ & d & p & actual & [a cap] & Call & Look & Check)]; try discriminate.
-  injection Call as _ -> _. destruct cap as [| | |n| | ]; try discriminate.
+  injection Call as _ -> _. destruct cap as [| | |n| | |base]; try discriminate.
+  2: { unfold function_check_res in Check. cbn [strict ge_opaque existsb ptr_cap ptr_addr] in Check.
+    rewrite andb_false_r in Check. discriminate. }
   unfold function_check_res,function_pointer in Check. cbn [ptr_cap ptr_addr strict ge_registry ge_globals] in Check.
-  destruct (lookup n gs) as [[x cap]|] eqn:L; [|discriminate]. destruct cap as [| | |m| | ]; try discriminate.
+  destruct (lookup n gs) as [[x cap]|] eqn:L; [|discriminate]. destruct cap as [| | |m| | | ]; try discriminate.
   pose proof (Names _ _ _ L) as ->. cbn [ptr_addr] in Check. destruct (Z.eqb_spec x a); [subst|discriminate].
   cbn [fst] in Look. exists a,m. split; [cbn [value_x]; now rewrite Look|exact L].
 Qed.
 
 Variable reg : option (name -> option Z).
-Let ge := mkEnvironment md gs free reg.
+Variable opaque : list Z.
+Let ge := mkEnvironment md gs free reg opaque.
 Lemma checked a n : lookup n gs = Some (mkPtr a (Fn n)) ->
   function_check_res ge (mkPtr a (Fn n)) = Some ok.
 Proof.
@@ -82,8 +88,9 @@ Proof.
     destruct (fr_doomed (c_frame c)) eqn:D; [reflexivity|].
     cbn [inst_step]. change (value_x ge) with (value_x strict).
     destruct (value_x strict _ P v) as [[|[a cap]|]|] eqn:Val; try reflexivity.
-    destruct cap as [| | |n| | ]; try reflexivity.
-    pose proof (operand _ _ _ _ _ _ _ _ J D At Val) as L.
+    destruct cap as [| | |n| | |b]; try reflexivity.
+    2: { destruct (operand _ _ _ _ _ _ _ _ J D At Val I) as [s L]. exact (False_rect _ (Named s a b L)). }
+    destruct (operand _ _ _ _ _ _ _ _ J D At Val I) as [s L]. rewrite (Names _ _ _ L) in L.
     rewrite (checked a n L). unfold function_check_res. cbn [ptr_cap].
     rewrite (visible_function strict _ _ L eq_refl). cbn [ptr_addr]. now rewrite Z.eqb_refl.
   - destruct (fr_doomed (c_frame c)) eqn:D; [reflexivity|].
@@ -142,26 +149,30 @@ Qed.
     along a valid execution. The execution can start on either machine.
     A module without checked instructions needs only the history of
     its current block to rule out both kinds of function check. *)
-Theorem agreement T i md f xs fr m fuel c reg E : valid md = Some true ->
+Theorem agreement T i md f xs fr m fuel c reg opaque E : valid md = Some true ->
   LocatedAllocation.plain_module md -> needs_dynamic md = false ->
   In (IFunc f) md -> packet_frame f xs = Some fr -> objects_fit (m_regions m) ->
-  path md (globals T i) free_res reg E (mkConfig fr [] m fuel) c ->
+  path md (globals T i) free_res reg opaque E (mkConfig fr [] m fuel) c ->
   step (image_env T i md) c = step (mkGenv md (globals T i) free_res) c.
 Proof.
   intros V Plain Fixed Member Frame Fit Run.
   destruct (module_checked md) eqn:Stage.
   - assert (Names : forall s a n, lookup s (globals T i) = Some (mkPtr a (Fn n)) -> s = n)
       by (intros s a n L; exact (proj1 (ImageRegistry.visible_row _ _ _ _ _ L))).
+    assert (Named : forall s a b, lookup s (globals T i) <> Some (mkPtr a (OpaqueFn b))).
+    { intros s a b L. destruct (lookup_some_in _ _ _ _ L) as (k & _ & Here).
+      apply in_map_iff in Here as (r & Eq & _). unfold pointer in Eq.
+      destruct (value r) as [g ro|]; [destruct ro|]; discriminate. }
     assert (Valid : checked_module md) by now split.
-    pose proof (proj2 (along _ _ _ Names Valid Fixed _ _ _ _ Run Fit
+    pose proof (proj2 (along _ _ _ Names Named Valid Fixed _ _ _ _ _ Run Fit
       (entry _ _ _ _ _ _ _ Valid Member Frame))) as J.
-    exact (eq_trans (same_step _ _ _ Names Valid Fixed (Some (lower T)) c J)
-      (eq_sym (same_step _ _ _ Names Valid Fixed None c J))).
+    exact (eq_trans (same_step _ _ _ Names Named Valid Fixed (Some (lower T)) (opaque_rows T) c J)
+      (eq_sym (same_step _ _ _ Names Named Valid Fixed None [] c J))).
   - assert (Start : LocatedSharedCaps.tracked md (mkConfig fr [] m fuel))
       by (split; [constructor|exact (LocatedSharedCaps.entry_history _ _ _ _ V Plain Member Frame)]).
     assert (Track : LocatedSharedCaps.tracked md c).
     { induction Run; [|assumption|auto].
-      exact (open_track E md (mkEnvironment md (globals T i) free_res reg) _ _ V Plain eq_refl (proj1 H) Start). }
+      exact (open_track E md (mkEnvironment md (globals T i) free_res reg opaque) _ _ V Plain eq_refl (proj1 H) Start). }
     destruct Track as (_ & M & D & Ready & _).
     unfold step. destruct (fr_at (c_frame c)) as [| |l [|ins rest] j]; try reflexivity.
     inversion Ready as [| |b k code B R Pos Bound Scope]; subst.

@@ -572,6 +572,7 @@ Definition ecap (c : cap) : term :=
   | Obj b => TApp "obj" [TInt (addr b)]
   | Ro b => TApp "ro" [TInt (addr b)]
   | Fn f => TApp "fn" [f]
+  | OpaqueFn b => TApp "opaque_fn" [TInt b]
   | External n => TApp "ext" [n]
   | Special k i => TApp "special" [TInt (special_type k); TInt (addr i)]
   end.

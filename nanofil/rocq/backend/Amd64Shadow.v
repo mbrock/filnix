@@ -19,7 +19,7 @@ Local Open Scope Z_scope.
 
 (** ## The lower bound in memory
 
-    The IR names objects by their base and functions by their symbol.
+    The IR identifies objects and unnamed functions by their lower bounds.
     The link environment supplies the lower bounds for symbols. The
     address bits in the object play no part in this choice. *)
 
@@ -28,6 +28,7 @@ Definition native_lower (symbols : name -> Z) (c : cap) : Z :=
   | CNone => 0
   | Obj base | Ro base => addr base
   | Fn n | External n => symbols n
+  | OpaqueFn b => b
   | Special _ i => addr i
   end.
 

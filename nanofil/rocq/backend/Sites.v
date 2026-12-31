@@ -107,6 +107,16 @@ Proof.
   intros Good Env H. apply andb_true_iff in H as [H _]. apply andb_true_iff in H as [_ Rows].
   now apply ownership_split.
 Qed.
+(** When the loader registers only named functions, every accepted
+    pointer has a name among the checked destinations. *)
+Corollary covered_empty os x : I.coherent T = true -> env A = I.image_env T (Ownership.number count i) (program A) ->
+  check os x = true -> I.opaque_rows T = [] ->
+  forall b cap, function_check_res (env A) (mkPtr b cap) = Some ok ->
+  named_coverage raw V providers T i (map I.key (I.functions T)) b cap.
+Proof.
+  intros Good Env H. apply andb_true_iff in H as [H _]. apply andb_true_iff in H as [_ Rows].
+  now apply ownership_empty.
+Qed.
 Lemma omitted os x r k : In r (I.functions T) -> I.provider r = Some k -> owner (I.key r) = None -> check os x = false.
 Proof.
   intros Member Recorded Missing. destruct (check os x) eqn:H; [|reflexivity].

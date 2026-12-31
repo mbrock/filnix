@@ -16,6 +16,9 @@ Local Open Scope Z_scope.
 Definition registered_cap m (allowed : kind -> Prop) c :=
   match c with
   | Obj i | Ro i => exists r, object_region i (m_regions m) = Some r /\ allowed (r_kind r)
+  (* An unnamed function carries no allocation identity. The heap
+     relation still excludes it from retained objects. *)
+  | OpaqueFn _ => True
   | _ => True
   end.
 Definition ordinary m := registered_cap m (fun k => k <> Stack).

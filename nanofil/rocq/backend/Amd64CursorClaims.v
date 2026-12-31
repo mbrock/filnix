@@ -22,7 +22,7 @@ Local Open Scope Z_scope.
 Lemma regions_fit m c :
   objects_fit (m_regions m) -> objects_fit (cursor_regions m c).
 Proof.
-  intro Fit. destruct c as [|base|base| | | ]; try solve [intros b reg; discriminate].
+  intro Fit. destruct c as [|base|base| | | | ]; try solve [intros ? ?; discriminate].
   all: destruct (object_region base (m_regions m)) as [reg|] eqn:Here;
     [|unfold cursor_regions; rewrite Here; intros b reg; discriminate].
   all: destruct (Fit _ _ Here) as [Low High];

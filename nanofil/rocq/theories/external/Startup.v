@@ -414,7 +414,7 @@ Lemma startup_frame_access : forall m m' lo hi a c size rights align,
   access_res m' a c size rights align = Some ok.
 Proof.
   intros m m' lo hi a c size rights align [Hr _] Ha.
-  unfold access_res, cap_access_res in Ha. destruct c as [|b|b|f|f|token]; try discriminate.
+  unfold access_res, cap_access_res in Ha. destruct c as [|b|b|f|f|token|]; try discriminate.
   all: destruct (object_region b (m_regions m)) as [reg|] eqn:E; try discriminate;
     unfold access_res, cap_access_res; rewrite (Hr _ _ E); exact Ha.
 Qed.

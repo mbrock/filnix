@@ -23,7 +23,7 @@ Lemma access_aligned m a c n rights al :
   access_res m a c n rights al = Some ok -> a mod al = 0.
 Proof.
   unfold access_res, cap_access_res.
-  destruct c as [|base|base|f|name|token]; try discriminate;
+  destruct c as [|base|base|f|name|token|]; try discriminate;
     destruct (object_region base (m_regions m)) as [r|]; try discriminate;
     destruct ((addr base <=? a) && (a + n <=? r_end r)); try discriminate;
     destruct rights; cbn [readonly_access_res]; try discriminate;

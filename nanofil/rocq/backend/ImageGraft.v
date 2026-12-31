@@ -49,7 +49,8 @@ Qed.
 Lemma based T r : coherent T = true -> In r (inventory T) -> let b := ptr_addr (pointer r) in
   16 <= b < 2^48 /\ Z.even b = true.
 Proof.
-  intros Ok R. apply andb_true_iff in Ok as [_ B]. rewrite forallb_forall in B. specialize (B r R).
+  intros Ok R. apply andb_true_iff in Ok as [_ B]. apply andb_true_iff in B as [B _].
+  rewrite forallb_forall in B. specialize (B r R).
   unfold valid_base in B. rewrite !andb_true_iff in B. destruct B as [[[Lo Hi] E] _]. apply Z.leb_le in Lo. apply Z.ltb_lt in Hi. auto.
 Qed.
 

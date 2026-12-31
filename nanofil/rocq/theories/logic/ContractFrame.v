@@ -124,7 +124,7 @@ Proof.
             object_region b (m_regions m') = Some (mkRegion b (addr b) (r_kind reg) Freed)).
   { intros b reg E. destruct (Hi b reg E) as [reg' E'].
     destruct (Hs b reg' E') as (reg0 & E0 & [-> | (_ & ->)]); rewrite E in E0; injection E0 as <-; auto. }
-  destruct c as [|b|b|f|n|token]; cbn [cap_access_res] in H |- *; try exact H;
+  destruct c as [|b|b|f|n|token|]; cbn [cap_access_res] in H |- *; try exact H;
     (destruct (object_region b (m_regions m)) as [reg|] eqn:E; [|discriminate H]);
     (destruct (Hreg b reg E) as [E'|E']; rewrite E'; [exact H|]);
     cbn [r_end]; rewrite Hempty; reflexivity.

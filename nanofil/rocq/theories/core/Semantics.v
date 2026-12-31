@@ -67,15 +67,17 @@ Inductive fn_def : Type := Defined (f : func) | Outside (n : name).
     global symbol table mapping each top-level name to its allocated
     [ptr], and the [[runtime]] deallocator [ge_free] invoked when the
     program calls `c: free`. A linked image also records the addresses
-    of functions whose pointers can cross file boundaries. *)
+    of functions whose pointers can cross file boundaries. The loader
+    lists unnamed library functions by their lower addresses alone. *)
 Record genv : Type := mkEnvironment {
   ge_module : module;
   ge_globals : list (name * ptr);
   ge_free : word -> mem -> option (res unit * mem);
-  ge_registry : option (name -> option Z)
+  ge_registry : option (name -> option Z);
+  ge_opaque : list Z
 }.
 
-Abbreviation mkGenv md gs free := (mkEnvironment md gs free None).
+Abbreviation mkGenv md gs free := (mkEnvironment md gs free None []).
 
 (** A linked file can receive a function pointer without importing its name.
     A visible function already has its address. A local data object with
@@ -393,12 +395,15 @@ Definition invalidate_locals (locals : list (name * option oid)) (m : mem) : opt
     returns. *)
 
 (** Given the global environment and a pointer, [function_check_res]
-    checks whether the pointer carries a function [[capability]] [Fn]
-    at that function's exact symbol address, trapping with
+    checks whether the pointer carries a function [[capability]] at
+    its exact address. A named function uses its symbol address, and
+    an unnamed library function needs a registered lower. The check traps with
     [NotAFunction] on any other internal capability or mismatched
-    offset and returning `None` for an external symbol capability. *)
+    offset and returns `None` for an external symbol capability. *)
 Definition function_check_res (ge : genv) (p : ptr) : option (res unit) :=
   match ptr_cap p with
+  | OpaqueFn b => Some (if (b =? ptr_addr p) && existsb (Z.eqb b) (ge_opaque ge)
+                        then ok else RTrap NotAFunction)
   | Fn f =>
       Some (match function_pointer ge f with
             | Some fp => if ptr_addr fp =? ptr_addr p then ok else RTrap NotAFunction
@@ -995,7 +1000,7 @@ Definition returned_data (m : mem) (x : word) : option (list word + reason) :=
             else Some (inl (data_words m a (Z.to_nat (Z.max 0 (r_end r - a) / 8))))
         end
     | CNone => Some (inr NullCapability)
-    | Fn _ | Special _ _ => Some (inr OutOfBounds)
+    | Fn _ | OpaqueFn _ | Special _ _ => Some (inr OutOfBounds)
     | External _ => None
     end in
   match x with

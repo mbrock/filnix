@@ -131,7 +131,7 @@ Lemma renew_access : forall m1 m c A lo1 hi1 r1 al1 u off size r al p,
 Proof.
   intros m1 m c A lo1 hi1 r1 al1 [] off size r al p H Hp Hfit Hc Hlo Hhi Hs Hal Hal1 Hoff.
   unfold access_res, cap_access_res in *.
-  destruct c as [| base | base | f | n|token]; try discriminate H;
+  destruct c as [| base | base | f | n|token|]; try discriminate H;
     destruct (object_region base (m_regions m1)) as [reg|] eqn:E; try discriminate H;
     destruct ((addr base <=? raw_address A lo1) && (raw_address A lo1 + (hi1 - lo1) <=? r_end reg)) eqn:Eb;
     try discriminate H;
@@ -232,7 +232,7 @@ Proof.
   intros ml mh m c Al Ah A lol hil rl all loh hih rh alh lo hi r al p dl dh
     H1 H2 Hpl Hph Hfit Hc Hl Hh HAl HAh He Hf Hsz Hal Halign.
   set (Ll := raw_address Al lol) in *. set (Lh := raw_address Ah loh) in *.
-  destruct c as [| base | base | fn | n|token]; try discriminate H1.
+  destruct c as [| base | base | fn | n|token|]; try discriminate H1.
   all: unfold access_res, cap_access_res in H1, H2.
   all: destruct (object_region base (m_regions ml)) as [regl|] eqn:El; try discriminate H1;
     destruct (object_region base (m_regions mh)) as [regh|] eqn:Eh; try discriminate H2;
@@ -372,7 +372,7 @@ Proof.
                  end) by (destruct bd; apply Z.leb_le; exact Hbd).
   assert (HU : 0 <= raw_address A1 lo1) by (apply Z.mod_pos_bound; lia).
   unfold access_res, cap_access_res, half_passes in *.
-  destruct c as [| base | base | fn | n|token]; try discriminate H;
+  destruct c as [| base | base | fn | n|token|]; try discriminate H;
     destruct (object_region base (m_regions m1)) as [reg|] eqn:E; try discriminate H;
     destruct ((addr base <=? raw_address A1 lo1) && (raw_address A1 lo1 + (hi1 - lo1) <=? r_end reg)) eqn:Ein;
     try discriminate H;
@@ -600,7 +600,7 @@ Qed.
 
 (** Every [[capability]] equals itself by [cap_eqb]. *)
 Lemma cap_eqb_refl : forall c, cap_eqb c c = true.
-Proof using Type. intros [| | | | |[] ?]; simpl; try apply oid_eqb_refl; try apply name_eqb_refl; reflexivity. Qed.
+Proof using Type. intros [| | | | |[] ?|]; simpl; try apply oid_eqb_refl; try apply name_eqb_refl; try apply Z.eqb_refl; reflexivity. Qed.
 
 (** Any [[renew]] accepted by the pass never steps to [[unchecked]] in a
     memory within the address space. Its operands share one capability,

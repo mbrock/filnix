@@ -20,7 +20,7 @@ Let sh := shift L.
 
 Lemma kind r : In r (inventory T) -> same_kind (value r) (value (sh r)).
 Proof.
-  intro R. pose proof (proj2 (proj2 Ok) r R) as A. unfold sh,shift. cbn. destruct (provider r).
+  intro R. pose proof (proj2 (proj2 (proj2 Ok)) r R) as A. unfold sh,shift. cbn. destruct (provider r).
   - destruct (value r); exact I.
   - destruct (value r); [destruct (library L (key r))|]; exact I.
 Qed.
@@ -62,7 +62,7 @@ Qed.
 
 Lemma base_shift r : In r (inventory T) -> valid_base r = true -> valid_base (sh r) = true.
 Proof.
-  intros R B. destruct Ok as (Pos & Align & Rows). specialize (Rows r R). unfold valid_base in *. unfold sh,shift,pointer in *. cbn in *.
+  intros R B. destruct Ok as (Pos & Align & _ & Rows). specialize (Rows r R). unfold valid_base in *. unfold sh,shift,pointer in *. cbn in *.
   assert (Even : forall b, Z.even b = true -> Z.even (bias L + b) = true).
   { intros b E. rewrite Z.even_add,E. apply Z.mod_divide in Align; [|lia]. destruct Align as [k ->].
     replace (k*16) with (2*(k*8)) by lia. now rewrite Z.even_mul. }
@@ -81,9 +81,10 @@ Qed.
 
 Lemma coherent_shift : coherent T = true -> coherent T' = true.
 Proof.
-  unfold coherent. rewrite !andb_true_iff. intros [U B]. split.
+  unfold coherent. rewrite !andb_true_iff. intros [U [B _]]. repeat split.
   - rewrite shared_shift, map_map. exact U.
   - cbn [inventory T' relocate]. rewrite forallb_forall in *. intros x X. apply in_map_iff in X as (r & <- & R). apply base_shift; auto.
+  - exact (proj1 (proj2 (proj2 Ok))).
 Qed.
 
 Lemma cache_names i : map (fun p => name_text (fst p)) (caches T' i) = map (fun p => name_text (fst p)) (caches T i).

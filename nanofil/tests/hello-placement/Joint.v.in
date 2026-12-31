@@ -65,6 +65,7 @@ Lemma fits_all : forallb fit (inventory offsets) = true.
 Proof. vm_compute. reflexivity. Qed.
 Lemma good : admissible sample offsets.
 Proof.
+  rewrite (admissible_ordinary offsets eq_refl sample).
   split; [change (0 <= base); unfold base; lia|]. split; [reflexivity|].
   intros r R. pose proof fits_all as C. apply forallb_forall with (x:=r) in C; auto.
   unfold fit in C. destruct (provider r); [now apply Z.ltb_lt|].
@@ -279,6 +280,7 @@ Definition shifted := LayoutAt base (library sample)
   (library_fast sample) external_address (fun _ => []).
 Example unaligned : ~ admissible shifted offsets.
 Proof.
+  rewrite (admissible_ordinary offsets eq_refl shifted).
   intros (_ & _ & Rows).
   pose (r := Row (TAtom "zmemmove") None [0%nat] (Function 16)).
   assert (Hit : In r (inventory offsets)) by (vm_compute; repeat (first [left; reflexivity | right])).

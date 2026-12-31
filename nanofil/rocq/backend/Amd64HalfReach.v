@@ -63,7 +63,7 @@ Lemma half_object side m a c n :
   exists base ro reg, c = object_cap base ro /\ object_region base (m_regions m) = Some reg.
 Proof.
   intros (before & old & span & r & al & delta & Pass & _ & Keep & _).
-  destruct c as [|base|base|f|sym|token]; try discriminate.
+  destruct c as [|base|base|f|sym|token|]; try discriminate.
   all: unfold access_res, cap_access_res in Pass;
     destruct (object_region base (m_regions before)) as [reg|] eqn:Found; [|discriminate].
   1: exists base, false. 2: exists base, true.

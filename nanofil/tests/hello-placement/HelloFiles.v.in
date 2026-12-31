@@ -16,7 +16,7 @@ Local Open Scope Z_scope.
     limit. Its offset bounds the amount the loader can add to any line. *)
 Lemma small L : admissible L offsets -> 0 <= bias L < 2^48.
 Proof.
-  intros [Low [_ All]]. split; [exact Low|].
+  intros [Low [_ [_ All]]]. split; [exact Low|].
   set (r := hd (Row (TAtom "") None [] (Function 0)) inventory0).
   specialize (All r (or_introl eq_refl)).
   change (bias L + ptr_addr (pointer r) < 2^48) in All.

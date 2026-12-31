@@ -119,10 +119,10 @@ Proof.
       injection E as A B C D; subst; vm_compute; easy.
   - both i; vm_compute; reflexivity.
   - intros n b Row. change (lower image n = Some b) in Row. unfold lower,named in Row.
-    cbn [functions image inventory filter value ImageEnvironment.key] in Row. destruct (name_eqb n (TAtom "inner")) eqn:N; [|discriminate].
+    cbn [functions image Table inventory filter value ImageEnvironment.key] in Row. destruct (name_eqb n (TAtom "inner")) eqn:N; [|discriminate].
     apply term_eqb_eq in N. subst n. injection Row as <-. split; [both i; reflexivity|exact SelectFunctionArgument.fixed_header].
   - intros n b v m Import Row History _ _ _. change (foreign_function image n = true) in Import.
-    unfold foreign_function,named in Import. cbn [functions image inventory filter value ImageEnvironment.key] in Import.
+    unfold foreign_function,named in Import. cbn [functions image Table inventory filter value ImageEnvironment.key] in Import.
     destruct (name_eqb n (TAtom "inner")) eqn:N; [|discriminate]. apply term_eqb_eq in N. subst n.
     change (Some 4096 = Some b) in Row. injection Row as <-.
     destruct (SelectFunctionArgument.fixed_header v m History) as (_ & _ & _ & _ & _ & Word).

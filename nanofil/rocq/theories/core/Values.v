@@ -98,14 +98,19 @@ Proof. split; [destruct k,l; (reflexivity || discriminate)|intros ->; apply Z.eq
     has no region, because the program may not access it. Its identity is
     the address after its header, the [[lower]] of the native pointer. The
     pointer's own address can differ. A pointer from `dlopen`, for example,
-    holds the C library's handle. *)
+    holds the C library's handle.
+
+    A library can store a function pointer in an object without giving
+    the program a name for that function. [OpaqueFn] identifies such a
+    function by the lower of its function object. *)
 Inductive cap : Type :=
 | CNone (* a null or forged pointer with no target object *)
 | Obj (base : oid) (* a writable object *)
 | Ro (base : oid) (* a read-only object *)
 | Fn (f : name) (* a function defined in the current module *)
 | External (n : name) (* a symbol defined outside the current module *)
-| Special (k : special_kind) (i : oid). (* one of the runtime's own objects *)
+| Special (k : special_kind) (i : oid) (* one of the runtime's own objects *)
+| OpaqueFn (b : Z).
 
 (** The function [cap_eqb] tests whether two capabilities name the same
     object or symbol with the same access rights. *)
@@ -115,6 +120,7 @@ Definition cap_eqb (c c' : cap) : bool :=
   | Obj b, Obj b' | Ro b, Ro b' => oid_eqb b b'
   | Special k b, Special k' b' => special_kind_eqb k k' && oid_eqb b b'
   | Fn f, Fn f' | External f, External f' => name_eqb f f'
+  | OpaqueFn b, OpaqueFn b' => Z.eqb b b'
   | _, _ => false
   end.
 

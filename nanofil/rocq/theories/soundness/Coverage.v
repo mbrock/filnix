@@ -105,7 +105,7 @@ Lemma cap_access_covered : forall c rs a lo hi r al off size need aa,
 Proof.
   intros c rs a lo hi r al off size need aa Hfit H Hlo Hhi Hs Haa Hal Hoff Hr.
   unfold cap_access_res in *.
-  destruct c as [| base | base | f | n|token]; try discriminate H;
+  destruct c as [| base | base | f | n | token | ]; try discriminate H;
     destruct (object_region base rs) as [reg|] eqn:E; try discriminate H;
     pose proof (Hfit _ _ E) as Hend;
     destruct ((addr base <=? raw_address a lo) && (raw_address a lo + (hi - lo) <=? r_end reg)) eqn:Eb;
@@ -126,7 +126,7 @@ Lemma cap_access_align_one : forall c rs a size need al,
   cap_access_res c rs a size need al = Some ok -> cap_access_res c rs a size need 1 = Some ok.
 Proof.
   unfold cap_access_res. intros c rs a size need al H.
-  destruct c as [| base | base | f | n|token]; try exact H;
+  destruct c as [| base | base | f | n | token | ]; try exact H;
     destruct (object_region base rs) as [reg|]; try exact H;
     destruct ((addr base <=? a) && (a + size <=? r_end reg)); try exact H.
   - f_equal. apply aligned_res_ok, Z.mod_1_r.

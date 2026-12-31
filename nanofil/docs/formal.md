@@ -358,7 +358,7 @@ by dterm-rocq:
 
 | Rocq definition | Source | Notes | In the model |
 | --- | --- | --- | --- |
-| `cap := CNone \| Obj base \| Ro base \| Fn f \| External n \| Special kind id` | `cap_access_res/7`: `none`, `obj(Base)`, `ro(Base)`, `fn(F)`, `ext(N)`; the interpreter has no `Special` | identity, never bounds; `Special` names one of the runtime's own objects, such as a jump buffer or a thread, and permits no access, call or free | [cap](../rocq/theories/core/Values.v#cap) |
+| `cap := CNone \| Obj base \| Ro base \| Fn f \| External n \| Special kind id \| OpaqueFn b` | `cap_access_res/7`: `none`, `obj(Base)`, `ro(Base)`, `fn(F)`, `ext(N)`; the interpreter has neither `Special` nor `OpaqueFn` | A capability records identity, never bounds. `Special` names a runtime object such as a jump buffer or a thread and permits no access, call or free. `OpaqueFn` identifies an unnamed library function by its registered lower address. It supplies no callable body. | [cap](../rocq/theories/core/Values.v#cap) |
 | `ptr := { ptr_addr : Z; ptr_cap : cap }` | `ptr(Addr, Cap)` | the indivisible flight pair | [ptr](../rocq/theories/core/Values.v#ptr) |
 | `region := { r_base; r_end; r_kind; r_life }` | `region(Base, End, Kind, Life)` | bounds live here, looked up by identity | [region](../rocq/theories/core/Memory.v#region) |
 | `mem := { m_bytes; m_regions; m_aux }` | `mem(Bytes, Regions, Next, Aux)` | aux maps slot address to stored capability; Next became the freshness condition `fresh` | [mem](../rocq/theories/core/Memory.v#mem), [fresh](../rocq/theories/core/Memory.v#fresh) |

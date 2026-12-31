@@ -64,7 +64,8 @@ Proof.
   intros T H i md ge rt Sound Cand. unfold candidate in Cand.
   destruct (_ && _)%bool eqn:Checks in Cand; [|discriminate]. injection Cand as <- <-.
   rewrite !andb_true_iff in Checks. destruct Checks as [[[[[[Labels Names] Req] _] Fits] Items] _].
-  apply andb_true_iff in Req as [_ Bases]. rewrite forallb_forall in Bases.
+  apply andb_true_iff in Req as [_ Bases]. apply andb_true_iff in Bases as [Bases _].
+  rewrite forallb_forall in Bases.
   rewrite forallb_forall in Fits, Items.
   assert (Row : forall r, In r (rows T i) -> In r (inventory T) /\ visible i r = true).
   { intros r R. unfold rows in R. now apply filter_In in R. }

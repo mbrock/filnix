@@ -496,7 +496,7 @@ Lemma op_renew : forall m p1 p lo hi r al,
 Proof.
   intros m p1 p lo hi r al E H. cbn - [access_res raw_address cap_eqb]. rewrite E.
   replace (cap_eqb (ptr_cap p) (ptr_cap p)) with true
-    by (symmetry; destruct (ptr_cap p) as [| | | | |[] ?]; cbn; try apply oid_eqb_refl; try apply term_eqb_refl; reflexivity).
+    by (symmetry; destruct (ptr_cap p) as [| | | | |[] ?|]; cbn; try apply oid_eqb_refl; try apply term_eqb_refl; try apply Z.eqb_refl; reflexivity).
   rewrite H. reflexivity.
 Qed.
 

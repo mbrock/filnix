@@ -51,24 +51,48 @@ Theorem bridge T i md n : coherent T = true ->
 Proof.
   intro Good. unfold function_pointer,image_env. cbn [ge_registry ge_globals].
   destruct (lookup n (globals T i)) as [[a c]|] eqn:L; [|reflexivity].
-  destruct c as [| | |k| | ]; try reflexivity.
+  destruct c as [| | |k| | | ]; try reflexivity.
   destruct (visible_row _ _ _ _ _ L) as (-> & r & Here & <- & Kind).
   unfold lower. rewrite (function_row T r Good Here). cbn [option_map]. unfold pointer. now rewrite Kind.
 Qed.
 
 Theorem accepts T i md a c : coherent T = true ->
   (function_check_res (image_env T i md) (mkPtr a c) = Some ok <->
-    exists n, c = Fn n /\ lower T n = Some a).
+    (exists n, c = Fn n /\ lower T n = Some a) \/ (c = OpaqueFn a /\ In a (opaque_rows T))).
 Proof.
-  intro Good. unfold function_check_res. cbn [ptr_cap]. destruct c as [| | |n| |kind token];
-    try (split; [discriminate|intros (k & E & _); discriminate]).
+  intro Good. unfold function_check_res. cbn [ptr_cap]. destruct c as [| | |n| |kind token|b];
+    try (split; [discriminate|intros [(k & E & _)|[E _]]; discriminate]).
+  2: { cbn [image_env ge_opaque ptr_addr].
+    destruct (_ && _)%bool eqn:Seen; split.
+    - apply andb_true_iff in Seen as [Same Seen]. apply Z.eqb_eq in Same. subst b.
+      apply existsb_exists in Seen as (x & Here & Eq). apply Z.eqb_eq in Eq. subst x. now right.
+    - reflexivity.
+    - discriminate.
+    - intros [(k & E & _)|[[= ->] Here]]; [discriminate|].
+      rewrite Z.eqb_refl in Seen. cbn in Seen. exfalso. apply Bool.diff_true_false.
+      rewrite <- Seen. symmetry. apply existsb_exists. exists a. split; [exact Here|apply Z.eqb_refl]. }
   rewrite (bridge _ _ _ _ Good). destruct (lower T n) as [b|] eqn:Low; cbn [option_map ptr_addr].
   - destruct (Z.eqb_spec b a) as [->|Ne]; split.
-    + intros _. exists n. now split.
+    + intros _. left. exists n. now split.
     + reflexivity.
     + discriminate.
-    + intros (k & [= <-] & E). congruence.
-  - split; [discriminate|intros (k & [= <-] & E); congruence].
+    + intros [(k & E & H)|[E _]]; congruence.
+  - split; [discriminate|intros [(k & E & H)|[E _]]; congruence].
+Qed.
+
+Corollary accepts_empty T i md a c : coherent T = true -> opaque_rows T = [] ->
+  (function_check_res (image_env T i md) (mkPtr a c) = Some ok <->
+    exists n, c = Fn n /\ lower T n = Some a).
+Proof. intros Good Empty. rewrite (accepts _ _ _ _ _ Good),Empty. cbn. tauto. Qed.
+
+Lemma disjoint T n a : coherent T = true -> lower T n = Some a -> ~ In a (opaque_rows T).
+Proof.
+  unfold coherent, separate, lower. rewrite !andb_true_iff. intros [_ [_ D]] Low Here.
+  destruct (named (functions T) n) as [r|] eqn:Row; [|discriminate].
+  injection Low as <-. apply forallb_forall with (x:=ptr_addr (pointer r)) in D; [|exact Here].
+  apply andb_true_iff in D as [_ D].
+  apply negb_true_iff in D. apply Bool.diff_true_false. rewrite <- D. symmetry.
+  apply existsb_exists. exists r. split; [exact (proj1 (proj2 (named_spec _ _ _ Row)))|apply Z.eqb_refl].
 Qed.
 
 Theorem local_dispatch T H i md ge rt n a def : candidate T H i md = Some (ge,rt) ->
