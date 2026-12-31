@@ -325,6 +325,87 @@ class PublicationTests(unittest.TestCase):
                                if line and not line.startswith("#")}
         self.assertLessEqual(listed("ship-outputs.txt"), listed("ci-outputs.txt"))
 
+    def test_local_prune_and_cumulative_feed(self):
+        cache = self.directory / 'cache'
+        nar = cache / 'nar'
+        nar.mkdir(parents=True)
+        (cache / 'cache.pub').touch()
+        (nar / 'orphan.nar.zst').touch()
+        main, named, recent, old, shared = map(output, 'mnros')
+        for letter in 'mnros':
+            refs = Path(shared).name if letter in 'mo' else ''
+            (cache / (letter*32+'.narinfo')).write_text(
+                f'URL: nar/{letter}.nar.zst\nReferences: {refs}\n')
+            (nar / (letter+'.nar.zst')).touch()
+        links = self.directory / 'main-roots' / 'rev'
+        links.mkdir(parents=True)
+        (links / 'out').symlink_to(main)
+        config = self.directory / 'config.json'
+        local = dict(directory=str(cache), secret_key='unused', min_free_bytes=0)
+        config.write_text(json.dumps(dict(state=str(self.directory), local=local,
+                                          native_outputs_url='http://fixture/outputs')))
+        (self.directory / 'local.lock').touch()
+        now = 100 * 86400
+        cutoff = now - 30 * 86400
+        with closing(publisher.connect(self.directory / 'local.sqlite')) as db, db:
+            db.execute('INSERT INTO destination VALUES(?)', (json.dumps(local,sort_keys=True),))
+            publisher.enqueue(db, [main,named,recent,old], 1)
+            publisher.record(db, [main,named,old], None, cutoff-1)
+            publisher.record(db, [recent], None, cutoff)
+            db.executemany('INSERT INTO current_roots VALUES(?,?)', [(named,cutoff),(old,cutoff-1)])
+            db.commit()
+
+            def run(*args):
+                with patch('sys.argv', ['publish','local','--config',str(config),*args]), \
+                     patch.object(publisher.time,'time',return_value=now):
+                    publisher.main()
+
+            prune = publisher.prune_local
+            def preview(connection, *args):
+                with self.assertRaisesRegex(sqlite3.OperationalError, 'readonly'):
+                    connection.execute('DELETE FROM outputs')
+                return prune(connection, *args)
+            before = set(cache.rglob('*'))
+            with patch.object(publisher, 'prune_local', preview):
+                run('--prune','--dry-run')
+            self.assertEqual(set(cache.rglob('*')), before)
+            self.assertEqual(publisher.report(db)['published'], 4)
+            # Simulate interruption at the first unlink. The separate reader
+            # must already see the receipt gone and the next run must converge.
+            with patch.object(Path, 'unlink', side_effect=PermissionError), self.assertRaises(PermissionError):
+                run('--prune')
+            self.assertFalse(db.execute('SELECT 1 FROM outputs WHERE path=?',(old,)).fetchone())
+            run('--prune')
+            self.assertEqual(before - set(cache.rglob('*')), {
+                cache / ('o'*32+'.narinfo'), nar / 'o.nar.zst', nar / 'orphan.nar.zst'})
+            with patch.object(publisher,'discover_native',return_value=[old]):
+                run()
+                self.assertEqual(publisher.report(db)['pending'], 0)
+                with patch.object(publisher, 'publish', return_value=False):
+                    run('--extra-root',old)
+                self.assertEqual(db.execute('SELECT path FROM outputs WHERE published IS NULL').fetchone()[0],old)
+
+    def test_local_prune_refuses_incomplete_closure_and_symlink(self):
+        nar = self.directory / 'nar'
+        nar.mkdir()
+        (nar / 'm.nar.zst').touch()
+        orphan = nar / 'old.nar.zst'
+        orphan.touch()
+        (self.directory / ('m'*32+'.narinfo')).write_text(
+            f"URL: nar/m.nar.zst\nReferences: {Path(output('s')).name}\n")
+        def prune():
+            publisher.prune_local(self.db, self.directory, {output('m')}, 1, False)
+        with self.assertRaisesRegex(RuntimeError, 'referenced narinfo'):
+            prune()
+        (self.directory / ('s'*32+'.narinfo')).write_text('URL: nar/s.nar.zst\nReferences: \n')
+        with self.assertRaisesRegex(RuntimeError, 'incomplete'):
+            prune()
+        (nar / 's.nar.zst').touch()
+        nar.symlink_to(nar.rename(self.directory / 'elsewhere'))
+        with self.assertRaisesRegex(RuntimeError, 'nar directory'):
+            prune()
+        self.assertTrue(orphan.exists())
+
     def test_prune_keeps_closures_of_main_and_recent_roots_only(self):
         name = lambda c: '/nix/store/'+c*32+'-filnix-nixos-image'
         main, recent, old = name('m'), name('r'), name('o')

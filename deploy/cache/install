@@ -59,6 +59,7 @@ ln -sfn "$application" /opt/filnix-cache
 ln -sfn /opt/filnix-cache /nix/var/nix/gcroots/filnix-cache-application
 install -Dm0755 "$deploy_dir/publish-backend" /usr/local/libexec/filnix-publish-backend
 install -m 0644 "$deploy_dir/filnix-cache@.service" "$deploy_dir/filnix-cache@.timer" \
+  "$deploy_dir/filnix-cache-prune.service" "$deploy_dir/filnix-cache-prune.timer" \
   "$deploy_dir/filnix-cache-backend.service" "$deploy_dir/filnix-cache-backend.timer" \
   "$deploy_dir/filnix-cache-main.service" "$deploy_dir/filnix-cache-main.timer" /etc/systemd/system/
 install -d -m 0755 /etc/systemd/system/filnix-cache@cachix.service.d
@@ -66,4 +67,4 @@ install -m 0644 "$deploy_dir/cachix-credentials.conf" /etc/systemd/system/filnix
 install -d -m 0755 /etc/systemd/system/filnix-cache@r2.service.d
 install -m 0644 "$deploy_dir/r2-credentials.conf" /etc/systemd/system/filnix-cache@r2.service.d/credentials.conf
 systemctl daemon-reload
-echo 'Installed. Enable filnix-cache@{local,r2,cachix}.timer and filnix-cache-{main,backend}.timer.'
+echo 'Installed. Enable filnix-cache@{local,r2,cachix}.timer and filnix-cache-{main,backend,prune}.timer.'

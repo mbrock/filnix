@@ -21,11 +21,18 @@ extra-substituters = https://cache.filnix.org
 extra-trusted-public-keys = cache.filnix.org-1:kNu33mt/bFhv8y8r/3bby7u6RhqRl0m2lQZwYZnGel4=
 ```
 
-The publisher also keeps a complete signed file cache of every output under
-`/var/www/filnix-cache` on swa. Nothing serves it publicly.
+The publisher keeps a signed file cache under `/var/www/filnix-cache` on swa.
+Caddy is inactive, so it does not serve `https://nix.swa.sh/cache/` today.
+CI and releases use the public caches above.
 
-Cachix and the local cache contain the experiment's actual outputs, including
-the first campaign's private-libc profiles and subsequent shared-libc builds.
+Each day `filnix-cache-prune.timer` keeps the closures of main's outputs
+present here and of roots named or published in the last 30 days. This
+leaves a month for retries and older checkouts. The campaign feed includes
+past builds, so the publisher remembers which roots it retired separately
+from successful uploads. Use `--extra-root` to request one again.
+Run `sudo -u filnix-cache /opt/filnix-cache/bin/filnix-publish-cache local --prune --dry-run`
+to preview the next deletion. A missing dependency stops the prune.
+
 Cache presence establishes output
 availability; it does not establish tests passed or comprehensive POSIX
 cancellation support. Source revisions, compiler choices, profiles, and test
@@ -300,9 +307,9 @@ token's ID and the secret is the SHA-256 of its value. systemd hands it to the
 
 `native` reads the campaign service's output feed; the ID of a campaign in
 the archived SQLite runner reads that campaign instead. Review
-`/etc/filnix-cache/config.json`, then enable `filnix-cache@{local,r2,cachix}.timer`
-and `filnix-cache-main.timer`. No web
-server on swa serves the caches. `deploy/experiment/install` does not modify
+`/etc/filnix-cache/config.json`, then enable `filnix-cache@{local,r2,cachix}.timer`,
+`filnix-cache-main.timer` and `filnix-cache-prune.timer`.
+`deploy/experiment/install` does not modify
 these units.
 
 The local cache is under `/var/www/filnix-cache`. The application is selected by

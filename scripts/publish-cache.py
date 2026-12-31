@@ -174,39 +174,51 @@ def fetch_narinfo(config, digest, now):
         raise
 
 
-def prune(db, config, now, keep_named=3 * 86400, keep_published=86400,
-          fetch=fetch_narinfo, call=s3):
-    """Delete the R2 objects that no recent root needs.
-
-    A root is kept while main has named it in the last keep_named seconds
-    (the watcher names main's images in the same run, before it prunes) or
-    while it was published in the last keep_published seconds, which covers
-    outputs uploaded ahead of a push. Its whole closure is kept, found by
-    walking narinfo references, since the images share most of their paths.
-    Every other narinfo and NAR goes. A reference whose narinfo is missing
-    means the walk cannot be trusted, so nothing is deleted. Receipts stay:
-    a pruned root comes back only through --republish-root."""
-    digest = lambda path: path.removeprefix("/nix/store/")[:32]
+def recent_roots(db, now, keep_named, keep_published):
     roots = {p for (p,) in db.execute("SELECT path FROM current_roots WHERE seen>=?",
                                       (now - keep_named,))}
     roots |= {p for (p,) in db.execute("SELECT path FROM outputs WHERE published>=?",
                                        (now - keep_published,))}
-    keep, nars, frontier, required = set(), set(), {digest(p) for p in roots}, set()
+    return roots
+
+
+def cache_closure(roots, fetch):
+    keep, nars, missing = set(), set(), set()
+    required = set()
+    frontier = {Path(p).name[:32] for p in roots}
     while frontier:
-        keep |= frontier
         with ThreadPoolExecutor(16) as pool:
-            infos = dict(zip(frontier, pool.map(lambda d: fetch(config, d, now), frontier)))
-        if any(infos[d] is None for d in required & frontier):
-            raise RuntimeError("R2 cache lacks a referenced narinfo; not pruning")
+            infos = dict(zip(frontier, pool.map(fetch, frontier)))
         frontier = set()
-        for info in filter(None, infos.values()):
-            for line in info.splitlines():
-                if line.startswith("URL: "):
-                    nars.add(line.removeprefix("URL: "))
-                elif line.startswith("References:"):
-                    frontier |= {ref[:32] for ref in line.split()[1:]}
+        for digest, info in infos.items():
+            if info is None:
+                missing.add(digest)
+                continue
+            keep.add(digest)
+            fields = dict(line.split(':', 1) for line in info.splitlines() if ':' in line)
+            url = fields.get('URL', '').strip()
+            if not re.fullmatch(r'nar/[\w.-]+\.nar(?:\.\w+)?', url) or 'References' not in fields:
+                raise RuntimeError(f"invalid narinfo {digest}; not pruning")
+            nars.add(url)
+            for ref in fields['References'].split():
+                if not STORE_PATH.fullmatch('/nix/store/' + ref):
+                    raise RuntimeError(f"invalid reference in {digest}; not pruning")
+                frontier.add(ref[:32])
+        # A missing root can also be a dependency, even in the same batch.
         required |= frontier
+        if missing & required:
+            raise RuntimeError("cache lacks a referenced narinfo; not pruning")
         frontier -= keep
+    return keep, nars
+
+
+def prune(db, config, now, keep_named=3 * 86400, keep_published=86400,
+          fetch=fetch_narinfo, call=s3):
+    """R2 retains receipts. Only --republish-root brings back a pruned image."""
+    roots = recent_roots(db, now, keep_named, keep_published)
+    keep, nars = cache_closure(roots, lambda d: fetch(config, d, now))
+    # A named image may not yet be visible through the public endpoint.
+    keep.update(Path(p).name[:32] for p in roots)
     keys = call(config, "list-objects-v2", "--bucket", config["bucket"],
                 "--query", "Contents[].Key") or []
     doomed = [k for k in keys if (k.endswith(".narinfo") and k.removesuffix(".narinfo") not in keep)
@@ -216,6 +228,50 @@ def prune(db, config, now, keep_named=3 * 86400, keep_published=86400,
              json.dumps({"Objects": [{"Key": k} for k in doomed[i:i + 1000]], "Quiet": True}))
     print(json.dumps({"prune_roots": len(roots), "kept_paths": len(keep),
                       "deleted": len(doomed)}), flush=True)
+    return doomed
+
+
+LOCAL_RETENTION = 30 * 86400
+
+
+def prune_local(db, directory, main, now, dry_run):
+    """Keep main's rooted outputs and 30 days of explicit requests and uploads."""
+    roots = recent_roots(db, now, LOCAL_RETENTION, LOCAL_RETENTION) | main
+    nar = directory / 'nar'
+    if nar.is_symlink() or not nar.is_dir():
+        raise RuntimeError('invalid local nar directory; not pruning')
+
+    def fetch(digest):
+        try:
+            return (directory / (digest + '.narinfo')).read_text()
+        except FileNotFoundError:
+            return None  # main can name outputs never copied here
+
+    keep, nars = cache_closure(roots, fetch)
+    if not keep or any(not (directory / key).is_file() for key in nars):
+        raise RuntimeError('empty or incomplete local closure; not pruning')
+    doomed = [p for p in directory.glob('*.narinfo') if p.stem not in keep and p.is_file()]
+    infos = len(doomed)
+    doomed.extend(p for p in nar.iterdir() if 'nar/' + p.name not in nars and p.is_file())
+    expired = [(p,) for (p,) in db.execute('SELECT path FROM outputs WHERE published IS NOT NULL')
+               if Path(p).name[:32] not in keep]
+    if any(p in roots for (p,) in expired):
+        raise RuntimeError('local cache lacks a published root; not pruning')
+    summary = dict(prune_roots=sum(Path(p).name[:32] in keep for p in roots),
+                   kept_paths=len(keep), narinfos=infos, files=len(doomed),
+                   bytes=sum(p.stat().st_size for p in doomed), expired=len(expired), dry_run=dry_run)
+    if not dry_run:
+        # Forget receipts before unlinking, so interruption cannot leave false
+        # successes. The cumulative campaign feed must not resurrect old builds.
+        with db:
+            db.execute('CREATE TABLE IF NOT EXISTS pruned (path TEXT PRIMARY KEY)')
+            db.executemany('INSERT OR IGNORE INTO pruned VALUES(?)', expired)
+            db.executemany('DELETE FROM outputs WHERE path=?', expired)
+            db.executemany('INSERT OR REPLACE INTO current_roots VALUES(?,?)',
+                           [(p, now) for p in main])
+        for p in doomed:  # withdraw narinfos before removing their payloads
+            p.unlink()
+    print(json.dumps(summary), flush=True)
     return doomed
 
 
@@ -234,15 +290,18 @@ def connect(path):
         CREATE TABLE IF NOT EXISTS current_roots (path TEXT PRIMARY KEY, seen REAL NOT NULL);
         DROP TABLE IF EXISTS current;
         CREATE TABLE IF NOT EXISTS closure_checks (path TEXT PRIMARY KEY, checked REAL);
+        CREATE TABLE IF NOT EXISTS pruned (path TEXT PRIMARY KEY);
     """)
     if "checked" not in {r[1] for r in db.execute("PRAGMA table_info(outputs)")}:
         db.execute("ALTER TABLE outputs ADD COLUMN checked REAL")
     return db
 
 
-def enqueue(db, paths, now):
+def enqueue(db, paths, now, explicit=()):
     with db:
-        db.executemany("INSERT OR IGNORE INTO outputs(path,discovered) VALUES(?,?)",
+        db.executemany('DELETE FROM pruned WHERE path=?', [(p,) for p in explicit])
+        db.executemany("""INSERT OR IGNORE INTO outputs(path,discovered)
+                          SELECT ?1,?2 WHERE NOT EXISTS (SELECT 1 FROM pruned WHERE path=?1)""",
                        [(p, now) for p in paths])
 
 
@@ -341,7 +400,8 @@ def main():
     parser.add_argument("--verify-paths", type=int, default=800,
                         help="paths of the extra roots' closures each run checks")
     parser.add_argument("--prune", action="store_true",
-                        help="r2 only: afterwards, delete what no recent root needs")
+                        help="prune local instead of publishing, or R2 after publishing")
+    parser.add_argument("--dry-run", action="store_true", help="preview local --prune")
     args = parser.parse_args()
     if args.batch_size < 1 or args.batches < 1:
         parser.error("batch sizes must be positive")
@@ -351,8 +411,13 @@ def main():
             parser.error(f"invalid extra root: {root}")
     if args.target == "cachix" and any(R2_ONLY.fullmatch(p) for p in args.republish_root):
         parser.error("disk images and container tarballs cannot be republished to Cachix")
-    if args.prune and args.target != "r2":
-        parser.error("--prune is for the r2 target")
+    if args.prune and args.target == "cachix":
+        parser.error("--prune is for local or r2")
+    local_prune = args.target == 'local' and args.prune
+    if args.dry_run and not local_prune:
+        parser.error("--dry-run requires local --prune")
+    if local_prune and (args.republish_root or args.status):
+        parser.error("local --prune cannot republish or show status")
     if args.target == "r2" and not all(R2_ONLY.fullmatch(p) for p in args.republish_root):
         parser.error("only disk images and container tarballs are republished to R2")
     config = json.loads(Path(args.config).read_text())
@@ -364,14 +429,24 @@ def main():
             db.row_factory = sqlite3.Row
             print(json.dumps({"target": args.target, **report(db)}), flush=True)
         return
-    state.mkdir(parents=True, exist_ok=True)
-    with (state / f"{args.target}.lock").open("a") as lock:
-        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        with contextlib.closing(connect(state / f"{args.target}.sqlite")) as db:
+    if not local_prune:
+        state.mkdir(parents=True, exist_ok=True)
+    with (state / f"{args.target}.lock").open('r' if local_prune else 'a') as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX if local_prune else fcntl.LOCK_EX | fcntl.LOCK_NB)
+        database = state / f"{args.target}.sqlite"
+        mode = 'ro' if args.dry_run else 'rw'
+        with contextlib.closing(sqlite3.connect(f'file:{database}?mode={mode}', uri=True)
+                                if local_prune else connect(database)) as db:
             identity = json.dumps(config[args.target], sort_keys=True)
             previous = db.execute("SELECT identity FROM destination").fetchone()
-            if previous and previous[0] != identity:
+            if (previous and previous[0] != identity) or (local_prune and not previous):
                 raise ValueError("cache destination changed; use a fresh publisher state directory")
+            if local_prune:
+                # watch-main-cache.py roots the available outputs of main here.
+                main = {os.readlink(p) for p in (state / 'main-roots').glob('*/out*')}
+                prune_local(db, Path(config['local']['directory']), main | set(args.extra_root),
+                            time.time(), args.dry_run)
+                return
             if not previous:
                 with db:
                     db.execute("INSERT INTO destination VALUES(?)", (identity,))
@@ -393,7 +468,7 @@ def main():
                 with db:
                     db.executemany("DELETE FROM outputs WHERE path=? AND published IS NULL",
                                    [(p,) for p in skipped])
-            enqueue(db, sorted(paths), time.time())
+            enqueue(db, sorted(paths), time.time(), args.extra_root)
             with db:
                 db.executemany("""UPDATE outputs SET published=NULL, attempts=0,
                     retry_after=0, error=NULL WHERE path=?""",
@@ -402,7 +477,7 @@ def main():
                 # a while: Cachix verifies its closure, and R2 keeps it.
                 db.executemany("INSERT OR REPLACE INTO current_roots VALUES(?,?)",
                                [(p, time.time()) for p in args.extra_root
-                                if bool(R2_ONLY.fullmatch(p)) == (args.target == "r2")])
+                                if args.target == 'local' or bool(R2_ONLY.fullmatch(p)) == (args.target == "r2")])
             if args.target == "cachix":
                 verify(db, config["cachix"], args.verify_roots, args.verify_paths, time.time())
             for _ in range(args.batches):

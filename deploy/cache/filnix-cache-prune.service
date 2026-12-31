@@ -1,0 +1,19 @@
+[Unit]
+Description=Prune expired Filnix file cache closures
+After=filnix-cache@local.service filnix-cache-main.service
+
+[Service]
+Type=oneshot
+User=filnix-cache
+Group=filnix-observe
+ExecStart=/opt/filnix-cache/bin/filnix-publish-cache local --prune
+TimeoutStartSec=6h
+Nice=10
+IOSchedulingClass=best-effort
+IOSchedulingPriority=7
+MemoryMax=1G
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+NoNewPrivileges=true
+ReadWritePaths=/var/lib/filnix-cache /var/www/filnix-cache
