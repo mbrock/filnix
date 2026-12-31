@@ -2288,6 +2288,7 @@ JointFixed.v
 Fixed.v
 Join.v
 FixedExternal.v
+JointOpen.v
 OriginStack.v
 OriginFixed.v
 OriginTarget.v
