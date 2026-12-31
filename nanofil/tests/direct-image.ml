@@ -87,7 +87,11 @@ let () = Array.iteri (fun i md ->
         use n;
         List.iter (function Sym (k,_) -> use k | _ -> ()) items
     | IFunc f -> List.iter (fun b -> List.iter (function
-        | Call (_,Global n,_) when find_direct n md=None && find_alias n md=None -> use n
+        | Call (_,Global n,_) ->
+            (match find_direct n md with
+             | Some (Defined g) when variadic_func g -> use n
+             | None when find_alias n md=None -> use n
+             | _ -> ())
         | Let (_,P,Copy,[Global n]) -> use n
         | _ -> ()) b.b_insts) f.fn_blocks
     | _ -> ()) md) modules
@@ -128,6 +132,12 @@ let code = Array.mapi (fun i ls ->
   Hashtbl.iter (fun k dst ->
     if List.mem_assoc (getter_symbol k) labels.(i) then add i (impl_symbol zero k) dst) generics;
   updated) code
+(* Every runtime resolves every registered function object. Add the
+   qualified definitions here. ImageEnvironment supplies library labels. *)
+let () = Array.iteri (fun i _ -> List.iter (fun r -> match r.value0 with
+  | Function b when Option.is_some r.provider ->
+      add i ("pizlonatedFO_" ^ name_text r.key1) (Big.sub_big_int b (z "16"))
+  | _ -> ()) inventory) labels
 let modules = Array.mapi (fun i md -> private_qualify mappings.(i) md) modules
 let source i = modules.(i)
 let listing i = code.(i)
