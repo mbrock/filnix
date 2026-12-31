@@ -48,7 +48,7 @@ Definition family_site := SelectFamilies.family_with true false.
 Definition is_flat md := DirectFrame.flat md (fun _ => true).
 Definition view := ImageEnvironment.view_of.
 Set Extraction Output Directory "extraction".
-Extraction "nanofil_backend.ml" decode_module Asm.rev_lines_parts module_code_allocated Amd64Compiled.force_pieces
+Extraction "nanofil_backend.ml" decode_module setjmp_func Asm.rev_lines_parts module_code_allocated Amd64Compiled.force_pieces
   private_prepare private_rows private_rename private_qualify private_relabel ImagePrivate.original
   getter_file getter_compiled flat_image flat_item flat_file
   build_image resolve_image place_image manifest_image select_image inventory_image narrow_image

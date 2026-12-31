@@ -4,7 +4,10 @@ let reasons = ["Call"; "RawCall"; "LocalAlloc"; "AsmFixed"; "Global";
 let patterns = ["SpanTest"; "Limit"; "RenewIf"; "CheckLimit"]
 
 (* Attribute only the operands plain_inst tests. A direct call already
-   fails on its constructor; its callee is not a second failed test. *)
+   fails on its constructor; its callee is not a second failed test.
+   The compiler emits a function that calls setjmp without the register
+   allocator. Its allocated context describes no emitted code, so we
+   exclude it here even though the allocation proof accepts it. *)
 let exclusions f =
   let why = ref [] in
   let add r = why := r :: !why in
@@ -18,10 +21,11 @@ let exclusions f =
       | Let (_, _, op, vs) ->
           if not (List.for_all plain_value vs) then add "Global";
           (match op with VaArgs -> add "VaArgs" | VaArg -> add "VaArg"
-           | Setjmp _ -> add "Setjmp" | CheckLocal _ -> add "CheckLocal" | _ -> ())
+           | CheckLocal _ -> add "CheckLocal" | _ -> ())
       | Flight _ | RawStore _ | RawStorePointer _ -> add "Global"
       | _ -> failwith "unclassified plain_inst failure") b.b_insts) f.fn_blocks;
   assert (plain_function f = (!why = []));
+  if setjmp_func f then add "Setjmp";
   List.sort_uniq compare !why
 
 let dropped f =
@@ -502,6 +506,9 @@ let measure index file text =
       if not rule then complete := false;
       op, rule in
     let all_plain = ref true and eligible = ref 0 in
+    (* Scoped coverage asks the allocation proof about the whole module.
+       That proof accepts more functions than [exclusions] leaves. *)
+    let allocates = List.for_all (function IFunc f -> plain_function f | _ -> true) md in
     let functions = ref 0 and entries = Hashtbl.create 128 and retained = ref true in
     let local = ref [] in
     List.iteri (fun i it -> match it with
@@ -643,7 +650,7 @@ let measure index file text =
     (* Start with every passing function. Removing a caller whose target
        is missing preserves every closed subset, including recursive groups.
        The extracted checks then validate the largest remaining witness. *)
-    if !all_plain && !retained then (
+    if allocates && !retained then (
       let selected f = Hashtbl.mem entries f.fn_name in
       let rec prune () =
         let rejected = Hashtbl.fold (fun name f acc ->

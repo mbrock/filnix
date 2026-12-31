@@ -361,6 +361,7 @@ Definition action_uses (a : action) : list name :=
       value_temps [p] ++ words_uses_acc ws [] ++ cells_uses_acc cells []
   | ASnapshotCursor _ _ => [va_snapshot]
   | AConsumeVa _ p _ _ => value_temps [p]
+  | AReturnsTwice _ _ buf mask _ => value_temps [buf; mask]
   | _ => []
   end.
 
@@ -368,7 +369,7 @@ Definition action_defs (a : action) : list name :=
   match a with
   | AResult _ c => channels_defs c
   | ADispatch _ _ _ _ c _ _ _ _ => channels_defs c
-  | AGetter _ d | ASnapshotCursor _ d | AConsumeVa _ _ _ d => [d]
+  | AGetter _ d | ASnapshotCursor _ d | AConsumeVa _ _ _ d | AReturnsTwice d _ _ _ _ => [d]
   | _ => []
   end.
 
@@ -376,6 +377,7 @@ Definition action_call (a : action) : rcall :=
   match a with
   | ADispatch _ _ _ _ _ _ _ _ _ => RCallDuringReads
   | AInvoke _ _ _ | AGetter _ _ | AConsumeVa _ _ _ _ => RCallAfterReads
+  | AReturnsTwice _ _ _ _ _ => RCallDuringReads
   | _ => RCallNone
   end.
 

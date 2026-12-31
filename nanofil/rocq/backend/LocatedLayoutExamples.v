@@ -65,6 +65,9 @@ Proof.
   all: destruct args as [|x [|y xs]]; try (injection Lower as <-; split; [left|]; reflexivity).
   all: destruct x; try discriminate; try (injection Lower as <-; split; [left|]; reflexivity).
   all: try solve [injection Lower as <-; split; [right; right; split; [reflexivity|split; [reflexivity|apply incl_refl || apply incl_nil_l]]|reflexivity]].
+  all: try solve [destruct y, xs; injection Lower as <-;
+    (split; [left|]; reflexivity) ||
+    (split; [right; right; split; [reflexivity|split; [reflexivity|apply incl_refl]]|reflexivity])].
   all: cbn in Lower; destruct (nm_mem d reads); try discriminate;
     injection Lower as <-; split; auto.
 Qed.

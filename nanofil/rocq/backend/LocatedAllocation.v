@@ -8,7 +8,16 @@
     proof has to show that the homes of the operands an instruction
     reads still hold the values the IR bound to those names. The
     allocation validator checks exactly that on the numbered control
-    flow graph. *)
+    flow graph.
+
+    A function that calls [setjmp] is an exception. The compiler emits
+    it with the stack backend, which does not use the register allocator.
+    We still compute a placement for it here, so our theorems describe
+    homes that its emitted code does not use. The IR step also gives
+    [setjmp] only its first return, and no jump arrives. We need these
+    functions in the statement because the allocation theorem covers a
+    whole file. No proof about emitted code uses their placement:
+    [SelectDriver.items_of] refuses every function that calls [setjmp]. *)
 
 From Stdlib Require Import List String Bool ZArith Relations.
 From Backend Require Import Plan Layout Abi Regs Amd64Survives Amd64StaticUsesLines.
@@ -122,6 +131,7 @@ Definition scratch_home (h : home) : Prop :=
 Definition inst_call (i : inst) : rcall :=
   match i with
   | Let _ _ (Alloc _) _ => RCallAfterReads
+  | Let _ W (Setjmp _) [_; _] => RCallDuringReads
   | Let _ P Copy [Global _] => RCallAfterReads
   | Let _ _ VaArg [_] => RCallAfterReads
   | Let _ _ (RawLoadPointer _ es) _ =>
@@ -144,7 +154,13 @@ Definition allocated_layout (sy : symbols) : layout :=
 
     The allocator checks a direct call as one plan instruction. Its
     ABI actions read argument words and write result channels, but
-    they introduce no new IR [[temporary]]. *)
+    they introduce no new IR [[temporary]].
+
+    [plain_inst] also accepts [Setjmp], as a call that returns once and
+    writes one result. We know nothing here about a second return, and
+    the compiler does not emit the placement we assign to the function.
+    Accepting the instruction lets a file keep its safety proof when one
+    of its other functions calls [setjmp]. *)
 
 (** A global symbol can name a direct callee or the target of a
     [[getter]]. It cannot supply a pointer word on its own. *)
@@ -157,11 +173,7 @@ Definition plain_value (v : value) : bool :=
 Definition plain_inst (i : inst) : bool :=
   match i with
   | Let _ k o args =>
-      (forallb plain_value args || match o, k, args with Copy, P, [Global _] => true | _, _, _ => false end) &&
-      match o with
-      | Setjmp _ => false
-      | _ => true
-      end
+      (forallb plain_value args || match o, k, args with Copy, P, [Global _] => true | _, _, _ => false end) && true
   | Flight _ _ args lower =>
       forallb plain_value (map Validate.flight_arg_value args) &&
       match lower with LowerNone => true | LowerOf v => plain_value v end

@@ -16,6 +16,7 @@ Definition fused_event fi := Event (fun n => In n (finst_uses fi)) (map fst (fin
   (match fi with
    | FPlain (Call _ _ _) | FPlain (Let _ P Copy [Global _])
    | FPlain (Let _ _ VaArg [_]) => RCallAfterReads
+   | FPlain (Let _ W (Setjmp _) [_; _]) => RCallDuringReads
    | _ => pinst_call (PInst fi)
    end).
 Definition stage pm (src dst : list event) := exists gone,

@@ -92,7 +92,7 @@ Lemma plain_event_ok pm i : suitable pm i -> not_emitted i = false ->
   reflects_event pm i (fused_event (FPlain i)).
 Proof.
   intros [Plain _] Emit. constructor; [reflexivity| |].
-  - destruct i; try discriminate; try reflexivity. destruct o; try reflexivity; destruct k; discriminate.
+  - destruct i; try discriminate; try reflexivity. destruct o; try reflexivity; destruct k; try discriminate; reflexivity.
   - intros n r R Read. exact Read.
 Qed.
 

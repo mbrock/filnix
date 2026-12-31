@@ -184,7 +184,10 @@ Definition all_on (accept : Syntax.module -> plan_item -> bool) md s :=
       | Some xs => forallb (accept md) xs | None => false end] else []) 0 md).
 
 (** Allocation still checks [plain_module] and [no_dropped_reads]
-    across the whole module. Only selection uses the smaller set. *)
+    across the whole module. Only selection uses the smaller set.
+    A function that calls [setjmp] passes both allocation checks, so
+    it does not exclude its neighbours. It cannot join the set itself.
+    [items_of] returns [None] for it, and then [all_on] fails. *)
 Definition covered_on accept md s := plain_module md /\ no_dropped_reads md /\
   closed_calls md s = true /\ all_on accept md s = true.
 

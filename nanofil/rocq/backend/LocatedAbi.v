@@ -162,6 +162,7 @@ Proof.
   cbn in Plain. apply andb_true_iff in Plain as [Args Op].
   destruct k, o; try discriminate; try (unchanged Lower).
   all: destruct args as [|x [|y xs]]; try (unchanged Lower).
+  all: try solve [destruct xs; try discriminate; destruct x, y; unchanged Lower].
   all: try solve [destruct x; try discriminate; unchanged Lower].
   all: cbn in Lower; destruct (nm_mem d reads) eqn:Used; try discriminate; try (unchanged Lower).
   all: injection Lower as <-; right; split; [reflexivity|]; split; [exact (Keep Used)|reflexivity].

@@ -506,7 +506,8 @@ AMD64 = Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Asm Amd64Xmm Amd64Tota
   MainProtected EntryTarget MainAdmission MainRefusal Special \
   MainGrants MainLinks MainHonest MainDelivery MainSupply MainInstance MainControls \
   LocalRootReplay LocalRootReturn EmptyBounds HandleHeader HandleCaptures \
-  FixedWindow FixedOlder FixedRegistered FixedInside FixedPrivate FixedResume FixedStart
+  FixedWindow FixedOlder FixedRegistered FixedInside FixedPrivate FixedResume FixedStart \
+  SetjmpNeighbour
 
 REGS = OrderProof RegsProof LivenessRounds LivenessSweep LivenessCells RegsLiveSets \
   RegsLiveTotal RegsGenKill RegsLiveFixed RegsLivePaths RegsColorChoice RegsColorSafe \

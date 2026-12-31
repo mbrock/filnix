@@ -298,6 +298,11 @@ let failure id =
     let eligible = if check="select" then mixed_scope else library_scope in
     let first = ref None in
     let record reason = if !first=None then first := reason in
+    (* The driver has no items for a function that calls setjmp, so no
+       site below can report it. *)
+    List.iter (function IFunc f when setjmp_func f ->
+      if check<>"select" then refusal f "-" "scope" "setjmp" "-";
+      record (Some ("setjmp:" ^ name_text f.fn_name)) | _ -> ()) md;
     if not flat then List.iter (function IFunc f when not (eligible f) ->
       if check<>"select" then refusal f "-" "scope" "locals" "-";
       record (Some ("locals:" ^ name_text f.fn_name)) | _ -> ()) md;
