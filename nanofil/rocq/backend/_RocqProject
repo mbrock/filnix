@@ -2292,6 +2292,13 @@ RootDemand.v
 RootAdvance.v
 RootLet.v
 RootAdd.v
+ArrivalStack.v
+ArrivalSpace.v
+ArrivalArrays.v
+ArrivalMap.v
+ArrivalSetup.v
+RootArrival.v
+RootBody.v
 AdapterSplit.v
 AdapterLocal.v
 AdapterExit.v
