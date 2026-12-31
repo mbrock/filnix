@@ -2257,6 +2257,9 @@ PacketStatic.v
 PacketReady.v
 PacketChild.v
 PacketStep.v
+FlatSlots.v
+SendCut.v
+PacketNamed.v
 OriginStack.v
 OriginFixed.v
 OriginTarget.v

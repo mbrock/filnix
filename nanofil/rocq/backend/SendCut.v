@@ -1,0 +1,89 @@
+(** Before a call crosses into another file, we need to know which
+    globals survived and which local objects the caller leaves behind.
+    We follow the caller from its entry to the call instruction. *)
+From Stdlib Require Import List ZArith Bool Lia Relations.
+From Stdlib Require Fin.
+From Nanofil Require Import Term Maps Syntax Values Memory Runtime Semantics Validate Identity ExternalCalls ExternalMachine Steps.
+From Backend Require Import LocatedAllocation LocatedLive LocatedCuts LocatedSharedCaps OpenIR LocatedMemory LocatedResult LocatedBindings InitialCaps SelectTerms SelectCrossEdge LocalNested LocalPush Gimso SelectDriver Located SelectImportLive OpenLocated ImageViews FunctionImage ImageExtended.
+From Backend Require BufferedOrigin LinkedRows PacketRun LocalLinked LocalPath SelectLiveness SelectImportRoots DirectManifest NextChoice LinkedIR SelectRuntime LocalCore.
+From Backend Require JointFamilies JointInvariant LiveReturn LibraryOffer.
+From Backend Require LiveCut FlatSlots.
+Import ListNotations.
+
+(** The source facts about an argument depend on its binding and memory,
+    even in a [[doomed|doomed frame]]. We inspect the same bindings
+    without asserting a step from that frame. *)
+Lemma arguments_at {count} (files:Fin.t count -> file) ge c site xs m :
+  valid (ge_module ge) = Some true -> state files ge m c ->
+  fr_at (c_frame c) = Exec (site_label site)
+    (Call (site_result site) (Global (site_name site)) (site_args site)::site_rest site) (site_jump site) ->
+  (find_fn ge (site_name site) = None /\ external_target ge (site_name site) = true /\ is_free_name (site_name site) = false) ->
+  map_option (arg_x ge (fr_env (c_frame c))) (site_args site) = Some xs -> input files ge site xs (c_mem c).
+Proof.
+  destruct c as [[f e ls why pt] cs t fuel]. intros V S At Target X.
+  refine (LocalPath.site_input files ge (mkConfig (mkFrame f e ls None pt) cs t fuel) site xs m V S _ X).
+  left. exact (conj eq_refl (conj At Target)).
+Qed.
+
+Section Image.
+Context {count:nat}.
+Variable raw : Fin.t count -> file.
+Variable V : @views count.
+Variable providers : list (name * Fin.t count).
+Let owner := DirectManifest.owner providers.
+Let files := NextChoice.image raw owner V.
+Let L := NextChoice.links files owner.
+Variable i : Fin.t count.
+Let A := files i.
+Let ge := env A.
+Let md := program A.
+Theorem facts locate units relocate library provide marks root first D c how l site xs :
+  JointFamilies.Gates raw locate units relocate V providers library provide marks root first ->
+  JointInvariant.entry raw locate units relocate V providers root first i D c how ->
+  JointInvariant.cut raw V providers i D how c l site xs ->
+  (find_fn ge (site_name site) = None /\ external_target ge (site_name site) = true /\ is_free_name (site_name site) = false) ->
+  globals files V (lc_mem l) /\
+  ((forall f, In (IFunc f) md -> local_objects f = []) -> LiveReturn.waiting l = []) /\
+  LiveReturn.suspended raw V providers i D c l site xs.
+Proof.
+  intros (Good & _ & Envs & Targets & _ & _ & _ & _ & _ & _ & _ & _ & _ & Free)
+    (_ & Account & Src & _) ((initial & (fr & st & fuel & _ & F & Load & ->) & Path) & Call & Args & _ & Bank & Rows) Target.
+  destruct (Good i) as (Valid & (Plain & Reads) & _ & Env).
+  destruct (environment_base _ _ _ Env) as [Module Canon].
+  destruct (LiveCut.inputs _ _ _ _ Valid Src) as (M & Bytes & Empty & Typed).
+  assert (Frame : packet_frame (call_function c) (LiveCut.args_of how c) = Some fr) by (destruct how; exact F).
+  destruct (PacketRun.packet_run _ _ Valid Plain Reads _ _ _ _ _ _ _ Module M Frame Load _ Path)
+    as (d & Run & Inv & _).
+  split.
+  { assert (Sub : LinkedRows.preserves (LinkedIR.E_link L)).
+    { intros a s ys b o t [n Eff]. exact (LinkedRows.nested L n Envs _ _ _ _ _ _ Eff). }
+    assert (B : LinkedRows.book (call_memory c) (call_memory c) [fr_locals fr]).
+    { eapply LinkedRows.enter_book; [apply LinkedRows.begin_book; [exact Empty|intros b (? & [] & _)]|exact Frame]. }
+    destruct (LinkedRows.path_book _ _ (call_memory c) _ _ Sub (Free i) Canon Run (conj Bytes B)) as [_ End].
+    intros j n g flag t Value No Row. destruct (proj2 (proj1 Account) j n g flag Value No Row) as (r & Found & Kind & Live).
+    destruct Inv. exists r. split; [apply (LinkedRows.untouched _ _ _ End _ _ Found); left; congruence|auto]. }
+  split.
+  { intro Flat. eapply FlatSlots.waiting; [exact Inv|]. eapply FlatSlots.path; [|exact Run|].
+    - rewrite Module. exact Flat.
+    - constructor; [exact (FlatSlots.enter _ _ _ (Flat _ M) Frame)|constructor]. }
+  constructor; [exact Bank|exact Rows| |].
+  - intro Need.
+    assert (Valid' : valid (ge_module ge) = Some true) by (unfold ge,A,files,owner; rewrite Module; exact Valid).
+    assert (M' : In (IFunc (call_function c)) (ge_module ge)) by (unfold ge,A,files,owner; rewrite Module; exact M).
+    pose proof (LiveCut.start raw V providers i _ _ _ fuel _ Valid' M' Bytes Empty Typed Frame Account Need) as Initial.
+    pose proof (LocalPath.path files (LocalCore.core files) _ _ _ _ _ Valid' (Free i) Canon (LocalLinked.linked files L Targets)
+      (proj1 (proj2 Initial)) Run Initial) as State.
+    destruct Inv as [f e store ls why pt cs ds m ticks defs Member Stack R Cov Agree].
+    refine (arguments_at files ge _ site xs _ Valid' State Call Target _).
+    unfold SelectImportRoots.call_at in Call. cbn [lc_frame lf_at] in Call. subst pt.
+    rewrite <- Args. apply (LocatedLive.arguments _ _ _ (Global (site_name site))).
+    pose proof (SelectLiveness.needed_layout _ Valid Plain Reads) as Layout.
+    intros n U. apply Agree. split; [exact (operands _ _ _ _ Valid Member R n U)|exact (proj1 (reads _ _ _ Layout _ _ _ Member R) n U)].
+  - intros b (k & lf & pd & x & n & At & Decl & _).
+    apply (ImageExtended.own _ _ i (lf_fn lf)); [|intros E; rewrite E in Decl; contradiction].
+    apply nth_error_In in At. destruct Inv as [f e store ls why pt cs ds m ticks defs Member Stack R Cov Agree].
+    destruct At as [Eq|Tail].
+    + injection Eq as <- <-. exact Member.
+    + exact (LiveCut.members _ _ _ _ Stack _ (in_map (fun p => (frame_of (layout_of md) (fst p), snd p)) ds (lf,pd) Tail)).
+Qed.
+End Image.

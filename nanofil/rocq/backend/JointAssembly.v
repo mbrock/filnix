@@ -10,7 +10,7 @@ From Backend Require Import Asm Amd64Machine Amd64Flow Amd64Procedure Amd64Proce
 From Backend Require DirectManifest NextChoice Joint DirectBuild Ownership Resolution LocalNested SelectReturn.
 From Backend Require JointReceipt JointPacketReceipt.
 From Backend Require JointFamilies JointAdapter JointStart JointRoot JointBuildFacts JointCallProof JointAudit MarkRoute GetterVisit JointStaying.
-From Backend Require JointMoves PacketStep JointRemaining.
+From Backend Require JointMoves PacketStep PacketNamed JointRemaining.
 Definition all_families := forall count raw locate units relocate V providers library provide marks start first Linked Services,
   @JointFamilies.Families count raw locate units relocate V providers library provide marks start first Linked Services.
 Theorem assemble : all_families -> Joint.supplied_image.
@@ -20,8 +20,7 @@ Proof.
     Rows Space Maps Loans Reserve Load Runtime Supply.
   destruct (JointBuildFacts.world T base source listing points count Accepted choose H unit_at patches pairs V providers start first
     Resolve Place Library Outside) as (Good & Placed & Linked & Envs & Returns).
-  destruct (Families count raw locate units relocate V providers library provide marks start first Linked Services)
-    as [Named Select].
+  pose proof (Families count raw locate units relocate V providers library provide marks start first Linked Services) as Select.
   assert (Protect : JointFamilies.Protected raw locate units relocate V providers library provide marks).
   { exact (MarkRoute.protected raw locate units relocate V providers library provide marks). }
   pose proof (LocalNested.next_targets files owner Good (fun _ => eq_refl)) as Targets.
@@ -34,7 +33,8 @@ Proof.
   { intros i D c l site xs o t. exact (LiveReturn.pop raw V providers i D c l site xs o t Targets). }
   pose proof (JointReceipt.direct raw locate units relocate V providers start first) as Direct.
   pose proof (JointPacketReceipt.packet raw locate units relocate V providers library provide marks start first Good Checked) as Packet.
-  specialize (Select G Direct Pop (Named G Packet Pop)
+  specialize (Select G Direct Pop
+    (PacketNamed.named raw locate units relocate V providers library provide marks start first G Packet Pop)
     (GetterVisit.offer raw locate units relocate V providers start first)
     (JointCallProof.redirect raw locate units relocate V providers library marks)
     (JointCallProof.free raw locate units relocate V providers library marks)
