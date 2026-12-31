@@ -10,7 +10,7 @@ From Backend Require Import Asm Amd64Machine Amd64Flow Amd64Procedure Amd64Proce
 From Backend Require DirectManifest NextChoice Joint DirectBuild Ownership Resolution LocalNested SelectReturn.
 From Backend Require JointReceipt JointPacketReceipt.
 From Backend Require JointFamilies JointAdapter JointStart JointRoot JointBuildFacts JointCallProof JointAudit MarkRoute GetterVisit JointStaying.
-From Backend Require JointMoves.
+From Backend Require JointMoves PacketStep.
 Definition all_families := forall count raw locate units relocate V providers library provide marks start first Linked Services,
   @JointFamilies.Families count raw locate units relocate V providers library provide marks start first Linked Services.
 Theorem assemble : all_families -> Joint.supplied_image.
@@ -21,7 +21,7 @@ Proof.
   destruct (JointBuildFacts.world T base source listing points count Accepted choose H unit_at patches pairs V providers start first
     Resolve Place Library Outside) as (Good & Placed & Linked & Envs & Returns).
   destruct (Families count raw locate units relocate V providers library provide marks start first Linked Services)
-    as (Named & Select & Entries & Remaining).
+    as (Named & Select & Remaining).
   assert (Protect : JointFamilies.Protected raw locate units relocate V providers library provide marks).
   { exact (MarkRoute.protected raw locate units relocate V providers library provide marks). }
   pose proof (LocalNested.next_targets files owner Good (fun _ => eq_refl)) as Targets.
@@ -52,7 +52,8 @@ Proof.
   destruct (Remaining G Select Direct Packet (GetterVisit.visit raw locate units relocate V providers start first)
     log i p u j q v rest D c how Move Why Here)
     as (Override & Buffered & Getter & BufferedGetter & l & At & Form).
-  destruct (Entries G Select Packet i D c how log p u j q v rest Move Why Here) as [Gen Miss].
+  destruct (PacketStep.entries raw locate units relocate V providers library provide marks start first G Packet Linked Services Select
+    i D c how log p u j q v rest Move Why Here) as [Gen Miss].
   destruct (JointCallProof.exclude raw locate units relocate V providers start first Linked Services
     i D c how p u j q v rest l (Good j) At Form) as (Th & Fast & Ref).
   exact (conj Override (conj Th (conj Gen (conj Getter (conj Fast (conj Miss (conj Ref (conj Buffered BufferedGetter)))))))).

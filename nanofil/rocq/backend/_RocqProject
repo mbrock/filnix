@@ -2250,4 +2250,10 @@ GetterMatch.v
 GetterVisit.v
 JointStaying.v
 JointMoves.v
+RawPlan.v
+RawReject.v
+PacketStatic.v
+PacketReady.v
+PacketChild.v
+PacketStep.v
 JointAssembly.v

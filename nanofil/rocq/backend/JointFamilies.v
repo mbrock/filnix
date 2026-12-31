@@ -104,7 +104,7 @@ Definition Remaining := forall log i p u j q v rest D c how,
 Definition Families :=
   (Gates -> PReturn -> Pop -> Named) /\
   (Gates -> DReturn -> Pop -> Named -> GetOffer -> Redirect -> Free -> Helpers -> Thunk -> Generic -> Select) /\
-  (Gates -> Select -> PReturn -> Entries) /\ (Gates -> Select -> DReturn -> PReturn -> GetVisit -> Remaining).
+  (Gates -> Select -> DReturn -> PReturn -> GetVisit -> Remaining).
 Definition Adapter := (forall i, StackWindow.keeps first (rt (files i))) ->
   Joint.LocalRoot raw V providers start first -> ready (at_file V start) (program (files start)) first ->
   globals files V (call_memory first) -> Begin -> Audit -> LabelStep -> Inside -> Choose -> Every ->
