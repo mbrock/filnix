@@ -13,7 +13,7 @@ From Backend Require BufferedOrigin DirectManifest NextChoice Joint DirectBuild
   Ownership Resolution SelectReturn LinkedSafety ImageBuild ImageEnvironment PacketRoot
   DirectGrants ImageExtended EntryTarget JointLabel.
 From Backend Require Import HeapCheck Frozen Physical EntryPacket EntryBridge.
-From Backend Require EntryLinked EntryLoader EntryChecked EntryDecision EntryStorage EntryServices.
+From Backend Require EntryLinked EntryLoader EntryChecked EntryDecision EntryStorage EntryServices EntryRuntime.
 
 Section Start.
 Context (image : LinkedSafety.linked_image) (choices : LinkedSafety.routing_choices image)
@@ -45,7 +45,7 @@ Let physical := BufferedOrigin.lender first.
 Definition check extra ks e fs gs marker os functions :=
   match locate (SelectReturn.caller_pc v) with
   | Some _ => false
-  | None => EntryTarget.check raw V names start first &&
+  | None => EntryRuntime.check T w (rt (files start)) v && EntryTarget.check raw V names start first &&
       EntryDecision.check T (Ownership.number count start) ks m v n a e fs gs marker os functions &&
       forallb (EntryStorage.private_root m) extra &&
       forallb (fun i => EntryStorage.imports m (at_file V i) (program (files i))) (Ownership.enumerate count) &&
@@ -54,7 +54,9 @@ Definition check extra ks e fs gs marker os functions :=
 
 (** The loader checks the function object and the frame descriptors in
     the table that supplies the compiled files. The program may import
-    library functions with their own registered roots. *)
+    library functions with their own registered roots. The runtime
+    can use the checked symbols and initial contents of the function
+    objects when it proves its part of the contract. *)
 Theorem safe (extra : list Values.ptr) index ks e fs gs marker os functions :
   EntryLinked.select (LinkedSafety.modules image (Ownership.number count start)) index = Some (f,label) ->
   check extra ks e fs gs marker os functions = true ->
@@ -64,7 +66,8 @@ Theorem safe (extra : list Values.ptr) index ks e fs gs marker os functions :
   EntryCore.provider w (files start) first ->
   (Joint.locals raw V names = true -> forall i, ImageExtended.view_laws files V i) ->
   PacketRoot.stack_space w physical -> Joint.PacketLoad raw V names locate relocate ->
-  ImageEnvironment.library_sound T runtime -> honest w (rt (files start)) ->
+  ImageEnvironment.library_sound T runtime ->
+  (EntryRuntime.facts w (rt (files start)) v -> honest w (rt (files start))) ->
   DirectBuild.stack_contract T runtime physical -> DirectGrants.guarded_grants files V first locate relocate ->
   Joint.RuntimeAtChild_roots (extra:=extra) raw units V names locate relocate start first ->
   Joint.Supply_roots (extra:=extra) raw units V names locate relocate (LinkedSafety.library image choices)
@@ -75,7 +78,8 @@ Proof.
   intros Selected Checked Agree Pages Issued Rep Lock Empty Provider Laws Space Packets Library Honest.
   apply EntryLinked.selected in Selected as (Member & Fixed & Label & (x & y & Params) & Ret & Blocks).
   unfold check in Checked. destruct (locate (SelectReturn.caller_pc v)) eqn:Outside; [discriminate|].
-  rewrite !andb_true_iff in Checked. destruct Checked as [[[[[Target Checked] Private] Imports] Locals] Services].
+  rewrite !andb_true_iff in Checked. destruct Checked as [[[[[[Links Target] Checked] Private] Imports] Locals] Services].
+  specialize (Honest (proj1 (EntryRuntime.exact_check T w _ v (proj1 (proj2 Agree))) Links)).
   apply EntryServices.exact_check in Services.
   apply EntryDecision.exact_checks in Checked as (Finite & Loaded & Test & Metadata).
   pose proof (EntryStorage.registered extra m Private) as Roots.

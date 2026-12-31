@@ -41,7 +41,7 @@ Proof.
     - intros s t m Hist Change. split; [exact (MainLaws.stable s t m Hist Change)|reflexivity].
     - apply flat_locals; [reflexivity|]. intros g [E|[]]. injection E as <-. reflexivity. }
   refine (Apply _ (fun k i bad => False_rect _ bad) start eq_refl eq_refl Provider _ stack_space packet sound
-    (runtime root empty_frame) maps guarded child supplied).
+    (from_start root empty_frame) maps guarded child supplied).
   - intros x X. change (98304 <= x < 132432) in X. change ((x <? 2^47-16) = true). apply Z.ltb_lt. lia.
   - discriminate.
 Qed.
