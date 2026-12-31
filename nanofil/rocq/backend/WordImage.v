@@ -7,14 +7,14 @@ From Nanofil Require Import Term Syntax Values Memory Semantics ExternalMachine.
 From Backend Require Import Asm Plan Layout Amd64Word Amd64Memory Amd64Machine Amd64Flow Amd64File
   Amd64ProcedureLoop Gimso SelectTerms SelectRuntime SelectCrossEdge FunctionImage SelectIndirectLink
   SelectDriver SelectRep ImageViews Amd64Compiled Regs SelectFootprint Amd64Step.
-From Backend Require FastPair PacketFacts ImageEnvironment MachineReplay SelectImport Sites Indirect
+From Backend Require FastPair PacketFixture ImageEnvironment MachineReplay SelectImport Sites Indirect
   NextChoice DirectManifest SelectFreeLink ImageBuild ImageLines SharedLayout Ownership ImageWords ObjectWords.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope list_scope.
 Local Open Scope Z_scope.
 Module I := ImageEnvironment.
-Definition f := PacketFacts.fixed17.
+Definition f := PacketFixture.fixed17.
 Definition n := fn_name f.
 Definition md := [IFunc FastPair.send; IFunc f].
 Definition ls := Eval vm_compute in MachineReplay.listing md.

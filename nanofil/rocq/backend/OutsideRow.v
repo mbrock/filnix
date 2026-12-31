@@ -11,7 +11,7 @@ From Nanofil Require Import Term Syntax Values Memory Semantics ExternalMachine.
 From Backend Require Import Asm Layout Amd64Word Amd64Machine Amd64Flow Amd64File Gimso
   SelectTerms SelectRuntime SelectRep SelectContext SelectGenericSend SelectIndirectLink
   SelectImport SelectFramedSafety OpenIR SelectCrossEdge FunctionImage ImageViews.
-From Backend Require Catalog PointerCatalog Provider SelectLibrary ImageEnvironment SelectFreeLink SelectFreeIndirect SelectFile
+From Backend Require Catalog PointerCatalog Provider SelectLibrary ImageEnvironment SelectFreeIndirect SelectFile
   BufferedOrigin SelectVariadicDepth LinkedIR.
 Import ListNotations.
 Local Open Scope Z_scope.
@@ -32,6 +32,9 @@ Definition lookup w n :=
   | None => None end.
 (** The first cut supports the adapter entry only. *)
 Inductive arm := Adapter.
+
+(** The library registers this [[fast-generic-convention|adapter]] for free. *)
+Definition free_adapter := "pizlonated2ET1065"%string.
 
 (** The comparison in the caller determines the entry. Equal tags
     must never fall back to the adapter. *)
@@ -140,7 +143,7 @@ Definition row (selected : arm) sig d args :=
   function_lower w n = Some base /\ fn_name g = n /\ find_fn ge n = None /\ external_target ge n = true /\
   symbol_address (rt A) (function_object_symbol (name_text n)) = Some (base-16) /\
   base+24 <= size_modulus S64 /\
-  (if is_free_name n then n = free_name /\ g = free_signature n /\ key = SelectFreeLink.adapter else True) /\
+  (if is_free_name n then n = free_name /\ g = free_signature n /\ key = free_adapter else True) /\
   FunctionImage.lookup files locate i generic = None /\ outside_entry a generic key /\
   (match d with CTuple _ => False | _ => True end) /\
   service d args selected /\

@@ -7,7 +7,7 @@ From Nanofil Require Import Term Syntax Values Memory Semantics ExternalMachine.
 From Backend Require Import Asm Layout Amd64Word Amd64Machine Amd64Flow Amd64File Gimso
   SelectTerms SelectRuntime SelectRep SelectContext SelectGenericSend SelectIndirectLink
   SelectImport SelectFramedSafety OpenIR SelectCrossEdge FunctionImage ImageViews OutsideRow.
-From Backend Require Provider SelectLibrary SelectFreeLink BufferedOrigin SelectVariadicDepth LinkedIR FreeBridge.
+From Backend Require Provider SelectLibrary BufferedOrigin SelectVariadicDepth LinkedIR FreeBridge.
 Import ListNotations.
 Local Open Scope Z_scope.
 Section Free.
@@ -16,7 +16,7 @@ Context {count:nat} (files : Fin.t count -> file) (locate : Z -> option (Fin.t c
 Let A := files i.
 Let a := addr A.
 Let ge := env A.
-Let key := SelectFreeLink.adapter.
+Let key := free_adapter.
 Let g := free_signature free_name.
 Theorem free_raw E E' base generic sig origin how cfg s xs p u F thread D v :
   row E files locate i w abort free_name base g generic key Adapter sig (site_result s) (site_args s) ->

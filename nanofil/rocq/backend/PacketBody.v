@@ -22,7 +22,7 @@ From Backend Require OpenLocated SelectMap SelectForwardWindow.
 From Stdlib Require Import Relations.
 From Backend Require Import PacketSeed PacketScan PacketHeld PacketSurvive PacketFrame PacketResident PacketEnter.
 Local Opaque body_state.
-Lemma body_enter : body_start 5 body_state.
+Lemma body_enter : body_start B child W E 5 body_state.
 Proof.
   eexists. exists item0. eexists. exists [],st,(-1),16,108%nat,image0.
   split; [vm_compute; reflexivity|]. split; [vm_compute; left; reflexivity|].

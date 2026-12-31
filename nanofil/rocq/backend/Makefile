@@ -346,7 +346,7 @@ AMD64 = Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Asm Amd64Xmm Amd64Tota
   ImageLibrary ImageLibraryLines ImageLibraryRow ImageFreeRow \
   ImageRedirectPacket ImageRedirectReturn ImageRedirectCall ImageRedirectSetup ImageRedirect ImageBound ImageOutside \
   ImageLocalBindings ImageGetterRow ImageGet ImageGetterBindings ImageGetterOwner ImageProvider ImageValue ImageOrdinary LockResolution \
-  PacketImage PacketHeap PacketRuntime PacketPlacement PacketSpace PacketLinks PacketFirst PacketFacts PacketStates \
+  PacketFixture PacketImage PacketHeap PacketRuntime PacketPlacement PacketSpace PacketLinks PacketFirst PacketFacts PacketStates \
   PacketScan PacketEntry PacketAsk PacketTrace PacketIR PacketSeed PacketEnter PacketFrame PacketHeld PacketResident \
   PacketBody PacketSurvive PacketDelivery PacketReturn PacketReplay PacketInputs PacketAccounts PacketPost PacketRestore \
   PacketReceive PacketGetter PacketMode PacketExplain PacketProgress PacketPermission \
@@ -546,7 +546,7 @@ CHECKS = HalfCheckProof CheckReuseProof CheckRenewProof CheckGuardProof CheckHoi
 
 # These definitions have no theorems for closed.sh.
 PROOFS = $(REGS:=.vo) NfbProof.vo NfbTotal.vo $(PIZLONATE:=.vo) $(CHECKS:=.vo) $(AMD64:=.vo) \
-  SelectOutside.vo SelectIndirectLink.vo PacketRoot.vo PacketFixture.vo PacketBodyCut.vo ImageCold.vo NextRequest.vo Eligible.vo \
+  SelectOutside.vo SelectIndirectLink.vo PacketRoot.vo PacketBodyCut.vo ImageCold.vo NextRequest.vo Eligible.vo \
   PushPlan.vo DirectArms.vo GetterCut.vo JointInvariant.vo ReturnRows.vo SelectSignatures.vo JointLocalCalls.vo JointFamilies.vo PacketChild.vo RootGetCore.vo Catalog.vo PointerCatalog.vo
 
 all: nanofil-backend RegsProof.vo SelectOutside.vo .regs-assumptions .pizlonate-assumptions .checks-assumptions .amd64-assumptions

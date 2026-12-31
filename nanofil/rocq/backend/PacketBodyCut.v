@@ -16,7 +16,7 @@ Import ListNotations Semantics.
 Local Open Scope string_scope.
 Local Open Scope list_scope.
 Local Open Scope Z_scope.
-From Backend Require Import SelectCrossEdge FunctionImage PacketRoot PacketImage PacketStates.
+From Backend Require Import SelectCrossEdge FunctionImage PacketRoot.
 From Backend Require OpenLocated SelectMap SelectForwardWindow.
 Definition saves s v := let sp := stack s in
   word_at v (sp-24) = get_reg S64 R13 s /\ word_at v (sp-16) = get_reg S64 R12 s /\
@@ -42,7 +42,7 @@ Definition body_resident W md origin l v := exists K ro arrays,
     the function body after copying the arguments. We check that
     the extra pointer the body receives points to that copy and
     that the body will return to the code that saved the registers. *)
-Definition body_start pc v := let A := B in let c := child in let w := W in let md := program A in let g := call_function c in
+Definition body_start A c w E pc v := let md := program A in let g := call_function c in
   let s := call_machine c in let xs := call_arguments c in let m := call_memory c in
   exists os x first bs st fuel b resume im,
     let after := SelectVariadicStep.promoted m xs b in let ys := firstn (List.length (fn_params g)) xs ++ [SelectVariadicStep.hidden m xs b] in

@@ -9,7 +9,7 @@ From Nanofil Require Import Term Syntax Values Memory Semantics ExternalMachine.
 From Backend Require Import Asm Plan Layout Amd64Word Amd64Memory Amd64Machine Amd64Flow Amd64File
   Amd64ProcedureLoop Gimso SelectTerms SelectRuntime SelectCrossEdge FunctionImage SelectIndirectLink
   SelectDriver SelectRep ImageViews Amd64Compiled Regs.
-From Backend Require FastPair PacketFacts ImageEnvironment MachineReplay SelectImport Sites Indirect
+From Backend Require FastPair PacketFixture ImageEnvironment MachineReplay SelectImport Sites Indirect
   NextChoice DirectManifest SelectFreeLink Amd64Step.
 Import ListNotations.
 Local Open Scope string_scope.
@@ -80,9 +80,9 @@ Definition entry := match label_pc ls (impl_symbol 135 (name_text n)) with
 Definition table name fast := I.Table (fun _ => []) [I.Row name (Some O) [] (I.Function 4096)]
   (fun _ _ n => n) (fun _ => fast) (fun _ => false) (fun _ => []) 16.
 Definition registered tag x := accepts (@ImageViews.constant 1 (I.view_of (table n (Some (tag,x))) O (W 135))).
-Definition generic := [IFunc FastPair.send; IFunc PacketFacts.fixed17].
+Definition generic := [IFunc FastPair.send; IFunc PacketFixture.fixed17].
 Definition listing := Eval vm_compute in MachineReplay.listing generic.
-Definition only fast := let name := fn_name PacketFacts.fixed17 in let t := table name fast in
+Definition only fast := let name := fn_name PacketFixture.fixed17 in let t := table name fast in
   let a := FastPair.layout listing 16384 ltac:(vm_compute; split; discriminate || reflexivity) in
   let file := File generic listing _ a (I.image_env t O generic) (fun _ => None) in
   let locate x := option_map (fun p => (i,p)) (line_at a x) in

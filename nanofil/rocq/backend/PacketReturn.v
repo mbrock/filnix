@@ -43,7 +43,7 @@ Theorem pair_return : exists v z last h hcall hret epilogue y body_pc body_state
   step pair locate relocate src p hcall SelectIndirectLink.generic_line u =
     Some (next dst q (Some (into src p u dst q)),call_machine child) /\
   local_steps dst (q,call_machine child) (body_pc,body_state) /\
-  body_start body_pc body_state /\ local_steps dst (body_pc,body_state) (epilogue,y) /\
+  body_start B child W E body_pc body_state /\ local_steps dst (body_pc,body_state) (epilogue,y) /\
   nth_error (code B) epilogue = Some (Ins "ret" None []) /\
   step pair locate relocate dst epilogue hret (Ins "ret" None []) y =
     Some (next src (S p) (Some (back dst src (S p) v)),v) /\

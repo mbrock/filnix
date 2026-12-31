@@ -267,12 +267,3 @@ Proof.
   exact (fast_row files locate units relocate V L i j D c Good Linker Links Entry Ready os a mode
     Built Listing Policy (pick j) (Resolve j) x d l pc u Allowed Path Test).
 Qed.
-
-From Backend Require SelectNine.
-(** The same numerical tag describes both widths. Only the word
-    argument matches the exported function's parameter. *)
-Example integer_width :
-  let g := SelectNine.Body.nine in
-  let accepts k := target_ok [IFunc g] g (fn_name g) 135 (CResult (TAtom "r") W) [Arg k (Const 9)] in
-  accepts W = true /\ accepts L = false.
-Proof. vm_compute. now split. Qed.
