@@ -421,7 +421,7 @@ AMD64 = Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Asm Amd64Xmm Amd64Tota
   RootConvert RootThunkFinish RootNested RootEndLocals RootDispatch AdapterReturn \
   RootDemand RootAdvance RootLet RootAdd \
   ArrivalStack ArrivalSpace ArrivalArrays ArrivalMap ArrivalSetup RootArrival RootBody \
-  RootPhiInput RootJump RootPhiMoves RootPhi \
+  RootPhiInput RootJump RootPhiMoves RootPhi RootPositionRows \
   AdapterExit AdapterGuard AdapterLocals AdapterFrame \
   SplitSetup SplitProtect SplitRestore SplitMoves SplitDelivery SplitReturn AdapterCompiled \
   AdapterFinish AdapterPointer AdapterScalar AdapterWide \
