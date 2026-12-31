@@ -120,8 +120,8 @@ jobs:
               free -m
               df -h / /nix /tmp
             done | tee backend-assembly.log
-          awk '/^copying path .*-nanofil-(backend|rocq)-.* from / { fetched++ }
-               /^building .*-nanofil-(backend|rocq)-.*\.drv/ { built++ }
+          awk '/^copying path .*-nanofil-.* from / { fetched++ }
+               /^building .*-nanofil-.*\.drv/ { built++ }
                END { printf "Nanofil assembly: %d fetched, %d built locally\n", fetched, built }' \
             nanofil-backend.log | tee -a backend-assembly.log "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v4
