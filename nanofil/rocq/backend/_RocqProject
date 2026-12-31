@@ -1996,6 +1996,7 @@ NarrowReturn.v
 VoidReturn.v
 FastEvent.v
 ImageExtended.v
+MachineReplay.v
 FastPair.v
 FastEntry.v
 FastFrame.v

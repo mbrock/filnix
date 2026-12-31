@@ -8,8 +8,8 @@ From Nanofil Require Import Term Syntax Values Memory Runtime Semantics External
 From Backend Require Import Asm Layout Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Flow
   Amd64Procedure Amd64ProcedureLoop Amd64File Gimso SelectTerms SelectRep SelectRuntime
   SelectContext SelectFramedSafety SelectImport SelectCrossEdge FunctionImage.
-From Backend Require LinkedIR LinkedPacket SelectFreeLink Regs Amd64Compiled
-  Amd64AuditCompiler ImageFold DirectManifest ImageExtended.
+From Backend Require LinkedIR LinkedPacket SelectFreeLink MachineReplay
+  ImageFold DirectManifest ImageExtended.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope list_scope.
@@ -23,8 +23,8 @@ Definition narrow := ir_fn{ "export" "narrow"(W %"x") -> (RClass W) {
 } }.
 Definition src := [IFunc send].
 Definition dst := [IFunc narrow].
-Definition listing md := match Amd64Compiled.force_pieces (Regs.module_code_allocated md) with
-  | Some os => Amd64AuditCompiler.output_lines os | _ => [] end.
+Local Abbreviation listing := MachineReplay.listing.
+Local Abbreviation compiled := MachineReplay.compiled.
 Definition a := Eval vm_compute in listing src.
 Definition b := Eval vm_compute in listing dst.
 Definition site := mkCallSite (TAtom "entry") (CResult (TAtom "r") L) (fn_name narrow)
@@ -69,14 +69,8 @@ Definition data x := match x with
 Definition input := set_reg S64 R8 wide (set_reg S64 RDX 4096 (set_reg S64 RCX 4096 (set_bytes data ArenaEntry.s))).
 Definition entryname := impl_symbol 2529 "send".
 Definition first := mkFunctionCall entryname send [WPtr (mkPtr 4096 (Fn (fn_name narrow)));WInt wide] SelectFreeLink.empty input.
-Fixpoint replay (n:nat) log z pc v : option (list (@event 2) * Fin.t 2 * nat * machine) :=
-  match n with O => Some (log,z,pc,v) | S fuel =>
-  match nth_error (code (files z)) pc with
-  | Some (Label (LSym _)) => replay fuel log z (S pc) v
-  | Some (Ins op suf args) => match FunctionImage.step files locate no_reloc z pc (fun _ => false) (Ins op suf args) v with
-    | Some (next z' q change,t) => replay fuel (match change with Some e => e::log | None => log end) z' q t
-    | _ => None end
-  | _ => None end end.
+Abbreviation replay := (MachineReplay.replay files locate no_reloc).
+Abbreviation sound := (MachineReplay.sound files locate no_reloc i first).
 Definition run n := replay n [] i 5 input.
 Definition u := match run 39 with Some (_,_,_,v) => v | _ => input end.
 Definition p := match ip with Some pc => pc | None => O end.
@@ -84,23 +78,6 @@ Definition k := address_of (addr A) (S p).
 Definition child := invoke bind [WInt 7] SelectFreeLink.empty u k.
 Definition sent := call_machine child.
 Local Abbreviation reached := (reaches files locate no_reloc i first).
-Lemma sound n log z pc v : reached log z pc v -> forall l y q t,
-  replay n log z pc v = Some (l,y,q,t) -> reached l y q t.
-Proof.
-  revert log z pc v. induction n as [|n IH]; intros log z pc v H l y q t; cbn [replay].
-  - now intros [= <- <- <- <-].
-  - destruct (nth_error _ _) as [[symb|fixed|op suf args|dir]|] eqn:Line; try discriminate.
-    + destruct symb; try discriminate. apply IH. eapply FunctionImage.skip; eassumption.
-    + destruct (FunctionImage.step _ _ _ _ _ _ _ _) as [[[j' q' change|why] u']|] eqn:Step; try discriminate.
-      apply IH. eapply FunctionImage.execute; eassumption.
-Qed.
-
-Lemma compiled md : listing md <> [] -> Amd64Labels.unique_labels (listing md) = true ->
-  compiles_to_amd64 md (listing md).
-Proof.
-  unfold compiles_to_amd64,listing. destruct (Amd64Compiled.force_pieces _) as [os|]; [|contradiction].
-  intros _ U. exists os. auto.
-Qed.
 
 Lemma replayed n (P : list (@event 2) -> Fin.t 2 -> nat -> machine -> Prop) :
   (match run n with Some (l,z,q,t) => P l z q t | None => False end) ->

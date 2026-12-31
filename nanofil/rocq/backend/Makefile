@@ -376,7 +376,7 @@ AMD64 = Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Asm Amd64Xmm Amd64Tota
   DirectGetter DirectFunctionExample DirectSelect DirectLinks DirectCheck DirectPrefix DirectResources LibraryChoice LibraryEmpty LibrarySafety \
   DirectSafety DirectNarrow DirectGrants DirectBuild DirectControl DirectPoll StackPair LibraryPolarity LibraryNested LibraryVariadic \
   BufferEntry BufferBody BufferCells BufferSize Receipt BufferReturn BufferCross Pointwise ThroughPacket NarrowReturn VoidReturn \
-  FastEvent ImageExtended FastPair FastEntry FastFrame FastReplay \
+  FastEvent ImageExtended MachineReplay FastPair FastEntry FastFrame FastReplay \
   OriginLimits OriginScan OriginCore OriginAdmission
 
 REGS = OrderProof RegsProof LivenessRounds LivenessSweep LivenessCells RegsLiveSets \
