@@ -1,0 +1,74 @@
+(** A caller needs to know which changes to memory it can accept when
+    the callee returns. These obligations cover direct calls, packets
+    and visits to a getter in another file.
+    This file states the obligations and proves none of them. *)
+From Stdlib Require Import List String ZArith.
+From Stdlib Require Fin.
+From Nanofil Require Import Term Syntax Values Memory Semantics ExternalMachine.
+From Backend Require Import Asm Layout Amd64Machine Amd64Flow Amd64Procedure Amd64ProcedureLoop Amd64File Gimso
+  SelectTerms SelectRep SelectRuntime SelectImport SelectCrossEdge FunctionImage ImageViews ImageExtended Located FileCuts.
+From Backend Require BufferedOrigin BufferedGetter DirectManifest NextChoice PacketDriver SelectReturn
+  LinkedRows LinkedIR SelectFramedSafety SelectCrossProtect PacketRoot SelectLibrary History StackWindow
+  ImagePolicy Push Joint PacketManifest.
+From Backend Require JointInvariant GetterCut.
+Import ListNotations.
+Local Open Scope string_scope.
+Section Rows.
+Context {count:nat}.
+Local Abbreviation id := (Fin.t count).
+Variable raw : id -> file.
+Variable locate : Z -> option (id * nat).
+Variable units : id -> nat.
+Variable relocate : id -> string -> option Z.
+Variable V : @views count.
+Variable providers : list (name * id).
+Variable start : id.
+Variable first : function_call.
+Let owner := DirectManifest.owner providers.
+Let files := NextChoice.image raw owner V.
+Let L := NextChoice.links files owner.
+Let E := LinkedIR.E_link L.
+Let entry := JointInvariant.entry raw locate units relocate V providers start first.
+Variable i : id.
+Variable D : footprint.
+Variable c : function_call.
+Variable how : BufferedOrigin.binding.
+Let A := files i.
+Let w := active_world V i D.
+Definition paid site xs m o t := LinkedIR.accepted E (env A) site xs m o t /\ History.paid w m t.
+Definition returned j d child v := exists o last,
+  PacketDriver.result raw V providers j d child child (Returned (SelectReturn.caller_pc (call_machine child))) v o last.
+Definition Direct := forall j q p u site b xs m F thread d name v,
+  let k := address_of (addr A) (S p) in let child := invoke b xs m u k in
+  LinkedRows.environments L -> entry i D c how -> entry j d child BufferedOrigin.ordinary ->
+  overrides files units i name j q -> direct_route L A (files j) site b q ->
+  (direct_ask w A c site b xs m p u F thread d name \/
+    (BufferedOrigin.buffered c = true /\ BufferedOrigin.direct_ask w A c how site b xs m p u F thread d name)) ->
+  returned j d child v -> StackWindow.full first v ->
+  SelectCrossProtect.slots_at (BufferedOrigin.lender c) v /\ exists o t,
+    SelectFramedSafety.delivered_open_with E F (rebind w d) (env (files j)) child k v o t /\ paid site xs m o t.
+Definition Packet := forall j q p u site b xs m F thread d r v,
+  let k := address_of (addr A) (S p) in let child := invoke b xs m u k in
+  LinkedRows.environments L -> PacketManifest.providers_ok raw units V providers locate relocate = true ->
+  entry i D c how -> entry j d child BufferedOrigin.ordinary ->
+  getter_route files locate i j r (site_name site) -> defines_packet (files j) site -> generic_route L A (files j) site b q ->
+  (SelectLibrary.generic_ask w (program A) (addr A) (table A) c site b xs m p u F thread d \/
+    (BufferedOrigin.buffered c = true /\ BufferedOrigin.generic_ask w (program A) (addr A) (table A) c how site b xs m p u F thread d)) ->
+  returned j d child v -> StackWindow.full first v ->
+  SelectCrossProtect.slots_at (BufferedOrigin.lender c) v /\ exists o t,
+    PacketRoot.packet_delivery E (fun K => SelectFramedSafety.returned_slots (rebind w d) F child v K t)
+      F (rebind w d) (env (files j)) child k v o t /\ paid site xs m o t.
+Definition requested j n x u receive := getter_request files w c i j n x u receive \/
+  (x = ins0 "call" [plt (getter_symbol (name_text n))] /\ BufferedGetter.request files w c how i j n u receive).
+Definition Offer := forall j q p x u n receive,
+  getter_route files locate i j q n -> helper_form x = ins0 "call" [plt (getter_symbol (name_text n))] ->
+  requested j n x u receive -> JointInvariant.offer raw locate units relocate V providers start first i D j q how c p x u receive.
+Definition Visit := forall log rest j q p x u n receive v,
+  built A -> built (files j) -> entry i D c how -> ImagePolicy.prefix files locate relocate i c p u ->
+  Push.crossing files locate relocate start first log i p u j q v ->
+  nth_error (code A) p = Some x -> foreign files locate relocate i x u = Some (j,q) -> pushable files i p u ->
+  GetterCut.physical raw locate relocate V providers i D j q how c p x u ->
+  getter_route files locate i j q n -> helper_form x = ins0 "call" [plt (getter_symbol (name_text n))] ->
+  requested j n x u receive ->
+  JointInvariant.visit raw locate relocate V providers first ((Suspend i (S p) D c receive,how)::rest) j i D c how q v.
+End Rows.
