@@ -72,6 +72,40 @@ Proof.
   destruct (region_after _ _ _ _ _ Free Found) as [Same|[Bad _]]; [split; [exact Same|now split]|congruence].
 Qed.
 
+(** An adapter receives arguments in a buffer, so it lends no argument
+    words on the stack to free. The loan and the public roots describe
+    the same entry machine even when the argument lists differ. *)
+Lemma retained_after_by w md c lender l next K ro arrays v t p :
+  preservation w md c -> call_machine lender = call_machine c ->
+  retained_on w md c l v K ro arrays -> helper_prefix c v ->
+  free_res (WPtr p) (lc_mem l) = Some (ok,lc_mem next) ->
+  borrowed_storage w lender implementation v t -> frame_unchanged (registered_frame w) v t ->
+  represents_memory w t (lc_mem next) ->
+  keeps_heap w K (fun d => d = lender) v t (lc_mem l) ro arrays K (lc_mem next) ro arrays ->
+  retained_on w md c next t K ro arrays /\
+  lock_state w (bytes t) (tls (call_machine c)) = lock_state w (bytes v) (tls (call_machine c)).
+Proof.
+  intros Ready Base [_ Lock Apart Storage Data Safe Rules Info Held Hidden] (SP & NZ & Low & ls & Prefix)
+    Free Loan Saved Hist (_ & Shadows & Protect & Space & Private).
+  destruct Loan as (_ & _ & Coherent & Same & Meta & Frames & _ & Caches).
+  specialize (Shadows lender eq_refl). specialize (Protect lender eq_refl). specialize (Private lender eq_refl).
+  unfold frame_storage in Frames. rewrite Base in Coherent,Same,Frames,Shadows,Protect,Private.
+  destruct (Coherent Lock Apart) as [Lock' Apart'].
+  split; [|apply Same; cbn; intuition discriminate].
+  constructor; try assumption.
+  - exact (Private Storage).
+  - exact (cache_effect_after _ _ _ _ _ _ _ _ _ Free Caches Data).
+  - exact (Protect Safe).
+  - exact (Shadows Rules).
+  - exact (keep_metadata _ _ _ _ Info Meta).
+  - eapply held_change_by; [exact Ready|exact Held|exact Saved| | |auto|].
+    + eapply helper_surviving_by; [exact Ready|exact (links_held _ _ _ _ _ _ _ _ Held)|eassumption..].
+    + exact (Space lender eq_refl (space_held _ _ _ _ _ _ _ _ Held)).
+    + intros lw cap. eapply lower_after; eassumption.
+  - intros b B. destruct (Hidden b B) as [e F]. exists e.
+    destruct (region_after _ _ _ _ _ Free F) as [At|[Bad _]]; [exact At|discriminate].
+Qed.
+
 (** A caller can keep a pointer to an object after freeing it. We
     show that the collector can still find the pointer on the stack
     and that its [[capability]] still names the same object. *)
@@ -84,21 +118,5 @@ Lemma retained_after w md c l next K ro arrays v t p :
   retained_on w md c next t K ro arrays /\
   lock_state w (bytes t) (tls (call_machine c)) = lock_state w (bytes v) (tls (call_machine c)).
 Proof.
-  intros Ready [_ Lock Apart Storage Data Safe Rules Info Held Hidden] (SP & NZ & Low & ls & Prefix)
-    Free Loan Saved Hist (_ & Shadows & Protect & Space & Private).
-  destruct Loan as (_ & _ & Coherent & Same & Meta & Frames & _ & Caches).
-  destruct (Coherent Lock Apart) as [Lock' Apart'].
-  split; [|apply Same; cbn; intuition discriminate].
-  constructor; try assumption.
-  - exact (Private c eq_refl Storage).
-  - exact (cache_effect_after _ _ _ _ _ _ _ _ _ Free Caches Data).
-  - exact (Protect c eq_refl Safe).
-  - exact (Shadows c eq_refl Rules).
-  - exact (keep_metadata _ _ _ _ Info Meta).
-  - eapply held_change; [exact Ready|exact Held|exact Saved| | |auto|].
-    + eapply helper_surviving; [exact Ready|exact (links_held _ _ _ _ _ _ _ _ Held)|eassumption..].
-    + exact (Space c eq_refl (space_held _ _ _ _ _ _ _ _ Held)).
-    + intros lw cap. eapply lower_after; eassumption.
-  - intros b B. destruct (Hidden b B) as [e F]. exists e.
-    destruct (region_after _ _ _ _ _ Free F) as [At|[Bad _]]; [exact At|discriminate].
+  intro Ready. exact (retained_after_by w md c c l next K ro arrays v t p (fixed_preservation _ _ _ Ready) eq_refl).
 Qed.
