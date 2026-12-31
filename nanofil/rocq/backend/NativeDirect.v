@@ -67,7 +67,7 @@ Hypothesis Select : forall i D c p, scope i = true -> admitted (W i D) i c -> ca
   label_pc (code (files i)) (call_label c) = Some p -> cur i D c p (call_machine c).
 Hypothesis SelectHits : forall i D c p, scope i = true -> admitted (W i D) i c -> called i D c ->
   ready (W i D) (program (files i)) c -> PacketRoot.stack_space (W i D) c ->
-  label_pc (code (files i)) (call_label c) = Some p -> HitCursor.cursor files locate units relocate V L scope i D c p (call_machine c).
+  label_pc (code (files i)) (call_label c) = Some p -> HitCursor.cursor files locate units relocate V L first scope i D c p (call_machine c).
 Hypothesis Routes : forall i D c, called i D c -> admitted (W i D) i c ->
   ready (W i D) (program (files i)) c -> PacketRoot.stack_space (W i D) c -> DirectPolicy.routes files units V L i D c.
 Hypothesis Dynamic : forall j D c, called j D c ->
@@ -82,7 +82,7 @@ Hypothesis Offer : forall i D origin site b xs m p u F thread B name j q,
   direct_ask (W i D) (files i) origin site b xs m p u F thread B name -> overrides files units i name j q ->
   direct_route L (files i) (files j) site b q ->
   DirectPolicy.at_offer (W i D) L (env (files i)) origin m ->
-  entry_facts files V j (invoke b xs m u (address_of (addr (files i)) (S p))).
+  entry_account files V L first j (invoke b xs m u (address_of (addr (files i)) (S p))) BufferedOrigin.ordinary.
 
 Section ByPolicy.
 Variable request : DirectMachine.ByRequest.requests count.
@@ -103,7 +103,7 @@ Hypothesis ChooseFast : forall log i p u j q v, crossing log i p u j q v ->
   Spine.suspend files locate units relocate V L start first cursor actual log i p u j q.
 Hypothesis Fast : forall log i p u j q v rest D origin how, crossing log i p u j q v ->
   explains_extended files locate units relocate V L start first log rest i i D origin how ->
-  cursor rest i i D origin how p u -> Push.fast files locate relocate V L cursor i p u j q v rest D origin how.
+  cursor rest i i D origin how p u -> Push.fast files locate relocate V L first cursor i p u j q v rest D origin how.
 
 Lemma swap c m v p n r : agrees c -> PacketRoot.image_owned c m v p n r -> BufferEntry.owned c m v p n r.
 Proof. unfold agrees,BufferEntry.owned,PacketRoot.image_owned. intros ->. exact (fun H => H). Qed.
@@ -193,21 +193,21 @@ Proof.
   - right; left. now exists n.
 Qed.
 Lemma thunk log i p u j q v rest D origin how : crossing log i p u j q v -> cursor rest i i D origin how p u ->
-  Push.thunk files V L cursor i p u j q v rest D origin how.
+  Push.thunk files V L first cursor i p u j q v rest D origin how.
 Proof.
   intros Move Here. destruct (parent _ _ _ _ _ _ _ _ _ _ _ Move Here) as (_ & _ & op & suf & args & At & Form).
   intros site b xs m F thread d C Ask. exfalso. destruct Ask as [(_ & Line & (out & Jump) & _) _].
   rewrite At in Line. destruct Form as [(name & Eq)|[(n & Eq)|(Eq & No)]];[rewrite Eq in Line;discriminate|rewrite Eq in Line;discriminate|exact (No out Jump)].
 Qed.
 Lemma generic log i p u j q v rest D origin how : crossing log i p u j q v -> cursor rest i i D origin how p u ->
-  Push.generic files locate V L cursor i p u j q v rest D origin how.
+  Push.generic files locate V L first cursor i p u j q v rest D origin how.
 Proof.
   intros Move Here. destruct (parent _ _ _ _ _ _ _ _ _ _ _ Move Here) as (_ & _ & op & suf & args & At & Form).
   intros site b xs m F thread d r C Ask. exfalso. destruct Ask as (_ & _ & _ & _ & _ & _ & _ & Line & _).
   rewrite At in Line. destruct Form as [(name & Eq)|[(n & Eq)|(Eq & No)]]; rewrite Eq in Line; discriminate.
 Qed.
 Lemma missed log i p u j q v rest D origin how : crossing log i p u j q v -> cursor rest i i D origin how p u ->
-  Push.missed files locate relocate V L cursor i p u j q v rest D origin how.
+  Push.missed files locate relocate V L first cursor i p u j q v rest D origin how.
 Proof.
   intros Move Here. destruct (parent _ _ _ _ _ _ _ _ _ _ _ Move Here) as (_ & _ & op & suf & args & At & Form).
   intros d c bound receive (raw & s & cfg & F & ys & words & fr & [Line _] & _). exfalso.
@@ -221,7 +221,7 @@ Proof.
   rewrite At in Line. destruct Form as [(name & Eq)|[(n & Eq)|(Eq & No)]]; rewrite Eq in Line; discriminate.
 Qed.
 Lemma buffered log i p u j q v rest D origin how : crossing log i p u j q v -> cursor rest i i D origin how p u ->
-  Push.buffered files locate units V L cursor i p u j q v rest D origin how.
+  Push.buffered files locate units V L first cursor i p u j q v rest D origin how.
 Proof.
   intros Move Here. destruct (parent _ _ _ _ _ _ _ _ _ _ _ Move Here) as (_ & Ready & _).
   intros d c receive Out. exfalso.
@@ -345,7 +345,7 @@ Qed.
     Its selector must exclude every other pointer transfer. *)
 Theorem pointers : safe_extended files locate units relocate V L start first.
 Proof.
-  refine (by_request (HitCursor.request files locate units relocate V L scope)
+  refine (by_request (HitCursor.request files locate units relocate V L first scope)
     (fun i p l => l = fast_line /\ forall out, nth_error (code (files i)) (S p) <> Some (ins0 "jmp" [sym out]))
     _ (fun _ _ _ H => H) SelectHits _ _ _).
   - intros i D c p l u accept [Named|(-> & j & q & [(_ & _ & Room & _) (d & child & receive & Fast & _)])]; [now left|].

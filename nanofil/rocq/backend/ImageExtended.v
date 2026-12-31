@@ -16,7 +16,7 @@ From Backend Require Import Asm Layout Amd64Word Amd64Memory Amd64Machine Amd64S
   SelectContext SelectFramedSafety SelectImport SelectCrossEdge FunctionImage.
 From Backend Require GenericMiss Refusal BufferEntry Amd64ByteOpenLookup Amd64WordFile.
 From Backend Require BufferedOrigin BufferedEvent LinkedIR ImageViews PacketRoot FastEvent.
-From Backend Require ImageGlobals BufferedGetter.
+From Backend Require ImageGlobals BufferedGetter InitialCaps Ownership.
 From Backend Require Import SelectLocalSpace.
 Import ListNotations.
 Local Open Scope string_scope.
@@ -43,13 +43,55 @@ Definition globals m := forall i n g flag, let w := ImageViews.at_file V i in
   value_only_import (program (files i)) n -> ImageGlobals.foreign_fn w n = false ->
   imported_data w n = Some (g,flag) -> ImageGlobals.live m g.
 
-(** This reserve is provisional. If a caller holds a live local at the
-    base of the reserve, its child cannot allocate from the same base.
-    The direct builder rules out local objects in both frames. *)
+(** The current function must have space for its own objects. Calls
+    within its file also draw on the credit for nested frames. *)
 Definition entry_room j c := let space := local_space (ImageViews.at_file V j) in
   (local_objects (call_function c) <> [] -> room space (call_memory c) (budget (local_objects (call_function c)))) /\
   (nested (program (files j)) -> room space (call_memory c) (local_credit c)).
 Definition entry_facts j c := entry_room j c /\ globals (call_memory c).
+
+(** A file without locals can still call a file that allocates them.
+    A named call follows its link. At a pointer call we include every
+    linked destination, even another entry in the same file. *)
+Definition body_edge i j := exists g b n f,
+  In (IFunc g) (program (files i)) /\ In b (fn_blocks g) /\
+  (exists d args, In (Call d (Global n) args) (b_insts b) \/
+    (exists x, In (Call d (Tmp x) args) (b_insts b)) \/
+    (exists x, In (RawCall d x args) (b_insts b))) /\
+  L (env (files i)) n = Some (env (files j),f).
+Inductive needs : id -> Prop :=
+| own i f : In (IFunc f) (program (files i)) -> local_objects f <> [] -> needs i
+| later i j : body_edge i j -> needs j -> needs i.
+
+(** The reserve covers the largest local allocation budget and the
+    distance the stack can descend from the first call. *)
+Definition bound := let s := call_machine first in
+  fold_right Z.max 0 (map (fun i => fold_right Z.max 0 (map (fun it => match it with
+    | IFunc f => budget (local_objects f) | _ => 0 end) (program (files i)))) (Ownership.enumerate count)) +
+  Z.max 0 (stack s - (limit s - stack_slack)).
+Definition identities m := forall i p, In p (map snd (ge_globals (env (files i)))) ->
+  InitialCaps.registered_cap m (eq GlobalData) (ptr_cap p).
+Definition words m xs := forall p, In (WPtr p) xs -> InitialCaps.ordinary m (ptr_cap p).
+
+(** Every explanation that can reach local storage must keep the
+    reserve free and account for the sources of its [[capability]] values.
+    A callee that cannot reach such storage can leave its caller's
+    objects in the reserve until it returns. *)
+Definition entry_account j c how := let m := call_memory c in
+  entry_facts j c /\ (needs j ->
+  room (local_space (ImageViews.at_file V j)) m bound /\
+  InitialCaps.sources_ok (env (files j)) (call_arguments c) m /\ identities m /\
+  match how with BufferedOrigin.ordinary => True
+  | BufferedOrigin.packet ys xs => words m ys /\ words m xs end).
+
+Lemma flat_specialization : (forall i f, In (IFunc f) (program (files i)) -> local_objects f = []) ->
+  forall j c how, entry_account j c how <-> entry_facts j c.
+Proof.
+  intros Empty j c how. split; [now intros [Facts _]|]. intro Facts. split; [exact Facts|].
+  intro Need. exfalso. clear Facts. induction Need as [i f Here Bad|i j Edge Need IH].
+  - exact (Bad (Empty _ _ Here)).
+  - exact IH.
+Qed.
 
 (** Even a leaf may allocate a local. We need the address bound and
     stability whenever any function in this file has locals. *)
@@ -77,7 +119,7 @@ Inductive explains_extended : list (@event count) -> list (@suspended count * Bu
     let k := address_of (addr A) (S p) in let c := invoke b xs m u k in
     explains_extended log rest i i D origin how -> overrides files units i name j q ->
     direct_ask w A origin site b xs m p u F thread D' name -> direct_route L A B site b q ->
-    entry_facts j c ->
+    entry_account j c BufferedOrigin.ordinary ->
     explains_extended (into i p u j q :: log)
       ((Suspend i (S p) D origin (receives L A B w D' F c k site xs m),how) :: rest) j j D' c BufferedOrigin.ordinary
 | thunk_call log rest i D origin how p u j q site b xs m F thread D' :
@@ -85,7 +127,7 @@ Inductive explains_extended : list (@event count) -> list (@suspended count * Bu
     let k := address_of (addr A) (S p) in let c := invoke b xs m u k in
     explains_extended log rest i i D origin how -> ask w A origin site b xs m p u F thread D' ->
     routes L A B site b u -> label_pc (code B) (symbol_name b) = Some q ->
-    entry_facts j c ->
+    entry_account j c BufferedOrigin.ordinary ->
     explains_extended (into i p u j q :: log)
       ((Suspend i (S p) D origin (receives L A B w D' F c k site xs m),how) :: rest) j j D' c BufferedOrigin.ordinary
 | generic_call log rest i D origin how p u j q site b xs m F thread D' r :
@@ -94,7 +136,7 @@ Inductive explains_extended : list (@event count) -> list (@suspended count * Bu
     explains_extended log rest i i D origin how ->
     SelectLibrary.generic_ask w (program A) (addr A) (table A) origin site b xs m p u F thread D' ->
     getter_route files locate i j r (site_name site) -> defines_packet B site -> generic_route L A B site b q ->
-    entry_facts j c ->
+    entry_account j c BufferedOrigin.ordinary ->
     explains_extended (into i p u j q :: log)
       ((Suspend i (S p) D origin (generic_receives L A B w D' F c k site xs m),how) :: rest) j j D' c BufferedOrigin.ordinary
 | getter_call log rest i D origin how p u j q n receive l :
@@ -107,12 +149,12 @@ Inductive explains_extended : list (@event count) -> list (@suspended count * Bu
     explains_extended (back j (owner frame) (resume frame) v :: log) rest (owner frame) (owner frame) (saved frame) (parent frame) previous
 | fast_call log rest i D origin how p u j q D' c receive :
     explains_extended log rest i i D origin how -> FastEvent.fast files locate relocate V L i p u j q D origin how D' c receive ->
-    entry_facts j c ->
+    entry_account j c BufferedOrigin.ordinary ->
     explains_extended (into i p u j q :: log)
       ((Suspend i (S p) D origin receive,how) :: rest) j j D' c BufferedOrigin.ordinary
 | missed_call log rest i D origin how p u j q D' c bound receive :
     explains_extended log rest i i D origin how -> GenericMiss.miss files locate relocate V L i p u j q D origin how D' c bound receive ->
-    entry_facts j c ->
+    entry_account j c bound ->
     explains_extended (into i p u j q :: log)
       ((Suspend i (S p) D origin receive,how) :: rest) j j D' c bound
 | refused_call log rest i D origin how p u j q receive :
@@ -121,7 +163,7 @@ Inductive explains_extended : list (@event count) -> list (@suspended count * Bu
       ((Suspend i (S p) D origin receive,how) :: rest) j i D origin how
 | buffered_call log rest i D origin how p u j q D' c receive :
     explains_extended log rest i i D origin how -> BufferedEvent.buffered_call files locate units V L i p u j q D origin how D' c receive ->
-    entry_facts j c ->
+    entry_account j c BufferedOrigin.ordinary ->
     explains_extended (into i p u j q :: log)
       ((Suspend i (S p) D origin receive,how) :: rest) j j D' c BufferedOrigin.ordinary
 (** The caller received the packet. The getter receives no stack arguments. *)

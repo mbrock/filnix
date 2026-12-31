@@ -59,6 +59,6 @@ Proof.
   - intros i D c Called Lower.
     exact (proj2 (proj2 (Dynamic i D c (proj2 (Old i D c BufferedOrigin.ordinary Called)) Lower))).
   - intros i D origin site b xs m p u F thread B symbol j q _ _ _ _ _ _ [Found _] _.
-    exact (DirectUpgrade.entries raw V providers Good Narrow _ _ j b xs m u _ Found).
+    exact (DirectUpgrade.entries raw V providers Good Narrow first _ _ j b xs m u _ Found).
 Qed.
 End Direct.

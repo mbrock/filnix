@@ -43,8 +43,8 @@ Lemma resources i D c how : ready (at_file V start) (program (files start)) firs
   local_requirements (active_world V i D) (program (files i)) c.
 Proof.
   intros Ready Init Laws Member (log & rest & p & _ & _ & Why).
-  destruct (EntryCarry.carried files V locate units relocate L start first log rest i i D c how Ready Init Why)
-    as [[Room Global] _].
+  destruct (EntryCarry.facts files V locate units relocate L start first log rest i i D c how Ready Init Why)
+    as [Room Global].
   split; [exact (EntryCarry.pending files V i D c Global)|exact (requirements files V i D c Laws Member Room)].
 Qed.
 End Entry.

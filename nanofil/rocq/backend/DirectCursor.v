@@ -74,11 +74,12 @@ Hypothesis Routes : forall i D c, called i D c -> admitted (W i D) i c ->
 Let crossing := Push.crossing files locate relocate start first.
 Lemma override log i p u j q v rest D origin how : crossing log i p u j q v ->
   account log rest i i D origin how -> state rest i i D origin how p u ->
-  Push.override files units V L state i p u j q v rest D origin how.
+  Push.override files units V L first state i p u j q v rest D origin how.
 Proof.
   intros (Run & _ & _ & op & suf & args & h & At & Step) Parent
     [(-> & _ & _ & Scope & Start & Anchor & ParentSpace & Bound & Within & Called & Ready & End & Cursor)|(_ & _ & Ne & _)]; [|contradiction].
-  intros site b xs m F thread d name C Over Ask Target [Room Global].
+  intros site b xs m F thread d name C Over Ask Target Facts.
+  destruct (proj1 Facts) as [Room Global].
   destruct (DirectMachine.ByRequest.choose files locate units relocate V L i D origin request other Cases Linked
     _ _ _ _ _ _ _ _ _ Cursor At Step) as [Extra|Named].
   { destruct Ask as (_ & _ & _ & _ & _ & _ & Line & _). rewrite At,(Indirect _ _ _ Extra) in Line. discriminate. }
@@ -95,7 +96,7 @@ Proof.
       (address_of (addr (files i)) (S p)) site xs m),BufferedOrigin.ordinary)::rest),q.
     split; [exact (execute files locate relocate start first log i p u op suf args h j q (Some (into i p u j q)) _ Run At Step)|].
     split; [exact (proj2 (proj2 Target))|].
-    eapply override_call; [exact Parent|exact Over|exact Ask|exact Target|now split]. }
+    eapply override_call; [exact Parent|exact Over|exact Ask|exact Target|exact Facts]. }
   pose proof (proj1 (proj2 Closed i Scope) _ _ _ Over) as There.
   pose proof Ask as (_ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & Enter0 & (_ & _ & Base & _ & Less & _) & _).
   fold C in Enter0,Less. pose proof (Z.lt_le_trans _ _ _ Less Bound) as Smaller.

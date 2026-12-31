@@ -4,28 +4,44 @@
 From Stdlib Require Import List.
 From Stdlib Require Fin.
 From Backend Require Import SelectRuntime SelectTerms SelectRep SelectCrossEdge FunctionImage ImageViews ImageExtended.
-From Backend Require DirectInventory.
+From Backend Require DirectInventory BufferedOrigin.
 Section Image.
 Context {count : nat} (files : Fin.t count -> file) (V : @views count).
 
+Local Lemma carried_by locate units relocate L start first log rest j i D c how
+    (P : Fin.t count -> function_call -> BufferedOrigin.binding -> Prop) :
+  (forall k x b, entry_account files V L first k x b -> P k x b) ->
+  P start first BufferedOrigin.ordinary ->
+  explains_extended files locate units relocate V L start first log rest j i D c how ->
+  P i c how /\ Forall (fun pair => P (owner (fst pair)) (parent (fst pair)) (snd pair)) rest.
+Proof.
+  intros Project Root Why. induction Why.
+  { split; [exact Root|constructor]. }
+  all: try solve [split; [first [apply Project; assumption | apply IHWhy]|constructor; apply IHWhy]].
+  destruct IHWhy as [_ Tail]. inversion Tail; subst; auto.
+Qed.
+
+(** Each saved call keeps its own binding. Returning restores the
+    original account even when the callee used a different convention. *)
 Lemma carried locate units relocate L start first log rest j i D c how :
+  entry_account files V L first start first BufferedOrigin.ordinary ->
+  explains_extended files locate units relocate V L start first log rest j i D c how ->
+  entry_account files V L first i c how /\ Forall (fun pair =>
+    entry_account files V L first (owner (fst pair)) (parent (fst pair)) (snd pair)) rest.
+Proof. exact (carried_by locate units relocate L start first log rest j i D c how
+  (entry_account files V L first) (fun _ _ _ H => H)). Qed.
+
+(** An ordinary root already supplies the space for its own file.
+    Projecting just these facts does not require a larger root reserve. *)
+Lemma facts locate units relocate L start first log rest j i D c how :
   ready (at_file V start) (program (files start)) first -> globals files V (call_memory first) ->
   explains_extended files locate units relocate V L start first log rest j i D c how ->
-  entry_facts files V i c /\ Forall (fun pair => entry_facts files V (owner (fst pair)) (parent (fst pair))) rest.
+  entry_facts files V i c.
 Proof.
-  intros Ready Init Why. induction Why.
-  - split; [split; [|exact Init]|constructor].
-    apply room_of_requirements with (D:=registered_frame (at_file V start)). exact (initial_locals _ _ _ Ready).
-  - split; [apply H2|constructor; apply IHWhy].
-  - split; [apply H2|constructor; apply IHWhy].
-  - split; [apply H3|constructor; apply IHWhy].
-  - split; [apply IHWhy|constructor; apply IHWhy].
-  - destruct IHWhy as [_ Tail]. inversion Tail; subst; auto.
-  - split; [apply H0|constructor; apply IHWhy].
-  - split; [apply H0|constructor; apply IHWhy].
-  - split; [apply IHWhy|constructor; apply IHWhy].
-  - split; [apply H0|constructor; apply IHWhy].
-  - split; [apply IHWhy|constructor; apply IHWhy].
+  intros Ready Init Why. refine (proj1 (carried_by locate units relocate L start first log rest j i D c how
+    (fun k x _ => entry_facts files V k x) (fun _ _ _ H => proj1 H) _ Why)).
+  split; [|exact Init]. apply room_of_requirements with (D:=registered_frame (at_file V start)).
+  exact (initial_locals _ _ _ Ready).
 Qed.
 
 Lemma pending i D c : globals files V (call_memory c) ->

@@ -8,7 +8,11 @@
     the entry facts that [ImageExtended.safe_extended] requires.
     The unrestricted proofs cover only the calls in [safe_execution],
     so their resource contracts need not establish those facts for
-    every possible entry memory. *)
+    every possible entry memory.
+
+    [library_finite] and its corollary [finite] use the fast import
+    table and the fixed library contract independently of the proposed
+    proof for images with packet calls. *)
 From Stdlib Require Import List String ZArith.
 From Stdlib Require Fin.
 From Nanofil Require Import Term Syntax Values Memory Semantics ExternalMachine.

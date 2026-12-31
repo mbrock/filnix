@@ -23,7 +23,11 @@
     The driver counts files that pass their part of the image checks.
     Each file must pass for its image to qualify. The theorem applies
     to the whole image when every file passes and the loader and runtime
-    meet the remaining premises. No measured image passes yet. *)
+    meet the remaining premises. No measured image passes yet.
+
+    [supplied] applies [Spine.safe] with the fast import table and the
+    fixed library contract independently of the proposed proof for
+    images with packet calls. *)
 From Stdlib Require Import List String ZArith.
 From Stdlib Require Fin.
 From Nanofil Require Import Term Syntax Values Memory Semantics ExternalMachine.
@@ -119,6 +123,8 @@ Proof.
       (DirectGrants.routed_sites files V first locate relocate i D c Law Frame (proj1 (proj1 (initial_call _ _ _ Ready)))) Ready Label).
   - intros i D c _ _ _ _. exact (DirectManifest.owned_route raw units V providers locate relocate Linked Ok i D c).
   - intros i D origin site b xs m p u F thread d name j q _ _ Rows Ready _ _ Route Path.
+    apply (ImageExtended.flat_specialization files V L first (fun z f => DirectNoLocals.empty _ f
+      (proj1 (forallb_forall _ _) Small z (Ownership.full _ z)))).
     exact (DirectNoLocals.offer raw V providers Good (fun _ => eq_refl) Small i _ origin j site b xs m u _ q Ready Rows Route Path).
   - intros i D origin site b xs m p u F thread d name j q c Frame Ask Over Route Reached _.
     split; [exact (Runtime _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ Frame Ask Over Route Reached)|].

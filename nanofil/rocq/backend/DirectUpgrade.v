@@ -30,7 +30,7 @@ Local Abbreviation extended := (explains_extended files locate units relocate V 
     data. The old rules allow any memory at a call, so we must meet
     both requirements in every such memory. *)
 Hypothesis Room : forall ge n j b xs m u k, L ge n = Some (env (files j),callee b) ->
-  entry_facts files V j (invoke b xs m u k).
+  entry_account files V L first j (invoke b xs m u k) BufferedOrigin.ordinary.
 
 Local Lemma lift log rest i caller D c : old log rest i caller D c ->
   extended log (ordinary_stack rest) i caller D c BufferedOrigin.ordinary.
@@ -59,7 +59,7 @@ Lemma forward_needs : ready (ImageViews.at_file V start) (program (files start))
   forall i D c, called i D c -> entry_facts files V i c.
 Proof.
   intros Ready Init Lift i D c Old. destruct (Lift i D c Old) as (log & rest & p & _ & _ & Why).
-  exact (proj1 (EntryCarry.carried files V locate units relocate L start first log rest i i D c _ Ready Init Why)).
+  exact (EntryCarry.facts files V locate units relocate L start first log rest i i D c _ Ready Init Why).
 Qed.
 
 (** An old explanation rules out every new kind of call in the log,
@@ -163,8 +163,10 @@ Proof.
     cbn [DirectNarrow.pinned] in Pin. rewrite Direct,Alias,Data,No,Free,Calls in Pin. discriminate.
 Qed.
 
-Lemma entries ge n j b xs m u k : L ge n = Some (env (files j),callee b) -> entry_facts files V j (invoke b xs m u k).
+Lemma entries first ge n j b xs m u k : L ge n = Some (env (files j),callee b) ->
+  entry_account files V L first j (invoke b xs m u k) BufferedOrigin.ordinary.
 Proof.
+  rewrite (flat_specialization files V L first (fun i f => DirectNarrow.no_locals _ _ f (Check i))).
   intro Found. split; [|apply no_cold]. apply room_of_requirements with (D:=empty_frame). apply flat_locals.
   - exact (DirectNarrow.no_locals _ _ _ (Check j) (DirectNarrow.linked raw V providers Good ge n j b Found)).
   - intros g Member. exact (DirectNarrow.no_locals _ _ _ (Check j) Member).
@@ -173,7 +175,7 @@ Qed.
 Lemma forward_narrow locate units relocate start first i D c :
   ImageEnter.called files locate units relocate V L start first i D c ->
   NativeEntry.called_at files locate units relocate V L start first i D c BufferedOrigin.ordinary.
-Proof. apply forward. exact entries. Qed.
+Proof. apply forward. exact (entries first). Qed.
 End Narrow.
 
 Theorem upgrade_flat {count} (raw : Fin.t count -> file) locate units relocate V providers start first :
@@ -181,5 +183,5 @@ Theorem upgrade_flat {count} (raw : Fin.t count -> file) locate units relocate V
   (forall i, built (files i)) -> DirectNarrow.checked raw V providers = true ->
   agrees first -> safe_execution files locate units relocate V L start first -> safe_extended files locate units relocate V L start first.
 Proof.
-  intros files L Good Ok Agree. apply upgrade; [exact (entries raw V providers Good Ok)|exact Good|exact Agree].
+  intros files L Good Ok Agree. apply upgrade; [exact (entries raw V providers Good Ok first)|exact Good|exact Agree].
 Qed.

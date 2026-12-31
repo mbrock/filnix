@@ -26,19 +26,20 @@ Proof.
      destruct (name_eqb n (fn_name narrow)) eqn:E;try discriminate. apply term_eqb_eq in E. now left.
    + vm_compute;repeat split.
 Qed.
-Lemma selected : exists accept, HitCursor.offer files locate no_reloc V link (fun _ => true) i empty_frame first p u j 5 accept.
+Lemma selected : exists accept, HitCursor.offer files locate no_reloc V link first (fun _ => true) i empty_frame first p u j 5 accept.
 Proof.
  eexists. split.
  - split;[reflexivity|]. split.
    + split;[reflexivity|]. intros z Ne. unfold files. destruct (Fin.eq_dec z i);[congruence|reflexivity].
    + split;[unfold FileCuts.pushable;vm_compute;repeat split;lia || discriminate || reflexivity|]. split;[vm_compute;discriminate || reflexivity|exact tag].
- - exists saved_bytes,child,receipt. split;[exact instance|]. split;[|reflexivity]. split.
+ - exists saved_bytes,child,receipt. split;[exact instance|]. split;[|reflexivity].
+   rewrite (flat_specialization files V link first FastReplay.no_locals). split.
    + apply room_of_requirements with (D:=saved_bytes). apply flat_locals;[reflexivity|].
      intros g [Eq|[]]. injection Eq as <-. reflexivity.
    + intros z n g flag w0 _ _ Row. discriminate.
 Qed.
 Theorem excluded : NativeEntry.called_at files locate units0 no_reloc V link i first j saved_bytes child BufferedOrigin.ordinary /\
- ~ HitCursor.cursor files locate units0 no_reloc V link alone i empty_frame first p u.
+ ~ HitCursor.cursor files locate units0 no_reloc V link first alone i empty_frame first p u.
 Proof.
  split;[exact (proj1 Separate.separate)|]. intro C.
  assert (Line : nth_error (code (files i)) p = Some fast_line) by reflexivity.
@@ -47,6 +48,6 @@ Proof.
    unfold FunctionImage.step. rewrite Away. unfold enter_local.
    match goal with |- context[if ?test then _ else _] => assert (T : test = true) by (vm_compute;reflexivity); rewrite T end.
    reflexivity. }
- destruct (HitCursor.focus files locate units0 no_reloc V link alone i empty_frame first p u _ _ _ _ C Line Step)
+ destruct (HitCursor.focus files locate units0 no_reloc V link first alone i empty_frame first p u _ _ _ _ C Line Step)
   as (accept & [(There & _) _] & _). discriminate.
 Qed.

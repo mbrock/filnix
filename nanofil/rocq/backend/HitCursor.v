@@ -34,6 +34,7 @@ Variable units : id -> nat.
 Variable relocate : id -> string -> option Z.
 Variable V : @views count.
 Variable L : LinkedIR.links.
+Variable first : function_call.
 Variable scope : id -> bool.
 Variable i : id.
 Variable D : footprint.
@@ -66,7 +67,7 @@ Definition edge p u j := scope j = true /\ unique_line files locate i (S p) /\
 (** The caller chooses one child whose actual return resumes its proof. *)
 Definition offer c p u j q accept := edge p u j /\ exists d child receive,
  FastEvent.fast files locate relocate V L i p u j q D c BufferedOrigin.ordinary d child receive /\
- entry_facts files V j child /\ accept = (fun v => SelectCrossProtect.slots_at c v /\
+ entry_account files V L first j child BufferedOrigin.ordinary /\ accept = (fun v => SelectCrossProtect.slots_at c v /\
  exists o m, ReturnCut.result L (active_world V j d) (env (files j)) child
    (Returned (address_of (addr A) (S p))) v o m).
 (** Named requests keep their original meaning. *)

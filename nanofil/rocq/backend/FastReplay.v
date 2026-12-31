@@ -116,6 +116,9 @@ Qed.
 
 Lemma reached_run n l z q v : run n = Some (l,z,q,v) -> reaches files locate no_reloc i first l z q v.
 Proof. apply (sound n [] i 5 input). apply begin_at; reflexivity. Qed.
+Lemma no_locals z f : In (IFunc f) (program (files z)) -> local_objects f = [].
+Proof. unfold files. destruct (Fin.eq_dec z i); intros [Eq|[]]; injection Eq as <-; reflexivity. Qed.
+
 Theorem actual :
   let E := explains_extended files locate units0 no_reloc V link i first in
   reaches files locate no_reloc i first arrive j 5 sent /\ hit arrive j 5 sent /\
@@ -124,7 +127,8 @@ Theorem actual :
   receipt result /\ E returned [] i i empty_frame first BufferedOrigin.ordinary.
 Proof.
   intro E. assert (Push : E arrive stack0 j j saved_bytes child BufferedOrigin.ordinary).
-  { eapply fast_call; [apply start_at|exact instance|]. split.
+  { eapply fast_call; [apply start_at|exact instance|].
+    rewrite (flat_specialization files V link first no_locals). split.
     - apply room_of_requirements with (D:=saved_bytes). apply flat_locals; [reflexivity|].
       intros g [Eq|[]]. injection Eq as <-. reflexivity.
     - intros z n g flag w0 _ _ Row. discriminate. }

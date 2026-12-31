@@ -318,9 +318,16 @@ Qed.
 Definition units0 (_ : Fin.t 2) := O.
 Definition log1 := [into i p u j 60].
 Definition stack1 := [(Suspend i (S p) empty_frame first receipt,BufferedOrigin.ordinary)].
+Lemma no_locals z f : In (IFunc f) (program (files z)) -> local_objects f = [].
+Proof.
+  unfold files. destruct (Fin.eq_dec z i); [intros [Eq|[Eq|[]]]|intros [Eq|[]]];
+    injection Eq as <-; reflexivity.
+Qed.
+
 Theorem pushed : explains_extended files locate units0 no_reloc V link i first log1 stack1 j j saved_bytes child mode.
 Proof.
-  eapply missed_call; [apply start_at|exact instance|]. split.
+  eapply missed_call; [apply start_at|exact instance|].
+  rewrite (flat_specialization files V link first no_locals). split.
   - apply room_of_requirements with (D:=saved_bytes). apply flat_locals; [reflexivity|].
     intros g [Eq|[]]. injection Eq as <-. reflexivity.
   - intros z n g flag w0 _ _ Row. discriminate.

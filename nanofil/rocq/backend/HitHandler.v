@@ -28,11 +28,11 @@ Variable first : function_call.
 Variable scope : id -> bool.
 Variable sites : world -> id -> function_call -> Prop.
 Let admitted := ImageAdmission.entry_with files sites.
-Let cur := HitCursor.cursor files locate units relocate V L scope.
+Let cur := HitCursor.cursor files locate units relocate V L first scope.
 Let W := active_world V.
 Let account := explains_extended files locate units relocate V L start first.
 Let called := DirectCursor.called files locate units relocate V L start first.
-Let state := DirectCursor.state files locate units relocate V L start first scope sites (HitCursor.request files locate units relocate V L scope).
+Let state := DirectCursor.state files locate units relocate V L start first scope sites (HitCursor.request files locate units relocate V L first scope).
 (** The loader supplies the linked environments and the inventory of
     origins. Selection covers every admitted entry in scope, including
     calls below the root where the runtime supplies fresh site facts. *)
@@ -51,7 +51,7 @@ Let crossing := Push.crossing files locate relocate start first.
     supplies the receipt that this particular explanation requires. *)
 Theorem fast log i p u j q v rest D origin how : crossing log i p u j q v ->
   account log rest i i D origin how -> state rest i i D origin how p u ->
-  Push.fast files locate relocate V L state i p u j q v rest D origin how.
+  Push.fast files locate relocate V L first state i p u j q v rest D origin how.
 Proof.
  intros (Run & _ & _ & op & suf & args & h & At & Step) Parent Current d c receive Fast Facts.
  destruct Fast as [i D origin how p u j q site b xs ys m F thread d A B w k C Route Ask].
@@ -59,7 +59,7 @@ Proof.
  pose proof Ask as (_ & _ & _ & _ & _ & Found & (_ & _ & Target) & _ & _ & _ & _ &
    (Cont & _ & Context & [(Valid & _ & Base & Loan & Less & Links & Rows & Mapped) Sources] & Line & Wire & Enter) & _ & Reg & _).
  unfold A in Line. rewrite Line in At. injection At as <- <- <-.
- destruct (HitCursor.focus files locate units relocate V L scope i D origin p u h j q v Cursor Line Step)
+ destruct (HitCursor.focus files locate units relocate V L first scope i D origin p u h j q v Cursor Line Step)
    as (accept & [(There & Unique & (_ & Can & _) & Floor & Check) _] & _).
  destruct (HitMachine.crossing files locate relocate i _ _ _ _ _ _ Step) as (_ & _ & Pushed & Ne & Addr).
  pose proof (HitCursor.alternate files locate V L i D origin site b xs ys m p u F thread d j q Check Ne Addr Ask) as Match.
@@ -68,7 +68,7 @@ Proof.
  { exists (into i p u j q::log),((Suspend i (S p) D origin (FastEvent.fast_receives L A B w d F C k site xs m),BufferedOrigin.ordinary)::rest),q.
    split;[exact (execute files locate relocate start first log i p u _ _ _ h j q (Some (into i p u j q)) _ Run Line Step)|]. split;[exact Target|].
    eapply fast_call;[exact Parent|econstructor;[exact Route|exact Ask]|exact Facts]. }
- destruct Facts as [Room Global]. fold C in Less,Enter,Context,Wire,Reg,Links,Rows,Mapped,Sources.
+ destruct Facts as [[Room Global] _]. fold C in Less,Enter,Context,Wire,Reg,Links,Rows,Mapped,Sources.
  pose proof (Z.lt_le_trans _ _ _ Less Bound) as Smaller.
  pose proof (DirectEntry.inherit_space _ (W j d) _ _ _ Enter Base Less eq_refl ParentSpace) as ChildSpace.
  destruct (Dynamic j _ _ Reached Smaller) as [Runtime Sites].
@@ -119,7 +119,7 @@ Proof.
  2: { destruct (All _ _ Here) as (_ & _ & _ & _ & Go).
       destruct (Go _ _ _ _ _ _ At Step) as [(k & Eq & _)|[(k & r & Eq & _)|(n & why & _ & Eq & _)]]; discriminate. }
  rewrite Line in At. injection At as <- <- <-. split;[reflexivity|].
- destruct (HitCursor.focus files locate units relocate V L scope i D c p u h j q v Cursor Line Step)
+ destruct (HitCursor.focus files locate units relocate V L first scope i D c p u h j q v Cursor Line Step)
    as (accept & (_ & d & child & receive & Fast & Facts & ->) & Resume).
  exists receive,j,d,child,BufferedOrigin.ordinary. split;[eapply fast_call; eassumption|].
  intros t _ Actual Map Replay. specialize (Actual eq_refl). left. split;[reflexivity|]. split;[exact Global|].

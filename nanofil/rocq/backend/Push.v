@@ -6,7 +6,7 @@ From Nanofil Require Import Term Syntax Semantics ExternalMachine.
 From Backend Require Import Asm Layout Amd64Machine Amd64Flow Amd64ProcedureLoop Amd64File
   Gimso SelectTerms SelectRep SelectRuntime SelectImport SelectCrossEdge FunctionImage ImageExtended.
 From Backend Require ImageViews LinkedIR BufferedOrigin StackWindow FastEvent GenericMiss Refusal BufferedEvent SelectLibrary.
-From Backend Require Spine.
+From Backend Require Spine EntryCarry.
 Import ListNotations.
 Local Open Scope string_scope.
 Section Cases.
@@ -30,6 +30,18 @@ Let W := ImageViews.active_world V.
 Definition crossing log i p u j q v := run log i p u /\ StackWindow.full first u /\ StackWindow.full first v /\
   exists op suf args h, nth_error (code (files i)) p = Some (Ins op suf args) /\
     step files locate relocate i p h (Ins op suf args) u = Some (next j q (Some (into i p u j q)),v).
+
+(** Every body push records its own account. A getter or a rejected
+    packet retains the account of the caller that made the request. *)
+Lemma every_entry log i p u j q v rest D c how :
+  entry_account files V L first start first BufferedOrigin.ordinary ->
+  crossing log i p u j q v -> account (into i p u j q :: log) rest j j D c how ->
+  entry_account files V L first j c how.
+Proof.
+  intros Root _ Why. inversion Why; subst; clear Why; try assumption.
+  all: exact (proj1 (EntryCarry.carried files V locate units relocate L start first _ _ _ _ _ _ _ Root ltac:(eassumption))).
+Qed.
+
 Section One.
 Variables (i : id) (p : nat) (u : machine) (j : id) (q : nat) (v : machine).
 Variables (rest : list (@suspended count * binding)) (D : footprint) (origin : function_call) (how : binding).
@@ -40,27 +52,27 @@ Let k := address_of (addr A) (S p).
 Let child receive who d c bound := invariant ((Suspend i (S p) D origin receive,how)::rest) j who d c bound q v.
 Definition override := forall site b xs m F thread d name, let c := invoke b xs m u k in
   overrides files units i name j q -> direct_ask w A origin site b xs m p u F thread d name ->
-  direct_route L A B site b q -> entry_facts files V j c ->
+  direct_route L A B site b q -> entry_account files V L first j c BufferedOrigin.ordinary ->
   child (receives L A B w d F c k site xs m) j d c BufferedOrigin.ordinary.
 Definition thunk := forall site b xs m F thread d, let c := invoke b xs m u k in
   ask w A origin site b xs m p u F thread d -> routes L A B site b u ->
-  label_pc (code B) (symbol_name b) = Some q -> entry_facts files V j c ->
+  label_pc (code B) (symbol_name b) = Some q -> entry_account files V L first j c BufferedOrigin.ordinary ->
   child (receives L A B w d F c k site xs m) j d c BufferedOrigin.ordinary.
 Definition generic := forall site b xs m F thread d r, let c := invoke b xs m u k in
   SelectLibrary.generic_ask w (program A) (addr A) (table A) origin site b xs m p u F thread d ->
   getter_route files locate i j r (site_name site) -> defines_packet B site -> generic_route L A B site b q ->
-  entry_facts files V j c -> child (generic_receives L A B w d F c k site xs m) j d c BufferedOrigin.ordinary.
+  entry_account files V L first j c BufferedOrigin.ordinary -> child (generic_receives L A B w d F c k site xs m) j d c BufferedOrigin.ordinary.
 Definition getter := forall n receive l, getter_route files locate i j q n -> nth_error (code A) p = Some l ->
   helper_form l = ins0 "call" [plt (getter_symbol (name_text n))] -> getter_request files w origin i j n l u receive ->
   child receive i D origin how.
 Definition fast := forall d c receive, FastEvent.fast files locate relocate V L i p u j q D origin how d c receive ->
-  entry_facts files V j c -> child receive j d c BufferedOrigin.ordinary.
+  entry_account files V L first j c BufferedOrigin.ordinary -> child receive j d c BufferedOrigin.ordinary.
 Definition missed := forall d c bound receive, GenericMiss.miss files locate relocate V L i p u j q D origin how d c bound receive ->
-  entry_facts files V j c -> child receive j d c bound.
+  entry_account files V L first j c bound -> child receive j d c bound.
 Definition refused := forall receive, Refusal.refused files locate relocate V L i p u j q D origin how receive ->
   child receive i D origin how.
 Definition buffered := forall d c receive, BufferedEvent.buffered_call files locate units V L i p u j q D origin how d c receive ->
-  entry_facts files V j c -> child receive j d c BufferedOrigin.ordinary.
+  entry_account files V L first j c BufferedOrigin.ordinary -> child receive j d c BufferedOrigin.ordinary.
 Definition buffered_getter := forall n receive, getter_route files locate i j q n ->
   nth_error (code A) p = Some (ins0 "call" [plt (getter_symbol (name_text n))]) ->
   BufferedGetter.request files w origin how i j n u receive -> child receive i D origin how.

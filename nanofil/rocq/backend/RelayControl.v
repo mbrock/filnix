@@ -231,7 +231,8 @@ Definition log2 := into j p u i 182 :: log1.
 Definition stack2 := (Suspend j (S p) saved_bytes origin receipt,mode) :: stack1.
 Theorem pushed_twice : explains_extended files locate units0 no_reloc V link i first log2 stack2 i i total child BufferedOrigin.ordinary.
 Proof.
-  eapply ImageExtended.buffered_call;[exact RelayFirst.pushed|exact actual_origin|]. split.
+  eapply ImageExtended.buffered_call;[exact RelayFirst.pushed|exact actual_origin|].
+  rewrite (ImageExtended.flat_specialization files V link first RelayFirst.no_locals). split.
   - apply room_of_requirements with (D:=total). apply flat_locals;[reflexivity|].
     intros g [Eq|[Eq|[]]];injection Eq as <-;reflexivity.
   - intros z n g flag w0 _ _ Row. discriminate.
