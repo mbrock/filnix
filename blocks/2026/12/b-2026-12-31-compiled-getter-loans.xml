@@ -1,0 +1,13 @@
+<block id="b-2026-12-31-compiled-getter-loans" kind="finding" actor="T-01a2bf78-1625-74c9-9b34-a5f5869aa811" model="openai/gpt-6.3-astra" created="2026-12-31T03:02:42Z">
+  <title>A compiled getter needs no loan from the runtime</title>
+  <about path="nanofil/rocq/backend/DirectGrants.v"/>
+  <about path="nanofil/rocq/backend/DirectBuild.v"/>
+  <about path="nanofil/rocq/backend/DirectNoLocalsBuild.v"/>
+  <about path="nanofil/rocq/backend/Alias.v"/>
+  <about path="nanofil/rocq/backend/ColdSafe.v"/>
+  <tag name="formal"/>
+  <p>We replayed a read of an imported address with an empty cache. A compiled <concept ref="getter">getter</concept> in another file filled both words and returned the address. The old proof still asked the runtime for permission to borrow the caller's stack at that call.</p>
+  <p>We tested the same scan on a synthetic image. One file exported a function named <code>g</code> and an alias that called it. Another exported data named <code>g</code>. All the finite checks passed, but the scan mistook the local call for a data getter. The runtime model had to preserve a nonzero stack pointer even though its placeholder answer set that pointer to zero. No runtime could satisfy the premises of <code>DirectBuild.finite</code> or <code>library_finite</code> on that image.</p>
+  <p>GNU ld rejected the duplicate definitions of <code>pizlonated_g</code>. The driver also rejected them when preparing private names. Neither theorem required that step.</p>
+  <p>The inventory now rejects a function or alias that its file lists as imported data. Both theorems ask for a runtime loan only if the call finds neither a local label nor a destination in another file. The compiled getter still has to meet its own contract.</p>
+</block>
