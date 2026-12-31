@@ -2358,6 +2358,10 @@ RootLocalAccess.v
 RootSplitLet.v
 RootSplitConvert.v
 RootSpan.v
+RootPollMoves.v
+RootPollCompose.v
+RootPolling.v
+RootSnapshotRow.v
 AdapterSplit.v
 AdapterLocal.v
 RootResume.v
