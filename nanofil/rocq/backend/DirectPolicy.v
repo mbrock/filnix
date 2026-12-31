@@ -9,9 +9,39 @@ From Backend Require Import Asm Layout Amd64Word Amd64Memory Amd64Machine Amd64S
   SelectContext SelectFramedSafety SelectImport SelectCrossEntry SelectCrossEdge FunctionImage FileCuts ImageViews.
 From Backend Require DirectProvider LinkedIR LinkedRows ImagePolicy ImageAdmission ImageRoutes ImageCore SelectRun SelectRouting
   UniqueCheck StructureCheck ImageOpcode SelectFileExit SelectReturn PacketRoot ReturnCut.
+From Backend Require Located OpenLocated OpenReplay OpenIR SelectInv SelectBank.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope Z_scope.
+
+Section Offer.
+Import Located OpenLocated OpenReplay OpenIR SelectInv SelectBank.
+
+(** A compiled callee starts with the memory the caller reached in the IR.
+    That memory must still have room for the caller's reserved local objects. *)
+Definition at_offer w L ge c m :=
+  (exists d, open_ir_reaches (LinkedIR.E_link L) ge c d /\ c_mem d = m) /\
+  preserves w (call_memory c) m.
+
+(** No active frame holds local objects at this call, so the caller can
+    recover its entire reservation before passing control to the callee. *)
+Lemma selected w L md ge c l : program_ok md ge -> ready w md c ->
+  open_reached (LinkedIR.E_link L) md ge c l ->
+  lf_locals (lc_frame l) = [] ->
+  Forall (fun p => local_objects (lf_fn (fst p)) = [] /\ lf_locals (fst p) = []) (lc_callers l) ->
+  balance w true c (lc_frame l) (lc_callers l) (lc_mem l) -> at_offer w L ge c (lc_mem l).
+Proof.
+  intros (Valid & Plain & Reads & Env) Ready Reach Nil Empty Bank. split.
+  - destruct (open_reached_live _ _ _ _ _ _ Valid Plain Reads Env Ready Reach) as (d & Inv & _ & Path).
+    exists d. split; [exact Path|now destruct Inv].
+  - assert (E : flat_map (fun p => lf_locals (fst p)) (lc_callers l) = []).
+    { clear - Empty. induction Empty as [|p ps [_ Eq] _ IH]; [reflexivity|]. cbn. now rewrite Eq. }
+    unfold balance in Bank. rewrite Nil,E in Bank.
+    refine (refund w c [] (lc_mem l) (lc_mem l) _ eq_refl).
+    intros H T n N R. apply (Bank H T _ n (Z.le_refl _) N). now destruct (local_space w).
+Qed.
+End Offer.
+
 Section Request.
 Context {count : nat}.
 Local Abbreviation id := (Fin.t count).
@@ -40,6 +70,7 @@ Inductive request (c:function_call) (p:nat) : line -> machine -> (machine -> Pro
 | public name j q site b xs m F thread D' u :
   overrides files units i name j q -> pushable files i p u ->
   direct_ask w A c site b xs m p u F thread D' name ->
+  at_offer w L (env A) c m ->
   request c p (ins0 "call" [sym name]) u (answer c j D' b xs m u p)
 | getter n j q u receive : visiting c p n j q u receive ->
   request c p (ins0 "call" [plt (DirectProvider.sym_of n)]) u receive.

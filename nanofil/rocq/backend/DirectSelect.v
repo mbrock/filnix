@@ -219,7 +219,9 @@ Proof.
     rewrite Policy. split; [now rewrite Dst|]. split; [now rewrite Dst|]. split.
     + cbn [DirectPolicy.policy SelectRun.leaves]. unfold ImagePolicy.leaves.
       now rewrite (ImageRoutes.redirect files locate units relocate i Linker (ins0 "call" [sym target]) v target other point eq_refl Route).
-    + pose proof (DirectPolicy.public files locate units relocate V L i D c p _ _ _ _ _ _ _ _ _ _ _ Route Push Ask) as Offer.
+    + pose proof (DirectPolicy.selected w L md ge c atcall Program Ready
+        (extend_run _ _ _ _ _ _ Actual (OpenLocated.lift_run _ _ _ _ _ (local_run _ _ _ _ _ Loc))) eq_refl Empty Bank) as ProofAt.
+      pose proof (DirectPolicy.public files locate units relocate V L i D c p _ _ _ _ _ _ _ _ _ _ _ Route Push Ask ProofAt) as Offer.
       unfold DirectPolicy.answer in Offer. fold A in Offer. rewrite Listing in Offer. exact Offer.
   - split; [reflexivity|]. split; [reflexivity|]. split; [exact Neg|intros; discriminate].
   - intros Bad. exact (False_rect _ (Bad Objects)).

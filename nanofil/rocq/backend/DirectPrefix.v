@@ -84,7 +84,7 @@ Proof.
   2: { destruct (All _ _ Here) as (_ & _ & _ & _ & Run).
        destruct (Run _ _ _ _ _ _ At Step) as [(k & Eq & _)|[(k & r & Eq & _)|(n & why & _ & Eq & _)]]; discriminate. }
   destruct (DirectMachine.choose files locate units relocate V L i D c Linked _ _ _ _ _ _ _ _ _ Cursor At Step)
-    as [(name & site & b & xs & m & F & thread & B & Form & Over & Ask & Push & Resume)|(n & receive & Form & Visit & Resume)].
+    as [(name & site & b & xs & m & F & thread & B & Form & Over & Ask & Push & _ & Resume)|(n & receive & Form & Visit & Resume)].
   2: { destruct Visit as (_ & _ & _ & Route & _ & _ & _ & _ & _ & _ & _ & Request).
        rewrite Form in At. split; [reflexivity|]. exists (Suspend i (S p) D c receive),i,D,c.
        split; [eapply FunctionImage.get; [exact Parent|exact Route|exact At|reflexivity|exact Request]|].
@@ -127,7 +127,7 @@ Proof.
     log' tail src old origin pc0 t dst r n receive line Parent Route Here Form Request|]; subst caller D c; subst.
   all: destruct (Cover _ _ _ _ Parent) as [(_ & Scope & Start & Ready & End & Cursor)|[Ne _]]; [|contradiction];
     destruct (DirectMachine.choose files locate units relocate V L i old origin Linked _ _ _ _ _ _ _ _ _ Cursor At Step)
-      as [(symbol & s0 & b0 & xs0 & m0 & f0 & th0 & d0 & Eq & Over0 & Ask0 & Push & Resume)|(key & answer & Eq & Visit & Continue)].
+      as [(symbol & s0 & b0 & xs0 & m0 & f0 & th0 & d0 & Eq & Over0 & Ask0 & Push & _ & Resume)|(key & answer & Eq & Visit & Continue)].
   - left. destruct Start as (Start & Anchor & ParentSpace & [Bound Within] & Called).
     assert (Reached : ImageEnter.called files locate units relocate V L start first j D' C).
     { do 3 eexists. split; [exact Reach|]. split; [exact (proj2 (proj2 Target))|exact Why]. }
