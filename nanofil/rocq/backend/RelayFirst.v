@@ -96,21 +96,25 @@ Definition origins := [(Some ("send","c"),16543,1024);(Some ("send","n"),16558,1
 Definition promoted := SelectVariadicStep.promoted SelectFreeLink.empty [WInt wide] 81920.
 Definition w := SelectRuntime.World (fun _ _ => False) (fun _ _ _ => True) (fun _ m => m_regions m = [] \/ m_regions m = m_regions promoted)
   (fun _ _ => released) (fun _ => (0,0)) (fun _ => None) origins 2576
-  (fun n => if name_eqb n (fn_name narrow) then Some 4096 else None)
+  (fun n => if name_eqb n (fn_name narrow) then Some 4096 else
+            if name_eqb n (fn_name sink) then Some 4192 else None)
   (fun _ => None)
-  (fun n => name_eqb n (fn_name narrow)) [] empty_frame (0,0).
+  (fun n => name_eqb n (fn_name narrow) || name_eqb n (fn_name sink)) [] empty_frame (0,0).
 Definition V := @ImageViews.constant 2 w.
 Definition spec : interface.
 Proof. let value := eval vm_compute in (function_interface (module_symbols src) send) in
   lazymatch value with Some ?x => exact x end. Defined.
-Lemma pin n lo : function_lower w n = Some lo -> lo = 4096.
-Proof. cbn [w function_lower]. destruct (name_eqb _ _); congruence. Qed.
+Lemma pin n lo : function_lower w n = Some lo -> 4096 <= lo <= 4192.
+Proof.
+  cbn [w function_lower]. destruct (name_eqb n (fn_name narrow));
+    [|destruct (name_eqb n (fn_name sink))]; try discriminate; intros [= <-]; lia.
+Qed.
 Lemma meta x : metadata w x -> 896 <= x < 16680.
 Proof.
   intros [Free|[(o & info & (key & Rows) & Range)|(n & lo & Found & Range)]].
   - change (2576-16 <= x < 2576) in Free. lia.
   - repeat destruct Rows as [E|Rows]; try contradiction; injection E as H B C; subst; lia.
-  - rewrite (pin _ _ Found) in Range. unfold function_bytes in Range. lia.
+  - pose proof (pin _ _ Found). unfold function_bytes in Range. lia.
 Qed.
 Lemma no_copy n : ~ copies_global src n.
 Proof. intros (g & bl & d & [E|[E|[]]] & B & I); injection E as <-; destruct B as [<-|[]]; [destruct I as [Bad|[Bad|[]]]; discriminate|contradiction]. Qed.
@@ -149,7 +153,7 @@ Proof.
       * intros x Meta. split; [reflexivity|]. change (~ (98304 <= x < 131400+8 \/ 128 <= x < 128+24 \/ 256 <= x < 768)).
         pose proof (meta _ Meta). lia.
   - first [reflexivity|left;reflexivity].
-  - intros n lo x Row Range. rewrite (pin _ _ Row) in Range.
+  - intros n lo x Row Range. pose proof (pin _ _ Row).
     change (~ (98304 <= x < 131400+8+8*0 \/ 128 <= x < 128+24 \/ 256 <= x < 768)). unfold function_bytes in Range. lia.
   - exact (initial_bytes _ _ _ arena_ready).
   - exact (initial_regions _ _ _ arena_ready).
@@ -184,7 +188,7 @@ Proof.
   - split; [intros lw b flag|intros lw n]; intros (d & r & a & Bad & _); contradiction.
   - intros x X. pose proof (meta _ X) as Range.
     assert (All : forallb (fun y => (bytes sent y =? data y))
-      (SelectCrossCut.region 2560 16 ++ SelectCrossCut.region 4080 40 ++
+      (SelectCrossCut.region 2560 16 ++ SelectCrossCut.region 4080 136 ++
        flat_map (fun row => SelectCrossCut.region (snd (fst row)) 8 ++ SelectCrossCut.region (snd row) 44)%list origins) = true) by (vm_compute; reflexivity).
     apply forallb_forall with (x:=x) in All.
     + rewrite Z.eqb_eq in All. split;
@@ -192,7 +196,7 @@ Proof.
     + rewrite !in_app_iff. destruct X as [Free|[(o & info & (key & E) & R)|(n & lo & Found & R)]].
       * left. apply SelectCrossCut.within. exact Free.
       * right; right. apply in_flat_map. exists (key,o,info). split; [exact E|]. apply in_app_iff. destruct R; [left|right]; apply SelectCrossCut.within; cbn; lia.
-      * right; left. rewrite (pin _ _ Found) in R. unfold function_bytes in R. apply SelectCrossCut.within; cbn; lia.
+      * right; left. pose proof (pin _ _ Found). unfold function_bytes in R. apply SelectCrossCut.within; cbn; lia.
 Qed.
 
 Lemma valid_stack : SelectImport.registration_valid w input child frame saved_bytes.
@@ -342,7 +346,7 @@ Proof.
   - exact (initial_bytes _ _ _ caller_ready).
   - exact (initial_regions _ _ _ caller_ready).
   - reflexivity.
-  - intros n lo x Row Range. rewrite (pin _ _ Row) in Range. rewrite (BufferEntry.buffer_loan child eq_refl).
+  - intros n lo x Row Range. pose proof (pin _ _ Row). rewrite (BufferEntry.buffer_loan child eq_refl).
     change (~ (98304 <= x < 131328 \/ 128 <= x < 152 \/ 256 <= x < 768)). unfold function_bytes in Range. lia.
   - split; [intros n lk a items l flags [Bad|[]];discriminate|intros;discriminate].
   - exact origins2.

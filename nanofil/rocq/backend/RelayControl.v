@@ -111,7 +111,7 @@ Proof.
   - split; [intros lw b flag|intros lw n]; intros (d & r & a & _ & _ & _ & Bad & _); contradiction.
   - intros x X. pose proof (meta _ X) as Range.
     assert (All : forallb (fun y => (bytes sent y =? bytes input y))
-      (SelectCrossCut.region 2560 16 ++ SelectCrossCut.region 4080 40 ++
+      (SelectCrossCut.region 2560 16 ++ SelectCrossCut.region 4080 136 ++
        flat_map (fun row => SelectCrossCut.region (snd (fst row)) 8 ++ SelectCrossCut.region (snd row) 44)%list origins) = true) by (vm_compute; reflexivity).
     apply forallb_forall with (x:=x) in All.
     + rewrite Z.eqb_eq in All. split;
@@ -119,7 +119,7 @@ Proof.
     + rewrite !in_app_iff. destruct X as [Free|[(o & info & (key & E) & R)|(n & lo & Found & R)]].
       * left. apply SelectCrossCut.within. exact Free.
       * right; right. apply in_flat_map. exists (key,o,info). split; [exact E|]. apply in_app_iff. destruct R; [left|right]; apply SelectCrossCut.within; cbn; lia.
-      * right; left. rewrite (pin _ _ Found) in R. unfold function_bytes in R. apply SelectCrossCut.within; cbn; lia.
+      * right; left. pose proof (pin _ _ Found). unfold function_bytes in R. apply SelectCrossCut.within; cbn; lia.
 Qed.
 Lemma pushed : entered frame w child.
 Proof.
