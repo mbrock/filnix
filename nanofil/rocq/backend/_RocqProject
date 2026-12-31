@@ -2581,6 +2581,9 @@ BufferedHeld.v
 BufferedPollPrepare.v
 BufferedFramed.v
 BufferedUpdate.v
+Catalog.v
+Provider.v
+Policy.v
 BufferedPhiInput.v
 BufferedJump.v
 BufferedPhiMoves.v
