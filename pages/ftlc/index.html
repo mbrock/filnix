@@ -147,7 +147,7 @@ make CC=ftlc-checked</pre>
       </figure>
     </div>
 
-    <p class="caveat"><a href="../libpizlo/">How much of libpizlo do we need?</a> explains why the same write can trap with one collector and succeed with the other. Even when we link <code>libpizlo.so</code>, checked FTLC keeps its own calling convention and C library, so you cannot pass checked pointers to a library built by <code>filcc</code>. We reject threaded <code>setjmp</code>, threaded <code>fork</code> and raw syscalls. The <a href="https://github.com/mbrock/filnix/blob/main/compiler/ftlc/checked/README.md">checked FTLC README</a> documents the runtime layout, internal flags and limits.</p>
+    <p class="caveat">Our page on <a href="../libpizlo/">libpizlo and the Filnix runtimes</a> explains why the same write can trap with one collector and succeed with the other. Even when we link <code>libpizlo.so</code>, checked FTLC keeps its own calling convention and C library, so you cannot pass checked pointers to a library built by <code>filcc</code>. We reject threaded <code>setjmp</code>, threaded <code>fork</code> and raw syscalls. The <a href="https://github.com/mbrock/filnix/blob/main/compiler/ftlc/checked/README.md">checked FTLC README</a> documents the runtime layout, internal flags and limits.</p>
   </div>
 </section>
 
