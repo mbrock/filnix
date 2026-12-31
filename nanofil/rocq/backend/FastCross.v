@@ -18,6 +18,7 @@ From Backend Require SelectTrack ImageViews SelectCrossProtect LinkedRows Initia
 From Backend Require Lift ExitHistory ThroughExit ReturnCut SelectLibraryLocals ViewTransport.
 From Backend Require DirectReturn LiveReturn Joint DirectManifest NextChoice ImageExtended SelectFramedSafety.
 From Backend Require FastRoom.
+From Backend Require SelectIndirectExit.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope Z_scope.
@@ -42,23 +43,26 @@ Let lo := layout_of md.
 Let cut := cuts os md.
 Let E := LinkedIR.E_link L.
 Let rel := rep os md (SelectTrack.tracking E md ge (fun _ => True) (Lift.recorded w L (inv_by w md os a ge true mode))).
-Let accepts l site xs b F D inner k t := SelectCrossProtect.slots_at c t /\ exists o last,
-  SelectFramedSafety.delivered_open_with E F (SelectRuntime.rebind w D) (environment b) inner k t o last /\
-  Joint.receipt raw V providers i parent l site xs o last.
 
 (** The caller uses the same returned memory to recover its saved
     rows, reserve space for later declarations and resume the IR. *)
-Lemma cross l site b xs zs s u pl rc d sig symbol p v start initial :
+Lemma cross_by l site b xs zs s u pl rc d symbol p v start initial :
   let f := lf_fn (lc_frame l) in let args := site_args site in let n := site_name site in
   let k := address_of a (S p) in let child := push_address v k in
   let inner := SelectImport.invoke b xs (lc_mem l) v k in let pop := import_pop args in
   let moves := (release pop ++ rfast_result rc Plan.Registers (channels_of d))%list in
   let last := (S p + List.length moves)%nat in
   files i = SelectCrossEdge.File md (output_lines os) rt a ge table ->
-  (forall F thread D, FunctionImage.direct_ask w (files i) c site b xs (lc_mem l) p v F thread D symbol ->
-    L ge n = Some (environment b,callee b) /\ find_fn (environment b) n = Some (Semantics.Defined (callee b)) /\
+  (forall F thread D, get_reg S64 RSI v = 0 -> SelectContext.continuation F = k ->
+    SelectContext.wire F = SelectRep.args_of (callee b) -> limit v <= stack v + pop ->
+    limit child <= stack child + 2 * pop + import_alloc args + 40 ->
+    SelectFramedSafety.valid_context w F inner -> SelectContext.entered F w inner ->
+    SelectCrossMap.provenance w md c F inner -> registered_at w thread inner F D -> exists accept,
     SelectRun.leaves (policy_of mode) (ins0 "call" [sym symbol]) v = true /\
-    SelectRun.request (policy_of mode) c p (ins0 "call" [sym symbol]) v (accepts l site xs b F D inner k)) ->
+    SelectRun.request (policy_of mode) c p (ins0 "call" [sym symbol]) v accept /\
+    forall t, accept t -> exists o last,
+      SelectIndirectExit.returned_at F (SelectRuntime.rebind w D) inner k t site o last true /\
+      Joint.receipt raw V providers i parent l site xs o last) ->
   SelectRuntime.honest w rt -> inv_by w md os a ge true mode c initial start u ->
   open_reached E md ge c l -> ExitHistory.trace w E (call_memory c) (lc_mem l) ->
   LiveReturn.suspended raw V providers i parent c l site xs ->
@@ -70,10 +74,8 @@ Lemma cross l site b xs zs s u pl rc d sig symbol p v start initial :
   SelectSuspended.call_suffix (resume_frame_at site (lc_frame l) (lf_store (lc_frame l))) ->
   Abi.lower_function (Abi.module_symbols md) f = Some pl -> allocated_context (Abi.module_symbols md) f pl = Some rc ->
   rc_framed rc = true -> depth rc mod 16 = 0 -> home_of (lo_place lo f) rc d -> site_result site = binding_of rc d ->
-  external_site ge (config_of lo l) site -> table n = Some b -> SelectRuntime.outside_name md n ->
-  fn_name (callee b) = n -> fn_ret (callee b) = Abi.result_ret (site_result site) ->
-  map fst (fn_params (callee b)) = map arg_class args -> Abi.call_signature (site_result site) args = Some sig ->
-  symbol = entry_symbol (SigNumber sig) (name_text n) -> symbol_name b = impl_symbol sig (name_text n) ->
+  external_site ge (config_of lo l) site -> fn_ret (callee b) = Abi.result_ret (site_result site) ->
+  map fst (fn_params (callee b)) = map arg_class args ->
   mixed rc s u (view (lo_place lo f) (lf_store (lc_frame l))) (fun lw cap => forall K ro,
     active_demands w md c l u K ro -> SelectRuntime.home_lower w K (lc_mem l) ro u lw cap) args xs zs ->
   (forall K ro, active_demands w md c initial u K ro -> active_demands w md c l u K ro) ->
@@ -87,7 +89,7 @@ Lemma cross l site b xs zs s u pl rc d sig symbol p v start initial :
   run_by mode (OutsideStep:=E) FileCall.owned result ge lo cut rel c (cut p) l p v.
 Proof.
   intros f args n k child inner pop moves last Listing Transfer Honest Inv Actual Before Susp Reserve Reach Replay Control Alive Roots Laws State At Member
-    Suffix Plan Ctx Framed Depth Home Res Site Row Outside Name Ret Params Sig Entry Impl Given Keep Mem Range Phase
+    Suffix Plan Ctx Framed Depth Home Res Site Ret Params Given Keep Mem Range Phase
     Room (Map & SP & Thread & Bytes & BP & Regs & Zero & Floor & Low & Access & Packet) Bound Line Label Open Tail Done Next.
   unfold rel. refine (SelectTrack.track_by a mode ge _ _ _ _ _ _ _ result result (fun _ _ _ _ _ h => h) _ I Actual).
   pose proof Inv as [Ready _ _ _ _ Back _ (K & ro & arrays & Heap & Local & [Active _] & Older & Slots & Lock) Program].
@@ -135,14 +137,19 @@ Proof.
     split; [exact (SelectImportEntry.open_bytes _ _ _ _ _ Program Ready Reach)|]. split; [exact (proj1 Replay)|].
     split; [exact (proj1 (proj2 Replay))|]. split; [exact (sent _ _ _ _ _ _ _ _ _ Packed Params)|].
     exact (import_received _ _ _ _ _ _ _ _ _ (Amd64AuditWorld.World child (lc_mem l) ro (fun _ => CNone)) Packed Params Packet). }
-  assert (Ask : FunctionImage.direct_ask w (files i) c site b xs (lc_mem l) p v F thread D symbol).
-  { rewrite Listing. split; [exact Row|]. split; [exact Outside|]. split; [exact Name|]. split; [exact Ret|].
-    split; [exact Params|]. split; [exists sig; auto|]. split; [exact Line|]. split; [exact Bound|].
-    split; [exact Zero|]. split; [reflexivity|]. split; [reflexivity|]. split; [exact Floor|].
-    split; [exact Context|]. split; [exact Enter|]. split; [exact Origin|exact Reg]. }
-  destruct (Transfer F thread D Ask) as (Link & FoundFn & Leave & Offer).
+  assert (Budget : limit child <= stack child + 2 * pop + import_alloc args + 40).
+  { pose proof (limit_apart _ _ _ _ _ _ _ Ready Child) as ApartTLS.
+    assert (Same : limit child = limit v).
+    { unfold child,limit. rewrite pushed_tls.
+      change (read_at S64 (write_at S64 (bytes v) (wrap S64 (stack v - 8)) k) (tls v) = read_at S64 (bytes v) (tls v)).
+      apply read_write_at_apart. change (tls v + 8 <= wrap S64 (stack v - 8) \/ wrap S64 (stack v - 8) + 8 <= tls v).
+      rewrite wrap_small by (pose proof (get_reg_range S64 RSP v); unfold stack in *; lia).
+      unfold child in ApartTLS,Safe,Limit,High'. rewrite pushed_tls,pushed_stack in ApartTLS by lia.
+      rewrite pushed_stack in Safe,High' by lia. lia. }
+    pose proof (import_alloc_nonnegative args). fold pop in Floor. unfold child in Same |- *. rewrite pushed_stack by lia. lia. }
+  destruct (Transfer F thread D Zero eq_refl eq_refl Floor Budget Context Enter Origin Reg) as (accept & Leave & Offer & Answer).
   rewrite Open. apply as_tree.
-  eapply SelectRun.transfer with (accept:=accepts l site xs b F D inner k); [exact Line| | | |].
+  eapply SelectRun.transfer with (accept:=accept); [exact Line| | | |].
   - destruct (label_pc (output_lines os) symbol) as [dst|] eqn:Found; [|contradiction].
     change (local_call (output_lines os) (Ins "call" None [sym symbol]) = Some dst) in Found.
     exists (Direct dst). split; [unfold file_decode; now rewrite Found|].
@@ -153,7 +160,7 @@ Proof.
     unfold child in Safe,High'. rewrite pushed_stack in Safe,High' by lia. intuition lia.
   - exact Leave.
   - exact Offer.
-  - intros t (Overflow & o & m & Delivered & Receipt) _.
+  - intros t AcceptedAt _. destruct (Answer t AcceptedAt) as (o & m & Delivered & Receipt).
     pose proof (mixed_values _ _ _ _ _ _ _ _ ge Given) as Args.
     destruct (LiveReturn.resume raw V providers i parent c l site xs o m Susp Receipt) as [Shift Scope].
     destruct Receipt as (Accepted & Paid & _). fold files in Accepted. rewrite Listing in Accepted. cbn [SelectCrossEdge.env] in Accepted.
@@ -163,10 +170,72 @@ Proof.
       SelectLocalSpace.room (low,snd (SelectRuntime.local_space w)) m z).
     { intros Has _. apply (FastRoom.pending c w _ _ Paid); [apply (proj1 Laws)|apply (proj2 Laws)];
         exists f; rewrite Listing; auto. }
-    pose proof (DirectReturn.delivered_with_room (result:=result) (OutsideStep:=E) w md os a ge c true l site b xs o m v s u pl rc ls K ro arrays d k (S p) t
+    pose proof (DirectReturn.returned_with_room (result:=result) (OutsideStep:=E) w md os a ge c true l site b xs o m v s u pl rc ls K ro arrays d k (S p) t
       Program Ready Reach Replay Control ltac:(discriminate) Alive Pending (fun _ => Scope) (fun _ => Shift) Site Args Accepted Plan Ctx Framed Home Res Ret
       Amount State Back Saved Pos Room Child Frames Reserve New (SelectRuntime.linked_origins _ _ Honest) Away Context Delivered) as Return.
     destruct (DirectReturn.resume w md os a ge c L true mode s rc d pop (S p) l site t initial start u m Inv Reserve Trace Tail Done Next Return)
       as (next & Step & Run). exists next. split; [exact Step|]. now apply as_tree.
+Qed.
+Let accepts l site xs b F D inner k t := SelectCrossProtect.slots_at c t /\ exists o last,
+  SelectFramedSafety.delivered_open_with E F (SelectRuntime.rebind w D) (environment b) inner k t o last /\
+  Joint.receipt raw V providers i parent l site xs o last.
+
+(** A compiled provider supplies the full execution that produced
+    the result. We use its final registers and memory at the return
+    address, just as we do for a library routine. *)
+Lemma cross l site b xs zs s u pl rc d sig symbol p v start initial :
+  let f := lf_fn (lc_frame l) in let args := site_args site in let n := site_name site in
+  let k := address_of a (S p) in let child := push_address v k in
+  let inner := SelectImport.invoke b xs (lc_mem l) v k in let pop := import_pop args in
+  let moves := (release pop ++ rfast_result rc Plan.Registers (channels_of d))%list in
+  let last := (S p + List.length moves)%nat in
+  files i = SelectCrossEdge.File md (output_lines os) rt a ge table ->
+  (forall F thread D, FunctionImage.direct_ask w (files i) c site b xs (lc_mem l) p v F thread D symbol ->
+    L ge n = Some (environment b,callee b) /\ find_fn (environment b) n = Some (Semantics.Defined (callee b)) /\
+    SelectRun.leaves (policy_of mode) (ins0 "call" [sym symbol]) v = true /\
+    SelectRun.request (policy_of mode) c p (ins0 "call" [sym symbol]) v (accepts l site xs b F D inner k)) ->
+  SelectRuntime.honest w rt -> inv_by w md os a ge true mode c initial start u ->
+  open_reached E md ge c l -> ExitHistory.trace w E (call_memory c) (lc_mem l) ->
+  LiveReturn.suspended raw V providers i parent c l site xs ->
+  SelectInv.balance w true c (lc_frame l) (lc_callers l) (lc_mem l) -> open_reached LinkedIR.E_boundary md ge c l ->
+  open_replay LinkedIR.E_boundary md ge c l -> frame_ready l -> SelectLocalState.live w md c l u ->
+  (forall K ro, local_roots w md c initial u K ro -> local_roots w md c l u K ro) ->
+  ImageExtended.view_laws files V i ->
+  active_frame w md os a c s l u -> call_at l site -> In (IFunc f) md ->
+  SelectSuspended.call_suffix (resume_frame_at site (lc_frame l) (lf_store (lc_frame l))) ->
+  Abi.lower_function (Abi.module_symbols md) f = Some pl -> allocated_context (Abi.module_symbols md) f pl = Some rc ->
+  rc_framed rc = true -> depth rc mod 16 = 0 -> home_of (lo_place lo f) rc d -> site_result site = binding_of rc d ->
+  external_site ge (config_of lo l) site -> table n = Some b -> SelectRuntime.outside_name md n ->
+  fn_name (callee b) = n -> fn_ret (callee b) = Abi.result_ret (site_result site) ->
+  map fst (fn_params (callee b)) = map arg_class args -> Abi.call_signature (site_result site) args = Some sig ->
+  symbol = entry_symbol (SigNumber sig) (name_text n) -> symbol_name b = impl_symbol sig (name_text n) ->
+  mixed rc s u (view (lo_place lo f) (lf_store (lc_frame l))) (fun lw cap => forall K ro,
+    active_demands w md c l u K ro -> SelectRuntime.home_lower w K (lc_mem l) ro u lw cap) args xs zs ->
+  (forall K ro, active_demands w md c initial u K ro -> active_demands w md c l u K ro) ->
+  lc_mem initial = lc_mem l -> stack u <= stack base ->
+  (forall K ro, caller_demands w md c initial u K ro -> caller_demands w md c l u K ro) ->
+  0 <= pop <= stack_slack - 16 -> ImageRedirectPacket.prepared s u args zs k v ->
+  (S p < List.length (output_lines os))%nat -> nth_error (output_lines os) p = Some (ins0 "call" [sym symbol]) ->
+  label_pc (output_lines os) symbol <> None -> cut p = false ->
+  straight md os (S p) moves -> ordinary_cut os md last ->
+  (forall m st, exists y, SelectDriver.site os md y (resume_at l site m st) last) ->
+  run_by mode (OutsideStep:=E) FileCall.owned result ge lo cut rel c (cut p) l p v.
+Proof.
+  intros f args n k child inner pop moves last Listing Transfer Honest Inv Actual Before Susp Reserve Reach Replay Control Alive Roots Laws State At Member
+    Suffix Plan Ctx Framed Depth Home Res Site Row Outside Name Ret Params Sig Entry Impl Given Keep Mem Range Phase
+    Room Packet Bound Line Label Open Tail Done Next.
+  refine (cross_by l site b xs zs s u pl rc d symbol p v start initial Listing _ Honest Inv Actual Before Susp Reserve Reach Replay Control Alive Roots Laws State At Member
+    Suffix Plan Ctx Framed Depth Home Res Site Ret Params Given Keep Mem Range Phase Room Packet Bound Line Label Open Tail Done Next).
+  intros F thread D Zero Cont Wire Floor _ Context Enter Origin Reg.
+  assert (Ask : FunctionImage.direct_ask w (files i) c site b xs (lc_mem l) p v F thread D symbol).
+  { rewrite Listing. split; [exact Row|]. split; [exact Outside|]. split; [exact Name|]. split; [exact Ret|].
+    split; [exact Params|]. split; [exists sig; auto|]. split; [exact Line|]. split; [exact Bound|].
+    split; [exact Zero|]. split; [exact Cont|]. split; [exact Wire|]. split; [exact Floor|].
+    split; [exact Context|]. split; [exact Enter|]. split; [exact Origin|exact Reg]. }
+  destruct (Transfer F thread D Ask) as (_ & _ & Leave & Offer).
+  exists (accepts l site xs b F D inner k). split; [exact Leave|]. split; [exact Offer|].
+  intros t (_ & o & m & Delivery & Receipt). exists o,m. split; [|exact Receipt].
+  destruct Delivery as (fr & fuel & ir & K & ro & arrays & _ & _ & _ & _ & _ & _ & _ & _ & _ & Rest).
+  now exists K,ro,arrays.
 Qed.
 End Call.

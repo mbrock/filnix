@@ -60,7 +60,9 @@ Definition route l call sig addr dest :=
   (site_name call = free_name /\ dest = General (SelectResult.Plain None) /\ (exists src, site_args call = [Arg P src]) /\
     local_objects (lf_fn (lc_frame l)) = [] /\ ge_free ge = free_res /\ SelectFree.free_library w a ge).
 
-Lemma thunk_segment_by mode l call sig addr start exit resume pl rc dest parent before ls entry xs zs K ro arrays initial pc :
+(** A registered free operation has its own rule for preserving local
+    objects. Only other library calls need the caller's saved rows. *)
+Lemma thunk_segment_when mode l call sig addr start exit resume pl rc dest parent before ls entry xs zs K ro arrays initial pc :
   let n := site_name call in let args := site_args call in let f := lf_fn (lc_frame l) in
   let pop := import_pop args in let lines := setup n sig args in let fast := (start + List.length lines)%nat in
   let moves := (release pop ++ rfast_result rc Registers (channels_of dest))%list in let last := (resume + List.length moves)%nat in
@@ -72,7 +74,7 @@ Lemma thunk_segment_by mode l call sig addr start exit resume pl rc dest parent 
   stays_on mode lines -> (forall u, SelectRuntime.word_at u (get_reg S64 RSI u) = addr -> stays mode fast_line u) ->
   inv_by w md os a ge allow_locals mode c initial pc before -> balance w allow_locals c (lc_frame l) (lc_callers l) (lc_mem l) ->
   open_reached LinkedIR.E_boundary md ge c l -> open_replay LinkedIR.E_boundary md ge c l -> frame_ready l ->
-  SelectLocalState.live w md c l before -> local_roots w md c l before K ro -> LibraryReceipt.rows true md ge l call xs ->
+  SelectLocalState.live w md c l before -> local_roots w md c l before K ro -> (is_free_name n = false -> LibraryReceipt.rows true md ge l call xs) ->
   call_at l call -> Abi.call_signature (site_result call) args = Some sig ->
   label_pc (output_lines os) (getter_symbol (name_text n)) = None ->
   straight md os start lines -> straight md os fast [fast_line;ins0 "jmp" [sym (out n sig)]] ->
@@ -243,7 +245,7 @@ Proof.
         eapply home_change; [eassumption|reflexivity|auto|auto|exact Meta]. }
       exact (SelectCrossCaller.sources_from_live w F (SelectImport.invoke b xs (lc_mem l) u k) _ _ _ _ _ _ Small Params Passed). }
     destruct (LibraryRegistered.outside_call_run (allow_locals:=allow_locals) (result:=result) L w md os a ge table c l call b fast u entry parent before pl rc ls K ro arrays dest xs zs (out n sig) exit resume
-      Program Ready Reach Replay Control LocalState Effects Site Imports Miss Paid Origin Link Here Jump Label Addr (proj1 Floor) Plan Ctx Framed NZ Home Res State Back
+      Program Ready Reach Replay Control LocalState (Effects Free) Site Imports Miss Paid Origin Link Here Jump Label Addr (proj1 Floor) Plan Ctx Framed NZ Home Res State Back
       Suspended SP Saves Size Room Packed Passed Al Back' Lim TLS Heap' Free' Chain' Top Frames All' Arrays Rows Links Registered
       (SelectRuntime.linked_origins _ _ Honest) Scan) as (_ & _ & Transfer).
     exact (LibraryCut.import_return_by L w md os a ge c mode parent rc dest pop resume l call _ exit fast u initial pc before LocalFast Inv Reserve Tail Cut Next End Label Pair Transfer Actual). }
@@ -251,5 +253,47 @@ Proof.
   refine (placed_local (OutsideStep:=OutsideStep) mode c ge lo cut (routed mode) _ fast l _ lines start l entry
     LocalSetup (rt_refl _ _ _) Setup eq_refl ltac:(intros; apply Clear; unfold fast in *; lia) Run).
   intros dst here u j _ (-> & -> & Done) To. change (j = fast) in To. now subst j.
+Qed.
+
+(** Callers that already supply every row can use the same rule
+    without inspecting the name of the library function. *)
+Lemma thunk_segment_by mode l call sig addr start exit resume pl rc dest parent before ls entry xs zs K ro arrays initial pc :
+  let n := site_name call in let args := site_args call in let f := lf_fn (lc_frame l) in
+  let pop := import_pop args in let lines := setup n sig args in let fast := (start + List.length lines)%nat in
+  let moves := (release pop ++ rfast_result rc Registers (channels_of dest))%list in let last := (resume + List.length moves)%nat in
+  let links := frame_link rc parent :: ls in
+  SelectRuntime.honest w rt ->
+  SelectRuntime.fast_object w n = Some (sig,addr) -> route l call sig addr dest ->
+  ExitHistory.trace w OutsideStep (call_memory c) (lc_mem l) ->
+  open_reached OutsideStep md ge c l ->
+  stays_on mode lines -> (forall u, SelectRuntime.word_at u (get_reg S64 RSI u) = addr -> stays mode fast_line u) ->
+  inv_by w md os a ge allow_locals mode c initial pc before -> balance w allow_locals c (lc_frame l) (lc_callers l) (lc_mem l) ->
+  open_reached LinkedIR.E_boundary md ge c l -> open_replay LinkedIR.E_boundary md ge c l -> frame_ready l ->
+  SelectLocalState.live w md c l before -> local_roots w md c l before K ro -> LibraryReceipt.rows true md ge l call xs ->
+  call_at l call -> Abi.call_signature (site_result call) args = Some sig ->
+  label_pc (output_lines os) (getter_symbol (name_text n)) = None ->
+  straight md os start lines -> straight md os fast [fast_line;ins0 "jmp" [sym (out n sig)]] ->
+  label_pc (output_lines os) (out n sig) = Some exit -> straight md os exit SelectThunkExit.epilogue ->
+  straight md os resume moves -> ordinary_cut os md last -> (forall m st, exists y, site os md y (resume_at l call m st) last) ->
+  line_at a (caller_pc entry) = Some resume ->
+  Abi.lower_function (Abi.module_symbols md) f = Some pl -> allocated_context (Abi.module_symbols md) f pl = Some rc ->
+  rc_framed rc = true -> frame_link rc parent <> 0 -> home_of (lo_place lo f) rc dest -> site_result call = binding_of rc dest ->
+  active_frame w md os a c parent l before -> suspended md base (lc_callers l) parent before ls rc entry entry ->
+  stack entry + 8 + pop = get_reg S64 RBP entry - depth rc -> limit base <= stack entry + 8 + pop <= stack base ->
+  stack entry mod 16 = 8 -> import_room args = true -> backed c entry ->
+  mixed rc parent before (view (lo_place lo f) (lf_store (lc_frame l))) (SelectRuntime.home_lower w K (lc_mem l) ro before) args xs zs ->
+  lf_fn (lc_frame initial) = f -> demands w md K (lc_mem l) ro before (lc_frame initial) (get_reg S64 RBP before) [] ->
+  (forall J, demands w md J (lc_mem l) ro before (lc_frame initial) (get_reg S64 RBP before) [] ->
+    mixed rc parent before (view (lo_place lo f) (lf_store (lc_frame l))) (SelectRuntime.home_lower w J (lc_mem l) ro before) args xs zs) ->
+  packet (Abi.fast_args args) zs entry (stack entry+8) ->
+  retained_on w md c l before K ro arrays -> retained_on w md c l entry K ro arrays ->
+  SelectMap.mapped_slots w base K (lc_mem l) entry -> SelectRuntime.lock_state w (bytes entry) (tls base) = SelectRuntime.released ->
+  chain md base (waiting_calls l call) entry entry links ->
+  Forall2 (SelectSuspended.caller md rt entry) (waiting_calls l call) links -> callers_linked w base entry entry ->
+  SelectLibraryLocals.prior_frames w md c l parent before ls K ro -> Forall2 (waiting w md K (lc_mem l) ro entry) (waiting_calls l call) links -> via mode (cut start) l start entry.
+Proof.
+  intros n args f pop lines fast moves last links Honest Object Route Paid Actual LocalSetup LocalFast Inv Reserve Reach Replay Control LocalState Homes Effects.
+  exact (thunk_segment_when mode l call sig addr start exit resume pl rc dest parent before ls entry xs zs K ro arrays initial pc
+    Honest Object Route Paid Actual LocalSetup LocalFast Inv Reserve Reach Replay Control LocalState Homes (fun _ => Effects)).
 Qed.
 End Import.
