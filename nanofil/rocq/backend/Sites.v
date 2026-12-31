@@ -64,12 +64,22 @@ Definition destination j f n d args tag :=
       | Some l => match label_pc (code (files j)) l with Some q => remote j q | None => false end
       | None => false end
   end.
+(** A caller can receive a pointer to a function in its own file
+    without ever copying its address. Check the registered entry even
+    when the call does not cross a file boundary. A compiled function
+    always has a public object because [Abi.lower_function] requires
+    [Abi.public_object] to succeed before it returns a plan. *)
+Definition same_file f := match Abi.public_object f with
+  | Some (FastAndGeneric _ _ _ _) => implementation i f
+  | Some (GenericOnly _ _ _) => match fast_object (at_file V i) (fn_name f) with
+    | None => true | Some _ => false end
+  | None => false end.
 Definition row d args tag n := match owner n with
   | None => true
   | Some j => match find_fn (env (files j)) n with
     | Some (Semantics.Defined f) => name_eqb (fn_name f) n && negb (is_free_name n) &&
       SelectDynamicForm.local_path (program (files j)) tag args (Abi.result_ret d) (IFunc f) &&
-      (if Fin.eq_dec i j then true else Joint.edge raw V providers marks i j && destination j f n d args tag)
+      (if Fin.eq_dec i j then same_file f else Joint.edge raw V providers marks i j && destination j f n d args tag)
     | _ => false end end.
 Definition returns os x off := match nth_error (emitted x) off with
   | None => false

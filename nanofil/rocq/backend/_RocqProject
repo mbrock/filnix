@@ -2564,6 +2564,7 @@ Rows.v
 Sites.v
 SiteMarks.v
 Indirect.v
+SelfFast.v
 LocalRule.v
 LocalTable.v
 LocalBad.v

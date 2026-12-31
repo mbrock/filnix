@@ -467,6 +467,7 @@ AMD64 = Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Asm Amd64Xmm Amd64Tota
   LiveFiles LiveLinks LiveEntry LiveSlot LiveEffects LiveFrames LiveRuntime LiveDeliver LiveControl LiveReplay \
   Inventory LocalExclude \
   OutsideRow OutsideReplay OutsideReply Room Rows Sites SiteMarks Indirect \
+  SelfFast \
   LocalRule LocalTable LocalBad LocalRefusal \
   TwoBase TwoRows TwoDeliver TwoSuccess FreeBridge FreeRaw LivePointer \
   FixedActivation FixedAgreement FixedSender FixedPublic FixedLimits FixedScan FixedPosition FixedAnchor \
