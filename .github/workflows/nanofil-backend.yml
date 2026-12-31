@@ -59,7 +59,7 @@ permissions:
   actions: read
 
 concurrency:
-  group: nanofil-backend-${{ github.ref }}-${{ github.event_name == 'push' && 'quick' || 'full' }}
+  group: nanofil-backend-${{ github.ref }}-${{ github.event_name == 'push' && 'assembly' || 'full' }}
   # A push every few minutes cancelled every run before it finished, so
   # main had no completed backend result. A newer push now waits for the
   # running check and replaces only the one still queued.
@@ -113,12 +113,16 @@ jobs:
           python3 nanofil/tests/watch.py --label 'Backend assembly' --warn-after 1500 --timeout 3300 -- \
             nix build -L --no-link --cores 4 .#checks.x86_64-linux.nanofil-backend.backendBuild 2>&1 |
             tee nanofil-backend.log |
-            grep --line-buffered -E '^@@nanofil-progress |^building .*nanofil-backend-build\.drv' |
+            grep --line-buffered -E '^@@nanofil-progress |^building .*nanofil-backend-build\.drv|^these .* (derivations will be built|paths will be fetched)' |
             while IFS= read -r line; do
               echo "$(date -u +%FT%TZ) $line"
               free -m
               df -h / /nix /tmp
             done | tee backend-assembly.log
+          awk '/^copying path .*-nanofil-(backend|rocq)-.* from / { fetched++ }
+               /^building .*-nanofil-(backend|rocq)-.*\.drv/ { built++ }
+               END { printf "Nanofil assembly: %d fetched, %d built locally\n", fetched, built }' \
+            nanofil-backend.log | tee -a backend-assembly.log "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v4
         if: github.event_name == 'push' && success()
         with:
