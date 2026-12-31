@@ -54,6 +54,31 @@ Qed.
 
 (** A compiled runtime call stays in this file. The service rule checks
     the instruction at the reached PC before it grants the loan. *)
+Lemma grant w md {rt os}
+    (a : addresses rt (output_lines os)) (mode : routing a) c l pc v name :
+  let d := PacketTransfer.physical c in
+  PacketRoot.Generic.ready w md c -> honest w rt -> compiles_to_amd64 md (output_lines os) ->
+  returns_outside a c /\ RootKind.support w md os a mode c ->
+  reaches mode c pc v -> nth_error (output_lines os) pc = Some (ins0 "call" [plt name]) ->
+  SelectExternal.runtime_name name = true -> name <> "filc_prepare_to_return_with_data" ->
+  ~ reporter name -> SelectRuntime.site (call_machine c) name v ->
+  represents_memory w v (lc_mem l) -> coherent v (lock_state w (bytes v) (tls (call_machine c))) ->
+  helper_input w (call_machine c) name v ->
+  checked_input w name v /\ borrows w d name v.
+Proof.
+  intros d Ready H Comp [Out Sites] Reach Here Runtime Other Ordinary Site Hist Lock Guard.
+  pose proof (SelectExternal.compiled_external _ _ _ Comp Runtime) as External.
+  pose proof (runtime_here mode pc name v Here External Runtime) as Local.
+  pose proof (service_here mode w c pc v _ Reach Here Local
+    (ex_intro _ name (conj Here (conj Ordinary (or_introl Runtime))))) as Service.
+  unfold RootKind.support,ImageOrigin.lender in Sites.
+  rewrite (proj1 (proj2 (PacketRoot.Generic.initial_call _ _ _ Ready))) in Sites.
+  destruct (Sites pc _ name v _ H Comp Out Service Here (or_introl (conj External eq_refl))
+    Hist (or_introl Site) Lock Guard) as [Valid Loan].
+  assert (Input : checked_input w name v) by (unfold checked_input; now rewrite (proj2 (String.eqb_neq _ _) Other)).
+  now split.
+Qed.
+
 Theorem line {E : OpenIR.effect} {result : FileCall.exit_contract} w md {rt os}
     (a : addresses rt (output_lines os)) (mode : routing a) ge lo cut rep c l pc v name :
   let run := run_by mode (OutsideStep:=E) BufferEntry.owned result ge lo cut rep c in
@@ -70,16 +95,10 @@ Theorem line {E : OpenIR.effect} {result : FileCall.exit_contract} w md {rt os}
     borrowed_storage w d name v t -> reaches mode c (S pc) t ->
     exists next, lreachable ge lo l next /\ run (cut (S pc)) next (S pc) t) -> run false l pc v.
 Proof.
-  intros run d Ready H Comp [Out Sites] Reach Here Runtime Other Ordinary Site Hist Lock Guard.
+  intros run d Ready H Comp Out Reach Here Runtime Other Ordinary Site Hist Lock Guard.
   pose proof (SelectExternal.compiled_external _ _ _ Comp Runtime) as External.
   pose proof (runtime_here mode pc name v Here External Runtime) as Local.
-  pose proof (service_here mode w c pc v _ Reach Here Local
-    (ex_intro _ name (conj Here (conj Ordinary (or_introl Runtime))))) as Service.
-  unfold RootKind.support,ImageOrigin.lender in Sites.
-  rewrite (proj1 (proj2 (PacketRoot.Generic.initial_call _ _ _ Ready))) in Sites.
-  destruct (Sites pc _ name v _ H Comp Out Service Here (or_introl (conj External eq_refl))
-    Hist (or_introl Site) Lock Guard) as [Valid Loan].
-  assert (Input : checked_input w name v) by (unfold checked_input; now rewrite (proj2 (String.eqb_neq _ _) Other)).
+  destruct (grant w md a mode c l pc v name Ready H Comp Out Reach Here Runtime Other Ordinary Site Hist Lock Guard) as [Input Loan].
   refine (invoke w md a mode ge lo cut rep c l pc v name Ready H Reach Here Local External Ordinary _ Input Loan).
   destruct Site as [Range _]. destruct (_ || _)%bool in Range; [lia|].
   destruct (String.eqb _ _) in Range; [lia|]. destruct (String.eqb _ _) in Range; lia.
