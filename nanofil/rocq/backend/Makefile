@@ -424,7 +424,7 @@ AMD64 = Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Asm Amd64Xmm Amd64Tota
   RootStoreFrame RootStoreRetained \
   RootDemand RootAdvance RootLet RootAdd \
   ArrivalStack ArrivalSpace ArrivalArrays ArrivalMap ArrivalSetup RootArrival RootBody \
-  RootPhiInput RootJump RootPhiMoves RootPhi RootPositionRows RootRoutes \
+  RootPhiInput RootJump RootPhiMoves RootPhi RootPositionRows RootRoutes RootPlain \
   RootSlots RootInteger RootCounts RootMath RootReal \
   RootHelper RootHeld RootPollWindow RootPollRun RootPollPrepare \
   RootPollLines RootPollHelper RootPollEdge RootPollResume RootPollMap \
