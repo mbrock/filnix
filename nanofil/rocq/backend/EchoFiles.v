@@ -40,13 +40,16 @@ Definition objects := [ImageEnvironment.Row (TAtom "inner") None [O] (ImageEnvir
 Definition impl := "echo".
 Definition labels (_:nat) := List.concat locals ++ [("filc_free_singleton",2048);("filc_current_marking_state",32);(impl,8193);("pizlonated_inner",8194);(SelectFree.implementation,8201);("pizlonated_free",8202)].
 Definition T := ImageEnvironment.Table labels objects (fun _ _ n => n) fast (fun _ => false) (fun _ => origins) 2064.
+Definition echo count u := set_reg S64 RDX count (set_reg S64 RAX 0 u).
 Section Reply.
-Variable count : Z.
-Definition echo u := set_reg S64 RDX count (set_reg S64 RAX 0 u).
-Definition answer (n:string) u := if String.eqb n impl then Some (echo u) else if String.eqb n poll_helper then Some u else
+Variable count : option Z.
+Definition enough := match count with Some n => 8 <= n < 2^64 | None => True end.
+Definition answer (n:string) u := if String.eqb n impl then option_map (fun z => echo z u) count else if String.eqb n poll_helper then Some u else
   if String.eqb n "pizlonated_inner" then ImageEnvironment.fake (ImageEnvironment.Row (TAtom "inner") None [O] (ImageEnvironment.Function 4096)) u else
   if String.eqb n "pizlonated_free" then ImageEnvironment.fake (ImageEnvironment.Row free_name None [O] (ImageEnvironment.Function 5120)) u else SelectFreeExample.fallback n u.
-Definition runtime := ImageEnvironment.Helpers answer (fun n _ => if String.eqb n SelectFree.implementation then Some Exhausted else None).
+Definition runtime := ImageEnvironment.Helpers answer (fun n _ =>
+  if String.eqb n SelectFree.implementation then Some Exhausted else
+  if String.eqb n impl then match count with None => Some LibraryAbort | _ => None end else None).
 Definition fixed_words := Eval vm_compute in [(128,131072);(2048,2064);(2056,7*2^48);(17872,1);(18080,1)] ++
   JointFiles.object_words 4096 0 8193 0 ++ JointFiles.object_words 5120 8201 8203 1065 ++
   JointFiles.object_words leafbase 32832 33184 1 ++ flat_map (fun row => [(snd (fst row),snd row)]) origins.

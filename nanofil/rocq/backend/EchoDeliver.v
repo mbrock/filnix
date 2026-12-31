@@ -10,7 +10,7 @@ From Backend Require Import Asm Layout Regs Amd64Word Amd64Memory Amd64Machine A
 From Backend Require SelectNine LibraryMixed SelectMapStack DirectGrants LibraryChoice LockHeap LockHelpers.
 From Backend Require Import SelectGenericSend SelectIndirectLink SelectLibrary OpenIR.
 From Backend Require BufferedOrigin LibraryGeneric.
-From Backend Require EchoScalar EchoRuntime Joint LinkedIR.
+From Backend Require EchoScalar EchoRuntime Joint LinkedIR Provider.
 From Backend Require Import EchoFiles EchoLinks.
 Import ListNotations.
 Local Open Scope Z_scope.
@@ -154,6 +154,15 @@ Proof.
   - exact Hide.
 Qed.
 End Return.
+End Reply.
+
+(** The rejecting provider refuses this entry after it has checked the
+    packet size. It cannot attribute the refusal to missing arguments. *)
+Definition rejection key u reason := key = impl /\ get_reg S64 RDX u = 8 /\
+  reason = Provider.CapabilityCheck.
+Section Answer.
+Variable count : option Z.
+Hypothesis Enough : enough count.
 Theorem returning caller i origin how : DirectGrants.frame first (call_machine origin) ->
   Joint.buffered_generic (raw count) V providers library i caller origin how (TAtom "inner").
 Proof.
@@ -171,10 +180,18 @@ Proof.
       repeat destruct Call as [E|Call]; try contradiction; try discriminate; injection E as A C; rewrite <- A,<- C; split; reflexivity. }
   destruct Shape as [Result Args]. rewrite Args in Enter.
   pose proof Enter as (_ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & Canon & _).
-  destruct (deliver caller (LibraryGeneric.binding_for (env (files count i)) (TAtom "inner") (LibraryMixed.Spec 0 8194 8193 (RClass Syntax.W) [Syntax.W]) impl) xs m _ u F thread D site (Const 0) Result eq_refl ltac:(now rewrite Base) Cont
+  destruct count as [size|].
+  2: { destruct Enter as (_ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & Bytes & _).
+       change (get_reg S64 RDX u = 8) in Bytes.
+       assert (Cause : Provider.stopped rejection impl u 8 LibraryAbort).
+       { unfold Provider.stopped. rewrite Bytes. repeat split; assumption. }
+       unfold library_answer. cbn zeta. destruct (EchoRuntime.indices i) as [->| ->];
+         change (call_helper _ _ u) with (@None machine).
+       all: exists LibraryAbort; split; [reflexivity|exact (Provider.excused _ _ _ _ _ Cause)]. }
+  destruct (deliver size Enough caller (LibraryGeneric.binding_for (env (files (Some size) i)) (TAtom "inner") (LibraryMixed.Spec 0 8194 8193 (RClass Syntax.W) [Syntax.W]) impl) xs m _ u F thread D site (Const 0) Result eq_refl ltac:(now rewrite Base) Cont
     (Z.lt_le_trans _ _ _ Smaller (proj2 (proj2 (proj2 (base_frame _ Frame))))) Valid Enter Reg) as (z & Range & Delivered).
-  unfold library_answer. cbn zeta. destruct (EchoRuntime.indices i) as [->| ->]; change (call_helper _ _ u) with (Some (echo u)).
+  unfold library_answer. cbn zeta. destruct (EchoRuntime.indices i) as [->| ->]; change (call_helper _ _ u) with (Some (echo size u)).
   all: exists (Ret (WInt z)),m; split; [exact Delivered|]; apply LinkedIR.accept_library;
     exact (EchoScalar.scalar_effect _ site xs m z Canon Result Range).
 Qed.
-End Reply.
+End Answer.

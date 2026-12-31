@@ -963,17 +963,22 @@ Definition allowed_stop name v (why : stop_reason) :=
     assertions, and [preserves_outcomes] in Gimso.v excuses that stop.
     This contract never gives that reason to a helper, so the excuse
     cannot hide a stop at a call that the compiler inserts. *)
-Lemma helpers_never_assert name v : allowed_stop name v FailedAssertion -> False.
-Proof.
-  set (others := if data_getter w name then FailedAssertion = BeginOverflow \/ FailedAssertion = Exhausted else False).
-  assert (Other : others -> False) by (subst others; destruct (data_getter w name); intuition discriminate).
-  assert (Cursor : cursor_failure v FailedAssertion -> False) by (intros (? & ? & Bad & _); discriminate Bad).
-  unfold allowed_stop. fold others. clearbody others.
+Local Ltac exclude_stop name v reason :=
+  set (others := if data_getter w name then reason = BeginOverflow \/ reason = Exhausted else False);
+  assert (Other : others -> False) by (subst others; destruct (data_getter w name); intuition discriminate);
+  assert (Cursor : cursor_failure v reason -> False) by (intros (? & ? & Bad & _); discriminate Bad);
+  unfold allowed_stop; fold others; clearbody others;
   repeat match goal with
     | |- others -> False => exact Other
-    | |- match ?x with _ => _ end -> False => destruct x end.
-  all: first [exact Cursor|intro Bad; decompose [or and ex] Bad; discriminate].
-Qed.
+    | |- match ?x with _ => _ end -> False => destruct x end;
+  first [exact Cursor|let bad := fresh "Bad" in intro bad; decompose [or and ex] bad; discriminate].
+
+Lemma helpers_never_assert name v : allowed_stop name v FailedAssertion -> False.
+Proof. exclude_stop name v FailedAssertion. Qed.
+
+(** A helper that the compiler inserts cannot report a library abort. *)
+Lemma helpers_never_abort name v : allowed_stop name v LibraryAbort -> False.
+Proof. exclude_stop name v LibraryAbort. Qed.
 
 (** An atomic read takes both words from the box when the tag is odd.
     Otherwise it pairs the primary address with the direct [[lower]]. *)

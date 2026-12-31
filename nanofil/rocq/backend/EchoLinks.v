@@ -27,7 +27,7 @@ Ltac fast_cases n tag entry Row :=
   repeat match type of Row with context [if ?k then _ else _] => destruct k eqn:? end; try discriminate;
   match goal with H : name_eqb n _ = true |- _ => apply term_eqb_eq in H; subst n end; injection Row as <- <-.
 Section Reply.
-Variable count : Z.
+Variable count : option Z.
 Local Abbreviation rt := (EchoFiles.rt count).
 Lemma functions D i : forall n b, function_lower (W D) n = Some b ->
     symbol_address (rt i) (function_object_symbol (name_text n)) = Some (b-16) /\

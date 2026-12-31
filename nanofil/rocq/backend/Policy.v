@@ -92,14 +92,14 @@ Let w := active_world V i D.
 (** A static observation cannot show that the same header survives
     every call. The loader protects the words and the provider serves
     packets for the selected entry. *)
-Lemma grant c how x n sig d args r policy lib version :
+Lemma grant c how x n sig d args r policy lib version abort :
   Joint.choose_route raw units V providers locate relocate library below i x = Joint.generic ->
   ImageRedirect.request x = Some (n,sig,d,args) -> library i n = Some r ->
   registration n lib version = Some (params r,policy) ->
   result r = RClass W -> scan (program A) n r policy = true ->
   (forall obj key, function_lower w n = Some obj -> external_at (addr A) (destination r) = Some key ->
     generic_header w obj (destination r) /\
-    Provider.service w (program A) (addr A) (env A) n r key (allowed r policy)) ->
+    Provider.service w (program A) (addr A) (env A) n r key (allowed r policy) abort) ->
   Joint.grant raw units V providers locate relocate library below i D c how x.
 Proof.
   intros Route Request Row Registered Result Check Law. unfold Joint.grant. cbn zeta. rewrite Route,Request.
@@ -107,7 +107,7 @@ Proof.
   destruct (BufferedOrigin.buffered c) eqn:Buf; intros r' obj key Found Base Entry;
     rewrite Row in Found; injection Found as <-;
     destruct (Law obj key Base Entry) as [Header Serve]; split; [exact Header| |exact Header|].
-  - exact (Provider.answer _ _ _ _ _ _ _ _ Sites Serve c how).
-  - exact (Provider.fixed _ _ _ _ _ _ _ _ c Sites Serve Buf).
+  - exact (Provider.answer _ _ _ _ _ _ _ _ abort Sites Serve c how).
+  - exact (Provider.fixed _ _ _ _ _ _ _ _ abort c Sites Serve Buf).
 Qed.
 End Image.

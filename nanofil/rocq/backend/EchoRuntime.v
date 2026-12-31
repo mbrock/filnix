@@ -16,7 +16,7 @@ Local Open Scope Z_scope.
 Lemma indices i : i = root \/ i = li.
 Proof. pose proof (Ownership.full 2 i) as H. change (In i [root;li]) in H. cbn [In] in H. intuition. Qed.
 Section Reply.
-Variable count : Z.
+Variable count : option Z.
 Local Abbreviation runtime := (EchoFiles.runtime count).
 Local Abbreviation files := (EchoFiles.files count).
 Lemma honest_at i D : honest (active_world V i D) (EchoFiles.rt count i).
@@ -48,7 +48,8 @@ Lemma maps : DirectBuild.stack_contract T runtime first.
 Proof.
   intros n u t _ E. change (answer count n u = Some t) in E. unfold answer,SelectFreeExample.fallback in E.
   cbn [ImageEnvironment.fake ImageEnvironment.value] in E.
-  repeat match type of E with context [if ?k then _ else _] => destruct k end; try discriminate; injection E as <-; auto.
+  repeat match type of E with context [if ?k then _ else _] => destruct k end;
+    try destruct count; try discriminate; injection E as <-; auto.
 Qed.
 Definition scan (fs : Fin.t 2 -> file) (loc : Z -> option (Fin.t 2 * nat)) i := let A := fs i in
   forallb (fun x => match local_call (code A) x,helper_form x with

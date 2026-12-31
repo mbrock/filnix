@@ -459,7 +459,7 @@ AMD64 = Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Asm Amd64Xmm Amd64Tota
   RootFunction RootData RootReceive RootCross AdapterGetter AdapterComplete \
   LinkedSafety LinkedEquivalence LinkedStack LinkedControl \
   PairFiles PairLinks PairEntry PairDeliver PairRuntime PairControl PairReplay \
-  EchoScalar EchoFiles EchoLinks EchoEntry EchoRuntime EchoDeliver EchoControl EchoReplay ReplyControl \
+  EchoScalar Provider EchoFiles EchoLinks EchoEntry EchoRuntime EchoDeliver EchoControl EchoReplay ReplyControl \
   ValueFiles ValueLinks ValueEntry ValueRuntime ValueDeliver ValueControl ValueReplay \
   LiveFiles LiveLinks LiveEntry LiveSlot LiveEffects LiveFrames LiveRuntime LiveDeliver LiveControl LiveReplay \
   Inventory LocalExclude \
@@ -470,7 +470,7 @@ AMD64 = Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Asm Amd64Xmm Amd64Tota
   BufferedReal BufferedSpan BufferedSplitLet BufferedSplitConvert BufferedRows \
   BufferedBase BufferedSegment BufferedSpace BufferedReadWindow BufferedScan BufferedLoan \
   BufferedPins BufferedHelper BufferedHeld BufferedPollPrepare BufferedFramed BufferedUpdate \
-  Provider Policy \
+  Policy \
   BufferedPhiInput BufferedJump BufferedPhiMoves BufferedPhi BufferedUnreachable \
   BufferedNullLoad BufferedTouch BufferedLoad BufferedAtomicCall BufferedAtomicRoots BufferedPointerLoad \
   BufferedPollMoves BufferedPollRoots BufferedPollHelper BufferedPollEdge BufferedPollResume BufferedPollMap \

@@ -443,8 +443,8 @@ Definition ir_outcome environment call why state :=
     It also lacks exits from callbacks and assertions about the runtime's
     private state. Apart from division faults, stack overflow, runtime
     memory exhaustion, requests above the heap's maximum alignment,
-    callback exits and failed runtime assertions, every machine stop must
-    match an outcome of the IR call.
+    callback exits, failed runtime assertions and library aborts, every
+    machine stop must match an outcome of the IR call.
 
     A call into another file or a library, a redirected call and a
     callback may each report a failed assertion, and we excuse the stop.
@@ -457,9 +457,19 @@ Definition ir_outcome environment call why state :=
     setjmp when the thread's native frame or its number of allocation
     roots has changed.
 
-    The base contract gives this reason to no helper that compiled code
-    calls for its own purposes, as [helpers_never_assert] shows. A failed
-    check of a pointer or a jump token still needs a matching trap. *)
+    A library can reject a call without producing an IR outcome. Under
+    the five contracts of the linked image, only a call that a library
+    serves can report [LibraryAbort]. [DeliveryDesign.answer] covers
+    thunks and redirects, and [SelectLibrary.library_answer] covers
+    generic calls. A single file cannot tell who will answer a call
+    that leaves the file. It allows a library abort wherever it allows
+    [FailedAssertion] and [CallbackExit] at such a call.
+
+    The compiler's own helpers cannot report either a library abort or
+    a failed assertion, as [helpers_never_abort] and [helpers_never_assert]
+    show. The contracts for free, getters, initializers, atomic operations
+    and promotion also exclude library aborts. A failed pointer check at
+    a compiler helper still needs a matching trap. *)
 Definition preserves_outcomes program assembly :=
   forall runtime (addrs : line_addresses runtime assembly) environment call why state,
     honest runtime -> environment_of program runtime environment -> linked runtime assembly addrs program environment ->

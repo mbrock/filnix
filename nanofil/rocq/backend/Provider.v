@@ -27,6 +27,22 @@ Proof.
   do 3 eexists. split; [reflexivity|]. exact (conj Flags (conj Mode (conj B C))).
 Qed.
 
+(** The library explains a refusal at the entry that received the
+    packet. The machine reports only that the library aborted. *)
+Inductive refusal := ArgumentBytes (actual required : Z) | CapabilityCheck.
+Definition stopped (abort : string -> machine -> refusal -> Prop) key u need why :=
+  match why with
+  | LibraryAbort =>
+      let have := get_reg S64 RDX u in
+      if have <? need then abort key u (ArgumentBytes have need)
+      else abort key u CapabilityCheck
+  | _ => SelectFile.runtime_exception (RuntimeStop key why) u
+  end.
+
+Lemma excused abort key u need why : stopped abort key u need why ->
+  SelectFile.runtime_exception (RuntimeStop key why) u.
+Proof. destruct why; simpl; auto. Qed.
+
 Section Service.
 Context (w : world) (md : Syntax.module) {rt code} (a : addresses rt code) (ge : genv).
 Variable n : name.
@@ -36,6 +52,11 @@ Let table := only ge n r key.
 Variable allowed : list arg -> Prop.
 Definition sites := forall f block d args, In (IFunc f) md -> In block (fn_blocks f) ->
   In (Call d (Global n) args) (b_insts block) -> Abi.result_ret d = RClass W /\ allowed args.
+
+(** Whoever supplies the library contract chooses [abort]. The decoder
+    documents the provider's refusals without restricting which calls
+    the provider may refuse. *)
+Variable abort : string -> machine -> refusal -> Prop.
 
 (** A successful call must deliver the same word and memory to the
     machine and to the IR. When the provider changes memory, it must
@@ -47,7 +68,8 @@ Definition service := forall c how site b xs m p u F thread D,
   match call_helper rt key u with
   | Some v => exists z t, 0 <= z < 2^32 /\ library_delivery F (rebind w D) child k v site (Ret (WInt z)) t /\
       (t = m \/ E_safe ge site xs m (Ret (WInt z)) t)
-  | None => exists why, helper_stop rt key u = Some why /\ SelectFile.runtime_exception (RuntimeStop key why) u
+  | None => exists why, helper_stop rt key u = Some why /\
+      stopped abort key u (8 * Z.of_nat (List.length (params r))) why
   end.
 
 Lemma answer : sites -> service -> forall c how site b xs m p u F thread D,
@@ -61,7 +83,9 @@ Proof.
   destruct (Sites _ _ _ _ Fn Block Call) as [Result Allowed].
   specialize (Serve _ _ _ _ _ _ _ _ _ _ _ Ask Name (eq_sym Row) Allowed).
   unfold library_answer. cbn zeta in Serve |- *. rewrite <- Row. cbn [binding_for symbol_name].
-  destruct (call_helper rt key u); [|exact Serve].
+  destruct (call_helper rt key u).
+  2: { destruct Serve as (why & Stop & Cause). exists why. split; [exact Stop|].
+       exact (excused _ _ _ _ _ Cause). }
   destruct Serve as (z & t & Range & Deliver & Effect). exists (Ret (WInt z)),t.
   split; [now rewrite <- Row in Deliver|]. apply LinkedIR.accept_library.
   destruct Effect as [->|E]; [|exact E].

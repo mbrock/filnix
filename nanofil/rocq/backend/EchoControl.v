@@ -14,8 +14,8 @@ Local Open Scope Z_scope.
 Definition image := LinkedSafety.Build_linked_image T 0 source lines points 2 ResolutionControl.same patch [].
 Definition choices := LinkedSafety.Build_routing_choices image choose providers library provide below.
 Section Reply.
-Variable count : Z.
-Hypothesis Enough : 8 <= count < 2^64.
+Variable count : option Z.
+Hypothesis Enough : enough count.
 Local Abbreviation runtime := (EchoFiles.runtime count).
 Local Abbreviation files := (EchoFiles.files count).
 Example passes : LinkedSafety.check_image image choices runtime V first = true.
@@ -123,5 +123,7 @@ Proof.
   eexists. eexists. exists (Const 0). split; [now left|]. split; [now left|].
   split; [right; right; now left|reflexivity].
 Qed.
-Definition safe := LinkedSafety.linked_memory_safe image choices runtime V root first passes loaded laws linked supplied external.
+Definition checked := LinkedSafety.linked_memory_safe image choices runtime V root first passes loaded laws linked supplied external.
 End Reply.
+Definition safe count (Enough : 8 <= count < 2^64) := checked (Some count) Enough.
+Definition abort_safe := checked None I.

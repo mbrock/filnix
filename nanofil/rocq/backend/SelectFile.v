@@ -14,7 +14,8 @@ Local Open Scope Z_scope.
 
 (** A native program can run out of stack or exit through a callback.
     An imported runtime call can also fail an assertion about the
-    runtime's own state. The IR models none of these events. It leaves
+    runtime's own state, and a library can abort a call. The IR models
+    none of these events. It leaves
     allocation requests to the runner, which reports [OutOfMemory] if the
     allocator refuses.
 
@@ -23,7 +24,7 @@ Local Open Scope Z_scope.
     to 4096 bytes, so a correctly compiled allocation fits. *)
 Definition runtime_exception why v :=
   match why with
-  | RuntimeStop _ (Exhausted | BeginOverflow | CallbackExit | FailedAssertion) => True
+  | RuntimeStop _ (Exhausted | BeginOverflow | CallbackExit | FailedAssertion | LibraryAbort) => True
   | RuntimeStop _ AlignmentPanic => 262144 < get_reg S64 RDX v
   | _ => False
   end.

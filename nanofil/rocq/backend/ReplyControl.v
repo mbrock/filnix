@@ -13,8 +13,8 @@ Definition reply count u :=
   let data := write_at S64 (bytes u) (tls u + thread_cc_inline_buffer) 37 in
   echo count (set_bytes data u).
 Definition helpers count := ImageEnvironment.Helpers
-  (fun n u => if String.eqb n impl then Some (reply count u) else answer count n u)
-  (ImageEnvironment.stop (runtime count)).
+  (fun n u => if String.eqb n impl then Some (reply count u) else answer (Some count) n u)
+  (ImageEnvironment.stop (runtime (Some count))).
 Definition compiled count := ImageBuild.files T 0 source lines points 2 accepted choose (helpers count) (fun _ _ => None).
 Definition linked count := NextChoice.image (compiled count) (DirectManifest.owner providers) V.
 Definition generic count x := match Joint.choose_route (compiled count) units V providers locate relocate library below root x with

@@ -29,10 +29,12 @@ Local Open Scope Z_scope.
 
     The runtime also checks its own private state with assertions that
     say nothing about the program's pointers. We use [FailedAssertion]
-    when one of these assertions stops the process. *)
+    when one of these assertions stops the process. A library may
+    reject a call before returning a result. Its contract explains
+    which checks can produce [LibraryAbort]. *)
 Inductive stop_reason := Exhausted | SizePanic | AlignmentPanic | BeginOverflow
 | FailedCheck (lower : Z) (diagnostic : option Memory.reason) | CallbackExit
-| FailedFreeGlobal (lower : Z) | FailedAssertion.
+| FailedFreeGlobal (lower : Z) | FailedAssertion | LibraryAbort.
 
 (** The file runner consults [helper_stop] only when [call_helper]
     has no successor. A missing contract supplies neither result. *)

@@ -2509,6 +2509,7 @@ PairRuntime.v
 PairControl.v
 PairReplay.v
 EchoScalar.v
+Provider.v
 EchoFiles.v
 EchoLinks.v
 EchoEntry.v
@@ -2583,7 +2584,6 @@ BufferedPollPrepare.v
 BufferedFramed.v
 BufferedUpdate.v
 Catalog.v
-Provider.v
 Policy.v
 BufferedPhiInput.v
 BufferedJump.v
