@@ -2362,6 +2362,13 @@ RootPollMoves.v
 RootPollCompose.v
 RootPolling.v
 RootSnapshotRow.v
+RootFramed.v
+RootGrant.v
+RootGrantRows.v
+RootAllocSetup.v
+RootAllocMoves.v
+RootAllocation.v
+AdapterAlloc.v
 AdapterSplit.v
 AdapterLocal.v
 RootResume.v
