@@ -107,10 +107,9 @@ Qed.
 Lemma propagated i j n sig x d args : owner n = Some j -> ImageRedirect.request x = Some (n,sig,d,args) ->
   PacketChoice.route raw locate units relocate V providers library i x = true ->
   (forall tag dst, fast n = Some (tag,dst) -> DirectManifest.export raw units i j tag n = true) ->
-  Joint.edges raw units V providers mark i n sig j = true -> mark i = true -> mark j = true.
+  Joint.edges raw units V providers mark i n sig j = true -> Joint.edge raw V providers mark i j = true.
 Proof.
-  intros Owner Req Route Ex Edges Mark.
-  assert (Edge : Joint.edge raw V providers mark i j = true).
+  intros Owner Req Route Ex Edges.
   { unfold Joint.edges in Edges. fold fast in Edges. destruct (fast n) as [[tag dst]|] eqn:Fast; [|exact Edges].
     specialize (Ex tag dst eq_refl). unfold PacketChoice.route,LibraryChoice.check,DirectCheck.route in Route.
     rewrite Req in Route. fold owner fast in Route. rewrite Owner,Fast in Route.
@@ -123,19 +122,18 @@ Proof.
     exfalso. apply Bool.diff_true_false. rewrite <- Bad. symmetry. rewrite !andb_true_iff. split; [split; [now split|]|].
     - apply existsb_exists. eexists. split; [exact G|]. apply String.eqb_refl.
     - apply existsb_exists. eexists. split; [exact S|]. apply andb_true_iff. split; [apply String.eqb_refl|exact Label]. }
-  unfold Joint.edge in Edge. rewrite Mark,orb_true_r in Edge. exact Edge.
 Qed.
 
 Lemma module_eq i : ge_module (env (files i)) = program (files i).
 Proof. exact (proj1 (environment_base _ _ _ (proj2 (proj2 (proj2 (Built i)))))). Qed.
 
 (** An [[external-call|external call]] with a compiled provider cannot
-    take the library route. The checker marks the provider it chose,
+    take the library route. The checker tests the provider it chose,
     which need not be the file index that witnesses the source edge. *)
-Lemma checked_edge i j : ImageExtended.body_edge files L i j -> mark i = true ->
-  exists k, env (files j) = env (files k) /\ mark k = true.
+Lemma checked_edge i j : ImageExtended.body_edge files L i j ->
+  exists k, env (files j) = env (files k) /\ Joint.edge raw V providers mark i k = true.
 Proof.
-  intros (f & b & n & g & F & B & (d & args & Call) & Link) Mark.
+  intros (f & b & n & g & F & B & (d & args & Call) & Link).
   unfold L,NextChoice.links in Link. destruct (find_fn _ _) eqn:Miss; [discriminate|].
   destruct (owner n) as [k|] eqn:Owner; [|discriminate].
   cbv zeta in Link. destruct (find_fn (env (files k)) n) as [[h|]|]; try discriminate.
@@ -161,7 +159,7 @@ Proof.
       change (ImageRedirect.request x = Some (n,sig,dest,zs)) in Req. rewrite Req,Owner in S.
       destruct (PacketChoice.route _ _ _ _ _ _ _ _ _) eqn:R.
       * destruct (Joint.edges _ _ _ _ _ _ _ _ _) eqn:Edges; [|discriminate].
-        exact (propagated _ _ _ _ _ _ _ Owner Req R Ex Edges Mark).
+        exact (propagated _ _ _ _ _ _ _ Owner Req R Ex Edges).
       * unfold Redirect.extra,Redirect.additional in S. rewrite Req in S. fold owner in S. rewrite Owner in S. discriminate.
     + pose proof (local_refused _ _ _ idx p f pl rc ord eb off (provide i) os _ Act Direct) as Refused.
       exfalso. apply Bool.diff_true_false. rewrite <- Refused. symmetry. apply orb_true_iff.
@@ -170,9 +168,9 @@ Qed.
 
 (** The induction excludes a mark on every copy of the current environment.
     The next step can then use whichever copy the manifest names. *)
-Lemma protected i : ImageExtended.needs files L i -> mark i = false.
+Lemma copies i : ImageExtended.needs files L i -> forall k, env (files i) = env (files k) -> mark k = false.
 Proof.
-  intro Need. enough (All : forall k, env (files i) = env (files k) -> mark k = false) by exact (All i eq_refl).
+  intro Need.
   induction Need as [i f F Has|i j Edge _ IH]; intros k Eq;
     assert (M : program (files i) = program (files k)) by (now rewrite <- !module_eq,Eq);
     destruct (mark k) eqn:Mark; try reflexivity.
@@ -183,6 +181,33 @@ Proof.
       unfold no_local_objects. destruct (local_objects f); [contradiction|reflexivity]. }
     rewrite Mark,T in H. discriminate.
   - unfold ImageExtended.body_edge in Edge. rewrite M,Eq in Edge.
-    destruct (checked_edge k j Edge Mark) as (q & E & T). rewrite (IH q E) in T. discriminate.
+    destruct (checked_edge k j Edge) as (q & E & T). unfold Joint.edge in T.
+    rewrite Mark,orb_true_r,(IH q E) in T. discriminate.
+Qed.
+
+Lemma protected i : ImageExtended.needs files L i -> mark i = false.
+Proof. intro Need. exact (copies i Need i eq_refl). Qed.
+
+(** The checker would mark the destination if any function in the
+    caller's file allocated a local object. *)
+Lemma edge_empty i j : Joint.edge raw V providers mark i j = true -> mark j = false ->
+  forall f, In (IFunc f) (program (files i)) -> local_objects f = [].
+Proof.
+  intros T Clear f F. unfold Joint.edge in T. rewrite Clear,orb_false_r in T.
+  apply negb_true_iff in T. apply orb_false_iff in T as [No _].
+  destruct (local_objects f) eqn:Obj; [reflexivity|].
+  assert (H : Joint.has raw V providers i = true).
+  { unfold Joint.has. apply existsb_exists. exists (IFunc f). split; [exact F|].
+    unfold no_local_objects. rewrite Obj. reflexivity. }
+  rewrite No in H. discriminate.
+Qed.
+
+(** A source edge may name another copy of the checked destination.
+    Both copies can reach the allocation, so neither carries a mark. *)
+Lemma predecessor i j : ImageExtended.body_edge files L i j -> ImageExtended.needs files L j ->
+  forall f, In (IFunc f) (program (files i)) -> local_objects f = [].
+Proof.
+  intros Edge Need. destruct (checked_edge i j Edge) as (k & Eq & T).
+  exact (edge_empty i k T (copies j Need k Eq)).
 Qed.
 End Image.

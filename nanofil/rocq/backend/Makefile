@@ -407,7 +407,7 @@ AMD64 = Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Asm Amd64Xmm Amd64Tota
   JointLoans JointInstance JointReplay JointExhaust ReturnControl ReturnRoutes \
   JointValues JointValueControl JointAlias \
   JointPolicy LiveReturn JointRoot JointBuildFacts JointAdapter JointStart JointCallProof JointAudit \
-  MarkCall MarkRoute JointReceipt JointPacketReceipt \
+  MarkCall MarkRoute LiveCut JointReceipt JointPacketReceipt \
   GetterState GetterMatch GetterVisit JointStaying JointMoves \
   RawPlan RawReject PacketStatic PacketReady PacketStep \
   OriginStack OriginFixed OriginTarget DirectChild JointVisits JointRemaining JointAssembly \
