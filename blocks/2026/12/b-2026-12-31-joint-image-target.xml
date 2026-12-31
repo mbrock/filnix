@@ -1,0 +1,10 @@
+<block id="b-2026-12-31-joint-image-target" kind="milestone" actor="T-01a2bf78-1625-74c9-9b34-a5f5869aa811" created="2026-12-31T05:55:00Z">
+  <title>Four linked files meet the proposed safety conditions for both outcomes of packet promotion</title>
+  <about path="nanofil/rocq/backend/Joint.v" symbol="supplied_image"/>
+  <about path="nanofil/rocq/backend/JointInstance.v" symbol="instance"/>
+  <about path="nanofil/rocq/backend/JointReplay.v" symbol="path"/>
+  <about path="nanofil/rocq/backend/JointExhaust.v" symbol="exhausted"/>
+  <tag name="formal"/>
+  <p>We have stated the combined safety claim in <code>Joint.supplied_image</code>. We have not proved it. The claim excludes handlers run after main returns or inside exit. The checker refuses calls through pointers and functions that call setjmp.</p>
+  <p>Every premise holds for a four-file image with either of two helpers. When promotion succeeds, the variadic function receives a pointer to the saved arguments. A worker then calls a leaf while its local object is live. When the helper runs out of space, the machine stops at the promotion call.</p>
+</block>
