@@ -2369,6 +2369,9 @@ RootAllocSetup.v
 RootAllocMoves.v
 RootAllocation.v
 AdapterAlloc.v
+RootDeclarationGrant.v
+RootDeclaration.v
+AdapterDeclaration.v
 AdapterSplit.v
 AdapterLocal.v
 RootResume.v

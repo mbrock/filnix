@@ -1,0 +1,50 @@
+(** The private body installs its locals in its own [[frame]]. The
+    public call pays for each declaration from its reserved space. *)
+From Backend Require RootDeclaration SelectLocalInit.
+From Stdlib Require Import List String Bool ZArith Relations.
+From Nanofil Require Import Term Syntax Semantics ExternalMachine.
+From Backend Require Import Asm Regs Amd64Machine Amd64Flow Amd64File Amd64AuditCompiler Amd64Compiled
+  Located Gimso SelectTerms SelectRuntime SelectCrossEdge FunctionImage ImageViews SelectDriver SelectRouting SelectFamilies.
+From Backend Require JointFamilies JointInvariant LinkedIR BufferedOrigin PacketRoot NextChoice DirectManifest LibraryOffer
+  ImageLocalBindings AdapterSplit JointItems RootCallRow ImageLibrary SelectRun.
+From Backend Require Import Amd64ProcedureLoop.
+Import ListNotations.
+Section Image.
+Context {count:nat}.
+Local Abbreviation id := (Fin.t count).
+Variable raw : id -> file.
+Variable locate : Z -> option (id * nat).
+Variable units : id -> nat.
+Variable relocate : id -> string -> option Z.
+Variable V : @views count.
+Variable providers : list (name * id).
+Variable library : id -> LibraryOffer.manifest.
+Variable provide : id -> name -> bool.
+Variable marks : id -> bool.
+Variable start : id.
+Variable first : function_call.
+Let owner := DirectManifest.owner providers.
+Let files := NextChoice.image raw owner V.
+Let E := LinkedIR.E_link (NextChoice.links files owner).
+Let entry := JointInvariant.entry raw locate units relocate V providers start first.
+Let gates := JointFamilies.Gates raw locate units relocate V providers library provide marks start first.
+Section Rows.
+Variable i : id.
+Variable D : footprint.
+Variable c : function_call.
+Let A := files i.
+Let w := active_world V i D.
+Let md := program A.
+Let ge := env A.
+Variable os : list (list (list line)).
+Variable a : addresses (rt A) (output_lines os).
+Variable m : routing a.
+Theorem local_declaration : gates -> PacketRoot.adapter c = true -> entry i D c BufferedOrigin.ordinary ->
+  force_pieces (module_code_allocated md) = Some os ->
+  AdapterSplit.row raw V providers i D c os a m (fun x => SelectLocalInit.fam_local x = true).
+Proof.
+  intros _ Test (_ & _ & _ & Honest & _) Built x l p u inner Site Cut Prefix Start Now Path Bank Ok.
+  exact (RootDeclaration.run E w md os a ge m Built (linked_origins _ _ Honest) x c inner l p u Test Ok Site Prefix Now Path Bank).
+Qed.
+End Rows.
+End Image.
