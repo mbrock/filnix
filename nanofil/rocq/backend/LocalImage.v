@@ -8,7 +8,7 @@ From Backend Require Import Asm Plan Abi Layout Regs Amd64Flow Amd64Step Amd64Fi
   Amd64Word Amd64Memory Amd64Procedure Amd64Compiled Amd64AuditCompiler Amd64AuditInterface Amd64ProcedureLoop
   Gimso SelectRuntime SelectRep SelectContext SelectImport SelectCrossEdge SelectCrossLinks
   FunctionImage PacketFixture.
-From Backend Require LinkedIR SelectLibrary SharedLayout ImageLines.
+From Backend Require LinkedIR SelectLibrary SharedLayout ImageLines SameFileVariadic.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope Z_scope.
@@ -59,24 +59,31 @@ Proof.
     destruct (read_fixed v 41472 Fix ltac:(lia) ltac:(lia)) as [M H]. split; [exact M|].
     intros pl pc Lower At. vm_compute in Lower. injection Lower as <-. vm_compute in At. injection At as <-. exact H.
 Qed.
+(** The sender selects the call to the leaf. The loaded function object
+    and the private entry address satisfy the assumption for that call. *)
+Example loaded_call D x : In x chosen ->
+  SameFileVariadic.selected files unit bind (ImageViews.constant shared) src x = true /\
+  SameFileVariadic.loader files (ImageViews.constant shared) src x /\
+  named_binding files where_at unit bind (ImageViews.constant shared) src D x.
+Proof.
+  intro Member.
+  assert (Pick : SameFileVariadic.selected files unit bind (ImageViews.constant shared) src x = true)
+    by (destruct Member as [<-|[]]; vm_compute; reflexivity).
+  split; [exact Pick|].
+  enough (Load : SameFileVariadic.loader files (ImageViews.constant shared) src x).
+  { split; [exact Load|now apply SameFileVariadic.binding]. }
+  destruct Member as [<-|[]].
+  intros ord eb off op idx d name sig args g Act Decode [Find _].
+  vm_compute in Act. injection Act as <- <- <- <-. vm_compute in Decode. injection Decode as <- <- <- <- <-.
+  change (Some (Semantics.Defined leaf) = Some (Semantics.Defined g)) in Find. injection Find as <-.
+  exact (binding D).
+Qed.
 Example selected D : validated together /\ List.length chosen = 1%nat /\
   forall x, In x (items together) -> fam_variadic together x = true ->
     named_binding files where_at unit bind (ImageViews.constant shared) src D x.
 Proof.
   split; [vm_compute; reflexivity|]. split; [vm_compute; reflexivity|].
-  intros x Member Pass. destruct (pick x Member Pass) as [<-|[]].
-  intros ord eb off op idx d name sig args g Act Decode [Find _].
-  vm_compute in Act. injection Act as <- <- <- <-. vm_compute in Decode. injection Decode as <- <- <- <- <-.
-  change (Some (Semantics.Defined leaf) = Some (Semantics.Defined g)) in Find. injection Find as <-.
-  split.
-  - apply (here _ 330%nat).
-    + vm_compute. reflexivity.
-    + apply Nat.ltb_lt. vm_compute. reflexivity.
-  - split.
-    + apply (here _ 48%nat).
-      * vm_compute. reflexivity.
-      * apply Nat.ltb_lt. vm_compute. reflexivity.
-    + exact (binding D).
+  intros x Member Pass. exact (proj2 (proj2 (loaded_call D x (pick x Member Pass)))).
 Qed.
 (** The sender calls the thunk, which calls the getter and then the
     adapter. The body returns to the adapter, then control passes back

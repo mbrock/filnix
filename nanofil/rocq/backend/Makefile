@@ -351,7 +351,7 @@ AMD64 = Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Asm Amd64Xmm Amd64Tota
   PacketBody PacketSurvive PacketDelivery PacketReturn PacketReplay PacketInputs PacketAccounts PacketPost PacketRestore \
   PacketReceive PacketGetter PacketMode PacketExplain PacketProgress PacketPermission \
   PacketExit PacketHost PacketWitness PacketCuts PacketSafety PacketNonleaf \
-  ImageOrigin ImageOriginBody ImageEntering ImageTwoCalls ImageReplay ImageOuterChain ImageEnteringTest LocalImage \
+  ImageOrigin ImageOriginBody ImageEntering ImageTwoCalls ImageReplay ImageOuterChain ImageEnteringTest SameFileVariadic LocalImage \
   SelectFree SelectFreeHeap SelectFreeStep SelectFreePacket SelectFreeResume SelectFreeExit SelectFreeCall SelectFreeExample \
   SelectBodyShim SelectBodyEntry SelectBodyExample SelectBodyClosed SelectBodyLink SelectVariadicObject SelectVariadicStep \
   SelectPromotion SelectVariadicDepth SelectNamedGetter SelectThunkCell SelectThunkPacket SelectVariadicSave SelectNamedSend SelectVariadicRoute \
@@ -368,7 +368,7 @@ AMD64 = Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Asm Amd64Xmm Amd64Tota
   SelectCursorShadow SelectCursorPayload SelectCursorPointer SelectCursorScalar SelectConsume SelectLongExample \
   InitialCaps InitialStep LocalEffect Marked Flavours SelectReads Certified CertifiedShared \
   ImageBuild ImagePrivate PrivateControl Ownership Placement GetterReturn Resolution ReplayControl PlacementControl ResolutionControl \
-  History Ledger ExitHistory ThroughExit Lift ReturnCut Dispatch \
+  History Ledger ExitHistory ThroughExit Lift ReturnCut Dispatch SameFileVariadicRow \
   ImageGlobals DirectInventory DirectEntry StackWindow StackObstruction LocalObstruction \
   DirectReturn DirectCall DirectProvider DirectProviderExample DirectPolicy DirectFrame DirectHistory DirectVisit DirectMachine DirectManifest \
   LibraryMixed LibraryOffer LibraryGeneric LibraryReceipt LibraryRegistered LibraryCut LibraryFree LibrarySegment LibraryTransmit \

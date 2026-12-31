@@ -1824,6 +1824,7 @@ ImageTwoCalls.v
 ImageReplay.v
 ImageOuterChain.v
 ImageEnteringTest.v
+SameFileVariadic.v
 LocalImage.v
 SelectFree.v
 SelectFreeHeap.v
@@ -1939,6 +1940,7 @@ ThroughExit.v
 Lift.v
 ReturnCut.v
 Dispatch.v
+SameFileVariadicRow.v
 DirectReturn.v
 DirectCall.v
 DirectProvider.v

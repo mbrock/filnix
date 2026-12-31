@@ -1,10 +1,12 @@
 (** An IR allocation alone does not tell us where the machine allocator
     found space. At each cut we retain the helper call that supplied
-    the address, or the frame bounds that justified a local allocation. *)
+    the address, or the frame bounds that justified a local allocation.
+    When an adapter copies variadic arguments, we record the fresh
+    address and show that the copy leaves room for the caller's locals. *)
 From Stdlib Require Import ZArith.
 From Nanofil Require Import Values Memory Semantics Runtime Identity.
 From Backend Require Import Amd64Word Amd64Machine Amd64Flow SelectRuntime SelectLocalSpace LinkedIR.
-From Backend Require SelectAllocate SelectBank SelectReserved History Ledger.
+From Backend Require SelectAllocate SelectBank SelectReserved SelectVariadicStep History Ledger.
 Local Open Scope Z_scope.
 
 Section Exits.
@@ -26,7 +28,11 @@ Inductive trace (m : Memory.mem) : Memory.mem -> Prop :=
 | freed u x t : trace m u -> free_res x u = Some (ok,t) -> trace m t
 | popped u ls t : trace m u -> invalidate_locals ls u = Some t -> trace m t
 | returned u ge site xs o t : trace m u -> accepted E ge site xs u o t ->
-    History.paid w u t -> trace m t.
+    History.paid w u t -> trace m t
+| copied u xs b : trace m u -> (xs <> nil -> fresh u (SelectVariadicStep.packet_request xs) b) ->
+    (stable w -> forall p n, fst (local_space w) <= p -> room (p,snd (local_space w)) u n ->
+      room (p,snd (local_space w)) (SelectVariadicStep.promoted u xs b) n) ->
+    trace m (SelectVariadicStep.promoted u xs b).
 
 Lemma account m t : trace m t -> Ledger.account w m t.
 Proof.
@@ -42,5 +48,9 @@ Proof.
   - eapply Ledger.advance; [exact IHtrace|]. eapply History.finish; [|exact H0].
     split; [apply persists_refl|]. intros c older _ Bank. now apply SelectReserved.extend.
   - eapply Ledger.advance; eassumption.
+  - eapply Ledger.advance; [exact IHtrace|]. split.
+    + intros d obj F. destruct xs as [|x xs]; [now left|]. unfold SelectVariadicStep.promoted.
+      rewrite snapshot_values_regions. exact (allocated_persists _ _ _ _ _ F).
+    + intros c ls Rows Bank. exact (SelectReserved.promote_spare w c u ls xs b Rows Bank H0 H1).
 Qed.
 End Exits.
