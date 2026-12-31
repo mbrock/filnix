@@ -840,17 +840,24 @@ Definition reporter name := In name ["filc_optimized_stack_access_check_fail"; "
 (** For these calls we know how to pass arguments and receive results.
     We still need to describe what the calls do to memory. For example,
     a jump back to a saved environment must identify the stack frame
-    where the program will return a second time. *)
+    where the program will return a second time.
+
+    A world for this contract must not accept [filc_jmp_buf_recreate] or
+    [zlongjmp]. The contract would require every such call to return, as
+    [buffer_call_returns] shows. The first can fail an assertion of the
+    runtime on a later visit to a setjmp, and the second never returns.
+    The setjmp contract, which is not in this directory yet, describes
+    both. *)
 Definition partial_helpers := ["filc_allocate_thread_local"; "filc_allocate_thread_local_with_ptrs";
-  "filc_jmp_buf_recreate"; "_setjmp"; "filc_load_ptr_atomic_with_manual_tracking_outline";
+  "_setjmp"; "filc_load_ptr_atomic_with_manual_tracking_outline";
   "filc_store_ptr_atomic_outline"; "filc_strong_cas_ptr_with_manual_tracking";
   "filc_defer_or_run_global_ctor"; "filc_run_global_dtor"].
 Definition partial name := In name partial_helpers.
 
-(** A helper may install an origin, advance a cursor or fill the
-    hidden jump buffer slot. The atomic helpers and callbacks can
-    also write through user pointers, so selection must show that
-    the bytes it needs lie outside the IR objects in those cases. *)
+(** A helper may install an origin or advance a cursor. The atomic
+    helpers and callbacks can also write through user pointers, so
+    selection must show that the bytes it needs lie outside the IR
+    objects in those cases. *)
 Definition writes_origin name :=
   (String.eqb name poll_helper || String.eqb name begin_name ||
    String.eqb name "filc_execute_constant_relocations" || data_getter w name)%bool.
@@ -858,7 +865,6 @@ Definition writes_origin name :=
 Definition hole_at name v :=
   if writes_origin name then Some (top v + 8) else match name with
   | "filc_get_next_ptr_bytes_for_va_arg" => Some (reg64_at v RDI)
-  | "filc_jmp_buf_recreate" => Some (reg64_at v RSI)
   | _ => None
   end.
 
@@ -944,7 +950,7 @@ Definition allowed_stop name v (why : stop_reason) :=
   | "filc_global_initialization_start" | "filc_execute_constant_relocations" =>
       why = BeginOverflow \/ why = Exhausted
   | "filc_object_ensure_aux_ptr_outline" | "filc_thread_ensure_cc_outline_buffer_slow"
-  | "filc_prepare_to_return_with_data" | "filc_jmp_buf_recreate" => why = Exhausted
+  | "filc_prepare_to_return_with_data" => why = Exhausted
   | "filc_load_ptr_atomic_with_manual_tracking_outline" => exists lw diagnostic, why = FailedCheck lw diagnostic
   | "filc_get_next_ptr_bytes_for_va_arg" => cursor_failure v why
   | "filc_store_ptr_atomic_outline" | "filc_strong_cas_ptr_with_manual_tracking" =>
@@ -1104,7 +1110,7 @@ Record honest (rt : Amd64Flow.linkage) : Prop := {
   borrowed_ok : forall c name v t, checked_input name v -> borrows w c name v ->
     call_helper rt name v = Some t -> borrowed_storage c name v t;
   (** The pinned collector reads suspended slots without rewriting them.
-      A helper may update the current origin, a cursor or a jump buffer.
+      A helper may update the current origin or a cursor.
       The caller lends these words instead of registering them. *)
   registered_ok : forall c name v t, checked_input name v -> borrows w c name v ->
     call_helper rt name v = Some t ->
@@ -1151,6 +1157,15 @@ Proof. intro Valid. apply (must_return rt H _ _ Valid); [unfold reporter; simpl;
 
 Lemma setjmp_returns rt (H : honest rt) v : valid_call w "_setjmp" v -> exists t, call_helper rt "_setjmp" v = Some t.
 Proof. intro Valid. apply (must_return rt H _ _ Valid); [unfold reporter; simpl; intuition discriminate|easy]. Qed.
+
+(** The real runtime does not meet this for the calls that create a
+    jump buffer or jump to one, so a world must keep those two out of
+    [valid_call]. *)
+Lemma buffer_call_returns rt (H : honest rt) name v : In name ["filc_jmp_buf_recreate"; "_setjmp"; "zlongjmp"] ->
+  valid_call w name v -> exists t, call_helper rt name v = Some t.
+Proof.
+  intros [<-|[<-|[<-|[]]]] Valid; (apply (must_return rt H _ _ Valid); [unfold reporter; simpl; intuition discriminate|easy]).
+Qed.
 End Calls.
 
 (** ## Entry from an external caller

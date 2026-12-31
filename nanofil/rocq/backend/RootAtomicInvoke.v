@@ -32,7 +32,7 @@ Proof.
   intros run name outer Ready H Comp Out Hist Lock Range Align Thread Reach Here Done.
   assert (Site : SelectRuntime.site outer name v).
   { split; [unfold name; destruct cas; [exact Range|rewrite Z.sub_0_r in Range; exact Range]|]. split; [exact Align|]. split; [now left|].
-    right. left. unfold name,partial,partial_helpers. do 5 right. destruct cas; [right|]; now left. }
+    right. left. unfold name,partial,partial_helpers. do 4 right. destruct cas; [right|]; now left. }
   assert (Runtime : SelectExternal.runtime_name name = true) by (unfold name; destruct cas; reflexivity).
   pose proof (SelectExternal.compiled_external _ _ _ Comp Runtime) as External.
   pose proof (runtime_here mode pc name v Here External Runtime) as Local.
