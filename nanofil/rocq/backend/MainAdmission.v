@@ -6,8 +6,8 @@ From Stdlib Require Import List Bool ZArith Lia.
 From Nanofil Require Import Term Syntax Values Memory Semantics ExternalMachine Runtime.
 From Backend Require Import Asm Layout Amd64Word Amd64Memory Amd64Machine Amd64File
   SelectRep SelectRuntime SelectTerms SelectHeap SelectCrossEdge.
-From Backend Require BufferedOrigin FixedActivation BufferBody BufferEntry.
-From Backend Require Import MainFiles MainReplay MainCells MainRoots MainSpace MainHeap MainTables MainLaws MainProtected EntryTarget.
+From Backend Require BufferedOrigin FixedActivation BufferBody BufferEntry EntryTarget MainHonest.
+From Backend Require Import MainFiles MainReplay MainCells MainRoots MainSpace MainHeap MainTables MainLaws MainProtected.
 Local Open Scope Z_scope.
 
 Lemma register : BufferBody.registration (registered_frame W0) W0 first keep writable.
@@ -36,7 +36,10 @@ Qed.
 Theorem admitted_start : FixedActivation.admission W0 (files root) first.
 Proof.
   unfold FixedActivation.admission. change (BufferedOrigin.fixed_buffer first) with true. cbn iota.
-  split; [exact target|]. split; [exact laws|]. split; [change (131072 <= 132424);lia|].
+  split.
+  { apply (proj1 (EntryTarget.checked raw V providers root first (MainHonest.runtime root empty_frame) start eq_refl)).
+    vm_compute. reflexivity. }
+  split; [exact laws|]. split; [change (131072 <= 132424);lia|].
   exists site,sent. split; [|reflexivity].
   split; [now left|]. split; [reflexivity|]. split; [reflexivity|].
   split; [exact body|]. split; [exact prior|]. split; [exact link|].

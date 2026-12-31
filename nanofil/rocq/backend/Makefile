@@ -508,8 +508,8 @@ AMD64 = Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Asm Amd64Xmm Amd64Tota
   BufferedAtomicStoreSetup BufferedAtomicStoreFrame BufferedAtomicUpdate BufferedAtomicPayload \
   BufferedClearSegment BufferedClear BufferedPolling PointerImage \
   MainFiles MainReplay MainCells MainSpace MainRoots MainHeap MainTables MainLaws \
-  MainProtected EntryTarget MainAdmission MainRefusal Special \
-  MainGrants MainLinks MainHonest MainDelivery MainSupply MainControls \
+  MainProtected EntryTarget MainRefusal Special \
+  MainGrants MainLinks MainHonest MainAdmission MainDelivery MainSupply MainControls \
   LocalRootReplay LocalRootReturn EmptyBounds HandleHeader HandleCaptures \
   FixedWindow FixedOlder FixedRegistered FixedInside FixedPrivate FixedResume FixedStart \
   SetjmpNeighbour \

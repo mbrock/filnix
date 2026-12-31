@@ -6,7 +6,7 @@ From Stdlib Require Import List ZArith Lia String.
 From Nanofil Require Import Term Syntax Values Memory Semantics ExternalMachine.
 From Backend Require Import Asm Layout Amd64Word Amd64Memory Amd64Machine Amd64Checks SelectTerms SelectRep SelectRuntime SelectImport
   SelectGenericRead BufferedOrigin SelectCrossEdge FunctionImage MainFiles MainReplay MainSpace MainCells.
-From Backend Require BufferEntry BufferBody FixedActivation SelectFlow SelectGenericStep SelectGenericLocal.
+From Backend Require BufferEntry BufferBody FixedActivation SelectFlow SelectGenericStep SelectGenericLocal EntryTarget.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope Z_scope.
@@ -27,6 +27,11 @@ Proof.
   change (8 = 8 * Z.of_nat (List.length (site_args site))) in Size. change (2 <= List.length (site_args site))%nat in N. lia.
 Qed.
 Definition edit a x := mkFunctionCall (call_label first) main (call_arguments first) mem0 (set_bytes (write_at S64 image a x) initial).
+
+(** The fast address belongs to the right function but cannot receive the packet. *)
+Example swapped_entry : EntryTarget.check raw V providers root (edit (b+8) (pos entry)) = false.
+Proof. vm_compute. reflexivity. Qed.
+
 Example unresolved : exists log p u, reaches files locate relocate root (edit b 0) log root p u /\
   p = 73%nat /\ get_reg S64 RSI u = b /\ word_at u b = 0 /\
   match nth_error (code (files root)) p with
