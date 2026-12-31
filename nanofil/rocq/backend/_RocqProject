@@ -2355,6 +2355,9 @@ RootLocalStore.v
 RootLocalPointerStore.v
 RootLocalRead.v
 RootLocalAccess.v
+RootSplitLet.v
+RootSplitConvert.v
+RootSpan.v
 AdapterSplit.v
 AdapterLocal.v
 RootResume.v
