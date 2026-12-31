@@ -17,7 +17,7 @@ Proof.
   intros Honest History [Root|(n & -> & Pin)] Used.
   - left. left. split; [exact Root|]. destruct Root as [|b r F]; [now left|].
     right. exists b. split; [reflexivity|]. unfold object_cap in Used. destruct (ro b); destruct Used as (obj & Found & Keep); exact Keep.
-  - right. exists n. split; [reflexivity|]. split; [exact Pin|].
+  - right. left. exists n. split; [reflexivity|]. split; [exact Pin|].
     exact (proj2 (linked_functions _ _ Honest _ _ Pin) s m History).
 Qed.
 

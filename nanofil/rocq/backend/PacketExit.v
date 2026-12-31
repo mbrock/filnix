@@ -21,6 +21,7 @@ Lemma leaf_result hs ks m0 si C th D : asked hs si binding xs m0 C th D ->
   PacketRoot.result E (rebind shared D) (env B) (targetcall hs xs m0) (Returned k) (answer ks) RetVoid (post m0).
 Proof.
   intro H. pose proof (shape _ _ _ _ _ _ _ _ H) as (_ & _ & _ & _ & Empty).
+  pose proof (asked_authorized _ _ _ _ _ _ _ _ H) as Auth.
   destruct H as (_ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & (_ & _ & Base & _) & _ & Reg).
   change (PacketRoot.generic_file_result E (rebind shared D) (env B) (targetcall hs xs m0) k (answer ks) RetVoid (post m0)).
   split.
@@ -48,7 +49,7 @@ Proof.
       - intros a Map Changed. constructor; intros; contradiction.
       - intros n g flag. discriminate.
       - intros x P b obj Bad. contradiction.
-      - split; [intros lw b flag|intros lw n]; intros (d & r0 & a & Bad & _); contradiction.
+      - apply PlainHandles.empty_shadows.
       - exact (metadata D _ _ (fixed_push hs) (proj1 (ok_answer ks))). }
     split; [reflexivity|]. split.
     { intros x _. transitivity true; [exact (proj1 (proj2 (ok_answer ks)) x)|symmetry; exact (proj1 (proj2 (ok_push hs)) x)]. }
@@ -56,5 +57,5 @@ Proof.
     + change (context_slots (rebind shared D) (pushed hs) (kept F) (post m0) (answer ks) (stack (answer ks))).
       assert (SP : stack (answer ks) = 132064) by (vm_compute; reflexivity). rewrite SP.
       apply scan; [apply ok_answer|vm_compute; reflexivity|vm_compute; reflexivity].
-    + exact (PacketRestore.outside hs ks D C th m0 Empty Base Reg).
+    + exact (PacketRestore.outside hs ks D C th m0 Auth Empty Base Reg).
 Qed.

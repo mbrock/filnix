@@ -53,7 +53,7 @@ Definition W value := World (fun _ _ => False) (fun _ _ _ => False)
     accessible S64 (base+16) u = true /\ word_at u (base+16) = 0 /\
     accessible S64 cell u = true /\ word_at u cell = value)
   (fun _ _ => released) (fun _ => (0,0)) (fun _ => None)
-  [] 2064 (I.lower T) (fun _ => None) (fun _ => false) [] empty_frame (0,0).
+  [] 2064 (I.lower T) (fun _ _ => False) (fun _ => None) (fun _ => false) [] empty_frame (0,0).
 Definition V value := @ImageViews.constant 1 (W value).
 Definition providers := [(n,i)].
 Definition loc := Ownership.locate 1 points 0.

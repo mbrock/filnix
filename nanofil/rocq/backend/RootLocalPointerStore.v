@@ -131,7 +131,7 @@ Proof.
     eapply SelectReserved.waiting_below; [exact Waiting|intros i r F; exists r; split; auto|intros; reflexivity| |].
     - intros y Y. cbn [lc_callers next l cursor] in Y,Bound. cbn [lc_mem lc_callers next cursor mem store_aux store_bytes m_bytes m_aux].
       rewrite (proj2 (Z.leb_gt (Values.addr base+off) y) ltac:(lia)),?(proj2 (Z.eqb_neq y (Values.addr base+off)) ltac:(lia)). now split.
-    - intros lw0 cap H. eapply home_change; [exact H|reflexivity|auto|auto|intros; now split]. }
+    - intros lw0 cap H. eapply home_change; [exact H|reflexivity|auto|auto|auto|intros; now split]. }
   assert (Regs : forall r, get_reg S64 (home_register r) stored = get_reg S64 (home_register r) u).
   { intros r; transitivity (get_reg S64 (home_register r) v); [destruct r; reflexivity|apply Reg; [right; right; now exists r|destruct r; discriminate]]. }
   destruct (RootLocalPrivate.after_private w md os a c inner s f pl rc l last locals cs b rest j mem fuel u stored K ro arrays id size obj root

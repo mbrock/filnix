@@ -59,7 +59,7 @@ Proof.
   - intros v Map Change. constructor; intros; contradiction.
   - intros n g flag. discriminate.
   - intros x P b obj Bad. contradiction.
-  - split; [intros lw b flag|intros lw n]; intros (d & r & a & Bad & _); contradiction.
+  - apply PlainHandles.empty_shadows.
   - intros x X. exact (fixed_start x (metadata_range empty_frame _ X)).
 Qed.
 Lemma one_row : SelectCrossMap.rows shared md input start (top start).

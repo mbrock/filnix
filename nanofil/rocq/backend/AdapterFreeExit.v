@@ -82,7 +82,7 @@ Proof.
     K b /\ exists next, object_region b (m_regions m) = Some next).
   { intros b obj Keep Found. split; [exact Keep|].
     destruct (region_after _ _ _ _ _ Free Found) as [SameRow|(_ & _ & Changed)]; eauto. }
-  destruct (SelectFreeExit.helper_callers_by w c (call_machine root) u u v K K (lc_mem l) m implementation TLS ltac:(lia) eq_refl Linked Storage Meta (no_hole _ _) More ltac:(fold base; lia) Words) as [Still Scan].
+  destruct (SelectFreeExit.helper_callers_by w c (call_machine root) u u v K K (lc_mem l) m implementation TLS ltac:(lia) eq_refl Linked Storage Meta (no_hole _ _) More (fun _ _ H => H) ltac:(fold base; lia) Words) as [Still Scan].
   assert (Slots : SelectMap.mapped_slots w base K m t).
   { refine (SelectMapLocal.same_words w K m base v t eq_refl eq_refl _). split.
     - unfold SelectMap.outer_mapped. now rewrite Map'.

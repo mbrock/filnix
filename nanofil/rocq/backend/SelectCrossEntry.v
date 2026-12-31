@@ -62,6 +62,11 @@ Proof.
       + contradiction. }
   pose proof (import_received _ _ _ _ _ _ _ _ f (Amd64AuditWorld.World v m (readonly F) (fun _ => CNone))
     Strong Params Input) as Packet.
+  split.
+  2: { intros n p k i Bound addr low At Read Cap _. specialize (Packet n).
+       unfold f in Packet. rewrite At,Bound in Packet. destruct Packet as [_ (lw & Word & [Null|Trace])]; [congruence|].
+       change (incoming (Amd64AuditWorld.World v m (readonly F) (fun _ => CNone)) low = Some (Values.addr i)) in Read.
+       rewrite Read in Word. injection Word as <-. now left. }
   intros n p b Bound addr low At Read Cap _. specialize (Packet n). unfold f in Packet. rewrite At,Bound in Packet.
   destruct Packet as [_ (lw & Word & [Null|Trace])].
   - rewrite Cap in Null. unfold object_cap in Null. destruct (readonly F b); discriminate.
@@ -72,10 +77,13 @@ Qed.
 Lemma live_packet w F c : wire F = args_of (call_function c) -> packet_at F w c ->
   argument_sources w F c -> public_packet w c (live w (kept F) (call_machine c) (call_memory c)) (readonly F).
 Proof.
-  unfold packet_at,public_packet. cbn zeta. intros Wire Packet Sources n. specialize (Packet n). rewrite Wire in Packet.
+  unfold packet_at,public_packet. cbn zeta. intros Wire Packet [Sources Handles] n. specialize (Packet n). rewrite Wire in Packet.
   destruct (lookup n (args_of _)) as [[k loc|addr low]|] eqn:L,(lookup n (bindings _ _)) as [[i|p|d]|] eqn:E; try exact Packet.
   destruct Packet as [Addr (lw & Read & Home)]. split; [exact Addr|]. exists lw. split; [exact Read|].
-  destruct Home as [[[Root [Null|Keep]]|Redirect]|Fn]; [left; left; auto| |left; now right|now right].
+  destruct Home as [[[Root [Null|Keep]]|Redirect]|[Fn|(k & i & Cap & Eq & Held)]];
+    [left; left; auto| |left; now right|right; now left|].
+  2: { right. right. exists k,i. split; [exact Cap|]. split; [exact Eq|]. split; [exact Held|].
+       apply (Handles n p k i E addr low L); [now rewrite <- Eq|exact Cap|exact Held]. }
   left. left. split; [exact Root|]. destruct Keep as (key & Cap & Kept).
   right. exists key. split; [exact Cap|]. split; [exact Kept|].
   assert (AddrKey : lw = Values.addr key).
@@ -107,6 +115,34 @@ Definition cross_file_entry w md o c := let s := call_machine o in let f := call
   exists spec, function_interface (module_symbols md) f = Some spec /\
     call_label c = symbol spec /\ 8 <= stack_depth (bounds spec) <= stack (call_machine c) + 16.
 
+(** A freed region has no pointer positions. Every shadow retained at
+    entry therefore leads from a live owner to the handle it marks. *)
+Lemma live_follows w K m ro arr v : heap_on K m ro arr v ->
+  follows K m (traced w K v (saved_origin v) m) (marked w K v (saved_origin v) m).
+Proof.
+  intro Heap. split; [|exact (through_shadow w K v (saved_origin v) m)].
+  intros b obj a k i Trace B Found Pos Cap. right. right. exists b,obj,a.
+  assert (Life : r_life obj = Memory.Live).
+  { destruct (r_life obj) eqn:Life; [reflexivity|].
+    pose proof (freed_end _ _ _ _ (headers_on _ _ _ _ _ Heap _ _ B Found) Life).
+    unfold Amd64Published.pointer_position in Pos. lia. }
+  auto 8.
+Qed.
+
+(** A frozen slot or array element is itself a path to the handle.
+    The header gives the nonzero address needed to follow that path. *)
+Lemma live_pin w K m ro arr v D : heap_on K m ro arr v -> caller_roots w (live w K v m) v m ->
+  (forall k i, handle_pins D k i <-> frozen (private D) v (addr i) /\ handles K k i) ->
+  forall k i, handle_pins D k i -> frozen (private D) v (addr i) /\ handles (live w K v m) k i.
+Proof.
+  intros Heap Roots Pins k i Pin. destruct (proj1 (Pins k i) Pin) as [Word Held].
+  split; [exact Word|]. split; [exact Held|].
+  destruct (special_headers _ _ _ _ _ Heap k i Held) as [[RangeH _] _].
+  destruct (proj1 (frozen_source w v v _ _ (saved_origin v) (private D) i Roots
+    ltac:(intros; repeat split; reflexivity) ltac:(intros; repeat split; try reflexivity; assumption)
+    ltac:(intros; auto) ltac:(auto) Word) ltac:(lia)) as [Slot|Array]; [now left|right; now left].
+Qed.
+
 Theorem cross_ready w src md o F c thread D caller_rt {rt code} (a : line_addresses rt code) :
   let base := call_machine o in let v := call_machine c in
   validated src -> ready w src o -> honest w caller_rt -> cross_file_entry w md o c ->
@@ -116,7 +152,7 @@ Theorem cross_ready w src md o F c thread D caller_rt {rt code} (a : line_addres
   sites_for (rebind w D) md c a -> ready_at_link (rebind w D) md c a.
 Proof.
   intros base v Valid Ready Honest (Static & Fast & Imports & Local & Values & Locals & Member & Fixed & spec & Plan & Label & Range)
-    Base Loan Nested Wire Entry Links Rows Slots Args ((Bound & Numbers & Caches & Typed & Space & Hidden & Active) & _ & _ & _ & Pins) Sites. split; [|exact Sites].
+    Base Loan Nested Wire Entry Links Rows Slots Args ((Bound & Numbers & Caches & Typed & Space & Hidden & Active) & _ & _ & _ & Pins & HPins) Sites. split; [|exact Sites].
   destruct (ready_entered _ _ _ _ Honest Ready) as (_ & Outer & _).
   pose proof Entry as (_ & Low & _ & Back & _ & Limit & Thread & Depth & State & Free & _ & _ & _ &
     Bytes & Fit & Empty & Classes & Packet).
@@ -127,7 +163,9 @@ Proof.
   fold base in Cover. rewrite <- Base in Cover. pose proof (cross_apart _ _ _ Entry Cover) as Apart.
   pose proof (private_inside_heap _ _ _ Entry) as Private.
   pose proof (Private v eq_refl (fun _ _ => conj eq_refl eq_refl)) as Heap.
-  pose proof (narrow_apart _ _ _ _ _ _ _ (traced w (kept F) v (saved_origin v) (call_memory c)) Apart Heap) as Small.
+  pose proof (narrow_apart _ _ _ _ _ _ _ (traced w (kept F) v (saved_origin v) (call_memory c))
+    (marked w (kept F) v (saved_origin v) (call_memory c)) Apart Heap) as Small.
+  pose proof (live_follows w _ _ _ _ _ Heap) as Follow.
   pose proof (initial_cc _ _ _ Ready) as Inline.
   constructor.
   - split.
@@ -135,13 +173,13 @@ Proof.
       refine (conj Plan (conj Label (conj eq_refl (conj eq_refl (conj _ Fixed))))).
       destruct (cross_entry _ _ _ Entry Below _ _ _ Outer Base Loan _ Range) as [Check Map].
       split; [exact Check|]. split; [|rewrite <- Limit in Low; exact (conj Low Map)].
-      exists (live w (kept F) v (call_memory c)). split; [intros t M P; apply narrow_heap; [exact (through_shadow w (kept F) v (saved_origin v) (call_memory c))|now apply Private]|]. split.
+      exists (live w (kept F) v (call_memory c)). split; [intros t M P; apply narrow_heap; [exact Follow|now apply Private]|]. split.
       * intros x X b obj B O. destruct (Small x (protect_reserved _ _ _ _ _ _ _ X) b obj B O) as [Body [Array _]].
         exact (conj Body Array).
       * split; [exact (cross_inputs _ _ _ Entry Below _ _ _ Outer Base Loan _ Inline (fun _ H => proj1 H))|].
         split.
         { apply import_map. split; [exact (scan_small _ _ _ _ _ _ _ Scan)|].
-          pose proof (proj2 (proj1 (import_map _ _ _ _) (scan_roots _ _ _ _ Scan Aux))) as [Roots Cells].
+          pose proof (proj2 (proj1 (import_map _ _ _ _) (scan_roots _ _ _ _ Scan Aux (proj1 (proj2 (proj2 (cross_rules _ _ _ Entry Cover))))))) as [Roots Cells].
           split; [now apply roots_same|exact Cells]. }
         split; [exact (live_packet _ _ _ Wire Packet Args)|]. split.
         { intros n g flag Cache. destruct (SelectContext.published _ _ _ _ _ _ _ State n g flag Cache) as (M & N & Hit).
@@ -149,18 +187,23 @@ Proof.
           split; [exact X|]. split; [exact Y|]. split; [|exact Rest]. split; [exact Keep|].
           eapply SelectRuntime.registered; [exact Cache|]. unfold SelectRuntime.published,cache_pair. auto. }
         split; [exact (cross_origins _ _ _ _ _ Static Outer Base Entry)|]. split.
-        { apply rules_same. eapply shadow_transport; [exact (cross_rules _ _ _ Entry Cover)|exact Heap|intros b [B _]; exact B|reflexivity|reflexivity|reflexivity|reflexivity|auto]. }
+        { apply rules_same. eapply shadow_transport; [exact (cross_rules _ _ _ Entry Cover)|exact Heap|intros b [B _]; exact B|intros k i [Held _]; exact Held|reflexivity|reflexivity|reflexivity|reflexivity|auto]. }
         split; [apply apart_same; exact Small|]. split; [intros x X; exact (conj (proj2 (Bound x X)) (Caches x X))|].
         split; [exact Numbers|]. split.
         2: { split; [exact (scan_typed _ _ _ _ _ _ Heap (proj1 Scan) Aux Numbers Typed)|].
-             split; [|split; [intros b B [Keep _]; exact (Hidden b B Keep)|exact Active]].
+             split.
+             2: { split; [|split; [intros b B [Keep _]; exact (Hidden b B Keep)|exact Active]].
+                  exact (live_pin w _ _ _ _ _ D Heap
+                    (scan_roots _ _ _ _ Scan Aux (proj1 (proj2 (proj2 (cross_rules _ _ _ Entry Cover))))) HPins). }
              intros i Pin. destruct (proj1 (Pins i) Pin) as [Word [I [obj Fnd]]].
              split; [exact Word|]. split; [split; [exact I|]|now exists obj].
              pose proof (lower_range _ _ _ _ (headers_on _ _ _ _ _ Heap _ _ I Fnd)).
              refine (proj1 (frozen_trace w v v _ _ (kept F) (call_memory c) (saved_origin v) (private D) i
-               (scan_roots _ _ _ _ Scan Aux) _ _ _ _ Word) ltac:(lia)); intros; repeat split; try reflexivity; assumption. }
-        intros x X b obj [B _] O. unfold in_array,box_at,arrays_of. rewrite (proj2 (array_on _ _ _ _ _ (before _ _ _ Entry) b obj B O)).
-        exact (Space x X b obj B O).
+               (scan_roots _ _ _ _ Scan Aux (proj1 (proj2 (proj2 (cross_rules _ _ _ Entry Cover))))) _ _ _ _ Word) ltac:(lia)); intros; repeat split; try reflexivity; assumption. }
+        intros x X. split.
+        { intros (k & i & [Held _] & InWord). apply (proj1 (Space x X)). now exists k,i. }
+        intros b obj [B _] O. unfold in_array,box_at,arrays_of. rewrite (proj2 (array_on _ _ _ _ _ (before _ _ _ Entry) b obj B O)).
+        exact (proj2 (Space x X) b obj B O).
     + split; [exact Classes|]. intros g i G I. rewrite Limit. exact (depths _ _ _ _ Static g i G I).
   - exact (history _ _ _ _ _ _ _ State).
   - intros n b x Pin X L. apply (proj2 (image_space _ _ _ _ Outer x (or_intror (or_intror (ex_intro _ n (ex_intro _ b (conj Pin X))))))).

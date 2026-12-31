@@ -24,7 +24,7 @@ Lemma store_retained w md c l v t name K ro arrays arr rt :
   retained_on w md c l t K ro arr /\ lock_state w (bytes t) (tls (call_machine c)) = lock_state w (bytes v) (tls (call_machine c)).
 Proof.
   intros Kind Ready H Valid Call Prefix [_ Lock Apart Private Data Meta Shadows Initial Held Hidden] Loan
-    (_ & _ & Locks & Same & Saved & _ & _ & Caches) Hist (_ & Rules & Protect & Space & Stable).
+    (_ & _ & Locks & Same & Saved & _ & _ & Caches) Hist (_ & _ & NewHandles & Rules & Protect & Space & Stable).
   destruct (Locks Lock Apart) as [Lock' Apart']. split.
   - constructor; try assumption.
     + now apply (Stable _ Loan).
@@ -33,7 +33,7 @@ Proof.
     + exact (Rules _ Loan Shadows).
     + eapply keep_metadata; eassumption.
     + eapply BufferedHeld.helper with (name:=name); [exact Ready|exact H|exact Valid|exact Loan|exact Call|exact Prefix|eassumption|exact Held|apply (Space _ Loan)|auto|].
-      intros lw cap Meta' Lower. eapply home_change; [exact Lower|reflexivity|auto|auto|exact Meta'].
+      intros lw cap Meta' Lower. eapply home_change; [exact Lower|reflexivity|auto|auto|auto|exact Meta'].
   - apply Same. destruct Kind as [[->| ->]| ->]; intros [Bad|[Bad|[Bad|[]]]]; discriminate.
 Qed.
 Theorem store_call_by {OutsideStep : OpenIR.effect} {result : FileCall.exit_contract} {rt os} (a : addresses rt (output_lines os)) c inner ge (mode : routing a) rep pc u

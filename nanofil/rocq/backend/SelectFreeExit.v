@@ -26,11 +26,12 @@ Lemma helper_callers_by w c outer s u v (K K' : tracked) m m' name : tls u = tls
   hole_at w name u = None ->
   (forall b obj, K b -> object_region b (m_regions m) = Some obj ->
     K' b /\ exists next, object_region b (m_regions m') = Some next) ->
+  (forall k i, handles K k i -> handles K' k i) ->
   stack u <= stack (call_machine c)+8 -> let h := top_link u u in
   SelectMap.slot_words w K m u h (word_at u (h+8)) /\ SelectMap.mapped_aux w (call_machine c) K m u h (word_at u (h+8)) ->
   callers_linked w outer s v /\ SelectMap.slot_words w K' m' v h (word_at v (h+8)) /\ SelectMap.mapped_aux w (call_machine c) K' m' v h (word_at v (h+8)).
 Proof.
-  intros TLS Step Head Old Storage Meta Hole More Low head [Words Rows]. unfold callers_linked in *.
+  intros TLS Step Head Old Storage Meta Hole More Handles Low head [Words Rows]. unfold callers_linked in *.
   rewrite <- Head in Old |- *. fold head in Old |- *.
   unfold frame_storage in Storage. rewrite <- TLS in Storage. destruct Storage as [Storage Arrays].
   rewrite SelectAuxRow.mapped_rows in Rows |- *.
@@ -54,7 +55,7 @@ Proof.
   - intros i I. unfold ordinary in I. rewrite Eq,(proj1 (Counts 16 ltac:(auto))),
       (proj1 (Counts 36 ltac:(auto))),(proj1 (Counts 40 ltac:(auto))) in I.
     rewrite (proj1 (proj2 (proj2 (Storage _ _ _ Prior ltac:(lia))) Listed i I)).
-    eapply SelectMapKeep.classified_more; [exact Meta|exact More|exact (Words _ _ Prior i I)].
+    eapply SelectMapKeep.classified_more; [exact Meta|exact More|exact Handles|exact (Words _ _ Prior i I)].
   - destruct (Rows _ _ Prior) as [Bound Slots]. unfold SelectAuxRow.array_row,aux_index.
     rewrite Eq,(proj1 (Counts 16 ltac:(auto))),(proj1 (Counts 36 ltac:(auto))),(proj1 (Counts 40 ltac:(auto))).
     split; [exact Bound|]. intros i I. pose proof (Slots i I) as Slot.
@@ -63,7 +64,7 @@ Proof.
       - exists i. split; [exact I|]. split; [eapply SelectAuxKeep.lower_floor; [exact Low|exact (proj1 Slot)]|exact Q].
       - rewrite TLS. exact (proj1 (proj1 (proj2 Slot) q Q)). }
     split; [exact Good|]. split; [exact Safe|]. cbn zeta. intros NZ j J.
-    eapply SelectMapKeep.classified_more; [intros; now split|exact More|exact (Items NZ j J)].
+    eapply SelectMapKeep.classified_more; [intros; now split|exact More|exact Handles|exact (Items NZ j J)].
 Qed.
 
 (** An indirect call records the frame chain after pushing its return
@@ -75,6 +76,7 @@ Lemma helper_callers w c s u v (K K' : tracked) m m' name : tls u = tls (call_ma
   hole_at w name u = None ->
   (forall b obj, K b -> object_region b (m_regions m) = Some obj ->
     K' b /\ exists next, object_region b (m_regions m') = Some next) ->
+  (forall k i, handles K k i -> handles K' k i) ->
   stack u <= stack (call_machine c)+8 -> let h := top_link u u in
   SelectMap.slot_words w K m u h (word_at u (h+8)) /\ SelectMap.mapped_aux w (call_machine c) K m u h (word_at u (h+8)) ->
   callers_linked w (call_machine c) s v /\ SelectMap.slot_words w K' m' v h (word_at v (h+8)) /\ SelectMap.mapped_aux w (call_machine c) K' m' v h (word_at v (h+8)).
@@ -91,7 +93,7 @@ Lemma free_callers w c s u v K m m' ptr : tls u = tls (call_machine c) ->
   callers_linked w (call_machine c) s v /\ SelectMap.slot_words w K m' v h (word_at v (h+8)) /\ SelectMap.mapped_aux w (call_machine c) K m' v h (word_at v (h+8)).
 Proof.
   intros TLS Step Head Old Storage Meta Free.
-  refine (helper_callers w c s u v K K m m' _ TLS Step Head Old Storage Meta (no_hole w u) _).
+  refine (helper_callers w c s u v K K m m' _ TLS Step Head Old Storage Meta (no_hole w u) _ (fun _ _ X => X)).
   intros b obj Keep Found. split; [exact Keep|].
   destruct (region_after _ _ _ _ _ Free Found) as [Same|(_ & _ & Changed)]; eauto.
 Qed.

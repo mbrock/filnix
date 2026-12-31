@@ -25,7 +25,7 @@ Definition valid name (_ : machine) := name = promote_name \/ reporter name.
 Definition world_at data hi rows := SelectRuntime.World valid (fun c _ _ => above (call_machine c)) (history_at data hi)
   (fun _ _ => released) (fun _ => (0,0)) (fun _ => None) rows 2064
   (fun n => if name_eqb n (TAtom "leaf") then Some 41040 else None)
-  (fun _ => None) (fun n => name_eqb n (TAtom "leaf")) [] empty_frame (0,0).
+  (fun _ _ => False) (fun _ => None) (fun n => name_eqb n (TAtom "leaf")) [] empty_frame (0,0).
 Definition shared := world_at image 45000 origins.
 Definition high D := forall x, private D x -> 96 <= x.
 Lemma metadata_range D x : metadata (rebind shared D) x -> 2048 <= x < 45000.
@@ -87,10 +87,13 @@ Proof.
     change (16 + req_extent (heap_req 16 72)) with 96. rewrite (proj2 (Z.leb_le 16 x)) by lia.
     rewrite (proj2 (Z.ltb_lt x 96)) by lia. auto.
 Qed.
-Lemma blank_heap v t (K : SelectFootprint.tracked) ro arrays : blank t -> low v -> header v ->
+Lemma blank_heap v t (K : SelectFootprint.tracked) ro arrays : authorized shared K -> blank t -> low v -> header v ->
   (forall x, 16 <= x < 96 -> bytes v x = 0) -> ro id = true -> arrays id = 0 -> heap_on K t ro arrays v.
 Proof.
-  intros [E Data] M H Zero R A. constructor.
+  intros NoneIssued [E Data] M H Zero R A. constructor.
+  10: { intros k i Held. contradiction (NoneIssued k i Held). }
+  10: { intros k i h j Held. contradiction (NoneIssued k i Held). }
+  10: { intros x (k & i & Held & _). contradiction (NoneIssued k i Held). }
   2: { intros b r d s _ _ F G Ne. rewrite E in F,G. destruct (only _ _ F), (only _ _ G). congruence. }
   8: { intros b a q _ (r & F & _ & NZ & _). rewrite E in F. destruct (only _ _ F) as [-> _]. contradiction. }
   all: intros b r Keep Found; rewrite E in Found; destruct (only _ _ Found) as [-> ->].
@@ -122,18 +125,19 @@ Let w := world_at data hi rows.
 Hypothesis Floor : forall x, metadata w x -> 96 <= x.
 Lemma new_heap_at D t v K ro arrays : high D -> blank t -> low v -> fixed_at data hi v ->
     ro id = true -> arrays id = 0 -> forall old m0 oldro oldarrays,
+    authorized w old -> authorized w K ->
     keeps_heap (rebind w D) old (fun c => above (call_machine c)) v (reply v) m0 oldro oldarrays K t ro arrays.
 Proof.
-  intros High Blank M Fixed RO Arr old m0 oldro oldarrays.
+  intros High Blank M Fixed RO Arr old m0 oldro oldarrays Old NoneIssued.
   assert (H : header (reply v)) by (intros x I; apply inside; lia).
   assert (Hist : history_at data hi (reply v) t).
   { split; [exact M|]. split; [|right; exact (conj (proj1 Blank) H)].
     intros x I. rewrite away by lia. exact (Fixed x I). }
-  pose proof (blank_heap (reply v) _ K ro arrays Blank M H (cleared v) RO Arr) as Heap.
+  pose proof (blank_heap (reply v) _ K ro arrays NoneIssued Blank M H (cleared v) RO Arr) as Heap.
   assert (Zero : forall d r, K d -> object_region d (m_regions t) = Some r -> arrays d = 0).
   { intros d r D0 F. exact (proj2 (proj2 (stored_at _ _ _ _ _ _ _ Hist Heap D0 F))). }
-  split; [exact Heap|]. split.
-  - intros c _ _. split; [intros lw b flag|intros lw n]; intros (d & r & a & Keep & F & _ & NZ & _);
+  split; [exact Heap|]. split; [exact NoneIssued|]. split; [intros k i Held; contradiction (Old k i Held)|]. split.
+  - intros c _ _. split; [intros lw b flag|split; [intros lw n|split; [exact NoneIssued|intros x (k & i & Held & _); contradiction (NoneIssued k i Held)]]]; intros (d & r & a & Keep & F & _ & NZ & _);
       contradiction (NZ (Zero _ _ Keep F)).
   - split.
     + intros c (L & T & S) _ x Word b r Keep Found.
@@ -148,30 +152,31 @@ Proof.
       * contradiction.
       * contradiction (NZ (Zero _ _ E F)).
     + split.
-      * intros c _ _ x Priv b r Keep F. split; [|split; [intros [NZ _]|intros a q (r' & _ & _ & NZ & _)];
+      * intros c _ _ x Priv. split; [intros (k & i & Held & _); contradiction (NoneIssued k i Held)|].
+        intros b r Keep F. split; [|split; [intros [NZ _]|intros a q (r' & _ & _ & NZ & _)];
           exfalso; exact (NZ (Zero _ _ Keep F))].
         destruct (stored_at _ _ _ _ _ _ _ Hist Heap Keep F) as [-> [-> _]]. right. exact (High x Priv).
       * intros c (L & T & S) _ u Map Change.
         assert (Same : forall x, 0 <= x < 96 -> bytes u x = bytes (reply v) x).
         { intros x I. apply Change. unfold cc,cc_at. lia. }
-        apply blank_heap; [exact Blank|unfold low; now rewrite Map| | |exact RO|exact Arr].
+        apply blank_heap; [exact NoneIssued|exact Blank|unfold low; now rewrite Map| | |exact RO|exact Arr].
         -- intros x I. rewrite Same by lia. now apply H.
         -- intros x I. rewrite Same by lia. now apply cleared.
 Qed.
-Lemma packet_zero K t ro v vs : m_regions t = [] -> 72 = 8 * Z.of_nat (List.length vs) ->
+Lemma packet_zero K t ro v vs : authorized shared K -> m_regions t = [] -> 72 = 8 * Z.of_nat (List.length vs) ->
     forallb (zeroes v) (seq 0 9) = true ->
     (forall i x, nth_error vs i = Some x -> packet_word K t ro v i x) ->
     Forall (fun x => x = WInt 0 \/ x = null) vs.
 Proof.
-  intros E Size Test Words. apply Forall_forall. intros x Entry. apply In_nth_error in Entry as [i F].
+  intros NoneIssued E Size Test Words. apply Forall_forall. intros x Entry. apply In_nth_error in Entry as [i F].
   pose proof (Words i x F) as Word. assert (I : (i < List.length vs)%nat) by (apply nth_error_Some; congruence).
   apply forallb_forall with (x:=i) in Test; [|rewrite in_seq; lia]. unfold zeroes in Test.
   rewrite andb_true_iff,!Z.eqb_eq in Test. destruct Test as [Raw Aux].
   unfold packet_word,FileCall.packet_word,reg64_at in Word. cbn zeta in Word. unfold word_at,packet,tls in Raw,Aux.
   destruct x as [z|[a cap]|]; try contradiction; rewrite Raw,Aux in Word.
   - left. now rewrite <- (proj1 Word).
-  - right. cbn [ptr_addr ptr_cap] in Word. destruct Word as [<- [[[Root _]|(b & r & F' & _)]|(n & _ & Range & _)]];
-      [|rewrite E in F'; discriminate|lia].
+  - right. cbn [ptr_addr ptr_cap] in Word. destruct Word as [<- [[[Root _]|(b & r & F' & _)]|[(n & _ & Range & _)|(k & d & _ & _ & Held)]]];
+      [|rewrite E in F'; discriminate|lia|contradiction (NoneIssued k d Held)].
     inversion Root; [reflexivity|]. match goal with H : object_region _ _ = _ |- _ => rewrite E in H; discriminate end.
 Qed.
 Lemma promotion_at D v : high D -> available v = true -> promote (rebind w D) v (reply v).
@@ -184,22 +189,23 @@ Proof.
       * intros a [Lo _]. apply same. unfold stack in S. unfold reg64_at in Lo. lia.
     + apply same. unfold thread_top_frame,reg64_at. unfold tls in T. lia.
   - cbn zeta. rewrite Size. split; [reflexivity|]. rewrite (proj2 (Z.eqb_neq 72 0) ltac:(lia)).
-    intros K t ro arrays vs (M & Fixed & Init) Old Count Words _. cbn zeta.
+    intros K t ro arrays vs (M & Fixed & Init) Old Count Words [NoneIssued _]. cbn zeta.
     destruct Init as [[E _]|[_ H]]; [|specialize (H 0 ltac:(lia)); rewrite Empty in H; discriminate].
     change (reg64_at (reply v) RAX) with 16.
-    pose proof (blank_snap vs _ 16 (packet_zero _ _ _ _ _ E Count Zeros Words) (blank_alloc t E)) as Blank.
+    pose proof (blank_snap vs _ 16 (packet_zero _ _ _ _ _ NoneIssued E Count Zeros Words) (blank_alloc t E)) as Blank.
     split; [unfold fresh; rewrite E; repeat split; try (vm_compute; easy); intros; discriminate|].
     split; [vm_compute; easy|]. split; [intros i r F; rewrite E in F; discriminate|].
     split.
     + split; [exact M|]. split; [intros x I; rewrite away by lia; exact (Fixed x I)|].
       right. split; [exact (proj1 Blank)|intros x I; apply inside; lia].
-    + exists 0. apply new_heap_at; [exact High|exact Blank|exact M|exact Fixed| |]; unfold new_id; rewrite E; reflexivity.
+    + exists 0. apply new_heap_at; [exact High|exact Blank|exact M|exact Fixed| | |exact NoneIssued|exact NoneIssued]; unfold new_id; rewrite E; reflexivity.
 Qed.
 End Layout.
 Lemma floor x : metadata shared x -> 96 <= x.
 Proof. intro Meta. pose proof (metadata_range empty_frame x Meta). lia. Qed.
 Lemma new_heap D t v K ro arrays : high D -> blank t -> low v -> fixed v ->
     ro id = true -> arrays id = 0 -> forall old m0 oldro oldarrays,
+    authorized shared old -> authorized shared K ->
     keeps_heap (rebind shared D) old (fun c => above (call_machine c)) v (reply v) m0 oldro oldarrays K t ro arrays.
 Proof. exact (new_heap_at image 45000 origins floor D t v K ro arrays). Qed.
 Lemma promotion D v : high D -> available v = true -> promote (rebind shared D) v (reply v).

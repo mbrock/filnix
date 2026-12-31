@@ -31,11 +31,12 @@ Proof.
       destruct (oid_eqb d b) eqn:E; try (apply oid_eqb_eq in E; subst d); try solve [exact (Fit _ _ At)|exact (Empty _ _ At)].
     - injection At as <-. cbn [r_end]. lia.
     - injection At as <-. reflexivity. }
-  destruct Home as [[[Root Keep]|(b & obj & Found & Life & _ & E & _)]|(n & E & _)].
+  destruct Home as [[[Root Keep]|(b & obj & Found & Life & _ & E & _)]|[(n & E & _)|(k & i & E & _)]].
   - remember (ptr_cap p) as cap. destruct Root as [|b obj Found].
     + cbn [cap_free_res] in Free. destruct (_ =? _) in Free; [injection Free as <-; auto|discriminate].
     + destruct Keep as [Bad|(i & Eq & Ki)]; [destruct (ro b); discriminate|]. assert (i = b) by (unfold object_cap in Eq; destruct (ro b), (ro i); congruence). subst i. apply (Obj b obj Found); destruct (ro b); simpl in *; intuition discriminate.
   - rewrite E in Free. apply (Obj b obj Found); [now left|now destruct (ro b)].
+  - rewrite E in Free. cbn [cap_free_res] in Free. destruct (_ =? _) in Free; [injection Free as <-; auto|discriminate].
   - rewrite E in Free. cbn [cap_free_res] in Free. destruct (_ =? _) in Free; [injection Free as <-; auto|discriminate].
 Qed.
 
@@ -53,7 +54,7 @@ Lemma lower_after w K m m' ro v t lw cap p : free_res (WPtr p) m = Some (ok,m') 
   metadata_kept w v t -> home_lower w K m ro v lw cap -> home_lower w K m' ro t lw cap.
 Proof.
   intros Free Meta Root.
-  pose proof (home_change w K K m m ro ro v t lw cap Root eq_refl ltac:(auto) ltac:(auto) Meta) as Next.
+  pose proof (home_change w K K m m ro ro v t lw cap Root eq_refl ltac:(auto) ltac:(auto) ltac:(auto) Meta) as Next.
   destruct Next as [[[Native Keep]|(b & obj & Found & Life & Rest)]|Fn]; [| |now right].
   - left. left. split; [|exact Keep]. destruct Native as [|b obj Found]; [constructor|].
     destruct (region_after _ _ _ _ _ Free Found) as [Same|(_ & _ & Same)]; econstructor; eassumption.
@@ -86,7 +87,7 @@ Lemma retained_after_by w md c lender l next K ro arrays v t p :
   lock_state w (bytes t) (tls (call_machine c)) = lock_state w (bytes v) (tls (call_machine c)).
 Proof.
   intros Ready Base [_ Lock Apart Storage Data Safe Rules Info Held Hidden] (SP & NZ & Low & ls & Prefix)
-    Free Loan Saved Hist (_ & Shadows & Protect & Space & Private).
+    Free Loan Saved Hist (_ & _ & NewHandles & Shadows & Protect & Space & Private).
   destruct Loan as (_ & _ & Coherent & Same & Meta & Frames & _ & Caches).
   specialize (Shadows lender eq_refl). specialize (Protect lender eq_refl). specialize (Private lender eq_refl).
   unfold frame_storage in Frames. rewrite Base in Coherent,Same,Frames,Shadows,Protect,Private.

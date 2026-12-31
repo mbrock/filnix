@@ -221,7 +221,8 @@ Proof.
          + exists fr,(-1)%Z. split; [exact Frame|apply Relation_Operators.rt_refl].
          + intros [a n r] (op' & suf' & args' & effect & At & Dec & Touch).
            rewrite Here in At. injection At as <- <- <-. rewrite Decode in Dec. injection Dec as <-.
-           left. exact (Permit a n r Touch). }
+           left. destruct (Permit a n r Touch) as [Loan|[File|[Singleton|[Mark|Object]]]];
+             [now left|right; now left|right; right; now left|right; right; right; now left|right; right; right; right; now left]. }
   destruct Body as (Prefix & cut & rep & l & Restart & Path & Tree).
   change (SelectRun.tree (addr A) E pol own result (env A) (layout_of (program A)) c cut rep false l p u) in Tree.
   inversion Tree as [|l0 m p0 u0 name Here Move Tail|l0 p0 u0 op suf args x Here Access Local Next Halted Progress|

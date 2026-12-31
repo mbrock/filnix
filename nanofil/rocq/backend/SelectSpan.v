@@ -105,7 +105,8 @@ Proof.
   rewrite Lines in Here,Interior,Exit. unfold has_location,integer_destination in Home. rewrite Dst in Home.
   destruct (Home eq_refl) as [Place Saved].
   refine (span_run a c ge (layout_of md) cur route (cuts os md) (region_post m (rep os md (inv_by w md os a ge allow_locals route))) w md K ro arrays
-    entry rc b (decimal idx) low high p d src dst off cap pc u Reg Dst Slot Access Labels Here Interior Heap Root Link _).
+    entry rc b (decimal idx) low high p d src dst off cap pc u Reg Dst Slot Access Labels Here Interior Heap Root Link _ _).
+  { intros _. exists p, (get_reg S64 (home_register src) u). split; [reflexivity|exact Input]. }
   set (addr := get_reg S64 (home_register src) u) in *.
   set (lw := read_at S64 (bytes u) (get_reg S64 RBP u-off)) in *.
   set (bit := probe u lw addr low high).

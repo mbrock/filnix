@@ -13,7 +13,7 @@ Lemma resume_arrays w base s K m v K' m' W :
   kept_entries W s K m K' m' ->
   mapped_aux w base K' m' v (top_link base v) (word_at v (top_link base v+8)).
 Proof.
-  intros TLS Low Kept Init Done Before Head More. unfold context_slots in Before. unfold kept_entries in More.
+  intros TLS Low Kept Init Done Before Head [More Handles]. unfold context_slots in Before.
   assert (Meta : metadata_kept w s v).
   { intros x X. destruct (Init x X), (Done x X). split; congruence. }
   rewrite Head. set (h := top_link base s) in *.
@@ -43,12 +43,15 @@ Proof.
   rewrite (proj1 (Keep _ (or_introl eq_refl))). intro NZ.
   rewrite (proj1 (Keep _ (or_intror (conj NZ (or_introl eq_refl))))). intros j Range.
   rewrite (proj1 (Keep _ (or_intror (conj NZ (or_intror (ex_intro _ j (conj Range eq_refl))))))).
-  destruct (Items NZ j Range) as [Z|[(id & obj & EqId & Live & At)|[Fn|[E Header]]]].
+  destruct (Items NZ j Range) as [Z|[(id & obj & EqId & Live & At)|[Fn|[[E Header]|(k & id & Held & EqId)]]]].
   - now left.
   - right. left. exists id. assert (Pin : frozen (private (registered_frame W)) s (addr id)).
     { exists p,o. split; [exact (Same _ _ Old)|]. exists i. right. split; [exact I|]. split; [exact NZ|].
       exists j. split; [exact Range|now rewrite EqId]. }
     destruct (More _ Pin id obj eq_refl Live At) as [KeptId [r R]]. exists r. auto.
   - right. right. now left.
-  - right. right. right. split; [exact E|]. rewrite E in Header |- *. now apply (keep_singleton w s).
+  - right. right. right. left. split; [exact E|]. rewrite E in Header |- *. now apply (keep_singleton w s).
+  - right. right. right. right. exists k,id. split; [|exact EqId]. apply Handles; [|exact Held].
+    exists p,o. split; [exact (Same _ _ Old)|]. exists i. right. split; [exact I|]. split; [exact NZ|].
+    exists j. split; [exact Range|now rewrite EqId].
 Qed.

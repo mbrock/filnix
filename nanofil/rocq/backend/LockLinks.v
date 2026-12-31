@@ -33,11 +33,12 @@ Lemma stack_laws i D c : ready (W i D) (md i) c -> high (call_machine c) ->
   PacketRoot.stack_space (W i D) c /\ PacketRoot.overflow_backed (W i D) c.
 Proof.
   intros R [Low _]. split.
-  - intros v m Hist K ro arr Heap x Range. pose proof (shape _ _ _ _ _ Hist Heap) as S. split.
+  - intros v m Hist K ro arr Heap NoneIssued x Range. pose proof (shape _ _ _ _ _ Hist Heap) as S. split.
     + intros b r Keep Found. destruct Hist as (_ & _ & Regions & _). rewrite Regions in Found.
       destruct (only_object _ _ Found) as [-> ->]. destruct (S Keep) as [_ Null].
       split; [right; change (80 <= x); lia|]. split; [intros [Bad _]|intros a q (o & _ & _ & Bad & _)]; contradiction.
-    + intros lw cap Ref. contradiction (no_shadow _ _ _ _ _ Hist S _ _ Ref).
+    + split; [intros lw cap Ref; contradiction (no_shadow _ _ _ _ _ Hist S _ _ Ref)|].
+      intros (k & j & Held & _). contradiction (NoneIssued k j Held).
   - intros v m Hist x Range. pose proof (member i _ (proj1 (proj1 (initial_call _ _ _ R)))) as Fn.
     unfold PacketRoot.stack_end,PacketRoot.adapter in Range. rewrite Fn in Range. both i;
       change (stack (call_machine c)+8 <= x < stack (call_machine c)+8+8*0) in Range; lia.

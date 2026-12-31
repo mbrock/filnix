@@ -97,7 +97,7 @@ Definition imports n := match lower n with Some _ => true | _ => false end.
 Definition valid n v := (n = "pizlonated_g" /\ published v (Cache 16 64)) \/ n = "filc_allocate".
 Definition loan c n (_:machine) := n = "filc_allocate" -> DirectGrants.frame first (call_machine c).
 Definition world := SelectRuntime.World valid loan history (fun _ _ => released)
-  (fun _ => (64,64)) PublishedData.table origins 2064 lower fast imports [PublishedData.key] empty_frame (0,0).
+  (fun _ => (64,64)) PublishedData.table origins 2064 lower (fun _ _ => False) fast imports [PublishedData.key] empty_frame (0,0).
 Definition V := @ImageViews.constant 2 world.
 Lemma accepted : ImageBuild.check T 0 source lines points 2 = true.
 Proof. vm_compute. reflexivity. Qed.

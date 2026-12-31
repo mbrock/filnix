@@ -55,7 +55,7 @@ Proof.
   - intros Framed i I.
     destruct (BufferedScan.loaded_origin _ _ _ _ v _ _ "c"%string _ G Origins Full Fn Plan (or_intror (or_introl eq_refl)) (Origin Framed))
       as (_ & _ & _ & _ & Total & _).
-    eapply classified_more; [exact Meta| |eapply SelectMapEntry.entry_words; [exact Args|exact Image|exact Test|exact Framed|]].
+    eapply classified_more with (K:=K); [exact Meta| |exact (fun _ _ H => H)|eapply SelectMapEntry.entry_words; [exact Args|exact Image|exact Test|exact Framed|]].
     + intros x obj Live At. split; [exact Live|now exists obj].
     + unfold ordinary,word_at in I. unfold word_at,entry_plan,share_param_lowers in Total.
       pose proof (read_at_range S32 (bytes v) (word_at v (word_at v (frame_link rc s+8))+36)) as A.

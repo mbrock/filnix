@@ -44,7 +44,7 @@ Proof.
   pose proof (linked_origins _ _ H) as Origins.
   pose proof (proj1 (RootScan.active_shape _ _ _ _ a inner c s l u K ro arrays Valid Setup Origins Back Fn State Heap (proj1 Scanned))) as Shape.
   eapply (resume_map_by w md os rt a c inner s l u v K ro arrays pl rc next K Preserve Origins T Shape Fn Plan Ctx Framed State Heap Scanned);
-    [|exact Meta| | | |exact Eq|exact After|auto].
+    [|exact Meta| | | |exact Eq|exact After|auto|auto].
   - unfold helper_prefix. cbn zeta. fold base.
     assert (SP : stack u = stack arg) by reflexivity. split; [lia|]. split; [lia|]. split; [lia|].
     exists ls. pose proof (suspended_prefix _ _ _ _ _ _ _ Chain Frame) as Prefix.

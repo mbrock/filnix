@@ -41,7 +41,7 @@ Proof.
   rewrite Rule in Eq. injection Eq as Y _. subst ys.
   inversion Given; subst. match goal with H : adapted _ _ [ptr] _ |- _ => inversion H; subst end.
   match goal with H : home_lower _ _ _ _ _ _ _ |- _ =>
-    destruct H as [[[_ [Bad|(i & Cap & Ki)]]|(i & r & At & Dead & _)]|(n & Bad & _)] end; try discriminate.
+    destruct H as [[[_ [Bad|(i & Cap & Ki)]]|(i & r & At & Dead & _)]|[(n & Bad & _)|(k & i & Bad & _)]] end; try discriminate.
   - unfold object_cap in Cap. destruct (ro i); [discriminate|]. injection Cap as E. now subst.
   - destruct (only mem0 _ _ eq_refl At) as [_ ->]. discriminate.
 Qed.
@@ -52,7 +52,7 @@ Proof.
   unfold FixedActivation.admission. rewrite (eq_refl : fixed_buffer first = true).
   intros (_ & _ & _ & site & xs & Entry & _).
   destruct Entry as (_ & _ & _ & _ & _ & _ & _ & _ & _ & words & K & ro & fr &
-    Cells & _ & _ & _ & _ & (_ & _ & Roots & _) & _).
+    Cells & _ & _ & _ & _ & (_ & _ & (_ & _ & Roots) & _) & _).
   exact (no_seed W0 K detached (saved_origin detached) mem0 argv eq_refl ltac:(intros; discriminate)
     (Roots argv MainCells.region0 (kept_argv _ _ _ _ _ _ Cells) eq_refl)).
 Qed.

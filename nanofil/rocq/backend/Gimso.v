@@ -301,7 +301,9 @@ Definition owns runtime assembly (call : function_call) (ir : config) (state : m
         (access_address access) (access_size access) (access_rights access) \/
   file_read runtime assembly
         (access_address access) (access_size access) (access_rights access) \/
-  singleton_read runtime access \/ marking_read runtime access \/ function_object_read runtime access.
+  singleton_read runtime access \/ marking_read runtime access \/ function_object_read runtime access \/
+  let fr := c_frame ir in operand_header (fr_fn fr) (fr_at fr) (fr_env fr)
+    (access_address access) (access_size access) (access_rights access).
 
 (** A word outside the caller's loan does not become writable when
     the file reserves it for a getter. *)
@@ -309,7 +311,7 @@ Example cache_write_not_owned rt assembly call ir state p :
   getter_read rt assembly p 8 Read -> ~ owned call (c_mem ir) state p 8 Write ->
   ~ owns rt assembly call ir state (mkMemoryAccess p 8 Write).
 Proof.
-  intros _ Outside [Loan|[Cache|[[Bad _]|[[Bad _]|[Bad _]]]]];
+  intros _ Outside [Loan|[Cache|[[Bad _]|[[Bad _]|[[Bad _]|[Bad _]]]]]];
     [exact (Outside Loan)|exact (cache_write_denied rt assembly p Cache)|discriminate..].
 Qed.
 
@@ -355,6 +357,9 @@ Hypothesis selection : forall program assembly runtime (addrs : line_addresses r
     four-byte flag in which the runtime records whether the collector is marking.
     It may also read a function object's eight-byte upper bound, its
     flag byte at offset 14 and a variadic function's linked body word.
+    A check may read the bound, tag word or flag bytes of the handle
+    it checks. [checked_home] relates the checked operand to the lower
+    word held by the machine.
     Every payload access needs
     a [[capability]] that the IR holds or loads and that permits the access. *)
 Definition memory_safe (program : module) (assembly : list line) : Prop :=
@@ -409,17 +414,23 @@ Proof.
     rewrite Decode in Dec. injection Dec as <-.
     destruct (Operands _ _ _ Touch) as [Own|[Cache|(_ & _ & Access)]].
     + left. left. destruct Match as (_ & _ & Mem & _). rewrite Mem. exact Own.
-    + left. right. destruct access. exact Cache.
-    + right. destruct Access as [Operand|Other].
-      { left. exact (access_matches _ _ _ _ _ _ Match Operand). }
-      right. destruct Match as ((Fn & _ & _ & Point) & _ & Mem & _ & Reads).
-      cbn zeta. rewrite Fn,Point,Mem. destruct Other as [Snapshot|Cursor].
-      * left. destruct Snapshot as (R & Width & Var & label & b & i & AtEntry & Binding & Rest).
+    + left. right. destruct access. destruct Cache as [A|[A|[A|A]]]; auto 6.
+    + destruct Access as [Operand|Other].
+      { right. left. exact (access_matches _ _ _ _ _ _ Match Operand). }
+      destruct Match as ((Fn & _ & _ & Point) & _ & Mem & _ & Reads).
+      destruct Other as [Snapshot|[Cursor|Header]].
+      * right. right. cbn zeta. rewrite Fn,Point,Mem. left.
+        destruct Snapshot as (R & Width & Var & label & b & i & AtEntry & Binding & Rest).
         split; [exact R|]. split; [exact Width|]. split; [exact Var|]. exists label,b,i.
         split; [exact AtEntry|]. split; [now rewrite <- (Cut label AtEntry Var)|exact Rest].
-      * right. destruct Cursor as (R & label & d & k & q & rest & j & ptr & x & next & Here & Binding & Rest).
+      * right. right. cbn zeta. rewrite Fn,Point,Mem. right.
+        destruct Cursor as (R & label & d & k & q & rest & j & ptr & x & next & Here & Binding & Rest).
         split; [exact R|]. exists label,d,k,q,rest,j,ptr,x,next. split; [exact Here|]. split; [|exact Rest].
         rewrite <- (Reads _ q (loses_same _ _)); [exact Binding|rewrite Here; now left].
+      * left. right. right. right. right. right. cbn zeta. rewrite Fn,Point.
+        destruct Header as (R & q & a & cap & b & Test & Binding & Rest).
+        split; [exact R|]. exists q,a,cap,b. split; [exact Test|]. split; [|exact Rest].
+        rewrite <- (Reads _ q (loses_same _ _)); [exact Binding|now apply (SelectTerms.checked_use _ _ _ Test)].
 Qed.
 
 (** The IR has no stack limit and its integer division is total.

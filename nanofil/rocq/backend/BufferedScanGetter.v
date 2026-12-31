@@ -19,7 +19,7 @@ Local Open Scope Z_scope.
 Theorem scan w md os {rt} (a : addresses rt (output_lines os)) c inner s l u (K : tracked) ro arrays pl rc :
   let outer := call_machine c in let f := lf_fn (lc_frame l) in let m := lc_mem l in
   let sy := Abi.module_symbols md in let pm := function_placement sy f in
-  let small := plain (fun x => K x /\ traced w K u (passed u) m x) in
+  let small := scanned w K u (passed u) m in
   validated md -> plain_module md -> no_dropped_reads md -> honest w rt ->
   BufferedBase.setup w md c inner -> In (IFunc f) md ->
   Abi.lower_function sy f = Some pl -> allocated_context sy f pl = Some rc ->
@@ -69,7 +69,8 @@ Proof.
   assert (Frozen : forall i, pins (registered_frame w) i -> frozen (private (registered_frame w)) outer (addr i)).
   { exact (BufferedPins.frozen_at _ _ _ Ready). }
   destruct (collect_frame_by w md rt c inner l s u ls (passed u) "c" pl rc K ro arrays (lf_store (lc_frame l))
-    Valid Plain Reads Preserve H Frozen ltac:(intros p Low Up; apply (BufferedScan.stack_word _ _ _ u p Ready Map); fold outer; lia)
+    Valid Plain Reads Preserve H Frozen (BufferedScan.frozen_handles _ _ _ Ready)
+    ltac:(intros p Low Up; apply (BufferedScan.stack_word _ _ _ u p Ready Map); fold outer; lia)
     T Saved Chain Parents ltac:(lia) TLS NZ Fn Plan Ctx Framed Body ltac:(right;now left) ltac:(now rewrite Passed)
     Heap Live (proj2 (proj2 Scanned)) All) as (Kept & Roots & Now & Older).
   split; [exact Passed|]. split; [exact Range|]. split; [exact Align|]. split; [exact Protect|]. split; [exact NZ|]. split; [lia|].

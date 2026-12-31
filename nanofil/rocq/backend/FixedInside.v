@@ -38,7 +38,7 @@ Proof.
   - apply (cache_unchanged _ _ _ _ _ _ Cache). intros n g flag Entry x Range. apply Change.
     pose proof (entry_cache _ _ _ Stable n g flag Entry x Range) as Away. fold s in Away. unfold reserved,cc,cc_at in *. lia.
   - eapply protected_transport; [exact Apart|exact Current|reflexivity|exact Eq|exact Same].
-  - eapply shadow_transport; [exact Rules|exact Current|auto|reflexivity|reflexivity|exact Map|exact Eq|exact Same].
+  - eapply shadow_transport; [exact Rules|exact Current|auto|auto|reflexivity|reflexivity|exact Map|exact Eq|exact Same].
 Qed.
 
 Definition context_at c b K ro := let s := call_machine c in

@@ -16,9 +16,9 @@ Lemma words_above w (K K' : SelectFootprint.tracked) m m' u v h floor :
   (forall x, floor <= x -> bytes v x = bytes u x) -> metadata_kept w u v ->
   (forall x obj, K x -> object_region x (m_regions m) = Some obj ->
     K' x /\ exists next, object_region x (m_regions m') = Some next) ->
-  slot_words w K' m' v h (word_at v (h+8)).
+  (forall k i, handles K k i -> handles K' k i) -> slot_words w K' m' v h (word_at v (h+8)).
 Proof.
-  intros a Words Above Same Meta More.
+  intros a Words Above Same Meta More Handles.
   assert (Word : forall p, floor <= p -> word_at v p = word_at u p).
   { intros p P. apply read_at_agree. intros i I. apply Same. lia. }
   assert (Lift : forall p o, frame_chain v h (word_at v (h+8)) p o -> frame_chain u h a p o).
@@ -31,7 +31,7 @@ Proof.
   destruct (counts_kept _ _ _ _ Meta List) as (Eq & _ & Counts).
   unfold ordinary in I. rewrite Eq,(proj1 (Counts 16 ltac:(auto))),(proj1 (Counts 36 ltac:(auto))),
     (proj1 (Counts 40 ltac:(auto))) in I.
-  rewrite Word by lia. exact (classified_more _ _ _ _ _ _ _ _ Meta More (Words _ _ Old i I)).
+  rewrite Word by lia. exact (classified_more _ _ _ _ _ _ _ _ Meta More Handles (Words _ _ Old i I)).
 Qed.
 
 Theorem push_words w K m before u addr h thread :
@@ -42,7 +42,7 @@ Theorem push_words w K m before u addr h thread :
   metadata_kept w before v -> slot_words w K m v h (word_at v (h+8)).
 Proof.
   intros v [[_ Shape] Words] SP Same Meta.
-  eapply words_above with (floor:=stack before); [exact Words| | |exact Meta|].
+  eapply words_above with (floor:=stack before); [exact Words| | |exact Meta| |auto].
   - intros p o Link. destruct (Shape _ _ Link) as (Lo & _ & _ & _ & _ & _ & List & _). auto.
   - intros x X. rewrite <- Same by (now right). unfold v,push_address. rewrite wrap_small.
     + apply write_bytes_outside. cbn. lia.

@@ -78,7 +78,7 @@ Proof.
   destruct (poll_ok _ _ H K _ _ Call Run) as [Conv _].
   destruct (restore_call (rc_cx rc) _ _ origin Conv Addr ltac:(change (top arg+16 <= tls arg+16 \/ tls arg+24 <= top arg+8); lia)) as [Store _].
   eapply (resume_map w md os rt a c s l u v K ro arrays pl rc next K Valid Ready (linked_origins _ _ H) Back Fn Plan Ctx Framed State Heap Scanned);
-    [|exact Meta| | | |exact Eq|exact After|auto].
+    [|exact Meta| | | |exact Eq|exact After|auto|auto].
   - unfold helper_prefix. cbn zeta. fold base.
     assert (SP : stack u = stack arg) by reflexivity. split; [lia|]. split; [lia|]. split; [lia|].
     exists ls. pose proof (suspended_prefix _ _ _ _ _ _ _ Chain Frame) as Prefix.

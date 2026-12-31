@@ -84,6 +84,7 @@ Proof.
 Qed.
 Lemma snapshot_apart v : SelectRuntime.separated local_bytes (kept frame) promoted (arrays frame) v.
 Proof.
+  apply PlainHandles.plain_separated.
   intros x X b obj _ Found. destruct (only_snapshot _ _ Found) as [-> ->].
   split; [|split; [intros [Bad _]|intros a q (o & _ & _ & Bad & _)]; contradiction].
   change (131216 <= x < 131328) in X. right. change (81936 <= x). lia.
@@ -108,7 +109,7 @@ Proof.
     + discriminate.
     + contradiction.
     + contradiction.
-  - split; [intros lw b flag|intros lw n]; intros (d & r & a & _ & _ & _ & Bad & _); contradiction.
+  - apply PlainHandles.plain_shadow. split; [intros lw b flag|intros lw n]; intros (d & r & a & _ & _ & _ & Bad & _); contradiction.
   - intros x X. pose proof (meta _ X) as Range.
     assert (All : forallb (fun y => (bytes sent y =? bytes input y))
       (SelectCrossCut.region 2560 16 ++ SelectCrossCut.region 4080 136 ++
@@ -166,6 +167,7 @@ Proof.
       change (~ (98304 <= x < 131216 \/ 128 <= x < 152 \/ 256 <= x < 768)). lia.
     + split; [intros p cap Bad;contradiction|]. split; [intros x X n g flag;discriminate|].
       split; [intros p cap Bad;contradiction|]. split; [|split;intros b Bad;contradiction].
+      apply PlainHandles.plain_separated.
       intros x X b obj _ Found. destruct (only_snapshot _ _ Found) as [-> ->].
       split; [|split; [intros [Bad _]|intros a q (o & _ & _ & Bad & _)]; contradiction].
       change (131216 <= x < 131408) in X. right. change (81936 <= x). lia.
@@ -173,7 +175,7 @@ Proof.
     + intro x. change (131216 <= x < 131408 <-> 131328 <= x < 131408 \/
         (131216 <= x < 131328 /\ ~ (98304 <= x < 131216 \/ 128 <= x < 152 \/ 256 <= x < 768))). lia.
     + split; [intros x cap; change (False <-> False \/ False);tauto|].
-      split; [intros b;change (False <-> False \/ False);tauto|intro ix;reflexivity].
+      split; [intros b;change (False <-> False \/ False);tauto|split; intros; reflexivity].
 Qed.
 Lemma both ptr o : frame_chain sent (top sent) (word_at sent (top sent+8)) ptr o ->
   (ptr = 131216 /\ o = 8321) \/ (ptr = 131336 /\ o = 16543).
@@ -222,7 +224,7 @@ Proof.
     split; [|split;[exact pushed|split;[|exact registered2]]].
     + split; [exact caller_link|]. split; [intros x cap Bad; contradiction|].
       split; [intros x X;exact X|exact scan].
-    + split; [|intros n a b Bad;discriminate]. split; [vm_compute;reflexivity|]. split; [exact RelayFirst.packet_ready|].
+    + split; [|split; [intros n a b Bad|intros n a h b Bad]; discriminate]. split; [vm_compute;reflexivity|]. split; [exact RelayFirst.packet_ready|].
       split; [reflexivity|]. split; [reflexivity|]. split; [vm_compute;easy|].
       split; [exact survived|]. split; [exact one_row|]. intros x X;reflexivity.
   - repeat split;reflexivity.

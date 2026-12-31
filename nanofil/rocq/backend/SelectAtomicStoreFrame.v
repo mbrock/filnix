@@ -88,7 +88,7 @@ Proof.
     pose proof (proj1 (exit_link _ _ _ Area Framed)). unfold frame_link,at_slot. lia. }
   destruct (current_origin _ _ _ _ _ _ _ _ State _ _ Plan Ctx Framed) as (which & Either & Symbol).
   rewrite <- (proj1 (previous _ _ _ Frame Framed TLS)) in Symbol.
-  set (small := plain (fun x => K x /\ traced w K u (word_at u (top u+8)) m x)).
+  set (small := scanned w K u (word_at u (top u+8)) m).
   assert (Current : retained_on w md c curr u K ro arrays) by (destruct Heap; constructor; assumption).
   destruct (collect_frame w md rt c curr s u ls _ which pl rc K ro arrays original Valid Plain Reads Ready H Map Chain Parents
     ltac:(lia) TLS NZ Fn Plan Ctx Framed Body Either Symbol Current Live (proj2 (proj2 Scanned)) All) as (Kept & Roots & Now & Older).

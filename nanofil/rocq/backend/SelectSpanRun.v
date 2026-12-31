@@ -56,10 +56,11 @@ Lemma span_run w md K ro arrays entry rc b idx low high p d src dst off cap pc u
   slot (rc_cx rc) (KLower (KTmp p)) = Some off -> slot_access rc c entry (lc_mem l) u off S64 Read ->
   unique_labels code = true -> placed_at code pc lines -> (forall j, (pc < j < last)%nat -> cut j = false) ->
   retained_on w md c l u K ro arrays -> lower_on K (lc_mem l) ro u lw cap -> linked_lower rt ro lw cap ->
+  SelectTerms.guard_operand lo l lw cap ->
   (forall v, delivered u RAX bit v -> wrap S32 bit = bit -> exists next, lreachable ge lo l next /\
     run (cut last) next last (set_reg S64 (home_register dst) bit v)) -> run false l pc u.
 Proof.
-  intros lines last x lw bit Reg Dst Slot Access Unique Here Open Heap Root Link End.
+  intros lines last x lw bit Reg Dst Slot Access Unique Here Open Heap Root Link Current End.
   set (site := local_label (rc_cx rc) b idx).
   set (tests := span_paths (site "span0") (site "span1") low high).
   set (tail := tests ++ rstore_key rc "rax" (KTmp d)).
@@ -73,7 +74,7 @@ Proof.
   assert (Stop : last = S mid).
   { unfold last,mid. rewrite Len. unfold tail. rewrite length_app. unfold rstore_key. rewrite Dst. cbn [List.length]. lia. }
   assert (Fits : raw_address x 0 = x) by (unfold raw_address; rewrite Z.add_0_r; apply Z.mod_small,get_reg_range).
-  eapply span_segment; [exact Unique|exact Test| |exact Heap|exact Root|exact Link| |exact (eq_trans A Fits)|exact C|].
+  eapply span_segment; [exact Unique|exact Test| |exact Heap|exact Root|exact Link|exact Current| |exact (eq_trans A Fits)|exact C|].
   - intros j Range. apply Open. fold tests in Range. lia.
   - split; [reflexivity|]. split; [reflexivity|]. intros q [->|[->|[r ->]]] Ne; try destruct r; reflexivity.
   - intros v Result. fold tests mid. rewrite Open by (unfold mid in *; lia).

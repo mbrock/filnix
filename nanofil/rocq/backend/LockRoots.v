@@ -27,12 +27,12 @@ Proof.
   - exact initial.
   - apply clean.
   - intros g Bad. contradiction.
-  - apply local_heap; [exact above|exact initial|intros Bad; contradiction].
+  - apply local_heap; [exact above|exact initial|intros Bad; contradiction|exact none_unissued].
   - exact empty_cache.
   - apply (apart _ _ _ _ _ _ (fun _ => false)); [exact above|exact initial|intros Bad; contradiction].
-  - apply (rules _ _ _ _ _ (fun _ => false)); [exact initial|intros Bad; contradiction].
+  - apply (rules _ _ _ _ _ (fun _ => false)); [exact initial|intros Bad; contradiction|exact none_unissued].
   - intros x X. split; reflexivity.
-  - constructor; [intros x X|intros p cap Bad|intros x Bad|intros p o Link|intros i Bad|intros b Bad];
+  - constructor; [intros x X|intros p cap Bad|intros x Bad|intros p o Link|intros i Bad|intros b Bad|intros k i Bad];
       try contradiction; repeat split; reflexivity.
   - intros b Bad. contradiction.
 Qed.
@@ -45,7 +45,8 @@ Proof.
   { intros p o Link. pose proof (proj1 (one p o Link)) as P. clear Link. subst p.
     change (131344 <= 131352 /\ 0 <> 131352). lia. }
   split; [split; [vm_compute; easy|split; [vm_compute; easy|split; [vm_compute; easy|now exists []]]]|].
-  split; [|intros b r Bad; contradiction]. split; [left; reflexivity|].
+  split; [|split; [exact none_unissued|split; [intros k i Bad|intros b r Bad]; contradiction]].
+  split; [left; reflexivity|].
   intros p o Link. destruct (one p o Link) as [P O]. clear Link. subst p o. split; [apply Z.le_refl|].
   split; [eexists; now left|]. intros i Index. change (1 < 2^32-1 /\ 0+0 <= 1 /\ 1-0-0 <= i < 1-0) in Index. lia.
 Qed.

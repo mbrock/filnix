@@ -33,21 +33,23 @@ Proof.
   unfold ordinary in Ord. cbn zeta in Ord. rewrite Origin,!Read in Ord by lia. change (0 <= i < 1 - 0 - 0) in Ord.
   replace x with 132392 by lia. exact R.
 Qed.
-Lemma outside hs ks D C th m0 : m_regions m0 = [] -> outer C = input ->
+Lemma outside hs ks D C th m0 : authorized shared (kept C) -> m_regions m0 = [] -> outer C = input ->
   registered_generic shared th (targetcall hs xs m0) C D ->
   SelectRetained.holds D (rebind shared D) (targetcall hs xs m0) (post m0) (answer ks) (kept F) (readonly F) (arrays F).
 Proof.
-  intros Empty Base ((_ & Num & _ & Typed & _) & Private & _ & _ & Pins).
+  intros Auth Empty Base ((_ & Num & _ & Typed & _) & Private & _ & _ & Pins & HandlePins).
   assert (Keep : frame_unchanged D (pushed hs) (answer ks)).
   { intros x X. apply stack_ok. apply Private in X as [Bad|[Y _]]; [contradiction|]. rewrite Base in Y. change (stack (pushed hs)+8 <= x < 132432) in Y. rewrite sp_push in Y. exact Y. }
-  constructor; [exact Keep| |intros x X b obj Bad; contradiction|exact (survives _ _ (ok_push hs) (head_push hs) (ok_answer ks))| |intros b _ Bad; contradiction].
+  constructor; [exact Keep| | |exact (survives _ _ (ok_push hs) (head_push hs) (ok_answer ks))| |intros b _ Bad; contradiction|].
   - intros x c Root. pose proof (root_is_zero _ D (ok_push hs) (head_push hs) Num _ _ Root) as Z.
     specialize (Typed x c Root). change (home_lower shared (kept C) m0 (readonly C) (pushed hs) (word_at (pushed hs) x) c) in Typed.
-    rewrite Z in Typed. rewrite (zero_cap _ _ _ _ _ Empty Typed).
+    rewrite Z in Typed. rewrite (zero_cap _ _ _ _ _ Auth Empty Typed).
     assert (Same : word_at (answer ks) x = word_at (pushed hs) x).
     { apply read_at_agree. intros i I. apply Keep. apply (proj1 (Num x c Root)). change (0 <= i < 8) in I. lia. }
     rewrite Same,Z. apply zero_lower.
+  - apply PlainHandles.plain_separated. intros x X b obj Bad. contradiction.
   - intros i Pin. apply Pins in Pin as [_ [_ [r0 Row]]]. change (object_region i (m_regions m0) = Some r0) in Row. rewrite Empty in Row. discriminate.
+  - intros kind i Pin. apply HandlePins in Pin as [_ Held]. contradiction (Auth kind i Held).
 Qed.
 Lemma retained_answer ks D m0 : m_regions m0 = [] -> retained (rebind shared D) input (post m0) (answer ks) (kept F) (readonly F) (arrays F).
 Proof.
@@ -60,6 +62,6 @@ Proof.
   - intros a Map Change. constructor; intros; contradiction.
   - intros n g flag. discriminate.
   - intros x P b obj Bad. contradiction.
-  - split; [intros lw b flag|intros lw n]; intros (d & r0 & a & Bad & _); contradiction.
+  - apply PlainHandles.empty_shadows.
   - exact (PacketDelivery.metadata D _ _ (proj1 (proj2 initial)) (proj1 (ok_answer ks))).
 Qed.

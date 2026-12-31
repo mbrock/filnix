@@ -186,7 +186,7 @@ Proof.
     - unfold y,reg64_at. rewrite get_set_reg_same by reflexivity. exact Small.
     - split; auto.
     - eapply retained_change_by; [exact (preserve _ _ _ Ready)|exact Kept|reflexivity|intros; split; reflexivity].
-    - right. exists n. split; [reflexivity|now split]. }
+    - right. left. exists n. split; [reflexivity|now split]. }
   destruct (checked_getter _ _ Test) as (lk & align & items & linkage & flags & Member & Flags & Fits).
   destruct (In_nth_error _ _ Member) as [i At].
   destruct (getter_position _ _ _ _ _ _ _ _ _ Built Unique At Flags) as (dst & Label & Warm & Cold & Off & Table & Defined).

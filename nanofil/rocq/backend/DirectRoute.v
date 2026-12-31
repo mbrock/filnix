@@ -72,8 +72,9 @@ Proof.
         split; [exact (outer_links direct_start)|]. split; [exact DirectFrameWitness.one_row|].
         split; [exact (proj1 DirectFrameWitness.slots)|].
         change (argument_sources shared F direct_child).
-        intros n p b. cbn [direct_child invoke row callee call_function call_arguments bindings SelectNine.Body.nine fn_params combine fold_left put lookup].
-        destruct (name_eqb _ _); discriminate.
+        split; [intros n p b|intros n p h i];
+          cbn [direct_child invoke row callee call_function call_arguments bindings SelectNine.Body.nine fn_params combine fold_left put lookup];
+          destruct (name_eqb _ _); discriminate.
 Qed.
 Lemma wrong_relocation : ~ packet (fun _ => symbols).
 Proof. intros (_ & _ & _ & (p & name & _ & _ & Rel & _) & _). vm_compute in Rel. discriminate. Qed.

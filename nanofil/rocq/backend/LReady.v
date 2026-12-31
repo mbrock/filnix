@@ -7,6 +7,7 @@ From Backend Require Import Asm Plan Abi Layout Regs Amd64Flow Amd64Step Amd64Pr
   Amd64Compiled Amd64AuditCompiler Amd64AuditInterface Amd64AuditWorld Amd64Checks Gimso Amd64NativeHeap
   Amd64Machine Amd64Word Amd64Memory Amd64Procedure Amd64GetterCache SelectRep SelectFootprint SelectRuntime SelectTerms
   SelectHeap SelectCall SelectCrossEdge SelectLocalSpace InitialCaps LData LMachine LIR LRun.
+From Backend Require PlainHandles.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope Z_scope.
@@ -16,7 +17,7 @@ Definition caches n := if name_eqb n (TAtom "first_data") then Some (Cache 16 40
 (** The root's world publishes the wrapper address and sets aside the high interval for locals. *)
 Definition w := SelectRuntime.World (fun _ _ => False) (fun _ _ _ => True)
   (fun v _ => accessible S32 32 v = true) (fun _ _ => released) (fun _ => (0,0)) caches root_origins 2064
-  (fun n => if name_eqb n (fn_name wrapfn) then Some 24576 else None) (fun _ => None)
+  (fun n => if name_eqb n (fn_name wrapfn) then Some 24576 else None) (fun _ _ => False) (fun _ => None)
   (fun n => name_eqb n (fn_name wrapfn)) [] empty_frame (lo,hi).
 (** The compiler supplies the calling convention against which we check the root's arguments. *)
 Definition spec : interface.
@@ -93,7 +94,7 @@ Proof.
         change (32768 <= x < 131400 \/ 144 <= x < 152 \/ 256 <= x < 768) in X.
         change (32768 <= x < 131408 \/ 128 <= x < 152 \/ 256 <= x < 768). lia. }
       split; [intros x X b r _; apply clear; exact X|]. split.
-      { apply no_frames; [vm_compute; reflexivity|]. intros b r _ F. change (object_region b (m_regions m0) = Some r) in F. rows F.
+      { apply no_frames; [vm_compute; reflexivity|]. apply PlainHandles.plain_roots. intros b r _ F. change (object_region b (m_regions m0) = Some r) in F. rows F.
         - apply (SelectRuntime.registered w _ _ _ _ (TAtom "first_data") (Cache 16 4096) false eq_refl). vm_compute. repeat split.
         - apply (SelectRuntime.registered w _ _ _ _ (TAtom "second_data") (Cache 48 8192) false eq_refl). vm_compute. repeat split. }
       split.
@@ -117,7 +118,7 @@ Proof.
         - split; [intros o info (key & [E|[E|[]]]); injection E as H B C; subst; vm_compute; easy|].
           intros x Meta. split; [reflexivity|]. change (~ (32768 <= x < 131408 \/ 128 <= x < 152 \/ 256 <= x < 768)).
           pose proof (meta _ Meta). lia. }
-      split; [split; [intros lw b flag|intros lw n]; intros (d & r & a & _ & F & _ & NZ & _); exact (False_rect _ (NZ (zero _ _ F)))|].
+      split; [apply PlainHandles.plain_shadow; split; [intros lw b flag|intros lw n]; intros (d & r & a & _ & F & _ & NZ & _); exact (False_rect _ (NZ (zero _ _ F)))|].
       split; [|apply empty_registration]. intros x Word b r _ F. split.
       * assert (X : x < 4080 \/ 8200 <= x).
         { destruct Word as [R|Meta|Frame|n g flag Entry Range|g Bad|u b0 r0 a lw Change D Found P NZ].
@@ -152,7 +153,7 @@ Proof.
     rewrite (proj2 (Change (32+ix) ltac:(change (~ (32768 <= 32+ix < 131400 \/ 144 <= 32+ix < 152 \/ 256 <= 32+ix < 768)); lia))). now apply Mark.
   - intros v t m K ro arrays b r a z value Mark _ _ _ _ _ _ Map _. split; [|reflexivity].
     change (accessible S32 32 t = true). unfold accessible. rewrite Map. exact Mark.
-  - intros v t m K ro arrays b r a z value Mark _ _ _ _ _ _ _ _ _ _ Map _. split; [|reflexivity].
+  - intros v t m K ro arrays b r a z value Mark _ _ _ _ _ _ _ _ _ _ _ Map _. split; [|reflexivity].
     change (accessible S32 32 t = true). unfold accessible. rewrite Map. exact Mark.
   - apply flat_locals; [reflexivity|]. intros f [E|[]]. injection E as <-. reflexivity.
   - unfold inline_space,cc,cc_at,stack_slack. change (tls (call_machine first)) with 128. change (limit (call_machine first)) with 65536.

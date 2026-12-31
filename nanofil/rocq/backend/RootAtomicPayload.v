@@ -81,7 +81,7 @@ Proof.
       ltac:(change (limit (call_machine c) <= stack v + 0); pose proof (exit_limit _ _ _ Area); pose proof (proj1 (proj2 Frame)); lia)
       (eq_trans TLS (eq_trans Thread T)) RSI I (eq_sym RCX) ltac:(unfold reg64_at; now rewrite R8) Input Loan eq_refl) as Update.
     destruct (call_helper rt (update_name false) v) as [t|] eqn:Call; [|exact Update].
-    intros Storage AtNext. destruct Update as (Conv & Stack & Lock & More & arr & Grow & Old & Ret & _).
+    intros Storage AtNext. destruct Update as (Conv & Stack & Lock & More & arr & Grow & Handles & Old & Ret & _).
     rewrite Z.add_0_r in Stack.
     assert (Saved : RootSaved.intact c inner t).
     { intros y Range0. rewrite <- Intact by exact Range0. apply Stack.
@@ -107,9 +107,9 @@ Proof.
       - destruct (RootPollMoves.follow _ _ _ _ _ _ J m ro v Valid Plain Reads Env MemberFn Reach Path Now) as (_ & There & _).
         destruct (RootPush.reached_ready _ _ _ _ Valid Plain Reads Env MemberFn There) as [_ [D R]].
         exact (SelectForwardKeep.past_helper f D b [] raw locs rest j R ltac:(discriminate) Skip).
-      - intros name ptr InT Needed Not Read off Slot. eapply home_change; [exact (Need name ptr InT Needed Not Read off Slot)|reflexivity|auto|auto|intros; now split]. }
+      - intros name ptr InT Needed Not Read off Slot. eapply home_change; [exact (Need name ptr InT Needed Not Read off Slot)|reflexivity|auto|exact Handles|auto|intros; now split]. }
     destruct (atomic_after w md os a x c inner s st locals cs b ins rest j m fuel t J ro More arr last addr value tag base obj Plan Ctx Current Only
-      ltac:(destruct Ret; constructor; assumption) Older Rows (eq_trans Lock Free) Member Found Pos Grow Old Dem Local Installed) as [Final Resident].
+      ltac:(destruct Ret; constructor; assumption) Older Rows (eq_trans Lock Free) Member Found Pos Grow Handles Old Dem Local Installed) as [Final Resident].
     exists next. split; [exact Reached|]. replace (S (pc+5)) with (pc+6)%nat by lia.
     apply (Exit t value tag Full Saved Map Final Resident). intros d Safe _ _. rewrite (Words d (slot_range _ _ _ _ Safe)). unfold contents. now rewrite Bytes.
 Qed.

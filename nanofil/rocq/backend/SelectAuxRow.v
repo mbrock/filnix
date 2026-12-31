@@ -62,7 +62,7 @@ Proof.
   cbn zeta. rewrite (proj1 (Keep slot (or_introl eq_refl))). intro NZ.
   rewrite (proj1 (Keep _ (or_intror (conj NZ (or_introl eq_refl))))). intros j Range.
   rewrite (proj1 (Keep _ (or_intror (conj NZ (or_intror (ex_intro _ j (conj Range eq_refl))))))).
-  eapply classified_more; [exact Meta| |exact (Items NZ j Range)].
+  eapply classified_more; [exact Meta| |intros k0 i0 h0; exact h0|exact (Items NZ j Range)].
   intros x obj Live At. split; [exact Live|now exists obj].
 Qed.
 

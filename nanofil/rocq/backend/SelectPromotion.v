@@ -49,26 +49,45 @@ Proof.
 Qed.
 
 Definition visible w K v m xs i := traced w K v (saved_origin v) m i \/ carried K v m xs i.
-Definition small w (K : SelectFootprint.tracked) v m xs := plain (fun i => K i /\ visible w K v m xs i).
+Definition small w (K : SelectFootprint.tracked) v m xs := Track (fun i => K i /\ visible w K v m xs i)
+  (fun k i => handles K k i /\ promoted w K v m xs k i).
+
+Lemma small_plain w K v m xs :
+  let J := small w (plain K) v m xs in
+  (forall b, J b <-> K b /\ visible w (plain K) v m xs b) /\
+  (forall k i, handles J k i <-> False).
+Proof. cbn. intuition. Qed.
 
 Lemma packet_cut w K m ro v xs :
+  authorized w (small w K v m xs) ->
   (forall i x, nth_error xs i = Some x -> packet_word K m ro v i x) ->
   let J := small w K v m xs in packet_roots w J v m xs /\
   forall i x, nth_error xs i = Some x -> packet_word J m ro v i x.
 Proof.
-  intros Cells J. split.
-  - intros i obj [_ [Path|Path]] _.
-    + left. clear obj. induction Path as [b Slot|b Aux|n g f Cache Pub|b r a d target Trace IH Keep F Pos Cap Found Live].
+  intros Auth Cells J. split.
+  - assert (TraceJ : forall i, traced w K v (saved_origin v) m i -> traced w J v (saved_origin v) m i).
+    { intros i Path. induction Path as [b Slot|b Aux|n g f Cache Pub|b r a d target Trace IH Keep F Pos Cap Found Live].
       * now apply direct.
       * now apply auxiliary.
       * eapply registered; eassumption.
-      * eapply through_shadow; [exact IH|split; [exact Keep|now left]|exact F|exact Pos|exact Cap|exact Found|exact Live].
-    + right. clear obj. induction Path as [n p b At Cap Word|b r a d target Trace IH Keep F Pos Cap Found Live].
+      * eapply through_shadow; [exact IH|split; [exact Keep|now left]|exact F|exact Pos|exact Cap|exact Found|exact Live]. }
+    assert (CarryJ : forall i, carried K v m xs i -> carried J v m xs i).
+    { intros i Path. induction Path as [n p b At Cap Word|b r a d target Trace IH Keep F Pos Cap Found Live].
       * eapply packet_root; eassumption.
-      * eapply packet_edge; [exact IH|split; [exact Keep|now right]|exact F|exact Pos|exact Cap|exact Found|exact Live].
+      * eapply packet_edge; [exact IH|split; [exact Keep|now right]|exact F|exact Pos|exact Cap|exact Found|exact Live]. }
+    split; [exact Auth|]. split.
+    + intros k i [_ [[Slot|[Aux|(b & obj & a & Path & Held & Rest)]]|[Cell|(b & obj & a & Path & Held & Rest)]]].
+      * left. now left.
+      * left. right. now left.
+      * left. right. right. exists b,obj,a. split; [now apply TraceJ|]. split; [split; [exact Held|now left]|exact Rest].
+      * right. now left.
+      * right. right. exists b,obj,a. split; [now apply CarryJ|]. split; [split; [exact Held|now right]|exact Rest].
+    + intros i obj [_ [Path|Path]] _; [left; now apply TraceJ|right; now apply CarryJ].
   - intros n x At. pose proof (Cells _ _ At) as C. destruct x as [|p|]; try exact C.
-    destruct C as [Raw Lower]. split; [exact Raw|]. destruct Lower as [[[Nat [Null|(i & Cap & Keep)]]|Free]|Fn];
-      [left; left; auto| |left; now right|now right].
+    destruct C as [Raw Lower]. split; [exact Raw|]. destruct Lower as [[[Nat [Null|(i & Cap & Keep)]]|Free]|[Fn|(k & i & Cap & Word & Keep)]];
+      [left; left; auto| |left; now right|right; now left|].
+    2: { right. right. exists k,i. split; [exact Cap|]. split; [exact Word|]. split; [exact Keep|].
+         right. left. exists n,p. auto. }
     left. left. split; [exact Nat|]. right. exists i. split; [exact Cap|]. split; [exact Keep|]. right.
     eapply packet_root; [exact At|rewrite Cap; unfold object_cap; destruct (ro i); auto|].
     inversion Nat as [|d obj F]; unfold object_cap in *; [destruct (ro i); congruence|].
@@ -90,7 +109,7 @@ Lemma promote_packet w K m ro arrays v t xs :
   exists array, let loan := loans w "filc_promote_args_to_heap"%string v in
   match xs with
   | [] => b = 0 /\ keeps_heap w K loan v t m ro arrays K next ro arrays
-  | _ => keeps_heap w K loan v t m ro arrays (plain (fun x => K x \/ x = new_id m b)) next
+  | _ => keeps_heap w K loan v t m ro arrays (grow K (new_id m b)) next
     (fun x => if oid_eqb x (new_id m b) then true else ro x) (fun x => if oid_eqb x (new_id m b) then array else arrays x)
   end.
 Proof.
@@ -99,7 +118,7 @@ Proof.
   fold b in Effect. rewrite Size in Effect.
   destruct xs as [|x xs].
   - change (b = 0 /\ unchanged w "filc_promote_args_to_heap"%string v t) in Effect.
-    destruct Effect as [Zero Same]. destruct (Same _ _ _ _ Hist Heap) as [History Kept].
+    destruct Effect as [Zero Same]. destruct (Same _ _ _ _ Hist (proj1 Roots) Heap) as [History Kept].
     do 3 (split; [contradiction|]). split; [exact History|]. exists 0. now split.
   - assert (Nonzero : (8 * Z.of_nat (List.length (x::xs)) =? 0) = false) by (apply Z.eqb_neq; cbn [List.length]; lia).
     rewrite Nonzero in Effect. destruct (Effect _ _ _ _ _ Hist Heap eq_refl Cells Roots) as (Fresh & End & Safe & History & Kept).
@@ -115,16 +134,18 @@ Definition helper := "filc_promote_args_to_heap"%string.
     same regions, including pointers whose lower the collector has
     redirected to the free singleton. *)
 Definition extends (K : SelectFootprint.tracked) m (ro : oid -> bool) (more : SelectFootprint.tracked) next (flags : oid -> bool) :=
-  (forall d, K d -> more d) /\ forall d obj, object_region d (m_regions m) = Some obj ->
+  (forall d, K d -> more d) /\ (forall k i, handles K k i -> handles more k i) /\
+  forall d obj, object_region d (m_regions m) = Some obj ->
     K d \/ r_life obj = Freed -> object_region d (m_regions next) = Some obj /\ flags d = ro d.
 
 Lemma old_home w K m ro more next flags v t lw cap :
   extends K m ro more next flags -> metadata_kept w v t ->
   home_lower w K m ro v lw cap -> home_lower w more next flags t lw cap.
 Proof.
-  intros [Grow Old] Meta Root.
-  pose proof (home_change w K K m m ro ro v t lw cap Root eq_refl ltac:(auto) ltac:(auto) Meta) as Here.
-  destruct Here as [Data|Function]; [left|now right].
+  intros (Grow & Handles & Old) Meta Root.
+  pose proof (home_change w K K m m ro ro v t lw cap Root eq_refl ltac:(auto) ltac:(auto) ltac:(auto) Meta) as Here.
+  destruct Here as [Data|[Function|(k & i & Cap & Word & Keep)]]; [left|right; now left|].
+  2: { right. right. exists k,i. auto. }
   destruct Data as [([|d r Found] & Keep)|(d & r & Found & Life & End & Cap & Ne & Name & Header)].
   - left. split; [constructor|now left].
   - assert (Kd : K d) by (destruct Keep as [Bad|(i & E & Ki)]; unfold object_cap in *; [destruct (ro d); discriminate|destruct (ro d),(ro i); congruence]).
@@ -143,7 +164,7 @@ Lemma retain w md rt c l v t K ro arrays more next flags arr :
   forall cfg, lc_mem cfg = next -> retained_on w md c cfg t more flags arr.
 Proof.
   intros m R H [_ Lock Apart Heap Cache Protect Rules Meta Held Hidden] Prefix Valid Loan Run
-    (_ & _ & Locks & _ & Saved & _ & _ & Caches) History Extension Stacks (_ & Shadow & Safe & Space & Private) cfg Eq.
+    (_ & _ & Locks & _ & Saved & _ & _ & Caches) History Extension Stacks (_ & _ & _ & Shadow & Safe & Space & Private) cfg Eq.
   destruct (Locks Lock Apart) as [Lock' Apart']. constructor; try assumption; try rewrite Eq.
   - exact History.
   - exact (Private c Loan Heap).
@@ -151,7 +172,7 @@ Proof.
     intros n g flag Row a b. destruct (Old _ _ _ Row) as (A & B & Hit).
     split; [exact A|]. split; [exact B|]. intros X Y.
     destruct (Hit X Y) as (Addr & Lower & Keep & Flag & obj & Found & Kind & Life).
-    destruct (proj2 Extension _ _ Found (or_introl Keep)) as [At Same]. unfold b. rewrite Same. split; [exact Addr|].
+    destruct (proj2 (proj2 Extension) _ _ Found (or_introl Keep)) as [At Same]. unfold b. rewrite Same. split; [exact Addr|].
     split; [exact Lower|]. split; [now apply Extension|]. split; [exact Flag|]. exists obj. tauto.
   - exact (Safe c Loan Protect).
   - exact (Shadow c Loan Rules).
@@ -192,7 +213,8 @@ Proof.
   - intros why [->|[_ Large]]; [now left|]. unfold max_allocation_size in Large. lia.
   - intros t Valid Loan Run Storage At.
     destruct (packet_words _ _ _ _ _ _ _ _ Thread Count Packet) as (Len & W & Cells).
-    destruct (packet_cut w _ _ _ _ _ Cells) as [Roots Narrow]. rewrite <- Len in Size.
+    destruct (shadows_at _ _ _ _ _ _ _ _ State) as (_ & _ & Auth & _).
+    destruct (packet_cut w _ _ _ _ _ Auth Cells) as [Roots Narrow]. rewrite <- Len in Size.
     set (J := small w K v m xs) in *.
     assert (Space : stable w -> forall p n, fst (local_space w) <= p -> SelectLocalSpace.room (p,snd (local_space w)) m n ->
       SelectLocalSpace.room (p,snd (local_space w)) (SelectVariadicStep.promoted m xs (reg64_at t RAX)) n).
@@ -205,10 +227,10 @@ Proof.
     + destruct Kept as [Zero Same]. assert (Ext : extends J m ro J m ro) by (split; auto).
       exact (Next t J ro arrays Space Storage Call Pair Words Fresh End (fun _ => Zero) ltac:(contradiction) Ext (fun _ _ _ X => X)
         (Keep _ _ _ _ R H State Prefix Valid Loan Run Storage Hist Ext (fun _ _ F => conj F (fun X => X)) Same) At).
-    + set (b := reg64_at t RAX) in *. set (more := plain (fun d => J d \/ d = new_id m b)).
+    + set (b := reg64_at t RAX) in *. set (more := grow J (new_id m b)).
       set (flags := fun d => if oid_eqb d (new_id m b) then true else ro d). set (arr := fun d => if oid_eqb d (new_id m b) then array else arrays d).
       assert (Ext : extends J m ro more (SelectVariadicStep.promoted m (x::xs) b) flags).
-      { split; [intros; now left|]. intros d obj Found Protected.
+      { split; [intros; now left|]. split; [intros; assumption|]. intros d obj Found Protected.
         destruct (spared_region _ _ _ _ _ _ (Safe ltac:(discriminate)) Found Protected) as [At' Diff].
         unfold SelectVariadicStep.promoted,flags. rewrite snapshot_values_regions, Diff. auto. }
       refine (Next t more flags arr Space Storage Call Pair Words Fresh End ltac:(discriminate) _ Ext _

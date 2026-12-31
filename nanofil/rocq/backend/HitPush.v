@@ -56,7 +56,7 @@ Proof.
  split;[exact Lock|]. split;[exact Prefix|]. split;[exact Typed|]. split;[exact Sep|]. split;[exact Canon|].
  split;[exact Fit|]. split;[exact Freed|]. split;[exact Classes|].
  assert (More:forall lw cap, R lw cap -> home_lower w (kept F) m (readonly F) v lw cap).
- { intros lw cap Root. eapply home_change;[exact Root|reflexivity|intros b0 [H _];auto|auto|intros x _;auto]. }
+ { intros lw cap Root. eapply home_change;[exact Root|reflexivity|intros b0 [H _];auto|intros h i [H _];exact H|auto|intros x _;auto]. }
  unfold packet_at. cbn zeta. rewrite Wire. exact (proj2 (SelectIndirectWords.entry_words a _ _ _ _ _ Sent More Wide Read)).
 Qed.
 Section Image.

@@ -72,7 +72,7 @@ Proof.
         rewrite Plan in P. injection P as <-. change (allocated_context (Abi.module_symbols md) f (lowered x) = Some rc') in C.
         rewrite Ctx in C. injection C as <-. exact (conj (area _ _ _ _ _ _ _ _ State _ _ Plan Ctx) SameWords).
       + intros. reflexivity.
-      + intros lw cap Old. eapply home_change; [exact Old|reflexivity|auto|auto|exact Meta]. }
+      + intros lw cap Old. eapply home_change; [exact Old|reflexivity|auto|auto|auto|exact Meta]. }
   intros K ro Meta [Live [Forward Homes]] Parents Init Words. split.
   { refine (local_map_by w md os a c inner s next mid v mid (lowered x) rc K (Z.lt_le_incl _ _ LowStack) TLS
       (links _ _ _ _ _ _ _ _ State) Preserve Origins Valid Fn Plan Ctx After
@@ -81,7 +81,7 @@ Proof.
         exact (area _ _ _ _ _ _ _ _ State _ _ Plan Ctx)|exact SameWords]. }
     intros off _ Al Away Old. rewrite Keep by (try assumption; intro H; rewrite Pm in H;
       exact (Away (KTmp d) (or_intror (ex_intro _ d eq_refl)) (LocatedSlots.payload_slot _ _ _ _ _ (eq_sym H)))).
-    eapply SelectMapKeep.classified_more; [exact Meta| |exact Old]. intros y obj Kb Found. split; [exact Kb|now exists obj]. }
+    eapply SelectMapKeep.classified_more; [exact Meta| |intros k0 i0 h0; exact h0|exact Old]. intros y obj Kb Found. split; [exact Kb|now exists obj]. }
   assert (Same : forall name off, In (name,P) (function_temps f) -> pm_lower pm name = HSlot off ->
     read_at S64 (bytes v) (get_reg S64 RBP v-off) = read_at S64 (bytes mid) (get_reg S64 RBP mid-off)).
   { intros name off Class Low. rewrite (proj1 (body_frame _ _ _ _ _ Body)),(proj1 (body_frame _ _ _ _ _ Final)).
@@ -93,7 +93,7 @@ Proof.
   split.
   - split.
     + intros name ptr Class Need Not Read off Low. unfold SelectRuntime.word_at. rewrite (Same _ _ Class Low).
-      eapply home_change; [exact (Live _ _ Class Need Not Read off Low)|reflexivity|auto|auto|exact Meta].
+      eapply home_change; [exact (Live _ _ Class Need Not Read off Low)|reflexivity|auto|auto|auto|exact Meta].
     + split; [|exact Homes]. intros p q ptr Win off Low. cbn zeta. rewrite (Same _ _ (proj1 (proj2 Win)) Low).
       exact (Forward _ _ _ Win off Low).
   - destruct (suspended_at _ _ _ _ _ _ _ _ State) as (ls & Chain & Count).

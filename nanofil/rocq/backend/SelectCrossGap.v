@@ -5,7 +5,7 @@
 From Stdlib Require Import List ZArith Lia.
 From Nanofil Require Import Syntax Values Memory Semantics.
 From Backend Require Import SelectFootprint Amd64Machine Amd64Word Amd64Memory Amd64Flow Amd64File SelectRep SelectRuntime SelectHeap
-  SelectTerms SelectContext SelectImport SelectLinkExample SelectCrossRun SelectCrossImage SelectCrossCut.
+  PlainHandles SelectTerms SelectContext SelectImport SelectLinkExample SelectCrossRun SelectCrossImage SelectCrossCut.
 Import ListNotations.
 Local Open Scope Z_scope.
 
@@ -32,7 +32,7 @@ Example header_overlap : separated saved_bytes keep_after addresses_after no_aux
   ~ protected_apart shared input keep_after addresses_after no_aux start.
 Proof.
   split.
-  { intros x X b obj Hb E. change (b = Oid 131408 O) in Hb. subst b. change (131312 <= x < 131408) in X.
+  { apply plain_separated. intros x X b obj Hb E. change (b = Oid 131408 O) in Hb. subst b. change (131312 <= x < 131408) in X.
     split; [left; cbv [Values.addr]; lia|]. split; [intros [Bad _]; now apply Bad|].
     intros a q (r & _ & _ & Bad & _). exfalso. now apply Bad. }
   split.

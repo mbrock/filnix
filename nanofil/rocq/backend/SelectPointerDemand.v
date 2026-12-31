@@ -85,19 +85,20 @@ Theorem pointer_demands w md (K : SelectFootprint.tracked) (more : SelectFootpri
   let pm := lo_place (layout_of md) f in
   let first := mkLFrame f st locals None before in let last := mkLFrame f out locals None after in
   demands w md K m ro u first (get_reg S64 RBP u) [] ->
-  (forall b, K b -> more b) -> metadata_kept w u v -> home_lower w more m ro u lw cap ->
+  (forall b, K b -> more b) -> (forall k i, handles K k i -> handles more k i) ->
+  metadata_kept w u v -> home_lower w more m ro u lw cap ->
   frame rc entry u -> body pm rc entry out v -> lower_update rc entry u v st out off lw cap ->
   (forall n e, In (n,P) (function_temps f) -> needed f after n -> pm_lower pm n = HSlot e -> e <> off ->
     needed f before n /\ exists p, read_temp pm st n P = Some (WPtr p)) ->
   demands w md more m ro v last (get_reg S64 RBP v) [].
 Proof.
-  intros pm first last Old Grow Meta Root Frame Body (Word & Cell & _ & Same) Prior n [a k] Class Need _ Read e Slot.
+  intros pm first last Old Grow Handles Meta Root Frame Body (Word & Cell & _ & Same) Prior n [a k] Class Need _ Read e Slot.
   change (pm_lower pm n = HSlot e) in Slot.
   pose proof (LocatedLive.lower_read pm out n a k Read) as Lower. rewrite Slot in Lower.
   rewrite (proj1 (body_frame _ _ _ _ _ Body)). change (home_lower w more m ro v (contents entry v e) k).
   destruct (Z.eq_dec e off) as [->|Ne].
   - rewrite Cell in Lower. injection Lower as <-. rewrite Word.
-    eapply home_change; [exact Root|reflexivity|auto|auto|exact Meta].
+    eapply home_change; [exact Root|reflexivity|auto|auto|auto|exact Meta].
   - destruct (Prior n e Class Need Slot Ne) as [Live [[x c] Value]].
     pose proof (LocatedLive.lower_read pm st n x c Value) as Previous. rewrite Slot in Previous.
     assert (Member : In (n,P) (pm_temps pm)) by (unfold pm,layout_of; now rewrite allocated_inventory).
@@ -106,5 +107,5 @@ Proof.
     destruct (Same e k Ne Aligned Lower) as [Kept Equal]. rewrite Previous in Kept. injection Kept as <-.
     specialize (Old n (mkPtr x c) Class Live ltac:(easy) Value e Slot).
     rewrite (proj1 Frame) in Old. rewrite Equal.
-    eapply home_change; [exact Old|reflexivity|auto|auto|exact Meta].
+    eapply home_change; [exact Old|reflexivity|auto|auto|auto|exact Meta].
 Qed.

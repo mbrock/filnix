@@ -47,7 +47,7 @@ Definition fixed x := 32 <= x < 36 \/ 4080 <= x < 4120.
 Definition history v m := m_regions m = [] /\ forall x, fixed x -> bytes v x = image x /\ mapped v x = true.
 Definition model := SelectRuntime.World (fun _ _ => False) (fun _ _ _ => True)
   history (fun _ _ => released) (fun _ => (0,0)) (fun _ => None) (sample_origins "outer" 116) 2064
-  (fun n => if name_eqb n inner then Some 4096 else None)
+  (fun n => if name_eqb n inner then Some 4096 else None) (fun _ _ => False)
   (fun n => if name_eqb n inner then Some (1065,8193) else None) (fun n => name_eqb n inner) [] empty_frame (0,0).
 Definition impl := impl_symbol 1065 "free".
 Definition runtime (fallback : string -> machine -> option machine) := mkLinkage (fun name => match label_pc code name with
@@ -131,9 +131,15 @@ Proof.
     + split; [|split; [vm_compute; easy|split; [vm_compute; easy|split; [left; vm_compute; easy|reflexivity]]]].
       exists (plain (fun _ => False)). split; [intros t _ _; constructor; intros; contradiction|].
       split; [intros; contradiction|]. split.
-      { apply no_frames; [reflexivity|intros b obj Bad; contradiction]. }
+      { apply no_frames; [reflexivity|split; [intros k i Bad; contradiction|split; intros; contradiction]]. }
       split; [unfold public_packet; cbn zeta; apply paired_one; destruct invoke; reflexivity|].
-      split; [intros n g flag; discriminate|]. split; [|split; [split; [intros lw b flag|intros lw n]; intros (d & r & a & Bad & _); contradiction|split; [intros x Meta b obj Bad; contradiction|apply empty_registration]]].
+      split; [intros n g flag; discriminate|]. split.
+      2: { split; [|split; [intros x Meta b obj Bad; contradiction|apply empty_registration]].
+           split; [|split].
+           3: { split; [intros k i Bad|intros x (k & i & Bad & _)]; contradiction. }
+           1: intros lw b flag.
+           2: intros lw n.
+           all: intros (d & r & a & Bad & _); contradiction. }
       split.
       { intros f [E|[]] which Kind. injection E as Eq. subst f.
         destruct Kind as [<-|[<-|[]]]; eexists; eexists; split;
@@ -166,7 +172,7 @@ Proof.
     + change (~ (98304 <= x < 131400 \/ 128+16 <= x < 128+24 \/ 256 <= x < 768)). unfold fixed in Fix. lia.
     + rewrite B,M. exact (Keep x Fix).
   - intros v t m K ro arr b obj a z value [Region _] _ _ Found. rewrite Region in Found. discriminate.
-  - intros v t m K ro arr b obj a p lw [Region _] _ _ Found. rewrite Region in Found. discriminate.
+  - intros v t m K ro arr b obj a p lw [Region _] _ _ _ Found. rewrite Region in Found. discriminate.
   - apply flat_locals; [reflexivity|]. intros g [E|[]]. injection E as <-. reflexivity.
   - apply sample_inline; reflexivity.
   - apply empty_confined.
@@ -191,7 +197,7 @@ Lemma library : free_links model (link fallback) md env.
 Proof.
   intro Site. split; [reflexivity|]. split; [reflexivity|]. split; [reflexivity|].
   split; [reflexivity|]. split; [now exists 4096|]. split; [exists 8193; repeat split|].
-  intros c K m ro arrays v p (_ & _ & _ & _ & _ & _ & Addr & Home & Hist & Heap & _).
+  intros c K m ro arrays v p (_ & _ & _ & _ & _ & _ & Addr & Home & Hist & Heap & Auth & _).
   change (match (if (reg64_at v RDX =? 0) && (Z.land (get_reg S8 RAX v) 1 =? 0)
       then Some v else None) with
     | Some t => SelectFree.returns model c K m ro arrays v p t
@@ -199,9 +205,10 @@ Proof.
   destruct (_ && _) eqn:Test; [|exists Exhausted; split; [reflexivity|now left]].
   rewrite andb_true_iff,!Z.eqb_eq,Addr in Test. destruct Test as [Zero Bit].
   exists m. split.
-  - cbn [free_res]. rewrite Zero. destruct Home as [[[Root _]|(b & obj & _ & _ & _ & E & _)]|(n & E & _)].
+  - cbn [free_res]. rewrite Zero. destruct Home as [[[Root _]|(b & obj & _ & _ & _ & E & _)]|[(n & E & _)|(k & i & E & _)]].
     + inversion Root; [reflexivity|apply null_free].
     + rewrite E. apply null_free.
+    + now rewrite E.
     + now rewrite E.
   - split; [repeat split; reflexivity|]. split; [exact Bit|]. split; [reflexivity|].
     split; [rewrite Zero; split; [unfold header_write; contradiction|reflexivity]|]. split.
@@ -211,6 +218,7 @@ Proof.
       split; [reflexivity|]. unfold cache_effect. change (may_publish model implementation) with false.
       intros; now split.
     + split; [intros; now split|]. split; [exact Hist|]. split; [exact Heap|].
+      split; [exact Auth|]. split; [intros; now split|].
       split; [auto|]. split; [auto|]. split; auto.
 Qed.
 
@@ -247,7 +255,7 @@ Proof.
         (seq 32 4 ++ seq 4080 40) = true) by (vm_compute; reflexivity).
       rewrite forallb_forall in Check. specialize (Check (Z.to_nat x) ltac:(rewrite in_app_iff,!in_seq; unfold fixed in Range; lia)).
       now rewrite Z2Nat.id, andb_true_iff,Z.eqb_eq in Check by (unfold fixed in Range; lia).
-    + split; [constructor; intros; contradiction|]. split.
+    + split; [constructor; intros; contradiction|]. split; [intros k i Bad; contradiction|]. split.
       * intros x X b obj Bad. contradiction.
       * split; intros x Bad; exact (False_rect _ Bad).
 Qed.

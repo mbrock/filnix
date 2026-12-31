@@ -8,6 +8,7 @@ From Backend Require Import Asm Plan Abi Layout Regs Amd64Flow Amd64Step Amd64Fi
   Gimso SelectTerms SelectRuntime SelectRep SelectContext SelectImport SelectCrossEdge SelectCrossLinks
   FunctionImage PacketFixture PacketImage PacketHeap PacketRuntime PacketPlacement PacketSpace PacketLinks.
 From Backend Require PacketRoot SelectReturn.
+From Backend Require PlainHandles.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope Z_scope.
@@ -51,9 +52,9 @@ Proof.
     + constructor; [vm_compute; easy|reflexivity|vm_compute; easy|vm_compute; easy|left; vm_compute; easy|intros r [<-|[]]; left; constructor].
     + split; [|split; [vm_compute; easy|split; [vm_compute; easy|split; [left; vm_compute; easy|reflexivity]]]].
       exists (plain (fun _ => False)). split; [intros t _ _; constructor; intros; contradiction|].
-      split; [intros; contradiction|]. split; [apply no_frames; [reflexivity|intros b r Bad; contradiction]|].
+      split; [intros; contradiction|]. split; [apply PlainHandles.empty_callers; reflexivity|].
       split; [unfold public_packet; cbn zeta; apply paired_one; split; [reflexivity|exists 0; split; [reflexivity|apply zero_lower]]|].
-      split; [intros n g flag; discriminate|]. split; [|split; [split; [intros lw b flag|intros lw n]; intros (d & r & a & Bad & _); contradiction|split; [intros x Meta b r Bad; contradiction|apply empty_registration]]].
+      split; [intros n g flag; discriminate|]. split; [|split; [apply PlainHandles.empty_shadows|split; [intros x Meta b r Bad; contradiction|apply empty_registration]]].
       split; [exact (records empty_frame src input (proj1 (proj2 initial)))|].
       split; [exact (listed_ok empty_frame input (proj1 (proj2 initial)))|].
       intros x Meta. split; [reflexivity|]. change (~ (98304 <= x < 132424+8 \/ 128 <= x < 128+24 \/ 256 <= x < 768)).
@@ -71,7 +72,7 @@ Proof.
   - intros n [Bad _]. contradiction (nocopy src n).
   - intros v u t H C. split; [exact (preserve input v u t eq_refl eq_refl H C)|reflexivity].
   - intros. split; [eapply payload; eassumption|reflexivity].
-  - intros v u t K ro arr b r a p lw Hist H Keep F _ _ NZ. contradiction (NZ (proj2 (proj2 (stored _ _ _ _ _ _ _ Hist H Keep F)))).
+  - intros v u t K ro arr b r a p lw Hist H _ Keep F _ _ NZ. contradiction (NZ (proj2 (proj2 (stored _ _ _ _ _ _ _ Hist H Keep F)))).
   - apply flat_locals; [reflexivity|intros g [E|[]]; injection E as <-; reflexivity].
   - apply sample_inline; reflexivity.
   - apply empty_confined.

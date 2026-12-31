@@ -157,8 +157,11 @@ Proof.
     by (intros x cap [Slot|Slot]; [exact (proj2 (projected_words _ _ _ _ _ _ _ _ _ _ Child All x cap Slot))|
       exact (projected_aux _ _ _ _ _ _ _ _ Aux x cap Slot)]).
   assert (Separate : separated (saved F) K m arrays entry).
-  { intros x X p obj Live Found. change (stack entry+8 <= x < stack base+8) in X.
+  { intros x X. change (stack entry+8 <= x < stack base+8) in X.
     assert (Span : reserved base x) by (left; lia).
+    split.
+    { intro Word. apply (proj2 (proj2 (proj2 (shadows_at _ _ _ _ _ _ _ _ New))) x Word). now apply protect_reserved. }
+    intros p obj Live Found.
     destruct (protected_at _ _ _ _ _ _ _ _ New x (protect_reserved _ _ _ _ _ _ _ Span) p obj Live Found) as [H Other].
     split; [lia|exact Other]. }
   split; [exact Saved|]. split; [exact Child|]. split; [lia|]. split.
@@ -190,7 +193,7 @@ Proof.
          exact (RootScan.loaded_origin _ _ _ _ _ _ _ _ _ G Origins Images Member Plan Kind Symbol).
        - unfold saved_origin. rewrite (proj2 (Z.eqb_neq _ _) Nonzero),Eq.
          change (top_link base entry = top entry) in Top. rewrite <- Top. exact (proj1 Shape). }
-  exists thread. unfold D,loan in *. split; [|split; [intros;reflexivity|split; [intros;reflexivity|split;intros;reflexivity]]].
+  exists thread. unfold D,loan in *. split; [|split; [intro; reflexivity|split; [intros; reflexivity|split; [intro; reflexivity|split; intros; reflexivity]]]].
   all: split; [exact Confined|split; [exact Number|split; [exact Caches|]]];
     destruct (outside_at _ _ _ _ _ _ _ _ New) as [_ Prior Old _]; split;
     [intros x cap [A|A]; [exact (Prior x cap A)|exact (Current x cap A)]|

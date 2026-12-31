@@ -166,7 +166,7 @@ Proof.
       { intros q Q. destruct (metadata_at _ _ _ _ _ _ _ _ Held q Q) as [A B], (metadata_at _ _ _ _ _ _ _ _ Old q Q) as [C D].
         now rewrite A,B,C,D. }
       assert (Payload : SelectGenericSend.packet_at c (home_lower w K m ro t) t 0 cells xs).
-      { eapply packet_change; [exact Passed|]. intros lw cap Root. eapply home_change; [exact (Root K ro Active)|reflexivity|auto|auto|exact Meta]. }
+      { eapply packet_change; [exact Passed|]. intros lw cap Root. eapply home_change; [exact (Root K ro Active)|reflexivity|auto|auto|auto|exact Meta]. }
       assert (AlignedT : stack t mod 16 = 0).
       { replace (stack t) with (stack entry - alloc - 56) by lia. rewrite Zminus_mod,(Zminus_mod (stack entry) alloc),Align,Aligned. reflexivity. }
       assert (Waiting : waiting_all w md K m ro entry ((lf,mkPending r None)::cs) links).

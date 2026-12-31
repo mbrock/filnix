@@ -80,15 +80,15 @@ Proof.
     + apply Z.leb_le in Full. pose proof (write_owner _ _ _ _ _ _ _ (Own (8*i) ltac:(lia)) Access ltac:(lia)) as Eq.
       injection Eq as Eq. subst d. specialize (Unique x n y k base Member Y Lookup At). subst y.
       rewrite X in Found. injection Found as <- <-. unfold contents. replace (at_slot s (ls_aux obj-8-8*i)) with h by (unfold h,at_slot; lia).
-      rewrite Written. eapply home_change; [exact Root|reflexivity|auto|auto|exact Meta].
+      rewrite Written. eapply home_change; [exact Root|reflexivity|auto|auto|auto|exact Meta].
     + apply Z.leb_gt in Full. assert (Different : x <> y).
       { intro Eq. subst y. rewrite X in Found. injection Found as <- <-. rewrite Lookup in At. injection At as <-.
         unfold layout_ok in Test,Layout. rewrite X in Test,Layout. rewrite !andb_true_iff,!Z.eqb_eq in Test,Layout. lia. }
-      rewrite (Other Different). unfold local_cap in Homes. rewrite (proj2 (Z.leb_gt _ _) Full) in Homes. eapply home_change; [exact Homes|reflexivity|auto|auto|exact Meta].
+      rewrite (Other Different). unfold local_cap in Homes. rewrite (proj2 (Z.leb_gt _ _) Full) in Homes. eapply home_change; [exact Homes|reflexivity|auto|auto|auto|exact Meta].
   - assert (Eq : contents s v (ls_aux o-8-8*i) = contents s u (ls_aux o-8-8*i)).
     { destruct (name_eqb x y) eqn:E.
       - apply name_eqb_true in E. subst y. rewrite X in Found. injection Found as <- <-. rewrite Lookup in At. injection At as <-.
         apply read_at_agree. intros z Z. change (0 <= z < 8) in Z. pose proof (Z.div_mod off 8 ltac:(lia)). apply Same; unfold p,h,at_slot; lia.
       - apply Other. now apply name_eqb_false. }
-    rewrite Eq. eapply home_change; [exact Homes|reflexivity|auto|auto|exact Meta].
+    rewrite Eq. eapply home_change; [exact Homes|reflexivity|auto|auto|auto|exact Meta].
 Qed.

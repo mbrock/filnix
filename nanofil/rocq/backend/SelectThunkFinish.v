@@ -61,7 +61,7 @@ Proof.
     pose proof (SelectReleaseLocals.held_after Gone _ _ _ _ _ _ (SelectRetained.outside_at _ _ _ _ _ _ _ _ Roots)).
     destruct Kept. constructor; try assumption. intros d D. cbn [lc_mem]. rewrite (Rows d D).
     exact (SelectRetained.hidden_at _ _ _ _ _ _ _ _ Roots d D). }
-  intros v Slots. eapply SelectAuxCut.grow; [exact Slots|]. intros i r Kept Found.
+  intros v Slots. eapply SelectAuxCut.grow; [exact Slots| |auto]. intros i r Kept Found.
   split; [exact Kept|]. exists r. now rewrite (SelectReleaseLocals.kept_region _ _ _ Gone i Kept).
 Qed.
 
@@ -172,7 +172,7 @@ Proof.
     + intros Meta Active. destruct d as [n|n].
       * apply SelectRetained.at_cut; [exact Empty|]. apply (in_body w md c next v K ro (fun n => Point n None)). exact Active.
       * split; [exact Active|]. eexists. split; [exact Read|]. rewrite (Shadow n eq_refl).
-        eapply SelectRetained.home_change; [exact (SelectReleaseLocals.home Gone _ _ _ _ _ Root)|reflexivity|auto|auto|exact Meta].
+        eapply SelectRetained.home_change; [exact (SelectReleaseLocals.home Gone _ _ _ _ _ Root)|reflexivity|auto|auto|auto|exact Meta].
 Qed.
 End Finish.
 End CallerMode.

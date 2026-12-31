@@ -73,9 +73,10 @@ Record footprint := RegisteredFrame {
   private : Z -> Prop;
   roots : Z -> cap -> Prop;
   pins : oid -> Prop;
+  handle_pins : special_kind -> oid -> Prop;
   hidden : oid -> Prop
 }.
-Definition Footprint bytes slots := RegisteredFrame bytes slots (fun _ => False) (fun _ => False).
+Definition Footprint bytes slots := RegisteredFrame bytes slots (fun _ => False) (fun _ _ => False) (fun _ => False).
 Definition empty_frame := Footprint (fun _ => False) (fun _ _ => False).
 Definition frame_unchanged F s v := forall x, private F x ->
   bytes v x = bytes s x /\ mapped v x = mapped s x.
@@ -83,6 +84,7 @@ Definition frame_unchanged F s v := forall x, private F x ->
     may overwrite the caller's private data. We read the tag on the
     machine to find the box that holds the pointer. *)
 Definition separated F (K : tracked) m arrays v := forall x, private F x ->
+  ~ handle_word K x /\
   forall b obj, K b -> object_region b (m_regions m) = Some obj ->
     (x < addr b \/ r_end obj <= x) /\ ~ SelectHeap.in_array arrays b obj x /\
     forall a q, box_at m arrays v b a q -> x < q \/ q+16 <= x.
@@ -104,6 +106,7 @@ Record world := World {
       past it, where the runtime sets the upper bound too. *)
   singleton : Z;
   function_lower : name -> option Z;
+  issued : special_kind -> oid -> Prop;
   fast_object : name -> option (Z * Z);
   imported : name -> bool;
   (** The link supplies the names it positively classifies as imported data.
@@ -125,7 +128,7 @@ Record world := World {
 
 Definition rebind w D := World (valid_call w) (borrows w) (represents_memory w) (lock_state w)
   (getter_pair w) (data_cache w) (origin_table w) (singleton w) (function_lower w)
-  (fast_object w) (imported w) (imported_data_names w) D (local_space w).
+  (issued w) (fast_object w) (imported w) (imported_data_names w) D (local_space w).
 
 Definition imported_data w n :=
   if existsb (name_eqb n) (imported_data_names w) then data_cache w n else None.
@@ -362,7 +365,24 @@ Inductive traced (w : world) (K : tracked) v origin m : oid -> Prop :=
     in the heap, the collector may instead substitute a shared marker
     for freed objects. We count a global as a root only when its cache
     shows that the runtime has registered it for scanning. *)
+(** The collector stops at a handle. A shadow reaches one only from
+    a live object that the collector can trace at this handshake. *)
+Definition marked w K v origin m k i :=
+  traced_slot w v origin (addr i) \/ aux_target w v origin (addr i) \/
+  exists b obj a, traced w K v origin m b /\ K b /\
+    object_region b (m_regions m) = Some obj /\ r_life obj = Live /\
+    pointer_position (addr b) obj a /\ aux_at m a = Special k i.
+Definition authorized w K := forall k i, handles K k i -> issued w k i.
+Definition scanned w K v origin m := Track (fun b => members K b /\ traced w K v origin m b)
+  (fun k i => handles K k i /\ marked w K v origin m k i).
+Lemma scanned_plain w K v origin m :
+  let J := scanned w (plain K) v origin m in
+  (forall b, J b <-> K b /\ traced w (plain K) v origin m b) /\
+  (forall k i, handles J k i <-> False).
+Proof. cbn. intuition. Qed.
+
 Definition rooted w (K : tracked) v origin m :=
+  authorized w K /\ (forall k i, handles K k i -> marked w K v origin m k i) /\
   forall b obj, K b -> object_region b (m_regions m) = Some obj -> traced w K v origin m b.
 
 (** A function can still hold a pointer after it frees the object.
@@ -372,6 +392,7 @@ Definition rooted w (K : tracked) v origin m :=
     not allow that substitution. *)
 Definition consumed (K : tracked) m c := match c with
   | Obj b | Ro b => exists obj, object_region b (m_regions m) = Some obj /\ K b
+  | Special k i => handles K k i
   | _ => True
   end.
 
@@ -404,47 +425,60 @@ Definition shadow_ref (K : tracked) m (arrays : oid -> Z) v lw cap :=
 
     Two original lowers that point to the same header must name the
     same generation. This applies even before a load puts the target
-    back in the retained set. Redirected lowers can share the singleton. *)
+    back in the retained set. A handle in a caller slot can outlive
+    every shadow that points to it, so its header must also stay clear
+    of the original lower. Redirected lowers can share the singleton. *)
 Definition shadow_rules w s K m arrays v := (forall lw b flag,
   shadow_ref K m arrays v lw (object_cap b flag) ->
   (lw <> addr b -> lw = singleton w) /\
   (lw = addr b -> accessible S64 (addr b-8) v = true /\
     (forall x, addr b-16 <= x < addr b -> ~ protected_word w s (plain (fun _ => False)) m arrays v x) /\
+    (forall x, addr b-16 <= x < addr b -> ~ handle_word K x) /\
     (forall d cap, shadow_ref K m arrays v d cap -> addr b <> d -> addr b <= d-16 \/ d <= addr b-16) /\
     (forall d obj, K d -> object_region d (m_regions m) = Some obj -> addr d = lw -> d = b) /\
     (forall d flag', shadow_ref K m arrays v lw (object_cap d flag') -> addr d = lw -> d = b))) /\
-  forall lw n, shadow_ref K m arrays v lw (Fn n) -> function_lower w n = Some lw.
+  (forall lw n, shadow_ref K m arrays v lw (Fn n) -> function_lower w n = Some lw) /\
+  authorized w K /\ forall x, handle_word K x ->
+    ~ protected_word w s (plain (fun _ => False)) m arrays v x.
 
 Lemma shadow_transport w s K (K' : tracked) m m' ro arrays v t :
   shadow_rules w s K m arrays v -> heap_on K m ro arrays v -> (forall b, K' b -> K b) ->
+  (forall k i, handles K' k i -> handles K k i) ->
   m_regions m' = m_regions m -> m_aux m' = m_aux m -> mapped t = mapped v ->
   lock_state w (bytes t) (tls s) = lock_state w (bytes v) (tls s) ->
   (forall b obj, K' b -> object_region b (m_regions m) = Some obj ->
     forall x, shadow_bytes m arrays v b obj x -> bytes t x = bytes v x) ->
   shadow_rules w s K' m' arrays t.
 Proof.
-  intros Rules Heap Sub Regions Aux Map Lock Same.
+  intros Rules Heap Sub SubHandles Regions Aux Map Lock Same.
   assert (Old : forall lw cap, shadow_ref K' m' arrays t lw cap -> shadow_ref K m arrays v lw cap).
   { intros lw cap (b & obj & a & Keep & Found & Pos & NZ & Read & Cap).
     rewrite Regions in Found. exists b,obj,a. split; [now apply Sub|]. split; [exact Found|].
     split; [exact Pos|]. split; [exact NZ|]. split.
     - rewrite <- Read. symmetry. exact (same_lower _ _ _ _ _ _ _ _ _ Heap (Sub b Keep) Found Pos NZ (Same b obj Keep Found)).
     - unfold aux_at in *. now rewrite Aux in Cap. }
-  destruct Rules as [Rules Pin]. split; [|intros; apply Pin; now apply Old].
+  assert (Protected : forall x, protected_word w s (plain (fun _ => False)) m' arrays t x ->
+    protected_word w s (plain (fun _ => False)) m arrays v x).
+  { intros x Word. destruct Word as [R|M|Frame|n g flag' Entry Pos|g Pending Pos|u d obj a word Change Bad].
+    - now apply protect_reserved.
+    - now apply protect_metadata.
+    - now apply protect_frame.
+    - eapply protect_data; eassumption.
+    - rewrite Lock in Pending. eapply protect_pending; eassumption.
+    - contradiction. }
+  destruct Rules as (Rules & Pin & Authorized & ApartHandle). split.
+  2: { split; [intros; apply Pin; now apply Old|]. split.
+       - intros k i I. apply Authorized. now apply SubHandles.
+       - intros x (k & i & I & Range) Word. apply (ApartHandle x); [exists k,i; split; [now apply SubHandles|exact Range]|now apply Protected]. }
   intros lw b flag Ref. destruct (Rules _ _ _ (Old _ _ Ref)) as [Name Full].
-  split; [exact Name|]. intro Eq. destruct (Full Eq) as (Access & Apart & Other & Retained & Original).
+  split; [exact Name|]. intro Eq. destruct (Full Eq) as (Access & Apart & Handles & Other & Retained & Original).
   split; [unfold accessible; now rewrite Map|]. split.
-  2: { split; [intros; eapply Other; [apply Old|]; eassumption|]. split.
+  2: { split.
+       { intros x R (k & i & Held & Range). apply (Handles x R). exists k,i. split; [now apply SubHandles|exact Range]. }
+       split; [intros; eapply Other; [apply Old|]; eassumption|]. split.
        - intros d obj D R. rewrite Regions in R. exact (Retained d obj (Sub d D) R).
        - intros d flag' Edge. exact (Original d flag' (Old _ _ Edge)). }
-  intros x Range Word. apply (Apart x Range).
-  destruct Word as [R|M|Frame|n g flag' Entry Pos|g Pending Pos|u d obj a word Change Bad].
-  - now apply protect_reserved.
-  - now apply protect_metadata.
-  - now apply protect_frame.
-  - eapply protect_data; eassumption.
-  - rewrite Lock in Pending. eapply protect_pending; eassumption.
-  - contradiction.
+  intros x Range Word. apply (Apart x Range). now apply Protected.
 Qed.
 
 Section Footprint.
@@ -457,6 +491,8 @@ Variable loan : function_call -> Prop.
     words. The same rule covers a helper that acquires pages for an
     [[aux]] array. The next spill must still preserve the heap. *)
 Definition keeps_heap v t m ro arrays K' m' ro' arrays' := heap_on K' m' ro' arrays' t /\
+  authorized w K' /\ (forall k i, handles K k i -> handles K' k i /\
+    header_target t (addr i) = header_target v (addr i)) /\
   (forall c, loan c -> shadow_rules w (call_machine c) K m arrays v ->
     shadow_rules w (call_machine c) K' m' arrays' t) /\
   (forall c, loan c -> protected_apart w (call_machine c) K m arrays v ->
@@ -504,7 +540,7 @@ Definition allocation_effect (aligned : bool) v t :=
   let base := reg64_at t RAX + 16 in
   reg64_at v RSI <= max_allocation_size /\ fresh m q base /\ base + req_extent q <= 2^48 /\
   spares K m q base /\ history t (allocated m q base) /\
-  keeps_heap v t m ro arrays (plain (fun x => K x \/ x = new_id m base)) (allocated m q base)
+  keeps_heap v t m ro arrays (grow K (new_id m base)) (allocated m q base)
     (fun x => if oid_eqb x (new_id m base) then false else ro x) (fun x => if oid_eqb x (new_id m base) then 0 else arrays x).
 End Footprint.
 
@@ -660,7 +696,8 @@ Definition cache_effect w c helper v t :=
       protected_apart w (call_machine c) K m arrays v ->
       shadow_rules w (call_machine c) K m arrays v ->
       exists (K' : tracked) (ro' : oid -> bool) arrays',
-        (forall b, K b -> K' b /\ ro' b = ro b) /\ cache_state w K' m ro' t /\
+        (forall b, K b -> K' b /\ ro' b = ro b) /\
+        (forall k i, handles K k i -> handles K' k i) /\ cache_state w K' m ro' t /\
         (forall b obj, object_region b (m_regions m) = Some obj -> r_life obj = Freed -> ro' b = ro b) /\
         shadow_rules w (call_machine c) K' m arrays' t /\
         private_heap (call_machine c) K' m ro' arrays' t /\ protected_apart w (call_machine c) K' m arrays' t /\
@@ -678,7 +715,8 @@ Definition home_lower w (K : tracked) m ro v lw cap :=
   ((native_root m ro lw cap /\ (cap = CNone \/ exists i, cap = object_cap i (ro i) /\ K i)) \/
   exists b obj, object_region b (m_regions m) = Some obj /\ r_life obj = Freed /\
     r_end obj = addr b /\ cap = object_cap b (ro b) /\ lw <> addr b /\ lw = singleton w /\ singleton_at v lw) \/
-  exists n, cap = Fn n /\ function_lower w n = Some lw /\ function_header v lw.
+  (exists n, cap = Fn n /\ function_lower w n = Some lw /\ function_header v lw) \/
+  exists k i, cap = Special k i /\ lw = addr i /\ handles K k i.
 
 Section Calls.
 Variable w : world.
@@ -687,7 +725,7 @@ Local Abbreviation view := (lock_state w).
 
 Definition loans name v c := borrows w c name v.
 
-Definition unchanged name v t := forall K m ro arrays, history v m -> heap_on K m ro arrays v ->
+Definition unchanged name v t := forall K m ro arrays, history v m -> authorized w K -> heap_on K m ro arrays v ->
   history t m /\ keeps_heap w K (loans name v) v t m ro arrays K m ro arrays.
 
 (** A relocation names a getter directly or adds a displacement to
@@ -740,7 +778,13 @@ Inductive carried (K : tracked) v m (xs : list Values.word) : oid -> Prop :=
     (aux_at m a = Obj d \/ aux_at m a = Ro d) ->
     object_region d (m_regions m) = Some target -> r_life target = Live -> carried K v m xs d.
 
-Definition packet_roots (K : tracked) v m xs := forall i obj,
+Definition promoted K v m xs k i := marked w K v (saved_origin v) m k i \/
+  (exists n p, nth_error xs n = Some (WPtr p) /\ ptr_cap p = Special k i /\
+    word_at v (packet v (reg64_at v RDI) (8 * Z.of_nat n) true) = addr i) \/
+  exists b obj a, carried K v m xs b /\ K b /\ object_region b (m_regions m) = Some obj /\
+    r_life obj = Live /\ pointer_position (addr b) obj a /\ aux_at m a = Special k i.
+Definition packet_roots (K : tracked) v m xs := authorized w K /\
+  (forall k i, handles K k i -> promoted K v m xs k i) /\ forall i obj,
   K i -> object_region i (m_regions m) = Some obj ->
   traced w K v (saved_origin v) m i \/ carried K v m xs i.
 
@@ -755,7 +799,7 @@ Definition promote v t := thread_call 0 None v t /\
     packet_roots K v m xs ->
     let q := heap_req 16 size in let next := snapshot_values xs b (allocated m q b) in
     fresh m q b /\ b + req_extent q <= 2^48 /\ spares K m q b /\ history t next /\ exists array,
-    keeps_heap w K (loans "filc_promote_args_to_heap" v) v t m ro arrays (plain (fun x => K x \/ x = new_id m b)) next
+    keeps_heap w K (loans "filc_promote_args_to_heap" v) v t m ro arrays (grow K (new_id m b)) next
       (fun x => if oid_eqb x (new_id m b) then true else ro x) (fun x => if oid_eqb x (new_id m b) then array else arrays x).
 
 (** The emitter passes the width twice. The helper raises the alignment
@@ -763,7 +807,7 @@ Definition promote v t := thread_call 0 None v t /\
     address. It loads the pointer without tracking and writes only the
     raw cursor. Neither operation polls or leaves the runtime. See
     filc_runtime.c:2646–2706 and filc_runtime.h:3384–3407,3464–3476. *)
-Definition cursor_input K m ro arrays v p k := history v m /\ heap_on K m ro arrays v /\
+Definition cursor_input K m ro arrays v p k := history v m /\ authorized w K /\ heap_on K m ro arrays v /\
   ptr_addr p = reg64_at v RDI /\ lower_on K m ro v (reg64_at v RSI) (ptr_cap p) /\
   va_cell k = Some (reg64_at v RDX,Z.max 8 (reg64_at v RCX)).
 
@@ -1012,7 +1056,7 @@ Definition atomic_update (rt : Amd64Flow.linkage) (cas : bool) :=
   let old := atomic_pair v a (arrays b) (addr b) in
   let put := if cas then fst old =? reg64_at v R8 else true in
   let next := if put then store_atomic m a p else m in
-  let J := plain (fun i => K i \/ (cas = true /\ snd old = addr i /\ aux_at m a = object_cap i (ro i))) in
+  let J := Track (fun i => K i \/ (cas = true /\ snd old = addr i /\ aux_at m a = object_cap i (ro i))) (handles K) in
   match call_helper rt name v with
   | None => helper_stop rt name v = Some Exhausted
   | Some t => thread_call (if cas then 16 else 0) None v t /\ history t next /\
@@ -1202,10 +1246,9 @@ Definition frame_apart_at thread s p info :=
 Definition frame_apart s := frame_apart_at (tls s) s.
 
 (** At entry we check every array element, including padding, by the
-    same rule as an ordinary slot. Each word must be zero or name a
-    retained object with a region, a function or the free singleton.
-    The theorem excludes callers that keep other special objects such
-    as thread handles in these arrays. *)
+    same rule as an ordinary slot. Each nonzero word must name an
+    ordinary object, a function, the free singleton or a [[handle]]
+    that the caller keeps alive. *)
 Definition aux_rows w (K : tracked) m v thread floor head origin :=
   forall p o, frame_chain v head origin p o ->
     let info := word_at v o in let count d := read_at S32 (bytes v) (info+d) in
@@ -1215,7 +1258,8 @@ Definition aux_rows w (K : tracked) m v thread floor head origin :=
       let a := word_at v slot in a <> 0 -> forall j, 0 <= j < word_at v a ->
         let b := word_at v (a+8+8*j) in
         b = 0 \/ (exists id obj, addr id = b /\ K id /\ object_region id (m_regions m) = Some obj) \/
-          (exists n, function_lower w n = Some b) \/ (b = singleton w /\ singleton_at v b).
+          (exists n, function_lower w n = Some b) \/ (b = singleton w /\ singleton_at v b) \/
+          exists k i, handles K k i /\ addr i = b.
 
 (** A suspended caller leaves a chain of frames. The collector must
     be able to classify each nonzero word in their root slots even
@@ -1234,7 +1278,8 @@ Definition caller_roots w K s m :=
   aux_rows w K m s (tls s) (stack s+8) (top s) (saved_origin s) /\
     forall b, traced_slot w s (saved_origin s) b -> b <> 0 ->
       (exists id obj, addr id = b /\ K id /\ object_region id (m_regions m) = Some obj) \/
-      (exists n, function_lower w n = Some b) \/ (b = singleton w /\ singleton_at s b).
+      (exists n, function_lower w n = Some b) \/ (b = singleton w /\ singleton_at s b) \/
+      exists k i, handles K k i /\ addr i = b.
 
 (** Without a linked frame, the collector finds no stack roots. *)
 Lemma no_frames w K s m : top s = 0 -> rooted w K s (saved_origin s) m -> caller_roots w K s m.
@@ -1314,19 +1359,28 @@ Definition pinned (K : tracked) m b J t := forall i r, addr i = b -> K i ->
   object_region i (m_regions m) = Some r -> present J t i.
 
 Definition capture keep slots rows c K := RegisteredFrame keep slots
-  (fun i => frozen keep (call_machine c) (addr i) /\ present K (call_memory c) i) rows.
+  (fun i => frozen keep (call_machine c) (addr i) /\ present K (call_memory c) i)
+  (fun k i => frozen keep (call_machine c) (addr i) /\ handles K k i) rows.
+
+Lemma capture_plain keep slots rows c K k i :
+  ~ handle_pins (capture keep slots rows c (plain K)) k i.
+Proof. intros [_ Bad]. contradiction. Qed.
 
 Definition registration D w c K ro := let s := call_machine c in let m := call_memory c in
   (forall x, private D x -> ~ lent c x /\
     forall n g flag, data_cache w n = Some (g,flag) -> x < address g \/ address g+16 <= x) /\
   numbered_roots D w s /\ separated D K m (arrays_of s) s /\ typed D w K m ro s /\
   (forall i, pins D i -> frozen (private D) s (addr i) /\ present K m i) /\
+  (forall k i, handle_pins D k i -> frozen (private D) s (addr i) /\ handles K k i) /\
   (forall b, hidden D b -> ~ K b) /\
   forall b, hidden D b -> exists e,
     object_region b (m_regions m) = Some (mkRegion b e Stack Live).
 
 Lemma empty_registration w c K ro : registration empty_frame w c K ro.
-Proof. split; [intros x Bad|split; [intros p cap Bad|split; [intros x Bad|split; [intros p cap Bad|split; [intros i Bad|split; intros b Bad]]]]]; contradiction. Qed.
+Proof.
+  split; [intros x Bad|split; [intros p cap Bad|split; [intros x Bad|split; [intros p cap Bad|
+    split; [intros i Bad|split; [intros k i Bad|split; intros b Bad]]]]]]; contradiction.
+Qed.
 
 (** Suspended callers keep their private bytes above this call on
     the same thread's stack. The outermost call has no such bytes. *)
@@ -1441,7 +1495,7 @@ Record ready (w : world) md c : Prop := {
       store as well. The processor writes the [[lower]] first and then
       the address. The relation must hold again after both writes. *)
   pointer_stable : forall v t m (K : tracked) ro arrays b obj a p lw,
-    represents_memory w v m -> heap_on K m ro arrays v -> K b -> object_region b (m_regions m) = Some obj ->
+    represents_memory w v m -> heap_on K m ro arrays v -> authorized w K -> K b -> object_region b (m_regions m) = Some obj ->
     r_life obj = Live -> pointer_position (addr b) obj a -> arrays b <> 0 -> ro b = false ->
     access_res m a (Obj b) 8 Write 8 = Some ok -> home_lower w K m ro v lw (ptr_cap p) ->
     0 <= ptr_addr p < 2^64 -> mapped t = mapped v ->
@@ -1635,7 +1689,7 @@ Definition sample_symbol (table : list (option (string * string) * Z * Z)) s :=
 
 Definition arena_world := World arena_valid (fun c _ _ => above_arena (call_machine c))
   arena_history (fun _ _ => released) (fun _ => (0,0)) (fun _ => None) arena_origins 2064 (fun _ => None)
-  (fun _ => None) (fun _ => false) [] empty_frame (16,32).
+  (fun _ _ => False) (fun _ => None) (fun _ => false) [] empty_frame (16,32).
 
 Lemma arena_meta x : metadata arena_world x -> 896 <= x < 98304.
 Proof.
@@ -1701,10 +1755,11 @@ Qed.
 (** An old retained header fixes the caller's read-only bit and its
     auxiliary address. New slots start writable with no auxiliary array. *)
 Lemma arena_heap v m (K : tracked) ro arrays : arena_history v m ->
+  authorized arena_world K ->
   (forall b obj, K b -> object_region b (m_regions m) = Some obj -> slot_base (addr b) /\ ro b = false /\ arrays b = 0) ->
   heap_on K m ro arrays v.
 Proof.
-  intros Hist Maps.
+  intros Hist Auth Maps.
   assert (Used : forall b obj, K b -> object_region b (m_regions m) = Some obj -> slot_base (addr b) /\ obj = slot_object (addr b)).
   { intros b obj Keep Found. destruct (Maps b obj Keep Found) as [Slot _]. split; [exact Slot|].
     destruct (arena_used _ _ Hist _ _ Found) as [[Eq _]|(_ & _ & Eq)]; [destruct Slot; lia|exact Eq]. }
@@ -1716,6 +1771,9 @@ Proof.
          rewrite Same in Id. exact (eq_trans (eq_sym Id) (proj1 (lookup_id _ _ _ G))). }
        destruct Slot, Other; cbn [slot_object r_end]; lia. }
   8: { intros b a q Keep (obj & Found & _ & NZ & _). exact (False_rect _ (NZ (proj2 (proj2 (Maps b obj Keep Found))))). }
+  8: { intros k i H. exact (False_rect _ (Auth k i H)). }
+  8: { intros k i h j H. exact (False_rect _ (Auth k i H)). }
+  8: { intros x (k & i & H & _). exact (False_rect _ (Auth k i H)). }
   all: intros b obj Keep Found; destruct (Used b obj Keep Found) as [Slot E];
     destruct (Maps b obj Keep Found) as (_ & RO & Arr).
   - rewrite RO, E. exact (proj1 (arena_slot v m (addr b) Hist Slot)).
@@ -1733,10 +1791,13 @@ Proof.
 Qed.
 
 Lemma arena_shadows s v m K ro arrays : arena_history v m -> heap_on K m ro arrays v ->
-  shadow_rules arena_world s K m arrays v.
+  authorized arena_world K -> shadow_rules arena_world s K m arrays v.
 Proof.
-  intros Hist Heap. split; [intros lw b flag|intros lw n];
-    intros (d & r & a & D & F & _ & NZ & _); exfalso; apply NZ;
+  intros Hist Heap Auth. split; [|split].
+  3: { split; [exact Auth|]. intros x (k & i & H & _). exact (False_rect _ (Auth k i H)). }
+  1: intros lw b flag.
+  2: intros lw n.
+  all: intros (d & r & a & D & F & _ & NZ & _); exfalso; apply NZ;
     exact (arena_no_array _ _ _ _ _ _ _ Hist Heap D F).
 Qed.
 
@@ -1775,7 +1836,7 @@ Proof.
   intros Align. unfold reserve. destruct (_ && _) eqn:Test; [|discriminate].
   rewrite !Bool.andb_true_iff, Bool.orb_true_iff, !Z.eqb_eq, !Z.leb_le in Test.
   destruct Test as (((Slot & Size) & Stack) & Thread). intro E. injection E as E. subst t.
-  split; [now apply bump_call|]. intros m ro arrays Hist _ Old.
+  split; [now apply bump_call|]. intros m ro arrays Hist [Auth _] Old.
   assert (Base : reg64_at (bump v (cursor v)) RAX + 16 = cursor v).
   { destruct Slot as [E|E]; rewrite E; reflexivity. }
   rewrite Base, Size. assert (Req : heap_req (if aligned then reg64_at v RDX else 8) 16 = mkReq 16 16 Heap).
@@ -1829,13 +1890,14 @@ Proof.
         now destruct (_ && _)%bool. }
     split; [exact Next|]. unfold keeps_heap. enough (All : forall u,
       arena_history u (allocated m (mkReq 16 16 Heap) (cursor v)) ->
-      heap_on (plain (fun x => K x \/ x = new_id m (cursor v))) (allocated m (mkReq 16 16 Heap) (cursor v))
+      heap_on (grow K (new_id m (cursor v))) (allocated m (mkReq 16 16 Heap) (cursor v))
         (fun x => if oid_eqb x (new_id m (cursor v)) then false else ro x) (fun x => if oid_eqb x (new_id m (cursor v)) then 0 else arrays x) u).
-    { split; [now apply All|]. split; [intros; exact (arena_shadows _ _ _ _ _ _ Next (All _ Next))|]. split.
+    { split; [now apply All|]. split; [exact Auth|]. split; [intros k i H; exact (False_rect _ (Auth k i H))|].
+      split; [intros; exact (arena_shadows _ _ _ _ _ _ Next (All _ Next) Auth)|]. split.
       - intros c Above _. exact (arena_apart _ _ _ _ _ _ Above Next (All _ Next)).
       - split; [intros c Above _ x Bad; contradiction|].
         intros c Above _ u _ Change. apply All. eapply arena_private; eassumption. }
-    intros u Store. apply arena_heap; [exact Store|].
+    intros u Store. apply arena_heap; [exact Store|exact Auth|].
     intros b obj Keep. cbn [allocated m_regions object_region r_id].
     destruct (oid_eqb (new_id m (cursor v)) b) eqn:B.
     { apply oid_eqb_eq in B. subst b. rewrite oid_eqb_refl, First. cbn [addr]. auto. }
@@ -1859,7 +1921,7 @@ Proof.
   - intros K v t _ E. change (Some v = Some t) in E. injection E as E. subst t.
     split.
     + split; [constructor; unfold kept_regs; auto|reflexivity].
-    + intros m ro arrays Hist _ Heap. split; [exact Hist|]. split; auto.
+    + intros m ro arrays Hist [Auth _] Heap. split; [exact Hist|]. split; [exact Heap|]. split; [exact Auth|]. split; auto.
   - intros K v t _ Call. apply arena_reserve; [discriminate|exact Call].
   - intros K v t _ Call. change ((if reg64_at v RDX =? 16 then reserve v else None) = Some t) in Call.
     destruct (Z.eqb_spec (reg64_at v RDX) 16); [now apply arena_reserve|discriminate].
@@ -1897,8 +1959,8 @@ Proof.
         { destruct Effect as [->|[-> _]]; [reflexivity|]. apply read_at_agree. intros i R.
           cbn [bump bytes set_reg set_bytes]. destruct (Z.eqb_spec (tls (call_machine c)+i) 8); [lia|reflexivity]. }
         unfold cache_effect. destruct (may_publish _ _); [|intros; discriminate].
-        intros K m ro arrays Hist Next _ Old Meta Shadows. exists K,ro,arrays. split; [auto|]. split; [intros; discriminate|].
-        split; [auto|]. split; [exact (arena_shadows _ _ _ _ _ _ Next (Old t eq_refl ltac:(intros x _; split; reflexivity)))|].
+        intros K m ro arrays Hist Next _ Old Meta (_ & _ & Auth & _). exists K,ro,arrays. split; [auto|]. split; [auto|]. split; [intros; discriminate|].
+        split; [auto|]. split; [exact (arena_shadows _ _ _ _ _ _ Next (Old t eq_refl ltac:(intros x _; split; reflexivity)) Auth)|].
         split; [exact Old|]. split; [|split; [intros _ x Bad; contradiction|auto]].
         exact (arena_apart _ _ _ _ _ _ (conj Lim (conj Th Stack)) Next (Old t eq_refl ltac:(intros x _; split; reflexivity))).
   - intros c name v t _ _ _ _ x Bad. contradiction.
@@ -1956,19 +2018,20 @@ Proof.
     split; [exists None; now left|]. exists 0. vm_compute. easy. }
   destruct (allocate_ok _ _ arena_honest (plain (fun _ => False)) arena_start first (or_intror (or_introl eq_refl)) eq_refl) as [_ A].
   assert (Init : heap_on (plain (fun _ => False)) empty (fun _ => false) (fun _ => 0) arena_start).
-  { apply arena_heap; [exact Start|intros; contradiction]. }
+  { apply arena_heap; [exact Start|intros k i H; contradiction|intros; contradiction]. }
   assert (NoRoots : rooted arena_world (plain (fun _ => False)) arena_start (word_at arena_start (top arena_start + 8)) empty).
-  { intros b obj F. contradiction. }
+  { split; [intros k i H; contradiction|]. split; intros; contradiction. }
   destruct (A _ _ _ Start NoRoots Init) as (_ & _ & _ & _ & First & H & _).
   destruct (aligned_ok _ _ arena_honest (plain (fun b => False \/ b = new_id empty 64)) first last
     (or_intror (or_intror (or_introl eq_refl))) eq_refl) as [_ B].
   assert (Roots : rooted arena_world (plain (fun b => False \/ b = new_id empty 64)) first (word_at first (top first + 8)) one).
-  { intros b obj [F|E] _; [contradiction|]. subst b. now apply direct. }
+  { split; [intros k i Bad; contradiction|]. split; [intros; contradiction|].
+    intros b obj [F|E] _; [contradiction|]. subst b. now apply direct. }
   assert (Last : arena_history last two).
   { exact (proj1 (proj2 (proj2 (proj2 (proj2 (B _ _ _ First Roots H)))))). }
   split; [exact Start|]. split; [reflexivity|]. split; [reflexivity|]. split; [reflexivity|].
   split; [exact Root|]. split; [reflexivity|]. split; [reflexivity|]. split; [reflexivity|].
-  split; [exact Last|]. apply arena_heap; [exact Last|auto].
+  split; [exact Last|]. apply arena_heap; [exact Last|intros k i Bad; contradiction|auto].
 Qed.
 End Arena.
 
@@ -2092,10 +2155,17 @@ Proof.
       * left. vm_compute. easy.
       * intros r Bad. contradiction.
     + split; [|split; [vm_compute; easy|split; [vm_compute; easy|split; [left; vm_compute; easy|reflexivity]]]].
-      exists (plain (fun _ => False)). split; [intros t _ _; constructor; intros; contradiction|].
-      split; [intros; contradiction|]. split; [apply no_frames; [reflexivity|intros b obj Bad; contradiction]|].
+      exists (plain (fun _ => False)). split.
+      { intros t _ _. constructor; intros; contradiction. }
+      split; [intros; contradiction|]. split; [apply no_frames; [reflexivity|split; [intros k i Bad; contradiction|split; intros; contradiction]]|].
       split; [intros n; exact I|].
-      split; [intros n g flag; discriminate|]. split; [|split; [split; [intros lw b flag|intros lw n]; intros (d & r & a & Bad & _); contradiction|split; [intros x Meta b obj Bad; contradiction|apply empty_registration]]].
+      split; [intros n g flag; discriminate|]. split.
+      2: { split; [|split; [intros x Meta b obj Bad; contradiction|apply empty_registration]].
+           split; [|split].
+           3: { split; [intros k i Bad|intros x (k & i & Bad & _)]; contradiction. }
+           1: intros lw b flag.
+           2: intros lw n.
+           all: intros (d & r & a & Bad & _); contradiction. }
       split.
       { intros fn [E|[]] which Kind. injection E as Eq. subst fn.
         destruct Kind as [<-|[<-|[]]]; eexists; eexists; split;
@@ -2120,7 +2190,7 @@ Proof.
   - intros v t mem K ro arrays b obj a z value Old Heap Keep Found _ Lo Hi Map Write.
     pose proof (arena_retained _ _ _ _ _ Old Heap _ _ Keep Found) as [Slot _].
     split; [exact (arena_store _ _ _ _ _ _ _ _ Old Slot Found Lo Hi Map Write)|reflexivity].
-  - intros v t mem K ro arrays b obj a p lw Old Heap Keep Found _ _ NZ.
+  - intros v t mem K ro arrays b obj a p lw Old Heap Auth Keep Found _ _ NZ.
     contradiction (NZ (arena_no_array _ _ _ _ _ _ _ Old Heap Keep Found)).
   - apply flat_locals; [reflexivity|]. intros g [E|[]]. injection E as <-. reflexivity.
   - apply sample_inline; reflexivity.
@@ -2194,7 +2264,8 @@ Definition model := {| valid_call := fun name _ => name = poll_helper; borrows :
     forall x, 64 <= x < 80 -> bytes v x = m_bytes m x;
   lock_state := fun _ _ => released;
   getter_pair := fun _ => (64,64); data_cache := table; origin_table := sample_origins "f" 121;
-  singleton := 2064; function_lower := fun _ => None; fast_object := fun _ => None; imported := fun _ => false;
+  singleton := 2064; function_lower := fun _ => None; issued := fun _ _ => False;
+  fast_object := fun _ => None; imported := fun _ => false;
   imported_data_names := []; registered_frame := empty_frame; local_space := (0,0) |}.
 Definition runtime := mkLinkage (fun name =>
   if String.eqb name ".LpizlonatedGP_g" then Some 16 else
@@ -2232,6 +2303,9 @@ Proof.
         2: { intros b r d other _ _ F G Ne. cbn [memory m_regions object_region obj r_id] in F,G.
              destruct (oid_eqb (global_id 64) b) eqn:B, (oid_eqb (global_id 64) d) eqn:D; try discriminate. apply oid_eqb_eq in B,D. congruence. }
         8: { intros b a q _ (r & _ & _ & NZ & _). exfalso. apply NZ. reflexivity. }
+        8: { intros k i Bad. contradiction. }
+        8: { intros k i h j Bad. contradiction. }
+        8: { intros x (k & i & Bad & _). contradiction. }
         all: intros b r _ Found; cbn [memory m_regions object_region obj r_id] in Found;
           destruct (oid_eqb (global_id 64) b) eqn:B; [|discriminate]; apply oid_eqb_eq in B; subst b; injection Found as E; subst r.
         -- constructor; vm_compute; easy.
@@ -2258,7 +2332,7 @@ Proof.
   - intros v m [Map _]. exists 32. split; [reflexivity|]. split; [vm_compute; easy|exact Map].
   - intros K v t _ Call. injection Call as E. subst t. split.
     + split; [constructor; unfold kept_regs; auto|reflexivity].
-    + intros m ro arrays Hist _ Heap. split; [exact Hist|]. split; auto.
+    + intros m ro arrays Hist [Auth _] Heap. split; [exact Hist|]. split; [exact Heap|]. split; [exact Auth|]. split; auto.
   - intros name Report v t Eq. change (name = poll_helper) in Eq. subst name.
     repeat destruct Report as [Bad|Report]; try discriminate. contradiction.
   - intros name Partial v t Eq. change (name = poll_helper) in Eq. subst name.

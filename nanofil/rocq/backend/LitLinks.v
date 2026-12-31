@@ -41,9 +41,14 @@ Proof.
   - unfold aux_address. rewrite (slot_read _ _ S64 (addr slot-8) H ltac:(vm_compute;easy) ltac:(vm_compute;easy)).
     destruct (proj1 (proj1 H)) as [_ ->]; reflexivity.
 Qed.
-Lemma no_shadow m v K ro arr w base t : history v m -> heap_on K m ro arr v -> shadow_rules w base K m arr t.
+Lemma no_shadow m v K ro arr w base t : history v m -> heap_on K m ro arr v ->
+  authorized LitFiles.world K -> shadow_rules w base K m arr t.
 Proof.
-  intros H Heap. split; [intros lw b flag|intros lw n]; intros (d & r & a & B & R & _ & NZ & _);
+  intros H Heap Auth. split; [|split].
+  3: { split; [intros k i Held|intros x (k & i & Held & _)]; contradiction (Auth k i Held). }
+  1: intros lw b flag.
+  2: intros lw n.
+  all: intros (d & r & a & B & R & _ & NZ & _);
     exact (False_rect _ (NZ (plain _ _ _ _ _ H Heap d r B R))).
 Qed.
 Lemma apart_move m v K ro arr w base t : history v m -> heap_on K m ro arr v ->
@@ -69,10 +74,10 @@ Proof.
   { intros a Range. split; [apply all_mapped_spec|apply read_at_agree]; intros j J; cbn in J; apply H; unfold fixed; lia. }
   destruct (W 16 ltac:(lia)) as [A B],(W 24 ltac:(lia)) as [C E]. exact (conj A (conj C (conj B E))).
 Qed.
-Lemma move m v t K ro arr : history v m -> heap_on K m ro arr v -> mapped t = mapped v ->
+Lemma move m v t K ro arr : history v m -> heap_on K m ro arr v -> authorized LitFiles.world K -> mapped t = mapped v ->
   (forall x, 48 <= x < 128 -> bytes t x = bytes v x) -> heap_on K m ro arr t.
 Proof.
-  intros H Heap Map Keep. pose proof (plain _ _ _ _ _ H Heap) as Zero. constructor.
+  intros H Heap Auth Map Keep. pose proof (plain _ _ _ _ _ H Heap) as Zero. constructor.
   - intros b r B R. eapply SelectStoreHeap.header_same; [exact Map| |exact (headers_on _ _ _ _ _ Heap b r B R)].
     pose proof (range _ _ _ _ H R). intros x X. apply Keep; lia.
   - exact (disjoint_on _ _ _ _ _ Heap).
@@ -86,6 +91,9 @@ Proof.
   - intros b r B R a P. pose proof (shadows_on _ _ _ _ _ Heap b r B R a P) as X. rewrite (Zero b r B R) in X |- *. exact X.
   - exact (ends_aligned _ _ _ _ _ Heap).
   - intros b a q B (r & R & _ & NZ & _). contradiction (NZ (Zero b r B R)).
+  - intros k i Held. contradiction (Auth k i Held).
+  - exact (special_unique _ _ _ _ _ Heap).
+  - intros x (k & i & Held & _). contradiction (Auth k i Held).
 Qed.
 Lemma word v m a : history v m -> 1024 <= a <= 81904-8 -> accessible S64 a v = true /\ word_at v a = word_at s a.
 Proof.

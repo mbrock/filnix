@@ -30,10 +30,11 @@ Lemma span_segment w md K ro arrays pc u s x lw cap low high zero done :
   let lines := span_paths zero done low high in let last := pc + List.length lines in
   unique_labels code = true -> placed_at code pc lines -> (forall j, pc < j < last -> cut j = false) ->
   retained_on w md c l u K ro arrays -> lower_on K (lc_mem l) ro u lw cap ->
-  linked_lower rt ro lw cap -> SelectALU.unchanged u s RAX -> get_reg S64 RAX s = x -> get_reg S64 RCX s = lw ->
+  linked_lower rt ro lw cap -> SelectTerms.guard_operand lo l lw cap ->
+  SelectALU.unchanged u s RAX -> get_reg S64 RAX s = x -> get_reg S64 RCX s = lw ->
   (forall v, delivered u RAX (probe u lw x low high) v -> run (cut last) l last v) -> run false l pc s.
 Proof.
-  intros lines last Unique Here Open Heap Root Link Keep A C End.
+  intros lines last Unique Here Open Heap Root Link Current Keep A C End.
   unfold lines,span_paths in Here. destruct (placed_split _ _ _ _ Here) as [Tests Tail].
   set (mid := pc + List.length (span_tests zero low high)) in *.
   assert (Stop : last = S (S (S (S (S mid))))) by
@@ -47,7 +48,7 @@ Proof.
   pose proof (local_target _ _ _ Unique Zero) as Fail.
   pose proof (local_target _ _ _ Unique Done) as Exit.
   assert (Less : pc < mid) by (unfold mid,span_tests; cbn [app List.length]; lia).
-  pose proof (span_guard (result:=result) a c ge lo l zero _ Fail w md K ro arrays pc u s x lw cap low high Heap Root Link Keep A C) as Guard.
+  pose proof (span_guard (result:=result) a c ge lo l zero _ Fail w md K ro arrays pc u s x lw cap low high Heap Root Link Current Keep A C) as Guard.
   refine (placed_local route c ge lo cut rep _ mid l _
     _ pc l s _ (rt_refl _ _ _) Tests eq_refl _ Guard).
   - intros target next v j _ [-> [Same [[-> Bit]|[-> Bit]]]] Dest.

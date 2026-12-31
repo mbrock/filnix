@@ -27,6 +27,7 @@ Definition registration D w c K ro := let s := call_machine c in let m := call_m
     forall n g flag, data_cache w n = Some (g,flag) -> x < address g \/ address g+16 <= x) /\
   numbered_roots D w s /\ separated D K m (arrays_of s) s /\ typed D w K m ro s /\
   (forall i, SelectRuntime.pins D i -> frozen (private D) s (addr i) /\ SelectRuntime.present K m i) /\
+  (forall k i, handle_pins D k i -> frozen (private D) s (addr i) /\ handles K k i) /\
   (forall b, hidden D b -> ~ K b) /\
   forall b, hidden D b -> exists e,
     object_region b (m_regions m) = Some (mkRegion b e Stack Live).
@@ -80,7 +81,7 @@ Theorem crossing i j src md o F c thread D caller_rt args :
   BufferEntry.label (call_function c) = Some (call_label c) -> body (rebind w D) md c.
 Proof.
   intros srcw w base v Ready Honest Static Local Locals Base Loan Start
-    ((Bound & OldNumbers & OldCaches & Typed & Space & Hidden & Active) & _ & _ & _ & Pins) Label.
+    ((Bound & OldNumbers & OldCaches & Typed & Space & Hidden & Active) & _ & _ & _ & Pins & HPins) Label.
   destruct (ready_entered _ _ _ _ Honest Ready) as (_ & Initial & _).
   pose proof (outer_view i j _ _ _ Initial) as Outer.
   pose proof (entered_view i j _ _ (enter _ _ _ _ Start)) as Entry.
@@ -104,11 +105,13 @@ Proof.
     + intros x X. split; [intro L; exact (proj2 (Bound x X) (proj1 (Reserved x) L))|].
       intros n g flag E. destruct (row V old j i _ _ E) as [k Found]. exact (OldCaches x X k g flag Found).
     + split; [exact (numbers_view i j _ _ OldNumbers)|]. split.
-      * intros x X b obj B O. unfold in_array,box_at,arrays_of.
+      * intros x X. split; [exact (proj1 (Space x X))|].
+        intros b obj B O. unfold in_array,box_at,arrays_of.
         pose proof (proj2 (array_on _ _ _ _ _ (before _ _ _ Entry) b obj B O)) as Eq.
         cbn [physical call_machine] in Eq |- *.
-        rewrite Eq. exact (Space x X b obj B O).
-      * split; [exact Typed|]. split; [intros k Pin; exact (proj1 (Pins k) Pin)|now split].
+        rewrite Eq. exact (proj2 (Space x X) b obj B O).
+      * split; [exact Typed|]. split; [intros k Pin; exact (proj1 (Pins k) Pin)|].
+        split; [intros k id Pin; exact (proj1 (HPins k id) Pin)|now split].
   - destruct Locals. constructor; assumption.
   - destruct Start as (_ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & Inline & _). exact Inline.
   - destruct (limits _ _ _ Entry _ _ _ Outer Base Loan) as (_ & _ & _ & _ & Map).

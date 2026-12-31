@@ -70,7 +70,7 @@ Proof.
    eapply fast_call;[exact Parent|econstructor;[exact Route|exact Ask]|exact Facts]. }
  destruct Facts as [[Room Global] _]. fold C in Less,Enter,Context,Wire,Reg,Links,Rows,Mapped,Sources.
  pose proof (Z.lt_le_trans _ _ _ Less Bound) as Smaller.
- pose proof (DirectEntry.inherit_space _ (W j d) _ _ _ Enter Base Less eq_refl ParentSpace) as ChildSpace.
+ pose proof (DirectEntry.inherit_space _ (W j d) _ _ _ Enter Base Less eq_refl eq_refl ParentSpace) as ChildSpace.
  destruct (Dynamic j _ _ Reached Smaller) as [Runtime Sites].
  pose proof (find_fn_in _ _ _ Found) as Member. unfold B in Member.
  rewrite (proj1 (environment_base _ _ _ (proj2 (proj2 (proj2 (Good j There)))))) in Member.

@@ -134,9 +134,10 @@ Proof.
       - unfold limit at 1. rewrite Same,Thread. exact (eq_trans (SelectInv.current_limit _ _ _ _ _ _ _ _ State) Limit).
       - split; [unfold reg64_at; rewrite BP,(proj1 Frame); fold outer; lia|].
         split; [rewrite <- Eq; unfold reg64_at; now rewrite Base|]. split; [exact Data|]. split.
-        + refine (home_change w K K _ _ ro ro u v _ _ (Root K ro Active) eq_refl ltac:(auto) ltac:(auto) _).
+        + refine (home_change w K K _ _ ro ro u v _ _ (Root K ro Active) eq_refl ltac:(auto) ltac:(auto) ltac:(auto) _).
           intros x X. now rewrite Same,Map.
         + split; [exact Hist|]. split; [apply (objects_at _ _ _ _ _ _ _ _ HeapV v eq_refl); intros; now split|].
+          split; [exact (proj1 (proj2 (proj2 (shadows_at _ _ _ _ _ _ _ _ HeapV))))|].
           split; [exact (protected_at _ _ _ _ _ _ _ _ HeapV)|]. split.
           * exact (space_held _ _ _ _ _ _ _ _ (outside_at _ _ _ _ _ _ _ _ HeapV)).
           * destruct (registered_entry _ _ _ Ready) as (_ & _ & Apart' & _). intros x X. exact (proj1 (Apart' x X)). }

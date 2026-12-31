@@ -94,7 +94,7 @@ Proof.
   replace (frame_link rc s + cx_base (rc_cx rc)) with (get_reg S64 RBP u) by
     (rewrite (proj1 Frame); unfold frame_link,at_slot; lia).
   unfold word_at. rewrite (read_at_agree S64 (bytes entry) (bytes u)).
-  - eapply home_change; [exact Root|reflexivity|auto|auto|exact Meta].
+  - eapply home_change; [exact Root|reflexivity|auto|auto|auto|exact Meta].
   - rewrite (proj1 Frame). apply Intact. left. now exists key,off.
 Qed.
 
@@ -257,8 +257,11 @@ Proof.
     by (intros x cap [Slot|Slot]; [exact (proj2 (projected_words _ _ _ _ _ _ _ _ _ _ Child All x cap Slot))|
       destruct Slot as (idx & fr & pd & link & plan & ctx & name & n & i & obj & off & j & At & _ & _ & _ & Decl & Get & _);elim (NoneSaved i);exists idx,fr,pd,name,n;auto]).
   assert (Separate : separated (saved F) K m arrays entry).
-  { intros x X p obj Live Found. change (stack entry+8 <= x < stack base+8) in X.
+  { intros x X. change (stack entry+8 <= x < stack base+8) in X.
     assert (Span : reserved base x) by (left; lia).
+    split.
+    { intro Word. apply (proj2 (proj2 (proj2 (shadows_at _ _ _ _ _ _ _ _ New))) x Word). now apply protect_reserved. }
+    intros p obj Live Found.
     destruct (protected_at _ _ _ _ _ _ _ _ New x (protect_reserved _ _ _ _ _ _ _ Span) p obj Live Found) as [H Other].
     split; [lia|exact Other]. }
   split; [exact Saved|]. split; [exact Child|]. split; [lia|]. split.
@@ -274,7 +277,7 @@ Proof.
        { apply (private_metadata_by _ _ _ _ _ (ColdOrigin.source_preservation w md c (proj2 (ColdOrigin.source_entry _ _ _) (or_intror G)))). intros x X. fold base in X.
          split; [apply Same; lia|change (mapped v x = mapped u x); now rewrite Map]. }
        split; [exact Away|]. split; [exact Frames|]. intros x X. unfold RootSaved.window in X. apply Same. lia. }
-  exists thread. unfold D,loan in *. split; [|split; [intros;reflexivity|split; [intros;reflexivity|split;intros;reflexivity]]].
+  exists thread. unfold D,loan in *. split; [|split; [intro; reflexivity|split; [intros; reflexivity|split; [intro; reflexivity|split; intros; reflexivity]]]].
   all: split; [exact Confined|split; [exact Number|split; [exact Caches|]]];
     destruct (outside_at _ _ _ _ _ _ _ _ New) as [_ Prior Old _]; split;
     [intros x cap [A|A]; [exact (Prior x cap A)|exact (Current x cap A)]|

@@ -63,7 +63,7 @@ Proof.
       unfold top_link in Words,Aux. rewrite <- TLS in Words,Aux. split.
       2: { eapply SelectAuxRow.arrays_above with (floor:=stack entry+8); [lia|exact Aux| |intros; apply Same; lia|exact Map|exact Meta].
            intros p o Path. destruct (Scan _ _ Path) as (Lo & _ & _ & _ & _ & _ & List & _). auto. }
-      eapply SelectMapMove.words_above with (floor:=stack entry+8); [exact Words| |intros; apply Same; lia|exact Meta|].
+      eapply SelectMapMove.words_above with (floor:=stack entry+8); [exact Words| |intros; apply Same; lia|exact Meta| |auto].
       * intros p o Path. destruct (Scan _ _ Path) as (Lo & _ & _ & _ & _ & _ & List & _). auto.
       * intros x obj Keep At. split; [exact Keep|now exists obj].
 Qed.

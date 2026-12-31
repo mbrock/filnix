@@ -6,7 +6,7 @@ From Nanofil Require Import Term Syntax Values Memory Semantics ExternalMachine.
 From Backend Require Import Asm Layout Regs Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Flow
   Amd64ProcedureLoop Amd64File Gimso SelectRep SelectRuntime SelectStack SelectRetained
   SelectContext SelectFramed SelectFramedSafety SelectImport SelectMap SelectMapKeep
-  SelectCrossRun SelectCrossImage SelectCrossCut LibraryPolarity SelectFootprint ImageViews SelectCrossEdge DeliveryDesign.
+  SelectFootprint ImageViews SelectCrossEdge DeliveryDesign.
 From Backend Require SelectNine LibraryMixed SelectMapStack DirectGrants LibraryChoice LockHeap LockHelpers.
 From Backend Require Import SelectGenericSend SelectIndirectLink SelectLibrary OpenIR.
 From Backend Require BufferedOrigin LibraryGeneric SelectRebind.
@@ -42,7 +42,7 @@ Lemma deliver b xs m k u F thread D site arg : let c := invoke b xs m u k in let
 Proof.
   intros c s Result Return Base Cont Hi' (Links & _ & _ & ((ls & End) & Frames) & Words & _)
     (Pc & Low & Align & Back & Limit & TLS & Hi & Heap & Released & _ & _ & _ & _ & _ & _ & _ & _ & PacketSize & Packet)
-    ((Bound & Number & _ & Roots & _ & Hide & _) & _ & _ & _ & Pins).
+    ((Bound & Number & _ & Roots & Space & Hide & _) & _ & _ & _ & Pins & Handles).
   change (call_arguments c) with xs in Packet.
   change (call_machine c) with s in Packet.
   destruct xs as [|[z|ptr|cap sz] xs]; try contradiction;
@@ -98,7 +98,7 @@ Proof.
       + cbn [c invoke call_function]. rewrite Return. repeat split.
       + destruct (site_result site) as [|n kind|ds]; try discriminate. injection Result as ->.
         change (Ret (WInt z) = Ret (WInt (wrap S32 z))). now rewrite Canon. }
-  destruct Heap as [Hist Locks Caches Storage Published Apart Shadows Metadata].
+  destruct Heap as [Hist Locks Caches Storage Published Apart (_ & _ & Auth & _) Metadata].
   change (history s m) in Hist. pose proof Hist as [Region Keep].
   pose proof (Storage s eq_refl ltac:(intros; now split)) as Real.
   pose proof (ValueLinks.plain _ _ _ _ _ Hist Real) as Zero.
@@ -108,16 +108,16 @@ Proof.
     - split; [exact Region|]. intros x X. split; [rewrite Bytes by (unfold fixed in X; lia)|]; apply Keep; exact X.
     - change (coherent t (lock_state shared (bytes t) (tls (outer F)))). rewrite Lock. apply LockHelpers.clean.
     - change (caches_apart (outer F) (lock_state shared (bytes t) (tls (outer F)))). rewrite Lock. intros g Bad. contradiction.
-    - intros v Map Change. eapply ValueLinks.move; [exact Hist|exact Real|exact Map|].
+    - intros v Map Change. eapply ValueLinks.move; [exact Hist|exact Real|exact Auth|exact Map|].
       intros x X. rewrite (proj1 (Change x ltac:(unfold cc,cc_at; rewrite L0,T0; unfold stack_slack; lia))). apply Bytes. lia.
     - eapply (cache_unchanged shared _ _ _ s t Published). intros n g flag E x X.
       destruct (published_entry _ _ _ E) as (_ & -> & _). change (16 <= x < 32) in X. split; [apply Bytes; lia|reflexivity].
     - apply SelectRebind.apart_same. exact (ValueLinks.apart_move _ _ _ _ _ shared _ t Hist Real eq_refl Apart).
-    - eapply ValueLinks.no_shadow; [exact Hist|exact Real].
+    - eapply ValueLinks.no_shadow; [exact Hist|exact Real|exact Auth].
     - intros x X. split; [rewrite (proj1 (Meta x X)); exact (proj1 (Metadata x X))|exact (proj2 (Metadata x X))]. }
   split; [exact Lock|]. split; [exact Back|]. split; [rewrite T0,L0; exact (eq_trans T Limit)|].
   split.
-  { split; [|intros id Word j obj Eq Live At; split; [exact Live|now exists obj]].
+  { split; [|split; [intros id Word j obj Eq Live At; split; [exact Live|now exists obj]|auto]].
     change (all_slots shared (kept F) m t (tls (outer F)) (stack t) (top_link (outer F) t)
       (word_at t (top_link (outer F) t+8))). rewrite Head,SP.
     split; [split; [now exists ls|]|].
@@ -131,14 +131,15 @@ Proof.
       destruct (Frames p o Path) as (_ & _ & _ & _ & _ & _ & List & _).
       destruct (counts_kept _ _ _ _ Meta List) as (Eq & _ & Cnt).
       unfold ordinary in I. rewrite Eq,(proj1 (Cnt 16 ltac:(auto))),(proj1 (Cnt 36 ltac:(auto))),(proj1 (Cnt 40 ltac:(auto))) in I.
-      rewrite High by lia. eapply classified_more; [exact Meta| |exact (Words _ _ Path i I)].
+      rewrite High by lia. eapply classified_more; [exact Meta| |intros k0 i0 h0; exact h0|exact (Words _ _ Path i I)].
       intros id obj Kept At. split; [exact Kept|now exists obj]. }
   split; [|unfold SelectRuntime.preserves; auto]. constructor.
   - intros x X. split; [apply Bytes; right; exact (proj1 (proj1 (Bound x X)))|reflexivity].
   - intros p cap Root. rewrite High by (apply (proj1 (proj1 (Bound p (proj1 (Number p cap Root) p ltac:(lia)))))).
     exact (home_change shared _ _ _ _ _ _ s t _ _ (Roots p cap Root) eq_refl
-      (fun _ Y => conj Y eq_refl) (fun _ _ _ _ => eq_refl) Meta).
-  - intros x X b0 r K A. destruct (ValueLinks.one _ _ _ _ Hist A) as [-> ->].
+      (fun _ Y => conj Y eq_refl) (fun _ _ Held => Held) (fun _ _ _ _ => eq_refl) Meta).
+  - intros x X. split; [exact (proj1 (Space x X))|].
+    intros b0 r K A. destruct (ValueLinks.one _ _ _ _ Hist A) as [-> ->].
     assert (BX : stack s + 8 <= x) by exact (proj1 (proj1 (Bound x X))). split; [right; change (80 <= x); lia|].
     split; [intros [NZ _]|intros a0 q (o & _ & _ & NZ & _)]; contradiction (NZ (Zero _ _ K A)).
   - change (surviving s t). intros p o Path. unfold linked_frame,saved_origin in Path. rewrite H in Path.
@@ -148,6 +149,7 @@ Proof.
     apply High. exact (storage_floor s (stack s+8) p o q (stack s+8) (Z.le_refl _) ltac:(lia) X).
   - intros id Pin. exact (proj2 (proj1 (Pins id) Pin)).
   - exact Hide.
+  - intros kind id Pin. exact (proj2 (proj1 (Handles kind id) Pin)).
 Qed.
 End Return.
 From Backend Require ValueRuntime.

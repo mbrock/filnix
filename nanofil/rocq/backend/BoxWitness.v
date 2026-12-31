@@ -71,9 +71,9 @@ Proof.
       let z := eval vm_compute in (n+1) in assert (y : z <= x < 80) by lia; clear H end]). lia.
 Qed.
 Lemma heap_image h v (K : SelectFootprint.tracked) ro arrays : image h v -> maps h ro arrays -> K target -> ~ K gone ->
-  heap_on K (memory h) ro arrays v.
+  (forall k i, ~ handles K k i) -> heap_on K (memory h) ro arrays v.
 Proof.
-  intros Im (RO & T & A & Z) Keep Ex. destruct Im as [B M]. pose proof (read h v (conj B M)) as R.
+  intros Im (RO & T & A & Z) Keep Ex NoneIssued. destruct Im as [B M]. pose proof (read h v (conj B M)) as R.
   constructor.
   - intros b r U F; destruct (found _ _ _ _ Ex U F) as [[-> ->]|[-> ->]]; rewrite ?RO,?T;
       constructor; cbn [set_reg mapped bytes]; try unfold accessible; cbn [mapped set_reg]; try rewrite M; try rewrite R by (vm_compute; easy);
@@ -102,4 +102,7 @@ Proof.
     + intros d r x V G X. destruct (found _ _ _ _ Ex V G) as [[-> ->]|[-> ->]]; unfold in_array; rewrite ?A,?Z;
         cbn [id obj other target addr r_end] in *; destruct h; cbn [array] in *; lia.
     + intros d y r _ Q'. destruct (box h v _ _ _ _ (conj B M) A Q') as (-> & -> & ->). auto.
+  - intros k i Held. contradiction (NoneIssued k i Held).
+  - intros k i h' j Held. contradiction (NoneIssued k i Held).
+  - intros x (k & i & Held & _). contradiction (NoneIssued k i Held).
 Qed.

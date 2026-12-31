@@ -33,9 +33,10 @@ Qed.
 Example laws : LinkedSafety.representation_laws image choices runtime V root first passes.
 Proof.
   constructor; try rewrite same_build.
-  - intros v m [Region _] K ro arr Heap x Range. split.
+  - intros v m [Region _] K ro arr Heap NoneIssued x Range. split.
     + intros b r _ A. rewrite Region in A. discriminate.
-    + intros lw cap (b & r & a & _ & A & _). rewrite Region in A. discriminate.
+    + split; [|intros (k & i & Held & _); contradiction (NoneIssued k i Held)].
+      intros lw cap (b & r & a & _ & A & _). rewrite Region in A. discriminate.
   - intro Has. vm_compute in Has. discriminate.
   - intros i site sig _ j base f q Owner. discriminate.
 Qed.

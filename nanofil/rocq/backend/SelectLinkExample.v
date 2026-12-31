@@ -244,6 +244,7 @@ Definition rows n := if name_eqb n (TAtom "getc") then Some (Binding first one l
 Definition image := SelectRuntime.World (fun _ _ => False) (fun _ _ _ => True)
   history (fun _ _ => released) (fun _ => (0,0)) (fun _ => None) [] 2064
   (fun n => option_map (fun _ => 13570752) (rows n))
+  (fun _ _ => False)
   (fun n => option_map (fun _ => (1066,6924080)) (rows n))
   (fun n => match rows n with Some _ => true | None => false end) [] empty_frame (0,0).
 End Aliases.

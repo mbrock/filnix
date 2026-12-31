@@ -8,11 +8,10 @@
     and a data root. [MainInstance.instance] applies the theorem to that
     two-file image.
     [MainRefusal.refused] shows that a start with no caller frame cannot
-    meet the entry condition. Neither real libc start we captured meets it yet:
-    [Special.edge] shows that the thread object and the jump buffer
-    reachable from libc's frame are outside the heap relation until it
-    supports special objects. [LinkedSafety.linked_memory_safe] remains
-    the published guarantee. *)
+    meet the entry condition. A real libc frame can also reach a thread
+    object and a jump buffer. [Special.edge] shows why the caller must
+    keep each [[handle]] under its own type, even when the callee never
+    reads the pointer. *)
 From Stdlib Require Fin.
 From Nanofil Require Values.
 From Backend Require Import SelectTerms SelectRuntime SelectCrossEdge FunctionImage ImageViews.

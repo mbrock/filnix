@@ -22,7 +22,7 @@ Lemma grant w md ge c f st locals cs b j lead trail rest m fuel u x n base :
   lookup x locals = Some None -> 0 <= n -> room (base,snd (SelectRuntime.local_space w)) m (budget ((x,n)::SelectLocalPrefix.declarations rest)) ->
   fresh m (local_req n) base /\ room (base+stride n,snd (SelectRuntime.local_space w)) (lc_mem next) (budget (SelectLocalPrefix.declarations rest)) /\
   lreachable ge lo start next /\ reached md ge c next /\ LocatedReplay.replay md ge c next /\
-  forall K ro, body_demands w md start u K ro -> body_demands w md next u (plain (fun d => K d /\ d <> new_id m base)) ro.
+  forall K ro, body_demands w md start u K ro -> body_demands w md next u (Track (fun d => K d /\ d <> new_id m base) (handles K)) ro.
 Proof.
   intros lo ins start next Program Ready Path Replay Lead Trail Pending Pos Room.
   pose proof Program as (Valid & Plain & Reads & Env).
@@ -43,7 +43,7 @@ Proof.
   intros K ro Old.
   destruct (SelectForwardKeep.follow_body_member _ _ _ _ _ _ K ro u Valid Plain Reads Env Ready Path Before Old) as (At & Roots & _).
   destruct (RootPush.reached_ready _ _ _ _ Valid Plain Reads Env Ready At) as (_ & D & R).
-  refine (proj2 (SelectForwardKeep.follow_body_member _ _ _ _ _ _ (plain (fun d => K d /\ d <> new_id m base)) ro u Valid Plain Reads Env Ready _ After _)).
+  refine (proj2 (SelectForwardKeep.follow_body_member _ _ _ _ _ _ (Track (fun d => K d /\ d <> new_id m base) (handles K)) ro u Valid Plain Reads Env Ready _ After _)).
   - destruct At as (z & init & first & Neg & Initial & Prefix). exists z,init,first.
     split; [exact Neg|]. split; [exact Initial|eapply append_core; [exact Prefix|now apply rt_step]].
   - split.
@@ -61,7 +61,7 @@ Lemma retain w md c l next v K ro arrays base n :
   object_region (new_id (lc_mem l) base) (m_regions (lc_mem l)) = None ->
   fresh (lc_mem l) (local_req n) base -> Runtime.freed_empty (m_regions (lc_mem l)) ->
   retained_on w md c l v K ro arrays ->
-  retained_on w md c next v (plain (fun b => K b /\ b <> new_id (lc_mem l) base)) ro arrays.
+  retained_on w md c next v (Track (fun b => K b /\ b <> new_id (lc_mem l) base) (handles K)) ro arrays.
 Proof.
   intros Ready Locals Change Eq Free Fresh Empty [History Lock Cache Heap Data Apart Shadows Meta Outside Hidden].
   constructor; try assumption.
@@ -70,9 +70,9 @@ Proof.
   - rewrite Eq. now apply old_cache.
   - rewrite Eq. now apply old_protected.
   - rewrite Eq. now apply old_shadows.
-  - destruct Outside as [Bytes Slots Sep Links Pins Rows]. rewrite Eq. constructor; try assumption.
+  - destruct Outside as [Bytes Slots Sep Links Pins Rows Handles]. rewrite Eq. constructor; try assumption.
     + intros p cap At. apply old_home; [exact Free|now apply Slots].
-    + intros x X b obj B Found. destruct (Sep x X b obj (proj1 B) (known _ _ n K b obj B Found)) as (Out & Array & Boxes).
+    + intros x X. split; [exact (proj1 (Sep x X))|]. intros b obj B Found. destruct (proj2 (Sep x X) b obj (proj1 B) (known _ _ n K b obj B Found)) as (Out & Array & Boxes).
       split; [exact Out|]. split; [exact Array|]. intros a q Box. apply (Boxes a q). exact (old_box _ _ n K _ _ _ _ _ B Box).
     + intros i Pin. destruct (Pins _ Pin) as [I [obj At]]. split; [split; [exact I|congruence]|].
       exists obj. exact (proj1 (old_region _ _ n Free _ _ At)).

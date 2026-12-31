@@ -234,7 +234,8 @@ Proof.
         change (98304 <= x < 131400 + 8 \/ 128 <= x < 128 + 24 \/ 256 <= x < 768). lia.
       * split; [intros x Range b r _; apply Clear; exact Range|].
         split.
-        { apply no_frames; [reflexivity|]. intros b r _ Found. destruct (only_object _ _ Found) as [-> ->].
+        { apply no_frames; [reflexivity|]. split; [intros k i Bad; contradiction|]. split; [intros k i Bad; contradiction|].
+          intros b r _ Found. destruct (only_object _ _ Found) as [-> ->].
           exact (registered model _ _ _ _ key (Cache 16 64) false eq_refl (proj1 (proj2 (proj2 (proj2 published_hit))))). }
         split; [intros n; exact I|].
         split; [exact (proj1 (proj2 (proj2 published_hit)))|].
@@ -252,7 +253,7 @@ Proof.
             intros x Meta. split; [reflexivity|]. specialize (High x Meta).
             change (~ (98304 <= x < 131400+8 \/ 128 <= x < 128+24 \/ 256 <= x < 768)). lia. }
         split.
-        { split; [intros lw b flag|intros lw name]; intros (d & r & a & _ & Found & _ & NZ & _);
+        { split; [intros lw b flag|split; [intros lw name|split; [intros k i Bad; contradiction|intros x (k & i & Bad & _); contradiction]]]; intros (d & r & a & _ & Found & _ & NZ & _);
           destruct (only_object _ _ Found) as [-> ->]; exfalso; apply NZ; reflexivity. }
         split; [|apply empty_registration]. intros x Word b r _ Found. destruct (only_object _ _ Found) as [-> ->].
         split; [change (x < 48 \/ 80 <= x)|split; [intros [Bad _]|intros a q (o & _ & _ & Bad & _)]; exfalso; apply Bad; reflexivity].
@@ -297,7 +298,7 @@ Proof.
     + rewrite <- Array. unfold arrays_of,Amd64Aux.aux_address. f_equal. apply read_at_agree.
       intros i I. cbn in I. rewrite Write. apply write_bytes_outside. lia.
     + intros x Range. rewrite Write, <- write_at_store_bytes. unfold write_at,write_bytes. now rewrite Data by assumption.
-  - intros v t m K ro arrays b r a p lw (_ & Regions & _ & Array & _) Heap Keep Found _ _ NZ.
+  - intros v t m K ro arrays b r a p lw (_ & Regions & _ & Array & _) Heap Auth Keep Found _ _ NZ.
     exfalso. apply NZ. rewrite <- (proj2 (array_on _ _ _ _ _ Heap b r Keep Found)).
     rewrite Regions in Found. destruct (only_object _ _ Found) as [-> ->]. exact Array.
   - apply flat_locals; [reflexivity|]. intros g [E|[E|[]]]; [|discriminate]. injection E as <-. reflexivity.

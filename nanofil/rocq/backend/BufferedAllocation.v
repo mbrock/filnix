@@ -166,7 +166,7 @@ Proof.
     pose proof (SelectAuxPrivate.live_headers _ _ _ _ _ _ _ _ Locals (here _ _ _ _ _ _ _ _ Active) ltac:(discriminate) Plan Ctx) as OldHeads.
     pose proof (SelectAuxPrivate.keep_headers _ _ _ _ _ _ OldHeads (area _ _ _ _ _ _ _ _ Active _ _ Plan Ctx) BeforeWords) as Heads.
     destruct (pair_frame_by w md os a c root entry (fn x) st (after_poll st t) out locals cs (b_label b) ins rest (b_jump b) mem' fuel
-      t v more more flags arr dest base _ _ _ Valid At (SelectRuntime.linked_origins _ _ Honest) Slots Preserve (Z.lt_le_incl _ _ Below) Thread Head Bound ltac:(lia) Frame Plan Ctx Live' Wait' Lock State M Private (fun _ H => H) (fun _ _ _ _ H => H)
+      t v more more flags arr dest base _ _ _ Valid At (SelectRuntime.linked_origins _ _ Honest) Slots Preserve (Z.lt_le_incl _ _ Below) Thread Head Bound ltac:(lia) Frame Plan Ctx Live' Wait' Lock State M Private (fun _ H => H) (fun _ _ H => H) (fun _ _ _ _ H => H)
       Keep Root Update (or_intror (conj Heads Words)) Prior) as [Frame' Resident].
     rewrite End,Cut'. apply as_tree,SelectRun.leaf. unfold ProviderLoan.next. rewrite Cut'. apply as_tree,SelectRun.leaf.
     split; [reflexivity|]. split; [now apply Site'|]. left. exists root. split.
@@ -199,8 +199,8 @@ Proof.
                 unfold arguments; destruct (al >=? sixteen); reflexivity)) as (J & Local & Move).
             exists J. split.
             - eapply SelectAuxCut.registers; [| | |exact Local]; unfold arguments; destruct (al >=? sixteen); reflexivity.
-            - intros lw cap Old. eapply home_change; [apply Move|reflexivity|auto|auto|].
-              + eapply home_change; [exact Old|reflexivity|auto|auto|].
+            - intros lw cap Old. eapply home_change; [apply Move|reflexivity|auto|auto|auto|].
+              + eapply home_change; [exact Old|reflexivity|auto|auto|auto|].
                 intros z Z. unfold arguments. destruct (al >=? sixteen); now split.
               + intros z Z. unfold arguments. destruct (al >=? sixteen); now split. }
           destruct Saved as (J & Homes & Move).
@@ -213,7 +213,7 @@ Proof.
             destruct Value as (id & LookupId & _ & _ & _ & Found & Bytes & _).
             rewrite Lookup in LookupId. injection LookupId as <-.
             exact (proj2 (proj2 (SelectLocalFrame.old_byte _ _ _ _ _ _ Grant Found eq_refl eq_refl (Bytes (8*j) ltac:(lia))))). }
-          intros lw cap Old. eapply home_change; [exact (Move _ _ Old)|reflexivity|auto|auto|].
+          intros lw cap Old. eapply home_change; [exact (Move _ _ Old)|reflexivity|auto|auto|auto|].
           intros z Z. destruct (metadata_at _ _ _ _ _ _ _ _ Heap z Z), (metadata_at _ _ _ _ _ _ _ _ Heap' z Z). split; congruence. }
       split; [|exact Parents'].
       apply at_cut; [|exact Active']. destruct (RootPush.reached_ready _ _ _ _ Valid Plain Reads Env Parent Path) as [_ [D R]].

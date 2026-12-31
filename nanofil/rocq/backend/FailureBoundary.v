@@ -16,6 +16,7 @@ Lemma data : FileCall.data_failure v (Semantics.Trap Misaligned) m.
 Proof.
   exists (plain (fun _ => True)),(fun _ => true),(fun _ => 0),(Ro PacketHeap.id),Misaligned. split.
   - apply PacketHeap.blank_heap; try reflexivity.
+    + intros k i Bad. contradiction.
     + split; [reflexivity|intros; repeat split].
     + intros x X. reflexivity.
     + intros x X. cbn [v mkMachine bytes]. rewrite (proj2 (Z.ltb_lt x 16) ltac:(lia)). reflexivity.

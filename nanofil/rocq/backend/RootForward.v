@@ -214,7 +214,7 @@ Proof.
          Labels ReadAt _ (ProviderLoan.retained _ _ _ _ _ _ _ _ H) Root Identity (proj1 Keep) (proj1 (proj2 Keep)) Effective Lower (or_introl eq_refl) Q Pass _).
        - change (forall h, (i < h < i + 17)%nat -> cuts os md h = false). intros. apply Interior. unfold i in *. lia.
        - clear Same. intros t lower Same Data Word Lowered SourceAt.
-         destruct (retain_read _ _ _ _ _ _ _ _ _ _ _ _ H Root Identity Pass Lowered SourceAt) as (more & arr & Grow & OldLive & State & New).
+         destruct (retain_read _ _ _ _ _ _ _ _ _ _ _ _ H Root Identity Pass Lowered SourceAt) as (more & arr & Grow & Handles & OldLive & State & New).
          change (run_by mode (OutsideStep:=OutsideStep) FileCall.owned (fun _ => AdapterExit.checked OutsideStep w ge outer) ge lo (cuts os md)
            (ProviderLoan.next a route OutsideStep (AdapterExit.checked OutsideStep w ge) ge lo outer (cuts os md)
              (AdapterCases.either OutsideStep w md os a ge route outer)) c (cuts os md (i+17)%nat) cur (i+17)%nat t).
@@ -249,7 +249,7 @@ Proof.
              cbn [flat_map]. rewrite (EmptyDefs _ Last). simpl. intuition congruence. }
            destruct Old as (Live & Retained & Homes).
            destruct (pair_frame_by w md os a outer inner entry (fn x) st st out locals cs (b_label b) (lead ++ ins) rest (b_jump b) m fuel
-             u machine K more ro arr dest lower _ _ _ Valid At Origins Scanned Preserve (Z.lt_le_incl _ _ Below) Thread Top Bounds Apart Active Plan Ctx Live Parents Free State' M Local Grow OldLive
+             u machine K more ro arr dest lower _ _ _ Valid At Origins Scanned Preserve (Z.lt_le_incl _ _ Below) Thread Top Bounds Apart Active Plan Ctx Live Parents Free State' M Local Grow Handles OldLive
              ltac:(destruct State; now constructor) New Update (or_intror (conj
                (SelectAuxPrivate.live_headers _ _ _ _ _ _ _ _ Locals Rep ltac:(discriminate) Plan Ctx) Words)) Prior) as [Frame' Resident].
            assert (All : local_path ge lo [d] first next) by (eapply rt_trans; [exact (local_prefix _ _ _ _ _ Strip)|exact More]).
@@ -264,7 +264,7 @@ Proof.
                eapply (SelectAuxCut.result_homes _ _ _ _ _ inner); [exact Active|exact (here _ _ _ _ _ _ _ _ Frame')|exact Plan|exact Ctx|exact (proj2 Exclude)|
                  reflexivity|reflexivity|reflexivity| |exact Words|].
                - intros ? ? ? ?. reflexivity.
-               - intros lw' cap' Before'. eapply home_change; [exact Before'|reflexivity|auto|auto|].
+               - intros lw' cap' Before'. eapply home_change; [exact Before'|reflexivity|auto|auto|auto|].
                  intros y' Y'. destruct (metadata_at _ _ _ _ _ _ _ _ Ret y' Y'), (metadata_at _ _ _ _ _ _ _ _ Ret' y' Y'). split; congruence. }
              split; [|exact Parents'].
              split; [exact Active'|]. eapply SelectForwardKeep.keep_member; [exact Valid|exact Plain|exact Reads|exact Env|exact (proj1 Inputs)|exact Path|

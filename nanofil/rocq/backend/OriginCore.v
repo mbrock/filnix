@@ -65,7 +65,7 @@ Theorem cross_packet i j src md o F c thread D caller_rt args pl rc :
   SelectImport.registered_generic w thread c F D -> PacketRoot.Generic.ready (rebind dst D) md c.
 Proof.
   intros srcw w base v f sy Valid Ready Honest Static Fast Imports Local Values Locals Member Adapter NoLocal Ret Separate Ok Pin0 Plan Context Room Range Pre
-    Base Loan Nested Start Links Rows Slots Sources ((Bound & OldNumbers & OldCaches & Typed & Space & Hidden & Active) & _ & _ & _ & Pins).
+    Base Loan Nested Start Links Rows Slots Sources ((Bound & OldNumbers & OldCaches & Typed & Space & Hidden & Active) & _ & _ & _ & Pins & HPins).
   pose proof (proj1 (ColdOrigin.source_entry _ _ _) Ready) as Either.
   assert (Outer : forall x, metadata w x -> mapped base x = true /\ ~ reserved base x).
   { intros x X. pose proof (meta V old j i x X) as M. destruct Either as [Fixed|Generic].
@@ -85,7 +85,8 @@ Proof.
     - left. left. exact (conj B (or_introl C)).
     - left. left. split; [exact B|]. right. exists b. exact (conj Eq (conj M (trace V old i j _ _ _ _ _ T))).
     - left. now right.
-    - now right. }
+    - right. destruct U as [Fn|(tag & id & Cap & Eq & Held & Seen)]; [now left|].
+      right. exists tag,id. exact (conj Cap (conj Eq (conj Held (ViewTransport.mark V old i j _ _ _ _ _ _ Seen)))). }
   pose proof Entry as (_ & Low & _ & Back & _ & Limit & Thread & Depth & State & Free & _ & _ & _ &
     Bytes & Fit & Empty & Classes & Packet).
   cbn [erase physical outer loan call_machine call_memory kept readonly arrays] in Low,Back,Limit,Thread,Depth,State,Free,Bytes,Fit,Empty.
@@ -99,7 +100,8 @@ Proof.
   fold base in Cover. rewrite <- Base in Cover. pose proof (cross_apart _ _ _ Entry Cover) as Apart.
   pose proof (private_inside_heap _ _ _ Entry) as Private.
   pose proof (Private v eq_refl (fun _ _ => conj eq_refl eq_refl)) as Heap.
-  pose proof (narrow_apart _ _ _ _ _ _ _ (traced w (kept F) v (saved_origin v) (call_memory c)) Apart Heap) as Small.
+  pose proof (narrow_apart _ _ _ _ _ _ _ (traced w (kept F) v (saved_origin v) (call_memory c))
+    (marked w (kept F) v (saved_origin v) (call_memory c)) Apart Heap) as Small.
   pose proof Start as (_ & _ & Align & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & Inline & _ & Count & _).
   assert (Reserved : forall x, PacketRoot.lent c x <-> reserved v x).
   { intro x. unfold PacketRoot.lent,PacketRoot.stack_end. rewrite Adapter. unfold reserved. fold v. rewrite Z.mul_0_r,Z.add_0_r. reflexivity. }
@@ -116,12 +118,12 @@ Proof.
       change (0 <= limit v - stack_slack /\ (tls v + 24 <= limit v - stack_slack \/ stack v + 8 <= tls v) /\
         forall x, (limit v - stack_slack <= x < stack v + 8 \/ tls v <= x < tls v + 24) -> mapped v x = true).
       fold v in Limit. rewrite Limit,Thread. split; [exact Floor|]. split; [lia|]. intros x X. apply Map. lia.
-    + split; [intros t M P; apply narrow_heap; [exact (through_shadow w (kept F) v (saved_origin v) (call_memory c))|now apply Private]|]. split.
+    + split; [intros t M P; apply narrow_heap; [exact (live_follows w _ _ _ _ _ Heap)|now apply Private]|]. split.
       * intros x X b obj B O. destruct (Small x (protect_reserved _ _ _ _ _ _ _ X) b obj B O) as [Body [Array _]].
         exact (conj Body Array).
       * split.
         { apply import_map. split; [exact (scan_small _ _ _ _ _ _ _ Scan)|].
-          pose proof (proj2 (proj1 (import_map _ _ _ _) (scan_roots _ _ _ _ Scan Aux))) as [Roots Cells].
+          pose proof (proj2 (proj1 (import_map _ _ _ _) (scan_roots _ _ _ _ Scan Aux (proj1 (proj2 (proj2 (cross_rules _ _ _ Entry Cover))))))) as [Roots Cells].
           split; [now apply roots_same|exact Cells]. }
         split; [exact (PacketFacts.cells_from_packet _ _ _ _ _ Pre Count Args)|]. split.
         { intros n g flag Cache. destruct (SelectContext.published _ _ _ _ _ _ _ State n g flag Cache) as (M & N & Hit).
@@ -129,20 +131,25 @@ Proof.
           split; [exact X|]. split; [exact Y|]. split; [|exact Rest]. split; [exact Keep|].
           eapply SelectRuntime.registered; [exact Cache|]. unfold SelectRuntime.published,cache_pair. auto. }
         split; [exact (cross_origins _ _ _ (erase F) _ Static Outer Base Entry)|]. split.
-        { apply rules_same. eapply shadow_transport; [exact (cross_rules _ _ _ Entry Cover)|exact Heap|intros b [B _]; exact B|reflexivity|reflexivity|reflexivity|reflexivity|auto]. }
+        { apply rules_same. eapply shadow_transport; [exact (cross_rules _ _ _ Entry Cover)|exact Heap|intros b [B _]; exact B|intros k id [Held _]; exact Held|reflexivity|reflexivity|reflexivity|reflexivity|auto]. }
         split; [apply apart_same; exact Small|]. split; [intros x X; rewrite Reserved; exact (conj (proj2 (Bound x X)) (Caches x X))|].
         split; [exact Numbers|]. split.
         2: { split; [exact (scan_typed _ _ _ _ _ _ Heap (proj1 Scan) Aux Numbers Typed)|].
-             split; [|split; [intros b B [Keep _]; exact (Hidden b B Keep)|exact Active]].
+             split.
+             2: { split; [|split; [intros b B [Keep _]; exact (Hidden b B Keep)|exact Active]].
+                  exact (live_pin w _ _ _ _ _ D Heap
+                    (scan_roots _ _ _ _ Scan Aux (proj1 (proj2 (proj2 (cross_rules _ _ _ Entry Cover))))) HPins). }
              intros k Pin. destruct (proj1 (Pins k) Pin) as [Word [I [obj Fnd]]].
              split; [exact Word|]. split; [split; [exact I|]|now exists obj].
              pose proof (lower_range _ _ _ _ (headers_on _ _ _ _ _ Heap _ _ I Fnd)).
              refine (proj1 (frozen_trace w v v _ _ (kept F) (call_memory c) (saved_origin v) (private D) k
-               (scan_roots _ _ _ _ Scan Aux) _ _ _ _ Word) ltac:(lia)); intros; repeat split; try reflexivity; assumption. }
-        intros x X b obj [B _] O. unfold in_array,box_at,arrays_of.
+               (scan_roots _ _ _ _ Scan Aux (proj1 (proj2 (proj2 (cross_rules _ _ _ Entry Cover))))) _ _ _ _ Word) ltac:(lia)); intros; repeat split; try reflexivity; assumption. }
+        intros x X. split.
+        { intros (tag & id & [Held _] & InWord). apply (proj1 (Space x X)). now exists tag,id. }
+        intros b obj [B _] O. unfold in_array,box_at,arrays_of.
         pose proof (proj2 (array_on _ _ _ _ _ (before _ _ _ Entry) b obj B O)) as Eq.
         cbn [physical call_machine] in Eq. rewrite Eq.
-        exact (Space x X b obj B O).
+        exact (proj2 (Space x X) b obj B O).
   - exact (history _ _ _ _ _ _ _ State).
   - intros n b x Pin X L. apply (proj2 (Outer x (or_intror (or_intror (ex_intro _ n (ex_intro _ b (conj Pin X))))))).
     change (reserved base x). rewrite <- Base. exact (subreserved _ _ _ Entry x (proj1 (Reserved x) L)).

@@ -13,6 +13,8 @@ Local Open Scope string_scope.
 Local Open Scope Z_scope.
 Definition caller_world := W src empty_frame.
 Definition none := plain (fun _ => False).
+Lemma none_unissued : no_handles none.
+Proof. intros k i Bad. contradiction. Qed.
 Lemma above : high cold.
 Proof. vm_compute. easy. Qed.
 Lemma initial : history cold memory.
@@ -41,9 +43,11 @@ Proof.
     split.
     + constructor; [vm_compute; easy|reflexivity|vm_compute; easy|vm_compute; easy|left; vm_compute; easy|intros r Bad; contradiction].
     + split; [|split; [vm_compute; easy|split; [vm_compute; easy|split; [left; vm_compute; easy|reflexivity]]]].
-      exists none. split; [apply local_heap; [exact above|exact initial|intros Bad; contradiction]|].
+      exists none. split; [apply local_heap; [exact above|exact initial|intros Bad; contradiction|exact none_unissued]|].
       split; [intros x Range b r Bad; contradiction|].
-      split; [apply no_frames; [reflexivity|intros b r Bad; contradiction]|].
+      split.
+      { apply no_frames; [reflexivity|]. split; [exact none_unissued|].
+        split; [intros k i Bad|intros b r Bad]; contradiction. }
       split; [intros n; exact I|]. split; [exact empty_cache|].
       split.
       { split.
@@ -53,7 +57,7 @@ Proof.
         - split; [intros o info (k & E); destruct E as [E|[E|[E|[E|[]]]]]; injection E as A B C; subst; vm_compute; easy|].
           intros x Meta. split; [reflexivity|]. pose proof (metadata_high false src empty_frame x Meta).
           change (~ (98304 <= x < 131400+8 \/ 128 <= x < 128+24 \/ 256 <= x < 768)). lia. }
-      split; [apply (rules _ _ _ _ _ (fun _ => false)); [exact initial|intros Bad; contradiction]|].
+      split; [apply (rules _ _ _ _ _ (fun _ => false)); [exact initial|intros Bad; contradiction|exact none_unissued]|].
       split; [apply (apart _ _ _ _ _ _ (fun _ => false)); [exact above|exact initial|intros Bad; contradiction]|apply empty_registration].
   - exact initial.
   - intros n b x Bad. discriminate.
@@ -73,7 +77,7 @@ Proof.
       split; [exact Regions|]. split; [exact Aux|]. split; [exact Atomic|]. split; [now apply LocatedMemory.store_bound|].
       intros x X. rewrite Write, <- write_at_store_bytes. unfold write_at,write_bytes. now rewrite Data by assumption.
     + change (generation (bytes t) 128 = generation (bytes v) 128). unfold generation,lock. rewrite Write. unfold write_at. rewrite write_bytes_outside by lia. reflexivity.
-  - intros v t m K ro arrays b r a p lw Hist Heap Keep Found _ _ NZ.
+  - intros v t m K ro arrays b r a p lw Hist Heap Auth Keep Found _ _ NZ.
     pose proof (shape _ _ _ _ _ Hist Heap) as S. destruct Hist as (_ & _ & Regions & _).
     rewrite Regions in Found. destruct (only_object _ _ Found) as [-> ->]. contradiction NZ. exact (proj2 (S Keep)).
   - apply flat_locals; [reflexivity|]. intros g E. apply member in E. subst g. reflexivity.

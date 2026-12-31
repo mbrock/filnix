@@ -189,7 +189,7 @@ Proof.
          Labels ReadAt _ H Root Identity (proj1 Keep) (proj1 (proj2 Keep)) Effective Lower (or_introl eq_refl) Q Pass _).
        - change (forall h, (i < h < i + 17)%nat -> cuts os md h = false). intros. apply Interior. unfold i in *. lia.
        - clear Same. intros t lower Same Data Word Lowered SourceAt.
-         destruct (retain_read _ _ _ _ _ _ _ _ _ _ _ _ H Root Identity Pass Lowered SourceAt) as (more & arr & Grow & OldLive & State & New).
+         destruct (retain_read _ _ _ _ _ _ _ _ _ _ _ _ H Root Identity Pass Lowered SourceAt) as (more & arr & Grow & Handles & OldLive & State & New).
          change (run_by mode (OutsideStep:=OutsideStep) FileCall.owned result ge lo (cuts os md)
            (region_post m (rep os md (inv_by w md os a ge allow_locals mode))) c (cuts os md (i+17)%nat) cur (i+17)%nat t).
          rewrite Interior by (unfold i; lia).
@@ -223,7 +223,7 @@ Proof.
              cbn [flat_map]. rewrite (EmptyDefs _ Last). simpl. intuition congruence. }
            destruct Old as (Live & Retained & Homes).
            destruct (pair_frame w md os a c entry (fn x) st st out locals cs (b_label b) (lead ++ ins) rest (b_jump b) m fuel
-             u machine K more ro arr dest lower _ _ _ Valid At Origins Scanned Ready Active Plan Ctx Live Parents Free State' M Local Grow OldLive
+             u machine K more ro arr dest lower _ _ _ Valid At Origins Scanned Ready Active Plan Ctx Live Parents Free State' M Local Grow Handles OldLive
              ltac:(destruct State; now constructor) New Update (or_intror (conj
                (SelectAuxCut.prior_headers _ _ _ _ _ _ _ _ _ u _ _ Active Locals ltac:(discriminate) Plan Ctx ltac:(intros ? ? ? ?; reflexivity)) Words)) Prior) as [Frame' Resident].
            assert (All : local_path ge lo [d] first next) by (eapply rt_trans; [exact (local_prefix _ _ _ _ _ Strip)|exact More]).
@@ -239,7 +239,7 @@ Proof.
                eapply SelectAuxCut.result_homes; [exact Active|exact (here _ _ _ _ _ _ _ _ Frame')|exact Plan|exact Ctx|exact (proj2 Exclude)|
                  reflexivity|reflexivity|reflexivity| |exact Words|].
                - intros ? ? ? ?. reflexivity.
-               - intros lw' cap' Before'. eapply home_change; [exact Before'|reflexivity|auto|auto|].
+               - intros lw' cap' Before'. eapply home_change; [exact Before'|reflexivity|auto|auto|auto|].
                  intros y' Y'. destruct (metadata_at _ _ _ _ _ _ _ _ Ret y' Y'), (metadata_at _ _ _ _ _ _ _ _ Ret' y' Y'). split; congruence. }
              split; [|exact Parents'].
              split; [exact Active'|]. eapply SelectForwardKeep.keep; [exact Valid|exact Plain|exact Reads|exact Env|exact Ready|exact Path|

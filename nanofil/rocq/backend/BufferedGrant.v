@@ -66,14 +66,14 @@ Proof.
     assert (Request : heap_req (if aligned then reg64_at u RDX else 8) size = q).
     { destruct aligned; [now rewrite Align|]. unfold q,heap_req. rewrite (Z.max_r al 16) by lia. reflexivity. }
     cbn zeta in Reserve. rewrite Arg,Request in Reserve.
-    destruct Reserve as (Size & Grant & End & Safe & Hist & _ & Rules & Protect & Space & Stable).
+    destruct Reserve as (Size & Grant & End & Safe & Hist & _ & _ & _ & Rules & Protect & Space & Stable).
     destruct (Recover Conv) as (Back & After & Suspended & Active & Outer & Slots).
     pose proof (History.grant w rt u t m aligned H (history_at _ _ _ _ _ _ _ _ Before) ValidCall Call) as Paid.
     cbn zeta in Paid. rewrite Arg,Request in Paid.
     destruct Before as [_ Lock Apart Private Data Meta Shadows Initial Held Hidden].
     pose proof Storage as (_ & Stack & Locks & Same & Saved & _ & _ & Caches).
     destruct (Locks Lock Apart) as [Lock' Apart'].
-    set (base := reg64_at t RAX + 16). set (more := plain (fun x => small x \/ x = new_id m base)).
+    set (base := reg64_at t RAX + 16). set (more := SelectFootprint.grow small (new_id m base)).
     set (flags := fun x => if oid_eqb x (new_id m base) then false else ro x).
     assert (Nonneg : 0 <= size) by (rewrite <- Arg; apply get_reg_range).
     apply (Done t more flags (fun x => if oid_eqb x (new_id m base) then 0 else arrays x) Paid Storage (conj Nonneg Size) Grant End Back).
@@ -108,7 +108,7 @@ Proof.
       * eapply BufferedHeld.helper with (name:=allocator aligned); [exact Ready|exact H|destruct aligned; exact ValidCall|exact Loan|exact Call|exact Prefix|eassumption|exact Held|apply (Space _ Loan)| |].
         -- intros d D [Old|Eq]; [exact Old|]. subst d. destruct (Hidden _ D) as [e F]. now rewrite unused_id in F.
         -- intros lw cap Meta' Lower. apply (old_home m q base small Safe).
-           eapply home_change; [exact Lower|reflexivity|auto|auto|exact Meta'].
+           eapply home_change; [exact Lower|reflexivity|auto|auto|auto|exact Meta'].
       * intros d D. destruct (Hidden _ D) as [e F]. exists e. change (object_region d (m_regions (allocated m q base)) = Some (mkRegion d e Memory.Stack Memory.Live)). rewrite (lookup_old m q base _ _ F).
         unfold retire,victim. destruct (req_kind q); reflexivity.
     + exact (old_demands m q base small Safe _ _ _ _ _ _ _ Active).
@@ -119,7 +119,7 @@ Proof.
         -- change (object_region d (m_regions (allocated m q base)) = Some (mkRegion d (Values.addr d+n) Memory.Stack Memory.Live)). rewrite (lookup_old m q base _ _ Found). unfold retire,victim. destruct (req_kind q); reflexivity.
         -- intros i I. exact (SelectLocalFrame.old_byte _ _ _ _ _ _ Grant Found eq_refl eq_refl (Own i I)).
       * intros d e Found [Kept|Eq]; [exact Kept|]. subst d. now rewrite unused_id in Found.
-    + eapply SelectAuxCut.grow; [exact (conj Outer Slots)|].
+    + eapply SelectAuxCut.grow; [exact (conj Outer Slots)| |intros; assumption].
       intros x obj Keep Found. split; [now left|]. exists obj. exact (proj1 (spared_region _ _ _ _ _ _ Safe Found (or_introl Keep))).
     + cbn [PacketTransfer.physical call_machine] in Same. unfold outer. rewrite Same; [exact Free|destruct aligned; intros [Bad|[Bad|[Bad|[]]]]; discriminate].
     + left. left. fold base. replace (Obj (new_id m base)) with (object_cap (new_id m base) (flags (new_id m base))) by (unfold flags; now rewrite oid_eqb_refl).

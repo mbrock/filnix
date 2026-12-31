@@ -47,7 +47,8 @@ Theorem enter_by {OutsideStep : OpenIR.effect} {result : FileCall.exit_contract}
   get_reg S64 RAX v = b -> get_reg S64 RDX v = b -> forallb snapshot_word xs = true ->
   504 <= stack v <= stack s-24 -> limit s - stack_slack <= stack v - 504 ->
   (forall tmp, lc_mem tmp = mem -> exists (more : tracked) arr zs,
-    (forall d, K d -> more d) /\ (forall d e, object_region d (m_regions mem) = Some (mkRegion d e Stack Live) -> more d -> K d) /\
+    (forall d, K d -> more d) /\ (forall k i, handles K k i -> handles more k i) /\
+    (forall d e, object_region d (m_regions mem) = Some (mkRegion d e Stack Live) -> more d -> K d) /\
     retained_on w md c tmp v more ro arr /\
     SelectGenericWords.delivered (SelectRuntime.home_lower w more mem ro v) (fn_params fn) ys (zs ++ [b;b]) /\
     Forall2 (fetch v b mem n) (params 0 ps) zs) ->
@@ -66,7 +67,8 @@ Theorem enter_by {OutsideStep : OpenIR.effect} {result : FileCall.exit_contract}
     let init := seed rt inner im (lo_place lo g) (body_sources g) (bindings fn ys) in
     let next := mkLConfig (mkLFrame g init (SelectLocalStart.pending g) None (Enter (b_label first) None)) callers mem fuel in
     path next -> replay next ->
-    (forall d, K d -> more d) -> (forall d e, object_region d (m_regions mem) = Some (mkRegion d e Stack Live) -> more d -> K d) ->
+    (forall d, K d -> more d) -> (forall k i, handles K k i -> handles more k i) ->
+    (forall d e, object_region d (m_regions mem) = Some (mkRegion d e Stack Live) -> more d -> K d) ->
     retained_on w md c next v more ro arr ->
     Forall2 (fun p x => word_at_class (fst p) x = Some x) (fn_params fn) ys ->
     loaded (lo_place lo g) (bindings fn ys) init ->
@@ -85,7 +87,7 @@ Proof.
     Range Floor Pack Enough Count Fit Var Unique Plan Ctx Inputs Object Ret Link Own Read LocalTarget Labels Here Open Done.
   set (tmp := mkLConfig (mkLFrame g (fun _ => CWord (WInt 0)) [] None (Enter (b_label first) None)) callers mem fuel).
   destruct (Pack tmp eq_refl)
-    as (more & arr & zs & Grow & Prior & New & Given & Fetch).
+    as (more & arr & zs & Grow & Handles & Prior & New & Given & Fetch).
   change (Forall2 (fetch v b mem n) (params 0 ps) zs) in Fetch.
   pose proof (length_body _ _ _ _ _ Var Given) as Len. fold ps k in Len.
   destruct (split_body generic g need ws res _ _ _ _ Var Object Ret Fetch) as (Return & Reg & Form & Split).
@@ -138,7 +140,7 @@ Proof.
   { apply (placed_return a pc prefix Head Last). unfold prefix,SelectSnapshotRun.lines,SelectSnapshotJump.jump.
     rewrite !app_assoc. eexists (_ ++ [_;_])%list. do 2 eexists.
     rewrite <- (app_assoc _ [_;_] [_]). reflexivity. }
-  refine (Done Step Past Grow Prior Start Typed Load _ SP Pages Same Kept Size Image Lookup End _).
+  refine (Done Step Past Grow Handles Prior Start Typed Load _ SP Pages Same Kept Size Image Lookup End _).
   - intros Private Low High.
     pose proof (private_metadata_by _ _ _ _ _ Ready Private) as Meta.
     destruct (roots w md g (b_label first) init ys mem ro t more v Var Load Meta Pair) as [Args Incoming].
@@ -182,7 +184,8 @@ Theorem enter {OutsideStep : OpenIR.effect} {result : FileCall.exit_contract} w 
     let init := seed rt inner im (lo_place lo g) (body_sources g) (bindings fn ys) in
     let next := mkLConfig (mkLFrame g init (SelectLocalStart.pending g) None (Enter (b_label first) None)) callers mem fuel in
     lreachable ge lo l next -> LocatedReplay.replay md ge c next ->
-    (forall d, K d -> more d) -> (forall d e, object_region d (m_regions mem) = Some (mkRegion d e Stack Live) -> more d -> K d) ->
+    (forall d, K d -> more d) -> (forall k i, handles K k i -> handles more k i) ->
+    (forall d e, object_region d (m_regions mem) = Some (mkRegion d e Stack Live) -> more d -> K d) ->
     retained_on w md c next v more ro arr ->
     Forall2 (fun p x => word_at_class (fst p) x = Some x) (fn_params fn) ys ->
     loaded (lo_place lo g) (bindings fn ys) init ->

@@ -22,31 +22,40 @@ Proof.
   - split; [assumption|]. split; [assumption|]. split; [symmetry; exact Args|]. split; [symmetry; exact R|exact (proj1 H)].
   - specialize (Head 0 ltac:(lia)). vm_compute in Head. discriminate Head.
 Qed.
-Lemma zero_cap K m0 ro s cap : m_regions m0 = [] -> home_lower shared K m0 ro s 0 cap -> cap = CNone.
+Lemma asked_authorized hs site0 b vs m0 C th D : asked hs site0 b vs m0 C th D -> authorized shared (kept C).
 Proof.
-  intros Empty [[[Root _]|(b & r0 & Row & _)]|(n & _ & Pin & _)]; [|rewrite Empty in Row; discriminate|destruct (pin empty_frame _ _ Pin); discriminate].
+  intros (_ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & Enter & _).
+  destruct Enter as (_ & _ & _ & _ & _ & _ & _ & Heap & _).
+  destruct (shadows _ _ _ _ _ _ _ Heap) as (_ & _ & Auth & _). exact Auth.
+Qed.
+Lemma zero_cap K m0 ro s cap : authorized shared K -> m_regions m0 = [] -> home_lower shared K m0 ro s 0 cap -> cap = CNone.
+Proof.
+  intros Auth Empty [[[Root _]|(b & r0 & Row & _)]|[(n & _ & Pin & _)|(kind & i & _ & _ & Held)]];
+    [|rewrite Empty in Row; discriminate|destruct (pin empty_frame _ _ Pin); discriminate|contradiction (Auth kind i Held)].
   inversion Root; [reflexivity|]. match goal with H : object_region _ _ = _ |- _ => rewrite Empty in H; discriminate end.
 Qed.
-Lemma equal_nulls s K m0 ro i n vs : m_regions m0 = [] ->
+Lemma equal_nulls s K m0 ro i n vs : authorized shared K -> m_regions m0 = [] ->
   SelectGenericSend.packet_at s (home_lower shared K m0 ro (call_machine s)) (call_machine s) i (repeat (Arg P (Tmp (TAtom "p"))) n) vs ->
   SelectGenericSend.packet_at s (home_lower shared K m0 ro (call_machine s)) (call_machine s) i (repeat (Arg P (Tmp (TAtom "p"))) n) (repeat null n) -> vs = repeat null n.
 Proof.
-  intros Empty. revert i vs. induction n; intros i [|val vs] H J; try contradiction; [reflexivity|].
+  intros Auth Empty. revert i vs. induction n; intros i [|val vs] H J; try contradiction; [reflexivity|].
   destruct H as ((d & a & [D A] & Desc) & H), J as ((d' & a' & [D' A'] & [Z R]) & J).
   destruct val as [|[addr cap]|]; try contradiction. destruct Desc as [X Y].
   assert (Aux : a' = 0).
-  { destruct R as [[[Root _]|(b & r0 & Row & _)]|(m1 & Bad & _)]; [|rewrite Empty in Row; discriminate|discriminate].
+  { destruct R as [[[Root _]|(b & r0 & Row & _)]|[(m1 & Bad & _)|(kind & key & Bad & _)]];
+      [|rewrite Empty in Row; discriminate|discriminate|discriminate].
     inversion Root; [reflexivity|]. match goal with H : object_region _ _ = _ |- _ => rewrite Empty in H; discriminate end. }
   change (d' = 0) in Z. change (d = addr) in X. assert (A0 : a = 0) by congruence. rewrite A0 in Y.
-  pose proof (zero_cap _ _ _ _ _ Empty Y) as Eq. change (cap = CNone) in Eq. subst cap.
+  pose proof (zero_cap _ _ _ _ _ Auth Empty Y) as Eq. change (cap = CNone) in Eq. subst cap.
   replace addr with 0 by congruence. now rewrite (IHn _ _ H J).
 Qed.
 Lemma values hs site0 vs m0 C th D : asked hs site0 binding vs m0 C th D -> vs = xs.
 Proof.
   intro H. destruct (shape _ _ _ _ _ _ _ _ H) as (_ & _ & Args & _ & Empty).
+  pose proof (asked_authorized _ _ _ _ _ _ _ _ H) as Auth.
   destruct H as (_ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & Enter & _).
   destruct Enter as (_ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & Packet).
-  rewrite Args in Packet. eapply (equal_nulls (targetcall hs vs m0) (kept C) m0 (readonly C) 0 9 vs); [assumption|exact Packet|].
+  rewrite Args in Packet. eapply (equal_nulls (targetcall hs vs m0) (kept C) m0 (readonly C) 0 9 vs Auth Empty); [exact Packet|].
   do 9 (split; [exists 0,0; split; [vm_compute; easy|split; [reflexivity|apply zero_lower]]|]). exact I.
 Qed.
 Definition check_stack s s0 := forallb (fun i => let x := 132064 + Z.of_nat i in bytes s x =? bytes s0 x) (seq 0 368).

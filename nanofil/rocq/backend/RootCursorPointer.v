@@ -73,7 +73,7 @@ Proof.
   pose proof (SelectCursorRead.cursor_root m p K ro base Member Cap 8 next t Regions Pass) as Authority.
   assert (ReadNext : access_res next addr (aux_at m (ptr_addr p)) 8 Read 8 = Some ok) by (rewrite Stored; exact Pass).
   destruct (retain_read w md c after t K ro arrays base _ addr lw Heap Authority Cap ReadNext Lower)
-    as (more & arr & Grow & OldLive & Keep & Root).
+    as (more & arr & Grow & Handles & OldLive & Keep & Root).
   { destruct Slot as [(_ & _ & Empty)|(NZ & _ & _ & Eq & _)]; [now left|right; now split]. }
   destruct (placed_split _ _ _ _ Here) as [First Tail]. change (placed_at (output_lines os) (pc+10)%nat ([fetch false] ++ rflight_store (context x) d)) in Tail.
   destruct (placed_split _ _ _ _ Tail) as [Load Save].
@@ -99,7 +99,7 @@ Proof.
       destruct (reached_live_member _ _ _ _ Valid Plain Reads Env (proj1 Inputs) Path) as (state & Link & _ & History).
       assert (Kept : retained_on w md c (cursor f st locals cs b (lead ++ seq) j next fuel) t more ro arr) by (destruct Keep; now constructor).
       destruct (pair_frame_by w md os a c inner s f st (after_poll st t) final locals cs b (lead ++ seq) rest j next fuel t r K more ro arr dest lw _ _ _
-        Valid At (SelectRuntime.linked_origins _ _ Honest) Scanned Preserve (Z.lt_le_incl _ _ Below) TLS Top Bounds ltac:(lia) Frame Plan Ctx Live Wait Free Active M Private Grow OldLive Kept Root Update (or_introl Objects))
+        Valid At (SelectRuntime.linked_origins _ _ Honest) Scanned Preserve (Z.lt_le_incl _ _ Below) TLS Top Bounds ltac:(lia) Frame Plan Ctx Live Wait Free Active M Private Grow Handles OldLive Kept Root Update (or_introl Objects))
         as [Frame' (H & Current & Susp)].
       * intros n e Class Need SlotN Ne. assert (Other : ~ In n [d]).
         { intros [E|[]]. subst n. change (pm_lower pm d = HSlot dest) in D. change (pm_lower pm d = HSlot e) in SlotN. congruence. }

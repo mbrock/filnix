@@ -80,7 +80,7 @@ Proof.
   - unfold backed. now rewrite M.
   - eapply chain_above; [exact Old|intros; now rewrite B].
   - intros x cap Slot. unfold SelectRuntime.word_at. rewrite B.
-    eapply home_change; [exact (Trace x cap Slot)|reflexivity|auto|auto|exact Meta].
+    eapply home_change; [exact (Trace x cap Slot)|reflexivity|auto|auto|auto|exact Meta].
   - destruct World as (cfg & Eq & Heap). exists cfg. split; [exact Eq|].
     exact (retained_change _ _ _ _ _ t _ _ _ Ready Heap M Change).
   - left. unfold FileCall.returned_words in Words. change (call_function inner) with (callee b) in Words.
@@ -91,7 +91,7 @@ Proof.
     all: destruct Words as (Clear & Addr & Low); split; [exact Clear|split; [exact Addr|]];
       eapply (SelectStoreHeap.lower_same _ m _ v); [reflexivity|reflexivity|intros; reflexivity|exact Low].
   - intros p Eq. subst o. unfold t. rewrite released_reg by discriminate.
-    eapply home_change; [exact Root|reflexivity|auto|auto|exact Meta].
+    eapply home_change; [exact Root|reflexivity|auto|auto|auto|exact Meta].
 Qed.
 Local Open Scope nat_scope.
 Let cut := cuts os md.

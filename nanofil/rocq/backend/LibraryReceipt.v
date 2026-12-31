@@ -42,7 +42,17 @@ Lemma older_holds w md c inner cs ls link v K ro arrays m' K' ro' arrays' (loan 
   holds D (SelectRuntime.rebind w D) inner m' v K' ro' arrays' ->
   holds (SelectRuntime.registered_frame w) w c m' v K' ro' arrays'.
 Proof.
-  intros s t D Ready Low Meta [Old _ _ Links Held] [Eq [NZ Tail]] [Bytes Slots Space Survive Returned Rows]. constructor.
+  intros s t D Ready Low Meta [Old _ _ Links Held _ Handles] [Eq [NZ Tail]] [Bytes Slots Space Survive Returned Rows ReturnedH].
+  destruct (SelectRuntime.initial_call _ _ _ Ready) as [[_ (spec & u & _ & _ & _ & _ &
+    (_ & (InitialK & _ & _ & _ & Roots & _ & _ & _ & _ & _ & _ & _ & _ & _ & Pins & HPins & _) & _) & _)] _].
+  assert (Lift : forall i, SelectRuntime.frozen (SelectRuntime.private (SelectRuntime.registered_frame w)) s (Values.addr i) ->
+    SelectRuntime.frozen (SelectRuntime.private D) t (Values.addr i)).
+  { intros i Word. change (SelectRuntime.top t = link) in Eq. subst link.
+    pose proof (proj2 (frozen_source _ _ _ _ _ (SelectRuntime.saved_origin t) _ i Roots Meta Links Old
+      (surviving_chain _ _ _ _ _ Links NZ Tail) Word) eq_refl) as (p & o & L & j & Item).
+    exists p,o. split; [exact L|]. exists j. destruct Item as [(I & Span & Read)|A]; [left|now right].
+    split; [exact I|]. split; [intros x X; left; now apply Span|exact Read]. }
+  constructor.
   - intros x X. destruct (Old x X) as [A B], (Bytes x (or_introl X)) as [C E].
     exact (conj (eq_trans C A) (eq_trans E B)).
   - intros p cap Root. exact (Slots p cap (or_introl Root)).
@@ -54,15 +64,9 @@ Proof.
     destruct (proj2 (SelectMapChain.initial_shape _ _ _ Ready) _ _ Frame) as (_ & _ & _ & _ & _ & _ & List & _).
     destruct (Before q Q) as [W M], (After q (surviving_storage w s t p o q (stack t+8) Links Meta Frame List ltac:(lia) Q)) as [W' M'].
     exact (conj (eq_trans W' W) (eq_trans M' M)).
-  - intros i Pin. apply Returned. split; [|exact (Held i Pin)].
-    destruct (SelectRuntime.initial_call _ _ _ Ready) as [[_ (spec & u & _ & _ & _ & _ &
-      (_ & (B & _ & _ & _ & Roots & _ & _ & _ & _ & _ & _ & _ & _ & _ & Pins & _) & _) & _)] _].
-    change (SelectRuntime.top t = link) in Eq. subst link.
-    pose proof (proj2 (frozen_trace _ _ _ _ _ K (call_memory inner) (SelectRuntime.saved_origin t) _ i Roots Meta Links Old
-      (surviving_chain _ _ _ _ _ Links NZ Tail) (proj1 (Pins i Pin))) eq_refl) as (p & o & L & j & Item).
-    exists p,o. split; [exact L|]. exists j. destruct Item as [(I & Span & Word)|A]; [left|now right].
-    split; [exact I|]. split; [intros x X; left; now apply Span|exact Word].
-  - intros b B. exact (Rows b (or_introl B)).
+  - intros i Pin. apply Returned. split; [exact (Lift i (proj1 (Pins i Pin)))|exact (Held i Pin)].
+  - intros b Row. exact (Rows b (or_introl Row)).
+  - intros k i Pin. apply ReturnedH. split; [exact (Lift i (proj1 (HPins k i Pin)))|exact (Handles k i Pin)].
 Qed.
 
 Definition rows allow md ge l site xs :=
@@ -182,7 +186,7 @@ Proof.
       change (allocated_context (Abi.module_symbols md) f pl = Some q) in C. rewrite Ctx in C. injection C as <-.
       destruct Suspended as (_ & _ & _ & _ & Bounds & _). pose proof (suspended_floor _ _ _ (body_frame _ _ _ _ _ Body) Bounds). fold base in X. lia.
     - intros x cap Slot. unfold SelectRuntime.word_at. rewrite B.
-      eapply home_change; [exact (Typed x cap (or_intror Slot))|reflexivity|auto|auto|exact Meta].
+      eapply home_change; [exact (Typed x cap (or_intror Slot))|reflexivity|auto|auto|auto|exact Meta].
     - intros d H. exact (Rows d (or_intror H)).
     - exact Keeps. }
   exists m. split; [exact Paid|]. split; [exact Reserve|].
@@ -200,10 +204,10 @@ Proof.
     + exact Local.
     + exact PendingRoom.
     + intros x cap Slot. unfold SelectRuntime.word_at. rewrite B.
-      eapply home_change; [exact (Typed x cap (or_intror Slot))|reflexivity|auto|auto|exact Meta].
+      eapply home_change; [exact (Typed x cap (or_intror Slot))|reflexivity|auto|auto|auto|exact Meta].
     + intros b' H. exact (Rows b' (or_intror H)).
   - intros x cap Slot. unfold SelectRuntime.word_at. rewrite B.
-    eapply home_change; [exact (Typed x cap (or_intror (or_introl Slot)))|reflexivity|auto|auto|exact Meta].
+    eapply home_change; [exact (Typed x cap (or_intror (or_introl Slot)))|reflexivity|auto|auto|auto|exact Meta].
   - set (last := mkLConfig lf (lc_callers l) m (lc_fuel l)).
     assert (World : retained_on w md c last v K' ro' arrays').
     { destruct Heap as [Hist Locks Caches Storage Data Apart Shadows Info].
@@ -229,9 +233,9 @@ Proof.
     { destruct o as [[x|p|q z]| | | | | | | |]; cbn [exit_registers]; repeat rewrite Read by discriminate; try exact Normal.
       destruct Normal as (Clear & Addr & _). split; [exact Clear|]. split; [exact Addr|].
       refine (proj1 (home_evidence w K' m ro' t (get_reg S64 RCX y) (ptr_cap p) _)).
-      eapply home_change; [exact (Root p eq_refl)|reflexivity|auto|auto|]. intros i _. now rewrite B,M,BY,MY. }
+      eapply home_change; [exact (Root p eq_refl)|reflexivity|auto|auto|auto|]. intros i _. now rewrite B,M,BY,MY. }
     destruct dest as [[d|]|d]; cbn [result_type destination_type]; try destruct (temp_is_w rc d); exact After.
-  - intros p Eq. rewrite Read by discriminate. eapply home_change; [exact (Root p Eq)|reflexivity|auto|auto|].
+  - intros p Eq. rewrite Read by discriminate. eapply home_change; [exact (Root p Eq)|reflexivity|auto|auto|auto|].
     intros i _. now rewrite B,M,BY,MY.
 Qed.
 

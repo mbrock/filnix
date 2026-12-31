@@ -28,7 +28,7 @@ Lemma classify {OutsideStep : OpenIR.effect} K m ro u lw cap addr sig args resul
 Proof.
   intros Dynamic Links Account All Root. destruct cap as [|b|b|n|ext|token|lower];
     try (left; split; [reflexivity|intros; discriminate]).
-  2,3: destruct Root as [[[Native _]|(b & obj & _ & _ & _ & Eq & _)]|(n & Eq & _)]; try discriminate;
+  2,3: destruct Root as [[[Native _]|(b & obj & _ & _ & _ & Eq & _)]|[(n & Eq & _)|(k & i & Eq & _)]]; try discriminate;
     [inversion Native as [|id]; subst; destruct (ro id); discriminate | destruct (ro b); discriminate].
   pose proof (SelectRejected.pinned_function _ _ _ _ _ _ _ Root) as Pin.
   destruct (Links Dynamic) as (Globals & Fast & _ & Generic & _).

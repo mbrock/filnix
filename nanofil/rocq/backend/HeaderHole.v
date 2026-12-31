@@ -83,13 +83,14 @@ Proof.
     + exact tables.
     + exists (plain (fun _ => False)),(fun _ => false). split; [intros x Bad;contradiction|].
       split; [intros p cap Bad; contradiction|]. split; [intros x Bad; contradiction|].
-      split; [intros p cap Bad;contradiction|]. split; [intros b Bad;contradiction|split;intros b Bad;contradiction].
+      split; [intros p cap Bad;contradiction|]. split; [intros b Bad;contradiction|].
+      split; [intros h i Bad;contradiction|split;intros b Bad;contradiction].
     + apply flat_locals; [reflexivity|]. intros g [E|[E|[]]]; injection E as <-; reflexivity.
     + apply inline;reflexivity.
     + intros x X. apply good. change (98304 <= x < 131408) in X. lia.
   - split.
     + constructor.
-      * exists (plain (fun _ => False)). apply no_frames; [reflexivity|intros b obj Bad;contradiction].
+      * exists (plain (fun _ => False)). apply PlainHandles.empty_callers. reflexivity.
       * intros p0 cap Bad;contradiction.
       * intros x Bad;contradiction.
       * exact tables.
@@ -98,7 +99,7 @@ Proof.
     + exists incoming,None,(plain (fun _ => False)),(fun _ => false). eexists. split; [|reflexivity].
       split; [reflexivity|]. split; [vm_compute;easy|]. split; [reflexivity|]. split; [reflexivity|].
       split.
-      * split; [exists 4096,4096;split; [split;reflexivity|split;[reflexivity|right;exists (fn_name narrow);vm_compute;repeat split;easy]]|].
+      * split; [exists 4096,4096;split; [split;reflexivity|split;[reflexivity|right;left;exists (fn_name narrow);vm_compute;repeat split;easy]]|].
         split; [exists wide,0;vm_compute;repeat split|exact I].
       * split; repeat constructor; vm_compute; easy.
 Qed.
@@ -116,7 +117,7 @@ Proof.
   - intros t Map Change. constructor; intros; contradiction.
   - intros n g flag. discriminate.
   - intros x P b obj Bad. contradiction.
-  - split; [intros lw b flag|intros lw n]; intros (d & r & a & Bad & _); contradiction.
+  - apply PlainHandles.empty_shadows.
   - intros x X. split; [|reflexivity]. pose proof (proj1 (metadata_intact _ _ _ _ _ _ _ RelayFirst.retained_image x X)) as Eq.
     change (bytes (push_address (hole Pair.u) k) x = packet x). rewrite same_push.
     change (bytes (push_address Pair.u k) x = data x) in Eq. rewrite Eq. unfold packet. pose proof (meta _ X).
@@ -131,13 +132,15 @@ Proof.
       change (~ (98304 <= x < 131328 \/ 128 <= x < 152 \/ 256 <= x < 768)). lia.
     + split; [intros p cap Bad;contradiction|].
     split; [intros x X n g flag;discriminate|]. split; [intros p cap Bad;contradiction|].
-    split; [intros x X b obj Bad|split; intros i Bad];contradiction.
+    split; [apply PlainHandles.plain_separated; intros x X b obj Bad|split; intros i Bad];contradiction.
   - split.
     + intro x. split; [intro X; right; split; [exact X|]|intros [Bad|[X _]]; [contradiction|exact X]].
       change (131328 <= x < 131408) in X. change (~ (98304 <= x < 131328 \/ 128 <= x < 152 \/ 256 <= x < 768)). lia.
     + split; [intros x cap; change (False <-> False \/ False); tauto|].
     split; [intros b; change (False <-> False \/ False); tauto|].
-    intros i. split; [intros Bad; contradiction|intros [_ [Bad _]]; contradiction].
+    split.
+    * intros i. split; [intros Bad; contradiction|intros [_ [Bad _]]; contradiction].
+    * intros h i. split; [intros Bad|intros [_ Bad]]; contradiction.
 Qed.
 (** The sender contributes one row to the stack map. *)
 Lemma one_row : rows w src input sent (top sent).
@@ -218,7 +221,7 @@ Proof.
   split; [vm_compute; reflexivity|]. split; [vm_compute; easy|]. split; [vm_compute; reflexivity|].
   split; [intros; reflexivity|]. split; [vm_compute; reflexivity|]. split; [vm_compute; reflexivity|].
   split; [vm_compute; easy|]. split; [exact retained_image|]. split; [reflexivity|].
-  split; [vm_compute; easy|]. split; [intros x cap Bad; contradiction|]. split; [intros x X b r Bad; contradiction|].
+  split; [vm_compute; easy|]. split; [intros x cap Bad; contradiction|]. split; [apply PlainHandles.plain_separated; intros x X b r Bad; contradiction|].
   split; [exact (initial_bytes _ _ _ caller_ready)|]. destruct (initial_regions _ _ _ caller_ready) as [Fit Empty].
   split; [exact Fit|]. split; [exact Empty|]. split; [apply inline; reflexivity|].
   split; [vm_compute; lia|]. split; [vm_compute; reflexivity|apply cells].

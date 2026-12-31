@@ -56,9 +56,10 @@ Lemma stack_laws D i c : admissible D i c -> PacketRoot.stack_space (rebind shar
     PacketRoot.overflow_backed (rebind shared D) c.
 Proof.
   intro R. destruct (bounds _ _ _ R) as [[L _] [_ End]]. split.
-  - intros v t Hist K ro arrays Heap x I. split.
+  - intros v t Hist K ro arrays Heap Auth x I. split.
     + intros b r Keep F. destruct (stored _ _ _ _ _ _ _ Hist Heap Keep F) as [-> [-> Z]].
       split; [right; change (96 <= x); lia|]. split; [intros [NZ _]|intros a q (r' & _ & _ & NZ & _)]; contradiction.
-    + intros lw cap (b & r & a & Keep & F & _ & NZ & _). exact (False_rect _ (NZ (proj2 (proj2 (stored _ _ _ _ _ _ _ Hist Heap Keep F))))).
+    + split; [|intros (k & d & Held & _); contradiction (Auth k d Held)].
+      intros lw cap (b & r & a & Keep & F & _ & NZ & _). exact (False_rect _ (NZ (proj2 (proj2 (stored _ _ _ _ _ _ _ Hist Heap Keep F))))).
   - intros v t _ x I. rewrite End in I. lia.
 Qed.

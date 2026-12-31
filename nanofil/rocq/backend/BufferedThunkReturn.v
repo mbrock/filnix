@@ -170,7 +170,7 @@ Proof.
     (label ++ ".exc")%string exit rc d res srcs x low Res Off Unique Here Inside Space Back BX Exit Clear Size Data Shadow _).
   intros t Bytes Map BP Regs Zero Words.
   assert (Home : home_lower w K m ro t low cap).
-  { eapply SelectRetained.home_change; [exact Root|reflexivity|auto|auto|]. intros p _. now rewrite Bytes,Map. }
+  { eapply SelectRetained.home_change; [exact Root|reflexivity|auto|auto|auto|]. intros p _. now rewrite Bytes,Map. }
   assert (X : wrap S64 x = x) by (rewrite <- Data; apply wrap_small,read_at_range).
   assert (Lw : wrap S64 low = low) by (rewrite <- Shadow; apply wrap_small,read_at_range).
   destruct d as [[q|]|q]; cbn [SelectResult.result_binding destination_result] in Value; subst o;

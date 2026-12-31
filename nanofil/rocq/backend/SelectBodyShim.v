@@ -46,7 +46,7 @@ Proof.
   intros n InP. destruct (Roots n InP) as (addr & low & p & lw & Src & Read & Word & Root).
   exists addr,low,p,lw. split; [exact Src|]. split; [exact Read|]. split.
   - now rewrite (incoming_same _ _ _ _ _ _ _ _ _ _ Setup Test Src).
-  - eapply home_change; [exact Root|reflexivity|auto|auto|exact Meta].
+  - eapply home_change; [exact Root|reflexivity|auto|auto|auto|exact Meta].
 Qed.
 
 (** Moving an argument must preserve the bounds of a pointer as well
@@ -60,6 +60,6 @@ Proof.
   intros n InP. destruct (Roots n InP) as (addr & low & p & lw & Src & Read & Word & Root).
   exists addr,low,p,lw. split; [exact Src|]. split; [exact Read|]. split.
   - now rewrite <- (incoming_same _ _ _ _ _ _ _ _ _ _ Setup Test Src).
-  - eapply home_change; [exact Root|reflexivity|auto|auto|].
+  - eapply home_change; [exact Root|reflexivity|auto|auto|auto|].
     destruct Setup as [(Bytes & Map & _) _]. intros x _. now rewrite Bytes,Map.
 Qed.

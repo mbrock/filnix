@@ -14,7 +14,7 @@ From Backend Require Import SelectLibraryCell Asm Plan Abi Layout Regs Amd64Flow
   Amd64AuditDecode Amd64File Amd64Compiled Amd64AuditCompiler Amd64AuditInterface Amd64AuditWorld
   Amd64AuditTransfer Amd64AuditRegisters Amd64Checks Amd64Poll Amd64Published
   Gimso SelectRuntime Amd64NativeHeap Amd64Machine Amd64Word Amd64Memory
-  Amd64Procedure SelectRep SelectFootprint SelectTerms SelectAuxIndex SelectLocalSpace
+  Amd64Procedure SelectRep SelectFootprint PlainHandles SelectTerms SelectAuxIndex SelectLocalSpace
   SelectContext SelectMap SelectFramedSafety SelectLibrary OpenIR SelectStack SelectCrossRestore SelectImport InitialCaps Flavours.
 From Backend Require SelectLibrarySite.
 Import ListNotations Body.
@@ -30,7 +30,7 @@ Definition s := mkMachine (regs ArenaEntry.s) (fun _ => false) image (fun _ => t
 Definition model := SelectRuntime.World arena_valid (fun c _ _ => above_arena (call_machine c)) arena_history
   (fun _ _ => released) (fun _ => (0,0)) (fun _ => None) (sample_origins "guest" 176) 2064
   (fun n => if name_eqb n (TAtom "visit") then Some 4096 else None)
-  (fun _ => None) (fun n => name_eqb n (TAtom "visit")) [] empty_frame (16,32).
+  (fun _ _ => False) (fun _ => None) (fun n => name_eqb n (TAtom "visit")) [] empty_frame (16,32).
 Definition spec : interface.
 Proof.
   let value := eval vm_compute in (function_interface (module_symbols md) guest) in
@@ -114,9 +114,9 @@ Proof.
       * intros r Bad. contradiction.
     + split; [|split; [vm_compute; easy|split; [vm_compute; easy|split; [left; vm_compute; easy|reflexivity]]]].
       exists (plain (fun _ => False)). split; [intros t _ _; constructor; intros; contradiction|].
-      split; [intros; contradiction|]. split; [apply no_frames; [reflexivity|intros b obj Bad; contradiction]|].
+      split; [intros; contradiction|]. split; [apply empty_callers; reflexivity|].
       split; [intros n; exact I|].
-      split; [intros n g flag; discriminate|]. split; [|split; [split; [intros lw b flag|intros lw n]; intros (d & r & a & Bad & _); contradiction|split; [intros x Meta b obj Bad; contradiction|apply empty_registration]]].
+      split; [intros n g flag; discriminate|]. split; [|split; [apply empty_shadows|split; [intros x Meta b obj Bad; contradiction|apply empty_registration]]].
       split.
       { intros fn [E|[]] which Kind. injection E as Eq. subst fn.
         destruct Kind as [<-|[<-|[]]]; eexists; eexists; split;
@@ -147,7 +147,7 @@ Proof.
   - intros v t mem K ro arrays b obj a z value Old Heap Keep Found _ Lo Hi Map Write.
     pose proof (arena_retained _ _ _ _ _ Old Heap _ _ Keep Found) as [Slot _].
     split; [exact (arena_store _ _ _ _ _ _ _ _ Old Slot Found Lo Hi Map Write)|reflexivity].
-  - intros v t mem K ro arrays b obj a p lw Old Heap Keep Found _ _ NZ.
+  - intros v t mem K ro arrays b obj a p lw Old Heap Auth Keep Found _ _ NZ.
     contradiction (NZ (arena_no_array _ _ _ _ _ _ _ Old Heap Keep Found)).
   - assert (~nested md).
     { intros (f & b & g & d & args & [E|[]] & B & _ & _ & I). injection E as <-. destruct B as [<-|[]].
@@ -186,6 +186,7 @@ Proof.
 Qed.
 Lemma apart_cell : separated D K saved_mem (fun _ => 0) child.
 Proof.
+  apply plain_separated.
   intros x X b obj -> Found. change (Some (slot_object 64) = Some obj) in Found. injection Found as <-.
   split; [right; change (80 <= x); change (131216 <= x < 131408) in X; lia|].
   split; [intros [NZ _]|intros a q (r & _ & _ & NZ & _)]; contradiction.
@@ -207,7 +208,7 @@ Proof.
     intros b ->. exists 24. reflexivity.
   - split; [intro x; split; [intro X; right; exact (Range _ X)|intros [Bad|[X _]]; [contradiction|exact X]]|].
     split; [intros x cap; change (roots D x cap <-> False \/ roots D x cap); tauto|].
-    split; [intro b; change (hidden D b <-> False \/ hidden D b); tauto|intros i; reflexivity].
+    split; [intro b; change (hidden D b <-> False \/ hidden D b); tauto|split; intros; reflexivity].
 Qed.
 Lemma saved_safe : E_safe env site [] saved_mem RetVoid saved_mem.
 Proof.
@@ -246,8 +247,8 @@ Proof.
     { eapply arena_private with (s:=s) (v:=s); [vm_compute; easy|exact (initial_history _ _ _ guest_ready)|intros; now split]. }
     apply (local_arena before ArenaEntry.m local Start).
     apply local_begin; vm_compute; easy. }
-  destruct (proj2 Grant local (fun _ => false) (fun _ => 0) H ltac:(intros i r Bad; contradiction)
-    (arena_heap _ _ (plain (fun _ => False)) (fun _ => false) (fun _ => 0) H ltac:(intros i r Bad; contradiction))) as (_ & _ & _ & _ & G & _). exact G.
+  destruct (proj2 Grant local (fun _ => false) (fun _ => 0) H ltac:(apply plain_roots; intros; contradiction)
+    (arena_heap _ _ (plain (fun _ => False)) (fun _ => false) (fun _ => 0) H (plain_authorized _ _) ltac:(intros i r Bad; contradiction))) as (_ & _ & _ & _ & G & _). exact G.
 Qed.
 Lemma child_history : arena_history v saved_mem.
 Proof.
@@ -269,7 +270,7 @@ Proof.
   - exact child_history.
   - split; [constructor|]. split; [intros i Bad; contradiction|]. split; [reflexivity|constructor].
   - intros i Bad. contradiction.
-  - intros t _ Change. apply arena_heap; [exact (arena_private _ _ _ _ High child_history Change)|].
+  - intros t _ Change. apply arena_heap; [exact (arena_private _ _ _ _ High child_history Change)|apply plain_authorized|].
     intros b obj -> _. split; [left; reflexivity|now split].
   - intros n g flag. discriminate.
   - intros x Word b obj Keep Found. change (b = id) in Keep. subst b. change (Some (slot_object 64) = Some obj) in Found.
@@ -281,7 +282,7 @@ Proof.
     + discriminate.
     + contradiction.
     + contradiction.
-  - split; [intros lw b flag|intros lw n]; intros (d & r & a & D & At & _ & NZ & _); contradiction.
+  - apply plain_shadow. split; [intros lw b flag|intros lw n]; intros (d & r & a & D & At & _ & NZ & _); contradiction.
   - intros x Meta. split; [|reflexivity]. change (child_image x = image x). unfold child_image.
     pose proof (guest_meta _ Meta) as [Lo Hi]. rewrite (proj2 (Z.leb_le _ _) Lo),(proj2 (Z.ltb_lt _ _) Hi),orb_true_r. reflexivity.
 Qed.
@@ -297,19 +298,18 @@ Proof.
       * exists RetVoid. split; [exact I|]. exists 0,0,CNone. split; [now split|].
         split; [left; left; split; [constructor|now left]|repeat split].
       * split; [apply retained_rebind; exact retained_heap|]. split; [reflexivity|]. split; [intros; reflexivity|]. split; [reflexivity|].
-        split; [split; [exact returned_map|intros b _ i r _ Keep At; split; [exact Keep|now exists r]]|].
+        split; [split; [exact returned_map|apply kept_plain; intros b _ i r _ Keep At; split; [exact Keep|now exists r]]|].
         split; [|intros _ _ n _ Room; exact Room].
         constructor.
         -- intros; now split.
         -- intros q cap [-> ->]. left. left. split.
            ++ exact (RegionRoot saved_mem (fun _ => false) id (slot_object 64) eq_refl).
            ++ right. exists id. now split.
-        -- intros x X b obj -> Found. change (Some (slot_object 64) = Some obj) in Found. injection Found as <-.
-           split; [right; change (80 <= x); change (131216 <= x < 131408) in X; lia|].
-           split; [intros [NZ _]|intros a q (r & _ & _ & NZ & _)]; contradiction.
+        -- exact apart_cell.
         -- intros p o Link. split; [reflexivity|]. split; [reflexivity|]. intros q _. now split.
         -- intros i [_ Present]. exact Present.
         -- intros b ->. discriminate.
+        -- intros k i [_ Held]. exact Held.
 Qed.
 
 Lemma guest_alloc : allocation_effect model (plain (fun _ => False)) arena_history
@@ -317,11 +317,12 @@ Lemma guest_alloc : allocation_effect model (plain (fun _ => False)) arena_histo
 Proof.
   destruct (proj1 (proj2 grant)) as [Thread Allocate]. split; [exact Thread|].
   intros m ro arrays Hist _ Old.
-  destruct (Allocate m ro arrays Hist ltac:(intros i r Bad; contradiction) Old)
-    as (Size & Fresh & End & Spares & Next & Heap & _ & _ & Sep & Private).
+  destruct (Allocate m ro arrays Hist ltac:(apply plain_roots; intros; contradiction) Old)
+    as (Size & Fresh & End & Spares & Next & Heap & Auth & Preserved & _ & _ & Sep & Private).
   split; [exact Size|]. split; [exact Fresh|]. split; [exact End|]. split; [exact Spares|].
-  split; [exact Next|]. split; [exact Heap|]. split; [|split; [|exact (conj Sep Private)]].
-  - intros call High _. split; [intros lw b flag|intros lw n];
+  split; [exact Next|]. split; [exact Heap|]. split; [exact Auth|]. split; [exact Preserved|].
+  split; [|split; [|exact (conj Sep Private)]].
+  - intros call High _. apply plain_shadow. split; [intros lw b flag|intros lw n];
       intros (d & r & a & D & At & _ & NZ & _); exfalso; apply NZ;
       exact (arena_no_array _ _ _ _ _ _ _ Next Heap D At).
   - intros call High _ x Word b obj Keep Found.

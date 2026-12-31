@@ -110,19 +110,20 @@ Proof.
         { eapply keep_metadata; [exact (proj1 (proj2 (proj2 (proj2 (proj2 Storage)))))|].
           exact (private_metadata _ _ _ _ _ Ready Change). }
         pose proof (shadows_at _ _ _ _ _ _ _ _ Held) as Rules.
-        intros lw cap Edge [[Root|(i & r & F & Dead & Last & Cap & Case)]|(n & Cap & Header)].
+        intros lw cap Edge [[Root|(i & r & F & Dead & Last & Cap & Case)]|[(n & Cap & Header)|Handle]].
         -- left. now left.
         -- left. right. exists i,r. split; [exact F|]. split; [exact Dead|]. split; [exact Last|]. split; [exact Cap|].
            rewrite Cap in Edge. destruct Case as [[-> Header]|[Ne Single]].
            ++ left. split; [reflexivity|].
               pose proof (grown_heap w s K m ro arr v i r (objects_at _ _ _ _ _ _ _ _ Held)
                 (protected_at _ _ _ _ _ _ _ _ Held) Rules F Last Edge Header Dead) as Grow.
-              destruct (proj1 (proj2 Effect) _ _ _ _ (history_at _ _ _ _ _ _ _ _ Held)
-                (Grow v eq_refl ltac:(intros; now split))) as (_ & _ & _ & _ & _ & Private).
+              destruct (proj1 (proj2 Effect) (grow K i) _ _ _ (history_at _ _ _ _ _ _ _ _ Held)
+                (proj1 (proj2 (proj2 Rules))) (Grow v eq_refl ltac:(intros; now split))) as (_ & _ & _ & _ & _ & _ & _ & Private).
               exact (headers_on _ _ _ _ _ (Private c Loan Grow z M Change) i r (or_intror eq_refl) F).
            ++ right. split; [exact Ne|]. rewrite (proj1 (proj1 Rules _ _ _ Edge) Ne) in Single |- *.
               exact (keep_singleton _ _ _ Meta Single).
-        -- right. exists n. split; [exact Cap|]. rewrite Cap in Edge.
-           exact (keep_function _ _ _ _ _ Meta (proj2 Rules _ _ Edge) Header).
+        -- right. left. exists n. split; [exact Cap|]. rewrite Cap in Edge.
+           exact (keep_function _ _ _ _ _ Meta (proj1 (proj2 Rules) _ _ Edge) Header).
+        -- right. now right.
 Qed.
 End Call.

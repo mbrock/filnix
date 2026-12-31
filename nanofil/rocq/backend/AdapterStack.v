@@ -112,14 +112,17 @@ Proof.
     by (intros x cap [Slot|Slot]; [exact (proj2 (projected_words _ _ _ _ _ _ _ _ _ _ NewChain Wait x cap Slot))|
       exact (projected_aux _ _ _ _ _ _ _ _ Arrays x cap Slot)]).
   assert (Separate : separated (saved F) K m arrays child).
-  { intros x X p obj Live Found. change (stack child+8 <= x < stack base+8) in X.
+  { intros x X. change (stack child+8 <= x < stack base+8) in X.
     assert (Span : reserved base x) by (left; lia).
+    split.
+    { intro Word. apply (proj2 (proj2 (proj2 (shadows_at _ _ _ _ _ _ _ _ New))) x Word). now apply protect_reserved. }
+    intros p obj Live Found.
     destruct (protected_at _ _ _ _ _ _ _ _ New x (protect_reserved _ _ _ _ _ _ _ Span) p obj Live Found) as [H Aux].
     split; [lia|exact Aux]. }
   assert (Move : forall J, demands w md J m ro u fr (get_reg S64 RBP u) [] ->
     mixed rc s u (view (lo_place (layout_of md) f) (lf_store (lc_frame l))) (home_lower w J m ro child) args xs zs).
   { intros J Live. eapply transfer_mixed; [exact Given|]. intros lw cap Root.
-    eapply home_change; [exact (Root J Live)|reflexivity|auto|auto|].
+    eapply home_change; [exact (Root J Live)|reflexivity|auto|auto|auto|].
     intros x X. destruct (Images x X) as [A B], (metadata_at _ _ _ _ _ _ _ _ Old x X) as [C E]. now rewrite A,B,C,E. }
   split; [exact New|]. split; [exact Head|]. split; [exact NewChain|]. split; [exact Away|].
   split; [exact Links|]. split; [exact (conj Wide (conj Trace (conj (fun _ H => H) Shape)))|]. split.
@@ -164,7 +167,7 @@ Proof.
         eq_refl Rows Trace ltac:(change (limit base - stack_slack <= stack child <= stack entry); lia) TLS
         ltac:(intros x H; destruct (Borrow x H); [left;lia|right;now right])
         ltac:(intros x X; fold base in X; apply Away; lia)) as ([thread Confined] & Number & Caches & Hide & Alive).
-      exists thread. split; [|split; [intros; reflexivity|split; [intros; reflexivity|split; intros; reflexivity]]].
+      exists thread. split; [|split; [intros; reflexivity|split; [intros; reflexivity|split; [intros; reflexivity|split; intros; reflexivity]]]].
       split; [exact Confined|]. split; [exact Number|]. split; [exact Caches|].
       destruct (outside_at _ _ _ _ _ _ _ _ New) as [_ Prior OldSpace _]. split.
       * intros x cap [A|A]; [exact (Prior x cap A)|exact (Current x cap A)].

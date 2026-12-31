@@ -16,10 +16,12 @@ Definition clear s := 128 + stack_slack <= limit s /\ 128 <= tls s /\ 128 <= sta
 Lemma clear_frame u : DirectGrants.frame first u -> clear u.
 Proof. intros [->|(L & T & S & _)]; [vm_compute;easy|]. unfold clear. rewrite L,T. change (98312 <= stack u < 131400) in S. split; [vm_compute;easy|split; [vm_compute;easy|lia]]. Qed.
 Lemma keep v t m u K ro arr J flag aux (loan:function_call -> Prop) :
- (forall c, loan c -> clear (call_machine c)) -> history t u -> heap_on J u flag aux t ->
+ (forall c, loan c -> clear (call_machine c)) -> history t u -> authorized w K -> authorized w J -> heap_on J u flag aux t ->
  keeps_heap w K loan v t m ro arr J u flag aux.
 Proof.
- intros High H Heap. split; [exact Heap|]. split; [intros; eapply no_shadow; eassumption|].
+ intros High H Old Auth Heap. split; [exact Heap|]. split; [exact Auth|].
+ split; [intros k i Held; contradiction (Old k i Held)|].
+ split; [intros; eapply no_shadow; [exact H|exact Heap|exact Auth]|].
  split; [|split; [intros c _ _ x Bad; contradiction|]].
  - intros c L _ x X b r B R. destruct (High c L) as (Low & Thread & Stack).
    pose proof (plain _ _ _ _ _ H Heap) as Zero. pose proof (LiveLinks.range _ _ _ _ H R).
@@ -33,7 +35,7 @@ Proof.
    + contradiction.
    + contradiction (NZ (Zero d o D F)).
  - intros c L _ y M C. destruct (High c L) as (Low & Thread & Stack).
-   eapply LiveLinks.move; [exact H|exact Heap|exact M|]. intros x X. apply C. unfold cc,cc_at; lia.
+   eapply LiveLinks.move; [exact H|exact Heap|exact Auth|exact M|]. intros x X. apply C. unfold cc,cc_at; lia.
 Qed.
 Lemma words v z h a : h <= 128 -> 128 <= a -> same_word v (paint v z h) a.
 Proof. intros H A. split; [apply read_at_agree; intros; apply LiveSlot.outside; lia|reflexivity]. Qed.
@@ -63,7 +65,7 @@ Qed.
 Lemma allocate K v t : give v = Some t -> allocation_effect w K history (fun c => loan c "filc_allocate" v) false v t.
 Proof.
  unfold give. destruct (_ && _) eqn:E; [|discriminate]. rewrite !andb_true_iff,!Z.eqb_eq in E. destruct E as [[Hi Size] Empty].
- intros Call. injection Call as <-. split; [apply calling;auto with zarith|]. intros m ro arr H _ Old.
+ intros Call. injection Call as <-. split; [apply calling;auto with zarith|]. intros m ro arr H [Auth _] Old.
  assert (Rows : m_regions m = [PublishedData.obj]) by (destruct (proj1 (proj1 H)) as [[R _]|[[_ Z]|[_ Z]]]; congruence).
  cbn zeta. rewrite Size. change (reg64_at (paint v 128 128) RAX + 16) with 112. change (heap_req (if false then reg64_at v RDX else 8) 16) with (mkReq 16 16 Heap).
  assert (Id : new_id m 112 = slot) by (unfold new_id; rewrite Rows; reflexivity).
@@ -73,8 +75,8 @@ Proof.
    + intros b r A Bad. rewrite Rows in A. destruct (SelectPublication.only _ _ A) as [-> ->]. discriminate.
    + assert (N : history (paint v 128 128) (allocated m (mkReq 16 16 Heap) 112)).
      { eapply LiveSlot.next; [exact H|lia|]. left. cbn [allocated m_regions]. rewrite Id,Rows. now split. }
-     split; [exact N|]. eapply keep; [intros c L; apply clear_frame,L; reflexivity|exact N|].
-     eapply rebuild; [exact H|exact Old|exact N|reflexivity|intros;apply LiveSlot.outside;lia|intros [B|Bad]; [exact B|discriminate]|reflexivity|reflexivity| |intros;now split|].
+     split; [exact N|]. eapply keep; [intros c L; apply clear_frame,L; reflexivity|exact N|exact Auth|exact Auth|].
+     eapply rebuild; [exact H|exact Old|exact N|exact Auth|reflexivity|intros;apply LiveSlot.outside;lia|intros [B|Bad]; [exact B|discriminate]|reflexivity|reflexivity| |intros;now split|].
      * intros x X. cbn [allocated m_bytes m_aux atomic_address req_extent]. rewrite (proj2 (Z.leb_gt 112 x) ltac:(lia)). repeat split.
      * intros _ x X. rewrite LiveSlot.inside by lia. cbn [allocated m_bytes m_aux atomic_address req_extent].
        destruct (_ && _) eqn:In; [|change (112 + req_extent (heap_req 8 16)) with 128 in In; rewrite andb_false_iff,Z.leb_gt,Z.ltb_ge in In; lia].
@@ -83,7 +85,7 @@ Qed.
 Lemma release c K m ro arr v p t : SelectFree.offered w c K m ro arr v p -> take v = Some t ->
  SelectFree.returns w c K m ro arr v p t.
 Proof.
- intros (Stack & _ & Thread & Limit & _ & _ & Addr & Home & H & Old & _).
+ intros (Stack & _ & Thread & Limit & _ & _ & Addr & Home & H & Old & Auth & _).
  unfold take. destruct (_ && _) eqn:E; [|discriminate]. rewrite !andb_true_iff,Z.leb_le,!Z.eqb_eq in E.
  destruct E as ((((Hi & Floor) & Arg) & Lower) & Tag). intros Call. injection Call as <-.
  change (history v m) in H. assert (Rows : m_regions m = [live;PublishedData.obj]) by
@@ -93,11 +95,12 @@ Proof.
    unfold clear. lia. }
  rewrite Addr in Arg. rewrite Lower in Home.
  assert (Cap : ptr_cap p = object_cap slot (ro slot)).
- { destruct Home as [[[Native _]|(b & r & _ & _ & _ & _ & _ & Bad & _)]|(n & _ & B & _)].
+ { destruct Home as [[[Native _]|(b & r & _ & _ & _ & _ & _ & Bad & _)]|[(n & _ & B & _)|(k & i & _ & _ & Held)]].
    - inversion Native; subst. match goal with R : object_region _ _ = Some _ |- _ =>
        destruct (one _ _ _ _ H R) as [[-> _]|[-> _]]; [discriminate|reflexivity] end.
    - discriminate.
-   - change (LiveFiles.lower n = Some 112) in B. unfold LiveFiles.lower in B. repeat destruct (name_eqb _ _); discriminate. }
+   - change (LiveFiles.lower n = Some 112) in B. unfold LiveFiles.lower in B. repeat destruct (name_eqb _ _); discriminate.
+   - contradiction (Auth k i Held). }
  set (u := mkMem (m_bytes m) [dead;PublishedData.obj] (m_aux m) (atomic_address m)).
  assert (N : history (paint v 112 112) u) by (eapply LiveSlot.next; [exact H|lia|right;now split]).
  exists u. split.
@@ -108,8 +111,8 @@ Proof.
        rewrite (slot_read _ _ S64 (112-16) N ltac:(lia) ltac:(vm_compute;easy)),(slot_read _ _ S64 (112-8) N ltac:(lia) ltac:(vm_compute;easy)). repeat split.
      * intros x _ X. apply LiveSlot.outside;lia.
    + split; [apply borrow;[now right|exact Hi|exact (proj1 (proj2 Above))|lia]|]. split; [intros x Bad;contradiction|].
-     split; [exact N|]. eapply keep; [intros d ->;exact Above|exact N|].
-     eapply rebuild; [exact H|exact Old|exact N|reflexivity|intros;apply LiveSlot.outside;lia|auto|reflexivity|reflexivity|intros;repeat split| |discriminate].
+     split; [exact N|]. eapply keep; [intros d ->;exact Above|exact N|exact Auth|exact Auth|].
+     eapply rebuild; [exact H|exact Old|exact N|exact Auth|reflexivity|intros;apply LiveSlot.outside;lia|auto|reflexivity|reflexivity|intros;repeat split| |discriminate].
      intro B. assert (R : object_region slot (m_regions m) = Some live) by (rewrite Rows;reflexivity).
      split; [|exact (plain _ _ _ _ _ H Old _ _ B R)].
      rewrite <- (readonly_flag _ _ _ _ (headers_on _ _ _ _ _ Old _ _ B R)). exact (readonly_flag _ _ _ _ (proj1 (LiveSlot.header _ _ _ H R))).

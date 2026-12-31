@@ -6,7 +6,7 @@ From Stdlib Require Import List String ZArith Lia Bool.
 From Nanofil Require Import Term Syntax Values Memory Semantics Runtime ExternalMachine Identity.
 From Backend Require Import Asm Layout Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Flow Amd64Procedure Amd64ProcedureLoop Amd64File
   Gimso SelectTerms SelectRep SelectRuntime SelectCrossEdge FunctionImage MachineReplay LMachine LIR BLive SelectContext SelectFramedSafety SelectFootprint.
-From Backend Require BTied Ledger History LockHelpers SelectBank OpenIR.
+From Backend Require BTied Ledger History LockHelpers SelectBank OpenIR PlainHandles.
 From Backend Require Import LocalRootReplay.
 Import ListNotations.
 Local Open Scope string_scope.
@@ -36,7 +36,7 @@ Proof.
   - intros v Map Move. constructor; intros; contradiction.
   - intros n g flag Bad. discriminate.
   - intros x X b r Bad. contradiction.
-  - split; [intros lw b flag (i & r & a & Bad & _)|intros lw n (i & r & a & Bad & _)]; contradiction.
+  - apply PlainHandles.empty_shadows.
   - exact meta.
 Qed.
 Theorem live E : BTied.returned E world0 BLive.ge call 42 after RetVoid pre.

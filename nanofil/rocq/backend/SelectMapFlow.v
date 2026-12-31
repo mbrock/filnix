@@ -20,7 +20,7 @@ Theorem private_word_kept w md K ro s l u last v results d :
   classified w K (lc_mem l) u (contents s u d) -> classified w K (lc_mem l) v (contents s v d).
 Proof.
   intros lo pm [Writes Flow] Meta Live Al Away Old.
-  eapply classified_more with (K:=K) (m:=lc_mem l); [exact Meta| |].
+  eapply classified_more with (K:=K) (m:=lc_mem l); [exact Meta| |auto|].
   { intros x obj Keep At. split; [exact Keep|now exists obj]. }
   destruct (Writes _ Al Away) as [Same|(n & cap & Slot & Cell)]; [now rewrite Same|].
   destruct (Flow n d cap Slot Al Cell) as [[_ Same]|[(src & ptr & off & Decl & Need & Input & _ & From & Copy)|[_ Zero]]].

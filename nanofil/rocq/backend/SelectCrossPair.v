@@ -138,9 +138,10 @@ Lemma stack_laws i D origin : ready (rebind shared D) (program (pair i)) origin 
   stack_space (rebind shared D) origin /\ overflow_backed (rebind shared D) origin.
 Proof.
   intro Ready. split.
-  - intros v m [[Empty _] _] K ro arrays Heap x X. split.
+  - intros v m [[Empty _] _] K ro arrays Heap Auth x X. split; [|split].
     + intros b obj B Found. rewrite Empty in Found. discriminate.
     + intros lw cap (b & r & a & B & Found & _). rewrite Empty in Found. discriminate.
+    + intros (k & j & Held & _). contradiction (Auth k j Held).
   - intros v m H x X. destruct (either_file i) as [->| ->]; destruct (proj1 (proj1 (initial_call _ _ _ Ready))) as [E|[]];
       injection E as Eq; unfold stack_end in X; rewrite <- Eq in X; change
         (stack (call_machine origin)+8 <= x < stack (call_machine origin)+8+8*0) in X; lia.

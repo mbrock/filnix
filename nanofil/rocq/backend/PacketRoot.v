@@ -47,16 +47,18 @@ Definition image_owned c m v p n (r : rights) :=
   (n = 8 /\ exists i, 0 <= i < 32 /\
     (p = tls s + thread_cc_inline_buffer + 8*i \/ p = tls s + thread_cc_inline_aux_buffer + 8*i)).
 Definition stack_space w o := forall v m, represents_memory w v m ->
-  forall K ro arr, heap_on K m ro arr v -> forall x, limit (call_machine o) - stack_slack <= x < stack_end o ->
+  forall K ro arr, heap_on K m ro arr v -> authorized w K -> forall x, limit (call_machine o) - stack_slack <= x < stack_end o ->
     (forall b obj, K b -> object_region b (m_regions m) = Some obj ->
        (x < addr b-16 \/ Z.max (addr b) (r_end obj) <= x) /\ ~ in_array arr b obj x /\
        forall a q, box_at m arr v b a q -> x < q \/ q+16 <= x) /\
-    (forall lw cap, shadow_ref K m arr v lw cap -> ~ (lw-16 <= x < lw)).
+    (forall lw cap, shadow_ref K m arr v lw cap -> ~ (lw-16 <= x < lw)) /\
+    ~ handle_word K x.
 Definition registration D w c K ro := let s := call_machine c in let m := call_memory c in
   (forall x, private D x -> ~ lent c x /\
     forall n g flag, data_cache w n = Some (g,flag) -> x < address g \/ address g+16 <= x) /\
   numbered_roots D w s /\ separated D K m (arrays_of s) s /\ typed D w K m ro s /\
   (forall i, SelectRuntime.pins D i -> frozen (private D) s (addr i) /\ SelectRuntime.present K m i) /\
+  (forall k i, handle_pins D k i -> frozen (private D) s (addr i) /\ handles K k i) /\
   (forall b, hidden D b -> ~ K b) /\
   forall b, hidden D b -> exists e,
     object_region b (m_regions m) = Some (mkRegion b e Stack Live).
@@ -141,7 +143,7 @@ Record ready (w : world) md c : Prop := {
       store as well. The processor writes the [[lower]] first and then
       the address. The relation must hold again after both writes. *)
   pointer_stable : forall v t m (K : SelectFootprint.tracked) ro arrays b obj a p lw,
-    represents_memory w v m -> heap_on K m ro arrays v -> K b -> object_region b (m_regions m) = Some obj ->
+    represents_memory w v m -> heap_on K m ro arrays v -> authorized w K -> K b -> object_region b (m_regions m) = Some obj ->
     r_life obj = Live -> pointer_position (addr b) obj a -> arrays b <> 0 -> ro b = false ->
     access_res m a (Obj b) 8 Write 8 = Some ok -> home_lower w K m ro v lw (ptr_cap p) ->
     0 <= ptr_addr p < 2^64 -> mapped t = mapped v ->

@@ -67,6 +67,9 @@ Proof.
     pose proof (Z.div_mod a 8 ltac:(lia)). assert (H0 : a = 4096 \/ a = 4104) by lia. destruct H0 as [-> | ->];split;vm_compute;reflexivity.
   - intros i r _ F _. now rewrite (proj1 (proj2 (one_region _ _ F))).
   - intros i a p _ (r & _ & _ & Bad & _). contradiction.
+  - intros k i Bad. contradiction.
+  - intros k i h j Bad. contradiction.
+  - intros x (k & i & Bad & _). contradiction.
 Qed.
 
 Lemma protected : protected_apart Wd s K t zero v.

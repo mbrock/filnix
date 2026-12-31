@@ -61,10 +61,12 @@ From Backend Require PacketFacts.
 Lemma values w md c l v (K : tracked) ro arrays b before flags site ys conv :
   let g := call_function c in let xs := call_arguments c in let m := call_memory c in
   let ps := fn_params g in let n := length ps in let body := private_body g in
-  BufferEntry.cells w c before flags site ys conv -> Forall (fun p => In (fst p) [W;L;P]) ps -> variadic_func g = true -> lc_mem l = promoted m xs b ->
+  BufferEntry.cells w c before flags site ys conv -> Forall (fun p => In (fst p) [W;L;P]) ps -> variadic_func g = true ->
+  lc_mem l = SelectVariadicStep.promoted m xs b ->
   (xs <> [] -> fresh m (packet_request xs) b) -> (xs = [] -> b = 0) ->
   (xs <> [] -> K (Memory.new_id m b) /\ ro (Memory.new_id m b) = true) -> retained_on w md c l v K ro arrays ->
-  exists (more : tracked) arr zs, (forall d, K d -> more d) /\ (forall d e, object_region d (m_regions (lc_mem l)) = Some (mkRegion d e Stack Live) -> more d -> K d) /\
+  exists (more : tracked) arr zs, (forall d, K d -> more d) /\ (forall k i, handles K k i -> handles more k i) /\
+    (forall d e, object_region d (m_regions (lc_mem l)) = Some (mkRegion d e Stack Live) -> more d -> K d) /\
     retained_on w md c l v more ro arr /\
     SelectGenericWords.delivered (home_lower w more (lc_mem l) ro v) (fn_params body) (ys ++ [hidden m xs b]) (zs ++ [b;b]) /\
     Forall2 (fetch v b (lc_mem l) n) (params 0 ps) zs.
@@ -74,7 +76,7 @@ Proof.
   pose proof (Forall2_length Canon) as Size. rewrite length_map in Size. unfold buffer_args in Size. rewrite length_map in Size.
   assert (Enough : (n <= length xs)%nat) by (unfold n,ps,g,xs; lia).
   destruct (keep_prefix w md c l v ro m xs b Mem Fresh n K arrays Held Root Enough)
-    as (more & arr & Grow & Prior & State & Roots).
+    as (more & arr & Grow & Handles & Prior & State & Roots).
   assert (Words : forall i x, nth_error xs i = Some x -> snapshot_word x = true ->
     stored (lc_mem l) (b+8*Z.of_nat (0+i)) x).
   { intros i x At Word. rewrite Mem. destruct xs as [|y tail]; [destruct i; discriminate|].
@@ -88,7 +90,7 @@ Proof.
     ps O ys Types Conv Enough (Nat.le_refl n) Words ltac:(intros i z At; rewrite Mem;
       apply (integer_shadow m xs b i z); [apply Fresh|exact At]; intros Nil; fold xs in At; rewrite Nil in At; destruct i; discriminate) Roots)
     as (zs & Fixed & Fetch).
-  exists more,arr,zs. split; [exact Grow|]. split; [exact Prior|]. split; [exact State|]. split; [|exact Fetch].
+  exists more,arr,zs. split; [exact Grow|]. split; [exact Handles|]. split; [exact Prior|]. split; [exact State|]. split; [|exact Fetch].
   unfold body,private_body. cbn [fn_params]. unfold Abi.body_params. rewrite Var.
   destruct xs as [|x xs].
   - specialize (Empty eq_refl). subst b. apply append_pair; [exact Fixed|left; left; split; [constructor|now left]].

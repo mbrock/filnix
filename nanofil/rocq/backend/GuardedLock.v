@@ -9,7 +9,7 @@ From Backend Require Import Asm Layout Amd64Word Amd64Memory Amd64Machine Amd64S
   Amd64Compiled Amd64AuditCompiler Regs Amd64Procedure Amd64ProcedureLoop Amd64File Amd64Checks Gimso SelectTerms SelectRep SelectRuntime
   SelectCrossEdge FunctionImage ImageViews SelectImportedExample ViewFiles ViewReady ViewCold
   LockHeap LockHelpers LockSites LockLinks LockReady ViewHonest.
-From Backend Require ImageServices ImageExtended DirectBuild.
+From Backend Require ImageServices ImageExtended DirectBuild PlainHandles.
 From Backend Require ResolutionControl ImageEnvironment ImageLines ImageBuild DirectManifest DirectGrants
   Resolution Ownership End ColdPair DirectNoLocalsBuild.
 Import ListNotations PublishedData.
@@ -55,9 +55,9 @@ Proof.
     split; [|split; [exact Typed|intros g a [F|[F|[]]]; [injection F as <-; exact (Bound _ a (or_introl eq_refl))|discriminate]]].
     split; [now left|]. exists spec,u. refine (conj E (conj Label (conj Mem (conj State (conj _ Args))))).
     split; [exact Place|]. split; [|exact Back]. exists none.
-    split; [apply local_heap; [rewrite <- State; exact above|rewrite <- State, <- Mem; exact initial|intros Bad; contradiction]|].
+    split; [apply local_heap; [rewrite <- State; exact above|rewrite <- State, <- Mem; exact initial|intros Bad; contradiction|exact none_unissued]|].
     split; [intros x R b r Bad; contradiction|]. split; [intros a b Bad; contradiction|].
-    split; [apply no_frames; [reflexivity|intros b r Bad; contradiction]|].
+    split; [apply PlainHandles.empty_callers; reflexivity|].
     split; [intros n; exact I|]. split.
     + intros n g flag Row. destruct (empty_cache _ _ _ Row) as (A & B & C).
       split; [exact A|]. split; [exact B|]. intros X Y. destruct (C X Y) as (_ & _ & Bad & _). contradiction.
@@ -65,7 +65,7 @@ Proof.
       * split; [|exact Info]. intros f [F|[F|[]]] which Kind; [injection F as <-|discriminate].
         destruct Kind as [<-|[<-|[]]]; eexists; eexists; (split;
           [first [left; reflexivity|right; left; reflexivity]|intros pl Lower; vm_compute in Lower; injection Lower as Eq; subst pl; repeat split]).
-      * split; [apply (rules _ _ _ _ _ (fun _ => false)); [exact initial|intros Bad; contradiction]|].
+      * split; [apply (rules _ _ _ _ _ (fun _ => false)); [exact initial|intros Bad; contradiction|exact none_unissued]|].
         split; [apply (apart_by false (fun _ => [lib]) src empty_frame _ _ _ _ (fun _ => false)); [exact above|exact initial|intros Bad; contradiction]|apply empty_registration].
   - split; [|exact (proj2 Data)]. intros n lk a items l flags [Bad|[E|[]]] F; [discriminate|].
     injection E as <- <- <- <-. injection F as <- <-. exists pair. split; reflexivity.

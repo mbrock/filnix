@@ -83,12 +83,14 @@ Proof.
         change (98304 <= x < 131408 \/ 128 <= x < 152 \/ 256 <= x < 768) in Range.
         split; [right; change (80 <= x); lia|intros [Bad _]; apply Bad; reflexivity]. }
       split.
-      { apply no_frames; [reflexivity|]. intros b r _ F. destruct (SelectGetterExample.only_object _ _ F) as [-> ->].
+      { apply no_frames; [reflexivity|]. split; [intros k i Bad; contradiction|]. split; [intros k i Bad; contradiction|].
+        intros b r _ F. destruct (SelectGetterExample.only_object _ _ F) as [-> ->].
         refine (registered root _ _ _ _ key (Cache 16 64) false eq_refl _). repeat split. }
       split; [intros n; exact I|]. split.
       * intros n g flag E. destruct (published_entry _ _ _ E) as [-> [-> ->]]. repeat split. exists obj. easy.
       * split; [exact origins|]. split.
-        { split; [intros lw b flag|intros lw n]; intros (d & r & a & _ & F & _ & NZ & _);
+        { split; [intros lw b flag|split; [intros lw n|split; [intros k i Bad|intros x (k & i & Bad & _)]; contradiction]];
+            intros (d & r & a & _ & F & _ & NZ & _);
             destruct (SelectGetterExample.only_object _ _ F) as [-> ->]; exfalso; apply NZ; reflexivity. }
         split; [|apply empty_registration]. intros x X b r _ F. destruct (SelectGetterExample.only_object _ _ F) as [-> ->].
         split; [change (x < 48 \/ 80 <= x)|split; [intros [Bad _]|intros a q (o & _ & _ & Bad & _)]; exfalso; apply Bad; reflexivity].
@@ -119,7 +121,7 @@ Proof.
   - intros v t m K ro arr b r a z value [Region Keep] _ _ Found _ Lo Hi Map Write. rewrite Region in Found.
     destruct (SelectGetterExample.only_object _ _ Found) as [-> ->]. change (64 <= a) in Lo. change (a + Z.of_nat (size_bytes z) <= 80) in Hi.
     split; [|reflexivity]. split; [exact Region|]. intros x Fix. rewrite Write,Map. unfold write_at. rewrite write_bytes_outside by (unfold fixed in Fix; lia). now apply Keep.
-  - intros v t m K ro arr b r a p lw H Heap B Found _ _ NZ. contradiction (NZ (ValueLinks.plain _ _ _ _ _ H Heap b r B Found)).
+  - intros v t m K ro arr b r a p lw H Heap Auth B Found _ _ NZ. contradiction (NZ (ValueLinks.plain _ _ _ _ _ H Heap b r B Found)).
   - apply flat_locals; [reflexivity|]. intros g [E|[]]. injection E as <-. reflexivity.
   - apply sample_inline; reflexivity.
   - apply empty_confined.

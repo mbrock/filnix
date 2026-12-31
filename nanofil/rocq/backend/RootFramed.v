@@ -68,12 +68,13 @@ Proof.
     pose proof (proj1 (exit_link _ _ _ Area Framed)). unfold frame_link,at_slot. lia. }
   destruct (current_origin _ _ _ _ _ _ _ _ State _ _ Plan Ctx Framed) as (which & Either & Symbol).
   rewrite <- (proj1 (previous _ _ _ Frame Framed TLS)) in Symbol.
-  set (small := plain (fun x => K x /\ traced w K u (word_at u (top u+8)) m x)).
+  set (small := scanned w K u (word_at u (top u+8)) m).
   assert (Current : retained_on w md c curr u K ro arrays) by (destruct Heap; constructor; assumption).
   assert (Frozen : forall i, pins (registered_frame w) i -> frozen (private (registered_frame w)) outer (addr i)).
   { destruct (PacketRoot.Generic.initial_call _ _ _ Ready) as (_ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & args & plan & ctx & k & flags & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & (_ & _ & _ & _ & Pins & _)).
     intros i Pin. exact (proj1 (Pins i Pin)). }
   destruct (collect_frame_by w md rt c inner curr s u ls _ which pl rc K ro arrays original Valid Plain Reads Preserve H Frozen
+    (RootScan.frozen_handles _ _ _ Ready)
     ltac:(intros p L U; apply (RootScan.stack_word _ _ _ u p Ready Map); fold outer; lia) T Saved Chain Parents
     ltac:(lia) TLS NZ Fn Plan Ctx Framed Body Either Symbol Current Live (proj2 (proj2 Scanned)) All) as (Kept & Roots & Now & Older).
   assert (Before : retained_on w md c l u small ro arrays) by (destruct Kept; constructor; assumption).

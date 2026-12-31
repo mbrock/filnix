@@ -90,7 +90,8 @@ Definition registered_at thread inner F D :=
     (stack (call_machine inner) + 8 <= x < stack (outer F) + 8 /\ ~ lent inner x)) /\
   (forall x cap, roots D x cap <-> roots (registered_frame w) x cap \/ roots (saved F) x cap) /\
   (forall b, hidden D b <-> hidden (registered_frame w) b \/ hidden (saved F) b) /\
-  (forall i, SelectRuntime.pins D i <-> frozen (private D) (call_machine inner) (Values.addr i) /\ present (kept F) (call_memory inner) i).
+  (forall i, SelectRuntime.pins D i <-> frozen (private D) (call_machine inner) (Values.addr i) /\ present (kept F) (call_memory inner) i) /\
+  (forall k i, handle_pins D k i <-> frozen (private D) (call_machine inner) (Values.addr i) /\ handles (kept F) k i).
 
 (** The collector can scan the caller's stack while an imported function
     runs. The caller must account for every ordinary slot in the linked
@@ -336,7 +337,8 @@ Definition registered_generic thread inner F D :=
     (stack s + 8 <= x < stack (outer F) + 8 /\ ~ reserved s x)) /\
   (forall x cap, roots D x cap <-> roots (registered_frame w) x cap \/ roots (saved F) x cap) /\
   (forall b, hidden D b <-> hidden (registered_frame w) b \/ hidden (saved F) b) /\
-  (forall i, SelectRuntime.pins D i <-> frozen (private D) s (Values.addr i) /\ present (kept F) (call_memory inner) i).
+  (forall i, SelectRuntime.pins D i <-> frozen (private D) s (Values.addr i) /\ present (kept F) (call_memory inner) i) /\
+  (forall k i, handle_pins D k i <-> frozen (private D) s (Values.addr i) /\ handles (kept F) k i).
 
 (** The adapter has not installed the body's parameters yet. The caller
     shows that the collector can reach the objects in the thread buffer

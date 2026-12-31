@@ -32,5 +32,10 @@ Proof. vm_compute; reflexivity. Qed.
 Lemma holds s K ro arr : frame_ok s -> same_stack s = true -> typed D' W K t ro s -> separated D' K t arr s ->
   SelectRetained.holds D' W child t s K ro arr.
 Proof.
-  intros Ok Same Typed Sep. constructor; [apply same_frame; [exact Same|exact (proj1 (proj2 Ok))]|exact Typed|exact Sep|exact (survives _ _ frame_start top_start Ok)|intros i Bad; contradiction|intros b Bad; contradiction].
+  intros Ok Same Typed Sep. constructor; try assumption.
+  - apply same_frame; [exact Same|exact (proj1 (proj2 Ok))].
+  - exact (survives _ _ frame_start top_start Ok).
+  - intros i Bad. contradiction.
+  - intros b Bad. contradiction.
+  - intros kind i Bad. contradiction.
 Qed.

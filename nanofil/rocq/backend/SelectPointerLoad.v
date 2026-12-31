@@ -117,7 +117,7 @@ Proof.
       rewrite Pm. cbn [allocated_placement pm_home pm_lower]. unfold temp_home,lower_home. now rewrite H. }
     set (cur := cursor (fn x) st locals cs (b_label b) ins (b_jump b) m fuel).
     assert (Use : In p (next_uses (lf_at (lc_frame cur)))).
-    { eapply checked_use. exact F. }
+    { eapply SelectAccessPath.checked_use. exact F. }
     pose proof Program as (_ & Plain & Reads & Env).
     destruct (reached_ready _ _ _ _ _ Valid Plain Reads Env Ready Path) as [_ [D R]].
     destruct (reached_live _ _ _ _ _ Valid Plain Reads Env Ready Path) as (state & Rel & _ & History).
@@ -195,7 +195,7 @@ Proof.
           Honest Ready Outside At Plan Ctx Check Active Map H Live Wait Scanned Free Symbol Size Root Pass Bytes MapZ (Keep _ _ _ Body)
           AddrZ BaseZ (Arrive Machine) Here _ _).
         + intros. apply Interior. lia.
-        + intros t more arr after AX Back FrameT HeapT LiveT Parents Slots Lock New Grow OldLive KeepWords Stores.
+        + intros t more arr after AX Back FrameT HeapT LiveT Parents Slots Lock New Grow Handles OldLive KeepWords Stores.
           destruct (here _ _ _ _ _ _ _ _ FrameT) as (pl & rc & Plan' & Ctx' & BodyT).
           cbn [after SelectCopy.at_inst lc_frame lf_fn lf_store] in Plan',Ctx',BodyT. rewrite Plan in Plan'. injection Plan' as <-.
           rewrite Ctx in Ctx'. injection Ctx' as <-.
@@ -224,7 +224,7 @@ Proof.
             { split; [exact Written|]. split; [exact Cap|]. split; [exact Away|].
               intros e' k Ne Al Read. rewrite <- (proj2 (proj2 Only)). exact (Same e' k Ne Al Read). }
             destruct (pair_frame w md os a c entry (fn x) st (after_poll st t) out locals cs (b_label b) (lead ++ ins) rest (b_jump b) m fuel
-              t v K more ro arr dest _ _ _ _ Valid At (SelectRuntime.linked_origins _ _ Honest) Slots Ready FrameT Plan Ctx LiveT Parents Lock State M Private Grow OldLive
+              t v K more ro arr dest _ _ _ _ Valid At (SelectRuntime.linked_origins _ _ Honest) Slots Ready FrameT Plan Ctx LiveT Parents Lock State M Private Grow Handles OldLive
               HeapT New Update (or_intror (conj (SelectAuxCut.prior_headers _ _ _ _ _ _ _ _ _ _ _ _ Active Locals
                 ltac:(discriminate) Plan Ctx ltac:(intros e' Safe _ _; apply KeepWords; destruct Safe; constructor; assumption)) Words)) Prior) as [Frame' Resident].
             replace (S (S (S (i+5)))) with (i+8)%nat by lia. rewrite Finish,End,Cut'. apply as_tree, SelectRun.leaf. split; [reflexivity|]. split; [now apply Site'|].
@@ -240,7 +240,7 @@ Proof.
                  eapply SelectAuxCut.result_homes; [exact Active|exact (here _ _ _ _ _ _ _ _ Frame')|exact Plan|exact Ctx|exact (proj2 Exclude)|
                    reflexivity|reflexivity|reflexivity| |exact Words|].
                  - intros e' Safe _ _. apply KeepWords. destruct Safe. constructor; assumption.
-                 - intros lw' cap' Old. eapply home_change; [exact Old|reflexivity|auto|auto|].
+                 - intros lw' cap' Old. eapply home_change; [exact Old|reflexivity|auto|auto|auto|].
                    intros y' Y'. destruct (metadata_at _ _ _ _ _ _ _ _ H y' Y'), (metadata_at _ _ _ _ _ _ _ _ Heap' y' Y'). split; congruence. }
                split; [|exact Parents']. apply at_cut; [|exact Active'].
                set (before := lead ++ prefix_code p ptr delta gap (check :: locs)).
@@ -263,9 +263,9 @@ Proof.
         Ready Active Plan Ctx Body Current PI Use Bits LP)
       (conj Count (fun _ => conj Program (conj Ready (conj Reach (replay_local _ _ _ _ _ _ _ Program Ready Replay Strip)))))
       Placed Interior _).
-    intros out v more arr lw k next More State M Local Grow OldLive Kept New Update Words.
+    intros out v more arr lw k next More State M Local Grow Handles OldLive Kept New Update Words.
     destruct (pair_frame w md os a c entry (fn x) st st out locals cs (b_label b) (lead ++ ins) rest (b_jump b) m fuel
-      u v K more ro arr dest lw k _ _ Valid At (SelectRuntime.linked_origins _ _ Honest) Scanned Ready Active Plan Ctx Live Wait Free State M Local Grow OldLive
+      u v K more ro arr dest lw k _ _ Valid At (SelectRuntime.linked_origins _ _ Honest) Scanned Ready Active Plan Ctx Live Wait Free State M Local Grow Handles OldLive
       ltac:(destruct Kept; now constructor) New Update (or_intror (conj
         (SelectAuxCut.prior_headers _ _ _ _ _ _ _ _ _ u _ _ Active Locals ltac:(discriminate) Plan Ctx ltac:(intros ? ? ? ?; reflexivity)) Words)) Prior) as [Frame' Resident].
     unfold load_effects in End. rewrite End, Cut'. apply as_tree, SelectRun.leaf. split; [reflexivity|]. split.
@@ -283,7 +283,7 @@ Proof.
           eapply SelectAuxCut.result_homes; [exact Active|exact (here _ _ _ _ _ _ _ _ Frame')|exact Plan|exact Ctx|exact (proj2 Exclude)|
             reflexivity|reflexivity|reflexivity| |exact Words|].
           - intros ? ? ? ?. reflexivity.
-          - intros lw' cap' Old. eapply home_change; [exact Old|reflexivity|auto|auto|].
+          - intros lw' cap' Old. eapply home_change; [exact Old|reflexivity|auto|auto|auto|].
             intros y' Y'. destruct (metadata_at _ _ _ _ _ _ _ _ H y' Y'), (metadata_at _ _ _ _ _ _ _ _ Heap y' Y'). split; congruence. }
         split; [|exact Parents'].
         split; [exact Active'|]. eapply SelectForwardKeep.keep; [exact Valid|exact Plain|exact Reads|exact Env|exact Ready|exact Initial|

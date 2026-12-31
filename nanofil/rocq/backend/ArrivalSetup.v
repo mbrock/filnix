@@ -252,7 +252,7 @@ Proof.
            pose proof (eq_trans (eq_sym ReadArg) Value') as SamePtr. injection SamePtr as <-.
            unfold incoming,root_word,Amd64AuditWorld.sp in Word,Word'.
            cbn [initial] in Word'. rewrite Machine in Word'. rewrite Word in Word'. injection Word' as <-.
-           eapply SelectRetained.home_change; [exact Home|reflexivity|auto|auto|].
+           eapply SelectRetained.home_change; [exact Home|reflexivity|auto|auto|auto|].
            intros z InZ. rewrite <- Bytes,<- M0. now apply Meta.
       * destruct Waiting as (nodes & Wait & Read).
         pose proof (chain_bytes _ _ _ _ _ _ v0 Chain Bytes) as Chain0.

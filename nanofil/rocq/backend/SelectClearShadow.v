@@ -27,22 +27,25 @@ Proof.
   split.
   - apply wrap_small. change (0 <= src < 2^64).
     destruct (lower_range_on _ _ _ _ _ _ _ Heap (proj1 (home_evidence _ _ _ _ _ _ _ Source))); lia.
-  - destruct Source as [[[Root B]|(b & r & F & _ & _ & _ & _ & _ & H & _)]|(n & _ & _ & _ & Even & _)].
+  - destruct Source as [[[Root B]|(b & r & F & _ & _ & _ & _ & _ & H & _)]|[(n & _ & _ & _ & Even & _)|(k & i & _ & -> & Held)]].
     + destruct Root as [|b r F]; [reflexivity|]. destruct B as [Bad|B]; [destruct (ro b); discriminate|].
       destruct B as (i & E & B). assert (i = b) by (unfold object_cap in E; destruct (ro i),(ro b); congruence). subst i.
       exact (lower_even _ _ _ _ (headers_on _ _ _ _ _ Heap _ _ B F)).
     + exact (lower_even _ _ _ _ H).
     + apply Z.mod_divide; [lia|]. exists (4 * (src / 8)). pose proof (Z.div_mod src 8 ltac:(lia)). lia.
+    + destruct (special_headers _ _ _ _ _ Heap _ _ Held) as (_ & Align & _).
+      apply Z.mod_divide; [lia|]. exists (8 * (Values.addr i / 16)). pose proof (Z.div_mod (Values.addr i) 16 ltac:(lia)). lia.
 Qed.
 
 Lemma source_kind : src = 0 \/ (exists i r, src = Values.addr i /\ K i /\ object_region i (m_regions m) = Some r) \/
-  forall x, src-16 <= x < src -> metadata w x.
+  forall x, src-16 <= x < src -> metadata w x \/ handle_word K x.
 Proof.
-  destruct Source as [[[Root B]|(b & r & F & _ & _ & _ & _ & -> & _)]|(n & _ & Pin & _)].
+  destruct Source as [[[Root B]|(b & r & F & _ & _ & _ & _ & -> & _)]|[(n & _ & Pin & _)|(k & i & _ & -> & Held)]].
   - destruct Root as [|b r F]; [now left|]. destruct B as [Bad|B]; [destruct (ro b); discriminate|].
     right. left. destruct B as (i & Eq & B). exists b,r. split; [reflexivity|]. split; [unfold object_cap in Eq; destruct (ro b),(ro i); congruence|exact F].
-  - right. right. intros. now left.
-  - right. right. intros. right. right. exists n,src. split; [exact Pin|now left].
+  - right. right. intros. left. now left.
+  - right. right. intros. left. right. right. exists n,src. split; [exact Pin|now left].
+  - right. right. intros. right. now exists k,i.
 Qed.
 
 (** The old shadow word may name a freed object that the collector
@@ -84,7 +87,8 @@ Proof.
       (resolved_written _ _ _ _ _ _ _ _ _ _ _ Heap Keep Found Pos NZ Store b r p (proj1 source_word) (proj2 source_word) B R P Array) in Read.
     destruct (p =? a) eqn:Equal in Read.
     + subst lw. destruct source_kind as [Zero|[(i & r2 & E & D2 & R2)|Meta]]; [|exfalso; apply Out; exists i,r2; auto|].
-      2: { apply Prior,protect_metadata. now apply Meta. }
+      2: { destruct (Meta x Range) as [M|H]; [now apply Prior,protect_metadata|].
+           exact (special_space _ _ _ _ _ After x H d other D F). }
       pose proof (lower_range _ _ _ _ (headers_on _ _ _ _ _ Heap d other D F)).
       split; [lia|]. split.
       2: { intros y q (o & O & Y & N & Align & Tag).
@@ -120,20 +124,23 @@ Proof.
     + contradiction. }
   assert (DirectSource : forall d flag, object_cap d flag = tag -> Values.addr d = src ->
       K d /\ exists r, object_region d (m_regions m) = Some r).
-  { intros d flag Eq Lower. destruct Source as [[[Root D]|(i & r & R & _ & _ & E & Diff & _)]|(f & E & _)].
+  { intros d flag Eq Lower. destruct Source as [[[Root D]|(i & r & R & _ & _ & E & Diff & _)]|[(f & E & _)|(k & j & E & _)]].
     - revert Eq Lower. destruct Root as [|i r R]; [destruct flag; discriminate|].
       intros Eq _. destruct D as [Bad|(j & E & D)]; unfold object_cap in *; destruct flag,(ro i); try discriminate.
       all: destruct (ro j); split; [congruence|exists r; congruence|congruence|exists r; congruence].
     - unfold object_cap in Eq,E. destruct flag,(ro i); congruence.
+    - unfold object_cap in Eq. destruct flag; congruence.
     - unfold object_cap in Eq. destruct flag; congruence. }
-  destruct Rules as [Rules Pin]. split.
-  2: { intros lw n Ref. destruct (Old _ _ Ref) as [[-> Eq]|Before]; [|now apply Pin].
-       destruct Source as [[[Root _]|(b & obj' & _ & _ & _ & E & _)]|(f & E & Link & _)].
+  destruct Rules as (Rules & Pin & Auth & Away). split.
+  2: { split; [|split; [exact Auth|intros x H Word; apply (Away x H); now apply Fixed]].
+       intros lw n Ref. destruct (Old _ _ Ref) as [[-> Eq]|Before]; [|now apply Pin].
+       destruct Source as [[[Root _]|(b & obj' & _ & _ & _ & E & _)]|[(f & E & Link & _)|(k & i & E & _)]].
        - exfalso. revert Eq. destruct Root as [|d r R]; [discriminate|]. destruct (ro d); discriminate.
        - unfold object_cap in E. destruct (ro b); congruence.
+       - congruence.
        - congruence. }
   intros lw b flag Ref. destruct (Old _ _ Ref) as [[-> Eq]|Before].
-  - destruct Source as [[[Root D]|(d & r & R & _ & _ & E & Diff & Link & _)]|(f & E & _) ].
+  - destruct Source as [[[Root D]|(d & r & R & _ & _ & E & Diff & Link & _)]|[(f & E & _)|(k & j & E & _)]].
     + assert (Direct : Values.addr b = src /\ exists r, object_region b (m_regions m) = Some r).
       { revert Eq. destruct Root as [|d r R]; [destruct flag; discriminate|].
         intro Eq. assert (b = d) by (unfold object_cap in Eq; destruct flag,(ro d); congruence). subst d. split; [reflexivity|now exists r]. }
@@ -143,22 +150,23 @@ Proof.
       * unfold accessible. rewrite Map. exact (aux_mapped _ _ _ _ (headers_on _ _ _ _ _ Heap b r D R)).
       * split.
         -- intros x Range Word. specialize (Safe x (Fixed _ K Word) b r D R). lia.
-        -- split.
+        -- split; [intros x Range Word; pose proof (special_space _ _ _ _ _ Heap x Word b r D R); lia|]. split.
            ++ intros other cap New Diff. destruct (Old _ _ New) as [[Eq2 _]|Prev]; [congruence|eapply shadow_distance; eassumption].
            ++ split.
               ** intros d obj' L F Equal. destruct (oid_eqb d b) eqn:n; [now apply oid_eqb_eq|apply oid_eqb_neq in n].
                  pose proof (disjoint_on _ _ _ _ _ Heap _ _ _ _ L D F R n). lia.
               ** intros d f New Equal. destruct (Old _ _ New) as [[_ Tag]|Prev].
                  --- unfold object_cap in Tag,Eq. destruct f,flag; congruence.
-                 --- destruct (proj2 (Rules _ _ _ Prev) (eq_sym Equal)) as (_ & _ & _ & Unique & _).
+                 --- destruct (proj2 (Rules _ _ _ Prev) (eq_sym Equal)) as (_ & _ & _ & _ & Unique & _).
                      symmetry. exact (Unique b r D R eq_refl).
     + assert (b = d) by (unfold object_cap in Eq,E; destruct flag,(ro d); congruence).
       split; [now intros|congruence].
     + unfold object_cap in Eq. destruct flag; congruence.
+    + unfold object_cap in Eq. destruct flag; congruence.
   - destruct (Rules _ _ _ Before) as [Name Full]. split; [exact Name|]. intros Eq. subst lw.
-    destruct (Full eq_refl) as (Access & Apart & Other & Unique & SameRef). split; [unfold accessible; now rewrite Map|]. split.
+    destruct (Full eq_refl) as (Access & Apart & Handles & Other & Unique & SameRef). split; [unfold accessible; now rewrite Map|]. split.
     + intros x Range Word. apply (Apart x Range). now apply Fixed.
-    + split.
+    + split; [exact Handles|]. split.
       2: { split; [exact Unique|]. intros d f New Equal. destruct (Old _ _ New) as [[E Cap]|Prev]; [|now apply (SameRef d f)].
            destruct (DirectSource d f Cap ltac:(congruence)) as [D [r R]]. exact (Unique d r D R Equal). }
       intros d cap New Diff. destruct (Old _ _ New) as [[-> _]|Previous]; [|eapply Other; eassumption].
@@ -169,7 +177,9 @@ Proof.
         rewrite Read,Cap in Root. destruct (lower_range_on _ _ _ _ _ _ _ Heap Root) as [[_ Bad]|[Range _]]; [destruct flag; discriminate|lia].
       * pose proof (shadow_distance _ _ _ _ Safe D R Before (not_eq_sym Diff)). lia.
       * destruct (Z_le_gt_dec (Values.addr b) (src-16)); [now left|]. right. destruct (Z_le_gt_dec src (Values.addr b-16)); [assumption|].
-        exfalso. apply (Apart (Z.min (Values.addr b) src-1) ltac:(lia)),protect_metadata,Meta. lia.
+        exfalso. destruct (Meta (Z.min (Values.addr b) src-1) ltac:(lia)) as [M|H].
+        -- apply (Apart (Z.min (Values.addr b) src-1) ltac:(lia)). now apply protect_metadata.
+        -- exact (Handles (Z.min (Values.addr b) src-1) ltac:(lia) H).
 Qed.
 
 (** To account for a later spill, restore both old words while keeping
@@ -202,7 +212,7 @@ Proof.
       rewrite (proj1 (Change x ltac:(unfold reserved,cc,cc_at in *; lia))),Store. reflexivity.
     + apply orb_false_iff in In as [A B]. now rewrite A,B.
   - refine (proj1 (home_evidence w K m ro last src tag _)).
-    eapply home_change; [exact Source|reflexivity|auto|auto|]. intros x X.
+    eapply home_change; [exact Source|reflexivity|auto|auto|auto|]. intros x X.
     specialize (Meta x X). unfold reserved in Meta. rewrite M,Map. split; [|reflexivity].
     rewrite (proj1 (Change x ltac:(unfold cc,cc_at in *; lia))). destruct (Apart _ (protect_metadata _ _ _ _ _ _ _ X) _ _ Keep Found) as (Away & Outside & _).
     apply (outside_pair _ _ _ _ _ _ _ _ Pos NZ Store x); [unfold pointer_position in Pos; lia|exact Outside].

@@ -38,7 +38,7 @@ Lemma older w md c l u v K ro arrays more next flags :
   lock_state w (bytes v) (tls s) = released.
 Proof.
   intros s m Ready TLS (Range & NZ & Low & ls & Prefix) Linked Held [Pages Words] Lock
-    (_ & _ & _ & Free & Meta & Storage & _) [_ Head] [Grow Regions].
+    (_ & _ & _ & Free & Meta & Storage & _) [_ Head] (Grow & Handles & Regions).
   assert (Eq : top_link s u = top_link u u) by (unfold top_link; now rewrite TLS).
   assert (Same : top_link s v = top_link s u).
   { change (top_link u v = top_link u u) in Head. unfold top_link in *. now rewrite TLS in Head. }
@@ -46,7 +46,7 @@ Proof.
     more b /\ exists r, object_region b (m_regions next) = Some r).
   { intros b obj Keep At. split; [now apply Grow|exists obj; exact (proj1 (Regions _ _ At (or_introl Keep)))]. }
   rewrite Eq in Words. destruct (SelectFreeExit.helper_callers w c u u v K more m next helper TLS ltac:(lia) eq_refl Linked Storage Meta
-    (no_hole _ _) More ltac:(eapply Z.le_trans; [exact Range|lia]) Words) as [Links Slots].
+    (no_hole _ _) More Handles ltac:(eapply Z.le_trans; [exact Range|lia]) Words) as [Links Slots].
   split; [exact Links|]. split.
   - split; [|now rewrite Same,Eq].
     eapply (helper_outer w c u v ls (word_at u (top_link s u+8))); [exact (initial_shape _ _ _ Ready)|
@@ -75,10 +75,11 @@ Lemma below w md c u v t K (more : tracked) m :
   let s := call_machine c in ready w md c -> tls u = tls s -> tls t = tls s ->
   stack t <= stack u <= stack s -> top_link s v = top_link s u -> top_link s t = top_link s v ->
   callers_linked w s u v -> mapped_slots w s K m v -> (forall b, K b -> more b) ->
+  (forall k i, handles K k i -> handles more k i) ->
   mapped t = mapped v -> private_change s v t -> (forall p, stack u <= p -> bytes t p = bytes v p) ->
   callers_linked w s t t /\ mapped_slots w s more m t.
 Proof.
-  intros s Ready U T Range Head Top Linked (Pages & Words & Rows) Grow Map Change Same.
+  intros s Ready U T Range Head Top Linked (Pages & Words & Rows) Grow Handles Map Change Same.
   assert (Eq : top_link s v = top_link u u) by (rewrite Head; unfold top_link; now rewrite U).
   split.
   - assert (New : callers_linked w s u t) by (eapply keep_links; [exact Ready|exact Linked|exact Change|intros; apply Same; lia]).
@@ -90,12 +91,12 @@ Proof.
       stack u <= p /\ listed w o (word_at v o)).
     { intros p o Path. destruct (Linked _ _ Path) as (Low & _ & Listed & _). split; [lia|exact Listed]. }
     split.
-    + eapply (words_above _ _ _ _ _ _ _ _ (stack u) Words); [exact Above|exact Same|now apply (private_metadata w md c v t)|].
+    + eapply (words_above _ _ _ _ _ _ _ _ (stack u) Words); [exact Above|exact Same|now apply (private_metadata w md c v t)| |exact Handles].
       intros b obj Keep At. split; [now apply Grow|now exists obj].
     + eapply SelectAuxRow.arrays_above with (floor:=stack u); [lia| |exact Above|exact Same|exact Map|now apply (private_metadata w md c v t)].
       destruct Rows as [Rows Cover]. split; [|exact Cover]. intros p o Link.
       destruct (Rows _ _ Link) as [Bound Cells]. split; [exact Bound|]. intros i I.
       destruct (Cells i I) as (Good & Apart & Items). split; [exact Good|]. split; [exact Apart|].
-      cbn zeta. intros NZ j J. eapply classified_more; [intros; now split| |exact (Items NZ j J)].
+      cbn zeta. intros NZ j J. eapply classified_more; [intros; now split| |exact Handles|exact (Items NZ j J)].
       intros b obj Keep At. split; [now apply Grow|now exists obj].
 Qed.

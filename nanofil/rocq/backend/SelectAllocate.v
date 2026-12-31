@@ -18,7 +18,7 @@ Local Open Scope Z_scope.
 Section Grant.
 Context (m : Memory.mem) (q : alloc_req) (base : Z) (K : SelectFootprint.tracked) (Safe : spares K m q base).
 Context (w : world) (ro : oid -> bool) (t : machine).
-Let more := plain (fun x => K x \/ x = new_id m base).
+Let more := grow K (new_id m base).
 Let flags := fun x => if oid_eqb x (new_id m base) then false else ro x.
 Let next := allocated m q base.
 
@@ -31,7 +31,7 @@ Qed.
 
 Lemma old_home lw cap : home_lower w K m ro t lw cap -> home_lower w more next flags t lw cap.
 Proof.
-  intros [Data|Function]; [left|now right].
+  intros [Data|[Function|(k & i & Cap & Eq & Held)]]; [left|right; now left|right; right; exists k,i; auto].
   destruct Data as [([|x obj Found] & Keep)|(x & obj & Found & Life & End & Cap & Ne & Name & Header)].
   - left. split; [constructor|now left].
   - assert (Kx : K x) by (destruct Keep as [Bad|(i & Eq & Kp)]; unfold object_cap in *; [destruct (ro x); discriminate|destruct (ro x),(ro i); congruence]).
@@ -105,12 +105,12 @@ Proof.
     assert (Request : heap_req (if aligned then reg64_at u RDX else 8) size = q).
     { destruct aligned; [now rewrite Align|]. unfold q,heap_req. rewrite (Z.max_r al 16) by lia. reflexivity. }
     cbn zeta in Reserve. rewrite Arg,Request in Reserve.
-    destruct Reserve as (Size & Grant & End & Safe & Hist & _ & Rules & Protect & Space & Stable).
+    destruct Reserve as (Size & Grant & End & Safe & Hist & _ & _ & _ & Rules & Protect & Space & Stable).
     destruct (Recover Conv) as (Back & After & Suspended & Active & Outer & Slots).
     destruct Before as [_ Lock Apart Private Data Meta Shadows Initial Held Hidden].
     destruct Storage as (_ & Stack & Locks & Same & Saved & _ & _ & Caches).
     destruct (Locks Lock Apart) as [Lock' Apart'].
-    set (base := reg64_at t RAX + 16). set (more := plain (fun x => small x \/ x = new_id m base)).
+    set (base := reg64_at t RAX + 16). set (more := grow small (new_id m base)).
     set (flags := fun x => if oid_eqb x (new_id m base) then false else ro x).
     assert (Nonneg : 0 <= size) by (rewrite <- Arg; apply get_reg_range).
     apply (Done t more flags (fun x => if oid_eqb x (new_id m base) then 0 else arrays x) ValidCall Call (conj Nonneg Size) Grant End Back).
@@ -141,7 +141,7 @@ Proof.
       * eapply held_helper with (name:=allocator aligned); [exact Ready|exact H|destruct aligned; exact ValidCall|exact Loan|exact Call|exact Prefix|eassumption|exact Held|apply (Space c Loan)| |].
         -- intros d D [Old|Eq]; [exact Old|]. subst d. destruct (Hidden _ D) as [e F]. now rewrite unused_id in F.
         -- intros lw cap Meta' Lower. apply (old_home m q base small Safe).
-           eapply home_change; [exact Lower|reflexivity|auto|auto|exact Meta'].
+           eapply home_change; [exact Lower|reflexivity|auto|auto|auto|exact Meta'].
       * intros d D. destruct (Hidden _ D) as [e F]. exists e. change (object_region d (m_regions (allocated m q base)) = Some (mkRegion d e Memory.Stack Memory.Live)). rewrite (lookup_old m q base _ _ F).
         unfold retire,victim. destruct (req_kind q); reflexivity.
     + exact (old_demands m q base small Safe _ _ _ _ _ _ _ Active).
@@ -152,7 +152,7 @@ Proof.
         -- change (object_region d (m_regions (allocated m q base)) = Some (mkRegion d (Values.addr d+n) Memory.Stack Memory.Live)). rewrite (lookup_old m q base _ _ Found). unfold retire,victim. destruct (req_kind q); reflexivity.
         -- intros i I. exact (SelectLocalFrame.old_byte _ _ _ _ _ _ Grant Found eq_refl eq_refl (Own i I)).
       * intros d e Found [Kept|Eq]; [exact Kept|]. subst d. now rewrite unused_id in Found.
-    + eapply SelectAuxCut.grow; [exact (conj Outer Slots)|].
+    + eapply SelectAuxCut.grow; [exact (conj Outer Slots)| |intros; assumption].
       intros x obj Keep Found. split; [now left|]. exists obj. exact (proj1 (spared_region _ _ _ _ _ _ Safe Found (or_introl Keep))).
     + unfold outer. rewrite Same; [exact Free|destruct aligned; intros [Bad|[Bad|[Bad|[]]]]; discriminate].
     + left. left. fold base. replace (Obj (new_id m base)) with (object_cap (new_id m base) (flags (new_id m base))) by (unfold flags; now rewrite oid_eqb_refl).

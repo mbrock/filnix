@@ -4,7 +4,7 @@
 From Stdlib Require Import List ZArith Lia.
 From Nanofil Require Import Term Syntax Values Memory Semantics ExternalMachine.
 From Backend Require Import Asm Layout Amd64Word Amd64Memory Amd64Machine SelectRep SelectRuntime SelectTerms ImageViews.
-From Backend Require BufferEntry BufferedOrigin SelectStack.
+From Backend Require BufferEntry BufferedOrigin SelectStack PlainHandles.
 From Backend Require Import MainFiles MainReplay MainCells.
 Import ListNotations.
 Local Open Scope Z_scope.
@@ -35,7 +35,7 @@ Proof.
       split; [split; [right;lia|intros;lia]|]. intros i I. apply slot0 in I. split; [right;lia|intros;lia].
     + do 3 (split; [reflexivity|]). split; [change (0+0<=2);lia|].
       intros i I. destruct (slot0 i I) as [->| ->]; reflexivity.
-  - split; [intros b obj -> _; apply direct; exact traced0|]. split.
+  - split; [apply PlainHandles.plain_roots; intros b obj -> _; apply direct; exact traced0|]. split.
     + intros p o Link. destruct (one _ _ Link) as [-> ->]. cbn zeta. split; [change (0 <> 0 -> 2 < 2^32-1);lia|].
       intros i (_ & _ & Range). change (2-0-0 <= i < 2-0) in Range. lia.
     + intros b (p & o & Link & _ & _ & i & I & _ & <-) _. destruct (one _ _ Link) as [-> ->].

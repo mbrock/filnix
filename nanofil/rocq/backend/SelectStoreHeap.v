@@ -17,8 +17,9 @@ Lemma lower_same K m ro v t m' lw c : m_regions m' = m_regions m -> mapped t = m
   (forall x, lw-16 <= x < lw -> bytes t x = bytes v x) ->
   lower_on K m ro v lw c -> lower_on K m' ro t lw c.
 Proof.
-  intros Regions Map Keep [Data|(n & -> & R & E & A & U & B & W)].
-  2: { right. exists n. split; [reflexivity|]. unfold function_header, accessible in *. rewrite Map.
+  intros Regions Map Keep [Data|[(n & -> & R & E & A & U & B & W)|Handle]].
+  3: { right. now right. }
+  2: { right. left. exists n. split; [reflexivity|]. unfold function_header, accessible in *. rewrite Map.
        split; [exact R|]. split; [exact E|]. split; [exact A|]. split; [|split; [exact B|]].
        - rewrite <- U at 2. apply read_at_agree. intros i I. cbn in I. apply Keep. lia.
        - rewrite <- W. apply read_at_agree. intros i I. cbn in I. apply Keep. lia. }
@@ -93,6 +94,18 @@ Proof.
     { intros d y r D. apply same_box; [reflexivity|]. intros other F x A. apply (Keep d other D F). now left. }
     destruct (boxes_on _ _ _ _ _ H b p q B (Old b p q B Box)) as [Space Unique].
     split; [exact Space|]. intros d y r D Q. exact (Unique d y r D (Old d y r D Q)).
+  - intros k i Handle. destruct (special_headers _ _ _ _ _ H k i Handle) as (Head & Align & Target & Tag).
+    assert (KeepWord : forall d, d = 8 \/ d = 16 ->
+      read_at S64 (bytes t) (addr i-d) = read_at S64 (bytes v) (addr i-d)).
+    { intros d D. apply read_at_agree. intros j J. cbn in J. rewrite Store. apply write_bytes_outside.
+      assert (Word : handle_word K (addr i-d+j)) by (exists k,i; split; [exact Handle|lia]).
+      pose proof (proj1 (special_space _ _ _ _ _ H _ Word base obj Live Found)). lia. }
+    unfold handle_header, header_target, accessible in *. rewrite Map, !KeepWord by auto. auto.
+  - exact (special_unique _ _ _ _ _ H).
+  - intros x Word b other B Region. destruct (special_space _ _ _ _ _ H x Word b other B Region)
+      as (Out & Array & Boxes). split; [exact Out|]. split; [exact Array|].
+    intros y q Box. apply (Boxes y q). eapply same_box; [reflexivity| |exact Box].
+    intros r F y' A. apply (Keep b r B F). now left.
 Qed.
 
 (** To account for a later spill, restore the old payload in the

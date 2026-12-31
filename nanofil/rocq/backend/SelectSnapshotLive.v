@@ -40,7 +40,7 @@ Proof.
   destruct (packet_root f ys _ _ n (Pair (Amd64AuditWorld.World t m ro (fun _ => CNone)) eq_refl) Param)
     as (addr & low & p & lw & Src & Val & Word & Root).
   exists addr,low,p,lw. split; [exact Src|]. split; [exact (Load n P _ Temp Val)|]. split; [exact Word|].
-  eapply home_change; [exact Root|reflexivity|auto|auto|exact Meta].
+  eapply home_change; [exact Root|reflexivity|auto|auto|auto|exact Meta].
 Qed.
 
 Lemma live w md rt c l entry u v t cs ls g first bs st fuel m K ro more flags arr (final : tracked) :
@@ -51,6 +51,7 @@ Lemma live w md rt c l entry u v t cs ls g first bs st fuel m K ro more flags ar
   waiting_all w md K (lc_mem l) ro entry cs ls -> metadata_kept w s entry ->
   chain md s cs t t ls -> (forall p, stack entry <= p < stack s+8 -> bytes t p = bytes entry p) ->
   extends K (lc_mem l) ro more m flags -> (forall d, more d -> final d) ->
+  (forall k i, handles more k i -> handles final k i) ->
   keeps_rows K (lc_mem l) m -> (forall b e, object_region b (m_regions (lc_mem l)) = Some (mkRegion b e Stack Live) -> final b -> K b) ->
   retained_on w md c next v final flags arr -> incoming_roots w md final m flags t fr ->
   tls u = tls s -> stack t <= stack u <= stack s -> top_link s v = top_link s u -> top_link s t = top_link s v ->
@@ -58,10 +59,10 @@ Lemma live w md rt c l entry u v t cs ls g first bs st fuel m K ro more flags ar
   mapped t = mapped v -> private_change s v t -> (forall p, stack u <= p -> bytes t p = bytes v p) ->
   resident w md c next t /\ Forall2 (SelectSuspended.caller md rt t) cs ls /\ callers_linked w s t t.
 Proof.
-  intros s fr next Ready Nonempty Blocks Chain Parents Wait Old Child Same Ext Grow Rows Prior Held Incoming
+  intros s fr next Ready Nonempty Blocks Chain Parents Wait Old Child Same Ext Grow Handles Rows Prior Held Incoming
     Thread Low Head Top Links Slots Lock Map Change High.
   pose proof (proj2 (proj2 (chain_bounds _ _ _ _ _ _ Child))) as TLS.
-  destruct (below _ _ _ _ _ _ _ _ _ Ready Thread TLS Low Head Top Links Slots Grow Map Change High) as [Linked Scan].
+  destruct (below _ _ _ _ _ _ _ _ _ Ready Thread TLS Low Head Top Links Slots Grow Handles Map Change High) as [Linked Scan].
   pose proof (retained_change _ _ _ _ _ _ _ _ _ Ready Held Map Change) as New.
   assert (Meta : metadata_kept w entry t).
   { intros x X. destruct (Old _ X) as [A B], (metadata_at _ _ _ _ _ _ _ _ New _ X) as [C D]. now rewrite A,B,C,D. }
@@ -76,7 +77,9 @@ Proof.
   - split.
     + exists ls. split.
       * refine (SelectPointerDemand.waiting_move w md K final (lc_mem l) m ro flags t cs ls s t ls Child Rows _ Prior _).
-        { intros lw cap Home. eapply (old_home w K (lc_mem l) ro final m flags t t); [split; [intros; apply Grow; now apply (proj1 Ext)|exact (proj2 Ext)]|intros; now split|exact Home]. }
+        { intros lw cap Home. eapply (old_home w K (lc_mem l) ro final m flags t t); [|intros; now split|exact Home].
+          split; [intros; apply Grow; now apply (proj1 Ext)|]. split; [|exact (proj2 (proj2 Ext))].
+          intros; apply Handles; now apply (proj1 (proj2 Ext)). }
         eapply waiting_change; [exact Chain|exact Wait|reflexivity|apply same_rows|exact Meta|intros; apply Same; lia].
       * pose proof (chain_links _ _ _ _ _ _ Child) as Prefix. unfold top_link in Prefix |- *. now rewrite TLS in Prefix.
     + split; [exact Scan|]. rewrite <- Lock. exact (proj2 (private_stable _ _ _ Ready _ _ _ (history_at _ _ _ _ _ _ _ _ Held) Change)).

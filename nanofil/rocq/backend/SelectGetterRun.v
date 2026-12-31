@@ -184,7 +184,7 @@ Proof.
       pose proof (proj1 (Earlier y Need Class Other e SlotY)) as LiveY.
       split; [exact LiveY|exact (needed_pointer _ _ _ _ _ _ _ Valid Plain Env Ready Rel History Class LiveY)]. }
     destruct (pair_frame w md os a c entry (fn x) st (after_poll st t) out locals cs (b_label b) ins rest (b_jump b) m fuel
-      t v more more ro' arr dest base _ _ _ Valid At (SelectRuntime.linked_origins _ _ Honest) Slots Ready Frame Plan Ctx Live' Wait' Lock State M Private (fun _ H => H) (fun _ _ _ _ H => H)
+      t v more more ro' arr dest base _ _ _ Valid At (SelectRuntime.linked_origins _ _ Honest) Slots Ready Frame Plan Ctx Live' Wait' Lock State M Private (fun _ H => H) (fun _ _ H => H) (fun _ _ _ _ H => H)
       Retained Root Update (or_intror (conj (SelectAuxCut.prior_headers _ _ _ _ _ _ _ _ _ _ _ _ Active Locals
         ltac:(discriminate) Plan Ctx ltac:(intros e Safe _ _; apply KeepWords; destruct Safe; constructor; assumption)) Words)) Prior) as [Frame' Resident].
     rewrite End,Cut'. apply as_tree,SelectRun.leaf. split; [reflexivity|]. split; [now apply Site'|]. constructor; try assumption.
@@ -202,7 +202,7 @@ Proof.
           + eapply SelectAuxCut.registers; [| | |apply Trace; [exact Locals|split; [exact (proj1 Exclude)|]]]; try reflexivity.
             eapply SelectAuxCut.registers; [| | |exact (proj2 Exclude)]; reflexivity.
           + intros e Safe _ _. apply KeepWords. destruct Safe. constructor; assumption.
-          + intros lw k Old. eapply home_change; [exact Old|reflexivity|auto|auto|].
+          + intros lw k Old. eapply home_change; [exact Old|reflexivity|auto|auto|auto|].
             intros q Q. destruct (metadata_at _ _ _ _ _ _ _ _ Heap q Q), (metadata_at _ _ _ _ _ _ _ _ Heap' q Q). split; congruence. }
       split; [|exact Parents'].
       apply at_cut; [|exact Active']. destruct (reached_ready _ _ _ _ _ Valid Plain Reads Env Ready Path) as [_ [D R]].

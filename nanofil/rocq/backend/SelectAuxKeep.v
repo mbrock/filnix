@@ -52,9 +52,9 @@ Theorem keep_rows w s v t (K K' : SelectFootprint.tracked) m m' floor h origin :
     forall q, aux_storage v (stack s+8) p o q -> aux_apart (tls s) q -> same_word v t q) ->
   (forall x obj, K x -> object_region x (m_regions m) = Some obj ->
     K' x /\ exists next, object_region x (m_regions m') = Some next) ->
-  mapped_aux w s K' m' t h origin.
+  (forall k i, handles K k i -> handles K' k i) -> mapped_aux w s K' m' t h origin.
 Proof.
-  intros [[ls End] Map] [Rows Cover] Meta Links Arrays More.
+  intros [[ls End] Map] [Rows Cover] Meta Links Arrays More Handles.
   destruct (same_chain v t h origin ls End) as [_ Lift].
   { intros a b Link. destruct (Links _ _ Link) as [P [Q _]]. split; [exact (proj1 P)|].
     intros Ne. exact (proj1 (Q Ne)). }
@@ -74,5 +74,5 @@ Proof.
   rewrite (proj1 (Keep slot (or_introl eq_refl))). intro NZ.
   rewrite (proj1 (Keep _ (or_intror (conj NZ (or_introl eq_refl))))). intros j Range.
   rewrite (proj1 (Keep _ (or_intror (conj NZ (or_intror (ex_intro _ j (conj Range eq_refl))))))).
-  exact (classified_more _ _ _ _ _ _ _ _ Meta More (Items NZ j Range)).
+  exact (classified_more _ _ _ _ _ _ _ _ Meta More Handles (Items NZ j Range)).
 Qed.

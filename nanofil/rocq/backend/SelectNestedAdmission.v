@@ -76,9 +76,13 @@ Proof.
     split; [exact (project_heap w md c l v K ro arrays Heap)|]. split; [exact Lock|]. split; [exact Prefix|].
     split; [intros x cap Slot; exact (proj2 (projected_words _ _ _ _ _ _ _ _ _ _ Chain All x cap Slot))|].
     split.
-    + intros x Private b obj Keep Found. change (stack v + 8 <= x < stack (call_machine c) + 8) in Private.
+    + intros x Private. change (stack v + 8 <= x < stack (call_machine c) + 8) in Private.
       change (limit v - stack_slack + 8 <= stack v) in Bound.
       assert (Space : reserved (call_machine c) x) by (left; lia).
+      split.
+      { destruct (shadows_at _ _ _ _ _ _ _ _ Heap) as (_ & _ & _ & Away).
+        intro Word. apply (Away x Word). now apply protect_reserved. }
+      intros b obj Keep Found.
       destruct (protected_at _ _ _ _ _ _ _ _ Heap x (protect_reserved _ _ _ _ _ _ _ Space) b obj Keep Found)
         as [Away Aux]. split; [lia|exact Aux].
     + split; [exact Bytes|]. split; [exact Fit|]. split; [exact Empty|].

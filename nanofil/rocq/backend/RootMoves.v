@@ -125,7 +125,7 @@ Proof.
     rewrite (AwayHome i (slot_align _ _ _ _ Good) ltac:(intro E; apply Free; left; auto)) in Kept.
     unfold contents in Kept |- *. cbn [set_bytes bytes] in Kept. now rewrite Bytes,Kept,Same. }
   { intros K ro Meta [_ [ptr [_ Root]]] e Al Away Old. unfold contents. rewrite Bytes.
-    eapply SelectMapKeep.classified_more with (K:=K) (m:=lc_mem l); [exact Meta| |].
+    eapply SelectMapKeep.classified_more with (K:=K) (m:=lc_mem l); [exact Meta| |auto|].
     - intros x obj Keep At. split; [exact Keep|now exists obj].
     - destruct (Z.eq_dec e off) as [->|Ne].
       + rewrite read_write_at_same. unfold get_reg in *. rewrite wrap_wrap. exact (classify_home _ _ _ _ _ _ _ Root).
@@ -139,13 +139,13 @@ Proof.
   - pose proof (LocatedLive.lower_read pm _ n x k Read) as N.
     pose proof (LocatedLive.lower_read pm _ d addr cap Value) as D. rewrite Low in N. rewrite Dest in D.
     rewrite D in N. injection N as <-. unfold at_slot. rewrite read_write_at_same.
-    unfold get_reg in *. rewrite wrap_wrap. eapply SelectRetained.home_change; [exact Root|reflexivity|auto|auto|exact Meta].
+    unfold get_reg in *. rewrite wrap_wrap. eapply SelectRetained.home_change; [exact Root|reflexivity|auto|auto|auto|exact Meta].
   - specialize (Old n (mkPtr x k) Class Need ltac:(intros [->|[]]; congruence) Read e Low).
     assert (Member : In (n,P) (pm_temps pm)) by (unfold pm,lo,layout_of; now rewrite LocatedNeed.allocated_inventory).
     destruct (body_homes _ _ _ _ _ Body n P (HSlot e) Member (or_intror (conj eq_refl (eq_sym Low)))) as (_ & _ & Align & _).
     rewrite <- BP,(proj1 Before) in Old. rewrite read_write_at_apart.
     + specialize (Other n x k e Read Low Align). unfold contents,at_slot in Other. rewrite Other,Same.
-      eapply SelectRetained.home_change; [exact Old|reflexivity|auto|auto|exact Meta].
+      eapply SelectRetained.home_change; [exact Old|reflexivity|auto|auto|auto|exact Meta].
     + pose proof (slot_align _ _ _ _ Slot). unfold at_slot. cbn. pose proof (Z.div_mod e 8 ltac:(lia)). pose proof (Z.div_mod off 8 ltac:(lia)). lia.
 Qed.
 
@@ -165,7 +165,7 @@ Proof.
   refine (result_roots_by [] _ _ _ _ _ _ _ _ _ Live (fun _ => conj BP Kept) Ready Frame Empty Roots Plan Ctx Write Before Bytes Local Map Origins Program Fn _ _).
   - intros K ro Meta _ i Al Away Old.
     rewrite (Stable i Al (or_introl (fun n => Away (KTmp n) (or_intror (ex_intro _ n eq_refl))))).
-    eapply SelectMapKeep.classified_more; [exact Meta| |exact Old].
+    eapply SelectMapKeep.classified_more; [exact Meta| |intros k0 i0 h0; exact h0|exact Old].
     intros x obj Keep At. split; [exact Keep|now exists obj].
   - intros K ro Meta [Old _] name [x k] Class Need Not Read off Low.
     apply (proj1 (proj1 (in_body w md c l u K ro (fun b => proj2 (proj2 (proj2 Frame)) b None)))) in Old.
@@ -180,7 +180,7 @@ Proof.
     { rewrite <- Low. exact (LocatedLive.lower_read _ _ name x k Read). }
     pose proof (Stable off Al (or_intror (ex_intro _ k Cell))) as Same.
     unfold contents,at_slot in Same. rewrite Same.
-    eapply SelectRetained.home_change; [exact Old|reflexivity|auto|auto|exact Meta].
+    eapply SelectRetained.home_change; [exact Old|reflexivity|auto|auto|auto|exact Meta].
 Qed.
 
 Lemma adapter_scalar_roots c root l u s pl rc t e v z :

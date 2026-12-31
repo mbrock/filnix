@@ -35,7 +35,7 @@ Definition header u f := let b := base f in
   Amd64Step.accessible S64 (b+16) u = true /\ word_at u (b+16) = tag f.
 Definition W0 := I.view_of T O (World (fun _ _ => False) (fun _ _ _ => True)
   (fun u _ => header u true /\ header u false) (fun _ _ => released) (fun _ => (0,0)) (fun _ => None)
-  [] 16 (fun _ => None) (fun _ => None) (fun _ => false) [] empty_frame (0,0)).
+  [] 16 (fun _ => None) (fun _ _ => False) (fun _ => None) (fun _ => false) [] empty_frame (0,0)).
 Definition V := @ImageViews.constant 1 W0.
 Definition files := NextChoice.image raw (DirectManifest.owner []) V.
 Definition input f := set_reg S64 RCX (base f) (set_reg S64 RDX (base f) (set_bytes

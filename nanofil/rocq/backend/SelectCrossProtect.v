@@ -25,11 +25,12 @@ Definition overflow_backed w o := forall v m, represents_memory w v m -> slots_a
     in every memory that it can present on return. The runtime allocates
     each [[box]] on the heap, so neither word can overlap the stack. *)
 Definition stack_space w o := forall v m, represents_memory w v m ->
-  forall K ro arr, heap_on K m ro arr v -> forall x, limit (call_machine o) - stack_slack <= x < stack_end o ->
+  forall K ro arr, heap_on K m ro arr v -> authorized w K -> forall x, limit (call_machine o) - stack_slack <= x < stack_end o ->
     (forall b obj, K b -> object_region b (m_regions m) = Some obj ->
        (x < addr b-16 \/ Z.max (addr b) (r_end obj) <= x) /\ ~ in_array arr b obj x /\
        forall a q, box_at m arr v b a q -> x < q \/ q+16 <= x) /\
-    (forall lw cap, shadow_ref K m arr v lw cap -> ~ (lw-16 <= x < lw)).
+    (forall lw cap, shadow_ref K m arr v lw cap -> ~ (lw-16 <= x < lw)) /\
+    ~ handle_word K x.
 
 
 Section Return.
@@ -76,7 +77,7 @@ Proof.
   destruct Entry as (_ & Low & _ & _ & _ & E & _). rewrite Base in E. fold s in Low,E.
   unfold stack_end,between. fold a. lia.
 Qed.
-Let Layout := fun x X => Space v m (history _ _ _ _ _ _ _ State) K ro arr Heap x (bounds x X).
+Let Layout := fun x X => Space v m (history _ _ _ _ _ _ _ State) K ro arr Heap (proj1 (proj2 (proj2 (shadows _ _ _ _ _ _ _ State)))) x (bounds x X).
 
 Lemma above x : reserved a x -> between s a x \/ reserved s x.
 Proof.
@@ -117,11 +118,15 @@ Qed.
 
 Lemma wide_rules : shadow_rules w a K m arr v.
 Proof.
-  destruct (shadows _ _ _ _ _ _ _ State) as [Rule Fn]. split; [|exact Fn].
+  pose proof (shadows _ _ _ _ _ _ _ State) as (Rule & Fn & Auth & Away). split.
+  2: { split; [exact Fn|]. split; [exact Auth|]. intros x Word Bad.
+       destruct (bigger (plain (fun _ => False)) x ltac:(intros; contradiction) Bad) as [R|R].
+       - exact (proj2 (proj2 (Layout x R)) Word).
+       - exact (Away _ Word R). }
   intros lw b flag Ref. destruct (Rule _ _ _ Ref) as [Redirect Direct]. split; [exact Redirect|].
   intros Eq. destruct (Direct Eq) as (A & Avoid & Sep). split; [exact A|]. split; [|exact Sep].
   intros x Range Word. destruct (bigger (SelectFootprint.plain (fun _ => False)) x ltac:(intros; contradiction) Word) as [R|R].
-  - exact (proj2 (Layout x R) _ _ Ref ltac:(lia)).
+  - exact (proj1 (proj2 (Layout x R)) _ _ Ref ltac:(lia)).
   - exact (Avoid _ Range R).
 Qed.
 Lemma wide_storage : private_heap a K m ro arr v.
@@ -170,7 +175,7 @@ Proof.
       split; [exists obj; repeat split; try tauto; unfold pointer_position in *; lia|lia]. }
     split; [exact Even|].
     eapply (lower_same _ m _ u t _ _ _); [reflexivity|reflexivity| |exact Root].
-    intros x X. apply Same. intro R. refine (proj2 (Layout _ R) _ (aux_at m p) _ X).
+    intros x X. apply Same. intro R. refine (proj1 (proj2 (Layout _ R)) _ (aux_at m p) _ X).
     exists b,obj,p. split; [exact B|]. split; [exact O|]. split; [exact P|]. split; [exact E|].
     now split.
   - exact (ends_aligned _ _ _ _ _ H).
@@ -178,6 +183,17 @@ Proof.
     { intros d y r D. apply same_box; [reflexivity|]. intros obj O x A. apply (shadow_safe _ _ _ Change D O). now left. }
     destruct (boxes_on _ _ _ _ _ Heap b p q B (Old _ _ _ B Q)) as [Outside Unique].
     split; [exact Outside|]. intros d y r D Y. exact (Unique d y r D (Old _ _ _ D Y)).
+  - intros k i Handle. destruct (special_headers _ _ _ _ _ H k i Handle) as (Head & Align & Target & Tag).
+    assert (Keep : forall d, d = 8 \/ d = 16 ->
+      read_at S64 (bytes t) (addr i-d) = read_at S64 (bytes u) (addr i-d)).
+    { intros d D. apply read_at_agree. intros j J. cbn in J. apply Same. intro R.
+      apply (proj2 (proj2 (Layout _ R))). exists k,i. split; [exact Handle|lia]. }
+    unfold handle_header, header_target, accessible in *. rewrite !Keep by auto. exact (conj Head (conj Align (conj Target Tag))).
+  - exact (special_unique _ _ _ _ _ H).
+  - intros x Word b obj B O. destruct (special_space _ _ _ _ _ Heap x Word b obj B O)
+      as (Out & Array & Boxes). split; [exact Out|]. split; [exact Array|].
+    intros p q Box. apply (Boxes p q). eapply same_box; [reflexivity| |exact Box].
+    intros r Found y Y. apply (shadow_safe _ _ _ Change B Found). now left.
 Qed.
 
 Theorem wide_retained_by : lock_state w (bytes v) (tls s) = released -> retained w a m v K ro arr.

@@ -15,14 +15,20 @@ Local Open Scope Z_scope.
 Lemma scan_argument w K m u v thread floor h origin :
   top v = h -> bytes v = bytes u -> mapped v = mapped u ->
   all_slots w K m u thread floor h origin ->
-  all_slots w (plain (fun b => K b /\ traced w K v origin m b)) m u thread floor h origin.
+  all_slots w (scanned w K v origin m) m u thread floor h origin.
 Proof.
   intros Top B M [Shape Words]. split; [exact Shape|]. intros p o Link i I.
-  destruct (Words p o Link i I) as [Zero|[(id & obj & Eq & Keep & Obj)|Other]]; [now left| |right; now right].
+  enough (Slot : traced_slot w v origin (word_at u (p+16+8*i))).
+  { destruct (Words p o Link i I) as [Zero|[(id & obj & Eq & Keep & Obj)|[Fn|[Marker|(k & id & Keep & Eq)]]]].
+    - now left.
+    - right. left. exists id,obj. split; [exact Eq|]. split; [split; [exact Keep|]|exact Obj].
+      apply SelectRuntime.direct. now rewrite Eq.
+    - right. right. now left.
+    - right. right. right. now left.
+    - right. right. right. right. exists k,id. split; [split; [exact Keep|]|exact Eq]. left. now rewrite Eq. }
   destruct (proj2 Shape p o Link) as (_ & _ & _ & _ & NZ & _ & Listed & _ & _ & _ & _ & Slots).
-  right. left. exists id,obj. split; [exact Eq|]. split; [split; [exact Keep|]|exact Obj]. apply SelectRuntime.direct. rewrite Eq.
   exists p,o. split.
-  - clear I NZ Listed Slots Keep Obj Eq. unfold linked_frame. rewrite Top. induction Link as [N|q r Path IH N]; [now constructor|].
+  - clear I NZ Listed Slots. unfold linked_frame. rewrite Top. induction Link as [N|q r Path IH N]; [now constructor|].
     pose proof (parent _ _ _ _ _ IH ltac:(unfold word_at; rewrite B; exact N)) as Next.
     unfold word_at in Next. now rewrite B in Next.
   - unfold ordinary,accessible,word_at in *. rewrite B. split; [exact NZ|]. split; [exact Listed|].
@@ -39,9 +45,9 @@ Theorem collect_map_by w md os rt (a : addresses rt (output_lines os)) c inner s
   rc_framed rc = true -> active_frame w md os a inner s l u -> retained_on w md c l u K ro arrays ->
   mapped_slots w base K (lc_mem l) u -> top v = h -> bytes v = bytes u -> mapped v = mapped u ->
   In which ["n"%string;"c"%string] -> symbol_address rt (origin_label (name_text (fn_name f)) which) = Some origin ->
-  mapped_slots w base (plain (fun b => K b /\ traced w K v origin (lc_mem l) b)) (lc_mem l) u /\
+  mapped_slots w base (scanned w K v origin (lc_mem l)) (lc_mem l) u /\
   ((forall b, lf_at (lc_frame l) <> Enter b None) -> SelectLocalState.live w md c l u ->
-    local_roots w md c l u K ro -> local_roots w md c l u (plain (fun b => K b /\ traced w K v origin (lc_mem l) b)) ro).
+    local_roots w md c l u K ro -> local_roots w md c l u (scanned w K v origin (lc_mem l)) ro).
 Proof.
   intros base h f Valid Ready Origins Thread Shape Fn Plan Ctx Framed State Heap (Outer & Words & Arrays) Top B M Kind Addr.
   destruct (suspended_at _ _ _ _ _ _ _ _ State) as (ls & Chain & _).
@@ -90,17 +96,17 @@ Theorem resume_map_by w md os rt (a : addresses rt (output_lines os)) c inner s 
   (forall p o, frame_chain u h (word_at u (h+8)) p o -> stack u <= p -> listed w o (word_at u o) ->
     forall q, aux_storage u (stack base+8) p o q -> aux_apart (tls base) q -> same_word u t q) ->
   lf_fn (lc_frame next) = f -> active_frame w md os a inner s next t ->
-  (forall b, K b -> K' b) -> mapped_slots w base K' (lc_mem l) t.
+  (forall b, K b -> K' b) -> (forall k i, handles K k i -> handles K' k i) -> mapped_slots w base K' (lc_mem l) t.
 Proof.
   intros base h f Ready Origins Thread Shape Fn Plan Ctx Framed State Heap (Outer & Words & Arrays)
-    (Range & NZ & Low & ls & Prefix) Meta Keep Read Kept Same After Grow.
+    (Range & NZ & Low & ls & Prefix) Meta Keep Read Kept Same After Grow Handles.
   pose proof (metadata_at _ _ _ _ _ _ _ _ Heap) as Start.
   destruct (entry_frames _ _ _ Ready) as [first Roots].
   split.
   - eapply helper_outer; [exact (proj1 (proj1 (proj1 (import_map _ _ _ _) Roots)))|exact (links_held _ _ _ _ _ _ _ _ (outside_at _ _ _ _ _ _ _ _ Heap))|
       exact Outer|exact Start|exact Range|exact NZ|exact Low|exact Prefix|exact Keep].
   - assert (Later : all_slots w K' (lc_mem l) t (tls base) (stack u) h (word_at u (h+8))).
-    { eapply helper_map; [exact (conj Shape Words)|exact Meta|exact Keep|auto|].
+    { eapply helper_map; [exact (conj Shape Words)|exact Meta|exact Keep|auto| |exact Handles].
       intros b obj Member At. split; [now apply Grow|now exists obj]. }
     destruct (suspended_at _ _ _ _ _ _ _ _ State) as (links & Chain & _).
     destruct (chain_bounds _ _ _ _ _ _ Chain) as (_ & _ & TLS).
@@ -122,7 +128,7 @@ Proof.
     pose proof (loaded_origin_by _ _ _ _ _ _ _ _ _ Ready Origins Last Fn Plan Y Now) as New.
     split; [exact (proj2 (switch_origin _ _ _ _ _ _ _ _ _ _ Old New Later))|].
     eapply switch_aux; [exact Old|exact New|].
-    eapply SelectAuxKeep.keep_rows; [exact Shape|exact Arrays|exact Meta|exact Keep|exact Kept|].
+    eapply SelectAuxKeep.keep_rows; [exact Shape|exact Arrays|exact Meta|exact Keep|exact Kept| |exact Handles].
     intros b obj Kept' At. split; [now apply Grow|now exists obj].
 Qed.
 
@@ -133,9 +139,9 @@ Theorem collect_map w md os rt (a : addresses rt (output_lines os)) c s l u v K 
   rc_framed rc = true -> active_frame w md os a c s l u -> retained_on w md c l u K ro arrays ->
   mapped_slots w base K (lc_mem l) u -> top v = h -> bytes v = bytes u -> mapped v = mapped u ->
   In which ["n"%string;"c"%string] -> symbol_address rt (origin_label (name_text (fn_name f)) which) = Some origin ->
-  mapped_slots w base (plain (fun b => K b /\ traced w K v origin (lc_mem l) b)) (lc_mem l) u /\
+  mapped_slots w base (scanned w K v origin (lc_mem l)) (lc_mem l) u /\
   ((forall b, lf_at (lc_frame l) <> Enter b None) -> SelectLocalState.live w md c l u ->
-    local_roots w md c l u K ro -> local_roots w md c l u (plain (fun b => K b /\ traced w K v origin (lc_mem l) b)) ro).
+    local_roots w md c l u K ro -> local_roots w md c l u (scanned w K v origin (lc_mem l)) ro).
 Proof.
   intros base h f Valid Ready Origins Back Fn Plan Ctx Framed State Heap Slots.
   exact (collect_map_by w md os rt a c c s l u v K ro arrays pl rc which origin Valid
@@ -155,7 +161,7 @@ Theorem resume_map w md os rt (a : addresses rt (output_lines os)) c s l u t K r
   (forall p o, frame_chain u h (word_at u (h+8)) p o -> stack u <= p -> listed w o (word_at u o) ->
     forall q, aux_storage u (stack base+8) p o q -> aux_apart (tls base) q -> same_word u t q) ->
   lf_fn (lc_frame next) = f -> active_frame w md os a c s next t ->
-  (forall b, K b -> K' b) -> mapped_slots w base K' (lc_mem l) t.
+  (forall b, K b -> K' b) -> (forall k i, handles K k i -> handles K' k i) -> mapped_slots w base K' (lc_mem l) t.
 Proof.
   intros base h f Valid Ready Origins Back Fn Plan Ctx Framed State Heap Slots.
   exact (resume_map_by w md os rt a c c s l u t K ro arrays pl rc next K'

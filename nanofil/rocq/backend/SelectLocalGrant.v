@@ -20,7 +20,7 @@ Lemma grant w md ge c f st locals cs b j lead trail rest m fuel u x n base :
   lookup x locals = Some None -> 0 <= n -> room (base,snd (SelectRuntime.local_space w)) m (budget ((x,n)::SelectLocalPrefix.declarations rest)) ->
   fresh m (local_req n) base /\ room (base+stride n,snd (SelectRuntime.local_space w)) (lc_mem next) (budget (SelectLocalPrefix.declarations rest)) /\
   lreachable ge lo start next /\ reached md ge c next /\ LocatedReplay.replay md ge c next /\
-  forall K ro, body_demands w md start u K ro -> body_demands w md next u (plain (fun d => K d /\ d <> new_id m base)) ro.
+  forall K ro, body_demands w md start u K ro -> body_demands w md next u (Track (fun d => K d /\ d <> new_id m base) (handles K)) ro.
 Proof.
   intros lo ins start next Program Ready Path Replay Lead Trail Pending Pos Room.
   pose proof Program as (Valid & Plain & Reads & Env).
@@ -39,7 +39,7 @@ Proof.
   intros K ro [Old _].
   destruct (SelectPollPath.follow _ _ _ _ _ _ K m ro u Valid Plain Reads Env Ready Path Before Old) as (_ & At & Roots).
   destruct (reached_ready _ _ _ _ _ Valid Plain Reads Env Ready At) as (_ & D & R).
-  refine (proj2 (SelectForwardKeep.follow_body _ _ _ _ _ _ (plain (fun d => K d /\ d <> new_id m base)) ro u Valid Plain Reads Env Ready _ After _)).
+  refine (proj2 (SelectForwardKeep.follow_body _ _ _ _ _ _ (Track (fun d => K d /\ d <> new_id m base) (handles K)) ro u Valid Plain Reads Env Ready _ After _)).
   - destruct At as (z & init & first & Neg & Initial & Prefix). exists z,init,first.
     split; [exact Neg|]. split; [exact Initial|eapply append_core; [exact Prefix|now apply rt_step]].
   - split.

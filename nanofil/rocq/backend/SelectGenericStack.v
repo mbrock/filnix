@@ -238,5 +238,5 @@ Proof.
   all: split; [exact Source|]; split; [exact Temp|]; split.
   all: try now rewrite <- Read.
   all: try now rewrite Read.
-  all: eapply SelectRetained.home_change; [exact Home|reflexivity|auto|auto|intros x _; now rewrite B,M].
+  all: eapply SelectRetained.home_change; [exact Home|reflexivity|auto|auto|auto|intros x _; now rewrite B,M].
 Qed.

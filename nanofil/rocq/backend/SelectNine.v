@@ -8,7 +8,7 @@ From Nanofil Require IRNotation.
 From Backend Require Import Asm Regs Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Flow
   Amd64Procedure Amd64File Gimso SelectRep SelectRuntime SelectFramed SelectContext SelectFramedSafety
   OpenIR SelectImport SelectMap SelectMapKeep.
-From Backend Require SelectInv SelectRetained.
+From Backend Require SelectInv SelectRetained SelectRebind.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope Z_scope.
@@ -39,7 +39,7 @@ Lemma deliver w F label xs m s :
   delivered_with F (rebind w D) target_env c (continuation F) (answer s) (Ret (WInt 9)) m.
 Proof.
   intros Stable c (Links & _ & _ & ((ls & End) & Frames) & Words) (Pc & _ & _ & Back & _ & Limit & TLS & _ & Heap & Lock & _ & _ & _ & _ & _ & _ & Args & _)
-    thread D ((_ & _ & _ & Roots & Sep & Hide & _) & _ & _ & _ & Pins).
+    thread D ((_ & _ & _ & Roots & Sep & Hide & _) & _ & _ & _ & Pins & HandlePins).
   cbn [c call_function call_arguments nine fn_params] in Args.
   inversion Args as [|p x ps ys Cast Tail]; subst. inversion Tail; subst.
   destruct x as [i| |]; try discriminate.
@@ -58,11 +58,12 @@ Proof.
     destruct (Stable s (answer s) m History eq_refl eq_refl) as [Keep Empty].
     constructor; try assumption.
     - intros x H b obj K Found. rewrite Empty in Found. discriminate.
-    - split; [intros lw b flag|intros lw n]; intros (d & r & a & _ & Found & _); rewrite Empty in Found; discriminate. }
+    - apply SelectRebind.rules_same. eapply shadow_transport; [exact Shadows| |auto|auto|reflexivity|reflexivity|reflexivity|reflexivity|auto].
+      apply Storage; [reflexivity|intros; now split]. }
   change (tls s = tls (outer F)) in TLS. split; [rewrite <- TLS; exact Lock|]. split; [exact Back|].
   split; [rewrite <- TLS; exact Limit|]. split.
   { set (h := top_link (outer F) s).
-    split; [|intros b Word id obj Eq Live At; split; [exact Live|now exists obj]].
+    split; [|split; [intros b Word id obj Eq Live At; split; [exact Live|now exists obj]|auto]].
     destruct (same_chain s (answer s) h (word_at s (h+8)) ls End
       ltac:(intros; split; [reflexivity|intros; reflexivity])) as [Next Lift].
     split; [split; [now exists ls|]|].
@@ -73,13 +74,15 @@ Proof.
       intros p o Path j J. eapply classified_more with (v:=s) (K:=kept F) (m:=m).
       + intros; now split.
       + intros b obj Keep At. split; [exact Keep|now exists obj].
+      + auto.
       + exact (Words _ _ (Lift _ _ Path) j J). }
   split; [|intros _ _ count _ Space; exact Space]. constructor.
   - intros; now split.
   - intros p cap Root. exact (SelectRetained.home_change w _ _ _ _ _ _ s (answer s) _ _ (Roots p cap Root)
-      eq_refl (fun _ H => conj H eq_refl) (fun _ _ _ _ => eq_refl) (fun _ _ => conj eq_refl eq_refl)).
+      eq_refl (fun _ H => conj H eq_refl) (fun _ _ H => H) (fun _ _ _ _ => eq_refl) (fun _ _ => conj eq_refl eq_refl)).
   - exact Sep.
   - intros; split; [reflexivity|split; [reflexivity|intros; now split]].
   - intros key Pin. exact (proj2 (proj1 (Pins key) Pin)).
   - exact Hide.
+  - intros k key Pin. exact (proj2 (proj1 (HandlePins k key) Pin)).
 Qed.

@@ -65,7 +65,8 @@ Lemma checked_until_by {OutsideStep : OpenIR.effect} {result : FileCall.exit_con
   (forall j, pc < j -> j + List.length tail < pc + List.length lines -> stop j = false) ->
   (forall why, answer = Some (RTrap why) -> stop = cut) ->
   (forall why, answer = Some (RTrap why) -> exists last, lreachable ge lo l last /\
-    lc_mem last = lc_mem l /\ lfinal ge lo last (Semantics.Trap why)) ->
+    lc_mem last = lc_mem l /\ lfinal ge lo last (Semantics.Trap why) /\
+    forall lower, guard_operand lo last lower cap) ->
   (forall j t, answer = Some ok -> placed_at (output_lines os) j tail ->
     j + List.length tail = pc + List.length lines -> bytes t = bytes u -> mapped t = mapped u ->
     get_reg S64 RAX t = addr -> get_reg S64 RCX t = lw ->
@@ -92,7 +93,9 @@ Proof.
   pose proof (lower_stays a mode rc (Tmp p) "rcx"%string) as Local. rewrite Line in Local. specialize (Local _ (or_introl eq_refl) mid).
   rewrite Line in More,Len. cbn [app List.length] in More,Len.
   destruct (Amd64LoopAttempt.placed_tail _ _ _ _ More) as [At Placed].
-  eapply routed_line; [exact At|exact Local|exact Allow|]. intro h. rewrite Step. exists l. split; [exact Start|].
+  destruct (guard_site ge lo first l w md c u K ro arrays addr cap n r al Start H Fail)
+    as (site & Path & Mem & Heap & Operand & Success & Final).
+  eapply routed_line; [exact At|exact Local|exact Allow|]. intro h. rewrite Step. exists site. split; [exact Path|].
   rewrite PrefixOpen by lia. rewrite BytesMid,BP in Step |- *.
   set (v := set_reg S64 RCX lw mid).
   assert (Setup : reaches mode c pc u -> reaches mode c (S (pc + List.length (address_lines rc p delta))) v).
@@ -100,11 +103,12 @@ Proof.
   assert (A : get_reg S64 RAX v = addr) by (unfold v; now rewrite get_set_reg_other by discriminate).
   assert (B : get_reg S64 RCX v = lw) by (unfold v; rewrite get_set_reg_same by easy; apply wrap_small,read_at_range).
   destruct (Amd64NativeReuseSetup.placed_split _ _ _ _ Placed) as [Guard Payload].
-  rewrite <- B in Root,Link. unfold answer in Pass,Fail,Normal. rewrite <- A in Pass,Fail,Normal,Evidence.
-  refine (guard_segment_by a c lo l mode ge stop rep w md u K ro arrays v cap (rc_cx rc) side n r al _
-    H BytesMid MapMid Root Link N Evidence Guard _ _ _).
+  rewrite <- B in Root,Link. unfold answer in Pass,Normal. rewrite <- A in Pass,Success,Final,Normal,Evidence.
+  rewrite <- Mem in Root,Evidence,Final,Normal.
+  refine (guard_segment_by a c lo site mode ge stop rep w md u K ro arrays v cap (rc_cx rc) side n r al _
+    Heap BytesMid MapMid Root Link (Operand _) N Evidence Guard _ _ _).
   - intros j Bounds. fold guard in Bounds. apply PrefixOpen; lia.
-  - intros t Keep Ok Checked. fold guard.
+  - intros t Keep Ok Checked. rewrite Mem in Ok. rewrite (Success Ok). fold guard.
     pose proof Keep as (Bytes & Map & Regs).
     apply Pass; [exact Ok|exact Payload|lia|exact (eq_trans Bytes BytesMid)|exact (eq_trans Map MapMid)| | | | |].
     + unfold get_reg in *. now rewrite Regs by discriminate.
@@ -113,7 +117,7 @@ Proof.
       apply scratch_body; [eapply preserve_body; eassumption|auto].
     + intro Reach. exact (Checked (Setup Reach)).
     + intro Nonempty. apply Inside. assert (0 < List.length tail) by (destruct tail; [contradiction|cbn; lia]). lia.
-  - intros t why Keep Bad. destruct (Fail why Bad) as (last & Path & Mem & Final).
+  - intros t why Keep Bad. specialize (Final why Bad).
     rewrite (Normal why Bad).
     destruct Report as (Ready & TLS & Area & (pm & st & Body) & Home).
     assert (State : body pm rc entry st t).
@@ -121,12 +125,12 @@ Proof.
     destruct Keep as (Bytes & Map & Regs).
     assert (Same : forall r, r <> RDX -> get_reg S64 r t = get_reg S64 r v).
     { intros z Ne. unfold get_reg. now rewrite Regs. }
-    refine (failure_segment_by Failure os md x a mode ge lo rep w c l last u t K ro arrays cap n r al why entry
-      Built Unique X Frame Kind Ready (proj1 (proj1 Access)) TLS (body_frame _ _ _ _ _ State) _ H
-      (eq_trans Map MapMid) (eq_trans Bytes BytesMid) _ N _ Path Mem Final).
+    refine (failure_segment_by Failure os md x a mode ge lo rep w c site site u t K ro arrays cap n r al why entry
+      Built Unique X Frame Kind Ready (proj1 (proj1 Access)) TLS (body_frame _ _ _ _ _ State) _ Heap
+      (eq_trans Map MapMid) (eq_trans Bytes BytesMid) _ N _ (rt_refl _ _ _) eq_refl Final).
     + destruct Area as [? ? ? ? ? ? Mapped ? ?]. constructor; try assumption.
       intros y Y. unfold accessible. rewrite (eq_trans Map MapMid). now apply Mapped.
-    + rewrite Same by discriminate. rewrite B. exact Home.
+    + rewrite Same by discriminate. rewrite B,Mem. exact Home.
     + rewrite Same by discriminate. exact Bad.
 Qed.
 
@@ -150,7 +154,8 @@ Theorem checked_segment_by {OutsideStep : OpenIR.effect} {result : FileCall.exit
   supported_check n al -> placed_at (output_lines os) pc lines ->
   (forall j, pc < j < pc + List.length lines -> cut j = false) ->
   (forall why, answer = Some (RTrap why) -> exists last, lreachable ge lo l last /\
-    lc_mem last = lc_mem l /\ lfinal ge lo last (Semantics.Trap why)) ->
+    lc_mem last = lc_mem l /\ lfinal ge lo last (Semantics.Trap why) /\
+    forall lower, guard_operand lo last lower cap) ->
   (forall j t, answer = Some ok -> placed_at (output_lines os) j tail ->
     j + List.length tail = pc + List.length lines -> bytes t = bytes u -> mapped t = mapped u ->
     get_reg S64 RAX t = addr -> get_reg S64 RCX t = lw ->
@@ -190,7 +195,8 @@ Theorem checked_prefix_by {OutsideStep : OpenIR.effect} {result : FileCall.exit_
   supported_check n al -> placed_at (output_lines os) pc lines ->
   (forall j, pc < j < pc + List.length lines -> cut j = false) ->
   (forall why, answer = Some (RTrap why) -> exists last, lreachable ge lo l last /\
-    lc_mem last = lc_mem l /\ lfinal ge lo last (Semantics.Trap why)) ->
+    lc_mem last = lc_mem l /\ lfinal ge lo last (Semantics.Trap why) /\
+    forall lower, guard_operand lo last lower cap) ->
   (forall j t, answer = Some ok -> placed_at (output_lines os) j tail ->
     j + List.length tail = pc + List.length lines -> bytes t = bytes u -> mapped t = mapped u ->
     get_reg S64 RAX t = addr -> get_reg S64 RCX t = lw ->

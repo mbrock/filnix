@@ -122,10 +122,11 @@ Proof.
   all: try (destruct (Z_lt_dec 0 n); [specialize (Slots _ (last_slot _ _ _ _ _ _ _ R l))|]; lia).
 Qed.
 Lemma inherit_space w t F c o : entered F w c -> outer F = call_machine o -> stack (call_machine c) < stack (call_machine o) ->
-  represents_memory t = represents_memory w -> PacketRoot.stack_space w o -> PacketRoot.stack_space t c.
+  represents_memory t = represents_memory w -> issued t = issued w -> PacketRoot.stack_space w o -> PacketRoot.stack_space t c.
 Proof.
-  intros Enter Base Less Same Space v m Mem K ro arr Heap x X. rewrite Same in Mem.
-  apply (Space _ _ Mem _ _ _ Heap x). pose proof (nested _ _ _ _ Enter Base Less) as End.
+  intros Enter Base Less Same Issued Space v m Mem K ro arr Heap Auth x X. rewrite Same in Mem.
+  unfold authorized in Auth. rewrite Issued in Auth.
+  apply (Space _ _ Mem _ _ _ Heap Auth x). pose proof (nested _ _ _ _ Enter Base Less) as End.
   destruct Enter as (_ & _ & _ & _ & _ & Lim & _). rewrite Base in Lim.
   assert (Bound : stack (call_machine o)+8 <= PacketRoot.stack_end o).
   { unfold PacketRoot.stack_end. destruct (PacketRoot.adapter o); lia. } lia.

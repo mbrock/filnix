@@ -68,7 +68,7 @@ Proof.
     + destruct P as [[_ [M N]]|[Bad _]]; [now apply lock_return|discriminate].
     + split.
       * intros _. rewrite (proj1 (word _ _ (starts v) (top v+8) ltac:(lia))). destruct (reg64_at v RSI =? 0); auto.
-      * intros K m ro arr Hist _ Heap. exact (unchanged_heap D v _ begin_name DH (or_introl eq_refl) K m ro arr Hist Heap).
+      * intros K m ro arr Hist [Auth _] Heap. exact (unchanged_heap D v _ begin_name DH (or_introl eq_refl) K m ro arr Hist Auth Heap).
   - intros v t [Valid|Bad] C; [|discriminate]. destruct (agree available i _ _ _ Valid C) as [P Call]. destruct (helper _ _ _ _ P Call) as [[Bad _]|[_ ->]]; [discriminate|].
     pose proof P as OK. destruct OK as [[Bad _]|(_ & R & S & L & Pair)]; [discriminate|].
     split; [exact (convention_ok _ _ _ _ _ P Call R)|]. split; [now apply unlock_return|apply unchanged_heap; [exact DH|now right]].

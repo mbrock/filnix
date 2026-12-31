@@ -26,7 +26,7 @@ Theorem invoke_by {OutsideStep : OpenIR.effect} {result : FileCall.exit_contract
   reaches mode c pc v -> nth_error code pc = Some (ins0 "call" [plt atomic_name]) ->
   (forall t (more : tracked) arr, kept_regs v t caller_saved -> mapped t = mapped v ->
     (forall y, ~ (limit outer - stack_slack <= y < stack v) -> bytes t y = bytes v y) ->
-    reg64_at t RAX = atomic_addr m x -> (forall h, K h -> more h) ->
+    reg64_at t RAX = atomic_addr m x -> (forall h, K h -> more h) -> (forall k i, SelectFootprint.handles K k i -> SelectFootprint.handles more k i) ->
     (forall h r, object_region h (m_regions m) = Some r -> r_life r = Live -> more h -> K h) ->
     retained_on w md c l t more ro arr -> home_lower w more m ro t (reg64_at t RDX) (aux_at m x) ->
     run (cut (S pc)) l (S pc) t) -> run false l pc v.
@@ -40,7 +40,7 @@ Proof.
     ltac:(discriminate) ltac:(unfold reporter;simpl;intuition discriminate) Site
     (history_at _ _ _ _ _ _ _ _ State) (locks_at _ _ _ _ _ _ _ _ State) ltac:(intros Bad; discriminate)) as [Valid Loan].
   destruct (RootAtomicRead.read_pair _ _ _ _ _ _ _ _ _ _ _ _ _ H Pres Heap Root Pass Map Change (proj2 Range) Addr Base (checked_valid _ _ _ Valid) Loan)
-    as (t & more & arr & Call & Keep & Mapped & Bytes & AX & Grow & Old & Next & New).
+    as (t & more & arr & Call & Keep & Mapped & Bytes & AX & Grow & Handles & Old & Next & New).
   pose proof (SelectExternal.compiled_external md code atomic_name Comp eq_refl) as External.
   eapply routed_line; [exact Here|eapply runtime_here; [exact Here|exact External|reflexivity]| |].
   - exists (Basic (Invoke atomic_name)). split.
@@ -53,5 +53,5 @@ Proof.
   - intro h. pose proof (external_plt a h pc atomic_name v External ltac:(discriminate) ltac:(discriminate)) as Step.
     change (reporter_reason atomic_name) with (@None Semantics.outcome) in Step.
     unfold helper_result,ins0 in Step. rewrite Call in Step. rewrite Step.
-    exists l. split; [apply rt_refl|exact (Done t more arr Keep Mapped Bytes AX Grow Old Next New)].
+    exists l. split; [apply rt_refl|exact (Done t more arr Keep Mapped Bytes AX Grow Handles Old Next New)].
 Qed.

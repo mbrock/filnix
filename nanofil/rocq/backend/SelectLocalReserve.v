@@ -27,8 +27,9 @@ Proof.
   assert (Effect : allocation_effect w (SelectFootprint.plain (fun _ => False)) (represents_memory w) (loans w name v) aligned v t).
   { destruct aligned; [exact (aligned_ok _ _ H _ v t Valid Call)|exact (allocate_ok _ _ H _ v t Valid Call)]. }
   destruct Effect as [_ Reserve].
-  destruct (Reserve _ (fun _ => false) (fun _ => 0) Alt ltac:(intros b obj Bad; contradiction)
-    ltac:(constructor; intros; contradiction)) as (_ & (_ & _ & _ & Apart) & _).
+  destruct (Reserve _ (fun _ => false) (fun _ => 0) Alt
+    ltac:(split; [intros k i Bad|split; [intros k i Bad|intros b obj Bad]]; destruct Bad)
+    ltac:(constructor; intros; cbn in *; contradiction)) as (_ & (_ & _ & _ & Apart) & _).
   specialize (Apart (new_id m lo) (mkRegion (new_id m lo) (lo+n) Stack Live)
     ltac:(cbn [allocated m_regions object_region r_id]; now rewrite oid_eqb_refl) eq_refl).
   fold base q in Apart.

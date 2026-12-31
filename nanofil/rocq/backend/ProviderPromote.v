@@ -74,7 +74,8 @@ Proof.
     assert (At : reaches mode c (S pc) t) by (eapply reach_step; [exact Reach|exact Here|exact Local|exact Step]).
     pose proof (borrowed_ok _ _ H physical helper v t Input Loan Call) as Storage.
     destruct (packet_words _ _ _ _ _ _ _ _ Thread Count Packet) as (Len & Words & Cells).
-    destruct (packet_cut w _ _ _ _ _ Cells) as [Roots Narrow]. rewrite <- Len in Size.
+    destruct (shadows_at _ _ _ _ _ _ _ _ State) as (_ & _ & Auth & _).
+    destruct (packet_cut w _ _ _ _ _ Auth Cells) as [Roots Narrow]. rewrite <- Len in Size.
     destruct (promote_packet w J m ro arrays v t xs Size Words Narrow Roots (history_at _ _ _ _ _ _ _ _ State)
       (retained_heap _ _ _ _ _ _ _ _ State) (promote_ok _ _ H _ _ Valid Call))
       as (ThreadCall & Pair & W & Fresh & End & Safe & Hist & array & Kept).
@@ -92,11 +93,11 @@ Proof.
     + destruct Kept as [Zero Same]. assert (Ext : extends J m ro J m ro) by (split; auto).
       exact (Next t J ro arrays Storage ThreadCall Pair W Fresh End (fun _ => Zero) ltac:(contradiction) Ext
         (Keep _ _ _ _ Source H State (proj2 Range) Head Valid Loan Call Storage Hist Ext (fun _ _ F => conj F (fun X => X)) Same) Paid At).
-    + set (b := reg64_at t RAX) in *. set (more := plain (fun d => J d \/ d = new_id m b)).
+    + set (b := reg64_at t RAX) in *. set (more := grow J (new_id m b)).
       set (flags := fun d => if oid_eqb d (new_id m b) then true else ro d).
       set (arr := fun d => if oid_eqb d (new_id m b) then array else arrays d).
       assert (Ext : extends J m ro more (promoted m (x::xs) b) flags).
-      { split; [intros; now left|]. intros d obj Found Protected.
+      { split; [intros; now left|]. split; [intros; assumption|]. intros d obj Found Protected.
         destruct (spared_region _ _ _ _ _ _ (Safe ltac:(discriminate)) Found Protected) as [At' Diff].
         unfold promoted,flags. rewrite snapshot_values_regions, Diff. auto. }
       refine (Next t more flags arr Storage ThreadCall Pair W Fresh End ltac:(discriminate) _ Ext

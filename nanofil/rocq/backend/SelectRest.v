@@ -17,7 +17,7 @@ Proof.
   intros Same Meta. revert ls. induction cs as [|[lf pd] cs IH]; intros [|link ls] All; try contradiction; [exact I|].
   destruct All as [[Temps [Done Cases]] More]. split; [|now apply IH]. split.
   - intros pl rc Plan Ctx n p Class Need Skip Read d Slot. unfold word_at. rewrite Same.
-    eapply home_change; [exact (Temps pl rc Plan Ctx n p Class Need Skip Read d Slot)|reflexivity|auto|auto|exact Meta].
+    eapply home_change; [exact (Temps pl rc Plan Ctx n p Class Need Skip Read d Slot)|reflexivity|auto|auto|auto|exact Meta].
   - split; [exact Done|]. intro Nonempty.
     destruct (Cases Nonempty) as (Once & Unique & Out & Lo & Hi & Layout).
     split; [exact Once|]. split; [exact Unique|]. split; [exact Out|]. split; [exact Lo|]. split; [exact Hi|].
@@ -26,7 +26,7 @@ Proof.
     split; [exact Test|]. exists b,obj,root. split; [exact At|]. split.
     + unfold installed_at. now rewrite Same.
     + split; [exact S|]. intros i I. unfold word_at. rewrite Same.
-      eapply home_change; [exact (Homes i I)|reflexivity|auto|auto|exact Meta].
+      eapply home_change; [exact (Homes i I)|reflexivity|auto|auto|auto|exact Meta].
 Qed.
 
 Lemma full_cursor w l label ins j : lf_at (lc_frame l) = Exec label ins j ->

@@ -7,7 +7,7 @@ From Nanofil Require Import Term Syntax Values Memory Semantics ExternalMachine.
 From Backend Require Import Asm Plan Abi Layout Regs Amd64Word Amd64Machine Amd64Memory Amd64Step
   Amd64Flow Amd64File Amd64Procedure Amd64ProcedureLoop Amd64Compiled Amd64Checks Gimso SelectTerms SelectRuntime SelectRep
   SelectFootprint SelectCall SelectGetterExample SelectImportedExample ViewFiles ViewHonest ViewReady LockHeap LockPublish LockReady AdapterFiles.
-From Backend Require PacketFirst PacketRoot PacketFacts ImageOrigin.
+From Backend Require PacketFirst PacketRoot PacketFacts ImageOrigin PlainHandles.
 Import ListNotations PublishedData.
 Local Open Scope string_scope.
 Local Open Scope Z_scope.
@@ -54,7 +54,7 @@ Proof.
     split; [vm_compute; easy|]. split; [vm_compute; easy|].
     split; [split; [vm_compute; easy|split; [left; vm_compute; easy|intros; reflexivity]]|].
     split; [intros t _ _; constructor; intros; contradiction|]. split; [intros; contradiction|].
-    split; [apply no_frames; [reflexivity|intros b r Bad; contradiction]|]. split.
+    split; [apply PlainHandles.empty_callers; reflexivity|]. split.
     + apply PacketFacts.cells_from_packet.
       * split; [vm_compute; lia|]. split; [reflexivity|]. do 4 (constructor; [right; right; now left|]). constructor.
       * reflexivity.
@@ -67,13 +67,14 @@ Proof.
         -- split; [intros o info (k & E); destruct E as [E|[E|[E|[E|[]]]]]; injection E as A B C; subst; vm_compute; easy|].
            intros x Meta. split; [reflexivity|]. pose proof (metadata_high true src D x Meta).
            change (~ (98304 <= x < 131408 \/ 128 <= x < 152 \/ 256 <= x < 768)). lia.
-      * split; [split; [intros lw b flag|intros lw n]; intros (d & r & a & Bad & _); contradiction|].
+      * split; [apply PlainHandles.empty_shadows|].
         split; [intros x Meta b r Bad; contradiction|]. split.
         { intros x X. change (x = 131408) in X. subst x. split; [apply outside; lia|].
           intros n g flag E. change (data_cache (w src) n = Some (g,flag)) in E.
           destruct (keys _ _ _ E) as [->|[->|[->| ->]]]; vm_compute in E; injection E as <- <-; right; vm_compute; easy. }
-        split; [intros p cap Bad; contradiction|]. split; [intros x X b obj Bad; contradiction|].
-        split; [intros p cap Bad; contradiction|]. split; [intros i Bad; contradiction|split; intros b Bad; contradiction].
+        split; [intros p cap Bad; contradiction|]. split; [apply PlainHandles.plain_separated; intros x X b obj Bad; contradiction|].
+        split; [intros p cap Bad; contradiction|]. split; [intros i Bad; contradiction|].
+        split; [intros k i Bad; contradiction|split; intros b Bad; contradiction].
   - exact initial_input.
   - intros n b x Row [Range|[[entry Bad] _]]; [|discriminate].
     destruct (pin true n b Row) as [_ [_ ->]]. apply outside. lia.
@@ -96,7 +97,7 @@ Proof.
     destruct (only_object _ _ Found) as [-> ->]. change (a + Z.of_nat (size_bytes z) <= 80) in Hi.
     apply (fixed_header v t Header). intros p P. split; [|unfold accessible; now rewrite Map].
     apply read_at_agree. intros i I. rewrite Write. unfold write_at. rewrite write_bytes_outside by lia. reflexivity.
-  - intros v t m K ro arr b r a p lw [H _] Heap Keep Found _ _ NZ.
+  - intros v t m K ro arr b r a p lw [H _] Heap Auth Keep Found _ _ NZ.
     pose proof (shape _ _ _ _ _ H Heap) as S. destruct H as (_ & _ & R & _).
     rewrite R in Found. destruct (only_object _ _ Found) as [-> _]. exact (False_rect _ (NZ (proj2 (S Keep)))).
   - apply flat_locals; [reflexivity|intros g [E|[]]; injection E as <-; reflexivity].

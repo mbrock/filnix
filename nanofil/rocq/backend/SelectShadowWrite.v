@@ -143,5 +143,16 @@ Proof.
   - exact (ends_aligned _ _ _ _ _ Heap).
   - intros b p q B Box. destruct (boxes_on _ _ _ _ _ Heap b p q B (box_before cap Wrap Even _ _ _ B Box)) as [Space Unique].
     split; [exact Space|]. intros d y n D Q. exact (Unique d y n D (box_before cap Wrap Even _ _ _ D Q)).
+  - intros k i Held. pose proof (special_headers _ _ _ _ _ Heap _ _ Held) as Head.
+    assert (Same : forall d, d = 8 \/ d = 16 ->
+      read_at S64 (bytes t) (Values.addr i-d) = read_at S64 (bytes v) (Values.addr i-d)).
+    { intros d D. apply read_at_agree. intros j J. cbn in J.
+      assert (Word : handle_word K (Values.addr i-d+j)) by (exists k,i; split; [exact Held|lia]).
+      destruct (special_space _ _ _ _ _ Heap _ Word base obj Keep Found) as (Out & Array & _).
+      apply outside_pair; [unfold pointer_position in Pos; lia|exact Array]. }
+    unfold handle_header,header_target,accessible. rewrite Map,!Same by auto. exact Head.
+  - exact (special_unique _ _ _ _ _ Heap).
+  - intros x Word b r B R. destruct (special_space _ _ _ _ _ Heap x Word b r B R) as (Out & Array & Boxes).
+    split; [exact Out|]. split; [exact Array|]. intros p q Box. exact (Boxes p q (box_before cap Wrap Even _ _ _ B Box)).
 Qed.
 End Write.

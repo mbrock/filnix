@@ -60,13 +60,21 @@ Proof.
   - split.
     + do 8 (split; [assumption|]). split.
       * constructor; [exact Other|exact Locks|exact Caches| | | | |exact Meta].
-        -- intros t _ _. constructor; intros; exfalso; eapply No; eassumption.
+        -- intros t Map' Change. specialize (Storage t Map' Change).
+           constructor; [ | | | | | | | | |exact (special_headers _ _ _ _ _ Storage)
+             |exact (special_unique _ _ _ _ _ Storage)|]; intros; exfalso; eapply No; eassumption.
         -- intros k g flag Row. destruct (Published k g flag Row) as (Read & Next & Live).
            split; [exact Read|]. split; [exact Next|]. intros NZ NZ'. destruct (Live NZ NZ') as (_ & _ & K & _). contradiction (No _ K).
         -- intros x _ i r K. contradiction (No _ K).
-        -- split; [intros lw k flag|intros lw k]; intros (d & r & a & K & _); contradiction (No _ K).
+        -- destruct Shadows as (_ & _ & Issued & Away).
+           split; [|split; [|split; [exact Issued|]]].
+           ++ intros lw k flag (d & r & a & K & _). contradiction (No _ K).
+           ++ intros lw k (d & r & a & K & _). contradiction (No _ K).
+           ++ intros x Handle Protected. apply (Away x Handle).
+              destruct Protected; try contradiction; econstructor; eassumption.
       * split; [exact Lock|]. split; [exact Link|]. split; [intros a k K; contradiction (Saved _ _ K)|].
-        split; [intros x _ i r K; contradiction (No _ K)|]. split; [now apply LocatedMemory.allocated_memory|].
+        split; [intros x X; split; [exact (proj1 (Sep x X))|intros i r K; contradiction (No _ K)]|].
+        split; [now apply LocatedMemory.allocated_memory|].
         assert (Shape : m_regions (occupied w m) = [mkRegion (new_id m (fst (local_space w))) (fst (local_space w)+0) Stack Live]).
         { unfold occupied. cbn [allocated m_regions]. rewrite Nil. reflexivity. }
         cbn [invoke call_memory]. rewrite Shape. split.
@@ -78,13 +86,15 @@ Proof.
            ++ unfold packet_at. cbn [invoke call_function call_arguments]. rewrite Wire. unfold args_of,bindings. rewrite Params. intros x. reflexivity.
     + split.
       * destruct Src as (V & Ready & Outer & Loan & Less & Surv & Rows & Mapped & _).
-        do 8 (split; [assumption|]). intros x pointer k X a low L I C K. contradiction (No _ K).
-      * destruct Reg as [(Con & Num & Clear & Typed & Separate & Hide & H) [P [R [B Pins]]]].
+        do 8 (split; [assumption|]). unfold argument_sources. cbn [invoke call_function call_arguments].
+        unfold bindings. rewrite Params. split; intros; discriminate.
+      * destruct Reg as [(Con & Num & Clear & Typed & Separate & Hide & H) [P [R [B [Pins Handles]]]]].
         split.
         -- split; [exact Con|]. split; [exact Num|]. split; [exact Clear|]. split; [intros a k K; contradiction (Root _ _ K)|].
-           split; [intros x _ i r K; contradiction (No _ K)|]. split; [exact Hide|].
+           split; [intros x X; split; [exact (proj1 (Separate x X))|intros i r K; contradiction (No _ K)]|].
+           split; [exact Hide|].
            intros k Hidden. destruct (H _ Hidden) as [e At]. cbn [invoke call_memory] in At. rewrite Nil in At. discriminate.
-        -- split; [exact P|]. split; [exact R|]. split; [exact B|]. intros k. rewrite Pins.
+        -- split; [exact P|]. split; [exact R|]. split; [exact B|]. split; [|exact Handles]. intros k. rewrite Pins.
            split; intros [_ [K _]]; contradiction (No _ K).
 Qed.
 

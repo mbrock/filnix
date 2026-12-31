@@ -14,10 +14,12 @@ Definition clear s := 128 + stack_slack <= limit s /\ 128 <= tls s /\ 128 <= sta
 Lemma clear_frame u : DirectGrants.frame first u -> clear u.
 Proof. intros [->|(L & T & S & _)]; [vm_compute;easy|]. unfold clear. rewrite L,T. change (98312 <= stack u < 131400) in S. split; [vm_compute;easy|split; [vm_compute;easy|lia]]. Qed.
 Lemma keep v t m u K ro arr J flag aux (loan:function_call -> Prop) :
- (forall c, loan c -> clear (call_machine c)) -> history t u -> heap_on J u flag aux t ->
+ (forall c, loan c -> clear (call_machine c)) -> history t u -> authorized w K -> authorized w J -> heap_on J u flag aux t ->
  keeps_heap w K loan v t m ro arr J u flag aux.
 Proof.
- intros High H Heap. split; [exact Heap|]. split; [intros; eapply no_shadow; eassumption|].
+ intros High H Old Auth Heap. split; [exact Heap|]. split; [exact Auth|].
+ split; [intros k i Held; contradiction (Old k i Held)|].
+ split; [intros; eapply no_shadow; [exact H|exact Heap|exact Auth]|].
  split; [|split; [intros c _ _ x Bad; contradiction|]].
  - intros c L _ x X b r B R. destruct (High c L) as (Low & Thread & Stack).
    pose proof (plain _ _ _ _ _ H Heap) as Zero. pose proof (LitLinks.range _ _ _ _ H R).
@@ -31,5 +33,5 @@ Proof.
    + contradiction.
    + contradiction (NZ (Zero d o D F)).
  - intros c L _ y M C. destruct (High c L) as (Low & Thread & Stack).
-   eapply LitLinks.move; [exact H|exact Heap|exact M|]. intros x X. apply C. unfold cc,cc_at; lia.
+   eapply LitLinks.move; [exact H|exact Heap|exact Auth|exact M|]. intros x X. apply C. unfold cc,cc_at; lia.
 Qed.

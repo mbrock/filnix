@@ -20,7 +20,7 @@ Lemma initial w md c b K ro l how : let s := call_machine c in let u := call_mac
   retained_on w md c l u K ro (arrays_of s) /\ mapped_slots w s K m u /\ lock_state w (bytes u) (tls s) = released.
 Proof.
   intros s u m Ready Setup (Map & Change & _ & Heap & Roots & Cache & Shadows & Apart &
-    _ & _ & Space & Slots & Pins & Rows & Live) Mem.
+    _ & _ & Space & Slots & Pins & Handles & Rows & Live) Mem.
   destruct Ready as (_ & site & xs & (_ & _ & _ & Body & Preserve & _) & _).
   pose proof (BufferBody.lock _ _ _ Body) as Free. fold s in Free.
   pose proof (BufferBody.memory_at_entry _ _ _ Body) as Start. fold s m in Start.
@@ -29,7 +29,8 @@ Proof.
     - rewrite Free. split; [constructor|]. split; [intros x Bad; contradiction|]. split; [auto|constructor].
     - rewrite Free. intros g Bad. contradiction.
     - intros x M. split; reflexivity.
-    - constructor; [intros x X|exact Slots|exact Space|intros p o Link|intros i P; exact (proj2 (Pins _ P))|exact Rows]; repeat split; reflexivity. }
+    - constructor; [intros x X|exact Slots|exact Space|intros p o Link|intros i P; exact (proj2 (Pins _ P))|exact Rows|
+        intros k i P; exact (proj2 (Handles _ _ P))]; repeat split; reflexivity. }
   split; [exact (retained_change_by _ _ _ _ _ _ _ _ _ Preserve Held Map Change)|].
   split; [|exact (eq_trans (proj2 (entry_stable _ _ _ Preserve _ _ _ Start Change)) Free)].
   pose proof (BufferedBase.tables _ _ _ _ Setup) as Meta.

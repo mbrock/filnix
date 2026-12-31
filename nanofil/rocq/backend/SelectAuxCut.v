@@ -10,14 +10,15 @@ Local Open Scope Z_scope.
 
 Lemma grow w base u K m (K' : tracked) m' : mapped_slots w base K m u ->
   (forall x obj, K x -> object_region x (m_regions m) = Some obj ->
-    K' x /\ exists next, object_region x (m_regions m') = Some next) -> mapped_slots w base K' m' u.
+    K' x /\ exists next, object_region x (m_regions m') = Some next) ->
+  (forall k i, handles K k i -> handles K' k i) -> mapped_slots w base K' m' u.
 Proof.
-  intros (Outer & Words & Rows & Cover) More. split; [exact Outer|]. split.
-  - intros p o Path i I. eapply classified_more; [intros; now split|exact More|exact (Words _ _ Path i I)].
+  intros (Outer & Words & Rows & Cover) More Handles. split; [exact Outer|]. split.
+  - intros p o Path i I. eapply classified_more; [intros; now split|exact More|exact Handles|exact (Words _ _ Path i I)].
   - split; [|exact Cover]. intros p o Path. destruct (Rows _ _ Path) as [Count Cells].
     split; [exact Count|]. intros i I. destruct (Cells i I) as (Good & Away & Items).
     split; [exact Good|]. split; [exact Away|]. cbn zeta. intros NZ j J.
-    eapply classified_more; [intros; now split|exact More|exact (Items NZ j J)].
+    eapply classified_more; [intros; now split|exact More|exact Handles|exact (Items NZ j J)].
 Qed.
 
 Lemma prior_headers w md os rt (a : Amd64File.addresses rt (output_lines os)) c l s u v pl rc :
@@ -64,6 +65,6 @@ Lemma registers w md c l u v K ro : bytes v = bytes u -> mapped v = mapped u ->
 Proof.
   intros B M BP Homes.
   intros pl rc P C F y k d o e Y E T X i I. rewrite B,BP.
-  eapply home_change; [exact (Homes pl rc P C F y k d o e Y E T X i I)|reflexivity|auto|auto|].
+  eapply home_change; [exact (Homes pl rc P C F y k d o e Y E T X i I)|reflexivity|auto|auto|auto|].
   intros q Q. now rewrite B,M.
 Qed.

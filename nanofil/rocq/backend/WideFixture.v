@@ -49,7 +49,7 @@ Definition s := set_reg S64 RSI 15120 (set_bytes image initial).
 Definition origins := [(Some ("take","c"),16704,16000);(Some ("take","n"),17664,16960)].
 Definition Wd := World (fun _ _ => True) (fun _ _ _ => True) (fun _ _ => True)
   (fun _ _ => released) (fun _ => (0,0)) (fun _ => None) origins 2064 (fun _ => Some 15120)
-  (fun _ => None) (fun _ => false) [] empty_frame (16,32).
+  (fun _ _ => False) (fun _ => None) (fun _ => false) [] empty_frame (16,32).
 Definition xs := [WInt 4294967303;WInt 8589934631].
 Definition c := mkFunctionCall entry_name take xs ArenaEntry.m s.
 Fixpoint replay_to (fuel:nat) pc v := match fuel with

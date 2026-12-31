@@ -48,6 +48,43 @@ Definition grants m p c n need :=
   (0 < n)%Z /\ access_res m p c n need 1 = Some ok /\ exists b obj,
     (c = Obj b \/ c = Ro b) /\ object_region b (m_regions m) = Some obj /\ r_life obj = Live.
 
+(** A check inspects one pointer. Earlier proofs and other arguments
+    of a call give it no authority to inspect their headers. A folded
+    flight must reach the check before the guard reads the header.
+    Selection refuses functions that use setjmp, so this rule does
+    not cover the check on a jump buffer. The rule identifies the
+    operands of [CheckAhead], [RenewIf] and [CheckLimit] even though
+    [source_check] currently refuses those three operations. *)
+Definition checked_operand (f : func) (pt : point) : option name :=
+  match pt with
+  | Exec _ (Let _ A (Check _ _ _ _ | CheckAhead _ _ _ _ _) [Tmp q] :: _) _
+  | Exec _ (Let _ A (Renew _ _ _ _ | HalfCheck _ _ _ _ _) [Tmp _; Tmp q] :: _) _
+  | Exec _ (Let _ A (RenewHull _ _ _ _) [Tmp _; Tmp _; Tmp q] :: _) _
+  | Exec _ (Let _ A (RenewIf _ _ _ _ | CheckLimit _ _ _ _) [Tmp q; Tmp _] :: _) _
+  | Exec _ (Let _ W (SpanTest _ _) [Tmp q] :: _) _
+  | Exec _ (Let _ F CheckFunction [Tmp q] :: _) _ => Some q
+  | Exec _ [] (JRet (Tmp q)) => match fn_ret f with RData => Some q | _ => None end
+  | _ => None
+  end.
+
+Lemma checked_use f pt q : checked_operand f pt = Some q -> In q (next_uses pt).
+Proof.
+  unfold checked_operand.
+  repeat match goal with
+  | |- None = Some _ -> _ => discriminate
+  | |- Some _ = Some _ -> _ => intro E; injection E as <-; simpl; auto
+  | |- context [match ?x with _ => _ end] => destruct x
+  end.
+Qed.
+
+(** A check may read the bound, tag word or flag bytes of the handle
+    it inspects. It may neither write there nor read the object body. *)
+Definition operand_header f pt (e : env) (p n : Z) need :=
+  need = Read /\ exists q a cap b,
+    checked_operand f pt = Some q /\ lookup q e = Some (WPtr (mkPtr a cap)) /\
+    (exists k i, cap = Special k i /\ b = addr i) /\
+    ((n = 8 /\ (p = b-16 \/ p = b-8)) \/ (n = 1 /\ (p = b-2 \/ p = b-1)))%Z.
+
 Definition access_through (e : env) (m : mem) (uses : list name)
     (p n : Z) (need : rights) : Prop :=
   exists q a c, In q uses /\ lookup q e = Some (WPtr (mkPtr a c)) /\
@@ -142,6 +179,34 @@ Definition function_object_read (rt : Amd64Flow.linkage) (access : memory_access
     Amd64Flow.symbol_address rt (function_object_symbol (name_text n)) = Some h /\
     (access_address access = h \/ access_address access = (h+8)%Z \/
      access_address access = (h+16)%Z \/ access_address access = (h+32)%Z \/ access_address access = (h+24)%Z).
+
+(** Only a handle needs an operand witness.
+    A named function still uses the linker's symbol. *)
+Definition guard_operand lo l b cap := let lf := lc_frame l in
+  (exists k i, cap = Special k i /\ b = addr i) ->
+  exists q a, checked_operand (lf_fn lf) (lf_at lf) = Some q /\
+    lookup q (view (lo_place lo (lf_fn lf)) (lf_store lf)) = Some (WPtr (mkPtr a cap)).
+
+Definition guard_read rt lo l p n := let lf := lc_frame l in
+  function_object_read rt (mkMemoryAccess p n Read) \/
+  operand_header (lf_fn lf) (lf_at lf) (view (lo_place lo (lf_fn lf)) (lf_store lf)) p n Read.
+
+Lemma checked_read rt lo l b cap p n : guard_operand lo l b cap ->
+  (exists k i, cap = Special k i /\ b = addr i) ->
+  ((n = 8 /\ (p = b-16 \/ p = b-8)) \/ (n = 1 /\ (p = b-2 \/ p = b-1)))%Z ->
+  guard_read rt lo l p n.
+Proof.
+  intros Current Kind Pair. destruct (Current Kind) as (q & a & Q & V).
+  right. split; [reflexivity|]. exists q,a,cap,b. auto.
+Qed.
+
+Lemma named_bound rt lo l b name :
+  Amd64Flow.symbol_address rt (function_object_symbol (name_text name)) = Some (b-16)%Z ->
+  guard_read rt lo l (b-16)%Z 8.
+Proof.
+  intro Link. left. split; [reflexivity|]. split; [reflexivity|].
+  exists name,(b-16)%Z. split; [exact Link|now left].
+Qed.
 
 Local Definition one_function := Amd64Flow.mkLinkage
   (fun s => if String.eqb s "pizlonatedFO_f" then Some 4080%Z else None)

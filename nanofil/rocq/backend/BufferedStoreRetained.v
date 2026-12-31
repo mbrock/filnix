@@ -54,10 +54,11 @@ Proof.
       intros q Q. destruct (Arrays _ Q) as [X Y]. split; [rewrite <- X|unfold accessible in *; now rewrite Map].
       apply read_at_agree. intros j J. cbn in J. apply Same. left. apply protect_frame.
       exists p,o. split; [exact Link|]. split; [exact High|]. right. exists q. split; [exact Q|lia].
-    + intros x X b obj B F. rewrite Regions in F.
-      destruct (space_held _ _ _ _ _ _ _ _ Held x X b obj B F) as (Out & A & Q).
+    + intros x X. destruct (space_held _ _ _ _ _ _ _ _ Held x X) as [Away Space].
+      split; [exact Away|]. intros b obj B F. rewrite Regions in F.
+      destruct (Space b obj B F) as (Out & A & Q).
       split; [exact Out|]. split; [exact A|]. intros p q Box. exact (Q p q (Boxes b p q B Box)).
-    + intros lw cap Word. eapply home_change; [exact Word|exact Regions|auto|auto|exact Meta].
+    + intros lw cap Word. eapply home_change; [exact Word|exact Regions|auto|auto|auto|exact Meta].
   - rewrite Mem, Regions. exact (hidden_at _ _ _ _ _ _ _ _ H).
 Qed.
 
@@ -87,7 +88,7 @@ Proof.
   refine (store_survives _ _ _ _ _ _ _ _ _ _ _ Ready H Mem eq_refl Map Hist Lock _ _ _ _ _).
   - intros x Word. rewrite Store. apply write_bytes_outside. destruct Word as [Word|X].
     + specialize (Apart _ Word _ _ Live Found). lia.
-    + pose proof (space_held _ _ _ _ _ _ _ _ (outside_at _ _ _ _ _ _ _ _ H) x X _ _ Live Found). lia.
+    + pose proof (proj2 (space_held _ _ _ _ _ _ _ _ (outside_at _ _ _ _ _ _ _ _ H) x X) _ _ Live Found). lia.
   - intros b p q B. apply same_box; [reflexivity|]. intros r R x A. apply (Same _ _ B R). now left.
   - refine (private_payload_update _ _ _ _ _ v t _ _ a z val
       (objects_at _ _ _ _ _ _ _ _ H) Live Found Lo Hi Map Store _ _).
@@ -95,7 +96,7 @@ Proof.
     + intros u Change b other B Region NZ p Pos lw x Range.
       exact (proj1 (shadow_apart _ _ _ _ _ _ _ _ _ _ _ lw _ _ _ Apart Heap Change B Region Pos NZ eq_refl Range Live Found)).
   - eapply protected_store; eassumption.
-  - eapply shadow_transport; [exact (shadows_at _ _ _ _ _ _ _ _ H)|exact Heap|auto|reflexivity|reflexivity|exact Map|exact Lock|exact Same].
+  - eapply shadow_transport; [exact (shadows_at _ _ _ _ _ _ _ _ H)|exact Heap|auto|auto|reflexivity|reflexivity|exact Map|exact Lock|exact Same].
 Qed.
 
 Theorem retained_pointer w md c l next v t K ro arrays base obj a addr lw cap :
@@ -114,7 +115,7 @@ Proof.
   pose proof (protected_at _ _ _ _ _ _ _ _ H) as Apart.
   pose proof (match BufferedBase.cases _ _ _ Ready with or_introl G => pointer_stable _ _ _ G | or_intror (ex_intro _ _ fixed) => BufferedOrigin.pointer _ _ _ (proj1 (proj1 fixed)) end) as Stable.
   destruct (Stable v t m K ro arrays base obj a (mkPtr addr cap) lw
-    (history_at _ _ _ _ _ _ _ _ H) Heap Keep Found Alive Pos NZ RW Pass Source Range Map Store) as [Hist Lock].
+    (history_at _ _ _ _ _ _ _ _ H) Heap (proj1 (proj2 (proj2 (shadows_at _ _ _ _ _ _ _ _ H)))) Keep Found Alive Pos NZ RW Pass Source Range Map Store) as [Hist Lock].
   destruct (BufferedBase.limits _ _ _ Ready) as (_ & _ & _ & Origins & _).
   pose proof (clear_private w s K m ro arrays v t base obj a addr lw cap Heap Source Keep Found Pos NZ Store
     (fun x X => proj2 (proj2 (proj2 Origins) x X)) (objects_at _ _ _ _ _ _ _ _ H) Apart Map) as Private.
@@ -122,7 +123,7 @@ Proof.
   - intros x Word. destruct Word as [Word|X].
     + destruct (Apart x Word _ _ Keep Found) as (Outside & Array & _).
       apply (outside_pair _ _ _ _ _ _ _ _ Pos NZ Store x); [unfold pointer_position in Pos; lia|exact Array].
-    + destruct (space_held _ _ _ _ _ _ _ _ (outside_at _ _ _ _ _ _ _ _ H) x X _ _ Keep Found) as (Outside & Array & _).
+    + destruct (proj2 (space_held _ _ _ _ _ _ _ _ (outside_at _ _ _ _ _ _ _ _ H) x X) _ _ Keep Found) as (Outside & Array & _).
       apply (outside_pair _ _ _ _ _ _ _ _ Pos NZ Store x); [unfold pointer_position in Pos; lia|exact Array].
   - destruct (source_word _ _ _ _ _ _ _ _ _ _ _ _ Heap Source Store) as [Wrap Even].
     exact (box_before _ _ _ _ _ _ _ _ _ _ _ Heap Keep Found Pos NZ Store cap Wrap Even).

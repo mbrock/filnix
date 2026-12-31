@@ -72,7 +72,7 @@ Proof.
   { subst h. rewrite Zero. intros p o Link. exfalso. induction Link; auto. }
   pose proof (current u h (word_at u (h+8)) NZ) as First.
   rewrite (proj1 (Row _ _ First (h+8) ltac:(lia))).
-  refine (proj2 (helper_map w c u v K K _ (lc_mem l) _ (conj (conj End Shape) Words) Meta _ _ _)).
+  refine (proj2 (helper_map w c u v K K _ (lc_mem l) _ (conj (conj End Shape) Words) Meta _ _ _ (fun _ _ h => h))).
   - intros p o Link. split; [apply (Row _ _ Link); lia|]. split; [intros; apply (Row _ _ Link); lia|].
     intros _ i I. destruct (Shape _ _ Link) as (Lo & _ & _ & [_ Slots] & _).
     destruct (Slots i I) as [_ Away]. split; [|unfold accessible; now rewrite Map].
@@ -121,7 +121,7 @@ Proof.
   2: { destruct (Z.eq_dec h 0) as [Zero|NZ].
        { rewrite Zero. split; intros p o Link; exfalso; induction Link; auto. }
        rewrite (Header _ _ (current _ _ _ NZ) (h+8) ltac:(lia)).
-       refine (SelectAuxKeep.keep_rows _ _ _ _ _ _ _ _ _ _ _ (conj (ex_intro _ ls End) Shape) Arrays Meta _ _ _).
+       refine (SelectAuxKeep.keep_rows _ _ _ _ _ _ _ _ _ _ _ (conj (ex_intro _ ls End) Shape) Arrays Meta _ _ _ (fun _ _ h => h)).
        - intros p o Link. split; [|split].
          1,2: intros; split; [apply (Header _ _ Link); lia|unfold accessible; now rewrite Map].
          intros _ i I. split; [|unfold accessible; now rewrite Map]. apply read_at_agree. intros j J. cbn in J.
@@ -135,7 +135,7 @@ Proof.
   destruct (counts_kept _ _ _ _ Meta List) as (Eq & _ & Counts).
   unfold ordinary in I. rewrite Eq,(proj1 (Counts 16 ltac:(auto))),(proj1 (Counts 36 ltac:(auto))),
     (proj1 (Counts 40 ltac:(auto))) in I.
-  eapply classified_more with (K:=K) (m:=m); [exact Meta| |].
+  eapply classified_more with (K:=K) (m:=m); [exact Meta| |auto|].
   - intros x obj Keep At. rewrite Regions. split; [exact Keep|now exists obj].
   - assert (Slot : word_at v (p+16+8*i) = word_at u (p+16+8*i)).
     { apply read_at_agree. intros j J. cbn in J. apply Same,(Cover _ _ Path). right. exists i. split; [exact I|lia]. }
@@ -217,7 +217,7 @@ Proof.
   - intros Framed i I.
     destruct (loaded_origin _ _ _ _ v _ _ "c"%string _ Ready Origins Full Fn Plan (or_intror (or_introl eq_refl)) (Origin Framed))
       as (_ & _ & _ & _ & Total & _).
-    eapply classified_more; [exact Meta| |eapply SelectMapEntry.entry_words; [exact Args|exact Image|exact Test|exact Framed|]].
+    eapply classified_more with (K:=K); [exact Meta| |auto|eapply SelectMapEntry.entry_words; [exact Args|exact Image|exact Test|exact Framed|]].
     + intros x obj Live At. split; [exact Live|now exists obj].
     + unfold ordinary,word_at in I. unfold word_at,entry_plan,share_param_lowers in Total.
       pose proof (read_at_range S32 (bytes v) (word_at v (word_at v (frame_link rc s+8))+36)) as A.

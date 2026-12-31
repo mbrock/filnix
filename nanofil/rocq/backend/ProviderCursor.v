@@ -52,7 +52,7 @@ Proof.
     + exists o. split; [exact Decode|]. intros q n r Touch. rewrite <- Mem.
       destruct (Permit q n r Touch) as [[S|[T|[(_ & i & Bad & _)|Rest]]]|[Other|(_ & _ & Cap)]];
         [left; now left|left; right; now left|contradiction|left; right; right; now right|now right|].
-      rewrite At in Cap. destruct Cap as [(x & y & z & [] & _)|[(_ & _ & _ & j & b & i & Bad & _)|(_ & j & d & k & y & tail & jump & list & z & next & Bad & _)]]; discriminate.
+      rewrite At in Cap. destruct Cap as [(x & y & z & [] & _)|[(_ & _ & _ & j & b & i & Bad & _)|[(_ & j & d & k & y & tail & jump & list & z & next & Bad & _)|(_ & ptr & val & cap & base & Bad & _)]]]; discriminate.
     + intro h. destruct (Step h pc) as (v & Go & More). left. exists (S pc),v. split; [exact Go|].
       eapply IH; [exact Tail|intros x X; apply Stay; now right|eapply reach_step; eassumption|exact More|].
       cbn [List.length] in Done. now rewrite Nat.add_succ_r in Done.

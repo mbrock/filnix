@@ -43,7 +43,10 @@ Proof.
   - left. left. split; [exact B|]. right. exists b. split; [exact Eq|]. split; [exact M|].
     apply traced_same. apply (proj2 (traced_same _ D _ _ _ _ _)). exact (trace V D i j _ _ _ _ _ T).
   - left. now right.
-  - now right.
+  - right. destruct U as [Fn|(tag & id & Cap & Eq & Held & Seen)]; [now left|].
+    right. exists tag,id. split; [exact Cap|]. split; [exact Eq|]. split; [exact Held|].
+    destruct (ViewTransport.mark V D i j _ _ _ _ _ _ Seen) as [Slot|[Aux|(b & obj & a & Path & Rest)]];
+      [now left|right; now left|right; right; exists b,obj,a; split; [apply traced_same; now apply (proj2 (traced_same _ D _ _ _ _ _))|exact Rest]].
 Qed.
 
 Definition heap_at c F := let s := call_machine c in let m := call_memory c in
@@ -59,7 +62,7 @@ Lemma collect md o how F c args thread :
   SelectImport.registered_generic src thread c F E -> BufferEntry.label (call_function c) = Some (call_label c) ->
   heap_at c F.
 Proof.
-  intros Provenance Start Valid ((Bound & OldNumbers & OldCaches & Typed & Space & Hidden & Active) & _ & _ & _ & Pins) Label.
+  intros Provenance Start Valid ((Bound & OldNumbers & OldCaches & Typed & Space & Hidden & Active) & _ & _ & _ & Pins & HPins) Label.
   set (v := call_machine c). pose proof (received _ _ _ Start) as Entry.
   destruct (MissScan.scan _ _ _ _ _ _ _ Provenance Start Valid) as ([Shape Cells] & Aux & Cover).
   pose proof (conj (shape V D i j _ _ _ _ _ Shape) Cells : all_slots dst (kept F) (call_memory c) v (tls v) (stack v+8) (top v) (saved_origin v)) as Scan.
@@ -70,28 +73,34 @@ Proof.
   pose proof (BufferBody.numbers_view V D i j _ _ OldNumbers : numbered_roots E dst v) as Numbers.
   pose proof Entry as (_ & _ & _ & _ & _ & _ & _ & _ & State & _).
   unfold heap_at. fold v.
-  split; [intros t M P; apply narrow_heap; [exact (through_shadow dst (kept F) v (saved_origin v) (call_memory c))|now apply Private]|].
-  split; [exact (scan_roots _ _ _ _ Scan Aux)|]. split.
+  split; [intros t M P; apply narrow_heap; [exact (live_follows dst _ _ _ _ _ Heap)|now apply Private]|].
+  split; [exact (scan_roots _ _ _ _ Scan Aux (proj1 (proj2 (proj2 (cross_rules _ _ _ Entry Cover)))))|]. split.
   - intros n g flag Cache. destruct (SelectContext.published _ _ _ _ _ _ _ State n g flag Cache) as (M & N & Hit).
     split; [exact M|]. split; [exact N|]. intros L R. destruct (Hit L R) as (X & Y & Keep & Rest).
     split; [exact X|]. split; [exact Y|]. split; [|exact Rest]. split; [exact Keep|].
     eapply SelectRuntime.registered; [exact Cache|]. unfold SelectRuntime.published,cache_pair. auto.
   - split.
-    { eapply shadow_transport; [exact (cross_rules _ _ _ Entry Cover)|exact Heap|intros b [B _]; exact B|reflexivity|reflexivity|reflexivity|reflexivity|auto]. }
-    split; [exact (narrow_apart _ _ _ _ _ _ _ (traced dst (kept F) v (saved_origin v) (call_memory c)) Apart Heap)|].
+    { eapply shadow_transport; [exact (cross_rules _ _ _ Entry Cover)|exact Heap|intros b [B _]; exact B|intros k id [Held _]; exact Held|reflexivity|reflexivity|reflexivity|reflexivity|auto]. }
+    split; [exact (narrow_apart _ _ _ _ _ _ _ (traced dst (kept F) v (saved_origin v) (call_memory c))
+      (marked dst (kept F) v (saved_origin v) (call_memory c)) Apart Heap)|].
     split.
     + intros x X. split; [intro L; exact (proj2 (Bound x X) (proj1 (BufferEntry.buffer_loan c Label x) L))|].
       intros n g flag Row. destruct (row V D j i n _ Row) as [k Found]. exact (OldCaches x X k g flag Found).
     + split; [exact Numbers|]. split.
       2: { split; [exact (scan_typed _ _ _ _ _ _ Heap (proj1 Scan) Aux Numbers Typed)|].
-           split; [|split; [intros b B [Keep _]; exact (Hidden b B Keep)|exact Active]].
+           split.
+           2: { split; [|split; [intros b B [Keep _]; exact (Hidden b B Keep)|exact Active]].
+                exact (live_pin dst _ _ _ _ _ E Heap
+                  (scan_roots _ _ _ _ Scan Aux (proj1 (proj2 (proj2 (cross_rules _ _ _ Entry Cover))))) HPins). }
            intros k Pin. destruct (proj1 (Pins k) Pin) as [Word [I [obj Fnd]]].
            split; [exact Word|]. split; [split; [exact I|]|now exists obj].
            pose proof (lower_range _ _ _ _ (headers_on _ _ _ _ _ Heap _ _ I Fnd)).
            refine (proj1 (frozen_trace dst v v _ _ (kept F) (call_memory c) (saved_origin v) (private E) k
-             (scan_roots _ _ _ _ Scan Aux) _ _ _ _ Word) ltac:(lia)); intros; repeat split; try reflexivity; assumption. }
-      intros x X b obj [B _] O. unfold in_array,box_at,arrays_of.
+             (scan_roots _ _ _ _ Scan Aux (proj1 (proj2 (proj2 (cross_rules _ _ _ Entry Cover))))) _ _ _ _ Word) ltac:(lia)); intros; repeat split; try reflexivity; assumption. }
+      intros x X. split.
+      { intros (tag & id & [Held _] & InWord). apply (proj1 (Space x X)). now exists tag,id. }
+      intros b obj [B _] O. unfold in_array,box_at,arrays_of.
       pose proof (proj2 (array_on _ _ _ _ _ (before _ _ _ Entry) b obj B O)) as Eq.
-      cbn [physical call_machine] in Eq. rewrite Eq. exact (Space x X b obj B O).
+      cbn [physical call_machine] in Eq. rewrite Eq. exact (proj2 (Space x X) b obj B O).
 Qed.
 End Views.

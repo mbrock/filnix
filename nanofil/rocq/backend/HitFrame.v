@@ -57,6 +57,6 @@ Proof.
     exact (conj (proj1 Replay) (proj1 (proj2 Replay))).
   - split;[exact Past|]. split;[exact Rows|]. split;[exact Pages|]. split.
     + clear -Given Live Meta. induction Given;[constructor|now apply SelectMixed.scalar|].
-      apply SelectMixed.pointer;auto. eapply home_change;[exact (H2 _ _ Live)|reflexivity|auto|auto|exact Meta].
+      apply SelectMixed.pointer;auto. eapply home_change;[exact (H2 _ _ Live)|reflexivity|auto|auto|auto|exact Meta].
     + exists thread. intros ys. exact (conj Context Reg).
 Qed.

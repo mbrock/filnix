@@ -49,7 +49,7 @@ Proof.
   change (SelectFileExit.file_result E shared (env A) first (Returned 0) s RetVoid t). split.
   - split.
     + exists K0,ro0,arr0. split; [|apply Words].
-      apply blank_heap; [exact (post_blank m eq_refl)|intros x X; apply Map| | |reflexivity|reflexivity].
+      apply blank_heap; [apply PlainHandles.plain_authorized|exact (post_blank m eq_refl)|intros x X; apply Map| | |reflexivity|reflexivity].
       * intros x X. apply low_bytes; [exact Low|lia].
       * intros x X. rewrite (low_bytes _ Low x ltac:(lia)). rewrite <- (inside input x) by lia. apply cleared; exact X.
     + destruct Rest as (PC & SP & BP & Saved & Top). exact (conj PC (conj SP (conj BP (conj Saved (conj Top I))))).
@@ -66,13 +66,13 @@ Proof.
       * intros a Mapped Change. constructor; intros; contradiction.
       * intros n g flag. discriminate.
       * intros x P b obj Bad. contradiction.
-      * split; [intros lw b flag|intros lw n]; intros (d & r0 & a & Bad & _); contradiction.
+      * apply PlainHandles.empty_shadows.
       * exact (metadata empty_frame _ _ (proj1 (proj2 initial)) Fix).
     + split; [reflexivity|]. split; [intros x _; apply Map|]. split; [exact Limit|]. split.
       * change (context_slots shared input (kept F) t s (stack s)). unfold context_slots. cbn zeta.
         pose proof (proj2 (proj2 (proj2 (proj2 Rest)))) as Top. change (top_link input s = 0) in Top. rewrite Top. split; [split; [now exists []|]|split; [|split]];
           intros a b H; exact (False_rect _ (no_chain _ _ _ _ H)).
       * split; [|intros Bad; change (2^47 <= 0) in Bad; lia].
-        constructor; [intros x Bad|intros x cap Bad|intros x X b obj Bad|intros a b H|intros i Bad|intros b _ Bad]; try contradiction.
+        constructor; [intros x Bad|intros x cap Bad|intros x Bad|intros a b H|intros i Bad|intros b Bad|intros kind i Bad]; try contradiction.
         exact (False_rect _ (no_chain _ _ _ _ H)).
 Qed.

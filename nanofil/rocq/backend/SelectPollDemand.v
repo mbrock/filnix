@@ -48,7 +48,7 @@ Lemma active_after w md K m ro u v f st st' locals l p b D :
   demands w md K m ro v (mkLFrame f st' locals None (Exec l (b_insts b) (b_jump b))) (get_reg S64 RBP v) [].
 Proof.
   intros lo pm Live Fn Ready Found Polls End Meta Words Old n ptr Class Need Free Read d Slot.
-  rewrite (Words n d Class Slot). eapply home_change; [apply (Old n ptr Class Need Free); [|exact Slot]|reflexivity|auto|auto|exact Meta].
+  rewrite (Words n d Class Slot). eapply home_change; [apply (Old n ptr Class Need Free); [|exact Slot]|reflexivity|auto|auto|auto|exact Meta].
   assert (Spare : spares pm n (lo_poll lo f)).
   { pose proof (LocatedLive.poll _ _ _ Live _ _ _ _ _ _ Fn Ready (header _ _ _ _ Found) Need) as Safe.
     cbn [lost_after] in Safe. now rewrite Polls in Safe. }

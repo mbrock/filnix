@@ -20,7 +20,7 @@ Definition link := mkLinkage (sample_symbol []) (fun name v =>
   then Some v else None) (fun name _ => if String.eqb name getter then Some Exhausted else None).
 Definition imports := World (fun name v => name = getter /\ (v = warm \/ v = cold))
   (fun _ _ _ => True) (represents_memory model) (fun _ _ => released) (fun _ => (64,64))
-  table [] 2064 (fun _ => None) (fun _ => None) (fun _ => false) [key] empty_frame (0,0).
+  table [] 2064 (fun _ => None) (fun _ _ => False) (fun _ => None) (fun _ => false) [key] empty_frame (0,0).
 
 Lemma row n g flag : imported_data imports n = Some (g,flag) -> n = key /\ g = Cache 16 64 /\ flag = false.
 Proof.
@@ -45,7 +45,7 @@ Proof.
   - intros n g flag Found. destruct (row _ _ _ Found) as (-> & -> & ->).
     intros name v t [_ [->| ->]] Call; [|discriminate]. change (Some warm = Some t) in Call. injection Call as <-.
     split; [split; [constructor; unfold kept_regs; auto|reflexivity]|].
-    split; [auto|]. split; [intros K m ro arrays Hist _ Heap; split; [exact Hist|split; auto]|].
+    split; [auto|]. split; [intros K m ro arrays Hist [Auth _] Heap; split; [exact Hist|unfold keeps_heap; auto 8]|].
     repeat split.
   - intros v m [Map _]. exists 32. split; [reflexivity|]. split; [vm_compute; easy|exact Map].
   - intros name Report v t [-> _]. unfold reporter in Report. repeat destruct Report as [Bad|Report]; try discriminate. contradiction.
@@ -53,7 +53,7 @@ Proof.
   - intros c name v t Input _ Call. apply checked_valid in Input as [-> [->| ->]]; [|discriminate]. change (Some warm = Some t) in Call. injection Call as <-.
     split; [auto|]. split; [auto|]. split; [auto|]. split; [auto|]. split; [intros x Meta; auto|].
     split; [unfold frame_storage; repeat split|]. split; [reflexivity|].
-    intros K m ro arrays Hist Next Cache Heap Meta Shadows. exists K,ro,arrays. auto 9.
+    intros K m ro arrays Hist Next Cache Heap Meta Shadows. exists K,ro,arrays. auto 10.
   - intros c name v t _ _ _ _ x Bad. contradiction.
   - intros name v Input _ _. apply checked_valid in Input as [-> _]. exists Exhausted. reflexivity.
   - intros name v why Input _ Stop. apply checked_valid in Input as [-> _]. injection Stop as <-. now right.

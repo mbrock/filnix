@@ -26,25 +26,38 @@ Proof.
   2: { destruct Room as (P & A & F & D & _). repeat split; try assumption; intros; lia. }
   pose proof (clean_fresh lo hi m n n Room Pos ltac:(lia)) as Fresh.
   destruct Room as (P & A & F & D & Clean).
-  set (u := allocated m (local_req n) lo). set (J := plain (fun i => K i /\ i <> new_id m lo)).
+  set (u := allocated m (local_req n) lo). set (J := Track (fun i => K i /\ i <> new_id m lo) (handles K)).
   assert (Alt : represents_memory w v u).
   { exact (Stable v m _ Hist (local_begin _ _ lo n Start ltac:(lia) ltac:(lia) ltac:(lia) Fresh)). }
   assert (Keep : forall i obj, object_region i (m_regions m) = Some obj ->
     object_region i (m_regions u) = Some obj /\ i <> new_id m lo).
   { intros. apply old_region; [apply unused_id|assumption]. }
-  assert (R : packet_roots w J v u xs).
-  { intros i obj InJ Found. apply (known m lo n K _ _ InJ) in Found.
-    destruct (Roots _ _ (proj1 InJ) Found) as [Path|Path]; clear obj Found InJ.
-    - left. induction Path as [d Slot|d Aux|key g f Cache Pub|d r a i target Path IH Member At Ptr Cap Hit Life].
+  assert (Trace : forall i, traced w K v (saved_origin v) m i -> traced w J v (saved_origin v) u i).
+  { intros i Path. induction Path as [d Slot|d Aux|key g f Cache Pub|d r a i target Path IH Member At Ptr Cap Hit Life].
       + now apply direct.
       + now apply auxiliary.
       + eapply registered; eassumption.
       + eapply through_shadow; [exact IH|exact (conj Member (proj2 (Keep _ _ At)))|exact (proj1 (Keep _ _ At))|exact Ptr| |exact (proj1 (Keep _ _ Hit))|exact Life].
-        unfold u. rewrite (proj2 (outside_local _ _ _ Fresh Empty _ _ a At ltac:(unfold pointer_position in Ptr; lia))). exact Cap.
-    - right. induction Path as [k p i At Cap Word|d r a i target Path IH Member At Ptr Cap Hit Life].
+        unfold u. rewrite (proj2 (outside_local _ _ _ Fresh Empty _ _ a At ltac:(unfold pointer_position in Ptr; lia))). exact Cap. }
+  assert (Carry : forall i, carried K v m xs i -> carried J v u xs i).
+  { intros i Path. induction Path as [k p i At Cap Word|d r a i target Path IH Member At Ptr Cap Hit Life].
       + eapply packet_root; eassumption.
       + eapply packet_edge; [exact IH|exact (conj Member (proj2 (Keep _ _ At)))|exact (proj1 (Keep _ _ At))|exact Ptr| |exact (proj1 (Keep _ _ Hit))|exact Life].
         unfold u. rewrite (proj2 (outside_local _ _ _ Fresh Empty _ _ a At ltac:(unfold pointer_position in Ptr; lia))). exact Cap. }
+  assert (R : packet_roots w J v u xs).
+  { destruct Roots as (Auth & Marks & Objects). split; [exact Auth|]. split.
+    2: { intros i obj InJ Found. apply (known m lo n K _ _ InJ) in Found.
+         destruct (Objects _ _ (proj1 InJ) Found); [left; now apply Trace|right; now apply Carry]. }
+    intros k i Held. destruct (Marks k i Held) as [[Slot|[Aux|(d & r & a & Path & Member & At & Life & Ptr & Cap)]]|[Cell|(d & r & a & Path & Member & At & Life & Ptr & Cap)]].
+    - left. now left.
+    - left. right. now left.
+    - left. right. right. exists d,r,a. split; [now apply Trace|].
+      split; [exact (conj Member (proj2 (Keep _ _ At)))|]. split; [exact (proj1 (Keep _ _ At))|].
+      split; [exact Life|]. split; [exact Ptr|]. unfold u. rewrite (proj2 (outside_local _ _ _ Fresh Empty _ _ a At ltac:(unfold pointer_position in Ptr; lia))). exact Cap.
+    - right. now left.
+    - right. right. exists d,r,a. split; [now apply Carry|].
+      split; [exact (conj Member (proj2 (Keep _ _ At)))|]. split; [exact (proj1 (Keep _ _ At))|].
+      split; [exact Life|]. split; [exact Ptr|]. unfold u. rewrite (proj2 (outside_local _ _ _ Fresh Empty _ _ a At ltac:(unfold pointer_position in Ptr; lia))). exact Cap. }
   assert (C : forall i z, nth_error xs i = Some z -> packet_word J u ro v i z).
   { intros i z At. specialize (Cells _ _ At). destruct z; try exact Cells. split; [exact (proj1 Cells)|].
     apply old_lower; [apply unused_id|exact (proj2 Cells)]. }

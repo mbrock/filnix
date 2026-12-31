@@ -51,7 +51,7 @@ Qed.
     resume at the same instruction. We advance both lists together
     so that each caller keeps its own base pointer. *)
 Lemma waiting_slots_by w md rt c l v origin (K : tracked) ro arrays cs ls :
-  let m := lc_mem l in let small := plain (fun b => K b /\ traced w K v origin m b) in
+  let m := lc_mem l in let small := scanned w K v origin m in
   preservation w md c -> honest w rt -> retained_on w md c l v K ro arrays ->
   Forall2 (waiting w md K m ro v) cs ls ->
   (forall k fr n, nth_error (map fst cs) k = Some fr -> In (n,P) (function_temps (lf_fn fr)) ->
@@ -69,17 +69,17 @@ Qed.
 (** Each saved frame names its own array. We follow the machine link
     and the IR caller together, even when two calls run the same code. *)
 Lemma waiting_locals_by w md rt c inner l v origin (K : tracked) ro arrays cs s ls (keep : tracked) :
-  let m := lc_mem l in let small := plain (fun b => K b /\ traced w K v origin m b) in
+  let m := lc_mem l in let small := scanned w K v origin m in
   validated md -> preservation w md c -> honest w rt -> retained_on w md c l v K ro arrays ->
   chain md (call_machine inner) cs s v ls -> Forall2 (SelectSuspended.caller md rt v) cs ls ->
   waiting_all w md K m ro v cs ls -> Forall2 (waiting w md small m ro v) cs ls ->
   (forall p, In p ls -> linked_frame v origin p (word_at v (p+8)) /\
     array_row w (call_machine c) K m v p (word_at v (p+8))) ->
-  (forall d, small d -> keep d) -> (forall d, keep d -> K d) -> waiting_all w md keep m ro v cs ls.
+  (forall d, small d -> keep d) -> (forall k i, handles small k i -> handles keep k i) -> (forall d, keep d -> K d) -> waiting_all w md keep m ro v cs ls.
 Proof.
   intros m small Valid Ready H Heap Chain. unfold small in *. clear small.
   induction Chain as [v|lf pd cs parent before u pc v ls pl rc sy f Chain IH Plan Ctx Body Range Order]; [auto|].
-  intros Callers All Temps Rows Grow Sub.
+  intros Callers All Temps Rows Grow Handles Sub.
   remember (if rc_framed rc then frame_link rc parent :: ls else ls) as nodes eqn:Eq.
   destruct nodes as [|p tail]; inversion Callers as [|? ? ? ? Caller Rest]; subst.
   destruct Caller as (Fn & _ & Framed & which & Kind & Symbol).
@@ -88,7 +88,7 @@ Proof.
   destruct All as [[_ [Done Cases]] Older]. split; [|apply IH; auto; intros; apply Rows; now right].
   split; [|split; [exact Done|]].
   { intros q r P C n ptr Class Need Skip Read d Slot. eapply home_change;
-      [exact (Head q r P C n ptr Class Need Skip Read d Slot)|reflexivity|auto|auto|intros; now split]. }
+      [exact (Head q r P C n ptr Class Need Skip Read d Slot)|reflexivity|auto|exact Handles|auto|intros; now split]. }
   intro Ne.
   destruct (Cases Ne) as (Once & Unique & Out & Lo & Hi & Layout).
   split; [exact Once|]. split; [exact Unique|]. split; [intros x n b X B New; exact (Out x n b X B (Sub b New))|].
@@ -96,7 +96,7 @@ Proof.
   cbn [fst] in P,C. unfold sy,f in *. rewrite Plan in P. injection P as <-. rewrite Ctx in C. injection C as <-.
   destruct (Layout pl rc Plan Ctx x n Member) as (Test & b & obj & root & At & Installed & Store & Homes).
   split; [exact Test|]. exists b,obj,root. split; [exact At|]. split; [exact Installed|]. split; [exact Store|].
-  intros j J. eapply (home_change w (plain (fun b => K b /\ traced w K v origin (lc_mem l) b)) keep (lc_mem l) (lc_mem l) ro ro v v); [|reflexivity|intros; split; [apply Grow; eassumption|reflexivity]|auto|intros; now split]. apply (SelectLocalTrace.retain_target _ _ _ _ _ _ _ _ _ _ (retained_heap _ _ _ _ _ _ _ _ Heap) (Homes j J)).
+  intros j J. eapply (home_change w (scanned w K v origin (lc_mem l)) keep (lc_mem l) (lc_mem l) ro ro v v); [|reflexivity|intros; split; [apply Grow; eassumption|reflexivity]|exact Handles|auto|intros; now split]. apply (SelectLocalTrace.retain_target _ _ _ _ _ _ _ _ _ _ (retained_heap _ _ _ _ _ _ _ _ Heap) (Homes j J)).
   destruct (Rows _ (or_introl eq_refl)) as [Link Row].
   pose proof (loaded_origin_by _ _ _ _ _ _ _ _ _ Ready (linked_origins _ _ H) (metadata_at _ _ _ _ _ _ _ _ Heap) Fn Plan Kind Symbol) as Loaded.
   assert (Low : 0 <= frame_link rc parent).
@@ -174,9 +174,10 @@ Qed.
     pointer slots for the values the IR had before either call. *)
 Theorem collect_frame_by w md rt c inner l s v ls origin which pl rc (K : tracked) ro arrays original :
   let lf := lc_frame l in let f := lf_fn lf in let sy := Abi.module_symbols md in
-  let m := lc_mem l in let small := plain (fun b => K b /\ traced w K v origin m b) in
+  let m := lc_mem l in let small := scanned w K v origin m in
   validated md -> plain_module md -> no_dropped_reads md -> preservation w md c -> honest w rt ->
   (forall i, pins (registered_frame w) i -> frozen (private (registered_frame w)) (call_machine c) (addr i)) ->
+  (forall k i, handle_pins (registered_frame w) k i -> frozen (private (registered_frame w)) (call_machine c) (addr i)) ->
   (forall p, limit (call_machine inner) - stack_slack <= p -> p <= stack (call_machine inner) -> accessible S64 p v = true) ->
   tls (call_machine inner) = tls (call_machine c) -> top (call_machine inner) = top (call_machine c) ->
   chain md (call_machine inner) (lc_callers l) s v ls -> Forall2 (SelectSuspended.caller md rt v) (lc_callers l) ls ->
@@ -189,7 +190,7 @@ Theorem collect_frame_by w md rt c inner l s v ls origin which pl rc (K : tracke
   retained_on w md c l v small ro arrays /\ rooted w small v origin m /\
   demands w md small m ro v (with_store lf original) (get_reg S64 RBP v) [] /\ waiting_all w md small m ro v (lc_callers l) ls.
 Proof.
-  intros lf f sy m small Valid Plain Reads Ready Honest Pins Map TLS Saved Chain All Range Thread Head Fn Plan Ctx Framed Body Kind Symbol Kept Active Scanned Suspended.
+  intros lf f sy m small Valid Plain Reads Ready Honest Pins Handles Map TLS Saved Chain All Range Thread Head Fn Plan Ctx Framed Body Kind Symbol Kept Active Scanned Suspended.
   pose proof (body_frame _ _ _ _ _ Body) as Frame.
   pose proof (suspended_prefix _ _ _ _ _ _ _ Chain Frame) as Prefix.
   rewrite Framed in Prefix.
@@ -203,8 +204,14 @@ Proof.
     pose proof (Amd64Checks.lower_range _ _ _ _ (SelectFootprint.headers_on _ _ _ _ _ (retained_heap _ _ _ _ _ _ _ _ Kept) _ _ Ki F)).
     exact (proj1 (frozen_trace _ _ _ _ _ K m origin _ i Roots (metadata_at _ _ _ _ _ _ _ _ Kept) Links Bytes
       (surviving_chain _ _ _ _ _ Links Head Prefix) (Pins i P)) ltac:(lia)). }
+  assert (Marked : forall k i, handle_pins (registered_frame w) k i -> marked w K v origin m k i).
+  { intros k i P. destruct (entry_frames _ _ _ Ready) as [B Roots].
+    destruct (outside_at _ _ _ _ _ _ _ _ Kept) as [Bytes _ _ Links _ _ Held].
+    destruct (special_headers _ _ _ _ _ (retained_heap _ _ _ _ _ _ _ _ Kept) k i (Held k i P)) as [[RangeH _] _].
+    destruct (proj1 (frozen_source _ _ _ _ _ origin _ i Roots (metadata_at _ _ _ _ _ _ _ _ Kept) Links Bytes
+      (surviving_chain _ _ _ _ _ Links Head Prefix) (Handles k i P)) ltac:(lia)) as [Slot|Array]; [now left|right; now left]. }
   destruct (collecting _ _ _ _ _ _ _ _ origin Kept
-    (numbered_trace_by _ _ _ _ _ _ _ _ _ _ Ready Kept Head Prefix) Pinned) as [Retained Roots].
+    (numbered_trace_by _ _ _ _ _ _ _ _ _ _ Ready Kept Head Prefix) Pinned Marked) as [Retained Roots].
   split; [exact Retained|]. split; [exact Roots|]. split.
   - apply SelectRoots.traced_demands; [exact Active|]. intros n d Class Need _ Slot.
     pose proof (active_word_by md rt inner l s v ls origin pl rc which n d Valid Map Chain Range Thread Head Fn Plan Ctx Framed Body Kind Symbol Class Slot) as Root.
@@ -214,7 +221,7 @@ Proof.
       now rewrite (frame_top _ _ _ Frame),Framed. }
     replace (get_reg S64 RBP v) with (top v + cx_base (rc_cx rc)); [exact Trace|].
     rewrite Top,(proj1 Frame). unfold frame_link,at_slot. lia.
-  - eapply waiting_locals_by; [exact Valid|exact Ready|exact Honest|exact Kept|exact Chain|exact All|exact Suspended| | |exact (fun _ X => X)|exact (fun _ X => proj1 X)].
+  - eapply waiting_locals_by; [exact Valid|exact Ready|exact Honest|exact Kept|exact Chain|exact All|exact Suspended| | |exact (fun _ X => X)|exact (fun _ _ X => X)|exact (fun _ X => proj1 X)].
     + eapply waiting_slots_by; [exact Ready|exact Honest|exact Kept|exact (waiting_all_temps _ _ _ _ _ _ _ _ Suspended)|].
       apply (suspended_word_by md rt inner _ _ _ _ origin Valid Plain Reads Map Chain All); [unfold stack_slack; lia|].
       exact (older_frames _ _ _ _ _ _ _ _ Chain Frame Framed Thread Head).
@@ -237,7 +244,7 @@ Proof.
 Qed.
 
 Lemma waiting_slots w md rt c l v origin (K : tracked) ro arrays cs ls :
-  let m := lc_mem l in let small := plain (fun b => K b /\ traced w K v origin m b) in
+  let m := lc_mem l in let small := scanned w K v origin m in
   ready w md c -> honest w rt -> retained_on w md c l v K ro arrays ->
   Forall2 (waiting w md K m ro v) cs ls ->
   (forall k fr n, nth_error (map fst cs) k = Some fr -> In (n,P) (function_temps (lf_fn fr)) ->
@@ -248,13 +255,13 @@ Proof.
 Qed.
 
 Lemma waiting_locals w md rt c l v origin (K : tracked) ro arrays cs s ls (keep : tracked) :
-  let m := lc_mem l in let small := plain (fun b => K b /\ traced w K v origin m b) in
+  let m := lc_mem l in let small := scanned w K v origin m in
   validated md -> ready w md c -> honest w rt -> retained_on w md c l v K ro arrays ->
   chain md (call_machine c) cs s v ls -> Forall2 (SelectSuspended.caller md rt v) cs ls ->
   waiting_all w md K m ro v cs ls -> Forall2 (waiting w md small m ro v) cs ls ->
   (forall p, In p ls -> linked_frame v origin p (word_at v (p+8)) /\
     array_row w (call_machine c) K m v p (word_at v (p+8))) ->
-  (forall d, small d -> keep d) -> (forall d, keep d -> K d) -> waiting_all w md keep m ro v cs ls.
+  (forall d, small d -> keep d) -> (forall k i, handles small k i -> handles keep k i) -> (forall d, keep d -> K d) -> waiting_all w md keep m ro v cs ls.
 Proof.
   intros m small Valid Ready. exact (waiting_locals_by w md rt c c l v origin K ro arrays cs s ls keep Valid (fixed_preservation _ _ _ Ready)).
 Qed.
@@ -283,7 +290,7 @@ Qed.
 
 Theorem collect_frame w md rt c l s v ls origin which pl rc (K : tracked) ro arrays original :
   let lf := lc_frame l in let f := lf_fn lf in let sy := Abi.module_symbols md in
-  let m := lc_mem l in let small := plain (fun b => K b /\ traced w K v origin m b) in
+  let m := lc_mem l in let small := scanned w K v origin m in
   validated md -> plain_module md -> no_dropped_reads md -> ready w md c -> honest w rt -> backed c v ->
   chain md (call_machine c) (lc_callers l) s v ls -> Forall2 (SelectSuspended.caller md rt v) (lc_callers l) ls ->
   limit (call_machine c) - 16 <= stack v <= stack s -> tls v = tls s -> top v <> 0 ->
@@ -296,8 +303,8 @@ Theorem collect_frame w md rt c l s v ls origin which pl rc (K : tracked) ro arr
   demands w md small m ro v (with_store lf original) (get_reg S64 RBP v) [] /\ waiting_all w md small m ro v (lc_callers l) ls.
 Proof.
   intros lf f sy m small Valid Plain Reads Ready Honest Map.
-  destruct (registered_entry _ _ _ Ready) as (first & _ & _ & _ & _ & _ & Pins & _).
+  destruct (registered_entry _ _ _ Ready) as (first & _ & _ & _ & _ & _ & Pins & Handles & _).
   exact (collect_frame_by w md rt c c l s v ls origin which pl rc K ro arrays original Valid Plain Reads
-    (fixed_preservation _ _ _ Ready) Honest (fun i P => proj1 (Pins i P))
+    (fixed_preservation _ _ _ Ready) Honest (fun i P => proj1 (Pins i P)) (fun k i P => proj1 (Handles k i P))
     (fun p => stack_word w md c v p Ready Map) eq_refl eq_refl).
 Qed.

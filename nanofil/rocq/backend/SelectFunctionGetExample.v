@@ -9,7 +9,7 @@ From Backend Require Import Asm Plan Abi Layout Regs Amd64Flow Amd64Step Amd64Pr
   Amd64AuditDecode Amd64File Amd64Compiled Amd64AuditCompiler Amd64AuditInterface Amd64AuditWorld
   Gimso SelectDriver SelectFamilies SelectRuntime Amd64NativeHeap Amd64Machine Amd64Word Amd64Memory
   Amd64Procedure SelectRep SelectFootprint SelectFunctionArgument SelectGetterForm SelectCall SelectTerms.
-From Backend Require SelectGetterExample SelectFunctionGet.
+From Backend Require SelectGetterExample SelectFunctionGet PlainHandles.
 Import ListNotations Argument.
 Local Open Scope string_scope.
 Local Open Scope Z_scope.
@@ -114,9 +114,9 @@ Proof.
     + constructor; [vm_compute; easy|reflexivity|vm_compute; easy|vm_compute; easy|left; vm_compute; easy|intros r Bad; contradiction].
     + split; [|split; [vm_compute; easy|split; [vm_compute; easy|split; [left; vm_compute; easy|reflexivity]]]].
       exists (plain (fun _ => False)). split; [intros t _ _; constructor; intros; contradiction|].
-      split; [intros; contradiction|]. split; [apply no_frames; [reflexivity|intros b r Bad; contradiction]|].
+      split; [intros; contradiction|]. split; [apply PlainHandles.empty_callers; reflexivity|].
       split; [intros n; exact I|].
-      split; [intros n g flag; discriminate|]. split; [|split; [split; [intros lw b flag|intros lw n]; intros (d & r & a & Bad & _); contradiction|split; [intros x Meta b r Bad; contradiction|apply empty_registration]]].
+      split; [intros n g flag; discriminate|]. split; [|split; [apply PlainHandles.empty_shadows|split; [intros x Meta b r Bad; contradiction|apply empty_registration]]].
       split; [|exact (proj2 (initial_origins _ _ _ Old))].
       intros x [E|[]] which Kind. injection E as Eq. subst x.
       destruct Kind as [<-|[<-|[]]]; eexists; eexists; split;

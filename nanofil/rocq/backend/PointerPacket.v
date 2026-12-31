@@ -94,7 +94,7 @@ Proof.
       assert (Buf : BufferedOrigin.buffered child = true).
       { unfold child,BufferedOrigin.buffered,BufferEntry.buffer. cbn [BufferedOrigin.with_arguments call_function call_label]. now rewrite Label,String.eqb_refl,Bool.orb_true_r. }
       unfold BufferedOrigin.lender at 1 3. rewrite Buf. split.
-      * intros v m Hist K ro arr Heap x Range. apply (Space v m Hist K ro arr Heap x).
+      * intros v m Hist K ro arr Heap Auth x Range. apply (Space v m Hist K ro arr Heap Auth x).
         unfold PacketRoot.stack_end in *. rewrite StackWindow.machine_of_lender.
         destruct (PacketRoot.adapter (BufferedOrigin.lender c)), (PacketRoot.adapter (PacketTransfer.physical child));
           change (limit (call_machine a) - stack_slack <= x < stack (call_machine a) + 8 + 8 * 0) in Range; lia.

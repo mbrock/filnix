@@ -54,7 +54,7 @@ Lemma retain w md rt c l v t K ro arrays more next flags arr :
   forall cfg, lc_mem cfg = next -> retained_on w md c cfg t more flags arr.
 Proof.
   intros m s physical R H [_ Lock Apart Heap Cache Protect Rules Meta Held Hidden] SP Head Valid Loan Run
-    (_ & _ & Locks & _ & Saved & Frames & _ & Caches) History Extension Stacks (_ & Shadow & Safe & Space & Private) cfg Eq.
+    (_ & _ & Locks & _ & Saved & Frames & _ & Caches) History Extension Stacks (_ & _ & _ & Shadow & Safe & Space & Private) cfg Eq.
   assert (Same : call_machine physical = s) by (unfold physical,ImageOrigin.lender; destruct (PacketRoot.adapter c); reflexivity).
   rewrite Same in Locks. destruct (Locks Lock Apart) as [Lock' Apart']. constructor; try assumption; try rewrite Eq.
   - exact History.
@@ -63,7 +63,7 @@ Proof.
     intros n g flag Row a b. destruct (Old _ _ _ Row) as (A & B & Hit).
     split; [exact A|]. split; [exact B|]. intros X Y.
     destruct (Hit X Y) as (Addr & Lower & Keep & Flag & obj & Found & Kind & Life).
-    destruct (proj2 Extension _ _ Found (or_introl Keep)) as [At Flag']. unfold b. rewrite Flag'. split; [exact Addr|].
+    destruct (proj2 (proj2 Extension) _ _ Found (or_introl Keep)) as [At Flag']. unfold b. rewrite Flag'. split; [exact Addr|].
     split; [exact Lower|]. split; [now apply Extension|]. split; [exact Flag|]. exists obj. tauto.
   - unfold s in Same. rewrite <- Same in Protect |- *. exact (Safe physical Loan Protect).
   - unfold s in Same. rewrite <- Same in Rules |- *. exact (Shadow physical Loan Rules).

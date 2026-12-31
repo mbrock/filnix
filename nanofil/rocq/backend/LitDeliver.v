@@ -70,7 +70,7 @@ Lemma deliver ge b xs m k u F thread D site : let c := invoke b xs m u k in let 
 Proof.
   intros c s Result Return Base Cont Hi' LiveTag (Links & _ & _ & ((ls & End) & Frames) & Words & _)
     (Pc & Low & Align & Back & Limit & TLS & Hi & Heap & Released & _ & _ & _ & Canon & _ & _ & _ & _ & PacketSize & Packet)
-    ((Bound & Number & _ & Roots & _ & Hide & StackOnly) & _ & _ & _ & Pins).
+    ((Bound & Number & _ & Roots & Space & Hide & StackOnly) & _ & _ & _ & Pins & Handles).
   change (limit s - stack_slack + 8 <= stack s) in Low.
   change (stack s mod 16 = 8) in Align.
   change (limit s = limit (outer F)) in Limit. change (tls s = tls (outer F)) in TLS.
@@ -84,7 +84,7 @@ Proof.
   { intros x X Y Z. unfold t,reply. cbn [set_reg set_bytes bytes]. unfold write_at.
     rewrite !write_bytes_outside by (cbn; lia). auto. }
   destruct (PrivateLiteral.delivery [cell] LitFiles.world first (outer F) m s (kept F) (readonly F) (arrays F) cell slot checked (or_introl eq_refl) eq_refl Heap) as (r0 & _ & _ & ReadOnly).
-  destruct Heap as [Hist Locks Caches Storage Published Apart Shadows Metadata].
+  destruct Heap as [Hist Locks Caches Storage Published Apart (_ & _ & Auth & _) Metadata].
   change (history s m) in Hist. pose proof Hist as [Region [Keep Agree]].
   pose proof (Storage s eq_refl ltac:(intros; now split)) as Real.
   rewrite Old in LiveTag by lia.
@@ -99,7 +99,7 @@ Proof.
     unfold out,t,reply. cbn [set_reg set_bytes bytes]. unfold write_at.
     rewrite !write_bytes_outside by (cbn;lia). split; try exact (conj Aux Atomic).
     - now rewrite Old by lia. }
-  set (J := SelectFootprint.Track (fun i => kept F i \/ i = slot) (handles (kept F))).
+  set (J := SelectFootprint.grow (kept F) slot).
   set (flag := fun i => if oid_eqb slot i then true else readonly F i).
   assert (Flags : forall i, kept F i -> flag i = readonly F i).
   { intros i B. unfold flag. destruct (oid_eqb slot i) eqn:Test; [|reflexivity].
@@ -114,7 +114,7 @@ Proof.
   pose proof (Published PublishedData.key (Cache 16 64) false eq_refl) as (_ & _ & Pub).
   destruct (Pub ltac:(change (word_at s 16 <> 0); change (word_at s 16 = 64) in A0; rewrite A0;discriminate) ltac:(change (word_at s 24 <> 0); change (word_at s 24 = 64) in A1; rewrite A1;discriminate)) as (_ & _ & KG & RG & _).
   assert (New : heap_on J out flag (fun _ => 0) t).
-  { eapply LitSlot.rebuild; [exact Hist|exact Real|exact Next|reflexivity|intros; apply Bytes;lia|auto|reflexivity| | |intros;now split|].
+  { eapply LitSlot.rebuild; [exact Hist|exact Real|exact Next|exact Auth|reflexivity|intros; apply Bytes;lia|auto|reflexivity| | |intros;now split|].
     - symmetry. exact (LitLinks.plain _ _ _ _ _ Hist Real _ _ KG GlobalAt).
     - intros; repeat split.
     - intro; exact Canon. }
@@ -170,7 +170,7 @@ Proof.
     - exact Next.
     - change (coherent t (lock_state shared (bytes t) (tls (outer F)))). rewrite Lock. apply LockHelpers.clean.
     - change (caches_apart (outer F) (lock_state shared (bytes t) (tls (outer F)))). rewrite Lock. intros g Bad. contradiction.
-    - intros v Map Change. eapply LitLinks.move; [exact Next|exact New|exact Map|].
+    - intros v Map Change. eapply LitLinks.move; [exact Next|exact New|exact Auth|exact Map|].
       intros x X. apply (proj1 (Change x ltac:(unfold cc,cc_at; rewrite L0,T0; unfold stack_slack; lia))).
     - intros n g f E. destruct (published_entry _ _ _ E) as (-> & -> & ->).
       destruct (LitLinks.warm _ _ Next) as (A & B & C & Pair). split; [exact A|]. split; [exact B|].
@@ -179,13 +179,13 @@ Proof.
     - apply SelectRebind.apart_same.
       set (base := mkFunctionCall (call_label first) (call_function first) [] m (outer F)).
       pose proof (LitEffects.keep s t m out (kept F) (readonly F) (arrays F) J flag (fun _ => 0)
-        (fun d => d = base) ltac:(intros d ->; exact (LitEffects.clear_frame _ Base)) Next New) as (_ & _ & K & _).
+        (fun d => d = base) ltac:(intros d ->; exact (LitEffects.clear_frame _ Base)) Next Auth Auth New) as (_ & _ & _ & _ & K & _).
       exact (K base eq_refl Apart).
-    - eapply LitLinks.no_shadow; [exact Next|exact New].
+    - eapply LitLinks.no_shadow; [exact Next|exact New|exact Auth].
     - intros x X. split; [rewrite (proj1 (Meta x X)); exact (proj1 (Metadata x X))|exact (proj2 (Metadata x X))]. }
   split; [exact Lock|]. split; [exact Back|]. split; [rewrite T0,L0; exact (eq_trans T Limit)|].
   split.
-  { split; [|intros id Word j obj Eq Live At; split; [now left|exists obj; exact At]].
+  { split; [|split; [intros id Word j obj Eq Live At; split; [now left|exists obj; exact At]|intros kind id _ Held; exact Held]].
     change (all_slots shared J out t (tls (outer F)) (stack t) (top_link (outer F) t)
       (word_at t (top_link (outer F) t+8))). rewrite Head,SP.
     split; [split; [now exists ls|]|].
@@ -199,14 +199,15 @@ Proof.
       destruct (Frames p o Path) as (_ & _ & _ & _ & _ & _ & List & _).
       destruct (counts_kept _ _ _ _ Meta List) as (Eq & _ & Cnt).
       unfold ordinary in I. rewrite Eq,(proj1 (Cnt 16 ltac:(auto))),(proj1 (Cnt 36 ltac:(auto))),(proj1 (Cnt 40 ltac:(auto))) in I.
-      rewrite High by lia. eapply classified_more; [exact Meta| |exact (Words _ _ Path i I)].
+      rewrite High by lia. eapply (classified_more shared (kept F) J); [exact Meta| |intros kind id Held; exact Held|exact (Words _ _ Path i I)].
       intros id obj Kept At. split; [now left|exists obj; exact At]. }
   split; [|intros Bad; change (2^47 <= 0) in Bad; lia]. constructor.
   - intros x X. split; [pose proof (proj1 (proj1 (Bound x X))) as BX; change (stack s + 8 <= x) in BX; apply Bytes; lia|reflexivity].
   - intros p cap Root. rewrite High by (apply (proj1 (proj1 (Bound p (proj1 (Number p cap Root) p ltac:(lia)))))).
     exact (home_change shared _ J m out _ flag s t _ _ (Roots p cap Root) Regions
-      (fun i Y => conj (or_introl Y) (Flags i Y)) Dead Meta).
-  - intros x X b0 r K A. pose proof (LitLinks.range _ _ _ _ Next A).
+      (fun i Y => conj (or_introl Y) (Flags i Y)) (fun _ _ Held => Held) Dead Meta).
+  - intros x X. split; [exact (proj1 (Space x X))|].
+    intros b0 r K A. pose proof (LitLinks.range _ _ _ _ Next A).
     assert (BX : stack s + 8 <= x) by exact (proj1 (proj1 (Bound x X))). split; [right; lia|].
     split; [intros [NZ _]|intros a0 q (o & _ & _ & NZ & _)]; contradiction NZ; reflexivity.
   - change (surviving s t). intros p o Path. unfold linked_frame,saved_origin in Path. rewrite H in Path.
@@ -216,6 +217,7 @@ Proof.
     apply High. exact (storage_floor s (stack s+8) p o q (stack s+8) (Z.le_refl _) ltac:(lia) X).
   - intros id Pin. destruct (proj2 (proj1 (Pins id) Pin)) as [K [r At]]. split; [now left|exists r; exact At].
   - intros id Hid. destruct (StackOnly id Hid) as [e Eq]. destruct (LitLinks.one _ _ _ _ Hist Eq) as [[_ Bad]|[_ Bad]]; discriminate.
+  - intros kind id Pin. exact (proj2 (proj1 (Handles kind id) Pin)).
 Qed.
 End Return.
 From Backend Require LitRuntime.

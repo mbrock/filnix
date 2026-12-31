@@ -126,13 +126,13 @@ Proof.
         { refine (recover_roots w md c l site out m z entry parent pl rc ls K ro arrays [d] 0 (fun n A B C => proj2 (Keep n A B C))
             _ Plan Ctx Framed Before (chain_above _ _ _ _ _ _ z Chain ltac:(intros; reflexivity)) (SelectRest.waiting_bytes w md K m ro v z (lc_callers l) ls eq_refl ltac:(intros; now split) Size) _ _ _ Lock _ _).
           - split; [exact (proj1 Homes)|]. intros p r A B C y n b obj root D E F G i I.
-            eapply home_change; [exact (proj2 Homes p r A B C y n b obj root D E F G i I)|reflexivity|auto|auto|intros; now split].
-          - intros p q Slot. eapply home_change; [exact (Saved _ _ Slot)|reflexivity|auto|auto|intros; now split].
+            eapply home_change; [exact (proj2 Homes p r A B C y n b obj root D E F G i I)|reflexivity|auto|auto|auto|intros; now split].
+          - intros p q Slot. eapply home_change; [exact (Saved _ _ Slot)|reflexivity|auto|auto|auto|intros; now split].
           - exact (retained_change _ _ _ _ _ z _ _ _ Ready World eq_refl ltac:(intros; now split)).
           - exact (SelectMapLocal.same_words _ _ _ _ v z eq_refl eq_refl Scan).
           - intros n Class Other. rewrite Res. exact Other.
           - intro Active. split; [exact Active|]. eexists. split; [exact Read|]. rewrite Word.
-            eapply home_change; [exact Root|reflexivity|auto|auto|intros; now split]. }
+            eapply home_change; [exact Root|reflexivity|auto|auto|auto|intros; now split]. }
         refine (pointer_roots w md os a ge c next z t d parent off pl rc v mid _ Temp Ready Control' Empty Roots Plan Ctx Current Low
           Frame Good eq_refl eq_refl Local _ Map Origins Program Member Away Payload _); [|now rewrite Word|].
         { unfold SelectLocalState.live,SelectLocalState.uninstalled_at,SelectLocalState.installed_at in *. exact Live. }

@@ -43,7 +43,7 @@ Theorem atomic_roots_by {OutsideStep : OpenIR.effect} {result : FileCall.exit_co
     retained_on w md c l t more ro arr -> demands w md K m ro t (lc_frame l) (get_reg S64 RBP t) [] ->
     suspended_demands w md c l t K ro -> mapped_slots w outer K m t -> lock_state w (bytes t) (tls outer) = released ->
     home_lower w more m ro t (get_reg S64 RDX t) (aux_at m x) ->
-    (forall h, K h -> more h) ->
+    (forall h, K h -> more h) -> (forall k i, SelectFootprint.handles K k i -> SelectFootprint.handles more k i) ->
     (forall h r, object_region h (m_regions m) = Some r -> r_life r = Live -> more h -> K h) ->
     (forall e, slot_ok rc s u e -> contents s t e = contents s u e) ->
     placed_at (output_lines os) (pc+5)%nat (Layout.ins "mov" "q" [reg "rdx";reg "rcx"] :: rflight_store rc d) ->
@@ -102,7 +102,7 @@ Proof.
     + change (get_reg S64 RDI (set_reg S64 RDI (get_reg S64 RAX z) z) = x).
       rewrite get_set_reg_same by easy. now rewrite wrap_small by apply get_reg_range.
     + change (get_reg S64 RSI arg = base). unfold arg,arguments. rewrite get_set_reg_same by easy. now rewrite wrap_small by apply get_reg_range.
-    + intros t more arr Regs Mapped Bytes Value Grow Old New Lower.
+    + intros t more arr Regs Mapped Bytes Value Grow Handles Old New Lower.
       change (forall y, ~ (limit outer - stack_slack <= y < stack r) -> bytes t y = bytes v y) in Bytes.
       assert (Change : private_change outer u t).
       { intros y Away. split; [rewrite Bytes by lia; exact (proj1 (Private y Away))|rewrite Mapped; now rewrite <- M]. }

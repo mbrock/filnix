@@ -48,5 +48,5 @@ Proof.
       split; [split; auto|]. split.
       * apply ProviderLoan.retained. exact (retained_change_by _ _ _ _ _ _ _ _ _
           (BufferedBase.preserve _ _ _ Ready) State Map Change).
-      * right. exists n. split; [reflexivity|]. split; [exact Row|exact (proj2 (linked_functions _ _ H _ _ Row) _ _ After)].
+      * right. left. exists n. split; [reflexivity|]. split; [exact Row|exact (proj2 (linked_functions _ _ H _ _ Row) _ _ After)].
 Qed.

@@ -101,11 +101,11 @@ Proof.
       unfold SelectLocalState.installed_at,SelectLocalState.uninstalled_at. rewrite B. exact L.
     + split; [exact Out|]. intros p r Lower Ctx' Fr x n d obj slotroot InD At Test Slot j J.
       assert (BP : get_reg S64 RBP t = get_reg S64 RBP v) by (apply released_reg; discriminate).
-      rewrite B,BP. eapply home_change; [exact (Homes p r Lower Ctx' Fr x n d obj slotroot InD At Test Slot j J)|reflexivity|auto|auto|exact Meta].
+      rewrite B,BP. eapply home_change; [exact (Homes p r Lower Ctx' Fr x n d obj slotroot InD At Test Slot j J)|reflexivity|auto|auto|auto|exact Meta].
   - unfold PacketRoot.backed. now rewrite M.
   - eapply chain_above; [exact Old|intros; now rewrite B].
   - intros x cap Slot. unfold SelectRuntime.word_at. rewrite B.
-    eapply home_change; [exact (Trace x cap Slot)|reflexivity|auto|auto|exact Meta].
+    eapply home_change; [exact (Trace x cap Slot)|reflexivity|auto|auto|auto|exact Meta].
   - destruct World as (cfg & Eq & Heap). exists cfg. split; [exact Eq|].
     exact (retained_change_by _ _ _ _ _ t _ _ _ (ColdOrigin.source_preservation w md c (proj2 (ColdOrigin.source_entry _ _ _) (or_intror (RootSaved.ready _ _ _ _ Ready)))) Heap M Change).
   - left. unfold FileCall.returned_words in Words. change (call_function inner) with (callee b) in Words.
@@ -116,7 +116,7 @@ Proof.
     all: destruct Words as (Clear & Addr & Low); split; [exact Clear|split; [exact Addr|]];
       eapply (SelectStoreHeap.lower_same _ m _ v); [reflexivity|reflexivity|intros; reflexivity|exact Low].
   - intros p Eq. subst o. unfold t. rewrite released_reg by discriminate.
-    eapply home_change; [exact Root|reflexivity|auto|auto|exact Meta].
+    eapply home_change; [exact Root|reflexivity|auto|auto|auto|exact Meta].
 Qed.
 End Return.
 

@@ -119,7 +119,7 @@ Proof.
     destruct (reached_live_member _ _ _ _ Valid Plain Reads Env Parent Path) as (state & Link & _ & History).
     destruct (pair_frame_by w md os a c inner s (fn x) st st out locals cs b (lead ++ seq) rest j m fuel u v K K ro arr dest lw cap _ _
       Valid At (SelectRuntime.linked_origins _ _ Honest) Scanned Preserve Below TLS Head Public Apart Frame Plan Ctx Live Parents Free State M Local
-      (fun _ H => H) (fun _ _ _ _ H => H) Heap Root Update (or_intror (conj
+      (fun _ H => H) (fun _ _ H => H) (fun _ _ _ _ H => H) Heap Root Update (or_intror (conj
         (SelectAuxPrivate.live_headers _ _ _ _ _ _ _ _ Locals (here _ _ _ _ _ _ _ _ Frame) ltac:(discriminate) Plan Ctx) Words))) as [Frame' (H & Active & Susp)].
     + intros n h' Class Need SlotN Ne. assert (Other : ~ In n [d]).
       { intros [E|[]]. subst n. change (pm_lower pm d = HSlot dest) in LD. change (pm_lower pm d = HSlot h') in SlotN. congruence. }
@@ -136,7 +136,7 @@ Proof.
         eapply SelectAuxCut.result_homes with (c:=inner); [exact Frame|exact (here _ _ _ _ _ _ _ _ Frame')|exact Plan|exact Ctx|exact (proj2 Exclude)|
           reflexivity|reflexivity|reflexivity| |exact Words|].
         - intros ? ? ? ?. reflexivity.
-        - intros lw' cap' Old. eapply home_change; [exact Old|reflexivity|auto|auto|].
+        - intros lw' cap' Old. eapply home_change; [exact Old|reflexivity|auto|auto|auto|].
           intros y Y. destruct (metadata_at _ _ _ _ _ _ _ _ Heap y Y), (metadata_at _ _ _ _ _ _ _ _ H y Y). split; congruence. }
       split; [|exact Susp].
       split; [exact Active|]. eapply SelectForwardKeep.keep_member with (w:=w); [exact Valid|exact Plain|exact Reads|exact Env|exact Parent|exact Path|

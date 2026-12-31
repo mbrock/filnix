@@ -185,12 +185,12 @@ Lemma register_roots c l u v : SelectRetained.preservation w md c -> SelectRetai
 Proof.
   intros Ready Roots Outside Bytes Map BP. eapply change_roots; [exact Ready|exact Roots|reflexivity|exact Map|intros x _; now rewrite Bytes,Map|reflexivity|reflexivity| |].
   { intros K ro Meta Homes pl rc P C F x n b obj root Member At Test X i I. rewrite Bytes,BP.
-    eapply SelectRetained.home_change; [exact (Homes _ _ P C F _ _ _ _ _ Member At Test X i I)|reflexivity|auto|auto|exact Meta]. }
+    eapply SelectRetained.home_change; [exact (Homes _ _ P C F _ _ _ _ _ Member At Test X i I)|reflexivity|auto|auto|auto|exact Meta]. }
   intros K ro Meta [Current Forward] Parents _ Words. split; [exact (same_words _ _ _ _ _ _ Bytes Map Words)|].
   assert (Move : forall fr bp skip, SelectRetained.demands w md K (lc_mem l) ro u fr bp skip ->
     SelectRetained.demands w md K (lc_mem l) ro v fr bp skip).
   { intros fr bp skip Old n p Class Need Not Read off Slot. unfold SelectRuntime.word_at. rewrite Bytes.
-    eapply SelectRetained.home_change; [exact (Old n p Class Need Not Read off Slot)|reflexivity|auto|auto|exact Meta]. }
+    eapply SelectRetained.home_change; [exact (Old n p Class Need Not Read off Slot)|reflexivity|auto|auto|auto|exact Meta]. }
   assert (Links : forall ls tail head, linked_prefix u tail head ls -> linked_prefix v tail head ls).
   { induction ls; intros tail head H; [exact H|]. simpl in *. rewrite Bytes. intuition. }
   enough (SelectRetained.active_demands w md c l v K ro /\ SelectRetained.caller_demands w md c l v K ro)

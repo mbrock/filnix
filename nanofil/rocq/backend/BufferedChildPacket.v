@@ -85,7 +85,7 @@ Proof.
       destruct Keep,Meta. split; congruence.
     + split; [exact (DirectGrants.down _ _ _ Frame Lim TLS Low Less Align)|]. split.
       * apply (proj2 (StackWindow.physical_space t child ltac:(unfold BufferedOrigin.fixed_buffer; now rewrite Ad,Bool.andb_false_r))).
-        intros v m0 Rep K ro arr Heap x Range. apply (Space v m0 Rep K ro arr Heap x).
+        intros v m0 Rep K ro arr Heap Auth x Range. apply (Space v m0 Rep K ro arr Heap Auth x).
         unfold PacketRoot.stack_end in *. rewrite Ad in Range. rewrite StackWindow.machine_of_lender. destruct (PacketRoot.adapter (BufferedOrigin.lender c)); lia.
       * split; [|exact (Adapter d)]. unfold BufferedOrigin.lender,BufferedOrigin.buffered. rewrite Ad.
         intros v _ x Range. change (stack (call_machine child)+8 <= x < stack (call_machine child)+8+8*0) in Range. lia.

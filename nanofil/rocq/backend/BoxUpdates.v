@@ -16,10 +16,10 @@ Proof.
   intros T RO. left. left. split; [|right; exists target; now rewrite RO].
   pose proof (RegionRoot (memory h) ro target other ltac:(destruct h; reflexivity)) as N. now rewrite RO in N.
 Qed.
-Lemma identify h K ro arr v cap : heap_on K (memory h) ro arr v -> image h v ->
+Lemma identify h K ro arr v cap : heap_on K (memory h) ro arr v -> image h v -> authorized w K ->
   home_lower w K (memory h) ro v 160 cap -> K target /\ ro target = false /\ cap = Obj target.
 Proof.
-  intros Heap Im [[[N Keep]|(b & r & F & Dead & _ & _ & _ & Bad & _)]|(n & _ & Bad & _)].
+  intros Heap Im Auth [[[N Keep]|(b & r & F & Dead & _ & _ & _ & Bad & _)]|[(n & _ & Bad & _)|(k & i & _ & _ & Held)]].
   - inversion N; subst. match goal with H : object_region _ _ = Some _ |- _ =>
       destruct (lookup _ _ _ H) as [[[-> ->]|[-> ->]]|[-> ->]]; [discriminate| |discriminate] end.
     destruct Keep as [Bad|(i & Eq & T)]; [destruct (ro target); discriminate|].
@@ -29,6 +29,7 @@ Proof.
     now rewrite R.
   - discriminate.
   - discriminate.
+  - contradiction (Auth k i Held).
 Qed.
 Lemma destination h b ro : access_res (memory h) 64 (object_cap b ro) 8 Write 8 = Some ok ->
   b = id /\ ro = false.
@@ -44,7 +45,7 @@ Proof.
 Qed.
 Lemma updates cmp : atomic_update w link cmp.
 Proof.
-  unfold atomic_update. intros c v K m ro arrays b p Input Loan _ Space _ [Hist _] _ Heap Keep _ Access _ Addr Lower.
+  unfold atomic_update. intros c v K m ro arrays b p Input Loan _ Space _ [Hist _] [Auth _] Heap Keep _ Access _ Addr Lower.
   destruct (admits cmp v Input) as (e & -> & ->). change (m = memory (decode (input e))) in Hist.
   assert (D : decode (input e) = before e) by (destruct e; reflexivity). rewrite D in Hist. subst m.
   assert (Ex : ~ K gone).
@@ -57,7 +58,7 @@ Proof.
   { rewrite <- (proj2 (array_on _ _ _ _ _ Heap id obj Keep ltac:(destruct e; reflexivity))). destruct e; reflexivity. }
   assert (L : (if cas e then word_at (input e) (stack (input e)+8) else reg64_at (input e) R8) = 160)
     by (destruct e; reflexivity).
-  rewrite L in Lower. destruct (identify _ _ _ _ _ _ Heap (picture e false) Lower) as (T & R & Cap).
+  rewrite L in Lower. destruct (identify _ _ _ _ _ _ Heap (picture e false) Auth Lower) as (T & R & Cap).
   assert (P : p = mkPtr (wanted e) (Obj target)).
   { destruct p as [x cap]. cbn [ptr_addr ptr_cap] in Addr,Cap. rewrite Addr,Cap. destruct e; reflexivity. }
   assert (Call : forall n, call_helper link n (input e) = Some (output e)) by (destruct e; reflexivity).
@@ -69,7 +70,7 @@ Proof.
     + apply (home Second); [now left|exact R].
     + apply (home Last); [now left|exact R]. }
     exists 96. split; [discriminate|]. split; [intro NZ; destruct e; [contradiction|reflexivity|reflexivity|reflexivity]|].
-    eapply (keeps (after e)); [destruct e; reflexivity|exact (picture e true)| |now left|].
+    eapply (keeps (after e)); [destruct e; reflexivity|exact (picture e true)| |now left| |exact Auth|exact Auth].
     + split; [exact RO|]. split; [exact R|]. destruct e; split; reflexivity.
     + intros [Bad|(_ & Bad & _)]; [contradiction|destruct e; discriminate].
 Qed.
@@ -98,17 +99,19 @@ Definition exercise e := let v := input e in let m := memory (before e) in
   word_at (output e) 96 = 129 /\ (cas e = true -> reg64_at (output e) RAX = 32 /\ reg64_at (output e) RDX = 160).
 Lemma actual e : exercise e.
 Proof.
+  assert (Auth : authorized w K) by (intros k i Held; contradiction).
   unfold exercise. cbn zeta. split.
   { unfold checked_input. destruct (String.eqb _ _) eqn:E; [destruct e; discriminate|]. exists e. auto. }
   split; [reflexivity|]. split; [reflexivity|]. split; [apply protected; [exact (picture e false)|reflexivity|now right|exact excluded]|].
-  split; [apply rules; [exact (picture e false)|reflexivity]|]. split; [split; [destruct e; reflexivity|now exists e,false]|]. split; [apply rooted_input,excluded|].
-  split; [apply heap_image; [exact (picture e false)|repeat split|now right|exact excluded]|]. split; [now left|].
+  split; [apply rules; [exact (picture e false)|reflexivity|exact Auth]|]. split; [split; [destruct e; reflexivity|now exists e,false]|].
+  split; [apply rooted_input; [exact excluded|exact Auth]|].
+  split; [apply heap_image; [exact (picture e false)|repeat split|now right|exact excluded|exact Auth]|]. split; [now left|].
   split; [destruct e; reflexivity|]. split; [reflexivity|]. split; [destruct e; reflexivity|].
   split; [destruct e; repeat split|]. split; [destruct e; reflexivity|]. split; [destruct e; apply home; [now right|reflexivity|now right|reflexivity|now right|reflexivity|now right|reflexivity]|].
   split.
-  { intros u M Change. apply heap_image; [|repeat split|now right|exact excluded]. split; [exact (safe_bytes _ _ _ (picture e false) Change)|now rewrite M]. }
-  split; [apply apart; [exact (picture e false)|reflexivity|exact excluded]|]. split; [destruct e; reflexivity|].
+  { intros u M Change. apply heap_image; [|repeat split|now right|exact excluded|exact Auth]. split; [exact (safe_bytes _ _ _ (picture e false) Change)|now rewrite M]. }
+  split; [apply apart; [exact (picture e false)|reflexivity|exact excluded|exact Auth]|]. split; [destruct e; reflexivity|].
   split; [split; [destruct e; reflexivity|now exists e,true]|]. split.
-  { eapply keeps; [reflexivity|exact (picture e true)|repeat split|now right|exact excluded]. }
+  { eapply keeps; [reflexivity|exact (picture e true)|repeat split|now right|exact excluded|exact Auth|exact Auth]. }
   destruct e; repeat split; try discriminate; reflexivity.
 Qed.

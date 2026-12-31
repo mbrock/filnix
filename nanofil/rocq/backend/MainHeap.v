@@ -60,6 +60,9 @@ Proof.
     + now left.
   - intros i r -> At _. destruct (only mem0 _ _ eq_refl At) as [_ ->]. reflexivity.
   - intros i a q -> Box. contradiction (no_box _ _ _ H Box).
+  - intros k i Bad. contradiction.
+  - intros k i h j Bad. contradiction.
+  - intros x (k & i & Bad & _). contradiction.
 Qed.
 Lemma private : private_heap initial keep mem0 writable (arrays_of initial) initial.
 Proof.

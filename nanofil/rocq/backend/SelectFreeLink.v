@@ -4,7 +4,7 @@
 From Stdlib Require Import List String ZArith Lia Bool.
 From Nanofil Require Import Term Syntax Values Memory Semantics ExternalMachine.
 From Backend Require Import SelectFootprint Asm Regs Amd64Word Amd64Memory Amd64Machine Amd64Flow
-  Amd64Procedure Amd64File Gimso SelectRep SelectRuntime SelectImport SelectFree
+  Amd64Procedure Amd64File Gimso SelectRep SelectRuntime PlainHandles SelectImport SelectFree
   SelectIndirectLink Amd64ProcedureLoop SelectContext.
 From Backend Require SelectFloatLink SelectGenericSend.
 Import ListNotations.
@@ -17,6 +17,7 @@ Definition model := SelectRuntime.World (fun _ _ => False) (fun _ _ _ => True)
   (fun v m => word_at v 4104 = 8193) (fun _ _ => released)
   (fun _ => (0,0)) (fun _ => None) (sample_origins "caller" 112) 2064
   (fun n => if name_eqb n free_name then Some 4096 else None)
+  (fun _ _ => False)
   (fun n => if name_eqb n free_name then Some (1065,8194) else None)
   (fun n => name_eqb n free_name) [] empty_frame (0,0).
 Definition adapter := "pizlonated2ET1065".
@@ -110,7 +111,8 @@ Proof.
   do 2 (split; [reflexivity|]). split; [now split|]. do 2 (split; [reflexivity|]).
   split.
   { split; [constructor; intros; contradiction|].
-    split; [intros d Eq _; split; [intros lw b flag (x & obj & a & Bad & _)|intros lw n (x & obj & a & Bad & _)]; contradiction|].
+    split; [apply plain_authorized|]. split; [apply plain_preserved|].
+    split; [intros d Eq _; apply empty_shadows|].
     split; [intros d Eq _ x _ b obj Bad; contradiction|]. split; [auto|].
     intros d Eq _ t _ _. constructor; intros; contradiction. }
   split; [intros; now split|]. split; [intros; now split|].

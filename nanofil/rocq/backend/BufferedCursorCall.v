@@ -95,7 +95,7 @@ Proof.
       induction xs; cbn [linked_prefix]; intuition. }
     destruct (cursor_ok _ _ H v t ValidCall Call) as [Conv Effect].
     destruct (Effect _ _ _ _ _ _ Input) as [Head Result].
-    pose proof Input as (_ & _ & _ & _ & Cell). rewrite Size in Cell. injection Cell as Width Al.
+    pose proof Input as (_ & _ & _ & _ & _ & Cell). rewrite Size in Cell. injection Cell as Width Al.
     cbn zeta in Result. rewrite <- Al in Result.
     destruct Result as (base & Cap & Member & Address & Slot & x & next & Get & Hist & Keeps).
     assert (Regions : m_regions next = m_regions m).
@@ -109,11 +109,11 @@ Proof.
     destruct (BufferedCursorHeap.cursor_retained w md c l (at_inst f (after_poll st t) locals cs b (lead ++ ins) j next fuel) v t K ro arrays rt
       Ready H ValidCall Loan Call Prefix Actual Storage Regions Hist Keeps) as [New Lock].
     apply (Done t base x next Cap Member Address Slot Get Regions Protected Back); [destruct Active; now constructor|exact New| | | |exact Lock].
-    + intros name ptr Class Need Free Read e Lower. eapply home_change; [exact (Current name ptr Class Need Free Read e Lower)|exact Regions|auto|auto|intros; now split].
+    + intros name ptr Class Need Free Read e Lower. eapply home_change; [exact (Current name ptr Class Need Free Read e Lower)|exact Regions|auto|auto|auto|intros; now split].
     + destruct (suspended_at _ _ _ _ _ _ _ _ Active) as (links & Later & Saved).
       apply Swap in Susp. apply Swap. eapply waiting_intro; [exact Later|exact (here _ _ _ _ _ _ _ _ Active)|].
       eapply waiting_change; [exact Later|exact (waiting_at _ _ _ _ _ _ _ _ _ Later (here _ _ _ _ _ _ _ _ Active) Saved Susp)|exact Regions| |intros; now split|auto].
-      destruct Input as (_ & Heap0 & _ & Lower & _).
+      destruct Input as (_ & _ & Heap0 & _ & Lower & _).
       destruct (SelectCursorRead.advanced m p k n x next Kind Size Get) as (_ & Eq & _).
       unfold va_arg_res in Get. destruct (access_res m (ptr_addr p) (ptr_cap p) 8 Read 8) as [[[]| |]|] eqn:Pass; try discriminate.
       destruct (retained_range _ _ _ _ _ _ _ _ 8 _ _ Heap0 Lower ltac:(lia) Pass) as (cursor_id & cursor_obj & ECursor & CursorKept & CursorFound & CursorLo & CursorHi & _).

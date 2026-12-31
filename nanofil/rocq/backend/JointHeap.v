@@ -60,10 +60,10 @@ Proof.
   - exact (readonly_flag _ _ _ _ (proj1 (header v (conj (fun x X => low _ _ H x (or_introl X)) (head_bytes _ _ H))))).
   - exact (readonly_flag _ _ _ _ (proj1 (packet_head v (low _ _ H) (present _ _ H R)))).
 Qed.
-Lemma single v m K ro arr t : history v m -> shape m K ro arr ->
+Lemma single v m K ro arr t : history v m -> shape m K ro arr -> no_handles K ->
   mapped t = mapped v -> (forall x, area x -> bytes t x = bytes v x) -> heap_on K m ro arr t.
 Proof.
-  intros H S M E. assert (Map : forall x, area x -> mapped t x = true) by (intros; rewrite M; now apply (low _ _ H)).
+  intros H S NoneIssued M E. assert (Map : forall x, area x -> mapped t x = true) by (intros; rewrite M; now apply (low _ _ H)).
   assert (Sm : small t) by (split; [intros; apply Map; now left|intros; rewrite E by (left; lia); now apply (head_bytes _ _ H)]).
   destruct (header t Sm) as [Head Zero].
   assert (Pack : object_region sid (m_regions m) = Some snap -> stamped t) by (intros A x X; rewrite E by (right; lia); now apply (present _ _ H A)).
@@ -80,17 +80,25 @@ Proof.
     unfold Amd64Published.pointer_position in Range. exact (proj2 (proj2 (payload _ _ H a (Payload _ _ B R a ltac:(lia))))).
   - destruct Cases as [(-> & -> & _)|(-> & -> & _)]; reflexivity.
   - intros b a q B (r & R & _ & Bad & _). destruct (S _ _ B R) as [E0 _]. contradiction.
+  - intros k i Held. contradiction (NoneIssued k i Held).
+  - intros k i h j Held. contradiction (NoneIssued k i Held).
+  - intros x (k & i & Held & _). contradiction (NoneIssued k i Held).
 Qed.
-Lemma local_heap s v m K ro arr : high s -> history v m -> shape m K ro arr -> private_heap s K m ro arr v.
+Lemma local_heap s v m K ro arr : high s -> history v m -> shape m K ro arr -> no_handles K -> private_heap s K m ro arr v.
 Proof.
-  intros Hi H S t M Change. apply (single _ _ _ _ _ _ H S); [now rewrite M|].
+  intros Hi H S NoneIssued t M Change. apply (single _ _ _ _ _ _ H S NoneIssued); [now rewrite M|].
   intros x X. apply Change. unfold high in Hi. unfold area in X. unfold cc,cc_at. lia.
 Qed.
-Lemma rules w s v m K ro arr : shape m K ro arr -> shadow_rules w s K m arr v.
-Proof. intros S. split; intros a b; [intro f|]; intros (d & r & p & B & R & _ & Bad & _); destruct (S _ _ B R) as [E _]; contradiction. Qed.
-Lemma away D v m K ro arr : high_frame D -> shape m K ro arr -> separated D K m arr v.
+Lemma rules w s v m K ro arr : shape m K ro arr -> no_handles K -> shadow_rules w s K m arr v.
 Proof.
-  intros H S x Priv b r B R. destruct (S _ _ B R) as [Null Cases].
+  intros S NoneIssued. split; [intros lw b flag|split; [intros lw name|]].
+  1,2: intros (d & r & p & B & R & _ & Bad & _); destruct (S _ _ B R) as [E _]; contradiction.
+  split; [intros k i Held|intros x (k & i & Held & _)]; contradiction (NoneIssued k i Held).
+Qed.
+Lemma away D v m K ro arr : high_frame D -> shape m K ro arr -> no_handles K -> separated D K m arr v.
+Proof.
+  intros H S NoneIssued x Priv. split; [intros (k & i & Held & _); contradiction (NoneIssued k i Held)|].
+  intros b r B R. destruct (S _ _ B R) as [Null Cases].
   split; [right; specialize (H x Priv); destruct Cases as [(-> & -> & _)|(-> & -> & _)]; [change (80 <= x)|change (81936 <= x)]; lia|]. split; [intros [Bad _]|intros a q (o & _ & _ & Bad & _)]; contradiction.
 Qed.
 Lemma meta D x : metadata (W D) x -> 1024 <= x < 81904.

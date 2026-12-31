@@ -63,7 +63,7 @@ Proof.
         (SelectLocalState.active_base _ _ _ _ After) Homes Fn Locals _ _ _).
       - intros pl rc P C _. exact (conj (area _ _ _ _ _ _ _ _ State _ _ P C) (Kept _ _ P C)).
       - intros. now rewrite Mem.
-      - intros lw cap Old. rewrite Mem. eapply home_change; [exact Old|reflexivity|auto|auto|exact Meta]. }
+      - intros lw cap Old. rewrite Mem. eapply home_change; [exact Old|reflexivity|auto|auto|auto|exact Meta]. }
     intros K ro _ [Active Forward] Waiting Init Scan.
     destruct (in_body w md c l u K ro First) as [A B]. destruct (in_body w md c next v K ro Last) as [C D].
     apply A in Active. split.

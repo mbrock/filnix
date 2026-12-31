@@ -82,13 +82,14 @@ Theorem access_path ge md f st locals cs b gap locs rest j m fuel p d delta amou
   match result with
   | RVal _ => exists last, local_path ge lo [] l (cursor f last locals cs b rest j m fuel) /\
       only_ghosts st last /\ lookup q (view pm last) = Some (WPtr (mkPtr addr cap))
-  | RTrap why => exists last, lreachable ge lo l last /\ lc_mem last = m /\ lfinal ge lo last (Trap why)
+  | RTrap why => exists last, lreachable ge lo l last /\ lc_mem last = m /\ lfinal ge lo last (Trap why) /\
+      forall lower, SelectTerms.guard_operand lo last lower cap
   | RUnchecked _ => True
   end.
 Proof.
   intros lo pm addr check l [Count Earlier] Heap Root Offset Gap Skip Fold Input Lower Exact Size Member Unique Ghost Inventory.
   assert (Answer : exists result, access_res m addr cap n r al = Some result).
-  { destruct Root as [Data|(fn & -> & _)]; [|now eexists].
+  { destruct Root as [Data|[(fn & -> & _)|(k & i & -> & _)]]; [|now eexists|now eexists].
     destruct Data as [[Root _]|(base & obj & Found & _ & _ & -> & _)];
       [destruct Root as [|base obj Found]; [now eexists|]|];
       destruct (ro base); cbn [object_cap access_res cap_access_res]; rewrite Found; now eexists. }
@@ -132,7 +133,10 @@ Proof.
   unfold check,original_guard in Agreement. cbn zeta in Agreement.
   pose proof (check_binding ge lo f mid locals cs b (locs ++ rest) j m fuel q _ _ addr cap result
     Member Unique Ghost Agreement ltac:(destruct side,prior as [|a [|h tail]]; exact I)) as Test.
-  destruct result as [[]|why|why]; [|eexists; split; [exact (local_run _ _ _ _ _ Reach)|now split]|exact I].
+  destruct result as [[]|why|why]; [| |exact I].
+  2: { eexists. split; [exact (local_run _ _ _ _ _ Reach)|]. split; [reflexivity|]. split; [exact Test|].
+       intros lower _. exists d,addr. split; [|exact Read].
+       destruct side,prior as [|a [|h [|k tail]]]; try reflexivity; cbn in Count; lia. }
   destruct Test as (last & Step & More & Value). exists last. split.
   - eapply rt_trans; [exact Reach|]. eapply rt_trans; [|exact (local_locations ge lo [] f last locals cs b locs rest j m fuel Skip)].
     apply rt_step. split; [exact Step|]. split; [reflexivity|]. split; [reflexivity|]. intros name Class [<-|[]].

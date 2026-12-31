@@ -29,7 +29,7 @@ Theorem restore_at_by E w origin c F thread D ge pc v o m args :
   PacketRoot.generic_file_result E (rebind w D) ge c pc v o m ->
   PacketRoot.packet_delivery E (fun K => returned_slots (rebind w D) F c v K m) F (rebind w D) ge c pc v o m.
 Proof.
-  intros a s Ready Space Overflow Base Loan Valid Entry Links (_ & Complete & _ & _ & Pins)
+  intros a s Ready Space Overflow Base Loan Valid Entry Links (_ & Complete & _ & _ & Pins & Handles)
     [(fr & fuel & ir & K & ro & arr & Start & Neg & Run & Empty & Done & Exit & Free & Out & _ &
       Restore & Parents & Words & Small & Lock & Back & End & Slots & Held) _].
   pose proof Entry as (Addr & _ & _ & _ & Limit & Thread & High & _).
@@ -47,7 +47,7 @@ Proof.
            intros [R|R]; apply Miss; [apply lent_stack; exact R|right; exact R].
       * split; [rewrite <- Thread,<- Limit; exact End|]. split; [|exact Held].
         exact (compiled_entries w D (outer F) s v (SelectContext.kept F) (call_memory c) K m
-          Thread Slots Pins (pins_held _ _ _ _ _ _ _ _ Held)).
+          Thread Slots Pins (pins_held _ _ _ _ _ _ _ _ Held) Handles (handles_held _ _ _ _ _ _ _ _ Held)).
 Qed.
 
 Theorem restore_at E w md origin c F thread D ge pc v o m args :

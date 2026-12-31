@@ -67,7 +67,7 @@ Proof.
     pose proof (Homes _ _ Plan Ctx Framed _ _ _ _ _ Decl Get Test Store j J) as Home. rewrite BP in Home.
     pose proof (proj2 (proj2 (proj2 (checked_slots _ _ _ _ _ _ _ _ _ Test Store Area)) j J)) as Cell.
     unfold word_at. specialize (Words _ Cell). unfold contents,at_slot in Words. rewrite Words.
-    eapply home_change; [exact Home|reflexivity|auto|auto|exact Meta].
+    eapply home_change; [exact Home|reflexivity|auto|auto|auto|exact Meta].
   - split.
     + intros b ([|k] & fr & pd & x & n & At & Decl & Get).
       2: { apply Rows. exists k,fr,pd,x,n. auto. }

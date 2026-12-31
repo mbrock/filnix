@@ -38,13 +38,14 @@ Qed.
 
 Lemma keep_prefix n K arrays : retained_on w md c l v K ro arrays ->
   (xs <> [] -> K (Memory.new_id m b) /\ ro (Memory.new_id m b) = true) -> (n <= length xs)%nat ->
-  exists (more : tracked) arr, (forall d, K d -> more d) /\ (forall d e, object_region d (m_regions (lc_mem l)) = Some (mkRegion d e Stack Live) -> more d -> K d) /\
+  exists (more : tracked) arr, (forall d, K d -> more d) /\ (forall k i, handles K k i -> handles more k i) /\
+    (forall d e, object_region d (m_regions (lc_mem l)) = Some (mkRegion d e Stack Live) -> more d -> K d) /\
     retained_on w md c l v more ro arr /\
     forall i, (i < n)%nat -> home_lower w more (lc_mem l) ro v (lower v b i) (aux_at (lc_mem l) (b+8*Z.of_nat i)).
 Proof.
   intros State Root. induction n as [|n IH]; intro Len.
-  - exists K,arrays. split; [auto|]. split; [auto|]. split; [exact State|intros; lia].
-  - destruct (IH ltac:(lia)) as (mid & table & Sub & Prior & Held & Old).
+  - exists K,arrays. split; [auto|]. split; [auto|]. split; [auto|]. split; [exact State|intros; lia].
+  - destruct (IH ltac:(lia)) as (mid & table & Sub & SubH & Prior & Held & Old).
     assert (Nonempty : xs <> []) by (intro E; rewrite E in Len; cbn in Len; lia).
     destruct (Root Nonempty) as [Member Flag]. specialize (Sub (new_id m b) Member) as Base.
     pose proof (packet_root mid Base Flag Nonempty) as Authority.
@@ -69,9 +70,9 @@ Proof.
         + split; [exact L|right; split; [now apply Z.eqb_neq|reflexivity]].
         + destruct Pair as (_ & _ & _ & _ & _ & A). congruence. }
     destruct (retain_read w md c l v mid ro table (new_id m b) _ _ _ Held Authority ltac:(now rewrite Flag) Pass (proj1 Read) (proj2 Read))
-      as (more & arr & Grow & Before & Next & Last).
-    exists more,arr. split; [auto|]. split; [intros d e F M; apply (Prior d e F); exact (Before d _ F eq_refl M)|]. split; [exact Next|]. intros i I.
+      as (more & arr & Grow & Handles & Before & Next & Last).
+    exists more,arr. split; [auto|]. split; [auto|]. split; [intros d e F M; apply (Prior d e F); exact (Before d _ F eq_refl M)|]. split; [exact Next|]. intros i I.
     destruct (Nat.eq_dec i n) as [->|Ne]; [exact Last|].
-    eapply home_change; [apply Old; lia|reflexivity|auto|reflexivity|intros; now split].
+    eapply home_change; [apply Old; lia|reflexivity|auto|exact Handles|reflexivity|intros; now split].
 Qed.
 End Prefix.

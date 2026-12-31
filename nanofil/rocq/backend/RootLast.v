@@ -8,7 +8,7 @@ From Backend Require Import Asm Plan Layout Regs Amd64Word Amd64Memory Amd64Mach
 From Backend Require PacketRoot SelectRetained OpenLocated OpenReplay LocatedReplay LocatedLive LocatedNeed
   ImageOriginBody ImageOrigin SelectMap SelectLocalState.
 From Backend Require Import RootFixture.
-From Backend Require RootKind RootCut.
+From Backend Require RootKind RootCut PlainHandles.
 Import ListNotations.
 Local Open Scope Z_scope.
 
@@ -20,7 +20,7 @@ From Backend Require Import Amd64Aux.
 Definition history0 u0 m0 := forall i r, object_region i (m_regions m0) = Some r ->
   addr i = 4096 /\ r_end r = 4112 /\ aux_address (bytes u0) 4096 = 0.
 Definition W0 := World (valid_call Wd) (borrows Wd) history0 (lock_state Wd) (getter_pair Wd)
-  (data_cache Wd) origins 2064 (function_lower Wd) (fast_object Wd) (imported Wd) [] empty_frame (16,32).
+  (data_cache Wd) origins 2064 (function_lower Wd) (issued Wd) (fast_object Wd) (imported Wd) [] empty_frame (16,32).
 Lemma zero_array u0 m0 K ro arr : history0 u0 m0 -> heap_on K m0 ro arr u0 ->
   forall i r, K i -> object_region i (m_regions m0) = Some r -> arr i = 0.
 Proof.
@@ -29,11 +29,12 @@ Proof.
 Qed.
 Lemma secure : PacketRoot.stack_space W0 c.
 Proof.
-  intros u0 m0 H K ro arr Heap x X. change (98304 <= x < 132432) in X.
-  pose proof (zero_array _ _ _ _ _ H Heap) as Z. split.
+  intros u0 m0 H K ro arr Heap Auth x X. change (98304 <= x < 132432) in X.
+  pose proof (zero_array _ _ _ _ _ H Heap) as Z. split; [|split].
   - intros i r Keep R. destruct (H i r R) as [A [B _]]. specialize (Z _ _ Keep R).
     split; [right; lia|]. split; [intros [Bad _]|intros a q (o & _ & _ & Bad & _)]; congruence.
   - intros lw cap (i & r & a & Keep & R & _ & Bad & _). exfalso. exact (Bad (Z _ _ Keep R)).
+  - intros (k & i & Held & _). exact (Auth k i Held).
 Qed.
 Lemma prepared : PacketRoot.Generic.ready W0 md c.
 Proof.
@@ -47,7 +48,7 @@ Proof.
     split; [vm_compute;easy|]. split; [vm_compute;easy|].
     split; [split; [vm_compute;easy|split; [left;vm_compute;easy|intros;reflexivity]]|].
     split; [intros t _ _;constructor;intros;contradiction|]. split; [intros;contradiction|].
-    split; [apply no_frames;[reflexivity|intros b obj Bad;contradiction]|]. split.
+    split; [apply PlainHandles.empty_callers;reflexivity|]. split.
     + split; [split;[vm_compute;lia|split;[reflexivity|do 2 (constructor;[right;now left|]);constructor]]|].
       split; [reflexivity|]. split.
       * split;[exists 4294967303,0;repeat split|split;[exists 8589934631,0;repeat split|exact I]].
@@ -59,10 +60,11 @@ Proof.
             intros pl Lower;vm_compute in Lower;injection Lower as <-;repeat split. }
         split; [intros o info (key & [E|[E|[]]]);injection E as _ <- <-;vm_compute;easy|].
         intros x Meta. split;[reflexivity|]. change (~ (98304 <= x < 132432 \/ 128 <= x < 152 \/ 256 <= x < 768)). pose proof (space x Meta);lia.
-      * split; [split;[intros lw b flag|intros lw n];intros (d & r & a & Bad & _);contradiction|].
+      * split; [apply PlainHandles.empty_shadows|].
         split; [intros x Meta b r Bad;contradiction|]. split;[intros x Bad;contradiction|].
-        split; [intros p cap Bad;contradiction|]. split; [intros x X b obj Bad;contradiction|].
-        split; [intros p cap Bad;contradiction|]. split;[intros i Bad;contradiction|split;intros b Bad;contradiction].
+        split; [intros p cap Bad;contradiction|]. split; [intros x Bad;contradiction|].
+        split; [intros p cap Bad;contradiction|]. split;[intros i Bad;contradiction|].
+        split; [intros k i Bad;contradiction|split;intros b Bad;contradiction].
   - intros i r Bad. discriminate.
   - intros n b x Row Range. injection Row as <-. unfold function_bytes in Range.
     change (~ (98304 <= x < 132432 \/ 128 <= x < 152 \/ 256 <= x < 768)). lia.
@@ -84,7 +86,7 @@ Proof.
     rewrite <- Zero. unfold aux_address. f_equal. apply read_at_agree. intros k Bound.
     rewrite Write. unfold write_at. apply write_bytes_outside. change (0 <= k < 8) in Bound.
     destruct (Hist i r R) as [B _]. lia.
-  - intros u0 u1 m0 K ro ar i r a p lw Hist Heap Keep R _ _ NZ.
+  - intros u0 u1 m0 K ro ar i r a p lw Hist Heap Auth Keep R _ _ NZ.
     contradiction (NZ (zero_array _ _ _ _ _ Hist Heap _ _ Keep R)).
   - apply flat_locals; [reflexivity|intros g [Eq|[]]; injection Eq as <-; reflexivity].
   - apply sample_inline;reflexivity.
@@ -229,15 +231,12 @@ Proof.
     + intros i r H. destruct (one_region _ _ H) as [-> [End _]]. split; [reflexivity|]. split; [exact End|vm_compute;reflexivity].
     + repeat split;try constructor;intros x Bad;contradiction.
     + intros x Bad;contradiction.
-    + intros u0 _ _. constructor.
-      2: intros i r j q Bad;contradiction.
-      8: intros i a q Bad;contradiction.
-      all: intros i r Bad;contradiction.
+    + intros u0 _ _. constructor;intros;contradiction.
     + intros n g flag Bad. discriminate.
     + intros x _ i r Bad. contradiction.
-    + split; [intros lw i flag|intros lw n];intros (d & r & a & Bad & _);contradiction.
+    + apply PlainHandles.empty_shadows.
     + exact Meta.
-    + constructor; [intros x Bad|intros p cap Bad|intros x _ i r Bad| |intros i Bad|intros i Bad];try contradiction.
+    + constructor; [intros x Bad|intros p cap Bad|intros x Bad| |intros i Bad|intros i Bad|intros k i Bad];try contradiction.
       intros p o H. exfalso. change (frame_chain s 0 0 p o) in H. induction H; [contradiction|assumption].
     + intros i Bad; contradiction.
   - split; [apply SelectRetained.empty_locals;reflexivity|]. split.

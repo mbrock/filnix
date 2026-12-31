@@ -9,7 +9,7 @@ From Backend Require Import Asm Plan Abi Layout Regs Amd64Flow Amd64File Amd64Co
   Amd64AuditCompiler Amd64AuditInterface Amd64AuditWorld Gimso SelectDriver
   SelectRuntime Amd64NativeHeap Amd64Machine Amd64Word Amd64Memory Amd64Procedure SelectRep SelectFootprint
   SelectFunctionArgument Amd64ProcedureLoop Amd64Checks Amd64Step Amd64Published SelectLocalSpace.
-From Backend Require SelectGetterExample.
+From Backend Require SelectGetterExample PlainHandles.
 Import ListNotations Argument.
 Local Open Scope string_scope.
 Local Open Scope Z_scope.
@@ -76,7 +76,7 @@ Record ready (w : world) md c : Prop := {
       store as well. The processor writes the [[lower]] first and then
       the address. The relation must hold again after both writes. *)
   pointer_stable : forall v t m (K : SelectFootprint.tracked) ro arrays b obj a p lw,
-    represents_memory w v m -> heap_on K m ro arrays v -> K b -> object_region b (m_regions m) = Some obj ->
+    represents_memory w v m -> heap_on K m ro arrays v -> authorized w K -> K b -> object_region b (m_regions m) = Some obj ->
     r_life obj = Live -> pointer_position (addr b) obj a -> arrays b <> 0 -> ro b = false ->
     access_res m a (Obj b) 8 Write 8 = Some ok -> home_lower w K m ro v lw (ptr_cap p) ->
     0 <= ptr_addr p < 2^64 -> mapped t = mapped v ->
@@ -111,9 +111,9 @@ Proof.
     + split; [|split; [vm_compute; easy|split; [vm_compute; easy|split; [left; vm_compute; easy|reflexivity]]]].
       exists (plain (fun _ => False)). split; [intros t _ _; constructor; intros; contradiction|].
       split; [intros; contradiction|]. split.
-      { apply no_frames; [reflexivity|intros b r Bad; contradiction]. }
+      { apply PlainHandles.empty_callers. reflexivity. }
       split; [intros n; exact I|].
-      split; [intros n g flag; discriminate|]. split; [|split; [split; [intros lw b flag|intros lw n]; intros (d & r & a & Bad & _); contradiction|split; [intros x Meta b r Bad; contradiction|apply empty_registration]]].
+      split; [intros n g flag; discriminate|]. split; [|split; [apply PlainHandles.empty_shadows|split; [intros x Meta b r Bad; contradiction|apply empty_registration]]].
       split.
       2: { split; [|exact (proj2 (proj2 (initial_origins _ _ _ Old)))].
            intros o info (key & [E|[E|[]]]); injection E as A B C; subst; vm_compute; easy. }

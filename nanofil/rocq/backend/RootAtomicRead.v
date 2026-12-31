@@ -23,7 +23,7 @@ Theorem read_pair w md c l u v K ro arrays rt base cap x :
     mapped t = mapped v /\
     (forall y, ~ (limit outer - stack_slack <= y < stack v) -> bytes t y = bytes v y) /\
     reg64_at t RAX = atomic_addr m x /\
-    (forall h, K h -> more h) /\
+    (forall h, K h -> more h) /\ (forall k i, SelectFootprint.handles K k i -> SelectFootprint.handles more k i) /\
     (forall h r, object_region h (m_regions m) = Some r -> r_life r = Live -> more h -> K h) /\
     retained_on w md c l t more ro arr /\ home_lower w more m ro t (reg64_at t RDX) (aux_at m x).
 Proof.
@@ -43,13 +43,13 @@ Proof.
     (proj2 (retained_load _ _ _ _ _ _ _ _ 8 _ _ S64 Heap Source ltac:(cbn; lia) Pass))) as Values.
   cbn zeta in Values. rewrite <- Result in Values. cbn [fst snd] in Values. destruct Values as [AX Entry].
   destruct (retain_read _ _ _ _ _ _ _ _ _ _ _ _ State Source Cap Pass (proj1 Entry) (proj2 Entry))
-    as (more & arr & Grow & Old & Heap' & New).
+    as (more & arr & Grow & Handles & Old & Heap' & New).
   assert (Change : private_change outer v t).
   { intros y Away. split; [apply Bytes; cbn [PacketTransfer.physical call_machine]; fold outer; lia|now rewrite Mapped]. }
   exists t,more,arr. split; [exact Call|]. split; [exact (partial_ok _ _ H _ atomic_partial _ _ Valid Call)|].
   split; [exact Mapped|]. split; [exact Bytes|]. split.
   - exact AX.
-  - split; [exact Grow|]. split; [exact Old|]. split.
+  - split; [exact Grow|]. split; [exact Handles|]. split; [exact Old|]. split.
     + exact (retained_change_by _ _ _ _ _ _ _ _ _ Ready Heap' Mapped Change).
-    + eapply home_change; [exact New|reflexivity|auto|auto|exact (private_metadata_by _ _ _ _ _ Ready Change)].
+    + eapply home_change; [exact New|reflexivity|auto|auto|auto|exact (private_metadata_by _ _ _ _ _ Ready Change)].
 Qed.

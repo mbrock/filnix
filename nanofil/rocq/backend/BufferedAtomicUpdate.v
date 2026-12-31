@@ -26,7 +26,7 @@ Lemma update_retained w md c l last v t K ro arrays (J : tracked) arr rt cas :
   lock_state w (bytes t) (tls (call_machine c)) = lock_state w (bytes v) (tls (call_machine c)).
 Proof.
   intros name m next Ready H Valid Loan Call Prefix [_ Lock Apart Private Data Meta Shadows Initial Held Hidden]
-    (_ & _ & Locks & Same & Saved & _ & _ & Caches) Regions Hist Grow (_ & Rules & Protect & Space & Stable) Back.
+    (_ & _ & Locks & Same & Saved & _ & _ & Caches) Regions Hist Grow (_ & _ & NewHandles & Rules & Protect & Space & Stable) Back.
   destruct (Locks Lock Apart) as [Lock' Apart']. split.
   - constructor; try assumption.
     + now apply (Stable (PacketTransfer.physical c) Loan).
@@ -40,7 +40,7 @@ Proof.
     + eapply keep_metadata; eassumption.
     + eapply BufferedHeld.helper with (name:=name); [exact Ready|exact H|exact Valid|exact Loan|exact Call|exact Prefix|eassumption|exact Held|apply (Space (PacketTransfer.physical c) Loan)| |].
       * intros i I. destruct (Hidden _ I) as [e F]. exact (Back _ _ F eq_refl).
-      * intros lw cap Meta' Lower. eapply home_change; [exact Lower|exact Regions|auto|auto|exact Meta'].
+      * intros lw cap Meta' Lower. eapply home_change; [exact Lower|exact Regions|auto|intros; now apply NewHandles|auto|exact Meta'].
     + unfold next in Regions. rewrite Regions. exact Hidden.
   - apply Same. unfold name. destruct cas; intros [Bad|[Bad|[Bad|[]]]]; discriminate.
 Qed.
@@ -63,6 +63,7 @@ Lemma update_pair w md c l last v rt cas K ro arrays cap x expected p :
       (forall y, stack v + args <= y < stack outer + 8 -> ~ (tls outer <= y < tls outer+24) -> bytes t y = bytes v y) /\
       lock_state w (bytes t) (tls outer) = lock_state w (bytes v) (tls outer) /\
       exists (J : SelectFootprint.tracked) arr, (forall i, K i -> J i) /\
+        (forall k i, handles K k i -> handles J k i) /\
         (forall i r, object_region i (m_regions m) = Some r -> r_life r = Live -> J i -> K i) /\
         retained_on w md c last t J ro arr /\
         (cas = true -> reg64_at t RAX = atomic_addr m x /\ home_lower w J next ro t (reg64_at t RDX) (aux_at m x))
@@ -93,16 +94,18 @@ Proof.
   assert (Back : forall i r, object_region i (m_regions m) = Some r -> r_life r = Live ->
     K i \/ (cas = true /\ snd (atomic_pair v x (arrays b) (addr b)) = addr i /\ aux_at m x = object_cap i (ro i)) -> K i).
   { intros i r F Live [I|(_ & _ & Eq)]; [exact I|].
-    destruct Prev as [[[_ [Bad|(j & E & Keep)]]|(j & obj' & O & Dead & _ & E & _)]|(? & Bad & _)].
+    destruct Prev as [[[_ [Bad|(j & E & Keep)]]|(j & obj' & O & Dead & _ & E & _)]|[(? & Bad & _)|(? & ? & Bad & _) ]].
     + unfold object_cap in Eq. destruct (ro i); congruence.
     + unfold object_cap in Eq,E. destruct (ro i),(ro j); congruence.
     + assert (i = j) by (unfold object_cap in Eq,E; destruct (ro i),(ro j); congruence).
       subst j. rewrite F in O. injection O as <-. congruence.
+    + unfold object_cap in Eq. destruct (ro i); congruence.
     + unfold object_cap in Eq. destruct (ro i); congruence. }
-  destruct (update_retained w md c l last v t K ro arrays (plain (fun i => K i \/ (cas = true /\ snd (atomic_pair v x (arrays b) (addr b)) = addr i /\ aux_at m x = object_cap i (ro i)))) _ rt cas Ready H Valid Loan Call Prefix State
+  destruct (update_retained w md c l last v t K ro arrays (Track (fun i => K i \/ (cas = true /\ snd (atomic_pair v x (arrays b) (addr b)) = addr i /\ aux_at m x = object_cap i (ro i))) (handles K)) _ rt cas Ready H Valid Loan Call Prefix State
     (borrowed_ok _ _ H _ _ _ _ Valid Loan Call) Regions Hist (fun i I => or_introl I) Stable Back) as [After Locks].
-  split; [exact Locks|]. eexists _,_. split; [|split; [|split; [exact After|]]].
+  split; [exact Locks|]. eexists _,_. split; [|split; [|split; [|split; [exact After|]]]].
   - intros i I. now left.
+  - intros k i Held. exact Held.
   - exact Back.
   - intro Compare. destruct (Result Compare) as (AX & DX & Home). rewrite DX. now split.
 Qed.

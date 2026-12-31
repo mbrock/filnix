@@ -9,6 +9,7 @@ From Backend Require Import Amd64Published Asm Abi Layout Regs Amd64Word Amd64Me
   Amd64Flow Amd64Procedure Amd64ProcedureLoop Amd64AuditDecode Amd64File Amd64Poll
   Amd64Compiled Amd64AuditCompiler Amd64AuditInterface Amd64AuditWorld Amd64Checks
   Amd64GetterCache SelectTerms SelectRep Gimso SelectHeap SelectFootprint SelectRuntime SelectCall.
+From Backend Require PlainHandles.
 Import ListNotations PublishedData.
 Local Open Scope string_scope.
 Local Open Scope Z_scope.
@@ -59,7 +60,7 @@ Example physical : arrays_of state (global_id 64) = 96 /\ word_at state 64 = 409
 Proof. vm_compute; repeat split; easy. Qed.
 Definition w on := ImageEnvironment.view_of (symbols on) O
   (SelectRuntime.World (fun _ _ => False) (fun _ _ _ => True) (fun _ _ => True) (fun _ _ => released)
-    (fun _ => (64,64)) (fun _ => None) [] 2064 (fun _ => None) (fun _ => None) (fun _ => false) [] empty_frame (0,0)).
+    (fun _ => (64,64)) (fun _ => None) [] 2064 (fun _ => None) (fun _ _ => False) (fun _ => None) (fun _ => false) [] empty_frame (0,0)).
 (** Both cache words are nonzero. Any proposed entry proof must
     therefore account for the function pointer in the retained table. *)
 Example refused : ~ ready (w false) ArenaEntry.md root.
@@ -69,7 +70,7 @@ Proof.
   destruct (Warm ltac:(vm_compute; discriminate) ltac:(vm_compute; discriminate)) as (_ & _ & Keep & _).
   assert (Ref : shadow_ref K mem0 (arrays_of state) state 4096 (Fn callback)).
   { exists (global_id 64),obj,64. split; [exact Keep|]. vm_compute; repeat split; easy. }
-  discriminate (Shadow _ _ Ref).
+  discriminate (proj1 Shadow _ _ Ref).
 Qed.
 (** We retain just the table. Private writes to the stack or thread
     record cannot change the table, its shadow or the function header. *)
@@ -126,10 +127,13 @@ Proof.
     apply pos in P. subst a. change (shadow_on keep mem0 (fun _ => false) t 96 64 64).
     unfold shadow_on. cbv zeta. rewrite (outside_read t (96+(64-64)) Ch ltac:(lia)).
     do 5 (split; [first [unfold accessible; rewrite Map; reflexivity|vm_compute;easy]|]).
-    right. exists callback. split; [reflexivity|]. change (function_header t 4096).
+    right. left. exists callback. split; [reflexivity|]. change (function_header t 4096).
     unfold function_header,accessible. rewrite Map. rewrite (outside_read t (4096-16) Ch ltac:(lia)), (outside_read t (4096-8) Ch ltac:(lia)). vm_compute; easy.
   - intros b r Hb Found. change (b = global_id 64) in Hb. subst b. change (Some obj = Some r) in Found. injection Found as <-. reflexivity.
   - intros b a q -> Box. contradiction (direct t a q Ch Box).
+  - intros k i Bad. contradiction.
+  - intros k i h j Bad. contradiction.
+  - intros x Bad. now elim (PlainHandles.plain_word _ _ Bad).
 Qed.
 Lemma pin n b : function_lower (w true) n = Some b -> b = 4096.
 Proof.
@@ -191,7 +195,7 @@ Proof.
         change (98304 <= x < 131400+8 \/ 128 <= x < 128+24 \/ 256 <= x < 768) in R.
         split; [right; change (72 <= x); lia|intros [_ A]; change (96 <= x < 104) in A; lia]. }
       split.
-      { apply no_frames; [reflexivity|]. intros b r Hb _. change (b = global_id 64) in Hb. subst b.
+      { apply no_frames; [reflexivity|]. apply PlainHandles.plain_roots. intros b r Hb _. change (b = global_id 64) in Hb. subst b.
         apply (registered (w true) _ _ _ _ key (Cache 16 64) false eq_refl). repeat split. }
       split; [intros n; exact I|]. split.
       { intros n g flag E. destruct (cache _ _ _ E) as [-> ->].
@@ -206,7 +210,7 @@ Proof.
           intros x Meta. split; [reflexivity|]. pose proof (high _ Meta).
           change (~ (98304 <= x < 131400+8 \/ 128 <= x < 128+24 \/ 256 <= x < 768)). lia. }
       split.
-      { split; [intros lw b flag|intros lw n]; intros (d & r & a & -> & F & P & _ & L & C);
+      { apply PlainHandles.plain_shadow. split; [intros lw b flag|intros lw n]; intros (d & r & a & -> & F & P & _ & L & C);
           change (Some obj = Some r) in F; injection F as <-; apply pos in P; subst a.
         - destruct flag; discriminate.
         - change (Fn callback = Fn n) in C. injection C as <-. change (4096 = lw) in L. now subst lw. }

@@ -8,7 +8,7 @@ From Backend Require Import Asm Plan Abi Layout Regs Amd64Flow Amd64Step Amd64Pr
   Amd64Compiled Amd64AuditCompiler Amd64AuditInterface Amd64AuditWorld Amd64Checks Gimso Amd64NativeHeap
   Amd64Machine Amd64Word Amd64Memory Amd64Procedure SelectRep SelectFootprint SelectRuntime SelectTerms
   SelectContext SelectMap SelectFramedSafety SelectCrossMap SelectImport SelectCrossEdge FunctionImage.
-From Backend Require SelectFreeLink ImageViews.
+From Backend Require SelectFreeLink ImageViews PlainHandles.
 From Backend Require Import SelectRebind SelectRetained SelectMapStack SelectMapOrigin SelectStack SelectFramed OpenIR Amd64Survives Amd64StaticUsesLines.
 From Backend Require SelectInv LinkedIR SelectCrossCut.
 Import ListNotations SelectContext SelectCrossMap.
@@ -98,7 +98,7 @@ Definition w := SelectRuntime.World (fun _ _ => False) (fun _ _ _ => True) (fun 
   (fun _ _ => released) (fun _ => (0,0)) (fun _ => None) origins 2576
   (fun n => if name_eqb n (fn_name narrow) then Some 4096 else
             if name_eqb n (fn_name sink) then Some 4192 else None)
-  (fun _ => None)
+  (fun _ _ => False) (fun _ => None)
   (fun n => name_eqb n (fn_name narrow) || name_eqb n (fn_name sink)) [] empty_frame (0,0).
 Definition V := @ImageViews.constant 2 w.
 Definition spec : interface.
@@ -134,15 +134,15 @@ Proof.
       intros r [<-|[]]. right. exists (fn_name narrow). now split.
     + split; [|split; [vm_compute; easy|split; [vm_compute; easy|split; [left; vm_compute; easy|reflexivity]]]].
       exists (plain (fun _ => False)). split; [intros t _ _; constructor; intros; contradiction|].
-      split; [intros; contradiction|]. split; [apply no_frames; [reflexivity|intros b obj Bad; contradiction]|].
+      split; [intros; contradiction|]. split; [apply PlainHandles.empty_callers; reflexivity|].
       split.
       { unfold public_packet. cbn zeta. intro n. unfold paired in *.
         change (args_of (call_function first)) with ([(TAtom "x",Integer L (LocReg "r8"));(TAtom "fn",Pointer (LocReg "d") (LocReg "c"))]).
         change (bindings (call_function first) (call_arguments first)) with ([(TAtom "x",WInt wide);(TAtom "fn",WPtr (mkPtr 4096 (Fn (fn_name narrow))))]).
         cbn [Term.lookup]. destruct (name_eqb n (TAtom "x")); [reflexivity|].
         destruct (name_eqb n (TAtom "fn")); [|exact I]. split; [reflexivity|].
-        exists 4096. split; [reflexivity|]. right. exists (fn_name narrow). vm_compute; repeat split; easy. }
-      split; [intros n g flag; discriminate|]. split; [|split; [split; [intros lw b flag|intros lw n]; intros (d & r & a & Bad & _); contradiction|split; [intros x Meta b obj Bad; contradiction|apply empty_registration]]].
+        exists 4096. split; [reflexivity|]. right. left. exists (fn_name narrow). vm_compute; repeat split; easy. }
+      split; [intros n g flag; discriminate|]. split; [|split; [apply PlainHandles.empty_shadows|split; [intros x Meta b obj Bad; contradiction|apply empty_registration]]].
       split.
       { intros f [E|[E|[]]] which Kind; injection E as Eq; subst f;
         destruct Kind as [<-|[<-|[]]]; eexists; eexists; split;
@@ -185,7 +185,7 @@ Proof.
   - intros t Map Change. constructor; intros; contradiction.
   - intros n g flag. discriminate.
   - intros x P b obj Bad. contradiction.
-  - split; [intros lw b flag|intros lw n]; intros (d & r & a & Bad & _); contradiction.
+  - apply PlainHandles.empty_shadows.
   - intros x X. pose proof (meta _ X) as Range.
     assert (All : forallb (fun y => (bytes sent y =? data y))
       (SelectCrossCut.region 2560 16 ++ SelectCrossCut.region 4080 136 ++
@@ -205,7 +205,7 @@ Proof.
   - intros x X. change (131328 <= x < 131408) in X. split; [exact X|].
     change (~ (98304 <= x < 131328 \/ 128 <= x < 152 \/ 256 <= x < 768)). lia.
   - split; [intros p cap Bad; contradiction|]. split; [intros x X n g flag; discriminate|].
-    split; [intros p cap Bad; contradiction|]. split; [intros x X b obj Bad|split; intros i Bad]; contradiction.
+    split; [intros p cap Bad; contradiction|]. split; [apply PlainHandles.plain_separated; intros x X b obj Bad|split; intros i Bad]; contradiction.
 Qed.
 
 Lemma registered_stack : SelectImport.registered_at w input child frame saved_bytes.
@@ -215,7 +215,9 @@ Proof.
     intros [Bad|[X _]]; [contradiction|exact X].
   - split; [intros x cap; change (False <-> False \/ False); tauto|].
     split; [intros b; change (False <-> False \/ False); tauto|].
-    intros i. split; [intros Bad; contradiction|intros [_ [Bad _]]; contradiction].
+    split.
+    + intros i. split; [intros Bad; contradiction|intros [_ [Bad _]]; contradiction].
+    + intros h i. split; [intros Bad|intros [_ Bad]]; contradiction.
 Qed.
 
 Lemma one_row : rows w src input sent (top sent).
@@ -285,7 +287,7 @@ Proof.
   split; [vm_compute; reflexivity|]. split; [vm_compute; easy|]. split; [vm_compute; reflexivity|].
   split; [intros; reflexivity|]. split; [vm_compute; reflexivity|]. split; [vm_compute; reflexivity|].
   split; [vm_compute; easy|]. split; [exact retained_image|]. split; [reflexivity|].
-  split; [vm_compute; easy|]. split; [intros x cap Bad; contradiction|]. split; [intros x X b r Bad; contradiction|].
+  split; [vm_compute; easy|]. split; [intros x cap Bad; contradiction|]. split; [apply PlainHandles.plain_separated; intros x X b r Bad; contradiction|].
   split; [exact (initial_bytes _ _ _ caller_ready)|]. destruct (initial_regions _ _ _ caller_ready) as [Fit Empty].
   split; [exact Fit|]. split; [exact Empty|]. split; [apply sample_inline; reflexivity|].
   split; [vm_compute; lia|]. split; [vm_compute; reflexivity|apply cells].
@@ -359,7 +361,8 @@ Proof.
   - exact origins2.
   - exists (kept frame),(readonly frame). destruct valid_stack as (Bound & Number & Cache & Typed & Sep & Hidden & Act).
     split; [intros x H;rewrite (BufferEntry.buffer_loan child eq_refl);exact (conj (proj2 (Bound x H)) (Cache x H))|].
-    exact (conj Number (conj Sep (conj Typed (conj (fun i Bad => False_ind _ Bad) (conj Hidden Act))))).
+    split; [exact Number|]. split; [exact Sep|]. split; [exact Typed|].
+    split; [intros i Bad; contradiction|]. split; [intros h i Bad; contradiction|exact (conj Hidden Act)].
   - exact space.
   - apply sample_inline;reflexivity.
   - intros;reflexivity.
@@ -373,6 +376,7 @@ Proof.
     + intros p0 o Path. assert (Only : p0 = 131336 /\ o = 16543).
       { induction Path as [NZ|p0 o Path [-> _] NZ]; [split|exfalso;apply NZ]; vm_compute; reflexivity. }
       destruct Only as [-> ->]. split; [vm_compute;congruence|]. intros ix (_ & _ & I). change (1 <= ix < 1) in I;lia.
+    + apply PlainHandles.plain_authorized.
   - exact (proj1 (proj2 valid_stack)).
   - intros x X. exact (proj2 (proj1 valid_stack x X)).
   - exact origins2.

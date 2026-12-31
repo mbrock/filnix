@@ -37,9 +37,10 @@ Proof.
     + intros r Not. unfold ImageEnvironment.pair_result. rewrite !get_set_reg_other; try reflexivity; intro E; subst r; apply Not; cbn; auto.
     + intros; now split.
     + split; [auto|]. split.
-      * intros K m ro arrays Hist _ Heap. split; [exact Hist|]. split.
-        -- exact (LiveLinks.move _ _ (ImageEnvironment.pair_result 64 v) _ _ _ Hist Heap eq_refl (fun _ _ => eq_refl)).
-        -- split; [intros c _ Rules; eapply no_shadow; eassumption|]. split.
+      * intros K m ro arrays Hist [Auth _] Heap. split; [exact Hist|]. split.
+        -- exact (LiveLinks.move _ _ (ImageEnvironment.pair_result 64 v) _ _ _ Hist Heap Auth eq_refl (fun _ _ => eq_refl)).
+        -- split; [exact Auth|]. split; [intros k j Held; now split|].
+           split; [intros c _ Rules; eapply no_shadow; [exact Hist|exact Heap|exact Auth]|]. split.
            ++ intros c _ Apart. eapply apart_move; [exact Hist|exact Heap|reflexivity|exact Apart].
            ++ split; intros c _ H; exact H.
       * split; [intros; exact Pub|]. repeat split.
@@ -56,9 +57,9 @@ Proof.
     split; [auto|]. split; [auto|]. split; [auto|]. split; [auto|]. split; [intros x Meta; auto|].
     split; [unfold frame_storage; repeat split|]. split; [reflexivity|].
     intros K m ro arrays Hist Next Cache Heap Meta Shadows. exists K,ro,arrays.
-    split; [intros; now split|]. split; [exact Cache|]. split; [auto|].
+    split; [intros; now split|]. split; [auto|]. split; [exact Cache|]. split; [auto|].
     pose proof (Heap _ eq_refl ltac:(intros; now split)) as Real.
-    split; [eapply no_shadow; [exact Next|exact Real]|]. split; [exact Heap|]. split.
+    split; [eapply no_shadow; [exact Next|exact Real|exact (proj1 (proj2 (proj2 Shadows)))]|]. split; [exact Heap|]. split.
     + eapply apart_move; [exact Hist| |reflexivity|exact Meta].
       exact (Heap v eq_refl ltac:(intros; now split)).
     + split; [intros H; exact H|auto].

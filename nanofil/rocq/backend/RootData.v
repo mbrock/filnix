@@ -47,7 +47,7 @@ Proof.
   - intros t _ _ Call Storage _. exists l. split; [apply rt_refl|]. apply Next.
     destruct (external_data_get _ _ H _ _ _ Row _ _ Valid Call) as (Conv & Origin & Survive & Publish & X & Y).
     destruct (Survive K _ _ _ (history_at _ _ _ _ _ _ _ _ State) Live (retained_heap _ _ _ _ _ _ _ _ State))
-      as (Hist & _ & _ & _ & _ & Stable).
+      as (Hist & _ & _ & _ & _ & _ & _ & Stable).
     assert (May : may_publish w name = true) by (apply orb_true_iff; right; exact (proj1 Site)).
     destruct (RootHeld.publish _ _ _ _ _ _ _ _ _ name _ Ready H Valid Loan Call Prefix State
       May Hist (Stable d Loan (objects_at _ _ _ _ _ _ _ _ State))) as (K' & ro' & arr & More & After).

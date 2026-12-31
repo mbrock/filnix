@@ -37,7 +37,7 @@ Lemma positions a : pointer_position 12288 region0 a -> a = 12288 \/ a = 12296.
 Proof. intros P. change (12288 <= a /\ a+8 <= 12304 /\ a mod 8 = 0) in P. pose proof (Z.div_mod a 8 ltac:(lia)). lia. Qed.
 Lemma stack_space : PacketRoot.stack_space W0 (BufferedOrigin.lender first).
 Proof.
-  intros v m Hist K ro arr Heap x [Lo _]. change (98304 <= x) in Lo. split.
+  intros v m Hist K ro arr Heap Auth x [Lo _]. change (98304 <= x) in Lo. split; [|split].
   - intros i r Ki At. destruct (retained _ _ _ _ _ _ _ Hist Heap Ki At) as (-> & -> & Arr).
     split; [right; change (12304 <= x); lia|]. split.
     + intros [_ X]. rewrite Arr in X. change (12416 <= x < 12416 + (12304-12288)) in X. lia.
@@ -50,4 +50,5 @@ Proof.
     change (resolved v (read_at S64 (bytes v) (12416+(a-12288))) = lw) in E.
     pose proof (positions _ P). destruct (shadows _ _ Hist (12416+(a-12288)) ltac:(lia)) as [Even Hi].
     unfold resolved in E. rewrite Even,Z.eqb_refl in E. lia.
+  - intros (k & i & Held & _). exact (Auth k i Held).
 Qed.

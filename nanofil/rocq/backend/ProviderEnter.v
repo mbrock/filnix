@@ -50,7 +50,8 @@ Theorem enter {OutsideStep : OpenIR.effect} {result : FileCall.exit_contract} w 
     let init := seed rt inner im (lo_place lo g) (body_sources g) (bindings fn ys) in
     let next := mkLConfig (mkLFrame g init (SelectLocalStart.pending g) None (Enter (b_label first) None)) callers mem fuel in
     OpenLocated.open_reached OutsideStep md ge c next ->
-    (forall d, K d -> more d) -> (forall d e, object_region d (m_regions mem) = Some (mkRegion d e Stack Live) -> more d -> K d) ->
+    (forall d, K d -> more d) -> (forall kind i, handles K kind i -> handles more kind i) ->
+    (forall d e, object_region d (m_regions mem) = Some (mkRegion d e Stack Live) -> more d -> K d) ->
     retained_on w md c next v more ro arr ->
     Forall2 (fun p x => word_at_class (fst p) x = Some x) (fn_params fn) ys ->
     loaded (lo_place lo g) (bindings fn ys) init ->
@@ -86,12 +87,12 @@ Proof.
     - intros init Load. split; [|exact I].
       exact (ProviderReceipt.receipt OutsideStep w md ge c first bs fuel init b Ready Blocks Var Fuel Enough Words Fresh Load).
     - intros tmp Eq. destruct (ProviderValues.values w md c tmp v K ro arrays b before flags args Pack Var Eq Fresh Empty Root
-        (Held tmp Eq)) as (more & arr & zs & Grow & Prior & New & Given & Fetch).
-      exists more,arr,zs. rewrite <- Eq. exact (conj Grow (conj Prior (conj (ProviderLoan.retained _ _ _ _ _ _ _ _ New) (conj Given Fetch)))).
-    - intros y resume more arr words h inner t init next Path _ Grow Prior State Canon Load Args SP Map Same Reg Size Image Line End Tail.
+        (Held tmp Eq)) as (more & arr & zs & Grow & Handles & Prior & New & Given & Fetch).
+      exists more,arr,zs. rewrite <- Eq. exact (conj Grow (conj Handles (conj Prior (conj (ProviderLoan.retained _ _ _ _ _ _ _ _ New) (conj Given Fetch))))).
+    - intros y resume more arr words h inner t init next Path _ Grow Handles Prior State Canon Load Args SP Map Same Reg Size Image Line End Tail.
       assert (At : stop target = true) by (unfold stop; now rewrite Nat.eqb_refl).
       rewrite At. apply as_tree,SelectRun.leaf.
-      refine (Done y resume more arr words h Path Grow Prior _ Canon Load _ SP Map Same Reg Size Image Line End _).
+      refine (Done y resume more arr words h Path Grow Handles Prior _ Canon Load _ SP Map Same Reg Size Image Line End _).
       + destruct State as [A1 A2 A3 A4 A5 A6 A7 A8 A9 A10]. constructor; try assumption. destruct A9. constructor; assumption.
       + intros Private Low High. destruct (Args Private Low High) as (Pkt & Roots & Loaned & Slots).
         split; [exact Pkt|]. split; [exact Roots|]. split; [|exact Slots]. right.

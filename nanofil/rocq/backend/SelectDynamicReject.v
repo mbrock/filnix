@@ -24,6 +24,7 @@ Lemma reject_run {result : FileCall.exit_contract} (LocalExit : SelectCall.local
   exit_area rc s u -> get_reg S64 RBP u = stack s - 8 ->
   limit (call_machine c) <= stack u <= stack (call_machine c) -> pair_input rc s u (Tmp p) addr lw ->
   retained_on w md c next u K ro arrays -> SelectRuntime.home_lower w K (lc_mem next) ro u lw cap ->
+  SelectTerms.guard_operand lo next lw cap ->
   (forall n, cap = Fn n -> function_pointer ge n = Some (mkPtr lw (Fn n))) ->
   function_check_res ge (mkPtr addr cap) = Some (RTrap NotAFunction) ->
   lreachable ge lo l next -> lfinal ge lo next (Semantics.Trap NotAFunction) ->
@@ -31,7 +32,7 @@ Lemma reject_run {result : FileCall.exit_contract} (LocalExit : SelectCall.local
   (forall j, (pc < j < pc + List.length (loads ++ check))%nat -> cuts os md j = false) ->
   segment FileCall.owned result a hs ge lo (cuts os md) after c false l pc u.
 Proof.
-  intros rc lo loads check Built Unique X Has Honest Ready State Area BP Bounds Pair Heap Root Global Bad Steps Final Here Inside.
+  intros rc lo loads check Built Unique X Has Honest Ready State Area BP Bounds Pair Heap Root Current Global Bad Steps Final Here Inside.
   assert (Small : wrap S64 addr = addr).
   { destruct Pair as [A _]. destruct (nm_find _ _) in A.
     - rewrite A. apply wrap_wrap.

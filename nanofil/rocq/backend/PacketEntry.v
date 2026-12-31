@@ -16,7 +16,7 @@ Proof. change (132064 <= x < 132432 -> ~ (98304 <= x < 132064 \/ 128 <= x < 152 
 Lemma roots_start : caller_roots W (kept F) start m.
 Proof.
   destruct (scan D' start start (kept F) m frame_start eq_refl eq_refl) as (Shape & Words & Aux & _).
-  apply import_map. split; [exact (conj Shape Words)|]. split; [intros b obj Bad; contradiction|exact Aux].
+  apply import_map. split; [exact (conj Shape Words)|]. split; [apply PlainHandles.plain_roots; intros b obj Bad; contradiction|exact Aux].
 Qed.
 Lemma generic_start : PacketRoot.Generic.ready W other child.
 Proof.
@@ -38,10 +38,11 @@ Proof.
     + split; [intros; discriminate|]. split.
       * split; [exact (records D' dst start fixed_start)|]. split; [exact (listed_ok D' start fixed_start)|].
         intros x Meta. split; [reflexivity|]. change (~ (98304 <= x < 132064 \/ 128 <= x < 152 \/ 256 <= x < 768)). pose proof (metadata_range D' x Meta); lia.
-      * split; [split; [intros lw b flag|intros lw n]; intros (d & r & a & Bad & _); contradiction|].
+      * split; [apply PlainHandles.empty_shadows|].
         split; [intros x Meta b r Bad; contradiction|]. split; [intros x X; split; [exact (away x X)|intros; discriminate]|].
-        split; [intros p cap Bad; contradiction|]. split; [intros x X b obj Bad; contradiction|].
-        split; [intros p cap Bad; contradiction|]. split; [intros i Bad; contradiction|split; intros b Bad; contradiction].
+        split; [intros p cap Bad; contradiction|]. split; [apply PlainHandles.plain_separated; intros x X b obj Bad; contradiction|].
+        split; [intros p cap Bad; contradiction|]. split; [intros i Bad; contradiction|].
+        split; [intros kind i Bad; contradiction|split; intros b Bad; contradiction].
   - exact (SelectContext.history _ _ _ _ _ _ _ retained_start).
   - intros n b x Row Range. destruct (pin D' _ _ Row) as [_ ->].
     change (~ (98304 <= x < 132064 \/ 128 <= x < 152 \/ 256 <= x < 768)). unfold function_bytes in Range. lia.
@@ -55,7 +56,7 @@ Proof.
   - intros n [Bad _]. contradiction (nocopy dst n).
   - intros v u t H C. split; [exact (preserve start v u t eq_refl eq_refl H C)|reflexivity].
   - intros. split; [eapply payload; eassumption|reflexivity].
-  - intros v u t K ro arr b r a p lw Hist H Keep Found _ _ NZ. contradiction (NZ (proj2 (proj2 (stored _ _ _ _ _ _ _ Hist H Keep Found)))).
+  - intros v u t K ro arr b r a p lw Hist H _ Keep Found _ _ NZ. contradiction (NZ (proj2 (proj2 (stored _ _ _ _ _ _ _ Hist H Keep Found)))).
   - apply flat_locals; [reflexivity|intros g [E|[]]; injection E as <-; reflexivity].
   - apply sample_inline; reflexivity.
   - exists input. split; [vm_compute; easy|]. intros x X. split; [exact X|exact (away x X)].

@@ -37,7 +37,7 @@ Proof.
   destruct m0 as [mem rs aux atom]. cbn [m_regions]. intros -> H. unfold readable in H. apply andb_true_iff in H as [Bytes Map].
   left. left. right. right. right. left. split; [reflexivity|].
   exists K0,ro0,arr0,PacketHeap.id,obj. split.
-  - apply blank_heap; [apply post_blank; reflexivity| | | |reflexivity|reflexivity].
+  - apply blank_heap; [apply PlainHandles.plain_authorized|apply post_blank; reflexivity| | | |reflexivity|reflexivity].
     + intros x I. apply forallb_forall with (x:=Z.to_nat x) in Map; [now rewrite Z2Nat.id in Map by lia|rewrite in_seq; lia].
     + intros x I. apply low_bytes; [exact Bytes|lia].
     + intros x I. rewrite (low_bytes _ Bytes x ltac:(lia)), <- (inside input x) by lia. now apply cleared.
@@ -54,7 +54,7 @@ Proof.
     pose proof (Z.div_mod a 8 ltac:(lia)).
     destruct (Z_lt_ge_dec a 512); [exists (a/8-32)|exists (a/8-64)]; split; [lia|left; lia|lia|right; lia].
   - destruct r0; [|discriminate]. subst n. destruct (either_file i) as [->| ->]; cbn [Fin.eq_dec] in File.
-    + left. do 4 right. split; [reflexivity|]. split; [reflexivity|]. exists name,41024. split; [reflexivity|].
+    + left. do 4 right. left. split; [reflexivity|]. split; [reflexivity|]. exists name,41024. split; [reflexivity|].
       change (((a =? 41048) || (a =? 41032) || (a =? 41056)) = true) in File. rewrite !orb_true_iff,!Z.eqb_eq in File. simpl. lia.
     + left. right. left. right. change ((a =? 41472) = true) in File. apply Z.eqb_eq in File. subst a.
       destruct (adapter empty_frame) as (x & E0 & B0 & _). change (Some 41472 = Some x) in E0. injection E0 as <-. exact B0.

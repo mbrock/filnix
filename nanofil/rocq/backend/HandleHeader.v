@@ -11,13 +11,11 @@ Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope Z_scope.
 
-Definition payload v b := read_at S64 (bytes v) (b-8) mod 2^48.
+Definition payload := header_target.
 
 (** The loader can put a library address in the low bits. Other runtime
     handles carry their own address there. *)
-Definition header v k b := readable v b /\ b mod 16 = 0 /\
-  (k <> DlHandle -> payload v b = b) /\
-  Z.land (read_at S64 (bytes v) (b-8)) special_type_mask = special_type k * 2^55.
+Definition header := handle_header.
 
 Definition accepts v k b raw := header v k b /\ raw = payload v b.
 

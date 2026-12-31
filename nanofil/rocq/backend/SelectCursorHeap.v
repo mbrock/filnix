@@ -35,7 +35,7 @@ Lemma cursor_intact w c v t K m ro arrays p k x next :
   top_link (call_machine c) t = top_link (call_machine c) v ->
   intact w c u t /\ word_at t (top u+8) = word_at u (top u+8).
 Proof.
-  intros u (_ & Heap & Addr & Lower & _) Get Apart Thread Room Low High NZ
+  intros u (_ & _ & Heap & Addr & Lower & _) Get Apart Thread Room Low High NZ
     (Map & Stack & _ & _ & Meta & Frames & Limit & _) Conv Head.
   destruct (retained_range _ _ _ _ _ _ _ _ 8 _ _ Heap Lower ltac:(lia) (list_read _ _ _ _ _ Get))
     as (id & obj & EqId & Live & Found & Lo & Hi & _).
@@ -83,7 +83,7 @@ Lemma cursor_retained w md c l last v t K ro arrays rt :
   lock_state w (bytes t) (tls (call_machine c)) = lock_state w (bytes v) (tls (call_machine c)).
 Proof.
   intros m next Ready H Valid Loan Call Prefix [_ Lock Apart Private Data Meta Shadows Initial Held Hidden]
-    (_ & _ & Locks & Same & Saved & _ & _ & Caches) Regions Hist (_ & Rules & Protect & Space & Stable).
+    (_ & _ & Locks & Same & Saved & _ & _ & Caches) Regions Hist (_ & _ & NewHandles & Rules & Protect & Space & Stable).
   destruct (Locks Lock Apart) as [Lock' Apart']. split.
   - constructor; try assumption.
     + now apply (Stable c Loan).
@@ -93,7 +93,7 @@ Proof.
     + exact (Rules c Loan Shadows).
     + eapply keep_metadata; eassumption.
     + eapply held_helper with (name:=helper); [exact Ready|exact H|exact Valid|exact Loan|exact Call|exact Prefix|eassumption|exact Held|apply (Space c Loan)|auto|].
-      intros lw cap Meta' Lower. eapply home_change; [exact Lower|exact Regions|auto|auto|exact Meta'].
+      intros lw cap Meta' Lower. eapply home_change; [exact Lower|exact Regions|auto|auto|auto|exact Meta'].
     + unfold next in Regions. rewrite Regions. exact Hidden.
   - apply Same. intros [Bad|[Bad|[Bad|[]]]]; discriminate.
 Qed.

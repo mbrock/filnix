@@ -57,7 +57,7 @@ Proof.
   refine (BufferedDelivery.deliver E w md ge c l v drop o K ro arr g h Ready Fixed Allowed Prog Path Empty Excl Release Final Exit Fit Packet
     (proj1 Amount) Gap Saved Top _ _ Kept Held _ _ _ Slots Account).
   - destruct o as [[| |]| | | | | | | |]; exact Words.
-  - intros p Eq. exact (home_change w K K m m ro ro v t _ _ (Pin p Eq) eq_refl (fun _ H => conj H eq_refl) (fun _ _ _ _ => eq_refl) Meta).
+  - intros p Eq. exact (home_change w K K m m ro ro v t _ _ (Pin p Eq) eq_refl (fun _ H => conj H eq_refl) (fun _ _ H => H) (fun _ _ _ _ => eq_refl) Meta).
   - exact (eq_trans (proj2 (entry_stable _ _ _ P v t m (history_at _ _ _ _ _ _ _ _ Heap) Private)) Lock).
   - intros x X. change (mapped t x = mapped s x). rewrite Map. now apply Back.
   - change (word_at t (tls s) = limit s). rewrite <- Limit. apply read_at_agree. intros i I. cbn in I. apply Agree. unfold cc,cc_at. lia.

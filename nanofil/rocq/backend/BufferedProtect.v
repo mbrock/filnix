@@ -78,6 +78,6 @@ Proof.
   replace (frame_link rc s + cx_base (rc_cx rc)) with (get_reg S64 RBP u) by
     (rewrite (proj1 Frame); unfold frame_link,at_slot; lia).
   unfold word_at. rewrite (read_at_agree S64 (bytes entry) (bytes u)).
-  - eapply home_change; [exact Root|reflexivity|auto|auto|exact Meta].
+  - eapply home_change; [exact Root|reflexivity|auto|auto|auto|exact Meta].
   - rewrite (proj1 Frame). apply Intact. left. now exists key,off.
 Qed.

@@ -30,7 +30,7 @@ Proof.
   - unfold fetch. do 3 eexists. split; [reflexivity|]. split.
     + exists (Basic (Ordinary (ILoad z (mkAddress RAX 0) RAX))). split; [destruct half; reflexivity|].
       intros p n r Touch. rewrite file_attempted_basic in Touch. injection Touch as <- <- <-. rewrite At.
-      right. right. split; [reflexivity|]. split; [reflexivity|]. right. now right.
+      right. right. split; [reflexivity|]. split; [reflexivity|]. right. right. now left.
     + intros h pc. unfold file_step. cbn [local_call extra_decode helper_form is_ret].
       assert (Decode : audit_decode (fetch half) = Some (Ordinary (ILoad z (mkAddress RAX 0) RAX))) by (destruct half; reflexivity).
       unfold fetch,ins in Decode. rewrite (audit_decode_sound rt h _ _ u Decode). cbn [audit_step Amd64Step.step].

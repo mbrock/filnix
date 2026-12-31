@@ -27,7 +27,7 @@ Proof.
   { unfold layout_of. now rewrite allocated_inventory. }
   change (home_lower w K m ro t (contents s t d) (ptr_cap p)).
   rewrite (Slots n P d Member (or_intror (conj eq_refl (eq_sym Slot)))).
-  eapply home_change; [exact (Old _ _ Class Need Skip Read d Slot)|reflexivity|auto|auto|exact Meta].
+  eapply home_change; [exact (Old _ _ Class Need Skip Read d Slot)|reflexivity|auto|auto|auto|exact Meta].
 Qed.
 
 Section Store.
@@ -63,7 +63,7 @@ Proof.
   - refine (SelectLocalHomes.keep_homes w md c l u K ro l t K ro s Before After Homes eq_refl eq_refl _ _ _).
     + intros pl rc P C _. exact (conj (area _ _ _ _ _ _ _ _ State _ _ P C) (Words _ _ P C)).
     + reflexivity.
-    + intros lw cap Old. eapply home_change; [exact Old|reflexivity|auto|auto|exact Meta].
+    + intros lw cap Old. eapply home_change; [exact Old|reflexivity|auto|auto|auto|exact Meta].
   - eapply SelectLocalState.carry; [exact Alive|reflexivity|reflexivity|reflexivity|exact Point|exact Point|reflexivity|auto|exact Before|exact After|].
     intros pl rc f P C x n Test.
     eapply SelectLocalKeep.kept_binding; [exact Test|exact (area _ _ _ _ _ _ _ _ State _ _ P C)|exact (Words _ _ P C)].
@@ -167,7 +167,7 @@ Proof.
        { eapply SelectAuxPrivate.private_arrays; [exact Valid|exact Fn|exact Plan|exact Ctx|exact Meta|reflexivity|exact Heads|
            exact (area _ _ _ _ _ _ _ _ (running _ _ _ State) _ _ Plan Ctx)|].
          intros e Good _ Ne. unfold t. rewrite spill_other; [reflexivity|congruence|exact (slot_align _ _ _ _ Good)|exact (slot_align _ _ _ _ Slot)]. }
-       intros e _ Al Away Old. eapply classified_more with (K:=K) (m:=lc_mem l); [exact Meta| |].
+       intros e _ Al Away Old. eapply classified_more with (K:=K) (m:=lc_mem l); [exact Meta| |auto|].
        - intros y obj Keep At. split; [exact Keep|now exists obj].
        - unfold t. rewrite spill_other; [exact Old| |exact Al|exact (slot_align _ _ _ _ Slot)].
          intro Eq. subst e. exact (Away KAux (or_introl eq_refl) Aux). }

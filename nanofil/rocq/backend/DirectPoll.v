@@ -17,7 +17,7 @@ Local Open Scope Z_scope.
     for the calls it accepts. *)
 Definition change_permissions valid loan (w : world) := SelectRuntime.World valid loan
  (represents_memory w) (lock_state w) (getter_pair w) (data_cache w) (origin_table w)
- (singleton w) (function_lower w) (fast_object w) (imported w) (imported_data_names w)
+ (singleton w) (function_lower w) (issued w) (fast_object w) (imported w) (imported_data_names w)
  (registered_frame w) (local_space w).
 Definition deny w := change_permissions (fun _ _ => False) (borrows w) w.
 Lemma still_honest w r : honest w r -> honest (deny w) r.
@@ -42,10 +42,17 @@ Proof.
     refine (conj Spec (conj Label (conj Mem (conj State (conj _ Args))))).
     split; [exact Place|]. split; [|exact Rest]. exists K.
     refine (conj Heap (conj Apart (conj Stack (conj _ (conj Packet (conj Cache (conj Tables _))))))).
-    + refine (conj Links (conj Frames (conj _ Slots))). intros b obj B O. specialize (Roots b obj B O).
-      clear B O. induction Roots; [apply SelectRuntime.direct|apply auxiliary|eapply registered|eapply through_shadow]; eassumption.
+    + refine (conj Links (conj Frames (conj _ Slots))). destruct Roots as (Auth & Mark & Roots).
+      assert (Lift : forall b, traced w K (call_machine f) (saved_origin (call_machine f)) (call_memory f) b ->
+        traced (change_permissions valid loan w) K (call_machine f) (saved_origin (call_machine f)) (call_memory f) b).
+      { intros b Path. induction Path; [apply SelectRuntime.direct|apply auxiliary|eapply registered|eapply through_shadow]; eassumption. }
+      split; [exact Auth|]. split; [|intros; apply Lift; now apply Roots with obj].
+      intros k i H. destruct (Mark k i H) as [A|[A|(b & obj & a & Trace & More)]]; [now left|right; now left|].
+      right. right. exists b,obj,a. split; [now apply Lift|exact More].
     + split; [|split; [intros x P; exact (Protect x (protect _ _ _ _ _ _ _ P))|exact Before]].
-      destruct Rules as [R F]. split; [|exact F]. intros l b g S. destruct (R l b g S) as [L H].
+      destruct Rules as (R & F & Auth & Away). split.
+      2: { split; [exact F|]. split; [exact Auth|]. intros x Word P. apply (Away x Word). now apply protect. }
+      intros l b g S. destruct (R l b g S) as [L H].
       split; [exact L|]. intro E. destruct (H E) as (A & P & B).
       split; [exact A|]. split; [|exact B]. intros x X T. apply (P x X). now apply protect.
   - destruct Locals. constructor; assumption.
@@ -128,7 +135,7 @@ Proof.
       try (unfold contract; intros; discriminate); try (intros ? ? _; reflexivity); try (unfold atomic_update; intros; contradiction).
     - intros K v t _ E. change (Some v = Some t) in E. injection E as E. subst t.
       split; [split; [constructor; unfold Amd64AuditTransfer.kept_regs; auto|reflexivity]|].
-      intros m ro arrays Hist _ Heap. split; [exact Hist|]. split; auto.
+      intros m ro arrays Hist [Auth _] Heap. split; [exact Hist|]. unfold keeps_heap; auto 8.
     - intros name Report v t _ Call. unfold reporter in Report.
       repeat destruct Report as [E|Report]; try contradiction; subst name; discriminate.
     - intros name Partial v t _ Call. unfold partial in Partial.

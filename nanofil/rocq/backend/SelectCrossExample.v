@@ -6,7 +6,7 @@ From Stdlib Require Import List String ZArith Bool Lia Relations.
 From Nanofil Require Import Term Syntax Values Memory Semantics ExternalMachine.
 From Backend Require Import Asm Plan Abi Layout Regs Amd64Flow Amd64Step Amd64File Amd64Machine
   Amd64Word Amd64Memory Amd64Procedure Amd64Compiled Amd64AuditCompiler Amd64ProcedureLoop
-  Gimso SelectRuntime SelectRep SelectRebind SelectRetained SelectContext SelectMap SelectMapStack
+  Gimso SelectRuntime PlainHandles SelectRep SelectRebind SelectRetained SelectContext SelectMap SelectMapStack
   SelectFramed SelectFramedSafety OpenIR SelectImport SelectNine SelectStubExample SelectLinkExample
   SelectCrossMap SelectCrossRun SelectCrossImage SelectCrossCut.
 From Backend Require SelectInv SelectDriver SelectFamilies SelectLibrary.
@@ -79,17 +79,18 @@ Proof.
   split; [reflexivity|]. split; [reflexivity|]. split; [vm_compute; reflexivity|].
   split.
   { destruct (scan _ (or_intror eq_refl)) as (Shape & Words & _). split; [now split|].
-    intros b Word key obj Eq Live At. split; [exact Live|now exists obj]. }
+    apply kept_plain. intros b Word key obj Eq Live At. split; [exact Live|now exists obj]. }
   split; [|intros _ _ n _ Room; exact Room]. constructor.
   - exact preserved_bytes.
   - intros p cap Bad. contradiction.
-  - intros x X b obj Bad. contradiction.
+  - apply plain_separated. intros x X b obj Bad. contradiction.
   - intros p o Path. assert (Only : p = 131360 /\ o = 32768).
     { induction Path as [NZ|p o Path [-> _] NZ]; [split|exfalso; apply NZ]; vm_compute; reflexivity. }
     destruct Only as [-> ->]. split; [vm_compute; reflexivity|]. split; [vm_compute; reflexivity|].
     intros q (i & (_ & _ & Range) & _). change (0 <= i < 0) in Range. lia.
   - intros i Bad. contradiction.
   - intros b Bad. contradiction.
+  - intros k i Bad. contradiction.
 Qed.
 
 Lemma built : validated dst /\ compiles_to_amd64 dst listing /\ SelectDriver.covered SelectFamilies.family dst.

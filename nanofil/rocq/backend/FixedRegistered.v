@@ -40,7 +40,7 @@ Theorem carry w md c b K ro : let s := call_machine c in let u := call_machine b
   protected_apart w s K m (arrays_of s) s -> heap_on K m ro (arrays_of s) u ->
   registration D w b K ro.
 Proof.
-  intros s u m D Stable Roots (Space & _ & Sep & Typed & Pins & Hidden & Active)
+  intros s u m D Stable Roots (Space & _ & Sep & Typed & Pins & HPins & Hidden & Active)
     Mem Loan Map Above Head TLS Meta Change Apart Heap.
   pose proof (FixedOlder.survives w c u K m Roots Map Above) as Old.
   pose proof (FixedOlder.lift w c u K m Roots Map Above Head TLS) as Lift.
@@ -50,14 +50,18 @@ Proof.
   unfold registration. cbn zeta. rewrite Mem. fold u. split.
   - intros x X. destruct (Space x X) as [Out Cache]. split; [intro L; exact (Out (Loan _ L))|exact Cache].
   - split; [exact (numbers w md c u Stable Old Meta Keep Lift)|]. split.
-    + intros x X i obj B O. destruct (Sep x X i obj B O) as (Payload & Array & Boxes).
+    + intros x X. split; [exact (proj1 (Sep x X))|].
+      intros i obj B O. destruct (proj2 (Sep x X) i obj B O) as (Payload & Array & Boxes).
       unfold in_array,box_at,arrays_of. rewrite (proj2 (array_on _ _ _ _ _ Heap i obj B O)).
       split; [exact Payload|]. split; [exact Array|]. intros a q Box. apply Boxes with a.
       eapply same_box; [reflexivity| |exact Box]. intros r R y Y. exact (private_shadow _ _ _ _ _ _ _ Apart Change i r B R y (or_introl Y)).
     + split.
       * intros p cap Root. assert (Eq : word_at u p = word_at s p).
         { apply read_at_agree. intros i I. apply Keep. apply (proj1 (entry_slots _ _ _ Stable p cap Root)). cbn in I. lia. }
-        rewrite Eq. eapply home_change; [exact (Typed p cap Root)|reflexivity|auto|auto|exact Meta].
-      * split; [|exact (conj Hidden Active)]. intros i Pin. destruct (Pins i Pin) as [F P]. split; [|exact P].
-        exact (proj2 (frozen_trace w s u K m K m _ _ i Roots Meta Old Keep Lift F) eq_refl).
+        rewrite Eq. eapply home_change; [exact (Typed p cap Root)|reflexivity|auto|auto|auto|exact Meta].
+      * split.
+        -- intros i Pin. destruct (Pins i Pin) as [F P]. split; [|exact P].
+           exact (proj2 (frozen_trace w s u K m K m _ _ i Roots Meta Old Keep Lift F) eq_refl).
+        -- split; [|exact (conj Hidden Active)]. intros k i Pin. destruct (HPins k i Pin) as [F P]. split; [|exact P].
+           exact (proj2 (frozen_source w s u K m _ _ i Roots Meta Old Keep Lift F) eq_refl).
 Qed.

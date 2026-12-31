@@ -43,7 +43,7 @@ Proof.
   refine (RootMoves.result_roots_by w md os addr ge [] c root next v t parent pl caller v Live (fun _ => conj eq_refl Cells) Ready Control Empty Prior Plan Ctx State Frame eq_refl Local Map'
     Origins Program Member _ _).
   { intros K' ro' Meta _ e Al Away Old. rewrite (Payload e Al (fun n => Away (KTmp n) (or_intror (ex_intro _ n eq_refl)))).
-    eapply SelectMapKeep.classified_more; [exact Meta| |exact Old]. intros y obj Held At. split; [exact Held|now exists obj]. }
+    eapply SelectMapKeep.classified_more; [exact Meta| |intros k0 i0 h0; exact h0|exact Old]. intros y obj Held At. split; [exact Held|now exists obj]. }
   intros K' ro' Meta [Old _] n [a k] Class Need Not Read off Low.
   apply (proj1 (proj1 (in_body w md c next v K' ro' (fun n => Point n None)))) in Old.
   specialize (Old n (mkPtr a k) Class Need Not Read off Low).
@@ -52,7 +52,7 @@ Proof.
   rewrite (proj1 Frame) in Old. rewrite (proj1 (body_frame _ _ _ _ _ Body)). unfold SelectRuntime.word_at.
   assert (Cell : out (HSlot off) = CCap k) by (rewrite <- Low; now apply (LocatedLive.lower_read _ _ _ a)).
   pose proof (Writes off k Cell Al) as Eq. unfold contents,at_slot in Eq. rewrite Eq.
-  eapply SelectRetained.home_change; [exact Old|reflexivity|auto|auto|exact Meta].
+  eapply SelectRetained.home_change; [exact Old|reflexivity|auto|auto|auto|exact Meta].
 Qed.
 
 (** A pointer result replaces one root. For a scalar, all of the
@@ -106,7 +106,7 @@ Proof.
         (fun Head Meta => SelectMapLocal.same_words _ _ _ _ v z eq_refl eq_refl (Slots Head Meta)) Free Saved Plan Ctx Framed (fun _ _ N => N)
         Point Head TLS Apart Map Private Same (ex_intro _ v (conj Frame (conj eq_refl eq_refl))) _).
       intros Meta Active. split; [exact Active|]. eexists. split; [exact Read|]. rewrite Word.
-      eapply SelectRetained.home_change; [exact Root|reflexivity|auto|auto|exact Meta]. }
+      eapply SelectRetained.home_change; [exact Root|reflexivity|auto|auto|auto|exact Meta]. }
     refine (RootMoves.adapter_pointer_roots w md os addr ge c root next z t d parent off pl caller v mid (proj2 Prior) Temp Ready Control Empty (proj1 Prior) Plan Ctx State Low
       Frame Good eq_refl eq_refl Local _ Map' Origins (conj Valid (conj Plain (conj Keep Env))) Member Away Payload (Keeps mid Old)). now rewrite Word.
 Qed.

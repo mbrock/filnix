@@ -532,7 +532,8 @@ AMD64 = Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Asm Amd64Xmm Amd64Tota
   BufferedGetterRow BufferedBegin BufferedRedirect BufferedCompiled \
   BufferedThunk BufferedPacket BufferedFreeSegment BufferedBridge \
   BufferedFree BufferedNamed BufferedChildren BufferedComplete \
-  BufferedLabel JointLabel MainInstance BufferedControl
+  BufferedLabel JointLabel MainInstance BufferedControl \
+  PlainHandles StackCompatibility SlotControl
 
 REGS = OrderProof RegsProof LivenessRounds LivenessSweep LivenessCells RegsLiveSets \
   RegsLiveTotal RegsGenKill RegsLiveFixed RegsLivePaths RegsColorChoice RegsColorSafe \

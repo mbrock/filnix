@@ -312,7 +312,10 @@ Lemma packet_epilogue {functions : FileCall.table} {result} pc last o K ro array
     get_reg S64 RAX v = 0 ->
     get_reg S64 RDX v = get_reg S64 RDX u -> get_reg S64 RCX v = get_reg S64 RCX u ->
     xmm_bits v = xmm_bits u -> FileCall.returned_words K ro (lc_mem last) c (caller_pc s) v o) ->
-  (match FileCall.returned_pointer o with Some p => match ptr_cap p with Fn n => functions n = Some (get_reg S64 RCX u) | _ => True end
+  (match FileCall.returned_pointer o with Some p => match ptr_cap p with
+    | Fn n => functions n = Some (get_reg S64 RCX u)
+    | Special _ i => get_reg S64 RCX u = addr i
+    | _ => True end
    | _ => True end) ->
   reports functions result ge lo c last u K ro o (get_reg S64 RCX u) ->
   fragment result a c ge lo post (rframe_pop rc ++ rsuccess rc Plan.Registers) pc l u.
@@ -343,7 +346,10 @@ Lemma epilogue {functions : FileCall.table} {result} pc last o K ro arrays : ret
   (forall v, private_change s u v -> get_reg S64 RAX v = 0 ->
     get_reg S64 RDX v = get_reg S64 RDX u -> get_reg S64 RCX v = get_reg S64 RCX u ->
     xmm_bits v = xmm_bits u -> FileCall.registers K ro (lc_mem last) (fn_ret (call_function c)) (caller_pc s) v o) ->
-  (match FileCall.returned_pointer o with Some p => match ptr_cap p with Fn n => functions n = Some (get_reg S64 RCX u) | _ => True end
+  (match FileCall.returned_pointer o with Some p => match ptr_cap p with
+    | Fn n => functions n = Some (get_reg S64 RCX u)
+    | Special _ i => get_reg S64 RCX u = addr i
+    | _ => True end
    | _ => True end) ->
   reports functions result ge lo c last u K ro o (get_reg S64 RCX u) ->
   fragment result a c ge lo post (rframe_pop rc ++ rsuccess rc Plan.Registers) pc l u.
@@ -404,7 +410,8 @@ Lemma pair_exit {functions : FileCall.table} {result} md c {rt code} (a : addres
   lreachable ge lo first last ->
   returns_outside a c -> private_heap s K m ro arrays u ->
   (forall v, private_change s u v -> lower_on K m ro v lw cap) ->
-  (match cap with Fn n => functions n = Some lw | _ => True end) ->
+  (match cap with Fn n => functions n = Some lw
+    | Special _ i => lw = addr i | _ => True end) ->
   reports functions result ge lo c last u K ro (Ret (WPtr (mkPtr (wrap S64 x) cap))) lw ->
   implements result md c a ge lo (rejump_lines rc b None (EJumpPlain (PReturnValue (RClass P) src Plan.Registers)))
     first u (fun _ _ => False).

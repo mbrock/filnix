@@ -35,7 +35,7 @@ Definition origins := (None,1536,1792) :: sample_origins "inner" 109.
 Definition model := SelectRuntime.World (fun _ _ => False) (fun _ _ _ => True)
   (fun v mem => mem = m /\ accessible S32 32 v = true)
   (fun _ _ => released) (fun _ => (0,0)) (fun _ => None) origins 2064 (fun _ => None)
-  (fun _ => None) (fun _ => false) [] empty_frame (0,0).
+  (fun _ _ => False) (fun _ => None) (fun _ => false) [] empty_frame (0,0).
 
 (** The caller saved 2064 at address 131464. Neither an object nor
     a function has that address. We check the frame separately from
@@ -60,14 +60,14 @@ Proof.
     split; [exists None; now left|]. split; [change (131432+8 <= 131448); lia|].
     split; [apply sample_frame; [reflexivity|lia]|].
     split; [reflexivity|]. split; [reflexivity|]. split; [reflexivity|]. split; [change (0+0 <= 1); lia|reflexivity].
-  - split; [intros b obj Bad; contradiction|].
+  - split; [split; [intros k i Bad; contradiction|split; intros; contradiction]|].
     split.
     { intros p o Link. destruct (Only _ _ Link) as [-> ->]. split; [intros; change (1 < 2^32-1); lia|].
       intros i (_ & _ & Range). change (1 <= i < 1) in Range. lia. }
     intros b (p & o & Link & _ & _ & i & Range & _ & Word) Nonzero.
     destruct (Only _ _ Link) as [-> ->]. change (0 <= i < 1) in Range.
     assert (i = 0) by lia. subst i. change (2064 = b) in Word. subst b.
-    right. right. repeat split; try reflexivity; discriminate.
+    right. right. left. repeat split; try reflexivity; discriminate.
 Qed.
 
 (** The runtime may restrict a helper to the original caller. A new
@@ -147,7 +147,10 @@ Proof.
              [change (2064-16 <= x < 2064) in Range; lia| |discriminate].
            change (In (key,o,info) origins) in Entry.
            destruct Entry as [E|[E|[E|[]]]]; injection E as A B C; subst; unfold sample_address in *; lia.
-      * split; [split; [intros lw b flag|intros lw n]; intros (d & r & addr & Bad & _); contradiction|].
+      * split.
+        { split; [intros lw b flag (d & r & addr & Bad & _); contradiction|].
+          split; [intros lw n (d & r & addr & Bad & _); contradiction|].
+          split; [intros k i Bad|intros x (k & i & Bad & _)]; contradiction. }
         split; [intros x Meta b obj Bad; contradiction|apply empty_registration].
   - split; reflexivity.
   - intros n b x Bad. discriminate.
@@ -165,7 +168,7 @@ Proof.
       unfold stack_slack. lia.
     + rewrite Map. exact (proj1 (all_mapped_spec _ _ _) M i I).
   - intros v t mem K ro arrays b obj addr z value [-> _] _ _ Found. destruct (Only _ _ Found) as [_ ->]. discriminate.
-  - intros v t mem K ro arrays b obj addr p lw [-> _] _ _ Found. destruct (Only _ _ Found) as [_ ->]. discriminate.
+  - intros v t mem K ro arrays b obj addr p lw [-> _] _ _ _ Found. destruct (Only _ _ Found) as [_ ->]. discriminate.
   - apply flat_locals; [reflexivity|]. intros g [E|[]]. injection E as <-. reflexivity.
   - apply sample_inline; reflexivity.
   - apply empty_confined.

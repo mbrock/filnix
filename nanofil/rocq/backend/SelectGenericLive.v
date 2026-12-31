@@ -70,7 +70,7 @@ Proof.
     destruct (packet_root _ _ _ _ _ Paired Param) as (addr & low & p & lw & Src & Val & Word & Root).
     exists addr,low,p,lw. split; [exact Src|].
     split; [exact (Load n P _ Temp Val)|]. split; [exact Word|].
-    eapply SelectRetained.home_change with (K:=K) (m:=m) (ro:=ro); [exact (Root K ro Active)|reflexivity|auto|auto|exact Meta]. }
+    eapply SelectRetained.home_change with (K:=K) (m:=m) (ro:=ro); [exact (Root K ro Active)|reflexivity|auto|auto|auto|exact Meta]. }
   pose proof (push_live w md ge c f st locals b lead rest j cs m fuel res (pd_conv pd) (RawCall res (Tmp q) args) g first bs init
     pl rc s u ls _ entry (proj1 Objects) Framed Live (Single.raw_call_defs _ _ _) Valid Plain Reads Env Ready Path Roots Skip Blocks Plan Ctx Body Chain
     (ex_intro _ rt Count) (proj1 Link) eq_refl Child Map Change Same (ex_intro _ os (ex_intro _ rt (ex_intro _ a

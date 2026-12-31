@@ -7,7 +7,7 @@ From Nanofil Require Import Term Syntax Maps Values Memory Semantics.
 From Backend Require Import Asm Plan Abi Layout Regs Amd64Flow Amd64Step Amd64ProcedureLoop
   Amd64File Amd64Compiled Amd64AuditCompiler Amd64AuditInterface Amd64AuditWorld Amd64Checks
   Gimso Amd64NativeHeap Amd64Machine Amd64Word Amd64Memory Amd64Procedure SelectRep SelectFootprint
-  SelectRuntime SelectTerms SelectStubExample SelectNine SelectLinkExample SelectCrossEntry SelectCrossRun.
+  SelectRuntime PlainHandles SelectTerms SelectStubExample SelectNine SelectLinkExample SelectCrossEntry SelectCrossRun.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope list_scope.
@@ -16,7 +16,7 @@ Local Open Scope Z_scope.
 Definition origins := [(Some ("inner","c"),896,1024); (Some ("inner","n"),960,1280)] ++ sample_origins "outer" 112.
 Definition image_world history := SelectRuntime.World (valid_call model) (borrows model) history
   (lock_state model) (getter_pair model) (data_cache model) origins 2064 (function_lower model)
-  (fast_object model) (imported model) [] empty_frame (0,0).
+  (issued model) (fast_object model) (imported model) [] empty_frame (0,0).
 
 (** Both files read the same origin records. Even when the caller
     never inspects the callee's counts, the loader must supply them. *)
@@ -69,9 +69,9 @@ Proof.
     + constructor; [vm_compute; easy|reflexivity|vm_compute; easy|vm_compute; easy|left; vm_compute; easy|intros r Bad; contradiction].
     + split; [|split; [vm_compute; easy|split; [vm_compute; easy|split; [left; vm_compute; easy|reflexivity]]]].
       exists (plain (fun _ => False)). split; [intros t _ _; constructor; intros; contradiction|].
-      split; [intros; contradiction|]. split; [apply no_frames; [reflexivity|intros b obj Bad; contradiction]|].
+      split; [intros; contradiction|]. split; [apply empty_callers; reflexivity|].
       split; [unfold public_packet; cbn zeta; apply paired_one; reflexivity|].
-      split; [intros n g flag; discriminate|]. split; [|split; [split; [intros lw b flag|intros lw n]; intros (d & r & a & Bad & _); contradiction|split; [intros x Meta b obj Bad; contradiction|apply empty_registration]]].
+      split; [intros n g flag; discriminate|]. split; [|split; [apply empty_shadows|split; [intros x Meta b obj Bad; contradiction|apply empty_registration]]].
       split.
       { intros f Member which Kind. destruct (proj1 (initial_origins _ _ _ Old) f Member which Kind) as (p & info & Listed & Counts).
         exists p,info. split; [right; right; exact Listed|exact Counts]. }
@@ -93,7 +93,7 @@ Proof.
       change (~ (98304 <= x < 131400 \/ 128+16 <= x < 128+24 \/ 256 <= x < 768)).
       pose proof (metadata_span _ Meta). lia.
   - intros v t m K ro a b obj p z value [[Empty _] _] _ _ Found. rewrite Empty in Found. discriminate.
-  - intros v t m K ro a b obj p ptr lw [[Empty _] _] _ _ Found. rewrite Empty in Found. discriminate.
+  - intros v t m K ro a b obj p ptr lw [[Empty _] _] _ _ _ Found. rewrite Empty in Found. discriminate.
   - apply flat_locals; [reflexivity|]. intros g [E|[]]. injection E as <-. reflexivity.
   - exact (initial_cc _ _ _ Old).
   - apply empty_confined.

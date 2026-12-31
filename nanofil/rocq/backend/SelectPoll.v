@@ -217,13 +217,13 @@ Proof.
   destruct (borrowed_ok _ _ H _ poll_helper _ _ Valid Loan Call) as (Maps & Keep & Locks & _ & Saved & _ & _ & Caches).
   pose proof (retained_heap _ _ _ _ _ _ _ _ State) as Heap.
   destruct State as [Hist Lock Apart Private Data Meta Shadows Initial Held Hidden].
-  destruct (Survive _ _ _ Hist Roots Heap) as (Next & _ & Rules & Protect & Space & Stable).
+  destruct (Survive _ _ _ Hist Roots Heap) as (Next & _ & _ & _ & Rules & Protect & Space & Stable).
   destruct (Locks Lock Apart) as [Lock' Apart'].
   split; [exact Conv|]. split.
   { constructor; try assumption; [now apply (Stable c Loan)|exact (cache_unchanged _ _ _ _ _ _ Data Caches)|
       exact (Protect c Loan Meta)|exact (Rules c Loan Shadows)|eapply keep_metadata; eassumption|].
     eapply held_helper with (name:=poll_helper); [exact Ready|exact H|exact Valid|exact Loan|exact Call|exact Prefix|eassumption|exact Held|apply (Space c Loan)|auto|].
-    intros lw cap Same Lower. eapply home_change; [exact Lower|reflexivity|auto|auto|exact Same]. }
+    intros lw cap Same Lower. eapply home_change; [exact Lower|reflexivity|auto|auto|auto|exact Same]. }
   split; [intros x L; rewrite Maps by assumption; now apply Map|].
   intros x Range Bound Hole Outside. apply Keep; [apply lent_stack; unfold stack_slack; lia|assumption|].
   change (stack v + 0 <= x /\ (x < top v + 8 \/ top v + 8 + 8 <= x) /\ True). intuition lia.

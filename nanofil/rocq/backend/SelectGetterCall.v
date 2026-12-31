@@ -98,7 +98,7 @@ Proof.
           (proj1 (proj2 Roots))).
       - split; auto.
       - exact (retained_change _ _ _ _ _ _ _ _ _ Ready State Mapped Private).
-      - right. exists n. split; [reflexivity|]. split; [exact Row|exact (proj2 (linked_functions _ _ H _ _ Row) _ _ Hist)]. }
+      - right. left. exists n. split; [reflexivity|]. split; [exact Row|exact (proj2 (linked_functions _ _ H _ _ Row) _ _ Hist)]. }
     assert (Global : lookup n (ge_globals ge) = Some (mkPtr (payload_base g) (object_cap (global_id (payload_base g)) flag))).
     { apply (linked_imported_value _ _ _ Env n _ _ Value). unfold imported_data in Row.
       destruct (existsb _ _) eqn:Listed; [|discriminate]. pose proof (linked_data _ _ H _ _ _ Row) as Link.
@@ -193,7 +193,7 @@ Proof.
     - unfold y,reg64_at. rewrite get_set_reg_same by reflexivity. exact Small.
     - split; auto.
     - eapply retained_change; [exact Ready|exact Kept|reflexivity|intros; split; reflexivity].
-    - right. exists n. split; [reflexivity|now split]. }
+    - right. left. exists n. split; [reflexivity|now split]. }
   destruct (checked_getter _ _ Test) as (lk & align & items & linkage & flags & Member & Flags & Fits).
   destruct (In_nth_error _ _ Member) as [i At].
   destruct (getter_position _ _ _ _ _ _ _ _ _ Built Unique At Flags) as (dst & Label & Warm & Cold & Interior & Table & Defined).

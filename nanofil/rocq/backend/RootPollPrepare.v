@@ -55,7 +55,7 @@ Theorem prepare_poll w md rt c inner l s u ls loc which pl rc K ro arrays :
   In which ["n";"c"] -> symbol_address rt (origin_label (name_text (fn_name f)) which) = Some loc -> 0 <= loc < size_modulus S64 ->
   retained_on w md c l u K ro arrays -> demands w md K m ro u lf (get_reg S64 RBP u) [] ->
   SelectMap.mapped_slots w outer K m u -> waiting_all w md K m ro u (lc_callers l) ls ->
-  let small := plain (fun b => K b /\ traced w K (arg (fun _ => false)) loc m b) in
+  let small := scanned w K (arg (fun _ => false)) loc m in
     retained_on w md c l u small ro arrays /\
     demands w md small m ro u lf (get_reg S64 RBP u) [] /\ waiting_all w md small m ro u (lc_callers l) ls /\
     forall h, let v := arg h in let p := top v + 8 in
@@ -94,7 +94,8 @@ Proof.
   { destruct (PacketRoot.Generic.initial_call _ _ _ Ready) as (_ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & args & plan & ctx & k & flags & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & (_ & _ & _ & _ & Pins & _)).
     intros i Pin. exact (proj1 (Pins i Pin)). }
   destruct (collect_frame_by w md rt c inner l s v ls loc which pl rc K ro arrays (lf_store lf)
-    Valid Plain Reads Preserve Honest Frozen ltac:(intros p Low' Up; apply (RootScan.stack_word _ _ _ u p Ready Map); fold outer; lia)
+    Valid Plain Reads Preserve Honest Frozen (RootScan.frozen_handles _ _ _ Ready)
+    ltac:(intros p Low' Up; apply (RootScan.stack_word _ _ _ u p Ready Map); fold outer; lia)
     T Saved Later All
     ltac:(lia) Thread NZ Fn Plan Ctx Framed (Frame _) Kind Symbol
     (retained_change_by _ _ _ _ _ v _ _ _ Preserve Keep eq_refl ltac:(intros; split; reflexivity))

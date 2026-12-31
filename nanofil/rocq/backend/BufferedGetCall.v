@@ -86,16 +86,16 @@ Proof.
       pose proof (SelectAuxGetter.cell_floor _ _ _ _ _ _ _ Hi Cell Q). apply Words; lia.
   - intros t (x & cap & K' & ro' & arr & Lookup & Keep & Origin & Lock & Addr & Lower & Grow & New & Root).
     assert (Next : retained_on w md c l t K' ro' arr) by (destruct New as [? ? ? ? ? ? ? ? Held ?]; destruct Held; constructor; try assumption; constructor; assumption).
-    assert (Private : suspended_demands w md inner l u (plain (fun i => K i /\ traced w K u (passed u) m i)) ro).
+    assert (Private : suspended_demands w md inner l u (scanned w K u (passed u) m) ro).
     { unfold suspended_demands in Older |- *. cbv zeta in Older |- *. unfold top_link in Top |- *. now rewrite T,Top. }
     pose proof (waiting_at _ _ _ _ _ _ _ _ _ Chain (here _ _ _ _ _ _ _ _ State) Parents Private) as All.
     destruct (BufferedAfter.returned (how:=how) w md os rt a c inner s f st locals cs b ins j m fuel u t pl rc ls _ ro K' ro' st arrays Valid Setup (linked_origins _ _ H) Fn Anchor Kept Small State Map Chain Parents
       Plan Ctx Framed Body Protect NZ Low End (proj1 Range) Keep ltac:(destruct Origin as [Same|Changed]; [now left|right; now rewrite Changed,Passed]) Grow Now All) as (Held & Back & After & Suspended & Active & Slots).
     apply (Done t x cap K' ro' arr); try assumption.
-    + intros h obj NewRoot Found Kind. exact (proj1 (proj2 (proj2 Grow) h obj NewRoot Found Kind)).
+    + intros h obj NewRoot Found Kind. exact (proj1 (proj2 (proj2 (proj2 Grow)) h obj NewRoot Found Kind)).
     + intros Alive Local p r P C F y k d o e Y E T' X i I.
       pose proof (proj2 (Trace ltac:(discriminate) Alive Local) p r P C F y k d o e Y E T' X i I) as Old.
-      eapply home_change; [exact Old|reflexivity|exact (proj1 Grow)|exact (proj1 (proj2 Grow))|intros; now split].
+      eapply home_change; [exact Old|reflexivity|exact (proj1 Grow)|exact (proj1 (proj2 Grow))|exact (proj1 (proj2 (proj2 Grow)))|intros; now split].
     + intros d Good.
       pose proof (convention_after w (PacketTransfer.physical c) s u t Keep (eq_trans TLS (eq_trans Thread T)) (proj1 Frame) (proj1 Range) ltac:(change (stack s <= stack outer); lia) ltac:(cbn [PacketTransfer.physical call_machine]; fold outer in Range |- *; lia)) as Conv.
       refine (proj1 (stack_kept _ _ _ _ (proj1 Conv) (at_slot s d) _)).

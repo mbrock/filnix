@@ -64,7 +64,7 @@ Proof.
       rewrite BP,(proj1 (body_frame _ _ _ _ _ Body)). unfold contents,at_slot in Word. unfold SelectRuntime.word_at. rewrite Word.
       rewrite <- Pm in Low. pose proof (Old y ptr Member Need Free Read d Low) as Root.
       rewrite (proj1 (body_frame _ _ _ _ _ Body)) in Root.
-      eapply home_change; [exact Root|reflexivity|auto|auto|exact (private_metadata_by _ _ _ _ _ Preserve Change)].
+      eapply home_change; [exact Root|reflexivity|auto|auto|auto|exact (private_metadata_by _ _ _ _ _ Preserve Change)].
     + split.
       { rewrite CS in Chain,Count.
         assert (Same : forall t, suspended_demands w md c next t K ro <-> suspended_demands w md inner next t K ro).
@@ -82,7 +82,7 @@ Proof.
         { exact (RootLocalArrays.local_arrays w md c K ro f pl rc st locals cs b rest j m fuel s u v Ready Valid MemberF Plan Ctx
             (area _ _ _ _ _ _ _ _ After _ _ Plan Ctx) (entry_aligned _ _ _ _ _ _ _ _ Active)
             Bounds (SelectLocalState.active_base _ _ _ _ (here _ _ _ _ _ _ _ _ After)) Sep Meta Heads Alive Homes). }
-        intros d (i & Range & ->) _ _ OldWord. eapply SelectMapKeep.classified_more with (K:=K) (m:=m); [exact Meta| |].
+        intros d (i & Range & ->) _ _ OldWord. eapply SelectMapKeep.classified_more with (K:=K) (m:=m); [exact Meta| |auto|].
         - intros y o Live Found. split; [exact Live|now exists o].
         - unfold contents. erewrite read_at_agree; [exact OldWord|]. intros byte J. apply Bytes.
           exact (proj2 (SelectLocalRow.outside_row _ _ _ _ _ _ _ s Valid MemberF Plan Ctx X) i byte Range J). }

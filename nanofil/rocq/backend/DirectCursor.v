@@ -100,7 +100,7 @@ Proof.
   pose proof (proj1 (proj2 Closed i Scope) _ _ _ Over) as There.
   pose proof Ask as (_ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & Enter0 & (_ & _ & Base & _ & Less & _) & _).
   fold C in Enter0,Less. pose proof (Z.lt_le_trans _ _ _ Less Bound) as Smaller.
-  pose proof (DirectEntry.inherit_space _ (W j d) _ _ _ Enter0 Base Less eq_refl ParentSpace) as ChildSpace.
+  pose proof (DirectEntry.inherit_space _ (W j d) _ _ _ Enter0 Base Less eq_refl eq_refl ParentSpace) as ChildSpace.
   destruct (Dynamic i D origin site b xs m p u F thread d name j q
     (proj2 (proj2 (proj2 Start))) Ask Over Target Reached Smaller) as [Runtime Sites].
   destruct (Routes i D origin Called Start Ready ParentSpace _ _ _ _ _ _ _ _ _ _ _ _ Ask Over) as [Route Found].

@@ -88,7 +88,7 @@ Proof.
   destruct Diagnosis as [(cap & _ & Match)|Special].
   - left. now exists ro,cap.
   - right. left. split; [reflexivity|]. exists K,ro,arrays,(ptr_cap p).
-    destruct Input as (_ & Heap & _ & Lower & _). exact (conj Heap (conj Lower Special)).
+    destruct Input as (_ & _ & Heap & _ & Lower & _). exact (conj Heap (conj Lower Special)).
 Qed.
 End Consume.
 

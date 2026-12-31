@@ -47,6 +47,7 @@ Qed.
 Definition world0 := SelectRuntime.World (fun _ _ => False) (fun _ _ _ => True)
   (fun v _ => accessible S32 32 v = true) (fun _ _ => released) (fun _ => (0,0)) (fun _ => None) [] 2064
   (fun n => if name_eqb n (fn_name f) then Some object else None)
+  (fun _ _ => False)
   (fun n => if name_eqb n (fn_name f) then Some (1,pc 500000 fast) else None)
   (fun _ => false) [] empty_frame (lo,hi).
 Lemma meta : metadata_kept world0 start after.

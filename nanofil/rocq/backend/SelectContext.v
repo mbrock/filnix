@@ -70,7 +70,7 @@ Record outermost w o image floor : Prop := {
     represents_memory w t (store_bytes m a (Z.of_nat (size_bytes z)) value) /\
     lock_state w (bytes t) (tls (call_machine o)) = lock_state w (bytes v) (tls (call_machine o));
   pointer_writes : forall v t m (K : SelectFootprint.tracked) ro arrays b obj a p lw,
-    represents_memory w v m -> heap_on K m ro arrays v -> K b -> object_region b (m_regions m) = Some obj ->
+    represents_memory w v m -> heap_on K m ro arrays v -> authorized w K -> K b -> object_region b (m_regions m) = Some obj ->
     r_life obj = Live -> pointer_position (addr b) obj a -> arrays b <> 0 -> ro b = false ->
     access_res m a (Obj b) 8 Write 8 = Some ok -> home_lower w K m ro v lw (ptr_cap p) ->
     0 <= ptr_addr p < 2^64 -> mapped t = mapped v ->

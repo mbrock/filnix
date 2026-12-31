@@ -57,7 +57,7 @@ Lemma store_retained w md c l v t name K ro arrays arr rt :
   retained_on w md c l t K ro arr /\ lock_state w (bytes t) (tls (call_machine c)) = lock_state w (bytes v) (tls (call_machine c)).
 Proof.
   intros Kind Ready H Valid Call Prefix [_ Lock Apart Private Data Meta Shadows Initial Held Hidden] Loan
-    (_ & _ & Locks & Same & Saved & _ & _ & Caches) Hist (_ & Rules & Protect & Space & Stable).
+    (_ & _ & Locks & Same & Saved & _ & _ & Caches) Hist (_ & _ & NewHandles & Rules & Protect & Space & Stable).
   destruct (Locks Lock Apart) as [Lock' Apart']. split.
   - constructor; try assumption.
     + now apply (Stable c Loan).
@@ -66,7 +66,7 @@ Proof.
     + exact (Rules c Loan Shadows).
     + eapply keep_metadata; eassumption.
     + eapply held_helper with (name:=name); [exact Ready|exact H|exact Valid|exact Loan|exact Call|exact Prefix|eassumption|exact Held|apply (Space c Loan)|auto|].
-      intros lw cap Meta' Lower. eapply home_change; [exact Lower|reflexivity|auto|auto|exact Meta'].
+      intros lw cap Meta' Lower. eapply home_change; [exact Lower|reflexivity|auto|auto|auto|exact Meta'].
   - apply Same. destruct Kind as [[->| ->]| ->]; intros [Bad|[Bad|[Bad|[]]]]; discriminate.
 Qed.
 
@@ -114,7 +114,7 @@ Proof.
     pose proof (proj1 (exit_link _ _ _ Area Framed)). unfold frame_link,at_slot. lia. }
   destruct (current_origin _ _ _ _ _ _ _ _ State _ _ Plan Ctx Framed) as (which & Either & Symbol).
   rewrite <- (proj1 (previous _ _ _ Frame Framed TLS)) in Symbol.
-  set (small := plain (fun x => K x /\ traced w K u (word_at u (top u+8)) m x)).
+  set (small := scanned w K u (word_at u (top u+8)) m).
   assert (Current : retained_on w md c curr u K ro arrays) by (destruct Heap; constructor; assumption).
   destruct (collect_frame w md rt c curr s u ls _ which pl rc K ro arrays original Valid Plain Reads Ready H Map Chain Parents
     ltac:(lia) TLS NZ Fn Plan Ctx Framed Body Either Symbol Current Live (proj2 (proj2 Scanned)) All) as (Kept & Roots & Now & Older).

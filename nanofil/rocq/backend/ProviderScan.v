@@ -42,12 +42,13 @@ Proof.
   - unfold mapped_slots in *. rewrite Head,Zero in *. destruct Old as (Outer & Words & Rows & Cover).
     split; [exact Outer|]. split; [|split; [|exact Cover]]; intros p o Link; exfalso; clear -Link; induction Link; auto.
   - assert (Eq : saved_origin u = word_at u (top u+8)) by (unfold saved_origin; now rewrite (proj2 (Z.eqb_neq _ _) NZ)).
-    refine (SelectAuxCut.grow w s u (plain (fun b => K b /\ traced w K u (saved_origin u) m b)) m _ _ _ _).
+    refine (SelectAuxCut.grow w s u (scanned w K u (saved_origin u) m) m _ _ _ _ _).
     + unfold mapped_slots in *. rewrite Head,Eq in *. destruct Old as (Outer & Words & Rows & Cover).
       split; [exact Outer|]. split; [exact (proj2 (scan_small _ _ _ _ _ _ _ (conj Shape Words)))|].
       split; [|exact Cover]. eapply SelectAuxOrigin.scan_aux; [|reflexivity|reflexivity|reflexivity|exact Shape|exact Rows].
       unfold stack. pose proof (get_reg_range S64 RSP s). lia.
     + intros b obj [B Traced] Found. split; [split; [exact B|now left]|now exists obj].
+    + intros k i [Held Seen]. split; [exact Held|now left].
 Qed.
 
 Lemma after w c u v K m more next ro flags : let s := call_machine c in
@@ -57,7 +58,7 @@ Lemma after w c u v K m more next ro flags : let s := call_machine c in
   borrowed_storage w c helper u v -> thread_call 0 None u v -> extends K m ro more next flags ->
   callers_linked w s s v /\ mapped_slots w s more next v /\ top_link s v = top s /\ lock_state w (bytes v) (tls s) = released.
 Proof.
-  intros s Shape Held Meta SP TLS Head Links (Outer & Rows) Lock (_ & _ & _ & Free & Change & Storage & _) [_ Top] [Grow Regions].
+  intros s Shape Held Meta SP TLS Head Links (Outer & Rows) Lock (_ & _ & _ & Free & Change & Storage & _) [_ Top] (Grow & Handles & Regions).
   assert (Eq : top_link u u = top_link s s) by (unfold top_link at 1; rewrite TLS; exact Head).
   assert (Same : top_link s v = top s).
   { change (top_link u v = top_link u u) in Top. rewrite Eq in Top. unfold top_link at 1 in Top. now rewrite TLS in Top. }
@@ -66,7 +67,7 @@ Proof.
   { intros b obj Keep At. split; [now apply Grow|exists obj; exact (proj1 (Regions _ _ At (or_introl Keep)))]. }
   rewrite Head in Rows. change (top_link u u = top s) in Eq. rewrite <- Eq in Rows.
   destruct (SelectFreeExit.helper_callers w c s u v K more m next helper TLS ltac:(lia) Eq Links Storage Change
-    (no_hole _ _) More ltac:(fold s;lia) Rows) as [New Slots].
+    (no_hole _ _) More Handles ltac:(fold s;lia) Rows) as [New Slots].
   split; [exact New|]. split.
   - unfold mapped_slots. rewrite Same. split; [exact (ProviderOuter.original w c u v Shape Held Outer Meta SP Head Storage)|now rewrite Eq in Slots].
   - split; [exact Same|]. rewrite <- Lock. apply Free. cbn. intuition discriminate.

@@ -7,7 +7,7 @@ From Nanofil Require Import Term Syntax Values Memory Semantics.
 From Backend Require Import Asm Layout Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Flow
   Amd64File Amd64Checks Located Gimso SelectTerms SelectRep SelectRuntime SelectRetained SelectHelper
   SelectImportedExample ViewFiles ViewReady ViewCold LockHeap LockHelpers LockReady ColdOrigin AdapterFiles AdapterReady.
-From Backend Require SelectCold ImageOrigin FunctionImage.
+From Backend Require SelectCold ImageOrigin FunctionImage PlainHandles.
 Import ListNotations PublishedData.
 Local Open Scope string_scope.
 Local Open Scope Z_scope.
@@ -44,9 +44,10 @@ Proof.
   - intros t _ _. constructor; intros; contradiction.
   - exact first_cache.
   - intros x Meta b r Bad. contradiction.
-  - split; [intros lw b flag|intros lw n]; intros (d & r & a & Bad & _); contradiction.
+  - apply PlainHandles.empty_shadows.
   - intros x X. split; reflexivity.
-  - constructor; [intros x X|intros p cap Bad|intros x X b r Bad|intros p o Link|intros i Bad|intros b Bad];
+  - constructor; [intros x X|intros p cap Bad|apply PlainHandles.plain_separated; intros x X b r Bad
+      |intros p o Link|intros i Bad|intros b Bad|intros k i Bad];
       try contradiction; repeat split; reflexivity.
   - intros b Bad. contradiction.
 Qed.
@@ -59,7 +60,7 @@ Proof.
   { intros p o Link. pose proof (proj1 (one p o Link)) as P. clear Link. subst p.
     change (131200 <= 131200 /\ 0 <> 131200). lia. }
   split; [split; [vm_compute; easy|split; [vm_compute; easy|split; [vm_compute; easy|now exists []]]]|].
-  split; [|intros b r Bad; contradiction]. split; [left; reflexivity|].
+  split; [|apply PlainHandles.plain_roots; intros b r Bad; contradiction]. split; [left; reflexivity|].
   intros p o Link. destruct (one p o Link) as [P O]. clear Link. subst p o. split; [apply Z.le_refl|].
   split; [eexists; now left|]. intros i Index. change (5 < 2^32-1 /\ 0+0 <= 5 /\ 5-0-0 <= i < 5-0) in Index. lia.
 Qed.

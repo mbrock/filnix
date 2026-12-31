@@ -44,7 +44,7 @@ Proof.
     destruct (lf_store (lc_frame next) (pm_home pm n)) as [[x| |]| |]; try discriminate.
     destruct (lf_store (lc_frame next) (HSlot d)); try discriminate. now injection Read as <-. }
   change (home_lower w K (lc_mem l) ro v (contents s v d) (ptr_cap p)).
-  eapply home_change with (K:=K) (ro:=ro); [|reflexivity|auto|auto|exact Meta].
+  eapply home_change with (K:=K) (ro:=ro); [|reflexivity|auto|auto|auto|exact Meta].
   destruct (Flow n d _ Slot Al Cell) as [[Not Bits]|[(src & ptr & off & Decl & Use & Input & Cap & Lower & Bits)|[Null Zero]]].
   - rewrite Bits. destruct (Carry n Need Class Not d Slot) as [Needed Eq].
     eapply Old; [exact Class|exact Needed|simpl; tauto|now rewrite <- Eq|exact Slot].

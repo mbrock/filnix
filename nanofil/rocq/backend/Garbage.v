@@ -38,6 +38,6 @@ Qed.
 (** The retained snapshot therefore refutes the stronger claim. *)
 Lemma not_roots : ~ caller_roots w (kept heap) input promoted.
 Proof.
-  intros (_ & _ & Root & _). apply (untraced RelayControl.snapshot_id).
+  intros (_ & _ & (_ & _ & Root) & _). apply (untraced RelayControl.snapshot_id).
   exact (Root RelayControl.snapshot_id RelayControl.snapshot_region I eq_refl).
 Qed.

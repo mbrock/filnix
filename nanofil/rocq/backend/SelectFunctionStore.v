@@ -101,6 +101,9 @@ Proof.
   { rewrite (read_at_agree S64 _ (write_at S64 (write_at S64 image 96 4096) 64 123) 96); [reflexivity|].
     intros i I. apply Bytes. change (0 <= i < 8) in I. lia. }
   constructor.
+  10: { intros k i Bad. contradiction. }
+  10: { intros k i h j Bad. contradiction. }
+  10: { intros x (k & i & Bad & _). contradiction. }
   2: { intros b r d other -> -> _ _ Ne. contradiction. }
   8: { intros b a q -> (r & Found & [Lo [Hi _]] & _ & Align & Word).
        change (Some obj = Some r) in Found. injection Found as <-.
@@ -126,7 +129,7 @@ Proof.
     unfold shadow_on. change (arrays (Oid 64 O)) with 96. change (96 =? 0) with false. cbv [Values.addr]. cbn beta iota zeta.
     split; [lia|]. split; [vm_compute; easy|]. split; [unfold accessible; rewrite Map; reflexivity|].
     change (96+(64-64)) with 96. rewrite Tag. split; [reflexivity|].
-    split; [reflexivity|]. right. exists target. now split.
+    split; [reflexivity|]. right. left. exists target. now split.
   - reflexivity.
 Qed.
 
@@ -186,7 +189,7 @@ Proof.
     assert (Heap : heap_on retained after writable arrays finish) by (apply stored; [vm_compute; reflexivity|vm_compute; reflexivity|exact Header]).
     split; [exact Header|]. split; [exact Heap|]. split.
     + exists retained,writable,arrays. split; [exact Heap|]. split; [vm_compute; reflexivity|].
-      split; [vm_compute; reflexivity|]. right. exists target. split; [reflexivity|].
+      split; [vm_compute; reflexivity|]. right. left. exists target. split; [reflexivity|].
       assert (Lower : get_reg S64 RCX finish = 4096) by (vm_compute; reflexivity). now rewrite Lower.
     + split; [reflexivity|]. split; [vm_compute; reflexivity|]. split; [vm_compute; reflexivity|].
       split; [intros r [<-|[<-|[<-|[<-|[<-|[]]]]]]; vm_compute; reflexivity|]. split; vm_compute; reflexivity.

@@ -38,7 +38,7 @@ Definition frame := Footprint (fun x => 176 <= x < 184) (fun _ _ => False).
 Definition lender := set_reg S64 RSP 37056 (input Create).
 Definition w := World valid (fun c _ _ => call_machine c = lender)
   (fun v m => m = memory (decode v) /\ exists e out, v = state e out) (fun _ _ => released) (fun _ => (0,0)) (fun _ => None)
-  arena_origins 2064 (fun _ => None) (fun _ => None) (fun _ => false) [] frame (16,32).
+  arena_origins 2064 (fun _ => None) (fun _ _ => False) (fun _ => None) (fun _ => false) [] frame (16,32).
 
 Lemma picture e (out : bool) : image (if out then after e else before e) (state e out).
 Proof. split; [intros x R; cbn [state mkMachine bytes]; now rewrite (proj2 (Z.ltb_lt _ _) (proj2 R))|reflexivity]. Qed.
@@ -87,41 +87,48 @@ Proof.
   - destruct (found _ _ _ _ N B F) as [[-> ->]|[-> ->]]; unfold in_array; rewrite ?A; cbn [addr id target obj other r_end]; destruct h; cbn [array]; lia.
   - intros a q Q. destruct (box _ _ _ _ _ _ Im A Q) as (_ & _ & ->). lia.
 Qed.
-Lemma apart h v (K : SelectFootprint.tracked) arrays : image h v -> arrays id = array h -> ~ K gone -> separated frame K (memory h) arrays v.
+Lemma apart h v (K : SelectFootprint.tracked) arrays : image h v -> arrays id = array h -> ~ K gone ->
+  authorized w K -> separated frame K (memory h) arrays v.
 Proof.
-  intros Im A N x X b r B F. change (176 <= x < 184) in X.
+  intros Im A N Auth x X. split; [intros (k & i & Held & _); contradiction (Auth k i Held)|].
+  intros b r B F. change (176 <= x < 184) in X.
   split; [destruct (found _ _ _ _ N B F) as [[-> ->]|[-> ->]]; cbn [addr id target obj other r_end]; lia|]. split.
   - destruct (found _ _ _ _ N B F) as [[-> ->]|[-> ->]]; unfold in_array; rewrite ?A; cbn [addr id target obj other r_end]; destruct h; cbn [array]; lia.
   - intros a q Q. destruct (box _ _ _ _ _ _ Im A Q) as (_ & _ & ->). lia.
 Qed.
-Lemma rules h K arrays v : image h v -> arrays id = array h -> shadow_rules w lender K (memory h) arrays v.
+Lemma rules h K arrays v : image h v -> arrays id = array h -> authorized w K -> shadow_rules w lender K (memory h) arrays v.
 Proof.
-  intros Im A. assert (Edge : forall lw cap, shadow_ref K (memory h) arrays v lw cap ->
+  intros Im A Auth. assert (Edge : forall lw cap, shadow_ref K (memory h) arrays v lw cap ->
     (lw = 0 /\ cap = CNone) \/ (lw = 160 /\ cap = Obj target)).
   { intros lw cap (b & r & a & _ & F & P & NZ & <- & <-). exact (shadow_value _ _ _ _ _ _ Im A F P NZ). }
-  split; [|intros lw n H; destruct (Edge _ _ H) as [[_ E]|[_ E]]; discriminate].
+  split; [|split; [intros lw n H; destruct (Edge _ _ H) as [[_ E]|[_ E]]; discriminate|]].
+  2: { split; [exact Auth|]. intros x (k & i & Held & _). contradiction (Auth k i Held). }
   intros lw b flag Ref. destruct (Edge _ _ Ref) as [[_ E]|[-> E]]; destruct flag; try discriminate.
   injection E as E. subst b. split; [intros; contradiction|]. intro Eq. split; [unfold accessible; rewrite (proj2 Im); reflexivity|]. split.
   - intros x X Bad. exact (outside _ _ _ _ x Im A ltac:(lia) Bad (fun H => H)).
-  - split; [intros d cap H Ne; destruct (Edge _ _ H) as [[-> _]|[-> _]]; cbn [addr target] in *; lia|].
+  - split; [intros x _ (k & i & Held & _); contradiction (Auth k i Held)|].
+    split; [intros d cap H Ne; destruct (Edge _ _ H) as [[-> _]|[-> _]]; cbn [addr target] in *; lia|].
     split; [intros d r _ F; destruct (lookup _ _ _ F) as [[[-> _]|[-> _]]|[-> _]]; congruence || discriminate|].
     intros d f H. destruct (Edge _ _ H) as [[Bad _]|[_ D]]; [discriminate|destruct f; cbn [object_cap] in D; congruence].
 Qed.
 Lemma keeps h t n v K m ro arrays (J : SelectFootprint.tracked) next a' : next = memory h -> image h t ->
-  maps h ro a' -> J target -> ~ J gone -> keeps_heap w K (loans w n v) v t m ro arrays J next ro a'.
+  maps h ro a' -> J target -> ~ J gone -> authorized w K -> authorized w J ->
+  keeps_heap w K (loans w n v) v t m ro arrays J next ro a'.
 Proof.
-  intros -> Im Maps T N. pose proof (proj1 (proj2 (proj2 Maps))) as A.
-  split; [now apply heap_image|]. split.
+  intros -> Im Maps T N Old Auth. pose proof (proj1 (proj2 (proj2 Maps))) as A.
+  split; [now apply heap_image|]. split; [exact Auth|]. split; [intros k i Held; contradiction (Old k i Held)|]. split.
   - intros c Loan _. change (call_machine c = lender) in Loan. rewrite Loan. now apply rules.
   - split; [intros c Loan _; change (call_machine c = lender) in Loan; rewrite Loan; now apply protected|].
     split; [intros c Loan _; now apply apart|]. intros c Loan _ u M Change.
     change (call_machine c = lender) in Loan. rewrite Loan in Change.
-    apply heap_image; [split; [exact (safe_bytes _ _ _ Im Change)|now rewrite M,(proj2 Im)]|assumption|assumption|assumption].
+    apply heap_image; [split; [exact (safe_bytes _ _ _ Im Change)|now rewrite M,(proj2 Im)]|exact Maps|exact T|exact N|exact Auth].
 Qed.
 
-Lemma rooted_input e (K : SelectFootprint.tracked) : ~ K gone -> rooted w K (input e) (word_at (input e) (top (input e)+8)) (memory (before e)).
+Lemma rooted_input e (K : SelectFootprint.tracked) : ~ K gone -> authorized w K ->
+  rooted w K (input e) (word_at (input e) (top (input e)+8)) (memory (before e)).
 Proof.
-  intros N b r B F. apply direct.
+  intros N Auth. split; [exact Auth|]. split; [intros k i Held; contradiction (Auth k i Held)|].
+  intros b r B F. apply direct.
   exists 36960,1536. split; [apply current; discriminate|]. split; [discriminate|].
   split; [exists None; now left|]. destruct (found _ _ _ _ N B F) as [[-> ->]|[-> ->]]; [exists 0|exists 1]; split; [vm_compute; easy|split; reflexivity|vm_compute; easy|split; reflexivity].
 Qed.

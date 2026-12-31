@@ -55,11 +55,12 @@ Qed.
 
 Lemma stack_law : PacketRoot.stack_space (at_file V JointFiles.root) JointFiles.first.
 Proof.
-  intros v m Hist K ro arr Heap x [Lo _]. change (98304 <= x) in Lo. split.
+  intros v m Hist K ro arr Heap NoneIssued x [Lo _]. change (98304 <= x) in Lo. split.
   - intros b r Kept At. destruct (retained _ _ _ _ _ _ _ Hist Heap Kept At) as (Zero & Shape).
     split; [right; destruct Shape as [[-> ->]|[-> ->]]; [change (80 <= x)|change (81936 <= x)]; lia|]. split; [intros [Bad _]; contradiction|].
     intros a q (z & _ & _ & Bad & _). contradiction.
-  - intros lw cap (b & r & a & Kept & At & _ & Bad & _). exfalso. apply Bad.
+  - split; [|intros (k & i & Held & _); contradiction (NoneIssued k i Held)].
+    intros lw cap (b & r & a & Kept & At & _ & Bad & _). exfalso. apply Bad.
     exact (proj1 (retained _ _ _ _ _ _ _ Hist Heap Kept At)).
 Qed.
 

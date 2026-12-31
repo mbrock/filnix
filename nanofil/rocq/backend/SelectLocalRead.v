@@ -114,7 +114,7 @@ Proof.
       { unfold t. rewrite get_set_reg_other by discriminate. rewrite get_set_reg_same by reflexivity. rewrite wrap_small by apply read_at_range. now rewrite (proj1 Same). }
       rewrite Lower in Update.
       destruct (pair_frame w md os a c s f st st out locals cs b ins rest j m fuel u v' K K ro arrays dest _ _ _ _ Valid At Origins Scanned Ready Active Plan Ctx Current Wait Free State M Local
-        (fun _ H => H) (fun _ _ _ _ H => H) Heap Root Update (or_intror (conj (SelectAuxCut.prior_headers _ _ _ _ _ _ _ _ _ u _ _ Active Live ltac:(discriminate) Plan Ctx ltac:(intros ? ? ? ?; reflexivity)) Words)) Prior)
+        (fun _ H => H) (fun _ _ H => H) (fun _ _ _ _ H => H) Heap Root Update (or_intror (conj (SelectAuxCut.prior_headers _ _ _ _ _ _ _ _ _ u _ _ Active Live ltac:(discriminate) Plan Ctx ltac:(intros ? ? ? ?; reflexivity)) Words)) Prior)
         as [Frame New].
       rewrite Boundary. apply local_leaf. split; [reflexivity|]. split; [apply Site|]. constructor; try assumption.
       * destruct Path as (ticks & init & first & Negative & BeginPath & Reach). exists ticks,init,first.
@@ -125,7 +125,7 @@ Proof.
       * destruct New as (Heap' & Active' & Parents'). exists K,ro,arrays. split; [exact Heap'|]. split.
         { split; [exact Away|]. eapply SelectAuxCut.result_homes; [exact Active|exact (here _ _ _ _ _ _ _ _ Frame)|exact Plan|exact Ctx|exact Homes|reflexivity|reflexivity|reflexivity| |exact Words|].
           - intros ? ? ? ?. reflexivity.
-          - intros lw cap Old. eapply home_change; [exact Old|reflexivity|auto|auto|].
+          - intros lw cap Old. eapply home_change; [exact Old|reflexivity|auto|auto|auto|].
             intros y Y. destruct (metadata_at _ _ _ _ _ _ _ _ Heap y Y),(metadata_at _ _ _ _ _ _ _ _ Heap' y Y). split; congruence. }
         split; [|exact Parents']. split; [exact Active'|]. eapply SelectForwardKeep.keep; [exact Valid|exact Plain|exact Reads|exact Env|exact Ready|exact Path|
           exact More|exact (fun z (H : K z) => H)|exact Current|exact Retained|exact Held|].

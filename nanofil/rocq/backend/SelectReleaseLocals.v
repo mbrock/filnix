@@ -83,7 +83,12 @@ Qed.
 
 Lemma heap ro arr v : heap_on K m ro arr v -> heap_on K t ro arr v.
 Proof.
-  intros [Header Separate Data Map Array Space Shadow Aligned Plain]. constructor.
+  intros [Header Separate Data Map Array Space Shadow Aligned Plain Heads UniqueHandles Away]. constructor.
+  10: exact Heads.
+  10: exact UniqueHandles.
+  10: { intros x Word b obj B At. rewrite Keep in At by assumption.
+        destruct (Away x Word b obj B At) as (Out & Arr & Boxes).
+        split; [exact Out|]. split; [exact Arr|]. intros a q. unfold box_at. setoid_rewrite (Keep b B). apply Boxes. }
   2: { intros b obj d other B D. rewrite !Keep by assumption. now apply Separate. }
   8: { intros b a q B. unfold box_at. setoid_rewrite (Keep b B). intro Box.
        destruct (Plain b a q B Box) as [Outside Unique]. split.
@@ -110,7 +115,7 @@ Qed.
 
 Lemma retained_after w s v ro arr : represents_memory w v t -> retained w s m v K ro arr -> retained w s t v K ro arr.
 Proof.
-  intros Rep [_ Lock Caches Storage Cache Apart [Rule Fn] Meta]. constructor; try assumption.
+  intros Rep [_ Lock Caches Storage Cache Apart (Rule & Fn & Auth & Away) Meta]. constructor; try assumption.
   - intros u Map Change. apply heap,Storage; assumption.
   - intros n g flag Row. destruct (Cache _ _ _ Row) as (A & B & Hit). split; [exact A|]. split; [exact B|].
     intros X Y. destruct (Hit X Y) as (Addr & Low & H & Flag & Rest). split; [exact Addr|]. split; [exact Low|].
@@ -120,12 +125,16 @@ Proof.
       [constructor|apply protect_metadata|apply protect_frame|eapply protect_data|eapply protect_pending|]; eauto.
     rewrite Keep in Found by assumption. eapply protect_shadow with (u:=u) (b:=d) (obj:=r) (a:=a) (lw:=lw); try eassumption.
     intros (i & other & Eq & H & Old). apply Out. exists i,other. split; [exact Eq|]. split; [exact H|now rewrite Keep].
-  - split; [|intros; apply Fn; now apply earlier]. intros lw b flag Ref.
+  - split.
+    2: { split; [intros; apply Fn; now apply earlier|]. split; [exact Auth|].
+         intros x Held Word. apply (Away x Held). destruct Word;
+           [constructor|apply protect_metadata|apply protect_frame|eapply protect_data|eapply protect_pending|contradiction]; eauto. }
+    intros lw b flag Ref.
     destruct (Rule _ _ _ (earlier _ _ _ _ Ref)) as [Redirect Direct]. split; [exact Redirect|].
     intro Eq. destruct (Direct Eq) as (Access & Avoid & Others). split; [exact Access|]. split.
     + intros x Range Word. apply (Avoid x Range). destruct Word;
         [constructor|apply protect_metadata|apply protect_frame|eapply protect_data|eapply protect_pending|contradiction]; eauto.
-    + destruct Others as (Sep & Unique & SameRef). split; [intros d cap Other; apply (Sep d cap); now apply earlier|].
+    + destruct Others as (Handles & Sep & Unique & SameRef). split; [exact Handles|]. split; [intros d cap Other; apply (Sep d cap); now apply earlier|].
       split.
       * intros d obj D R. rewrite Keep in R by assumption. exact (Unique d obj D R).
       * intros d f H. apply (SameRef d f). now apply earlier.
@@ -134,7 +143,7 @@ Lemma held_after D w c v ro arr : holds D w c m v K ro arr -> holds D w c t v K 
 Proof.
   intros [Same Slots Sep Links Pins Rows]. constructor; try assumption.
   - intros p cap At. apply home. now apply Slots.
-  - intros x X b obj B O. rewrite Keep in O by assumption. unfold box_at. setoid_rewrite (Keep b B). exact (Sep x X b obj B O).
+  - intros x X. split; [exact (proj1 (Sep x X))|]. intros b obj B O. rewrite Keep in O by assumption. unfold box_at. setoid_rewrite (Keep b B). exact (proj2 (Sep x X) b obj B O).
   - intros i Pin. destruct (Pins i Pin) as [I [r F]]. split; [exact I|]. exists r. now rewrite Keep.
 Qed.
 
@@ -142,7 +151,7 @@ Lemma slots_after w v thread floor h origin : all_slots w K m v thread floor h o
   all_slots w K t v thread floor h origin.
 Proof.
   intros [Map Words]. split; [exact Map|]. intros p o Link i I.
-  eapply classified_more with (K:=K) (v:=v) (m:=m); [intros; now split| |exact (Words _ _ Link i I)].
+  eapply classified_more with (K:=K) (v:=v) (m:=m); [intros; now split| |auto|exact (Words _ _ Link i I)].
   intros b obj B O. split; [exact B|]. exists obj. now rewrite Keep.
 Qed.
 

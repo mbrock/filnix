@@ -61,7 +61,7 @@ Definition offered w c K m ro arrays v p :=
   limit v = limit s /\ reg64_at v RBP + 16 <= stack s + 8 /\
   function_lower w free_name = Some (reg64_at v RSI) /\ reg64_at v RDX = ptr_addr p /\
   home_lower w K m ro v (reg64_at v RCX) (ptr_cap p) /\
-  represents_memory w v m /\ heap_on K m ro arrays v /\ protected_apart w s K m arrays v /\
+  represents_memory w v m /\ heap_on K m ro arrays v /\ authorized w K /\ protected_apart w s K m arrays v /\
   separated (registered_frame w) K m arrays v /\ (forall x, private (registered_frame w) x -> ~ lent c x).
 
 (** Every object [[capability]] in the packet has a region, even when
@@ -83,11 +83,12 @@ Proof.
     unfold object_free_res,replace_region. rewrite Found.
     destruct (ptr_addr p =? 0), (negb (kind_eqb (r_kind obj) Heap)),
       (negb (ptr_addr p =? addr b)), (r_life obj); eauto. }
-  destruct Home as [[[Root _]|(b & obj & Found & _ & _ & E & _)]|(n & E & _)].
+  destruct Home as [[[Root _]|(b & obj & Found & _ & _ & E & _)]|[(n & E & _)|(k & i & E & _)]].
   - destruct Root as [|b obj Found].
     + unfold total. cbn [cap_free_res]. destruct (ptr_addr p =? 0); eauto.
     + exact (Obj b obj (ro b) Found).
   - rewrite E. exact (Obj b obj (ro b) Found).
+  - rewrite E. unfold total. cbn [cap_free_res]. destruct (ptr_addr p =? 0); eauto.
   - rewrite E. unfold total. cbn [cap_free_res]. destruct (ptr_addr p =? 0); eauto.
 Qed.
 

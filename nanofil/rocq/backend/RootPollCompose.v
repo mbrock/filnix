@@ -107,7 +107,7 @@ Proof.
     ltac:(now left) ltac:(rewrite Name in Normal; exact Normal) Size Kept Active Scanned Wait)
     as (Retained & Current & Older & Slow).
   set (arg := set_reg S64 RSI loc (tested y (tls (call_machine c)) (fun _ => false))).
-  set (small := plain (fun b => K b /\ traced w K arg loc m b)).
+  set (small := scanned w K arg loc m).
   assert (Framed : rc_framed rc = true) by (unfold SelectPollFrame.check in Test; rewrite !andb_true_iff in Test; tauto).
   pose proof (ColdOrigin.source_preservation w md c (proj2 (ColdOrigin.source_entry _ _ _) (or_intror Initial))) as Preserve.
   pose proof (proj1 (RootScan.active_shape w md os rt a inner c s (exec t) y K ro arrays Valid Setup (SelectRuntime.linked_origins _ _ Honest) Map Member State Kept (proj1 Scanned))) as Shape.
@@ -165,7 +165,7 @@ Proof.
         change (allocated_context sy f pl = Some r') in C'. rewrite Ctx in C'. injection C' as <-.
         split; [exact Area|]. intros d' Slot' _ _. now apply Words.
       - reflexivity.
-      - intros lw cap Old. eapply home_change; [exact Old|reflexivity|auto|auto|exact Meta]. }
+      - intros lw cap Old. eapply home_change; [exact Old|reflexivity|auto|auto|auto|exact Meta]. }
     split.
     { apply at_cut; [|exact Last]. intros pm' i j' Win.
       pose proof (SelectForwardWindow.block_start _ _ _ _ _ Found Insts Skip _ _ _ Win) as TestEntry.

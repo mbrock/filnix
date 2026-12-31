@@ -115,7 +115,7 @@ Proof.
     + destruct P as [[_ [M N]]|[Bad _]]; [now apply lock_return|discriminate].
     + split.
       * intros _. rewrite (proj1 (word _ _ (starts v) (top v+8) ltac:(lia))). destruct (reg64_at v RSI =? 0); auto.
-      * intros K m ro arr Hist _ Heap. exact (unchanged_heap packet imports i D v _ begin_name DH (starts v) K m ro arr Hist Heap).
+      * intros K m ro arr Hist [Auth _] Heap. exact (unchanged_heap packet imports i D v _ begin_name DH (starts v) K m ro arr Hist Auth Heap).
   - intros v t P Call. destruct (helper i _ _ _ P Call) as [[Bad _]|[_ ->]]; [discriminate|].
     pose proof P as Valid. destruct Valid as [[Bad _]|(_ & R & S & L & C)]; [discriminate|].
     split; [exact (convention_ok i _ _ _ _ P Call R)|].

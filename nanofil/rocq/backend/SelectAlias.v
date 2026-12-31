@@ -144,5 +144,5 @@ Proof.
            ++ unfold t,z,reg64_at. rewrite !get_set_reg_other by discriminate. exact X.
            ++ unfold t,z,reg64_at. rewrite !get_set_reg_other by discriminate. exact Y.
            ++ eapply retained_change; [exact Ready|exact New|reflexivity|intros; split; reflexivity].
-           ++ eapply home_change; [exact Root|reflexivity|auto|reflexivity|intros; now split].
+           ++ eapply home_change; [exact Root|reflexivity|auto|auto|reflexivity|intros; now split].
 Qed.

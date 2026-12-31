@@ -166,6 +166,7 @@ Proof.
   { unfold object_cap in Root. destruct (ro b); exact Root. }
   split.
   - clear - Nonzero Origin Entry Count Sites Locals Link Mapped Value.
+    split; [intros k i Bad; contradiction|]. split; [intros k i Bad; contradiction|].
     intros x other Eq _. change (x = b) in Eq. subst x. apply direct. exists (top v), origin.
     split; [now apply current|]. split; [exact Origin|]. split; [exact Entry|]. exists 0. unfold ordinary.
     rewrite Count, Sites, Locals. split; [lia|].

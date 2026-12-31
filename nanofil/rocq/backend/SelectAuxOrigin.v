@@ -26,18 +26,24 @@ Qed.
 Theorem scan_aux w K m u v thread floor low h origin :
   0 <= floor -> top v = h -> bytes v = bytes u -> mapped v = mapped u ->
   scan_shape w u thread low h origin -> aux_rows w K m u thread floor h origin ->
-  aux_rows w (plain (fun b => K b /\ traced w K v origin m b)) m u thread floor h origin.
+  aux_rows w (scanned w K v origin m) m u thread floor h origin.
 Proof.
   intros Floor Top B M [_ Map] Rows p o Link.
   destruct (Rows _ _ Link) as [Sentinel Entries]. split; [exact Sentinel|].
   intros i I. destruct (Entries i I) as (Valid & Away & Items). split; [exact Valid|]. split; [exact Away|].
-  cbn zeta. intros Nonempty j Range. destruct (Items Nonempty j Range) as [Zero|[(id & obj & Eq & Keep & Obj)|Other]];
-    [now left| |right; now right].
+  cbn zeta. intros Nonempty j Range.
   destruct (Z.eq_dec (word_at u (word_at u (p+16+8*i)+8+8*j)) 0) as [Zero|Nonzero]; [now left|].
-  right. left. exists id,obj. split; [exact Eq|]. split; [split; [exact Keep|]|exact Obj]. apply SelectRuntime.auxiliary. rewrite Eq.
+  enough (Target : aux_target w v origin (word_at u (word_at u (p+16+8*i)+8+8*j))).
+  { destruct (Items Nonempty j Range) as [Zero|[(id & obj & Eq & Keep & Obj)|[Fn|[Marker|(k & id & Keep & Eq)]]]].
+    - now left.
+    - right. left. exists id,obj. split; [exact Eq|]. split; [split; [exact Keep|]|exact Obj].
+      apply SelectRuntime.auxiliary. now rewrite Eq.
+    - right. right. now left.
+    - right. right. right. now left.
+    - right. right. right. right. exists k,id. split; [split; [exact Keep|]|exact Eq]. right. left. now rewrite Eq. }
   destruct (Map _ _ Link) as (_ & _ & _ & _ & NZ & _ & List & _).
   exists p,o. split.
-  - unfold linked_frame. rewrite Top. clear Eq Entries Items Sentinel Valid Away Nonempty Range Keep Obj Nonzero NZ List I.
+  - unfold linked_frame. rewrite Top. clear Entries Items Sentinel Valid Away Nonempty Range Nonzero NZ List I.
     induction Link as [N|q r Path IH N]; [now constructor|].
     pose proof (parent _ _ _ _ _ IH ltac:(unfold word_at; rewrite B; exact N)) as Next.
     unfold word_at in Next. now rewrite B in Next.

@@ -159,7 +159,7 @@ Proof.
     { unfold suspended_demands. cbn zeta. fold outer base. change (top_link outer outer) with (top outer).
       change (top_link base base) with (top base). now rewrite Top0,HeadEq. }
     apply Susp. eapply waiting_intro; [exact Later|exact After|].
-      eapply waiting_change; [exact Chain|eapply SelectPointerDemand.waiting_move; [exact Chain|apply same_rows|intros lw cap H; eapply home_change; [exact H|reflexivity|exact (proj1 Grow)|exact (proj1 (proj2 Grow))|intros; now split]|intros h e Row New; exact (proj2 (proj2 Grow) h _ New Row eq_refl)|exact Wait]|reflexivity|apply same_rows|exact Meta|intros; apply Bytes; lia].
+      eapply waiting_change; [exact Chain|eapply SelectPointerDemand.waiting_move; [exact Chain|apply same_rows|intros lw cap H; eapply home_change; [exact H|reflexivity|exact (proj1 Grow)|exact (proj1 (proj2 Grow))|exact (proj1 (proj2 (proj2 Grow)))|intros; now split]|intros h e Row New; exact (proj2 (proj2 (proj2 Grow)) h _ New Row eq_refl)|exact Wait]|reflexivity|apply same_rows|exact Meta|intros; apply Bytes; lia].
   - split.
     + intros n p Class Need Free Read d Slot.
       pose proof (Active n p Class Need Free Read d Slot) as Old.
@@ -169,10 +169,10 @@ Proof.
       rewrite (proj1 Frame) in Old. rewrite (proj1 Saved).
       change (home_lower w K' m ro' t (word_at t (at_slot s d)) (ptr_cap p)).
       rewrite (proj1 (stack_kept _ _ _ _ (proj1 Conv) _ Word)).
-      eapply home_change; [exact Old|reflexivity|exact (proj1 Grow)|exact (proj1 (proj2 Grow))|exact Meta].
+      eapply home_change; [exact Old|reflexivity|exact (proj1 Grow)|exact (proj1 (proj2 Grow))|exact (proj1 (proj2 (proj2 Grow)))|exact Meta].
     + assert (Head : top_link base u = top u) by (rewrite <- HeadEq; unfold top_link; rewrite <- TLS,<- Thread; reflexivity).
       eapply (resume_map_by w md os rt a public c s l u t K ro arrays pl rc next K' Ready Origins TLS0 Shape Fn Plan Ctx Framed State Heap Scanned);
-        [|exact Meta| | | |reflexivity|exact Resume|intros x X; exact (proj1 (proj1 Grow x X))].
+        [|exact Meta| | | |reflexivity|exact Resume|intros x X; exact (proj1 (proj1 Grow x X))|exact (proj1 (proj2 Grow))].
       * assert (Prefix : helper_prefix c u).
         { eapply active_prefix; [exact Chain|exact Frame|exact Framed|exact (eq_trans Thread TLS)| |exact NZ|]; fold outer; lia. }
         unfold helper_prefix in *. cbn zeta in Prefix |- *. fold outer in Prefix. fold base.

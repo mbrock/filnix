@@ -23,7 +23,7 @@ Proof.
   assert (T : top_link (call_machine c) t = top_link (call_machine c) v) by (unfold top_link; now rewrite B).
   assert (Same : forall x, same_word v t x) by (intro; unfold same_word,word_at,accessible; now rewrite B,M).
   rewrite T,(proj1 (Same _)).
-  refine (proj1 (helper_map w c v t K K m m _ (conj Shape Words) _ _ _ _)).
+  refine (proj1 (helper_map w c v t K K m m _ (conj Shape Words) _ _ _ _ (fun _ _ H => H))).
   - intros x _. now rewrite B,M.
   - intros p o _. split; [apply Same|]. split; intros; apply Same.
   - intro NZ. rewrite (proj2 (Same _)). exact (proj1 (proj2 (proj2 (proj2 Shape _ _ (current _ _ _ NZ))))).

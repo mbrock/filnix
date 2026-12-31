@@ -83,7 +83,7 @@ Proof.
   2: { destruct Site as (_ & _ & _ & _ & f & b & src & [E|[]] & B & I & _). injection E as <-. destruct B as [<-|[]]. contradiction. }
   split; [reflexivity|]. split; [reflexivity|]. split; [reflexivity|].
   split; [reflexivity|]. split; [now exists 5120|]. split; [exists 8201; repeat split|].
-  intros c K m ro arrays v p (_ & _ & _ & _ & _ & _ & Addr & Home & Hist & Heap & _).
+  intros c K m ro arrays v p (_ & _ & _ & _ & _ & _ & Addr & Home & Hist & Heap & Auth & _).
   change (match (if (reg64_at v RDX =? 0) && (Z.land (get_reg S8 RAX v) 1 =? 0)
       then Some v else None) with
     | Some t => SelectFree.returns (active_world V root D) c K m ro arrays v p t
@@ -91,9 +91,10 @@ Proof.
   destruct (_ && _) eqn:Test; [|exists Exhausted; split; [reflexivity|now left]].
   rewrite andb_true_iff,!Z.eqb_eq,Addr in Test. destruct Test as [Zero Bit].
   exists m. split.
-  - cbn [free_res]. rewrite Zero. destruct Home as [[[Root _]|(b & obj & _ & _ & _ & E & _)]|(n & E & _)].
+  - cbn [free_res]. rewrite Zero. destruct Home as [[[Root _]|(b & obj & _ & _ & _ & E & _)]|[(n & E & _)|(k & i & E & _)]].
     + inversion Root; [reflexivity|apply null_free].
     + rewrite E. apply null_free.
+    + now rewrite E.
     + now rewrite E.
   - split; [repeat split; reflexivity|]. split; [exact Bit|]. split; [reflexivity|].
     split; [rewrite Zero; split; [unfold header_write; contradiction|reflexivity]|]. split.
@@ -103,6 +104,7 @@ Proof.
       split; [reflexivity|]. unfold cache_effect. change (may_publish (active_world V root D) implementation) with false.
       intros; now split.
     + split; [intros; now split|]. split; [exact Hist|]. split; [exact Heap|].
+      split; [exact Auth|]. split; [intros; now split|].
       split; [auto|]. split; [auto|]. split; auto.
 Qed.
 End Reply.

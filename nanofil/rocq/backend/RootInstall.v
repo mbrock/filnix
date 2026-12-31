@@ -111,7 +111,7 @@ Proof.
   apply (frame_words _ _ _ _ _ _ _ _ TLS Frame eq_refl NZ). split.
   - intros Framed i I.
     destruct (counts _ _ _ _ v _ _ _ Ready Origins Full Fn Plan (Origin Framed)) as (Total & _).
-    eapply classified_more; [exact Meta| |eapply SelectMapEntry.entry_words; [exact Args|exact Image|exact Test|exact Framed|]].
+    eapply classified_more; [exact Meta| |intros k d H; exact H|eapply SelectMapEntry.entry_words; [exact Args|exact Image|exact Test|exact Framed|]].
     + intros x obj Live At. split; [exact Live|now exists obj].
     + unfold ordinary,word_at in I. fold f in Total. unfold word_at,entry_plan,share_param_lowers in Total.
       pose proof (read_at_range S32 (bytes v) (word_at v (word_at v (frame_link rc s+8))+36)) as A.
@@ -197,7 +197,7 @@ Proof.
       assert (Temp : In (n,P) (pm_temps pm)) by (unfold pm,layout_of;now rewrite LocatedNeed.allocated_inventory).
       specialize (Bits n d Temp Slot). pose proof (LocatedLive.lower_read pm st n addr cap Read) as Cell.
       change (pm_lower pm n = HSlot d) in Slot. rewrite Slot in Cell. rewrite Cell in Bits.
-      eapply home_change; [exact Bits|reflexivity|auto|auto|exact Meta].
+      eapply home_change; [exact Bits|reflexivity|auto|auto|auto|exact Meta].
     + split; [exists [];split; [constructor|contradiction]|]. split.
       * refine (install_map w md rt c inner pl rc im v K ro src (bindings g xs) Ready Origins Root Prior
           (metadata_at _ _ _ _ _ _ _ _ Heap) Pages Meta Map Safe Plan Frame Area Installed _ Agree Test).

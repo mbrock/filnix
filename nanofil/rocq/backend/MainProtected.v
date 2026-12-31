@@ -5,6 +5,7 @@ From Nanofil Require Import Values Memory.
 From Backend Require Import Amd64Word Amd64Memory Amd64Machine Amd64Checks Amd64Published
   SelectRep SelectFootprint SelectRuntime SelectHeap.
 From Backend Require Import MainFiles MainReplay MainCells MainRoots MainSpace MainHeap MainTables.
+From Backend Require PlainHandles.
 Local Open Scope Z_scope.
 
 Lemma outside K x : protected_word W0 initial K mem0 (arrays_of initial) initial x ->
@@ -46,7 +47,7 @@ Proof.
 Qed.
 Lemma rules : shadow_rules W0 initial keep mem0 (arrays_of initial) initial.
 Proof.
-  split.
+  apply PlainHandles.plain_shadow. split.
   - intros lw i flag R. destruct (ref _ _ R) as [[-> E]|[_ E]]; unfold object_cap in E; destruct flag; try discriminate.
     injection E as ->. split; [intros N; contradiction N;reflexivity|]. intro Eq. split; [reflexivity|]. split.
     + intros x X Word. apply (outside _ _ Word ltac:(intros;contradiction)). left. lia.

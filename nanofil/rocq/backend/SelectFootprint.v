@@ -57,12 +57,25 @@ Qed.
     [plain] because they describe only ordinary objects. *)
 Record tracked := Track { members :> oid -> Prop; handles : special_kind -> oid -> Prop }.
 Definition plain K := Track K (fun _ _ => False).
+Definition grow K i := Track (fun b => members K b \/ b = i) (handles K).
+
+(** The header has empty bounds. For a thread, the payload includes
+    the mutable packet, so a [[handle]] claims only its two header words. *)
+Definition header_target v b := read_at S64 (bytes v) (b-8) mod 2^48.
+Definition handle_header v k b :=
+  (16 <= b < 2^48 /\ accessible S64 (b-16) v = true /\
+   read_at S64 (bytes v) (b-16) = b /\ accessible S64 (b-8) v = true) /\
+  b mod 16 = 0 /\ (k <> DlHandle -> header_target v b = b) /\
+  Z.land (read_at S64 (bytes v) (b-8)) special_type_mask = special_type k * 2^55.
+Definition handle_word K x := exists k i, handles K k i /\ addr i-16 <= x < addr i.
+
 Definition lower_on (K : tracked) m ro v lw c :=
   ((native_root m ro lw c /\ (c = CNone \/ exists i, c = object_cap i (ro i) /\ K i)) \/
   exists b obj, object_region b (m_regions m) = Some obj /\ r_life obj = Freed /\
     r_end obj = addr b /\ c = object_cap b (ro b) /\
     ((lw = addr b /\ header_at (set_reg S64 RCX lw v) (addr b) obj (ro b)) \/ (lw <> addr b /\ singleton_at v lw))) \/
-  exists n, c = Fn n /\ function_header v lw.
+  (exists n, c = Fn n /\ function_header v lw) \/
+  exists k i, c = Special k i /\ lw = addr i /\ handles K k i.
 
 (** An odd shadow word points one byte past the start of a box.
     Its second word holds the [[lower]] that an ordinary load needs. *)
@@ -122,7 +135,14 @@ Record heap_on (K : tracked) m ro arrays v : Prop := {
     (forall d obj x, K d -> object_region d (m_regions m) = Some obj -> q <= x < q+16 ->
       (x < addr d-16 \/ Z.max (addr d) (r_end obj) <= x) /\ ~ in_array arrays d obj x) /\
     forall d y r, K d -> box_at m arrays v d y r ->
-      (d = b /\ y = a) \/ r+16 <= q \/ q+16 <= r
+      (d = b /\ y = a) \/ r+16 <= q \/ q+16 <= r;
+  special_headers : forall k i, handles K k i -> handle_header v k (addr i);
+  special_unique : forall k i h j, handles K k i -> handles K h j ->
+    addr i = addr j -> k = h /\ i = j;
+  special_space : forall x, handle_word K x -> forall b obj, K b ->
+    object_region b (m_regions m) = Some obj ->
+    (x < addr b-16 \/ Z.max (addr b) (r_end obj) <= x) /\ ~ in_array arrays b obj x /\
+    forall a q, box_at m arrays v b a q -> x < q \/ q+16 <= x
 }.
 
 (** A private write must preserve both the tag and the words to
@@ -185,6 +205,9 @@ Proof.
     rewrite (proj2 (Z.eqb_neq _ _) NZ), Read in Shadow.
     destruct Shadow as (_ & _ & _ & Even & _).
     pose proof (Z.div_mod q 16 ltac:(lia)). pose proof (Z.div_mod (q+1) 2 ltac:(lia)). lia.
+  - intros k i Bad. contradiction.
+  - intros k i h j Bad. contradiction.
+  - intros x (k & i & Bad & _). contradiction.
 Qed.
 
 Lemma native_word K m ro arrays v b obj a : heap_on K m ro arrays v -> K b ->

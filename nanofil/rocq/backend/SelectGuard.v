@@ -8,7 +8,7 @@ From Backend Require Import Asm Plan Layout EmitInst Amd64Word Amd64Memory Amd64
   Amd64Step Amd64Asm Amd64Flow Amd64Procedure Amd64ProcedureLoop Amd64LoopGuard Amd64LoopAttempt
   Amd64AuditDecode Amd64AuditDecodeProof Amd64AuditEffect Amd64File Amd64NativeHeap Amd64Checks
   Amd64Guarded Amd64ProcedureFlow Amd64AuditGuardArrival Located SelectRep SelectFile
-  SelectFootprint SelectRetained SelectScalar SelectHalf Gimso SelectDriver.
+  SelectFootprint SelectRetained SelectScalar SelectHalf Gimso SelectDriver EmptyBounds.
 From Backend Require Import SelectRouting.
 Import ListNotations.
 Local Open Scope string_scope.
@@ -31,7 +31,7 @@ Lemma decoded_guard v line op : local_call code line = None -> extra_decode line
   is_ret line = false -> helper_form line = line -> audit_decode line = Some op ->
   (forall u, guard_state v u -> forall p n r, attempted (Basic op) u = Some (p,n,r) ->
     FileCall.owned c (lc_mem l) u p n r \/ singleton_read rt (mkMemoryAccess p n r) \/
-    function_object_read rt (mkMemoryAccess p n r)) ->
+    (r = Read /\ guard_read rt lo l p n)) ->
   (forall u, guard_state v u -> forall h dst t, audit_step rt h op u = Some (Continue dst,t) -> guard_state v t) ->
   safe_line v line.
 Proof.
@@ -39,8 +39,11 @@ Proof.
   intros u State. split.
   - exists (Basic op). split; [unfold file_decode; now rewrite Call,Extra,Form,Decode|].
     intros p n r A. rewrite file_attempted_basic in A.
-    destruct (Access u State p n r A) as [Own|Other]; [now left|right; left; right].
-    destruct Other as [Singleton|Function]; [now left|right; now right].
+    destruct (Access u State p n r A) as [Own|[Singleton|[-> [Function|Operand]]]].
+    + now left.
+    + right. left. right. now left.
+    + right. left. right. right. now right.
+    + right. right. split; [exact Call|]. split; [exact Ret|]. right. right. now right.
   - intros h dst t Run. rewrite (audit_decode_sound _ _ _ _ _ Decode) in Run. eapply Keep; eassumption.
 Qed.
 
@@ -90,34 +93,26 @@ Qed.
     collector reads the destination header to find its shadow array.
     The write barrier tests the source [[lower]] and the marking state
     without reading the function header. *)
-Lemma function_prefix v cx size rights al name :
+Lemma function_prefix v cx size rights al :
   let b := get_reg S64 RCX v in
-  function_header v b -> symbol_address rt (function_object_symbol (name_text name)) = Some (b-16)%Z ->
+  EmptyBounds.readable v b -> guard_read rt lo l (b-16)%Z 8 ->
   supported_check size al ->
   let lines := firstn 9 (guard_lines cx None size rights al) in
   Forall (safe_line v) lines /\ decides lines v (check_fail_label cx (mkKind size (rights_write rights) al)) false.
 Proof.
-  intros b (Range & _ & Map & End & _) Link [Width _] lines.
+  intros b Header Link Width lines. pose proof (proj1 Header) as Range.
   set (target := check_fail_label cx (mkKind size (rights_write rights) al)).
   change lines with ([ins "test" "q" [reg "rcx"; reg "rcx"]; ins0 "jz" [sym target];
     ins "cmp" "q" [reg "rcx"; reg "rax"]; ins0 "jb" [sym target]] ++
     [ins "mov" "q" [mem (-16) "rcx"; reg "rdx"]; ins "sub" "q" [imm size; reg "rdx"];
      ins0 "jb" [sym target]; ins "cmp" "q" [reg "rdx"; reg "rax"]; ins0 "ja" [sym target]]).
-  clearbody target. split.
-  - apply Forall_app. split; [apply base_safe|].
-    repeat apply Forall_cons; [guard_line|now apply subtract_safe|guard_line..|constructor].
-    right. right. split; [reflexivity|]. split; [reflexivity|]. exists name,(b-16)%Z. split; [exact Link|left].
-    destruct State as [_ [_ Base]]. unfold b. rewrite <- Base. apply (header_displacement u 16). unfold b in Range. lia.
-  - pose proof (base_decides v target) as Base.
-    refine (eq_ind _ (decides _ v target) _ false (andb_false_r (negb (b =? 0)%Z && (b <=? get_reg S64 RAX v)%Z))).
-    apply decides_app; [exact Base|]. intros Pass t [Bytes [Mapped Regs]].
-    apply andb_true_iff in Pass as [_ Lower]. apply Z.leb_le in Lower.
-    pose proof (end_decides t target size) as D. cbn zeta in D.
-    assert (C : get_reg S64 RCX t = b) by (unfold b,get_reg; now rewrite Regs by discriminate).
-    assert (A : get_reg S64 RAX t = get_reg S64 RAX v) by (unfold get_reg; now rewrite Regs by discriminate).
-    rewrite C, A, Bytes, End in D.
-    rewrite (proj2 (Z.leb_gt (get_reg S64 RAX v + size) b) ltac:(lia)) in D.
-    apply D; [lia|unfold accessible; now rewrite Mapped|exact Width].
+  split.
+  - clearbody target. apply Forall_app. split; [apply base_safe|].
+    repeat apply Forall_cons; [guard_line|apply subtract_safe; exact (proj1 Width)|guard_line..|constructor].
+    right. right. split; [reflexivity|]. destruct State as [_ [_ Base]].
+    unfold b in Link,Range. rewrite <- Base in Link,Range.
+    rewrite <- (header_displacement u 16 ltac:(lia)) in Link. exact Link.
+  - exact (EmptyBounds.reject v cx size rights al Header Width).
 Qed.
 
 (** The upper bound occupies eight bytes and the flags occupy one.
@@ -125,7 +120,7 @@ Qed.
 Lemma whole_safe w md v s K ro arrays cap cx side size rights al :
   retained_on w md c l s K ro arrays -> bytes v = bytes s -> mapped v = mapped s ->
   let lw := get_reg S64 RCX v in lower_on K (lc_mem l) ro s lw cap ->
-  linked_lower rt ro lw cap -> (forall f, cap <> Fn f) -> lw <> 0%Z -> supported_check size al ->
+  linked_lower rt ro lw cap -> data_cap cap -> lw <> 0%Z -> supported_check size al ->
   Forall (safe_line v) (guard_lines cx side size rights al).
 Proof.
   intros H B M lw Root Link Data NZ [Width Align].
@@ -133,7 +128,7 @@ Proof.
   assert (Header : forall u d z, guard_state v u -> (0 < z)%Z -> (-16 <= d <= 0)%Z -> (d+z <= 0)%Z ->
     let p := effective_address (mkAddress RCX d) u in
     FileCall.owned c (lc_mem l) u p z Read \/ singleton_read rt (mkMemoryAccess p z Read) \/
-    function_object_read rt (mkMemoryAccess p z Read)).
+    (Read = Read /\ guard_read rt lo l p z)).
   { intros u d z [Bytes [Map Base]] Pos Lo Hi. cbn zeta. unfold effective_address. cbn [address_base address_displacement].
     rewrite Base. fold lw.
     enough (Own : FileCall.owned c (lc_mem l) u (wrap S64 (lw+d)) z Read \/
@@ -218,9 +213,9 @@ Qed.
 
 (** The processor need only justify the lines it can reach. Even a
     write check stops before the instruction that reads the flags. *)
-Lemma function_segment_by v cx n r al pc name :
-  function_header v (get_reg S64 RCX v) ->
-  symbol_address rt (function_object_symbol (name_text name)) = Some (get_reg S64 RCX v - 16)%Z -> supported_check n al ->
+Lemma function_segment_by v cx n r al pc :
+  EmptyBounds.readable v (get_reg S64 RCX v) ->
+  guard_read rt lo l (get_reg S64 RCX v - 16)%Z 8 -> supported_check n al ->
   let lines := guard_lines cx None n r al in
   let target := check_fail_label cx (mkKind n (rights_write r) al) in
   placed_at code pc lines -> (forall j, pc < j < pc + List.length lines -> cut j = false) ->
@@ -228,7 +223,7 @@ Lemma function_segment_by v cx n r al pc name :
   run false l pc v.
 Proof.
   intros Header Link Width lines target Here Inside Fail.
-  destruct (function_prefix v cx n r al name Header Link Width) as [Safe D].
+  destruct (function_prefix v cx n r al Header Link Width) as [Safe D].
   set (body := firstn 9 lines).
   assert (Prefix : lines = body ++ skipn 9 lines) by (unfold body; now rewrite firstn_skipn).
   assert (Part : forall P : line -> Prop, Forall P lines -> Forall P body).
@@ -246,7 +241,8 @@ Qed.
     object header that does not exist. *)
 Theorem guard_segment_by w md s K ro arrays v cap cx side n r al pc :
   retained_on w md c l s K ro arrays -> bytes v = bytes s -> mapped v = mapped s ->
-  let lw := get_reg S64 RCX v in lower_on K (lc_mem l) ro s lw cap -> linked_lower rt ro lw cap -> supported_check n al ->
+  let lw := get_reg S64 RCX v in lower_on K (lc_mem l) ro s lw cap -> linked_lower rt ro lw cap ->
+  guard_operand lo l lw cap -> supported_check n al ->
   (match side with None => True | Some bd => half_agrees bd (lc_mem l) (get_reg S64 RAX v) n cap r al end) ->
   let lines := guard_lines cx side n r al in
   let target := check_fail_label cx (mkKind n (rights_write r) al) in
@@ -259,12 +255,18 @@ Theorem guard_segment_by w md s K ro arrays v cap cx side n r al pc :
     exists j, label_pc code target = Some j /\ run (cut j) l j t) ->
   run false l pc v.
 Proof.
-  intros H B M lw Root Link Width Evidence lines target answer after Here Inside Pass Fail.
-  destruct (lower_kind _ _ _ _ _ _ Root) as [Data|(f & Eq & Header)].
+  intros H B M lw Root Link Current Width Evidence lines target answer after Here Inside Pass Fail.
+  destruct (lower_kind _ _ _ _ _ _ Root) as [Data|[(f & Eq & Header)|(k & i & Eq & Addr & Held)]].
+  3: { subst cap. destruct side as [bd|]; [destruct Evidence as [pass [Bad _]]; discriminate|].
+       apply (function_segment_by v cx n r al pc); try assumption.
+       - unfold EmptyBounds.readable, accessible. rewrite B,M. fold lw. rewrite Addr.
+         exact (proj1 (special_headers _ _ _ _ _ (retained_heap _ _ _ _ _ _ _ _ H) _ _ Held)).
+       - eapply checked_read; [exact Current|now exists k,i|auto].
+       - intros t Keep. eapply Fail; [exact Keep|reflexivity]. }
   2: { subst cap. destruct side as [bd|]; [destruct Evidence as [pass [Bad _]]; discriminate|].
-       apply (function_segment_by v cx n r al pc f); try assumption.
-       - unfold function_header, accessible in *. rewrite B,M. exact Header.
-       - exact (proj2 Link f eq_refl).
+       apply (function_segment_by v cx n r al pc); try assumption.
+       - apply EmptyBounds.function. unfold function_header, accessible in *. rewrite B,M. exact Header.
+       - exact (named_bound _ _ _ _ _ (proj2 Link f eq_refl)).
        - intros t Keep. eapply Fail; [exact Keep|reflexivity]. }
   assert (Body : exists body pass, (body = lines \/ body = firstn 4 lines /\ pass = false) /\
     Forall (safe_line v) body /\ access_decision answer = Some pass /\ decides body v target pass).
@@ -301,6 +303,31 @@ Proof.
       exists (Some target),t,j. split; [exact Exec|]. split; [exact Label|now intros].
 Qed.
 End Guard.
+
+(** If the check fails, the located run must reach the instruction
+    that traps before the machine reads the header. This includes any
+    folded [[flight]] and the locations between it and the check.
+    A successful check leaves that prefix for the payload proof. *)
+Lemma guard_site ge lo first l w md c u K ro arrays addr cap n r al :
+  let answer := access_res (lc_mem l) addr cap n r al in
+  lreachable ge lo first l -> retained_on w md c l u K ro arrays ->
+  (forall why, answer = Some (RTrap why) -> exists last, lreachable ge lo l last /\
+    lc_mem last = lc_mem l /\ lfinal ge lo last (Semantics.Trap why) /\
+    forall lw, guard_operand lo last lw cap) ->
+  exists site, lreachable ge lo first site /\ lc_mem site = lc_mem l /\
+    retained_on w md c site u K ro arrays /\ (forall lw, guard_operand lo site lw cap) /\
+    (answer = Some ok -> site = l) /\
+    forall why, answer = Some (RTrap why) -> lfinal ge lo site (Semantics.Trap why).
+Proof.
+  intros answer Start Heap Fail.
+  destruct answer as [[[]|why|why]|] eqn:Answer.
+  2: { destruct (Fail why eq_refl) as (last & Path & Mem & Final & Operand).
+       exists last. split; [eapply rt_trans; eassumption|]. split; [exact Mem|]. split.
+       - destruct Heap. constructor; try rewrite Mem; assumption.
+       - split; [exact Operand|]. split; [discriminate|]. intros other E. now injection E as <-. }
+  all: exists l; split; [exact Start|]; split; [reflexivity|]; split; [exact Heap|];
+    split; [|split; [reflexivity|discriminate]]; intros lw (k & i & -> & _); discriminate.
+Qed.
 
 (** For one file every step follows the file schedule. *)
 Definition check_tree {OutsideStep : OpenIR.effect} {rt code} (a : addresses rt code) c lo l hs ge cut rep {result : FileCall.exit_contract} v lines pc u :=

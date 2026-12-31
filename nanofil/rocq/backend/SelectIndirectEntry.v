@@ -55,9 +55,9 @@ Proof.
   replace (top_link entry entry) with (top_link base entry) in Prefix by (unfold top_link; now rewrite TLS).
   rewrite <- Limit in Low. rewrite <- TLS in Lock.
   assert (Move : forall lw cap, R lw cap -> home_lower w J m ro entry lw cap).
-  { intros lw cap Root. eapply home_change; [exact Root|reflexivity|auto|auto|exact Meta]. }
+  { intros lw cap Root. eapply home_change; [exact Root|reflexivity|auto|auto|auto|exact Meta]. }
   assert (More : forall lw cap, home_lower w J m ro entry lw cap -> home_lower w K m ro entry lw cap).
-  { intros lw cap Root. eapply home_change; [exact Root|reflexivity|intros b0 [H _]; auto|auto|intros x _; auto]. }
+  { intros lw cap Root. eapply home_change; [exact Root|reflexivity|intros b0 [H _]; auto|intros k0 i [H _]; auto|auto|intros x _; auto]. }
   assert (Common : continuation F = address_of a (S pc)) by reflexivity.
   destruct fast.
   - destruct Wire as (Match & Params & Wire & Room). destruct Given as [xs Given].

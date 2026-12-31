@@ -52,7 +52,7 @@ Theorem enter {OutsideStep : OpenIR.effect} {result : FileCall.exit_contract} w 
   (target <= pc \/ pc + List.length program <= target)%nat ->
   (forall i, (pc <= i < pc + List.length program)%nat -> cut i = false) ->
   (forall ro b y resume more arr,
-    let mem := promoted m xs b in let ys := prefix_values ++ [SelectVariadicStep.hidden m xs b] in
+    let mem := SelectVariadicStep.promoted m xs b in let ys := prefix_values ++ [SelectVariadicStep.hidden m xs b] in
     let inner := child generic g ys mem y body (address_of a resume) in let t := call_machine inner in
     let init := seed rt inner im (lo_place lo g) (body_sources g) (bindings fn ys) in
     let next := mkLConfig (mkLFrame g init (SelectLocalStart.pending g) None (Enter (b_label first) None)) callers mem fuel in
@@ -105,7 +105,7 @@ Proof.
   - fold s. unfold stack_slack. lia.
   - fold g n xs. lia.
   - fold g n. lia.
-  - intros y resume more arr words h inner t init next Path Grow Prior Heap Canonical Load Args Gap Pages Outside Keep Width Fill Addr Finish Tail.
+  - intros y resume more arr words h inner t init next Path Grow Handles Prior Heap Canonical Load Args Gap Pages Outside Keep Width Fill Addr Finish Tail.
     pose proof (proj1 (located _ _ a _ _ Addr)) as Last.
     destruct (ProviderPrivate.frame w md c u v y body (address_of a resume) h _ _ Ready Saved TLS BX Storage Thread Fit
       (address_word _ _ a resume Last) Gap Pages Outside Keep Width Fill) as (Frame & Caller & Private & Backed & Align & Map & Upper).
@@ -130,7 +130,7 @@ Proof.
       split; [intros p q ptr [Win _]; now elim (Vacant _ _ _ Win)|].
       split; [intros p q ptr [Win _]; now elim (Vacant _ _ _ Win)|].
       split; [exists []; split; [constructor|exact Head]|]. split.
-      * refine (SelectAuxCut.grow _ _ _ _ _ _ _ Mapped _). intros d obj D Found. split; [now apply Grow|now exists obj].
+      * refine (SelectAuxCut.grow _ _ _ _ _ _ _ Mapped _ Handles). intros d obj D Found. split; [now apply Grow|now exists obj].
       * exact (eq_trans (proj2 (entry_stable _ _ _ Preserve _ _ _ (history_at _ _ _ _ _ _ _ _ Heap) Private)) Free).
     + unfold SelectInv.callers_linked. cbn zeta. intros p o Chain.
       assert (Eq : top_link t t = top_link s s) by (unfold top_link at 1; now rewrite ThreadT).

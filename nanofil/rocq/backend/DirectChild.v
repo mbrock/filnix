@@ -95,7 +95,7 @@ Proof.
   split; [exact Honest2|]. split.
   - change (line_at (addr B) (SelectReturn.caller_pc (call_machine child)) = None). rewrite PC,Cont. exact (proj2 Unique j (proj1 Over)).
   - split; [exact Anchor2|]. split; [exact (DirectGrants.down _ _ _ Frame Lim TLS Low Less Align)|].
-    unfold BufferedOrigin.lender at 1. rewrite Off. split; [exact (DirectEntry.inherit_space _ (active_world V j d) _ _ _ Enter Base Less eq_refl Space)|].
+    unfold BufferedOrigin.lender at 1. rewrite Off. split; [exact (DirectEntry.inherit_space _ (active_world V j d) _ _ _ Enter Base Less eq_refl eq_refl Space)|].
     split; [|split; [congruence|exact Roots]].
     unfold BufferedOrigin.lender at 2. rewrite Off. eapply StackWindow.child; [exact Fixed|rewrite StackWindow.machine_of_lender; exact (proj1 Anchor2)|exact Enter|exact Base|exact Less|].
     rewrite StackWindow.machine_of_lender.

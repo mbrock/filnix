@@ -32,7 +32,7 @@ Proof.
   intros name o Ready Prefix H Row Valid Loan Call State Roots Free.
   destruct (external_data_get _ _ H n g flag Row v t Valid Call) as (_ & _ & Survive & Publish & _).
   destruct (Survive K _ _ _ (history_at _ _ _ _ _ _ _ _ State) Roots (retained_heap _ _ _ _ _ _ _ _ State))
-    as (Hist & _ & _ & _ & _ & Stable).
+    as (Hist & _ & _ & _ & _ & _ & _ & Stable).
   assert (May : may_publish w name = true).
   { unfold may_publish. apply Bool.orb_true_iff. right. exact (classified _ _ _ _ Row). }
   destruct (publication _ _ _ _ _ _ _ _ _ name _ Ready H Valid Loan Call Prefix State

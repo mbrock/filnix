@@ -4,7 +4,7 @@
 
 From Stdlib Require Import List ZArith Lia.
 From Nanofil Require Import Syntax Memory Semantics.
-From Backend Require Import Amd64Word Amd64Machine Amd64Procedure Amd64File SelectTerms SelectRep SelectStack
+From Backend Require Import Amd64Word Amd64Machine Amd64Procedure Amd64File SelectTerms SelectRep SelectStack SelectFootprint
   SelectRuntime SelectRetained SelectMap SelectContext SelectFramed SelectFramedSafety SelectImport SelectAdmission
   SelectRebind SelectCrossProtect SelectFileExit SelectMapKeep SelectAuxKeep.
 Import ListNotations.
@@ -25,12 +25,16 @@ Lemma compiled_entries w D base s v K m K' m' :
   tls s = tls base -> context_slots (rebind w D) s K' m' v (stack v) ->
   (forall i, SelectRuntime.pins D i <-> frozen (private D) s (Values.addr i) /\ present K m i) ->
   (forall i, SelectRuntime.pins D i -> present K' m' i) ->
+  (forall k i, handle_pins D k i <-> frozen (private D) s (Values.addr i) /\ handles K k i) ->
+  (forall k i, handle_pins D k i -> handles K' k i) ->
   all_slots (rebind w D) K' m' v (tls base) (stack v) (top_link base v) (word_at v (top_link base v+8)) /\
   kept_entries (rebind w D) s K m K' m'.
 Proof.
-  intros TLS [Shape [Words _]] Capture Held. split.
+  intros TLS [Shape [Words _]] Capture Held CaptureH HeldH. split.
   - unfold top_link in *. rewrite <- TLS. now split.
-  - intros b Word i r Eq I Found. apply Held,Capture. rewrite Eq. split; [exact Word|split; [exact I|now exists r]].
+  - split.
+    + intros b Word i r Eq I Found. apply Held,Capture. rewrite Eq. split; [exact Word|split; [exact I|now exists r]].
+    + intros k i Word I. apply HeldH,CaptureH. now split.
 Qed.
 
 Theorem restore E w md origin c F thread D ge pc v o m :
@@ -41,7 +45,7 @@ Theorem restore E w md origin c F thread D ge pc v o m :
   compiled_delivery E (rebind w D) ge c pc v o m ->
   delivered_open_with E F (rebind w D) ge c pc v o m.
 Proof.
-  intros a s Ready Space Overflow Base Loan Valid Entry Links (_ & Complete & _ & _ & Pins)
+  intros a s Ready Space Overflow Base Loan Valid Entry Links (_ & Complete & _ & _ & Pins & Handles)
     (fr & fuel & ir & K & ro & arr & Start & Neg & Run & Empty & Done & Exit & Free & Out & _ &
       Restore & Parents & Words & Small & Lock & Back & End & Slots & Held & Reserve).
   pose proof Entry as (Addr & _ & _ & _ & _ & Limit & Thread & High & _).
@@ -58,5 +62,5 @@ Proof.
         intros x Range Miss. apply Complete. right. rewrite Base. now split.
       * split; [rewrite <- Thread,<- Limit; exact End|]. split; [|exact (conj Held Reserve)].
         exact (compiled_entries w D (outer F) s v (SelectContext.kept F) (call_memory c) K m
-          Thread Slots Pins (pins_held _ _ _ _ _ _ _ _ Held)).
+          Thread Slots Pins (pins_held _ _ _ _ _ _ _ _ Held) Handles (handles_held _ _ _ _ _ _ _ _ Held)).
 Qed.

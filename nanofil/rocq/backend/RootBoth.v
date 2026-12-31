@@ -121,6 +121,9 @@ Proof.
     pose proof (Z.div_mod a 8 ltac:(lia)). assert (H0 : a = 4096 \/ a = 4104) by lia. destruct H0 as [-> | ->];split;vm_compute;reflexivity.
   - intros i r _ F _. now rewrite (proj1 (proj2 (one_region _ _ F))).
   - intros i a p _ (r & _ & _ & Bad & _). contradiction.
+  - intros k i Bad. contradiction.
+  - intros k i h j Bad. contradiction.
+  - intros x (k & i & Bad & _). contradiction.
 Qed.
 
 Lemma protected : protected_apart W0 s K t zero b.
@@ -142,7 +145,7 @@ From Backend Require Import Asm Plan Layout Regs Amd64Word Amd64Memory Amd64Mach
 From Backend Require SelectCall SelectHomes.
 Import ListNotations.
 Local Open Scope Z_scope.
-From Backend Require SelectForwardWindow SelectPacket ProviderRoot SelectVariadicStep.
+From Backend Require SelectForwardWindow SelectPacket ProviderRoot SelectVariadicStep PlainHandles.
 Import RootFixture RootLast.
 Definition head0 := hd (mkBlock (TAtom ""%string) [] [] (JRet (Const 0))) (fn_blocks take).
 Lemma hold : retained_on W0 md c entered b K ro zero.
@@ -154,9 +157,10 @@ Proof.
   - exact live_heap.
   - intros n g flag Bad. discriminate.
   - exact protected.
-  - split; [intros lw i flag|intros lw n];intros (d & r & a & _ & _ & _ & Bad & _);contradiction.
+  - apply PlainHandles.plain_shadow. split; [intros lw i flag|intros lw n];
+      intros (d & r & a & _ & _ & _ & Bad & _);contradiction.
   - exact (proj1 unchanged).
-  - constructor; [intros x Bad|intros p cap Bad|intros x Bad| |intros i Bad|intros i Bad];try contradiction.
+  - constructor; [intros x Bad|intros p cap Bad|intros x Bad| |intros i Bad|intros i Bad|intros k i Bad];try contradiction.
     intros p o H. exfalso. change (frame_chain s 0 0 p o) in H. induction H; [contradiction|assumption].
   - intros i Bad; contradiction.
 Qed.

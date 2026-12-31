@@ -58,6 +58,6 @@ Proof.
   split; [|exact Cover]. intros p origin Link. destruct (Arrays _ _ Link) as [Count Cells].
   split; [exact Count|]. intros i I. destruct (Cells i I) as (Good & Away & Items).
   split; [exact Good|]. split; [exact Away|]. cbn zeta. intros NZ j J.
-  eapply classified_more with (v:=t); [intros; now split| |exact (Items NZ j J)].
+  eapply classified_more with (v:=t) (K:=K) (m:=m); [intros; now split| |intros kind id HeldH; exact HeldH|exact (Items NZ j J)].
   intros b obj B O. split; [exact B|]. exists obj. now rewrite (kept_region _ _ _ Gone b B).
 Qed.

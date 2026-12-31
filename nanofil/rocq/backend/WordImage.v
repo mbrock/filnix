@@ -43,7 +43,7 @@ Definition W tag adapter := World (fun _ _ => False) (fun _ _ _ => False)
     accessible S64 (base+8) u = true /\ word_at u (base+8) = adapter /\
     accessible S64 (base+16) u = true /\ word_at u (base+16) = tag)
   (fun _ _ => released) (fun _ => (0,0)) (fun _ => None)
-  [] 2064 (I.lower T) (fun _ => None) (fun _ => false) [] empty_frame (0,0).
+  [] 2064 (I.lower T) (fun _ _ => False) (fun _ => None) (fun _ => false) [] empty_frame (0,0).
 Definition V tag adapter := @ImageViews.constant 1 (W tag adapter).
 Definition providers := [(n,i)].
 Definition files tag adapter := NextChoice.image raw (DirectManifest.owner providers) (V tag adapter).

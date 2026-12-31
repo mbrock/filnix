@@ -40,7 +40,7 @@ Lemma receipt E md ge c ys site conv first bs fuel init base :
   (xs <> [] -> fresh m (packet_request xs) base) ->
   loaded (lo_place (layout_of md) g) (put va_snapshot (SelectVariadicStep.hidden m xs base) fixed) init ->
   path E md ge c ys xs (mkLConfig (mkLFrame g init (SelectLocalStart.pending g) None
-    (Enter (b_label first) None)) [] (promoted m xs base) fuel).
+    (Enter (b_label first) None)) [] (SelectVariadicStep.promoted m xs base) fuel).
 Proof.
   intros g xs m fixed Sep Conv Blocks Var Fuel Words Fresh Load.
   assert (Len : List.length ys = List.length (fn_params g)).

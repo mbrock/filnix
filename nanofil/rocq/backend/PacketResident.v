@@ -27,7 +27,7 @@ Proof.
   intros s M Change. assert (Low : forall x, 0 <= x < 96 -> bytes s x = PacketImage.grant x).
   { intros x I. rewrite <- (low_bytes _ grant_body x I). apply Change.
     change (~ (98304 <= x < 132056 \/ 144 <= x < 152 \/ 256 <= x < 768)). lia. }
-  apply blank_heap; [exact blank_t|intros x X; rewrite M; exact (proj1 (proj2 ok_body) x)| | |reflexivity|reflexivity].
+  apply blank_heap; [apply PlainHandles.plain_authorized|exact blank_t|intros x X; rewrite M; exact (proj1 (proj2 ok_body) x)| | |reflexivity|reflexivity].
   - intros x X. apply Low. lia.
   - intros x X. rewrite Low by lia. rewrite <- (inside input x) by lia. apply cleared; exact X.
 Qed.
@@ -58,9 +58,10 @@ Proof.
   - intros n g flag. discriminate.
   - intros x X b r0 K R. pose proof (above_protected _ X) as H. destruct (sep x H b r0 K R) as [_ Other].
     destruct (only _ _ R) as [-> ->]. split; [right; exact H|exact Other].
-  - split; [intros lw b flag|intros lw n]; intros (d & r0 & a & _ & _ & _ & NZ & _); contradiction NZ; reflexivity.
+  - apply PlainHandles.plain_shadow. split; [intros lw b flag|intros lw n]; intros (d & r0 & a & _ & _ & _ & NZ & _); contradiction NZ; reflexivity.
   - exact (PacketDelivery.metadata D' _ _ fixed_start fixed_body).
   - apply holds; [exact ok_body|exact saved_body|intros x cap Bad; contradiction|].
+    apply PlainHandles.plain_separated.
     intros x X b r0 K R. destruct (sep x (high_D x X) b r0 K R) as [Eq Other]. split; [right; rewrite <- Eq; exact (high_D x X)|exact Other].
   - intros b Bad. contradiction.
 Qed.

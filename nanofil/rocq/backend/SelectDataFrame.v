@@ -44,10 +44,10 @@ Proof.
   - eapply helper_outer; [exact (initial_shape _ _ _ Ready)|exact (links_held _ _ _ _ _ _ _ _ (outside_at _ _ _ _ _ _ _ _ Held))|
       exact Outer|exact (metadata_at _ _ _ _ _ _ _ _ Held)|exact Range|exact NZ|exact Low|exact Prefix|exact Rows].
   - split.
-    + refine (proj2 (helper_map w c v t K K _ (lc_mem l) o (conj Shape Words) Meta Rows _ _)).
+    + refine (proj2 (helper_map w c v t K K _ (lc_mem l) o (conj Shape Words) Meta Rows _ _ (fun _ _ H => H))).
       * intros _. exact (eq_trans (proj2 Head) (proj1 (proj2 (proj2 (proj2 Shape _ _ (current v h o NZ)))))).
       * intros x obj Member At. split; [exact Member|now exists obj].
-    + eapply SelectAuxKeep.keep_rows; [exact Shape|exact Arrays|exact Meta|exact Rows| |].
+    + eapply SelectAuxKeep.keep_rows; [exact Shape|exact Arrays|exact Meta|exact Rows| | |auto].
       * intros p origin Link Above Listed q (i & I & Good & Q) Away.
         refine (Aux _ _ Link Above Listed q _ Away). exists i. split; [exact I|]. split; [|exact Q].
         eapply SelectAuxKeep.lower_floor; [|exact Good]. unfold s in *. lia.
@@ -72,7 +72,8 @@ Proof.
   assert (Prefix : helper_prefix c v).
   { eapply active_prefix; [exact (chain_nil md s v)|exact Frame|exact Framed|exact Thread|exact (proj2 Range)|exact NZ|unfold s in *; lia]. }
   destruct (store_intact w c v t helper (or_intror (conj eq_refl (conj (initial_cc _ _ _ Ready) (proj1 Range)))) Thread Low NZ Storage Conv) as [Keep _].
-  destruct (Unchanged K _ ro arr (history_at _ _ _ _ _ _ _ _ Held) (retained_heap _ _ _ _ _ _ _ _ Held)) as [Hist Stable].
+  destruct (Unchanged K _ ro arr (history_at _ _ _ _ _ _ _ _ Held)
+    (proj1 (proj2 (proj2 (shadows_at _ _ _ _ _ _ _ _ Held)))) (retained_heap _ _ _ _ _ _ _ _ Held)) as [Hist Stable].
   destruct (store_retained w md c l v t helper K ro arr arr rt (or_intror eq_refl) Ready H Input Call Prefix Held Loan Storage Hist Stable) as [After Same].
   assert (Back : backed c t) by (intros x L; rewrite (intact_maps _ _ _ _ Keep _ L); now apply Map).
   pose proof (intact_meta _ _ _ _ Keep) as Meta.

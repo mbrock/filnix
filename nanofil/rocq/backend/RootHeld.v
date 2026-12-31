@@ -42,10 +42,10 @@ Proof.
   destruct (borrowed_ok _ _ H _ _ _ _ Valid Loan Call) as (_ & _ & Preserve & _ & Saved & _ & _ & Effect).
   destruct (Preserve Locks Apart) as [Locks' Apart'].
   unfold cache_effect in Effect. rewrite Kind in Effect.
-  destruct (Effect _ _ _ _ Hist Next Data Private Meta Shadows) as (K' & ro' & arrays' & More & Data' & Dead & Shadows' & New & Meta' & Space & StackOld).
-  exists (K' : tracked),ro',arrays'. split; [exact (conj More (conj Dead StackOld))|]. constructor; try assumption.
+  destruct (Effect _ _ _ _ Hist Next Data Private Meta Shadows) as (K' & ro' & arrays' & More & Handles & Data' & Dead & Shadows' & New & Meta' & Space & StackOld).
+  exists K',ro',arrays'. split; [exact (conj More (conj Handles (conj Dead StackOld)))|]. constructor; try assumption.
   - eapply keep_metadata; eassumption.
   - eapply helper; [exact Ready|exact H|exact Valid|exact Loan|exact Call|exact Prefix|exact Initial|exact Held|exact Space| |].
     + intros b B NewB. destruct (Hidden b B) as [e F]. exact (StackOld b _ NewB F eq_refl).
-    + intros lw cap Same Lower. eapply home_change; [exact Lower|reflexivity|exact More|exact Dead|exact Same].
+    + intros lw cap Same Lower. eapply home_change; [exact Lower|reflexivity|exact More|exact Handles|exact Dead|exact Same].
 Qed.

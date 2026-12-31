@@ -49,12 +49,11 @@ Proof.
   unfold linked_frame,saved_origin. now rewrite (proj2 (Z.eqb_neq _ _) NZ),T.
 Qed.
 
-Lemma trace b : traced w K s (saved_origin s) m b ->
-  (forall i obj, K i -> object_region i (m_regions m) = Some obj -> addr i <> 0) ->
-  addr b <> 0 -> traced w K u (saved_origin u) m b.
+Lemma source b : traced_slot w s (saved_origin s) (addr b) \/ aux_target w s (saved_origin s) (addr b) ->
+  addr b <> 0 -> traced_slot w u (saved_origin u) (addr b) \/ aux_target w u (saved_origin u) (addr b).
 Proof.
-  intros Path Nonzero. induction Path as [b Slot|b Array|n g flag Cache Pub|b obj a d target Path IH B O Pos Cap T Live]; intro NZ.
-  - refine (proj1 (frozen_trace w s u K m K m (saved_origin u) (fun x => stack s <= x) b Roots Meta survives
+  intros [Slot|Array] NZ.
+  - refine (proj1 (frozen_source w s u K m (saved_origin u) (fun x => stack s <= x) b Roots Meta survives
       (fun x X => conj (Above x X) (f_equal (fun f => f x) Map)) lift _) NZ).
     destruct Slot as (p & o & L & _ & _ & i & I & _ & Eq). exists p,o. split; [exact L|]. exists i. left.
     split; [exact I|]. split; [|exact Eq]. intros x X.
@@ -62,8 +61,17 @@ Proof.
   - destruct Array as (p & o & L & _ & _ & i & I & _ & A & j & J & Eq & _).
     assert (F : frozen (fun _ => False) s (addr b)).
     { exists p,o. split; [exact L|]. exists i. right. exact (conj I (conj A (ex_intro _ j (conj J Eq)))). }
-    exact (proj1 (frozen_trace w s u K m K m (saved_origin u) _ b Roots Meta survives
+    exact (proj1 (frozen_source w s u K m (saved_origin u) _ b Roots Meta survives
       (fun _ X => False_rect _ X) lift F) NZ).
+Qed.
+
+Lemma trace b : traced w K s (saved_origin s) m b ->
+  (forall i obj, K i -> object_region i (m_regions m) = Some obj -> addr i <> 0) ->
+  addr b <> 0 -> traced w K u (saved_origin u) m b.
+Proof.
+  intros Path Nonzero. induction Path as [b Slot|b Array|n g flag Cache Pub|b obj a d target Path IH B O Pos Cap T Live]; intro NZ.
+  - destruct (source b (or_introl Slot) NZ); auto using direct, auxiliary.
+  - destruct (source b (or_intror Array) NZ); auto using direct, auxiliary.
   - apply (registered _ _ _ _ _ n g flag Cache). destruct Pub as (M & N & X & Y).
     assert (Same : forall p, SelectRuntime.address g <= p -> p+8 <= SelectRuntime.address g+16 -> word_at u p = word_at s p).
     { intros p Lo Hi. apply read_at_agree. intros i I. change (0 <= i < 8) in I.
@@ -87,6 +95,12 @@ Proof.
     as (Scan & Aux & Cover). split; [|exact Cover]. apply import_map. split; [exact Scan|]. split; [|exact Aux].
   assert (NZ : forall i obj, K i -> object_region i (m_regions m) = Some obj -> addr i <> 0).
   { intros i obj B O. pose proof (lower_range _ _ _ _ (headers_on _ _ _ _ _ Heap i obj B O)). lia. }
-  intros b obj B O. exact (trace b (proj1 (proj2 (proj2 Roots)) b obj B O) NZ (NZ b obj B O)).
+  destruct (proj1 (proj2 (proj2 Roots))) as (Auth & Marks & Paths). split; [exact Auth|]. split.
+  - intros k i Held. destruct (special_headers _ _ _ _ _ Heap k i Held) as [[RangeH _] _].
+    destruct (Marks k i Held) as [Slot|[Array|(b & obj & a & Path & B & O & Rest)]].
+    + destruct (source i (or_introl Slot) ltac:(lia)); [now left|right; now left].
+    + destruct (source i (or_intror Array) ltac:(lia)); [now left|right; now left].
+    + right. right. exists b,obj,a. exact (conj (trace b Path NZ (NZ b obj B O)) (conj B (conj O Rest))).
+  - intros b obj B O. exact (trace b (Paths b obj B O) NZ (NZ b obj B O)).
 Qed.
 End Older.

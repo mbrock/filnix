@@ -44,7 +44,7 @@ Definition w := SelectRuntime.World (fun _ _ => False) (fun _ _ _ => True)
   (fun v _ => accessible S64 4112 v = true /\ word_at v 4112 = 0 /\
     accessible S64 4104 v = true /\ word_at v 4104 = 999)
   (fun _ _ => released) (fun _ => (0,0)) (fun _ => None) [] 1024
-  (fun _ => Some 4096) (fun _ => None) (fun _ => true) [] empty_frame (0,0).
+  (fun _ => Some 4096) (fun _ _ => False) (fun _ => None) (fun _ => true) [] empty_frame (0,0).
 (** The library clears only the exception bit. It leaves high bits
     in both RAX and the cell that holds the 32-bit count. *)
 Definition reply v x lw := Some (set_reg S64 RAX 258 (set_reg S64 RDX 8

@@ -107,7 +107,8 @@ Definition permitted s l u line :=
        let e := view (lo_place lo (lf_fn lf)) (lf_store lf) in
        access_through e (lc_mem l) (next_uses (lf_at lf)) p n need \/
        snapshot_read (lf_fn lf) (lf_at lf) e (lc_mem l) p n need \/
-       cursor_read (lf_at lf) e (lc_mem l) p n need).
+       cursor_read (lf_at lf) e (lc_mem l) p n need \/
+       operand_header (lf_fn lf) (lf_at lf) e p n need).
 
 (** A helper can finish an update before the processor reads the
     associated metadata. We may then use the next step's memory for the

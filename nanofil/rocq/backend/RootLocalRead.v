@@ -127,7 +127,7 @@ Proof.
       destruct (suspended_at _ _ _ _ _ _ _ _ Active) as (ls & Chain & Count).
       destruct (SelectStack.chain_bounds _ _ _ _ _ _ Chain) as (High & Lim & Thread).
       destruct (pair_frame_by w md os a c inner s f st st out locals cs b ins rest j m fuel u v' K K ro arrays dest _ _ _ _ Valid At Origins Scanned Preserve (Z.lt_le_incl _ _ Below) TLS Top Bounds ltac:(lia) Active Plan Ctx Current Wait Free State M Local
-        (fun _ H => H) (fun _ _ _ _ H => H) Heap Root Update (or_intror (conj (SelectAuxPrivate.live_headers w md c l _ _ _ _ Live (here _ _ _ _ _ _ _ _ Active) ltac:(discriminate) Plan Ctx) Words)) Prior)
+        (fun _ H => H) (fun _ _ H => H) (fun _ _ _ _ H => H) Heap Root Update (or_intror (conj (SelectAuxPrivate.live_headers w md c l _ _ _ _ Live (here _ _ _ _ _ _ _ _ Active) ltac:(discriminate) Plan Ctx) Words)) Prior)
         as [Frame New].
       destruct (RootEntry.paths _ _ _ _ _ _ _ Program (proj1 Inputs) More Path Replay Reach) as (Later & Again & Open).
       assert (RunReady : frame_ready next).
@@ -146,7 +146,7 @@ Proof.
             change (untouched_words pm s u v') in Words. rewrite Pm in Words.
             intros ofs Safe Different _. apply Words; [exact (slot_align _ _ _ _ Safe)|exact Different].
           - reflexivity.
-          - intros lw cap Old. eapply home_change; [exact Old|reflexivity|auto|auto|].
+          - intros lw cap Old. eapply home_change; [exact Old|reflexivity|auto|auto|auto|].
             intros y Y. destruct (metadata_at _ _ _ _ _ _ _ _ Heap y Y),(metadata_at _ _ _ _ _ _ _ _ Heap' y Y). split; congruence. }
         split; [|exact Parents']. split; [exact Active'|]. eapply SelectForwardKeep.keep_member; [exact Valid|exact Plain|exact Reads|exact Env|exact (proj1 Inputs)|exact Path|
           exact More|exact (fun z (H : K z) => H)|exact Current|exact Retained|exact Held|].

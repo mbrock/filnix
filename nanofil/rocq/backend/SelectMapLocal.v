@@ -40,13 +40,13 @@ Proof.
   unfold top_link,word_at in *. rewrite Bytes. split; [|split]; intros p o Link; apply Old in Link.
   - intros i I. unfold ordinary,word_at in I. rewrite Bytes in I. specialize (Words _ _ Link i I).
     unfold word_at. rewrite Bytes. eapply classified_more with (v:=u) (K:=K) (m:=m);
-      [intros x _; now rewrite Bytes,Map| |exact Words].
+      [intros x _; now rewrite Bytes,Map| |auto|exact Words].
     intros x obj Keep At. split; [exact Keep|now exists obj].
   - destruct (Rows _ _ Link) as [Count Slots]. unfold aux_index,valid_aux,aux_readable,aux_locations,accessible,word_at in *.
     rewrite Bytes,Map. split; [exact Count|]. intros i I. destruct (Slots _ I) as [Good [Apart Items]].
     split; [exact Good|]. split; [exact Apart|]. intros NZ j Range.
     eapply classified_more with (v:=u) (K:=K) (m:=m);
-      [intros x _; now rewrite Bytes,Map| |exact (Items NZ j Range)].
+      [intros x _; now rewrite Bytes,Map| |auto|exact (Items NZ j Range)].
     intros x obj Keep At. split; [exact Keep|now exists obj].
   - unfold aux_index,aux_locations,word_at. rewrite Bytes. exact (Cover _ _ Link).
 Qed.
@@ -77,7 +77,7 @@ Proof.
   unfold ordinary in I. rewrite Eq,(proj1 (Counts 16 ltac:(auto))),(proj1 (Counts 36 ltac:(auto))),
     (proj1 (Counts 40 ltac:(auto))) in I.
   destruct (proj2 Safe i I) as [Away Buffer]. pose proof (proj1 I). rewrite Same by (try lia; intros; apply Buffer; lia).
-  eapply classified_more; [exact Meta| |exact (Words _ _ Path i I)].
+  eapply classified_more; [exact Meta| |intros k0 i0 h0; exact h0|exact (Words _ _ Path i I)].
   intros x obj Keep At. split; [exact Keep|now exists obj].
 Qed.
 
@@ -102,7 +102,7 @@ Proof.
     split; [|split]. 1,2: apply Same; [lia|split; [lia|intros; apply B; lia]].
     intros i I. apply Same; [destruct I; lia|]. destruct (Free i I) as [D E]. split; [lia|intros; apply E; lia]. }
   rewrite (proj1 (proj1 (proj2 (Row _ _ (current _ _ _ NZ))))).
-  eapply keep_rows; [exact Shape|exact Arrays|exact Meta| | |].
+  eapply keep_rows; [exact Shape|exact Arrays|exact Meta| | | |auto].
   - intros p o Link. destruct (Row _ _ Link) as (A & B & C). auto.
   - intros p o Link L _ q Q. apply Same. exact (storage_floor _ _ p _ q low Low ltac:(lia) Q).
   - intros x obj Keep At. split; [exact Keep|now exists obj].
@@ -121,7 +121,7 @@ Proof.
   { subst h. rewrite Zero. split; intros p o Link; exfalso; induction Link; auto. }
   pose proof (proj1 (proj1 (proj1 (proj2 (proj2 (proj2 (proj2 Shape _ _ (current _ _ _ NZ)))))))) as Away.
   rewrite (proj1 (Same (h+8) ltac:(lia))).
-  eapply keep_rows with (floor:=stack s+8); [rewrite <- TLS; exact Shape|exact Arrays|exact Meta| | |].
+  eapply keep_rows with (floor:=stack s+8); [rewrite <- TLS; exact Shape|exact Arrays|exact Meta| | | |auto].
   - intros p o Link. destruct (proj2 Shape _ _ Link) as (_ & _ & _ & [[A _] Free] & _).
     split; [apply Same; lia|]. split; [intros; apply Same; lia|]. intros _ i I. apply Same. destruct (Free i I). lia.
   - intros p o Link _ _ q _ [A _]. apply Same. rewrite TLS. lia.

@@ -408,7 +408,10 @@ Definition result (T : table) c why v o m :=
       (forall r, In r callee_saved_hregs -> get_reg S64 (home_register r) v = get_reg S64 (home_register r) s) /\
       read_at S64 (bytes v) (tls s + 16) = read_at S64 (bytes s) (tls s + 16) /\
       match returned_pointer o with
-      | Some p => match ptr_cap p with Fn n => T n = Some (get_reg S64 RCX v) | _ => True end
+      | Some p => match ptr_cap p with
+        | Fn n => T n = Some (get_reg S64 RCX v)
+        | Special _ i => get_reg S64 RCX v = addr i
+        | _ => True end
       | _ => True end
   end.
 
@@ -493,7 +496,8 @@ Definition encodes (c : cell) x :=
     argument. If the program frees the object, the collector can
     replace that address with a marker for freed objects. *)
 Definition entry_encoding (T : FileCall.table) c x := match c with
-  | CCap cap => match cap with CNone => x = 0 | Obj b | Ro b => x = addr b | Fn n => T n = Some x | _ => False end
+  | CCap cap => match cap with CNone => x = 0 | Obj b | Ro b | Special _ b => x = addr b
+    | Fn n => T n = Some x | _ => False end
   | _ => encodes c x end.
 
 Example wide_spill : encodes (CNarrow 1) 4294967297.

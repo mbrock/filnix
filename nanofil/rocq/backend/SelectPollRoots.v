@@ -8,7 +8,7 @@ From Nanofil Require Import Term Syntax Values Memory Semantics.
 From Backend Require Import SelectFootprint Plan Layout Regs Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Flow
   Amd64StaticUsesLines Located LocatedAllocation LocatedNeed Gimso SelectRep SelectStack SelectReturn
   SelectRetained SelectRuntime SelectRuntimePoll SelectPoll SelectCollect.
-From Backend Require SelectPollFrame SelectSuspended.
+From Backend Require SelectPollFrame SelectSuspended SelectCold.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope Z_scope.
@@ -18,23 +18,22 @@ Lemma same_demands w md K m ro u v fr : bytes v = bytes u -> mapped v = mapped u
   demands w md K m ro v fr (get_reg S64 RBP v) [].
 Proof.
   intros B M BP Old n p Class Need Free Read d Slot. rewrite BP. unfold word_at. rewrite B.
-  eapply home_change; [exact (Old _ _ Class Need Free Read d Slot)|reflexivity|auto|auto|].
+  eapply home_change; [exact (Old _ _ Class Need Free Read d Slot)|reflexivity|auto|auto|auto|].
   intros x _. now rewrite B,M.
 Qed.
 
 Lemma same_roots w K u v o m : bytes v = bytes u -> mapped v = mapped u -> top v = top u ->
   rooted w K u o m -> rooted w K v o m.
 Proof.
-  intros B M Head Old b obj Keep Found. specialize (Old b obj Keep Found). clear Keep Found.
+  intros B M Head Old.
   assert (Lift : forall p a, linked_frame u o p a -> linked_frame v o p a).
   { unfold linked_frame. rewrite Head. intros p a Link. induction Link as [NZ'|q r Path IH Nonzero]; [now apply current|].
     pose proof (parent _ _ _ _ _ IH ltac:(unfold word_at; rewrite B; exact Nonzero)) as Next.
     unfold word_at in Next. now rewrite B in Next. }
-  induction Old as [b (p & a & Link & Slot)|b (p & a & Link & Slot)|n g flag Cache Pub|];
-    [apply direct|apply auxiliary|eapply registered; [exact Cache|]|eapply through_shadow; eassumption].
-  1,2: exists p,a; split; [now apply Lift|];
+  eapply SelectCold.move_roots; [exact Old| | |].
+  1,2: intros b (p & a & Link & Slot); exists p,a; split; [now apply Lift|];
     unfold ordinary,aux_index,valid_aux,aux_readable,accessible,word_at in *; now rewrite B,M.
-  - unfold published,cache_pair,accessible,word_at in *. now rewrite B,M.
+  - intros n g flag Cache Pub. unfold published,cache_pair,accessible,word_at in *. now rewrite B,M.
 Qed.
 
 Theorem prepare_poll w md rt c l s u ls loc which pl rc K ro arrays :
@@ -48,7 +47,7 @@ Theorem prepare_poll w md rt c l s u ls loc which pl rc K ro arrays :
   In which ["n";"c"] -> symbol_address rt (origin_label (name_text (fn_name f)) which) = Some loc -> 0 <= loc < size_modulus S64 ->
   retained_on w md c l u K ro arrays -> demands w md K m ro u lf (get_reg S64 RBP u) [] ->
   SelectMap.mapped_slots w outer K m u -> waiting_all w md K m ro u (lc_callers l) ls ->
-  let small := plain (fun b => K b /\ traced w K (arg (fun _ => false)) loc m b) in
+  let small := scanned w K (arg (fun _ => false)) loc m in
     retained_on w md c l u small ro arrays /\
     demands w md small m ro u lf (get_reg S64 RBP u) [] /\ waiting_all w md small m ro u (lc_callers l) ls /\
     forall h, let v := arg h in let p := top v + 8 in

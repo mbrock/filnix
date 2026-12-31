@@ -83,17 +83,21 @@ Proof.
       * exact (Protected _ _ (Path _ _ L) i I q Q x X).
 Qed.
 
-Definition live w (K : tracked) v m := plain (fun b => K b /\ traced w K v (saved_origin v) m b).
+Definition live w (K : tracked) v m := scanned w K v (saved_origin v) m.
 
 (** The caller may never use a pointer again after it passes the
     pointer to another function. The collector still needs a way to
     find the object while the callee takes its first step. *)
 Definition argument_sources w F c := let v := call_machine c in let m := call_memory c in
   let u := Amd64AuditWorld.World v m (readonly F) (fun _ => CNone) in
-  forall n p b, lookup n (bindings (call_function c) (call_arguments c)) = Some (WPtr p) ->
+  (forall n p b, lookup n (bindings (call_function c) (call_arguments c)) = Some (WPtr p) ->
     forall addr low, lookup n (args_of (call_function c)) = Some (Pointer addr low) ->
     incoming u low = Some (Values.addr b) -> ptr_cap p = object_cap b (readonly F b) -> kept F b ->
-    traced w (kept F) v (saved_origin v) m b.
+    traced w (kept F) v (saved_origin v) m b) /\
+  forall n p k i, lookup n (bindings (call_function c) (call_arguments c)) = Some (WPtr p) ->
+    forall addr low, lookup n (args_of (call_function c)) = Some (Pointer addr low) ->
+    incoming u low = Some (Values.addr i) -> ptr_cap p = Special k i -> handles (kept F) k i ->
+    marked w (kept F) v (saved_origin v) m k i.
 
 (** The collector must be able to walk back through the caller's
     stack. The caller shows which frames it added and how to reach
@@ -104,16 +108,20 @@ Definition provenance w md o F inner := let base := call_machine o in let v := c
 
 Lemma scan_roots w K v m : all_slots w K m v (tls v) (stack v+8) (top v) (saved_origin v) ->
   aux_rows w K m v (tls v) (stack v+8) (top v) (saved_origin v) ->
-  caller_roots w (live w K v m) v m.
+  authorized w K -> caller_roots w (live w K v m) v m.
 Proof.
-  intros Scan Arrays. apply import_map. split; [now apply scan_small|]. split.
+  intros Scan Arrays Auth. apply import_map. split; [now apply scan_small|]. split.
   2: { eapply SelectAuxOrigin.scan_aux; [|reflexivity|reflexivity|reflexivity|exact (proj1 Scan)|exact Arrays].
        pose proof (get_reg_range S64 RSP v). unfold stack. lia. }
-  intros b obj [_ Trace] _. clear obj. induction Trace as [b Slot|b Cell|n g flag Entry Hit|b r a d target Trace IH Keep F Pos Cap Found Life].
-  - now apply SelectRuntime.direct.
-  - now apply SelectRuntime.auxiliary.
-  - eapply SelectRuntime.registered; eassumption.
-  - eapply through_shadow; [exact IH|split; eassumption|exact F|exact Pos|exact Cap|exact Found|exact Life].
+  assert (Lift : forall b, traced w K v (saved_origin v) m b -> traced w (live w K v m) v (saved_origin v) m b).
+  { intros b Trace. induction Trace as [b Slot|b Cell|n g flag Entry Hit|b r a d target Trace IH Keep F Pos Cap Found Life].
+    - now apply SelectRuntime.direct.
+    - now apply SelectRuntime.auxiliary.
+    - eapply SelectRuntime.registered; eassumption.
+    - eapply through_shadow; [exact IH|split; eassumption|exact F|exact Pos|exact Cap|exact Found|exact Life]. }
+  split; [intros k i [Held _]; now apply Auth|]. split; [|intros b obj [_ Trace] _; now apply Lift].
+  intros k i [_ [S|[A|(b & r & a & Path & Keep & Rest)]]]; [now left|right; now left|].
+  right. right. exists b,r,a. split; [now apply Lift|]. split; [now split|exact Rest].
 Qed.
 
 Lemma scan_typed w K v m ro D : heap_on K m ro (arrays_of v) v ->
@@ -122,23 +130,27 @@ Lemma scan_typed w K v m ro D : heap_on K m ro (arrays_of v) v ->
   numbered_roots D w v -> typed D w K m ro v -> typed D w (live w K v m) m ro v.
 Proof.
   intros Heap [_ Map] Aux Numbers Words p cap Root.
-  destruct (Words _ _ Root) as [[[Native [Null|Keep]]|Redirect]|Fn]; [left; left; auto| |left; now right|now right].
-  left. left. split; [exact Native|].
-  destruct (cap_eqb cap CNone) eqn:Null.
-  { left. destruct cap; discriminate || reflexivity. }
-  destruct Keep as (id & E & Keep). right. exists id. split; [exact E|]. split; [exact Keep|].
-  assert (A : addr id = word_at v p /\ exists r, object_region id (m_regions m) = Some r).
-  { revert E. inversion Native as [|b obj Found]; intro E; [destruct (ro id); discriminate|].
-    assert (b = id) by (unfold object_cap in E; destruct (ro id),(ro b); congruence). subst b. split; [reflexivity|now exists obj]. }
-  destruct A as [A [obj Found]]. assert (NZ : word_at v p <> 0) by (pose proof (lower_range _ _ _ _ (headers_on _ _ _ _ _ Heap _ _ Keep Found)); lia).
+  enough (Seen : word_at v p <> 0 -> traced_slot w v (saved_origin v) (word_at v p) \/ aux_target w v (saved_origin v) (word_at v p)).
+  { destruct (Words _ _ Root) as [[[Native [Null|Keep]]|Redirect]|[Fn|(k & id & Eq & Lower & Held)]];
+      [left; left; auto| |left; now right|right; now left|].
+    2: { right. right. exists k,id. split; [exact Eq|]. split; [exact Lower|]. split; [exact Held|].
+         destruct (special_headers _ _ _ _ _ Heap _ _ Held) as [[Range _] _].
+         destruct (Seen ltac:(lia)) as [Slot|Array]; rewrite Lower in *; [now left|right; now left]. }
+    left. left. split; [exact Native|]. destruct Keep as (id & E & Keep). right. exists id.
+    split; [exact E|]. split; [exact Keep|].
+    revert E. inversion Native as [|b obj Found]; intro E; [destruct (ro id); discriminate|].
+    assert (b = id) by (unfold object_cap in E; destruct (ro id),(ro b); congruence). subst b.
+    pose proof (lower_range _ _ _ _ (headers_on _ _ _ _ _ Heap _ _ Keep Found)).
+    destruct (Seen ltac:(lia)); [apply SelectRuntime.direct|apply SelectRuntime.auxiliary]; congruence. }
+  intro NZ.
   destruct (Numbers _ _ Root) as (_ & Access & Find). destruct (Find NZ) as
     [(a & o & i & Link & List & I & Eq)|(a & o & i & j & Link & List & I & Nonzero & J & Eq)].
-  2: { apply SelectRuntime.auxiliary. rewrite A. exists a,o. split; [exact Link|].
+  2: { right. exists a,o. split; [exact Link|].
        split; [exact (proj1 (proj2 (proj2 (proj2 (proj2 (Map _ _ Link))))))|].
        split; [exact List|]. exists i. split; [exact I|]. split.
        - destruct (proj1 (proj2 (Aux _ _ Link) i I)) as [Read [Zero|[_ [Size Rest]]]]; [contradiction|].
          split; [exact Read|]. right. split; [left; exact (proj1 Size)|auto].
        - split; [exact Nonzero|]. exists j. rewrite <- Eq. auto. }
-  apply SelectRuntime.direct. rewrite A. exists a,o. split; [exact Link|]. split; [exact (proj1 (proj2 (proj2 (proj2 (proj2 (Map _ _ Link))))))|].
+  left. exists a,o. split; [exact Link|]. split; [exact (proj1 (proj2 (proj2 (proj2 (proj2 (Map _ _ Link))))))|].
   split; [exact List|]. exists i. rewrite <- Eq. auto.
 Qed.

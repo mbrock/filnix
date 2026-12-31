@@ -28,15 +28,21 @@ Proof.
     rewrite Decode in Dec. injection Dec as <-.
     destruct (Operands _ _ _ Touch) as [Own|[Cache|(_ & _ & Access)]].
     + left. left. destruct Match as (_ & _ & Mem & _). rewrite Mem. exact Own.
-    + left. right. destruct access. exact Cache.
-    + right. destruct Access as [Operand|Other].
-      { left. exact (access_matches _ _ _ _ _ _ Match Operand). }
-      right. destruct Match as ((Fn & _ & _ & Point) & _ & Mem & _ & Use).
-      cbn zeta. rewrite Fn,Point,Mem. destruct Other as [Snapshot|Cursor].
-      * left. destruct Snapshot as (R & Width & Var & label & b & i & AtEntry & Binding & Rest).
+    + left. right. destruct access. destruct Cache as [A|[A|[A|A]]]; auto 6.
+    + destruct Access as [Operand|Other].
+      { right. left. exact (access_matches _ _ _ _ _ _ Match Operand). }
+      destruct Match as ((Fn & _ & _ & Point) & _ & Mem & _ & Use).
+      destruct Other as [Snapshot|[Cursor|Header]].
+      * right. right. cbn zeta. rewrite Fn,Point,Mem. left.
+        destruct Snapshot as (R & Width & Var & label & b & i & AtEntry & Binding & Rest).
         split; [exact R|]. split; [exact Width|]. split; [exact Var|]. exists label,b,i.
         split; [exact AtEntry|]. split; [now rewrite <- (Cut label AtEntry Var)|exact Rest].
-      * right. destruct Cursor as (R & label & d & k & q & rest & j & ptr & x & next & Here & Binding & Rest).
+      * right. right. cbn zeta. rewrite Fn,Point,Mem. right.
+        destruct Cursor as (R & label & d & k & q & rest & j & ptr & x & next & Here & Binding & Rest).
         split; [exact R|]. exists label,d,k,q,rest,j,ptr,x,next. split; [exact Here|]. split; [|exact Rest].
         rewrite <- (Use _ q (loses_same _ _)); [exact Binding|rewrite Here; now left].
+      * left. right. right. right. right. right. cbn zeta. rewrite Fn,Point.
+        destruct Header as (R & q & raw & cap & b & Test & Binding & Rest).
+        split; [exact R|]. exists q,raw,cap,b. split; [exact Test|]. split; [|exact Rest].
+        rewrite <- (Use _ q (loses_same _ _)); [exact Binding|now apply (SelectTerms.checked_use _ _ _ Test)].
 Qed.

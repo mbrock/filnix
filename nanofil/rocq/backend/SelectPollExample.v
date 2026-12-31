@@ -114,7 +114,7 @@ Proof.
     split; [exists None; now left|]. split; [change (131400+8 <= 131456); lia|].
     split; [apply sample_frame; [reflexivity|lia]|].
     split; [reflexivity|]. split; [reflexivity|]. split; [reflexivity|]. split; [change (0+0 <= 1); lia|reflexivity].
-  - split; [intros b obj Bad; contradiction|].
+  - split; [split; [intros k i Bad; contradiction|split; intros; contradiction]|].
     split.
     { intros p o Link. destruct (Only _ _ Link) as [-> ->].
       split; [intros Bad; contradiction Bad; reflexivity|].
@@ -152,7 +152,9 @@ Proof.
       exists (SelectFootprint.plain (fun _ => False)). split; [intros t _ _; constructor; intros; contradiction|].
       split; [intros; contradiction|]. split; [exact outer_frame|].
       split; [intros n; exact I|].
-      split; [intros n g flag; discriminate|]. split; [|split; [split; [intros lw b flag|intros lw n]; intros (d & r & a & Bad & _); contradiction|split; [intros x Meta b obj Bad; contradiction|apply empty_registration]]].
+      split; [intros n g flag; discriminate|]. split; [|split; [|split; [intros x Meta b obj Bad; contradiction|apply empty_registration]]].
+      2: { split; [intros lw b flag|split; [intros lw n|split; [intros k i Bad; contradiction|intros x (k & i & Bad & _); contradiction]]];
+             intros (d & r & a & Bad & _); contradiction. }
       split.
       * intros fn [E|[]] which Kind. injection E as Eq. subst fn.
         destruct Kind as [<-|[<-|[]]]; eexists; eexists; split;
@@ -175,7 +177,7 @@ Proof.
   - intros v t mem K ro arrays b obj a z value Old Heap Keep Found _ Lo Hi Map Write.
     pose proof (arena_retained _ _ _ _ _ Old Heap _ _ Keep Found) as [Slot _].
     split; [exact (arena_store _ _ _ _ _ _ _ _ Old Slot Found Lo Hi Map Write)|reflexivity].
-  - intros v t mem K ro arrays b obj a p lw Old Heap Keep Found _ _ NZ.
+  - intros v t mem K ro arrays b obj a p lw Old Heap Auth Keep Found _ _ NZ.
     contradiction (NZ (arena_no_array _ _ _ _ _ _ _ Old Heap Keep Found)).
   - apply flat_locals; [reflexivity|]. intros g [E|[]]. injection E as <-. reflexivity.
   - apply sample_inline; reflexivity.

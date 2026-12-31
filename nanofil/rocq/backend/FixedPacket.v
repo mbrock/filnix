@@ -49,5 +49,5 @@ Proof.
     (lookup n (bindings f ys)) as [[z|p|d]|]; try contradiction; try exact I.
   all: try solve [destruct k; exact (proj2 Pair)].
   destruct Pair as (_ & Addr & lw & Word & Root). split; [exact Addr|]. exists lw. split; [exact Word|].
-  eapply SelectRetained.home_change; [exact Root|reflexivity|auto|auto|exact Meta].
+  eapply SelectRetained.home_change; [exact Root|reflexivity|auto|auto|auto|exact Meta].
 Qed.

@@ -11,15 +11,15 @@ From Backend Require Import JointFiles JointWorld JointBase JointHeap JointPubli
 Import ListNotations PublishedData.
 Local Open Scope Z_scope.
 Definition plain z x := x = WInt z \/ x = WPtr (mkPtr z CNone).
-Lemma plain_word v m K ro i x z : history v m -> can_copy v = true ->
+Lemma plain_word v m K ro i x z : history v m -> can_copy v = true -> no_handles K ->
   word_at v (packet v (reg64_at v RDI) (8 * Z.of_nat i) false) = z ->
   word_at v (packet v (reg64_at v RDI) (8 * Z.of_nat i) true) = 0 -> packet_word K m ro v i x -> plain z x.
 Proof.
-  intros H A <- E. unfold packet_word,FileCall.packet_word. cbn zeta. unfold word_at,packet in *. rewrite E.
+  intros H A NoneIssued <- E. unfold packet_word,FileCall.packet_word. cbn zeta. unfold word_at,packet in *. rewrite E.
   destruct x; try contradiction.
   - intros [-> _]. now left.
-  - intros [-> Lower]. right. rewrite (zero v m H A K ro _ Lower) in * || idtac.
-    pose proof (zero v m H A K ro _ Lower) as Z0. destruct p. cbn in Z0. now subst.
+  - intros [-> Lower]. right. pose proof (zero v m H A K ro _ NoneIssued Lower) as Z0.
+    destruct p. cbn in Z0. now subst.
 Qed.
 Definition next m xs := snapshot_values xs 81920 (allocated m q 81920).
 Lemma lookup v m xs i r : history v m -> can_copy v = true -> object_region i (m_regions (next m xs)) = Some r ->

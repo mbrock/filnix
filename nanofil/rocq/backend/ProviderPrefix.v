@@ -79,7 +79,7 @@ Theorem start w md short l : PacketRoot.Generic.ready w md c -> lc_mem l = call_
 Proof.
   intros Ready Mem. destruct (PacketRoot.Generic.initial_call _ _ _ Ready) as
     (_ & _ & _ & _ & _ & _ & _ & _ & Align & _ & _ & args & pl & rc & K & ro & _ & _ & Low & Depth &
-      (Zero & Apart & Pages) & Heap & _ & Roots & Cells & Data & _ & Shadows & Meta & _ & _ & Space & Slots & Pins & Rows & Live).
+      (Zero & Apart & Pages) & Heap & _ & Roots & Cells & Data & _ & Shadows & Meta & _ & _ & Space & Slots & Pins & Handles & Rows & Live).
   assert (Facts : preservation w md c) by (apply ColdOrigin.source_preservation,ColdOrigin.source_entry; now right).
   assert (State : retained_on w md c l s K ro (arrays_of s)).
   { constructor; try rewrite Mem; try assumption.
@@ -88,7 +88,8 @@ Proof.
       split; [intros x Bad; contradiction|]. split; [auto|constructor].
     - unfold s. rewrite (PacketRoot.Generic.initial_generation _ _ _ Ready). intros g Bad. contradiction.
     - intros x M. split; reflexivity.
-    - constructor; [intros x X|exact Slots|exact Space|intros p o Link|intros i P; exact (proj2 (Pins _ P))|exact Rows]; repeat split; reflexivity. }
+    - constructor; [intros x X|exact Slots|exact Space|intros p o Link|intros i P; exact (proj2 (Pins _ P))|exact Rows|
+        intros k i P; exact (proj2 (Handles _ _ P))]; repeat split; reflexivity. }
   exists args,K,ro. split; [exact Cells|]. destruct Cells as [((Few & Count) & _) [Len [Packet _]]].
   fold s in Low,Zero,Pages,Len,Packet. unfold PacketRoot.drop,stack_bytes,sixteen in Depth.
   match type of Depth with context[?x / 2] => assert (0 <= x / 2) by (apply Z.div_pos; lia) end.
@@ -114,7 +115,7 @@ Proof.
       * eapply SelectNamedRun.packet_change with (R:=home_lower w K (call_memory c) ro s).
         -- eapply move_packet with (c:=c) (u:=s); [reflexivity| |lia|lia|exact Packet].
            intros x Hit. apply Bytes. pose proof (proj2 (proj2 (PacketRoot.Generic.initial_cc _ _ _ Ready) x Hit)) as Away. fold s in Away. lia.
-        -- intros lw cap Root. eapply home_change; [exact Root|reflexivity|auto|auto|exact (metadata_at _ _ _ _ _ _ _ _ New)].
+        -- intros lw cap Root. eapply home_change; [exact Root|reflexivity|auto|auto|auto|exact (metadata_at _ _ _ _ _ _ _ _ New)].
       * assert (Top : top v = top s) by (change (top_link v v = top s); unfold top_link; now rewrite T).
         split; [rewrite <- Mem; exact (ProviderCollect.reduce _ _ _ _ _ _ _ _ _ Ready New Top T)|].
         pose proof (proj1 (proj1 (proj1 (import_map _ _ _ _) Roots))) as Shape.

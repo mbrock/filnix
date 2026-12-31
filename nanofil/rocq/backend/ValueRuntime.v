@@ -36,9 +36,10 @@ Proof.
     + intros r Not. unfold ImageEnvironment.pair_result. rewrite !get_set_reg_other; try reflexivity; intro E; subst r; apply Not; cbn; auto.
     + intros; now split.
     + split; [auto|]. split.
-      * intros K m ro arrays Hist _ Heap. split; [exact Hist|]. split.
-        -- exact (ValueLinks.move _ _ (ImageEnvironment.pair_result 64 v) _ _ _ Hist Heap eq_refl (fun _ _ => eq_refl)).
-        -- split; [intros c _ Rules; eapply no_shadow; eassumption|]. split.
+      * intros K m ro arrays Hist [Auth _] Heap. split; [exact Hist|]. split.
+        -- exact (ValueLinks.move _ _ (ImageEnvironment.pair_result 64 v) _ _ _ Hist Heap Auth eq_refl (fun _ _ => eq_refl)).
+        -- split; [exact Auth|]. split; [intros k j Held; now split|].
+           split; [intros c _ Rules; eapply no_shadow; [exact Hist|exact Heap|exact Auth]|]. split.
            ++ intros c _ Apart. eapply apart_move; [exact Hist|exact Heap|reflexivity|exact Apart].
            ++ split; intros c _ H; exact H.
       * split; [intros; exact Pub|]. repeat split.
@@ -52,9 +53,9 @@ Proof.
     split; [auto|]. split; [auto|]. split; [auto|]. split; [auto|]. split; [intros x Meta; auto|].
     split; [unfold frame_storage; repeat split|]. split; [reflexivity|].
     intros K m ro arrays Hist Next Cache Heap Meta Shadows. exists K,ro,arrays.
-    split; [intros; now split|]. split; [exact Cache|]. split; [auto|].
+    split; [intros; now split|]. split; [auto|]. split; [exact Cache|]. split; [auto|].
     pose proof (Heap _ eq_refl ltac:(intros; now split)) as Real.
-    split; [eapply no_shadow; [exact Next|exact Real]|]. split; [exact Heap|]. split.
+    split; [eapply no_shadow; [exact Next|exact Real|exact (proj1 (proj2 (proj2 Shadows)))]|]. split; [exact Heap|]. split.
     + eapply apart_move; [exact Hist| |reflexivity|exact Meta].
       exact (Heap v eq_refl ltac:(intros; now split)).
     + split; [intros H; exact H|auto].
@@ -111,7 +112,7 @@ Proof.
   2: { destruct Site as (_ & _ & _ & _ & f & b & src & [E|[]] & B & I & _). injection E as <-. destruct B as [<-|[]]. contradiction. }
   split; [reflexivity|]. split; [reflexivity|]. split; [reflexivity|].
   split; [reflexivity|]. split; [now exists 5120|]. split; [exists 8201; repeat split|].
-  intros c K m ro arrays v p (_ & _ & _ & _ & _ & _ & Addr & Home & Hist & Heap & _).
+  intros c K m ro arrays v p (_ & _ & _ & _ & _ & _ & Addr & Home & Hist & Heap & Auth & _).
   change (match (if (reg64_at v RDX =? 0) && (Z.land (get_reg S8 RAX v) 1 =? 0)
       then Some v else None) with
     | Some t => SelectFree.returns (active_world V root D) c K m ro arrays v p t
@@ -119,10 +120,11 @@ Proof.
   destruct (_ && _) eqn:Test; [|exists Exhausted; split; [reflexivity|now left]].
   rewrite andb_true_iff,!Z.eqb_eq,Addr in Test. destruct Test as [Zero Bit].
   exists m. split.
-  - cbn [free_res]. rewrite Zero. destruct Home as [[[Root _]|(b & obj & _ & _ & _ & E & _)]|(n & E & _)].
+  - cbn [free_res]. rewrite Zero. destruct Home as [[[Root _]|(b & obj & _ & _ & _ & E & _)]|[(n & E & _)|(k & j & _ & _ & Held)]].
     + inversion Root; [reflexivity|apply null_free].
     + rewrite E. apply null_free.
     + now rewrite E.
+    + contradiction (Auth k j Held).
   - split; [repeat split; reflexivity|]. split; [exact Bit|]. split; [reflexivity|].
     split; [rewrite Zero; split; [unfold header_write; contradiction|reflexivity]|]. split.
     + unfold borrowed_storage. cbn zeta. split; [reflexivity|]. split; [reflexivity|].
@@ -131,5 +133,6 @@ Proof.
       split; [reflexivity|]. unfold cache_effect. change (may_publish (active_world V root D) implementation) with false.
       intros; now split.
     + split; [intros; now split|]. split; [exact Hist|]. split; [exact Heap|].
+      split; [exact Auth|]. split; [intros k j Held; now split|].
       split; [auto|]. split; [auto|]. split; auto.
 Qed.

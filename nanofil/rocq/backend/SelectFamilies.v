@@ -956,7 +956,7 @@ Proof.
            pose proof (eq_trans (eq_sym ReadArg) Value') as SamePtr. injection SamePtr as <-.
            unfold incoming,root_word,Amd64AuditWorld.sp in Word,Word'.
            cbn [initial] in Word'. rewrite Machine in Word'. rewrite Word in Word'. injection Word' as <-.
-           eapply SelectRetained.home_change; [exact Root|reflexivity|auto|auto|].
+           eapply SelectRetained.home_change; [exact Root|reflexivity|auto|auto|auto|].
            intros z InZ. rewrite <- Bytes,<- M0. now apply Meta.
       * destruct Waiting as (nodes & Wait & Read).
         pose proof (chain_bytes _ _ _ _ _ _ v0 Chain Bytes) as Chain0.
@@ -1826,7 +1826,7 @@ Proof.
       refine (SelectFileExit.finish OutsideStep w md ge c (context x) _ u K ro arrays Ready Program (extend_run _ _ _ _ _ _ Actual (OpenLocated.lift_run _ _ _ _ _ Skip)) eq_refl _ Release Away Frame Area Pages Links Limit Released Map (outer_bank _ _ _ Bank) o v (proj1 Replay) Packet Final Exit M Same Old _).
       - destruct Kept. constructor; assumption.
       - split; [exact Regs|]. destruct (FileCall.returned_pointer o); [|exact I]. rewrite Low.
-        eapply SelectRetained.home_change; [exact Root|reflexivity|auto|auto|].
+        eapply SelectRetained.home_change; [exact Root|reflexivity|auto|auto|auto|].
         eapply SelectRetained.private_metadata; [exact Ready|]. intros byte Outside0. split; [apply Same; lia|now rewrite M]. }
     clear Body0. destruct Form as [Form|Wide].
     2: { pose proof (Typed _ _ Ready Live) as Reads.
@@ -1868,9 +1868,9 @@ Proof.
            refine (SelectPointerLane.pointer_lane (functions:=SelectRuntime.function_lower w) md c a ge lo (context x) (fn x) st locals (b_label b) m fuel u
              Area Frame Entry (proj1 Outside) K ro arrays Heap xs front half src z addr lw cap y Free Sig Pair (Value ge) Bound Number Skip _ _ _).
            + intros v Change. refine (proj1 (SelectRetained.home_evidence w K m ro v lw cap _)).
-             eapply SelectRetained.home_change; [exact Root|reflexivity|auto|auto|].
+             eapply SelectRetained.home_change; [exact Root|reflexivity|auto|auto|auto|].
              exact (SelectRetained.private_metadata _ _ _ _ _ Ready Change).
-           + destruct Root as [Root|(name & -> & Pin & _)]; [|exact Pin].
+           + destruct Root as [Root|[(name & -> & Pin & _)|(tag & id & -> & Eq & _)]]; [|exact Pin|exact Eq].
              destruct Root as [[Root _]|(root_base & root_obj & _ & _ & _ & -> & _)];
                [destruct Root as [|root_base root_obj root_found]; [exact I|]|]; unfold Amd64Checks.object_cap; destruct (ro root_base); exact I.
            + apply Report; [|destruct front; exact Root]. rewrite Sig. destruct front; apply SelectFileExit.pair;
@@ -1894,11 +1894,11 @@ Proof.
       refine (pair_exit md c a ge lo (context x) (fn x) st locals (b_label b) m fuel u src addr lw cap xs K ro arrays Free
         Area _ Entry RetType Pair Value Skip (proj1 Outside) Heap _ _ (Report (Semantics.Ret (WPtr (mkPtr (wrap S64 addr) cap))) lw
           ltac:(rewrite RetType; apply SelectFileExit.single; split; [exact I|split; [exact (wrap_range S64 addr)|exact I]]) Root)).
-      3: { destruct Root as [Root|(name & -> & Pin & _)]; [|exact Pin].
+      3: { destruct Root as [Root|[(name & -> & Pin & _)|(tag & id & -> & Eq & _)]]; [|exact Pin|exact Eq].
            destruct Root as [[Root _]|(root_base & root_obj & _ & _ & _ & -> & _)];
              [destruct Root as [|root_base root_obj root_found]; [exact I|]|]; unfold Amd64Checks.object_cap; destruct (ro root_base); exact I. }
       2: { intros v Change. refine (proj1 (SelectRetained.home_evidence w K m ro v lw cap _)).
-           eapply SelectRetained.home_change; [exact Root|reflexivity|auto|auto|].
+           eapply SelectRetained.home_change; [exact Root|reflexivity|auto|auto|auto|].
            exact (SelectRetained.private_metadata _ _ _ _ _ Ready Change). }
       destruct State as (pl & rc & Plan & Ctx & Body0).
       change (Abi.lower_function (Abi.module_symbols md) (fn x) = Some pl) in Plan. rewrite P in Plan. injection Plan as <-.
@@ -2090,9 +2090,15 @@ Proof.
     rewrite Value. cbn -[returned_data invalidate_locals]. rewrite Result.
     destruct r; [|reflexivity]. destruct (Release u (SelectRetained.history_at _ _ _ _ _ _ _ _ Kept)) as (t & Free & _).
     unfold return_step. cbn -[invalidate_locals]. now rewrite Free. }
+  assert (Operand : SelectTerms.guard_operand lo last lw cap).
+  { intros (tag & id & -> & _). destruct src as [nm|z|g]; [|discriminate|contradiction].
+    exists nm,(wrap S64 addr). split.
+    - cbn [last at_inst lc_frame lf_fn lf_at SelectTerms.checked_operand]. now rewrite Sig.
+    - unfold value_x in Value. destruct (lookup nm (view (lo_place lo (fn x)) st)) eqn:Lookup; [|discriminate].
+      injection Value as ->. exact Lookup. }
   refine (SelectDataRun.execute a mode ge lo (cuts os md) _ w md c last (context x) K ro arr Ready Outside
     (eq_trans (f_equal fn_ret Entry) Sig) _ first _ u src addr lw cap (b_label b) (ex_intro _ os (conj Built (conj eq_refl Unique)))
-    H Framed (proj1 Replay) New _ _ Pair Fits Root (fun ys => Answer (inl ys)) _ Skip Here Inside Machine).
+    H Framed (proj1 Replay) New _ _ Pair Fits Root Operand (fun ys => Answer (inl ys)) _ Skip Here Inside Machine).
   - intros t ys [Heap Back Exit Scanned Links Limit Released Mapping] v Final ExitType M Same Old Words _.
     apply (SelectFileExit.forget_cleanup _ _ _ (lf_locals (lc_frame last))).
     refine (SelectFileExit.finish OutsideStep w md ge c (context x) last t K ro arr Ready Program
@@ -2363,7 +2369,7 @@ Lemma fixed_row K m rc s u v : bytes v = bytes u -> SelectRuntime.metadata_kept 
   SelectMapFlow.keeps_row w K m rc s u v.
 Proof.
   intros Bytes Meta d _ _ Old. unfold contents. rewrite Bytes.
-  eapply SelectMapKeep.classified_more; [exact Meta| |exact Old].
+  eapply SelectMapKeep.classified_more; [exact Meta| |intros k0 i0 h0; exact h0|exact Old].
   intros x obj Live Found. split; [exact Live|now exists obj].
 Qed.
 
@@ -3888,7 +3894,7 @@ Proof.
   destruct (SelectPollPath.follow _ _ _ _ _ _ K m ro u Valid Plain Reads Env Ready Path Loc Active) as (_ & _ & Current).
   specialize (Root K ro Current).
   assert (Same : lw = base).
-  { destruct Root as [[[Native _]|(z & obj & _ & _ & _ & Bad & _)]|(t & [= <-] & R & _)].
+  { destruct Root as [[[Native _]|(z & obj & _ & _ & _ & Bad & _)]|[(t & [= <-] & R & _)|(kind & id & Bad & _)]]; try discriminate.
     - inversion Native as [|key reg F]. unfold object_cap in *. destruct (ro key); congruence.
     - unfold object_cap in Bad. destruct (ro z); discriminate.
     - congruence. }
@@ -4172,7 +4178,7 @@ Proof.
     destruct (SelectPollPath.follow _ _ _ _ _ _ K m ro u Valid Plain Reads Env Ready Path Loc Active) as [Reach _].
     refine (SelectDynamicReject.reject_run (SelectFileExit.local_result OutsideStep w ge) w md os x a ge hs c s _
       (at_inst (fn x) st locals cs (b_label b) (check::call::rest) (b_jump b) m fuel) u p addr lw cap K ro arrays _ _ Built Unique X Dispatch Honest Ready
-      State Area (proj1 Frame) ltac:(lia) Pair _ Root Globals Bad Reach
+      State Area (proj1 Frame) ltac:(lia) Pair _ Root ltac:(intros _; exists p,addr; split; [reflexivity|exact Value]) Globals Bad Reach
       (SelectRejected.failed_check _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ Value Bad) (proj1 (SelectRoutes.placed_split _ _ _ _ Here)) _).
     - destruct Heap. constructor; assumption.
     - intros j J. rewrite length_app in J. fold rc in J. apply Inside. lia. }

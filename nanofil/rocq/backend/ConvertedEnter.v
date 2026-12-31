@@ -31,7 +31,7 @@ Theorem enter {OutsideStep : OpenIR.effect} {result : FileCall.exit_contract} w 
   let callers : list (lframe * Semantics.pending) := [] in
   let s := call_machine c in let sy := Abi.module_symbols md in let lo := layout_of md in
   let ps := fn_params g in let n := List.length ps in let k := List.length (Abi.fast_params ps) in
-  let mem := promoted m xs b in let private_args := prefix_values ++ [SelectVariadicStep.hidden m xs b] in let fn := private_body g in
+  let mem := SelectVariadicStep.promoted m xs b in let private_args := prefix_values ++ [SelectVariadicStep.hidden m xs b] in let fn := private_body g in
   let run := run_by mode BufferEntry.owned result ge lo cut rep c in
   let program := rest generic need ws res in
   fn_blocks g = first::bs -> fuel < 0 ->
@@ -54,7 +54,8 @@ Theorem enter {OutsideStep : OpenIR.effect} {result : FileCall.exit_contract} w 
     let init := seed rt inner im (lo_place lo g) (body_sources g) (bindings fn private_args) in
     let next := mkLConfig (mkLFrame g init (SelectLocalStart.pending g) None (Enter (b_label first) None)) callers mem fuel in
     path OutsideStep md ge c prefix_values xs next ->
-    (forall d, K d -> more d) -> (forall d e, object_region d (m_regions mem) = Some (mkRegion d e Stack Live) -> more d -> K d) ->
+    (forall d, K d -> more d) -> (forall kind i, handles K kind i -> handles more kind i) ->
+    (forall d e, object_region d (m_regions mem) = Some (mkRegion d e Stack Live) -> more d -> K d) ->
     retained_on w md c next v more ro arr ->
     Forall2 (fun p x => word_at_class (fst p) x = Some x) (fn_params fn) private_args ->
     loaded (lo_place lo g) (bindings fn private_args) init ->
@@ -102,12 +103,12 @@ Proof.
     - intros init Load. split; [|exact I].
       exact (ConvertedPath.receipt OutsideStep md ge c prefix_values site conv first bs fuel init b Sep Conv Blocks Var Fuel Words Fresh Load).
     - intros tmp Eq. destruct (ConvertedValues.values w md c tmp v K ro arrays b before flags site prefix_values conv Pack Types Var Eq Fresh Empty Root
-        (Held tmp Eq)) as (more & arr & zs & Grow & Prior & New & Given & Fetch).
-      exists more,arr,zs. rewrite <- Eq. exact (conj Grow (conj Prior (conj (ProviderLoan.retained _ _ _ _ _ _ _ _ New) (conj Given Fetch)))).
-    - intros y resume more arr words h inner t init next Path _ Grow Prior State Canon Load Args SP Map Same Reg Size Image Line End Tail.
+        (Held tmp Eq)) as (more & arr & zs & Grow & Handles & Prior & New & Given & Fetch).
+      exists more,arr,zs. rewrite <- Eq. exact (conj Grow (conj Handles (conj Prior (conj (ProviderLoan.retained _ _ _ _ _ _ _ _ New) (conj Given Fetch))))).
+    - intros y resume more arr words h inner t init next Path _ Grow Handles Prior State Canon Load Args SP Map Same Reg Size Image Line End Tail.
       assert (At : stop target = true) by (unfold stop; now rewrite Nat.eqb_refl).
       rewrite At. apply as_tree,SelectRun.leaf.
-      refine (Done y resume more arr words h Path Grow Prior _ Canon Load _ SP Map Same Reg Size Image Line End _).
+      refine (Done y resume more arr words h Path Grow Handles Prior _ Canon Load _ SP Map Same Reg Size Image Line End _).
       + destruct State as [A1 A2 A3 A4 A5 A6 A7 A8 A9 A10]. constructor; try assumption. destruct A9. constructor; assumption.
       + intros Private Low High. destruct (Args Private Low High) as (Pkt & Roots & Loaned & Slots).
         split; [exact Pkt|]. split; [exact Roots|]. split; [|exact Slots]. right.

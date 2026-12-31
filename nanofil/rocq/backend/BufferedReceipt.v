@@ -137,7 +137,7 @@ Proof.
       change (allocated_context (Abi.module_symbols md) f pl = Some q) in C. rewrite Ctx in C. injection C as <-.
       destruct Suspended as (_ & _ & _ & _ & Bounds & _). pose proof (suspended_floor _ _ _ (body_frame _ _ _ _ _ Body) Bounds). fold base in X. lia.
     - intros x cap Slot. unfold SelectRuntime.word_at. rewrite B.
-      eapply home_change; [exact (Typed x cap (or_intror Slot))|reflexivity|auto|auto|exact Meta].
+      eapply home_change; [exact (Typed x cap (or_intror Slot))|reflexivity|auto|auto|auto|exact Meta].
     - intros d H. exact (Rows d (or_intror H)).
     - intros i n Row. apply Keep. destruct Row as (j & g & pd & x & sz & Pos & Dcl & At). exists (S j),g,pd,x,sz. auto. }
   split; [exact Bank|].
@@ -156,10 +156,10 @@ Proof.
       intros d [Range] _ _. apply read_at_agree. intros i I. change (0 <= i < 8) in I.
       unfold at_slot in *. rewrite Bytes by lia. apply SameEntry. lia.
     + intros x cap Slot. unfold SelectRuntime.word_at. rewrite B.
-      eapply home_change; [exact (Typed x cap (or_intror Slot))|reflexivity|auto|auto|exact Meta].
+      eapply home_change; [exact (Typed x cap (or_intror Slot))|reflexivity|auto|auto|auto|exact Meta].
     + intros d H. exact (Rows d (or_intror H)).
   - intros x cap Slot. unfold SelectRuntime.word_at. rewrite B.
-    eapply home_change; [exact (Typed x cap (or_intror (or_introl Slot)))|reflexivity|auto|auto|exact Meta].
+    eapply home_change; [exact (Typed x cap (or_intror (or_introl Slot)))|reflexivity|auto|auto|auto|exact Meta].
   - set (last := mkLConfig lf (lc_callers l) m (lc_fuel l)).
     assert (World : retained_on w md c last v K' ro' arrays').
     { destruct Heap as [Hist Locks Caches Storage Data Apart Shadows Info].
@@ -183,9 +183,9 @@ Proof.
     { destruct o as [[x|p|q z]| | | | | | | |]; cbn [exit_registers]; repeat rewrite Read by discriminate; try exact Normal.
       destruct Normal as (Clear & Addr & _). split; [exact Clear|]. split; [exact Addr|].
       refine (proj1 (home_evidence w K' m ro' t (get_reg S64 RCX y) (ptr_cap p) _)).
-      eapply home_change; [exact (Root p eq_refl)|reflexivity|auto|auto|]. intros i _. now rewrite B,M,BY,MY. }
+      eapply home_change; [exact (Root p eq_refl)|reflexivity|auto|auto|auto|]. intros i _. now rewrite B,M,BY,MY. }
     destruct channel as [[d|]|d]; cbn [result_type destination_type]; try destruct (temp_is_w rc d); exact After.
-  - intros p Eq. rewrite Read by discriminate. eapply home_change; [exact (Root p Eq)|reflexivity|auto|auto|].
+  - intros p Eq. rewrite Read by discriminate. eapply home_change; [exact (Root p Eq)|reflexivity|auto|auto|auto|].
     intros i _. now rewrite B,M,BY,MY.
 Qed.
 

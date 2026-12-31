@@ -9,6 +9,7 @@ From Backend Require Import Asm Abi Layout Regs Amd64Word Amd64Memory Amd64Machi
   Amd64Flow Amd64Procedure Amd64ProcedureLoop Amd64AuditDecode Amd64AuditDecodeProof
   Amd64AuditTable Amd64File Amd64Poll Amd64Compiled Amd64AuditCompiler Amd64AuditInterface
   Amd64AuditWorld SelectTerms SelectRep Gimso SelectRuntime SelectLocalSpace SelectLocalPath.
+From Backend Require PlainHandles.
 Import ListNotations Loop.
 Local Open Scope string_scope.
 Local Open Scope Z_scope.
@@ -63,9 +64,9 @@ Proof.
       * intros r Bad. contradiction.
     + split; [|split; [vm_compute; easy|split; [vm_compute; easy|split; [left; vm_compute; easy|reflexivity]]]].
       exists (SelectFootprint.plain (fun _ => False)). split; [intros t _ _; constructor; intros; contradiction|].
-      split; [intros; contradiction|]. split; [apply no_frames; [reflexivity|intros b r Bad; contradiction]|].
+      split; [intros; contradiction|]. split; [apply PlainHandles.empty_callers; reflexivity|].
       split; [intros n; exact I|].
-      split; [intros n g flag; discriminate|]. split; [|split; [split; [intros lw b flag|intros lw n]; intros (d & r & a & Bad & _); contradiction|split; [intros x Meta b obj Bad; contradiction|apply empty_registration]]].
+      split; [intros n g flag; discriminate|]. split; [|split; [apply PlainHandles.empty_shadows|split; [intros x Meta b obj Bad; contradiction|apply empty_registration]]].
       split.
       * intros fn [E|[]] which Kind. injection E as Eq. subst fn.
         destruct Kind as [<-|[<-|[]]]; eexists; eexists; split;
@@ -92,7 +93,7 @@ Proof.
   - intros v t mem K ro arrays b obj a z value Old Heap Keep Found _ Lo Hi Map Write.
     pose proof (arena_retained _ _ _ _ _ Old Heap _ _ Keep Found) as [Slot _].
     split; [exact (arena_store _ _ _ _ _ _ _ _ Old Slot Found Lo Hi Map Write)|reflexivity].
-  - intros v t mem K ro arrays b obj a p lw Old Heap Keep Found _ _ NZ.
+  - intros v t mem K ro arrays b obj a p lw Old Heap Auth Keep Found _ _ NZ.
     contradiction (NZ (arena_no_array _ _ _ _ _ _ _ Old Heap Keep Found)).
   - assert (Flat : ~ nested program).
     { intros (f & b & g & d & args & [E|[]] & B & _ & _ & [(n & I & _)|[(p & I)|(p & I)]]);

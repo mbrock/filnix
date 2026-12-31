@@ -8,7 +8,7 @@ From Nanofil Require IRNotation.
 From Backend Require Import Asm Regs Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Flow
   Amd64Procedure Amd64File Gimso SelectRep SelectRuntime SelectFramed SelectContext SelectFramedSafety
   OpenIR SelectImport SelectMap SelectMapKeep SelectIndirectLink Amd64Compiled Amd64AuditCompiler Amd64ProcedureLoop.
-From Backend Require SelectInv SelectRetained SelectMapStack SelectGenericSend.
+From Backend Require SelectInv SelectRetained SelectMapStack SelectGenericSend SelectRebind.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope Z_scope.
@@ -53,7 +53,7 @@ Lemma deliver w F label m s site program origin src k xs :
 Proof.
   intros EmptyHeap Released NoCache Ready Base c Result Args (Links & _ & _ & ((ls & End) & Frames) & Words & Rows)
     (Pc & _ & _ & Back & Limit & TLS & _ & Heap & Lock & _ & _ & _ & _ & _ & _ & _ & _ & _ & Packet)
-    thread D ((Private & Number & _ & Roots & Sep & Hide & _) & _ & _ & _ & Pins).
+    thread D ((Private & Number & _ & Roots & Sep & Hide & _) & _ & _ & _ & Pins & HandlePins).
   cbn [c call_machine call_arguments call_memory] in *.
   destruct xs as [|[z| |] xs]; try contradiction;
     destruct Packet as [(x & lw & Cell & Desc) Rest]; try contradiction.
@@ -117,12 +117,15 @@ Proof.
       intros x Out. rewrite (proj1 (Step x Out)). exact (conj (proj1 (Change x Out)) (proj2 (Step x Out))).
     - intros n g flag At. change (data_cache w n = Some (g,flag)) in At. rewrite NoCache in At. discriminate.
     - intros x H b obj K Found. rewrite Empty in Found. discriminate.
-    - split; [intros lw b flag|intros lw n]; intros (d & r & a & _ & Found & _); rewrite Empty in Found; discriminate.
+    - apply SelectRebind.rules_same. rewrite <- Base in Change.
+      eapply shadow_transport; [exact Shadows| |auto|auto|reflexivity|reflexivity|reflexivity|now rewrite !Released|].
+      + apply Storage; [reflexivity|intros; now split].
+      + exact (private_shadow _ _ _ _ _ _ _ Apart Change).
     - exact (SelectRetained.keep_metadata _ _ _ _ Metadata Meta). }
   split; [apply Released|]. split; [exact Back|].
   split; [rewrite <- TLS; rewrite (proj1 (Word (tls s) ltac:(unfold cc_at; lia))); exact Limit|]. split.
   { unfold returned_slots. rewrite Top,Origin.
-    split; [|intros b Frozen id obj Eq Live At; split; [exact Live|now exists obj]].
+    split; [|split; [intros b Frozen id obj Eq Live At; split; [exact Live|now exists obj]|auto]].
     pose proof (helper_map w origin s (answer s) (kept F) (kept F) m m (word_at s (h+8))) as Move.
     cbn zeta in Move. rewrite <- Base in Move. fold h in Move.
     destruct Move as [[_ New] Slots].
@@ -131,6 +134,7 @@ Proof.
     - intros p o Path. destruct (Keep _ _ Path) as [A [B C]]. auto.
     - intro NZ. exact (proj1 (proj2 (proj2 (Frames _ _ (current _ _ _ NZ))))).
     - intros x obj Live Found. split; [exact Live|now exists obj].
+    - auto.
     - split; [split; [now exists ls|]|exact Slots]. intros p o Path. split; [|exact (proj2 (New _ _ Path))].
       rewrite Stack. eapply Z.le_trans; [apply Z.mod_le; [pose proof (get_reg_range S64 RSP s); unfold stack; lia|easy]|].
       exact (proj1 (Frames _ _ (Lift _ _ Path))). }
@@ -138,9 +142,9 @@ Proof.
   - intros x X. split; [apply Same; intro Hit; apply (proj2 (Private x X)); right; now right|reflexivity].
   - intros p cap Root. replace (word_at (answer s) p) with (word_at s p).
     + exact (SelectRetained.home_change w _ _ _ _ _ _ s (answer s) _ _ (Roots p cap Root)
-        eq_refl (fun _ H => conj H eq_refl) (fun _ _ _ _ => eq_refl) Meta).
+        eq_refl (fun _ H => conj H eq_refl) (fun _ _ H => H) (fun _ _ _ _ => eq_refl) Meta).
     + symmetry. apply Word. intros x X. rewrite <- TLS. intro Hit. apply (proj2 (Private x (proj1 (Number _ _ Root) x X))). right. now right.
-  - intros x X b obj K Found. rewrite Empty in Found. discriminate.
+  - intros x X. split; [exact (proj1 (Sep x X))|]. intros b obj K Found. rewrite Empty in Found. discriminate.
   - intros p o Path. change (linked_frame s (saved_origin s) p o) in Path.
     assert (NZ : top s <> 0) by (induction Path; assumption).
     unfold linked_frame,saved_origin in Path. rewrite (proj2 (Z.eqb_neq _ _) NZ) in Path.
@@ -149,6 +153,7 @@ Proof.
     apply Word. exact (proj2 (proj1 (proj2 (proj2 (proj1 Rows _ _ Path) i I)) q Loc)).
   - intros i Pin. exact (proj2 (proj1 (Pins i) Pin)).
   - exact Hide.
+  - intros kind i Pin. exact (proj2 (proj1 (HandlePins kind i) Pin)).
 Qed.
 
 Definition md := [IFunc caller].
@@ -172,7 +177,7 @@ Definition world_at origin := SelectRuntime.World (fun _ _ => False) (fun _ _ _ 
     word_at v 4176 = 0 /\ accessible S64 4168 v = true /\ word_at v 4168 = 8195) (fun _ _ => released)
   (fun _ => (0,0)) (fun _ => None) (sample_origins "caller" origin) 2064
   (fun n => if name_eqb n inner then Some 4096 else if name_eqb n many then Some 4160 else None)
-  (fun n => if name_eqb n inner then Some (4,8194) else None)
+  (fun _ _ => False) (fun n => if name_eqb n inner then Some (4,8194) else None)
   (fun n => name_eqb n inner || name_eqb n many) [] empty_frame (0,0).
 Definition adapter := "outside_double".
 Definition variadic_entry := Layout.impl_symbol 0 "many".
@@ -322,7 +327,7 @@ Definition local_world := SelectRuntime.World (fun _ _ => False) (fun _ _ _ => T
     accessible S64 136 v = true /\ word_at v 136 = sample_address start) /\
     accessible S64 cell v = true /\ word_at v cell = sample_address body_pc) (fun _ _ => released)
   (fun _ => (0,0)) (fun _ => None) [] 2064 (fun n => if name_eqb n many then Some 128 else None)
-  (fun _ => None) (fun _ => false) [] empty_frame (0,0).
+  (fun _ _ => False) (fun _ => None) (fun _ => false) [] empty_frame (0,0).
 Definition local_env := mkGenv file [(many,mkPtr 128 (Fn many))] (fun _ _ => None).
 End LocalAdapter.
 Import LocalAdapter.

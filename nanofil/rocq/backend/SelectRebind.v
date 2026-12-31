@@ -21,7 +21,12 @@ Proof.
 Qed.
 
 Lemma roots_same K v o m : rooted w K v o m <-> rooted next K v o m.
-Proof. split; intros R b obj B O; apply traced_same; exact (R b obj B O). Qed.
+Proof.
+  split; intros (Issued & Marks & R); split; try exact Issued.
+  all: split; [|intros b obj B O; apply traced_same; exact (R b obj B O)].
+  all: intros k i Held; destruct (Marks k i Held) as [Slot|[Aux|(b & obj & a & Trace & Rest)]];
+    [now left|right; now left|right; right; exists b,obj,a; split; [now apply traced_same|exact Rest]].
+Qed.
 
 Lemma protected_same s K m arrays v x : protected_word w s K m arrays v x <-> protected_word next s K m arrays v x.
 Proof.
@@ -37,7 +42,9 @@ Proof. split; intros A x P; apply A; now apply protected_same. Qed.
 
 Lemma rules_same s K m a v : shadow_rules w s K m a v <-> shadow_rules next s K m a v.
 Proof.
-  split; intros [R F]; split; try exact F; intros l b f S; destruct (R l b f S) as [L H].
+  split; intros (R & F & Auth & Away); split.
+  2,4: split; [exact F|]; split; [exact Auth|]; intros x H P; apply (Away x H); now apply protected_same.
+  all: intros l b f S; destruct (R l b f S) as [L H].
   all: split; [exact L|]; intro E; destruct (H E) as (A & P & B);
     split; [exact A|]; split; [|exact B]; intros x X T; apply (P x X); now apply protected_same.
 Qed.
@@ -90,20 +97,19 @@ Lemma kept n v t K m ro a K' m' ro' a' : valid_call w n v -> call_helper rt n v 
   keeps_heap w K (loans w n v) v t m ro a K' m' ro' a' ->
   keeps_heap next K (loans next n v) v t m ro a K' m' ro' a'.
 Proof.
-  intros V C H Heap T Keep. destruct Keep as (Map & Rules & Apart & Sep & Private).
-  split; [exact Map|]. split.
+  intros V C H Heap T Keep. pose proof Keep as (Map & Auth & Handles & Rules & Apart & Sep & Private).
+  split; [exact Map|]. split; [exact Auth|]. split; [exact Handles|]. split.
   - intros c L S. apply rules_same. apply (Rules c L). now apply rules_same.
   - split.
     + intros c L A. apply apart_same. apply (Apart c L). now apply apart_same.
     + split; [|exact Private]. intros c L.
-      exact (saved_space _ F c n v t K m ro a K' m' ro' a' V L C H Heap T
-        (conj Map (conj Rules (conj Apart (conj Sep Private))))).
+      exact (saved_space _ F c n v t K m ro a K' m' ro' a' V L C H Heap T Keep).
 Qed.
 
 Lemma same_heap n v t : valid_call w n v -> call_helper rt n v = Some t ->
   unchanged w n v t -> unchanged next n v t.
 Proof.
-  intros V C U K m ro a H Heap. destruct (U K m ro a H Heap) as [T Keep].
+  intros V C U K m ro a H Auth Heap. destruct (U K m ro a H Auth Heap) as [T Keep].
   split; [exact T|]. exact (kept _ _ _ _ _ _ _ _ _ _ _ V C H Heap T Keep).
 Qed.
 
@@ -156,7 +162,10 @@ Proof.
     + exact (conj (proj1 P) (same_heap _ _ _ V C (proj2 P))).
     + intros K m ro a xs H Heap Len Words Roots.
       assert (R : packet_roots w K v m xs).
-      { intros i obj Ki At. destruct (Roots i obj Ki At) as [Trace|Path]; [left; now apply traced_same|now right]. }
+      { destruct Roots as (Auth & Marks & Objects). split; [exact Auth|]. split.
+        - intros k i Held. destruct (Marks k i Held) as [[Slot|[Aux|(b & obj & pos & Trace & Rest)]]|Packet];
+            [left; now left|left; right; now left|left; right; right; exists b,obj,pos; split; [now apply traced_same|exact Rest]|now right].
+        - intros i obj Ki At. destruct (Objects i obj Ki At) as [Trace|Path]; [left; now apply traced_same|now right]. }
       destruct (P K m ro a xs H Heap Len Words R) as (Fresh & Bound & Spare & T & array & Keep).
       split; [exact Fresh|]. split; [exact Bound|]. split; [exact Spare|]. split; [exact T|]. exists array.
       exact (kept _ _ _ _ _ _ _ _ _ _ _ V C H Heap T Keep).
@@ -166,7 +175,7 @@ Proof.
     intros K m ro a p k Input.
     destruct (Advance K m ro a p k Input) as (Top & b & Aux & B & Raw & Low & x & m' & Result & T & Keep).
     split; [exact Top|].
-    destruct Input as (H & Heap & _). exists b. split; [exact Aux|]. split; [exact B|].
+    destruct Input as (H & _ & Heap & _). exists b. split; [exact Aux|]. split; [exact B|].
     split; [exact Raw|]. split; [exact Low|]. exists x,m'.
     exact (conj Result (conj T (kept _ _ _ _ _ _ _ _ _ _ _ V C H Heap T Keep))).
   - intros v t V C. destruct (Return v t V C) as (Call & U & Rest).
@@ -204,8 +213,8 @@ Proof.
   - intros c n v t V B C Kind Cache. unfold cache_effect in Cache |- *.
     change (may_publish (rebind w empty_frame) n) with (may_publish w n). rewrite Kind in Cache |- *.
     intros K m ro a R T Data Private A S. apply apart_same in A. apply rules_same in S.
-    destruct (Cache K m ro a R T Data Private A S) as (K' & ro' & a' & Ext & Pairs & Freed & Rules & Heap & Apart & _ & Old).
-    exists K',ro',a'. refine (conj Ext (conj Pairs (conj Freed (conj _ (conj Heap (conj _ _)))))).
+    destruct (Cache K m ro a R T Data Private A S) as (K' & ro' & a' & Ext & Handles & Pairs & Freed & Rules & Heap & Apart & _ & Old).
+    exists K',ro',a'. refine (conj Ext (conj Handles (conj Pairs (conj Freed (conj _ (conj Heap (conj _ _))))))).
     + now apply rules_same.
     + now apply apart_same.
     + split; [intros _ x P; contradiction|exact Old].

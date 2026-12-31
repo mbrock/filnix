@@ -114,7 +114,7 @@ Proof.
     now rewrite A,B,C,D. }
   assert (Payload : SelectGenericSend.packet_at c (home_lower w K m ro t) t 0 saved xs).
   { eapply SelectNamedRun.packet_change; [exact Passed|]. intros lw cap Root.
-    eapply home_change; [exact (Root K ro Active)|reflexivity|auto|auto|exact Meta]. }
+    eapply home_change; [exact (Root K ro Active)|reflexivity|auto|auto|auto|exact Meta]. }
   destruct (separate_spec _ Sep) as [Fresh Distinct]. pose proof (proj1 Protected) as T.
   pose proof (proj1 (packed_size _ _ _ _ _ _ _ _ Given)) as Length.
   assert (Found : find_fn ge n = Some (Semantics.Defined g)) by (unfold find_fn; now rewrite (proj1 (proj2 (proj2 (proj2 Program)))),Find).

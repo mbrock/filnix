@@ -30,10 +30,12 @@ Proof.
 Qed.
 Lemma keep i j s m v K ro a : retained (W i) s m v K ro a -> retained (W j) s m v K ro a.
 Proof.
-  intros [H L C S P A [Data Fn] M]. constructor; [exact H|exact L|exact C|exact S| | | |].
+  intros [H L C S P A [Data [Fn [Auth AwayH]]] M]. constructor; [exact H|exact L|exact C|exact S| | | |].
   - intros n g flag E. destruct (row _ i _ _ E) as [k E']. exact (P k g flag E').
   - intros x X. exact (A x (protect _ i _ _ _ _ _ _ X)).
-  - split; [|exact Fn]. intros lw b flag R. destruct (Data lw b flag R) as [Free Live].
+  - split.
+    2: { split; [exact Fn|]. split; [exact Auth|]. intros x X Y. exact (AwayH x X (protect _ i _ _ _ _ _ _ Y)). }
+    intros lw b flag R. destruct (Data lw b flag R) as [Free Live].
     split; [exact Free|]. intro Eq. destruct (Live Eq) as [Read [Away Rest]].
     split; [exact Read|]. split; [|exact Rest]. intros x Range X. exact (Away x Range (protect _ i _ _ _ _ _ _ X)).
   - intros x X. exact (M x (meta _ i _ X)).
@@ -53,6 +55,25 @@ Proof.
   - eapply through_shadow; eassumption.
 Qed.
 
+(** The two files share the same slots, arrays and shadow words.
+    Only the names of their frame descriptors and caches can differ. *)
+Lemma mark i j K v o m k id : marked (W i) K v o m k id -> marked (W j) K v o m k id.
+Proof.
+    intros [(x & q & Link & NZ & L & Rest)|
+      [(x & q & Link & NZ & L & Rest)|(b & obj & x & Path & Rest)]].
+    + left. exists x,q. exact (conj Link (conj NZ (conj (origin i j _ _ L) Rest))).
+    + right. left. exists x,q. exact (conj Link (conj NZ (conj (origin i j _ _ L) Rest))).
+    + right. right. exists b,obj,x. exact (conj (trace i j _ _ _ _ _ Path) Rest).
+Qed.
+
+Lemma sources i j F c : SelectCrossMap.argument_sources (W i) F c ->
+  SelectCrossMap.argument_sources (W j) F c.
+Proof.
+  intros [Objects Handles]. split.
+  - intros n p b A a l B C E K. exact (trace i j _ _ _ _ _ (Objects n p b A a l B C E K)).
+  - intros n p k id A a l B C E K. exact (mark i j _ _ _ _ _ _ (Handles n p k id A a l B C E K)).
+Qed.
+
 (** The caller and callee use different names for globals. Changing
     views preserves the delivered memory itself, so the caller can
     still identify the objects the callee released. *)
@@ -65,8 +86,8 @@ Proof.
   - split; [exact Words|]. split; [exact (keep _ j _ _ _ _ _ _ Heap)|].
     split; [exact Lock|]. split; [exact Loan|]. split; [exact Limit|].
     split; [exact (conj (shape _ j _ _ _ _ _ Scan) (conj Cells Aux))|].
-    destruct Hold as [[Bytes Slots Space Survive Pins Rows] Room]. split; [|exact Room].
-    constructor; [exact Bytes|exact Slots|exact Space|exact Survive|exact Pins|exact Rows].
+    destruct Hold as [[Bytes Slots Space Survive Pins Rows Handles] Room]. split; [|exact Room].
+    constructor; [exact Bytes|exact Slots|exact Space|exact Survive|exact Pins|exact Rows|exact Handles].
 Qed.
 
 Lemma returned i j E ge c why v o m : file_result E (W i) ge c why v o m -> file_result E (W j) ge c why v o m.
@@ -87,7 +108,7 @@ Proof.
   - split; [exact Words|]. split; [exact (keep _ j _ _ _ _ _ _ Heap)|].
     split; [exact Lock|]. split; [exact Loan|]. split; [exact Limit|].
     split; [exact (conj (shape _ j _ _ _ _ _ Scan) (conj Cells Aux))|].
-    destruct Hold as [Bytes Slots Space Survive Pins Rows].
-    constructor; [exact Bytes|exact Slots|exact Space|exact Survive|exact Pins|exact Rows].
+    destruct Hold as [Bytes Slots Space Survive Pins Rows Handles].
+    constructor; [exact Bytes|exact Slots|exact Space|exact Survive|exact Pins|exact Rows|exact Handles].
 Qed.
 End Transfer.

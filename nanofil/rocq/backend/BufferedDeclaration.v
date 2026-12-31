@@ -103,17 +103,17 @@ Proof.
   assert (Map : mapped final = mapped u) by (rewrite Shape; reflexivity).
   assert (FinalBP : get_reg S64 RBP final = stack s - 8) by (rewrite Shape; exact BP).
   destruct Roots as (K & ro & arrays & Heap & [Excluded Homes] & Cells & Wait & [Pages Scanned] & Lock).
-  assert (Scan : SelectMap.mapped_slots w (call_machine c) (plain (fun d => K d /\ d <> new_id m base)) (lc_mem next) u).
-  { eapply SelectAuxCut.grow with (K:=K) (m:=m); [exact (conj Pages Scanned)|].
+  assert (Scan : SelectMap.mapped_slots w (call_machine c) (Track (fun d => K d /\ d <> new_id m base) (handles K)) (lc_mem next) u).
+  { eapply SelectAuxCut.grow with (K:=K) (m:=m); [exact (conj Pages Scanned)| |exact (fun _ _ H => H)].
     intros y ob LiveY Found. destruct (old_region m base n (unused_id m base) y ob Found) as [New Ne].
     split; [now split|now exists ob]. }
-  assert (Keep : SelectRetained.retained_on w md c next u (plain (fun d => K d /\ d <> new_id m base)) ro arrays).
+  assert (Keep : SelectRetained.retained_on w md c next u (Track (fun d => K d /\ d <> new_id m base) (handles K)) ro arrays).
   { refine (BufferedDeclarationGrant.retain w md c curr next u K ro arrays base n Ready _ (local_begin space m base n (Z.le_trans _ _ _ Low (proj1 Span)) Strict Pos High Fresh)
       eq_refl (unused_id m base) Fresh (proj1 (proj2 Replay)) Heap). destruct Fn as [Fn|Nested]; [left; now rewrite <- Fn|now right]. }
-  assert (Exclude : SelectRetained.excludes_locals (lc_frame next) (plain (fun d => K d /\ d <> new_id m base))).
+  assert (Exclude : SelectRetained.excludes_locals (lc_frame next) (Track (fun d => K d /\ d <> new_id m base) (handles K))).
   { intros y size d InY Eq [InK Different]. cbn [next at_inst lc_frame lf_locals] in Eq. rewrite lookup_put_name in Eq.
     destruct (name_eqb y id); [congruence|exact (Excluded y size d InY Eq InK)]. }
-  assert (Older : SelectRetained.suspended_demands w md c next u (plain (fun d => K d /\ d <> new_id m base)) ro).
+  assert (Older : SelectRetained.suspended_demands w md c next u (Track (fun d => K d /\ d <> new_id m base) (handles K)) ro).
   { destruct Wait as (ls & Waiting & Links). exists ls. split; [|exact Links].
     destruct (suspended_at _ _ _ _ _ _ _ _ State) as (links & Chain & _).
     eapply SelectPointerDemand.waiting_move; [exact Chain| | |intros h e Row InH; exact (proj1 InH)|exact Waiting].

@@ -5,7 +5,7 @@
 From Stdlib Require Import List Bool ZArith Lia.
 From Nanofil Require Import Syntax Values Memory Semantics.
 From Backend Require Import Amd64Word Amd64Memory Amd64Machine Amd64Checks Amd64NativeHeap
-  SelectFootprint SelectDataFlags.
+  SelectFootprint SelectDataFlags HandleHeader.
 Import ListNotations.
 Local Open Scope Z_scope.
 
@@ -50,7 +50,7 @@ Qed.
 Theorem agrees K m ro arrays v a b cap : heap_on K m ro arrays v -> lower_on K m ro v b cap ->
   explains K m v a b cap.
 Proof.
-  intros Heap [[[Root Kept]|(d & obj & Found & Dead & _ & -> & Cases)]|(n & -> & Header)].
+  intros Heap [[[Root Kept]|(d & obj & Found & Dead & _ & -> & Cases)]|[(n & -> & Header)|(k & i & -> & -> & Held)]].
   - destruct Root as [|d obj Found].
     + unfold explains,decide,returned_data. cbn [ptr_addr ptr_cap]. destruct (a =? 0); [reflexivity|now eexists].
     + destruct Kept as [Bad|(i & Eq & Keep)]; [destruct (ro d); discriminate|].
@@ -64,4 +64,7 @@ Proof.
       destruct (a =? 0); try reflexivity; rewrite Found; cbn; rewrite Dead; now eexists.
   - unfold explains,decide,returned_data. cbn [ptr_addr ptr_cap]. rewrite split_flags,(function_flags _ _ Header).
     destruct (a =? 0); [reflexivity|]. destruct (b =? 0); now eexists.
+  - unfold explains,decide,returned_data. cbn [ptr_addr ptr_cap].
+    rewrite split_flags,(flags_reject _ _ _ (special_headers _ _ _ _ _ Heap _ _ Held)).
+    destruct (a =? 0); [reflexivity|]. destruct (addr i =? 0); now eexists.
 Qed.

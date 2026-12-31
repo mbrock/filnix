@@ -34,6 +34,12 @@ Proof.
   intros R Back. apply (proj2 (ProviderLoan.physical _ _ _ R)). intros x X. apply Back.
   now apply (proj2 (PacketTransfer.physical_loan c x (proj1 (proj2 (PacketRoot.Generic.initial_call _ _ _ R))))).
 Qed.
+Lemma frozen_handles w md c : PacketRoot.Generic.ready w md c ->
+  forall k i, handle_pins (registered_frame w) k i -> frozen (private (registered_frame w)) (call_machine c) (addr i).
+Proof.
+  intro Ready. destruct (PacketRoot.Generic.initial_call _ _ _ Ready) as (_ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & args & plan & ctx & b & flags & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & (_ & _ & _ & _ & _ & Handles & _)).
+  intros k i Pin. exact (proj1 (Handles k i Pin)).
+Qed.
 Lemma loaded_origin w md rt c v f pl which o :
   PacketRoot.Generic.ready w md c -> origin_links w rt -> metadata_kept w (call_machine c) v ->
   In (IFunc f) md -> Abi.lower_function (Abi.module_symbols md) f = Some pl ->
@@ -199,7 +205,7 @@ Proof.
   { subst h. rewrite Zero. intros p o Link. exfalso. induction Link; auto. }
   pose proof (current u h (word_at u (h+8)) NZ) as First.
   rewrite (proj1 (Row _ _ First (h+8) ltac:(lia))).
-  refine (proj2 (helper_map w c u v K K _ (lc_mem l) _ (conj (conj End Shape) Words) Meta _ _ _)).
+  refine (proj2 (helper_map w c u v K K _ (lc_mem l) _ (conj (conj End Shape) Words) Meta _ _ _ (fun _ _ H => H))).
   - intros p o Link. split; [apply (Row _ _ Link); lia|]. split; [intros; apply (Row _ _ Link); lia|].
     intros _ i I. destruct (Shape _ _ Link) as (Lo & _ & _ & [_ Slots] & _).
     destruct (Slots i I) as [_ Away]. split; [|unfold accessible; now rewrite Map].

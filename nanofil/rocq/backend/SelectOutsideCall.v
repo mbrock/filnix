@@ -95,7 +95,7 @@ Proof.
     ltac:(intros x X; apply Away; fold base in X; lia)) as ([thread Confined] & Number & Caches & Hide & Alive).
   specialize (Honest _ _ _ _ _ _ _ thread D Entry). destruct Entry as (_ & _ & _ & _ & _ & _ & Valid & Enter & _).
   assert (Reg : registered_at w thread inner F D).
-  { split; [|split; [intros; reflexivity|split; [intros; reflexivity|split; intros; reflexivity]]].
+  { split; [|split; [intros; reflexivity|split; [intros; reflexivity|split; [intros; reflexivity|split; intros; reflexivity]]]].
     split; [exact Confined|]. split; [exact Number|]. split; [exact Caches|].
     pose proof Enter as (_ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & Current & Space & _).
     destruct (outside_at _ _ _ _ _ _ _ _ Heap) as [_ Prior Old _]. split.

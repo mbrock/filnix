@@ -27,10 +27,11 @@ Proof.
   destruct (home_evidence _ _ _ _ _ _ _ Home) as [Live Named].
   split; [exact Live|]. split.
   - intros b E Ne. unfold lw. rewrite (Named b E Ne). exact (linked_singleton _ _ Link).
-  - intros f' E. rewrite E in Home. destruct Home as [[[Root _]|(b & obj & _ & _ & _ & Bad & _)]|(g & Eq & Pin & _)].
+  - intros f' E. rewrite E in Home. destruct Home as [[[Root _]|(b & obj & _ & _ & _ & Bad & _)]|[(g & Eq & Pin & _)|(k & i & Bad & _)]].
     + inversion Root; subst. unfold Amd64Checks.object_cap in *. destruct (ro _); congruence.
     + destruct (ro b); discriminate.
     + injection Eq as <-. exact (proj1 (linked_functions _ _ Link _ _ Pin)).
+    + discriminate.
 Qed.
 
 (** A check tests the lower word before it reads the object header.
@@ -38,7 +39,7 @@ Qed.
 Lemma null_home w K m ro v lw : home_lower w K m ro v lw CNone <-> lw = 0.
 Proof.
   split; [|intros ->; left; left; split; [constructor|now left]].
-  intros [[[Root _]|(b & obj & _ & _ & _ & Eq & _)]|(f & Bad & _)]; [| |discriminate].
+  intros [[[Root _]|(b & obj & _ & _ & _ & Eq & _)]|[(f & Bad & _)|(k & i & Bad & _)]]; [| |discriminate|discriminate].
   - inversion Root; subst; [reflexivity|]. unfold Amd64Checks.object_cap in *. destruct (ro _); congruence.
   - unfold Amd64Checks.object_cap in Eq. destruct (ro b); discriminate.
 Qed.
@@ -77,7 +78,7 @@ Proof.
     destruct (lf_store (lc_frame next) (pm_home pm n)) as [[x| |]| |]; try discriminate.
     destruct (lf_store (lc_frame next) (HSlot d)); try discriminate. now injection Read as <-. }
   change (home_lower w K (lc_mem l) ro v (contents s v d) (ptr_cap p)).
-  eapply home_change with (K:=K) (ro:=ro); [|reflexivity|auto|auto|exact Meta].
+  eapply home_change with (K:=K) (ro:=ro); [|reflexivity|auto|auto|auto|exact Meta].
   destruct (Flow n d _ Slot Al Cell) as [[Not Bits]|[(src & ptr & off & Decl & Use & Input & Cap & Lower & Bits)|[Null Zero]]].
   - rewrite Bits. destruct (Carry n Need Class Not d Slot) as [Needed Eq].
     eapply Old; [exact Class|exact Needed|simpl; tauto|now rewrite <- Eq|exact Slot].

@@ -68,8 +68,13 @@ Definition suspend md cs ls parent c D K :=
     in filc_runtime_inlines.h:480–496. A callee must therefore retain
     the objects that these entries name, even if no ordinary slot names
     them. Zero, function addresses and the free singleton need no region. *)
-Definition kept_entries w s K m K' m' := forall b,
-  frozen (private (registered_frame w)) s b -> pinned K m b K' m'.
+Definition kept_entries w s K m K' m' :=
+  (forall b, frozen (private (registered_frame w)) s b -> pinned K m b K' m') /\
+  forall k i, frozen (private (registered_frame w)) s (addr i) -> handles K k i -> handles K' k i.
+
+Lemma kept_plain w s K m K' m' : kept_entries w s (plain K) m K' m' <->
+  (forall b, frozen (private (registered_frame w)) s b -> pinned (plain K) m b K' m').
+Proof. split; [intros [Old _]; exact Old|]. intros H. split; [exact H|]. intros k i _ Bad. contradiction. Qed.
 
 Definition returned_slots w F c v K m := let h := top_link (outer F) v in
   all_slots w K m v (tls (outer F)) (stack v) h (word_at v (h+8)) /\

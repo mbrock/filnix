@@ -24,8 +24,16 @@ Lemma adapter_older_holds w md c inner cs ls link v K ro arrays m' K' ro' arrays
   holds D (SelectRuntime.rebind w D) inner m' v K' ro' arrays' ->
   holds (SelectRuntime.registered_frame w) w c m' v K' ro' arrays'.
 Proof.
-  intros s t D Ready Low Meta [Old _ _ Links Held] [Eq [NZ Tail]] [Bytes Slots Space Survive Returned Rows]. constructor.
-  all: destruct (PacketRoot.Generic.initial_call _ _ _ Ready) as (_ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & args & pl & rc & k & flags & _ & _ & _ & _ & _ & _ & _ & Roots & _ & _ & _ & _ & _ & (_ & _ & _ & _ & Pins & _)).
+  intros s t D Ready Low Meta [Old _ _ Links Held _ Handles] [Eq [NZ Tail]] [Bytes Slots Space Survive Returned Rows ReturnedH].
+  destruct (PacketRoot.Generic.initial_call _ _ _ Ready) as (_ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & args & pl & rc & k & flags & _ & _ & _ & _ & _ & _ & _ & Roots & _ & _ & _ & _ & _ & (_ & _ & _ & _ & Pins & HPins & _)).
+  assert (Lift : forall i, SelectRuntime.frozen (SelectRuntime.private (SelectRuntime.registered_frame w)) s (Values.addr i) ->
+    SelectRuntime.frozen (SelectRuntime.private D) t (Values.addr i)).
+  { intros i Word. change (SelectRuntime.top t = link) in Eq. subst link.
+    pose proof (proj2 (frozen_source _ _ _ _ _ (SelectRuntime.saved_origin t) _ i Roots Meta Links Old
+      (surviving_chain _ _ _ _ _ Links NZ Tail) Word) eq_refl) as (p & o & L & j & Item).
+    exists p,o. split; [exact L|]. exists j. destruct Item as [(I & Span & Read)|A]; [left|now right].
+    split; [exact I|]. split; [intros x X; left; now apply Span|exact Read]. }
+  constructor.
   - intros x X. destruct (Old x X) as [A B], (Bytes x (or_introl X)) as [C E].
     exact (conj (eq_trans C A) (eq_trans E B)).
   - intros p cap Root. exact (Slots p cap (or_introl Root)).
@@ -37,13 +45,9 @@ Proof.
     destruct (proj2 (proj1 (proj1 (proj1 (SelectMap.import_map _ _ _ _) Roots))) _ _ Frame) as (_ & _ & _ & _ & _ & _ & List & _).
     destruct (Before q Q) as [W M], (After q (surviving_storage w s t p o q (stack t+8) Links Meta Frame List ltac:(lia) Q)) as [W' M'].
     exact (conj (eq_trans W' W) (eq_trans M' M)).
-  - intros i Pin. apply Returned. split; [|exact (Held i Pin)].
-    change (SelectRuntime.top t = link) in Eq. subst link.
-    pose proof (proj2 (frozen_trace _ _ _ _ _ K (call_memory inner) (SelectRuntime.saved_origin t) _ i Roots Meta Links Old
-      (surviving_chain _ _ _ _ _ Links NZ Tail) (proj1 (Pins i Pin))) eq_refl) as (p & o & L & j & Item).
-    exists p,o. split; [exact L|]. exists j. destruct Item as [(I & Span & Word)|A]; [left|now right].
-    split; [exact I|]. split; [intros x X; left; now apply Span|exact Word].
+  - intros i Pin. apply Returned. split; [exact (Lift i (proj1 (Pins i Pin)))|exact (Held i Pin)].
   - intros b B. exact (Rows b (or_introl B)).
+  - intros h i Pin. apply ReturnedH. split; [exact (Lift i (proj1 (HPins h i Pin)))|exact (Handles h i Pin)].
 Qed.
 
 (** Both entries return directly to the instruction after the call.

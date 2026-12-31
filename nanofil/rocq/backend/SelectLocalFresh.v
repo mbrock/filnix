@@ -18,7 +18,7 @@ Lemma fresh_homes w md c f pl rc st locals cs b ins rest j m fuel s u v K ro x n
   layout_ok f pl rc x n = true -> storage rc x = Some (obj,root) -> fresh m (local_req n) base ->
   (forall i, 0 <= i < ls_padded obj -> bytes v (at_slot s (ls_aux obj)+8+i) mod 256 = 0) ->
   (forall a, ~ occupies s obj root a -> bytes v a = bytes u a) -> metadata_kept w u v ->
-  local_homes w md c (at_inst f st (put x (Some (new_id m base)) locals) cs b rest j next fuel) v (plain (fun d => K d /\ d <> new_id m base)) ro.
+  local_homes w md c (at_inst f st (put x (Some (new_id m base)) locals) cs b rest j next fuel) v (Track (fun d => K d /\ d <> new_id m base) (handles K)) ro.
 Proof.
   intros next Before After Plan Ctx Live Homes Test X Fresh Zero Keep Meta.
   unfold local_homes. rewrite After. cbn [at_inst lc_frame lf_fn lf_locals lc_mem]. cbn zeta.
@@ -48,5 +48,5 @@ Proof.
       destruct (existsb _ _) in Own; [destruct Own as [H _]; congruence|].
       destruct Own as (d' & Eq & _ & _ & _ & Reg & Ex & _). rewrite At in Eq. injection Eq as <-.
       exact (proj2 (proj2 (old_byte _ _ _ _ _ _ Fresh Reg eq_refl eq_refl (Ex (8*i) ltac:(lia))))). }
-    rewrite Before in Homes. unfold contents,at_slot in Word. rewrite Word,Same. eapply home_change; [eapply old_home; [exact (unused_id m base)|exact Homes]|reflexivity|auto|auto|exact Meta].
+    rewrite Before in Homes. unfold contents,at_slot in Word. rewrite Word,Same. eapply home_change; [eapply old_home; [exact (unused_id m base)|exact Homes]|reflexivity|auto|auto|auto|exact Meta].
 Qed.

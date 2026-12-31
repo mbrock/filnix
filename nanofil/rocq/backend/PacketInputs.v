@@ -54,7 +54,7 @@ Proof.
   - intros v Map Change. constructor; intros; contradiction.
   - intros n g flag. discriminate.
   - intros x P b obj Bad. contradiction.
-  - split; [intros lw b flag|intros lw n]; intros (d & r & a & Bad & _); contradiction.
+  - apply PlainHandles.empty_shadows.
   - intros x X. exact ((fixed_push hs) x (metadata_range empty_frame _ X)).
 Qed.
 Lemma one_row : SelectCrossMap.rows shared md input s0 (top s0).
@@ -86,11 +86,13 @@ Proof.
   split.
   - split; [intros x X; split; [exact X|exact (away x X)]|]. split; [intros x cap Bad; contradiction|].
     split; [intros; discriminate|]. split; [intros x cap Bad; contradiction|].
-    split; [intros x X b r Bad; contradiction|split; intros b Bad; contradiction].
+    split; [apply PlainHandles.plain_separated; intros x X b r Bad; contradiction|split; intros b Bad; contradiction].
   - split; [intro x; split; [intro X; right; split; [exact X|exact (away x X)]|intros [Bad|[X _]]; [contradiction|exact X]]|].
     split; [intros x cap; change (False <-> False \/ False); tauto|].
     split; [intro b; change (False <-> False \/ False); tauto|].
-    intro i. split; [intro Bad; contradiction|intros [_ [Bad _]]; contradiction].
+    split.
+    + intro i. split; [intro Bad; contradiction|intros [_ [Bad _]]; contradiction].
+    + intros kind i. split; [intro Bad|intros [_ Bad]]; contradiction.
 Qed.
 Lemma valid : valid_context shared F c0.
 Proof.
@@ -110,7 +112,7 @@ Proof.
   split; [vm_compute; reflexivity|]. split; [vm_compute; easy|]. split; [vm_compute; reflexivity|].
   split; [intros; reflexivity|]. split; [vm_compute; reflexivity|]. split; [vm_compute; reflexivity|].
   split; [vm_compute; easy|]. split; [exact retained_start|]. split; [reflexivity|].
-  split; [vm_compute; easy|]. split; [intros x cap Bad; contradiction|]. split; [intros x X b r Bad; contradiction|].
+  split; [vm_compute; easy|]. split; [intros x cap Bad; contradiction|]. split; [apply PlainHandles.plain_separated; intros x X b r Bad; contradiction|].
   split; [exact (initial_bytes _ _ _ first_ready)|]. destruct (initial_regions _ _ _ first_ready) as [Fit Empty].
   split; [exact Fit|]. split; [exact Empty|]. split; [apply sample_inline; reflexivity|].
   split; [vm_compute; lia|]. split; [vm_compute; reflexivity|exact (packet_at_start shared (kept F) (readonly F))].

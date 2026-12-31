@@ -26,7 +26,7 @@ Definition permit name v := (name = Amd64GetterCold.begin_name /\ accessible S64
 Definition represented (packet : bool) v m := if packet then history v m /\ function_header v 40976 else history v m.
 Definition lower (packet : bool) n := if packet && name_eqb n (TAtom "address") then Some 40976 else None.
 Definition base packet := World permit (fun c _ _ => high (call_machine c)) (represented packet) generation
-  (getter_pair model) table [] 2064 (lower packet) (fun _ => None) (fun _ => false) [] empty_frame (0,0).
+  (getter_pair model) table [] 2064 (lower packet) (fun _ _ => False) (fun _ => None) (fun _ => false) [] empty_frame (0,0).
 Definition layout_for packet imports := Views (base packet) (fun _ => permit) (fun _ c _ _ => high (call_machine c))
   (rows_of V) imports (origins_of V) (same_rows V) (same_origins V).
 Definition settings packet := layout_for packet (imports_of V).
@@ -71,9 +71,10 @@ Proof.
   - rewrite <- (readonly_flag _ _ _ _ (headers_on _ _ _ _ _ Heap _ _ Keep Found)). exact (readonly_flag _ _ _ _ Head).
   - rewrite <- (proj2 (array_on _ _ _ _ _ Heap _ _ Keep Found)). exact Zero.
 Qed.
-Lemma single v m K ro arr : history v m -> describes K ro arr -> heap_on K m ro arr v.
+Definition no_handles K := forall k i, ~ handles K k i.
+Lemma single v m K ro arr : history v m -> describes K ro arr -> no_handles K -> heap_on K m ro arr v.
 Proof.
-  intros H S. destruct (header _ _ H) as [Head Zero]. pose proof (low_map _ _ H) as Read.
+  intros H S NoneIssued. destruct (header _ _ H) as [Head Zero]. pose proof (low_map _ _ H) as Read.
   destruct H as (Map & _ & R & Aux & Atomic & Bound & Data).
   assert (Only : forall b r, object_region b (m_regions m) = Some r -> b = global_id 64 /\ r = obj)
     by (rewrite R; apply only_object).
@@ -87,6 +88,9 @@ Proof.
   - intros a _. rewrite Null. change (m_aux m a = CNone /\ atomic_address m a = None). rewrite Aux,Atomic. easy.
   - reflexivity.
   - intros b a q Keep (r & Found & _ & Bad & _). destruct (Only _ _ Found) as [-> _]. exact (False_rect _ (Bad (proj2 (S Keep)))).
+  - intros k i Held. contradiction (NoneIssued k i Held).
+  - intros k i h j Held. contradiction (NoneIssued k i Held).
+  - intros x (k & i & Held & _). contradiction (NoneIssued k i Held).
 Qed.
 
 Lemma move v t m : history v m -> (forall x, 0 <= x < 80 -> mapped t x = mapped v x) ->
@@ -107,18 +111,23 @@ Proof.
   split; [apply (move _ _ _ Hist); intros x R; apply Low; lia|].
   unfold generation,lock. now rewrite (proj1 (Low 40 ltac:(lia))).
 Qed.
-Lemma local_heap s v m K ro arr : high s -> history v m -> describes K ro arr -> private_heap s K m ro arr v.
-Proof. intros H Hist S t _ Change. exact (single _ _ _ _ _ (proj1 (stable _ _ _ _ H Hist Change)) S). Qed.
+Lemma local_heap s v m K ro arr : high s -> history v m -> describes K ro arr -> no_handles K -> private_heap s K m ro arr v.
+Proof. intros H Hist S NoneIssued t _ Change. exact (single _ _ _ _ _ (proj1 (stable _ _ _ _ H Hist Change)) S NoneIssued). Qed.
 Lemma no_shadow v m K ro arr : history v m -> describes K ro arr -> forall lw cap, ~ shadow_ref K m arr v lw cap.
 Proof.
   intros (_ & _ & R & _) S lw cap (b & r & a & Keep & Found & _ & Bad & _).
   rewrite R in Found. destruct (only_object _ _ Found) as [-> _]. exact (Bad (proj2 (S Keep))).
 Qed.
-Lemma rules w s v m K ro arr : history v m -> describes K ro arr -> shadow_rules w s K m arr v.
-Proof. intros H S. split; intros a b; [intro f|]; intro Ref; contradiction (no_shadow _ _ _ _ _ H S _ _ Ref). Qed.
-Lemma away D v m K ro arr : high_frame D -> history v m -> describes K ro arr -> separated D K m arr v.
+Lemma rules w s v m K ro arr : history v m -> describes K ro arr -> no_handles K -> shadow_rules w s K m arr v.
 Proof.
-  intros H (_ & _ & R & _) S x Priv b r Keep Found. rewrite R in Found.
+  intros H S NoneIssued. split; [intros lw b flag|split; [intros lw name|]].
+  1,2: intro Ref; contradiction (no_shadow _ _ _ _ _ H S _ _ Ref).
+  split; [intros k i Held|intros x (k & i & Held & _)]; contradiction (NoneIssued k i Held).
+Qed.
+Lemma away D v m K ro arr : high_frame D -> history v m -> describes K ro arr -> no_handles K -> separated D K m arr v.
+Proof.
+  intros H (_ & _ & R & _) S NoneIssued x Priv. split; [intros (k & i & Held & _); contradiction (NoneIssued k i Held)|].
+  intros b r Keep Found. rewrite R in Found.
   destruct (only_object _ _ Found) as [-> ->]. destruct (S Keep) as [_ Null].
   split; [right; exact (H x Priv)|]. split; [intros [Bad _]|intros a q (o & _ & _ & Bad & _)]; contradiction.
 Qed.

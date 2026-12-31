@@ -62,10 +62,15 @@ Proof.
     + constructor; [vm_compute; easy|reflexivity|vm_compute; easy|vm_compute; easy|left; vm_compute; easy|intros r Bad; contradiction].
     + split; [|split; [vm_compute; easy|split; [vm_compute; easy|split; [left; vm_compute; easy|reflexivity]]]].
       exists (plain (fun _ => False)). split; [intros t Map Change; constructor; intros; contradiction|].
-      split; [intros x Range b r Bad; contradiction|]. split; [apply no_frames; [reflexivity|intros b r Bad; contradiction]|].
+      split; [intros x Range b r Bad; contradiction|]. split.
+      { apply no_frames; [reflexivity|]. split; [intros k i Bad; contradiction|].
+        split; [intros k i Bad|intros b r Bad]; contradiction. }
       split; [intros n; exact I|]. split.
       * intros; discriminate.
-      * split; [exact origins|]. split; [split; [intros lw b flag (i & r & a & Bad & _)|intros lw n (i & r & a & Bad & _)]; contradiction|].
+      * split; [exact origins|]. split.
+        { split; [intros lw b flag (i & r & a & Bad & _); contradiction|].
+          split; [intros lw n (i & r & a & Bad & _); contradiction|].
+          split; [intros k i Bad|intros x (k & i & Bad & _)]; contradiction. }
         split; [intros x W b r Bad; contradiction|apply empty_registration].
   - split; [reflexivity|intros; now split].
   - intros n b x H X. pose proof (bounds _ _ _ H X).
@@ -85,7 +90,7 @@ Proof.
     + change (~ (98304 <= x < 131400 \/ 128+16 <= x < 128+24 \/ 256 <= x < 768)). unfold fixed in Fix. lia.
     + rewrite B,M. exact (Keep x Fix).
   - intros v t m K ro arr b obj a z value [Region _] _ _ Found. rewrite Region in Found. discriminate.
-  - intros v t m K ro arr b obj a p lw [Region _] _ _ Found. rewrite Region in Found. discriminate.
+  - intros v t m K ro arr b obj a p lw [Region _] _ _ _ Found. rewrite Region in Found. discriminate.
   - apply flat_locals; [reflexivity|]. intros g [E|[]]. injection E as <-. reflexivity.
   - apply sample_inline; reflexivity.
   - apply empty_confined.

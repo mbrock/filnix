@@ -72,7 +72,7 @@ Proof.
   - change (line_at (addr B) (SelectReturn.caller_pc (call_machine child)) = None). rewrite PC,Cont. exact (proj2 Unique j Ne).
   - split; [exact Anchor2|]. split; [exact (DirectGrants.down _ _ _ Frame Lim TLS Low Less Align)|].
     unfold BufferedOrigin.lender at 1. rewrite Off. split.
-    { eapply (DirectEntry.inherit_space _ (active_world V j d) _ _ (BufferedOrigin.lender c) Enter); [now rewrite StackWindow.machine_of_lender|now rewrite StackWindow.machine_of_lender|reflexivity|exact Space]. }
+    { eapply (DirectEntry.inherit_space _ (active_world V j d) _ _ (BufferedOrigin.lender c) Enter); [now rewrite StackWindow.machine_of_lender|now rewrite StackWindow.machine_of_lender|reflexivity|reflexivity|exact Space]. }
     split; [|split; [congruence|exact Roots]].
     unfold BufferedOrigin.lender at 2. rewrite Off. eapply StackWindow.child; [exact Fixed|rewrite StackWindow.machine_of_lender; exact (proj1 Anchor2)|exact Enter|exact Base|exact Less|].
     rewrite StackWindow.machine_of_lender.

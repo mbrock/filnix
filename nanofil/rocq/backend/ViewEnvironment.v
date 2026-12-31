@@ -40,7 +40,7 @@ Definition service := graft image (Helpers (fun s v =>
 Definition link j := runtime image service (unit_id j).
 Definition seed j := World (valid_call (w j)) (borrows (w j))
   (SelectFunctionArgument.Argument.history_for false) (lock_state (w j)) (getter_pair (w j))
-  (data_cache (w j)) (origin_table (w j)) (singleton (w j)) (function_lower (w j))
+  (data_cache (w j)) (origin_table (w j)) (singleton (w j)) (function_lower (w j)) (issued (w j))
   (fast_object (w j)) (imported (w j)) (imported_data_names (w j)) (registered_frame (w j)) (local_space (w j)).
 Definition model j := view_of image (unit_id j) (seed j).
 Definition environment j := image_env image (unit_id j) (md j).

@@ -9,7 +9,7 @@ From Backend Require Import Asm Plan Abi Layout Regs Amd64Flow Amd64Step Amd64Pr
   Amd64File Amd64Compiled Amd64AuditCompiler Gimso SelectRuntime Amd64Machine Amd64Word
   Amd64Memory Amd64Procedure SelectRep SelectTerms SelectWeak Amd64AuditDecode Amd64AuditInterface
   Amd64AuditWorld Amd64AuditTransfer Amd64AuditRegisters Amd64Checks Amd64Poll Amd64Published
-  Amd64NativeHeap SelectFootprint SelectDriver.
+  Amd64NativeHeap SelectFootprint PlainHandles SelectDriver.
 From Backend Require Import SelectFamilies.
 From Backend Require SelectImport SelectCrossRun SelectGetterExample.
 From Backend Require SelectLibrary SelectGetterForm.
@@ -95,7 +95,7 @@ Definition fixed x := 32 <= x < 36 \/ base-16 <= x < base+24.
 Definition history v m := m_regions m = [] /\ forall x, fixed x -> bytes v x = image x /\ mapped v x = true.
 Definition model := SelectRuntime.World (fun _ _ => False) (fun _ _ _ => True)
   history (fun _ _ => released) (fun _ => (0,0)) caches records 2064
-  (fun n => if name_eqb n target then Some base else None)
+  (fun n => if name_eqb n target then Some base else None) (fun _ _ => False)
   (fun n => if name_eqb n target then Some (135,addr 124) else None) (fun _ => false) [] empty_frame (0,0).
 
 Lemma pin n b : function_lower model n = Some b -> n = target /\ b = base.
@@ -227,11 +227,11 @@ Proof.
     + constructor; [vm_compute; easy|reflexivity|vm_compute; easy|vm_compute; easy|left; vm_compute; easy|intros r Bad; contradiction].
     + split; [|split; [vm_compute; easy|split; [vm_compute; easy|split; [left; vm_compute; easy|reflexivity]]]].
       exists (plain (fun _ => False)). split; [intros t _ _; constructor; intros; contradiction|].
-      split; [intros; contradiction|]. split; [apply no_frames; [reflexivity|intros b r Bad; contradiction]|].
+      split; [intros; contradiction|]. split; [apply empty_callers; reflexivity|].
       split; [intros n; exact I|]. split.
       { intros n g flag. cbn [model data_cache]. cache_rows n.
         all: split; [reflexivity|]; split; [reflexivity|]; intros Bad; contradiction Bad; vm_compute; reflexivity. }
-      split; [exact origins_ready|]. split; [split; [intros lw b flag|intros lw n]; intros (d & r & k & Bad & _); contradiction|].
+      split; [exact origins_ready|]. split; [apply empty_shadows|].
       split; [intros x Meta b obj Bad; contradiction|apply empty_registration].
   - split; [reflexivity|intros; now split].
   - intros n b x Row Range. destruct (pin _ _ Row) as [_ ->].
@@ -254,7 +254,7 @@ Proof.
     + change (~ (98304 <= x < 131400 \/ 128+16 <= x < 128+24 \/ 256 <= x < 768)). unfold fixed,base,addr in Fix. lia.
     + rewrite B,M. exact (Keep x Fix).
   - intros v t m K ro arr b obj x z value [Region _] _ _ Found. rewrite Region in Found. discriminate.
-  - intros v t m K ro arr b obj x p lw [Region _] _ _ Found. rewrite Region in Found. discriminate.
+  - intros v t m K ro arr b obj x p lw [Region _] _ _ _ Found. rewrite Region in Found. discriminate.
   - apply flat_locals; [reflexivity|]. intros g Member. cbn [md In] in Member.
     repeat destruct Member as [E|Member]; try discriminate; try (injection E as <-; reflexivity). contradiction.
   - apply sample_inline; reflexivity.

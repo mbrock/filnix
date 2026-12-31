@@ -109,7 +109,7 @@ Proof.
     change (Abi.lower_function sy f = Some p) in Lower. rewrite Plan in Lower. injection Lower as <-.
     change (allocated_context sy f pl = Some q) in Alloc. rewrite Ctx in Alloc. injection Alloc as <-.
     assert (Ne : i <> d) by (intros ->; now apply (Away KAux (or_introl eq_refl))).
-    eapply SelectMapKeep.classified_more with (K:=K) (m:=lc_mem l); [exact Meta| |].
+    eapply SelectMapKeep.classified_more with (K:=K) (m:=lc_mem l); [exact Meta| |auto|].
     - intros x obj Keep At. split; [exact Keep|now exists obj].
     - unfold t. rewrite (spill_other s v d base i Ne Al (slot_align _ _ _ _ Slot)).
       unfold contents. now rewrite Bytes. }

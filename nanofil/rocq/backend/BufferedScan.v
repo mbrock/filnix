@@ -26,9 +26,17 @@ From Backend Require RegsProof SelectRoots SelectTrace.
 Local Open Scope Z_scope.
 From Backend Require Import Amd64Flow SelectMapStack SelectMapBounds.
 From Backend Require RootSaved ProviderRoot PacketRoot PacketTransfer ProviderLoan.
-From Backend Require ColdOrigin.
+From Backend Require ColdOrigin RootScan BufferBody.
 Lemma origins w md c : BufferedBase.ready w md c -> origin_tables w md (call_machine c).
 Proof. intro R. apply entry_origins,BufferedBase.preserve. assumption. Qed.
+Lemma frozen_handles w md c : BufferedBase.ready w md c ->
+  forall k i, handle_pins (registered_frame w) k i -> frozen (private (registered_frame w)) (call_machine c) (addr i).
+Proof.
+  intro R. destruct (BufferedBase.cases _ _ _ R) as [G|(how & _ & site & xs & (_ & _ & _ & Body & _) & _)].
+  - exact (RootScan.frozen_handles _ _ _ G).
+  - destruct (BufferBody.roots _ _ _ Body) as (K & ro & _ & _ & _ & _ & _ & Handles & _).
+    intros k i Pin. exact (proj1 (Handles k i Pin)).
+Qed.
 Lemma stack_word w md c u p : BufferedBase.ready w md c -> FixedSender.backed c u ->
   limit (call_machine c) - stack_slack <= p -> p <= stack (call_machine c) -> accessible S64 p u = true.
 Proof.
@@ -200,7 +208,7 @@ Proof.
   { subst h. rewrite Zero. intros p o Link. exfalso. induction Link; auto. }
   pose proof (current u h (word_at u (h+8)) NZ) as First.
   rewrite (proj1 (Row _ _ First (h+8) ltac:(lia))).
-  refine (proj2 (helper_map w c u v K K _ (lc_mem l) _ (conj (conj End Shape) Words) Meta _ _ _)).
+  refine (proj2 (helper_map w c u v K K _ (lc_mem l) _ (conj (conj End Shape) Words) Meta _ _ _ (fun _ _ H => H))).
   - intros p o Link. split; [apply (Row _ _ Link); lia|]. split; [intros; apply (Row _ _ Link); lia|].
     intros _ i I. destruct (Shape _ _ Link) as (Lo & _ & _ & [_ Slots] & _).
     destruct (Slots i I) as [_ Away]. split; [|unfold accessible; now rewrite Map].

@@ -85,7 +85,7 @@ Proof.
   assert (AfterStore : body_demands w md next u K ro).
   { apply (at_cut w md c next u K ro).
     2: { intros name ptr InT Needed Not Read off Slot.
-         eapply SelectRetained.home_change; [exact (Roots name ptr InT Needed Not Read off Slot)|reflexivity|auto|auto|].
+         eapply SelectRetained.home_change; [exact (Roots name ptr InT Needed Not Read off Slot)|reflexivity|auto|auto|auto|].
          intros y Meta. split; reflexivity. }
     destruct (RootPush.reached_ready _ _ _ _ Valid Plain Reads Env MemberFn There) as [_ [D R]].
     exact (SelectForwardKeep.past_helper f D b [] (RawStorePointer 0 val (Tmp q) Validate.store_effects) locs rest j R ltac:(discriminate) Skip). }

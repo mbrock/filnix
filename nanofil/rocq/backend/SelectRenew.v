@@ -20,7 +20,8 @@ Lemma renewal_result K m ro arrays v lw c x n r al result :
   renew_res result (mkPtr x c) m = Some (checked_res result (WPtr (mkPtr x c))) \/
   renew_res result (mkPtr x c) m = Some (RUnchecked Span).
 Proof.
-  intros Heap [Lower|(f & -> & _)] Pos Access.
+  intros Heap [Lower|[(f & -> & _)|(k & i & -> & _)]] Pos Access.
+  3: { inversion Access. now right. }
   2: { inversion Access. now right. }
   assert (Object : c = CNone \/ exists b obj, c = object_cap b (ro b) /\
     object_region b (m_regions m) = Some obj /\ (r_life obj = Freed -> r_end obj = addr b)).

@@ -19,7 +19,7 @@ Lemma linked w rt K m ro u b cap : honest w rt -> home_lower w K m ro u b cap ->
 Proof.
   intros H Root. destruct (home_evidence _ _ _ _ _ _ _ Root) as [_ Named]. split.
   - intros base Eq Ne. rewrite (Named base Eq Ne). exact (linked_singleton _ _ H).
-  - intros n Eq. rewrite Eq in Root. destruct Root as [[[Data _]|(base & obj & _ & _ & _ & Bad & _)]|(g & E & Pin & _)].
+  - intros n Eq. rewrite Eq in Root. destruct Root as [[[Data _]|(base & obj & _ & _ & _ & Bad & _)]|[(g & E & Pin & _)|(k & i & Bad & _)]]; try discriminate.
     + inversion Data; subst. unfold object_cap in *. destruct (ro _); congruence.
     + destruct (ro base); discriminate.
     + injection E as <-. exact (proj1 (linked_functions _ _ H _ _ Pin)).
@@ -44,7 +44,7 @@ Lemma dispatch pc v u x b cap d empty done fail :
   compiles_to_amd64 md code -> honest w rt -> rc_framed rc = true -> objects_fit (m_regions m) ->
   returning w md c l rc K ro arr v -> scan w c v -> stack v mod 16 = 0 ->
   slot (rc_cx rc) KThread = Some d -> 8 <= d <= depth rc -> home_lower w K m ro v b cap ->
-  SelectGenericSend.loaded v x b u ->
+  SelectTerms.guard_operand lo l b cap -> SelectGenericSend.loaded v x b u ->
   (forall xs, returned_data m (WPtr (mkPtr x cap)) = Some (inl xs) -> lfinal ge lo l (RetData xs)) ->
   (forall t why, returning w md c l rc K ro arr t -> bytes t = bytes v -> mapped t = mapped v ->
     get_reg S64 RAX t = x -> get_reg S64 RCX t = b -> returned_data m (WPtr (mkPtr x cap)) = Some (inr why) ->
@@ -52,12 +52,12 @@ Lemma dispatch pc v u x b cap d empty done fail :
   placed_at code pc lines -> (forall j, (pc < j < pc + List.length lines)%nat -> cut j = false) ->
   reaches mode c pc u -> run false l pc u.
 Proof.
-  intros lines Built H Framed Fit State Scan Align Slot D Root ([Map Saved] & Bytes & A & C) Final Bad Here Inside Reach.
+  intros lines Built H Framed Fit State Scan Align Slot D Root Operand ([Map Saved] & Bytes & A & C) Final Bad Here Inside Reach.
   pose proof (heap _ _ _ _ _ _ _ _ _ State) as Heap.
   pose proof (proj1 (home_evidence _ _ _ _ _ _ _ Root)) as Lower.
   pose proof (agrees _ _ _ _ _ x _ _ (retained_heap _ _ _ _ _ _ _ _ Heap) Lower) as Answer.
   refine (guarded a mode ge lo cut rep c l w md v K ro arr b cap u x pc empty fail (setup d ++ suffix empty done rc)
-    Heap Lower (linked _ _ _ _ _ _ _ _ H Root) Bytes Map A C ltac:(discriminate) _ Here Inside Reach).
+    Heap Lower (linked _ _ _ _ _ _ _ _ H Root) Operand Bytes Map A C ltac:(discriminate) _ Here Inside Reach).
   intros t B M R. assert (Same : forall r, get_reg S64 r t = get_reg S64 r u) by (intro; unfold get_reg; now rewrite R).
   rewrite Bytes in B. rewrite Map in M.
   assert (SP : stack t = stack v) by (unfold stack; rewrite Same; apply Saved; discriminate).
@@ -93,6 +93,7 @@ Theorem execute first pc v src addr b cap from :
   compiles_to_amd64 md code -> honest w rt -> rc_framed rc = true -> objects_fit (m_regions m) ->
   returning w md c l rc K ro arr v -> scan w c v -> stack v mod 16 = 0 ->
   pair_input rc s v src addr b -> wrap S64 b = b -> home_lower w K m ro v b cap ->
+  SelectTerms.guard_operand lo l b cap ->
   let x := wrap S64 addr in
   (forall xs, returned_data m (WPtr (mkPtr x cap)) = Some (inl xs) -> lfinal ge lo l (RetData xs)) ->
   (forall t why, returning w md c l rc K ro arr t -> bytes t = bytes v -> mapped t = mapped v ->
@@ -101,7 +102,7 @@ Theorem execute first pc v src addr b cap from :
   lreachable ge lo first l -> placed_at code pc lines -> (forall j, (pc < j < pc + List.length lines)%nat -> cut j = false) ->
   reaches mode c pc v -> run false first pc v.
 Proof.
-  intros lines Built H Framed Fit State Scan Align Pair Fits Root x Final Bad Path Here Inside Reach.
+  intros lines Built H Framed Fit State Scan Align Pair Fits Root Operand x Final Bad Path Here Inside Reach.
   pose proof (area _ _ _ _ _ _ _ _ _ State) as Area. pose proof (registers _ _ _ _ _ _ _ _ _ State) as Frame.
   destruct (exit_link _ _ _ Area Framed) as [_ (d & Slot & D)].
   set (empty := local_label (rc_cx rc) from "ret" "empty"). set (done := local_label (rc_cx rc) from "ret" "done").
@@ -120,7 +121,7 @@ Proof.
     destruct Pair as [_ (off & Slt & _)]. unfold rlower_load,lower_load,slot_load,with_slot in E. rewrite Slt in E. discriminate.
   - intros. apply Inside. cbn [prefix app List.length] in Inside |- *. lia.
   - intros u Loaded Step. exists l. split; [exact Path|].
-    refine (dispatch _ v u x b cap d empty done fail Built H Framed Fit State Scan Align Slot D Root Loaded Final Bad Rest _ (Step Reach)).
+    refine (dispatch _ v u x b cap d empty done fail Built H Framed Fit State Scan Align Slot D Root Operand Loaded Final Bad Rest _ (Step Reach)).
     intros. apply Inside. lia.
 Qed.
 End Run.

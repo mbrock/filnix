@@ -102,14 +102,14 @@ Proof.
         rewrite !andb_true_iff,!Z.leb_le,!Z.eqb_eq in Layout. unfold p,at_slot in *. lia.
       - apply Private. eapply SelectLocalApart.apart; [exact Layout|exact Storage|exact Y|now apply name_eqb_false|exact Found|].
         left. unfold at_slot. lia. }
-    rewrite BP in Homes. rewrite BP'. unfold contents,at_slot in Same. rewrite Same. eapply home_change; [exact Homes|reflexivity|auto|auto|exact Meta]. }
+    rewrite BP in Homes. rewrite BP'. unfold contents,at_slot in Same. rewrite Same. eapply home_change; [exact Homes|reflexivity|auto|auto|auto|exact Meta]. }
   assert (Older : suspended_demands w md c next u K ro).
   { destruct Wait as (links & Waiting & Prefix). exists links. split; [|exact Prefix].
     pose proof (SelectReserved.local_low w md c l u pl rc id size base b ins j eq_refl Live Plan Ctx Member Lookup) as Bound.
     eapply SelectReserved.waiting_below; [exact Waiting|intros i r F; exists r; split; auto|intros; reflexivity| |].
     - intros y Y. cbn [lc_callers next l cursor] in Y,Bound. cbn [lc_mem lc_callers next cursor store_aux store_bytes m_bytes m_aux].
       rewrite (proj2 (Z.leb_gt (Values.addr base+off) y) ltac:(lia)),?(proj2 (Z.eqb_neq y (Values.addr base+off)) ltac:(lia)). now split.
-    - intros lw0 cap H. eapply home_change; [exact H|reflexivity|auto|auto|intros; now split]. }
+    - intros lw0 cap H. eapply home_change; [exact H|reflexivity|auto|auto|auto|intros; now split]. }
   destruct (after_private w md os a c s f pl rc l last locals cs b rest j (store_bytes m (Values.addr base+off) (operand_size z) val) fuel u stored K ro arrays id size obj root
     Ready Plan Ctx eq_refl eq_refl Active Image Layout Storage M Private
     (fun r => Regs _ (or_intror (or_intror (ex_intro _ r eq_refl))) ltac:(destruct r; discriminate))

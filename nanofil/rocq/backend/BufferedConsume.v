@@ -124,11 +124,13 @@ Proof.
   assert (New : active_frame w md os a inner s l g) by (eapply BufferedLane.keep_private; [exact Setup|exact Frame|exact After|reflexivity|reflexivity|reflexivity|intros y Away; reflexivity]).
   pose proof (retained_change_by _ _ _ _ _ v _ _ _ Preserve Heap eq_refl ltac:(intros; now split)) as Actual.
   assert (Input : SelectRuntime.cursor_input w K m ro arr v (mkPtr addr cap) k).
-  { split; [exact (history_at _ _ _ _ _ _ _ _ Actual)|]. split; [exact (retained_heap _ _ _ _ _ _ _ _ Actual)|].
+  { split; [exact (history_at _ _ _ _ _ _ _ _ Actual)|].
+    split; [exact (proj1 (proj2 (proj2 (shadows_at _ _ _ _ _ _ _ _ Actual))))|].
+    split; [exact (retained_heap _ _ _ _ _ _ _ _ Actual)|].
     assert (Len : wrap S64 n = n) by (apply wrap_small; change (0 <= n < 2^64); unfold two32 in Fit; lia).
     split; [change (addr = wrap S64 (wrap S64 addr)); now rewrite !Range|]. split.
     - change (SelectFootprint.lower_on K m ro v (wrap S64 (wrap S64 lw)) cap). rewrite !Lower.
-      refine (proj1 (home_evidence w K m ro v lw cap _)). eapply home_change; [exact Root|reflexivity|auto|auto|intros; now split].
+      refine (proj1 (home_evidence w K m ro v lw cap _)). eapply home_change; [exact Root|reflexivity|auto|auto|auto|intros; now split].
     - change (va_cell k = Some (wrap S64 (wrap S64 n),Z.max 8 (wrap S64 (wrap S64 n)))). now rewrite !Len,Al. }
   assert (Compiled : compiles_to_amd64 md (output_lines os)) by (exists os; auto).
   refine (BufferedCursorCall.cursor_call_by (how:=how) a c inner ge mode _ _ v w md K ro arr s f st locals cs b lead (trail ++ rest) j m fuel _ _ d k q _ n

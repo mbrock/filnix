@@ -108,9 +108,10 @@ Proof.
   { intros j J. apply Inside. assert (0 < List.length (guard_lines (rc_cx rc) None n r al))%nat by apply Nat.lt_0_succ. lia. }
   intros v [Same Zero] _. pose proof Same as (B & M & _).
   refine (guard_segment_by a c lo l mode ge cut rep w md u K ro arrays v CNone (rc_cx rc) None n r al _
-    Ret B M _ _ Size I Guard _ _ _).
+    Ret B M _ _ _ Size I Guard _ _ _).
   - rewrite Zero. left. left. split; [constructor|now left].
   - split; [intros b E; unfold object_cap in E; destruct (ro b); discriminate|intros; discriminate].
+  - intros (k & i & Bad & _). discriminate.
   - intros j J. apply Inside. lia.
   - intros t Keep Pass. discriminate.
   - intros t why Keep Bad. injection Bad as <-.

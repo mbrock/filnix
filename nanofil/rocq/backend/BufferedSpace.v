@@ -9,7 +9,7 @@ Local Open Scope Z_scope.
 Definition facts w md c how := FixedSender.ready w md c how /\ stack_space w (BufferedOrigin.lender c) /\ overflow_backed w (BufferedOrigin.lender c).
 Lemma space w c : BufferedOrigin.buffered c = true -> PacketRoot.stack_space w c -> stack_space w (BufferedOrigin.lender c).
 Proof.
-  intros B S. unfold BufferedOrigin.lender. rewrite B. intros v m M K ro arr Heap x X. apply (S v m M K ro arr Heap x).
+  intros B S. unfold BufferedOrigin.lender. rewrite B. intros v m M K ro arr Heap Auth x X. apply (S v m M K ro arr Heap Auth x).
   change (limit (call_machine c) - stack_slack <= x < stack (call_machine c) + 8 + 8*0) in X.
   unfold PacketRoot.stack_end. destruct (PacketRoot.adapter c); lia.
 Qed.

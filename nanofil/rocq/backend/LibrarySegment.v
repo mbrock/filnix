@@ -146,7 +146,7 @@ Proof.
       assert (Packed : mixed rc parent before (view (lo_place lo f) (lf_store (lc_frame l)))
         (SelectRuntime.home_lower w K (lc_mem l) ro u) [Arg P src] xs zs).
       { eapply transfer_mixed; [exact Given|]. intros lw cap Root.
-        eapply home_change; [eassumption|reflexivity|auto|auto|exact Meta]. }
+        eapply home_change; [eassumption|reflexivity|auto|auto|auto|exact Meta]. }
       destruct (free_packet _ _ _ _ _ _ _ _ _ _ _ _ ge k Packed Passed) as (p & Values & Data & Cap).
       assert (Site : SelectFreeStep.invocation md ge l call src p).
       { split; [exact (proj1 Control)|]. split; [unfold call_at in At; fold n args in At; now rewrite Name,Args,Res in At|]. auto 6. }
@@ -158,6 +158,7 @@ Proof.
         - split; [unfold SelectRuntime.reg64_at; rewrite (proj1 (proj1 SavedU)); fold base; lia|].
           split; [exact Lower|]. split; [exact Data|]. split; [exact Cap|]. split; [exact Hist|].
           split; [apply (objects_at _ _ _ _ _ _ _ _ HeapU u eq_refl); intros; now split|].
+          split; [exact (proj1 (proj2 (proj2 (shadows_at _ _ _ _ _ _ _ _ HeapU))))|].
           split; [exact (protected_at _ _ _ _ _ _ _ _ HeapU)|]. split.
           + exact (space_held _ _ _ _ _ _ _ _ (outside_at _ _ _ _ _ _ _ _ HeapU)).
           + destruct (registered_entry _ _ _ Ready) as (_ & _ & Away & _). intros x X. exact (proj1 (Away x X)). }
@@ -202,7 +203,7 @@ Proof.
     assert (Packed : mixed rc parent before (view (lo_place lo f) (lf_store (lc_frame l)))
       (SelectRuntime.home_lower w K (lc_mem l) ro child) args xs zs).
     { eapply transfer_mixed; [exact Given|]. intros lw cap Root.
-      eapply home_change; [eassumption|reflexivity|auto|auto|exact Meta]. }
+      eapply home_change; [eassumption|reflexivity|auto|auto|auto|exact Meta]. }
     destruct (placed_cons _ _ _ _ (proj1 Pair)) as [Here More]. destruct (placed_cons _ _ _ _ More) as [Jump _].
     set (F := SelectImportEntry.import_context md c l call b k child links K ro arrays).
     assert (Origin : SelectCrossMap.provenance w md c F (SelectImport.invoke b xs (lc_mem l) u k)).
@@ -244,7 +245,7 @@ Proof.
       specialize (Pack J Live).
       assert (Small : mixed rc parent before (view (lo_place lo f) (lf_store (lc_frame l))) (SelectRuntime.home_lower w J (lc_mem l) ro child) args xs zs).
       { eapply transfer_mixed; [exact Pack|]. intros lw cap Root.
-        eapply home_change; [eassumption|reflexivity|auto|auto|exact Meta]. }
+        eapply home_change; [eassumption|reflexivity|auto|auto|auto|exact Meta]. }
       exact (SelectCrossCaller.sources_from_live w F (SelectImport.invoke b xs (lc_mem l) u k) _ _ _ _ _ _ Small Params Passed). }
     destruct (LibraryRegistered.outside_call_run (extra:=extra) (allow_locals:=allow_locals) (result:=result) L w md os a ge table c l call b fast u entry parent before pl rc ls K ro arrays dest xs zs (out n sig) exit resume
       Program Ready Reach Replay Control LocalState (Effects Free) Site Imports Miss Paid Origin Link Here Jump Label Addr (proj1 Floor) Plan Ctx Framed NZ Home Res State Back

@@ -156,6 +156,6 @@ Proof.
         (fun _ _ notin => notin) Point Head (eq_trans (proj2 (proj2 (chain_bounds _ _ _ _ _ _ Tail))) TLS0) Apart Same Private ltac:(intros; apply Bytes; lia)
         (ex_intro _ t0 (conj Restored (conj (released_bytes _ _ _) (released_reg _ _ _ S64 RBP ltac:(discriminate))))) _).
       intros Meta Active. split; [exact Active|]. eexists. split; [exact Read|]. rewrite C.
-      eapply SelectRetained.home_change; [exact Root|reflexivity|auto|auto|exact Meta].
+      eapply SelectRetained.home_change; [exact Root|reflexivity|auto|auto|auto|exact Meta].
 Qed.
 End Return.

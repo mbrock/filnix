@@ -8,7 +8,7 @@ From Nanofil Require Import Term Syntax Maps Values Memory Semantics.
 From Backend Require Import Asm Plan Abi Layout Regs Amd64Flow Amd64Step Amd64ProcedureLoop
   Amd64File Amd64Compiled Amd64AuditCompiler Amd64AuditInterface Amd64AuditWorld Amd64Checks
   Amd64StaticUsesLines Amd64Survives Gimso Amd64NativeHeap Amd64Machine Amd64Word Amd64Memory
-  Amd64Procedure SelectRep SelectFootprint SelectRuntime SelectTerms SelectStubExample SelectNine
+  Amd64Procedure SelectRep SelectFootprint SelectRuntime PlainHandles SelectTerms SelectStubExample SelectNine
   SelectLinkExample SelectStack SelectRetained SelectContext SelectMap SelectMapOrigin
   SelectCrossEntry SelectCrossRun SelectCrossImage SelectCrossMap.
 From Backend Require SelectImport.
@@ -45,7 +45,7 @@ Proof.
   - intros t Map Change. constructor; intros; contradiction.
   - intros n g flag. discriminate.
   - intros x P b obj Bad. contradiction.
-  - split; [intros lw b flag|intros lw n]; intros (d & r & a & Bad & _); contradiction.
+  - apply empty_shadows.
   - intros x X. apply Bytes. now right.
 Qed.
 
@@ -56,7 +56,7 @@ Proof.
   split; [vm_compute; reflexivity|]. split; [vm_compute; reflexivity|]. split; [vm_compute; easy|].
   split; [exact (retained_image _ (or_introl eq_refl))|]. split; [reflexivity|].
   split; [vm_compute; easy|]. split; [intros p cap Bad; contradiction|].
-  split; [intros x X b obj Bad; contradiction|]. split; [exact (initial_bytes _ _ _ caller_ready)|].
+  split; [apply plain_separated; intros x X b obj Bad; contradiction|]. split; [exact (initial_bytes _ _ _ caller_ready)|].
   destruct (initial_regions _ _ _ caller_ready) as [Fit Empty]. split; [exact Fit|]. split; [exact Empty|].
   split; [constructor; [reflexivity|constructor]|]. unfold packet_at. cbn zeta. apply paired_one. vm_compute. reflexivity.
 Qed.
@@ -67,7 +67,7 @@ Proof.
   - intros x X. change (131360 <= x < 131408) in X. split; [exact X|].
     change (~ (98304 <= x < 131360 \/ 128 <= x < 152 \/ 256 <= x < 768)). lia.
   - split; [intros p cap Bad; contradiction|]. split; [intros x X n g flag; discriminate|].
-    split; [intros p cap Bad; contradiction|]. split; [intros x X b obj Bad|split; intros i Bad]; contradiction.
+    split; [intros p cap Bad; contradiction|]. split; [apply plain_separated; intros x X b obj Bad|split; intros i Bad]; contradiction.
 Qed.
 
 Lemma registered_stack : SelectImport.registered_at shared input child frame saved_bytes.
@@ -77,7 +77,9 @@ Proof.
     intros [Bad|[X _]]; [contradiction|exact X].
   - split; [intros x cap; change (False <-> False \/ False); tauto|].
     split; [intros b; change (False <-> False \/ False); tauto|].
-    intros i. split; [intros Bad; contradiction|intros [_ [Bad _]]; contradiction].
+    split.
+    + intros i. split; [intros Bad; contradiction|intros [_ [Bad _]]; contradiction].
+    + intros k i. split; [intros Bad|intros [_ Bad]]; contradiction.
 Qed.
 
 Lemma one_row : SelectCrossMap.rows shared md input start (top start).
@@ -114,8 +116,9 @@ Qed.
 
 Lemma sources : argument_sources shared frame child.
 Proof.
-  intros n p b. cbn [child call_function call_arguments bindings SelectNine.Body.nine fn_params combine fold_left put lookup].
-  destruct (name_eqb _ _); discriminate.
+  split; [intros n p b|intros n p k i];
+    cbn [child call_function call_arguments bindings SelectNine.Body.nine fn_params combine fold_left put lookup];
+    destruct (name_eqb _ _); discriminate.
 Qed.
 
 Lemma caller_link v : v = start \/ v = result -> SelectInv.callers_linked shared input start v.

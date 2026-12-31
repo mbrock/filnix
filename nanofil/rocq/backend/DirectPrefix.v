@@ -134,7 +134,7 @@ Proof.
     pose proof (proj1 (proj2 Closed i Scope) _ _ _ Over) as There.
     pose proof Ask as (_ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & Enter0 & (_ & _ & Base & _ & Less & _) & _).
     fold C in Enter0,Less. assert (Smaller : (stack (call_machine C) < stack (call_machine first))%Z) by (exact (Z.lt_le_trans _ _ _ Less Bound)).
-    pose proof (DirectEntry.inherit_space _ (W j D') _ _ _ Enter0 Base Less eq_refl ParentSpace) as ChildSpace.
+    pose proof (DirectEntry.inherit_space _ (W j D') _ _ _ Enter0 Base Less eq_refl eq_refl ParentSpace) as ChildSpace.
     destruct (Dynamic j _ _ Reached Smaller) as (Cold & Locals & Runtime & Sites).
     pose proof (Routes i old origin Called Start Ready ParentSpace) as Resolve.
     destruct (Resolve _ _ _ _ _ _ _ _ _ _ _ _ Ask Over) as [Route Found].

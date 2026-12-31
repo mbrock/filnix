@@ -43,7 +43,7 @@ Definition world_for fast := SelectRuntime.World (fun _ _ => False) (fun _ _ _ =
   (fun v _ => accessible S64 4112 v = true /\ word_at v 4112 = 0 /\
     accessible S64 4104 v = true /\ word_at v 4104 = 999)
   (fun _ _ => released) (fun _ => (0,0)) (fun _ => None) [] 1024
-  (fun _ => Some 4096) fast (fun _ => true) [] empty_frame (0,0).
+  (fun _ => Some 4096) (fun _ _ => False) fast (fun _ => true) [] empty_frame (0,0).
 Definition w := world_for (fun _ => None).
 Definition cells v (n : nat) := forallb (fun i => let j := Z.of_nat i in
   (word_at v (256 + 8*j) =? if Nat.eqb n 18 then j+1 else match j with 0 => 171 | 16 => 8008 | _ => j+1 end) &&

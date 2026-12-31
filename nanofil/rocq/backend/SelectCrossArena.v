@@ -5,7 +5,7 @@
 From Stdlib Require Import List String ZArith Lia Bool.
 From Nanofil Require Import Term Syntax Values Memory Semantics IRNotation.
 From Backend Require Import Amd64Word Amd64Memory Amd64Machine Amd64Procedure Amd64File
-  SelectTerms SelectHeap SelectFootprint SelectRep SelectRuntime SelectPublication SelectCrossProtect.
+  SelectTerms SelectHeap SelectFootprint SelectRep SelectRuntime PlainHandles SelectPublication SelectCrossProtect.
 Import ListNotations PublishedData.
 Local Open Scope Z_scope.
 
@@ -16,7 +16,7 @@ Definition first := mkFunctionCall (call_label caller) fifth (repeat (WInt 0) 5)
 Definition arena := World (valid_call model) (borrows model)
   (fun v m => represents_memory model v m /\ forall x, 131408 <= x < 131416 -> mapped v x = true)
   (lock_state model) (getter_pair model) table (origin_table model) 2064 (function_lower model)
-  (fast_object model) (imported model) [] empty_frame (0,0).
+  (issued model) (fast_object model) (imported model) [] empty_frame (0,0).
 
 Example nonempty : stack_space arena first /\ overflow_backed arena first /\
   represents_memory arena state memory /\ stack_end first = 131416 /\
@@ -25,17 +25,18 @@ Example nonempty : stack_space arena first /\ overflow_backed arena first /\
   heap_on (SelectFootprint.plain (fun _ => True)) memory (fun _ => false) (fun _ => 0) state.
 Proof.
   split.
-  - intros v m [[_ [Regions [_ [Zero _]]]] _] K ro arr Heap x X.
+  - intros v m [[_ [Regions [_ [Zero _]]]] _] K ro arr Heap Auth x X.
     assert (Only : forall b r, K b -> object_region b (m_regions m) = Some r ->
       b = Oid 64 O /\ r = obj /\ arr b = 0).
     { intros b r B Found. pose proof (proj2 (array_on _ _ _ _ _ Heap _ _ B Found)) as Eq.
       rewrite Regions in Found. destruct (SelectPublication.only _ _ Found) as [-> ->].
       split; [reflexivity|]. split; [reflexivity|]. now rewrite <- Eq. }
-    split.
+    split; [|split].
     + intros b r B Found. destruct (Only _ _ B Found) as (-> & -> & A).
       split; [right|split; [intros [Bad _]|intros a q (o & _ & _ & Bad & _)]; contradiction].
       change (98304 <= x < 131416) in X. change (80 <= x). lia.
     + intros lw cap (b & r & p & B & Found & P & NZ & _). destruct (Only _ _ B Found) as (_ & _ & Bad). contradiction.
+    + intros (k & i & Held & _). contradiction (Auth k i Held).
   - split; [intros v m [_ Map] x X; exact (Map x X)|]. split.
     + split; [|intros; reflexivity]. split; [reflexivity|]. split; [reflexivity|]. split; [reflexivity|].
       split; [reflexivity|]. intros x X. destruct published_hit as (_ & _ & _ & _ & H).
@@ -58,13 +59,14 @@ Example local_at_poll : stack_space arena_world c /\ overflow_backed arena_world
     heap_on (plain (fun id => slot_base (Values.addr id))) during (fun _ => false) (fun _ => 0) v.
 Proof.
   split.
-  - intros v m Hist K ro arr Heap x X. change (98304 <= x < 131408) in X. split.
+  - intros v m Hist K ro arr Heap Auth x X. change (98304 <= x < 131408) in X. split; [|split].
     + intros b r B Found. pose proof (arena_no_array _ _ _ _ _ _ _ Hist Heap B Found) as Zero.
       destruct (arena_retained _ _ _ _ _ Hist Heap b r B Found) as [Slot [_ ->]].
       split; [right|split; [intros [Bad _]|intros a q (o & _ & _ & Bad & _)]; contradiction].
       cbn [slot_object r_end]. destruct Slot; lia.
     + intros lw cap (b & r & p & B & Found & P & NZ & _).
       exact (False_ind _ (NZ (arena_no_array _ _ _ _ _ _ _ Hist Heap B Found))).
+    + intros (k & i & Held & _). contradiction (Auth k i Held).
   - split; [intros v m Hist x X; change (131408 <= x < 131408) in X; lia|].
     split; [reflexivity|].
     assert (Trace : match run 34 5 s with
@@ -92,5 +94,5 @@ Proof.
           + apply oid_eqb_eq in B; subst b. intro E. injection E as <-. left. cbn [r_end Values.addr]. lia.
           + destruct (oid_eqb (Oid 64 O) b) eqn:C; [apply oid_eqb_eq in C|discriminate]. intro E. injection E as <-.
             subst b. right. split; [now left|]. rewrite Cursor. split; [cbn [Values.addr]; lia|reflexivity]. }
-      split; [exact Hist|]. apply arena_heap; [exact Hist|]. auto.
+      split; [exact Hist|]. apply arena_heap; [exact Hist|apply plain_authorized|]. auto.
 Qed.

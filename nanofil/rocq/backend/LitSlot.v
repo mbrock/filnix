@@ -22,17 +22,21 @@ Proof.
 Qed.
 Local Abbreviation g := (global_id 64).
 Lemma rebuild v m K ro arr t u (J:tracked) flag aux : history v m -> heap_on K m ro arr v -> history t u ->
+ authorized LitFiles.world J ->
  mapped t = mapped v -> (forall x, 48 <= x < 80 -> bytes t x = bytes v x) ->
  (J g -> K g) -> flag g = ro g -> aux g = arr g ->
  (forall x, 64 <= x < 80 -> m_bytes u x = m_bytes m x /\ m_aux u x = m_aux m x /\ atomic_address u x = atomic_address m x) ->
  (J slot -> flag slot = true /\ aux slot = 0) ->
  (object_region slot (m_regions u) = Some live -> LocatedMemory.canonical_memory u) -> heap_on J u flag aux t.
 Proof.
- intros H Old N Map Keep G F A Data S Canon. pose proof (proj2 (proj2 N)) as Init.
+ intros H Old N Auth Map Keep G F A Data S Canon. pose proof (proj2 (proj2 N)) as Init.
  assert (R : object_region g (m_regions m) = Some PublishedData.obj) by (destruct (proj1 (proj1 H)) as [E _]; rewrite E; reflexivity).
  assert (Zero : forall b r, J b -> object_region b (m_regions u) = Some r -> aux b = 0).
  { intros b r B T. destruct (one _ _ _ _ N T) as [[-> _]|[-> _]]; [rewrite A; exact (plain _ _ _ _ _ H Old _ _ (G B) R)|apply S,B]. }
  constructor.
+ 10: { intros k i Held. contradiction (Auth k i Held). }
+ 10: { intros k i h j Held. contradiction (Auth k i Held). }
+ 10: { intros x (k & i & Held & _). contradiction (Auth k i Held). }
  2: { intros b r d o B D T U Ne. destruct (one _ _ _ _ N T) as [[-> ->]|[-> ->]]; destruct (one _ _ _ _ N U) as [[-> ->]|[-> ->]]; try congruence; vm_compute; intuition discriminate. }
  5: { intros b r B T x [NZ _]. contradiction (NZ (Zero _ _ B T)). }
  7: { intros b a q B (r & T & _ & NZ & _). contradiction (NZ (Zero _ _ B T)). }

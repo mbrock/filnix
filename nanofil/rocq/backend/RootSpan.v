@@ -69,7 +69,8 @@ Proof.
   destruct (Home eq_refl) as [Place Saved].
   refine (ProviderLoan.transfer a route OutsideStep result ge (layout_of md) c (cuts os md) rep (cuts os md) (fun _ h => h) false cur pc u _).
   refine (span_run a (PacketTransfer.physical c) ge (layout_of md) cur (ProviderLoan.restricted a route) (cuts os md) _ w md K ro arrays
-    entry rc b (decimal idx) low high p d src dst off cap pc u Reg Dst Slot Access Labels Here Interior (ProviderLoan.retained _ _ _ _ _ _ _ _ Heap) Root Link _).
+    entry rc b (decimal idx) low high p d src dst off cap pc u Reg Dst Slot Access Labels Here Interior (ProviderLoan.retained _ _ _ _ _ _ _ _ Heap) Root Link _ _).
+  { intros _. exists p, (get_reg S64 (home_register src) u). split; [reflexivity|exact Input]. }
   set (addr := get_reg S64 (home_register src) u) in *.
   set (lw := read_at S64 (bytes u) (get_reg S64 RBP u-off)) in *.
   set (bit := probe u lw addr low high).

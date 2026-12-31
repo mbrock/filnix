@@ -37,7 +37,7 @@ Theorem resume {extra} L w md origin c F thread D src dst k v site o t first :
   report E (rebind w D) dst c k v site o t ->
   receipt E w src dst F D c k v site o t /\ ExitHistory.trace w E first t.
 Proof.
-  intros E s a Envs Link Name Found Label Ready Space Overflow Base Loan Valid Entry Links (_ & Complete & _ & _ & Pins) Trace Account
+  intros E s a Envs Link Name Found Label Ready Space Overflow Base Loan Valid Entry Links (_ & Complete & _ & _ & Pins & Handles) Trace Account
     (ys & words & raw & fr & fuel & ir & K & ro & arr & Conv & Out & Frame & Neg & Run & Stack & Final & Exit & Clean & Free &
       Restore & Parents & Words & Small & Lock & Back & End & Slots & Held & Fit & Typed).
   pose proof Entry as (Addr & _ & _ & _ & Limit & Thread & High & _ & _ & _ & _ & _ & Bytes & _ & Empty & _).
@@ -63,5 +63,5 @@ Proof.
            intros [R|R]; apply Miss; [apply lent_stack; exact R|right; exact R].
       * split; [rewrite <- Thread,<- Limit; exact End|]. split; [|auto].
         exact (compiled_entries w D (outer F) s v (SelectContext.kept F) (call_memory c) K t
-          Thread Slots Pins (pins_held _ _ _ _ _ _ _ _ Held)).
+          Thread Slots Pins (pins_held _ _ _ _ _ _ _ _ Held) Handles (handles_held _ _ _ _ _ _ _ _ Held)).
 Qed.

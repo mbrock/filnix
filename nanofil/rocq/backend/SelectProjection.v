@@ -55,7 +55,7 @@ Qed.
 Definition local_projection md cs ls t base s := RegisteredFrame
   (fun x => stack s + 8 <= x < stack base + 8)
   (fun q cap => slot_of md cs ls q cap \/ aux_slot_of md cs ls t q cap)
-  (fun _ => False) (saved_row cs).
+  (fun _ => False) (fun _ _ => False) (saved_row cs).
 
 (** A caller can suspend the same function more than once. We use the
     position of the frame in the chain to find the right local object

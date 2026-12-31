@@ -2871,3 +2871,6 @@ BufferedLabel.v
 JointLabel.v
 MainInstance.v
 BufferedControl.v
+PlainHandles.v
+StackCompatibility.v
+SlotControl.v

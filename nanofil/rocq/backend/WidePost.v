@@ -10,6 +10,7 @@ From Backend Require Import Asm Plan Layout Regs Amd64Word Amd64Memory Amd64Mach
 Import ListNotations.
 Local Open Scope Z_scope.
 From Backend Require Import WideFixture WideHeap.
+From Backend Require PlainHandles.
 Definition temps h := match h with
   | HSlot 8 => CWord (WInt 4294967313)
   | HSlot 16 => CWord (WInt 4096)
@@ -31,10 +32,11 @@ Proof.
   - exact (live_heap flags0).
   - intros n g flag Bad. discriminate.
   - exact (protected flags0).
-  - split; [intros lw i flag|intros lw n];intros (d & r & a & _ & _ & _ & Bad & _);contradiction.
+  - apply PlainHandles.plain_shadow. split; [intros lw i flag|intros lw n];
+      intros (d & r & a & _ & _ & _ & Bad & _);contradiction.
   - assert (C : forallb (fun x => bytes v x =? bytes s x) meta = true) by (vm_compute; reflexivity).
     rewrite forallb_forall in C. intros x X. split; [apply Z.eqb_eq,C,metadata_in,X|reflexivity].
-  - constructor; [intros x Bad|intros p cap Bad|intros x Bad| |intros i Bad|intros i Bad];try contradiction.
+  - constructor; [intros x Bad|intros p cap Bad|intros x Bad| |intros i Bad|intros i Bad|intros k i Bad];try contradiction.
     intros p o H. exfalso. change (frame_chain s 0 0 p o) in H. induction H; [contradiction|assumption].
   - intros i Bad; contradiction.
 Qed.

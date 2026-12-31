@@ -32,7 +32,7 @@ Proof.
   - intros a Map Change. constructor; intros; contradiction.
   - intros n g flag. discriminate.
   - intros x P b obj Bad. contradiction.
-  - split; [intros lw b flag|intros lw n]; intros (d & r0 & a & Bad & _); contradiction.
+  - apply PlainHandles.empty_shadows.
   - exact (metadata D' _ _ Fix fixed_ret).
 Qed.
 Lemma restored : SelectFramed.restored child k v.
@@ -55,13 +55,14 @@ Proof.
     exists 0,0,CNone. split; [exact C0|]. split; [apply zero_lower|]. repeat split.
   - split; [exact (post_retained _ Fix)|]. split; [reflexivity|]. split; [intros x _; rewrite Map; reflexivity|].
     split; [rewrite TLS,Lim; vm_compute; reflexivity|]. split; [exact Test|].
-    apply holds; [exact ok_ret|exact saved_ret|intros x cap Bad; contradiction|intros x X b r0 Bad; contradiction].
+    apply holds; [exact ok_ret|exact saved_ret|intros x cap Bad; contradiction|].
+    apply PlainHandles.plain_separated. intros x X b r0 Bad. contradiction.
 Qed.
 Lemma delivered : PacketRoot.packet_delivery E (fun K => returned_slots W F child v K t) F W (env B) child k v RetVoid t.
 Proof.
   apply deliver; [reflexivity|exact (proj1 (proj2 initial))|left; vm_compute; easy|reflexivity|reflexivity|intros; reflexivity|].
   destruct (scan D' input v (kept F) t ok_ret eq_refl ltac:(vm_compute; reflexivity)) as (S & T & _).
-  split; [exact (conj S T)|intros b Fr i r0 A0 Bad; contradiction].
+  split; [exact (conj S T)|]. split; [intros b Fr i r0 A0 Bad; contradiction|auto].
 Qed.
 Lemma file_result : PacketRoot.result E W (env B) child (Returned k) v RetVoid t.
 Proof.

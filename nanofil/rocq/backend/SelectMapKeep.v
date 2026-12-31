@@ -86,13 +86,15 @@ Qed.
 Lemma classified_more w (K K' : SelectFootprint.tracked) m m' v t b : metadata_kept w v t ->
   (forall x obj, K x -> object_region x (m_regions m) = Some obj ->
     K' x /\ exists next, object_region x (m_regions m') = Some next) ->
+  (forall k i, handles K k i -> handles K' k i) ->
   classified w K m v b -> classified w K' m' t b.
 Proof.
-  intros Meta More [Zero|[(i & obj & Eq & Live & At)|[Fn|[-> Header]]]].
+  intros Meta More Handles [Zero|[(i & obj & Eq & Live & At)|[Fn|[[-> Header]|(k & i & Held & Eq)]]]].
   - now left.
   - right. left. destruct (More _ _ Live At) as [Keep [r Found]]. exists i,r. auto.
   - right. right. now left.
-  - right. right. right. split; [reflexivity|now apply (keep_singleton w v)].
+  - right. right. right. left. split; [reflexivity|now apply (keep_singleton w v)].
+  - right. right. right. right. exists k,i. split; auto.
 Qed.
 
 (** The loader records the number of roots and the sizes of the two
@@ -130,9 +132,10 @@ Theorem helper_map w c v t (K K' : SelectFootprint.tracked) m m' origin :
   (h <> 0 -> accessible S64 (h+8) t = true) ->
   (forall x obj, K x -> object_region x (m_regions m) = Some obj ->
     K' x /\ exists next, object_region x (m_regions m') = Some next) ->
+  (forall k i, handles K k i -> handles K' k i) ->
   all_slots w K' m' t thread (stack v) h origin.
 Proof.
-  intros thread h [[[ls End] Map] Words] Meta Keep Head More.
+  intros thread h [[[ls End] Map] Words] Meta Keep Head More Handles.
   assert (Storage : forall p o, frame_chain v h origin p o ->
     same_word v t p /\ (p <> h -> same_word v t (p+8)) /\
     forall i, ordinary v (word_at v o) i -> same_word v t (p+16+8*i)).
@@ -161,5 +164,5 @@ Proof.
     + intros i I. rewrite <- Eq in I. specialize (Counts _ _ Link i I). rewrite (proj2 (Same _ Counts)). now apply Slots.
   - intros p o Path i I. pose proof (Lift _ _ Path) as Link. specialize (Counts _ _ Link i I).
     rewrite (proj1 (proj2 (proj2 (Storage _ _ Link)) i Counts)).
-    exact (classified_more _ _ _ _ _ _ _ _ Meta More (Words _ _ Link i Counts)).
+    exact (classified_more _ _ _ _ _ _ _ _ Meta More Handles (Words _ _ Link i Counts)).
 Qed.

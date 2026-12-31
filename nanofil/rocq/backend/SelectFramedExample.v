@@ -46,11 +46,11 @@ Definition F := Footprint (fun x => 131472 <= x <= 131480) (fun p cap => p = 131
     origin but must leave the caller's origin alone. *)
 Definition handshake v := reg64_at v RSP = 131344 /\ reg64_at v RBP = 131392 /\ tls v = 128 /\
   top v = 131344 /\ word_at v 131344 = 131456 /\ word_at v 131456 = 0 /\
-  word_at v 131384 = 128 /\ word_at v 131400 = 0 /\
+  word_at v 131384 = 128 /\ word_at v 131400 = 0 /\ word_at v 131472 = 0 /\
   (forall k o info, In (k,o,info) origins -> forall i, (ordinary v info i -> i = 0) /\ ~ aux_index v info i).
 Definition model := SelectRuntime.World (fun n v => n = poll_helper /\ handshake v)
   (fun caller _ _ => caller = c) (fun v m => m = ArenaEntry.m /\ accessible S32 32 v = true)
-  (fun _ _ => released) (fun _ => (0,0)) (fun _ => None) origins 2064 (fun _ => None) (fun _ => None) (fun _ => false) [] F (0,0).
+  (fun _ _ => released) (fun _ => (0,0)) (fun _ => None) origins 2064 (fun _ => None) (fun _ _ => False) (fun _ => None) (fun _ => false) [] F (0,0).
 
 Definition spill (damage : bool) v := if damage then
   set_bytes (fun x => if x =? 131480 then 1 else bytes v x) v else v.
@@ -68,7 +68,7 @@ Qed.
 
 Lemma frames damage v : handshake v -> frame_storage model c poll_helper v (spill damage v).
 Proof.
-  intros (_ & _ & TLS & Top & Next & Last & _ & _ & Counts). split.
+  intros (_ & _ & TLS & Top & Next & Last & _ & _ & _ & Counts). split.
   2: { intros p o Link _ [k Listed] q (i & I & _). exact (False_rect _ (proj2 (Counts _ _ _ Listed i) I)). }
   intros origin p o Link _.
   change (frame_chain v (word_at v (128 + thread_top_frame)) origin p o) in Link.
@@ -106,12 +106,19 @@ Proof.
       * constructor; [intros r _; destruct damage; reflexivity|].
         intros p [_ [Hi _]]. apply spill_word. lia.
       * apply spill_word. change (reg64_at v RDI = 128) in TLS. unfold thread_top_frame. lia.
-    + intros m ro arrays [-> M] _ Heap. split; [split; [reflexivity|destruct damage; exact M]|].
-      split; [constructor; intros; try discriminate; destruct H0 as (? & Bad & _); discriminate|]. split.
-      * intros caller _ _. split; [intros lw b flag|intros lw n]; intros (d & obj & a & _ & Bad & _); discriminate.
+    + intros m ro arrays [-> M] [Auth _] Heap. split; [split; [reflexivity|destruct damage; exact M]|].
+      assert (NoneHeld : forall k i, ~ handles K k i) by exact Auth.
+      assert (Clear : forall x, ~ handle_word K x) by (intros x (k & i & I & _); exact (NoneHeld k i I)).
+      assert (EmptyHeap : forall u, heap_on K ArenaEntry.m ro arrays u).
+      { intro u. constructor; intros; try discriminate; try solve [exfalso; eapply NoneHeld; eassumption];
+          destruct H0 as (? & Bad & _); discriminate. }
+      split; [apply EmptyHeap|]. split; [exact Auth|]. split; [intros k i I; contradiction (NoneHeld k i)|]. split.
+      * intros caller _ _. split; [intros lw b flag (d & obj & a & _ & Bad & _); discriminate|].
+        split; [intros lw n (d & obj & a & _ & Bad & _); discriminate|].
+        split; [exact Auth|intros x X; contradiction (Clear x)].
       * split; [intros caller _ _ x Word b obj _ Bad; discriminate|].
-        split; [intros caller _ _ x X b obj _ Bad; discriminate|].
-        intros caller _ _ u _ _. constructor; intros; try discriminate; destruct H0 as (? & Bad & _); discriminate.
+        split; [intros caller _ _ x X; split; [apply Clear|intros b obj _ Bad; discriminate]|].
+        intros caller _ _ u _ _. apply EmptyHeap.
   - intros K v t [Bad _]. discriminate.
   - intros K v t [Bad _]. discriminate.
   - intros K v t [Bad _]. discriminate.
@@ -251,7 +258,7 @@ Proof.
     rewrite (audit_decode_sound _ _ l (Jump (Some CondE) ".Lpass.entry..j.poll") _ eq_refl) end.
   cbn [audit_step]. assert (Miss : condition_holds CondE (flags u16) = false) by (vm_compute; reflexivity).
   rewrite Miss. advance. load_symbol Poll. apply at_poll; [exact H|exact Outside|].
-  unfold handshake. do 8 (split; [vm_compute; reflexivity|]).
+  unfold handshake. do 9 (split; [vm_compute; reflexivity|]).
   intros k o info [E|[E|[E|[]]]] i; injection E as A B C; subst.
   all: split; [intros Count; change (0 <= i < 1) in Count; lia|intros (_ & _ & Range); change (1 <= i < 1) in Range; lia].
 Qed.
@@ -289,7 +296,7 @@ Proof.
     split; [exists None; now left|]. split; [change (131400+8 <= 131456); lia|].
     split; [apply sample_frame; [reflexivity|lia]|].
     split; [reflexivity|]. split; [reflexivity|]. split; [reflexivity|]. split; [change (0+0 <= 1); lia|reflexivity].
-  - split; [intros b obj Bad; contradiction|].
+  - split; [split; [intros k i Bad; contradiction|split; intros; contradiction]|].
     split.
     { intros p o Link. destruct (Only _ _ Link) as [-> ->]. split; [intros; change (1 < 2^32-1); lia|].
       intros i (_ & _ & Range). change (1 <= i < 1) in Range. lia. }
@@ -329,8 +336,11 @@ Proof.
         -- split; [intros o info (key & [E|[E|[E|[]]]]); injection E as A B C; subst; vm_compute; easy|].
            intros x Meta. split; [reflexivity|]. pose proof (away _ Meta).
            change (~ (131072-stack_slack <= x < 131400+8 \/ 128 <= x < 128+24 \/ 256 <= x < 768)). unfold stack_slack. lia.
-      * split; [split; [intros lw b flag|intros lw n]; intros (d & r & a & Bad & _); contradiction|].
-        split; [intros x Meta b obj Bad; contradiction|]. split; [intros x P b obj Bad; contradiction|].
+      * split.
+        { split; [intros lw b flag (d & r & a & Bad & _); contradiction|].
+          split; [intros lw n (d & r & a & Bad & _); contradiction|].
+          split; [intros k i Bad|intros x (k & i & Bad & _)]; contradiction. }
+        split; [intros x Meta b obj Bad; contradiction|]. split; [intros x P; split; [intros (k & i & Bad & _)|intros b obj Bad]; contradiction|].
         intros p cap [-> ->]. left. left. split; [constructor|now left].
 Qed.
 
@@ -346,7 +356,7 @@ Proof.
       (conj Meta (conj Out (conj _ (conj Space (conj Slots _)))))))))))).
     2: { intros p cap R. destruct (Number p cap R) as (Range & Access & Find).
          split; [exact Range|]. split; [exact Access|]. intro NZ. left. now apply Find. }
-    2: { split; [intros id Bad|split; intros b Bad]; contradiction. }
+    2: { split; [intros id Bad|split; [intros k id Bad|split; intros b Bad]]; contradiction. }
     unfold public_packet. cbn zeta. apply paired_one.
     split; [reflexivity|]. exists 0. split; [reflexivity|]. left. left. split; [constructor|now left].
   - split; reflexivity.
@@ -459,8 +469,14 @@ Qed.
 
 Example ordinary_helper : frame_runtime F model (runtime false) c.
 Proof.
-  intros name v t [-> _] _ Call. change (Some v = Some t) in Call. injection Call as <-.
-  split; [intros x _; split; reflexivity|]. intros K m ro arrays [-> _] _ x P b obj _ Bad. discriminate.
+  intros name v t [-> (_ & _ & _ & _ & _ & _ & _ & _ & Null & _)] _ Call.
+  change (Some v = Some t) in Call. injection Call as <-.
+  split; [intros x _; split; reflexivity|]. intros K m ro arrays [-> _] Heap x P. split; [|intros b obj _ Bad; discriminate].
+  intros (k & i & Held & Range). change (131472 <= x <= 131480) in P.
+  destruct (special_headers _ _ _ _ _ Heap k i Held) as [(_ & _ & Bound & _) [Align _]].
+  pose proof (Z.div_mod (Values.addr i) 16 ltac:(lia)) as Div. rewrite Align in Div.
+  assert (Base : Values.addr i = 131488) by lia. rewrite Base in Bound.
+  change (word_at v 131472 = 131488) in Bound. congruence.
 Qed.
 
 Example registered_poll : honest model (runtime false) /\ SelectRuntime.ready model program c.
@@ -475,7 +491,7 @@ Proof.
       (fun _ => false) (write_at S64 (write_at S64 (write_at S64 (bytes s) 144 131344) 131344 131456) 131384 128)
       (fun _ => true)).
     assert (Hand : handshake v).
-    { do 8 (split; [vm_compute; reflexivity|]).
+    { do 9 (split; [vm_compute; reflexivity|]).
       intros k o info [E|[E|[E|[]]]] i; injection E as A B C; subst.
       all: split; [intros Count; change (0 <= i < 1) in Count; lia|intros (_ & _ & Range); change (1 <= i < 1) in Range; lia]. }
     pose proof (proj1 (registered_ok _ _ H c poll_helper v (spill true v) (conj eq_refl Hand)
@@ -507,8 +523,8 @@ Proof.
   split.
   - intros x X. change (131352 <= x < 131360) in X. split; [|intros; discriminate].
     change (~ (131072-stack_slack <= x < 131336+8+8*0 \/ 128 <= x < 128+24 \/ 256 <= x < 768)). lia.
-  - split; [intros p cap Bad; contradiction|]. split; [intros x X b obj Bad; contradiction|].
-    split; [intros p cap Bad|split; [intros i Bad|split; intros d Bad]]; contradiction.
+  - split; [intros p cap Bad; contradiction|]. split; [intros x X; split; [intros (k & i & Bad & _)|intros b obj Bad]; contradiction|].
+    split; [intros p cap Bad|split; [intros i Bad|split; [intros k i Bad|split; intros d Bad]]]; contradiction.
 Qed.
 
 Lemma must_change t : word_at t (top v + 8) = reg64_at v RSI -> ~ frame_unchanged saved v t.

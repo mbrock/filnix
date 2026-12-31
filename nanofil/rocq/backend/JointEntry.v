@@ -61,11 +61,16 @@ Proof.
     + constructor; [vm_compute; easy|reflexivity|vm_compute; easy|vm_compute; easy|left; vm_compute; easy|intros r Bad; contradiction].
     + split; [|split; [vm_compute; easy|split; [vm_compute; easy|split; [left; vm_compute; easy|intros x Range; change (98304 <= x < 131408 \/ 128 <= x < 152) in Range; change ((x <? 2^47-16) = true); apply Z.ltb_lt; lia]]]].
       exists (plain (fun _ => False)). split; [intros t Map Change; constructor; intros; contradiction|].
-      split; [intros x Range b r Bad; contradiction|]. split; [apply no_frames; [reflexivity|intros b r Bad; contradiction]|].
+      split; [intros x Range b r Bad; contradiction|]. split.
+      { apply no_frames; [reflexivity|]. split; [intros k i Bad; contradiction|].
+        split; [intros k i Bad|intros b r Bad]; contradiction. }
       split; [intros n; exact I|]. split.
       * intros n g flag E. change (PublishedData.table n = Some (g,flag)) in E. unfold PublishedData.table in E.
         destruct (name_eqb n key); [|discriminate]. injection E as <- <-. split; [reflexivity|split; [reflexivity|intros Bad; exfalso; apply Bad; reflexivity]].
-      * split; [exact origins|]. split; [split; [intros lw b flag (i & r & a & Bad & _)|intros lw n (i & r & a & Bad & _)]; contradiction|].
+      * split; [exact origins|]. split.
+        { split; [intros lw b flag (i & r & a & Bad & _); contradiction|].
+          split; [intros lw n (i & r & a & Bad & _); contradiction|].
+          split; [intros k i Bad|intros x (k & i & Bad & _)]; contradiction. }
         split; [intros x W b r Bad; contradiction|apply empty_registration].
   - exact JointSpace.initial.
   - intros n b x H X. pose proof (bounds _ _ _ H X).
@@ -110,7 +115,7 @@ Proof.
         -- split; [|now split]. unfold store_bytes. cbn [m_bytes]. destruct (_ && _)%bool; [|exact R]. apply Z.mod_pos_bound. lia.
     + change (LockHeap.generation (bytes t) 128 = LockHeap.generation (bytes v) 128). unfold LockHeap.generation,ViewCold.lock.
       rewrite Write. unfold write_at. rewrite write_bytes_outside by lia. reflexivity.
-  - intros v t m K ro arr b r a p lw H Heap Kept At _ _ NZ. exfalso. apply NZ.
+  - intros v t m K ro arr b r a p lw H Heap Auth Kept At _ _ NZ. exfalso. apply NZ.
     exact (proj1 (retained _ _ _ _ _ _ _ H Heap Kept At)).
   - apply flat_locals; [reflexivity|]. intros g [E|[E|[]]]; [injection E as <-; reflexivity|discriminate].
   - split; [vm_compute; easy|]. intros x X. change (256 <= x < 768) in X. split.

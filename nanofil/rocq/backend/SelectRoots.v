@@ -168,10 +168,12 @@ Theorem traced_demands w md K m ro v fr bp skip origin :
   demands w md K m ro v fr bp skip ->
   (forall n d, In (n,P) (function_temps f) -> needed f (lf_at fr) n -> ~ In n skip ->
     pm_lower pm n = HSlot d -> traced_slot w v origin (word_at v (bp-d))) ->
-  demands w md (plain (fun b => K b /\ traced w K v origin m b)) m ro v fr bp skip.
+  demands w md (scanned w K v origin m) m ro v fr bp skip.
 Proof.
   intros f pm Old Seen n p Class Need Free Read d At.
-  destruct (Old _ _ Class Need Free Read d At) as [Data|Function]; [left|now right].
+  destruct (Old _ _ Class Need Free Read d At) as [Data|[Function|(k & i & Eq & Addr & Held)]]; [left|right; now left|].
+  2: { right. right. exists k,i. split; [exact Eq|]. split; [exact Addr|]. split; [exact Held|].
+       left. rewrite <- Addr. exact (Seen _ _ Class Need Free At). }
   destruct Data as [[Root [Null|Keep]]|Redirect]; [left; auto| |now right].
   destruct Keep as (i & Eq & Ki). left. split; [exact Root|]. right. exists i. split; [exact Eq|]. split; [exact Ki|]. apply direct.
   assert (Addr : addr i = word_at v (bp-d)).

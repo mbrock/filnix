@@ -38,7 +38,7 @@ Lemma deliver b xs m k u F thread D : let c := invoke b xs m u k in let s := cal
 Proof.
   intros c s Ret Base Cont Hi' (Links & _ & _ & ((ls & End) & Frames) & Words & _)
     (Pc & Low & Align & Back & _ & Limit & TLS & Hi & Heap & Released & _)
-    ((Bound & Number & _ & Roots & _ & Hide & _) & _ & _ & _ & Pins).
+    ((Bound & Number & _ & Roots & _ & Hide & _) & _ & _ & _ & Pins & HandlePins).
   change (limit s - stack_slack + 8 <= stack s) in Low.
   change (stack s mod 16 = 8) in Align.
   change (limit s = limit (outer F)) in Limit. change (tls s = tls (outer F)) in TLS.
@@ -82,6 +82,7 @@ Proof.
   split.
   { unfold words_on,FileCall.returned_words. cbn [c invoke call_function]. rewrite Ret. repeat split. }
   destruct Heap as [Hist Locks Caches Storage Published Apart Shadows Metadata].
+  destruct Shadows as (_ & _ & NoneIssued & _).
   change (history s m) in Hist. destruct Hist as [Region Keep].
   assert (Lock : lock_state shared (bytes t) (tls (outer F)) = released) by reflexivity.
   split.
@@ -92,13 +93,18 @@ Proof.
     - intros v Map Change. constructor; try solve [intros b0 r K A; rewrite Region in A; discriminate].
       + intros b0 r d e K J A. rewrite Region in A. discriminate.
       + intros b0 a0 q K (obj & A & _). rewrite Region in A. discriminate.
+      + intros kind id Held. contradiction (NoneIssued kind id Held).
+      + intros kind id kind' id' Held. contradiction (NoneIssued kind id Held).
+      + intros x (kind & id & Held & _). contradiction (NoneIssued kind id Held).
     - intros; discriminate.
     - intros x X b0 r K A. rewrite Region in A. discriminate.
-    - split; [intros lw b0 flag (i & r & a0 & _ & A & _)|intros lw n (i & r & a0 & _ & A & _)]; rewrite Region in A; discriminate.
+    - split; [intros lw b0 flag|split; [intros lw n|]].
+      1,2: intros (i & r & a0 & _ & A & _); rewrite Region in A; discriminate.
+      split; [exact NoneIssued|]. intros x (kind & id & Held & _). contradiction (NoneIssued kind id Held).
     - intros x X. split; [rewrite (proj1 (Meta x X)); exact (proj1 (Metadata x X))|exact (proj2 (Metadata x X))]. }
   split; [exact Lock|]. split; [exact Back|]. split; [rewrite T0,L0; exact (eq_trans T Limit)|].
   split.
-  { split; [|intros id Word j obj Eq Live At; split; [exact Live|now exists obj]].
+  { split; [|split; [intros id Word j obj Eq Live At; split; [exact Live|now exists obj]|intros kind i _ Held; exact Held]].
     change (all_slots shared (kept F) m t (tls (outer F)) (stack t) (top_link (outer F) t)
       (word_at t (top_link (outer F) t+8))). rewrite Head,SP.
     split; [split; [now exists ls|]|].
@@ -112,14 +118,15 @@ Proof.
       destruct (Frames p o Path) as (_ & _ & _ & _ & _ & _ & List & _).
       destruct (counts_kept _ _ _ _ Meta List) as (Eq & _ & Cnt).
       unfold ordinary in I. rewrite Eq,(proj1 (Cnt 16 ltac:(auto))),(proj1 (Cnt 36 ltac:(auto))),(proj1 (Cnt 40 ltac:(auto))) in I.
-      rewrite High by lia. eapply classified_more; [exact Meta| |exact (Words _ _ Path i I)].
+      rewrite High by lia. eapply classified_more; [exact Meta| |intros k0 i0 h0; exact h0|exact (Words _ _ Path i I)].
       intros id obj Kept At. split; [exact Kept|now exists obj]. }
   constructor.
   - intros x X. split; [apply Bytes; right; exact (proj1 (proj1 (Bound x X)))|reflexivity].
   - intros p cap Root. rewrite High by (apply (proj1 (proj1 (Bound p (proj1 (Number p cap Root) p ltac:(lia)))))).
     exact (home_change shared _ _ _ _ _ _ s t _ _ (Roots p cap Root) eq_refl
-      (fun _ Y => conj Y eq_refl) (fun _ _ _ _ => eq_refl) Meta).
-  - intros x X b0 r K A. rewrite Region in A. discriminate.
+      (fun _ Y => conj Y eq_refl) (fun _ _ Held => Held) (fun _ _ _ _ => eq_refl) Meta).
+  - intros x X. split; [intros (kind & id & Held & _); contradiction (NoneIssued kind id Held)|].
+    intros b0 r K A. rewrite Region in A. discriminate.
   - change (surviving s t). intros p o Path. unfold linked_frame,saved_origin in Path. rewrite H in Path.
     assert (NZ : h <> 0) by (induction Path; assumption).
     rewrite (proj2 (Z.eqb_neq _ _) NZ) in Path. pose proof (Floor _ _ Path) as P.
@@ -127,6 +134,7 @@ Proof.
     apply High. exact (storage_floor s (stack s+8) p o q (stack s+8) (Z.le_refl _) ltac:(lia) X).
   - intros id Pin. exact (proj2 (proj1 (Pins id) Pin)).
   - exact Hide.
+  - intros kind id Pin. exact (proj2 (proj1 (HandlePins kind id) Pin)).
 Qed.
 End Return.
 Theorem returning caller i origin how : DirectGrants.frame first (call_machine origin) ->

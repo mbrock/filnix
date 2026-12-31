@@ -8,14 +8,15 @@ From Backend Require BufferedOrigin SelectRetained.
 From Backend Require Import MainFiles MainReplay MainCells MainRoots MainSpace MainTables.
 Local Open Scope Z_scope.
 
-Lemma low K m ro v lw c : history v m -> home_lower W0 K m ro v lw c ->
+Lemma low K m ro v lw c : history v m -> authorized W0 K -> home_lower W0 K m ro v lw c ->
   lw mod 2 = 0 /\ 0 <= lw < 98304.
 Proof.
-  intros Hist [[[Root _]|(i & r & At & Dead & _)]|(n & _ & Row & _)].
+  intros Hist Auth [[[Root _]|(i & r & At & Dead & _)]|[(n & _ & Row & _)|(k & i & _ & _ & Held)]].
   - destruct Root as [|i r At]; [vm_compute;easy|].
     destruct (only _ _ _ (region_list _ _ Hist) At) as [-> _]. vm_compute. easy.
   - destruct (only _ _ _ (region_list _ _ Hist) At) as [_ ->]. discriminate.
   - destruct (pin _ _ Row) as [->|[->| ->]]; vm_compute; easy.
+  - contradiction (Auth k i Held).
 Qed.
 Lemma stable v t m : history v m -> private_change initial v t -> history t m.
 Proof.
@@ -52,9 +53,9 @@ Proof.
     + intros x X. rewrite Map,Write. unfold write_at. rewrite write_bytes_outside by (unfold fixed in X;lia). now apply Fix.
     + intros x X. rewrite (read_at_agree S64 (bytes t) (bytes v) x); [now apply Tags|].
       intros j J. change (0 <= j < 8) in J. rewrite Write. unfold write_at. apply write_bytes_outside. lia.
-  - intros v t m K ro arr i r a p lw Hist Heap Ki At _ P _ _ _ Home _ Map Write. split; [|reflexivity].
+  - intros v t m K ro arr i r a p lw Hist Heap Auth Ki At _ P _ _ _ Home _ Map Write. split; [|reflexivity].
     destruct (retained _ _ _ _ _ _ _ Hist Heap Ki At) as (-> & -> & Arr).
-    pose proof (positions _ P) as A. destruct (low _ _ _ _ _ _ Hist Home) as [Even Bounds].
+    pose proof (positions _ P) as A. destruct (low _ _ _ _ _ _ Hist Auth Home) as [Even Bounds].
     rewrite Arr in Write. change (addr argv) with 12288 in Write. destruct Hist as [Fix Regions Tags].
     constructor; [|exact Regions|].
     + intros x X. rewrite Map,Write. unfold write_at. rewrite !write_bytes_outside by (change (Z.of_nat (size_bytes S64)) with 8; unfold fixed in X;lia). now apply Fix.

@@ -51,7 +51,7 @@ Definition locate pub ptr x := match line_at (addr (pair pub ptr ViewFiles.src))
 Definition reloc pub ptr i := symbol_address (rt (pair pub ptr i)).
 Definition model b := let w := arena_world in @constant 2 (World (valid_call w) (borrows w)
   (represents_memory w) (lock_state w) (getter_pair w) (data_cache w) (origin_table w) (singleton w)
-  (fun n => if name_eqb n key then Some b else None) (fast_object w) (name_eqb key) [] empty_frame (0,0)).
+  (fun n => if name_eqb n key then Some b else None) (issued w) (fast_object w) (name_eqb key) [] empty_frame (0,0)).
 Definition test pub ptr b := DirectProvider.check (pair pub ptr) (locate pub ptr) (reloc pub ptr) (model b) ViewFiles.src key.
 Definition base := object server.
 Definition supply := DirectGetter.provided (pair true base) (locate true base) (reloc true base) (model base) ViewFiles.src.

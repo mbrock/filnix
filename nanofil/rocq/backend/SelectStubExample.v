@@ -10,6 +10,7 @@ From Backend Require Import Asm Plan Abi Layout Regs Amd64Flow Amd64Step Amd64Pr
   Amd64AuditTransfer Amd64AuditRegisters Amd64Checks Amd64Poll Amd64Published
   Gimso SelectRuntime Amd64NativeHeap Amd64Machine Amd64Word Amd64Memory
   Amd64Procedure SelectRep SelectFootprint SelectTerms.
+From Backend Require PlainHandles.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope Z_scope.
@@ -48,6 +49,7 @@ Definition history v m := m_regions m = [] /\ forall x, fixed x -> bytes v x = i
 Definition model := SelectRuntime.World (fun _ _ => False) (fun _ _ _ => True)
   history (fun _ _ => released) (fun _ => (0,0)) (fun _ => None) (sample_origins "outer" 112) 2064
   (fun n => if name_eqb n inner then Some 4096 else None)
+  (fun _ _ => False)
   (fun n => if name_eqb n inner then Some (135,8193) else None) (fun n => name_eqb n inner) [] empty_frame (0,0).
 Definition impl := impl_symbol 135 "inner".
 Definition runtime (fallback : string -> machine -> option machine) := mkLinkage (fun name => match label_pc code name with
@@ -152,9 +154,9 @@ Proof.
     + split; [|split; [vm_compute; easy|split; [vm_compute; easy|split; [left; vm_compute; easy|reflexivity]]]].
       exists (SelectFootprint.plain (fun _ => False)). split; [intros t _ _; constructor; intros; contradiction|].
       split; [intros; contradiction|]. split.
-      { apply no_frames; [reflexivity|intros b obj Bad; contradiction]. }
+      { apply PlainHandles.empty_callers; reflexivity. }
       split; [unfold public_packet; cbn zeta; apply paired_one; destruct invoke; reflexivity|].
-      split; [intros n g flag; discriminate|]. split; [|split; [split; [intros lw b flag|intros lw n]; intros (d & r & a & Bad & _); contradiction|split; [intros x Meta b obj Bad; contradiction|apply empty_registration]]].
+      split; [intros n g flag; discriminate|]. split; [|split; [apply PlainHandles.empty_shadows|split; [intros x Meta b obj Bad; contradiction|apply empty_registration]]].
       split.
       { intros f [E|[]] which Kind. injection E as Eq. subst f.
         destruct Kind as [<-|[<-|[]]]; eexists; eexists; split;
@@ -187,7 +189,7 @@ Proof.
     + change (~ (98304 <= x < 131400 \/ 128+16 <= x < 128+24 \/ 256 <= x < 768)). unfold fixed in Fix. lia.
     + rewrite B,M. exact (Keep x Fix).
   - intros v t m K ro arr b obj a z value [Region _] _ _ Found. rewrite Region in Found. discriminate.
-  - intros v t m K ro arr b obj a p lw [Region _] _ _ Found. rewrite Region in Found. discriminate.
+  - intros v t m K ro arr b obj a p lw [Region _] _ _ _ Found. rewrite Region in Found. discriminate.
   - apply flat_locals; [reflexivity|]. intros g [E|[]]. injection E as <-. reflexivity.
   - apply sample_inline; reflexivity.
   - apply empty_confined.

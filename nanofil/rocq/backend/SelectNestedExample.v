@@ -9,6 +9,7 @@ From Backend Require Import Asm Abi Layout Regs Amd64Word Amd64Memory Amd64Machi
   Amd64Flow Amd64Procedure Amd64ProcedureLoop Amd64AuditDecode Amd64AuditDecodeProof
   Amd64AuditTable Amd64File Amd64Poll Amd64Compiled Amd64AuditCompiler Amd64AuditInterface
   Amd64AuditWorld SelectTerms SelectRep Gimso SelectRuntime SelectLocalSpace.
+From Backend Require PlainHandles.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope Z_scope.
@@ -22,7 +23,7 @@ Import Spin.
 Definition program := [IFunc spin].
 Definition w := SelectRuntime.World (fun _ _ => False) (fun _ _ _ => False)
   (fun _ _ => True) (fun _ _ => released) (fun _ => (0,0)) (fun _ => None) arena_origins 2064
-  (fun _ => None) (fun _ => None) (fun _ => false) [] empty_frame (2^47,2^47+65536).
+  (fun _ => None) (fun _ _ => False) (fun _ => None) (fun _ => false) [] empty_frame (2^47,2^47+65536).
 Definition spec : interface.
 Proof.
   let value := eval vm_compute in (function_interface (module_symbols program) spin) in
@@ -50,9 +51,9 @@ Proof.
       * intros r Bad. contradiction.
     + split; [|split; [vm_compute; easy|split; [vm_compute; easy|split; [left; vm_compute; easy|reflexivity]]]].
       exists (SelectFootprint.plain (fun _ => False)). split; [intros t _ _; constructor; intros; contradiction|].
-      split; [intros; contradiction|]. split; [apply no_frames; [reflexivity|intros b r Bad; contradiction]|].
+      split; [intros; contradiction|]. split; [apply PlainHandles.empty_callers; reflexivity|].
       split; [intros n; exact I|].
-      split; [intros n g flag; discriminate|]. split; [|split; [split; [intros lw b flag|intros lw n]; intros (d & r & a & Bad & _); contradiction|split; [intros x Meta b obj Bad; contradiction|apply empty_registration]]].
+      split; [intros n g flag; discriminate|]. split; [|split; [apply PlainHandles.empty_shadows|split; [intros x Meta b obj Bad; contradiction|apply empty_registration]]].
       split.
       * intros fn [E|[]] which Kind. injection E as Eq. subst fn.
         destruct Kind as [<-|[<-|[]]]; eexists; eexists; split;

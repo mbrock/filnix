@@ -125,13 +125,13 @@ Proof.
   destruct (borrowed_ok _ _ H _ begin_name _ _ Valid Loan Call) as (_ & _ & Locks & _ & Saved & _ & _ & Caches).
   pose proof (retained_heap _ _ _ _ _ _ _ _ State) as Heap.
   destruct State as [Hist Lock Apart Private Data Meta Shadows Initial Held Hidden].
-  destruct (Survive K _ _ _ Hist Roots Heap) as (Next & _ & Rules & Protect & Space & Stable).
+  destruct (Survive K _ _ _ Hist Roots Heap) as (Next & _ & _ & _ & Rules & Protect & Space & Stable).
   destruct (Locks Lock Apart) as [Lock' Apart'].
   split; [exact Conv|]. split; [exact (Origin Frame)|].
   constructor; try assumption; [now apply (Stable c Loan)|exact (cache_unchanged _ _ _ _ _ _ Data Caches)|
     exact (Protect c Loan Meta)|exact (Rules c Loan Shadows)|eapply keep_metadata; eassumption|].
   eapply held_helper with (name:=begin_name); [exact Ready|exact H|exact Valid|exact Loan|exact Call|exact Prefix|eassumption|exact Held|apply (Space c Loan)|auto|].
-  intros lw cap Same Lower. eapply home_change; [exact Lower|reflexivity|auto|auto|exact Same].
+  intros lw cap Same Lower. eapply home_change; [exact Lower|reflexivity|auto|auto|auto|exact Same].
 Qed.
 
 (** A batch may invoke other getters. They leave the same initializer
@@ -151,7 +151,7 @@ Proof.
   destruct (relocations_ok _ _ H v t Valid Call) as (Conv & Origin & Survive & _ & _ & _ & Active & _).
   split; [exact Conv|]. split; [exact Origin|]. split; [exact Active|].
   destruct (Survive K _ _ _ (history_at _ _ _ _ _ _ _ _ State) Roots (retained_heap _ _ _ _ _ _ _ _ State))
-    as (Hist & _ & _ & _ & _ & Stable).
+    as (Hist & _ & _ & _ & _ & _ & _ & Stable).
   eapply publication with (name:=relocator); [exact Ready|exact H|exact Valid|exact Loan|exact Call|exact Prefix|exact State|reflexivity|exact Hist|].
   exact (Stable c Loan (objects_at _ _ _ _ _ _ _ _ State)).
 Qed.
@@ -176,8 +176,8 @@ Proof.
   destruct (end_branch _ _ _ _ g [] H Valid Call Active) as (Free & Hit & _).
   split; [exact Conv|]. split; [exact (proj1 (stack_kept _ _ _ _ (proj1 Conv) _ Word))|].
   split; [exact Free|]. split; [exact Hit|].
-  destruct (Same K _ _ _ (history_at _ _ _ _ _ _ _ _ State) (retained_heap _ _ _ _ _ _ _ _ State))
-    as (Hist & _ & _ & _ & _ & Stable).
+  destruct (Same K _ _ _ (history_at _ _ _ _ _ _ _ _ State) (proj1 (proj2 (proj2 (shadows_at _ _ _ _ _ _ _ _ State)))) (retained_heap _ _ _ _ _ _ _ _ State))
+    as (Hist & _ & _ & _ & _ & _ & _ & Stable).
   destruct (publication _ _ _ _ _ _ _ _ _ end_name _ Ready H Valid Loan Call Prefix State
     eq_refl Hist (Stable c Loan (objects_at _ _ _ _ _ _ _ _ State))) as (K' & ro' & arr & More & Next).
   exists K',ro',arr. split; [exact More|]. split; [exact Next|].

@@ -183,7 +183,7 @@ Proof.
     + apply SelectFileExit.single. split; [exact I|split; [apply wrap_range|exact I]].
     + intros v Change Clear D C0.
       pose proof (ColdOrigin.source_preservation w md c (proj2 (ColdOrigin.source_entry _ _ _) (or_intror Ready))) as Preserve.
-      pose proof (home_change w K K m m ro ro u v _ _ Pin eq_refl (fun _ H => conj H eq_refl) (fun _ _ _ _ => eq_refl)
+      pose proof (home_change w K K m m ro ro u v _ _ Pin eq_refl (fun _ H => conj H eq_refl) (fun _ _ H => H) (fun _ _ _ _ => eq_refl)
         (private_metadata_by _ _ _ _ _ Preserve Change)) as Valid.
       rewrite get_set_reg_other in D by discriminate. rewrite get_set_reg_same in D,C0 by easy. rewrite Wide in C0. rewrite wrap_wrap in D.
       split; [split; [exact Clear|split; [exact D|rewrite C0;exact (proj1 (home_evidence _ _ _ _ _ _ _ Valid))]]|].

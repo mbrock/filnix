@@ -10,6 +10,7 @@ From Nanofil Require Import Term Syntax Values Memory Semantics.
 From Nanofil Require IRNotation.
 From Backend Require Import Gimso SelectDriver SelectFamilies SelectPair SelectRuntime
   Amd64NativeHeap Amd64Checks Amd64Machine Amd64Word Amd64Memory Amd64Procedure SelectRep SelectFootprint.
+From Backend Require PlainHandles.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope Z_scope.
@@ -51,7 +52,7 @@ Proof.
   split.
   - exists (plain (fun _ => False)),(fun _ => false),(fun _ => 0). split.
     + constructor; intros; contradiction.
-    + split; [reflexivity|]. split; [reflexivity|]. right. exists g. split; [reflexivity|].
+    + split; [reflexivity|]. split; [reflexivity|]. right. left. exists g. split; [reflexivity|].
       vm_compute; repeat split; easy.
   - split; [reflexivity|]. split; [reflexivity|]. split; [reflexivity|].
     split; [intros r _; destruct r; reflexivity|]. split; reflexivity.
@@ -97,6 +98,7 @@ Definition barrier := "filc_store_barrier_for_lower_slow".
 Definition model_for := SelectRuntime.World (fun n _ => n = poll_helper \/ n = barrier) (fun _ _ _ => True)
   history_for (fun _ _ => released) (fun _ => (0,0)) (fun _ => None)
   [(Some ("is_null","c"),896,1024);(Some ("is_null","n"),960,1280)] 2064 table
+  (fun _ _ => False)
   (fun n => if (enabled && name_eqb n target)%bool then Some (9,8192) else None) (fun _ => false) [] empty_frame (0,0).
 End Image.
 Definition model := model_for false.
@@ -152,10 +154,10 @@ Proof.
     apply all_mapped_spec. intros i I. change (0 <= i < 4) in I. apply Keep. unfold fixed. lia.
   - intros K v t _ Call. injection Call as E. subst t. split.
     + split; [constructor; unfold kept_regs; auto|reflexivity].
-    + intros m ro arrays Hist _ Heap. split; [exact Hist|]. split; auto.
+    + intros m ro arrays Hist [Auth _] Heap. split; [exact Hist|]. unfold keeps_heap; auto 8.
   - intros v t _ Call. injection Call as E. subst t. split.
     + split; [constructor; unfold kept_regs; auto|reflexivity].
-    + intros K m ro arrays Hist _ Heap. split; [exact Hist|]. split; auto.
+    + intros K m ro arrays Hist [Auth _] Heap. split; [exact Hist|]. unfold keeps_heap; auto 8.
   - intros name Report v t [Eq|Eq]; subst name; repeat destruct Report as [Bad|Report]; try discriminate; contradiction.
   - intros name Partial v t [Eq|Eq]; subst name; repeat destruct Partial as [Bad|Partial]; try discriminate; contradiction.
   - intros caller name v t Input _ Call. apply checked_valid in Input as [Eq|Eq]; subst name; injection Call as E; subst t.
@@ -236,12 +238,12 @@ Proof.
     + split; [|split; [vm_compute; easy|split; [vm_compute; easy|split; [left; vm_compute; easy|reflexivity]]]].
       exists (plain (fun _ => False)). split; [intros t _ _; constructor; intros; contradiction|].
       split; [intros; contradiction|]. split.
-      { apply no_frames; [reflexivity|intros b r Bad; contradiction]. }
+      { apply PlainHandles.empty_callers; reflexivity. }
       split.
       { unfold public_packet. cbn zeta. apply paired_one. split; [reflexivity|].
-        exists 4096. split; [reflexivity|]. right. exists target. split; [reflexivity|]. split; [reflexivity|].
+        exists 4096. split; [reflexivity|]. right. left. exists target. split; [reflexivity|]. split; [reflexivity|].
         apply (image_header _ ArenaEntry.m). split; [intros b r Bad; discriminate|intros; now split]. }
-      split; [intros n g flag; discriminate|]. split; [|split; [split; [intros lw b flag|intros lw n]; intros (d & r & a & Bad & _); contradiction|split; [intros x Meta b r Bad; contradiction|apply empty_registration]]].
+      split; [intros n g flag; discriminate|]. split; [|split; [apply PlainHandles.empty_shadows|split; [intros x Meta b r Bad; contradiction|apply empty_registration]]].
       split.
       { intros x [E|[]] which Kind. injection E as Eq. subst x.
         destruct Kind as [<-|[<-|[]]]; eexists; eexists; split;
@@ -278,7 +280,7 @@ Proof.
     destruct (Region _ _ Found) as [-> ->]. change (64 <= a) in Lo. change (a + Z.of_nat (size_bytes z) <= 72) in Hi.
     split; [|reflexivity]. split; [exact Region|]. intros x Fix. rewrite Write,Map.
     unfold write_at. rewrite write_bytes_outside by (unfold fixed in Fix; lia). exact (Keep x Fix).
-  - intros v t m K ro arrays b r a p lw [Region Keep] Heap Kb Found _ [Lo [Hi _]] _ _ _ _ _ Map Write.
+  - intros v t m K ro arrays b r a p lw [Region Keep] Heap Auth Kb Found _ [Lo [Hi _]] _ _ _ _ _ Map Write.
     destruct (Region _ _ Found) as [-> ->]. change (64 <= a) in Lo. change (a+8 <= 72) in Hi.
     assert (Aux : arrays (Oid 64 O) = 96).
     { rewrite <- (proj2 (array_on _ _ _ _ _ Heap _ _ Kb Found)). unfold aux_address. cbv [Values.addr].

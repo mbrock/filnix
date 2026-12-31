@@ -106,7 +106,7 @@ Proof.
     pose proof (retained_change_by _ _ _ _ _ _ _ _ _ Ready H (eq_trans Mapping Map) Change) as Heap.
     assert (Meta : SelectRuntime.metadata_kept w v z).
     { exact (SelectRetained.private_metadata_by _ _ _ _ _ Ready Change). }
-    pose proof (home_change w K K _ _ ro ro _ _ _ _ Root eq_refl ltac:(auto) ltac:(auto) Meta) as Kept.
+    pose proof (home_change w K K _ _ ro ro _ _ _ _ Root eq_refl ltac:(auto) ltac:(auto) ltac:(auto) Meta) as Kept.
     exists last,(Semantics.Trap why). split; [exact Path|]. split; [exact Final|]. split; [exact I|].
     rewrite Mem. apply Failure. exists K,ro,arrays. split.
     + apply (objects_at _ _ _ _ _ _ _ _ Heap t M). intros y _. now rewrite Bytes,M.

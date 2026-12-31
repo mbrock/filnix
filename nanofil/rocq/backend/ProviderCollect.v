@@ -28,13 +28,20 @@ Proof.
   intros s Ready State Top TLS.
   destruct (PacketRoot.Generic.initial_call _ _ _ Ready) as
     (_ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & args & pl & rc & B & flags &
-      _ & _ & _ & _ & _ & _ & _ & Roots & _ & _ & Origins & _ & _ & _ & Number & _ & _ & Pins & _).
-  destruct (outside_at _ _ _ _ _ _ _ _ State) as [Same _ _ Older Held].
+      _ & _ & _ & _ & _ & _ & _ & Roots & _ & _ & Origins & _ & _ & _ & Number & _ & _ & Pins & HPins & _).
+  destruct (outside_at _ _ _ _ _ _ _ _ State) as [Same _ _ Older Held _ Handles].
   pose proof (metadata_at _ _ _ _ _ _ _ _ State) as Meta.
   pose proof (lift s v Older Top TLS) as Lift.
   refine (narrow_retained w md c l v K ro arrays (saved_origin v) (visible w K v (lc_mem l) xs)
-    _ (fun _ t => or_introl t) State _ _).
-  - intros b obj a d target [Trace|Carry] Ki Found Pos Cap Target Life;
+    (SelectRuntime.promoted w K v (lc_mem l) xs) _ (fun _ t => or_introl t) (fun _ _ t => or_introl t) State _ _ _).
+  - split.
+    { intros b obj a k i Path Ki Found Pos Cap.
+      assert (Life : r_life obj = Memory.Live).
+      { destruct (r_life obj) eqn:Life; [reflexivity|].
+        pose proof (Amd64Checks.freed_end _ _ _ _ (headers_on _ _ _ _ _ (retained_heap _ _ _ _ _ _ _ _ State) _ _ Ki Found) Life).
+        unfold Amd64Published.pointer_position in Pos. lia. }
+      destruct Path; [left;right;right|right;right]; exists b,obj,a; auto 8. }
+    intros b obj a d target [Trace|Carry] Ki Found Pos Cap Target Life;
       [left; eapply through_shadow|right; eapply packet_edge]; eassumption.
   - intros p cap Root NZ. destruct (Number p cap Root) as (Span & Access & Find).
     assert (Word : word_at v p = word_at s p).
@@ -63,4 +70,8 @@ Proof.
   - intros i P. destruct (Held i P) as [Ki [obj F]].
     pose proof (Amd64Checks.lower_range _ _ _ _ (headers_on _ _ _ _ _ (retained_heap _ _ _ _ _ _ _ _ State) _ _ Ki F)).
     exact (proj1 (frozen_trace _ _ _ _ _ K (lc_mem l) _ _ i Roots Meta Older Same Lift (proj1 (Pins i P))) ltac:(lia)).
+  - intros k i P.
+    destruct (special_headers _ _ _ _ _ (retained_heap _ _ _ _ _ _ _ _ State) k i (Handles k i P)) as [[Range _] _].
+    destruct (proj1 (frozen_source _ _ _ _ _ (saved_origin v) _ i Roots Meta Older Same Lift (proj1 (HPins k i P))) ltac:(lia))
+      as [Slot|Array]; [now left|right; now left].
 Qed.

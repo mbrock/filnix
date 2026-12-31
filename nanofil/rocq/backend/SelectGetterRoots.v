@@ -99,7 +99,7 @@ Proof.
   rewrite <- Passed in Symbol.
   destruct (collect_frame w md rt c l s u ls (passed u) "c" pl rc K ro arrays st Valid Plain Reads Ready H Map Chain Parents
     ltac:(lia) TLS NZ Fn Plan Ctx Framed Body ltac:(right; now left) Symbol Heap Live (proj2 (proj2 Scanned)) All) as (Kept & Roots & Now & Older).
-  assert (Entry : entry_roots w c l (plain (fun x => K x /\ traced w K u (passed u) m x)) u).
+  assert (Entry : entry_roots w c l (scanned w K u (passed u) m) u).
   { split; [exact (eq_trans TLS Thread)|]. split; [exact Free|]. split; [exact Low|]. split.
     - unfold reg64_at. rewrite (proj1 Frame). split; [lia|].
       rewrite Z.sub_add. exact High.
@@ -138,7 +138,7 @@ Proof.
   enough (Continue : forall t x cap K' ro' arr, lookup n (ge_globals ge) = Some (mkPtr x cap) ->
     intact w c u t -> (word_at t (top u+8) = word_at u (top u+8) \/ word_at t (top u+8) = passed u) ->
     lock_state w (bytes t) (tls outer) = released -> reg64_at t RAX = x -> reg64_at t RDX = x ->
-    growth m (plain (fun i => K i /\ traced w K u (passed u) m i)) K' ro ro' -> retained_on w md c l t K' ro' arr ->
+    growth m (scanned w K u (passed u) m) K' ro ro' -> retained_on w md c l t K' ro' arr ->
     home_lower w K' m ro' t x cap -> run (cuts os md (S pc)) l (S pc) t).
   { assert (ProtectPair : forall t, kept_regs u t caller_saved -> mapped t = mapped u ->
       (forall x, ~ (limit outer - stack_slack <= x < stack u) -> bytes t x = bytes u x) -> intact w c u t).
@@ -184,10 +184,10 @@ Proof.
     ltac:(destruct Origin as [Same|Changed]; [now left|right; now rewrite Changed]) Meta Grow Now Older)
     as (Back & After & Suspended & Active & Slots).
   apply (Done t x cap K' ro' arr); try assumption.
-  - intros h obj NewRoot Found Kind. exact (proj1 (proj2 (proj2 Grow) h obj NewRoot Found Kind)).
+  - intros h obj NewRoot Found Kind. exact (proj1 (proj2 (proj2 (proj2 Grow)) h obj NewRoot Found Kind)).
   - intros Alive Local p r P C F y k d o e Y E T X i I.
     pose proof (proj2 (Trace ltac:(discriminate) Alive Local) p r P C F y k d o e Y E T X i I) as Old.
-    eapply home_change; [exact Old|reflexivity|exact (proj1 Grow)|exact (proj1 (proj2 Grow))|intros; now split].
+    eapply home_change; [exact Old|reflexivity|exact (proj1 Grow)|exact (proj1 (proj2 Grow))|exact (proj1 (proj2 (proj2 Grow)))|intros; now split].
   - intros d Good.
     pose proof (convention_after w c s u t Keep (eq_trans TLS Thread) (proj1 Frame) (proj1 Range) High ltac:(unfold outer; lia)) as Conv.
     refine (proj1 (stack_kept _ _ _ _ (proj1 Conv) (at_slot s d) _)).

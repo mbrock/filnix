@@ -54,7 +54,7 @@ Example Erow : build exact true = true. Proof. vm_compute; reflexivity. Qed.
 Example Crow : build collision true = true. Proof. vm_compute; reflexivity. Qed.
 Definition view t := @ImageViews.constant 1 (I.view_of t O
   (World (fun _ _ => False) (fun _ _ _ => True) (fun _ _ => True) (fun _ _ => released)
-  (fun _ => (0,0)) (fun _ => None) [] 16 (fun _ => None) (fun _ => None) (fun _ => false) [] empty_frame (0,0))).
+  (fun _ => (0,0)) (fun _ => None) [] 16 (fun _ => None) (fun _ _ => False) (fun _ => None) (fun _ => false) [] empty_frame (0,0))).
 Definition gate g f := match fn_blocks (caller g) with
   | [b] => match b_insts b with
     | [_;RawCall d _ args] => misses (at_file (view (table g f)) i) (table g f) d args

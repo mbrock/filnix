@@ -10,7 +10,7 @@ Local Open Scope Z_scope.
 Section Local.
 Context (m : mem) (base n : Z) (Free : object_region (new_id m base) (m_regions m) = None) (K : SelectFootprint.tracked).
 Let t := allocated m (local_req n) base.
-Let kept := plain (fun b => K b /\ b <> new_id m base).
+Let kept := Track (fun b => K b /\ b <> new_id m base) (handles K).
 
 Lemma old_region b obj : object_region b (m_regions m) = Some obj ->
   object_region b (m_regions t) = Some obj /\ b <> new_id m base.
@@ -59,7 +59,11 @@ Qed.
 
 Lemma old_heap ro arrays v : heap_on K m ro arrays v -> heap_on kept t ro arrays v.
 Proof.
-  intros [Header Separate Data Map Array Space Shadow Ends Boxes]. constructor.
+  intros [Header Separate Data Map Array Space Shadow Ends Boxes Heads UniqueHandles Away]. constructor.
+  10: exact Heads.
+  10: exact UniqueHandles.
+  10: { intros x Word b obj B At. destruct (Away x Word b obj (proj1 B) (known _ _ B At)) as (Out & ArrayAway & BoxAway).
+        split; [exact Out|]. split; [exact ArrayAway|]. intros a q Box. apply (BoxAway a q). now apply old_box. }
   2: { intros b obj d other B D At There. exact (Separate _ _ _ _ (proj1 B) (proj1 D)
          (known _ _ B At) (known _ _ D There)). }
   8: { intros b a q B Box. destruct (Boxes b a q (proj1 B) (old_box _ _ _ _ _ B Box)) as [Out Unique]. split.
@@ -112,13 +116,17 @@ Qed.
 
 Lemma old_shadows w s arrays v : shadow_rules w s K m arrays v -> shadow_rules w s kept t arrays v.
 Proof.
-  intros [Object Fn]. split; [|intros; apply Fn; now apply old_ref].
+  intros (Object & Fn & Auth & Away). split.
+  2: { split; [intros; apply Fn; now apply old_ref|]. split; [exact Auth|].
+       intros x Held Word. apply (Away x Held). destruct Word;
+         [constructor|apply protect_metadata|apply protect_frame|eapply protect_data|eapply protect_pending|contradiction]; eauto. }
   intros lw b flag Ref. destruct (Object lw b flag (old_ref _ _ _ _ Ref)) as [Singleton Same].
   split; [exact Singleton|]. intro Eq. destruct (Same Eq) as (Access & Apart & Others).
   split; [exact Access|]. split.
   - intros x Range Word. apply (Apart x Range). destruct Word;
       [constructor|apply protect_metadata|apply protect_frame|eapply protect_data|eapply protect_pending|contradiction]; eauto.
-  - destruct Others as (Sep & Unique & SameRef). split; [intros d cap Other; apply (Sep d cap); now apply old_ref|].
+  - destruct Others as (Handles & Sep & Unique & SameRef). split; [exact Handles|].
+    split; [intros d cap Other; apply (Sep d cap); now apply old_ref|].
     split.
     + intros d obj D R. exact (Unique d obj (proj1 D) (known _ _ D R)).
     + intros d f H. apply (SameRef d f). now apply old_ref.
@@ -135,7 +143,7 @@ Lemma retain_local w md c l next v K ro arrays base n :
   object_region (new_id (lc_mem l) base) (m_regions (lc_mem l)) = None ->
   fresh (lc_mem l) (local_req n) base -> Runtime.freed_empty (m_regions (lc_mem l)) ->
   retained_on w md c l v K ro arrays ->
-  retained_on w md c next v (plain (fun b => K b /\ b <> new_id (lc_mem l) base)) ro arrays.
+  retained_on w md c next v (Track (fun b => K b /\ b <> new_id (lc_mem l) base) (handles K)) ro arrays.
 Proof.
   intros Ready Locals Change Eq Free Fresh Empty [History Lock Cache Heap Data Apart Shadows Meta Outside Hidden].
   constructor; try assumption.
@@ -146,7 +154,8 @@ Proof.
   - rewrite Eq. now apply old_shadows.
   - destruct Outside as [Bytes Slots Sep Links Pins Rows]. rewrite Eq. constructor; try assumption.
     + intros p cap At. apply old_home; [exact Free|now apply Slots].
-    + intros x X b obj B Found. destruct (Sep x X b obj (proj1 B) (known _ _ n K b obj B Found)) as (Out & Array & Boxes).
+    + intros x X. split; [exact (proj1 (Sep x X))|]. intros b obj B Found.
+      destruct (proj2 (Sep x X) b obj (proj1 B) (known _ _ n K b obj B Found)) as (Out & Array & Boxes).
       split; [exact Out|]. split; [exact Array|]. intros a q Box. apply (Boxes a q). exact (old_box _ _ n K _ _ _ _ _ B Box).
     + intros i Pin. destruct (Pins _ Pin) as [I [obj At]]. split; [split; [exact I|congruence]|].
       exists obj. exact (lookup_old _ (local_req n) base _ _ At).
@@ -195,15 +204,18 @@ Proof.
     { intros lw cap (b & obj & x & B & Found & Pos & NZ & Read & Cap).
       exists b,obj,x. split; [exact B|]. split; [exact Found|]. split; [exact Pos|]. split; [exact NZ|]. split; [exact Read|].
       unfold aux_at. rewrite <- (proj1 (Unchanged _ _ _ B Found Pos)). exact Cap. }
-    destruct Shadows as [Object Fn]. split; [|intros; apply Fn; now apply Old].
+    destruct Shadows as (Object & Fn & Auth & ApartHandles). split.
+    2: { split; [intros; apply Fn; now apply Old|]. split; [exact Auth|].
+         intros x Held Word. apply (ApartHandles x Held). destruct Word;
+           [constructor|apply protect_metadata|apply protect_frame|eapply protect_data|eapply protect_pending|contradiction]; eauto. }
     intros lw b flag Ref. destruct (Object lw b flag (Old _ _ Ref)) as [Singleton Rules].
     split; [exact Singleton|]. intro E. destruct (Rules E) as (Access & Away & Others).
     split; [exact Access|]. split.
     + intros x Range Word. apply (Away x Range). destruct Word;
         [constructor|apply protect_metadata|apply protect_frame|eapply protect_data|eapply protect_pending|contradiction]; eauto.
-    + destruct Others as (Sep & Unique & SameRef). split; [intros d cap Other; apply (Sep d cap); now apply Old|].
+    + destruct Others as (Handles & Sep & Unique & SameRef). split; [exact Handles|]. split; [intros d cap Other; apply (Sep d cap); now apply Old|].
       split; [exact Unique|]. intros d f H. apply (SameRef d f). now apply Old.
   - destruct Outside as [Bytes Slots Sep Links Pins Rows]. constructor; try assumption.
-    intros p cap Root. eapply home_change; [exact (Slots _ _ Root)|reflexivity|auto|auto|intros; now split].
+    intros p cap Root. eapply home_change; [exact (Slots _ _ Root)|reflexivity|auto|auto|auto|intros; now split].
   - exact Hidden.
 Qed.

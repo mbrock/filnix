@@ -7,7 +7,7 @@ From Backend Require Import Asm Plan Abi Layout Regs Amd64Flow Amd64Step Amd64Pr
   Amd64Compiled Amd64AuditCompiler Amd64AuditInterface Amd64AuditWorld Amd64Checks Gimso Amd64NativeHeap
   Amd64Machine Amd64Word Amd64Memory Amd64Procedure SelectRep SelectFootprint SelectRuntime SelectTerms
   SelectContext SelectMap SelectFramedSafety SelectCrossMap SelectImport SelectCrossEdge FunctionImage.
-From Backend Require SelectFreeLink ImageViews.
+From Backend Require SelectFreeLink ImageViews PlainHandles.
 From Backend Require Import FastPair.
 Import ListNotations.
 Local Open Scope string_scope.
@@ -17,6 +17,7 @@ Definition origins := [(Some ("send","c"),16543,1024);(Some ("send","n"),16558,1
 Definition w := SelectRuntime.World (fun _ _ => False) (fun _ _ _ => True) (fun _ m => m_regions m = [])
   (fun _ _ => released) (fun _ => (0,0)) (fun _ => None) origins 2064
   (fun n => if name_eqb n (fn_name narrow) then Some 4096 else None)
+  (fun _ _ => False)
   (fun n => if name_eqb n (fn_name narrow) then Some (135,8197) else None)
   (fun n => name_eqb n (fn_name narrow)) [] empty_frame (0,0).
 Definition V := @ImageViews.constant 2 w.
@@ -49,15 +50,15 @@ Proof.
       intros r [<-|[]]. right. exists (fn_name narrow). now split.
     + split; [|split; [vm_compute; easy|split; [vm_compute; easy|split; [left; vm_compute; easy|reflexivity]]]].
       exists (plain (fun _ => False)). split; [intros t _ _; constructor; intros; contradiction|].
-      split; [intros; contradiction|]. split; [apply no_frames; [reflexivity|intros b obj Bad; contradiction]|].
+      split; [intros; contradiction|]. split; [apply PlainHandles.empty_callers; reflexivity|].
       split.
       { unfold public_packet. cbn zeta. intro n. unfold paired in *.
         change (args_of (call_function first)) with ([(TAtom "x",Integer L (LocReg "r8"));(TAtom "fn",Pointer (LocReg "d") (LocReg "c"))]).
         change (bindings (call_function first) (call_arguments first)) with ([(TAtom "x",WInt wide);(TAtom "fn",WPtr (mkPtr 4096 (Fn (fn_name narrow))))]).
         cbn [Term.lookup]. destruct (name_eqb n (TAtom "x")); [reflexivity|].
         destruct (name_eqb n (TAtom "fn")); [|exact I]. split; [reflexivity|].
-        exists 4096. split; [reflexivity|]. right. exists (fn_name narrow). vm_compute; repeat split; easy. }
-      split; [intros n g flag; discriminate|]. split; [|split; [split; [intros lw b flag|intros lw n]; intros (d & r & a & Bad & _); contradiction|split; [intros x Meta b obj Bad; contradiction|apply empty_registration]]].
+        exists 4096. split; [reflexivity|]. right. left. exists (fn_name narrow). vm_compute; repeat split; easy. }
+      split; [intros n g flag; discriminate|]. split; [|split; [apply PlainHandles.empty_shadows|split; [intros x Meta b obj Bad; contradiction|apply empty_registration]]].
       split.
       { intros f [E|[]] which Kind. injection E as Eq. subst f.
         destruct Kind as [<-|[<-|[]]]; eexists; eexists; split;
@@ -81,7 +82,7 @@ Proof.
   - intros n [H _]. contradiction (no_copy n).
   - intros. now split.
   - intros v t m K ro arr b obj a z value Region _ _ Found. rewrite Region in Found. discriminate.
-  - intros v t m K ro arr b obj a ptr lw Region _ _ Found. rewrite Region in Found. discriminate.
+  - intros v t m K ro arr b obj a ptr lw Region _ _ _ Found. rewrite Region in Found. discriminate.
   - apply flat_locals; [reflexivity|]. intros g [E|[]]. injection E as <-. reflexivity.
   - apply sample_inline; reflexivity.
   - apply empty_confined.

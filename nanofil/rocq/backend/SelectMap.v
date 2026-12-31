@@ -21,7 +21,8 @@ Definition outer_mapped s v := forall x, outer_direct s x -> mapped v x = mapped
 
 Definition classified w (K : SelectFootprint.tracked) m v b :=
   b = 0 \/ (exists i obj, addr i = b /\ K i /\ object_region i (m_regions m) = Some obj) \/
-  (exists n, function_lower w n = Some b) \/ (b = singleton w /\ singleton_at v b).
+  (exists n, function_lower w n = Some b) \/ (b = singleton w /\ singleton_at v b) \/
+  exists k i, SelectFootprint.handles K k i /\ addr i = b.
 
 Definition slot_words w K m v head origin := forall p o, frame_chain v head origin p o ->
   forall i, ordinary v (word_at v o) i -> classified w K m v (word_at v (p+16+8*i)).
@@ -115,11 +116,12 @@ Qed.
     free singleton, the original object need no longer be in the heap. *)
 Lemma classify_home w K m ro v b cap : home_lower w K m ro v b cap -> classified w K m v b.
 Proof.
-  intros [[[Root Keep]|(x & obj & _ & _ & _ & _ & _ & Pin & Header)]|(n & _ & Pin & _)].
+  intros [[[Root Keep]|(x & obj & _ & _ & _ & _ & _ & Pin & Header)]|[(n & _ & Pin & _)|(k & i & _ & -> & Held)]].
   - destruct Root as [|d r Found]; [now left|]. right. left. exists d,r. split; [reflexivity|]. split; [|exact Found].
     destruct Keep as [Bad|(i & Eq & Live)]; [destruct (ro d); discriminate|]. unfold object_cap in Eq. destruct (ro d), (ro i); congruence.
-  - right. right. right. now split.
+  - right. right. right. left. now split.
   - right. right. left. now exists n.
+  - right. right. right. right. now exists k,i.
 Qed.
 
 (** At a slow [[poll]], the collector starts with the [[origin]] in RSI.
@@ -163,12 +165,17 @@ Qed.
     smaller set even if no live temporary names it. *)
 Lemma scan_small w K m v thread floor origin :
   all_slots w K m v thread floor (top v) origin ->
-  all_slots w (plain (fun b => K b /\ traced w K v origin m b)) m v thread floor (top v) origin.
+  all_slots w (scanned w K v origin m) m v thread floor (top v) origin.
 Proof.
   intros [Shape Words]. split; [exact Shape|]. intros p o Link i I.
-  destruct (Words p o Link i I) as [Zero|[(id & obj & Eq & Keep & Obj)|Other]]; [now left| |right; now right].
   destruct (proj2 Shape p o Link) as (_ & _ & _ & _ & NZ & _ & List & _ & _ & _ & _ & Slots).
-  right. left. exists id,obj. split; [exact Eq|]. split; [split; [exact Keep|]|exact Obj]. apply SelectRuntime.direct. rewrite Eq.
-  exists p,o. split; [exact Link|]. split; [exact NZ|]. split; [exact List|].
-  exists i. split; [exact I|]. split; [exact (Slots i I)|reflexivity].
+  assert (Path : traced_slot w v origin (word_at v (p+16+8*i))).
+  { exists p,o. split; [exact Link|]. split; [exact NZ|]. split; [exact List|].
+    exists i. split; [exact I|]. split; [exact (Slots i I)|reflexivity]. }
+  destruct (Words p o Link i I) as [Zero|[(id & obj & Eq & Keep & Obj)|[Fn|[Free|(k & id & Held & Eq)]]]].
+  - now left.
+  - right. left. exists id,obj. split; [exact Eq|]. split; [split; [exact Keep|]|exact Obj]. apply SelectRuntime.direct. now rewrite Eq.
+  - right. right. now left.
+  - right. right. right. now left.
+  - right. right. right. right. exists k,id. split; [split; [exact Held|left; now rewrite Eq]|exact Eq].
 Qed.

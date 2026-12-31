@@ -11,6 +11,7 @@ From Backend Require Import Asm Layout EmitData Amd64Word Amd64Memory Amd64Machi
   Amd64Step Amd64Flow Amd64Procedure Amd64ProcedureLoop Amd64AuditDecode Amd64File Amd64GetterCold
   Amd64Compiled Amd64AuditCompiler Amd64AuditInterface Amd64AuditWorld Abi Regs Gimso
   SelectFootprint SelectRuntime SelectDriverExample SelectGetter.
+From Backend Require PlainHandles.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope Z_scope.
@@ -95,6 +96,7 @@ Definition model := {| valid_call := fun name v => name = begin_name \/ (name = 
   getter_pair := fun _ => (data_base,data_base);
   data_cache := fun n => if name_eqb n node then Some (pair,false) else None;
   origin_table := sample_origins "address" 154; singleton := 2064; function_lower := fun _ => None;
+  issued := fun _ _ => False;
   fast_object := fun _ => None; imported := fun _ => false; imported_data_names := [];
   registered_frame := empty_frame; local_space := (0,0) |}.
 Definition addr pc := match pc with
@@ -136,10 +138,10 @@ Proof.
       * split; [reflexivity|]. left. unfold published,cache_pair. auto.
     + split.
       * intros _. destruct (Z.eqb_spec (reg64_at v RSI) 0); intuition.
-      * intros K m ro arrays Hist _ Heap. split; [exact Hist|]. split; auto.
+      * intros K m ro arrays Hist [Auth _] Heap. split; [exact Hist|]. unfold keeps_heap; auto 8.
   - intros v t [Bad|[_ Count]] Call; [discriminate|]. injection Call as E. subst t.
     split; [split; [constructor; unfold Amd64AuditTransfer.kept_regs; auto|reflexivity]|]. split; [reflexivity|]. split.
-    + intros K m ro arrays Hist _ Heap. split; [exact Hist|]. split; auto.
+    + intros K m ro arrays Hist [Auth _] Heap. split; [exact Hist|]. unfold keeps_heap; auto 8.
     + split; [intros; lia|]. split; [apply Empty|]. split; [apply Empty|]. split; [reflexivity|apply incl_refl].
   - intros name Report v t [Eq|[Eq _]]; subst name; unfold reporter in Report; simpl in Report; intuition discriminate.
   - intros name Partial v t [Eq|[Eq _]]; subst name; unfold partial,partial_helpers in Partial; simpl in Partial; intuition discriminate.
@@ -149,7 +151,7 @@ Proof.
     split; [intros x Meta; auto|]. split; [unfold frame_storage; repeat split|]. split; [reflexivity|].
     apply checked_valid in Valid as [->|[-> _]].
     + intros. split; reflexivity.
-    + intros K m ro arrays _ _ Data Heap Meta Shadows. exists K,ro,arrays. auto 9.
+    + intros K m ro arrays _ _ Data Heap Meta Shadows. exists K,ro,arrays. auto 10.
   - intros u name v t _ _ _ _ x Bad. contradiction.
   - intros name v _ _ _. exists Exhausted. reflexivity.
   - intros name v why Valid _ Stop. injection Stop as E. subst why.
@@ -310,7 +312,7 @@ Proof.
   unfold arrays_of in Array. rewrite Array in Shadow. destruct Shadow as (_ & _ & _ & _ & _ & Lower).
   change (lower_on K initialized ro v (resolved v (word_at v 96)) (Obj (global_id data_base))) in Lower.
   rewrite Zero in Lower. change (lower_on K initialized ro v 0 (Obj (global_id data_base))) in Lower.
-  destruct Lower as [[[Root _]|(d & obj & There & Dead & _)]|(f & Bad & _)]; [inversion Root as [|key reg H]; destruct (node_only _ _ _ eq_refl H) as [E _]; subst; discriminate| |discriminate].
+  destruct Lower as [[[Root _]|(d & obj & There & Dead & _)]|[(f & Bad & _)|(k & i & Bad & _)]]; [inversion Root as [|key reg H]; destruct (node_only _ _ _ eq_refl H) as [E _]; subst; discriminate| |discriminate|discriminate].
   destruct (node_only _ _ _ eq_refl There) as [_ ->]. discriminate.
 Qed.
 
@@ -348,12 +350,12 @@ Proof.
       * intros r Bad. contradiction.
     + split; [|split; [vm_compute; easy|split; [vm_compute; easy|split; [left; vm_compute; easy|reflexivity]]]].
       exists (SelectFootprint.plain (fun _ => False)). split; [intros t _ _; constructor; intros; contradiction|].
-      split; [intros; contradiction|]. split; [apply no_frames; [reflexivity|intros b obj Bad; contradiction]|].
+      split; [intros; contradiction|]. split; [apply PlainHandles.empty_callers; reflexivity|].
       split; [intros n; exact I|].
       split.
       { intros n g flag Found. destruct (entry _ _ _ Found) as (-> & -> & ->).
         split; [reflexivity|]. split; [reflexivity|]. intro Bad. exfalso. apply Bad. reflexivity. }
-      split; [|split; [split; [intros lw b flag|intros lw n]; intros (d & r & a & Bad & _); contradiction|split; [intros x Meta b obj Bad; contradiction|apply empty_registration]]]. split.
+      split; [|split; [apply PlainHandles.empty_shadows|split; [intros x Meta b obj Bad; contradiction|apply empty_registration]]]. split.
       * intros fn [Bad|[E|[]]] which Kind; [discriminate|]. injection E as Eq. subst fn.
         destruct Kind as [<-|[<-|[]]]; eexists; eexists; split;
           [left; reflexivity| |right; left; reflexivity|];
@@ -413,7 +415,7 @@ Proof.
         { apply read_at_agree. intros i R. cbn in R. rewrite Write. apply write_bytes_outside. unfold data_base in Lo. lia. }
         rewrite Same. split; [exact Aux|]. intros x Range. rewrite Write, <- write_at_store_bytes. unfold write_at,write_bytes.
         now rewrite (proj1 (payload_on _ _ _ _ _ Heap (global_id data_base) node_region Keep F x Range)).
-  - intros v t m K ro arrays b r a p lw [Mark Hist] Heap Keep F _ [Lo [Hi _]] _ Writable _ Lower _ Map Write.
+  - intros v t m K ro arrays b r a p lw [Mark Hist] Heap Auth Keep F _ [Lo [Hi _]] _ Writable _ Lower _ Map Write.
     pose proof Hist as (Regions & Array & _). destruct (node_only _ _ _ Regions F) as [-> ->]. cbv [Values.addr global_id] in Lo.
     destruct (retained_node _ _ _ _ _ Hist Heap Keep) as [Cache _].
     assert (a = data_base) by (change (a+8 <= 65544) in Hi; cbv [global_id Values.addr data_base] in *; lia). subst a.
@@ -431,8 +433,8 @@ Proof.
           intros i I. rewrite Write. apply write_bytes_outside. cbn in I. unfold data_base. lia. }
         rewrite Shadow. split.
         -- change (ptr_cap p = (if wrap S64 lw =? 0 then CNone else Obj (global_id (wrap S64 lw)))).
-           destruct Lower as [[[Root _]|(d & obj & There & Dead & _)]|(fn & _ & Pin & _)];
-             [|destruct (node_only _ _ _ Regions There) as [_ ->]; discriminate|discriminate].
+           destruct Lower as [[[Root _]|(d & obj & There & Dead & _)]|[(fn & _ & Pin & _)|(k & i & _ & _ & Held)]];
+             [|destruct (node_only _ _ _ Regions There) as [_ ->]; discriminate|discriminate|contradiction (Auth k i Held)].
            inversion Root as [|base obj There]; [reflexivity|].
            destruct (node_only _ _ _ Regions There) as [Eq _]. subst. rewrite Writable. reflexivity.
         -- intros x Range. rewrite Write. transitivity (write_at S64 (m_bytes m) data_base (ptr_addr p) x); [|reflexivity].
@@ -469,11 +471,13 @@ Proof.
     x = 65540 \/ x = 65541 \/ x = 65542 \/ x = 65543) by lia.
   refine (proj1 (pointer_stable _ _ _ (proj1 cold_ready) (warm 0) cleared initialized (SelectFootprint.plain (fun _ => True))
     (fun _ => false) (fun _ => 96) (global_id data_base) node_region data_base (mkPtr 0 CNone) 0
-    _ _ I eq_refl eq_refl _ _ eq_refl eq_refl _ _ eq_refl ltac:(intros; reflexivity))).
+    _ _ (PlainHandles.plain_authorized _ _) I eq_refl eq_refl _ _ eq_refl eq_refl _ _ eq_refl ltac:(intros; reflexivity))).
   - split; [reflexivity|]. split; [reflexivity|]. split; [reflexivity|]. right. split; [repeat split|]. split; [reflexivity|].
     intros x R. destruct (Eight x R) as [->|[->|[->|[->|[->|[->|[->| ->]]]]]]]; reflexivity.
   - constructor; [|intros b obj d other _ _ G H Ne; destruct (node_only _ _ _ eq_refl G) as [-> _];
-      destruct (node_only _ _ _ eq_refl H) as [-> _]; contradiction| | | | | | |];
+      destruct (node_only _ _ _ eq_refl H) as [-> _]; contradiction| | | | | | | | | |];
+      try solve [intros k i Bad; contradiction | intros k i h j Bad; contradiction |
+                 intros x Bad; now elim (PlainHandles.plain_word _ _ Bad)];
       try (intros b obj _ F; destruct (node_only _ _ _ eq_refl F) as [-> ->]).
     + constructor; vm_compute; easy.
     + intros x R. destruct (Eight x R) as [->|[->|[->|[->|[->|[->|[->| ->]]]]]]]; vm_compute; easy.

@@ -28,11 +28,12 @@ Qed.
 Example laws : LinkedSafety.representation_laws image choices runtime V root first passes.
 Proof.
   constructor; try rewrite same_build.
-  - intros v m Hist K ro arr Heap x Range. pose proof (ValueLinks.plain _ _ _ _ _ Hist Heap) as Zero. split.
+  - intros v m Hist K ro arr Heap Auth x Range. pose proof (ValueLinks.plain _ _ _ _ _ Hist Heap) as Zero. split.
     + intros b r B A. destruct (ValueLinks.one _ _ _ _ Hist A) as [-> ->].
       split; [right; change (80 <= x); change (98304 <= x < 131408) in Range; lia|].
       split; [intros [NZ _]|intros a q (o & _ & _ & NZ & _)]; contradiction (NZ (Zero _ _ B A)).
-    + intros lw cap (b & r & a & B & A & _ & NZ & _). contradiction (NZ (Zero _ _ B A)).
+    + split; [|intros (k & i & Held & _); contradiction (Auth k i Held)].
+      intros lw cap (b & r & a & B & A & _ & NZ & _). contradiction (NZ (Zero _ _ B A)).
   - intro Has. vm_compute in Has. discriminate.
   - intros i site sig _ j base f q Owner. discriminate.
 Qed.

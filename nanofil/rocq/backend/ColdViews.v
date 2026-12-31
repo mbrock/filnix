@@ -42,7 +42,9 @@ Lemma apart a b K m arr v : protected_apart (F a) s K m arr v -> protected_apart
 Proof. intros Old x X. exact (Old x (ViewTransport.protect V D b a _ _ _ _ _ _ X)). Qed.
 Lemma shadow a b K m arr v : shadow_rules (F a) s K m arr v -> shadow_rules (F b) s K m arr v.
 Proof.
-  intros [Data Fn]. split; [|exact Fn]. intros lw h flag R. destruct (Data lw h flag R) as [Free Live].
+  intros (Data & Fn & Auth & Apart). split.
+  2: { split; [exact Fn|]. split; [exact Auth|]. intros x X Y. exact (Apart x X (ViewTransport.protect V D b a _ _ _ _ _ _ Y)). }
+  intros lw h flag R. destruct (Data lw h flag R) as [Free Live].
   split; [exact Free|]. intro Eq. destruct (Live Eq) as [Read [Away Rest]].
   split; [exact Read|]. split; [|exact Rest]. intros x Range X. exact (Away x Range (ViewTransport.protect V D b a _ _ _ _ _ _ X)).
 Qed.
@@ -62,8 +64,8 @@ Proof.
       * intros n g flag E. destruct (ViewTransport.row V D i j _ _ E) as [k Row]. exact (Effect k _ _ Row).
       * intros K m ro arr H H' Data Heap Space Shadow.
         destruct (Effect _ _ _ _ H H' (rows i j _ _ _ _ Data) Heap (apart i j _ _ _ _ Space) (shadow i j _ _ _ _ Shadow))
-          as (K' & ro' & arr' & More & Data' & Dead & Shadow' & Heap' & Space' & Sep & Back).
-        exists (K' : tracked),ro',arr'. split; [exact More|]. split; [exact (rows j i _ _ _ _ Data')|]. split; [exact Dead|].
+          as (K' & ro' & arr' & More & Handles & Data' & Dead & Shadow' & Heap' & Space' & Sep & Back).
+        exists (K' : tracked),ro',arr'. split; [exact More|]. split; [exact Handles|]. split; [exact (rows j i _ _ _ _ Data')|]. split; [exact Dead|].
         split; [exact (shadow j i _ _ _ _ Shadow')|]. split; [exact Heap'|]. split; [exact (apart j i _ _ _ _ Space')|]. now split.
 Qed.
 
@@ -102,8 +104,10 @@ Proof.
   pose proof (retained_heap _ _ _ _ _ _ _ _ State) as Heap.
   destruct State as [Hist Lock Apart Private Data Meta Shadows Initial Held Hidden].
   assert (Trace : rooted W K v (passed v) (lc_mem l)).
-  { intros b obj InK Found. exact (ViewTransport.trace V D i j _ _ _ _ _ (Roots _ _ InK Found)). }
-  destruct (Survive K _ _ _ Hist Trace Heap) as (Next & _ & Rules & Protect & Space & Stable).
+  { destruct Roots as (Auth & Marks & Seen). split; [exact Auth|]. split.
+    - intros k id P. exact (ViewTransport.mark V D i j _ _ _ _ _ _ (Marks k id P)).
+    - intros b obj InK Found. exact (ViewTransport.trace V D i j _ _ _ _ _ (Seen _ _ InK Found)). }
+  destruct (Survive K _ _ _ Hist Trace Heap) as (Next & _ & _ & _ & Rules & Protect & Space & Stable).
   destruct (Locks Lock Apart) as [Lock' Apart'].
   split; [exact Conv|]. split; [exact (Origin Frame)|].
   constructor; [exact Next|exact Lock'|exact Apart'|exact (Stable c Loan Private)|
@@ -111,7 +115,7 @@ Proof.
   - exact (apart j i _ _ _ _ (Protect c Loan (apart i j _ _ _ _ Meta))).
   - exact (shadow j i _ _ _ _ (Rules c Loan (shadow i j _ _ _ _ Shadows))).
   - apply (held begin_name v t K _ ro arrays K ro arrays Valid Physical Call Storage Prefix Initial Held (Space c Loan)); [auto|].
-    intros lw cap Same Lower. eapply home_change; [exact Lower|reflexivity|auto|auto|exact Same].
+    intros lw cap Same Lower. eapply home_change; [exact Lower|reflexivity|auto|auto|auto|exact Same].
 Qed.
 
 Lemma end_return l v t K ro arrays n g flag : helper_prefix c v ->
@@ -132,17 +136,17 @@ Proof.
   split; [exact Free|]. split; [exact Hit|].
   pose proof (storage end_name _ _ (or_intror (or_introl eq_refl)) (borrowed_ok _ _ H _ end_name _ _ Valid Loan Call)) as Storage.
   pose proof Storage as (_ & _ & Preserve & _ & Saved & _ & _ & Effect).
-  destruct (Same K _ _ _ (history_at _ _ _ _ _ _ _ _ State) (retained_heap _ _ _ _ _ _ _ _ State))
-    as (Next & _ & _ & _ & _ & Stable).
+  destruct (Same K _ _ _ (history_at _ _ _ _ _ _ _ _ State) (proj1 (proj2 (proj2 (shadows_at _ _ _ _ _ _ _ _ State)))) (retained_heap _ _ _ _ _ _ _ _ State))
+    as (Next & _ & _ & _ & _ & _ & _ & Stable).
   destruct State as [Hist Locks Apart Old Data Meta Shadows Initial Held Hidden].
   destruct (Preserve Locks Apart) as [Locks' Apart'].
   destruct (Effect _ _ _ _ Hist Next Data (Stable c Loan Old) Meta Shadows)
-    as (K' & ro' & arr & More & Data' & Dead & Shadows' & New & Meta' & Space & StackOld).
-  exists (K' : tracked),ro',arr. split; [exact (conj More (conj Dead StackOld))|]. split.
+    as (K' & ro' & arr & More & Handles & Data' & Dead & Shadows' & New & Meta' & Space & StackOld).
+  exists (K' : tracked),ro',arr. split; [exact (conj More (conj Handles (conj Dead StackOld)))|]. split.
   - constructor; try assumption; [eapply keep_metadata; eassumption|].
     apply (held end_name v t K _ ro arrays K' ro' arr Valid Physical Call Storage Prefix Initial Held Space).
     + intros b Bad NewB. destruct (Hidden b Bad) as [e Fnd]. exact (StackOld b _ NewB Fnd eq_refl).
-    + intros lw cap Keep Lower. eapply home_change; [exact Lower|reflexivity|exact More|exact Dead|exact Keep].
+    + intros lw cap Keep Lower. eapply home_change; [exact Lower|reflexivity|exact More|exact Handles|exact Dead|exact Keep].
   - destruct Hit as (_ & _ & Left & Right). pose proof (payload_range _ _ _ _ _ H Provider).
     destruct (Data' _ _ _ Entry) as (_ & _ & Pair).
     destruct (Pair ltac:(lia) ltac:(lia)) as (_ & _ & Kept & RO & _). now split.

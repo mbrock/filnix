@@ -49,15 +49,18 @@ Proof.
     { intros lw cap (b & obj & x & B & Found & Pos & NZ & Read & Cap).
       exists b,obj,x. split; [exact B|]. split; [exact Found|]. split; [exact Pos|]. split; [exact NZ|]. split; [exact Read|].
       unfold aux_at. rewrite <- (proj1 (Unchanged _ _ _ B Found Pos)). exact Cap. }
-    destruct Shadows as [Object Fn]. split; [|intros; apply Fn; now apply Old].
+    destruct Shadows as (Object & Fn & Auth & ApartH). split.
+    2: { split; [intros; apply Fn; now apply Old|]. split; [exact Auth|].
+         intros x Word Protected. apply (ApartH x Word). destruct Protected;
+           [constructor|apply protect_metadata|apply protect_frame|eapply protect_data|eapply protect_pending|contradiction]; eauto. }
     intros lw b flag Ref. destruct (Object lw b flag (Old _ _ Ref)) as [Singleton Rules].
     split; [exact Singleton|]. intro E. destruct (Rules E) as (Access & Away & Others).
     split; [exact Access|]. split.
     + intros x Range Word. apply (Away x Range). destruct Word;
         [constructor|apply protect_metadata|apply protect_frame|eapply protect_data|eapply protect_pending|contradiction]; eauto.
-    + destruct Others as (Sep & Unique & SameRef). split; [intros d cap Other; apply (Sep d cap); now apply Old|].
+    + destruct Others as (Handles & Sep & Unique & SameRef). split; [exact Handles|]. split; [intros d cap Other; apply (Sep d cap); now apply Old|].
       split; [exact Unique|]. intros d f H. apply (SameRef d f). now apply Old.
   - destruct Outside as [Bytes Slots Sep Links Pins Rows]. constructor; try assumption.
-    intros p cap Root. eapply home_change; [exact (Slots _ _ Root)|reflexivity|auto|auto|intros; now split].
+    intros p cap Root. eapply home_change; [exact (Slots _ _ Root)|reflexivity|auto|auto|auto|intros; now split].
   - exact Hidden.
 Qed.

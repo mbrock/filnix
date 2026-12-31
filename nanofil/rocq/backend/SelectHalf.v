@@ -44,12 +44,12 @@ Qed.
     collector's shared empty header. *)
 Lemma use_header K m ro arrays v lw c :
   heap_on K m ro arrays v -> lower_on K m ro v lw c ->
-  c <> CNone -> (forall f, c <> Fn f) ->
+  c <> CNone -> (forall f, c <> Fn f) -> (forall k i, c <> Special k i) ->
   exists i obj, c = object_cap i (ro i) /\ object_region i (m_regions m) = Some obj /\
     ((lw = addr i /\ header_at (set_reg S64 RCX lw v) lw obj (ro i)) \/
      (r_life obj = Freed /\ r_end obj = addr i /\ lw <> addr i /\ singleton_at v lw)).
 Proof.
-  intros Heap [[[Root Kept]|(b & obj & Found & Dead & End & Cap & Cases)]|(f & -> & _)] Data NotFn.
+  intros Heap [[[Root Kept]|(b & obj & Found & Dead & End & Cap & Cases)]|[(f & -> & _)|(k & i & -> & _)]] Data NotFn NotHandle.
   - destruct Root as [|b obj Found]; [contradiction|].
     destruct Kept as [Bad|(i & EqCap & Kept)]; [contradiction|].
     assert (i = b) by (unfold object_cap in EqCap; destruct (ro b), (ro i); congruence). subst i.
@@ -58,6 +58,7 @@ Proof.
   - exists b,obj. split; [exact Cap|]. split; [exact Found|].
     destruct Cases as [[-> Header]|Other]; [now left|right; tauto].
   - exfalso. now apply (NotFn f).
+  - exfalso. now apply (NotHandle k i).
 Qed.
 
 (** The collector may redirect a pointer to a shared empty object.
@@ -73,7 +74,7 @@ Theorem retained_half K m ro arrays v lw c cx u side n r al :
 Proof.
   intros Heap Slot B M L Width [pass [Half Eq]] k.
   destruct (use_header _ _ _ _ _ _ _ Heap Slot ltac:(intros ->; discriminate)
-    ltac:(intros f ->; discriminate)) as (b & obj & -> & Found & Cases).
+    ltac:(intros f ->; discriminate) ltac:(intros k' i ->; discriminate)) as (b & obj & -> & Found & Cases).
   destruct Cases as [[-> Header]|[Dead [End [_ [Header _]]]]]; split; try (pose proof (lower_range _ _ _ _ Header); lia).
     + exists pass. split; [exact Eq|]. destruct (half_check_correct cx u m b obj (ro b) side n r al
         (header_reloaded _ _ _ _ _ B M L Header) Found Width) as (answer & Pass & D).

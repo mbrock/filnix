@@ -124,7 +124,7 @@ Proof.
   pose proof (After p _ (or_introl eq_refl) (proj2 across_poll) ltac:(auto) Still 32 Slot) as Root.
   change (home_lower w K' m ro v (word_at v (get_reg S64 RBP v - 32)) (Obj base)) in Root.
   clear -Root Found Life Slot. remember (word_at v (get_reg S64 RBP v - 32)) as lw in Root.
-  destruct Root as [[[Root Keep]|(x & other & Lookup & Dead & _ & Cap & _)]|(fn & Bad & _)]; [| |discriminate].
+  destruct Root as [[[Root Keep]|(x & other & Lookup & Dead & _ & Cap & _)]|[(fn & Bad & _)|(k & i & Bad & _)]]; [| |discriminate|discriminate].
   - destruct Keep as [Bad|(i & Eq & Kept)]; [discriminate|]. unfold object_cap in Eq. destruct (ro i); [discriminate|]. injection Eq as <-.
     inversion Root as [|key reg F]. unfold object_cap in *. destruct (ro key); intuition congruence.
   - unfold object_cap in Cap. destruct (ro x); [discriminate Cap|]. injection Cap as <-. congruence.

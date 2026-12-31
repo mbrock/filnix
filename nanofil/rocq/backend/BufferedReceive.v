@@ -64,14 +64,14 @@ Proof.
     - left. apply read_at_agree. intros k I. apply Bytes. pose proof (proj1 (proj2 (proj2 Roots))). cbn in I. lia.
     - split; [rewrite Base; exact (eq_trans (proj2 (entry_stable _ _ _ Stable _ _ _ (history_at _ _ _ _ _ _ _ _ State) Private)) (proj1 (proj2 Roots)))|].
       split; [exact AX|]. split; [exact DX|]. split; [split; auto|]. split; [now apply Held|].
-      eapply home_change; [exact Root|reflexivity|auto|auto|].
+      eapply home_change; [exact Root|reflexivity|auto|auto|auto|].
       exact (intact_meta _ _ _ _ (Preserve t Saved Mapped Bytes)). }
   destruct Binding as [(b & Bind)|(g & flag & Bind & Row & Cold)].
   - pose proof Bind as (Kind & _ & _ & Lower & _).
     assert (Lookup : Term.lookup n (ge_globals ge) = Some (mkPtr b (Fn n))).
     { destruct Kind as [Outside|[_ Value]]; [exact (Function Outside b Lower)|exact Value]. }
     apply (Pair b (Fn n) Lookup (or_introl Bind)).
-    right. exists n. split; [reflexivity|]. split; [exact Lower|].
+    right. left. exists n. split; [reflexivity|]. split; [exact Lower|].
     exact (proj2 (linked_functions _ _ Honest n b Lower) _ _ (history_at _ _ _ _ _ _ _ _ State)).
   - pose proof Bind as (_ & flag' & _ & Other & _ & _ & Lookup). rewrite Row in Other. injection Other as <-.
     assert (Cache : data_cache w n = Some (g,flag)) by (unfold imported_data in Row; destruct (existsb _ _) eqn:E; [exact Row|discriminate]).

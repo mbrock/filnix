@@ -14,7 +14,7 @@ From Stdlib Require Import List String ZArith Bool Lia.
 From Nanofil Require Import Term Syntax Values Memory Runtime Semantics.
 From Backend Require Import Asm Amd64Word Amd64Memory Amd64Machine Amd64Flow Amd64Step
   Amd64Checks Amd64Aux Amd64NativeHeap Amd64Published Amd64Procedure SelectTerms
-  Layout Amd64Poll Amd64AuditTransfer SelectFootprint SelectRep SelectRuntime.
+  Layout Amd64Poll Amd64AuditTransfer SelectFootprint SelectRep SelectRuntime PlainHandles.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope Z_scope.
@@ -25,7 +25,7 @@ Definition history v m := (forall x, 32 <= x < 112 -> mapped v x = true) /\
     (slot_base (addr i) /\ r_kind r = Heap) \/ (16 <= addr i < 32 /\ r_end r <= 32 /\ r_kind r = Stack).
 Definition model := World arena_valid (fun c _ _ => above_arena (call_machine c)) history
   (fun _ _ => released) (fun _ => (0,0)) (fun _ => None) arena_origins 2064
-  (fun _ => None) (fun _ => None) (fun _ => false) [] empty_frame (16,32).
+  (fun _ => None) (fun _ _ => False) (fun _ => None) (fun _ => false) [] empty_frame (16,32).
 
 (** We put local variables below both heap cells. Creating a local or
     freeing it therefore leaves both cells available to the allocator. *)
@@ -113,7 +113,7 @@ Proof.
   intros Align. unfold request,collect. destruct (_ && _) eqn:Test; [|discriminate].
   rewrite !andb_true_iff,!Z.eqb_eq,!Z.leb_le in Test.
   destruct Test as ((((Top & Packet) & Size) & Stack) & Thread). intros [= <-].
-  split; [now apply grant_call|]. intros m ro arrays Hist Roots Old.
+  split; [now apply grant_call|]. intros m ro arrays Hist (Auth & _ & Roots) Old.
   pose proof (slots v) as Slot.
   assert (Base : reg64_at (grant v) RAX + 16 = cell v).
   { unfold grant. destruct Slot as [E|E]; rewrite E; reflexivity. }
@@ -138,7 +138,7 @@ Proof.
       + left. split; [exact S|]. unfold retire. destruct (victim _ _ _); auto.
       + right. unfold retire,victim. rewrite Kind. auto. }
   set (b := cell v). set (j := new_id m b). set (next := allocated m q b).
-  set (J := SelectFootprint.plain (fun x => K x \/ x = j)). set (A := fun x => if oid_eqb x j then 0 else arrays x).
+  set (J := grow K j). set (A := fun x => if oid_eqb x j then 0 else arrays x).
   set (R := fun x => if oid_eqb x j then false else ro x).
   assert (Only : forall i r, J i -> object_region i (m_regions next) = Some r ->
     i = j /\ r = mkRegion j (b+16) Heap Live).
@@ -155,6 +155,9 @@ Proof.
   { intros u U. destruct (arena_slot _ _ b U Slot) as [Head Arr]. constructor.
     2: { intros i r d s I D F G N. destruct (Only _ _ I F), (Only _ _ D G). congruence. }
     8: { intros i a box I (r & F & _ & NZ & _). contradiction (NZ (Zero _ _ I F)). }
+    8: { intros k i Held. contradiction (Auth k i Held). }
+    8: { intros k i h d Held. contradiction (Auth k i Held). }
+    8: { intros x (k & i & Held & _). contradiction (Auth k i Held). }
     all: intros i r I F; destruct (Only _ _ I F) as [-> ->]; rewrite ?ZA,?ZR;
       change (addr j) with b; cbn [r_end].
     - destruct Head. constructor; auto; discriminate.
@@ -169,9 +172,13 @@ Proof.
       split; cbn [next allocated aux_at m_aux atomic_address q req_extent];
         rewrite (proj2 (Z.leb_le _ _) Lo),(proj2 (Z.ltb_lt a (b+16)) ltac:(lia)); reflexivity.
     - unfold b. destruct Slot as [->| ->]; reflexivity. }
-  pose proof (image v m Hist) as Img. split; [now apply All|]. split.
-  - intros c _ _. split; [intros lw d flag|intros lw n];
-      intros (i & r & a & D & F & _ & NZ & _); contradiction (NZ (Zero _ _ D F)).
+  pose proof (image v m Hist) as Img. split; [now apply All|]. split; [exact Auth|].
+  split; [intros k i Held; contradiction (Auth k i Held)|]. split.
+  - intros c _ _. split; [|split].
+    3: { split; [exact Auth|]. intros x (k & i & Held & _). contradiction (Auth k i Held). }
+    1: intros lw d flag.
+    2: intros lw n.
+    all: intros (i & r & a & D & F & _ & NZ & _); contradiction (NZ (Zero _ _ D F)).
   - split.
     + intros c [Low [Th Sp]] _ x Word i r I F. split.
       2: { split; [intros [NZ _]|intros a box (o & _ & _ & NZ & _)]; contradiction (NZ (Zero _ _ I F)). }
@@ -195,7 +202,7 @@ Proof.
     apply all_mapped_spec. intros i I. change (0 <= i < 4) in I. apply Map. lia.
   - intros K v t _ E. change (Some v = Some t) in E. injection E as E. subst t.
     split; [split; [constructor; unfold kept_regs; auto|reflexivity]|].
-    intros m ro arrays Hist _ Heap. split; [exact Hist|]. split; auto.
+    intros m ro arrays Hist [Auth _] Heap. split; [exact Hist|]. split; [exact Heap|]. split; [exact Auth|]. split; auto.
   - intros K v t _ Call. apply reserve_ok; [discriminate|exact Call].
   - intros K v t _ Call. change ((if reg64_at v RDX =? 16 then request v else None) = Some t) in Call.
     destruct (Z.eqb_spec (reg64_at v RDX) 16); [now apply reserve_ok|discriminate].
@@ -261,7 +268,8 @@ Lemma take v m b : history v m -> request v = Some (grant v) ->
 Proof.
   intros Hist Call Size Base. split; [exact Call|]. split; [exact Base|]. split; [exact Hist|].
   destruct (allocate_ok _ _ reusing_honest (SelectFootprint.plain (fun _ => False)) v (grant v) (or_intror (or_introl eq_refl)) Call) as [_ Run].
-  specialize (Run m (fun _ => false) (fun _ => 0) Hist ltac:(intros i r Bad; contradiction) ltac:(constructor; intros; contradiction)).
+  specialize (Run m (fun _ => false) (fun _ => 0) Hist ltac:(apply plain_roots; intros; contradiction)
+    ltac:(constructor; intros; contradiction)).
   rewrite Base,Size in Run. destruct Run as (_ & _ & _ & _ & Next & H & _).
   split; [exact Next|]. eexists. eexists. exact H.
 Qed.

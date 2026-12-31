@@ -49,7 +49,8 @@ Proof.
     apply all_mapped_spec. intros k I. change (0 <= k < 4) in I. apply (fixed_bytes _ _ Hist). left. lia.
   - intros K v t _ Call. injection Call as E. subst t. split.
     + split; [constructor; unfold kept_regs; auto|reflexivity].
-    + intros m ro arrays Hist _ Heap. split; [exact Hist|]. split; auto.
+    + intros m ro arrays Hist [Auth _] Heap. split; [exact Hist|].
+      split; [exact Heap|]. split; [exact Auth|]. split; auto.
   - intros name Report v t [_ ->]. repeat destruct Report as [Bad|Report]; try discriminate. contradiction.
   - intros name Partial v t [_ ->]. repeat destruct Partial as [Bad|Partial]; try discriminate. contradiction.
   - intros c name v t Eq _ Call. apply checked_valid in Eq as [_ ->].

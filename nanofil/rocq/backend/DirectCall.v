@@ -112,7 +112,7 @@ Proof.
   assert (Move : forall J, active_demands w md c l u J ro -> mixed rc s u (view (lo_place lo f) (lf_store (lc_frame l)))
     (SelectRuntime.home_lower w J (lc_mem l) ro child) args xs zs).
   { intros J Demands. eapply transfer_mixed; [exact Given|]. intros lw cap Root.
-    eapply home_change; [exact (Root J ro Demands)|reflexivity|auto|auto|exact Meta]. }
+    eapply home_change; [exact (Root J ro Demands)|reflexivity|auto|auto|auto|exact Meta]. }
   assert (Origin : SelectCrossMap.provenance w md c F inner).
   { split; [exact (proj1 Program)|]. split; [exact Ready|]. split; [reflexivity|]. split; [reflexivity|].
     split; [exact Strict|]. split; [exact Past|]. split; [exact Rows|]. split; [exact Pages|].

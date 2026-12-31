@@ -34,6 +34,11 @@ Proof.
     + intros d obj x D O X. unfold in_array,arrays_of. rewrite (proj2 (array_on _ _ _ _ _ Before d obj D O)).
       exact (Space d obj x D O X).
     + intros d y r D R. exact (Unique d y r D (Box _ _ _ D R)).
+  - exact (special_headers _ _ _ _ _ After).
+  - exact (special_unique _ _ _ _ _ After).
+  - intros x X b obj B O. unfold in_array,box_at,arrays_of.
+    rewrite (proj2 (array_on _ _ _ _ _ Before b obj B O)).
+    exact (special_space _ _ _ _ _ After x X b obj B O).
 Qed.
 
 Section Call.
@@ -101,12 +106,14 @@ Proof.
     assert (Eq : arrays_of s b = a b) by exact (proj2 (array_on _ _ _ _ _ before _ _ B O)).
     rewrite Eq in NZ,Read. exists b,obj,p. auto 8. }
   pose proof Entry as (_ & _ & _ & _ & _ & _ & _ & _ & State & _).
-  destruct (shadows _ _ _ _ _ _ _ State) as [Rules Fn]. split; [|intros; apply Fn; now apply Old].
+  destruct (shadows _ _ _ _ _ _ _ State) as (Rules & Fn & Auth & Clear). split.
+  2: { split; [intros; apply Fn; now apply Old|]. split; [exact Auth|].
+       intros x X P. apply (Clear x X). exact (subprotected (plain (fun _ => False)) x (fun _ B => False_rect _ B) P). }
   intros lw b flag Ref. destruct (Rules _ _ _ (Old _ _ Ref)) as [Name Original].
   split; [exact Name|]. intro E. destruct (Original E) as (Access & Away & Others).
   split; [exact Access|]. split.
   - intros x X P. apply (Away x X). exact (subprotected (plain (fun _ => False)) x (fun _ B => False_rect _ B) P).
-  - destruct Others as (Sep & Unique & SameRef). split.
+  - destruct Others as (Handles & Sep & Unique & SameRef). split; [exact Handles|]. split.
     + intros d cap R. exact (Sep _ _ (Old _ _ R)).
     + split; [exact Unique|]. intros d f R. exact (SameRef d f (Old _ _ R)).
 Qed.

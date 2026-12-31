@@ -25,11 +25,11 @@ Lemma atomic_after w md os {rt} (a : addresses rt (output_lines os)) x c inner s
   mapped_slots w (call_machine c) K m t ->
   SelectRuntime.lock_state w (bytes t) (tls (call_machine c)) = SelectRuntime.released ->
   K base -> object_region base (m_regions m) = Some obj -> pointer_position (Values.addr base) obj addr ->
-  (forall h, K h -> J h) -> (forall h r, object_region h (m_regions m) = Some r -> r_life r = Live -> J h -> K h) ->
+  (forall h, K h -> J h) -> (forall k i, handles K k i -> handles J k i) -> (forall h r, object_region h (m_regions m) = Some r -> r_life r = Live -> J h -> K h) ->
   body_demands w md next t J ro -> local_roots w md c l t K ro -> SelectLocalState.live w md c l t ->
   active_frame w md os a inner s next t /\ resident w md c next t.
 Proof.
-  intros f pm rc l cur next Plan Ctx State (_ & Reg & Slot) New Parents Rows Free Kept Found Pos Grow Old Roots Local Installed.
+  intros f pm rc l cur next Plan Ctx State (_ & Reg & Slot) New Parents Rows Free Kept Found Pos Grow Handles Old Roots Local Installed.
   destruct (here _ _ _ _ _ _ _ _ State) as (pl & r & P & C & Body).
   change (Abi.lower_function (Abi.module_symbols md) f = Some pl) in P. rewrite Plan in P. injection P as <-.
   change (allocated_context (Abi.module_symbols md) f (lowered x) = Some r) in C. rewrite Ctx in C. injection C as <-.
@@ -54,7 +54,7 @@ Proof.
       * destruct Data as (d' & At & _ & _ & _ & _ & Own & _). change (lookup y locals = Some (Some d')) in At.
         rewrite D in At. injection At as <-. exfalso. apply (proj1 Local y n d Y D).
         unfold pointer_position in Pos. rewrite <- (proj2 (Own (8*i) ltac:(lia)) base obj Found ltac:(lia)). exact Kept.
-    + intros lw cap Home. eapply home_change; [exact Home|reflexivity|auto|auto|intros; now split].
+    + intros lw cap Home. eapply home_change; [exact Home|reflexivity|auto|exact Handles|auto|intros; now split].
   - split; [exact Roots|]. split.
     + destruct Parents as (ls & Wait & Links). exists ls. split; [|exact Links].
       destruct (suspended_at _ _ _ _ _ _ _ _ State) as (links & Chain & _).
@@ -63,6 +63,6 @@ Proof.
         intros pos Away. cbn [next cursor lc_mem store_atomic store_bytes m_bytes m_aux]. unfold pointer_position in Pos.
         destruct (_ && _)%bool eqn:E; [rewrite Bool.andb_true_iff,Z.leb_le,Z.ltb_lt in E; lia|].
         destruct (Z.eqb_spec pos addr); [lia|auto].
-      * intros lw cap Home. eapply home_change; [exact Home|reflexivity|auto|auto|intros; now split].
-    + split; [|exact Free]. eapply SelectAuxCut.grow; [exact Rows|]. intros h r Keep R. split; [auto|now exists r].
+      * intros lw cap Home. eapply home_change; [exact Home|reflexivity|auto|exact Handles|auto|intros; now split].
+    + split; [|exact Free]. eapply SelectAuxCut.grow; [exact Rows| |exact Handles]. intros h r Keep R. split; [auto|now exists r].
 Qed.

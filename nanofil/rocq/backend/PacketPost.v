@@ -52,7 +52,7 @@ Proof. intro Empty. apply blank_snap; [do 9 (constructor; [now right|]); constru
 Lemma post_heap m0 ks : m_regions m0 = [] -> heap_on K0 (post m0) ro0 arr0 (answer ks).
 Proof.
   intro Empty. assert (Low : low_check (answer ks) = true) by (vm_compute; reflexivity).
-  apply blank_heap; [apply post_blank; assumption|intros x X; reflexivity| | |reflexivity|reflexivity].
+  apply blank_heap; [apply PlainHandles.plain_authorized|apply post_blank; assumption|intros x X; reflexivity| | |reflexivity|reflexivity].
   - intros x X. apply low_bytes; [exact Low|lia].
   - intros x X. rewrite (low_bytes _ Low x ltac:(lia)). rewrite <- (inside input x) by lia. apply cleared; exact X.
 Qed.

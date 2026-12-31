@@ -110,7 +110,7 @@ Proof.
       - intros pl r P C _. change (Abi.lower_function (Abi.module_symbols md) f = Some pl) in P.
         rewrite Plan in P. injection P as <-. change (allocated_context (Abi.module_symbols md) f (lowered x) = Some r) in C.
         rewrite Ctx in C. injection C as <-. exact (conj Room Words).
-      - intros lw cap Old. eapply home_change; [exact Old|exact Regions|auto|auto|exact Meta]. }
+      - intros lw cap Old. eapply home_change; [exact Old|exact Regions|auto|auto|auto|exact Meta]. }
     split.
     + assert (Same : forall name off', In (name,P) (function_temps f) -> pm_lower pm name = HSlot off' ->
         SelectRuntime.word_at v (get_reg S64 RBP v - off') = SelectRuntime.word_at u (get_reg S64 RBP u - off')).
@@ -124,7 +124,7 @@ Proof.
         destruct Bounds. unfold at_slot in *. unfold stack_slack. lia. }
       split.
       * intros name ptr' Class' Need Not Read' off' Slot'. rewrite (Same _ _ Class' Slot').
-        eapply home_change; [exact (Live name ptr' Class' Need Not Read' off' Slot')|reflexivity|auto|auto|exact Meta].
+        eapply home_change; [exact (Live name ptr' Class' Need Not Read' off' Slot')|reflexivity|auto|auto|auto|exact Meta].
       * split; [|exact (proj2 Forward)]. intros p q ptr Win off Low. cbn zeta.
         unfold SelectRuntime.word_at in Same. rewrite (Same _ _ (proj1 (proj2 Win)) Low). exact (proj1 Forward _ _ _ Win off Low).
     + split.

@@ -61,10 +61,11 @@ Definition decision u bit target next v := next = l /\ unchanged u v RAX /\
 
 Lemma span_guard {result : FileCall.exit_contract} w md K ro arrays pc u s x lw cap low high :
   retained_on w md c l u K ro arrays -> lower_on K (lc_mem l) ro u lw cap ->
-  linked_lower rt ro lw cap -> unchanged u s RAX -> get_reg S64 RAX s = x -> get_reg S64 RCX s = lw ->
+  linked_lower rt ro lw cap -> guard_operand lo l lw cap ->
+  unchanged u s RAX -> get_reg S64 RAX s = x -> get_reg S64 RCX s = lw ->
   fragment result a c ge lo (decision u (probe u lw x low high)) (span_tests zero low high) pc l s.
 Proof.
-  intros Heap Root Link Keep A C. pose proof (retained_heap _ _ _ _ _ _ _ _ Heap) as H.
+  intros Heap Root Link Current Keep A C. pose proof (retained_heap _ _ _ _ _ _ _ _ Heap) as H.
   unfold span_tests,probe,span_bit. cbn [app].
   eapply branch_test with (cc:=CondE) (effect:=binary_flags BTest S64 (get_reg S64 RCX s) (get_reg S64 RCX s));
     [|reflexivity|reflexivity|reflexivity|].
@@ -120,11 +121,14 @@ Proof.
     [| |reflexivity|reflexivity|].
   - exists (Basic (CompareMemory (RegisterLeft S64 RAX) (mkAddress RCX (-16)))). split; [reflexivity|].
     intros p n r E. rewrite file_attempted_basic in E. cbn [attempted touches] in E. rewrite Addr in E.
-    injection E as <- <- <-. destruct (lower_kind _ _ _ _ _ _ Root) as [Data|(f & Eq & _)].
+    injection E as <- <- <-. destruct (lower_kind _ _ _ _ _ _ Root) as [Data|[(f & Eq & _)|(k & i & Eq & Lower & _) ]].
     + destruct (header_owned _ _ _ _ _ _ _ _ _ _ _ v1 (lw-16) 8 Heap Root Link Data NZ
         (proj1 Kv) (proj1 (proj2 Kv)) ltac:(lia) ltac:(lia) ltac:(lia)); [now left|right; left; right; now left].
     + right. left. right. right. right. split; [reflexivity|]. split; [reflexivity|].
       exists f,(lw-16)%Z. split; [exact (proj2 Link f Eq)|now left].
+    + destruct (checked_read rt lo l lw cap (lw-16) 8 Current ltac:(now exists k,i) ltac:(auto)) as [Named|Operand].
+      * right. left. right. right. now right.
+      * right. right. split; [reflexivity|]. split; [reflexivity|]. right. right. now right.
   - intro h3. unfold file_step. cbn [local_call extra_decode helper_form is_ret].
     assert (Decode : audit_decode (ins "cmp" "q" [mem (-16) "rcx";reg "rax"]) =
       Some (CompareMemory (RegisterLeft S64 RAX) (mkAddress RCX (-16)))) by reflexivity.
