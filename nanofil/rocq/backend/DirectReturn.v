@@ -33,7 +33,9 @@ Context (w : SelectRuntime.world) (md : Syntax.module) (os : list (list (list li
 Let base := call_machine c.
 Let lo := layout_of md.
 
-Lemma delivered (borrow : bool) l site b xs o m u parent before pl rc ls K ro arrays dest k pc v :
+(** The caller may declare more objects after the call. In that case
+    the returned memory must still have room for them. *)
+Lemma delivered_with_room (borrow : bool) l site b xs o m u parent before pl rc ls K ro arrays dest k pc v :
   let lf := lc_frame l in let f := lf_fn lf in let pm := lo_place lo f in
   let inner := SelectImport.invoke b xs (lc_mem l) u k in let child := call_machine inner in
   let links := frame_link rc parent :: ls in let F := import_context md c l site b k child links K ro arrays in
@@ -42,7 +44,8 @@ Lemma delivered (borrow : bool) l site b xs o m u parent before pl rc ls K ro ar
   program_ok md ge -> SelectRuntime.ready w md c -> open_reached LinkedIR.E_boundary md ge c l -> open_replay LinkedIR.E_boundary md ge c l ->
   frame_ready l -> (borrow = false -> local_objects f = []) ->
   SelectLocalState.live w md c l before ->
-  (local_objects f <> [] -> SelectLocalPrefix.declarations (site_rest site) = []) ->
+  (local_objects f <> [] -> SelectLocalPrefix.declarations (site_rest site) <> [] -> forall low n, fst (SelectRuntime.local_space w) <= low ->
+    SelectLocalSpace.room (low,snd (SelectRuntime.local_space w)) (lc_mem l) n -> SelectLocalSpace.room (low,snd (SelectRuntime.local_space w)) m n) ->
   (borrow = true -> SelectLibraryLocals.scoped (waiting_calls l site) (lc_mem l) m) ->
   (borrow = true -> balance w true c lf (lc_callers l) m) ->
   external_site ge (config_of lo l) site ->
@@ -71,14 +74,14 @@ Proof.
     object_region d (m_regions m) = Some (mkRegion d e Stack Memory.Live)).
   { intros d e Found. pose proof (proj2 Safe (conj (proj1 Replay) (proj1 (proj2 Replay)))) as Boundary.
     apply (proj1 (LinkedIR.lifetimes site (lc_mem l) o m Boundary) d _ Found). left. discriminate. }
-  assert (Active : local_objects f <> [] -> SelectLocalPrefix.declarations (site_rest site) = [] /\ SelectLibraryLocals.scoped (waiting_calls l site) (lc_mem l) m).
-  { intro Has. split; [auto|]. destruct borrow; [exact (Keep eq_refl)|contradiction (Has (Objects eq_refl))]. }
+  assert (Active : local_objects f <> [] -> SelectLibraryLocals.scoped (waiting_calls l site) (lc_mem l) m).
+  { intro Has. destruct borrow; [exact (Keep eq_refl)|contradiction (Has (Objects eq_refl))]. }
   assert (OldRows : SelectLibraryLocals.scoped (lc_callers l) (lc_mem l) m).
   { intros i n Row. destruct borrow; [|contradiction (no_saved _ (proj1 Bank) i Row)].
     apply (Keep eq_refl). destruct Row as (j & g & pd & x & sz & Pos & Dcl & At). exists (S j),g,pd,x,sz. auto. }
-  destruct (SelectIndirectExit.restore_scoped w md os a c l site b xs o m parent before pl rc ls K ro arrays k child (symbol_name b) v true
+  destruct (SelectIndirectExit.restore_with_room w md os a c l site b xs o m parent before pl rc ls K ro arrays k child (symbol_name b) v true
     Ready Plan Ctx Framed State Map Saved ltac:(rewrite <- Amount in SP; exact SP) Chain Prior Away Frames
-    (direct_at _ _ (proj1 (proj2 Site))) Live Active OldRows Context Returned Stacks)
+    (direct_at _ _ (proj1 (proj2 Site))) Live Active Done OldRows Context Returned Stacks)
     as (Current & Back & Old & K' & ro' & arrays' & Waiting & Trace & Restored & World & Scan & Free & Reserve & Words & Root).
   change (mkFunctionCall (symbol_name b) (callee b) xs (lc_mem l) child) with inner in Current,Words.
   rewrite Amount in Current.
@@ -120,6 +123,41 @@ Proof.
       eapply (SelectStoreHeap.lower_same _ m _ v); [reflexivity|reflexivity|intros; reflexivity|exact Low].
   - intros p Eq. subst o. unfold t. rewrite released_reg by discriminate.
     eapply home_change; [exact Root|reflexivity|auto|auto|exact Meta].
+Qed.
+
+(** A caller with no declarations left needs no further space. *)
+Lemma delivered (borrow : bool) l site b xs o m u parent before pl rc ls K ro arrays dest k pc v :
+  let lf := lc_frame l in let f := lf_fn lf in let pm := lo_place lo f in
+  let inner := SelectImport.invoke b xs (lc_mem l) u k in let child := call_machine inner in
+  let links := frame_link rc parent :: ls in let F := import_context md c l site b k child links K ro arrays in
+  let pop := import_pop (site_args site) in
+  let D := SelectStubRoots.snapshot md (waiting_calls l site) links c inner (SelectRuntime.registered_frame w) (lent inner) K in
+  program_ok md ge -> SelectRuntime.ready w md c -> open_reached LinkedIR.E_boundary md ge c l -> open_replay LinkedIR.E_boundary md ge c l ->
+  frame_ready l -> (borrow = false -> local_objects f = []) ->
+  SelectLocalState.live w md c l before ->
+  (local_objects f <> [] -> SelectLocalPrefix.declarations (site_rest site) = []) ->
+  (borrow = true -> SelectLibraryLocals.scoped (waiting_calls l site) (lc_mem l) m) ->
+  (borrow = true -> balance w true c lf (lc_callers l) m) ->
+  external_site ge (config_of lo l) site ->
+  map_option (arg_x ge (view pm (lf_store lf))) (site_args site) = Some xs -> LinkedIR.accepted OutsideStep ge site xs (lc_mem l) o m ->
+  Abi.lower_function (Abi.module_symbols md) f = Some pl -> allocated_context (Abi.module_symbols md) f pl = Some rc ->
+  rc_framed rc = true -> home_of pm rc dest -> site_result site = binding_of rc dest ->
+  fn_ret (callee b) = Abi.result_ret (site_result site) -> packet_bytes inner = pop ->
+  active_frame w md os a c parent l before -> backed c before ->
+  suspended md base (lc_callers l) parent before ls rc child child ->
+  stack child + 8 + pop = stack before -> 0 <= pop <= stack_slack - 16 ->
+  chain md base (waiting_calls l site) child child links ->
+  SelectLibraryLocals.prior_frames w md c l parent before ls K ro ->
+  balance w borrow c lf (lc_callers l) (lc_mem l) ->
+  retained_on w md c l child K ro arrays -> SelectRuntime.origin_links w rt ->
+  (forall x, stack before <= x < stack base + 8 -> ~ lent inner x) ->
+  SelectFramedSafety.valid_context w F inner ->
+  SelectFramedSafety.delivered_open_with OutsideStep F (SelectRuntime.rebind w D) (environment b) inner k v o m ->
+  back_at (allow_locals:=borrow) (result:=result) (OutsideStep:=OutsideStep) w md os a ge c parent rc dest pop pc l site v m.
+Proof.
+  intros lf f pm inner child links F pop D Program Ready Reach Replay Control Objects Live Done.
+  exact (delivered_with_room borrow l site b xs o m u parent before pl rc ls K ro arrays dest k pc v
+    Program Ready Reach Replay Control Objects Live (fun H Pending => False_rect _ (Pending (Done H)))).
 Qed.
 Local Open Scope nat_scope.
 Let cut := cuts os md.

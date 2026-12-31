@@ -36,7 +36,7 @@ Qed.
 
 (** A compiled callee may have its own stack objects. The caller
     recovers its frame from the rows it saved before the call. *)
-Theorem restore_scoped w md os {rt} (a : addresses rt (output_lines os)) c l site b xs o m parent before
+Theorem restore_with_room w md os {rt} (a : addresses rt (output_lines os)) c l site b xs o m parent before
     pl rc ls K ro arrays k entry symbol v (fast : bool) :
   let base := call_machine c in let lf := lc_frame l in let f := lf_fn lf in
   let inner := mkFunctionCall symbol (callee b) xs (lc_mem l) entry in
@@ -54,7 +54,9 @@ Theorem restore_scoped w md os {rt} (a : addresses rt (output_lines os)) c l sit
   (forall x, stack before <= x < stack base+8 -> ~ loan x) ->
   SelectLibraryLocals.prior_frames w md c l parent before ls K ro ->
   invocation_at l site -> SelectLocalState.live w md c l before ->
-  (local_objects f <> [] -> SelectLocalPrefix.declarations (site_rest site) = [] /\ SelectLibraryLocals.scoped cs (lc_mem l) m) ->
+  (local_objects f <> [] -> SelectLibraryLocals.scoped cs (lc_mem l) m) ->
+  (local_objects f <> [] -> SelectLocalPrefix.declarations (site_rest site) <> [] -> forall low n, fst (local_space w) <= low ->
+    SelectLocalSpace.room (low,snd (local_space w)) (lc_mem l) n -> SelectLocalSpace.room (low,snd (local_space w)) m n) ->
   SelectLibraryLocals.scoped (lc_callers l) (lc_mem l) m ->
   valid_context w F inner -> returned_at F (rebind w D) inner k v site o m fast ->
   (forall d e, object_region d (m_regions (lc_mem l)) = Some (mkRegion d e Stack Live) ->
@@ -68,7 +70,7 @@ Theorem restore_scoped w md os {rt} (a : addresses rt (output_lines os)) c l sit
     lock_state w (bytes v) (tls base) = released /\ SelectRuntime.preserves w (lc_mem l) m /\
     if fast then words_on w K' m ro' inner k v o else exists body, buffer_result w K' m ro' inner v (site_result site) body o.
 Proof.
-  intros base lf f inner links cs F pop loan D fresh Ready Plan Ctx Framed State Map Saved SP Chain Prior Away (Prev & Waiting & Images) Site Locals Keep Local Context Return Stacks.
+  intros base lf f inner links cs F pop loan D fresh Ready Plan Ctx Framed State Map Saved SP Chain Prior Away (Prev & Waiting & Images) Site Locals Keep Room Local Context Return Stacks.
   destruct Return as (K' & ro' & arrays' & (_ & Stack & BP & Regs & Top) & Child & Words & Heap & Lock & Back & Limit & [[Shape Slots] More] & Held & Reserve).
   change (call_machine inner) with entry in Stack,BP,Regs,Top.
   change (outer F) with base in Limit,Shape,Slots. change (call_machine inner) with entry in Child.
@@ -129,8 +131,8 @@ Proof.
     - destruct Frame as (_ & At & _). intros d [Range] _ _. apply read_at_agree. intros i I. change (0 <= i < 8) in I.
       pose proof (proj1 (chain_bounds _ _ _ _ _ _ Prev)) as Upper. fold base in Upper.
       unfold at_slot in *. unfold base in *. rewrite Bytes by lia. apply (proj1 (proj2 (proj2 (proj2 Saved)))). lia.
-    - intro Has. exact (proj2 (Keep Has)).
-    - intros Has Pending. contradiction (Pending (proj1 (Keep Has))).
+    - exact Keep.
+    - exact Room.
     - intros x cap Slot. exact (Typed x cap (or_intror Slot)).
     - intros d H. exact (Hidden d (or_intror H)). }
   split; [|exact (conj Scan (conj Lock (conj Reserve Words)))].
@@ -140,6 +142,46 @@ Proof.
   - exact (proj2 (SelectRebind.apart_same w _ _ _ _ _ _) Apart).
   - exact (proj2 (SelectRebind.rules_same w _ _ _ _ _ _) Shadows).
   - intros d B. destruct (hidden_at _ _ _ _ _ _ _ _ Prior d B) as [e F0]. exists e. now apply Stacks.
+Qed.
+
+(** If the caller has finished declaring its local objects, it only
+    needs the callee to preserve the rows it saved. *)
+Theorem restore_scoped w md os {rt} (a : addresses rt (output_lines os)) c l site b xs o m parent before
+    pl rc ls K ro arrays k entry symbol v (fast : bool) :
+  let base := call_machine c in let lf := lc_frame l in let f := lf_fn lf in
+  let inner := mkFunctionCall symbol (callee b) xs (lc_mem l) entry in
+  let links := frame_link rc parent :: ls in let cs := waiting_calls l site in
+  let F := import_context md c l site b k entry links K ro arrays in
+  let pop := if fast then SelectRelease.packet_bytes inner else 0 in
+  let loan := if fast then lent inner else reserved entry in
+  let D := snapshot md cs links c inner (registered_frame w) loan K in
+  let fresh := mkLConfig (with_store lf (refresh (lf_store lf) v)) (lc_callers l) (lc_mem l) (lc_fuel l) in
+  ready w md c -> Abi.lower_function (Abi.module_symbols md) f = Some pl ->
+  allocated_context (Abi.module_symbols md) f pl = Some rc -> rc_framed rc = true ->
+  active_frame w md os a c parent l before -> backed c before ->
+  suspended md base (lc_callers l) parent before ls rc entry entry -> stack entry + 8 + pop = stack before ->
+  chain md base cs entry entry links -> retained_on w md c l entry K ro arrays ->
+  (forall x, stack before <= x < stack base+8 -> ~ loan x) ->
+  SelectLibraryLocals.prior_frames w md c l parent before ls K ro ->
+  invocation_at l site -> SelectLocalState.live w md c l before ->
+  (local_objects f <> [] -> SelectLocalPrefix.declarations (site_rest site) = [] /\ SelectLibraryLocals.scoped cs (lc_mem l) m) ->
+  SelectLibraryLocals.scoped (lc_callers l) (lc_mem l) m ->
+  valid_context w F inner -> returned_at F (rebind w D) inner k v site o m fast ->
+  (forall d e, object_region d (m_regions (lc_mem l)) = Some (mkRegion d e Stack Live) ->
+    object_region d (m_regions m) = Some (mkRegion d e Stack Live)) ->
+  (forall h, active_frame w md os a c parent fresh (SelectRelease.released pop h v)) /\
+  backed c v /\ chain md base (lc_callers l) parent v ls /\
+  exists K' ro' arrays', waiting_all w md K' m ro' v (lc_callers l) ls /\ typed (projection md cs links base entry) w K' m ro' v /\
+    (forall st, SelectLocalState.live w md c (SelectImportResult.resume_at l site m st) v /\
+      local_roots w md c (SelectImportResult.resume_at l site m st) v K' ro') /\
+    retained_world w md c m v K' ro' arrays' /\ SelectMap.mapped_slots w base K' m v /\
+    lock_state w (bytes v) (tls base) = released /\ SelectRuntime.preserves w (lc_mem l) m /\
+    if fast then words_on w K' m ro' inner k v o else exists body, buffer_result w K' m ro' inner v (site_result site) body o.
+Proof.
+  intros base lf f inner links cs F pop loan D fresh Ready Plan Ctx Framed State Map Saved SP Chain Prior Away Frames Site Locals Keep.
+  exact (restore_with_room w md os a c l site b xs o m parent before pl rc ls K ro arrays k entry symbol v fast
+    Ready Plan Ctx Framed State Map Saved SP Chain Prior Away Frames Site Locals (fun H => proj2 (Keep H))
+    (fun H Pending => False_rect _ (Pending (proj1 (Keep H))))).
 Qed.
 
 (** A library that preserves all hidden rows also preserves the

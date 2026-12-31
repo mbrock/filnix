@@ -190,11 +190,11 @@ Variable leaf : function_call -> lconfig -> nat -> machine -> Prop.
 Let routed (mode : routing a) := leaf.
 Let via mode := run_by mode (OutsideStep:=OutsideStep) FileCall.owned result ge lo cut (routed mode) c.
 
-Theorem setup mode (LocalExit : SelectCall.local_exit result) s u pc f st label lead rest j cs m fuel pl rc d n symbol args xs zs :
+Theorem setup_with_locals mode (LocalExit : SelectCall.local_exit result) s u pc f st locals label lead rest j cs m fuel pl rc d n symbol args xs zs :
   let res := binding_of rc d in
   let body := Call res (Global n) args :: rest in
-  let initial := mkLConfig (mkLFrame f st [] None (Exec label (lead ++ body) j)) cs m fuel in
-  let l := mkLConfig (mkLFrame f st [] None (Exec label body j)) cs m fuel in
+  let initial := mkLConfig (mkLFrame f st locals None (Exec label (lead ++ body) j)) cs m fuel in
+  let l := mkLConfig (mkLFrame f st locals None (Exec label body j)) cs m fuel in
   let ws := Abi.fast_args args in
   let pop := import_pop args in let lines := SelectMixedCaller.invoke rc ws symbol in
   let resume := SelectCall.continuation false (pc + List.length (SelectMixedCaller.setup rc ws))%nat in
@@ -236,7 +236,7 @@ Proof.
   { pose proof Room as R. unfold import_room in R. apply Z.leb_le in R. fold pop in R. pose proof (import_alloc_nonnegative args). lia. }
   assert (AccessAll : forall p, stack u - pop - 8 <= p -> p + 8 <= stack u -> accessible S64 p u = true).
   { intros. apply (SelectTrace.stack_word _ _ _ _ _ Ready Back); fold base; lia. }
-  pose proof (local_locations ge lo [] f st [] cs label lead insts j m fuel Skip) as Loc.
+  pose proof (local_locations ge lo [] f st locals cs label lead insts j m fuel Skip) as Loc.
   destruct (SelectPollPath.follow _ _ _ _ _ _ K m ro u V Plain Reads Env Ready Path Loc Active) as (Prefix & Reach & Live).
   unfold lines in Len,Here. rewrite (ImageRedirectPacket.split_call rc ws off symbol Slot) in Len,Here.
   set (pre := ImageRedirectPacket.prefix rc ws off) in *.
@@ -260,5 +260,32 @@ Proof.
   intros dst here v p _ (-> & -> & Packet) To. cbn [SelectFragment.destination] in To. subst p.
   rewrite At in Bound,Packet. refine (Next _ v At ltac:(lia) Space Packet Bound (proj1 (placed_cons _ _ _ _ Call)) _).
   apply Inside. lia.
+Qed.
+
+(** When the caller owns no local objects, the same argument moves
+    start and finish with an empty list. *)
+Theorem setup mode (LocalExit : SelectCall.local_exit result) s u pc f st label lead rest j cs m fuel pl rc d n symbol args xs zs :
+  let res := binding_of rc d in
+  let body := Call res (Global n) args :: rest in
+  let initial := mkLConfig (mkLFrame f st [] None (Exec label (lead ++ body) j)) cs m fuel in
+  let l := mkLConfig (mkLFrame f st [] None (Exec label body j)) cs m fuel in
+  let ws := Abi.fast_args args in
+  let pop := import_pop args in let lines := SelectMixedCaller.invoke rc ws symbol in
+  let resume := SelectCall.continuation false (pc + List.length (SelectMixedCaller.setup rc ws))%nat in
+  let moves := (release pop ++ rfast_result rc Plan.Registers (channels_of d))%list in
+  inv_by w md os a ge true mode c initial pc u -> active_frame w md os a c s initial u -> Fuse.prepared_insts lead = [] ->
+  In (IFunc f) md -> Abi.lower_function (Abi.module_symbols md) f = Some pl ->
+  allocated_context (Abi.module_symbols md) f pl = Some rc -> rc_framed rc = true -> depth rc mod 16 = 0 ->
+  import_room args = true ->
+  mixed rc s u (view (lo_place lo f) st) (fun lw cap => forall K ro, active_demands w md c l u K ro ->
+    SelectRuntime.home_lower w K m ro u lw cap) args xs zs ->
+  resume = (pc + List.length lines)%nat -> placed_at (output_lines os) pc lines ->
+  (forall i, (pc < i < resume)%nat -> cut i = false) -> placed_at (output_lines os) resume moves ->
+  (forall p v, resume = S p -> stack u <= stack base -> 0 <= pop <= stack_slack - 16 ->
+    ImageRedirectPacket.prepared s u args zs (address_of a (S p)) v ->
+    (S p < List.length (output_lines os))%nat -> nth_error (output_lines os) p = Some (ins0 "call" [sym symbol]) ->
+    cut p = false -> via mode (cut p) l p v) -> via mode false initial pc u.
+Proof.
+  exact (setup_with_locals mode LocalExit s u pc f st [] label lead rest j cs m fuel pl rc d n symbol args xs zs).
 Qed.
 End Setup.
