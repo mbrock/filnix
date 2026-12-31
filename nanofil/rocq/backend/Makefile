@@ -434,6 +434,7 @@ AMD64 = Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Asm Amd64Xmm Amd64Tota
   RootLocalWrite RootLocalNext RootLocalStore RootLocalPointerStore RootLocalRead RootLocalAccess \
   RootSplitLet RootSplitConvert RootSpan \
   RootPollMoves RootPollCompose RootPolling RootSnapshotRow \
+  RootArm RootCompare RootBranch \
   RootFramed RootGrant RootGrantRows RootAllocSetup RootAllocMoves RootAllocation AdapterAlloc \
   RootDeclarationGrant RootDeclaration AdapterDeclaration \
   RootStoreResult RootStoreSegment RootStore AdapterStore \

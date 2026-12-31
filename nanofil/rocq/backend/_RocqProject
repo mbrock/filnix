@@ -2362,6 +2362,9 @@ RootPollMoves.v
 RootPollCompose.v
 RootPolling.v
 RootSnapshotRow.v
+RootArm.v
+RootCompare.v
+RootBranch.v
 RootFramed.v
 RootGrant.v
 RootGrantRows.v
