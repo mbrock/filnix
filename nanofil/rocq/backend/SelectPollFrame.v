@@ -99,16 +99,20 @@ Proof.
   unfold thread,outer. rewrite Init. apply Pages. right. change (tls (initial env) <= tls (initial env)+8+i < tls (initial env)+24). lia.
 Qed.
 
-Theorem slow_frame w md c pm rc s st v :
-  let outer := call_machine c in let p := top v + 8 in
-  ready w md c -> check pm rc = true -> exit_area rc s v -> body pm rc s st v ->
+(** Both entry conventions keep the thread header outside the stack.
+    The collector reads its [[origin]] within the common stack loan. *)
+Theorem slow_frame_by outer pm rc s st v :
+  let p := top v + 8 in
+  (tls outer + 24 <= limit outer - stack_slack \/ stack outer + 8 <= tls outer) ->
+  (forall q, limit outer - stack_slack <= q -> q <= stack outer -> accessible S64 q outer = true) ->
+  check pm rc = true -> exit_area rc s v -> body pm rc s st v ->
   stack s <= stack outer -> limit s = limit outer -> tls s = tls outer -> stack s mod 16 = 8 -> tls v = tls s ->
   limit outer <= stack v <= stack s /\ stack v mod 16 = 0 /\ protected pm rc s v /\
   top v <> 0 /\ effective_address (mkAddress RBP (eight - cx_base (rc_cx rc))) v = p /\
   stack v <= p /\ p + 8 <= stack s /\ (stack outer + 8 <= tls outer \/ tls outer + 24 <= stack v) /\
   accessible S64 p outer = true.
 Proof.
-  intros outer p Ready Test Area Body High Limit TLS Align Thread.
+  intros p Apart Read Test Area Body High Limit TLS Align Thread.
   pose proof (protects _ _ _ _ _ Test Area Body Thread) as Protect.
   unfold check in Test. rewrite !andb_true_iff,Z.leb_le,Z.eqb_eq in Test.
   destruct Test as [[[[[[Framed Base] Depth] _] _] _] _].
@@ -124,8 +128,21 @@ Proof.
     + unfold effective_address. cbn [address_base address_displacement]. pose proof (get_reg_range S64 RBP v).
       unfold eight. rewrite BP,wrap_small; lia.
     + split; [lia|]. split; [lia|]. split.
-      * destruct (initial_call _ _ _ Ready) as [[_ (spec & env & _ & _ & _ & Init & (_ & _ & _ & _ & [Apart _]) & _)] _].
-        change (tls (initial env)+24 <= limit (initial env)-stack_slack \/ stack (initial env)+8 <= tls (initial env)) in Apart.
-        rewrite <- Init in Apart. fold outer in Apart. unfold stack_slack in Apart. lia.
-      * apply (SelectTrace.stack_word w md c); [exact Ready|intros x _; reflexivity|fold outer; unfold stack_slack; lia|fold outer; lia].
+      * unfold stack_slack in Apart. lia.
+      * apply Read; unfold stack_slack; lia.
+Qed.
+
+Theorem slow_frame w md c pm rc s st v :
+  let outer := call_machine c in let p := top v + 8 in
+  ready w md c -> check pm rc = true -> exit_area rc s v -> body pm rc s st v ->
+  stack s <= stack outer -> limit s = limit outer -> tls s = tls outer -> stack s mod 16 = 8 -> tls v = tls s ->
+  limit outer <= stack v <= stack s /\ stack v mod 16 = 0 /\ protected pm rc s v /\
+  top v <> 0 /\ effective_address (mkAddress RBP (eight - cx_base (rc_cx rc))) v = p /\
+  stack v <= p /\ p + 8 <= stack s /\ (stack outer + 8 <= tls outer \/ tls outer + 24 <= stack v) /\
+  accessible S64 p outer = true.
+Proof.
+  intros outer p Ready. apply slow_frame_by.
+  - destruct (initial_call _ _ _ Ready) as [[_ (spec & env & _ & _ & _ & Init & (_ & _ & _ & _ & [Apart _]) & _)] _].
+    unfold outer. rewrite Init. exact Apart.
+  - intros q. apply (SelectTrace.stack_word w md c); [exact Ready|intros x _; reflexivity].
 Qed.

@@ -67,15 +67,16 @@ Definition root_word md rt v origin lf n p :=
     0 <= i < SelectRoots.count (entry_plan f pl) /\ accessible S64 (p+16+8*i) v = true /\
     encodes (lf_store lf (pm_lower (function_placement sy f) n)) (word_at v (p+16+8*i)).
 
-Theorem suspended_word w md rt c cs s v ls origin :
-  validated md -> plain_module md -> no_dropped_reads md -> ready w md c -> backed c v ->
+Theorem suspended_word_by md rt c cs s v ls origin :
+  validated md -> plain_module md -> no_dropped_reads md ->
+  (forall p, limit (call_machine c) - stack_slack <= p -> p <= stack (call_machine c) -> accessible S64 p v = true) ->
   chain md (call_machine c) cs s v ls -> Forall2 (SelectSuspended.caller md rt v) cs ls ->
   limit (call_machine c) - stack_slack + 8 <= stack s ->
   (forall q, In q ls -> linked_frame v origin q (word_at v (q+8))) ->
   forall k lf n, nth_error (map fst cs) k = Some lf -> In (n,P) (function_temps (lf_fn lf)) ->
     needed (lf_fn lf) (lf_at lf) n -> exists p, nth_error ls k = Some p /\ root_word md rt v origin lf n p.
 Proof.
-  intros Valid Plain Reads Ready Map Chain.
+  intros Valid Plain Reads Read Chain.
   induction Chain as [v|lf pd cs parent before u addr v ls pl rc sy f
     Chain IH Plan Ctx Body Range Order TLS Limit Top Regs Keep Args Bounds Link]; [intros _ _ _ [|k] lf n; discriminate|].
   intros All Low Links k target n Member N Need. rewrite pushed_stack in Low by lia.
@@ -100,7 +101,7 @@ Proof.
     split; [exact Kind|]. split; [exact Origin|]. split; [reflexivity|].
     split; [fold f sy; now rewrite Place|]. split; [unfold frame_link,at_slot; lia|]. split; [exact Bound|].
     replace (frame_link rc parent+16+8*j) with (at_slot parent d) by (unfold frame_link,at_slot; lia).
-    split; [apply (stack_word w md c); auto; lia|]. fold f sy. rewrite Place,Slot. unfold word_at.
+    split; [apply Read; lia|]. fold f sy. rewrite Place,Slot. unfold word_at.
     rewrite (read_at_agree S64 _ _ _ (Keep _ Word)). exact Bits.
   - cbn [map nth_error] in Member |- *. eapply IH; try eassumption; try reflexivity; [lia|].
     intros q Q. apply Links. now right.
@@ -109,9 +110,10 @@ Qed.
 (** A getter can call the collector in the middle of a block. The
     slot itself tells us that the compiler kept this pointer. We
     need no information about the instructions before the call. *)
-Theorem active_word w md rt c l s v ls origin pl rc which n d :
+Theorem active_word_by md rt c l s v ls origin pl rc which n d :
   let lf := lc_frame l in let f := lf_fn lf in let sy := Abi.module_symbols md in
-  validated md -> ready w md c -> backed c v ->
+  validated md ->
+  (forall p, limit (call_machine c) - stack_slack <= p -> p <= stack (call_machine c) -> accessible S64 p v = true) ->
   chain md (call_machine c) (lc_callers l) s v ls ->
   limit (call_machine c) - 16 <= stack v <= stack s -> tls v = tls s -> top v <> 0 ->
   In (IFunc f) md -> Abi.lower_function sy f = Some pl -> allocated_context sy f pl = Some rc ->
@@ -120,7 +122,7 @@ Theorem active_word w md rt c l s v ls origin pl rc which n d :
   In (n,P) (function_temps f) -> pm_lower (function_placement sy f) n = HSlot d ->
   root_word md rt v origin lf n (top v).
 Proof.
-    intros lf f sy Valid Ready Map Chain Range Thread Head Fn Plan Ctx Framed [Homes Frame] Kind Origin N Physical.
+    intros lf f sy Valid Read Chain Range Thread Head Fn Plan Ctx Framed [Homes Frame] Kind Origin N Physical.
     assert (Place : function_placement sy f = allocated_placement f pl rc) by (unfold function_placement; now rewrite Plan,Ctx).
     assert (Live : In n (materialized f (allocated_blocks pl))).
     { rewrite Place in Physical. cbn [pm_lower allocated_placement] in Physical. unfold lower_home in Physical.
@@ -141,5 +143,32 @@ Proof.
     split; [reflexivity|]. split; [exact Bound|].
     split; [|fold f sy; rewrite Place,Slot; exact Bits].
     pose proof (proj1 (chain_bounds _ _ _ _ _ _ Chain)). destruct Frame as [_ [SP _]].
-    apply (stack_word w md c); try assumption; unfold at_slot,stack_slack in *; lia.
+    apply Read; unfold at_slot,stack_slack in *; lia.
+Qed.
+
+Theorem suspended_word w md rt c cs s v ls origin :
+  validated md -> plain_module md -> no_dropped_reads md -> ready w md c -> backed c v ->
+  chain md (call_machine c) cs s v ls -> Forall2 (SelectSuspended.caller md rt v) cs ls ->
+  limit (call_machine c) - stack_slack + 8 <= stack s ->
+  (forall q, In q ls -> linked_frame v origin q (word_at v (q+8))) ->
+  forall k lf n, nth_error (map fst cs) k = Some lf -> In (n,P) (function_temps (lf_fn lf)) ->
+    needed (lf_fn lf) (lf_at lf) n -> exists p, nth_error ls k = Some p /\ root_word md rt v origin lf n p.
+Proof.
+  intros Valid Plain Reads Ready Map.
+  exact (suspended_word_by md rt c cs s v ls origin Valid Plain Reads (fun p => stack_word w md c v p Ready Map)).
+Qed.
+
+Theorem active_word w md rt c l s v ls origin pl rc which n d :
+  let lf := lc_frame l in let f := lf_fn lf in let sy := Abi.module_symbols md in
+  validated md -> ready w md c -> backed c v ->
+  chain md (call_machine c) (lc_callers l) s v ls ->
+  limit (call_machine c) - 16 <= stack v <= stack s -> tls v = tls s -> top v <> 0 ->
+  In (IFunc f) md -> Abi.lower_function sy f = Some pl -> allocated_context sy f pl = Some rc ->
+  rc_framed rc = true -> body (function_placement sy f) rc s (lf_store lf) v ->
+  In which ["n";"c"] -> symbol_address rt (origin_label (name_text (fn_name f)) which) = Some origin ->
+  In (n,P) (function_temps f) -> pm_lower (function_placement sy f) n = HSlot d ->
+  root_word md rt v origin lf n (top v).
+Proof.
+  intros lf f sy Valid Ready Map.
+  exact (active_word_by md rt c l s v ls origin pl rc which n d Valid (fun p => stack_word w md c v p Ready Map)).
 Qed.
