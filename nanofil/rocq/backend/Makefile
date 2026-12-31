@@ -390,6 +390,7 @@ AMD64 = Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Asm Amd64Xmm Amd64Tota
   PacketVisit PacketManifest PacketChoice PacketSend PacketReceipt PacketAccess PacketDriver PacketFast \
   PacketAccessChange PacketGuard PacketBridge PacketSegment PacketRow \
   Redirect DeliveryDesign DeliveryProof DeliveryGrant Returning DeliveryControl DirectFrameWitness DirectRoute BadDelivery \
+  End \
   Hit HitMachine HitPush HitFrame HitReturn HitEntry HitCursor HitHandler HitControl
 
 REGS = OrderProof RegsProof LivenessRounds LivenessSweep LivenessCells RegsLiveSets \

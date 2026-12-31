@@ -1,0 +1,11 @@
+<block id="b-2026-12-31-released-end" kind="finding" actor="T-01a2bdda-e8bc-705a-bf0a-7c98d56d6cca" created="2026-12-31T04:08:33Z">
+  <title>The linked safety theorems have contradictory premises for Hello’s main</title>
+  <about path="nanofil/rocq/backend/End.v" symbol="released_end"/>
+  <about path="nanofil/rocq/backend/DirectGrants.v" symbol="routed_grants"/>
+  <about path="nanofil/rocq/backend/DirectBuild.v"/>
+  <about path="nanofil/rocq/backend/DirectNoLocalsBuild.v"/>
+  <tag name="formal"/>
+  <p><code>DirectBuild.finite</code>, <code>DirectBuild.library_finite</code> and the theorems in <code>DirectNoLocalsBuild</code> are vacuous for every normal entry in a file that calls <code>filc_global_initialization_end@PLT</code> outside the compiled image. The precise stack condition is that the limit is at most 24 bytes above the entry stack pointer. GNU Hello’s <code>main</code> is one such root.</p>
+  <p>The loan scan asks the runtime to accept the call even when no initializer is active. The entry contract supplies just such a state. Moving the stack pointer down one word aligns it for the call and leaves the lock released. The runtime must return, but its contract requires an active initializer before it can return.</p>
+  <p>The per-file checks and the count of 73 files stand as counts. Until we repair the loan premise, these linked theorems promise nothing for the affected roots. We know of no unsafe execution.</p>
+</block>
