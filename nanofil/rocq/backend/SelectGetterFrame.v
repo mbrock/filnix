@@ -102,12 +102,16 @@ From Backend Require SelectPointerDemand.
 (** The getter can overwrite the scratch registers before the caller
     saves the result. We account for those registers in the store,
     and keep the old pointer evidence until the IR binds the result. *)
-Theorem returned w md os rt (a : addresses rt (output_lines os)) c s f st locals cs b ins j m fuel u t pl rc ls K ro K' ro' original arrays :
+Theorem returned_by w md os rt (a : addresses rt (output_lines os)) c public s f st locals cs b ins j m fuel u t pl rc ls K ro K' ro' original arrays :
   let outer := call_machine c in let sy := Abi.module_symbols md in let pm := function_placement sy f in
   let l := at_inst f st locals cs b ins j m fuel in
   let next := at_inst f (after_poll st t) locals cs b ins j m fuel in
-  validated md -> ready w md c -> origin_links w rt -> In (IFunc f) md ->
-  retained_on w md c l u K ro arrays -> mapped_slots w outer K m u ->
+  let base := call_machine public in let h := top_link base u in
+  preservation w md public -> origin_links w rt -> In (IFunc f) md ->
+  tls outer = tls base -> top outer = top base -> stack outer <= stack base ->
+  scan_shape w u (tls base) (stack u) h (word_at u (h+8)) ->
+  accessible S64 (top u+8) t = true ->
+  retained_on w md public l u K ro arrays -> mapped_slots w base K m u ->
   active_frame w md os a c s l u -> backed c u -> chain md outer cs s u ls ->
   Forall2 (SelectSuspended.caller md rt u) cs ls -> Abi.lower_function sy f = Some pl -> allocated_context sy f pl = Some rc ->
   rc_framed rc = true -> body pm rc s st u -> protected pm rc s u -> top u <> 0 ->
@@ -117,10 +121,11 @@ Theorem returned w md os rt (a : addresses rt (output_lines os)) c s f st locals
     symbol_address rt (origin_label (name_text (fn_name f)) "c") = Some (word_at t (top u+8))) ->
   metadata_kept w u t -> growth m K K' ro ro' ->
   demands w md K m ro u (with_store (lc_frame l) original) (get_reg S64 RBP u) [] -> waiting_all w md K m ro u cs ls ->
-  backed c t /\ active_frame w md os a c s next t /\ suspended_demands w md c next t K' ro' /\
-  demands w md K' m ro' t (with_store (lc_frame l) original) (get_reg S64 RBP t) [] /\ mapped_slots w outer K' m t.
+  backed c t /\ active_frame w md os a c s next t /\ suspended_demands w md public next t K' ro' /\
+  demands w md K' m ro' t (with_store (lc_frame l) original) (get_reg S64 RBP t) [] /\ mapped_slots w base K' m t.
 Proof.
-  intros outer sy pm l next Valid Ready Origins Fn Heap Scanned State Map Chain Parents Plan Ctx Framed Body Protect NZ Low Limit Room Sep Keep Origin Meta Grow Active Wait.
+  intros outer sy pm l next base head Ready Origins Fn TLS0 Top0 High0 Shape Readable Heap Scanned State Map Chain Parents Plan Ctx Framed Body Protect NZ Low Limit Room Sep Keep Origin Meta Grow Active Wait.
+  assert (HeadEq : forall v, top_link outer v = top_link base v) by (intro; unfold top_link; now rewrite TLS0).
   destruct (chain_bounds _ _ _ _ _ _ Chain) as (High & Bound & TLS).
   assert (Back : backed c t) by (intros x L; rewrite (intact_maps _ _ _ _ Keep _ L); now apply Map).
   pose proof (body_frame _ _ _ _ _ Body) as Frame. pose proof (proj1 Protect) as Thread.
@@ -150,7 +155,10 @@ Proof.
       * rewrite Same. exact (current_origin _ _ _ _ _ _ _ _ State _ _ Plan Ctx Framed).
       * exists "c". split; [right; now left|exact Changed]. }
   split; [exact Back|]. split; [exact Resume|]. split.
-  - eapply waiting_intro; [exact Later|exact After|].
+  - assert (Susp : suspended_demands w md c next t K' ro' -> suspended_demands w md public next t K' ro').
+    { unfold suspended_demands. cbn zeta. fold outer base. change (top_link outer outer) with (top outer).
+      change (top_link base base) with (top base). now rewrite Top0,HeadEq. }
+    apply Susp. eapply waiting_intro; [exact Later|exact After|].
       eapply waiting_change; [exact Chain|eapply SelectPointerDemand.waiting_move; [exact Chain|apply same_rows|intros lw cap H; eapply home_change; [exact H|reflexivity|exact (proj1 Grow)|exact (proj1 (proj2 Grow))|intros; now split]|intros h e Row New; exact (proj2 (proj2 Grow) h _ New Row eq_refl)|exact Wait]|reflexivity|apply same_rows|exact Meta|intros; apply Bytes; lia].
   - split.
     + intros n p Class Need Free Read d Slot.
@@ -162,14 +170,17 @@ Proof.
       change (home_lower w K' m ro' t (word_at t (at_slot s d)) (ptr_cap p)).
       rewrite (proj1 (stack_kept _ _ _ _ (proj1 Conv) _ Word)).
       eapply home_change; [exact Old|reflexivity|exact (proj1 Grow)|exact (proj1 (proj2 Grow))|exact Meta].
-    + assert (Head : top_link outer u = top u) by (unfold top_link; rewrite <- TLS,<- Thread; reflexivity).
-      eapply (resume_map w md os rt a c s l u t K ro arrays pl rc next K' Valid Ready Origins Map Fn Plan Ctx Framed State Heap Scanned);
+    + assert (Head : top_link base u = top u) by (rewrite <- HeadEq; unfold top_link; rewrite <- TLS,<- Thread; reflexivity).
+      eapply (resume_map_by w md os rt a public c s l u t K ro arrays pl rc next K' Ready Origins TLS0 Shape Fn Plan Ctx Framed State Heap Scanned);
         [|exact Meta| | | |reflexivity|exact Resume|intros x X; exact (proj1 (proj1 Grow x X))].
-      * eapply active_prefix; [exact Chain|exact Frame|exact Framed|exact (eq_trans Thread TLS)| |exact NZ|]; fold outer; lia.
-      * fold outer. rewrite Head. apply (intact_rows _ _ _ _ Keep).
+      * assert (Prefix : helper_prefix c u).
+        { eapply active_prefix; [exact Chain|exact Frame|exact Framed|exact (eq_trans Thread TLS)| |exact NZ|]; fold outer; lia. }
+        unfold helper_prefix in *. cbn zeta in Prefix |- *. fold outer in Prefix. fold base.
+        rewrite Top0,HeadEq in Prefix. destruct Prefix as (SP & Nonzero & Above & Nodes). repeat split; try assumption; lia.
+      * fold base. rewrite Head. apply (intact_rows _ _ _ _ Keep).
         exact (bounds _ _ _ _ _ _ (links _ _ _ _ _ _ _ _ State) High Frame Framed Thread Low Limit).
-      * fold outer. rewrite Head. apply (SelectTrace.stack_word w md c _ _ Ready Back); unfold stack_slack; fold outer; lia.
-      * fold outer. rewrite Head. intros p o Path Above Listed q (i & I & Good & Q) Away.
+      * fold base. now rewrite Head.
+      * fold base. rewrite Head. intros p o Path Above Listed q (i & I & Good & Q) Away.
         assert (Hi : top u <= p).
         { apply SelectMapStack.split_chain in Path; [|exact NZ]. destruct Path as [[-> _]|Old]; [lia|].
           unfold SelectMapStack.prior_origin in Old. rewrite (proj2 (previous _ _ _ Frame Framed Thread)) in Old.
@@ -178,6 +189,36 @@ Proof.
           High Frame Framed Thread Low Limit) _ _ Path Hi Low i _ (or_introl eq_refl) q Q).
         split; [exact Listed|]. split; [exact I|]. split.
         -- eapply SelectAuxKeep.lower_floor; [|exact Good]. lia.
-        -- pose proof (proj1 (proj2 (proj2 Scanned))) as Rows. fold outer in Rows. rewrite Head in Rows.
-           exact (proj1 (proj2 (proj2 (Rows _ _ Path) _ I))).
+        -- pose proof (proj1 (proj2 (proj2 Scanned))) as Rows. fold base in Rows. rewrite Head in Rows.
+           fold outer. rewrite TLS0. exact (proj1 (proj2 (proj2 (Rows _ _ Path) _ I))).
+Qed.
+
+(** On a fixed entry the original call also supplies the machine frame.
+    The stack loan still covers the origin word after the helper returns. *)
+Theorem returned w md os rt (a : addresses rt (output_lines os)) c s f st locals cs b ins j m fuel u t pl rc ls K ro K' ro' original arrays :
+  let outer := call_machine c in let sy := Abi.module_symbols md in let pm := function_placement sy f in
+  let l := at_inst f st locals cs b ins j m fuel in
+  let next := at_inst f (after_poll st t) locals cs b ins j m fuel in
+  validated md -> ready w md c -> origin_links w rt -> In (IFunc f) md ->
+  retained_on w md c l u K ro arrays -> mapped_slots w outer K m u ->
+  active_frame w md os a c s l u -> backed c u -> chain md outer cs s u ls ->
+  Forall2 (SelectSuspended.caller md rt u) cs ls -> Abi.lower_function sy f = Some pl -> allocated_context sy f pl = Some rc ->
+  rc_framed rc = true -> body pm rc s st u -> protected pm rc s u -> top u <> 0 ->
+  stack u <= top u -> top u+16 <= stack s -> limit outer <= stack u ->
+  (stack outer+8 <= tls outer \/ tls outer+24 <= stack u) ->
+  intact w c u t -> (word_at t (top u+8) = word_at u (top u+8) \/
+    symbol_address rt (origin_label (name_text (fn_name f)) "c") = Some (word_at t (top u+8))) ->
+  metadata_kept w u t -> growth m K K' ro ro' ->
+  demands w md K m ro u (with_store (lc_frame l) original) (get_reg S64 RBP u) [] -> waiting_all w md K m ro u cs ls ->
+  backed c t /\ active_frame w md os a c s next t /\ suspended_demands w md c next t K' ro' /\
+  demands w md K' m ro' t (with_store (lc_frame l) original) (get_reg S64 RBP t) [] /\ mapped_slots w outer K' m t.
+Proof.
+  intros outer sy pm l next Valid Ready Origins Fn Heap Scanned State Map Chain Parents Plan Ctx Framed Body Protect NZ Low Limit Room Sep Keep Origin Meta Grow Active Wait.
+  refine (returned_by w md os rt a c c s f st locals cs b ins j m fuel u t pl rc ls K ro K' ro' original arrays
+    (fixed_preservation _ _ _ Ready) Origins Fn eq_refl eq_refl (Z.le_refl _)
+    (proj1 (SelectMapActive.active_shape w md os rt a c s l u K ro arrays Valid Ready Origins Map Fn State Heap (proj1 Scanned)))
+    _ Heap Scanned State Map Chain Parents Plan Ctx Framed Body Protect NZ Low Limit Room Sep Keep Origin Meta Grow Active Wait).
+  pose proof (proj1 (chain_bounds _ _ _ _ _ _ Chain)) as High.
+  apply (SelectTrace.stack_word w md c _ _ Ready); [|unfold stack_slack; fold outer; lia|fold outer; lia].
+  intros x L. rewrite (intact_maps _ _ _ _ Keep _ L). now apply Map.
 Qed.

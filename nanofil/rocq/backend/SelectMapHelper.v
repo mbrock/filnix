@@ -29,29 +29,32 @@ Proof.
     exists i. rewrite M. split; [exact I|split; [now apply Slots|reflexivity]].
 Qed.
 
-Theorem collect_map w md os rt (a : addresses rt (output_lines os)) c s l u v K ro arrays pl rc which origin :
+(** The public call supplies the collector's map. The active [[frame]]
+    may belong to a private body that shares the public thread. *)
+Theorem collect_map_by w md os rt (a : addresses rt (output_lines os)) c inner s l u v K ro arrays pl rc which origin :
   let base := call_machine c in let h := top_link base u in let f := lf_fn (lc_frame l) in
-  validated md -> ready w md c -> origin_links w rt -> backed c u -> In (IFunc f) md ->
+  validated md -> preservation w md c -> origin_links w rt -> tls (call_machine inner) = tls base ->
+  scan_shape w u (tls base) (stack u) h (word_at u (h+8)) -> In (IFunc f) md ->
   Abi.lower_function (Abi.module_symbols md) f = Some pl -> allocated_context (Abi.module_symbols md) f pl = Some rc ->
-  rc_framed rc = true -> active_frame w md os a c s l u -> retained_on w md c l u K ro arrays ->
+  rc_framed rc = true -> active_frame w md os a inner s l u -> retained_on w md c l u K ro arrays ->
   mapped_slots w base K (lc_mem l) u -> top v = h -> bytes v = bytes u -> mapped v = mapped u ->
   In which ["n"%string;"c"%string] -> symbol_address rt (origin_label (name_text (fn_name f)) which) = Some origin ->
   mapped_slots w base (fun b => K b /\ traced w K v origin (lc_mem l) b) (lc_mem l) u /\
   ((forall b, lf_at (lc_frame l) <> Enter b None) -> SelectLocalState.live w md c l u ->
     local_roots w md c l u K ro -> local_roots w md c l u (fun b => K b /\ traced w K v origin (lc_mem l) b) ro).
 Proof.
-  intros base h f Valid Ready Origins Back Fn Plan Ctx Framed State Heap (Outer & Words & Arrays) Top B M Kind Addr.
-  pose proof (proj1 (active_shape _ _ _ _ _ _ _ _ _ _ _ _ Valid Ready Origins Back Fn State Heap Outer)) as Shape.
+  intros base h f Valid Ready Origins Thread Shape Fn Plan Ctx Framed State Heap (Outer & Words & Arrays) Top B M Kind Addr.
   destruct (suspended_at _ _ _ _ _ _ _ _ State) as (ls & Chain & _).
   destruct (chain_bounds _ _ _ _ _ _ Chain) as (_ & _ & TLS).
+  unfold base in Thread. rewrite Thread in TLS.
   destruct (here _ _ _ _ _ _ _ _ State) as (p & r & P & C & Body).
   unfold f in *. rewrite Plan in P. injection P as <-. rewrite Ctx in C. injection C as <-.
   destruct (current_origin _ _ _ _ _ _ _ _ State _ _ Plan Ctx Framed) as (old & Which & Symbol).
   assert (Link : h = frame_link rc s).
   { unfold h,base,top_link. rewrite <- TLS. fold (top_link s u). now rewrite (frame_top _ _ _ (body_frame _ _ _ _ _ Body)),Framed. }
   rewrite <- Link in Symbol. pose proof (metadata_at _ _ _ _ _ _ _ _ Heap) as Meta.
-  pose proof (loaded_origin _ _ _ _ _ _ _ _ _ Ready Origins Meta Fn Plan Which Symbol) as Old.
-  pose proof (loaded_origin _ _ _ _ _ _ _ _ _ Ready Origins Meta Fn Plan Kind Addr) as New.
+  pose proof (loaded_origin_by _ _ _ _ _ _ _ _ _ Ready Origins Meta Fn Plan Which Symbol) as Old.
+  pose proof (loaded_origin_by _ _ _ _ _ _ _ _ _ Ready Origins Meta Fn Plan Kind Addr) as New.
   pose proof (switch_origin _ _ _ _ _ _ _ _ _ _ Old New (conj Shape Words)) as Passed.
   split.
   2: { intros At Live [Exclude Homes]. split; [intros x n b X Y Z; exact (Exclude x n b X Y (proj1 Z))|].
@@ -76,31 +79,33 @@ Qed.
 
 (** A helper can add objects to the retained set. Its caller still
     needs every older slot, including the ones above the stack loan. *)
-Theorem resume_map w md os rt (a : addresses rt (output_lines os)) c s l u t K ro arrays pl rc next (K' : oid -> Prop) :
+Theorem resume_map_by w md os rt (a : addresses rt (output_lines os)) c inner s l u t K ro arrays pl rc next (K' : oid -> Prop) :
   let base := call_machine c in let h := top_link base u in let f := lf_fn (lc_frame l) in
-  validated md -> ready w md c -> origin_links w rt -> backed c u -> In (IFunc f) md ->
+  preservation w md c -> origin_links w rt -> tls (call_machine inner) = tls base ->
+  scan_shape w u (tls base) (stack u) h (word_at u (h+8)) -> In (IFunc f) md ->
   Abi.lower_function (Abi.module_symbols md) f = Some pl -> allocated_context (Abi.module_symbols md) f pl = Some rc ->
-  rc_framed rc = true -> active_frame w md os a c s l u -> retained_on w md c l u K ro arrays ->
+  rc_framed rc = true -> active_frame w md os a inner s l u -> retained_on w md c l u K ro arrays ->
   mapped_slots w base K (lc_mem l) u -> helper_prefix c u -> metadata_kept w u t ->
   row_storage w u t h (word_at u (h+8)) -> accessible S64 (h+8) t = true ->
   (forall p o, frame_chain u h (word_at u (h+8)) p o -> stack u <= p -> listed w o (word_at u o) ->
     forall q, aux_storage u (stack base+8) p o q -> aux_apart (tls base) q -> same_word u t q) ->
-  lf_fn (lc_frame next) = f -> active_frame w md os a c s next t ->
+  lf_fn (lc_frame next) = f -> active_frame w md os a inner s next t ->
   (forall b, K b -> K' b) -> mapped_slots w base K' (lc_mem l) t.
 Proof.
-  intros base h f Valid Ready Origins Back Fn Plan Ctx Framed State Heap (Outer & Words & Arrays)
+  intros base h f Ready Origins Thread Shape Fn Plan Ctx Framed State Heap (Outer & Words & Arrays)
     (Range & NZ & Low & ls & Prefix) Meta Keep Read Kept Same After Grow.
   pose proof (metadata_at _ _ _ _ _ _ _ _ Heap) as Start.
-  pose proof (proj1 (active_shape _ _ _ _ _ _ _ _ _ _ _ _ Valid Ready Origins Back Fn State Heap Outer)) as Shape.
+  destruct (entry_frames _ _ _ Ready) as [first Roots].
   split.
-  - eapply helper_outer; [exact (initial_shape _ _ _ Ready)|exact (links_held _ _ _ _ _ _ _ _ (outside_at _ _ _ _ _ _ _ _ Heap))|
+  - eapply helper_outer; [exact (proj1 (proj1 (proj1 (import_map _ _ _ _) Roots)))|exact (links_held _ _ _ _ _ _ _ _ (outside_at _ _ _ _ _ _ _ _ Heap))|
       exact Outer|exact Start|exact Range|exact NZ|exact Low|exact Prefix|exact Keep].
   - assert (Later : all_slots w K' (lc_mem l) t (tls base) (stack u) h (word_at u (h+8))).
     { eapply helper_map; [exact (conj Shape Words)|exact Meta|exact Keep|auto|].
       intros b obj Member At. split; [now apply Grow|now exists obj]. }
     destruct (suspended_at _ _ _ _ _ _ _ _ State) as (links & Chain & _).
     destruct (chain_bounds _ _ _ _ _ _ Chain) as (_ & _ & TLS).
-    assert (Link : forall q v, lf_fn (lc_frame q) = f -> active_frame w md os a c s q v ->
+    unfold base in Thread. rewrite Thread in TLS.
+    assert (Link : forall q v, lf_fn (lc_frame q) = f -> active_frame w md os a inner s q v ->
       top_link base v = frame_link rc s /\ exists which, In which ["n"%string;"c"%string] /\
         symbol_address rt (origin_label (name_text (fn_name f)) which) = Some (word_at v (frame_link rc s+8))).
     { intros q v Eq Active. rewrite <- Eq in Plan,Ctx |- *. split.
@@ -113,10 +118,48 @@ Proof.
     rewrite End,<- Head. rewrite <- Head in Before,Now.
     assert (Last : metadata_kept w base t).
     { intros x M. destruct (Start x M), (Meta x M). unfold base. split; congruence. }
-    pose proof (loaded_origin _ _ _ _ _ _ _ _ _ Ready Origins Last Fn Plan X Before) as Old.
-    pose proof (loaded_origin _ _ _ _ _ _ _ _ _ Ready Origins Last Fn Plan Y Now) as New.
+    pose proof (loaded_origin_by _ _ _ _ _ _ _ _ _ Ready Origins Last Fn Plan X Before) as Old.
+    pose proof (loaded_origin_by _ _ _ _ _ _ _ _ _ Ready Origins Last Fn Plan Y Now) as New.
     split; [exact (proj2 (switch_origin _ _ _ _ _ _ _ _ _ _ Old New Later))|].
     eapply switch_aux; [exact Old|exact New|].
     eapply SelectAuxKeep.keep_rows; [exact Shape|exact Arrays|exact Meta|exact Keep|exact Kept|].
     intros b obj Kept' At. split; [now apply Grow|now exists obj].
+Qed.
+
+Theorem collect_map w md os rt (a : addresses rt (output_lines os)) c s l u v K ro arrays pl rc which origin :
+  let base := call_machine c in let h := top_link base u in let f := lf_fn (lc_frame l) in
+  validated md -> ready w md c -> origin_links w rt -> backed c u -> In (IFunc f) md ->
+  Abi.lower_function (Abi.module_symbols md) f = Some pl -> allocated_context (Abi.module_symbols md) f pl = Some rc ->
+  rc_framed rc = true -> active_frame w md os a c s l u -> retained_on w md c l u K ro arrays ->
+  mapped_slots w base K (lc_mem l) u -> top v = h -> bytes v = bytes u -> mapped v = mapped u ->
+  In which ["n"%string;"c"%string] -> symbol_address rt (origin_label (name_text (fn_name f)) which) = Some origin ->
+  mapped_slots w base (fun b => K b /\ traced w K v origin (lc_mem l) b) (lc_mem l) u /\
+  ((forall b, lf_at (lc_frame l) <> Enter b None) -> SelectLocalState.live w md c l u ->
+    local_roots w md c l u K ro -> local_roots w md c l u (fun b => K b /\ traced w K v origin (lc_mem l) b) ro).
+Proof.
+  intros base h f Valid Ready Origins Back Fn Plan Ctx Framed State Heap Slots.
+  exact (collect_map_by w md os rt a c c s l u v K ro arrays pl rc which origin Valid
+    (fixed_preservation _ _ _ Ready) Origins eq_refl
+    (proj1 (active_shape _ _ _ _ _ _ _ _ _ _ _ _ Valid Ready Origins Back Fn State Heap (proj1 Slots)))
+    Fn Plan Ctx Framed State Heap Slots).
+Qed.
+
+(** A fixed call supplies both the active frame and the public map. *)
+Theorem resume_map w md os rt (a : addresses rt (output_lines os)) c s l u t K ro arrays pl rc next (K' : oid -> Prop) :
+  let base := call_machine c in let h := top_link base u in let f := lf_fn (lc_frame l) in
+  validated md -> ready w md c -> origin_links w rt -> backed c u -> In (IFunc f) md ->
+  Abi.lower_function (Abi.module_symbols md) f = Some pl -> allocated_context (Abi.module_symbols md) f pl = Some rc ->
+  rc_framed rc = true -> active_frame w md os a c s l u -> retained_on w md c l u K ro arrays ->
+  mapped_slots w base K (lc_mem l) u -> helper_prefix c u -> metadata_kept w u t ->
+  row_storage w u t h (word_at u (h+8)) -> accessible S64 (h+8) t = true ->
+  (forall p o, frame_chain u h (word_at u (h+8)) p o -> stack u <= p -> listed w o (word_at u o) ->
+    forall q, aux_storage u (stack base+8) p o q -> aux_apart (tls base) q -> same_word u t q) ->
+  lf_fn (lc_frame next) = f -> active_frame w md os a c s next t ->
+  (forall b, K b -> K' b) -> mapped_slots w base K' (lc_mem l) t.
+Proof.
+  intros base h f Valid Ready Origins Back Fn Plan Ctx Framed State Heap Slots.
+  exact (resume_map_by w md os rt a c c s l u t K ro arrays pl rc next K'
+    (fixed_preservation _ _ _ Ready) Origins eq_refl
+    (proj1 (active_shape _ _ _ _ _ _ _ _ _ _ _ _ Valid Ready Origins Back Fn State Heap (proj1 Slots)))
+    Fn Plan Ctx Framed State Heap Slots).
 Qed.
