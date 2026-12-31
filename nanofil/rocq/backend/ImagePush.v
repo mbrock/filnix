@@ -66,7 +66,7 @@ Proof.
   clear Resume. destruct Offer as [name k r site b xs m F thread D' Over Ask|
     name x site b xs m F thread D' Bound Ask Key Answer|
     line n k r m receive Local Form Route Target Align Limit Low High Mem Request|
-    site b xs m F thread D' sig Ask Sig Jump|site b xs m F thread D' j' q' r k Ask Route Def Hit].
+    site b xs m F thread D' sig Ask _ Sig Jump|site b xs m F thread D' j' q' r k Ask _ Route Def Hit].
   - pose proof (ImageRoutes.redirect files locate units relocate i Linked (ins0 "call" [sym name]) u name k r eq_refl Over) as Hit.
     rewrite Away in Hit. injection Hit as J Q. subst k r.
     specialize (Unique ltac:(discriminate)).

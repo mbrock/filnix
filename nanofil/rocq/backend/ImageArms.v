@@ -110,7 +110,7 @@ Proof.
   injection Decode as Eq. subst.
   destruct Ask as [s j' q' site b xs m F thread D' Over Args|
     s x site b xs m F thread D' Bound Args Key Answer|
-    l n j' q' m receive NoLabel Getter Rest|site b xs m F thread D' sig Request Sig Jump|site b xs m F thread D' j' q' rr kk Ask Route Def Hit].
+    l n j' q' m receive NoLabel Getter Rest|site b xs m F thread D' sig Request _ Sig Jump|site b xs m F thread D' j' q' rr kk Ask _ Route Def Hit].
   - change (option_map Report (reporter_reason s) = Some (Indirect a)) in Extra.
     destruct (reporter_reason s); discriminate.
   - rewrite (ImageBinding.missed _ _ _ _ _ _ _ _ Bound) in Away. discriminate.

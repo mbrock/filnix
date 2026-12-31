@@ -1,7 +1,7 @@
 (** The sender calls the [[getter]] and then the variadic function.
     We use the instruction trace to recover the arguments at each call
     and the machine state that each return delivers. *)
-From Stdlib Require Import List String Bool ZArith Lia.
+From Stdlib Require Import List String Bool ZArith Lia Relations.
 From Nanofil Require Import Term Maps Syntax Values Memory Runtime Semantics ExternalMachine.
 From Backend Require Import Asm Plan Abi Layout Regs Amd64Flow Amd64Step Amd64File Amd64Machine
   Amd64Word Amd64Memory Amd64Procedure Amd64AuditInterface Amd64ProcedureLoop SelectFootprint
@@ -73,8 +73,11 @@ Proof.
     split; [exact Push|]. exists acc. split; [|exact Continue].
     eapply getter_call with (n:=n) (m:=mem); [reflexivity|now rewrite <- Eq|exact Away|exact Route|exact Align|exact Limit|exact Slack|exact Upper|exact Hist|exact Request].
   - change (Some SelectIndirectLink.generic_line = Some l) in At. injection At as <-.
-    assert (Decode : exists a, file_decode (code A) SelectIndirectLink.generic_line = Some (Extra (Indirect a))) by (eexists; reflexivity).
-    destruct Decode as [a Decode].
-    destruct (PacketWitness.thunk src empty_frame first p (before hs) SelectIndirectLink.generic_line a dst q Active eq_refl Decode Away) as (Push & [[Bad _]|[_ (si & b & vs & mem & C & th & D0 & r0 & Ask & Route & Def & Continue)]]); [discriminate Bad|].
-    split; [exact Push|]. eexists. split; [eapply generic_call; [exact Ask|exact Route|exact Def|exact Away]|exact Continue].
+    split; [exact (proj1 (PacketWitness.thunk src empty_frame first p (before hs)
+      SelectIndirectLink.generic_line (mkAddress RSI 8) dst q Active eq_refl eq_refl Away))|].
+    eexists. split.
+    + eapply generic_call; [exact (PacketInputs.ask hs)| |exact (proj1 (proj2 PacketAsk.packet_entry))|
+        exact (proj1 (proj2 (proj2 PacketAsk.packet_entry)))|exact Away].
+      eexists. split; [eexists; exists (-1); split; [reflexivity|apply rt_refl]|reflexivity].
+    + intros v _. left. repeat split.
 Qed.

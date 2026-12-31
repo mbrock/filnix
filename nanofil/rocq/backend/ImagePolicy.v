@@ -8,7 +8,7 @@ From Nanofil Require Import Syntax Values Memory Semantics ExternalMachine.
 From Backend Require Import Asm Layout Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Flow
   Amd64Procedure Amd64ProcedureLoop Amd64File Gimso SelectTerms SelectRep SelectRuntime
   SelectContext SelectFramedSafety SelectImport SelectCrossEntry SelectCrossEdge FunctionImage FileCuts.
-From Backend Require SelectRun SelectRouting SelectExternal LinkedIR Abi SelectOutsideForm.
+From Backend Require SelectRun SelectRouting SelectExternal LinkedIR Abi SelectOutsideForm OpenIR.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope Z_scope.
@@ -54,12 +54,14 @@ Inductive offer (c : function_call) (p : nat) (u : machine) : line -> (machine -
     getter_request files w c i j n l u receive -> offer c p u l receive
 | fast_call site b xs m F thread D' sig :
     ask w A c site b xs m p u F thread D' ->
+    (exists d, OpenIR.open_ir_reaches (LinkedIR.E_link L) (env A) c d /\ c_mem d = m) ->
     Abi.call_signature (site_result site) (site_args site) = Some sig ->
     nth_error (code A) (S p) = Some (ins0 "jmp" [sym (SelectOutsideForm.out (site_name site) sig)]) ->
     offer c p u fast_line (delivery p u site b xs m F D')
 | generic_call site b xs m F thread D' j q r :
     let k := address_of (addr A) (S p) in
     SelectLibrary.generic_ask w (program A) (addr A) (table A) c site b xs m p u F thread D' ->
+    (exists d, OpenIR.open_ir_reaches (LinkedIR.E_link L) (env A) c d /\ c_mem d = m) ->
     getter_route files locate i j r (site_name site) -> defines_packet (files j) site ->
     foreign files locate relocate i SelectIndirectLink.generic_line u = Some (j,q) ->
     offer c p u SelectIndirectLink.generic_line
