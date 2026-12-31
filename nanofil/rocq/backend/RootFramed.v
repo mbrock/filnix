@@ -14,31 +14,32 @@ From Backend Require RootSaved RootScan RootKind RootHelper PacketRoot PacketTra
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope Z_scope.
-Theorem framed_call_by {OutsideStep : OpenIR.effect} {result : FileCall.exit_contract} {rt os} (a : addresses rt (output_lines os)) c inner ge (mode : routing a) rep pc u
-    w md K ro arrays s f original st locals cs b ins j m fuel pl rc name :
+
+(** An atomic store and a barrier have different failure rules. Both
+    helpers see the same live slots and must preserve the same return
+    address. We can trace those slots before choosing either helper. *)
+Lemma collect {rt os} (a : addresses rt (output_lines os)) c inner u
+    w md K ro arrays s f original st locals cs b ins j m fuel pl rc :
   let outer := call_machine c in let sy := Abi.module_symbols md in let pm := function_placement sy f in
   let l := at_inst f original locals cs b ins j m fuel in let curr := at_inst f st locals cs b ins j m fuel in
-  let run := run_by mode (OutsideStep:=OutsideStep) BufferEntry.owned result ge (layout_of md) (cuts os md) rep c in
-  validated md -> plain_module md -> no_dropped_reads md -> compiles_to_amd64 md (output_lines os) ->
-  honest w rt -> RootSaved.setup w md c inner -> returns_outside a c /\ RootKind.support w md os a mode c ->
+  validated md -> plain_module md -> no_dropped_reads md -> honest w rt -> RootSaved.setup w md c inner ->
   In (IFunc f) md -> Abi.lower_function sy f = Some pl -> allocated_context sy f pl = Some rc ->
   SelectPollFrame.check pm rc = true -> active_frame w md os a inner s curr u -> PacketRoot.backed c u -> retained_on w md c l u K ro arrays ->
   demands w md K m ro u (lc_frame l) (get_reg S64 RBP u) [] -> suspended_demands w md c l u K ro ->
-  mapped_slots w outer K m u -> tls u = tls s -> frame_helper name ->
-  (forall why, allowed_stop w name u why -> finished result ge (layout_of md) c l (RuntimeStop name why) u) ->
-  reaches mode c pc u -> nth_error (output_lines os) pc = Some (ins0 "call" [plt name]) ->
-  (forall t K', let next := at_inst f (after_poll st t) locals cs b ins j m fuel in
-    valid_call w name u -> borrows w (PacketTransfer.physical c) name u -> call_helper rt name u = Some t ->
-    borrowed_storage w (PacketTransfer.physical c) name u t -> helper_prefix c u -> reaches mode c (S pc) t ->
-    (forall d, K' d -> K d) -> retained_on w md c l u K' ro arrays -> rooted w K' u (word_at u (top u+8)) m ->
-    demands w md K' m ro u (lc_frame l) (get_reg S64 RBP u) [] ->
-    (SelectLocalState.live w md c l u -> local_roots w md c l u K ro -> local_roots w md c l u K' ro) ->
-    (thread_call 0 None u t -> PacketRoot.backed c t /\ active_frame w md os a inner s next t /\
+  mapped_slots w outer K m u -> tls u = tls s ->
+  limit outer <= stack u <= stack outer /\ stack u mod 16 = 0 /\ tls u = tls outer /\
+  stack u <= top u /\ top u <> 0 /\ helper_prefix c u /\ exists K',
+    (forall d, K' d -> K d) /\ retained_on w md c l u K' ro arrays /\ rooted w K' u (word_at u (top u+8)) m /\
+    demands w md K' m ro u (lc_frame l) (get_reg S64 RBP u) [] /\
+    (SelectLocalState.live w md c l u -> local_roots w md c l u K ro -> local_roots w md c l u K' ro) /\
+    forall name t, let next := at_inst f (after_poll st t) locals cs b ins j m fuel in
+      borrowed_storage w (PacketTransfer.physical c) name u t -> intact w (PacketTransfer.physical c) u t ->
+      word_at t (top u+8) = word_at u (top u+8) ->
+      PacketRoot.backed c t /\ active_frame w md os a inner s next t /\
       suspended_demands w md c next t K' ro /\ demands w md K' m ro t (lc_frame l) (get_reg S64 RBP t) [] /\
-      mapped_slots w outer K' m t) ->
-    run (cuts os md (S pc)) l (S pc) t) -> run false l pc u.
+      mapped_slots w outer K' m t.
 Proof.
-  intros outer sy pm l curr run Valid Plain Reads Built H Setup Out Fn Plan Ctx Check State Map Heap Live Wait Scanned TLS Kind Stops Reach Line Done.
+  intros outer sy pm l curr Valid Plain Reads H Setup Fn Plan Ctx Check State Map Heap Live Wait Scanned TLS.
   pose proof (RootSaved.ready _ _ _ _ Setup) as Ready.
   pose proof (ColdOrigin.source_preservation w md c (proj2 (ColdOrigin.source_entry _ _ _) (or_intror Ready))) as Preserve.
   pose proof (ProviderRoot.below _ _ (RootSaved.root _ _ _ _ Setup)) as Below.
@@ -76,40 +77,76 @@ Proof.
     ltac:(intros p L U; apply (RootScan.stack_word _ _ _ u p Ready Map); fold outer; lia) T Saved Chain Parents
     ltac:(lia) TLS NZ Fn Plan Ctx Framed Body Either Symbol Current Live (proj2 (proj2 Scanned)) All) as (Kept & Roots & Now & Older).
   assert (Before : retained_on w md c l u small ro arrays) by (destruct Kept; constructor; assumption).
+  assert (Prefix : helper_prefix c u).
+  { pose proof (active_prefix inner _ _ _ _ _ _ Chain Frame Framed (eq_trans TLS Thread) ltac:(lia) NZ ltac:(lia)) as Pre.
+    unfold helper_prefix in Pre |- *. cbv zeta in Pre |- *. fold outer.
+    unfold top_link in Pre |- *. rewrite T,Saved in Pre. destruct Pre as (_ & Ne & Bound & Prefix).
+    split; [lia|]. split; [exact Ne|]. split; [lia|exact Prefix]. }
+  pose proof (SelectRuntime.linked_origins _ _ H) as Origins.
+  pose proof (proj1 (RootScan.active_shape w md os rt a inner c s curr u K ro arrays Valid Setup Origins Map Fn State Current (proj1 Scanned))) as Shape.
+  pose proof (collect_map_by w md os rt a c inner s curr u u K ro arrays pl rc which _ Valid Preserve Origins T Shape Fn Plan Ctx Framed State Current Scanned
+    ltac:(fold outer; unfold top_link; rewrite <- T,<- Thread,<- TLS; reflexivity) eq_refl eq_refl Either Symbol) as [Small Trace].
+  split; [lia|]. split; [exact Align|]. split; [congruence|]. split; [exact Low|]. split; [exact NZ|].
+  split; [exact Prefix|]. exists small. split; [intros d P; exact (proj1 P)|].
+  split; [exact Before|]. split; [exact Roots|]. split; [exact Now|]. split; [apply Trace; discriminate|].
+  intros name t next Storage Keep Origin.
+  assert (Loaned : forall x, lent inner x -> lent (PacketTransfer.physical c) x).
+  { intros x X. apply (proj1 (PacketTransfer.physical_loan _ _ Test)). exact (RootSaved.subloan _ _ _ _ Setup x X). }
+  assert (Safe : intact w inner u t).
+  { destruct Keep as [Regs Head Bound Links Maps Stack Meta Rows Arrays]. constructor; try assumption.
+    - unfold top_link. rewrite T. exact Head.
+    - rewrite T. exact Bound.
+    - intros x X. now apply Maps,Loaned.
+    - intros x [X Hi] Away. rewrite T in Away. apply Stack; [split; [now apply Loaned|change (x < stack outer+8); lia]|exact Away].
+    - rewrite T. exact Arrays. }
+  assert (Back : PacketRoot.backed c t).
+  { intros x X. rewrite (proj1 Storage x (proj1 (PacketTransfer.physical_loan _ _ Test) X)). exact (Map x X). }
+  split; [exact Back|].
+  refine (proj2 (returned_by w md os rt a inner c s f st locals cs b ins j m fuel u t pl rc ls small ro small ro original arrays Preserve Origins Fn T Saved (Z.lt_le_incl _ _ Below) Shape _ Kept Small State (RootSaved.backing _ _ _ _ Setup _ Map) Chain Parents
+    Plan Ctx Framed Body Protect NZ Low ltac:(lia) ltac:(lia) ltac:(lia) Safe (or_introl Origin)
+    (proj1 (proj2 (proj2 (proj2 (proj2 Storage))))) ltac:(split; auto) Now Older)).
+  apply (RootScan.stack_word _ _ _ t _ Ready Back); fold outer; unfold stack_slack; lia.
+Qed.
+
+Theorem framed_call_by {OutsideStep : OpenIR.effect} {result : FileCall.exit_contract} {rt os} (a : addresses rt (output_lines os)) c inner ge (mode : routing a) rep pc u
+    w md K ro arrays s f original st locals cs b ins j m fuel pl rc name :
+  let outer := call_machine c in let sy := Abi.module_symbols md in let pm := function_placement sy f in
+  let l := at_inst f original locals cs b ins j m fuel in let curr := at_inst f st locals cs b ins j m fuel in
+  let run := run_by mode (OutsideStep:=OutsideStep) BufferEntry.owned result ge (layout_of md) (cuts os md) rep c in
+  validated md -> plain_module md -> no_dropped_reads md -> compiles_to_amd64 md (output_lines os) ->
+  honest w rt -> RootSaved.setup w md c inner -> returns_outside a c /\ RootKind.support w md os a mode c ->
+  In (IFunc f) md -> Abi.lower_function sy f = Some pl -> allocated_context sy f pl = Some rc ->
+  SelectPollFrame.check pm rc = true -> active_frame w md os a inner s curr u -> PacketRoot.backed c u -> retained_on w md c l u K ro arrays ->
+  demands w md K m ro u (lc_frame l) (get_reg S64 RBP u) [] -> suspended_demands w md c l u K ro ->
+  mapped_slots w outer K m u -> tls u = tls s -> frame_helper name ->
+  (forall why, allowed_stop w name u why -> finished result ge (layout_of md) c l (RuntimeStop name why) u) ->
+  reaches mode c pc u -> nth_error (output_lines os) pc = Some (ins0 "call" [plt name]) ->
+  (forall t K', let next := at_inst f (after_poll st t) locals cs b ins j m fuel in
+    valid_call w name u -> borrows w (PacketTransfer.physical c) name u -> call_helper rt name u = Some t ->
+    borrowed_storage w (PacketTransfer.physical c) name u t -> helper_prefix c u -> reaches mode c (S pc) t ->
+    (forall d, K' d -> K d) -> retained_on w md c l u K' ro arrays -> rooted w K' u (word_at u (top u+8)) m ->
+    demands w md K' m ro u (lc_frame l) (get_reg S64 RBP u) [] ->
+    (SelectLocalState.live w md c l u -> local_roots w md c l u K ro -> local_roots w md c l u K' ro) ->
+    (thread_call 0 None u t -> PacketRoot.backed c t /\ active_frame w md os a inner s next t /\
+      suspended_demands w md c next t K' ro /\ demands w md K' m ro t (lc_frame l) (get_reg S64 RBP t) [] /\
+      mapped_slots w outer K' m t) ->
+    run (cuts os md (S pc)) l (S pc) t) -> run false l pc u.
+Proof.
+  intros outer sy pm l curr run Valid Plain Reads Built H Setup Out Fn Plan Ctx Check State Map Heap Live Wait Scanned TLS Kind Stops Reach Line Done.
+  pose proof (RootSaved.ready _ _ _ _ Setup) as Ready.
+  destruct (collect a c inner u w md K ro arrays s f original st locals cs b ins j m fuel pl rc
+    Valid Plain Reads H Setup Fn Plan Ctx Check State Map Heap Live Wait Scanned TLS)
+    as (Range & Align & Thread & Low & NZ & Prefix & small & Sub & Before & Roots & Now & Trace & Resume).
+  fold outer in Range.
   eapply (RootHelper.line w md a mode ge _ _ rep c l pc u name); [exact Ready|exact H|exact Built|exact Out|exact Reach|exact Line| |destruct Kind as [->|[->|[->| ->]]]; discriminate| | |exact (history_at _ _ _ _ _ _ _ _ Heap)|exact (locks_at _ _ _ _ _ _ _ _ Heap)|destruct Kind as [->|[->|[->| ->]]]; intros Bad; discriminate| |].
   - destruct Kind as [->|[->|[->| ->]]]; reflexivity.
   - destruct Kind as [->|[->|[->| ->]]]; unfold reporter; simpl; intuition discriminate.
   - split; [destruct Kind as [->|[->|[->| ->]]]; change (limit outer <= stack u <= stack outer); lia|].
-    split; [exact Align|]. split; [left; exact (eq_trans TLS (eq_trans Thread T))|]. right. right.
+    split; [exact Align|]. split; [now left|]. right. right.
     destruct Kind as [->|[->|[->| ->]]]; unfold site_helpers; simpl; tauto.
   - exact Stops.
   - intros t ValidCall Loan Call Storage At.
-    assert (Prefix : helper_prefix c u).
-    { pose proof (active_prefix inner _ _ _ _ _ _ Chain Frame Framed (eq_trans TLS Thread) ltac:(lia) NZ ltac:(lia)) as Pre.
-      unfold helper_prefix in Pre |- *. cbv zeta in Pre |- *. fold outer.
-      unfold top_link in Pre |- *. rewrite T,Saved in Pre. destruct Pre as (_ & Ne & Bound & Prefix).
-      split; [lia|]. split; [exact Ne|]. split; [lia|exact Prefix]. }
-    pose proof (SelectRuntime.linked_origins _ _ H) as Origins.
-    pose proof (proj1 (RootScan.active_shape w md os rt a inner c s curr u K ro arrays Valid Setup Origins Map Fn State Current (proj1 Scanned))) as Shape.
-    pose proof (collect_map_by w md os rt a c inner s curr u u K ro arrays pl rc which _ Valid Preserve Origins T Shape Fn Plan Ctx Framed State Current Scanned
-      ltac:(fold outer; unfold top_link; rewrite <- T,<- Thread,<- TLS; reflexivity) eq_refl eq_refl Either Symbol) as [Small Trace].
-    exists l. split; [apply rt_refl|]. apply (Done t small ValidCall Loan Call Storage Prefix At (fun _ P => proj1 P) Before Roots Now
-      (Trace ltac:(discriminate))). intro Conv.
-    destruct (store_intact _ (PacketTransfer.physical c) _ _ _ (or_introl Kind) (eq_trans TLS (eq_trans Thread T)) Low NZ Storage Conv) as [Keep Origin].
-    assert (Loaned : forall x, lent inner x -> lent (PacketTransfer.physical c) x).
-    { intros x X. apply (proj1 (PacketTransfer.physical_loan _ _ Test)). exact (RootSaved.subloan _ _ _ _ Setup x X). }
-    assert (Safe : intact w inner u t).
-    { destruct Keep as [Regs Head Bound Links Maps Stack Meta Rows Arrays]. constructor; try assumption.
-      - unfold top_link. rewrite T. exact Head.
-      - rewrite T. exact Bound.
-      - intros x X. now apply Maps,Loaned.
-      - intros x [X Hi] Away. rewrite T in Away. apply Stack; [split; [now apply Loaned|change (x < stack outer+8); lia]|exact Away].
-      - rewrite T. exact Arrays. }
-    assert (Back : PacketRoot.backed c t).
-    { intros x X. rewrite (proj1 Storage x (proj1 (PacketTransfer.physical_loan _ _ Test) X)). exact (Map x X). }
-    split; [exact Back|].
-    refine (proj2 (returned_by w md os rt a inner c s f st locals cs b ins j m fuel u t pl rc ls small ro small ro original arrays Preserve Origins Fn T Saved (Z.lt_le_incl _ _ Below) Shape _ Kept Small State (RootSaved.backing _ _ _ _ Setup _ Map) Chain Parents
-      Plan Ctx Framed Body Protect NZ Low ltac:(lia) ltac:(lia) ltac:(lia) Safe (or_introl Origin)
-      (proj1 (proj2 (proj2 (proj2 (proj2 Storage))))) ltac:(split; auto) Now Older)).
-    apply (RootScan.stack_word _ _ _ t _ Ready Back); fold outer; unfold stack_slack; lia.
+    exists l. split; [apply rt_refl|]. apply (Done t small ValidCall Loan Call Storage Prefix At Sub Before Roots Now Trace). intro Conv.
+    destruct (store_intact _ (PacketTransfer.physical c) _ _ _ (or_introl Kind) Thread Low NZ Storage Conv) as [Keep Origin].
+    exact (Resume name t Storage Keep Origin).
 Qed.

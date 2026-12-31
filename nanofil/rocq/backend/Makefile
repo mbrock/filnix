@@ -443,6 +443,10 @@ AMD64 = Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Asm Amd64Xmm Amd64Tota
   RootAfter RootCursorHeap RootCursorCall RootCursorPointer RootCursorScalar RootConsume \
   RootPointerHomes RootPointerSegment RootAtomicSetup RootAtomicRead RootAtomicFrame RootAtomicCall \
   RootAtomicRoots RootPointerLoad AdapterPointerLoad \
+  RootStoreState RootStoreHelper RootStoreSlow RootStoreMoves RootBarrier RootStoreBarrier \
+  RootEnsure RootStoreEnsure RootStoreInterval RootClearAfter RootClearPayload \
+  RootAtomicInvoke RootAtomicUpdate RootAtomicStoreFrame RootAtomicStoreSetup RootAtomicAfter RootAtomicPayload \
+  RootClearSegment RootClear \
   AdapterExit FailureBoundary AdapterGuard AdapterLocals AdapterFrame \
   SplitSetup SplitProtect SplitRestore SplitMoves SplitDelivery SplitReturn AdapterCompiled \
   AdapterFinish AdapterPointer AdapterScalar AdapterWide \
