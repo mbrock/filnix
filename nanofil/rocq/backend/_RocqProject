@@ -2264,6 +2264,11 @@ SendCut.v
 PacketNamed.v
 FixedSend.v
 LiveRows.v
+FastRoom.v
+FastStatic.v
+FastOffer.v
+FastCross.v
+FastRow.v
 JointItems.v
 OutsideCases.v
 OriginStack.v
