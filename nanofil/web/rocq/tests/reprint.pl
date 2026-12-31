@@ -62,9 +62,9 @@ focus(focus(N)) :- !, format("~w: { ", [N]).
 focus(B) :- format("~w ", [B]).
 
 sent(ind(_, Kw, Bodies)) :- !, format("~w ", [Kw]), bodies(Bodies), write(".\n").
-sent(rec(_, 'Class', n(_, N), Bs, Sort, singleton, [field(_, Field, [], Ty, none)])) :- !,
+sent(rec(_, 'Class', n(_, N), Bs, Sort, singleton, [field(_, Field, [], Sep, Ty, none)])) :- !,
     format("Class ~w", [N]), binders(Bs), opt_type(Sort),
-    format(" := ~w : ", [Field]), pr(Ty), write(".\n").
+    format(" := ~w ~w ", [Field, Sep]), pr(Ty), write(".\n").
 sent(rec(_, Kw, n(_, N), Bs, Sort, Ctor, Fs)) :- !,
     format("~w ~w", [Kw, N]), binders(Bs), opt_type(Sort), write(" :="),
     ( Ctor = n(_, C) -> format(" ~w", [C]) ; true ),
@@ -105,8 +105,9 @@ body(ib(n(_, N), Bs, Ty, Cs)) :-
     forall(member(ctor(_, C, CBs, CTy), Cs), ( format("\n  | ~w", [C]), binders(CBs), opt_type(CTy) )).
 
 fields([]).
-fields([field(_, N, Bs, Ty, D)|Fs]) :-
-    format("  ~w", [N]), binders(Bs), opt_type(Ty),
+fields([field(_, N, Bs, Sep, Ty, D)|Fs]) :-
+    format("  ~w", [N]), binders(Bs),
+    ( Sep == none -> true ; format(" ~w ", [Sep]), pr(Ty) ),
     ( D == none -> true ; write(" := "), pr(D) ),
     ( Fs == [] -> nl ; write(";\n") ), fields(Fs).
 

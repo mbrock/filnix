@@ -470,13 +470,13 @@ ctor(ctor(F-T, X, Bs, Ty)) -->
     tk(id(X), F, T0), binders0(Bs), opt_type(Ty),
     { Ty == none -> ( Bs == [] -> T = T0 ; last(Bs, B), end(B, T) ) ; end(Ty, T) }.
 
-%  Record fields: fld(P, Name, Binders, Type, Default).
+%  A :> field declares a coercion. Its type alone cannot recover that fact.
 fields([F|Fs]) --> field(F), !, ( tk(p(;)) -> fields(Fs) ; { Fs = [] } ).
 fields([]) --> [].
 
-field(field(F-T, X, Bs, Ty, D)) -->
+field(field(F-T, X, Bs, Sep, Ty, D)) -->
     tk(id(X), F, T0), binders0(Bs),
-    ( tk(sym(':')) -> term(Ty) ; tk(sym(':>')) -> term(Ty) ; { Ty = none } ),
+    ( tk(sym(Sep)), { memberchk(Sep, [':', ':>']) } -> term(Ty) ; { Sep = none, Ty = none } ),
     ( tk(sym(':=')) -> term(D) ; { D = none } ),
     { D \== none -> end(D, T) ; Ty \== none -> end(Ty, T) ; T = T0 }.
 

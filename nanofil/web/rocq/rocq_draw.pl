@@ -140,7 +140,7 @@ qualify(Mod, N, Q) :- append(Mod, [N], Ps), atomic_list_concat(Ps, '.', Q).
 defines(ind(_, _, Bs), N, K) :- member(ib(n(_, T), _, _, Cs), Bs),
     ( N = T, K = type ; member(ctor(_, N, _, _), Cs), K = ctor ).
 defines(rec(_, _, n(_, T), _, _, C, Fs), N, K) :-
-    ( N = T, K = type ; C = n(_, N), K = ctor ; member(field(_, N, _, _, _), Fs), K = field ).
+    ( N = T, K = type ; C = n(_, N), K = ctor ; member(field(_, N, _, _, _, _), Fs), K = field ).
 defines(def(_, _, n(_, N), _, _, _), N, def).
 defines(mutual(_, Ds), N, K) :- member(D, Ds), defines(D, N, K).
 defines(tacdef(_, n(_, N), _, _), N, def).
@@ -1593,7 +1593,7 @@ ctor_rule(Env, ctor(F-T, C, Bs, Ty)) -->
        )),
     aside_after(T).
 
-field_row(Env, field(F-T, N, Bs, Ty, D)) -->
+field_row(Env, field(F-T, N, Bs, _, Ty, D)) -->
     notes_rows(F, 3),
     { anchor(N, Id), aside_text(T, Aside) },
     el(tr, none, [id=Id],
@@ -2396,7 +2396,7 @@ items_vars([E|Es]) --> el(span, arg, var_or_term(E)), " ", items_vars(Es).
 var_or_term(id(_, X)) --> { \+ is_ctor(X) }, !, var_(X).
 var_or_term(E) --> term(E, []).
 
-inline_fields([field(_, N, _, Ty, _)|Fs]) -->
+inline_fields([field(_, N, _, _, Ty, _)|Fs]) -->
     el(span, arg, ( el(span, "f def", esc(N)), opt_type(Ty, []), ( { Fs == [] } -> [] ; el(span, sep, ";") ) )),
     ( { Fs == [] } -> [] ; " ", inline_fields(Fs) ).
 inline_fields([]) --> [].

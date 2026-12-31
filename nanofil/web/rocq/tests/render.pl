@@ -48,7 +48,13 @@ test(singleton_class) :-
     string_codes("Class Defines (g : G) (n : string) (f : F) : Prop := defines : lookup g n = Some f.", Cs),
     rocq_syntax:rocq_parse_codes(Cs, Items, _),
     assertion(Items = [rec(_, 'Class', n(_, 'Defines'), _, _, singleton,
-        [field(_, defines, [], bin(_, =, _, _), none)])]).
+        [field(_, defines, [], ':', bin(_, =, _, _), none)])]).
+
+test(record_coercion) :-
+    string_codes("Record Bag := { items :> nat -> Prop; size : nat }.", Cs),
+    rocq_syntax:rocq_parse_codes(Cs, Items, _),
+    assertion(Items = [rec(_, 'Record', _, _, _, _,
+        [field(_, items, [], ':>', _, none), field(_, size, [], ':', _, none)])]).
 
 test(sealed_module_definition) :-
     fence_dom(["Module R : Runtime := InterpRuntime.", "Module LG0 := Logic R."], DOM),
