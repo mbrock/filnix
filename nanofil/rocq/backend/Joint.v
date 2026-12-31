@@ -168,10 +168,12 @@ Definition adapter_ok i os x := let f := fn x in let pl := lowered x in let rc :
     forallb (fun q => negb (cuts os md q)) (seq p (List.length tail))
   | _,_,_ => false end.
 
-(** The checker refuses calls through pointers and functions that call
-    setjmp. A variadic adapter must enter a body without local objects.
-    Each other entry must account for any space its locals occupy. *)
-Definition selected i os md x :=
+Section Selection.
+Variable dyn : id -> list (list (list line)) -> plan_item -> bool.
+(** A pointer call needs a check at its allocated position. The default
+    check refuses all such calls. A variadic adapter must enter a body
+    without local objects. Each other entry must account for its locals. *)
+Definition selected_by i os md x :=
   let f := fn x in
   family_with true false md x &&
   (match action x with
@@ -181,7 +183,7 @@ Definition selected i os md x :=
    | _ => true end) &&
   match choose_route i x with
   | reject => false
-  | internal => fam_silent x || Dispatch.handles md x ||
+  | internal => dyn i os x || fam_silent x || Dispatch.handles md x ||
     (fam_return x && ImageLibraryLines.ordinary (emitted x)) ||
     DirectGetter.accepts (provide i) os md x ||
     (fam_call_for true md x && forallb (ImageLocalBindings.local_line (code (files i))) (emitted x))
@@ -201,17 +203,23 @@ Definition packet_values w md :=
   forallb (fun it => match it with
     | IFunc f => forallb (fun b => forallb (packet_value w md) (b_insts b)) (fn_blocks f)
     | _ => true end) md.
-Definition file_check i := let A := files i in let md := program A in
+Definition file_check_by i := let A := files i in let md := program A in
   negb (protected_leaf i && has i) && packet_values (at_file V i) md &&
   match force_pieces (module_code_allocated md) with
   | Some os => (DirectFrame.flat md (fun _ => true) ||
       (SelectScope.closed_calls md (fun _ => true) && ImageLocalBindings.checked md (code A) (fun _ => true))) &&
-      all_in_family (selected i os) md
+      all_in_family (selected_by i os) md
   | None => false end.
 (** Every file must pass. We check the allocated plan, local bindings,
     adapter entries and continuations, including items that never run.
     [no_reject] rules out a rejected route for each of those items. *)
-Definition JointChecked := forallb file_check all.
+Definition checked_by := forallb file_check_by all.
+End Selection.
+
+Definition disabled (_ : id) (_ : list (list (list line))) (_ : plan_item) := false.
+Definition selected := selected_by disabled.
+Definition file_check := file_check_by disabled.
+Definition JointChecked := checked_by disabled.
 
 Lemma no_reject i x : JointChecked = true -> In x (items (program (files i))) -> choose_route i x <> reject.
 Proof.
