@@ -329,7 +329,7 @@ AMD64 = Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Asm Amd64Xmm Amd64Tota
   SelectCrossHeap SelectCrossStack SelectCrossMap SelectCrossCaller SelectCrossEntry SelectCrossProtect SelectCrossArena SelectCrossRestore SelectCrossExit SelectCrossRun SelectCrossImage SelectCrossCut SelectCrossExample SelectCrossGap \
   SelectCrossEdge SelectCrossLinks SelectCrossLeaf SelectCrossPair \
   ImageViews ViewTransport \
-  FunctionImage ImageBinding ImageSightings ImageLines ImageFold ImageBytes OverrideExample FoldExample BoundExample \
+  FunctionImage ImageBinding ImageSightings ImageLines ImageFold ImageBytes OverrideExample FoldExample FoldSend BoundExample \
   SharedLayout SharedBranches \
   ViewFiles ViewHonest ViewReady ViewRun ViewSites ViewGetter \
   ImageEnvironment ImageRows ImageRegistry ImageLinks ImageFixed ImageShift ImageCalls ImageGraft Service ImageServices ImageInventory ImageSymbols ViewEnvironment \

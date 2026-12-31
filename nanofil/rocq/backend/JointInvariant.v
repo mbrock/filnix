@@ -43,7 +43,8 @@ Definition entry i D c how := let A := files i in let w := active_world V i D in
   NativeEntry.called_at files locate units relocate V L start first i D c how /\
   entry_account files V L first i c how /\ BufferedOrigin.source w (program A) c how /\
   honest w (rt A) /\ returns_outside (addr A) c /\ DirectInventory.anchor w first c /\
-  DirectGrants.frame first (call_machine c) /\ PacketRoot.stack_space w c /\ StackWindow.within first (BufferedOrigin.lender c).
+  DirectGrants.frame first (call_machine c) /\ PacketRoot.stack_space w c /\ StackWindow.within first (BufferedOrigin.lender c) /\
+  (PacketRoot.adapter c = true -> FunctionImage.adapter_link w A (call_function c)).
 Definition finish (rest:frames) i D c how := forall v,
   (exists o m, PacketDriver.result raw V providers i D c c (Returned (SelectReturn.caller_pc (call_machine c))) v o m) ->
   match locate (SelectReturn.caller_pc (call_machine c)) with
@@ -64,7 +65,8 @@ Definition form i D j q x u := let w := active_world V i D in
     symbol_name b = impl_symbol 0 (name_text n) /\ label_pc (code (files j)) (symbol_name b) = Some q).
 Definition physical i D j q how c p x u := form i D j q x u /\
   (forall n, helper_form x = ins0 "call" [plt (getter_symbol (name_text n))] ->
-    GetterCut.physical raw locate relocate V providers i D j q how c p x u).
+    GetterCut.physical raw locate relocate V providers i D j q how c p x u) /\
+  (x = SelectIndirectLink.generic_line -> unique_line files locate i (S p)).
 Definition selected i D j q how c p x u accept :=
   physical i D j q how c p x u /\ offer i D j q how c p x u accept.
 Definition remote i D how c p x u accept := exists j q,

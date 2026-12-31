@@ -65,6 +65,7 @@ Definition Named := forall j q r l site b xs p u F thread d,
   JointInvariant.cut raw V providers i D how c l site xs ->
   BufferedOrigin.generic_ask w (program A) (addr A) (table A) c how site b xs m p u F thread d ->
   getter_route files locate i j r (site_name site) -> defines_packet B site -> generic_route L A B site b q ->
+  unique_line files locate i (S p) ->
   JointInvariant.offer raw locate units relocate V providers start first i D j q how c p SelectIndirectLink.generic_line u
     (fun t => SelectCrossProtect.slots_at (BufferedOrigin.lender c) t /\ exists o z,
       PacketRoot.packet_delivery (LinkedIR.E_link L) (fun K => SelectFramedSafety.returned_slots (rebind w d) F child t K z)

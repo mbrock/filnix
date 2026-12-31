@@ -38,9 +38,9 @@ Proof.
   - split; [exact Called|]. split; [exact Account|]. split; [exact Source|].
     split; [exact Honest|]. split; [exact Returns|]. split; [split; [reflexivity|intros; now split]|].
     split; [exact Frame|]. split; [exact Space|]. unfold BufferedOrigin.lender.
-    destruct (BufferedOrigin.buffered first) eqn:B.
-    + exfalso. exact (BufferedEvent.separated _ _ _ _ B Fixed eq_refl).
+    pose proof (BufferedEvent.fixed _ _ _ Fixed) as B. rewrite B. split.
     + exact (StackWindow.inside _ _ _ _ Fixed eq_refl (Z.le_refl _)).
+    + unfold BufferedOrigin.buffered in B. apply orb_false_iff in B as [NoAdapter _]. congruence.
   - intros v _. rewrite Outside. now split.
 Qed.
 Variable Linked : image_linked files locate units relocate.
