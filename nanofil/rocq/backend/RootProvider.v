@@ -61,7 +61,7 @@ Definition ready dst x first bs im ws res address outside :=
   honest w rt /\ program_ok md ge /\ force_pieces (module_code_allocated md) = Some os /\
   Amd64Labels.unique_labels code = true /\ label_pc code name = Some dst /\
   placed_at code dst (tl (tl (tl (variadic_adapter name (name ++ ".body")%string need ws res)))) /\
-  returns_outside a c /\ sites_for_by (fun p u => reaches mode c p u /\
+  returns_outside a c /\ sites_for_by (fun p u => SelectRouting.needs (code:=code) w p /\ reaches mode c p u /\
     forall line, nth_error code p = Some line -> stays mode line u) outside w md (ImageOrigin.lender c) a /\
   In x (items md) /\ fn x = f /\ action x = Entry /\ fn_blocks f = first::bs /\ b_phis first = [] /\
   Abi.public_object f = Some (GenericOnly need ws res) /\ pl_return pl = Registers /\

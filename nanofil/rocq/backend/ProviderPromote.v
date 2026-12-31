@@ -23,7 +23,7 @@ Theorem call w md outside l pc v args K ro arrays :
   site s helper v -> top_link s v = top s -> reg64_at v RDI = tls s ->
   reg64_at v RSI = 8 * Z.of_nat (List.length args) -> (List.length args <= 32)%nat ->
   packet_at c (home_lower w K m ro v) v 0 args xs -> retained_on w md c l v J ro arrays ->
-  returns_outside a c -> sites_for_by (fun p u => reaches mode c p u /\
+  returns_outside a c -> sites_for_by (fun p u => SelectRouting.needs (code:=code) w p /\ reaches mode c p u /\
     forall x, nth_error code p = Some x -> stays mode x u) outside w md physical a ->
   (forall t more flags arr, let b := reg64_at t RAX in let next := promoted m xs b in
     borrowed_storage w physical helper v t -> thread_call 0 None v t -> reg64_at t RDX = b ->
@@ -42,7 +42,8 @@ Proof.
   assert (SameMachine : call_machine physical = s) by (unfold physical,ImageOrigin.lender; destruct (PacketRoot.adapter c); reflexivity).
   assert (Outside : returns_outside a physical) by (unfold returns_outside; rewrite SameMachine; exact Out).
   assert (Lend : valid_call w helper v /\ borrows w physical helper v).
-  { refine (Sites pc line helper v m H Built Outside (conj Reach _) Here _ (history_at _ _ _ _ _ _ _ _ State) _ _ _).
+  { refine (Sites pc line helper v m H Built Outside (conj _ (conj Reach _)) Here _ (history_at _ _ _ _ _ _ _ _ State) _ _ _).
+    - exists helper. split; [exact Here|]. split; [unfold helper,reporter; simpl; intuition discriminate|now left].
     - intros x X. rewrite Here in X. now injection X as <-.
     - left. split; [exact External|reflexivity].
     - left. now rewrite SameMachine.

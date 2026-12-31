@@ -63,7 +63,9 @@ Proof.
   do 3 (split; [vm_compute; reflexivity|]).
   split.
   { match goal with |- placed_at _ _ ?body => exact (placed_in_piece (firstn 54 right_code) body (skipn (54 + List.length body) right_code)) end. }
-  split; [exact Out|]. split; [exact (ImagePolicy.lender_sites pair locate relocate (rebind shared D) dst c Services)|].
+  split; [exact Out|]. split.
+  { intros p l nm u m H Build Return [_ Reach].
+    exact (ImagePolicy.lender_sites pair locate relocate (rebind shared D) dst c Services p l nm u m H Build Return Reach). }
   split; [vm_compute; left; reflexivity|].
   do 16 (split; [vm_compute; easy|]).
   destruct (PacketLinks.adapter D) as (p & Link & Own & _).

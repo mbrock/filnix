@@ -41,7 +41,7 @@ Theorem enter {OutsideStep : OpenIR.effect} {result : FileCall.exit_contract} w 
   let program := rest generic need ws res in
   PacketRoot.Generic.ready w md c -> honest w rt -> compiles_to_amd64 md code ->
   label_pc code generic = Some dst -> placed_at code dst (tl (tl (tl (variadic_adapter generic (generic ++ ".body") need ws res)))) ->
-  returns_outside a c -> sites_for_by (fun p u => reaches mode c p u /\
+  returns_outside a c -> sites_for_by (fun p u => SelectRouting.needs (code:=code) w p /\ reaches mode c p u /\
     forall x, nth_error code p = Some x -> stays mode x u) outside w md (ImageOrigin.lender c) a ->
   fn_blocks g = first::bs -> Abi.public_object g = Some (GenericOnly need ws res) ->
   Abi.lower_function sy g = Some pl -> allocated_context sy g pl = Some ctx ->

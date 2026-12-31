@@ -26,7 +26,7 @@ Theorem route w md outside dst name ws res :
   let after := (dst + List.length (check (name ++ ".short") need) + 1)%nat in
   PacketRoot.Generic.ready w md c -> honest w rt -> compiles_to_amd64 md code ->
   label_pc code (call_label c) = Some dst -> placed_at code dst body ->
-  returns_outside a c -> sites_for_by (fun p u => reaches mode c p u /\
+  returns_outside a c -> sites_for_by (fun p u => SelectRouting.needs (code:=code) w p /\ reaches mode c p u /\
     forall x, nth_error code p = Some x -> stays mode x u) outside w md (ImageOrigin.lender c) a ->
   (forall args K ro v t more flags arr, let b := reg64_at t RAX in let next := SelectVariadicStep.promoted m xs b in
     PacketRoot.cells w c K ro args -> protected s v -> tls v = tls s -> get_reg S64 RBX v = tls s ->
