@@ -2241,4 +2241,5 @@ GetterState.v
 GetterMatch.v
 GetterVisit.v
 JointStaying.v
+JointMoves.v
 JointAssembly.v

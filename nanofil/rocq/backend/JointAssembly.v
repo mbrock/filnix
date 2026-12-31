@@ -9,6 +9,7 @@ From Backend Require Import Asm Amd64Machine Amd64Flow Amd64Procedure Amd64Proce
   SelectTerms SelectRuntime SelectRep SelectCrossEdge FunctionImage ImageViews ImageExtended.
 From Backend Require DirectManifest NextChoice Joint DirectBuild Ownership Resolution LocalNested SelectReturn.
 From Backend Require JointFamilies JointAdapter JointStart JointRoot JointBuildFacts JointCallProof JointAudit MarkRoute GetterVisit JointStaying.
+From Backend Require JointMoves.
 Definition all_families := forall count raw locate units relocate V providers library provide marks start first Linked Services,
   @JointFamilies.Families count raw locate units relocate V providers library provide marks start first Linked Services.
 Theorem assemble : all_families -> Joint.supplied_image.
@@ -20,7 +21,7 @@ Proof.
     Resolve Place Library Outside) as (Good & Placed & Linked & Envs & Returns).
   destruct (Families count raw locate units relocate V providers library provide marks start first Linked Services)
     as (Direct & Packet & Named &
-        Select & Entries & Remaining & Label & Inside & Choose).
+        Select & Entries & Remaining).
   assert (Protect : JointFamilies.Protected raw locate units relocate V providers library provide marks).
   { exact (MarkRoute.protected raw locate units relocate V providers library provide marks). }
   pose proof (LocalNested.next_targets files owner Good (fun _ => eq_refl)) as Targets.
@@ -42,7 +43,9 @@ Proof.
     (fun i => proj1 (DirectBuild.on_helpers T H first (Ownership.number count i)) Maps)
     Reserve Fixed Rows (JointStart.begin raw locate units relocate V providers start first Fixed Honest Outside Returns Space Linked Services Select)
     (JointAudit.audit raw locate units relocate V providers start first Linked Services Good)
-    (Label G) (Inside G) (Choose G) _).
+    (JointMoves.labels raw locate units relocate V providers start first Linked Services)
+    (JointMoves.inside raw locate units relocate V providers start first Linked Services)
+    (JointMoves.choose raw locate units relocate V providers start first Linked Services) _).
   intros log i p u j q v rest D c how Move Why Here.
   destruct (Remaining G Select (Direct G) (Packet G) (GetterVisit.visit raw locate units relocate V providers start first)
     log i p u j q v rest D c how Move Why Here)
