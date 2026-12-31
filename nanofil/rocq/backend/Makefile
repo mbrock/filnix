@@ -429,6 +429,8 @@ AMD64 = Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Asm Amd64Xmm Amd64Tota
   RootHelper RootHeld RootPollWindow RootPollRun RootPollPrepare \
   RootPollLines RootPollHelper RootPollEdge RootPollResume RootPollMap \
   RootUpdate \
+  RootReuse RootAccessPath RootReport RootAccessRun RootReadWindow RootReadFacts \
+  RootUnreachable RootNullLoad RootTouch RootLoadSegment RootLoad RootLocalArrays RootLocalPrivate \
   AdapterExit FailureBoundary AdapterGuard AdapterLocals AdapterFrame \
   SplitSetup SplitProtect SplitRestore SplitMoves SplitDelivery SplitReturn AdapterCompiled \
   AdapterFinish AdapterPointer AdapterScalar AdapterWide \
