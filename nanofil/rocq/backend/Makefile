@@ -463,7 +463,12 @@ AMD64 = Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Asm Amd64Xmm Amd64Tota
   ValueFiles ValueLinks ValueEntry ValueRuntime ValueDeliver ValueControl ValueReplay \
   LiveFiles LiveLinks LiveEntry LiveSlot LiveEffects LiveFrames LiveRuntime LiveDeliver LiveControl LiveReplay \
   FixedActivation FixedAgreement FixedSender FixedPublic FixedLimits FixedScan FixedPosition FixedAnchor \
-  FixedTransfer FixedPacket FixedInstalled FixedRead FixedLanding DoubleResult BTied SharedExit BLive
+  FixedTransfer FixedPacket FixedInstalled FixedRead FixedLanding DoubleResult BTied SharedExit BLive \
+  BufferedFrame BufferedSaved BufferedCut BufferedAdvance BufferedLet BufferedSlots \
+  BufferedPositionRows BufferedPlain BufferedAdd BufferedInteger BufferedCounts BufferedMath \
+  BufferedReal BufferedSpan BufferedSplitLet BufferedSplitConvert BufferedRows \
+  BufferedBase BufferedSegment BufferedSpace BufferedReadWindow BufferedScan BufferedLoan \
+  BufferedPins BufferedHelper BufferedHeld BufferedPollPrepare BufferedFramed BufferedUpdate
 
 REGS = OrderProof RegsProof LivenessRounds LivenessSweep LivenessCells RegsLiveSets \
   RegsLiveTotal RegsGenKill RegsLiveFixed RegsLivePaths RegsColorChoice RegsColorSafe \
