@@ -662,7 +662,15 @@ def main() -> int:
 
     api_key = os.environ.get("TYPESAFE_API_KEY")
     if not api_key:
-        print("prose-check: TYPESAFE_API_KEY is not set; running structural checks only", file=sys.stderr)
+        key_file = os.path.expanduser("~/.config/typesafe/api-key")
+        if os.path.isfile(key_file):
+            with open(key_file) as f:
+                api_key = f.read().strip()
+    if not api_key:
+        print(
+            "prose-check: no TYPESAFE_API_KEY and no ~/.config/typesafe/api-key; running structural checks only",
+            file=sys.stderr,
+        )
 
     targets = collect_targets(args.paths)
     if not targets:
