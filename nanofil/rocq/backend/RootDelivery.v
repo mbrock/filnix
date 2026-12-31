@@ -183,9 +183,12 @@ Context (w : SelectRuntime.world) (md : Syntax.module) (os : list (list (list li
   {rt : linkage} (a : addresses rt (output_lines os)) (ge : genv) (c root : function_call).
 Let lo := layout_of md.
 Let cut := cuts os md.
-Definition indexed (E : OpenIR.effect) mode o l p v :=
-  RootCut.current w md os a ge false (RootKind.support w md os a mode) [] o root l p v /\
+(** A suspended caller may own objects even when the public adapter
+    owns none. Keep the same accounting mode at every cut. *)
+Definition indexed_with allow_locals (E : OpenIR.effect) mode o l p v :=
+  RootCut.current w md os a ge allow_locals (RootKind.support w md os a mode) [] o root l p v /\
   open_reached E md ge o l /\ Ledger.account w (call_memory o) (lc_mem l).
+Definition indexed := indexed_with false.
 Lemma resume mode parent rc pop resume l call r start u m child channel :
   let dest := General channel in
   let moves := rfast_result rc Registers (channels_of dest) in
@@ -252,21 +255,23 @@ Context (E : OpenIR.effect) (w : world) (md : Syntax.module) (os : list (list (l
   {rt : linkage} (a : addresses rt (output_lines os)) (mode : routing a) (ge : genv)
   (c : function_call) (result : FileCall.exit_contract).
 Let run owned := run_by mode (OutsideStep:=E) owned result ge (layout_of md) (cuts os md).
-Definition calls (z : RootKind.kind c) := match z with
-  | RootKind.Fixed _ => run FileCall.owned (rep os md (inv_by w md os a ge false mode)) c
+Definition calls_with allow_locals (z : RootKind.kind c) := match z with
+  | RootKind.Fixed _ => run FileCall.owned (rep os md (inv_by w md os a ge allow_locals mode)) c
   | RootKind.Adapter _ test => run BufferEntry.owned
-      (RootPosition.body E w md os a ge c test false (RootKind.support w md os a mode) []) c end.
+      (RootPosition.body E w md os a ge c test allow_locals (RootKind.support w md os a mode) []) c end.
+Definition calls := calls_with false.
 Lemma fixed test : calls (RootKind.Fixed test) = run FileCall.owned (rep os md (inv_by w md os a ge false mode)) c.
 Proof. reflexivity. Qed.
-Lemma adapter root test stop l pc u :
-  run BufferEntry.owned (rep os md (indexed w md os a ge root E mode)) c stop l pc u ->
-  calls (RootKind.Adapter root test) stop l pc u.
+Lemma adapter_with allow_locals root test stop l pc u :
+  run BufferEntry.owned (rep os md (indexed_with w md os a ge root allow_locals E mode)) c stop l pc u ->
+  calls_with allow_locals (RootKind.Adapter root test) stop l pc u.
 Proof.
-  unfold calls,run. intro Tree. apply as_tree in Tree. apply as_tree.
+  unfold calls_with,run. intro Tree. apply as_tree in Tree. apply as_tree.
   eapply SelectRun.carry_path with (root:=l); [| | |exact Tree|apply rt_refl].
   - auto.
   - intros last j v _ [Site [Now More]]. split; [reflexivity|]. split; [exact Site|].
     exists root. split; [now left|exact More].
   - auto.
 Qed.
+Definition adapter := adapter_with false.
 End Calls.
