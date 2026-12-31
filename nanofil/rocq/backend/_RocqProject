@@ -2309,3 +2309,5 @@ AdapterFinish.v
 AdapterPointer.v
 AdapterScalar.v
 AdapterWide.v
+AdapterFreeHeap.v
+AdapterFreeLinks.v
