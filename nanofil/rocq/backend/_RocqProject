@@ -2308,3 +2308,4 @@ AdapterCompiled.v
 AdapterFinish.v
 AdapterPointer.v
 AdapterScalar.v
+AdapterWide.v
