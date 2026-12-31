@@ -83,13 +83,13 @@ Record laws (w:world) (md:Syntax.module) (c:function_call) : Prop := {
       object_region (global_id (payload_base g)) (m_regions (call_memory c)) = Some obj /\
       r_kind obj = GlobalData /\ r_life obj = Live) \/
     (imported w n = true /\ exists b, function_lower w n = Some b);
-  scalar : forall v t m (K : oid -> Prop) ro arrays b obj a z value,
+  scalar : forall v t m (K : SelectFootprint.tracked) ro arrays b obj a z value,
     represents_memory w v m -> heap_on K m ro arrays v -> K b -> object_region b (m_regions m) = Some obj ->
     r_life obj = Live -> Values.addr b <= a -> a + Z.of_nat (size_bytes z) <= r_end obj -> mapped t = mapped v ->
     (forall x, bytes t x = write_at z (bytes v) a value x) ->
     represents_memory w t (store_bytes m a (Z.of_nat (size_bytes z)) value) /\
     lock_state w (bytes t) (tls (call_machine c)) = lock_state w (bytes v) (tls (call_machine c));
-  pointer : forall v t m (K : oid -> Prop) ro arrays b obj a p lw,
+  pointer : forall v t m (K : SelectFootprint.tracked) ro arrays b obj a p lw,
     represents_memory w v m -> heap_on K m ro arrays v -> K b -> object_region b (m_regions m) = Some obj ->
     r_life obj = Live -> pointer_position (Values.addr b) obj a -> arrays b <> 0 -> ro b = false ->
     access_res m a (Obj b) 8 Write 8 = Some ok -> home_lower w K m ro v lw (ptr_cap p) ->

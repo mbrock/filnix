@@ -68,7 +68,7 @@ Proof.
   unfold ordinary. now rewrite Eq,(proj1 (Counts 16 ltac:(auto))),(proj1 (Counts 36 ltac:(auto))),(proj1 (Counts 40 ltac:(auto))).
 Qed.
 
-Context (v : machine) (m : mem) (K : oid -> Prop) (ro : oid -> bool) (arr : oid -> Z).
+Context (v : machine) (m : mem) (K : SelectFootprint.tracked) (ro : oid -> bool) (arr : oid -> Z).
 Hypothesis State : retained w s m v K ro arr.
 Let Heap := storage _ _ _ _ _ _ _ State v eq_refl (fun _ _ => conj eq_refl eq_refl).
 Lemma bounds x : between s a x -> limit a - stack_slack <= x < stack_end o.
@@ -95,7 +95,7 @@ Proof.
     destruct In as [I|(p & q & Q & R)]; [contradiction|specialize (Box p q Q); lia].
 Qed.
 
-Lemma bigger (L : Values.oid -> Prop) x : (forall b, L b -> K b) -> protected_word w a L m arr v x ->
+Lemma bigger (L : tracked) x : (forall b, L b -> K b) -> protected_word w a L m arr v x ->
   between s a x \/ protected_word w s L m arr v x.
 Proof.
   intros Sub [R|M|Old|n g flag Row R|g Pending R|u b obj p lw Change B O P NZ Read Missing Range].
@@ -120,7 +120,7 @@ Proof.
   destruct (shadows _ _ _ _ _ _ _ State) as [Rule Fn]. split; [|exact Fn].
   intros lw b flag Ref. destruct (Rule _ _ _ Ref) as [Redirect Direct]. split; [exact Redirect|].
   intros Eq. destruct (Direct Eq) as (A & Avoid & Sep). split; [exact A|]. split; [|exact Sep].
-  intros x Range Word. destruct (bigger (fun _ => False) x ltac:(intros; contradiction) Word) as [R|R].
+  intros x Range Word. destruct (bigger (SelectFootprint.plain (fun _ => False)) x ltac:(intros; contradiction) Word) as [R|R].
   - exact (proj2 (Layout x R) _ _ Ref ltac:(lia)).
   - exact (Avoid _ Range R).
 Qed.

@@ -82,7 +82,7 @@ Definition frame_unchanged F s v := forall x, private F x ->
 (** An atomic pointer update writes two words in a box. Neither word
     may overwrite the caller's private data. We read the tag on the
     machine to find the box that holds the pointer. *)
-Definition separated F (K : oid -> Prop) m arrays v := forall x, private F x ->
+Definition separated F (K : tracked) m arrays v := forall x, private F x ->
   forall b obj, K b -> object_region b (m_regions m) = Some obj ->
     (x < addr b \/ r_end obj <= x) /\ ~ SelectHeap.in_array arrays b obj x /\
     forall a q, box_at m arrays v b a q -> x < q \/ q+16 <= x.
@@ -204,7 +204,7 @@ Definition outer_word s x := exists p o, linked_frame s (saved_origin s) p o /\ 
     the collector drops the object from its root set. The collector
     can also substitute the header of the free singleton. We protect
     either header even after the caller changes its private bytes. *)
-Inductive protected_word w s (K : oid -> Prop) m (arrays : oid -> Z) v (x : Z) : Prop :=
+Inductive protected_word w s (K : tracked) m (arrays : oid -> Z) v (x : Z) : Prop :=
 | protect_reserved : reserved s x -> protected_word w s K m arrays v x
 | protect_metadata : metadata w x -> protected_word w s K m arrays v x
 | protect_frame : outer_word s x -> protected_word w s K m arrays v x
@@ -222,7 +222,7 @@ Inductive protected_word w s (K : oid -> Prop) m (arrays : oid -> Z) v (x : Z) :
     thread data, source locations and named caches. We also protect any
     cache the runtime is filling and any header that an [[aux]] array
     still points to after we stop tracking its object. *)
-Definition protected_apart w s (K : oid -> Prop) m arrays v := forall x, protected_word w s K m arrays v x ->
+Definition protected_apart w s (K : tracked) m arrays v := forall x, protected_word w s K m arrays v x ->
   forall b obj, K b -> object_region b (m_regions m) = Some obj ->
     (x < addr b-16 \/ Z.max (addr b) (r_end obj) <= x) /\ ~ SelectHeap.in_array arrays b obj x /\
     forall a q, box_at m arrays v b a q -> x < q \/ q+16 <= x.
@@ -347,7 +347,7 @@ Definition aux_target w v origin b :=
       valid_aux v 0 p (word_at v o) slot /\ let a := word_at v slot in a <> 0 /\
       exists j, 0 <= j < word_at v a /\ word_at v (a+8+8*j) = b /\ b <> 0.
 
-Inductive traced (w : world) (K : oid -> Prop) v origin m : oid -> Prop :=
+Inductive traced (w : world) (K : tracked) v origin m : oid -> Prop :=
 | direct b : traced_slot w v origin (addr b) -> traced w K v origin m b
 | auxiliary b : aux_target w v origin (addr b) -> traced w K v origin m b
 | registered n g flag : data_cache w n = Some (g,flag) -> published v g ->
@@ -362,7 +362,7 @@ Inductive traced (w : world) (K : oid -> Prop) v origin m : oid -> Prop :=
     in the heap, the collector may instead substitute a shared marker
     for freed objects. We count a global as a root only when its cache
     shows that the runtime has registered it for scanning. *)
-Definition rooted w (K : oid -> Prop) v origin m :=
+Definition rooted w (K : tracked) v origin m :=
   forall b obj, K b -> object_region b (m_regions m) = Some obj -> traced w K v origin m b.
 
 (** A function can still hold a pointer after it frees the object.
@@ -370,7 +370,7 @@ Definition rooted w (K : oid -> Prop) v origin m :=
     A pointer in shadow memory can instead name the shared marker for
     freed objects. The older representation of local variables does
     not allow that substitution. *)
-Definition consumed (K : oid -> Prop) m c := match c with
+Definition consumed (K : tracked) m c := match c with
   | Obj b | Ro b => exists obj, object_region b (m_regions m) = Some obj /\ K b
   | _ => True
   end.
@@ -392,7 +392,7 @@ From Backend Require LocatedMemory.
 (** When the processor loads a pointer, it reads the [[lower]] from a
     shadow array. We match that word with the [[capability]] that the IR
     records at the same offset in the object. *)
-Definition shadow_ref (K : oid -> Prop) m (arrays : oid -> Z) v lw cap :=
+Definition shadow_ref (K : tracked) m (arrays : oid -> Z) v lw cap :=
   exists b obj a, K b /\ object_region b (m_regions m) = Some obj /\ pointer_position (addr b) obj a /\
     arrays b <> 0 /\ resolved v (read_at S64 (bytes v) (arrays b + (a-addr b))) = lw /\ aux_at m a = cap.
 
@@ -409,13 +409,13 @@ Definition shadow_rules w s K m arrays v := (forall lw b flag,
   shadow_ref K m arrays v lw (object_cap b flag) ->
   (lw <> addr b -> lw = singleton w) /\
   (lw = addr b -> accessible S64 (addr b-8) v = true /\
-    (forall x, addr b-16 <= x < addr b -> ~ protected_word w s (fun _ => False) m arrays v x) /\
+    (forall x, addr b-16 <= x < addr b -> ~ protected_word w s (plain (fun _ => False)) m arrays v x) /\
     (forall d cap, shadow_ref K m arrays v d cap -> addr b <> d -> addr b <= d-16 \/ d <= addr b-16) /\
     (forall d obj, K d -> object_region d (m_regions m) = Some obj -> addr d = lw -> d = b) /\
     (forall d flag', shadow_ref K m arrays v lw (object_cap d flag') -> addr d = lw -> d = b))) /\
   forall lw n, shadow_ref K m arrays v lw (Fn n) -> function_lower w n = Some lw.
 
-Lemma shadow_transport w s K (K' : oid -> Prop) m m' ro arrays v t :
+Lemma shadow_transport w s K (K' : tracked) m m' ro arrays v t :
   shadow_rules w s K m arrays v -> heap_on K m ro arrays v -> (forall b, K' b -> K b) ->
   m_regions m' = m_regions m -> m_aux m' = m_aux m -> mapped t = mapped v ->
   lock_state w (bytes t) (tls s) = lock_state w (bytes v) (tls s) ->
@@ -449,7 +449,7 @@ Qed.
 
 Section Footprint.
 Variable w : world.
-Variable K : oid -> Prop.
+Variable K : tracked.
 Variable history : machine -> Memory.mem -> Prop.
 Variable loan : function_call -> Prop.
 
@@ -504,7 +504,7 @@ Definition allocation_effect (aligned : bool) v t :=
   let base := reg64_at t RAX + 16 in
   reg64_at v RSI <= max_allocation_size /\ fresh m q base /\ base + req_extent q <= 2^48 /\
   spares K m q base /\ history t (allocated m q base) /\
-  keeps_heap v t m ro arrays (fun x => K x \/ x = new_id m base) (allocated m q base)
+  keeps_heap v t m ro arrays (plain (fun x => K x \/ x = new_id m base)) (allocated m q base)
     (fun x => if oid_eqb x (new_id m base) then false else ro x) (fun x => if oid_eqb x (new_id m base) then 0 else arrays x).
 End Footprint.
 
@@ -636,7 +636,7 @@ Definition data_links w rt := forall n g ro, data_cache w n = Some (g,ro) ->
 
 (** A reader tests the words separately. A zero in either one sends
     it to the slow path. Only a hit promises a retained live object. *)
-Definition cache_state w (K : oid -> Prop) m (ro : oid -> bool) v :=
+Definition cache_state w (K : tracked) m (ro : oid -> bool) v :=
   forall n g flag, data_cache w n = Some (g,flag) ->
   let a := address g in let b := payload_base g in
   accessible S64 a v = true /\ accessible S64 (a+8) v = true /\
@@ -659,7 +659,7 @@ Definition cache_effect w c helper v t :=
       cache_state w K m ro v -> private_heap (call_machine c) K m ro arrays t ->
       protected_apart w (call_machine c) K m arrays v ->
       shadow_rules w (call_machine c) K m arrays v ->
-      exists (K' : oid -> Prop) (ro' : oid -> bool) arrays',
+      exists (K' : tracked) (ro' : oid -> bool) arrays',
         (forall b, K b -> K' b /\ ro' b = ro b) /\ cache_state w K' m ro' t /\
         (forall b obj, object_region b (m_regions m) = Some obj -> r_life obj = Freed -> ro' b = ro b) /\
         shadow_rules w (call_machine c) K' m arrays' t /\
@@ -674,7 +674,7 @@ Definition cache_effect w c helper v t :=
 (** A direct slot keeps the original object alive even after free.
     The collector can ignore the free singleton and function objects
     because the linker keeps their headers in fixed storage. *)
-Definition home_lower w (K : oid -> Prop) m ro v lw cap :=
+Definition home_lower w (K : tracked) m ro v lw cap :=
   ((native_root m ro lw cap /\ (cap = CNone \/ exists i, cap = object_cap i (ro i) /\ K i)) \/
   exists b obj, object_region b (m_regions m) = Some obj /\ r_life obj = Freed /\
     r_end obj = addr b /\ cap = object_cap b (ro b) /\ lw <> addr b /\ lw = singleton w /\ singleton_at v lw) \/
@@ -732,7 +732,7 @@ Definition packet_word K m ro v := FileCall.packet_word K m ro v (reg64_at v RDI
     protects the object if the packet still holds its original [[lower]].
     A pointer that now names the free singleton no longer protects the
     old address. The copy runs in filc_runtime.c:6416–6425. *)
-Inductive carried (K : oid -> Prop) v m (xs : list Values.word) : oid -> Prop :=
+Inductive carried (K : tracked) v m (xs : list Values.word) : oid -> Prop :=
 | packet_root n p i : nth_error xs n = Some (WPtr p) -> (ptr_cap p = Obj i \/ ptr_cap p = Ro i) ->
     word_at v (packet v (reg64_at v RDI) (8 * Z.of_nat n) true) = addr i -> carried K v m xs i
 | packet_edge b obj a d target : carried K v m xs b -> K b ->
@@ -740,7 +740,7 @@ Inductive carried (K : oid -> Prop) v m (xs : list Values.word) : oid -> Prop :=
     (aux_at m a = Obj d \/ aux_at m a = Ro d) ->
     object_region d (m_regions m) = Some target -> r_life target = Live -> carried K v m xs d.
 
-Definition packet_roots (K : oid -> Prop) v m xs := forall i obj,
+Definition packet_roots (K : tracked) v m xs := forall i obj,
   K i -> object_region i (m_regions m) = Some obj ->
   traced w K v (saved_origin v) m i \/ carried K v m xs i.
 
@@ -755,7 +755,7 @@ Definition promote v t := thread_call 0 None v t /\
     packet_roots K v m xs ->
     let q := heap_req 16 size in let next := snapshot_values xs b (allocated m q b) in
     fresh m q b /\ b + req_extent q <= 2^48 /\ spares K m q b /\ history t next /\ exists array,
-    keeps_heap w K (loans "filc_promote_args_to_heap" v) v t m ro arrays (fun x => K x \/ x = new_id m b) next
+    keeps_heap w K (loans "filc_promote_args_to_heap" v) v t m ro arrays (plain (fun x => K x \/ x = new_id m b)) next
       (fun x => if oid_eqb x (new_id m b) then true else ro x) (fun x => if oid_eqb x (new_id m b) then array else arrays x).
 
 (** The emitter passes the width twice. The helper raises the alignment
@@ -1012,7 +1012,7 @@ Definition atomic_update (rt : Amd64Flow.linkage) (cas : bool) :=
   let old := atomic_pair v a (arrays b) (addr b) in
   let put := if cas then fst old =? reg64_at v R8 else true in
   let next := if put then store_atomic m a p else m in
-  let J := fun i => K i \/ (cas = true /\ snd old = addr i /\ aux_at m a = object_cap i (ro i)) in
+  let J := plain (fun i => K i \/ (cas = true /\ snd old = addr i /\ aux_at m a = object_cap i (ro i))) in
   match call_helper rt name v with
   | None => helper_stop rt name v = Some Exhausted
   | Some t => thread_call (if cas then 16 else 0) None v t /\ history t next /\
@@ -1206,7 +1206,7 @@ Definition frame_apart s := frame_apart_at (tls s) s.
     retained object with a region, a function or the free singleton.
     The theorem excludes callers that keep other special objects such
     as thread handles in these arrays. *)
-Definition aux_rows w (K : oid -> Prop) m v thread floor head origin :=
+Definition aux_rows w (K : tracked) m v thread floor head origin :=
   forall p o, frame_chain v head origin p o ->
     let info := word_at v o in let count d := read_at S32 (bytes v) (info+d) in
     (count 40 <> 0 -> count 16 < 2^32-1) /\
@@ -1307,10 +1307,10 @@ Definition frozen (keep : Z -> Prop) s b := exists p o,
   (aux_index s (word_at s o) i /\ let a := word_at s q in a <> 0 /\
     exists j, 0 <= j < word_at s a /\ word_at s (a+8+8*j) = b).
 
-Definition present (K : oid -> Prop) m i := K i /\ exists r, object_region i (m_regions m) = Some r.
+Definition present (K : tracked) m i := K i /\ exists r, object_region i (m_regions m) = Some r.
 (** A callee may free an object. As long as a suspended word still
     names it, the return map must retain that same generation. *)
-Definition pinned (K : oid -> Prop) m b J t := forall i r, addr i = b -> K i ->
+Definition pinned (K : tracked) m b J t := forall i r, addr i = b -> K i ->
   object_region i (m_regions m) = Some r -> present J t i.
 
 Definition capture keep slots rows c K := RegisteredFrame keep slots
@@ -1431,7 +1431,7 @@ Record ready (w : world) md c : Prop := {
     represents_memory w t m /\
     lock_state w (bytes t) (tls (call_machine c)) = lock_state w (bytes v) (tls (call_machine c));
   (** A scalar store changes the payload on both machines. *)
-  payload_stable : forall v t m (K : oid -> Prop) ro arrays b obj a z value,
+  payload_stable : forall v t m (K : tracked) ro arrays b obj a z value,
     represents_memory w v m -> heap_on K m ro arrays v -> K b -> object_region b (m_regions m) = Some obj ->
     r_life obj = Live -> addr b <= a -> a + Z.of_nat (size_bytes z) <= r_end obj -> mapped t = mapped v ->
     (forall x, bytes t x = write_at z (bytes v) a value x) ->
@@ -1440,7 +1440,7 @@ Record ready (w : world) md c : Prop := {
   (** GIMSO requires the world's memory relation to survive a pointer
       store as well. The processor writes the [[lower]] first and then
       the address. The relation must hold again after both writes. *)
-  pointer_stable : forall v t m (K : oid -> Prop) ro arrays b obj a p lw,
+  pointer_stable : forall v t m (K : tracked) ro arrays b obj a p lw,
     represents_memory w v m -> heap_on K m ro arrays v -> K b -> object_region b (m_regions m) = Some obj ->
     r_life obj = Live -> pointer_position (addr b) obj a -> arrays b <> 0 -> ro b = false ->
     access_res m a (Obj b) 8 Write 8 = Some ok -> home_lower w K m ro v lw (ptr_cap p) ->
@@ -1700,7 +1700,7 @@ Qed.
 
 (** An old retained header fixes the caller's read-only bit and its
     auxiliary address. New slots start writable with no auxiliary array. *)
-Lemma arena_heap v m (K : oid -> Prop) ro arrays : arena_history v m ->
+Lemma arena_heap v m (K : tracked) ro arrays : arena_history v m ->
   (forall b obj, K b -> object_region b (m_regions m) = Some obj -> slot_base (addr b) /\ ro b = false /\ arrays b = 0) ->
   heap_on K m ro arrays v.
 Proof.
@@ -1829,7 +1829,7 @@ Proof.
         now destruct (_ && _)%bool. }
     split; [exact Next|]. unfold keeps_heap. enough (All : forall u,
       arena_history u (allocated m (mkReq 16 16 Heap) (cursor v)) ->
-      heap_on (fun x => K x \/ x = new_id m (cursor v)) (allocated m (mkReq 16 16 Heap) (cursor v))
+      heap_on (plain (fun x => K x \/ x = new_id m (cursor v))) (allocated m (mkReq 16 16 Heap) (cursor v))
         (fun x => if oid_eqb x (new_id m (cursor v)) then false else ro x) (fun x => if oid_eqb x (new_id m (cursor v)) then 0 else arrays x) u).
     { split; [now apply All|]. split; [intros; exact (arena_shadows _ _ _ _ _ _ Next (All _ Next))|]. split.
       - intros c Above _. exact (arena_apart _ _ _ _ _ _ Above Next (All _ Next)).
@@ -1942,7 +1942,7 @@ Example arena_run :
   traced_slot arena_world first (word_at first (top first + 8)) 64 /\
   call_helper arena_link "filc_allocate_with_alignment" first = Some last /\ reg64_at last RAX + 16 = 96 /\
   call_helper arena_link "filc_allocate" last = None /\ arena_history last two /\
-  heap_on (fun i => slot_base (addr i)) two (fun _ => false) (fun _ => 0) last.
+  heap_on (plain (fun i => slot_base (addr i))) two (fun _ => false) (fun _ => 0) last.
 Proof.
   intros first last empty one two.
   assert (Start : arena_history arena_start empty).
@@ -1954,15 +1954,15 @@ Proof.
   { exists (top first), (word_at first (top first + 8)).
     split; [apply current; vm_compute; easy|]. split; [vm_compute; easy|].
     split; [exists None; now left|]. exists 0. vm_compute. easy. }
-  destruct (allocate_ok _ _ arena_honest (fun _ => False) arena_start first (or_intror (or_introl eq_refl)) eq_refl) as [_ A].
-  assert (Init : heap_on (fun _ => False) empty (fun _ => false) (fun _ => 0) arena_start).
+  destruct (allocate_ok _ _ arena_honest (plain (fun _ => False)) arena_start first (or_intror (or_introl eq_refl)) eq_refl) as [_ A].
+  assert (Init : heap_on (plain (fun _ => False)) empty (fun _ => false) (fun _ => 0) arena_start).
   { apply arena_heap; [exact Start|intros; contradiction]. }
-  assert (NoRoots : rooted arena_world (fun _ => False) arena_start (word_at arena_start (top arena_start + 8)) empty).
+  assert (NoRoots : rooted arena_world (plain (fun _ => False)) arena_start (word_at arena_start (top arena_start + 8)) empty).
   { intros b obj F. contradiction. }
   destruct (A _ _ _ Start NoRoots Init) as (_ & _ & _ & _ & First & H & _).
-  destruct (aligned_ok _ _ arena_honest (fun b => False \/ b = new_id empty 64) first last
+  destruct (aligned_ok _ _ arena_honest (plain (fun b => False \/ b = new_id empty 64)) first last
     (or_intror (or_intror (or_introl eq_refl))) eq_refl) as [_ B].
-  assert (Roots : rooted arena_world (fun b => False \/ b = new_id empty 64) first (word_at first (top first + 8)) one).
+  assert (Roots : rooted arena_world (plain (fun b => False \/ b = new_id empty 64)) first (word_at first (top first + 8)) one).
   { intros b obj [F|E] _; [contradiction|]. subst b. now apply direct. }
   assert (Last : arena_history last two).
   { exact (proj1 (proj2 (proj2 (proj2 (proj2 (B _ _ _ First Roots H)))))). }
@@ -2092,7 +2092,7 @@ Proof.
       * left. vm_compute. easy.
       * intros r Bad. contradiction.
     + split; [|split; [vm_compute; easy|split; [vm_compute; easy|split; [left; vm_compute; easy|reflexivity]]]].
-      exists (fun _ => False). split; [intros t _ _; constructor; intros; contradiction|].
+      exists (plain (fun _ => False)). split; [intros t _ _; constructor; intros; contradiction|].
       split; [intros; contradiction|]. split; [apply no_frames; [reflexivity|intros b obj Bad; contradiction]|].
       split; [intros n; exact I|].
       split; [intros n g flag; discriminate|]. split; [|split; [split; [intros lw b flag|intros lw n]; intros (d & r & a & Bad & _); contradiction|split; [intros x Meta b obj Bad; contradiction|apply empty_registration]]].
@@ -2213,8 +2213,8 @@ Proof.
 Qed.
 
 Example published_hit : data_tables model program caller /\ data_links model runtime /\
-    cache_state model (fun _ => True) memory (fun _ => false) state /\
-    published state (Cache 16 64) /\ heap_on (fun _ => True) memory (fun _ => false) (fun _ => 0) state.
+    cache_state model (plain (fun _ => True)) memory (fun _ => false) state /\
+    published state (Cache 16 64) /\ heap_on (plain (fun _ => True)) memory (fun _ => false) (fun _ => 0) state.
 Proof.
   split.
   - split.

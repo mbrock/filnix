@@ -2,7 +2,7 @@
     to an integer and takes the second word as a pointer. *)
 From Stdlib Require Import List String ZArith Lia.
 From Nanofil Require Import Term Syntax Values Memory Semantics ExternalMachine.
-From Backend Require Import Asm Layout Amd64Word Amd64Memory Amd64Machine Amd64NativeHeap SelectRep SelectTerms SelectRuntime.
+From Backend Require Import SelectFootprint Asm Layout Amd64Word Amd64Memory Amd64Machine Amd64NativeHeap SelectRep SelectTerms SelectRuntime.
 From Backend Require BufferEntry BufferedOrigin SelectGenericSend InitialCaps Joint.
 From Backend Require Import MainFiles MainReplay.
 Import ListNotations.
@@ -11,7 +11,7 @@ Local Open Scope Z_scope.
 Definition site := mkCallSite (TAtom "entry") (CResult (TAtom "r") W) (fn_name main)
   [Arg L (Const argc);Arg P (Const 12288);Arg P (Const 12288)] [] JRetVoid.
 Definition sent := [WInt argc;ptr;ptr].
-Definition keep := fun i => i = argv.
+Definition keep := plain (fun i => i = argv).
 Definition writable := fun _ : oid => false.
 Definition region0 := mkRegion argv 12304 Heap Live.
 Lemma lower w v : home_lower w keep mem0 writable v 12288 (Obj argv).

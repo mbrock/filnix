@@ -70,7 +70,7 @@ Proof.
   intros v outer Ready H Valid Loan Call Chain Callers Links Frame Framed Thread NZ Bound Low High Sep Addr.
   destruct (chain_bounds _ _ _ _ _ _ Chain) as (Above & _ & TLS).
   destruct (borrowed_ok _ _ H _ poll_helper _ _ Valid Loan Call) as (_ & Keep & _ & _ & Meta & Frames & _).
-  destruct (poll_ok _ _ H (fun _ => False) _ _ Valid Call) as [Conv _].
+  destruct (poll_ok _ _ H (SelectFootprint.plain (fun _ => False)) _ _ Valid Call) as [Conv _].
   destruct (restore_call (rc_cx rc) _ _ origin Conv Addr ltac:(change (top u + 16 <= tls u + 16 \/ tls u + 24 <= top u + 8); lia)) as [Eq _].
   assert (Same : forall x, x < top u + 8 \/ top u + 16 <= x -> bytes v x = bytes t x).
   { intros x X. unfold v,restore. rewrite Eq. apply write_bytes_outside.

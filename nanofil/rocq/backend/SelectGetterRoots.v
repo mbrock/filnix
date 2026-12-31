@@ -4,7 +4,7 @@
 
 From Stdlib Require Import List Bool String ZArith Lia Relations.
 From Nanofil Require Import Term Syntax Maps Values Memory Semantics.
-From Backend Require Import Asm Plan Layout Regs EmitData Amd64Word Amd64Memory Amd64Machine Amd64Step
+From Backend Require Import SelectFootprint Asm Plan Layout Regs EmitData Amd64Word Amd64Memory Amd64Machine Amd64Step
   Amd64Flow Amd64Procedure Amd64ProcedureLoop Amd64GetterLayout Amd64GetterCache Amd64GetterCold
   Amd64Checks Amd64NativeHeap Amd64File Amd64AuditDecode Amd64LoopGuard Amd64AuditTransfer
   Amd64AuditRegisters Amd64Labels Amd64AuditCompiler Amd64Compiled Amd64StaticUsesLines Located LocatedAllocation
@@ -99,7 +99,7 @@ Proof.
   rewrite <- Passed in Symbol.
   destruct (collect_frame w md rt c l s u ls (passed u) "c" pl rc K ro arrays st Valid Plain Reads Ready H Map Chain Parents
     ltac:(lia) TLS NZ Fn Plan Ctx Framed Body ltac:(right; now left) Symbol Heap Live (proj2 (proj2 Scanned)) All) as (Kept & Roots & Now & Older).
-  assert (Entry : entry_roots w c l (fun x => K x /\ traced w K u (passed u) m x) u).
+  assert (Entry : entry_roots w c l (plain (fun x => K x /\ traced w K u (passed u) m x)) u).
   { split; [exact (eq_trans TLS Thread)|]. split; [exact Free|]. split; [exact Low|]. split.
     - unfold reg64_at. rewrite (proj1 Frame). split; [lia|].
       rewrite Z.sub_add. exact High.
@@ -138,7 +138,7 @@ Proof.
   enough (Continue : forall t x cap K' ro' arr, lookup n (ge_globals ge) = Some (mkPtr x cap) ->
     intact w c u t -> (word_at t (top u+8) = word_at u (top u+8) \/ word_at t (top u+8) = passed u) ->
     lock_state w (bytes t) (tls outer) = released -> reg64_at t RAX = x -> reg64_at t RDX = x ->
-    growth m (fun i => K i /\ traced w K u (passed u) m i) K' ro ro' -> retained_on w md c l t K' ro' arr ->
+    growth m (plain (fun i => K i /\ traced w K u (passed u) m i)) K' ro ro' -> retained_on w md c l t K' ro' arr ->
     home_lower w K' m ro' t x cap -> run (cuts os md (S pc)) l (S pc) t).
   { assert (ProtectPair : forall t, kept_regs u t caller_saved -> mapped t = mapped u ->
       (forall x, ~ (limit outer - stack_slack <= x < stack u) -> bytes t x = bytes u x) -> intact w c u t).

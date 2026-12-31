@@ -3,7 +3,7 @@
     nor its [[shadow]] overlaps the local in either machine. *)
 From Stdlib Require Import List ZArith Lia.
 From Nanofil Require Import Term Maps Syntax Memory Runtime Semantics.
-From Backend Require Import Plan Abi Layout Regs Amd64Machine Amd64StaticUsesLines Located LocatedAllocation
+From Backend Require Import SelectFootprint Plan Abi Layout Regs Amd64Machine Amd64StaticUsesLines Located LocatedAllocation
   Gimso SelectRep SelectReturn SelectRetained SelectCopy SelectLocalState SelectLocalFrame SelectLocalSpace
   SelectLocalInit SelectLocalKeep SelectLocalPrefix.
 From Backend Require SelectRuntime.
@@ -12,7 +12,7 @@ Local Open Scope Z_scope.
 
 (** Every installed local has a live stack region. A heap operation
     may retain other kinds of regions without claiming a local. *)
-Lemma exclude_stack w md c f pl rc st locals cs b ins j m fuel u K (more : Values.oid -> Prop) :
+Lemma exclude_stack w md c f pl rc st locals cs b ins j m fuel u (K : SelectFootprint.tracked) (more : SelectFootprint.tracked) :
   let l := at_inst f st locals cs b ins j m fuel in
   live w md c l u -> lower_function (module_symbols md) f = Some pl ->
   allocated_context (module_symbols md) f pl = Some rc -> excludes_locals (lc_frame l) K ->
@@ -31,7 +31,7 @@ Qed.
 
 (** A pointer read may retain a previously unneeded header for a
     freed object. Every installed local still has a live region. *)
-Lemma exclude_live w md c f pl rc st locals cs b ins j m fuel u K (more : Values.oid -> Prop) :
+Lemma exclude_live w md c f pl rc st locals cs b ins j m fuel u (K : SelectFootprint.tracked) (more : SelectFootprint.tracked) :
   let l := at_inst f st locals cs b ins j m fuel in
   live w md c l u -> lower_function (module_symbols md) f = Some pl ->
   allocated_context (module_symbols md) f pl = Some rc -> excludes_locals (lc_frame l) K ->

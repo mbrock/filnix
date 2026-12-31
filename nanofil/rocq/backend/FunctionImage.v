@@ -17,7 +17,7 @@ From Nanofil Require Import Term Syntax Values Memory Semantics ExternalMachine.
 From Backend Require ImageViews.
 From Backend Require ImageOrigin.
 From Backend Require SelectCold SelectGetter SelectHelper SelectRetained Amd64GetterCold Located.
-From Backend Require Import Asm Layout Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Flow
+From Backend Require Import SelectFootprint Asm Layout Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Flow
   Amd64Procedure Amd64ProcedureLoop Amd64File Gimso SelectTerms SelectRep SelectRuntime
   SelectContext SelectFramedSafety SelectImport SelectCrossEntry SelectCrossProtect
   SelectCrossEdge SelectCrossLinks Amd64AuditRegisters Amd64AuditTransfer

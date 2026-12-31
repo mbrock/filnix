@@ -155,7 +155,7 @@ Lemma pass_roots w s m ro st v origin fuel b obj :
   listed w origin (word_at v origin) -> accessible S64 (at_slot s 32) v = true ->
   (let count off := read_at S32 (bytes v) (word_at v origin + off) in
     count 16 = 1 /\ count 36 = 0 /\ count 40 = 0) ->
-  roots_at_exit w (fun x => x = b) (allocated_layout pass_symbols)
+  roots_at_exit w (SelectFootprint.plain (fun x => x = b)) (allocated_layout pass_symbols)
     (mkLConfig (mkLFrame pass_pointer st [] None pass_next) [] m fuel) v origin [].
 Proof.
   intros Homes Cell Found Link Nonzero Origin Entry Mapped (Count & Sites & Locals).
@@ -166,7 +166,7 @@ Proof.
   { unfold object_cap in Root. destruct (ro b); exact Root. }
   split.
   - clear - Nonzero Origin Entry Count Sites Locals Link Mapped Value.
-    intros x other Eq _. subst x. apply direct. exists (top v), origin.
+    intros x other Eq _. change (x = b) in Eq. subst x. apply direct. exists (top v), origin.
     split; [now apply current|]. split; [exact Origin|]. split; [exact Entry|]. exists 0. unfold ordinary.
     rewrite Count, Sites, Locals. split; [lia|].
     replace (top v + 16 + 8 * 0) with (at_slot s 32) by (rewrite Link; unfold at_slot; lia).
@@ -179,7 +179,7 @@ Proof.
       end; simpl in *; intuition congruence. }
     subst n. change (read_temp pass_pm st (TAtom "p") P = Some (WPtr p)) in Read.
     unfold read_temp in Read. rewrite Lower, Cell in Read.
-    change (consumed (fun x => x = b) m (ptr_cap p)). clear - Read Found.
+    change (consumed (SelectFootprint.plain (fun x => x = b)) m (ptr_cap p)). clear - Read Found.
     destruct (st (pm_home pass_pm (TAtom "p"))) as [[z|q|c size]| |c]; try discriminate Read.
     injection Read as E. subst p. cbn [ptr_cap]. unfold object_cap.
     destruct (ro b); exists obj; exact (conj Found eq_refl).

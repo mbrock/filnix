@@ -4,7 +4,7 @@
 
 From Stdlib Require Import List ZArith Lia.
 From Nanofil Require Import Term Syntax Values Memory Semantics Dominance.
-From Backend Require Import Plan Layout Regs Amd64Word Amd64Memory Amd64Machine Located
+From Backend Require Import SelectFootprint Plan Layout Regs Amd64Word Amd64Memory Amd64Machine Located
   LocatedAllocation LocatedNeed SelectRep SelectDriver SelectRuntime SelectRetained.
 From Backend Require LocatedLive.
 Import ListNotations.
@@ -12,7 +12,7 @@ Local Open Scope Z_scope.
 
 (** Adding a header to the retained set cannot invalidate a pointer
     in a suspended caller. Its slot still contains the same word. *)
-Lemma waiting_move w md K (more : Values.oid -> Prop) m t ro ro' u cs ls outer s links :
+Lemma waiting_move w md (K : SelectFootprint.tracked) (more : SelectFootprint.tracked) m t ro ro' u cs ls outer s links :
   chain md outer cs s u links ->
   keeps_rows K m t ->
   (forall lw cap, home_lower w K m ro u lw cap -> home_lower w more t ro' u lw cap) ->
@@ -37,7 +37,7 @@ Proof.
         Rows Move ltac:(intros; reflexivity) Installed Homes) as [New Aux]. auto.
 Qed.
 
-Lemma written_rows (K : oid -> Prop) m t b r : K b -> object_region b (m_regions m) = Some r ->
+Lemma written_rows (K : SelectFootprint.tracked) m t b r : K b -> object_region b (m_regions m) = Some r ->
   m_regions t = m_regions m ->
   (forall a, ~ Values.addr b <= a < r_end r -> m_bytes t a = m_bytes m a /\ m_aux t a = m_aux m a) ->
   keeps_rows K m t.
@@ -81,7 +81,7 @@ Proof.
     exact (proj2 (Other e k Ne Al Value)).
 Qed.
 
-Theorem pointer_demands w md K (more : Values.oid -> Prop) m ro u v f st out locals before after entry rc off lw cap :
+Theorem pointer_demands w md (K : SelectFootprint.tracked) (more : SelectFootprint.tracked) m ro u v f st out locals before after entry rc off lw cap :
   let pm := lo_place (layout_of md) f in
   let first := mkLFrame f st locals None before in let last := mkLFrame f out locals None after in
   demands w md K m ro u first (get_reg S64 RBP u) [] ->

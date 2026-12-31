@@ -38,7 +38,7 @@ Proof.
   assert (Heap : heap_on K m ro arr (finish v)) by (apply Private; [reflexivity|intros; now split]).
   pose proof (form _ _ _ _ _ Next Heap) as S.
   set (flags := fun b => if oid_eqb b (global_id 64) then false else ro b).
-  set (more := fun b => K b \/ b = global_id 64).
+  set (more := plain (fun b => K b \/ b = global_id 64)).
   assert (Old : forall b, K b -> flags b = ro b).
   { intros b B. unfold flags. destruct (oid_eqb _ _) eqn:E; [|reflexivity]. apply oid_eqb_eq in E. subst b.
     symmetry. destruct (S _ _ B (global _ _ Next)) as [_ [(_ & _ & Flag)|[Bad _]]]; [exact Flag|discriminate]. }

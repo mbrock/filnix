@@ -3,7 +3,7 @@
     contributes only zeros until the first pointer store. *)
 From Stdlib Require Import List Bool ZArith Lia.
 From Nanofil Require Import Term Maps Syntax Values Memory Semantics Dominance.
-From Backend Require Import Plan Abi Layout Regs Amd64Word Amd64Memory Amd64Machine Amd64StaticUsesLines
+From Backend Require Import SelectFootprint Plan Abi Layout Regs Amd64Word Amd64Memory Amd64Machine Amd64StaticUsesLines
   Located Gimso SelectRep SelectRuntime SelectRetained SelectLocalInit SelectLocalFrame SelectLocalSpace
   SelectLocalApart SelectLocalRoots SelectLocalHomes SelectAuxLocal SelectCopy.
 Import ListNotations.
@@ -18,7 +18,7 @@ Lemma fresh_homes w md c f pl rc st locals cs b ins rest j m fuel s u v K ro x n
   layout_ok f pl rc x n = true -> storage rc x = Some (obj,root) -> fresh m (local_req n) base ->
   (forall i, 0 <= i < ls_padded obj -> bytes v (at_slot s (ls_aux obj)+8+i) mod 256 = 0) ->
   (forall a, ~ occupies s obj root a -> bytes v a = bytes u a) -> metadata_kept w u v ->
-  local_homes w md c (at_inst f st (put x (Some (new_id m base)) locals) cs b rest j next fuel) v (fun d => K d /\ d <> new_id m base) ro.
+  local_homes w md c (at_inst f st (put x (Some (new_id m base)) locals) cs b rest j next fuel) v (plain (fun d => K d /\ d <> new_id m base)) ro.
 Proof.
   intros next Before After Plan Ctx Live Homes Test X Fresh Zero Keep Meta.
   unfold local_homes. rewrite After. cbn [at_inst lc_frame lf_fn lf_locals lc_mem]. cbn zeta.

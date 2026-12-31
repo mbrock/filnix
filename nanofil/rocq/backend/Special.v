@@ -24,7 +24,7 @@ Proof.
   - lia.
 Qed.
 
-Theorem edge (K : oid -> Prop) m ro (arrays : oid -> Z) v i r a lw flags : K i ->
+Theorem edge (K : tracked) m ro (arrays : oid -> Z) v i r a lw flags : K i ->
   object_region i (m_regions m) = Some r -> pointer_position (addr i) r a ->
   arrays i <> 0 -> resolved v (read_at S64 (bytes v) (arrays i+(a-addr i))) = lw ->
   16 <= lw < 2^48 -> (flags = 12544 \/ flags = 896) ->

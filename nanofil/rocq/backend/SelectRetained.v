@@ -45,7 +45,7 @@ Proof.
   unfold function_header. now rewrite U,A,W,B.
 Qed.
 
-Lemma home_change w K (K' : oid -> Prop) m m' ro ro' v t lw cap :
+Lemma home_change w K (K' : SelectFootprint.tracked) m m' ro ro' v t lw cap :
   home_lower w K m ro v lw cap -> m_regions m' = m_regions m ->
   (forall b, K b -> K' b /\ ro' b = ro b) ->
   (forall b obj, object_region b (m_regions m) = Some obj -> r_life obj = Freed -> ro' b = ro b) ->
@@ -77,7 +77,7 @@ Definition waiting w md K m ro v (caller : lframe * Semantics.pending) link :=
   forall pl rc, Abi.lower_function sy f = Some pl -> allocated_context sy f pl = Some rc ->
     demands w md K m ro v (fst caller) (link + cx_base (rc_cx rc)) (Single.result_names (pd_res (snd caller))).
 
-Definition excludes_locals fr (K : oid -> Prop) := forall x n b,
+Definition excludes_locals fr (K : SelectFootprint.tracked) := forall x n b,
   In (x,n) (local_objects (lf_fn fr)) -> lookup x (lf_locals fr) = Some (Some b) -> ~ K b.
 
 (** A call within this file leaves the registration unchanged. Only
@@ -168,7 +168,7 @@ Proof.
   rewrite !andb_true_iff,!Z.leb_le. tauto.
 Qed.
 
-Definition keeps_rows (K : oid -> Prop) m t := forall b n,
+Definition keeps_rows (K : SelectFootprint.tracked) m t := forall b n,
   ~ K b -> object_region b (m_regions m) = Some (mkRegion b (addr b+n) Stack Live) ->
   (forall i, 0 <= i < n -> SelectLocalFrame.exclusive m b (addr b+i)) ->
   object_region b (m_regions t) = Some (mkRegion b (addr b+n) Stack Live) /\
@@ -178,7 +178,7 @@ Definition keeps_rows (K : oid -> Prop) m t := forall b n,
 Lemma same_rows K m : keeps_rows K m m.
 Proof. intros b n _ Found Own. split; [exact Found|]. intros i I. split; [now apply Own|auto]. Qed.
 
-Lemma saved_cell w K m ro v K' t ro' u space f pl rc bp x n b obj root :
+Lemma saved_cell w (K : tracked) m ro v K' t ro' u space f pl rc bp x n b obj root :
   SelectLocalInit.layout_ok f pl rc x n = true -> SelectLocalInit.storage rc x = Some (obj,root) ->
   ~ K b -> keeps_rows K m t ->
   (forall lw cap, home_lower w K m ro v lw cap -> home_lower w K' t ro' u lw cap) ->
@@ -718,13 +718,13 @@ Qed.
     A live shadow extends such a path, but a freed target needs only
     its empty header. *)
 
-Definition follows (K : oid -> Prop) m (P : oid -> Prop) := forall b obj a d target,
+Definition follows (K : SelectFootprint.tracked) m (P : oid -> Prop) := forall b obj a d target,
   P b -> K b -> object_region b (m_regions m) = Some obj -> pointer_position (addr b) obj a ->
   (aux_at m a = Obj d \/ aux_at m a = Ro d) -> object_region d (m_regions m) = Some target ->
   r_life target = Live -> P d.
 
 Lemma narrow_heap K m ro arrays u P : follows K m P -> heap_on K m ro arrays u ->
-  heap_on (fun b => K b /\ P b) m ro arrays u.
+  heap_on (plain (fun b => K b /\ P b)) m ro arrays u.
 Proof.
   intros Follow Heap. constructor.
   - intros b obj [Keep _]. exact (headers_on _ _ _ _ _ Heap _ _ Keep).
@@ -758,7 +758,7 @@ Qed.
     Its header must stay clear of every surviving object. We know this
     because the headers and arrays occupied separate storage before collection. *)
 Lemma narrow_apart w s K m ro arrays v (P : oid -> Prop) : protected_apart w s K m arrays v -> heap_on K m ro arrays v ->
-  protected_apart w s (fun b => K b /\ P b) m arrays v.
+  protected_apart w s (plain (fun b => K b /\ P b)) m arrays v.
 Proof.
   intros Apart Heap x Word d other [D T] F.
   destruct Word as [R|M|Frame|n g flag Entry Range|g Pending Range|u b obj a lw Change [Keep Trace] Found Pos NZ Read Out Range].
@@ -769,7 +769,7 @@ Proof.
   - apply Apart; [eapply protect_pending; eassumption|exact D|exact F].
   - split; [|exact (proj2 (shadow_apart _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ Apart Heap Change Keep Found Pos NZ Read Range D F))].
     destruct (Z_lt_ge_dec x (addr d-16)), (Z_lt_ge_dec x (Z.max (addr d) (r_end other))); try lia.
-    assert (Ne : lw <> addr d) by (intros ->; apply Out; exists d,other; auto).
+    assert (Ne : lw <> addr d) by (intros ->; apply Out; exists d,other; repeat split; assumption).
     assert (Missing : ~ (exists i r, addr i = lw /\ K i /\ object_region i (m_regions m) = Some r)).
     { intros (i & r & Lower & L & R). pose proof (disjoint_on _ _ _ _ _ Heap _ _ _ _ L D R F ltac:(congruence)). lia. }
     exact (proj1 (Apart _ (protect_shadow _ _ _ _ _ _ _ u b obj a lw Change Keep Found Pos NZ Read Missing Range) d other D F)).
@@ -780,7 +780,7 @@ Theorem narrow_retained w md c l v K ro arrays origin P :
   retained_on w md c l v K ro arrays ->
   (forall p cap, roots (registered_frame w) p cap -> word_at v p <> 0 -> traced_slot w v origin (word_at v p) \/ aux_target w v origin (word_at v p)) ->
   (forall i, pins (registered_frame w) i -> traced w K v origin (lc_mem l) i) ->
-  retained_on w md c l v (fun b => K b /\ P b) ro arrays.
+  retained_on w md c l v (plain (fun b => K b /\ P b)) ro arrays.
 Proof.
   intros Follow Include State Seen Scan. pose proof (retained_heap _ _ _ _ _ _ _ _ State) as Heap.
   destruct State as [Hist Lock Caches Private Data Apart Rules Meta [Same Slots Space Links Pins Rows] Live].
@@ -804,8 +804,8 @@ Proof.
         pose proof (lower_range _ _ _ _ (headers_on _ _ _ _ _ Heap _ _ Keep Found)). destruct (Seen _ _ Slot ltac:(lia)) as [SlotTrace|Aux]; [apply direct|apply auxiliary]; now rewrite H.
 Qed.
 
-Theorem collecting w md c l v K ro arrays origin :
-  let K' := fun b => K b /\ traced w K v origin (lc_mem l) b in
+Theorem collecting w md c l v (K : tracked) ro arrays origin :
+  let K' := plain (fun b => K b /\ traced w K v origin (lc_mem l) b) in
   retained_on w md c l v K ro arrays ->
   (forall p cap, roots (registered_frame w) p cap -> word_at v p <> 0 -> traced_slot w v origin (word_at v p) \/ aux_target w v origin (word_at v p)) ->
   (forall i, pins (registered_frame w) i -> traced w K v origin (lc_mem l) i) ->

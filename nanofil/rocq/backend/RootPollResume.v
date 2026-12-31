@@ -4,7 +4,7 @@
 
 From Stdlib Require Import String List Bool ZArith Relations Lia.
 From Nanofil Require Import Term Syntax Values Memory Semantics.
-From Backend Require Import Plan Layout Regs Amd64Word Amd64Memory Amd64Machine Amd64Step
+From Backend Require Import SelectFootprint Plan Layout Regs Amd64Word Amd64Memory Amd64Machine Amd64Step
   Amd64Flow Amd64Poll Amd64StaticUsesLines Amd64File Amd64AuditCompiler Located LocatedAllocation Gimso SelectTerms SelectRep
   SelectStack SelectInv SelectDriver SelectWindows SelectCopy SelectJump SelectMoves SelectReturn
   SelectRuntime SelectRuntimePoll SelectPoll SelectPollLinks Fuse.
@@ -75,7 +75,7 @@ Proof.
       { rewrite Top,(proj1 (proj2 Frame)). pose proof (proj1 (exit_link _ _ _ Area Framed)). unfold frame_link,at_slot. lia. }
       subst v.
       destruct (borrowed_ok _ _ H _ poll_helper _ _ Valid Loan Call) as (_ & Older & _ & Lock & _ & Storage & Keep & _).
-      destruct (poll_ok _ _ H (fun _ => False) _ _ Valid Call) as [Conv _].
+      destruct (poll_ok _ _ H (plain (fun _ => False)) _ _ Valid Call) as [Conv _].
       fold outer in Sep,Bounds. fold arg in Conv.
       destruct (restore_call (rc_cx rc) _ _ origin Conv Addr ltac:(change (top arg + 16 <= tls arg + 16 \/ tls arg + 24 <= top arg + 8); lia)) as [Store [Convention _]].
       assert (Same : forall x, stack s <= x -> bytes (restore (rc_cx rc) t origin) x = bytes t x).

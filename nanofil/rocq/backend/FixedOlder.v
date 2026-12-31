@@ -20,7 +20,7 @@ Qed.
 
 Section Older.
 Context (w : world) (md : Syntax.module) (c : function_call) (how : BufferedOrigin.binding)
-  (u : machine) (K : oid -> Prop) (m : mem).
+  (u : machine) (K : tracked) (m : mem).
 Let s := call_machine c.
 Hypothesis Ready : BufferedOrigin.fixed_ready w md c how.
 Hypothesis Roots : caller_roots w K s m.

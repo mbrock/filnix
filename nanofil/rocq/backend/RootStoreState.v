@@ -3,7 +3,7 @@
     return address. The public call still owns the destination. *)
 From Stdlib Require Import List ZArith Lia.
 From Nanofil Require Import Term Syntax Values Memory Semantics.
-From Backend Require Import Plan Layout Regs Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Flow
+From Backend Require Import SelectFootprint Plan Layout Regs Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Flow
   Amd64File Amd64AuditCompiler Amd64StaticUsesLines Located LocatedAllocation LocatedNeed Gimso SelectTerms SelectRep
   SelectStack SelectInv SelectDriver SelectReturn SelectRuntime SelectRetained SelectRuntimePoll
   SelectPoll SelectCopy SelectFragment SelectMoves SelectFlow Amd64AllocatedHome SelectMap SelectMapKeep SelectMapLocal.
@@ -16,7 +16,7 @@ Context {rt os} (a : addresses rt (output_lines os)) (w : SelectRuntime.world) (
   (c inner : function_call) (s : machine) (l : lconfig) (base : oid) (ro : oid -> bool).
 Let pm := function_placement (Abi.module_symbols md) (lf_fn (lc_frame l)).
 
-Record pending_store (K : oid -> Prop) arrays t : Prop := {
+Record pending_store (K : SelectFootprint.tracked) arrays t : Prop := {
   running : active_frame w md os a inner s (physical l t) t;
   intact : RootSaved.intact c inner t;
   mapped_stack : PacketRoot.backed c t;
@@ -25,7 +25,7 @@ Record pending_store (K : oid -> Prop) arrays t : Prop := {
   older_roots : suspended_demands w md c l t K ro;
   scanned : mapped_slots w (call_machine c) K (lc_mem l) t;
   unlocked : lock_state w (bytes t) (tls (call_machine c)) = released;
-  destination : forall K', demands w md K' (lc_mem l) ro t (lc_frame l) (stack s - 8) [] -> K' base;
+  destination : forall (K' : tracked), demands w md K' (lc_mem l) ro t (lc_frame l) (stack s - 8) [] -> K' base;
   private_bases : local_roots w md c l t K ro /\ SelectLocalState.live w md c l t /\
     forall b, lf_at (lc_frame l) <> Enter b None
 }.

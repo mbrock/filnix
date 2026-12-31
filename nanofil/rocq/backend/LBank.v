@@ -3,7 +3,7 @@
     to the old object. *)
 From Stdlib Require Import List String ZArith Lia Bool Relations.
 From Nanofil Require Import Term Maps Syntax Values Memory Runtime Ops Semantics Validate ExternalMachine ExternalCalls Identity.
-From Backend Require Import LData LMachine OpenIR SelectLocalSpace InitialCaps LIR.
+From Backend Require Import SelectFootprint LData LMachine OpenIR SelectLocalSpace InitialCaps LIR.
 From Backend Require LinkedIR SelectRecursive SelectLocalFrame SelectBank History LocalEffect LocatedMemory SelectRuntime SelectLibraryLocals.
 Import ListNotations.
 Local Open Scope string_scope.
@@ -49,7 +49,7 @@ Qed.
 (** The same two writes respect every exclusive row that the caller may have suspended. *)
 Lemma scoped cs : SelectLibraryLocals.scoped cs mw m73.
 Proof.
-  apply SelectLibraryLocals.scope_rows with (K:=fun _ => False); [tauto|].
+  apply SelectLibraryLocals.scope_rows with (K:=plain (fun _ => False)); [tauto|].
   intros _ _ b n _ At Own. split; [exact At|]. intros i I.
   pose proof (checked_store gc [WPtr q] mw q q 0 8 8 0 Wl (WInt 29) m29 b (addr b+n) (addr b+i)
     (sources _ eq_refl eq_refl) (or_introl eq_refl) At (Own i I) eq_refl eq_refl) as [B U].

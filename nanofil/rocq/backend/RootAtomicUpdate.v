@@ -14,7 +14,7 @@ Local Open Scope Z_scope.
 
 From Backend Require Import SelectAtomicUpdate.
 
-Lemma update_retained w md c l last v t K ro arrays J arr rt cas :
+Lemma update_retained w md c l last v t K ro arrays (J : tracked) arr rt cas :
   let name := update_name cas in let m := lc_mem l in let next := lc_mem last in
   PacketRoot.Generic.ready w md c -> honest w rt -> checked_input w name v -> borrows w (PacketTransfer.physical c) name v ->
   call_helper rt name v = Some t -> helper_prefix c v -> retained_on w md c l v K ro arrays ->
@@ -62,7 +62,7 @@ Lemma update_pair w md c l last v rt cas K ro arrays cap x expected p :
   | Some t => thread_call args None v t /\
       (forall y, stack v + args <= y < stack outer + 8 -> ~ (tls outer <= y < tls outer+24) -> bytes t y = bytes v y) /\
       lock_state w (bytes t) (tls outer) = lock_state w (bytes v) (tls outer) /\
-      exists (J : oid -> Prop) arr, (forall i, K i -> J i) /\
+      exists (J : SelectFootprint.tracked) arr, (forall i, K i -> J i) /\
         (forall i r, object_region i (m_regions m) = Some r -> r_life r = Live -> J i -> K i) /\
         retained_on w md c last t J ro arr /\
         (cas = true -> reg64_at t RAX = atomic_addr m x /\ home_lower w J next ro t (reg64_at t RDX) (aux_at m x))
@@ -99,7 +99,7 @@ Proof.
     + assert (i = j) by (unfold object_cap in Eq,E; destruct (ro i),(ro j); congruence).
       subst j. rewrite F in O. injection O as <-. congruence.
     + unfold object_cap in Eq. destruct (ro i); congruence. }
-  destruct (update_retained w md c l last v t K ro arrays _ _ rt cas Ready H Valid Loan Call Prefix State
+  destruct (update_retained w md c l last v t K ro arrays (plain (fun i => K i \/ (cas = true /\ snd (atomic_pair v x (arrays b) (addr b)) = addr i /\ aux_at m x = object_cap i (ro i)))) _ rt cas Ready H Valid Loan Call Prefix State
     (borrowed_ok _ _ H _ _ _ _ Valid Loan Call) Regions Hist (fun i I => or_introl I) Stable Back) as [After Locks].
   split; [exact Locks|]. eexists _,_. split; [|split; [|split; [exact After|]]].
   - intros i I. now left.

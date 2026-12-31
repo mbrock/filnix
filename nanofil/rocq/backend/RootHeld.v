@@ -3,7 +3,7 @@
     the same machine, so the collector follows the same older links. *)
 From Stdlib Require Import List String ZArith Lia.
 From Nanofil Require Import Term Syntax Values Memory Semantics.
-From Backend Require Import Asm Layout Amd64Word Amd64Memory Amd64Machine Amd64Flow
+From Backend Require Import SelectFootprint Asm Layout Amd64Word Amd64Memory Amd64Machine Amd64Flow
   Amd64Checks Amd64NativeHeap Amd64File Located Gimso SelectRep SelectRuntime SelectRetained SelectGetter.
 From Backend Require PacketRoot PacketTransfer ColdOrigin ImageOrigin.
 Local Open Scope Z_scope.
@@ -35,7 +35,7 @@ Lemma publish w md c l K ro arrays v t name rt :
   PacketRoot.Generic.ready w md c -> honest w rt -> checked_input w name v -> borrows w (PacketTransfer.physical c) name v ->
   call_helper rt name v = Some t -> helper_prefix c v -> retained_on w md c l v K ro arrays ->
   may_publish w name = true -> represents_memory w t (lc_mem l) -> private_heap (call_machine c) K (lc_mem l) ro arrays t ->
-  exists (K' : oid -> Prop) (ro' : oid -> bool) arrays',
+  exists (K' : SelectFootprint.tracked) (ro' : oid -> bool) arrays',
     growth (lc_mem l) K K' ro ro' /\ retained_on w md c l t K' ro' arrays'.
 Proof.
   intros Ready H Valid Loan Call Prefix [Hist Locks Apart Old Data Meta Shadows Initial Held Hidden] Kind Next Private.
@@ -43,7 +43,7 @@ Proof.
   destruct (Preserve Locks Apart) as [Locks' Apart'].
   unfold cache_effect in Effect. rewrite Kind in Effect.
   destruct (Effect _ _ _ _ Hist Next Data Private Meta Shadows) as (K' & ro' & arrays' & More & Data' & Dead & Shadows' & New & Meta' & Space & StackOld).
-  exists K',ro',arrays'. split; [exact (conj More (conj Dead StackOld))|]. constructor; try assumption.
+  exists (K' : tracked),ro',arrays'. split; [exact (conj More (conj Dead StackOld))|]. constructor; try assumption.
   - eapply keep_metadata; eassumption.
   - eapply helper; [exact Ready|exact H|exact Valid|exact Loan|exact Call|exact Prefix|exact Initial|exact Held|exact Space| |].
     + intros b B NewB. destruct (Hidden b B) as [e F]. exact (StackOld b _ NewB F eq_refl).

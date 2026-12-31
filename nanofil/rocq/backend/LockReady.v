@@ -12,7 +12,7 @@ Import ListNotations PublishedData.
 Local Open Scope string_scope.
 Local Open Scope Z_scope.
 Definition caller_world := W src empty_frame.
-Definition none : oid -> Prop := fun _ => False.
+Definition none := plain (fun _ => False).
 Lemma above : high cold.
 Proof. vm_compute. easy. Qed.
 Lemma initial : history cold memory.

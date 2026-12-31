@@ -4,7 +4,7 @@
 
 From Stdlib Require Import List Bool String ZArith Lia Relations.
 From Nanofil Require Import Term Syntax Maps Values Memory Semantics.
-From Backend Require Import Asm Plan Layout Regs EmitData Amd64Word Amd64Memory Amd64Machine Amd64Step
+From Backend Require Import SelectFootprint Asm Plan Layout Regs EmitData Amd64Word Amd64Memory Amd64Machine Amd64Step
   Amd64Flow Amd64Procedure Amd64ProcedureLoop Amd64GetterLayout Amd64GetterCache Amd64GetterCold
   Amd64Checks Amd64NativeHeap Amd64File Amd64AuditDecode Amd64LoopGuard Amd64AuditTransfer
   Amd64AuditRegisters Amd64Labels Amd64AuditCompiler Amd64Compiled Amd64StaticUsesLines Located LocatedAllocation
@@ -20,10 +20,10 @@ Local Open Scope Z_scope.
 From Backend Require RootSaved PacketRoot RootScan ProviderRoot ColdOrigin.
 From Backend Require RootCollect.
 
-Theorem scan w md os {rt} (a : addresses rt (output_lines os)) c inner s l u K ro arrays pl rc :
+Theorem scan w md os {rt} (a : addresses rt (output_lines os)) c inner s l u (K : tracked) ro arrays pl rc :
   let outer := call_machine c in let f := lf_fn (lc_frame l) in let m := lc_mem l in
   let sy := Abi.module_symbols md in let pm := function_placement sy f in
-  let small := fun x => K x /\ traced w K u (passed u) m x in
+  let small := plain (fun x => K x /\ traced w K u (passed u) m x) in
   validated md -> plain_module md -> no_dropped_reads md -> honest w rt ->
   RootSaved.setup w md c inner -> In (IFunc f) md ->
   Abi.lower_function sy f = Some pl -> allocated_context sy f pl = Some rc ->

@@ -4,7 +4,7 @@
 
 From Stdlib Require Import List ZArith Lia.
 From Nanofil Require Import Syntax Values Memory Semantics.
-From Backend Require Import Amd64Machine Amd64Word Amd64Memory Amd64Flow Amd64File SelectRep SelectRuntime SelectHeap
+From Backend Require Import SelectFootprint Amd64Machine Amd64Word Amd64Memory Amd64Flow Amd64File SelectRep SelectRuntime SelectHeap
   SelectTerms SelectContext SelectImport SelectLinkExample SelectCrossRun SelectCrossImage SelectCrossCut.
 Import ListNotations.
 Local Open Scope Z_scope.
@@ -20,7 +20,7 @@ Proof.
 Qed.
 
 Definition addresses_after := mkMem (fun _ => 0) [mkRegion (Oid 131408 O) 131416 Heap Live] (fun _ => CNone) (fun _ => None).
-Definition keep_after b := b = Oid 131408 O.
+Definition keep_after := plain (fun b => b = Oid 131408 O).
 Definition no_aux (_ : oid) := 0.
 
 (** Suppose an allocator places eight bytes just above the caller's
@@ -32,11 +32,11 @@ Example header_overlap : separated saved_bytes keep_after addresses_after no_aux
   ~ protected_apart shared input keep_after addresses_after no_aux start.
 Proof.
   split.
-  { intros x X b obj -> E. change (131312 <= x < 131408) in X.
+  { intros x X b obj Hb E. change (b = Oid 131408 O) in Hb. subst b. change (131312 <= x < 131408) in X.
     split; [left; cbv [Values.addr]; lia|]. split; [intros [Bad _]; now apply Bad|].
     intros a q (r & _ & _ & Bad & _). exfalso. now apply Bad. }
   split.
-  - intros x Word b obj -> E. change (Some (mkRegion (Oid 131408 O) 131416 Heap Live) = Some obj) in E.
+  - intros x Word b obj Hb E. change (b = Oid 131408 O) in Hb. subst b. change (Some (mkRegion (Oid 131408 O) 131416 Heap Live) = Some obj) in E.
     injection E as Eq. subst obj. split.
     2: { split; [intros [Bad _]; now apply Bad|]. intros a q (r & _ & _ & Bad & _). exfalso. now apply Bad. }
     left. cbv [Values.addr]. destruct Word as [R|M|(p & o & Path & Low & At)|n g flag Data X|g Pending X|u b r a lw Change K O P NZ Read Lost X].

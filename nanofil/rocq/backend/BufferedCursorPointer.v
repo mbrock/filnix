@@ -6,7 +6,7 @@ From Backend Require BufferedBase BufferedFrame BufferedOrigin FixedPublic Fixed
 
 From Stdlib Require Import List ZArith Lia Relations.
 From Nanofil Require Import Term Maps Syntax Values Memory Ops Semantics.
-From Backend Require Import SelectRouting Asm Plan Layout Regs Fuse Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Flow
+From Backend Require Import SelectFootprint SelectRouting Asm Plan Layout Regs Fuse Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Flow
   Amd64Procedure Amd64ProcedureLoop Amd64LoopGuard Amd64File Amd64Labels Located LocatedAllocation
   SelectRep SelectFile Gimso EmitInst SelectRetained SelectDriver SelectRoutes SelectCompare SelectInv
   LocatedNeed SelectTyped SelectTerms SelectAllocForm SelectLiveness SelectPointerFrame SelectSpill
@@ -27,7 +27,7 @@ Let lo := layout_of md.
 Context (post : function_call -> lconfig -> nat -> machine -> Prop).
 Let run := run_by mode (OutsideStep:=OutsideStep) FileCall.owned result ge lo (cuts os md) post.
 
-Lemma pointer_tail {how : BufferedOrigin.binding} x c inner s st locals cs b lead trail rest j m next fuel d q p pc t (K : oid -> Prop) ro arrays base value none have :
+Lemma pointer_tail {how : BufferedOrigin.binding} x c inner s st locals cs b lead trail rest j m next fuel d q p pc t (K : SelectFootprint.tracked) ro arrays base value none have :
   let f := fn x in let pm := lo_place lo f in let seq := Let d P VaArg [Tmp q] :: trail ++ rest in
   let l := cursor f st locals cs b (lead ++ seq) j m fuel in let cur := cursor f st locals cs b seq j m fuel in
   let after := cursor f (after_poll st t) locals cs b (lead ++ seq) j next fuel in

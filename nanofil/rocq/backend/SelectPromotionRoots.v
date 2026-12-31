@@ -4,7 +4,7 @@
 
 From Stdlib Require Import List String ZArith Lia.
 From Nanofil Require Import Syntax Values Memory Semantics.
-From Backend Require Import Layout Amd64Word Amd64Memory Amd64Machine Amd64AuditRegisters
+From Backend Require Import SelectFootprint Layout Amd64Word Amd64Memory Amd64Machine Amd64AuditRegisters
   Amd64AuditTransfer Located Gimso SelectRep SelectStack SelectInv SelectRuntime SelectRetained
   SelectMap SelectMapKeep SelectMapOuter SelectMapChain SelectMapMove SelectPromotion.
 From Backend Require SelectFreeExit SelectSuspended SelectAuxRow.
@@ -71,7 +71,7 @@ Qed.
 (** The private call writes only below the saved registers. The
     collector sees the same list of callers after the push, even
     when a fixed argument has made another object a [[root]]. *)
-Lemma below w md c u v t K more m :
+Lemma below w md c u v t K (more : tracked) m :
   let s := call_machine c in ready w md c -> tls u = tls s -> tls t = tls s ->
   stack t <= stack u <= stack s -> top_link s v = top_link s u -> top_link s t = top_link s v ->
   callers_linked w s u v -> mapped_slots w s K m v -> (forall b, K b -> more b) ->

@@ -113,7 +113,7 @@ Proof.
     split.
     + constructor; [vm_compute; easy|reflexivity|vm_compute; easy|vm_compute; easy|left; vm_compute; easy|intros r Bad; contradiction].
     + split; [|split; [vm_compute; easy|split; [vm_compute; easy|split; [left; vm_compute; easy|reflexivity]]]].
-      exists (fun _ => False). split; [intros t _ _; constructor; intros; contradiction|].
+      exists (plain (fun _ => False)). split; [intros t _ _; constructor; intros; contradiction|].
       split; [intros; contradiction|]. split; [apply no_frames; [reflexivity|intros b r Bad; contradiction]|].
       split; [intros n; exact I|].
       split; [intros n g flag; discriminate|]. split; [|split; [split; [intros lw b flag|intros lw n]; intros (d & r & a & Bad & _); contradiction|split; [intros x Meta b r Bad; contradiction|apply empty_registration]]].

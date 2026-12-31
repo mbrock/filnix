@@ -63,13 +63,13 @@ Record outermost w o image floor : Prop := {
   private_writes : forall v t m, represents_memory w v m -> private_change (call_machine o) v t ->
     represents_memory w t m /\
     lock_state w (bytes t) (tls (call_machine o)) = lock_state w (bytes v) (tls (call_machine o));
-  scalar_writes : forall v t m (K : oid -> Prop) ro arrays b obj a z value,
+  scalar_writes : forall v t m (K : SelectFootprint.tracked) ro arrays b obj a z value,
     represents_memory w v m -> heap_on K m ro arrays v -> K b -> object_region b (m_regions m) = Some obj ->
     r_life obj = Live -> addr b <= a -> a + Z.of_nat (size_bytes z) <= r_end obj -> mapped t = mapped v ->
     (forall x, bytes t x = write_at z (bytes v) a value x) ->
     represents_memory w t (store_bytes m a (Z.of_nat (size_bytes z)) value) /\
     lock_state w (bytes t) (tls (call_machine o)) = lock_state w (bytes v) (tls (call_machine o));
-  pointer_writes : forall v t m (K : oid -> Prop) ro arrays b obj a p lw,
+  pointer_writes : forall v t m (K : SelectFootprint.tracked) ro arrays b obj a p lw,
     represents_memory w v m -> heap_on K m ro arrays v -> K b -> object_region b (m_regions m) = Some obj ->
     r_life obj = Live -> pointer_position (addr b) obj a -> arrays b <> 0 -> ro b = false ->
     access_res m a (Obj b) 8 Write 8 = Some ok -> home_lower w K m ro v lw (ptr_cap p) ->
@@ -104,7 +104,7 @@ Record context := Context {
   continuation : Z;
   links : list Z;
   saved : footprint;
-  kept : oid -> Prop;
+  kept : SelectFootprint.tracked;
   readonly : oid -> bool;
   arrays : oid -> Z;
   wire : list (name * argument)

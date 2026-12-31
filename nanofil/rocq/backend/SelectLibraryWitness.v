@@ -113,7 +113,7 @@ Proof.
       * left. vm_compute. easy.
       * intros r Bad. contradiction.
     + split; [|split; [vm_compute; easy|split; [vm_compute; easy|split; [left; vm_compute; easy|reflexivity]]]].
-      exists (fun _ => False). split; [intros t _ _; constructor; intros; contradiction|].
+      exists (plain (fun _ => False)). split; [intros t _ _; constructor; intros; contradiction|].
       split; [intros; contradiction|]. split; [apply no_frames; [reflexivity|intros b obj Bad; contradiction]|].
       split; [intros n; exact I|].
       split; [intros n g flag; discriminate|]. split; [|split; [split; [intros lw b flag|intros lw n]; intros (d & r & a & Bad & _); contradiction|split; [intros x Meta b obj Bad; contradiction|apply empty_registration]]].
@@ -172,7 +172,7 @@ Definition saved_mem := store_aux (store_bytes heap 16 8 64) 16 (Obj id).
 Definition env := mkGenv md [(TAtom "visit",mkPtr 4096 (Fn (TAtom "visit")))] free_res.
 Definition site := mkCallSite (TAtom "start") CVoid (TAtom "visit") [] (skipn 5 (b_insts (hd (mkBlock (TAtom "start") [] [] JRetVoid) (fn_blocks Body.guest)))) (JRet (Tmp (TAtom "out"))).
 Definition c := mkFunctionCall "visit" Visit.fn [] saved_mem child.
-Definition K := fun i => i = id.
+Definition K := plain (fun i => i = id).
 Definition cell := new_id ArenaEntry.m 16.
 Definition D := capture (fun x => 131216 <= x < 131408)
   (fun q cap => q = 131304 /\ cap = Obj id) (fun b => b = cell) c K.
@@ -236,10 +236,10 @@ Qed.
 
 Definition before := set_reg S64 RSI 16 s.
 Lemma grant : reserve before = Some (bump before 64) /\
-  allocation_effect arena_world (fun _ => False) arena_history (fun c => above_arena (call_machine c)) false before (bump before 64) /\
+  allocation_effect arena_world (plain (fun _ => False)) arena_history (fun c => above_arena (call_machine c)) false before (bump before 64) /\
   arena_history (bump before 64) heap.
 Proof.
-  pose proof (arena_reserve (fun _ => False) false before (bump before 64) ltac:(discriminate) eq_refl) as Grant.
+  pose proof (arena_reserve (plain (fun _ => False)) false before (bump before 64) ltac:(discriminate) eq_refl) as Grant.
   split; [reflexivity|]. split; [exact Grant|].
   assert (H : arena_history before local).
   { assert (Start : arena_history before ArenaEntry.m).
@@ -247,7 +247,7 @@ Proof.
     apply (local_arena before ArenaEntry.m local Start).
     apply local_begin; vm_compute; easy. }
   destruct (proj2 Grant local (fun _ => false) (fun _ => 0) H ltac:(intros i r Bad; contradiction)
-    (arena_heap _ _ (fun _ => False) (fun _ => false) (fun _ => 0) H ltac:(intros i r Bad; contradiction))) as (_ & _ & _ & _ & G & _). exact G.
+    (arena_heap _ _ (plain (fun _ => False)) (fun _ => false) (fun _ => 0) H ltac:(intros i r Bad; contradiction))) as (_ & _ & _ & _ & G & _). exact G.
 Qed.
 Lemma child_history : arena_history v saved_mem.
 Proof.
@@ -312,7 +312,7 @@ Proof.
         -- intros b ->. discriminate.
 Qed.
 
-Lemma guest_alloc : allocation_effect model (fun _ => False) arena_history
+Lemma guest_alloc : allocation_effect model (plain (fun _ => False)) arena_history
   (fun c => above_arena (call_machine c)) false before (bump before 64).
 Proof.
   destruct (proj1 (proj2 grant)) as [Thread Allocate]. split; [exact Thread|].

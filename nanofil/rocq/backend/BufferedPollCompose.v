@@ -3,7 +3,7 @@
     even though the machine has not reached its next cut. *)
 From Stdlib Require Import List Bool String ZArith Relations Lia.
 From Nanofil Require Import Term Syntax Values Memory Semantics.
-From Backend Require Import Asm Plan Layout Emit Regs Fuse Amd64Word Amd64Memory Amd64Machine
+From Backend Require Import SelectFootprint Asm Plan Layout Emit Regs Fuse Amd64Word Amd64Memory Amd64Machine
   Amd64Step Amd64Flow Amd64Procedure Amd64ProcedureLoop Amd64Labels Amd64Poll Amd64LoopGuard
   Amd64AuditCompiler Amd64Survives Amd64StaticUsesLines Amd64Compiled Amd64File Located LocatedAllocation
   Gimso SelectRep SelectStack SelectFile SelectLayout SelectEdges SelectCopy SelectJump SelectReturn SelectDriver SelectInv SelectWindows
@@ -131,7 +131,7 @@ Proof.
     ltac:(now left) ltac:(rewrite Name in Normal; exact Normal) Size Kept Active Scanned Wait)
     as (Retained & Current & Older & Slow).
   set (arg := set_reg S64 RSI loc (tested y (tls (call_machine c)) (fun _ => false))).
-  set (small := fun b => K b /\ traced w K arg loc m b).
+  set (small := plain (fun b => K b /\ traced w K arg loc m b)).
   assert (Framed : rc_framed rc = true) by (unfold SelectPollFrame.check in Test; rewrite !andb_true_iff in Test; tauto).
   pose proof (BufferedBase.preserve _ _ _ Initial) as Preserve.
   pose proof (proj1 (BufferedScan.active_shape w md os rt a inner c s (exec t) y K ro arrays Valid Setup (SelectRuntime.linked_origins _ _ Honest) Map Member State Kept (proj1 Scanned))) as Shape.

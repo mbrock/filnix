@@ -29,12 +29,12 @@ Proof.
       intros i r R _ Hit. change (collision q 81920 r = true) in Hit. rewrite (miss _ _ Hist A _ _ R) in Hit. discriminate.
     + split; [intros i r R Bad; change (victim q 81920 r = true) in Bad; rewrite (spared _ _ Hist A _ _ R) in Bad; discriminate|]. split; [exact Post|].
       exists 0. rewrite (slot v m Hist A).
-      assert (New : shape (next m [x;y]) (fun i => K i \/ i=sid)
+      assert (New : shape (next m [x;y]) (SelectFootprint.plain (fun i => K i \/ i=sid))
           (fun i => if oid_eqb i sid then true else ro i) (fun i => if oid_eqb i sid then 0 else arr i)).
       { intros i r Kept R. destruct (lookup v m _ _ _ Hist A R) as [[-> ->]|Old].
         - split; [reflexivity|right; repeat split].
         - assert (Ne : i <> sid) by (destruct (before _ _ Hist A _ _ Old) as [[-> _]|High]; [discriminate|intro E; subst; change (2^47 <= 81920) in High; lia]).
-          destruct (oid_eqb i sid) eqn:E; [apply oid_eqb_eq in E; contradiction|]. apply (form _ _ _ _ _ Hist Heap i r); tauto. }
+          destruct (oid_eqb i sid) eqn:E; [apply oid_eqb_eq in E; contradiction|]. apply (form _ _ _ _ _ Hist Heap i r); cbn [SelectFootprint.plain members] in Kept; tauto. }
       split; [apply (single _ _ _ _ _ _ Post New); reflexivity|].
       split; [intros; exact (rules _ _ _ _ _ _ _ New)|].
       split; [intros c H _; exact (apart D _ _ _ _ _ _ H New)|].

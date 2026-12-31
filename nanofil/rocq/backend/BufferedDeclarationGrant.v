@@ -5,7 +5,7 @@ From Backend Require BufferedBase BufferedSegment BufferedAdvance FixedPublic Fi
 From Backend Require BufferedOrigin.
 From Stdlib Require Import List Bool ZArith Relations Lia.
 From Nanofil Require Import Term Maps Syntax Values Memory Semantics Dominance.
-From Backend Require Import Plan Layout Regs Amd64Word Amd64Memory Amd64Machine
+From Backend Require Import SelectFootprint Plan Layout Regs Amd64Word Amd64Memory Amd64Machine
   Amd64AllocatedHome Amd64File Amd64AuditCompiler Located LocatedAllocation LocatedNeed Gimso
   SelectRep SelectDriver SelectCopy SelectFragment SelectInv SelectLiveness SelectRetained
   SelectLocalSpace SelectLocalRoots SelectForwardWindow SelectLocalBegin.
@@ -22,7 +22,7 @@ Lemma grant w md ge c f st locals cs b j lead trail rest m fuel u x n base :
   lookup x locals = Some None -> 0 <= n -> room (base,snd (SelectRuntime.local_space w)) m (budget ((x,n)::SelectLocalPrefix.declarations rest)) ->
   fresh m (local_req n) base /\ room (base+stride n,snd (SelectRuntime.local_space w)) (lc_mem next) (budget (SelectLocalPrefix.declarations rest)) /\
   lreachable ge lo start next /\ reached md ge c next /\ LocatedReplay.replay md ge c next /\
-  forall K ro, body_demands w md start u K ro -> body_demands w md next u (fun d => K d /\ d <> new_id m base) ro.
+  forall K ro, body_demands w md start u K ro -> body_demands w md next u (plain (fun d => K d /\ d <> new_id m base)) ro.
 Proof.
   intros lo ins start next Program Ready Path Replay Lead Trail Pending Pos Room.
   pose proof Program as (Valid & Plain & Reads & Env).
@@ -43,7 +43,7 @@ Proof.
   intros K ro Old.
   destruct (SelectForwardKeep.follow_body_member _ _ _ _ _ _ K ro u Valid Plain Reads Env Ready Path Before Old) as (At & Roots & _).
   destruct (RootPush.reached_ready _ _ _ _ Valid Plain Reads Env Ready At) as (_ & D & R).
-  refine (proj2 (SelectForwardKeep.follow_body_member _ _ _ _ _ _ (fun d => K d /\ d <> new_id m base) ro u Valid Plain Reads Env Ready _ After _)).
+  refine (proj2 (SelectForwardKeep.follow_body_member _ _ _ _ _ _ (plain (fun d => K d /\ d <> new_id m base)) ro u Valid Plain Reads Env Ready _ After _)).
   - destruct At as (z & init & first & Neg & Initial & Prefix). exists z,init,first.
     split; [exact Neg|]. split; [exact Initial|eapply append_core; [exact Prefix|now apply rt_step]].
   - split.
@@ -61,7 +61,7 @@ Lemma retain w md c l next v K ro arrays base n :
   object_region (new_id (lc_mem l) base) (m_regions (lc_mem l)) = None ->
   fresh (lc_mem l) (local_req n) base -> Runtime.freed_empty (m_regions (lc_mem l)) ->
   retained_on w md c l v K ro arrays ->
-  retained_on w md c next v (fun b => K b /\ b <> new_id (lc_mem l) base) ro arrays.
+  retained_on w md c next v (plain (fun b => K b /\ b <> new_id (lc_mem l) base)) ro arrays.
 Proof.
   intros Ready Locals Change Eq Free Fresh Empty [History Lock Cache Heap Data Apart Shadows Meta Outside Hidden].
   constructor; try assumption.

@@ -19,7 +19,7 @@ Proof.
   cbn [memory m_regions object_region obj r_id]. destruct (oid_eqb (global_id 64) b) eqn:E; [apply oid_eqb_eq in E; intuition congruence|discriminate].
 Qed.
 
-Lemma storage ro : ro (global_id 64) = false -> private_heap ArenaEntry.s (fun _ => True) memory ro (fun _ => 0) state.
+Lemma storage ro : ro (global_id 64) = false -> private_heap ArenaEntry.s (SelectFootprint.plain (fun _ => True)) memory ro (fun _ => 0) state.
 Proof.
   intros Flag t Map Change. apply heap_on_all. eapply heap_outside; [|exact Map|].
   - destruct published_hit as (_ & _ & _ & _ & Heap). constructor.
@@ -43,7 +43,7 @@ Lemma publish : cache_effect w start end_name ArenaEntry.s state.
 Proof.
   intros K m ro arrays Eq _ Cold Old Apart Rules. change (m = memory) in Eq. subst m.
   set (next := fun b => if oid_eqb b (global_id 64) then false else ro b).
-  exists (fun _ => True),next,(fun _ => 0). split.
+  exists (SelectFootprint.plain (fun _ => True)),next,(fun _ => 0). split.
   - intros b Keep. split; [exact I|]. unfold next. destruct (oid_eqb b (global_id 64)) eqn:E; [apply oid_eqb_eq in E; subst b|reflexivity].
     exact (readonly_flag _ _ _ _ (headers_on _ _ _ _ _ (Old state eq_refl ltac:(intros x _; split; reflexivity)) (global_id 64) obj Keep eq_refl)).
   - split.
@@ -69,9 +69,9 @@ Proof.
         change (131472 <= x < 131480) in X. right. change (80 <= x). lia.
 Qed.
 
-Example growth : registration slot w start (fun _ => False) (fun _ => false) /\
+Example growth : registration slot w start (SelectFootprint.plain (fun _ => False)) (fun _ => false) /\
   frame_unchanged slot ArenaEntry.s state /\ word_at ArenaEntry.s 16 = 0 /\
-  exists K ro arrays, K (global_id 64) /\ cache_state w K memory ro state /\ separated slot K memory arrays state.
+  exists (K : SelectFootprint.tracked) ro arrays, K (global_id 64) /\ cache_state w K memory ro state /\ separated slot K memory arrays state.
 Proof.
   split.
   - split.
@@ -84,7 +84,7 @@ Proof.
     + intros x X. change (131472 <= x < 131480) in X. split; [|reflexivity].
       cbn [state set_bytes bytes]. destruct (Z.eqb_spec x 16), (Z.eqb_spec x 24); try lia. reflexivity.
     + split; [reflexivity|].
-      destruct (publish (fun _ => False) memory (fun _ => false) (fun _ => 0) eq_refl eq_refl)
+      destruct (publish (SelectFootprint.plain (fun _ => False)) memory (fun _ => false) (fun _ => 0) eq_refl eq_refl)
         as (K & ro & arrays & _ & HitState & _ & _ & _ & _ & Space & _).
       * intros n g flag Entry. destruct (published_entry _ _ _ Entry) as (_ & -> & _).
         split; [reflexivity|]. split; [reflexivity|]. intros Bad. elim Bad. reflexivity.

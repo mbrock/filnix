@@ -79,7 +79,7 @@ Proof.
     all: try (change (lw = 0) in E; lia).
     all: apply Out; exists target,other; change (lw = 160) in E; subst; repeat split; assumption.
 Qed.
-Lemma protected h v (K : oid -> Prop) arrays : image h v -> arrays id = array h -> K target -> ~ K gone ->
+Lemma protected h v (K : SelectFootprint.tracked) arrays : image h v -> arrays id = array h -> K target -> ~ K gone ->
   protected_apart w lender K (memory h) arrays v.
 Proof.
   intros Im A T N x Word b r B F. assert (Ex : ~ (48 <= x < 160)) by (intro X; exact (outside _ _ _ _ _ Im A X Word (fun _ => T))).
@@ -87,7 +87,7 @@ Proof.
   - destruct (found _ _ _ _ N B F) as [[-> ->]|[-> ->]]; unfold in_array; rewrite ?A; cbn [addr id target obj other r_end]; destruct h; cbn [array]; lia.
   - intros a q Q. destruct (box _ _ _ _ _ _ Im A Q) as (_ & _ & ->). lia.
 Qed.
-Lemma apart h v (K : oid -> Prop) arrays : image h v -> arrays id = array h -> ~ K gone -> separated frame K (memory h) arrays v.
+Lemma apart h v (K : SelectFootprint.tracked) arrays : image h v -> arrays id = array h -> ~ K gone -> separated frame K (memory h) arrays v.
 Proof.
   intros Im A N x X b r B F. change (176 <= x < 184) in X.
   split; [destruct (found _ _ _ _ N B F) as [[-> ->]|[-> ->]]; cbn [addr id target obj other r_end]; lia|]. split.
@@ -107,7 +107,7 @@ Proof.
     split; [intros d r _ F; destruct (lookup _ _ _ F) as [[[-> _]|[-> _]]|[-> _]]; congruence || discriminate|].
     intros d f H. destruct (Edge _ _ H) as [[Bad _]|[_ D]]; [discriminate|destruct f; cbn [object_cap] in D; congruence].
 Qed.
-Lemma keeps h t n v K m ro arrays (J : oid -> Prop) next a' : next = memory h -> image h t ->
+Lemma keeps h t n v K m ro arrays (J : SelectFootprint.tracked) next a' : next = memory h -> image h t ->
   maps h ro a' -> J target -> ~ J gone -> keeps_heap w K (loans w n v) v t m ro arrays J next ro a'.
 Proof.
   intros -> Im Maps T N. pose proof (proj1 (proj2 (proj2 Maps))) as A.
@@ -119,7 +119,7 @@ Proof.
     apply heap_image; [split; [exact (safe_bytes _ _ _ Im Change)|now rewrite M,(proj2 Im)]|assumption|assumption|assumption].
 Qed.
 
-Lemma rooted_input e (K : oid -> Prop) : ~ K gone -> rooted w K (input e) (word_at (input e) (top (input e)+8)) (memory (before e)).
+Lemma rooted_input e (K : SelectFootprint.tracked) : ~ K gone -> rooted w K (input e) (word_at (input e) (top (input e)+8)) (memory (before e)).
 Proof.
   intros N b r B F. apply direct.
   exists 36960,1536. split; [apply current; discriminate|]. split; [discriminate|].

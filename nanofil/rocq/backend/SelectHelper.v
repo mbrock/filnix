@@ -5,7 +5,7 @@
 
 From Stdlib Require Import List String Bool ZArith Lia Relations.
 From Nanofil Require Import Term Syntax Values Memory Semantics.
-From Backend Require Import Asm Layout EmitData Amd64Word Amd64Memory Amd64Machine
+From Backend Require Import SelectFootprint Asm Layout EmitData Amd64Word Amd64Memory Amd64Machine
   Amd64Flow Amd64Procedure Amd64ProcedureLoop Amd64AuditDecode Amd64File Amd64Checks
   Amd64NativeHeap Amd64GetterCold Located Gimso SelectTerms SelectRep SelectFile
   SelectDriver SelectRuntime SelectRetained SelectPoll SelectGetter.
@@ -144,7 +144,7 @@ Lemma relocation_return w md rt c l v t K ro arrays :
   rooted w K v (word_at v (top v + 8)) (lc_mem l) ->
   thread_call 0 (Some (top v + 8)) v t /\ word_at t (top v + 8) = word_at v (top v + 8) /\
   active (lock_state w (bytes t) (reg64_at v RDI)) = active (lock_state w (bytes v) (reg64_at v RDI)) /\
-  exists (K' : oid -> Prop) (ro' : oid -> bool) arrays',
+  exists (K' : SelectFootprint.tracked) (ro' : oid -> bool) arrays',
     growth (lc_mem l) K K' ro ro' /\ retained_on w md c l t K' ro' arrays'.
 Proof.
   intros Ready Prefix H Valid Loan Call State Roots.
@@ -167,7 +167,7 @@ Lemma end_return w md rt c l v t K ro arrays n g flag :
   stack_word v 0 None (top v + 8) ->
   thread_call 0 None v t /\ word_at t (top v + 8) = word_at v (top v + 8) /\
   lock_state w (bytes t) (reg64_at v RDI) = released /\ published t g /\
-  exists (K' : oid -> Prop) (ro' : oid -> bool) arrays',
+  exists (K' : SelectFootprint.tracked) (ro' : oid -> bool) arrays',
     growth (lc_mem l) K K' ro ro' /\ retained_on w md c l t K' ro' arrays' /\
     K' (global_id (payload_base g)) /\ native_root (lc_mem l) ro' (payload_base g) (object_cap (global_id (payload_base g)) flag).
 Proof.

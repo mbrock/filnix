@@ -612,15 +612,15 @@ Proof.
       apply load_ir; [exact Pass|]. symmetry.
       exact (proj2 (scalar_load _ _ _ _ _ _ _ S64 8 Data Root Pass)).
     + split; [apply returned_ir, read_at_range|]. split; [exact I|].
-      exists (fun _ => True),ro,(arrays_of (initial w)). split; [now apply heap_on_all|now split].
+      exists (SelectFootprint.plain (fun _ => True)),ro,(arrays_of (initial w)). split; [now apply heap_on_all|now split].
   - destruct Answer as ([reason Fail] & Addr & Base).
     exists (checking w), (Semantics.Trap reason). split; [apply rt_refl|]. split.
     + exists (homes w). split; [apply loses_same|].
       change (step ge (config_of lo (checking w)) = Done (Semantics.Trap reason)).
       now rewrite check_step_ir, Fail.
-    + split; [exact I|]. exists (fun _ => True),ro,(arrays_of (initial w)). split; [now apply heap_on_all|].
+    + split; [exact I|]. exists (SelectFootprint.plain (fun _ => True)),ro,(arrays_of (initial w)). split; [now apply heap_on_all|].
       exists (authority w RCX),8,Read,8. rewrite Addr, Base. split.
-      { left. left. split; [exact Root|]. clear -Root. destruct Root as [|id obj Found]; [now left|right; exists id; auto]. }
+      { left. left. split; [exact Root|]. clear -Root. destruct Root as [|id obj Found]; [now left|right; exists id; split; [reflexivity|exact I]]. }
       split; [unfold supported_check; lia|exact Fail].
 Qed.
 

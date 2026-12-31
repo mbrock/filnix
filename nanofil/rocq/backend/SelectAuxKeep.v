@@ -3,7 +3,7 @@
     and count, then use the count to recover every element. *)
 From Stdlib Require Import List ZArith Lia.
 From Nanofil Require Import Values Memory.
-From Backend Require Import Amd64Machine Amd64Word Amd64Memory Amd64Step Amd64NativeHeap
+From Backend Require Import SelectFootprint Amd64Machine Amd64Word Amd64Memory Amd64Step Amd64NativeHeap
   SelectTerms SelectRep SelectRuntime SelectMap SelectMapKeep.
 Local Open Scope Z_scope.
 
@@ -45,7 +45,7 @@ Qed.
 (** A heap store and a helper preserve the same array words for
     different reasons. The store misses the protected bytes, while
     a helper must honor the origin recorded in the frame. *)
-Theorem keep_rows w s v t K K' m m' floor h origin :
+Theorem keep_rows w s v t (K K' : SelectFootprint.tracked) m m' floor h origin :
   scan_shape w v (tls s) floor h origin -> mapped_aux w s K m v h origin -> metadata_kept w v t ->
   row_storage w v t h origin ->
   (forall p o, frame_chain v h origin p o -> floor <= p -> listed w o (word_at v o) ->

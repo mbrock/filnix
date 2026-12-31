@@ -133,7 +133,7 @@ Proof.
     + constructor; [vm_compute; easy|reflexivity|vm_compute; easy|vm_compute; easy|left; vm_compute; easy|].
       intros r [<-|[]]. right. exists (fn_name narrow). now split.
     + split; [|split; [vm_compute; easy|split; [vm_compute; easy|split; [left; vm_compute; easy|reflexivity]]]].
-      exists (fun _ => False). split; [intros t _ _; constructor; intros; contradiction|].
+      exists (plain (fun _ => False)). split; [intros t _ _; constructor; intros; contradiction|].
       split; [intros; contradiction|]. split; [apply no_frames; [reflexivity|intros b obj Bad; contradiction]|].
       split.
       { unfold public_packet. cbn zeta. intro n. unfold paired in *.
@@ -173,7 +173,7 @@ Proof.
 Qed.
 
 Definition saved_bytes := Footprint (fun x => 131328 <= x < 131408) (fun _ _ => False).
-Definition frame := Context input (lent first) k [131336] saved_bytes (fun _ => False)
+Definition frame := Context input (lent first) k [131336] saved_bytes (plain (fun _ => False))
   (fun _ => false) (arrays_of sent) (args_of narrow).
 Lemma retained_image :
   SelectContext.retained w input ArenaEntry.m sent (kept frame) (readonly frame) (arrays frame).

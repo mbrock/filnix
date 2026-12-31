@@ -6,7 +6,7 @@
 From Stdlib Require Import List Bool ZArith Lia.
 From Nanofil Require Import Term Maps Syntax Values Memory Semantics Dominance.
 From Nanofil Require Validate.
-From Backend Require Import Plan PlanTerm Fuse Abi Layout Regs Amd64Survives Amd64StaticUsesLines
+From Backend Require Import SelectFootprint Plan PlanTerm Fuse Abi Layout Regs Amd64Survives Amd64StaticUsesLines
   Amd64Word Amd64Memory Amd64Machine Amd64Step Located LocatedAllocation LocatedNeed Gimso SelectDriver
   SelectRuntime SelectRetained SelectRep.
 From Backend Require RegsProof LocatedSlots LocatedSharedCaps Amd64AllocatedClasses Amd64AllocatedDestination.
@@ -168,7 +168,7 @@ Theorem traced_demands w md K m ro v fr bp skip origin :
   demands w md K m ro v fr bp skip ->
   (forall n d, In (n,P) (function_temps f) -> needed f (lf_at fr) n -> ~ In n skip ->
     pm_lower pm n = HSlot d -> traced_slot w v origin (word_at v (bp-d))) ->
-  demands w md (fun b => K b /\ traced w K v origin m b) m ro v fr bp skip.
+  demands w md (plain (fun b => K b /\ traced w K v origin m b)) m ro v fr bp skip.
 Proof.
   intros f pm Old Seen n p Class Need Free Read d At.
   destruct (Old _ _ Class Need Free Read d At) as [Data|Function]; [left|now right].

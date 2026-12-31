@@ -347,7 +347,7 @@ Proof.
       * left. vm_compute. easy.
       * intros r Bad. contradiction.
     + split; [|split; [vm_compute; easy|split; [vm_compute; easy|split; [left; vm_compute; easy|reflexivity]]]].
-      exists (fun _ => False). split; [intros t _ _; constructor; intros; contradiction|].
+      exists (SelectFootprint.plain (fun _ => False)). split; [intros t _ _; constructor; intros; contradiction|].
       split; [intros; contradiction|]. split; [apply no_frames; [reflexivity|intros b obj Bad; contradiction]|].
       split; [intros n; exact I|].
       split.
@@ -467,7 +467,7 @@ Proof.
   split; [|repeat split].
   assert (Eight : forall x : Z, 65536 <= x < 65544 -> x = 65536 \/ x = 65537 \/ x = 65538 \/ x = 65539 \/
     x = 65540 \/ x = 65541 \/ x = 65542 \/ x = 65543) by lia.
-  refine (proj1 (pointer_stable _ _ _ (proj1 cold_ready) (warm 0) cleared initialized (fun _ => True)
+  refine (proj1 (pointer_stable _ _ _ (proj1 cold_ready) (warm 0) cleared initialized (SelectFootprint.plain (fun _ => True))
     (fun _ => false) (fun _ => 96) (global_id data_base) node_region data_base (mkPtr 0 CNone) 0
     _ _ I eq_refl eq_refl _ _ eq_refl eq_refl _ _ eq_refl ltac:(intros; reflexivity))).
   - split; [reflexivity|]. split; [reflexivity|]. split; [reflexivity|]. right. split; [repeat split|]. split; [reflexivity|].

@@ -4,7 +4,7 @@
 From Stdlib Require Import List ZArith Bool Lia Relations.
 From Stdlib Require Fin.
 From Nanofil Require Import Term Maps Syntax Values Memory Runtime Ops Semantics Machine Validate Identity ExternalCalls ExternalMachine.
-From Backend Require Import OpenIR LinkedIR LocatedMemory LocatedResult InitialCaps SelectTerms SelectCrossEdge.
+From Backend Require Import SelectFootprint OpenIR LinkedIR LocatedMemory LocatedResult InitialCaps SelectTerms SelectCrossEdge.
 From Backend Require LinkedRows InitialStep SelectLocalFrame SelectRetained SelectLibraryLocals LocatedBindings Marked ImageExtended.
 Import ListNotations.
 Local Open Scope Z_scope.
@@ -16,7 +16,7 @@ Definition clean := Marked.clean clear.
 (** A single result and a tuple both supply words to the caller. *)
 Definition returned_words (o:outcome) := match o with Ret x => [x] | Rets xs | RetData xs => xs | _ => [] end.
 (** The callee cannot claim any object that was on the stack at entry. *)
-Definition hidden := fun _:oid => False.
+Definition hidden := plain (fun _:oid => False).
 (** Each older object keeps its region, exclusive bytes and shadow slots. *)
 Definition intact := SelectRetained.keeps_rows hidden.
 (** Protecting every older object covers any list of suspended calls. *)

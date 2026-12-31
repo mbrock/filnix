@@ -5,7 +5,7 @@
 
 From Stdlib Require Import List ZArith Lia.
 From Nanofil Require Import Term Syntax Values Memory Semantics ExternalMachine.
-From Backend Require Import Asm Plan Layout Regs Amd64Word Amd64Memory Amd64Machine Amd64Flow Amd64Procedure Amd64File
+From Backend Require Import SelectFootprint Asm Plan Layout Regs Amd64Word Amd64Memory Amd64Machine Amd64Flow Amd64Procedure Amd64File
   Amd64AuditCompiler Amd64AuditRegisters Amd64AuditTransfer Amd64AllocatedHome Amd64StaticUsesLines
   Located LocatedAllocation Gimso SelectRep SelectFile SelectStack SelectCall SelectDriver SelectInv SelectResult
   SelectRetained SelectProjection SelectRuntime SelectLiveness OpenIR OpenLocated OpenReplay SelectImportRoots
@@ -20,7 +20,7 @@ Proof. vm_compute. reflexivity. Qed.
 (** An adapter links its private frames below the public entry point.
     The collector still uses the public stack limit when it scans the
     auxiliary arrays. We keep these two stack boundaries separate. *)
-Lemma helper_callers_by w c outer s u v K K' m m' name : tls u = tls (call_machine c) ->
+Lemma helper_callers_by w c outer s u v (K K' : tracked) m m' name : tls u = tls (call_machine c) ->
   stack u <= stack s + 8 -> top_link u u = top_link s s ->
   callers_linked w outer s u -> frame_storage w c name u v -> metadata_kept w u v ->
   hole_at w name u = None ->
@@ -69,7 +69,7 @@ Qed.
 (** An indirect call records the frame chain after pushing its return
     address. The helper receives the state before that push, so its
     stack can start one word higher than the recorded stack. *)
-Lemma helper_callers w c s u v K K' m m' name : tls u = tls (call_machine c) ->
+Lemma helper_callers w c s u v (K K' : tracked) m m' name : tls u = tls (call_machine c) ->
   stack u <= stack s + 8 -> top_link u u = top_link s s ->
   callers_linked w (call_machine c) s u -> frame_storage w c name u v -> metadata_kept w u v ->
   hole_at w name u = None ->

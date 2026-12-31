@@ -10,7 +10,7 @@ From Backend Require Import Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Ch
 Local Open Scope Z_scope.
 
 Section Write.
-Context (K : oid -> Prop) (m : mem) (ro : oid -> bool) (arrays : oid -> Z) (v t : machine)
+Context (K : SelectFootprint.tracked) (m : mem) (ro : oid -> bool) (arrays : oid -> Z) (v t : machine)
   (base : oid) (obj : region) (a lw addr : Z).
 Hypothesis Heap : heap_on K m ro arrays v.
 Hypothesis Keep : K base.

@@ -28,7 +28,7 @@ Context (w : world) (md : Syntax.module) (c : function_call) (l : lconfig) (v : 
 Hypothesis Mem : lc_mem l = promoted m xs b.
 Hypothesis Fresh : xs <> [] -> fresh m (packet_request xs) b.
 
-Lemma packet_root (K : oid -> Prop) : K (new_id m b) -> ro (new_id m b) = true -> xs <> [] ->
+Lemma packet_root (K : SelectFootprint.tracked) : K (new_id m b) -> ro (new_id m b) = true -> xs <> [] ->
   lower_on K (lc_mem l) ro v b (Ro (Memory.new_id m b)).
 Proof.
   intros Keep Flag Nonempty. left. left. split; [|right; exists (new_id m b); rewrite Flag; auto].
@@ -38,7 +38,7 @@ Qed.
 
 Lemma keep_prefix n K arrays : retained_on w md c l v K ro arrays ->
   (xs <> [] -> K (Memory.new_id m b) /\ ro (Memory.new_id m b) = true) -> (n <= length xs)%nat ->
-  exists more arr, (forall d, K d -> more d) /\ (forall d e, object_region d (m_regions (lc_mem l)) = Some (mkRegion d e Stack Live) -> more d -> K d) /\
+  exists (more : tracked) arr, (forall d, K d -> more d) /\ (forall d e, object_region d (m_regions (lc_mem l)) = Some (mkRegion d e Stack Live) -> more d -> K d) /\
     retained_on w md c l v more ro arr /\
     forall i, (i < n)%nat -> home_lower w more (lc_mem l) ro v (lower v b i) (aux_at (lc_mem l) (b+8*Z.of_nat i)).
 Proof.

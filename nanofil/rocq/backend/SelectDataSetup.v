@@ -4,7 +4,7 @@
 
 From Stdlib Require Import List String ZArith Lia Relations.
 From Nanofil Require Import Syntax Values Memory Runtime Semantics.
-From Backend Require Import Asm Plan Layout Emit Regs Amd64Word Amd64Memory Amd64Machine Amd64Step
+From Backend Require Import SelectFootprint Asm Plan Layout Emit Regs Amd64Word Amd64Memory Amd64Machine Amd64Step
   Amd64Asm Amd64Flow Amd64Procedure Amd64ProcedureLoop Amd64LoopGuard Amd64AuditDecode
   Amd64AuditEffect Amd64File Amd64Checks Amd64Labels Located Gimso SelectRep SelectReturn SelectInv
   SelectRuntime SelectRetained SelectFile SelectRouting SelectMoves SelectSpill SelectDataFrame
@@ -34,7 +34,7 @@ Section Setup.
 Context {OutsideStep : OpenIR.effect} {result : FileCall.exit_contract} {rt code}
   (a : addresses rt code) (mode : routing a) (ge : genv) (lo : layout) (cut : nat -> bool)
   (rep : function_call -> lconfig -> nat -> machine -> Prop) (w : world) (md : Syntax.module)
-  (c : function_call) (l : lconfig) (rc : rctx) (K : oid -> Prop) (ro : oid -> bool) (arr : oid -> Z).
+  (c : function_call) (l : lconfig) (rc : rctx) (K : SelectFootprint.tracked) (ro : oid -> bool) (arr : oid -> Z).
 Let s := call_machine c.
 Let m := lc_mem l.
 Hypothesis Ready : ready w md c.

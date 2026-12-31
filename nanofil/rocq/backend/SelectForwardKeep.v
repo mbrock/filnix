@@ -13,7 +13,7 @@ Local Open Scope Z_scope.
 Lemma regions ge lo results l next : local_path ge lo results l next -> m_regions (lc_mem next) = m_regions (lc_mem l).
 Proof. intro Path. induction Path as [x y (_ & _ & Same & _)|x|x y z _ A _ B]; congruence. Qed.
 
-Lemma keep_member w md ge c l next results K ro u (more : Values.oid -> Prop) v :
+Lemma keep_member w md ge c l next results (K : SelectFootprint.tracked) ro u (more : SelectFootprint.tracked) v :
   let pm := lo_place (layout_of md) (lf_fn (lc_frame l)) in
   validated md -> plain_module md -> no_dropped_reads md -> program_environment md ge ->
   In (IFunc (call_function c)) md -> reached md ge c l -> local_path ge (layout_of md) results l next ->
@@ -63,7 +63,7 @@ Proof.
   - rewrite Cap in OK. discriminate.
 Qed.
 
-Lemma keep w md ge c l next results K ro u (more : Values.oid -> Prop) v :
+Lemma keep w md ge c l next results (K : SelectFootprint.tracked) ro u (more : SelectFootprint.tracked) v :
   let pm := lo_place (layout_of md) (lf_fn (lc_frame l)) in
   validated md -> plain_module md -> no_dropped_reads md -> program_environment md ge ->
   SelectRuntime.ready w md c -> reached md ge c l -> local_path ge (layout_of md) results l next ->

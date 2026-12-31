@@ -49,7 +49,7 @@ Proof.
 Qed.
 
 Definition visible w K v m xs i := traced w K v (saved_origin v) m i \/ carried K v m xs i.
-Definition small w (K : oid -> Prop) v m xs i := K i /\ visible w K v m xs i.
+Definition small w (K : SelectFootprint.tracked) v m xs := plain (fun i => K i /\ visible w K v m xs i).
 
 Lemma packet_cut w K m ro v xs :
   (forall i x, nth_error xs i = Some x -> packet_word K m ro v i x) ->
@@ -90,7 +90,7 @@ Lemma promote_packet w K m ro arrays v t xs :
   exists array, let loan := loans w "filc_promote_args_to_heap"%string v in
   match xs with
   | [] => b = 0 /\ keeps_heap w K loan v t m ro arrays K next ro arrays
-  | _ => keeps_heap w K loan v t m ro arrays (fun x => K x \/ x = new_id m b) next
+  | _ => keeps_heap w K loan v t m ro arrays (plain (fun x => K x \/ x = new_id m b)) next
     (fun x => if oid_eqb x (new_id m b) then true else ro x) (fun x => if oid_eqb x (new_id m b) then array else arrays x)
   end.
 Proof.
@@ -114,7 +114,7 @@ Definition helper := "filc_promote_args_to_heap"%string.
 (** Promotion adds a read-only region. Old pointers still name the
     same regions, including pointers whose lower the collector has
     redirected to the free singleton. *)
-Definition extends (K : oid -> Prop) m (ro : oid -> bool) (more : oid -> Prop) next (flags : oid -> bool) :=
+Definition extends (K : SelectFootprint.tracked) m (ro : oid -> bool) (more : SelectFootprint.tracked) next (flags : oid -> bool) :=
   (forall d, K d -> more d) /\ forall d obj, object_region d (m_regions m) = Some obj ->
     K d \/ r_life obj = Freed -> object_region d (m_regions next) = Some obj /\ flags d = ro d.
 
@@ -171,7 +171,7 @@ Theorem call {OutsideStep : OpenIR.effect} {result : FileCall.exit_contract} w m
   reg64_at v RDI = tls s -> reg64_at v RSI = 8 * Z.of_nat (List.length args) ->
   (List.length args <= 32)%nat -> packet_at c (home_lower w K m ro v) v 0 args xs ->
   retained_on w md c l v (small w K v m xs) ro arrays -> helper_prefix c v -> Runtime.freed_empty (m_regions m) ->
-  (forall t more flags arr, let b := reg64_at t RAX in let next := SelectVariadicStep.promoted m xs b in
+  (forall t (more : tracked) flags arr, let b := reg64_at t RAX in let next := SelectVariadicStep.promoted m xs b in
     (stable w -> forall p n, fst (local_space w) <= p -> SelectLocalSpace.room (p,snd (local_space w)) m n -> SelectLocalSpace.room (p,snd (local_space w)) next n) -> borrowed_storage w c helper v t -> thread_call 0 None v t -> reg64_at t RDX = b ->
     forallb snapshot_word xs = true -> (xs <> [] -> fresh m (SelectVariadicStep.packet_request xs) b) ->
     (xs <> [] -> b + req_extent (SelectVariadicStep.packet_request xs) <= 2^48) ->
@@ -205,7 +205,7 @@ Proof.
     + destruct Kept as [Zero Same]. assert (Ext : extends J m ro J m ro) by (split; auto).
       exact (Next t J ro arrays Space Storage Call Pair Words Fresh End (fun _ => Zero) ltac:(contradiction) Ext (fun _ _ _ X => X)
         (Keep _ _ _ _ R H State Prefix Valid Loan Run Storage Hist Ext (fun _ _ F => conj F (fun X => X)) Same) At).
-    + set (b := reg64_at t RAX) in *. set (more := fun d => J d \/ d = new_id m b).
+    + set (b := reg64_at t RAX) in *. set (more := plain (fun d => J d \/ d = new_id m b)).
       set (flags := fun d => if oid_eqb d (new_id m b) then true else ro d). set (arr := fun d => if oid_eqb d (new_id m b) then array else arrays d).
       assert (Ext : extends J m ro more (SelectVariadicStep.promoted m (x::xs) b) flags).
       { split; [intros; now left|]. intros d obj Found Protected.

@@ -26,7 +26,7 @@ Proof.
   2: { destruct Room as (P & A & F & D & _). repeat split; try assumption; intros; lia. }
   pose proof (clean_fresh lo hi m n n Room Pos ltac:(lia)) as Fresh.
   destruct Room as (P & A & F & D & Clean).
-  set (u := allocated m (local_req n) lo). set (J := fun i => K i /\ i <> new_id m lo).
+  set (u := allocated m (local_req n) lo). set (J := plain (fun i => K i /\ i <> new_id m lo)).
   assert (Alt : represents_memory w v u).
   { exact (Stable v m _ Hist (local_begin _ _ lo n Start ltac:(lia) ltac:(lia) ltac:(lia) Fresh)). }
   assert (Keep : forall i obj, object_region i (m_regions m) = Some obj ->

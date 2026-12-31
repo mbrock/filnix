@@ -49,7 +49,7 @@ Example same_lower : function_header (state 264) 4096 /\ returns g.
 Proof.
   split; [vm_compute; repeat split; easy|].
   split.
-  - exists (fun _ => False),(fun _ => false),(fun _ => 0). split.
+  - exists (plain (fun _ => False)),(fun _ => false),(fun _ => 0). split.
     + constructor; intros; contradiction.
     + split; [reflexivity|]. split; [reflexivity|]. right. exists g. split; [reflexivity|].
       vm_compute; repeat split; easy.
@@ -234,7 +234,7 @@ Proof.
       * left. vm_compute. easy.
       * intros r [<-|[]]. right. exists target. now split.
     + split; [|split; [vm_compute; easy|split; [vm_compute; easy|split; [left; vm_compute; easy|reflexivity]]]].
-      exists (fun _ => False). split; [intros t _ _; constructor; intros; contradiction|].
+      exists (plain (fun _ => False)). split; [intros t _ _; constructor; intros; contradiction|].
       split; [intros; contradiction|]. split.
       { apply no_frames; [reflexivity|intros b r Bad; contradiction]. }
       split.

@@ -24,7 +24,7 @@ Proof.
   destruct Room as (A & B & C & D & Clean).
   pose proof (Stable v m _ Hist
     (local_begin _ _ lo n Start ltac:(lia) ltac:(lia) ltac:(lia) Fresh)) as Alt.
-  assert (Effect : allocation_effect w (fun _ => False) (represents_memory w) (loans w name v) aligned v t).
+  assert (Effect : allocation_effect w (SelectFootprint.plain (fun _ => False)) (represents_memory w) (loans w name v) aligned v t).
   { destruct aligned; [exact (aligned_ok _ _ H _ v t Valid Call)|exact (allocate_ok _ _ H _ v t Valid Call)]. }
   destruct Effect as [_ Reserve].
   destruct (Reserve _ (fun _ => false) (fun _ => 0) Alt ltac:(intros b obj Bad; contradiction)

@@ -25,7 +25,7 @@ Definition start := push_address at_call (sample_address 34).
 Definition child := mkFunctionCall impl SelectNine.Body.nine [WInt 0] ArenaEntry.m start.
 Definition result := snd (OverrideReplay.replay 35 choices).
 Definition saved_bytes := Footprint (fun x => 131360 <= x < 131408) (fun _ _ => False).
-Definition frame := Context input (lent call) (sample_address 34) [131360] saved_bytes (fun _ => False)
+Definition frame := Context input (lent call) (sample_address 34) [131360] saved_bytes (plain (fun _ => False))
   (fun _ => false) (arrays_of start) (args_of SelectNine.Body.nine).
 
 Lemma image_bytes : forallb (fun x => (bytes start x =? image x) && (bytes result x =? image x)) fixed_bytes = true.

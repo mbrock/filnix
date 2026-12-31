@@ -4,7 +4,7 @@
     No top-level theorem uses this counterexample. *)
 From Stdlib Require Import List ZArith.
 From Nanofil Require Import Values Memory.
-From Backend Require Import SelectRep SelectRuntime SelectContext SelectFramedSafety
+From Backend Require Import SelectFootprint SelectRep SelectRuntime SelectContext SelectFramedSafety
   SelectTerms SelectCrossMap.
 From Backend Require Import RelayFirst.
 From Backend Require RelayControl.
@@ -12,7 +12,7 @@ Import ListNotations RelayFirst.Pair.
 Local Open Scope Z_scope.
 
 Definition garbage := mkFunctionCall (call_label first) send (call_arguments first) promoted input.
-Definition heap := Context input (lent first) 0 [] empty_frame (fun _ => True)
+Definition heap := Context input (lent first) 0 [] empty_frame (plain (fun _ => True))
   (fun _ => true) (fun _ => 0) [].
 
 (** A null link ends the chain before the collector can visit a frame. *)

@@ -3,7 +3,7 @@
     helper call before using the image's loan for that call. *)
 From Stdlib Require Import List String ZArith Lia Relations.
 From Nanofil Require Import Term Syntax Values Memory Semantics.
-From Backend Require Import Asm Plan Layout Regs EmitObject Amd64Word Amd64Memory Amd64Machine Amd64Flow
+From Backend Require Import SelectFootprint Asm Plan Layout Regs EmitObject Amd64Word Amd64Memory Amd64Machine Amd64Flow
   Amd64Procedure Amd64ProcedureLoop Amd64File Amd64Labels Amd64LoopGuard Amd64AuditCompiler Amd64Compiled
   Located Gimso SelectRep SelectFile SelectFragment SelectRuntime SelectRouting SelectGenericPosition
   SelectVariadicSave SelectVariadicStep SelectVariadicRoute SelectRetained SelectDriver SelectLayout SelectRoutes.
@@ -28,7 +28,7 @@ Theorem route w md outside dst name ws res :
   label_pc code (call_label c) = Some dst -> placed_at code dst body ->
   returns_outside a c -> sites_for_by (fun p u => SelectRouting.needs (code:=code) w p /\ reaches mode c p u /\
     forall x, nth_error code p = Some x -> stays mode x u) outside w md (ImageOrigin.lender c) a ->
-  (forall args K ro v t more flags arr, let b := reg64_at t RAX in let next := SelectVariadicStep.promoted m xs b in
+  (forall args K ro v t (more : tracked) flags arr, let b := reg64_at t RAX in let next := SelectVariadicStep.promoted m xs b in
     PacketRoot.cells w c K ro args -> protected s v -> tls v = tls s -> get_reg S64 RBX v = tls s ->
     borrowed_storage w (ImageOrigin.lender c) SelectPromotion.helper v t -> thread_call 0 None v t -> reg64_at t RDX = b ->
     forallb snapshot_word xs = true -> (xs <> [] -> fresh m (packet_request xs) b) ->

@@ -6,7 +6,7 @@
 From Stdlib Require Import List String ZArith Relations Lia.
 From Nanofil Require Import Term Maps Syntax Values Memory Semantics ExternalMachine.
 From Nanofil Require IRNotation.
-From Backend Require Import Asm Plan Layout Regs Amd64Word Amd64Memory Amd64Machine
+From Backend Require Import SelectFootprint Asm Plan Layout Regs Amd64Word Amd64Memory Amd64Machine
   Amd64Step Amd64Flow Amd64Procedure Amd64File Amd64AuditInterface Gimso SelectRep SelectFile
   SelectRuntime SelectHomes SelectContext SelectFramedSafety SelectPrefix SelectPacket SelectImportPacket OpenIR.
 From Backend Require Import Amd64ProcedureLoop SelectIndirectLink.

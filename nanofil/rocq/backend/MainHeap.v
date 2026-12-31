@@ -38,7 +38,7 @@ Proof.
 Qed.
 Lemma heap v : mapped v = mapped initial -> intact v -> heap_on keep mem0 writable (arrays_of initial) v.
 Proof.
-  intros M H. constructor.
+  intros M H. constructor; cbn [members keep plain].
   - intros i r -> At. destruct (only mem0 _ _ eq_refl At) as [_ ->].
     eapply SelectStoreHeap.header_same; [exact M| |exact initial_header]. intros x X. apply H. unfold area. change (12288-16 <= x < 12288) in X. lia.
   - intros i r d t -> -> _ _ N. contradiction.

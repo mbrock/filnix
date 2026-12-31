@@ -70,7 +70,7 @@ Qed.
 
 Hypothesis Covered : forall x, outer_word s x -> reserved base x \/ outer_word base x.
 
-Lemma subprotected L x : (forall b, L b -> K b) ->
+Lemma subprotected (L : tracked) x : (forall b, L b -> K b) ->
   protected_word w s L m (arrays_of s) s x -> protected_word w base L m a s x.
 Proof.
   intros Sub Word. destruct Word as [R|M|Frame|n g flag Entry' Range|g Pending Range|
@@ -105,7 +105,7 @@ Proof.
   intros lw b flag Ref. destruct (Rules _ _ _ (Old _ _ Ref)) as [Name Original].
   split; [exact Name|]. intro E. destruct (Original E) as (Access & Away & Others).
   split; [exact Access|]. split.
-  - intros x X P. apply (Away x X). exact (subprotected _ x (fun _ B => False_rect _ B) P).
+  - intros x X P. apply (Away x X). exact (subprotected (plain (fun _ => False)) x (fun _ B => False_rect _ B) P).
   - destruct Others as (Sep & Unique & SameRef). split.
     + intros d cap R. exact (Sep _ _ (Old _ _ R)).
     + split; [exact Unique|]. intros d f R. exact (SameRef d f (Old _ _ R)).

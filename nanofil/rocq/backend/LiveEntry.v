@@ -70,7 +70,7 @@ Proof.
     split.
     + constructor; [vm_compute; easy|reflexivity|vm_compute; easy|vm_compute; easy|left; vm_compute; easy|intros r Bad; contradiction].
     + split; [|split; [vm_compute; easy|split; [vm_compute; easy|split; [left; vm_compute; easy|reflexivity]]]].
-      exists (fun _ => True). split.
+      exists (plain (fun _ => True)). split.
       { intros t Map Change. apply heap_on_all. apply (heap_outside _ _ _ _ _ initial_heap Map).
         intros x Inside. assert (R : 48 <= x < 80).
         { destruct (Z_lt_ge_dec x 48), (Z_lt_ge_dec x 80); try lia; exfalso; apply Inside;

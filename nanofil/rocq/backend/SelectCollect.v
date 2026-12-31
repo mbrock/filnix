@@ -4,7 +4,7 @@
 
 From Stdlib Require Import List String ZArith Lia.
 From Nanofil Require Import Term Syntax Values Memory Semantics.
-From Backend Require Import Plan Layout Regs Amd64Word Amd64Memory Amd64Machine Amd64Flow
+From Backend Require Import SelectFootprint Plan Layout Regs Amd64Word Amd64Memory Amd64Machine Amd64Flow
   Amd64Step Amd64AuditWorld Amd64Survives Amd64StaticUsesLines Located LocatedAllocation LocatedNeed Gimso
   SelectRep SelectStack SelectRuntime SelectRetained SelectTrace SelectDriver.
 From Backend Require SelectCold SelectRoots SelectSuspended.
@@ -24,7 +24,7 @@ Proof.
   unfold SelectRoots.count,entry_plan,share_param_lowers. destruct (setjmp_func f), (shared_flights f); trivial.
 Qed.
 
-Lemma traced_word_by w md rt c l v origin K ro arrays fr n p pl rc d :
+Lemma traced_word_by w md rt c l v origin (K : tracked) ro arrays fr n p pl rc d :
   let f := lf_fn fr in let sy := Abi.module_symbols md in
   preservation w md c -> honest w rt -> retained_on w md c l v K ro arrays ->
   root_word md rt v origin fr n p ->
@@ -50,8 +50,8 @@ Qed.
 (** Each suspended call has its own frame, even when two calls
     resume at the same instruction. We advance both lists together
     so that each caller keeps its own base pointer. *)
-Lemma waiting_slots_by w md rt c l v origin K ro arrays cs ls :
-  let m := lc_mem l in let small := fun b => K b /\ traced w K v origin m b in
+Lemma waiting_slots_by w md rt c l v origin (K : tracked) ro arrays cs ls :
+  let m := lc_mem l in let small := plain (fun b => K b /\ traced w K v origin m b) in
   preservation w md c -> honest w rt -> retained_on w md c l v K ro arrays ->
   Forall2 (waiting w md K m ro v) cs ls ->
   (forall k fr n, nth_error (map fst cs) k = Some fr -> In (n,P) (function_temps (lf_fn fr)) ->
@@ -68,8 +68,8 @@ Qed.
 
 (** Each saved frame names its own array. We follow the machine link
     and the IR caller together, even when two calls run the same code. *)
-Lemma waiting_locals_by w md rt c inner l v origin K ro arrays cs s ls (keep : oid -> Prop) :
-  let m := lc_mem l in let small := fun b => K b /\ traced w K v origin m b in
+Lemma waiting_locals_by w md rt c inner l v origin (K : tracked) ro arrays cs s ls (keep : tracked) :
+  let m := lc_mem l in let small := plain (fun b => K b /\ traced w K v origin m b) in
   validated md -> preservation w md c -> honest w rt -> retained_on w md c l v K ro arrays ->
   chain md (call_machine inner) cs s v ls -> Forall2 (SelectSuspended.caller md rt v) cs ls ->
   waiting_all w md K m ro v cs ls -> Forall2 (waiting w md small m ro v) cs ls ->
@@ -96,7 +96,7 @@ Proof.
   cbn [fst] in P,C. unfold sy,f in *. rewrite Plan in P. injection P as <-. rewrite Ctx in C. injection C as <-.
   destruct (Layout pl rc Plan Ctx x n Member) as (Test & b & obj & root & At & Installed & Store & Homes).
   split; [exact Test|]. exists b,obj,root. split; [exact At|]. split; [exact Installed|]. split; [exact Store|].
-  intros j J. eapply (home_change w (fun b => K b /\ traced w K v origin (lc_mem l) b) keep (lc_mem l) (lc_mem l) ro ro v v); [|reflexivity|intros; split; [apply Grow; eassumption|reflexivity]|auto|intros; now split]. apply (SelectLocalTrace.retain_target _ _ _ _ _ _ _ _ _ _ (retained_heap _ _ _ _ _ _ _ _ Heap) (Homes j J)).
+  intros j J. eapply (home_change w (plain (fun b => K b /\ traced w K v origin (lc_mem l) b)) keep (lc_mem l) (lc_mem l) ro ro v v); [|reflexivity|intros; split; [apply Grow; eassumption|reflexivity]|auto|intros; now split]. apply (SelectLocalTrace.retain_target _ _ _ _ _ _ _ _ _ _ (retained_heap _ _ _ _ _ _ _ _ Heap) (Homes j J)).
   destruct (Rows _ (or_introl eq_refl)) as [Link Row].
   pose proof (loaded_origin_by _ _ _ _ _ _ _ _ _ Ready (linked_origins _ _ H) (metadata_at _ _ _ _ _ _ _ _ Heap) Fn Plan Kind Symbol) as Loaded.
   assert (Low : 0 <= frame_link rc parent).
@@ -172,9 +172,9 @@ Qed.
 (** A store can call two helpers before the IR takes a step. The
     first helper can overwrite scratch registers. We still trace the
     pointer slots for the values the IR had before either call. *)
-Theorem collect_frame_by w md rt c inner l s v ls origin which pl rc K ro arrays original :
+Theorem collect_frame_by w md rt c inner l s v ls origin which pl rc (K : tracked) ro arrays original :
   let lf := lc_frame l in let f := lf_fn lf in let sy := Abi.module_symbols md in
-  let m := lc_mem l in let small := fun b => K b /\ traced w K v origin m b in
+  let m := lc_mem l in let small := plain (fun b => K b /\ traced w K v origin m b) in
   validated md -> plain_module md -> no_dropped_reads md -> preservation w md c -> honest w rt ->
   (forall i, pins (registered_frame w) i -> frozen (private (registered_frame w)) (call_machine c) (addr i)) ->
   (forall p, limit (call_machine inner) - stack_slack <= p -> p <= stack (call_machine inner) -> accessible S64 p v = true) ->
@@ -225,7 +225,7 @@ Proof.
       apply (proj1 (mapped_rows _ _ _ _ _ _ _) Rows). exact (older_frames _ _ _ _ _ _ _ _ Chain Frame Framed Thread Head p Member).
 Qed.
 
-Lemma traced_word w md rt c l v origin K ro arrays fr n p pl rc d :
+Lemma traced_word w md rt c l v origin (K : tracked) ro arrays fr n p pl rc d :
   let f := lf_fn fr in let sy := Abi.module_symbols md in
   ready w md c -> honest w rt -> retained_on w md c l v K ro arrays ->
   root_word md rt v origin fr n p ->
@@ -236,8 +236,8 @@ Proof.
   intros f sy Ready. exact (traced_word_by w md rt c l v origin K ro arrays fr n p pl rc d (fixed_preservation _ _ _ Ready)).
 Qed.
 
-Lemma waiting_slots w md rt c l v origin K ro arrays cs ls :
-  let m := lc_mem l in let small := fun b => K b /\ traced w K v origin m b in
+Lemma waiting_slots w md rt c l v origin (K : tracked) ro arrays cs ls :
+  let m := lc_mem l in let small := plain (fun b => K b /\ traced w K v origin m b) in
   ready w md c -> honest w rt -> retained_on w md c l v K ro arrays ->
   Forall2 (waiting w md K m ro v) cs ls ->
   (forall k fr n, nth_error (map fst cs) k = Some fr -> In (n,P) (function_temps (lf_fn fr)) ->
@@ -247,8 +247,8 @@ Proof.
   intros m small Ready. exact (waiting_slots_by w md rt c l v origin K ro arrays cs ls (fixed_preservation _ _ _ Ready)).
 Qed.
 
-Lemma waiting_locals w md rt c l v origin K ro arrays cs s ls (keep : oid -> Prop) :
-  let m := lc_mem l in let small := fun b => K b /\ traced w K v origin m b in
+Lemma waiting_locals w md rt c l v origin (K : tracked) ro arrays cs s ls (keep : tracked) :
+  let m := lc_mem l in let small := plain (fun b => K b /\ traced w K v origin m b) in
   validated md -> ready w md c -> honest w rt -> retained_on w md c l v K ro arrays ->
   chain md (call_machine c) cs s v ls -> Forall2 (SelectSuspended.caller md rt v) cs ls ->
   waiting_all w md K m ro v cs ls -> Forall2 (waiting w md small m ro v) cs ls ->
@@ -281,9 +281,9 @@ Proof.
   intros s Ready. exact (numbered_trace_by w md c l v K ro arrays ls origin (fixed_preservation _ _ _ Ready)).
 Qed.
 
-Theorem collect_frame w md rt c l s v ls origin which pl rc K ro arrays original :
+Theorem collect_frame w md rt c l s v ls origin which pl rc (K : tracked) ro arrays original :
   let lf := lc_frame l in let f := lf_fn lf in let sy := Abi.module_symbols md in
-  let m := lc_mem l in let small := fun b => K b /\ traced w K v origin m b in
+  let m := lc_mem l in let small := plain (fun b => K b /\ traced w K v origin m b) in
   validated md -> plain_module md -> no_dropped_reads md -> ready w md c -> honest w rt -> backed c v ->
   chain md (call_machine c) (lc_callers l) s v ls -> Forall2 (SelectSuspended.caller md rt v) (lc_callers l) ls ->
   limit (call_machine c) - 16 <= stack v <= stack s -> tls v = tls s -> top v <> 0 ->

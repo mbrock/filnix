@@ -19,7 +19,7 @@ Definition outer_direct s x := exists p o, linked_frame s (saved_origin s) p o /
   (p <= x < p+16 \/ exists i, ordinary s (word_at s o) i /\ p+16+8*i <= x < p+24+8*i).
 Definition outer_mapped s v := forall x, outer_direct s x -> mapped v x = mapped s x.
 
-Definition classified w (K : oid -> Prop) m v b :=
+Definition classified w (K : SelectFootprint.tracked) m v b :=
   b = 0 \/ (exists i obj, addr i = b /\ K i /\ object_region i (m_regions m) = Some obj) \/
   (exists n, function_lower w n = Some b) \/ (b = singleton w /\ singleton_at v b).
 
@@ -163,7 +163,7 @@ Qed.
     smaller set even if no live temporary names it. *)
 Lemma scan_small w K m v thread floor origin :
   all_slots w K m v thread floor (top v) origin ->
-  all_slots w (fun b => K b /\ traced w K v origin m b) m v thread floor (top v) origin.
+  all_slots w (plain (fun b => K b /\ traced w K v origin m b)) m v thread floor (top v) origin.
 Proof.
   intros [Shape Words]. split; [exact Shape|]. intros p o Link i I.
   destruct (Words p o Link i I) as [Zero|[(id & obj & Eq & Keep & Obj)|Other]]; [now left| |right; now right].

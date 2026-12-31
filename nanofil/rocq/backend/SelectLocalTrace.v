@@ -49,7 +49,7 @@ Qed.
 Lemma retain_target w K m ro arrays u v origin lw cap :
   heap_on K m ro arrays u -> home_lower w K m ro u lw cap ->
   (lw <> 0 -> aux_target w v origin lw) ->
-  home_lower w (fun b => K b /\ traced w K v origin m b) m ro u lw cap.
+  home_lower w (plain (fun b => K b /\ traced w K v origin m b)) m ro u lw cap.
 Proof.
   intros Heap [[[Root Keep]|Redirect]|Function] Seen; [|left; now right|now right].
   left. left. split; [exact Root|]. destruct Keep as [Empty|Live]; [now left|].
@@ -68,7 +68,7 @@ Theorem trace_homes w md c l u v K ro arrays origin o pl rc s :
   bytes v = bytes u -> mapped v = mapped u -> (local_objects f <> [] -> rc_framed rc = true ->
     linked_frame v origin (frame_link rc s) o /\ loaded w u o (entry_plan f pl) /\
     array_row w (call_machine c) K (lc_mem l) u (frame_link rc s) o /\ 0 <= stack s /\ 0 <= frame_link rc s) ->
-  local_homes w md c l u (fun b => K b /\ traced w K v origin (lc_mem l) b) ro.
+  local_homes w md c l u (plain (fun b => K b /\ traced w K v origin (lc_mem l) b)) ro.
 Proof.
   intros f sy BP Valid Fn Plan Ctx Body State Homes Heap B M Map pl' rc' P C F x n b obj root Member At Test X j J.
   fold sy f in P,C. rewrite Plan in P. injection P as <-. rewrite Ctx in C. injection C as <-.

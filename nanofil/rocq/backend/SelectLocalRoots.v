@@ -8,9 +8,9 @@ From Backend Require Import Amd64Word Amd64Memory Amd64Machine Amd64Checks Amd64
 Local Open Scope Z_scope.
 
 Section Local.
-Context (m : mem) (base n : Z) (Free : object_region (new_id m base) (m_regions m) = None) (K : oid -> Prop).
+Context (m : mem) (base n : Z) (Free : object_region (new_id m base) (m_regions m) = None) (K : SelectFootprint.tracked).
 Let t := allocated m (local_req n) base.
-Let kept := fun b => K b /\ b <> new_id m base.
+Let kept := plain (fun b => K b /\ b <> new_id m base).
 
 Lemma old_region b obj : object_region b (m_regions m) = Some obj ->
   object_region b (m_regions t) = Some obj /\ b <> new_id m base.
@@ -100,7 +100,7 @@ Proof.
   eapply protect_shadow with (u:=u) (b:=d) (obj:=r) (a:=a) (lw:=lw); try eassumption.
   - exact (proj1 D).
   - exact (known _ _ D Found).
-  - intros (i & other & Eq & Keep & Old). destruct (old_region _ _ Old) as [New Ne]. apply Out. exists i,other. unfold kept. auto.
+  - intros (i & other & Eq & Keep & Old). destruct (old_region _ _ Old) as [New Ne]. apply Out. exists i,other. unfold kept. cbn [plain members]. auto.
 Qed.
 
 Lemma old_ref arrays v lw cap : shadow_ref kept t arrays v lw cap -> shadow_ref K m arrays v lw cap.
@@ -135,7 +135,7 @@ Lemma retain_local w md c l next v K ro arrays base n :
   object_region (new_id (lc_mem l) base) (m_regions (lc_mem l)) = None ->
   fresh (lc_mem l) (local_req n) base -> Runtime.freed_empty (m_regions (lc_mem l)) ->
   retained_on w md c l v K ro arrays ->
-  retained_on w md c next v (fun b => K b /\ b <> new_id (lc_mem l) base) ro arrays.
+  retained_on w md c next v (plain (fun b => K b /\ b <> new_id (lc_mem l) base)) ro arrays.
 Proof.
   intros Ready Locals Change Eq Free Fresh Empty [History Lock Cache Heap Data Apart Shadows Meta Outside Hidden].
   constructor; try assumption.
@@ -156,7 +156,7 @@ Qed.
 
 (** A local write can change the payload and the [[aux]] array.
     Neither range belongs to an object the collector must retain. *)
-Lemma retain_write w md c l next v K ro arrays base n off width val aux boxes :
+Lemma retain_write w md c l next v (K : tracked) ro arrays base n off width val aux boxes :
   let m := lc_mem l in let space := local_space w in
   ready w md c -> local_objects (call_function c) <> nil \/ nested md ->
   fst space <= addr base -> addr base+n <= snd space ->

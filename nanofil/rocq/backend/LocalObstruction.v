@@ -4,7 +4,7 @@
 From Stdlib Require Import List String ZArith Bool Lia.
 From Stdlib Require Fin.
 From Nanofil Require Import Term Maps Syntax Values Memory Runtime Semantics ExternalMachine.
-From Backend Require Import Asm Layout Amd64Machine Amd64File Amd64Flow SelectTerms SelectRep
+From Backend Require Import SelectFootprint Asm Layout Amd64Machine Amd64File Amd64Flow SelectTerms SelectRep
   SelectRuntime SelectContext SelectLocalSpace SelectImport SelectCrossEdge SelectCrossMap
   SelectFramedSafety SelectMap FunctionImage ImageViews.
 From Backend Require ImageEnter LocatedMemory.
@@ -32,7 +32,7 @@ Theorem no_invariant w u m n : stable w -> represents_memory w u m -> 0 < n ->
   ~ (forall t, represents_memory w u t -> room (local_space w) t n).
 Proof. intros S H P All. destruct (collision w u m n S H P (All m H)) as [A B]. exact (B (All _ A)). Qed.
 
-Lemma unkept w K m v b t : (forall k, ~ K k) -> classified w K m v b -> classified w K t v b.
+Lemma unkept w (K : tracked) m v b t : (forall k, ~ K k) -> classified w K m v b -> classified w K t v b.
 Proof. intros No [Z|[(k & r & _ & Kept & _)|Other]]; [now left|now destruct (No _ Kept)|right;right;exact Other]. Qed.
 
 (** The caller passes no arguments and saves no pointers. The collector

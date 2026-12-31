@@ -73,7 +73,7 @@ Proof.
 Qed.
 (** We retain just the table. Private writes to the stack or thread
     record cannot change the table, its shadow or the function header. *)
-Definition keep (b : oid) := b = global_id 64.
+Definition keep := plain (fun b => b = global_id 64).
 Lemma pos a : pointer_position (addr (global_id 64)) obj a -> a = 64.
 Proof. intros [L [H _]]. change (64 <= a) in L. change (a+8 <= 72) in H. lia. Qed.
 Lemma outside_read t a : private_change state state t ->
@@ -91,7 +91,7 @@ Qed.
 Lemma heap : private_heap state keep mem0 (fun _ => false) (arrays_of state) state.
 Proof.
   intros t Map Ch. constructor; unfold keep.
-  - intros b r -> Found. change (Some obj = Some r) in Found. injection Found as <-.
+  - intros b r Hb Found. change (b = global_id 64) in Hb. subst b. change (Some obj = Some r) in Found. injection Found as <-.
     assert (Flag : read_at S8 (bytes t) 62 = read_at S8 (bytes state) 62).
     { apply read_at_agree. intros i I. change (0 <= i < 1) in I.
       apply (proj1 (Ch (62+i) ltac:(change (~ (98304 <= 62+i < 131400 \/ 144 <= 62+i < 152 \/ 256 <= 62+i < 768)); lia))). }
@@ -108,7 +108,7 @@ Proof.
     + change (accessible S64 56 t = true). unfold accessible. rewrite Map. reflexivity.
     + change (bytes (set_reg S64 RCX (addr (global_id 64)) t)) with (bytes t). change (addr (global_id 64)-8) with 56. rewrite outside_read by (assumption || lia). reflexivity.
   - intros b r d s -> -> _ _ Bad. contradiction.
-  - intros b r -> Found x. change (Some obj = Some r) in Found. injection Found as <-.
+  - intros b r Hb Found x. change (b = global_id 64) in Hb. subst b. change (Some obj = Some r) in Found. injection Found as <-.
     change (64 <= x < 72 -> bytes t x = (if x =? 65 then 16 else 0) /\ 0 <= (if x =? 65 then 16 else 0) < 256).
     intro Range. rewrite (proj1 (Ch x ltac:(change (~ (98304 <= x < 131400 \/ 144 <= x < 152 \/ 256 <= x < 768)); lia))).
     destruct (Z.eq_dec x 64) as [->|N64]; [vm_compute;easy|].
@@ -116,19 +116,19 @@ Proof.
     assert (x = 66 \/ x = 67 \/ x = 68 \/ x = 69 \/ x = 70 \/ x = 71) by lia.
     repeat match goal with H : _ \/ _ |- _ => destruct H end; subst; vm_compute; easy.
   - intros. rewrite Map. reflexivity.
-  - intros b r -> _. split; [unfold accessible; rewrite Map; reflexivity|].
+  - intros b r Hb _. change (b = global_id 64) in Hb. subst b. split; [unfold accessible; rewrite Map; reflexivity|].
     unfold Amd64Aux.aux_address,arrays_of. change (read_at S64 (bytes t) 56 mod 2^48 = 96).
     rewrite outside_read by (assumption || lia). reflexivity.
-  - intros b r -> Found x [_ Range] d s -> Other. change (Some obj = Some r) in Found. injection Found as <-.
+  - intros b r Hb Found x [_ Range] d s -> Other. change (b = global_id 64) in Hb. subst b. change (Some obj = Some r) in Found. injection Found as <-.
     change (Some obj = Some s) in Other. injection Other as <-. change (96 <= x < 104) in Range.
     split; [right; change (72 <= x);lia|contradiction].
-  - intros b r -> Found a P. change (Some obj = Some r) in Found. injection Found as <-.
+  - intros b r Hb Found a P. change (b = global_id 64) in Hb. subst b. change (Some obj = Some r) in Found. injection Found as <-.
     apply pos in P. subst a. change (shadow_on keep mem0 (fun _ => false) t 96 64 64).
     unfold shadow_on. cbv zeta. rewrite (outside_read t (96+(64-64)) Ch ltac:(lia)).
     do 5 (split; [first [unfold accessible; rewrite Map; reflexivity|vm_compute;easy]|]).
     right. exists callback. split; [reflexivity|]. change (function_header t 4096).
     unfold function_header,accessible. rewrite Map. rewrite (outside_read t (4096-16) Ch ltac:(lia)), (outside_read t (4096-8) Ch ltac:(lia)). vm_compute; easy.
-  - intros b r -> Found. change (Some obj = Some r) in Found. injection Found as <-. reflexivity.
+  - intros b r Hb Found. change (b = global_id 64) in Hb. subst b. change (Some obj = Some r) in Found. injection Found as <-. reflexivity.
   - intros b a q -> Box. contradiction (direct t a q Ch Box).
 Qed.
 Lemma pin n b : function_lower (w true) n = Some b -> b = 4096.
@@ -160,7 +160,7 @@ Proof.
     change (131400+8 <= q) in Low. lia.
   - destruct (cache _ _ _ Entry) as [-> _]. cbn [address] in Range. lia.
   - contradiction.
-  - unfold keep in D. subst b. change (Some obj = Some r) in F. injection F as <-.
+  - change (b = global_id 64) in D. subst b. change (Some obj = Some r) in F. injection F as <-.
     apply pos in P. subst a. change (lw = resolved u (read_at S64 (bytes u) 96)) in Lower.
     rewrite (outside_read u 96 Change ltac:(lia)) in Lower. change (lw = 4096) in Lower. lia.
 Qed.
@@ -187,11 +187,11 @@ Proof.
     + split; [|split; [vm_compute; easy|split; [vm_compute; easy|split; [left; vm_compute; easy|reflexivity]]]].
       exists keep. split; [exact heap|].
       split.
-      { intros x R b r -> F. change (Some obj = Some r) in F. injection F as <-.
+      { intros x R b r Hb F. change (b = global_id 64) in Hb. subst b. change (Some obj = Some r) in F. injection F as <-.
         change (98304 <= x < 131400+8 \/ 128 <= x < 128+24 \/ 256 <= x < 768) in R.
         split; [right; change (72 <= x); lia|intros [_ A]; change (96 <= x < 104) in A; lia]. }
       split.
-      { apply no_frames; [reflexivity|]. intros b r -> _.
+      { apply no_frames; [reflexivity|]. intros b r Hb _. change (b = global_id 64) in Hb. subst b.
         apply (registered (w true) _ _ _ _ key (Cache 16 64) false eq_refl). repeat split. }
       split; [intros n; exact I|]. split.
       { intros n g flag E. destruct (cache _ _ _ E) as [-> ->].
@@ -210,7 +210,7 @@ Proof.
           change (Some obj = Some r) in F; injection F as <-; apply pos in P; subst a.
         - destruct flag; discriminate.
         - change (Fn callback = Fn n) in C. injection C as <-. change (4096 = lw) in L. now subst lw. }
-      split; [|apply empty_registration]. intros x Word b r -> F. change (Some obj = Some r) in F. injection F as <-.
+      split; [|apply empty_registration]. intros x Word b r Hb F. change (b = global_id 64) in Hb. subst b. change (Some obj = Some r) in F. injection F as <-.
       pose proof (apart x Word) as A. split; [change (x < 48 \/ 72 <= x); lia|].
       split; [intros [_ R]; change (96 <= x < 104) in R; lia|].
       intros a q Box. exfalso. eapply (direct state a q); [intros; now split|exact Box].

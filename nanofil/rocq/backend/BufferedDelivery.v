@@ -13,7 +13,7 @@ From Backend Require FixedActivation FixedSender BufferedBase BTied BufferedResu
 Import ListNotations.
 Local Open Scope Z_scope.
 
-Theorem deliver E w md ge c l v drop o K ro arr g h :
+Theorem deliver E w md ge c l v drop o (K : tracked) ro arr g h :
   let s := call_machine c in let r := fn_ret (call_function c) in let m := lc_mem l in
   let t := SelectAdapterExit.restored c r (released drop g v) s false h in
   BufferedBase.ready w md c -> BufferedOrigin.fixed_buffer c = true -> In r [RVoid;RClass W;RClass L;RClass P;RClass Double] -> SelectInv.program_ok md ge -> open_reached E md ge c l ->

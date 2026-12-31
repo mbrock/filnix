@@ -150,7 +150,7 @@ Proof.
     split.
     + constructor; [vm_compute; easy|reflexivity|vm_compute; easy|vm_compute; easy|left; vm_compute; easy|intros r Bad; contradiction].
     + split; [|split; [vm_compute; easy|split; [vm_compute; easy|split; [left; vm_compute; easy|reflexivity]]]].
-      exists (fun _ => False). split; [intros t _ _; constructor; intros; contradiction|].
+      exists (SelectFootprint.plain (fun _ => False)). split; [intros t _ _; constructor; intros; contradiction|].
       split; [intros; contradiction|]. split.
       { apply no_frames; [reflexivity|intros b obj Bad; contradiction]. }
       split; [unfold public_packet; cbn zeta; apply paired_one; destruct invoke; reflexivity|].

@@ -14,7 +14,7 @@ Definition v := mkMachine (fun r => match r with RDI => 1 | RSI => 16 | _ => 0 e
 Definition m := mkMem (fun _ => 0) [PacketHeap.obj] (fun _ => CNone) (fun _ => None).
 Lemma data : FileCall.data_failure v (Semantics.Trap Misaligned) m.
 Proof.
-  exists (fun _ => True),(fun _ => true),(fun _ => 0),(Ro PacketHeap.id),Misaligned. split.
+  exists (plain (fun _ => True)),(fun _ => true),(fun _ => 0),(Ro PacketHeap.id),Misaligned. split.
   - apply PacketHeap.blank_heap; try reflexivity.
     + split; [reflexivity|intros; repeat split].
     + intros x X. reflexivity.

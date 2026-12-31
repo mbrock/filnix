@@ -42,7 +42,7 @@ Proof.
 Qed.
 Lemma result_regs : get_reg S64 RAX v = 0 /\ get_reg S64 RDX v = 8 /\ SelectGenericSend.cell_at start v 0 0 0.
 Proof. vm_compute; easy. Qed.
-Lemma deliver C (test : (oid -> Prop) -> Prop) : continuation C = k -> fixed (outer C) -> stack (outer C) >= 132392 \/ outer C = start ->
+Lemma deliver C (test : tracked -> Prop) : continuation C = k -> fixed (outer C) -> stack (outer C) >= 132392 \/ outer C = start ->
   tls (outer C) = 128 -> limit (outer C) = 131072 -> (forall x, mapped (outer C) x = true) ->
   test (kept F) -> PacketRoot.packet_delivery E test C W (env B) child k v RetVoid t.
 Proof.

@@ -3,7 +3,7 @@
     public stack loan to recover both the frame and the adapter. *)
 From Stdlib Require Import List Bool String ZArith Lia Relations.
 From Nanofil Require Import Term Syntax Values Memory Semantics.
-From Backend Require Import Asm Plan Layout Regs Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Flow
+From Backend Require Import SelectFootprint Asm Plan Layout Regs Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Flow
   Amd64Procedure Amd64ProcedureLoop Amd64Barrier Amd64Ensure Amd64File Amd64AuditCompiler Amd64StaticUsesLines
   Located LocatedAllocation Gimso SelectTerms SelectRep SelectStack SelectInv SelectDriver SelectReturn
   SelectRuntime SelectRetained SelectRuntimePoll SelectPoll SelectGetter SelectHelper SelectCold SelectCopy
@@ -28,7 +28,7 @@ Lemma collect {rt os} (a : addresses rt (output_lines os)) c inner u
   demands w md K m ro u (lc_frame l) (get_reg S64 RBP u) [] -> suspended_demands w md c l u K ro ->
   mapped_slots w outer K m u -> tls u = tls s ->
   limit outer <= stack u <= stack outer /\ stack u mod 16 = 0 /\ tls u = tls outer /\
-  stack u <= top u /\ top u <> 0 /\ helper_prefix c u /\ exists K',
+  stack u <= top u /\ top u <> 0 /\ helper_prefix c u /\ exists (K' : tracked),
     (forall d, K' d -> K d) /\ retained_on w md c l u K' ro arrays /\ rooted w K' u (word_at u (top u+8)) m /\
     demands w md K' m ro u (lc_frame l) (get_reg S64 RBP u) [] /\
     (SelectLocalState.live w md c l u -> local_roots w md c l u K ro -> local_roots w md c l u K' ro) /\
@@ -68,7 +68,7 @@ Proof.
     pose proof (proj1 (exit_link _ _ _ Area Framed)). unfold frame_link,at_slot. lia. }
   destruct (current_origin _ _ _ _ _ _ _ _ State _ _ Plan Ctx Framed) as (which & Either & Symbol).
   rewrite <- (proj1 (previous _ _ _ Frame Framed TLS)) in Symbol.
-  set (small := fun x => K x /\ traced w K u (word_at u (top u+8)) m x).
+  set (small := plain (fun x => K x /\ traced w K u (word_at u (top u+8)) m x)).
   assert (Current : retained_on w md c curr u K ro arrays) by (destruct Heap; constructor; assumption).
   assert (Frozen : forall i, pins (registered_frame w) i -> frozen (private (registered_frame w)) outer (addr i)).
   { destruct (PacketRoot.Generic.initial_call _ _ _ Ready) as (_ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & args & plan & ctx & k & flags & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & (_ & _ & _ & _ & Pins & _)).
@@ -121,7 +121,7 @@ Theorem framed_call_by {OutsideStep : OpenIR.effect} {result : FileCall.exit_con
   mapped_slots w outer K m u -> tls u = tls s -> frame_helper name ->
   (forall why, allowed_stop w name u why -> finished result ge (layout_of md) c l (RuntimeStop name why) u) ->
   reaches mode c pc u -> nth_error (output_lines os) pc = Some (ins0 "call" [plt name]) ->
-  (forall t K', let next := at_inst f (after_poll st t) locals cs b ins j m fuel in
+  (forall t (K' : tracked), let next := at_inst f (after_poll st t) locals cs b ins j m fuel in
     valid_call w name u -> borrows w (PacketTransfer.physical c) name u -> call_helper rt name u = Some t ->
     borrowed_storage w (PacketTransfer.physical c) name u t -> helper_prefix c u -> reaches mode c (S pc) t ->
     (forall d, K' d -> K d) -> retained_on w md c l u K' ro arrays -> rooted w K' u (word_at u (top u+8)) m ->

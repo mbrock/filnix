@@ -5,7 +5,7 @@
 
 From Stdlib Require Import List Bool String ZArith Lia Relations.
 From Nanofil Require Import Term Syntax Values Memory Semantics.
-From Backend Require Import Asm Plan Layout Regs Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Flow
+From Backend Require Import SelectFootprint Asm Plan Layout Regs Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Flow
   Amd64Procedure Amd64ProcedureLoop Amd64Barrier Amd64Ensure Amd64File Amd64AuditCompiler Amd64StaticUsesLines
   Located LocatedAllocation Gimso SelectTerms SelectRep SelectStack SelectInv SelectDriver SelectReturn
   SelectRuntime SelectRetained SelectRuntimePoll SelectPoll SelectGetter SelectHelper SelectCold SelectCopy
@@ -86,7 +86,7 @@ Theorem framed_call_by {OutsideStep : OpenIR.effect} {result : FileCall.exit_con
   mapped_slots w outer K m u -> tls u = tls s -> frame_helper name ->
   (forall why, allowed_stop w name u why -> finished result ge (layout_of md) c l (RuntimeStop name why) u) ->
   reaches mode c pc u -> nth_error (output_lines os) pc = Some (ins0 "call" [plt name]) ->
-  (forall t K', let next := at_inst f (after_poll st t) locals cs b ins j m fuel in
+  (forall t (K' : tracked), let next := at_inst f (after_poll st t) locals cs b ins j m fuel in
     valid_call w name u -> borrows w c name u -> call_helper rt name u = Some t ->
     borrowed_storage w c name u t -> helper_prefix c u -> reaches mode c (S pc) t ->
     (forall d, K' d -> K d) -> retained_on w md c l u K' ro arrays -> rooted w K' u (word_at u (top u+8)) m ->
@@ -114,7 +114,7 @@ Proof.
     pose proof (proj1 (exit_link _ _ _ Area Framed)). unfold frame_link,at_slot. lia. }
   destruct (current_origin _ _ _ _ _ _ _ _ State _ _ Plan Ctx Framed) as (which & Either & Symbol).
   rewrite <- (proj1 (previous _ _ _ Frame Framed TLS)) in Symbol.
-  set (small := fun x => K x /\ traced w K u (word_at u (top u+8)) m x).
+  set (small := plain (fun x => K x /\ traced w K u (word_at u (top u+8)) m x)).
   assert (Current : retained_on w md c curr u K ro arrays) by (destruct Heap; constructor; assumption).
   destruct (collect_frame w md rt c curr s u ls _ which pl rc K ro arrays original Valid Plain Reads Ready H Map Chain Parents
     ltac:(lia) TLS NZ Fn Plan Ctx Framed Body Either Symbol Current Live (proj2 (proj2 Scanned)) All) as (Kept & Roots & Now & Older).
@@ -155,10 +155,10 @@ Theorem store_call_by {OutsideStep : OpenIR.effect} {result : FileCall.exit_cont
   demands w md K m ro u (lc_frame l) (get_reg S64 RBP u) [] -> suspended_demands w md c l u K ro ->
   mapped_slots w outer K m u -> lock_state w (bytes u) (tls outer) = released -> tls u = tls s ->
   object_region base (m_regions m) = Some obj -> r_life obj = Live ->
-  (forall K', demands w md K' m ro u (lc_frame l) (get_reg S64 RBP u) [] -> K' base) ->
+  (forall (K' : tracked), demands w md K' m ro u (lc_frame l) (get_reg S64 RBP u) [] -> K' base) ->
   (name = ensure_helper /\ reg64_at u RSI + 16 = addr base \/ name = barrier_helper) ->
   reaches mode c pc u -> nth_error (output_lines os) pc = Some (ins0 "call" [plt name]) ->
-  (forall t K' arr, let next := at_inst f (after_poll st t) locals cs b ins j m fuel in
+  (forall t (K' : tracked) arr, let next := at_inst f (after_poll st t) locals cs b ins j m fuel in
     reaches mode c (S pc) t -> borrowed_storage w c name u t -> (forall d, K' d -> K d) -> K' base ->
     (SelectLocalState.live w md c l u -> local_roots w md c l u K ro -> local_roots w md c l u K' ro) ->
     (name = ensure_helper -> arr base = reg64_at t RAX /\ arr base <> 0) ->

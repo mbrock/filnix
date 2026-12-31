@@ -5,7 +5,7 @@
 
 From Stdlib Require Import List ZArith Lia.
 From Nanofil Require Import Term Syntax Values Memory Semantics Machine Steps.
-From Backend Require Import Asm Plan Layout Regs Amd64Word Amd64Memory Amd64Machine Amd64Flow
+From Backend Require Import SelectFootprint Asm Plan Layout Regs Amd64Word Amd64Memory Amd64Machine Amd64Flow
   Amd64Procedure Amd64ProcedureLoop Amd64File Amd64AuditInterface Gimso SelectRep SelectRuntime
   SelectFile SelectDriver SelectHomes SelectFramed SelectContext SelectAdmission
   SelectProjection SelectPrefix SelectMap.
@@ -78,7 +78,7 @@ Definition returned_slots w F c v K m := let h := top_link (outer F) v in
 (** The IR reports the memory just before the final return. The caller
     sees that memory after the callee has released its own stack objects.
     The retained set may still contain the caller's stack objects. *)
-Definition delivery (run : genv -> config -> config -> Prop) (scan : (oid -> Prop) -> Prop) F w ge c pc v o m := exists fr fuel ir K ro arrays,
+Definition delivery (run : genv -> config -> config -> Prop) (scan : tracked -> Prop) F w ge c pc v o m := exists fr fuel ir (K : tracked) ro arrays,
   call_frame (call_function c) (call_arguments c) = Some fr /\ fuel < 0 /\
   run ge (mkConfig fr [] (call_memory c) fuel) ir /\ c_callers ir = [] /\ final ge ir o /\
   same_exit (Returned pc) o /\ invalidate_locals (fr_locals (c_frame ir)) (c_mem ir) = Some m /\

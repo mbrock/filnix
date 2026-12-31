@@ -27,7 +27,7 @@ Definition child := invoke binding xs m u k.
 Definition start := call_machine child.
 Definition site := mkCallSite (TAtom "entry") CVoid name args [] JRetVoid.
 Definition D' := Footprint (fun x => 132064 <= x < 132432) (fun _ _ => False).
-Definition F := Context input (lent first) k [132376] D' (fun _ => False) (fun _ => false) (arrays_of start) [].
+Definition F := Context input (lent first) k [132376] D' (plain (fun _ => False)) (fun _ => false) (arrays_of start) [].
 Definition W := rebind shared D'.
 Definition E := LinkedIR.E_link lookup.
 Definition t := snapshot_values xs 16 (allocated m (heap_req 16 72) 16).

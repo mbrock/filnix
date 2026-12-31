@@ -5,7 +5,7 @@
 From Stdlib Require Import List ZArith String.
 From Nanofil Require Import Term Syntax Values Memory Semantics.
 From Nanofil Require IRNotation.
-From Backend Require Import Gimso SelectRep SelectRuntime Amd64Machine Amd64Procedure Amd64Word
+From Backend Require Import SelectFootprint Gimso SelectRep SelectRuntime Amd64Machine Amd64Procedure Amd64Word
   Regs Amd64Compiled Amd64AuditCompiler.
 From Backend Require SelectFamilies SelectDriver.
 Import ListNotations.
@@ -57,7 +57,7 @@ Example accepted : returns narrow 0 0 4294967313 (Ret (WInt 17)) /\
   returns pair 17 31 0 (Rets [WInt 17;WInt 31]).
 Proof.
   split; [|split].
-  all: split; [exists (fun _ => False),(fun _ => false),(fun _ => 0); split;
+  all: split; [exists (plain (fun _ => False)),(fun _ => false),(fun _ => 0); split;
       [constructor; intros; contradiction|repeat split; reflexivity]|];
     split; [reflexivity|]; split; [reflexivity|]; split; [reflexivity|];
     split; [intros r _; destruct r; reflexivity|]; split; reflexivity.

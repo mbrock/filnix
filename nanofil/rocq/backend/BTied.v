@@ -11,7 +11,7 @@ From Backend Require SelectInv Ledger.
 From Nanofil Require Import Machine.
 Import ListNotations.
 Local Open Scope Z_scope.
-Definition packet pre E (scan : (oid -> Prop) -> Prop) F w ge c k v o t := exists fr fuel ir K ro arrays,
+Definition packet pre E (scan : tracked -> Prop) F w ge c k v o t := exists fr fuel ir (K : tracked) ro arrays,
   call_frame (call_function c) (call_arguments c) = Some fr /\ fuel < 0 /\
   ir_runs E ge (mkConfig fr [] (call_memory c) fuel) ir /\ c_callers ir = [] /\ final ge ir o /\
   same_exit (Returned k) o /\ c_mem ir = pre /\ invalidate_locals (fr_locals (c_frame ir)) (c_mem ir) = Some t /\
@@ -36,12 +36,12 @@ Let f := call_function c.
 Definition tied (pre : mem) :=
   packet pre E (fun K => context_slots w s K t v (stack v))
     (Context s (BufferEntry.loan c) (SelectReturn.caller_pc s) []
-      (Footprint (fun _ => False) (fun _ _ => False)) (fun _ => False) (fun _ => false) (arrays_of s) [])
+      (Footprint (fun _ => False) (fun _ _ => False)) (plain (fun _ => False)) (fun _ => false) (arrays_of s) [])
     w ge c k v raw t /\ objects_fit (m_regions t) /\ SelectFileExit.packet (fn_ret f) raw.
 Lemma forget pre : tied pre ->
   PacketRoot.packet_delivery E (fun K => context_slots w s K t v (stack v))
     (Context s (BufferEntry.loan c) (SelectReturn.caller_pc s) []
-      (Footprint (fun _ => False) (fun _ _ => False)) (fun _ => False) (fun _ => false) (arrays_of s) [])
+      (Footprint (fun _ => False) (fun _ _ => False)) (plain (fun _ => False)) (fun _ => false) (arrays_of s) [])
     w ge c k v raw t /\ objects_fit (m_regions t) /\ SelectFileExit.packet (fn_ret f) raw.
 Proof.
   intros [(fr & fuel & ir & K & ro & arr & Frame & Neg & Run & Parents & Final & Exit & _ & Rest) More].

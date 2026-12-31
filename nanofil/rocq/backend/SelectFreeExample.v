@@ -129,7 +129,7 @@ Proof.
     split.
     + constructor; [vm_compute; easy|reflexivity|vm_compute; easy|vm_compute; easy|left; vm_compute; easy|intros r Bad; contradiction].
     + split; [|split; [vm_compute; easy|split; [vm_compute; easy|split; [left; vm_compute; easy|reflexivity]]]].
-      exists (fun _ => False). split; [intros t _ _; constructor; intros; contradiction|].
+      exists (plain (fun _ => False)). split; [intros t _ _; constructor; intros; contradiction|].
       split; [intros; contradiction|]. split.
       { apply no_frames; [reflexivity|intros b obj Bad; contradiction]. }
       split; [unfold public_packet; cbn zeta; apply paired_one; destruct invoke; reflexivity|].
@@ -220,7 +220,7 @@ Definition null := mkPtr 0 CNone.
 Example transfer : validated md /\ SelectRuntime.ready model md request /\ honest model (runtime fallback) /\
   required md /\ free_links model (link fallback) md env /\
   option_map fst (run 55 5 s) = Some 173%nat /\
-  offered model request (fun _ => False) ArenaEntry.m (fun _ => false) (fun _ => 0) before null /\
+  offered model request (plain (fun _ => False)) ArenaEntry.m (fun _ => false) (fun _ => 0) before null /\
   read_at S64 (bytes before) (reg64_at before RSI) = 8193 /\
   call_helper (runtime fallback) impl before = Some before /\ option_map fst (run 1 173 before) = Some 174%nat.
 Proof.

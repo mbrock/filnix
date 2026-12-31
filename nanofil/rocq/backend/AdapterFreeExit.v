@@ -5,7 +5,7 @@
 
 From Stdlib Require Import List ZArith Lia.
 From Nanofil Require Import Term Syntax Values Memory Semantics ExternalMachine.
-From Backend Require Import Asm Plan Layout Regs Amd64Word Amd64Memory Amd64Machine Amd64Flow Amd64Procedure Amd64File
+From Backend Require Import SelectFootprint Asm Plan Layout Regs Amd64Word Amd64Memory Amd64Machine Amd64Flow Amd64Procedure Amd64File
   Amd64AuditCompiler Amd64AuditRegisters Amd64AuditTransfer Amd64AllocatedHome Amd64StaticUsesLines
   Located LocatedAllocation Gimso SelectRep SelectFile SelectStack SelectCall SelectDriver SelectInv SelectResult
   SelectRetained SelectProjection SelectRuntime SelectLiveness OpenIR OpenLocated OpenReplay SelectImportRoots

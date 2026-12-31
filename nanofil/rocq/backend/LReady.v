@@ -87,7 +87,7 @@ Proof.
     + constructor; [vm_compute; easy|reflexivity|vm_compute; easy|vm_compute; easy|left; vm_compute; easy|].
       intros r [<-|[<-|[]]]; left; [exact (RegionRoot m0 (fun _ => false) (global_id 4096) _ eq_refl)|exact (RegionRoot m0 (fun _ => false) (global_id 8192) _ eq_refl)].
     + split; [|split; [vm_compute; easy|split; [vm_compute; easy|split; [left; vm_compute; easy|reflexivity]]]].
-      exists (fun _ => True). split.
+      exists (plain (fun _ => True)). split.
       { intros t Map Change. apply heap_on_all. apply (heap_outside _ _ _ _ _ heap Map).
         intros x Inside. eapply proj1. apply Change. intro X. apply Inside,clear.
         change (32768 <= x < 131400 \/ 144 <= x < 152 \/ 256 <= x < 768) in X.

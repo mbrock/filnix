@@ -5,7 +5,7 @@
 From Stdlib Require Import List Bool ZArith Lia.
 From Stdlib Require Fin.
 From Nanofil Require Import Term Syntax Values Memory Runtime Semantics ExternalMachine.
-From Backend Require Import Amd64Word Amd64Machine Amd64Procedure Amd64File SelectTerms SelectRep
+From Backend Require Import SelectFootprint Amd64Word Amd64Machine Amd64Procedure Amd64File SelectTerms SelectRep
   SelectRuntime SelectContext SelectFramedSafety SelectImport SelectIndirectLink SelectCrossEdge
   SelectCrossProtect Amd64ProcedureLoop FunctionImage FileCuts ImageViews Receipt.
 From Backend Require BufferEntry BufferBody BufferReturn BufferedOrigin GenericMiss LinkedIR LinkedRows ExitHistory Ledger
@@ -16,7 +16,7 @@ Local Open Scope Z_scope.
 (** Both outcomes describe the same execution and the same return cell. *)
 Definition report_at E w dst c k v site raw o t :=
   let s := call_machine c in let f := call_function c in let xs := call_arguments c in
-  exists ys words fr fuel ir K ro arr,
+  exists ys words fr fuel ir (K : tracked) ro arr,
   indirect_call_conv f (site_result site) (site_args site) xs = Some (Converted ys words) /\
   LinkedIR.delivery (site_result site) words raw = Some o /\ packet_frame f (ys,xs) = Some fr /\ fuel < 0 /\
   OpenIR.open_reachable E dst (mkConfig fr [] (call_memory c) fuel) ir /\ c_callers ir = [] /\ final dst ir raw /\

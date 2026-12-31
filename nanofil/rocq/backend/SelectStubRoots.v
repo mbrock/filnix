@@ -4,7 +4,7 @@
 
 From Stdlib Require Import List ZArith Lia.
 From Nanofil Require Import Term Syntax Values Memory Semantics Machine Steps Dominance.
-From Backend Require Import Amd64Word Amd64Machine Amd64Memory Amd64Flow Amd64File Located LocatedAllocation Gimso
+From Backend Require Import SelectFootprint Amd64Word Amd64Machine Amd64Memory Amd64Flow Amd64File Located LocatedAllocation Gimso
   SelectRep SelectStack SelectRuntime SelectRetained SelectInv SelectProjection.
 From Backend Require SelectSuspended SelectCold SelectFramedSafety SelectMapActive SelectMapMove SelectMapStack SelectAuxRow.
 Local Open Scope Z_scope.

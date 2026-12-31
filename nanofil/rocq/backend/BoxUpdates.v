@@ -10,7 +10,7 @@ Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope Z_scope.
 
-Lemma home h (K : oid -> Prop) ro v : K target -> ro target = false ->
+Lemma home h (K : SelectFootprint.tracked) ro v : K target -> ro target = false ->
   home_lower w K (memory h) ro v 160 (Obj target).
 Proof.
   intros T RO. left. left. split; [|right; exists target; now rewrite RO].
@@ -66,15 +66,15 @@ Proof.
     cbn [input output state mkMachine bytes]. destruct (Z.ltb_spec x 160); [destruct (cas e); lia|reflexivity].
   - split.
     1: { intro Compare. destruct e; try discriminate. all: split; [reflexivity|split; [reflexivity|]].
-    + exact (home Second _ ro (output Miss) (or_introl T) R).
-    + exact (home Last _ ro (output Hit) (or_introl T) R). }
+    + apply (home Second); [now left|exact R].
+    + apply (home Last); [now left|exact R]. }
     exists 96. split; [discriminate|]. split; [intro NZ; destruct e; [contradiction|reflexivity|reflexivity|reflexivity]|].
     eapply (keeps (after e)); [destruct e; reflexivity|exact (picture e true)| |now left|].
     + split; [exact RO|]. split; [exact R|]. destruct e; split; reflexivity.
     + intros [Bad|(_ & Bad & _)]; [contradiction|destruct e; discriminate].
 Qed.
 
-Definition K (i : oid) := i = id \/ i = target.
+Definition K := plain (fun i => i = id \/ i = target).
 Lemma excluded : ~ K gone.
 Proof. intros [Bad|Bad]; discriminate. Qed.
 Definition ro (_ : oid) := false.

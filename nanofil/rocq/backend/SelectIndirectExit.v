@@ -4,7 +4,7 @@
 
 From Stdlib Require Import List ZArith Lia.
 From Nanofil Require Import Term Syntax Values Memory Semantics Machine Steps ExternalMachine.
-From Backend Require Import Asm Plan Layout Regs Amd64Word Amd64Memory Amd64Machine Amd64Flow Amd64File
+From Backend Require Import SelectFootprint Asm Plan Layout Regs Amd64Word Amd64Memory Amd64Machine Amd64Flow Amd64File
   Amd64AuditCompiler Amd64AllocatedHome Amd64StaticUsesLines Located LocatedAllocation Gimso SelectRep SelectStack SelectCall SelectDriver SelectInv
   SelectRetained SelectProjection SelectRuntime SelectFramed SelectContext SelectFramedSafety SelectImportRoots
   SelectImport SelectImportEntry SelectImportFrame SelectImportExit SelectStubRoots SelectIndirectLink.
@@ -115,7 +115,7 @@ Proof.
       destruct Frame as (BP0 & At & _). now rewrite At,BP0. }
   split; [exact Back|].
   split; [eapply chain_above; [exact Tail|intros; apply Bytes; lia]|].
-  exists K',ro',arrays'. split.
+  exists (K' : tracked),ro',arrays'. split.
   { refine (SelectLibraryLocals.restore_older_scoped _ _ _ _ _ _ _ _ _ _ _ _ _ entry _
       (SelectImportResult.resume_frame_at site lf (lf_store lf),mkPending (site_result site) None) (frame_link rc parent) Prev Waiting _ _ _ _ Local).
     - intros x X. destruct (Images x X) as [A0 C], (metadata_intact _ _ _ _ _ _ _ Heap x X) as [E G].
@@ -204,7 +204,7 @@ Corollary restore w md os {rt} (a : addresses rt (output_lines os)) c l site b x
   (forall x, stack before <= x < stack base+8 -> ~ loan x) ->
   SelectLibraryLocals.prior_frames w md c l parent before ls K ro ->
   invocation_at l site -> SelectLocalState.live w md c l before ->
-  (local_objects f <> [] -> SelectLocalPrefix.declarations (site_rest site) = [] /\ keeps_rows (fun _ => False) (lc_mem l) m) ->
+  (local_objects f <> [] -> SelectLocalPrefix.declarations (site_rest site) = [] /\ keeps_rows (plain (fun _ => False)) (lc_mem l) m) ->
   (forall i, saved_row (lc_callers l) i -> keeps_rows K (lc_mem l) m) ->
   valid_context w F inner -> returned_at F (rebind w D) inner k v site o m fast ->
   (forall d e, object_region d (m_regions (lc_mem l)) = Some (mkRegion d e Stack Live) ->
@@ -222,7 +222,7 @@ Proof.
   refine (restore_scoped w md os a c l site b xs o m parent before pl rc ls K ro arrays k entry symbol v fast
     Ready Plan Ctx Framed State Map Saved SP Chain Prior Away Frames Site Locals _ _).
   - intro Has. destruct (Keep Has) as [Done Rows]. split; [exact Done|].
-    exact (SelectLibraryLocals.scope_rows _ (fun _ => False) _ _ (fun _ _ h => h) (fun _ _ => Rows)).
+    exact (SelectLibraryLocals.scope_rows _ (plain (fun _ => False)) _ _ (fun _ _ h => h) (fun _ _ => Rows)).
   - destruct Frames as (Prev & Waiting & _).
     destruct (SelectLibraryLocals.older_rows _ _ _ _ _ _ _ _ _ _ _ Prev Waiting) as [Hidden _].
     exact (SelectLibraryLocals.scope_rows _ K _ _ (fun i H => proj1 (Hidden i H)) Local).

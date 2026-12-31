@@ -42,7 +42,7 @@ Proof.
     split; [reflexivity|]. split; [reflexivity|]. split; [vm_compute;reflexivity|].
     split; [intros f spec [Eq|[]] Spec; injection Eq as <-; vm_compute in Spec; injection Spec as <-; vm_compute; easy|].
     split; [vm_compute; reflexivity|]. split; [vm_compute; easy|]. split; [vm_compute; easy|].
-    exists args. eexists. eexists. exists (fun _ => False),(fun _ => false).
+    exists args. eexists. eexists. exists (plain (fun _ => False)),(fun _ => false).
     split; [vm_compute;reflexivity|]. split; [vm_compute;reflexivity|].
     split; [vm_compute;easy|]. split; [vm_compute;easy|].
     split; [split; [vm_compute;easy|split; [left;vm_compute;easy|intros;reflexivity]]|].
@@ -224,7 +224,7 @@ Lemma one_region i r : object_region i (m_regions t) = Some r -> i = Oid 4096 0 
 Proof. intros H. destruct (lookup_id _ _ _ H) as [<- [<-|[]]]. repeat split. Qed.
 Lemma resident0 : metadata_kept W0 s v -> SelectRetained.resident W0 md c last v.
 Proof.
-  intro Meta. exists (fun _ => False),(fun _ => false),(fun _ => 0). split.
+  intro Meta. exists (plain (fun _ => False)),(fun _ => false),(fun _ => 0). split.
   - constructor.
     + intros i r H. destruct (one_region _ _ H) as [-> [End _]]. split; [reflexivity|]. split; [exact End|vm_compute;reflexivity].
     + repeat split;try constructor;intros x Bad;contradiction.

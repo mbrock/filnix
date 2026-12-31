@@ -44,8 +44,8 @@ Definition child := invoke out [] promoted u k.
 Definition sent := call_machine child.
 Definition w := mw.
 Definition local_bytes := Footprint (fun x => 131216 <= x < 131328) (fun _ _ => False).
-Definition total := SelectRuntime.capture (fun x => 131216 <= x < 131408) (fun _ _ => False) (fun _ => False) child (fun _ => True).
-Definition frame := Context input (BufferedOrigin.lent origin) k [131216] local_bytes (fun _ => True)
+Definition total := SelectRuntime.capture (fun x => 131216 <= x < 131408) (fun _ _ => False) (fun _ => False) child (plain (fun _ => True)).
+Definition frame := Context input (BufferedOrigin.lent origin) k [131216] local_bytes (plain (fun _ => True))
   (fun _ => true) (fun _ => 0) (args_of sink).
 Definition snapshot_id := Oid 81920 O.
 Definition snapshot_region := mkRegion snapshot_id 81936 Heap Live.
@@ -59,7 +59,7 @@ Proof.
   unfold promoted,SelectVariadicStep.promoted. apply snapshot_bound. intro x. cbn [allocated m_bytes].
   destruct (_ && _)%bool; change (0 <= 0 < 256); lia.
 Qed.
-Lemma snapshot_heap : private_heap input (fun _ => True) promoted (fun _ => true) (fun _ => 0) sent.
+Lemma snapshot_heap : private_heap input (plain (fun _ => True)) promoted (fun _ => true) (fun _ => 0) sent.
 Proof.
   intros t Map Change. apply heap_on_all. eapply heap_outside; [|exact Map|].
   - constructor.

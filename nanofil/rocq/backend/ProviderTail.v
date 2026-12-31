@@ -13,7 +13,7 @@ Local Open Scope Z_scope.
 
 Section Tail.
 Context (w : world) (md : Syntax.module) (c : function_call) (l : lconfig) (v : machine)
-  (K : oid -> Prop) (ro : oid -> bool) (arr : oid -> Z).
+  (K : SelectFootprint.tracked) (ro : oid -> bool) (arr : oid -> Z).
 Let s := call_machine c.
 Let m := lc_mem l.
 Let r := fn_ret (call_function c).

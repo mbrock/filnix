@@ -351,7 +351,7 @@ Proof.
   run_line ltac:(frame_access w).
   exists (after w 2 x), (Ret (WInt x)). split; [apply rt_refl|].
   split; [apply returned_ir; rewrite <- Value; apply get_reg_range|]. split; [exact I|].
-  exists (fun _ => True),ro, (arrays_of (initial w)). split.
+  exists (SelectFootprint.plain (fun _ => True)),ro, (arrays_of (initial w)). split.
   - apply heap_on_all. apply (heap_outside _ _ _ u); auto.
   - split.
     + repeat rewrite get_set_reg_other by discriminate. rewrite get_reg_set_flags, get_64_set_32.

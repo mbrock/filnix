@@ -5,7 +5,7 @@
 From Stdlib Require Import List String ZArith Bool Relations Lia.
 From Nanofil Require Import Term Maps Syntax Values Memory Semantics.
 From Nanofil Require IRNotation.
-From Backend Require Import Asm Plan Layout Regs Amd64Word Amd64Memory Amd64Machine Amd64Flow
+From Backend Require Import SelectFootprint Asm Plan Layout Regs Amd64Word Amd64Memory Amd64Machine Amd64Flow
   Amd64Procedure Amd64ProcedureLoop Amd64File Amd64Compiled Amd64AuditCompiler
   Amd64Labels Amd64AuditInterface Amd64AuditWorld Amd64NativeHeap Amd64Survives Located LocatedAllocation
   LocatedTyped SelectTerms Gimso SelectRep SelectFile SelectStack SelectCall SelectDriver
@@ -355,7 +355,7 @@ Proof.
 Qed.
 
 Example redirected : SelectCall.packet inner xs s /\
-  SelectRuntime.home_lower SelectFramedExample.model (fun _ => False) m (fun _ => false) s
+  SelectRuntime.home_lower SelectFramedExample.model (plain (fun _ => False)) m (fun _ => false) s
     (get_reg S64 RCX s) (Obj (Oid 64 O)) /\
   SelectRuntime.traced_slot SelectFramedExample.model s (SelectRuntime.saved_origin s) 2064.
 Proof.

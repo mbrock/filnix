@@ -22,7 +22,7 @@ Example nonempty : stack_space arena first /\ overflow_backed arena first /\
   represents_memory arena state memory /\ stack_end first = 131416 /\
   (forall x, 131408 <= x < 131416 -> lent first x /\ mapped state x = true) /\
   object_region (Oid 64 O) (m_regions memory) = Some obj /\
-  heap_on (fun _ => True) memory (fun _ => false) (fun _ => 0) state.
+  heap_on (SelectFootprint.plain (fun _ => True)) memory (fun _ => false) (fun _ => 0) state.
 Proof.
   split.
   - intros v m [[_ [Regions [_ [Zero _]]]] _] K ro arr Heap x X.
@@ -55,7 +55,7 @@ Definition during := allocated (allocated ArenaEntry.m (heap_req 8 16) 64) (loca
 Example local_at_poll : stack_space arena_world c /\ overflow_backed arena_world c /\
   object_region (Oid 16 O) (m_regions during) = Some (mkRegion (Oid 16 O) 24 Stack Live) /\
   exists v, amd64_reaches link c 39 v /\ represents_memory arena_world v during /\
-    heap_on (fun id => slot_base (Values.addr id)) during (fun _ => false) (fun _ => 0) v.
+    heap_on (plain (fun id => slot_base (Values.addr id))) during (fun _ => false) (fun _ => 0) v.
 Proof.
   split.
   - intros v m Hist K ro arr Heap x X. change (98304 <= x < 131408) in X. split.

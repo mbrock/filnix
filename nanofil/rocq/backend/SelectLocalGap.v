@@ -66,7 +66,7 @@ Record ready (w : world) md c : Prop := {
     represents_memory w t m /\
     lock_state w (bytes t) (tls (call_machine c)) = lock_state w (bytes v) (tls (call_machine c));
   (** A scalar store changes the payload on both machines. *)
-  payload_stable : forall v t m (K : oid -> Prop) ro arrays b obj a z value,
+  payload_stable : forall v t m (K : SelectFootprint.tracked) ro arrays b obj a z value,
     represents_memory w v m -> heap_on K m ro arrays v -> K b -> object_region b (m_regions m) = Some obj ->
     r_life obj = Live -> addr b <= a -> a + Z.of_nat (size_bytes z) <= r_end obj -> mapped t = mapped v ->
     (forall x, bytes t x = write_at z (bytes v) a value x) ->
@@ -75,7 +75,7 @@ Record ready (w : world) md c : Prop := {
   (** GIMSO requires the world's memory relation to survive a pointer
       store as well. The processor writes the [[lower]] first and then
       the address. The relation must hold again after both writes. *)
-  pointer_stable : forall v t m (K : oid -> Prop) ro arrays b obj a p lw,
+  pointer_stable : forall v t m (K : SelectFootprint.tracked) ro arrays b obj a p lw,
     represents_memory w v m -> heap_on K m ro arrays v -> K b -> object_region b (m_regions m) = Some obj ->
     r_life obj = Live -> pointer_position (addr b) obj a -> arrays b <> 0 -> ro b = false ->
     access_res m a (Obj b) 8 Write 8 = Some ok -> home_lower w K m ro v lw (ptr_cap p) ->
@@ -109,7 +109,7 @@ Proof.
     split.
     + constructor; [vm_compute; easy|reflexivity|vm_compute; easy|vm_compute; easy|left; vm_compute; easy|intros r []].
     + split; [|split; [vm_compute; easy|split; [vm_compute; easy|split; [left; vm_compute; easy|reflexivity]]]].
-      exists (fun _ => False). split; [intros t _ _; constructor; intros; contradiction|].
+      exists (plain (fun _ => False)). split; [intros t _ _; constructor; intros; contradiction|].
       split; [intros; contradiction|]. split.
       { apply no_frames; [reflexivity|intros b r Bad; contradiction]. }
       split; [intros n; exact I|].

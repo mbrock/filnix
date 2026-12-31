@@ -44,7 +44,7 @@ Proof.
     + destruct (oid_eqb (r_id old_frame) b) eqn:E; [|discriminate]. apply oid_eqb_eq in E.
       change (gone = b) in E. intuition congruence.
 Qed.
-Lemma found h (K : oid -> Prop) b r : ~ K gone -> K b -> object_region b (m_regions (memory h)) = Some r ->
+Lemma found h (K : SelectFootprint.tracked) b r : ~ K gone -> K b -> object_region b (m_regions (memory h)) = Some r ->
   (b = id /\ r = obj) \/ (b = target /\ r = other).
 Proof. intros Ex Keep F. destruct (lookup _ _ _ F) as [H|[-> _]]; [exact H|contradiction]. Qed.
 Lemma source h b r a : object_region b (m_regions (memory h)) = Some r -> pointer_position (addr b) r a -> b = id /\ r = obj.
@@ -70,7 +70,7 @@ Proof.
     [destruct h; vm_compute; easy|let y := fresh in match goal with H : ?n <= x < _ |- _ =>
       let z := eval vm_compute in (n+1) in assert (y : z <= x < 80) by lia; clear H end]). lia.
 Qed.
-Lemma heap_image h v (K : oid -> Prop) ro arrays : image h v -> maps h ro arrays -> K target -> ~ K gone ->
+Lemma heap_image h v (K : SelectFootprint.tracked) ro arrays : image h v -> maps h ro arrays -> K target -> ~ K gone ->
   heap_on K (memory h) ro arrays v.
 Proof.
   intros Im (RO & T & A & Z) Keep Ex. destruct Im as [B M]. pose proof (read h v (conj B M)) as R.

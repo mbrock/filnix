@@ -27,7 +27,7 @@ Proof.
 Qed.
 Lemma no_chain v a p o : ~ frame_chain v 0 a p o.
 Proof. intro Path. induction Path; contradiction. Qed.
-Lemma retained_after : retained world0 start post after (fun _ => False) (fun _ => false) (fun _ => 0).
+Lemma retained_after : retained world0 start post after (plain (fun _ => False)) (fun _ => false) (fun _ => 0).
 Proof.
   constructor.
   - vm_compute. reflexivity.
@@ -44,7 +44,7 @@ Proof.
   exists post. split; [|exact bank]. split.
   2: { split; [exact fit|]. intros [|n k|rs] Eq; [|discriminate Eq|discriminate Eq]. exists []. reflexivity. }
   destruct (BLive.run E) as (fr & ir & Frame & Run & Parents & Final & Mem & Locals & Pop).
-  exists fr,(-1),ir,(fun _ => False),(fun _ => false),(fun _ => 0).
+  exists fr,(-1),ir,(plain (fun _ => False)),(fun _ => false),(fun _ => 0).
   split; [exact Frame|]. split; [lia|]. split; [exact Run|]. split; [exact Parents|]. split; [exact Final|].
   split; [exact I|]. split; [exact Mem|]. split; [exact Pop|]. split; [intros n i _ Bad;contradiction|].
   split; [vm_compute;reflexivity|]. split.
@@ -60,7 +60,7 @@ Proof.
     exists 0,0,CNone. split; [vm_compute;now split|]. split; [left;left;split;[constructor|now left]|]. repeat split. }
   split; [exact retained_after|]. split; [reflexivity|]. split; [intros;vm_compute;reflexivity|]. split; [vm_compute;reflexivity|].
   split.
-  { change (context_slots world0 start (fun _ => False) post after (stack after)). unfold context_slots. rewrite Next.
+  { change (context_slots world0 start (plain (fun _ => False)) post after (stack after)). unfold context_slots. rewrite Next.
     split; [split; [exists []; reflexivity|]|split; [|split]]; intros p o Path; contradiction (no_chain _ _ _ _ Path). }
   constructor; try solve [intros x Bad;contradiction|intros p cap Bad;contradiction].
   intros p o Path. change (frame_chain start (top_link start start) (saved_origin start) p o) in Path.

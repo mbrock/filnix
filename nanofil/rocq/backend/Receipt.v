@@ -6,7 +6,7 @@
 From Stdlib Require Import List String ZArith Lia.
 From Stdlib Require Fin.
 From Nanofil Require Import Term Syntax Values Memory Semantics ExternalMachine.
-From Backend Require Import Amd64Word Amd64Machine Amd64Procedure Amd64File Gimso SelectTerms SelectRep
+From Backend Require Import SelectFootprint Amd64Word Amd64Machine Amd64Procedure Amd64File Gimso SelectTerms SelectRep
   SelectRuntime SelectContext SelectFramedSafety SelectImport SelectIndirectLink SelectCrossEdge
   FunctionImage FileCuts OpenIR Amd64ProcedureLoop.
 From Backend Require ExitHistory BufferEntry SelectVariadicDepth SelectFramed SelectInv SelectRetained LinkedIR History.
@@ -52,7 +52,7 @@ End Request.
     The linked execution, buffer read and stack refund use one memory. *)
 Definition receipt (E : OpenIR.effect) w src dst F D c k v site o t :=
   let W := rebind w D in let f := call_function c in let xs := call_arguments c in
-  exists ys words raw fr fuel ir K ro arrays,
+  exists ys words raw fr fuel ir (K : tracked) ro arrays,
   indirect_call_conv f (site_result site) (site_args site) xs = Some (Converted ys words) /\
   LinkedIR.delivery (site_result site) words raw = Some o /\
   packet_frame f (ys,xs) = Some fr /\ fuel < 0 /\

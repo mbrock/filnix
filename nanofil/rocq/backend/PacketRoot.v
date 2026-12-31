@@ -131,7 +131,7 @@ Record ready (w : world) md c : Prop := {
     represents_memory w t m /\
     lock_state w (bytes t) (tls (call_machine c)) = lock_state w (bytes v) (tls (call_machine c));
   (** A scalar store changes the payload on both machines. *)
-  payload_stable : forall v t m (K : oid -> Prop) ro arrays b obj a z value,
+  payload_stable : forall v t m (K : SelectFootprint.tracked) ro arrays b obj a z value,
     represents_memory w v m -> heap_on K m ro arrays v -> K b -> object_region b (m_regions m) = Some obj ->
     r_life obj = Live -> addr b <= a -> a + Z.of_nat (size_bytes z) <= r_end obj -> mapped t = mapped v ->
     (forall x, bytes t x = write_at z (bytes v) a value x) ->
@@ -140,7 +140,7 @@ Record ready (w : world) md c : Prop := {
   (** GIMSO requires the world's memory relation to survive a pointer
       store as well. The processor writes the [[lower]] first and then
       the address. The relation must hold again after both writes. *)
-  pointer_stable : forall v t m (K : oid -> Prop) ro arrays b obj a p lw,
+  pointer_stable : forall v t m (K : SelectFootprint.tracked) ro arrays b obj a p lw,
     represents_memory w v m -> heap_on K m ro arrays v -> K b -> object_region b (m_regions m) = Some obj ->
     r_life obj = Live -> pointer_position (addr b) obj a -> arrays b <> 0 -> ro b = false ->
     access_res m a (Obj b) 8 Write 8 = Some ok -> home_lower w K m ro v lw (ptr_cap p) ->
@@ -154,7 +154,7 @@ Record ready (w : world) md c : Prop := {
 }.
 End Generic.
 Import SelectContext.
-Definition packet_delivery E (scan : (oid -> Prop) -> Prop) F w ge c k v o t := exists fr fuel ir K ro arrays,
+Definition packet_delivery E (scan : tracked -> Prop) F w ge c k v o t := exists fr fuel ir (K : tracked) ro arrays,
   call_frame (call_function c) (call_arguments c) = Some fr /\ fuel < 0 /\
   ir_runs E ge (mkConfig fr [] (call_memory c) fuel) ir /\ c_callers ir = [] /\ final ge ir o /\
   same_exit (Returned k) o /\ invalidate_locals (fr_locals (c_frame ir)) (c_mem ir) = Some t /\
@@ -168,7 +168,7 @@ Definition packet_delivery E (scan : (oid -> Prop) -> Prop) F w ge c k v o t := 
 Definition generic_file_result E w ge c k v o t :=
   packet_delivery E (fun K => context_slots w (call_machine c) K t v (stack v))
     (SelectContext.Context (call_machine c) (lent c) (SelectReturn.caller_pc (call_machine c)) []
-      (Footprint (fun _ => False) (fun _ _ => False)) (fun _ => False) (fun _ => false)
+      (Footprint (fun _ => False) (fun _ _ => False)) (plain (fun _ => False)) (fun _ => false)
       (arrays_of (call_machine c)) []) w ge c k v o t /\
   objects_fit (m_regions t) /\ SelectFileExit.packet (fn_ret (call_function c)) o.
 

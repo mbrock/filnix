@@ -3,12 +3,12 @@
     writes to the caller's [[frame]]. *)
 From Stdlib Require Import List ZArith Lia.
 From Nanofil Require Import Term Maps Syntax Values Memory Semantics.
-From Backend Require Import Plan Layout Regs Amd64Machine Amd64AuditCompiler Amd64StaticUsesLines Located LocatedAllocation Gimso SelectRep SelectDriver
+From Backend Require Import SelectFootprint Plan Layout Regs Amd64Machine Amd64AuditCompiler Amd64StaticUsesLines Located LocatedAllocation Gimso SelectRep SelectDriver
   SelectRuntime SelectInv SelectMap SelectMapKeep SelectAuxPrivate SelectLocalKeep SelectFragment SelectLocalHomes SelectMoves SelectRetained.
 Import ListNotations.
 Local Open Scope Z_scope.
 
-Lemma grow w base u K m K' m' : mapped_slots w base K m u ->
+Lemma grow w base u K m (K' : tracked) m' : mapped_slots w base K m u ->
   (forall x obj, K x -> object_region x (m_regions m) = Some obj ->
     K' x /\ exists next, object_region x (m_regions m') = Some next) -> mapped_slots w base K' m' u.
 Proof.

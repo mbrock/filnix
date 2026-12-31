@@ -19,7 +19,7 @@ Theorem read_pair w md c l u v K ro arrays rt base cap x :
   mapped v = mapped u -> private_change outer u v -> stack v <= stack outer ->
   reg64_at v RDI = x -> reg64_at v RSI = base ->
   valid_call w atomic_name v -> borrows w (PacketTransfer.physical c) atomic_name v ->
-  exists t more arr, call_helper rt atomic_name v = Some t /\ kept_regs v t caller_saved /\
+  exists t (more : tracked) arr, call_helper rt atomic_name v = Some t /\ kept_regs v t caller_saved /\
     mapped t = mapped v /\
     (forall y, ~ (limit outer - stack_slack <= y < stack v) -> bytes t y = bytes v y) /\
     reg64_at t RAX = atomic_addr m x /\

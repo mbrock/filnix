@@ -3,7 +3,7 @@
     the same arrays and the same words in those arrays. *)
 From Stdlib Require Import List ZArith Lia.
 From Nanofil Require Import Values Memory.
-From Backend Require Import Amd64Machine Amd64Word Amd64Memory Amd64Step Amd64NativeHeap
+From Backend Require Import SelectFootprint Amd64Machine Amd64Word Amd64Memory Amd64Step Amd64NativeHeap
   SelectTerms SelectRep SelectRuntime SelectMap SelectMapOrigin SelectAuxKeep.
 Local Open Scope Z_scope.
 
@@ -26,7 +26,7 @@ Qed.
 Theorem scan_aux w K m u v thread floor low h origin :
   0 <= floor -> top v = h -> bytes v = bytes u -> mapped v = mapped u ->
   scan_shape w u thread low h origin -> aux_rows w K m u thread floor h origin ->
-  aux_rows w (fun b => K b /\ traced w K v origin m b) m u thread floor h origin.
+  aux_rows w (plain (fun b => K b /\ traced w K v origin m b)) m u thread floor h origin.
 Proof.
   intros Floor Top B M [_ Map] Rows p o Link.
   destruct (Rows _ _ Link) as [Sentinel Entries]. split; [exact Sentinel|].

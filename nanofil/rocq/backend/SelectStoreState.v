@@ -5,7 +5,7 @@
 
 From Stdlib Require Import List ZArith Lia.
 From Nanofil Require Import Term Syntax Values Memory Semantics.
-From Backend Require Import Plan Layout Regs Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Flow
+From Backend Require Import SelectFootprint Plan Layout Regs Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Flow
   Amd64File Amd64AuditCompiler Amd64StaticUsesLines Located LocatedAllocation LocatedNeed Gimso SelectTerms SelectRep
   SelectStack SelectInv SelectDriver SelectReturn SelectRuntime SelectRetained SelectRuntimePoll
   SelectPoll SelectCopy SelectFragment SelectMoves SelectFlow Amd64AllocatedHome SelectMap SelectMapKeep SelectMapLocal.
@@ -35,7 +35,7 @@ Context {rt os} (a : addresses rt (output_lines os)) (w : SelectRuntime.world) (
   (c : function_call) (s : machine) (l : lconfig) (base : oid) (ro : oid -> bool).
 Let pm := function_placement (Abi.module_symbols md) (lf_fn (lc_frame l)).
 
-Record pending_store (K : oid -> Prop) arrays t : Prop := {
+Record pending_store (K : SelectFootprint.tracked) arrays t : Prop := {
   running : active_frame w md os a c s (physical l t) t;
   mapped_stack : backed c t;
   retained : retained_on w md c l t K ro arrays;

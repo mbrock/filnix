@@ -16,7 +16,7 @@ Local Open Scope string_scope.
 Local Open Scope Z_scope.
 Definition result := match run 52 with Some (_,_,_,v) => v | None => input end.
 Definition saved_bytes := Footprint (fun x => 131328 <= x < 131408) (fun _ _ => False).
-Definition frame := Context input (lent first) k [131336] saved_bytes (fun _ => False)
+Definition frame := Context input (lent first) k [131336] saved_bytes (plain (fun _ => False))
   (fun _ => false) (arrays_of sent) (args_of narrow).
 Lemma retained_image v : v = sent \/ v = result ->
   SelectContext.retained w input ArenaEntry.m v (kept frame) (readonly frame) (arrays frame).

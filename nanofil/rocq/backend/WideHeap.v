@@ -35,7 +35,7 @@ Proof.
   - injection Row as <-. exists 15104. split; [right;now left|]. apply inside. unfold function_bytes in Span. lia.
 Qed.
 Definition idx := Oid 4096 O.
-Definition K := fun i => i = idx.
+Definition K := plain (fun i => i = idx).
 Definition ro := fun _ : oid => true.
 Definition zero := fun _ : oid => 0.
 Definition u := mach 62.
@@ -51,19 +51,19 @@ Proof.
   assert (Bytes : forall x, 4080 <= x < 4112 -> bytes q x = bytes v x).
   { intros x X. apply Change. change (~ (98304 <= x < 132424 \/ 144 <= x < 152 \/ 256 <= x < 768)). lia. }
   constructor.
-  - intros i r -> F. change (Some (mkRegion idx 4112 Heap Live) = Some r) in F. injection F as <-.
+  - intros i r Hi F. change (i = idx) in Hi. subst i. change (Some (mkRegion idx 4112 Heap Live) = Some r) in F. injection F as <-.
     refine (header_unchanged v q 4096 _ _ Map (fun x X => Bytes x ltac:(lia)) _).
     clear. constructor. all: vm_compute. all: easy.
   - intros i r j r' -> -> _ _ Bad. contradiction.
-  - intros i r -> F x X. destruct (one_region _ _ F) as [_ [End _]]. rewrite End in X. change (4096 <= x < 4112) in X.
+  - intros i r Hi F x X. change (i = idx) in Hi. subst i. destruct (one_region _ _ F) as [_ [End _]]. rewrite End in X. change (4096 <= x < 4112) in X.
     rewrite Bytes by lia. assert (Test : forallb (fun k => (bytes v k =? m_bytes t k) && (0 <=? m_bytes t k) && (m_bytes t k <? 256)) (span 4096 16) = true) by (vm_compute;reflexivity).
     rewrite forallb_forall in Test. specialize (Test x ltac:(apply inside;lia)). rewrite !andb_true_iff,Z.eqb_eq,Z.leb_le,Z.ltb_lt in Test. tauto.
   - intros i r _ _ x _. rewrite Map. vm_compute;reflexivity.
-  - intros i r -> _. split.
+  - intros i r Hi _. change (i = idx) in Hi. subst i. split.
     + unfold accessible. rewrite Map. vm_compute;reflexivity.
     + unfold Amd64Aux.aux_address. erewrite read_at_agree with (b':=bytes v); [vm_compute;reflexivity|]. intros i I. apply Bytes. change (0 <= i < 8) in I. change (4080 <= 4088+i < 4112). lia.
   - intros i r _ _ x [Bad _]. contradiction.
-  - intros i r -> F a [A [B C]]. destruct (one_region _ _ F) as [_ [End _]]. rewrite End in B. change (4096 <= a) in A.
+  - intros i r Hi F a [A [B C]]. change (i = idx) in Hi. subst i. destruct (one_region _ _ F) as [_ [End _]]. rewrite End in B. change (4096 <= a) in A.
     pose proof (Z.div_mod a 8 ltac:(lia)). assert (H0 : a = 4096 \/ a = 4104) by lia. destruct H0 as [-> | ->];split;vm_compute;reflexivity.
   - intros i r _ F _. now rewrite (proj1 (proj2 (one_region _ _ F))).
   - intros i a p _ (r & _ & _ & Bad & _). contradiction.
@@ -71,7 +71,7 @@ Qed.
 
 Lemma protected : protected_apart Wd s K t zero v.
 Proof.
-  intros x H i r -> F. split; [|split; [intros [Bad _]|intros a q (o & _ & _ & Bad & _)];contradiction].
+  intros x H i r Hi F. change (i = idx) in Hi. subst i. split; [|split; [intros [Bad _]|intros a q (o & _ & _ & Bad & _)];contradiction].
   rewrite (proj1 (proj2 (one_region _ _ F))). change (x < 4080 \/ 4112 <= x).
   destruct H as [Res|Meta|[p [o [Link _]]]|n g flag Bad|g Bad|u j obj a lw _ _ _ _ Bad];try contradiction;try discriminate.
   - change (98304 <= x < 132432 \/ 128 <= x < 152 \/ 256 <= x < 768) in Res. lia.

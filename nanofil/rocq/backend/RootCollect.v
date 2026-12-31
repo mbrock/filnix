@@ -4,7 +4,7 @@
 
 From Stdlib Require Import List Bool String ZArith Lia Relations.
 From Nanofil Require Import Term Syntax Maps Values Memory Semantics.
-From Backend Require Import Asm Plan Layout Regs EmitData Amd64Word Amd64Memory Amd64Machine Amd64Step
+From Backend Require Import SelectFootprint Asm Plan Layout Regs EmitData Amd64Word Amd64Memory Amd64Machine Amd64Step
   Amd64Flow Amd64Procedure Amd64ProcedureLoop Amd64GetterLayout Amd64GetterCache Amd64GetterCold
   Amd64Checks Amd64NativeHeap Amd64File Amd64AuditDecode Amd64LoopGuard Amd64AuditTransfer
   Amd64AuditRegisters Amd64Labels Amd64AuditCompiler Amd64Compiled Amd64StaticUsesLines Located LocatedAllocation
@@ -19,10 +19,10 @@ Local Open Scope string_scope.
 Local Open Scope Z_scope.
 From Backend Require RootSaved PacketRoot RootScan ProviderRoot ColdOrigin.
 
-Theorem entry w md os {rt} (a : addresses rt (output_lines os)) c inner s l u K ro arrays pl rc :
+Theorem entry w md os {rt} (a : addresses rt (output_lines os)) c inner s l u (K : tracked) ro arrays pl rc :
   let outer := call_machine c in let f := lf_fn (lc_frame l) in let m := lc_mem l in
   let sy := Abi.module_symbols md in let pm := function_placement sy f in
-  let small := fun x => K x /\ traced w K u (passed u) m x in
+  let small := plain (fun x => K x /\ traced w K u (passed u) m x) in
   validated md -> honest w rt -> RootSaved.setup w md c inner -> In (IFunc f) md ->
   Abi.lower_function sy f = Some pl -> allocated_context sy f pl = Some rc ->
   SelectPollFrame.check pm rc = true -> active_frame w md os a inner s l u ->
@@ -63,7 +63,7 @@ Proof.
   assert (Head : top_link outer u = top u) by (unfold top_link; rewrite <- T,<- Thread,<- TLS; reflexivity).
   split.
   2: { exact (collect_map_by w md os rt a c inner s l u u K ro arrays pl rc "c" (passed u) Valid Preserve Origins T Shape Fn Plan Ctx Framed State Heap Scanned (eq_sym Head) eq_refl eq_refl ltac:(right;now left) Symbol). }
-  assert (Entry : entry_roots w c l (fun x => K x /\ traced w K u (passed u) m x) u).
+  assert (Entry : entry_roots w c l (plain (fun x => K x /\ traced w K u (passed u) m x)) u).
   { split; [exact (eq_trans TLS (eq_trans Thread T))|]. split; [exact Free|]. split; [exact Low|]. split.
     - unfold reg64_at. rewrite (proj1 Frame). split; [lia|].
       rewrite Z.sub_add. fold outer. lia.

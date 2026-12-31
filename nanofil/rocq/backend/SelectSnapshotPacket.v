@@ -4,7 +4,7 @@
 
 From Stdlib Require Import List ZArith Lia.
 From Nanofil Require Import Term Maps Syntax Values Memory Semantics.
-From Backend Require Import Plan Layout Amd64Word Amd64Machine Amd64Checks Amd64NativeHeap
+From Backend Require Import SelectFootprint Plan Layout Amd64Word Amd64Machine Amd64Checks Amd64NativeHeap
   Located SelectRep SelectRuntime SelectRetained SelectHomes SelectPacket SelectGenericWords SelectFlow
   SelectVariadicStep SelectSnapshotWords SelectSnapshotKeep SelectSnapshotArgs SelectSnapshotReceive.
 Import ListNotations.
@@ -51,7 +51,7 @@ Proof.
   now rewrite (proj2 (Z.leb_le _ _) Low),(proj2 (Z.ltb_lt _ _) End).
 Qed.
 
-Lemma packet_values w md c l v K ro arrays m xs b rc s u e R args raw g ys :
+Lemma packet_values w md c l v (K : tracked) ro arrays m xs b rc s u e R args raw g ys :
   let ps := fn_params g in let n := length ps in let body := private_body g in
   packed rc s u e R args xs raw ->
   ((map fst ps = firstn n (map arg_class args) /\ ys = firstn n xs) \/
@@ -59,7 +59,7 @@ Lemma packet_values w md c l v K ro arrays m xs b rc s u e R args raw g ys :
   variadic_func g = true -> (n <= length xs)%nat -> lc_mem l = promoted m xs b ->
   (xs <> [] -> fresh m (packet_request xs) b) -> (xs = [] -> b = 0) ->
   (xs <> [] -> K (Memory.new_id m b) /\ ro (Memory.new_id m b) = true) -> retained_on w md c l v K ro arrays ->
-  exists more arr zs, (forall d, K d -> more d) /\ (forall d e, object_region d (m_regions (lc_mem l)) = Some (mkRegion d e Stack Live) -> more d -> K d) /\
+  exists (more : tracked) arr zs, (forall d, K d -> more d) /\ (forall d e, object_region d (m_regions (lc_mem l)) = Some (mkRegion d e Stack Live) -> more d -> K d) /\
     retained_on w md c l v more ro arr /\
     delivered (home_lower w more (lc_mem l) ro v) (fn_params body) (ys ++ [hidden m xs b]) (zs ++ [b;b]) /\
     Forall2 (fetch v b (lc_mem l) n) (params 0 ps) zs.

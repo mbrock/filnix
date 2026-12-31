@@ -4,7 +4,7 @@
 From Backend Require SelectPointerDemand.
 From Stdlib Require Import List ZArith Lia.
 From Nanofil Require Import Term Maps Syntax Values Memory Semantics.
-From Backend Require Import Asm Plan Layout Regs Amd64Word Amd64Memory Amd64Machine
+From Backend Require Import SelectFootprint Asm Plan Layout Regs Amd64Word Amd64Memory Amd64Machine
   Amd64Step Amd64Flow Amd64File Amd64Checks Amd64StaticUsesLines Amd64NativeHeap Amd64AuditCompiler
   Amd64Published Located LocatedAllocation SelectRep SelectFile SelectFragment SelectRetained SelectInv
   SelectAccessStep SelectCompare SelectDriver SelectRuntimePoll Gimso SelectMap SelectCopy SelectAuxCut.

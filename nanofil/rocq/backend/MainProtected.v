@@ -18,7 +18,7 @@ Proof.
     pose proof (storage_floor initial 132432 132504 3200 q 132432 (Z.le_refl _) ltac:(lia) S). lia.
   - discriminate.
   - contradiction.
-  - pose proof (Sub _ Ki) as Eq. unfold keep in Eq. subst i.
+  - pose proof (Sub _ Ki) as Eq. change (i = argv) in Eq. subst i.
     destruct (only mem0 _ _ eq_refl At) as [_ ->].
     change (lw = resolved u (read_at S64 (bytes u) (12416+(a-12288)))) in E.
     assert (Same : read_at S64 (bytes u) (12416+(a-12288)) = read_at S64 (bytes initial) (12416+(a-12288))).
@@ -31,7 +31,7 @@ Proof.
 Qed.
 Lemma apart : protected_apart W0 initial keep mem0 (arrays_of initial) initial.
 Proof.
-  intros x X i r -> At. destruct (only mem0 _ _ eq_refl At) as [_ ->].
+  intros x X i r Hi At. change (i = argv) in Hi. subst i. destruct (only mem0 _ _ eq_refl At) as [_ ->].
   pose proof (outside _ _ X (fun _ h => h)) as A. unfold area in A.
   split; [change (x < 12288-16 \/ 12304 <= x);lia|]. split.
   - intros [_ Y]. change (12416 <= x < 12416+16) in Y. lia.

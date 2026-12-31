@@ -35,7 +35,7 @@ Qed.
 
 Definition compiled_delivery E w ge c j v o t :=
   delivery (ir_runs E) (fun K => context_slots w (call_machine c) K t v (stack v))
-    (initial_context c (fun _ => False) (fun _ => false)) w ge c j v o t.
+    (initial_context c (SelectFootprint.plain (fun _ => False)) (fun _ => false)) w ge c j v o t.
 
 Definition file_result E w ge c why v o m := FileCall.result (function_lower w) c why v o m /\
   forall j, why = Returned j -> exists t, compiled_delivery E w ge c j v o t /\
@@ -76,7 +76,7 @@ Proof. intros c v o m H. split; [exact H|discriminate]. Qed.
 Section Exit.
 Context (E : OpenIR.effect).
 Context (w : world) (md : Syntax.module) (ge : genv) (c : function_call) (rc : rctx) (l : lconfig) (u : machine)
-  (K : oid -> Prop) (ro : oid -> bool) (arr : oid -> Z).
+  (K : SelectFootprint.tracked) (ro : oid -> bool) (arr : oid -> Z).
 Let s := call_machine c.
 Let m := lc_mem l.
 Let ls := lf_locals (lc_frame l).

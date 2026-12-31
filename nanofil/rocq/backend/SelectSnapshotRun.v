@@ -4,7 +4,7 @@
 
 From Stdlib Require Import List String ZArith Lia.
 From Nanofil Require Import Syntax Values Memory Semantics.
-From Backend Require Import SelectRouting Asm Plan Layout EmitObject Amd64Word Amd64Memory Amd64Machine Amd64Step
+From Backend Require Import SelectFootprint SelectRouting Asm Plan Layout EmitObject Amd64Word Amd64Memory Amd64Machine Amd64Step
   Amd64Procedure Amd64ProcedureLoop Amd64LoopGuard Amd64Labels Amd64File Located Gimso SelectRep
   SelectTerms SelectRetained SelectFile SelectPacket SelectRoutes SelectVariadicStep SelectSnapshotAccess
   SelectSnapshotArgs SelectSnapshotLoad SelectSnapshotBank SelectSnapshotLayout SelectSnapshotStack

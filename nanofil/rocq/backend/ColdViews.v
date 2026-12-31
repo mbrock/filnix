@@ -4,7 +4,7 @@
 From Stdlib Require Import List String Bool ZArith Lia Relations.
 From Nanofil Require Import Term Syntax Maps Values Memory Semantics Dominance.
 From Backend Require Plan Regs.
-From Backend Require Import Asm Layout EmitData Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Asm
+From Backend Require Import SelectFootprint Asm Layout EmitData Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Asm
   Amd64Flow Amd64Procedure Amd64ProcedureLoop Amd64LoopGuard Amd64AuditDecode Amd64File Amd64Checks
   Amd64NativeHeap Amd64GetterLayout Amd64GetterCache Amd64GetterCold Located Gimso SelectTerms SelectRep SelectFile
   SelectDriver SelectRuntime SelectRetained SelectPoll SelectGetter SelectHelper SelectStack
@@ -63,7 +63,7 @@ Proof.
       * intros K m ro arr H H' Data Heap Space Shadow.
         destruct (Effect _ _ _ _ H H' (rows i j _ _ _ _ Data) Heap (apart i j _ _ _ _ Space) (shadow i j _ _ _ _ Shadow))
           as (K' & ro' & arr' & More & Data' & Dead & Shadow' & Heap' & Space' & Sep & Back).
-        exists K',ro',arr'. split; [exact More|]. split; [exact (rows j i _ _ _ _ Data')|]. split; [exact Dead|].
+        exists (K' : tracked),ro',arr'. split; [exact More|]. split; [exact (rows j i _ _ _ _ Data')|]. split; [exact Dead|].
         split; [exact (shadow j i _ _ _ _ Shadow')|]. split; [exact Heap'|]. split; [exact (apart j i _ _ _ _ Space')|]. now split.
 Qed.
 
@@ -138,7 +138,7 @@ Proof.
   destruct (Preserve Locks Apart) as [Locks' Apart'].
   destruct (Effect _ _ _ _ Hist Next Data (Stable c Loan Old) Meta Shadows)
     as (K' & ro' & arr & More & Data' & Dead & Shadows' & New & Meta' & Space & StackOld).
-  exists K',ro',arr. split; [exact (conj More (conj Dead StackOld))|]. split.
+  exists (K' : tracked),ro',arr. split; [exact (conj More (conj Dead StackOld))|]. split.
   - constructor; try assumption; [eapply keep_metadata; eassumption|].
     apply (held end_name v t K _ ro arrays K' ro' arr Valid Physical Call Storage Prefix Initial Held Space).
     + intros b Bad NewB. destruct (Hidden b Bad) as [e Fnd]. exact (StackOld b _ NewB Fnd eq_refl).

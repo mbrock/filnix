@@ -45,7 +45,7 @@ Example singleton_slot return_address :
   traced_slot model v (saved_origin v) 2064 /\
   object_region (Oid 2064 O) (m_regions m) = None /\
   (forall n, function_lower model n <> Some 2064) /\
-  caller_roots model (fun _ => False) v m.
+  caller_roots model (plain (fun _ => False)) v m.
 Proof.
   intro v. split.
   { exists 131448,1536. split; [apply current; discriminate|]. split; [discriminate|].
@@ -128,7 +128,7 @@ Proof.
     + constructor; [vm_compute; easy|reflexivity|vm_compute; easy|vm_compute; easy|].
       intro Fits. constructor; [vm_compute; easy|reflexivity|vm_compute; easy|vm_compute; easy|left; vm_compute; easy|intros r Bad; contradiction].
     + split; [|split; [vm_compute; easy|split; [vm_compute; easy|split; [left; vm_compute; easy|reflexivity]]]].
-      exists (fun _ => False). split; [intros t _ _; constructor; intros; contradiction|].
+      exists (plain (fun _ => False)). split; [intros t _ _; constructor; intros; contradiction|].
       split; [intros; contradiction|]. split; [intros i [Bad|[Bad|[]]]; discriminate|].
       split; [exact (proj2 (proj2 (proj2 (singleton_slot (sample_address 25)))))|]. split.
       { unfold public_packet. cbn zeta. apply paired_one. split; [reflexivity|].

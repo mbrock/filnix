@@ -26,7 +26,7 @@ Let f := call_function c.
 Definition result :=
   PacketRoot.packet_delivery E (fun K => context_slots w s K t v (stack v))
     (Context s (BufferEntry.loan c) (SelectReturn.caller_pc s) []
-      (Footprint (fun _ => False) (fun _ _ => False)) (fun _ => False) (fun _ => false) (arrays_of s) [])
+      (Footprint (fun _ => False) (fun _ _ => False)) (plain (fun _ => False)) (fun _ => false) (arrays_of s) [])
     w ge c k v raw t /\ objects_fit (m_regions t) /\ SelectFileExit.packet (fn_ret f) raw.
 
 (** The root observes the declared result class. The IR run ends

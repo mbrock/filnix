@@ -5,7 +5,7 @@
 From Stdlib Require Import List ZArith Lia.
 From Backend Require SelectLocalStart.
 From Nanofil Require Import Term Maps Syntax Values Memory Semantics.
-From Backend Require Import Plan Layout Regs Amd64Word Amd64Memory Amd64Machine Amd64AuditWorld
+From Backend Require Import SelectFootprint Plan Layout Regs Amd64Word Amd64Memory Amd64Machine Amd64AuditWorld
   Amd64File Located LocatedAllocation Gimso SelectRep SelectStack SelectCall SelectInv SelectMap SelectDriver
   SelectRuntime SelectRetained SelectPacket SelectGenericWords SelectHomes SelectWire SelectPromotion
   SelectPromotionRoots SelectSnapshotReceive SelectReservation SelectSnapshotLayout.
@@ -43,7 +43,7 @@ Proof.
   eapply home_change; [exact Root|reflexivity|auto|auto|exact Meta].
 Qed.
 
-Lemma live w md rt c l entry u v t cs ls g first bs st fuel m K ro more flags arr final :
+Lemma live w md rt c l entry u v t cs ls g first bs st fuel m K ro more flags arr (final : tracked) :
   let s := call_machine c in let fr := mkLFrame g st (SelectLocalStart.pending g) None (Enter (b_label first) None) in
   let next := mkLConfig fr cs m fuel in
   ready w md c -> cs <> [] -> fn_blocks g = first::bs ->

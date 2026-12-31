@@ -83,7 +83,7 @@ Qed.
 
 (** A helper may add an object or expose a previously unretained
     header. A word that already named an object still names one. *)
-Lemma classified_more w K K' m m' v t b : metadata_kept w v t ->
+Lemma classified_more w (K K' : SelectFootprint.tracked) m m' v t b : metadata_kept w v t ->
   (forall x obj, K x -> object_region x (m_regions m) = Some obj ->
     K' x /\ exists next, object_region x (m_regions m') = Some next) ->
   classified w K m v b -> classified w K' m' t b.
@@ -123,7 +123,7 @@ Definition row_storage w v t h origin := forall p o, frame_chain v h origin p o 
 (** A helper may write the top origin, but the call must still leave
     that word mapped. The other words come from the runtime's promise
     to preserve the storage of every linked frame. *)
-Theorem helper_map w c v t K K' m m' origin :
+Theorem helper_map w c v t (K K' : SelectFootprint.tracked) m m' origin :
   let thread := tls (call_machine c) in let h := top_link (call_machine c) v in
   all_slots w K m v thread (stack v) h origin ->
   metadata_kept w v t -> row_storage w v t h origin ->

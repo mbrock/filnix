@@ -61,7 +61,7 @@ Proof.
   - unfold arrays_of,aux_address. rewrite E by (change (48 <= 64-8 <= 56); lia). reflexivity.
 Qed.
 
-Definition describes (K : oid -> Prop) (ro : oid -> bool) (arr : oid -> Z) :=
+Definition describes (K : SelectFootprint.tracked) (ro : oid -> bool) (arr : oid -> Z) :=
   K (global_id 64) -> ro (global_id 64) = false /\ arr (global_id 64) = 0.
 Lemma shape v m K ro arr : history v m -> heap_on K m ro arr v -> describes K ro arr.
 Proof.

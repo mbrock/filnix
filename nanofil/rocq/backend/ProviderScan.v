@@ -3,7 +3,7 @@
     older frames alone. Promotion may change which pages are mapped. *)
 From Stdlib Require Import List ZArith Lia.
 From Nanofil Require Import Syntax Memory.
-From Backend Require Import Amd64Word Amd64Memory Amd64Machine SelectTerms SelectRep SelectRuntime
+From Backend Require Import SelectFootprint Amd64Word Amd64Memory Amd64Machine SelectTerms SelectRep SelectRuntime
   SelectRetained SelectInv SelectMap SelectMapLocal SelectMapOuter SelectPromotion SelectPromotionRoots.
 From Backend Require SelectFreeExit SelectAuxOrigin SelectAuxCut ProviderOuter.
 Local Open Scope Z_scope.
@@ -42,7 +42,7 @@ Proof.
   - unfold mapped_slots in *. rewrite Head,Zero in *. destruct Old as (Outer & Words & Rows & Cover).
     split; [exact Outer|]. split; [|split; [|exact Cover]]; intros p o Link; exfalso; clear -Link; induction Link; auto.
   - assert (Eq : saved_origin u = word_at u (top u+8)) by (unfold saved_origin; now rewrite (proj2 (Z.eqb_neq _ _) NZ)).
-    refine (SelectAuxCut.grow w s u (fun b => K b /\ traced w K u (saved_origin u) m b) m _ _ _ _).
+    refine (SelectAuxCut.grow w s u (plain (fun b => K b /\ traced w K u (saved_origin u) m b)) m _ _ _ _).
     + unfold mapped_slots in *. rewrite Head,Eq in *. destruct Old as (Outer & Words & Rows & Cover).
       split; [exact Outer|]. split; [exact (proj2 (scan_small _ _ _ _ _ _ _ (conj Shape Words)))|].
       split; [|exact Cover]. eapply SelectAuxOrigin.scan_aux; [|reflexivity|reflexivity|reflexivity|exact Shape|exact Rows].

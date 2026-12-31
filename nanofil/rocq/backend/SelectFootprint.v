@@ -52,7 +52,12 @@ Proof.
   split; [exact H|]. split; [reflexivity|]. split; [reflexivity|now apply function_not_data].
 Qed.
 
-Definition lower_on (K : oid -> Prop) m ro v lw c :=
+(** The collector tracks ordinary objects by identity. The second set
+    records the kind of each special handle. Existing footprints use
+    [plain] because they describe only ordinary objects. *)
+Record tracked := Track { members :> oid -> Prop; handles : special_kind -> oid -> Prop }.
+Definition plain K := Track K (fun _ _ => False).
+Definition lower_on (K : tracked) m ro v lw c :=
   ((native_root m ro lw c /\ (c = CNone \/ exists i, c = object_cap i (ro i) /\ K i)) \/
   exists b obj, object_region b (m_regions m) = Some obj /\ r_life obj = Freed /\
     r_end obj = addr b /\ c = object_cap b (ro b) /\
@@ -86,7 +91,7 @@ Definition shadow_on K m ro v array base a :=
 
 (** Only retained objects claim machine storage. The IR region table
     still supplies the lifetime of a capability whose lower changed. *)
-Record heap_on (K : oid -> Prop) m ro arrays v : Prop := {
+Record heap_on (K : tracked) m ro arrays v : Prop := {
   headers_on : forall b obj, K b -> object_region b (m_regions m) = Some obj ->
     header_at (set_reg S64 RCX (addr b) v) (addr b) obj (ro b);
   disjoint_on : forall b obj d other, K b -> K d ->
@@ -159,7 +164,7 @@ Qed.
 
 (** The old relation suffices on the full footprint. The converse
     needs exact shadow words because [heap] does not admit redirection. *)
-Theorem heap_on_all m ro arrays v : heap m ro arrays v -> heap_on (fun _ => True) m ro arrays v.
+Theorem heap_on_all m ro arrays v : heap m ro arrays v -> heap_on (plain (fun _ => True)) m ro arrays v.
 Proof.
   intros [Head Apart Data Map Array Space Shadow Aligned Plain]. constructor.
   - intros b obj _. apply Head.
@@ -173,7 +178,7 @@ Proof.
     unfold shadow_on, shadow_word in *. destruct (arrays b =? 0); [auto|].
     destruct Shadow as (Lo & Hi & Mapped & Even & Root).
     cbn zeta in *. unfold pair_entry,resolved. rewrite (proj2 (Z.eqb_eq _ _) Even).
-    repeat split; try assumption. left; left. split; [exact Root|]. destruct Root; [now left|right; eauto].
+    repeat split; try assumption. left; left. split; [exact Root|]. destruct Root; [now left|right; eexists; split; [reflexivity|exact I]].
   - intros b obj _. apply Aligned.
   - intros b a q _ (obj & F & P & NZ & Align & Read).
     specialize (Shadow b obj F a P). unfold shadow_word in Shadow.

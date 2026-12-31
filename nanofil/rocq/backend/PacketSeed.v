@@ -30,7 +30,7 @@ Proof. let z := eval vm_compute in (items other) in lazymatch z with ?x :: _ => 
 Definition im0 := SelectHomes.body_image leaf (lowered item0) (context item0).
 Definition inner := mkFunctionCall (impl_symbol (pl_sig (lowered item0)) (name_text (fn_name leaf))) body ys t body_state.
 From Nanofil Require Import Maps Evidence.
-Definition K0 (i : oid) := i = PacketHeap.id.
+Definition K0 := plain (fun i => i = PacketHeap.id).
 Definition ro0 (_ : oid) := true.
 Definition arr0 (_ : oid) := 0.
 Definition image0 := match im0 with Some im => im | None => SelectInstall.start_image (fun _ => SelectInstall.Zero) end.

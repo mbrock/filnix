@@ -5,7 +5,7 @@
 
 From Stdlib Require Import List String ZArith Lia Relations.
 From Nanofil Require Import Term Syntax Maps Values Memory Semantics.
-From Backend Require Import Asm Layout Emit EmitData Amd64Word Amd64Memory Amd64Machine
+From Backend Require Import SelectFootprint Asm Layout Emit EmitData Amd64Word Amd64Memory Amd64Machine
   Amd64Step Amd64Flow Amd64Procedure Amd64ProcedureLoop Amd64GetterLayout Amd64GetterCache
   Amd64GetterCold Amd64Checks Amd64NativeHeap Amd64File Amd64AuditDecode Amd64LoopGuard
   Located LocatedAllocation Gimso SelectTerms SelectRep SelectRuntime SelectRetained SelectFile
@@ -74,7 +74,7 @@ Qed.
 (** The collector may have replaced a freed pointer's lower word
     with the free singleton. The old object can leave the retained
     set, but the pointer still carries its original permission. *)
-Definition growth m (K K' : oid -> Prop) (ro ro' : oid -> bool) :=
+Definition growth m (K K' : SelectFootprint.tracked) (ro ro' : oid -> bool) :=
   (forall b, K b -> K' b /\ ro' b = ro b) /\
   (forall b obj, object_region b (m_regions m) = Some obj -> r_life obj = Freed -> ro' b = ro b) /\
   (forall b obj, K' b -> object_region b (m_regions m) = Some obj -> r_kind obj = Stack -> K b).
@@ -84,7 +84,7 @@ Theorem publication w md c l K ro arrays v t name rt :
   call_helper rt name v = Some t -> helper_prefix c v -> retained_on w md c l v K ro arrays ->
   may_publish w name = true ->
   represents_memory w t (lc_mem l) -> private_heap (call_machine c) K (lc_mem l) ro arrays t ->
-  exists (K' : oid -> Prop) (ro' : oid -> bool) arrays',
+  exists (K' : SelectFootprint.tracked) (ro' : oid -> bool) arrays',
     growth (lc_mem l) K K' ro ro' /\ retained_on w md c l t K' ro' arrays'.
 Proof.
   intros Ready H Valid Loan Call Prefix [Hist Locks Apart Old Data Meta Shadows Initial Held Hidden] Kind Next Private.

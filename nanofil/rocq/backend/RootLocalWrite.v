@@ -7,7 +7,7 @@ From Backend Require Import Amd64Word Amd64Memory Amd64Machine Amd64Checks Amd64
   Amd64Aux Amd64Published Located Gimso SelectHeap SelectRep SelectFootprint SelectRuntime SelectRetained SelectStoreHeap.
 From Backend Require PacketRoot.
 Local Open Scope Z_scope.
-Lemma retain_write w md c l next v K ro arrays base n off width val aux boxes :
+Lemma retain_write w md c l next v (K : tracked) ro arrays base n off width val aux boxes :
   let m := lc_mem l in let space := local_space w in
   PacketRoot.Generic.ready w md c -> local_objects (call_function c) <> nil \/ nested md ->
   fst space <= addr base -> addr base+n <= snd space ->

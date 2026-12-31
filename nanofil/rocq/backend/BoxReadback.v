@@ -21,7 +21,7 @@ Example readback :
   pointer_store_effect 64 old cell AtomicWrite = Some (store_atomic cell 64 old) /\
   pointer_load_effects mixed 64 [AuxRead; LowerResolve; AddressRead] = Some (mkPtr 24 owner) /\
   pointer_load_effects mixed 64 [AtomicRead] = Some old /\
-  shadow_on (fun _ => True) mixed (fun _ => false) state 96 64 64 /\
+  shadow_on (SelectFootprint.plain (fun _ => True)) mixed (fun _ => false) state 96 64 64 /\
   entry_lower state (word_at state 96) 64 /\ word_at state 64 = 24 /\
   atomic_pair state 64 96 64 = (16,64) /\
   cas_res CasP P mixed 64 owner (WPtr (mkPtr 24 CNone)) (WPtr (mkPtr 32 CNone)) =

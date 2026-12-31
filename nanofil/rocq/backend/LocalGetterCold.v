@@ -5,7 +5,7 @@
 From Stdlib Require Import List String Bool ZArith Lia Relations.
 From Nanofil Require Import Term Syntax Maps Values Memory Semantics Dominance.
 From Backend Require Plan Regs.
-From Backend Require Import Asm Layout EmitData Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Asm
+From Backend Require Import SelectFootprint Asm Layout EmitData Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Asm
   Amd64Flow Amd64Procedure Amd64ProcedureLoop Amd64LoopGuard Amd64AuditDecode Amd64File Amd64Checks
   Amd64NativeHeap Amd64GetterLayout Amd64GetterCache Amd64GetterCold Located Gimso SelectTerms SelectRep SelectFile
   SelectDriver SelectRuntime SelectRetained SelectPoll SelectGetter SelectHelper SelectStack
@@ -177,7 +177,7 @@ Proof.
   unfold cold_lines in Here. fold rs in Here.
   assert (EndRows : placed_at code last (skipn 8 (slow_lines d))).
   { unfold last. rewrite <- Nat.add_assoc. eapply subrows; [exact Here|]. destruct rs; reflexivity. }
-  assert (End : forall t K' ro' arr, reaches mode c last t -> intact w c v t ->
+  assert (End : forall t (K' : tracked) ro' arr, reaches mode c last t -> intact w c v t ->
     word_at t (top v+8) = passed v -> active (lock_state w (bytes t) (tls s)) = [g] ->
     growth (lc_mem l) K K' ro ro' -> retained_on w md c l t K' ro' arr -> run false l last t).
   { intros t K' ro' arr At Keep Saved Held More State.

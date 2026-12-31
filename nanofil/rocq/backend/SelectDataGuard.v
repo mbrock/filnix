@@ -16,7 +16,7 @@ Local Open Scope Z_scope.
 
 Section Guard.
 Context {rt code} (a : addresses rt code) (lo : layout) (c : function_call) (l : lconfig).
-Context (w : SelectRuntime.world) (md : Syntax.module) (v : machine) (K : oid -> Prop)
+Context (w : SelectRuntime.world) (md : Syntax.module) (v : machine) (K : SelectFootprint.tracked)
   (ro : oid -> bool) (arrays : oid -> Z) (b : Z) (cap : Values.cap).
 Hypothesis Held : retained_on w md c l v K ro arrays.
 Hypothesis Root : lower_on K (lc_mem l) ro v b cap.

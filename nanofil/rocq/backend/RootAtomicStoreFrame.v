@@ -3,7 +3,7 @@
     and the public adapter’s saved words. *)
 From Stdlib Require Import List Bool String ZArith Lia Relations.
 From Nanofil Require Import Term Syntax Values Memory Semantics.
-From Backend Require Import Asm Plan Layout Regs Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Flow
+From Backend Require Import SelectFootprint Asm Plan Layout Regs Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Flow
   Amd64Procedure Amd64ProcedureLoop Amd64Barrier Amd64Ensure Amd64File Amd64AuditCompiler Amd64StaticUsesLines
   Located LocatedAllocation Gimso SelectTerms SelectRep SelectStack SelectInv SelectDriver SelectReturn
   SelectRuntime SelectRetained SelectRuntimePoll SelectPoll SelectGetter SelectHelper SelectCold SelectCopy
@@ -30,7 +30,7 @@ Theorem atomic_frame_by {OutsideStep : OpenIR.effect} {result : FileCall.exit_co
   demands w md K m ro u (lc_frame l) (get_reg S64 RBP u) [] -> suspended_demands w md c l u K ro ->
   mapped_slots w outer K m u -> tls u = tls s ->
   reaches mode c pc u -> nth_error (output_lines os) pc = Some (ins0 "call" [plt name]) ->
-  (forall K', checked_input w name u -> borrows w (PacketTransfer.physical c) name u -> helper_prefix c u ->
+  (forall (K' : tracked), checked_input w name u -> borrows w (PacketTransfer.physical c) name u -> helper_prefix c u ->
     (forall d, K' d -> K d) -> retained_on w md c l u K' ro arrays -> rooted w K' u (word_at u (top u+8)) m ->
     demands w md K' m ro u (lc_frame l) (get_reg S64 RBP u) [] ->
     (SelectLocalState.live w md c l u -> local_roots w md c l u K ro -> local_roots w md c l u K' ro) ->

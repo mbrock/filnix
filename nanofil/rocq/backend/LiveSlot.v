@@ -36,7 +36,7 @@ Proof.
    try reflexivity; try discriminate; try (apply Map; vm_compute;easy); try rewrite A; try rewrite B; try rewrite C; vm_compute; easy.
 Qed.
 Local Abbreviation g := (global_id 64).
-Lemma rebuild v m K ro arr t u (J:oid -> Prop) flag aux : history v m -> heap_on K m ro arr v -> history t u ->
+Lemma rebuild v m K ro arr t u (J:tracked) flag aux : history v m -> heap_on K m ro arr v -> history t u ->
  mapped t = mapped v -> (forall x, 48 <= x < 80 -> bytes t x = bytes v x) ->
  (J g -> K g) -> flag g = ro g -> aux g = arr g ->
  (forall x, 64 <= x < 80 -> m_bytes u x = m_bytes m x /\ m_aux u x = m_aux m x /\ atomic_address u x = atomic_address m x) ->

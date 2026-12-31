@@ -4,7 +4,7 @@
     and recover the caller's saved [[root]]s. *)
 From Stdlib Require Import List ZArith Lia.
 From Nanofil Require Import Syntax Memory Runtime Semantics ExternalMachine.
-From Backend Require Import Amd64Word Amd64Machine Amd64Procedure Amd64File SelectTerms SelectRep SelectStack
+From Backend Require Import SelectFootprint Amd64Word Amd64Machine Amd64Procedure Amd64File SelectTerms SelectRep SelectStack
   SelectRuntime SelectRetained SelectMap SelectContext SelectFramed SelectFramedSafety SelectImport SelectAdmission
   SelectRebind SelectCrossProtect SelectFileExit SelectMapKeep SelectAuxKeep SelectCrossRestore SelectIndirectLink
   OpenIR Receipt PacketTransfer.
@@ -14,7 +14,7 @@ Local Open Scope Z_scope.
 
 Definition report E w dst c k v site o t :=
   let s := call_machine c in let f := call_function c in let xs := call_arguments c in
-  exists ys words raw fr fuel ir K ro arr,
+  exists ys words raw fr fuel ir (K : tracked) ro arr,
   indirect_call_conv f (site_result site) (site_args site) xs = Some (Converted ys words) /\
   LinkedIR.delivery (site_result site) words raw = Some o /\ packet_frame f (ys,xs) = Some fr /\ fuel < 0 /\
   open_reachable E dst (mkConfig fr [] (call_memory c) fuel) ir /\ c_callers ir = [] /\ final dst ir raw /\

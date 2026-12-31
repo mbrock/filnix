@@ -86,7 +86,7 @@ Proof.
 Qed.
 
 Context (Area : exit_area rc s u) (Frame : frame rc s u) (Entry : call_function c = f)
-  (External : returns_outside a c) (K : oid -> Prop) (ro : oid -> bool) (arrays : oid -> Z)
+  (External : returns_outside a c) (K : SelectFootprint.tracked) (ro : oid -> bool) (arrays : oid -> Z)
   (Heap : private_heap s K m ro arrays u).
 
 (** The IR reads both operands before the frame disappears. The machine

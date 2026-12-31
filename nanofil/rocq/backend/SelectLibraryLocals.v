@@ -6,7 +6,7 @@
 
 From Stdlib Require Import List Bool ZArith Lia.
 From Nanofil Require Import Term Maps Syntax Values Memory Semantics Machine Steps ExternalMachine.
-From Backend Require Import Plan Layout Regs Amd64Word Amd64Machine Amd64Memory Amd64Flow
+From Backend Require Import SelectFootprint Plan Layout Regs Amd64Word Amd64Machine Amd64Memory Amd64Flow
   Amd64File Amd64AuditCompiler Amd64StaticUsesLines Located LocatedAllocation Gimso SelectRep
   SelectStack SelectRuntime SelectRetained SelectInv SelectProjection SelectImportRoots
   SelectImportResult SelectStubRoots SelectLocalInit SelectLocalKeep SelectMoves.
@@ -172,7 +172,7 @@ Definition scoped cs m t := forall b n, saved_row cs b ->
     m_bytes t (addr b+i) mod 256 = m_bytes m (addr b+i) mod 256) /\
   forall j, 0 <= j -> SelectLocalHomes.local_cap t b n j = SelectLocalHomes.local_cap m b n j.
 
-Lemma scope_rows cs K m t : (forall b, saved_row cs b -> ~ K b) ->
+Lemma scope_rows cs (K : tracked) m t : (forall b, saved_row cs b -> ~ K b) ->
   (forall b, saved_row cs b -> keeps_rows K m t) -> scoped cs m t.
 Proof.
   intros Hidden Rows b n Saved Row Own.
@@ -261,7 +261,7 @@ Corollary restore_locals w md os rt (a : addresses rt (output_lines os)) c l sit
   active_frame w md os a c s l u -> invocation_at l site -> live w md c l u ->
   Abi.lower_function (Abi.module_symbols md) f = Some pl -> allocated_context (Abi.module_symbols md) f pl = Some rc ->
   get_reg S64 RBP t = stack s - 8 -> local_words rc (allocated_placement f pl rc) s u t ->
-  (local_objects f <> [] -> keeps_rows (fun _ => False) (lc_mem l) m) ->
+  (local_objects f <> [] -> keeps_rows (plain (fun _ => False)) (lc_mem l) m) ->
   (local_objects f <> [] -> declarations (site_rest site) <> [] -> forall low n, fst (local_space w) <= low ->
     room (low,snd (local_space w)) (lc_mem l) n -> room (low,snd (local_space w)) m n) ->
   typed D w K m ro t -> (forall b, hidden D b -> ~ K b) ->
@@ -269,7 +269,7 @@ Corollary restore_locals w md os rt (a : addresses rt (output_lines os)) c l sit
 Proof.
   intros f next D State Site Live Plan Ctx BP Words Safe.
   refine (restore_locals_scoped w md os rt a c l site s u t m st pl rc ls entry K ro State Site Live Plan Ctx BP Words _).
-  intro Has. exact (scope_rows _ (fun _ => False) _ _ (fun _ _ h => h) (fun _ _ => Safe Has)).
+  intro Has. exact (scope_rows _ (plain (fun _ => False)) _ _ (fun _ _ h => h) (fun _ _ => Safe Has)).
 Qed.
 
 Lemma recover_frames w md K m ro v cs ls K' t ro' u base entry :

@@ -5,11 +5,11 @@
 
 From Stdlib Require Import List ZArith Lia.
 From Nanofil Require Import Term Syntax Values Memory Semantics.
-From Backend Require Import Amd64Machine Amd64Word Amd64Memory Amd64Step SelectRep SelectRuntime
+From Backend Require Import SelectFootprint Amd64Machine Amd64Word Amd64Memory Amd64Step SelectRep SelectRuntime
   SelectMap SelectMapKeep.
 Local Open Scope Z_scope.
 
-Lemma words_above w K K' m m' u v h floor :
+Lemma words_above w (K K' : SelectFootprint.tracked) m m' u v h floor :
   let a := word_at u (h+8) in
   slot_words w K m u h a ->
   (forall p o, frame_chain u h a p o -> floor <= p /\ listed w o (word_at u o)) ->

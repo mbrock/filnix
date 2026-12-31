@@ -52,7 +52,7 @@ Theorem pointer_segment_by {OutsideStep : OpenIR.effect} {result : FileCall.exit
   retained_on w md public l u K ro arrays -> within c entry -> slot_ok rc entry u dest -> active md entry l u ->
   report_ready w md c rc entry u K m ro off cap ->
   reuse_at md ge l side prior -> placed_at (output_lines os) pc lines -> (forall j, (pc < j < pc + length lines)%nat -> cut j = false) ->
-  (forall out v more arr lw k, let next := cursor f out locals cs b rest j m fuel in
+  (forall out v (more : tracked) arr lw k, let next := cursor f out locals cs b rest j m fuel in
     local_path ge lo [d] first next -> active md entry next v -> mapped v = mapped u -> local_bytes entry u v ->
     (forall h, K h -> more h) ->
     (forall h r, object_region h (m_regions m) = Some r -> r_life r = Live -> more h -> K h) ->

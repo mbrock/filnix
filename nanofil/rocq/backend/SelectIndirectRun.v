@@ -4,7 +4,7 @@
 
 From Stdlib Require Import List ZArith Lia Relations.
 From Nanofil Require Import Term Maps Syntax Values Memory Semantics Machine Steps Dominance ExternalMachine.
-From Backend Require Import Asm Plan Layout Regs Amd64Word Amd64Memory Amd64Machine Amd64Step
+From Backend Require Import SelectFootprint Asm Plan Layout Regs Amd64Word Amd64Memory Amd64Machine Amd64Step
   Amd64Flow Amd64Procedure Amd64ProcedureLoop Amd64File Amd64Labels Amd64LoopGuard Amd64AuditCompiler
   Amd64AllocatedHome Amd64StaticUsesLines Located LocatedAllocation Gimso SelectRep SelectFile SelectStack
   SelectCall SelectDriver SelectRuntime SelectInv SelectRetained SelectProjection SelectInvoke SelectMoves SelectResult
@@ -215,8 +215,8 @@ Proof.
     { intros i (j & frame & pd & x & len & Found & InDecl & _). destruct allow_locals; [exact (proj1 (KeepRows eq_refl) K)|].
       destruct Reserve as [Empty _]. apply nth_error_In in Found. apply Forall_forall with (x:=(frame,pd)) in Empty; [|exact Found].
       change (In (x,len) (local_objects (lf_fn (fst (frame,pd))))) in InDecl. rewrite (proj1 Empty) in InDecl. contradiction. }
-    assert (HereRows : local_objects f <> [] -> SelectLocalPrefix.declarations (site_rest call) = [] /\ keeps_rows (fun _ => False) (lc_mem l) m).
-    { intro Has. split; [exact (Complete Has)|]. destruct allow_locals; [exact (proj1 (KeepRows eq_refl) (fun _ => False))|contradiction (Has (Objects eq_refl))]. }
+    assert (HereRows : local_objects f <> [] -> SelectLocalPrefix.declarations (site_rest call) = [] /\ keeps_rows (plain (fun _ => False)) (lc_mem l) m).
+    { intro Has. split; [exact (Complete Has)|]. destruct allow_locals; [exact (proj1 (KeepRows eq_refl) (plain (fun _ => False)))|contradiction (Has (Objects eq_refl))]. }
     destruct (restore w md os a c l call b ys o m parent u pl rc ls K ro arrays k entry symbol t fast Ready Plan Ctx Framed
       State Back Saved Pos Child Prior Away Frames (SelectFreeLocated.invocation _ _ _ _ Site) LocalState HereRows RowsStay Context Delivery Stacks)
       as (Current & Map' & Old & K' & ro' & arrays' & Waiting & Trace & Restored & World & Scan & Free' & Space & Words).

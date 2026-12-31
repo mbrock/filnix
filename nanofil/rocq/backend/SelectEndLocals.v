@@ -4,7 +4,7 @@
 
 From Stdlib Require Import List ZArith Lia Bool.
 From Nanofil Require Import Term Maps Syntax Values Memory Semantics.
-From Backend Require Import Abi Regs Amd64StaticUsesLines Amd64Procedure Located LocatedAllocation
+From Backend Require Import SelectFootprint Abi Regs Amd64StaticUsesLines Amd64Procedure Located LocatedAllocation
   SelectTerms SelectCopy SelectRuntime SelectRetained SelectLiveness SelectLocalInit SelectLocalState SelectLifetime SelectReleaseLocals.
 From Backend Require SelectInv SelectLocalFrame.
 Import ListNotations.

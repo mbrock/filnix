@@ -4,7 +4,7 @@
 
 From Stdlib Require Import List ZArith Lia.
 From Nanofil Require Import Term Syntax Values Memory Semantics.
-From Backend Require Import Asm Plan Layout Regs Amd64Word Amd64Memory Amd64Machine Amd64Flow
+From Backend Require Import SelectFootprint Asm Plan Layout Regs Amd64Word Amd64Memory Amd64Machine Amd64Flow
   Amd64File Amd64AuditCompiler Amd64StaticUsesLines Located LocatedAllocation LocatedNeed SelectRep SelectFragment
   SelectTerms SelectFile SelectRuntime SelectRetained SelectDriver SelectCompare SelectInv SelectPointerDemand.
 From Backend Require Import SelectMap SelectMapKeep Gimso SelectAuxCut SelectMoves.
@@ -16,7 +16,7 @@ Local Open Scope Z_scope.
     We use the store after the call for the machine frame and the
     store before the call for the pointers the IR still needs. *)
 Theorem pair_frame_by w md os {rt} (a : addresses rt (output_lines os)) c inner entry f st current out locals cs b ins rest j m fuel
-    u v K (more : Values.oid -> Prop) ro arr off lw cap pl rc :
+    u v (K : SelectFootprint.tracked) (more : SelectFootprint.tracked) ro arr off lw cap pl rc :
   let pm := lo_place (layout_of md) f in
   let first := cursor f st locals cs b ins j m fuel in let next := cursor f out locals cs b rest j m fuel in
   validated md -> In (IFunc f) md -> origin_links w rt -> mapped_slots w (call_machine c) K m u ->
@@ -92,7 +92,7 @@ Qed.
 
 (** A fixed call needs no adjustment to the stack pointer or frame link. *)
 Theorem pair_frame w md os {rt} (a : addresses rt (output_lines os)) c entry f st current out locals cs b ins rest j m fuel
-    u v K (more : Values.oid -> Prop) ro arr off lw cap pl rc :
+    u v (K : SelectFootprint.tracked) (more : SelectFootprint.tracked) ro arr off lw cap pl rc :
   let pm := lo_place (layout_of md) f in
   let first := cursor f st locals cs b ins j m fuel in let next := cursor f out locals cs b rest j m fuel in
   validated md -> In (IFunc f) md -> origin_links w rt -> mapped_slots w (call_machine c) K m u ->
@@ -122,7 +122,7 @@ Qed.
 (** When a register holds the address, the processor writes only the
     lower bound to memory. Every other aligned slot keeps its word. *)
 Corollary pointer_frame w md os {rt} (a : addresses rt (output_lines os)) c entry f st current out locals cs b ins rest j m fuel
-    u v K (more : Values.oid -> Prop) ro arr off lw cap pl rc :
+    u v (K : SelectFootprint.tracked) (more : SelectFootprint.tracked) ro arr off lw cap pl rc :
   let pm := lo_place (layout_of md) f in
   let first := cursor f st locals cs b ins j m fuel in let next := cursor f out locals cs b rest j m fuel in
   validated md -> In (IFunc f) md -> origin_links w rt -> mapped_slots w (call_machine c) K m u ->

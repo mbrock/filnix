@@ -62,7 +62,7 @@ Definition child := invoke (Binding SelectFreeLink.adapter (free_signature free_
 Example ir : open_step E_safe ge cfg (resume_external cfg site ((TAtom "r",WInt 0)::old) after).
 Proof.
   apply open_core. refine (free_step E_safe ge cfg site (TAtom "q") 4096 [WPtr argp] (Ret (WInt 0)) after _
-    (at_file (view T) i) (fun _ => False) (fun _ => false) child v RetVoid _ _ _ _ _ _ _ _ _ _ _ _ _ _).
+    (at_file (view T) i) (SelectFootprint.plain (fun _ => False)) (fun _ => false) child v RetVoid _ _ _ _ _ _ _ _ _ _ _ _ _ _).
   all: try reflexivity; try exact I.
   - exists 0,0,CNone. split; [vm_compute; split; reflexivity|]. split; [apply SelectFlow.null_home; reflexivity|]. now repeat split.
   - exists argp,(Some ([W],[])). now split.

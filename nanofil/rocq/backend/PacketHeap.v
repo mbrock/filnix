@@ -79,7 +79,7 @@ Proof.
     change (16 + req_extent (heap_req 16 72)) with 96. rewrite (proj2 (Z.leb_le 16 x)) by lia.
     rewrite (proj2 (Z.ltb_lt x 96)) by lia. auto.
 Qed.
-Lemma blank_heap v t (K : oid -> Prop) ro arrays : blank t -> low v -> header v ->
+Lemma blank_heap v t (K : SelectFootprint.tracked) ro arrays : blank t -> low v -> header v ->
   (forall x, 16 <= x < 96 -> bytes v x = 0) -> ro id = true -> arrays id = 0 -> heap_on K t ro arrays v.
 Proof.
   intros [E Data] M H Zero R A. constructor.

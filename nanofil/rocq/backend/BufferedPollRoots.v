@@ -4,7 +4,7 @@
     leave flags undefined, but no root depends on those flags. *)
 From Stdlib Require Import List String Bool ZArith Lia.
 From Nanofil Require Import Term Syntax Values Memory Semantics.
-From Backend Require Import Plan Layout Regs Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Flow
+From Backend Require Import SelectFootprint Plan Layout Regs Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Flow
   Amd64StaticUsesLines Located LocatedAllocation LocatedNeed Gimso SelectRep SelectStack SelectReturn
   SelectRetained SelectRuntime SelectRuntimePoll SelectPoll SelectCollect.
 From Backend Require BufferedBase FixedSender BufferedPins BufferedScan SelectPollFrame SelectSuspended.
@@ -26,7 +26,7 @@ Theorem prepare_poll w md rt c inner l s u ls loc which pl rc K ro arrays :
   In which ["n";"c"] -> symbol_address rt (origin_label (name_text (fn_name f)) which) = Some loc -> 0 <= loc < size_modulus S64 ->
   retained_on w md c l u K ro arrays -> demands w md K m ro u lf (get_reg S64 RBP u) [] ->
   SelectMap.mapped_slots w outer K m u -> waiting_all w md K m ro u (lc_callers l) ls ->
-  let small := fun b => K b /\ traced w K (arg (fun _ => false)) loc m b in
+  let small := plain (fun b => K b /\ traced w K (arg (fun _ => false)) loc m b) in
     retained_on w md c l u small ro arrays /\
     demands w md small m ro u lf (get_reg S64 RBP u) [] /\ waiting_all w md small m ro u (lc_callers l) ls /\
     forall h, let v := arg h in let p := top v + 8 in

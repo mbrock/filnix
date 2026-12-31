@@ -17,7 +17,7 @@ Local Open Scope string_scope.
 Local Open Scope Z_scope.
 
 Definition saved_bytes := Footprint (fun x => 131312 <= x < 131408) (fun _ _ => False).
-Definition frame := Context input (lent call) resume [131360] saved_bytes (fun _ => False)
+Definition frame := Context input (lent call) resume [131360] saved_bytes (plain (fun _ => False))
   (fun _ => false) (arrays_of start) (args_of SelectNine.Body.nine).
 
 Definition region (lo : Z) (size : nat) := map (fun i => lo + Z.of_nat i) (seq 0 size).

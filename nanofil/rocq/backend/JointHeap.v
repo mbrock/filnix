@@ -10,7 +10,7 @@ From Backend Require Import JointFiles JointWorld JointBase.
 Import ListNotations PublishedData.
 Local Open Scope Z_scope.
 Definition W D := active_world V root D.
-Definition shape m (K:oid -> Prop) (ro:oid -> bool) (arr:oid -> Z) := forall b r, K b -> object_region b (m_regions m) = Some r ->
+Definition shape m (K:tracked) (ro:oid -> bool) (arr:oid -> Z) := forall b r, K b -> object_region b (m_regions m) = Some r ->
   arr b = 0 /\ ((b = global_id 64 /\ r = obj /\ ro b = false) \/ (b = sid /\ r = snap /\ ro b = true)).
 Definition small v := (forall x, 0 <= x < 80 -> mapped v x = true) /\ (forall x, 48 <= x < 64 -> bytes v x = bytes cold x).
 Lemma header v : small v -> header_at (set_reg S64 RCX 64 v) 64 obj false /\ arrays_of v (global_id 64) = 0.

@@ -2,7 +2,7 @@
     root its pointer argument. *)
 From Stdlib Require Import List ZArith Lia.
 From Nanofil Require Import Term Syntax Values Memory Semantics ExternalMachine.
-From Backend Require Import Amd64Word Amd64Memory Amd64Machine Amd64Checks SelectTerms SelectRep SelectRuntime SelectImport
+From Backend Require Import SelectFootprint Amd64Word Amd64Memory Amd64Machine Amd64Checks SelectTerms SelectRep SelectRuntime SelectImport
   SelectGenericRead BufferedOrigin SelectCrossEdge FunctionImage.
 From Backend Require BufferEntry FixedActivation SelectFlow SelectGenericStep SelectGenericLocal.
 From Backend Require Import MainFiles MainReplay MainSpace.

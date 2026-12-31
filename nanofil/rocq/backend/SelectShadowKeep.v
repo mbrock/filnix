@@ -11,7 +11,7 @@ From Backend Require Import Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Ch
 Local Open Scope Z_scope.
 
 Section Keep.
-Context (w : world) (s : machine) (K : oid -> Prop) (m : mem) (ro : oid -> bool)
+Context (w : world) (s : machine) (K : SelectFootprint.tracked) (m : mem) (ro : oid -> bool)
   (arrays : oid -> Z) (v : machine) (b : oid) (obj : region).
 Hypothesis Heap : private_heap s K m ro arrays v.
 Hypothesis Apart : protected_apart w s K m arrays v.
@@ -20,7 +20,7 @@ Hypothesis Found : object_region b (m_regions m) = Some obj.
 Hypothesis End : r_end obj = addr b.
 Hypothesis Ref : shadow_ref K m arrays v (addr b) (object_cap b (ro b)).
 Hypothesis Header : header_at (set_reg S64 RCX (addr b) v) (addr b) obj (ro b).
-Let More d := K d \/ d = b.
+Let More := plain (fun d => K d \/ d = b).
 Let arr := arrays_of v.
 Let H := Heap v eq_refl (fun _ _ => conj eq_refl eq_refl).
 
@@ -84,7 +84,7 @@ Proof.
     unfold shadow_on in *. destruct (arrays d =? 0); [exact Shadow|].
     destruct Shadow as (L & U & A & Pair & E & Root). split; [exact L|]. split; [exact U|].
     split; [exact A|]. split; [exact Pair|].
-    split; [exact E|]. destruct Root as [[[N [Bad|(i & Eq & D2)]]|D3]|Fn]; [left; left; auto|left; left; split; [exact N|right; exists i; unfold More; auto]|left; now right|now right].
+    split; [exact E|]. destruct Root as [[[N [Bad|(i & Eq & D2)]]|D3]|Fn]; [left; left; auto|left; left; split; [exact N|right; exists i; unfold More; cbn [plain members]; auto]|left; now right|now right].
   - intros d r [D| ->] F LiveObj; [exact (ends_aligned _ _ _ _ _ T d r D F LiveObj)|congruence].
   - assert (Prior : forall d a q, More d -> box_at m arr t d a q -> K d /\ box_at m arrays t d a q).
     { intros d a q [D| ->] (r & F & P & Rest).
@@ -145,7 +145,7 @@ Proof.
     destruct D as [D| ->]; [|replace r with obj in Pos by congruence; unfold pointer_position in Pos; lia].
     unfold arr,arrays_of in NZ,Read. rewrite (proj2 (array_on _ _ _ _ _ H d r D F)) in NZ,Read.
     split.
-    - eapply (protect_shadow _ _ _ _ _ _ _ u d r a lw); try eassumption. intros (i & r2 & Eq & D2 & R2). apply Out. exists i,r2. unfold More. auto.
+    - eapply (protect_shadow _ _ _ _ _ _ _ u d r a lw); try eassumption. intros (i & r2 & Eq & D2 & R2). apply Out. exists i,r2. unfold More. cbn [plain members]. auto.
     - assert (Ne : addr b <> lw) by (intro Eq; apply Out; exists b,obj; split; [exact Eq|split; [now right|exact Found]]).
       assert (E : shadow_ref K m arrays v lw (aux_at m a)).
       { exists d,r,a. split; [exact D|]. split; [exact F|]. split; [exact Pos|]. split; [exact NZ|].
@@ -165,7 +165,7 @@ End Keep.
 Theorem retain_lower w md c l v K ro arrays lw cap :
   retained_on w md c l v K ro arrays -> lower_on K (lc_mem l) ro v lw cap ->
   (cap = CNone \/ shadow_ref K (lc_mem l) arrays v lw cap) ->
-  exists (K' : oid -> Prop) arrays', (forall d, K d -> K' d) /\
+  exists (K' : SelectFootprint.tracked) arrays', (forall d, K d -> K' d) /\
     (forall d r, object_region d (m_regions (lc_mem l)) = Some r -> r_life r = Live -> K' d -> K d) /\
     retained_on w md c l v K' ro arrays' /\ home_lower w K' (lc_mem l) ro v lw cap.
 Proof.
@@ -176,7 +176,7 @@ Proof.
   - exists K,arrays. split; [auto|]. split; [auto|]. split; [exact State|left; now left].
   - destruct Source as [Bad|Edge]; [unfold object_cap in Bad; destruct (ro b); discriminate|].
     destruct Case as [[-> Header]|[Ne Singleton]].
-    + exists (fun d => K d \/ d = b),(arrays_of v). split; [auto|]. split.
+    + exists (plain (fun d => K d \/ d = b)),(arrays_of v). split; [intros; now left|]. split.
       { intros d r At Alive [Known|Eq]; [exact Known|congruence]. }
       split.
       * pose proof (retained_heap _ _ _ _ _ _ _ _ State) as Objects.
@@ -188,7 +188,7 @@ Proof.
         -- eapply grown_apart; eassumption.
         -- eapply grown_rules; eassumption.
         -- destruct Held as [Same Slots Space Links Pins Rows]. constructor; try assumption.
-           ++ intros p cap Root. eapply home_change; [exact (Slots _ _ Root)|reflexivity|auto|auto|intros; split; reflexivity].
+           ++ intros p cap Root. eapply home_change; [exact (Slots _ _ Root)|reflexivity|intros; split; [now left|reflexivity]|auto|intros; split; reflexivity].
            ++ intros x X d r [D|Eq] Region.
               ** specialize (Space x X d r D Region). unfold box_at,arrays_of,in_array in *.
                  now rewrite (proj2 (array_on _ _ _ _ _ Objects d r D Region)).
@@ -213,7 +213,7 @@ Lemma retain_read w md c l v K ro arrays base cap x lw :
   cap = object_cap base (ro base) ->
   access_res m x cap 8 Read 8 = Some ok -> lower_on K m ro v lw (aux_at m x) ->
   (aux_at m x = CNone \/ arrays base <> 0 /\ resolved v (read_at S64 (bytes v) (arrays base + (x-addr base))) = lw) ->
-  exists (more : Values.oid -> Prop) arr, (forall d, K d -> more d) /\
+  exists (more : SelectFootprint.tracked) arr, (forall d, K d -> more d) /\
     (forall d r, object_region d (m_regions m) = Some r -> r_life r = Live -> more d -> K d) /\
     retained_on w md c l v more ro arr /\ home_lower w more m ro v lw (aux_at m x).
 Proof.

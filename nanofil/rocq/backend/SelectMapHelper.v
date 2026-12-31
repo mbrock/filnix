@@ -4,7 +4,7 @@
 
 From Stdlib Require Import List String ZArith Lia.
 From Nanofil Require Import Term Syntax Values Memory Semantics.
-From Backend Require Import Plan Layout Regs Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Flow
+From Backend Require Import SelectFootprint Plan Layout Regs Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Flow
   Amd64StaticUsesLines Amd64File Amd64AuditCompiler Located LocatedAllocation Gimso SelectRep SelectRuntime
   SelectStack SelectReturn SelectRetained SelectInv SelectMap SelectMapChain SelectMapOuter SelectMapOrigin
   SelectMapKeep SelectMapActive SelectAuxOrigin.
@@ -15,7 +15,7 @@ Local Open Scope Z_scope.
 Lemma scan_argument w K m u v thread floor h origin :
   top v = h -> bytes v = bytes u -> mapped v = mapped u ->
   all_slots w K m u thread floor h origin ->
-  all_slots w (fun b => K b /\ traced w K v origin m b) m u thread floor h origin.
+  all_slots w (plain (fun b => K b /\ traced w K v origin m b)) m u thread floor h origin.
 Proof.
   intros Top B M [Shape Words]. split; [exact Shape|]. intros p o Link i I.
   destruct (Words p o Link i I) as [Zero|[(id & obj & Eq & Keep & Obj)|Other]]; [now left| |right; now right].
@@ -39,9 +39,9 @@ Theorem collect_map_by w md os rt (a : addresses rt (output_lines os)) c inner s
   rc_framed rc = true -> active_frame w md os a inner s l u -> retained_on w md c l u K ro arrays ->
   mapped_slots w base K (lc_mem l) u -> top v = h -> bytes v = bytes u -> mapped v = mapped u ->
   In which ["n"%string;"c"%string] -> symbol_address rt (origin_label (name_text (fn_name f)) which) = Some origin ->
-  mapped_slots w base (fun b => K b /\ traced w K v origin (lc_mem l) b) (lc_mem l) u /\
+  mapped_slots w base (plain (fun b => K b /\ traced w K v origin (lc_mem l) b)) (lc_mem l) u /\
   ((forall b, lf_at (lc_frame l) <> Enter b None) -> SelectLocalState.live w md c l u ->
-    local_roots w md c l u K ro -> local_roots w md c l u (fun b => K b /\ traced w K v origin (lc_mem l) b) ro).
+    local_roots w md c l u K ro -> local_roots w md c l u (plain (fun b => K b /\ traced w K v origin (lc_mem l) b)) ro).
 Proof.
   intros base h f Valid Ready Origins Thread Shape Fn Plan Ctx Framed State Heap (Outer & Words & Arrays) Top B M Kind Addr.
   destruct (suspended_at _ _ _ _ _ _ _ _ State) as (ls & Chain & _).
@@ -79,7 +79,7 @@ Qed.
 
 (** A helper can add objects to the retained set. Its caller still
     needs every older slot, including the ones above the stack loan. *)
-Theorem resume_map_by w md os rt (a : addresses rt (output_lines os)) c inner s l u t K ro arrays pl rc next (K' : oid -> Prop) :
+Theorem resume_map_by w md os rt (a : addresses rt (output_lines os)) c inner s l u t K ro arrays pl rc next (K' : SelectFootprint.tracked) :
   let base := call_machine c in let h := top_link base u in let f := lf_fn (lc_frame l) in
   preservation w md c -> origin_links w rt -> tls (call_machine inner) = tls base ->
   scan_shape w u (tls base) (stack u) h (word_at u (h+8)) -> In (IFunc f) md ->
@@ -133,9 +133,9 @@ Theorem collect_map w md os rt (a : addresses rt (output_lines os)) c s l u v K 
   rc_framed rc = true -> active_frame w md os a c s l u -> retained_on w md c l u K ro arrays ->
   mapped_slots w base K (lc_mem l) u -> top v = h -> bytes v = bytes u -> mapped v = mapped u ->
   In which ["n"%string;"c"%string] -> symbol_address rt (origin_label (name_text (fn_name f)) which) = Some origin ->
-  mapped_slots w base (fun b => K b /\ traced w K v origin (lc_mem l) b) (lc_mem l) u /\
+  mapped_slots w base (plain (fun b => K b /\ traced w K v origin (lc_mem l) b)) (lc_mem l) u /\
   ((forall b, lf_at (lc_frame l) <> Enter b None) -> SelectLocalState.live w md c l u ->
-    local_roots w md c l u K ro -> local_roots w md c l u (fun b => K b /\ traced w K v origin (lc_mem l) b) ro).
+    local_roots w md c l u K ro -> local_roots w md c l u (plain (fun b => K b /\ traced w K v origin (lc_mem l) b)) ro).
 Proof.
   intros base h f Valid Ready Origins Back Fn Plan Ctx Framed State Heap Slots.
   exact (collect_map_by w md os rt a c c s l u v K ro arrays pl rc which origin Valid
@@ -145,7 +145,7 @@ Proof.
 Qed.
 
 (** A fixed call supplies both the active frame and the public map. *)
-Theorem resume_map w md os rt (a : addresses rt (output_lines os)) c s l u t K ro arrays pl rc next (K' : oid -> Prop) :
+Theorem resume_map w md os rt (a : addresses rt (output_lines os)) c s l u t K ro arrays pl rc next (K' : SelectFootprint.tracked) :
   let base := call_machine c in let h := top_link base u in let f := lf_fn (lc_frame l) in
   validated md -> ready w md c -> origin_links w rt -> backed c u -> In (IFunc f) md ->
   Abi.lower_function (Abi.module_symbols md) f = Some pl -> allocated_context (Abi.module_symbols md) f pl = Some rc ->

@@ -4,7 +4,7 @@
 
 From Stdlib Require Import List String ZArith Lia.
 From Nanofil Require Import Term Maps Syntax Values Memory Semantics.
-From Backend Require Import SelectRouting Asm Plan Layout Regs EmitObject Amd64Word Amd64Memory Amd64Machine Amd64Step
+From Backend Require Import SelectFootprint SelectRouting Asm Plan Layout Regs EmitObject Amd64Word Amd64Memory Amd64Machine Amd64Step
   Amd64AuditCompiler Amd64AuditInterface Amd64StaticUsesLines Amd64AuditWorld Amd64File Amd64Procedure
   Amd64ProcedureLoop Amd64LoopGuard Amd64Labels Located LocatedAllocation Gimso SelectRep SelectStack
   SelectDriver SelectCall SelectPacket SelectFile SelectRoutes SelectRetained SelectHomes SelectImportLane SelectReturn
@@ -106,7 +106,7 @@ Proof.
   change (Abi.lower_function sy f = Some p) in P. rewrite Plan in P. injection P as <-.
   change (allocated_context sy f pl = Some q) in Q. rewrite Ctx in Q. injection Q as <-.
   assert (Floor : limit s - stack_slack <= stack u - 512) by (unfold stack_slack; lia).
-  set (J := fun d => K d /\ traced w K u (saved_origin u) m d).
+  set (J := plain (fun d => K d /\ traced w K u (saved_origin u) m d)).
   assert (TopU : top u = top_link s u) by (change (top_link u u = top_link s u); unfold top_link; now rewrite TLS).
   assert (NZU : top u <> 0) by (rewrite TopU; exact (proj1 (proj2 Prefix))).
   assert (Seen : forall p cap, roots (registered_frame w) p cap -> word_at u p <> 0 ->

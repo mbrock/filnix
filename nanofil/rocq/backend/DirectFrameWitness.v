@@ -22,7 +22,7 @@ Definition k := sample_address 34.
 Definition direct_start := push_address u k.
 Definition direct_child := SelectImport.invoke row [WInt 0] ArenaEntry.m u k.
 Definition saved := Footprint (fun x => 131360 <= x < 131408) (fun _ _ => False).
-Definition F := Context input (lent call) k [131360] saved (fun _ => False)
+Definition F := Context input (lent call) k [131360] saved (plain (fun _ => False))
   (fun _ => false) (arrays_of direct_start) (args_of SelectNine.Body.nine).
 Lemma image_bytes : forallb (fun x => (bytes direct_start x =? image x)) fixed_bytes = true.
 Proof. vm_compute. reflexivity. Qed.

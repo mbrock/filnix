@@ -227,7 +227,7 @@ Proof.
       { intros x Range b r Found. destruct (only_object _ _ Found) as [-> ->].
         change (98304 <= x < 131400 + 8 \/ 128 <= x < 128 + 24 \/ 256 <= x < 768) in Range.
         split; [right; change (80 <= x); lia|intros [Bad _]; apply Bad; reflexivity]. }
-      exists (fun _ => True). split.
+      exists (SelectFootprint.plain (fun _ => True)). split.
       * intros t Map Change. apply heap_on_all. apply (heap_outside _ _ _ _ _ initial_heap Map).
         intros x Inside. eapply proj1. apply Change. intro Range. apply Inside,Clear.
         change (98304 <= x < 131400 \/ 128+16 <= x < 128+24 \/ 256 <= x < 768) in Range.

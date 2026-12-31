@@ -6,7 +6,7 @@ From Backend Require BufferedFrame BufferedPins FixedSender.
 
 From Stdlib Require Import List String ZArith Lia Relations.
 From Nanofil Require Import Term Syntax Values Memory Semantics.
-From Backend Require Import Asm Plan Layout Regs EmitInst Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Flow
+From Backend Require Import SelectFootprint Asm Plan Layout Regs EmitInst Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Flow
   Amd64Procedure Amd64ProcedureLoop Amd64File Amd64AuditCompiler Amd64StaticUsesLines Amd64LoopGuard Amd64Labels
   Located LocatedAllocation Gimso SelectTerms SelectRep SelectStack SelectInv SelectDriver SelectReturn
   SelectRuntime SelectRetained SelectRuntimePoll SelectPoll SelectCopy SelectFile SelectFragment SelectMoves
@@ -38,7 +38,7 @@ Theorem store_interval_by {OutsideStep : OpenIR.effect} {result : FileCall.exit_
   unique_labels code = true -> reaches mode c pc u ->
   placed_at code pc (flat_map (rpointer_store_effect rc block index v addr) [AuxEnsure; LowerBarrier]) ->
   (forall i, (pc < i < pc+19)%nat -> cut i = false) ->
-  (forall t K' arr, reaches mode c (pc+19)%nat t ->
+  (forall t (K' : tracked) arr, reaches mode c (pc+19)%nat t ->
     active_frame w md os a inner s (at_inst f (after_poll st t) locals cs b ins j m fuel) t -> BufferedFrame.intact c inner t -> FixedSender.backed c t ->
     retained_on w md c l t K' ro arr -> demands w md K' m ro t (lc_frame l) (get_reg S64 RBP t) [] ->
     suspended_demands w md c l t K' ro -> mapped_slots w (call_machine c) K' m t -> lock_state w (bytes t) (tls (call_machine c)) = released ->

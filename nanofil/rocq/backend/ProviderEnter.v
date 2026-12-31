@@ -6,7 +6,7 @@ From Backend Require BufferEntry.
 From Stdlib Require Import List String ZArith Lia.
 From Backend Require SelectLocalStart.
 From Nanofil Require Import Term Maps Syntax Values Memory Semantics.
-From Backend Require Import SelectRouting Asm Plan Layout Regs EmitObject Amd64Word Amd64Memory Amd64Machine Amd64Step
+From Backend Require Import SelectFootprint SelectRouting Asm Plan Layout Regs EmitObject Amd64Word Amd64Memory Amd64Machine Amd64Step
   Amd64AuditInterface Amd64StaticUsesLines Amd64AuditWorld Amd64File Amd64Procedure Amd64ProcedureLoop Amd64LoopGuard
   Amd64Labels Located LocatedAllocation Gimso SelectRep SelectStack SelectDriver SelectCall SelectPacket
   SelectFile SelectRoutes SelectRetained SelectGenericWords SelectHomes SelectVariadicStep SelectVariadicRoute
@@ -45,7 +45,7 @@ Theorem enter {OutsideStep : OpenIR.effect} {result : FileCall.exit_contract} w 
   (forall state, line_at a (SelectRuntime.word_at state (get_reg S64 RSI state)) = Some target -> stays mode SelectFastCall.indirect_line state) ->
   unique_labels code = true -> placed_at code pc program -> (target <= pc \/ pc + List.length program <= target)%nat ->
   (forall i, (pc <= i < pc + List.length program)%nat -> cut i = false) ->
-  (forall y resume more arr words h,
+  (forall y resume (more : tracked) arr words h,
     let inner := child generic g ys mem y body (address_of a resume) in let t := call_machine inner in
     let init := seed rt inner im (lo_place lo g) (body_sources g) (bindings fn ys) in
     let next := mkLConfig (mkLFrame g init (SelectLocalStart.pending g) None (Enter (b_label first) None)) callers mem fuel in

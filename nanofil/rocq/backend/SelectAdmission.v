@@ -4,7 +4,7 @@
 
 From Stdlib Require Import List String ZArith Lia.
 From Nanofil Require Import Term Maps Syntax Values Memory Semantics.
-From Backend Require Import Asm Plan Abi Layout Regs Amd64Word Amd64Memory Amd64Machine
+From Backend Require Import SelectFootprint Asm Plan Abi Layout Regs Amd64Word Amd64Memory Amd64Machine
   Amd64Flow Amd64Asm Amd64Checks Amd64NativeHeap Amd64AuditInterface Amd64AuditWorld Amd64AuditOperand
   Amd64Step Amd64Procedure Amd64File Gimso SelectTerms SelectRep SelectStack SelectInstall SelectHomes
   SelectFunctionRoot SelectRuntime SelectFramed SelectReturn SelectContext.
@@ -22,7 +22,7 @@ Proof.
 Qed.
 
 Section Public.
-Context (w : SelectRuntime.world) (rt : linkage) (K : oid -> Prop) (u : Amd64AuditWorld.world).
+Context (w : SelectRuntime.world) (rt : linkage) (K : SelectFootprint.tracked) (u : Amd64AuditWorld.world).
 Let env := Amd64AuditWorld.World (initial u) (objects u) (read_only u) (fun _ => CNone).
 Let root := fun low cap => exists lw, incoming env low = Some lw /\
   home_lower w K (objects u) (read_only u) (initial u) lw cap.
@@ -54,7 +54,7 @@ End Public.
 
 (** An ordinary pointer keeps its object in the caller's retained set.
     Only the separate free singleton case can dispense with the object. *)
-Lemma native_consumed (K : oid -> Prop) m ro lw cap : native_root m ro lw cap ->
+Lemma native_consumed (K : SelectFootprint.tracked) m ro lw cap : native_root m ro lw cap ->
   (cap = CNone \/ (exists i, cap = object_cap i (ro i) /\ K i)) -> consumed K m cap.
 Proof.
   intros [|b obj Found] Keep; [exact I|]. destruct Keep as [Bad|(i & E & H)]; [destruct (ro b); discriminate|].

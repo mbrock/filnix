@@ -14,7 +14,7 @@ Local Open Scope Z_scope.
 From Backend Require BufferedPop BufferedFinish BufferedDelivery BufferedResult BufferedTail BufferedBase BufferedOrigin FixedSender.
 From Nanofil Require Import Machine.
 From Backend Require Import SelectReleaseLocals.
-Theorem resume E w md {rt code} (a : addresses rt code) (mode : routing a) ge cut rep c l pc v inner o K ro arr :
+Theorem resume E w md {rt code} (a : addresses rt code) (mode : routing a) ge cut rep c l pc v inner o (K : tracked) ro arr :
   let s := call_machine c in let b := call_machine inner in let m := lc_mem l in let r := fn_ret (call_function c) in
   let drop := BufferedPop.drop c in
   BufferedBase.ready w md c -> BufferedOrigin.fixed_buffer c = true -> returns_outside a c -> SelectInv.program_ok md ge -> open_reached E md ge c l ->

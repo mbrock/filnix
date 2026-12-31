@@ -4,7 +4,7 @@
 
 From Stdlib Require Import List String ZArith Lia.
 From Nanofil Require Import Term Syntax Values Memory Semantics.
-From Backend Require Import Asm Layout Amd64Word Amd64Memory Amd64Machine Amd64Flow
+From Backend Require Import SelectFootprint Asm Layout Amd64Word Amd64Memory Amd64Machine Amd64Flow
   Amd64Checks Amd64NativeHeap Located SelectRep SelectRuntime SelectRetained SelectGetter.
 Local Open Scope string_scope.
 Local Open Scope Z_scope.
@@ -25,7 +25,7 @@ Theorem imported_return w md rt c l v t K ro arrays n g flag :
   honest w rt -> imported_data w n = Some (g,flag) -> valid_call w name v -> borrows w c name v ->
   call_helper rt name v = Some t -> retained_on w md c l v K ro arrays ->
   rooted w K v o (lc_mem l) -> lock_state w (bytes v) (tls v) = released ->
-  exists (K' : oid -> Prop) (ro' : oid -> bool) arrays',
+  exists (K' : SelectFootprint.tracked) (ro' : oid -> bool) arrays',
     growth (lc_mem l) K K' ro ro' /\ retained_on w md c l t K' ro' arrays' /\
     K' (global_id (payload_base g)) /\ native_root (lc_mem l) ro' (payload_base g) (object_cap (global_id (payload_base g)) flag).
 Proof.

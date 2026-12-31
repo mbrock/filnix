@@ -4,7 +4,7 @@
 
 From Stdlib Require Import List Bool String ZArith Lia Relations.
 From Nanofil Require Import Term Syntax Maps Values Memory Semantics.
-From Backend Require Import Asm Plan Layout Regs EmitData Amd64Word Amd64Memory Amd64Machine Amd64Step
+From Backend Require Import SelectFootprint Asm Plan Layout Regs EmitData Amd64Word Amd64Memory Amd64Machine Amd64Step
   Amd64Flow Amd64Procedure Amd64ProcedureLoop Amd64GetterLayout Amd64GetterCache Amd64GetterCold
   Amd64Checks Amd64NativeHeap Amd64File Amd64AuditDecode Amd64LoopGuard Amd64AuditTransfer
   Amd64AuditRegisters Amd64Labels Amd64AuditCompiler Amd64Compiled Amd64StaticUsesLines Located LocatedAllocation
@@ -88,7 +88,7 @@ Proof.
       pose proof (SelectAuxGetter.cell_floor _ _ _ _ _ _ _ Hi Cell Q). apply Words; lia.
   - intros t (x & cap & K' & ro' & arr & Lookup & Keep & Origin & Lock & Addr & Lower & Grow & New & Root).
     assert (Next : retained_on w md c l t K' ro' arr) by (destruct New as [? ? ? ? ? ? ? ? Held ?]; destruct Held; constructor; try assumption; constructor; assumption).
-    assert (Private : suspended_demands w md inner l u (fun i => K i /\ traced w K u (passed u) m i) ro).
+    assert (Private : suspended_demands w md inner l u (plain (fun i => K i /\ traced w K u (passed u) m i)) ro).
     { unfold suspended_demands in Older |- *. cbv zeta in Older |- *. unfold top_link in Top |- *. now rewrite T,Top. }
     pose proof (waiting_at _ _ _ _ _ _ _ _ _ Chain (here _ _ _ _ _ _ _ _ State) Parents Private) as All.
     destruct (RootAfter.returned w md os rt a c inner s f st locals cs b ins j m fuel u t pl rc ls _ ro K' ro' st arrays Valid Setup (linked_origins _ _ H) Fn Anchor Kept Small State Map Chain Parents

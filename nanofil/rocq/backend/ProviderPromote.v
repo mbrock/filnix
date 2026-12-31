@@ -25,7 +25,7 @@ Theorem call w md outside l pc v args K ro arrays :
   packet_at c (home_lower w K m ro v) v 0 args xs -> retained_on w md c l v J ro arrays ->
   returns_outside a c -> sites_for_by (fun p u => SelectRouting.needs (code:=code) w p /\ reaches mode c p u /\
     forall x, nth_error code p = Some x -> stays mode x u) outside w md physical a ->
-  (forall t more flags arr, let b := reg64_at t RAX in let next := promoted m xs b in
+  (forall t (more : tracked) flags arr, let b := reg64_at t RAX in let next := promoted m xs b in
     borrowed_storage w physical helper v t -> thread_call 0 None v t -> reg64_at t RDX = b ->
     forallb snapshot_word xs = true -> (xs <> [] -> fresh m (packet_request xs) b) ->
     (xs <> [] -> b + req_extent (packet_request xs) <= 2^48) -> (xs = [] -> b = 0) ->
@@ -92,7 +92,7 @@ Proof.
     + destruct Kept as [Zero Same]. assert (Ext : extends J m ro J m ro) by (split; auto).
       exact (Next t J ro arrays Storage ThreadCall Pair W Fresh End (fun _ => Zero) ltac:(contradiction) Ext
         (Keep _ _ _ _ Source H State (proj2 Range) Head Valid Loan Call Storage Hist Ext (fun _ _ F => conj F (fun X => X)) Same) Paid At).
-    + set (b := reg64_at t RAX) in *. set (more := fun d => J d \/ d = new_id m b).
+    + set (b := reg64_at t RAX) in *. set (more := plain (fun d => J d \/ d = new_id m b)).
       set (flags := fun d => if oid_eqb d (new_id m b) then true else ro d).
       set (arr := fun d => if oid_eqb d (new_id m b) then array else arrays d).
       assert (Ext : extends J m ro more (promoted m (x::xs) b) flags).

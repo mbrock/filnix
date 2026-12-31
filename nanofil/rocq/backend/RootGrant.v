@@ -4,7 +4,7 @@
 From Backend Require SelectPointerDemand RootFramed RootSaved RootHeld RootKind ProviderRoot PacketRoot PacketTransfer History BufferEntry.
 From Stdlib Require Import List Bool String ZArith Lia Relations.
 From Nanofil Require Import Term Syntax Values Memory Semantics.
-From Backend Require Import Asm Plan Layout Regs Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Flow
+From Backend Require Import SelectFootprint Asm Plan Layout Regs Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Flow
   Amd64Procedure Amd64ProcedureLoop Amd64File Amd64AuditCompiler Amd64StaticUsesLines Amd64Checks Amd64NativeHeap
   Located LocatedAllocation Gimso SelectTerms SelectRep SelectStack SelectInv SelectDriver SelectReturn
   SelectRuntime SelectRetained SelectRuntimePoll SelectCopy SelectFile SelectStoreHelper SelectMap SelectMapKeep.
@@ -28,7 +28,7 @@ Theorem allocate_call_by {OutsideStep : OpenIR.effect} {result : FileCall.exit_c
   (if aligned then reg64_at u RDX = al else al < 16) ->
   (max_allocation_size < size -> exists last, lreachable ge (layout_of md) l last /\ lfinal ge (layout_of md) last (Trap TooBig)) ->
   reaches mode c pc u -> nth_error (output_lines os) pc = Some (ins0 "call" [plt (allocator aligned)]) ->
-  (forall t K' flags arr, let base := reg64_at t RAX + 16 in let mem' := allocated m q base in
+  (forall t (K' : tracked) flags arr, let base := reg64_at t RAX + 16 in let mem' := allocated m q base in
     let next := at_inst f (after_poll st t) locals cs b ins j mem' fuel in
     History.paid w m mem' -> borrowed_storage w (PacketTransfer.physical c) (allocator aligned) u t ->
     0 <= size <= max_allocation_size -> fresh m q base -> base + req_extent q <= 2^48 -> PacketRoot.backed c t -> active_frame w md os a inner s next t ->
@@ -70,7 +70,7 @@ Proof.
     destruct Before as [_ Lock Apart Private Data Meta Shadows Initial Held Hidden].
     pose proof Storage as (_ & Stack & Locks & Same & Saved & _ & _ & Caches).
     destruct (Locks Lock Apart) as [Lock' Apart'].
-    set (base := reg64_at t RAX + 16). set (more := fun x => small x \/ x = new_id m base).
+    set (base := reg64_at t RAX + 16). set (more := plain (fun x => small x \/ x = new_id m base)).
     set (flags := fun x => if oid_eqb x (new_id m base) then false else ro x).
     assert (Nonneg : 0 <= size) by (rewrite <- Arg; apply get_reg_range).
     apply (Done t more flags (fun x => if oid_eqb x (new_id m base) then 0 else arrays x) Paid Storage (conj Nonneg Size) Grant End Back).

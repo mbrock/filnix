@@ -30,7 +30,7 @@ Proof.
     injection Get as <- <-; repeat split.
 Qed.
 
-Context (K : oid -> Prop) (ro : oid -> bool) (arrays : oid -> Z) (v : machine) (base : oid)
+Context (K : SelectFootprint.tracked) (ro : oid -> bool) (arrays : oid -> Z) (v : machine) (base : oid)
   (Heap : heap_on K m ro arrays v) (Kept : K base) (Lower : cap = object_cap base (ro base)).
 
 Lemma cursor_root n t u : m_regions t = m_regions m -> access_res m a cap n Read 8 = Some ok ->

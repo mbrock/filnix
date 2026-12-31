@@ -10,7 +10,7 @@ From Backend Require Import Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Ch
 Local Open Scope Z_scope.
 
 Section Clear.
-Context (w : world) (s : machine) (K : oid -> Prop) (m : mem) (ro : oid -> bool)
+Context (w : world) (s : machine) (K : SelectFootprint.tracked) (m : mem) (ro : oid -> bool)
   (arrays : oid -> Z) (v t : machine) (base : oid) (obj : region) (a addr src : Z) (tag : cap).
 Let next := store_aux (store_bytes m a 8 addr) a tag.
 Hypothesis Heap : heap_on K m ro arrays v.
@@ -109,7 +109,7 @@ Proof.
     unfold next,aux_at in Cap. cbn [store_aux store_bytes m_aux] in Cap. destruct (p =? a) in Read,Cap.
     - left. split; symmetry; assumption.
     - right. exists b,r,p. auto 8. }
-  assert (Fixed : forall x J, protected_word w s (fun _ => False) next arrays t x -> protected_word w s J m arrays v x).
+  assert (Fixed : forall x J, protected_word w s (SelectFootprint.plain (fun _ => False)) next arrays t x -> protected_word w s J m arrays v x).
   { intros x J Word.
     destruct Word as [R|M|Frame|n g flag' Entry Pos'|g Pending Pos'|u d r p word Change Bad].
     + now apply protect_reserved.

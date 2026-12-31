@@ -5,7 +5,7 @@
 From Stdlib Require Import List String ZArith Bool Lia.
 From Nanofil Require Import Term Syntax Values Memory Semantics.
 From Nanofil Require IRNotation.
-From Backend Require Import Asm Layout Regs Amd64Word Amd64Machine Amd64Checks Amd64NativeHeap
+From Backend Require Import SelectFootprint Asm Layout Regs Amd64Word Amd64Machine Amd64Checks Amd64NativeHeap
   Amd64Compiled Amd64AuditCompiler Amd64StaticUsesLines Located LocatedAllocation LocatedLive LocatedNeed
   Gimso SelectRep SelectDriver SelectRuntime SelectRuntimePoll SelectRetained SelectFamilies.
 From Backend Require SelectAllocForm SelectPollStep.

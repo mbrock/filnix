@@ -37,7 +37,7 @@ Definition how := BufferedOrigin.packet (call_arguments first) (call_arguments f
 Definition u := hole Pair.u.
 Definition child := mkFunctionCall impl narrow [WInt wide] ArenaEntry.m (push_address u k).
 Definition sent := call_machine child.
-Definition frame := Context input (BufferedOrigin.lent first) k [131336] saved_bytes (fun _ => False)
+Definition frame := Context input (BufferedOrigin.lent first) k [131336] saved_bytes (plain (fun _ => False))
   (fun _ => false) (arrays_of sent) (args_of narrow).
 
 (** Every address above the missing byte remains readable. *)
@@ -81,7 +81,7 @@ Proof.
       change (~ (98304 <= x < 131408 \/ 128 <= x < 152 \/ 256 <= x < 768)). unfold function_bytes in Range. lia.
     + split; [intros n lk a items l flags [Bad|[Bad|[]]];discriminate|intros;discriminate].
     + exact tables.
-    + exists (fun _ => False),(fun _ => false). split; [intros x Bad;contradiction|].
+    + exists (plain (fun _ => False)),(fun _ => false). split; [intros x Bad;contradiction|].
       split; [intros p cap Bad; contradiction|]. split; [intros x Bad; contradiction|].
       split; [intros p cap Bad;contradiction|]. split; [intros b Bad;contradiction|split;intros b Bad;contradiction].
     + apply flat_locals; [reflexivity|]. intros g [E|[E|[]]]; injection E as <-; reflexivity.
@@ -89,13 +89,13 @@ Proof.
     + intros x X. apply good. change (98304 <= x < 131408) in X. lia.
   - split.
     + constructor.
-      * exists (fun _ => False). apply no_frames; [reflexivity|intros b obj Bad;contradiction].
+      * exists (plain (fun _ => False)). apply no_frames; [reflexivity|intros b obj Bad;contradiction].
       * intros p0 cap Bad;contradiction.
       * intros x Bad;contradiction.
       * exact tables.
       * intros;discriminate.
       * intros; now split.
-    + exists incoming,None,(fun _ => False),(fun _ => false). eexists. split; [|reflexivity].
+    + exists incoming,None,(plain (fun _ => False)),(fun _ => false). eexists. split; [|reflexivity].
       split; [reflexivity|]. split; [vm_compute;easy|]. split; [reflexivity|]. split; [reflexivity|].
       split.
       * split; [exists 4096,4096;split; [split;reflexivity|split;[reflexivity|right;exists (fn_name narrow);vm_compute;repeat split;easy]]|].

@@ -4,7 +4,7 @@
     its private bytes outside the loan. *)
 From Stdlib Require Import List String Bool ZArith Lia Relations.
 From Nanofil Require Import Term Syntax Values Memory Semantics.
-From Backend Require Import Asm Layout EmitData Amd64Word Amd64Memory Amd64Machine
+From Backend Require Import SelectFootprint Asm Layout EmitData Amd64Word Amd64Memory Amd64Machine
   Amd64Flow Amd64Procedure Amd64ProcedureLoop Amd64AuditDecode Amd64File Amd64Checks
   Amd64NativeHeap Amd64GetterCold Located Gimso SelectTerms SelectRep SelectFile
   SelectDriver SelectRuntime SelectRetained SelectPoll SelectGetter.
@@ -37,7 +37,7 @@ Theorem publication w md c l K ro arrays v t name rt :
   call_helper rt name v = Some t -> helper_prefix c v -> retained_on w md c l v K ro arrays ->
   may_publish w name = true ->
   represents_memory w t (lc_mem l) -> private_heap (call_machine c) K (lc_mem l) ro arrays t ->
-  exists (K' : oid -> Prop) (ro' : oid -> bool) arrays',
+  exists (K' : SelectFootprint.tracked) (ro' : oid -> bool) arrays',
     growth (lc_mem l) K K' ro ro' /\ retained_on w md c l t K' ro' arrays'.
 Proof.
   intros Ready H Valid Loan Call Prefix [Hist Locks Apart Old Data Meta Shadows Initial Held Hidden] Kind Next Private.
@@ -45,7 +45,7 @@ Proof.
   destruct (Preserve Locks Apart) as [Locks' Apart'].
   unfold cache_effect in Effect. rewrite Kind in Effect.
   destruct (Effect _ _ _ _ Hist Next Data Private Meta Shadows) as (K' & ro' & arrays' & More & Data' & Dead & Shadows' & New & Meta' & Space & StackOld).
-  exists K',ro',arrays'. split; [exact (conj More (conj Dead StackOld))|]. constructor; try assumption.
+  exists (K' : tracked),ro',arrays'. split; [exact (conj More (conj Dead StackOld))|]. constructor; try assumption.
   - eapply keep_metadata; eassumption.
   - eapply held_helper; [exact Ready|exact H|exact Valid|exact Loan|exact Call|exact Prefix|eassumption|exact Held|exact Space| |].
     + intros b B NewB. destruct (Hidden b B) as [e F]. exact (StackOld b _ NewB F eq_refl).
@@ -145,7 +145,7 @@ Lemma relocation_return w md rt c l v t K ro arrays :
   rooted w K v (word_at v (top v + 8)) (lc_mem l) ->
   thread_call 0 (Some (top v + 8)) v t /\ word_at t (top v + 8) = word_at v (top v + 8) /\
   active (lock_state w (bytes t) (reg64_at v RDI)) = active (lock_state w (bytes v) (reg64_at v RDI)) /\
-  exists (K' : oid -> Prop) (ro' : oid -> bool) arrays',
+  exists (K' : SelectFootprint.tracked) (ro' : oid -> bool) arrays',
     growth (lc_mem l) K K' ro ro' /\ retained_on w md c l t K' ro' arrays'.
 Proof.
   intros Ready Prefix H Valid Loan Call State Roots.
@@ -168,7 +168,7 @@ Lemma end_return w md rt c l v t K ro arrays n g flag :
   stack_word v 0 None (top v + 8) ->
   thread_call 0 None v t /\ word_at t (top v + 8) = word_at v (top v + 8) /\
   lock_state w (bytes t) (reg64_at v RDI) = released /\ published t g /\
-  exists (K' : oid -> Prop) (ro' : oid -> bool) arrays',
+  exists (K' : SelectFootprint.tracked) (ro' : oid -> bool) arrays',
     growth (lc_mem l) K K' ro ro' /\ retained_on w md c l t K' ro' arrays' /\
     K' (global_id (payload_base g)) /\ native_root (lc_mem l) ro' (payload_base g) (object_cap (global_id (payload_base g)) flag).
 Proof.
@@ -181,7 +181,7 @@ Proof.
     as (Hist & _ & _ & _ & _ & Stable).
   destruct (publication _ _ _ _ _ _ _ _ _ end_name _ Ready H Valid Loan Call Prefix State
     eq_refl Hist (Stable c Loan (objects_at _ _ _ _ _ _ _ _ State))) as (K' & ro' & arr & More & Next).
-  exists K',ro',arr. split; [exact More|]. split; [exact Next|].
+  exists (K' : tracked),ro',arr. split; [exact More|]. split; [exact Next|].
   destruct Hit as (_ & _ & Left & Right). pose proof (payload_range _ _ _ _ _ H Entry).
   destruct (data_at _ _ _ _ _ _ _ _ Next _ _ _ Entry) as (_ & _ & Pair).
   destruct (Pair ltac:(lia) ltac:(lia)) as (_ & _ & Kept & RO & obj & Found & _).

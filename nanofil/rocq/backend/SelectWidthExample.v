@@ -4,7 +4,7 @@
 
 From Stdlib Require Import List String ZArith Lia.
 From Nanofil Require Import Term Syntax Values Memory Semantics ExternalMachine.
-From Backend Require Import Asm Regs Amd64Word Amd64Machine Amd64File Amd64AuditWorld
+From Backend Require Import SelectFootprint Asm Regs Amd64Word Amd64Machine Amd64File Amd64AuditWorld
   Gimso SelectRuntime SelectRep SelectContext SelectPacket SelectImport SelectIndirectWords.
 From Backend Require SelectFreeLink SelectGenericWords SelectGate.
 Import ListNotations.
@@ -18,7 +18,7 @@ Definition receives actual formal x y :=
   let args := [Arg actual (Const x)] in let g := target formal in
   let v := push_address (place bank [x] SelectFreeLink.before) 777 in
   let F := Context SelectFreeLink.before (fun _ => False) 777 [] empty_frame
-    (fun _ => False) (fun _ => false) (fun _ => 0) (args_of g) in
+    (plain (fun _ => False)) (fun _ => false) (fun _ => 0) (args_of g) in
   let inner := mkFunctionCall "pizlonatedFIP134_target" g [WInt y] SelectFreeLink.empty v in
   Abi.call_signature CVoid args = Some 134 /\
   (exists need ws res, Abi.public_object g = Some (Plan.FastAndGeneric 134 need ws res)) /\

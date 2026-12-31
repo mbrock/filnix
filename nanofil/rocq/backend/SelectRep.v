@@ -79,7 +79,7 @@ Arguments call_roots {T} a w _ r _.
 
 (** The caller chooses one footprint. The runtime checks its roots
     and published caches against that same choice through [accept]. *)
-Definition caller_for T (accept : (oid -> Prop) -> (oid -> bool) -> Prop) bounds w := placed_call T bounds w /\
+Definition caller_for T (accept : tracked -> (oid -> bool) -> Prop) bounds w := placed_call T bounds w /\
   (exists K, private_heap (initial w) K (objects w) (read_only w) (arrays_of (initial w)) (initial w) /\
     (forall x, reserved (initial w) x -> forall b obj, K b -> object_region b (m_regions (objects w)) = Some obj ->
       (x < addr b - 16 \/ Z.max (addr b) (r_end obj) <= x) /\ ~ in_array (arrays_of (initial w)) b obj x) /\
@@ -260,7 +260,7 @@ Definition stack_inputs_for f w (K : oid -> Prop) := forall i, In (LocStack i) (
     ~ reserved (initial w) x /\ forall b obj, K b -> object_region b (m_regions (objects w)) = Some obj ->
       ~ in_array (arrays_of (initial w)) b obj x.
 
-Definition admission T (accept : (oid -> Prop) -> (oid -> bool) -> Prop) f bounds w :=
+Definition admission T (accept : tracked -> (oid -> bool) -> Prop) f bounds w :=
   entry_check T bounds w /\
   (exists K, private_heap (initial w) K (objects w) (read_only w) (arrays_of (initial w)) (initial w) /\
     (forall x, reserved (initial w) x -> forall b obj, K b -> object_region b (m_regions (objects w)) = Some obj ->

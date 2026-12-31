@@ -131,7 +131,7 @@ Proof.
         as [All Linked].
       subst v. split; [exact All|]. split; [exact Linked|].
       destruct (borrowed_ok _ _ H _ poll_helper _ _ Valid Loan Call) as (_ & Older & _ & Lock & _ & _ & Keep & _).
-      destruct (poll_ok _ _ H (fun _ => False) _ _ Valid Call) as [Conv _].
+      destruct (poll_ok _ _ H (SelectFootprint.plain (fun _ => False)) _ _ Valid Call) as [Conv _].
       fold outer in Sep,Bounds. fold arg in Conv.
       destruct (restore_call (rc_cx rc) _ _ origin Conv Addr ltac:(change (top arg + 16 <= tls arg + 16 \/ tls arg + 24 <= top arg + 8); lia)) as [Store [Convention _]].
       split.

@@ -4,7 +4,7 @@
 
 From Stdlib Require Import List String ZArith Lia Relations.
 From Nanofil Require Import Term Maps Syntax Values Memory Semantics Machine Steps Dominance ExternalMachine.
-From Backend Require Import Asm Plan Layout Emit Regs Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Asm
+From Backend Require Import SelectFootprint Asm Plan Layout Emit Regs Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Asm
   Amd64Flow Amd64Procedure Amd64ProcedureLoop Amd64File Amd64AuditCompiler Amd64AllocatedHome Amd64StaticUsesLines
   Amd64AuditDecode Amd64AuditEffect Located LocatedAllocation Gimso SelectTerms SelectRep SelectFile SelectFragment SelectStack
   SelectReturn SelectCall SelectDriver SelectInv SelectMoves SelectResult SelectRetained SelectProjection SelectInvoke SelectPacket

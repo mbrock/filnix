@@ -3,7 +3,7 @@
     nonzero pointer without a [[lower]], so the check fails. *)
 From Stdlib Require Import List String ZArith Lia Bool.
 From Nanofil Require Import Term Syntax Values Memory Semantics ExternalMachine.
-From Backend Require Import Asm Regs Amd64Word Amd64Memory Amd64Machine Amd64Flow
+From Backend Require Import SelectFootprint Asm Regs Amd64Word Amd64Memory Amd64Machine Amd64Flow
   Amd64Procedure Amd64File Gimso SelectRep SelectRuntime SelectImport SelectFree
   SelectIndirectLink Amd64ProcedureLoop SelectContext.
 From Backend Require SelectFloatLink SelectGenericSend.
@@ -92,7 +92,7 @@ Definition entry := push_address before 777.
 Definition after := set_reg S64 RSP 2048 entry.
 Definition inner := mkFunctionCall adapter (free_signature free_name) [WInt 0] empty entry.
 Definition caller := mkFunctionCall "caller" C.Body.caller [WPtr (mkPtr 4096 (Fn free_name))] empty before.
-Definition ctx := Context before (lent caller) 777 [] empty_frame (fun _ => False) (fun _ => false) (fun _ => 0) [].
+Definition ctx := Context before (lent caller) 777 [] empty_frame (plain (fun _ => False)) (fun _ => false) (fun _ => 0) [].
 
 Example null_return : SelectGenericSend.cell_at before before 0 0 0 /\
   adapter_return model caller ctx empty_frame inner before (mkPtr 0 CNone) after empty.

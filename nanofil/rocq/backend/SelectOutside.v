@@ -153,7 +153,7 @@ Definition honest_outside (rt : Amd64Flow.linkage) :=
     supported ch (contract_returns spec) ->
     inputs_at ch K m ro v (site_args site) xs -> tls v = tls (call_machine outer) ->
     backed outer v -> fits outer frames v -> apart frames m v -> call_helper rt symbol v = Some t ->
-    exists trace ys s' m' u' e K' ro',
+    exists trace ys s' m' u' e (K' : SelectFootprint.tracked) ro',
       M.E.invoke spec (site_result site) (site_args site) xs s m u trace (CallReturn ys) s' m' u' /\
       external_env spec site ys (fr_env (c_frame c)) = Some e /\
       reflects t s' u' /\ represents_memory w t m' /\

@@ -138,7 +138,7 @@ Proof.
       + left. split; [exact S|]. unfold retire. destruct (victim _ _ _); auto.
       + right. unfold retire,victim. rewrite Kind. auto. }
   set (b := cell v). set (j := new_id m b). set (next := allocated m q b).
-  set (J := fun x => K x \/ x = j). set (A := fun x => if oid_eqb x j then 0 else arrays x).
+  set (J := SelectFootprint.plain (fun x => K x \/ x = j)). set (A := fun x => if oid_eqb x j then 0 else arrays x).
   set (R := fun x => if oid_eqb x j then false else ro x).
   assert (Only : forall i r, J i -> object_region i (m_regions next) = Some r ->
     i = j /\ r = mkRegion j (b+16) Heap Live).
@@ -254,13 +254,13 @@ Qed.
     identity. The proof uses the allocation field of the complete record. *)
 Definition step v m b := call_helper runtime "filc_allocate" v = Some (grant v) /\
   reg64_at (grant v) RAX + 16 = b /\ history v m /\ history (grant v) (allocated m q b) /\
-  exists ro arrays, heap_on (fun x => False \/ x = new_id m b) (allocated m q b) ro arrays (grant v).
+  exists ro arrays, heap_on (plain (fun x => False \/ x = new_id m b)) (allocated m q b) ro arrays (grant v).
 
 Lemma take v m b : history v m -> request v = Some (grant v) ->
   reg64_at v RSI = 16 -> reg64_at (grant v) RAX + 16 = b -> step v m b.
 Proof.
   intros Hist Call Size Base. split; [exact Call|]. split; [exact Base|]. split; [exact Hist|].
-  destruct (allocate_ok _ _ reusing_honest (fun _ => False) v (grant v) (or_intror (or_introl eq_refl)) Call) as [_ Run].
+  destruct (allocate_ok _ _ reusing_honest (SelectFootprint.plain (fun _ => False)) v (grant v) (or_intror (or_introl eq_refl)) Call) as [_ Run].
   specialize (Run m (fun _ => false) (fun _ => 0) Hist ltac:(intros i r Bad; contradiction) ltac:(constructor; intros; contradiction)).
   rewrite Base,Size in Run. destruct Run as (_ & _ & _ & _ & Next & H & _).
   split; [exact Next|]. eexists. eexists. exact H.

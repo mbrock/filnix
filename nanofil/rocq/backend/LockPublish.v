@@ -47,7 +47,7 @@ Proof.
   assert (Heap : heap_on K m ro arr (finish v)) by (apply Private; [reflexivity|intros; now split]).
   pose proof (shape _ _ _ _ _ Next Heap) as S.
   set (flags := fun b => if oid_eqb b (global_id 64) then false else ro b).
-  set (more := fun b => K b \/ b = global_id 64).
+  set (more := plain (fun b => K b \/ b = global_id 64)).
   assert (Old : forall b, K b -> flags b = ro b).
   { intros b Keep. unfold flags. destruct (oid_eqb _ _) eqn:E; [|reflexivity]. apply oid_eqb_eq in E. subst b. symmetry. now apply S. }
   assert (New : describes more flags (fun _ => 0)) by (intros _; split; reflexivity).
@@ -61,7 +61,7 @@ Proof.
     - assert (Far : 48 <= address g).
       { change (data_cache (w i) n = Some (g,flag)) in Entry. rows_cases i Entry; cbn [address] in *; lia. }
       rewrite (proj1 (word _ _ (finishes v) _ Far)), (proj1 (word _ _ (finishes v) (address g+8) ltac:(lia))).
-      intros A B. destruct (C A B) as (X & Y & Keep & Flag & F). rewrite Old by exact Keep. unfold more. auto 8. }
+      intros A B. destruct (C A B) as (X & Y & Keep & Flag & F). rewrite Old by exact Keep. unfold more. cbn [plain members]. auto 8. }
   split; [intros b r Found; rewrite R in Found; destruct (only_object _ _ Found) as [_ ->]; discriminate|].
   split; [exact (rules _ _ _ _ _ _ _ Next New)|].
   split; [exact (local_heap _ _ _ _ _ _ H Next New)|].

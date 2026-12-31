@@ -6,7 +6,7 @@
 
 From Stdlib Require Import List String ZArith Bool.
 From Nanofil Require Import Term Maps Syntax Values Memory Semantics Machine Steps ExternalMachine.
-From Backend Require Import Asm Plan Layout Regs Amd64Word Amd64Memory Amd64Machine Amd64Flow
+From Backend Require Import SelectFootprint Asm Plan Layout Regs Amd64Word Amd64Memory Amd64Machine Amd64Flow
   Amd64Procedure Amd64ProcedureLoop Amd64File Amd64AuditInterface Gimso SelectRep SelectRuntime
   SelectFile SelectHomes SelectFramed SelectContext SelectFramedSafety SelectReturn SelectTerms SelectStack OpenIR.
 From Backend Require SelectInv SelectRetained SelectMap SelectGenericSend SelectAdapterStep.
@@ -67,7 +67,7 @@ Proof. intros Size. destruct r; cbn [result_space]; try exact I; rewrite Size; n
 Definition buffer_result w K m ro c v r body o :=
   get_reg S64 RAX v = 0 /\ buffer_payload w K m ro c v r body o.
 
-Definition delivered_generic F w ge c pc v site o m := exists ys conv fr fuel ir body K ro arrays,
+Definition delivered_generic F w ge c pc v site o m := exists ys conv fr fuel ir body (K : tracked) ro arrays,
   indirect_call_conv (call_function c) (site_result site) (site_args site) (call_arguments c) = Some (Converted ys conv) /\
   packet_frame (call_function c) (ys,call_arguments c) = Some fr /\ fuel < 0 /\
   reachable ge (mkConfig fr [] (call_memory c) fuel) ir /\ c_callers ir = [] /\ final ge ir body /\

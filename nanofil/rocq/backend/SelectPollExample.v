@@ -103,7 +103,7 @@ Proof.
       destruct (helper_stop _ _ _); discriminate.
 Qed.
 
-Lemma outer_frame : caller_roots arena_world (fun _ => False) s ArenaEntry.m.
+Lemma outer_frame : caller_roots arena_world (SelectFootprint.plain (fun _ => False)) s ArenaEntry.m.
 Proof.
   assert (Only : forall p o, linked_frame s (saved_origin s) p o -> p = 131456 /\ o = 1536).
   { intros p o Link. induction Link as [Top|p o Link [-> _] Nonzero]; [split; reflexivity|].
@@ -149,7 +149,7 @@ Proof.
       * left. vm_compute. easy.
       * intros r Bad. contradiction.
     + split; [|split; [vm_compute; easy|split; [vm_compute; easy|split; [left; vm_compute; easy|reflexivity]]]].
-      exists (fun _ => False). split; [intros t _ _; constructor; intros; contradiction|].
+      exists (SelectFootprint.plain (fun _ => False)). split; [intros t _ _; constructor; intros; contradiction|].
       split; [intros; contradiction|]. split; [exact outer_frame|].
       split; [intros n; exact I|].
       split; [intros n g flag; discriminate|]. split; [|split; [split; [intros lw b flag|intros lw n]; intros (d & r & a & Bad & _); contradiction|split; [intros x Meta b obj Bad; contradiction|apply empty_registration]]].

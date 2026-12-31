@@ -19,7 +19,7 @@ From Backend Require Import SelectReleaseLocals.
 
 (** The epilogue removes the private [[frame]] from the collector's map.
     The saved bytes then justify the adapter's own restore sequence. *)
-Lemma leave_from E w md {rt code} (a : addresses rt code) (mode : routing a) ge cut rep c inner pc resume u rc st locals b j m fuel K ro arr v0 o first :
+Lemma leave_from E w md {rt code} (a : addresses rt code) (mode : routing a) ge cut rep c inner pc resume u rc st locals b j m fuel (K : tracked) ro arr v0 o first :
   let s := call_machine c in let t := call_machine inner in let f := call_function c in let lo := layout_of md in
   let l := at_inst f st locals [] b [] j m fuel in let r := fn_ret f in
   let result := BufferedBase.result E w ge in

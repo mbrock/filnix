@@ -83,7 +83,7 @@ Proof.
       * exact (Protected _ _ (Path _ _ L) i I q Q x X).
 Qed.
 
-Definition live w K v m := fun b => K b /\ traced w K v (saved_origin v) m b.
+Definition live w (K : tracked) v m := plain (fun b => K b /\ traced w K v (saved_origin v) m b).
 
 (** The caller may never use a pointer again after it passes the
     pointer to another function. The collector still needs a way to

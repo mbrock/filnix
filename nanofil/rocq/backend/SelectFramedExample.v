@@ -4,7 +4,7 @@
 
 From Stdlib Require Import List String ZArith Bool Lia.
 From Nanofil Require Import Term Syntax Values Memory Semantics.
-From Backend Require Import Asm Abi Layout Regs Amd64Word Amd64Memory Amd64Machine Amd64Step
+From Backend Require Import SelectFootprint Asm Abi Layout Regs Amd64Word Amd64Memory Amd64Machine Amd64Step
   Amd64Flow Amd64Procedure Amd64ProcedureLoop Amd64AuditDecode Amd64AuditDecodeProof
   Amd64AuditTable Amd64File Amd64Poll Amd64Compiled Amd64AuditCompiler Amd64AuditInterface
   Amd64AuditWorld Amd64NativeHeap Amd64AuditTransfer SelectTerms SelectRep Gimso SelectRuntime
@@ -231,7 +231,7 @@ Proof.
   rewrite (external_plt a h 25 poll_helper v eq_refl ltac:(discriminate) ltac:(discriminate)).
   unfold helper_result. destruct (call_helper rt poll_helper v) as [t|] eqn:Call.
   2: { unfold without_return,runtime_stop. rewrite (helpers_stay _ _ H) by (right; right; simpl; tauto). destruct (helper_stop _ _ _); exact I. }
-  destruct (poll_ok _ _ H (fun _ => False) v t (conj eq_refl Hand) Call) as [[Conv _] _].
+  destruct (poll_ok _ _ H (plain (fun _ => False)) v t (conj eq_refl Hand) Call) as [[Conv _] _].
   destruct Hand as (SP & BP & _ & Top & _ & _ & Thread & Return & _).
   apply after_poll; [exact Outside|rewrite <- BP; apply (registers_kept _ _ _ _ Conv); vm_compute; intuition discriminate| |].
   - rewrite <- Thread. apply (stack_kept _ _ _ _ Conv). unfold stack_word. rewrite SP,BP,Top. split; [lia|]. split; [lia|right; lia].
@@ -278,7 +278,7 @@ End Path.
     before the saved byte. A helper can overwrite that byte without
     changing the pointer. *)
 
-Lemma outer_frame : caller_roots model (fun _ => False) s ArenaEntry.m.
+Lemma outer_frame : caller_roots model (plain (fun _ => False)) s ArenaEntry.m.
 Proof.
   assert (Only : forall p o, linked_frame s (saved_origin s) p o -> p = 131456 /\ o = 1536).
   { intros p o Link. induction Link as [Top|p o Link [-> _] Nonzero]; [split; reflexivity|].
@@ -319,7 +319,7 @@ Proof.
       * left. vm_compute. easy.
       * intros r [<-|[]]. left. constructor.
     + split; [|split; [vm_compute; easy|split; [vm_compute; easy|split; [left; vm_compute; easy|reflexivity]]]].
-      exists (fun _ => False). split; [intros t _ _; constructor; intros; contradiction|].
+      exists (plain (fun _ => False)). split; [intros t _ _; constructor; intros; contradiction|].
       split; [intros; contradiction|]. split; [exact outer_frame|]. split; [intros; discriminate|]. split.
       * split.
         -- intros fn [E|[]] which Kind. injection E as Eq. subst fn.
@@ -502,7 +502,7 @@ Proof.
   split; [exists (Some ("pass","c")); right; left|exists (Some ("pass","n")); right; right; left]; reflexivity.
 Qed.
 
-Example child_registers : registration saved model child (fun _ => False) (fun _ => false).
+Example child_registers : registration saved model child (plain (fun _ => False)) (fun _ => false).
 Proof.
   split.
   - intros x X. change (131352 <= x < 131360) in X. split; [|intros; discriminate].

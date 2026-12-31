@@ -5,7 +5,7 @@
 
 From Stdlib Require Import List ZArith Lia Relations.
 From Nanofil Require Import Term Maps Syntax Values Memory Semantics Machine Steps Dominance Single ExternalMachine.
-From Backend Require Import Asm Plan Layout Emit Regs Amd64Word Amd64Memory Amd64Machine Amd64Step
+From Backend Require Import SelectFootprint Asm Plan Layout Emit Regs Amd64Word Amd64Memory Amd64Machine Amd64Step
   Amd64Flow Amd64Procedure Amd64File Amd64AuditCompiler Amd64AllocatedHome Amd64StaticUsesLines Located LocatedAllocation
   Gimso SelectRep SelectFile SelectFragment SelectStack SelectCall SelectDriver SelectInv SelectMoves SelectResult
   SelectRetained SelectProjection SelectInvoke OpenIR OpenLocated OpenReplay SelectImportRoots SelectThunkExit
@@ -283,7 +283,7 @@ Proof.
   - destruct Frames as [PriorChain [Waiting Images]].
     exact (SelectLibraryLocals.scope_rows _ K _ _ (fun b H => proj1 (proj1 (SelectLibraryLocals.older_rows _ _ _ _ _ _ _ _ _ _ _ PriorChain Waiting) b H)) Keeps).
   - intro Has. destruct (Local Has) as (Sources & Effect & _).
-    exact (SelectLibraryLocals.scope_rows _ (fun _ => False) _ _ (fun _ _ h => h) (fun _ _ =>
+    exact (SelectLibraryLocals.scope_rows _ (plain (fun _ => False)) _ _ (fun _ _ h => h) (fun _ _ =>
       SelectLibraryLocals.outside_rows _ _ _ _ _ _ _ Sources (conj (proj1 Replay) (proj1 (proj2 Replay))) (PrivateHeap.effect_arguments _ _ _ _ _ _ _ Effect))).
   - intros Has Pending low n. destruct (Local Has) as (_ & Effect & Test).
     destruct Program as (Valid & Plain & Reads & Env).

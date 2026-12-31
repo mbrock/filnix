@@ -19,7 +19,7 @@ Section Call.
 Context {OutsideStep : OpenIR.effect} {result : FileCall.exit_contract} {rt code}
   (a : addresses rt code) (mode : routing a) (ge : genv) (lo : layout) (cut : nat -> bool)
   (rep : function_call -> lconfig -> nat -> machine -> Prop) (w : world) (md : Syntax.module)
-  (c : function_call) (l : lconfig) (rc : rctx) (K : oid -> Prop) (ro : oid -> bool) (arr : oid -> Z).
+  (c : function_call) (l : lconfig) (rc : rctx) (K : SelectFootprint.tracked) (ro : oid -> bool) (arr : oid -> Z).
 Let run := run_by mode (OutsideStep:=OutsideStep) FileCall.owned result ge lo cut rep c.
 Let s := call_machine c.
 Let m := lc_mem l.
