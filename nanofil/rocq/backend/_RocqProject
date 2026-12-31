@@ -2013,6 +2013,8 @@ FastFrame.v
 FastReplay.v
 BindingTest.v
 MachineControl.v
+RelayFirst.v
+RelayControl.v
 OriginLimits.v
 OriginScan.v
 OriginCore.v
