@@ -1,0 +1,37 @@
+<block id="b-2026-12-31-setjmp-base-contract" kind="finding" actor="T-01a2c995-e37d-705c-9af4-267365381e34" model="anthropic/claude-opus-5-6" created="2026-12-31T10:37:06Z">
+  <title>The runtime contract promised too much about setjmp</title>
+  <about path="nanofil/rocq/backend/SelectRuntime.v" symbol="partial_helpers"/>
+  <about path="nanofil/tests/gimso-coverage.nix"/>
+  <tag name="formal"/>
+  <tag name="gimso"/>
+  <p>The memory-safety theorem rests on a contract that says what each
+  runtime call may do. For the call that prepares a
+  <c>setjmp</c> buffer, <c>filc_jmp_buf_recreate</c>, the contract
+  allowed two results. The call could return with the buffer's slot
+  filled, or it could run out of memory. The real runtime has a third
+  result, so it does not meet that contract.</p>
+  <p>When a function reaches the same <c>setjmp</c> again, the runtime
+  finds the old buffer in the slot. Among other things, it then checks
+  that the frame, the native frame and the number of allocation roots
+  are the ones it saved the first time. If one of them differs, an assertion fails and the
+  program stops. This stop is safe, but the contract did not allow
+  it.</p>
+  <p>We removed the call from the contract. A separate contract for
+  <c>setjmp</c> and <c>longjmp</c> will describe it, with the failed
+  assertion as one of its results. That contract is written but has not
+  landed.</p>
+  <claim status="measured" check="the counter that nanofil/tests/gimso-coverage.nix builds, run by hand at commit 759faafd4333 with and without the change, over the same 800 modules of the corpus, Hello, zlib, Lua and SQLite">
+    <p>The coverage report counts a call only when a contract describes
+    its helper. Until the new contract lands, it no longer counts 20
+    calls in 17 functions. The covered modules, the certified programs
+    and the GNU Hello census did not change, because none of them
+    depended on this call.</p>
+    <table>
+      <tr><th>Row</th><th>Before</th><th>After</th></tr>
+      <tr><td>Steppable lines</td><td>4,528,904</td><td>4,528,884</td></tr>
+      <tr><td>Complete functions</td><td>5,557</td><td>5,540</td></tr>
+      <tr><td>Calls without an instruction rule</td><td>4,658</td><td>4,678</td></tr>
+      <tr><td>Runtime calls without a contract</td><td>0</td><td>20</td></tr>
+    </table>
+  </claim>
+</block>
