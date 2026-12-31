@@ -487,7 +487,13 @@ AMD64 = Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Asm Amd64Xmm Amd64Tota
   BufferedNested BufferedPlainExit BufferedPairExit BufferedDispatch \
   BufferedFinish BufferedTail BufferedLinks BufferedResult \
   BufferedPop BufferedDelivery BufferedReturn BufferedLeave \
-  BufferedEnd BufferedOuter BufferedFixed
+  BufferedEnd BufferedOuter BufferedFixed \
+  BufferedAfter BufferedCursorHeap BufferedCursorCall BufferedCursorPointer \
+  BufferedCursorScalar BufferedConsume BufferedClearAfter BufferedClearPayload \
+  BufferedStoreState BufferedStoreHelper BufferedStoreSlow BufferedStoreMoves \
+  BufferedStoreBarrier BufferedStoreEnsure BufferedStoreInterval BufferedAtomicInvoke \
+  BufferedAtomicStoreSetup BufferedAtomicStoreFrame BufferedAtomicUpdate BufferedAtomicPayload \
+  BufferedClearSegment BufferedClear BufferedPolling
 
 REGS = OrderProof RegsProof LivenessRounds LivenessSweep LivenessCells RegsLiveSets \
   RegsLiveTotal RegsGenKill RegsLiveFixed RegsLivePaths RegsColorChoice RegsColorSafe \
