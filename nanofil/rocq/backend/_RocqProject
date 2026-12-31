@@ -2352,3 +2352,14 @@ AdapterFreeCall.v
 AdapterFreeReturn.v
 AdapterFreeSegment.v
 AdapterFree.v
+JointGetter.v
+AdapterFast.v
+AdapterTarget.v
+AdapterPaid.v
+AdapterReceipt.v
+AdapterStack.v
+AdapterRedirect.v
+AdapterPacket.v
+AdapterSend.v
+AdapterThunk.v
+AdapterNamed.v

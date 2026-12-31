@@ -426,7 +426,9 @@ AMD64 = Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Asm Amd64Xmm Amd64Tota
   SplitSetup SplitProtect SplitRestore SplitMoves SplitDelivery SplitReturn AdapterCompiled \
   AdapterFinish AdapterPointer AdapterScalar AdapterWide \
   AdapterFreeHeap AdapterFreeLinks AdapterFreeSetup AdapterFreeResume \
-  AdapterFreeExit AdapterFreeCall AdapterFreeReturn AdapterFreeSegment AdapterFree
+  AdapterFreeExit AdapterFreeCall AdapterFreeReturn AdapterFreeSegment AdapterFree \
+  JointGetter AdapterFast AdapterTarget AdapterPaid AdapterReceipt AdapterStack \
+  AdapterRedirect AdapterPacket AdapterSend AdapterThunk AdapterNamed
 
 REGS = OrderProof RegsProof LivenessRounds LivenessSweep LivenessCells RegsLiveSets \
   RegsLiveTotal RegsGenKill RegsLiveFixed RegsLivePaths RegsColorChoice RegsColorSafe \
