@@ -437,6 +437,7 @@ AMD64 = Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Asm Amd64Xmm Amd64Tota
   RootFramed RootGrant RootGrantRows RootAllocSetup RootAllocMoves RootAllocation AdapterAlloc \
   RootDeclarationGrant RootDeclaration AdapterDeclaration \
   RootStoreResult RootStoreSegment RootStore AdapterStore \
+  RootCasResult RootCasSegment RootCas AdapterCas \
   AdapterExit FailureBoundary AdapterGuard AdapterLocals AdapterFrame \
   SplitSetup SplitProtect SplitRestore SplitMoves SplitDelivery SplitReturn AdapterCompiled \
   AdapterFinish AdapterPointer AdapterScalar AdapterWide \

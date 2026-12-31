@@ -2376,6 +2376,10 @@ RootStoreResult.v
 RootStoreSegment.v
 RootStore.v
 AdapterStore.v
+RootCasResult.v
+RootCasSegment.v
+RootCas.v
+AdapterCas.v
 AdapterSplit.v
 AdapterLocal.v
 RootResume.v
