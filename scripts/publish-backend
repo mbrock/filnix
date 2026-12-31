@@ -16,4 +16,4 @@ nix-store -q --outputs "${inputs[@]}" |
   sudo -n systemd-run --quiet --wait --pipe --collect -p User=filnix-cache -p Group=filnix-observe \
     --setenv=PATH=/nix/var/nix/profiles/default/bin:/usr/bin:/bin --setenv=HOME=/var/lib/filnix-cache \
     -p LoadCredential=cachix.dhall:/etc/filnix-cache/cachix.dhall \
-    /bin/sh -c 'exec cachix --config "$CREDENTIALS_DIRECTORY/cachix.dhall" push --jobs 4 --num-concurrent-chunks 2 filc'
+    /bin/sh -c 'exec cachix --config "$CREDENTIALS_DIRECTORY/cachix.dhall" push --jobs 16 --num-concurrent-chunks 2 filc'
