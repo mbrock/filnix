@@ -468,7 +468,11 @@ AMD64 = Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Asm Amd64Xmm Amd64Tota
   BufferedPositionRows BufferedPlain BufferedAdd BufferedInteger BufferedCounts BufferedMath \
   BufferedReal BufferedSpan BufferedSplitLet BufferedSplitConvert BufferedRows \
   BufferedBase BufferedSegment BufferedSpace BufferedReadWindow BufferedScan BufferedLoan \
-  BufferedPins BufferedHelper BufferedHeld BufferedPollPrepare BufferedFramed BufferedUpdate
+  BufferedPins BufferedHelper BufferedHeld BufferedPollPrepare BufferedFramed BufferedUpdate \
+  BufferedPhiInput BufferedJump BufferedPhiMoves BufferedPhi BufferedUnreachable \
+  BufferedNullLoad BufferedTouch BufferedLoad BufferedAtomicCall BufferedAtomicRoots BufferedPointerLoad \
+  BufferedPollMoves BufferedPollRoots BufferedPollHelper BufferedPollEdge BufferedPollResume BufferedPollMap \
+  BufferedPollCompose BufferedArm BufferedBranch
 
 REGS = OrderProof RegsProof LivenessRounds LivenessSweep LivenessCells RegsLiveSets \
   RegsLiveTotal RegsGenKill RegsLiveFixed RegsLivePaths RegsColorChoice RegsColorSafe \
