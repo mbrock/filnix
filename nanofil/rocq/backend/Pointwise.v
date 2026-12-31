@@ -22,9 +22,9 @@ Qed.
 
 (** We check the saved slots in the machine that actually returned.
     This avoids assuming that every machine maps the same stack. *)
-Theorem restore_at E w md origin c F thread D ge pc v o m args :
+Theorem restore_at_by E w origin c F thread D ge pc v o m args :
   let a := call_machine origin in let s := call_machine c in
-  ready w md origin -> stack_space w origin -> slots_at origin v -> outer F = a -> loan F = lent origin ->
+  (exists K, caller_roots w K a (call_memory origin)) -> stack_space w origin -> slots_at origin v -> outer F = a -> loan F = lent origin ->
   valid_context w F c -> entered_generic F w c args -> surviving a s -> registered_generic w thread c F D ->
   PacketRoot.generic_file_result E (rebind w D) ge c pc v o m ->
   PacketRoot.packet_delivery E (fun K => returned_slots (rebind w D) F c v K m) F (rebind w D) ge c pc v o m.
@@ -38,7 +38,7 @@ Proof.
   split; [exact (eq_trans (proj1 Restore) Addr)|]. split; [exact Restore|]. split.
   - exact (returned_links w F c v Valid Parents (fun p t L => proj1 (links_held _ _ _ _ _ _ _ _ Held p t L))).
   - split; [exact Words|]. split.
-    + rewrite Base. apply retained_rebind. exact (wide_retained w md origin (physical c) (erase F) Ready Base (enter _ _ _ _ Entry) Links Space v m K ro arr State Lock).
+    + rewrite Base. apply retained_rebind. exact (wide_retained_by w origin (physical c) (erase F) Ready Base (enter _ _ _ _ Entry) Links Space v m K ro arr State Lock).
     + split; [rewrite <- Thread; exact Lock|]. split.
       * rewrite Loan,Base. refine (wide_backed w origin (physical c) (erase F) Base (enter _ _ _ _ Entry) v D
           Overflow Loan _ _ (bytes_held _ _ _ _ _ _ _ _ Held)).
@@ -48,4 +48,15 @@ Proof.
       * split; [rewrite <- Thread,<- Limit; exact End|]. split; [|exact Held].
         exact (compiled_entries w D (outer F) s v (SelectContext.kept F) (call_memory c) K m
           Thread Slots Pins (pins_held _ _ _ _ _ _ _ _ Held)).
+Qed.
+
+Theorem restore_at E w md origin c F thread D ge pc v o m args :
+  let a := call_machine origin in let s := call_machine c in
+  ready w md origin -> stack_space w origin -> slots_at origin v -> outer F = a -> loan F = lent origin ->
+  valid_context w F c -> entered_generic F w c args -> surviving a s -> registered_generic w thread c F D ->
+  PacketRoot.generic_file_result E (rebind w D) ge c pc v o m ->
+  PacketRoot.packet_delivery E (fun K => returned_slots (rebind w D) F c v K m) F (rebind w D) ge c pc v o m.
+Proof.
+  intros a s Ready. exact (restore_at_by E w origin c F thread D ge pc v o m args
+    (entry_frames _ _ _ (fixed_preservation _ _ _ Ready))).
 Qed.

@@ -33,10 +33,10 @@ Definition stack_space w o := forall v m, represents_memory w v m ->
 
 
 Section Return.
-Context (w : world) (md : Syntax.module) (o c : function_call) (F : context).
+Context (w : world) (o c : function_call) (F : context).
 Let a := call_machine o.
 Let s := call_machine c.
-Hypothesis Ready : ready w md o.
+Hypothesis Roots : exists K, caller_roots w K a (call_memory o).
 Hypothesis Base : outer F = a.
 Hypothesis Entry : entered F w c.
 Hypothesis Links : surviving a s.
@@ -58,7 +58,8 @@ Proof.
         rewrite Eq,(proj1 (proj2 (Links _ _ (SelectRuntime.parent _ _ _ _ _ Path NZ)))) in Next. exact Next.
     - destruct Chain as [Eq [NZ Tail]]. subst h. exact (surviving_chain _ _ _ _ _ Links NZ Tail _ _ Path). }
   split; [lia|].
-  destruct (proj2 (initial_shape _ _ _ Ready) _ _ Path) as (_ & _ & _ & _ & _ & _ & List & _).
+  destruct Roots as (K0 & _ & Rows & _).
+  destruct (Rows _ _ Path) as (_ & _ & _ & _ & List & _).
   destruct At as [[R|(i & I & R)]|(q & Cell & X)]; [left; now left| |].
   2: { right. exists q. split; [|exact X]. eapply surviving_storage;
        [exact Links|exact (metadata_intact _ _ _ _ _ _ _ State)|exact Path|exact List|lia|exact Cell]. }
@@ -179,7 +180,7 @@ Proof.
     split; [exact Outside|]. intros d y r D Y. exact (Unique d y r D (Old _ _ _ D Y)).
 Qed.
 
-Theorem wide_retained : lock_state w (bytes v) (tls s) = released -> retained w a m v K ro arr.
+Theorem wide_retained_by : lock_state w (bytes v) (tls s) = released -> retained w a m v K ro arr.
 Proof.
   intro Lock. pose proof Entry as (_ & _ & _ & _ & _ & _ & T & _ & Prior & _).
   rewrite Base in T,Prior. fold s in T,Prior. constructor.
@@ -212,3 +213,13 @@ Proof.
     unfold lent,cc,cc_at in X,L. cbn zeta in X,L. fold s in L. fold a in X. unfold stack_end. fold a. lia.
 Qed.
 End Return.
+
+(** A fixed caller supplies the same [[root]]s through its entry check. *)
+Theorem wide_retained w md o c F :
+  let a := call_machine o in let s := call_machine c in
+  ready w md o -> outer F = a -> entered F w c -> surviving a s -> stack_space w o ->
+  forall v m K ro arr, retained w s m v K ro arr ->
+  lock_state w (bytes v) (tls s) = released -> retained w a m v K ro arr.
+Proof.
+  intros a s Ready. exact (wide_retained_by w o c F (entry_frames _ _ _ (fixed_preservation _ _ _ Ready))).
+Qed.

@@ -379,7 +379,7 @@ AMD64 = Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Asm Amd64Xmm Amd64Tota
   BufferedOrigin BufferedEvent FastEvent GenericMiss AdapterLabel Refusal ImageExtended EntryCarry ImageSeparation ScopeCheck \
   DirectUpgrade DirectBuild DirectControl DirectPoll StackPair LibraryPolarity LibraryNested LibraryVariadic \
   MachineReplay FastPair FastEntry FastFrame FastReplay BindingTest MachineControl RelayFirst RelayControl \
-  OriginLimits OriginScan OriginCore OriginAdmission NextChoice NamedRows
+  OriginLimits OriginScan OriginCore OriginAdmission NextChoice NamedRows NextBranch NextThrough
 
 REGS = OrderProof RegsProof LivenessRounds LivenessSweep LivenessCells RegsLiveSets \
   RegsLiveTotal RegsGenKill RegsLiveFixed RegsLivePaths RegsColorChoice RegsColorSafe \
@@ -393,7 +393,7 @@ CHECKS = HalfCheckProof CheckReuseProof CheckRenewProof CheckGuardProof CheckHoi
 
 # These definitions have no theorems for closed.sh.
 PROOFS = $(REGS:=.vo) NfbProof.vo NfbTotal.vo $(PIZLONATE:=.vo) $(CHECKS:=.vo) $(AMD64:=.vo) \
-  SelectOutside.vo SelectIndirectLink.vo PacketRoot.vo PacketFixture.vo PacketBodyCut.vo ImageCold.vo
+  SelectOutside.vo SelectIndirectLink.vo PacketRoot.vo PacketFixture.vo PacketBodyCut.vo ImageCold.vo NextRequest.vo
 
 all: nanofil-backend RegsProof.vo SelectOutside.vo .regs-assumptions .pizlonate-assumptions .checks-assumptions .amd64-assumptions
 

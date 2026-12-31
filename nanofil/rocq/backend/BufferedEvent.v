@@ -76,6 +76,12 @@ Proof.
     injection Interface as <-. rewrite Eq,Label in B. discriminate B.
 Qed.
 
+Lemma fixed w md c : ready w md c -> BufferedOrigin.buffered c = false.
+Proof.
+  intro R. destruct (BufferedOrigin.buffered c) eqn:B; [|reflexivity].
+  exact (False_rect _ (separated c c w md B R eq_refl)).
+Qed.
+
 Section Calls.
 Context {count:nat}.
 Local Abbreviation id := (Fin.t count).
