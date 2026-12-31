@@ -2347,6 +2347,12 @@ RootLoadSegment.v
 RootLoad.v
 RootLocalArrays.v
 RootLocalPrivate.v
+RootLocalWrite.v
+RootLocalNext.v
+RootLocalStore.v
+RootLocalPointerStore.v
+RootLocalRead.v
+RootLocalAccess.v
 AdapterSplit.v
 AdapterLocal.v
 RootResume.v
