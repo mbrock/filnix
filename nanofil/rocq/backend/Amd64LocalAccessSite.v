@@ -4,10 +4,9 @@
     shadow array in the selected frame and identify the actual
     memory instruction for each operand.
 
-    The stack emitter also implements local checks. The
-    compiler normally selects it for functions that use
-    [setjmp_func], where the validator forbids named locals.
-    We give a separate result for stack emission on its own. *)
+    The stack emitter also implements local checks. Only the
+    unoptimized compiler uses it, so we give a separate result
+    for stack emission on its own. *)
 
 From Stdlib Require Import List ZArith Bool Lia.
 From Nanofil Require Import Term Maps Syntax Cfg Validate Evidence Walk Single Invariant.
@@ -248,8 +247,7 @@ Definition local_uses f pl code :=
 Theorem validated_local_uses sy md f pl code :
   valid md = Some true -> In (IFunc f) md ->
   lower_function sy f = Some pl ->
-  (if setjmp_func f then Some (Emit.function_code false pl)
-   else function_code_allocated sy f pl) = Some code ->
+  function_code_allocated sy f pl = Some code ->
   local_uses f pl code.
 Proof.
   intros Valid Fn Lower Emit b k raw rest q id off n r al x delta need Block Position Raw.
@@ -257,11 +255,10 @@ Proof.
     Valid Fn Block Position Raw Lower)
     as (-> & Params & Covers & Well & Stack & extent & pb & ac & Declared & Size &
         Planned & InPlan & Label & Pair & Selected).
-  rewrite Stack in Emit.
   destruct (local_register_lines _ _ _ _ _ _ _ _ _ _ _ Lower Emit InPlan Pair)
     as (rc & pre & i & post & Chosen & Homes & Code).
   rewrite Label in Code. split; [reflexivity|]. split; [exact Params|]. split; [exact Covers|].
-  exists (ReuseAllocated rc). split; [exact (conj Stack Homes)|].
+  exists (ReuseAllocated rc). split; [exact Homes|].
   eapply local_site_at; [exact Params|exact Covers|exact Well|exact Raw|exact Declared|
     exact Size|exact (local_selected_layout _ _ _ _ _ _ Chosen Planned)|exact Selected|exact Code].
 Qed.

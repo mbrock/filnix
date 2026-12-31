@@ -394,7 +394,7 @@ Theorem classify_slots md f pl rc n d off : valid md = Some true -> In (IFunc f)
 Proof.
   intros V M L C Ne N D. apply lower_slot_home in N as [_ N], D as [_ D].
   unfold allocated_context in C. destruct (number_func_blocks _ _) as [[[tm cm] names] count].
-  destruct (allocate_regs _ _ _ _) as [rm|] in C; [|discriminate]. injection C as <-.
+  destruct (function_registers _ _ _ _ _) as [rm|] in C; [|discriminate]. injection C as <-.
   destruct (allocated_offset_source _ (rev' names) cm rm _ _ _ (entry_locals _ _ _ _ V M L) N D)
     as (src & A & B). exact (classify_sources _ _ _ _ _ _ L Ne A B).
 Qed.

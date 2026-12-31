@@ -616,7 +616,7 @@ Proof.
   assert (Plain : setjmp_func (call_function c) = false).
   { destruct (SelectScope.selected_piece _ _ _ _ _ Checks Index Active) as (xs & Piece & _).
     cbn [items_of] in Piece. now destruct (setjmp_func _). }
-  rewrite Plain in Spec. destruct (pl_return pl) eqn:Ret; [|discriminate].
+  destruct (pl_return pl) eqn:Ret; [|discriminate].
   destruct (allocated_context _ _ _) as [rc|] eqn:R; [|discriminate]. injection Spec as <-.
   set (f := call_function c) in *.
   assert (X : In (Item i f pl rc Entry) (items md)).
@@ -1045,7 +1045,7 @@ Proof.
   { unfold call_frame. rewrite Blocks,Var,<- LenArgs,Nat.ltb_irrefl,firstn_all. reflexivity. }
   rewrite F,First in Fr. injection Fr as <-.
   assert (Spec : function_interface sy f = Some (from_plan pl (rc_cx rc))).
-  { unfold function_interface,selected_emitter,sy. rewrite P,Ret,Plain,R. reflexivity. }
+  { unfold function_interface,selected_emitter,sy. rewrite P,Ret,R. reflexivity. }
   assert (Member : In (IFunc f) md) by (now apply nth_error_In in Index).
   assert (BodyEntry : act = (if has_private_entry (entry_plan f pl) then PrivateEntry else Entry) \/
     (act = Entry /\ has_private_entry (entry_plan f pl) = true)).
@@ -3705,7 +3705,7 @@ Proof.
     - assert (Zero : pop = 0) by now apply SelectDirectPacket.short_packet.
       split; [left; lia|]. split; [unfold stack_slack; lia|]. split.
       + pose proof (proj2 (proj2 (SelectRuntime.ready_at _ _ _ Ready)) g (from_plan pl (rc_cx ctx))
-          (Steps.find_direct_in _ _ _ Find) ltac:(unfold function_interface,selected_emitter; now rewrite Lower,Protocol,Simple,Alloc)) as Space.
+          (Steps.find_direct_in _ _ _ Find) ltac:(unfold function_interface,selected_emitter; now rewrite Lower,Protocol,Alloc)) as Space.
         change (depth ctx + 8 + 16 <= limit (call_machine c)) in Space. lia.
       + assert (NoStack : forall i, ~ In (LocStack i) (inputs g)).
         { unfold inputs,typed_locations. rewrite (SelectMixed.mixed_classes _ _ _ _ _ _ _ _ _ Given Params).
@@ -3953,7 +3953,7 @@ Proof.
     depth r + 24 <= limit (call_machine c)).
   { intros plan r L A. unfold sy in L,A. rewrite Lower in L. injection L as <-. rewrite Alloc in A. injection A as <-.
     pose proof (proj2 (proj2 (SelectRuntime.ready_at _ _ _ Ready)) g (from_plan pl (rc_cx ctx))
-      InFile ltac:(unfold function_interface,selected_emitter; now rewrite Lower,Protocol,Simple,Alloc)) as Space.
+      InFile ltac:(unfold function_interface,selected_emitter; now rewrite Lower,Protocol,Alloc)) as Space.
     change (depth ctx + 8 + 16 <= limit (call_machine c)) in Space. lia. }
   assert (NoStack : forall i, ~ In (LocStack i) (inputs g)).
   { rewrite (SelectPacket.packet_inputs _ _ _ _ _ _ _ _ _ Given Fits Params).
@@ -4447,7 +4447,7 @@ Proof.
         fold outgoing. destruct Room as [Zero|Space].
         * destruct (item_facts _ _ Y) as (Index & Simple & _). cbn [body index fn] in Index,Simple. apply nth_error_In in Index.
           pose proof (proj2 (proj2 (SelectRuntime.ready_at _ _ _ Ready)) g (from_plan pl (rc_cx ctx))
-            Index ltac:(unfold function_interface,selected_emitter; now rewrite Lower,Protocol,Simple,Alloc)) as Space.
+            Index ltac:(unfold function_interface,selected_emitter; now rewrite Lower,Protocol,Alloc)) as Space.
           change (depth ctx + 8 + 16 <= limit (call_machine c)) in Space. lia.
         * destruct (SelectRuntime.ready_at _ _ _ Ready) as [[_ (spec & world & _ & _ & _ & Init & (_ & _ & _ & L & _) & _)] _].
           change (0 <= limit (initial world) - stack_slack) in L. rewrite <- Init in L. lia.

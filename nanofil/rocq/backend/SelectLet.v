@@ -16,7 +16,7 @@ Lemma saved_destination sy f pl rc d r : allocated_context sy f pl = Some rc ->
 Proof.
   pose proof (function_numbered f) as Num. unfold allocated_context. cbn zeta.
   destruct (number_func_blocks _ _) as [[[tm cm] names] count] eqn:N.
-  destruct Num as [_ [_ [_ Get]]]. destruct (allocate_regs _ _ _ _) as [rm|] eqn:Alloc; [|discriminate].
+  destruct Num as [_ [_ [_ Get]]]. destruct (function_registers _ _ _ _ _) as [rm|] eqn:Alloc; [|discriminate].
   injection 1 as <-. cbn [rc_reg rc_saves]. rewrite build_rctx_regs. unfold rev'. rewrite <- rev_alt.
   intros Reg Saved. destruct (Get rm d r Reg) as (t & _ & At).
   assert (CS : hreg_callee_saved r = true) by (destruct Saved as [<-|[<-|[<-|[<-|[<-|[]]]]]]; reflexivity).

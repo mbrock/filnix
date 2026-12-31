@@ -71,9 +71,10 @@ Qed.
 (** The allocator skips the hidden snapshot before sorting candidates.
     Therefore the register scan needs only explicit operands. The frame
     scan protects the hidden pointer for the whole invocation. *)
-Lemma snapshot_spilled cm v params bs rm : allocate_regs cm (Some v) params bs = Some rm ->
+Lemma snapshot_spilled f cm v params bs rm : function_registers f cm (Some v) params bs = Some rm ->
   zmap_find_nat v rm = None.
 Proof.
+  unfold function_registers. destruct (setjmp_func f); [injection 1 as <-; reflexivity|].
   assert (Skip : forall entries wm acc, ~ In v (map snd acc) ->
     ~ In v (map snd (collect_eligible_weighted entries (Some v) wm acc))).
   { induction entries as [|[z k] xs IH]; intros wm acc Absent; [exact Absent|].
@@ -168,7 +169,7 @@ Lemma explicit_number t : ~ placed_number pm tm va_snapshot t.
 Proof.
   intros Reg. apply (Mapped _ _ Reg). destruct A as (cm & names & count & _ & Alloc).
   change (placed_number pm tm FrameSlots.va_snapshot t) in Reg.
-  destruct Reg as [T _]. rewrite T in Alloc. exact (snapshot_spilled _ _ _ _ _ Alloc).
+  destruct Reg as [T _]. rewrite T in Alloc. exact (snapshot_spilled _ _ _ _ _ _ Alloc).
 Qed.
 
 Theorem demand_follows pt n t : placed_number pm tm n t -> needed f pt n -> follows pt n t.

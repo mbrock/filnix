@@ -190,8 +190,7 @@ Qed.
     the register assignment that produced those lines. *)
 
 Definition cursor_emitter sy f pl :=
-  if setjmp_func f then Some (ReuseStack (plan_ctx pl))
-  else option_map ReuseAllocated (allocated_context sy f pl).
+  option_map ReuseAllocated (allocated_context sy f pl).
 
 Definition cursor_site sy f pl code ordinal b k raw q fa :=
   let i := Z.of_nat (plan_index (b_insts b) k) in
@@ -211,8 +210,7 @@ Theorem cursor_site_selected sy md f pl code ordinal b k raw rest q x off need f
   Validate.raw_access raw = Some (q,x,off,need) ->
   cursor_witness md f b k = Some (fa,extra) ->
   lower_function sy f = Some pl ->
-  (if setjmp_func f then Some (Emit.function_code false pl) else function_code_allocated sy f pl)
-    = Some code ->
+  function_code_allocated sy f pl = Some code ->
   cursor_site sy f pl code ordinal b k raw q fa.
 Proof.
   intros Valid Fn Block Here Pending Raw Witness Lower Emit.
@@ -226,17 +224,11 @@ Proof.
   rewrite Index in Index'. injection Index' as <-.
   rewrite Fact in Fact'. injection Fact' as <-.
   unfold selected_lines in Chosen. unfold cursor_site, cursor_emitter.
-  destruct (setjmp_func f) eqn:Stack.
-  - rewrite Label in Chosen. subst body.
-    exists (ReuseStack (plan_ctx pl)),ac,first.
-    exact (conj eq_refl (conj (conj Stack eq_refl)
-      (conj Selected (conj Position Lines)))).
-  - destruct Chosen as (rc & ei & Context & Homes & Id & Pick & Body).
-    cbn [chosen_access] in Pick. rewrite Id in Pick. subst ei.
-    rewrite Label in Body. subst body. rewrite Context.
-    exists (ReuseAllocated rc),ac,first.
-    exact (conj eq_refl (conj (conj Stack Homes)
-      (conj Selected (conj Position Lines)))).
+  destruct Chosen as (rc & ei & Context & Homes & Id & Pick & Body).
+  cbn [chosen_access] in Pick. rewrite Id in Pick. subst ei.
+  rewrite Label in Body. subst body. rewrite Context.
+  exists (ReuseAllocated rc),ac,first.
+  exact (conj eq_refl (conj Homes (conj Selected (conj Position Lines)))).
 Qed.
 
 (** ## The scalar instruction

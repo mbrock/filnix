@@ -80,7 +80,6 @@ Proof.
   destruct (Functions _ Member) as (Fits & p & Sub).
   cbn [item_code_allocated] in Emit.
   destruct (lower_function sy f) as [pl|] eqn:Lower; [|discriminate].
-  rewrite (proj1 (supported_convention _ _ Sub)) in Emit.
   destruct (allocated_body_at _ _ _ _ Emit) as (rc & tail & Built & Choice & _).
   rewrite allocation_listing, Built in Emit. injection Emit as <-.
   destruct (chosen_registers _ _ _ _ Choice)

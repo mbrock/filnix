@@ -355,7 +355,7 @@ Lemma linked_tail md os rt (a : addresses rt (output_lines os)) f pl rc :
 Proof.
   intros Built Member Plain P R name Here. assert (In name (symbolic_labels (output_lines os))).
   { rewrite (file_names _ _ _ _ Built). apply in_or_app. left. apply in_flat_map. exists (IFunc f).
-    split; [assumption|]. cbn [item_names]. rewrite P,Plain,R. apply in_or_app. right. apply in_or_app. now right. }
+    split; [assumption|]. cbn [item_names]. rewrite P,R. apply in_or_app. right. apply in_or_app. now right. }
   destruct (label_defined _ _ H) as [pc At]. exists (address_of a pc). exact (linked _ _ a _ _ At).
 Qed.
 

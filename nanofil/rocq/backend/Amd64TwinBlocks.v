@@ -18,10 +18,17 @@ Local Open Scope Z_scope.
 Lemma twin_params x d y side ws : body_params (twin_function x d y side ws) = patch_params.
 Proof. unfold body_params. rewrite twin_fixed. reflexivity. Qed.
 
+Lemma twin_no_setjmp x d y side ws : setjmp_func (twin_function x d y side ws) = false.
+Proof.
+  unfold setjmp_func. destruct side.
+  all: cbn [twin_function twin_insts fn_blocks b_insts existsb orb app flight second_check];
+    induction ws; [reflexivity|exact IHws].
+Qed.
+
 Lemma twin_shared x d y side ws :
   shared_flights (twin_function x d y side ws) = [(TAtom "a",TAtom "p")].
 Proof.
-  unfold shared_flights.
+  unfold shared_flights. rewrite twin_no_setjmp.
   assert (Names : defined_names (fn_params (twin_function x d y side ws))
     (fn_blocks (twin_function x d y side ws)) = defined_names patch_params
     (fn_blocks (twin_function 0 0 0 None []))).

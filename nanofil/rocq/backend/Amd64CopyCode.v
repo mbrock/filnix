@@ -29,7 +29,7 @@ Lemma copy_contract sy n s d ms :
   function_interface sy (copy_loop n s d ms) = Some copy_interface.
 Proof.
   intros Valid Size. unfold function_interface, selected_emitter.
-  rewrite (copy_lower sy _ _ _ _ Valid Size), copy_no_jump, copy_context. reflexivity.
+  rewrite (copy_lower sy _ _ _ _ Valid Size), copy_context. reflexivity.
 Qed.
 
 Lemma copy_kinds n ms : access_check_kinds (copy_pblocks n ms) = [patch_kind n].
@@ -111,5 +111,5 @@ Theorem copy_compiled sy n s d ms :
     Some (copy_listing n (moves s d ms)).
 Proof.
   intros Valid Size. unfold item_code_allocated.
-  rewrite (copy_lower sy _ _ _ _ Valid Size), copy_no_jump. apply copy_emitted.
+  rewrite (copy_lower sy _ _ _ _ Valid Size). apply copy_emitted.
 Qed.

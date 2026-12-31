@@ -41,6 +41,8 @@ Definition function_attempts f pl code :=
     In (PInst (FReused (ALoadPointer d delta es place))) (pb_insts pb) ->
     guarded_read_site f pl code pb d delta es place).
 
+(** A function that calls [setjmp] is included. The register emitter prints
+    its lines too, with every value in the frame and no register assigned. *)
 Definition native_attempts md outputs :=
   forall ordinal f,
     let sy := module_symbols md in
@@ -48,8 +50,7 @@ Definition native_attempts md outputs :=
     exists pl code,
       nth_error outputs ordinal = Some [code] /\
       lower_function sy f = Some pl /\
-      (if setjmp_func f then Some (function_code false pl)
-       else function_code_allocated sy f pl) = Some code /\
+      function_code_allocated sy f pl = Some code /\
       function_attempts f pl code.
 
 Lemma all_attempts md outputs :

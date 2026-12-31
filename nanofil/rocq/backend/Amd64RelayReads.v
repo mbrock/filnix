@@ -12,6 +12,7 @@ From Backend Require Import Asm Plan Fuse FrameSlots Abi Layout Regs Amd64Surviv
   Amd64CopyFuse Amd64CopyLive Amd64CopyPlan Amd64CopyTouches Amd64CopyBlocks
   Amd64Overlay Amd64TwinWords Amd64Relay Amd64RelayFuse Amd64RelayPlan Amd64RelayTouches.
 From Nanofil Require Import IRNotation.
+From Backend Require Amd64RelayIndex.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope list_scope.
@@ -20,10 +21,16 @@ Local Open Scope Z_scope.
 Lemma relay_args d ws : body_params (relay_program d ws) = copy_params.
 Proof. unfold body_params. rewrite relay_fixed. reflexivity. Qed.
 
+Lemma relay_no_setjmp d ws : setjmp_func (relay_program d ws) = false.
+Proof.
+  apply (Amd64RelayIndex.stage_no_jump d (relay_proof d) ws).
+  unfold relay_proof. now destruct (d =? 0).
+Qed.
+
 Lemma relay_shared d ws :
   shared_flights (relay_program d ws) = [(TAtom "a",TAtom "p")].
 Proof.
-  unfold shared_flights.
+  unfold shared_flights. rewrite relay_no_setjmp.
   assert (Names : defined_names (fn_params (relay_program d ws))
       (fn_blocks (relay_program d ws)) = defined_names copy_params
       (fn_blocks (relay_program 0 []))).

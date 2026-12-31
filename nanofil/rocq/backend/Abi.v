@@ -112,8 +112,8 @@ Definition result_ret (r : call_result) : ret_type :=
 (** What a call needs of a function the module defines: its
     linkage, its own signature if it has one, whether it is variadic,
     and whether it calls setjmp. The Prolog compiler keeps no record
-    of the last; Regs.v reads it, because a function that calls
-    setjmp keeps the stack code, which has no private entry. *)
+    of the last; Regs.v reads it, because the compiler calls a
+    function that uses setjmp by its public entry. *)
 Record fentry : Type := mkFentry {
   fe_linkage : term;
   fe_sig : option Z;

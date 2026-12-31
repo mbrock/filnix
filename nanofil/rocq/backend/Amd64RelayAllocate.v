@@ -39,7 +39,7 @@ Theorem relay_accepted d side ws :
   fold_address side ws = false ->
   accepted_map (relay_program d ws) (relay_plan d side ws) relay_tm relay_cm (relay_choice ws).
 Proof.
-  intro Split. unfold accepted_map. rewrite relay_selected, relay_args, relay_numbered by assumption.
+  intro Split. unfold accepted_map, function_registers. rewrite relay_no_setjmp. rewrite relay_selected, relay_args, relay_numbered by assumption.
   split; [apply relay_allocate|apply relay_alloc_valid].
 Qed.
 

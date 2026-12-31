@@ -48,7 +48,7 @@ Local Lemma allocated_parts sy f p code :
 Proof.
   unfold function_code_allocated. cbn zeta.
   destruct (number_func_blocks _ _) as [[[tmap cmap] names] count].
-  destruct (allocate_regs _ _ _ _) as [rm|]; [|discriminate].
+  destruct (function_registers _ _ _ _ _) as [rm|]; [|discriminate].
   destruct (if lines_reach_safepoint _ then _ else _) as [rc body].
   assert (Get : forall xs ys : list line, Some xs = Some ys -> xs = ys) by congruence.
   intro Run. apply Get in Run. subst code. rewrite shared_blocks.

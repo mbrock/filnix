@@ -116,8 +116,8 @@ Qed.
     The result applies to both compiler entry points and
     every check optimization. It includes a static guarantee
     for every paired full, half or scheduled heap check in
-    the final IR. Functions with a nonlocal return use the
-    separate stack emitter. *)
+    the final IR. A function that calls [setjmp] uses the same
+    register emitter with no register assigned. *)
 
 Definition native_sites md outputs :=
   forall ordinal f,

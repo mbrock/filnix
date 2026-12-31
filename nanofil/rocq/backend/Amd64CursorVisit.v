@@ -43,8 +43,7 @@ Lemma resolve_cursor_sound sy md f pl rc table ordinal k code e :
   let spec := from_plan pl (rc_cx rc) in
   valid md = Some true -> In (IFunc f) md ->
   lower_function sy f = Some pl -> cursor_emitter sy f pl = Some (ReuseAllocated rc) ->
-  (if setjmp_func f then Some (Emit.function_code false pl) else function_code_allocated sy f pl)
-    = Some code ->
+  function_code_allocated sy f pl = Some code ->
   location_table (bounds spec) code (symbol spec) table ->
   resolve_cursor sy md f pl rc table ordinal k = Some e ->
   exact_attempt (bounds spec) (symbol spec) code e.

@@ -109,7 +109,8 @@ Theorem word_allocation md f p sy pl tm cm ns count :
   exists rm, choose_registers f pl tm cm = Some rm /\
     valid_alloc cm (parameters f tm) (numbered_blocks pl tm) rm = true.
 Proof.
-  intros Valid Fn Sub Small Lower Numbers. unfold choose_registers.
+  intros Valid Fn Sub Small Lower Numbers. unfold choose_registers, function_registers.
+  rewrite (proj1 (supported_convention _ _ Sub)).
   destruct (word_read_pairs _ _ _ _ _ tm Valid Fn Sub Lower) as [fs Pairs].
   exact (lowered_allocation _ _ _ _ _ _ _ _ _ _ Valid Fn Small
     (proj2 (proj2 (supported_convention _ _ Sub))) Lower Numbers Pairs).

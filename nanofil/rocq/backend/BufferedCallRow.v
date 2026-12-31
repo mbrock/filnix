@@ -186,7 +186,7 @@ Proof.
     - assert (Zero : pop = 0) by now apply SelectDirectPacket.short_packet.
       split; [left; lia|]. split; [unfold stack_slack; lia|]. split.
       + pose proof (SpaceAt g (from_plan pl (rc_cx ctx))
-          (Steps.find_direct_in _ _ _ Find) ltac:(unfold function_interface,selected_emitter; now rewrite Lower,Protocol,Simple,Alloc)) as Space.
+          (Steps.find_direct_in _ _ _ Find) ltac:(unfold function_interface,selected_emitter; now rewrite Lower,Protocol,Alloc)) as Space.
         change (depth ctx + 8 + 16 <= limit (call_machine c)) in Space. lia.
       + assert (NoStack : forall i, ~ In (LocStack i) (inputs g)).
         { unfold inputs,typed_locations. rewrite (SelectMixed.mixed_classes _ _ _ _ _ _ _ _ _ Given Params).

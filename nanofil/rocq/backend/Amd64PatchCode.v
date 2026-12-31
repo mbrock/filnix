@@ -26,7 +26,7 @@ Lemma patch_contract sy n x fs :
   function_interface sy (patch_function n x fs) = Some patch_interface.
 Proof.
   intros Valid Size. unfold function_interface, selected_emitter.
-  rewrite (patch_lower sy _ _ _ Valid Size), patch_no_setjmp, patch_context. reflexivity.
+  rewrite (patch_lower sy _ _ _ Valid Size), patch_context. reflexivity.
 Qed.
 
 Lemma patch_kinds n x fs :
@@ -84,7 +84,7 @@ Proof.
   fold (allocated_blocks (patch_plan n x fs)). rewrite patch_selected, patch_numbered.
   change (nm_find va_snapshot patch_tm) with (@None nat).
   change (names_to_tids patch_tm (map snd patch_params)) with [O].
-  rewrite pointer_allocate, build_patch. fold patch_cx (patch_rc sy true).
+  unfold function_registers. rewrite patch_no_setjmp. rewrite pointer_allocate, build_patch. fold patch_cx (patch_rc sy true).
   rewrite emit_patch_body, no_patch_calls.
   cbn [patch_rc rc_reg rc_class rc_saves]. fold (patch_rc sy false).
   rewrite emit_patch_body.
@@ -102,6 +102,6 @@ Theorem patch_compiled sy n x fs :
   Some (patch_listing n (choose_store x) fs).
 Proof.
   intros Valid Size. unfold item_code_allocated.
-  rewrite (patch_lower sy _ _ _ Valid Size), patch_no_setjmp.
+  rewrite (patch_lower sy _ _ _ Valid Size).
   apply patch_emitted.
 Qed.

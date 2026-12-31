@@ -57,7 +57,7 @@ Qed.
 Theorem copy_accepted n s d ms :
   accepted_map (copy_loop n s d ms) (copy_plan n (moves s d ms)) copy_tm copy_cm (copy_choice ms).
 Proof.
-  unfold accepted_map. rewrite copy_selected, copy_args, copy_numbered.
+  unfold accepted_map, function_registers. rewrite Amd64CopyValid.copy_no_jump. rewrite copy_selected, copy_args, copy_numbered.
   split; [apply copy_allocate|apply copy_alloc_valid].
 Qed.
 

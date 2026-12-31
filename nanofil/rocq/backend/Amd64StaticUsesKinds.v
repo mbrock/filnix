@@ -12,7 +12,7 @@ From Stdlib Require Import List ZArith Bool.
 From Nanofil Require Import Term Maps Syntax Validate Evidence Walk Single Invariant.
 From Backend Require Import Asm Plan Abi Layout EmitInst Emit Regs Amd64Lowering
   Amd64RawLoad Amd64RawStore Amd64LoopOperand Amd64NativeReusePlan
-  Amd64ReusePosition Amd64CompiledAccess Amd64StaticUses.
+  Amd64ReusePosition Amd64PairedLines Amd64CompiledAccess Amd64StaticUses.
 From Backend Require Fuse.
 Import ListNotations.
 Local Open Scope list_scope.
@@ -167,15 +167,14 @@ Definition required_pair f pl code b k raw rest q off :=
   exists test j,
     pending_check (b_insts b) k = Some test /\
     k = S j /\ skipn j (b_insts b) = test :: raw :: rest /\
-    off = 0%Z /\ paired_test q test /\ paired_in_code f pl code b test raw q.
+    off = 0%Z /\ paired_test q test /\ paired_lines f pl code b test raw q.
 
 Theorem classified_position sy md f pl code b k raw rest q x off need :
   Validate.valid md = Some true -> In (IFunc f) md -> In b (fn_blocks f) ->
   skipn k (b_insts b) = raw :: rest ->
   Validate.raw_access raw = Some (q,x,off,need) ->
   lower_function sy f = Some pl ->
-  (if setjmp_func f then Some (Emit.function_code false pl) else function_code_allocated sy f pl)
-    = Some code ->
+  function_code_allocated sy f pl = Some code ->
   required_pair f pl code b k raw rest q off \/
   (pending_check (b_insts b) k = None /\ standalone_kind raw q x off need /\
    static_reuse md f pl code b k raw q).
@@ -197,8 +196,7 @@ Corollary required_pair_in_function sy md f pl code b k raw rest q x off need :
   Validate.raw_access raw = Some (q,x,off,need) ->
   reusing_access raw x = false ->
   lower_function sy f = Some pl ->
-  (if setjmp_func f then Some (Emit.function_code false pl) else function_code_allocated sy f pl)
-    = Some code ->
+  function_code_allocated sy f pl = Some code ->
   required_pair f pl code b k raw rest q off.
 Proof.
   intros Valid Fn Block Here Raw No Lower Emit.

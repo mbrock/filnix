@@ -195,6 +195,6 @@ Qed.
 Theorem moves_accepted n s d ms :
   accepted_map (move_function n s d ms) (move_plan n (moves s d ms)) move_tm move_cm move_homes.
 Proof.
-  unfold accepted_map. rewrite move_selected, move_params, move_numbered.
+  unfold accepted_map, function_registers. rewrite Amd64MovesValid.move_no_setjmp. rewrite move_selected, move_params, move_numbered.
   split; [apply moves_allocate|apply moves_alloc_valid].
 Qed.

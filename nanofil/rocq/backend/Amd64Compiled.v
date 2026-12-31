@@ -91,9 +91,8 @@ Qed.
 (** ## Finding the emitted piece
 
     Each item contributes one piece at the same index as in
-    the module. A function that calls setjmp keeps its stack
-    implementation. Every other function uses the allocated
-    code studied here. *)
+    the module. The register emitter prints every function. In
+    a function that calls [setjmp], it assigns no registers. *)
 
 Definition force_pieces (ps : list (unit -> option (list (list line)))) :=
   Plan.all_some (fun piece => piece tt) ps.
@@ -112,13 +111,14 @@ Proof.
     + exact (IH rest index eq_refl At).
 Qed.
 
+(** A function that calls [setjmp] is included. The register emitter prints
+    its lines too, with every value in the frame and no register assigned. *)
 Lemma emitted_function_piece md outputs f index :
   let sy := module_symbols md in
   force_pieces (module_code_allocated md) = Some outputs ->
   nth_error md index = Some (IFunc f) ->
   exists pl code, lower_function sy f = Some pl /\
-    (if setjmp_func f then Some (Emit.function_code false pl)
-     else function_code_allocated sy f pl) = Some code /\
+    function_code_allocated sy f pl = Some code /\
     nth_error outputs index = Some [code].
 Proof.
   intros sy Forced Here.
@@ -130,8 +130,7 @@ Proof.
   destruct (piece_at _ _ _ _ Forced Piece) as [lines [Built Position]].
   unfold item_piece_allocated, item_code_allocated in Built.
   destruct (lower_function sy f) as [pl|] eqn:Lower; [|discriminate Built].
-  destruct (if setjmp_func f then Some (Emit.function_code false pl)
-            else function_code_allocated sy f pl) as [code|] eqn:Emit; [|discriminate Built].
+  destruct (function_code_allocated sy f pl) as [code|] eqn:Emit; [|discriminate Built].
   injection Built as <-. exists pl,code. auto.
 Qed.
 
@@ -142,9 +141,7 @@ Lemma function_piece md outputs f index :
   exists pl code, lower_function sy f = Some pl /\
     function_code_allocated sy f pl = Some code /\ nth_error outputs index = Some [code].
 Proof.
-  intros sy Forced Here Plain.
-  destruct (emitted_function_piece _ _ _ _ Forced Here) as (pl & code & Lower & Emit & Lines).
-  rewrite Plain in Emit. exists pl,code. exact (conj Lower (conj Emit Lines)).
+  intros sy Forced Here _. exact (emitted_function_piece _ _ _ _ Forced Here).
 Qed.
 
 (** ## Reaching a check

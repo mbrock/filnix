@@ -23,10 +23,10 @@ Import InterpHull.P.I.RM.
 Import ListNotations.
 Local Open Scope list_scope.
 
-(** ## Functions with a nonlocal return
+(** ## Functions compiled without optimization
 
-    A function that calls setjmp keeps its values on the stack.
-    The compiler emits the instructions in block order. Each
+    The unoptimized compiler keeps every value on the stack.
+    It emits the instructions in block order. Each
     block starts with a label and numbers its instructions from
     zero. *)
 
@@ -91,23 +91,11 @@ Qed.
     access has its own instruction and can apply a signed
     displacement to a pointer from an earlier check. *)
 
-Definition paired_in_code f pl code b test raw q :=
-  if setjmp_func f then
-    exists c ac, paired_access test raw q c ac /\
-      stack_lines pl code b (FFused c ac)
-  else paired_lines f pl code b test raw q.
-
-Definition reused_in_code f pl code b raw q v :=
-  if setjmp_func f then
-    exists ac, Fuse.proven_access Fuse.Heap raw q (AtValue v) = Some ac /\
-      stack_lines pl code b (FReused ac)
-  else reused_lines f pl code b raw q v.
-
 Definition raw_in_code ge fr m pl code b k raw q x off need :=
   exists v pp, raw_permission ge fr m q x off need v pp /\
     match pending_check (b_insts b) k with
-    | Some test => off = 0%Z /\ paired_in_code (fr_fn fr) pl code b test raw q
-    | None => reuse_evidence m pp raw q /\ reused_in_code (fr_fn fr) pl code b raw q v
+    | Some test => off = 0%Z /\ paired_lines (fr_fn fr) pl code b test raw q
+    | None => reuse_evidence m pp raw q /\ reused_lines (fr_fn fr) pl code b raw q v
     end.
 
 Lemma access_in_function sy md ge fr m pl code b k raw rest q x off need :
@@ -117,38 +105,27 @@ Lemma access_in_function sy md ge fr m pl code b k raw rest q x off need :
   Validate.raw_access raw = Some (q,x,off,need) ->
   authorized_position ge md fr m b k raw q x off need ->
   lower_function sy f = Some pl ->
-  (if setjmp_func f then Some (function_code false pl) else function_code_allocated sy f pl)
-    = Some code ->
+  function_code_allocated sy f pl = Some code ->
   raw_in_code ge fr m pl code b k raw q x off need.
 Proof.
   intros f Md Fn Block Here Raw (v & pp & Permit & Authority) Lower Emit.
   exists v,pp. split; [exact Permit|].
   destruct (pending_check (b_insts b) k) as [test|] eqn:Pending.
-  - unfold paired_in_code. fold f.
-    destruct (setjmp_func f).
-    + injection Emit as <-.
-      destruct (paired_plan_from_position sy md f pl b k raw rest q x off need test
-        Md Fn Block Here Pending Raw Lower) as (pb & c & ac & Plan & Label & Inst & Pair).
-      split; [exact (paired_access_zero _ _ _ _ _ _ _ _ Raw Pair)|].
-      exists c,ac. exact (conj Pair (stack_instruction _ _ _ _ Plan Label Inst)).
-    + pose proof (paired_lines_from_position sy md f pl code b k raw rest q x off need test
-        Md Fn Block Here Pending Raw Lower Emit) as Lines.
-      exact (conj (paired_zero _ _ _ _ _ _ _ _ _ _ Raw Lines) Lines).
+  - pose proof (paired_lines_from_position sy md f pl code b k raw rest q x off need test
+      Md Fn Block Here Pending Raw Lower Emit) as Lines.
+    exact (conj (paired_zero _ _ _ _ _ _ _ _ _ _ Raw Lines) Lines).
   - destruct Authority as (Evidence & Placement & Lines).
-    split; [exact Evidence|]. unfold reused_in_code. fold f.
-    destruct (setjmp_func f).
-    + injection Emit as <-.
-      destruct (Placement sy pl Lower) as (pb & ac & Plan & Label & Inst & Access).
-      exists ac. exact (conj Access (stack_instruction _ _ _ _ Plan Label Inst)).
-    + exact (Lines sy pl code Lower Emit).
+    split; [exact Evidence|].
+    exact (Lines sy pl code Lower Emit).
 Qed.
 
 (** ## From a compiler entry point to each reached access
 
     A successful build fixes the IR module and the output
     pieces before we choose an execution. The caller needs
-    no information about the compiler's choice of check or
-    whether the function uses registers or the stack. *)
+    no information about the compiler's choice of check.
+    In a function that calls setjmp, these lines keep every value in the
+    frame and use no register to hold one. *)
 
 Definition authorized_runs md outputs :=
   forall globals main args initial m fuel s0 cfg s,
@@ -163,8 +140,7 @@ Definition authorized_runs md outputs :=
       exists index pl code b k,
         nth_error md index = Some (IFunc f) /\ nth_error outputs index = Some [code] /\
         lower_function (module_symbols md) f = Some pl /\
-        (if setjmp_func f then Some (function_code false pl)
-         else function_code_allocated (module_symbols md) f pl) = Some code /\
+        function_code_allocated (module_symbols md) f pl = Some code /\
         In b (fn_blocks f) /\ b_label b = l /\ skipn k (b_insts b) = raw :: rest /\
         b_jump b = j /\ raw_in_code ge fr (c_mem cfg) pl code b k raw q x off need.
 

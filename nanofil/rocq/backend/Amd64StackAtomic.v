@@ -1,4 +1,4 @@
-(** A function that calls [setjmp] keeps its temporaries on the
+(** The unoptimized compiler keeps every temporary on the
     stack. For each atomic pointer access we follow the checked
     address and [[lower]] word through this emitter's argument
     setup. Both words reach the call even when the helper fails

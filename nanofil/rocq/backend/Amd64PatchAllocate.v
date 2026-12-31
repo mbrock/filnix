@@ -130,6 +130,6 @@ Qed.
 Theorem patch_accepted n x fs :
   accepted_map (patch_function n x fs) (patch_plan n x fs) patch_tm patch_cm home_pointer.
 Proof.
-  unfold accepted_map. rewrite patch_selected, patch_params_body, patch_numbered.
+  unfold accepted_map, function_registers. rewrite Amd64PatchValid.patch_no_setjmp. rewrite patch_selected, patch_params_body, patch_numbered.
   split; [apply pointer_allocate|apply pointer_valid].
 Qed.

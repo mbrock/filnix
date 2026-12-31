@@ -1,6 +1,7 @@
 // link: lib/setjmp-mask.c
 /* Nonlocal returns, mutable locals, independent buffers and GC. */
 #include <setjmp.h>
+#include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <stdfil.h>
@@ -136,6 +137,47 @@ static void loop(void)
     _longjmp(saved[0], -257);
 }
 
+static int sum(int count, ...)
+{
+    va_list ap;
+    int total = 0;
+    va_start(ap, count);
+    while (count--)
+        total += va_arg(ap, int);
+    va_end(ap);
+    return total;
+}
+
+/* The second return must find the arguments that this call received,
+   although another variadic call has passed its own since then. Some of
+   them do not fit in registers. The list does not change between the two
+   returns, so C still defines its value. */
+static void variadic(int count, ...)
+{
+    va_list ap;
+    volatile int returns = 0;
+    va_start(ap, count);
+    int first = va_arg(ap, int);
+    int result = _setjmp(a);
+    if (returns++ == 0) {
+        int other = sum(9, 101, 102, 103, 104, 105, 106, 107, 108, 109);
+        zgc_request_and_wait();
+        if (other != 945)
+            abort();
+        _longjmp(a, 77);
+    }
+    zgc_request_and_wait();
+    char *text = va_arg(ap, char *);
+    double half = va_arg(ap, double);
+    long total = 0;
+    for (int i = 3; i < count; i++)
+        total = total * 10 + va_arg(ap, long);
+    va_end(ap);
+    printf("variadic %d %d %s %.1f %ld\n", result, first, text, half, total);
+    if (result != 77 || first != 5 || text[0] != 'k' || half != 2.5 || total != 1234567)
+        abort();
+}
+
 int main(void)
 {
     locals();
@@ -144,5 +186,9 @@ int main(void)
     loop();
     mask_recreate(1);
     mask_recreate(0);
+    char *text = malloc(8);
+    text[0] = 'k';
+    text[1] = 0;
+    variadic(10, 5, text, 2.5, 1L, 2L, 3L, 4L, 5L, 6L, 7L);
     return 0;
 }

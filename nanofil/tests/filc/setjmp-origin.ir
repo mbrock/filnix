@@ -1,0 +1,17 @@
+% A handler that runs inside the loop's own poll jumps back to this
+% frame. The poll wrote its non-catching origin into the frame, and the
+% jump does not restore it. The next call must still see a frame that
+% can catch.
+func(jump_here, export, w, [], [
+    block(start, [], [
+        call(result(tmp(buf), p), global(signal_buffer), []),
+        let(tmp(r), w, setjmp(sigsetjmp), [tmp(buf), const(1)])
+    ], branch(tmp(r), done, queue)),
+    block(queue, [], [call(result(tmp(q), l), global(queue_signal), [])], goto(loop)),
+    block(loop, [phi(tmp(i), l, [queue-const(0), body-tmp(next)])],
+        [let(tmp(more), w, cmp(slt, l), [tmp(i), const(3)])],
+        branch(tmp(more), body, missed)),
+    block(body, [], [let(tmp(next), l, add, [tmp(i), const(1)])], goto(loop)),
+    block(missed, [], [], ret(const(0))),
+    block(done, [], [call(result(tmp(c), w), global(can_catch), [])], ret(tmp(c)))
+]).

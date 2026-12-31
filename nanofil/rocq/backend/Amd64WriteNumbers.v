@@ -103,7 +103,7 @@ Qed.
 Theorem write_shared x d y n m a b steps :
   shared_flights (write_function x d y n m a b steps) = [(TAtom "a",TAtom "p")].
 Proof.
-  unfold shared_flights.
+  unfold shared_flights. rewrite writes_no_jump.
   assert (Names : defined_names (fn_params (write_function x d y n m a b steps))
       (fn_blocks (write_function x d y n m a b steps)) =
     [TAtom "p"; TAtom "chk0"; TAtom "a"; TAtom "chk1"] ++ later_names 2 steps).

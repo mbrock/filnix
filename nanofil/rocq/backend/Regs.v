@@ -1971,9 +1971,10 @@ Definition has_private_entry (p : plan) : bool :=
 
 (** Whether a direct call of f may take its private entry: this
     module defines f with local linkage (Abi.direct_target has already
-    made it the implementation, so not variadic and not weak), and f
-    does not call setjmp, since such a function keeps the stack code
-    ([item_code_allocated]), which has no private entry. *)
+    made it the implementation, so not variadic and not weak). We still
+    call a function that uses setjmp by its public entry. No proof
+    selects such a function yet, and our rules for a private call ask
+    for a selected callee. *)
 Definition private_callee (rc : rctx) (f : name) : bool :=
   match nm_find f (sy_funcs (rc_sy rc)) with
   | Some fe => is_atom "local" (fe_linkage fe) && negb (fe_setjmp fe)
@@ -2074,7 +2075,8 @@ Definition rentry_lines (rc : rctx) (p : plan) : list line :=
       else [])
   ++ (let '(ls, _, _) := typed_locations (pl_incoming p) ret in
       if has_private_entry p then rpublic_incoming_acc rc (pl_incoming p) ls []
-      else rtyped_incoming_acc rc false (pl_incoming p) ls []).
+      else rtyped_incoming_acc rc false (pl_incoming p) ls [])
+  ++ entry_snapshots cx p.
 
 (** Exception exit with callee-saved registers restored. *)
 Definition rexc_exit_lines (rc : rctx) (ret : protocol) : list line :=
@@ -3165,6 +3167,21 @@ Definition rva_arg_load (rc : rctx) (b : name) (index : string) (k : class) (d :
   | _ => todo "va_arg class"
   end.
 
+(** Whether every value lives in a linked frame. The second return from
+    setjmp restores the frame's slots from a snapshot. It would not
+    bring back a value that lived only in a register. *)
+Definition frame_only (rc : rctx) : bool :=
+  match ZMap.elements (rc_reg rc), rc_saves rc with
+  | [], [] => rc_framed rc
+  | _, _ => false
+  end.
+
+(** We use the reference emitter's lines for setjmp. This frame has no
+    slot for the shadow of a [[phi]], so we leave shadows out of the
+    snapshot. We store the call origin again each time setjmp returns.
+    A signal handler can run inside a poll and jump back to this frame.
+    The poll left an origin that cannot catch, and the jump does not
+    restore ours. *)
 Definition raction_lines (rc : rctx) (b : name) (index : string) (a : action) : list line :=
   let cx := rc_cx rc in
   match a with
@@ -3219,7 +3236,12 @@ Definition raction_lines (rc : rctx) (b : name) (index : string) (a : action) : 
               ins "lea" "q" [mem (- ls_aux s) "rbp"; reg "rax"]]
           ++ slot_store cx "rax" (KStackAux x)
       end
-  | AReturnsTwice _ _ _ _ _ => todo "setjmp under register allocation"
+  | AReturnsTwice d kind buf mask ks =>
+      if frame_only rc
+      then setjmp_lines cx b index d kind buf mask
+             (filter (fun k => match k with KShadow _ => false | _ => true end) ks)
+           ++ origin_store cx "c"
+      else todo "setjmp with values in registers"
   end.
 
 (** ## Emitting instructions, returns, branches and blocks *)
@@ -3510,8 +3532,11 @@ Fixpoint flight_param_lowers_acc (params : list name) (ins : list inst)
 
 (** Only functions with candidates need the count. The same
     table that guards proof reuse counts parameters, [[phi]]s and
-    all the results of each instruction. *)
+    all the results of each instruction. A function that calls setjmp
+    shares nothing, because its snapshot lists the slots of the
+    original plan. *)
 Definition shared_flights (f : func) : list (name * name) :=
+  if setjmp_func f then [] else
   let params := map snd (fn_params f) in
   let fps := fold_left (fun acc b => flight_param_lowers_acc params (b_insts b) acc)
                        (fn_blocks f) [] in
@@ -3562,6 +3587,14 @@ Definition share_param_lowers (f : func) (p : plan) : plan :=
              (pl_nlocals p) (pl_sites p)
   end.
 
+(** The registers that hold the function's values. A function that
+    calls setjmp gets none, so its second return can restore every value
+    from the frame. The emitter and every proof about its output read
+    the choice from here. *)
+Definition function_registers (f : func) (cmap : ZMap.t class) (va_tid : option nat)
+    (param_tids : list nat) (rbs : list rblock) : option (ZMap.t hreg) :=
+  if setjmp_func f then Some (ZMap.empty hreg) else allocate_regs cmap va_tid param_tids rbs.
+
 (** Compile [f] and its ABI [plan] [p] with register allocation,
     returning `None` if [valid_alloc] rejects the assignment. *)
 Definition function_code_allocated (sy : symbols) (f : func) (p0 : plan) : option (list line) :=
@@ -3577,7 +3610,7 @@ Definition function_code_allocated (sy : symbols) (f : func) (p0 : plan) : optio
   let rbs := eblocks_to_r_acc tmap bmap O ebs [] in
   let param_tids := names_to_tids tmap (map snd bparams) in
   let va_tid := nm_find va_snapshot tmap in
-  let* rm := allocate_regs cmap va_tid param_tids rbs in
+  let* rm := function_registers f cmap va_tid param_tids rbs in
   let rcb := build_rctx p names cmap rm in
   let cx := rc_cx rcb in
   let rc0 := mkRCtx cx (rc_reg rcb) (rc_class rcb) (rc_saves rcb) true sy in
@@ -3608,17 +3641,15 @@ Definition function_code_allocated (sy : symbols) (f : func) (p0 : plan) : optio
         ++ origins cx p kinds
         ++ unreachable_message cx bs).
 
-(** Lines of one module [item] under register allocation. A function
-    that calls setjmp keeps its stack code with reference selection,
-    as `placed_lines/7` and `regs_asm/6` keep it: a value that lived
-    only in a register across the setjmp would not come back on its
-    second return. *)
+(** Lines of one module [item] under register allocation. The Prolog
+    compiler keeps the stack code of a function that calls setjmp. Here
+    the same emitter handles every function, and [function_registers]
+    leaves such a function without registers. *)
 Definition item_code_allocated (sy : symbols) (it : item) : option (list line) :=
   match it with
   | IFunc f =>
       let* p := lower_function sy f in
-      if setjmp_func f then Some (function_code false p)
-      else function_code_allocated sy f p
+      function_code_allocated sy f p
   | IOutside _ _ => None
   | IData n lk align items => Some (data_lines n lk align items)
   | IAlias n lk target => Some (alias_lines sy n lk target)

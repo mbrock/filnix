@@ -25,13 +25,12 @@ Local Open Scope nat_scope.
 
 (** ## The start of the payload sequence
 
-    We recover the same register or stack context as the
+    We recover the same register context as the
     emitter. It determines both the length of the payload
     sequence and the function name in the failure label. *)
 
 Definition selected_emitter sy f pl :=
-  if setjmp_func f then Some (ReuseStack (plan_ctx pl))
-  else option_map ReuseAllocated (allocated_context sy f pl).
+  option_map ReuseAllocated (allocated_context sy f pl).
 
 Definition recognize_body code pc (lines : list line) em b j ac :=
   let body := reuse_body em b (Z.of_nat j) ac in
@@ -90,13 +89,10 @@ Lemma emitter_layout sy f pl pb j lines v side n r al ac :
       reuse_body em (pb_label pb) (Z.of_nat j) ac.
 Proof.
   intro Place. unfold selected_lines, selected_emitter.
-  destruct (setjmp_func f).
-  - intros ->. exists (ReuseStack (plan_ctx pl)),(flight_load (plan_ctx pl) v).
-    split; [reflexivity|]. destruct side; cbn [aligned_check inst_lines]; now rewrite Place.
-  - intros (rc & ei & Context & _ & Id & Pick & ->).
-    exists (ReuseAllocated rc),(before_guard rc ei v). split; [now rewrite Context|].
-    rewrite (allocated_guard_layout rc (pb_label pb) _ _ _ _ _ _ _ _ _ Place Pick), Id.
-    reflexivity.
+  intros (rc & ei & Context & _ & Id & Pick & ->).
+  exists (ReuseAllocated rc),(before_guard rc ei v). split; [now rewrite Context|].
+  rewrite (allocated_guard_layout rc (pb_label pb) _ _ _ _ _ _ _ _ _ Place Pick), Id.
+  reflexivity.
 Qed.
 
 Lemma recognize_selected sy f pl code ordinal b k pc lines pb side n r al em setup ac :

@@ -89,7 +89,7 @@ Theorem byte_with_hint sy f pl em code first steps d a entry table loc root :
   caller_byte a entry code first steps loc root d.
 Proof.
   intros Lower Ordinary Context <- Visits Hint Rows.
-  unfold cursor_emitter in Context. rewrite Ordinary in Context.
+  unfold cursor_emitter in Context.
   unfold hint_summary in Hint. rewrite Lower in Hint.
   destruct (allocated_context sy f pl) as [rc|] eqn:Allocated; [|discriminate].
   injection Context as <-. injection Hint as <- <- Checked Claims.

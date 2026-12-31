@@ -70,16 +70,13 @@ Lemma selected_guard_layout sy f pl pb j body v side n r al ac :
     body = setup ++ guard_lines (reuse_context em) side n r al ++
       reuse_body em (pb_label pb) (Z.of_nat j) ac.
 Proof.
-  intro Place. unfold selected_lines. destruct (setjmp_func f) eqn:Stack.
-  - intros ->. exists (ReuseStack (plan_ctx pl)),(flight_load (plan_ctx pl) v).
-    split; [exact (conj Stack eq_refl)|]. split; [reflexivity|].
-    destruct side; cbn [aligned_check inst_lines]; now rewrite Place.
-  - intros (rc & ei & _ & Homes & Id & Pick & ->).
-    exists (ReuseAllocated rc),(before_guard rc ei v).
-    split; [exact (conj Stack Homes)|]. split.
-    + exists ei. exact (conj Id (conj Pick eq_refl)).
-    + rewrite (allocated_guard_layout rc (pb_label pb) _ _ _ _ _ _ _ _ _ Place Pick), Id.
-      reflexivity.
+  intro Place. unfold selected_lines.
+  intros (rc & ei & _ & Homes & Id & Pick & ->).
+  exists (ReuseAllocated rc),(before_guard rc ei v).
+  split; [exact Homes|]. split.
+  - exists ei. exact (conj Id (conj Pick eq_refl)).
+  - rewrite (allocated_guard_layout rc (pb_label pb) _ _ _ _ _ _ _ _ _ Place Pick), Id.
+    reflexivity.
 Qed.
 
 (** ## The guard and the payload

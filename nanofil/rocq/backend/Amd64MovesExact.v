@@ -102,7 +102,7 @@ Lemma moves_interface_exact sy n s d ms :
 Proof.
   unfold function_interface, selected_emitter. rewrite moves_plan_exact.
   destruct (moves_encodable _ _); [|reflexivity].
-  rewrite move_no_setjmp, moves_context. reflexivity.
+  rewrite moves_context. reflexivity.
 Qed.
 
 Theorem move_output_exact n s d ms :
@@ -113,7 +113,7 @@ Theorem move_output_exact n s d ms :
 Proof.
   unfold move_output, emit_explained, item_code_allocated.
   rewrite moves_plan_exact, moves_interface_exact. destruct (moves_encodable _ _); [|reflexivity].
-  rewrite move_no_setjmp, moves_context, moves_emitted.
+  rewrite moves_context, moves_emitted.
   rewrite explain_move_plan. reflexivity.
 Qed.
 

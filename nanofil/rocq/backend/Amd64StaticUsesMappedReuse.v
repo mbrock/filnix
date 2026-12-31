@@ -139,11 +139,10 @@ Lemma reused_selection_lines sy f pl pb j body ac :
   exists em, reuse_emission f pl em /\
     body = reuse_lines em (pb_label pb) (Z.of_nat j) ac.
 Proof.
-  unfold selected_lines. destruct (setjmp_func f) eqn:Stack.
-  - intros Lines. exists (ReuseStack (plan_ctx pl)). exact (conj (conj Stack eq_refl) Lines).
-  - intros (rc & ei & _ & Homes & Id & Pick & Lines).
-    exists (ReuseAllocated rc). split; [exact (conj Stack Homes)|].
-    cbn [chosen_access] in Pick. rewrite Id in Pick. subst ei. exact Lines.
+  unfold selected_lines.
+  intros (rc & ei & _ & Homes & Id & Pick & Lines).
+  exists (ReuseAllocated rc). split; [exact Homes|].
+  cbn [chosen_access] in Pick. rewrite Id in Pick. subst ei. exact Lines.
 Qed.
 
 Definition mapped_reuse sy md f pl code ordinal b k raw q x off need :=
@@ -198,8 +197,7 @@ Corollary classified_native_position sy md f pl code ordinal b k raw rest q x of
   skipn k (b_insts b) = raw :: rest ->
   Validate.raw_access raw = Some (q,x,off,need) ->
   lower_function sy f = Some pl ->
-  (if setjmp_func f then Some (Emit.function_code false pl) else function_code_allocated sy f pl)
-    = Some code ->
+  function_code_allocated sy f pl = Some code ->
   positioned_use sy md f pl code ordinal b k raw q /\
   (required_pair f pl code b k raw rest q off \/
    (pending_check (b_insts b) k = None /\

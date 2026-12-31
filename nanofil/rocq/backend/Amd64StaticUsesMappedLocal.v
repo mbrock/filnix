@@ -21,7 +21,7 @@ Local Open Scope nat_scope.
 (** ## The object in the selected frame
 
     The validator excludes named local objects from a
-    function that uses the stack fallback for [setjmp].
+    function that calls [setjmp].
     The register emitter keeps a local check separate from
     any preceding pointer calculation. *)
 
@@ -36,7 +36,6 @@ Lemma selected_local_layout sy f pl code pb j lines id off n r al ac extent :
       local_body (ReuseAllocated rc) (pb_label pb) (Z.of_nat j) ac.
 Proof.
   intros Emit Stack Planned Selection. unfold selected_lines in Selection.
-  rewrite Stack in Selection.
   destruct Selection as (rc & ei & Context & Homes & Id & Pick & ->).
   destruct (allocated_body_at _ _ _ _ Emit) as (rc' & post & Built & Choice & _).
   rewrite Context in Built. injection Built as <-.
@@ -85,8 +84,7 @@ Theorem local_position sy md f pl code ordinal b k raw rest q id off n r al x de
   Validate.raw_access raw = Some (q,x,delta,need) ->
   pending_check (b_insts b) k = Some (Let q A (CheckLocal id off n r al) []) ->
   lower_function sy f = Some pl ->
-  (if setjmp_func f then Some (Emit.function_code false pl) else function_code_allocated sy f pl)
-    = Some code ->
+  function_code_allocated sy f pl = Some code ->
   positioned_use sy md f pl code ordinal b k raw q ->
   delta = 0%Z /\ local_parameters off n al /\ covers_operand x need n r al /\
   mapped_local sy f pl code ordinal b k raw q id off n r al x need.
@@ -99,7 +97,6 @@ Proof.
   destruct (validated_local_plan _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
     Valid Fn Block Before Raw Lower) as
     (-> & Params & Covers & Well & Stack & extent & _ & _ & Declared & Size & Planned & _).
-  rewrite Stack in Emit.
   destruct (selected_local_layout _ _ _ _ _ _ _ _ _ _ _ _ _ _ Emit Stack Planned Selection)
     as (rc & Context & Homes & (obj & Found & <- & Bounds) & Eq).
   rewrite Label in Eq. subst lines.

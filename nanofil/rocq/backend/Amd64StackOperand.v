@@ -1,4 +1,4 @@
-(** A function with a nonlocal return uses the stack emitter.
+(** The unoptimized compiler keeps every value on the stack.
     Every attempt to reach an integer operand still has to pass
     the preceding [[check]]. We identify the effective address of
     that operand even if the instruction itself faults. *)

@@ -39,7 +39,7 @@ Local Open Scope Z_scope.
     of the step and leaves its algorithm opaque. *)
 
 Definition choose_registers f pl tm cm :=
-  allocate_regs cm (nm_find FrameSlots.va_snapshot tm)
+  function_registers f cm (nm_find FrameSlots.va_snapshot tm)
     (parameters f tm) (numbered_blocks pl tm).
 
 Definition certify md f pl rc :=
@@ -68,7 +68,7 @@ Proof.
   unfold context_selection. fold (numbering f). destruct (numbering f) as [[[tm cm] ns] count].
   intros (rm & Chosen & Same). exists tm,cm,ns,count,rm.
   split; [reflexivity|]. split; [exact Chosen|]. split; [|exact Same].
-  now apply allocate_regs_valid in Chosen.
+  exact (function_registers_valid _ _ _ _ _ _ Chosen).
 Qed.
 
 Definition supported_native f := fits_budget f /\ exists p, supported_function p f.
@@ -92,7 +92,7 @@ Proof.
     as (tm & cm & ns & count & rm & Numbers & Chosen & Alloc & Same).
   exists rc,(from_plan pl (rc_cx rc)),(emitted_rows md f p pl rc tm rm).
   split; [exact Built|]. split.
-  - unfold function_interface, selected_emitter. rewrite Lower, (proj1 (supported_convention _ _ Sub)),
+  - unfold function_interface, selected_emitter. rewrite Lower,
       (proj1 (word_plan _ _ _ _ _ Valid Fn Sub Lower)), Built. reflexivity.
   - split.
     + exact (certificate_produced _ _ _ _ _ _ _ _ _ _ (proj1 Sub) Numbers Chosen).
@@ -123,7 +123,7 @@ Theorem ordinary_checked md f sy code :
 Proof.
   intros Valid Fn Shape. destruct Shape as [Fits [p Sub]].
   cbn [item_code_allocated]. destruct (lower_function sy f) as [pl|] eqn:Lower; [|discriminate].
-  rewrite (proj1 (supported_convention _ _ Sub)). intro Emit.
+  intro Emit.
   destruct (register_emission_checked md f sy pl code Valid Fn
     (conj Fits (ex_intro _ p Sub)) Lower Emit) as (rc & spec & rows & Built & Spec & Produced & Pass).
   exists pl,rc,spec,rows. split; [reflexivity|]. split; [exact Built|]. split; [exact Emit|].

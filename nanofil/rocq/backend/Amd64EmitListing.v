@@ -40,7 +40,7 @@ Proof.
   unfold function_code_allocated, allocated_context. cbn zeta.
   destruct (number_func_blocks _ _) as [[[tm cm] names] count].
   rewrite Amd64Survives.blocks_shared. fold (allocated_blocks pl).
-  destruct (allocate_regs _ _ _ _); [|reflexivity].
+  destruct (function_registers _ _ _ _ _); [|reflexivity].
   unfold entry_plan. cbn zeta. destruct (lines_reach_safepoint _).
   all: unfold allocated_listing, allocated_head, allocated_tail, symbol_lines, entry_plan;
     cbv beta iota zeta delta [option_map]; rewrite <- !app_assoc; reflexivity.

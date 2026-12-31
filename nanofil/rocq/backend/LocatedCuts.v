@@ -88,7 +88,7 @@ Qed.
 
 Definition assignment f pl tm rm := exists cm names count,
   numbering f = (tm,cm,names,count) /\
-  allocate_regs cm (nm_find FrameSlots.va_snapshot tm) (parameters f tm)
+  function_registers f cm (nm_find FrameSlots.va_snapshot tm) (parameters f tm)
     (numbered_blocks pl tm) = Some rm.
 
 Lemma register_number sy f pl rc : allocated_context sy f pl = Some rc ->
@@ -100,7 +100,7 @@ Proof.
   pose proof (function_numbered f) as Num. unfold allocated_context. cbn zeta.
   destruct (number_func_blocks _ _) as [[[tm cm] names] count] eqn:N.
   destruct Num as [_ [_ [Index Get]]].
-  destruct (allocate_regs _ _ _ _) as [rm|] eqn:Alloc; [|discriminate].
+  destruct (function_registers _ _ _ _ _) as [rm|] eqn:Alloc; [|discriminate].
   intro E. injection E as <-. exists tm, rm. split.
   - exists cm, names, count. now split.
   - split.
@@ -120,7 +120,7 @@ Lemma checked_assignment f pl tm rm t r : assignment f pl tm rm -> zmap_find_nat
     checked rm (numbered_blocks pl tm) ins outs.
 Proof.
   intros (cm & names & count & N & Alloc) Reg.
-  pose proof (allocate_regs_valid _ _ _ _ _ Alloc) as Pass. unfold valid_alloc in Pass.
+  pose proof (function_registers_valid _ _ _ _ _ _ Alloc) as Pass. unfold valid_alloc in Pass.
   destruct (ZMap.elements rm) as [|head rest] eqn:Entries.
   - apply zmap_find_in_elements in Reg. rewrite Entries in Reg. contradiction.
   - destruct (negb (classes_eligible _ _)); [discriminate|].

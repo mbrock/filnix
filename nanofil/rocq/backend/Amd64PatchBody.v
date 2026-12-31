@@ -136,6 +136,6 @@ Proof.
   rewrite patch_numbers, patch_params_body, patch_selected, patch_numbered.
   change (nm_find va_snapshot patch_tm) with (@None nat).
   change (names_to_tids patch_tm (map snd patch_params)) with [O].
-  rewrite pointer_allocate. unfold entry_plan. rewrite patch_sharing, build_patch.
+  unfold function_registers. rewrite patch_no_setjmp. rewrite pointer_allocate. unfold entry_plan. rewrite patch_sharing, build_patch.
   fold patch_cx (patch_rc sy true). rewrite emit_patch_body, no_patch_calls. reflexivity.
 Qed.

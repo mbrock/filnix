@@ -91,7 +91,7 @@ Local Definition computed_layout f pl :=
   let ebs := allocated_blocks pl in
   let bm := number_eblocks_labels ebs O nm_empty in
   let params := names_to_tids tm (map snd (body_params f)) in
-  match allocate_regs cm (nm_find FrameSlots.va_snapshot tm) params
+  match function_registers f cm (nm_find FrameSlots.va_snapshot tm) params
     (eblocks_to_r_acc tm bm O ebs []) with
   | Some rm => back_layout (build_rctx (entry_plan f pl) (rev' names) cm rm)
   | None => False

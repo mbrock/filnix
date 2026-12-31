@@ -20,6 +20,7 @@ From Backend Require Import Asm Plan Layout EmitOps EmitInst Abi Emit Regs Amd64
   Amd64EmitEdges Amd64EmitLiveness Amd64EmitAllocation Amd64Survives Amd64AuditInterface
   Amd64WordSubset Amd64WordEvidence Amd64WordSelection Amd64WordContract Amd64WordState Amd64WordBody.
 From Backend Require Import Amd64EmitOperand Amd64WordProbe.
+From Backend Require Amd64Setjmp.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope list_scope.
@@ -163,7 +164,7 @@ Qed.
 
 Definition word_entry p f pl :=
   word_parameters p (fn_params f) /\ pl_return pl = Plan.Registers /\
-  pl_incoming pl = fast_params (fn_params f).
+  pl_incoming pl = fast_params (fn_params f) /\ pl_sites pl = [].
 
 Lemma validated_entry_plan md f p sy pl :
   Validate.valid md = Some true -> In (IFunc f) md -> supported_function p f ->
@@ -173,8 +174,9 @@ Proof.
   pose proof (proj1 (word_plan _ _ _ _ _ Valid Fn Sub Lower)) as Ret.
   pose proof (lowered_words _ _ _ Lower) as Incoming.
   rewrite (proj2 (proj2 (supported_convention _ _ Sub))) in Incoming.
+  pose proof (Amd64Setjmp.no_setjmp_sites _ _ _ Lower (proj1 (supported_convention _ _ Sub))) as Sites.
   unfold entry_plan, share_param_lowers. destruct (shared_flights f);
-    exact (conj (proj1 Sub) (conj Ret Incoming)).
+    exact (conj (proj1 Sub) (conj Ret (conj Incoming Sites))).
 Qed.
 
 Lemma word_shim (rc : rctx) p f pl :
@@ -182,7 +184,7 @@ Lemma word_shim (rc : rctx) p f pl :
   let '(ls,_,_) := typed_locations (pl_incoming pl) (pl_return pl) in
   private_shim_acc (pl_incoming pl) ls [] = [].
 Proof.
-  intros [Params [Ret Ws]]. rewrite Ret, Ws.
+  intros [Params [Ret [Ws _]]]. rewrite Ret, Ws.
   pose proof (argument_moves rc _ _ Params) as Moves.
   cbv zeta in Moves. destruct (typed_locations _ _) as [[ls _] _]. exact (proj1 Moves).
 Qed.
@@ -191,9 +193,9 @@ Lemma incoming_lines rc p f pl :
   word_entry p f pl ->
   rentry_lines rc pl = opening_lines rc pl ++ argument_lines rc p (fn_params f).
 Proof.
-  intros [Params [Ret Ws]].
-  unfold rentry_lines, opening_lines, reservation_lines, initialize_lines.
-  rewrite Ret, Ws. pose proof (argument_moves rc _ _ Params) as Moves.
+  intros [Params [Ret [Ws Sites]]].
+  unfold rentry_lines, opening_lines, reservation_lines, initialize_lines, entry_snapshots.
+  rewrite Ret, Ws, Sites. change (setjmp_snapshots _ _ (Liveness.nsort [])) with (@nil line). rewrite app_nil_r. pose proof (argument_moves rc _ _ Params) as Moves.
   cbv zeta in Moves. destruct (typed_locations _ _) as [[ls _] _].
   destruct Moves as [_ [Private [Public Direct]]].
   rewrite Private, Public, Direct. destruct (has_private_entry pl); rewrite <- !app_assoc; reflexivity.

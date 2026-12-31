@@ -74,44 +74,39 @@ Local Open Scope nat_scope.
 Local Definition no_lines (_ : nat) : option (nat * list line) := None.
 
 (** The register emitter computes its context once per function
-    and the starting line once per requested block. A function
-    that uses setjmp follows the original stack lookup. *)
+    and the starting line once per requested block. *)
 Local Definition block_lookup sy f pl : nat -> block -> nat -> option (nat * list line) :=
-  if setjmp_func f then
-    fun ordinal _ k => located_lines sy f pl ordinal k
-  else
-    match allocated_context sy f pl with
-    | None => fun _ _ => no_lines
-    | Some rc =>
-        let reads := plan_reads pl in
-        let ebs := allocated_blocks pl in
-        let head := List.length (allocated_head f pl rc) in
-        fun ordinal b =>
-          match nth_error (pl_blocks pl) ordinal with
-          | None => no_lines
-          | Some pb =>
-              let eb := build_eblock reads pb in
-              let start := head + List.length (preceding_blocks rc ordinal ebs) in
-              fun k =>
-                let j := Z.of_nat (plan_index (b_insts b) k) in
-                let before := before_index j (eb_insts eb) in
-                match nth_error (eb_insts eb) (List.length before) with
-                | None => None
-                | Some ei =>
-                    let emit := reinst_lines rc (eb_label eb) in
-                    Some (start + S (List.length (flat_map emit before)), emit ei)
-                end
-          end
-    end.
+  match allocated_context sy f pl with
+  | None => fun _ _ => no_lines
+  | Some rc =>
+      let reads := plan_reads pl in
+      let ebs := allocated_blocks pl in
+      let head := List.length (allocated_head f pl rc) in
+      fun ordinal b =>
+        match nth_error (pl_blocks pl) ordinal with
+        | None => no_lines
+        | Some pb =>
+            let eb := build_eblock reads pb in
+            let start := head + List.length (preceding_blocks rc ordinal ebs) in
+            fun k =>
+              let j := Z.of_nat (plan_index (b_insts b) k) in
+              let before := before_index j (eb_insts eb) in
+              match nth_error (eb_insts eb) (List.length before) with
+              | None => None
+              | Some ei =>
+                  let emit := reinst_lines rc (eb_label eb) in
+                  Some (start + S (List.length (flat_map emit before)), emit ei)
+              end
+        end
+  end.
 
 Local Lemma block_lookup_exact sy f pl ordinal b k :
   nth_error (fn_blocks f) ordinal = Some b ->
   block_lookup sy f pl ordinal b k = located_lines sy f pl ordinal k.
 Proof.
   intro Block. unfold block_lookup.
-  destruct (setjmp_func f) eqn:Stack; [reflexivity|].
   unfold located_lines. rewrite Block.
-  rewrite Stack. destruct (allocated_context sy f pl) as [rc|].
+  destruct (allocated_context sy f pl) as [rc|].
   2: destruct (nth_error (pl_blocks pl) ordinal); reflexivity.
   cbn beta iota zeta.
   destruct (nth_error (pl_blocks pl) ordinal) as [pb|]; [|reflexivity].

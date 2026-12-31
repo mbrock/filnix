@@ -104,7 +104,7 @@ Qed.
 Theorem over_accepted x d f fs :
   accepted_map (over_function x d (f :: fs)) (over_plan x d (f :: fs)) over_tm over_cm move_homes.
 Proof.
-  unfold accepted_map. rewrite over_selected, over_params, over_numbered.
+  unfold accepted_map, function_registers. rewrite over_no_setjmp. rewrite over_selected, over_params, over_numbered.
   split; [apply over_allocate|apply over_allocation_valid].
 Qed.
 

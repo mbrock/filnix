@@ -322,5 +322,5 @@ Proof.
   exists rc,tm,cm,ns,count,rm. split; [exact Built|]. split; [reflexivity|].
   split; [reflexivity|]. split; [exact Context|].
   rewrite Context. eapply any_assignment; [exact Valid|exact Fn|exact Lower|exact Numbers|].
-  now apply allocate_regs_valid in Allocated.
+  exact (function_registers_valid _ _ _ _ _ _ Allocated).
 Qed.

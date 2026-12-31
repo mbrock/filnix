@@ -146,7 +146,7 @@ Theorem explain_listing md sy f :
 Proof.
   unfold explain. destruct (native_word f) eqn:Test; [|reflexivity].
   apply native_word_spec in Test as [_ [p Sub]].
-  cbn [item_code_allocated]. rewrite (proj1 (supported_convention _ _ Sub)).
+  cbn [item_code_allocated].
   destruct (lower_function sy f) as [pl|].
   - destruct (proj1 Sub) as (tail & -> & _); apply explain_plan_listing.
   - now destruct (proj1 Sub) as (tail & -> & _).
@@ -186,7 +186,7 @@ Proof.
   { destruct (proj1 Sub) as (tail & One & _); now rewrite One in Produced. }
   rewrite Same in Result. injection Result as <-.
   rewrite Spec. unfold function_interface, selected_emitter in Spec.
-  rewrite Lower, (proj1 (supported_convention _ _ Sub)),
+  rewrite Lower,
     (proj1 (word_plan _ _ _ _ _ Valid Fn Sub Lower)), Built in Spec.
   injection Spec as <-. split; [reflexivity|exact Checked].
 Qed.

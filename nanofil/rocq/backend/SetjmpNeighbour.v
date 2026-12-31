@@ -11,12 +11,13 @@
 
 From Stdlib Require Import List String ZArith Bool.
 From Stdlib Require Fin.
-From Nanofil Require Import Term Syntax Validate ValidFast.
+From Nanofil Require Import Term Maps Syntax Validate ValidFast.
 From Nanofil Require IRNotation.
 From Backend Require Import Amd64Procedure Amd64AuditCompiler Amd64Compiled Regs Gimso
   SelectRep SelectDriver SelectFamilies.
 From Backend Require SelectScope SelectRuntime SelectLibrary SelectReads OpenIR Certified
-  FunctionImage Joint LinkedSafety Ownership.
+  FunctionImage Joint LinkedSafety Ownership SelectTotal Amd64EmitAllocation
+  Amd64StaticUsesLines Amd64AuditInterface Amd64AuditOperand.
 Import ListNotations.
 Local Open Scope Z_scope.
 Local Open Scope string_scope.
@@ -60,6 +61,43 @@ Proof.
   unfold Joint.file_check_with in File. apply andb_true_iff in File as [_ File].
   destruct (force_pieces _) as [os|]; [|discriminate]. apply andb_true_iff in File as [_ All].
   rewrite (no_items _ _ f Member Jumps) in All. discriminate.
+Qed.
+
+(** ## What the file still says about the function
+
+    A theorem about a neighbour asks its caller for enough stack for every
+    function of the file. We show that this condition does not skip a
+    function that calls [setjmp]. The emitter assigns such a function no
+    registers, and that choice cannot fail. *)
+
+Lemma setjmp_registers f classes va params blocks : setjmp_func f = true ->
+  function_registers f classes va params blocks = Some (ZMap.empty hreg).
+Proof. intro Jumps. unfold function_registers. now rewrite Jumps. Qed.
+
+(** The register allocator still decides for every other function. *)
+Lemma ordinary_registers f classes va params blocks : setjmp_func f = false ->
+  function_registers f classes va params blocks = allocate_regs classes va params blocks.
+Proof. intro Plain. unfold function_registers. now rewrite Plain. Qed.
+
+(** The backend never gives up on such a function because of its registers. *)
+Lemma setjmp_not_rejected f blocks : setjmp_func f = true -> SelectTotal.register_check f blocks = None.
+Proof.
+  intro Jumps. unfold SelectTotal.register_check.
+  destruct (Amd64EmitAllocation.numbering f) as [[[tm cm] names] count].
+  now rewrite (setjmp_registers _ _ _ _ _ Jumps).
+Qed.
+
+(** The interface gives the size of the frame that the optimizing emitter
+    prints. [SelectRuntime.ready] reads its stack condition from there. *)
+Theorem setjmp_interface sy f pl : setjmp_func f = true ->
+  Abi.lower_function sy f = Some pl -> Plan.pl_return pl = Plan.Registers ->
+  exists rc, Amd64StaticUsesLines.allocated_context sy f pl = Some rc /\
+    Amd64AuditInterface.function_interface sy f = Some (Amd64AuditInterface.from_plan pl (rc_cx rc)).
+Proof.
+  intros Jumps Lower Return. unfold Amd64AuditInterface.function_interface, Amd64AuditOperand.selected_emitter.
+  rewrite Lower, Return. unfold Amd64StaticUsesLines.allocated_context.
+  destruct (number_func_blocks _ _) as [[[tm cm] names] count].
+  rewrite (setjmp_registers _ _ _ _ _ Jumps). eexists. split; reflexivity.
 Qed.
 
 (** ## What the neighbours keep

@@ -94,7 +94,7 @@ Definition static_reuse md f pl code b k raw q :=
     (covered_access raw q (f_lo fa) (f_hi fa) (f_r fa) (f_al fa) = true \/
      hull_covered raw q (f_p fa) (f_lo fa) (f_al fa) live (s_once (fn_src md f)) = true) /\
     reuse_plan_at pl b raw q (f_p fa) /\
-    reused_in_code f pl code b raw q (f_p fa).
+    reused_lines f pl code b raw q (f_p fa).
 
 Lemma static_reuse_in_function sy md f pl code b k raw rest q x off need :
   checked_module md -> In (IFunc f) md -> In b (fn_blocks f) ->
@@ -102,8 +102,7 @@ Lemma static_reuse_in_function sy md f pl code b k raw rest q x off need :
   pending_check (b_insts b) k = None ->
   Validate.raw_access raw = Some (q,x,off,need) ->
   lower_function sy f = Some pl ->
-  (if setjmp_func f then Some (Emit.function_code false pl) else function_code_allocated sy f pl)
-    = Some code ->
+  function_code_allocated sy f pl = Some code ->
   static_reuse md f pl code b k raw q.
 Proof.
   intros Md Fn Block Here Pending Raw Lower Emit.
@@ -125,16 +124,15 @@ Proof.
   { apply Keep; [|reflexivity]. exact (fused_member _ _ _ _ _ _ End (or_introl eq_refl)). }
   assert (Reuse : reuse_plan_at pl b raw q p).
   { exists pb,ac. exact (conj Plan (conj Label (conj Member Access))). }
-  split; [exact Reuse|]. unfold reused_in_code. destruct (setjmp_func f).
-  - injection Emit as <-. exists ac. exact (conj Access (stack_instruction _ _ _ _ Plan Label Member)).
-  - exact (reuse_plan_lines _ _ _ _ _ _ _ _ Reuse Lower Emit).
+  split; [exact Reuse|].
+  exact (reuse_plan_lines _ _ _ _ _ _ _ _ Reuse Lower Emit).
 Qed.
 
 (** ## All raw accesses in the emitted functions
 
     The position fixes which case applies. Both branches locate
-    the emitted lines, including functions that use the stack
-    emitter because they call [setjmp]. *)
+    the emitted lines. A function that calls [setjmp] uses the same
+    emitter with no registers. *)
 
 Definition static_access md f pl code b k raw rest q off :=
   match pending_check (b_insts b) k with
@@ -142,7 +140,7 @@ Definition static_access md f pl code b k raw rest q off :=
       off = 0%Z /\
       (exists j, k = S j /\ skipn j (b_insts b) = test :: raw :: rest) /\
       paired_test q test /\
-      paired_in_code f pl code b test raw q
+      paired_lines f pl code b test raw q
   | None => static_reuse md f pl code b k raw q
   end.
 
@@ -151,8 +149,7 @@ Theorem static_access_in_function sy md f pl code b k raw rest q x off need :
   skipn k (b_insts b) = raw :: rest ->
   Validate.raw_access raw = Some (q,x,off,need) ->
   lower_function sy f = Some pl ->
-  (if setjmp_func f then Some (Emit.function_code false pl) else function_code_allocated sy f pl)
-    = Some code ->
+  function_code_allocated sy f pl = Some code ->
   static_access md f pl code b k raw rest q off.
 Proof.
   intros Valid Fn Block Here Raw Lower Emit.
@@ -163,15 +160,14 @@ Proof.
     split; [exact (paired_access_zero _ _ _ _ _ _ _ _ Raw Pair)|].
     split; [exact (pending_before _ _ _ _ _ Here Pending)|].
     split; [exact (paired_test_shape _ _ _ _ _ Pair)|].
-    unfold paired_in_code. destruct (setjmp_func f).
-    + injection Emit as <-. exists c,ac.
-      exact (conj Pair (stack_instruction _ _ _ _ Plan Label Member)).
-    + exact (paired_lines_from_position sy md f pl code b k raw rest q x off need test
-        Md Fn Block Here Pending Raw Lower Emit).
+    exact (paired_lines_from_position sy md f pl code b k raw rest q x off need test
+      Md Fn Block Here Pending Raw Lower Emit).
   - exact (static_reuse_in_function sy md f pl code b k raw rest q x off need
       Md Fn Block Here Pending Raw Lower Emit).
 Qed.
 
+(** A function that calls [setjmp] is included. The register emitter prints
+    its lines too, with every value in the frame and no register assigned. *)
 Definition static_uses md outputs :=
   forall ordinal f,
     let sy := module_symbols md in
@@ -179,8 +175,7 @@ Definition static_uses md outputs :=
     exists pl code,
       nth_error outputs ordinal = Some [code] /\
       lower_function sy f = Some pl /\
-      (if setjmp_func f then Some (Emit.function_code false pl)
-       else function_code_allocated sy f pl) = Some code /\
+      function_code_allocated sy f pl = Some code /\
       forall b k raw rest q x off need,
         In b (fn_blocks f) -> skipn k (b_insts b) = raw :: rest ->
         Validate.raw_access raw = Some (q,x,off,need) ->

@@ -80,6 +80,6 @@ Proof.
   intros Fits First Second.
   destruct (write_context sy x d y n m a b steps Fits) as (cls & Classes & Ctx).
   unfold function_interface, selected_emitter.
-  rewrite (write_lower _ _ _ _ _ _ _ _ _ First Second), writes_no_jump, Ctx.
+  rewrite (write_lower _ _ _ _ _ _ _ _ _ First Second), Ctx.
   destruct (write_form steps) as [| |[]]; reflexivity.
 Qed.

@@ -89,7 +89,8 @@ Theorem shared_flight_definitions f d q :
   definitions_of f q = [(q,DParam)] /\
   exists op args, definitions_of f d = [(d,DInst (Flight d op args (LowerOf (Tmp q))))].
 Proof.
-  unfold shared_flights. pose proof (block_candidate f d q) as Source.
+  unfold shared_flights. destruct (setjmp_func f); [contradiction|].
+  pose proof (block_candidate f d q) as Source.
   cbn zeta in Source. destruct (fold_left _ _ _) as [|fp fps]; [contradiction|].
   intro Entry. apply filter_In in Entry as [Candidate Check].
   apply negb_true_iff, orb_false_iff in Check as [D Q].

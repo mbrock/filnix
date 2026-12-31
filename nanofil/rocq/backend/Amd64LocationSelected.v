@@ -53,9 +53,9 @@ Proof.
   destruct (lower_function _ _) as [pl|] eqn:Lower; [|discriminate].
   destruct (allocated_context _ _ _) as [rc|] eqn:Context; [|discriminate].
   destruct (pl_return pl) eqn:Return; [|discriminate].
-  rewrite Regular in Caller. cbn [option_map reuse_context] in Caller.
+  cbn [option_map reuse_context] in Caller.
   destruct (split_caller _ _ _ _ Caller) as [Bounds Entry].
-  cbn in Emit. rewrite Regular in Emit.
+  cbn in Emit.
   apply andb_true_iff in Hints as [Steps Sites].
   exists pl,rc. split; [reflexivity|]. split; [exact Emit|]. split; [exact Context|].
   split; [exact Bounds|]. split; [exact Entry|]. split; [exact Steps|].

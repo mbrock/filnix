@@ -77,7 +77,7 @@ Local Lemma chosen_context sy f pl rc :
 Proof.
   unfold allocated_context, context_selection.
   destruct (number_func_blocks _ _) as [[[tm cm] names] count].
-  destruct (allocate_regs _ _ _ _) as [rm|] eqn:Chosen; [|discriminate].
+  destruct (function_registers _ _ _ _ _) as [rm|] eqn:Chosen; [|discriminate].
   intro Done. injection Done as <-. now exists rm.
 Qed.
 
@@ -86,16 +86,14 @@ Lemma selected_local_key sy f pl em id obj :
   nm_find id (cx_locals (reuse_context em)) = Some obj ->
   In (KLocal id (ls_size obj)) (fr_plain (pl_frame pl)).
 Proof.
-  unfold selected_emitter. destruct (setjmp_func f).
-  - intro Done. injection Done as <-. apply stack_key.
-  - destruct (allocated_context _ _ _) as [rc|] eqn:Chosen; [|discriminate].
-    intro Done. injection Done as <-.
-    apply chosen_context in Chosen. unfold context_selection in Chosen.
-    destruct (number_func_blocks _ _) as [[[tm cm] names] count].
-    destruct Chosen as (rm & _ & Choice). rewrite Choice.
-    intro Found. apply register_key in Found.
-    unfold entry_plan, share_param_lowers in Found.
-    destruct (shared_flights f); exact Found.
+  unfold selected_emitter. destruct (allocated_context _ _ _) as [rc|] eqn:Chosen; [|discriminate].
+  intro Done. injection Done as <-.
+  apply chosen_context in Chosen. unfold context_selection in Chosen.
+  destruct (number_func_blocks _ _) as [[[tm cm] names] count].
+  destruct Chosen as (rm & _ & Choice). rewrite Choice.
+  intro Found. apply register_key in Found.
+  unfold entry_plan, share_param_lowers in Found.
+  destruct (setjmp_func f), (shared_flights f); exact Found.
 Qed.
 
 Theorem selected_local_layout md sy f pl em :
@@ -104,11 +102,9 @@ Theorem selected_local_layout md sy f pl em :
   isolated_layout em.
 Proof.
   intros Valid Here Lower. pose proof (validated_locals _ _ _ _ Valid Here Lower) as Sized.
-  unfold selected_emitter. destruct (setjmp_func f).
-  - intro Done. injection Done as <-. now apply stack_isolated_layout.
-  - destruct (allocated_context _ _ _) as [rc|] eqn:Chosen; [|discriminate].
-    intro Done. injection Done as <-.
-    exact (selected_isolated_layout _ _ _ _ (chosen_context _ _ _ _ Chosen) Sized).
+  unfold selected_emitter. destruct (allocated_context _ _ _) as [rc|] eqn:Chosen; [|discriminate].
+  intro Done. injection Done as <-.
+  exact (selected_isolated_layout _ _ _ _ (chosen_context _ _ _ _ Chosen) Sized).
 Qed.
 
 Definition declared_local sy f a w p n alignment em id obj area offset :=

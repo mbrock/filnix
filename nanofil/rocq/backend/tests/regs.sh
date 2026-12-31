@@ -12,6 +12,11 @@
 #   * tests/c/prog/*.c whole programs vs filcc;
 #   * tests/filc/*.ir with .expected/.c companions (run-c);
 #   * IR and C files with run(...) difftest facts vs the interpreter.
+# The two assembly texts are never compared here. For a function that
+# calls setjmp they could not agree: the Prolog compiler prints stack
+# code, and compile-allocated uses the register emitter without
+# registers (docs/setjmp.md).
+#
 # With REGS_GC=1, runnable Fil-C binaries also run under
 # FUGC_SCRIBBLE=1 FUGC_VERIFY=1.
 set -euo pipefail

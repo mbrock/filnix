@@ -69,7 +69,7 @@ Proof.
     unfold entry_plan,share_param_lowers. destruct (shared_flights _); exact Locals. }
   assert (Slots : slots_laid_out (rc_cx rc)).
   { unfold allocated_context in Context. destruct (number_func_blocks _ _) as [[[tm cm] ns] count].
-    destruct (allocate_regs _ _ _ _) as [rm|]; [|discriminate]. injection Context as <-.
+    destruct (function_registers _ _ _ _ _) as [rm|]; [|discriminate]. injection Context as <-.
     exact (proj1 (allocated_frame_layout _ _ cm rm Sized)). }
   intros p [(key & off & Slot & ->)|[(y & Saved & Away)|[_ ->]]].
   - specialize (Slots _ _ Slot). unfold at_slot,depth. lia.

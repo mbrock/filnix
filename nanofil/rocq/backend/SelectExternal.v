@@ -90,8 +90,8 @@ Proof.
     simple apply loads | simple apply buffer | simple apply adapter | simple apply registers]).
 Qed.
 
-(** A function that calls setjmp keeps its stack implementation.
-    Both implementations use the same loads and stores in many cases. *)
+(** The register emitter shares the loads, stores and setjmp code of
+    the unoptimized one, so we check those lines first. *)
 Local Lemma read_slot cx v k r : clean (load cx v k r).
 Proof. listing. Qed.
 Local Lemma read_reg rc v k r : clean (rload rc v k r).
@@ -108,49 +108,10 @@ Local Lemma word_reg rc s r : clean (rword_reg_load rc s r).
 Proof. scan operands. Qed.
 Local Ltac words := first [operands | simple apply word_read | simple apply word_reg].
 
-Local Lemma stack_args cx ws ls : clean (typed_stack_args cx ws ls).
-Proof. revert ls. induction ws; intros; cbn [typed_stack_args]; scan words. Qed.
-Local Lemma reg_args cx ws ls : clean (typed_register_args cx ws ls).
-Proof. revert ls. induction ws; intros; cbn [typed_register_args]; scan words. Qed.
-Local Lemma store_regs cx ks rs : clean (reg_slot_stores cx ks rs).
-Proof. revert rs. induction ks; intros; cbn [reg_slot_stores]; listing. Qed.
-Local Lemma store_buffer cx ks i : clean (buffer_slot_copies cx ks i).
-Proof. revert i. induction ks; intros; cbn [buffer_slot_copies]; listing. Qed.
-Local Lemma result_regs cx ts rs : clean (typed_result_gprs cx ts rs).
-Proof. revert rs. induction ts; intros; cbn [typed_result_gprs]; listing. Qed.
-Local Lemma result_xmm cx ts rs : clean (typed_result_xmms cx ts rs).
-Proof. revert rs. induction ts; intros; cbn [typed_result_xmms]; listing. Qed.
 Local Lemma zeros n i : clean (zero_words n i).
 Proof. revert i. induction n; intros; cbn [zero_words]; listing. Qed.
 Local Lemma payload cx save ks i : clean (setjmp_payload_copy cx save ks i).
 Proof. revert i. induction ks; intros; cbn [setjmp_payload_copy]; listing. Qed.
-Local Lemma actions cx b i a : clean (action_lines cx b i a).
-Proof.
-  scan ltac:(first [words | simple apply stack_args | simple apply reg_args | simple apply store_regs |
-    simple apply store_buffer | simple apply result_regs | simple apply result_xmm | simple apply zeros |
-    simple apply payload]).
-Qed.
-Local Lemma compute cx b i d k o args : clean (let_lines cx b i d k o args).
-Proof. scan words. Qed.
-Local Lemma stack_access cx b i a : clean (raw_access cx b i a).
-Proof. scan words. Qed.
-Local Lemma stack_inst cx b i pi : clean (inst_lines cx b i pi).
-Proof. scan ltac:(first [words | simple apply actions | simple apply compute | simple apply stack_access]). Qed.
-Local Lemma stack_body cx b i xs : clean (insts_lines cx b i xs).
-Proof. revert i. induction xs; intros; cbn [insts_lines]; scan ltac:(simple apply stack_inst). Qed.
-Local Lemma lower n i base : clean (lower_entry_stores n i base).
-Proof. revert i. induction n; intros; cbn [lower_entry_stores]; listing. Qed.
-Local Lemma incoming cx ws ls : clean (typed_incoming cx ws ls).
-Proof. revert ls. induction ws; intros; cbn [typed_incoming]; scan words. Qed.
-Local Lemma returns cx ws rs : clean (typed_return_loads cx ws rs).
-Proof. revert rs. induction ws; intros; cbn [typed_return_loads]; scan words. Qed.
-Local Lemma results cx ws off : clean (buffer_words cx ws off).
-Proof. revert off. induction ws; intros; cbn [buffer_words]; scan words. Qed.
-Local Lemma stack_function p : clean (function_code false p).
-Proof.
-  scan ltac:(first [words | simple apply stack_body | simple apply lower | simple apply incoming |
-    simple apply returns | simple apply results | simple apply objects]).
-Qed.
 
 (** The allocator emits groups of moves in reverse order. Reversing
     a group changes neither its labels nor the prefixes they carry. *)
@@ -194,10 +155,10 @@ Local Lemma allocated_actions rc b i a : clean (raction_lines rc b i a).
 Proof.
   scan ltac:(first [words | simple apply stack_in | simple apply reg_in | simple apply private_stack |
     simple apply private_regs | simple apply reg_out | simple apply buffer_out | simple apply integer_out |
-    simple apply float_out | simple apply actions | simple apply zeros]).
+    simple apply float_out | simple apply payload | simple apply zeros]).
 Qed.
 Local Lemma arithmetic rc b i d k o args : clean (rlet_lines rc b i d k o args).
-Proof. scan ltac:(first [words | simple apply compute]). Qed.
+Proof. scan words. Qed.
 Local Lemma access rc b i a : clean (rraw_access rc b i a).
 Proof. scan words. Qed.
 Local Lemma instruction rc b ei : clean (reinst_lines rc b ei).
@@ -243,7 +204,6 @@ Local Lemma item_labels sy it : Forall apart (item_names sy it).
 Proof.
   destruct it as [f| |n lk a xs|n lk t]; cbn [item_names].
   - destruct (lower_function sy f) as [pl|]; [|constructor].
-    destruct (setjmp_func f); [apply symbols_apart, stack_function|].
     destruct (allocated_context sy f pl); [|constructor]. rewrite !Forall_app.
     split; [apply symbols_apart, head_lines|]. split; [apply blocks|apply symbols_apart, tail_lines].
   - constructor.

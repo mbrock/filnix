@@ -79,18 +79,11 @@ Proof.
   rewrite twin_numbers, twin_params, twin_selected, twin_numbered.
   change (nm_find va_snapshot twin_tm) with (@None nat).
   change (names_to_tids twin_tm (map snd patch_params)) with [O].
-  cbn [List.length]. rewrite twin_allocate, build_twin.
+  cbn [List.length]. unfold function_registers. rewrite twin_no_setjmp. rewrite twin_allocate, build_twin.
   fold (twin_cx (addresses side ws)) (twin_rc sy true (addresses side ws)).
   rewrite (emit_twin_body _ _ _ _ _ _ _ Fits Nonzero), twin_no_calls. reflexivity.
 Qed.
 
-
-Lemma twin_no_setjmp x d y side ws : setjmp_func (twin_function x d y side ws) = false.
-Proof.
-  unfold setjmp_func. destruct side.
-  all: cbn [twin_function twin_insts fn_blocks b_insts existsb orb app flight second_check];
-    induction ws; [reflexivity|exact IHws].
-Qed.
 
 Lemma twin_contract sy x d y side ws :
   -2147483648 <= d <= 2147483647 -> d <> 0 ->
@@ -98,7 +91,7 @@ Lemma twin_contract sy x d y side ws :
     Some (twin_interface (addresses side ws)).
 Proof.
   intros Fits Nonzero. unfold function_interface, selected_emitter.
-  rewrite twin_lower, twin_no_setjmp, (twin_context _ _ _ _ _ _ Fits Nonzero).
+  rewrite twin_lower, (twin_context _ _ _ _ _ _ Fits Nonzero).
   exact (f_equal (@Some interface) (twin_from_plan x d y side ws _)).
 Qed.
 
@@ -192,5 +185,5 @@ Theorem twin_compiled sy x d y side ws :
     Some (twin_listing (addresses side ws) x d y side ws).
 Proof.
   intros Fits Nonzero. unfold item_code_allocated.
-  rewrite twin_lower, twin_no_setjmp. now apply twin_emitted.
+  rewrite twin_lower. now apply twin_emitted.
 Qed.

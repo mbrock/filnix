@@ -111,6 +111,6 @@ Proof.
   rewrite copy_numbers, copy_args, copy_selected, copy_numbered.
   change (nm_find va_snapshot copy_tm) with (@None nat).
   change (names_to_tids copy_tm (map snd copy_params)) with ([O;1%nat]).
-  rewrite copy_allocate. unfold entry_plan. rewrite copy_sharing, build_copy.
+  unfold function_registers. rewrite copy_no_jump. rewrite copy_allocate. unfold entry_plan. rewrite copy_sharing, build_copy.
   fold copy_cx. fold (copy_rc sy). rewrite emit_copy_body, body_polls. reflexivity.
 Qed.

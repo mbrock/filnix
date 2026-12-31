@@ -47,7 +47,7 @@ Proof.
     unfold keys in Eq. injection Eq as Eq. cbn in Eq. subst y.
     apply Bool.diff_true_false. symmetry. rewrite <- Last. apply existsb_exists. exists (x,k). split; [exact Member|apply term_eqb_refl]. }
   unfold allocated_context in Ctx. destruct (number_func_blocks _ _) as [[[tm cm] names] total].
-  destruct (allocate_regs _ _ _ _) as [rm|]; [|discriminate]. injection Ctx as <-.
+  destruct (function_registers _ _ _ _ _) as [rm|]; [|discriminate]. injection Ctx as <-.
   unfold slot in Slot. cbn [rc_cx] in Slot |- *. set (p := entry_plan f pl) in *.
   unfold build_rctx in Slot |- *. cbn zeta in Slot |- *.
   destruct (fold_left plain_slot _ _) as [[slots locals] used]. destruct (place_callee_saves _ _ _) as [saves bytes].

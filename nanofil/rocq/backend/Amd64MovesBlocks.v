@@ -10,6 +10,7 @@ From Nanofil Require Import Term Maps Syntax Validate.
 From Backend Require Import Asm Plan Fuse FrameSlots Abi Layout Regs Amd64Survives
   Amd64PatchFuse Amd64PatchBlocks Amd64EmitReuse Amd64WordMoves
   Amd64MovesFuse Amd64MovesPlan.
+From Backend Require Amd64MovesValid.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope list_scope.
@@ -24,6 +25,7 @@ Proof.
   assert (Empty : forall params, flight_param_lowers_acc params (map word_move ms) [] = []).
   { intro params. induction ms as [|[[] z] ms IH]; [reflexivity|exact IH|exact IH]. }
   unfold share_param_lowers, shared_flights.
+  rewrite Amd64MovesValid.move_no_setjmp.
   cbn [move_function fn_params fn_blocks move_insts moves b_insts fold_left app map
        flight_param_lowers_acc word_move direction].
   rewrite Empty. reflexivity.

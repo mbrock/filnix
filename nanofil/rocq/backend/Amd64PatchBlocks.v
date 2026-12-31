@@ -7,6 +7,7 @@ From Stdlib Require Import List String Bool ZArith Lia.
 From Nanofil Require Import Term Maps Syntax Validate.
 From Backend Require Import Asm Plan Fuse FrameSlots Abi Layout Regs Amd64Survives
   Amd64Patch Amd64PatchValid Amd64PatchFuse Amd64PatchPlan.
+From Backend Require Amd64PatchValid.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope list_scope.
@@ -19,6 +20,7 @@ Proof. unfold body_params. rewrite patch_fixed. reflexivity. Qed.
 Lemma patch_sharing n x fs p : share_param_lowers (patch_function n x fs) p = p.
 Proof.
   unfold share_param_lowers, shared_flights.
+  rewrite Amd64PatchValid.patch_no_setjmp.
   cbn [patch_function fn_params fn_blocks patch_insts b_insts fold_left app
        flight_param_lowers_acc].
   induction fs; [reflexivity|assumption].

@@ -463,8 +463,8 @@ Consider a raw load, store or compare-and-swap that the IR reaches
 in a frame without a pending deferred trap. Rocq
 [recovers the permission](../rocq/backend/Amd64RawAuthority.v) for
 the exact bytes, rights and alignment. The compiler theorem locates
-the corresponding instructions in the output, including the stack
-code for functions that use `setjmp`. The check can sit next to the
+the corresponding instructions in the output, including those of
+functions that use `setjmp`. The check can sit next to the
 access or supply evidence that a later access reuses.
 
 We can also start with the assembly, even in a block that no IR run

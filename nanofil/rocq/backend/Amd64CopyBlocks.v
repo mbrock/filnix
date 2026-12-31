@@ -11,6 +11,7 @@ From Backend Require Import Asm Plan Fuse FrameSlots Abi Layout Regs Amd64Surviv
   Amd64MovesFuse Amd64MovesPlan Amd64MovesBlocks Amd64CopyLoop
   Amd64CopyFuse Amd64CopyLive Amd64CopyPlan Amd64CopyTouches.
 From Nanofil Require Import IRNotation.
+From Backend Require Amd64CopyValid.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope list_scope.
@@ -26,6 +27,7 @@ Proof.
     flight_param_lowers_acc params (map word_move ms ++ copy_count) [] = []).
   { intro params. induction ms as [|[[] z] ms IH]; [reflexivity|exact IH|exact IH]. }
   unfold share_param_lowers, shared_flights.
+  rewrite Amd64CopyValid.copy_no_jump.
   cbn [copy_loop copy_trip fn_params fn_blocks move_insts moves b_insts fold_left app map
        flight_param_lowers_acc word_move direction].
   rewrite Empty. reflexivity.

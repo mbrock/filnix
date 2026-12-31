@@ -4,11 +4,10 @@
     before the access. Its length is the line index in the
     procedure model.
 
-    The stack emitter places the plan's instructions in
-    order. The register emitter first selects instructions
-    and can omit a jump to the next block. We use that next
-    block when computing the prefix, including the jump at
-    the end of the last preceding block. *)
+    The register emitter first selects instructions and can
+    omit a jump to the next block. We use that next block
+    when computing the prefix, including the jump at the end
+    of the last preceding block. *)
 
 From Stdlib Require Import String List ZArith Lia.
 From Nanofil Require Import Term Maps Syntax Cfg.
@@ -20,61 +19,16 @@ Local Open Scope string_scope.
 Local Open Scope list_scope.
 Local Open Scope nat_scope.
 
-(** ## The stack emitter
+(** ## The function symbol
 
-    Both emitters start with the function symbol. A stack
-    function then enters its frame and emits its blocks
-    directly from the plan. *)
+    The emitted lines start with the section, the linkage and the
+    symbol of the function. *)
 
 Definition symbol_lines p cx :=
   let impl := impl_symbol (pl_sig p) (cx_name cx) in
   [Dir (DSection SText); p2align 4]
   ++ linkage_globl (pl_linkage p) impl
   ++ [Dir (DType (LSym impl) (LSym "function")); label impl].
-
-Definition stack_prefix pl ordinal pb j :=
-  let cx := plan_ctx pl in
-  let lab := pb_label pb in
-  symbol_lines pl cx ++ entry_lines cx pl ++
-  flat_map (block_lines cx) (firstn ordinal (pl_blocks pl)) ++
-  label (block_label cx lab) :: insts_lines cx lab 0 (firstn j (pb_insts pb)).
-
-Local Lemma stack_before cx lab ins j pi i :
-  nth_error ins j = Some pi ->
-  exists post,
-    insts_lines cx lab i ins =
-      insts_lines cx lab i (firstn j ins) ++ inst_lines cx lab (i + Z.of_nat j) pi ++ post.
-Proof.
-  revert ins i. induction j as [|j IH]; intros [|x rest] i At; try discriminate At.
-  - injection At as ->. cbn [firstn insts_lines app]. rewrite Z.add_0_r. eexists. reflexivity.
-  - destruct (IH rest (i+1)%Z At) as (post & Later).
-    exists post. cbn [firstn insts_lines]. rewrite Later, <- app_assoc.
-    replace (i + Z.of_nat (S j))%Z with (i + 1 + Z.of_nat j)%Z by lia. reflexivity.
-Qed.
-
-Lemma stack_lines_at pl ordinal pb j pi :
-  nth_error (pl_blocks pl) ordinal = Some pb ->
-  nth_error (pb_insts pb) j = Some pi ->
-  exists post,
-    Emit.function_code false pl = stack_prefix pl ordinal pb j ++
-      inst_lines (plan_ctx pl) (pb_label pb) (Z.of_nat j) pi ++ post.
-Proof.
-  intros Block Inst.
-  destruct (stack_before (plan_ctx pl) (pb_label pb) _ _ _ 0%Z Inst) as (after & Body).
-  rewrite Z.add_0_l in Body.
-  assert (Blocks : pl_blocks pl = firstn ordinal (pl_blocks pl) ++
-      pb :: skipn (S ordinal) (pl_blocks pl)).
-  { rewrite <- (firstn_skipn ordinal (pl_blocks pl)) at 1.
-    f_equal. clear Inst Body. revert Block.
-    generalize (pl_blocks pl). induction ordinal as [|k IH]; intros [|b rest] At; try discriminate.
-    - injection At as ->. reflexivity.
-    - exact (IH rest At). }
-  unfold Emit.function_code, stack_prefix, symbol_lines. cbn zeta.
-  unfold blocks_lines. cbn beta iota.
-  eexists. rewrite (f_equal (flat_map (block_lines (plan_ctx pl))) Blocks), flat_map_app.
-  cbn [flat_map]. unfold block_lines. rewrite Body, <- !app_assoc. cbn [app].
-  rewrite <- !app_assoc. reflexivity.
-Qed.
 
 (** ## The register emitter
 
@@ -90,7 +44,7 @@ Definition allocated_context sy f pl :=
   let bm := number_eblocks_labels ebs O nm_empty in
   let params := names_to_tids tm (map snd (body_params f)) in
   let rbs := eblocks_to_r_acc tm bm O ebs [] in
-  match allocate_regs cm (nm_find FrameSlots.va_snapshot tm) params rbs with
+  match function_registers f cm (nm_find FrameSlots.va_snapshot tm) params rbs with
   | None => None
   | Some rm =>
       let built := build_rctx (entry_plan f pl) (rev' names) cm rm in
@@ -119,8 +73,7 @@ Proof.
   unfold function_code_allocated, allocated_context, context_selection. cbn zeta.
   destruct (number_func_blocks _ _) as [[[tm cm] names] count].
   rewrite Amd64Survives.blocks_shared. fold (allocated_blocks pl).
-  destruct (allocate_regs _ _ _ _) as [rm|] eqn:Allocated; [|discriminate].
-  unfold entry_plan. cbn zeta.
+  destruct (function_registers _ _ _ _ _) as [rm|] eqn:Allocated; [|discriminate].
   assert (Get : forall xs ys : list line, Some xs = Some ys -> xs = ys) by congruence.
   destruct (lines_reach_safepoint _) eqn:Frame; intros Code; apply Get in Code; subst code.
   all: eexists _, _; split; [reflexivity|].

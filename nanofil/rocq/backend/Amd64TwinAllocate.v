@@ -82,7 +82,7 @@ Theorem twin_accepted x d y side ws :
   accepted_map (twin_function x d y side ws) (twin_plan x d y side ws)
     twin_tm twin_cm (chosen side ws).
 Proof.
-  unfold accepted_map. rewrite twin_selected, twin_params, twin_numbered.
+  unfold accepted_map, function_registers. rewrite twin_no_setjmp. rewrite twin_selected, twin_params, twin_numbered.
   split; [apply twin_allocate|apply twin_alloc_valid].
 Qed.
 

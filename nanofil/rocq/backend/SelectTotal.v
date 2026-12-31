@@ -159,7 +159,7 @@ Definition register_check f blocks :=
   let '(tm,cm,_,_) := numbering f in
   let ebs := build_eblocks_acc (plan_read_counts_acc blocks nm_empty) blocks [] in
   let bm := number_eblocks_labels ebs O nm_empty in
-  match allocate_regs cm (nm_find va_snapshot tm) (parameters f tm) (eblocks_to_r_acc tm bm O ebs []) with
+  match function_registers f cm (nm_find va_snapshot tm) (parameters f tm) (eblocks_to_r_acc tm bm O ebs []) with
   | Some _ => None
   | None => Some RegistersRejected
   end.
@@ -176,7 +176,7 @@ Definition rejected_by sy f :=
           | Some fr =>
               match all_some (lower_block sy (snd (fst fr)) (fn_ret f) p (auxiliary_reads bs)) bs with
               | None => Some Instructions
-              | Some blocks => if setjmp_func f then None else register_check f blocks
+              | Some blocks => register_check f blocks
               end
           end
       end
@@ -195,7 +195,7 @@ Lemma registers_exact sy f pl : register_check f (pl_blocks pl) = None <->
 Proof.
   rewrite allocation_listing. unfold allocated_context, register_check, numbering, parameters.
   destruct (number_func_blocks _ _) as [[[tm cm] names] count].
-  unfold Amd64Survives.allocated_blocks. cbn zeta. destruct (allocate_regs _ _ _ _).
+  unfold Amd64Survives.allocated_blocks. cbn zeta. destruct (function_registers _ _ _ _ _).
   - split; [intro; eexists; reflexivity|reflexivity].
   - split; [discriminate|intros [ls E]; discriminate].
 Qed.
@@ -212,7 +212,7 @@ Proof.
     [|split; [discriminate|intros [ls E]; discriminate]].
   destruct (frame_of _ _ _ _) as [fr|]; [|split; [discriminate|intros [ls E]; discriminate]].
   destruct (all_some _ _) as [blocks|]; [|split; [discriminate|intros [ls E]; discriminate]].
-  cbn beta iota zeta. destruct (setjmp_func f); [split; [intro; eexists; reflexivity|reflexivity]|].
+  cbn beta iota zeta.
   match goal with
   | |- context [function_code_allocated _ _ ?pl] => pose proof (registers_exact sy f pl) as R
   end.

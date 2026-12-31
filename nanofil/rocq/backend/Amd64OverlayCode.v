@@ -100,7 +100,7 @@ Proof.
   rewrite over_numbers, over_params, over_selected, over_numbered.
   change (nm_find va_snapshot over_tm) with (@None nat).
   change (names_to_tids over_tm (map snd patch_params)) with [O].
-  cbn [List.length]. rewrite over_allocate, build_over.
+  cbn [List.length]. unfold function_registers. rewrite over_no_setjmp. rewrite over_allocate, build_over.
   fold over_cx (over_rc sy true).
   rewrite emit_over_body by exact Range. rewrite over_no_calls. reflexivity.
 Qed.
@@ -115,18 +115,12 @@ Qed.
 
 Definition over_interface := Interface patch_bounds_abi patch_entry over_cx.
 
-Lemma over_no_setjmp x d fs : setjmp_func (over_function x d fs) = false.
-Proof.
-  unfold setjmp_func. cbn [over_function over_insts fn_blocks b_insts flight app existsb orb].
-  induction fs; [reflexivity|assumption].
-Qed.
-
 Lemma over_contract sy x d w y fs :
   valid (over_module x d (Field w d y :: fs)) = Some true ->
   function_interface sy (over_function x d (Field w d y :: fs)) = Some over_interface.
 Proof.
   intro Valid. unfold function_interface, selected_emitter.
-  rewrite (over_lower sy _ _ _ Valid), over_no_setjmp,
+  rewrite (over_lower sy _ _ _ Valid),
     (over_context sy _ _ _ _ (over_offset _ _ _ _ _ Valid)). reflexivity.
 Qed.
 
@@ -208,6 +202,6 @@ Theorem over_compiled sy x d w y fs :
   Some (over_listing (choose_store x) d (Field w d y :: fs)).
 Proof.
   intro Valid. unfold item_code_allocated.
-  rewrite (over_lower sy _ _ _ Valid), over_no_setjmp.
+  rewrite (over_lower sy _ _ _ Valid).
   apply over_emitted. exact (over_offset _ _ _ _ _ Valid).
 Qed.

@@ -981,7 +981,7 @@ structurally:
   gives each live `p` a `lowers[]` entry in the frame record. The
   register checker refuses any home that overlaps the record, so
   registers never hold the only copy of a lower. A function that calls
-  `setjmp` keeps the reference emission ([docs/setjmp.md](setjmp.md)).
+  `setjmp` keeps every value in the frame ([docs/setjmp.md](setjmp.md)).
 
 Every cycle of a checked function must contain a poll edge
 (`polls_every_cycle/1`), so a loop cannot keep the collector waiting.

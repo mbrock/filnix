@@ -31,7 +31,7 @@ Proof.
     repeat match type of Plan with context [match ?e with Some _ => _ | None => _ end] =>
       destruct e; [|discriminate] end. injection Plan as <-. now split. }
   destruct Sig as [Tag Ret]. split.
-  - unfold function_interface,selected_emitter. now rewrite Plan,Ret,Plain,Ctx.
+  - unfold function_interface,selected_emitter. now rewrite Plan,Ret,Ctx.
   - cbn [from_plan symbol]. rewrite Tag,(SelectPollStep.context_name _ _ _ _ Plan Ctx). now split.
 Qed.
 

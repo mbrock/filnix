@@ -22,24 +22,18 @@ Proof.
     apply in_or_app. left. unfold variadic_adapter. destruct (typed_locations _ _) as [[? ?] ?]. now left.
 Qed.
 
-(** A function that calls setjmp keeps its stack listing. Both
-    emitters put the function object after the body and its handlers. *)
+(** The emitter puts the function object after the body and its
+    handlers. *)
 Lemma emitted md os f k key : force_pieces (module_code_allocated md) = Some os ->
   nth_error md k = Some (IFunc f) -> BufferEntry.label f = Some key ->
   exists ls, nth_error os k = Some [ls] /\ In key (symbolic_labels ls).
 Proof.
   intros Built At Label. destruct (emitted_function_piece _ _ _ _ Built At) as (pl & ls & Low & Code & Out).
   exists ls. split; [exact Out|]. destruct (Amd64WordFile.lowered_public _ _ _ Low) as [Name Obj].
-  destruct (setjmp_func f).
-  - injection Code as <-. unfold function_code. rewrite !symbolic_labels_app.
-    do 11 (apply in_or_app; right). apply in_or_app. left. eapply object_label; [| |exact Label].
-    + unfold plan_ctx. destruct (fold_left _ _ _) as [[? ?] ?]. destruct (fold_left _ _ _) as [? ?].
-      cbn [cx_name]. now rewrite Name.
-    + unfold entry_plan, share_param_lowers in Obj. now destruct (shared_flights f).
-  - rewrite allocation_listing in Code. destruct (allocated_context _ _ _) as [rc|] eqn:Ctx; [|discriminate].
-    injection Code as <-. unfold allocated_listing, allocated_tail. rewrite !symbolic_labels_app.
-    do 8 (apply in_or_app; right). apply in_or_app. left.
-    exact (object_label _ _ _ _ _ (SelectPollStep.context_name _ _ _ _ Low Ctx) Obj Label).
+  rewrite allocation_listing in Code. destruct (allocated_context _ _ _) as [rc|] eqn:Ctx; [|discriminate].
+  injection Code as <-. unfold allocated_listing, allocated_tail. rewrite !symbolic_labels_app.
+  do 8 (apply in_or_app; right). apply in_or_app. left.
+  exact (object_label _ _ _ _ _ (SelectPollStep.context_name _ _ _ _ Low Ctx) Obj Label).
 Qed.
 
 Lemma apart os j xs ys key : NoDup (symbolic_labels xs ++ symbolic_labels (output_lines os)) ->

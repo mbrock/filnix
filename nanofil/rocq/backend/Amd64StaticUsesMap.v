@@ -19,48 +19,36 @@ Local Open Scope list_scope.
 
 (** ## Computing the line index
 
-    The stack emitter uses the index in the plan directly.
-    In an allocated function the second index of a combined
-    instruction names the access. The prefix also accounts
-    for private entries and the selected frame layout. *)
+    The second index of a combined instruction names the access.
+    The prefix also accounts for private entries and the selected
+    frame layout. *)
 
 Definition located_lines sy f pl ordinal k : option (nat * list line) :=
   match nth_error (fn_blocks f) ordinal, nth_error (pl_blocks pl) ordinal with
   | Some b, Some pb =>
       let j := plan_index (b_insts b) k in
-      if setjmp_func f then
-        match nth_error (pb_insts pb) j with
-        | Some pi =>
-            Some (length (stack_prefix pl ordinal pb j),
-                  inst_lines (plan_ctx pl) (pb_label pb) (Z.of_nat j) pi)
-        | None => None
-        end
-      else
-        match allocated_context sy f pl with
-        | None => None
-        | Some rc =>
-            let eb := build_eblock (plan_reads pl) pb in
-            let before := before_index (Z.of_nat j) (eb_insts eb) in
-            match nth_error (eb_insts eb) (length before) with
-            | None => None
-            | Some ei =>
-                Some (length (allocated_prefix_at f pl rc ordinal eb j),
-                      reinst_lines rc (eb_label eb) ei)
-            end
-        end
+      match allocated_context sy f pl with
+      | None => None
+      | Some rc =>
+          let eb := build_eblock (plan_reads pl) pb in
+          let before := before_index (Z.of_nat j) (eb_insts eb) in
+          match nth_error (eb_insts eb) (length before) with
+          | None => None
+          | Some ei =>
+              Some (length (allocated_prefix_at f pl rc ordinal eb j),
+                    reinst_lines rc (eb_label eb) ei)
+          end
+      end
   | _, _ => None
   end.
 
 Definition selected_lines sy f pl pb j fi body :=
   let lab := pb_label pb in
-  if setjmp_func f then
-    body = inst_lines (plan_ctx pl) lab (Z.of_nat j) (PInst fi)
-  else
-    exists rc ei,
-      allocated_context sy f pl = Some rc /\ accepted_homes f pl rc /\
-      last_index ei = Z.of_nat j /\
-      chosen_access (plan_reads pl) (pb_insts pb) fi ei /\
-      body = reinst_lines rc lab ei.
+  exists rc ei,
+    allocated_context sy f pl = Some rc /\ accepted_homes f pl rc /\
+    last_index ei = Z.of_nat j /\
+    chosen_access (plan_reads pl) (pb_insts pb) fi ei /\
+    body = reinst_lines rc lab ei.
 
 (** ## The lines that the compiler placed at this index
 
@@ -83,8 +71,7 @@ Theorem indexed_native_use sy md f pl code ordinal b k raw rest q x off need :
   skipn k (b_insts b) = raw :: rest ->
   Validate.raw_access raw = Some (q,x,off,need) ->
   lower_function sy f = Some pl ->
-  (if setjmp_func f then Some (Emit.function_code false pl) else function_code_allocated sy f pl)
-    = Some code ->
+  function_code_allocated sy f pl = Some code ->
   positioned_use sy md f pl code ordinal b k raw q.
 Proof.
   intros Valid Fn Block Here Raw Lower Emit.
@@ -97,26 +84,20 @@ Proof.
   unfold positioned_use. cbn zeta. exists pb,fi.
   unfold located_lines, selected_lines. rewrite Block, Plan.
   set (j := plan_index (b_insts b) k) in *.
-  destruct (setjmp_func f) eqn:Stack.
-  - destruct (stack_lines_at _ _ _ _ _ Plan At) as (post & Code).
-    assert (Eq : Emit.function_code false pl = code) by congruence.
-    subst code.
-    rewrite At. eexists _, _.
-    split; [reflexivity|]. split; [exact Label|]. split; [reflexivity|]. split; [exact Use|].
-    split; [reflexivity|]. split; [reflexivity|]. rewrite Code. apply placed_in_piece.
-  - destruct (allocated_lines_at _ _ _ _ _ _ _ _ Lower Emit Plan Access At)
-      as (rc & ei & post & Context & Homes & Name & Id & Pick & Found & Code).
-    rewrite Context, Found. eexists _, _.
-    split; [reflexivity|]. split; [exact Label|]. split; [exact At|]. split; [exact Use|].
-    split; [reflexivity|]. split.
-    + exists rc,ei. split; [reflexivity|]. split; [exact Homes|].
-      split; [exact Id|]. split; [exact Pick|]. now rewrite Name.
-    + rewrite Code. apply placed_in_piece.
+  destruct (allocated_lines_at _ _ _ _ _ _ _ _ Lower Emit Plan Access At)
+    as (rc & ei & post & Context & Homes & Name & Id & Pick & Found & Code).
+  rewrite Context, Found. eexists _, _.
+  split; [reflexivity|]. split; [exact Label|]. split; [exact At|]. split; [exact Use|].
+  split; [reflexivity|]. split.
+  - exists rc,ei. split; [reflexivity|]. split; [exact Homes|].
+    split; [exact Id|]. split; [exact Pick|]. now rewrite Name.
+  - rewrite Code. apply placed_in_piece.
 Qed.
 
 (** Both function and block ordinals refer to the unmodified
     final IR. No interpretation of that module is needed to
-    locate a use. *)
+    locate a use. A function that calls [setjmp] is included. The
+    register emitter prints its lines without assigning a register. *)
 Definition positioned_functions md outputs :=
   forall item f,
     let sy := module_symbols md in
@@ -124,8 +105,7 @@ Definition positioned_functions md outputs :=
     exists pl code,
       nth_error outputs item = Some [code] /\
       lower_function sy f = Some pl /\
-      (if setjmp_func f then Some (Emit.function_code false pl)
-       else function_code_allocated sy f pl) = Some code /\
+      function_code_allocated sy f pl = Some code /\
       forall ordinal b k raw rest q x off need,
         nth_error (fn_blocks f) ordinal = Some b ->
         skipn k (b_insts b) = raw :: rest ->

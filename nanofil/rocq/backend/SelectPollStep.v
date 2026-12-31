@@ -35,7 +35,7 @@ Proof.
   intros Plan Ctx. assert (Chosen : Amd64Survives.context_selection sy f pl rc).
   { unfold allocated_context in Ctx. unfold Amd64Survives.context_selection.
     destruct (number_func_blocks _ _) as [[[tm cm] names] count].
-    destruct (allocate_regs _ _ _ _) as [rm|] eqn:Chosen; [|discriminate].
+    destruct (function_registers _ _ _ _ _) as [rm|] eqn:Chosen; [|discriminate].
     injection Ctx as <-. now exists rm. }
   destruct (Amd64WordCompiler.chosen_registers _ _ _ _ Chosen) as (tm & cm & ns & count & rm & _ & _ & _ & Eq).
   rewrite Eq, <- (proj1 (Amd64WordFile.lowered_public _ _ _ Plan)). apply Amd64WordContract.assigned_labels.

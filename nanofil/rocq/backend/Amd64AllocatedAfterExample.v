@@ -25,7 +25,7 @@ Local Definition test_block plan :=
     (number_params (body_params f) (nm_empty, ZMap.empty class, [], O)) in
   let params := names_to_tids tm (map snd (body_params f)) in
   match allocated_blocks plan,
-    allocate_regs cm (nm_find FrameSlots.va_snapshot tm) params (numbered_blocks plan tm) with
+    function_registers f cm (nm_find FrameSlots.va_snapshot tm) params (numbered_blocks plan tm) with
   | eb :: _, Some rm =>
       let tail := skipn 2 (eb_insts eb) in
       eb_label eb = TAtom "entry" /\
@@ -45,7 +45,7 @@ Example selected_live_test :
 Proof. vm_compute. repeat split. Qed.
 
 Local Opaque checked_after register_set rblock_liveness.
-Local Opaque allocated_blocks number_func_blocks lower_function allocate_regs spill_test.
+Local Opaque allocated_blocks number_func_blocks lower_function function_registers spill_test.
 
 (** The destination of the actual load does not collide with any
     other live home. The proof covers all seven live registers
@@ -71,7 +71,7 @@ Proof.
   pose proof (checked_instruction _ _ _ _ _ _ [store_choice] load_choice
     (skipn 2 (eb_insts eb)) Lower Compiled Sized Entry) as Selected.
   unfold at_selected in Selected. destruct (number_func_blocks _ _) as [[[tm cm] ns] count].
-  destruct (allocate_regs _ _ _ _) as [rm|] eqn:Assigned in Test; [|contradiction].
+  destruct (function_registers _ _ _ _ _) as [rm|] eqn:Assigned in Test; [|contradiction].
   destruct Test as [Label [Insts [Name [_ [Checked _]]]]].
   destruct (Selected Insts) as [rc [actual [pre [post [Lines [Map [_ [Homes Safe]]]]]]]].
   assert (Same : rm = actual).

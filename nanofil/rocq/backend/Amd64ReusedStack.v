@@ -1,6 +1,5 @@
 (** The stack backend emits each instruction of the plan in
-    order. The register allocator also uses this code for a
-    function that calls setjmp. We locate a reused access in
+    order. Only the unoptimized compiler prints this code. We locate a reused access in
     those lines and prove that its effect agrees with the IR
     step at the [[validator]]'s live proof. *)
 
@@ -63,10 +62,8 @@ Proof.
   now rewrite <- !app_assoc in Result.
 Qed.
 
-Definition stack_reuse sy pl fr b q p ac (spec : ptr -> list line -> Prop) :=
+Definition stack_reuse pl fr b q p ac (spec : ptr -> list line -> Prop) :=
   let code := function_lines pl in
-  (setjmp_func (fr_fn fr) = true ->
-     item_code_allocated sy (IFunc (fr_fn fr)) = Some code) /\
   exists i pp, let lines := inst_lines (plan_ctx pl) (b_label b) i (PInst (FReused ac)) in
     contains_lines code lines /\
     lookup p (fr_env fr) = Some (WPtr pp) /\ lookup q (fr_env fr) = Some (WPtr pp) /\
@@ -80,11 +77,10 @@ Lemma stack_reuse_slice sy pl ge md fr m b raw q p x off need ac
   Fuse.proven_access Fuse.Heap raw q (AtValue (Tmp p)) = Some ac ->
   (forall pp i, slots_laid_out (plan_ctx pl) -> reused_source fr m raw q p pp ac ->
     spec pp (inst_lines (plan_ctx pl) (b_label b) i (PInst (FReused ac)))) ->
-  stack_reuse sy pl fr b q p ac spec.
+  stack_reuse pl fr b q p ac spec.
 Proof.
-  intros Lower Locals Site Raw Access Prove. split.
-  - intro Setjmp. cbn [item_code_allocated]. now rewrite Lower, Setjmp.
-  - destruct (reused_plan _ _ _ _ _ _ _ _ _ _ _ _ _ Lower Site Raw)
+  intros Lower Locals Site Raw Access Prove.
+  destruct (reused_plan _ _ _ _ _ _ _ _ _ _ _ _ _ Lower Site Raw)
       as [pb [pp [other [Block [Label [Here Source]]]]]].
     pose proof Source as [P [Q [_ [Selected _]]]].
     rewrite Access in Selected. injection Selected as <-.
@@ -107,7 +103,7 @@ Theorem stack_reused_integer_load sy pl ge md fr m b q p d t k delta z :
   lower_function sy (fr_fn fr) = Some pl -> locals_sized pl ->
   reuse_site ge md fr m b raw q p ->
   integer_load t k = Some z -> Runtime.objects_fit (m_regions m) ->
-  stack_reuse sy pl fr b q p ac (fun pp lines =>
+  stack_reuse pl fr b q p ac (fun pp lines =>
     let a := raw_address (ptr_addr pp) delta in
     let v := loaded_integer t k (load_bytes m a (Z.of_nat (size_bytes z))) in
     let out := put d (WInt v) e in
@@ -141,7 +137,7 @@ Theorem stack_reused_integer_store sy pl ge md fr m b q p w delta v k z :
   reuse_site ge md fr m b raw q p ->
   integer_store_size w = Some z -> Semantics.width_value_class w = Some k ->
   Runtime.objects_fit (m_regions m) ->
-  stack_reuse sy pl fr b q p ac (fun pp lines =>
+  stack_reuse pl fr b q p ac (fun pp lines =>
     let a := raw_address (ptr_addr pp) delta in
     forall rt hs s base live val,
     frame_encodable cx -> frame_placed cx s -> reused_object cx s m pp base ->
@@ -171,7 +167,7 @@ Theorem stack_reused_pointer_load sy pl ge md fr m b q p d delta :
   let ac := ALoadPointer d delta load_effects (AtValue (Tmp p)) in
   lower_function sy (fr_fn fr) = Some pl -> locals_sized pl ->
   reuse_site ge md fr m b raw q p -> Runtime.objects_fit (m_regions m) ->
-  stack_reuse sy pl fr b q p ac (fun pp lines =>
+  stack_reuse pl fr b q p ac (fun pp lines =>
     let a := raw_address (ptr_addr pp) delta in
     let x := loaded_ptr m a in
     forall rt hs s base off root symbols,

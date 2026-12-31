@@ -23,12 +23,6 @@ Local Open Scope list_scope.
 Local Open Scope Z_scope.
 
 
-Lemma relay_no_setjmp d ws : setjmp_func (relay_program d ws) = false.
-Proof.
-  apply (stage_no_jump d (relay_proof d) ws).
-  unfold relay_proof. now destruct (d =? 0).
-Qed.
-
 Lemma relay_from_plan inline d side ws :
   from_plan (relay_plan d side ws) (relay_cx inline) = relay_interface inline.
 Proof. destruct inline; vm_compute; reflexivity. Qed.
@@ -38,7 +32,7 @@ Theorem relay_contract sy d ws :
   function_interface sy (relay_program d ws) = Some (relay_interface (relay_inline d ws)).
 Proof.
   intro Shape. unfold function_interface, selected_emitter.
-  rewrite relay_lower, relay_no_setjmp, (relay_context sy d ws Shape).
+  rewrite relay_lower, (relay_context sy d ws Shape).
   exact (f_equal (@Some interface) (relay_from_plan _ _ _ _)).
 Qed.
 
@@ -121,5 +115,5 @@ Theorem relay_compiled sy d ws :
     Some (relay_listing (relay_inline d ws) d (relay_side d) ws).
 Proof.
   intro Shape. unfold item_code_allocated.
-  rewrite relay_lower, relay_no_setjmp. exact (relay_emitted sy d ws Shape).
+  rewrite relay_lower. exact (relay_emitted sy d ws Shape).
 Qed.

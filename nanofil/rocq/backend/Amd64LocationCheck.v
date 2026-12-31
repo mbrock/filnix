@@ -73,8 +73,8 @@ Qed.
 (** ## Trying the checker on a function
 
     We select the allocator and the same typed entry
-    that the compiler uses. We leave the stack fallback
-    for setjmp and buffered returns outside this test. *)
+    that the compiler uses. We leave functions that call
+    [setjmp] and buffered returns outside this test. *)
 
 Definition location_proposal rounds pl rc code :=
   let spec := from_plan pl (rc_cx rc) in
@@ -111,9 +111,9 @@ Proof.
   destruct (function_code_allocated _ _ _) as [body|] eqn:Emit; [|discriminate].
   destruct (check_locations _ _ _ _ _ _) eqn:Checked; [|discriminate].
   intro Success. injection Success as <-. split.
-  - cbn [item_code_allocated]. rewrite Lower. cbn. now rewrite Stack.
+  - cbn [item_code_allocated]. now rewrite Lower.
   - exists pl,rc. split; [reflexivity|]. split; [exact Emit|]. split; [exact Context|].
     split.
-    + unfold function_interface, selected_emitter. now rewrite Lower, Ret, Stack, Context.
+    + unfold function_interface, selected_emitter. now rewrite Lower, Ret, Context.
     + exact (check_locations_sound _ _ _ _ _ _ _ Lower Emit Context Checked).
 Qed.

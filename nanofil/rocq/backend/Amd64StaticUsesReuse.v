@@ -78,8 +78,7 @@ Definition reuse_at_operand f pl code b raw q p x off need :=
     root to supply the lower word from that guard. *)
 Theorem reuse_at_position sy f pl code b raw q p x off need :
   lower_function sy f = Some pl ->
-  (if setjmp_func f then Some (Emit.function_code false pl) else function_code_allocated sy f pl)
-    = Some code ->
+  function_code_allocated sy f pl = Some code ->
   Validate.raw_access raw = Some (q,x,off,need) ->
   reuse_plan_at pl b raw q p ->
   reuse_at_operand f pl code b raw q p x off need.
@@ -132,8 +131,7 @@ Definition reused_at_fact md f pl code b k raw q x off need :=
 
 Corollary static_reused_attempts sy md f pl code b k raw q x off need :
   lower_function sy f = Some pl ->
-  (if setjmp_func f then Some (Emit.function_code false pl) else function_code_allocated sy f pl)
-    = Some code ->
+  function_code_allocated sy f pl = Some code ->
   Validate.raw_access raw = Some (q,x,off,need) ->
   static_reuse md f pl code b k raw q ->
   reused_at_fact md f pl code b k raw q x off need.

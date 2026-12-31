@@ -181,8 +181,7 @@ Definition historical_fact md f pl code b k raw q x off need :=
 
 Theorem historical_reuse sy md f pl code b k raw q x off need :
   lower_function sy f = Some pl ->
-  (if setjmp_func f then Some (Emit.function_code false pl) else function_code_allocated sy f pl)
-    = Some code ->
+  function_code_allocated sy f pl = Some code ->
   Validate.raw_access raw = Some (q,x,off,need) ->
   static_reuse md f pl code b k raw q ->
   historical_fact md f pl code b k raw q x off need.

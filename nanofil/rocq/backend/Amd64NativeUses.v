@@ -147,9 +147,9 @@ Qed.
 (** ## Finding the same instructions in the output
 
     We fix the machine instructions from the final IR before
-    considering any execution. The emitter is the one the
-    compiler chose for the function. Its register assignment,
-    if it has one, has passed the allocation checks. *)
+    considering any execution. The register assignment of the
+    function has passed the allocation checks. A function that
+    calls [setjmp] has an empty assignment. *)
 
 Definition paired_use f pl code b raw q v side n r al x need :=
   exists ac pre em i post,
@@ -167,15 +167,10 @@ Theorem paired_use_from_site f pl code b raw q v side n r al x need :
   paired_use f pl code b raw q v side n r al x need.
 Proof.
   intros Span Covers Raw (ac & pre & i & post & Selected & Implementation).
-  destruct (setjmp_func f) eqn:Stack.
-  - destruct Implementation as (Code & Site & _).
-    exists ac,pre,(ReuseStack (plan_ctx pl)),i,post.
-    split; [exact (conj Stack eq_refl)|]. split; [exact Selected|]. split; [exact Code|].
-    eapply checked_operands; [exact Span|exact Covers|exact Selected|exact Raw|exact Code].
-  - destruct Implementation as (rc & Homes & Code & _).
-    exists ac,pre,(ReuseAllocated rc),i,post.
-    split; [exact (conj Stack Homes)|]. split; [exact Selected|]. split; [exact Code|].
-    eapply checked_operands; [exact Span|exact Covers|exact Selected|exact Raw|exact Code].
+  destruct Implementation as (rc & Homes & Code & _).
+  exists ac,pre,(ReuseAllocated rc),i,post.
+  split; [exact Homes|]. split; [exact Selected|]. split; [exact Code|].
+  eapply checked_operands; [exact Span|exact Covers|exact Selected|exact Raw|exact Code].
 Qed.
 
 Definition reused_use f pl code pb ac :=

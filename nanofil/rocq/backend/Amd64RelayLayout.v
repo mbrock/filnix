@@ -64,7 +64,7 @@ Lemma all_relays_accepted d ws :
     relay_tm relay_cm (relay_map d ws).
 Proof.
   intros [_ Shape]. unfold relay_map. destruct (relay_inline d ws) eqn:Inline.
-  - destruct (Shape eq_refl) as [-> ->]. unfold accepted_map.
+  - destruct (Shape eq_refl) as [-> ->]. unfold accepted_map, function_registers. rewrite relay_no_setjmp.
     rewrite relay_selected, relay_args. exact folded_allocate.
   - now apply relay_accepted.
 Qed.

@@ -17,10 +17,16 @@ Local Open Scope Z_scope.
 Lemma over_params x d fs : body_params (over_function x d fs) = patch_params.
 Proof. unfold body_params. rewrite over_fixed. reflexivity. Qed.
 
+Lemma over_no_setjmp x d fs : setjmp_func (over_function x d fs) = false.
+Proof.
+  unfold setjmp_func. cbn [over_function over_insts fn_blocks b_insts flight app existsb orb].
+  induction fs; [reflexivity|assumption].
+Qed.
+
 Lemma over_shared x d fs :
   shared_flights (over_function x d fs) = [(TAtom "a",TAtom "p")].
 Proof.
-  unfold shared_flights.
+  unfold shared_flights. rewrite over_no_setjmp.
   assert (Names : defined_names (fn_params (over_function x d fs))
     (fn_blocks (over_function x d fs)) = defined_names patch_params
     (fn_blocks (over_function 0 0 []))).

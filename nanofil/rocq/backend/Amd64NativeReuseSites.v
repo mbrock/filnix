@@ -17,37 +17,33 @@ Local Open Scope nat_scope.
 
 (** ## The emitter that produced the lines
 
-    The stack emitter uses the slots assigned directly by the
-    plan. For the register emitter we obtain a register assignment
-    that passed the allocation checks for this function. *)
+    The compiler gives every function to the register emitter. We
+    obtain an assignment that passed the allocation checks for this
+    function. A function that calls setjmp has an assignment without
+    registers. Only the unoptimized compiler uses the stack emitter. *)
 
 Definition reuse_emission f pl em :=
   match em with
-  | ReuseStack cx => setjmp_func f = true /\ cx = plan_ctx pl
-  | ReuseAllocated rc => setjmp_func f = false /\ accepted_homes f pl rc
+  | ReuseStack _ => False
+  | ReuseAllocated rc => accepted_homes f pl rc
   end.
 
 Lemma emitted_reuse sy f pl code pb ac :
   lower_function sy f = Some pl ->
-  (if setjmp_func f then Some (function_code false pl)
-   else function_code_allocated sy f pl) = Some code ->
+  function_code_allocated sy f pl = Some code ->
   In pb (pl_blocks pl) -> In (PInst (FReused ac)) (pb_insts pb) ->
   exists pre em i post,
     reuse_emission f pl em /\
     code = pre ++ reuse_lines em (pb_label pb) i ac ++ post.
 Proof.
   intros Lower Emit Block Here.
-  destruct (setjmp_func f) eqn:Stack.
-  - injection Emit as <-.
-    destruct (Amd64ReusedStack.stack_instruction _ _ _ Block Here) as (i & pre & post & Code).
-    exists pre,(ReuseStack (plan_ctx pl)),i,post. exact (conj (conj Stack eq_refl) Code).
-  - set (reads := plan_read_counts_acc (pl_blocks pl) nm_empty).
-    destruct (kept_reused_instruction reads pb ac Here) as (i & Name & Inst).
-    pose proof (selected_block_in _ _ Block) as Selected.
-    destruct (accepted_instruction _ _ _ _ _ _ Lower Emit Selected Inst)
-      as (rc & pre & post & Lines & Homes & _).
-    exists pre,(ReuseAllocated rc),i,post. split; [exact (conj Stack Homes)|].
-    fold reads in Lines. now rewrite Name in Lines.
+  set (reads := plan_read_counts_acc (pl_blocks pl) nm_empty).
+  destruct (kept_reused_instruction reads pb ac Here) as (i & Name & Inst).
+  pose proof (selected_block_in _ _ Block) as Selected.
+  destruct (accepted_instruction _ _ _ _ _ _ Lower Emit Selected Inst)
+    as (rc & pre & post & Lines & Homes & _).
+  exists pre,(ReuseAllocated rc),i,post. split; [exact Homes|].
+  fold reads in Lines. now rewrite Name in Lines.
 Qed.
 
 (** ## Each attempt in an emitted function
@@ -69,6 +65,8 @@ Definition reuse_implementation f pl code pb ac :=
       arrives rt hs entry code s n pc t ->
       reuse_attempt rt hs entry code s first em ac p z n t.
 
+(** A function that calls [setjmp] is included. The register emitter prints
+    its lines too, with every value in the frame and no register assigned. *)
 Definition native_reuses md outputs :=
   forall ordinal f,
     let sy := module_symbols md in
@@ -76,8 +74,7 @@ Definition native_reuses md outputs :=
     exists pl code,
       nth_error outputs ordinal = Some [code] /\
       lower_function sy f = Some pl /\
-      (if setjmp_func f then Some (function_code false pl)
-       else function_code_allocated sy f pl) = Some code /\
+      function_code_allocated sy f pl = Some code /\
       forall pb ac, In pb (pl_blocks pl) -> In (PInst (FReused ac)) (pb_insts pb) ->
         reuse_implementation f pl code pb ac.
 

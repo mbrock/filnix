@@ -169,7 +169,7 @@ Proof.
   destruct (number_func_blocks _ _) as [[[tm cm] ns] count].
   destruct Selected as [rm [Allocated Choice]].
   intros names. exists rm. split.
-  - split; [exact Allocated|]. now apply allocate_regs_valid in Allocated.
+  - split; [exact Allocated|]. exact (function_registers_valid _ _ _ _ _ _ Allocated).
   - rewrite Choice. split.
     + intros live Values. exact (Homes rm live Lower Values).
     + intros ds after x. exact (Spills x rm ds after Lower Locals).

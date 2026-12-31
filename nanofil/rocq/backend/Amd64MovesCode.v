@@ -80,7 +80,7 @@ Proof.
   rewrite move_numbers, move_params, move_selected, move_numbered.
   change (nm_find va_snapshot move_tm) with (@None nat).
   change (names_to_tids move_tm (map snd patch_params)) with [O].
-  rewrite moves_allocate. unfold entry_plan. rewrite move_sharing, build_moves.
+  unfold function_registers. rewrite move_no_setjmp. rewrite moves_allocate. unfold entry_plan. rewrite move_sharing, build_moves.
   cbn [rc_cx rc_reg rc_class rc_saves]. fold (move_rc sy true). rewrite emit_move_body, no_body_calls. reflexivity.
 Qed.
 
@@ -96,7 +96,7 @@ Lemma move_contract sy n s d ms :
   function_interface sy (move_function n s d ms) = Some patch_interface.
 Proof.
   intros Valid Size. unfold function_interface, selected_emitter.
-  rewrite (moves_lower sy _ _ _ _ Valid Size), move_no_setjmp, moves_context. reflexivity.
+  rewrite (moves_lower sy _ _ _ _ Valid Size), moves_context. reflexivity.
 Qed.
 
 Lemma move_kinds n ms : access_check_kinds (move_pblocks n ms) = [patch_kind n].
@@ -127,7 +127,7 @@ Proof.
   fold (allocated_blocks (move_plan n (moves s d ms))). rewrite move_selected, move_numbered.
   change (nm_find va_snapshot move_tm) with (@None nat).
   change (names_to_tids move_tm (map snd patch_params)) with [O].
-  rewrite moves_allocate, build_moves.
+  unfold function_registers. rewrite move_no_setjmp. rewrite moves_allocate, build_moves.
   cbn [rc_cx rc_reg rc_class rc_saves]. fold (move_rc sy true).
   rewrite emit_move_body, no_body_calls.
   cbn [move_rc rc_reg rc_class rc_saves]. fold (move_rc sy false).
@@ -146,5 +146,5 @@ Theorem moves_compiled sy n s d ms :
   Some (move_listing n (moves s d ms)).
 Proof.
   intros Valid Size. unfold item_code_allocated.
-  rewrite (moves_lower sy _ _ _ _ Valid Size), move_no_setjmp. apply moves_emitted.
+  rewrite (moves_lower sy _ _ _ _ Valid Size). apply moves_emitted.
 Qed.

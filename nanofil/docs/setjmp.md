@@ -107,9 +107,27 @@ collections and jumps between independently active destinations.
 Public promotion and copy-elimination entry points leave any containing
 function unchanged, even if its setjmp is unreachable. Escape analysis
 treats intrinsic operands as escaping; alias analysis makes no pointer
-fact for its word result. Neither analysis moves instructions. Future
-register allocation or motion must preserve this returns-twice barrier:
-no live value may exist only in a register across it.
+fact for its word result. Neither analysis moves instructions.
+
+`longjmp` brings back the values in the frame, but a value that lived
+only in a register would be lost. The optimizing backend prints a setjmp
+function with the same emitter as every other function and assigns it no
+registers, so every value stays in the frame. The
+[emitter](../rocq/backend/Regs.v) tests this again where it prints the
+call. If a register holds a value there, or the frame is not linked, it
+prints a line that the assembler rejects. This frame has no `shadow`
+slots, because the emitter copies phi values without them, so its
+snapshot holds only the `t` slots. The Prolog compiler and the
+unoptimized backend still print these functions from the stack emitter.
+
+The optimizing emitter also stores the call origin again each time
+`setjmp` returns. A signal handler can run inside a poll and jump back
+to the frame. The poll left an origin that cannot catch an exception,
+and the jump does not restore ours.
+
+[Amd64SetjmpWrites.v](../rocq/backend/Amd64SetjmpWrites.v) proves for
+both emitters that only the owning `setjmp` stores to the hidden word
+that holds its jump buffer at a constant offset in the frame.
 
 **Compiler temporaries and phi slots get their setjmp-time values. C
 locals do not necessarily roll back.** All C locals in these functions,
@@ -142,6 +160,9 @@ not assumptions to relax after tests pass.
   with collection while saved lowers retain the snapshot's objects;
   invalid, readonly and misaligned destination buffers; and a longjmp
   through a setjmp-capable frame before its first setjmp executes.
+- `tests/filc/setjmp-origin.ir`: a signal handler jumps out of a poll in
+  the frame that called `sigsetjmp`, and the next call from that frame
+  must still find an origin that can catch.
 - `tests/unit.pl`: exact parser/printer round-trip, kind/mask/class
   validation, Fil-C mode discovery, optimizer preservation and explicit
   interpreter rejection. The native tests run on both Prolog hosts,

@@ -143,10 +143,39 @@ Proof.
   exact (distinct_storage_sites _ _ _ _ _ Sites).
 Qed.
 
+(** A function that never calls [setjmp] has no sites, so its entry
+    code allocates no snapshot. Proofs about the entry of an ordinary
+    function use this fact to drop the last part of [rentry_lines]. *)
+Theorem no_setjmp_sites sy f p :
+  lower_function sy f = Some p -> setjmp_func f = false -> pl_sites p = [].
+Proof.
+  intros Lower Plain. rewrite (proj1 (distinct_setjmp_sites _ _ _ Lower)).
+  unfold source_sites. unfold setjmp_func in Plain.
+  induction (fn_blocks f) as [|b bs IH]; [reflexivity|].
+  cbn [existsb] in Plain. apply orb_false_iff in Plain as [Here Rest].
+  cbn [flat_map]. rewrite (IH Rest), app_nil_r. clear -Here.
+  induction (b_insts b) as [|i ins IH]; [reflexivity|].
+  cbn [existsb] in Here. apply orb_false_iff in Here as [Head Tail].
+  cbn [flat_map]. rewrite (IH Tail), app_nil_r.
+  destruct i as [d k o args| | | | | | | | | | ]; try reflexivity.
+  destruct k; try reflexivity. destruct o; try reflexivity. discriminate.
+Qed.
+
+Corollary no_entry_snapshots sy f p cx :
+  lower_function sy f = Some p -> setjmp_func f = false ->
+  Emit.entry_snapshots cx (Regs.share_param_lowers f p) = [].
+Proof.
+  intros Lower Plain. unfold Emit.entry_snapshots.
+  assert (Sites : pl_sites (Regs.share_param_lowers f p) = []).
+  { unfold Regs.share_param_lowers.
+    destruct (Regs.shared_flights f); exact (no_setjmp_sites _ _ _ Lower Plain). }
+  now rewrite Sites.
+Qed.
+
 (** ## Two buffers in one function
 
-    The calls below save different buffers. The ABI permits
-    either emitter to use the stack for this function. In both
+    The calls below save different buffers. Both emitters
+    keep the values of this function in its frame. In both
     modes validation rejects a repeated result name before lowering.
     With distinct results the first piece supplies two addresses for
     the runtime. *)

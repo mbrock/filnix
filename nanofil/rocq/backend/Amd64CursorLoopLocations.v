@@ -210,8 +210,7 @@ Definition repeat_byte_load := ins "movzb" "l" [mem 0 "rax";reg "r11d"].
 
 Local Lemma lowered_lines sy f pl code :
   lower_function sy f = Some pl -> item_code_allocated sy (IFunc f) = Some code ->
-  (if setjmp_func f then Some (Emit.function_code false pl) else function_code_allocated sy f pl)
-    = Some code.
+  function_code_allocated sy f pl = Some code.
 Proof. unfold item_code_allocated. intros Lower. now rewrite Lower. Qed.
 
 Local Lemma repeat_byte_line :

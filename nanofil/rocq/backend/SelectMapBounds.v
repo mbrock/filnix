@@ -26,7 +26,7 @@ Proof.
   assert (Count : SelectRoots.count p <= Zlength (fr_roots (pl_frame p))) by
     (rewrite <- Len,Roots,!Zlength_correct,length_app; lia).
   unfold base,depth. unfold allocated_context in Context. destruct (number_func_blocks _ _) as [[[tm cm] names] total].
-  destruct (allocate_regs _ _ _ _) as [rm|]; [|discriminate]. injection Context as <-.
+  destruct (function_registers _ _ _ _ _) as [rm|]; [|discriminate]. injection Context as <-.
   cbn [rc_cx]. fold p. unfold build_rctx. cbn zeta.
   assert (Empty : bounded_by nm_empty 0) by (intros n off Find; rewrite nm_find_empty in Find; discriminate).
   match goal with |- context [fold_left plain_slot ?ks _] =>

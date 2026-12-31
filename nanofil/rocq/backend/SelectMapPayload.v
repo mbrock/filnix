@@ -63,7 +63,7 @@ Proof.
   intros sy p Valid Fn Lower Ctx Kind Slot.
   pose proof (Amd64EmitPools.entry_locals _ _ _ _ Valid Fn Lower) as Sized.
   unfold allocated_context in Ctx. destruct (number_func_blocks _ _) as [[[tm cm] names] total].
-  destruct (allocate_regs _ _ _ _) as [rm|]; [|discriminate]. injection Ctx as <-.
+  destruct (function_registers _ _ _ _ _) as [rm|]; [|discriminate]. injection Ctx as <-.
   unfold slot in Slot. cbn [rc_cx] in Slot |- *. fold p in Slot,Sized |- *.
   unfold build_rctx in Slot |- *. cbn zeta in Slot |- *.
   assert (Empty : bounded_by nm_empty 0) by (intros q d E; rewrite nm_find_empty in E; discriminate).

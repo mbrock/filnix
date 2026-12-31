@@ -44,7 +44,7 @@ Proof.
   unfold storage in Store. destruct (nm_find _ _) as [o|] eqn:Obj; [|discriminate].
   destruct (slot _ _) as [r|] eqn:Slot; [|discriminate]. injection Store as <- <-.
   unfold allocated_context in Ctx. destruct (number_func_blocks _ _) as [[[tm cm] names] total].
-  destruct (allocate_regs _ _ _ _) as [rm|]; [|discriminate]. injection Ctx as <-.
+  destruct (function_registers _ _ _ _ _) as [rm|]; [|discriminate]. injection Ctx as <-.
   unfold slot in Slot. cbn [rc_cx] in Slot,Obj |- *. fold p in Slot,Obj,Sized,Alias,Roots,Len |- *.
   unfold build_rctx in Slot,Obj |- *. cbn zeta in Slot,Obj |- *.
   assert (Empty : bounded_by nm_empty 0) by (intros q d E; rewrite nm_find_empty in E; discriminate).

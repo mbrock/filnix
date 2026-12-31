@@ -85,6 +85,15 @@ Proof.
     intro H. now injection H as <-.
 Qed.
 
+(** A function that calls setjmp keeps every value in its frame, and an
+    assignment without registers has nothing to check. *)
+Lemma function_registers_valid f cmap va params rbs rm :
+  function_registers f cmap va params rbs = Some rm -> valid_alloc cmap params rbs rm = true.
+Proof.
+  unfold function_registers. destruct (setjmp_func f); [|apply allocate_regs_valid].
+  intro E. injection E as <-. reflexivity.
+Qed.
+
 (** ## From temporary numbers back to names
 
     The allocator numbers a temporary the first time it sees a
@@ -178,7 +187,7 @@ Definition context_selection sy f p rc :=
   let ebs := allocated_blocks p in
   let bm := number_eblocks_labels ebs O nm_empty in
   let params := names_to_tids tm (map snd (body_params f)) in
-  exists rm, allocate_regs cm (nm_find FrameSlots.va_snapshot tm) params
+  exists rm, function_registers f cm (nm_find FrameSlots.va_snapshot tm) params
                (eblocks_to_r_acc tm bm O ebs []) = Some rm /\
     let built := build_rctx (entry_plan f p) (rev' names) cm rm in
     rc = mkRCtx (rc_cx built) (rc_reg built) (rc_class built) (rc_saves built)
@@ -201,7 +210,7 @@ Proof.
   destruct (number_func_blocks _ _) as [[[tm cm] names] count] eqn:Number.
   destruct Numbered as [_ [_ [_ Lookup]]].
   rewrite blocks_shared. fold (allocated_blocks p).
-  destruct (allocate_regs _ _ _ _) as [rm|] eqn:Allocated; [|discriminate].
+  destruct (function_registers _ _ _ _ _) as [rm|] eqn:Allocated; [|discriminate].
   destruct (if lines_reach_safepoint _ then _ else _) as [rc body] eqn:Choice.
   assert (Layout : locals_sized p -> slots_laid_out (rc_cx rc) /\ origin_layout (rc_cx rc)).
   { intro Locals.
@@ -222,7 +231,7 @@ Proof.
   intro Run. apply Get in Run. subst code.
   assert (Reads : reads_survive rc (allocated_blocks p)).
   { exact (numbered_reads_survive _ _ _ _ _ _ _ _ (Lookup rm) Reg
-             (allocate_regs_valid _ _ _ _ _ Allocated)). }
+             (function_registers_valid _ _ _ _ _ _ Allocated)). }
   assert (Selected : context_selection sy f p rc).
   { unfold context_selection. rewrite Number. exists rm. split; [exact Allocated|].
     destruct (lines_reach_safepoint _) in Choice; injection Choice as <- _; reflexivity. }

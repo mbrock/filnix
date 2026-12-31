@@ -101,7 +101,7 @@ Theorem write_compiled sy x d y n m a b steps :
     Some (write_listing (write_form steps) x d y n m steps).
 Proof.
   intros Fits First Second. unfold item_code_allocated.
-  rewrite (write_lower _ _ _ _ _ _ _ _ _ First Second), writes_no_jump.
+  rewrite (write_lower _ _ _ _ _ _ _ _ _ First Second).
   now apply write_emitted.
 Qed.
 

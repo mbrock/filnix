@@ -119,7 +119,7 @@ Proof.
     rewrite Roots,in_app_iff in Valid. assert (~ In (KLower (KStorage PoolPointer i)) post).
     { intro Bad. destruct (Suffix _ Bad) as [d Eq]. discriminate. } tauto. }
   unfold allocated_context in C. destruct (number_func_blocks _ _) as [[[tm cm] names] total].
-  destruct (allocate_regs _ _ _ _) as [rm|] in C; [|discriminate]. injection C as <-.
+  destruct (function_registers _ _ _ _ _) as [rm|] in C; [|discriminate]. injection C as <-.
   cbn [pm_lower allocated_placement rc_cx]. unfold lower_home. rewrite Has.
   set (p := entry_plan f pl) in *. unfold build_rctx. cbn zeta.
   destruct (fold_left plain_slot _ _) as [[slots locals] used]. destruct (place_callee_saves _ _ _) as [saves bytes].

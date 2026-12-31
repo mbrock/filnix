@@ -67,7 +67,7 @@ Proof.
   pose proof (BufferedBase.private_root _ _ _ _ Ready) as Root.
   destruct (BufferedBase.lookup _ _ _ _ how _ _ _ Anchor) as (apc & Addr & Lookup0).
   assert (Spec : function_interface sy f = Some (from_plan pl (rc_cx rc))).
-  { unfold function_interface,selected_emitter,sy. rewrite P,Ret,Plain,R. reflexivity. }
+  { unfold function_interface,selected_emitter,sy. rewrite P,Ret,R. reflexivity. }
   assert (Incoming : incoming_frame w md os a inner inner cs fuel).
   { split; [|now left]. split; [contradiction|]. intros _. unfold SelectLocalState.paid_end,SelectRuntime.local_credit,SelectLocalState.cost. cbn [cs SelectLocalState.local_cursor]. lia. }
   destruct (SelectLocal.entry_domain _ _ _ a _ _ _ _ _ _ rc Private Incoming ltac:(intros p _;reflexivity) F R P Spec Pos)

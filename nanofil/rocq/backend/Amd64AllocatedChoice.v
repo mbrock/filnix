@@ -56,7 +56,7 @@ Definition accepted_map f p tm cm rm :=
   let bm := number_eblocks_labels ebs O nm_empty in
   let rbs := eblocks_to_r_acc tm bm O ebs [] in
   let params := names_to_tids tm (map snd (body_params f)) in
-  allocate_regs cm (nm_find FrameSlots.va_snapshot tm) params rbs = Some rm /\
+  function_registers f cm (nm_find FrameSlots.va_snapshot tm) params rbs = Some rm /\
   valid_alloc cm params rbs rm = true.
 
 (** The allocator's own acceptance test and the native home
@@ -77,7 +77,7 @@ Proof.
   destruct (number_func_blocks _ _) as [[[tm cm] ns] count].
   destruct Selected as [rm [Allocated Choice]]. exists rm.
   split.
-  - split; [exact Allocated|]. now apply allocate_regs_valid in Allocated.
+  - split; [exact Allocated|]. exact (function_registers_valid _ _ _ _ _ _ Allocated).
   - intros live Values. rewrite Choice. exact (Homes rm live Lower Values).
 Qed.
 

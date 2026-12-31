@@ -20,7 +20,8 @@ From Nanofil Require Import Term Maps Syntax.
 From Backend Require Import Text Asm Plan PlanTerm Fuse Abi Layout EmitInst Emit
   Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Frame Amd64Checks
   Amd64Asm Amd64ProofPrefix Amd64Flow Amd64Setjmp Amd64Reload Amd64Layout.
-From Backend Require RegsProof Amd64FullCheck.
+From Backend Require Regs RegsProof Amd64FullCheck Amd64Lowering.
+From Nanofil Require Validate.
 Import ListNotations.
 Local Open Scope Z_scope.
 Local Open Scope list_scope.
@@ -40,6 +41,16 @@ Definition buffer_root d := KLower (KTmp (setjmp_buf d)).
 (** The roots before the hidden words hold the function's other pointers.
     We count them to say where the hidden words begin. *)
 Definition ordinary_roots p := (length (fr_roots (pl_frame p)) - length (pl_sites p))%nat.
+
+(** The optimizing emitter gives no slot to a value that never reaches the
+    frame, so its payload can be shorter than the plan's. The roots stay the
+    same. We state the facts about the frame for any payload, and each
+    emitter then supplies its own. *)
+Definition with_payload p ks := mkPlan (pl_name p) (pl_linkage p) (pl_ret p) (pl_sig p)
+  (mkFrame ks (fr_roots (pl_frame p)) (fr_aliases (pl_frame p)))
+  (pl_return p) (pl_incoming p) (pl_payload p) (pl_blocks p) (pl_object p) (pl_nlocals p) (pl_sites p).
+Lemma own_payload p : with_payload p (fr_plain (pl_frame p)) = p.
+Proof. now destruct p as [? ? ? ? []]. Qed.
 
 (** The hidden words are the last roots, in the order of the calls. A
     function that calls [setjmp] also gives up slot sharing, so its frame
@@ -228,6 +239,105 @@ Proof.
   split; [reflexivity|]. exists k, sb. auto.
 Qed.
 
+Local Lemma copy_filter sy f r args a : Abi.small_copy sy f r args = Some a ->
+  exists d s n r', a = ACopyFilter d s n r'.
+Proof.
+  unfold Abi.small_copy. intro H.
+  repeat match type of H with
+  | context [match ?x with _ => _ end] => destruct x; try discriminate H
+  end; injection H as <-; eauto.
+Qed.
+
+(** Lowering emits the call in no other form. We use this to show that the
+    emitter's case for [setjmp] never runs in an ordinary function. *)
+Local Lemma returns_twice_shape sy payload reads fi acts d kind_num buf mask ks :
+  Abi.lower_inst sy payload reads fi = Some (PAbi acts) ->
+  In (AReturnsTwice d kind_num buf mask ks) acts ->
+  acts = [AOrigin; AReturnsTwice d kind_num buf mask ks].
+Proof.
+  intros H I. destruct fi as [i | | | ]; try discriminate H.
+  - destruct i as [d' cl op args | | | | | | | | | | ]; try discriminate H.
+    all: cbn [Abi.lower_inst] in H; try discriminate H.
+    all: repeat match type of H with
+      | context [match ?x with _ => _ end] => destruct x eqn:?; try discriminate H
+      end.
+    all: inversion H; subst acts; clear H; cbn [In app] in I.
+    all: repeat match goal with J : _ \/ _ |- _ => destruct J as [J|J] end; try discriminate; try contradiction.
+    + injection I as <- <- <- <- <-. reflexivity.
+    + subst a. match goal with C : Abi.small_copy _ _ _ _ = Some _ |- _ => destruct (copy_filter _ _ _ _ _ C) as (? & ? & ? & ? & E) end. discriminate E.
+  - cbn [Abi.lower_inst] in H.
+    repeat match type of H with
+    | context [match ?x with _ => _ end] => destruct x eqn:?; try discriminate H
+    end.
+    all: inversion H; subst acts; clear H; cbn [In app] in I.
+    all: repeat match goal with J : _ \/ _ |- _ => destruct J as [J|J] end; try discriminate; contradiction.
+Qed.
+
+(** A function that never calls [setjmp] has no such call in its plan. The
+    register emitter treats these functions differently in only one other
+    place: its entry code allocates snapshots, and
+    [Amd64Setjmp.no_entry_snapshots] shows that an ordinary function has
+    none. *)
+Theorem ordinary_plan_returns_once sy f pl pb acts d kind_num buf mask ks :
+  Abi.lower_function sy f = Some pl -> setjmp_func f = false ->
+  In pb (pl_blocks pl) -> In (PAbi acts) (pb_insts pb) ->
+  ~ In (AReturnsTwice d kind_num buf mask ks) acts.
+Proof.
+  intros Low Plain InPB InI Call.
+  assert (Shape : acts = [AOrigin; AReturnsTwice d kind_num buf mask ks]).
+  { pose proof Low as L. unfold Abi.lower_function in L. cbv zeta in L.
+    destruct (Fuse.fused_blocks _ _) as [bs|] in L; [|discriminate].
+    destruct (Abi.signature _ _) in L; [|discriminate].
+    destruct (Abi.return_protocol _) as [ret|] in L; [|discriminate].
+    destruct (Abi.frame_of _ _ _ _) as [[[fr payload] nloc]|] in L; [|discriminate].
+    destruct (all_some _ bs) as [blocks|] eqn:Blks in L; [|discriminate].
+    destruct (Abi.public_object f) in L; [|discriminate].
+    injection L as <-. cbn [pl_blocks fst snd] in *.
+    destruct (all_some_in _ _ _ _ Blks InPB) as (fb & _ & Block). unfold Abi.lower_block in Block.
+    destruct (all_some _ (fb_insts fb)) as [pins|] eqn:Pins in Block; [|discriminate].
+    injection Block as <-. cbn [pb_insts] in InI.
+    destruct (all_some_in _ _ _ _ Pins InI) as (fi & _ & Inst).
+    exact (returns_twice_shape _ _ _ _ _ _ _ _ _ _ Inst Call). }
+  subst acts.
+  destruct (lower_returns_twice_source _ _ _ _ _ _ _ _ _ Low InPB InI) as (_ & k & sb & _ & InS & _ & Src).
+  assert (Jumps : setjmp_func f = true).
+  { apply existsb_exists. exists sb. split; [exact InS|]. apply existsb_exists.
+    eexists. split; [exact Src|reflexivity]. }
+  congruence.
+Qed.
+
+(** The converse holds for a valid module. The plan records a site for each
+    [setjmp] in the source, and its blocks contain the call for that site. *)
+Theorem site_is_emitted md sy f pl d :
+  Validate.valid md = Some true -> In (IFunc f) md ->
+  Abi.lower_function sy f = Some pl -> In d (pl_sites pl) ->
+  exists pb kind_num buf mask, In pb (pl_blocks pl) /\
+    In (PAbi [AOrigin; AReturnsTwice d kind_num buf mask (pl_payload pl)]) (pb_insts pb).
+Proof.
+  intros Valid Fn Low Site. unfold Abi.lower_function in Low. cbv zeta in Low.
+  destruct (Fuse.fused_blocks (fn_params f) (fn_blocks f)) as [bs|] eqn:Fb in Low; [|discriminate].
+  destruct (Abi.signature _ _) in Low; [|discriminate].
+  destruct (Abi.return_protocol _) as [ret|] in Low; [|discriminate].
+  destruct (Abi.frame_of _ _ _ _) as [[[fr payload] nloc]|] in Low; [|discriminate].
+  destruct (all_some _ bs) as [blocks|] eqn:Blks in Low; [|discriminate].
+  destruct (Abi.public_object f) in Low; [|discriminate].
+  injection Low as <-. cbn [pl_blocks pl_payload pl_sites fst snd] in *.
+  unfold setjmp_sites in Site. apply in_flat_map in Site as (fb & InF & Site).
+  apply in_flat_map in Site as (fi & InI & Site).
+  destruct fi as [[d0 [] [] args| | | | | | | | | | ]| | |]; try contradiction Site.
+  destruct Site as [->|[]].
+  destruct (fused_blocks_setjmp_in _ _ _ _ _ _ _ Fb InF InI) as (sb & InS & _ & Src).
+  pose proof (Amd64Lowering.validated_inst _ _ _ _ Valid Fn InS Src) as Ok.
+  destruct (Amd64Lowering.all_some_in _ _ _ _ Blks InF) as (pb & Block & InP).
+  exists pb. unfold Abi.lower_block in Block. cbn [fst snd] in Block.
+  destruct (all_some _ (fb_insts fb)) as [pins|] eqn:Pins in Block; [|discriminate].
+  injection Block as <-. destruct (Amd64Lowering.all_some_in _ _ _ _ Pins InI) as (pi & Inst & InP').
+  unfold Validate.valid_inst, Validate.valid_inst_by in Ok. repeat rewrite andb_true_iff in Ok. destruct Ok as [[[_ _] _] Ok].
+  cbn [op_arg_classes] in Ok.
+  destruct args as [|buf [|mask [|]]]; try discriminate Ok.
+  injection Inst as <-. eauto 6.
+Qed.
+
 (** ## The address of each hidden word
 
     Each [setjmp] passes the runtime a pointer to its own hidden word. If the
@@ -279,17 +389,18 @@ Qed.
     three hidden words, eight bytes apart, in the order of the calls. The
     theorem gives the offset of each one. It also shows that the collector
     scans the word, so the buffer stays alive while the frame uses it. *)
-Theorem hidden_root_index sy f pl d :
+Theorem hidden_root_index sy f pl ks d :
   Abi.lower_function sy f = Some pl ->
   In d (pl_sites pl) ->
+  let cx := plan_ctx (with_payload pl ks) in
   exists idx,
     (idx < length (pl_sites pl))%nat /\
     nth_error (pl_sites pl) idx = Some d /\
-    Layout.slot (plan_ctx pl) (buffer_root d) =
-      Some (cx_base (plan_ctx pl) - 16 - 8 * Z.of_nat (ordinary_roots pl + idx)) /\
+    Layout.slot cx (buffer_root d) =
+      Some (cx_base cx - 16 - 8 * Z.of_nat (ordinary_roots pl + idx)) /\
     (Z.of_nat (ordinary_roots pl + idx) < Zlength (fr_roots (pl_frame pl)))%Z.
 Proof.
-  intros Low InD.
+  intros Low InD cx. unfold cx. clear cx.
   destruct (Amd64Setjmp.distinct_setjmp_sites sy f pl Low) as [SitesEq ND].
   rewrite <- SitesEq in ND.
   destruct (nodup_nth_error_in (pl_sites pl) d ND InD) as (idx & pre_s & post_s & SitesSplit & LenPre & Nth & _ & NotPost).
@@ -305,7 +416,8 @@ Proof.
   exists idx. split; [rewrite SitesSplit, length_app; cbn [length]; lia|].
   split; [exact Nth|].
   split.
-  - unfold Layout.slot, Layout.plan_ctx. rewrite AlsEmpty, RootsEq, PostEq, SitesSplit, map_app.
+  - unfold Layout.slot, Layout.plan_ctx, with_payload. cbn [pl_frame fr_plain fr_roots fr_aliases pl_blocks pl_name].
+    rewrite AlsEmpty, RootsEq, PostEq, SitesSplit, map_app.
     cbn [map]. rewrite app_assoc.
     destruct (fold_left plain_slot _ _) as [[tab locals] plain_b].
     pose proof (fold_lower_slot_at (plain_b + sixteen + eight * Zlength ((pre_r ++ map (fun x => KLower (KTmp (setjmp_buf x))) pre_s) ++ buffer_root d :: map (fun x => KLower (KTmp (setjmp_buf x))) post_s))
@@ -467,13 +579,14 @@ Qed.
 (** The hidden word of one call differs from every other named slot in the
     frame. In particular, two calls to [setjmp] in one function never share
     a hidden word. *)
-Corollary root_alone sy f p d k jb o :
-  lower_function sy f = Some p -> In d (pl_sites p) -> locals_sized p ->
-  slot (plan_ctx p) (buffer_root d) = Some jb -> slot (plan_ctx p) k = Some o ->
+Corollary root_alone sy f p ks d k jb o :
+  let q := with_payload p ks in
+  lower_function sy f = Some p -> In d (pl_sites p) -> locals_sized q ->
+  slot (plan_ctx q) (buffer_root d) = Some jb -> slot (plan_ctx q) k = Some o ->
   k <> buffer_root d -> jb <> o.
 Proof.
-  intros L I Size Root K Ne ->. destruct (site_roots _ _ _ _ L I) as [NoAls _].
-  exact (Ne (slots_injective p _ _ _ Size NoAls K Root)).
+  intros q L I Size Root K Ne ->. destruct (site_roots _ _ _ _ L I) as [NoAls _].
+  exact (Ne (slots_injective q _ _ _ Size NoAls K Root)).
 Qed.
 
 (** ## Function entry clears the hidden words
@@ -505,7 +618,10 @@ Proof.
   rewrite (decode_movq_rax_rbp d Fit). cbn [Amd64Step.step]. cbv zeta. rewrite Acc. reflexivity.
 Qed.
 
-Local Lemma lower_entry_stores_run rt hs fuel start base s :
+(** The optimizing emitter skips a root that a parameter fills a moment
+    later. We therefore run the loop with a list of offsets to skip. The
+    other emitter passes no such list. *)
+Local Lemma lower_entry_stores_run rt hs fuel start base skip s :
   0 <= start ->
   (forall k, start <= k < start + Z.of_nat fuel ->
     fits_signed S32 (16 + 8 * k - base) = true /\
@@ -513,10 +629,10 @@ Local Lemma lower_entry_stores_run rt hs fuel start base s :
     accessible S64 (regs s RBP - (base - 16 - 8 * k)) s = true) ->
   get_reg S64 RAX s = 0 ->
   exists t,
-    run_flow rt hs (Emit.lower_entry_stores fuel start base) s = Some (None, t, []) /\
+    run_flow rt hs (Regs.rlower_entry_stores fuel start base skip) s = Some (None, t, []) /\
     regs t = regs s /\
     mapped t = mapped s /\
-    (forall k, start <= k < start + Z.of_nat fuel ->
+    (forall k, start <= k < start + Z.of_nat fuel -> ~ In (base - 16 - 8 * k) skip ->
       read_at S64 (bytes t) (regs s RBP - (base - 16 - 8 * k)) = 0) /\
     (forall x, (forall k, start <= k < start + Z.of_nat fuel ->
                   x < regs s RBP - (base - 16 - 8 * k) \/
@@ -527,6 +643,15 @@ Proof.
   induction fuel as [| fuel IH]; intros start hs s Hst Hcond Hrax.
   - exists s. split; [reflexivity | split; [reflexivity | split; [reflexivity | split; [intros k Hk; lia | intros; reflexivity]]]].
   - destruct (Hcond start ltac:(lia)) as (Fit0 & Eff0 & Acc0).
+    cbn [Regs.rlower_entry_stores]. cbv zeta.
+    destruct (existsb (fun off => - off =? sixteen + eight * start - base) skip) eqn:Skip; cbn [app].
+    { destruct (IH (start + 1) hs s ltac:(lia) ltac:(intros k Hk; exact (Hcond k ltac:(lia))) Hrax)
+        as (t & Run1 & Regs1 & Map1 & Zero1 & Keep1).
+      exists t. split; [exact Run1|]. split; [exact Regs1|]. split; [exact Map1|]. split.
+      - intros k Hk Out. destruct (Z.eq_dec k start) as [->|Hne]; [|exact (Zero1 k ltac:(lia) Out)].
+        contradiction Out. apply existsb_exists in Skip as (off & In0 & Eq). apply Z.eqb_eq in Eq.
+        unfold sixteen, eight in Eq. now replace (base - 16 - 8 * start) with off by lia.
+      - intros x Hout. apply Keep1. intros k Hk. apply Hout. lia. }
     set (addr0 := regs s RBP - (base - 16 - 8 * start)).
     set (s1 := set_bytes (write_at S64 (bytes s) addr0 0) s).
     assert (Step0 : flow_step rt (hs O)
@@ -542,56 +667,52 @@ Proof.
     destruct (IH (start + 1) (fun i => hs (S i)) s1 ltac:(lia) Hcond1 Hrax)
       as (t & Run1 & Regs1 & Map1 & Zero1 & Keep1).
     exists t. split.
-    + unfold run_flow.
-      change (Emit.lower_entry_stores (S fuel) start base)
-        with (ins "mov"%string "q"%string [reg "rax"%string; Layout.mem (sixteen + eight * start - base) "rbp"%string]
-              :: Emit.lower_entry_stores fuel (start + 1) base).
-      cbn [Amd64Flow.forward]. rewrite Step0, record_empty.
-      exact Run1.
+    + unfold run_flow. cbn [Amd64Flow.forward]. rewrite Step0, record_empty. exact Run1.
     + split; [exact Regs1|]. split; [exact Map1|]. split.
-      * intros k Hk.
-        destruct (Z.eq_dec k start) as [-> | Hne].
-        --            assert (EqB : read_at S64 (bytes t) addr0 = read_at S64 (bytes s1) addr0).
-           { apply read_at_agree. intros i Hi. cbn in Hi. apply Keep1.
-             intros k' Hk'. unfold addr0, s1. cbn [regs set_bytes]. left. lia. }
-           fold addr0. rewrite EqB. unfold s1. cbn [bytes set_bytes].
-           rewrite read_write_at_same. reflexivity.
-        -- exact (Zero1 k ltac:(lia)).
+      * intros k Hk Out.
+        destruct (Z.eq_dec k start) as [-> | Hne]; [|exact (Zero1 k ltac:(lia) Out)].
+        assert (EqB : read_at S64 (bytes t) addr0 = read_at S64 (bytes s1) addr0).
+        { apply read_at_agree. intros i Hi. cbn in Hi. apply Keep1.
+          intros k' Hk'. unfold addr0, s1. cbn [regs set_bytes]. left. lia. }
+        fold addr0. rewrite EqB. unfold s1. cbn [bytes set_bytes].
+        rewrite read_write_at_same. reflexivity.
       * intros x Hout.
         rewrite Keep1 by (intros k Hk; unfold s1; cbn [regs set_bytes]; apply Hout; lia).
         unfold s1, write_at. cbn [bytes set_bytes size_bytes Z.of_nat].
         apply write_bytes_outside. pose proof (Hout start ltac:(lia)). unfold addr0. lia.
 Qed.
+Local Lemma stores_without_skips fuel start base :
+  Regs.rlower_entry_stores fuel start base [] = Emit.lower_entry_stores fuel start base.
+Proof. revert start. induction fuel as [|fuel IH]; intro start; [reflexivity|]. cbn. now rewrite IH. Qed.
 
 (** When a function starts, its stack may still hold a buffer from a function
     that has already returned. The first [setjmp] must not reuse that buffer.
     The theorem shows that every hidden word is zero after the entry code
     runs, so the runtime creates a new buffer instead. We assume that the
-    stack frame is mapped and large enough to hold the words. *)
-Theorem lowers_zeroing_zeroes_roots rt hs sy f pl d0 s :
+    stack frame is mapped and large enough to hold the words, and that no
+    parameter fills a hidden word. *)
+Theorem zeroing_clears_hidden_words rt hs sy f pl ks skip d0 s :
+  let cx := plan_ctx (with_payload pl ks) in
   Abi.lower_function sy f = Some pl ->
   In d0 (pl_sites pl) ->
-  slots_laid_out (plan_ctx pl) ->
-  frame_encodable (plan_ctx pl) ->
-  frame_placed (plan_ctx pl) s ->
-  16 + 8 * Zlength (fr_roots (pl_frame pl)) <= cx_base (plan_ctx pl) ->
-  cx_base (plan_ctx pl) <= cx_size (plan_ctx pl) ->
+  (forall d jb, In d (pl_sites pl) -> Layout.slot cx (buffer_root d) = Some jb -> ~ In jb skip) ->
+  frame_encodable cx ->
+  frame_placed cx s ->
+  16 + 8 * Zlength (fr_roots (pl_frame pl)) <= cx_base cx ->
+  cx_base cx <= cx_size cx ->
   exists t,
-    run_flow rt hs (Emit.lowers_zeroing (Zlength (fr_roots (pl_frame pl))) (cx_base (plan_ctx pl))) s =
+    run_flow rt hs (Regs.rlowers_zeroing (Zlength (fr_roots (pl_frame pl))) (cx_base cx) skip) s =
       Some (None, t, []) /\
     regs t RBP = regs s RBP /\
     mapped t = mapped s /\
     forall d jb,
       In d (pl_sites pl) ->
-      Layout.slot (plan_ctx pl) (buffer_root d) = Some jb ->
+      Layout.slot cx (buffer_root d) = Some jb ->
       read_at S64 (bytes t) (slot_address jb t) = 0.
 Proof.
-  intros Low InD0 Laid Enc Placed BaseLo BaseHi.
-  set (cx := plan_ctx pl) in *.
+  intros cx Low InD0 Unskipped Enc Placed BaseLo BaseHi.
   set (n := Zlength (fr_roots (pl_frame pl))) in *.
-  destruct (hidden_root_index sy f pl d0 Low InD0) as (idx0 & _ & _ & _ & Npos).
-  assert (Ngt : (n >? 0) = true) by (apply Z.gtb_lt; lia).
-  unfold Emit.lowers_zeroing. fold n. rewrite Ngt.
+  destruct (hidden_root_index sy f pl ks d0 Low InD0) as (idx0 & _ & _ & Off0 & Npos). fold cx in Off0.
   set (s0 := set_flags (hs O) (binary_flags BXor S32 (get_reg S32 RAX s) (get_reg S32 RAX s))
                (set_reg S32 RAX 0 s)).
   assert (Xor0 : flow_step rt (hs O) (ins "xor"%string "l"%string [reg "eax"%string; reg "eax"%string]) s =
@@ -620,18 +741,59 @@ Proof.
         rewrite wrap_small by lia. lia.
       + unfold accessible. apply all_mapped_spec. intros i Hi. cbn in Hi.
         rewrite Map0. apply MappedF. rewrite Rbp0. lia. }
-  destruct (lower_entry_stores_run rt (fun i => hs (S i)) (Z.to_nat n) 0 (cx_base cx) s0
+  (* The loop always emits a store, because it cannot skip the first hidden word. *)
+  assert (Some_line : Regs.rlower_entry_stores (Z.to_nat n) 0 (cx_base cx) skip <> []).
+  { intro Empty. apply (Unskipped _ _ InD0 Off0).
+    assert (Gen : forall fuel start k, Regs.rlower_entry_stores fuel start (cx_base cx) skip = [] ->
+      start <= k < start + Z.of_nat fuel -> In (cx_base cx - 16 - 8 * k) skip).
+    { induction fuel as [|fuel IH]; intros start k E Hk; [lia|].
+      cbn [Regs.rlower_entry_stores] in E. cbv zeta in E.
+      destruct (existsb _ skip) eqn:Skip; [|discriminate]. cbn [app] in E.
+      destruct (Z.eq_dec k start) as [->|]; [|apply (IH _ k E); lia].
+      apply existsb_exists in Skip as (off & In0 & Eq). apply Z.eqb_eq in Eq.
+      unfold sixteen, eight in Eq. now replace (cx_base cx - 16 - 8 * start) with off by lia. }
+    apply (Gen _ _ _ Empty). fold n in Npos. rewrite Z2Nat.id; lia. }
+  destruct (lower_entry_stores_run rt (fun i => hs (S i)) (Z.to_nat n) 0 (cx_base cx) skip s0
               ltac:(lia) Cond Rax0)
     as (t & Run & RegsT & MapT & ZeroT & _).
   exists t. split.
-  - unfold run_flow. cbn [Amd64Flow.forward]. rewrite Xor0, record_empty. exact Run.
+  - unfold Regs.rlowers_zeroing. destruct (Regs.rlower_entry_stores _ _ _ _) as [|l ls]; [contradiction|].
+    unfold run_flow. cbn [Amd64Flow.forward]. rewrite Xor0, record_empty. exact Run.
   - split; [rewrite RegsT, Rbp0; reflexivity|].
     split; [rewrite MapT, Map0; reflexivity|].
-    intros d jb InD SlotD.
-    destruct (hidden_root_index sy f pl d Low InD) as (idx & _ & _ & OffD & LtN).
-    fold cx in OffD.
+    intros d jb InD SlotD. pose proof (Unskipped _ _ InD SlotD) as Out.
+    destruct (hidden_root_index sy f pl ks d Low InD) as (idx & _ & _ & OffD & LtN).
+    fold cx n in OffD, LtN.
     assert (EqJb : jb = cx_base cx - 16 - 8 * Z.of_nat (ordinary_roots pl + idx)) by congruence.
     subst jb.
     unfold slot_address. rewrite RegsT, Rbp0.
-    rewrite <- Rbp0. apply ZeroT. rewrite Z2Nat.id by lia. lia.
+    rewrite <- Rbp0. apply ZeroT; [rewrite Z2Nat.id by lia; lia | exact Out].
+Qed.
+
+(** The other emitter clears every root and skips none. *)
+Corollary lowers_zeroing_zeroes_roots rt hs sy f pl d0 s :
+  Abi.lower_function sy f = Some pl ->
+  In d0 (pl_sites pl) ->
+  frame_encodable (plan_ctx pl) ->
+  frame_placed (plan_ctx pl) s ->
+  16 + 8 * Zlength (fr_roots (pl_frame pl)) <= cx_base (plan_ctx pl) ->
+  cx_base (plan_ctx pl) <= cx_size (plan_ctx pl) ->
+  exists t,
+    run_flow rt hs (Emit.lowers_zeroing (Zlength (fr_roots (pl_frame pl))) (cx_base (plan_ctx pl))) s =
+      Some (None, t, []) /\
+    regs t RBP = regs s RBP /\
+    mapped t = mapped s /\
+    forall d jb,
+      In d (pl_sites pl) ->
+      Layout.slot (plan_ctx pl) (buffer_root d) = Some jb ->
+      read_at S64 (bytes t) (slot_address jb t) = 0.
+Proof.
+  intros Low InD0 Enc Placed BaseLo BaseHi.
+  pose proof (zeroing_clears_hidden_words rt hs sy f pl (fr_plain (pl_frame pl)) [] d0 s) as Clear.
+  cbv zeta in Clear. rewrite own_payload in Clear.
+  destruct (Clear Low InD0 ltac:(intros ? ? _ _ []) Enc Placed BaseLo BaseHi) as (t & Run & Rest).
+  exists t. split; [|exact Rest]. rewrite <- Run. unfold Emit.lowers_zeroing, Regs.rlowers_zeroing.
+  destruct (hidden_root_index sy f pl (fr_plain (pl_frame pl)) d0 Low InD0) as (idx0 & _ & _ & _ & Npos).
+  assert (Ngt : (Zlength (fr_roots (pl_frame pl)) >? 0) = true) by (apply Z.gtb_lt; lia).
+  rewrite Ngt, stores_without_skips. destruct (Z.to_nat _) eqn:N; [lia|]. reflexivity.
 Qed.

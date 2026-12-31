@@ -49,7 +49,7 @@ Definition item_names sy it :=
   | IFunc f =>
       match lower_function sy f with
       | None => []
-      | Some pl => if setjmp_func f then symbolic_labels (function_code false pl) else
+      | Some pl =>
           match allocated_context sy f pl with
           | None => []
           | Some rc => symbolic_labels (allocated_head f pl rc) ++
@@ -68,11 +68,9 @@ Proof.
   destruct it as [f| | |]; try discriminate;
     try solve [intro E; injection E as <-; cbn [wrap_single_lines List.concat]; now rewrite app_nil_r].
   destruct (lower_function sy f) as [pl|]; [|discriminate]. cbn beta iota zeta.
-  rewrite allocation_listing. destruct (setjmp_func f).
-  - intro E. injection E as <-. cbn [wrap_single_lines List.concat]. now rewrite app_nil_r.
-  - destruct (allocated_context sy f pl) as [rc|]; [|discriminate]. intro E. injection E as <-.
-    cbn [wrap_single_lines List.concat]. unfold allocated_listing.
-    now rewrite app_nil_r, !symbolic_labels_app, body_names.
+  rewrite allocation_listing. destruct (allocated_context sy f pl) as [rc|]; [|discriminate].
+  intro E. injection E as <-. cbn [wrap_single_lines List.concat]. unfold allocated_listing.
+  now rewrite app_nil_r, !symbolic_labels_app, body_names.
 Qed.
 
 Definition thunk_names sy md :=

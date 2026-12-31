@@ -148,8 +148,8 @@ Qed.
 
     The ordinary compiler uses the allocated code for every
     validated function containing a named local. We also give
-    the corresponding theorem for a direct invocation of the
-    stack emitter. *)
+    the corresponding theorem for the stack emitter, which only
+    the unoptimized compiler uses. *)
 
 Definition local_safety f pl code entry :=
   forall b k raw rest q id off n r al x delta need,
@@ -163,8 +163,7 @@ Definition local_safety f pl code entry :=
 Theorem validated_local_safety sy md f pl code entry :
   valid md = Some true -> In (IFunc f) md ->
   lower_function sy f = Some pl ->
-  (if setjmp_func f then Some (Emit.function_code false pl)
-   else function_code_allocated sy f pl) = Some code ->
+  function_code_allocated sy f pl = Some code ->
   checked_targets code entry = true ->
   local_safety f pl code entry.
 Proof.
@@ -173,12 +172,11 @@ Proof.
     Valid Fn Block Position Raw Lower)
     as (-> & Params & Covers & Well & Stack & extent & pb & ac & Declared & Size &
         Planned & InPlan & Label & Pair & Selected).
-  rewrite Stack in Emit.
   destruct (local_register_lines _ _ _ _ _ _ _ _ _ _ _ Lower Emit InPlan Pair)
     as (rc & pre & i & post & Chosen & Homes & Code).
   rewrite Label in Code. split; [reflexivity|]. split; [exact Params|]. split; [exact Covers|].
   pose proof (selected_isolated_layout _ _ _ _ Chosen (proj1 Planned)) as Layout.
-  exists (ReuseAllocated rc). split; [exact (conj Stack Homes)|]. split; [exact Layout|].
+  exists (ReuseAllocated rc). split; [exact Homes|]. split; [exact Layout|].
   eapply protect_site;
     [exact Params|exact Covers|exact Well|exact Raw|exact Layout|exact Checked|].
   eapply local_site_at; [exact Params|exact Covers|exact Well|exact Raw|exact Declared|

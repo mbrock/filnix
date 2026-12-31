@@ -53,8 +53,7 @@ Theorem mapped_position sy md f pl code ordinal b k raw rest q x off need :
   skipn k (b_insts b) = raw :: rest ->
   Validate.raw_access raw = Some (q,x,off,need) ->
   lower_function sy f = Some pl ->
-  (if setjmp_func f then Some (Emit.function_code false pl) else function_code_allocated sy f pl)
-    = Some code ->
+  function_code_allocated sy f pl = Some code ->
   positioned_use sy md f pl code ordinal b k raw q /\
   mapped_access sy md f pl code ordinal b k raw rest q x off need.
 Proof.
@@ -78,7 +77,9 @@ Qed.
 
     The ordinal of a function identifies its output piece.
     Inside that piece, block and instruction ordinals select
-    the access. The ordinals count from zero. *)
+    the access. The ordinals count from zero. A function that
+    calls [setjmp] is included. The register emitter prints its
+    lines without assigning a register. *)
 
 Definition mapped_positions md outputs :=
   forall item f,
@@ -87,8 +88,7 @@ Definition mapped_positions md outputs :=
     exists pl code,
       nth_error outputs item = Some [code] /\
       lower_function sy f = Some pl /\
-      (if setjmp_func f then Some (Emit.function_code false pl)
-       else function_code_allocated sy f pl) = Some code /\
+      function_code_allocated sy f pl = Some code /\
       forall ordinal b k raw rest q x off need,
         nth_error (fn_blocks f) ordinal = Some b ->
         skipn k (b_insts b) = raw :: rest ->

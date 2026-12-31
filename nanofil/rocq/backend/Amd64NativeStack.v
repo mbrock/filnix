@@ -1,5 +1,5 @@
-(** A call to setjmp makes the compiler keep the function's
-    temporaries on the stack. The stack emitter reloads the
+(** The unoptimized compiler keeps every temporary on the
+    stack. Its emitter reloads the
     address and its [[lower]] word before the [[check]].
     Every attempt to reach the following access must pass
     those tests on this visit. *)
@@ -74,24 +74,18 @@ Definition heap_implementation f pl code b raw q v side n r al x need :=
     let start cx := List.length pre + List.length (guard_lines cx side n r al) in
     let index := decimal i in
     Fuse.proven_access Fuse.Heap raw q (AtValue v) = Some ac /\
-    if setjmp_func f then
-      let cx := plan_ctx pl in
-      code = pre ++ guard_lines cx side n r al ++
-        EmitInst.raw_access cx (b_label b) index ac ++ post /\
-      stack_tested_site code pre cx ac side n r al x need /\
-      (side = None -> forall rt hs entry s,
-        full_attempts rt hs entry code s (start cx) (stack_payload_offset ac) ac x need)
-    else
-      exists rc,
-        Amd64AllocatedChoice.accepted_homes f pl rc /\
-        code = pre ++ guard_lines (rc_cx rc) side n r al ++
-          rraw_access rc (b_label b) index ac ++ post /\
-        tested_site code pre rc (b_label b) index ac side n r al x need /\
-        forall rt hs entry s,
-          native_tested_atomic rt hs entry code s (start (rc_cx rc)) side x need rc ac /\
-          (side = None ->
-            full_attempts rt hs entry code s (start (rc_cx rc)) (payload_offset rc ac) ac x need).
+    exists rc,
+      Amd64AllocatedChoice.accepted_homes f pl rc /\
+      code = pre ++ guard_lines (rc_cx rc) side n r al ++
+        rraw_access rc (b_label b) index ac ++ post /\
+      tested_site code pre rc (b_label b) index ac side n r al x need /\
+      forall rt hs entry s,
+        native_tested_atomic rt hs entry code s (start (rc_cx rc)) side x need rc ac /\
+        (side = None ->
+          full_attempts rt hs entry code s (start (rc_cx rc)) (payload_offset rc ac) ac x need).
 
+(** A function that calls [setjmp] is included. The register emitter prints
+    its lines too, with every value in the frame and no register assigned. *)
 Definition native_functions md outputs :=
   forall ordinal f,
     let sy := module_symbols md in
@@ -99,8 +93,7 @@ Definition native_functions md outputs :=
     exists pl code,
       nth_error outputs ordinal = Some [code] /\
       lower_function sy f = Some pl /\
-      (if setjmp_func f then Some (Emit.function_code false pl)
-       else function_code_allocated sy f pl) = Some code /\
+      function_code_allocated sy f pl = Some code /\
       forall b k test raw rest q v side n r al x off need,
         In b (fn_blocks f) -> skipn k (b_insts b) = test :: raw :: rest ->
         heap_test q v n r al side test -> Validate.raw_access raw = Some (q,x,off,need) ->
@@ -124,29 +117,18 @@ Proof.
   exists pl,code. split; [exact Piece|]. split; [exact Lower|]. split; [exact Emit|].
   intros b k test raw rest q v side n r al x off need Block Here Check Raw.
   pose proof (nth_error_In _ _ Item) as Fn.
-  unfold heap_implementation. destruct (setjmp_func f) eqn:Stack.
-  - injection Emit as <-.
-    destruct (stack_site sy md f pl b k test raw rest q v side n r al x off need
-      Valid Fn Block Here Check Raw Lower)
-      as (-> & Size & Covers & ac & pre & i & post & Selected & Code).
-    split; [reflexivity|]. split; [exact Size|]. split; [exact Covers|].
-    exists ac,pre,i,post. split; [exact Selected|]. split; [exact Code|].
-    pose proof (stack_tested_lines _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ Size Covers Selected Raw Code) as Site.
-    split; [exact Site|]. intros -> rt hs entry s.
-    eapply stack_full_attempt_safe; [exact Selected|exact Raw| |exact (proj1 (Site rt hs entry s))].
-    exact (after_prefix _ _ _ _ _ Code).
-  - destruct (emitted_heap_site sy md f pl code b k test raw rest q v side n r al x off need
-      Valid Fn Block Here Check Raw Lower Emit)
-      as (-> & Size & Covers & ac & pre & rc & i & post & Homes & Selected & Code).
-    split; [reflexivity|]. split; [exact Size|]. split; [exact Covers|].
-    exists ac,pre,i,post. split; [exact Selected|].
-    exists rc. split; [exact Homes|]. split; [exact Code|].
-    pose proof (tested_lines _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ Size Covers Selected Raw Code) as Site.
-    split; [exact Site|]. intros rt hs entry s.
-    pose proof (proj1 (Site rt hs entry s)) as Entry.
-    pose proof (after_prefix _ _ _ _ _ Code) as Body. split.
-    + exact (native_atomic_calls _ _ _ _ _ _ _ _ _ _ _ _ _ Body Entry).
-    + intros ->. exact (full_attempt_safe _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ Selected Raw Body Entry).
+  destruct (emitted_heap_site sy md f pl code b k test raw rest q v side n r al x off need
+    Valid Fn Block Here Check Raw Lower Emit)
+    as (-> & Size & Covers & ac & pre & rc & i & post & Homes & Selected & Code).
+  split; [reflexivity|]. split; [exact Size|]. split; [exact Covers|].
+  exists ac,pre,i,post. split; [exact Selected|].
+  exists rc. split; [exact Homes|]. split; [exact Code|].
+  pose proof (tested_lines _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ Size Covers Selected Raw Code) as Site.
+  split; [exact Site|]. intros rt hs entry s.
+  pose proof (proj1 (Site rt hs entry s)) as Entry.
+  pose proof (after_prefix _ _ _ _ _ Code) as Body. split.
+  + exact (native_atomic_calls _ _ _ _ _ _ _ _ _ _ _ _ _ Body Entry).
+  + intros ->. exact (full_attempt_safe _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ Selected Raw Body Entry).
 Qed.
 
 (** Both compiler entry points select a valid final module.

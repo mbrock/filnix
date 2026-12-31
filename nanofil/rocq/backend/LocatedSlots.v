@@ -30,7 +30,7 @@ Lemma slot_context sy f pl rc : allocated_context sy f pl = Some rc ->
 Proof.
   unfold allocated_context, context_selection. cbn zeta.
   destruct (number_func_blocks _ _) as [[[tm cm] ns] count].
-  destruct (allocate_regs _ _ _ _) as [rm|] eqn:A; [|discriminate].
+  destruct (function_registers _ _ _ _ _) as [rm|] eqn:A; [|discriminate].
   intro E. injection E as <-. exists rm. now split.
 Qed.
 

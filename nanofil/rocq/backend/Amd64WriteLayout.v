@@ -55,7 +55,7 @@ Lemma write_accepted x d y n m a b steps tm cm ns next :
     tm cm (write_homes steps).
 Proof.
   intro More. destruct (extension_facts _ More) as (_ & P0 & A2 & NoVar & _).
-  unfold accepted_map. rewrite write_selected, write_params,
+  unfold accepted_map, function_registers. rewrite writes_no_jump. rewrite write_selected, write_params,
     (write_numbered _ _ _ _ _ _ _ _ P0 A2), NoVar.
   unfold names_to_tids. cbn [patch_params map snd names_to_tids_acc].
   rewrite P0, (proof_allocation _ More), (same_validator _ More).

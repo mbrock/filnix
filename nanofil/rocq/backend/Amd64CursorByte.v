@@ -108,7 +108,7 @@ Proof.
   assert (Raw : Validate.raw_access (byte_read d) =
     Some (TAtom "chk0",XLoad (LdNarrow Ub),d,Read)) by reflexivity.
   pose proof (cursor_site_selected sy md f pl code 1 b 1 _ _ _ _ _ _ _ _
-    Valid Fn Block Here Pending Raw Witness Lower ltac:(now rewrite Ordinary)) as Site.
+    Valid Fn Block Here Pending Raw Witness Lower Emit) as Site.
   destruct (cursor_scalar sy md f pl code 1 b 1 _ _ _ _ _ _ word_fact []
     (TAtom "p") em (byte_choice d) first S8
     Here Raw Witness Site eq_refl Context Location eq_refl eq_refl)
@@ -128,7 +128,7 @@ Local Lemma byte_layout sy f d code first :
     slot (reuse_context em) (KLower (KTmp (TAtom "p"))) = Some 32 /\
     byte_steps em d = 1%nat.
 Proof.
-  intro Ordinary. unfold byte_info, item_code_allocated. rewrite Ordinary.
+  intro Ordinary. unfold byte_info, item_code_allocated.
   destruct (lower_function sy f) as [pl|] eqn:Lower; [|discriminate].
   destruct (cursor_emitter sy f pl) as [em|] eqn:Context; [|discriminate 2].
   intros Emit Position. injection Position as Reg Slot At Steps.

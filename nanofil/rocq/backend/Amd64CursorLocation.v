@@ -253,8 +253,7 @@ Theorem checked_cursor_scalar sy md f pl code ordinal b k raw rest q x off need 
   Validate.raw_access raw = Some (q,x,off,need) ->
   cursor_witness md f b k = Some (fa,extra) ->
   lower_function sy f = Some pl ->
-  (if setjmp_func f then Some (Emit.function_code false pl) else function_code_allocated sy f pl)
-    = Some code ->
+  function_code_allocated sy f pl = Some code ->
   f_p fa = Tmp (hint_name h) ->
   cursor_emitter sy f pl = Some (ReuseAllocated rc) ->
   option_map fst (located_lines sy f pl ordinal k) = Some first ->
