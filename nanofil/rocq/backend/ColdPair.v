@@ -9,7 +9,7 @@ From Backend Require Import Asm Layout Amd64Word Amd64Memory Amd64Machine Amd64S
   Amd64Compiled Amd64AuditCompiler Regs Amd64Procedure Amd64ProcedureLoop Amd64File Amd64Checks Gimso SelectTerms SelectRep SelectRuntime
   SelectCrossEdge FunctionImage ImageViews SelectImportedExample ViewFiles ViewReady ViewCold
   LockHeap LockHelpers LockSites LockLinks LockReady ViewHonest.
-From Backend Require ImageServices ImageExtended DirectBuild DirectNarrow.
+From Backend Require ImageServices ImageExtended DirectBuild DirectNarrow EntryServices.
 From Backend Require ResolutionControl ImageEnvironment ImageLines ImageBuild DirectManifest DirectGrants
   Resolution Placement Ownership DirectSafety DirectGetter DirectProvider DirectNoLocals LibraryEmpty LibrarySafety.
 Import ListNotations PublishedData.
@@ -94,29 +94,8 @@ Proof.
       split; [reflexivity|]. split; [reflexivity|]. split; [reflexivity|]. split; [constructor; vm_compute; easy|easy].
   - intros n b v m Bad. discriminate.
 Qed.
-Lemma binding : data_binding files (at_file views2 src) src dst key pair.
-Proof.
-  split.
-  - split; [|repeat split]. exists address_of_g. eexists. eexists. split; [now left|]. split; [now left|now left].
-  - exists false. split.
-    + exists LExport,16,[Zero 16]. eexists. split; [now left|]. split; reflexivity.
-    + split; [reflexivity|]. vm_compute. easy.
-Qed.
 Lemma services : direct_services files locate views2.
-Proof.
-  intros i l name A Member Local Form.
-  assert (Check : forallb (fun x => match local_call (code A) x,helper_form x with
-    | None, Ins "call" None [OPlt (LSym k)] => match symbol_address (SelectCrossEdge.rt A) k with
-      | Some y => match locate y with None => true | Some _ => consumer i && String.eqb k getter end
-      | None => true end
-    | _,_ => true end) (code A) = true) by (unfold A; both i; vm_compute; reflexivity).
-  apply forallb_forall with (x:=l) in Check; [|exact Member]. rewrite Local,Form in Check.
-  cbn [ins0 plt] in Check. destruct (symbol_address _ name) as [y|] eqn:E; [|left; congruence].
-  destruct (locate y) as [hit|] eqn:At; [|left; congruence].
-  apply andb_true_iff in Check as [Src Name]. apply String.eqb_eq in Name. subst name. both i; [|discriminate].
-  right. exists dst,17%nat,key. split; [reflexivity|]. split; [|right; exists pair; exact binding].
-  split; [discriminate|]. split; [reflexivity|exists 51039; vm_compute; easy].
-Qed.
+Proof. apply EntryServices.exact_check. vm_compute. reflexivity. Qed.
 
 (** The call enters the provider's code. The runtime grants loans to
     the lock helpers there, but refuses the getter name itself. *)

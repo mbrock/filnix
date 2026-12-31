@@ -13,7 +13,7 @@ From Backend Require BufferedOrigin DirectManifest NextChoice Joint DirectBuild
   Ownership Resolution SelectReturn LinkedSafety ImageBuild ImageEnvironment PacketRoot
   DirectGrants ImageExtended EntryTarget JointLabel.
 From Backend Require Import HeapCheck Frozen Physical EntryPacket EntryBridge.
-From Backend Require EntryLinked EntryLoader EntryChecked EntryDecision EntryStorage.
+From Backend Require EntryLinked EntryLoader EntryChecked EntryDecision EntryStorage EntryServices.
 
 Section Start.
 Context (image : LinkedSafety.linked_image) (choices : LinkedSafety.routing_choices image)
@@ -49,7 +49,7 @@ Definition check extra ks e fs gs marker os functions :=
       EntryDecision.check T (Ownership.number count start) ks m v n a e fs gs marker os functions &&
       forallb (EntryStorage.private_root m) extra &&
       forallb (fun i => EntryStorage.imports m (at_file V i) (program (files i))) (Ownership.enumerate count) &&
-      EntryStorage.locals raw V names first
+      EntryStorage.locals raw V names first && EntryServices.check files locate V
   end.
 
 (** The loader checks the function object and the frame descriptors in
@@ -64,7 +64,7 @@ Theorem safe (extra : list Values.ptr) index ks e fs gs marker os functions :
   EntryCore.provider w (files start) first ->
   (Joint.locals raw V names = true -> forall i, ImageExtended.view_laws files V i) ->
   PacketRoot.stack_space w physical -> Joint.PacketLoad raw V names locate relocate ->
-  ImageEnvironment.library_sound T runtime -> direct_services files locate V -> honest w (rt (files start)) ->
+  ImageEnvironment.library_sound T runtime -> honest w (rt (files start)) ->
   DirectBuild.stack_contract T runtime physical -> DirectGrants.guarded_grants files V first locate relocate ->
   Joint.RuntimeAtChild_roots (extra:=extra) raw units V names locate relocate start first ->
   Joint.Supply_roots (extra:=extra) raw units V names locate relocate (LinkedSafety.library image choices)
@@ -72,10 +72,11 @@ Theorem safe (extra : list Values.ptr) index ks e fs gs marker os functions :
   ImageExtended.safe_extended_roots (extra:=extra) files locate units relocate V
     (NextChoice.links files (DirectManifest.owner names)) start first.
 Proof.
-  intros Selected Checked Agree Pages Issued Rep Lock Empty Provider Laws Space Packets Library Services Honest.
+  intros Selected Checked Agree Pages Issued Rep Lock Empty Provider Laws Space Packets Library Honest.
   apply EntryLinked.selected in Selected as (Member & Fixed & Label & (x & y & Params) & Ret & Blocks).
   unfold check in Checked. destruct (locate (SelectReturn.caller_pc v)) eqn:Outside; [discriminate|].
-  rewrite !andb_true_iff in Checked. destruct Checked as [[[[Target Checked] Private] Imports] Locals].
+  rewrite !andb_true_iff in Checked. destruct Checked as [[[[[Target Checked] Private] Imports] Locals] Services].
+  apply EntryServices.exact_check in Services.
   apply EntryDecision.exact_checks in Checked as (Finite & Loaded & Test & Metadata).
   pose proof (EntryStorage.registered extra m Private) as Roots.
   pose proof (EntryStorage.globals files V data hs storage Imports) as Globals.

@@ -9,7 +9,7 @@
 From Stdlib Require Import List Bool ZArith Eqdep_dec Lia.
 From Backend Require Import SelectRuntime SelectTerms SelectCrossEdge ImageViews MainFiles MainReplay MainSpace MainAdmission.
 From Backend Require CheckedStart EntryLoader EntryCore Frozen MainLaws NextChoice Joint ImageExtended LinkedSafety.
-From Backend Require Import MainGrants MainLinks MainHonest MainSupply.
+From Backend Require Import MainGrants MainHonest MainSupply.
 From Backend Require BufferedOrigin FixedActivation.
 Import ListNotations.
 Local Open Scope Z_scope.
@@ -40,7 +40,7 @@ Proof.
   { constructor; [exact MainLaws.laws| |].
     - intros s t m Hist Change. split; [exact (MainLaws.stable s t m Hist Change)|reflexivity].
     - apply flat_locals; [reflexivity|]. intros g [E|[]]. injection E as <-. reflexivity. }
-  refine (Apply _ (fun k i bad => False_rect _ bad) start eq_refl eq_refl Provider _ stack_space packet sound services
+  refine (Apply _ (fun k i bad => False_rect _ bad) start eq_refl eq_refl Provider _ stack_space packet sound
     (runtime root empty_frame) maps guarded child supplied).
   - intros x X. change (98304 <= x < 132432) in X. change ((x <? 2^47-16) = true). apply Z.ltb_lt. lia.
   - discriminate.
