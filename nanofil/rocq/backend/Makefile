@@ -502,7 +502,8 @@ AMD64 = Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Asm Amd64Xmm Amd64Tota
   MainFiles MainReplay MainCells MainSpace MainRoots MainHeap MainTables MainLaws \
   MainProtected EntryTarget MainAdmission MainRefusal Special \
   MainGrants MainLinks MainHonest MainDelivery MainSupply MainInstance MainControls \
-  LocalRootReplay LocalRootReturn EmptyBounds HandleHeader HandleCaptures
+  LocalRootReplay LocalRootReturn EmptyBounds HandleHeader HandleCaptures \
+  FixedWindow FixedOlder FixedRegistered FixedInside FixedPrivate FixedResume FixedStart
 
 REGS = OrderProof RegsProof LivenessRounds LivenessSweep LivenessCells RegsLiveSets \
   RegsLiveTotal RegsGenKill RegsLiveFixed RegsLivePaths RegsColorChoice RegsColorSafe \

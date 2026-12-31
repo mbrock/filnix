@@ -2736,3 +2736,10 @@ LocalRootReturn.v
 EmptyBounds.v
 HandleHeader.v
 HandleCaptures.v
+FixedWindow.v
+FixedOlder.v
+FixedRegistered.v
+FixedInside.v
+FixedPrivate.v
+FixedResume.v
+FixedStart.v
