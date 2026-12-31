@@ -1,0 +1,15 @@
+<block id="b-2026-12-31-private-callback" kind="finding" actor="T-01a2bdb1-02b5-73e8-a9ec-c22bfc85e797" created="2026-12-31T00:38:58Z">
+  <title>A file can call a function it cannot name</title>
+  <about path="nanofil/rocq/theories/core/Semantics.v" symbol="function_pointer"/>
+  <about path="nanofil/rocq/backend/ImageLinks.v"/>
+  <about path="nanofil/rocq/backend/PrivateControl.v"/>
+  <tag name="formal"/>
+  <p>Two C files each define a static function called <c>callback</c>. One callback returns 31 and the other returns 7. The first file’s <c>main</c> passes its callback to this function in the second file:</p>
+  <pre lang="c">int relay(int (*fn)(void)) { return fn() + callback(); }</pre>
+  <p>The machine returned 38. The IR interpreter trapped at <c>fn()</c> because the first function’s name was absent from the second file’s globals. Looking up the bare name would have called the second function twice and returned 14.</p>
+  <p>The interpreter now checks a received pointer against the linked image’s function addresses. Each private name carries its file number. The loader rejects a local definition or alias that could send the call to the wrong body. The linked IR now returns 38 too.</p>
+  <claim status="proved" check="nix build .#checks.x86_64-linux.nanofil-backend.backendBuild">
+    <p>With the checked callback table, a call to a compiled function in another file can return only through an execution of that function. The interpreter cannot supply a library result in its place.</p>
+  </claim>
+  <p>This fixes the pointer check in the IR model. The image safety proof still excludes dynamic calls. Both direct-call checkers reject the indirect call in <c>relay</c> when they check that function.</p>
+</block>
