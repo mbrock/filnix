@@ -13,22 +13,27 @@ Definition id := Oid 16 O.
 Definition obj := mkRegion id 96 Heap Live.
 Definition low v := forall x, 0 <= x < 128 -> mapped v x = true.
 Definition header v := forall x, 0 <= x < 16 -> bytes v x = grant x.
-Definition fixed v := forall x, 2048 <= x < 45000 -> bytes v x = image x /\ mapped v x = true.
-Definition history v t := low v /\ fixed v /\
+(** Linking the sender and the leaf together moves the sender's origin
+    records. Promotion must preserve the bytes of either layout. *)
+Definition fixed_at data hi v := forall x, 2048 <= x < hi -> bytes v x = data x /\ mapped v x = true.
+Definition history_at data hi v t := low v /\ fixed_at data hi v /\
   ((m_regions t = [] /\ bytes v 0 = 0) \/ (m_regions t = [obj] /\ header v)).
+Definition fixed := fixed_at image 45000.
+Definition history := history_at image 45000.
 Definition above s := 128 + stack_slack <= limit s /\ 96 <= tls s /\ 128 <= stack s.
 Definition valid name (_ : machine) := name = promote_name \/ reporter name.
-Definition shared := SelectRuntime.World valid (fun c _ _ => above (call_machine c)) history
-  (fun _ _ => released) (fun _ => (0,0)) (fun _ => None) origins 2064
+Definition world_at data hi rows := SelectRuntime.World valid (fun c _ _ => above (call_machine c)) (history_at data hi)
+  (fun _ _ => released) (fun _ => (0,0)) (fun _ => None) rows 2064
   (fun n => if name_eqb n (TAtom "leaf") then Some 41040 else None)
   (fun _ => None) (fun n => name_eqb n (TAtom "leaf")) [] empty_frame (0,0).
+Definition shared := world_at image 45000 origins.
 Definition high D := forall x, private D x -> 96 <= x.
 Lemma metadata_range D x : metadata (rebind shared D) x -> 2048 <= x < 45000.
 Proof.
   intros [Free|[(o & info & (key & [E|[E|[E|[E|[]]]]]) & Range)|(n & b & Pin & Range)]].
   1: { change (2064-16 <= x < 2064) in Free. lia. }
   all: try (injection E as A B C; subst; lia).
-  all: cbn [shared rebind function_lower] in Pin; destruct (name_eqb _ _) in Pin; [|discriminate];
+  all: cbn [shared world_at rebind function_lower] in Pin; destruct (name_eqb _ _) in Pin; [|discriminate];
     injection Pin as <-; unfold function_bytes in Range; lia.
 Qed.
 Lemma only b r : object_region b [obj] = Some r -> b = id /\ r = obj.
@@ -48,13 +53,16 @@ Proof.
   unfold aux_address. split; [constructor|split]; cbn [bytes mapped set_reg r_life obj]; try reflexivity; try discriminate;
     try (apply Map; vm_compute; easy); try (rewrite Read; vm_compute; easy); vm_compute; easy.
 Qed.
-Lemma stored v t K ro arrays b r : history v t -> heap_on K t ro arrays v -> K b ->
+Lemma stored_at {data hi} v t K ro arrays b r : history_at data hi v t -> heap_on K t ro arrays v -> K b ->
     object_region b (m_regions t) = Some r -> b = id /\ r = obj /\ arrays b = 0.
 Proof.
   intros (M & _ & [[E _]|[E H]]) Heap Keep Found; [rewrite E in Found; discriminate|].
   pose proof (proj2 (array_on _ _ _ _ _ Heap b r Keep Found)) as Arr.
   rewrite E in Found. destruct (only _ _ Found) as [-> ->]. rewrite <- Arr. exact (conj eq_refl (conj eq_refl (proj2 (proj2 (slot _ M H))))).
 Qed.
+Lemma stored v t K ro arrays b r : history v t -> heap_on K t ro arrays v -> K b ->
+    object_region b (m_regions t) = Some r -> b = id /\ r = obj /\ arrays b = 0.
+Proof. exact (@stored_at image 45000 v t K ro arrays b r). Qed.
 Definition blank t := m_regions t = [obj] /\ forall x, 16 <= x < 96 ->
   m_bytes t x = 0 /\ m_aux t x = CNone /\ atomic_address t x = None.
 Lemma blank_store t a : blank t -> blank (store_bytes t a 8 0).
@@ -106,28 +114,34 @@ Proof.
   intro I. rewrite inside by lia. assert (All : forallb (fun j => grant (Z.of_nat j) =? 0) (seq 16 80) = true) by reflexivity.
   apply forallb_forall with (x:=Z.to_nat x) in All; [rewrite Z2Nat.id,Z.eqb_eq in All by lia; exact All|rewrite in_seq; lia].
 Qed.
-Lemma new_heap D t v K ro arrays : high D -> blank t -> low v -> fixed v ->
+Section Layout.
+Variable data : Z -> Z.
+Variable hi : Z.
+Variable rows : list (option (string * string) * Z * Z).
+Let w := world_at data hi rows.
+Hypothesis Floor : forall x, metadata w x -> 96 <= x.
+Lemma new_heap_at D t v K ro arrays : high D -> blank t -> low v -> fixed_at data hi v ->
     ro id = true -> arrays id = 0 -> forall old m0 oldro oldarrays,
-    keeps_heap (rebind shared D) old (fun c => above (call_machine c)) v (reply v) m0 oldro oldarrays K t ro arrays.
+    keeps_heap (rebind w D) old (fun c => above (call_machine c)) v (reply v) m0 oldro oldarrays K t ro arrays.
 Proof.
   intros High Blank M Fixed RO Arr old m0 oldro oldarrays.
   assert (H : header (reply v)) by (intros x I; apply inside; lia).
-  assert (Hist : history (reply v) t).
+  assert (Hist : history_at data hi (reply v) t).
   { split; [exact M|]. split; [|right; exact (conj (proj1 Blank) H)].
     intros x I. rewrite away by lia. exact (Fixed x I). }
   pose proof (blank_heap (reply v) _ K ro arrays Blank M H (cleared v) RO Arr) as Heap.
   assert (Zero : forall d r, K d -> object_region d (m_regions t) = Some r -> arrays d = 0).
-  { intros d r D0 F. exact (proj2 (proj2 (stored _ _ _ _ _ _ _ Hist Heap D0 F))). }
+  { intros d r D0 F. exact (proj2 (proj2 (stored_at _ _ _ _ _ _ _ Hist Heap D0 F))). }
   split; [exact Heap|]. split.
   - intros c _ _. split; [intros lw b flag|intros lw n]; intros (d & r & a & Keep & F & _ & NZ & _);
       contradiction (NZ (Zero _ _ Keep F)).
   - split.
     + intros c (L & T & S) _ x Word b r Keep Found.
       split; [|split; [intros [NZ _]|intros a q (r' & _ & _ & NZ & _)]; exfalso; exact (NZ (Zero _ _ Keep Found))].
-      destruct (stored _ _ _ _ _ _ _ Hist Heap Keep Found) as [-> [-> _]]. right. change (96 <= x).
+      destruct (stored_at _ _ _ _ _ _ _ Hist Heap Keep Found) as [-> [-> _]]. right. change (96 <= x).
       destruct Word as [R|Meta|Frame|n g flag Bad|g Bad|u d s a lw Change E F P NZ].
       * unfold reserved,cc,cc_at in R; lia.
-      * pose proof (metadata_range _ _ Meta); lia.
+      * exact (Floor x Meta).
       * destruct Frame as (p & o & _ & Bound & [[Range|(i & [Lo _] & Range)]|(q & Aux & Range)]);
           try pose proof (storage_floor (call_machine c) (stack (call_machine c)+8) p o q 96 ltac:(lia) ltac:(lia) Aux); lia.
       * discriminate.
@@ -136,7 +150,7 @@ Proof.
     + split.
       * intros c _ _ x Priv b r Keep F. split; [|split; [intros [NZ _]|intros a q (r' & _ & _ & NZ & _)];
           exfalso; exact (NZ (Zero _ _ Keep F))].
-        destruct (stored _ _ _ _ _ _ _ Hist Heap Keep F) as [-> [-> _]]. right. exact (High x Priv).
+        destruct (stored_at _ _ _ _ _ _ _ Hist Heap Keep F) as [-> [-> _]]. right. exact (High x Priv).
       * intros c (L & T & S) _ u Map Change.
         assert (Same : forall x, 0 <= x < 96 -> bytes u x = bytes (reply v) x).
         { intros x I. apply Change. unfold cc,cc_at. lia. }
@@ -160,7 +174,7 @@ Proof.
       [|rewrite E in F'; discriminate|lia].
     inversion Root; [reflexivity|]. match goal with H : object_region _ _ = _ |- _ => rewrite E in H; discriminate end.
 Qed.
-Lemma promotion D v : high D -> available v = true -> promote (rebind shared D) v (reply v).
+Lemma promotion_at D v : high D -> available v = true -> promote (rebind w D) v (reply v).
 Proof.
   intros High Test. unfold available in Test. rewrite !andb_true_iff,!Z.eqb_eq,Z.leb_le in Test.
   destruct Test as [[[[S T] Size] Empty] Zeros]. split.
@@ -179,5 +193,14 @@ Proof.
     split.
     + split; [exact M|]. split; [intros x I; rewrite away by lia; exact (Fixed x I)|].
       right. split; [exact (proj1 Blank)|intros x I; apply inside; lia].
-    + exists 0. apply new_heap; [exact High|exact Blank|exact M|exact Fixed| |]; unfold new_id; rewrite E; reflexivity.
+    + exists 0. apply new_heap_at; [exact High|exact Blank|exact M|exact Fixed| |]; unfold new_id; rewrite E; reflexivity.
 Qed.
+End Layout.
+Lemma floor x : metadata shared x -> 96 <= x.
+Proof. intro Meta. pose proof (metadata_range empty_frame x Meta). lia. Qed.
+Lemma new_heap D t v K ro arrays : high D -> blank t -> low v -> fixed v ->
+    ro id = true -> arrays id = 0 -> forall old m0 oldro oldarrays,
+    keeps_heap (rebind shared D) old (fun c => above (call_machine c)) v (reply v) m0 oldro oldarrays K t ro arrays.
+Proof. exact (new_heap_at image 45000 origins floor D t v K ro arrays). Qed.
+Lemma promotion D v : high D -> available v = true -> promote (rebind shared D) v (reply v).
+Proof. exact (promotion_at image 45000 origins floor D v). Qed.

@@ -1,6 +1,7 @@
-(** A loader can resolve every symbol and still write the wrong address.
-    We erase the adapter address and let the memory relation describe
-    those bytes. The static checks pass, but the sender cannot return. *)
+(** A loader can resolve every symbol and still write the wrong words.
+    We erase the adapter address in one image and change the signature
+    in another. Both satisfy the runtime contracts and pass the static
+    checks, but neither replay returns zero. *)
 From Stdlib Require Import List String Bool ZArith Lia.
 From Nanofil Require Import Term Syntax Values Memory Semantics.
 From Backend Require Import Asm Plan Layout Regs Amd64Flow Amd64File Amd64Machine
@@ -12,25 +13,26 @@ Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope Z_scope.
 
-Definition corrupt := mkMachine (regs input) (flags input) (write_at S64 (bytes input) 41048 0) (mapped input).
-Definition bad := mkFunctionCall (call_label first) sender [null] m corrupt.
-Definition bad_world := SelectRuntime.World valid (borrows shared)
-  (fun v t => low v /\ (forall x, 2048 <= x < 45000 -> bytes v x = bytes corrupt x /\ mapped v x = true) /\
-    ((m_regions t = [] /\ bytes v 0 = 0) \/ (m_regions t = [obj] /\ header v)))
-  (lock_state shared) (getter_pair shared) (data_cache shared) origins 2064
-  (function_lower shared) (fast_object shared) (imported shared) [] empty_frame (0,0).
-Definition bad_view := @ImageViews.constant 1 bad_world.
-Definition test v := (word_at v 41056 =? 0) && (word_at v 41048 =? 36224) && (word_at v 41472 =? 33088).
-Example memory : represents_memory shared input m /\ represents_memory bad_world corrupt m.
+Definition erased := write_at S64 contents 41048 0.
+(** The [[thunk]] compares the signature with the caller's tag at line
+    389. Writing that tag makes the comparison succeed, so the branch
+    skips the generic path that a variadic callee needs. *)
+Definition tagged := write_at S64 contents 41056 250885634217.
+Definition valid_input data := honest (at_file (view_at data) root) (rt (raw root)) /\
+  represents_memory (at_file (view_at data) root) (machine_at data) m.
+Example memory : valid_input erased /\ valid_input tagged.
 Proof.
-  split; split; [intros x _; reflexivity| |intros x _; reflexivity|].
-  all: split; [intros x _; now split|left; now split].
+  split; split; try (apply (runtime_honest _ empty_frame); [intros x X; contradiction|reflexivity|reflexivity]).
+  all: split; [intros x _; reflexivity|]. all: split; [intros x _; now split|left; now split].
 Qed.
-Example negative : test input = true /\ test corrupt = false /\ checks bad_view bad = repeat true 5 /\
-  LocalTable.visit bad_view 500 177 corrupt = None.
+Definition words data := let v := machine_at data in (word_at v 41048, word_at v 41056, word_at v 41472).
+Definition missed data := checks (view_at data) (call_at data) = repeat true 5 /\
+  LocalTable.visit (view_at data) 500 177 (machine_at data) = None.
+Example negative : words contents = (36224,0,33088) /\ words erased = (0,0,33088) /\
+  words tagged = (36224,250885634217,33088) /\ missed erased /\ missed tagged.
 Proof. vm_compute. repeat split. Qed.
 Definition pieces := Eval vm_compute in match force_pieces (module_code_allocated together) with Some os => os | None => [] end.
-Lemma found : exists x, In x (items together) /\ LocalRule.arm raw units bind bad_view [] root pieces x = true /\ In x chosen.
+Lemma found data : exists x, In x (items together) /\ LocalRule.arm raw units bind (view_at data) [] root pieces x = true /\ In x chosen.
 Proof.
   assert (List.filter (fam_variadic together) (items together) = chosen) as Eq by (vm_compute; reflexivity).
   assert (Back : forall x, In x chosen -> In x (items together)).
@@ -45,17 +47,22 @@ Proof.
   split; [reflexivity|]. split; [reflexivity|]. exists sender. eexists; eexists; eexists.
   split; [right; now left|]. split; [left; reflexivity|left; reflexivity].
 Qed.
-Theorem rejected : ~ LocalRule.targets_by raw units bind bad_view [] (local bad_view).
+Lemma required data : valid_input data -> LocalRule.targets_by raw units bind (view_at data) [] (local (view_at data)) ->
+  word_at (machine_at data) 41056 = 0 /\ word_at (machine_at data) 41048 = 36224.
 Proof.
-  intro Words. destruct found as (x & Member & Hit & Choice).
+  intros [_ Memory] Words. destruct (found data) as (x & Member & Hit & Choice).
   assert (Build : force_pieces (module_code_allocated together) = Some pieces) by (vm_compute; reflexivity).
-  pose proof (LocalRule.loader raw units bind bad_view [] root pieces x Words Build Member Hit) as Load.
+  pose proof (LocalRule.loader raw units bind (view_at data) [] root pieces x Words Build Member Hit) as Load.
   destruct Choice as [<-|[]].
   unfold SameFileVariadic.loader in Load.
   specialize (Load _ _ _ _ _ _ _ _ _ _ eq_refl eq_refl actual).
   destruct Load as (b & body & adapter & Base & [_ Header] & Address & _).
   vm_compute in Base. injection Base as <-.
-  destruct (Header corrupt m (proj2 memory)) as (_ & _ & _ & Wrong).
+  destruct (Header (machine_at data) m Memory) as (_ & Tag & _ & Target).
   assert (At : label_pc listing (impl_symbol 0 "leaf") = Some 54%nat) by (vm_compute; reflexivity).
-  rewrite (Address _ At) in Wrong. vm_compute in Wrong. discriminate.
+  rewrite (Address _ At) in Target. exact (conj Tag Target).
 Qed.
+Theorem rejected : ~ LocalRule.targets_by raw units bind (view_at erased) [] (local (view_at erased)).
+Proof. intro H. pose proof (proj2 (required erased (proj1 memory) H)) as E. vm_compute in E. discriminate. Qed.
+Theorem rejected_tag : ~ LocalRule.targets_by raw units bind (view_at tagged) [] (local (view_at tagged)).
+Proof. intro H. pose proof (proj1 (required tagged (proj2 memory) H)) as E. vm_compute in E. discriminate. Qed.
