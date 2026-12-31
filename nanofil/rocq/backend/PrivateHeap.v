@@ -28,14 +28,21 @@ Proof.
     split; [now apply offer|exact Region].
 Qed.
 
+(** Registration records an object's identity and kind. It does not say
+    whether the object is still live. An [Ro] root grants the library
+    exactly what passing that pointer as an argument would grant. The
+    effect follows loads, so a read-only table of message pointers gives
+    the library every [[capability]] it can load from the table, including
+    any writable ones. *)
 Definition registered extra m := forall p, In p extra -> exists b region,
-  ptr_cap p = Obj b /\ object_region b (m_regions m) = Some region /\ r_kind region = Heap.
+  object_region b (m_regions m) = Some region /\
+  ((ptr_cap p = Obj b /\ r_kind region = Heap) \/
+   (ptr_cap p = Ro b /\ r_kind region = GlobalData)).
 
 Lemma retained extra m t : persists m t -> registered extra m -> registered extra t.
 Proof.
-  intros P Roots p H. destruct (Roots p H) as (b & r & Cap & At & Kind).
-  exists b. destruct (P _ _ At) as [Same|Dead]; eexists; split; [exact Cap| |exact Cap|];
-    split; [eassumption|exact Kind|eassumption|exact Kind].
+  intros P Roots p H. destruct (Roots p H) as (b & r & At & Kind).
+  exists b. destruct (P _ _ At) as [Same|Dead]; eexists; split; [eassumption|exact Kind|eassumption|exact Kind].
 Qed.
 
 Lemma sources extra ge xs m : registered extra m -> sources_ok ge xs m ->
@@ -44,8 +51,8 @@ Proof.
   intros Roots (G & A & X). split; [exact G|]. split; [exact A|].
   intros p H. apply in_app_iff in H as [R|Arg]; [|now apply X].
   apply in_map_iff in R as (q & E & I). injection E as ->.
-  destruct (Roots p I) as (b & r & Cap & At & Kind). rewrite Cap.
-  exists r. split; [exact At|congruence].
+  destruct (Roots p I) as (b & r & At & [[Cap Kind]|[Cap Kind]]); rewrite Cap;
+    exists r; split; [exact At|congruence|exact At|congruence].
 Qed.
 
 Theorem preserve extra ge site xs m o t : E_roots extra ge site xs m o t ->

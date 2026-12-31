@@ -40,7 +40,7 @@ Local Abbreviation effect := (E_roots [cell]).
 
 Example registered : PrivateHeap.registered [cell] (heap Live).
 Proof.
-  intros p [<-|[]]. exists (Oid 64 O),(mkRegion (Oid 64 O) 80 Heap Live). repeat split.
+  intros p [<-|[]]. exists (Oid 64 O),(mkRegion (Oid 64 O) 80 Heap Live). split; [reflexivity|left;now split].
 Qed.
 
 Example compiled : validated md /\ exists code, compiles_to_amd64 md code.

@@ -2554,6 +2554,8 @@ LiveRuntime.v
 LiveDeliver.v
 LiveControl.v
 LiveReplay.v
+PrivateLiteral.v
+LitNegative.v
 ErrFiles.v
 ErrLinks.v
 ErrEntry.v
@@ -2564,6 +2566,16 @@ ErrRuntime.v
 ErrDeliver.v
 ErrControl.v
 ErrReplay.v
+LitFiles.v
+LitLinks.v
+LitEntry.v
+LitSlot.v
+LitEffects.v
+LitFrames.v
+LitRuntime.v
+LitDeliver.v
+LitControl.v
+LitReplay.v
 Inventory.v
 LocalExclude.v
 OutsideRow.v

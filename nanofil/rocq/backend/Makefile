@@ -465,7 +465,9 @@ AMD64 = Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Asm Amd64Xmm Amd64Tota
   EchoScalar Provider EchoFiles EchoLinks EchoEntry EchoRuntime EchoDeliver EchoControl EchoReplay ReplyControl ErrnoExample \
   ValueFiles ValueLinks ValueEntry ValueRuntime ValueDeliver ValueControl ValueReplay \
   LiveFiles LiveLinks LiveEntry LiveSlot LiveEffects LiveFrames LiveRuntime LiveDeliver LiveControl LiveReplay \
+  PrivateLiteral LitNegative \
   ErrFiles ErrLinks ErrEntry ErrSlot ErrEffects ErrFrames ErrRuntime ErrDeliver ErrControl ErrReplay \
+  LitFiles LitLinks LitEntry LitSlot LitEffects LitFrames LitRuntime LitDeliver LitControl LitReplay \
   Inventory LocalExclude \
   OutsideRow OutsideReplay OutsideReply Room Rows Sites SiteMarks Indirect \
   SelfFast ObjectWords ImageWords LocalWords WordImage WordControl VarImage VarControl \
