@@ -69,6 +69,8 @@ concurrency:
 jobs:
   backend:
     runs-on: ubuntu-24.04
+    outputs:
+      full_reprint: ${{ steps.select.outputs.full_reprint }}
     timeout-minutes: 70
     strategy:
       fail-fast: false
@@ -89,23 +91,24 @@ jobs:
           python3 nanofil/tests/watch.py --label 'Staging cache preflight' -- \
             python3 scripts/ci-cache-check.py packages.x86_64-linux.filcc-staging
       - name: Select backend reprints since the last green run
+        id: select
         if: github.event_name == 'push'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           base=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/nanofil-backend.yml/runs?branch=main&status=success&per_page=1" \
             --jq '.workflow_runs[0].head_sha // empty') || base=
-          if [[ -z $base ]] || ! git fetch --no-tags --depth=1 origin "$base"; then
-            base=HEAD^
-          fi
-          echo "Comparing backend sources to $base"
-          if git diff --quiet "$base" HEAD -- nanofil/web/rocq/rocq_syntax.pl nanofil/web/rocq/tests/{parse.sh,reprint.pl}; then
+          if [[ -n $base ]] && git fetch --no-tags --depth=1 origin "$base" &&
+             git diff --quiet "$base" HEAD -- nanofil/web/rocq/rocq_syntax.pl nanofil/web/rocq/tests/{parse.sh,reprint.pl}; then
+            echo "Comparing backend sources to $base"
             git diff --no-renames --name-only --diff-filter=AMT "$base" HEAD -- ':(glob)nanofil/rocq/backend/*.v' \
               | sed 's|^nanofil/||' > "$RUNNER_TEMP/backend-reprints"
             wc -l "$RUNNER_TEMP/backend-reprints"
-          else
-            echo 'Reprinting the whole backend because the parser or printer changed.'
+            if (( $(wc -l < "$RUNNER_TEMP/backend-reprints") <= 750 )); then exit 0; fi
           fi
+          echo 'Reprinting the whole backend in four jobs.'
+          echo 'full_reprint=true' >> "$GITHUB_OUTPUT"
+          : > "$RUNNER_TEMP/backend-reprints"
       # A lost runner can leave GitHub with no job log at all. Save proof
       # substitution and assembly timings before comparisons and reprints.
       - name: Assemble backend from proof objects
@@ -148,16 +151,14 @@ jobs:
             # The proof tree outgrew thirty minutes on a hosted runner: a
             # run on 2026-12-28 compiled 1,123 files and then hit the limit.
             label=nanofil-backend warn=1500 limit=3300
-            target=(".#checks.x86_64-linux.nanofil-backend")
-            if [[ $GITHUB_EVENT_NAME == push && -f $RUNNER_TEMP/backend-reprints ]]; then
-              # Include the selection in the check's store key, never in the proof objects.
-              target=(--impure --expr '(builtins.getFlake (toString ./.)).checks.x86_64-linux.nanofil-backend.overrideAttrs (_: {
-                BACKEND_REPRINTS = builtins.readFile (builtins.getEnv "RUNNER_TEMP" + "/backend-reprints");
-              })')
-            fi
+            # Keep the selection out of the proof objects' store keys.
+            if [[ $GITHUB_EVENT_NAME != push ]]; then : > "$RUNNER_TEMP/backend-reprints"; fi
+            target=(--impure --expr '(builtins.getFlake (toString ./.)).checks.x86_64-linux.nanofil-backend.overrideAttrs (_: {
+              BACKEND_REPRINTS = builtins.readFile (builtins.getEnv "RUNNER_TEMP" + "/backend-reprints");
+            })')
           else
             label="nanofil-backend-full part $PART of 4" warn=1800 limit=3300
-            target=(--impure --expr "(builtins.getFlake (toString ./.)).lib.x86_64-linux.nanofil-backend-check { full = true; part = $PART; }")
+            target=(--impure --expr "((builtins.getFlake (toString ./.)).lib.x86_64-linux.nanofil-backend-check { full = true; part = $PART; }).overrideAttrs (_: { BACKEND_REPRINTS = \"\"; })")
           fi
           # Keep verbose Nix output in the artifact. Timestamp the start of
           # comparisons and the parser verdict in the runner log too.
@@ -192,6 +193,38 @@ jobs:
           name: nanofil-backend-log-${{ matrix.part }}
           path: nanofil-backend.log
           if-no-files-found: error
+
+  # The full tree exceeded the 30-minute reprint budget on three cores.
+  # Keep each runner at three workers and distribute files round-robin.
+  reprint:
+    needs: backend
+    if: github.event_name != 'push' || needs.backend.outputs.full_reprint == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4]
+    env:
+      NIX_CONFIG: |
+        extra-substituters = https://filc.cachix.org
+        extra-trusted-public-keys = filc.cachix.org-1:8rA7kXyu1HaJuMTsAKfA9fU/+r8YtLv5KiZ5hfDNZMk=
+        builders =
+    steps:
+      - uses: actions/checkout@v4
+      - uses: cachix/install-nix-action@v31
+      - name: Reprint and typecheck backend files
+        env:
+          PART: ${{ matrix.part }}
+        run: |
+          python3 nanofil/tests/watch.py --label "Backend reprints $PART" --warn-after 1500 --timeout 3300 -- \
+            nix build -L --no-link --cores 3 --impure --expr \
+              "(builtins.getFlake (toString ./.)).checks.x86_64-linux.nanofil-backend.reprintPart $PART 4" 2>&1 | tee reprint.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: backend-reprint-${{ matrix.part }}
+          path: reprint.log
 
   crane:
     if: github.event_name != 'push'

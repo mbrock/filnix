@@ -37,6 +37,12 @@ let
   inherit (pkgs.lib) fileset;
   rocq = import ./rocq-packages.nix { inherit pkgs; };
   backendBuild = import ./backend-build.nix { inherit pkgs; };
+  nativeBuildInputs = [
+    rocq.rocq-cli
+    rocq.stdlib
+    pkgs.swi-prolog
+    pkgs.python3
+  ];
   src = fileset.toSource {
     root = ../.;
     fileset = fileset.unions [
@@ -162,8 +168,7 @@ let
       tests/par.sh rocq/backend/tests/encode.sh tests/filc/*.ir ${compile} ${promote} ${regs} | tee encode-2.46.log
     AS=${filcc}/bin/as python3 tests/watch.py --label "shared objects" -- \
       rocq/backend/tests/shared.sh tests/filc/*.ir | tee encode-shared.log
-    # The directory has passed 1,100 files, and reprinting them all takes
-    # about 200 s on swa and 300 s on a remote builder.
+    # CI supplies a selection here and checks large sets in separate jobs.
     python3 tests/watch.py --label "backend parse/typecheck" --warn-after 300 --timeout 1800 -- \
       bash web/rocq/tests/parse.sh rocq/backend/*.v
   '';
@@ -180,13 +185,33 @@ pkgs.runCommandCC
       "nanofil-backend-full-${toString part}-of-${toString (builtins.length fullParts)}"
   )
   {
-    passthru = { inherit backendBuild; };
-    nativeBuildInputs = [
-      rocq.rocq-cli
-      rocq.stdlib
-      pkgs.swi-prolog
-      pkgs.python3
-    ];
+    passthru = {
+      inherit backendBuild;
+      # Each runner checks a disjoint slice against the same compiled imports.
+      # The parser fixtures also run in the main comparison job.
+      reprintPart =
+        part: count:
+        assert part >= 1 && part <= count;
+        pkgs.runCommand
+          "nanofil-backend-reprint-${toString part}-of-${toString count}"
+          { inherit nativeBuildInputs; }
+          ''
+            set -o pipefail
+            mkdir -p nanofil "$out"
+            cp -r ${src}/web nanofil/
+            cp -r --preserve=timestamps ${backendBuild}/tree/rocq nanofil/
+            chmod -R u+w nanofil/rocq
+            cd nanofil
+            files=(rocq/backend/*.v)
+            selected=()
+            for ((i=${toString (part - 1)}; i<''${#files[@]}; i+=${toString count})); do
+              selected+=("''${files[i]}")
+            done
+            python3 ${src}/tests/watch.py --label "backend parse/typecheck" --warn-after 300 --timeout 1800 -- \
+              bash web/rocq/tests/parse.sh "''${selected[@]}" | tee "$out/reprint.log"
+          '';
+    };
+    inherit nativeBuildInputs;
   }
   (
     ''
