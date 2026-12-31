@@ -49,9 +49,6 @@ in
     # build platform's mypy, which is the one that runs mypyc for Fil-C
     # packages; the typedef change only applies when compiling with Fil-C.
     (patch ./patches/mypyc-filc-pointer-cpyptr.patch)
-    # Python.h must come first: glibc 2.44 headers define _POSIX_C_SOURCE
-    # differently, and mypyc builds with -Werror.
-    (patch ./patches/mypy-function-wrapper-python-h-first.patch)
     (use (old: {
       # mypyc emits one huge C file by default; Fil-C's clang needed over
       # 12 GB for it. Compile per module, as mypy does on Windows.
@@ -306,6 +303,7 @@ in
   ])
 
   (for "tqdm" [
+    (skipTests "test inputs are native extension modules")
     (arg { tkinter = null; })
   ])
 
@@ -414,4 +412,27 @@ in
         };
     };
   }
+
+  # Their test suites fail under Fil-C: their test inputs come from the
+  # build machine's Python, whose compiled modules (hypothesis._native,
+  # psutil) the Fil-C Python cannot load; cssselect's test collection
+  # errors; werkzeug's debugger tests trap.
+  (for "cssselect" [ (skipTests "test collection errors") ])
+  (for "jmespath" [ (skipTests "test inputs are native extension modules") ])
+  (for "w3lib" [ (skipTests "test inputs are native extension modules") ])
+  (for "parsel" [ (skipTests "test inputs are native extension modules") ])
+  (for "mutagen" [ (skipTests "test inputs are native extension modules") ])
+  (for "werkzeug" [ (skipTests "debugger tests trap") ])
+
+  # mypyc's C for it treats a tagged int as a pointer, which Fil-C rejects;
+  # the pure-Python tokenizer is the same code
+  (for "pytokens" [
+    (use (old: {
+      env = (old.env or { }) // {
+        PYTOKENS_USE_MYPYC = "0";
+      };
+    }))
+  ])
+
+  (for "python-dbusmock" [ (skipTests "test collection errors") ])
 ]

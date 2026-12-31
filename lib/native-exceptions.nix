@@ -52,6 +52,30 @@ in
     os = nixos;
     why = "kexec loads a kernel together with its purgatory, freestanding code that runs between the two kernels.";
   };
+  OVMF = {
+    os = nixos;
+    why = "UEFI firmware for VMs (`virtualisation.useEFIBoot`, libvirt).";
+  };
+  lkl = {
+    os = nixos;
+    why = "The kernel as a library; NixOS writes disk images with it (`vmWithBootLoader`).";
+  };
+  bubblewrap = {
+    os = nixos;
+    why = "The kernel refuses `unshare(CLONE_NEWUSER)` to a multithreaded process, and a Fil-C process always has the runtime's threads.";
+  };
+  crun = {
+    os = nixos;
+    why = "Makes user namespaces for containers, as bubblewrap does.";
+  };
+  conmon = {
+    os = nixos;
+    why = "Runs crun for podman, inside its user namespace.";
+  };
+  passt = {
+    os = nixos;
+    why = "Rootless container networking; it isolates itself in a user namespace.";
+  };
 
   limine = {
     os = finix;
@@ -72,7 +96,12 @@ in
 }
 // (
   if system == "x86_64-linux" then
-    { }
+    {
+      memtest86plus = {
+        os = nixos;
+        why = "A boot payload: it runs in place of an operating system (`boot.loader.*.memtest86`).";
+      };
+    }
   else
     {
       fish = rust;

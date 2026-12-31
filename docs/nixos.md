@@ -116,8 +116,15 @@ from [lib/native-exceptions.nix](../lib/native-exceptions.nix):
 | `linuxPackages_latest` | ✓ | ✓ | The kernel and its modules. |
 | `nix` | ✓ | ✓ | Unless `filc.nativeNix = false`. The Fil-C Nix works but cannot sandbox builds: Fil-C has no namespaces or seccomp. |
 | `pkgsStatic` | ✓ | ✓ | The setuid wrappers are small static programs. Fil-C does not link statically, and a static set derived from the Fil-C one recurses. |
+| `OVMF` | ✓ |  | UEFI firmware for VMs (`virtualisation.useEFIBoot`, libvirt). |
+| `bubblewrap` | ✓ |  | The kernel refuses `unshare(CLONE_NEWUSER)` to a multithreaded process, and a Fil-C process always has the runtime's threads. |
+| `conmon` | ✓ |  | Runs crun for podman, inside its user namespace. |
+| `crun` | ✓ |  | Makes user namespaces for containers, as bubblewrap does. |
 | `grub2` | ✓ |  | The bootloader runs before any userland, and its package holds the boot images as well as the tools that install them. |
 | `kexec-tools` | ✓ |  | kexec loads a kernel together with its purgatory, freestanding code that runs between the two kernels. |
+| `lkl` | ✓ |  | The kernel as a library; NixOS writes disk images with it (`vmWithBootLoader`). |
+| `memtest86plus` | ✓ |  | A boot payload: it runs in place of an operating system (`boot.loader.*.memtest86`). |
+| `passt` | ✓ |  | Rootless container networking; it isolates itself in a user namespace. |
 | `efibootmgr` |  | ✓ | limine's install hook uses it to manage EFI boot entries. |
 | `limine` |  | ✓ | The bootloader runs before any userland. |
 | `sbctl` |  | ✓ | Go; limine's install hook uses it for secure boot. |

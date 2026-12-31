@@ -403,7 +403,10 @@ let
       emacs30Packages = prev.emacsPackagesFor ported.emacs;
 
       # Python aliases - python312 is explicitly named, provides both python3 and python312
-      python3 = ported.python312;
+      # Without its HTML docs, which NixOS installs where "doc" is in
+      # extraOutputsToInstall: they are built with the build machine's
+      # docutils, which fails on Python 3.12's docs.
+      python3 = removeAttrs ported.python312 [ "doc" ];
       python312Packages = ported.python312.pkgs;
       python3Packages = lib.dontRecurseIntoAttrs python312Packages;
 

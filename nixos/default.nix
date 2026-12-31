@@ -13,6 +13,7 @@
 }:
 {
   imports = [
+    (import ./native.nix { inherit filnix; })
     (import ../lib/filc-system.nix {
       inherit filnix;
       os = "nixos";
@@ -51,6 +52,22 @@
         [Service]
         IOSchedulingClass=
         IOSchedulingPriority=
+      '')
+      # sched_setattr fails with ENOSYS in the Fil-C runtime, so systemd
+      # failed any unit that sets CPUSchedulingPolicy= (status
+      # 214/SETSCHEDULER: nix-daemon and nix-optimise). An empty value
+      # resets it, so systemd leaves the scheduler alone; Nice= stays.
+      (pkgs.writeTextDir "etc/systemd/system/service.d/zz-filc-no-cpu-scheduling.conf" ''
+        [Service]
+        CPUSchedulingPolicy=
+      '')
+      # systemd makes namespaces by forking and unshare()ing, which cannot
+      # give a child its own PID namespace, so it refuses PrivatePIDs=
+      # ("Failed to set up pid namespace": calibre-server). The unit's other
+      # sandboxing stays.
+      (pkgs.writeTextDir "etc/systemd/system/service.d/zz-filc-no-private-pids.conf" ''
+        [Service]
+        PrivatePIDs=no
       '')
       # Mount units run systemd's mount(8), from util-linux-minimal, whose
       # libmount probes the new mount API with fsopen(NULL) when it uses a
