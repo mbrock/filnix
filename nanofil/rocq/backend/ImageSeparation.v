@@ -40,7 +40,7 @@ Lemma fast_lines i p u j q D o how D' c r : fast i p u j q D o how D' c r ->
 Proof.
   intro Xf. destruct Xf as [i D origin how p u j q s b xs ys m F thread D' A B w k c Route Ask].
   destruct Ask as (_ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & Off & Next & _).
-  destruct Off as (_ & _ & _ & _ & Line & _). split; [exact Line|]. intro out. unfold A in Next. rewrite Next. discriminate.
+  destruct Off as (_ & _ & _ & _ & Line & _). split; [exact Line|]. exact (FastEvent.guard_no_jump _ _ _ Next).
 Qed.
 Lemma outgoing_not_packet i p u j q D o how D' c r D2 o2 h2 D2' raw site cfg F :
   outgoing i p u j q D o how D' c r -> entered i p u j q D2 o2 h2 D2' raw site cfg F -> False.

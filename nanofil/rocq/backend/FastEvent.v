@@ -8,7 +8,7 @@ From Nanofil Require Import Term Syntax Values Memory Runtime Semantics External
 From Backend Require Import Asm Layout Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Flow
   Amd64Procedure Amd64ProcedureLoop Amd64File Gimso SelectTerms SelectRep SelectRuntime
   SelectContext SelectFramedSafety SelectImport SelectCrossEdge FunctionImage.
-From Backend Require LinkedIR LinkedExact LinkedPacket SelectPacket ImageViews BufferedOrigin Abi.
+From Backend Require LinkedIR LinkedExact LinkedPacket SelectPacket ImageViews BufferedOrigin Abi Amd64LoopGuard SelectReservation.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope list_scope.
@@ -44,6 +44,31 @@ Proof.
   split; intros (raw & t & R & Acc); exists raw,t; split; [exact R|rewrite (Id _ _ R) in Acc; exact Acc|exact R|now rewrite (Id _ _ R)].
 Qed.
 
+(** The caller releases exactly the stack space it reserved for arguments
+    before it tests the result flag. This check describes the instructions.
+    The caller still has to justify the stack slots it lent to the callee. *)
+Definition result_guard code pc args :=
+  Amd64LoopGuard.placed_at code (S pc)
+    (SelectReservation.release (SelectReservation.reservation (Abi.fast_args args)) ++
+     [ins "test" "b" [imm 1;reg "al"]]).
+
+(** Neither the release nor the test can be a jump back into a thunk. *)
+Lemma guard_no_jump code pc args : result_guard code pc args ->
+  forall out, nth_error code (S pc) <> Some (ins0 "jmp" [sym out]).
+Proof.
+  unfold result_guard,SelectReservation.release. intros G out.
+  destruct (_ >? _); specialize (G 0%nat _ eq_refl); rewrite Nat.add_0_r in G; rewrite G; discriminate.
+Qed.
+
+(** When all arguments fit in registers, the test immediately follows the call. *)
+Lemma guard_zero code pc args : SelectReservation.reservation (Abi.fast_args args) = 0 ->
+  (result_guard code pc args <-> nth_error code (S pc) = Some (ins "test" "b" [imm 1;reg "al"])).
+Proof.
+  intros E. unfold result_guard,SelectReservation.release. rewrite E. split.
+  - intros T. specialize (T 0%nat _ eq_refl). now rewrite Nat.add_0_r in T.
+  - intros T [|[|i]] l H;try discriminate. injection H as <-. now rewrite Nat.add_0_r.
+Qed.
+
 (** A [[thunk]] jumps after the call. A pointer call tests the result
     flag instead. The caller must also identify the function object,
     the entry address and the arguments that the callee receives. *)
@@ -63,7 +88,7 @@ Definition fast_ask L w A B origin how site b xs ys m p u F thread D' q :=
   (continuation F = k /\ (S p < List.length (code A))%nat /\ valid_context w F c /\
     BufferedOrigin.fast w (program A) origin how F c /\ nth_error (code A) p = Some fast_line /\
     wire F = args_of (call_function c) /\ entered F w c) /\
-  nth_error (code A) (S p) = Some (ins "test" "b" [imm 1;reg "al"]) /\
+  result_guard (code A) p (site_args site) /\
   registered_at w thread c F D' /\ (forall ds, site_result site <> CTuple ds).
 
 (** When both signatures agree exactly, conversion preserves typed arguments.
@@ -86,7 +111,7 @@ Lemma not_thunk L w A B origin how site b xs ys m p u F thread D' q :
   forall w' origin' s b' zs m' G th D, ~ ask w' A origin' s b' zs m' p u G th D.
 Proof.
   intros (_ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & No & _) w' origin' s b' zs m' G th D
-    [[_ [_ [[out Line] _]]] _]. rewrite No in Line. discriminate.
+    [[_ [_ [[out Line] _]]] _]. exact (guard_no_jump _ _ _ No out Line).
 Qed.
 
 (** When the child returns, its execution supplies the linked effect.

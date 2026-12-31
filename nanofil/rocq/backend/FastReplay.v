@@ -25,7 +25,7 @@ Proof.
     + split; [reflexivity|]. split; [|reflexivity]. split; [reflexivity|]. exists (TAtom "q"),4096. repeat split.
   - split; [reflexivity|]. split; [reflexivity|]. split; [repeat split|].
     split; [exists sig; vm_compute; repeat split|]. do 3 (split; [vm_compute; reflexivity|]).
-    split; [|split; [reflexivity|split; [exact registered_stack|discriminate]]].
+    split; [|split; [apply guard_zero; reflexivity|split; [exact registered_stack|discriminate]]].
     split; [reflexivity|]. split; [vm_compute;lia|]. split.
     + split; [exact (caller_link _ (or_introl eq_refl))|]. split; [intros x cap Bad; contradiction|].
       split; [intros x X; exact X|exact (scan _ (or_introl eq_refl))].
