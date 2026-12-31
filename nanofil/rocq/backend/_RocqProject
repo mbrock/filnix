@@ -1831,6 +1831,8 @@ RootEntry.v
 RootReturn.v
 RootProvider.v
 RootLeave.v
+RootServices.v
+RootPacket.v
 ImageTwoCalls.v
 ImageReplay.v
 ImageOuterChain.v

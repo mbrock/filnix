@@ -1,8 +1,9 @@
 (** The adapter chooses the private machine only after the runtime has
     copied its arguments. We run the prologue with that machine before
-    asking the body proof to restart at the first block. The body can
-    have more blocks, but a static variadic function with a private
-    entry needs a different prologue. *)
+    asking the body proof to restart at the first block. The skip list
+    is empty at entry because no result is pending. The body can have
+    more blocks, but this proof excludes static variadic functions with
+    a private entry because they need a different prologue. *)
 From Stdlib Require Import String List ZArith Lia Relations.
 From Nanofil Require Import Term Syntax Values Memory Semantics.
 From Backend Require Import Asm Plan Layout Regs EmitObject Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Flow
