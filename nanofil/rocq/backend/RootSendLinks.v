@@ -12,14 +12,16 @@ Local Open Scope Z_scope.
 
 (** The packet can change bytes above the stack. We use the frame maps
     to show that no saved root occupies one of those bytes. *)
-Theorem sent_links w md rt c root l entry child cs ls K ro arrays alloc R args xs addr :
+Theorem sent_links_by w md rt c root l entry child cs ls K ro arrays :
   let base := call_machine c in let private := call_machine root in let low := limit base - stack_slack in
   validated md -> plain_module md -> no_dropped_reads md -> RootSaved.setup w md c root -> honest w rt ->
   chain md private cs entry entry ls -> Forall2 (SelectSuspended.caller md rt entry) cs ls ->
   callers_linked w private entry entry -> PacketRoot.backed c entry -> retained_on w md c l entry K ro arrays ->
   mapped_slots w base K (lc_mem l) entry ->
   lock_state w (bytes entry) (tls base) = released -> Forall2 (waiting w md K (lc_mem l) ro entry) cs ls ->
-  low + 8 <= stack child -> SelectNamedSend.sent root entry alloc R args xs addr child ->
+  low + 8 <= stack child -> stack child + 8 <= stack entry - 24 -> mapped child = mapped entry ->
+  (forall p, ~ cc private p -> p < limit private - stack_slack \/ stack entry <= p -> bytes child p = bytes entry p) ->
+  tls child = tls private ->
   chain md private cs entry child ls /\ top_link base child = top_link entry entry /\
   callers_linked w private child child /\ PacketRoot.backed c child /\ retained_on w md c l child K ro arrays /\
   lock_state w (bytes child) (tls base) = released /\ Forall2 (waiting w md K (lc_mem l) ro child) cs ls /\
@@ -29,7 +31,7 @@ Theorem sent_links w md rt c root l entry child cs ls K ro arrays alloc R args x
   (forall x, RootSaved.window c root x -> bytes child x = bytes entry x).
 Proof.
   intros base private low Valid Plain Reads Ready Honest Chain Saved Linked Back Heap (Pages & Words & Aux) Free Roots Range
-    (_ & _ & (_ & Below & _) & Map & Bytes & _ & Thread & _).
+    Below Map Bytes Thread.
   pose proof (RootSaved.ready _ _ _ _ Ready) as G.
   pose proof (ProviderRoot.below _ _ (RootSaved.root _ _ _ _ Ready)) as Less.
   destruct (RootSaved.root _ _ _ _ Ready) as (_ & (_ & _ & _ & _ & T & Lim & _) & _).
@@ -79,4 +81,28 @@ Proof.
         New ltac:(lia) Eq Callers Range Heap' _ All).
       change (top child) with (top_link child child). unfold top_link. rewrite Thread. exact (proj1 (proj2 (proj2 Scan))).
     + split; [exact Scan|]. intros x X. unfold RootSaved.window in X. fold base private in X. apply Same. lia.
+Qed.
+
+(** A named call supplies the stack bounds and byte equalities in the
+    receipt for its argument packet. *)
+Theorem sent_links w md rt c root l entry child cs ls K ro arrays alloc R args xs addr :
+  let base := call_machine c in let private := call_machine root in let low := limit base - stack_slack in
+  validated md -> plain_module md -> no_dropped_reads md -> RootSaved.setup w md c root -> honest w rt ->
+  chain md private cs entry entry ls -> Forall2 (SelectSuspended.caller md rt entry) cs ls ->
+  callers_linked w private entry entry -> PacketRoot.backed c entry -> retained_on w md c l entry K ro arrays ->
+  mapped_slots w base K (lc_mem l) entry ->
+  lock_state w (bytes entry) (tls base) = released -> Forall2 (waiting w md K (lc_mem l) ro entry) cs ls ->
+  low + 8 <= stack child -> SelectNamedSend.sent root entry alloc R args xs addr child ->
+  chain md private cs entry child ls /\ top_link base child = top_link entry entry /\
+  callers_linked w private child child /\ PacketRoot.backed c child /\ retained_on w md c l child K ro arrays /\
+  lock_state w (bytes child) (tls base) = released /\ Forall2 (waiting w md K (lc_mem l) ro child) cs ls /\
+  (waiting_arrays w md K (lc_mem l) ro child cs ls ->
+   registered w child ls (local_projection md cs ls (lc_mem l) base child)) /\
+  SelectFramedSafety.context_slots w base K (lc_mem l) child (stack child+8) /\
+  (forall x, RootSaved.window c root x -> bytes child x = bytes entry x).
+Proof.
+  intros base private low Valid Plain Reads Ready Honest Chain Saved Linked Back Heap Slots Free Roots Range
+    (_ & _ & (_ & Below & _) & Map & Bytes & _ & Thread & _).
+  exact (sent_links_by w md rt c root l entry child cs ls K ro arrays Valid Plain Reads Ready Honest Chain Saved Linked Back
+    Heap Slots Free Roots Range Below Map Bytes Thread).
 Qed.
