@@ -2311,3 +2311,10 @@ AdapterScalar.v
 AdapterWide.v
 AdapterFreeHeap.v
 AdapterFreeLinks.v
+AdapterFreeSetup.v
+AdapterFreeResume.v
+AdapterFreeExit.v
+AdapterFreeCall.v
+AdapterFreeReturn.v
+AdapterFreeSegment.v
+AdapterFree.v
