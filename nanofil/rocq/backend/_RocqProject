@@ -2305,6 +2305,11 @@ RootPhiMoves.v
 RootPhi.v
 RootPositionRows.v
 RootRoutes.v
+RootSlots.v
+RootInteger.v
+RootCounts.v
+RootMath.v
+RootReal.v
 AdapterSplit.v
 AdapterLocal.v
 RootResume.v
