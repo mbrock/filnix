@@ -454,7 +454,7 @@ AMD64 = Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Asm Amd64Xmm Amd64Tota
   AdapterFreeHeap AdapterFreeLinks AdapterFreeSetup AdapterFreeResume \
   AdapterFreeExit AdapterFreeCall AdapterFreeReturn AdapterFreeSegment AdapterFree \
   JointGetter AdapterFast AdapterTarget AdapterPaid AdapterReceipt AdapterStack \
-  AdapterRedirect AdapterPacket AdapterSend AdapterThunk AdapterNamed
+  AdapterRedirect AdapterPacket AdapterSend AdapterThunk AdapterNamed AdapterDispatchRows
 
 REGS = OrderProof RegsProof LivenessRounds LivenessSweep LivenessCells RegsLiveSets \
   RegsLiveTotal RegsGenKill RegsLiveFixed RegsLivePaths RegsColorChoice RegsColorSafe \
