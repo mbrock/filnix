@@ -2289,6 +2289,12 @@ Fixed.v
 Join.v
 FixedExternal.v
 JointOpen.v
+LocalGetterFacts.v
+LocalGetterHelper.v
+LocalGetterCold.v
+LocalGetterCall.v
+RootGetCore.v
+AdapterLocalGetter.v
 OriginStack.v
 OriginFixed.v
 OriginTarget.v
