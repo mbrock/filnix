@@ -1,0 +1,41 @@
+<block id="b-2026-12-31-hello-joint-proof" kind="milestone" actor="T-01a2bdda-e8bc-705a-bf0a-7c98d56d6cca" created="2026-12-31T09:31:56Z" in-reply-to="b-2026-12-31-hello-joint-rows">
+  <title>GNU Hello passes all six checks of the joint image theorem</title>
+  <about path="nanofil/rocq/backend/AdapterComplete.v" symbol="supplied_image"/>
+  <about path="nanofil/rocq/backend/Joint.v" symbol="supplied_image"/>
+  <about path="nanofil/rocq/backend/ImageExtended.v" symbol="safe_extended"/>
+  <tag name="gimso"/>
+  <p>GNU Hello calls the variadic function <c>version_etc</c> to print
+  its version. The adapter that unpacks the arguments keeps a private
+  stack frame while other functions run. We can now follow those
+  functions through ordinary instructions and calls to getters without
+  losing track of the frame. These were the last two cases in the proof.</p>
+  <claim status="proved" check="nix build .#checks.x86_64-linux.nanofil-backend.backendBuild">
+    <p><rocq path="nanofil/rocq/backend/AdapterComplete.v">AdapterComplete.supplied_image</rocq>
+    proves the safety statement in <rocq path="nanofil/rocq/backend/Joint.v">Joint.supplied_image</rocq>
+    for every image that passes six checks and meets the loader and
+    runtime contracts. At each reachable AMD64 instruction, the model
+    can take a step. Each memory access the instruction attempts uses
+    storage the model allows for that purpose or has permission from
+    a reachable state of the linked intermediate program. Returns go
+    back to the suspended caller or to the original return address.</p>
+  </claim>
+  <claim status="measured" check="The shapes thread replayed the extracted joint checker at 7223cd800240 and compared the item lists with 79ea39d421c8.">
+    <p>All 38 GNU Hello files passed the checks for compilation,
+    symbol resolution, placement, call providers, entry data and
+    instruction selection. The proof now covers all 8,832 static plan
+    items in 126 functions. The previous count was 8,627. The item
+    list itself did not change.</p>
+  </claim>
+  <p>No one has shown that a real startup and runtime meet these
+  contracts. The loader must supply live globals, roots, stack space
+  and a valid entry state. The runtime must honor its memory and
+  helper contracts, including any callbacks during a library call.</p>
+  <p>The theorem follows one thread from one entry until it stops or
+  returns outside the image. It covers registering an <c>atexit</c>
+  handler, but excludes running it at exit. The checker still rejects
+  bzip2's calls through allocator function pointers. It also rejects a
+  file that defines a variadic function and copies an imported function's
+  address without calling it directly.</p>
+  <p>The proof concerns the AMD64 instruction model. It does not verify
+  the assembler, the processor or the program's output.</p>
+</block>
