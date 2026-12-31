@@ -2758,7 +2758,6 @@ BufferedAtomicPayload.v
 BufferedClearSegment.v
 BufferedClear.v
 BufferedPolling.v
-JointLabel.v
 PointerImage.v
 MainFiles.v
 MainReplay.v
@@ -2778,7 +2777,6 @@ MainLinks.v
 MainHonest.v
 MainDelivery.v
 MainSupply.v
-MainInstance.v
 MainControls.v
 LocalRootReplay.v
 LocalRootReturn.v
@@ -2870,4 +2868,6 @@ BufferedNamed.v
 BufferedChildren.v
 BufferedComplete.v
 BufferedLabel.v
+JointLabel.v
+MainInstance.v
 BufferedControl.v

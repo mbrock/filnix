@@ -506,10 +506,10 @@ AMD64 = Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Asm Amd64Xmm Amd64Tota
   BufferedStoreState BufferedStoreHelper BufferedStoreSlow BufferedStoreMoves \
   BufferedStoreBarrier BufferedStoreEnsure BufferedStoreInterval BufferedAtomicInvoke \
   BufferedAtomicStoreSetup BufferedAtomicStoreFrame BufferedAtomicUpdate BufferedAtomicPayload \
-  BufferedClearSegment BufferedClear BufferedPolling JointLabel PointerImage \
+  BufferedClearSegment BufferedClear BufferedPolling PointerImage \
   MainFiles MainReplay MainCells MainSpace MainRoots MainHeap MainTables MainLaws \
   MainProtected EntryTarget MainAdmission MainRefusal Special \
-  MainGrants MainLinks MainHonest MainDelivery MainSupply MainInstance MainControls \
+  MainGrants MainLinks MainHonest MainDelivery MainSupply MainControls \
   LocalRootReplay LocalRootReturn EmptyBounds HandleHeader HandleCaptures \
   FixedWindow FixedOlder FixedRegistered FixedInside FixedPrivate FixedResume FixedStart \
   SetjmpNeighbour \
@@ -532,7 +532,7 @@ AMD64 = Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Asm Amd64Xmm Amd64Tota
   BufferedGetterRow BufferedBegin BufferedRedirect BufferedCompiled \
   BufferedThunk BufferedPacket BufferedFreeSegment BufferedBridge \
   BufferedFree BufferedNamed BufferedChildren BufferedComplete \
-  BufferedLabel BufferedControl
+  BufferedLabel JointLabel MainInstance BufferedControl
 
 REGS = OrderProof RegsProof LivenessRounds LivenessSweep LivenessCells RegsLiveSets \
   RegsLiveTotal RegsGenKill RegsLiveFixed RegsLivePaths RegsColorChoice RegsColorSafe \
