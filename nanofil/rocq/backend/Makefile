@@ -413,7 +413,7 @@ AMD64 = Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Asm Amd64Xmm Amd64Tota
   FlatSlots CallerCut SendCut PacketNamed \
   JointItems OutsideCases \
   OriginStack OriginFixed OriginTarget DirectChild JointVisits JointRemaining JointAssembly \
-  AdapterRows AdapterStart AdapterEntry
+  AdapterRows AdapterStart AdapterEntry AdapterCases AdapterSplit
 
 REGS = OrderProof RegsProof LivenessRounds LivenessSweep LivenessCells RegsLiveSets \
   RegsLiveTotal RegsGenKill RegsLiveFixed RegsLivePaths RegsColorChoice RegsColorSafe \
