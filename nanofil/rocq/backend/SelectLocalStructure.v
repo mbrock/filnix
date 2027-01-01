@@ -1,7 +1,7 @@
 (** When a function initializes a local, it clears the payload and
     shadow arrays and writes the shadow address into a [[root]]. The
     allocator gives each local enough space for those writes. The
-    order of declarations and checks still matters at entry. *)
+    last declaration must precede any indirect call. *)
 From Stdlib Require Import List String Bool ZArith Lia.
 From Nanofil Require Import Term Maps Syntax Validate Dominance.
 From Nanofil Require IRNotation.
@@ -197,8 +197,8 @@ Proof.
 Qed.
 End Function.
 
-(** The first local check or indirect call must follow the last
-    declaration. A function without locals passes immediately. *)
+(** The first indirect call must follow the last declaration.
+    A function without locals passes immediately. *)
 Definition ordered f := match fn_blocks f with
   | b :: _ => SelectLocalPrefix.prefix (b_insts b) (List.length (local_objects f))
   | [] => false end.
@@ -235,9 +235,8 @@ Proof.
   rewrite (reduced _ _ _ _ _ V M L C Fits). exact (entry_order _ _ V M).
 Qed.
 
-(** The validator permits a store to the first local before the
-    second declaration. Both layouts pass, but the first check comes
-    too early for the entry proof. *)
+(** The function stores a word before it declares its second local.
+    Both the validator and the entry check accept this order. *)
 Section Interleaved.
 Import IRNotation.
 Local Open Scope string_scope.
@@ -256,7 +255,7 @@ Example interleaved : valid md = Some true /\ Gimso.compiles_to_amd64 md lines /
      | Some rc => Some (forallb (fun xn => layout_ok f pl rc (fst xn) (snd xn)) (local_objects f),
          SelectInvoke.no_local_objects f || locals_ok f pl rc)
      | None => None end
-   | None => None end) = Some (true,false).
+   | None => None end) = Some (true,true).
 Proof.
   split; [vm_compute; reflexivity|]. split.
   - exists outputs. vm_compute. easy.

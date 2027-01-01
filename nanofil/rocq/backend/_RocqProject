@@ -1202,6 +1202,7 @@ SelectGetterExample.v
 SelectLocalPath.v
 SelectLocalWitness.v
 SelectLocalPrefix.v
+SelectLocalOrder.v
 SelectLocalInit.v
 SelectLocalState.v
 SelectLocalKeep.v

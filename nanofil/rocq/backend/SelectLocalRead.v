@@ -39,7 +39,7 @@ Lemma read_local_by {result : FileCall.exit_contract} {OutsideStep : OpenIR.effe
   read_at S64 (bytes u) p = load_bytes m (Values.addr base+off) 8 -> access_res m (Values.addr base+off) (Obj base) 8 Read 8 = Some ok ->
   prepared_insts lead = [] -> prepared_insts gap = [] -> prepared_insts locs = [] -> local_path ge lo [] l before -> only_ghosts st last ->
   lookup q (view pm last) = Some (WPtr (mkPtr (Values.addr base+off) (Obj base))) -> raw_address (Values.addr base+off) 0 = Values.addr base+off ->
-  In (q,A) (function_temps f) -> declarations ins = [] -> declarations rest = [] ->
+  In (q,A) (function_temps f) -> declarations ins = declarations rest ->
   In (id,size) (local_objects f) -> lookup id locals = Some (Some base) -> layout_ok f pl rc id size = true ->
   storage rc id = Some (obj,root) -> rc_framed rc = true -> local_pass off size 8 8 = true -> local_parameters off 8 8 ->
   fuel < 0 -> active_frame w md os a c s l u ->
@@ -50,7 +50,7 @@ Lemma read_local_by {result : FileCall.exit_contract} {OutsideStep : OpenIR.effe
     (region_post m (rep os md (inv_by w md os a ge allow_locals mode))) c false l pc v.
 Proof.
   intros f rc pl lo pm raw check ins l before p h reads lines finish Plan Ctx Origins At Pm Home Image Same PAddr HAddr Access Aux Own Priv Data Pass
-    Lead Gap Skip Run Ghost Word Exact Q Start End Member Lookup Layout Storage Framed Test Params Neg Active
+    Lead Gap Skip Run Ghost Word Exact Q Pending Member Lookup Layout Storage Framed Test Params Neg Active
     [start [Ready Outside Origin Path Replay Back _ Roots Program Live]] Here Inside [Boundary Begin] Site.
   pose proof Program as (Valid & Plain & Reads & Env).
   unfold pointer_home in Home. fold rc in Home. cbn zeta in Home.
@@ -131,6 +131,6 @@ Proof.
           exact More|exact (fun z (H : K z) => H)|exact Current|exact Retained|exact Held|].
         exact (SelectPointerDemand.held_update w md K m ro s u v' f st out dest _ _ rc d next (body_frame _ _ _ _ _ Image) State eq_refl eq_refl LD Root Update).
       * eapply SelectLocalKeep.private_live; [exact Live|exact (here _ _ _ _ _ _ _ _ Active)|exact (here _ _ _ _ _ _ _ _ Frame)|exact (area _ _ _ _ _ _ _ _ Active)|discriminate|discriminate|reflexivity|reflexivity|reflexivity|].
-        split; [reflexivity|]. split; [change (declarations rest = declarations ins); congruence|exact Words].
+        split; [reflexivity|]. split; [exact (eq_sym Pending)|exact Words].
 Qed.
 End CallerMode.

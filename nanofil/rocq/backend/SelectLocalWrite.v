@@ -55,23 +55,28 @@ Lemma after_write w md c f pl rc st last locals cs b ins rest j m fuel s u v x n
   let next := store_bytes m (Values.addr base+off) width val in
   get_reg S64 RBP u = stack s - 8 -> get_reg S64 RBP v = stack s - 8 ->
   lower_function (module_symbols md) f = Some pl -> allocated_context (module_symbols md) f pl = Some rc ->
-  live w md c (at_inst f st locals cs b ins j m fuel) u -> declarations ins = [] -> declarations rest = [] ->
+  live w md c (at_inst f st locals cs b ins j m fuel) u -> declarations ins = declarations rest ->
   In (x,n) (local_objects f) -> lookup x locals = Some (Some base) ->
   storage rc x = Some (obj,root) -> 0 <= off -> off+width <= n ->
   access_res m (Values.addr base+off) (Obj base) width Write 1 = Some ok ->
   (forall a, bytes v a = write_bytes width (bytes u) (at_slot s (ls_payload obj)+off) val a) ->
   live w md c (at_inst f last locals cs b rest j next fuel) v.
 Proof.
-  intros next BP BP' Plan Context Live Start End Member At X Low High Access Store.
+  intros next BP BP' Plan Context Live Pending Member At X Low High Access Store.
   unfold live in *. rewrite BP in Live. rewrite BP'. cbn [used_to at_inst lc_frame lc_callers lc_mem lf_fn lf_at lf_locals remaining] in *.
-  rewrite Start in Live. rewrite End. intro Objects.
-  destruct (Live Objects) as (Kind & Fn & Once & Unique & L & Span & H & _ & All).
+  rewrite Pending in Live. intro Objects.
+  destruct (Live Objects) as (Kind & Fn & Once & Unique & L & Span & H & Room & All).
   split; [exact Kind|]. split; [exact Fn|]. split; [exact Once|]. split; [exact Unique|].
-  split; [exact L|]. split; [exact Span|]. split; [exact H|]. split; [contradiction|].
+  split; [exact L|]. split; [exact Span|]. split; [exact H|]. split; [exact Room|].
   intros pl' rc' P C y k Other. rewrite Plan in P. injection P as <-. rewrite Context in C. injection C as <-.
-  destruct (All pl rc Plan Context y k Other) as (Layout & p & Place & Old).
-  split; [exact Layout|]. exists p. split; [exact Place|].
   pose proof (proj1 (All pl rc Plan Context x n Member)) as Test.
+  destruct (All pl rc Plan Context y k Other) as [Layout Value]. split; [exact Layout|].
+  destruct (existsb _ (declarations rest)).
+  { split; [exact (proj1 Value)|]. eapply pending_root; [exact Test|exact X|exact Other| |exact (proj2 Value)].
+    intros a Outside. rewrite Store. apply write_bytes_outside.
+    unfold layout_ok in Test. rewrite X in Test. rewrite !andb_true_iff,!Z.leb_le,!Z.eqb_eq in Test.
+    unfold at_slot in *. lia. }
+  destruct Value as (p & Place & Old). exists p. split; [exact Place|].
   destruct (name_eqb x y) eqn:Eq.
   - apply name_eqb_true in Eq. subst y. rewrite At in Place. injection Place as <-.
     assert (k = n) by (unfold layout_ok in Test,Layout; rewrite X in Test,Layout; rewrite !andb_true_iff,!Z.eqb_eq in Test,Layout; lia).

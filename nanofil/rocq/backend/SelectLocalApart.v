@@ -24,6 +24,30 @@ Proof.
   rewrite !andb_true_iff,!orb_true_iff,!Z.leb_le in All. unfold occupies,at_slot. lia.
 Qed.
 
+(** A store to either array leaves every root word alone. In particular,
+    a root that the function has not yet installed must still read zero. *)
+Lemma pending_root s f pl rc x n obj root y k u v :
+  layout_ok f pl rc x n = true -> storage rc x = Some (obj,root) ->
+  In (y,k) (local_objects f) ->
+  (forall a, a < at_slot s (ls_aux obj) \/ at_slot s (ls_payload obj) + n <= a ->
+    bytes v a = bytes u a) ->
+  uninstalled rc s u y -> uninstalled rc s v y.
+Proof.
+  intros Test X Other Same Zero F o r Y. rewrite <- (Zero F o r Y).
+  apply read_at_agree. intros i I. change (0 <= i < 8) in I. apply Same.
+  assert (Outside : ~ (at_slot s (ls_aux obj) <= at_slot s r+i < at_slot s (ls_aux obj)+8+2*ls_padded obj)).
+  { destruct (name_eqb x y) eqn:Eq.
+    - apply name_eqb_true in Eq. subst y. rewrite X in Y. injection Y as <- <-.
+      unfold layout_ok in Test. rewrite X in Test. rewrite !andb_true_iff,!Z.eqb_eq in Test.
+      destruct Test as [[[[[[[[[[_ _] _] _] Order] _] Apart] _] _] _] _].
+      cbn [separate forallb fst snd] in Apart. rewrite !andb_true_r,orb_true_iff,!Z.leb_le in Apart.
+      unfold at_slot. lia.
+    - intro Inside. eapply (apart s _ _ _ _ _ _ _ _ _ _ _ Test X Other (proj1 (name_eqb_false _ _) Eq) Y
+        (at_slot s r+i)); [right; lia|now left]. }
+  unfold layout_ok in Test. rewrite X in Test. rewrite !andb_true_iff,!Z.leb_le,!Z.eqb_eq in Test.
+  unfold at_slot in *. lia.
+Qed.
+
 Lemma writes_inside f pl rc x size obj root s u t v :
   let d := ls_aux obj in let n := ls_padded obj / 8 in
   layout_ok f pl rc x size = true -> storage rc x = Some (obj,root) ->

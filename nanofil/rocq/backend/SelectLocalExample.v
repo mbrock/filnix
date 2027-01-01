@@ -121,9 +121,37 @@ Example late_allocation : let md := [IFunc ir_fn{ "export" "late"() -> (RClass L
 } }] in valid md = Some true /\ existsb fam_local (items md) = true.
 Proof. vm_compute. repeat split. Qed.
 
-Example after_check : SelectLocalPrefix.once ir_fn{ "local" "checked"() -> RVoid {
-  @"entry": alloca "first" 8; %"q" : A = (CheckLocal (TAtom "first") 0 8 Read 8);
-    alloca "second" 8 => ret void
+(** The function writes and reads a pointer while the second root is
+    still zero. It then allocates the second object before returning. *)
+Definition interleaved := [IFunc ir_fn{ "export" "checked"(P %"p") -> (RClass P) {
+  @"entry": alloca "first" 8;
+    %"write" : A = (CheckLocal (TAtom "first") 0 8 Write 8);
+    (RawStorePointer 0 (Tmp (TAtom "p")) (Tmp (TAtom "write")) local_store_effects);
+    %"read" : A = (CheckLocal (TAtom "first") 0 8 Read 8);
+    %"out" : P = (RawLoadPointer 0 local_load_effects) %"read";
+    alloca "second" 1 => ret %"out"
+} }].
+
+Definition interleaved_output := Eval vm_compute in
+  match force_pieces (module_code_allocated interleaved) with Some os => os | None => [] end.
+
+Example after_check w : closed_safe w interleaved (output_lines interleaved_output).
+Proof.
+  apply safe_all; [closed_calls|vm_compute; reflexivity| |exists interleaved_output; vm_compute; easy].
+  split; [intros g [E|[]]; injection E as <-; reflexivity|]. split; [|vm_compute; reflexivity].
+  intros g p r bs b i [E|[]]. injection E as <-. intros _ _ _ [<-|[]] [<-|[<-|[<-|[<-|[<-|[<-|[]]]]]]]; exact I.
+Qed.
+
+(** The entry check permits an intervening store. The [[validator]]
+    still rejects a store that names the object not yet allocated. *)
+Example before_own_declaration : let f := ir_fn{ "local" "early"() -> RVoid {
+  @"entry": alloca "first" 8; %"q" : A = (CheckLocal (TAtom "second") 0 8 Write 8);
+    store Wl [%"q" + 0] <- #7; alloca "second" 8 => ret void
+} } in SelectLocalPrefix.once f = true /\ valid_locals f = false.
+Proof. vm_compute. split; reflexivity. Qed.
+
+Example back_edge : SelectLocalPrefix.once ir_fn{ "local" "again"() -> RVoid {
+  @"entry": alloca "cell" 8 => goto poll "entry"
 } } = false.
 Proof. reflexivity. Qed.
 

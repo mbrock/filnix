@@ -39,7 +39,7 @@ Lemma write_local_by {how : BufferedOrigin.binding} {result : FileCall.exit_cont
   access_res m (Values.addr base+off) (Obj base) 8 Write 8 = Some ok ->
   prepared_insts locs = [] -> local_path ge lo [] l before -> only_ghosts st last -> located_operands lo before ->
   lookup q (view pm last) = Some (WPtr (mkPtr (Values.addr base+off) (Obj base))) -> raw_address (Values.addr base+off) 0 = Values.addr base+off ->
-  declarations ins = [] -> declarations rest = [] ->
+  declarations ins = declarations rest ->
   In (id,size) (local_objects f) -> lookup id locals = Some (Some base) -> layout_ok f pl rc id size = true ->
   storage rc id = Some (obj,root) -> installed (SelectRuntime.local_space w) rc s u m id size base ->
   0 <= off -> off+8 <= size -> off mod 8 = 0 -> fuel < 0 -> active_frame w md os a inner s l u ->
@@ -52,7 +52,7 @@ Lemma write_local_by {how : BufferedOrigin.binding} {result : FileCall.exit_cont
   run_by mode (OutsideStep:=OutsideStep) FileCall.owned result ge lo (cuts os md) rep (PacketTransfer.physical c) false l pc v.
 Proof.
   intros f rc pl lo pm l raw before p h lines finish Plan Ctx Origins At Pm Home Body Same Shadow PAddr HAddr Access Aux Own Priv Pass
-    Skip Run Ghost Typed Word Exact Start End Member Lookup Layout Storage Installed Low High Align Neg Active
+    Skip Run Ghost Typed Word Exact Pending Member Lookup Layout Storage Installed Low High Align Neg Active
     Adapter [start Inv] Reach Account Nonempty Here Inside [Boundary Begin] Site Leaf.
   pose proof Inv as [Facts Outside Origin Program Path Replay Back Anchor _ _ Roots Live Bank].
   pose proof (BufferedBase.start _ _ _ _ how _ _ _ Adapter Facts Anchor) as Setup.
@@ -116,8 +116,8 @@ Proof.
   pose proof (proj1 (body_frame _ _ _ _ _ Body)) as BP.
   assert (BP' : get_reg S64 RBP stored = stack s - 8) by exact (proj1 (body_frame _ _ _ _ _ After)).
   assert (Alive : SelectLocalState.live w md c next stored).
-  { eapply shadow_live with (u:=data); [exact BP|exact BP'|exact Plan|exact Ctx| |exact End|exact Layout|exact Storage|exact Low|exact High|exact Keep].
-    eapply after_write; [exact BP|exact BP|exact Plan|exact Ctx|exact Live|exact Start|exact End|exact Member|exact Lookup|exact Storage|exact Low|exact High| |intros; reflexivity].
+  { eapply shadow_live with (u:=data); [exact BP|exact BP'|exact Plan|exact Ctx| |exact Layout|exact Storage|exact Low|exact High|exact Keep].
+    eapply after_write; [exact BP|exact BP|exact Plan|exact Ctx|exact Live|exact Pending|exact Member|exact Lookup|exact Storage|exact Low|exact High| |intros; reflexivity].
     exact (Amd64IntegerPair.integer_access_ok _ _ _ _ Write _ _ Write (Z.le_refl _) eq_refl Pass). }
   destruct (SelectForwardKeep.follow_body_member _ _ _ _ _ _ K ro u Valid Plain Reads Env MemberC Path Full Cells) as [Reached New].
   pose proof Installed as (Lo & Hi & _ & Region & OwnBytes & _).
@@ -142,7 +142,7 @@ Proof.
     (Reg _ (or_introl eq_refl) ltac:(discriminate)) (Reg _ (or_intror (or_introl eq_refl)) ltac:(discriminate)) Kept Exclude New Older Origins Valid At Scanned Lock
     (SelectAuxPrivate.live_headers w md c l _ _ _ _ Live (here _ _ _ _ _ _ _ _ Active) ltac:(discriminate) Plan Ctx) Alive
     (shadow_homes w md c f pl rc st last locals cs b ins rest j m fuel s u stored id size base obj root off value tag lw K ro
-      BP BP' Plan Ctx Live Start Homes Member Lookup Layout Storage Low High Align Pass Root Written Same)) as [Final Resident].
+      BP BP' Plan Ctx Live Homes Member Lookup Layout Storage Low High Align Pass Root Written Same)) as [Final Resident].
   assert (FrameReady : frame_ready next).
   { split; [reflexivity|]. split; [intro No; now elim (Has No)|]. split; [exact Neg|intros; discriminate]. }
   destruct (BufferedLocalNext.advance OutsideStep w md os a ge c inner sites s l start u next finish stored f pl rc last id size obj root

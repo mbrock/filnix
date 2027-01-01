@@ -34,7 +34,7 @@ Lemma store_local_by {result : FileCall.exit_contract} {OutsideStep : OpenIR.eff
   operand_size z <= n -> access_res m (Values.addr base+off) (Obj base) n Write al = Some ok ->
   prepared_insts locs = [] -> local_path ge lo [] l before -> only_ghosts st last -> located_operands lo before ->
   lookup q (view pm last) = Some (WPtr (mkPtr (Values.addr base+off) (Obj base))) -> raw_address (Values.addr base+off) 0 = Values.addr base+off ->
-  declarations ins = [] -> declarations rest = [] ->
+  declarations ins = declarations rest ->
   In (id,size) (local_objects f) -> lookup id locals = Some (Some base) -> layout_ok f pl rc id size = true ->
   storage rc id = Some (obj,root) -> installed (SelectRuntime.local_space w) rc s u m id size base ->
   0 <= off -> off+n <= size -> fuel < 0 -> active_frame w md os a c s l u ->
@@ -45,7 +45,7 @@ Lemma store_local_by {result : FileCall.exit_contract} {OutsideStep : OpenIR.eff
     (region_post m (rep os md (inv_by w md os a ge allow_locals mode))) c false l pc v.
 Proof.
   intros lo pm l before p lines finish Plan Ctx Origins MemberF Pm Width Class Operand Body Same Address Access Grant Size Pass
-    Skip Path Ghost Typed ProofWord Exact Start End Member Lookup Layout Storage Installed Low High Neg Active
+    Skip Path Ghost Typed ProofWord Exact Pending Member Lookup Layout Storage Installed Low High Neg Active
     [start [Ready Outside Origin Initial Replay Back _ Roots Program Live Bank]] Here Inside [Boundary Begin] Site.
   pose proof (ghost_body _ _ _ _ _ _ Ghost Body) as Image.
   pose proof (Amd64IntegerPair.integer_access_ok _ _ _ _ Write _ _ Write Size eq_refl Pass) as Allowed.
@@ -87,7 +87,7 @@ Proof.
   pose proof (proj1 (body_frame _ _ _ _ _ Body)) as BP.
   assert (BP' : get_reg S64 RBP stored = stack s - 8) by (rewrite <- BP; exact (Regs _ (or_introl eq_refl) ltac:(discriminate))).
   assert (Alive : SelectLocalState.live w md c next stored).
-  { eapply after_write; [exact BP|exact BP'|exact Plan|exact Ctx|exact Live|exact Start|exact End|exact Member|exact Lookup|exact Storage|exact Low|lia|exact Allowed|exact Store]. }
+  { eapply after_write; [exact BP|exact BP'|exact Plan|exact Ctx|exact Live|exact Pending|exact Member|exact Lookup|exact Storage|exact Low|lia|exact Allowed|exact Store]. }
   assert (Later : SelectRuntime.metadata_kept w u stored -> SelectLocalHomes.local_homes w md c next stored K ro).
   { intros Meta pl' rc' P C F y k' d' o r Y At Test Found i I.
     change (Abi.lower_function (Abi.module_symbols md) f = Some pl') in P. rewrite Plan in P. injection P as <-.

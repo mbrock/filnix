@@ -46,15 +46,10 @@ Proof.
   pose proof (proj1 (RootReadFacts.inputs _ _ _ Ready)) as Caller.
   pose proof Program as (Valid & Plain & Reads & Env).
   destruct (declared w md outer (fn x) _ _ st locals cs b (flat_map source pre) lead _ m fuel u q id off n r al size s
-    Live Member B Body Lead Plan Ctx (here _ _ _ _ _ _ _ _ Active)) as (Layout & base & Lookup & Installed).
+    Valid At Live Member B Body Lead Plan Ctx (here _ _ _ _ _ _ _ _ Active)) as (Layout & base & Lookup & Installed).
   assert (Has : local_objects (fn x) <> []) by (intro Bad; now rewrite Bad in Member).
-  assert (Start : declarations ins = []).
-  { unfold ins in Body |- *. rewrite (skip_declarations _ _ Lead). rewrite app_assoc in Body.
-    exact (past_prefix _ _ _ _ _ (proj1 (proj2 (proj2 (Live Has)))) B Body ltac:(intros; reflexivity)). }
-  assert (End : declarations rest = []).
-  { unfold ins,declarations in Start. rewrite flat_map_app in Start. apply app_eq_nil in Start as [_ Start].
-    cbn [flat_map app] in Start. rewrite flat_map_app in Start. apply app_eq_nil in Start as [_ Start].
-    cbn [flat_map] in Start. apply app_eq_nil in Start as [_ Start]. rewrite flat_map_app in Start. now apply app_eq_nil in Start. }
+  assert (Pending : declarations ins = declarations rest) by
+    exact (access_pending x id off n r al ac q raw lead gap locs rest Scalar Shape Lead Gap Skip).
   assert (Q : In (q,A) (function_temps (fn x))).
   { apply in_or_app. right. apply in_flat_map. exists b. split; [exact B|]. apply in_or_app. right.
     apply in_flat_map. exists (Let q A (CheckLocal id off n r al) []). split; [|now left].
@@ -127,12 +122,12 @@ Proof.
         destruct Boundary as [Boundary Begin]. rewrite Boundary. apply local_leaf.
         unfold ProviderLoan.next. rewrite Boundary. apply RootSegment.local_leaf.
         pose proof (RootReadFacts.prefix _ _ _ _ _ _ _ _ _ Program Caller Path Run Step Effect eq_refl
-          ltac:(change (declarations rest = declarations ins); congruence)) as Full.
+          (eq_sym Pending)) as Full.
         destruct (RootAdvance.advance E w md os a ge outer inner Adapter sites s _ u _ final _ _ Origins Inv OpenPath Active At
           ltac:(discriminate) State Full ltac:(split; [reflexivity|]; split; [intro Bad; now elim (Has Bad)|]; split; [exact Neg|discriminate]) Begin) as [Now Later].
         apply Leaf; [now apply Next|exact Now|exact Later|exact Account].
     + refine (store_local_by w md os a mode ge outer inner sites _ s (fn x) _ _ st last locals cs (b_label b) ins locs rest (b_jump b) m fuel u v q id size base obj root off d width cls z _ n al
-        Plan Ctx Origins At Pm Store Class _ Image Same Address Access _ Width Allowed Skip Run Ghost AtRaw Word Exact Start End Member Lookup Layout Storage Installed Low High Neg Active
+        Plan Ctx Origins At Pm Store Class _ Image Same Address Access _ Width Allowed Skip Run Ghost AtRaw Word Exact Pending Member Lookup Layout Storage Installed Low High Neg Active
         Adapter StartInv OpenPath Account Placed _ Boundary _ _).
       * apply (store_home x pm c s u cls d Pm Bounds Home). intros name src ofs Temp Place.
         eapply (slots _ _ _ _ _ _ _ _ Active _ _ name src ofs Plan Ctx); cbn [at_inst lc_frame lf_fn]; rewrite <- Pm; [exact Temp|now left].
@@ -148,14 +143,14 @@ Proof.
       destruct Pair as [(d & -> & -> & Lines & Home)|(src & -> & -> & Lines & Home)]; rewrite Lines in Nonempty,Placed,Inside,Boundary,Next.
       * refine (read_local_by w md os a mode ge outer inner sites _ s x st last locals cs (b_label b) lead gap locs rest (b_jump b) m fuel u v q id size base obj root off d _
           Plan Ctx Origins At Pm Home Image Same Address Shadow Access Aux (fun t => Owned t Read) (Priv v Read) Data Allowed Lead Gap Skip Run Ghost Word Exact
-          Q Start End Member Lookup Layout Storage Framed Test Params Neg Active
+          Q Pending Member Lookup Layout Storage Framed Test Params Neg Active
           Adapter StartInv OpenPath Account Placed _ Boundary _ _).
         -- intros i I. apply Inside. lia.
         -- intros. now apply Next.
         -- intros. unfold ProviderLoan.next. rewrite (proj1 Boundary). apply RootSegment.local_leaf,Leaf; assumption.
       * refine (write_local_by w md os a mode ge outer inner sites _ s x st last locals cs (b_label b) ins locs rest (b_jump b) m fuel u v q id size base obj root off src _
           Plan Ctx Origins At Pm Home Image Same Slot Address Shadow Access Aux (fun t => Owned t Write) (fun t => Priv t Write) Allowed Skip Run Ghost AtRaw Word Exact
-          Start End Member Lookup Layout Storage Installed Low High Align Neg Active
+          Pending Member Lookup Layout Storage Installed Low High Align Neg Active
           Adapter StartInv OpenPath Account Nonempty Placed _ Boundary _ _).
         -- intros i I. apply Inside. lia.
         -- intros. now apply Next.

@@ -21,6 +21,20 @@ Local Open Scope Z_scope.
 Section CallerMode.
 Context {allow_locals : bool}.
 
+(** The compiler fuses the check and the access, skipping location
+    records around them. Neither instruction allocates a local, so
+    the same declarations remain pending after the pair. *)
+Lemma access_pending x id off n r al ac q raw lead gap locs rest :
+  access_ok x n r al ac = true -> local_raw_source q ac raw ->
+  prepared_insts lead = [] -> prepared_insts gap = [] -> prepared_insts locs = [] ->
+  declarations (lead ++ Let q A (CheckLocal id off n r al) [] :: gap ++ raw :: locs ++ rest) = declarations rest.
+Proof.
+  intros Test Shape Lead Gap Skip. rewrite (skip_declarations _ _ Lead).
+  change (declarations (gap ++ raw :: locs ++ rest) = declarations rest).
+  rewrite (skip_declarations _ _ Gap). transitivity (declarations (locs ++ rest)); [|now apply skip_declarations].
+  destruct ac; try discriminate; cbn [local_raw_source] in Shape; now rewrite Shape.
+Qed.
+
 Lemma access_lines x n r al ac b i q raw :
   let tail := rlocal_raw_access (context x) b i ac in
   access_ok x n r al ac = true -> local_raw_source q ac raw -> tail <> [] /\
@@ -84,15 +98,10 @@ Proof.
   pose proof Inv as [Ready Outside Origin Path Replay Back _ Roots Program Live].
   pose proof Program as (Valid & Plain & Reads & Env).
   destruct (declared w md c (fn x) _ _ st locals cs b (flat_map source pre) lead _ m fuel u q id off n r al size s
-    Live Member B Body Lead Plan Ctx (here _ _ _ _ _ _ _ _ Active)) as (Layout & base & Lookup & Installed).
+    Valid At Live Member B Body Lead Plan Ctx (here _ _ _ _ _ _ _ _ Active)) as (Layout & base & Lookup & Installed).
   assert (Has : local_objects (fn x) <> []) by (intro Bad; now rewrite Bad in Member).
-  assert (Start : declarations ins = []).
-  { unfold ins in Body |- *. rewrite (skip_declarations _ _ Lead). rewrite app_assoc in Body.
-    exact (past_prefix _ _ _ _ _ (proj1 (proj2 (proj2 (Live Has)))) B Body ltac:(intros; reflexivity)). }
-  assert (End : declarations rest = []).
-  { unfold ins,declarations in Start. rewrite flat_map_app in Start. apply app_eq_nil in Start as [_ Start].
-    cbn [flat_map app] in Start. rewrite flat_map_app in Start. apply app_eq_nil in Start as [_ Start].
-    cbn [flat_map] in Start. apply app_eq_nil in Start as [_ Start]. rewrite flat_map_app in Start. now apply app_eq_nil in Start. }
+  assert (Pending : declarations ins = declarations rest) by
+    exact (access_pending x id off n r al ac q raw lead gap locs rest Scalar Shape Lead Gap Skip).
   assert (Q : In (q,A) (function_temps (fn x))).
   { apply in_or_app. right. apply in_flat_map. exists b. split; [exact B|]. apply in_or_app. right.
     apply in_flat_map. exists (Let q A (CheckLocal id off n r al) []). split; [|now left].
@@ -163,9 +172,9 @@ Proof.
            eapply local_demands; [exact Valid|exact Plain|exact Reads|exact Env|exact Ready|exact Reached|exact Steps|exact Flow|
              eapply ghost_rep; [exact Ghost|exact Rep]|exact State|exact Meta|exact (proj1 Eff)|exact Current].
         -- eapply keep_locals; [exact Active|exact State|exact Live|discriminate|discriminate|exact Effect|].
-           split; [reflexivity|]. split; [change (declarations rest = declarations ins); congruence|exact (proj2 (proj2 Preserved))].
+           split; [reflexivity|]. split; [exact (eq_sym Pending)|exact (proj2 (proj2 Preserved))].
     + refine (store_local_by w md os a mode ge c s (fn x) _ _ st last locals cs (b_label b) ins locs rest (b_jump b) m fuel u v q id size base obj root off d width cls z _ n al
-        Plan Ctx Origins At Pm Store Class _ Image Same Address Access _ Width Allowed Skip Run Ghost _ Word Exact Start End Member Lookup Layout Storage Installed Low High Neg Active
+        Plan Ctx Origins At Pm Store Class _ Image Same Address Access _ Width Allowed Skip Run Ghost _ Word Exact Pending Member Lookup Layout Storage Installed Low High Neg Active
         (ex_intro (fun pc => inv_by w md os a ge allow_locals mode c curr pc u) (start os x) Inv) Placed _ Boundary _).
       * apply (store_home x pm c s u cls d Pm Bounds Home). intros name src ofs Temp Place.
         eapply (slots _ _ _ _ _ _ _ _ Active _ _ name src ofs Plan Ctx); cbn [at_inst lc_frame lf_fn]; rewrite <- Pm; [exact Temp|now left].
@@ -183,13 +192,13 @@ Proof.
       destruct Pair as [(d & -> & -> & Lines & Home)|(src & -> & -> & Lines & Home)]; rewrite Lines in Nonempty,Placed,Inside,Boundary,Next.
       * refine (read_local_by w md os a mode ge c s x st last locals cs (b_label b) lead gap locs rest (b_jump b) m fuel u v q id size base obj root off d _
           Plan Ctx Origins At Pm Home Image Same Address Shadow Access Aux (fun t => Owned t Read) (Priv v Read) Data Allowed Lead Gap Skip Run Ghost Word Exact
-          Q Start End Member Lookup Layout Storage Framed Test Params Neg Active
+          Q Pending Member Lookup Layout Storage Framed Test Params Neg Active
           (ex_intro (fun pc => inv_by w md os a ge allow_locals mode c curr pc u) (start os x) Inv) Placed _ Boundary _).
         -- intros i I. apply Inside. lia.
         -- intros. now apply Next.
       * refine (write_local_by w md os a mode ge c s x st last locals cs (b_label b) ins locs rest (b_jump b) m fuel u v q id size base obj root off src _
           Plan Ctx Origins At Pm Home Image Same Slot Address Shadow Access Aux (fun t => Owned t Write) (fun t => Priv t Write) Allowed Skip Run Ghost _ Word Exact
-          Start End Member Lookup Layout Storage Installed Low High Align Neg Active
+          Pending Member Lookup Layout Storage Installed Low High Align Neg Active
           (ex_intro (fun pc => inv_by w md os a ge allow_locals mode c curr pc u) (start os x) Inv) Nonempty Placed _ Boundary _).
         -- apply (Typed c _ Ready). destruct Path as (ticks & init & first & Negative & StartPath & Reach).
            exists ticks,init,first. split; [exact Negative|]. split; [exact StartPath|].
