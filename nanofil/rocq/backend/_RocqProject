@@ -2587,6 +2587,8 @@ LitDeliver.v
 LitControl.v
 LitReplay.v
 Inventory.v
+PrivateOwners.v
+OwnerControl.v
 LocalExclude.v
 OutsideRow.v
 OutsideReplay.v
