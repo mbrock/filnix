@@ -1507,6 +1507,7 @@ SelectPhiMoves.v
 SelectPhiTable.v
 SelectMoveAgreement.v
 SelectPhiAgreement.v
+SelectPhiHomes.v
 SelectMoveExamples.v
 SelectEdgeState.v
 SelectConstPhi.v

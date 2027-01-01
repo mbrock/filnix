@@ -304,7 +304,7 @@ AMD64 = Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Asm Amd64Xmm Amd64Tota
   SelectAdapterRead SelectAdapterTail SelectAdapterBind SelectAdapterCopy SelectAdapterResume \
   SelectAdapterRoots SelectAdapterFinish SelectThunkBack SelectThunkBind SelectThunkFinish SelectAdapterReturn SelectAdapterExample SelectFloatLink \
   SelectGoto SelectPhi SelectPhiLiteral SelectPhiBindings SelectMoveLine SelectEval SelectMoveSchedule SelectMoveCells \
-  SelectMoveBindings SelectPhiMoves SelectPhiTable SelectMoveAgreement SelectPhiAgreement \
+  SelectMoveBindings SelectPhiMoves SelectPhiTable SelectMoveAgreement SelectPhiAgreement SelectPhiHomes \
   SelectMoveExamples SelectEdgeState SelectRoutes SelectFused SelectPair SelectConstPhi SelectRoots SelectDemand SelectTrace \
   SelectMap SelectMapStack SelectMapKeep SelectMapEntry SelectMapOuter SelectMapOrigin SelectMapBounds SelectMapChain \
   SelectAuxLayout SelectAuxIndex SelectAuxEntry SelectAuxKeep SelectAuxOrigin SelectAuxRow \
