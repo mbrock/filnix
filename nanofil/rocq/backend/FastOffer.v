@@ -42,14 +42,27 @@ Hypothesis Pop : JointFamilies.Pop (extra:=extra) raw V providers.
 Section BeforeCursor.
 Hypothesis Early : SendCut.named (extra:=extra) (arms:=arms) raw V providers locate units relocate library provide mark start first.
 
+(** A converted caller can show directly that it has no waiting objects.
+    An ordinary caller may instead use the static predecessor check. *)
+Definition clear i l := forall j, body_edge files L i j -> needs files L j ->
+  LiveReturn.waiting l = [] \/ (forall f, In (IFunc f) (program (files i)) -> local_objects f = []).
+Lemma named_clear i l : clear i l.
+Proof.
+  intros j Edge Need. right.
+  destruct Early as (Built & _ & _ & _ & _ & Scan & _ & Pass & Routed & _).
+  exact (MarkRoute.predecessor raw locate units relocate V providers library provide mark
+    (JointFamilies.dyn arms) (JointFamilies.local arms) Routed (proj1 Pass) Scan Built i j Edge Need).
+Qed.
+
 (** We pass the free space to the provider at the checked continuation.
     When the provider returns, its receipt lets us restore the caller. *)
 Variable evidence : @SendCut.evidence count.
 Hypothesis Ordinary : SendCut.ordinary (extra:=extra) raw V providers evidence.
-Theorem offer_by : forall i D c how j q l site b xs p u F thread d name,
+Theorem offer_by (Image : SendCut.image_facts (extra:=extra) raw V providers locate units relocate start first) :
+  forall i D c how j q l site b xs p u F thread d name,
   let A := files i in let w := active_world V i D in
   let B := files j in let m := lc_mem l in let k := address_of (addr A) (S p) in let child := invoke b xs m u k in
-  JointFamilies.DirectRow (extra:=extra) raw locate units relocate V providers start first i D c how ->
+  clear i l -> JointFamilies.DirectRow (extra:=extra) raw locate units relocate V providers start first i D c how ->
   CallerCut.cut (extra:=extra) raw V providers i D how c l site xs ->
   BufferedOrigin.direct_ask w A c how site b xs m p u F thread d name ->
   (find_fn (env A) (site_name site) = None /\ external_target (env A) (site_name site) = true /\ is_free_name (site_name site) = false) ->
@@ -60,11 +73,11 @@ Theorem offer_by : forall i D c how j q l site b xs p u F thread d name,
       SelectFramedSafety.delivered_open_with (LinkedIR.E_link_roots extra L) F (rebind w d) (env B) child k t o z /\
       Joint.receipt (extra:=extra) raw V providers i D l site xs o z).
 Proof.
-  intros i D c how j q l site b xs p u F thread d name A w B m k child Direct Cut Ask External Find Over Route Room
+  intros i D c how j q l site b xs p u F thread d name A w B m k child Flat Direct Cut Ask External Find Over Route Room
     log rest v Cross Line Why Entry Prefix.
-  pose proof Early as (Built & Place & Envs & Targets & Laws & Scan & Check & Pass & Routed & Load & Runtime & _).
+  pose proof Image as (Built & Place & Envs & Targets & Laws & Runtime & _).
   pose proof Ask as (_ & [Member _] & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & Enter & [(_ & _ & Base & _ & Less & _) _] & _).
-  destruct (SendCut.live_before (extra:=extra) raw V providers i locate units relocate library provide mark start first D c _ l site xs Early Entry Cut External)
+  destruct (SendCut.live_from (extra:=extra) raw V providers i locate units relocate start first D c _ l site xs Image Entry Cut External)
     as (Globals & Clear & Saved).
   assert (Account : child_account files V L first extra j child BufferedOrigin.ordinary).
   { apply child_facts. split; [|destruct Saved; assumption].
@@ -82,9 +95,9 @@ Proof.
       pose proof (later files L i j Edge Need) as Here.
       destruct Saved as [Bank _ Sources _]. destruct (Sources Here) as (_ & _ & Ids & (_ & Aux & Args) & _).
       split; [|exact (conj (conj (Ids j) (conj Aux Args)) Ids)].
-      pose proof (Clear (MarkRoute.predecessor raw locate units relocate V providers library provide mark (JointFamilies.dyn arms) (JointFamilies.local arms) Routed (proj1 Pass) Scan Built i j Edge Need)) as Empty.
+      assert (Empty : LiveReturn.waiting l = []) by (destruct (Flat j Edge Need); auto).
       change (SelectBank.spare (shared_world V) c (LiveReturn.waiting l) m) in Bank. rewrite Empty in Bank.
-      destruct (PacketNamed.reserve_named (extra:=extra) raw locate units relocate V providers library provide mark start first Early j Need) as [High Stable].
+      destruct (PacketNamed.reserve_from raw V providers Laws j Need) as [High Stable].
       pose proof (proj1 (proj2 Parent Here)) as Before.
       change (SelectLocalSpace.room (local_space (shared_world V)) (call_memory c) (bound files first)) in Before.
       change (SelectLocalSpace.room (local_space (shared_world V)) m (bound files first)).
@@ -134,8 +147,9 @@ Theorem offer : forall i D c how j q l site b xs p u F thread d name,
 Proof.
   intros i D c how j q l site b xs p u F thread d name.
   pose proof Gates as (Built & Place & _ & _ & Laws & _ & Check & _ & _ & _ & Runtime & _).
-  exact (offer_by (SendCut.named_before (extra:=extra) (arms:=arms) raw V providers _ _ _ _ _ _ _ _ (JointFamilies.before_rows arms _ _ _ _ _ _ _ _ _ _ _ Gates))
-    (PushPlan.actual (extra:=extra) raw V providers) (fun _ _ _ _ _ _ proof => proof) i D c how j q l site b xs p u F thread d name
+  pose proof (SendCut.named_before (extra:=extra) (arms:=arms) raw V providers _ _ _ _ _ _ _ _ (JointFamilies.before_rows arms _ _ _ _ _ _ _ _ _ _ _ Gates)) as Named.
+  exact (offer_by (PushPlan.actual (extra:=extra) raw V providers) (fun _ _ _ _ _ _ proof => proof)
+    (SendCut.named_image raw V providers _ _ _ _ _ _ _ _ Named) i D c how j q l site b xs p u F thread d name (named_clear Named i l)
     (DirectChild.direct (extra:=extra) raw locate units relocate V providers start first
       (JointFamilies.bindings arms _ _ _ _ _ _ _ _ _ _ _ Gates) Built Place Laws Check Runtime
       (JointFamilies.fixed_rows arms _ _ _ _ _ _ _ _ _ _ _ Gates) i D c how)).

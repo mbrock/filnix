@@ -76,6 +76,8 @@ Lemma cross_by inv (rel : function_call -> lconfig -> nat -> machine -> Prop) x 
   provider n = Some j -> fast_object (ImageViews.shared_world V) n = Some pair ->
   outside_name md n -> Abi.call_signature (site_result site) args = Some sig ->
   CallerCut.cut (extra:=extra) raw V providers i D how c l site xs ->
+  SendCut.image_facts (extra:=extra) raw V providers locate units relocate root first ->
+  FastOffer.clear raw V providers i l ->
   (forall last pos z, rep os md inv c last pos z -> rel c last pos z) ->
   (forall b, let inner := SelectImport.invoke b xs (lc_mem l) v k in
     external_site ge (config_of lo l) site -> fn_ret (callee b) = Abi.result_ret (site_result site) ->
@@ -103,7 +105,7 @@ Lemma cross_by inv (rel : function_call -> lconfig -> nat -> machine -> Prop) x 
   (forall m st, exists y, SelectDriver.site os md y (resume_at l site m st) last) ->
   run_by mode (OutsideStep:=E) BufferEntry.owned result ge lo (cuts os md) rel c (cuts os md p) l p v.
 Proof.
-  intros f args n symbol pc pop k lines last Request Test Own Object Outside Sig Caller Inject Build
+  intros f args n symbol pc pop k lines last Request Test Own Object Outside Sig Caller Image Flat Inject Build
     Residents Alive Range Honest State Control Member Suffix Plan Ctx Framed Depth Home Res At Given Room Prepared Bound Line Label Open Tail Done Next.
   destruct (FastStatic.resolve raw locate units relocate V providers library i D x site sig pair j Request Test Own Object Outside)
     as (b & other & point & dst & Row & Target & Named & Ret & Params & Impl & Fast & Route & Link & Found).
@@ -121,9 +123,9 @@ Proof.
   { unfold BufferedOrigin.direct_ask. cbn zeta. split; [exact Row|]. split; [exact Outside|]. split; [exact Named|].
     split; [exact Ret|]. split; [exact Params|]. split; [exists sig; auto|]. rewrite Listing.
     exact (conj Line (conj Bound (conj Zero (conj Cont (conj Wire (conj Floor (conj Valid (conj Enter (conj Source Reg))))))))). }
-  pose proof (FastOffer.offer_by (extra:=extra) raw locate units relocate V providers library provide marks root first DReturn Pop Gates evidence Ordinary i D c _ other point l site b xs p v F thread childD symbol DirectChild Caller Ask Target Found Route Link Push) as Offer.
+  pose proof (FastOffer.offer_by (extra:=extra) raw locate units relocate V providers root first DReturn Pop evidence Ordinary Image i D c _ other point l site b xs p v F thread childD symbol Flat DirectChild Caller Ask Target Found Route Link Push) as Offer.
   pose proof (ImageRoutes.redirect files locate units relocate i Linker (ins0 "call" [sym symbol]) v symbol other point eq_refl Route) as Foreign.
-  destruct (SendCut.live_before (extra:=extra) raw V providers i locate units relocate library provide marks root first D c _ l site xs Gates Entry Caller Target)
+  destruct (SendCut.live_from (extra:=extra) raw V providers i locate units relocate root first D c _ l site xs Image Entry Caller Target)
     as (_ & _ & Susp).
   rewrite Open. apply as_tree. rewrite Policy.
   eapply SelectRun.transfer with (accept:=fun t => SelectCrossProtect.slots_at (BufferedOrigin.lender c) t /\ exists o z,
@@ -146,7 +148,7 @@ Proof.
     assert (Pending : local_objects f <> [] -> SelectLocalPrefix.declarations (site_rest site) <> [] -> forall low z,
       fst (local_space w) <= low -> SelectLocalSpace.room (low,snd (local_space w)) (lc_mem l) z ->
       SelectLocalSpace.room (low,snd (local_space w)) t z).
-    { intros Has _. destruct Gates as (_ & _ & _ & _ & Laws & _). apply (FastRoom.pending c w _ _ Paid);
+    { intros Has _. destruct Image as (_ & _ & _ & _ & Laws & _). apply (FastRoom.pending c w _ _ Paid);
         [apply (proj1 (Laws i))|apply (proj2 (Laws i))]; exists f; auto. }
     assert (Delivered : SelectIndirectExit.returned_at F (rebind w childD) inner k y site o t true).
     { destruct Delivery as (fr & fuel & ir & K' & ro' & arrays' & _ & _ & _ & _ & _ & _ & _ & _ & _ & Rest).
@@ -188,7 +190,9 @@ Proof.
   intros f args n symbol pc pop k lines last Request Test Own Object Outside Sig Caller Adapter Now Actual Account Reach Replay
     Residents Alive Range Honest State Control Member Suffix Plan Ctx Framed Depth Home Res At Given Room Prepared Bound Line Label Open Tail Done Next.
   refine (cross_by (BufferedInvoke.indexed (how:=how) w md os a ge base E mode) _ x sig j pair base l site pl rc s u v p xs zs dest
-    Request Test Own Object Outside Sig Caller _ _ Residents Alive Range Honest State Control Member Suffix Plan Ctx Framed Depth Home Res At Given Room Prepared Bound Line Label Open Tail Done Next).
+    Request Test Own Object Outside Sig Caller (SendCut.named_image raw V providers _ _ _ _ _ _ _ _ Gates)
+    (FastOffer.named_clear raw locate units relocate V providers library provide marks root first Gates i l)
+    _ _ Residents Alive Range Honest State Control Member Suffix Plan Ctx Framed Depth Home Res At Given Room Prepared Bound Line Label Open Tail Done Next).
   - intros last' pos z [Here Now']. split; [reflexivity|]. split; [exact Here|]. left. now exists base.
   - intros b inner Site Ret Params Amount Even.
     exact (BufferedSplitReturn.push_return (E:=E) Local w md os a ge mode c base l site b pl rc s u start v pc xs zs dest initial

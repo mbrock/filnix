@@ -116,7 +116,9 @@ Proof.
   { unfold BufferedOrigin.direct_ask. cbn zeta. split; [exact Row|]. split; [exact Outside|]. split; [exact Named|].
     split; [exact Ret|]. split; [exact Params|]. split; [exists sig; auto|]. rewrite Listing.
     exact (conj Line (conj Bound (conj Zero (conj Cont (conj Wire (conj Floor (conj Valid (conj Enter (conj Source Reg))))))))). }
-  pose proof (FastOffer.offer_by (extra:=extra) raw locate units relocate V providers library provide marks root first DReturn Pop Gates evidence Ordinary i D c _ other point l site b xs p v F thread childD symbol DirectChild Caller Ask Target Found Route Link Push) as Offer.
+  pose proof (FastOffer.offer_by (extra:=extra) raw locate units relocate V providers root first DReturn Pop evidence Ordinary
+    (SendCut.named_image raw V providers _ _ _ _ _ _ _ _ Gates) i D c _ other point l site b xs p v F thread childD symbol
+    (FastOffer.named_clear raw locate units relocate V providers library provide marks root first Gates i l) DirectChild Caller Ask Target Found Route Link Push) as Offer.
   pose proof (ImageRoutes.redirect files locate units relocate i Linker (ins0 "call" [sym symbol]) v symbol other point eq_refl Route) as Foreign.
   destruct (SendCut.live_before (extra:=extra) raw V providers i locate units relocate library provide marks root first D c _ l site xs Gates Entry Caller Target)
     as (_ & _ & Susp).

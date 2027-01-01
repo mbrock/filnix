@@ -58,6 +58,19 @@ Proof.
   intros (B & P & E & T & Vw & S & C & (A & _ & R & _) & _ & Ld & Rt & _ & _ & F & _).
   repeat (split; [assumption|]). exact F.
 Qed.
+(** The caller's path needs the image and its entry contracts. It does
+    not depend on the instruction checks in other files. *)
+Definition image_facts locate units relocate root first :=
+  (forall i, built (files i)) /\ placed files locate units relocate /\ LinkedRows.environments L /\
+  LocalNested.targets files L /\ (forall i, view_laws files V i) /\
+  Joint.RuntimeAtChild_roots (extra:=extra) raw units V providers locate relocate root first /\
+  (forall i, ge_free (env (files i)) = Memory.free_res).
+Lemma named_image locate units relocate library provide marks root first :
+  named locate units relocate library provide marks root first -> image_facts locate units relocate root first.
+Proof.
+  intros (B & P & E & T & W & _ & _ & _ & _ & _ & R & F).
+  repeat (split; [assumption|]). exact F.
+Qed.
 Definition evidence := @suspended count -> BufferedOrigin.binding -> Fin.t count -> Fin.t count ->
     SelectRuntime.footprint -> function_call -> BufferedOrigin.binding -> Amd64Machine.machine -> Prop.
 Definition mode pointer locate units relocate root first (proof : evidence) linked (services : direct_services files locate V) i D how :=
@@ -71,8 +84,8 @@ Variable i : Fin.t count.
 Let A := files i.
 Let ge := env A.
 Let md := program A.
-Theorem live_before locate units relocate library provide marks root first D c how l site xs :
-  named locate units relocate library provide marks root first ->
+Theorem live_from locate units relocate root first D c how l site xs :
+  image_facts locate units relocate root first ->
   JointInvariant.entry (extra:=extra) raw locate units relocate V providers root first i D c how ->
   CallerCut.cut (extra:=extra) raw V providers i D how c l site xs ->
   (find_fn ge (site_name site) = None /\ external_target ge (site_name site) = true /\ is_free_name (site_name site) = false) ->
@@ -80,7 +93,7 @@ Theorem live_before locate units relocate library provide marks root first D c h
   ((forall f, In (IFunc f) md -> local_objects f = []) -> LiveReturn.waiting l = []) /\
   LiveReturn.suspended (extra:=extra) raw V providers i D c l site xs.
 Proof.
-  intros (Good & _ & Envs & Targets & _ & _ & _ & _ & _ & _ & _ & Free)
+  intros (Good & _ & Envs & Targets & _ & _ & Free)
     (_ & Account & Src & _ & _ & _ & _ & _ & _ & _ & Roots) ((initial & (fr & st & fuel & _ & F & Load & ->) & Path) & Call & Args & Bank & Rows) Target.
   destruct (Good i) as (Valid & (Plain & Reads) & _ & Env).
   destruct (environment_base _ _ _ Env) as [Module Canon].
@@ -120,6 +133,17 @@ Proof.
     destruct At as [Eq|Tail].
     + injection Eq as <- <-. exact Member.
     + exact (LiveCut.members _ _ _ _ Stack _ (in_map (fun p => (frame_of (layout_of md) (fst p), snd p)) ds (lf,pd) Tail)).
+Qed.
+Theorem live_before locate units relocate library provide marks root first D c how l site xs :
+  named locate units relocate library provide marks root first ->
+  JointInvariant.entry (extra:=extra) raw locate units relocate V providers root first i D c how ->
+  CallerCut.cut (extra:=extra) raw V providers i D how c l site xs ->
+  (find_fn ge (site_name site) = None /\ external_target ge (site_name site) = true /\ is_free_name (site_name site) = false) ->
+  globals files V (lc_mem l) /\
+  ((forall f, In (IFunc f) md -> local_objects f = []) -> LiveReturn.waiting l = []) /\
+  LiveReturn.suspended (extra:=extra) raw V providers i D c l site xs.
+Proof.
+  intro G. exact (live_from _ _ _ _ _ _ _ _ _ _ _ (named_image _ _ _ _ _ _ _ _ G)).
 Qed.
 Theorem live locate units relocate library provide marks root first D c how l site xs :
   JointFamilies.Gates (extra:=extra) arms raw locate units relocate V providers library provide marks root first ->

@@ -196,7 +196,9 @@ Proof.
     pose proof (BufferedEvent.fixed _ _ _ Ready) as Buf.
     assert (Send : BufferedOrigin.direct_ask w A c BufferedOrigin.ordinary site binding xs m p v F thread D' target).
     { unfold BufferedOrigin.direct_ask. cbn zeta. rewrite BufferedOrigin.fast_fixed by exact Buf. exact Ask. }
-    pose proof (FastOffer.offer_by (extra:=extra) raw locate units relocate V providers library provide marks root first Return Pop Gates evidence Exit i D c _ other point atcall site binding xs p v F thread D' target DirectRow CallCut Send TargetAt Found Route Link Push) as Offer.
+    pose proof (FastOffer.offer_by (extra:=extra) raw locate units relocate V providers root first Return Pop evidence Exit
+      (SendCut.named_image raw V providers _ _ _ _ _ _ _ _ Gates) i D c _ other point atcall site binding xs p v F thread D' target
+      (FastOffer.named_clear raw locate units relocate V providers library provide marks root first Gates i atcall) DirectRow CallCut Send TargetAt Found Route Link Push) as Offer.
     pose proof (ImageRoutes.redirect files locate units relocate i Linker (ins0 "call" [sym target]) v target other point eq_refl Route) as Foreign.
     rewrite Policy. destruct Link as [Hit [Dst _]]. split; [now rewrite Dst|]. split; [now rewrite Dst|]. split.
     + change (ImagePolicy.leaves files locate relocate i (ins0 "call" [sym target]) v = true). unfold ImagePolicy.leaves. now rewrite Foreign.

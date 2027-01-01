@@ -40,12 +40,15 @@ Proof.
     unfold BufferedOrigin.buffered. now rewrite B,Bool.orb_true_r.
   - exists how. split; [exact (proj1 E)|]. destruct how; [exact I|exact R].
 Qed.
-Lemma direct_access : forall i D c how,
+(** Only a file that supplies a callee needs to pass the entry inventory. *)
+Definition targets i := forall j site b q, outside_name (program (files i)) (site_name site) ->
+  direct_route L (files i) (files j) site b q -> DirectEntry.check V first j (program (files j)) = true.
+Lemma direct_access : forall i D c how, targets i ->
   (FixedActivation.entry (active_world V i D) (files i) c how -> DirectGrants.frame first (call_machine c) ->
     BufferedAccess.ready (active_world V i D) (program (files i)) c /\ BufferedChildFixed.stores V D i (program (files i)) c) ->
   JointFamilies.DirectRow (extra:=extra) raw locate units relocate V providers start first i D c how.
 Proof.
-  intros i D c how FixedEntry p u j q site b xs m F thread d name A B w k child
+  intros i D c how Targets FixedEntry p u j q site b xs m F thread d name A B w k child
     Entry Room Over Route Ask Account Reached.
   destruct Entry as (Called & _ & Source & Honest & _ & Anchor & Frame & Space & _).
   destruct (FixedEntry Source Frame) as [Public Law].
@@ -80,7 +83,7 @@ Proof.
   apply child_facts in Account as [Account Roots].
   destruct (proj1 Account) as [Local Global].
   destruct (BufferedChildTarget.cross V first i j D c how A B site b xs m p u F thread d name
-    Public (proj1 (forallb_forall _ _) Check j (Ownership.full _ j)) (Good j) Anchor Honest Send Found Fast (proj1 (proj2 Room))
+    Public (Targets j site b q (proj1 (proj2 Send)) Route) (Good j) Anchor Honest Send Found Fast (proj1 (proj2 Room))
     (EntryCarry.pending files V j D child Global) (requirements files V j D child (Laws j) Member Local)) as [Cross Anchor2].
   assert (Fixed : ready (active_world V j d) (program B) child).
   { refine (BufferedChildFixed.cross_ready_without_sites V D i j (program A) (program B) c F child thread d (rt A)
@@ -109,7 +112,9 @@ Qed.
 
 Lemma direct : forall i D c how, BufferedOrigin.fixed_buffer c = true -> JointFamilies.DirectRow (extra:=extra) raw locate units relocate V providers start first i D c how.
 Proof.
-  intros i D c how Fixed. apply direct_access. intros Entry _.
+  intros i D c how Fixed. apply direct_access.
+  { intros j site b q _ _. exact (proj1 (forallb_forall _ _) Check j (Ownership.full _ j)). }
+  intros Entry _.
   destruct (source _ _ _ _ Entry Fixed) as [Public Law].
   exact (conj (BufferedAccess.ordinary _ _ _ Public) (or_introl Law)).
 Qed.
@@ -131,13 +136,13 @@ Proof.
   - right. exists start,(files start),first. split; [exact Initial|]. destruct Frame as [Same|(_ & Same & _)]; congruence.
 Qed.
 
-Lemma converted i D c K ro site ys words rc :
+Lemma converted i D c K ro site ys words rc : targets i ->
   FixedActivation.admission (at_file V start) (files start) first ->
   PacketRoot.adapter c = true -> MissEntry.entry (active_world V i D) (program (files i)) c K ro site ys words rc ->
   JointFamilies.DirectRow (extra:=extra) raw locate units relocate V providers start first i D c
     (BufferedOrigin.packet ys (call_arguments c)).
 Proof.
-  intros Initial Test Entry. apply direct_access. intros _.
+  intros Targets Initial Test Entry. apply direct_access; [exact Targets|]. intros _.
   exact (converted_access i D c K ro site ys words rc Initial Test Entry).
 Qed.
 End Image.

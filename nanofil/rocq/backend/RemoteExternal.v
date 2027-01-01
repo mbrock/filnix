@@ -51,15 +51,14 @@ Let ge := env A.
 Let sy := Abi.module_symbols md.
 Let lo := layout_of md.
 Variable library : id -> LibraryOffer.manifest.
-Variable provide : id -> name -> bool.
-Variable marks : id -> bool.
 Variable root : id.
 Variable first : function_call.
 Variable evidence : @SendCut.evidence count.
 Hypothesis Ordinary : SendCut.ordinary (extra:=extra) raw V providers evidence.
 Variable Linker : image_linked files locate units relocate.
 Variable Services : direct_services files locate V.
-Hypothesis Gates : SendCut.named (extra:=extra) (arms:=arms) raw V providers locate units relocate library provide marks root first.
+Hypothesis Gates : SendCut.image_facts (extra:=extra) raw V providers locate units relocate root first.
+Hypothesis Targets : BufferedChildDirect.targets raw V providers first i.
 Hypothesis Pop : JointFamilies.Pop (extra:=extra) raw V providers.
 Hypothesis DirectReturn : JointFamilies.DReturn (extra:=extra) raw locate units relocate V providers root first.
 Let effect := LinkedIR.E_link_roots extra L.
@@ -111,11 +110,11 @@ Proof.
   destruct (provider n) as [j|] eqn:Owner; [|discriminate].
   destruct (SelectRuntime.fast_object (ImageViews.shared_world V) n) as [pair|] eqn:Fast0; [|discriminate].
   pose proof (bounded Entry) as Bounded.
-  pose proof Gates as (Good & Place & _ & _ & Laws & _ & EntryCheck & _ & _ & _ & Runtime & _).
+  pose proof Gates as (Good & Place & _ & _ & Laws & Runtime & _).
   assert (Adapter : PacketRoot.adapter c = true).
   { destruct Anchor as (pl & addr & resume & _ & _ & _ & _ & Return & _). exact (proj1 Return). }
   pose proof (BufferedChildDirect.converted (extra:=extra) raw locate units relocate V providers root first
-    Good Place Laws EntryCheck Runtime i D c K0 flags incoming ys words ctx Initial Adapter Miss) as DirectChild.
+    Good Place Laws Runtime i D c K0 flags incoming ys words ctx Targets Initial Adapter Miss) as DirectChild.
   destruct (Good i) as (Vld & [Plain0 Reads0] & _ & Env0).
   assert (Program : program_ok md ge) by exact (conj Vld (conj Plain0 (conj Reads0 (environment_base _ _ _ Env0)))).
   pose proof (proj1 (proj1 Miss)) as Public.
@@ -226,9 +225,11 @@ Proof.
   - rewrite Len. exact Moves.
   - intros p v Resume Range Space Prepared Bound Line Open.
     assert (Label : label_pc (output_lines os) target <> None) by congruence.
-    refine (BufferedCompiled.cross_by (extra:=extra) (result:=result) raw locate units relocate V providers i D c how library provide marks root first evidence Ordinary Linker Services
-      Gates DirectReturn DirectChild Pop Entry os a mode Listing Policy rel rel x sig j pair base atcall site0 (lowered x) rc s u v p xs zs d
-      Request Packet Owner Fast0 Outside Sig Caller (fun _ _ _ H => proj2 H) _ Residents Alive Range Honest State2 ReadyAt
+    assert (Empty : LiveReturn.waiting atcall = []).
+    { unfold LiveReturn.waiting,atcall. cbn [lc_frame lc_callers lf_locals] in CS |- *. now rewrite CS,(Local NoLoc). }
+    refine (BufferedCompiled.cross_by (extra:=extra) (arms:=arms) (result:=result) raw locate units relocate V providers i D c how library root first evidence Ordinary Linker Services
+      DirectReturn DirectChild Pop Entry os a mode Listing Policy rel rel x sig j pair base atcall site0 (lowered x) rc s u v p xs zs d
+      Request Packet Owner Fast0 Outside Sig Caller Gates (fun _ _ _ => or_introl Empty) (fun _ _ _ H => proj2 H) _ Residents Alive Range Honest State2 ReadyAt
       Member Older Plan Ctx Linked Depth Home eq_refl eq_refl Given Space Prepared Bound Line Label Open _ _ _).
     + intros binding inner Site Ret Params Amount Even.
       refine (RemoteReturn.push (E:=effect) Exit w md os a ge mode c base atcall site0 binding (lowered x) rc u v (S p) xs zs d K0 flags incoming ys words ctx

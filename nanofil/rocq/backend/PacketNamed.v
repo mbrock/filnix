@@ -40,12 +40,14 @@ Hypothesis Pop : JointFamilies.Pop (extra:=extra) raw V providers.
 Section BeforeCursor.
 Hypothesis Early : SendCut.named (extra:=extra) (arms:=arms) raw V providers locate units relocate library provide mark start first.
 
-Lemma reserve_named j : needs files L j -> 2^47 <= fst (local_space (shared_world V)) /\ stable (shared_world V).
+Lemma reserve_from (Laws : forall i, view_laws files V i) j :
+  needs files L j -> 2^47 <= fst (local_space (shared_world V)) /\ stable (shared_world V).
 Proof.
-  destruct Early as (_ & _ & _ & _ & Laws & _).
   induction 1 as [i f M Has|i j E N IH]; [|exact IH].
   destruct (Laws i) as [High Stable]. exact (conj (High (ex_intro _ f (conj M Has))) (Stable (ex_intro _ f (conj M Has)))).
 Qed.
+Lemma reserve_named j : needs files L j -> 2^47 <= fst (local_space (shared_world V)) /\ stable (shared_world V).
+Proof. destruct Early as (_ & _ & _ & _ & Laws & _). exact (reserve_from Laws j). Qed.
 
 (** We pass the free space to the provider at the checked continuation.
     When the provider returns, its receipt lets us restore the caller. *)
