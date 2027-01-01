@@ -5,6 +5,7 @@
 From Stdlib Require Import String List ZArith Lia Relations Bool.
 From Stdlib Require Fin.
 From Nanofil Require Import Term Maps Syntax Values Semantics ExternalMachine.
+From Backend Require PointerRuntime.
 From Backend Require Import SelectTerms Plan Layout Regs Amd64Word Amd64Memory Amd64File Amd64Labels
   Amd64AuditCompiler Amd64StaticUsesLines Located LocatedAllocation SelectRep SelectStack SelectCall
   SelectDriver SelectRuntime SelectInv SelectFragment OpenLocated SelectImportLane SelectRouting
@@ -50,7 +51,7 @@ Definition current := PacketPointerSegment.current (arms:=arms) raw locate V pro
   local_rows (fun T _ x => PointerLocal.loaded raw V providers T i x)
   (PacketPointerRows.grant (extra:=extra) (arms:=arms) raw locate V providers shared i).
 Hypothesis Supply : current.
-Hypothesis Runtime : forall os x, ptr i os x = true -> Indirect.child_runtime raw V providers.
+Hypothesis Runtime : forall os x, ptr i os x = true -> PointerRuntime.reached (extra:=extra) raw locate units relocate V providers root first.
 Let pol := policy_of (SendCut.mode (extra:=extra) raw V providers ptr locate units relocate root first evidence Linked Services i D BufferedOrigin.ordinary).
 Let A := files i.
 Let ge := env A.

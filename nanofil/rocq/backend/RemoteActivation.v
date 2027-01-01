@@ -3,6 +3,7 @@
     the receipt for this call, including its original binding. *)
 From Stdlib Require Import List String ZArith Lia Bool.
 From Nanofil Require Import Term Syntax Semantics Steps ExternalMachine.
+From Backend Require PointerRuntime.
 From Backend Require Import Asm Layout Amd64Machine Amd64Flow Amd64Procedure Amd64ProcedureLoop Amd64File Gimso
   SelectTerms SelectRep SelectRuntime SelectContext SelectImport SelectCrossEdge FunctionImage ImageViews ImageExtended FileCuts.
 From Backend Require DirectManifest NextChoice BufferedOrigin NativeEntry SelectReturn DirectEntry DirectGrants
@@ -30,7 +31,7 @@ Let history := explains_extended_roots (extra:=extra) files locate units relocat
 Hypothesis Good : forall i, built (files i).
 Hypothesis Laws : forall i, view_laws files V i.
 Hypothesis Check : forallb (fun i => DirectEntry.check V first i (program (files i))) (Ownership.enumerate count) = true.
-Hypothesis Runtime : Indirect.child_runtime raw V providers.
+Hypothesis Runtime : PointerRuntime.reached (extra:=extra) raw locate units relocate V providers start first.
 Hypothesis Initial : FixedActivation.admission (at_file V start) (files start) first.
 
 (** Both initial entry conventions map the stack and thread header. *)
@@ -96,12 +97,13 @@ Proof.
   { unfold PacketRoot.adapter. unfold BufferEntry.label,Abi.public_object in Label. cbv zeta in Label |- *.
     destruct (Abi.adapter_return (fn_ret (call_function child))) eqn:R; [|discriminate]. cbn in Label. rewrite Var in Label. injection Label as Lbl.
     now rewrite Var,<- Lbl,String.eqb_refl. }
-  split; [exists (into i p u j q::log),((Suspend i (S p) D c receive,how)::rest),q;auto|].
+  assert (Called : NativeEntry.called_at_roots (extra:=extra) files locate units relocate V L start first j d child bound).
+  { exists (into i p u j q::log),((Suspend i (S p) D c receive,how)::rest),q; auto. }
+  split; [exact Called|].
   split; [exact Account|]. split.
   - split; [now rewrite Bound'|]. unfold BufferedOrigin.fixed_buffer. rewrite Adapter,andb_false_r. discriminate.
   - rewrite Base in Lim,TLS. assert (M : call_machine child = call_machine a) by now rewrite Eq.
-    assert (P : call_label child = call_label a) by now rewrite Eq.
-    rewrite P in Pc. split; [exact (Runtime i j q D d a F thread Honest Pc (or_intror Reg))|]. split.
+    split; [apply (Runtime i j q D d child F thread bound Honest Pc); [right; rewrite Eq; exact Reg|exact Called]|]. split.
     + change (line_at (addr (files j)) (SelectReturn.caller_pc (call_machine child)) = None). rewrite M,Ret,Cont. exact (Outside j Ne).
     + split; [exact Next|]. split; [rewrite M;exact (DirectGrants.down _ _ _ Frame Lim TLS Low Less Align)|].
       assert (Buf : BufferedOrigin.buffered child = true) by (unfold BufferedOrigin.buffered;now rewrite Adapter).

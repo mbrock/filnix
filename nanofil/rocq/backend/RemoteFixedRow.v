@@ -3,6 +3,7 @@
     that the caller reads. Variadic functions have a separate check. *)
 From Stdlib Require Import List String ZArith Bool Lia.
 From Nanofil Require Import Term Syntax Semantics ExternalMachine.
+From Backend Require PointerRuntime.
 From Backend Require Import Asm Layout Amd64Word Amd64Machine Amd64Procedure Amd64ProcedureLoop
   Amd64File Gimso SelectTerms SelectRep SelectRuntime SelectCrossEdge FunctionImage ImageViews
   ImageExtended Amd64StaticUsesLines.
@@ -74,7 +75,7 @@ Let called := NativeEntry.called_at_roots (extra:=extra) files locate units relo
 Lemma activate i p u j q D c how d child bound receive :
   (forall k, built (files k)) -> (forall k, view_laws files V k) ->
   forallb (fun k => DirectEntry.check V first k (program (files k))) (Ownership.enumerate count) = true ->
-  Indirect.child_runtime raw V providers -> RemoteVariadic.stable V read i ->
+  PointerRuntime.reached (extra:=extra) raw locate units relocate V providers start first -> RemoteVariadic.stable V read i ->
   entry i D c how -> PointerBinding.valid c how ->
   GenericMiss.miss_roots files locate relocate V L extra i p u j q D c how d child bound receive ->
   child_account files V L first extra j child bound -> BufferedOrigin.fixed_buffer child = true ->

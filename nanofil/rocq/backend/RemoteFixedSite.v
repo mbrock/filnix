@@ -3,6 +3,7 @@
     then ties that provider to the file the machine entered. *)
 From Stdlib Require Import List String ZArith Bool Lia.
 From Nanofil Require Import Term Syntax Semantics ExternalMachine.
+From Backend Require PointerRuntime.
 From Backend Require Import Asm Plan Layout Regs Amd64Word Amd64Machine Amd64Step Amd64Flow
   Amd64Procedure Amd64ProcedureLoop Amd64File Amd64Compiled Gimso SelectTerms SelectRuntime
   SelectCrossEdge FunctionImage ImageViews ImageExtended SelectDriver SelectIndirectLink.
@@ -186,7 +187,7 @@ Let cur j d child := JointInvariant.cur_by (extra:=extra) ptr raw locate units r
 Theorem fixed {both} log rest i p u j q v D c how :
   (forall k, built (files k)) -> (forall k, view_laws files V k) ->
   forallb (fun k => DirectEntry.check V first k (program (files k))) (Ownership.enumerate count) = true ->
-  Indirect.child_runtime raw V providers -> LinkedRows.environments L ->
+  PointerRuntime.reached (extra:=extra) raw locate units relocate V providers start first -> LinkedRows.environments L ->
   scan both ptr i = true -> RemoteVariadic.stable V read i -> PointerBinding.valid c how ->
   Push.crossing files locate relocate start first (BufferedOrigin.lender first) log i p u j q v ->
   explains_extended_roots (extra:=extra) files locate units relocate V L start first log rest i i D c how -> entry i D c how ->
@@ -216,7 +217,7 @@ Theorem missed log rest i p u j q v D c how :
   SendCut.named (extra:=extra) (arms:=arms) raw V providers locate units relocate library provide marks start first ->
   BufferedRestart.dynamic (extra:=extra) (arms:=arms) raw locate units relocate V providers start first Linked Services
     (RemoteConsumer.portable (extra:=extra) raw V providers) ->
-  Indirect.child_runtime raw V providers -> FixedActivation.admission (at_file V start) (files start) first ->
+  PointerRuntime.reached (extra:=extra) raw locate units relocate V providers start first -> FixedActivation.admission (at_file V start) (files start) first ->
   DirectGrants.guarded_grants files V first locate relocate ->
   Joint.Supply_roots (extra:=extra) raw units V providers locate relocate library provide marks start first ->
   combined ptr i = true -> RemoteVariadic.stable V read i -> PointerBinding.valid c how ->

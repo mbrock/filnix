@@ -3,6 +3,7 @@
     caller's stack limits and must return through the same address. *)
 From Stdlib Require Import List String ZArith Lia.
 From Nanofil Require Import Term Syntax Semantics Steps ExternalMachine.
+From Backend Require PointerRuntime.
 From Backend Require Import Asm Layout Amd64Machine Amd64Flow Amd64ProcedureLoop Amd64File Gimso
   SelectTerms SelectRep SelectRuntime SelectImport SelectCrossEdge FunctionImage ImageViews ImageExtended FileCuts.
 From Backend Require DirectManifest NextChoice BufferedOrigin BufferedEvent NativeEntry LinkedRows SelectReturn
@@ -30,7 +31,7 @@ Hypothesis PlainBinding : JointFamilies.binding_ok (extra:=extra) raw locate uni
 Hypothesis Good : forall i, built (files i).
 Hypothesis Laws : forall i, view_laws files V i.
 Hypothesis Check : forallb (fun i => DirectEntry.check V first i (program (files i))) (Ownership.enumerate count) = true.
-Hypothesis Runtime : Indirect.child_runtime raw V providers.
+Hypothesis Runtime : PointerRuntime.reached (extra:=extra) raw locate units relocate V providers start first.
 Lemma sender_for i D c how : PointerBinding.valid c how -> entry i D c how ->
   FixedSender.ready (active_world V i D) (program (files i)) c how.
 Proof.
@@ -74,7 +75,7 @@ Proof.
   split; [exact Off|].
   unfold BufferedOrigin.buffered in Adapter. apply Bool.orb_false_iff in Adapter as [Ad _].
   split; [exact Reached|]. split; [exact Account|]. split; [exact (FixedActivation.initial _ B child (FixedActivation.fast_admission _ B child Fixed))|].
-  split; [exact (Runtime i j q D d child F thread Honest Label (or_introl Reg))|]. split.
+  split; [exact (Runtime i j q D d child F thread BufferedOrigin.ordinary Honest Label (or_introl Reg) Reached)|]. split.
   - change (line_at (addr B) (SelectReturn.caller_pc (call_machine child)) = None). rewrite PC,Cont. exact (proj2 Unique j Ne).
   - split; [exact Anchor2|]. split; [exact (DirectGrants.down _ _ _ Frame Lim TLS Low Less Align)|].
     unfold BufferedOrigin.lender at 1. rewrite Off. split.

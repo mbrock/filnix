@@ -420,7 +420,7 @@ AMD64 = Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Asm Amd64Xmm Amd64Tota
   LocalGetterFacts LocalGetterHelper LocalGetterCold LocalGetterCall AdapterLocalGetter \
   OriginStack OriginFixed OriginTarget DirectChild PortableChildren JointVisits JointRemaining \
   PointerPlan PointerBinding PointerPath PointerStop PointerVisit PointerMiss PointerDestination \
-  PointerRefusal PointerTarget PointerReady MissPacket PointerChild PointerPacket PointerLeave \
+  PointerRefusal PointerTarget PointerReady MissPacket PointerRuntime PointerRuntimeControl PointerChild PointerPacket PointerLeave \
   PointerForeign PointerHandlers JointAssembly \
   AdapterRows AdapterStart AdapterEntry AdapterCases RootSilent AdapterSplit AdapterLocal \
   RootResume RootLane RootTuple RootDirectWide RootBothExit RootPairExit RootPlainExit \

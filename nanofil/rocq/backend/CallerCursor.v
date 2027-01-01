@@ -4,6 +4,7 @@
 From Stdlib Require Import String List ZArith Lia Relations Bool.
 From Stdlib Require Fin.
 From Nanofil Require Import Term Syntax Values Semantics.
+From Backend Require PointerRuntime.
 From Backend Require Import SelectTerms Plan Layout Regs Amd64File Amd64AuditCompiler Located SelectRep
   SelectDriver SelectRuntime SelectInv SelectImportLane SelectRouting SelectCrossEdge FunctionImage
   ImageViews Text SelectReturn SelectTrack SelectFamilies SelectWindows.
@@ -33,7 +34,7 @@ Let w := active_world V i D.
 Let ptr := JointFamilies.ptr arms.
 Variable shared : Z -> option string.
 Hypothesis Supply : CallerBranches.current (extra:=extra) (arms:=arms) raw locate V providers marks i D shared.
-Hypothesis Runtime : forall os x, ptr i os x = true -> Indirect.child_runtime raw V providers.
+Hypothesis Runtime : forall os x, ptr i os x = true -> PointerRuntime.reached (extra:=extra) raw locate units relocate V providers root first.
 Let pol := policy_of (SendCut.mode (extra:=extra) raw V providers ptr locate units relocate root first evidence Linked Services i D BufferedOrigin.ordinary).
 Let A := files i.
 Let ge := env A.

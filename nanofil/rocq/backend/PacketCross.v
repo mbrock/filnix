@@ -3,6 +3,7 @@
 From Stdlib Require Import String List ZArith Lia Relations Bool.
 From Stdlib Require Fin.
 From Nanofil Require Import Term Maps Syntax Values Semantics ExternalMachine.
+From Backend Require PointerRuntime.
 From Backend Require Import SelectTerms Plan Layout Regs Amd64Word Amd64Memory Amd64File Amd64Labels
   Amd64AuditCompiler Amd64StaticUsesLines Located LocatedAllocation SelectRep SelectStack SelectCall
   SelectDriver SelectRuntime SelectInv SelectFragment OpenLocated SelectImportLane SelectRouting
@@ -39,7 +40,7 @@ Let E := LinkedIR.E_link_roots extra L.
 Theorem instruction_by
     (Gates:SendCut.named (extra:=extra) (arms:=arms) raw V providers locate units relocate library provide marks root first)
     (Checks:PacketFixed.checks (extra:=extra) (arms:=arms) raw locate units relocate V providers library provide marks root first)
-    (Runtime:forall os x, ptr i os x = true -> Indirect.child_runtime raw V providers)
+    (Runtime:forall os x, ptr i os x = true -> PointerRuntime.reached (extra:=extra) raw locate units relocate V providers root first)
     evidence (OrdinaryExit:SendCut.ordinary (extra:=extra) raw V providers evidence) checked grant loaded :
   PacketPointer.instruction_by (extra:=extra) (arms:=arms) raw locate units relocate V providers root first Linked Services i D
     evidence checked grant loaded PacketPointer.cross.
@@ -93,6 +94,6 @@ Proof.
   refine (instruction_by (SendCut.named_before raw V providers _ _ _ _ _ _ _ _ Old) (or_introl Old) _ (PushPlan.actual (extra:=extra) raw V providers)
     (fun _ _ _ _ _ _ proof => proof) _ _ _).
   intros os x On. destruct Old as (_ & _ & _ & _ & _ & _ & _ & (_ & _ & _ & _ & Need) & _).
-  destruct (Need (ex_intro _ i (ex_intro _ os (ex_intro _ x On)))) as (T & Runtime & _). exact Runtime.
+  destruct (Need (ex_intro _ i (ex_intro _ os (ex_intro _ x On)))) as (T & Runtime & _). now apply PointerRuntime.legacy.
 Qed.
 End Run.

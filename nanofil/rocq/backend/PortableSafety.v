@@ -5,6 +5,7 @@
 From Stdlib Require Import List ZArith Bool.
 From Stdlib Require Fin.
 From Nanofil Require Import Term Syntax Values Memory Semantics ExternalMachine.
+From Backend Require PointerRuntime.
 From Backend Require Import Amd64Word Amd64Machine SelectRep SelectTerms SelectRuntime
   SelectFootprint SelectCrossEdge FunctionImage ImageViews SelectDriver Amd64Compiled Regs
   HeapCheck Frozen Physical EntryPacket EntryBridge.
@@ -68,7 +69,7 @@ Theorem safe index ks e fs gs marker os functions sample :
     extra ks e fs gs marker os functions sample = true ->
   LocalStartup.preserved raw units relocate V names v ->
   IndirectStartup.preserved raw V names T request v -> RemoteFixedSite.preserved raw V names T request ptr v ->
-  (forall i os x, ptr i os x = true -> Indirect.child_runtime raw V names) ->
+  (forall i os x, ptr i os x = true -> PointerRuntime.reached (extra:=extra) raw locate units relocate V names start first) ->
   (forall i os x, force_pieces (module_code_allocated (program (files i))) = Some os ->
     In x (items (program (files i))) -> ptr i os x = true -> Indirect.clear raw V names i x) ->
   (forall i os x, force_pieces (module_code_allocated (program (files i))) = Some os ->

@@ -4,6 +4,7 @@
 From Stdlib Require Import List String ZArith Lia.
 From Stdlib Require Fin.
 From Nanofil Require Import Term Syntax Semantics ExternalMachine Steps.
+From Backend Require PointerRuntime.
 From Backend Require Import SelectTerms Amd64File Gimso SelectRuntime SelectImport SelectCrossEdge
   FunctionImage ImageViews ImageExtended FileCuts Located Amd64Procedure SelectRep.
 From Backend Require DirectManifest NextChoice BufferedOrigin NativeEntry SelectReturn Joint LibraryOffer
@@ -35,7 +36,7 @@ Let owner := DirectManifest.owner providers.
 Let files := NextChoice.image raw owner V.
 Let L := NextChoice.links files owner.
 Hypothesis Gates : SendCut.named (extra:=extra) (arms:=arms) raw V providers locate units relocate library provide mark start first.
-Hypothesis Runtime : Indirect.child_runtime raw V providers.
+Hypothesis Runtime : PointerRuntime.reached (extra:=extra) raw locate units relocate V providers start first.
 Variable evidence : @SendCut.evidence count.
 Hypothesis OrdinaryExit : SendCut.ordinary (extra:=extra) raw V providers evidence.
 Theorem offer i D c how j q l site b xs ys p u F thread d :

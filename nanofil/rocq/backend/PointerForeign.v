@@ -3,6 +3,7 @@
     named calls and getters at a pointer dispatch. *)
 From Stdlib Require Import List String ZArith Lia.
 From Nanofil Require Import Term Syntax Semantics Steps ExternalMachine.
+From Backend Require PointerRuntime.
 From Backend Require Import Asm Layout Amd64Machine Amd64Flow Amd64ProcedureLoop Amd64File Gimso
   SelectTerms SelectRep SelectRuntime SelectImport SelectCrossEdge FunctionImage ImageViews ImageExtended FileCuts.
 From Backend Require DirectManifest NextChoice BufferedOrigin BufferedEvent NativeEntry LinkedRows SelectReturn
@@ -30,7 +31,7 @@ Hypothesis PlainBinding : JointFamilies.binding_ok (extra:=extra) raw locate uni
 Hypothesis Good : forall i, built (files i).
 Hypothesis Laws : forall i, view_laws files V i.
 Hypothesis Check : forallb (fun i => DirectEntry.check V first i (program (files i))) (Ownership.enumerate count) = true.
-Hypothesis Runtime : Indirect.child_runtime raw V providers.
+Hypothesis Runtime : PointerRuntime.reached (extra:=extra) raw locate units relocate V providers start first.
 From Backend Require Import Amd64Procedure.
 From Backend Require Push HitCursor HitMachine Hit HitReturn JointReceipt ViewTransport SharedExit SelectFileExit ExitHistory.
 Import ListNotations.

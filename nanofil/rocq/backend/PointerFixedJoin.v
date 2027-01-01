@@ -3,6 +3,7 @@
 From Stdlib Require Import String List ZArith Relations.
 From Stdlib Require Fin.
 From Nanofil Require Import Term Syntax Values.
+From Backend Require PointerRuntime.
 From Backend Require Import SelectTerms Regs Located SelectDriver SelectRouting FunctionImage ImageViews
   SelectCrossEdge SelectRuntime SelectWindows.
 From Backend Require Rows CallerCursor LocalHit LocalMiss LocalBridgeCases ReturnCut JointFamilies
@@ -27,7 +28,7 @@ Lemma fixed_by shared evidence
     (Gates : SendCut.named (extra:=extra) (arms:=arms) raw V providers locate units relocate library provide marks root first)
     (Checks : PacketFixed.checks (extra:=extra) (arms:=arms) raw locate units relocate V providers library provide marks root first)
     (Ordinary : SendCut.ordinary (extra:=extra) raw V providers evidence)
-    (Runtime : forall i os x, ptr i os x = true -> Indirect.child_runtime raw V providers)
+    (Runtime : forall i os x, ptr i os x = true -> PointerRuntime.reached (extra:=extra) raw locate units relocate V providers root first)
     (Supply : forall i D, CallerBranches.current (extra:=extra) (arms:=arms) raw locate V providers marks i D shared) :
   Rows.fixed_by (extra:=extra) ptr raw locate units relocate V providers root first Linked Services evidence ptr.
 Proof.
@@ -61,7 +62,7 @@ Qed.
 Theorem portable shared
     (Named : SendCut.named (extra:=extra) (arms:=arms) raw V providers locate units relocate library provide marks root first)
     (Checks : PacketFixed.checks (extra:=extra) (arms:=arms) raw locate units relocate V providers library provide marks root first)
-    (Runtime : forall i os x, ptr i os x = true -> Indirect.child_runtime raw V providers)
+    (Runtime : forall i os x, ptr i os x = true -> PointerRuntime.reached (extra:=extra) raw locate units relocate V providers root first)
     (Current : forall i D, PacketPointerSegment.current (arms:=arms) raw locate V providers marks i D
       (PacketLocalJoin.mixed raw locate V providers marks i) (fun T _ x => PointerLocal.loaded raw V providers T i x)
       (PacketPointerRows.grant (extra:=extra) (arms:=arms) raw locate V providers shared i)) :
@@ -81,7 +82,7 @@ Proof.
   refine (fixed_by (fun _ => None) (PushPlan.actual (extra:=extra) raw V providers)
     (SendCut.named_before raw V providers _ _ _ _ _ _ _ _ Old) (or_introl Old) (fun _ _ _ _ _ _ H => H) _ _).
   - intros i os x On. pose proof Old as (_ & _ & _ & _ & _ & _ & _ & (_ & _ & _ & _ & Need) & _).
-    destruct (Need (ex_intro _ i (ex_intro _ os (ex_intro _ x On)))) as (_ & Runtime & _). exact Runtime.
+    destruct (Need (ex_intro _ i (ex_intro _ os (ex_intro _ x On)))) as (_ & Runtime & _). now apply PointerRuntime.legacy.
   - intros i D os x Build Item On.
     destruct (PacketPointerSegment.legacy raw locate units relocate V providers library provide marks root first Old i D os x Build Item On)
       as (T & row & outside & Reg & Low & Site & Clear & Check & Load & Give).

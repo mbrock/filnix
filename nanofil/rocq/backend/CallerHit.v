@@ -4,6 +4,7 @@
 From Stdlib Require Import List String ZArith Lia Bool.
 From Stdlib Require Fin.
 From Nanofil Require Import Term Syntax Values Memory ExternalMachine.
+From Backend Require PointerRuntime.
 From Backend Require Import SelectTerms Amd64Word Amd64Machine Amd64Step Amd64File SelectRuntime
   SelectImport SelectRep SelectFile SelectCrossEdge FunctionImage ImageViews FileCuts Located OpenLocated
   SelectDriver SelectRouting.
@@ -31,7 +32,7 @@ Let files := NextChoice.image raw (DirectManifest.owner providers) V.
 Let L := NextChoice.links files (DirectManifest.owner providers).
 Let E := LinkedIR.E_link_roots extra L.
 Hypothesis Gates : SendCut.named (extra:=extra) (arms:=arms) raw V providers locate units relocate library provide mark start first.
-Hypothesis Runtime : Indirect.child_runtime raw V providers.
+Hypothesis Runtime : PointerRuntime.reached (extra:=extra) raw locate units relocate V providers start first.
 Variable evidence : @SendCut.evidence count.
 Hypothesis OrdinaryExit : SendCut.ordinary (extra:=extra) raw V providers evidence.
 Variable Linked : image_linked files locate units relocate.

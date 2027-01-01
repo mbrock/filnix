@@ -4,6 +4,7 @@
 From Stdlib Require Import String Bool List ZArith Lia Relations.
 From Stdlib Require Fin.
 From Nanofil Require Import Term Syntax Values Semantics ExternalMachine.
+From Backend Require PointerRuntime.
 From Backend Require Import SelectTerms Layout Regs Amd64Word Amd64Machine Amd64Step Amd64ProcedureLoop
   Amd64File Amd64AuditCompiler Amd64AllocatedHome Amd64StaticUsesLines Located Gimso SelectRep SelectStack
   SelectDriver SelectRuntime SelectInv SelectRetained OpenLocated OpenReplay SelectImport
@@ -28,7 +29,7 @@ Context (raw:id -> file) (locate:Z -> option (id * nat)) (units:id -> nat) (relo
 Let files := NextChoice.image raw (DirectManifest.owner providers) V.
 Let L := NextChoice.links files (DirectManifest.owner providers).
 Hypothesis Gates : SendCut.named (extra:=extra) (arms:=arms) raw V providers locate units relocate library provide marks root first.
-Hypothesis Runtime : Indirect.child_runtime raw V providers.
+Hypothesis Runtime : PointerRuntime.reached (extra:=extra) raw locate units relocate V providers root first.
 Variable evidence : @SendCut.evidence count.
 Hypothesis OrdinaryExit : SendCut.ordinary (extra:=extra) raw V providers evidence.
 Variable Linked : image_linked files locate units relocate.

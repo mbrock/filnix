@@ -2327,6 +2327,8 @@ PointerRefusal.v
 PointerTarget.v
 PointerReady.v
 MissPacket.v
+PointerRuntime.v
+PointerRuntimeControl.v
 PointerChild.v
 PointerPacket.v
 PointerLeave.v

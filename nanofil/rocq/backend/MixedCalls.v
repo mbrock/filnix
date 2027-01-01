@@ -5,6 +5,7 @@
 From Stdlib Require Import List String Bool ZArith.
 From Stdlib Require Fin.
 From Nanofil Require Import Term Syntax Semantics.
+From Backend Require PointerRuntime.
 From Backend Require Import Asm Plan Layout Regs Amd64ProcedureLoop Amd64File SelectTerms SelectCrossEdge FunctionImage ImageViews SelectDriver.
 From Backend Require Joint JointFamilies Indirect LocalRule LocalRows LocalSafety Rows
   LibraryOffer Sites SiteMarks MarkRoute BufferedComplete.
@@ -135,7 +136,7 @@ Let portable := RemoteConsumer.portable (extra:=extra) raw V providers.
 Variable shared : Z -> option string.
 Hypothesis Named : SendCut.named (extra:=extra) (arms:=arms) raw V providers locate units relocate library provide marks start first.
 Hypothesis Checks : PacketFixed.checks (extra:=extra) (arms:=arms) raw locate units relocate V providers library provide marks start first.
-Hypothesis Runtime : forall i os x, pointer i os x = true -> Indirect.child_runtime raw V providers.
+Hypothesis Runtime : forall i os x, pointer i os x = true -> PointerRuntime.reached (extra:=extra) raw locate units relocate V providers start first.
 Hypothesis Current : forall i D, PacketPointerSegment.current (arms:=arms) raw locate V providers marks i D
   (PacketLocalJoin.mixed raw locate V providers marks i) (fun T _ x => PointerLocal.loaded raw V providers T i x)
   (PacketPointerRows.grant (extra:=extra) (arms:=arms) raw locate V providers shared i).

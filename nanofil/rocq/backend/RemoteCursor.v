@@ -3,6 +3,7 @@
     originating instruction until the body returns to the adapter. *)
 From Stdlib Require Import List String ZArith Relations.
 From Nanofil Require Import Term Syntax Semantics ExternalMachine.
+From Backend Require PointerRuntime.
 From Backend Require Import Asm Amd64Machine Amd64Flow Amd64Procedure Amd64ProcedureLoop Amd64File
   Amd64AuditCompiler Located Gimso SelectTerms SelectRep SelectRuntime SelectCrossEdge FunctionImage
   ImageViews ImageExtended SelectDriver SelectRouting SelectImport SelectContext.
@@ -121,7 +122,7 @@ Theorem missed log rest i p u j q v D c how d child bound receive :
   let origin := RemoteActual.origin (extra:=extra) raw locate relocate V providers frame how j d child bound in
   (forall k, built (files k)) -> (forall k, view_laws files V k) ->
   forallb (fun k => DirectEntry.check V first k (program (files k))) (Ownership.enumerate count) = true ->
-  Indirect.child_runtime raw V providers -> FixedActivation.admission (at_file V start) (files start) first ->
+  PointerRuntime.reached (extra:=extra) raw locate units relocate V providers start first -> FixedActivation.admission (at_file V start) (files start) first ->
   LinkedRows.environments L ->
   Push.crossing files locate relocate start first (BufferedOrigin.lender first) log i p u j q v ->
   explains_extended_roots (extra:=extra) files locate units relocate V L start first log rest i i D c how ->

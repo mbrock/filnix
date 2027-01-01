@@ -4,6 +4,7 @@
     or a library. The image proof also covers a failed check. *)
 From Stdlib Require Import List Bool.
 From Nanofil Require Import Values.
+From Backend Require PointerRuntime.
 From Backend Require Import SelectTerms SelectRuntime SelectCrossEdge FunctionImage ImageViews.
 From Backend Require Joint JointFamilies MixedCalls LocalSafety PointerFixedJoin PacketPointer PacketPointerRows Indirect
   PacketLocalJoin PacketCross PacketOutside DirectManifest NextChoice Ownership Resolution Placement ImageBuild PacketManifest DirectEntry
@@ -109,7 +110,7 @@ Theorem portable_image_at_label :
   MarkRoute.routed raw V providers marks (JointFamilies.dyn arms) ->
   LocalSafety.words raw units relocate V providers ->
   PacketFixed.checks (extra:=extra) (arms:=arms) raw locate units relocate V providers library provide marks start first ->
-  (forall i os x, pointer i os x = true -> Indirect.child_runtime raw V providers) ->
+  (forall i os x, pointer i os x = true -> PointerRuntime.reached (extra:=extra) raw locate units relocate V providers start first) ->
   (forall i D, PacketPointerSegment.current (arms:=arms) raw locate V providers marks i D
     (PacketLocalJoin.mixed raw locate V providers marks i) (fun t _ x => PointerLocal.loaded raw V providers t i x)
     (PacketPointerRows.grant (extra:=extra) (arms:=arms) raw locate V providers shared i)) ->

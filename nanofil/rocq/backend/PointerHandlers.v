@@ -3,6 +3,7 @@
     the packet or reports that it has too few arguments. *)
 From Stdlib Require Import List String ZArith Lia.
 From Nanofil Require Import Term Syntax Semantics Steps ExternalMachine.
+From Backend Require PointerRuntime.
 From Backend Require Import Asm Layout Amd64Machine Amd64Flow Amd64ProcedureLoop Amd64File Gimso
   SelectTerms SelectRep SelectRuntime SelectImport SelectCrossEdge FunctionImage ImageViews ImageExtended FileCuts.
 From Backend Require DirectManifest NextChoice BufferedOrigin BufferedEvent NativeEntry LinkedRows SelectReturn
@@ -39,6 +40,7 @@ Proof.
   destruct Gates as (Good & _ & Envs & _ & Laws & _ & Check & ([Pass _] & Local & _ & _ & Need) & _).
   pose proof Window as (os & x & off & _ & _ & Test & _).
   destruct (Need (ex_intro _ i (ex_intro _ os (ex_intro _ x Test)))) as (T & Runtime & _).
+  apply (PointerRuntime.legacy (extra:=extra) raw locate units relocate V providers start first) in Runtime.
   refine (PointerForeign.handlers (extra:=extra) raw locate units relocate V providers start first Binding Good Laws Check Runtime ptr Linked Services Select Envs _ _
     log i p u j q v rest D c how l Cross Why Inv At Window).
   { intros i0 p0 u0 j0 q0 D0 c0 how0 receive Entry (d & a & s & cfg & F & Ask & Trap & _).

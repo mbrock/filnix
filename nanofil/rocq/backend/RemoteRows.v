@@ -2,6 +2,7 @@
     body keeps the converted arguments and the original caller's site. *)
 From Stdlib Require Import List String Bool ZArith.
 From Nanofil Require Import Term Syntax Semantics ExternalMachine.
+From Backend Require PointerRuntime.
 From Backend Require Import Asm Regs Amd64Machine Amd64Flow Amd64Procedure Amd64ProcedureLoop Amd64File Gimso
   SelectTerms SelectRuntime SelectRep SelectCrossEdge FunctionImage ImageViews ImageExtended SelectRouting OpenLocated
   Amd64Compiled Amd64Labels Amd64AuditCompiler SelectDriver SelectImport Located SelectFamilies.
@@ -186,7 +187,7 @@ Theorem missed library provide marks dyn local log rest i p u j q v D c how d ch
   let origin := RemoteActual.origin (extra:=extra) raw locate relocate V providers frame how j d child bound in
   (forall k, built (files k)) -> (forall k, view_laws files V k) ->
   forallb (fun k => DirectEntry.check V first k (program (files k))) (Ownership.enumerate count) = true ->
-  Indirect.child_runtime raw V providers -> FixedActivation.admission (at_file V start) (files start) first ->
+  PointerRuntime.reached (extra:=extra) raw locate units relocate V providers start first -> FixedActivation.admission (at_file V start) (files start) first ->
   LinkedRows.environments L ->
   Joint.checked_with raw units V providers locate relocate library provide marks dyn local = true ->
   DirectGrants.guarded_grants files V first locate relocate ->

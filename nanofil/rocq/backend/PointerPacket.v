@@ -3,6 +3,7 @@
     root guarantees to the new activation. *)
 From Stdlib Require Import List String ZArith Lia.
 From Nanofil Require Import Term Syntax Semantics Steps ExternalMachine.
+From Backend Require PointerRuntime.
 From Backend Require Import Asm Layout Amd64Machine Amd64Flow Amd64ProcedureLoop Amd64File Gimso
   SelectTerms SelectRep SelectRuntime SelectImport SelectCrossEdge FunctionImage ImageViews ImageExtended FileCuts.
 From Backend Require DirectManifest NextChoice BufferedOrigin BufferedEvent NativeEntry LinkedRows SelectReturn
@@ -33,7 +34,7 @@ From Backend Require DirectInventory ViewTransport ColdOrigin BufferCells Buffer
 Hypothesis Good : forall i, built (files i).
 Hypothesis Laws : forall i, view_laws files V i.
 Hypothesis Check : forallb (fun i => DirectEntry.check V first i (program (files i))) (Ownership.enumerate count) = true.
-Hypothesis Runtime : Indirect.child_runtime raw V providers.
+Hypothesis Runtime : PointerRuntime.reached (extra:=extra) raw locate units relocate V providers start first.
 Lemma packet i j D d c how p u q a s cfg F ys words fr :
   let w := active_world V i D in let dst := active_world V j d in let A := files i in let B := files j in
   let child := BufferedOrigin.with_arguments a ys in let bound := BufferedOrigin.packet ys (call_arguments a) in
@@ -86,7 +87,7 @@ Proof.
       apply ColdOrigin.source_entry in R as [R|R]; [exact (pointer_stable _ _ _ R)|exact (PacketRoot.Generic.pointer_stable _ _ _ R)]. }
   pose proof (Room.missed files locate relocate V L i p u j q D c how d a s cfg F ys Event Packet Fits) as Room.
   split; [exact Called|]. split; [exact Account|]. split; [exact (PointerMiss.activation files V j d a ys s Target Law Room Packet)|].
-  split; [exact (Runtime i j q D d a F thread Honest Pc (or_intror Reg))|]. split.
+  split; [exact (Runtime i j q D d child F thread bound Honest Pc (or_intror Reg) Called)|]. split.
   - change (line_at (addr B) (SelectReturn.caller_pc (call_machine a)) = None). rewrite Ret,Cont. exact (Outside j Ne).
   - split.
     + split; [exact (eq_trans Lim Limit)|]. intros x H. pose proof (metadata_intact _ _ _ _ _ _ _ State x (ViewTransport.meta V D j i x H)) as Meta.

@@ -1,6 +1,7 @@
 (** A fixed function and a variadic function can both receive arguments
     in a packet. They share the proof of a call through a pointer but
     use different rules to return to their callers. *)
+From Backend Require PointerRuntime.
 From Backend Require PacketPointer PacketPointerSegment SendCut PushPlan ImageWords.
 From Backend Require PacketLocalJoin PointerLocal PacketCross PacketOutside PacketFixed RemoteConsumer.
 From Backend Require OutsideCheck OutsideChoice OutsideDispatch OutsideEvidence OutsideRow OutsideService CallerTag
@@ -115,7 +116,7 @@ Let portable := RemoteConsumer.portable (extra:=extra) raw V providers.
 Theorem packets
     (Gates : SendCut.named (extra:=extra) (arms:=arms) raw V providers locate units relocate library provide marks root first)
     (Checks : PacketFixed.checks (extra:=extra) (arms:=arms) raw locate units relocate V providers library provide marks root first)
-    (Runtime : forall i os x, ptr i os x = true -> Indirect.child_runtime raw V providers)
+    (Runtime : forall i os x, ptr i os x = true -> PointerRuntime.reached (extra:=extra) raw locate units relocate V providers root first)
     (Supply : forall i D, PacketPointerSegment.current (arms:=arms) raw locate V providers marks i D
       (PacketLocalJoin.mixed raw locate V providers marks i) (fun T _ x => PointerLocal.loaded raw V providers T i x) (grant i))
     linked services :
@@ -212,7 +213,7 @@ Theorem checked_packets
     (Local : PointerPlan.named_only (JointFamilies.local arms))
     (Initial : FixedActivation.admission (at_file V root) (files root) first)
     (Scan : forall i, RemoteFixedSite.combined raw locate V providers read ptr i = true /\ RemoteVariadic.stable V read i)
-    (Runtime : forall i os x, ptr i os x = true -> Indirect.child_runtime raw V providers)
+    (Runtime : forall i os x, ptr i os x = true -> PointerRuntime.reached (extra:=extra) raw locate units relocate V providers root first)
     linked services :
   Rows.adapter_by (extra:=extra) ptr raw locate units relocate V providers root first linked services portable ptr /\
   Rows.buffered_by (extra:=extra) ptr raw locate units relocate V providers root first linked services portable ptr.
