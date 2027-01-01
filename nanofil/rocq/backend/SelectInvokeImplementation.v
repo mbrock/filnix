@@ -8,7 +8,7 @@ From Backend Require Import Plan Fuse Abi Layout Regs Amd64Survives Amd64StaticU
   SelectImportLane SelectInvoke SelectRep SelectReservation.
 From Backend Require SelectInvokeItems SelectInvokeSource SelectInvokeDestination SelectDirect
   SelectDirectPlan SelectDirectTarget SelectDirectPacket SelectPacket SelectLocalBudget
-  SelectLocalState SelectLocalPrefix SelectMixedWire SelectWire LocatedBindings ResultRow ScalarSaved.
+  SelectLocalState SelectLocalPrefix SelectMixedWire SelectWire SelectCallSupport LocatedBindings ResultRow ScalarSaved.
 Import ListNotations.
 Local Open Scope Z_scope.
 
@@ -127,7 +127,6 @@ Theorem implementation md os x j eb off idx acts n tag q ws :
     forall locals, fam_call_for locals md x = true <->
       (local_objects (fn x) = [] \/ locals = true /\ SelectLocalPrefix.declarations rest = []) /\
       SelectInvokeSource.accepts (TImplementation n tag) rest d /\
-      SelectDirectPacket.supports (is_atom "local"%string (fn_linkage g)) ws = true /\
       policy md g pl rc d ws.
 Proof.
   intros V Built M A Inv.
@@ -152,7 +151,7 @@ Proof.
     cbn [ResultRow.entry_of fe_linkage fe_setjmp]. now rewrite Plain,andb_true_r. }
   split.
   - destruct (decode_scalar _) as [[[[[i out] name] s] xs]|] eqn:Dec; [|discriminate].
-    rewrite !andb_true_iff. intros [[[[[[[L _] _] Dest] _] Support] Source] Target].
+    rewrite !andb_true_iff. intros [[[[[[[L _] _] Dest] _] _] Source] Target].
     pose proof (decode_spec _ _ _ _ _ _ Dec) as E. injection E as I Acts. subst i acts.
     cbn [In] in Inv. destruct Inv as [Bad|[Bad|[Hit|[Bad|[Bad|Bad]]]]]; try discriminate; [|contradiction].
     injection Hit as -> -> _ _.
@@ -163,9 +162,10 @@ Proof.
     assert (Acc : SelectInvokeSource.accepts (TImplementation (fn_name g) tag) rest d).
     { apply Test. exists out. exact (conj (eq_sym Bind) (conj T (conj eq_refl (conj Source Dest)))). }
     destruct (target_spec _ _ _ _ _ _ Target) as (h & p & r & Lookup & Plain & _).
-    rewrite D in Lookup. injection Lookup as <-. rewrite (Mode Plain) in Support,Target,Label. rewrite T in Target.
-    exact (conj (proj1 Local L) (conj Acc (conj Support (proj1 (callee _ _ _ _ _ _ _ _ V G D Fixed Low C K Acc Label) Target)))).
-  - intros (L & Acc & Support & Policy). destruct (proj1 Test Acc) as (out & Bind & T & Dec & Source & Dest).
+    rewrite D in Lookup. injection Lookup as <-. rewrite (Mode Plain) in Target,Label. rewrite T in Target.
+    exact (conj (proj1 Local L) (conj Acc (proj1 (callee _ _ _ _ _ _ _ _ V G D Fixed Low C K Acc Label) Target))).
+  - intros (L & Acc & Policy). destruct (proj1 Test Acc) as (out & Bind & T & Dec & Source & Dest).
     rewrite Dec,Frame,Align,Z.eqb_refl,Dest,Mixed,Source,T. rewrite (Mode (proj1 Policy)) in Label |- *.
-    rewrite Support,(proj2 Local L). exact (proj2 (callee _ _ _ _ _ _ _ _ V G D Fixed Low C K Acc Label) Policy).
+    rewrite (SelectCallSupport.checked_support _ _ _ Mixed),(proj2 Local L).
+    exact (proj2 (callee _ _ _ _ _ _ _ _ V G D Fixed Low C K Acc Label) Policy).
 Qed.

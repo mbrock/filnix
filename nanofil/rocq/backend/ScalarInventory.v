@@ -6,7 +6,7 @@ From Nanofil Require Import Term Maps Syntax.
 From Backend Require Import Asm Plan Layout Regs EmitInst Emit SelectDriver SelectFamilies
   SelectInvoke SelectImportLane SelectPacket SelectOutgoing SelectReservation SelectTransmit
   SelectDirectSend ImageLibraryLines SelectCall SelectResult.
-From Backend Require ImageLocalBindings SelectMixedCaller SelectDirectPacket.
+From Backend Require ImageLocalBindings SelectMixedCaller SelectDirectPacket SelectPrivatePacket.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope list_scope.
@@ -27,16 +27,13 @@ Definition binding listing x := match target x with
     convention makes a call while it fills the argument slots. *)
 Lemma arguments rc private ws : ordinary (direct_setup rc private ws) = true.
 Proof.
-  unfold direct_setup. destruct (SelectDirectPacket.extra_moves private ws).
-  - assert (Regs : forall words rs, ordinary (loads rc words rs) = true).
-    { induction words as [|[k src] words IH]; intros [|r rs]; try reflexivity.
-      cbn [loads]. apply append. split; [apply load_word|apply IH]. }
-    unfold setup_lines. rewrite !append. split; [unfold reserve; destruct (_ >? _); reflexivity|].
-    split; [|auto]. generalize (Z.of_nat (holes private)).
-    induction (skipn (holes private) (skipn 4 ws)) as [|[k src] words IH]; intro i; [reflexivity|].
-    cbn [stack_lines]. apply append. split; [apply load_word|apply IH].
-  - unfold SelectMixedCaller.setup. rewrite !append.
-    split; [unfold reserve; destruct (_ >? _); reflexivity|apply moves].
+  assert (Public : ordinary (SelectMixedCaller.setup rc ws) = true).
+  { unfold SelectMixedCaller.setup. rewrite !append.
+    split; [unfold reserve; destruct (_ >? _); reflexivity|apply moves]. }
+  unfold direct_setup. destruct (SelectDirectPacket.extra_moves private ws); [|exact Public].
+  unfold ordinary. rewrite forallb_forall,<- Forall_forall. apply SelectPrivatePacket.setup_forall.
+  - rewrite Forall_forall,<- forallb_forall. exact Public.
+  - intros src r. rewrite Forall_forall,<- forallb_forall. apply load_word.
 Qed.
 
 Lemma results rc d pop : ordinary (release pop ++ rfast_result rc Registers (channels_of d)) = true.

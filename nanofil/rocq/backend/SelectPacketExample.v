@@ -46,9 +46,9 @@ Example accepts : widths wide = [(6%nat,true);(9%nat,true)].
 Proof. vm_compute. reflexivity. Qed.
 
 (** The private call fits five words in registers because the two
-    floating arguments use separate registers. The next call puts
-    its fifth integer on the stack. Only the public entry can take
-    that mixed packet under the current guard. *)
+    floating arguments use separate registers. The next call passes
+    its fifth integer on the stack for the public entry and in RSI
+    for the private entry. *)
 Definition mixed_calls linkage := [
   IFunc ir_fn{ "export" "outer"(Single %"s", Double %"d") -> (RClass L) {
     @"entry": call %"r" : L = $"middle"(L #1, Single %"s", L #2, Double %"d", L #3) => ret %"r"
@@ -62,13 +62,28 @@ Definition mixed_calls linkage := [
 
 Example mixed_widths : validated (mixed_calls "export") /\
   widths (mixed_calls "export") = [(5%nat,true);(7%nat,true)] /\
-  widths (mixed_calls "local") = [(5%nat,true);(7%nat,false)] /\ covered family (mixed_calls "export").
+  widths (mixed_calls "local") = [(5%nat,true);(7%nat,true)] /\ covered family (mixed_calls "export").
 Proof.
   split; [vm_compute; reflexivity|]. split; [vm_compute; reflexivity|]. split; [vm_compute; reflexivity|].
   split; [intros g [E|[E|[E|[]]]]; injection E as <-; reflexivity|].
   split; [|vm_compute; reflexivity]. intros g p r bs b i [E|[E|[E|[]]]]; injection E as <-; intros _ _ _ [<-|[]].
   1,2: intros [<-|[]]; exact I. intros [].
 Qed.
+
+(** The first eight arguments fill the XMM bank. The next three
+    travel in RSI, RAX and stack slot two, respectively. *)
+Definition overflow := [
+  IFunc ir_fn{ "export" "outer"(Single %"s", Double %"d", Single %"t") -> (RClass Single) {
+    @"entry": call %"r" : Single = $"inner"(Single %"s", Single %"s", Single %"s", Single %"s",
+      Single %"s", Single %"s", Single %"s", Single %"s", Single %"s", Double %"d", Single %"t") => ret %"r"
+  } };
+  IFunc ir_fn{ "local" "inner"(Single %"a", Single %"b", Single %"c", Single %"d",
+    Single %"e", Single %"f", Single %"g", Single %"h", Single %"i", Double %"j", Single %"k") -> (RClass Single) {
+    @"entry": => ret %"i"
+  } }].
+
+Example private_float : validated overflow /\ widths overflow = [(11%nat,true)].
+Proof. vm_compute. now split. Qed.
 
 (** The first answer must survive the next call. The second call
     passes its last integer on the stack, so the caller releases the

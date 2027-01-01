@@ -38,14 +38,16 @@ Definition inspect md :=
 
 (** Each row reports validation, emission with unique labels, and the
     calls that decoded. The first bit of a call is the family decision.
-    The next six follow the tests in [ScalarFrame.residual]. *)
+    The next six follow the tests in [ScalarFrame.residual]. The last
+    call passes a double and one more integer than the public registers
+    can hold. The private entry accepts that combination. *)
 Example restrictions : map inspect [sample [] W; sample [Loc (TAtom "sample.c") 3] W;
   sample [LocalAlloc (TAtom "buf") 8] W; sample [] L; mixed] =
   [(Some true,true,[(true,true,true,true,true,true,true)]);
    (Some true,true,[(true,true,true,true,true,true,true)]);
    (Some true,true,[(false,false,true,true,true,true,true)]);
    (Some true,true,[(false,true,true,true,true,true,false)]);
-   (Some true,true,[(false,true,true,true,false,true,true)])].
+   (Some true,true,[(true,true,true,true,true,true,true)])].
 Proof. vm_compute. reflexivity. Qed.
 
 (** A marker may follow a void scalar call. It still blocks a pointer

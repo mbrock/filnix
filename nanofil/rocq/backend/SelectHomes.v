@@ -90,8 +90,7 @@ Definition delivered_half im h loc := match h with
     prologue. The move into EAX must clear the high half of that word. *)
 Definition float_source loc := match loc with
   | LocXmm x => option_map Lane (Amd64Xmm.xmm_register x)
-  | LocStack _ => from_location loc
-  | LocReg _ => None end.
+  | LocStack _ | LocReg _ => from_location loc end.
 
 Definition delivered_float im h z loc := match h with
   | HGhost _ _ => true
@@ -159,12 +158,12 @@ Qed.
 Lemma float_value z loc s : transfer_size z = true -> float_source loc = Some s ->
   incoming_float w z loc = Some (value_of rt c (narrow z s)).
 Proof.
-  intros Size Source. unfold incoming_float. destruct loc as [r|x|i]; [discriminate| |].
+  intros Size Source. unfold incoming_float. destruct loc as [r|x|i].
+  1,3: rewrite (location_value rt c w _ _ Init Source); destruct z; try discriminate; try reflexivity;
+    cbn [option_map narrow]; now rewrite fits_word.
   - cbn [float_source] in Source. destruct (Amd64Xmm.xmm_register x); [|discriminate].
     injection Source as <-. rewrite Init. destruct z; try discriminate; [|reflexivity].
     cbn [option_map value_of narrow]. now rewrite wrap_narrower by easy.
-  - rewrite (location_value rt c w _ _ Init Source). destruct z; try discriminate; [reflexivity|].
-    cbn [option_map narrow]. now rewrite fits_word.
 Qed.
 
 Lemma float_home h loc z x : transfer_size z = true -> delivered_float im h z loc = true ->

@@ -1376,6 +1376,7 @@ SelectDataSetup.v
 SelectDataRun.v
 SelectSilentFlight.v
 SelectFamilies.v
+SelectCallSupport.v
 SelectRecursive.v
 SelectCallback.v
 SelectDataExample.v
@@ -1642,6 +1643,7 @@ SelectMixedLoad.v
 SelectMixedBank.v
 SelectMixedSend.v
 SelectMixedCaller.v
+SelectPrivatePacket.v
 SelectMixedSave.v
 SelectMixedReload.v
 SelectStubFrame.v

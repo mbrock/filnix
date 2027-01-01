@@ -16,16 +16,16 @@ Local Open Scope Z_scope.
 From Backend Require Import SelectTransmit.
 From Backend Require Import LocatedAllocation SelectEntry SelectReturn Amd64AuditWorld Amd64StaticUsesLines SelectHomes.
 From Backend Require Import SelectDirectPacket.
-From Backend Require SelectMixed SelectMixedLoad SelectMixedWire SelectMixedCaller SelectSpanGuard.
+From Backend Require SelectMixed SelectMixedLoad SelectMixedWire SelectMixedCaller SelectSpanGuard SelectPrivatePacket.
 
-Definition direct_setup rc private ws := if extra_moves private ws then setup_lines rc private ws else SelectMixedCaller.setup rc ws.
+Definition direct_setup rc private ws := if extra_moves private ws then SelectPrivatePacket.setup rc ws else SelectMixedCaller.setup rc ws.
 Definition direct_send rc private ws target := direct_setup rc private ws ++ direct_lines rc private [] target.
 
 Lemma send_lines rc private ws target : supported private ws ->
   direct_lines rc private ws target = direct_send rc private ws target ++ release (reservation ws).
 Proof.
   intro Types. unfold direct_send,direct_setup. destruct (extra_moves private ws) eqn:Extra.
-  - apply transmit_lines. now apply Types.
+  - destruct private; [apply SelectPrivatePacket.private_lines|discriminate].
   - destruct (ordinary_moves _ _ Extra) as [->|Zero]; [apply SelectMixedCaller.invoke_lines|].
     destruct private; [now apply private_lines|apply SelectMixedCaller.invoke_lines].
 Qed.
@@ -48,20 +48,21 @@ Lemma run_direct_setup {result : FileCall.exit_contract} {rt code} (a : addresse
   fragment result a c ge lo post (direct_setup rc private ws ++ tail) pc l u.
 Proof.
   intros s ws pop Area BP Given Params Unique md Mode Types Room Low Floor High Slots Access Done.
+  pose proof (SelectMixedLoad.argument_loads a c lo l rc u _ _ _ _ _ Area BP Given) as Loads.
   unfold direct_setup in *. destruct (extra_moves private ws) eqn:Extra.
-  - pose proof (integer_packet _ _ _ _ _ _ _ _ Given (Types Extra)) as Plain.
-    pose proof (packed_loads a c lo l rc u Area BP _ _ _ _ _ Plain) as Loads.
-    eapply (run_setup a c lo l rc u _ _ _ _ _ _ _ Loads Room); fold s ws pop; try lia; [exact Access|].
-    intros v Keep Stack Bytes Bank Spill. apply Done; try assumption. intros h addr w Init.
-    eapply direct_received; [exact Plain|exact Params|exact Unique| |].
-    + intros r Used. assert (Lane : In r bank).
-      { rewrite <- (firstn_skipn (List.length zs) bank). apply in_or_app. left. exact Used. }
-      rewrite Init,<- Bank by exact Lane. destruct Lane as [<-|[<-|[<-|[<-|[]]]]]; destruct private; reflexivity.
-    + rewrite Init. destruct Mode as [Short|Mode].
-      * rewrite skipn_all2 by lia. destruct (direct_mode md g); repeat split.
-      * rewrite <- Mode. apply Spill. lia.
-  - pose proof (SelectMixedLoad.argument_loads a c lo l rc u _ _ _ _ _ Area BP Given) as Loads.
+  - destruct private; [|discriminate]. destruct Mode as [Short|Mode].
+    { assert (Zero : reservation ws = 0) by (apply short_packet; unfold ws;
+        now rewrite (proj2 (SelectMixed.mixed_size _ _ _ _ _ _ _ _ Given))).
+      unfold extra_moves in Extra. rewrite Zero in Extra. discriminate. }
     eapply SelectSpanGuard.prefix_trace.
+    + apply (SelectPrivatePacket.build_packet a c lo l rc u ws zs Loads (SelectMixed.mixed_fit _ _ _ _ _ _ _ _ Given));
+        fold s pop; try lia; exact Access.
+    + intros v (Keep & Stack & Bytes & Packet). apply Done; try assumption. intros h addr w Init.
+      unfold direct_args,bindings. rewrite <- Mode. unfold inputs,typed_locations.
+      rewrite (SelectMixed.mixed_classes _ _ _ _ _ _ _ _ _ Given Params).
+      eapply mixed_bind; [exact Given|exact Params|apply incl_refl|exact Unique|exact (Packet h addr w Init)|].
+      intros n. exact (fun p => p).
+  - eapply SelectSpanGuard.prefix_trace.
     + apply (SelectMixedCaller.build_packet a c lo l rc u ws zs Loads (SelectMixed.mixed_fit _ _ _ _ _ _ _ _ Given));
         fold s pop; try lia; exact Access.
     + intros v (Keep & Stack & Bytes & Packet). apply Done; try assumption. intros h addr w Init.

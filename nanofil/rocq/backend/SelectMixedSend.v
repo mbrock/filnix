@@ -33,6 +33,14 @@ Definition stack_lines from j w loc := match loc with
   | LocStack i => load from j w "a" ++ [ins "mov" "q" [reg "rax"; mem (8*i) "rsp"]]
   | _ => [] end.
 
+(** The private caller leaves two holes in the stack packet. It must
+    wait until the XMM loads finish before it can reuse RAX. *)
+Definition deferred (private : bool) w loc := if private then private_reg w loc else None.
+Definition spill_lines private from j w loc := match deferred private w loc with
+  | Some _ => [] | None => stack_lines from j w loc end.
+Definition ready private (P : Plan.word * location -> Z -> Prop) wl z :=
+  match deferred private (fst wl) (snd wl) with Some _ => True | None => P wl z end.
+
 Fixpoint emit_args (part : sender -> Z -> Plan.word -> location -> list line) from j ws ls :=
   match ws,ls with
   | w::ws',loc::ls' => part from j w loc ++ emit_args part from (j+1) ws' ls'
@@ -126,25 +134,34 @@ Fixpoint supply start top from j ws zs := match ws,zs with
   | w::ws',z::zs' => (forall v, preserves start top v -> available from j w z v) /\ supply start top from (j+1) ws' zs'
   | _,_ => False end.
 
-Lemma registers start top from base ws zs : Forall2 fits_word ws zs -> forall j ls v,
+Lemma registers_with private start top from base ws zs : Forall2 fits_word ws zs -> forall j ls v,
   NoDup ls -> Forall2 permitted_lane (map word_class ws) ls -> supply start top from j ws zs ->
-  preserves start top v -> Forall2 (stacked v base) (combine ws ls) zs ->
+  preserves start top v -> Forall2 (ready private (stacked v base)) (combine ws ls) zs ->
   trace a c lo l (emit_args register_lines from j ws ls) v
-    (fun t => stores v t ls /\ Forall2 (carried t base) (combine ws ls) zs).
+    (fun t => stores v t ls /\ Forall2 (ready private (carried t base)) (combine ws ls) zs).
 Proof.
   intro Fits. induction Fits as [|w z ws zs Fit Fits IH]; intros j ls v ND Shape All Same Stack;
     inversion Shape as [|? loc ? rest Lane Tail]; subst.
   - split; [repeat split; intros; reflexivity|constructor].
   - inversion ND as [|? ? Fresh More]; subst. inversion Stack as [|? ? ? ? First Later]; subst.
-    destruct All as [Read All]. cbn [emit_args]. eapply trace_app; [exact (register_one from j w loc z v base Lane Fit (Read v Same) First)|].
+    destruct All as [Read All]. cbn [emit_args].
+    assert (One : trace a c lo l (register_lines from j w loc) v
+      (fun t => stores v t [loc] /\ ready private (carried t base) (w,loc) z)).
+    { unfold ready in First |- *. cbn [fst snd] in First |- *. destruct (deferred private w loc) eqn:D.
+      - destruct private,loc; try discriminate. split; [repeat split; intros; reflexivity|exact I].
+      - exact (register_one from j w loc z v base Lane Fit (Read v Same) First). }
+    eapply trace_app; [exact One|].
     intros u [Keep Value]. pose proof Keep as (B & M & G & _).
     assert (Good : preserves start top u).
     { destruct Same as (Map & Bytes & Reg). split; [congruence|]. split; [now rewrite B|].
       intros r Away. now rewrite G,Reg by assumption. }
-    assert (Stack' : Forall2 (stacked u base) (combine ws rest) zs) by (unfold stacked in *; now rewrite B).
+    assert (Stack' : Forall2 (ready private (stacked u base)) (combine ws rest) zs) by (unfold stacked in *; now rewrite B).
     rewrite <- (app_nil_r (emit_args _ _ _ _ _)). eapply trace_app; [exact (IH _ _ _ More Tail All Good Stack')|].
-    intros out [Remain Packet]. split; [eapply stores_more; eassumption|]. constructor; [eapply carries_more; eassumption|exact Packet].
+    intros out [Remain Packet]. split; [eapply stores_more; eassumption|]. constructor; [|exact Packet].
+    unfold ready in Value |- *. destruct (deferred _ _ _); [exact I|eapply carries_more; eassumption].
 Qed.
+
+Definition registers := registers_with false.
 
 Definition written v t base ls := mapped t = mapped v /\ kept_regs v t [RAX] /\
   forall p, (forall i, In (LocStack i) ls -> p < base+8*i \/ base+8*i+8 <= p) -> bytes t p = bytes v p.
@@ -167,21 +184,26 @@ Proof.
   - cbn [stacked snd bytes set_bytes]. rewrite read_write_at_same. rewrite <- Value. unfold get_reg. apply wrap_wrap.
 Qed.
 
-Lemma stack_all start top from ws zs : let base := stack start in
+Lemma stack_with private start top from ws zs : let base := stack start in
   limit (call_machine c) - stack_slack <= base -> top <= stack (call_machine c) ->
   top - base <= stack_slack -> (forall p, base <= p -> p+8 <= top -> accessible S64 p start = true) ->
   Forall2 fits_word ws zs -> forall j ls v, NoDup ls -> Forall2 permitted_lane (map word_class ws) ls ->
   (forall i, In (LocStack i) ls -> 0 <= i /\ base+8*i+8 <= top) -> supply start top from j ws zs ->
-  preserves start top v -> trace a c lo l (emit_args stack_lines from j ws ls) v
-    (fun t => written v t base ls /\ preserves start top t /\ Forall2 (stacked t base) (combine ws ls) zs).
+  preserves start top v -> trace a c lo l (emit_args (spill_lines private) from j ws ls) v
+    (fun t => written v t base ls /\ preserves start top t /\ Forall2 (ready private (stacked t base)) (combine ws ls) zs).
 Proof.
   intros base Floor High Room Map Fits. induction Fits as [|w z ws zs Fit Fits IH]; intros j ls v ND Shape Bound All Same;
     inversion Shape as [|? loc ? rest Lane Tail]; subst.
   - split; [repeat split; intros; reflexivity|split; [exact Same|constructor]].
   - inversion ND as [|? ? Fresh More]; subst. destruct All as [Read All].
     pose proof Same as (M & B & G). assert (SP : stack v = base) by (apply G; cbn; intuition discriminate).
-    cbn [emit_args]. eapply trace_app; [apply (stack_one from j w loc z v base top (Read v Same) SP Floor High Room);
-      [unfold accessible; rewrite M; exact Map|intros i E; apply Bound; now left]|].
+    assert (One : trace a c lo l (spill_lines private from j w loc) v
+      (fun t => written v t base [loc] /\ ready private (stacked t base) (w,loc) z)).
+    { unfold spill_lines,ready. cbn [fst snd]. destruct (deferred private w loc).
+      - split; [repeat split; intros; reflexivity|exact I].
+      - apply (stack_one from j w loc z v base top (Read v Same) SP Floor High Room);
+          [unfold accessible; rewrite M; exact Map|intros i E; apply Bound; now left]. }
+    cbn [emit_args]. eapply trace_app; [exact One|].
     intros u [(M' & G' & B') First].
     assert (Good : preserves start top u).
     { split; [congruence|]. split.
@@ -192,29 +214,34 @@ Proof.
     intros out [(Mm & Gg & Bb) [Stable Packet]]. split.
     + split; [congruence|]. split; [intros r Away; now rewrite Gg,G' by assumption|].
       intros p Away. rewrite Bb; [apply B'; intros i [E|[]]; apply Away; now left|intros; apply Away; now right].
-    + split; [exact Stable|]. constructor; [|exact Packet]. destruct loc as [name|x|i]; try exact I.
+    + split; [exact Stable|]. constructor; [|exact Packet]. unfold ready in First |- *.
+      destruct (deferred _ _ _); [exact I|]. destruct loc as [name|x|i]; try exact I.
       cbn [stacked snd] in First |- *. rewrite <- First. apply read_at_agree. intros n N. change (0 <= n < 8) in N.
       apply Bb. intros q InQ. assert (q <> i) by (intros ->; contradiction). lia.
 Qed.
 
-Theorem transmit start top from ws zs : let base := stack start in let ls := locations ws in
+Definition stack_all := stack_with false.
+
+Theorem transmit_with private start top from ws zs : let base := stack start in let ls := locations ws in
   limit (call_machine c) - stack_slack <= base -> top <= stack (call_machine c) ->
   top - base <= stack_slack -> top = base + SelectReservation.reservation ws ->
   (forall p, base <= p -> p+8 <= top -> accessible S64 p start = true) ->
   Forall2 fits_word ws zs -> supply start top from 0 ws zs ->
-  trace a c lo l (emit_args stack_lines from 0 ws ls ++ emit_args register_lines from 0 ws ls) start
+  trace a c lo l (emit_args (spill_lines private) from 0 ws ls ++ emit_args register_lines from 0 ws ls) start
     (fun t => mapped t = mapped start /\ kept_regs start t (RAX::map snd bank) /\
-      (forall p, p < base \/ top <= p -> bytes t p = bytes start p) /\ packet ws zs t base).
+      (forall p, p < base \/ top <= p -> bytes t p = bytes start p) /\
+      Forall2 (ready private (carried t base)) (combine ws ls) zs).
 Proof.
   intros base ls Floor High Room Size Map Fits All. destruct (wire_layout ws) as (ND & Shape & _ & _ & Range).
   assert (Bound : forall i, In (LocStack i) ls -> 0 <= i /\ base+8*i+8 <= top).
   { intros i InL. specialize (Range i InL). lia. }
-  eapply trace_app; [apply (stack_all start top from _ _ Floor High Room Map Fits 0 ls start ND Shape Bound All);
+  eapply trace_app; [apply (stack_with private start top from _ _ Floor High Room Map Fits 0 ls start ND Shape Bound All);
     repeat split; intros; reflexivity|].
   intros v [(M & G & B) [Same Stack]]. rewrite <- (app_nil_r (emit_args _ _ _ _ _)).
-  eapply trace_app; [exact (registers start top from base _ _ Fits 0 ls v ND Shape All Same Stack)|].
+  eapply trace_app; [exact (registers_with private start top from base _ _ Fits 0 ls v ND Shape All Same Stack)|].
   intros t [(B' & M' & G' & _) Packet]. split; [congruence|]. split.
   - intros r Away. rewrite G' by assumption. apply G. cbn [In] in *. tauto.
   - split; [|exact Packet]. intros p P. rewrite B'. apply B. intros i InL. specialize (Bound i InL). lia.
 Qed.
+Definition transmit := transmit_with false.
 End Send.

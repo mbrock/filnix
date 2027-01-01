@@ -8,7 +8,7 @@ From Backend Require Import Asm Plan Layout Fuse Regs SelectLayout SelectWindows
   EmitInst Emit Amd64File Amd64ProcedureLoop SelectMoves SelectPacket SelectCall SelectResult SelectReservation SelectOutgoing SelectTransmit
   Amd64LoopGuard Amd64Survives Amd64AuditCompiler Amd64Compiled Located SelectDriver SelectInv SelectRoutes SelectImportLane.
 Import ListNotations.
-From Backend Require SelectMixedCaller SelectMixedSend.
+From Backend Require SelectMixedCaller SelectMixedSend SelectPrivatePacket.
 Local Open Scope string_scope.
 Local Open Scope list_scope.
 Local Open Scope nat_scope.
@@ -170,17 +170,10 @@ Proof.
   all: apply Forall_app; split; [apply load_free|destruct k; repeat constructor].
 Qed.
 
-Lemma setup_free rc private ws code :
-  Forall (fun line => uninterrupted (outside_code code) line = true) (setup_lines rc private ws).
+Lemma setup_free rc ws code :
+  Forall (fun line => uninterrupted (outside_code code) line = true) (SelectPrivatePacket.setup rc ws).
 Proof.
-  pose proof (load_free rc code) as One.
-  assert (Regs : forall words rs, Forall (fun line => uninterrupted (outside_code code) line = true) (loads rc words rs)).
-  { induction words as [|[k src] words IH]; intros [|r rs]; try constructor.
-    cbn [loads]. apply Forall_app. auto. }
-  unfold setup_lines. rewrite !Forall_app. split; [unfold reserve; destruct (_ >? _)%Z; repeat constructor|].
-  split; [|auto]. generalize (Z.of_nat (holes private)).
-  induction (skipn (holes private) (skipn 4 ws)) as [|[k src] words IH]; intro i; [constructor|].
-  cbn [stack_lines]. apply Forall_app. split; [apply One|now constructor].
+  apply SelectPrivatePacket.setup_forall; [apply mixed_free|apply load_free].
 Qed.
 
 (** The caller releases its argument space and saves the result

@@ -279,6 +279,7 @@ AMD64 = Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Asm Amd64Xmm Amd64Tota
   SelectAllocate SelectAllocForm SelectAllocResult SelectAllocRun SelectAllocExample \
   SelectFramed SelectFramedExample SelectFramedCall SelectFreedExample SelectContext SelectAdmission \
   SelectProjection SelectNestedAdmission SelectPrefix SelectFramedSafety SelectRebase \
+  SelectPrivatePacket \
   SelectScalar SelectSuspended SelectLiveness SelectOutermost SelectLifetime SelectReturnExample SelectFloatEntry SelectForwardTrace SelectForwardKeep LocatedEvidence SelectFlow SelectResult SelectBank SelectBankGrow SelectRest SelectReserved SelectInv SelectLocal SelectImportLane SelectDirect SelectCallee SelectCallRoots SelectDirectPacket SelectDirectSend SelectInvoke DirectStack \
   SelectSignature SelectFastSource SelectFastStep SelectFastTarget SelectFastCall SelectFastGuard SelectFastSetup SelectFastInvoke SelectFastForm SelectFastWindow SelectFastPrefix \
   SelectGenericSend SelectGenericSetup SelectGenericCaller SelectGenericEntry SelectGenericFrame SelectGenericInvoke SelectGenericJump SelectGenericLines \
@@ -289,6 +290,7 @@ AMD64 = Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Asm Amd64Xmm Amd64Tota
   SelectBridge SelectBridgeExample \
   SelectDataFlags SelectDataDecision SelectDataTest SelectDataGuard SelectDataPacket SelectDataFrame SelectDataExit SelectDataCall SelectDataSetup SelectDataRun \
   SelectSilentFlight SelectFamilies SelectRecursive SelectCallback SelectDataExample SelectTupleExample SelectPacketExample SelectLongPacket SelectFastExample SelectForwardExample SelectFunctionArgument SelectLocalGap SelectFunctionGetExample SelectWeakExample SelectFunctionStore SelectReturnSize SelectWindows SelectReport SelectHalf SelectGuard SelectRenew SelectAccessSource SelectAccessStep SelectLoadLine \
+  SelectCallSupport \
   SelectAccessSetup SelectAccessRun SelectAccessPath SelectLoadResult SelectLoadSegment SelectLoadForm SelectLoad SelectBranch SelectOperands \
   SelectStoreHeap SelectLiteral SelectStoreLine SelectStoreFrame SelectStoreForm SelectStoreResult \
   SelectStoreRetained SelectStoreSegment SelectStoreLinks SelectStore \

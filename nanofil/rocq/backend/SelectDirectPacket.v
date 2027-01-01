@@ -93,29 +93,29 @@ Proof.
   rewrite Stack,Reg,Moves,Bank. unfold reserve,release. cbn [typed_locations bank_locations map]. now rewrite <- !app_assoc.
 Qed.
 
-Lemma integer_packet rc s u e R args xs zs : mixed rc s u e R args xs zs ->
-  Forall (fun w => word_class w = W \/ word_class w = L) (Abi.fast_args args) -> packed rc s u e R args xs zs.
-Proof.
-  intro Given. induction Given; intro Types; [constructor| |].
-  - destruct k; try discriminate; inversion Types as [|? ? Kind Rest]; subst;
-      destruct Kind as [Eq|Eq]; try discriminate; injection H as <-;
-      [apply (integer _ _ _ _ _ true)|apply (integer _ _ _ _ _ false)]; auto.
-  - inversion Types as [|? ? _ Rest]; subst. inversion Rest; subst.
-    eapply SelectPacket.pointer; eauto.
-Qed.
-
 Definition extra_moves private ws := andb private (negb (reservation ws =? 0)).
 Definition supported private ws := extra_moves private ws = true ->
-  Forall (fun w => word_class w = W \/ word_class w = L) ws.
+  Forall (fun w => exists half, class_half (word_class w) = Some half) ws.
 
 Lemma ordinary_moves private ws : extra_moves private ws = false -> private = false \/ reservation ws = 0.
 Proof. unfold extra_moves. destruct private; cbn; intro E; [right|now left]. now apply Bool.negb_false_iff, Z.eqb_eq in E. Qed.
 
 Definition supports private ws := if extra_moves private ws then
-  forallb (fun w => match word_class w with W | L => true | _ => false end) ws else true.
+  forallb (fun w => match class_half (word_class w) with Some _ => true | None => false end) ws else true.
 
 Lemma supports_ok private ws : supports private ws = true -> supported private ws.
 Proof.
   unfold supports,supported. intros Test Extra. rewrite Extra in Test. apply Forall_forall.
-  intros w Member. apply forallb_forall with (x:=w) in Test; [|exact Member]. destruct (word_class w); auto; discriminate.
+  intros w Member. apply forallb_forall with (x:=w) in Test; [|exact Member].
+  destruct (class_half (word_class w)); [eexists; reflexivity|discriminate].
+Qed.
+
+(** A mixed packet already gives each word a width, even when its
+    caller must use the extra registers. *)
+Lemma mixed_supports private rc s u e R args xs zs : mixed rc s u e R args xs zs ->
+  supports private (Abi.fast_args args) = true.
+Proof.
+  intro Given. unfold supports. destruct (extra_moves _ _); [|reflexivity].
+  pose proof (mixed_fit _ _ _ _ _ _ _ _ Given) as Fits. clear Given.
+  induction Fits as [|w z ws zs (h & K & _) Fits IH]; [reflexivity|]. cbn [forallb]. now rewrite K,IH.
 Qed.
