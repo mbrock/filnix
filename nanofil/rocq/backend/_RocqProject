@@ -3187,6 +3187,7 @@ ServiceReturn.v
 RemoteFixed.v
 RemoteSelect.v
 RemoteFixedSite.v
+FixedSlots.v
 PortableStart.v
 PortableSafety.v
 RemoteFixedControl.v
