@@ -2929,6 +2929,7 @@ ColdSafety.v
 ColdOverlap.v
 ColdCrossing.v
 ColdHandlers.v
+ColdRows.v
 ColdLoan.v
 ColdLoanLimit.v
 ColdLoanControl.v

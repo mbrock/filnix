@@ -33,6 +33,7 @@ Variable V : @views count.
 Variable providers : list (name * id).
 Variable library : id -> LibraryOffer.manifest.
 Variable provide : id -> name -> bool.
+Variable plain : id -> name -> bool.
 Variable marks : id -> bool.
 Variable start : id.
 Variable first : function_call.
@@ -425,7 +426,7 @@ Proof.
 Qed.
 
 Hypothesis Grants : DirectGrants.guarded_grants files V first locate relocate.
-Hypothesis Supply : Joint.Supply_with (extra:=extra) (loader:=loader) raw units V providers locate relocate library provide marks start first.
+Hypothesis Supply : Joint.Supply_with (extra:=extra) (loader:=loader) raw units V providers locate relocate library plain marks start first.
 Let actual := RemoteActual.actual (extra:=extra) raw locate relocate V providers shared.
 Let policy i D := ColdPolicy.policy (extra:=extra) raw locate units relocate V providers start first T data hs storage frames gs i D ptr actual.
 

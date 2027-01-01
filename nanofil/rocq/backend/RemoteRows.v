@@ -136,13 +136,13 @@ Qed.
 
 (** The entry item and the activation must name the same allocator
     context. Both come from lowering the same function in this file. *)
-Theorem rows_with library provide marks dyn local i D c ys call pl rc p K ro words :
+Theorem rows_with library provide {plain} marks dyn local i D c ys call pl rc p K ro words :
   let how := BufferedOrigin.packet ys (call_arguments c) in let md := program (files i) in let f := call_function c in
   (forall k, built (files k)) ->
   FixedActivation.admission (at_file V start) (files start) first ->
   Joint.checked_with raw units V providers locate relocate library provide marks dyn local = true ->
   DirectGrants.guarded_grants files V first locate relocate ->
-  Joint.Supply_with (extra:=extra) (loader:=loader) raw units V providers locate relocate library provide marks start first ->
+  Joint.Supply_with (extra:=extra) (loader:=loader) raw units V providers locate relocate library plain marks start first ->
   entry i D c how -> label_pc (code (files i)) (call_label c) = Some p ->
   variadic_func f = true -> PacketRoot.adapter c = true -> MissEntry.entry (active_world V i D) md c K ro call ys words rc ->
   Abi.lower_function (Abi.module_symbols md) f = Some pl ->
@@ -183,7 +183,7 @@ Qed.
 
 (** The crossing must identify a checked body at the destination.
     The proof supplies the rows and restarts the private cuts itself. *)
-Theorem missed_with library provide marks dyn local log rest i p u j q v D c how d child bound receive :
+Theorem missed_with library provide {plain} marks dyn local log rest i p u j q v D c how d child bound receive :
   let frame := Suspend i (S p) D c receive in let md := program (files j) in
   let f := call_function child in let dst := active_world V j d in let L := NextChoice.links files owner in
   let origin := RemoteActual.origin (extra:=extra) raw locate relocate V providers frame how j d child bound in
@@ -193,7 +193,7 @@ Theorem missed_with library provide marks dyn local log rest i p u j q v D c how
   LinkedRows.environments L ->
   Joint.checked_with raw units V providers locate relocate library provide marks dyn local = true ->
   DirectGrants.guarded_grants files V first locate relocate ->
-  Joint.Supply_with (extra:=extra) (loader:=loader) raw units V providers locate relocate library provide marks start first ->
+  Joint.Supply_with (extra:=extra) (loader:=loader) raw units V providers locate relocate library plain marks start first ->
   Push.crossing files locate relocate start first (BufferedOrigin.lender first) log i p u j q v ->
   explains_with (extra:=extra) (loader:=loader) files locate units relocate V L start first log rest i i D c how ->
   entry i D c how -> GenericMiss.miss_roots files locate relocate V L extra i p u j q D c how d child bound receive ->
@@ -216,6 +216,6 @@ Qed.
 End Loaded.
 Let policy := JointInvariant.policy_by (extra:=extra) ptr raw locate units relocate V providers start first actual.
 Definition borrow := borrow_with policy.
-Definition rows := @rows_with None policy.
-Definition missed := @missed_with None policy.
+Definition rows library provide := @rows_with None policy library provide provide.
+Definition missed library provide := @missed_with None policy library provide provide.
 End Image.
