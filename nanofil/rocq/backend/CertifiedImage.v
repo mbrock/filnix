@@ -6,7 +6,7 @@
 From Stdlib Require Import List Bool ZArith.
 From Nanofil Require Import Syntax ValidFast.
 From Backend Require Import Asm Amd64Compiled Amd64AuditCompiler Amd64Labels SelectDriver SelectReads.
-From Backend Require Certified CertifiedShared CertifiedStructure ImageBuild ImageEnvironment ImageFold
+From Backend Require Amd64ProcedureLoop Certified CertifiedShared CertifiedStructure ImageBuild ImageEnvironment ImageFold
   Encode Gimso ImageLines Regs SelectFamilies.
 Local Open Scope Z_scope.
 
@@ -40,6 +40,31 @@ Proof.
   exact (proj1 (proj1 (replay _ _) Rest)).
 Qed.
 
+(** The machine jumps to the line after a label. The linker instead
+    records the address of the label itself. Certification rules out
+    duplicate definitions, and the line table gives both positions
+    the same byte offset, even when several labels occur in a row. *)
+Lemma labels table base listing points i :
+  unique_labels (listing i) = true -> ImageLines.checked (listing i) (points i) = true ->
+  (forallb (ImageBuild.local table base listing points i) (listing i) = true <->
+   forall n s, nth_error (listing i) n = Some (Label (LSym s)) ->
+     ImageEnvironment.symbol table i s = Some (base + ImageLines.offset (points i) n)).
+Proof.
+  intros Unique Lines.
+  assert (At : forall n s, nth_error (listing i) n = Some (Label (LSym s)) ->
+    (ImageBuild.local table base listing points i (Label (LSym s)) = true <->
+     ImageEnvironment.symbol table i s = Some (base + ImageLines.offset (points i) n))).
+  { intros n s Here. destruct (nth_error_split _ _ Here) as (pre & post & Code & Len).
+    destruct (ImageLines.landing _ _ Lines _ _ Here) as (_ & q & _ & _ & _ & Offset).
+    unfold ImageBuild.local. rewrite (Amd64ProcedureLoop.label_pc_at _ _ _ _ Unique Code),Len,
+      <- (Offset _ eq_refl). destruct (ImageEnvironment.symbol table i s) as [x|];
+      [rewrite Z.eqb_eq; split; congruence|split; discriminate]. }
+  rewrite forallb_forall. split.
+  - intros All n s Here. apply (At n s Here). exact (All _ (nth_error_In _ _ Here)).
+  - intros All [[|s]| | |] Member; try reflexivity.
+    destruct (In_nth_error _ _ Member) as [n Here]. apply (At n s Here). now apply All.
+Qed.
+
 (** For any number of certified files, the first image check has
     only the base address, line positions, local labels and symbol
     environment left to check. Later checks still have to justify
@@ -49,17 +74,25 @@ Theorem placement table base source listing points count :
   (ImageBuild.check table base source listing points count = true <->
    0 <= base < 2^48 /\ forall i, (i < count)%nat ->
      ImageLines.checked (listing i) (points i) = true /\
-     forallb (ImageBuild.local table base listing points i) (listing i) = true /\
+     (forall n s, nth_error (listing i) n = Some (Label (LSym s)) ->
+       ImageEnvironment.symbol table i s = Some (base + ImageLines.offset (points i) n)) /\
      exists env, ImageEnvironment.candidate table ImageBuild.inert i (source i) = Some env).
 Proof.
-  intro Certified. unfold ImageBuild.check.
+  intro Certified.
+  assert (File : forall i, (i < count)%nat ->
+    ImageBuild.replay (source i) (listing i) = true /\ unique_labels (listing i) = true).
+  { intros i I. pose proof (proj1 (proj1 (replay _ _) (Certified i I))) as R.
+    destruct (ImageBuild.compiled _ _ R) as (_ & _ & os & _ & _ & Unique). now split. }
+  unfold ImageBuild.check.
   rewrite !andb_true_iff,Z.leb_le,Z.ltb_lt,forallb_forall.
   split; intros [Base All]; split; try exact Base; intros i I.
   - assert (Member : In i (seq 0 count)) by (apply in_seq; split; [apply Nat.le_0_l|exact I]).
     specialize (All i Member).
     unfold ImageBuild.check_file in All. rewrite !andb_true_iff in All.
-    destruct All as [[[_ Lines] Labels] Env]. split; [exact Lines|]. split; [exact Labels|].
-    destruct (ImageEnvironment.candidate table ImageBuild.inert i (source i)) eqn:E; [eauto|discriminate].
+    destruct All as [[[_ Lines] Labels] Env]. split; [exact Lines|]. split.
+    + exact (proj1 (labels _ _ _ _ _ (proj2 (File i I)) Lines) Labels).
+    + destruct (ImageEnvironment.candidate table ImageBuild.inert i (source i)) eqn:E; [eauto|discriminate].
   - apply in_seq in I as [_ I]. destruct (All i I) as [Lines [Labels [env Env]]].
-    unfold ImageBuild.check_file. rewrite (proj1 (proj1 (replay _ _) (Certified i I))),Lines,Labels,Env. reflexivity.
+    destruct (File i I) as [Replay Unique]. unfold ImageBuild.check_file.
+    rewrite Replay,Lines,(proj2 (labels table base listing points i Unique Lines) Labels),Env. reflexivity.
 Qed.
