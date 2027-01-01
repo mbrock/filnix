@@ -58,5 +58,6 @@ Proof.
     + destruct Ask as (_ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & Src & Enter & _).
       exact (BackingStep.push _ _ _ _ _ _ _ Here Src Enter).
   - destruct IHWhy as [Here Tail]. split; [exact Here|constructor; assumption].
+  - contradiction.
 Qed.
 End Image.

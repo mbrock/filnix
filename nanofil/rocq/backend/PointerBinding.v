@@ -91,7 +91,7 @@ Lemma history start first log stack i caller D c how :
 Proof.
   induction 1; cbn zeta in *.
   1: split; [intro;reflexivity|constructor].
-  all: destruct IHexplains_extended_roots as [Now Saved].
+  all: destruct IHexplains_with as [Now Saved].
   all: try solve [split; [intro;reflexivity|constructor; [exact Now|exact Saved]]].
   all: try solve [split; [exact Now|constructor; [exact Now|exact Saved]]].
   - apply Forall_cons_iff in Saved as [Top Rest]. split; [exact Top|exact Rest].
@@ -116,7 +116,7 @@ Lemma origins start first log stack i caller D c how :
 Proof.
   induction 1; cbn zeta in *.
   1: split; [now left|constructor].
-  all: destruct IHexplains_extended_roots as [Now Saved].
+  all: destruct IHexplains_with as [Now Saved].
   all: try solve [split; [now left|constructor; [exact Now|exact Saved]]].
   all: try solve [split; [exact Now|constructor; [exact Now|exact Saved]]].
   - apply Forall_cons_iff in Saved as [Top Rest]. split; [exact Top|exact Rest].

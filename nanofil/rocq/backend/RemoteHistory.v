@@ -66,7 +66,7 @@ Theorem history log rest i caller D c how :
 Proof.
   induction 1; cbn zeta in *.
   1: split; [intro; now left|exact I].
-  all: destruct IHexplains_extended_roots as [Now Saved].
+  all: destruct IHexplains_with as [Now Saved].
   all: try solve [split; [intro; now left|split; [exact (Now eq_refl)|exact Saved]]].
   - split; [|split; [exact (Now eq_refl)|exact Saved]]. intros ->. destruct H0 as [Ne _]. contradiction.
   - destruct Saved as [Top Tail]. split; [intro; exact Top|exact Tail].

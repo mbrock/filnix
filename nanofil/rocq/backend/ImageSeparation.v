@@ -92,6 +92,7 @@ Proof.
   - right. eauto 8.
   - exfalso. eapply outgoing_not_packet; eassumption.
   - exfalso. match goal with H : nth_error _ _ = Some (ins0 _ [plt _]) |- _ => rewrite H in At; discriminate At end.
+  - contradiction.
 Qed.
 
 Theorem miss_or_refused i p u j q D o how D' c bound r E0 a from reply : built (files j) ->
@@ -143,6 +144,7 @@ Proof.
       destruct H as (d0 & raw & s & cfg & F & [Line _] & _) end. clash Line At.
   - exfalso. eapply outgoing_not_fast; eassumption.
   - exfalso. match goal with H : nth_error _ _ = Some (ins0 _ [plt _]) |- _ => rewrite H in At; discriminate At end.
+  - contradiction.
 Qed.
 Import BufferedEvent.
 
@@ -154,7 +156,7 @@ Lemma labels_by log rest i caller D c how : E log rest i caller D c how ->
 Proof.
   induction 1; cbn zeta in *.
   { exists (mark first). auto. }
-  all: destruct IHexplains_extended_roots as (x & Eq & Head); cbn [stack_of]; rewrite Eq.
+  all: destruct IHexplains_with as (x & Eq & Head); cbn [stack_of]; rewrite Eq.
   - rewrite (Head eq_refl). eexists. split; [reflexivity|]. intros _. apply label_at.
     match goal with R : direct_route _ _ _ _ _ _ |- _ => exact (proj2 (proj2 R)) end.
   - rewrite (Head eq_refl). eexists. split; [reflexivity|]. intros _. apply label_at. assumption.
@@ -177,6 +179,7 @@ Proof.
     + match goal with R : generic_route _ _ _ _ _ _ |- _ => exact (proj2 (proj2 (proj2 (proj2 R)))) end.
   - rewrite (Head eq_refl). eexists. split; [reflexivity|]. intro Same. contradict Same.
     match goal with R : getter_route _ _ _ _ _ _ |- _ => exact (not_eq_sym (proj1 R)) end.
+  - contradiction.
 Qed.
 Lemma different log before i D origin rest D' other w md how next : E log before i i D origin how ->
   BufferedOrigin.buffered origin = true -> E log rest i i D' other next -> ready w md other -> False.
@@ -232,6 +235,7 @@ Proof.
         destruct H as (_ & _ & _ & _ & _ & _ & _ & Line & _) end.
     all: match goal with H : nth_error _ _ = Some (ins0 _ [plt _]) |- _ =>
       pose proof (eq_trans (eq_sym H) Line) as Bad; discriminate Bad end.
+  - contradiction.
 Qed.
 End Sep.
 End PrivateRoots.

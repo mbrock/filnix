@@ -26,7 +26,7 @@ From Backend Require Import Asm Layout Amd64Word Amd64Memory Amd64Machine Amd64S
 From Backend Require GenericMiss Refusal BufferEntry Amd64ByteOpenLookup Amd64WordFile.
 From Backend Require BufferedOrigin BufferedEvent LinkedIR ImageViews PacketRoot FastEvent.
 From Backend Require ImageGlobals BufferedGetter InitialCaps Ownership.
-From Backend Require PrivateHeap.
+From Backend Require PrivateHeap ColdRequest.
 From Backend Require Import SelectLocalSpace.
 Import ListNotations.
 Local Open Scope string_scope.
@@ -140,76 +140,83 @@ Proof.
 Qed.
 
 Section Roots.
-Context {extra : list Values.ptr}.
-Inductive explains_extended_roots : list (@event count) -> list (@suspended count * BufferedOrigin.binding) -> id -> id -> footprint -> function_call -> BufferedOrigin.binding -> Prop :=
-| start_at : explains_extended_roots [] [] start start (registered_frame (ImageViews.at_file V start)) first BufferedOrigin.ordinary
+Context {extra : list Values.ptr} {loader : option ColdRequest.snapshot}.
+Inductive explains_with : list (@event count) -> list (@suspended count * BufferedOrigin.binding) -> id -> id -> footprint -> function_call -> BufferedOrigin.binding -> Prop :=
+| start_at : explains_with [] [] start start (registered_frame (ImageViews.at_file V start)) first BufferedOrigin.ordinary
 | override_call log rest i D origin how p u j q site b xs m F thread D' name :
     let A := files i in let B := files j in let w := active i D in
     let k := address_of (addr A) (S p) in let c := invoke b xs m u k in
-    explains_extended_roots log rest i i D origin how -> overrides files units i name j q ->
+    explains_with log rest i i D origin how -> overrides files units i name j q ->
     direct_ask w A origin site b xs m p u F thread D' name -> direct_route L A B site b q ->
     child_account extra j c BufferedOrigin.ordinary ->
-    explains_extended_roots (into i p u j q :: log)
+    explains_with (into i p u j q :: log)
       ((Suspend i (S p) D origin (receives_roots L extra A B w D' F c k site xs m),how) :: rest) j j D' c BufferedOrigin.ordinary
 | thunk_call log rest i D origin how p u j q site b xs m F thread D' :
     let A := files i in let B := files j in let w := active i D in
     let k := address_of (addr A) (S p) in let c := invoke b xs m u k in
-    explains_extended_roots log rest i i D origin how -> ask w A origin site b xs m p u F thread D' ->
+    explains_with log rest i i D origin how -> ask w A origin site b xs m p u F thread D' ->
     routes L A B site b u -> label_pc (code B) (symbol_name b) = Some q ->
     child_account extra j c BufferedOrigin.ordinary ->
-    explains_extended_roots (into i p u j q :: log)
+    explains_with (into i p u j q :: log)
       ((Suspend i (S p) D origin (receives_roots L extra A B w D' F c k site xs m),how) :: rest) j j D' c BufferedOrigin.ordinary
 | generic_call log rest i D origin how p u j q site b xs m F thread D' r :
     let A := files i in let B := files j in let w := active i D in
     let k := address_of (addr A) (S p) in let c := invoke b xs m u k in
-    explains_extended_roots log rest i i D origin how ->
+    explains_with log rest i i D origin how ->
     SelectLibrary.generic_ask w (program A) (addr A) (table A) origin site b xs m p u F thread D' ->
     getter_route files locate i j r (site_name site) -> defines_packet B site -> generic_route L A B site b q ->
     child_account extra j c BufferedOrigin.ordinary ->
-    explains_extended_roots (into i p u j q :: log)
+    explains_with (into i p u j q :: log)
       ((Suspend i (S p) D origin (generic_receives_roots L extra A B w D' F c k site xs m),how) :: rest) j j D' c BufferedOrigin.ordinary
 | getter_call log rest i D origin how p u j q n receive l :
-    explains_extended_roots log rest i i D origin how -> getter_route files locate i j q n ->
+    explains_with log rest i i D origin how -> getter_route files locate i j q n ->
     nth_error (code (files i)) p = Some l -> helper_form l = ins0 "call" [plt (getter_symbol (name_text n))] ->
     getter_request files (active i D) origin i j n l u receive ->
-    explains_extended_roots (into i p u j q :: log) ((Suspend i (S p) D origin receive,how) :: rest) j i D origin how
+    explains_with (into i p u j q :: log) ((Suspend i (S p) D origin receive,how) :: rest) j i D origin how
 | resume_at log rest frame previous j caller D c how v :
-    explains_extended_roots log ((frame,previous) :: rest) j caller D c how -> accepts frame v ->
-    explains_extended_roots (back j (owner frame) (resume frame) v :: log) rest (owner frame) (owner frame) (saved frame) (parent frame) previous
+    explains_with log ((frame,previous) :: rest) j caller D c how -> accepts frame v ->
+    explains_with (back j (owner frame) (resume frame) v :: log) rest (owner frame) (owner frame) (saved frame) (parent frame) previous
 | fast_call log rest i D origin how p u j q D' c receive :
-    explains_extended_roots log rest i i D origin how -> FastEvent.fast_roots files locate relocate V L (extra:=extra) i p u j q D origin how D' c receive ->
+    explains_with log rest i i D origin how -> FastEvent.fast_roots files locate relocate V L (extra:=extra) i p u j q D origin how D' c receive ->
     child_account extra j c BufferedOrigin.ordinary ->
-    explains_extended_roots (into i p u j q :: log)
+    explains_with (into i p u j q :: log)
       ((Suspend i (S p) D origin receive,how) :: rest) j j D' c BufferedOrigin.ordinary
 | missed_call log rest i D origin how p u j q D' c bound receive :
-    explains_extended_roots log rest i i D origin how -> GenericMiss.miss_roots files locate relocate V L extra i p u j q D origin how D' c bound receive ->
+    explains_with log rest i i D origin how -> GenericMiss.miss_roots files locate relocate V L extra i p u j q D origin how D' c bound receive ->
     child_account extra j c bound ->
-    explains_extended_roots (into i p u j q :: log)
+    explains_with (into i p u j q :: log)
       ((Suspend i (S p) D origin receive,how) :: rest) j j D' c bound
 | refused_call log rest i D origin how p u j q receive :
-    explains_extended_roots log rest i i D origin how -> Refusal.refused_roots files locate relocate V L extra i p u j q D origin how receive ->
-    explains_extended_roots (into i p u j q :: log)
+    explains_with log rest i i D origin how -> Refusal.refused_roots files locate relocate V L extra i p u j q D origin how receive ->
+    explains_with (into i p u j q :: log)
       ((Suspend i (S p) D origin receive,how) :: rest) j i D origin how
 | buffered_call log rest i D origin how p u j q D' c receive :
-    explains_extended_roots log rest i i D origin how -> BufferedEvent.buffered_call_roots files locate units V L (extra:=extra) i p u j q D origin how D' c receive ->
+    explains_with log rest i i D origin how -> BufferedEvent.buffered_call_roots files locate units V L (extra:=extra) i p u j q D origin how D' c receive ->
     child_account extra j c BufferedOrigin.ordinary ->
-    explains_extended_roots (into i p u j q :: log)
+    explains_with (into i p u j q :: log)
       ((Suspend i (S p) D origin receive,how) :: rest) j j D' c BufferedOrigin.ordinary
 (** The caller received the packet. The getter receives no stack arguments. *)
 | buffered_getter log rest i D origin how p u j q n receive :
-    explains_extended_roots log rest i i D origin how -> getter_route files locate i j q n ->
+    explains_with log rest i i D origin how -> getter_route files locate i j q n ->
     nth_error (code (files i)) p = Some (ins0 "call" [plt (getter_symbol (name_text n))]) ->
     BufferedGetter.request files (active i D) origin how i j n u receive ->
-    explains_extended_roots (into i p u j q :: log)
+    explains_with (into i p u j q :: log)
+      ((Suspend i (S p) D origin receive,how) :: rest) j i D origin how
+(** Only a checked table miss can take this edge. The helper borrows
+    the caller's frame and returns to the same binding. *)
+| relocated_getter log rest i D origin how p u j q receive :
+    explains_with log rest i i D origin how ->
+    ColdRequest.relocated files locate relocate V i j D origin loader how p q u receive ->
+    explains_with (into i p u j q :: log)
       ((Suspend i (S p) D origin receive,how) :: rest) j i D origin how.
 (** With a nonempty list, we consider explanations in which each function
     sees the private roots registered when it enters. The theorem must
     show that every reachable machine state has such an explanation. *)
-Definition safe_extended_roots : Prop :=
+Definition safe_with : Prop :=
   forall log i p u, reaches files locate relocate start first log i p u -> let A := files i in
     recognised (code A) p /\ progress files locate relocate i p u /\
-    (exists rest caller D c how, explains_extended_roots log rest i caller D c how) /\
-    forall rest caller D c how, explains_extended_roots log rest i caller D c how ->
+    (exists rest caller D c how, explains_with log rest i caller D c how) /\
+    forall rest caller D c how, explains_with log rest i caller D c how ->
       (forall op suf args h x v, nth_error (code A) p = Some (Ins op suf args) ->
         FunctionImage.step files locate relocate i p h (Ins op suf args) u = Some (done (Procedure (Returned x)),v) ->
         rest = [] /\ x = SelectReturn.caller_pc (call_machine first)) /\
@@ -220,6 +227,8 @@ Definition safe_extended_roots : Prop :=
       forall access, amd64_attempts (addr A) p u access ->
         owns BufferEntry.owned (rt A) (code A) c ir u access \/ capability_permits ir access.
 End Roots.
+Definition explains_extended_roots {extra} := @explains_with extra None.
+Definition safe_extended_roots {extra} := @safe_with extra None.
 Definition explains_extended := @explains_extended_roots [].
 Definition safe_extended := @safe_extended_roots [].
 
@@ -260,12 +269,12 @@ Definition tied c how := match how with
       BufferEntry.buffer c = true /\ call_arguments c = (if variadic_func f then xs else ys) /\
       exists r args words fr, indirect_call_conv f r args xs = Some (Converted ys words) /\ packet_frame f (ys,xs) = Some fr
   end.
-Theorem threaded {extra} log stack i caller D c how : explains_extended_roots (extra:=extra) log stack i caller D c how ->
+Theorem threaded {extra loader} log stack i caller D c how : explains_with (extra:=extra) (loader:=loader) log stack i caller D c how ->
   tied c how /\ Forall (fun fh => tied (parent (fst fh)) (snd fh)) stack.
 Proof.
   induction 1; cbn zeta in *.
   1: split; [exact I|constructor].
-  all: destruct IHexplains_extended_roots as [Now Saved].
+  all: destruct IHexplains_with as [Now Saved].
   all: try solve [split; [exact I|constructor; [exact Now|exact Saved]]].
   all: try solve [split; [exact Now|constructor; [exact Now|exact Saved]]].
   - apply Forall_cons_iff in Saved as [Top Rest]. split; [exact Top|exact Rest].

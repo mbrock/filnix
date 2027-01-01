@@ -85,6 +85,7 @@ Lemma back log stack j who d child how : built_at_calls files locate units reloc
 Proof.
   intros Good Root X. induction X; intros r0 i0 j0 d0 c0 Runs Past.
   1: split; [reflexivity|exists []; split; [reflexivity|constructor]].
+  all: try contradiction.
   all: assert (Suffix : exists r i j d c, old log r i j d c) by
     (inversion Past; subst; do 5 eexists; eassumption).
   all: destruct Runs as [(pc & state & Run) Earlier].

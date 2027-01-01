@@ -11,11 +11,11 @@ Context {extra : list Values.ptr}.
 Section Image.
 Context {count : nat} (files : Fin.t count -> file) (V : @views count).
 
-Local Lemma carried_by locate units relocate L start first log rest j i D c how
+Local Lemma carried_by {loader} locate units relocate L start first log rest j i D c how
     (P : Fin.t count -> function_call -> BufferedOrigin.binding -> Prop) :
   (forall k x b, entry_account files V L first k x b -> P k x b) ->
   P start first BufferedOrigin.ordinary ->
-  explains_extended_roots (extra:=extra) files locate units relocate V L start first log rest j i D c how ->
+  explains_with (extra:=extra) (loader:=loader) files locate units relocate V L start first log rest j i D c how ->
   P i c how /\ Forall (fun pair => P (owner (fst pair)) (parent (fst pair)) (snd pair)) rest.
 Proof.
   intros Project Root Why. induction Why.
@@ -27,9 +27,9 @@ Qed.
 
 (** Each saved call keeps its own binding. Returning restores the
     original account even when the callee used a different convention. *)
-Lemma carried locate units relocate L start first log rest j i D c how :
+Lemma carried {loader} locate units relocate L start first log rest j i D c how :
   entry_account files V L first start first BufferedOrigin.ordinary ->
-  explains_extended_roots (extra:=extra) files locate units relocate V L start first log rest j i D c how ->
+  explains_with (extra:=extra) (loader:=loader) files locate units relocate V L start first log rest j i D c how ->
   entry_account files V L first i c how /\ Forall (fun pair =>
     entry_account files V L first (owner (fst pair)) (parent (fst pair)) (snd pair)) rest.
 Proof. exact (carried_by locate units relocate L start first log rest j i D c how
@@ -37,9 +37,9 @@ Proof. exact (carried_by locate units relocate L start first log rest j i D c ho
 
 (** An ordinary root already supplies the space for its own file.
     Projecting just these facts does not require a larger root reserve. *)
-Lemma facts locate units relocate L start first log rest j i D c how :
+Lemma facts {loader} locate units relocate L start first log rest j i D c how :
   FixedActivation.admission (at_file V start) (files start) first -> globals files V (call_memory first) ->
-  explains_extended_roots (extra:=extra) files locate units relocate V L start first log rest j i D c how ->
+  explains_with (extra:=extra) (loader:=loader) files locate units relocate V L start first log rest j i D c how ->
   entry_facts files V i c.
 Proof.
   intros Ready Init Why. refine (proj1 (carried_by locate units relocate L start first log rest j i D c how

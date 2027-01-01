@@ -8,10 +8,10 @@ From Stdlib Require Fin.
 From Nanofil Require Import Syntax Semantics ExternalMachine.
 From Backend Require Import Asm Amd64Machine Amd64Flow Amd64Procedure Amd64ProcedureLoop Amd64File
   Gimso SelectRuntime SelectCrossEdge FunctionImage ImageExtended.
-From Backend Require ImageViews LinkedIR BufferedOrigin ImageHistory StackWindow SelectReturn BufferEntry.
+From Backend Require ImageViews LinkedIR BufferedOrigin ImageHistory StackWindow SelectReturn BufferEntry ColdRequest.
 Import ListNotations.
 Section PrivateRoots.
-Context {extra : list Values.ptr}.
+Context {extra : list Values.ptr} {loader : option ColdRequest.snapshot}.
 Section Prefix.
 Context {count:nat}.
 Local Abbreviation id := (Fin.t count).
@@ -26,7 +26,7 @@ Variable L : LinkedIR.links.
 Variable start : id.
 Variable first : function_call.
 Variable stack_owner : function_call.
-Let account := explains_extended_roots (extra:=extra) files locate units relocate V L start first.
+Let account := explains_with (extra:=extra) (loader:=loader) files locate units relocate V L start first.
 Let run := reaches files locate relocate start first.
 Let replay := ImageHistory.replay files locate relocate.
 Let returning := ImageHistory.returning files locate relocate.
@@ -35,8 +35,9 @@ Variable actual : @suspended count -> binding -> id -> id -> footprint -> functi
 Definition seen log i := exists rest caller D c how, account log rest i caller D c how.
 Definition same log later i := forall rest caller D c how,
   account log rest i caller D c how <-> account later rest i caller D c how.
-Definition covers log i p u := forall rest caller D c how, account log rest i caller D c how ->
+Definition covers_with log i p u := forall rest caller D c how, account log rest i caller D c how ->
   invariant rest i caller D c how p u.
+Local Abbreviation covers := covers_with.
 Definition matched rest i caller D c how j q v := exists frame prev tail,
   rest = (frame,prev)::tail /\ j = owner frame /\ q = resume frame /\ accepts frame v /\
   actual frame prev i caller D c how v.
@@ -46,11 +47,12 @@ Definition accepts_all log i j q v := forall rest caller D c how, account log re
 (** The selector chooses one child for each caller. Its continuation
     receives the return evidence for that very child, including the
     binding under which the child ran. *)
-Definition suspend log i p u j q := forall rest caller D c how, account log rest i caller D c how ->
+Definition suspend_with log i p u j q := forall rest caller D c how, account log rest i caller D c how ->
   caller = i /\ exists receive who B child bound, let frame := Suspend i (S p) D c receive in
     account (into i p u j q :: log) ((frame,how)::rest) j who B child bound /\
     forall v, receive v -> actual frame how j who B child bound v -> StackWindow.full stack_owner v ->
       replay i p u i (S p) v -> invariant rest i i D c how (S p) v.
+Local Abbreviation suspend := suspend_with.
 
 Local Unset Elimination Schemes.
 Inductive resumable : list (@event count) -> id -> nat -> machine -> Prop :=
@@ -99,7 +101,7 @@ Proof.
     exact (resume_at files locate units relocate V L start first later rest (Suspend i (S p) D c g)
       way j e R z tag t New Accept).
   - intros later t Same rest caller D [c way] After. unfold account in After. inversion After; subst.
-    match goal with H : @explains_extended_roots _ _ _ _ _ _ _ _ _ _ later ?s _ ?w ?B ?z ?tag |- _ =>
+    match goal with H : @explains_with _ _ _ _ _ _ _ _ _ _ _ later ?s _ ?w ?B ?z ?tag |- _ =>
       pose proof (proj2 (Same s w B (z,tag)) H) as Earlier end.
     unfold account in Earlier. inversion Earlier; subst; assumption.
 Qed.
@@ -181,7 +183,7 @@ Proof.
         -- now apply shallower.
 Qed.
 
-Theorem safe : safe_extended_roots (extra:=extra) files locate units relocate V L start first.
+Theorem safe_with : ImageExtended.safe_with (extra:=extra) (loader:=loader) files locate units relocate V L start first.
 Proof.
   intros log i p u Run A. destruct (prefixes _ _ _ _ Run) as [Stack Full].
   inversion Stack as [???? Seen Cover _]; subst. pose proof Seen as (r & a & d & f & way & Why).
@@ -195,3 +197,9 @@ Proof.
 Qed.
 End Prefix.
 End PrivateRoots.
+
+(** Ordinary callers have no loader snapshot. They keep the same
+    stack obligations and the same safety conclusion. *)
+Definition covers {extra count} := @covers_with extra None count.
+Definition suspend {extra count} := @suspend_with extra None count.
+Definition safe {extra count} := @safe_with extra None count.

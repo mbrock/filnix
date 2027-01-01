@@ -108,7 +108,7 @@ Proof.
       * injection Frame as Eq Pos _ _ _ _ _. subst k r.
         destruct Event as (a & site & cfg & F & zs & words & fr & [Line _] & _).
         exact (f_equal (fun l => match l with Some y => y | None => x end) (eq_trans (eq_sym At) Line)).
-      * inversion Child; subst; try discriminate; try assumption.
+      * inversion Child; subst; try discriminate; try assumption; try contradiction.
         all: match goal with H : getter_route _ _ _ _ _ _ |- _ => destruct H as [Ne _]; contradiction
           | H : Refusal.refused_roots _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ |- _ =>
             destruct H as (d' & a & s & cfg & F & (_ & _ & Away & _) & _); unfold foreign in Away;

@@ -12,7 +12,7 @@ From Backend Require ColdAlternative ColdCarry ColdDispatch ColdJoint ColdLocks 
   ColdExclusive ColdProvider DirectManifest DirectGetter DirectProvider DirectGrants NextChoice
   JointPolicy JointInvariant JointAudit ImagePolicy LinkedStack NativeEntry BufferedOrigin Push BufferEntry ImageHistory
   SelectCold SelectRetained SelectGetterRoots SelectHelper SelectRun Ownership Frozen FrozenCold ImageEnvironment
-  ImageExtended Spine StackWindow.
+  ImageExtended Spine StackWindow ColdRequest PushPlan.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope Z_scope.
@@ -161,6 +161,28 @@ Let cur c how := JointPolicy.cursor (private:=extra) raw locate units relocate V
 
 Let relocated j c := ColdDispatch.relocated raw locate relocate V providers i j D c T data hs s frames gs.
 Let why := ImageExtended.explains_extended_roots (extra:=extra) files locate units relocate V L start first.
+Let loader := Some (ColdRequest.Snapshot T data hs s frames gs).
+Let history := ImageExtended.explains_with (extra:=extra) (loader:=loader) files locate units relocate V L start first.
+
+(** Enabling the loader preserves every ordinary explanation. In
+    particular, it does not replace a published pair with a miss. *)
+Lemma enable log rest j caller d child bound :
+  why log rest j caller d child bound -> history log rest j caller d child bound.
+Proof.
+  intro Past. induction Past; try contradiction; econstructor; eassumption.
+Qed.
+
+(** A later getter can run after another table has already returned.
+    Neither kind of receipt requires erasing that earlier visit. *)
+Lemma explain log rest j q p u c how receive :
+  history log rest i i D c how ->
+  ColdDispatch.receipt raw locate relocate V providers i j D c T data hs s frames gs how p q u receive ->
+  history (into i p u j q::log) ((Suspend i (S p) D c receive,how)::rest) j i D c how.
+Proof.
+  intros Parent [(n & x & Route & At & Form & Getter)|Miss].
+  - eapply ImageExtended.getter_call; eassumption.
+  - exact (ImageExtended.relocated_getter files locate units relocate V L start first log rest i D c how p u j q receive Parent Miss).
+Qed.
 
 (** Every explanation of this miss must justify the provider's steps,
     even if the caller selected a different explanation. We recover
@@ -184,6 +206,22 @@ Proof.
   split; [exact (proj1 Route)|].
   exact (ColdJoint.visit (extra:=extra) raw locate units relocate V providers start first i j D c T data hs s frames gs
     how log rest n q p u v l K ro arr g a its Caller Build Entry Prefix Cross At Push Value Req Room State Roots Runtime Linked (Services j) Pair Batch).
+Qed.
+
+(** A getter cannot replace the body of its caller. The visit arm
+    of the stack invariant therefore works for any body predicate. *)
+Theorem handler body how c log rest j q p u v :
+  built A -> built (files j) ->
+  JointInvariant.entry (extra:=extra) raw locate units relocate V providers start first i D c how ->
+  ImagePolicy.prefix files locate relocate i c p u ->
+  Push.crossing files locate relocate start first (BufferedOrigin.lender first) log i p u j q v ->
+  LinkedStack.on_stack raw V providers start first -> DirectGrants.guarded_grants files V first locate relocate ->
+  loans -> Push.relocated (loader:=loader) files locate relocate V
+    (PushPlan.invariant raw locate relocate V providers first body
+      (JointInvariant.visit (extra:=extra) raw locate relocate V providers first)) i p u j q v rest D c how.
+Proof.
+  intros Caller Build Entry Prefix Cross Runtime Grants Loans receive Miss. right.
+  exact (every how c log rest j q p u v receive Caller Build Entry Prefix Cross Runtime Grants Loans Miss).
 Qed.
 
 Theorem classified how c log rest j q p u v :
@@ -260,5 +298,28 @@ Proof.
       * right. repeat first [assumption|reflexivity|split].
     + intros t (frame & prev & tail & Stack & _ & _ & Receipt & _) _ Replay.
       injection Stack as <- <- <-. exact (Resume t Receipt Replay).
+Qed.
+
+(** The first checked miss extends the original public history. A
+    matching return consumes exactly the receipt saved by that edge. *)
+Theorem suspend_with how c log rest j q p u v :
+  built A -> built (files j) -> ge_free (env A) = free_res -> ColdLinked.targets L ->
+  JointInvariant.entry (extra:=extra) raw locate units relocate V providers start first i D c how ->
+  ImagePolicy.prefix files locate relocate i c p u ->
+  Push.crossing files locate relocate start first (BufferedOrigin.lender first) log i p u j q v ->
+  LinkedStack.on_stack raw V providers start first -> DirectGrants.guarded_grants files V first locate relocate ->
+  loans -> why log rest i i D c how -> cur c how p u ->
+  exists receive who d child bound, let stack := (Suspend i (S p) D c receive,how)::rest in
+    history (into i p u j q::log) stack j who d child bound /\
+    forall t, Spine.matched evidence stack j who d child bound i (S p) t -> StackWindow.full (BufferedOrigin.lender first) t ->
+      ImageHistory.replay files locate relocate i p u i (S p) t -> cur c how (S p) t.
+Proof.
+  intros Caller Build Free Targets Entry Prefix Cross Runtime Grants Loans Why Current.
+  destruct (suspend how c log rest j q p u v Caller Build Free Targets Entry Prefix Cross Runtime Grants Loans Why Current)
+    as (receive & who & d & child & bound & Choice & Resume).
+  exists receive,who,d,child,bound. split; [|exact Resume].
+  destruct Choice as [Old|(-> & -> & -> & -> & Miss & _)].
+  - now apply enable.
+  - apply explain; [now apply enable|now right].
 Qed.
 End Policy.
