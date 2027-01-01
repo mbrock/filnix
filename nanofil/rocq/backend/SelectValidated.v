@@ -2,14 +2,15 @@
     The validator settles the classes and destinations. The allocator
     supplies each live operand. Together these facts settle integer
     choices and both plain and comparison branches whose edges need
-    neither moves nor polls. *)
+    neither moves nor polls. When a branch also computes the left
+    operand, its arithmetic can still need an instruction selection check. *)
 From Stdlib Require Import List String Bool.
 From Nanofil Require Import Term Maps Syntax Semantics Validate Walk Invariant.
 From Backend Require Import Asm Plan Fuse Abi Layout Emit Regs Amd64StaticUsesLines
   Amd64Survives Amd64Compiled SelectDriver SelectFamilies SelectJumpInput
   SelectResidual SelectDischarge SelectValidExit.
 From Backend Require LocatedLive SelectDataChecks SelectUnreachable SelectBranchChecks SelectFusedChecks
-  SelectChoiceItems SelectObligations.
+  SelectPairChecks SelectChoiceItems SelectObligations.
 Import ListNotations.
 Local Open Scope string_scope.
 
@@ -49,14 +50,16 @@ Section File.
 Context (borrowed enabled : bool) (md : Syntax.module).
 Let check := family_with borrowed enabled md.
 
+Definition pending_edges x eb t u :=
+  (pending (fn x) t = true -> checked_edge x eb t "t" = true) /\
+  (pending (fn x) u = true -> checked_edge x eb u "f" = true).
+
 Definition rest x eb j := match j with
   | EJumpPlain (PJump (JGoto t)) => pending (fn x) t = true -> check x = true
-  | EJumpPlain (PJump (JBranch _ t u)) | EJumpCmp _ _ _ _ t u =>
-      (pending (fn x) t = true -> checked_edge x eb t "t" = true) /\
-      (pending (fn x) u = true -> checked_edge x eb u "f" = true)
+  | EJumpPlain (PJump (JBranch _ t u)) | EJumpCmp _ _ _ _ t u => pending_edges x eb t u
+  | EJumpLetCmp _ h o args _ _ _ t u => SelectPairChecks.remaining (context x) h o args /\ pending_edges x eb t u
   | EJumpPlain (PReturnBuffer _) => False
-  | EJumpPlain _ => True
-  | _ => check x = true end.
+  | EJumpPlain _ => True end.
 
 (** The current family has no rule for a return through a buffer.
     No choice of entry policy changes this rejection. *)
@@ -76,7 +79,18 @@ Lemma terminator sy i f pl rc n eb : valid md = Some true -> In (IFunc f) md ->
   lower_function sy f = Some pl -> allocated_context sy f pl = Some rc -> nth_error (allocated_blocks pl) n = Some eb ->
   let x := Item i f pl rc (Terminator n eb) in rest x eb (eb_jump eb) -> check x = true.
 Proof.
-  intros V M Low C B x Need. destruct (eb_jump eb) as [j|c k q y t u|] eqn:J; [| |exact Need].
+  intros V M Low C B x Need. destruct (eb_jump eb) as [j|c k q y t u|q h o args c k y t u] eqn:J.
+  3: {
+    destruct (SelectPairChecks.checks md sy i f pl rc n eb q h o args c k y t u V M Low C B J)
+      as (Width & [code Cond] & Ghost & Run & Yes & No & [Pair _]).
+    destruct Need as [Prefix [T U]]. specialize (Pair Prefix). fold x in Ghost,Run,Pair.
+    pose proof (arm md sy x eb t "t" V M Low C Yes T) as TrueEdge.
+    pose proof (arm md sy x eb u "f" V M Low C No U) as FalseEdge.
+    assert (OK : SelectPair.fam_pair checked_edge x = true).
+    { unfold SelectPair.fam_pair. change (action x) with (Terminator n eb). cbn iota. rewrite J.
+      destruct Width as [->| ->]; unfold SelectPair.accepts_pair; rewrite Cond; fold (placement_of x);
+        change (fn x) with f; change (context x) with rc; now rewrite Ghost,Pair,TrueEdge,FalseEdge,Run. }
+    unfold check,family_with. rewrite OK,orb_true_r. reflexivity. }
   2: {
     destruct (SelectFusedChecks.checks md sy i f pl rc n eb c k q y t u V M Low C B J)
       as (Width & [code Cond] & Ghost & Left & Right & Run & Yes & No).

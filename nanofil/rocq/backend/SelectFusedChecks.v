@@ -38,29 +38,17 @@ Qed.
 (** The removed comparison still pays for a read in the plan. If
     selection also removed the operand's definition, the plan would
     have to pay for a second read despite the single-use test. *)
-Lemma kept pl eb c k x y t u n : In eb (allocated_blocks pl) -> eb_jump eb = EJumpCmp c k x y t u ->
-  In n (value_temps [x;y]) ->
-  (exists pb d, In pb (pl_blocks pl) /\ In (PInst (FPlain (Let d W (Cmp c k) [x;y]))) (pb_insts pb)) /\
+Definition paid pl n :=
+  (exists pb op, In pb (pl_blocks pl) /\ In (PInst (FPlain op)) (pb_insts pb) /\ In n (inst_uses op)) /\
   (In n (flat_map before_defs (pl_blocks pl)) -> In n (flat_map after_defs (allocated_blocks pl))).
+
+Lemma charge pl pb n : let reads := plan_read_counts_acc (pl_blocks pl) nm_empty in
+  In pb (pl_blocks pl) ->
+  (forall m, hidden n reads (before_defs pb) (after_defs (build_eblock reads pb))
+      (name_reads n (plan_read_counts_acc [pb] m) - name_reads n m) 1) ->
+  In n (flat_map before_defs (pl_blocks pl)) -> In n (flat_map after_defs (allocated_blocks pl)).
 Proof.
-  rewrite allocated_blocks_map. set (reads := plan_read_counts_acc (pl_blocks pl) nm_empty).
-  intros B J Use. apply in_map_iff in B as (pb & <- & P).
-  destruct (shape _ _ _ _ _ _ _ _ J) as (_ & d & i & Once & Jump & Body).
-  destruct (expanded n reads (pb_insts pb) 0 []) as (es & Run & Back & Size & Gone).
-  rewrite app_nil_r,Body in Run. subst es. split.
-  - exists pb,d. split; [exact P|apply (Back i); now left].
-  - assert (Local : forall m, hidden n reads (before_defs pb) (after_defs (build_eblock reads pb))
-      (name_reads n (plan_read_counts_acc [pb] m) - name_reads n m) 1).
-    { intro m. pose proof (phi_count n (pb_phis pb) m).
-      pose proof (inst_count n (pb_insts pb) (count_phis_reads (pb_phis pb) m)).
-      pose proof (bumps n (pjump_uses (pb_jump pb)) (count_pinsts_reads (pb_insts pb) (count_phis_reads (pb_phis pb) m))) as Pay.
-      rewrite Jump in Pay. pose proof (cost_nonnegative n (pjump_uses (PJump (JBranch (Tmp d) t u)))).
-      pose proof (total_nonnegative n plain_uses (rev (eb_insts (build_eblock reads pb)))).
-      cbn [total plain_uses pinst_uses finst_uses inst_uses] in Size,Gone.
-      rewrite (cost_use n _ Use) in Size,Gone. cbn [plan_read_counts_acc]. rewrite Jump. split; [lia|].
-      intro D. destruct (Gone D) as [[Eq|I]|Lost]; [|left|right; lia].
-      - cbn in Eq. subst d. right. rewrite cost_use in Pay by now left. split; lia.
-      - apply in_flat_map in I as (e & I & R). apply in_flat_map. exists e. now rewrite in_rev. }
+    intros reads P Local. rewrite allocated_blocks_map. fold reads.
     assert (Bound : forall bs m, In pb bs -> hidden n reads (flat_map before_defs bs)
       (flat_map after_defs (map (build_eblock reads) bs))
       (name_reads n (plan_read_counts_acc bs m) - name_reads n m) 1).
@@ -79,6 +67,27 @@ Proof.
         rewrite !in_app_iff. split; [lia|]. intros [D|D]; [destruct (G D)|destruct (K D)]; intuition lia. }
     intro D. destruct (proj2 (Bound _ nm_empty P) D) as [Keep|[One Extra]]; [exact Keep|].
     change (name_reads n nm_empty) with 0 in Extra. fold reads in Extra. lia.
+Qed.
+
+Lemma kept pl eb c k x y t u n : In eb (allocated_blocks pl) -> eb_jump eb = EJumpCmp c k x y t u ->
+  In n (value_temps [x;y]) -> paid pl n.
+Proof.
+  rewrite allocated_blocks_map. set (reads := plan_read_counts_acc (pl_blocks pl) nm_empty).
+  intros B J Use. apply in_map_iff in B as (pb & <- & P).
+  destruct (shape _ _ _ _ _ _ _ _ J) as (_ & d & i & Once & Jump & Body).
+  destruct (expanded n reads (pb_insts pb) 0 []) as (es & Run & Back & Size & Gone).
+  rewrite app_nil_r,Body in Run. subst es. split.
+  - exists pb,(Let d W (Cmp c k) [x;y]). split; [exact P|]. split; [apply (Back i); now left|exact Use].
+  - apply (charge pl pb n P). fold reads. intro m. pose proof (phi_count n (pb_phis pb) m).
+    pose proof (inst_count n (pb_insts pb) (count_phis_reads (pb_phis pb) m)).
+    pose proof (bumps n (pjump_uses (pb_jump pb)) (count_pinsts_reads (pb_insts pb) (count_phis_reads (pb_phis pb) m))) as Pay.
+    rewrite Jump in Pay. pose proof (cost_nonnegative n (pjump_uses (PJump (JBranch (Tmp d) t u)))).
+    pose proof (total_nonnegative n plain_uses (rev (eb_insts (build_eblock reads pb)))).
+    cbn [total plain_uses pinst_uses finst_uses inst_uses] in Size,Gone.
+    rewrite (cost_use n _ Use) in Size,Gone. cbn [plan_read_counts_acc]. rewrite Jump. split; [lia|].
+    intro D. destruct (Gone D) as [[Eq|I]|Lost]; [|left|right; lia].
+    + cbn in Eq. subst d. right. rewrite cost_use in Pay by now left. split; lia.
+    + apply in_flat_map in I as (e & I & R). apply in_flat_map. exists e. now rewrite in_rev.
 Qed.
 
 (** ## The comparison has no machine home
@@ -161,39 +170,39 @@ Proof.
   apply incl_app; [apply incl_appl, incl_refl|now apply incl_appr, incl_appl].
 Qed.
 
-Lemma missing md sy f pl n eb c k x y t u : valid md = Some true -> In (IFunc f) md ->
+Lemma missing md sy f pl n eb : valid md = Some true -> In (IFunc f) md ->
   lower_function sy f = Some pl -> nth_error (allocated_blocks pl) n = Some eb ->
-  eb_jump eb = EJumpCmp c k x y t u ->
-  exists b d, nth_error (fn_blocks f) n = Some b /\ b_jump b = JBranch (Tmp d) t u /\
-    In (Let d W (Cmp c k) [x;y]) (b_insts b) /\ ~ In d (materialized f (allocated_blocks pl)).
+  exists b gs, nth_error (fn_blocks f) n = Some b /\ aligned pl b eb gs /\
+    (forall d h o args, (h = W \/ h = L) -> In (Let d h o args) (prepared_insts (residual b gs)) ->
+      In (Let d h o args) (b_insts b) /\ ~ In d (materialized f (allocated_blocks pl))).
 Proof.
-  intros V M L B J. pose proof (lower_aligned _ _ _ L) as A. unfold aligned_function in A.
+  intros V M Low B. pose proof (lower_aligned _ _ _ Low) as A. unfold aligned_function in A.
   destruct (nth_error_split _ _ B) as (pre & post & E & <-). rewrite E in A.
   apply Forall2_app_inv_r in A as (bs & tail & Left & Rest & Src).
   inversion Rest as [|b e more es [gs Al] Right]; subst.
-  destruct (compare_suffix _ _ _ _ _ _ _ _ _ _ Al J) as (d & Branch & End).
-  pose proof (prefix _ _ _ _ Al) as P. destruct Al as (_ & Ph & Body & _).
-  exists b,d. split.
+  exists b,gs. split.
   - rewrite Src, <- (Forall2_length Left),nth_error_app2,Nat.sub_diag; auto.
-  - split; [exact Branch|]. split.
+  - split; [exact Al|]. intros d h o args Width InTail.
+    pose proof (prefix _ _ _ _ Al) as P. destruct Al as (_ & Ph & Body & _). split.
     + rewrite Body. apply in_or_app. right.
-      assert (I : In (Let d W (Cmp c k) [x;y]) (prepared_insts (residual b gs))) by (rewrite End; now left).
-      apply in_flat_map in I as (raw & I & R).
-      assert (Eq : prepared_check raw = Let d W (Cmp c k) [x;y]) by
+      apply in_flat_map in InTail as (raw & I & R).
+      assert (Eq : prepared_check raw = Let d h o args) by
         (destruct raw; try contradiction; destruct R as [Eq|[]]; exact Eq).
-      destruct (Amd64FullCheck.prepared_cases raw) as [Same|(q & lo & hi & r & al & args & Full & _)]; [now rewrite <- Eq, Same|congruence].
+      destruct (Amd64FullCheck.prepared_cases raw) as [Same|(q & lo & hi & r & al & vs & Full & _)]; [now rewrite <- Eq, Same|destruct Width; congruence].
     + pose proof (valid_function_temps _ _ V M) as Unique.
       change (NoDup (map fst (map (fun p => (snd p,fst p)) (body_params f) ++ flat_map original (fn_blocks f)))) in Unique.
       rewrite Src,flat_map_app in Unique. cbn [flat_map] in Unique. unfold original at 2 in Unique.
       rewrite Ph,Body,flat_map_app,!map_app,phis,map_map in Unique.
-      assert (Last : map fst (flat_map inst_temp_defs (residual b gs)) = [d]) by
-        (change (names (residual b gs) = [d]); rewrite <- prepared_names,End; reflexivity).
+      assert (Last : In d (names (residual b gs))).
+      { rewrite <- prepared_names. apply in_map_iff. exists (d,h). split; [reflexivity|].
+        apply in_flat_map. eexists. split; [exact InTail|now left]. }
+      unfold names in Last. apply in_split in Last as (l & r & Last).
       rewrite Last, <- !app_assoc in Unique. cbn [app] in Unique.
       repeat rewrite app_assoc in Unique. apply NoDup_remove_2 in Unique.
       rewrite E. change (~ In d (map snd (body_params f) ++ flat_map written (pre ++ eb :: post))).
       rewrite flat_map_app. cbn [flat_map]. unfold written at 2.
       pose proof (other_blocks _ _ _ Left d). pose proof (other_blocks _ _ _ Right d).
-      specialize (P d). unfold names in P. cbn beta in Unique. rewrite !in_app_iff in Unique |- *. tauto.
+      specialize (P d). unfold names in P. cbn beta in Unique. rewrite !in_app_iff in Unique. rewrite !in_app_iff. tauto.
 Qed.
 
 (** ## The operands and emitted calls
@@ -203,12 +212,10 @@ Qed.
     well. A temporary in either position was already read there. *)
 From Backend Require Import SelectFamilies.
 
-Lemma material sy f pl eb c k x y t u n h : lower_function sy f = Some pl ->
-  In eb (allocated_blocks pl) -> eb_jump eb = EJumpCmp c k x y t u -> In n (value_temps [x;y]) ->
+Lemma material sy f pl n h : lower_function sy f = Some pl -> paid pl n ->
   In (n,h) (function_temps f) -> proof_class h = false -> In n (materialized f (allocated_blocks pl)).
 Proof.
-  intros Plan B J Use Def Class.
-  destruct (kept _ _ _ _ _ _ _ _ _ B J Use) as [(src & d & Block & Op) Keep].
+  intros Plan [(src & action & Block & Op & Use) Keep] Def Class.
   assert (Origin : exists fs payload, fused_blocks (fn_params f) (fn_blocks f) = Some fs /\
     all_some (lower_block sy payload (fn_ret f) (pl_return pl) (auxiliary_reads fs)) fs = Some (pl_blocks pl)).
   { unfold lower_function in Plan. repeat match type of Plan with
@@ -237,27 +244,36 @@ Qed.
 
 Local Definition safe := uninterrupted SelectExternal.runtime_name.
 
-Lemma runtime i f pl rc n eb c k x y t u : eb_jump eb = EJumpCmp c k x y t u ->
-  runtime_only (Item i f pl rc (Terminator n eb)) = true.
+Lemma load rc v h r : forallb safe (rload rc v h r) = true.
 Proof.
-  intro J. unfold runtime_only,allowed_calls,emitted. cbn [action context lowered]. rewrite J.
-  cbn [rejump_lines]. rewrite forallb_app. apply andb_true_iff. split.
-  - assert (Load : forall v h r, forallb safe (rload rc v h r) = true).
-    { intros [a|z|g] h r; unfold rload; destruct (class_half h) as [half|]; try reflexivity.
-      - destruct (nm_find _ _); [reflexivity|]. unfold with_slot. destruct (slot _ _); reflexivity.
-      - unfold load_const_reg. repeat match goal with |- context [if ?v then _ else _] => destruct v end; reflexivity. }
-    assert (Compare : forall half r, forallb safe (rcompare_with_reg rc half r y) = true).
-    { intros half r. unfold rcompare_with_reg. destruct (direct_src_operand _ _ _); [reflexivity|].
-      now rewrite forallb_app,Load. }
-    fold safe. destruct k; try reflexivity; destruct x; cbn [rcompare_flags];
-      try destruct (nm_find _ _); rewrite ?forallb_app,?Load,Compare; reflexivity.
-  - pose proof (SelectBranchChecks.edge rc (eb_label eb) t "t") as T.
+  destruct v; unfold rload; destruct (class_half h); try reflexivity.
+  - destruct (nm_find _ _); [reflexivity|]. unfold with_slot. destruct (slot _ _); reflexivity.
+  - unfold load_const_reg. repeat match goal with |- context [if ?v then _ else _] => destruct v end; reflexivity.
+Qed.
+
+Lemma compare rc half r y : forallb safe (rcompare_with_reg rc half r y) = true.
+Proof.
+  unfold rcompare_with_reg. destruct (direct_src_operand _ _ _); [reflexivity|]. now rewrite forallb_app,load.
+Qed.
+
+Lemma arms rc eb c t u next : forallb safe (rselected_branch rc c t u (eb_label eb) next) = true.
+Proof.
+    unfold safe. pose proof (SelectBranchChecks.edge rc (eb_label eb) t "t") as T.
     pose proof (SelectBranchChecks.edge rc (eb_label eb) u "f") as U.
     unfold SelectBranchChecks.safe in T,U. unfold rselected_branch.
     remember (redge_moves rc (eb_label eb) t "t") as yes. remember (redge_moves rc (eb_label eb) u "f") as no.
     assert (Jump : forall cond label, forallb safe (jump_if cond label) = true) by (intros [] l; reflexivity).
     unfold safe in Jump. repeat match goal with |- context [if ?v then _ else _] => destruct v end;
       rewrite ?forallb_app, ?T, ?U, ?Jump; reflexivity.
+Qed.
+
+Lemma runtime i f pl rc n eb c k x y t u : eb_jump eb = EJumpCmp c k x y t u ->
+  runtime_only (Item i f pl rc (Terminator n eb)) = true.
+Proof.
+  intro J. unfold runtime_only,allowed_calls,emitted. cbn [action context lowered]. rewrite J.
+  cbn [rejump_lines]. fold safe. rewrite forallb_app,arms,andb_true_r.
+  destruct k; try reflexivity; destruct x; cbn [rcompare_flags];
+    try destruct (nm_find _ _); rewrite ?forallb_app,?load,compare; reflexivity.
 Qed.
 
 (** The index matters because the checker looks up the branch in the
@@ -272,21 +288,57 @@ Hypothesis M : In (IFunc f) md.
 Hypothesis Low : lower_function sy f = Some pl.
 Hypothesis C : allocated_context sy f pl = Some rc.
 Hypothesis B : nth_error (allocated_blocks pl) n = Some eb.
-Hypothesis J : eb_jump eb = EJumpCmp c k x y t u.
 
-Lemma operand v : (k = W \/ k = L) -> incl (value_temps [v]) (value_temps [x;y]) ->
+Lemma operand v : (k = W \/ k = L) -> (forall r, v = Tmp r -> paid pl r) ->
   valid_use (temp_defs f) k v = true -> integer_source a k v = true.
 Proof.
   intros Width Use Test. destruct v as [r|z|g]; [|reflexivity|discriminate].
   unfold valid_use in Test. destruct (lookup _ _) as [h|] eqn:E; [|discriminate].
   destruct (lookup_some_in _ _ _ _ E) as (q & Name & Def). apply name_eqb_true in Name. subst q.
   assert (Class : proof_class h = false) by (destruct Width as [->| ->]; destruct h; discriminate || reflexivity).
-  pose proof (material _ _ _ _ _ _ _ _ _ _ r h Low (nth_error_In _ _ B) J (Use r ltac:(now left))
+  pose proof (material _ _ _ r h Low (Use r eq_refl)
     (LocatedBindings.inventory_in _ _ Def) Class) as Kept.
   destruct (SelectJumpInput.home md sy a V M Low C _ _ Def Class Kept) as [Word _].
   destruct Width as [->| ->]; destruct h; try discriminate; unfold integer_source; rewrite Word; try reflexivity.
   apply orb_true_iff. now right.
 Qed.
+
+Lemma ghost b d h o args : In b (fn_blocks f) -> In (Let d h o args) (b_insts b) ->
+  ~ In d (materialized f (allocated_blocks pl)) ->
+  pm_home (placement_of a) d = HGhost d false /\ has_temp a d h = true.
+Proof.
+  intros Here I Gone. split.
+  - assert (Absent : existsb (name_eqb d) (materialized f (allocated_blocks pl)) = false).
+    { destruct (existsb _ _) eqn:H; [|reflexivity]. apply existsb_exists in H as (q & InQ & Eq).
+      apply name_eqb_true in Eq. subst q. contradiction. }
+    unfold placement_of. cbn [a fn lowered context allocated_placement pm_home].
+    unfold temp_home,has_home. now rewrite Absent.
+  - assert (D : In (d,h) (temp_defs f)).
+    { apply in_or_app. right. apply in_flat_map. exists b. split; [exact Here|]. apply in_or_app. right.
+      apply in_flat_map. eexists. split; [exact I|now left]. }
+    apply existsb_exists. exists (d,h). split; [exact (LocatedBindings.inventory_in _ _ D)|].
+    cbn [fst snd]. rewrite (proj2 (name_eqb_true _ _) eq_refl). destruct h; reflexivity.
+Qed.
+
+Lemma comparison b d : (k = W \/ k = L) -> nth_error (fn_blocks f) n = Some b ->
+  b_jump b = JBranch (Tmp d) t u -> In (Let d W (Cmp c k) [x;y]) (b_insts b) ->
+  ~ In d (materialized f (allocated_blocks pl)) -> (exists code, cond_code c = Some code) /\
+  hidden_result (placement_of a) (fn_blocks f) n = true /\
+  valid_use (temp_defs f) k x = true /\ valid_use (temp_defs f) k y = true /\
+  Validate.mem (edge_label t) (labels f) = true /\ Validate.mem (edge_label u) (labels f) = true.
+Proof.
+  intros Width At Branch I Gone. pose proof (nth_error_In _ _ At) as Here.
+  destruct (LocatedBindings.block_checks _ _ _ V M Here) as (_ & Inst & Jump).
+  rewrite Branch in Jump. cbn [valid_jump] in Jump. rewrite !andb_true_iff in Jump. destruct Jump as [[_ T] U].
+  pose proof (proj1 (forallb_forall _ _) Inst _ I) as Check.
+  cbn [valid_inst valid_op op_arg_classes combine forallb fst snd] in Check.
+  repeat rewrite andb_true_iff in Check. destruct Check as [[[Ok _] _] [_ [X [Y _]]]].
+  split; [destruct Width as [->| ->]; destruct c; discriminate || now eexists|].
+  split; [|auto]. destruct (ghost _ _ _ _ _ Here I Gone) as [Home Temp].
+  unfold hidden_result. rewrite At,Branch,Home,(proj2 (name_eqb_true _ _) eq_refl). exact Temp.
+Qed.
+
+Hypothesis J : eb_jump eb = EJumpCmp c k x y t u.
 
 Theorem checks : (k = W \/ k = L) /\ (exists code, cond_code c = Some code) /\
   hidden_result (placement_of a) (fn_blocks f) n = true /\
@@ -296,30 +348,15 @@ Proof.
   assert (Width : k = W \/ k = L).
   { pose proof (nth_error_In _ _ B) as Here. rewrite allocated_blocks_map in Here.
     apply in_map_iff in Here as (pb & Eq & _). rewrite <- Eq in J. exact (proj1 (shape _ _ _ _ _ _ _ _ J)). }
-  destruct (missing _ _ _ _ _ _ _ _ _ _ _ _ V M Low B J) as (b & d & At & Branch & I & Gone).
-  pose proof (nth_error_In _ _ At) as Here.
-  destruct (LocatedBindings.block_checks _ _ _ V M Here) as (_ & Inst & Jump).
-  rewrite Branch in Jump. cbn [valid_jump] in Jump. rewrite !andb_true_iff in Jump. destruct Jump as [[_ T] U].
-  pose proof (proj1 (forallb_forall _ _) Inst _ I) as Check.
-  cbn [valid_inst valid_op op_arg_classes combine forallb fst snd] in Check.
-  repeat rewrite andb_true_iff in Check. destruct Check as [[[Ok _] _] [_ [X [Y _]]]].
-  split; [exact Width|]. split.
-  - destruct Width as [->| ->]; destruct c; discriminate || now eexists.
-  - split.
-    + assert (D : In (d,W) (temp_defs f)).
-      { apply in_or_app. right. apply in_flat_map. exists b. split; [exact Here|]. apply in_or_app. right.
-        apply in_flat_map. eexists. split; [exact I|now left]. }
-      assert (Absent : existsb (name_eqb d) (materialized f (allocated_blocks pl)) = false).
-      { destruct (existsb _ _) eqn:H; [|reflexivity]. apply existsb_exists in H as (q & InQ & Eq).
-        apply name_eqb_true in Eq. subst q. contradiction. }
-      unfold hidden_result,placement_of. rewrite At,Branch. cbn [a fn lowered context allocated_placement pm_home pm_temps].
-      unfold temp_home,has_home. rewrite Absent. cbn [andb]. apply andb_true_iff. split; [now apply name_eqb_true|].
-      apply existsb_exists. exists (d,W). split; [exact (LocatedBindings.inventory_in _ _ D)|].
-      cbn [fst snd]. now rewrite (proj2 (name_eqb_true _ _) eq_refl).
-    + split; [apply (operand x Width); [|exact X]|].
-      * unfold value_temps. cbn [flat_map]. rewrite app_nil_r. apply incl_appl, incl_refl.
-      * split; [apply (operand y Width); [|exact Y]|exact (conj (runtime _ _ _ _ _ _ _ _ _ _ _ _ J) (conj T U))].
-        unfold value_temps. cbn [flat_map]. apply incl_appr, incl_refl.
+  destruct (missing _ _ _ _ _ _ V M Low B) as (b & gs & At & Al & Lost).
+  destruct (compare_suffix _ _ _ _ _ _ _ _ _ _ Al J) as (d & Branch & End).
+  destruct (Lost d W (Cmp c k) [x;y] (or_introl eq_refl) ltac:(rewrite End; now left)) as [I Gone].
+  destruct (comparison _ _ Width At Branch I Gone) as (Code & Hidden & X & Y & Targets).
+  split; [exact Width|]. split; [exact Code|]. split; [exact Hidden|].
+  split; [apply (operand x Width); [|exact X]|].
+  - intros r Eq. apply (kept _ _ _ _ _ _ _ _ r (nth_error_In _ _ B) J). rewrite Eq. now left.
+  - split; [apply (operand y Width); [|exact Y]|exact (conj (runtime _ _ _ _ _ _ _ _ _ _ _ _ J) Targets)].
+    intros r Eq. apply (kept _ _ _ _ _ _ _ _ r (nth_error_In _ _ B) J). rewrite Eq. apply in_or_app. right. now left.
 Qed.
 
 End Branch.
