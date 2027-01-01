@@ -229,13 +229,13 @@ Lemma unlink {result : FileCall.exit_contract} pc tail : frame rc s u ->
   fragment result a c ge lo post (rframe_pop rc ++ tail) pc l u.
 Proof.
   intros (BP & _ & _ & _ & Words) Continue. unfold rframe_pop. destruct (rc_framed rc) eqn:F.
-  2: { apply Continue; auto. apply Words. right; right; right; right. now rewrite F. }
+  2: { apply Continue; auto. apply Words. right; right; right; right; right. now rewrite F. }
   destruct (exit_link _ _ _ Area F) as (Base & d & Slot & Range).
   assert (Thread : contents s u d = tls s).
   { apply Words. right; right; left. now exists d. }
   set (base := cx_base (rc_cx rc)).
   assert (Prev : contents s u base = top_link s s).
-  { apply Words. right; right; right; right. rewrite F. now left. }
+  { apply Words. right; right; right; right; right. rewrite F. now left. }
   set (t := set_reg S64 RSI (tls s) u).
   set (v := set_reg S64 RDI (top_link s s) t).
   set (p := tls s + 16).

@@ -253,6 +253,7 @@ End Binding.
 Definition apart d q := (d + 8 <=? q) || (q + 8 <=? d).
 Definition spare rc d := slot_test rc d && fits_signed S32 (-d) &&
   match slot (rc_cx rc) KThread with Some q => apart d q | None => false end &&
+  match slot (rc_cx rc) KRetbuf with Some q => apart d q | None => true end &&
   forallb (fun rd => apart d (snd rd)) (rc_saves rc) &&
   (negb (rc_framed rc) || (apart d (cx_base (rc_cx rc)) && apart d (cx_base (rc_cx rc) - 8))).
 
@@ -280,7 +281,7 @@ Theorem spare_ok {table} rc c w roots u d : spare rc d = true -> 0 <= stack_word
 Proof.
   unfold spare,slot_test,apart. destruct (slot _ _) as [q|] eqn:Slot; [|now rewrite !andb_false_r].
   rewrite !andb_true_iff,!orb_true_iff,andb_true_iff,!orb_true_iff,negb_true_iff,!Z.leb_le,Z.eqb_eq.
-  intros [[[[[[D Hi] Align] Fits] Thread] Saves] Link] Words Machine (Layout & Room & _ & Apart & Mapped) Map.
+  intros [[[[[[[D Hi] Align] Fits] Thread] BufferSlot] Saves] Link] Words Machine (Layout & Room & _ & Apart & Mapped) Map.
   pose proof (call_extent _ _ Layout) as Extent. cbn [stack_depth] in Extent,Room,Mapped.
   unfold stack_words in Words. constructor; try assumption; try lia.
   - unfold at_slot,stack. rewrite Machine. fold (Amd64AuditWorld.sp w). lia.
@@ -292,10 +293,11 @@ Proof.
   - intros p x Saved. unfold saved in Saved. rewrite Slot in Saved. unfold at_slot in *.
     assert (Sep : tls (call_machine c) + 24 <= stack (call_machine c) - (depth rc + 8 + 16) \/
       stack (call_machine c) + 8 <= tls (call_machine c)) by (rewrite Machine; exact (call_apart _ _ Layout)).
-    destruct Saved as [[-> _]|[[-> _]|[(a & Eq & -> & _)|[(r & a & InS & -> & _)|Last]]]]; try lia.
+    destruct Saved as [[-> _]|[[-> _]|[(a & Eq & -> & _)|[(r & a & InS & -> & _)|[(a & Eq & _ & -> & _)|Last]]]]]; try lia.
     + injection Eq as <-. lia.
     + apply forallb_forall with (x:=(r,a)) in Saves; [|assumption]. cbn [snd] in Saves.
       rewrite orb_true_iff,!Z.leb_le in Saves. lia.
+    + rewrite Eq,orb_true_iff,!Z.leb_le in BufferSlot. lia.
     + destruct (rc_framed rc); [destruct Last as [[-> _]|[-> _]]|destruct Last as [-> _]]; intuition discriminate || lia.
   - intros F. rewrite F in Link. unfold frame_link,at_slot. intuition discriminate || lia.
 Qed.
@@ -381,7 +383,7 @@ Proof.
   pose proof (image_range rc c w roots (eq_sym Machine) Layout) as (Low & High & Thread & Apart).
   change (limit (initial w) < stack (initial w) - (depth rc + 8 + 16) + 16) in Room.
   unfold saved_image in Image. destruct (slot _ _) as [d|] eqn:Slot; [|now rewrite !andb_false_r in Image].
-  rewrite !andb_true_iff in Image. destruct Image as [[[[ _ T] Saves] _] Link].
+  rewrite !andb_true_iff in Image. destruct Image as [[[[[ _ T] _] Saves] _] Link].
   constructor; try assumption.
   - unfold at_slot. rewrite Machine. lia.
   - unfold at_slot. lia.

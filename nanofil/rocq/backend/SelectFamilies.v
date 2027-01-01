@@ -18,7 +18,7 @@ From Backend Require Import Asm Plan Layout Emit Regs Fuse Amd64Word Amd64Memory
 From Backend Require Import SelectInstall SelectHomes SelectWire Amd64NativeHeap.
 From Backend Require Import SelectIdentity.
 From Backend Require Import SelectEndLocals SelectTrack SelectRouting.
-From Backend Require SelectFileExit SelectScope SelectBridge.
+From Backend Require SelectFileExit SelectScope SelectBridge ScalarSaved.
 From Backend Require SelectLetRoute.
 From Backend Require SelectMapActive SelectMapLocal SelectMapEntry SelectMapFlow SelectMapKeep SelectAuxEntry SelectAuxRow.
 From Backend Require SelectLocalRun SelectLocalForm SelectLocalAccessRun SelectTouch SelectNullLoad.
@@ -1819,10 +1819,12 @@ Proof.
          exists after. split; [exact Pop|]. left.
          destruct (SelectThunkFinish.pop_roots w md c _ _ m after fuel u K ro arrays ls Gone (HiddenRows after Pop) History Kept Waiting)
            as (Older & Held & Grow).
-         refine (nested_return_by w md os a ge borrowed (fun _ _ _ => false) route LocalExit c inner _ u resume (fn x) st locals (b_label b) (b_jump b) xs lf cs m after fuel caller d
+         refine (nested_return_by w md os a ge borrowed (fun _ _ _ => false) route
+           (ScalarSaved.direct md os a w ge borrowed _ route) LocalExit c inner _ u resume (fn x) st locals (b_label b) (b_jump b) xs lf cs m after fuel caller d
            (context x) ls q K ro arrays Stay V Plain Keep Env ReturnPath Pop Gone Grow (Refund after Pop) EmptyLocals Ready Outside (ex_intro _ entry At) Path Replay Map Held Older SavedMap Released
            (Saved after fuel) _ _ Links Limit Chain Borrow (body_frame _ _ _ _ _ Body0) Area Apart _ (proj2 Lines) Here Interior).
-         - destruct (Saved after fuel) as (_ & _ & _ & _ & Point & _). exact (conj Normal (conj Names (conj Negative Point))).
+         - destruct (direct_window _ _ _ _ _ _ _ _ _ _ _ _ (Saved after fuel)) as (_ & _ & Point & _).
+           exact (conj Normal (conj Names (conj Negative Point))).
          - exists parent,before,rest. exact (conj Suspended (conj Framed (conj NZ (conj Back (Old after fuel))))).
          - destruct (exit_jump _ _ _ _ _ J Form) as [[-> Void]|[(src & -> & Ret & RetType & Input)|(half & src & -> & Ret & RetType & Input)]].
            + unfold exit_ok in Form. destruct Return as [Return|[[Return _]|[Return _]]]; rewrite Return in Form; destruct d; discriminate || auto.

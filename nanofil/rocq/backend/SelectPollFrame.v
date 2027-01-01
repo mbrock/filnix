@@ -14,13 +14,17 @@ Local Open Scope Z_scope.
 Definition clear rc d := (d + 16 <=? cx_base (rc_cx rc)) || (cx_base (rc_cx rc) <=? d).
 Definition clear_home rc h := match h with HSlot d => clear rc d | _ => true end.
 
+Definition clear_saves rc :=
+  forallb (fun rd => clear rc (snd rd)) (rc_saves rc) &&
+  match slot (rc_cx rc) KRetbuf with Some d => clear rc d | None => true end.
+
 Definition check pm rc :=
   let base := cx_base (rc_cx rc) in
   rc_framed rc && (16 <=? base) && (depth rc mod 16 =? 0) && fits_signed S32 (eight - base) &&
   match slot (rc_cx rc) KThread with
   | Some d => fits_signed S32 (-d) && clear rc d
   | None => false end &&
-  forallb (fun rd => clear rc (snd rd)) (rc_saves rc) &&
+  clear_saves rc &&
   forallb (fun nk => let '(n,k) := nk in clear_home rc (pm_home pm n) &&
     match k with P => clear_home rc (pm_lower pm n) | _ => true end) (pm_temps pm).
 
@@ -40,6 +44,7 @@ Proof.
   rewrite !andb_true_iff,Z.leb_le in Test. destruct Test as [[[[[[Framed Base] Align] Fits] Slot] Saves] _].
   destruct (exit_link _ _ _ Area Framed) as [Range [d [At Bounds]]]. rewrite At in Slot.
   apply andb_true_iff in Slot as [_ Spare].
+  unfold clear_saves in Saves. apply andb_true_iff in Saves as [Saves BufferSlot].
   assert (Top : top v = frame_link rc s).
   { change (top_link v v = frame_link rc s). unfold top_link. rewrite Thread. fold (top_link s v).
     now rewrite (frame_top _ _ _ Frame),Framed. }
@@ -52,7 +57,7 @@ Proof.
     unfold stack_word. rewrite BP,SP. unfold frame_link,at_slot. lia. }
   split.
   - intros a x Saved. unfold saved in Saved. rewrite At,Framed in Saved.
-    destruct Saved as [[-> _]|[[-> _]|[(q & Eq & -> & _)|[(r & q & Member & -> & _)|[[-> _]|[-> _]]]]]].
+    destruct Saved as [[-> _]|[[-> _]|[(q & Eq & -> & _)|[(r & q & Member & -> & _)|[(q & Eq & Bound & -> & _)|[[-> _]|[-> _]]]]]]].
     + right. replace (stack s) with (at_slot s (-8)) by (unfold at_slot; lia).
       apply Safe; [lia|unfold clear; rewrite orb_true_iff,!Z.leb_le; lia].
     + right. replace (stack s - 8) with (at_slot s 0) by (unfold at_slot; lia).
@@ -60,6 +65,7 @@ Proof.
     + injection Eq as <-. right. apply Safe; auto; lia.
     + right. apply Safe; [pose proof (exit_saves _ _ _ Area _ _ Member); lia|].
       now apply forallb_forall with (x:=(r,q)) in Saves.
+    + right. apply Safe; [lia|now rewrite Eq in BufferSlot].
     + right. apply Safe; [lia|unfold clear; rewrite orb_true_iff,!Z.leb_le; lia].
     + now left.
   - intros n k off Member Occ. apply Safe.

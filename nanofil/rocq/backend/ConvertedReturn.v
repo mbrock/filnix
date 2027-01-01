@@ -12,7 +12,7 @@ From Backend Require Import Asm Plan Layout Regs Fuse Amd64Word Amd64Machine Amd
 From Backend Require DirectStack BufferedAccess BufferedScan BufferedPlainExit BufferedSegment FixedSender BufferEntry
   ConvertedInvoke ConvertedChild ConvertedLive ConvertedDelivery ConvertedCut MissEntry RemoteReplay RemoteSnapshot
   RootOuter RootLeave RootReturn RootPosition SelectRuntime SelectRetained SelectResult SelectMapLocal SelectAuxRow
-  SelectLocalState SelectRun LinkedIR Ledger SelectBank.
+  SelectLocalState SelectRun LinkedIR Ledger SelectBank CallNormalize ScalarHistory SelectForwardTrace.
 Import ListNotations.
 Local Open Scope list_scope.
 Local Open Scope Z_scope.
@@ -42,7 +42,7 @@ Lemma unwind before flags words ctx root inner pc u resume f st b src prefix lf 
   local_path ge lo [] l ret -> SelectRetained.retained_on w md c l u K ro arrays ->
   SelectRetained.waiting_all w md K m ro u ((lf,pd)::cs) links -> SelectMapLocal.return_map w K m (call_machine c) s u ->
   SelectRuntime.lock_state w (bytes u) (tls (call_machine c)) = SelectRuntime.released ->
-  saved_continuation md os a s (packet_bytes inner) lf cs m fuel caller (General (SelectResult.Plain (Some dest))) resume ->
+  direct_saved md os a s (packet_bytes inner) lf cs m fuel caller (General (SelectResult.Plain (Some dest))) resume ->
   frame_ready (mkLConfig lf cs m fuel) ->
   (exists parent old rest, suspended md (call_machine root) cs parent old rest caller s s /\
     rc_framed caller = true /\ frame_link caller parent <> 0 /\ backed root old /\
@@ -58,11 +58,13 @@ Proof.
     Control Parent Child Limit Chain Borrow Frame Area Apart Ret Input Stay Nonempty Here Quiet.
   pose proof Entry as ((Member & _ & _ & _ & _ & _) & _ & _ & _ & _ & No & _).
   destruct (ConvertedChild.setup w md os a c ys call _ _ _ _ _ _ Entry Anchor) as (Ready & apc & Addr & Lookup).
-  pose proof Saved as (Done & Suffix & Window & Site & Point & Address & Room & _).
+  pose proof Saved as (_ & nf & Move & Done & Suffix & Window & Site & Point & Address & Room & _).
   pose proof (RemoteReplay.local _ _ _ _ _ _ _ _ Program Member Replay Local) as End.
   pose proof (proj1 (RemoteSnapshot.pointers _ _ _ _ _ _ _ _ _ _ _ Program Entry End)) as History.
   assert (Objects : saved_locals md c lf cs).
-  { split; [exact Done|]. intro Has. contradiction. }
+  { split; [|intro Has; contradiction]. clear -Move Done. destruct Move as [|g old ls label marks rest jump Empty]; [exact Done|].
+    destruct Done as [Names End]. split; [exact Names|]. cbn [lf_at SelectLocalState.remaining].
+    rewrite skip_declarations by exact Empty. exact End. }
   pose proof (BufferedPlainExit.plain_access w md os a ge c root inner result pc u resume f st [] b (JRet src)
     prefix lf cs m m fuel caller (Some dest) rc links (PReturnValue (RClass W) src Plan.Registers) K ro arrays
     Program Ready Map History Local eq_refl (fun _ H => H) Objects Roots Waiting Slots Free Saved Parent Child Limit Chain Frame Area Apart
@@ -71,25 +73,36 @@ Proof.
   pose proof (nested_fragment Exit md root inner _ _ _ a ge lo _ lines pc l u resume Chain Borrow Address Run) as Whole.
   pose proof (BufferedSegment.adapter_fragment Exit c root a ge lo _ lines pc l u apc (BufferedAccess.private_root _ _ _ _ Ready)
     (eq_trans (f_equal (line_at a) Addr) Lookup) Whole) as Both.
-  refine (RootPosition.segment E md os a mode ge c result leaf _ lines pc l u Nonempty Here Stay Quiet Both _).
-  intros dst next v j (-> & (out & -> & Step) & Same & Private & Bytes & Back & BP & Pending & New & Alive) Target.
-  change (j = resume) in Target. subst j.
-  assert (Cut : cuts os md resume = true).
-  { destruct Suffix as (item & Y & InR & _). apply existsb_exists. exists item. split; [exact Y|].
-    apply existsb_exists. exists resume. split; [now right|apply Nat.eqb_refl]. }
-  rewrite Cut. apply as_tree,SelectRun.leaf. right. right.
-  split; [reflexivity|]. split; [exact NoLoc|]. split; [exact Control|].
-  split; [exact (ConvertedInvoke.suspend _ _ _ _ _ _ _ _ Program Member Actual Local Step eq_refl)|].
-  split; [exact (ConvertedInvoke.suspend _ _ _ _ _ _ _ _ Program Member Replay Local Step eq_refl)|].
-  split; [exact Account|]. split; [exact Spare|]. split; [exact Back|]. split; [exact New|].
+  refine (RootPosition.segment E md os a mode ge c result leaf
+    (fun dst next v => dst = Some (Resume resume) /\ leaf c next resume v) lines pc l u Nonempty Here Stay Quiet
+    (CallNormalize.advance a result c ge lo _ _ lines pc l u _ _ Both) _).
+  { intros next v [Bad _]. discriminate. }
+  2: { intros dst next v j [-> State] Target. change (j = resume) in Target. subst j.
+    assert (Cut : cuts os md resume = true).
+    { destruct Suffix as (item & Y & InR & _). apply existsb_exists. exists item. split; [exact Y|].
+      apply existsb_exists. exists resume. split; [now right|apply Nat.eqb_refl]. }
+    rewrite Cut. now apply as_tree,SelectRun.leaf. }
+  intros dst next v (Dest & (out & -> & Step) & Same & Private & Bytes & Back & BP & Pending & New & Alive).
+  pose proof (ConvertedInvoke.suspend _ _ _ _ _ _ _ _ Program Member Actual Local Step eq_refl) as Raw.
+  pose proof (ConvertedInvoke.suspend _ _ _ _ _ _ _ _ Program Member Replay Local Step eq_refl) as Boundary.
+  pose proof (proj1 (RemoteSnapshot.pointers _ _ _ _ _ _ _ _ _ _ _ Program Entry Boundary)) as Body.
+  destruct (ScalarHistory.transport w md os a ge c root lf nf cs m fuel out v caller (Some dest) (packet_bytes inner)
+    Move Program Body (SelectForwardTrace.caller_cut_body _ _ _ _ _ _ _ History) Control Spare Pending New Alive)
+    as (Steps & Frame' & Bank & Moves & Heap & _).
+  exists (mkLConfig (with_store nf out) cs m fuel). split; [exact (local_run _ _ _ _ _ Steps)|].
+  split; [exact Dest|]. right. right. pose proof (ScalarHistory.function _ _ Move) as Fn.
+  split; [reflexivity|]. split; [cbn [lc_frame with_store lf_fn]; now rewrite Fn|]. split; [exact Frame'|].
+  split; [exact (RemoteReplay.local _ _ _ _ _ _ _ _ Program Member Raw Steps)|].
+  split; [exact (RemoteReplay.local _ _ _ _ _ _ _ _ Program Member Boundary Steps)|].
+  split; [exact Account|]. split; [exact Bank|]. split; [exact Back|]. split; [exact Heap|].
   exists root,caller,(Some dest),(packet_bytes inner). split.
   - eapply ConvertedChild.keep; [exact Anchor|]. intros p Range. apply Bytes.
     destruct (BufferedAccess.limits _ _ _ (BufferedAccess.public _ _ _ _ Ready)) as (_ & Sep & _).
     destruct (BufferedAccess.private_root _ _ _ _ Ready) as (_ & Floor & TLS & _).
     destruct (chain_bounds _ _ _ _ _ _ Chain) as (_ & _ & Thread). fold s. rewrite Thread,TLS. lia.
-  - split; [|exact (conj Room (conj Window Pending))].
+  - split; [|exact (conj Room (conj Window Moves))].
     unfold ConvertedInvoke.direct,BufferedAccess.level. cbn [with_store lc_frame lc_callers lf_at lf_fn].
-    rewrite BP. destruct (lf_at lf) as [|b0 [pred|]|] eqn:At; try exact Tail. now elim (Point b0 None).
+    rewrite BP,Fn. destruct (lf_at nf) as [|b0 [pred|]|] eqn:At; try exact Tail. now elim (Point b0 None).
 Qed.
 
 (** The return instruction supplies the word. The public root map
@@ -183,12 +196,14 @@ Proof.
     - exact (proj2 (proj1 (SelectAuxRow.frame_arrays _ _ _ _ _ _ _ _ TLS Frame eq_refl Nonzero) Aux)). }
   rewrite Lines in Here,Stay,Nonempty,Quiet.
   refine (unwind before flags words ctx root inner _ u resume (fn x) st (b_label b) src xs lf cs m fuel caller dest (context x) ls z K ro arrays
-    Program Entry Anchor Map Actual Replay Account Bank NoLoc _ Skip Kept Waiting SavedMap Released (Saved m fuel) _ _ Links Limit Chain Borrow Frame Area Apart Width Word Stay Nonempty Here Quiet).
+    Program Entry Anchor Map Actual Replay Account Bank NoLoc _ Skip Kept Waiting SavedMap Released
+    (Saved m fuel) _ _ Links Limit Chain Borrow Frame Area Apart Width Word Stay Nonempty Here Quiet).
   - pose proof Suspended as (_ & _ & _ & _ & _ & _ & _ & BP & _).
     change (DirectStack.path md (ConvertedInvoke.edge md) c root (lf_fn lf) cs (get_reg S64 RBP s + 8)).
     rewrite BP,(SelectLocalState.active_base _ _ _ _ (here _ _ _ _ _ _ _ _ (Old m fuel))).
     now replace (stack parent - 8 + 8) with (stack parent) by lia.
-  - destruct (Saved m fuel) as (_ & _ & _ & _ & At & _). exact (conj Normal (conj (proj1 (proj1 Objects)) (conj Negative At))).
+  - destruct (direct_window _ _ _ _ _ _ _ _ _ _ _ _ (Saved m fuel)) as (_ & _ & At & _).
+    exact (conj Normal (conj (proj1 (proj1 Objects)) (conj Negative At))).
   - exists parent,old,rest. exact (conj Suspended (conj Framed (conj NZ (conj Back (Old m fuel))))).
 Qed.
 End Return.

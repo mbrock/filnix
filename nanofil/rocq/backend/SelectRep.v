@@ -555,12 +555,16 @@ Definition homes pm rc s (st : store) v :=
 
 (** The prologue saves the thread pointer in its own slot. The body
     can then use RDI as scratch. A linked frame saves its predecessor
-    before publishing the new link in the thread record. *)
+    before publishing the new link in the thread record. A buffered
+    entry moves the destination to RAX before the prologue saves it.
+    Register returns allocate no slot for that address. *)
 Definition saved rc s a x :=
   (a = stack s /\ x = read_at S64 (bytes s) (stack s)) \/
   (a = stack s - 8 /\ x = get_reg S64 RBP s) \/
   (exists d, slot (rc_cx rc) KThread = Some d /\ a = at_slot s d /\ x = tls s) \/
   (exists r d, In (r,d) (rc_saves rc) /\ a = at_slot s d /\ x = get_reg S64 (home_register r) s) \/
+  (exists d, slot (rc_cx rc) KRetbuf = Some d /\ 8 <= d <= depth rc /\
+    a = at_slot s d /\ x = get_reg S64 RAX s) \/
   (let link := at_slot s (cx_base (rc_cx rc)) in
    let prev := read_at S64 (bytes s) (tls s + 16) in
    if rc_framed rc then (a = link /\ x = prev) \/ (a = tls s + 16 /\ x = link)

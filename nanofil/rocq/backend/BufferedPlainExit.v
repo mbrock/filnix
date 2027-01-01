@@ -2,7 +2,7 @@
     result. The caller may still need to spill the word from RDX. *)
 From Backend Require BufferedBothExit BufferedLane BufferedResume BufferedReturnRoots.
 From Backend Require BufferedInvoke BufferedEntryFunction BufferedLoan BufferedPins BufferedLet BufferedScan BufferedBase BufferedSegment BufferedAdvance FixedSender FixedAnchor BufferedFrame BufferedCut BufferedSaved.
-From Backend Require BufferedOrigin.
+From Backend Require BufferedOrigin ScalarHistory CallNormalize.
 From Stdlib Require Import List String ZArith Relations Lia.
 From Nanofil Require Import Term Maps Syntax Values Memory Semantics Machine Steps.
 From Backend Require Import Asm Plan Layout Emit Regs Amd64Word Amd64Memory Amd64Machine
@@ -50,7 +50,7 @@ Theorem plain_access (result : FileCall.exit_contract) pc u resume f st locals b
   SelectRetained.waiting_all w md K m ro u ((lf,pd)::cs) links ->
   SelectMapLocal.return_map w K prior (call_machine c) s u ->
   SelectRuntime.lock_state w (bytes u) (tls (call_machine c)) = SelectRuntime.released ->
-  saved_continuation md os a (call_machine inner) (packet_bytes inner) lf cs m fuel caller (General (SelectResult.Plain d)) resume ->
+  direct_saved md os a (call_machine inner) (packet_bytes inner) lf cs m fuel caller (General (SelectResult.Plain d)) resume ->
   (exists parent before rest, suspended md (call_machine root) cs parent before rest caller s s /\
     rc_framed caller = true /\ frame_link caller parent <> 0%Z /\ backed root before /\
     active_frame w md os a root parent (mkLConfig lf cs m fuel) before) ->
@@ -70,8 +70,10 @@ Theorem plain_access (result : FileCall.exit_contract) pc u resume f st locals b
     SelectRetained.resident w md c next v /\ SelectLocalState.live w md c next v) lines pc l u.
 Proof.
   intros pd fr l ret lines Program Ready Map Path Local Pop Grow SavedLF Roots Parents Slots Free
-    (Objects & Suffix & Window & Site & Point & Address & Room & Stack & pl & Plan & Ctx & Result)
+    (_ & nf & Move & _ & _ & _ & _ & At & Address & Room & Stack & pl & Plan & Ctx & Result)
     (parent & before & rest & Suspended & Framed & NZ & Back & Old) Child Limit Chain Frame Area Apart Input.
+  pose proof (ScalarHistory.point _ _ Move At) as Point. clear At.
+  rewrite (ScalarHistory.function _ _ Move) in Plan,Ctx,Result.
   pose proof (BufferedAccess.private_root _ _ _ _ Ready) as (_ & _ & TLS0 & _).
   pose proof (SelectForwardTrace.caller_cut_body _ _ _ _ _ _ _ Path) as Empty.
   destruct Program as (Valid & Plain & Keep & Env).
@@ -189,7 +191,7 @@ Theorem plain pc u resume f st locals b jump prefix lf cs prior m fuel caller d 
   SelectRetained.waiting_all w md K m ro u ((lf,pd)::cs) links ->
   SelectMapLocal.return_map w K prior (call_machine c) s u ->
   SelectRuntime.lock_state w (bytes u) (tls (call_machine c)) = SelectRuntime.released ->
-  saved_continuation md os a (call_machine inner) (packet_bytes inner) lf cs m fuel caller (General (SelectResult.Plain d)) resume ->
+  direct_saved md os a (call_machine inner) (packet_bytes inner) lf cs m fuel caller (General (SelectResult.Plain d)) resume ->
   frame_ready (mkLConfig lf cs m fuel) ->
   (exists parent before rest, suspended md (call_machine root) cs parent before rest caller s s /\
     rc_framed caller = true /\ frame_link caller parent <> 0%Z /\ backed root before /\
@@ -207,23 +209,31 @@ Theorem plain pc u resume f st locals b jump prefix lf cs prior m fuel caller d 
 Proof.
   intros pd fr l ret lines Test Now LocalLines Local Pop Gone Grow Bank SavedLF Roots Parents Slots Free Saved
     Control Parent Child Limit Chain Borrow Frame Area Apart Input Nonempty Here Interior.
-  pose proof (proj1 Now) as [Facts _ _ Program Path _ Map Exit _ _ _ _ _].
+  pose proof Now as [[Facts Outside Label Program Path Replay Map Exit _ _ _ _ _] [Actual Account]].
   pose proof (BufferedBase.start _ _ _ _ how _ _ _ Test Facts Exit) as Ready.
-  pose proof Saved as (_ & Suffix & Window & Site & _ & Address & Room & _).
+  pose proof Saved as (_ & nf & Move & _ & Suffix & Window & Site & _ & Address & Room & _).
   refine (BufferedBothExit.place w md os a ge E mode c root inner l pc u _ _ lines resume Test Now Chain Borrow Address Suffix LocalLines Nonempty Here Interior _).
-  eapply result_post.
-  - refine (plain_access _ pc u resume f st locals b jump prefix lf cs prior m fuel caller d rc links op K ro arrays
-      Program (BufferedAccess.prepared _ _ _ _ Ready) Map _ Local Pop Grow SavedLF Roots Parents Slots Free Saved
-      Parent Child Limit Chain Frame Area Apart Input).
-    destruct Program as (V & Plain & Reads & Env).
+  pose proof (BufferedBase.member _ _ _ (BufferedBase.public _ _ _ _ Ready)) as Member.
+  assert (Past : body_history md ret).
+  { destruct Program as (V & Plain & Reads & Env).
     apply (reached_body md ge c ret V Plain Reads Env (BufferedBase.member _ _ _ (BufferedBase.public _ _ _ _ Ready))).
     destruct Path as (z & init & first & Neg & Start & Reach). exists z,init,first. split; [exact Neg|].
-    split; [exact Start|exact (append_core _ _ _ _ _ Reach (local_run _ _ _ _ _ Local))].
+    split; [exact Start|exact (append_core _ _ _ _ _ Reach (local_run _ _ _ _ _ Local))]. }
+  refine (CallNormalize.advance a _ inner ge lo _ _ lines pc l u _ _
+    (plain_access _ pc u resume f st locals b jump prefix lf cs prior m fuel caller d rc links op K ro arrays
+      Program (BufferedAccess.prepared _ _ _ _ Ready) Map Past Local Pop Grow SavedLF Roots Parents Slots Free Saved
+      Parent Child Limit Chain Frame Area Apart Input)).
+  - intros next v [Bad _]. discriminate.
   - intros dst next v (Addr & (out & -> & Step) & _ & Private & _ & Back & _ & Pending & New & Live).
+    destruct (ScalarHistory.public w md os a ge E c root fr lf nf pd cs prior m fuel ret out v caller d (packet_bytes inner) locals K
+      Move Program Member Path Replay Actual Account Local Step Pop Gone Control Bank Pending New Live)
+      as (Steps & Reached & Later & Open & Paid & Frame' & Spare & Moves & Heap & Alive).
+    exists (mkLConfig (with_store nf out) cs m fuel). split; [exact Steps|].
     split; [exact Addr|]. split; [reflexivity|]. split; [exact Site|]. left. exists root.
-    refine (BufferedResume.resume w md os a ge E mode c root l pc u ret lf cs m fuel out v resume [] locals K
-      Test Now Local Step Pop Gone Bank Private Back Control _ New Live).
-    right. split; [exact Suffix|]. split; [exact Control|]. exists caller,(General (SelectResult.Plain d)),(packet_bytes inner).
-    exact (conj Room (conj Window Pending)).
+    split; [|now split]. constructor; try assumption.
+    + exact (BufferedBase.carry _ _ _ _ how _ _ _ _ Test Facts Exit (rt_step _ _ _ _ (BufferedSaved.spill _ _ _ _ _ _ Private))).
+    + intros _. exact Frame'.
+    + right. split; [exact Suffix|]. split; [exact Frame'|]. exists caller,(General (SelectResult.Plain d)),(packet_bytes inner).
+      exact (conj Room (conj Window Moves)).
 Qed.
 End Return.

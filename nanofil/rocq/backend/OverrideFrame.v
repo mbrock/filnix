@@ -36,11 +36,12 @@ Lemma restored : SelectRep.frame rc input v.
 Proof.
   split; [vm_compute; reflexivity|]. split; [vm_compute; reflexivity|]. split; [exists 8; reflexivity|].
   split; [intros r [<-|[<-|[<-|[<-|[<-|[]]]]]] _; vm_compute; reflexivity|].
-  intros a x [[-> ->]|[[-> ->]|[(d & D & -> & ->)|[(r & d & Bad & _)|Link]]]].
+  intros a x [[-> ->]|[[-> ->]|[(d & D & -> & ->)|[(r & d & Bad & _)|[(d & Buf & _)|Link]]]]].
   - vm_compute. reflexivity.
   - vm_compute. reflexivity.
   - change (Some 8 = Some d) in D. injection D as <-. vm_compute. reflexivity.
   - contradiction.
+  - discriminate Buf.
   - cbn [rc terminator SelectDriver.context rc_framed] in Link. destruct Link as [[-> ->]|[-> ->]]; vm_compute; reflexivity.
 Qed.
 

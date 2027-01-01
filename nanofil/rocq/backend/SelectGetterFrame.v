@@ -21,7 +21,7 @@ Proof.
   { change (top_link u u = frame_link rc s). unfold top_link. rewrite Thread. fold (top_link s u).
     now rewrite (frame_top _ _ _ Frame),Framed. }
   split; [exact Top|]. rewrite Top. destruct Frame as (_ & _ & _ & _ & Saved).
-  apply Saved. unfold saved. rewrite Framed. right. right. right. right. now left.
+  apply Saved. unfold saved. rewrite Framed. right. right. right. right. right. now left.
 Qed.
 
 Lemma bounds w outer s u rc origin : callers_linked w outer s u -> stack s <= stack outer ->

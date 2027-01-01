@@ -115,7 +115,8 @@ Proof.
     Local Result Suffix Window Site Address Room SP Fixed.
   left. exists inner,rc,d,resume. split; [now symmetry|]. split; [exact Borrow|]. split; [exact Apart|].
   split; [reflexivity|]. split; [exact Ret|]. split.
-  - rewrite Machine. exact (save_resume _ _ _ _ _ _ _ _ _ _ _ _ _ Member Plan Ctx (proj1 Local) Result Suffix Window Site Address Room SP).
+  - rewrite Machine. intros mem z. apply direct_exact.
+    exact (save_resume _ _ _ _ _ _ _ _ _ _ _ _ _ Member Plan Ctx (proj1 Local) Result Suffix Window Site Address Room SP mem z).
   - split; [exact Fixed|]. split; [reflexivity|]. exists s,u,ls. split; [exact Suspended|]. split; [exact Linked|]. split; [exact NZ|]. split; [exact Back|].
     split; [reflexivity|]. split; [|intros; destruct State; constructor; assumption].
     exact Local.

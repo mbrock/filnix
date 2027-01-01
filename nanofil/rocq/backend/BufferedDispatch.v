@@ -285,7 +285,8 @@ Proof.
          refine (BufferedPlainExit.plain w md os a ge E0 route c root inner _ u resume (fn x) st locals (b_label b) (b_jump b) xs lf cs m after fuel caller d
            (context x) ls q K ro arrays Test Now Stay ReturnPath Pop Gone Grow (Refund after Pop) PublicSaved Held Older SavedMap Released
            (Saved after fuel) _ _ Links Limit Chain Borrow (body_frame _ _ _ _ _ Body0) Area Apart _ (proj2 Lines) Here Interior).
-         - destruct (Saved after fuel) as (_ & _ & _ & _ & Point & _). exact (conj Normal (conj Names (conj Negative Point))).
+         - destruct (direct_window _ _ _ _ _ _ _ _ _ _ _ _ (Saved after fuel)) as (_ & _ & Point & _).
+           exact (conj Normal (conj Names (conj Negative Point))).
          - exists parent,before,rest. exact (conj Suspended (conj Framed (conj NZ (conj Back (Old after fuel))))).
          - destruct (exit_jump _ _ _ _ _ J Form) as [[-> Void]|[(src & -> & Ret & RetType & Input)|(half & src & -> & Ret & RetType & Input)]].
            + unfold exit_ok in Form. destruct Return as [Return|[[Return _]|[Return _]]]; rewrite Return in Form; destruct d; discriminate || auto.

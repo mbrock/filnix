@@ -436,16 +436,17 @@ Definition cx := Amd64AuditExamples.named_context "fetch".
 
 Lemma layout_shape : exists pl rc, Abi.lower_function sy fetch = Some pl /\
   allocated_context sy fetch pl = Some rc /\ depth rc = 48 /\ Regs.rc_framed rc = false /\
-  Regs.rc_saves rc = [] /\ Layout.slot (Regs.rc_cx rc) Plan.KThread = Some 8.
+  Regs.rc_saves rc = [] /\ Layout.slot (Regs.rc_cx rc) Plan.KThread = Some 8 /\
+  Layout.slot (Regs.rc_cx rc) Plan.KRetbuf = None.
 Proof.
   destruct (Abi.lower_function sy fetch) as [pl|] eqn:Plan.
   - destruct (allocated_context sy fetch pl) as [rc|] eqn:Ctx.
     + exists pl,rc. split; [reflexivity|]. split; [exact Ctx|].
       assert (Shape : option_map (fun r => (depth r, Regs.rc_framed r, Regs.rc_saves r,
-        Layout.slot (Regs.rc_cx r) Plan.KThread))
+        Layout.slot (Regs.rc_cx r) Plan.KThread, Layout.slot (Regs.rc_cx r) Plan.KRetbuf))
         (match Abi.lower_function sy fetch with Some p => allocated_context sy fetch p | _ => None end)
-        = Some (48,false,[],Some 8)) by (vm_compute; reflexivity).
-      rewrite Plan, Ctx in Shape. injection Shape. auto.
+        = Some (48,false,[],Some 8,None)) by (vm_compute; reflexivity).
+      rewrite Plan, Ctx in Shape. injection Shape. auto 6.
     + exfalso. assert (Present : match Abi.lower_function sy fetch with Some p =>
         match allocated_context sy fetch p with Some _ => True | _ => False end | _ => False end)
         by (vm_compute; exact I). now rewrite Plan, Ctx in Present.
@@ -459,7 +460,7 @@ Proof.
   intros Call (ro & Data & Root) (_ & pl & rc & Plan & Ctx & Body) Copy Base.
   change (Abi.lower_function sy fetch = Some pl) in Plan.
   change (allocated_context sy fetch pl = Some rc) in Ctx.
-  destruct layout_shape as (p & r & P1 & C1 & _ & _ & _ & ThreadSlot).
+  destruct layout_shape as (p & r & P1 & C1 & _ & _ & _ & ThreadSlot & _).
   rewrite Plan in P1. injection P1 as <-. rewrite Ctx in C1. injection C1 as <-.
   change (body pm rc (initial w) (homes w) u) in Body.
   destruct Body as [Homes (Frame & _ & _ & _ & Words)].
@@ -506,7 +507,7 @@ Lemma enter_body rt w u : audit_caller limits w -> bytes u = saved_bytes w -> ma
   get_reg S64 RCX u = root_word w RCX -> ensures rt (matches_stop w) 16 u.
 Proof.
   intros Call Bytes Map BP SP Rest Addr Copy Base.
-  destruct layout_shape as (pl & rc & Plan & Ctx & Size & Link & Saves & TP).
+  destruct layout_shape as (pl & rc & Plan & Ctx & Size & Link & Saves & TP & NoBuffer).
   destruct Call as (Layout & Data & Limit & Space & Back). limits_of w Layout.
   cbn [limits stack_depth] in Limit.
   assert (Lower : SelectRep.contents (initial w) u 24 = root_word w RCX).
@@ -526,8 +527,9 @@ Proof.
     (a = sp w /\ x = read_at S64 (bytes (initial w)) (sp w)) \/
     (a = sp w - 8 /\ x = get_reg S64 RBP (initial w)) \/ (a = sp w - 16 /\ x = thread w) \/
     (a = thread w + 16 /\ x = read_at S64 (bytes (initial w)) (thread w + 16))).
-  { unfold saved. rewrite TP, Saves, Link. intros a x [H1|[H1|[(d & D & -> & ->)|[(r & d & [] & _)|H1]]]];
-      [left; exact H1|right; left; exact H1| |right; right; right; exact H1].
+  { unfold saved. rewrite TP, Saves, Link, NoBuffer.
+    intros a x [H1|[H1|[(d & D & -> & ->)|[(r & d & [] & _)|[(d & Bad & _)|H1]]]]];
+      [left; exact H1|right; left; exact H1| |discriminate Bad|right; right; right; exact H1].
     injection D as <-. right. right. left. split; [change (sp w - 8 - 8 = sp w - 16); lia|reflexivity]. }
   split; [reflexivity|]. exists pl,rc. split; [exact Plan|]. split; [exact Ctx|].
   change (body pm rc (initial w) (homes w) u).

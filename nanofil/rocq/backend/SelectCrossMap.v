@@ -45,7 +45,7 @@ Proof.
     + rewrite <- (proj1 (proj2 Saved)). lia.
     + assert (Private : private_word rc parent (frame_link rc parent)).
       { right. left. exists (top_link parent parent). split; [|exact Away].
-        right. right. right. right. rewrite Frame. left. split; reflexivity. }
+        right. right. right. right. right. rewrite Frame. left. split; reflexivity. }
       unfold word_at. rewrite (read_at_agree S64 _ _ _ (Keep _ Private)),(frame_parent _ _ _ Saved Frame).
       apply IH; try assumption; lia.
 Qed.

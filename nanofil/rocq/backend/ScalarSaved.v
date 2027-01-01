@@ -180,4 +180,21 @@ Proof.
       all: intro h; exists parent; apply Restore; [|exact Private|exact Bytes|apply Write];
         intros p L; change (mapped v p = mapped (call_machine c) p); rewrite Same; now apply Map.
 Qed.
+
+(** An exact frame can have any source point. When the frames differ,
+    the saved marks supply the path from the return to the result copy. *)
+Theorem direct {OutsideStep : OpenIR.effect} {result : FileCall.exit_contract}
+    w ge allow hs (mode : routing a) :
+  direct_segment w md os a ge allow (result:=result) (OutsideStep:=OutsideStep) hs mode.
+Proof.
+  intros c pc u line tail resume fr lf pd cs prior m fuel caller d s parent ret pop l point
+    Stay Program Ready External Origin Path Local Replay Map Bank Roots (Site & nf & Move & Saved) Control Restore Here Interior Run.
+  unfold point,l in *. destruct Move as [lf|f st locals b marks rest j Empty].
+  - destruct Saved as (_ & Suffix & Window & _ & Point & _ & Room & _).
+    exact (resume_segment_by w md os a ge allow hs mode c pc u line tail resume fr lf pd cs prior m fuel caller d s parent ret pop
+      Stay Program Ready External Origin Path Replay Map Bank Roots Suffix Room Window Control Restore Point Site Here Interior Run).
+  - refine (segment w ge allow hs mode c pc u line tail resume fr f st locals b (marks ++ rest) j pd cs prior m fuel caller d s parent ret pop
+      Stay Program Ready External Origin Path Local Replay Map Bank Roots _ Control Restore Here Interior Run).
+    split; [exact Site|]. exists marks,rest. exact (conj eq_refl (conj Empty Saved)).
+Qed.
 End Scalar.

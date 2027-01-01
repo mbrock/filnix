@@ -207,7 +207,7 @@ Proof.
   set (p := frame_link rc s) in *.
   assert (Link : private_word rc s p).
   { right. left. exists (top_link s s). split.
-    - unfold saved. rewrite Linked. right. right. right. right. now left.
+    - unfold saved. rewrite Linked. right. right. right. right. right. now left.
     - destruct (exit_link _ _ _ Area Linked) as [Base _]. pose proof (exit_apart _ _ _ Area) as Sep.
       unfold p,frame_link,at_slot in *. lia. }
   assert (Low : stack entry + 8 <= p) by (specialize (Slots p Link); lia).

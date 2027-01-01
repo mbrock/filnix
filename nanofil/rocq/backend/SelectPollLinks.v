@@ -25,7 +25,7 @@ Proof.
   { change (read_at S64 (bytes u) (top_link u u) = head).
     replace (top_link u u) with (top_link s u) by (unfold top_link; now rewrite Thread).
     rewrite (frame_top _ _ _ Frame),Framed. destruct Frame as (_ & _ & _ & _ & Saved).
-    apply Saved. unfold saved. rewrite Framed. right. right. right. right. now left. }
+    apply Saved. unfold saved. rewrite Framed. right. right. right. right. right. now left. }
   assert (Older : forall p o, frame_chain u head (word_at u (head+8)) p o -> linked_frame u 0 p o).
   { intros p o Path. induction Path as [NZ|p o Path IH NZ].
     - pose proof (parent _ _ _ _ _ (current u (top u) 0 Nonzero) ltac:(now rewrite Prev)) as First.

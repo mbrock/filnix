@@ -19,7 +19,7 @@ Proof.
     rewrite !andb_true_iff,!Z.leb_le in Linked. split; [lia|exists d; split; [reflexivity|lia]]. }
   destruct Slots as [Base (d & Thread & Range)].
   unfold saved in Word. unfold at_slot in *.
-  destruct Word as [[-> _]|[[-> _]|[(e & Slot & -> & _)|[(r & e & Save & -> & _)|Link]]]]; try lia.
+  destruct Word as [[-> _]|[[-> _]|[(e & Slot & -> & _)|[(r & e & Save & -> & _)|[(e & _ & Range' & -> & _)|Link]]]]]; try lia.
   - rewrite Thread in Slot. injection Slot as <-. lia.
   - pose proof (exit_saves _ _ _ Area r e Save). lia.
   - destruct (rc_framed rc); lia.

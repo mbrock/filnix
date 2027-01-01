@@ -610,9 +610,10 @@ AMD64 = Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Asm Amd64Xmm Amd64Tota
   ColdRemoteExternal ColdNested \
   ColdPlan ColdSourcePlan ColdPlanScan ColdAgreement ColdShadow ColdPortable ColdStandard ColdPortableSafety ColdExtent \
   CallLocations CallLocationsControl CallNormalize ScalarSaved \
+  ScalarHistory \
   ScalarInventory ScalarInventoryControl ScalarFrame ScalarFrameControl SelectResidual SelectDischarge \
   SelectJumpRead SelectJumpInput SelectPhiChecks SelectBufferInputs SelectBufferProtect SelectBufferTail \
-  SelectBufferStep SelectBufferCall \
+  SelectBufferStep SelectSavedBuffer SelectSavedCell SelectSavedCall SelectSavedOpen SelectBufferCall \
   SelectDataChecks SelectValidExit SelectBranchChecks \
   SelectFusedChecks SelectCopyItems SelectCompareItems SelectEntryStructure \
   SelectImagePrefix SelectImageMoves SelectImageHeader SelectImageOrdinary \

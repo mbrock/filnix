@@ -7,19 +7,19 @@ From Nanofil Require Import Term Syntax Values Semantics Memory.
 From Backend Require Import Asm Plan Layout Fuse Regs Amd64Flow Amd64File
   Amd64AuditCompiler Amd64Machine Amd64ProcedureLoop Located Gimso SelectDriver SelectFragment SelectRep
   SelectTerms SelectCopy SelectInv SelectCall SelectImportLane SelectForwardWindow.
-From Backend Require SelectRuntime SelectRetained SelectPollPath SelectLocalState
+From Backend Require SelectRuntime SelectRetained SelectLocalState
   SelectLocalPrefix LocatedReplay SelectResult.
 Import ListNotations.
 Local Open Scope list_scope.
 
 (** Only a named exit can take the extra steps. A fallthrough at the
     empty fragment has no machine instruction left to pay for them. *)
-Lemma advance {rt code} (a : addresses rt code) result c ge lo
+Lemma advance {rt code owned} (a : addresses rt code) result c ge lo
     (raw post : option target -> lconfig -> machine -> Prop) lines pc l u :
   (forall next v, raw None next v -> False) ->
   (forall dst next v, raw (Some dst) next v ->
     exists later, lreachable ge lo next later /\ post (Some dst) later v) ->
-  fragment result a c ge lo raw lines pc l u -> fragment result a c ge lo post lines pc l u.
+  fragment_with owned result a c ge lo raw lines pc l u -> fragment_with owned result a c ge lo post lines pc l u.
 Proof.
   intros Named Only. revert pc l u.
   induction lines as [|[[z|n]|x|op suf args|d] tail IH]; intros pc l u Run; try contradiction.
@@ -42,15 +42,16 @@ Let at_tail xs := at_inst f st locals cs b xs j m fuel.
 
 (** A location cannot start a new check. Any check that could still
     supply a forwarded pointer after a mark was already available before it. *)
-Lemma clear marks : prepared_insts marks = [] -> program_ok md ge -> SelectRuntime.ready w md c ->
-  reached md ge c (at_tail (marks ++ rest)) -> vacant f (Exec b (marks ++ rest) j) -> vacant f (Exec b rest j).
+Lemma clear marks : prepared_insts marks = [] -> program_ok md ge ->
+  body_history md (at_tail (marks ++ rest)) -> vacant f (Exec b (marks ++ rest) j) -> vacant f (Exec b rest j).
 Proof.
-  induction marks as [|i marks IH]; intros Empty (V & P & R & E) Ready Path Free; [exact Free|].
-  destruct i; try discriminate.
-  destruct (reached_ready _ _ _ _ _ V P R E Ready Path) as [_ [D At]].
-  eapply IH; [exact Empty|exact (conj V (conj P (conj R E)))|exact Ready| |].
+  induction marks as [|i marks IH]; intros Empty (V & P & R & E) Path Free; [exact Free|].
+  assert (At : exists D, LocatedLive.ready f D (Exec b (i :: marks ++ rest) j)).
+  { destruct Path as (state & Inv & _). inversion Inv; subst. eexists; eassumption. }
+  destruct At as [D At]. destruct i; try discriminate.
+  eapply IH; [exact Empty|exact (conj V (conj P (conj R E)))| |].
   - match type of Path with context [Loc ?file ?line] =>
-      exact (proj1 (carry_path _ _ _ _ _ _ _ V P R E Ready Path
+      exact (proj1 (carry_path_body _ _ _ _ _ V P R E Path
         (local_locations ge (layout_of md) [] f st locals cs b [Loc file line] (marks ++ rest) j m fuel eq_refl))) end.
   - intros pm p q W. destruct (before_window pm f b (marks ++ rest) j p q _ D At W) as [Bad|[_ Old]];
       [discriminate|exact (Free pm p q Old)].
@@ -86,15 +87,17 @@ Qed.
 (** The return proof supplies the roots at the raw point. The liveness
     proof takes each demand at the next instruction back over the marks.
     The same machine and the same heap still satisfy that demand. *)
-Lemma roots marks v : prepared_insts marks = [] -> program_ok md ge -> SelectRuntime.ready w md c ->
-  reached md ge c (at_tail (marks ++ rest)) -> vacant f (Exec b rest j) ->
+Lemma roots marks v : prepared_insts marks = [] -> program_ok md ge ->
+  body_history md (at_tail (marks ++ rest)) -> vacant f (Exec b rest j) ->
   SelectRetained.resident w md c (at_tail (marks ++ rest)) v -> SelectRetained.resident w md c (at_tail rest) v.
 Proof.
-  intros Empty (V & P & R & E) Ready Path Free (K & ro & arrays & Heap & Home & [Now _] & Older & Slots & Lock).
+  intros Empty (V & P & R & E) Path Free (K & ro & arrays & Heap & Home & [Now _] & Older & Slots & Lock).
   pose proof (local_locations ge (layout_of md) [] f st locals cs b marks rest j m fuel Empty) as Steps.
-  destruct (SelectPollPath.follow w md ge c _ _ K m ro v V P R E Ready Path Steps Now) as (_ & _ & Next).
+  destruct (carry_path_body _ _ _ _ _ V P R E Path Steps) as (_ & _ & Keep).
   exists K,ro,arrays. split; [destruct Heap; constructor; assumption|]. split; [exact Home|].
-  split; [exact (SelectRetained.at_cut w md c (at_tail rest) v K ro Free Next)|]. split; [exact Older|]. now split.
+  split; [apply SelectRetained.at_cut; [exact Free|]|split; [exact Older|]; now split].
+  intros n ptr Class Need Outside Read d Slot.
+  destruct (Keep n Need Class Outside d Slot) as [Prev _]. exact (Now n ptr Class Prev Outside Read d Slot).
 Qed.
 
 (** The saved frame supplies two sites. The machine return binds its
@@ -115,8 +118,9 @@ Theorem resume marks v pc rc d pop allow sites :
 Proof.
   intros raw next Empty Program Ready Outside Origin Path Replay Map Frame Vac Moves Heap Live Bank Suffix Room Window Site.
   pose proof (local_locations ge (layout_of md) [] f st locals cs b marks rest j m fuel Empty) as Steps.
-  pose proof (clear marks Empty Program Ready Path Vac) as Free.
   pose proof Program as (V & P & R & E).
+  pose proof (reached_body _ _ _ _ V P R E (proj1 (proj1 (SelectRuntime.ready_at _ _ _ Ready))) Path) as Body.
+  pose proof (clear marks Empty Program Body Vac) as Free.
   split; [exact (local_run _ _ _ _ _ Steps)|]. split; [exact Site|]. constructor; try assumption.
   - exact (proj1 (carry_path _ _ _ _ _ _ _ V P R E Ready Path Steps)).
   - exact (replay_local _ _ _ _ _ _ _ Program Ready Replay Steps).
@@ -124,7 +128,7 @@ Proof.
     + split; [destruct Frame as (A & B & C & _); split; [exact A|]; split; [exact B|]; split; [exact C|discriminate]|].
       exists pop. split; [exact Room|]. split; [exact Window|exact (pending marks rc pop d v Free Moves)].
     + discriminate.
-  - exact (roots marks v Empty Program Ready Path Free Heap).
+  - exact (roots marks v Empty Program Body Free Heap).
   - exact (local_state marks v Empty Live).
 Qed.
 End Caller.

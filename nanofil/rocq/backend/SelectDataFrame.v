@@ -89,7 +89,7 @@ Proof.
       refine (proj1 (Stack a _)). unfold stack_word,reg64_at. fold (stack v). rewrite BP,SP. fold s.
       assert (Range' : at_slot s (depth rc) <= a <= stack s).
       { unfold saved in Saved. rewrite Framed in Saved. fold s in Saved. pose proof (exit_nonneg _ _ _ Area).
-        destruct Saved as [[-> _]|[[-> _]|[(off & At & -> & _)|[(r & off & InR & -> & _)|[[-> _]|[-> _]]]]]];
+        destruct Saved as [[-> _]|[[-> _]|[(off & At & -> & _)|[(r & off & InR & -> & _)|[(off & _ & Bound & -> & _)|[[-> _]|[-> _]]]]]]];
           try rewrite Slot in At; try injection At as <-; try pose proof (exit_saves _ _ _ Area _ _ InR); unfold at_slot,s in *; lia. }
       intuition lia.
   - exact (proj1 (frame_mapping c s v t rc Map Back (Z.le_refl _) eq_refl eq_refl Area)).

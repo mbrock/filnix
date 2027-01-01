@@ -9,7 +9,7 @@ From Backend Require Import Plan Abi Layout Regs Amd64Word Amd64Memory Amd64Mach
   LocatedTyped SelectDriver SelectCopy SelectTerms SelectRep SelectFootprint
   SetjmpSites SetjmpExit ResultArea ResultExit SelectBuffer.
 From Backend Require SelectRuntime SelectInv SelectStack SelectReturn SelectRetained
-  SelectBufferPreserve SelectBufferPop SelectBufferStep SelectBufferWrapped ResultRow.
+  SelectBufferPreserve SelectBufferPop SelectBufferStep SelectBufferWrapped SelectSavedCall ResultRow.
 Import ListNotations.
 Local Open Scope Z_scope.
 
@@ -110,15 +110,17 @@ Theorem ordinary hs from next :
   lower_jump (fn_ret f) (Buffer n) j = PReturnBuffer sent ->
   SelectRep.body (allocated_placement f p rc) rc s st u -> SelectReturn.exit_area rc s u ->
   SelectInv.callers_linked r outer s u -> backed outerCall u ->
-  returns_at rc s u (SelectBuffer.base c) ->
   located_operands (layout_of md) l -> SelectRetained.retained_on r md outerCall l u K ro arrays ->
   SelectRetained.active_demands r md outerCall l u K ro ->
   exists vals t events, Semantics.step ge cfg = return_step cfg (Rets vals) /\
     run_from rt hs (rpjump_lines rc from next (PReturnBuffer sent)) 0 None u =
-      Some (Returned (SelectReturn.caller_pc s),t,events) /\
-    SelectBuffer.reply (SelectRuntime.function_lower r) K ro m c n (SelectReturn.caller_pc s) t (Rets vals).
+      Some (Returned (SelectReturn.caller_pc (call_machine c)),t,events) /\
+    SelectBuffer.reply (SelectRuntime.function_lower r) K ro m c n (SelectReturn.caller_pc (call_machine c)) t (Rets vals).
 Proof.
-  intros Valid Fn Low Chosen Agreed Block Row Jump Body Area Links Map Cell Reads Held Live.
+  intros Valid Fn Low Chosen Agreed Block Row Jump Body Area Links Map Reads Held Live.
+  destruct (SelectSavedCall.original c) as (_ & _ & _ & PC). rewrite <- PC.
+  pose proof (SelectSavedCall.reached md _ c p rc n u Valid Fn Low Chosen Agreed
+    (body_frame _ _ _ _ _ Body)) as Cell.
   assert (Count : 0 <= n).
   { pose proof (ResultRow.plan_return _ _ _ Low) as R. rewrite Agreed in R.
     destruct (proj1 (ResultRow.large_result _ _ _ Valid Fn) R) as (ks & _ & [E|[E|[E|[]]]]);

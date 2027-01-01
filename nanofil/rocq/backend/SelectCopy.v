@@ -181,7 +181,8 @@ Example erased : Validate.valid [IFunc cp] = Some true /\
   | Some pl => match allocated_context sy cp pl, allocated_blocks pl with
     | Some rc, [eb] => eb_insts eb = [EPlain 0 (PInst (FPlain instruction))] /\
       reinst_lines rc (eb_label eb) (EPlain 0 (PInst (FPlain instruction))) = [] /\
-      rc_framed rc = false /\ rc_saves rc = [] /\ depth rc = 32 /\ slot (rc_cx rc) KThread = Some 8
+      rc_framed rc = false /\ rc_saves rc = [] /\ depth rc = 32 /\ slot (rc_cx rc) KThread = Some 8 /\
+      slot (rc_cx rc) KRetbuf = None
     | _, _ => False end
   | None => False end.
 Proof. vm_compute. repeat split. Qed.
@@ -197,7 +198,7 @@ Proof.
   destruct (Abi.lower_function sy cp) as [pl|] eqn:Plan; [|contradiction].
   destruct (allocated_context sy cp pl) as [rc|] eqn:Context; [|contradiction].
   destruct (allocated_blocks pl) as [|eb [|e more]]; try contradiction.
-  destruct Shape as (_ & _ & Link & Saves & Size & ThreadSlot).
+  destruct Shape as (_ & _ & Link & Saves & Size & ThreadSlot & NoBuffer).
   split; [reflexivity|]. exists pl,rc. split; [exact Plan|]. split; [exact Context|].
   change (body pm rc entry cells current).
   destruct copy_homes as (Temps & Src & Dst). constructor.
@@ -207,8 +208,8 @@ Proof.
     + rewrite Dst. split; [auto|reflexivity].
   - split; [reflexivity|]. split; [now rewrite Size|]. split; [now exists 8|]. split.
     + intros r [<-|[<-|[<-|[<-|[<-|[]]]]]] _; reflexivity.
-    + unfold saved. rewrite ThreadSlot, Saves, Link.
-      intros a x [[-> ->]|[[-> ->]|[(d & Eq & -> & ->)|[(r & d & [] & _)|[-> ->]]]]];
+    + unfold saved. rewrite ThreadSlot, Saves, Link, NoBuffer.
+      intros a x [[-> ->]|[[-> ->]|[(d & Eq & -> & ->)|[(r & d & [] & _)|[(d & Bad & _)|[-> ->]]]]]]; try discriminate Bad;
         try injection Eq as <-; reflexivity.
 Qed.
 

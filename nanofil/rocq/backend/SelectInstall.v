@@ -401,6 +401,7 @@ Definition saved_slot rc im d r := slot_test rc d && same_source (slots im d) (O
 Definition saved_image rc im :=
   same_source (slots im (-8)) (OldSlot (-8)) && same_source (slots im 0) (Original RBP) &&
   match slot (rc_cx rc) KThread with Some d => saved_slot rc im d RDI | None => false end &&
+  match slot (rc_cx rc) KRetbuf with Some d => saved_slot rc im d RAX | None => true end &&
   forallb (fun rd => saved_slot rc im (snd rd) (home_register (fst rd))) (rc_saves rc) &&
   forallb (fun r => existsb (fun rd => hreg_eqb r (fst rd)) (rc_saves rc) ||
     same_source (registers im (home_register r)) (Original (home_register r))) callee_saved_hregs &&
@@ -423,16 +424,18 @@ Theorem saved_correct rt rc c im : saved_image rc im = true ->
   saved_layout rc s /\ forall u, agrees rt rc c im u -> frame rc s u.
 Proof.
   unfold saved_image. destruct (slot _ _) as [d|] eqn:Slot; [|now rewrite !andb_false_r].
-  intros Test Range High Apart. set (s := call_machine c) in *. rewrite !andb_true_iff in Test. destruct Test as [[[[[RA BP] Thread] Saves] Regs] Link].
+  intros Test Range High Apart. set (s := call_machine c) in *. rewrite !andb_true_iff in Test. destruct Test as [[[[[[RA BP] Thread] BufferSlot] Saves] Regs] Link].
   apply same_source_eq in RA,BP. apply saved_slot_spec in Thread as (D & Al & T & Diff).
   assert (Base : rc_framed rc = true -> 16 <= cx_base (rc_cx rc) <= depth rc).
   { intro F. rewrite F in Link. unfold slot_test in Link. rewrite !andb_true_iff,!Z.leb_le in Link. lia. }
   split.
   - intros p x Saved. unfold saved in Saved. rewrite Slot in Saved. unfold at_slot in *.
-    destruct Saved as [[-> _]|[[-> _]|[(q & Eq & -> & _)|[(r & q & Member & -> & _)|L]]]]; try (split; [left; lia|intro F; specialize (Base F); lia]).
+    destruct Saved as [[-> _]|[[-> _]|[(q & Eq & -> & _)|[(r & q & Member & -> & _)|[(q & Eq & _ & -> & _)|L]]]]]; try (split; [left; lia|intro F; specialize (Base F); lia]).
     + injection Eq as <-. split; [left; lia|intro F; specialize (Diff F); lia].
     + apply forallb_forall with (x:=(r,q)) in Saves; [|exact Member]. apply saved_slot_spec in Saves.
       cbn [snd] in Saves. split; [left; lia|intro F; destruct Saves as (_ & _ & _ & Sep); specialize (Sep F); lia].
+    + rewrite Eq in BufferSlot. apply saved_slot_spec in BufferSlot as (Q & _ & _ & Sep).
+      split; [left; lia|intro F; specialize (Sep F); lia].
     + destruct (rc_framed rc); cbn zeta in L; [specialize (Base eq_refl); destruct L as [[-> _]|[-> _]]|destruct L as [-> _]].
       all: split; [lia|intros; lia || discriminate].
   - intros u A. split; [exact (bp _ _ _ _ _ A)|]. split; [exact (sp _ _ _ _ _ A)|]. split; [now exists d|]. split.
@@ -442,13 +445,15 @@ Proof.
       * apply same_source_eq in R. rewrite (regs_at _ _ _ _ _ A (home_register r) ltac:(destruct r; reflexivity)),R. reflexivity.
     + intros p x Saved. unfold saved in Saved. rewrite Slot in Saved.
       pose proof (slot_at _ _ _ _ _ A) as M. pose proof (top_at _ _ _ _ _ A) as L.
-      destruct Saved as [[-> ->]|[[-> ->]|[(q & Eq & -> & ->)|[(r & q & Member & -> & ->)|Last]]]].
+      destruct Saved as [[-> ->]|[[-> ->]|[(q & Eq & -> & ->)|[(r & q & Member & -> & ->)|[(q & Eq & Q & -> & ->)|Last]]]]].
       * specialize (M (-8) ltac:(lia) eq_refl). rewrite RA in M. cbn [value_of] in M. unfold contents,at_slot in M.
         now replace (stack (call_machine c) - 8 - -8) with (stack s) in M by (unfold s; lia).
       * specialize (M 0 ltac:(lia) eq_refl). rewrite BP in M. unfold contents,at_slot in M. now rewrite Z.sub_0_r in M.
       * injection Eq as <-. specialize (M d ltac:(lia) Al). now rewrite T in M.
       * apply forallb_forall with (x:=(r,q)) in Saves; [|exact Member]. apply saved_slot_spec in Saves as (Q & Align & Src & _).
         cbn [snd fst] in Q,Align,Src. specialize (M q ltac:(lia) Align). now rewrite Src in M.
+      * rewrite Eq in BufferSlot. apply saved_slot_spec in BufferSlot as (_ & Align & Src & _).
+        specialize (M q ltac:(lia) Align). now rewrite Src in M.
       * destruct (rc_framed rc) eqn:F.
         -- unfold slot_test in Link. rewrite !andb_true_iff,!Z.leb_le,Z.eqb_eq in Link.
            destruct Link as [[[Lo [[_ Hi] Align]] Prev] Top]. apply same_source_eq in Prev,Top.

@@ -3340,6 +3340,7 @@ CallLocations.v
 CallLocationsControl.v
 CallNormalize.v
 ScalarSaved.v
+ScalarHistory.v
 SelectResidual.v
 SelectDischarge.v
 SelectJumpRead.v
@@ -3349,6 +3350,10 @@ SelectBufferInputs.v
 SelectBufferProtect.v
 SelectBufferTail.v
 SelectBufferStep.v
+SelectSavedBuffer.v
+SelectSavedCell.v
+SelectSavedCall.v
+SelectSavedOpen.v
 SelectBufferCall.v
 SelectDataChecks.v
 SelectValidExit.v

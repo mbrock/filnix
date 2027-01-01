@@ -42,14 +42,16 @@ Context (w : SelectRuntime.world) (os : list (list (list line)))
     that register held when the call began. *)
 Lemma gap f lf cs s inner rc d resume parent before links :
   s = call_machine inner -> call_function inner = f ->
-  (forall m fuel, saved_continuation md os a (call_machine inner) (packet_bytes inner) lf cs m fuel rc d resume) ->
+  (forall m fuel, direct_saved md os a (call_machine inner) (packet_bytes inner) lf cs m fuel rc d resume) ->
   suspended md (call_machine root) cs parent before links rc s s ->
   (forall m fuel, active_frame w md os a root parent (mkLConfig lf cs m fuel) before) ->
   (exists pl, Abi.lower_function sy (lf_fn lf) = Some pl /\ allocated_context sy (lf_fn lf) pl = Some rc) /\
   stack s + 8 + stack_bytes (stack_words f) = stack parent - 8 - depth rc.
 Proof.
   intros -> <- Saved (_ & _ & _ & _ & _ & _ & _ & BP & _) Old.
-  destruct (Saved (call_memory c) 0) as (_ & _ & _ & _ & _ & _ & _ & Gap & pl & Plan & Alloc & _).
+  destruct (direct_window _ _ _ _ _ _ _ _ _ _ _ _ (Saved (call_memory c) 0))
+    as (nf & Fn & _ & _ & _ & _ & _ & _ & _ & _ & Gap & pl & Plan & Alloc & _).
+  rewrite Fn in Plan,Alloc.
   split; [now exists pl|].
   destruct (Old (call_memory c) 0) as [(p & r & Low & Ctx & Body) _ _ _ _ _ _ _ _ _].
   cbn [lc_frame] in Low,Ctx. rewrite Plan in Low. injection Low as <-. rewrite Alloc in Ctx. injection Ctx as <-.
@@ -63,7 +65,7 @@ Definition pop f s lf pd cs := exists inner caller d resume,
   (stack (call_machine root) + 8 <= tls s \/ tls s + 24 <= stack s) /\
   pd = mkPending (binding_of caller d) None /\
   SelectResult.compatible_result (fn_ret f) (type_of caller d) /\
-  (forall m fuel, saved_continuation md os a (call_machine inner) (packet_bytes inner) lf cs m fuel caller d resume) /\
+  (forall m fuel, direct_saved md os a (call_machine inner) (packet_bytes inner) lf cs m fuel caller d resume) /\
   call_function inner = f /\ exists parent before links,
     suspended md (call_machine root) cs parent before links caller s s /\
     rc_framed caller = true /\ frame_link caller parent <> 0 /\

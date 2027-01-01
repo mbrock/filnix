@@ -33,10 +33,11 @@ Proof.
     d <= ls_payload obj - ls_padded obj \/ ls_aux obj + 8 <= d).
   { intros key d E. exact (Slots _ _ E). }
   destruct Word as [(key & d & Slot & ->)|[(x & Save & Ne)|[_ ->]]]; [specialize (Apart _ _ Slot); lia| |lia].
-  destruct Save as [[-> _]|[[-> _]|[(d & Slot & -> & _)|[(r & d & Reg & -> & _)|Link]]]];
+  destruct Save as [[-> _]|[[-> _]|[(d & Slot & -> & _)|[(r & d & Reg & -> & _)|[(d & Slot & _ & -> & _)|Link]]]]];
     unfold frame_link, at_slot in *; try lia.
   - specialize (Apart _ _ Slot). lia.
   - specialize (Saves _ _ _ _ Local Reg). lia.
+  - specialize (Apart _ _ Slot). lia.
   - destruct (rc_framed rc) in Link; intuition lia.
 Qed.
 
@@ -137,14 +138,14 @@ Fixpoint linked_prefix v tail head (links : list Z) : Prop :=
 Lemma frame_top rc s u : frame rc s u ->
   top_link s u = if rc_framed rc then frame_link rc s else top_link s s.
 Proof.
-  intros (_ & _ & _ & _ & Words). apply Words. right. right. right. right.
+  intros (_ & _ & _ & _ & Words). apply Words. right. right. right. right. right.
   destruct (rc_framed rc); [right|]; split; reflexivity.
 Qed.
 
 Lemma frame_parent rc s u : frame rc s u -> rc_framed rc = true ->
   read_at S64 (bytes u) (frame_link rc s) = top_link s s.
 Proof.
-  intros (_ & _ & _ & _ & Words) Framed. apply Words. right. right. right. right.
+  intros (_ & _ & _ & _ & Words) Framed. apply Words. right. right. right. right. right.
   rewrite Framed. left. split; reflexivity.
 Qed.
 
@@ -162,7 +163,7 @@ Proof.
   rewrite <- (frame_parent _ _ _ Frame Framed) in IH.
   assert (Private : private_word rc parent (frame_link rc parent)).
   { right. left. exists (top_link parent parent). split; [|exact Apart].
-    right. right. right. right. rewrite Framed. left. split; reflexivity. }
+    right. right. right. right. right. rewrite Framed. left. split; reflexivity. }
   rewrite (read_at_agree S64 _ _ _ (Keep _ Private)). exact IH.
 Qed.
 

@@ -102,8 +102,8 @@ Proof.
     (p = sp w /\ x = read_at S64 (bytes (initial w)) (sp w)) \/
     (p = sp w - 8 /\ x = get_reg S64 RBP (initial w)) \/ (p = sp w - 16 /\ x = thread w) \/
     (p = thread w + 16 /\ x = read_at S64 (bytes (initial w)) (thread w + 16))).
-  { intros p x [H|[H|[(d & D & -> & ->)|[(r & d & H & _)|H]]]];
-      [left; exact H|right; left; exact H| |exact (False_rect _ H)|right; right; right; exact H].
+  { intros p x [H|[H|[(d & D & -> & ->)|[(r & d & H & _)|[(d & Bad & _)|H]]]]];
+      [left; exact H|right; left; exact H| |exact (False_rect _ H)|discriminate Bad|right; right; right; exact H].
     change (Some 8 = Some d) in D. injection D as <-. right. right. left.
     split; [change (sp w - 8 - 8 = sp w - 16); lia|reflexivity]. }
   split.
