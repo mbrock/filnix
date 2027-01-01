@@ -1,9 +1,9 @@
 (** A call into another file can use either entry of the same function. The caller compares the tag before
     choosing how to pass its arguments. *)
 
-From Stdlib Require Import String List ZArith Lia Relations.
+From Stdlib Require Import String List ZArith Lia Relations Bool.
 From Stdlib Require Fin.
-From Nanofil Require Import Term Syntax Values Semantics ExternalMachine.
+From Nanofil Require Import Term Syntax Values Semantics ExternalMachine Dominance.
 From Backend Require Import SelectTerms Plan Layout Regs Amd64Word Amd64Machine Amd64Step
   Amd64ProcedureLoop Amd64File Amd64Labels Amd64LoopGuard Amd64AuditCompiler Amd64StaticUsesLines Located
   Gimso SelectRep SelectCall SelectDriver SelectRuntime SelectInv SelectRetained SelectMoves SelectFragment
@@ -15,9 +15,18 @@ From Backend Require SelectSuspended BufferedOrigin Lift ExitHistory DirectManif
   SelectExternal SelectWindows PacketSendFast CallerTag PacketSlow PacketCrossInputs PacketPrefix
   SelectFastWindow SelectIndirectSetup SelectRoutes PacketMatch FastEvent.
 From Backend Require PacketAdmit PacketProtect PacketFastBack FixedSender BufferedBase BufferedPush BufferEntry Ledger SelectProjection SelectContext.
-From Backend Require SendCut PushPlan RemoteSite Sites.
+From Backend Require SendCut RemoteSite Sites PacketFixed RemoteMiss RemoteVariadic Indirect PointerClass
+  SelectFamilies SelectMixedWire ImageEnvironment Hit.
 Import ListNotations.
 Local Open Scope Z_scope.
+
+(** An absent fast object permits only a zero tag with a checked adapter.
+    The positive call signature rules out a hit in that case. *)
+Definition selected (obj:option (Z * Z)) (header:Prop) (sig tag entry:Z) :=
+  obj = Some (tag,entry) \/ (tag = 0 /\ obj = None /\ header /\ 0 < sig).
+Lemma hit_object obj header sig entry : selected obj header sig sig entry -> obj = Some (sig,entry).
+Proof. intros [Fast|(? & _ & _ & Pos)]; [exact Fast|lia]. Qed.
+
 Section Run.
 Context {extra : list Values.ptr}.
 Context {count:nat} {arms:JointFamilies.tests count}.
@@ -27,7 +36,11 @@ Context (raw:id -> file) (locate:Z -> option (id * nat)) (units:id -> nat) (relo
   (marks:id -> bool) (root:id) (first:function_call).
 Let files := NextChoice.image raw (DirectManifest.owner providers) V.
 Let L := NextChoice.links files (DirectManifest.owner providers).
-Hypothesis Gates : JointFamilies.BeforeRows (extra:=extra) arms raw locate units relocate V providers library provide marks root first.
+Hypothesis Gates : SendCut.named (extra:=extra) (arms:=arms) raw V providers locate units relocate library provide marks root first.
+Hypothesis Checks : PacketFixed.checks (extra:=extra) (arms:=arms) raw locate units relocate V providers library provide marks root first.
+Hypothesis Runtime : Indirect.child_runtime raw V providers.
+Variable evidence : @SendCut.evidence count.
+Hypothesis OrdinaryExit : SendCut.ordinary (extra:=extra) raw V providers evidence.
 Variable Linked : image_linked files locate units relocate.
 Variable Services : direct_services files locate V.
 Variable i : id.
@@ -35,7 +48,7 @@ Variable D : footprint.
 Let w := active_world V i D.
 Let ptr := JointFamilies.ptr arms.
 Context {how : BufferedOrigin.binding}.
-Let pol := policy_of (JointInvariant.mode (extra:=extra) ptr raw locate units relocate V providers root first Linked Services i D how).
+Let pol := policy_of (SendCut.mode (extra:=extra) raw V providers ptr locate units relocate root first evidence Linked Services i D how).
 Let A := files i.
 Let ge := env A.
 Let md := program A.
@@ -43,6 +56,58 @@ Let lo := layout_of md.
 Let E := LinkedIR.E_link_roots extra L.
 Local Open Scope string_scope.
 Local Open Scope list_scope.
+Lemma selection os x ord eb pos op idx out p sig size cells need results s j base :
+  let n := site_name s in let owner := DirectManifest.owner providers in
+  Amd64Compiled.force_pieces (module_code_allocated md) = Some os -> In x (items md) -> ptr i os x = true ->
+  SelectDriver.action x = Instruction ord eb pos op ->
+  SelectDynamicForm.decode op = Some (idx,out,p,sig,site_args s,size,cells,need,results) ->
+  site_result s = binding_of (SelectDriver.context x) out ->
+  function_lower w n = Some base -> i <> j -> owner n = Some j -> find_fn ge n = None ->
+  (exists T row outside, (forall k, function_lower (shared_world V) k = ImageEnvironment.lower T k) /\
+    RemoteSite.check_by raw V providers locate marks T i row outside os x = true) /\
+  0 <= SelectReservation.reservation (Abi.fast_args (site_args s)) <= SelectRep.stack_slack - 16 /\
+  exists tag entry, selected (fast_object w n) (exists generic, generic_header w base generic) sig tag entry /\
+    (tag = sig -> exists q b, locate entry = Some (j,q) /\ line_at (addr A) entry = None /\
+      table A n = Some b /\ find_fn (env (files j)) n = Some (Semantics.Defined (callee b)) /\
+      direct_route L A (files j) s b q /\ symbol_name b = impl_symbol sig (name_text n) /\
+      entry = address_of (addr (files j)) q /\ Hit.good s (callee b)).
+Proof.
+  intros n owner Built Item On Act Dec Res Pin Diff Own Absent.
+  destruct Checks as [Old|(read & _ & _ & Test & Load)].
+  - destruct Old as (_ & _ & _ & _ & _ & _ & _ & (_ & _ & _ & _ & Need) & _).
+    destruct (CallerTag.split raw locate V providers marks _ ptr i D os x ord eb pos op idx out p sig size cells need results s j base Need On Act Dec Res Pin Diff Own Absent)
+      as (Room & tag & entry & Obj & Match).
+    destruct (Need (ex_intro _ i (ex_intro _ os (ex_intro _ x On)))) as (T & _ & _ & Low & _ & Full).
+    pose proof (proj1 (Full i os x On)) as Checked. rewrite RemoteSite.original in Checked.
+    split; [do 3 eexists; exact (conj Low Checked)|]. split; [exact Room|].
+    exists tag,entry. split; [now left|exact Match].
+  - destruct (Test i os x Built Item On) as (T & outside & Low & Checked).
+    split; [do 3 eexists; exact (conj Low Checked)|].
+    destruct (RemoteSite.decoded_by raw V providers locate marks T i _ outside os x ord eb pos op idx out p sig _ size cells need results _
+      Checked Act Dec Res) as (_ & Room & _ & _ & Rows).
+    split; [destruct (SelectMixedWire.wire_layout (Abi.fast_args (site_args s))) as (_ & _ & _ & Pos & _); exact (conj Pos Room)|].
+    change (function_lower (at_file V i) n = Some base) in Pin.
+    destruct (fast_object (at_file V i) n) as [[t entry]|] eqn:Obj.
+    + exists t,entry. split; [now left|]. intros ->.
+      exact (CallerTag.hit raw locate V providers marks read outside T i D os x ord eb pos op idx out p sig size cells need results s j base entry Low Checked Act Dec Res Pin Diff Own Obj).
+    + apply forallb_forall with (x:=n) in Rows; [|exact (PointerClass.complete V T i Low n base Pin)].
+      unfold CallerTag.mixed in Rows. fold owner files in Rows. rewrite Own,Obj in Rows.
+      destruct (Fin.eq_dec i j); [contradiction|].
+      match type of Rows with context [find_fn ?e n] => destruct (find_fn e n) as [[f|]|] eqn:Find end; try discriminate.
+      rewrite !andb_true_iff in Rows. destruct Rows as [[[[Name _] Path] _] Adapter]. apply name_eqb_true in Name.
+      pose proof (proj2 (Load i)) as Stable.
+      destruct (RemoteVariadic.inspected raw owner V locate read i j n f _ D Stable Adapter)
+        as (_ & _ & _ & _ & _ & _ & b & q & Lower & (need' & ws & res & Public) & _ & _ & _ & Range & Zero & Target).
+      rewrite Pin in Lower. injection Lower as <-.
+      pose proof (RemoteMiss.direct raw V providers locate marks read j f n sig _ _ (proj1 Gates j) Find Name Path ltac:(intros; congruence)) as Direct.
+      pose proof (SelectDynamicForm.path_spec _ _ _ _ _ _ Path Direct) as Facts.
+      assert (Pos : 0 < sig) by (destruct Facts as [(a & b & c & _ & H & _)|(? & ? & ? & ? & ? & Fixed & _)]; congruence).
+      exists 0,0. split; [right|lia]. split; [reflexivity|]. split; [exact Obj|]. split; [|exact Pos].
+      exists (address_of (addr (files j)) q). split; [exact Range|]. intros v m Rep.
+      destruct (RemoteVariadic.load V read i Stable _ _ Zero v m Rep) as [Access Tag].
+      exact (conj Access (conj Tag (RemoteVariadic.load V read i Stable _ _ Target v m Rep))).
+Qed.
+
 Theorem run os (a : addresses (rt A) (output_lines os)) (route:routing a) c priv l call j base sig x aux ret
     ord eb pos op idx out p0 size cells need results
     parent before initial pl xs :
@@ -79,6 +144,7 @@ Theorem run os (a : addresses (rt A) (output_lines os)) (route:routing a) c priv
   function_lower w n = Some base -> i <> j -> DirectManifest.owner providers n = Some j ->
   f = fn x ->
   Amd64Compiled.force_pieces (module_code_allocated md) = Some os -> In x (items md) -> ptr i os x = true ->
+  SelectFamilies.fam_dynamic_for true md x = true ->
   emitted x = fast ++ ret ++ slow -> forallb (SelectDriver.uninterrupted SelectExternal.runtime_name) slow = true ->
   placed_at code (SelectDriver.start os x) (emitted x) -> unique_labels code = true ->
   (forall h, (start < h < hit + List.length send)%nat -> cuts os md h = false) ->
@@ -93,16 +159,15 @@ Theorem run os (a : addresses (rt A) (output_lines os)) (route:routing a) c priv
 Proof.
   intros outer lf f pm args n code rc guard send fast slow start hit dst resume R Listing Policy Called Cut Trace Actual Laws Facts Anchor Program Ready Reach Replay Outside Origin
     State Back Roots Control LocalState Member Suffix Path Steps Mem CS Fn Locals First Last Ghost Pending Pair Plan Ctx Framed Depth Home Act Dec Res Pin Diff Owner Current
-    Built Item On Code Free Placed Unique Inside Slot Aux Machine Exit Suf Window.
-  pose proof Gates as (_ & _ & _ & _ & _ & _ & _ & (_ & _ & _ & _ & Need) & _).
+    Built Item On Family Code Free Placed Unique Inside Slot Aux Machine Exit Suf Window.
   pose proof Called as (_ & _ & _ & Honest & _).
   pose proof Cut as (_ & Site & Args & _). pose proof Site as (_ & _ & _ & _ & _ & _ & _ & Absent).
-  destruct (PacketCrossInputs.inputs raw locate V providers marks _ ptr i D os a x ord eb pos op idx out p0 sig size cells need results call c priv l parent xs how
-    Need On Act Dec Item Current Program Facts Reach Site Args) as (Fits & Types & Len & Mixed).
-  destruct (CallerTag.split raw locate V providers marks _ ptr i D os x ord eb pos op idx out p0 sig size cells need results call j base Need On Act Dec Res Pin Diff Owner Absent)
-    as (Room & tag & entry & Obj & Match).
-  destruct (linked_fast w _ Honest n tag entry Obj) as (b0 & generic & Lower & _ & _ & Read).
-  rewrite Pin in Lower. injection Lower as <-.
+  destruct (PacketCrossInputs.dynamic raw V providers i D os a x ord eb pos op idx out p0 sig size cells need results call c priv l parent xs how
+    Family Act Dec Item Current Program Facts Reach Site Args) as (Fits & Types & Len & Mixed).
+  destruct (selection os x ord eb pos op idx out p0 sig size cells need results call j base Built Item On Act Dec Res Pin Diff Owner Absent)
+    as (Checked & Room & tag & entry & Selected & Match).
+  assert (Row : fast_object w n = Some (tag,entry) \/ (tag = 0 /\ fast_object w n = None /\
+    exists generic, generic_header w base generic)) by (unfold selected in Selected; tauto).
   destruct (linked_functions _ _ Honest _ _ Pin) as [Link Header].
   pose proof Roots as (K & ro & ar & Heap & _). specialize (Header _ _ (history_at _ _ _ _ _ _ _ _ Heap)).
   destruct (SelectDynamicWindow.slow_window os md x fast ret (eb_label eb) idx args out Built Unique Item Code Free Placed)
@@ -118,7 +183,7 @@ Proof.
   assert (Plan0 : Abi.lower_function (Abi.module_symbols md) (lf_fn (lc_frame before)) = Some pl) by now rewrite Fn.
   assert (Ctx0 : allocated_context (Abi.module_symbols md) (lf_fn (lc_frame before)) pl = Some rc) by now rewrite Fn.
   refine (PacketPrefix.fast_prefix w md os a ge route c priv parent before l initial pl rc aux p0 n base sig tag entry dst start (eb_label eb) idx _
-    Valid Plain Reads Env Honest Ready Anchor Path State Back Roots Steps Mem CS (eq_sym Fn) Locals First Last Ghost Plan0 Ctx0 _ _ Slot LocalState Pending Pair Header Link Pin (or_introl Obj) _ Guard _ Machine _).
+    Valid Plain Reads Env Honest Ready Anchor Path State Back Roots Steps Mem CS (eq_sym Fn) Locals First Last Ghost Plan0 Ctx0 _ _ Slot LocalState Pending Pair Header Link Pin Row _ Guard _ Machine _).
   - rewrite Fn. exact Body.
   - rewrite Fn. exact Aux.
   - intros _. split; [exact Fits|]. split; [exact Generic|]. apply Open. fold dst. lia.
@@ -127,6 +192,9 @@ Proof.
     pose proof (slot_range _ _ _ _ (proj1 (aux_slot_ok _ _ _ _ _ Aux (area _ _ _ _ _ _ _ _ At _ _ Plan Ctx)))) as Range.
     destruct (Z.eqb_spec tag sig) as [Same|Mismatch].
     + destruct (Match Same) as (q & b & Loc & Away & Table & Find & Route & Symbol & Addr & Good). subst tag.
+      pose proof (hit_object _ _ _ _ Selected) as Obj.
+      destruct (linked_fast w _ Honest n sig entry Obj) as (b0 & generic & Lower & _ & _ & Read).
+      rewrite Pin in Lower. injection Lower as <-.
       refine (PacketSendFast.fast_segment w md os a ge route c priv parent u l hit pl rc aux base _ (R u) args xs zs _ Ready Anchor2 Back' Live At Plan Ctx Framed Slot Range Word Given _ Send _ _).
       * exact Room.
       * intros h H. apply Inside. unfold hit,send in *. lia.
@@ -152,14 +220,11 @@ Proof.
         { apply nth_error_Some in Offset. destruct (nth_error (emitted x) off) as [y|] eqn:AtY; [|congruence].
           pose proof (Placed _ _ AtY) as AtCode. rewrite <- Eq in AtCode. exact (eq_trans (eq_sym AtCode) Line). }
         rewrite Addr in Obj,Target. pose proof Target as ActualWord. rewrite <- Addr in Target.
-        destruct (Need (ex_intro _ i (ex_intro _ os (ex_intro _ x On)))) as (T & Runtime & _ & Low & _ & Full).
-        pose proof (proj1 (Full i os x On)) as Checked. rewrite RemoteSite.original in Checked.
         refine (PacketMatch.run raw locate units relocate V providers library provide marks root first
-          (SendCut.named_before raw V providers _ _ _ _ _ _ _ _ Gates) Runtime (PushPlan.actual (extra:=extra) raw V providers)
-          (fun _ _ _ _ _ _ proof => proof) Linked Services i D os a route c priv l call j base sig pc t x off
+          Gates Runtime evidence OrdinaryExit Linked Services i D os a route c priv l call j base sig pc t x off
           ord eb pos op idx out p0 size cells need results parent u pl rc out xs zs q b Listing Policy Called Cut Trace Actual Laws Facts Anchor2 (conj Valid (conj Plain (conj Reads Env)))
           Ready Honest Reach Replay Outside Origin At Back' Live Control Cells Member Suffix Plan Ctx Framed Depth Home Res Act Dec Res Pin Diff Owner Tag Built Item On
-          (ex_intro _ T (ex_intro _ _ (ex_intro _ _ (conj Low Checked)))) Eq Here
+          Checked Eq Here
           Given Base Hist Map SP _ Bytes BP _ Bound Line (Packet _) Obj ActualWord _ Table Find Route Symbol Good Test Suf Window).
         -- change (get_reg S64 RDI (set_reg S64 RDI (tls parent) v) = tls parent). rewrite get_set_reg_same by easy. apply wrap_wrap.
         -- intros r _. destruct r; apply Regs.
@@ -168,11 +233,11 @@ Proof.
            rewrite Decode.
            assert (EA : effective_address (mkAddress RSI 0) t = base).
            { unfold effective_address. cbn [address_base address_displacement]. rewrite Z.add_0_r,<- Base. apply wrap_small,get_reg_range. }
-           unfold files. rewrite EA,Access,Target,Away,Loc. destruct (Fin.eq_dec i j); congruence.
+           unfold A,files in Away. unfold files. rewrite EA,Access,Target,Away,Loc. destruct (Fin.eq_dec i j); congruence.
     + pose proof Live as (K' & ro' & ar' & Kept & _).
-      destruct (Read _ _ (history_at _ _ _ _ _ _ _ _ Kept)) as (_ & _ & _ & Tag & _).
+      destruct (PacketPrefix.read_tag _ _ _ _ _ _ Honest Pin Row _ _ (history_at _ _ _ _ _ _ _ _ Kept)) as [_ Tag].
       exact (PacketSlow.run raw locate units relocate V providers library provide marks root first
-        (SendCut.named_before raw V providers _ _ _ _ _ _ _ _ Gates) (or_introl Gates) (PushPlan.actual (extra:=extra) raw V providers)
+        Gates Checks evidence
         Linked Services i D os a route c priv l call j base sig x aux fast ret
         ord eb pos op idx out p0 size cells need results parent u pl xs zs Listing Policy Called Cut Trace Actual Laws Facts Anchor2 (conj Valid (conj Plain (conj Reads Env)))
         Ready Honest Reach Replay Outside Origin At Back' Live Control Cells Member Suffix Plan Ctx Framed Depth Home Act Dec Res Pin Diff Owner Absent

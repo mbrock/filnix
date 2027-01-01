@@ -18,6 +18,21 @@ Local Open Scope string_scope.
 Local Open Scope list_scope.
 Local Open Scope Z_scope.
 
+(** Both the comparison and the slow call read the selected header.
+    A generic adapter supplies its own zero tag without a fast entry. *)
+Lemma read_tag w rt n base tag entry : SelectRuntime.honest w rt ->
+  SelectRuntime.function_lower w n = Some base ->
+  (SelectRuntime.fast_object w n = Some (tag,entry) \/ (tag = 0 /\ SelectRuntime.fast_object w n = None /\
+    exists generic, SelectImport.generic_header w base generic)) ->
+  forall v m, SelectRuntime.represents_memory w v m ->
+    accessible S64 (base+16) v = true /\ SelectRuntime.word_at v (base+16) = tag.
+Proof.
+  intros Honest Lower Row v m Hist. destruct Row as [Fast|(-> & _ & generic & _ & Read)].
+  - destruct (SelectRuntime.linked_fast _ _ Honest _ _ _ Fast) as (base' & generic & Pin & _ & _ & Read).
+    rewrite Lower in Pin. injection Pin as <-. destruct (Read _ _ Hist) as (_ & _ & Map & Tag & _). now split.
+  - destruct (Read _ _ Hist) as (Map & Tag & _). now split.
+Qed.
+
 Lemma fast_prefix {OutsideStep : OpenIR.effect} {how:BufferedOrigin.binding} w md os {rt} (a : addresses rt (output_lines os)) ge (route : routing a) c inner s l next u pl rc d p n base sig tag entry dst
     pc b idx (after : function_call -> lconfig -> nat -> machine -> Prop) :
   let f := lf_fn (lc_frame l) in let sy := Abi.module_symbols md in let pm := function_placement sy f in
@@ -55,12 +70,7 @@ Proof.
   pose proof (BufferedBase.preserve _ _ _ Public) as Preservation.
   pose proof (area _ _ _ _ _ _ _ _ State _ _ Plan Ctx) as Area.
   destruct (aux_slot_ok _ _ _ _ _ Aux Area) as [Safe _].
-  assert (Read : forall v m, SelectRuntime.represents_memory w v m ->
-    accessible S64 (base+16) v = true /\ SelectRuntime.word_at v (base+16) = tag).
-  { intros v m Hist. destruct Row as [Fast|(-> & _ & generic & _ & Read)].
-    - destruct (SelectRuntime.linked_fast _ _ Honest _ _ _ Fast) as (base' & generic & Pin & _ & _ & Read).
-      rewrite Lower in Pin. injection Pin as <-. destruct (Read _ _ Hist) as (_ & _ & Map & Tag & _). now split.
-    - destruct (Read _ _ Hist) as (Map & Tag & _). now split. }
+  pose proof (read_tag _ _ _ _ _ _ Honest Lower Row) as Read.
   destruct (current_call w md os a inner s f (lc_callers l) (SelectInv.continuation _ _ _ _ _ _ _ _ State)) as (parent & Eq & Borrow).
   set (label := local_label (rc_cx rc) b (decimal idx) "generic") in *.
   set (post := fun dest l' v => dest = (if tag =? sig then None else Some (Named label)) /\ l' = next /\ active_frame w md os a inner s next v /\
