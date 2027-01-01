@@ -1,0 +1,61 @@
+(** A linker can combine files that the C compiler built with different
+    options. Each file supplies its own final IR and AMD64 listing.
+    The linker chooses where the files go and which definition answers
+    each request for a symbol. *)
+From Stdlib Require Import List ZArith.
+From Backend Require Import Asm Amd64Compiled Amd64AuditCompiler.
+From Backend Require CertifiedImage CertifiedShared Compile Encode GetterSource GetterPromotion
+  Gimso ImageBuild ImageEnvironment ImageLines ImageResume Regs SelectGetterLink SelectValidated.
+From Frontend Require Import CAudit CGetterInput CGlobalHandoff.
+Local Open Scope Z_scope.
+
+(** We ask only for the results of ordinary compilation and encoding.
+    A file need not carry a certificate or a proof about its names. *)
+Definition compiled md listing :=
+  exists opts levels c23 file input opt src mode ps os pad obj,
+    prepare_chars opts levels c23 file input = InputIR opt src /\
+    (if opt then Compile.checked_lines_allocated_checks else Compile.cc_allocated_checks) mode src = Compile.Pieces ps /\
+    force_pieces ps = Some os /\ listing = output_lines os /\
+    Encode.encode_lines pad listing = inl obj /\
+    (if opt then checked_final else final_module) mode src = Some md.
+
+(** The compiler's choice of passes determines which global operands
+    can reach a copy. In both cases the final module uses string names
+    for the definitions and for the addresses that its functions copy. *)
+Lemma file_facts md listing : compiled md listing ->
+  Gimso.validated md /\ GetterSource.result SelectGetterLink.string_name md /\
+  (exists os, force_pieces (Regs.module_code_allocated md) = Some os /\ listing = output_lines os) /\
+  (exists pad obj, Encode.encode_lines pad listing = inl obj).
+Proof.
+  intros (opts & levels & c23 & file & input & opt & src & mode & ps & os & pad & obj &
+    Ready & Ordinary & Built & Same & Enc & Final).
+  unfold prepare_chars,prepare_tokens in Ready. destruct (CLex.lex_chars file input); try discriminate.
+  destruct (CParse.c_parse _) as [items|]; [|discriminate].
+  pose proof (proj1 (handoff _ _ _ _ _ Ready) (translation _ _ _ _ _ Ready)) as Names.
+  assert (Valid : Gimso.validated md /\ ps = Regs.module_code_allocated md).
+  { destruct opt.
+    - destruct (checked_allocated_valid _ _ _ Ordinary) as (m & E & R). rewrite Final in E. now injection E as <-.
+    - destruct (allocated_valid _ _ _ Ordinary) as (m & E & R). rewrite Final in E. now injection E as <-. }
+  destruct Valid as [V ->]. split; [exact V|]. split.
+  - destruct opt; [exact (GetterSource.checked _ _ _ _ Names Final)|exact (GetterPromotion.final _ _ _ _ Names Final)].
+  - split; [now exists os|now exists pad,obj].
+Qed.
+
+(** The linker supplies byte offsets. The compiler can choose the
+    line to resume at each offset. With those choices, certification
+    and the first image check leave only the body checks, the layout
+    and the symbol table. Later checks still have to justify calls. *)
+Theorem ordinary_image table base source listing offsets count :
+  (forall i, (i < count)%nat -> compiled (source i) (listing i)) ->
+  (ImageBuild.check table base source listing (fun i => ImageResume.points (listing i) (offsets i)) count = true /\
+    (forall i, (i < count)%nat -> CertifiedShared.checked (source i) = Some (listing i)) <->
+   0 <= base < 2^48 /\ forall i, (i < count)%nat ->
+     ImageResume.fits (listing i) (offsets i) /\
+     (forall n s, nth_error (listing i) n = Some (Label (LSym s)) ->
+       ImageEnvironment.symbol table i s = Some (base + ImageLines.offset (offsets i) n)) /\
+     (exists env, ImageEnvironment.candidate table ImageBuild.inert i (source i) = Some env) /\
+     SelectValidated.bodies false false (source i)).
+Proof.
+  intro Files. rewrite ImageResume.complete.
+  exact (CertifiedImage.ordinary_image _ _ _ _ _ _ (fun i I => file_facts _ _ (Files i I))).
+Qed.

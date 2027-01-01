@@ -96,4 +96,5 @@ CGlobalBuiltins.v
 CGlobalComplete.v
 CGlobalTop.v
 CGlobalHandoff.v
+CGlobalImage.v
 Extract.v
