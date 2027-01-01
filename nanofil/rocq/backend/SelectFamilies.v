@@ -4658,8 +4658,12 @@ Proof.
   exact (SelectScope.checked_on _ _ _ _ Checks (proj1 Site) (site_selected _ _ _ _ _ Bound Allow Path Site)).
 Qed.
 
-Lemma bridge_run c l pc u : bridge (services mode w md) c l pc u ->
-  execute (rep os md current) c false l pc u.
+(** The public entry loads stack arguments into registers without changing
+    the region table. The linked caller needs this fact to carry its
+    allocation history to the private entry. *)
+Lemma bridge_run {result : FileCall.exit_contract} c l pc u : bridge (services mode w md) c l pc u ->
+  run_by mode (OutsideStep:=OutsideStep) FileCall.owned result ge lo (cuts os md)
+    (region_post (lc_mem l) (rep os md current)) c false l pc u.
 Proof.
   intros (i & f & pl & rc & (X & _ & List & Match) & _ & Fixed & _ & Private & Positive & Params & Slots & Y & State).
   set (x := Item i f pl rc Entry) in *. set (y := Item i f pl rc PrivateEntry) in *.
@@ -4680,7 +4684,7 @@ Proof.
   - now rewrite <- Lines.
   - rewrite <- Next. exact (straight _ _ X Code No).
   - exact (cut_member os md y _ (proj1 Y) (or_introl eq_refl)).
-  - split; [now exists y|exact State].
+  - split; [reflexivity|]. split; [now exists y|exact State].
 Qed.
 
 (** Both drivers start at the same entry instruction. They differ in
@@ -4742,7 +4746,7 @@ Proof.
     eapply track_by; [exact Project| |exact Link|exact Actual].
     destruct Current as [[Inv [x [Site Active]]]|[[d Pending]|Bridge]].
     3: { eapply settle_by with (before:=rep os md current); [intros last j v _; apply (run_silent_by (services mode w md) Origins)|].
-         now apply bridge_run. }
+         apply (forget_regions mode). now apply bridge_run. }
     2: { eapply settle_by with (before:=rep os md current); [intros last j v _; apply (run_silent_by (services mode w md) Origins)|].
          apply (forget_regions mode). exact (finish_pointer_by w md os a ge borrowed mode c l pc u d Origins Pending). }
     destruct (fam_return x || fam_dynamic_for borrowed md x) eqn:Channel.

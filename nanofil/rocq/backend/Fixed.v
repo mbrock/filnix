@@ -91,9 +91,11 @@ Proof.
   set (normal := inv_by w md os a ge true m).
   set (pending := fun d => inv_at_by w md os a ge true m [d]).
   set (track := fun inv => tracking E md ge (fun _ => True) (Lift.recorded (extra:=extra) w L inv)).
-  set (state := fun d l j v => track normal d l j v \/ exists dest, track (pending dest) d l j v).
+  set (resume := fun d l j v => (exists dest, track (pending dest) d l j v) \/
+    track (bridge w md os a ge true (services m w md)) d l j v).
+  set (state := fun d l j v => track normal d l j v \/ resume d l j v).
   set (settled := fun d l j v => (track normal d l j v /\ exists y, site os md y l j /\ fam_silent y = false) \/
-    exists dest, track (pending dest) d l j v).
+    resume d l j v).
   set (step := fun inv => run_by m (OutsideStep:=E) FileCall.owned result ge lo (cuts os md) (rep os md inv) c false).
   assert (Embed : forall (inv:function_call -> lconfig -> nat -> machine -> Prop) l pc u, (forall last j v, inv c last j v -> state c last j v) ->
     step inv l pc u -> step settled l pc u).
@@ -113,9 +115,11 @@ Proof.
   assert (Restart : forall l pc u, reaches m c pc u -> branch (cuts os md pc) l pc u -> branch false l pc u).
   { intros l pc u Prefix Tree. destruct (cuts os md pc) eqn:Cut; [|exact Tree].
     inversion Tree as [l' p' u' [_ State]| | |]; subst.
-    apply as_tree. destruct State as [[State [x [Site Active]]]|[dest [[Trace Pend] [_ Actual]]]].
+    apply as_tree. destruct State as [[State [x [Site Active]]]|[[dest [[Trace Pend] [_ Actual]]]|[[Trace Shim] [_ Actual]]]].
     2: { apply (Carry normal _ _ _ (fun _ _ _ h => or_introl h) _ Trace Actual).
          exact (finish_pointer_by w md os a ge true m c l pc u dest (SelectRuntime.linked_origins _ _ Honest) Pend). }
+    2: { apply (Carry normal _ _ _ (fun _ _ _ h => or_introl h) _ Trace Actual).
+         exact (bridge_run w md os a ge true Built m c l pc u Shim). }
     pose proof State as [[Trace Inv] [_ Actual]].
     destruct (JointItems.active_by raw units V providers locate relocate library provide marks (JointFamilies.dyn arms) (JointFamilies.local arms) Pass i os Built x (proj1 Site) Active)
       as [Hit|[Ok|[[Ret Local]|[Get|[[Call Cert]|Out]]]]].
@@ -129,7 +133,7 @@ Proof.
       destruct (lc_callers l); [apply Back|]. destruct Back as (after & Pop & Next).
       pose proof (ExitHistory.popped _ _ _ _ _ _ Trace Pop) as After. destruct Next as [Next|[d Next]].
       + exact (Carry normal _ _ _ (fun _ _ _ h => or_introl h) _ After Actual Next).
-      + exact (Carry (pending d) _ _ _ (fun _ _ _ h => or_intror (ex_intro _ d h)) _ After Actual Next).
+      + exact (Carry (pending d) _ _ _ (fun _ _ _ h => or_intror (or_introl (ex_intro _ d h))) _ After Actual Next).
     - apply (Carry normal _ _ _ (fun _ _ _ h => or_introl h) _ Trace Actual).
       assert (Visit : forall j n dst q v accept, DirectPolicy.visiting files locate relocate V i D c j n dst q v accept ->
         SelectRun.request (policy_of m) c j (ins0 "call" [plt (DirectProvider.sym_of n)]) v accept).
