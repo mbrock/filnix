@@ -100,16 +100,11 @@ Lemma generic : SelectSignatures.Generic (extra:=extra) pointer raw locate units
 Proof.
   intros x site b xs m p u F thread d r obj key k inner (Route & Grant & sig & Req) Tied Spec Pin Ext Ask.
   unfold Joint.grant_roots in Grant. cbn zeta in Grant. rewrite Route,Req in Grant.
-  assert (Response : generic_header w obj (LibraryMixed.destination r) /\
-    SelectLibrary.library_answer w (addr A) (env A) (OpenIR.E_roots extra) site b xs m p u F d).
-  { destruct (BufferedOrigin.buffered c) eqn:Buf.
-    - destruct (Grant r obj key Spec Pin Ext) as [Header Law]. split; [exact Header|].
-      exact (Law _ _ _ _ _ _ _ _ _ Ask).
-    - destruct (Grant r obj key Spec Pin Ext) as [Header Law]. split; [exact Header|].
-      destruct how.
-      + apply BufferedOrigin.generic_ask_fixed in Ask; [exact (Law _ _ _ _ _ _ _ _ _ Ask)|exact Buf].
-      + destruct Tied as [B _]. unfold BufferedOrigin.buffered in Buf. rewrite B,orb_true_r in Buf. discriminate. }
-  destruct Response as [[Max Header] Answer].
+  destruct (Grant r obj key Spec Pin Ext) as [[Max Header] Law].
+  assert (Binding : (if BufferedOrigin.buffered c then how else BufferedOrigin.ordinary) = how).
+  { destruct (BufferedOrigin.buffered c) eqn:Buf; [reflexivity|]. destruct how; [reflexivity|].
+    destruct Tied as [B _]. unfold BufferedOrigin.buffered in Buf. rewrite B,orb_true_r in Buf. discriminate. }
+  rewrite Binding in Law. pose proof (Law _ _ _ _ _ _ _ _ _ Ask) as Answer.
   destruct Ask as (Row & Fast & _ & Base & Mem & Read & Line & _).
   unfold LibraryGeneric.only in Row. rewrite term_eqb_refl in Row. injection Row as <-.
   rewrite Pin in Base. injection Base as Base. subst obj.

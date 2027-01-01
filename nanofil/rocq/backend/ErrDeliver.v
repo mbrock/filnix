@@ -209,7 +209,8 @@ Proof.
   - apply Z.eqb_eq in Tag.
     destruct (deliver get (env (files i)) binding xs m _ u F thread D site _ Result ltac:(destruct get; reflexivity) ltac:(now rewrite Base) Cont
       (Z.lt_le_trans _ _ _ Smaller (proj2 (proj2 (proj2 (base_frame _ Frame))))) Tag Valid Enter Reg) as [Effect Delivered].
-    exists (result get),(after get m). split; [exact Delivered|]. split; [exact Effect|].
-    exact (LinkedIR.E_safe_boundary _ _ _ _ _ _ (PrivateHeap.effect_arguments _ _ _ _ _ _ _ Effect)).
+    exists (result get),(after get m). split; [exact Delivered|]. split.
+    + split; [exact Effect|]. intros base No x Cell Align. now destruct get.
+    + exact (LinkedIR.E_safe_boundary _ _ _ _ _ _ (PrivateHeap.effect_arguments _ _ _ _ _ _ _ Effect)).
   - exists LibraryAbort. destruct get; now split.
 Qed.

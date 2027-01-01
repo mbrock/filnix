@@ -50,13 +50,20 @@ Proof.
     intros label rest jump. set (site := mkCallSite label d n args rest jump).
     destruct (LibrarySegment.checked raw units V providers locate relocate library i D site sig r Bound) as (_ & _ & Row).
     unfold LibrarySegment.row,LibraryChoice.named. cbn [site_name]. rewrite term_eqb_refl. exact Row.
-  - rewrite (BufferedEvent.fixed _ _ _ Ready) in Grant.
+  - pose proof (BufferedEvent.fixed _ _ _ Ready) as Fixed. rewrite Fixed in Grant.
+    assert (Old : LibraryGeneric.grant (extra:=extra) raw V providers library i D c n).
+    { intros r obj key Spec Pin Ext. destruct (Grant r obj key Spec Pin Ext) as [Header Law].
+      split; [exact Header|]. intros site b xs m p u F thread delta Ask.
+      apply (proj2 (BufferedOrigin.generic_ask_fixed _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ Fixed)) in Ask.
+      specialize (Law _ _ _ _ _ _ _ _ _ Ask). unfold SelectLibrary.library_answer in Law |- *. cbv zeta in Law |- *.
+      destruct (call_helper _ _ _); [|exact Law]. destruct Law as (o & t & Delivered & [Safe _] & Bound).
+      exists o,t. exact (conj Delivered (conj Safe Bound)). }
     unfold PacketChoice.route in Test. fold owner in Test.
     pose proof (PacketChoice.numeric x) as Num. rewrite Req in Num.
     destruct (PacketChoice.packet_request x) as [[[[name [s|]] res] ys]|]; try discriminate.
     injection Num as <- <- <- <-. rewrite Own in Test.
     unfold LibraryChoice.check in Test. fold owner in Test. rewrite Req,Own,Slow in Test.
-    destruct (LibraryGeneric.checked (extra:=extra) raw locate relocate V providers library i units D c n sig d args Test Grant)
+    destruct (LibraryGeneric.checked (extra:=extra) raw locate relocate V providers library i units D c n sig d args Test Old)
       as (lib & b & obj & dst & g & Law & _ & Row & Find & Ext & Free & Ret & Object & Pin & Header & Entry & Cap & Gone & Symbol & Outside & NoOverride & NoBound).
     exists dst,g. do 6 (split; [assumption|]). right. exists lib,b,obj. repeat (first [assumption | split]).
 Qed.

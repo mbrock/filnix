@@ -9,7 +9,7 @@ From Backend Require Import Asm Layout Amd64Word Amd64Machine Amd64Step Amd64Flo
   Located Gimso SelectTerms SelectRuntime SelectImport SelectCrossEdge FunctionImage ImageViews ImageExtended SelectDriver.
 From Backend Require BufferedOrigin DirectManifest NextChoice Push SelectFile Joint LinkedIR GenericMiss SelectIndirectLink
   LibraryChoice LibraryGeneric LibraryMixed DeliveryDesign SelectLibrary ImageRedirect LibraryOffer SelectCrossProtect.
-From Backend Require JointInvariant.
+From Backend Require JointInvariant ColdProduce.
 Import ListNotations.
 Section PrivateRoots.
 Context {extra : list Values.ptr}.
@@ -62,7 +62,7 @@ Definition Generic := forall x site b xs m p u F thread d r obj key,
   function_lower w (site_name site) = Some obj -> external_at (addr A) (LibraryMixed.destination r) = Some key ->
   BufferedOrigin.generic_ask w (program A) (addr A) (LibraryGeneric.only (env A) (site_name site) r key) c how site b xs m p u F thread d ->
   local_step p SelectIndirectLink.generic_line u (symbol_name b) (fun v => exists o t,
-    SelectLibrary.library_delivery F (rebind w d) inner k v site o t /\ LinkedIR.accepted (OpenIR.E_roots extra) (env A) site xs m o t).
+    SelectLibrary.library_delivery F (rebind w d) inner k v site o t /\ LinkedIR.accepted (ColdProduce.leaf extra) (env A) site xs m o t).
 Definition Named := forall j q r l site b xs p u F thread d,
   let B := files j in let m := lc_mem l in let k := address_of (addr A) (S p) in let child := invoke b xs m u k in
   JointInvariant.cut (extra:=extra) raw V providers i D how c l site xs ->

@@ -130,7 +130,7 @@ Proof.
   pose proof Root as (_ & (_ & _ & _ & _ & T0 & L0 & _) & _). fold base in Less,T0,L0.
   destruct (RootSaved.limits _ _ _ _ Ready) as (Low & Apart & _). fold base in Low,Apart.
   set (rel := AdapterCases.either E w md os a ge mode c).
-  refine (RootLibraryTransmit.transmit_by (extra:=extra) L w md os a ge c root true result rel test mode local_result s u pc f st locals label lead rest j cs m fuel pl rc d n (target n sig) args xs zs start
+  refine (RootLibraryTransmit.transmit_by w md os a ge c root E true result rel test mode local_result s u pc f st locals label lead rest j cs m fuel pl rc d n (target n sig) args xs zs start
     LocalCall Honest Inv State Neg Skip Member Suffix Plan Ctx Framed Depth Room Mixed Target Len Here Inside (proj1 Tail) _).
   intros ls entry K ro arrays links Reach Replay Address NZ Sep Frame Saved SP Base Range Aligned Map Bytes Roots Active Current Packet Old New Slots Scan Lock Child Parents Linked Frames All.
   pose proof (local_locations ge lo [] f st locals cs label lead body j m fuel Skip) as Loc.

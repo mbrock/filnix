@@ -26,11 +26,8 @@ Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope list_scope.
 Local Open Scope Z_scope.
-Section PrivateRoots.
-Context {extra : list Values.ptr}.
 Section Buffer.
-Variable L : LinkedIR.links.
-Local Abbreviation OutsideStep := (LinkedIR.E_link_roots extra L).
+Variable OutsideStep : OpenIR.effect.
 Context (w : world) (md : Syntax.module) (os : list (list (list line))) {rt : linkage}
     (a : addresses rt (output_lines os)) (ge : genv) (table : imports) (c : function_call).
 
@@ -126,7 +123,7 @@ Proof.
   rewrite Zlength_correct,Width in Fit.
   assert (Room : import_room args = true) by (unfold import_room,stack_slack; apply Z.leb_le; fold pop alloc; lia).
   set (rel := AdapterCases.either OutsideStep w md os a ge mode c).
-  refine (RootLibraryTransmit.transmit_by (extra:=extra) L w md os a ge c root true result rel test mode local_result s u pc f st locals label lead rest j cs m fuel pl rc (General dest) n (SelectLibrarySpan.symbol_for n tag) args xs zs start
+  refine (RootLibraryTransmit.transmit_by w md os a ge c root OutsideStep true result rel test mode local_result s u pc f st locals label lead rest j cs m fuel pl rc (General dest) n (SelectLibrarySpan.symbol_for n tag) args xs zs start
     LocalCall Honest Inv State Neg Skip Member Suffix Plan Ctx Framed Depth Room Mixed Label Len Here Inside (proj1 Tail) _).
   intros ls entry K ro arrays links Reach Replay Address NZ Sep Frame Saved SP Base Range Aligned Map Bytes Roots Active Current Packet Old New Slots Scan Lock Child Parents Linked Frames All.
   pose proof (local_locations ge lo [] f st locals cs label lead body j m fuel Skip) as Loc.
@@ -214,4 +211,3 @@ Proof.
     intros x X. unfold RootSaved.window in X. fold base in X. rewrite Same; [apply Bytes;lia| |lia].
     unfold cc. rewrite T0. intro Hit. apply (proj2 (proj2 (PacketRoot.Generic.initial_cc _ _ _ G) x Hit)). fold base. lia.
 Qed. End Buffer.
-End PrivateRoots.

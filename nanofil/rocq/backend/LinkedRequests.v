@@ -7,7 +7,7 @@ From Stdlib Require Fin.
 From Nanofil Require Import Term.
 From Backend Require Import SelectTerms SelectRuntime SelectCrossEdge ImageViews SelectDriver.
 From Backend Require Joint BufferedOrigin DirectManifest NextChoice ImageRedirect Redirect
-  DeliveryDesign DeliveryGrant LibraryChoice LibraryOffer LibraryGeneric SelectFree.
+  DeliveryDesign DeliveryGrant LibraryChoice LibraryOffer SelectFree.
 Import ListNotations.
 
 (** A call through a [[thunk]] and a redirected call ask for the same
@@ -69,24 +69,13 @@ Definition contract r := match r with
       (if BufferedOrigin.buffered c then how else BufferedOrigin.ordinary) n
   end.
 
-Lemma ordinary n : BufferedOrigin.buffered c = false ->
-  LibraryGeneric.grant (extra:=extra) raw V providers library i D c n <-> contract (Generic n).
-Proof.
-  intro B. cbn [contract]. rewrite B. split; intros Grant r obj key R L K;
-    destruct (Grant r obj key R L K) as [Header Answer]; split; [exact Header| |exact Header|];
-    intros site b xs m p u F thread delta Ask; apply Answer with (thread:=thread).
-  - now apply BufferedOrigin.generic_ask_fixed in Ask.
-  - now apply (proj2 (BufferedOrigin.generic_ask_fixed _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ B)).
-Qed.
-
 Let grant := Joint.grant_roots (extra:=extra) raw units V providers locate relocate library marks i D c how.
 Lemma item x : grant x <-> match request x with Some r => contract r | None => True end.
 Proof.
   unfold grant,Joint.grant_roots,request. cbn zeta.
   destruct (Joint.choose_route _ _ _ _ _ _ _ _ _ _); try reflexivity.
   - destruct (ImageRedirect.request x) as [[[[n sig] d] args]|]; reflexivity.
-  - destruct (ImageRedirect.request x) as [[[[n sig] d] args]|]; [|reflexivity].
-    destruct (BufferedOrigin.buffered c) eqn:B; [cbn [contract]; now rewrite B|now apply ordinary].
+  - destruct (ImageRedirect.request x) as [[[[n sig] d] args]|]; reflexivity.
   - unfold DeliveryGrant.grant. destruct (ImageRedirect.request x) as [[[[n sig] d] args]|].
     + destruct (Redirect.additional _ _ _ _ _ _ _ n sig d args) eqn:Test.
       * split; [intro Law; exact (Law n sig d args eq_refl Test)|].

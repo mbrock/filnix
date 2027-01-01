@@ -151,7 +151,7 @@ Proof.
   assert (LocalFast : forall v, SelectRuntime.word_at v (get_reg S64 RSI v) = dst -> stays mode SelectImport.fast_line v).
   { intros v Word. unfold stays. rewrite Policy. exact (fast_here files locate i relocate v dst Word OutOfImage). }
   apply (AdapterExit.provider mode effect w ge).
-  refine (RootLibraryTransmit.transmit_by (extra:=extra) L w md os a ge c base true (AdapterExit.checked effect w ge)
+  refine (RootLibraryTransmit.transmit_by w md os a ge c base effect true (AdapterExit.checked effect w ge)
     (AdapterCases.either effect w md os a ge mode c) Test mode (AdapterExit.local effect w ge)
     s u (start os x) (fn x) st [] (b_label b) lead rest (b_jump b) cs m fuel (lowered x) rc d name target args xs zs entry
     LocalCall Honest Inv State Neg Skip Member Older Plan Ctx Linked Depth Room Given Target Len Here _ _ _).

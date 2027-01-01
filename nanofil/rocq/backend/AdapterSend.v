@@ -87,7 +87,7 @@ Lemma transfer library provide marks
   function_lower w n = Some obj -> generic_header w obj dest ->
   BufferedOrigin.generic_ask w (program A) (addr B) (table A) c BufferedOrigin.ordinary site b xs (lc_mem l) p u F thread childD ->
   accessible S64 (stack u-8) u = true -> 8 <= stack u <= stack s -> limit s - stack_slack <= stack u-8 ->
-  (forall v, AdapterPacket.reply (extra:=extra) L w (env A) c l site xs F (rebind w childD) (invoke b xs (lc_mem l) u k) k v ->
+  (forall v, AdapterPacket.reply E w (env A) c l site xs F (rebind w childD) (invoke b xs (lc_mem l) u k) k v ->
     run B (cut (S p)) l (S p) v) -> run B false l p u.
 Proof.
   intros k s Eq Entry Check At Send Cut Member Target Honest Ret Lower Header Ask Page Range Low Next.
@@ -126,7 +126,7 @@ Lemma library_call library provide marks
   honest w (rt B) -> function_lower w n = Some obj -> generic_header w obj (LibraryMixed.destination r) ->
   BufferedOrigin.generic_ask w (program A) (addr B) (LibraryGeneric.only (env A) n r key) c BufferedOrigin.ordinary site b xs (lc_mem l) p u F thread childD ->
   8 <= stack u <= stack s -> limit s - stack_slack <= stack u-8 ->
-  (forall v, AdapterPacket.reply (extra:=extra) L w (env A) c l site xs F (rebind w childD) (invoke b xs (lc_mem l) u k) k v ->
+  (forall v, AdapterPacket.reply E w (env A) c l site xs F (rebind w childD) (invoke b xs (lc_mem l) u k) k v ->
     run B (cut (S p)) l (S p) v) -> run B false l p u.
 Proof.
   intros k s Eq Entry Grant Spec Ext Cut Member Miss Target Honest Lower Header Ask Range Low Next. subst B.
@@ -139,7 +139,7 @@ Proof.
     destruct Step as [(y & Eq & o & t & Delivery & Safe)|(why & Bad & _)]; [|discriminate]. injection Eq as -> ->.
     exists l. split; [apply rt_refl|]. apply Next.
     destruct (AdapterPaid.receive (extra:=extra) raw locate units relocate V providers i D c library provide marks start first l site xs o t
-      G Entry Cut Member Miss Target (proj1 Safe)) as (Accepted & Paid & Keep & Bank & Pending).
+      G Entry Cut Member Miss Target (proj1 (proj1 Safe))) as (Accepted & Paid & Keep & Bank & Pending).
     destruct Delivery as (K & ro & arrays & _ & Rest & Parents & Bit & Words & Heap & Lock & Back & Limit & Slots & Held & _).
     exists o,t,K,ro,arrays. repeat (split; [assumption|]). exact Pending.
   - intros h why v _ Halt. specialize (Step h). cbn zeta in Step. fold provider files A in Step.

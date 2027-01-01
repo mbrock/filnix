@@ -4,7 +4,7 @@
 From Backend Require BufferedOrigin BufferedPaid BufferedTransmit SelectLibrarySpan SelectThunkPacket
   LinkedIR CallerCut SelectCall LiveReturn JointInvariant JointFamilies Joint DirectManifest SendCut
   BufferEntry PacketVisit SelectRun JointGetter AdapterPacket FastRoom NativeEntry SelectSignatures
-  LibraryGeneric LibraryMixed.
+  LibraryGeneric LibraryMixed ColdProduce ColdLinked.
 From Stdlib Require Import List String ZArith Lia.
 From Stdlib Require Fin.
 From Nanofil Require Import Term Syntax Values Memory Semantics ExternalMachine.
@@ -90,7 +90,7 @@ Lemma transfer library provide marks
   function_lower w n = Some obj -> generic_header w obj dest ->
   BufferedOrigin.generic_ask w (program A) (addr B) (table A) c how site b xs (lc_mem l) p u F thread childD ->
   accessible S64 (stack u-8) u = true -> 8 <= stack u <= stack s -> limit s - stack_slack <= stack u-8 ->
-  (forall v, AdapterPacket.reply (extra:=extra) L w (env A) c l site xs F (rebind w childD) (invoke b xs (lc_mem l) u k) k v ->
+  (forall v, AdapterPacket.reply E w (env A) c l site xs F (rebind w childD) (invoke b xs (lc_mem l) u k) k v ->
     run B (cut (S p)) l (S p) v) -> run B false l p u.
 Proof.
   intros k s Child Eq Entry Check At Send Cut Member Target Honest Ret Lower Header Ask Page Range Low Next.
@@ -115,7 +115,7 @@ Proof.
     repeat (split; [assumption|]). intros Has _.
     apply (FastRoom.pending c w _ _ Paid); [apply (proj1 (Laws i))|apply (proj2 (Laws i))]; eexists; split; eassumption.
 Qed.
-Lemma library_call library provide marks
+Lemma library_call_by effect (Project : LinkedIR.includes (ColdLinked.framed extra L) effect) library provide marks
     (G : SendCut.named (extra:=extra) (arms:=arms) raw V providers locate units relocate library provide marks start first)
     (Generic : JointFamilies.Generic (extra:=extra) raw locate units relocate V providers library marks start first Linked Services (JointFamilies.ptr arms))
     (B:file) x l u b xs F thread childD r obj key :
@@ -129,10 +129,11 @@ Lemma library_call library provide marks
   honest w (rt B) -> function_lower w n = Some obj -> generic_header w obj (LibraryMixed.destination r) ->
   BufferedOrigin.generic_ask w (program A) (addr B) (LibraryGeneric.only (env A) n r key) c how site b xs (lc_mem l) p u F thread childD ->
   8 <= stack u <= stack s -> limit s - stack_slack <= stack u-8 ->
-  (forall v, AdapterPacket.reply (extra:=extra) L w (env A) c l site xs F (rebind w childD) (invoke b xs (lc_mem l) u k) k v ->
+  let run (Y:file) := SelectRun.tree (addr Y) effect policy BufferEntry.owned result (env A) (layout_of (program A)) c cut rep in
+  (forall v, AdapterPacket.reply effect w (env A) c l site xs F (rebind w childD) (invoke b xs (lc_mem l) u k) k v ->
     run B (cut (S p)) l (S p) v) -> run B false l p u.
 Proof.
-  intros k s Eq Entry Grant Spec Ext Cut Member Miss Target Honest Lower Header Ask Range Low Next. subst B.
+  intros k s Eq Entry Grant Spec Ext Cut Member Miss Target Honest Lower Header Ask Range Low tree Next. subst B.
   pose proof Ask as (_ & _ & _ & Pin & _ & _ & _ & Call & _).
   pose proof (NativeEntry.binding (extra:=extra) _ _ _ _ _ _ _ _ _ _ _ _ (proj1 Entry)) as Tie.
   destruct (Generic i D c how x site b xs _ p u F thread childD r obj key Grant Tie Spec Lower Ext Ask)
@@ -143,7 +144,10 @@ Proof.
     destruct Step as [(y & Eq & o & t & Delivery & Safe)|(why & Bad & _)]; [|discriminate]. injection Eq as -> ->.
     exists l. split; [apply rt_refl|]. apply Next.
     destruct (BufferedPaid.receive (extra:=extra) raw locate units relocate V providers i D c how library provide marks start first l site xs o t
-      G Entry Cut Member Miss Target (proj1 Safe)) as (Accepted & Paid & Keep & Bank & Pending).
+      G Entry Cut Member Miss Target (proj1 (proj1 Safe))) as (_ & Paid & Keep & Bank & Pending).
+    destruct (ColdProduce.accept extra L _ _ _ _ _ _ Miss Safe) as [Strong Boundary].
+    assert (Accepted : LinkedIR.accepted effect (env A) site xs (lc_mem l) o t)
+      by exact (conj (Project _ _ _ _ _ _ Strong) Boundary).
     destruct Delivery as (K & ro & arrays & _ & Rest & Parents & Bit & Words & Heap & Lock & Back & Limit & Slots & Held & _).
     exists o,t,K,ro,arrays. repeat (split; [assumption|]). exact Pending.
   - intros h why v _ Halt. specialize (Step h). cbn zeta in Step. fold provider files A in Step.
@@ -151,6 +155,8 @@ Proof.
     destruct Step as [(y & Bad & _)|(reason & Eq & Stop)]; [discriminate|]. injection Eq as -> ->. now left.
   - intros h _. destruct (Step h) as [(v & Go & _)|(why & Halt & _)]; eauto.
 Qed.
+Definition library_call := library_call_by E (ColdLinked.linked extra L).
+Definition framed_call := library_call_by (ColdLinked.framed extra L) (fun _ _ _ _ _ _ h => h).
 End Send.
 
 (** The runtime getter uses the same pair of registers as a getter

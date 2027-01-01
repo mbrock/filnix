@@ -24,7 +24,7 @@ From Backend Require Resolution ImageBuild Ownership PacketRoot SelectReturn Pla
   SelectLocalInit ImageLibraryLines Dispatch PacketManifest PacketChoice NextChoice BufferedOrigin
   BufferedEvent LinkedIR History SelectLibraryLocals SelectImportRoots InitialCaps SelectBodyEntry
   SelectVariadicSave SelectVariadicRoute SelectNamedTarget ImageFold EmitObject
-  SelectLibrary OpenIR Redirect DeliveryDesign DeliveryGrant LibraryFree ImageLibrary GenericMiss.
+  SelectLibrary OpenIR Redirect DeliveryDesign DeliveryGrant LibraryFree ImageLibrary GenericMiss ColdProduce.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope Z_scope.
@@ -344,11 +344,11 @@ Definition buffered_generic_roots i D c how n := let A := files i in let w := ac
   forall site b xs m p u F thread d,
     BufferedOrigin.generic_ask w (program A) (addr A) (LibraryGeneric.only (env A) n r key)
       c how site b xs m p u F thread d ->
-    SelectLibrary.library_answer w (addr A) (env A) (OpenIR.E_roots extra) site b xs m p u F d.
+    SelectLibrary.library_answer w (addr A) (env A) (ColdProduce.leaf extra) site b xs m p u F d.
 
-(** A fast call and a call redirected past its local stub both need
-    delivery for this entry. A generic call uses the buffered contract
-    only when the caller receives its arguments through a buffer. *)
+(** A generic call records the atomic frame with the delivered result.
+    A fixed caller supplies its ordinary arguments. A buffered caller
+    keeps the binding that describes its incoming packet. *)
 Definition grant_roots i D c how x := let A := files i in let w := active_world V i D in
   match choose_route i x with
   | release => SelectFree.free_links w (addr A) (program A) (env A)
@@ -358,8 +358,7 @@ Definition grant_roots i D c how x := let A := files i in let w := active_world 
     | Some (n,_,_,_) => let named := LibraryChoice.named library i n in
       match kind with
       | thunk => DeliveryDesign.per_entry (extra:=extra) w (addr A) (env A) named (program A) c how
-      | generic => if BufferedOrigin.buffered c then buffered_generic_roots i D c how n
-                   else LibraryGeneric.grant (extra:=extra) raw V providers library i D c n
+      | generic => buffered_generic_roots i D c (if BufferedOrigin.buffered c then how else BufferedOrigin.ordinary) n
       | _ => True end
     | None => True end end.
 

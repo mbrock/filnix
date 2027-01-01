@@ -191,6 +191,6 @@ Proof.
   destruct (receive extra (env A) w F D (LibraryGeneric.binding_for (env A) name r key) xs m u _ t site p thread _
     Root Result Return Cont Valid Enter Reg Reply)
     as [Delivered Effect].
-  split; [exact Delivered|]. split; [exact Effect|].
+  split; [exact Delivered|]. split; [exact (conj Effect (fun _ _ _ _ _ => eq_refl))|].
   exact (LinkedIR.E_safe_boundary _ _ _ _ _ _ (PrivateHeap.effect_arguments _ _ _ _ _ _ _ Effect)).
 Qed.

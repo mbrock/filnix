@@ -221,7 +221,7 @@ Proof.
   fold provider files A in Miss. rewrite Listing in Miss,Unique.
   set (B := File md (output_lines os) (rt A) a ge (table A)).
   set (result := AdapterExit.checked effect w ge).
-  refine (AdapterPacket.library_segment (extra:=extra) L w md os a ge imports c base Test mode
+  refine (AdapterPacket.library_segment effect w md os a ge imports c base Test mode
     s u (start os x) (fn x) st locals (b_label b) lead rest (b_jump b) cs m fuel (lowered x) rc d name sig args xs zs binding obj dst
     Honest Unique LocalCall _ _ Inv State Neg Skip Member Older Plan Ctx Linked Depth Local Home Mixed _ Row Outside Find Global Free Ret _
     Object Pin Header Miss Capable Generic Len Here _ _ _ _).
