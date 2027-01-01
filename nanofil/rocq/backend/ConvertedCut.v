@@ -52,14 +52,7 @@ Definition first origin l pc v := origin = c /\ (exists x, SelectDriver.site os 
 
 (** The indirect call may stop at the prologue itself. In that case
     the driver already has the proof that runs it to the first block. *)
-Definition initial origin l pc v := first origin l pc v \/ run first c false l pc v.
-
-Lemma lift l p u : run first c false l p u -> run initial c false l p u.
-Proof.
-  intro Steps. apply as_tree in Steps. apply as_tree.
-  exact (SelectRun.carry_path a E E _ _ result result ge _ c cut first initial l false l p u
-    (fun _ _ _ _ _ H => H) (fun _ _ _ _ H => or_introl H) (fun _ _ _ _ _ H => H) Steps (rt_refl _ _ _)).
-Qed.
+Definition initial := RootBridge.initial E md os a mode ge c result first.
 
 (** The driver needs a body proof only when it reaches an actual
     instruction. The saved prologue proof handles the other stop. *)
@@ -67,8 +60,7 @@ Lemma restart :
   (forall l p u, reaches mode c p u -> first c l p u -> run initial c false l p u) ->
   forall l p u, reaches mode c p u -> run initial c (cut p) l p u -> run initial c false l p u.
 Proof.
-  intros Again l p u Reach Step. destruct (cut p); [|exact Step]. apply as_tree in Step.
-  inversion Step; subst. match goal with H : initial _ _ _ _ |- _ => destruct H; [now apply Again|now apply lift] end.
+  exact (RootBridge.restart E md os a mode ge c result first).
 Qed.
 
 Theorem enter dst x b bs im ws res address outside before flags words :
@@ -77,7 +69,7 @@ Theorem enter dst x b bs im ws res address outside before flags words :
   ProviderCursor.cursor a mode c (fun p u => reaches mode c p u /\
     exists l, ConvertedPath.path E md ge c ys xs l /\ run initial c (cut p) l p u) dst s.
 Proof.
-  intros Var Entry (Honest & Program & Built & Unique & Label & Placed & Out & Services & X & Fn & Act & Blocks & Phis & Object & Ret & Public & Pos & Fits & Words & Free & Image & Saves & Origin & Params & Slots & Link & Own & Read & Local & Apart & Open).
+  intros Var Entry (Honest & Program & Built & Unique & Label & Placed & Out & Services & X & Fn & Act & Blocks & Phis & Object & Ret & Pos & Fits & Words & Free & Image & Saves & Origin & Params & Slots & Link & Own & Read & Local & Apart & Open).
   destruct (item_facts _ _ X) as (At & Plain & Plan & Ctx & _).
   destruct (emitted_listing md os _ _ Built At Plain) as (pl & rc & P0 & C0 & Listed).
   rewrite Plan in P0. injection P0 as <-. rewrite Ctx in C0. injection C0 as <-.
@@ -88,7 +80,7 @@ Proof.
   { destruct x. cbn in Act. now subst. }
   pose proof (first_site os md _ _ _ _ b bs Item Listed) as First.
   rewrite Fn in Plan,Ctx,Listed,Names,Place,First.
-  destruct (Place Blocks Ret Public Image) as (Nonempty & Here & Stay & Interior & AtLabel & Length).
+  destruct (Place Blocks Ret Image) as (Nonempty & Here & Stay & Interior & AtLabel & Length).
   specialize (First Blocks). rewrite Length in First.
   destruct First as ([Cut Begin] & locs & rest & Split & Erased & Site).
   destruct (ConvertedPrefix.admission a c w md before flags call ys words _ Var Entry) as [Adapter _].
@@ -115,10 +107,13 @@ Proof.
       Program Entry Var Blocks ltac:(lia) Fresh End Canon Load) as Boundary.
     pose proof (RemoteReplay.local LinkedIR.E_boundary md ge c ys [] l next Program Member Boundary Path0) as Typed.
     destruct Residents as (K & flags' & arrays & Held & _ & Incoming & _ & _ & _ & Pages & Lock).
-    pose proof (RootEntry.install w md c inner os rt a ge (index x) (lowered x) (context x) b bs im (start os x) K flags' (fun _ => result c)
-      Ready Private Back Align Nonneg eq_refl Load Args Incoming Plan Ctx Listed Blocks Ret Public Pos Fits Names Free Image Saves Origin Symbol Params) as Segment.
-    assert (Steps : run first c false l (start os x) t).
-    { refine (RootPosition.segment E md os a mode ge c result first _ _ _ l t Nonempty Here Stay
+    refine (RootBridge.enter E md os a mode ge c result w x im inner l first Built X Act Fn Listed Image
+      Ready Private Back Align eq_refl Nonneg Pos _).
+    intros rs pre Shim Before.
+    set (pc := (start os x + List.length (shim f (lowered x) (context x)))%nat).
+    pose proof (RootEntry.install w md c inner os rt a ge (index x) (lowered x) (context x) b bs im pc K flags' (fun _ => result c) rs pre
+      Ready Private Back Align Nonneg eq_refl Load Args Incoming Plan Ctx Listed Blocks Ret Shim Before Pos Fits Names Free Image Saves Origin Symbol Params) as Segment.
+    { refine (RootPosition.segment E md os a mode ge c result first _ _ _ l pre Nonempty Here Stay
         ltac:(intros;apply Interior;lia) (RootEntry.transport a c inner ge _ result _ _ _ _ _ _ Private Segment (fun _ _ _ H => H)) _).
       intros dst' here v j (-> & -> & Map & Safe & Installed & Active & [Bits Agree] & Space) Target.
       cbn [destination] in Target. subst j. unfold cut.
@@ -139,6 +134,5 @@ Proof.
         + intros r R. rewrite Kind in R. injection R as <-. exact Tail.
         + exact (conj (proj2 (proj2 Private)) (conj Back (conj (links_held _ _ _ _ _ _ _ _ (outside_at _ _ _ _ _ _ _ _ Held))
             (conj (metadata_at _ _ _ _ _ _ _ _ Held) (conj Links Keep))))). }
-    destruct (cut (start os x)); [apply as_tree,SelectRun.leaf;now right|now apply lift].
 Qed.
 End Packet.

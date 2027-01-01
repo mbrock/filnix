@@ -1,8 +1,7 @@
 (** The adapter chooses the private machine only after the runtime has
     copied its arguments. We run the prologue with that machine before
-    asking the body proof to restart at the first block. The body can
-    have more blocks, but a static variadic function with a private
-    entry needs a different prologue. *)
+    asking the body proof to restart at the first block. Local functions
+    first move arguments to the registers their private entries expect. *)
 From Stdlib Require Import String List ZArith Lia Relations.
 From Nanofil Require Import Term Syntax Values Memory Semantics.
 From Backend Require Import Asm Plan Layout Regs EmitObject Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Flow
@@ -32,26 +31,20 @@ Let body := RootPosition.body E w md os a ge c test allow_locals sites [].
 (** At the private entry we already have a proof of the first segment.
     Saving it at the cut avoids reconstructing the adapter's callback
     from the much smaller invariant for a running frame. *)
-Definition initial rep origin l p u := rep origin l p u \/ run rep c false l p u.
-
-Lemma lift rep l p u : run rep c false l p u -> run (initial rep) c false l p u.
-Proof.
-  intro Steps. apply as_tree in Steps. apply as_tree.
-  exact (SelectRun.carry_path a E E _ _ result result ge _ c cut rep (initial rep) l false l p u
-    (fun _ _ _ _ _ H => H) (fun _ _ _ _ H => or_introl H) (fun _ _ _ _ _ H => H) Steps (rt_refl _ _ _)).
-Qed.
+Definition initial := RootBridge.initial E md os a mode ge c result.
 
 Lemma restart (rep : function_call -> lconfig -> nat -> machine -> Prop) :
   (forall l p u, reaches mode c p u -> rep c l p u -> run rep c false l p u) ->
   forall l p u, reaches mode c p u -> run (initial rep) c (cut p) l p u -> run (initial rep) c false l p u.
 Proof.
-  intros Again l p u Reach Step. destruct (cut p); [|exact Step]. apply as_tree in Step.
-  inversion Step; subst. apply lift. match goal with H : initial _ _ _ _ _ |- _ => destruct H; auto end.
+  intro Again. apply RootBridge.restart. intros l p u Reach State.
+  apply RootBridge.promote,RootBridge.lift. now apply Again.
 Qed.
 
 (** The entry in the object file supplies the target of the indirect
-    call. The loader must resolve that word to this function's prologue.
-    The public caller supplies the stack separation and helper loans. *)
+    call. The loader resolves that word to the start of the body before
+    any argument moves. The public caller supplies the stack separation
+    and helper loans. *)
 Definition rows dst x first bs im ws res address outside :=
   let name := call_label c in let need := 8 * Z.of_nat (List.length (fn_params f)) in
   let pc := (dst + List.length (SelectVariadicSave.check (name ++ ".short")%string need) + 1)%nat in
@@ -64,7 +57,7 @@ Definition rows dst x first bs im ws res address outside :=
     forall line, nth_error code p = Some line -> stays mode line u) outside w md (ImageOrigin.lender c) a /\
   In x (items md) /\ fn x = f /\ action x = Entry /\ fn_blocks f = first::bs /\ b_phis first = [] /\
   Abi.public_object f = Some (GenericOnly need ws res) /\ pl_return pl = Registers /\
-  has_private_entry (entry_plan f pl) = false /\ 0 <= depth rc /\ fits_signed S32 (depth rc) = true /\
+  0 <= depth rc /\ fits_signed S32 (depth rc) = true /\
   0 <= stack_words (private_body f) /\ free_homes rc (allocated_placement f pl rc) = true /\
   body_image f pl rc = Some im /\ saved_image rc im = true /\ origin_image f rc im = true /\
   parameters im (allocated_placement f pl rc) (body_sources f) (incoming_registers pl) = true /\
@@ -88,7 +81,7 @@ Theorem enter dst x first bs im ws res address outside (rep : function_call -> l
   ProviderCursor.cursor a mode c (fun p u => reaches mode c p u /\
     exists l, open_reached E md ge c l /\ run (initial rep) c (cut p) l p u) dst (call_machine c).
 Proof.
-  intros (Ready & Space & Sites & Honest & Program & Built & Unique & Label & Placed & Out & Services & X & Fn & Act & Blocks & Phis & Object & Ret & Public & Pos & Fits & Words & Free & Image & Saves & Origin & Params & Slots & Link & Own & Read & Local & Apart & Open) Include.
+  intros (Ready & Space & Sites & Honest & Program & Built & Unique & Label & Placed & Out & Services & X & Fn & Act & Blocks & Phis & Object & Ret & Pos & Fits & Words & Free & Image & Saves & Origin & Params & Slots & Link & Own & Read & Local & Apart & Open) Include.
   assert (Facts : ImageOrigin.facts w md c).
   { constructor; [unfold ImageOrigin.source;now rewrite test|exact Space|].
     intros v m Mem p. unfold PacketRoot.stack_end. rewrite test. lia. }
@@ -102,7 +95,7 @@ Proof.
   { destruct x. cbn in Act. now subst. }
   pose proof (first_site os md _ _ _ _ first bs Item Listed) as First.
   rewrite Fn in Plan,Ctx,Listed,Names,Place,First.
-  destruct (Place Blocks Ret Public Image) as (Nonempty & Here & Stay & Interior & AtLabel & Length).
+  destruct (Place Blocks Ret Image) as (Nonempty & Here & Stay & Interior & AtLabel & Length).
   specialize (First Blocks). rewrite Length in First.
   destruct First as ([Cut Begin] & locs & rest & Split & Erased & Site).
   assert (Kind : Abi.adapter_return (fn_ret f) = Some res).
@@ -117,20 +110,21 @@ Proof.
   assert (Private : ProviderRoot.root c inner).
   { pose proof (ProviderRoot.below _ _ Root) as Low. destruct Root as (A & B & [Same|Loan]); [rewrite Same in Low;lia|].
     exact (conj A (conj B (or_intror Loan))). }
-  assert (Last : item_start os md (start os x + List.length (rentry_lines (context x) (entry_plan f (lowered x))) + 1)%nat)
+  assert (Last : item_start os md (start os x + List.length (shim f (lowered x) (context x)) + List.length (rentry_lines (context x) (entry_plan f (lowered x))) + 1)%nat)
     by now rewrite Nat.add_1_r.
   destruct (RootEntry.entry E w md os rt a allow_locals sites ge c x first bs im base t resume result test locs rest Split Erased
-    Ready Facts Out Sites (ex_intro _ dst Label) Program Built X Fn Act Plan Ctx Listed Blocks Phis Last Ret Public Pos Fits Words Names Free Image Saves Origin
+    Ready Facts Out Sites (ex_intro _ dst Label) Program Built X Fn Act Plan Ctx Listed Blocks Phis Last Ret Pos Fits Words Names Free Image Saves Origin
     (linked_origins _ _ Honest) Symbol Params Slots Empty Fresh End Path Canon Load Args Nonneg Private Resume Addr Back Align Residents Links Paid Account
     ltac:(intros r R;fold f in R;rewrite Kind in R;injection R as <-;exact Tail)) as [Start Segment].
   rewrite Nat.add_1_r in Segment.
   set (next := at_inst f init (SelectLocalStart.pending f) [] (b_label first) rest (b_jump first) mem (-2)).
-  assert (Steps : run rep c false l (start os x) t).
-  { eapply settle_by with (before:=RootPaths.restrict body).
-    - intros last j v _ [Exec State]. exact (Include last j v Exec State).
-    - exact (RootPosition.enter E w md os a mode ge c result inner test allow_locals sites [] (RootPaths.restrict body) _ _ l t next _
-        Nonempty Here Stay Interior AtLabel Cut (Site next eq_refl eq_refl) (fun v H => conj (conj eq_refl I) H) Segment). }
-  destruct (cut (start os x)); [apply as_tree,SelectRun.leaf;now right|now apply lift].
+  refine (RootBridge.enter E md os a mode ge c result w x im inner l rep Built X Act Fn Listed Image
+    (RootInstall.ordinary_public _ _ _ Ready) Private Back Align eq_refl Nonneg Pos _).
+  intros rs pre Shim Before. specialize (Segment rs pre Shim Before).
+  eapply settle_by with (before:=RootPaths.restrict body).
+  - intros last j v _ [Exec State]. exact (Include last j v Exec State).
+  - exact (RootPosition.enter E w md os a mode ge c result inner test allow_locals sites [] (RootPaths.restrict body) _ _ l pre next _
+      Nonempty Here Stay Interior AtLabel Cut (Site next eq_refl eq_refl) (fun v H => conj (conj eq_refl I) H) Segment).
 Qed.
 End Provider.
 

@@ -1,9 +1,9 @@
 (** A variadic adapter calls a private body after it copies the arguments.
     The IR records this copy as a [[snapshot]] in the public function.
     We follow the private prologue until the two executions reach the
-    first block of that function. The proof allows later blocks but
-    requires a public entry with a register result. A static variadic
-    function uses a different entry. *)
+    first block of that function. The prologue reads registers after
+    any argument moves, but the original machine still supplies the
+    stack bounds and the pointer arguments. *)
 From Stdlib Require Import String List ZArith Lia Relations.
 From Nanofil Require Import Term Maps Syntax Values Memory Semantics Runtime Single Evidence Identity.
 From Backend Require Import Asm Plan Layout Regs Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Flow
@@ -55,7 +55,7 @@ Qed.
 
 (** The prologue installs the actual [[lower]] words that the adapter
     supplied, including any that arrived on the stack. *)
-Lemma install w md c inner os rt (a : addresses rt (output_lines os)) ge index pl rc b bs im pc K ro result :
+Lemma install w md c inner os rt (a : addresses rt (output_lines os)) ge index pl rc b bs im pc K ro result rs pre :
   let sy := Abi.module_symbols md in let f := call_function c in let g := private_body f in
   let s := call_machine inner in let m := call_memory inner in let xs := call_arguments inner in
   let pm := lo_place (layout_of md) f in let src := body_sources f in
@@ -68,7 +68,8 @@ Lemma install w md c inner os rt (a : addresses rt (output_lines os)) ge index p
   call_function inner = g -> loaded pm (bindings g xs) st -> SelectCall.packet g xs s ->
   incoming_roots w md K m ro s (lc_frame l) ->
   Abi.lower_function sy f = Some pl -> allocated_context sy f pl = Some rc -> listing os index f pl rc ->
-  fn_blocks f = b::bs -> pl_return pl = Registers -> has_private_entry (entry_plan f pl) = false ->
+  fn_blocks f = b::bs -> pl_return pl = Registers ->
+  shim_regs g Original (shim f pl rc) = Some rs -> before_setup rt inner rs pre ->
   0 <= depth rc -> fits_signed S32 (depth rc) = true ->
   (forall name, In name (symbolic_labels (Amd64EmitListing.allocated_tail f pl rc)) -> exists p, symbol_address rt name = Some p) ->
   free_homes rc (allocated_placement f pl rc) = true -> body_image f pl rc = Some im ->
@@ -77,9 +78,9 @@ Lemma install w md c inner os rt (a : addresses rt (output_lines os)) ge index p
   parameters im (allocated_placement f pl rc) src (incoming_registers pl) = true ->
   fragment result a inner ge (layout_of md) (fun dst next v => dst = None /\ next = l /\ mapped v = mapped s /\ untouched s v /\
     origin_set rt f rc s v /\ SelectRep.active md s l v /\ (installed_bits R pm s st v /\ agrees rt rc inner im v) /\
-    frame_space (SelectRuntime.function_lower w) bound env) (rentry_lines rc (entry_plan f pl)) pc l s.
+    frame_space (SelectRuntime.function_lower w) bound env) (rentry_lines rc (entry_plan f pl)) pc l pre.
 Proof.
-  intros sy f g s m xs pm src st l env bound R Ready Root Back Align Nonneg Fn Load Args Roots Plan Ctx List Blocks Ret Public Pos Fits Names Free Run Saves Origin Symbol Params.
+  intros sy f g s m xs pm src st l env bound R Ready Root Back Align Nonneg Fn Load Args Roots Plan Ctx List Blocks Ret Shim Before Pos Fits Names Free Run Saves Origin Symbol Params.
   pose proof Root as (Adapter & (_ & _ & Offset & Low & _ & Limit & _) & _). fold s in Low,Limit,Offset.
   pose proof (proj1 (Bool.andb_true_iff _ _ ) Adapter) as [Var _]. fold f in Var.
   pose proof Ready as (_ & _ & _ & _ & _ & _ & _ & pl0 & rc0 & K0 & ro0 & P & C & Depth & (Floor & _) & _).
@@ -89,8 +90,7 @@ Proof.
   destruct (stack_inputs w md c inner rc ro Ready Root Back Align ltac:(now rewrite Fn) Pos) as (Stack & Top & Thread & Map & Place).
   assert (Eq : pm = allocated_placement f pl rc).
   { change (function_placement sy f = allocated_placement f pl rc). unfold function_placement. now rewrite Plan,Ctx. }
-  assert (Before : before_setup rt inner Original s) by (repeat split;intros;reflexivity).
-  unfold body_image,shim in Run. rewrite Public in Run. cbn [shim_regs] in Run.
+  unfold body_image in Run. fold g in Run. rewrite Shim in Run.
   set (root := fun low cap => exists lw, incoming env low = Some lw /\ R cap lw).
   assert (Pair : paired env root src (bindings g xs)).
   { exact (SelectMapActive.body_values w md K ro s m f g xs st (SelectLocalStart.pending f) (Enter (b_label b) None)
@@ -98,11 +98,11 @@ Proof.
   assert (Sent : delivers rt inner (bounds (from_plan pl (rc_cx rc))) root R).
   { intros loc cap key From _ (lw & Word & H). rewrite (location_value rt inner env loc key eq_refl From) in Word. now injection Word as ->. }
   refine (proj2 (proj2 (prologue (functions:=SelectRuntime.function_lower w) (result:=result) md inner a ge index f pl rc b bs st [] (-1) pc
-    (transfers f pl rc) bound s env (fun v => installed_bits R pm s st v /\ agrees rt rc inner im v) eq_refl Stack Range
+    (transfers f pl rc) bound pre env (fun v => installed_bits R pm s st v /\ agrees rt rc inner im v) eq_refl Stack Range
     ltac:(change (limit s - stack_slack + 8 <= stack s);lia) Top Thread Map Place Plan Ctx List Blocks eq_refl Pos Fits
     (proj1 Before) (SelectFamilies.entry_lines f pl rc Ret) _))).
   intros u Placed Open. unfold st. change (lo_place (allocated_layout (Abi.module_symbols md)) f) with pm. rewrite Eq. rewrite Fn in Stack.
-  refine (install_image rt rc inner f pl im env u Original s [] root R src (bounds (from_plan pl (rc_cx rc))) Fn eq_refl Pos Placed Pair Sent _ Names Free Run Saves Origin Symbol Params Before Open).
+  refine (install_image rt rc inner f pl im env u rs pre [] root R src (bounds (from_plan pl (rc_cx rc))) Fn eq_refl Pos Placed Pair Sent _ Names Free Run Saves Origin Symbol Params Before Open).
   intros i I. destruct (Stack i I) as (N & Bound & Read). split; [exact N|]. split; [exact Bound|]. intros x X. exact (proj2 (Read x X)).
 Qed.
 
@@ -216,14 +216,14 @@ Theorem entry E w md os rt (a : addresses rt (output_lines os)) allow_locals sit
   let st := seed rt inner im (lo_place (layout_of md) f) (body_sources f) (bindings g ys) in
   let l := entry_state f st b [] mem (-1) in
   let next := at_inst f st (SelectLocalStart.pending f) [] (b_label b) rest (b_jump b) mem (-2) in
-  let pc := start os x in let lines := rentry_lines rc (entry_plan f pl) in let last := (pc + List.length lines + 1)%nat in
+  let pc := (start os x + List.length (shim f pl rc))%nat in let lines := rentry_lines rc (entry_plan f pl) in let last := (pc + List.length lines + 1)%nat in
   let inv := RootCut.at_root E w md os a ge (o:=c) (RootKind.Adapter inner test) allow_locals sites [] in
   PacketRoot.Generic.ready w md c -> ImageOrigin.facts w md c -> returns_outside a c -> sites c ->
   (exists p, label_pc (output_lines os) (call_label c) = Some p) -> program_ok md ge ->
   force_pieces (module_code_allocated md) = Some os -> In x (items md) -> fn x = f -> action x = Entry ->
   Abi.lower_function (Abi.module_symbols md) f = Some pl -> allocated_context (Abi.module_symbols md) f pl = Some rc ->
   listing os (index x) f pl rc -> fn_blocks f = b::bs -> b_phis b = [] -> item_start os md last ->
-  pl_return pl = Registers -> has_private_entry (entry_plan f pl) = false ->
+  pl_return pl = Registers ->
   0 <= depth rc -> fits_signed S32 (depth rc) = true -> 0 <= stack_words g ->
   (forall name, In name (symbolic_labels (Amd64EmitListing.allocated_tail f pl rc)) -> exists p, symbol_address rt name = Some p) ->
   free_homes rc (allocated_placement f pl rc) = true -> body_image f pl rc = Some im ->
@@ -240,11 +240,12 @@ Theorem entry E w md os rt (a : addresses rt (output_lines os)) allow_locals sit
   body_resident w md c l t -> callers_linked w public t t -> History.paid w m mem -> Ledger.account w m mem ->
   (forall res, Abi.adapter_return (fn_ret f) = Some res -> forall j,
     (resume <= j < resume + List.length (SelectSnapshotLines.finish (call_label c) res (PacketRoot.drop f)))%nat -> cuts os md j = false) ->
-  inv l pc t /\ fragment_with BufferEntry.owned result a c ge (layout_of md) (fun dst here v => dst = None /\ here = l /\
-    lreachable ge (layout_of md) here next /\ inv next last v /\ open_reached E md ge c next /\ Ledger.account w m (lc_mem next)) lines pc l t.
+  inv l (start os x) t /\ forall rs pre, shim_regs g Original (shim f pl rc) = Some rs ->
+    before_setup rt inner rs pre -> fragment_with BufferEntry.owned result a c ge (layout_of md) (fun dst here v => dst = None /\ here = l /\
+    lreachable ge (layout_of md) here next /\ inv next last v /\ open_reached E md ge c next /\ Ledger.account w m (lc_mem next)) lines pc l pre.
 Proof.
   intros f g public pl rc xs m ys mem inner st l next pc lines last inv Ready Facts Out Sites Label Program Pieces X Fn Act Plan Ctx
-    List Blocks Phis Last Ret Public Pos Fits Words Names Free Run Saves Origin Origins Symbol Params Test
+    List Blocks Phis Last Ret Pos Fits Words Names Free Run Saves Origin Origins Symbol Params Test
     Empty Fresh End Path Canon Load Args Nonneg Root Resume Addr Back Align Residents Links Paid Account Tail.
   destruct (PacketRoot.Generic.initial_call _ _ _ Ready) as
     (M & Adapter & No & _ & _ & _ & _ & _ & _ & _ & _ & args & pl0 & rc0 & K0 & ro0 & P & C & Start & Depth & (Floor & _) & _).
@@ -258,10 +259,10 @@ Proof.
     split; [exact Load|]. split; [exact Canon|]. split; [exact Args|]. split; [exact (proj2 (proj2 Root))|]. split; [exact Nonneg|].
     split; [exact Residents|]. split; [exact Links|]. split; [exact Back|]. split; [exact Resume|]. split; [exact Align|].
     change (depth rc + 8 <= stack t /\ limit public - stack_slack + 8 + Z.max 0 (depth rc) <= stack t). lia.
-  - destruct Residents as (K & ro & arr & Heap & _ & Roots & _ & _ & _ & Pages & Lock).
-    pose proof (install w md c inner os rt a ge (index x) pl rc b bs im pc K ro (fun _ => result c)
-      (RootInstall.ordinary_public _ _ _ Ready) Root Back Align Nonneg eq_refl Load Args Roots Plan Ctx List Blocks Ret Public Pos Fits Names Free Run Saves Origin Symbol Params) as Segment.
-    refine (transport a c inner ge _ result lines pc l t _ _ Root Segment _).
+  - intros rs pre Shim Before. destruct Residents as (K & ro & arr & Heap & _ & Roots & _ & _ & _ & Pages & Lock).
+    pose proof (install w md c inner os rt a ge (index x) pl rc b bs im pc K ro (fun _ => result c) rs pre
+      (RootInstall.ordinary_public _ _ _ Ready) Root Back Align Nonneg eq_refl Load Args Roots Plan Ctx List Blocks Ret Shim Before Pos Fits Names Free Run Saves Origin Symbol Params) as Segment.
+    refine (transport a c inner ge _ result lines pc l pre _ _ Root Segment _).
     intros dst here v (-> & -> & Map & Safe & Installed & Active & [Bits Agree] & Space).
     assert (Vacant : SelectForwardWindow.vacant f (lf_at (lc_frame next))).
     { intros pm p q Win. apply (SelectForwardWindow.arrival f b bs None Blocks pm p q).

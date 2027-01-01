@@ -77,9 +77,10 @@ Proof.
   pose proof (@SelectFamilies.origin_address md os rt a Built x "c"%string X (or_introl eq_refl)) as Symbol.
   unfold emitted in Last |- *. rewrite Act,Public in Last |- *.
   pose proof (RootEntry.entry E w md os rt a false (RootKind.support w md os a mode) ge c x b [] im base t resume (fun _ _ _ _ _ => False) test [] (b_insts b) eq_refl eq_refl) as Entry.
-  rewrite Fn in Entry. unfold f in *. destruct (Entry Ready Facts Out Sites Label Program Built X eq_refl Act Plan Ctx List Blocks Phis Last Ret
-    Public Pos Fits Words Names Free Run Saves Origin Origins Symbol Params Test Empty Fresh End Path Canon Load Args Nonneg Root Resume Addr Back
+  rewrite Fn in Entry. cbv zeta in Entry. unfold shim in Entry. unfold f in Entry. rewrite Public in Entry. cbn [List.length] in Entry. rewrite Nat.add_0_r in Entry. unfold f in *. destruct (Entry Ready Facts Out Sites Label Program Built X eq_refl Act Plan Ctx List Blocks Phis Last Ret
+    Pos Fits Words Names Free Run Saves Origin Origins Symbol Params Test Empty Fresh End Path Canon Load Args Nonneg Root Resume Addr Back
     Align Residents Links Paid Account Tail) as [Start Segment].
+  specialize (Segment Original t eq_refl ltac:(repeat split; reflexivity)).
   split; [exact Start|]. intro Steps. destruct (finish _ _ _ _ _ _ _ _ _ _ _ Segment Steps (fun _ _ _ H => proj1 H)) as (here & _ & _ & _ & Good). exact Good.
 Qed.
 End Replay.

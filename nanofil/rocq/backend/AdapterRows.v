@@ -97,7 +97,7 @@ Proof.
   do 5 (split; [assumption|]). split.
   { destruct (list_eq_dec _ _ _) as [Eq|]; [|discriminate].
     exact (SelectCold.subrows (pc:=O) (xs:=ls) dst _ (fun _ _ H => H) Eq). }
-  do 21 (split; [assumption|]). split.
+  do 20 (split; [assumption|]). split.
   { intros v m Mem. destruct (Cell v m Mem) as [Access Address]. split; [exact Access|].
     destruct (SelectWindows.item_facts _ _ X) as (_ & _ & Lower & _). rewrite Fn in Lower.
     change (line_at a (word_at v address) = Some (start os x)).
