@@ -45,6 +45,7 @@ Let actual := ColdCrossing.actual (extra:=extra) raw locate relocate V providers
 Definition replies := forall i D c,
   JointInvariant.entry_with (extra:=extra) (loader:=loader) raw locate units relocate V providers start first i D c BufferedOrigin.ordinary ->
   PacketRoot.adapter c = true -> forall kind, kind = Joint.thunk \/ kind = Joint.redirect -> forall x,
+  In x (SelectDriver.items (program (files i))) ->
   Joint.choose_route raw units V providers locate relocate library marks i x = kind ->
   ColdReply.reply (extra:=extra) raw locate units relocate V providers library marks i D c BufferedOrigin.ordinary kind x.
 
@@ -86,7 +87,7 @@ Proof.
     (JointReceipt.framed_with (extra:=extra) raw locate units relocate V providers start first)
     (JointPacketReceipt.framed_with (extra:=extra) raw locate units relocate V providers library provide marks start first Good Pass)
     Entry Test os a m Built Eq Policy x l p u inner Site Cut Reach At Now Path Bank (conj Named (or_intror (or_intror _)))).
-  split; [exact (Reply i D c Entry Test Joint.thunk (or_introl eq_refl) x)|
-    exact (Reply i D c Entry Test Joint.redirect (or_intror eq_refl) x)].
+  split; [exact (Reply i D c Entry Test Joint.thunk (or_introl eq_refl) x (proj1 Site))|
+    exact (Reply i D c Entry Test Joint.redirect (or_intror eq_refl) x (proj1 Site))].
 Qed.
 End Image.

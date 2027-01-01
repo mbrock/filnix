@@ -44,6 +44,7 @@ Let policy i D := ColdChosen.policy (extra:=extra) raw locate units relocate V p
 Definition replies := forall i D c how,
   JointInvariant.entry_with (extra:=extra) (loader:=loader) raw locate units relocate V providers start first i D c how ->
   BufferedOrigin.fixed_buffer c = true -> forall kind, kind = Joint.thunk \/ kind = Joint.redirect -> forall x,
+  In x (SelectDriver.items (program (files i))) ->
   Joint.choose_route raw units V providers locate relocate library marks i x = kind ->
   ColdReply.reply (extra:=extra) raw locate units relocate V providers library marks i D c how kind x.
 
@@ -77,7 +78,7 @@ Proof.
         (JointCallProof.redirect (extra:=extra) raw locate units relocate V providers library marks)
         (JointReceipt.framed_with (extra:=extra) raw locate units relocate V providers start first)
         (JointStaying.Thunk (extra:=extra) raw locate units relocate V providers library marks start first Linked Services)
-        (fun kind Which x Route => or_intror (Reply i D c how Entry Fixed kind Which x Route)) _ Entry Fixed os a m Built Eq Policy).
+        (fun kind Which x Member Route => or_intror (Reply i D c how Entry Fixed kind Which x Member Route)) _ Entry Fixed os a m Built Eq Policy).
       intros _ Buffer. split.
       * exact (BufferedChildDirect.direct_with (extra:=extra) raw locate units relocate V providers start first Good Place Laws Check Runtime i D c how Buffer).
       * exact (BufferedChildren.push_with (extra:=extra) (arms:=arms) raw locate units relocate V providers library provide marks start first

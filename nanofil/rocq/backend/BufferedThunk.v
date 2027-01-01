@@ -62,7 +62,7 @@ Context {loader : option ColdRequest.snapshot}.
 Variable route : JointPolicy.policy raw locate relocate V providers i.
 Variable E : OpenIR.effect.
 Hypothesis Leaf : LinkedIR.includes (ColdLinked.framed extra L) E.
-Hypothesis Replies : forall x, Joint.choose_route raw units V providers locate relocate library marks i x = Joint.thunk ->
+Hypothesis Replies : forall x, In x (items md) -> Joint.choose_route raw units V providers locate relocate library marks i x = Joint.thunk ->
   E = LinkedIR.E_link_roots extra L \/ ColdReply.reply (extra:=extra) raw locate units relocate V providers library marks i D c how Joint.thunk x.
 Hypothesis Gates : SendCut.named_with (loader:=loader) (extra:=extra) (arms:=arms) raw V providers locate units relocate library provide marks startFile first.
 Hypothesis Entry : JointInvariant.entry_with (loader:=loader) (extra:=extra) raw locate units relocate V providers startFile first i D c how.
@@ -246,11 +246,11 @@ Proof.
     (BufferedSegment.adapter_fragment local_result c root a ge lo _ _ _ _ _ apc Root Lookup0 Run)).
   intros dst mid v j' _ (-> & -> & Done) To. change (j' = fast) in To. now subst j'.
 Qed.
-Definition segment_by_with x := segment_at x (Replies x).
+Definition segment_by_with x member := segment_at x (Replies x member).
 End Transfer.
 Local Abbreviation result := (BufferedBase.checked E w ge).
 Local Abbreviation local_result := (BufferedBase.local E w ge).
-Theorem segment_with x s u pc f st locals label lead rest j cs m fuel pl rc d n sig args xs zs start exit :
+Theorem segment_with x (X : In x (items md)) s u pc f st locals label lead rest j cs m fuel pl rc d n sig args xs zs start exit :
   let code := output_lines os in let base := call_machine c in let cut := cuts os md in
   let res := binding_of rc d in let call := mkCallSite label res n args rest j in
   let body := Call res (Global n) args :: rest in
@@ -295,7 +295,7 @@ Proof.
     (fun next => open_reached LinkedIR.E_boundary md ge c next /\ open_replay LinkedIR.E_boundary md ge c next) _
     (BufferedLibraryTransmit.ordinary_effect (how:=how) E w md os a ge c root test mode)
     (SendCut.named_image_with raw V providers _ _ _ _ _ _ _ _ Gates)
-    x s u pc f st locals label lead rest j cs m fuel pl rc d n sig args xs zs start exit
+    x X s u pc f st locals label lead rest j cs m fuel pl rc d n sig args xs zs start exit
     Honest (BufferedRegister.bounded_entry _ _ _ G) (BufferedBase.prior _ _ _ _ Ready) Grant Miss Checked Caller Imports
     Inv Live State Neg Skip Member Suffix Plan Ctx Framed Depth Names Home Mixed Room Getter Target Label
     (conj Setup Clear) (conj Pair Quiet) End Len Here Inside Tail Cut Next _ _).
@@ -307,7 +307,7 @@ Proof.
 Qed.
 End Loaded.
 Let route := JointInvariant.policy_by (extra:=extra) (JointFamilies.ptr arms) raw locate units relocate V providers startFile first evidence i D.
-Definition segment_by := @segment_by_with None route _ (ColdLinked.linked extra L) (fun _ _ => or_introl eq_refl).
-Definition segment := @segment_with None route _ (ColdLinked.linked extra L) (fun _ _ => or_introl eq_refl).
+Definition segment_by := @segment_by_with None route _ (ColdLinked.linked extra L) (fun _ _ _ => or_introl eq_refl).
+Definition segment := @segment_with None route _ (ColdLinked.linked extra L) (fun _ _ _ => or_introl eq_refl).
 End Image.
 End PrivateRoots.

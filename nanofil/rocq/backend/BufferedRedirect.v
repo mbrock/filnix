@@ -60,7 +60,7 @@ Context {loader : option ColdRequest.snapshot}.
 Variable route : JointPolicy.policy raw locate relocate V providers i.
 Variable E : OpenIR.effect.
 Hypothesis Leaf : LinkedIR.includes (ColdLinked.framed extra L) E.
-Hypothesis Replies : forall x, Joint.choose_route raw units V providers locate relocate library marks i x = Joint.redirect ->
+Hypothesis Replies : forall x, In x (items md) -> Joint.choose_route raw units V providers locate relocate library marks i x = Joint.redirect ->
   E = LinkedIR.E_link_roots extra L \/ ColdReply.reply (extra:=extra) raw locate units relocate V providers library marks i D c how Joint.redirect x.
 Hypothesis Gates : SendCut.named_with (loader:=loader) (extra:=extra) (arms:=arms) raw V providers locate units relocate library provide marks root first.
 Hypothesis Runtime : JointFamilies.Redirect (extra:=extra) raw locate units relocate V providers library marks.
@@ -71,7 +71,7 @@ Variable a : addresses (rt A) (output_lines os).
 Variable mode : routing a.
 Hypothesis Listing : A = File md (output_lines os) (rt A) a ge (table A).
 Hypothesis Policy : policy_of mode = policy_of (JointPolicy.mode (private:=extra) raw locate units relocate V providers i D how route Linker (Services i)).
-Lemma cross_with x sig base l site pl rc s u start v p xs zs dest initial :
+Lemma cross_with x (X : In x (items md)) sig base l site pl rc s u start v p xs zs dest initial :
   let f := lf_fn (lc_frame l) in let args := site_args site in let n := site_name site in
   let symbol := SelectOutsideForm.target n sig in let pc := S p in
   let pop := import_pop args in let k := address_of a pc in
@@ -131,7 +131,7 @@ Proof.
   set (receive := fun y => exists o t, LibraryOffer.delivery F (rebind w childD) inner k y o t /\
     E_roots extra ge site xs (lc_mem l) o t /\ E ge site xs (lc_mem l) o t).
   assert (ResultStep : DeliveryDesign.local_answer files locate relocate i p (ins0 "call" [sym symbol]) v receive).
-  { destruct (Replies x Route) as [Eq|Reply].
+  { destruct (Replies x X Route) as [Eq|Reply].
     - specialize (Answer p v site b xs (lc_mem l) F thread childD eq_refl). cbn zeta in Answer.
       fold provider files A in Answer. rewrite Listing in Answer.
       destruct (Answer Call Reg Line Bound Zero) as (service & Foreign & Outside & Step).
@@ -174,7 +174,7 @@ Proof.
 Qed.
 End Loaded.
 Let route := JointInvariant.policy_by (extra:=extra) (JointFamilies.ptr arms) raw locate units relocate V providers root first evidence i D.
-Definition cross := @cross_with None route _ (ColdLinked.linked extra L) (fun _ _ => or_introl eq_refl).
+Definition cross := @cross_with None route _ (ColdLinked.linked extra L) (fun _ _ _ => or_introl eq_refl).
 End Image.
 End PrivateRoots.
 Arguments cross {extra count arms} raw locate units relocate V providers i D c how library provide marks root first evidence Linker Services Gates Runtime Entry {result}.

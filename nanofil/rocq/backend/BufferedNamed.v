@@ -84,6 +84,7 @@ Hypothesis Redirects : JointFamilies.Redirect (extra:=extra) raw locate units re
 Hypothesis DirectReturn : JointReceipt.report_with (extra:=extra) (loader:=loader) raw locate units relocate V providers root first effect.
 Hypothesis Thunks : JointFamilies.Thunk (extra:=extra) raw locate units relocate V providers library marks root first Linker Services (JointFamilies.ptr arms).
 Hypothesis Replies : forall kind, kind = Joint.thunk \/ kind = Joint.redirect -> forall x,
+  In x (items md) ->
   Joint.choose_route raw units V providers locate relocate library marks i x = kind ->
   effect = LinkedIR.E_link_roots extra L \/ ColdReply.reply (extra:=extra) raw locate units relocate V providers library marks i D c how kind x.
 Hypothesis Children : NativeEntry.called_at_with (extra:=extra) (loader:=loader) files locate units relocate V L root first i D c how ->
@@ -300,7 +301,7 @@ Proof.
   destruct (SelectOutsideForm.thunk_spec _ _ _ _ _ Thunk) as (_ & e & exit & Label & _ & Out & Setup & Fast & End).
   change (label_pc (output_lines os) target = Some e) in Label. rewrite Target in Label. injection Label as <-.
   destruct Cases as [(Route & Owner & Run)|Branch].
-  { refine (BufferedThunk.segment_with (extra:=extra) raw locate units relocate V providers i D c how library provide marks root first Linker Services route effect Leaf (Replies _ (or_introl eq_refl)) Gates Entry os a mode Listing Policy Thunks base x
+  { refine (BufferedThunk.segment_with (extra:=extra) raw locate units relocate V providers i D c how library provide marks root first Linker Services route effect Leaf (Replies _ (or_introl eq_refl)) Gates Entry os a mode Listing Policy Thunks base x X
       s u (start os x) (fn x) st locals (b_label b) lead rest (b_jump b) cs m fuel (lowered x) rc d name sig args xs zs entry exit
       Honest Test (conj Route (conj Grant (ex_intro _ sig Request))) Owner Run Caller Outside Inv State Neg Skip Member Older Plan Ctx Linked Depth Local Home Mixed Room
       NoGetter Target Out Setup Fast End Len Here _ _ _ _).
@@ -326,7 +327,7 @@ Proof.
     assert (Label : label_pc (output_lines os) target <> None) by congruence.
     destruct Branch as [[Route Extra]|(Packet & j & pair & Owner & Fast0)].
     + refine (BufferedRedirect.cross_with (extra:=extra) raw locate units relocate V providers i D c how library provide marks root first Linker Services route effect Leaf (Replies _ (or_intror eq_refl))
-          Gates Redirects Entry (BufferedBase.local effect w ge) os a mode Listing Policy x sig base atcall site0 (lowered x) rc s u
+          Gates Redirects Entry (BufferedBase.local effect w ge) os a mode Listing Policy x X sig base atcall site0 (lowered x) rc s u
           (start os x) v p xs zs d _ Route Grant Request Extra Caller Test Now Reached Account AtCall Again Residents Alive Range Honest State2 ReadyAt
           Member Older Plan Ctx Linked Depth Home eq_refl eq_refl Given Space Prepared Bound Line Label Open _ _ _).
       all: rewrite <- Resume,Len; cbn [site0 site_args].
@@ -349,6 +350,6 @@ Definition row Get Gates Return Pop Offer Runtime Redirects DirectReturn Thunks
   @row_with None false route (LinkedIR.E_link_roots extra L) (fun Bad : false = true => ltac:(discriminate Bad)) (fun _ _ _ _ _ _ h => h) (ColdLinked.linked extra L)
     (SendCut.ordinary_return (extra:=extra) raw V providers evidence Ordinary) (fun _ _ _ _ _ ask => ask)
     (PushPlan.actual (extra:=extra) raw V providers) Get Gates Return Pop Offer Runtime Redirects DirectReturn Thunks
-    (fun _ _ _ _ => or_introl eq_refl) (Children i D c how).
+    (fun _ _ _ _ _ => or_introl eq_refl) (Children i D c how).
 End Image.
 End PrivateRoots.

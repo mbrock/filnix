@@ -5,10 +5,10 @@ From Stdlib Require Import List String ZArith.
 From Nanofil Require Import Term Syntax Values Memory Semantics ExternalMachine.
 From Backend Require Import Amd64Machine Amd64Flow Amd64File Gimso SelectTerms
   SelectRuntime SelectImport SelectCrossEdge ImageViews SelectDriver.
-From Backend Require BufferedOrigin ColdAtomic ColdFixedExternal ColdReply ColdRequest
+From Backend Require BufferedOrigin ColdAdapterCases ColdAtomic ColdBuffered ColdFixedExternal ColdReply ColdRequest
   DeliveryDesign DirectGrants DirectManifest Frozen ImageEnvironment ImageRedirect
   Joint JointInvariant LibraryChoice LibraryOffer LinkedRequests LinkedStack NextChoice
-  ColdProduce OpenIR ProviderReply Redirect SelectContext SelectSignatures.
+  ColdProduce OpenIR ProviderReply Redirect RemoteListing SelectContext SelectSignatures.
 
 Section File.
 Context {count : nat} {extra : list Values.ptr}.
@@ -127,6 +127,16 @@ Proof.
   apply nodup_In,in_flat_map. exists x. split; [exact Member|]. unfold request in Used. rewrite Used. now left.
 Qed.
 
+(** A converted caller uses a packet binding. Its listing supplies the
+    item, and the grant inside the reply identifies the chosen thunk. *)
+Theorem nested {loader} :
+  (forall i D c ys, supply i D c (BufferedOrigin.packet ys (call_arguments c))) ->
+  RemoteListing.replies (extra:=extra) (loader:=loader) raw locate units relocate V providers library marks start first.
+Proof.
+  intros Supply i D c ys incoming K flags words ctx how Entry _ x Member _.
+  exact (item i D c how x Joint.thunk (Supply i D c ys) Entry Member (or_introl eq_refl)).
+Qed.
+
 Variable T : ImageEnvironment.table.
 Variable data : list Frozen.object.
 Variable hs : list Frozen.handle.
@@ -138,5 +148,21 @@ Theorem fixed : (forall i D c, supply i D c BufferedOrigin.ordinary) ->
 Proof.
   intros Supply i D c Entry x Member kind Kind _.
   exact (item i D c BufferedOrigin.ordinary x kind (Supply i D c) Entry Member Kind).
+Qed.
+
+(** An adapter still uses the ordinary binding. A buffered caller keeps
+    the binding from its entry. Both can use a thunk or a redirect. *)
+Theorem adapter : (forall i D c, supply i D c BufferedOrigin.ordinary) ->
+  ColdAdapterCases.replies (extra:=extra) raw locate units relocate V providers library marks start first T data hs storage frames gs.
+Proof.
+  intros Supply i D c Entry _ kind Kind x Member _.
+  exact (item i D c BufferedOrigin.ordinary x kind (Supply i D c) Entry Member Kind).
+Qed.
+
+Theorem buffered : (forall i D c how, supply i D c how) ->
+  ColdBuffered.replies (extra:=extra) raw locate units relocate V providers library marks start first T data hs storage frames gs.
+Proof.
+  intros Supply i D c how Entry _ kind Kind x Member _.
+  exact (item i D c how x kind (Supply i D c how) Entry Member Kind).
 Qed.
 End File.
