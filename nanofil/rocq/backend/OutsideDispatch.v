@@ -58,7 +58,7 @@ Definition grant {count:nat} {extra:list Values.ptr} (raw:Fin.t count -> file) l
 Section Dispatch.
 Context {count:nat} (raw : Fin.t count -> file) (locate : Z -> option (Fin.t count * nat))
   (V : @views count) (providers:list (name * Fin.t count)) (i : Fin.t count) (D : footprint)
-  (shared : Z -> option string) (T : ImageEnvironment.table) (abort : Indirect.decoder).
+  (shared : Z -> option string) (abort : Indirect.decoder).
 Let owner := DirectManifest.owner providers.
 Let files := NextChoice.image raw owner V.
 Let w := active_world V i D.
@@ -134,9 +134,9 @@ Hypothesis Dec : SelectDynamicForm.decode op = Some (idx,dest,p,sig,args,size,ce
 Hypothesis Item : In item (items md).
 Hypothesis Current : f = fn item.
 Hypothesis Args : map_option (arg_x ge (view pm (lf_store lf))) args = Some xs.
-Hypothesis Out : Inventory.outside T n base.
 Hypothesis Own : owner n = None.
-Hypothesis Grant : grant (extra:=extra) raw locate V providers abort shared i T os item.
+Hypothesis Grant : exists q, checked_pc (raw i) os item = Some q /\
+  OutsideEvidence.row (extra:=extra) raw locate V providers abort shared i q n base sig (binding_of rc dest) args.
 Hypothesis Placed : placed_at code pc (guard ++ send)%list.
 Hypothesis Inside : forall h, (pc < h < last)%nat -> cuts os md h = false.
 Hypothesis Slot : slot (rc_cx rc) KAux = Some aux.
@@ -163,10 +163,9 @@ Lemma consume how (run:Prop) :
     (forall v, OutsideService.service (extra:=extra) files locate i w shared how c l call xs g sig x key (Nat.pred last) v) -> run) ->
   routed run.
 Proof.
-  intro Fast. pose proof Grant as Rows. unfold grant in Rows. rewrite Act,Dec in Rows.
-  destruct (checked_pc _ _ _) as [q|] eqn:At; [|contradiction].
+  intro Fast. destruct Grant as (q & At & Row).
   destruct (exact_pc _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ Act Dec At) as [-> _].
-  pose proof (Rows n base Out Own) as Row. unfold routed.
+  unfold routed.
   destruct (Z.eqb_spec sig tag) as [Same|Miss].
   - destruct (OutsideEvidence.hit raw locate V providers abort shared i (Nat.pred last) n base sig _ _ Own Same Row)
       as (g & x & key & Offer).

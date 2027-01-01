@@ -12,7 +12,7 @@ From Backend Require Import SelectTerms Plan Layout Regs Amd64Word Amd64Memory A
 From Backend Require SelectSuspended BufferedOrigin BufferedBase Ledger FixedSender BufferEntry PacketSetup SelectRun DirectManifest NextChoice
   JointFamilies JointInvariant LibraryOffer PointerCut Amd64Compiled SelectDynamicForm
   SelectGenericSetup SelectIndirectRun SelectDynamicWindow SelectExternal SelectWindows PacketCrossInputs
-  PacketPrefix SelectFastWindow SelectIndirectSetup SelectRoutes OutsideRow PacketOutsideFixed.
+  PacketPrefix SelectFastWindow SelectIndirectSetup SelectRoutes OutsideRow PacketOutsideFixed SendCut SelectFamilies.
 Import ListNotations.
 Local Open Scope Z_scope.
 Section Run.
@@ -24,7 +24,8 @@ Context (raw:id -> file) (locate:Z -> option (id * nat)) (units:id -> nat) (relo
   (marks:id -> bool) (root:id) (first:function_call).
 Let files := NextChoice.image raw (DirectManifest.owner providers) V.
 Let L := NextChoice.links files (DirectManifest.owner providers).
-Hypothesis Gates : JointFamilies.BeforeRows (extra:=extra) arms raw locate units relocate V providers library provide marks root first.
+Hypothesis Gates : SendCut.named (extra:=extra) (arms:=arms) raw V providers locate units relocate library provide marks root first.
+Variable evidence : @SendCut.evidence count.
 Variable Linked : image_linked files locate units relocate.
 Variable Services : direct_services files locate V.
 Variable i : id.
@@ -32,7 +33,7 @@ Variable D : footprint.
 Let w := active_world V i D.
 Let ptr := JointFamilies.ptr arms.
 Context {how : BufferedOrigin.binding}.
-Let pol := policy_of (JointInvariant.mode (extra:=extra) ptr raw locate units relocate V providers root first Linked Services i D how).
+Let pol := policy_of (SendCut.mode (extra:=extra) raw V providers ptr locate units relocate root first evidence Linked Services i D how).
 Let A := files i.
 Let ge := env A.
 Let md := program A.
@@ -77,7 +78,7 @@ Theorem run os (a : addresses (rt A) (output_lines os)) (route:routing a) c priv
   OutsideRow.row (E_roots extra) files locate i w (JointFamilies.abort arms) n base g generic key OutsideRow.Adapter (OutsideRow.object_tag w n) (site_result call) args ->
   OutsideRow.object_tag w n <> sig ->
   f = fn x ->
-  Amd64Compiled.force_pieces (module_code_allocated md) = Some os -> In x (items md) -> ptr i os x = true ->
+  Amd64Compiled.force_pieces (module_code_allocated md) = Some os -> In x (items md) -> SelectFamilies.fam_dynamic_for true md x = true ->
   emitted x = fast ++ ret ++ slow -> forallb (SelectDriver.uninterrupted SelectExternal.runtime_name) slow = true ->
   placed_at code (SelectDriver.start os x) (emitted x) -> unique_labels code = true ->
   (forall h, (start < h < hit + List.length send)%nat -> cuts os md h = false) ->
@@ -90,11 +91,10 @@ Proof.
   intros outer lf f pm args n code rc guard send fast slow start hit dst resume R Listing Policy Called Cut Trace Actual Laws Facts Anchor Program Ready Reach Replay Outside Origin
     State Back Roots Control LocalState Member Suffix Path Steps Mem CS Fn Locals First Last Ghost Pending Pair Plan Ctx Framed Depth Home Act Dec Res Pin AbsentLink Row Miss Current
     Built Item On Code Free Placed Unique Inside Slot Aux Machine Exit.
-  pose proof Gates as (_ & _ & _ & _ & _ & _ & _ & (_ & _ & _ & _ & Need) & _).
   pose proof Called as (_ & _ & _ & Honest & _).
   pose proof Cut as (_ & Site & Args & _). pose proof Site as (_ & _ & _ & _ & _ & _ & _ & Absent).
-  destruct (PacketCrossInputs.inputs raw locate V providers marks _ ptr i D os a x ord eb pos op idx out p0 sig size cells need results call c priv l parent xs how
-    Need On Act Dec Item Current Program Facts Reach Site Args) as (Fits & Types & Len & Mixed).
+  destruct (PacketCrossInputs.dynamic raw V providers i D os a x ord eb pos op idx out p0 sig size cells need results call c priv l parent xs how
+    On Act Dec Item Current Program Facts Reach Site Args) as (Fits & Types & Len & Mixed).
   set (tag := OutsideRow.object_tag w n) in *.
   assert (Object : exists entry, fast_object w n = Some (tag,entry) \/ (tag = 0 /\ fast_object w n = None /\ exists gen, generic_header w base gen)).
   { pose proof Row as (_ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & Header).
@@ -133,12 +133,12 @@ Proof.
       Len Setup _ _).
     + intros h H. apply Open. unfold pc,setup in *. lia.
     + intros v (Map & Thread & Base & Count & Bytes & Regs) Packet _ Hist Line.
-      pose proof Gates as (_ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & Dealloc & _).
+      pose proof Gates as (_ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & Dealloc).
       pose proof Cut as (_ & _ & _ & Reserve & _).
       refine (PacketOutsideFixed.run (extra:=extra) files locate i w (JointFamilies.abort arms) relocate L os a route c priv l call g generic key base tag pc v
         parent u pl rc out xs zs (special_label (rc_cx rc) "exc") (local_label (rc_cx rc) (eb_label eb) (decimal idx) "retok")
         (local_label (rc_cx rc) (eb_label eb) (decimal idx) "done") Listing (fun line t => f_equal (fun r => SelectRun.leaves r line t) Policy) Reserve Actual Trace Laws
-        (PointerCut.outside raw V providers i locate units relocate library provide marks root first D c _ l call xs Gates Called Cut)
+        (PointerCut.outside_named raw V providers i locate units relocate library provide marks root first D c _ l call xs Gates Called Cut)
         (conj Valid (conj Plain (conj Reads Env))) Ready Facts Anchor2 Honest Reach Replay Outside Origin At Back' Live Control Cells Member Suffix Plan Ctx
         Framed Depth Home Res Site (Dealloc i) AbsentLink Row Given Base Hist Map _ Thread Bytes _ _ Bound Line Unique Len Count Packet Tail _ Exit).
       * apply Regs. now left.

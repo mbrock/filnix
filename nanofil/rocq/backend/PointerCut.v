@@ -140,17 +140,21 @@ Lemma reached locate units relocate library provide marks root first D c how l s
 Proof.
   intro G. exact (reached_named _ _ _ _ _ _ _ _ _ _ _ _ _ _ (SendCut.named_before raw V providers _ _ _ _ _ _ _ _ G)).
 Qed.
-Lemma outside locate units relocate library provide marks root first D c how l site xs :
-  JointFamilies.BeforeRows (extra:=extra) arms raw locate units relocate V providers library provide marks root first ->
+Lemma outside_named locate units relocate library provide marks root first D c how l site xs :
+  SendCut.named (extra:=extra) (arms:=arms) raw V providers locate units relocate library provide marks root first ->
   JointInvariant.entry (extra:=extra) raw locate units relocate V providers root first i D c how ->
   cut D how c l site xs -> is_free_name (site_name site) = false -> forall b,
   SelectProjection.saved_row (SelectImportRoots.waiting_calls l site) b ->
   InitialCaps.sources_ok ge (map WPtr extra ++ xs)%list (lc_mem l).
 Proof.
   intros G E C Ordinary b Saved.
-  destruct (live _ _ _ _ _ _ _ _ _ _ _ _ _ _ G E C Ordinary) as (_ & _ & [_ _ Src Need Registered]).
+  destruct (live_named _ _ _ _ _ _ _ _ _ _ _ _ _ _ G E C Ordinary) as (_ & _ & [_ _ Src Need Registered]).
   destruct (Src (Need b Saved)) as (_ & _ & _ & Good & _).
   exact (PrivateHeap.sources _ _ _ _ Registered Good).
 Qed.
+Definition outside locate units relocate library provide marks root first D c how l site xs
+    (G : JointFamilies.BeforeRows (extra:=extra) arms raw locate units relocate V providers library provide marks root first) :=
+  outside_named locate units relocate library provide marks root first D c how l site xs
+    (SendCut.named_before raw V providers _ _ _ _ _ _ _ _ G).
 End Image.
 End PrivateRoots.
