@@ -14,12 +14,12 @@ From Backend Require Import Located Gimso SelectDriver Amd64Machine Amd64Word Se
 From Backend Require PacketRoot.
 
 (** Each live local must still have the name declared by the body. *)
-Theorem names w md ge c l : validated md -> plain_module md -> no_dropped_reads md ->
-  program_environment md ge -> PacketRoot.Generic.ready w md c -> reached md ge c l ->
+Theorem names_member md ge c l : validated md -> plain_module md -> no_dropped_reads md ->
+  program_environment md ge -> In (IFunc (call_function c)) md -> reached md ge c l ->
   bindings_ok (lf_fn (lc_frame l)) (lf_locals (lc_frame l)).
 Proof.
-  intros V Plain Reads Env Ready Path.
-  destruct (reached_live_member _ _ _ _ V Plain Reads Env (proj1 (PacketRoot.Generic.initial_call _ _ _ Ready)) Path)
+  intros V Plain Reads Env Member Path.
+  destruct (reached_live_member _ _ _ _ V Plain Reads Env Member Path)
     as (d & Link & _ & fuel & init & first & (fr & st & Frame & _ & -> & _) & Run).
   assert (Start : stack_ok (mkConfig fr [] (call_memory c) fuel)).
   { unfold call_frame in Frame. destruct (_ <? _)%nat; [discriminate|]. destruct (fn_blocks _); [discriminate|].
@@ -27,10 +27,19 @@ Proof.
   destruct (names_run _ _ _ Run Start) as [Names _]. inversion Link; subst. exact Names.
 Qed.
 
-(** Releasing the callee’s objects preserves every older stack row. *)
-Lemma end_locals w md ge c f st ls cs b xs j m fuel u pl rc K :
+Theorem names w md ge c l : validated md -> plain_module md -> no_dropped_reads md ->
+  program_environment md ge -> PacketRoot.Generic.ready w md c -> reached md ge c l ->
+  bindings_ok (lf_fn (lc_frame l)) (lf_locals (lc_frame l)).
+Proof.
+  intros V Plain Reads Env Ready.
+  exact (names_member md ge c l V Plain Reads Env (proj1 (PacketRoot.Generic.initial_call _ _ _ Ready))).
+Qed.
+
+(** Releasing the callee’s objects preserves every older stack row.
+    Only the local arena laws depend on how the caller entered. *)
+Lemma end_locals_by w md ge c f st ls cs b xs j m fuel u pl rc K :
   let l := at_inst f st ls cs b xs j m fuel in
-  SelectInv.program_ok md ge -> PacketRoot.Generic.ready w md c -> reached md ge c l ->
+  SelectInv.program_ok md ge -> In (IFunc (call_function c)) md -> local_requirements w md c -> reached md ge c l ->
   lower_function (module_symbols md) f = Some pl -> allocated_context (module_symbols md) f pl = Some rc ->
   (local_objects f = [] -> ls = []) ->
   SelectLocalState.live w md c l u -> excludes_locals (lc_frame l) K ->
@@ -39,7 +48,7 @@ Lemma end_locals w md ge c f st ls cs b xs j m fuel u pl rc K :
   forall v, represents_memory w v m -> exists t,
     invalidate_locals ls m = Some t /\ represents_memory w v t /\ released_locals K m t.
 Proof.
-  intros l (V & Plain & Reads & Env) Ready Path Plan Ctx Empty State Out.
+  intros l (V & Plain & Reads & Env) Member Laws Path Plan Ctx Empty State Out.
   destruct (local_objects f) eqn:Objs.
   - rewrite (Empty eq_refl). split.
     { split; [intros x a H; contradiction|]. intros t [= <-]. split; [intros d D; reflexivity|].
@@ -48,7 +57,7 @@ Proof.
   - assert (Nonempty : local_objects f <> []) by (rewrite Objs; discriminate).
     destruct (State Nonempty) as (_ & Entry & _ & [Unique Separate] & Low & Span & High & _ & Installed).
     change (f = call_function c \/ nested md) in Entry.
-    pose proof (names _ _ _ _ _ V Plain Reads Env Ready Path) as Bindings.
+    pose proof (names_member _ _ _ _ V Plain Reads Env Member Path) as Bindings. clear Member.
     pose proof (proj1 Bindings) as Names.
     assert (Away : forall x a, In (x,Some a) ls -> ~ K a).
     { intros x a H. destruct (Names _ _ H) as (n & Member & Found). exact (Out _ _ _ Member Found). }
@@ -72,10 +81,26 @@ Proof.
         destruct Known as (a & At & [Lower _] & _). rewrite Found in At. injection At as <-.
         exact (Z.lt_irrefl _ (Z.lt_le_trans _ _ _ D Lower)). }
     intros v Rep. refine (release_all w v K ls m Rep _ _ _).
-    + apply (local_stable _ _ _ (PacketRoot.Generic.initial_locals _ _ _ Ready)); destruct Entry as [->|Nested]; auto.
+    + apply (local_stable _ _ _ Laws); destruct Entry as [->|Nested]; auto.
     + refine (installed_distinct f ls _ Bindings Unique _). intros x a H.
       destruct (Objects _ _ H) as (_ & e & _ & At). eexists. split; [exact At|now split].
     + intros x a H. exact (conj (Away _ _ H) (Objects _ _ H)).
+Qed.
+
+Lemma end_locals w md ge c f st ls cs b xs j m fuel u pl rc K :
+  let l := at_inst f st ls cs b xs j m fuel in
+  SelectInv.program_ok md ge -> PacketRoot.Generic.ready w md c -> reached md ge c l ->
+  lower_function (module_symbols md) f = Some pl -> allocated_context (module_symbols md) f pl = Some rc ->
+  (local_objects f = [] -> ls = []) ->
+  SelectLocalState.live w md c l u -> excludes_locals (lc_frame l) K ->
+  ((forall x a, In (x,Some a) ls -> ~ K a) /\
+    forall t, invalidate_locals ls m = Some t -> returned_rows w cs m t) /\
+  forall v, represents_memory w v m -> exists t,
+    invalidate_locals ls m = Some t /\ represents_memory w v t /\ released_locals K m t.
+Proof.
+  intros l Program Ready.
+  exact (end_locals_by w md ge c f st ls cs b xs j m fuel u pl rc K Program
+    (proj1 (PacketRoot.Generic.initial_call _ _ _ Ready)) (PacketRoot.Generic.initial_locals _ _ _ Ready)).
 Qed.
 
 (** An erased location changes which pointer uses remain. Follow those
