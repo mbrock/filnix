@@ -9,7 +9,7 @@ From Backend Require Import Plan Abi Layout Regs Amd64Word Amd64Memory Amd64Mach
   SelectFootprint SetjmpSites SetjmpReturn SetjmpExit ResultArea ResultExit
   SelectBuffer SelectBufferStore SelectBufferTyped.
 From Backend Require SelectRuntime SelectInv SelectReturn SetjmpContract SetjmpResult
-  SelectBufferPop SelectBufferLeave SelectBufferRet.
+  SelectBufferPop SelectBufferLeave SelectBufferRet Amd64SetjmpWrites.
 Import ListNotations.
 Local Open Scope Z_scope.
 Module J := SetjmpContract.
@@ -98,7 +98,9 @@ Theorem typed_return T K ro m lend hs from next o :
     Some (Returned (SelectReturn.caller_pc s),t,events) /\
     stack t = wrap S64 (stack s + 8) /\ get_reg S64 RBP t = get_reg S64 RBP s /\
     SelectBufferRet.delivered T K ro m c n u rc lend t o /\ mirrors w (tls s) rest rs t /\
-    (ResultArea.held_saves rc s u -> SelectBufferLeave.restores s t).
+    (ResultArea.held_saves rc s u -> SelectBufferLeave.restores s t) /\
+    (forall arrays, ResultArea.held_saves rc s u -> private_heap outer K m ro arrays u ->
+      reply T K ro m c n (SelectReturn.caller_pc s) t o).
 Proof.
   intros Buffers Snaps Layout Fits Loan Map Bp Frame Inputs.
   pose proof (SetjmpResult.own_space w md outerCall rt f p d rc s u Ready Honest Valid Fn Low Site
@@ -114,11 +116,17 @@ Proof.
   destruct (own_return _ _ _ Exit) as [Old Back].
   destruct (SelectBufferRet.returned md (module_symbols md) p blk sent T K ro m c n u lend rt hs rc o from next
     Valid Fn Low Agreed Block Row Layout Fits Loan Cell Map Bp Frame Inputs (own_area _ _ _ Exit) Old Back Safe)
-    as (t & ev & Go & Sp & B & Done & Saves).
+    as (t & ev & Go & Sp & B & Done & Saves & Reply).
   assert (Sources : SelectBufferTyped.inputs T K ro m c n u rt rc sent o).
   { destruct Inputs as (ks & zs & R & E & Words & _). exists ks,zs. auto. }
   destruct (typed_result T K ro m lend hs from next o Buffers Snaps Layout Fits Loan Map Bp Frame Sources)
     as (_ & _ & _ & y & tr & Run & _ & _ & Mirrors).
-  assert (y = t) by congruence. subst y. exists t,ev. auto 7.
+  assert (y = t) by congruence. subst y. exists t,ev.
+  split; [exact Go|]. split; [exact Sp|]. split; [exact B|]. split; [exact Done|].
+  split; [exact Mirrors|]. split; [exact Saves|]. intros arrays Held Heap.
+  refine (Reply Held _ outer arrays Th Lim _ Heap).
+  - pose proof (proj2 (Amd64SetjmpWrites.setjmp_frame _ _ _ _ _ _ Valid Fn Low Chosen Site)). congruence.
+  - intros x X. pose proof (count_known md f p Valid Fn Low rc1 n args u0 v (call_machine c) Agreed Room Passed) as Count.
+    pose proof (area_between _ _ _ _ _ _ Count Room Passed Entered x X). lia.
 Qed.
 End Return.

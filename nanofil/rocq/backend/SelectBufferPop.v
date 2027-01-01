@@ -68,7 +68,8 @@ Lemma pop rt hs rc s u t (W : Z -> Prop) :
   exists v, forward rt hs (rframe_pop rc) None t = Some (None,v,[]) /\
     get_reg S64 RBP v = stack s - 8 /\ mapped v = mapped u /\
     (forall x, (rc_framed rc = true -> off_top s x) -> bytes v x = bytes t x) /\
-    (forall r, get_reg S64 (home_register r) v = get_reg S64 (home_register r) t).
+    (forall r, get_reg S64 (home_register r) v = get_reg S64 (home_register r) t) /\
+    top_link s v = (if rc_framed rc then top_link s s else top_link s t).
 Proof.
   intros Area BP Apart Above Same Map Bp. destruct (rc_framed rc) eqn:F.
   2: { exists t. unfold rframe_pop. rewrite F. repeat split; auto. now rewrite Bp. }
@@ -92,6 +93,7 @@ Proof.
       intros a A. split; apply read_at_agree; intros i I; change (0 <= i < 8) in I; apply Same, (Links a A); lia. }
   destruct (top_pop rt hs rc s t F Exit) as (v & Run & B & M & Bytes).
   exists v. split; [exact Run|]. split; [exact B|]. split; [congruence|].
-  split; [|exact (pop_homes _ _ _ _ _ _ F Exit Run)].
+  split.
+  2: { split; [exact (pop_homes _ _ _ _ _ _ F Exit Run)|]. unfold top_link at 1. rewrite Bytes. apply unlinked_word. }
   intros x X. rewrite Bytes. apply unlinked_only. unfold top_word. specialize (X eq_refl). unfold off_top in X. lia.
 Qed.

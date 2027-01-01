@@ -108,11 +108,12 @@ Theorem finish rt hs rc from next ws s u t (W : Z -> Prop) :
     Some (Returned (caller_pc s),y,events) /\ stack y = wrap S64 (stack s + 8) /\
     get_reg S64 RBP y = get_reg S64 RBP s /\ mapped y = mapped u /\
     (forall x, (rc_framed rc = true -> off_top s x) -> bytes y x = bytes t x) /\
-    (ResultArea.held_saves rc s u -> restores s y).
+    (ResultArea.held_saves rc s u -> restores s y) /\
+    top_link s y = (if rc_framed rc then top_link s s else top_link s t).
 Proof.
   intros code Shared Run Area BP Old Back Apart Above Same Map Bp Homes.
   destruct (pop rt (advance hs code) rc s u t W Area BP Apart Above Same Map Bp)
-    as (v & Pop & B & M & Mem & PopRegs).
+    as (v & Pop & B & M & Mem & PopRegs & Top).
   destruct (reload rt rc s u _ Area (incl_refl _)) as [Lines Rest].
   destruct (Rest (advance (advance hs code) (rframe_pop rc)) v B M) as (z & Loads & Bz & Mz & Bytes & Restore).
   set (pre := code ++ rframe_pop rc ++ callee_save_restores (rc_saves rc)).
@@ -134,6 +135,7 @@ Proof.
   - rewrite <- Go. f_equal. unfold pre,code,SelectBufferStore.prefix,SelectBufferStore.stores,SelectBufferStore.clear.
     cbn [rpjump_lines]. unfold rleave_ret. now rewrite <- !app_assoc.
   - split; [exact Sp|]. split; [exact By|]. split; [exact My|]. split; [now rewrite Y,Bytes|].
+    split; [|unfold top_link at 1; rewrite Y,Bytes; exact Top].
     intros [Cells Regs] r R. rewrite Last. apply Restore; [|exact R]. split.
     + intros q d Hit. rewrite <- (Cells q d Hit). apply read_at_agree.
       intros i I. change (0 <= i < 8) in I. apply Keep. pose proof (exit_saves _ _ _ Area q d Hit). unfold at_slot. lia.
