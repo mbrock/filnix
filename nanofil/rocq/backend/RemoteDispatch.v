@@ -110,6 +110,7 @@ Theorem rows dst x K ro words rc :
   forallb RemoteWide.entry (items md) = true -> RemoteRows.checked md (call_function c) accepts = true ->
   (forall (a : addresses (rt A) (output_lines os)) (m : routing a),
     A = File md (output_lines os) (rt A) a ge (table A) -> policy_of m = policy_of route ->
+    returns_outside a c /\ BufferedBase.support w md os a m c ->
     RemoteWide.remaining_with_stores E w md os a m ge c ys call) ->
   RemoteCursor.rows (extra:=extra) (JointFamilies.ptr arms) raw locate units relocate V providers root first
     Linked Services shared i D c ys call rc dst.
@@ -134,6 +135,6 @@ Proof.
   pose proof (RemoteWide.linked_stores files locate units relocate V _ root first i D c how Initial Called) as Stable.
   refine (select a m Eq Policy dst x b bs im ws res address _ K ro words rc C Prepared (proj2 Stable) Ready Entries Check Support _).
   exact (RemoteWide.stores E w md os a m ge c ys call K ro words rc Built Program Honest Stable
-    (conj Outside Support) Ready Unique (Other a m Eq Policy)).
+    (conj Outside Support) Ready Unique (Other a m Eq Policy (conj Outside Support))).
 Qed.
 End Image.

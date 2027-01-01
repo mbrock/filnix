@@ -9,6 +9,9 @@ From Backend Require Import Asm Amd64Machine Amd64Flow Amd64ProcedureLoop Amd64F
   Gimso SelectTerms SelectRuntime SelectCrossEdge FunctionImage ImageViews ImageExtended
   SelectDriver Located SelectFamilies SelectInv SelectRouting.
 From Backend Require SelectInvoke BufferedCallRow ImageLocalBindings JointItems ConvertedChild.
+From Backend Require ConvertedGetter DirectGetter ImageGet.
+From Backend Require RemoteFree SelectRun.
+From Backend Require RemoteCompiled RemoteExternal LiveReturn JointReceipt.
 From Backend Require DirectManifest NextChoice BufferedOrigin PointerRuntime DirectGrants Ownership
   PointerPlan Joint JointFamilies JointInvariant Push SendCut FixedActivation PointerBinding SharedExit
   RemoteActual RemoteJoint RemoteVariadic MissEntry LibraryOffer RemoteDispatchMiss PortableCrossing
@@ -44,7 +47,10 @@ Definition targets md (select : func -> bool) := flat_map (fun x => if select (f
 Definition supported j x := variadic_func (fn x) || RemoteWide.child_with_stores x ||
   RemoteThunk.accepts raw locate units relocate V providers j library marks x ||
   (SelectInvoke.no_local_objects (fn x) && fam_call_for true (program (files j)) x &&
-   BufferedCallRow.call_space (program (files j)) x && forallb (ImageLocalBindings.local_line (code (files j))) (emitted x)).
+   BufferedCallRow.call_space (program (files j)) x && forallb (ImageLocalBindings.local_line (code (files j))) (emitted x)) ||
+  ConvertedGetter.accepts (at_file V j) (rt (files j)) [[code (files j)]] (program (files j)) x ||
+  RemoteFree.accepts raw locate relocate V providers j library x ||
+  RemoteExternal.accepts raw locate units relocate V providers j library x.
 
 (** The caller supplies any deeper targets. The check follows every
     resolved call out of the set, so an omitted target cannot shorten
@@ -101,14 +107,14 @@ Theorem nested_with j more os d child site ys K ro words rc :
   MissEntry.entry (active_world V j d) (program (files j)) child K ro site ys words rc ->
   RemoteDispatchMiss.nested (extra:=extra) raw locate units relocate V providers start first arms Linked Services j d child ys site os.
 Proof.
-  intros Check Built Entry Miss a m Listing Policy.
-  pose proof Named as (Good & _ & _ & _ & _ & _ & All & [Pass _] & _).
+  intros Check Built Entry Miss a m Listing Policy Support.
+  pose proof Named as (Good & _ & _ & Targets & _ & _ & All & [Pass _] & _).
   pose proof (proj1 (proj1 (andb_true_iff _ _) (proj1 (forallb_forall _ _) All j (Ownership.full _ j)))) as Inventory.
   refine (RemoteThunk.remaining (extra:=extra) (arms:=arms) raw locate units relocate V providers j d child ys site library start first
     (RemoteActual.actual (extra:=extra) raw locate relocate V providers shared) Linked Services
     (SendCut.named_image raw V providers _ _ _ _ _ _ _ _ Named) provide marks Supply Inventory
     K ro words rc os a m Entry Miss Built Listing Policy _).
-  intros x l p u Site _ _ Nested Other Thunk.
+  intros x l p u Site Reach Cut Nested Other Thunk.
   pose proof Site as (X & Fn & _).
   pose proof Nested as (_ & Nonempty & _ & _ & _ & _ & _ & _ & _ & _ & base & Anchor & _ & Direct).
   destruct Anchor as (plan & addr & resume & _ & _ & _ & _ & Return & _).
@@ -127,10 +133,30 @@ Proof.
   destruct (lc_callers l) as [|[lf pd] cs] in Nonempty,Direct; [contradiction|].
   destruct Direct as (pl & ctx & top & _ & _ & Fixed & _). rewrite Fn in Fixed.
   unfold supported in Row. rewrite Fixed,Other,Thunk in Row. cbn [orb] in Row.
-  rewrite !andb_true_iff in Row. destruct Row as [[[Empty Call] Width] Lines].
   destruct (Good j) as (Valid & [Plain Reads] & (os' & Build & Code & Unique) & Env).
-  fold owner files in Build,Code,Unique. rewrite Built in Build. injection Build as <-. rewrite Code in Unique,Lines.
+  fold owner files in Build,Code,Unique. rewrite Built in Build. injection Build as <-. rewrite Code in Unique.
   pose proof Entry as (_ & _ & _ & Honest & _).
+  apply orb_true_iff in Row as [Row|Cross].
+  2: { exact (RemoteCompiled.row (extra:=extra) (arms:=arms) raw locate units relocate V providers j d child ys site
+         library start first (RemoteActual.actual (extra:=extra) raw locate relocate V providers shared)
+         (fun _ _ _ _ _ _ H => H) Linked Services provide marks Named
+         (fun k _ _ _ _ _ => proj1 (forallb_forall _ _) All k (Ownership.full _ k))
+         (fun k b a l s xs o t => LiveReturn.pop (extra:=extra) raw V providers k b a l s xs o t Targets)
+         (JointReceipt.direct (extra:=extra) raw locate units relocate V providers start first)
+         K ro words rc Entry Initial Miss os a m Built Listing Policy x l p u Site Nested Cross). }
+  apply orb_true_iff in Row as [Row|Free].
+  2: { exact (RemoteFree.row (extra:=extra) raw locate units relocate V providers j d child ys site library start first
+         Linked (SendCut.named_image raw V providers _ _ _ _ _ _ _ _ Named) marks provide Supply K ro words rc
+         Entry Miss os a m Built Listing (f_equal SelectRun.leaves Policy) x l p u Site Nested Free). }
+  apply orb_true_iff in Row as [Row|Get].
+  2: { refine (ConvertedGetter.row _ _ _ a _ m child ys site K ro words rc Honest Env
+         (conj Valid (conj Plain (conj Reads (environment_base _ _ _ Env)))) Built Unique Miss Support _
+         x l p u Site Reach Cut Nested _).
+       - intros n dst t Visible Label Bound. unfold stays. rewrite Policy. rewrite <- Code in Visible,Label,Bound.
+         exact (ImageGet.here files locate units relocate j n dst false t Visible Linked Label Bound).
+       - unfold ConvertedGetter.accepts,DirectGetter.accepts in Get. cbn [Amd64AuditCompiler.output_lines List.concat List.app] in Get.
+         rewrite app_nil_r,Code in Get. exact Get. }
+  rewrite !andb_true_iff in Row. destruct Row as [[[Empty Call] Width] Lines]. rewrite Code in Lines.
   pose proof (proj2 (JointItems.rows raw units V providers locate relocate library provide marks
     (JointFamilies.dyn arms) (JointFamilies.local arms) Pass j os Built)) as AllRows.
   pose proof (RemoteDispatchMiss.entries raw locate units relocate V providers library provide marks _ j os AllRows) as Entries.

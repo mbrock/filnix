@@ -11,7 +11,7 @@ From Backend Require RemoteDispatch RemoteConsumer RemoteJoint RemoteRows Remote
   RemoteVariadic Joint JointItems JointCallProof JointFamilies JointInvariant JointReceipt LiveReturn
   BufferedChildDirect BufferedOrigin PointerRuntime DirectInventory DirectManifest DirectGrants NextChoice
   LibraryOffer LinkedIR SharedExit SendCut FixedActivation MissEntry PacketRoot Push GenericMiss Indirect BufferEntry
-  Ownership UniqueCheck Amd64Step SelectIndirectLink.
+  Ownership UniqueCheck Amd64Step SelectIndirectLink BufferedBase.
 Import ListNotations.
 
 Section Image.
@@ -145,6 +145,7 @@ Definition nested j d child ys site os := let A := files j in
   let route := SendCut.mode (extra:=extra) raw V providers ptr locate units relocate root first actual Linked Services j d how in
   forall (a : addresses (rt A) (output_lines os)) (m : routing a),
     A = File (program A) (output_lines os) (rt A) a (env A) (table A) -> policy_of m = policy_of route ->
+    returns_outside a child /\ BufferedBase.support (active_world V j d) (program A) os a m child ->
     RemoteWide.remaining_with_stores (LinkedIR.E_link_roots extra L) (active_world V j d) (program A) os a m (env A) child ys site.
 
 (** The loader supplies the adapter words. The miss supplies the

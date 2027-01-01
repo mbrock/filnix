@@ -120,7 +120,7 @@ Proof.
       Library Services Sound Entry Outside Globals Space Maps Loans Roots Local Packets Runtime Supply read Scan Stays _ Miss).
     intros Linked Named i p D c how j listing Built d child bound receive site ys K ro words rc Origin -> Here Packet.
     exact (RemoteListing.nested (extra:=extra) (arms:=arms) raw locate units relocate V names library provide marks start first
-      Named Linked Services Supply j listing d child site ys K ro words rc
+      Named Entry Linked Services Supply j listing d child site ys K ro words rc
       (PortableStart.listed raw locate units relocate V names library marks read _ _ _ _ _ _ _ (proj1 Named) Stays Listings Origin)
       Built Here Packet). }
   pose proof (RemoteFixedSite.ready raw locate V names T request ptr v Loader Held More) as Scan.
