@@ -19,7 +19,7 @@ From Backend Require Amd64Frame Amd64Word SelectBodyEntry.
 From Backend Require SelectLayout SelectWindows SelectLocalSource SelectLocalPrefix SelectLocalInit SelectInvoke Amd64FullCheck.
 From Backend Require Gimso Encode SelectEntryStructure SelectPairForms SelectBinaryItems.
 From Backend Require SelectGetterSource SelectAllocItems SelectIntToFloatItems SelectFloatItems SelectCursorItems SelectSpanItems.
-From Backend Require SelectGetterConverse SelectForwardItems SelectLoadItems SelectStoreItems SelectPlainItems SelectPlainWide SelectPlainRest.
+From Backend Require SelectGetterConverse SelectForwardSource SelectLoadItems SelectStoreItems SelectPlainItems SelectPlainWide SelectPlainRest.
 From Backend Require Located LocatedLive SelectOrigin SelectPollStep SelectPollLayout SelectFused
   SelectDataChecks SelectUnreachable SelectBranchChecks SelectFusedChecks
   SelectPairChecks SelectChoiceItems SelectCopyItems SelectCompareItems SelectObligations
@@ -334,7 +334,8 @@ Definition access x := SelectLoadItems.residual x || SelectPointerForm.fam_point
 
     The module accounts for every [[getter]] in one scan of the final
     IR. A load or store that reuses an earlier [[check]] still needs
-    the right access width and the pointer from that check.
+    the right access width. The compiler identifies the pointer, but
+    we must check that its two words still hold the original values.
     Taking a snapshot needs no further check. Consuming an argument
     requires a temporary cursor and a caller without local objects.
     The entry check already rules out an extended result, but the
@@ -343,7 +344,7 @@ Definition residual x := match action x with
   | Instruction _ _ _ (EPlain _ (PInst (FPlain (Let _ k o args)))) => SelectPlainWide.literal k o args = false
   | Instruction _ _ _ (EPlain _ (PInst (FPlain inst))) => SelectPlainRest.other inst = true
   | Instruction _ _ _ (EPlain _ (PInst (FFused _ _)) | EFlightFused _ _ _ _ _ _ _ _) => access x = true
-  | Instruction _ _ _ (EPlain _ (PInst (FReused _))) => SelectForwardItems.residual x = true
+  | Instruction _ _ _ (EPlain _ (PInst (FReused _))) => SelectForwardSource.residual x = true
   | Instruction _ _ _ (EPlain _ (PAbi [AOrigin; AGetter _ _])) => True
   | Instruction _ _ _ (EPlain _ (PAbi [ASnapshotCursor _ _])) => True
   | Instruction _ _ _ (EPlain _ (PAbi [AOrigin; AConsumeVa k v _ _])) =>
@@ -377,8 +378,8 @@ Proof.
     - split; [reflexivity|]. intros _. exact (instruction os pad obj x n eb pos _ V Built Enc Member EntryOK eq_refl Simple). }
   1,4: change (check x = true <-> access x = true); unfold access; rewrite <- Load,<- Store;
     unfold check,family_with; destruct n; repeat rewrite orb_false_r; reflexivity.
-  { change (check x = true <-> SelectForwardItems.residual x = true).
-    rewrite <- (SelectForwardItems.enumerated _ _ _ V Built Member).
+  { change (check x = true <-> SelectForwardSource.residual x = true).
+    rewrite <- (SelectForwardSource.reduced _ _ _ n eb pos idx _ V Built Member eq_refl).
     unfold check,family_with. destruct n; repeat rewrite orb_false_r; reflexivity. }
   destruct acts as [|a tail]; [reflexivity|]. destruct a; try reflexivity.
   - destruct tail as [|a tail]; [reflexivity|]. destruct a; try reflexivity; destruct tail; try reflexivity.

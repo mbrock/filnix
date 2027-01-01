@@ -3421,6 +3421,7 @@ SelectAccessInputs.v
 SelectLoadItems.v
 SelectStoreItems.v
 SelectForwardItems.v
+SelectForwardSource.v
 SelectSpanItems.v
 SelectPlain.v
 SelectCursorItems.v

@@ -193,16 +193,16 @@ Proof.
   exfalso. exact (LocatedFrameDemand.proof_absent _ _ _ A (valid_function_temps _ _ V M) K (or_introl eq_refl) D).
 Qed.
 
-Definition remaining x e := match e with
-  | EPlain _ (PInst (FReused (ALoad _ _ t _ (AtValue (Tmp p))))) => SelectLoadItems.scalar_type t && same_source x p
-  | EPlain _ (PInst (FReused (AStore w _ _ (AtValue (Tmp p))))) => SelectStoreItems.scalar_width w && same_source x p
-  | EPlain _ (PInst (FReused (ALoadPointer _ _ [AuxRead;LowerResolve;AddressRead] (AtValue (Tmp p))))) => same_source x p
+Definition remaining (live : name -> bool) e := match e with
+  | EPlain _ (PInst (FReused (ALoad _ _ t _ (AtValue (Tmp p))))) => SelectLoadItems.scalar_type t && live p
+  | EPlain _ (PInst (FReused (AStore w _ _ (AtValue (Tmp p))))) => SelectStoreItems.scalar_width w && live p
+  | EPlain _ (PInst (FReused (ALoadPointer _ _ [AuxRead;LowerResolve;AddressRead] (AtValue (Tmp p))))) => live p
   | _ => false end.
 
 Lemma reduced md sy x eb e : valid md = Some true -> In (IFunc (fn x)) md ->
   lower_function sy (fn x) = Some (lowered x) -> allocated_context sy (fn x) (lowered x) = Some (context x) ->
   In eb (allocated_blocks (lowered x)) -> In e (eb_insts eb) ->
-  (forward_item x e = true <-> remaining x e = true).
+  (forward_item x e = true <-> remaining (same_source x) e = true).
 Proof.
   intros V M Low C B I. split.
   - unfold forward_item. repeat match goal with
@@ -244,10 +244,10 @@ Proof.
 Qed.
 
 Definition residual x := match action x with
-  | Instruction _ _ _ e => remaining x e
+  | Instruction _ _ _ e => remaining (same_source x) e
   | _ => false end.
 
-Lemma original x n eb pos e : action x = Instruction n eb pos e -> remaining x e = true ->
+Lemma original x n eb pos e : action x = Instruction n eb pos e -> remaining (same_source x) e = true ->
   exists b, nth_error (fn_blocks (fn x)) n = Some b /\ original_at true b eb pos e = true.
 Proof.
   intros Act Test. assert (Shape : source_count e = 1%nat /\ exists p, same_source x p = true).
@@ -269,7 +269,7 @@ Theorem enumerated md os x : valid md = Some true -> force_pieces (module_code_a
 Proof.
   intros V Built Member. unfold fam_forward,access_family,residual.
   destruct (action x) as [| |n eb pos e| |] eqn:Act; try reflexivity.
-  assert (Item : forward_item x e = true <-> remaining x e = true).
+  assert (Item : forward_item x e = true <-> remaining (same_source x) e = true).
   { apply (SelectObligations.enumerated Built) in Member as
       (i & f & pl & rc & code & a & At & _ & Low & C & _ & _ & -> & Need).
     cbn [action] in Act. subst a.
