@@ -24,6 +24,14 @@ Proof.
   change ((if reg64_at v RDI =? 128 then Some (finish v) else None) = Some t) in E.
   rewrite R in E. unfold ViewCold.rt. cbn [call_helper]. now rewrite R.
 Qed.
+Lemma untouched available i n v t x : permission n v -> call_helper (rt available i) n v = Some t ->
+  98304 <= x -> bytes t x = bytes v x /\ mapped t x = mapped v x.
+Proof.
+  intros [Valid| ->] C Low.
+  - destruct (agree available i _ _ _ Valid C) as [P Call].
+    destruct (footprint _ _ _ _ P Call) as (_ & [M E] & _). split; [apply E; lia|now rewrite M].
+  - destruct (copied available i v t C) as [_ ->]. split; [apply JointCopy.outside; lia|reflexivity].
+Qed.
 Lemma storage D c name v t : high_frame D -> high (call_machine c) -> permit name v ->
   call_helper (ViewCold.rt ViewFiles.src) name v = Some t -> borrowed_storage (W D) c name v t.
 Proof.
@@ -80,10 +88,7 @@ Proof.
   - intros c name v t Input Hi C. apply checked_valid in Input as [Valid| ->].
     + destruct (agree available i _ _ _ Valid C) as [P Call]. exact (storage D c _ _ _ DH Hi P Call).
     + destruct (copied available i v t C) as [A ->]. exact (JointReturns.storage D c v Hi A).
-  - intros c name v t Input _ C _ x Priv. apply checked_valid in Input as [Valid| ->].
-    2: { destruct (copied available i v t C) as [A ->]. split; [apply JointCopy.outside; specialize (DH x Priv); lia|reflexivity]. }
-    destruct (agree available i _ _ _ Valid C) as [P Call].
-    destruct (footprint _ _ _ _ P Call) as (_ & [M E] & _). split; [apply E; specialize (DH x Priv); lia|now rewrite M].
+  - intros c name v t Input _ C _ x Priv. exact (untouched available i name v t x (checked_valid _ _ _ Input) C (DH x Priv)).
   - intros name v Input _ Call. apply checked_valid in Input as [[[-> _]|(-> & R & _)]| ->]; try (exists Exhausted; reflexivity).
     change ((if reg64_at v RDI =? 128 then Some (finish v) else None) = None) in Call. rewrite R in Call. discriminate.
   - intros name v why Input _ Stop. apply checked_valid in Input as [[[-> _]|[-> _]]| ->]; try discriminate; injection Stop as <-; [now right|now left].

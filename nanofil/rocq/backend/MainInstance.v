@@ -10,12 +10,16 @@ From Stdlib Require Import List Bool ZArith Eqdep_dec Lia.
 From Backend Require Import SelectRuntime SelectTerms SelectCrossEdge ImageViews MainFiles MainReplay MainSpace MainAdmission.
 From Backend Require CheckedStart EntryLoader Frozen MainLaws NextChoice Joint ImageExtended LinkedSafety.
 From Backend Require Import MainGrants MainHonest MainSupply.
-From Backend Require BufferedOrigin FixedActivation.
+From Backend Require BufferedOrigin FixedActivation LinkedStack LinkedFrames.
 Import ListNotations.
 Local Open Scope Z_scope.
 
 Lemma child : Joint.RuntimeAtChild raw units V providers locate relocate root first.
-Proof. unfold Joint.RuntimeAtChild,Joint.RuntimeAtChild_roots. intros. apply runtime. Qed.
+Proof.
+  apply LinkedStack.child, LinkedFrames.on_stack; [reflexivity|exact stack_space|..].
+  - exact (fun i => runtime i empty_frame).
+  - intros i c n v t [_ ->] _ Call. injection Call as <-. intros; now split.
+Qed.
 Lemma same : LinkedSafety.accepted linked choices H V first accepted_image = accepted.
 Proof. apply (UIP_dec bool_dec). Qed.
 
