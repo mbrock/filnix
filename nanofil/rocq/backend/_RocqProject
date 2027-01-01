@@ -3141,6 +3141,7 @@ ConvertedChild.v
 ConvertedReturn.v
 ConvertedResume.v
 ConvertedScalar.v
+ConvertedBranch.v
 RemoteWide.v
 SetjmpExit.v
 SetjmpResult.v

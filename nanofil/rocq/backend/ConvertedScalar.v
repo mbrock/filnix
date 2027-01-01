@@ -30,39 +30,30 @@ Qed.
 (** The instruction proof supplies a private step and the next cut.
     The same local path advances both IR executions. Only the outer
     call needs the address of the saved packet. *)
-Theorem step K ro words rc fam x l pc u : origin_links w rt -> program_ok md ge ->
-  MissEntry.entry w md c K ro call ys words rc -> BufferedLet.scalar w md os a ge mode fam ->
-  fam x = true -> site os md x l pc -> cuts os md pc = true ->
-  ConvertedInvoke.nested E w md os a ge c ys c l pc u -> run l pc u.
+Lemma advance K ro words rc l pc u root s : origin_links w rt -> program_ok md ge ->
+  MissEntry.entry w md c K ro call ys words rc -> ConvertedInvoke.nested E w md os a ge c ys c l pc u ->
+  ConvertedCut.anchor w md os a c ys root u -> ConvertedInvoke.direct md c root l u ->
+  active_frame w md os a root s l u -> In (IFunc (lf_fn (lc_frame l))) md ->
+  (forall b, lf_at (lc_frame l) <> Enter b None) ->
+  forall next j v, (exists x, site os md x next j) -> item_start os md j -> frame_ready next ->
+    SelectRep.active md s next v -> private_step ge lo s l u next v -> combined c next j v.
 Proof.
-  intros Origins Program Entry Step Ok Site Cut
-    (_ & NE & Actual & Replay & Account & Bank & Map & Roots & Alive & Start & root & Anchor & Phase & Direct).
+  intros Origins Program Entry (_ & NE & Actual & Replay & Account & Bank & Map & Roots & Alive & _)
+    Anchor Direct State At First next j v Site Begin Frame After [Effect (results & Local & Keep & Slots)].
   pose proof (proj1 (proj1 Entry)) as Member.
   destruct (ConvertedChild.setup w md os a c ys call _ _ _ _ _ _ Entry Anchor) as [Setup _].
   pose proof (BufferedAccess.public _ _ _ _ Setup) as Ready.
   pose proof (BufferedAccess.private_root _ _ _ _ Setup) as (Low & _ & TLS & Limit & Top & _).
   pose proof (BufferedAccess.limits _ _ _ Ready) as (_ & Apart & _).
-  destruct (Step x root l pc u Ok Site Cut (or_introl Phase)
-    (proj1 (ConvertedLive.typed _ _ _ _ _ _ _ _ _ _ _ Program Entry Replay)) (fun _ => result c) (PacketTransfer.physical c))
-    as (s & successor & State & First & Stay & Nonempty & (Pos & Interior & Exit) & Impl).
-  destruct Site as (X & Fn & Listing & _). pose proof (position_lines _ _ _ _ _ Listing _ _ _ Pos) as Here.
-  destruct (item_facts _ _ X) as (At & _). apply nth_error_In in At. rewrite <- Fn in At.
-  destruct (bounds_at _ _ _ _ _ _ _ _ State) as [Height Lim].
-  assert (Range : within (PacketTransfer.physical c) s) by (change ((stack s <= stack (call_machine c))%Z /\ limit s = limit (call_machine c)); lia).
+  pose proof (proj1 (bounds_at _ _ _ _ _ _ _ _ State)) as Height.
   pose proof (here _ _ _ _ _ _ _ _ State) as Before.
-  specialize (Impl Range Before). destruct (emitted x) as [|line lines]; [contradiction|].
-  refine (ProviderLoan.transfer a mode E result ge lo c (cuts os md) combined (cuts os md) (fun _ H => H) false _ pc u _).
-  refine (segment_local (ProviderLoan.restricted a mode) (PacketTransfer.physical c) ge lo (cuts os md) _ _ _ l _ _ _ _ _ Stay
-    (rt_refl _ _ _) Here eq_refl Interior (Impl pc Here)).
-  intros dst next v j Reach [[Next After] [Effect (results & Local & Keep & Slots)]] Dst.
-  destruct (Exit dst next j Reach Next Dst) as ([Stop Begin] & Site & Frame).
   pose proof Keep as (Locals & _ & Words). pose proof Effect as (Mem & CS & _ & Mapped & Same & Bytes).
   pose proof (fun b => proj2 (proj2 (proj2 Frame)) b None) as Last.
   destruct (BufferedAdvance.edge_roots_body w md os a ge c root s l u next v next Origins
     (BufferedAccess.preserve _ _ _ Ready) Program (proj1 (RemoteSnapshot.pointers _ _ _ _ _ _ _ _ _ _ _ Program Entry Replay))
     Apart (conj Low (conj TLS (conj Limit Top))) Roots Alive State At First After
     (conj Effect (ex_intro _ results (conj Local Slots))) After Effect Last Locals Words (fun _ _ H => H)) as [New Held].
-  split; [exact Stop|]. unfold ProviderLoan.next. rewrite Stop. apply as_tree,SelectRun.leaf. right. left.
+  right. left.
   split; [exact Site|]. split; [reflexivity|]. split; [now rewrite CS|].
   split; [exact (RemoteReplay.local _ _ _ _ _ _ _ _ Program Member Actual Local)|].
   split; [exact (RemoteReplay.local _ _ _ _ _ _ _ _ Program Member Replay Local)|].
@@ -73,6 +64,32 @@ Proof.
     + eapply ConvertedChild.keep; [exact Anchor|]. intros p Range0. apply Bytes. right. left. lia.
     + split; [apply running; [exact Frame|now exists s|exact Begin]|].
       unfold ConvertedInvoke.direct in *. rewrite CS,Same,(level _ _ _ After Last). now rewrite (level _ _ _ Before First) in Direct.
+Qed.
+
+Theorem step K ro words rc fam x l pc u : origin_links w rt -> program_ok md ge ->
+  MissEntry.entry w md c K ro call ys words rc -> BufferedLet.scalar w md os a ge mode fam ->
+  fam x = true -> site os md x l pc -> cuts os md pc = true ->
+  ConvertedInvoke.nested E w md os a ge c ys c l pc u -> run l pc u.
+Proof.
+  intros Origins Program Entry Step Ok Site Cut Child.
+  pose proof Child as (_ & _ & _ & Replay & _ & _ & _ & _ & _ & _ & root & Anchor & Phase & Direct).
+  destruct (ConvertedChild.setup w md os a c ys call _ _ _ _ _ _ Entry Anchor) as [Setup _].
+  pose proof (BufferedAccess.private_root _ _ _ _ Setup) as (Low & _ & _ & Limit & _).
+  destruct (Step x root l pc u Ok Site Cut (or_introl Phase)
+    (proj1 (ConvertedLive.typed _ _ _ _ _ _ _ _ _ _ _ Program Entry Replay)) (fun _ => result c) (PacketTransfer.physical c))
+    as (s & successor & State & First & Stay & Nonempty & (Pos & Interior & Exit) & Impl).
+  destruct Site as (X & Fn & Listing & _). pose proof (position_lines _ _ _ _ _ Listing _ _ _ Pos) as Here.
+  destruct (item_facts _ _ X) as (At & _). apply nth_error_In in At. rewrite <- Fn in At.
+  destruct (bounds_at _ _ _ _ _ _ _ _ State) as [Height Lim].
+  assert (Range : within (PacketTransfer.physical c) s) by (change ((stack s <= stack (call_machine c))%Z /\ limit s = limit (call_machine c)); lia).
+  specialize (Impl Range (here _ _ _ _ _ _ _ _ State)). destruct (emitted x) as [|line lines]; [contradiction|].
+  refine (ProviderLoan.transfer a mode E result ge lo c (cuts os md) combined (cuts os md) (fun _ H => H) false _ pc u _).
+  refine (segment_local (ProviderLoan.restricted a mode) (PacketTransfer.physical c) ge lo (cuts os md) _ _ _ l _ _ _ _ _ Stay
+    (rt_refl _ _ _) Here eq_refl Interior (Impl pc Here)).
+  intros dst next v j Reach [[Next After] Effect] Dst.
+  destruct (Exit dst next j Reach Next Dst) as ([Stop Begin] & Site & Frame).
+  split; [exact Stop|]. unfold ProviderLoan.next. rewrite Stop. apply as_tree,SelectRun.leaf.
+  exact (advance _ _ _ _ l pc u root s Origins Program Entry Child Anchor Direct State At First next j v Site Begin Frame After Effect).
 Qed.
 
 Theorem add K ro words rc x l pc u : origin_links w rt -> program_ok md ge ->

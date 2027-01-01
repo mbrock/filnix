@@ -8,7 +8,7 @@ From Backend Require Import Asm Regs Amd64Machine Amd64Flow Amd64Procedure Amd64
   SelectTerms SelectRuntime SelectRep SelectCrossEdge FunctionImage SelectRouting SelectArith
   Amd64Compiled Amd64Labels Amd64AuditCompiler SelectDriver Located SelectFamilies SelectInv.
 From Backend Require BufferedStoreRetained BufferedCallRow BufferedBase RemoteRows RootBridge SelectRun
-  ConvertedLocal ConvertedChild ConvertedInvoke ConvertedReturn ConvertedResume ConvertedScalar ConvertedCut
+  ConvertedLocal ConvertedChild ConvertedInvoke ConvertedReturn ConvertedResume ConvertedScalar ConvertedBranch ConvertedCut
   ConvertedDelivery BufferEntry MissEntry ImageLibraryLines ImageLocalBindings ImagePolicy RemoteCursor RootProvider.
 Import ListNotations.
 
@@ -67,6 +67,7 @@ Qed.
     in the linked image or the order in which files call one another. *)
 Definition remaining := forall x l p u, site os md x l p -> reaches m c p u -> cuts os md p = true ->
   ConvertedInvoke.nested E w md os a ge c ys c l p u -> fam_add x = false ->
+  ~ (ConvertedBranch.accepts x = true /\ local_objects (fn x) = []) ->
   ~ (fam_entry x = true /\ local_objects (fn x) = []) ->
   ~ (fam_return x = true /\ ImageLibraryLines.ordinary (emitted x) = true /\ fn_ret (fn x) = RClass W /\ local_objects (fn x) = []) ->
   run false l p u.
@@ -88,17 +89,21 @@ Proof.
     destruct (fam_add x) eqn:Add.
     { exact (ConvertedScalar.add E w md os a m ge c ys call _ _ _ _ x l p u Origins Program Ready Built Add Site Cut Child). }
     destruct (local_objects (fn x)) as [|obj rest] eqn:Objects.
-    2: { apply (Other x l p u Site Reach Cut Child Add); [intros [_ Bad]|intros (_ & _ & _ & Bad)]; congruence. }
+    2: { apply (Other x l p u Site Reach Cut Child Add); [intros [_ Bad]|intros [_ Bad]|intros (_ & _ & _ & Bad)]; congruence. }
+    destruct (ConvertedBranch.accepts x) eqn:Branch.
+    { exact (ConvertedBranch.branch E w md os a m ge c ys call K Built Labels Honest Program ro words rc x l p u
+        Ready Site Branch Objects Reach Child). }
+    specialize (Other x l p u Site Reach Cut Child Add ltac:(intros [Bad _]; congruence)).
     destruct (fam_entry x) eqn:Enter.
     { refine (ConvertedChild.enter E w md os a m ge c ys call _ _ _ _ x l p u Honest Built Program Ready Enter Site _ Child).
       now rewrite (proj1 (proj2 Site)). }
     destruct (fam_return x && ImageLibraryLines.ordinary (emitted x)) eqn:End.
-    2: { apply (Other x l p u Site Reach Cut Child Add); [intros [Bad _]; congruence|]. intros [Ret [Lines _]]. now rewrite Ret,Lines in End. }
+    2: { apply Other; [intros [Bad _]; congruence|]. intros [Ret [Lines _]]. now rewrite Ret,Lines in End. }
     apply andb_true_iff in End as [Ret Lines].
     assert (Dec : fn_ret (fn x) = RClass W \/ fn_ret (fn x) <> RClass W).
     { destruct (fn_ret (fn x)) as [k| | |]; try destruct k; auto; right; discriminate. }
     destruct Dec as [Width|Bad].
-    2: { apply (Other x l p u Site Reach Cut Child Add); [intros [H _]; congruence|]. intros (_ & _ & H & _). exact (Bad H). }
+    2: { apply Other; [intros [H _]; congruence|]. intros (_ & _ & H & _). exact (Bad H). }
     exact (ConvertedReturn.leave E w md os a m ge c ys call _ _ _ _ x l p u Built Origins Program Ready Site Ret
       (ImageLibraryLines.plain m _ Lines) Width Objects Child).
   - exact (ConvertedResume.resume E w md os a m ge c ys call _ _ _ _ l p u (linked_origins _ _ Honest) Program Ready Pending).
