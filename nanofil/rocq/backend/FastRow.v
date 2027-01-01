@@ -28,6 +28,44 @@ From Backend Require LibraryOffer LibraryReceipt LibrarySegment LibraryTransmit 
   LibraryBuffer LibraryPacket SelectLibrary.
 From Backend Require Joint JointInvariant JointFamilies DirectManifest NextChoice BufferedOrigin BufferedEvent CallerCut SendCut PacketChoice SelectMixed SelectLocalState SelectFragment SelectRetained.
 From Backend Require FastStatic FastOffer FastCross LiveRows.
+From Nanofil Require Import Identity.
+From Backend Require ServicePrefix ServiceCallerCuts SelectLiveness.
+
+(** The ordinary entry has no previous receipts. Its loaded arguments
+    witness the start of both the linked replay and the paid path. *)
+Lemma seed extra L w md os {rt} (a : addresses rt (output_lines os)) ge (mode : routing a) s enabled c pc :
+  force_pieces (Regs.module_code_allocated md) = Some os -> unique_labels (output_lines os) = true ->
+  SelectScope.all_on (family_with true enabled) md s = true -> program_ok md ge ->
+  SelectRuntime.ready w md c -> s (call_function c) = true -> returns_outside a c /\ services mode w md c ->
+  label_pc (output_lines os) (call_label c) = Some pc ->
+  exists fr st x, let l := mkLConfig (placed fr st) [] (call_memory c) (-1) in
+    call_frame (call_function c) (call_arguments c) = Some fr /\
+    loaded (lo_place (layout_of md) (call_function c)) (fr_env fr) st /\ cuts os md pc = true /\
+    site os md x l pc /\ ServiceCallerCuts.cut extra L w md os a ge mode [] c l pc (call_machine c).
+Proof.
+  intros Built Unique Checks Program Ready Selected Outside At.
+  destruct (seed_entry w md os a ge true enabled Built Unique mode s c pc Checks Program Ready Selected Outside At)
+    as (fr & st & x & Frame & Load & Cut & Site & _ & Inv).
+  exists fr,st,x. split; [exact Frame|]. split; [exact Load|]. split; [exact Cut|]. split; [exact Site|].
+  apply ServiceCallerCuts.enter; [split; [apply ExitHistory.begin|exact Inv]|].
+  exists (-1), (mkConfig fr [] (call_memory c) (-1)), (mkLConfig (placed fr st) [] (call_memory c) (-1)).
+  split; [lia|]. split; [exists fr,st; auto|apply rt_refl].
+Qed.
+
+(** Source locations preceding the call neither change the region
+    table nor consume a receipt. The call itself consumes exactly one. *)
+Lemma advance extra L md ge c l here next : program_ok md ge -> In (IFunc (call_function c)) md ->
+  ServicePrefix.prefix extra L md ge c l -> SelectLiveness.local_path ge (layout_of md) [] l here ->
+  ServicePrefix.edge extra L md ge here next -> ServicePrefix.prefix extra L md ge c next /\
+  open_lstep (LinkedIR.E_link_roots extra L) ge (layout_of md) here next.
+Proof.
+  intros Program Member Before Local Edge. refine (ServicePrefix.advance_prefix extra L md ge c here next Program Member _ Edge).
+  clear Edge.
+  revert Before. induction Local as [x y (Step & _ & Same & _)|x|x y z _ A _ B]; auto.
+  intro Before. refine (proj1 (ServicePrefix.advance_prefix extra L md ge c x y Program Member Before
+    (conj (located_core _ _ _ _ _ Step) _))).
+  intro Ok. split; [now apply persists_same|]. unfold OpenIR.regions_ok. now rewrite Same.
+Qed.
 Section PrivateRoots.
 Context {extra : list Values.ptr}.
 Section Fixed.
@@ -69,7 +107,7 @@ Let lo := layout_of md.
 
 (** The checked item identifies the call. Its position in the running
     function gives us the caller's live objects and return address. *)
-Theorem row : JointInvariant.entry (extra:=extra) raw locate units relocate V providers root first i D c BufferedOrigin.ordinary ->
+Theorem row_by : JointInvariant.entry (extra:=extra) raw locate units relocate V providers root first i D c BufferedOrigin.ordinary ->
   SelectRuntime.ready w md c -> forall os (a:addresses (rt A) (output_lines os)) (mode:routing a),
   force_pieces (Regs.module_code_allocated md) = Some os -> A = File md (output_lines os) (rt A) a ge (table A) ->
   policy_of mode = policy_of (SendCut.mode (extra:=extra) raw V providers (JointFamilies.ptr arms) locate units relocate root first evidence Linker Services i D BufferedOrigin.ordinary) ->
@@ -78,12 +116,15 @@ Theorem row : JointInvariant.entry (extra:=extra) raw locate units relocate V pr
   (exists n sig d args j pair, request x = Some (n,sig,d,args) /\ owner n = Some j /\ SelectRuntime.fast_object (ImageViews.shared_world V) n = Some pair) ->
   site os md x l pc -> cuts os md pc = true -> reaches mode c pc u ->
   let state := tracking effect md ge (fun _ => True) (Lift.recorded (extra:=extra) w L (inv_by w md os a ge true mode)) in
-  state c l pc u -> run_by mode (OutsideStep:=effect) FileCall.owned (ReturnCut.result (extra:=extra) L w ge) ge lo
-    (cuts os md) (rep os md state) c false l pc u.
+  state c l pc u -> forall post : function_call -> lconfig -> nat -> machine -> Prop,
+  (forall here, SelectLiveness.local_path ge lo [] l here -> forall next, ServicePrefix.edge extra L md ge here next ->
+    open_lstep effect ge lo here next /\ (forall j v, Lift.recorded (extra:=extra) w L (inv_by w md os a ge true mode) c next j v -> post c next j v)) ->
+  run_by mode (OutsideStep:=effect) FileCall.owned (ReturnCut.result (extra:=extra) L w ge) ge lo
+    (cuts os md) (rep os md post) c false l pc u.
 Proof.
   intros Entry Fixed os a mode Built Listing Policy x l pc u Passed NoResume Test
     (n0 & sig0 & d0 & args0 & j & pair & Req & Own & Obj)
-    (X & Fn & List & Match) Cut Machine tracked [[Before Inv] [_ Actual]].
+    (X & Fn & List & Match) Cut Machine tracked [[Before Inv] [_ Actual]] output_state Carry.
   pose proof Gates as (All & _ & _ & _ & Laws & _ & _ & (Pass & _) & _). pose proof (All i) as Good.
   pose proof Entry as (_ & _ & _ & Honest & _).
   destruct Good as (Valid & [Ordinary ReadsOk] & (_ & _ & _ & Unique) & Environment).
@@ -180,15 +221,15 @@ Proof.
     (SelectMixed.mixed_values _ _ _ _ _ _ _ _ ge Given)) as CallCut.
   destruct (SendCut.live_before (extra:=extra) raw V providers i locate units relocate library provide marks root first D c _ atcall site xs Gates Entry CallCut TargetAt)
     as (_ & _ & Susp).
-  refine (DirectCall.setup_with_locals (OutsideStep:=effect) w md os a ge c (rep os md tracked) mode (ReturnCut.local (extra:=extra) L w ge)
+  refine (DirectCall.setup_with_locals (OutsideStep:=effect) w md os a ge c (rep os md output_state) mode (ReturnCut.local (extra:=extra) L w ge)
     s u (start os x) (fn x) st locals (b_label b) lead rest (b_jump b) cs m fuel (lowered x) rc d name target args xs zs
     Inv State Skip Member Plan Ctx Linked Depth Room Given Len Here _ _ _).
   { intros; apply Quiet; lia. }
   { now rewrite Len. }
   intros p v Resume Range Space Packet Bound Line Open.
-  refine (FastCross.cross (extra:=extra) raw i V providers D md os a ge (table A) c mode atcall
+  refine (FastCross.cross (extra:=extra) raw i V providers D md os a ge (table A) c mode output_state atcall
     (mkCallSite (b_label b) res name args rest (b_jump b)) binding xs zs s u (lowered x) rc d sig target p v _ _
-    Listing _ Honest Inv Reached Before Susp Bank AtCall
+    Listing _ Honest Inv (Carry atcall Loc) Before Susp Bank AtCall
     (replay_local w md ge c _ _ [] Program Ready Replay Loc) _ Alive (fun _ _ H => H) (Laws i) State' eq_refl Member Older Plan Ctx Linked Depth Home eq_refl
     _ Row External Named Ret Params Sig eq_refl Impl Given _ eq_refl Range (fun _ _ H => H) Space Packet Bound Line _ Open _ _ _).
   - intros F thread D' Ask. assert (Push : FileCuts.pushable files i p v).
@@ -214,5 +255,49 @@ Proof.
   - rewrite <- Resume,Len; exact Done.
   - rewrite <- Resume,Len. intros; apply Next; reflexivity.
 Qed.
+
+Section Cut.
+Hypothesis EntryPoint : JointInvariant.entry (extra:=extra) raw locate units relocate V providers root first i D c BufferedOrigin.ordinary.
+Hypothesis Ready : SelectRuntime.ready w md c.
+Context (os : list (list (list line))) (a : addresses (rt A) (output_lines os)) (mode : routing a).
+Hypothesis Built : force_pieces (Regs.module_code_allocated md) = Some os.
+Hypothesis Listing : A = File md (output_lines os) (rt A) a ge (table A).
+Hypothesis Policy : policy_of mode = policy_of (SendCut.mode (extra:=extra) raw V providers (JointFamilies.ptr arms)
+  locate units relocate root first evidence Linker Services i D BufferedOrigin.ordinary).
+Variable x : plan_item.
+Variable l : lconfig.
+Variable pc : nat.
+Variable u : machine.
+Hypothesis Passed : Joint.outside md x = true.
+Hypothesis NoResume : resumes os md x = [].
+Hypothesis Test : PacketChoice.route raw locate units relocate V providers library i x = true.
+Hypothesis Object : exists n sig d args j pair, request x = Some (n,sig,d,args) /\ owner n = Some j /\
+  SelectRuntime.fast_object (ImageViews.shared_world V) n = Some pair.
+Hypothesis Site : site os md x l pc.
+Hypothesis Cut : cuts os md pc = true.
+Hypothesis Machine : reaches mode c pc u.
+Let run state := run_by mode (OutsideStep:=effect) FileCall.owned (ReturnCut.result (extra:=extra) L w ge) ge lo
+  (cuts os md) (rep os md state) c false l pc u.
+Let tracked := tracking effect md ge (fun _ => True) (Lift.recorded (extra:=extra) w L (inv_by w md os a ge true mode)).
+
+Theorem row : tracked c l pc u -> run tracked.
+Proof.
+  intro State. refine (row_by EntryPoint Ready os a mode Built Listing Policy x l pc u Passed NoResume Test Object Site Cut Machine State tracked _).
+  intros here Local. apply FastCross.ordinary. eapply extend_run; [exact (proj2 (proj2 State))|].
+  apply lift_run. exact (local_run _ _ _ _ _ Local).
+Qed.
+
+(** The caller can now make another named call or present the paid
+    path to the first service guard. Both use the same resumed cursor. *)
+Theorem paid : let state := ServiceCallerCuts.cut extra L w md os a ge mode [] in state c l pc u -> run state.
+Proof.
+  intros state State. refine (row_by EntryPoint Ready os a mode Built Listing Policy x l pc u Passed NoResume Test Object Site Cut Machine
+    (ServiceCallerCuts.ordinary extra L w md os a ge mode [] c l pc u State) state _).
+  destruct State as [[_ Before] Inv]. pose proof Inv as [_ _ _ _ _ _ _ _ Program].
+  intros here Local next Edge. destruct (advance extra L md ge c l here next Program
+    (proj1 (proj1 (SelectRuntime.ready_at _ _ _ Ready))) Before Local Edge) as [After Step].
+  split; [exact Step|]. intros j v [Trace Resume]. exact (conj (conj Trace After) Resume).
+Qed.
+End Cut.
 End Fixed.
 End PrivateRoots.

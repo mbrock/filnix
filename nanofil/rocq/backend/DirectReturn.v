@@ -204,10 +204,46 @@ Qed.
 Local Open Scope nat_scope.
 Let cut := cuts os md.
 Context (L : LinkedIR.links) (borrow : bool).
-Let routed mode := rep os md (Lift.recorded (extra:=extra) w L (inv_by w md os a ge borrow mode)).
+Let recorded mode := Lift.recorded (extra:=extra) w L (inv_by w md os a ge borrow mode).
 
 (** If the packet fits in registers, the call itself takes the IR step.
     Otherwise the stack adjustment takes that step before the first move. *)
+Lemma resume_by mode parent rc dest pop resume l call r initial start u m F post :
+  let routed := rep os md post in
+  let moves := rfast_result rc Registers (channels_of dest) in
+  let last := resume + length (release pop ++ moves) in
+  inv_by w md os a ge borrow mode c initial start u -> balance w borrow c (lc_frame l) (lc_callers l) (lc_mem l) ->
+  ExitHistory.trace w (LinkedIR.E_link_roots extra L) (call_memory c) m -> straight md os resume (release pop ++ moves) ->
+  ordinary_cut os md last -> (forall m st, exists y, site os md y (resume_at l call m st) last) ->
+  back_at (allow_locals:=borrow) (OutsideStep:=F) (result:=result) w md os a ge c parent rc dest pop resume l call r m ->
+  (forall st, let next := resume_at l call m st in open_lstep F ge lo l next ->
+    open_lstep OutsideStep ge lo l next /\ (forall v, recorded mode c next last v -> post c next last v)) ->
+  advance_by (OutsideStep:=OutsideStep) a c ge lo cut routed result mode l resume r.
+Proof.
+  intros routed moves last [Ready Outside Origin _ _ _ _ _ Program] Reserve History [Tail Quiet] [Cut Start] Site Back Keep.
+  destruct (placed_split _ _ _ _ Tail) as [Pop Moves].
+  rewrite length_app in Quiet. unfold last in Cut,Start,Site. rewrite length_app in Cut,Start,Site.
+  pose proof (result_stays mode rc pop dest) as Here. fold moves in Here.
+  pose proof (before_result_by (OutsideStep:=OutsideStep) a c ge lo cut routed result mode (release pop) resume l r _
+    ltac:(intros line H; apply Here; apply in_or_app; now left)
+    ltac:(unfold release; destruct (pop >? 0)%Z; repeat constructor) Pop ltac:(intros; apply Quiet; lia) Back) as Release.
+  assert (Done : match release pop with [] => advance_by (OutsideStep:=OutsideStep) a c ge lo cut routed result mode l resume r
+    | _ => run_by mode (OutsideStep:=OutsideStep) FileCall.owned result ge lo cut routed c (cut resume) l resume r end).
+  { apply Release. intros dst here t j (-> & -> & Kept & st & Step & Reach & Replay & Frame & Read) At.
+    change (j = resume + length (release pop)) in At. subst j. set (next := resume_at l call m st) in *.
+    destruct (Keep st Step) as [Actual Record]. unfold last in Record. rewrite length_app in Record.
+    exists next. split; [now apply rt_step|].
+    assert (Pos : 0 < length moves) by (unfold moves; destruct dest as [[[d|]|d]|p d|x y]; cbn; lia).
+    rewrite Quiet by lia. fold moves in Read.
+    destruct moves as [|line tail]; [inversion Pos|].
+    refine (segment_local (OutsideStep:=OutsideStep) mode c ge lo cut routed _ (resume + (length (release pop) + length (line::tail))) next
+      _ (line::tail) _ next t ltac:(intros x H; apply Here; apply in_or_app; now right) (rt_refl _ _ _) Moves ltac:(lia) ltac:(intros; apply Quiet; lia) Read).
+    intros dst mid t' j _ (-> & -> & Backed & State & Roots & Live) To. cbn [SelectFragment.destination] in To. subst j.
+    split; [exact Cut|]. split; [apply Site|]. apply Record. split; [exact History|]. constructor; try assumption. apply running; eauto.
+    exact (Kept Reserve). }
+  destruct (release pop); [exact Done|exists l; split; [apply rt_refl|exact Done]].
+Qed.
+
 Lemma resume mode parent rc dest pop resume l call r initial start u m :
   let moves := rfast_result rc Registers (channels_of dest) in
   let last := resume + length (release pop ++ moves) in
@@ -215,29 +251,11 @@ Lemma resume mode parent rc dest pop resume l call r initial start u m :
   ExitHistory.trace w (LinkedIR.E_link_roots extra L) (call_memory c) m -> straight md os resume (release pop ++ moves) ->
   ordinary_cut os md last -> (forall m st, exists y, site os md y (resume_at l call m st) last) ->
   back_at (allow_locals:=borrow) (OutsideStep:=OutsideStep) (result:=result) w md os a ge c parent rc dest pop resume l call r m ->
-  advance_by (OutsideStep:=OutsideStep) a c ge lo cut (routed mode) result mode l resume r.
+  advance_by (OutsideStep:=OutsideStep) a c ge lo cut (rep os md (recorded mode)) result mode l resume r.
 Proof.
-  intros moves last [Ready Outside Origin _ _ _ _ _ Program] Reserve History [Tail Quiet] [Cut Start] Site Back.
-  destruct (placed_split _ _ _ _ Tail) as [Pop Moves].
-  rewrite length_app in Quiet. unfold last in Cut,Start,Site. rewrite length_app in Cut,Start,Site.
-  pose proof (result_stays mode rc pop dest) as Here. fold moves in Here.
-  pose proof (before_result_by (OutsideStep:=OutsideStep) a c ge lo cut (routed mode) result mode (release pop) resume l r _
-    ltac:(intros line H; apply Here; apply in_or_app; now left)
-    ltac:(unfold release; destruct (pop >? 0)%Z; repeat constructor) Pop ltac:(intros; apply Quiet; lia) Back) as Release.
-  assert (Done : match release pop with [] => advance_by (OutsideStep:=OutsideStep) a c ge lo cut (routed mode) result mode l resume r
-    | _ => run_by mode (OutsideStep:=OutsideStep) FileCall.owned result ge lo cut (routed mode) c (cut resume) l resume r end).
-  { apply Release. intros dst here t j (-> & -> & Kept & st & Step & Reach & Replay & Frame & Read) At.
-    change (j = resume + length (release pop)) in At. subst j. set (next := resume_at l call m st) in *.
-    exists next. split; [now apply rt_step|].
-    assert (Pos : 0 < length moves) by (unfold moves; destruct dest as [[[d|]|d]|p d|x y]; cbn; lia).
-    rewrite Quiet by lia. fold moves in Read.
-    destruct moves as [|line tail]; [inversion Pos|].
-    refine (segment_local mode c ge lo cut (routed mode) _ (resume + (length (release pop) + length (line::tail))) next
-      _ (line::tail) _ next t ltac:(intros x H; apply Here; apply in_or_app; now right) (rt_refl _ _ _) Moves ltac:(lia) ltac:(intros; apply Quiet; lia) Read).
-    intros dst mid t' j _ (-> & -> & Backed & State & Roots & Live) To. cbn [SelectFragment.destination] in To. subst j.
-    split; [exact Cut|]. split; [apply Site|]. split; [exact History|]. constructor; try assumption. apply running; eauto.
-    exact (Kept Reserve). }
-  destruct (release pop); [exact Done|exists l; split; [apply rt_refl|exact Done]].
+  intros moves last Inv Bank Trace Tail Done Site Back.
+  exact (resume_by mode parent rc dest pop resume l call r initial start u m OutsideStep (recorded mode)
+    Inv Bank Trace Tail Done Site Back (fun _ Step => conj Step (fun _ H => H))).
 Qed.
 End Return.
 End PrivateRoots.

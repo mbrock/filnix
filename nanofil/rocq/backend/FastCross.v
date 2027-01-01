@@ -17,11 +17,28 @@ From Backend Require SelectRuntime SelectSuspended SelectCrossCaller SelectCross
 From Backend Require SelectTrack ImageViews SelectCrossProtect LinkedRows InitialCaps Marked SelectReserved.
 From Backend Require Lift ExitHistory ThroughExit ReturnCut SelectLibraryLocals ViewTransport.
 From Backend Require DirectReturn LiveReturn Joint DirectManifest NextChoice ImageExtended SelectFramedSafety.
-From Backend Require FastRoom.
+From Backend Require FastRoom ServicePrefix.
 From Backend Require SelectIndirectExit.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope Z_scope.
+
+(** A caller that tracks only linked execution can forget the boundary
+    check once it has extended its path with the returned step. *)
+Lemma ordinary extra L md ge c l (state : function_call -> lconfig -> nat -> machine -> Prop) :
+  let E := LinkedIR.E_link_roots extra L in
+  open_reached E md ge c l -> forall next, ServicePrefix.edge extra L md ge l next ->
+  open_lstep E ge (layout_of md) l next /\ (forall pc v, state c next pc v ->
+    SelectTrack.tracking E md ge (fun _ => True) state c next pc v).
+Proof.
+  intros E Path next [Move _].
+  assert (Actual : open_lstep E ge (layout_of md) l next).
+  { destruct Move as [l next Core|l s xs o m e a b d lf pm ir Lose Site Args [Run _] Bind During Write].
+    - now apply located_core.
+    - exact (located_import _ _ _ _ _ _ _ _ _ _ _ _ Lose Site Args Run Bind During Write). }
+  split; [exact Actual|]. intros pc v State. split; [exact State|]. split; [exact I|].
+  eapply SelectTrack.extend_run; [exact Path|now apply rt_step].
+Qed.
 
 Section PrivateRoots.
 Context {extra : list Values.ptr}.
@@ -44,7 +61,11 @@ Let base := call_machine c.
 Let lo := layout_of md.
 Let cut := cuts os md.
 Let E := LinkedIR.E_link_roots extra L.
-Let rel := rep os md (SelectTrack.tracking E md ge (fun _ => True) (Lift.recorded (extra:=extra) w L (inv_by w md os a ge true mode))).
+Let recorded := Lift.recorded (extra:=extra) w L (inv_by w md os a ge true mode).
+Variable post : function_call -> lconfig -> nat -> machine -> Prop.
+Let rel := rep os md post.
+Let carry l := forall next, ServicePrefix.edge extra L md ge l next ->
+  open_lstep E ge lo l next /\ (forall pc v, recorded c next pc v -> post c next pc v).
 
 (** The caller uses the same returned memory to recover its saved
     rows, reserve space for later declarations and resume the IR. *)
@@ -66,7 +87,7 @@ Lemma cross_by l site b xs zs s u pl rc d symbol p v start initial :
       SelectIndirectExit.returned_at F (SelectRuntime.rebind w D) inner k t site o last true /\
       Joint.receipt (extra:=extra) raw V providers i parent l site xs o last) ->
   SelectRuntime.honest w rt -> inv_by w md os a ge true mode c initial start u ->
-  open_reached E md ge c l -> ExitHistory.trace w E (call_memory c) (lc_mem l) ->
+  carry l -> ExitHistory.trace w E (call_memory c) (lc_mem l) ->
   LiveReturn.suspended (extra:=extra) raw V providers i parent c l site xs ->
   SelectInv.balance w true c (lc_frame l) (lc_callers l) (lc_mem l) -> open_reached LinkedIR.E_boundary md ge c l ->
   open_replay LinkedIR.E_boundary md ge c l -> frame_ready l -> SelectLocalState.live w md c l u ->
@@ -93,7 +114,6 @@ Proof.
   intros f args n k child inner pop moves last Listing Transfer Honest Inv Actual Before Susp Reserve Reach Replay Control Alive Roots Laws State At Member
     Suffix Plan Ctx Framed Depth Home Res Site Ret Params Given Keep Mem Range Phase
     Room (Map & SP & Thread & Bytes & BP & Regs & Zero & Floor & Low & Access & Packet) Bound Line Label Open Tail Done Next.
-  unfold rel. refine (SelectTrack.track_by a mode ge _ _ _ _ _ _ _ result result (fun _ _ _ _ _ h => h) _ I Actual).
   pose proof Inv as [Ready _ _ _ _ Back _ (K & ro & arrays & Heap & Local & [Active _] & Older & Slots & Lock) Program].
   destruct (suspended_at _ _ _ _ _ _ _ _ State) as (ls & Chain & Count).
   pose proof (proj1 (proj2 (proj2 (wire_layout (Abi.fast_args args))))) as Even.
@@ -172,10 +192,13 @@ Proof.
       SelectLocalSpace.room (low,snd (SelectRuntime.local_space w)) m z).
     { intros Has _. apply (FastRoom.pending c w _ _ Paid); [apply (proj1 Laws)|apply (proj2 Laws)];
         exists f; rewrite Listing; auto. }
-    pose proof (DirectReturn.returned_with_room (result:=result) (OutsideStep:=E) w md os a ge c true l site b xs o m v s u pl rc ls K ro arrays d k (S p) t
-      Program Ready Reach Replay Control ltac:(discriminate) Alive Pending (fun _ => Scope) (fun _ => Shift) Site Args Accepted Plan Ctx Framed Home Res Ret
+    pose proof (DirectReturn.returned_with_room (result:=result) (OutsideStep:=LinkedIR.accepted E) w md os a ge c true l site b xs o m v s u pl rc ls K ro arrays d k (S p) t
+      Program Ready Reach Replay Control ltac:(discriminate) Alive Pending (fun _ => Scope) (fun _ => Shift) Site Args (conj Accepted (proj2 Accepted)) Plan Ctx Framed Home Res Ret
       Amount State Back Saved Pos Room Child Frames Reserve New (SelectRuntime.linked_origins _ _ Honest) Away Context Delivered) as Return.
-    destruct (DirectReturn.resume (extra:=extra) w md os a ge c L true mode s rc d pop (S p) l site t initial start u m Inv Reserve Trace Tail Done Next Return)
+    destruct (DirectReturn.resume_by (extra:=extra) (OutsideStep:=E) w md os a ge c L true mode s rc d pop (S p) l site t initial start u m
+      (LinkedIR.accepted E) post Inv Reserve Trace Tail Done Next Return
+      (fun st Move => let H := Actual _ (ServicePrefix.receipt extra L md ge l (resume_at l site m st) site xs o Move Accepted) in
+        conj (proj1 H) (proj2 H last)))
       as (next & Step & Run). exists next. split; [exact Step|]. now apply as_tree.
 Qed.
 Let accepts l site xs b F D inner k t := SelectCrossProtect.slots_at c t /\ exists o last,
@@ -197,7 +220,7 @@ Lemma cross l site b xs zs s u pl rc d sig symbol p v start initial :
     SelectRun.leaves (policy_of mode) (ins0 "call" [sym symbol]) v = true /\
     SelectRun.request (policy_of mode) c p (ins0 "call" [sym symbol]) v (accepts l site xs b F D inner k)) ->
   SelectRuntime.honest w rt -> inv_by w md os a ge true mode c initial start u ->
-  open_reached E md ge c l -> ExitHistory.trace w E (call_memory c) (lc_mem l) ->
+  carry l -> ExitHistory.trace w E (call_memory c) (lc_mem l) ->
   LiveReturn.suspended (extra:=extra) raw V providers i parent c l site xs ->
   SelectInv.balance w true c (lc_frame l) (lc_callers l) (lc_mem l) -> open_reached LinkedIR.E_boundary md ge c l ->
   open_replay LinkedIR.E_boundary md ge c l -> frame_ready l -> SelectLocalState.live w md c l u ->
