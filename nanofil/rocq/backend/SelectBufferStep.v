@@ -9,11 +9,16 @@ From Backend Require Import Plan Abi Layout Regs Amd64Word Amd64Memory Amd64Mach
   SetjmpSites SetjmpReturn SetjmpExit ResultArea SelectBuffer.
 From Backend Require SelectRuntime SelectInv SelectReturn SelectRetained SetjmpContract
   ResultExit SetjmpResult SelectBufferProtect SelectBufferExit SelectBufferRet SelectBufferLeave SelectBufferPop
-  SelectBufferWrapped.
+  SelectBufferWrapped SelectBufferInputs SelectBufferStore.
 Import ListNotations.
 Local Open Scope Z_scope.
 Module J := SetjmpContract.
 Module W := SelectBufferWrapped.
+
+(** The caller reads the same lower words that the callee took from
+    its live homes. The words remain valid after the frame is gone. *)
+Definition provenance w K m ro t c lend o := exists zs,
+  SelectBufferInputs.roots w K m ro t o zs /\ SelectBufferStore.deposited lend t (base c+8) zs.
 
 Section Return.
 Variables (w : J.world) (md : Syntax.module) (outerCall c : function_call)
@@ -76,7 +81,8 @@ Lemma evaluate r lend src :
   SelectRetained.active_demands r md outerCall l u K ro -> SelectReturn.exit_area rc s u ->
   loan lend c n -> (forall x, area c n x -> x < stack outer) ->
   exists vals, Semantics.step ge cfg = return_step cfg (Rets vals) /\
-    SelectBufferRet.protected (SelectRuntime.function_lower r) K ro m c n src rt rc sent (Rets vals).
+    exists ks zs, SelectBufferRet.protected_words (SelectRuntime.function_lower r) K ro m c n src rt rc sent (Rets vals) ks zs /\
+      SelectBufferInputs.roots r K m ro src (Rets vals) zs.
 Proof.
   intros View Raw Init State Roots Area Loan Upper.
   destruct View as [Bytes Maps Bits].
@@ -101,7 +107,7 @@ Proof.
     ge K ro arrays m st locals cs b a z fuel n src Init State' Th Floor Within Low Chosen
     Homes Reads Raw Current blk sent Valid Fn eq_refl Block Row Agreed Jump)
     as (ks & vals & Ret & Eval & Protected).
-  exists vals. split; [|exact Protected].
+  exists vals. split; [|now exists ks].
   change (fn_ret f = RTuple ks) in Ret.
   change (map2_option (value_x ge (view (lo_place (layout_of md) f) st)) ks [a;z] = Some vals) in Eval.
   cbn [Semantics.step jump_step cfg config_of frame_of l at_inst j lc_frame lf_fn lf_at lf_doomed
@@ -120,16 +126,35 @@ Theorem ordinary r lend hs from next :
     run_from rt hs (rpjump_lines rc from next (PReturnBuffer sent)) 0 None u =
       Some (Returned (SelectReturn.caller_pc s),t,events) /\
     SelectBufferRet.delivered (SelectRuntime.function_lower r) K ro m c n u rc lend t (Rets vals) /\
-    SelectBuffer.reply (SelectRuntime.function_lower r) K ro m c n (SelectReturn.caller_pc s) t (Rets vals).
+    SelectBuffer.reply (SelectRuntime.function_lower r) K ro m c n (SelectReturn.caller_pc s) t (Rets vals) /\
+    provenance r K m ro t c lend (Rets vals).
 Proof.
   intros Init State Roots Area Safe Upper Layout Fits Loan Map Frame.
+  clear Apart Lo.
   pose proof (eq_trans (W.raw u) (proj1 (body_frame _ _ _ _ _ Body))) as Raw.
-  destruct (evaluate r lend _ (W.normalized u) Raw Init State Roots Area Loan Upper) as (vals & Step & Protected).
+  destruct (evaluate r lend _ (W.normalized u) Raw Init State Roots Area Loan Upper)
+    as (vals & Step & ks & zs & Protected & Source).
   destruct (SelectBufferRet.located_from r md outerCall l arrays (module_symbols md) p blk sent
-    (SelectRuntime.function_lower r) K ro c n u _ lend rt hs rc (Rets vals) from next (W.normalized u)
+    (SelectRuntime.function_lower r) K ro c n u _ lend rt hs rc (Rets vals) from next ks zs (W.normalized u)
     Valid Fn Low Agreed Block Row Layout Fits Loan Cell Map Raw Frame Protected Area Safe (body_frame _ _ _ _ _ Body)
-    State Th Lim Upper) as (t & events & Run & Reply).
-  exists vals,t,events. split; [exact Step|]. split; assumption.
+    State Th Lim Upper) as (t & events & Run & Delivered & Exact & Reply).
+  exists vals,t,events. do 4 (split; [assumption|]). exists zs. split; [|exact Exact].
+  assert (Keep : private_change outer (W.normalize u) t).
+  { destruct Delivered as (Maps & _ & _ & _ & Out). intros x X. split; [|exact (f_equal (fun f => f x) Maps)].
+    rewrite (W.memory _ _ (W.normalized u)). apply Out.
+    - intro A. apply X. left. specialize (Upper _ A). pose proof (SelectBuffer.placement _ _ _ Loan) as Place.
+      pose proof (proj1 (ResultArea.packet_range n (incoming_words c))). fold s in Place.
+      pose proof (SelectReturn.exit_limit _ _ _ Area). pose proof (SelectReturn.exit_nonneg _ _ _ Area).
+      unfold area,SetjmpResult.space in A. unfold at_slot,stack_slack in *. lia.
+    - intro. unfold SelectBufferPop.off_top. fold s. rewrite Th. lia. }
+  assert (Move : forall lw cap, SelectRuntime.home_lower r K m ro (W.normalize u) lw cap ->
+    SelectRuntime.home_lower r K m ro t lw cap).
+  { intros lw cap Root. eapply SelectRetained.home_change; [exact Root|reflexivity|auto|auto|auto|].
+    exact (SelectRetained.private_metadata _ _ _ _ _ Init Keep). }
+  destruct Protected as (_ & E & _). inversion E; subst; cbn [SelectBufferInputs.roots] in Source |- *.
+  - split; apply Move; tauto.
+  - now apply Move.
+  - now apply Move.
 Qed.
 
 (** The two executions share one result even when the caller is suspended.
@@ -153,7 +178,9 @@ Proof.
       Agreed Room Passed) as Count.
     pose proof (ResultExit.area_between _ _ _ _ _ _ Count Room Passed Entered x X). lia. }
   destruct (evaluate (J.base w) lend u ltac:(constructor; reflexivity) Bp Ready Held Live (own_area _ _ _ Exit) Loan Upper)
-    as (vals & Step & Protected).
+    as (vals & Step & ks & zs & Words & _).
+  assert (Protected : SelectBufferRet.protected (SelectRuntime.function_lower (J.base w)) K ro m c n u rt rc sent (Rets vals))
+    by now exists ks,zs.
   destruct (SelectBufferExit.typed_return w md outerCall c rt p d rc rc1 n args u0 v u
     Ready Honest Valid Fn Low Site Chosen Agreed Room Passed Entered Inside Under Exit Links Th Lim Lo
     Apart Cell ground rest rs acts label blk sent Chain Search Ground Match Block Row Origin

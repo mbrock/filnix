@@ -48,6 +48,16 @@ Proof.
   injection Eq as E. auto 8.
 Qed.
 
+(** Each pointer contributes an address and a lower. We keep the exact
+    lower from the source slot because the payload check alone does not
+    identify the collector's singleton or exclude linked functions. *)
+Definition roots w K m ro u o (zs : list Z) :=
+  let root p a := SelectRuntime.home_lower w K m ro u a (ptr_cap p) in
+  match o,zs with
+  | Rets [WPtr p;WPtr q],[_;a;_;b] => root p a /\ root q b
+  | Rets [WPtr p;WInt _],[_;a;_] | Rets [WInt _;WPtr p],[_;_;a] => root p a
+  | _,_ => False end.
+
 (** The live frame supplies the exact function table entry for each
     returned function pointer. The loan must also leave the header of
     each returned pointer outside the area that the callee writes. *)
@@ -100,7 +110,7 @@ Qed.
 
 Lemma pointer_at src : In src [v;z] -> SelectJumpInput.input x P src = true ->
   exists p lw, value_x ge e P src = Some (WPtr p) /\ carries T K ro m c n u p lw /\
-    wide rt rc u src (ptr_addr p) /\ lower rc u src lw.
+    wide rt rc u src (ptr_addr p) /\ lower rc u src lw /\ SelectRuntime.home_lower w K m ro u lw (ptr_cap p).
 Proof.
   intros InRow Ok.
   assert (Pair : exists p lw, value_x ge e P src = Some (WPtr p) /\ wide rt rc u src (ptr_addr p) /\
@@ -118,7 +128,7 @@ Proof.
       cbn [l at_inst lc_frame lf_fn lf_store] in Root. rewrite placement in Root.
       exact (Root Exact d Place). }
   destruct Pair as (p & lw & Val & Addr & Lower & Root). exists p,lw. split; [exact Val|].
-  split; [|now split].
+  split; [|auto].
   split; [exact (proj1 (SelectRetained.home_evidence _ _ _ _ _ _ _ Root))|].
   split; [exact (Apart src p lw InRow Val Lower Root)|].
   destruct (ptr_cap p); try exact I. exact (SelectRejected.pinned_function _ _ _ _ _ _ _ Root).
@@ -140,7 +150,8 @@ Theorem supplied pb ws : valid md = Some true -> In (IFunc (fn x)) md -> call_fu
   In pb (pl_blocks (lowered x)) -> pb_jump pb = PReturnBuffer ws ->
   pl_return (lowered x) = Buffer n -> lower_jump (fn_ret (fn x)) (Buffer n) j = PReturnBuffer ws ->
   exists ks vals, fn_ret (fn x) = RTuple ks /\ map2_option (value_x ge e) ks [v;z] = Some vals /\
-    SelectBufferTyped.inputs T K ro m c n u rt rc ws (Rets vals).
+    exists zs, encoding T K ro m c n u ks (Rets vals) zs /\
+      Forall2 (source_at rt rc u) ws zs /\ roots w K m ro u (Rets vals) zs.
 Proof.
   intros V M Fn B J R Jump.
   destruct (row md _ x pb ws V M Low C B J)
@@ -153,20 +164,20 @@ Proof.
   assert (First : In v [v;z]) by now left.
   assert (Second : In z [v;z]) by (right; now left).
   destruct Large as [H|[H|[H|[]]]]; injection H as <- <- _.
-  - destruct (pointer_at _ First A) as (p & i & U & I & W & L1).
-    destruct (pointer_at _ Second D) as (q & r & Y & G & Z & L2).
+  - destruct (pointer_at _ First A) as (p & i & U & I & W & L1 & R1).
+    destruct (pointer_at _ Second D) as (q & r & Y & G & Z & L2 & R2).
     exists [P;P],[WPtr p;WPtr q]. split; [exact Ret|]. split; [cbn [map2_option]; now rewrite U,Y|].
-    exists [P;P],[ptr_addr p;i;ptr_addr q;r]. split; [now rewrite Fn|]. split; [now constructor|].
+    exists [ptr_addr p;i;ptr_addr q;r]. split; [now constructor|]. split; [|now split].
     repeat constructor; assumption.
-  - destruct (pointer_at _ First A) as (p & i & U & I & W & L1).
+  - destruct (pointer_at _ First A) as (p & i & U & I & W & L1 & R1).
     destruct (long_at _ Second D) as (r & Y & Z).
     exists [P;L],[WPtr p;WInt r]. split; [exact Ret|]. split; [cbn [map2_option]; now rewrite U,Y|].
-    exists [P;L],[ptr_addr p;i;r]. split; [now rewrite Fn|]. split; [now constructor|].
+    exists [ptr_addr p;i;r]. split; [now constructor|]. split; [|exact R1].
     repeat constructor; assumption.
   - destruct (long_at _ First A) as (r & Y & Z).
-    destruct (pointer_at _ Second D) as (p & i & U & I & W & L1).
+    destruct (pointer_at _ Second D) as (p & i & U & I & W & L1 & R1).
     exists [L;P],[WInt r;WPtr p]. split; [exact Ret|]. split; [cbn [map2_option]; now rewrite U,Y|].
-    exists [L;P],[r;ptr_addr p;i]. split; [now rewrite Fn|]. split; [now constructor|].
+    exists [r;ptr_addr p;i]. split; [now constructor|]. split; [|exact R1].
     repeat constructor; assumption.
 Qed.
 End Return.

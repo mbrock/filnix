@@ -148,16 +148,17 @@ Theorem finish ge p r blk sent K ro arrays m st locals pd b x y fuel u hs from n
     line_at a target = Some (S site) /\
     SelectBufferRet.delivered (function_lower w) K ro m c n u r lend t (Rets vals) /\
     reply (function_lower w) K ro m c n target t (Rets vals) /\
-    backed outer t /\ borrowed outer parent /\ restored t.
+    backed outer t /\ borrowed outer parent /\ restored t /\
+    SelectBufferStep.provenance w K m ro t c lend (Rets vals).
 Proof.
   intros g j at_return cfg Cont Valid Member Low Chosen Ret Block Row Jump Body Exit Links Back Reads Heap Live.
   pose proof Cont as (Borrow & State & Map & _ & _ & Plan & Alloc & Fr & _ & Small & Packet & _ & _ & PC &
     (v & ls & Passed & Entered & _) & _).
   destruct (SelectBufferCall.ordinary w md outer c rt rc n ws par before v u l _ caller Ready State Map Plan Alloc Fr Small
     Passed Entered Packet p r blk sent ge K ro arrays m st locals _ b x y fuel hs from next Valid Member Low Chosen Ret
-    Block Row Jump Body Exit Links Back Reads Heap Live) as (vals & t & events & Step & Run & Delivered & Reply).
+    Block Row Jump Body Exit Links Back Reads Heap Live) as (vals & t & events & Step & Run & Delivered & Reply & Roots).
   exists vals,t,events,(caller_pc (call_machine c)). do 5 (split; [assumption|]).
   split; [intros q X; rewrite (proj1 Delivered); now apply Back|].
-  split; [exact Borrow|]. exact (recover _ _ _ _ _ _ _ Cont Delivered Reply).
+  split; [exact Borrow|]. split; [exact (recover _ _ _ _ _ _ _ Cont Delivered Reply)|exact Roots].
 Qed.
 End Return.

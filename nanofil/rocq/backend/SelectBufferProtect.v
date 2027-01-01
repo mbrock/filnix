@@ -76,57 +76,24 @@ Hypothesis Reads : located_operands (layout_of md) l.
 Hypothesis Bp : regs u RBP = stack s - 8.
 Hypothesis Current : SelectRetained.demands w md K m ro u (lc_frame l) (stack s - 8) [].
 
-(** The destination encoding forgets which singleton the collector
-    chose. Recover that information from the retained slot at the jump. *)
-Lemma slot_header src lw : In src [v;z] -> pointer_source x src = true ->
-  lower rc u src lw -> header rc c lw.
-Proof.
-  intros Here Ok Read. destruct src as [t|a|]; [| |contradiction].
-  - apply andb_true_iff in Ok as [Word Slot]. destruct (lower_at _ _ Slot) as (d & S & Place).
-    destruct Read as (d' & S' & <-). unfold rc in S'. assert (d' = d) as -> by congruence.
-    assert (Use : In t (next_uses (lf_at (lc_frame l)))) by
-      (destruct Here as [->|[->|[]]]; [now left|destruct v; cbn; auto]).
-    assert (Pm : lo_place (layout_of md) (fn x) = placement_of x).
-    { change (function_placement (module_symbols md) (fn x) = placement_of x).
-      unfold function_placement. now rewrite Low,C. }
-    pose proof (word_member _ _ _ Word) as Member.
-    pose proof (Reads t P Use) as Get. cbn [l at_inst lc_frame lf_fn lf_store] in Get. rewrite Pm in Get.
-    specialize (Get Member). destruct Get as (val & _ & Get & _). pose proof Get as Exact.
-    unfold read_temp in Get. destruct (st (pm_home _ _)) as [[i| |]| |]; try discriminate Get.
-    destruct (st (pm_lower _ _)) as [| |cap]; try discriminate Get. injection Get as <-.
-    pose proof (Current t (mkPtr i cap) Member (LocatedNeed.operand _ _ _ Use) ltac:(simpl; tauto)) as Root.
-    cbn [l at_inst lc_frame lf_fn lf_store] in Root. rewrite Pm in Root.
-    unfold slot_address. rewrite Bp. exact (proj2 (safe _ _ (Root Exact d Place))).
-  - change (lw = 0) in Read. subst lw.
-    assert (Zero : R.home_lower w K m ro u 0 CNone) by (left; left; split; [constructor|now left]).
-    exact (proj2 (safe _ _ Zero)).
-Qed.
-
 (** The source reads that supply the result also protect the headers
     through the final store to the thread record. *)
 Theorem protected_return pb ws : valid md = Some true -> In (IFunc (fn x)) md -> call_function c = fn x ->
   In pb (pl_blocks (lowered x)) -> pb_jump pb = PReturnBuffer ws ->
   pl_return (lowered x) = Buffer n -> lower_jump (fn_ret (fn x)) (Buffer n) j = PReturnBuffer ws ->
   exists ks vals, fn_ret (fn x) = RTuple ks /\ map2_option (value_x ge e) ks [v;z] = Some vals /\
-    SelectBufferRet.protected (R.function_lower w) K ro m c n u rt rc ws (Rets vals).
+    exists words, protected_words (R.function_lower w) K ro m c n u rt rc ws (Rets vals) ks words /\
+      SelectBufferInputs.roots w K m ro u (Rets vals) words.
 Proof.
   intros V M Fn B J Proto Jump.
   destruct (SelectBufferInputs.supplied w md x c rt ge K ro m st locals cs b v z fuel n u
     Low C Homes Reads Bp Current (fun src p lw _ _ _ Root => proj1 (safe _ _ Root))
-    pb ws V M Fn B J Proto Jump) as (ks & vals & Ret & Eval & sig & words & Sig & E & Sources).
+    pb ws V M Fn B J Proto Jump) as (ks & vals & Ret & Eval & words & E & Sources & Roots).
   exists ks,vals. split; [exact Ret|]. split; [exact Eval|].
-  exists sig,words. split; [exact Sig|]. split; [exact E|]. split; [exact Sources|].
-  destruct (SelectBufferInputs.row md _ x pb ws V M Low C B J)
-    as (k & h & size & a & d & R & Large & Size & Code & A & D).
-  rewrite Fn,R in Sig. injection Sig as <-. rewrite Proto in Size. injection Size as <-.
-  rewrite R in Jump. unfold j in Jump. rewrite (proj1 (ResultRow.row_made _ _ v z Large)),Code in Jump.
-  assert (Same : v = a /\ z = d).
-  { destruct Large as [H|[H|[H|[]]]]; injection H as <- <- _; now injection Jump. }
-  destruct Same as [<- <-]. rewrite Code in Sources.
-  assert (First : In v [v;z]) by now left.
-  assert (Second : In z [v;z]) by (right; now left).
-  inversion E; subst; cbn [headers];
-    repeat match goal with H : Forall2 _ _ (_::_) |- _ => inversion H; clear H; subst end;
-    try split; first [apply (slot_header _ _ First A); assumption | apply (slot_header _ _ Second D); assumption].
+  exists words. split; [|exact Roots]. split; [now rewrite Fn|]. split; [exact E|]. split; [exact Sources|].
+  inversion E; subst; cbn [SelectBufferInputs.roots] in Roots.
+  - split; [exact (proj2 (safe _ _ (proj1 Roots)))|exact (proj2 (safe _ _ (proj2 Roots)))].
+  - exact (proj2 (safe _ _ Roots)).
+  - exact (proj2 (safe _ _ Roots)).
 Qed.
 End Return.

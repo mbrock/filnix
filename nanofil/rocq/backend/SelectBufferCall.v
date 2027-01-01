@@ -116,7 +116,8 @@ Theorem ordinary hs from next :
     run_from rt hs (rpjump_lines rc from next (PReturnBuffer sent)) 0 None u =
       Some (Returned (SelectReturn.caller_pc (call_machine c)),t,events) /\
     SelectBufferRet.delivered (SelectRuntime.function_lower r) K ro m c n u rc lend t (Rets vals) /\
-    SelectBuffer.reply (SelectRuntime.function_lower r) K ro m c n (SelectReturn.caller_pc (call_machine c)) t (Rets vals).
+    SelectBuffer.reply (SelectRuntime.function_lower r) K ro m c n (SelectReturn.caller_pc (call_machine c)) t (Rets vals) /\
+    SelectBufferStep.provenance r K m ro t c lend (Rets vals).
 Proof.
   intros Valid Fn Low Chosen Agreed Block Row Jump Body Area Links Map Reads Held Live.
   destruct (SelectSavedCall.original c) as (_ & _ & _ & PC). rewrite <- PC.

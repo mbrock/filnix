@@ -48,18 +48,20 @@ Theorem ordinary {rt os} (a : addresses rt (output_lines os)) (mode : routing a)
   SelectBufferRet.delivered T K ro m c n u r (fun p => (stack before - buffer_bytes n <= p < stack before)%Z) t (Rets xs) ->
   backed outer t -> reply T K ro m c n target t (Rets xs) ->
   SelectSavedReturn.restored md outer parent c l lf rc n ws t ->
+  SelectBufferStep.provenance w K m ro t c (fun p => (stack before - buffer_bytes n <= p < stack before)%Z) (Rets xs) ->
   Semantics.step ge cfg = return_step cfg (Rets xs) -> invalidate_locals (lf_locals child) m = Some m' ->
   reached md ge outer ret -> LocatedReplay.replay md ge outer ret -> SelectReleaseLocals.released_locals K m m' ->
   (fuel < 0)%Z -> (local_objects f = [] -> locals = []) -> balance w allow outer lf (lc_callers l) m' ->
   (forall h k j, let y := SelectSavedStatus.checked k (released (packet n ws) h t) in
     let v := released (buffer_bytes n) j (C.replay s t (base c+8)%Z hs y) in
     lstep ge (layout_of md) ret next -> active_frame w md os a outer s next v -> mapped v = mapped t ->
+    SelectSavedResume.result_roots w K m' ro s v hs xs ->
     SelectRetained.resident w md outer next v /\ SelectLocalState.live w md outer next v) ->
   run_by mode (OutsideStep:=outside) FileCall.owned result ge (layout_of md) (cuts os md)
     (region_post m' (rep os md (inv_by w md os a ge allow mode))) outer false ret (S site) t.
 Proof.
   intros f g res sy rc ws s op rest lf site hs st ret cfg next Built X G Act B E Aligned Prefix Pick Head Call Lower
-    Program Ready External Origin Cont Links Limit Delivered Back Reply Restored Return Free Path Replay Gone Neg Empty Bank Roots.
+    Program Ready External Origin Cont Links Limit Delivered Back Reply Restored Provenance Return Free Path Replay Gone Neg Empty Bank Roots.
   pose proof Cont as (_ & _ & _ & Fn & _). change (f = lf_fn (lc_frame l)) in Fn.
   pose proof (nth_error_In _ _ (proj1 (item_facts _ _ X))) as Member. fold f in Member.
   pose proof (nth_error_In _ _ B) as Block.
@@ -71,7 +73,7 @@ Proof.
   rewrite Fn in Member,Block.
   destruct (SelectSavedResume.ordinary a result w md outer parent c l before lf (lowered x) rc n site u ge t T K ro m target xs
     b rs args eb idx payload reads tag ch child fuel m' r (proj1 Program) Member G Block Source (nth_error_In _ _ E)
-    Emitted Lower Ready Cont Links Limit Delivered Back Reply Restored Return Free) as (Step & ks & Eq & Run).
+    Emitted Lower Ready Cont Links Limit Delivered Back Reply Restored Provenance Gone Return Free) as (Step & ks & Eq & Run).
   subst ch. fold ret next in Step. fold ret next in Run.
   destruct (SelectSavedWindow.window a mode md x block eb b pre group post off idx g tag n args ks
     Built X Act B E Aligned Prefix Pick Head) as (Local & Here & Interior & [Cut Start] & Site).
@@ -83,9 +85,9 @@ Proof.
   destruct lines as [|line tail]; [contradiction|].
   refine (segment_local mode outer ge (layout_of md) (cuts os md) (region_post m' (rep os md (inv_by w md os a ge allow mode)))
     _ _ ret _ (line::tail) _ _ _ Local (rt_refl _ _ _) Here eq_refl Interior Run).
-  intros dst after v pc Reach (-> & -> & Frame & Paid & Map & h & k & j & ->) Dst.
+  intros dst after v pc Reach (-> & -> & Frame & Paid & Map & Results & h & k & j & ->) Dst.
   cbn [SelectFragment.destination] in Dst. subst pc. split; [exact Cut|]. split; [reflexivity|].
-  split; [now apply Site|]. destruct (Roots h k j Step Frame Map) as [Resident Live].
+  split; [now apply Site|]. destruct (Roots h k j Step Frame Map Results) as [Resident Live].
   constructor; try assumption.
   - destruct Path as (tick & init & first & Negative & Begin & History).
     exists tick,init,first. split; [exact Negative|]. split; [exact Begin|eapply append_core; eassumption].
