@@ -3426,6 +3426,8 @@ SelectSpanItems.v
 SelectPlain.v
 SelectCursorItems.v
 SelectRetains.v
+SelectSavedCopies.v
+SelectSavedLayout.v
 SelectPlainItems.v
 SelectPlainWide.v
 SelectPlainRest.v
