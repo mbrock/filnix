@@ -12,12 +12,48 @@ From Backend Require Import SelectTerms Layout Regs Amd64Word Amd64Machine Amd64
 From Backend Require Import Amd64Flow SelectCall SelectContext SelectFramedSafety SelectProjection OpenIR.
 From Backend Require SelectSuspended SelectFreeLocated SelectMixed Hit SelectReservation SelectMixedWire
   SelectIndirectWords SelectRelease SelectIndirectRun ExitHistory SelectRun ImagePolicy OutsideFast OutsideEntry
-  OutsidePaid PrivateHeap SelectIndirectExit CallerPending ServiceBoundary BufferedOrigin BufferedEvent.
+  OutsidePaid PrivateHeap SelectIndirectExit CallerPending ServiceBoundary BufferedOrigin BufferedEvent
+  ServiceLink ServiceOld.
 Import ListNotations.
 Local Open Scope Z_scope.
 
 Section Run.
 Context {extra : list Values.ptr} (svc : OpaqueService.service) (L : LinkedIR.links).
+
+(** A named library response adds no opaque event, even when the image
+    enables opaque services elsewhere. Both callers can therefore spend
+    the same response under the old and the extended effect. *)
+Lemma named ge s xs m o t : L ge (site_name s) = None -> E_roots extra ge s xs m o t ->
+  (forall log, ServiceLink.linked extra svc L log ge s xs m o t <-> log = []) /\
+  LinkedIR.accepted (ServiceBoundary.effect extra svc L) ge s xs m o t /\
+  LinkedIR.accepted (LinkedIR.E_link_roots extra L) ge s xs m o t.
+Proof.
+  intros Link Effect.
+  assert (Trace : forall log, ServiceLink.linked extra svc L log ge s xs m o t <-> log = []).
+  { intro log. rewrite ServiceLink.unfold_link. unfold ServiceLink.extend. rewrite Link.
+    split; [exact (@proj1 _ _)|intro Eq; exact (conj Eq Effect)]. }
+  pose proof (LinkedIR.E_safe_boundary _ _ _ _ _ _ (PrivateHeap.effect_arguments _ _ _ _ _ _ _ Effect)) as Boundary.
+  pose proof (proj2 (Trace []) eq_refl) as Empty.
+  split; [exact Trace|]. split; split; try exact Boundary.
+  - now exists [].
+  - exact (proj1 (ServiceOld.empty_link extra svc L _ _ _ _ _ _) Empty).
+Qed.
+
+Lemma resume ge cfg s xs o t e : checked_indirect_site ge cfg s ->
+  map_option (arg_x ge (fr_env (c_frame cfg))) (site_args s) = Some xs ->
+  L ge (site_name s) = None -> E_roots extra ge s xs (c_mem cfg) o t ->
+  returned_env (site_result s) o (fr_env (c_frame cfg)) = Some e ->
+  let next := resume_external cfg s e t in
+  ServiceLink.edge extra svc (ServiceLink.linked extra svc L) ge [] cfg next /\
+  open_step (ServiceBoundary.effect extra svc L) ge cfg next /\
+  open_step (LinkedIR.E_link_roots extra L) ge cfg next.
+Proof.
+  intros Site Args Link Effect Result next.
+  destruct (named _ _ _ _ _ _ Link Effect) as (Trace & [New _] & [Old _]).
+  split; [eapply ServiceLink.call; [now right|exact Args|exact (proj2 (Trace []) eq_refl)|exact Result]|].
+  split; eapply open_return; [now right|exact Args|exact New|exact Result|now right|exact Args|exact Old|exact Result].
+Qed.
+
 Context {count:nat} (files : Fin.t count -> file) (locate : Z -> option (Fin.t count * nat))
   (i : Fin.t count) (w : world) (shared : Z -> option string) (relocate : Fin.t count -> string -> option Z).
 Let A := files i.
@@ -87,10 +123,8 @@ Proof.
     + exact Service.
     + destruct Service as (why & Stop & Reason). exists why. split; [exact Stop|now left].
   - intros t _ (o & m & Delivery & Effect).
-    pose proof (LinkedIR.E_safe_boundary _ _ _ _ _ _ (PrivateHeap.effect_arguments _ _ _ _ _ _ _ Effect)) as Boundary.
-    apply (Resume t o m Delivery); split; try exact Boundary.
-    + exists [],O. exact (conj Link (conj eq_refl Effect)).
-    + exists O. now split.
+    destruct (named _ _ _ _ _ _ Link Effect) as (_ & Safe & Old).
+    exact (Resume t o m Delivery Safe Old).
 Qed.
 
 (** The caller reads the result at its own width. A returned pointer

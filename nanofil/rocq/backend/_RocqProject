@@ -3093,6 +3093,7 @@ IndirectStartup.v
 IndirectStartupControl.v
 MixedStart.v
 OutsideStartControl.v
+OutsideReturn.v
 SetjmpContract.v
 SetjmpLoop.v
 SetjmpSites.v
