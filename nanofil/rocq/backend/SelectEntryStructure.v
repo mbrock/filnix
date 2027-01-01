@@ -10,7 +10,7 @@ From Backend Require Import Plan Abi Layout Regs Located LocatedAllocation Amd64
   SelectRep SelectInstall SelectHomes SelectDriver SelectBodyShim.
 From Backend Require Encode Gimso Amd64EmitAllocation Amd64AllocatedClasses Amd64WordCompiler
   RegsProof LocatedSlots LocatedFrameDemand SelectVariadicDepth SelectFrameEncoding SelectPollLayout
-  SelectFamilies SelectLocalStructure SelectRuntime SelectRetained SelectMapEntry SelectBodyEntry.
+  SelectFamilies SelectLocalStructure SelectRuntime SelectRetained SelectMapEntry SelectBodyEntry SelectBufferPreserve.
 Import ListNotations.
 Local Open Scope Z_scope.
 
@@ -18,27 +18,6 @@ Lemma words f : 0 <= stack_words f.
 Proof.
   exact (proj1 (SelectVariadicDepth.spill_bound (map word_class (fast_params (fn_params f)))
     (form_short_regs Registers) 0 0 O (Nat.le_0_l _) ltac:(lia))).
-Qed.
-
-Local Lemma apart_words d q : d mod 8 = 0 -> q mod 8 = 0 -> d <> q -> apart d q = true.
-Proof.
-  intros D Q N. apply Z.mod_divide in D as [i I]; [|lia]. apply Z.mod_divide in Q as [j J]; [|lia].
-  unfold apart. rewrite orb_true_iff,!Z.leb_le. lia.
-Qed.
-
-Lemma clear_slot rc count k d : frame_ready rc count -> frame_encodable (rc_cx rc) ->
-  k <> KThread -> slot (rc_cx rc) k = Some d -> spare rc d = true.
-Proof.
-  intros Ready Fits Other At. destruct (slot_usable _ _ _ _ Ready Other At) as [[Range Align] [Thread Saves]].
-  pose proof (base_bounds _ _ Ready) as Bounds. pose proof (thread_at _ _ Ready) as T.
-  unfold spare,slot_test. rewrite T,!andb_true_iff,!Z.leb_le,Z.eqb_eq,fits_signed_iff.
-  change (size_modulus S32 / 2) with 2147483648. unfold frame_encodable in Fits. unfold depth.
-  split; [split|].
-  - split; [lia|]. apply apart_words; [exact Align| |exact Thread]. exact (proj2 (word_bounds _ _ Ready _ _ T)).
-  - apply forallb_forall. intros [r q] S. apply apart_words; [exact Align| |].
-    + exact (proj2 (proj1 (save_bounds _ _ Ready _ _ S))).
-    + cbn [snd]. intro E. subst q. exact (Saves r S).
-  - apply orb_true_iff. right. unfold apart. rewrite andb_true_iff,!orb_true_iff,!Z.leb_le. lia.
 Qed.
 
 Local Lemma source f n k : In (n,k) (function_temps f) -> k <> P -> In (n,k) (temp_defs f).
@@ -81,6 +60,10 @@ Lemma homes : frame_encodable (rc_cx rc) ->
     forall n, In (n,Extended) (function_temps f) -> ~ LocatedFrameDemand.keep f pl n).
 Proof.
   intro Fits. pose proof (SelectPollLayout.ready _ _ _ _ _ V M L C) as Ready.
+  assert (Clear : forall k d, k <> KThread -> k <> KRetbuf -> slot (rc_cx rc) k = Some d -> spare rc d = true).
+  { intros k d Thread Buffer At. apply (SelectLocalStructure.spare_word _ _ _ _ _ V M L C Fits).
+    - exact (slot_usable _ _ _ _ Ready Thread At).
+    - exact (proj2 (SelectBufferPreserve.isolated _ _ _ _ _ V M L C) k d At Buffer). }
   unfold free_homes. rewrite forallb_forall. split.
   - intros All n I Kept. specialize (All (n,Extended) I). apply andb_true_iff in All as [H _].
     destruct (floating n Extended I ltac:(auto)) as [Reg [d Slot]].
@@ -97,10 +80,9 @@ Proof.
       * destruct Kind as [->|[->|[->|Float]]]; try reflexivity.
         rewrite (proj1 (floating _ _ I ltac:(tauto))) in Reg. discriminate.
       * destruct (slot (rc_cx rc) (KTmp n)) eqn:S; [|reflexivity].
-        pose proof (clear_slot _ _ (KTmp n) _ Ready Fits ltac:(discriminate) S) as Clear.
-        destruct Kind as [->|[->|[->|[->| ->]]]]; exact Clear.
+        destruct Kind as [->|[->|[->|[->| ->]]]]; apply (Clear (KTmp n) _); discriminate || exact S.
     + destruct k; try reflexivity. destruct (slot (rc_cx rc) (KLower (KTmp n))) eqn:S; [|reflexivity].
-      exact (clear_slot _ _ (KLower (KTmp n)) _ Ready Fits ltac:(discriminate) S).
+      apply (Clear (KLower (KTmp n)) _); discriminate || exact S.
 Qed.
 End Function.
 

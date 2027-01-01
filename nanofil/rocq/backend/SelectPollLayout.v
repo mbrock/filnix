@@ -99,7 +99,9 @@ Proof.
   split; [intros [[[[[[F _] _] D] _] _] _]; split; [exact F|lia]|].
   intros [F D]. split; [split|].
   - pose proof (aligned _ _ _ _ C). pose proof (Spare _ _ Thread). intuition lia.
-  - apply forallb_forall. intros [r d] I. destruct (Saves _ _ I) as [[R _] _].
+  - unfold clear_saves. apply andb_true_iff. split.
+    2: { destruct (slot _ KRetbuf) eqn:At; [exact (Spare _ _ At)|reflexivity]. }
+    apply forallb_forall. intros [r d] I. destruct (Saves _ _ I) as [[R _] _].
     unfold clear. apply orb_true_iff. left. apply Z.leb_le. cbn [snd]. lia.
   - apply forallb_forall. intros [n k] _. apply andb_true_iff. split.
     + cbn [allocated_placement pm_home]. unfold temp_home. destruct (has_home _ _ _); [|reflexivity].

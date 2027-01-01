@@ -92,27 +92,38 @@ Proof.
     as (src & [<-|Bad] & [Same|Alias]); [exact Same|now elim (no_target _ _ _ x k L)| |]; now elim (Fresh src).
 Qed.
 
+(** Both local objects and temporary values must leave the caller's
+    saved result address intact. Their aligned words cannot overlap
+    that slot unless they start at the same offset. *)
+Lemma spare_word d : temporary_slot rc d -> slot (rc_cx rc) KRetbuf <> Some d -> spare rc d = true.
+Proof.
+  intros [[Range Align] [Thread Saves]] Buffer.
+  pose proof (SelectPollLayout.ready _ _ _ _ _ V M L C) as Ready.
+  assert (Apart : forall q, q mod 8 = 0 -> d <> q -> SelectHomes.apart d q = true).
+  { intros q Q N. unfold SelectHomes.apart. rewrite orb_true_iff,!Z.leb_le.
+    pose proof (Z.div_mod d 8 ltac:(lia)). pose proof (Z.div_mod q 8 ltac:(lia)). lia. }
+  pose proof (base_bounds _ _ Ready). pose proof (thread_at _ _ Ready) as T.
+  unfold spare,slot_test,depth. unfold frame_encodable in Fits.
+  rewrite T,!andb_true_iff,!Z.leb_le,Z.eqb_eq,fits_signed_iff.
+  change (size_modulus S32 / 2) with 2147483648. split; [split; [split|]|].
+  - split; [lia|]. apply Apart; [exact (proj2 (word_bounds _ _ Ready _ _ T))|exact Thread].
+  - destruct (slot _ KRetbuf) as [q|] eqn:At; [|reflexivity].
+    apply Apart; [exact (proj2 (word_bounds _ _ Ready _ _ At))|congruence].
+  - apply forallb_forall. intros [r q] S. cbn [snd]. apply Apart.
+    + exact (proj2 (proj1 (save_bounds _ _ Ready _ _ S))).
+    + intro E. subst q. exact (Saves r S).
+  - apply orb_true_iff. right. unfold SelectHomes.apart. rewrite andb_true_iff,!orb_true_iff,!Z.leb_le. lia.
+Qed.
+
 (** The root has a slot key. The words inside the object have none.
     In either case no temporary or scratch slot can name the word. *)
 Local Lemma private_word x d : temporary_slot rc d ->
   (forall k, slot (rc_cx rc) k = Some d -> k = KStackAux x) ->
   SelectLocalInit.local_slot rc (allocated_placement f pl rc) d = true.
 Proof.
-  intros [[Range Align] [Thread Saves]] Key.
-  pose proof (SelectPollLayout.ready _ _ _ _ _ V M L C) as Ready.
-  assert (Apart : forall q, q mod 8 = 0 -> d <> q -> SelectHomes.apart d q = true).
-  { intros q Q N. unfold SelectHomes.apart. rewrite orb_true_iff,!Z.leb_le.
-    pose proof (Z.div_mod d 8 ltac:(lia)). pose proof (Z.div_mod q 8 ltac:(lia)). lia. }
+  intros Temp Key.
   unfold SelectLocalInit.local_slot,aux_slot. rewrite !andb_true_iff. split; [split|].
-  - pose proof (base_bounds _ _ Ready). pose proof (thread_at _ _ Ready) as T.
-    unfold spare,slot_test,depth. unfold frame_encodable in Fits.
-    rewrite T,!andb_true_iff,!Z.leb_le,Z.eqb_eq,fits_signed_iff.
-    change (size_modulus S32 / 2) with 2147483648. split; [split|].
-    + split; [lia|]. apply Apart; [exact (proj2 (word_bounds _ _ Ready _ _ T))|exact Thread].
-    + apply forallb_forall. intros [r q] S. cbn [snd]. apply Apart.
-      * exact (proj2 (proj1 (save_bounds _ _ Ready _ _ S))).
-      * intro E. subst q. exact (Saves r S).
-    + apply orb_true_iff. right. unfold SelectHomes.apart. rewrite andb_true_iff,!orb_true_iff,!Z.leb_le. lia.
+  - apply spare_word; [exact Temp|]. intro At. discriminate (Key _ At).
   - apply forallb_forall. intros [n k] _. cbn [fst snd]. apply andb_true_iff. split.
     + apply negb_true_iff. destruct (same_home _ _) eqn:E; [|reflexivity].
       apply same_home_eq,LocatedSlots.payload_slot in E. discriminate (Key _ E).
