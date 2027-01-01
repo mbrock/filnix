@@ -321,7 +321,6 @@ Definition PacketLoad := forall i site sig, NextChoice.loader files owner locate
     of that prefix under [ImageExtended]. Neither contract below requires
     an execution to exist. *)
 Let reached loader := NativeEntry.called_at_with (extra:=extra) (loader:=loader) files locate units relocate V L start_file first.
-Let called := reached None.
 (** Both caller and child must have reached their entries. Given the
     caller's frame and a direct override, named packet call or buffered
     body call, the runtime must be honest at the child's ordinary binding. *)
@@ -379,12 +378,13 @@ Definition loans i D c := let A := files i in let w := active_world V i D in
     getter contracts at the physical lender. Buffered entries also need
     helper loans there. The grants cover every item in the file, even
     when the execution never reaches that item. *)
-Definition Supply_roots := forall i D c how, let A := files i in
-  called i D c how -> DirectGrants.frame first (call_machine c) ->
+Definition Supply_with {loader} := forall i D c how, let A := files i in
+  reached loader i D c how -> DirectGrants.frame first (call_machine c) ->
   BufferedOrigin.source (active_world V i D) (program A) c how ->
   DirectGetter.supply files locate relocate V i D (BufferedOrigin.lender c) (provide i) /\
   (BufferedOrigin.buffered c = true -> loans i D c) /\
   forall x, In x (items (program A)) -> grant_roots i D c how x.
+Definition Supply_roots := @Supply_with None.
 End Image.
 
 (** The owner supplies the files, link map and first call, and chooses

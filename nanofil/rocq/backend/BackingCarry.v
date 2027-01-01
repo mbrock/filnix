@@ -15,9 +15,9 @@ Section Image.
 Context {count : nat} (files : Fin.t count -> file) (V : @views count).
 
 (** The initial mapping suffices for the entire call history. *)
-Theorem carried {extra : list Values.ptr} locate units relocate L start first log rest j i D c how :
+Theorem carried_with {loader} {extra : list Values.ptr} locate units relocate L start first log rest j i D c how :
   stack_backed first ->
-  explains_extended_roots (extra:=extra) files locate units relocate V L start first log rest j i D c how ->
+  explains_with (loader:=loader) (extra:=extra) files locate units relocate V L start first log rest j i D c how ->
   stack_backed c /\ Forall (fun pair => stack_backed (parent (fst pair))) rest.
 Proof.
   intros Init Why. induction Why.
@@ -58,6 +58,7 @@ Proof.
     + destruct Ask as (_ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & Src & Enter & _).
       exact (BackingStep.push _ _ _ _ _ _ _ Here Src Enter).
   - destruct IHWhy as [Here Tail]. split; [exact Here|constructor; assumption].
-  - contradiction.
+  - destruct IHWhy as [Here Tail]. split; [exact Here|constructor; assumption].
 Qed.
+Definition carried {extra} := @carried_with None extra.
 End Image.

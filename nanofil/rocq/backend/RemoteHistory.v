@@ -60,8 +60,8 @@ Qed.
 (** A getter or a refusal visits a different file on behalf of the
     current caller. Its own frame hides the caller's packet until
     the visit returns. *)
-Theorem history log rest i caller D c how :
-  explains_extended_roots (extra:=extra) files locate units relocate V L start first log rest i caller D c how ->
+Theorem history_with {loader} log rest i caller D c how :
+  explains_with (loader:=loader) (extra:=extra) files locate units relocate V L start first log rest i caller D c how ->
   (i = caller -> origin rest caller D c how) /\ suspended rest.
 Proof.
   induction 1; cbn zeta in *.
@@ -76,5 +76,8 @@ Proof.
     unfold foreign in Away. destruct (destination _ _ _ _ _ _) as [[k r]|]; [|discriminate].
     destruct (Fin.eq_dec i k); congruence.
   - split; [|split; [exact (Now eq_refl)|exact Saved]]. intros ->. destruct H0 as [Ne _]. contradiction.
+  - split; [|split; [exact (Now eq_refl)|exact Saved]]. intros ->. destruct loader; [|contradiction].
+    destruct H0 as (n & l & K & ro & arr & g & a & its & _ & [Ne _] & _). contradiction.
 Qed.
+Definition history := @history_with None.
 End Image.

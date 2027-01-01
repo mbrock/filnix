@@ -47,8 +47,8 @@ Qed.
 
     A return restores the caller that waited, so the history must keep the
     fact for the whole stack and not only for the running function. *)
-Theorem carried {extra : list Values.ptr} locate units relocate L start log rest j i D c how :
-  explains_extended_roots (extra:=extra) files locate units relocate V L start first log rest j i D c how ->
+Theorem carried_with {loader} {extra : list Values.ptr} locate units relocate L start log rest j i D c how :
+  explains_with (loader:=loader) (extra:=extra) files locate units relocate V L start first log rest j i D c how ->
   anchored c /\ Forall (fun pair => anchored (parent (fst pair))) rest.
 Proof.
   intro Why. induction Why.
@@ -82,4 +82,5 @@ Proof.
     + destruct Ask as (_ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & [(_ & _ & Base & _) _] & Enter & _).
       exact (packet _ _ _ _ _ _ Here Base Enter).
 Qed.
+Definition carried {extra} := @carried_with None extra.
 End Image.
