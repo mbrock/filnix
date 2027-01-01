@@ -104,10 +104,9 @@ Lemma grant c how x n sig d args r policy lib version abort :
 Proof.
   intros Route Request Row Registered Result Check Law. unfold Joint.grant. cbn zeta. rewrite Route,Request.
   pose proof (checked _ _ _ _ Result Check) as Sites.
-  destruct (BufferedOrigin.buffered c) eqn:Buf; intros r' obj key Found Base Entry;
-    rewrite Row in Found; injection Found as <-;
-    destruct (Law obj key Base Entry) as [Header Serve]; split; [exact Header| |exact Header|].
-  - exact (Provider.answer _ _ _ _ _ _ _ _ abort Sites Serve c how).
-  - exact (Provider.fixed _ _ _ _ _ _ _ _ abort c Sites Serve Buf).
+  intros r' obj key Found Base Entry. rewrite Row in Found. injection Found as <-.
+  destruct (Law obj key Base Entry) as [Header Serve]. split; [exact Header|].
+  exact (Provider.answer _ _ _ _ _ _ _ _ abort Sites Serve c
+    (if BufferedOrigin.buffered c then how else BufferedOrigin.ordinary)).
 Qed.
 End Image.

@@ -6,7 +6,7 @@ From Nanofil Require Import Term Syntax Values Memory Semantics ExternalCalls Ex
 From Backend Require Import Asm Layout Regs Amd64Word Amd64Machine Amd64Flow Amd64File
   Gimso SelectTerms SelectRuntime SelectRep SelectContext SelectGenericSend SelectIndirectLink
   SelectImport SelectLibrary LibraryMixed LibraryGeneric OpenIR.
-From Backend Require BufferedOrigin LinkedIR SelectFile SelectPacket EchoScalar.
+From Backend Require BufferedOrigin LinkedIR SelectFile SelectPacket EchoScalar ColdProduce.
 Import ListNotations.
 Local Open Scope Z_scope.
 
@@ -59,22 +59,23 @@ Definition sites := forall f block d args, In (IFunc f) md -> In block (fn_block
 Variable abort : string -> machine -> refusal -> Prop.
 
 (** A successful call must deliver the same word and memory to the
-    machine and to the IR. When the provider changes memory, it must
-    justify its effect, including any write to a visible errno cell. *)
+    machine and to the IR. A provider that writes to a visible errno
+    cell must also preserve the atomic status of words in globals it
+    cannot write. *)
 Definition service := forall c how site b xs m p u F thread D,
   BufferedOrigin.generic_ask w md a table c how site b xs m p u F thread D ->
   site_name site = n -> b = binding_for ge n r key -> allowed (site_args site) ->
   let k := address_of a (S p) in let child := invoke b xs m u k in
   match call_helper rt key u with
   | Some v => exists z t, 0 <= z < 2^32 /\ library_delivery F (rebind w D) child k v site (Ret (WInt z)) t /\
-      (t = m \/ E_safe ge site xs m (Ret (WInt z)) t)
+      (t = m \/ ColdProduce.leaf [] ge site xs m (Ret (WInt z)) t)
   | None => exists why, helper_stop rt key u = Some why /\
       stopped abort key u (8 * Z.of_nat (List.length (params r))) why
   end.
 
 Lemma answer : sites -> service -> forall c how site b xs m p u F thread D,
   BufferedOrigin.generic_ask w md a table c how site b xs m p u F thread D ->
-  library_answer w a ge E_safe site b xs m p u F D.
+  library_answer w a ge (ColdProduce.leaf []) site b xs m p u F D.
 Proof.
   intros Sites Serve c how site b xs m p u F thread D Ask.
   pose proof Ask as (Row & _ & (f & block & Fn & Block & Call) & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & Enter & _).
@@ -87,16 +88,9 @@ Proof.
   2: { destruct Serve as (why & Stop & Cause). exists why. split; [exact Stop|].
        exact (excused _ _ _ _ _ Cause). }
   destruct Serve as (z & t & Range & Deliver & Effect). exists (Ret (WInt z)),t.
-  split; [now rewrite <- Row in Deliver|]. apply LinkedIR.accept_library.
-  destruct Effect as [->|E]; [|exact E].
+  split; [now rewrite <- Row in Deliver|]. destruct Effect as [->|E].
+  2: { exact (conj E (LinkedIR.E_safe_boundary _ _ _ _ _ _ (proj1 E))). }
   destruct Enter as (_ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & Canon & _).
-  exact (EchoScalar.scalar_effect ge site xs m z Canon Result Range).
-Qed.
-
-Lemma fixed c : sites -> service -> BufferedOrigin.buffered c = false -> library_imports w md a ge table E_safe c.
-Proof.
-  intros Sites Serve Fixed site b xs m p u F thread D Ask.
-  exact (answer Sites Serve c BufferedOrigin.ordinary site b xs m p u F thread D
-    (proj2 (BufferedOrigin.generic_ask_fixed _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ Fixed) Ask)).
+  apply EchoScalar.unchanged. exact (EchoScalar.scalar_effect ge site xs m z Canon Result Range).
 Qed.
 End Service.
