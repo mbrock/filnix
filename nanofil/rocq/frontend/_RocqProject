@@ -91,6 +91,9 @@ CGlobalFunction.v
 CGlobalControl.v
 CGlobalAsm.v
 CGlobalPlaces.v
+CGlobalNodes.v
+CGlobalBuiltins.v
+CGlobalComplete.v
 CGlobalTop.v
 CGlobalHandoff.v
 Extract.v

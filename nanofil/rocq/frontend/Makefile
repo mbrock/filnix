@@ -13,7 +13,8 @@ AUDIT = CAudit CAuditCalls CAuditExamples CAuditCallExamples CAuditStore CAuditC
   CGlobalPrune CGlobalLive CGlobalEdges CGlobalBypass CGlobalMerge CGlobalSimplify CGlobalLink \
   CGlobalShadows CGlobalDemands CGlobalRewrite CGlobalLaunder CGlobalState CGlobalFrame CGlobalEmit \
   CGlobalParams CGlobalMemory CGlobalMath CGlobalArgs CGlobalFinish CGlobalReturn CGlobalInit \
-  CGlobalFunction CGlobalControl CGlobalAsm CGlobalPlaces CGlobalTop CGlobalHandoff
+  CGlobalFunction CGlobalControl CGlobalAsm CGlobalPlaces CGlobalNodes CGlobalBuiltins \
+  CGlobalComplete CGlobalTop CGlobalHandoff
 
 all: nanofil-frontend
 
