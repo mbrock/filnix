@@ -158,3 +158,56 @@ Proof.
   rewrite Pc in At. now injection At as <-.
 Qed.
 End Image.
+
+(** The loader can request every decoded pointer call without running
+    the image inventory itself. We consult that inventory only for a
+    requested call, never for a move, a label or a return. *)
+Definition calls {count} : JointFamilies.test count := fun _ _ x =>
+  match action x with
+  | Instruction _ _ _ op => match SelectDynamicForm.decode op with Some _ => true | None => false end
+  | _ => false end.
+
+Section Requests.
+Context {count : nat} (raw : Fin.t count -> file) (V : @views count)
+  (providers : list (name * Fin.t count)) (locate : Z -> option (Fin.t count * nat))
+  (marks : Fin.t count -> bool) (T : ImageEnvironment.table) (request : JointFamilies.test count).
+Let full := Sites.full raw V providers locate marks T.
+Definition qualifies : JointFamilies.test count := fun i os x =>
+  if calls i os x then full i os x else false.
+Definition guarded : JointFamilies.test count := fun i os x =>
+  if request i os x then qualifies i os x else false.
+
+(** The joint checker can select other rules. Reject a bad request
+    even if another rule could handle that instruction. *)
+Definition valid := forallb (fun i => let md := program (raw i) in
+  match force_pieces (module_code_allocated md) with
+  | Some os => forallb (fun x => if request i os x then qualifies i os x else true) (items md)
+  | None => false end) (Ownership.enumerate count).
+
+Lemma accepted i os x : guarded i os x = true -> request i os x = true /\ full i os x = true.
+Proof.
+  unfold guarded,qualifies. destruct (request i os x); [|discriminate].
+  destruct (calls i os x); [now split|discriminate].
+Qed.
+
+Lemma requested i os x : valid = true -> force_pieces (module_code_allocated (program (raw i))) = Some os ->
+  In x (items (program (raw i))) -> request i os x = true -> guarded i os x = true.
+Proof.
+  intros Pass Build Member On. pose proof (proj1 (forallb_forall _ _) Pass i (Ownership.full _ i)) as File.
+  cbn beta zeta in File. rewrite Build in File. apply forallb_forall with (x:=x) in File; [|exact Member].
+  unfold guarded. rewrite On in File |- *. exact File.
+Qed.
+
+(** The startup scan already checked the words for every request.
+    Restricting dispatch to guarded requests needs no second word scan. *)
+Lemma guarded_words v : check raw V providers T request v = true -> preserved raw V providers T request v ->
+  ImageWords.targets raw locate V providers marks T guarded.
+Proof.
+  intros Test Keep. destruct (sound raw V providers T request locate marks v Test Keep) as [Headers Bodies].
+  assert (Subset : forall i os x, ImageWords.checked raw locate V providers marks T guarded i os x ->
+    ImageWords.checked raw locate V providers marks T request i os x).
+  { intros i os x (Build & Member & Hit & Site).
+    exact (conj Build (conj Member (conj (proj1 (accepted i os x Hit)) Site))). }
+  split; intros i os x Hit; [exact (Headers i os x (Subset i os x Hit))|exact (Bodies i os x (Subset i os x Hit))].
+Qed.
+End Requests.

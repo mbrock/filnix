@@ -17,6 +17,18 @@ Proof. vm_compute. repeat split. Qed.
 (** Losing the fast label does not change the signature to zero. *)
 Example missing : IndirectStartup.header base dst 135 None = Some [(base+16,135);(base+8,dst)].
 Proof. vm_compute. reflexivity. Qed.
+
+(** Removing the fast registration leaves the header intact. Requesting
+    that call must fail even though the guarded rule selects nothing. *)
+Let absent := V (fun _ => None) entry 135.
+Example bad_request :
+  IndirectStartup.valid raw view providers loc (fun _ => false) T IndirectStartup.calls = true /\
+  IndirectStartup.check raw absent providers T IndirectStartup.calls (input entry 135) = true /\
+  IndirectStartup.selected raw absent providers
+    (IndirectStartup.guarded raw absent providers loc (fun _ => false) T IndirectStartup.calls) = [] /\
+  IndirectStartup.valid raw absent providers loc (fun _ => false) T IndirectStartup.calls = false /\
+  IndirectStartup.valid raw view providers loc (fun _ => false) T (fun _ _ _ => true) = false.
+Proof. vm_compute. repeat split. Qed.
 End Fast.
 
 Section Generic.
