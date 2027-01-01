@@ -2562,6 +2562,9 @@ LiveControl.v
 LiveReplay.v
 PrivateLiteral.v
 LitNegative.v
+ProviderHistory.v
+ProviderReply.v
+ProviderStale.v
 ErrFiles.v
 ErrLinks.v
 ErrEntry.v
