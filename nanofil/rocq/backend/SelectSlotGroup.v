@@ -27,9 +27,8 @@ Proof.
 Qed.
 
 Section Run.
-Context (md : Syntax.module) (f : func) (rc : rctx) (names : list string).
-Hypothesis V : valid md = Some true.
-Hypothesis M : In (IFunc f) md.
+Context (f : func) (rc : rctx) (names : list string).
+Hypothesis Names : NoDup (map snd (fn_params f)).
 
 Local Lemma place n src im out :
   compute rc f names im (slot_store (rc_cx rc) src (KLower (KTmp n))) = Some out ->
@@ -110,7 +109,7 @@ Proof.
     + destruct (bound _ _ _ _ _ _ I Live A Run) as (H & off & x & S & X & Eq). split; [exact H|].
       destruct (Z.eqb_spec d off) as [<-|N].
       * left. split; [apply skip; now exists n,l|]. rewrite Eq. cbn [slots put_slot]. rewrite Z.eqb_refl.
-        exact (delivered _ _ _ _ _ V M I X).
+        exact (delivered _ _ _ _ Names I X).
       * right. split; [rewrite Eq; cbn [slots put_slot]; now rewrite (proj2 (Z.eqb_neq _ _) N)|].
         intros (m & b & [E|[]] & _ & D). unfold lower in E. injection E as E1 E2. congruence.
     + assert (Empty : one rc mode (lower n) l = []) by

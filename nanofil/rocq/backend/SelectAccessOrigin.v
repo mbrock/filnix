@@ -91,11 +91,14 @@ Proof.
     split; [tauto|repeat split; exact Span].
 Qed.
 
-Lemma span md f b pre q p side n r al old raw post x need :
+(** The validator checks alignment against the raw operation. The
+    emitter can widen the byte range but preserves that alignment. *)
+Lemma coverage md f b pre q p side n r al old raw post x need :
   valid md = Some true -> In (IFunc f) md -> In b (fn_blocks f) ->
   prepared_insts (b_insts b) = pre ++ prepared_guard q (Tmp p) side n r al old :: raw :: post ->
   Validate.raw_access raw = Some (q,x,0,need) ->
-  valid_use (temp_defs f) P (Tmp p) = true /\ fst (access_size_align x) <= n /\ rights_allow r need = true.
+  valid_use (temp_defs f) P (Tmp p) = true /\ fst (access_size_align x) <= n /\ rights_allow r need = true /\
+  al mod snd (access_size_align x) = 0.
 Proof.
   intros V M B Eq Access. destruct (prepared_split _ _ _ Eq) as (before & rest & Body & _ & Tail).
   destruct (split_locations rest) as (locs & [|i rest'] & -> & Empty & Head);
@@ -129,5 +132,15 @@ Proof.
   subst a. assert (Cover : covered_access raw q 0 own r al = true).
   { destruct raw; try discriminate Access; now apply andb_true_iff in Use as [U _]. }
   unfold covered_access in Cover. rewrite Access in Cover. destruct (access_size_align x) as [size align].
-  rewrite !andb_true_iff,!Z.leb_le in Cover. cbn [fst]. intuition lia.
+  rewrite !andb_true_iff,!Z.leb_le,!Z.eqb_eq in Cover. cbn [fst snd]. intuition lia.
+Qed.
+
+Lemma span md f b pre q p side n r al old raw post x need :
+  valid md = Some true -> In (IFunc f) md -> In b (fn_blocks f) ->
+  prepared_insts (b_insts b) = pre ++ prepared_guard q (Tmp p) side n r al old :: raw :: post ->
+  Validate.raw_access raw = Some (q,x,0,need) ->
+  valid_use (temp_defs f) P (Tmp p) = true /\ fst (access_size_align x) <= n /\ rights_allow r need = true.
+Proof.
+  intros V M B Eq Access. destruct (coverage _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ V M B Eq Access)
+    as (Use & Size & Permit & _). now repeat split.
 Qed.

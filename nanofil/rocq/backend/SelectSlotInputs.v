@@ -60,11 +60,10 @@ Proof.
   unfold lower in E. injection E as <- <-. exists a. cbn [sources]. rewrite stays,lookup_put_name,term_eqb_refl by exact Fresh. reflexivity.
 Qed.
 
-Lemma delivered md f n l x : valid md = Some true -> In (IFunc f) md ->
+Lemma delivered f n l x : NoDup (map snd (fn_params f)) ->
   In (lower n,l) (packet f) -> from_location l = Some x -> supplied f x.
 Proof.
-  intros V M I X. pose proof (valid_temp_names _ _ V M) as Names.
-  unfold temp_defs in Names. rewrite map_app,map_map in Names. apply NoDup_app_remove_r in Names.
+  intros Names I X.
   destruct (binding _ _ [] _ _ Names I) as [a H]. change (lookup n (args_of f) = Some (Pointer a l)) in H.
   apply existsb_exists. exists n. split.
   - apply lookup_some_in in H as (m & E & At). apply term_eqb_eq in E. subst m.
@@ -134,9 +133,9 @@ Proof.
 Qed.
 
 Lemma initial f pl rc rs : let p := entry_plan f pl in
-  pl_incoming p = fast_params (fn_params f) -> pl_return p = Registers ->
-  shim_regs f Original (shim f pl rc) = Some rs ->
-  live (Some (has_private_entry p)) (packet f) rs.
+  pl_incoming p = fast_params (fn_params (private_body f)) -> pl_return p = Registers ->
+  shim_regs (private_body f) Original (shim f pl rc) = Some rs ->
+  live (Some (has_private_entry p)) (packet (private_body f)) rs.
 Proof.
   intros p Words Ret. unfold shim. fold p. destruct (has_private_entry p).
   - rewrite Words,Ret. unfold packet,inputs. destruct (typed_locations _ _) as [[ls n] x].
@@ -151,17 +150,17 @@ Qed.
     argument into that suffix. *)
 Lemma before md f pl rc d : valid md = Some true -> In (IFunc f) md ->
   lower_function (module_symbols md) f = Some pl -> allocated_context (module_symbols md) f pl = Some rc ->
-  variadic_func f = false -> In d (skipped rc f) ->
+  In d (skipped rc (private_body f)) ->
   SelectRoots.indexed (cx_base (rc_cx rc)) (SelectRoots.count (entry_plan f pl)) d.
 Proof.
-  intros V M L C Fixed I. apply skip in I as (n & l & At & D). apply in_combine_l in At.
+  intros V M L C I. apply skip in I as (n & l & At & D). apply in_combine_l in At.
   apply in_flat_map in At as ([k a] & A & B). destruct k; cbn [fst snd In] in B;
     repeat destruct B as [E|B]; try contradiction; try discriminate.
   unfold lower in E. injection E as Eq. subst a.
   assert (Member : In (n,P) (function_temps f)).
-  { apply in_or_app. left. unfold body_params. rewrite Fixed. apply in_map_iff. exists (P,n). auto. }
+  { apply in_or_app. left. apply in_map_iff. exists (P,n). auto. }
   assert (Kept : In n (materialized f (allocated_blocks pl))).
-  { apply in_or_app. left. unfold body_params. rewrite Fixed. apply in_map_iff. exists (P,n). auto. }
+  { apply in_or_app. left. apply in_map_iff. exists (P,n). auto. }
   destruct (SelectRoots.ordinary_lower _ _ _ _ _ V M L C Member Kept) as (off & At & Range).
   cbn [pm_lower allocated_placement] in At. unfold lower_home in At. rewrite D in At.
   destruct (has_home _ _ _) in At; [|discriminate]. injection At as <-. exact Range.

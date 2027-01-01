@@ -617,7 +617,7 @@ AMD64 = Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Asm Amd64Xmm Amd64Tota
   SelectSavedProgress SelectSavedSuspend SelectSavedChild SelectSavedReturn SelectSavedStatus SelectBufferItems SelectBufferItemsRun \
   SelectDataChecks SelectValidExit SelectBranchChecks \
   SelectFusedChecks SelectCopyItems SelectPointerCopyItems SelectCompareItems SelectExtendItems SelectShiftItems \
-  SelectLocalStructure SelectEntryStructure \
+  SelectLocalStructure SelectLocalBudget SelectEntryStructure \
   SelectAddressItems SelectItopItems SelectDivideItems SelectNegItems SelectSignItems SelectParityItems SelectTruncateItems \
   SelectGetterItems SelectGetterSymbols SelectGetterAlias SelectGetterSource SelectGetterConverse \
   SelectAllocItems SelectIntToFloatItems SelectFloatItems \
@@ -625,11 +625,13 @@ AMD64 = Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Asm Amd64Xmm Amd64Tota
   SelectImageLoad SelectImageBank SelectImageExecution \
   SelectParameterHomes SelectParameterCount SelectOrdinaryInputs \
   SelectSlotInputs SelectSlotMoves SelectSlotGroup SelectSlotClear SelectEntrySlots \
-  SelectParamWords SelectParamOwner SelectParamMove SelectParamGroup SelectParamImage SelectParameters \
+  SelectParamWords SelectParamOwner SelectParamMove SelectParamGroup SelectParamImage SelectParameters SelectVariadicInputs \
   SelectPairChecks SelectPairEncoding SelectPairForms SelectBinaryForms SelectBinaryItems \
   SelectOffsetForms SelectAdjustItems SelectAccessItems SelectAccessOrigin SelectAccessInputs \
-  SelectLoadItems SelectStoreItems SelectForwardItems SelectForwardSource SelectSpanItems SelectPlain SelectCursorItems SelectRetains \
-  SelectForwardPipeline SelectSavedCopies SelectSavedLayout \
+  SelectLoadItems SelectStoreItems SelectPointerItems SelectPointerStoreItems \
+  SelectForwardItems SelectForwardSource SelectSpanItems SelectPlain SelectCursorItems SelectRetains \
+  SelectForwardPipeline SelectSavedCopies SelectSavedLayout SelectSavedStep SelectSavedFrame SelectSavedDistinct SelectSavedResume \
+  SelectSavedWindow SelectSavedContinue \
   SelectPlainItems SelectPlainWide SelectPlainRest SelectValidated CertifiedStructure CertifiedImage \
   GetterChecks GetterSource GetterCopies GetterPromotion SelectGetterCandidate SelectGetterLink SelectDirectTarget SelectDirectPlan
 

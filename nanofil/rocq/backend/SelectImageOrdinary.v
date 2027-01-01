@@ -78,9 +78,40 @@ Qed.
 
 Definition arguments f pl rc rs := let p := entry_plan f pl in
   let names := symbolic_labels (allocated_tail f pl rc) in
-  match compute rc f names (installed rc rs) (early rc p) with
-  | Some mid => compute rc f names (publish rc mid) (late rc p)
+  match compute rc (private_body f) names (installed rc rs) (early rc p) with
+  | Some mid => compute rc (private_body f) names (publish rc mid) (late rc p)
   | None => None end.
+
+Theorem body md code rest obj f pl rc : valid md = Some true -> Gimso.compiles_to_amd64 md code ->
+  Encode.encode_lines rest code = inl obj -> In (IFunc f) md ->
+  lower_function (module_symbols md) f = Some pl -> allocated_context (module_symbols md) f pl = Some rc ->
+  pl_return pl = Registers ->
+  exists rs, shim_regs (private_body f) Original (shim f pl rc) = Some rs /\ untouched rs /\
+    body_image f pl rc = match pl_sites pl with [] => arguments f pl rc rs | _ => None end /\
+    (forall im, arguments f pl rc rs = Some im -> saved_image rc im = true /\ origin_image f rc im = true).
+Proof.
+  intros V Built Enc M L C Ret.
+  destruct (SelectFrameEncoding.compiled _ _ _ _ _ V Built Enc M) as (p & r & Low & Context & _ & _ & Fits).
+  rewrite L in Low. injection Low as <-. rewrite C in Context. injection Context as <-.
+  pose proof (SelectPollLayout.ready _ _ _ _ _ V M L C) as Ready.
+  destruct (public _ _ _ rc L) as [rs [Shim U]]. exists rs. split; [exact Shim|]. split; [exact U|].
+  assert (Keep : forall im, arguments f pl rc rs = Some im -> saved_image rc im = true /\ origin_image f rc im = true).
+  { intros im. unfold arguments. destruct (compute _ _ _ _ _) as [mid|] eqn:A; [|discriminate]. intro B.
+    destruct (stable _ _ _ _ L C Ready) as [Before After].
+    exact (protected _ _ Ready _ _ _ _ (no_retbuf _ _ _ _ L C Ret) (SelectPollStep.context_name _ _ _ _ L C) U
+      (run _ _ _ _ _ _ Before A) (run _ _ _ _ _ _ After B)). }
+  assert (Image : body_image f pl rc = match pl_sites pl with [] => arguments f pl rc rs | _ => None end).
+  { unfold body_image,arguments. rewrite Shim,(prefix _ _ Ready Fits _ _ _ Ret U),(parts _ _ _ _ Ready Ret),append.
+    assert (Sites : pl_sites (entry_plan f pl) = pl_sites pl) by
+      (unfold entry_plan,share_param_lowers; destruct (shared_flights _); reflexivity).
+    destruct (compute _ _ _ _ _) as [mid|]; [|now destruct (pl_sites pl)].
+    rewrite append,(install _ _ Ready _ _ _ Fits),append.
+    destruct (compute _ _ _ _ _); [rewrite snapshots,Sites|]; now destruct (pl_sites pl). }
+  exact (conj Image Keep).
+Qed.
+
+Lemma fixed_body f : variadic_func f = false -> private_body f = f.
+Proof. intro Fixed. unfold private_body,body_params. rewrite Fixed. now destruct f. Qed.
 
 Theorem ordinary md code rest obj f pl rc : valid md = Some true -> Gimso.compiles_to_amd64 md code ->
   Encode.encode_lines rest code = inl obj -> In (IFunc f) md ->
@@ -94,23 +125,9 @@ Theorem ordinary md code rest obj f pl rc : valid md = Some true -> Gimso.compil
       parameters im (allocated_placement f pl rc) (args_of f) (incoming_registers pl) = true).
 Proof.
   intros V Built Enc M L C Fixed Ret.
-  destruct (SelectFrameEncoding.compiled _ _ _ _ _ V Built Enc M) as (p & r & Low & Context & _ & _ & Fits).
-  rewrite L in Low. injection Low as <-. rewrite C in Context. injection Context as <-.
-  pose proof (SelectPollLayout.ready _ _ _ _ _ V M L C) as Ready.
-  destruct (public _ _ _ rc Fixed L) as [rs [Shim U]]. exists rs. split; [exact Shim|]. split; [exact U|].
-  assert (Keep : forall im, arguments f pl rc rs = Some im -> saved_image rc im = true /\ origin_image f rc im = true).
-  { intros im. unfold arguments. destruct (compute _ _ _ _ _) as [mid|] eqn:A; [|discriminate]. intro B.
-    destruct (stable _ _ _ _ L C Ready) as [Before After].
-    exact (protected _ _ Ready _ _ _ _ (no_retbuf _ _ _ _ L C Ret) (SelectPollStep.context_name _ _ _ _ L C) U
-      (run _ _ _ _ _ _ Before A) (run _ _ _ _ _ _ After B)). }
-  assert (Image : final_image f pl rc = match pl_sites pl with [] => arguments f pl rc rs | _ => None end).
-  { unfold final_image,arguments. rewrite Shim,(prefix _ _ Ready Fits _ _ _ Ret U),(parts _ _ _ _ Ready Ret),append.
-    assert (Sites : pl_sites (entry_plan f pl) = pl_sites pl) by
-      (unfold entry_plan,share_param_lowers; destruct (shared_flights _); reflexivity).
-    destruct (compute _ _ _ _ _) as [mid|]; [|now destruct (pl_sites pl)].
-    rewrite append,(install _ _ Ready _ _ _ Fits),append.
-    destruct (compute _ _ _ _ _); [rewrite snapshots,Sites|]; now destruct (pl_sites pl). }
-  split; [exact Image|]. split; [exact Keep|].
+  destruct (body _ _ _ _ _ _ _ V Built Enc M L C Ret) as (rs & Shim & U & Image & Keep).
+  unfold body_image in Image. rewrite (fixed_body _ Fixed) in Shim,Image. fold (final_image f pl rc) in Image.
+  exists rs. split; [exact Shim|]. split; [exact U|]. split; [exact Image|]. split; [exact Keep|].
   unfold checked_image. rewrite Image. destruct (pl_sites pl); [|intuition discriminate].
   destruct (arguments _ _ _ _) as [im|] eqn:A.
   - destruct (Keep _ eq_refl) as [S O]. rewrite S,O. cbn [andb]. rewrite andb_true_iff.

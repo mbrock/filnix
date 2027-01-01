@@ -5,7 +5,7 @@
 From Stdlib Require Import List String Bool ZArith Lia.
 From Nanofil Require Import Term Syntax Semantics Validate Dominance.
 From Backend Require Import Asm Plan Abi Layout Regs Amd64Machine Amd64Asm Amd64EmitFrame
-  Amd64StaticUsesLines Amd64Survives Located SelectRep SelectInstall SelectHomes SelectImageBank
+  Amd64StaticUsesLines Amd64Survives Located LocatedAllocation SelectRep SelectInstall SelectHomes SelectImageBank
   SelectSlotInputs SelectSlotMoves SelectSlotGroup SelectParamWords SelectParamOwner SelectParamMove.
 From Backend Require SelectParameterHomes SelectPollLayout.
 Import ListNotations.
@@ -38,12 +38,11 @@ Hypothesis V : valid md = Some true.
 Hypothesis M : In (IFunc f) md.
 Hypothesis Lw : lower_function (module_symbols md) f = Some pl.
 Hypothesis C : allocated_context (module_symbols md) f pl = Some rc.
-Hypothesis Fixed : variadic_func f = false.
 
-Local Lemma move mode k a l xs im out : In (part k a,l) (packet f) -> ordinary k ->
+Local Lemma move mode k a l xs im out : In (part k a,l) (packet (private_body f)) -> ordinary k ->
   (forall n, a = KTmp n -> temp_is_w rc n = class_eqb k W) ->
   live mode ((part k a,l)::xs) (registers im) -> active mode (part k a) l = true ->
-  compute rc f names im (one rc mode (part k a) l) = Some out ->
+  compute rc (private_body f) names im (one rc mode (part k a) l) = Some out ->
   landed (private mode) k l (physical out (dest rc a)) /\
   forall g, g <> dest rc a -> physical out g = physical im g.
 Proof.
@@ -73,37 +72,38 @@ Qed.
 
 Definition written mode xs a := exists k l, In (part k a,l) xs /\ active mode (part k a) l = true.
 
-Lemma unique : NoDup (keys (packet f)) /\ NoDup (map snd (packet f)).
+Lemma unique : NoDup (keys (packet (private_body f))) /\ NoDup (map snd (packet (private_body f))).
 Proof.
-  { pose proof (valid_temp_names _ _ V M) as Names. unfold temp_defs in Names.
+  { pose proof (valid_function_temps _ _ V M) as Names. unfold function_temps in Names.
     rewrite map_app,map_map in Names. apply NoDup_app_remove_r in Names.
-    pose proof (separate _ Names) as U. pose proof (proj1 (layout f)) as S.
-    unfold keys,packet. clear -U S. revert S. generalize (inputs f).
-    induction (fast_params (fn_params f)) as [|w ws IH]; intros [|l ls] S; try solve [split; constructor].
+    pose proof (separate _ Names) as U. pose proof (proj1 (layout (private_body f))) as S.
+    unfold keys,packet. cbn [private_body fn_params]. clear -U S. revert S. generalize (inputs (private_body f)).
+    induction (fast_params (body_params f)) as [|w ws IH]; intros [|l ls] S; try solve [split; constructor].
     inversion U as [|? ? A B]; subst. inversion S as [|? ? X Y]; subst. destruct (IH B ls Y) as [P Q].
     split; constructor; auto; intro I; apply in_map_iff in I as ([u v] & E & J); cbn in E.
     - apply A. apply in_map_iff. exists u. split; [exact E|now apply in_combine_l in J].
     - subst v. apply X. now apply in_combine_r in J. }
 Qed.
 
-Lemma run mode im out : live mode (packet f) (registers im) ->
-  compute rc f names im (group rc mode (fast_params (fn_params f)) (inputs f) []) = Some out ->
+Lemma run mode im out : live mode (packet (private_body f)) (registers im) ->
+  compute rc (private_body f) names im (group rc mode (fast_params (fn_params (private_body f))) (inputs (private_body f)) []) = Some out ->
   (forall r, public r -> registers out r = expected r) /\
-  (forall k a l, In (part k a,l) (packet f) -> active mode (part k a) l = true ->
+  (forall k a l, In (part k a,l) (packet (private_body f)) -> active mode (part k a) l = true ->
     landed (private mode) k l (physical out (dest rc a))) /\
-  (forall a, SelectParameterHomes.belongs f a -> ~ written mode (packet f) a ->
+  (forall a, SelectParameterHomes.belongs f a -> ~ written mode (packet (private_body f)) a ->
     physical out (dest rc a) = physical im (dest rc a)).
 Proof.
-  rewrite SelectSlotGroup.lines. cbn [rev app]. fold (packet f). pose proof unique as D.
+  rewrite SelectSlotGroup.lines. cbn [rev app]. fold (packet (private_body f)). pose proof unique as D.
   assert (Apart : forall n, slot (rc_cx rc) (KTmp n) <> Some 0).
   { intros n S. pose proof (word_bounds _ _ (SelectPollLayout.ready _ _ _ _ _ V M Lw C) _ _ S) as [B _]. lia. }
-  pose proof (incl_refl (packet f)) as Sub. revert D Sub im. generalize (packet f) at 1 2 3 5 6 7 8.
+  pose proof (valid_function_temps _ _ V M) as Names. unfold function_temps in Names. rewrite map_app,map_map in Names. apply NoDup_app_remove_r in Names.
+  pose proof (incl_refl (packet (private_body f))) as Sub. revert D Sub im. generalize (packet (private_body f)) at 1 2 3 5 6 7 8.
   induction l as [|[w l] xs IH]; intros [Keys Locs] Sub im Live Run.
   - injection Run as <-. split; [intros; apply Live; now left|]. split; [intros k a l []|reflexivity].
   - inversion Keys as [|? ? Fresh Tail]; subst. inversion Locs as [|? ? New Rest]; subst.
-    pose proof (Sub _ (or_introl eq_refl)) as I. destruct (shape _ _ _ _ V M Lw C Fixed _ _ I) as (k & a & -> & K & B & Width).
+    pose proof (Sub _ (or_introl eq_refl)) as I. destruct (shape _ _ _ _ V M Lw C _ _ I) as (k & a & -> & K & B & Width).
     cbn [flat_map fst snd] in Run. rewrite append in Run. destruct (compute _ _ _ _ _) as [mid|] eqn:T; [|discriminate].
-    pose proof (proj1 (SelectSlotGroup.single _ _ _ _ V M 0 Apart _ _ _ _ _ _ I New Live T)) as Next.
+    pose proof (proj1 (SelectSlotGroup.single (private_body f) _ _ Names 0 Apart _ _ _ _ _ _ I New Live T)) as Next.
     destruct (IH (conj Tail Rest) (fun x X => Sub x (or_intror X)) mid Next Run) as (Bank & Done & Keep).
     split; [exact Bank|]. split.
     + intros j b t [E|J] Active; [|now apply Done]. unfold part in E. injection E as <- <- <-.

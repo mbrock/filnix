@@ -32,32 +32,31 @@ Hypothesis V : valid md = Some true.
 Hypothesis M : In (IFunc f) md.
 Hypothesis Lw : lower_function (module_symbols md) f = Some pl.
 Hypothesis C : allocated_context (module_symbols md) f pl = Some rc.
-Hypothesis Fixed : variadic_func f = false.
 Hypothesis Ret : pl_return pl = Registers.
 Let p := entry_plan f pl.
 Let base := cx_base (rc_cx rc).
 Let priv := has_private_entry p.
 Let names := symbolic_labels (allocated_tail f pl rc).
-Let zeros := if rc_framed rc then rlowers_zeroing (root_count p) base (skipped rc f) else [].
+Let zeros := if rc_framed rc then rlowers_zeroing (root_count p) base (skipped rc (private_body f)) else [].
 
-Local Lemma between im out : compute rc f names im zeros = Some out ->
+Local Lemma between im out : compute rc (private_body f) names im zeros = Some out ->
   (forall r, public r -> registers (publish rc out) r = registers im r) /\
   forall a, SelectParameterHomes.belongs f a -> physical (publish rc out) (dest rc a) = physical im (dest rc a).
 Proof.
   unfold zeros. destruct (rc_framed rc) eqn:Fr.
   2: { intro Run. injection Run as <-. unfold publish. rewrite Fr. now split. }
-  set (count := root_count p). set (skip := skipped rc f).
+  set (count := root_count p). set (skip := skipped rc (private_body f)).
   assert (Start : exists mid, (forall r, r <> RAX -> registers mid r = registers im r) /\ slots mid = slots im /\
     (rlower_entry_stores (Z.to_nat count) 0 base skip = [] \/ registers mid RAX = Low Zero) /\
-    compute rc f names mid (rlower_entry_stores (Z.to_nat count) 0 base skip) =
-    compute rc f names im (rlowers_zeroing count base skip)).
+    compute rc (private_body f) names mid (rlower_entry_stores (Z.to_nat count) 0 base skip) =
+    compute rc (private_body f) names im (rlowers_zeroing count base skip)).
   { unfold rlowers_zeroing. destruct (rlower_entry_stores _ _ _ _) as [|w ws].
     - exists im. auto.
     - exists (put_reg im RAX (Low Zero)). split.
       + intros r N. cbn [registers put_reg]. now rewrite gpr_eqb_neq.
       + split; [reflexivity|]. split; [now right|reflexivity]. }
   destruct Start as (mid & Bank & Slots & Init & Eq). rewrite <- Eq. intro Run.
-  pose proof (fun j => SelectSlotClear.stores rc f names base j skip _ _ _ _ Init Run) as Keep.
+  pose proof (fun j => SelectSlotClear.stores rc (private_body f) names base j skip _ _ _ _ Init Run) as Keep.
   assert (Reg : forall r, r <> RAX -> registers (publish rc out) r = registers im r).
   { intros r N. unfold publish. rewrite Fr. cbn [registers put_reg put_link put_slot].
     rewrite gpr_eqb_neq by exact N. rewrite (proj1 (Keep 0)). now apply Bank. }
@@ -81,27 +80,27 @@ Proof.
     rewrite Place in T. fold base p in T. unfold count,j. lia.
 Qed.
 
-Theorem delivered rs im : shim_regs f Original (shim f pl rc) = Some rs ->
-  arguments f pl rc rs = Some im -> forall k a l, In (part k a,l) (packet f) ->
+Theorem delivered rs im : shim_regs (private_body f) Original (shim f pl rc) = Some rs ->
+  arguments f pl rc rs = Some im -> forall k a l, In (part k a,l) (packet (private_body f)) ->
   landed (via_shim priv l) k l (physical im (dest rc a)).
 Proof.
-  intros Shim Run. destruct (SelectEntrySlots.words _ _ _ Lw Fixed Ret) as (W & R & _). fold p in W,R.
-  set (ws := fast_params (fn_params f)). fold ws in W.
-  assert (Stages : early rc p = (if priv then group rc (Some true) ws (inputs f) [] else []) ++ zeros /\
-    late rc p = group rc (if priv then None else Some false) ws (inputs f) []).
+  intros Shim Run. destruct (SelectEntrySlots.words _ _ _ Lw Ret) as (W & R & _). fold p in W,R.
+  set (ws := fast_params (fn_params (private_body f))). fold ws in W.
+  assert (Stages : early rc p = (if priv then group rc (Some true) ws (inputs (private_body f)) [] else []) ++ zeros /\
+    late rc p = group rc (if priv then None else Some false) ws (inputs (private_body f)) []).
   { unfold early,late,inputs,zeros. rewrite W. unfold ws,priv,base,skipped.
     destruct (typed_locations _ _) as [[ls n] x],(has_private_entry p); now split. }
   unfold arguments in Run. fold p names in Run. rewrite (proj1 Stages),(proj2 Stages),append in Run.
   destruct (compute _ _ _ _ _) as [u|] eqn:First; [|discriminate].
-  destruct (compute rc f names u zeros) as [v|] eqn:Clear; [|discriminate].
+  destruct (compute rc (private_body f) names u zeros) as [v|] eqn:Clear; [|discriminate].
   destruct (between _ _ Clear) as [Reg Save].
-  assert (Live : live (Some priv) (packet f) (registers (installed rc rs))).
+  assert (Live : live (Some priv) (packet (private_body f)) (registers (installed rc rs))).
   { rewrite (proj1 (unchanged rc rs)). exact (SelectSlotInputs.initial _ _ _ _ W R Shim). }
-  pose proof (run _ _ _ _ names V M Lw C Fixed) as Group.
-  intros k a l I. destruct (shape _ _ _ _ V M Lw C Fixed _ _ I) as (j & b & E & K & B & _).
+  pose proof (run _ _ _ _ names V M Lw C) as Group.
+  intros k a l I. destruct (shape _ _ _ _ V M Lw C _ _ I) as (j & b & E & K & B & _).
   unfold part in E. injection E as <- <-. destruct priv.
   - destruct (Group _ _ _ Live First) as (Bank & Early & _).
-    assert (Late : live None (packet f) (registers (publish rc v))) by
+    assert (Late : live None (packet (private_body f)) (registers (publish rc v))) by
       (intros r [P|[Bad _]]; [now rewrite Reg,Bank|discriminate]).
     destruct (Group _ _ _ Late Run) as (_ & Done & Preserve).
     assert (A : active (Some true) (part k a) l = via_shim true l).
@@ -113,7 +112,7 @@ Proof.
         unfold active in Act,H; destruct (private_reg (part k a) l); discriminate).
       exact (Early _ _ _ I Act).
     + apply Done; [exact I|]. unfold active in *. destruct (private_reg (part k a) l); reflexivity || discriminate.
-  - injection First as <-. assert (Late : live (Some false) (packet f) (registers (publish rc v))) by
+  - injection First as <-. assert (Late : live (Some false) (packet (private_body f)) (registers (publish rc v))) by
       (intros r [P|[Bad _]]; [rewrite Reg by exact P; apply Live; now left|discriminate]).
     exact (proj1 (proj2 (Group _ _ _ Late Run)) _ _ _ I eq_refl).
 Qed.

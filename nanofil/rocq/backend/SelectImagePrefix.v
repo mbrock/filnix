@@ -32,28 +32,28 @@ Proof.
     constructor; [right; split; [reflexivity|apply Sub; now left]|exact All].
 Qed.
 
-Lemma public sy f pl rc : variadic_func f = false -> lower_function sy f = Some pl ->
-  exists rs, shim_regs f Original (shim f pl rc) = Some rs /\ untouched rs.
+Lemma public sy f pl rc : lower_function sy f = Some pl ->
+  exists rs, shim_regs (private_body f) Original (shim f pl rc) = Some rs /\ untouched rs.
 Proof.
-  intros Fixed L. unfold shim. destruct (has_private_entry _) eqn:H; [|now exists Original].
+  intros L. unfold shim. destruct (has_private_entry _) eqn:H; [|now exists Original].
   unfold has_private_entry in H. apply andb_true_iff in H as [_ Ret]. destruct (pl_return _); [|discriminate].
-  assert (Words : pl_incoming (entry_plan f pl) = fast_params (fn_params f)).
-  { pose proof (lowered_words _ _ _ L) as W. unfold body_params in W. rewrite Fixed in W.
+  assert (Words : pl_incoming (entry_plan f pl) = fast_params (body_params f)).
+  { pose proof (lowered_words _ _ _ L) as W.
     unfold entry_plan,share_param_lowers. destruct (shared_flights _); exact W. }
   rewrite Words. destruct (typed_locations _ _) as [[ls n] x] eqn:T.
-  assert (Sub : incl ls (inputs f)) by (unfold inputs; rewrite T; apply incl_refl).
-  pose proof (loads _ (fast_params (fn_params f)) _ [] Sub (Forall_nil _)) as All.
+  assert (Sub : incl ls (inputs (private_body f))) by (unfold inputs; cbn [private_body fn_params]; rewrite T; apply incl_refl).
+  pose proof (loads _ (fast_params (body_params f)) _ [] Sub (Forall_nil _)) as All.
   enough (forall rs, untouched rs -> exists out,
-    shim_regs f rs (private_shim_acc (fast_params (fn_params f)) ls [] ++
+    shim_regs (private_body f) rs (private_shim_acc (fast_params (body_params f)) ls [] ++
       [label (private_label (cx_name (rc_cx rc)))]) = Some out /\ untouched out) as Run by (apply Run; now intro).
   induction All as [|l lines Case All IH]; intros rs U; [now exists rs|].
-  assert (Stack : forall i, In (LocStack i) (inputs f) -> stack_arg f (16+8*i) = true).
+  assert (Stack : forall i, In (LocStack i) (inputs (private_body f)) -> stack_arg (private_body f) (16+8*i) = true).
   { intros i I. apply existsb_exists. exists (LocStack i). split; [exact I|apply Z.eqb_refl]. }
   destruct Case as [[-> I]|[-> I]].
-  - specialize (Stack 0 I). change (stack_arg f 16 = true) in Stack.
+  - specialize (Stack 0 I). change (stack_arg (private_body f) 16 = true) in Stack.
     simpl shim_regs. rewrite Stack. apply IH.
     intro h. destruct h; apply U.
-  - specialize (Stack 1 I). change (stack_arg f 24 = true) in Stack.
+  - specialize (Stack 1 I). change (stack_arg (private_body f) 24 = true) in Stack.
     simpl shim_regs. rewrite Stack. apply IH.
     intro h. destruct h; apply U.
 Qed.
@@ -103,8 +103,8 @@ Qed.
 Definition suffix f pl := skipn (List.length (rc_saves rc) + 1) (transfers f pl rc).
 
 Lemma prefix f pl rs : pl_return pl = Registers -> untouched rs ->
-  compute rc f (symbolic_labels (allocated_tail f pl rc)) (start_image rs) (transfers f pl rc) =
-  compute rc f (symbolic_labels (allocated_tail f pl rc)) (installed rc rs) (suffix f pl).
+  compute rc (private_body f) (symbolic_labels (allocated_tail f pl rc)) (start_image rs) (transfers f pl rc) =
+  compute rc (private_body f) (symbolic_labels (allocated_tail f pl rc)) (installed rc rs) (suffix f pl).
 Proof.
   intros Ret U. assert (E : pl_return (entry_plan f pl) = Registers).
   { unfold entry_plan,share_param_lowers. destruct (shared_flights f); exact Ret. }

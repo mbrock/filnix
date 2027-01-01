@@ -115,7 +115,7 @@ Proof.
 Qed.
 
 Lemma install f pl im : frame_encodable (rc_cx rc) ->
-  compute rc f (symbolic_labels (allocated_tail f pl rc)) im (header rc) = Some (publish rc im).
+  compute rc (private_body f) (symbolic_labels (allocated_tail f pl rc)) im (header rc) = Some (publish rc im).
 Proof.
   intro Fits. unfold header,publish. destruct (rc_framed rc); [|reflexivity].
   set (b := cx_base (rc_cx rc)). set (o := origin_label (cx_name (rc_cx rc)) "c").
@@ -129,19 +129,19 @@ Proof.
   { pose proof (base_bounds _ _ Ready). unfold frame_encodable in Fits. rewrite !fits_signed_iff.
     change (size_modulus S32 / 2) with 2147483648. unfold b. lia. }
   assert (Store : forall d mid, fits_signed S32 (-d) = true -> slot_test rc d = true ->
-    transfer rc f (symbolic_labels (allocated_tail f pl rc)) mid (ins "mov" "q" [reg "rax";mem (-d) "rbp"]) =
+    transfer rc (private_body f) (symbolic_labels (allocated_tail f pl rc)) mid (ins "mov" "q" [reg "rax";mem (-d) "rbp"]) =
       Some (put_slot mid d (registers mid RAX))).
   { intros d mid Fit Test. pose proof (decode_stack_store d "rax" RAX Fit eq_refl) as D.
     unfold ins in D |- *. cbn [transfer]. rewrite D. cbn [move store_source]. now rewrite Z.opp_involutive,Test. }
-  assert (Rip : forall mid, transfer rc f (symbolic_labels (allocated_tail f pl rc)) mid
+  assert (Rip : forall mid, transfer rc (private_body f) (symbolic_labels (allocated_tail f pl rc)) mid
     (ins "lea" "q" [rip o;reg "rax"]) = Some (put_reg mid RAX (Origin o))).
   { intro mid. pose proof (Amd64EmitHeader.decode_origin o "rax" RAX eq_refl) as D.
     unfold ins in D |- *. cbn [transfer]. now rewrite D,Label. }
-  assert (Addr : forall mid, transfer rc f (symbolic_labels (allocated_tail f pl rc)) mid
+  assert (Addr : forall mid, transfer rc (private_body f) (symbolic_labels (allocated_tail f pl rc)) mid
     (ins "lea" "q" [mem (-b) "rbp";reg "rax"]) = Some (put_reg mid RAX (Address b))).
   { intro mid. pose proof (Amd64EmitHeader.decode_frame_address b "rax" RAX (proj1 Both) eq_refl) as D.
     unfold ins in D |- *. cbn [transfer]. now rewrite D,Z.opp_involutive. }
-  assert (Read : transfer rc f (symbolic_labels (allocated_tail f pl rc)) im
+  assert (Read : transfer rc (private_body f) (symbolic_labels (allocated_tail f pl rc)) im
     (ins "mov" "q" [mem thread_top_frame "rdi";reg "rax"]) = Some (put_reg im RAX (link im))) by reflexivity.
   unfold origin_store. fold b o. replace (eight - b) with (-(b-8)) by (unfold eight; lia).
   cbn [app compute]. rewrite Read,(Store b _ (proj1 Both) Base),Rip,(Store _ _ (proj2 Both) Orig),Addr.

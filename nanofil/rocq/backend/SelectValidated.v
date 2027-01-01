@@ -18,6 +18,7 @@ From Backend Require Import Asm Plan Fuse Abi Layout Emit Regs Amd64StaticUsesLi
 From Backend Require Amd64Frame Amd64Word SelectBodyEntry.
 From Backend Require SelectLayout SelectWindows SelectLocalSource SelectLocalPrefix SelectLocalInit SelectInvoke Amd64FullCheck.
 From Backend Require Gimso Encode SelectEntryStructure SelectParameters SelectPairForms SelectBinaryItems.
+From Backend Require Amd64Setjmp SelectVariadicInputs SelectPointerItems SelectPointerStoreItems.
 From Backend Require SelectGetterSource SelectAllocItems SelectIntToFloatItems SelectFloatItems SelectCursorItems SelectSpanItems.
 From Backend Require SelectGetterConverse SelectForwardSource SelectLoadItems SelectStoreItems SelectPlainItems SelectPlainWide SelectPlainRest.
 From Backend Require Located LocatedLive SelectOrigin SelectPollStep SelectPollLayout SelectFused
@@ -318,13 +319,15 @@ Proof.
   match type of Simple with context [Let _ ?k _ _] => destruct k end; discriminate || auto.
 Qed.
 
-(** A scalar access can also match a local access or a load that
-    traps on a null pointer. We reduce the two heap checks without
-    discarding the other ways to select the same instruction. *)
-Definition access x := SelectLoadItems.residual x || SelectPointerForm.fam_pointer_load x ||
+(** A heap access can also match a local access or a load that traps
+    on a null pointer. We reduce scalar and pointer loads and stores
+    without discarding the other ways to select the same instruction. *)
+Definition access x := SelectLoadItems.residual x || SelectPointerItems.residual x ||
   SelectStoreItems.residual x || SelectCasForm.fam_cas x || SelectNullLoad.fam_null_load x ||
-  SelectTouch.fam_touch x || SelectLocalForm.fam_local_access x || SelectClearForm.fam_clear x ||
-  SelectClearForm.fam_variable x || SelectClearForm.fam_atomic_store x.
+  SelectTouch.fam_touch x || SelectLocalForm.fam_local_access x ||
+  SelectPointerStoreItems.residual SelectPointerStoreItems.Clear x ||
+  SelectPointerStoreItems.residual SelectPointerStoreItems.VariableStore x ||
+  SelectPointerStoreItems.residual SelectPointerStoreItems.Atomic x.
 
 (** A plain [Let] can fail selection only when it converts an
     extended literal. The literal needs no slot, so the entry check
@@ -360,11 +363,12 @@ Lemma reduction os pad obj i f pl rc n eb pos op : valid md = Some true ->
 Proof.
   intros V Built Enc Globals M Low C EntryOK B Op x Member.
   assert (Load : SelectLoadForm.fam_load x = SelectLoadItems.residual x).
-  { pose proof (SelectLoadItems.encoded _ _ _ _ _ V Built Enc Member) as H.
-    destruct (SelectLoadForm.fam_load x), (SelectLoadItems.residual x); intuition discriminate. }
+  { apply Bool.eq_true_iff_eq. exact (SelectLoadItems.encoded _ _ _ _ _ V Built Enc Member). }
+  assert (Pointer : SelectPointerForm.fam_pointer_load x = SelectPointerItems.residual x).
+  { apply Bool.eq_true_iff_eq. exact (SelectPointerItems.encoded _ _ _ _ _ V Built Enc Member). }
   assert (Store : SelectStoreForm.fam_store x = SelectStoreItems.residual x).
-  { pose proof (SelectStoreItems.encoded _ _ _ _ _ V Built Enc Member) as H.
-    destruct (SelectStoreForm.fam_store x), (SelectStoreItems.residual x); intuition discriminate. }
+  { apply Bool.eq_true_iff_eq. exact (SelectStoreItems.encoded _ _ _ _ _ V Built Enc Member). }
+  pose proof (fun k => SelectPointerStoreItems.encoded md os pad obj x k V Built Enc Member) as Write.
   destruct op as [idx [[inst| | |]|acts]|]; try reflexivity.
   { pose proof (SelectPlainRest.reduction borrowed enabled md os x n eb pos idx inst
       V Built Member eq_refl (entry_frame _ _ _ _ EntryOK)) as Other.
@@ -376,7 +380,7 @@ Proof.
     - unfold check. rewrite (SelectPlainWide.rejected borrowed enabled md x n eb pos idx d k o args eq_refl Wide).
       split; discriminate.
     - split; [reflexivity|]. intros _. exact (instruction os pad obj x n eb pos _ V Built Enc Member EntryOK eq_refl Simple). }
-  1,4: change (check x = true <-> access x = true); unfold access; rewrite <- Load,<- Store;
+  1,4: change (check x = true <-> access x = true); unfold access; rewrite <- Load,<- Pointer,<- Store,<- !Write;
     unfold check,family_with; destruct n; repeat rewrite orb_false_r; reflexivity.
   { change (check x = true <-> SelectForwardSource.residual x = true).
     rewrite <- (SelectForwardSource.reduced _ _ _ n eb pos idx _ V Built Member eq_refl).
@@ -422,26 +426,30 @@ Proof.
 Qed.
 
 (** The private entry copies the first two stack words in full. The
-    parameter checker expects only the low half for a single. For a
-    fixed argument list, this is the only disagreement the compiler
-    can produce between the prologue and the expected arguments. *)
+    parameter checker expects only the low half for a single. The
+    extra pointer to a variadic snapshot introduces no further
+    disagreement between the prologue and the expected arguments. *)
 Lemma arguments code pad obj i f pl rc : valid md = Some true -> Gimso.compiles_to_amd64 md code ->
   Encode.encode_lines pad code = inl obj -> In (IFunc f) md ->
   lower_function (module_symbols md) f = Some pl -> allocated_context (module_symbols md) f pl = Some rc ->
   setjmp_func f = false ->
-  (check (Item i f pl rc Entry) = true <-> SelectEntryStructure.remaining f pl rc (SelectParameters.compatible f pl)).
+  (check (Item i f pl rc Entry) = true <-> SelectEntryStructure.remaining f pl (SelectParameters.compatible f pl)).
 Proof.
   intros V Built Enc M L C Plain. unfold check.
   rewrite (SelectEntryStructure.entry md code pad obj f pl rc borrowed enabled i Entry V Built Enc M L C (or_introl eq_refl)).
-  unfold SelectEntryStructure.remaining. destruct (variadic_func f) eqn:Var; [reflexivity|].
+  unfold SelectEntryStructure.remaining,SelectEntryStructure.image.
   destruct (pl_return pl) eqn:Ret; [|intuition discriminate].
-  now rewrite (SelectParameters.ordinary _ _ _ _ _ _ _ V Built Enc M L C Var Ret Plain).
+  destruct (variadic_func f) eqn:Var.
+  - pose proof (SelectVariadicInputs.body _ _ _ _ _ _ _ V Built Enc M L C Ret) as Body.
+    fold (SelectEntryStructure.variadic_image f pl rc) in Body.
+    rewrite Body,(Amd64Setjmp.no_setjmp_sites _ _ _ L Plain). tauto.
+  - now rewrite (SelectParameters.ordinary _ _ _ _ _ _ _ V Built Enc M L C Var Ret Plain).
 Qed.
 
 Definition bodies :=
    forall i f pl rc, nth_error md i = Some (IFunc f) -> lower_function (module_symbols md) f = Some pl ->
      allocated_context (module_symbols md) f pl = Some rc ->
-     setjmp_func f = false /\ SelectEntryStructure.remaining f pl rc (SelectParameters.compatible f pl) /\
+     setjmp_func f = false /\ SelectEntryStructure.remaining f pl (SelectParameters.compatible f pl) /\
      forall n eb, nth_error (allocated_blocks pl) n = Some eb -> instructions i f pl rc n eb.
 
 (** The source names and the function bodies account for every

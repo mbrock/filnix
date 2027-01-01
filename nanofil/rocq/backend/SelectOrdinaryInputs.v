@@ -7,7 +7,7 @@ From Nanofil Require IRNotation.
 From Backend Require Import Plan Abi Layout Regs Amd64Survives Amd64StaticUsesLines
   Amd64AuditInterface Amd64Compiled Amd64AuditCompiler Amd64Labels Located LocatedAllocation
   SelectRep SelectInstall SelectHomes SelectDriver.
-From Backend Require Amd64Setjmp SelectParameterCount SelectImageExecution SelectMapEntry Gimso Encode.
+From Backend Require Amd64Setjmp SelectImageOrdinary SelectParameterCount SelectImageExecution SelectMapEntry Gimso Encode.
 Import ListNotations.
 Local Open Scope Z_scope.
 
@@ -25,7 +25,7 @@ Proof.
   exists im. split; [exact Run|].
   rewrite (proj2 (SelectImageExecution.checked _ _ _ _ _ _ _ V Built Enc M L C Fixed Ret)).
   split; [intros [_ [_ H]]; exact (H _ Run)|]. intro Tests. split; [exact Sites|].
-  split; [exact (SelectParameterCount.compiled _ _ _ _ _ V Built Enc M)|].
+  pose proof (SelectParameterCount.compiled _ _ _ _ _ V Built Enc M) as Fit. rewrite (SelectImageOrdinary.fixed_body _ Fixed) in Fit. split; [exact Fit|].
   intros other Eq. rewrite Run in Eq. injection Eq as <-. exact Tests.
 Qed.
 

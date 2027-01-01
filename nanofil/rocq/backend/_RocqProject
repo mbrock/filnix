@@ -3377,6 +3377,7 @@ SelectCompareItems.v
 SelectExtendItems.v
 SelectShiftItems.v
 SelectLocalStructure.v
+SelectLocalBudget.v
 SelectEntryStructure.v
 SelectAddressItems.v
 SelectItopItems.v
@@ -3414,6 +3415,7 @@ SelectParamMove.v
 SelectParamGroup.v
 SelectParamImage.v
 SelectParameters.v
+SelectVariadicInputs.v
 SelectPairChecks.v
 SelectPairEncoding.v
 SelectPairForms.v
@@ -3426,6 +3428,8 @@ SelectAccessOrigin.v
 SelectAccessInputs.v
 SelectLoadItems.v
 SelectStoreItems.v
+SelectPointerItems.v
+SelectPointerStoreItems.v
 SelectForwardItems.v
 SelectForwardSource.v
 SelectSpanItems.v
@@ -3435,6 +3439,12 @@ SelectRetains.v
 SelectForwardPipeline.v
 SelectSavedCopies.v
 SelectSavedLayout.v
+SelectSavedStep.v
+SelectSavedFrame.v
+SelectSavedDistinct.v
+SelectSavedResume.v
+SelectSavedWindow.v
+SelectSavedContinue.v
 SelectPlainItems.v
 SelectPlainWide.v
 SelectPlainRest.v

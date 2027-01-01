@@ -51,14 +51,14 @@ Hypothesis C : allocated_context (module_symbols md) f pl = Some rc.
 Hypothesis Fixed : variadic_func f = false.
 Hypothesis Ret : pl_return pl = Registers.
 
-Theorem execution rs : (exists im, arguments f pl rc rs = Some im) <-> stack_words f <= 268435454.
+Theorem execution rs : (exists im, arguments f pl rc rs = Some im) <-> stack_words (private_body f) <= 268435454.
 Proof.
-  assert (Words : pl_incoming (entry_plan f pl) = fast_params (fn_params f)).
-  { pose proof (lowered_words _ _ _ L) as W. unfold body_params in W. rewrite Fixed in W.
+  assert (Words : pl_incoming (entry_plan f pl) = fast_params (fn_params (private_body f))).
+  { pose proof (lowered_words _ _ _ L) as W.
     unfold entry_plan,share_param_lowers. destruct (shared_flights _); exact W. }
   unfold arguments. split.
   - intros [im Run]. destruct (compute _ _ _ _ _) as [mid|]; [|discriminate].
-    exact (needed _ _ _ Words (executed _ _ _ _ _ _ Run)).
+    exact (needed _ (private_body f) _ Words (executed _ _ _ _ _ _ Run)).
   - intro Limit. destruct (SelectFrameEncoding.compiled _ _ _ _ _ V Built Enc M)
       as (p & r & Low & Context & _ & _ & Fits).
     rewrite L in Low. injection Low as <-. rewrite C in Context. injection Context as <-.
@@ -67,8 +67,8 @@ Proof.
     rewrite (SelectImageOrdinary.parts _ _ _ _ Ready Ret),!Forall_app in Real.
     destruct Real as [Before [_ [After _]]].
     destruct (execute _ _ _ (symbolic_labels (allocated_tail f pl rc)) (installed rc rs)
-      (SelectImageBank.start _ _ _ Words Ready Fits Limit Before)) as [mid A].
-    rewrite A. apply execute. exact (finish _ _ _ Words Ready Fits Limit After).
+      (SelectImageBank.start _ (private_body f) _ Words Ready Fits Limit Before)) as [mid A].
+    rewrite A. apply execute. exact (finish _ (private_body f) _ Words Ready Fits Limit After).
 Qed.
 
 (** With the size and snapshot checks settled, the only questions
@@ -82,7 +82,7 @@ Theorem checked :
       parameters im (allocated_placement f pl rc) (args_of f) (incoming_registers pl) = true).
 Proof.
   destruct (ordinary _ _ _ _ _ _ _ V Built Enc M L C Fixed Ret) as (rs & _ & _ & Image & _ & Check).
-  rewrite Check,Image, <- (execution rs). destruct (pl_sites pl) as [|site sites].
+  pose proof (execution rs) as Run. rewrite (fixed_body _ Fixed) in Run. rewrite Check,Image, <- Run. destruct (pl_sites pl) as [|site sites].
   - split; [tauto|]. split.
     + intros [_ [im [A Tests]]]. split; [reflexivity|]. split; [now exists im|].
       intros other B. rewrite A in B. injection B as <-. exact Tests.

@@ -10,7 +10,7 @@ From Backend Require Import Plan Abi Layout Regs Located LocatedAllocation Amd64
   SelectRep SelectInstall SelectHomes SelectDriver SelectBodyShim.
 From Backend Require Encode Gimso Amd64EmitAllocation Amd64AllocatedClasses Amd64WordCompiler Amd64LocalAccessSource
   RegsProof LocatedSlots LocatedFrameDemand SelectVariadicDepth SelectFrameEncoding SelectPollLayout
-  SelectFamilies SelectLocalStructure SelectRuntime SelectRetained SelectMapEntry SelectBodyEntry SelectBufferPreserve.
+  SelectFamilies SelectLocalStructure SelectLocalBudget SelectRetained SelectMapEntry SelectBodyEntry SelectBufferPreserve.
 Import ListNotations.
 Local Open Scope Z_scope.
 
@@ -98,24 +98,27 @@ Definition variadic_image f pl rc :=
       forallb (fun entry => unchanged_lower rs (snd entry)) src
   | _,_ => false end.
 
-(** For fixed arguments the first reduction uses the symbolic image
-    of the prologue. Once we know the function takes the ordinary
-    entry, the assignment of stack arguments gives the same answer. *)
-Definition remaining f pl rc (fixed : bool) := pl_return pl = Registers /\
+(** We first run the prologue symbolically. For either calling
+    convention the assignment of stack arguments will give the same
+    answer. The variadic entry also checks that the frame reserves
+    enough space for the function's local objects. *)
+Definition image f pl rc := if variadic_func f then variadic_image f pl rc else checked_image f pl rc.
+
+Definition remaining f pl (inputs : bool) := pl_return pl = Registers /\
   (forall n, In (n,Extended) (function_temps f) -> ~ LocatedFrameDemand.keep f pl n) /\
-  (if variadic_func f then SelectRuntime.local_target f rc && variadic_image f pl rc
-   else fixed) = true.
+  inputs = true.
 
 Lemma reduced md sy f pl rc : valid md = Some true -> In (IFunc f) md ->
   lower_function sy f = Some pl -> allocated_context sy f pl = Some rc ->
   0 <= depth rc -> fits_signed S32 (depth rc) = true ->
   (SelectFamilies.entry_ok f pl rc = true \/ SelectBodyEntry.body_ok f pl rc = true <->
-   remaining f pl rc (checked_image f pl rc)).
+   remaining f pl (image f pl rc)).
 Proof.
   intros V M L C Pos Fit. destruct (Amd64EmitAllocation.validated_entry _ _ V M) as ([b ph xs j] & bs & B & Ph).
   cbn [b_phis] in Ph. subst ph.
   assert (Fits : frame_encodable (rc_cx rc)) by (apply fits_signed_iff in Fit; exact (Z.lt_le_incl _ _ (proj2 Fit))).
-  unfold SelectFamilies.entry_ok,SelectBodyEntry.body_ok,remaining,variadic_image.
+  unfold SelectFamilies.entry_ok,SelectBodyEntry.body_ok,remaining,image,variadic_image.
+  rewrite (SelectLocalBudget.target _ _ _ _ _ V M L C).
   rewrite (SelectLocalStructure.reduced _ _ _ _ _ V M L C Fits), (SelectLocalStructure.entry_order _ _ V M).
   rewrite (SelectLocalStructure.validated_order _ (Amd64LocalAccessSource.checked_locals _ _ V M)).
   rewrite B, <- (homes _ _ _ _ _ V M L C Fits). destruct (pl_return pl) as [|n]; [|intuition discriminate].
@@ -129,7 +132,7 @@ Theorem entry md code rest obj f pl rc borrowed enabled i act :
   In (IFunc f) md -> lower_function (module_symbols md) f = Some pl ->
   allocated_context (module_symbols md) f pl = Some rc -> act = Entry \/ act = PrivateEntry ->
   (SelectFamilies.family_with borrowed enabled md (Item i f pl rc act) = true <->
-   remaining f pl rc (checked_image f pl rc)).
+   remaining f pl (image f pl rc)).
 Proof.
   intros V Built Enc M L C Kind.
   destruct (SelectFrameEncoding.compiled _ _ _ _ _ V Built Enc M) as (p & r & Low & Context & [Pos _] & Fit & _).

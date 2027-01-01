@@ -4,8 +4,8 @@
 From Stdlib Require Import List Bool ZArith Lia.
 From Nanofil Require Import Term Syntax Validate Semantics.
 From Backend Require Import Plan Abi Layout Regs Amd64Survives Amd64StaticUsesLines
-  Amd64EmitFrame SelectRep SelectHomes SelectParameterHomes.
-From Backend Require SelectPollLayout SelectFrameEncoding SelectImageExecution Gimso Encode.
+  Amd64EmitFrame LocatedAllocation SelectRep SelectHomes SelectParameterHomes.
+From Backend Require SelectPollLayout SelectFrameEncoding SelectImageExecution SelectImageOrdinary Gimso Encode.
 Import ListNotations.
 Local Open Scope list_scope.
 Local Open Scope Z_scope.
@@ -60,13 +60,13 @@ Qed.
     cannot hold parameters, and the thread pointer occupies a third. *)
 Theorem capacity md f pl rc : valid md = Some true -> In (IFunc f) md ->
   lower_function (module_symbols md) f = Some pl -> allocated_context (module_symbols md) f pl = Some rc ->
-  8 * (Z.of_nat (length (fast_params (fn_params f))) - 4) <= depth rc.
+  8 * (Z.of_nat (length (fast_params (body_params f))) - 4) <= depth rc.
 Proof.
-  intros V M L C. pose proof (valid_temp_names _ _ V M) as Names.
-  unfold temp_defs in Names. rewrite map_app,map_map in Names. apply NoDup_app_remove_r in Names.
-  assert (D : NoDup (KThread :: keys (fn_params f))).
+  intros V M L C. pose proof (valid_function_temps _ _ V M) as Names.
+  unfold function_temps in Names. rewrite map_app,map_map in Names. apply NoDup_app_remove_r in Names.
+  assert (D : NoDup (KThread :: keys (body_params f))).
   { constructor; [|now apply distinct]. intro I. destruct (member _ _ I) as (n & _ & E). intuition discriminate. }
-  assert (All : forall k, In k (KThread :: keys (fn_params f)) -> belongs f k).
+  assert (All : forall k, In k (KThread :: keys (body_params f)) -> belongs f k).
   { intros k [<-|I]; [constructor|]. destruct (member _ _ I) as (n & N & [->|[-> J]]); now constructor. }
   destruct (count _ _ _ _ _ V M L C D All) as (xs & U & Len & Here).
   pose proof (SelectPollLayout.ready _ _ _ _ _ V M L C) as R.
@@ -104,18 +104,18 @@ Qed.
 
 Theorem bounded md f pl rc : valid md = Some true -> In (IFunc f) md ->
   lower_function (module_symbols md) f = Some pl -> allocated_context (module_symbols md) f pl = Some rc ->
-  8 * stack_words f <= depth rc.
+  8 * stack_words (private_body f) <= depth rc.
 Proof.
   intros V M L C. pose proof (capacity _ _ _ _ V M L C) as Cap.
   pose proof (base_bounds _ _ (SelectPollLayout.ready _ _ _ _ _ V M L C)) as Bounds.
-  unfold stack_words,typed_locations,depth in *. destruct (bank_locations _ _ _ _) as [[ls n] y] eqn:B.
+  unfold stack_words,typed_locations,depth in *. cbn [fn_params private_body]. destruct (bank_locations _ _ _ _) as [[ls n] y] eqn:B.
   pose proof (bank _ _ _ _ _ _ _ B) as Fit. rewrite length_map in Fit.
   change (Z.min (Z.of_nat (length (form_short_regs Registers))) (8-0)) with 4 in Fit.
   cbn [fst snd]. lia.
 Qed.
 
 Theorem compiled md code rest obj f : valid md = Some true -> Gimso.compiles_to_amd64 md code ->
-  Encode.encode_lines rest code = inl obj -> In (IFunc f) md -> stack_words f <= 268435454.
+  Encode.encode_lines rest code = inl obj -> In (IFunc f) md -> stack_words (private_body f) <= 268435454.
 Proof.
   intros V Built Enc M. destruct (SelectFrameEncoding.compiled _ _ _ _ _ V Built Enc M)
     as (pl & rc & L & C & Fit & _). pose proof (bounded _ _ _ _ V M L C). lia.
@@ -131,5 +131,5 @@ Theorem image md code rest obj f pl rc : valid md = Some true -> Gimso.compiles_
 Proof.
   intros V Built Enc M L C Fixed Ret.
   rewrite (proj1 (SelectImageExecution.checked _ _ _ _ _ _ _ V Built Enc M L C Fixed Ret)).
-  pose proof (compiled _ _ _ _ _ V Built Enc M). tauto.
+  pose proof (compiled _ _ _ _ _ V Built Enc M) as Fit. rewrite (SelectImageOrdinary.fixed_body _ Fixed) in Fit. tauto.
 Qed.
