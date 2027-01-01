@@ -3193,6 +3193,7 @@ RemoteReturn.v
 RemoteExternal.v
 RemoteThunkReturn.v
 RemoteThunk.v
+RemoteCompiled.v
 RemoteFree.v
 RemoteDispatch.v
 RemoteDispatchMiss.v
