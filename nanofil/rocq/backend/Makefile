@@ -542,6 +542,7 @@ AMD64 = Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Asm Amd64Xmm Amd64Tota
   OutsideEntry OpaqueService OpaqueIdentity \
   OpaqueMachine OpaqueRoute OpaqueLines OpaquePayload OpaqueSite OpaqueLoader \
   ReplayWitness ServiceLink ServiceOld ServiceRows ServiceReplay ServiceBoundary \
+  ServiceRequest ServiceReply ServiceReplyControl \
   ServiceControl ServiceReplayControl ServiceBoundaryControl ServiceDelivery ServiceDeliveryControl \
   ServiceTyped ServiceReach ServiceProducer ServiceProducerControl ServiceTypedControl \
   ServiceCut ServiceFree ServiceCutReach ServiceConsumer \
