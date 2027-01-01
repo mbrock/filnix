@@ -2915,6 +2915,7 @@ ColdExclusive.v
 ColdPermission.v
 ColdAliases.v
 ColdAddress.v
+ColdAtomic.v
 EntryShadow.v
 EntrySpace.v
 EntryOpaque.v
