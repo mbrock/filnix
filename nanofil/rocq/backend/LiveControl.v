@@ -5,7 +5,7 @@ From Nanofil Require Import Term Syntax Values Memory Semantics.
 From Backend Require Import Asm Amd64Machine Amd64Flow Amd64ProcedureLoop SelectTerms SelectRuntime SelectCrossEdge SelectDriver ImageViews.
 From Backend Require ResolutionControl DirectGrants DirectGetter DirectManifest NextChoice Joint ImageRedirect SelectFree NativeEntry BufferedOrigin SelectGetterRun.
 From Backend Require LinkedSafety LinkedStack.
-From Backend Require LiveEntry LiveDeliver LiveFrames.
+From Backend Require LiveEntry LiveDeliver.
 From Backend Require Import LiveFiles LiveRuntime.
 Import ListNotations.
 Local Open Scope string_scope.
@@ -89,15 +89,15 @@ Proof.
     + discriminate.
     + now right.
     + intros _. exact Frame.
-  - intros i D origin how p u j q d c A B w _ _ _ Called. destruct (LiveFrames.only _ _ _ _ Called) as [-> _]. exact (honest_at j).
+  - intros i D origin how p u j q d c A B w _ _ _ Called. destruct (LinkedStack.only_entry Called) as [-> _]. exact (honest_at j).
   - intros i D c how _ _ _ n E Bad. unfold provide in E. apply andb_true_iff in E as [I E].
     apply term_eqb_eq in E. subst n. destruct (indices i) as [->| ->]; discriminate.
-  - intros i D c how Called _ _ Buffered. destruct (LiveFrames.only _ _ _ _ Called) as [_ ->]. discriminate.
+  - intros i D c how Called _ _ Buffered. destruct (LinkedStack.only_entry Called) as [_ ->]. discriminate.
 Qed.
 Example external : LinkedSafety.library_contract image choices runtime V root first passes.
 Proof.
   constructor; unfold LinkedSafety.covers, LinkedSafety.at_entry, LinkedSafety.files; rewrite same_build.
-  all: intros i D c how Called Frame _ x Member _; exact (grants i D c how x Frame Member (proj1 (LiveFrames.only _ _ _ _ Called))).
+  all: intros i D c how Called Frame _ x Member _; exact (grants i D c how x Frame Member (proj1 (LinkedStack.only_entry Called))).
 Qed.
 Example reached : NativeEntry.called_at files locate units relocate V (NextChoice.links files (DirectManifest.owner providers))
   root first root empty_frame first BufferedOrigin.ordinary /\ DirectGrants.frame first (call_machine first) /\

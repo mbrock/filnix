@@ -4,15 +4,54 @@
     return restores the registration saved for that caller. *)
 From Stdlib Require Import List String ZArith Lia.
 From Stdlib Require Fin.
-From Nanofil Require Import Term.
+From Nanofil Require Import Term Semantics.
 From Backend Require Import Amd64Machine SelectRep SelectTerms SelectRuntime
   SelectContext SelectCrossEdge FunctionImage ImageViews ImageExtended.
 From Backend Require Joint NativeEntry BufferedOrigin BufferedEvent FastEvent GenericMiss
   DirectManifest NextChoice DirectProvider SelectLibrary SelectImport.
 Local Open Scope Z_scope.
 
+(** A [[getter]] can run in another file without starting a new IR
+    call. If the linker supplies no compiled functions, every saved
+    caller therefore has the original call and its registered bytes.
+    This also holds when the caller passes its arguments in a buffer. *)
+Section NoProviders.
+Context {count : nat} {files : Fin.t count -> file} {locate : Z -> option (Fin.t count * nat)}
+  {units : Fin.t count -> nat} {relocate : Fin.t count -> string -> option Z}
+  {V : @views count} {start : Fin.t count} {first : function_call} {extra : list Values.ptr}.
+Let links := NextChoice.links files (DirectManifest.owner nil).
+Let initial := registered_frame (at_file V start).
+
+Lemma unchanged log rest i j D c how :
+  explains_extended_roots (extra:=extra) files locate units relocate V links start first log rest i j D c how ->
+  (D = initial /\ c = first) /\ Forall (fun r => saved (fst r) = initial /\ parent (fst r) = first) rest.
+Proof.
+  assert (Absent : forall ge n, links ge n = None).
+  { intros ge n. unfold links,NextChoice.links. destruct (find_fn ge n); reflexivity. }
+  intro E. induction E; cbn zeta in *.
+  1: split; [now split|constructor].
+  all: try solve [split; [apply IHE|constructor; apply IHE]].
+  all: try solve [destruct IHE as [_ Rest]; inversion Rest; subst; now split].
+  all: try match goal with
+    | R : context [@BufferedEvent.buffered_call_roots] |- _ => inversion R; subst; cbn zeta in *
+    end.
+  all: match goal with
+    | R : direct_route _ _ _ _ _ _ |- _ => destruct R as [Bad _]
+    | R : routes _ _ _ _ _ _ |- _ => destruct R as [Bad _]
+    | R : generic_route _ _ _ _ _ _ |- _ => destruct R as [Bad _]
+    | R : context [@FastEvent.fast_roots] |- _ => apply FastEvent.grounded in R as (_ & _ & (n & Bad) & _)
+    | R : context [@GenericMiss.miss_roots] |- _ => apply GenericMiss.grounded in R as (_ & _ & (n & Bad) & _)
+    end; rewrite Absent in Bad; discriminate.
+Qed.
+
+Theorem only_entry {i D c how} :
+  NativeEntry.called_at_roots (extra:=extra) files locate units relocate V links start first i D c how ->
+  D = initial /\ c = first.
+Proof. intros (log & rest & p & _ & _ & E). exact (proj1 (unchanged _ _ _ _ _ _ _ E)). Qed.
+End NoProviders.
+
 Section Stack.
-Context {count : nat}.
+Context {count : nat} {extra : list Values.ptr}.
 Local Abbreviation id := (Fin.t count).
 Variable raw : id -> file.
 Variable units : id -> nat.
@@ -44,10 +83,11 @@ Proof.
   - right. lia.
 Qed.
 
-(** The saved bounds matter on return. In particular, a getter keeps
-    its caller's registration even though the machine changes files. *)
+(** The saved bounds matter on return. A getter keeps its caller's
+    registration even though the machine changes files. A library's
+    private [[root|roots]] do not change the bounds of a stack frame. *)
 Lemma history log rest i caller D c how :
-  explains_extended files locate units relocate V L start first log rest i caller D c how ->
+  explains_extended_roots (extra:=extra) files locate units relocate V L start first log rest i caller D c how ->
   bounded D c /\ Forall (fun fh => bounded (FunctionImage.saved (fst fh)) (parent (fst fh))) rest.
 Proof.
   induction 1; cbn zeta in *.
@@ -81,12 +121,13 @@ Qed.
     together with the private bytes that the external caller supplied. *)
 Definition on_stack := forall j D, within D -> honest (active_world V j D) (rt (files j)).
 
-Lemma reached i D c how : NativeEntry.called_at files locate units relocate V L start first i D c how -> within D.
+Lemma reached i D c how :
+  NativeEntry.called_at_roots (extra:=extra) files locate units relocate V L start first i D c how -> within D.
 Proof.
   intros (log & rest & p & _ & _ & Why). exact (proj1 (proj1 (history _ _ _ _ _ _ _ Why))).
 Qed.
 
-Theorem child : on_stack -> Joint.RuntimeAtChild raw units V providers locate relocate start first.
+Theorem child : on_stack -> Joint.RuntimeAtChild_roots (extra:=extra) raw units V providers locate relocate start first.
 Proof.
   intros Runtime i D origin how p u j q d c A B w _ _ _ Called.
   exact (Runtime j d (reached _ _ _ _ Called)).
@@ -98,7 +139,7 @@ Theorem getter i D c how : on_stack ->
   (forall n j q, DirectProvider.check files locate relocate V i n = true -> getter_route files locate i j q n ->
     getter_binding files (active_world V i D) i j n ->
     cold_sites files locate relocate (active_world V i D) (active_world V j D) i (BufferedOrigin.lender c) j q n) ->
-  NativeEntry.called_at files locate units relocate V L start first i D c how ->
+  NativeEntry.called_at_roots (extra:=extra) files locate units relocate V L start first i D c how ->
   DirectProvider.contract files locate relocate V i D (BufferedOrigin.lender c).
 Proof.
   intros Runtime Cold Called n j q Check Route Bind.

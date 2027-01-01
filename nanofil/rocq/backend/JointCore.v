@@ -4,7 +4,7 @@
 From Stdlib Require Import List String Bool ZArith Lia.
 From Nanofil Require Import Term Syntax Values Memory Semantics ExternalMachine.
 From Backend Require Import Asm Layout Amd64Machine Amd64Step Amd64Flow Amd64File Gimso SelectRep SelectRuntime SelectLocalSpace SelectTerms ImageViews SelectCrossEdge FunctionImage SelectImport SelectDriver SelectContext.
-From Backend Require DirectGrants DirectManifest NextChoice Ownership BufferedOrigin BufferedEvent LockHeap SelectIndirectLink SelectLibrary DeliveryGrant.
+From Backend Require DirectGrants LinkedStack.
 From Backend Require Import JointFiles JointWorld JointBase Joint.
 From Backend Require JointSpace JointEntry JointHonest JointDeliver JointPacket.
 Import ListNotations.
@@ -29,22 +29,7 @@ Proof.
 Qed.
 Lemma child (available : bool) : RuntimeAtChild (raw available) units V providers locate relocate root first.
 Proof.
-  intros i D origin how p u j q d c A B w Frame _ Cases _.
-  apply (JointHonest.runtime available j d). intros x Private. pose proof (proj1 (JointDeliver.base_frame _ Frame)) as L.
-  destruct Cases as [(site & b & xs & m & F & thread & name & _ & Ask & _)|[(site & b & xs & m & F & thread & r & _ & Ask & _)|(recv & Call)]].
-  - destruct Ask as (_ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & Enter & (_ & _ & Base & _) & Reg).
-    destruct Enter as (_ & Low & _ & _ & _ & Limit & _). pose proof (proj1 (proj1 (proj1 (proj1 Reg) x Private))) as P.
-    rewrite Base,L in Limit. unfold stack_slack in Low. lia.
-  - destruct Ask as (_ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & (_ & _ & Base & _) & Enter & Reg).
-    destruct Enter as (_ & Low & _ & _ & Limit & _). pose proof (proj1 (proj1 (proj1 (proj1 Reg) x Private))) as P.
-    rewrite Base,L in Limit. unfold stack_slack in Low. lia.
-  - inversion Call; subst; cbn zeta in *.
-    all: match goal with
-    | Ask : BufferedOrigin.direct_ask _ _ _ _ _ _ _ _ _ _ _ _ _ _ |- _ => destruct Ask as (_ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & Enter & [(_ & _ & Base & _) _] & Reg)
-    | Ask : BufferedOrigin.ask _ _ _ _ _ _ _ _ _ _ _ _ _ |- _ => destruct Ask as (_ & _ & _ & _ & _ & _ & _ & Enter & [(_ & _ & Base & _) _] & Reg)
-    | Ask : BufferedOrigin.generic_ask _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ |- _ => destruct Ask as (_ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & [(_ & _ & Base & _) _] & Enter & Reg)
-    end.
-    1,2: destruct Enter as (_ & Low & _ & _ & _ & Limit & _).
-    3: destruct Enter as (_ & Low & _ & _ & Limit & _).
-    all: pose proof (proj1 (proj1 (proj1 (proj1 Reg) x Private))) as P; rewrite Base,L in Limit; unfold stack_slack in Low; lia.
+  apply LinkedStack.child.
+  intros j D Within. apply (JointHonest.runtime available j D). intros x X.
+  destruct (Within x X) as [Old|[Low _]]; [contradiction|exact Low].
 Qed.

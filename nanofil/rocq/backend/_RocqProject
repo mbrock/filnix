@@ -2209,6 +2209,7 @@ LPremises.v
 LStacked.v
 LReuse.v
 Joint.v
+LinkedStack.v
 PacketWords.v
 JointFiles.v
 JointWorld.v
@@ -2519,7 +2520,6 @@ AdapterGetter.v
 AdapterComplete.v
 LinkedSafety.v
 LinkedEquivalence.v
-LinkedStack.v
 LinkedControl.v
 PairFiles.v
 PairLinks.v
@@ -2551,7 +2551,6 @@ LiveLinks.v
 LiveEntry.v
 LiveSlot.v
 LiveEffects.v
-LiveFrames.v
 LiveRuntime.v
 LiveDeliver.v
 LiveControl.v
@@ -2563,7 +2562,6 @@ ErrLinks.v
 ErrEntry.v
 ErrSlot.v
 ErrEffects.v
-ErrFrames.v
 ErrRuntime.v
 ErrDeliver.v
 ErrControl.v
@@ -2573,7 +2571,6 @@ LitLinks.v
 LitEntry.v
 LitSlot.v
 LitEffects.v
-LitFrames.v
 LitRuntime.v
 LitDeliver.v
 LitControl.v

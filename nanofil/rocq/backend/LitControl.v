@@ -3,8 +3,8 @@ From Stdlib Require Import List Bool String ZArith Eqdep_dec Lia.
 From Nanofil Require Import Term Syntax Values Memory Semantics.
 From Backend Require Import Asm Amd64Machine Amd64Flow Amd64ProcedureLoop SelectTerms SelectRuntime SelectCrossEdge SelectDriver ImageViews.
 From Backend Require ResolutionControl DirectGrants DirectGetter DirectManifest NextChoice Joint ImageRedirect SelectFree NativeEntry BufferedOrigin SelectGetterRun.
-From Backend Require LinkedSafety AdapterComplete ImageExtended.
-From Backend Require LitEntry LitDeliver LitFrames.
+From Backend Require LinkedSafety LinkedStack AdapterComplete ImageExtended.
+From Backend Require LitEntry LitDeliver.
 From Backend Require Import LitFiles LitRuntime.
 Import ListNotations.
 Local Open Scope string_scope.
@@ -68,12 +68,12 @@ Proof. destruct (indices i) as [->| ->]; vm_compute; intuition. Qed.
 Example children : Joint.RuntimeAtChild_roots (extra:=[cell]) built unit_map V providers loc rel root first.
 Proof.
   intros i D origin how p u j q d c A B w _ _ _ Called.
-  destruct (LitFrames.only _ _ _ _ Called) as [-> _]. exact (honest_at j).
+  destruct (LinkedStack.only_entry Called) as [-> _]. exact (honest_at j).
 Qed.
 
 Example supplied : Joint.Supply_roots (extra:=[cell]) built unit_map V providers loc rel library provide below root first.
 Proof.
-  intros i D c how A Called Frame Source. destruct (LitFrames.only _ _ _ _ Called) as [D0 C0].
+  intros i D c how A Called Frame Source. destruct (LinkedStack.only_entry Called) as [D0 C0].
   split.
   - intros n Row. unfold provide in Row. apply andb_true_iff in Row as [I E].
     apply term_eqb_eq in E. subst n. destruct (indices i) as [->| ->]; [left;reflexivity|discriminate].

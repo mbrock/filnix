@@ -403,7 +403,7 @@ AMD64 = Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Asm Amd64Xmm Amd64Tota
   LocalNested LocalPush LocalPath LocalEnd LocalPop LocalWrite LocalBind LocalContinue LocalJump LocalEnter \
   LocalCore LocalLinked PrivateCalls LocalCounter LocalSite LocalRoot LocalOffer \
   LData LMachine LIR LPath LBank LRun LReady LPilot LGraph LReject LPremises LStacked LReuse \
-  Joint PacketWords JointFiles JointWorld JointSpace JointEntry JointBase JointHeap JointLinks JointPublish \
+  Joint LinkedStack PacketWords JointFiles JointWorld JointSpace JointEntry JointBase JointHeap JointLinks JointPublish \
   JointCopy JointPromote JointReturns JointHonest JointPacket JointDeliver JointServices JointCore \
   JointLoans JointInstance JointReplay JointExhaust ReturnControl ReturnRoutes \
   JointValues JointValueControl JointAlias \
@@ -460,14 +460,14 @@ AMD64 = Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Asm Amd64Xmm Amd64Tota
   AdapterRedirect AdapterPacket AdapterSend AdapterThunk AdapterNamed AdapterDispatchRows \
   RootCollect RootScanGetter RootGetSetup RootGetCall RootGetRun \
   RootFunction RootData RootReceive RootCross AdapterGetter AdapterComplete \
-  LinkedSafety LinkedEquivalence LinkedStack LinkedControl \
+  LinkedSafety LinkedEquivalence LinkedControl \
   PairFiles PairLinks PairEntry PairDeliver PairRuntime PairControl PairReplay \
   EchoScalar Provider EchoFiles EchoLinks EchoEntry EchoRuntime EchoDeliver EchoControl EchoReplay ReplyControl ErrnoExample \
   ValueFiles ValueLinks ValueEntry ValueRuntime ValueDeliver ValueControl ValueReplay \
-  LiveFiles LiveLinks LiveEntry LiveSlot LiveEffects LiveFrames LiveRuntime LiveDeliver LiveControl LiveReplay \
+  LiveFiles LiveLinks LiveEntry LiveSlot LiveEffects LiveRuntime LiveDeliver LiveControl LiveReplay \
   PrivateLiteral LitNegative \
-  ErrFiles ErrLinks ErrEntry ErrSlot ErrEffects ErrFrames ErrRuntime ErrDeliver ErrControl ErrReplay \
-  LitFiles LitLinks LitEntry LitSlot LitEffects LitFrames LitRuntime LitDeliver LitControl LitReplay \
+  ErrFiles ErrLinks ErrEntry ErrSlot ErrEffects ErrRuntime ErrDeliver ErrControl ErrReplay \
+  LitFiles LitLinks LitEntry LitSlot LitEffects LitRuntime LitDeliver LitControl LitReplay \
   Inventory LocalExclude \
   OutsideRow OutsideReplay OutsideReply Room Rows Sites SiteMarks Indirect \
   SelfFast ObjectWords ImageWords LocalWords WordImage WordControl VarImage VarControl \

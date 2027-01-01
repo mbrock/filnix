@@ -6,8 +6,7 @@ From Stdlib Require Import List Bool ZArith Eqdep_dec.
 From Backend Require Import JointFiles JointWorld.
 From Backend Require ResolutionControl JointEntry JointBase JointSpace JointPacket
   JointServices JointLoans JointCore JointInstance.
-From Backend Require JointHonest.
-From Backend Require LinkedSafety LinkedStack.
+From Backend Require LinkedSafety.
 Import ListNotations.
 Local Open Scope Z_scope.
 
@@ -56,9 +55,7 @@ Proof.
   - exact (JointCore.start available).
   - exact (JointBase.maps available).
   - exact (JointLoans.guarded available).
-  - apply (LinkedStack.child (raw available) units V providers locate relocate root first).
-    intros j D Within. apply (JointHonest.runtime available j D). intros x X.
-    destruct (Within x X) as [Old|[Low _]]; [contradiction|exact Low].
+  - exact (JointCore.child available).
   - intros i D c how _ _ _ n Bad. discriminate.
   - intros i D c how At Frame Sources.
     exact (proj1 (proj2 (JointInstance.supply available i D c how At Frame Sources))).
