@@ -6,8 +6,8 @@ From Nanofil Require Import Term Maps Syntax Values Memory Semantics ExternalMac
 From Backend Require Import Regs Amd64Word Amd64Machine Amd64Flow Amd64File Amd64Compiled
   SelectTerms SelectRuntime SelectRep SelectDriver SelectCrossEdge SelectImport SelectContext
   ImageViews Located OpenIR OpenLocated OutsideReplay OutsideEvidenceControl.
-From Backend Require OutsideStartControl MixedStart IndirectStartup OutsideDispatch OutsideSelected
-  OutsideEvidence OutsideChoice OutsideService OutsideBridge OutsideRow OutsideFast Hit
+From Backend Require OutsideStartControl MixedStart IndirectStartup OutsideSelected
+  OutsideEvidence OutsideChoice OutsideService OutsideBridge FunctionImage Amd64Procedure SelectReturn Hit
   ImageBuild ImageRows DirectManifest NextChoice Indirect TwoRows PairDeliver PairFiles
   DeliveryDesign FastPair SelectNine MachineReplay SelectFreeLink ServiceLink LinkedIR ServiceBoundary.
 Import ListNotations.
@@ -32,8 +32,8 @@ Definition g := TwoRows.decl true.
 Definition out := CResult (TAtom "r") L.
 Definition args := [Arg L (Tmp (TAtom "x"))].
 Definition site := mkCallSite (TAtom "entry") out (fn_name close) args [] (JRet (Tmp (TAtom "r"))).
-Definition run n := MachineReplay.replay files where_at (fun _ _ => None) n [] i 5
-  (set_reg S64 R8 FastPair.wide (initial true)).
+Definition input := set_reg S64 R8 FastPair.wide (initial true).
+Definition run n := MachineReplay.replay files where_at (fun _ _ => None) n [] i 5 input.
 
 Example machine_return : match run 39,run 40 with
   | Some ([],_,p,u),Some ([],_,q,v) => p = 44%nat /\ q = 45%nat /\
@@ -164,3 +164,17 @@ Proof.
   destruct (OutsideService.named (extra:=[]) svc links ge site _ _ _ _ Link Safe) as (_ & [A _] & [B _]).
   exact (conj Edge (conj New (conj Old (conj (write _ A) (write _ B))))).
 Qed.
+
+(** The caller also returns nine. Its final instruction returns to the
+    saved address, rather than to another line in the loaded file. *)
+Example finished : Semantics.step ge next = Done (Ret (WInt 9)) /\
+  Semantics.step ge (config_of lo back) = Done (Ret (WInt 9)) /\
+  match run 52 with
+  | Some ([],j,p,u) => match nth_error (code (files j)) p with
+    | Some line => match FunctionImage.step files where_at (fun _ _ => None) j p (fun _ => false) line u with
+      | Some (FunctionImage.done (Procedure (Amd64Procedure.Returned x)),t) =>
+        x = SelectReturn.caller_pc input /\ get_reg S64 RDX t = 9 /\ get_reg S64 RAX t = 0
+      | _ => False end
+    | _ => False end
+  | _ => False end.
+Proof. vm_compute. repeat split. Qed.
