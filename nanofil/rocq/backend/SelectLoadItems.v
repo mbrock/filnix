@@ -79,18 +79,24 @@ Proof.
     end; reflexivity.
 Qed.
 
-Lemma local_lines x e label : load_item x e = true -> forallb no_local (reinst_lines (context x) label e) = true.
+Lemma local_check rc p delta side n r al tail : forallb no_local tail = true ->
+  forallb no_local (SelectAccessRun.checked_lines rc p delta side n r al tail) = true.
 Proof.
-  intro Item. destruct (load_shape _ _ Item) as (p & ptr & delta & side & n & r & al & d & k & t & Ok & Lines & _).
-  rewrite Lines. unfold SelectAccessRun.checked_lines. rewrite !forallb_app,setup,!andb_true_iff.
+  intro Tail. unfold SelectAccessRun.checked_lines. rewrite !forallb_app,setup,Tail,!andb_true_iff.
   repeat split.
   - unfold rlower_load,lower_load,slot_load,with_slot. destruct (slot _ _); reflexivity.
   - unfold guard_lines,heap_check,Amd64Access.aligned_check,access_check,upper_check,write_check,align_check.
     destruct side as [[]|],r; cbn [ck_align ck_write rights_write];
       repeat match goal with |- context [if ?b then _ else _] => destruct b end; reflexivity.
-  - unfold load_ok in Ok. destruct (SelectLoadLine.scalar_load t k) eqn:Size; [|discriminate].
-    unfold rraw_load,slot_store,with_slot. cbn zeta. destruct (nm_find d _); [|destruct (slot _ (KTmp d))];
-      destruct t as [| | | |[]],k; discriminate Size || reflexivity.
+Qed.
+
+Lemma local_lines x e label : load_item x e = true -> forallb no_local (reinst_lines (context x) label e) = true.
+Proof.
+  intro Item. destruct (load_shape _ _ Item) as (p & ptr & delta & side & n & r & al & d & k & t & Ok & Lines & _).
+  rewrite Lines. apply local_check. unfold load_ok in Ok.
+  destruct (SelectLoadLine.scalar_load t k) eqn:Size; [|discriminate].
+  unfold rraw_load,slot_store,with_slot. cbn zeta. destruct (nm_find d _); [|destruct (slot _ (KTmp d))];
+    destruct t as [| | | |[]],k; discriminate Size || reflexivity.
 Qed.
 
 (** ## The remaining source test
@@ -141,40 +147,54 @@ Proof.
   end.
 Qed.
 
-Definition residual x := match action x with
-  | Instruction ord eb off e => ordinary e &&
+Definition access_test test x := match action x with
+  | Instruction ord eb off e => test e &&
     match nth_error (fn_blocks (fn x)) ord with
     | Some b => original_at true b eb off e
     | None => false end
   | _ => false end.
 
-Theorem enumerated md os x : valid md = Some true -> force_pieces (module_code_allocated md) = Some os ->
+Lemma access_iff md os x test simple :
+  (forall x e, test x e = true -> simple e = true) ->
+  (forall sy x eb e, valid md = Some true -> In (IFunc (fn x)) md ->
+    lower_function sy (fn x) = Some (lowered x) -> allocated_context sy (fn x) (lowered x) = Some (context x) ->
+    Amd64Frame.frame_encodable (rc_cx (context x)) -> In eb (allocated_blocks (lowered x)) ->
+    In e (eb_insts eb) -> simple e = true -> test x e = true) ->
+  (forall x e label, test x e = true -> forallb no_local (reinst_lines (context x) label e) = true) ->
+  valid md = Some true -> force_pieces (module_code_allocated md) = Some os ->
   In x (items md) -> Amd64Frame.frame_encodable (rc_cx (context x)) ->
-  (fam_load x = true <-> residual x = true).
+  (access_family true test x = true <-> access_test simple x = true).
 Proof.
-  intros V Built Member Frame. unfold fam_load,access_family,residual.
+  intros NeedShape Give Quiet V Built Member Frame. unfold access_family,access_test.
   destruct (action x) as [| |n eb off e| |] eqn:Act; try reflexivity.
-  assert (Item : ordinary e = true -> load_item x e = true).
+  assert (Item : simple e = true -> test x e = true).
   { apply (SelectObligations.enumerated Built) in Member as
       (i & f & pl & rc & code & a & At & _ & Low & C & _ & _ & -> & Need).
     cbn [action] in Act. subst a.
     destruct Need as [Eq|[[_ Eq]|(j & block & Block & [[_ Eq]|[(pos & op & Op & Eq)|Eq]])]]; try discriminate.
     injection Eq as <- <- <- <-.
-    exact (sufficient md _ (Item i f pl rc (Instruction n eb off e)) eb e V (nth_error_In _ _ At) Low C Frame
+    exact (Give _ (Item i f pl rc (Instruction n eb off e)) eb e V (nth_error_In _ _ At) Low C Frame
       (nth_error_In _ _ Block) (nth_error_In _ _ Op)). }
   destruct (nth_error _ _); [|now rewrite !andb_false_r]. rewrite !andb_true_iff. split.
-  - intros [H [Orig _]]. split; [exact (necessary _ _ H)|exact Orig].
+  - intros [H [Orig _]]. split; [exact (NeedShape _ _ H)|exact Orig].
   - intros [H Orig]. specialize (Item H). repeat split; try assumption.
-    unfold emitted. rewrite Act. now apply local_lines.
+    unfold emitted. rewrite Act. now apply Quiet.
 Qed.
+
+Definition residual := access_test ordinary.
+
+Theorem enumerated md os x : valid md = Some true -> force_pieces (module_code_allocated md) = Some os ->
+  In x (items md) -> Amd64Frame.frame_encodable (rc_cx (context x)) ->
+  (fam_load x = true <-> residual x = true).
+Proof. exact (access_iff md os x _ _ necessary (sufficient md) local_lines). Qed.
 
 (** Successful encoding bounds the displacement of every frame slot,
     including the slot of a spilled index. *)
-Theorem encoded md os pad obj x : valid md = Some true -> force_pieces (module_code_allocated md) = Some os ->
+Lemma frame md os pad obj x : valid md = Some true -> force_pieces (module_code_allocated md) = Some os ->
   Encode.encode_lines pad (Amd64AuditCompiler.output_lines os) = inl obj -> In x (items md) ->
-  (fam_load x = true <-> residual x = true).
+  Amd64Frame.frame_encodable (rc_cx (context x)).
 Proof.
-  intros V Built Enc Member. apply (enumerated _ _ _ V Built Member).
+  intros V Built Enc Member.
   apply (SelectObligations.enumerated Built) in Member as
     (i & f & pl & rc & code & a & At & _ & Low & C & _ & _ & -> & _).
   pose proof (nth_error_In _ _ At) as M.
@@ -182,3 +202,8 @@ Proof.
   apply (SelectFrameEncoding.frame_range _ _ _ _ _ V M Low C) in Fits.
   change (cx_size (rc_cx rc) <= 2147483648). unfold SelectRep.depth in Fits. lia.
 Qed.
+
+Theorem encoded md os pad obj x : valid md = Some true -> force_pieces (module_code_allocated md) = Some os ->
+  Encode.encode_lines pad (Amd64AuditCompiler.output_lines os) = inl obj -> In x (items md) ->
+  (fam_load x = true <-> residual x = true).
+Proof. intros V B E M. exact (enumerated _ _ _ V B M (frame _ _ _ _ _ V B E M)). Qed.

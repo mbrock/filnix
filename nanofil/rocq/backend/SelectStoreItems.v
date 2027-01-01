@@ -1,0 +1,205 @@
+(** A store reads its payload even when the allocator folds a
+    [[flight]] into the address check. The payload can be the index
+    itself, but its class rules out the erased pointer. *)
+From Stdlib Require Import List String Bool ZArith Lia.
+From Nanofil Require Import Term Maps Syntax Semantics Validate Dominance.
+From Backend Require Import Asm Plan Fuse Abi Layout Emit EmitOps EmitInst Regs Amd64Survives
+  Amd64StaticUsesLines Amd64EmitAllocation Amd64Lowering Amd64Compiled Amd64AuditEffect
+  Located LocatedAllocation SelectDriver SelectFamilies SelectAccessSource SelectLiteral
+  SelectLoadForm SelectStoreForm SelectAccessStep SelectOffset SelectAccessInputs.
+From Backend Require SelectAddressItems SelectJumpInput SelectLoadItems SelectAccessItems
+  SelectObligations Amd64Frame Amd64AuditCompiler Encode SelectFrameEncoding SelectRep
+  SelectFusedChecks LocatedBindings LocatedCuts.
+Import ListNotations.
+Local Open Scope string_scope.
+Local Open Scope list_scope.
+Local Open Scope Z_scope.
+
+(** Validation rejects a raw pointer store without shadow effects.
+    The scalar selector also excludes the extended floating format. *)
+Lemma scalar md classes w v q : w <> Wx -> valid_inst md classes (RawStore w 0 v (Tmp q)) = true ->
+  exists z k, scalar_store_size w = Some z /\ Semantics.width_value_class w = Some k /\
+    operand_size z = fst (access_size_align (XWidth w)) /\ valid_use classes k v = true /\
+    (k = W \/ k = L \/ k = Single \/ k = Double).
+Proof.
+  intros Small Good. destruct w; try contradiction; try discriminate.
+  all: apply andb_true_iff in Good as [Use _]; do 2 eexists; repeat split; eauto.
+Qed.
+
+Lemma payload_class f k v : (k = W \/ k = L \/ k = Single \/ k = Double) ->
+  valid_use (temp_defs f) k (Tmp v) = true ->
+  exists h, In (v,h) (temp_defs f) /\ proof_class h = false /\ h <> P /\ (h = k \/ (k = W /\ h = L)).
+Proof.
+  intros Class. unfold valid_use. destruct (lookup _ _) as [h|] eqn:E; [|discriminate].
+  destruct (lookup_some_in _ _ _ _ E) as (a & Same & Def). apply name_eqb_true in Same. subst a.
+  intro Good. exists h. split; [exact Def|]. destruct Class as [-> | [-> | [-> | ->]]];
+    destruct h; try discriminate; repeat split; auto; discriminate.
+Qed.
+
+Section File.
+Context (md : Syntax.module) (sy : symbols) (x : plan_item).
+Let f := fn x.
+Let pl := lowered x.
+Hypothesis V : valid md = Some true.
+Hypothesis M : In (IFunc f) md.
+Hypothesis Low : lower_function sy f = Some pl.
+Hypothesis C : allocated_context sy f pl = Some (context x).
+
+Lemma payload eb e p ptr delta side n r al w v k :
+  In eb (allocated_blocks pl) -> In e (eb_insts eb) ->
+  form p n r al (AStore w 0 v (AtValue (Tmp ptr))) ptr delta side e ->
+  inputs x p ptr delta n r al -> (k = W \/ k = L \/ k = Single \/ k = Double) ->
+  valid_use (temp_defs f) k v = true -> store_value x v k = true.
+Proof.
+  intros B I Shape Inputs Class Use. destruct v as [v|z|]; [|reflexivity|discriminate].
+  destruct (payload_class _ _ _ Class Use) as (h & D & H & NotPtr & Width).
+  assert (Live : In v (materialized f (allocated_blocks pl))).
+  { destruct Shape as [i side|i j erased t y].
+    - eapply SelectAccessItems.plain; [exact Low|exact B|exact I|now left|exact D|exact H].
+    - destruct Inputs as (_ & _ & _ & _ & _ & _ & _ & Temp & _).
+      apply existsb_exists in Temp as ([a t0] & Decl & Test).
+      apply andb_true_iff in Test as [Name TypeOK]. apply name_eqb_true in Name. cbn [fst] in Name. subst a.
+      assert (Ptr : t0 = P) by (destruct t0; discriminate || reflexivity). subst t0.
+      assert (Distinct : v <> erased).
+      { intros ->. apply NotPtr. exact (LocatedCuts.unique_class _ _ _ _ (valid_function_temps _ _ V M)
+          (LocatedBindings.inventory_in _ _ D) Decl). }
+      destruct (SelectAccessItems.folded _ _ _ _ _ _ _ _ _ _ B I) as (pb & PB & _ & Access & _ & Keep).
+      eapply SelectFusedChecks.material_input; [exact Low|exact PB|exact Access|now left| |exact (LocatedBindings.inventory_in _ _ D)|exact H].
+      apply Keep. right. split; [exact Distinct|now left]. }
+  destruct (SelectAddressItems.home _ _ _ (proj1 (SelectJumpInput.home md sy x V M Low C _ _ D H Live)))
+    as (K & T & Loc). change (temp x v h = true) in T.
+  cbn [store_value]. rewrite K,Loc,!andb_true_r. destruct Width as [-> | [-> ->]];
+    rewrite T; [reflexivity|apply orb_true_iff; right; reflexivity].
+Qed.
+
+(** The source check must authorize a write. It must cover every
+    byte stored, even when the store uses only part of a register. *)
+Lemma complete eb e p ptr delta side n r al w v :
+  Amd64Frame.frame_encodable (rc_cx (context x)) -> In eb (allocated_blocks pl) -> In e (eb_insts eb) ->
+  form p n r al (AStore w 0 v (AtValue (Tmp ptr))) ptr delta side e ->
+  w <> Wx -> (forall y, delta <> Some (Unchanged,y)) -> store_item x e = true.
+Proof.
+  intros Frame B I Shape Small NotCopy.
+  destruct (transfer md sy x V M Low C Frame _ _ _ _ _ _ _ _ _ _
+    (fun q => RawStore w 0 v (Tmp q)) (XWidth w) Write B I Shape eq_refl
+    (fun q i => store_source i q _ _ _) (fun _ => eq_refl))
+    as (Inputs & Bound & Permit & b & q & Block & At & Valid).
+  destruct (scalar _ _ _ _ _ Small Valid) as (z & k & Size & Class & Bytes & Use & Width).
+  pose proof (payload _ _ _ _ _ _ _ _ _ _ _ _ B I Shape Inputs Width Use) as Stored.
+  destruct Inputs as (Base & Off & Temp & Kept & [slot Slot] & Link & Kind & Ptr).
+  assert (R : r = Write) by (destruct r; discriminate || reflexivity). subst r.
+  assert (Ok : store_ok x p ptr delta n al v w = true).
+  { unfold store_ok. rewrite Size,Class,Base,Slot,Off,Link,Kind,Bytes,(proj2 (Z.leb_le _ _) Bound),Temp,Kept,Stored.
+    destruct delta; [destruct Ptr as [-> ->]; reflexivity|now rewrite (proj2 (name_eqb_true _ _) Ptr)]. }
+  inversion Shape; subst.
+  - destruct side; exact Ok.
+  - destruct t; [| |exfalso; exact (NotCopy _ eq_refl)]; cbn [store_item adjust_op index_args ck_write ck_size ck_align rights_write];
+      repeat rewrite (proj2 (name_eqb_true _ _) eq_refl); exact Ok.
+Qed.
+End File.
+
+(** ## The remaining source test
+
+    The emitter can fold a copy into a store, but the selector only
+    handles addition and subtraction there. The selector also requires
+    the base pointer to supply the [[lower]]. Validation already
+    establishes the write permission, so the test can ignore it. *)
+Definition scalar_width w := match w with Wx => false | _ => true end.
+Definition ordinary e := match e with
+  | EPlain _ (PInst (FFused (HalfCheck _ 0 _ _ _ | Check 0 _ _ _) (AStore w 0 _ (AtValue (Tmp _))))) => scalar_width w
+  | EFlightFused _ _ _ (Add | Sub) [FAddress (Tmp p); FValue _] (LowerOf (Tmp base)) _
+      (AStore w 0 _ (AtValue (Tmp _))) => name_eqb p base && scalar_width w
+  | _ => false end.
+
+Lemma necessary x e : store_item x e = true -> ordinary e = true.
+Proof.
+  unfold store_item. repeat match goal with |- (match ?v with _ => _ end) = _ -> _ => destruct v; try discriminate end.
+  all: rewrite ?andb_true_iff; intro H; repeat match goal with A : _ /\ _ |- _ => destruct A end;
+    match goal with S : store_ok _ _ _ _ _ _ _ ?w = true |- _ =>
+      destruct w; try discriminate S; cbn [ordinary scalar_width]; try reflexivity; now rewrite andb_true_r end.
+Qed.
+
+Lemma sufficient md sy x eb e : valid md = Some true -> In (IFunc (fn x)) md ->
+  lower_function sy (fn x) = Some (lowered x) -> allocated_context sy (fn x) (lowered x) = Some (context x) ->
+  Amd64Frame.frame_encodable (rc_cx (context x)) -> In eb (allocated_blocks (lowered x)) ->
+  In e (eb_insts eb) -> ordinary e = true -> store_item x e = true.
+Proof.
+  intros V M Low C Frame B I. unfold ordinary.
+  repeat match goal with |- (match ?v with _ => _ end) = _ -> _ => destruct v; try discriminate end.
+  all: try (rewrite andb_true_iff,name_eqb_true; intros [-> Small]); try intro Small.
+  all: try match goal with ck : check_kind |- _ =>
+    destruct (SelectAccessItems.folded _ _ _ _ _ _ _ _ _ _ B I) as (pb & _ & _ & _ & Place & _);
+    injection Place as <-; destruct ck as [bytes [] al] end.
+  all: lazymatch type of I with
+    | In (EPlain ?i (PInst (FFused (Check _ ?n ?r ?al) (AStore ?w _ ?v (AtValue (Tmp ?p)))))) _ =>
+        eapply (complete md sy x V M Low C _ _ _ _ _ _ _ _ _ _ _ Frame B I
+          (direct p n r al (AStore w 0 v (AtValue (Tmp p))) i None))
+    | In (EPlain ?i (PInst (FFused (HalfCheck ?bd _ ?n ?r ?al) (AStore ?w _ ?v (AtValue (Tmp ?p)))))) _ =>
+        eapply (complete md sy x V M Low C _ _ _ _ _ _ _ _ _ _ _ Frame B I
+          (direct p n r al (AStore w 0 v (AtValue (Tmp p))) i (Some bd)))
+    | In (EFlightFused ?i ?j ?ptr ?o [_;FValue ?y] (LowerOf (Tmp ?p)) (mkKind ?n ?write ?al) ?a) _ =>
+        let t := match o with Add => constr:(Increase) | Sub => constr:(Decrease) end in
+        eapply (complete md sy x V M Low C _ _ _ _ _ _ _ _ _ _ _ Frame B I
+          (indexed p n (if write then Write else Read) al a i j ptr t y))
+  end; [intro E; subst; discriminate|discriminate].
+Qed.
+
+Lemma local_lines x e label : store_item x e = true -> forallb no_local (reinst_lines (context x) label e) = true.
+Proof.
+  intro Item. destruct (store_shape _ _ Item) as (p & ptr & delta & side & n & al & v & w & Ok & Lines & _).
+  rewrite Lines. apply SelectLoadItems.local_check. unfold store_ok in Ok.
+  destruct w,v; try discriminate Ok; cbn [rraw_store EmitInst.width_value_class width_suffix];
+    repeat match goal with
+    | |- forallb _ (rload _ _ _ _ ++ _) = _ => rewrite forallb_app,SelectLoadItems.load
+    | |- context [match nm_find ?n ?m with Some _ => _ | None => _ end] => destruct (nm_find n m)
+    | |- context [match integer_immediate ?h ?n with Some _ => _ | None => _ end] => destruct (integer_immediate h n)
+    end; reflexivity.
+Qed.
+
+Definition residual := SelectLoadItems.access_test ordinary.
+
+Theorem enumerated md os x : valid md = Some true -> force_pieces (module_code_allocated md) = Some os ->
+  In x (items md) -> Amd64Frame.frame_encodable (rc_cx (context x)) ->
+  (fam_store x = true <-> residual x = true).
+Proof. exact (SelectLoadItems.access_iff md os x _ _ necessary (sufficient md) local_lines). Qed.
+
+Theorem encoded md os pad obj x : valid md = Some true -> force_pieces (module_code_allocated md) = Some os ->
+  Encode.encode_lines pad (Amd64AuditCompiler.output_lines os) = inl obj -> In x (items md) ->
+  (fam_store x = true <-> residual x = true).
+Proof. intros V B E M. exact (enumerated _ _ _ V B M (SelectLoadItems.frame _ _ _ _ _ V B E M)). Qed.
+
+From Nanofil Require Import IRNotation.
+
+(** These functions use the same integer as the address input and
+    the stored value. The first two produce machine code even though
+    no selector family accepts the folded store. *)
+Definition emitted_store md op accepted := valid md = Some true /\
+  match force_pieces (module_code_allocated md) with
+  | Some os => match Encode.encode_lines false (Amd64AuditCompiler.output_lines os) with
+    | inl _ => true | _ => false end
+  | None => false end = true /\
+  existsb (fun x => match action x with
+    | Instruction _ _ _ (EFlightFused _ _ _ o _ _ _ (AStore _ _ _ _)) =>
+        op o && Bool.eqb (fam_store x) accepted && Bool.eqb (family md x) accepted
+    | _ => false end) (items md) = true.
+
+Example copied : emitted_store [IFunc ir_fn{ "export" "copied"(P %"p", L %"bits") -> RVoid {
+  @"entry": (Flight (TAtom "field") Copy [FValue (Tmp (TAtom "bits"))] (LowerOf (Tmp (TAtom "p"))));
+    %"q" : A = (Check 0 8 Write 1) %"field";
+    store Wl [%"q" + 0] <- %"bits" => ret void
+} }] (fun o => match o with Copy => true | _ => false end) false.
+Proof. vm_compute. repeat split. Qed.
+
+Definition indexed_store donor := [IFunc ir_fn{ "export" "indexed"(P %"p", P %"other", L %"i") -> RVoid {
+  @"entry": (Flight (TAtom "field") Add [FAddress (Tmp (TAtom "p")); FValue (Tmp (TAtom "i"))] (LowerOf (Tmp donor)));
+    %"q" : A = (Check 0 8 Write 1) %"field";
+    store Wl [%"q" + 0] <- %"i" => ret void
+} }].
+
+Example other_lower : emitted_store (indexed_store (TAtom "other"))
+  (fun o => match o with Add => true | _ => false end) false.
+Proof. vm_compute. repeat split. Qed.
+
+Example same_lower : emitted_store (indexed_store (TAtom "p"))
+  (fun o => match o with Add => true | _ => false end) true.
+Proof. vm_compute. repeat split. Qed.
