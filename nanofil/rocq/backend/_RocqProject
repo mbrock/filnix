@@ -3181,6 +3181,7 @@ RemotePayload.v
 RemoteForward.v
 ConvertedScalar.v
 ConvertedBranch.v
+ConvertedGetter.v
 RemoteChild.v
 RemoteWide.v
 RemoteReturn.v
