@@ -3,7 +3,7 @@
     the callee frees its locals. We recover both facts from the same
     run of the callee. *)
 
-From Stdlib Require Import List ZArith Lia.
+From Stdlib Require Import List ZArith Lia Relations.
 From Nanofil Require Import Term Syntax Values Memory Runtime Semantics.
 From Backend Require OpenIR.
 From Backend Require Import Plan Layout Regs Amd64Word Amd64Memory Amd64Machine Amd64AllocatedHome Amd64Procedure Amd64File
@@ -33,9 +33,11 @@ Proof.
   all: assumption.
 Qed.
 
-Definition compiled_delivery E w ge c j v o t :=
-  delivery (ir_runs E) (fun K => context_slots w (call_machine c) K t v (stack v))
+Definition compiled_by run w ge c j v o t :=
+  delivery run (fun K => context_slots w (call_machine c) K t v (stack v))
     (initial_context c (SelectFootprint.plain (fun _ => False)) (fun _ => false)) w ge c j v o t.
+
+Definition compiled_delivery E := compiled_by (ir_runs E).
 
 Definition file_result E w ge c why v o m := FileCall.result (function_lower w) c why v o m /\
   forall j, why = Returned j -> exists t, compiled_delivery E w ge c j v o t /\
@@ -44,9 +46,11 @@ Definition file_result E w ge c why v o m := FileCall.result (function_lower w) 
 (** A caller that tracks allocations needs to know how the callee changed
     memory on return. The callee frees its own locals and delivers the
     resulting memory to the caller. *)
-Definition cleanup_result E w ge ls c why v o m := FileCall.result (function_lower w) c why v o m /\
-  forall j, why = Returned j -> exists t, compiled_delivery E w ge c j v o t /\
+Definition cleanup_by run w ge ls c why v o m := FileCall.result (function_lower w) c why v o m /\
+  forall j, why = Returned j -> exists t, compiled_by run w ge c j v o t /\
     objects_fit (m_regions t) /\ packet (fn_ret (call_function c)) o /\ invalidate_locals ls m = Some t.
+
+Definition cleanup_result E := cleanup_by (ir_runs E).
 
 Lemma forget_cleanup E w ge ls c why v o m :
   cleanup_result E w ge ls c why v o m -> file_result E w ge c why v o m.
@@ -56,12 +60,14 @@ Proof.
   exists t. exact (conj Delivery (conj Fit Packet)).
 Qed.
 
-Lemma local_cleanup E w ge ls : SelectCall.local_exit (cleanup_result E w ge ls).
+Lemma local_cleanup_by run w ge ls : SelectCall.local_exit (cleanup_by run w ge ls).
 Proof.
   split.
   - intros c j v o m [Old _]. exact (proj1 (proj2 Old)).
   - intros c d v o m [Old _]. split; [exact Old|discriminate].
 Qed.
+
+Definition local_cleanup E := local_cleanup_by (ir_runs E).
 
 Lemma local_result E w ge : SelectCall.local_exit (file_result E w ge).
 Proof.
@@ -73,8 +79,29 @@ Qed.
 Lemma failure E w ge : FileCall.accepts_failure (file_result E w ge).
 Proof. intros c v o m H. split; [exact H|discriminate]. Qed.
 
+(** Source locations emit no instructions. The return proof can skip
+    them before it asks which IR execution reached the final point. *)
+Definition replay (run : genv -> config -> config -> Prop) md ge c l :=
+  forall last, lreachable ge (layout_of md) l last -> In (IFunc (call_function c)) md ->
+  SelectInv.program_ok md ge -> exists fr fuel ir,
+    call_frame (call_function c) (call_arguments c) = Some fr /\ fuel < 0 /\
+    run ge (mkConfig fr [] (call_memory c) fuel) ir /\ LocatedAllocation.matches (layout_of md) ir last /\
+    forall o, lfinal ge (layout_of md) last o -> final ge ir o.
+
+Lemma later run md ge c l next : replay run md ge c l -> lreachable ge (layout_of md) l next ->
+  replay run md ge c next.
+Proof. intros H Tail last More. apply H. eapply rt_trans; eassumption. Qed.
+
+Lemma named E md ge c l : open_reached E md ge c l -> replay (ir_runs E) md ge c l.
+Proof.
+  intros (fuel & init & first & Neg & Start & Run) last Tail Member (V & Plain & Reads & Env).
+  destruct (open_allocated_sound E _ V Plain Reads _ _ _ _ _ _ _ (proj1 Env) Member Start last
+    (rt_trans _ _ _ _ _ Run (lift_run _ _ _ _ _ Tail))) as (ir & Steps & Match & _ & Done).
+  destruct Start as (fr & st & Frame & Load & -> & _). exists fr,fuel,ir. auto.
+Qed.
+
 Section Exit.
-Context (E : OpenIR.effect).
+Context (run : genv -> config -> config -> Prop).
 Context (w : world) (md : Syntax.module) (ge : genv) (c : function_call) (rc : rctx) (l : lconfig) (u : machine)
   (K : SelectFootprint.tracked) (ro : oid -> bool) (arr : oid -> Z).
 Let s := call_machine c.
@@ -82,7 +109,7 @@ Let m := lc_mem l.
 Let ls := lf_locals (lc_frame l).
 Hypothesis Ready : ready w md c.
 Hypothesis Program : SelectInv.program_ok md ge.
-Hypothesis Path : OpenLocated.open_reached E md ge c l.
+Hypothesis Path : replay run md ge c l.
 Hypothesis Empty : lc_callers l = [].
 Hypothesis Heap : retained_on w md c l u K ro arr.
 Hypothesis Release : forall v, represents_memory w v m -> exists t,
@@ -123,11 +150,11 @@ Proof.
     unfold frame_link,at_slot. lia.
 Qed.
 
-Theorem finish o v : objects_fit (m_regions m) -> packet (fn_ret (call_function c)) o ->
+Theorem finish_by o v : objects_fit (m_regions m) -> packet (fn_ret (call_function c)) o ->
   lfinal ge (layout_of md) l o -> same_exit (Returned (caller_pc s)) o ->
   mapped v = mapped u -> (forall x, x < tls s+16 \/ tls s+24 <= x -> bytes v x = bytes u x) ->
   FileCall.result (function_lower w) c (Returned (caller_pc s)) v o m ->
-  words_on w K m ro c (caller_pc s) v o -> cleanup_result E w ge ls c (Returned (caller_pc s)) v o m.
+  words_on w K m ro c (caller_pc s) v o -> cleanup_by run w ge ls c (Returned (caller_pc s)) v o m.
 Proof.
   intros Fit Packet Final Exit Map Same Old Words. split; [exact Old|]. intros j Eq. injection Eq as <-.
   assert (Restore : restored c (caller_pc s) v).
@@ -137,11 +164,9 @@ Proof.
   pose proof (retained_change _ _ _ _ _ _ _ _ _ Ready Heap Map Private) as Kept.
   pose proof (private_metadata _ _ _ _ _ Ready Private) as Meta.
   destruct (Release v (history_at _ _ _ _ _ _ _ _ Kept)) as (t & End & Rep & Gone).
-  destruct Program as (V & Plain & Reads & Env).
-  destruct Path as (fuel & init & first & Neg & Start & Run).
-  destruct (open_allocated_sound E _ V Plain Reads _ _ _ _ _ _ _ (proj1 Env)
-    (proj1 (proj1 (initial_call _ _ _ Ready))) Start l Run) as (ir & Steps & [[_ [Locals _]] [Parents [Memory _]]] & Done).
-  rewrite Empty in Parents. inversion Parents. destruct Start as (fr & st & Start & Load & -> & _).
+  destruct (Path l (Relation_Operators.rt_refl _ _ _) (proj1 (proj1 (initial_call _ _ _ Ready))) Program)
+    as (fr & fuel & ir & Start & Neg & Steps & [[_ [Locals _]] [Parents [Memory _]]] & Done).
+  rewrite Empty in Parents. inversion Parents.
   exists t. split; [|exact (conj (fit_after _ _ _ Gone Fit) (conj Packet End))].
   exists fr,fuel,ir,K,ro,arr. split; [exact Start|]. split; [exact Neg|]. split; [exact Steps|].
   split; [congruence|]. split; [now apply Done|]. split; [exact Exit|]. rewrite Locals,Memory.
@@ -164,3 +189,6 @@ Proof.
     exact (SelectBank.refund _ _ _ _ _ Bank End).
 Qed.
 End Exit.
+
+Definition finish E w md ge c rc l u K ro arr Ready Program Path :=
+  finish_by (ir_runs E) w md ge c rc l u K ro arr Ready Program (named E md ge c l Path).

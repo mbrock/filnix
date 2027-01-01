@@ -11,10 +11,13 @@ From Backend Require SelectRuntime OpenIR OpenLocated.
 Import ListNotations.
 
 (** The starting call gives us the argument values and the assignment
-    of those values to registers and stack slots. *)
-Definition reached md ge c l := exists fuel initial first,
+    of those values to registers and stack slots. The path relation
+    fixes the environment and which outside steps the call can take. *)
+Definition reached_by (paths : lconfig -> lconfig -> Prop) md c l := exists fuel initial first,
   (fuel < 0)%Z /\ starts (layout_of md) (call_function c) (call_arguments c) (call_memory c) fuel initial first /\
-  OpenLocated.open_lreachable LinkedIR.E_boundary ge (layout_of md) first l.
+  paths first l.
+
+Definition reached md ge := reached_by (OpenLocated.open_lreachable LinkedIR.E_boundary ge (layout_of md)) md.
 
 Lemma append_core ge lo first l next : OpenLocated.open_lreachable LinkedIR.E_boundary ge lo first l ->
   lreachable ge lo l next -> OpenLocated.open_lreachable LinkedIR.E_boundary ge lo first next.

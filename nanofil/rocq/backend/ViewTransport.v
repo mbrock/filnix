@@ -77,8 +77,8 @@ Qed.
 (** The caller and callee use different names for globals. Changing
     views preserves the delivered memory itself, so the caller can
     still identify the objects the callee released. *)
-Lemma transport i j E ge c pc v o t :
-  compiled_delivery E (W i) ge c pc v o t -> compiled_delivery E (W j) ge c pc v o t.
+Lemma transport_by i j run ge c pc v o t :
+  compiled_by run (W i) ge c pc v o t -> compiled_by run (W j) ge c pc v o t.
 Proof.
   intros (fr & fuel & ir & K & ro & a & Frame & Neg & Path & Nil & Final & Same & Drop & Out & Pc & Restore & Links & Words & Heap & Lock & Loan & Limit & (Scan & Cells & Aux) & Hold).
   exists fr,fuel,ir,K,ro,a. do 10 (split; [assumption|]). split.
@@ -89,6 +89,8 @@ Proof.
     destruct Hold as [[Bytes Slots Space Survive Pins Rows Handles] Room]. split; [|exact Room].
     constructor; [exact Bytes|exact Slots|exact Space|exact Survive|exact Pins|exact Rows|exact Handles].
 Qed.
+
+Definition transport i j E := transport_by i j (Gimso.ir_runs E).
 
 Lemma returned i j E ge c why v o m : file_result E (W i) ge c why v o m -> file_result E (W j) ge c why v o m.
 Proof.

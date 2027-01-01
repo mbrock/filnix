@@ -710,19 +710,38 @@ Definition balance c fr (cs : list (lframe * Semantics.pending)) m :=
   else Forall (fun p => local_objects (lf_fn (fst p)) = [] /\ lf_locals (fst p) = []) cs /\
     SelectBank.base_spare w c (lf_locals fr) m.
 
-Record inv_with (sites : function_call -> Prop) skip c l pc u : Prop := {
-  prepared_with : SelectRuntime.ready w md c;
-  external_with : returns_outside a c /\ sites c;
-  origin_with : exists entry, label_pc (output_lines outputs) (call_label c) = Some entry;
-  path_with : reached md ge c l;
-  replay_state_with : LocatedReplay.replay md ge c l;
-  mapping_with : backed c u;
-  state_with : phase_at skip c l pc u;
-  roots_with : SelectRetained.resident_with skip w md c l u;
-  checked_program_with : program_ok;
-  local_state_with : SelectLocalState.live w md c l u;
-  bank_with : balance c (lc_frame l) (lc_callers l) (lc_mem l)
+(** A cut needs both the execution that arrived there and the facts
+    that let the validator replay it. A service call changes both
+    predicates, but leaves the machine and stack fields alone. *)
+Record inv_using (paths : lconfig -> lconfig -> Prop) (replayed : function_call -> lconfig -> Prop)
+    (sites : function_call -> Prop) skip c l pc u : Prop := {
+  prepared_using : SelectRuntime.ready w md c;
+  external_using : returns_outside a c /\ sites c;
+  origin_using : exists entry, label_pc (output_lines outputs) (call_label c) = Some entry;
+  path_using : SelectLiveness.reached_by paths md c l;
+  replay_state_using : replayed c l;
+  mapping_using : backed c u;
+  state_using : phase_at skip c l pc u;
+  roots_using : SelectRetained.resident_with skip w md c l u;
+  checked_program_using : program_ok;
+  local_state_using : SelectLocalState.live w md c l u;
+  bank_using : balance c (lc_frame l) (lc_callers l) (lc_mem l)
 }.
+
+Local Abbreviation ordinary := (OpenLocated.open_lreachable LinkedIR.E_boundary ge lo).
+Definition inv_with := inv_using ordinary (LocatedReplay.replay md ge).
+Definition Build_inv_with := Build_inv_using ordinary (LocatedReplay.replay md ge).
+Definition prepared_with := prepared_using ordinary (LocatedReplay.replay md ge).
+Definition external_with := external_using ordinary (LocatedReplay.replay md ge).
+Definition origin_with := origin_using ordinary (LocatedReplay.replay md ge).
+Definition path_with := path_using ordinary (LocatedReplay.replay md ge).
+Definition replay_state_with := replay_state_using ordinary (LocatedReplay.replay md ge).
+Definition mapping_with := mapping_using ordinary (LocatedReplay.replay md ge).
+Definition state_with := state_using ordinary (LocatedReplay.replay md ge).
+Definition roots_with := roots_using ordinary (LocatedReplay.replay md ge).
+Definition checked_program_with := checked_program_using ordinary (LocatedReplay.replay md ge).
+Definition local_state_with := local_state_using ordinary (LocatedReplay.replay md ge).
+Definition bank_with := bank_using ordinary (LocatedReplay.replay md ge).
 
 (** For a single file the runtime answers each call whose target
     lies outside that file. The file proofs use this test throughout. *)

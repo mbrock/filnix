@@ -76,13 +76,19 @@ Lemma post E w ge c k v raw pre : BTied.returned E w ge c k v raw pre -> exists 
   result E w ge c k v raw t /\ Ledger.account w (call_memory c) t.
 Proof. intros (t & H & L). exists t. split; [exact (BTied.forget _ _ _ _ _ _ _ _ _ H)|exact L]. Qed.
 
-Definition at_label {count} (files : Fin.t count -> file) (V : @views count) providers i D c : FileCall.exit_contract :=
-  let owner := DirectManifest.owner providers in let image := NextChoice.image files owner V in
-  let L := NextChoice.links image owner in let E := LinkedIR.E_link_roots extra L in let w := active_world V i D in
+Definition at_label_by run E w ge c : FileCall.exit_contract :=
   if BufferedOrigin.fixed_buffer c then fun b why v o m => match why with
-  | Returned k => BTied.returned E w (env (image i)) b k v o m
+  | Returned k => BTied.returned E w ge b k v o m
   | AccessFailure => FileCall.result (function_lower w) b AccessFailure v o m
   | StackOverflow => True end
-  else if PacketRoot.adapter c then ProviderDelivery.result E w (env (image i))
-  else ReturnCut.result (extra:=extra) L w (env (image i)).
+  else if PacketRoot.adapter c then ProviderDelivery.result E w ge
+  else ReturnCut.result_by run w ge.
+
+(** The packet proofs unfold the label once to inspect both tests.
+    We expand the shared selector here so those tests remain visible. *)
+Definition at_label {count} (files : Fin.t count -> file) (V : @views count) providers i D c : FileCall.exit_contract :=
+  Eval cbv beta delta [at_label_by] in
+  let owner := DirectManifest.owner providers in let image := NextChoice.image files owner V in
+  let L := NextChoice.links image owner in let E := LinkedIR.E_link_roots extra L in let w := active_world V i D in
+  at_label_by (ir_runs E) E w (env (image i)) c.
 End PrivateRoots.

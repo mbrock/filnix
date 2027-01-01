@@ -189,6 +189,21 @@ Proof.
   exact (bindings_call w md V ge c fuel init first Env Ready Start state Run).
 Qed.
 
+Lemma matched_operands md c l : let lo := layout_of md in validated md ->
+  LocatedAllocation.matches lo c l -> typed_operands md (c_frame c) -> located_operands lo l.
+Proof.
+  intros lo V ((Fn & _ & _ & At) & _ & _ & _ & Equal) [Member Bound].
+  rewrite Fn in Member, Bound. rewrite At in Bound.
+  intros n k Use K. pose proof K as Class. unfold lo,layout_of in Class. rewrite allocated_inventory in Class.
+  destruct (Bound n k Use Class) as (x & Lookup & Form).
+  specialize (Equal _ n (loses_same _ _) Use). rewrite Lookup in Equal.
+  exists x. split; [exact Equal|]. split; [|now apply canonical_at_class].
+  rewrite <- Equal. symmetry. apply view_read.
+  - exact (in_map fst _ _ K).
+  - intros j J. unfold lo,layout_of in J. rewrite allocated_inventory in J.
+    now rewrite (unique_class _ _ _ _ (valid_function_temps _ _ V Member) J Class).
+Qed.
+
 Theorem open_operands md ge f xs m fuel c0 start :
   let lo := layout_of md in
   validated md -> plain_module md -> no_dropped_reads md ->
@@ -198,22 +213,32 @@ Theorem open_operands md ge f xs m fuel c0 start :
 Proof.
   intros lo V Plain Reads G M Start Typed l Reach.
   destruct (open_allocated_sound _ md V Plain Reads ge f xs m fuel c0 start G M Start l Reach)
-    as (c & Steps & (Same & _ & _ & _ & Equal) & _).
-  destruct Same as (Fn & _ & _ & At). destruct (Typed c Steps) as [Member Bound].
-  rewrite Fn in Member, Bound. rewrite At in Bound.
-  intros n k Use K. pose proof K as Class. unfold lo,layout_of in Class. rewrite allocated_inventory in Class.
-  destruct (Bound n k Use Class) as (x & Lookup & Form).
-  specialize (Equal _ n (loses_same _ _) Use). rewrite Lookup in Equal.
-  exists x. split; [exact Equal|]. split; [|now apply canonical_at_class].
-  rewrite <- Equal. symmetry. apply view_read.
-  - exact (in_map fst _ _ K).
-  - intros j J. unfold OpenLocated.layout_of in J. rewrite allocated_inventory in J.
-    now rewrite (unique_class _ _ _ _ (valid_function_temps _ _ V Member) J Class).
+    as (c & Steps & Match & _).
+  exact (matched_operands md c l V Match (Typed c Steps)).
 Qed.
 
 (** A pointer that the function will use later can survive several
     instructions without appearing among their operands. The IR still
     binds its name, and the allocator keeps both words readable. *)
+Theorem needed_pointer_form md l state n :
+  let fr := lc_frame l in let f := lf_fn fr in
+  validated md -> plain_module md -> state_form md state ->
+  LocatedLive.invariant needed (layout_of md) md state l ->
+  In (n,P) (function_temps f) -> needed f (lf_at fr) n ->
+  exists p, read_temp (lo_place (layout_of md) f) (lf_store fr) n P = Some (WPtr p).
+Proof.
+  intros fr f V Plain Form Link. subst f fr.
+  destruct Link as [f e st ls why pt cs ds m z D M Stack R Cov Agree].
+  destruct Form as (_ & _ & Bound & E & Entry & Present). cbn [lc_frame lf_fn lf_store lf_at fr_env fr_fn fr_at c_frame] in *.
+  intros Class Need. pose proof (LocatedSharedCaps.needed_ready md f pt n V M (Plain f M) Need) as Known.
+  specialize (Present n (Known _ Entry)). specialize (Agree n (conj (Known _ R) Need)).
+  destruct (lookup n e) as [x|] eqn:X; [|contradiction]. specialize (Bound n P x Class X).
+  destruct x as [|p|]; try contradiction. exists p. rewrite Agree. symmetry. apply view_read.
+  - unfold layout_of. rewrite allocated_inventory. exact (in_map fst _ _ Class).
+  - intros k K. unfold layout_of in K. rewrite allocated_inventory in K.
+    now rewrite (unique_class _ _ _ _ (valid_function_temps _ _ V M) K Class).
+Qed.
+
 Theorem needed_pointer_inputs md ge c l state n :
   let fr := lc_frame l in let f := lf_fn fr in
   validated md -> plain_module md -> program_environment md ge -> inputs_ok md c ->
@@ -225,15 +250,7 @@ Theorem needed_pointer_inputs md ge c l state n :
 Proof.
   intros fr f V Plain Env Ready Link (fuel & init & first & Start & Run). subst f fr.
   pose proof (bindings_inputs md V ge c fuel init first Env Ready Start state Run) as Form.
-  destruct Link as [f e st ls why pt cs ds m z D M Stack R Cov Agree].
-  destruct Form as (_ & _ & Bound & E & Entry & Present). cbn [lc_frame lf_fn lf_store lf_at fr_env fr_fn fr_at c_frame] in *.
-  intros Class Need. pose proof (LocatedSharedCaps.needed_ready md f pt n V M (Plain f M) Need) as Known.
-  specialize (Present n (Known _ Entry)). specialize (Agree n (conj (Known _ R) Need)).
-  destruct (lookup n e) as [x|] eqn:X; [|contradiction]. specialize (Bound n P x Class X).
-  destruct x as [|p|]; try contradiction. exists p. rewrite Agree. symmetry. apply view_read.
-  - unfold layout_of. rewrite allocated_inventory. exact (in_map fst _ _ Class).
-  - intros k K. unfold layout_of in K. rewrite allocated_inventory in K.
-    now rewrite (unique_class _ _ _ _ (valid_function_temps _ _ V M) K Class).
+  exact (needed_pointer_form md l state n V Plain Form Link).
 Qed.
 
 (** A fixed caller supplies these inputs through its ordinary entry contract. *)

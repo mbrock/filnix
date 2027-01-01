@@ -1534,12 +1534,12 @@ Qed.
     The caller may still have to copy the result to its destination.
     Both paths keep the regions that remain after the callee releases
     its local objects. *)
-Theorem return_preserving (route : routing a) (Origins : SelectRuntime.origin_links w rt) (V : validated md) (Plain : plain_module md) (Keep : no_dropped_reads md)
+Theorem return_preserving_by paths (route : routing a) (Origins : SelectRuntime.origin_links w rt) (V : validated md) (Plain : plain_module md) (Keep : no_dropped_reads md)
     (Env : program_environment md ge) : forall x c l pc u, fam_return x = true -> site os md x l pc ->
   cuts os md pc = true -> reaches route c pc u -> (inv_by w md os a ge borrowed route) c l pc u ->
-  OpenLocated.open_reached OutsideStep md ge c l ->
+  SelectFileExit.replay paths md ge c l ->
   stays_on route (emitted x) -> forall result : FileCall.exit_contract, SelectCall.local_exit result ->
-  (forall why v o, SelectFileExit.cleanup_result OutsideStep w ge (lf_locals (lc_frame l)) c why v o (lc_mem l) -> result c why v o (lc_mem l)) ->
+  (forall why v o, SelectFileExit.cleanup_by paths w ge (lf_locals (lc_frame l)) c why v o (lc_mem l) -> result c why v o (lc_mem l)) ->
   match lc_callers l with
   | [] => forall leaf, run_by route (OutsideStep:=OutsideStep) FileCall.owned result ge lo (cuts os md) leaf c false l pc u
   | _ :: _ => exists after, invalidate_locals (lf_locals (lc_frame l)) (lc_mem l) = Some after /\
@@ -1823,7 +1823,7 @@ Proof.
       reports (SelectRuntime.function_lower w) result ge lo c (at_inst (fn x) st locals [] (b_label b) [] (b_jump b) m fuel) u K ro o lw).
     { intros o lw Packet Root v Final Exit M Same Old Regs Low.
       rewrite <- Entry in Packet. apply Project.
-      refine (SelectFileExit.finish OutsideStep w md ge c (context x) _ u K ro arrays Ready Program (extend_run _ _ _ _ _ _ Actual (OpenLocated.lift_run _ _ _ _ _ Skip)) eq_refl _ Release Away Frame Area Pages Links Limit Released Map (outer_bank _ _ _ Bank) o v (proj1 Replay) Packet Final Exit M Same Old _).
+      refine (SelectFileExit.finish_by paths w md ge c (context x) _ u K ro arrays Ready Program (SelectFileExit.later _ _ _ _ _ _ Actual Skip) eq_refl _ Release Away Frame Area Pages Links Limit Released Map (outer_bank _ _ _ Bank) o v (proj1 Replay) Packet Final Exit M Same Old _).
       - destruct Kept. constructor; assumption.
       - split; [exact Regs|]. destruct (FileCall.returned_pointer o); [|exact I]. rewrite Low.
         eapply SelectRetained.home_change; [exact Root|reflexivity|auto|auto|auto|].
@@ -1913,6 +1913,47 @@ Proof.
   - destruct (lf_at (lc_frame l)) as [|name [pred|]|]; try contradiction. destruct Match as [-> _]. now elim (fresh_cut _ X).
 Qed.
 
+Theorem return_preserving (route : routing a) (Origins : SelectRuntime.origin_links w rt) (V : validated md) (Plain : plain_module md) (Keep : no_dropped_reads md)
+    (Env : program_environment md ge) : forall x c l pc u, fam_return x = true -> site os md x l pc ->
+  cuts os md pc = true -> reaches route c pc u -> (inv_by w md os a ge borrowed route) c l pc u ->
+  OpenLocated.open_reached OutsideStep md ge c l ->
+  stays_on route (emitted x) -> forall result : FileCall.exit_contract, SelectCall.local_exit result ->
+  (forall why v o, SelectFileExit.cleanup_result OutsideStep w ge (lf_locals (lc_frame l)) c why v o (lc_mem l) -> result c why v o (lc_mem l)) ->
+  match lc_callers l with
+  | [] => forall leaf, run_by route (OutsideStep:=OutsideStep) FileCall.owned result ge lo (cuts os md) leaf c false l pc u
+  | _ :: _ => exists after, invalidate_locals (lf_locals (lc_frame l)) (lc_mem l) = Some after /\
+    (run_by route (OutsideStep:=OutsideStep) FileCall.owned result ge lo (cuts os md)
+      (region_post after (rep os md (inv_by w md os a ge borrowed route))) c false l pc u \/
+     exists d, run_by route (OutsideStep:=OutsideStep) FileCall.owned result ge lo (cuts os md)
+      (region_post after (rep os md (inv_at_by w md os a ge borrowed route [d]))) c false l pc u)
+  end.
+Proof.
+  intros x c l pc u Ok Site Cut Machine Inv Actual.
+  exact (return_preserving_by (ir_runs OutsideStep) route Origins V Plain Keep Env x c l pc u Ok Site Cut Machine Inv
+    (SelectFileExit.named _ _ _ _ _ Actual)).
+Qed.
+
+Corollary return_run_at_by paths (route : routing a) (Origins : SelectRuntime.origin_links w rt) (V : validated md) (Plain : plain_module md) (Keep : no_dropped_reads md)
+    (Env : program_environment md ge) : forall x c l pc u, fam_return x = true -> site os md x l pc ->
+  cuts os md pc = true -> reaches route c pc u -> inv_by w md os a ge borrowed route c l pc u ->
+  SelectFileExit.replay paths md ge c l ->
+  stays_on route (emitted x) -> forall result : FileCall.exit_contract, SelectCall.local_exit result ->
+  (forall why v o, SelectFileExit.cleanup_by paths w ge (lf_locals (lc_frame l)) c why v o (lc_mem l) -> result c why v o (lc_mem l)) ->
+  match lc_callers l with
+  | [] => forall leaf, run_by route (OutsideStep:=OutsideStep) FileCall.owned result ge lo (cuts os md) leaf c false l pc u
+  | _ :: _ => run_by route (OutsideStep:=OutsideStep) FileCall.owned result ge lo (cuts os md)
+    (rep os md (inv_by w md os a ge borrowed route)) c false l pc u \/
+  exists d, run_by route (OutsideStep:=OutsideStep) FileCall.owned result ge lo (cuts os md)
+    (rep os md (inv_at_by w md os a ge borrowed route [d])) c false l pc u
+  end.
+Proof.
+  intros x c l pc u Ok Site Cut Machine Inv Actual Stay result LocalExit Project.
+  pose proof (return_preserving_by paths route Origins V Plain Keep Env x c l pc u Ok Site Cut Machine Inv Actual Stay result LocalExit Project) as Run.
+  destruct (lc_callers l); [exact Run|]. destruct Run as (after & _ & [Next|[d Next]]).
+  - left. now apply (forget_regions_from route after).
+  - right. exists d. now apply (forget_regions_from route after).
+Qed.
+
 Corollary return_run_at (route : routing a) (Origins : SelectRuntime.origin_links w rt) (V : validated md) (Plain : plain_module md) (Keep : no_dropped_reads md)
     (Env : program_environment md ge) : forall x c l pc u, fam_return x = true -> site os md x l pc ->
   cuts os md pc = true -> reaches route c pc u -> inv_by w md os a ge borrowed route c l pc u ->
@@ -1927,16 +1968,28 @@ Corollary return_run_at (route : routing a) (Origins : SelectRuntime.origin_link
     (rep os md (inv_at_by w md os a ge borrowed route [d])) c false l pc u
   end.
 Proof.
-  intros x c l pc u Ok Site Cut Machine Inv Actual Stay result LocalExit Project.
-  pose proof (return_preserving route Origins V Plain Keep Env x c l pc u Ok Site Cut Machine Inv Actual Stay result LocalExit Project) as Run.
-  destruct (lc_callers l); [exact Run|]. destruct Run as (after & _ & [Next|[d Next]]).
-  - left. now apply (forget_regions_from route after).
-  - right. exists d. now apply (forget_regions_from route after).
+  intros x c l pc u Ok Site Cut Machine Inv Actual.
+  exact (return_run_at_by (ir_runs OutsideStep) route Origins V Plain Keep Env x c l pc u Ok Site Cut Machine Inv
+    (SelectFileExit.named _ _ _ _ _ Actual)).
 Qed.
+
 
 (** With no caller left in this file, the return ends the run. The
     driver can choose any invariant for the next cut because the
     machine never reaches one. *)
+Corollary return_top_at_by paths leaf (route : routing a) (Origins : SelectRuntime.origin_links w rt) (V : validated md) (Plain : plain_module md) (Keep : no_dropped_reads md)
+    (Env : program_environment md ge) : forall x c l pc u, fam_return x = true -> site os md x l pc ->
+  cuts os md pc = true -> reaches route c pc u -> inv_by w md os a ge borrowed route c l pc u ->
+  SelectFileExit.replay paths md ge c l -> lc_callers l = [] ->
+  stays_on route (emitted x) -> forall result : FileCall.exit_contract, SelectCall.local_exit result ->
+  (forall why v o, SelectFileExit.cleanup_by paths w ge (lf_locals (lc_frame l)) c why v o (lc_mem l) -> result c why v o (lc_mem l)) ->
+  run_by route (OutsideStep:=OutsideStep) FileCall.owned result ge lo (cuts os md) leaf c false l pc u.
+Proof.
+  intros x c l pc u Ok Site Cut Machine Inv Actual Empty Stay result LocalExit Project.
+  pose proof (return_run_at_by paths route Origins V Plain Keep Env x c l pc u Ok Site Cut Machine Inv Actual Stay result LocalExit Project) as Run.
+  rewrite Empty in Run. exact (Run leaf).
+Qed.
+
 Corollary return_top_at leaf (route : routing a) (Origins : SelectRuntime.origin_links w rt) (V : validated md) (Plain : plain_module md) (Keep : no_dropped_reads md)
     (Env : program_environment md ge) : forall x c l pc u, fam_return x = true -> site os md x l pc ->
   cuts os md pc = true -> reaches route c pc u -> inv_by w md os a ge borrowed route c l pc u ->
@@ -1945,10 +1998,11 @@ Corollary return_top_at leaf (route : routing a) (Origins : SelectRuntime.origin
   (forall why v o, SelectFileExit.cleanup_result OutsideStep w ge (lf_locals (lc_frame l)) c why v o (lc_mem l) -> result c why v o (lc_mem l)) ->
   run_by route (OutsideStep:=OutsideStep) FileCall.owned result ge lo (cuts os md) leaf c false l pc u.
 Proof.
-  intros x c l pc u Ok Site Cut Machine Inv Actual Empty Stay result LocalExit Project.
-  pose proof (return_run_at route Origins V Plain Keep Env x c l pc u Ok Site Cut Machine Inv Actual Stay result LocalExit Project) as Run.
-  rewrite Empty in Run. exact (Run leaf).
+  intros x c l pc u Ok Site Cut Machine Inv Actual.
+  exact (return_top_at_by (ir_runs OutsideStep) leaf route Origins V Plain Keep Env x c l pc u Ok Site Cut Machine Inv
+    (SelectFileExit.named _ _ _ _ _ Actual)).
 Qed.
+
 
 (** A caller that accepts cleanup in any memory can use the memory
     at the return instruction in particular. *)

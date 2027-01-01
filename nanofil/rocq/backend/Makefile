@@ -373,7 +373,7 @@ AMD64 = Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Asm Amd64Xmm Amd64Tota
   SelectCursorShadow SelectCursorPayload SelectCursorPointer SelectCursorScalar SelectConsume SelectLongExample \
   InitialCaps InitialStep PrivateHeap LocalEffect Marked Flavours SelectReads Certified CertifiedShared \
   ImageBuild ImagePrivate PrivateControl Ownership Placement GetterReturn Resolution ReplayControl PlacementControl ResolutionControl \
-  History Ledger ExitHistory ThroughExit Lift ReturnCut Dispatch SameFileVariadicRow \
+  History Ledger ExitHistory ReturnRefund ThroughExit Lift ReturnCut Dispatch SameFileVariadicRow \
   ImageGlobals DirectInventory DirectEntry StackWindow StackObstruction LocalObstruction \
   DirectReturn DirectCall DirectProvider DirectProviderExample DirectPolicy DirectFrame DirectHistory DirectVisit DirectMachine DirectManifest \
   LibraryMixed LibraryOffer LibraryGeneric LibraryReceipt LibraryRegistered LibraryCut LibraryFree LibrarySegment LibraryTransmit \
@@ -541,6 +541,9 @@ AMD64 = Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Asm Amd64Xmm Amd64Tota
   EntryOpaque OpaqueControl \
   OutsideEntry OpaqueService OpaqueIdentity \
   OpaqueMachine OpaqueRoute OpaqueLines OpaquePayload OpaqueSite OpaqueLoader \
+  ReplayWitness ServiceLink ServiceOld ServiceRows ServiceReplay ServiceBoundary \
+  ServiceControl ServiceReplayControl ServiceBoundaryControl ServiceDelivery ServiceDeliveryControl \
+  ServiceTyped ServiceReach ServiceProducer ServiceProducerControl ServiceTypedControl \
   EntryBridge EntryLoader EntryChecked EntryDecision EntryLinked EntryStorage EntryServices EntryRuntime \
   EntryBacking EntrySeparation CheckedStart \
   LocalCollect LocalFixedRow LocalFrame LocalLanding LocalLinks LocalOlder \
