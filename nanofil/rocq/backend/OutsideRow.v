@@ -46,12 +46,12 @@ Definition route (tag sig : Z) : option arm :=
 Definition misses w T d args :=
   match Abi.call_signature d args with
   | None => false
-  | Some tag => forallb (fun r => match I.provider r with
+  | Some tag => forallb (fun r => match ImageEnvironment.provider r with
     | Some _ => true
-    | None => match lookup w (I.key r) with
+    | None => match lookup w (ImageEnvironment.key r) with
       | None => false
-      | Some _ => match route tag (object_tag w (I.key r)) with Some _ => true | None => false end
-      end end) (I.functions T)
+      | Some _ => match route tag (object_tag w (ImageEnvironment.key r)) with Some _ => true | None => false end
+      end end) (ImageEnvironment.functions T)
   end.
 
 Section Library.
