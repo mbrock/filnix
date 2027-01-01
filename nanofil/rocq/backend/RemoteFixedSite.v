@@ -9,9 +9,27 @@ From Backend Require Import Asm Plan Layout Regs Amd64Word Amd64Machine Amd64Ste
 From Backend Require DirectManifest NextChoice Joint JointFamilies JointInvariant PointerPlan RawPlan
   SelectDynamicForm RemoteFixedRow RemoteVariadic RemoteFixed RemoteConsumer GenericMiss UniqueCheck
   LibraryOffer DirectEntry Ownership Indirect LinkedRows PointerBinding BufferedOrigin Push PushPlan SharedExit
-  RemoteRows RemoteJoint SelectImportLane SelectImport Eligible PacketRoot DirectGrants FixedActivation.
+  RemoteRows RemoteJoint SelectImportLane SelectImport Eligible PacketRoot DirectGrants FixedActivation
+  RemoteSelect BufferedRestart SendCut.
 Import ListNotations.
 Local Open Scope Z_scope.
+
+(** Startup can expose a word only if the processor can read it and
+    the runtime promises to preserve its address and contents. *)
+Definition startup (slots : list Z) (v : machine) a :=
+  if existsb (Z.eqb a) slots && accessible S64 a v then Some (word_at v a) else None.
+
+Lemma stable {count} (V : @views count) slots v :
+  (forall a, In a slots -> forall t m, represents_memory (shared_world V) t m ->
+    accessible S64 a t = true /\ word_at t a = word_at v a) ->
+  forall i, RemoteVariadic.stable V (startup slots v) i.
+Proof.
+  intros Keep i a x. unfold startup. destruct (_ && _) eqn:Ok; [|discriminate].
+  injection 1 as <-. apply andb_true_iff in Ok as [Here _].
+  apply existsb_exists in Here as (b & Member & Same). apply Z.eqb_eq in Same. subst b.
+  exact (Keep a Member).
+Qed.
+
 Section Image.
 Context {extra : list Values.ptr} {count:nat}.
 Local Abbreviation id := (Fin.t count).
@@ -61,6 +79,12 @@ Variable arms : JointFamilies.tests count.
 Let ptr := JointFamilies.ptr arms.
 Let local := JointFamilies.local arms.
 Hypothesis Local : PointerPlan.named_only local.
+Variable start : id.
+Variable first : function_call.
+Variable Linked : image_linked files locate units relocate.
+Variable Services : direct_services files locate V.
+Let entry := JointInvariant.entry (extra:=extra) raw locate units relocate V providers start first.
+Section Rows.
 Hypothesis Pass : Joint.checked_with raw units V providers locate relocate library provide marks (JointFamilies.dyn arms) local = true.
 
 (** Lowering may fuse the raw call with its pointer check. Decoding
@@ -125,11 +149,6 @@ Proof.
   rewrite Name. exact (conj Tested (conj Plain (conj LinkedBody Simple))).
 Qed.
 
-Variable start : id.
-Variable first : function_call.
-Variable Linked : image_linked files locate units relocate.
-Variable Services : direct_services files locate V.
-Let entry := JointInvariant.entry (extra:=extra) raw locate units relocate V providers start first.
 Let cur j d child := JointInvariant.cur_by (extra:=extra) ptr raw locate units relocate V providers start first Linked Services
   (RemoteConsumer.portable (extra:=extra) raw V providers) (SharedExit.at_label (extra:=extra) raw V providers j d child) j d child.
 
@@ -159,32 +178,35 @@ Proof.
   intros a s cfg F ys words Ask _ _. exact (proj1 (chosen both _ _ _ _ _ _ _ _ _ _ _ _ _ Rows Stable Ask)).
 Qed.
 
-(** The combined scan supplies both handlers. A fixed child starts
-    with the portable selector. A variadic child instead uses the
-    checked private body and the receipt for this call. *)
+End Rows.
+
+(** The named selector starts the fixed child. Its dynamic calls still
+    need a separate rule. The variadic child uses the checked private
+    body and the receipt for this call. *)
 Theorem missed log rest i p u j q v D c how :
-  (forall k, built (files k)) -> (forall k, view_laws files V k) ->
-  forallb (fun k => DirectEntry.check V first k (program (files k))) (Ownership.enumerate count) = true ->
+  SendCut.named (extra:=extra) (arms:=arms) raw V providers locate units relocate library provide marks start first ->
+  BufferedRestart.dynamic (extra:=extra) (arms:=arms) raw locate units relocate V providers start first Linked Services
+    (RemoteConsumer.portable (extra:=extra) raw V providers) ->
   Indirect.child_runtime raw V providers -> FixedActivation.admission (at_file V start) (files start) first ->
-  LinkedRows.environments L -> DirectGrants.guarded_grants files V first locate relocate ->
+  DirectGrants.guarded_grants files V first locate relocate ->
   Joint.Supply_roots (extra:=extra) raw units V providers locate relocate library provide marks start first ->
   combined ptr i = true -> RemoteVariadic.stable V read i -> PointerBinding.valid c how ->
   Push.crossing files locate relocate start first (BufferedOrigin.lender first) log i p u j q v ->
   explains_extended_roots (extra:=extra) files locate units relocate V L start first log rest i i D c how -> entry i D c how ->
-  (forall d child bound, BufferedOrigin.fixed_buffer child = true -> entry j d child bound ->
-    label_pc (code (files j)) (call_label child) = Some q -> cur j d child bound q (call_machine child)) ->
   Push.missed (extra:=extra) files locate relocate V L first
     (RemoteJoint.inv (extra:=extra) ptr raw locate units relocate V providers start first Linked Services
       (SharedExit.at_label (extra:=extra) raw V providers)) i p u j q v rest D c how.
 Proof.
-  intros Good Laws Inventory Runtime Initial Envs Grants Supply Rows Stable Valid Cross Parent Entry Select.
+  intros Checks Dynamic Runtime Initial Grants Supply Rows Stable Valid Cross Parent Entry.
+  pose proof Checks as (Good & _ & Envs & _ & Laws & _ & Inventory & (Pass & _) & _).
   refine (RemoteConsumer.missed (extra:=extra) raw locate units relocate V providers start first Linked Services arms
     library provide marks (JointFamilies.dyn arms) local log rest i p u j q v D c how Good Laws Inventory Runtime Initial Envs Pass
-    Grants Supply Cross Parent Entry (fixed (both:=true) log rest i p u j q v D c how Good Laws Inventory Runtime Envs
-      Rows Stable Valid Cross Parent Entry Select) _).
+    Grants Supply Cross Parent Entry (fixed Pass (both:=true) log rest i p u j q v D c how Good Laws Inventory Runtime Envs
+      Rows Stable Valid Cross Parent Entry (fun d child bound => RemoteSelect.select (extra:=extra) (arms:=arms)
+        raw locate units relocate V providers library provide marks start first Linked Services Checks Grants Supply Dynamic j d child bound q)) _).
   intros d child bound receive md f (a & s & cfg & F & ys & words & fr & Ask & _ & Eq & _) _ Adapter.
   unfold f. rewrite Eq in Adapter |- *. cbn [BufferedOrigin.with_arguments call_function].
-  apply (proj2 (chosen true _ _ _ _ _ _ _ _ _ _ _ _ _ Rows Stable Ask) eq_refl).
+  apply (proj2 (chosen Pass true _ _ _ _ _ _ _ _ _ _ _ _ _ Rows Stable Ask) eq_refl).
   exact (proj1 (proj1 (andb_true_iff _ _) Adapter)).
 Qed.
 End Image.
