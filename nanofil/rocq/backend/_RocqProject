@@ -2926,6 +2926,7 @@ ServiceBoundary.v
 ServiceRequest.v
 ServiceReply.v
 ServiceReplyControl.v
+ServiceRefusal.v
 ServiceControl.v
 ServiceReplayControl.v
 ServiceBoundaryControl.v
