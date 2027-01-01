@@ -2904,6 +2904,9 @@ EntryInventory.v
 EntryMetadata.v
 EntryCore.v
 EntryHeap.v
+GetterRelocProbe.v
+FrozenCold.v
+ColdProvider.v
 EntryShadow.v
 EntrySpace.v
 EntryOpaque.v
