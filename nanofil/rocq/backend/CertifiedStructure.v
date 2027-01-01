@@ -8,7 +8,7 @@ From Nanofil Require Import Term Syntax Transport ValidFast.
 From Backend Require Import Asm Compile Fuse Abi Regs Amd64Compiled Amd64AuditCompiler
   Amd64Labels Amd64StaticUsesLines Amd64Survives LocatedAllocation SelectReads SelectDriver.
 From Backend Require Amd64EncodeLabels Certified CertifiedShared ChecksProof Encode Gimso SelectFamilies
-  SelectObligations SelectEntryStructure SelectPlain SelectValidated.
+  SelectObligations SelectEntryStructure SelectPlain SelectRetains SelectValidated SelectRep SelectRuntime SelectLibrary.
 
 (** The read check visits the original instructions. A failed fusion
     would make the check return false before it visited any of them.
@@ -34,8 +34,10 @@ Qed.
 (** A function must use the ordinary backend and satisfy its entry
     convention. Inside each block only the instructions left by
     [SelectValidated.instructions] need attention. The compiler has
-    already settled every branch, including the moves for [[phi]]s. *)
-Definition remaining md := no_dropped_reads md /\
+    already settled every branch, including the moves for [[phi]]s.
+    Selection rejects any plan that drops a required read, so the
+    caller need not prove that property separately. *)
+Definition remaining md :=
   forall i f pl rc, nth_error md i = Some (IFunc f) ->
     lower_function (module_symbols md) f = Some pl -> allocated_context (module_symbols md) f pl = Some rc ->
     setjmp_func f = false /\ SelectEntryStructure.remaining f pl rc /\
@@ -55,7 +57,8 @@ Proof.
     by (intros []; intuition discriminate).
   rewrite Pass,andb_true_iff,(reads _ _ V Compiled).
   unfold SelectFamilies.family,SelectFamilies.family_for,remaining.
-  now rewrite (SelectValidated.encoded false false md _ _ _ V Compiled Enc).
+  rewrite <- (SelectValidated.encoded false false md _ _ _ V Compiled Enc).
+  split; [apply proj2|]. intro Selected. split; [now apply (SelectRetains.retained false false)|exact Selected].
 Qed.
 
 (** The optimizing frontend supplies a module after copy propagation.
@@ -89,4 +92,24 @@ Proof.
   destruct (Promote.promote_module src) as [promoted|]; [|discriminate].
   destruct (Copy.copy_module promoted) as [propagated|]; [|discriminate].
   exact (copied mode propagated ps os pad obj).
+Qed.
+
+(** The ordinary compiler can use the same safety proof without
+    running the certified compiler. The compiler owes the remaining
+    facts about its final module. The runtime must still restrict
+    indirect calls to the destinations that the proof covers. *)
+Theorem ordinary_safe mode src ps os pad obj md E w table :
+  cc_allocated_checks mode src = Pieces ps -> force_pieces ps = Some os ->
+  Encode.encode_lines pad (output_lines os) = inl obj -> final_module mode src = Some md ->
+  remaining md -> SelectFamilies.dispatch_closed w md ->
+  Gimso.memory_safe E (SelectRuntime.honest w) (SelectRuntime.ready w) SelectRep.FileCall.owned
+    (SelectLibrary.links E w table) (SelectFamilies.sites w) md (output_lines os).
+Proof.
+  intros Ordinary Built Enc Final Rest Registry.
+  assert (Accepted : Certified.full mode src = Some (output_lines os)).
+  { rewrite <- CertifiedShared.full_eq, (full _ _ _ _ _ _ Ordinary Built Enc). now exists md. }
+  assert (Closed : forall m, final_module mode src = Some m -> SelectFamilies.dispatch_closed w m).
+  { intros m Same. rewrite Final in Same. now injection Same as <-. }
+  destruct (Certified.full_safe _ _ _ E w table Closed Accepted) as (m & Same & _ & _ & _ & _ & Safe).
+  rewrite Final in Same. now injection Same as <-.
 Qed.

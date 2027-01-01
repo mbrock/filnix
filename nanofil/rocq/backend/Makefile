@@ -625,7 +625,8 @@ AMD64 = Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Asm Amd64Xmm Amd64Tota
   SelectParameterHomes SelectParameterCount SelectOrdinaryInputs \
   SelectPairChecks SelectPairEncoding SelectPairForms SelectBinaryForms SelectBinaryItems \
   SelectOffsetForms SelectAdjustItems SelectAccessItems SelectAccessOrigin SelectAccessInputs \
-  SelectLoadItems SelectStoreItems SelectSpanItems SelectPlain SelectCursorItems SelectValidated CertifiedStructure
+  SelectLoadItems SelectStoreItems SelectSpanItems SelectPlain SelectCursorItems SelectRetains \
+  SelectValidated CertifiedStructure
 
 REGS = OrderProof RegsProof LivenessRounds LivenessSweep LivenessCells RegsLiveSets \
   RegsLiveTotal RegsGenKill RegsLiveFixed RegsLivePaths RegsColorChoice RegsColorSafe \
