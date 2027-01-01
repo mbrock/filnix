@@ -3292,3 +3292,5 @@ PointerMode.v
 PointerFrames.v
 ColdDynamic.v
 SelectObligations.v
+ColdStartup.v
+ColdStartupControl.v
