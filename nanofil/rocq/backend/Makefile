@@ -583,7 +583,7 @@ AMD64 = Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Asm Amd64Xmm Amd64Tota
   SetjmpExit SetjmpResult SetjmpExitLoop ResultRow ResultArea ResultExit ResultRun \
   ResultCheck ResultCheckRun ResultFused ResultFusedRun \
   ServiceCopy ServiceBack ServiceCaller ServiceSetup ServiceGuard ServiceNext ServiceGuardControl ServiceDispatch ServiceBranch ServiceFirst ServicePrefix \
-  ServiceScalar ServiceAccess \
+  ServiceScalar ServiceAccess ServiceImmediate \
   ServiceCallerCuts ServiceFirstSite ServiceFirstLocals ServiceInstall ServiceReturn \
   RemoteFixed RemoteSelect RemoteFixedSite SenderHistory PortableCrossing FixedSlots PortableStart PortableSafety RemoteFixedControl RemoteShort RemoteTransfer
 
