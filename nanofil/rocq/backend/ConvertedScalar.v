@@ -80,7 +80,7 @@ Proof.
   pose proof (BufferedAccess.private_root _ _ _ _ Setup) as (Low & _ & _ & Limit & _).
   destruct (Step x root l pc u Ok Site Cut (or_introl Phase)
     (proj1 (ConvertedLive.typed _ _ _ _ _ _ _ _ _ _ _ Program Entry Replay)) (fun _ => result c) (PacketTransfer.physical c))
-    as (s & successor & State & First & Stay & Nonempty & (Pos & Interior & Exit) & Impl).
+    as (s & successor & State & First & Stay & Nonempty & (Pos & Interior & Exit) & _ & Impl).
   destruct Site as (X & Fn & Listing & _). pose proof (position_lines _ _ _ _ _ Listing _ _ _ Pos) as Here.
   destruct (item_facts _ _ X) as (At & _). apply nth_error_In in At. rewrite <- Fn in At.
   destruct (bounds_at _ _ _ _ _ _ _ _ State) as [Height Lim].

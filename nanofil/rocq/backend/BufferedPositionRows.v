@@ -67,7 +67,8 @@ Proof.
           | apply slot_stays | apply SelectAccessSetup.lower_stays
           | apply ins_stays; [discriminate|] | solve [intros line []]].
     + split; [exact NE|]. split; [split; [exact Pos|]; split|].
-      3: { unfold emitted in NE |- *. rewrite Act in NE |- *.
+      3: { split; [exact (BufferedLet.advance (fn item) st locals cs (eb_label eb) (adjust d t x y n) locs rest (b_jump b) m fuel Skip)|].
+      unfold emitted in NE |- *. rewrite Act in NE |- *.
       refine (adjust_impl md a ge item lender entry st locals cs (eb_label eb) locs rest (b_jump b) m fuel d t x y n u
         Plan Ctx Skip _ Check Unary NE _ Typed).
       * intros k K. unfold layout_of in K. rewrite allocated_inventory in K.
@@ -117,7 +118,7 @@ Proof.
   split; [|split; [|split; [exact (conj Pos (conj Interior Exit))|]]].
   - rewrite <- (address_code (context x) (eb_label eb) idx d arg). apply assignment_stays. reflexivity.
   - intro E. apply app_eq_nil in E. exact (NE (proj1 E)).
-  - intro Bounds.
+  - split; [apply BufferedLet.advance; exact Skip|]. intro Bounds.
     destruct (here _ _ _ _ _ _ _ _ State) as (pl & rc & P0 & C0 & Body).
     change (Abi.lower_function (Abi.module_symbols md) (fn x) = Some pl) in P0. rewrite Plan in P0. injection P0 as <-.
     change (allocated_context (Abi.module_symbols md) (fn x) (lowered x) = Some rc) in C0. rewrite Ctx in C0. injection C0 as <-.

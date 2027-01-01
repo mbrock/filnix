@@ -3185,6 +3185,7 @@ ServiceGuardControl.v
 ServiceDispatch.v
 ServiceBranch.v
 ServiceFirst.v
+ServiceScalar.v
 ServicePrefix.v
 ServiceCallerCuts.v
 ServiceInstall.v

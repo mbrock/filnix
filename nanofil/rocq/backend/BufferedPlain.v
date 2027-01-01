@@ -110,7 +110,9 @@ Lemma fallthrough x root l pc u n eb k op i contract lender :
       (fun dst next => dst = None /\ exists last, next = at_inst (fn x) last locals cs b rest j m fuel)) ->
   exists entry (successor : option target -> lconfig -> Prop), active_frame w md os a root entry l u /\
     (forall b, lf_at (lc_frame l) <> Enter b None) /\ stays_on route (emitted x) /\ emitted x <> [] /\
-    boundaries md os ge x l pc (emitted x) successor /\ private_impl contract md lender entry a ge lo (emitted x) l u successor.
+    boundaries md os ge x l pc (emitted x) successor /\
+    (forall dst next, successor dst next -> dst = None /\ BufferedLet.fallthrough l next) /\
+    private_impl contract md lender entry a ge lo (emitted x) l u successor.
 Proof.
   intros Act Plain Shape Site Phase Typed Local. pose proof Site as (X & Fn & List & Match).
   destruct (plain_facts md os a x Plain) as (Nonempty & No & Stay).
@@ -143,7 +145,8 @@ Proof.
       intros dst last j Reach [-> [s ->]] Dst. unfold destination in Dst. subst j.
       unfold start,emitted. rewrite Act. split; [exact Cut|]. split; [now apply Next|].
       split; [reflexivity|]. split; [exact Locals|]. split; [exact NegFuel|intros; discriminate].
-    + intros Bound Active end_at.
+    + split; [exact (BufferedLet.advance (fn x) st locals cs (b_label b) i locs rest (b_jump b) m fuel Empty)|].
+      intros Bound Active end_at.
       pose proof (Local s0 st locals cs (b_label b) (locs ++ rest) (b_jump b) m fuel CurrentFrame Active Typed Bound Active) as Impl.
       rewrite <- Code in Impl. unfold plain_lines in Plain.
       destruct (emitted x) as [|line tail]; [contradiction|]. intros j Placed.

@@ -43,6 +43,21 @@ Definition handles (result : FileCall.exit_contract) (route : routing a) fam :=
     OpenLocated.open_reached OutsideStep md ge c next -> Ledger.account w (call_memory c) (lc_mem next) -> rep c next j v) ->
   run_by route (OutsideStep:=OutsideStep) BufferEntry.owned result ge (layout_of md) (cuts outputs md) rep c false l pc u.
 
+(** A local path may be empty. The source suffix distinguishes the
+    next instruction from the one that just produced the result. *)
+Definition fallthrough l next := exists f st locals cs b i locs rest j m fuel,
+  l = cursor f st locals cs b (i :: locs ++ rest) j m fuel /\ prepared_insts locs = [] /\
+  after_let f locals cs b rest j m fuel None next.
+
+Lemma advance f st locals cs b i locs rest j m fuel : prepared_insts locs = [] ->
+  forall dst next, after_let f locals cs b rest j m fuel dst next ->
+    dst = None /\ fallthrough (cursor f st locals cs b (i :: locs ++ rest) j m fuel) next.
+Proof.
+  intros Skip dst next [-> After]. split; [reflexivity|].
+  exists f,st,locals,cs,b,i,locs,rest,j,m,fuel.
+  exact (conj eq_refl (conj Skip (conj eq_refl After))).
+Qed.
+
 (** The instruction needs the operands at this cut. The caller decides
     how to preserve the history that supplied them at the next cut. *)
 Definition scalar (route : routing a) fam := forall x inner l pc u,
@@ -52,6 +67,7 @@ Definition scalar (route : routing a) fam := forall x inner l pc u,
     active_frame w md outputs a inner entry l u /\
     (forall b, lf_at (lc_frame l) <> Enter b None) /\ stays_on route (emitted x) /\ emitted x <> [] /\
     boundaries md outputs ge x l pc (emitted x) successor /\
+    (forall dst next, successor dst next -> dst = None /\ fallthrough l next) /\
     private_impl contract md lender entry a ge (layout_of md) (emitted x) l u successor.
 
 Lemma ordinary {result : FileCall.exit_contract} (route : routing a) fam : scalar route fam -> handles result route fam.
@@ -61,7 +77,7 @@ Proof.
   assert (Here : phase w md outputs a inner l pc u \/ resume_suffix md outputs pc)
     by (destruct Phase as [[_ P]|[R _]]; auto).
   destruct (Step x inner l pc u Ok Site Cut Here (typed _ _ _ _ _ _ Program Ready Path) (fun _ => result c) (BufferedOrigin.lender c))
-    as (entry & successor & Rep & First & Stay & Nonempty & (Pos & Interior & Exit) & Impl).
+    as (entry & successor & Rep & First & Stay & Nonempty & (Pos & Interior & Exit) & _ & Impl).
   exact (BufferedAdvance.lift_position OutsideStep w md outputs a ge route saved how c inner test sites result rep Leaf
     x entry _ pc u _ _ Stay Origins Site Inv Reach Account Pos Nonempty Rep First Impl Interior Exit).
 Qed.
@@ -96,6 +112,7 @@ Proof.
       rewrite Reg in Input; apply Input; reflexivity))
     as [Nonempty Impl].
   split; [unfold emitted; now rewrite Act|]. split; [exact (conj Pos (conj Interior Exit))|].
+  split; [apply advance; exact Skip|].
   unfold emitted. now rewrite Act.
 Qed.
 End Sites.
