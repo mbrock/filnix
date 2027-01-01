@@ -61,7 +61,7 @@ Hypothesis Named : SendCut.named_with (loader:=loader) (extra:=extra) (arms:=arm
 Hypothesis Checks : PacketFixed.checks_with (snapshot:=loader) (extra:=extra) (arms:=arms) raw locate units relocate V providers library provide marks start first.
 Hypothesis Runtime : forall i os x, pointer i os x = true ->
   PointerRuntime.reached_with (loader:=loader) (extra:=extra) raw locate units relocate V providers start first.
-Hypothesis Replies : PointerFrames.replies (arms:=arms) (loader:=loader) (extra:=extra) raw locate V providers shared.
+Hypothesis Replies : PointerFrames.replies (arms:=arms) (loader:=loader) (extra:=extra) raw locate units relocate V providers start first shared.
 Hypothesis Current : forall i D, PacketPointerSegment.current (arms:=arms) raw locate V providers marks i D
   (PacketLocalJoin.mixed raw locate V providers marks i) (fun T _ x => PointerLocal.loaded raw V providers T i x)
   (PacketPointerRows.grant (extra:=extra) (arms:=arms) raw locate V providers shared i).

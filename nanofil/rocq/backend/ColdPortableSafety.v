@@ -81,7 +81,7 @@ Theorem safe nested index marker os functions sample :
     In x (items (program (files i))) -> ptr i listing x = true -> forall D addr lw cap,
     PacketPointer.classified raw V names i D PacketPointer.outside T addr lw cap ->
     PacketPointerRows.answers (extra:=extra) (arms:=arms) raw locate V names shared i listing x T cap) ->
-  PointerFrames.replies (extra:=extra) (arms:=arms) (loader:=loader) raw locate V names shared ->
+  PointerFrames.replies (extra:=extra) (arms:=arms) (loader:=loader) raw locate units relocate V names start first shared ->
   ColdFastSupply.demands (extra:=extra) raw locate units relocate V names library marks start first T data hs storage frames gs nested ->
   ColdPublic.memory_safe (extra:=extra) (loader:=loader) files locate units relocate V L start first.
 Proof.

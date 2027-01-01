@@ -120,7 +120,7 @@ Let portable := RemoteConsumer.portable (extra:=extra) raw V providers.
 Theorem packets_with {loader : option ColdRequest.snapshot} evidence
     (Reports : PointerEdge.reports (loader:=loader) (extra:=extra) raw locate relocate V providers evidence)
     (Ordinary : SendCut.ordinary_by raw V providers (Rows.effect loader extra (NextChoice.links files (DirectManifest.owner providers))) evidence)
-    (Replies : PointerFrames.replies (arms:=arms) (loader:=loader) (extra:=extra) raw locate V providers shared)
+    (Replies : PointerFrames.replies (arms:=arms) (loader:=loader) (extra:=extra) raw locate units relocate V providers root first shared)
     (Gates : SendCut.named_with (loader:=loader) (extra:=extra) (arms:=arms) raw V providers locate units relocate library provide marks root first)
     (Checks : PacketFixed.checks_with (snapshot:=loader) (extra:=extra) (arms:=arms) raw locate units relocate V providers library provide marks root first)
     (Runtime : forall i os x, ptr i os x = true -> PointerRuntime.reached_with (loader:=loader) (extra:=extra) raw locate units relocate V providers root first)

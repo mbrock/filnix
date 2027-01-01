@@ -68,7 +68,7 @@ Proof.
 Qed.
 
 Theorem outside_by evidence checked (give : ImageEnvironment.table -> list (list (list Asm.line)) -> plan_item -> Z -> Values.cap -> Prop) loaded
-    (Replies : PointerFrames.replies (arms:=arms) (loader:=loader) (extra:=extra) raw locate V providers shared)
+    (Replies : PointerFrames.replies (arms:=arms) (loader:=loader) (extra:=extra) raw locate units relocate V providers root first shared)
     (Give : forall T os x sig cap, give T os x sig cap -> grant T os x sig cap) :
   PacketPointer.instruction_with (loader:=loader) (extra:=extra) (arms:=arms) raw locate units relocate V providers root first Linked Services i D
     evidence checked give loaded PacketPointer.outside.
@@ -109,6 +109,8 @@ Proof.
   { destruct At as (block & pre & group & post & Block & Alloc & Align & Prefix & Pick & Point & _).
     cbn [before lc_frame lf_at]. rewrite Point. intros; discriminate. }
   pose proof (Give _ _ _ _ _ Service n lw ord eb off op idx d p args size cells need results eq_refl OutsideN Own Act Dec) as Grant.
+  assert (Reply : match loader with None => True | Some _ => PointerFrames.answer (arms:=arms) (extra:=extra) raw locate V providers shared i D c how os x sig l call xs end).
+  { destruct loader; [|exact I]. exact (Replies i D c how Called (or_intror Test) os x Built X On _ _ _ _ _ _ _ _ _ _ _ _ _ Act Dec l call xs eq_refl eq_refl Cut Own). }
   destruct (Z.eqb_spec sig (OutsideRow.object_tag (at_file V i) n)) as [Same|Miss].
   { pose proof Grant as (q & AtPC & Row).
     destruct (OutsideEvidence.hit raw locate V providers _ shared i q n lw sig _ _ Own Same Row) as (g & entry & key & Offer).
@@ -124,7 +126,7 @@ Proof.
       Frame Live Member Older Path Steps eq_refl eq_refl eq_refl eq_refl First Only Pending Pair Plan Ctx Framed Depth Home eq_refl Site Pin
       Family Act Dec X eq_refl Args Own Grant (proj1 (SelectRoutes.placed_split _ _ _ _ Placed)) Inside Slot Aux Machine Suffix
       (fun st' m' => conj (proj1 (Window st' m')) (ex_intro _ x (proj2 (Window st' m'))))
-      priv how (fun f addr k => proj2 Replies i D _ n lw sig call how c l xs f addr k Own eq_refl Row) Facts Anchor Ready Outside State Back Trace Reached) as Run.
+      priv how (fun f addr k => proj1 (Reply _ Pin) Same _ f addr k AtPC Row) Facts Anchor Ready Outside State Back Trace Reached) as Run.
     change (sig = OutsideRow.object_tag (at_file V i) (site_name call)) in Same.
     rewrite <- Same,Z.eqb_refl in Run. exact Run. }
     pose proof (OutsideDispatch.buffered (extra:=extra) raw locate V providers i D shared (JointFamilies.abort arms) OpaqueService.disabled
@@ -141,7 +143,7 @@ Proof.
     c priv l call g generic key lw sig x aux _ ord eb off op idx d p size cells need results parent before u (lowered x) xs
     Listing Policy Called Cut Trace Reached Laws Facts Anchor Program Ready AtCall CallReplay Outside Origin State Back Roots Frame Live Member Older Path Steps
     eq_refl eq_refl eq_refl eq_refl First ltac:(intros; discriminate) Only Pending Pair Plan Ctx Framed Depth Home Act Dec eq_refl
-    Pin NoLink (Row D) ltac:(destruct loader; [exact (proj1 Replies i D n lw g generic key _ _ Own (Row D))|exact I]) (not_eq_sym Miss) eq_refl Built X Family Code Free Placed Unique Inside Slot Aux Machine Exit).
+    Pin NoLink (Row D) ltac:(destruct loader; [exact (proj2 (Reply _ Pin) Miss g generic key (Row D))|exact I]) (not_eq_sym Miss) eq_refl Built X Family Code Free Placed Unique Inside Slot Aux Machine Exit).
 Qed.
 End Named.
 

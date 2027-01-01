@@ -44,7 +44,7 @@ Variable D : footprint.
 Let w := active_world V i D.
 Let ptr := JointFamilies.ptr arms.
 Variable shared : Z -> option string.
-Hypothesis Replies : PointerFrames.replies (arms:=arms) (loader:=loader) (extra:=extra) raw locate V providers shared.
+Hypothesis Replies : PointerFrames.replies (arms:=arms) (loader:=loader) (extra:=extra) raw locate units relocate V providers root first shared.
 
 (** Both inventories check the same row for a function in this file.
     The caller does not need to know how they checked other files. *)
@@ -229,6 +229,8 @@ Proof.
            (conj OutsideN (conj Own (conj Find NoLink))))))))). }
        pose proof (Give _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ Act Dec Target
          n lw ord eb off op idx d p args size cells need results eq_refl OutsideN Own Act Dec) as Grant.
+       assert (Reply : match loader with None => True | Some _ => PointerFrames.answer (arms:=arms) (extra:=extra) raw locate V providers shared i D c BufferedOrigin.ordinary os x sig l call xs end).
+       { destruct loader; [|exact I]. exact (Replies i D c _ Called (or_introl eq_refl) os x Built X On _ _ _ _ _ _ _ _ _ _ _ _ _ Act Dec l call xs eq_refl eq_refl Cut Own). }
        destruct (Z.eqb_spec sig (OutsideRow.object_tag (at_file V i) n)) as [Same|Miss].
        { pose proof Grant as (q0 & AtPC & Row).
          destruct (OutsideEvidence.hit raw locate V providers _ shared i q0 n lw sig _ _ Own Same Row) as (g & entry & key & Offer).
@@ -244,7 +246,7 @@ Proof.
            Frame Live Member Older Path Steps eq_refl eq_refl eq_refl eq_refl ltac:(intros; discriminate) Only Pending Pair Plan Ctx Framed Depth Home eq_refl Site Pin
            Family Act Dec X eq_refl Values Own Grant (proj1 (SelectRoutes.placed_split _ _ _ _ Placed)) Inside Slot Aux Machine Suffix
            (fun st' m' => conj (proj1 (Window st' m')) (ex_intro _ x (proj2 (Window st' m'))))
-           LocalExit (fun f addr k => proj2 Replies i D _ n lw sig call BufferedOrigin.ordinary c l xs f addr k Own eq_refl Row) Ready Outside State Back Trace) as Run.
+           LocalExit (fun f addr k => proj1 (Reply _ Pin) Same _ f addr k AtPC Row) Ready Outside State Back Trace) as Run.
          change (sig = OutsideRow.object_tag (at_file V i) (site_name call)) in Same.
          rewrite <- Same,Z.eqb_refl in Run. apply as_tree in Run.
          eapply settle_by; [|refine (track_by a route ge (fun _ => True) (Lift.recorded (extra:=extra) w L
@@ -279,7 +281,7 @@ Proof.
          c l call g generic key lw sig x aux _ ord eb off op idx d p size cells need results parent before u (lowered x) xs
          Listing Policy Called Cut Trace Laws Program Ready AtCall CallReplay Outside Origin State Back Roots _ Live Member Older Path Steps
          eq_refl eq_refl eq_refl eq_refl ltac:(intros; discriminate) ltac:(intros; discriminate) Only Pending Pair Plan Ctx Framed Depth Home Act Dec eq_refl
-         Pin NoLink (Row D) ltac:(destruct loader; [exact (proj1 Replies i D n lw g generic key _ _ Own (Row D))|exact I]) (not_eq_sym Miss) eq_refl Built X On Family Code Free Placed Unique Inside Slot Aux Machine Exit Actual).
+         Pin NoLink (Row D) ltac:(destruct loader; [exact (proj2 (Reply _ Pin) Miss g generic key (Row D))|exact I]) (not_eq_sym Miss) eq_refl Built X On Family Code Free Placed Unique Inside Slot Aux Machine Exit Actual).
        exact Frame. }
   refine (CallerBoth.run raw locate units relocate V providers library provide marks root first Gates Checks (Runtime os x On) evidence Reports OrdinaryExit Linked Services i D LocalExit os a route
     c l call j lw sig x aux _ ord eb off op idx d p size cells need results parent before u (lowered x) xs

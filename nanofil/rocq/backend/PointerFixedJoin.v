@@ -26,7 +26,7 @@ Variable Services : direct_services files locate V.
 Let ptr := JointFamilies.ptr arms.
 Lemma fixed_with {loader:option ColdRequest.snapshot} shared evidence
     (Reports : PointerEdge.reports (loader:=loader) (extra:=extra) raw locate relocate V providers evidence)
-    (Replies : PointerFrames.replies (arms:=arms) (loader:=loader) (extra:=extra) raw locate V providers shared)
+    (Replies : PointerFrames.replies (arms:=arms) (loader:=loader) (extra:=extra) raw locate units relocate V providers root first shared)
     (Gates : SendCut.named_with (loader:=loader) (extra:=extra) (arms:=arms) raw V providers locate units relocate library provide marks root first)
     (Checks : PacketFixed.checks_with (snapshot:=loader) (extra:=extra) (arms:=arms) raw locate units relocate V providers library provide marks root first)
     (Ordinary : SendCut.ordinary_by raw V providers (Rows.effect loader extra L) evidence)

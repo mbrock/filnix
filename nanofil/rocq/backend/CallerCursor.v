@@ -37,7 +37,7 @@ Variable D : footprint.
 Let w := active_world V i D.
 Let ptr := JointFamilies.ptr arms.
 Variable shared : Z -> option string.
-Hypothesis Replies : PointerFrames.replies (arms:=arms) (loader:=loader) (extra:=extra) raw locate V providers shared.
+Hypothesis Replies : PointerFrames.replies (arms:=arms) (loader:=loader) (extra:=extra) raw locate units relocate V providers root first shared.
 Hypothesis Supply : CallerBranches.current (extra:=extra) (arms:=arms) raw locate V providers marks i D shared.
 Hypothesis Runtime : forall os x, ptr i os x = true -> PointerRuntime.reached_with (loader:=loader) (extra:=extra) raw locate units relocate V providers root first.
 Let pol := policy_of (PointerMode.mode (loader:=loader) (extra:=extra) raw V providers ptr locate units relocate root first evidence Linked Services i D BufferedOrigin.ordinary).

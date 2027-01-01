@@ -67,7 +67,7 @@ Theorem select (nested:bool) (Linked:image_linked files locate units relocate) (
     In x (items (program (files i))) -> ptr i os x = true -> forall D addr lw cap,
     PacketPointer.classified raw V providers i D PacketPointer.outside T addr lw cap ->
     PacketPointerRows.answers (extra:=extra) (arms:=arms) raw locate V providers shared i os x T cap) ->
-  PointerFrames.replies (extra:=extra) (arms:=arms) (loader:=loader) raw locate V providers shared ->
+  PointerFrames.replies (extra:=extra) (arms:=arms) (loader:=loader) raw locate units relocate V providers start first shared ->
   ColdFixedExternal.replies (extra:=extra) raw locate units relocate V providers library marks start first T data hs storage frames gs ->
   ColdAdapterCases.replies (extra:=extra) raw locate units relocate V providers library marks start first T data hs storage frames gs ->
   ColdBuffered.replies (extra:=extra) raw locate units relocate V providers library marks start first T data hs storage frames gs ->
