@@ -898,6 +898,55 @@ Proof.
   destruct (lf_at _) as [|b [p|]|]; try tauto. now elim (Body b eq_refl).
 Qed.
 
+(** The frame layout depends on which function owns the slot. A caller
+    can establish that fact even after an unnamed service returns. *)
+Lemma private_roots_except_aux_member c s l u next v : SelectRuntime.ready w md c -> active_frame c s l u -> active md s next v ->
+  SelectRetained.resident w md c l u -> private_effect s l u next v ->
+  lf_locals (lc_frame next) = lf_locals (lc_frame l) ->
+  (forall b, lf_at (lc_frame l) <> Enter b None) -> (forall b, lf_at (lc_frame next) <> Enter b None) ->
+  SelectRuntime.origin_links w rt -> program_ok -> In (IFunc (lf_fn (lc_frame l))) md ->
+  SelectLocalState.live w md c l u ->
+  (forall pl rc, let f := lf_fn (lc_frame l) in Abi.lower_function (Abi.module_symbols md) f = Some pl ->
+    allocated_context (Abi.module_symbols md) f pl = Some rc -> SelectLocalKeep.local_words rc (allocated_placement f pl rc) s u v) ->
+  (forall K ro pl rc, let f := lf_fn (lc_frame l) in
+    Abi.lower_function (Abi.module_symbols md) f = Some pl -> allocated_context (Abi.module_symbols md) f pl = Some rc ->
+    SelectRuntime.metadata_kept w u v -> get_reg S64 RBP u = (stack s-8)%Z -> SelectRetained.body_demands w md l u K ro ->
+    keeps_row w K (lc_mem l) rc s u v) ->
+  (forall K ro, SelectRuntime.metadata_kept w u v ->
+    SelectRetained.body_demands w md l u K ro -> SelectRetained.body_demands w md next v K ro) ->
+  SelectRetained.resident w md c next v.
+Proof.
+  intros Ready State After Roots (Mem & CS & _ & Map & Fn & Bytes) Locals First Last Origins (Valid & Plain & Reads & Env) Member Alive Kept Row Update.
+  eapply change_roots; [exact Ready|exact Roots|exact Mem|exact Map|exact (outer_change _ _ _ _ (bounds_at _ _ _ _ State) Map Bytes)|exact Fn|exact Locals| |].
+  { intros K ro Meta Homes. destruct (local_objects (lf_fn (lc_frame l))) eqn:Empty.
+    - apply SelectLocalHomes.absent. now rewrite Fn.
+    - refine (SelectLocalHomes.keep_homes _ _ _ _ _ _ _ _ _ _ _ s (SelectLocalState.active_base _ _ _ _ (here _ _ _ _ State))
+        (SelectLocalState.active_base _ _ _ _ After) Homes Fn Locals _ _ _).
+      + intros pl rc P C _.
+        exact (conj (area _ _ _ _ State _ _ P C) (Kept _ _ P C)).
+      + intros. now rewrite Mem.
+      + intros lw cap Old. rewrite Mem. eapply SelectRetained.home_change; [exact Old|reflexivity|auto|auto|auto|exact Meta]. }
+  intros K ro Meta [Active Forward] Waiting Init Words. destruct (in_body c l u K ro First) as [A B]. destruct (in_body c next v K ro Last) as [C D].
+  split.
+  { destruct (here _ _ _ _ State) as (pl & rc & Plan & Ctx & Body).
+    pose proof (body_frame _ _ _ _ _ Body) as Before.
+    pose proof (keep_frame_local _ _ _ _ _ _ Ready State After CS Map Fn Bytes) as New.
+    refine (local_map _ _ _ _ _ _ pl rc _ Ready Origins Valid _ _ _ New Before eq_refl Bytes Map Init Meta _ _ _).
+    - now rewrite Fn.
+    - now rewrite Fn.
+    - now rewrite Fn.
+    - rewrite Fn. eapply SelectAuxPrivate.private_arrays; [exact Valid|exact Member|exact Plan|exact Ctx|exact Meta|exact Map| |exact (area _ _ _ _ State _ _ Plan Ctx)|].
+      + eapply SelectAuxPrivate.live_headers; [exact Alive|exact (here _ _ _ _ State)|exact First|exact Plan|exact Ctx].
+      + exact (Kept pl rc Plan Ctx).
+    - rewrite Mem. intros d _. exact (Row K ro _ _ Plan Ctx Meta (proj1 Before) (conj (proj1 A Active) Forward) d).
+    - now rewrite Mem. }
+  destruct (Update K ro Meta (conj (proj1 A Active) Forward)) as [Live Saved].
+  split; [exact (conj (proj2 C Live) Saved)|apply D].
+  destruct (suspended_at _ _ _ _ State) as (ls & Chain & Count).
+  eapply local_callers; [exact Chain|exact Count| |exact (here _ _ _ _ State)|exact After|exact CS|now rewrite Mem|rewrite Mem; apply SelectRetained.same_rows|exact Bytes|exact Meta|now apply B].
+  eapply higher_chain; [exact Chain|]. intros. apply Bytes. lia.
+Qed.
+
 Lemma private_roots_except_aux c s l u next v : SelectRuntime.ready w md c -> active_frame c s l u -> active md s next v ->
   SelectRetained.resident w md c l u -> private_effect s l u next v ->
   lf_locals (lc_frame next) = lf_locals (lc_frame l) ->
@@ -914,35 +963,9 @@ Lemma private_roots_except_aux c s l u next v : SelectRuntime.ready w md c -> ac
     SelectRetained.body_demands w md l u K ro -> SelectRetained.body_demands w md next v K ro) ->
   SelectRetained.resident w md c next v.
 Proof.
-  intros Ready State After Roots (Mem & CS & _ & Map & Fn & Bytes) Locals First Last Origins (Valid & Plain & Reads & Env) Path Alive Kept Row Update.
-  eapply change_roots; [exact Ready|exact Roots|exact Mem|exact Map|exact (outer_change _ _ _ _ (bounds_at _ _ _ _ State) Map Bytes)|exact Fn|exact Locals| |].
-  { intros K ro Meta Homes. destruct (local_objects (lf_fn (lc_frame l))) eqn:Empty.
-    - apply SelectLocalHomes.absent. now rewrite Fn.
-    - refine (SelectLocalHomes.keep_homes _ _ _ _ _ _ _ _ _ _ _ s (SelectLocalState.active_base _ _ _ _ (here _ _ _ _ State))
-        (SelectLocalState.active_base _ _ _ _ After) Homes Fn Locals _ _ _).
-      + intros pl rc P C _.
-        exact (conj (area _ _ _ _ State _ _ P C) (Kept _ _ P C)).
-      + intros. now rewrite Mem.
-      + intros lw cap Old. rewrite Mem. eapply SelectRetained.home_change; [exact Old|reflexivity|auto|auto|auto|exact Meta]. }
-  intros K ro Meta [Active Forward] Waiting Init Words. destruct (in_body c l u K ro First) as [A B]. destruct (in_body c next v K ro Last) as [C D].
-  split.
-  { destruct (here _ _ _ _ State) as (pl & rc & Plan & Ctx & Body).
-    pose proof (body_frame _ _ _ _ _ Body) as Before.
-    pose proof (keep_frame_local _ _ _ _ _ _ Ready State After CS Map Fn Bytes) as New.
-    refine (local_map _ _ _ _ _ _ pl rc _ Ready Origins Valid _ _ _ New Before eq_refl Bytes Map Init Meta _ _ _).
-    - rewrite Fn. exact (proj1 (reached_ready _ _ _ _ _ Valid Plain Reads Env Ready Path)).
-    - now rewrite Fn.
-    - now rewrite Fn.
-    - rewrite Fn. eapply SelectAuxPrivate.private_arrays; [exact Valid|exact (proj1 (reached_ready _ _ _ _ _ Valid Plain Reads Env Ready Path))|exact Plan|exact Ctx|exact Meta|exact Map| |exact (area _ _ _ _ State _ _ Plan Ctx)|].
-      + eapply SelectAuxPrivate.live_headers; [exact Alive|exact (here _ _ _ _ State)|exact First|exact Plan|exact Ctx].
-      + exact (Kept pl rc Plan Ctx).
-    - rewrite Mem. intros d _. exact (Row K ro _ _ Plan Ctx Meta (proj1 Before) (conj (proj1 A Active) Forward) d).
-    - now rewrite Mem. }
-  destruct (Update K ro Meta (conj (proj1 A Active) Forward)) as [Live Saved].
-  split; [exact (conj (proj2 C Live) Saved)|apply D].
-  destruct (suspended_at _ _ _ _ State) as (ls & Chain & Count).
-  eapply local_callers; [exact Chain|exact Count| |exact (here _ _ _ _ State)|exact After|exact CS|now rewrite Mem|rewrite Mem; apply SelectRetained.same_rows|exact Bytes|exact Meta|now apply B].
-  eapply higher_chain; [exact Chain|]. intros. apply Bytes. lia.
+  intros Ready State After Roots Effect Locals First Last Origins Program Path.
+  refine (private_roots_except_aux_member _ _ _ _ _ _ Ready State After Roots Effect Locals First Last Origins Program _).
+  destruct Program as (V & Plain & Reads & Env). exact (proj1 (reached_ready _ _ _ _ _ V Plain Reads Env Ready Path)).
 Qed.
 
 Lemma private_roots c s l u next v : SelectRuntime.ready w md c -> active_frame c s l u -> active md s next v ->
