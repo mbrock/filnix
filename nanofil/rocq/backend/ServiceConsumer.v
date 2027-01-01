@@ -93,25 +93,20 @@ Proof.
   - exact (SelectBank.free_spare _ _ _ _ _ Bank (Runtime.free_res_lifetime _ _ _ _ Free)).
 Qed.
 
-Lemma direct_after extra svc L w md os {rt : linkage} (a : addresses rt (output_lines os)) ge
-    skip c l pc u next ev leaf (route : routing a) x q v :
+Lemma direct_at extra svc L w md os {rt : linkage} (a : addresses rt (output_lines os)) ge
+    c next leaf (route : routing a) x q v :
   let E := ServiceBoundary.effect extra svc L in
-  ServiceReach.cut extra svc L md ge w os a true (services route w md) skip c l pc u ->
-  ExitHistory.trace w E (call_memory c) (lc_mem l) ->
-  lstep_with extra E svc ge (layout_of md) (Some ev) l next ->
-  (m_regions (after ev) = m_regions (lc_mem l) \/ exists p, free_res p (lc_mem l) = Some (ok,after ev)) ->
+  ServiceReach.cut extra svc L md ge w os a true (services route w md) [] c next q v ->
+  ExitHistory.trace w E (call_memory c) (lc_mem next) ->
   force_pieces (module_code_allocated md) = Some os -> unique_labels (output_lines os) = true ->
   SelectRuntime.origin_links w rt -> SelectFamilies.fam_return x = true -> site os md x next q ->
-  cuts os md q = true -> reaches route c q v -> backed c v -> phase w md os a c next q v ->
-  SelectRetained.resident w md c next v -> SelectLocalState.live w md c next v ->
+  cuts os md q = true -> reaches route c q v ->
   lc_callers next = nil -> stays_on route (emitted x) ->
   BufferedOrigin.fixed_buffer c = false -> PacketRoot.adapter c = false ->
   run_by route (OutsideStep:=E) FileCall.owned (SharedExit.at_label_by (ServiceBoundary.runs extra svc L) E w ge c)
     ge (layout_of md) (cuts os md) leaf c false next q v.
 Proof.
-  intros E Cut Prior Step Op Built Unique Origins Ret Site At Prefix Map Phase Roots Live Empty Stay Fixed Adapter.
-  destruct (post_copy extra svc L w md os a ge skip c l pc u next ev route q v Cut Prior Step Op Map Phase Roots Live)
-    as [Inv Trace].
+  intros E Inv Trace Built Unique Origins Ret Site At Prefix Empty Stay Fixed Adapter.
   pose proof Inv as [Ready _ _ Path Replay _ _ _ Program _ _].
   pose proof (view extra svc L w md ge c next Program Ready Path Replay Empty) as View.
   destruct Program as (V & Plain & Reads & Env).

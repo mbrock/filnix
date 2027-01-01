@@ -83,7 +83,7 @@ Qed.
     result to this caller's projection, using the same event for the
     allocated step and for the return memory. *)
 Theorem selected extra svc L w md os {rt} (a : addresses rt (output_lines os)) ge (route:routing a)
-    c l ir q b parent before oldpc u x ord eb off op idx dst p sig size cells need results first tag y leaf :
+    c l ir q b parent before oldpc u x ord eb off op idx dst p sig size cells need results first tag P :
   let s := ServiceRequest.continuation l q in let rc := context x in let lf := lc_frame l in
   let pc := (first + length (SelectGenericSetup.setup rc (args q)))%nat in
   let k := address_of a (S pc) in let inner := invoke b (actual q) (lc_mem l) u k in
@@ -107,9 +107,7 @@ Theorem selected extra svc L w md os {rt} (a : addresses rt (output_lines os)) g
   SelectGenericSend.packet_at c R u 0 (buffer_args (args q)) (actual q) ->
   reaches route c pc u -> stays route SelectAdapterCall.generic_line u -> 16 <= base q < 2^48 ->
   OpaqueRoute.tagged u (base q) tag -> tag <> sig -> OpaqueRoute.service a u (base q) tag sig (symbol_name b) ->
-  SelectFamilies.fam_return y = true ->
-  SelectDriver.site os md y (resume_at l s (lc_mem l) (lf_store lf)) (SelectWindows.finish os x) ->
-  stays_on route (emitted y) -> BufferedOrigin.fixed_buffer c = false -> PacketRoot.adapter c = false ->
+  ServiceBack.continues extra svc L w md os a ge route c l s parent (SelectWindows.finish os x) P ->
   exists F thread D, offered_indirect w md a c s inner pc F false /\ registered_generic w thread inner F D /\
     forall o m e v, let event := reply q o m in
     call_helper rt (symbol_name b) u = Some v ->
@@ -117,12 +115,11 @@ Theorem selected extra svc L w md os {rt} (a : addresses rt (output_lines os)) g
     (m_regions m = m_regions (lc_mem l) \/ exists ptr, free_res ptr (lc_mem l) = Some (ok,m)) ->
     SelectLibrary.library_delivery F (rebind w D) inner k v s o m ->
     run_by route (OutsideStep:=E) FileCall.owned result ge lo (cuts os md)
-      (fun _ z j t => exists next, lstep_with extra E svc ge lo (Some event) z next /\
-        run_by route (OutsideStep:=E) FileCall.owned result ge lo (cuts os md) leaf c false next j t)
+      (fun _ z j t => exists next, lstep_with extra E svc ge lo (Some event) z next /\ P next j t)
       c (cuts os md (S pc)) l (S pc) v.
 Proof.
   intros s rc lf pc k inner lo E result R Cut Trace Honest Control State Empty Laws Built Unique Item Fn Act Dec Ok Res
-    Placed Label Early Lower Args (Map & TLS & Base & Size & Bytes & Regs) Packet Reach Stay Range Tag Miss Slot Ret Site On Fixed Adapter.
+    Placed Label Early Lower Args (Map & TLS & Base & Size & Bytes & Regs) Packet Reach Stay Range Tag Miss Slot Continue.
   pose proof Cut as [Ready _ _ Path Replay Back _ (K & ro & arrays & Heap & Homes & [Active _] & Older & Slots & Lock) Program Local _].
   assert (At : lf_at lf = source q).
   { destruct Early as (st & _ & ->). exact (proj1 (proj2 Lower)). }
@@ -154,16 +151,12 @@ Proof.
     unfold waiting_calls in Found. rewrite Empty in Found. destruct j as [|[|j]]; try discriminate.
     injection Found as <- <-. destruct (Laws ltac:(intro Nil; change (In (z,n) (local_objects (lf_fn lf))) in Member; now rewrite Nil in Member)) as (_ & _ & Roots & Src).
     exact (PrivateHeap.sources _ _ _ _ Roots Src). }
-  assert (AtEnd : cuts os md (SelectWindows.finish os x) = true).
-  { destruct Site as (Y & _ & _ & Match). apply (SelectWindows.cut_member os md y _ Y). left.
-    destruct (SelectFamilies.exit_spec _ Ret) as (n & block & j & Action & _).
-    unfold matches in Match. rewrite Action in Match. exact (proj1 Match). }
-  rewrite End in Inside,Site,AtEnd.
-  exact (ServiceBack.direct extra svc L w md os a ge route c l ir event e b parent before oldpc (lowered x) rc ls K ro arrays u v dst pc tag sig
+  rewrite End in Inside,Continue.
+  exact (ServiceBack.copy extra svc L w md os a ge route c l ir event e b parent before oldpc (lowered x) rc ls K ro arrays u v dst pc tag sig
     (special_label (rc_cx rc) "exc") (local_label (rc_cx rc) (eb_label eb) (decimal idx) "retok")
-    (local_label (rc_cx rc) (eb_label eb) (decimal idx) "done") y leaf Cut Trace Honest Control
+    (local_label (rc_cx rc) (eb_label eb) (decimal idx) "done") P Cut Trace Honest Control
     (fun H => conj (proj1 (Laws H)) (proj1 (proj2 (Laws H)))) Plan Ctx Framed Home Res State Saved Pos Child Prior Away Frames Sources
-    Context Early Reply Op Reach Line Stay Range Base Sig Tag Miss Slot Called Delivery Built Unique Tail Inside Ret Site AtEnd Empty On Fixed Adapter).
+    Context Early Reply Op Reach Line Stay Range Base Sig Tag Miss Slot Called Delivery Unique Tail Inside Continue).
 Qed.
 
 (** The offer and registration precede the case split on the helper.
@@ -215,8 +208,10 @@ Proof.
   intros s rc lf pc k inner lo E result R Cut Trace Honest Control State Empty Laws Built Unique Item Fn Act Dec Ok Res
     Placed Label Early Lower Args Prep Packet Reach Stay Range Tag Miss Slot Ret Site On Fixed Adapter.
   destruct (selected extra svc L w md os a ge route c l ir q b parent before oldpc u x ord eb off op idx dst p sig
-    size cells need results first tag y leaf Cut Trace Honest Control State Empty Laws Built Unique Item Fn Act Dec Ok Res
-    Placed Label Early Lower Args Prep Packet Reach Stay Range Tag Miss Slot Ret Site On Fixed Adapter)
+    size cells need results first tag _ Cut Trace Honest Control State Empty Laws Built Unique Item Fn Act Dec Ok Res
+    Placed Label Early Lower Args Prep Packet Reach Stay Range Tag Miss Slot
+    (ServiceBack.direct extra svc L w md os a ge route c l s parent (SelectWindows.finish os x) y leaf
+      Built Unique Honest Empty Ret Site On Fixed Adapter))
     as (F & thread & D & Offer & Registered & Next).
   exists F,thread,D. split; [exact Offer|]. split; [exact Registered|].
   pose proof (proj1 (proj2 (proj2 Prep))) as Base.

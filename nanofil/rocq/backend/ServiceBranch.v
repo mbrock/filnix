@@ -12,7 +12,7 @@ From Backend Require Import Asm Text Plan Layout Regs Amd64Word Amd64Machine Amd
 From Backend Require ServiceReply ServiceDispatch ServiceBoundary ServiceReach SelectFamilies SelectWindows
   SelectDynamicForm SelectGenericSetup SelectGenericSend SelectAdapterCall OpaqueSite OpaqueService
   PrivateHeap ExitHistory SharedExit BufferedOrigin PacketRoot SelectFootprint.
-From Backend Require ServiceCaller ServiceSetup SelectRun SelectDirect.
+From Backend Require ServiceBack ServiceCaller ServiceSetup SelectRun SelectDirect.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope list_scope.
@@ -51,7 +51,7 @@ Definition supplies extra svc L w md os {rt} (a : addresses rt (output_lines os)
       registered_generic w thread inner F D -> ServiceDispatch.contract extra svc w md a ge c l q b pc u.
 
 Theorem generic extra svc L w md os {rt} (a : addresses rt (output_lines os)) ge (route:routing a)
-    c l q b parent before oldpc x ord eb off op idx dst p sig size cells need results first tag y leaf :
+    c l q b parent before oldpc x ord eb off op idx dst p sig size cells need results first tag P :
   let s := ServiceRequest.continuation l q in let rc := context x in let lf := lc_frame l in
   let pc := (first + length (SelectGenericSetup.setup rc (args q)))%nat in
   let lo := layout_of md in let ir := config_of lo l in let E := ServiceBoundary.effect extra svc L in
@@ -81,17 +81,14 @@ Theorem generic extra svc L w md os {rt} (a : addresses rt (output_lines os)) ge
   (Abi.call_signature (dest q) (args q) = Some sig -> ServiceSetup.selected a w q sig tag (symbol_name b)) ->
   ServiceDispatch.routed a (SelectRun.leaves (policy_of route)) (symbol_name b) ->
   supplies extra svc L w md os a ge route (base q) b ->
-  SelectFamilies.fam_return y = true ->
-  SelectDriver.site os md y (resume_at l s (lc_mem l) (lf_store lf)) (SelectWindows.finish os x) ->
-  stays_on route (emitted y) -> BufferedOrigin.fixed_buffer c = false -> PacketRoot.adapter c = false ->
+  ServiceBack.continues extra svc L w md os a ge route c l s parent (SelectWindows.finish os x) P ->
   run_by route (OutsideStep:=E) owned result ge lo (cuts os md)
     (fun _ z j t => exists o m e, OpaqueService.returns extra svc ge ir (reply q o m) e /\
-      exists next, OpaqueService.lstep_with extra E svc ge lo (Some (reply q o m)) z next /\
-        run_by route (OutsideStep:=E) FileCall.owned result ge lo (cuts os md) leaf c false next j t)
+      exists next, OpaqueService.lstep_with extra E svc ge lo (Some (reply q o m)) z next /\ P next j t)
     c false l first before.
 Proof.
   intros s rc lf pc lo ir E result R prepared owned Cut Trace Honest Control State Empty Reach Laws Built Unique Item
-    Fn Act Dec Ok Res Placed Suffix Label Lower Args Word Header Miss Link Route Rule Ret Site On Fixed Adapter.
+    Fn Act Dec Ok Res Placed Suffix Label Lower Args Word Header Miss Link Route Rule Continue.
   pose proof Cut as [Ready _ _ _ _ Back _ Roots Program _ _].
   pose proof (ServiceReach.typed_cut extra svc L md ge w os a true (services route w md) [] c l oldpc before Cut) as Typed.
   refine (ServiceSetup.send (result:=result) (OutsideStep:=E) owned (fun _ _ _ _ _ _ H => or_introl H)
@@ -108,10 +105,9 @@ Proof.
     repeat first [assumption | reflexivity | split]. }
   pose proof (Rule c l q pc u Request) as Contract.
   refine (ServiceDispatch.dispatch extra svc w md a ge c l q b pc u route E result lo (cuts os md) ir tag sig prepared
-    (fun event _ z j t => exists next, OpaqueService.lstep_with extra E svc ge lo (Some event) z next /\
-      run_by route (OutsideStep:=E) FileCall.owned result ge lo (cuts os md) leaf c false next j t)
+    (fun event _ z j t => exists next, OpaqueService.lstep_with extra E svc ge lo (Some event) z next /\ P next j t)
     Early Lower Args Chosen Fast High Low Here Stay Contract _).
   exact (ServiceCaller.selected extra svc L w md os a ge route c l ir q b parent before oldpc u x ord eb off op idx dst p sig
-    size cells need results first tag y leaf Cut Trace Honest Control State Empty Laws Built Unique Item Fn Act Dec Ok Res
-    Placed Label Early Lower Args Prep Packet At Stay Range Tag Different Slot Ret Site On Fixed Adapter).
+    size cells need results first tag P Cut Trace Honest Control State Empty Laws Built Unique Item Fn Act Dec Ok Res
+    Placed Label Early Lower Args Prep Packet At Stay Range Tag Different Slot Continue).
 Qed.
