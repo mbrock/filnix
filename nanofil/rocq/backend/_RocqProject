@@ -3417,6 +3417,8 @@ SelectSpanItems.v
 SelectPlain.v
 SelectCursorItems.v
 SelectRetains.v
+SelectPlainItems.v
+SelectPlainWide.v
 SelectValidated.v
 CertifiedStructure.v
 CertifiedImage.v

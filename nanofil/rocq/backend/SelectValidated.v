@@ -19,7 +19,7 @@ From Backend Require Amd64Frame Amd64Word SelectBodyEntry.
 From Backend Require SelectLayout SelectWindows SelectLocalSource SelectLocalPrefix SelectLocalInit SelectInvoke Amd64FullCheck.
 From Backend Require Gimso Encode SelectEntryStructure SelectPairForms SelectBinaryItems.
 From Backend Require SelectGetterSource SelectAllocItems SelectIntToFloatItems SelectFloatItems SelectCursorItems SelectSpanItems.
-From Backend Require SelectLoadItems SelectStoreItems.
+From Backend Require SelectLoadItems SelectStoreItems SelectPlainItems SelectPlainWide.
 From Backend Require Located LocatedLive SelectOrigin SelectPollStep SelectPollLayout SelectFused
   SelectDataChecks SelectUnreachable SelectBranchChecks SelectFusedChecks
   SelectPairChecks SelectChoiceItems SelectCopyItems SelectCompareItems SelectObligations
@@ -273,15 +273,7 @@ Qed.
 Definition simple_instruction op := match op with
   | EPlain _ (PAbi [AInitializeLocal _]) => true
   | EPlain _ (PInst (FPlain (Flight _ (Copy | Add | Sub) _ _))) => true
-  | EPlain _ (PInst (FPlain (Let _ _ (SpanTest _ _) _))) => true
-  | EPlain _ (PInst (FPlain (Let _ _ (Select | Sar | Shr | Shl | Ext _ | Ptoi | Itop | Udiv | Rem | Urem | Alloc _) _))) => true
-  | EPlain _ (PInst (FPlain (Let _ k (IntToFloat _ _) _))) => match k with Single | Double => true | _ => false end
-  | EPlain _ (PInst (FPlain (Let _ _ (FloatToInt (Single | Double) _) _))) => true
-  | EPlain _ (PInst (FPlain (Let _ k (Add | Sub | Mul | Div | Neg | Copy) _)))
-  | EPlain _ (PInst (FPlain (Let _ _ (Cmp _ k) _))) =>
-      match k with W | L | Single | Double => true | _ => false end
-  | EPlain _ (PInst (FPlain (Let _ k (And | Or | Xor) _))) => match k with W | L => true | _ => false end
-  | EPlain _ (PInst (FPlain (Let _ k o _))) => SelectFloatItems.ordinary k o
+  | EPlain _ (PInst (FPlain (Let _ k o _))) => SelectPlainItems.simple k o
   | _ => false end.
 
 Lemma instruction os pad obj x n eb off op : valid md = Some true ->
@@ -334,13 +326,18 @@ Definition access x := SelectLoadItems.residual x || SelectPointerForm.fam_point
   SelectTouch.fam_touch x || SelectLocalForm.fam_local_access x || SelectClearForm.fam_clear x ||
   SelectClearForm.fam_variable x || SelectClearForm.fam_atomic_store x.
 
-(** A [[getter]] needs only a lookup in the final IR. The compiler
+(** A plain [Let] can fail selection only when it converts an
+    extended literal. The literal needs no slot, so the entry check
+    cannot rule it out by inspecting the temporary homes.
+
+    A [[getter]] needs only a lookup in the final IR. The compiler
     determines the position of the copy and the homes of both words.
     Taking a snapshot needs no further check. Consuming an argument
     requires a temporary cursor and a caller without local objects.
     The entry check already rules out an extended result, but the
     cursor rule also excludes singles. *)
 Definition residual x := match action x with
+  | Instruction _ _ _ (EPlain _ (PInst (FPlain (Let _ k o args)))) => SelectPlainWide.literal k o args = false
   | Instruction _ _ _ (EPlain _ (PInst (FFused _ _)) | EFlightFused _ _ _ _ _ _ _ _) => access x = true
   | Instruction _ _ _ (EPlain _ (PAbi [AOrigin; AGetter k _])) => SelectGetterSource.target md k = true
   | Instruction _ _ _ (EPlain _ (PAbi [ASnapshotCursor _ _])) => True
@@ -362,7 +359,15 @@ Proof.
   assert (Store : SelectStoreForm.fam_store x = SelectStoreItems.residual x).
   { pose proof (SelectStoreItems.encoded _ _ _ _ _ V Built Enc Member) as H.
     destruct (SelectStoreForm.fam_store x), (SelectStoreItems.residual x); intuition discriminate. }
-  destruct op as [idx [[| | |]|acts]|]; try reflexivity.
+  destruct op as [idx [[inst| | |]|acts]|]; try reflexivity.
+  { destruct inst; try reflexivity.
+    change (check x = true <-> SelectPlainWide.literal k o args = false).
+    pose proof (SelectPlainWide.remaining borrowed enabled md os pad obj x n eb pos idx d k o args
+      V Built Enc Member EntryOK eq_refl) as Simple.
+    destruct (SelectPlainWide.literal k o args) eqn:Wide.
+    - unfold check. rewrite (SelectPlainWide.rejected borrowed enabled md x n eb pos idx d k o args eq_refl Wide).
+      split; discriminate.
+    - split; [reflexivity|]. intros _. exact (instruction os pad obj x n eb pos _ V Built Enc Member EntryOK eq_refl Simple). }
   1,3: change (check x = true <-> access x = true); unfold access; rewrite <- Load,<- Store;
     unfold check,family_with; destruct n; repeat rewrite orb_false_r; reflexivity.
   destruct acts as [|a tail]; [reflexivity|]. destruct a; try reflexivity.
