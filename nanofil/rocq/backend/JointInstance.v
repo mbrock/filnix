@@ -6,14 +6,16 @@ From Nanofil Require Import Term Syntax Values Memory Semantics ExternalMachine.
 From Backend Require Import Asm Layout Amd64Machine Amd64Step Amd64Flow Amd64File Gimso SelectRep SelectRuntime SelectTerms ImageViews SelectCrossEdge FunctionImage.
 From Backend Require DirectGrants DirectManifest NextChoice Ownership BufferedOrigin DirectEntry PacketManifest Resolution ResolutionControl Placement SelectReturn ImageExtended.
 From Backend Require Import JointFiles JointWorld Joint.
+From Backend Require LinkedLoans StackWindow.
 From Backend Require JointBase JointSpace JointEntry JointLoans JointHonest JointDeliver JointPacket JointCore JointServices.
 Import ListNotations.
 Local Open Scope Z_scope.
 Lemma supply (available : bool) : Supply (raw available) units V providers locate relocate library provide below root first.
 Proof.
-  intros i D c how A _ Frame _. split; [intros n Bad; discriminate|]. split; [|exact (JointCore.grants available i D c how Frame)].
-  intro Buffered. unfold Joint.loans. cbn zeta. intros n v m Names Local Stay Hist Site Clean Input.
-  exact (JointLoans.inputs available i D (BufferedOrigin.lender c) n v m (JointLoans.physical c Frame) Names Hist Site Clean Input).
+  intros i D c how A _ Frame Source. split; [intros n Bad; discriminate|]. split; [|exact (JointCore.grants available i D c how Frame)].
+  intro Buffered. refine (LinkedLoans.loans (raw available) V providers first locate relocate i D c how
+    (JointLoans.guarded available) _ Frame Source).
+  intros d n v High. change (high (call_machine (BufferedOrigin.lender d))). now rewrite StackWindow.machine_of_lender.
 Qed.
 Lemma resolved : Resolution.check T 0 lines points 4 ResolutionControl.same patch choose = true.
 Proof. vm_compute. reflexivity. Qed.

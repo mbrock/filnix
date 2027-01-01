@@ -43,5 +43,3 @@ Lemma wanted i D n : In n (DirectGrants.names (files i) (active_world V i D)) ->
 Proof. destruct (indices i) as [->| ->]; [intros [<-|[]];reflexivity|contradiction]. Qed.
 Lemma guarded : DirectGrants.guarded_grants files V first locate relocate.
 Proof. intros i c n v m w s _ _ N _. rewrite (wanted i empty_frame n N). intros. split; [now split|exact I]. Qed.
-Lemma loans i D c : Joint.loans raw V providers locate relocate i D c.
-Proof. intros n v m N. rewrite (wanted i D n N). intros. split; [now split|exact I]. Qed.

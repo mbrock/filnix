@@ -5,18 +5,15 @@ From Stdlib Require Import List String Bool ZArith Lia.
 From Nanofil Require Import Term Syntax Values Memory Semantics ExternalMachine.
 From Backend Require Import Asm Layout Amd64Word Amd64Memory Amd64Machine Amd64Flow Amd64File Amd64GetterCold
   Gimso SelectRep SelectRuntime SelectTerms ImageViews SelectCrossEdge FunctionImage.
-From Backend Require DirectGrants BufferedOrigin LockHeap ViewCold.
+From Backend Require DirectGrants LockHeap ViewCold.
 From Backend Require Import JointFiles JointWorld JointBase.
 Import DirectGrants.
 Import ListNotations.
 Local Open Scope Z_scope.
 
-Lemma inputs (available : bool) i D c n v m : let s := call_machine c in let w := active_world V i D in
-  DirectGrants.frame first s -> In n (DirectGrants.names ((files available) i) w) ->
-  represents_memory w v m -> (SelectRuntime.site s n v \/ data_getter_site w c n v) ->
-  coherent v (lock_state w (bytes v) (tls s)) -> helper_input w s n v -> valid_call w n v /\ borrows w c n v.
+Lemma guarded (available : bool) : guarded_grants (files available) V first locate relocate.
 Proof.
-  intros s w Frame Names Hist Site Clean Input.
+  intros i c n v m w s _ _ Names Frame _ Hist Site Clean Input.
   assert (High : high s).
   { destruct Frame as [->|(Lim & Thread & Bound & _)].
     - vm_compute. easy.
@@ -45,12 +42,3 @@ Proof.
       split; [now apply Z.eqb_eq|]. destruct Clean as (_ & _ & _ & Pairs).
       inversion Pairs; subst. tauto.
 Qed.
-
-Lemma guarded (available : bool) : guarded_grants (files available) V first locate relocate.
-Proof.
-  intros i c n v m w s _ _ Names Frame _ Hist Site Clean Input.
-  exact (inputs available i empty_frame c n v m Frame Names Hist Site Clean Input).
-Qed.
-Lemma physical c : DirectGrants.frame first (call_machine c) ->
-  DirectGrants.frame first (call_machine (BufferedOrigin.lender c)).
-Proof. unfold BufferedOrigin.lender. destruct (BufferedOrigin.buffered c); auto. Qed.

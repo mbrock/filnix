@@ -11,7 +11,7 @@ Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope Z_scope.
 From Backend Require Import Regs SelectContext SelectLibrary OpenIR.
-From Backend Require ImageRedirect LibraryGeneric LinkedIR LibraryMixed.
+From Backend Require ImageRedirect LibraryGeneric LinkedIR LibraryMixed LinkedLoans.
 From Nanofil Require Import ExternalCalls.
 From Backend Require Import MainGrants MainDelivery.
 
@@ -51,7 +51,9 @@ Proof. destruct (indices i) as [->| ->]; vm_compute; reflexivity. Qed.
     callers that pass their arguments in registers. *)
 Theorem supplied : Joint.Supply raw units V providers locate relocate library provide marks root first.
 Proof.
-  intros i D c how A _ Frame _. split; [intros n Bad;discriminate|]. split; [intros;apply loans|].
+  intros i D c how A _ Frame Source. split; [intros n Bad;discriminate|]. split.
+  { intro Buffered. exact (LinkedLoans.loans raw V providers first locate relocate i D c how guarded
+      (fun _ _ _ H => H) Frame Source). }
   intros x Member. pose proof (proj1 (forallb_forall _ _) (scan i) x Member) as Good.
   unfold permitted,route in Good. unfold Joint.grant_roots. cbn zeta.
   destruct (Joint.choose_route _ _ _ _ _ _ _ _ _ _); try discriminate; try exact I.
