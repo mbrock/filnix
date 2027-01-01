@@ -1,9 +1,9 @@
 (** A function entered through an adapter may send another packet while its own caller
     waits. We trace the [[root]]s through both calls without assuming
     that the first packet arrived through a fixed entry. *)
-From Backend Require BufferedAccess.
+From Backend Require BufferedAccess FixedActivation.
 From Backend Require SelectImport PacketFacts PacketRoot SelectFunctionGet SelectNamedTarget
-  SelectGenericSend PacketCore OriginCore BufferedBase BufferedScan BufferedChildScan BufferedChildFixed
+  SelectGenericSend PacketCore OriginCore BufferedScan BufferedChildScan BufferedChildFixed
   BufferedOrigin.
 From Stdlib Require Import List String ZArith Lia.
 From Nanofil Require Import Term Maps Syntax Values Memory Semantics.
@@ -25,7 +25,7 @@ Theorem cross_packet i j src md o F c thread D caller_rt args pl rc :
   let w := W i in let dst := W j in
   let base := call_machine o in let v := call_machine c in
   let f := call_function c in let sy := module_symbols md in
-  validated src -> BufferedBase.ready w src o -> BufferedOrigin.laws w src o -> honest w caller_rt -> static_link dst md base (limit base) ->
+  validated src -> BufferedAccess.ready w src o -> BufferedChildFixed.stores V old i src o -> honest w caller_rt -> static_link dst md base (limit base) ->
   (forall n g sig, local_fast md n g sig -> exists entry, fast_object dst n = Some (sig,entry)) ->
   (forall n, outside_name md n -> imported dst n = true /\ exists b, function_lower dst n = Some b) ->
   (forall n lk a items, In (IData n lk a items) md -> existsb (name_eqb n) (imported_data_names dst) = false) ->
@@ -44,9 +44,9 @@ Theorem cross_packet i j src md o F c thread D caller_rt args pl rc :
 Proof.
   intros srcw w base v f sy Valid Ready Laws Honest Static Fast Imports Local Values Locals Member Adapter NoLocal Ret Separate Ok Pin0 Plan Context Room Range Pre
     Base Loan Nested Start Links Rows Slots Sources ((Bound & OldNumbers & OldCaches & Typed & Space & Hidden & Active) & _ & _ & _ & Pins & HPins).
-  pose proof (BufferedBase.preserve _ _ _ Ready) as Preserve.
+  pose proof (BufferedAccess.preserve _ _ _ Ready) as Preserve.
   assert (Outer : forall x, metadata w x -> mapped base x = true /\ ~ reserved base x).
-  { intros x X. exact (proj2 (proj2 (BufferedScan.origins _ _ _ Ready)) x (meta V old j i x X)). }
+  { intros x X. exact (proj2 (proj2 (BufferedScan.origins_access _ _ _ Ready)) x (meta V old j i x X)). }
   pose proof (PacketCore.entered_view V old i j _ _ (enter _ _ _ _ Start)) as Entry.
   pose proof (PacketCore.numbers_view V old i j _ _ OldNumbers) as Numbers.
   assert (Caches : forall x, private D x -> forall n g flag, data_cache w n = Some (g,flag) -> x < address g \/ address g+16 <= x).
@@ -68,7 +68,7 @@ Proof.
   pose proof (metadata_intact _ _ _ _ _ _ _ State) as Meta. rewrite Base in Meta,Limit,Thread,Back,Depth. rewrite Loan in Back.
   rewrite Limit in Low. fold v in Low,Thread,Depth.
   assert (OldMeta : metadata_kept srcw base v) by (intros x X; exact (Meta x (meta V old i j x X))).
-  destruct (BufferedChildScan.cross_scan srcw src o v _ _ Valid (BufferedAccess.ordinary _ _ _ Ready) Back Links OldMeta ltac:(fold base; lia) Thread Rows Slots) as ([Shape Cells] & Aux & Cover).
+  destruct (BufferedChildScan.cross_scan srcw src o v _ _ Valid Ready Back Links OldMeta ltac:(fold base; lia) Thread Rows Slots) as ([Shape Cells] & Aux & Cover).
   pose proof (conj (shape V old i j _ _ _ _ _ Shape) Cells : all_slots w (kept F) (call_memory c) v (tls v) (stack v+8) (top v) (saved_origin v)) as Scan.
   change (aux_rows w (kept F) (call_memory c) v (tls v) (stack v+8) (top v) (saved_origin v)) in Aux. clear Cells.
   fold base in Cover. rewrite <- Base in Cover. pose proof (cross_apart _ _ _ Entry Cover) as Apart.
@@ -84,7 +84,7 @@ Proof.
   constructor.
   - refine (conj Member (conj Adapter (conj NoLocal (conj Ret (conj Separate (conj Ok (conj Pin0 _))))))).
     split; [intros g k G I; rewrite Limit; exact (depths _ _ _ _ Static g k G I)|].
-    destruct (BufferedChildFixed.limits _ _ _ _ _ _ (BufferedAccess.ordinary _ _ _ Ready) Honest (enter _ _ _ _ Start) Base Loan) as (SP & TLS & Floor & Sep & Map).
+    destruct (BufferedChildFixed.limits _ _ _ _ _ _ Ready Honest (enter _ _ _ _ Start) Base Loan) as (SP & TLS & Floor & Sep & Map).
     change (outer F = base) in Base. cbn [erase outer] in SP,Floor,Sep,Map. rewrite Base in SP,Floor,Sep,Map.
     fold base in SP,Floor,Sep,Map.
     split; [exact Align|]. split; [fold v; lia|]. split; [now rewrite Limit|].
@@ -147,8 +147,16 @@ Proof.
   - intros h t mem Hist Change. pose proof (private_inside _ _ _ _ _ Entry Change) as Inside.
     cbn [erase outer] in Inside. rewrite Base in Inside. unfold v in Thread. rewrite Thread.
     exact (entry_stable _ _ _ Preserve h t mem Hist Inside).
-  - unfold v in Thread. rewrite Thread. exact (BufferedOrigin.scalar _ _ _ Laws).
-  - unfold v in Thread. rewrite Thread. exact (BufferedOrigin.pointer _ _ _ Laws).
+  - unfold v in Thread. rewrite Thread. destruct Laws as [Law|(h & A & first & Initial & TLS)].
+    + exact (BufferedOrigin.scalar _ _ _ Law).
+    + unfold base. rewrite TLS. unfold FixedActivation.admission in Initial. destruct (BufferedOrigin.fixed_buffer first).
+      * exact (BufferedOrigin.scalar _ _ _ (proj1 (proj2 Initial))).
+      * exact (payload_stable _ _ _ Initial).
+  - unfold v in Thread. rewrite Thread. destruct Laws as [Law|(h & A & first & Initial & TLS)].
+    + exact (BufferedOrigin.pointer _ _ _ Law).
+    + unfold base. rewrite TLS. unfold FixedActivation.admission in Initial. destruct (BufferedOrigin.fixed_buffer first).
+      * exact (BufferedOrigin.pointer _ _ _ (proj1 (proj2 Initial))).
+      * exact (pointer_stable _ _ _ Initial).
   - destruct Locals. constructor; assumption.
   - exact Inline.
   - destruct (Z_le_dec (stack v) (stack thread)) as [Le|Gt].

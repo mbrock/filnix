@@ -116,19 +116,29 @@ Qed.
 
 (** The converted prefix and the original packet travel together.
     The child gets the same stack loan as any other buffered call. *)
+Lemma converted_access i D c K ro site ys words rc :
+  FixedActivation.admission (at_file V start) (files start) first ->
+  PacketRoot.adapter c = true -> MissEntry.entry (active_world V i D) (program (files i)) c K ro site ys words rc ->
+  DirectGrants.frame first (call_machine c) ->
+  BufferedAccess.ready (active_world V i D) (program (files i)) c /\ BufferedChildFixed.stores V D i (program (files i)) c.
+Proof.
+  intros Initial Test ((Parent & Label & _ & Public & Preserve & _) & _ & _ & _ & _ & _ & _ & _ & Upper & _ & _ &
+    (Low & Apart & Pages) & _ & Parents & _).
+  intro Frame. split.
+  - assert (Buffered : BufferedOrigin.buffered c = true) by (unfold BufferedOrigin.buffered; now rewrite Test).
+    exact (conj Buffered (conj Preserve (conj (conj Low (conj Apart (conj Pages
+      (conj (BufferBody.arrays_at_entry _ _ _ Public) Upper)))) (conj (ex_intro _ K Parents) (or_intror (conj Label Public)))))).
+  - right. exists start,(files start),first. split; [exact Initial|]. destruct Frame as [Same|(_ & Same & _)]; congruence.
+Qed.
+
 Lemma converted i D c K ro site ys words rc :
   FixedActivation.admission (at_file V start) (files start) first ->
   PacketRoot.adapter c = true -> MissEntry.entry (active_world V i D) (program (files i)) c K ro site ys words rc ->
   JointFamilies.DirectRow (extra:=extra) raw locate units relocate V providers start first i D c
     (BufferedOrigin.packet ys (call_arguments c)).
 Proof.
-  intros Initial Test ((Parent & Label & _ & Public & Preserve & _) & _ & _ & _ & _ & _ & _ & _ & Upper & _ & _ &
-    (Low & Apart & Pages) & _ & Parents & _).
-  apply direct_access. intros _ Frame. split.
-  - assert (Buffered : BufferedOrigin.buffered c = true) by (unfold BufferedOrigin.buffered; now rewrite Test).
-    exact (conj Buffered (conj Preserve (conj (conj Low (conj Apart (conj Pages
-      (conj (BufferBody.arrays_at_entry _ _ _ Public) Upper)))) (conj (ex_intro _ K Parents) (or_intror (conj Label Public)))))).
-  - right. exists start,(files start),first. split; [exact Initial|]. destruct Frame as [Same|(_ & Same & _)]; congruence.
+  intros Initial Test Entry. apply direct_access. intros _.
+  exact (converted_access i D c K ro site ys words rc Initial Test Entry).
 Qed.
 End Image.
 End PrivateRoots.

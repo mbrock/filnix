@@ -3,7 +3,7 @@
     memory and stack bounds across the push. *)
 From Backend Require Joint PacketManifest DirectManifest Ownership NextChoice LibraryOffer PacketRoot
   BufferedOrigin JointValues DirectEntry DirectInventory ViewTransport Amd64ByteOpenLookup StackWindow
-  DirectGrants FixedActivation PacketStatic BufferedChildAdmission BufferedBase BufferedScan
+  DirectGrants FixedActivation PacketStatic BufferedChildAdmission BufferedAccess BufferedChildFixed BufferedScan
   JointFamilies.
 From Stdlib Require Import List Bool ZArith String Lia.
 From Stdlib Require Fin.
@@ -41,7 +41,7 @@ Hypothesis Check : forallb (fun i => DirectEntry.check V first i (program (files
 Lemma receive i j D c how site b xs m p u F thread d q r :
   let A := files i in let B := files j in let w := active_world V i D in let t := active_world V j d in
   let child := invoke b xs m u (address_of (addr A) (S p)) in
-  BufferedBase.ready w (program A) c -> BufferedOrigin.laws w (program A) c -> honest w (rt A) -> DirectInventory.anchor w first c -> DirectGrants.frame first (call_machine c) ->
+  BufferedAccess.ready w (program A) c -> BufferedChildFixed.stores V D i (program A) c -> honest w (rt A) -> DirectInventory.anchor w first c -> DirectGrants.frame first (call_machine c) ->
   PacketRoot.stack_space w (BufferedOrigin.lender c) ->
   BufferedOrigin.generic_ask w (program A) (addr A) (table A) c how site b xs m p u F thread d ->
   getter_route files locate i j r (site_name site) -> defines_packet B site -> generic_route L A B site b q ->
@@ -71,7 +71,7 @@ Proof.
   assert (Static : generic_static t B c child).
   { split.
     - apply (DirectInventory.static t (program B) first c Test); [split; [exact Limit|intros a H; apply Keep,Transfer,H]|].
-      intros o info Listed. apply (proj1 (proj2 (BufferedScan.origins _ _ _ Public))). exact (ViewTransport.origin V D j i _ _ Listed).
+      intros o info Listed. apply (proj1 (proj2 (BufferedScan.origins_access _ _ _ Public))). exact (ViewTransport.origin V D j i _ _ Listed).
     - split; [exact (DirectInventory.own t (program B) first Test)|]. split.
       + exact (JointValues.imported_value raw locate units relocate V providers library provide mark first j d child (proj1 Pass) Inventory InG Var Globals).
       + split; [exact (Adapter d)|]. split; [exact (requirements files V j d child (Laws j) InG Room)|].

@@ -4,6 +4,7 @@
 From Stdlib Require Import List String ZArith Lia.
 From Nanofil Require Import Term Syntax Semantics Steps ExternalMachine.
 From Backend Require PointerRuntime.
+From Backend Require BufferedAccess BufferedChildDirect BufferedChildFixed MissEntry.
 From Backend Require Import Asm Layout Amd64Machine Amd64Flow Amd64ProcedureLoop Amd64File Gimso
   SelectTerms SelectRep SelectRuntime SelectImport SelectCrossEdge FunctionImage ImageViews ImageExtended FileCuts.
 From Backend Require DirectManifest NextChoice BufferedOrigin BufferedEvent NativeEntry LinkedRows SelectReturn
@@ -43,10 +44,14 @@ Lemma sender i D c how : entry i D c how -> FixedSender.ready (active_world V i 
 Proof.
   intro Entry. exact (sender_for _ _ _ _ (PlainBinding _ _ _ _ (proj1 Entry)) Entry).
 Qed.
-Lemma fast i D c how p u j q site b xs ys m F thread d :
+(** The caller may have converted its own arguments before making this
+    call. Both entry rules preserve the stack and the registered roots. *)
+Lemma fast_by (Run : PointerRuntime.reached (extra:=extra) raw locate units relocate V providers start first)
+    i D c how p u j q site b xs ys m F thread d :
   let A := files i in let B := files j in let w := active_world V i D in
   let k := address_of (addr A) (S p) in let child := invoke b ys m u k in
-  entry i D c how -> FixedSender.ready w (program A) c how ->
+  entry i D c how -> (FixedSender.ready w (program A) c how \/
+    BufferedAccess.ready w (program A) c /\ BufferedChildFixed.stores V D i (program A) c) ->
   pushable files i p u -> i <> j -> unique_line files locate i (S p) ->
   limit u <= stack u + SelectReservation.reservation (Abi.fast_params (fn_params (callee b))) ->
   FastEvent.fast_ask_roots extra L w A B c how site b xs ys m p u F thread d q ->
@@ -62,20 +67,24 @@ Proof.
   rewrite (proj1 (environment_base _ _ _ (proj2 (proj2 (proj2 (Good j)))))) in Member.
   apply child_facts in Account as [Account Roots].
   destruct (proj1 Account) as [Local Global].
+  assert (Access : FixedSender.ready w (program A) c how \/ BufferedAccess.ready w (program A) c) by tauto.
   destruct (PointerTarget.cross V first L i j D c how A B site b xs ys m p u F thread d q
-    (proj1 (forallb_forall _ _) Check j (Ownership.full _ j)) (Good j) Anchor Ask Ready Honest Floor (proj1 (proj2 Room))
+    (proj1 (forallb_forall _ _) Check j (Ownership.full _ j)) (Good j) Anchor Ask Access Honest Floor (proj1 (proj2 Room))
     (EntryCarry.pending files V j D child Global) (requirements files V j D child (Laws j) Member Local)) as [Cross Anchor2].
   assert (Fixed : ready (active_world V j d) (program B) child).
-  { refine (PointerReady.cross_ready_without_sites V D i j (program A) (program B) c how F child thread d (rt A)
-      Valid Ready Honest Cross Base Loan Less Wire Enter Links Rows _ Args Reg).
-    split; [exact Map|]. destruct Context as (_ & _ & _ & _ & Words). now rewrite Base in Words. }
+  { destruct Context as (_ & _ & _ & _ & Words). rewrite Base in Words.
+    destruct Ready as [R|[R Stores]].
+    - exact (PointerReady.cross_ready_without_sites V D i j (program A) (program B) c how F child thread d (rt A)
+        Valid R Honest Cross Base Loan Less Wire Enter Links Rows (conj Map Words) Args Reg).
+    - exact (BufferedChildFixed.cross_ready_without_sites V D i j (program A) (program B) c F child thread d (rt A)
+        Valid R Stores Honest Cross Base Loan Less Wire Enter Links Rows (conj Map Words) Args Reg). }
   fold k child in Enter,Less,Cont. pose proof Enter as (PC & Low & Align & _ & _ & Lim & TLS & _). rewrite Base in Lim,TLS.
   split; [exact (eq_trans PC Cont)|]. split; [exact (proj1 Unique)|].
   pose proof (BufferedEvent.fixed _ _ _ Fixed) as Off. pose proof Off as Adapter.
   split; [exact Off|].
   unfold BufferedOrigin.buffered in Adapter. apply Bool.orb_false_iff in Adapter as [Ad _].
   split; [exact Reached|]. split; [exact Account|]. split; [exact (FixedActivation.initial _ B child (FixedActivation.fast_admission _ B child Fixed))|].
-  split; [exact (Runtime i j q D d child F thread BufferedOrigin.ordinary Honest Label (or_introl Reg) Reached)|]. split.
+  split; [exact (Run i j q D d child F thread BufferedOrigin.ordinary Honest Label (or_introl Reg) Reached)|]. split.
   - change (line_at (addr B) (SelectReturn.caller_pc (call_machine child)) = None). rewrite PC,Cont. exact (proj2 Unique j Ne).
   - split; [exact Anchor2|]. split; [exact (DirectGrants.down _ _ _ Frame Lim TLS Low Less Align)|].
     unfold BufferedOrigin.lender at 1. rewrite Off. split.
@@ -84,6 +93,46 @@ Proof.
     unfold BufferedOrigin.lender at 2. rewrite Off. eapply StackWindow.child; [exact Fixed|rewrite StackWindow.machine_of_lender; exact (proj1 Anchor2)|exact Enter|exact Base|exact Less|].
     rewrite StackWindow.machine_of_lender.
     destruct Frame as [->|(_ & _ & [_ High] & _)]; lia.
+Qed.
+
+Lemma fast i D c how p u j q site b xs ys m F thread d :
+  let A := files i in let B := files j in let w := active_world V i D in
+  let k := address_of (addr A) (S p) in let child := invoke b ys m u k in
+  entry i D c how -> FixedSender.ready w (program A) c how ->
+  pushable files i p u -> i <> j -> unique_line files locate i (S p) ->
+  limit u <= stack u + SelectReservation.reservation (Abi.fast_params (fn_params (callee b))) ->
+  FastEvent.fast_ask_roots extra L w A B c how site b xs ys m p u F thread d q ->
+  child_account files V L first extra j child BufferedOrigin.ordinary -> called j d child BufferedOrigin.ordinary ->
+  SelectReturn.caller_pc (call_machine child) = k /\ locate k = Some (i,S p) /\ BufferedOrigin.buffered child = false /\ entry j d child BufferedOrigin.ordinary.
+Proof.
+  intros A B w k child Entry Ready.
+  exact (fast_by Runtime i D c how p u j q site b xs ys m F thread d Entry (or_introl Ready)).
+Qed.
+
+(** The tag match selects a fixed child. The child returns to the
+    instruction after the call even when the parent entered by packet. *)
+Definition FastRow i D c how := forall p u j q site b xs zs m F thread d,
+  let A := files i in let B := files j in let w := active_world V i D in
+  let k := address_of (addr A) (S p) in let child := invoke b zs m u k in
+  PointerRuntime.reached (extra:=extra) raw locate units relocate V providers start first ->
+  entry i D c how -> pushable files i p u -> i <> j -> unique_line files locate i (S p) ->
+  limit u <= stack u + SelectReservation.reservation (Abi.fast_params (fn_params (callee b))) ->
+  FastEvent.fast_ask_roots extra L w A B c how site b xs zs m p u F thread d q ->
+  child_account files V L first extra j child BufferedOrigin.ordinary -> called j d child BufferedOrigin.ordinary ->
+  SelectReturn.caller_pc (call_machine child) = k /\ locate k = Some (i,S p) /\ entry j d child BufferedOrigin.ordinary.
+
+Theorem converted i D c K ro site ys words rc :
+  FixedActivation.admission (at_file V start) (files start) first ->
+  PacketRoot.adapter c = true ->
+  MissEntry.entry (active_world V i D) (program (files i)) c K ro site ys words rc ->
+  FastRow i D c (BufferedOrigin.packet ys (call_arguments c)).
+Proof.
+  intros Initial Test Miss p u j q out b xs zs m F thread d A B w k child Run Entry Room Ne Unique Floor Ask Account Reached.
+  pose proof Entry as (_ & _ & _ & _ & _ & _ & Frame & _).
+  pose proof (BufferedChildDirect.converted_access raw V providers start first i D c K ro site ys words rc Initial Test Miss Frame) as Access.
+  destruct (fast_by Run i D c _ p u j q out b xs zs m F thread d Entry (or_intror Access)
+    Room Ne Unique Floor Ask Account Reached) as (Pc & Here & _ & Child).
+  exact (conj Pc (conj Here Child)).
 Qed.
 From Backend Require Import Amd64Procedure.
 From Backend Require Push HitCursor HitMachine Hit HitReturn JointReceipt ViewTransport SharedExit SelectFileExit ExitHistory.
