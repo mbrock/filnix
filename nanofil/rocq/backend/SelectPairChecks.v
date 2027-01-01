@@ -6,7 +6,7 @@ From Nanofil Require Import Term Maps Syntax Semantics Validate Dominance.
 From Backend Require Import Asm Plan Fuse Abi Layout Emit EmitOps Regs Amd64Survives
   Amd64StaticUsesLines Amd64EmitAllocation Located LocatedAllocation SelectDriver
   SelectFused SelectOperands SelectFamilies SelectFusedChecks SelectSpill SelectCompare Amd64Word SelectMoves.
-From Backend Require SelectPair SelectCount SelectHomes SelectJumpInput LocatedBindings SelectMemoryALU.
+From Backend Require SelectPair SelectCount SelectHomes SelectJumpInput LocatedBindings SelectMemoryALU SelectShortcut SelectStaged.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope list_scope.
@@ -195,11 +195,61 @@ Proof.
   unfold k. destruct half; cbn [remaining int_class SelectMemoryALU.math_op locate]; rewrite Reg;
     repeat split; intros p q P Q; injection P as <-; injection Q as <-;
     unfold SelectPair.arithmetic_ok; apply orb_true_iff; right;
-    unfold SelectPair.identity_move; rewrite Zero; destruct (SelectMemoryALU.same_lines _ _) as [E|N]; try reflexivity;
+    unfold SelectShortcut.shortcut; rewrite Zero; destruct (SelectMemoryALU.same_lines _ _) as [E|N]; try reflexivity;
     exfalso; apply N; cbn [SelectMemoryALU.core SelectMemoryALU.operator SelectMemoryALU.arguments
       SelectALU.operation rint_op_into int_class class_half radd_into rsub_into]; rewrite Reg,?Pos,?Neg;
-    destruct r; reflexivity.
+    cbn [Z.eqb rload_into]; rewrite Reg; destruct r; reflexivity.
 Qed.
+
+Section Products.
+Import SelectALU SelectMemoryALU SelectPair.
+
+(** When only the second literal fits, the emitter uses the two-operand
+    immediate spelling of imul. The file decoder has no such form. *)
+Lemma short_product rc n m iv : integer_immediate false n = None -> integer_immediate false m = Some iv ->
+  core rc false (Calc Product) (Const n) (Const m) None =
+  rload_into rc (Const n) false "rax" "eax" ++ [ins "imul" "q" [imm iv;reg "rax"]].
+Proof.
+  intros X Y. cbn [core operator arguments operation rint_op_into int_class class_half rmul_into].
+  rewrite X. cbn [ralu_comm_into andb direct_src_operand]. now rewrite Y.
+Qed.
+
+(** A fitting first literal gives a three-operand multiply. If neither
+    literal fits, the emitter loads both into registers instead. *)
+Theorem literal_product rc half n m :
+  remaining rc (int_class half) Mul [Const n;Const m] <->
+  (integer_immediate half n = None -> integer_immediate half m = None).
+Proof.
+  transitivity (arithmetic_ok rc half (Calc Product) (Const n) (Const m) (Literal n) (Literal m) = true).
+  { split.
+    - destruct half; intro H; exact (H _ _ eq_refl eq_refl).
+    - destruct half; intros H p q P Q; injection P as <-; injection Q as <-; exact H. }
+  destruct (integer_immediate half n) as [iv|] eqn:X.
+  - split; [discriminate|]. intros _. unfold arithmetic_ok. apply orb_true_iff. right.
+    cbn [SelectShortcut.shortcut]. rewrite X. destruct (same_lines _ _) as [|N]; [reflexivity|].
+    exfalso. apply N. destruct half; cbn [core operator arguments operation rint_op_into int_class class_half rmul_into]; now rewrite X.
+  - destruct half; [discriminate|]. destruct (integer_immediate false m) as [j|] eqn:Y.
+    + split; [|intro H; discriminate (H eq_refl)].
+      unfold arithmetic_ok. rewrite !orb_true_iff. intros [[[[H|H]|H]|H]|H].
+      * cbn [check_rhs] in H. rewrite Y in H. unfold check_line in H. destruct (same_lines _ _); discriminate.
+      * discriminate.
+      * destruct (SelectStaged.staged_cases _ _ _ _ _ _ _ _ H) as [(_ & D & _)|(_ & early & _ & E)].
+        -- cbn [check_rhs] in D. rewrite X in D. discriminate.
+        -- rewrite (short_product rc n m j X Y) in E. unfold SelectStaged.via_count in E.
+           apply app_inj_tail in E. discriminate (proj2 E).
+      * unfold reversed_stage in H. apply andb_true_iff in H as [_ H].
+        destruct (same_lines _ _) as [E|]; [|discriminate]. rewrite (short_product rc n m j X Y) in E.
+        cbn [core operator arguments operation rint_op_into int_class class_half rmul_into] in E.
+        rewrite Y in E. apply app_inj_tail in E. discriminate (proj2 E).
+      * cbn [SelectShortcut.shortcut] in H. rewrite X in H. discriminate.
+    + split; [auto|]. intros _. unfold arithmetic_ok. rewrite !orb_true_iff. left. left. right.
+      unfold SelectStaged.staged. apply orb_true_iff. right.
+      destruct (same_lines _ _); [reflexivity|]. destruct (same_lines _ _) as [|N]; [reflexivity|].
+      exfalso. apply N. cbn [core operator arguments operation rint_op_into int_class class_half rmul_into].
+      rewrite X. cbn [ralu_comm_into andb direct_src_operand]. rewrite Y. unfold SelectStaged.via_count.
+      now rewrite <- app_assoc.
+Qed.
+End Products.
 
 Lemma negate rc half x p : SelectPair.arithmetic_ok rc half (SelectMemoryALU.Calc SelectALU.Opposite)
   x (Const 0) p (Literal 0) = true.

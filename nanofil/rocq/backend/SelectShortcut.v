@@ -49,26 +49,15 @@ Proof.
     unfold z,get_reg. rewrite zero_upper,regs_set_reg_64,!wrap_wider by (destruct half; cbn; lia). reflexivity.
 Qed.
 
-Theorem run_shortcut_by {result : FileCall.exit_contract} {OutsideStep : OpenIR.effect} w md outputs {rt} (a : addresses rt (output_lines outputs)) ge (route : routing a) :
-  validated md -> plain_module md -> no_dropped_reads md ->
-  force_pieces (module_code_allocated md) = Some outputs ->
-  (forall c l, SelectRuntime.ready w md c -> reached md ge c l -> located_operands (layout_of md) l) ->
-  linked_preserving_by w md outputs a ge allow_locals route (result:=result) fam_shortcut.
+(** A fused comparison keeps the result in RAX. A standalone binding
+    can choose another destination and write the result back later. *)
+Lemma shortcut_trace {rt code} (a : addresses rt code) c lo l rc half t x y dst p q u :
+  locate rc y = Some q -> allowed rc c (lc_mem l) u (width half) q ->
+  shortcut rc half t x y dst p q = true ->
+  trace a c lo l (core rc half t x y dst) u (delivered u (target_reg dst)
+    (result_of t (width half) (read_input (width half) p u) (read_input (width half) q u))).
 Proof.
-  apply (run_arithmetic_by w md outputs a ge route shortcut).
-  - intros rc half t x y dst p q Check. unfold shortcut in Check.
-    destruct t as [|[]],p,q; try discriminate;
-      try (apply andb_true_iff in Check as [_ Check]);
-      try (destruct (integer_immediate _ _) in Check; try discriminate);
-      destruct (same_lines _ _) as [Eq|]; try discriminate; rewrite Eq; try (split; [discriminate|repeat constructor]).
-    split; [intro E; apply app_eq_nil in E; discriminate (proj2 E)|].
-    apply Forall_app. split; [|repeat constructor].
-    unfold rload_into,load_const_reg,with_slot; destruct y; repeat match goal with
-      | |- context [if ?b then _ else _] => destruct b
-      | |- context [match nm_find ?n ?m with _ => _ end] => destruct (nm_find n m)
-      | |- context [match slot ?cx ?key with _ => _ end] => destruct (slot cx key)
-      end; repeat constructor.
-  - intros c lo l rc half t x y dst p q u X Y _ Left Right Check. unfold shortcut in Check.
+    intros Y Right Check. unfold shortcut in Check.
     destruct t as [|[]],p as [r|off|n],q as [s|addr|m]; try discriminate.
     all: try (apply andb_true_iff in Check as [Zero Check]; apply Z.eqb_eq in Zero;
       destruct (same_lines _ _) as [Eq|]; try discriminate; rewrite Eq; cbn [result_of answer read_input];
@@ -90,6 +79,28 @@ Proof.
       assert (Same : wrap z iv = wrap z n) by (destruct half; exact (RegsProof.imm32_congruent _ _ _ Imm)).
       fold z in Done. unfold prod in Done. rewrite product_bits,Z.mul_comm in Done. cbn [result_of answer read_input].
       rewrite <- Same. unfold wrap at 1 2. rewrite Z.mul_mod_idemp_l by (pose proof (size_modulus_pos z); lia). exact Done.
+Qed.
+
+Theorem run_shortcut_by {result : FileCall.exit_contract} {OutsideStep : OpenIR.effect} w md outputs {rt} (a : addresses rt (output_lines outputs)) ge (route : routing a) :
+  validated md -> plain_module md -> no_dropped_reads md ->
+  force_pieces (module_code_allocated md) = Some outputs ->
+  (forall c l, SelectRuntime.ready w md c -> reached md ge c l -> located_operands (layout_of md) l) ->
+  linked_preserving_by w md outputs a ge allow_locals route (result:=result) fam_shortcut.
+Proof.
+  apply (run_arithmetic_by w md outputs a ge route shortcut).
+  - intros rc half t x y dst p q Check. unfold shortcut in Check.
+    destruct t as [|[]],p,q; try discriminate;
+      try (apply andb_true_iff in Check as [_ Check]);
+      try (destruct (integer_immediate _ _) in Check; try discriminate);
+      destruct (same_lines _ _) as [Eq|]; try discriminate; rewrite Eq; try (split; [discriminate|repeat constructor]).
+    split; [intro E; apply app_eq_nil in E; discriminate (proj2 E)|].
+    apply Forall_app. split; [|repeat constructor].
+    unfold rload_into,load_const_reg,with_slot; destruct y; repeat match goal with
+      | |- context [if ?b then _ else _] => destruct b
+      | |- context [match nm_find ?n ?m with _ => _ end] => destruct (nm_find n m)
+      | |- context [match slot ?cx ?key with _ => _ end] => destruct (slot cx key)
+      end; repeat constructor.
+  - intros c lo l rc half t x y dst p q u _ Y _ _ Right. exact (shortcut_trace a c lo l rc half t x y dst p q u Y Right).
 Qed.
 
 Theorem run_shortcut {result : FileCall.exit_contract} {OutsideStep : OpenIR.effect} w md outputs {rt} (a : addresses rt (output_lines outputs)) ge hs :

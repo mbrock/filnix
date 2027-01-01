@@ -3,13 +3,15 @@
     supplies each live operand. Together these facts settle integer
     choices and the moves on every branch. The entry check
     bounds the frame offsets that integer copies and [[poll]]s need.
-    Arithmetic folded into a comparison can still need a separate check. *)
+    Once the object encoder succeeds, arithmetic folded into a
+    comparison needs no further check either. *)
 From Stdlib Require Import List String Bool ZArith.
 From Nanofil Require Import Term Maps Syntax Semantics Validate Walk Invariant Dominance.
 From Backend Require Import Asm Plan Fuse Abi Layout Emit Regs Amd64StaticUsesLines
   Amd64Survives Amd64Compiled SelectDriver SelectFamilies SelectJumpInput
   SelectDischarge SelectValidExit.
 From Backend Require Amd64Frame Amd64Word SelectBodyEntry.
+From Backend Require Gimso Encode SelectEntryStructure SelectPairForms.
 From Backend Require Located LocatedLive SelectOrigin SelectPollStep SelectPollLayout SelectFused
   SelectDataChecks SelectUnreachable SelectBranchChecks SelectFusedChecks
   SelectPairChecks SelectChoiceItems SelectCopyItems SelectObligations
@@ -227,13 +229,15 @@ Proof.
   unfold check,family_with. rewrite H. repeat rewrite orb_true_r. reflexivity.
 Qed.
 
+Definition instructions i f pl rc n eb :=
+  forall k op, nth_error (eb_insts eb) k = Some op ->
+    let x := Item i f pl rc (Instruction n eb k op) in
+    SelectFence.fam_fence x = false -> simple_instruction op = false -> check x = true.
+
 Definition remaining i f pl rc :=
   setjmp_func f = false /\ check (Item i f pl rc Entry) = true /\
   forall n eb, nth_error (allocated_blocks pl) n = Some eb ->
-    (forall k op, nth_error (eb_insts eb) k = Some op ->
-      let x := Item i f pl rc (Instruction n eb k op) in
-      SelectFence.fam_fence x = false -> simple_instruction op = false -> check x = true) /\
-    rest rc (eb_jump eb).
+    instructions i f pl rc n eb /\ rest rc (eb_jump eb).
 
 Theorem complete os : valid md = Some true -> force_pieces (module_code_allocated md) = Some os ->
   (forall i f pl rc, nth_error md i = Some (IFunc f) -> lower_function (module_symbols md) f = Some pl ->
@@ -249,5 +253,41 @@ Proof.
     apply SelectObligations.actions. exists (Instruction n eb k op). split; [reflexivity|].
     right. right. exists n,eb. split; [exact B|]. right. left. exists k,op. now split.
   - intro _Auto. exact (terminator i f pl rc n eb V (nth_error_In _ _ At) L C B (entry_frame _ _ _ _ EntryOK) Need).
+Qed.
+
+(** For an encoded object, a refusal must come from the choice of
+    backend, the entry convention or an instruction inside a block.
+    The entry convention already excludes returns through a buffer.
+    No caller needs to inspect a block's final jump. *)
+Theorem encoded code pad obj : valid md = Some true -> Gimso.compiles_to_amd64 md code ->
+  Encode.encode_lines pad code = inl obj ->
+  (all_in_family (family_with borrowed enabled) md = true <->
+   forall i f pl rc, nth_error md i = Some (IFunc f) -> lower_function (module_symbols md) f = Some pl ->
+     allocated_context (module_symbols md) f pl = Some rc ->
+     setjmp_func f = false /\ SelectEntryStructure.remaining f pl rc /\
+     forall n eb, nth_error (allocated_blocks pl) n = Some eb -> instructions i f pl rc n eb).
+Proof.
+  intros V Compiled Enc.
+  pose proof (fun i f pl rc At L C => SelectEntryStructure.entry md code pad obj f pl rc borrowed enabled i Entry
+    V Compiled Enc (nth_error_In md i At) L C (or_introl eq_refl)) as EntryRule.
+  destruct Compiled as (os & Built & -> & _). split.
+  - intros All i f pl rc At L C.
+    pose proof (proj1 (forallb_forall _ _) All _ (nth_error_In _ _ (SelectObligations.slot _ _ _ At))) as Slot.
+    cbn [items_of] in Slot. rewrite L,C in Slot. destruct (setjmp_func f); [discriminate|].
+    split; [reflexivity|]. split.
+    + apply (proj1 (EntryRule i f pl rc At L C)). apply (proj1 (forallb_forall _ _) Slot). now left.
+    + intros n eb B k op Op x _ _. apply (proj1 (forallb_forall _ _) Slot).
+      apply SelectObligations.actions. exists (Instruction n eb k op). split; [reflexivity|].
+      right. right. exists n,eb. split; [exact B|]. right. left. exists k,op. now split.
+  - intro Rest. apply (complete os V Built). intros i f pl rc At L C.
+    destruct (Rest i f pl rc At L C) as (Plain & EntryOK & Ops).
+    split; [exact Plain|]. split; [now apply (proj2 (EntryRule i f pl rc At L C))|].
+    intros n eb B. split; [exact (Ops n eb B)|].
+    destruct (eb_jump eb) as [j| |] eqn:J; [|exact I|eapply SelectPairForms.remaining; eassumption].
+    pose (x := Item i f pl rc (Terminator n eb)).
+    destruct (SelectJumpInput.origin md _ x V (nth_error_In _ _ At) L C eb j (nth_error_In _ _ B) J)
+      as (src & Eq & _). change (fn x) with f in Eq. change (lowered x) with pl in Eq.
+    rewrite Eq,(proj1 EntryOK). destruct src,(fn_ret f); try exact I.
+    cbn [lower_jump]. destruct (existsb _ _); exact I.
 Qed.
 End File.

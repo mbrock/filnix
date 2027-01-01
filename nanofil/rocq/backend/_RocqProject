@@ -3357,4 +3357,6 @@ SelectFusedChecks.v
 SelectCopyItems.v
 SelectEntryStructure.v
 SelectPairChecks.v
+SelectPairEncoding.v
+SelectPairForms.v
 SelectValidated.v

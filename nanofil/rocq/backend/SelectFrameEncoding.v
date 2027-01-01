@@ -46,7 +46,7 @@ Proof.
   intro Tail. constructor; [exists st,mid; exact E|now apply More].
 Qed.
 
-Local Lemma runs fuel st ls next : (List.length ls <= fuel)%nat ->
+Local Lemma batches fuel st ls next : (List.length ls <= fuel)%nat ->
   steps_runs reg_table form_table fuel st ls = inl next -> Forall accepted ls.
 Proof.
   revert st ls. induction fuel as [|fuel IH]; intros st [|l ls] Bound Run;
@@ -56,13 +56,21 @@ Proof.
   cbn [List.length] in Bound,Len. lia.
 Qed.
 
+(** Successful object encoding gives each emitted line a successful
+    step, independently of how the encoder divides the file into batches. *)
+Theorem runs rest_first ls obj l : encode_lines rest_first ls = inl obj ->
+  In l ls -> exists st next, Encode.step reg_table form_table st l = inl next.
+Proof.
+  unfold encode_lines. destruct (steps _ _) as [st|] eqn:Run; [|discriminate]. intros _ At.
+  pose proof (batches _ _ _ _ (Nat.le_refl _) Run) as All.
+  exact (proj1 (Forall_forall _ _) All l At).
+Qed.
+
 Theorem encoded rest_first ls obj n : encode_lines rest_first ls = inl obj ->
   In (adjustment n) ls -> fits_signed S32 n = true.
 Proof.
-  unfold encode_lines. destruct (steps _ _) as [st|] eqn:Run; [|discriminate]. intros _ At.
-  pose proof (runs _ _ _ _ (Nat.le_refl _) Run) as All.
-  apply Forall_forall with (x:=adjustment n) in All; [|exact At].
-  destruct All as [before Step]. now apply (adjustment_fits before n).
+  intros Enc At. destruct (runs _ _ _ _ Enc At) as [before Step].
+  now apply (adjustment_fits before n).
 Qed.
 
 (** The public and private entries meet before the subtraction. The

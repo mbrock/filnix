@@ -614,7 +614,7 @@ AMD64 = Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Asm Amd64Xmm Amd64Tota
   SelectJumpRead SelectJumpInput SelectPhiChecks SelectBufferInputs SelectBufferProtect SelectBufferTail \
   SelectBufferStep SelectBufferCall \
   SelectDataChecks SelectValidExit SelectBranchChecks \
-  SelectFusedChecks SelectCopyItems SelectEntryStructure SelectPairChecks SelectValidated
+  SelectFusedChecks SelectCopyItems SelectEntryStructure SelectPairChecks SelectPairEncoding SelectPairForms SelectValidated
 
 REGS = OrderProof RegsProof LivenessRounds LivenessSweep LivenessCells RegsLiveSets \
   RegsLiveTotal RegsGenKill RegsLiveFixed RegsLivePaths RegsColorChoice RegsColorSafe \

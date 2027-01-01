@@ -11,7 +11,7 @@ From Backend Require Import Asm Plan Layout Emit EmitOps Regs Amd64Word Amd64Mac
   LocatedTyped LocatedNeed Gimso SelectRep SelectFile SelectCompare SelectJump SelectFragment
   SelectMoves SelectLayout SelectEdges SelectWindows SelectDriver SelectRoutes SelectFlight Fuse Amd64AuditCompiler
   SelectFused SelectALU SelectSpill SelectMemoryALU Amd64Compiled SelectLiveness SelectFlags SelectLet Amd64Memory.
-From Backend Require SelectHomes SelectPhi Amd64EmitFusion SelectCount SelectWiden SelectScratch SelectCarry SelectThree SelectStaged.
+From Backend Require SelectHomes SelectPhi Amd64EmitFusion SelectCount SelectWiden SelectScratch SelectCarry SelectThree SelectStaged SelectShortcut.
 From Backend Require Import SelectRouting.
 Import ListNotations.
 Local Open Scope string_scope.
@@ -294,34 +294,33 @@ Proof.
       exact (move_trace half x p X Left).
 Qed.
 
-(** Addition can put the zero on either side. Subtraction can drop
-    only its right operand. We check the emitted load as well. *)
-Definition identity_move half t x y left right :=
-  let test v n := (wrap (width half) n =? 0) &&
-    (if same_lines (core rc half t x y None) (rload_into rc v half "rax" "eax") then true else false) in
-  match t,left,right with
-  | (Plus | Calc Minus),_,Literal n => test x n
-  | Plus,Literal n,_ => test y n
-  | _,_,_ => false end.
+(** The emitter can load a wide left literal into RCX after moving the
+    right operand into RAX. We can reuse the reversed trace only when
+    the operation commutes and the two instruction lists agree. *)
+Definition reversed_stage half t x y p q := SelectStaged.commutative t &&
+  SelectStaged.staged rc half t y x None q p &&
+  (if same_lines (core rc half t x y None) (core rc half t y x None) then true else false).
 
-Lemma identity_trace half t x y p q :
+Lemma reversed_trace half t x y p q :
   locate rc x = Some p -> locate rc y = Some q ->
   allowed rc c (lc_mem initial) u (width half) p -> allowed rc c (lc_mem initial) u (width half) q ->
-  identity_move half t x y p q = true ->
+  reversed_stage half t x y p q = true ->
   let z := width half in trace a c lo initial (core rc half t x y None) u
     (delivered u RAX (result_of t z (read_input z p u) (read_input z q u))).
 Proof.
-  intros X Y Left Right Check z. unfold z. unfold identity_move in Check.
-  destruct t as [|[]],p,q; try discriminate; apply andb_true_iff in Check as [Zero Check];
-    apply Z.eqb_eq in Zero; destruct (same_lines _ _) as [Eq|]; try discriminate;
-    rewrite Eq; cbn [result_of answer];
-    match type of Zero with wrap _ ?n = _ => change (wrap (width half) n) with (read_input (width half) (Literal n) u) in Zero end;
-    rewrite Zero,?Z.add_0_r,?Z.add_0_l,?Z.sub_0_r,input_range; now apply move_trace.
+  intros X Y Left Right Check z. unfold reversed_stage in Check.
+  rewrite !andb_true_iff in Check. destruct Check as [[Comm Stage] Same].
+  destruct (same_lines _ _) as [Eq|]; [rewrite Eq|discriminate].
+  assert (Swap : forall i j, result_of t z i j = result_of t z j i).
+  { intros. destruct t as [|[]]; try discriminate; cbn [result_of answer];
+      [now rewrite Z.add_comm|apply Z.land_comm|apply Z.lor_comm|apply Z.lxor_comm|now rewrite Z.mul_comm]. }
+  rewrite Swap. exact (SelectStaged.staged_trace a c lo initial rc half t y x None q p u Y X Right Left Stage).
 Qed.
 
 Definition arithmetic_ok half t x y left right :=
   check_rhs rc half t x y None right || SelectThree.three rc half t x y None left right ||
-  SelectStaged.staged rc half t x y None left right || identity_move half t x y left right.
+  SelectStaged.staged rc half t x y None left right || reversed_stage half t x y left right ||
+  SelectShortcut.shortcut rc half t x y None left right.
 
 Lemma arithmetic_prefix half t x y left right :
   locate rc x = Some left -> locate rc y = Some right -> (t = Calc Opposite -> y = Const 0) ->
@@ -332,11 +331,12 @@ Lemma arithmetic_prefix half t x y left right :
   computes (int_class half) (operator t) (arguments t x y).
 Proof.
   intros X Y Unary Left Right Check A B. eexists. split.
-  2: { unfold arithmetic_ok in Check. rewrite !orb_true_iff in Check. destruct Check as [[[Direct|Three]|Staged]|Move].
+  2: { unfold arithmetic_ok in Check. rewrite !orb_true_iff in Check. destruct Check as [[[[Direct|Three]|Staged]|Rev]|Short].
        - exact (spill_trace a c lo initial rc half t x y None left right u X Y Unary Left Right Direct).
        - exact (SelectThree.three_trace a c lo initial rc half t x y None left right u Left Right Three).
        - exact (SelectStaged.staged_trace a c lo initial rc half t x y None left right u X Y Left Right Staged).
-       - exact (identity_trace half t x y left right X Y Left Right Move). }
+       - exact (reversed_trace half t x y left right X Y Left Right Rev).
+       - exact (SelectShortcut.shortcut_trace a c lo initial rc half t x y None left right u Y Right Short). }
   unfold pm in *. destruct t as [|[]],half;
     cbn -[value_x view lo_place read_input] in A,B |- *; rewrite A,?B; reflexivity.
 Qed.
