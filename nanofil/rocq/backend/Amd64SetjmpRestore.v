@@ -446,6 +446,22 @@ Record resumed cx p d ks s v out : Prop := {
   resumed_outside : forall a, a < regs s RBP - cx_size cx \/ regs s RBP <= a -> bytes out a = bytes v a
 }.
 
+(** The runtime finds a root by its number. The compiler finds it by its
+    offset below %rbp. This theorem gives the offset of root number i.
+    It holds for any set of values that an emitter keeps in the frame. *)
+Theorem ordinary_root_index sy f p d kept k : lower_function sy f = Some p -> In d (pl_sites p) -> ordinary_root p k ->
+  let cx := plan_ctx (with_payload p kept) in
+  exists i, (i < ordinary_roots p)%nat /\ slot cx k = Some (cx_base cx - 16 - 8 * Z.of_nat i).
+Proof.
+  intros Low Site [Root Away] cx. subst cx. destruct (site_roots _ _ _ _ Low Site) as [NoAls (pre & Roots)].
+  rewrite Roots in Root. apply in_app_or in Root as [Root|Root]; [|contradiction].
+  unfold ordinary_roots,slot,plan_ctx,with_payload. cbn [pl_frame fr_plain fr_roots fr_aliases pl_blocks pl_name]. rewrite NoAls,Roots.
+  destruct (fold_left plain_slot _ _) as [[slots locals] n].
+  pose proof (SelectRoots.root_offset (n + sixteen + eight * Zlength (pre ++ map buffer_root (pl_sites p))) _ _ slots 0 _ Root Away) as H.
+  destruct (fold_left (lower_slot _) _ _) as [tab j]. destruct H as (o & O & i & Range & Eq). rewrite Zlength_correct in Range.
+  exists (Z.to_nat i). split; [rewrite length_app,length_map; lia|]. rewrite Z2Nat.id by lia. subst o. exact O.
+Qed.
+
 (** ## Saving and restoring one frame *)
 
 Section Site.
@@ -679,6 +695,166 @@ Proof.
     destruct (P _ _ _ _ _ _ E) as (-> & -> & B & M & R). rewrite record_empty in Run.
     destruct (IH _ _ _ _ _ Run) as (-> & -> & B' & M' & R'). repeat split; congruence.
 Qed.
+
+(** ## The lines that store the buffer
+
+    The runtime saves the registers when the function calls [_setjmp], but
+    the first copy ran earlier, before the function asked for its buffer. A
+    jump therefore brings back the right frame only if %rbp is the same at
+    both calls. The lines in between store the buffer for the user. That
+    store can call two more functions of the runtime. We prove that the lines
+    never write %rbp and that they call nothing else. Each of the two
+    functions owes the same about %rbp, as every C function does. *)
+Definition store_helpers := ["filc_object_ensure_aux_ptr_outline";"filc_store_barrier_for_lower_slow"].
+Local Abbreviation rbp s := (get_reg S64 RBP s).
+(** A line either leaves %rbp alone and calls nothing, or it is a call of
+    one of the two functions. *)
+Local Definition steady l := forall rt h a dst b now, flow_step rt h l a = Some (dst,b,now) ->
+  (now = [] /\ rbp b = rbp a) \/ exists f, In f store_helpers /\ now = [(f,a)] /\ call_helper rt f a = Some b.
+
+(** One machine instruction spares %rbp unless it names it as its target. *)
+Local Definition spares i := let other d := negb (gpr_eqb d RBP) in match i with
+  | IMov _ _ d | ILoad _ _ d => other d
+  | IStore _ _ _ => true
+  | IBinary o _ _ d => negb (binary_writes o) || other d
+  | _ => false end.
+Local Lemma other_reg z d x s : negb (gpr_eqb d RBP) = true -> rbp (set_reg z d x s) = rbp s.
+Proof. destruct d; try discriminate; intros _; destruct z; reflexivity. Qed.
+Local Lemma spared h i s t : spares i = true -> step h i s = Next t -> rbp t = rbp s.
+Proof.
+  destruct i; try discriminate; cbn [spares step]; intros Sp E.
+  - injection E as <-. now apply other_reg.
+  - destruct (accessible _ _ _); [|discriminate]. injection E as <-. now apply other_reg.
+  - destruct (accessible _ _ _); [|discriminate]. now injection E as <-.
+  - injection E as <-. change (rbp (set_flags ?h ?f ?u)) with (rbp u).
+    destruct (binary_writes _); [|reflexivity]. cbn [negb orb] in Sp. now apply other_reg.
+Qed.
+
+Local Lemma steady_decoded l : (forall i, decode_line l = Some i -> spares i = true) ->
+  (forall h s, check_step h l s = match decode_line l with Some i => match step h i s with Next t => Some (None,t) | Fault _ => None end | None => None end) ->
+  (forall rt h s, extra_step rt h l s = None) -> steady l.
+Proof.
+  intros Sp Ck Ex rt h a dst b now E. unfold flow_step in E. rewrite Ck,Ex in E.
+  destruct (decode_line l) as [i|]; [|discriminate]. destruct (step h i a) eqn:St; [|discriminate]. injection E as <- <- <-.
+  left. split; [reflexivity|exact (spared _ _ _ _ (Sp _ eq_refl) St)].
+Qed.
+Local Ltac decoded := apply steady_decoded; [intros i D; lazy -[fits_signed immediate_fits wide_immediate_fits] in D;
+  repeat match type of D with context [if ?x then Some _ else None] => destruct x end; cbv iota in D; try discriminate D; injection D as <-; reflexivity|
+  reflexivity|reflexivity].
+Local Lemma steady_jump op target : In op ["jz";"jnz";"jb";"ja";"je"] -> steady (ins0 op [sym target]).
+Proof.
+  intros I rt h a dst b now E. cbn [In] in I.
+  repeat destruct I as [<-|I]; try contradiction; unfold flow_step in E; cbn in E; injection E as _ <- <-; now left.
+Qed.
+Local Lemma steady_label x : steady (label x).
+Proof. intros rt h a dst b now E. unfold flow_step in E. cbn in E. injection E as _ <- <-. now left. Qed.
+Local Lemma steady_call f : In f store_helpers -> steady (ins0 "call" [plt f]).
+Proof.
+  intros I rt h a dst b now E.
+  change (match call_helper rt f a with Some t => Some (@None string,t,[(f,a)]) | None => None end = Some (dst,b,now)) in E.
+  destruct (call_helper rt f a) as [t|] eqn:H; [|discriminate]. injection E as <- <- <-. right. exists f. auto.
+Qed.
+Local Lemma steady_lea o b r R : sized_register S64 (reg r) = Some R -> R <> RBP -> steady (ins "lea" "q" [mem o b; reg r]).
+Proof.
+  intros D N rt h a dst c now E.
+  change (match memory_operand (mem o b), sized_register S64 (reg r) with
+    | Some m, Some x => Some (@None string, set_reg S64 x (effective_address m a) a, @nil (string * machine)) | _,_ => None end = Some (dst,c,now)) in E.
+  rewrite D in E. destruct (memory_operand _); [|discriminate]. injection E as <- <- <-. left. split; [reflexivity|]. apply other_reg. now destruct R.
+Qed.
+Local Lemma steady_symbol op name r R : (op = "lea" \/ op = "mov") -> sized_register S64 (reg r) = Some R -> R <> RBP ->
+  steady (ins op "q" [if String.eqb op "lea" then rip name else gotpcrel name; reg r]).
+Proof.
+  intros Op D N rt h a dst c now E.
+  assert (E' : symbolic_address rt name r a = Some (dst,c,now)) by (destruct Op as [->| ->]; exact E).
+  unfold symbolic_address in E'. rewrite D in E'. destruct (symbol_address _ _); [|discriminate]. injection E' as <- <- <-.
+  left. split; [reflexivity|]. apply other_reg. now destruct R.
+Qed.
+Local Lemma steady_index_store d : steady (ins "mov" "q" [reg "rsi"; mem_index d "rdx" "r8"]).
+Proof.
+  intros rt h a dst c now E. change (indexed_move true (LInt d) "rdx" "r8" "rsi" a = Some (dst,c,now)) in E.
+  unfold indexed_move in E. destruct (indexed_address _ _ _ _); [|discriminate]. destruct (sized_register _ _); [|discriminate].
+  destruct (accessible _ _ _); [|discriminate]. injection E as <- <- <-. now left.
+Qed.
+Local Lemma steady_memory_compare : steady (ins "cmp" "l" [imm 0; mem 0 "rax"]).
+Proof.
+  intros rt h a dst c now E.
+  change (match memory_operand (mem 0 "rax") with
+    | Some m => let p := effective_address m a in
+        if immediate_fits S32 0 && accessible S32 p a then
+          Some (@None string, set_flags h (binary_flags BCmp S32 (read_at S32 (bytes a) p) (wrap S32 0)) a, @nil (string * machine)) else None
+    | None => None end = Some (dst,c,now)) in E.
+  destruct (memory_operand _); [|discriminate]. cbv zeta in E. destruct (_ && _); [|discriminate]. injection E as <- <- <-. now left.
+Qed.
+Local Lemma steady_flag_test n o : steady (ins "test" "b" [imm n; mem o "rcx"]).
+Proof.
+  intros rt h a dst c now E. unfold flow_step in E.
+  change (match match memory_operand (mem o "rcx") with
+    | Some m => let p := effective_address m a in
+        if immediate_fits S8 n && accessible S8 p a then
+          Some (@None string, set_flags h (binary_flags BTest S8 (read_at S8 (bytes a) p) (wrap S8 n)) a) else None
+    | None => None end with Some (g,t) => Some (g,t,@nil (string * machine)) | None => extra_step rt h (ins "test" "b" [imm n; mem o "rcx"]) a end
+    = Some (dst,c,now)) in E.
+  destruct (memory_operand _); [|discriminate E]. cbv zeta in E. destruct (_ && _); [|discriminate E]. injection E as <- <- <-. now left.
+Qed.
+Local Lemma steady_todo what : Forall steady (todo what).
+Proof. constructor; [|constructor]. intros rt h a dst b now E. discriminate E. Qed.
+
+Local Lemma steady_slot cx k f : (forall o, steady (f o)) -> Forall steady (with_slot cx k (fun o => [f o])).
+Proof. intro H. unfold with_slot. destruct (slot cx k); [constructor; [apply H|constructor]|apply steady_todo]. Qed.
+Local Lemma steady_slot_load cx k r : In r ["rax";"rcx";"rdx";"rsi";"rdi";"r8";"r9"] -> Forall steady (slot_load cx k r).
+Proof. intro I. apply steady_slot. intro o. cbn [In] in I. repeat destruct I as [<-|I]; try contradiction; decoded. Qed.
+Local Lemma steady_slot_store cx k r : In r ["rax";"rcx";"rdx"] -> Forall steady (slot_store cx r k).
+Proof. intro I. apply steady_slot. intro o. cbn [In] in I. repeat destruct I as [<-|I]; try contradiction; decoded. Qed.
+Local Lemma steady_constant n r : In r ["rax";"r9"] -> steady (ins "movabs" "q" [imm n; reg r]).
+Proof. cbn [In]. intro I. repeat destruct I as [<-|I]; try contradiction; decoded. Qed.
+Local Lemma steady_lower cx v r : In r ["rcx";"rsi"] -> Forall steady (lower_load cx v r).
+Proof.
+  intro I. destruct v; cbn [lower_load]; [apply steady_slot_load; cbn [In] in *; tauto| |apply steady_todo].
+  constructor; [|constructor]. cbn [In] in I. repeat destruct I as [<-|I]; try contradiction; decoded.
+Qed.
+Local Lemma steady_word cx v r : In r ["a";"r9"] -> Forall steady (load cx v L r).
+Proof.
+  intro I. destruct v; cbn [load class_half].
+  - apply steady_slot. intro o. cbn [In] in I. repeat destruct I as [<-|I]; try contradiction; decoded.
+  - constructor; [|constructor]. apply steady_constant. cbn [In] in I |- *. repeat destruct I as [<-|I]; try contradiction; cbn; tauto.
+  - constructor; [|constructor]. cbn [In] in I. repeat destruct I as [<-|I]; try contradiction;
+      [apply (steady_symbol "lea" _ _ RAX)|apply (steady_symbol "lea" _ _ R9)]; try discriminate; try reflexivity; now left.
+Qed.
+Local Lemma steady_flight cx v : Forall steady (flight_load cx v).
+Proof. apply Forall_app. split; [apply steady_word|apply steady_lower]; cbn; tauto. Qed.
+
+Local Lemma publish_steady cx b index d buf : Forall steady (publish_lines cx b index d buf).
+Proof.
+  unfold publish_lines,checked_pointer_store.
+  cbn [access_check upper_check write_check align_check ck_size ck_write ck_align app Z.eqb Pos.eqb orb
+    flat_map Validate.store_effects pointer_store_effect aux_of_lower].
+  repeat first [apply steady_slot_load; cbn; tauto|apply steady_slot_store; cbn; tauto|apply steady_flight|apply steady_lower; cbn; tauto
+    |apply steady_word; cbn; tauto|apply Forall_app; split|apply Forall_cons|apply Forall_nil
+    |apply steady_jump; cbn; tauto|apply steady_label|apply steady_call; cbn; tauto|apply steady_index_store|apply steady_flag_test
+    |apply steady_memory_compare|apply (steady_lea _ _ _ RSI); [reflexivity|discriminate]
+    |apply (steady_symbol "mov" _ _ RAX); [now right|reflexivity|discriminate]|apply steady_constant; cbn; tauto|decoded].
+Qed.
+(** These functions return with the %rbp that they were given. *)
+Definition callees_keep rt (tr : calls) := forall f v t, In (f,v) tr -> call_helper rt f v = Some t -> rbp t = rbp v.
+Local Lemma steady_run rt ls : Forall steady ls -> forall hs g s g' t tr, forward rt hs ls g s = Some (g',t,tr) ->
+  (forall f v, In (f,v) tr -> In f store_helpers) /\ (callees_keep rt tr -> rbp t = rbp s).
+Proof.
+  induction 1 as [|l ls One _ IH]; intros hs g s g' t tr Run.
+  - injection Run as _ <- <-. split; [intros f v []|reflexivity].
+  - cbn [forward] in Run. destruct g as [x|]; [exact (IH _ _ _ _ _ _ Run)|].
+    destruct (flow_step rt (hs O) l s) as [[[dst u] now]|] eqn:E; [|discriminate].
+    destruct (forward _ _ ls dst u) as [[[g1 t1] tr1]|] eqn:Rest; [|discriminate]. injection Run as <- <- <-.
+    destruct (IH _ _ _ _ _ _ Rest) as [Names Keep].
+    destruct (One _ _ _ _ _ _ E) as [[-> Same]|(f & I & -> & Call)].
+    + split; [exact Names|]. intro K. now rewrite (Keep K).
+    + split; [intros f' v [Eq|J]; [injection Eq as <- _; exact I|exact (Names _ _ J)]|].
+      intro K. rewrite Keep by (intros f' v w J; apply K; now right). exact (K _ _ _ (or_introl eq_refl) Call).
+Qed.
+(** Every function that the lines call is one of the two, and %rbp changes
+    only if one of them changes it. *)
+Theorem publish_keeps_base rt hs cx b index d buf s g t tr : run_flow rt hs (publish_lines cx b index d buf) s = Some (g,t,tr) ->
+  (forall f v, In (f,v) tr -> In f store_helpers) /\ (callees_keep rt tr -> rbp t = rbp s).
+Proof. apply steady_run, publish_steady. Qed.
 
 (** ## Every compiled function
 
@@ -927,6 +1103,21 @@ Proof.
   - intros i I. rewrite Short in I. apply (proj1 map_ext_in_iff Words i). cbn [In]. lia.
   - unfold jumped_back. rewrite get_set_reg_same by (cbn; lia). vm_compute. discriminate.
 Qed.
+
+(** The lines that store the buffer need the promise about %rbp. The user's
+    object at 20480 has no space for lowers yet, so the lines call the
+    runtime for it. If that function returns with another %rbp, then so do
+    the lines. *)
+Definition at_publish := mkMachine (fun r => match r with RBP => 9120 | RAX => 24576 | _ => 0 end) (fun _ => false)
+  (fold_left (fun m '(a,x) => write_at S64 m a x) [(9112,20480);(9024,20480);(20464,20544)] (fun _ => 0)) (fun _ => true).
+Definition publishes (callee : machine -> machine) := match sample_context with
+  | Some rc => match run_flow (mkLinkage (fun _ => Some 4096) (fun _ v => Some (set_reg S64 RAX 20608 (callee v))) no_stops) no_havoc
+      (publish_lines (rc_cx rc) (TAtom "start") "0" (TAtom "r") (Tmp (TAtom "a"))) at_publish with
+    | Some (g,t,tr) => Some (g, map fst tr, regs t RBP, rd t 20480) | None => None end
+  | None => None end.
+Example publish_runs : publishes (fun v => v) = Some (None, ["filc_object_ensure_aux_ptr_outline"], 9120, 24576) /\
+  option_map (fun '(_,_,base,_) => base) (publishes (set_reg S64 RBP 8000)) = Some 8000.
+Proof. vm_compute. split; reflexivity. Qed.
 
 (** In the function above both emitters save the same five words. A [[phi]]
     makes the difference. The plan of the next function has eight words, and
