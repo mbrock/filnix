@@ -343,7 +343,7 @@ Definition saved_continuation s outgoing lf cs m fuel caller d resume :=
       (In r callee_saved_hregs -> exists off, In (r,off) (rc_saves caller))) \/
      (exists e, nm_find d (rc_reg caller) = None /\ slot (rc_cx caller) (KTmp d) = Some e /\ pm_home pm d = HSlot e)) end.
 
-(** A direct scalar call may leave location marks before the instruction
+(** A direct call may leave location marks before the instruction
     that reads the result. The return still restores the original frame.
     Only the window for copying the result uses the later frame. *)
 Inductive scalar_shift : lframe -> lframe -> Prop :=
@@ -353,16 +353,16 @@ Inductive scalar_shift : lframe -> lframe -> Prop :=
                  (mkLFrame f st locals None (Exec b rest j)).
 
 Definition direct_saved s pop lf cs m fuel rc d pc := match d with
-  | General (SelectResult.Plain dest) =>
+  | General dest =>
       (exists x, site outputs md x (mkLConfig lf cs m fuel) pc) /\
       exists nf, scalar_shift lf nf /\
-        saved_continuation s pop nf cs m fuel rc (General (SelectResult.Plain dest)) pc
+        saved_continuation s pop nf cs m fuel rc (General dest) pc
   | _ => saved_continuation s pop lf cs m fuel rc d pc end.
 
 Lemma direct_exact s pop lf cs m fuel rc d pc :
   saved_continuation s pop lf cs m fuel rc d pc -> direct_saved s pop lf cs m fuel rc d pc.
 Proof.
-  intro Old. destruct d as [[dest|dest]|p n|x y]; try exact Old.
+  intro Old. destruct d as [dest|p n|x y]; try exact Old.
   split; [exact (proj1 (proj2 (proj2 (proj2 Old))))|]. exists lf. exact (conj (scalar_same lf) Old).
 Qed.
 
@@ -370,7 +370,7 @@ Lemma direct_window s pop lf cs m fuel rc d pc : direct_saved s pop lf cs m fuel
   exists nf, lf_fn nf = lf_fn lf /\ (forall n p, lf_at lf <> Enter n p) /\
     saved_continuation s pop nf cs m fuel rc d pc.
 Proof.
-  intro H. destruct d as [[dest|dest]|p n|x y];
+  intro H. destruct d as [dest|p n|x y];
     try solve [exists lf; exact (conj eq_refl (conj (proj1 (proj2 (proj2 (proj2 (proj2 H))))) H))].
   destruct H as (_ & nf & Move & Saved). exists nf. destruct Move.
   - exact (conj eq_refl (conj (proj1 (proj2 (proj2 (proj2 (proj2 Saved))))) Saved)).
@@ -1493,10 +1493,28 @@ Proof.
       Ready Chain Child Limit Apart Suspended Plan Ctx Framed NZ Back Maps Private Bytes Old).
 Qed.
 
+(** The return binds the pointer in the saved frame. Only the result
+    window and its site refer to the point after the source marks. *)
+Definition pair_resume := forall c lf nf cs m fuel out caller d pop pc v,
+  let raw := mkLConfig (with_store lf out) cs m fuel in
+  let next := mkLConfig (with_store nf out) cs m fuel in
+  scalar_shift lf nf -> program_ok -> SelectRuntime.ready w md c ->
+  returns_outside a c /\ services mode w md c ->
+  (exists entry, label_pc (output_lines outputs) (call_label c) = Some entry) ->
+  reached md ge c raw -> LocatedReplay.replay md ge c raw -> backed c v ->
+  frame_ready raw -> SelectForwardWindow.vacant (lf_fn lf) (lf_at lf) ->
+  (exists pl, Abi.lower_function (Abi.module_symbols md) (lf_fn lf) = Some pl /\
+    allocated_context (Abi.module_symbols md) (lf_fn lf) pl = Some caller) ->
+  pair_pending c raw caller d pop v -> SelectRetained.resident_with [d] w md c raw v ->
+  SelectLocalState.live w md c raw v -> balance c lf cs m -> resume_suffix pc ->
+  (0 <= pop <= stack_slack - 16)%Z -> channel_window nf cs caller (SelectResult.result_slots (SelectResult.Pair d)) pop pc ->
+  (exists x, site outputs md x (mkLConfig nf cs m fuel) pc) ->
+  lreachable ge lo raw next /\ rep outputs md (inv_at_by mode [d]) c next pc v.
+
 (** When a function returns a pointer, the caller first finds its
     [[lower]] word in RCX. The caller's saved frame still holds the
     other pointers that the collector must follow. *)
-Theorem nested_pair_by (LocalExit : SelectCall.local_exit result) c inner pc u resume f st b src prefix lf cs m fuel caller d rc links K ro arrays x lw cap :
+Theorem nested_pair_by (ResumeAt : pair_resume) (LocalExit : SelectCall.local_exit result) c inner pc u resume f st b src prefix lf cs m fuel caller d rc links K ro arrays x lw cap :
   let s := call_machine inner in let pd := mkPending (CResult d P) None in
   let fr := mkLFrame f st [] None (Exec b prefix (JRet src)) in
   let l := mkLConfig fr ((lf,pd)::cs) m fuel in
@@ -1509,7 +1527,7 @@ Theorem nested_pair_by (LocalExit : SelectCall.local_exit result) c inner pc u r
   SelectRetained.waiting_all w md K m ro u ((lf,pd)::cs) links ->
   return_map w K m (call_machine c) s u ->
   SelectRuntime.lock_state w (bytes u) (tls (call_machine c)) = SelectRuntime.released ->
-  saved_continuation (call_machine inner) (packet_bytes inner) lf cs m fuel caller (General (SelectResult.Pair d)) resume ->
+  direct_saved (call_machine inner) (packet_bytes inner) lf cs m fuel caller (General (SelectResult.Pair d)) resume ->
   frame_ready (mkLConfig lf cs m fuel) ->
   (exists parent before rest, suspended md (call_machine c) cs parent before rest caller s s /\
     rc_framed caller = true /\ frame_link caller parent <> 0%Z /\ backed c before /\
@@ -1525,8 +1543,11 @@ Theorem nested_pair_by (LocalExit : SelectCall.local_exit result) c inner pc u r
   run_by mode (OutsideStep:=OutsideStep) FileCall.owned result ge lo (cuts outputs md) (region_post m (rep outputs md (inv_at_by mode [d]))) c false l pc u.
 Proof.
   intros s pd fr l ret lines LocalLines Program Local Ready External Bank SavedLF Origin Path Replay Map Roots Parents Slots Free
-    (Objects & Suffix & Window & Site & Point & Address & Room & Stack & pl & Plan & Ctx & off & Wide & Low & Lower & Member & Only & Place)
+    (_ & nf & Shift & Objects & Suffix & Window & Site & _ & Address & Room & Stack & pl & Plan & Ctx & off & Wide & Low & Lower & Member & Only & Place)
     Control (parent & before & rest & Suspended & Framed & NZ & Back & Old) Child Limit Chain Borrow Frame Area Apart Ret Input Value Root Nonempty Here Interior.
+  assert (Fn : lf_fn nf = lf_fn lf) by (destruct Shift; reflexivity).
+  rewrite Fn in Plan,Ctx,Lower,Member,Only,Place.
+  pose proof (proj2 (proj2 (proj2 Control))) as Point.
   pose proof (local_run _ _ _ _ _ Local) as Skip.
   destruct (here _ _ _ _ Old) as (p & q & A & B & Body). cbn [lc_frame lf_fn] in A,B.
   rewrite Plan in A. injection A as <-. rewrite Ctx in B. injection B as <-.
@@ -1602,12 +1623,15 @@ Proof.
     { destruct Path as (t & init & first & Neg & Start & Reach). exists t,init,first. split; [exact Neg|]. split; [exact Start|eapply append_core; eassumption]. }
     assert (Resumed : SelectRetained.resident_with [d] w md c next v /\ SelectLocalState.live w md c next v).
     2: { destruct Resumed as [Resident Alive].
-    exists next. split; [now apply rt_step|]. split; [reflexivity|]. split; [reflexivity|]. split; [exact Site|]. constructor; try assumption.
-    - destruct Reach as (t & init & first & Neg & Start & Reach). exists t,init,first. split; [exact Neg|].
-      split; [exact Start|eapply append_core; [exact Reach|now apply rt_step]].
-    - exact (replay_one _ _ _ Program Ready (replay_local _ _ _ _ Program Ready Replay Local) Step eq_refl).
-    - refine (resuming_pointer c next resume v d caller _ Suffix Control Room _ Window (ex_intro _ pl (conj Plan Ctx)) Pending).
-      destruct Program as (V & Plain & Keep & Env). exact (SelectForwardTrace.caller_cut _ _ _ _ _ _ _ _ _ _ V Plain Keep Env Ready Reach). }
+    assert (PathNext : reached md ge c next).
+    { destruct Reach as (t & init & first & Neg & Start & Reach). exists t,init,first. split; [exact Neg|].
+      split; [exact Start|eapply append_core; [exact Reach|now apply rt_step]]. }
+    pose proof Program as (V & Plain & Keep & Env).
+    pose proof (SelectForwardTrace.caller_cut _ _ _ _ _ _ _ _ _ _ V Plain Keep Env Ready Reach) as Vac.
+    destruct (ResumeAt c lf nf cs m fuel out caller d (packet_bytes inner) resume v Shift Program Ready External Origin PathNext
+      (replay_one _ _ _ Program Ready (replay_local _ _ _ _ Program Ready Replay Local) Step eq_refl) Mapped Control Vac
+      (ex_intro _ pl (conj Plan Ctx)) Pending Resident Alive Bank Suffix Room Window Site) as [Move State].
+    eexists. split; [eapply rt_trans; [exact (rt_step _ _ _ _ Step)|exact Move]|]. split; [reflexivity|now split]. }
     destruct Program as (Valid & Plain & Keep & Env). pose proof Suspended as (Tail & _ & _ & _ & _ & TLS & Link & _).
       assert (Head : top_link s s = frame_link caller parent).
       { unfold top_link at 1. rewrite TLS. rewrite (frame_top _ _ _ (body_frame _ _ _ _ _ Body)),Framed in Link. exact Link. }
@@ -2261,8 +2285,8 @@ Definition resume_segment c pc u line tail resume fr lf pd cs prior m fuel calle
   resume_segment_by (FileRun a hs) c pc u line tail resume fr lf pd cs prior m fuel caller d s parent ret pop (file_stays a hs _).
 Definition nested_return ResumeAt LocalExit c inner pc u resume f st locals b jump prefix lf cs prior m fuel caller d rc links op K ro arrays :=
   nested_return_by (FileRun a hs) ResumeAt LocalExit c inner pc u resume f st locals b jump prefix lf cs prior m fuel caller d rc links op K ro arrays (file_stays a hs _).
-Definition nested_pair LocalExit c inner pc u resume f st b src prefix lf cs m fuel caller d rc links K ro arrays x lw cap :=
-  nested_pair_by (FileRun a hs) LocalExit c inner pc u resume f st b src prefix lf cs m fuel caller d rc links K ro arrays x lw cap (file_stays a hs _).
+Definition nested_pair ResumeAt LocalExit c inner pc u resume f st b src prefix lf cs m fuel caller d rc links K ro arrays x lw cap :=
+  nested_pair_by (FileRun a hs) ResumeAt LocalExit c inner pc u resume f st b src prefix lf cs m fuel caller d rc links K ro arrays x lw cap (file_stays a hs _).
 Lemma finish_channel c l last v : channel_exit md outputs (lc_frame l) (lc_callers l) last ->
   (forall j, item_start outputs md j -> inv c l j v) ->
   segment FileCall.owned result a hs (OutsideStep:=OutsideStep) ge lo (cuts outputs md)

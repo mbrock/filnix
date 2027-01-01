@@ -20,7 +20,7 @@ From Backend Require RootLocalReturn RootSaved RootCut RootKind RootCarry RootPu
 From Backend Require RootResume RootLane RootTuple SelectFramed AdapterCases RootDirectWide RootSegment
   AdapterExit BufferEntry ProviderDelivery SelectLaneReturn SelectNumericReturn SelectTuple.
 From Backend Require Import Amd64LoopGuard.
-From Backend Require RootBothExit.
+From Backend Require RootBothExit ScalarHistory.
 Section Return.
 Context (w : SelectRuntime.world) (md : Syntax.module) (os : list (list (list line)))
   {rt : linkage} (a : addresses rt (output_lines os)) (ge : genv).
@@ -42,7 +42,7 @@ Theorem pair pc u resume f st b src prefix lf cs m fuel caller d rc links K ro a
   SelectRetained.waiting_all w md K m ro u ((lf,pd)::cs) links ->
   SelectMapLocal.return_map w K m (call_machine c) s u ->
   SelectRuntime.lock_state w (bytes u) (tls (call_machine c)) = SelectRuntime.released ->
-  saved_continuation md os a (call_machine inner) (packet_bytes inner) lf cs m fuel caller (General (SelectResult.Pair d)) resume ->
+  direct_saved md os a (call_machine inner) (packet_bytes inner) lf cs m fuel caller (General (SelectResult.Pair d)) resume ->
   frame_ready (mkLConfig lf cs m fuel) ->
   (exists parent before rest, suspended md (call_machine root) cs parent before rest caller s s /\
     rc_framed caller = true /\ frame_link caller parent <> 0%Z /\ backed root before /\
@@ -57,10 +57,13 @@ Theorem pair pc u resume f st b src prefix lf cs m fuel caller d rc links K ro a
   (forall j, (pc < j < pc + List.length lines)%nat -> cuts os md j = false) -> run l pc u.
 Proof.
   intros pd fr l ret lines Test Now LocalLines Local Bank SavedLF Roots Parents Slots Free
-    (Objects & Suffix & Window & Site & Point & Address & Room & Stack & pl & Plan & Ctx & off & Wide & Low & Lower & Member & Only & Place)
+    (_ & nf & Move & _ & Suffix & Window & Site & At & Address & Room & Stack & pl & Plan & Ctx & off & Wide & Low & Lower & Member & Only & Place)
     Control (parent & before & rest & Suspended & Framed & NZ & Back & Old) Child Limit Chain Borrow Frame Area Apart Ret Input Value Root Nonempty Here Interior.
+  pose proof (ScalarHistory.point _ _ Move At) as Point. clear At.
+  pose proof (ScalarHistory.function _ _ Move) as Fn.
+  rewrite Fn in Plan,Ctx,Lower,Member,Only,Place.
   pose proof (local_run _ _ _ _ _ Local) as Skip.
-  pose proof (proj1 Now) as [Facts _ _ Program Path _ Map Exit _ _ _ _ _].
+  pose proof Now as [[Facts Outside Label Program Path Replay Map Exit _ _ _ _ _] [Actual Account]].
   pose proof (RootCarry.setup _ _ _ _ _ _ Test _ Facts Exit) as Ready.
   pose proof (proj1 (PacketRoot.Generic.initial_call _ _ _ (RootSaved.ready _ _ _ _ Ready))) as Entry.
   pose proof (RootSaved.root _ _ _ _ Ready) as (_ & (_ & _ & _ & _ & TLS0 & _) & _).
@@ -136,14 +139,18 @@ Proof.
     assert (Reach : reached md ge c ret).
     { destruct Path as (t & init & first & Neg & Start & Reach). exists t,init,first. split; [exact Neg|]. split; [exact Start|eapply append_core; eassumption]. }
     assert (Resumed : SelectRetained.resident_with [d] w md c next v /\ SelectLocalState.live w md c next v).
-    2: { destruct Resumed as [Resident Alive].
-    exists next. split; [now apply rt_step|]. split; [reflexivity|]. split; [reflexivity|]. split; [exact Site|]. right. exists d,root.
-    refine (RootResume.resume w md os a ge E mode c root l pc u ret lf cs m fuel out v resume [d] [] K
-      Test Now Local Step eq_refl _ Bank _ Mapped Control _ Resident Alive).
-    - constructor; auto.
-    - intros z Away. split; [|now rewrite Same]. apply Bytes. rewrite (proj2 (proj2 (chain_bounds _ _ _ _ _ _ Chain))). lia.
-    - refine (resuming_pointer w md os a root next resume v d caller _ Suffix Control Room _ Window (ex_intro _ pl (conj Plan Ctx)) Pending).
-      destruct Program as (V & Plain & Keep & Env). exact (SelectForwardTrace.caller_cut_member _ _ _ _ _ _ _ _ _ V Plain Keep Env Entry Reach). }
+    2: { destruct (ScalarHistory.public w md os a ge E c root fr lf nf pd cs m m fuel ret out v caller (Pair d) (packet_bytes inner) [] K
+        Move Program Entry Path Replay Actual Account Local Step eq_refl ltac:(constructor; auto) Control Bank Pending
+        (proj1 Resumed) (proj2 Resumed)) as (Steps & Reached & Later & Open & Paid & Frame' & Spare & Vac & Moves & Heap & Alive).
+      assert (Change : private_change (call_machine root) u v).
+      { intros z Away. split; [|now rewrite Same]. apply Bytes. rewrite (proj2 (proj2 (chain_bounds _ _ _ _ _ _ Chain))). lia. }
+      exists (mkLConfig (with_store nf out) cs m fuel). split; [eapply rt_trans; [exact (rt_step _ _ _ _ Step)|exact Steps]|].
+      split; [reflexivity|]. split; [reflexivity|]. split; [exact Site|]. right. exists d,root.
+      split; [|exact (conj Open Paid)]. constructor; try assumption.
+      - exact (RootCarry.carry _ _ _ _ _ _ Test _ _ Ready Exit (rt_step _ _ _ _ (RootSaved.spill _ _ _ _ _ _ Change))).
+      - intros _ _. exact Frame'.
+      - refine (resuming_pointer w md os a root _ resume v d caller _ Suffix Frame' Room Vac Window _ Moves).
+        exists pl. cbn [lc_frame with_store lf_fn]. rewrite Fn. now split. }
     destruct Program as (Valid & Plain & Keep & Env). pose proof Suspended as (Tail & _ & _ & _ & _ & TLS & Link & _).
       assert (Head : top_link s s = frame_link caller parent).
       { unfold top_link at 1. rewrite TLS. rewrite (frame_top _ _ _ (body_frame _ _ _ _ _ Body)),Framed in Link. exact Link. }

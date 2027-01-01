@@ -19,6 +19,7 @@ From Backend Require Import SelectInstall SelectHomes SelectWire Amd64NativeHeap
 From Backend Require Import SelectIdentity.
 From Backend Require Import SelectEndLocals SelectTrack SelectRouting.
 From Backend Require SelectFileExit SelectScope SelectBridge ScalarSaved.
+From Backend Require DispatchLocations DispatchWindow DispatchNormalize.
 From Backend Require SelectLetRoute.
 From Backend Require SelectMapActive SelectMapLocal SelectMapEntry SelectMapFlow SelectMapKeep SelectAuxEntry SelectAuxRow.
 From Backend Require SelectLocalRun SelectLocalForm SelectLocalAccessRun SelectTouch SelectNullLoad.
@@ -1831,11 +1832,13 @@ Proof.
                   as (_ & Live & Current).
                 destruct (pair_at x (call_machine inner) st [] _ (b_label b) [] (JRet src) m fuel u src X Input State
                   (Typed _ _ Ready Live) ltac:(intros nm ->; now left)) as (addr & lw & cap & Pair & Value & _ & Root).
-                refine (nested_pair_by w md os a ge borrowed (fun _ _ _ => false) route LocalExit c inner _ u resume (fn x) st (b_label b) src xs lf cs m fuel caller d
+                refine (nested_pair_by w md os a ge borrowed (fun _ _ _ => false) route
+                  (DispatchNormalize.direct w md os a ge borrowed route) LocalExit c inner _ u resume (fn x) st (b_label b) src xs lf cs m fuel caller d
                   (context x) ls K ro arrays addr lw cap Stay (conj V (conj Plain (conj Keep Env))) ReturnPath Ready Outside ReturnedSpace EmptyLocals
                   (ex_intro _ entry At) Path Replay Map Kept Waiting SavedMap Released (Saved m fuel) _ _ Links Limit Chain Borrow
                   (body_frame _ _ _ _ _ Body0) Area Apart Return Pair (Value ge) (Root K ro Current) (proj2 Lines) Here Interior).
-                + destruct (Saved m fuel) as (_ & _ & _ & _ & Point & _). exact (conj Normal (conj Names (conj Negative Point))).
+                + destruct (direct_window _ _ _ _ _ _ _ _ _ _ _ _ (Saved m fuel)) as (_ & _ & Point & _).
+                  exact (conj Normal (conj Names (conj Negative Point))).
                 + exists parent,before,rest. exact (conj Suspended (conj Framed (conj NZ (conj Back (Old m fuel))))).
               - destruct half; congruence. }
          cbn [SelectResult.result_type] in Return.
@@ -4030,8 +4033,8 @@ Proof.
   destruct At as (block & pre & group & post & Block & E & Align & Prefix & Pick & Point & _).
   rewrite B in Block. injection Block as <-.
   destruct (SelectFastForm.source_spec _ _ _ _ _ Source) as (q & rest & Tail & Ghost & MemberQ & Real).
-  destruct (SelectFastWindow.fast_source _ _ _ _ _ _ _ _ _ _ _ _ _ Align Prefix Pick eq_refl Real Tail) as (lead & Src & Skip & Rest).
-  rewrite Src,<- app_assoc in Point. cbn [app] in Point. rewrite <- Rest in Point. injection Point as -> -> ->.
+  clear Real. destruct (DispatchLocations.source_at _ _ _ _ _ _ _ _ _ _ _ _ _ Align Prefix Pick eq_refl Tail)
+    as (lead & Skip & Src & _). rewrite Src in Point. injection Point as -> -> ->.
   pose proof Program as (_ & Plain & Reads & Env).
   destruct (item_facts _ _ X) as (Member & _ & Plan & Ctx & _). apply nth_error_In in Member.
   destruct (SelectFastForm.callee_spec same_classes os md ge _ _ _ _ (proj1 Env) Built Unique Callee)
@@ -4091,14 +4094,14 @@ Proof.
   destruct (SelectFastWindow.resume_points os md x invoke result extra Code Single) as [Return Returns].
   pose proof Placed as Full. rewrite Code in Full.
   pose proof (SelectFastWindow.jump_label _ _ invoke result done middle Unique Full) as Jump.
-  rewrite Rest in Real.
-  destruct (call_window os md x ord eb b pre group post off op (General d) invoke extra last [] cs 0 Built X List Act B E Align Prefix Pick Real
+  destruct (DispatchWindow.caller os md x ord eb b pre group post off op (General d) invoke extra last [] cs 0 q p args rest
+    Built X List Act B E Align Prefix Pick eq_refl Tail (or_intror (ex_intro _ d eq_refl))
     Code (or_intror (ex_intro _ done (ex_intro _ _ (conj eq_refl Jump)))) Return Returns Placed)
     as (Here & Inside & Suffix & Window & Site).
-  rewrite <- Rest in Window,Site.
+  assert (Raw : b_insts b = (flat_map source pre ++ lead ++ [check]) ++ call :: rest).
+  { rewrite (proj1 (proj2 (proj2 Align))),flat_map_app. cbn [flat_map]. now rewrite <- !app_assoc,Src. }
   assert (Older : SelectSuspended.call_suffix (mkLFrame (fn x) last [] None (Exec (b_label b) rest (b_jump b)))).
-  { exists b,(flat_map source pre ++ lead ++ [check]),call,rest. split; [now apply nth_error_In in B|]. split; [|now split].
-    rewrite (proj1 (proj2 (proj2 Align))),flat_map_app. cbn [flat_map]. rewrite Src,<- !app_assoc. cbn [app]. now rewrite Rest. }
+  { exists b,(flat_map source pre ++ lead ++ [check]),call,rest. split; [now apply nth_error_In in B|]. split; [exact Raw|now split]. }
   unfold invoke,SelectFastWindow.invoke in Here,Inside,Suffix,Window,Site.
   rewrite length_app,Nat.add_assoc in Inside,Suffix,Window,Site.
   destruct (SelectRoutes.placed_split _ _ _ _ Here) as [Guard Invoke].
@@ -4127,9 +4130,7 @@ Proof.
     ltac:(intros z InZ; now right) ltac:(intros; assumption)) as (xs & zs & Given).
   destruct (SelectPacket.packed_size _ _ _ _ _ _ _ _ Given) as [Count Length]. rewrite Length in Fits.
   destruct (SelectAuxSlot.aux_slot_ok _ _ _ _ _ Aux (area _ _ _ _ _ _ _ _ State _ _ Plan Ctx)) as [Safe _].
-  assert (InCall : In call (b_insts b)).
-  { rewrite (proj1 (proj2 (proj2 Align))),flat_map_app. cbn [flat_map]. rewrite Src,<- !app_assoc.
-    apply in_or_app. right. apply in_or_app. right. cbn [app]. right. now left. }
+  assert (InCall : In call (b_insts b)) by (rewrite Raw; apply in_or_app; right; now left).
   pose proof (raw_entries _ _ _ _ _ Calls (nth_error_In _ _ B) InCall _ _ _ _ Y NonVar) as Good.
   destruct (entry_spec _ _ _ Good) as (first & bs & im & Blocks & _ & _ & Protocol & _ & Fixed & _ & _ & _ & _ & Image & Saves & TargetOrigin & TargetSlots & Inputs).
   pose proof (nth_error_In _ _ (proj1 (item_facts _ _ Y))) as InFile.

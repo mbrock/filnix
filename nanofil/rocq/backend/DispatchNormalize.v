@@ -128,3 +128,18 @@ Proof.
   - exact (CallNormalize.local_state w md c f st locals cs b rest j m fuel marks v Empty Live).
 Qed.
 End Return.
+
+(** The same return step works whether or not the caller left marks.
+    In either case the pointer stays pending until the machine copies it. *)
+Theorem direct w md os {rt : linkage} (a : addresses rt (output_lines os)) ge allow mode :
+  pair_resume w md os a ge allow mode.
+Proof.
+  intros c lf nf cs m fuel out rc d pop pc v raw next Shift Program Ready Outside Origin Path Replay Map Frame Vac
+    Plan Pending Heap Live Bank Suffix Room Window Site.
+  destruct Shift as [lf|f st locals b marks rest j Empty].
+  - split; [apply rt_refl|]. split; [exact Site|]. constructor; try assumption.
+    exact (resuming_pointer w md os a c next pc v d rc pop Suffix Frame Room Vac Window Plan Pending).
+  - exact (resume w md os a ge c f out locals cs b rest j m fuel marks v pc rc (General (SelectResult.Pair d)) pop
+      allow (SelectRouting.services mode w md) Empty Program Ready Outside Origin Path Replay Map Frame Vac
+      (conj Plan Pending) Heap Live Bank Suffix Room Window Site).
+Qed.

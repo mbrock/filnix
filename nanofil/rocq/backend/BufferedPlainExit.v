@@ -225,9 +225,9 @@ Proof.
       Parent Child Limit Chain Frame Area Apart Input)).
   - intros next v [Bad _]. discriminate.
   - intros dst next v (Addr & (out & -> & Step) & _ & Private & _ & Back & _ & Pending & New & Live).
-    destruct (ScalarHistory.public w md os a ge E c root fr lf nf pd cs prior m fuel ret out v caller d (packet_bytes inner) locals K
+    destruct (ScalarHistory.public w md os a ge E c root fr lf nf pd cs prior m fuel ret out v caller (SelectResult.Plain d) (packet_bytes inner) locals K
       Move Program Member Path Replay Actual Account Local Step Pop Gone Control Bank Pending New Live)
-      as (Steps & Reached & Later & Open & Paid & Frame' & Spare & Moves & Heap & Alive).
+      as (Steps & Reached & Later & Open & Paid & Frame' & Spare & _ & Moves & Heap & Alive).
     exists (mkLConfig (with_store nf out) cs m fuel). split; [exact Steps|].
     split; [exact Addr|]. split; [reflexivity|]. split; [exact Site|]. left. exists root.
     split; [|now split]. constructor; try assumption.

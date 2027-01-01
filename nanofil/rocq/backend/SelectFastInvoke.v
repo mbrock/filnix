@@ -41,7 +41,7 @@ Theorem fast_invoke {OutsideStep : OpenIR.effect} w md os {rt} (a : addresses rt
   (forall p r, Abi.lower_function sy g = Some p -> allocated_context sy g p = Some r -> depth r + 24 <= limit outer) ->
   (forall entry, packet g xs entry -> loaded (lo_place lo g) (bindings g xs) (init entry)) ->
   label_pc (output_lines os) target = Some dst -> cuts os md dst = true ->
-  resume_suffix md os resume -> channel_window md os lf cs rc (SelectResult.result_slots d) 0 resume ->
+  resume_suffix md os resume -> caller_window md os f st locals b rest j cs rc (SelectImportLane.General d) 0 resume ->
   (forall m fuel, exists x, site os md x (mkLConfig lf cs m fuel) resume) -> placed_at (output_lines os) pc lines ->
   (forall i, (pc < i < resume)%nat -> cuts os md i = false) ->
   (forall v, line_at a (SelectRuntime.word_at v (get_reg S64 RSI v)) = Some dst -> stays route indirect_line v) ->
@@ -61,7 +61,8 @@ Proof.
     as (Range & Floor & _ & Push & Apart & NZ & Sep & _).
   destruct (exit_link _ _ _ Area Framed) as (_ & td & Thread & Extent).
   assert (Bound : (resume < List.length (output_lines os))%nat).
-  { destruct Window as [At _]. destruct d; specialize (At 0%nat _ eq_refl); rewrite Nat.add_0_r in At;
+  { pose proof (caller_lines _ _ _ _ _ _ _ _ _ _ _ _ _ Window) as At.
+    destruct d; specialize (At 0%nat _ eq_refl); rewrite Nat.add_0_r in At;
       apply nth_error_Some; congruence. }
   assert (Len : resume = (pc + List.length zs + 3)%nat).
   { unfold resume,lines. rewrite (fast_lines _ _ _ _ _ _ _ _ _ _ Given Fits Thread Aux),length_app,

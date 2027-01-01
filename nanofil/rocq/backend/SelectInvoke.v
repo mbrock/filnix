@@ -94,15 +94,15 @@ Proof.
         destruct Result as (X & Y & Apart). exact (conj (Long _ X) (conj (Long _ Y) Apart)).
 Qed.
 
-(** The caller saves the raw source suffix. Only a scalar return can
-    cross location markers before it copies the result. The machine
+(** The caller saves the raw source suffix. A scalar or pointer return
+    can cross location markers before it copies the result. The machine
     uses the same return address at both source points. *)
 Definition caller_window f st locals b raw j cs rc d pop pc :=
   let frame xs := mkLFrame f st locals None (Exec b xs j) in
   channel_window md os (frame raw) cs rc (channels_of d) pop pc \/
-  exists dest marks rest, d = General (SelectResult.Plain dest) /\
+  exists dest marks rest, d = General dest /\
     raw = marks ++ rest /\ Fuse.prepared_insts marks = [] /\
-    result_window md os (frame rest) cs rc dest pop pc /\
+    channel_window md os (frame rest) cs rc (SelectResult.result_slots dest) pop pc /\
     forall m fuel, exists x, site os md x (mkLConfig (frame rest) cs m fuel) pc.
 
 Lemma caller_lines f st locals b raw j cs rc d pop pc :
@@ -245,7 +245,7 @@ Lemma pushed_call c s u f st locals b lead rest j cs m fuel pl rc d call args xs
   (forall p r, Abi.lower_function sy g = Some p -> allocated_context sy g p = Some r -> SelectRuntime.local_target g r = true) ->
   (forall p r, Abi.lower_function sy g = Some p -> allocated_context sy g p = Some r -> depth r + 24 <= limit outer) ->
   (forall entry, packet g xs entry -> loaded (lo_place lo g) (bindings g xs) (init entry)) ->
-  resume_suffix md os resume -> channel_window md os lf cs rc (SelectResult.result_slots d) 0 resume ->
+  resume_suffix md os resume -> caller_window f st locals b rest j cs rc (General d) 0 resume ->
   (forall m fuel, exists x, site os md x (mkLConfig lf cs m fuel) resume) ->
   chain md outer cs s u ls -> Forall2 (SelectSuspended.caller md rt u) cs ls ->
   suspended md outer cs s u ls rc entry entry -> chain md outer callers entry entry (frame_link rc s::ls) ->
@@ -306,7 +306,7 @@ Proof.
   - intros p r Lower Alloc. specialize (Reserve _ _ Lower Alloc). unfold outer in Reserve.
     rewrite (proj1 (proj2 (chain_bounds _ _ _ _ _ _ Chain))) in Floor. unfold outer in Floor. lia.
   - rewrite SelectWire.register_args by exact NoStack. exact Args.
-  - rewrite Zero. now left.
+  - rewrite Zero. exact Window.
   - rewrite Zero. unfold stack_slack. lia.
   - rewrite Zero,Z.add_0_r. rewrite wrap_small in SP; [exact SP|]. pose proof (get_reg_range S64 RSP u). unfold stack in *. lia.
 Qed.

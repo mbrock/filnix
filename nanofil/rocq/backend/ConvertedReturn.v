@@ -85,9 +85,9 @@ Proof.
   pose proof (ConvertedInvoke.suspend _ _ _ _ _ _ _ _ Program Member Actual Local Step eq_refl) as Raw.
   pose proof (ConvertedInvoke.suspend _ _ _ _ _ _ _ _ Program Member Replay Local Step eq_refl) as Boundary.
   pose proof (proj1 (RemoteSnapshot.pointers _ _ _ _ _ _ _ _ _ _ _ Program Entry Boundary)) as Body.
-  destruct (ScalarHistory.transport w md os a ge c root lf nf cs m fuel out v caller (Some dest) (packet_bytes inner)
+  destruct (ScalarHistory.transport w md os a ge c root lf nf cs m fuel out v caller (SelectResult.Plain (Some dest)) (packet_bytes inner)
     Move Program Body (SelectForwardTrace.caller_cut_body _ _ _ _ _ _ _ History) Control Spare Pending New Alive)
-    as (Steps & Frame' & Bank & Moves & Heap & _).
+    as (Steps & Frame' & Bank & _ & Moves & Heap & _).
   exists (mkLConfig (with_store nf out) cs m fuel). split; [exact (local_run _ _ _ _ _ Steps)|].
   split; [exact Dest|]. right. right. pose proof (ScalarHistory.function _ _ Move) as Fn.
   split; [reflexivity|]. split; [cbn [lc_frame with_store lf_fn]; now rewrite Fn|]. split; [exact Frame'|].

@@ -139,9 +139,9 @@ Proof.
   assert (Mapped : ImageOrigin.backed c v) by (unfold ImageOrigin.backed; rewrite Same; exact Map).
   assert (Resumed : SelectRetained.resident_with [] w md c next v /\ SelectLocalState.live w md c next v).
   2: { assert (Moves : pending_moves w md os a root next v caller (packet_bytes inner) (General (SelectResult.Plain d))).
-    2: { destruct (ScalarHistory.public w md os a ge E c root fr lf nf pd cs prior m fuel ret st' v caller d (packet_bytes inner) locals K
+    2: { destruct (ScalarHistory.public w md os a ge E c root fr lf nf pd cs prior m fuel ret st' v caller (SelectResult.Plain d) (packet_bytes inner) locals K
         Move (conj Valid (conj Plain (conj Keep Env))) Entry Path Replay Actual Account Local Step Pop Gone Control Bank Moves
-        (proj1 Resumed) (proj2 Resumed)) as (Steps & Reached & Later & Open & Paid & Frame' & Spare & Installed & Heap & Alive).
+        (proj1 Resumed) (proj2 Resumed)) as (Steps & Reached & Later & Open & Paid & Frame' & Spare & _ & Installed & Heap & Alive).
       exists (mkLConfig (with_store nf st') cs m fuel). split; [exact Steps|].
       split; [exact Addr|]. split; [reflexivity|]. split; [exact Site|]. left. exists root.
       split; [|exact (conj Open Paid)]. constructor; try assumption.

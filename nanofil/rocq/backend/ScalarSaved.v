@@ -120,7 +120,7 @@ Proof.
       Count ltac:(now rewrite app_nil_r) (or_introl eq_refl) Return Only Here)
       as (Placed & Quiet & Suffix & k & marks & rest & Eq & Skip & Window & Sites).
     rewrite Orig in Eq. injection Eq as _ ->. split; [exact Placed|]. split; [exact Quiet|]. split; [exact Suffix|].
-    split; [|intros m fuel; exact (proj1 (Sites m fuel))]. right. exists dest,marks,rest.
+    split; [|intros m fuel; exact (proj1 (Sites m fuel))]. right. exists (SelectResult.Plain dest),marks,rest.
     split; [reflexivity|]. split; [reflexivity|]. split; [exact Skip|]. split; [exact Window|].
     intros m fuel. exists x. exact (proj2 (Sites m fuel)).
 Qed.
