@@ -43,7 +43,7 @@ Theorem invoke {OutsideStep : OpenIR.effect} {how : BufferedOrigin.binding} publ
   active_frame w md os a c s l u -> fuel < 0 -> In (IFunc f) md -> SelectSuspended.call_suffix lf ->
   Abi.lower_function sy f = Some pl -> allocated_context sy f pl = Some rc -> rc_framed rc = true -> depth rc mod 16 = 0 ->
   saved_locals md c lf cs ->
-  (local_objects f <> [] -> SelectLocalState.live w md public l u /\ SelectLocalState.done_at (lc_frame l)) -> SelectImportLane.dynamic_home pm rc d -> lookup q (view pm st) = Some (WPtr (mkPtr base (Fn n))) ->
+  SelectLocalState.live w md public l u -> SelectImportLane.dynamic_home pm rc d -> lookup q (view pm st) = Some (WPtr (mkPtr base (Fn n))) ->
   function_pointer ge n = Some (mkPtr base (Fn n)) -> packed rc s u (view pm st) R (SelectImport.buffer_args args) xs zs ->
   map_option (arg_x ge (view pm st)) args = Some xs ->
   slot (rc_cx rc) KAux = Some off -> 8 <= off <= depth rc -> contents s u off = base -> wrap S64 base = base ->
@@ -140,7 +140,7 @@ Proof.
     change (Abi.lower_function sy f = Some p0) in P0. rewrite Plan in P0. injection P0 as <-.
     change (allocated_context sy f pl = Some r0) in C0. rewrite Ctx in C0. injection C0 as <-.
     refine (SelectCallRoots.suspend_cells w md c public f st locals b (call::rest) rest j cs m fuel pl rc s u ls entry K ro pd
-      (proj1 (proj1 Objects)) Framed (fun H => proj1 (Live H) H) eq_refl Homes Plan Ctx Body0 Chain _ (proj1 (proj2 (proj2 (proj2 Saved))))).
+      (proj1 (proj1 Objects)) Framed Live eq_refl Homes Plan Ctx Body0 Chain _ (proj1 (proj2 (proj2 (proj2 Saved))))).
     intros z Z. destruct (metadata_at _ _ _ _ _ _ _ _ New z Z) as [A B], (metadata_at _ _ _ _ _ _ _ _ Old z Z) as [C D].
     exact (conj (eq_trans A (eq_sym C)) (eq_trans B (eq_sym D))).
   - intros base' init Extent Words FreshB Load.

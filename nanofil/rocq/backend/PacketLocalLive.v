@@ -58,7 +58,7 @@ Theorem enter_body public c s u f st locals b lead rest j cs m fuel pl rc d q ar
   SelectRetained.resident w md public l u -> active_frame w md os a c s l u -> fuel < 0 -> Fuse.prepared_insts lead = [] ->
   In (IFunc f) md -> SelectSuspended.call_suffix lf -> Abi.lower_function sy f = Some pl ->
   allocated_context sy f pl = Some rc -> rc_framed rc = true -> frame_link rc s <> 0 -> saved_locals md c lf cs ->
-  (local_objects f <> [] -> SelectLocalState.live w md public l u /\ SelectLocalState.done_at (lc_frame l)) -> SelectImportLane.dynamic_home pm rc d ->
+  SelectLocalState.live w md public l u -> SelectImportLane.dynamic_home pm rc d ->
   length ys = length (fn_params g) ->
   (forall world, initial world = entry -> paired_at world (fun lw cap => forall K ro,
     SelectRetained.active_demands w md public l u K ro -> SelectRuntime.home_lower w K m ro u lw cap)
@@ -99,7 +99,7 @@ Proof.
     split; [exact (Load n P _ Temp Val)|]. split; [exact Word|].
     eapply SelectRetained.home_change with (K:=K) (m:=m) (ro:=ro); [exact (Root K ro Active)|reflexivity|auto|auto|auto|exact Meta]. }
   pose proof (BufferedPush.push_live w md ge c public f st locals b lead rest j cs m fuel res (pd_conv pd) (RawCall res (Tmp q) args) g first bs init
-    pl rc s u ls _ entry (proj1 (proj1 Objects)) Framed (fun H => proj1 (Live H) H) eq_refl (Single.raw_call_defs _ _ _) Valid Plain Reads Env Ready Path Roots Skip Blocks Plan Ctx Body Chain
+    pl rc s u ls _ entry (proj1 (proj1 Objects)) Framed Live eq_refl (Single.raw_call_defs _ _ _) Valid Plain Reads Env Ready Path Roots Skip Blocks Plan Ctx Body Chain
     (ex_intro _ rt Count) (proj1 Link) eq_refl Child Map Change Same (ex_intro _ os (ex_intro _ rt (ex_intro _ a
       (conj (SelectRuntime.linked_origins _ _ Honest) (conj Back (conj Member State)))))) Incoming) as NextRoots.
   split; [intros x X; rewrite Map; now apply Back|]. split; [exact NextRoots|]. split; [|exact Args].

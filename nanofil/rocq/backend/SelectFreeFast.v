@@ -15,6 +15,15 @@ From Backend Require SelectFreeLocated SelectMap SelectMixedWire SelectMixed.
 Import ListNotations.
 Local Open Scope Z_scope.
 
+Lemma free_room p m t lo hi n : free_res p m = Some (ok,t) ->
+  SelectLocalSpace.room (lo,hi) m n -> SelectLocalSpace.room (lo,hi) t n.
+Proof.
+  intros Free (Pos & Align & End & Limit & Clear). repeat split; try assumption.
+  intros x Range i r Found Life.
+  destruct (Runtime.free_res_lifetime _ _ _ _ Free _ _ Found) as (old & Was & [->|(_ & _ & ->)]);
+    [exact (Clear x Range i old Was Life)|discriminate].
+Qed.
+
 Section CallerMode.
 Context {allow_locals : bool}.
 
@@ -25,7 +34,6 @@ Theorem resume {E : OpenIR.effect} w md os {rt} (a : addresses rt (output_lines 
   returns_outside a c /\ sites_for w md c a -> (exists start, label_pc (output_lines os) (call_label c) = Some start) ->
   frame_ready l -> (allow_locals = false -> local_objects f = []) ->
   SelectLocalState.live w md c l before -> local_roots w md c l before K ro ->
-  (local_objects f <> [] -> SelectLocalPrefix.declarations (site_rest site) = []) ->
   indirect_site ge (config_of (layout_of md) l) site -> site_result site = CVoid ->
   map_option (arg_x ge (view pm (lf_store lf))) (site_args site) = Some [WPtr p] ->
   is_free_name (site_name site) = true -> external_target ge (site_name site) = true ->
@@ -43,7 +51,7 @@ Theorem resume {E : OpenIR.effect} w md os {rt} (a : addresses rt (output_lines 
     channel_window md os (lc_frame next) (lc_callers next) rc (result_slots (Plain None)) 0 pc /\ exists x, SelectDriver.site os md x next pc) ->
   exists next, open_lstep E ge (layout_of md) l next /\ rep os md (inv_at w md os a ge allow_locals []) c next pc t.
 Proof.
-  intros base lf f pm entry links cs Reserve Program Ready Reach Replay Outside Origin Control Objects Live Homes Done Site Void Args Name External Conv Linked
+  intros base lf f pm entry links cs Reserve Program Ready Reach Replay Outside Origin Control Objects Live Homes Site Void Args Name External Conv Linked
     Plan Ctx Framed State Map Saved Pos Child Old Frames All Prior Heap Back Same SP [Pages Words] Lock Offer
     (m & Free & [Call Top] & Clear & Map' & Writes & Loan & Held & Hist & Kept) Suffix Window.
   pose proof Offer as (Range & _ & Thread & Limit & _ & _ & _ & Home & _ & Image & _).
@@ -108,7 +116,7 @@ Proof.
   assert (Locals : SelectLocalState.live w md c next t /\ local_roots w md c next t K ro).
   { refine (SelectLibraryLocals.restore_locals w md os rt a c l site parent before t m st pl rc ls entry K ro
       State At Live Plan Ctx (eq_trans BPt (eq_trans BP (proj1 Frame))) _
-      (fun _ => SelectLibraryLocals.free_rows _ _ _ _ _ Free) (fun H N => False_rect _ (N (Done H))) _ _).
+      (fun _ => SelectLibraryLocals.free_rows _ _ _ _ _ Free) (fun _ _ low n _ => free_room _ _ _ low _ n Free) _ _).
     - pose proof (proj1 (proj2 Frame)) as Floor. intros d [Span] _ _. apply read_at_agree. intros i I.
       change (0 <= i < 8) in I. unfold at_slot,base in *. rewrite Bytes by lia. apply Intact. lia.
     - intros x cap Slot. assert (Word : stack entry+8 <= x <= stack base /\ home_lower w K (lc_mem l) ro entry (word_at entry x) cap).

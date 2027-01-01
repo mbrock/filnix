@@ -33,7 +33,7 @@ Theorem local_call {OutsideStep : OpenIR.effect} {how : BufferedOrigin.binding} 
   active_frame w md os a c s l u -> fuel < 0 -> In (IFunc f) md -> SelectSuspended.call_suffix lf ->
   Abi.lower_function sy f = Some pl -> allocated_context sy f pl = Some rc -> rc_framed rc = true -> depth rc mod 16 = 0 ->
   saved_locals md c lf cs ->
-  (local_objects f <> [] -> SelectLocalState.live w md public l u /\ SelectLocalState.done_at (lc_frame l)) -> SelectImportLane.dynamic_home pm rc d -> lookup q (view pm st) = Some (WPtr (mkPtr base (Fn n))) ->
+  SelectLocalState.live w md public l u -> SelectImportLane.dynamic_home pm rc d -> lookup q (view pm st) = Some (WPtr (mkPtr base (Fn n))) ->
   function_check_res ge (mkPtr base (Fn n)) = Some ok -> packed rc s u (view pm st) R (SelectImport.buffer_args args) xs zs ->
   map_option (arg_x ge (view pm st)) args = Some xs ->
   slot (rc_cx rc) KAux = Some off -> 8 <= off <= depth rc -> contents s u off = base -> wrap S64 base = base ->

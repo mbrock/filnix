@@ -20,7 +20,7 @@ From Backend Require SelectSuspended SelectMixed BufferedOrigin DirectManifest
   SelectMemoryALU SelectTyped SelectScope SelectLocalStart LocatedCuts SelectBodyEntry SelectNamedTarget
   SelectLocalPrefix Amd64WordFile SelectFastStep SelectDynamicEntry SelectGenericStack JointItems.
 From Backend Require PacketLocalPromoted PacketLocalOnlyShort PacketLocalMismatch SendCut.
-From Backend Require PacketLocalTarget PacketLocalCases PacketPrefix BufferedBase BufferedInvoke FixedSender BufferedEntryFunction BufferedLet BufferedSaved BufferedFrame RootCallRow PacketShim BufferedScan RootRecovery PacketRoot SelectContext BufferEntry Ledger SelectReserved.
+From Backend Require PacketLocalTarget PacketLocalCases PacketPrefix BufferedBase BufferedInvoke FixedSender BufferedEndLocals BufferedArrivalSpace BufferedLet BufferedSaved BufferedFrame RootCallRow PacketShim BufferedScan RootRecovery PacketRoot SelectContext BufferEntry Ledger SelectReserved.
 From Backend Require Import OpenLocated OpenReplay.
 Import ListNotations.
 Local Open Scope string_scope.
@@ -71,14 +71,13 @@ Proof.
   pose proof Inv as [Sender Outside Origin Program Path Replay Back Anchor _ Phase Roots LiveState Spare].
   pose proof (BufferedBase.public _ _ _ _ Ready) as PublicReady.
   pose proof (BufferedBase.member _ _ _ PublicReady) as PublicFn.
-  pose proof (BufferedEntryFunction.same _ _ _ _ how _ _ _ PublicReady Anchor) as LimitLocals.
   pose proof (proj1 PublicReady) as TestBuffer.
   destruct (BufferedBase.private_root _ _ _ _ Ready) as (Below & _ & TLS0 & Lim0 & _).
   pose proof Program as (Valid & Plain & Reads & Env).
   pose proof Control as (_ & NoLocals & Neg & _). cbn [before lc_frame lf_locals lf_fn lc_fuel] in NoLocals,Neg.
   pose proof (SelectDynamicForm.decode_spec _ _ _ _ _ _ _ _ _ _ Dec) as (Form & HasFast & Channel). subst op.
   set (op := SelectDynamicForm.dispatch idx d p sig args size cells need results) in *.
-  destruct (nth_error _ _) as [b|] eqn:B; [|discriminate]. apply andb_true_iff in Ok as [Eligible Ok].
+  destruct (nth_error _ _) as [b|] eqn:B; [|discriminate]. apply andb_true_iff in Ok as [_ Ok].
   destruct (slot _ _) as [aux|] eqn:Slot; [|discriminate].
   destruct (Abi.call_signature _ _) as [actual|] eqn:Signature; [|discriminate].
   rewrite !andb_true_iff,!Z.eqb_eq,Z.leb_le,Z.ltb_lt in Ok.
@@ -183,19 +182,11 @@ Proof.
   { fold guard. intros. apply Inside. lia. }
   rewrite Miss. intros v Reached At Back' Live Cells AnchorV Word.
   set (saved := mkLFrame (fn x) last locals None (Exec (b_label b) rest (b_jump b))).
-  assert (Finished : SelectLocalState.done_at saved).
-  { apply orb_true_iff in Eligible as [NoneHere|Done].
-    - unfold no_local_objects in NoneHere. destruct (local_objects (fn x)) eqn:No; [|discriminate].
-      exact (SelectCallRoots.empty_done saved No (NoLocals eq_refl) Older).
-    - apply andb_true_iff in Done as [_ Done]. split; [exact NoLocals|].
-      unfold done_call in Done. rewrite Tail in Done.
-      change (match SelectLocalPrefix.declarations rest with [] => true | _ => false end = true) in Done.
-      change (SelectLocalPrefix.declarations rest = []). now destruct (SelectLocalPrefix.declarations rest). }
   assert (SavedLocal : saved_locals md priv saved cs).
-  { split; [now apply SelectRest.complete|].
-    intro Has. destruct (Cells Has) as (Kind & Outer & _). split; [|exact Kind].
-      destruct Outer as [SameFn|N]; [|now right]. destruct LimitLocals as [No|Equal]; [exfalso; apply Has; now rewrite <- SameFn in No|left; rewrite Equal; exact SameFn]. }
-  pose proof (fun _ : local_objects (fn x) <> [] => conj Cells Finished) as Alive.
+  { exact (SelectIndirectLocal.save_dispatch w md c priv s (fn x) last locals b cs m fuel v (lowered x) rc (binding_of rc d) q args rest
+      Member InBlock (proj2 Both) NoLocals Cells
+      (proj1 (BufferedEndLocals.names _ _ _ _ _ Valid Plain Reads Env PublicReady AtCall))
+      (BufferedArrivalSpace.older_names _ _ _ _ Valid Plain Reads Env PublicFn AtCall) (paid _ _ _ _ _ _ _ _ At) Plan Ctx). }
   unfold dynamic_packet in Input. rewrite !andb_true_iff,Nat.leb_le,Z.leb_le in Input.
   destruct Input as [[Len Input] SpaceOut]. fold outgoing in SpaceOut.
   assert (Fits : 0 <= outgoing <= stack_slack - 16).
@@ -232,7 +223,7 @@ Proof.
            (fn x) last locals (b_label b) rest (b_jump b) cs m fuel (lowered x) rc d q n base aux args xs zs g first0 bs sz params out
            (eb_label eb) idx (Item i0 g pl ctx Entry) im' body Built Unique Spare PaidTarget
            Program Honest Ready Sender AnchorV Outside Origin Reached AtCall CallReplay (extend_run _ _ _ _ _ _ Actual (OpenLocated.lift_run _ _ _ _ _ (local_run _ _ _ _ _ Steps))) Trace Back' Live
-           At Neg Member Older Plan Ctx Framed Depth SavedLocal Alive Home Q GlobalOk Buffered ValuesIn Slot (slot_range _ _ _ _ Safe) Word Small Pin OnlyHeader
+           At Neg Member Older Plan Ctx Framed Depth SavedLocal Cells Home Q GlobalOk Buffered ValuesIn Slot (slot_range _ _ _ _ Safe) Word Small Pin OnlyHeader
            Ok Find Obj' Blocks Types Ret Nested Var Sep Enough Room Y eq_refl eq_refl Listed Image' Lower Alloc Installed Cell Permit ReadBody
            InCode Setup Bound TailAt _ Exit GenericStay (fun t => Stay t (start os (Item i0 g pl ctx Entry)))).
          intros i' I. apply Open. split; [unfold ret in *; lia|exact (proj2 I)]. }
@@ -305,7 +296,7 @@ Proof.
         destruct Fit as [Short|[_ Room]]; [lia|exact Room]. }
       refine (PacketLocalMismatch.local_call (OutsideStep:=E) c w md os a ge route priv s v dst (fn x) last locals (b_label b) rest (b_jump b) cs m fuel (lowered x)
     rc d q n base aux args xs zs g first bs init (start os body) tag entry bytes ws res (eb_label eb) idx (post0)
-    Built Unique Valid Honest Plain Reads Env Ready AnchorV Reached AtCall Back' Live At Neg Member Older Plan Ctx Framed Depth SavedLocal Alive Home
+    Built Unique Valid Honest Plain Reads Env Ready AnchorV Reached AtCall Back' Live At Neg Member Older Plan Ctx Framed Depth SavedLocal Cells Home
     Q Checked Buffered ValuesIn Slot (slot_range _ _ _ _ Safe) Word Small Pin Header0 GenericStay (fun t => Stay t (start os body)) Fast0 Ok Find Obj (fixed_paid md g pl ctx Lower Alloc Paid) Blocks Types Ret Len _ Reserve Load
     TargetLabel InCode Boundary Setup Bound TailAt Open Exit _).
       + destruct Fit as [Short|[CountG Room]]; [now left|right; split; [exact CountG|lia]].

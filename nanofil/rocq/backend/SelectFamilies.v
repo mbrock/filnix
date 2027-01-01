@@ -4403,18 +4403,11 @@ Proof.
   { intros _. split; [now split|]. split; [exact Generic|]. apply Open. unfold ret. lia. }
   intros v Reached At Back' Live Cells Word.
   set (saved := mkLFrame (fn x) last locals None (Exec (b_label b) rest (b_jump b))).
-  assert (Finished : SelectLocalState.done_at saved).
-  { apply orb_true_iff in Eligible as [NoneHere|Done].
-    - unfold no_local_objects in NoneHere. destruct (local_objects (fn x)) eqn:No; [|discriminate].
-      exact (SelectCallRoots.empty_done saved No (NoLocals eq_refl) Older).
-    - apply andb_true_iff in Done as [_ Done]. split; [exact NoLocals|].
-      unfold done_call in Done. rewrite Tail in Done.
-      change (match SelectLocalPrefix.declarations rest with [] => true | _ => false end = true) in Done.
-      change (SelectLocalPrefix.declarations rest = []). now destruct (SelectLocalPrefix.declarations rest). }
   assert (SavedLocal : saved_locals md c saved cs).
-  { split; [now apply SelectRest.complete|].
-    intro Has. destruct (Cells Has) as (Kind & Outer & _). now split. }
-  pose proof (fun _ : local_objects (fn x) <> [] => conj Cells Finished) as Alive.
+  { exact (SelectIndirectLocal.save_dispatch w md c c s (fn x) last locals b cs m fuel v (lowered x) rc (binding_of rc d) q args rest
+      Member InBlock (proj2 Both) NoLocals Cells
+      (proj1 (SelectLifetime.reached_names _ _ _ _ _ Valid Plain Reads Env Ready AtCall))
+      (SelectReserved.older_names _ _ _ _ _ Valid Plain Reads Env Ready AtCall) (paid _ _ _ _ _ _ _ _ At) Plan Ctx). }
   unfold dynamic_packet in Input. rewrite !andb_true_iff,Nat.leb_le,Z.leb_le in Input.
   destruct Input as [[Len Input] SpaceOut]. fold outgoing in SpaceOut.
   assert (Fits : 0 <= outgoing <= stack_slack - 16).
@@ -4439,7 +4432,7 @@ Proof.
        unfold skip. rewrite (proj1 (proj2 ImportRow)). apply Lift.
        refine (SelectIndirectRun.send_import (SelectFileExit.local_result OutsideStep w ge) w md os a ge hs c here site binding tag adapter base sig _ b q s v (lowered x) rc d xs zs
          (special_label (rc_cx rc) "exc") (local_label (rc_cx rc) (eb_label eb) (decimal idx) "retok") done aux
-         Reached Spare _ Program Ready Honest AtCall CallReplay Outside Origin At Back' Live _ PlainOnly Cells (fun _ => proj2 Finished) Member InBlock (proj2 Both) Older Plan Ctx
+         Reached Spare _ Program Ready Honest AtCall CallReplay Outside Origin At Back' Live _ PlainOnly Cells Member InBlock (proj2 Both) Older Plan Ctx
          Linked Depth Home eq_refl CheckedSite Pin ImportRow Promise Signature Given Supported Len Fits Slot (slot_range _ _ _ _ Safe)
          Word Small Unique _).
        - intros On Ordinary. destruct (BorrowedSite On) as (Effect & Init & Run). rewrite Effect in Run. split.
@@ -4485,7 +4478,7 @@ Proof.
            (fn x) last locals (b_label b) rest (b_jump b) cs m fuel (lowered x) rc d q n base aux args xs zs g first bs sz params out
            (eb_label eb) idx (Item i g pl ctx Entry) im' body Built Unique Spare PaidTarget
            Program Honest Ready Outside Origin Reached AtCall CallReplay Back' Live
-           At Neg Member Older Plan Ctx Linked Depth PlainOnly SavedLocal Alive Home Q GlobalOk Buffered ValuesIn Slot (slot_range _ _ _ _ Safe) Word Small Pin Links Dynamic
+           At Neg Member Older Plan Ctx Linked Depth PlainOnly SavedLocal Cells Home Q GlobalOk Buffered ValuesIn Slot (slot_range _ _ _ _ Safe) Word Small Pin Links Dynamic
            Strong Ok Find Obj' Blocks Types Ret Nested Var Sep Enough Room Y eq_refl eq_refl Listed Image' Lower Alloc Installed Cell Permit ReadBody
            InCode Setup Bound TailAt _ Exit (fun _ _ _ => eq_refl) (fun _ _ => eq_refl)).
          intros i' I. apply Open. split; [unfold ret in *; lia|exact (proj2 I)]. }
@@ -4609,7 +4602,7 @@ Proof.
       refine (SelectIndirectLocal.invoke w md os a ge (SelectFileExit.local_result OutsideStep w ge) hs c s v
         (start os x + List.length guard)%nat (fn x) last locals (b_label b) rest (b_jump b) cs m fuel (lowered x) rc d q n base aux args xs ys zs
         g first bs (init ys) (start os body) target (rep os md (finish_call [])) Valid Honest Plain Reads Env Ready AtCall Back' Live At Neg
-        Member Older Plan Ctx Linked Depth SavedLocal Alive Home Given Fits Q Checked Slot (slot_range _ _ _ _ Safe) Word Small Link _ Found ReturnType
+        Member Older Plan Ctx Linked Depth SavedLocal Cells Home Given Fits Q Checked Slot (slot_range _ _ _ _ Safe) Word Small Link _ Found ReturnType
         Conv Match Sent Blocks Fixed (fixed_paid g pl ctx Lower Alloc Paid) _ (Load ltac:(lia) ys) TargetLabel Boundary Suffix Window (fun mem t => ex_intro _ x (Site mem t)) Invoke
         ltac:(intros j J; fold guard lines in J; apply Inside; lia) _).
       + intros machine' Hist. destruct (SelectRuntime.linked_fast _ _ Honest _ _ _ Row) as (base' & generic & Pin' & _ & _ & Read').
@@ -4636,7 +4629,7 @@ Proof.
         destruct Fit as [Short|[_ Room]]; [lia|exact Room]. }
       refine (SelectGenericLocal.local_call (SelectFileExit.local_result OutsideStep w ge) w md os a ge hs c s v dst (fn x) last locals (b_label b) rest (b_jump b) cs m fuel (lowered x)
     rc d q n base aux args xs zs g first bs init (start os body) tag entry bytes ws res (eb_label eb) idx (rep os md (finish_call []))
-    Built Unique Valid Honest Plain Reads Env Ready Reached AtCall Back' Live At Neg Member Older Plan Ctx Linked Depth SavedLocal Alive Home
+    Built Unique Valid Honest Plain Reads Env Ready Reached AtCall Back' Live At Neg Member Older Plan Ctx Linked Depth SavedLocal Cells Home
     Q Checked Buffered ValuesIn Slot (slot_range _ _ _ _ Safe) Word Small Pin Links Dynamic Row Ok Find Obj (fixed_paid g pl ctx Lower Alloc Paid) Blocks Types Ret Len _ Reserve Load
     TargetLabel InCode Boundary Setup Bound TailAt Open Exit _).
       + destruct Fit as [Short|[CountG Room]]; [now left|right; split; [exact CountG|lia]].

@@ -36,7 +36,7 @@ Theorem arrive public w md os {rt} (a : addresses rt (output_lines os)) ge c s u
   active_frame w md os a c s l u -> fuel < 0 -> In (IFunc f) md -> SelectSuspended.call_suffix lf ->
   Abi.lower_function sy f = Some pl -> allocated_context sy f pl = Some rc -> rc_framed rc = true -> depth rc mod 16 = 0 ->
   saved_locals md c lf cs ->
-  (local_objects f <> [] -> SelectLocalState.live w md public l u /\ SelectLocalState.done_at (lc_frame l)) -> SelectImportLane.dynamic_home pm rc d -> prepared s u v base args -> lookup q (view pm st) = Some (WPtr (mkPtr base (Fn n))) ->
+  SelectLocalState.live w md public l u -> SelectImportLane.dynamic_home pm rc d -> prepared s u v base args -> lookup q (view pm st) = Some (WPtr (mkPtr base (Fn n))) ->
   function_check_res ge (mkPtr base (Fn n)) = Some ok -> map_option (arg_x ge (view pm st)) args = Some xs ->
   find_fn ge n = Some (Semantics.Defined g) -> fn_blocks g = first::bs -> variadic_func g = false ->
   (forall p r, Abi.lower_function sy g = Some p -> allocated_context sy g p = Some r -> SelectRuntime.local_target g r = true) ->

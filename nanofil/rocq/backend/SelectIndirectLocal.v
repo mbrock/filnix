@@ -15,6 +15,31 @@ Import ListNotations.
 Local Open Scope list_scope.
 Local Open Scope Z_scope.
 
+(** A callback can reach any function in the file, including the caller
+    itself. If the caller declares locals, the nested call rule therefore
+    pays for all of them, even those it will declare after returning.
+    The public call supplies the bindings and the running body supplies
+    the credit, which can be smaller after an adapter has run. *)
+Lemma save_dispatch w md c base s f st locals b cs m fuel v pl rc d q args rest :
+  let call := RawCall d (Tmp q) args in
+  let l := mkLConfig (mkLFrame f st locals None (Exec (b_label b) (call::rest) (b_jump b))) cs m fuel in
+  let saved := mkLFrame f st locals None (Exec (b_label b) rest (b_jump b)) in
+  In (IFunc f) md -> In b (fn_blocks f) -> In call (b_insts b) ->
+  (local_objects f = [] -> locals = []) -> SelectLocalState.live w md c l v ->
+  SelectLifetime.named f locals -> Forall (fun p => SelectLifetime.named (lf_fn (fst p)) (lf_locals (fst p))) cs ->
+  SelectLocalState.body_credit w md base s f cs ->
+  Abi.lower_function (Abi.module_symbols md) f = Some pl -> allocated_context (Abi.module_symbols md) f pl = Some rc ->
+  saved_locals md base saved cs.
+Proof.
+  intros call l saved Member Block At Empty Live Named Older Paid Plan Ctx.
+  assert (Nest : local_objects f <> [] -> SelectRuntime.nested md).
+  { intro Has. exists f,b,f,d,args. repeat split; try assumption. right. right. now exists (Tmp q). }
+  split.
+  - split; [exact Empty|]. intros Has Pending.
+    exact (proj2 (SelectRest.save_credit w md base s saved cs pl rc Empty (Nest Has) Named Older Paid Plan Ctx) Has Pending).
+  - intro Has. exact (conj (or_intror (Nest Has)) (proj1 (Live Has))).
+Qed.
+
 Lemma preload_packet md g rc s u e R args xs ys zs t addr w :
   let entry := push_address (preload md g t) addr in
   SelectMixed.mixed rc s u e R args xs zs -> SelectGenericRead.adapted R (fn_params g) ys zs ->
@@ -60,7 +85,7 @@ Theorem invoke {OutsideStep : OpenIR.effect} w md os {rt} (a : addresses rt (out
   active_frame w md os a c s l u -> fuel < 0 -> In (IFunc f) md -> SelectSuspended.call_suffix lf ->
   Abi.lower_function sy f = Some pl -> allocated_context sy f pl = Some rc -> rc_framed rc = true -> depth rc mod 16 = 0 ->
   saved_locals md c lf cs ->
-  (local_objects f <> [] -> SelectLocalState.live w md c l u /\ SelectLocalState.done_at (lc_frame l)) -> SelectImportLane.dynamic_home pm rc d -> SelectMixed.mixed rc s u (view pm st)
+  SelectLocalState.live w md c l u -> SelectImportLane.dynamic_home pm rc d -> SelectMixed.mixed rc s u (view pm st)
     (fun lw cap => forall K ro, SelectRetained.active_demands w md c l u K ro -> SelectRuntime.home_lower w K m ro u lw cap)
     args xs zs -> 0 <= pop <= stack_slack - 16 ->
   lookup q (view pm st) = Some (WPtr (mkPtr base (Fn n))) -> function_check_res ge (mkPtr base (Fn n)) = Some ok ->
@@ -188,7 +213,7 @@ Proof.
     exists addr,low,p,lw. split; [exact Src|]. split; [now apply Loaded|]. split; [exact Word'|].
     eapply SelectRetained.home_change with (K:=K) (m:=m) (ro:=ro); [exact (Root K ro Active)|reflexivity|auto|auto|auto|exact Meta]. }
   pose proof (push_live w md ge c f st locals b [] rest j cs m fuel res None call g first bs (init entry)
-    pl rc s u ls entry entry (proj1 (proj1 Objects)) Framed (fun H => proj1 (Cells H) H) eq_refl (Single.raw_call_defs _ _ _) Valid Plain Reads Env Ready Path Roots eq_refl Blocks Plan Ctx Body Chain (ex_intro _ rt Count)
+    pl rc s u ls entry entry (proj1 (proj1 Objects)) Framed Cells eq_refl (Single.raw_call_defs _ _ _) Valid Plain Reads Env Ready Path Roots eq_refl Blocks Plan Ctx Body Chain (ex_intro _ rt Count)
     Saved eq_refl Child Mapped Change (fun p H _ => Same p H) (ex_intro _ os (ex_intro _ rt (ex_intro _ a
       (conj (SelectRuntime.linked_origins _ _ Honest) (conj Back (conj Member State)))))) Incoming) as NextRoots.
   refine (Exit t _ Step Back' NextRoots _ Args ltac:(fold pre; lia) ltac:(fold pre entry; lia) ltac:(fold pre entry; lia)).

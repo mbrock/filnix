@@ -27,7 +27,7 @@ Theorem fast_invoke {OutsideStep : OpenIR.effect} w md os {rt} (a : addresses rt
   active_frame w md os a c s l u -> fuel < 0 -> In (IFunc f) md -> SelectSuspended.call_suffix lf ->
   Abi.lower_function sy f = Some pl -> allocated_context sy f pl = Some rc -> rc_framed rc = true -> depth rc mod 16 = 0 ->
   saved_locals md c lf cs ->
-  (local_objects f <> [] -> SelectLocalState.live w md c l u /\ SelectLocalState.done_at (lc_frame l)) -> call_home pm rc d -> packed rc s u (view pm st)
+  SelectLocalState.live w md c l u -> call_home pm rc d -> packed rc s u (view pm st)
     (fun lw cap => forall K ro, SelectRetained.active_demands w md c l u K ro -> SelectRuntime.home_lower w K m ro u lw cap)
     args xs zs -> (List.length zs <= List.length bank)%nat ->
   lookup q (view pm st) = Some (WPtr (mkPtr base (Fn n))) -> function_check_res ge (mkPtr base (Fn n)) = Some ok ->
@@ -112,7 +112,7 @@ Proof.
     exact (Amd64File.returns_to _ _ a _ _ _ At Bound). }
   destruct (pushed_call w md os a ge Valid Honest Plain Reads Env c s u f st locals b [] rest j cs m fuel pl rc d call args xs zs
     g first bs init target resume ls entry (Single.raw_call_defs _ _ _) Ready Path Back Roots State Neg eq_refl Member Suffix Plan
-    Ctx Framed Depth Objects (fun H => proj1 (Cells H) H) eq_refl Result Given Fits Ret Params Blocks Fixed Unique PaidTarget Reserve Load Resume Window Site Chain Count Saved Child Args
+    Ctx Framed Depth Objects Cells eq_refl Result Given Fits Ret Params Blocks Fixed Unique PaidTarget Reserve Load Resume Window Site Chain Count Saved Child Args
     Lookup SP (ex_intro _ t (conj eq_refl (conj Stack (conj Bytes Mapped)))) Lanes)
     as (Back' & NextRoots & Incoming).
   set (post := fun dest l' t' => dest = Some (Named target) /\ l' = next /\ t' = entry).

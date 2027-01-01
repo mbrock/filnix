@@ -47,7 +47,7 @@ Theorem run_import {result : FileCall.exit_contract} {OutsideStep : OpenIR.effec
   program_ok md ge -> ready w md c -> honest w rt -> open_reached LinkedIR.E_boundary md ge c l -> open_replay LinkedIR.E_boundary md ge c l ->
   returns_outside a c /\ sites_for w md c a -> (exists start, label_pc code (call_label c) = Some start) ->
   active_frame w md os a c parent l u -> backed c u -> resident w md c l u -> frame_ready l -> (allow_locals = false -> local_objects f = []) ->
-  SelectLocalState.live w md c l u -> (local_objects f <> [] -> SelectLocalPrefix.declarations (site_rest call) = []) ->
+  SelectLocalState.live w md c l u ->
   In (IFunc f) md -> In block (fn_blocks f) -> In (RawCall (site_result call) (Tmp q) args) (b_insts block) ->
   SelectSuspended.call_suffix resume -> Abi.lower_function (Abi.module_symbols md) f = Some pl ->
   allocated_context (Abi.module_symbols md) f pl = Some rc -> rc_framed rc = true -> depth rc mod 16 = 0 ->
@@ -73,7 +73,7 @@ Theorem run_import {result : FileCall.exit_contract} {OutsideStep : OpenIR.effec
     (rep os md (inv_at w md os a ge allow_locals (pending_names fast dest))) c false l pc v.
 Proof.
   intros lo outer lf f pm args n fast code k entry symbol lines last resume R Reserve Source Program Ready Honest Reach Replay Outside Origin
-    State Back (K & ro & arrays & Heap & Homes & [Active _] & Older & Slots & Lock) Control Objects LocalState Complete Member Block At Suffix Plan Ctx
+    State Back (K & ro & arrays & Heap & Homes & [Active _] & Older & Slots & Lock) Control Objects LocalState Member Block At Suffix Plan Ctx
     Framed Depth Home Res Site Pin Row Promise Sig Given Types pop Width Room Base Hist Map SP Thread Bytes BP Regs Bound Line Open Unique Same Wire.
   destruct (suspended_at _ _ _ _ _ _ _ _ State) as (ls & Chain & Count).
   pose proof (object_tag _ _ _ _ _ _ _ _ _ Row) as Tag.
@@ -149,7 +149,7 @@ Proof.
     - intros dst here t i (-> & -> & Done) To. change (i = pc + 1)%nat in To. rewrite Nat.add_1_r in To. subst i.
       destruct Library as (_ & External & Linked & _).
       destruct (SelectFreeFast.resume (E:=OutsideStep) w md os a ge c l call p t k parent u v pl rc ls K ro arrays (S pc)
-        Reserve Program Ready Reach Replay Outside Origin Control Objects LocalState Homes Complete Site Void Args Name ltac:(fold n; now rewrite Eq) Conv (Linked p _)
+        Reserve Program Ready Reach Replay Outside Origin Control Objects LocalState Homes Site Void Args Name ltac:(fold n; now rewrite Eq) Conv (Linked p _)
         Plan Ctx Framed State Back Saved Pos Child (proj1 Context) Frames All Prior HeapV ltac:(unfold backed; now rewrite Map) Same SP
         (SelectMapLocal.same_words _ _ _ _ _ _ Same Map Slots) ltac:(now rewrite Same) Offer Done Return Window) as (next & Step & End).
       exists next. split; [now apply rt_step|]. destruct Return as (j & Y & InR & _).
@@ -216,10 +216,25 @@ Proof.
     { intros i (j & frame & pd & x & len & Found & InDecl & _). destruct allow_locals; [exact (proj1 (KeepRows eq_refl) K)|].
       destruct Reserve as [Empty _]. apply nth_error_In in Found. apply Forall_forall with (x:=(frame,pd)) in Empty; [|exact Found].
       change (In (x,len) (local_objects (lf_fn (fst (frame,pd))))) in InDecl. rewrite (proj1 Empty) in InDecl. contradiction. }
-    assert (HereRows : local_objects f <> [] -> SelectLocalPrefix.declarations (site_rest call) = [] /\ keeps_rows (plain (fun _ => False)) (lc_mem l) m).
-    { intro Has. split; [exact (Complete Has)|]. destruct allow_locals; [exact (proj1 (KeepRows eq_refl) (plain (fun _ => False)))|contradiction (Has (Objects eq_refl))]. }
-    destruct (restore w md os a c l call b ys o m parent u pl rc ls K ro arrays k entry symbol t fast Ready Plan Ctx Framed
-      State Back Saved Pos Child Prior Away Frames (SelectFreeLocated.invocation _ _ _ _ Site) LocalState HereRows RowsStay Context Delivery Stacks)
+    assert (HereRows : local_objects f <> [] -> SelectLibraryLocals.scoped (waiting_calls l call) (lc_mem l) m).
+    { intro Has. destruct allow_locals; [|contradiction (Has (Objects eq_refl))].
+      exact (SelectLibraryLocals.scope_rows _ (plain (fun _ => False)) _ _ (fun _ _ h => h) (fun _ _ => proj1 (KeepRows eq_refl) _)). }
+    assert (Pending : local_objects f <> [] -> SelectLocalPrefix.declarations (site_rest call) <> [] ->
+      forall low z, fst (local_space w) <= low -> SelectLocalSpace.room (low,snd (local_space w)) (lc_mem l) z ->
+        SelectLocalSpace.room (low,snd (local_space w)) m z).
+    { intros Has _ low z Start. fold n in Safe. destruct (is_free_name n).
+      - destruct Safe as [(_ & _ & (p & words & _ & _ & Freed) & _) _].
+        exact (SelectFreeFast.free_room _ _ _ _ _ _ Freed).
+      - destruct allow_locals; [|contradiction (Has (Objects eq_refl))].
+        refine (SelectLibraryRoom.pending_room _ _ _ _ _ _ _ _ _ _ _ _ Ready Member Has _
+          (proj2 (Source eq_refl eq_refl) _ _ (proj1 Safe)) Start).
+        apply existsb_exists. exists (IFunc f). split; [exact Member|].
+        apply existsb_exists. exists block. split; [exact Block|].
+        apply existsb_exists. eexists. split; [exact At|reflexivity]. }
+    pose proof (proj1 (SelectLibraryLocals.older_rows _ _ _ _ _ _ _ _ _ _ _ (proj1 Frames) (proj1 (proj2 Frames)))) as Hidden.
+    destruct (restore_with_room w md os a c l call b ys o m parent u pl rc ls K ro arrays k entry symbol t fast Ready Plan Ctx Framed
+      State Back Saved Pos Child Prior Away Frames (SelectFreeLocated.invocation _ _ _ _ Site) LocalState HereRows Pending
+      (SelectLibraryLocals.scope_rows _ K _ _ (fun i H => proj1 (Hidden i H)) RowsStay) Context Delivery Stacks)
       as (Current & Map' & Old & K' & ro' & arrays' & Waiting & Trace & Restored & World & Scan & Free' & Space & Words).
     assert (RestoredSpace : balance w allow_locals c (lc_frame l) (lc_callers l) m).
     { unfold balance in *. destruct allow_locals; [exact (proj2 (KeepRows eq_refl) _ Reserve)|].
@@ -288,7 +303,7 @@ Theorem send_import {result : FileCall.exit_contract} (LocalExit : SelectCall.lo
   program_ok md ge -> ready w md c -> honest w rt -> open_reached LinkedIR.E_boundary md ge c l -> open_replay LinkedIR.E_boundary md ge c l ->
   returns_outside a c /\ sites_for w md c a -> (exists start, label_pc code (call_label c) = Some start) ->
   active_frame w md os a c parent l u -> backed c u -> resident w md c l u -> frame_ready l -> (allow_locals = false -> local_objects f = []) ->
-  SelectLocalState.live w md c l u -> (local_objects f <> [] -> SelectLocalPrefix.declarations (site_rest call) = []) ->
+  SelectLocalState.live w md c l u ->
   In (IFunc f) md -> In block (fn_blocks f) -> In (RawCall (site_result call) (Tmp q) args) (b_insts block) ->
   SelectSuspended.call_suffix resume -> Abi.lower_function (Abi.module_symbols md) f = Some pl ->
   allocated_context (Abi.module_symbols md) f pl = Some rc -> rc_framed rc = true -> depth rc mod 16 = 0 ->
@@ -311,10 +326,10 @@ Theorem send_import {result : FileCall.exit_contract} (LocalExit : SelectCall.lo
   segment FileCall.owned result a hs ge lo (cuts os md)
     (rep os md (inv_at w md os a ge allow_locals (pending_names fast dest))) c false l pc u.
 Proof.
-  intros lo lf f pm args n fast code lines resume R Machine Reserve Source Program Ready Honest Reach Replay Outside Origin State Back Roots Control Objects LocalState Complete
+  intros lo lf f pm args n fast code lines resume R Machine Reserve Source Program Ready Honest Reach Replay Outside Origin State Back Roots Control Objects LocalState
     Member Block At Suffix Plan Ctx Framed Depth Home Res Site Pin Row Promise Sig Given Types Fits Room Aux Range Word Small Unique Wire.
   pose proof (fun j v => run_import (result:=result) w md os a ge hs c l call b tag adapter base sig j v block q parent u pl rc dest xs zs exc retok finish
-    Reserve Source Program Ready Honest Reach Replay Outside Origin State Back Roots Control Objects LocalState Complete Member Block At Suffix Plan Ctx Framed Depth Home Res
+    Reserve Source Program Ready Honest Reach Replay Outside Origin State Back Roots Control Objects LocalState Member Block At Suffix Plan Ctx Framed Depth Home Res
     Site Pin Row Promise Sig Given Types Fits) as Run.
   fold fast in Run. destruct fast.
   - destruct Wire as (Here & Inside & Bound & Return & Window).
