@@ -614,16 +614,17 @@ AMD64 = Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Asm Amd64Xmm Amd64Tota
   ScalarInventory ScalarInventoryControl ScalarFrame ScalarFrameControl SelectResidual SelectDischarge \
   SelectJumpRead SelectJumpInput SelectPhiChecks SelectBufferInputs SelectBufferProtect SelectBufferTail \
   SelectBufferStep SelectSavedBuffer SelectSavedCell SelectSavedCall SelectSavedOpen SelectSavedBody SelectSavedMap SelectBufferCall SelectSavedSend \
-  SelectSavedProgress SelectBufferItems SelectBufferItemsRun \
+  SelectSavedProgress SelectSavedSuspend SelectBufferItems SelectBufferItemsRun \
   SelectDataChecks SelectValidExit SelectBranchChecks \
-  SelectFusedChecks SelectCopyItems SelectPointerCopyItems SelectAdjustItems SelectCompareItems SelectExtendItems SelectShiftItems \
+  SelectFusedChecks SelectCopyItems SelectPointerCopyItems SelectCompareItems SelectExtendItems SelectShiftItems \
   SelectLocalStructure SelectEntryStructure \
   SelectAddressItems SelectItopItems SelectDivideItems SelectNegItems SelectSignItems SelectParityItems SelectTruncateItems \
-  SelectGetterItems SelectIntToFloatItems \
+  SelectGetterItems SelectIntToFloatItems SelectFloatItems \
   SelectImagePrefix SelectImageMoves SelectImageHeader SelectImageOrdinary \
   SelectImageLoad SelectImageBank SelectImageExecution \
   SelectParameterHomes SelectParameterCount SelectOrdinaryInputs \
-  SelectPairChecks SelectPairEncoding SelectPairForms SelectBinaryForms SelectBinaryItems SelectValidated
+  SelectPairChecks SelectPairEncoding SelectPairForms SelectBinaryForms SelectBinaryItems \
+  SelectOffsetForms SelectAdjustItems SelectValidated
 
 REGS = OrderProof RegsProof LivenessRounds LivenessSweep LivenessCells RegsLiveSets \
   RegsLiveTotal RegsGenKill RegsLiveFixed RegsLivePaths RegsColorChoice RegsColorSafe \

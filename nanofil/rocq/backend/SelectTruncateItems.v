@@ -30,7 +30,8 @@ Proof.
   assert (Use : valid_use (temp_defs f) k v = true).
   { destruct Out as [->| ->]; cbn [valid_inst op_arg_classes combine forallb fst snd] in U;
       repeat rewrite andb_true_iff in U; tauto. }
-  destruct (SelectParityItems.operand _ _ _ _ _ _ V M Low C Width v Use) as [p Input].
+  assert (Value : proof_class k = false) by (destruct Width as [->| ->]; reflexivity).
+  destruct (SelectParityItems.operand _ _ _ _ _ _ V M Low C Value v Use) as [p Input].
   assert (Def : In (d,out) (temp_defs f)).
   { apply in_or_app. right. apply in_flat_map. exists b. split; [exact Here|]. apply in_or_app. right.
     apply in_flat_map. exists (Let d out (FloatToInt k sg) [v]). split; [exact Src|now left]. }

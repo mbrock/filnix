@@ -3360,6 +3360,7 @@ SelectSavedMap.v
 SelectBufferCall.v
 SelectSavedSend.v
 SelectSavedProgress.v
+SelectSavedSuspend.v
 SelectBufferItems.v
 SelectBufferItemsRun.v
 SelectDataChecks.v
@@ -3368,7 +3369,6 @@ SelectBranchChecks.v
 SelectFusedChecks.v
 SelectCopyItems.v
 SelectPointerCopyItems.v
-SelectAdjustItems.v
 SelectCompareItems.v
 SelectExtendItems.v
 SelectShiftItems.v
@@ -3383,6 +3383,7 @@ SelectParityItems.v
 SelectTruncateItems.v
 SelectGetterItems.v
 SelectIntToFloatItems.v
+SelectFloatItems.v
 SelectImagePrefix.v
 SelectImageMoves.v
 SelectImageHeader.v
@@ -3398,4 +3399,6 @@ SelectPairEncoding.v
 SelectPairForms.v
 SelectBinaryForms.v
 SelectBinaryItems.v
+SelectOffsetForms.v
+SelectAdjustItems.v
 SelectValidated.v

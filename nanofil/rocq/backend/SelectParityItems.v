@@ -28,12 +28,12 @@ Qed.
 
 Lemma operand md sy f pl rc k : valid md = Some true -> In (IFunc f) md ->
   lower_function sy f = Some pl -> allocated_context sy f pl = Some rc ->
-  (k = Single \/ k = Double) -> forall v, valid_use (temp_defs f) k v = true -> exists p, locate rc v = Some p.
+  proof_class k = false -> forall v, valid_use (temp_defs f) k v = true -> exists p, locate rc v = Some p.
 Proof.
-  intros V M Low C Width [n|z|g] Use; [|now eexists|discriminate].
+  intros V M Low C Value [n|z|g] Use; [|now eexists|discriminate].
   unfold valid_use in Use. destruct (lookup _ _) as [h|] eqn:E; [|discriminate].
   destruct (lookup_some_in _ _ _ _ E) as (q & Name & Def). apply name_eqb_true in Name. subst q.
-  assert (Data : proof_class h = false) by (destruct Width as [->| ->]; destruct h; discriminate || reflexivity).
+  assert (Data : proof_class h = false) by (destruct k,h; discriminate || reflexivity).
   pose proof (proj2 (home _ _ _ _ _ _ _ V M Low C Def Data)) as Place.
   unfold has_location in Place. unfold locate. destruct (nm_find n (rc_reg rc)); [now eexists|].
   destruct (slot _ _); [now eexists|discriminate].
@@ -61,7 +61,8 @@ Proof.
   { destruct Width as [->| ->]; destruct c; discriminate || now eexists. }
   destruct Code as [fc Code]. destruct args as [|a [|b [|]]]; try discriminate.
   cbn [combine forallb fst snd] in Uses. rewrite !andb_true_iff in Uses. destruct Uses as [A [Y _]].
-  pose proof (operand _ _ _ _ _ _ V M Low C Width) as Arg.
+  assert (Value : proof_class k = false) by (destruct Width as [->| ->]; reflexivity).
+  pose proof (operand _ _ _ _ _ _ V M Low C Value) as Arg.
   assert (Def : In (d,W) (temp_defs f)).
   { apply in_or_app. right. apply in_flat_map. exists block. split; [exact Here|]. apply in_or_app. right.
     apply in_flat_map. exists (Let d W (Cmp c k) [a;b]). split; [exact Src|now left]. }

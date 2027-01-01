@@ -1,16 +1,17 @@
 (** The allocator gives both operands of a [[flight]] a home, even
     when the pointer that supplies the [[lower]] is a third operand.
-    The address calculation can still disappear or use an instruction
-    sequence that the arithmetic checker does not recognize. *)
+    When the entire calculation disappears, we prove that the result
+    already occupies the right register and lower slot. *)
 From Stdlib Require Import List String Bool ZArith.
 From Nanofil Require Import Term Maps Syntax Semantics Validate Dominance.
 From Backend Require Import Asm Plan Fuse Abi Layout Emit EmitInst Regs
   Amd64StaticUsesLines Amd64Survives Amd64EmitAllocation Amd64Lowering Amd64Compiled
   Located LocatedAllocation SelectDriver SelectSpill SelectFamilies
-  SelectLoadForm SelectOffset SelectCarry SelectFlightInputs SelectNoLower SelectAdjust.
+  SelectLoadForm SelectOffset SelectCarry SelectFlightInputs SelectNoLower SelectAdjust
+  Amd64Word EmitOps SelectSilentFlight.
 From Backend Require LocatedSharedCaps LocatedBindings SelectOrigin
   SelectCopyItems SelectJumpInput SelectObligations SelectFused.
-From Backend Require SelectPointerCopyItems.
+From Backend Require SelectPointerCopyItems SelectOffsetForms SelectPairForms RegsProof Amd64Frame.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope list_scope.
@@ -56,7 +57,8 @@ Qed.
 Definition operands x d args lw :=
   let rc := context x in
   exists a y p q, args = [a;y] /\ locate rc (flight_arg_val a) = Some p /\
-    locate rc (flight_arg_val y) = Some q /\ forall t,
+    locate rc (flight_arg_val y) = Some q /\
+    (forall v, In v args -> adjust_ok x d Unchanged v v lw = true) /\ forall t,
     adjust_ok x d t a y lw = offset_ok rc t a y (nm_find d (rc_reg rc)) p q.
 
 Section File.
@@ -129,44 +131,86 @@ Proof.
       split; [unfold arg_ok; cbn [flight_arg_val]; now rewrite K,T|exact A]. }
   destruct (Input a (or_introl eq_refl)) as (A & p & At & First).
   destruct (Input y (or_intror (or_introl eq_refl))) as (Y & q & To & Second).
-  exists a,y,p,q. split; [reflexivity|]. split; [exact At|]. split; [exact To|]. intro t.
+  exists a,y,p,q. split; [reflexivity|]. split; [exact At|]. split; [exact To|]. split.
+  { intros v Used. destruct (Input v Used) as (Ok & s & L & Avoid).
+    unfold adjust_ok. fold rc in Slot,Out |- *. cbn zeta.
+    now rewrite L,Out,Slot,Kd,Td,Don,Ok,Sep,Avoid. }
+  intro t.
   unfold adjust_ok. fold rc in Slot,Out |- *. cbn zeta.
   now rewrite At,To,Out,Slot,Kd,Td,Don,A,Y,Sep,First,Second.
 Qed.
 End File.
 
-Definition arithmetic rc d t a b :=
-  match locate rc (flight_arg_val a), locate rc (flight_arg_val b) with
-  | Some p, Some q => offset_ok rc t a b (nm_find d (rc_reg rc)) p q
-  | _, _ => false end.
+(** The generic two-operand emitter always appends an arithmetic
+    instruction. Only a special case for zero can leave no address
+    instructions, and then the surviving operand stays in place. *)
+Lemma erased rc d o a b lw : (o = Add \/ o = Sub) -> rflight_lines rc d o [a;b] lw = [] ->
+  exists v, source_arg o [a;b] = Some v /\ In v [a;b] /\ shared rc d v lw.
+Proof.
+  unfold rflight_lines. intros Op E. destruct (nm_find d _) as [r|] eqn:D.
+  2: { apply app_eq_nil in E as [_ E]. apply app_eq_nil in E as [_ S].
+       now destruct (proj1 (SelectPointerCopyItems.store _ _ _) S). }
+  apply app_eq_nil in E as [L E].
+  assert (Lower : shared_lower (rc_cx rc) lw d = true).
+  { destruct (shared_lower _ _ _); [reflexivity|]. apply app_eq_nil in L as [_ S].
+    now destruct (proj1 (SelectPointerCopyItems.store _ _ _) S). }
+  assert (Copy : forall v, rload_into rc (flight_arg_val v) false (hreg64 r) (hreg32 r) = [] -> shared rc d v lw).
+  { intros v Load. destruct (SelectPointerCopyItems.address _ _ _ Load) as (n & V & R).
+    split; [exact Lower|]. exists n,r. auto. }
+  assert (Comm : forall x y, ralu_comm_into rc "add" false x y (Some r) (hreg64 r) (hreg32 r) <> []).
+  { intros x y. unfold ralu_comm_into. cbn iota zeta.
+    match goal with |- context [if ?c then _ else _] => destruct c end; cbn iota zeta;
+      destruct (val_uses_hreg _ _ _); intro H; apply app_eq_nil in H as [_ H];
+      try destruct (direct_src_operand _ _ _); try discriminate; apply app_eq_nil in H as [_ H]; discriminate. }
+  destruct Op as [->| ->]; cbn [rflight_addr_into] in E; unfold source_arg,zero;
+    destruct (flight_arg_val a) as [u|n|] eqn:A, (flight_arg_val b) as [v|m|] eqn:B;
+    unfold radd_into,rsub_into in E; cbn iota zeta in E;
+    repeat first [discriminate E | solve [exfalso; exact (Comm _ _ E)]
+      | apply app_eq_nil in E as [_ E]
+      | match type of E with
+        | (if ?c then _ else _) = _ => destruct c eqn:?
+        | (match ?c with _ => _ end) = _ => destruct c eqn:?
+        end ].
+  all: match goal with H : (?z =? 0) = true |- _ => apply Z.eqb_eq in H; subst z end;
+    match goal with H : integer_immediate false ?k = Some 0 |- _ =>
+      assert (Z : wrap S64 k = 0) by (symmetry; exact (RegsProof.imm32_congruent _ _ _ H)) end.
+  all: try match type of Z with wrap S64 (- ?k) = 0 =>
+    assert (Pos : wrap S64 k = 0) by (replace k with (- -k) by ring; rewrite <- wrap_opp,Z; reflexivity); rewrite Pos end.
+  all: rewrite ?Z; first [exists a; split; [reflexivity|]; split; [now left|apply Copy; now rewrite A]
+                            |exists b; split; [reflexivity|]; split; [right; now left|apply Copy; now rewrite B]].
+Qed.
 
-(** Only two tests remain. The offset checker must recognize the
-    address computation, and the entire flight must emit at least
-    one instruction. A lower move alone suffices for the latter. *)
-Definition remaining x d o args :=
-  match o,args with
-  | Add,[a;b] => arithmetic (context x) d Increase a b
-  | Sub,[a;b] => arithmetic (context x) d Decrease a b
-  | _,_ => false end && match emitted x with [] => false | _ => true end.
-
-Theorem enumerated md os x n eb off idx d o args lw :
+(** An address move may disappear while the lower word still needs
+    to move. We use the silent rule only when both parts vanish. *)
+Theorem enumerated borrowed enabled md os x n eb off idx d o args lw :
   valid md = Some true -> force_pieces (module_code_allocated md) = Some os ->
   In x (items md) -> action x = Instruction n eb off (EPlain idx (PInst (FPlain (Flight d o args lw)))) ->
-  (o = Add \/ o = Sub) -> fam_adjust x = remaining x d o args.
+  Amd64Frame.frame_encodable (rc_cx (context x)) -> (o = Add \/ o = Sub) ->
+  SelectOffsetForms.distinct (context x) o args (nm_find d (rc_reg (context x))) = true ->
+  family_with borrowed enabled md x = true.
 Proof.
-  intros V Built Member Act Op.
-  assert (Facts : operands x d args lw).
+  intros V Built Member Act Frame Op Dist.
+  assert (Facts : SelectPairForms.bounded (context x) /\ operands x d args lw).
   { apply (SelectObligations.enumerated Built) in Member as
       (i & f & pl & rc & code & u & At & _ & Low & C & _ & _ & -> & Need).
     cbn [action] in Act. subst u.
     destruct Need as [Eq|[[_ Eq]|(j & block & Block & [[_ Eq]|[(pos & inst & Inst & Eq)|Eq]])]]; try discriminate.
     injection Eq as <- <- <- <-.
     set (item := Item i f pl rc (Instruction n eb off (EPlain idx (PInst (FPlain (Flight d o args lw)))))).
+    split; [exact (SelectCopyItems.displacement md _ item V (nth_error_In _ _ At) Low C Frame)|].
     exact (complete md item V (nth_error_In _ _ At) Low C eb idx d o args lw Op
       (nth_error_In _ _ Block) (nth_error_In _ _ Inst)). }
-  destruct Facts as (a & b & p & q & -> & A & B & Homes).
-  assert (Calls : SelectFused.no_calls x = true).
-  { unfold SelectFused.no_calls,SelectFused.allowed_calls,emitted. rewrite Act. now apply quiet. }
-  unfold fam_adjust,remaining,active_lines. rewrite Act,Calls.
-  destruct Op as [->| ->]; unfold arithmetic; now rewrite Homes,A,B.
+  destruct Facts as (Bound & a & b & p & q & -> & A & B & Copy & Homes).
+  assert (Covered : fam_adjust x = true \/ fam_silent x = true).
+  { destruct (emitted x) eqn:Lines.
+    - right. assert (Empty : rflight_lines (context x) d o [a;b] lw = []).
+      { unfold emitted in Lines. now rewrite Act in Lines. }
+      destruct (erased _ _ _ _ _ _ Op Empty) as (v & Pick & Used & Lower & src & r & Arg & Src & Dst).
+      unfold fam_silent. rewrite Act,Pick. unfold SelectSilentFlight.accepts. cbn zeta.
+      now rewrite (Copy _ Used),Lower,Arg,Src,Dst,RegsProof.hreg_eqb_refl,Lines.
+    - left. assert (Calls : SelectFused.no_calls x = true).
+      { unfold SelectFused.no_calls,SelectFused.allowed_calls,emitted. rewrite Act. now apply quiet. }
+      unfold fam_adjust,active_lines. rewrite Act,Lines,Calls.
+      destruct Op as [->| ->]; rewrite Homes,andb_true_r; apply SelectOffsetForms.checked; auto. }
+  unfold family_with. destruct Covered as [H|H]; rewrite H; repeat rewrite orb_true_r; reflexivity.
 Qed.

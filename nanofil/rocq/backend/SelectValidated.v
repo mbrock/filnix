@@ -2,8 +2,10 @@
     The validator settles the classes and destinations. The allocator
     supplies each live operand. Together these facts settle pointer
     copies and address extraction, integer choices, comparisons, shifts,
-    division and extensions. They also cover arithmetic on singles and
-    doubles, conversions to integers and the moves on every branch.
+    division and extensions. They also cover arithmetic, square roots
+    and bit casts on singles and doubles, conversions to integers and
+    the moves on every branch. Pointer addition still needs a check
+    if both inputs occupy the result register.
     The entry check covers local initialization and bounds the frame
     offsets that integer copies and [[poll]]s need. Once the encoder
     succeeds, conversions from integers and integer arithmetic need
@@ -17,11 +19,11 @@ From Backend Require Import Asm Plan Fuse Abi Layout Emit Regs Amd64StaticUsesLi
 From Backend Require Amd64Frame Amd64Word SelectBodyEntry.
 From Backend Require SelectLayout SelectWindows SelectLocalSource SelectLocalPrefix SelectLocalInit SelectInvoke Amd64FullCheck.
 From Backend Require Gimso Encode SelectEntryStructure SelectPairForms SelectBinaryItems.
-From Backend Require SelectGetterItems SelectIntToFloatItems.
+From Backend Require SelectGetterItems SelectIntToFloatItems SelectFloatItems.
 From Backend Require Located LocatedLive SelectOrigin SelectPollStep SelectPollLayout SelectFused
   SelectDataChecks SelectUnreachable SelectBranchChecks SelectFusedChecks
   SelectPairChecks SelectChoiceItems SelectCopyItems SelectCompareItems SelectObligations
-  SelectPointerCopyItems SelectExtendItems SelectShiftItems
+  SelectPointerCopyItems SelectAdjustItems SelectOffsetForms SelectExtendItems SelectShiftItems
   SelectAddressItems SelectItopItems SelectDivideItems SelectNegItems SelectSignItems SelectParityItems
   SelectTruncateItems SelectPhiChecks SelectPhiHomes SelectMoveChecked SelectPhiMoves SelectConstPhi.
 Import ListNotations.
@@ -269,10 +271,12 @@ Qed.
 (** For a [[getter]], we check which symbol the file requests. The
     compiler already determines the position of the original copy
     and the homes of both words of the returned pointer. *)
-Definition simple_instruction op := match op with
+Definition simple_instruction rc op := match op with
   | EPlain _ (PAbi [AInitializeLocal _]) => true
   | EPlain _ (PAbi [AOrigin; AGetter k _]) => SelectGetterItems.linkage_ok md k
   | EPlain _ (PInst (FPlain (Flight _ Copy _ _))) => true
+  | EPlain _ (PInst (FPlain (Flight d ((Add | Sub) as o) args _))) =>
+      SelectOffsetForms.distinct rc o args (nm_find d (rc_reg rc))
   | EPlain _ (PInst (FPlain (Let _ _ (Select | Sar | Shr | Shl | Ext _ | Ptoi | Itop | Udiv | Rem | Urem) _))) => true
   | EPlain _ (PInst (FPlain (Let _ k (IntToFloat _ _) _))) => match k with Single | Double => true | _ => false end
   | EPlain _ (PInst (FPlain (Let _ _ (FloatToInt (Single | Double) _) _))) => true
@@ -280,13 +284,14 @@ Definition simple_instruction op := match op with
   | EPlain _ (PInst (FPlain (Let _ _ (Cmp _ k) _))) =>
       match k with W | L | Single | Double => true | _ => false end
   | EPlain _ (PInst (FPlain (Let _ k (And | Or | Xor) _))) => match k with W | L => true | _ => false end
+  | EPlain _ (PInst (FPlain (Let _ k o _))) => SelectFloatItems.ordinary k o
   | _ => false end.
 
 Lemma instruction os pad obj x n eb off op : valid md = Some true ->
   force_pieces (module_code_allocated md) = Some os ->
   Encode.encode_lines pad (output_lines os) = inl obj -> In x (items md) ->
   check (Item (index x) (fn x) (lowered x) (context x) Entry) = true ->
-  action x = Instruction n eb off op -> simple_instruction op = true -> check x = true.
+  action x = Instruction n eb off op -> simple_instruction (context x) op = true -> check x = true.
 Proof.
   intros V Built Enc Here EntryOK Act Simple.
   pose proof (entry_frame _ _ _ _ EntryOK) as Frame.
@@ -299,8 +304,10 @@ Proof.
          eapply initialize; [exact V|exact Here|exact EntryOK|exact Act]. }
   destruct i; try discriminate.
   2: { match type of Simple with context [Flight _ ?o _ _] => destruct o end; try discriminate.
+       all: try solve [eapply SelectAdjustItems.enumerated; [exact V|exact Built|exact Here|exact Act|exact Frame|auto|exact Simple]].
        eapply SelectPointerCopyItems.enumerated; [exact V|exact Built|exact Here|exact Act]. }
   match type of Simple with context [Let _ _ ?o _] => destruct o end; try discriminate.
+  all: try solve [eapply SelectFloatItems.enumerated; [exact V|exact Built|exact Here|exact Act|exact Simple]].
   all: try solve [eapply SelectDivideItems.enumerated; [exact V|exact Built|exact Here|exact Act|discriminate|discriminate]].
   all: try solve [eapply SelectShiftItems.enumerated; [exact V|exact Built|exact Here|exact Act|discriminate]].
   all: try solve [match type of Simple with context [Let _ ?k _ _] => destruct k end; try discriminate;
@@ -326,7 +333,7 @@ Qed.
 Definition instructions i f pl rc n eb :=
   forall k op, nth_error (eb_insts eb) k = Some op ->
     let x := Item i f pl rc (Instruction n eb k op) in
-    SelectFence.fam_fence x = false -> simple_instruction op = false -> check x = true.
+    SelectFence.fam_fence x = false -> simple_instruction rc op = false -> check x = true.
 
 Definition remaining i f pl rc :=
   setjmp_func f = false /\ check (Item i f pl rc Entry) = true /\
@@ -342,7 +349,7 @@ Proof.
   intros V Built Enc Rest. apply (SelectDischarge.complete _ _ _ _ Built). intros i f pl rc At L C.
   destruct (Rest i f pl rc At L C) as (Plain & EntryOK & Blocks). split; [exact Plain|]. split; [exact EntryOK|].
   intros n eb B. destruct (Blocks n eb B) as [Ops Need]. split.
-  - intros k op Op x Fence. destruct (simple_instruction op) eqn:Simple; [|exact (Ops k op Op Fence Simple)].
+  - intros k op Op x Fence. destruct (simple_instruction rc op) eqn:Simple; [|exact (Ops k op Op Fence Simple)].
     refine (instruction os pad obj x n eb k op V Built Enc _ EntryOK eq_refl Simple).
     apply item_origin. exists i,f,pl,rc. split; [exact At|]. split; [exact Plain|]. split; [exact L|]. split; [exact C|].
     apply SelectObligations.actions. exists (Instruction n eb k op). split; [reflexivity|].
