@@ -13,7 +13,7 @@ Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope Z_scope.
 From Backend Require Import ImageViews LocalImage LocalTable LocalBad SelectDriver.
-From Backend Require PacketWords LocalSafety LocalWords NextChoice DirectManifest Joint JointFamilies DirectGrants.
+From Backend Require PacketWords LocalSafety LocalWords LocalStartup NextChoice DirectManifest Joint JointFamilies DirectGrants.
 From Backend Require Import LocalReady LocalSupply.
 From Backend Require LinkedStack BufferedOrigin DirectBuild ImageEnvironment FixedActivation ImageExtended PrivateHeap
   Resolution Placement PacketManifest DirectEntry Ownership LocalRule.
@@ -75,11 +75,25 @@ Proof.
 Qed.
 Definition conclusion data := ImageExtended.safe_extended_roots (extra:=[]) (fs data) where_at units bind (view_at data)
   (NextChoice.links (fs data) (DirectManifest.owner [])) root (call_at data).
+
+(** The adapter and the body have different entry points. A correct
+    header cannot compensate for a missing body address. *)
+Definition startup data := LocalStartup.check raw units bind (view_at data) [] (machine_at data).
+Example startup_checks : startup contents = true /\ startup erased = false /\ startup tagged = false /\
+  startup (write_at S64 contents 41472 0) = false.
+Proof. vm_compute. repeat split. Qed.
+
+Lemma preserved : LocalStartup.preserved raw units bind V [] (machine_at contents).
+Proof.
+  assert (Slots : LocalStartup.slots raw units bind V [] = [41056;41048;41472]) by (vm_compute; reflexivity).
+  intros a Slot v t (_ & Fix & _). rewrite Slots in Slot. simpl in Slot.
+  apply (read_fixed_at v a Fix); lia.
+Qed.
 Local Opaque Resolution.resolve.
 Theorem safe : conclusion contents.
 Proof.
   destruct (common contents (or_introl eq_refl)) as (R & P & Pr & I & C & L & S & H & A & O & G & St & M & Lo & X & J & Test & Keep & Rt & Su).
-  pose proof (proj1 difference) as Words. unfold loaded_at in Words.
+  pose proof (LocalStartup.sound raw units bind V [] (machine_at contents) (proj1 startup_checks) preserved) as Words.
   unfold conclusion.
   refine (LocalSafety.supplied_image_at_label (extra:=[]) T 0 source text points 1 LocalTable.build choose LocalTable.runtime
     (fun _ => 0%nat) patches [] (view_at contents) [] (fun _ _ => None) (fun _ _ => false) (fun _ => false) root (call_at contents)
