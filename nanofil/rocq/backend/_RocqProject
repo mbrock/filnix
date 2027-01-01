@@ -3343,6 +3343,7 @@ SelectResidual.v
 SelectDischarge.v
 SelectJumpRead.v
 SelectJumpInput.v
+SelectPhiChecks.v
 SelectBufferInputs.v
 SelectBufferProtect.v
 SelectBufferTail.v
