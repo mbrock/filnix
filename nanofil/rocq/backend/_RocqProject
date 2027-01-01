@@ -2925,6 +2925,7 @@ ColdLocks.v
 ColdDispatch.v
 ColdCarry.v
 ColdPolicy.v
+ColdSafety.v
 ColdLoan.v
 ColdLoanLimit.v
 ColdLoanControl.v
