@@ -138,7 +138,7 @@ Proof.
   destruct (ColdProvider.replay _ _ _ _ _ _ _ _ _ _) as [[[[md b] t] ys]|] eqn:Replay; [|discriminate].
   destruct (_ && GetterReturn.checked files locate i n k) eqn:Same; [|discriminate].
   cbn [option_map]. intros [= <- <- <- <- <-].
-  rewrite !andb_true_iff,!Z.eqb_eq in Same. destruct Same as [[[[[[[[_ X] Y] _] _] _] _] _] _].
+  rewrite !andb_true_iff,!Z.eqb_eq in Same. destruct Same as [[[[[[[_ X] Y] _] _] _] _] _].
   assert (b = h) by (destruct b,h; cbn in X,Y; congruence). subst b.
   pose proof (ColdProvider.linked _ _ _ _ _ _ _ _ _ _ _ _ _ _ Replay) as (M & Member & _ & _ & _ & Start).
   injection M as <-. split; [exact Member|]. split; [now exists m|exact Start].

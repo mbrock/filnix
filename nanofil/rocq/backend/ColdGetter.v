@@ -7,12 +7,70 @@ From Nanofil Require Import Term Syntax Values Memory Semantics.
 From Nanofil Require Validate.
 From Backend Require Import Asm Layout Amd64Machine Amd64Flow Amd64File Amd64ProcedureLoop Amd64Checks
   Located Gimso SelectRuntime SelectCrossEdge FunctionImage ImageViews DirectProvider.
-From Backend Require ColdProvider ColdPublication FrozenCold GetterReturn Ownership ImageEnvironment
+From Backend Require ColdProvider ColdPublication FrozenCold GetterRelocProbe GetterReturn Ownership ImageEnvironment
   SelectGetterRoots SelectRetained SelectHelper ImagePoint ImageOrigin ImageGetterRow SelectGetter
   Amd64Asm Amd64Word Amd64GetterCold EmitData SelectRep SelectCold ColdVisit ImageCold FileCuts ColdOrigin.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope Z_scope.
+
+(** The emitter leaves each pointer word zero and collects its relocation
+    in reverse order. Starting at any aligned offset lets us follow the
+    accumulator through the tail of the table. *)
+Lemma pointer_payload its off acc :
+  Forall (fun x => exists k, x = Sym k 0) its -> off mod 8 = 0 ->
+  exists rs, EmitData.payload_items its off acc =
+    (repeat (quad_int 0) (List.length its), off + 8 * Z.of_nat (List.length its), (rev rs ++ acc)%list) /\
+    List.length rs = List.length its /\
+    forall i k, nth_error its i = Some (Sym k 0) ->
+      nth_error rs i = Some (EmitData.mkReloc (off + 8 * Z.of_nat i) k 0).
+Proof.
+  intros Shape. revert off acc. induction Shape as [|x xs [k ->] Rest IH]; intros off acc Aligned.
+  - exists []. rewrite Z.add_0_r. split; [reflexivity|]. split; [reflexivity|]. intros [] k; discriminate.
+  - destruct (IH (off+8) (EmitData.mkReloc off k 0 :: acc) ltac:(rewrite Z.add_mod by lia; rewrite Aligned; reflexivity))
+      as (rs & Emit & Count & Order).
+    exists (EmitData.mkReloc off k 0 :: rs). split.
+    + cbn [EmitData.payload_items EmitData.payload_item]. unfold eight. rewrite Aligned,Emit.
+      cbn [rev repeat List.length]. rewrite <- app_assoc, Nat2Z.inj_succ.
+      replace (off + 8 * Z.succ (Z.of_nat (List.length xs))) with (off + 8 + 8 * Z.of_nat (List.length xs)) by lia.
+      reflexivity.
+    + split; [exact (f_equal S Count)|]. intros [|i] n Hit.
+      * injection Hit as E. subst n. now rewrite Z.add_0_r.
+      * cbn [nth_error] in Hit |- *. rewrite Nat2Z.inj_succ.
+        replace (off + 8 * Z.succ (Z.of_nat i)) with (off + 8 + 8 * Z.of_nat i) by lia. now apply Order.
+Qed.
+
+(** The getter passes one count to the relocation helper. Row i names
+    the symbol in slot i even when several slots name the same symbol. *)
+Theorem pointer_rows its :
+  Forall (fun x => exists k, x = Sym k 0) its ->
+  let rs := rev' (snd (EmitData.payload_items its 0 [])) in
+  Zlength rs = Z.of_nat (List.length its) /\
+  forall i k, nth_error its i = Some (Sym k 0) ->
+    nth_error rs i = Some (EmitData.mkReloc (8 * Z.of_nat i) k 0).
+Proof.
+  intros Shape. destruct (pointer_payload its 0 [] Shape eq_refl) as (rs & Emit & Count & Order).
+  rewrite Emit. cbn [snd]. unfold rev'. rewrite app_nil_r,rev_append_rev,app_nil_r,rev_involutive.
+  split; [now rewrite Zlength_correct,Count|exact Order].
+Qed.
+
+(** The loader already bounded the number of source slots and checked
+    each one. The getter can use that bound without emitting them again. *)
+Lemma count_fits data hs s frames gs md resolve table n its p :
+  FrozenCold.start data hs s frames gs md resolve table n its p = true ->
+  Amd64Asm.immediate_fits Amd64Word.S32 (Zlength (rev' (snd (EmitData.payload_items its 0 [])))) = true.
+Proof.
+  unfold FrozenCold.start,FrozenCold.test_array. intros Check.
+  apply andb_true_iff in Check as [Check _]. apply andb_true_iff in Check as [Rows _].
+  assert (Shape : Forall (fun x => exists k, x = Sym k 0) its).
+  { apply Forall_forall. intros x Member. apply In_nth_error in Member as [i Hit].
+    pose proof (GetterRelocProbe.selected _ _ _ _ _ _ _ _ _ _ Rows Hit) as Slot.
+    destruct x as [| |k [|a|a]| |]; try discriminate. now exists k. }
+  rewrite (proj1 (pointer_rows its Shape)). apply andb_true_iff in Rows as [Bounds _].
+  apply andb_true_iff in Bounds as [_ Bound]. apply Z.ltb_lt in Bound.
+  change ((-2147483648 <=? Z.of_nat (List.length its)) && (Z.of_nat (List.length its) <? 4294967296) = true).
+  rewrite andb_true_iff,Z.leb_le,Z.ltb_lt. lia.
+Qed.
 
 Section Image.
 Context {count : nat} (files : Fin.t count -> file) (locate : Z -> option (Fin.t count * nat))
@@ -32,11 +90,31 @@ Definition row j q n g := let B := files j in
       located_at (symbol_address (rt B) (ColdProvider.table_name n)) a &&
       located_at (symbol_address (rt B) (".LpizlonatedGP_" ++ name_text n)) (address g) &&
       located_at (symbol_address (rt B) (data_object_symbol (name_text n))) (payload_base g-16) &&
+      cache_ok (at_file V j) n g true && GetterReturn.checked files locate i n j
+    then Some (a,its) else None
+  | _,_ => None end.
+
+(** Rechecking the relocation count changes neither a successful row
+    nor a rejection. Only a successful provider replay reaches the test. *)
+Theorem row_equivalent j q n g : row j q n g = let B := files j in
+  match label_pc (code B) (sym_of n),
+        ColdProvider.replay T (fun _ => Some (program B)) (index i) n (index j) data hs s frames gs with
+  | Some r, Some (_,h,a,its) =>
+    if Nat.eqb q r && Z.eqb (address h) (address g) && Z.eqb (payload_base h) (payload_base g) &&
+      located_at (symbol_address (rt B) (ColdProvider.table_name n)) a &&
+      located_at (symbol_address (rt B) (".LpizlonatedGP_" ++ name_text n)) (address g) &&
+      located_at (symbol_address (rt B) (data_object_symbol (name_text n))) (payload_base g-16) &&
       cache_ok (at_file V j) n g true &&
       Amd64Asm.immediate_fits Amd64Word.S32 (Zlength (rev' (snd (EmitData.payload_items its 0 [])))) &&
       GetterReturn.checked files locate i n j
     then Some (a,its) else None
   | _,_ => None end.
+Proof.
+  unfold row. cbv zeta. destruct (label_pc _ _); [|reflexivity].
+  destruct (ColdProvider.replay _ _ _ _ _ _ _ _ _ _) as [[[[md h] a] its]|] eqn:Replay; [|reflexivity].
+  destruct (ColdProvider.linked _ _ _ _ _ _ _ _ _ _ _ _ _ _ Replay) as (_ & _ & _ & _ & _ & Start).
+  now rewrite (count_fits _ _ _ _ _ _ _ _ _ _ _ Start),andb_true_r.
+Qed.
 
 Definition check n := match relocate i (sym_of n), imported_data (at_file V i) n with
   | Some x, Some (g,true) => match locate x with
@@ -74,9 +152,10 @@ Proof.
   destruct (_ && GetterReturn.checked files locate i n k) eqn:Test; [|discriminate].
   cbn [option_map]. intros [= <- <- <- <- <-] Value Env Honest.
   rewrite !andb_true_iff,Nat.eqb_eq,!Z.eqb_eq in Test.
-  destruct Test as [[[[[[[[Eq X] Y] Table] GP] Obj] Cache] Fits] PC]. subst p.
+  destruct Test as [[[[[[[Eq X] Y] Table] GP] Obj] Cache] PC]. subst p.
   assert (b = h) by (destruct b,h; cbn in X,Y; congruence). subst b.
   destruct (ColdProvider.linked _ _ _ _ _ _ _ _ _ _ _ _ _ _ Replay) as (M & Body & _ & _ & _ & Start).
+  pose proof (count_fits _ _ _ _ _ _ _ _ _ _ _ Start) as Fits.
   injection M as E. subst md. rewrite !andb_true_iff in Call. destruct Call as [[Addr Unique] _].
   unfold located_at in Addr,Table,GP,Obj.
   destruct (symbol_address _ _) eqn:S in Addr; [|discriminate].
