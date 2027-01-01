@@ -46,23 +46,6 @@ Definition fused x := fam_fused x && match action x with
 
 Definition accepts x := plain x || fused x.
 
-(** The caller can describe the same private frame with different entry
-    states. Its base pointer fixes the address of every stack slot, and
-    its untouched bytes still hold all the saved registers. *)
-Lemma same_frame md s t l u next v : active md s l u -> active md t l u -> active md s next v ->
-  lf_fn (lc_frame next) = lf_fn (lc_frame l) -> bytes v = bytes u -> active md t next v.
-Proof.
-  unfold active. intros (p & r & P & R & B) (q & k & Q & K & C) (z & h & Z & H & D) Fn Bytes.
-  rewrite Fn in Z,H,D |- *.
-  rewrite P in Q,Z. injection Q as <-. injection Z as <-. rewrite R in K,H. injection K as <-. injection H as <-.
-  destruct B as [_ [Bp [_ [_ [Old _]]]]]. destruct C as [_ [Cp [_ [_ [New Save]]]]].
-  destruct D as [Homes [Base [Sp [Thread [Now _]]]]]. assert (Eq : stack s = stack t) by lia.
-  exists p,r. split; [exact P|]. split; [exact R|]. constructor.
-  - intros n cls loc InN Occupy. specialize (Homes n cls loc InN Occupy). destruct loc; unfold contents,at_slot in *; now rewrite ?Eq in *.
-  - unfold at_slot in *. rewrite Eq in Base,Sp. split; [exact Base|]. split; [exact Sp|]. split; [exact Thread|].
-    split; [intros reg A F; rewrite Now,<- Old,New by assumption; reflexivity|now rewrite Bytes].
-Qed.
-
 Section Branch.
 Context (E : OpenIR.effect) (w : SelectRuntime.world) (md : Syntax.module) (os : list (list (list line)))
   {rt : linkage} (a : addresses rt (output_lines os)) (mode : routing a) (ge : genv)
@@ -109,10 +92,12 @@ Proof.
   - split; [eapply SelectPhi.incoming_name; eassumption|eapply LocatedNeed.source; eassumption].
 Qed.
 
-Lemma arm ro words rc x eb t tag base stop next s curr pc u :
+Lemma arm ro words rc x eb t tag base stop next inner curr pc u :
+  let s := call_machine inner in
   MissEntry.entry w md c K ro call ys words rc -> In x (items md) ->
   listing os (index x) (fn x) (lowered x) (context x) -> direct x eb t tag = true ->
-  ConvertedCut.first E w md os a ge c ys c curr pc u -> active md s curr u ->
+  ConvertedCut.first E w md os a ge c ys c curr pc u -> ConvertedCut.anchor w md os a c ys inner u ->
+  active_frame w md os a inner s curr u ->
   (forall j, (base < j < stop)%nat -> cuts os md j = false) ->
   (forall j, label_pc (output_lines os) (edge_name (context x) t) = Some j -> to_next t next = true ->
     cuts os md stop = false /\ nth_error (output_lines os) stop = Some (label (edge_name (context x) t)) /\ j = S stop) ->
@@ -124,7 +109,7 @@ Lemma arm ro words rc x eb t tag base stop next s curr pc u :
     RootRoutes.arm_by (OutsideStep:=E) (result:=result) a mode ge lo (cuts os md) initial c mid base stop v
       (redge_moves (context x) (eb_label eb) t tag) (edge_name (context x) t) j (to_next t next).
 Proof.
-  intros Entry X Listed Ok First State Inside Fall. unfold direct in Ok.
+  intros s Entry X Listed Ok First Anchor Frame Inside Fall. unfold direct in Ok.
   destruct t as [dst|]; [|discriminate]. cbn [edge_label] in Ok.
   destruct (find_block _ _) as [b|] eqn:Found; [|discriminate].
   destruct (pointers (b_phis b)) eqn:Scalar; [|discriminate].
@@ -157,9 +142,8 @@ Proof.
     refine (ConvertedLive.advance E w md os a ge c ys curr pc u (out last) j y _ _ _ _ _ Program
       (SelectRuntime.linked_origins _ _ Honest) Entry First (Site _ _ _ _ _) Begin _ _).
     + split; [reflexivity|]. split; [exact Objects|]. split; [change (fuel-1 < 0); lia|intros; discriminate].
-    + intros inner _ Frame. destruct Eff as (Mem & CS & Store & Map & Fn & _).
-      split.
-      * exact (same_frame md s _ curr u (out last) y State (here _ _ _ _ _ _ _ _ Frame) After Fn Byte).
+    + exists inner. split; [exact Anchor|]. split; [exact Frame|]. split; [exact After|].
+      destruct Eff as (Mem & CS & Store & Map & Fn & _).
       * split; [split; [exact Mem|]; split; [exact CS|]; split; [|split; [now rewrite MapY|]; split; [exact Fn|intros p _;now rewrite Byte]]|].
         { intros h cap Cell Live. destruct (Keep h cap Cell Live) as [src Saved]. exact (Store src cap Saved Live). }
         exists []. split; [eapply rt_trans; eassumption|]. split; [|now apply fixed_slots].
@@ -245,7 +229,7 @@ Proof.
   { rewrite !andb_true_iff in Ok. destruct Ok as [[Fall Direct] Nil].
     destruct (redge_moves _ _ _ _) eqn:Moves in Nil; [|discriminate].
     pose proof (goto_local md ge (fn x) st locals cs (eb_label eb) xs t m fuel Erased) as Local.
-    destruct (arm _ _ _ x eb t "j" (start os x) (start os x) None _ _ _ _ Entry X Listed Direct First State
+    destruct (arm _ _ _ x eb t "j" (start os x) (start os x) None _ _ _ _ Entry X Listed Direct First Anchor Frame
       ltac:(intros; lia) ltac:(intros; discriminate)) as (dst & Label & Land).
     assert (Pending : SelectLocalPrefix.declarations xs = []) by (rewrite SelectLocalJump.prepared,Erased;reflexivity).
     specialize (Land st locals cs m fuel u Neg Objects Local eq_refl eq_refl Pending State).
@@ -262,7 +246,7 @@ Proof.
     destruct (End eq_refl (reach_label mode c _ u _ Machine Line)) as (next & Path & Run).
     eapply routed_label; [exact Line|eapply rt_trans; [exact (local_run _ _ _ _ _ Local)|exact Path]|exact Run]. }
   rewrite !andb_true_iff in Ok. destruct Ok as [[[Input Yes] No] Plain].
-  destruct Anchor as (pl & base & resume & _ & _ & _ & _ & Return & _ & _ & Loan & _).
+  pose proof Anchor as (pl & base & resume & _ & _ & _ & _ & Return & _ & _ & Loan & _).
   assert (Root : ProviderRoot.root c inner) by exact (conj (proj1 Return) (conj (proj1 (proj2 Return)) Loan)).
   pose proof (ProviderRoot.below _ _ Root) as Low. destruct Root as (_ & (_ & _ & _ & _ & _ & Lim & _) & _).
   assert (Bound : within (PacketTransfer.physical c) (call_machine inner)) by (split; [apply Z.lt_le_incl;exact Low|exact Lim]).
@@ -279,8 +263,8 @@ Proof.
   { unfold emitted. rewrite Act,Jump. destruct src; reflexivity. }
   destruct (SelectFused.branch_window os md x n eb b (pre ++ post) prefix Ne "ne" t f Built Unique X Listed Act At Aligned Plain Code
     Nonempty eq_refl) as (Open & Inside & Fall).
-  destruct (arm _ _ _ x eb t "t" _ _ _ _ _ _ _ Entry X Listed Yes First State Inside (Fall t)) as (jt & T & TrueArm).
-  destruct (arm _ _ _ x eb f "f" _ _ _ _ _ _ _ Entry X Listed No First State Inside (Fall f)) as (jf & F & FalseArm).
+  destruct (arm _ _ _ x eb t "t" _ _ _ _ _ _ _ Entry X Listed Yes First Anchor Frame Inside (Fall t)) as (jt & T & TrueArm).
+  destruct (arm _ _ _ x eb f "f" _ _ _ _ _ _ _ Entry X Listed No First Anchor Frame Inside (Fall f)) as (jf & F & FalseArm).
   rewrite Code in Here. destruct (SelectRoutes.placed_split _ _ _ _ Here) as [PrefixAt Branch].
   assert (LocalTest : stays_on mode prefix).
   { unfold prefix,test_lines. destruct src; try destruct (nm_find _ _);
@@ -343,8 +327,8 @@ Proof.
     by (unfold emitted; now rewrite Act,Jump).
   destruct (SelectFused.branch_window os md x n eb b gs prefix cc suffix t f Built Unique X Listed Act At Aligned Calls Code
     Nonempty Cond) as (Open & Inside & Fall).
-  destruct (arm _ _ _ x eb t "t" _ _ _ _ _ _ _ Entry X Listed Yes First State Inside (Fall t)) as (jt & T & TrueArm).
-  destruct (arm _ _ _ x eb f "f" _ _ _ _ _ _ _ Entry X Listed No First State Inside (Fall f)) as (jf & F & FalseArm).
+  destruct (arm _ _ _ x eb t "t" _ _ _ _ _ _ _ Entry X Listed Yes First Anchor Frame Inside (Fall t)) as (jt & T & TrueArm).
+  destruct (arm _ _ _ x eb f "f" _ _ _ _ _ _ _ Entry X Listed No First Anchor Frame Inside (Fall f)) as (jf & F & FalseArm).
   destruct State as (pl & ctx & P & C & Body).
   change (Abi.lower_function (Abi.module_symbols md) (fn x) = Some pl) in P. rewrite Plan in P. injection P as <-.
   change (allocated_context (Abi.module_symbols md) (fn x) (lowered x) = Some ctx) in C. rewrite Ctx in C. injection C as <-.

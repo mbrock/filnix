@@ -110,14 +110,13 @@ Lemma advance E w md os {rt} (a : addresses rt (output_lines os)) ge c ys l pc u
   program_ok md ge -> origin_links w rt -> MissEntry.entry w md c before flags call ys words ctx ->
   ConvertedCut.first E w md os a ge c ys c l pc u ->
   (exists x, SelectDriver.site os md x next j) -> item_start os md j -> frame_ready next ->
-  (forall inner, ConvertedCut.anchor w md os a c ys inner u -> active_frame w md os a inner (call_machine inner) l u ->
+  (exists inner, ConvertedCut.anchor w md os a c ys inner u /\ active_frame w md os a inner (call_machine inner) l u /\
     SelectRep.active md (call_machine inner) next v /\ private_step ge (layout_of md) (call_machine inner) l u next v) ->
   ConvertedCut.first E w md os a ge c ys c next j v.
 Proof.
   intros Program Origins ((Member & _ & _ & _ & Preserve & _) & _ & _ & _ & _ & No & _ & _ & _ & _ & _ & (_ & Apart & _) & _)
-    (_ & _ & _ & CS & Fn & Before & Actual & Types & Account & Bank & Back & Old & inner & Anchor & Frame)
-    Site Begin Control Change.
-  destruct (Change inner Anchor Frame) as (After & (Mem & Callers & _ & Map & Same & Bytes) & results & Path & (Locals & _ & Words) & Slots).
+    (_ & _ & _ & CS & Fn & Before & Actual & Types & Account & Bank & Back & Old & _)
+    Site Begin Control (inner & Anchor & Frame & After & (Mem & Callers & _ & Map & Same & Bytes) & results & Path & (Locals & _ & Words) & Slots).
   pose proof Anchor as (pl0 & base0 & resume0 & _ & _ & _ & _ & Return0 & _ & _ & Loan0 & _).
   assert (Root : ProviderRoot.root c inner) by exact (conj (proj1 Return0) (conj (proj1 (proj2 Return0)) Loan0)).
   pose proof (ProviderRoot.below _ _ Root) as Low.
