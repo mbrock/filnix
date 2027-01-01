@@ -2949,6 +2949,10 @@ ColdCursor.v
 ColdTable.v
 ColdMemory.v
 ColdMemoryControl.v
+ColdReply.v
+ColdReplyFixed.v
+ColdReplyThunk.v
+ColdReplyExample.v
 EntryShadow.v
 EntrySpace.v
 EntryOpaque.v
