@@ -44,7 +44,7 @@ From Backend Require Import SelectInvoke SelectCallee SelectDirect SelectReserva
 From Backend Require SelectTransmit SelectMixed SelectMixedCaller SelectDirectPacket SelectDirectSend SelectMixedWire.
 From Backend Require SelectAdapterCall SelectFastCall.
 From Backend Require SelectAdapterReturn SelectThunkFinish.
-From Backend Require SelectResult SelectImport SelectImportPacket SelectOutsideForm SelectStubGetter SelectImportRun SelectFree.
+From Backend Require SelectResult SelectImport SelectImportPacket SelectOutsideForm SelectStubGetter SelectImportRun SelectFree Amd64EmitAllocation.
 From Backend Require Import Amd64Checks Text.
 From Backend Require SelectFastSource SelectFastForm SelectFastWindow SelectFastTarget SelectFastPrefix SelectFastInvoke
   SelectFastStep SelectFunctionGet SelectAuxSlot.
@@ -3797,31 +3797,30 @@ Proof.
 Qed.
 
 
-(** A function may call both a register callee and a buffered callee.
-    Only the target of this instruction needs a register entry. *)
-Definition register_target x := match action x with
-  | Instruction _ _ _ op =>
-    match decode_scalar op with
-    | Some (_,_,name,_,_) => find_direct name md
-    | None => None end
-  | _ => None end.
+(** The scalar decoder names only results that fit in registers.
+    This also holds for a pointer and for a pair of long integers. *)
+Lemma scalar_protocol rc d : Abi.return_protocol (type_of rc d) = Some Plan.Registers.
+Proof.
+  destruct d as [[[n|]|p]|[] n|x y]; try reflexivity.
+  cbn [type_of SelectResult.result_type SelectCall.destination_type]. destruct (temp_is_w rc n); reflexivity.
+Qed.
 
 (** A local call pushes a frame without allocating any objects. The
     callee starts with the caller's regions and the same exit contract. *)
 Theorem call_preserving_at {result : FileCall.exit_contract} (LocalExit : SelectCall.local_exit result)
     (route : routing a) : SelectRuntime.honest w rt -> forall x c l pc u,
-  (forall b r name args g, In b (fn_blocks (fn x)) -> In (Call r (Global name) args) (b_insts b) ->
-    find_direct name md = Some (Semantics.Defined g) -> register_target x = Some (Semantics.Defined g) -> scope g = true) ->
+  SelectScope.outgoing md scope (fn x) ->
+  (forall y, In y (items md) -> scope (fn y) = true ->
+    (action y = Entry \/ action y = PrivateEntry) -> pl_return (lowered y) = Plan.Registers -> family md y = true) ->
   fam_call_for borrowed md x = true -> site os md x l pc ->
   cuts os md pc = true -> reaches route c pc u -> inv_by w md os a ge borrowed route c l pc u ->
   stays_on route (emitted x) ->
   run_by route (OutsideStep:=OutsideStep) FileCall.owned result ge lo (cuts os md)
     (region_post (lc_mem l) (rep os md (inv_by w md os a ge borrowed route))) c false l pc u.
 Proof.
-  intros Honest x c l pc u Calls Ok (X & Fn & List & Match) Cut Machine Inv Stay.
+  intros Honest x c l pc u Calls Entries Ok (X & Fn & List & Match) Cut Machine Inv Stay.
   unfold fam_call_for in Ok. destruct (action x) as [| |ord eb off op| |] eqn:Act; try discriminate.
   destruct (decode_scalar op) as [[[[[idx d] name] sig] args]|] eqn:Dec; [|discriminate].
-  assert (Resolved : register_target x = find_direct name md) by (unfold register_target; now rewrite Act,Dec).
   apply decode_spec in Dec. subst op. set (op := scalar_op idx d name sig args) in *.
   destruct (nth_error _ _) as [b|] eqn:B; [|discriminate].
   rewrite !andb_true_iff,Z.eqb_eq in Ok. destruct Ok as [[[[[[[Eligible Linked] Depth] Dest] Input] Support] Source] Callee].
@@ -3887,8 +3886,12 @@ Proof.
   assert (InCall : In call (b_insts b)).
   { rewrite (proj1 (proj2 (proj2 Align))),flat_map_app. cbn [flat_map]. rewrite Src,<- !app_assoc.
     cbn [app]. apply in_or_app. right. apply in_or_app. right. now left. }
-  pose proof (Calls _ _ _ _ _ (nth_error_In _ _ B) InCall Find (eq_trans Resolved Find)) as Chosen.
-  pose proof (checked_entry _ _ _ _ _ (SelectScope.checked_on _ _ _ _ Checks Y Chosen) ltac:(destruct (has_private_entry _); auto) NonVar) as Ok.
+  pose proof (SelectScope.direct _ _ _ _ _ _ _ _ Calls (nth_error_In _ _ B) InCall Find) as Chosen.
+  destruct (Amd64EmitAllocation.lowered_blocks _ _ _ Lower) as (_ & _ & Return & _).
+  rewrite Ret,scalar_protocol in Return. injection Return as Return.
+  assert (EntryKind : action body = Entry \/ action body = PrivateEntry).
+  { unfold body. cbn [action]. destruct (has_private_entry _); auto. }
+  pose proof (checked_entry _ _ _ _ _ (Entries body Y Chosen EntryKind (eq_sym Return)) EntryKind NonVar) as Ok.
   destruct (entry_spec _ _ _ Ok) as (first & bs & im & Blocks & _ & _ & Protocol & _ & Fixed & _ & _ & _ & _ & Image & Saves & TargetOrigin & TargetSlots & Inputs).
   assert (Floor : limit (call_machine c) <= stack u).
   { rewrite <- (proj2 (bounds_at _ _ _ _ _ _ _ _ State)).
@@ -3993,8 +3996,8 @@ Corollary call_preserving {result : FileCall.exit_contract} (LocalExit : SelectC
   run_by route (OutsideStep:=OutsideStep) FileCall.owned result ge lo (cuts os md)
     (region_post (lc_mem l) (rep os md (inv_by w md os a ge borrowed route))) c false l pc u.
 Proof.
-  intros Honest x c l pc u Calls. apply (call_preserving_at LocalExit route Honest).
-  intros b r name args g B I Find _. exact (SelectScope.direct _ _ _ _ _ _ _ _ Calls B I Find).
+  intros Honest x c l pc u Calls. apply (call_preserving_at LocalExit route Honest x c l pc u Calls).
+  intros y Y Chosen _ _. exact (SelectScope.checked_on _ _ _ _ Checks Y Chosen).
 Qed.
 
 Corollary call_run_by (route : routing a) : SelectRuntime.honest w rt -> forall x c l pc u,
