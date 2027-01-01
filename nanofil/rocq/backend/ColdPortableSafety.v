@@ -1,8 +1,8 @@
 (** A linked program can read a relocated table before calling a
     function through a pointer. The loader checks the [[getter]] and
     the pointer call against one snapshot. A variadic adapter can
-    also call another function, in which case we need a rule for
-    entering the checked body with its converted arguments. *)
+    also enter a body that makes calls of its own. We check that
+    body's listing, and the library must answer the calls it receives. *)
 From Stdlib Require Import List ZArith Bool.
 From Stdlib Require Fin.
 From Nanofil Require Import Term Syntax Values Memory Semantics ExternalMachine.
@@ -12,8 +12,8 @@ From Backend Require BufferedOrigin DirectManifest NextChoice Joint DirectBuild
   Ownership Resolution LinkedSafety ImageBuild ImageEnvironment EntrySeparation
   DirectGrants PacketWords EntryLinked EntryLoader MixedCalls IndirectStartup Indirect
   PortableStart RemoteFixedSite RemoteVariadic RemoteMiss OutsideCheck LinkedStack
-  LocalRule DirectGetter FixedActivation SendCut PortableCrossing RemoteDispatchMiss
-  ColdAlternative ColdRequest ColdMemory ColdStartup ColdPortable ColdNamed ColdHandlers
+  LocalRule DirectGetter RemoteDispatchMiss RemoteListing
+  ColdAlternative ColdRequest ColdMemory ColdStartup ColdPortable ColdNamed ColdNested
   ColdImage ColdPublic ColdStandard ColdFixedExternal ColdAdapterCases ColdBuffered LocalStartup
   PacketPointer PacketPointerRows PointerFrames.
 
@@ -54,11 +54,11 @@ Let arms := MixedCalls.arms raw units relocate V names ptr abort.
 Let loader := Some (ColdRequest.Snapshot T data hs storage frames gs).
 Let plain := DirectGetter.provided files locate relocate V.
 Let provide := ColdAlternative.provided files locate relocate V T data hs storage frames gs.
-Let named := SendCut.named_with (extra:=extra) (loader:=loader) (arms:=arms) raw V names locate units relocate library provide marks start first.
 
 (** The check of the sender covers the adapter even if its caller has
-    since visited other tables. The destination's listing is needed
-    only when the converted body can make nested calls. *)
+    since visited other tables. The [nested] check also scans the
+    destination's listing, so only that mode asks the library to
+    answer calls from a converted body. *)
 Theorem safe nested index marker os functions sample :
   EntryLinked.select (LinkedSafety.modules image (Ownership.number count start)) index = Some (f,label) ->
   ColdPortable.prepare image choices runtime V start data hs storage machine0 label f n a ok abort shared
@@ -85,11 +85,7 @@ Theorem safe nested index marker os functions sample :
   ColdFixedExternal.replies (extra:=extra) raw locate units relocate V names library marks start first T data hs storage frames gs ->
   ColdAdapterCases.replies (extra:=extra) raw locate units relocate V names library marks start first T data hs storage frames gs ->
   ColdBuffered.replies (extra:=extra) raw locate units relocate V names library marks start first T data hs storage frames gs ->
-  (nested = true -> forall Linked Services, named -> FixedActivation.admission w (files start) first ->
-    PortableCrossing.loader raw locate units relocate V names library read ptr = true ->
-    PortableStart.listings raw locate units relocate V names library marks read = true ->
-    (forall i, RemoteVariadic.stable V read i) ->
-    ColdHandlers.nonfixed (extra:=extra) (arms:=arms) raw locate units relocate V names start first T data hs storage frames gs Linked Services) ->
+  (nested = true -> RemoteListing.replies (extra:=extra) (loader:=loader) raw locate units relocate V names library marks start first) ->
   ColdPublic.memory_safe (extra:=extra) (loader:=loader) files locate units relocate V L start first.
 Proof.
   intros Selected Prepared Held More Agree Pages Issued Rep Lock Empty Provider Stable Additional Keep
@@ -119,7 +115,8 @@ Proof.
       pose proof (RemoteFixedSite.stable_loaded raw V names T request ptr v Held More) as Stays.
       pose proof (fun k => proj1 (andb_true_iff _ _) (proj1 (forallb_forall _ _) Load k (Ownership.full _ k))) as Rows.
       right. split; [intro i; exact (conj (proj1 (Rows i)) (Stays i))|].
-      split; [|exact (Nested eq_refl Linked Services Named Admission Load Listings Stays)].
+      split; [|exact (ColdNested.nonfixed (extra:=extra) (arms:=arms) raw locate units relocate V names library provide plain marks
+        start first T data hs storage frames gs Linked Services read Named Admission Grants Supply (Nested eq_refl) Load Listings Stays)].
       intros i D c how k p u q B b prev recv Adapter Event.
       destruct (proj1 Named i) as (_ & _ & (src & Built & _) & _).
       pose proof (RemoteDispatchMiss.checked raw locate units relocate V names library read k i src (proj2 (Rows k)) Built) as Checked.
