@@ -4,7 +4,9 @@
     library services and rule out unnamed targets. *)
 From Stdlib Require Import List ZArith Bool.
 From Stdlib Require Fin.
-From Nanofil Require Import Term Syntax Values.
+From Nanofil Require Import Term Syntax Values Semantics Steps ExternalMachine.
+From Backend Require Import Amd64Word Amd64Flow Amd64ProcedureLoop Amd64File Gimso SelectTerms SelectRuntime.
+From Backend Require RemoteListing RemoteActual RemoteVariadic PortableCrossing Resolution BufferEntry.
 From Backend Require Import Regs Amd64Compiled Amd64Machine SelectCrossEdge ImageViews SelectDriver FunctionImage.
 From Backend Require CallerTag DirectManifest ImageBuild ImageEnvironment Indirect IndirectStartup
   LinkedSafety MixedStart NextChoice OutsideCheck Ownership PointerLocal RemoteFixedSite Sites
@@ -72,6 +74,47 @@ Proof.
 Qed.
 End Calls.
 
+(** Two files can provide the same name. If the loader knows the
+    adapter word, only the file with that entry address needs the
+    nested call check. An unknown word cannot exclude a destination. *)
+Section Destinations.
+Context {count:nat} (raw:Fin.t count -> file) (locate:Z -> option (Fin.t count * nat))
+  (units:Fin.t count -> nat) (relocate:Fin.t count -> String.string -> option Z)
+  (V : @views count) (names:list (name * Fin.t count)) (library:Fin.t count -> LibraryOffer.manifest)
+  (marks:Fin.t count -> bool) (read:Z -> option Z).
+Let files := NextChoice.image raw (DirectManifest.owner names) V.
+Definition destination j := existsb (fun it => match it with
+  | IFunc f => match function_lower (shared_world V) (fn_name f), BufferEntry.label f with
+    | Some base, Some symbol => match label_pc (code (files j)) symbol with
+      | Some q => match read (base+8) with
+        | Some x => Z.eqb x (address_of (addr (files j)) q)
+        | None => true end
+      | None => false end
+    | _,_ => false end
+  | _ => false end) (program (files j)).
+Definition listings := forallb (fun j => negb (destination j) ||
+  RemoteListing.check raw locate units relocate V names library marks j) (Ownership.enumerate count).
+
+Lemma listed {extra} frame prev j d child bound site :
+  (forall k, built (files k)) -> (forall k, RemoteVariadic.stable V read k) -> listings = true ->
+  RemoteActual.origin (extra:=extra) raw locate relocate V names frame prev j d child bound site ->
+  RemoteListing.check raw locate units relocate V names library marks j = true.
+Proof.
+  intros Good Stable All (i & p & u & q & D & c & receive & cfg & F & ys & words & pl & rc & _ & _ & Ask & _).
+  destruct Ask as (_ & _ & _ & _ & _ & xs & f & symbol & sig & thread & _ & _ & _ & _ & _ & Lower & Rep & _ & _ & _ & _ & Word & _ & Found & Name & _ & Label & Pc & _).
+  pose proof (find_fn_in _ _ _ Found) as Member.
+  fold files in Member, Pc, Word.
+  rewrite (proj1 (environment_base _ _ _ (proj2 (proj2 (proj2 (Good j)))))) in Member.
+  assert (Hit : destination j = true).
+  { apply existsb_exists. exists (IFunc f). split; [exact Member|].
+    change (function_lower (shared_world V) (site_name site) = Some (get_reg S64 RSI u)) in Lower.
+    cbn beta iota. rewrite Name,Lower,Label,Pc. destruct (read _) as [x|] eqn:Read; [|reflexivity].
+    apply Z.eqb_eq. rewrite <- Word. symmetry. exact (proj2 (Stable i _ _ Read u _ Rep)). }
+  pose proof (proj1 (forallb_forall _ _) All j (Ownership.full _ j)) as Row.
+  cbn beta in Row. now rewrite Hit in Row.
+Qed.
+End Destinations.
+
 (** The provider scan checks the extra body words that a remote
     adapter can load. Both scans must pass before the joint file check. *)
 Section Start.
@@ -90,7 +133,16 @@ Let raw := ImageBuild.files T base (LinkedSafety.modules image) (LinkedSafety.li
   points count ok (LinkedSafety.choose image choices) runtime (fun _ _ => None).
 Let ptr := pointer raw V names marks.
 Let request := @IndirectStartup.calls count.
-Definition check data hs storage v label f n a (abort:Indirect.decoder) shared :=
+Let units i := LinkedSafety.link_unit image (Ownership.number count i).
+Let relocate i := Resolution.resolve T (LinkedSafety.relocations image) (Ownership.number count i).
+Let library := LinkedSafety.library image choices.
+Definition dispatch v := let read := RemoteFixedSite.loaded raw V names T request ptr v in
+  PortableCrossing.loader raw locate units relocate V names library read ptr &&
+  listings raw locate units relocate V names library marks read.
+Definition check_by (nested:bool) data hs storage v label f n a (abort:Indirect.decoder) shared :=
   MixedStart.check_by image choices runtime V start data hs storage v label f n a ok request abort ptr
-    (valid raw locate V names marks T shared v && RemoteFixedSite.loader raw locate V names T request ptr v).
+    (valid raw locate V names marks T shared v &&
+      if nested then dispatch v else RemoteFixedSite.loader raw locate V names T request ptr v).
+Definition check := check_by false.
+Definition scanned := check_by true.
 End Start.

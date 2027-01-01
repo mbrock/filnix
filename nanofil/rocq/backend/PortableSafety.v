@@ -14,7 +14,7 @@ From Backend Require BufferedOrigin DirectManifest NextChoice Joint DirectBuild
   DirectGrants ImageExtended PacketWords EntryLinked EntryLoader EntryRuntime CheckedStart
   MixedImage MixedCalls JointFamilies LocalStartup IndirectStartup Indirect PortableStart
   MixedStart RemoteFixedSite PacketPointerRows PacketPointer PointerLocal LocalRule
-  RemoteMiss OutsideCheck FixedSlots.
+  RemoteMiss OutsideCheck FixedSlots RemoteListing.
 
 Section Start.
 Context (image : LinkedSafety.linked_image) (choices : LinkedSafety.routing_choices image)
@@ -51,9 +51,9 @@ Let arms := MixedCalls.arms raw units relocate V names ptr abort.
 (** The service contract applies only to classified outside targets at
     enabled instructions. A matching tag requires a service at the checked
     PC. A mismatch requires the adapter contract instead. *)
-Theorem safe index ks e fs gs marker os functions sample :
+Theorem safe_by nested index ks e fs gs marker os functions sample :
   EntryLinked.select (LinkedSafety.modules image (Ownership.number count start)) index = Some (f,label) ->
-  PortableStart.check image choices runtime V start ok data hs storage v label f n a abort shared
+  PortableStart.check_by image choices runtime V start ok nested data hs storage v label f n a abort shared
     extra ks e fs gs marker os functions sample = true ->
   LocalStartup.preserved raw units relocate V names v ->
   IndirectStartup.preserved raw V names T request v -> RemoteFixedSite.preserved raw V names T request ptr v ->
@@ -79,7 +79,7 @@ Theorem safe index ks e fs gs marker os functions sample :
 Proof.
   intros Selected Checked Preserve Held More Child Clear Reply Agree Pages Issued Rep Lock Empty Provider Stable Additional Keep
     Library Honest Maps Loans Runtime Supply.
-  unfold PortableStart.check,MixedStart.check_by in Checked. rewrite !andb_true_iff in Checked.
+  unfold PortableStart.check_by,MixedStart.check_by in Checked. rewrite !andb_true_iff in Checked.
   destruct Checked as [[[[[[[[Resolve Place] Providers] Inventory] [Valid Loader]] JointCheck] LocalTest] Objects] Tests].
   pose proof (proj1 (forallb_forall _ _) Inventory start (Ownership.full _ start)) as Row.
   destruct (CheckedStart.entry image choices runtime V start data hs storage v label f n a ok
@@ -99,7 +99,6 @@ Proof.
   { intros i listing x Build Member On.
     destruct (PortableStart.supply raw locate V names marks T shared v i listing x Valid Objects Held Build Member On) as [Pass Load].
     exact (conj Pass (conj Load (conj (Clear i listing x Build Member On) (Reply i listing x Build Member On)))). }
-  pose proof (RemoteFixedSite.ready raw locate V names T request ptr v Loader Held More) as Scan.
   assert (Miss : RemoteMiss.sites raw V names locate marks read ptr).
   { intros i listing x Build Member On.
     pose proof (proj1 (Sites i listing x Build Member On)) as Pass.
@@ -107,18 +106,35 @@ Proof.
     exists T, (OutsideCheck.outside raw locate V names T shared i). exact (conj Low Check). }
   pose proof (ImageBuild.sound T base _ _ points count ok (LinkedSafety.choose image choices) runtime
     (fun _ _ => None) Library) as Good.
+  pose proof (PortableStart.checked_calls raw locate V names marks units relocate library provide abort JointCheck) as Calls.
+  pose proof (PortableStart.routed raw V names marks units relocate abort Good) as Routed.
+  pose proof (LocalStartup.sound raw units relocate V names v LocalTest Preserve) as Words.
+  pose proof (PacketPointerRows.checked_current (extra:=extra) (arms:=arms) raw locate V names marks shared T read Reg Low Sites) as Current.
+  destruct nested.
+  { apply andb_true_iff in Loader as [Scan Listings].
+    pose proof (RemoteFixedSite.stable_loaded raw V names T request ptr v Held More) as Stays.
+    refine (MixedImage.scanned_image_at_label (extra:=extra) T base (LinkedSafety.modules image)
+      (LinkedSafety.listings image) points count ok (LinkedSafety.choose image choices) runtime
+      (LinkedSafety.link_unit image) (LinkedSafety.relocations image) (LinkedSafety.spans image) V names
+      library provide marks start first ptr abort shared Resolve Place Providers Inventory Calls Routed Words Child Current
+      Library Services Sound Entry Outside Globals Space Maps Loans Roots Local Packets Runtime Supply read Scan Stays _ Miss).
+    intros Linked Named i p D c how j listing Built d child bound receive site ys K ro words rc Origin -> Here Packet.
+    exact (RemoteListing.nested (extra:=extra) (arms:=arms) raw locate units relocate V names library provide marks start first
+      Named Linked Services Supply j listing d child site ys K ro words rc
+      (PortableStart.listed raw locate units relocate V names library marks read _ _ _ _ _ _ _ (proj1 Named) Stays Listings Origin)
+      Built Here Packet). }
+  pose proof (RemoteFixedSite.ready raw locate V names T request ptr v Loader Held More) as Scan.
   exact (MixedImage.portable_image_at_label (extra:=extra) T base (LinkedSafety.modules image)
     (LinkedSafety.listings image) points count ok (LinkedSafety.choose image choices) runtime
     (LinkedSafety.link_unit image) (LinkedSafety.relocations image) (LinkedSafety.spans image) V names
-    library provide marks start first ptr abort shared Resolve Place Providers Inventory
-    (PortableStart.checked_calls raw locate V names marks units relocate library provide abort JointCheck)
-    (PortableStart.routed raw V names marks units relocate abort Good)
-    (LocalStartup.sound raw units relocate V names v LocalTest Preserve)
+    library provide marks start first ptr abort shared Resolve Place Providers Inventory Calls Routed Words
     (PacketPointerRows.checked_checks (extra:=extra) (arms:=arms) raw locate units relocate V names library provide marks
-      start first shared T read Low Sites (LocalRule.raw_call raw units relocate V names) Entry Scan) Child
-    (PacketPointerRows.checked_current (extra:=extra) (arms:=arms) raw locate V names marks shared T read Reg Low Sites)
+      start first shared T read Low Sites (LocalRule.raw_call raw units relocate V names) Entry Scan) Child Current
     Library Services Sound Entry Outside Globals Space Maps Loans Roots Local Packets Runtime Supply read Scan Miss).
 Qed.
+
+Definition safe := safe_by false.
+Definition scanned_safe := safe_by true.
 
 (** A runtime that protects every frame within the entry stack can use
     one contract for the entry file, named calls and indirect calls.
