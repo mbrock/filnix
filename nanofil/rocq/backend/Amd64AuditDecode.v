@@ -22,18 +22,21 @@ Local Open Scope Z_scope.
 (** The stack limit test compares a register against
     a word in memory. An instruction that compares
     against a spilled value uses the operands in the
-    other order. Both forms leave the register alone. *)
+    other order. A buffered caller compares just the status
+    byte against zero. All three forms leave registers alone. *)
 Inductive comparison :=
 | MemoryLeft (r : gpr)
-| RegisterLeft (z : size) (r : gpr).
+| RegisterLeft (z : size) (r : gpr)
+| ByteZero.
 
 Definition compare_size side :=
-  match side with MemoryLeft _ => S64 | RegisterLeft z _ => z end.
+  match side with MemoryLeft _ => S64 | RegisterLeft z _ => z | ByteZero => S8 end.
 
 Definition compare_flags side x s :=
   match side with
   | MemoryLeft r => binary_flags BCmp S64 x (get_reg S64 r s)
   | RegisterLeft z r => binary_flags BCmp z (get_reg z r s) x
+  | ByteZero => binary_flags BCmp S8 x 0
   end.
 
 Inductive opcode : Type :=
@@ -237,6 +240,8 @@ Definition audit_to_memory name suffix src d b :=
             else if String.eqb name "test" && String.eqb suffix "b" then Some (TestByte n a)
             else if String.eqb name "cmp" && String.eqb suffix "l" && Z.eqb n 0
                  then Some (CompareZero a)
+            else if String.eqb name "cmp" && String.eqb suffix "b" && Z.eqb n 0
+                 then Some (CompareMemory ByteZero a)
             else None
           else None
       | _ => None

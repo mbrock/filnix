@@ -137,6 +137,36 @@ Example comparison_direction rt h :
   procedure_step rt h (ins "cmp" "q" [mem (-8) "rbp";reg "rbx"]) four_bytes = None.
 Proof. repeat split. Qed.
 
+(** A buffered caller tests the status byte before reading the result.
+    The next byte may be nonzero or unmapped. Neither case changes
+    the comparison, but the status byte itself must be mapped. *)
+Theorem byte_zero_step rt h l s a :
+  audit_decode l = Some (CompareMemory ByteZero a) ->
+  touches (CompareMemory ByteZero a) = Operand a 1 Read /\
+  procedure_step rt h l s =
+    let p := effective_address a s in
+    if accessible S8 p s then
+      Some (Continue None, set_flags h (binary_flags BCmp S8 (read_at S8 (bytes s) p) 0) s)
+    else None.
+Proof. intro Decode. split; [reflexivity|now rewrite (audit_decode_sound rt h _ _ s Decode)]. Qed.
+
+Local Definition status_bytes mapped := mkMachine (fun _ => 256) (fun _ => false)
+  (fun p => if p =? 249 then 1 else 0) mapped.
+
+Example status_test rt h :
+  let line := ins "cmp" "b" [imm 0;mem (-8) "rbp"] in
+  audit_decode line = Some (CompareMemory ByteZero (mkAddress RBP (-8))) /\
+  audit_decode (ins "cmp" "b" [imm 1;mem (-8) "rbp"]) = None /\
+  match procedure_step rt h line (status_bytes (fun p => p =? 248)),
+        procedure_step rt h line (status_bytes (fun _ => true)),
+        procedure_step rt h (ins "cmp" "l" [imm 0;mem (-8) "rbp"]) (status_bytes (fun _ => true)) with
+  | Some (Continue None,t), Some (Continue None,u), Some (Continue None,v) =>
+      condition_holds CondNE (flags t) = false /\ condition_holds CondNE (flags u) = false /\
+      condition_holds CondNE (flags v) = true
+  | _,_,_ => False
+  end /\ procedure_step rt h line (status_bytes (fun p => negb (p =? 248))) = None.
+Proof. repeat split. Qed.
+
 (** The narrow product uses the four mapped bytes.
     A full word at the same address would cross the end
     of the mapping. The old destination is the factor

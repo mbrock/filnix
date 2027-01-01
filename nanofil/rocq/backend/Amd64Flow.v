@@ -244,6 +244,15 @@ Definition extra_step (rt : linkage) (h : havoc) (l : line) (s : machine) : flow
       end
   | Ins "lea" (Some "q") [ORip (ELit (LSym name)); OReg r]
   | Ins "mov" (Some "q") [OGotpcrel (LSym name); OReg r] => symbolic_address rt name r s
+  | Ins "cmp" (Some "b") [OImm (ELit (LInt n)); OMem d b] =>
+      match memory_operand (OMem d b) with
+      | Some a =>
+          let p := effective_address a s in
+          if (n =? 0) && accessible S8 p s then
+            Some (None, set_flags h (binary_flags BCmp S8 (read_at S8 (bytes s) p) 0) s, [])
+          else None
+      | None => None
+      end
   | Ins "cmp" (Some "l") [OImm (ELit (LInt n)); OMem d b] =>
       match memory_operand (OMem d b) with
       | Some a =>

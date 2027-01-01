@@ -291,12 +291,13 @@ Proof.
       exact (immediate_sound _ _ _ _ _ _ Width Addr).
     + destruct (String.eqb name "test" && String.eqb suffix "b") eqn:Test.
       2: { destruct (String.eqb name "cmp" && String.eqb suffix "l" && Z.eqb n 0)
-             eqn:Compare; [|intros op H; discriminate H].
-           rewrite !andb_true_iff, !String.eqb_eq, Z.eqb_eq in Compare.
-           destruct Compare as [[-> ->] ->]. intros op H. injection H as <-. intros rt h s.
-           cbn [procedure_step]. unfold flow_step. cbn [check_step].
-           change (decode_line _) with (@None instr). cbn [extra_step audit_step].
-           rewrite Addr. destruct (accessible S32 _ _); reflexivity. }
+             eqn:Compare; [|clear Compare; destruct (String.eqb name "cmp" && String.eqb suffix "b" && Z.eqb n 0)
+               eqn:Compare; [|intros op H; discriminate H]];
+           rewrite !andb_true_iff, !String.eqb_eq, Z.eqb_eq in Compare;
+           destruct Compare as [[-> ->] ->]; intros op H; injection H as <-; intros rt h s;
+           cbn [procedure_step]; unfold flow_step; cbn [check_step];
+           change (decode_line _) with (@None instr); cbn [extra_step audit_step compare_size compare_flags];
+           rewrite Addr; [destruct (accessible S32 _ _)|destruct (accessible S8 _ _)]; reflexivity. }
       apply andb_true_iff in Test as [A B]. apply String.eqb_eq in A as ->.
       apply String.eqb_eq in B as ->. intros op H. injection H as <-. intros rt h s.
       cbn [procedure_step]. unfold flow_step. cbn [check_step extra_step audit_step].
