@@ -2,9 +2,10 @@
     The validator settles the classes and destinations. The allocator
     supplies each live operand. Together these facts settle pointer
     copies and address extraction, integer choices, comparisons, shifts,
-    division and extensions. The same facts cover arithmetic on singles
-    and doubles and the moves on every branch. The entry check bounds
-    the frame offsets that integer copies and [[poll]]s need.
+    division and extensions. They also cover arithmetic on singles and
+    doubles, conversions to integers and the moves on every branch.
+    The entry check bounds the frame offsets that integer copies and
+    [[poll]]s need.
     Once the object encoder succeeds, integer addition, subtraction,
     multiplication and bitwise operations need no further check,
     even when the emitter folds them into a comparison. *)
@@ -20,7 +21,7 @@ From Backend Require Located LocatedLive SelectOrigin SelectPollStep SelectPollL
   SelectPairChecks SelectChoiceItems SelectCopyItems SelectCompareItems SelectObligations
   SelectPointerCopyItems SelectExtendItems SelectShiftItems
   SelectAddressItems SelectItopItems SelectDivideItems SelectNegItems SelectSignItems SelectParityItems
-  SelectPhiChecks SelectPhiHomes SelectMoveChecked SelectPhiMoves SelectConstPhi.
+  SelectTruncateItems SelectPhiChecks SelectPhiHomes SelectMoveChecked SelectPhiMoves SelectConstPhi.
 Import ListNotations.
 Local Open Scope string_scope.
 
@@ -217,6 +218,7 @@ Qed.
 Definition simple_instruction op := match op with
   | EPlain _ (PInst (FPlain (Flight _ Copy _ _))) => true
   | EPlain _ (PInst (FPlain (Let _ _ (Select | Sar | Shr | Shl | Ext _ | Ptoi | Itop | Udiv | Rem | Urem) _))) => true
+  | EPlain _ (PInst (FPlain (Let _ _ (FloatToInt (Single | Double) _) _))) => true
   | EPlain _ (PInst (FPlain (Let _ k (Add | Sub | Mul | Div | Neg | Copy) _)))
   | EPlain _ (PInst (FPlain (Let _ _ (Cmp _ k) _))) =>
       match k with W | L | Single | Double => true | _ => false end
@@ -250,7 +252,9 @@ Proof.
   { match type of Simple with context [Cmp _ ?k] => destruct k end; try discriminate;
       solve [eapply SelectCompareItems.enumerated; [exact V|exact Built|exact Here|exact Act|auto]
             |eapply SelectParityItems.enumerated; [exact V|exact Built|exact Here|exact Act|auto]]. }
-  eapply SelectExtendItems.enumerated; [exact V|exact Built|exact Here|exact Act].
+  { eapply SelectExtendItems.enumerated; [exact V|exact Built|exact Here|exact Act]. }
+  eapply SelectTruncateItems.enumerated; [exact V|exact Built|exact Here|exact Act|].
+  match type of Simple with context [FloatToInt ?k _] => destruct k end; discriminate || auto.
 Qed.
 
 Definition instructions i f pl rc n eb :=

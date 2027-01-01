@@ -618,7 +618,7 @@ AMD64 = Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Asm Amd64Xmm Amd64Tota
   SelectDataChecks SelectValidExit SelectBranchChecks \
   SelectFusedChecks SelectCopyItems SelectPointerCopyItems SelectAdjustItems SelectCompareItems SelectExtendItems SelectShiftItems \
   SelectLocalStructure SelectEntryStructure \
-  SelectAddressItems SelectItopItems SelectDivideItems SelectNegItems SelectSignItems SelectParityItems \
+  SelectAddressItems SelectItopItems SelectDivideItems SelectNegItems SelectSignItems SelectParityItems SelectTruncateItems \
   SelectImagePrefix SelectImageMoves SelectImageHeader SelectImageOrdinary \
   SelectImageLoad SelectImageBank SelectImageExecution \
   SelectParameterHomes SelectParameterCount SelectOrdinaryInputs \

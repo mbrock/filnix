@@ -3380,6 +3380,7 @@ SelectDivideItems.v
 SelectNegItems.v
 SelectSignItems.v
 SelectParityItems.v
+SelectTruncateItems.v
 SelectImagePrefix.v
 SelectImageMoves.v
 SelectImageHeader.v
