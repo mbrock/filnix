@@ -2,6 +2,7 @@
     in a packet. They share the proof of a call through a pointer but
     use different rules to return to their callers. *)
 From Backend Require PacketPointer PacketPointerSegment SendCut PushPlan ImageWords.
+From Backend Require PacketLocalJoin PointerLocal PacketCross PacketOutside PacketFixed RemoteConsumer.
 From Stdlib Require Import String List ZArith Bool Lia Relations.
 From Stdlib Require Fin.
 From Nanofil Require Import Term Maps Syntax Values Memory Semantics Steps.
@@ -100,6 +101,35 @@ Context (raw:id -> file) (locate:Z -> option (id * nat)) (units:id -> nat) (relo
 Let files := NextChoice.image raw (DirectManifest.owner providers) V.
 Let ptr := JointFamilies.ptr arms.
 Let gates := JointFamilies.BeforeRows (extra:=extra) arms raw locate units relocate V providers library provide marks root first.
+
+(** A compiled target gets its entry from its owner. Only an outside
+    target needs a service grant, and only at the selected instruction. *)
+Variable shared : Z -> option string.
+Definition grant i kind T os x sig cap := match kind with
+  | PacketPointer.outside => PacketOutside.grant (extra:=extra) (arms:=arms) raw locate V providers i shared T os x sig cap
+  | _ => True end.
+Let portable := RemoteConsumer.portable (extra:=extra) raw V providers.
+Theorem packets
+    (Gates : SendCut.named (extra:=extra) (arms:=arms) raw V providers locate units relocate library provide marks root first)
+    (Checks : PacketFixed.checks (extra:=extra) (arms:=arms) raw locate units relocate V providers library provide marks root first)
+    (Runtime : forall i os x, ptr i os x = true -> Indirect.child_runtime raw V providers)
+    (Supply : forall i D, PacketPointerSegment.current (arms:=arms) raw locate V providers marks i D
+      (PacketLocalJoin.mixed raw locate V providers marks i) (fun T _ x => PointerLocal.loaded raw V providers T i x) (grant i))
+    linked services :
+  Rows.adapter_by (extra:=extra) ptr raw locate units relocate V providers root first linked services portable ptr /\
+  Rows.buffered_by (extra:=extra) ptr raw locate units relocate V providers root first linked services portable ptr.
+Proof.
+  refine (both_by raw locate units relocate V providers marks root first linked services portable
+    (PacketLocalJoin.mixed raw locate V providers marks) (fun i T _ x => PointerLocal.loaded raw V providers T i x)
+    grant (proj1 Gates) Supply _).
+  intros i D kind. destruct kind.
+  - exact (PacketLocalJoin.instruction_by raw locate units relocate V providers library provide marks root first linked services i D Gates portable _).
+  - exact (PacketCross.instruction_by raw locate units relocate V providers library provide marks root first linked services i D Gates Checks
+      (Runtime i) portable (fun _ _ _ _ _ _ Exit => Exit (fun _ => eq_refl)) _ _ _).
+  - exact (PacketOutside.outside_by raw locate units relocate V providers library provide marks root first Gates linked services i D shared
+      portable _ (grant i PacketPointer.outside) _ (fun _ _ _ _ _ Given => Given)).
+Qed.
+
 (** The image proof can use the two calling conventions as soon as it
     has a rule for each kind of successful call. *)
 Theorem both
