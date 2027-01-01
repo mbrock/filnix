@@ -3466,6 +3466,9 @@ SelectInvokeDestination.v
 SelectInvokeImplementation.v
 SelectInvokeEntry.v
 SelectInvokeFamily.v
+SelectDispatchItems.v
+SelectDispatchOperands.v
+SelectDispatchResult.v
 SelectValidated.v
 CertifiedStructure.v
 CertifiedImage.v
