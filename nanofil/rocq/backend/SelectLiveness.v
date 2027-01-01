@@ -75,20 +75,35 @@ Proof.
     now rewrite (unique_class _ _ _ _ (valid_function_temps _ _ V Member) K Class).
 Qed.
 
+(** A variadic adapter can bind different words from those it saves
+    in the [[snapshot]]. Once the body starts, either entry supplies
+    the same agreement on live names and the history of their writes. *)
+Definition body_history md l := exists state,
+  LocatedLive.invariant needed (layout_of md) md state l /\ tracked md state.
+
+Lemma reached_body md ge c l : validated md -> plain_module md -> no_dropped_reads md ->
+  program_environment md ge -> In (IFunc (call_function c)) md -> reached md ge c l -> body_history md l.
+Proof.
+  intros V Plain Reads Env M Path.
+  destruct (reached_live_member _ _ _ _ V Plain Reads Env M Path) as
+    (state & Link & _ & fuel & init & first & (fr & st & Frame & _ & -> & _) & Run).
+  exists state. split; [exact Link|].
+  exact (OpenLocated.open_history _ _ _ _ _ _ _ _ _ V Plain (proj1 Env) M Frame Run).
+Qed.
+
 (** An integer can look like a pointer if a stack slot still holds
     the [[lower]] of an old pointer. We check that the function
     declared the temporary as a pointer before we follow it. *)
-Theorem carry_pointer_member md ge c l next :
+Theorem carry_pointer_body md ge l next :
   let lo := layout_of md in let fr := lc_frame l in let f := lf_fn fr in let last := lc_frame next in
   validated md -> plain_module md -> no_dropped_reads md -> program_environment md ge ->
-  In (IFunc (call_function c)) md -> reached md ge c l -> lstep ge lo l next -> lc_callers next = lc_callers l ->
+  body_history md l -> lstep ge lo l next -> lc_callers next = lc_callers l ->
   lf_fn last = f /\ forall n, needed f (lf_at last) n -> In (n,P) (function_temps f) ->
     ~ In n (point_defs f (lf_at fr)) -> needed f (lf_at fr) n /\
     read_temp (lo_place lo f) (lf_store last) n P = read_temp (lo_place lo f) (lf_store fr) n P.
 Proof.
-  intros lo fr f last V Plain Reads Env Ready Reach Step Same. subst last f fr lo.
+  intros lo fr f last V Plain Reads Env (state & Inv & Past) Step Same. subst last f fr lo.
   pose proof (needed_layout md V Plain Reads) as Layout.
-  destruct (reached_live_member _ _ _ _ V Plain Reads Env Ready Reach) as (state & Inv & History & _).
   destruct Env as [G _]. subst md. set (lo := layout_of (ge_module ge)) in *.
   destruct Step as [lf ds m fuel s0 d s1 s2 s3 f pm L S Callers During W After| |];
     try solve [cbn [lc_callers] in Same; apply (f_equal (@length _)) in Same; simpl in Same; lia].
@@ -96,7 +111,8 @@ Proof.
   cbn [config_of frame_of with_store lc_frame lc_callers lc_mem lc_fuel lf_fn lf_at lf_store lf_doomed lf_locals] in *.
   unfold pm, f in *. pose proof (before needed lo _ _ _ _ _ _ _ Layout M R L A) as Early.
   pose proof (evaluate needed ge _ _ _ ls why _ _ m fuel _ _ _ Layout V M Stack Early Cov R) as Eval.
-  destruct (follow _ _ _ _ _ Eval eq_refl S) as (state' & IR & Move). specialize (History _ IR).
+  destruct (follow _ _ _ _ _ Eval eq_refl S) as (state' & IR & Move).
+  pose proof (proj2 (track_step _ _ _ _ V Plain eq_refl IR Past)) as History.
   inversion Move; subst; cbn [c_callers c_frame c_mem c_fuel fr_env fr_at fr_fn placed lf_fn lf_store lf_at] in *;
     try solve [apply (f_equal (@length _)) in Callers; simpl in Callers; lia |
       apply (f_equal (@length _)) in H; simpl in H; apply (f_equal (@length _)) in Callers; simpl in Callers; lia].
@@ -115,6 +131,18 @@ Proof.
   unfold lo. rewrite <- (pointer_view _ _ s3 n V M Class), <- (pointer_view _ _ st n V M Class). fold lo.
   rewrite <- (Done n (conj Bound Live)), <- (A n (conj Earlier Prev)), (Early n (conj Earlier Prev)).
   rewrite (H3 n), (H0 n Old); [reflexivity|]. left. split; [destruct Bound; tauto|exact Prev].
+Qed.
+
+Theorem carry_pointer_member md ge c l next :
+  let lo := layout_of md in let fr := lc_frame l in let f := lf_fn fr in let last := lc_frame next in
+  validated md -> plain_module md -> no_dropped_reads md -> program_environment md ge ->
+  In (IFunc (call_function c)) md -> reached md ge c l -> lstep ge lo l next -> lc_callers next = lc_callers l ->
+  lf_fn last = f /\ forall n, needed f (lf_at last) n -> In (n,P) (function_temps f) ->
+    ~ In n (point_defs f (lf_at fr)) -> needed f (lf_at fr) n /\
+    read_temp (lo_place lo f) (lf_store last) n P = read_temp (lo_place lo f) (lf_store fr) n P.
+Proof.
+  intros lo fr f last V P R G M Path.
+  exact (carry_pointer_body _ _ _ _ V P R G (reached_body _ _ _ _ V P R G M Path)).
 Qed.
 
 Theorem carry_pointer w md ge c l next :
@@ -225,6 +253,35 @@ Proof.
   - split; [|intros; reflexivity]. intros n k Member [Bad|Bad]; [contradiction|exfalso; apply Bad; reflexivity].
 Qed.
 
+Theorem carry_path_body md ge l next results :
+  let lo := layout_of md in
+  validated md -> plain_module md -> no_dropped_reads md -> program_environment md ge ->
+  body_history md l -> local_path ge lo results l next ->
+  body_history md next /\ lf_fn (lc_frame next) = lf_fn (lc_frame l) /\
+  forall n, needed (lf_fn (lc_frame next)) (lf_at (lc_frame next)) n ->
+    In (n,P) (function_temps (lf_fn (lc_frame next))) -> ~ In n results ->
+    forall d, pm_lower (lo_place lo (lf_fn (lc_frame next))) n = HSlot d ->
+    needed (lf_fn (lc_frame l)) (lf_at (lc_frame l)) n /\
+    read_temp (lo_place lo (lf_fn (lc_frame next))) (lf_store (lc_frame next)) n P =
+    read_temp (lo_place lo (lf_fn (lc_frame l))) (lf_store (lc_frame l)) n P.
+Proof.
+  intros lo V Plain Reads Env Reach Path. revert Reach.
+  induction Path as [x y (Step & Same & _ & Defs)|x|x y z _ First _ Last]; intro Reach.
+  - destruct (carry_pointer_body _ _ _ _ V Plain Reads Env Reach Step Same) as [Fn Keep].
+    split.
+    + destruct Reach as (state & Inv & Past). destruct Env as [G _]. subst md.
+      destruct (OpenLocated.open_simulate LinkedIR.E_boundary ge state x y V Plain Reads Past Inv
+        (OpenLocated.located_core _ _ _ _ _ Step)) as (d & Move & Link).
+      exists d. split; [exact Link|exact (OpenLocated.open_track _ _ _ _ _ V Plain eq_refl Move Past)].
+    + split; [exact Fn|]. rewrite Fn. intros n Need N Skip d Slot. apply Keep; auto.
+      intro Written. exact (Skip (Defs n N Written d Slot)).
+  - auto.
+  - destruct (First Reach) as (Mid & Fn & A). destruct (Last Mid) as (End & Eq & B).
+    split; [exact End|]. split; [congruence|]. intros n Need N Skip d Slot.
+    destruct (B n Need N Skip d Slot) as [Earlier Same]. rewrite Eq in N,Slot.
+    destruct (A n Earlier N Skip d Slot) as [Old Cell]. split; [exact Old|now rewrite Same,Cell].
+Qed.
+
 Theorem carry_path_member md ge c l next results :
   let lo := layout_of md in
   validated md -> plain_module md -> no_dropped_reads md -> program_environment md ge ->
@@ -237,19 +294,10 @@ Theorem carry_path_member md ge c l next results :
     read_temp (lo_place lo (lf_fn (lc_frame next))) (lf_store (lc_frame next)) n P =
     read_temp (lo_place lo (lf_fn (lc_frame l))) (lf_store (lc_frame l)) n P.
 Proof.
-  intros lo V Plain Reads Env Ready Reach Path. revert Reach.
-  induction Path as [x y (Step & Same & _ & Defs)|x|x y z _ First _ Last]; intro Reach.
-  - destruct (carry_pointer_member _ _ _ _ _ V Plain Reads Env Ready Reach Step Same) as [Fn Keep].
-    split.
-    + destruct Reach as (fuel & init & first & Neg & Start & Run).
-      exists fuel,init,first. split; [exact Neg|]. split; [exact Start|]. eapply rt_trans; [exact Run|now apply rt_step,OpenLocated.located_core].
-    + split; [exact Fn|]. rewrite Fn. intros n Need N Skip d Slot. apply Keep; auto.
-      intro Written. exact (Skip (Defs n N Written d Slot)).
-  - auto.
-  - destruct (First Reach) as (Mid & Fn & A). destruct (Last Mid) as (End & Eq & B).
-    split; [exact End|]. split; [congruence|]. intros n Need N Skip d Slot.
-    destruct (B n Need N Skip d Slot) as [Earlier Same]. rewrite Eq in N,Slot.
-    destruct (A n Earlier N Skip d Slot) as [Old Cell]. split; [exact Old|now rewrite Same,Cell].
+  intros lo V P R G M Path Steps. split.
+  - destruct Path as (fuel & init & first & Neg & Start & Run).
+    exists fuel,init,first. exact (conj Neg (conj Start (append_core _ _ _ _ _ Run (local_run _ _ _ _ _ Steps)))).
+  - exact (proj2 (carry_path_body _ _ _ _ _ V P R G (reached_body _ _ _ _ V P R G M Path) Steps)).
 Qed.
 
 Theorem carry_path w md ge c l next results :

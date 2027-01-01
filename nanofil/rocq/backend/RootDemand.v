@@ -10,20 +10,20 @@ From Backend Require Import Amd64Word Amd64Machine Amd64Memory Amd64Flow Amd64St
   SelectScalar SelectFootprint SelectForwardKeep SelectFlow.
 Import ListNotations.
 Local Open Scope Z_scope.
-Lemma local_demands_member w md ge c s l u next v K ro results :
+Lemma local_demands_body w md ge s l u next v K ro results :
   let lo := layout_of md in
   validated md -> plain_module md -> no_dropped_reads md -> program_environment md ge ->
-  In (IFunc (call_function c)) md -> reached md ge c l -> local_path ge lo results l next ->
+  body_history md l -> local_path ge lo results l next ->
   slot_flow lo s l u (lf_store (lc_frame next)) v results ->
   SelectRep.active md s l u -> SelectRep.active md s next v -> metadata_kept w u v -> lc_mem next = lc_mem l ->
   body_demands w md l u K ro -> body_demands w md next v K ro.
 Proof.
-  intros lo V Plain Reads Env Ready Path Steps [_ Flow] (pl & rc & _ & _ & Before) (pl' & rc' & _ & _ & After) Meta Mem (Old & Roots & Homes).
-  destruct (carry_path_member _ _ _ _ _ _ V Plain Reads Env Ready Path Steps) as (_ & Fn & Carry).
+  intros lo V Plain Reads Env Path Steps [_ Flow] (pl & rc & _ & _ & Before) (pl' & rc' & _ & _ & After) Meta Mem (Old & Roots & Homes).
+  destruct (carry_path_body _ _ _ _ _ V Plain Reads Env Path Steps) as (_ & Fn & Carry).
   pose proof (proj1 (body_frame _ _ _ _ _ Before)) as BP.
   pose proof (proj1 (body_frame _ _ _ _ _ After)) as BP'.
   split.
-  2: { eapply SelectForwardKeep.keep_member with (K:=K); [exact V|exact Plain|exact Reads|exact Env|exact Ready|exact Path|exact Steps|auto|exact Old|exact Roots|exact Homes|].
+  2: { eapply SelectForwardKeep.keep_body with (K:=K); [exact V|exact Plain|exact Reads|exact Env|exact Path|exact Steps|auto|exact Old|exact Roots|exact Homes|].
        intros n [addr cap] d Class Slot Read. cbn zeta. rewrite BP in Old. rewrite BP,BP'.
        change (body (lo_place lo (lf_fn (lc_frame next))) rc' s (lf_store (lc_frame next)) v) in After. rewrite Fn in After.
        assert (Member : In (n,P) (pm_temps (lo_place lo (lf_fn (lc_frame l))))) by (unfold lo,layout_of; now rewrite allocated_inventory).
@@ -51,4 +51,18 @@ Proof.
   - rewrite Bits, <- Cap. eapply Old; [|exact Use|simpl; tauto|exact Input|exact Lower].
     unfold pm,lo,layout_of in Decl. now rewrite allocated_inventory in Decl.
   - rewrite Null. now apply null_home.
+Qed.
+
+(** An ordinary call binds the same arguments that it saves. Its
+    execution supplies the history used by the shared proof. *)
+Lemma local_demands_member w md ge c s l u next v K ro results :
+  let lo := layout_of md in
+  validated md -> plain_module md -> no_dropped_reads md -> program_environment md ge ->
+  In (IFunc (call_function c)) md -> reached md ge c l -> local_path ge lo results l next ->
+  slot_flow lo s l u (lf_store (lc_frame next)) v results ->
+  SelectRep.active md s l u -> SelectRep.active md s next v -> metadata_kept w u v -> lc_mem next = lc_mem l ->
+  body_demands w md l u K ro -> body_demands w md next v K ro.
+Proof.
+  intros lo V P R G M Path.
+  exact (local_demands_body w md ge s l u next v K ro results V P R G (reached_body _ _ _ _ V P R G M Path)).
 Qed.

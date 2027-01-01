@@ -133,17 +133,16 @@ Definition seed md l p ptr :=
   needed f (lf_at fr) p /\ read_temp (lo_place (layout_of md) f) (lf_store fr) p P = Some (WPtr ptr) /\
   exists a n r al, 0 < n /\ access_res (lc_mem l) a (ptr_cap ptr) n r al = Some ok.
 
-Lemma prior_member md ge c l next p q ptr :
+Lemma prior_body md ge l next p q ptr :
   validated md -> plain_module md -> no_dropped_reads md -> program_environment md ge ->
-  In (IFunc (call_function c)) md -> reached md ge c l -> lstep ge (layout_of md) l next -> lc_callers next = lc_callers l ->
+  body_history md l -> lstep ge (layout_of md) l next -> lc_callers next = lc_callers l ->
   forward_window md (lc_frame next) p q ptr ->
   let fr := lc_frame l in let pm := lo_place (layout_of md) (lf_fn fr) in
   (forward_window md fr p q ptr /\ forall h, occupies pm p P h -> lf_store (lc_frame next) h = lf_store fr h) \/
   (seed md l p ptr /\ read_temp pm (lf_store (lc_frame next)) p P = Some (WPtr ptr)).
 Proof.
-  intros V Plain Reads Env Ready Reach Step Same.
+  intros V Plain Reads Env (state & Inv & _) Step Same.
   pose proof (needed_layout md V Plain Reads) as Layout.
-  destruct (reached_live_member _ _ _ _ V Plain Reads Env Ready Reach) as (state & Inv & History & _).
   destruct Env as [G _]. subst md. set (lo := layout_of (ge_module ge)) in *.
   destruct Step as [lf ds m fuel s0 d s1 s2 s3 f pm L S Callers During W After| |];
     try solve [cbn [lc_callers] in Same; apply (f_equal (@length _)) in Same; simpl in Same; lia].
@@ -240,29 +239,30 @@ Lemma prior w md ge c l next p q ptr :
   (forward_window md fr p q ptr /\ forall h, occupies pm p P h -> lf_store (lc_frame next) h = lf_store fr h) \/
   (seed md l p ptr /\ read_temp pm (lf_store (lc_frame next)) p P = Some (WPtr ptr)).
 Proof.
-  intros V P R G Ready.
-  exact (prior_member md ge c l next p q ptr V P R G (proj1 (proj1 (SelectRuntime.ready_at _ _ _ Ready)))).
+  intros V P R G Ready Path.
+  exact (prior_body md ge l next p q ptr V P R G
+    (reached_body _ _ _ _ V P R G (proj1 (proj1 (SelectRuntime.ready_at _ _ _ Ready))) Path)).
 Qed.
 
 (** A fragment may contain the check itself. In that case we recover
     the pointer at the check, when the IR still needs it. Otherwise
     the previous fragment already supplied the address and root. *)
-Lemma trace_member md ge c l next results p q ptr :
+Lemma trace_body md ge l next results p q ptr :
   validated md -> plain_module md -> no_dropped_reads md -> program_environment md ge ->
-  In (IFunc (call_function c)) md -> reached md ge c l -> local_path ge (layout_of md) results l next ->
+  body_history md l -> local_path ge (layout_of md) results l next ->
   forward_window md (lc_frame next) p q ptr ->
   let fr := lc_frame l in let pm := lo_place (layout_of md) (lf_fn fr) in
   (forward_window md fr p q ptr /\ forall h, occupies pm p P h -> lf_store (lc_frame next) h = lf_store fr h) \/
   ((exists mid, local_path ge (layout_of md) results l mid /\ seed md mid p ptr) /\
     read_temp pm (lf_store (lc_frame next)) p P = Some (WPtr ptr)).
 Proof.
-  intros V Plain Reads Env Ready Reach Steps. revert Reach.
+  intros V Plain Reads Env Reach Steps. revert Reach.
   induction Steps as [x y (Step & Same & Regions & Defs)|x|x y z First IH Last JH]; intros Reach Win.
-  - destruct (prior_member _ _ _ _ _ _ _ _ V Plain Reads Env Ready Reach Step Same Win) as [Old|[Input Read]].
+  - destruct (prior_body _ _ _ _ _ _ _ V Plain Reads Env Reach Step Same Win) as [Old|[Input Read]].
     + now left.
     + right. split; [exists x; split; [apply rt_refl|exact Input]|exact Read].
   - left; auto.
-  - destruct (carry_path_member _ _ _ _ _ _ V Plain Reads Env Ready Reach First) as (Mid & Fn & _).
+  - destruct (carry_path_body _ _ _ _ _ V Plain Reads Env Reach First) as (Mid & Fn & _).
     specialize (JH Mid Win). cbn zeta in JH. rewrite Fn in JH.
     destruct JH as [[Earlier Keep]|[[a [Prefix Check]] Read]].
     + destruct (IH Reach Earlier) as [[Old Eq]|[Origin Read]].
@@ -281,8 +281,9 @@ Lemma trace w md ge c l next results p q ptr :
   ((exists mid, local_path ge (layout_of md) results l mid /\ seed md mid p ptr) /\
     read_temp pm (lf_store (lc_frame next)) p P = Some (WPtr ptr)).
 Proof.
-  intros V P R G Ready.
-  exact (trace_member md ge c l next results p q ptr V P R G (proj1 (proj1 (SelectRuntime.ready_at _ _ _ Ready)))).
+  intros V P R G Ready Path.
+  exact (trace_body md ge l next results p q ptr V P R G
+    (reached_body _ _ _ _ V P R G (proj1 (proj1 (SelectRuntime.ready_at _ _ _ Ready))) Path)).
 Qed.
 
 (** The caller resumes immediately after the call that suspended it.

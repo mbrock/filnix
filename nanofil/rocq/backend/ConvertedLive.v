@@ -81,27 +81,42 @@ Proof.
 Qed.
 
 From Backend Require Import Amd64Word Amd64StaticUsesLines SelectMapFlow SelectStack SelectFlow SelectWindows.
-From Backend Require ProviderRoot RootRecovery SelectLocalHomes SelectAuxPrivate.
+From Backend Require ProviderRoot RootRecovery SelectLocalHomes SelectAuxPrivate RootDemand.
 Local Open Scope Z_scope.
+
+(** The packet binds converted parameters and saves the original
+    words for later reads. The allocator needs only the history of
+    writes to the resulting frame, regardless of the calling convention. *)
+Lemma local_demands E w md ge c ys s l u next v K ro results :
+  let lo := layout_of md in
+  program_ok md ge -> In (IFunc (call_function c)) md -> RemoteReplay.replay E md ge c ys l ->
+  local_path ge lo results l next -> slot_flow lo s l u (lf_store (lc_frame next)) v results ->
+  SelectRep.active md s l u -> SelectRep.active md s next v -> metadata_kept w u v -> lc_mem next = lc_mem l ->
+  body_demands w md l u K ro -> body_demands w md next v K ro.
+Proof.
+  intros lo (V & Plain & Reads & Env) Member Replay.
+  destruct (RemoteReplay.path _ _ _ _ _ _ Replay) as (fuel & fr & st & _ & Frame & Load & Path).
+  destruct (PacketRun.packet_run _ _ V Plain Reads ge _ (ys,call_arguments c) _ _ _ _ (proj1 Env) Member Frame Load l Path)
+    as (state & Run & Link & _).
+  refine (RootDemand.local_demands_body w md ge s l u next v K ro results V Plain Reads Env _).
+  exists state. split; [exact Link|].
+  exact (PacketRun.packet_history _ _ _ _ (ys,call_arguments c) _ _ _ _ V Plain (proj1 Env) Member Frame Run).
+Qed.
 
 (** The adapter saves its registers above the private frame. The
     machine's slot writes preserve those bytes and the collector's map.
-    The remaining premise follows live pointers through the packet body. *)
+    Both replays follow the same instructions to the next cut. *)
 Lemma advance E w md os {rt} (a : addresses rt (output_lines os)) ge c ys l pc u next j v before flags call words ctx :
   program_ok md ge -> origin_links w rt -> MissEntry.entry w md c before flags call ys words ctx ->
   ConvertedCut.first E w md os a ge c ys c l pc u ->
   (exists x, SelectDriver.site os md x next j) -> item_start os md j -> frame_ready next ->
   (forall inner, ConvertedCut.anchor w md os a c ys inner u -> active_frame w md os a inner (call_machine inner) l u ->
     SelectRep.active md (call_machine inner) next v /\ private_step ge (layout_of md) (call_machine inner) l u next v) ->
-  (forall s results K ro, RemoteReplay.replay LinkedIR.E_boundary md ge c ys l ->
-    local_path ge (layout_of md) results l next -> slot_flow (layout_of md) s l u (lf_store (lc_frame next)) v results ->
-    SelectRep.active md s l u -> SelectRep.active md s next v -> metadata_kept w u v -> lc_mem next = lc_mem l ->
-    body_demands w md l u K ro -> body_demands w md next v K ro) ->
   ConvertedCut.first E w md os a ge c ys c next j v.
 Proof.
   intros Program Origins ((Member & _ & _ & _ & Preserve & _) & _ & _ & _ & _ & No & _ & _ & _ & _ & _ & (_ & Apart & _) & _)
     (_ & _ & _ & CS & Fn & Before & Actual & Types & Account & Bank & Back & Old & inner & Anchor & Frame)
-    Site Begin Control Change Carry.
+    Site Begin Control Change.
   destruct (Change inner Anchor Frame) as (After & (Mem & Callers & _ & Map & Same & Bytes) & results & Path & (Locals & _ & Words) & Slots).
   pose proof Anchor as (pl0 & base0 & resume0 & _ & _ & _ & _ & Return0 & _ & _ & Loan0 & _).
   assert (Root : ProviderRoot.root c inner) by exact (conj (proj1 Return0) (conj (proj1 (proj2 Return0)) Loan0)).
@@ -132,7 +147,8 @@ Proof.
              intros d Good Free _. exact (Words _ (SelectMoves.slot_align _ _ _ _ Good) Free).
         * rewrite Mem. rewrite (proj1 Prior) in Demand. intros d _. exact (flow_row _ _ _ _ _ _ _ _ _ _ _ _ Plan Ctx Slots Metadata Demand d).
         * now rewrite Mem.
-      + destruct (Carry _ results K ro Types Path Slots (here _ _ _ _ _ _ _ _ Frame) After Metadata Mem (conj Demand Forward)) as [Live More].
+      + destruct (local_demands E w md ge c ys _ l u next v K ro results Program Member Actual Path Slots
+          (here _ _ _ _ _ _ _ _ Frame) After Metadata Mem (conj Demand Forward)) as [Live More].
         split; [exact (conj (proj2 Next Live) More)|apply Waiting]. exists []. rewrite Callers,CS. now split. }
   pose proof (SelectForwardKeep.regions _ _ _ _ _ Path) as Regions.
   split; [reflexivity|]. split; [exact Site|]. split; [exact Begin|]. split.

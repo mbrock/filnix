@@ -13,10 +13,10 @@ Local Open Scope Z_scope.
 Lemma regions ge lo results l next : local_path ge lo results l next -> m_regions (lc_mem next) = m_regions (lc_mem l).
 Proof. intro Path. induction Path as [x y (_ & _ & Same & _)|x|x y z _ A _ B]; congruence. Qed.
 
-Lemma keep_member w md ge c l next results (K : SelectFootprint.tracked) ro u (more : SelectFootprint.tracked) v :
+Lemma keep_body w md ge l next results (K : SelectFootprint.tracked) ro u (more : SelectFootprint.tracked) v :
   let pm := lo_place (layout_of md) (lf_fn (lc_frame l)) in
   validated md -> plain_module md -> no_dropped_reads md -> program_environment md ge ->
-  In (IFunc (call_function c)) md -> reached md ge c l -> local_path ge (layout_of md) results l next ->
+  body_history md l -> local_path ge (layout_of md) results l next ->
   (forall b, K b -> more b) ->
   demands w md K (lc_mem l) ro u (lc_frame l) (get_reg S64 RBP u) [] ->
   forward_roots md K ro l u -> forward_homes md l ->
@@ -27,14 +27,14 @@ Lemma keep_member w md ge c l next results (K : SelectFootprint.tracked) ro u (m
     home_lower w more (lc_mem l) ro u b (ptr_cap ptr)) ->
   forward_roots md more ro next v /\ forward_homes md next.
 Proof.
-  intros pm V Plain Reads Env Ready Reach Steps Grow Old Roots Homes New.
-  destruct (carry_path_member _ _ _ _ _ _ V Plain Reads Env Ready Reach Steps) as (_ & Fn & _).
+  intros pm V Plain Reads Env Reach Steps Grow Old Roots Homes New.
+  destruct (carry_path_body _ _ _ _ _ V Plain Reads Env Reach Steps) as (_ & Fn & _).
   pose proof (regions _ _ _ _ _ Steps) as Mem.
   assert (Transfer : forall b cap, native_root (lc_mem l) ro b cap -> native_root (lc_mem next) ro b cap).
   { intros b cap [|d obj Found]; [constructor|eapply RegionRoot; rewrite Mem; exact Found]. }
   assert (Held : forward_homes md next).
   { intros p q ptr Win. cbn zeta. rewrite Fn.
-    destruct (trace_member _ _ _ _ _ _ _ _ _ V Plain Reads Env Ready Reach Steps Win) as [[Prev Same]|[_ Cell]]; [|exact Cell].
+    destruct (trace_body _ _ _ _ _ _ _ _ V Plain Reads Env Reach Steps Win) as [[Prev Same]|[_ Cell]]; [|exact Cell].
     unfold read_temp. rewrite !Same by (unfold occupies; auto). exact (Homes _ _ _ Prev). }
   split; [|exact Held]. intros p q ptr Win off Slot lw.
   pose proof (Held _ _ _ Win) as Cell. pose proof (proj1 (proj2 Win)) as Class.
@@ -42,14 +42,14 @@ Proof.
   assert (Input : home_lower w more (lc_mem l) ro u lw (ptr_cap ptr) /\
     exists a n r al, 0 < n /\ access_res (lc_mem l) a (ptr_cap ptr) n r al = Some ok).
   { pose proof (New _ _ off Class Slot Cell) as Update.
-    destruct (trace_member _ _ _ _ _ _ _ _ _ V Plain Reads Env Ready Reach Steps Win)
+    destruct (trace_body _ _ _ _ _ _ _ _ V Plain Reads Env Reach Steps Win)
       as [[Prev Same]|[[mid [Prefix [Need [Read (a & n & r & al & Pos & OK)]]]] _]].
     - destruct (Roots _ _ _ Prev off Slot) as (Ret & Native & Access). split; [|exact Access].
       destruct Update as [[_ Bits]|Home]; [|exact Home]. change (lw = word_at u (get_reg S64 RBP u - off)) in Bits. rewrite Bits.
       left. left. split; [exact Native|right; destruct Ret as (i & Eq & Keep); exists i; auto].
     - unfold access_res in OK. rewrite (regions _ _ _ _ _ Prefix) in OK.
       split; [|exists a,n,r,al; auto]. destruct Update as [[Other Bits]|Home]; [|exact Home].
-      destruct (carry_path_member _ _ _ _ _ _ V Plain Reads Env Ready Reach Prefix) as (_ & Eq & Carry).
+      destruct (carry_path_body _ _ _ _ _ V Plain Reads Env Reach Prefix) as (_ & Eq & Carry).
       destruct (Carry _ Need ltac:(now rewrite Eq) Other off ltac:(now rewrite Eq)) as [Earlier Input].
       rewrite Input in Read. change (lw = word_at u (get_reg S64 RBP u - off)) in Bits. rewrite Bits.
       destruct (Old _ _ Class Earlier ltac:(simpl; tauto) Read _ Slot) as [[(Root & Ret)|Dead]|[Named|[Opaque|(k & i & SpecialCap & _) ]]].
@@ -67,6 +67,24 @@ Proof.
   - rewrite Cap in OK. discriminate.
   - rewrite Cap in OK. discriminate.
   - rewrite Cap in OK. discriminate.
+Qed.
+
+Lemma keep_member w md ge c l next results (K : SelectFootprint.tracked) ro u (more : SelectFootprint.tracked) v :
+  let pm := lo_place (layout_of md) (lf_fn (lc_frame l)) in
+  validated md -> plain_module md -> no_dropped_reads md -> program_environment md ge ->
+  In (IFunc (call_function c)) md -> reached md ge c l -> local_path ge (layout_of md) results l next ->
+  (forall b, K b -> more b) ->
+  demands w md K (lc_mem l) ro u (lc_frame l) (get_reg S64 RBP u) [] ->
+  forward_roots md K ro l u -> forward_homes md l ->
+  (forall p ptr off, In (p,P) (function_temps (lf_fn (lc_frame l))) ->
+    pm_lower pm p = HSlot off -> read_temp pm (lf_store (lc_frame next)) p P = Some (WPtr ptr) ->
+    let b := word_at v (get_reg S64 RBP v - off) in
+    (~ In p results /\ b = word_at u (get_reg S64 RBP u - off)) \/
+    home_lower w more (lc_mem l) ro u b (ptr_cap ptr)) ->
+  forward_roots md more ro next v /\ forward_homes md next.
+Proof.
+  intros pm V P R G M Path.
+  exact (keep_body w md ge l next results K ro u more v V P R G (reached_body _ _ _ _ V P R G M Path)).
 Qed.
 
 Lemma keep w md ge c l next results (K : SelectFootprint.tracked) ro u (more : SelectFootprint.tracked) v :
