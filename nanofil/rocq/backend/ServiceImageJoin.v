@@ -3,14 +3,66 @@
     the scalar work between the service reply and the return. *)
 From Stdlib Require Import List ZArith.
 From Nanofil Require Import Term Maps Syntax Values Semantics.
-From Backend Require Import Asm Regs Amd64Word Amd64Memory Amd64Machine Amd64File
+From Backend Require Import Asm Plan Layout Emit Regs Amd64Word Amd64Memory Amd64Machine Amd64File
   Amd64Compiled Amd64AuditCompiler Located Gimso SelectTerms SelectDriver SelectRuntime
   SelectInv SelectImport SelectImportLane SelectRouting SelectCompare ImageViews ServiceRequest.
 From Backend Require SelectCrossEdge SelectFamilies SelectDynamicForm SelectWindows OpaqueSite
   OpaqueService OpaqueLoader ServiceFirst ServiceBranch BufferedOrigin ServicePrefix Lift ImagePolicy
-  JointFamilies JointInvariant SendCut DirectManifest NextChoice ServiceStraight ServiceLinkedGuard ServiceImageAccess.
+  JointFamilies JointInvariant SendCut DirectManifest NextChoice ServiceStraight ServiceLinkedGuard ServiceImageAccess
+  ImageLibraryLines.
 Import ListNotations.
 Local Open Scope Z_scope.
+
+Section ReturnLines.
+Import ImageLibraryLines.
+
+(** The emitter accumulates the moves for a tuple in reverse order.
+    Reversing them cannot introduce a call. *)
+Lemma reverse xs ys : ordinary xs = true -> ordinary ys = true -> ordinary (rev_append xs ys) = true.
+Proof.
+  rewrite rev_append_rev,append. unfold ordinary. rewrite !forallb_forall.
+  intros X Y. split; [intros x H; apply X; now apply in_rev|exact Y].
+Qed.
+
+Lemma lower rc v r : ordinary (rlower_load rc v r) = true.
+Proof.
+  destruct v; try reflexivity. unfold rlower_load,lower_load,slot_load,with_slot.
+  destruct (slot _ _); reflexivity.
+Qed.
+
+Lemma tuple rc ws rs acc : ordinary acc = true -> ordinary (rtyped_return_loads_acc rc ws rs acc) = true.
+Proof.
+  revert rs acc. induction ws as [|w ws IH]; intros [|r rs] acc Ok; cbn [rtyped_return_loads_acc];
+    try solve [apply reverse; [exact Ok|reflexivity]].
+  apply IH. apply reverse; [|exact Ok]. destruct w,r; try reflexivity; try apply load_value; try apply lower.
+  apply append. split; [apply load_value|destruct k; reflexivity].
+Qed.
+
+(** A return restores the saved registers and unlinks the frame with
+    moves. Neither operation can redirect execution to another file. *)
+Lemma epilogue rc p : ordinary (rframe_pop rc ++ rsuccess rc p) = true.
+Proof.
+  apply append. split.
+  - unfold rframe_pop. destruct (rc_framed rc); [|reflexivity].
+    unfold frame_pop,slot_load,with_slot. destruct (slot _ _); reflexivity.
+  - destruct p; [|reflexivity]. unfold rsuccess,rleave_ret.
+    induction (rc_saves rc) as [|h t IH]; [reflexivity|exact IH].
+Qed.
+
+Lemma local_return x : SelectFamilies.fam_return x = true -> ordinary (emitted x) = true.
+Proof.
+  intros Family. destruct (SelectFamilies.exit_spec x Family) as (n & eb & p & Act & Jump & Ok).
+  unfold emitted. rewrite Act,Jump. destruct p as [|r v p| |ks vs|vs|p|]; try discriminate;
+    cbn [rejump_lines rpjump_lines].
+  - apply append. split; [|apply epilogue]. destruct r as [k| | |]; try reflexivity.
+    destruct k; cbn [rret_value]; try reflexivity; try apply load_value;
+      apply append; split; first [apply load_value|apply lower|reflexivity].
+  - apply append. split; [|apply epilogue]. destruct (result_registers _ _ _); [apply tuple|]; reflexivity.
+  - destruct vs as [|v [|z [|h t]]]; try reflexivity.
+    apply append. split; [apply load_value|]. apply append. split; [apply load_value|apply epilogue].
+  - apply epilogue.
+Qed.
+End ReturnLines.
 
 Section Caller.
 Context {count : nat} {arms : JointFamilies.tests count}.
@@ -45,7 +97,6 @@ Theorem checked extra locate units relocate library provide marks root first_cal
   SelectFamilies.fam_dynamic_for true md x = true ->
   lookup p (view (lo_place (layout_of md) f) st) = Some (WPtr (OpaqueService.pointer addr)) ->
   In addr (ge_opaque ge) -> read_at S64 (bytes initial) (addr + 16) <> sig ->
-  (forall y, In y (items md) -> SelectFamilies.fam_return y = true -> stays_on route (emitted y)) ->
   ServiceStraight.check os md n x = true ->
   exists tmp tail xs key,
     let q := Ask addr tmp lab (binding_of (context x) dst) argv tail jump xs in
@@ -54,7 +105,7 @@ Theorem checked extra locate units relocate library provide marks root first_cal
     ServiceImageAccess.safe raw locate relocate V providers i extra svc os a ge c
       (ServiceFirst.grant extra svc L w md os a ge route c q b x eb idx p l pc) pc u.
 Proof.
-  intros w f pc l Named Entry File Check Runtime Record Path Policy Prefix Built Site Head Act Dec Family Value Member Miss Stay Test.
+  intros w f pc l Named Entry File Check Runtime Record Path Policy Prefix Built Site Head Act Dec Family Value Member Miss Test.
   destruct (ServiceLinkedGuard.joint (arms:=arms) raw V providers i extra locate units relocate root first_call
     evidence linked services D c pc u os a route Policy Prefix) as [Reach Transfer].
   destruct (ServiceLinkedGuard.first (arms:=arms) raw V providers i extra locate units relocate library provide marks
@@ -63,7 +114,8 @@ Proof.
     Value Member Miss) as (tmp & tail & xs & key & Key & Body & Guard).
   exists tmp,tail,xs,key. split; [exact Key|]. split; [exact Body|]. intros svc b Name Supply.
   destruct Record as [_ [Ready _ _ _ _ _ _ _ Program _ _]].
-  destruct (Guard svc b n Name Supply (ServiceStraight.continues extra svc L w md os a ge route c Program Built Stay
+  destruct (Guard svc b n Name Supply (ServiceStraight.continues extra svc L w md os a ge route c Program Built
+    (fun y _ Ret => ImageLibraryLines.plain route _ (local_return y Ret))
     n st locals lab body jump m fuel x ord eb off op idx dst p sig argv size cells need results addr tmp tail xs
     Site Body Act Dec Family Test)) as [Reached Segment].
   exact (ServiceImageAccess.combined raw locate units relocate V providers i extra svc D
