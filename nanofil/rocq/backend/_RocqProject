@@ -2918,6 +2918,10 @@ ColdExclusive.v
 ColdPermission.v
 ColdAliases.v
 ColdGetter.v
+ColdJoint.v
+ColdAlternative.v
+ColdLocks.v
+ColdDispatch.v
 ColdAddress.v
 ColdAtomic.v
 ColdWalk.v
