@@ -3297,3 +3297,5 @@ ColdStartupControl.v
 SelectOrigin.v
 SelectChoice.v
 SelectChoiceItems.v
+ScalarInventory.v
+ScalarInventoryControl.v
