@@ -5,7 +5,7 @@ From Stdlib Require Import List Bool ZArith.
 From Nanofil Require Import Term Syntax Semantics.
 From Backend Require Import Asm Layout SelectDriver SelectRuntime SelectCrossEdge
   SelectImport SelectIndirectLink FunctionImage ImageViews Inventory.
-From Backend Require Sites NextChoice DirectManifest SelectFamilies SelectDynamicForm
+From Backend Require ImageEnvironment Sites NextChoice DirectManifest SelectFamilies SelectDynamicForm
   SelectImportLane SelectReservation SelectRep Hit OutsideRow ImageFold Indirect.
 Local Open Scope Z_scope.
 Section Image.
@@ -16,11 +16,11 @@ Variable V : @views count.
 Variable providers : list (name * id).
 Variable locate : Z -> option (id * nat).
 Variable marks : id -> bool.
-Variable T : I.table.
+Variable T : ImageEnvironment.table.
 Variable i : id.
 Let owner := DirectManifest.owner providers.
 Let files := NextChoice.image raw owner V.
-Let names := map I.key (I.functions T).
+Let names := map ImageEnvironment.key (ImageEnvironment.functions T).
 Variable row : call_result -> list arg -> Z -> name -> bool.
 (** The adapter checker rejects a matching outside tag. A caller with
     a separate service grant can check its outside entries differently
@@ -40,13 +40,13 @@ Definition check_by os x :=
         forallb (row d args tag) names
       | None => false end
     | None => false end
-  | _ => false end && forallb (assigned raw V providers i) (I.functions T) && forallb (Sites.distinct T) (I.functions T).
-Lemma distinct_by os x : check_by os x = true -> forallb (Sites.distinct T) (I.functions T) = true.
+  | _ => false end && forallb (assigned raw V providers i) (ImageEnvironment.functions T) && forallb (Sites.distinct T) (ImageEnvironment.functions T).
+Lemma distinct_by os x : check_by os x = true -> forallb (Sites.distinct T) (ImageEnvironment.functions T) = true.
 Proof. unfold check_by. now rewrite andb_true_iff; intros [_ H]. Qed.
 Lemma inventory_by os x : Indirect.registry raw V providers T -> check_by os x = true ->
   SelectFamilies.fam_dynamic_for true (program (files i)) x = true /\
   forallb (Sites.edge_ok raw V providers marks i) providers = true /\
-  coverage raw V providers T i names /\ forallb (Sites.distinct T) (I.functions T) = true.
+  coverage raw V providers T i names /\ forallb (Sites.distinct T) (ImageEnvironment.functions T) = true.
 Proof.
   intros [Good Env] Test. unfold check_by in Test. rewrite !andb_true_iff in Test.
   destruct Test as [[[[[Family Edges] _] _] Rows] Unique].

@@ -3,6 +3,9 @@
     use different rules to return to their callers. *)
 From Backend Require PacketPointer PacketPointerSegment SendCut PushPlan ImageWords.
 From Backend Require PacketLocalJoin PointerLocal PacketCross PacketOutside PacketFixed RemoteConsumer.
+From Backend Require OutsideCheck OutsideChoice OutsideDispatch OutsideEvidence OutsideRow OutsideService CallerTag
+  RemoteFixedSite RemoteVariadic PointerPlan FixedActivation OpenIR.
+From Nanofil Require Import ExternalMachine.
 From Stdlib Require Import String List ZArith Bool Lia Relations.
 From Stdlib Require Fin.
 From Nanofil Require Import Term Maps Syntax Values Memory Semantics Steps.
@@ -128,6 +131,77 @@ Proof.
       (Runtime i) portable (fun _ _ _ _ _ _ Exit => Exit (fun _ => eq_refl)) _ _ _).
   - exact (PacketOutside.outside_by raw locate units relocate V providers library provide marks root first Gates linked services i D shared
       portable _ (grant i PacketPointer.outside) _ (fun _ _ _ _ _ Given => Given)).
+Qed.
+
+(** The check identifies the entry but cannot say how a library routine
+    changes memory. The runtime owes a reply at the checked PC on a
+    match and the declared adapter contract on a miss. *)
+Definition answers i os x T cap := forall ord eb pos op idx out p tag args size cells need results n base,
+  let d := binding_of (context x) out in let w := at_file V i in
+  SelectDriver.action x = Instruction ord eb pos op ->
+  SelectDynamicForm.decode op = Some (idx,out,p,tag,args,size,cells,need,results) ->
+  cap = Fn n -> Inventory.outside T n base -> DirectManifest.owner providers n = None ->
+  if tag =? OutsideRow.object_tag w n then
+    forall q g entry key D s, OutsideDispatch.checked_pc (raw i) os x = Some q ->
+      site_name s = n -> site_result s = d -> site_args s = args ->
+      OutsideChoice.selected (DirectManifest.owner providers) files locate i (active_world V i D) shared s tag g entry key ->
+      forall how c l xs v, OutsideService.service (extra:=extra) files locate i (active_world V i D)
+        shared how c l s xs g tag entry key q v
+  else forall g, OutsideRow.lookup w n = Some g ->
+    OutsideRow.route tag (OutsideRow.object_tag w n) = Some OutsideRow.Adapter ->
+    exists generic key, forall D, OutsideRow.row (OpenIR.E_roots extra) files locate i (active_world V i D)
+      (JointFamilies.abort arms) n base g generic key OutsideRow.Adapter (OutsideRow.object_tag w n) d args.
+
+Lemma authorize i os x T row sig cap :
+  OutsideCheck.check raw locate V providers marks T shared i row os x = true -> answers i os x T cap ->
+  PacketOutside.grant (extra:=extra) (arms:=arms) raw locate V providers i shared T os x sig cap.
+Proof.
+  intros Check Reply n base ord eb pos op idx out p args size cells need results Eq Out Own Act Dec.
+  specialize (Reply ord eb pos op idx out p sig args size cells need results n base Act Dec Eq Out Own).
+  destruct (Z.eqb_spec sig (OutsideRow.object_tag (at_file V i) n)) as [Same|Miss].
+  - destruct (OutsideCheck.hit raw locate V providers marks T shared i row os x ord eb pos op idx out p sig args size cells need results
+      _ n base Check Act Dec eq_refl Out Own Same) as (q & g & entry & key & PC & Select).
+    exists q. split; [exact PC|]. unfold OutsideEvidence.row,OutsideChoice.choose,OutsideRow.route.
+    rewrite Own,<- Same,Z.eqb_refl. exists g,entry,key. intros D s Name Res Args.
+    pose proof (Select D s Name Res Args) as Choice.
+    exact (conj Choice (Reply q g entry key D s PC Name Res Args Choice)).
+  - destruct (OutsideCheck.miss raw locate V providers marks T shared i row os x ord eb pos op idx out p sig args size cells need results
+      _ n base Check Act Dec eq_refl Out Own Miss) as (g & Decl & Route).
+    destruct (Reply g Decl Route) as (generic & key & Rows). exists g,generic,key. now split.
+Qed.
+
+(** One mixed check supplies the remote scan and all three instruction
+    cases. The check says nothing about unnamed pointers, so the caller
+    must still exclude them at each enabled site. *)
+Theorem checked_packets T read
+    (Gates : SendCut.named (extra:=extra) (arms:=arms) raw V providers locate units relocate library provide marks root first)
+    (Local : PointerPlan.named_only (JointFamilies.local arms))
+    (Initial : FixedActivation.admission (at_file V root) (files root) first)
+    (Scan : forall i, RemoteFixedSite.combined raw locate V providers read ptr i = true /\ RemoteVariadic.stable V read i)
+    (Runtime : forall i os x, ptr i os x = true -> Indirect.child_runtime raw V providers)
+    (Reg : Indirect.registry raw V providers T)
+    (Low : forall n, function_lower (shared_world V) n = ImageEnvironment.lower T n)
+    (Supply : forall i os x, force_pieces (module_code_allocated (program (files i))) = Some os ->
+      In x (items (program (files i))) -> ptr i os x = true ->
+      OutsideCheck.check raw locate V providers marks T shared i (CallerTag.mixed raw locate V providers marks read i) os x = true /\
+      PointerLocal.loaded raw V providers T i x /\ Indirect.clear raw V providers i x /\
+      forall D addr lw cap, PacketPointer.classified raw V providers i D PacketPointer.outside T addr lw cap -> answers i os x T cap)
+    linked services :
+  Rows.adapter_by (extra:=extra) ptr raw locate units relocate V providers root first linked services portable ptr /\
+  Rows.buffered_by (extra:=extra) ptr raw locate units relocate V providers root first linked services portable ptr.
+Proof.
+  refine (packets Gates _ Runtime _ linked services).
+  - right. exists read. split; [exact Local|]. split; [exact Initial|]. split; [|exact Scan].
+    intros i os x Build Item On. pose proof (proj1 (Supply i os x Build Item On)) as Check.
+    unfold OutsideCheck.check in Check. apply andb_true_iff in Check as [_ Site].
+    exists T,(OutsideCheck.outside raw locate V providers T shared i). exact (conj Low Site).
+  - intros i D os x Build Item On. destruct (Supply i os x Build Item On) as (Check & Load & Clear & Reply).
+    pose proof Check as Site. unfold OutsideCheck.check in Site. apply andb_true_iff in Site as [_ Site].
+    exists T,(CallerTag.mixed raw locate V providers marks read i),(OutsideCheck.outside raw locate V providers T shared i).
+    refine (conj Reg (conj Low (conj Site (conj Clear (conj _ (conj Load _)))))).
+    + exists read,(OutsideCheck.outside raw locate V providers T shared i). exact Site.
+    + intros kind addr lw cap ord eb pos op idx out p sig args size cells need results Act Dec Target.
+      destruct kind; [exact I|exact I|exact (authorize i os x T _ sig cap Check (Reply D addr lw cap Target))].
 Qed.
 
 (** The image proof can use the two calling conventions as soon as it
