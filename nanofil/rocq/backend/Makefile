@@ -574,7 +574,7 @@ AMD64 = Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Asm Amd64Xmm Amd64Tota
   SetjmpSites SetjmpReturn SetjmpSitesLoop \
   RemoteVariadic RemoteFixedRow RemoteFixedControl RemoteActivation RemoteResume RemoteReceipt RemoteReplay RemoteEnd RemoteActual \
   ConvertedCut RemoteCell RemoteJoint RemoteCompatible RemoteCursor \
-  ConvertedLive ConvertedExit RemoteSnapshot RemoteGrant RemoteAllocation RemoteStore RemoteRows RemoteHistory RemoteConsumer \
+  ConvertedLive ConvertedExit RemoteSnapshot RemoteGrant RemoteAllocation RemoteStore RemoteBranch RemoteRows RemoteHistory RemoteConsumer \
   ConvertedLocal ConvertedInvoke \
   SetjmpExit SetjmpResult SetjmpExitLoop \
   ServiceCopy ServiceBack RemoteFixed RemoteShort RemoteTransfer

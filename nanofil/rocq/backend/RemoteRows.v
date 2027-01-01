@@ -9,7 +9,7 @@ From Backend Require BufferedStoreRetained RemoteStore BufferedOrigin BufferedBa
   JointPolicy LinkedIR ImageOrigin ImagePolicy SelectFastCall Ownership DirectGrants JointCallProof
   AdapterRows RemoteActual RemoteCursor MissEntry ConvertedExit ConvertedCut ConvertedDelivery BufferEntry
   SelectWindows SelectInv ImageLibraryLines Amd64StaticUsesLines SelectCursorForm RemoteSnapshot PacketTransfer
-  DirectEntry Indirect FixedActivation LinkedRows Push GenericMiss Eligible RemoteJoint SelectReturn.
+  DirectEntry Indirect FixedActivation LinkedRows Push GenericMiss Eligible RemoteJoint SelectReturn RemoteBranch.
 Import ListNotations.
 
 Definition loans {rt ls} {a:addresses rt ls} (m:routing a) w md c outside :=
@@ -37,7 +37,7 @@ Definition terminal x := match action x with
   | _ => fam_return x && ImageLibraryLines.ordinary (emitted x) end.
 
 Definition simple md f := forallb (fun x => negb (name_eqb (fn_name (fn x)) (fn_name f)) ||
-  terminal x || SelectCursorForm.fam_snapshot x || SelectAllocForm.fam_alloc x || RemoteStore.accepts x) (items md).
+  terminal x || SelectCursorForm.fam_snapshot x || SelectAllocForm.fam_alloc x || RemoteStore.accepts x || RemoteBranch.accepts x) (items md).
 
 Lemma restart E w md os rt (a:addresses rt (output_lines os)) (m:routing a) ge c ys call K ro words rc :
   force_pieces (module_code_allocated md) = Some os -> SelectInv.program_ok md ge -> returns_outside a c ->
@@ -52,6 +52,8 @@ Proof.
   pose proof Site as (X & Fn & _ & Match).
   pose proof (proj1 (forallb_forall _ _) Check x X) as Ok.
   cbv beta in Ok. rewrite <- Fn,Name in Ok. unfold name_eqb in Ok. rewrite term_eqb_refl in Ok.
+  apply orb_true_iff in Ok as [Ok|Test].
+  2: exact (RemoteBranch.branch E w md os a m ge c ys call K Build Labels Honest Program ro words rc x l p u Ready Site Test Reach First).
   apply orb_true_iff in Ok as [Ok|Store].
   2: exact (RemoteStore.run E w md os a ge m x c ys call K ro words rc l p u Honest Build Labels Program Ready (conj Out Support) Stable Store Site Reach First).
   apply orb_true_iff in Ok as [Ok|Alloc].
