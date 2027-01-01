@@ -8,7 +8,7 @@ From Backend Require Import Asm Layout Amd64Machine Amd64Flow Amd64ProcedureLoop
   SelectTerms SelectRuntime SelectImport SelectCrossEdge FunctionImage ImageViews ImageExtended FileCuts.
 From Backend Require DirectManifest NextChoice Push BufferedOrigin BufferedEvent UniqueCheck NativeEntry
   SelectReturn Joint LibraryOffer JointInvariant JointFamilies JointPolicy PacketDriver BufferEntry SelectLibrary.
-From Backend Require PacketChild PacketReady LocalExclude.
+From Backend Require PacketChild PacketReady LocalExclude SendCut.
 Import ListNotations.
 Section PrivateRoots.
 Context {extra : list Values.ptr}.
@@ -37,17 +37,15 @@ Hypothesis Return : JointFamilies.PReturn (extra:=extra) raw locate units reloca
 
 (** The child starts with the return address that the machine pushed.
     The extended history records which caller supplied its arguments. *)
-Lemma push i D c how : JointFamilies.PacketRow (extra:=extra) raw locate units relocate V providers start first i D c how.
+Lemma ordinary (Named : SendCut.named (extra:=extra) (arms:=arms) raw V providers locate units relocate library provide mark start first)
+    i D c (Plain : BufferedOrigin.fixed_buffer c = false) :
+  JointFamilies.PacketRow (extra:=extra) raw locate units relocate V providers start first i D c BufferedOrigin.ordinary.
 Proof.
   intros log p u j q v rest site b xs m F thread d r A B w k child receive Cross Why Entry Ask Get Def Route Unique Account.
-  destruct (BufferedOrigin.fixed_buffer c) eqn:Plain.
-  { exact (proj2 (proj2 (JointFamilies.fixed_rows (extra:=extra) arms _ _ _ _ _ _ _ _ _ _ _ Gates i D c how (proj1 Entry) Plain))
-      log p u j q v rest site b xs m F thread d r Cross Why Entry Ask Get Def Route Unique Account). }
   destruct Cross as (Run & _ & _ & op & suf & args & h & At & Step).
   destruct Entry as (Called & _ & _ & Honest & _ & Anchor & Frame & Space & _).
   apply (proj1 (StackWindow.physical_space w c Plain)) in Space.
-  pose proof (JointFamilies.bindings arms _ _ _ _ _ _ _ _ _ _ _ Gates i D c how Called Plain) as Eq. subst how.
-  destruct Gates as (Built & _ & _ & _ & Laws & Scan & Check & (Pass & _) & _ & Load & Runtime & _).
+  destruct Named as (Built & _ & _ & _ & Laws & Scan & Check & Pass & _ & Load & Runtime & _).
   pose proof (proj1 (UniqueCheck.away files locate relocate i _ _ _ _ _ _ _ Step)) as Away.
   assert (Machine : v = call_machine child).
   { fold owner files in Step. unfold FunctionImage.step in Step. rewrite Away in Step. unfold enter_local in Step.
@@ -78,6 +76,17 @@ Proof.
     exists site,b,xs,m,F,thread,r. exact (conj eq_refl (conj Fixed (conj Get (conj Def Route)))).
   - split; [|exact (conj Anchor2 (conj Frame2 (conj Space2 (conj Window (conj (fun _ => Link) Roots)))))].
     change (line_at (addr B) (SelectReturn.caller_pc (call_machine child)) = None). rewrite Pc. exact (proj2 Unique j (proj1 Get)).
+Qed.
+
+Lemma push i D c how : JointFamilies.PacketRow (extra:=extra) raw locate units relocate V providers start first i D c how.
+Proof.
+  intros log p u j q v rest site b xs m F thread d r A B w k child receive Cross Why Entry.
+  destruct (BufferedOrigin.fixed_buffer c) eqn:Plain.
+  - exact (proj2 (proj2 (JointFamilies.fixed_rows (extra:=extra) arms _ _ _ _ _ _ _ _ _ _ _ Gates i D c how (proj1 Entry) Plain))
+      log p u j q v rest site b xs m F thread d r Cross Why Entry).
+  - pose proof (JointFamilies.bindings arms _ _ _ _ _ _ _ _ _ _ _ Gates i D c how (proj1 Entry) Plain) as Eq. subst how.
+    exact (ordinary (SendCut.named_before (extra:=extra) (arms:=arms) raw V providers _ _ _ _ _ _ _ _
+      (JointFamilies.before_rows arms _ _ _ _ _ _ _ _ _ _ _ Gates)) i D c Plain log p u j q v rest site b xs m F thread d r Cross Why Entry).
 Qed.
 
 Variable Linked : image_linked files locate units relocate.

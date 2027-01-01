@@ -418,7 +418,7 @@ AMD64 = Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Asm Amd64Xmm Amd64Tota
   JointSend JointSegment RowsAtCut RuntimePath FixedFree NamedRoutes \
   LocalLine FixedGetter JointFixed Fixed Join FixedExternal JointOpen \
   LocalGetterFacts LocalGetterHelper LocalGetterCold LocalGetterCall AdapterLocalGetter \
-  OriginStack OriginFixed OriginTarget DirectChild JointVisits JointRemaining \
+  OriginStack OriginFixed OriginTarget DirectChild PortableChildren JointVisits JointRemaining \
   PointerPlan PointerBinding PointerPath PointerStop PointerVisit PointerMiss PointerDestination \
   PointerRefusal PointerTarget PointerReady MissPacket PointerChild PointerPacket PointerLeave \
   PointerForeign PointerHandlers JointAssembly \

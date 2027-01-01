@@ -35,15 +35,13 @@ Hypothesis Check : forallb (fun i => DirectEntry.check V first i (program (files
 Hypothesis Runtime : Joint.RuntimeAtChild_roots (extra:=extra) raw units V providers locate relocate start first.
 Context {arms : JointFamilies.tests count}.
 Hypothesis FixedRows : JointFamilies.FixedRows (extra:=extra) arms raw locate units relocate V providers start first.
-Lemma direct : forall i D c how, JointFamilies.DirectRow (extra:=extra) raw locate units relocate V providers start first i D c how.
+Lemma ordinary i D c (Plain : BufferedOrigin.fixed_buffer c = false) :
+  JointFamilies.DirectRow (extra:=extra) raw locate units relocate V providers start first i D c BufferedOrigin.ordinary.
 Proof.
-  intros i D c how p u j q site b xs m F thread d name A B w k child
+  intros p u j q site b xs m F thread d name A B w k child
     Entry Room Over Route Ask Account Reached.
-  destruct (BufferedOrigin.fixed_buffer c) eqn:Plain.
-  { exact (proj1 (proj2 (FixedRows i D c how (proj1 Entry) Plain)) p u j q site b xs m F thread d name Entry Room Over Route Ask Account Reached). }
   destruct Entry as (Called & _ & _ & Honest & _ & Anchor & Frame & Space & _).
   apply (proj1 (StackWindow.physical_space w c Plain)) in Space.
-  pose proof (PlainBinding _ _ _ _ Called Plain) as Eq. subst how.
   assert (Honest2 : honest (active_world V j d) (rt B)).
   { apply (Runtime i D c BufferedOrigin.ordinary p u j q d child Frame Called); [|exact Reached].
     destruct Ask as [Ord|[Buf Ask]].
@@ -100,6 +98,15 @@ Proof.
     unfold BufferedOrigin.lender at 2. rewrite Off. eapply StackWindow.child; [exact Fixed|rewrite StackWindow.machine_of_lender; exact (proj1 Anchor2)|exact Enter|exact Base|exact Less|].
     rewrite StackWindow.machine_of_lender.
     destruct Frame as [->|(_ & _ & [_ High] & _)]; lia.
+Qed.
+
+Lemma direct : forall i D c how, JointFamilies.DirectRow (extra:=extra) raw locate units relocate V providers start first i D c how.
+Proof.
+  intros i D c how p u j q site b xs m F thread d name A B w k child Entry.
+  destruct (BufferedOrigin.fixed_buffer c) eqn:Plain.
+  - exact (proj1 (proj2 (FixedRows i D c how (proj1 Entry) Plain)) p u j q site b xs m F thread d name Entry).
+  - pose proof (PlainBinding _ _ _ _ (proj1 Entry) Plain) as Eq. subst how.
+    exact (ordinary i D c Plain p u j q site b xs m F thread d name Entry).
 Qed.
 End Image.
 End PrivateRoots.
