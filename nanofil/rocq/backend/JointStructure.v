@@ -6,8 +6,8 @@ From Stdlib Require Import List String Bool ZArith Lia.
 From Nanofil Require Import Term Syntax Validate.
 From Nanofil Require Steps.
 From Backend Require Import Asm Plan Regs SelectCrossEdge ImageViews SelectDriver SelectFamilies SelectInvoke.
-From Backend Require AdapterListing Amd64StaticUsesLines ImageLocalBindings SelectCallee SelectLayout.
-From Backend Require DirectGetter DirectManifest Dispatch Joint JointItems LibraryOffer
+From Backend Require AdapterListing Amd64StaticUsesLines ImageLocalBindings SelectCallee SelectLayout SelectNamedTarget.
+From Backend Require DirectGetter DirectManifest Dispatch Joint JointItems LibraryEmpty LibraryOffer
   NextChoice PacketChoice ScalarInventory SelectLocalBudget SelectObligations ServiceImageJoin WeakTarget.
 From Backend Require Amd64AuditCompiler Amd64EncodeLabels DirectFrame Encode GetterSource Gimso
   ImageEnvironment SelectGetterLink SelectPlain SelectRetains SelectScope SelectValidated.
@@ -143,6 +143,33 @@ Proof.
   rewrite !orb_false_r in Family. exact (proj1 (orb_true_iff _ _) Family).
 Qed.
 
+(** A local variadic call prevents the file from passing the shortcut
+    for files without local calls. The original block contains the call,
+    and its name resolves to a definition in this very module. *)
+Lemma variadic_call md x : In x (items md) -> fam_variadic md x = true ->
+  DirectFrame.flat md (fun _ => true) = false.
+Proof.
+  intros X Call. rewrite <- ordinary_variadic in Call. unfold thunk_with in Call.
+  destruct (action x) as [| |j eb off op| |]; try discriminate.
+  destruct (decode_named (unmark op)) as [[[[idx d] [|n tag]] args]|]; try discriminate.
+  destruct (nth_error _ _) as [b|] eqn:B; [|discriminate].
+  apply andb_true_iff in Call as [_ Call]. rewrite !andb_true_iff in Call.
+  destruct Call as [[[_ Src] _] Target].
+  destruct tag,d; try discriminate. unfold SelectNamedTarget.accepts in Target.
+  destruct (Semantics.find_direct n md) as [[g|]|] eqn:Found; try discriminate.
+  destruct (source_spec _ _ _ _ Src) as (rest & Eq & _).
+  apply Bool.not_true_iff_false. intro Flat.
+  assert (Out : SelectScope.outgoing md (fun _ => false) (fn x)).
+  { intros block inst Hit I.
+    pose proof (nth_error_In _ _ (proj1 (SelectWindows.item_facts _ _ X))) as Member.
+    pose proof (proj1 (forallb_forall _ _) Flat _ Member) as All.
+    exact (proj1 (forallb_forall _ _) (proj1 (forallb_forall _ _) All _ Hit) _ I). }
+  refine (Bool.diff_false_true (SelectScope.direct _ _ _ _ _ _ _ _ Out (nth_error_In _ _ B) _ Found)).
+  unfold SelectDirect.call_suffix in Eq.
+  apply (LibraryEmpty.suffix _ (SelectAccessSource.preceding (firstn off (eb_insts eb)))).
+  rewrite Eq. now left.
+Qed.
+
 Section Image.
 Context {count : nat}.
 Local Abbreviation id := (Fin.t count).
@@ -257,14 +284,12 @@ Proof.
 Qed.
 End Compiled.
 
-(** A file that makes no local calls needs no table of local targets.
-    Otherwise each local variadic call needs its adapter. The linker
-    also decides which files may keep local objects across calls. *)
+(** Each local variadic call needs its adapter. The linker also
+    decides which files may keep local objects across calls. *)
 Definition bindings :=
   (protected_leaf i = true -> Joint.has raw V providers i = false) /\
   Joint.packet_values (at_file V i) md = true /\
-  (DirectFrame.flat md (fun _ => true) = false ->
-    forall x, In x (items md) -> fam_variadic md x = true -> local i os x = true) /\
+  (forall x, In x (items md) -> fam_variadic md x = true -> local i os x = true) /\
   forall x, In x (items md) -> adapter x /\ (needs_route x = true -> route x).
 
 (** The linker sees the ordinary compiler's output. Its symbol table
@@ -295,6 +320,9 @@ Proof.
   rewrite Built,!andb_true_iff,orb_true_iff,andb_true_iff. fold selected.
   rewrite (selection Valid Built Same Unique),Bodies,(inventory _ _ _ Valid Compiled).
   unfold bindings. rewrite negb_true_iff,andb_false_iff.
+  assert (Flat : DirectFrame.flat md (fun _ => true) = true ->
+      forall x, In x (items md) -> fam_variadic md x = true -> local i os x = true).
+  { intros F x X Call. rewrite (variadic_call _ _ X Call) in F. discriminate. }
   destruct (protected_leaf i),(DirectFrame.flat md (fun _ => true)); intuition discriminate.
 Qed.
 End Unit.
