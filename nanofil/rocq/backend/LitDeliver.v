@@ -16,7 +16,7 @@ Local Open Scope Z_scope.
 Lemma base_frame input : DirectGrants.frame first input -> limit input = 131072 /\ tls input = 128 /\ 98312 <= stack input <= 131400.
 Proof. intros [->|(L & T & R & _)]; [vm_compute; easy|]. change (98312 <= stack input < 131400) in R. split; [exact L|]. split; [exact T|lia]. Qed.
 Section Return.
-From Backend Require LitSlot LitEffects.
+From Backend Require LitSlot LitEffects ProviderReply.
 From Backend Require PrivateHeap PrivateLiteral LitEntry.
 
 From Nanofil Require Import ExternalCalls.
@@ -84,7 +84,7 @@ Proof.
   { intros x X Y Z. unfold t,reply. cbn [set_reg set_bytes bytes]. unfold write_at.
     rewrite !write_bytes_outside by (cbn; lia). auto. }
   destruct (PrivateLiteral.delivery [cell] LitFiles.world first (outer F) m s (kept F) (readonly F) (arrays F) cell slot checked (or_introl eq_refl) eq_refl Heap) as (r0 & _ & _ & ReadOnly).
-  destruct Heap as [Hist Locks Caches Storage Published Apart (_ & _ & Auth & _) Metadata].
+  pose proof Heap as [Hist Locks Caches Storage Published Apart (_ & _ & Auth & _) Metadata].
   change (history s m) in Hist. pose proof Hist as [Region [Keep Agree]].
   pose proof (Storage s eq_refl ltac:(intros; now split)) as Real.
   rewrite Old in LiveTag by lia.
@@ -113,11 +113,22 @@ Proof.
   pose proof (LitLinks.warm _ _ Hist) as (_ & _ & A0 & A1).
   pose proof (Published PublishedData.key (Cache 16 64) false eq_refl) as (_ & _ & Pub).
   destruct (Pub ltac:(change (word_at s 16 <> 0); change (word_at s 16 = 64) in A0; rewrite A0;discriminate) ltac:(change (word_at s 24 <> 0); change (word_at s 24 = 64) in A1; rewrite A1;discriminate)) as (_ & _ & KG & RG & _).
-  assert (New : heap_on J out flag (fun _ => 0) t).
-  { eapply LitSlot.rebuild; [exact Hist|exact Real|exact Next|exact Auth|reflexivity|intros; apply Bytes;lia|auto|reflexivity| | |intros;now split|].
-    - symmetry. exact (LitLinks.plain _ _ _ _ _ Hist Real _ _ KG GlobalAt).
-    - intros; repeat split.
-    - intro; exact Canon. }
+  assert (Before : history u m).
+  { split; [eapply LitLinks.phase_move; [exact Region|reflexivity|intros; apply Old; lia|reflexivity]|].
+    split; [intros x X; rewrite Old by (unfold fixed in X; lia); apply Keep; exact X|].
+    intros x X. rewrite Old by lia. apply Agree; exact X. }
+  assert (Joined : heap_on J m flag (fun _ => 0) u).
+  { eapply LitSlot.rebuild; [exact Hist|exact Real|exact Before|exact Auth|reflexivity|intros; apply Old;lia|auto|reflexivity| |intros;repeat split|intros;now split|auto].
+    symmetry. exact (LitLinks.plain _ _ _ _ _ Hist Real _ _ KG GlobalAt). }
+  assert (Step : ProviderReply.helper (outer F) J flag m u out t).
+  { exists u. split; [reflexivity|]. split; [reflexivity|]. split; [|left; now split].
+    intros x X. unfold cc,cc_at in X. rewrite T0 in X. split; [|reflexivity].
+    unfold t,reply. cbn [set_reg set_bytes bytes]. unfold write_at. rewrite !write_bytes_outside by (cbn; lia). reflexivity. }
+  set (base := mkFunctionCall (call_label first) (call_function first) [] m (outer F)).
+  destruct (ProviderReply.packet shared base (fun d => d = base) (kept F) m (readonly F) (arrays F) s J flag
+    (fun _ => 0) u out t Heap eq_refl (LitEffects.keep s u m m (kept F) (readonly F) (arrays F) J flag (fun _ => 0) (fun d => d = base)
+      ltac:(intros d ->; exact (LitEffects.clear_frame _ Base)) Before Auth Auth Joined) Step eq_refl)
+    as (_ & Stored & Protected & Shadows).
   assert (Meta : metadata_kept shared s t).
   { intros x X. split; [apply Bytes; pose proof (LitLinks.meta caller x X); lia|reflexivity]. }
   assert (High : forall x, stack s + 8 <= x -> word_at t x = word_at s x).
@@ -170,18 +181,13 @@ Proof.
     - exact Next.
     - change (coherent t (lock_state shared (bytes t) (tls (outer F)))). rewrite Lock. apply LockHelpers.clean.
     - change (caches_apart (outer F) (lock_state shared (bytes t) (tls (outer F)))). rewrite Lock. intros g Bad. contradiction.
-    - intros v Map Change. eapply LitLinks.move; [exact Next|exact New|exact Auth|exact Map|].
-      intros x X. apply (proj1 (Change x ltac:(unfold cc,cc_at; rewrite L0,T0; unfold stack_slack; lia))).
+    - exact Stored.
     - intros n g f E. destruct (published_entry _ _ _ E) as (-> & -> & ->).
       destruct (LitLinks.warm _ _ Next) as (A & B & C & Pair). split; [exact A|]. split; [exact B|].
       intros _ _. split; [exact C|]. split; [exact Pair|]. split; [now left|]. split; [exact RG|].
       exists PublishedData.obj. split; [exact GlobalAt|now split].
-    - apply SelectRebind.apart_same.
-      set (base := mkFunctionCall (call_label first) (call_function first) [] m (outer F)).
-      pose proof (LitEffects.keep s t m out (kept F) (readonly F) (arrays F) J flag (fun _ => 0)
-        (fun d => d = base) ltac:(intros d ->; exact (LitEffects.clear_frame _ Base)) Next Auth Auth New) as (_ & _ & _ & _ & K & _).
-      exact (K base eq_refl Apart).
-    - eapply LitLinks.no_shadow; [exact Next|exact New|exact Auth].
+    - apply SelectRebind.apart_same. exact Protected.
+    - apply SelectRebind.rules_same. exact Shadows.
     - intros x X. split; [rewrite (proj1 (Meta x X)); exact (proj1 (Metadata x X))|exact (proj2 (Metadata x X))]. }
   split; [exact Lock|]. split; [exact Back|]. split; [rewrite T0,L0; exact (eq_trans T Limit)|].
   split.

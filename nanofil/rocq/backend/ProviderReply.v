@@ -32,17 +32,14 @@ Definition helper s (J : tracked) ro m u n v := exists t,
 (** We compare all the shadow bytes with the original machine. This
     includes the boxes behind tagged entries. The helper need not
     preserve any particular values in the result packet. *)
-Theorem transfer w s K P m ro arr u n v : let J := promote K P in
-  private_heap s K m ro arr u -> private_part s K P m ro arr u ->
+Theorem transfer_joined w s J m ro arr u n v :
+  private_heap s J m ro arr u ->
   protected_apart w s J m arr u -> shadow_rules w s J m arr u ->
   helper s J ro m u n v -> lock_state w (bytes v) (tls s) = lock_state w (bytes u) (tls s) ->
   m_regions n = m_regions m /\ private_heap s J n ro arr v /\
   protected_apart w s J n arr v /\ shadow_rules w s J n arr v.
 Proof.
-  intros J Caller Provider Apart Rules (t & Map & Last & Packet & Write) Lock.
-  assert (Both : private_heap s J m ro arr u).
-  { intros y M C. destruct (Provider y M C) as (D & L & R).
-    exact (expose _ _ _ _ _ _ (Caller y M C) D L R). }
+  intros Both Apart Rules (t & Map & Last & Packet & Write) Lock.
   pose proof (Both u eq_refl ltac:(intros; now split)) as Heap.
   assert (Store : m_regions n = m_regions m /\ m_aux n = m_aux m /\ private_heap s J n ro arr t /\
     forall b obj, J b -> object_region b (m_regions m) = Some obj ->
@@ -72,6 +69,34 @@ Proof.
   - split.
     + eapply protected_transport; [exact Apart|exact Heap|exact Regions|exact Lock|exact Keep].
     + eapply shadow_transport; [exact Rules|exact Heap|auto|auto|exact Regions|exact Aux|congruence|exact Lock|exact Keep].
+Qed.
+
+(** A provider with a separate record of its private objects can join
+    them to the caller's heap before it handles the request. *)
+Theorem transfer w s K P m ro arr u n v : let J := promote K P in
+  private_heap s K m ro arr u -> private_part s K P m ro arr u ->
+  protected_apart w s J m arr u -> shadow_rules w s J m arr u ->
+  helper s J ro m u n v -> lock_state w (bytes v) (tls s) = lock_state w (bytes u) (tls s) ->
+  m_regions n = m_regions m /\ private_heap s J n ro arr v /\
+  protected_apart w s J n arr v /\ shadow_rules w s J n arr v.
+Proof.
+  intros J Caller Provider. apply transfer_joined.
+  intros y M C. destruct (Provider y M C) as (D & L & R).
+  exact (expose _ _ _ _ _ _ (Caller y M C) D L R).
+Qed.
+
+(** A buffered call pushes a return address. The provider can use its
+    ordinary heap rule to expose the cell on the machine before that
+    push. The helper then writes its reply into the thread's packet. *)
+Theorem packet w c loan K m ro arr pushed J flag aux u n v : let s := call_machine c in
+  retained w s m pushed K ro arr -> loan c ->
+  keeps_heap w K loan pushed u m ro arr J m flag aux ->
+  helper s J flag m u n v -> lock_state w (bytes v) (tls s) = lock_state w (bytes u) (tls s) ->
+  m_regions n = m_regions m /\ private_heap s J n flag aux v /\
+  protected_apart w s J n aux v /\ shadow_rules w s J n aux v.
+Proof.
+  intros s [_ _ _ Storage _ Apart Rules _] L (_ & _ & _ & Shadow & Protect & _ & Store).
+  exact (transfer_joined w s J m flag aux u n v (Store c L Storage) (Protect c L Apart) (Shadow c L Rules)).
 Qed.
 
 (** A fast service supplies its IR effect and calling convention. The
