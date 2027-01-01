@@ -19,12 +19,21 @@ Let owner := DirectManifest.owner providers.
 Let files := NextChoice.image raw owner V.
 Let L := NextChoice.links files owner.
 Import ListNotations.
-Lemma inputs i D os (a:addresses (rt (files i)) (output_lines os)) x ord eb pos op idx out p sig size cells need results s c l parent xs :
+(** The caller can prepare its arguments before it knows who owns the target. *)
+Lemma family i os x : Indirect.requires_roots raw locate V providers extra marks abort ptr ->
+  ptr i os x = true -> SelectFamilies.fam_dynamic_for true (program (files i)) x = true.
+Proof.
+  intros Need On.
+  destruct (Need (ex_intro _ i (ex_intro _ os (ex_intro _ x On)))) as (T & _ & _ & _ & _ & Full).
+  pose proof (proj1 (Full i os x On)) as Ok.
+  unfold Sites.full,Sites.check,Sites.site_ok in Ok. do 5 apply andb_true_iff in Ok as [Ok _]. exact Ok.
+Qed.
+
+Lemma dynamic i D os (a:addresses (rt (files i)) (output_lines os)) x ord eb pos op idx out p sig size cells need results s c l parent xs :
   let w := active_world V i D in let A := files i in let md := program A in let ge := env A in
   let args := site_args s in let lf := lc_frame l in let pm := lo_place (layout_of md) (lf_fn lf) in
   let R := fun u lw cap => forall K ro, active_demands w md c l u K ro -> home_lower w K (lc_mem l) ro u lw cap in
-  Indirect.requires_roots raw locate V providers extra marks abort ptr ->
-  ptr i os x = true -> SelectDriver.action x = Instruction ord eb pos op ->
+  SelectFamilies.fam_dynamic_for true md x = true -> SelectDriver.action x = Instruction ord eb pos op ->
   SelectDynamicForm.decode op = Some (idx,out,p,sig,args,size,cells,need,results) ->
   In x (items md) -> lf_fn lf = fn x -> program_ok md ge -> ready w md c ->
   open_reached LinkedIR.E_boundary md ge c l -> indirect_site ge (config_of (layout_of md) l) s ->
@@ -33,10 +42,7 @@ Lemma inputs i D os (a:addresses (rt (files i)) (output_lines os)) x ord eb pos 
   forall u, active_frame w md os a c parent l u -> exists zs,
     SelectMixed.mixed (context x) parent u (view pm (lf_store lf)) (R u) args xs zs.
 Proof.
-  intros w A md ge args lf pm R Need On Act Dec X Fn (Valid & Plain & Reads & Env) Ready Path Site Args.
-  destruct (Need (ex_intro _ i (ex_intro _ os (ex_intro _ x On)))) as (T & _ & _ & _ & _ & Full).
-  pose proof (proj1 (Full i os x On)) as Ok.
-  unfold Sites.full,Sites.check,Sites.site_ok in Ok. do 5 apply andb_true_iff in Ok as [Ok _].
+  intros w A md ge args lf pm R Ok Act Dec X Fn (Valid & Plain & Reads & Env) Ready Path Site Args.
   unfold SelectFamilies.fam_dynamic_for,SelectDynamicForm.admits in Ok. rewrite Act,Dec in Ok.
   destruct (nth_error _ _) as [b|]; [|discriminate]. apply andb_true_iff in Ok as [_ Ok].
   destruct (slot _ _) as [aux|]; [|discriminate]. destruct (Abi.call_signature _ _) as [actual|]; [|discriminate].
@@ -62,4 +68,7 @@ Proof.
   pose proof (SelectMixed.mixed_values _ _ _ _ _ _ _ _ ge Given) as Values.
   exists zs. replace xs with ys; [exact Given|]. assert (Some ys = Some xs) by exact (eq_trans (eq_sym Values) Args). congruence.
 Qed.
+Definition inputs i D os a x ord eb pos op idx out p sig size cells need results s c l parent xs
+    (Need:Indirect.requires_roots raw locate V providers extra marks abort ptr) (On:ptr i os x = true) :=
+  dynamic i D os a x ord eb pos op idx out p sig size cells need results s c l parent xs (family i os x Need On).
 End Image.

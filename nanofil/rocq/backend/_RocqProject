@@ -2592,6 +2592,8 @@ PrivateOwners.v
 OwnerControl.v
 LocalExclude.v
 OutsideRow.v
+OutsideFast.v
+OutsideChoice.v
 OutsideReplay.v
 OutsideReply.v
 Room.v
@@ -3051,6 +3053,13 @@ PacketOutsideBack.v
 PacketOutsideFixed.v
 PacketOutsideRun.v
 PacketOutside.v
+OutsideService.v
+PacketOutsideService.v
+OutsideBridge.v
+OutsideEvidence.v
+OutsideDispatch.v
+OutsideFastControl.v
+OutsideEvidenceControl.v
 PacketLocalCases.v
 PacketLocalInvoke.v
 PacketLocalHit.v
