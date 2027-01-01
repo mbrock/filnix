@@ -3312,11 +3312,12 @@ ColdFastSupply.v
 ColdNestedRows.v
 ColdRemoteExternal.v
 ColdNested.v
+ColdPlan.v
+ColdPlanScan.v
 ColdPortable.v
 ColdStandard.v
 ColdPortableSafety.v
 ColdExtent.v
-ColdPlan.v
 ScalarInventory.v
 ScalarInventoryControl.v
 ScalarFrame.v

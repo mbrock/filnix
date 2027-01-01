@@ -12,7 +12,7 @@ From Backend Require Import Amd64Word Amd64Machine SelectTerms SelectCrossEdge F
 From Backend Require DirectManifest NextChoice Joint JointFamilies MixedCalls MixedStart Ownership Resolution
   Placement PacketManifest DirectEntry LinkedSafety ImageBuild ImageEnvironment Indirect IndirectStartup
   LocalStartup RemoteFixedSite PortableCrossing PortableStart CheckedStart DirectInventory
-  ColdAlternative ColdMemory ColdScan ColdStartup.
+  ColdAlternative ColdMemory ColdScan ColdPlanScan ColdStartup.
 
 Section Start.
 Context (image : LinkedSafety.linked_image) (choices : LinkedSafety.routing_choices image)
@@ -57,14 +57,15 @@ Definition wider : LinkedSafety.routing_choices image := {|
 Definition tests nested ps marker os functions sample :=
   PortableStart.check_by image wider runtime V start ok nested (ColdMemory.shadows data ps) hs
     (ColdMemory.payload s ps) v label f n a abort shared extra ks e frames gs marker os functions sample.
-Definition scan := ColdStartup.scan image choices runtime V start data hs s ok frames gs (sent n a e).
 
-(** The loader collects the tables first. It then checks each table
-    against the packet that the caller actually sends, which includes
-    the environment pointer that the first function never receives. *)
+(** The loader collects the tables once from the compiler's plans.
+    It checks those same rows against the packet that the caller sends,
+    including the environment pointer that the first function never receives. *)
+Definition isolated (ps : list ColdMemory.patch) :=
+  forallb (fun r => ColdScan.isolated raw V names data start (sent n a e) (fst r) (List.length (snd r))) ps.
 Definition prepare nested marker os functions sample :=
-  match ColdScan.inventory raw locate relocate V names T data hs s frames gs with
-  | Some ps => if scan && ColdMemory.check data hs s ps && tests nested ps marker os functions sample
+  match ColdPlanScan.inventory raw locate relocate V names T data hs s frames gs with
+  | Some ps => if isolated ps && ColdMemory.check data hs s ps && tests nested ps marker os functions sample
                then Some ps else None
   | None => None end.
 
@@ -79,11 +80,15 @@ Let arms := MixedCalls.arms raw units relocate V names ptr abort.
 Lemma startup marker os functions sample :
   ColdStartup.prepare image choices runtime V start data hs s machine0 label f n a ok extra e frames gs marker os functions sample =
   match ColdScan.inventory raw locate relocate V names T data hs s frames gs with
-  | Some ps => if scan && (ColdMemory.check data hs s ps && DirectInventory.check (at_file V start) (program (files start)) v &&
+  | Some ps => if isolated ps && (ColdMemory.check data hs s ps && DirectInventory.check (at_file V start) (program (files start)) v &&
       CheckedStart.tests image wider runtime V start (ColdMemory.shadows data ps) hs (ColdMemory.payload s ps) v
         label f n a ok extra ks e frames gs marker os functions sample) then Some ps else None
   | None => None end.
-Proof. reflexivity. Qed.
+Proof.
+  unfold ColdStartup.prepare,ColdStartup.scan,ColdScan.check.
+  unfold raw,locate,relocate,names,points,count,base,T.
+  match goal with |- (match ?rows with _ => _ end) = _ => destruct rows; reflexivity end.
+Qed.
 
 (** The combined check says exactly what its parts say. Each part is a
     boolean test, so this result assumes nothing about the runtime. The
@@ -110,10 +115,12 @@ Theorem exact nested marker os functions sample ps :
   IndirectStartup.check raw V names T request v = true.
 Proof.
   rewrite startup. unfold prepare.
+  rewrite (ColdPlanScan.inventory_exact raw locate relocate V names T data hs s frames gs
+    (ColdPlanScan.from_build _ _ _ _ _ _ ok (LinkedSafety.choose image choices) runtime (fun _ _ => None))).
   destruct (ColdScan.inventory raw locate relocate V names T data hs s frames gs) as [rows|];
     [|split; [discriminate|intros [No _]; discriminate]].
   split.
-  - destruct (scan && ColdMemory.check data hs s rows && tests nested rows marker os functions sample) eqn:Pass; [|discriminate].
+  - destruct (isolated rows && ColdMemory.check data hs s rows && tests nested rows marker os functions sample) eqn:Pass; [|discriminate].
     intro Eq. injection Eq as Eq. subst rows. rewrite !andb_true_iff in Pass. destruct Pass as [[Packet Memory] Tests].
     unfold tests,PortableStart.check_by,MixedStart.check_by in Tests. rewrite !andb_true_iff in Tests.
     destruct Tests as [[[[[[[[Resolve Place] Providers] Inventory] [Valid Dispatch]] JointCheck] LocalTest] Objects] Checked].
