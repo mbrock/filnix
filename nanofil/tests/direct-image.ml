@@ -146,7 +146,7 @@ let table = {labels0=(fun i -> labels.(i)); inventory;
   reserve=(fun _ j n -> TAtom (Printf.sprintf "reserve.%d.%s" (Option.value ~default:(-1) j) (name_text n)));
   fast=Hashtbl.find_opt fasts; outside=(fun _ -> false);
   origins0=(fun i -> List.map (fun (j,n,k,o,a) -> ((if i=j then Some (n,k) else None),o),a) !origins);
-  singleton_base=zero}
+  singleton_base=zero; opaque_rows=[]}
 let choose i x = List.find_map (fun (s,y) -> if x=y then Some s else None) labels.(num i)
 let relocate = resolve table patches
 let views = {shared_world=view table 0 arena_world; rows_of=(fun i -> cache_at table (num i));
