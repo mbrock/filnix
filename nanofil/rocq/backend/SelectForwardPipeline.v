@@ -8,13 +8,13 @@ From Nanofil Require Import Term Maps Syntax Validate Transport Evidence Dominan
 From Backend Require Import Checks CheckReuse CheckRenew HalfCheck Schedule CheckGuard CheckHoist
   FreshChecks SelectForwardWindow.
 From Backend Require CheckReuseProof CheckRenewProof HalfCheckProof ScheduleProof CheckGuardProof
-  CheckHoistProof Pizlonate PizlonateProof PizlonateEvidenceProof SelectForwardSource LocatedForward.
+  CheckHoistProof Pizlonate PizlonateProof PizlonateEvidenceProof SelectForwardSource LocatedForward LocatedAllocation.
 Import ListNotations.
 
 Definition allowed mode i : Prop := match i with
   | Let _ _ (CheckAhead _ _ _ _ _) _ => mode = CMSchedule
-  | Let _ _ (RenewIf _ _ _ _) _ => mode = CMGuard
-  | Let _ _ (CheckLimit _ _ _ _) _ => mode = CMHoist
+  | Let _ _ (SpanTest _ _ | RenewIf _ _ _ _) _ => mode = CMGuard
+  | Let _ _ (Limit _ | CheckLimit _ _ _ _) _ => mode = CMHoist
   | _ => True end.
 
 Definition body mode f := forall b i, In b (fn_blocks f) -> In i (b_insts b) -> allowed mode i.
@@ -56,7 +56,7 @@ Proof.
   - destruct (back _ _ _ _ (CheckGuardProof.guarded_shape _ _ _ _) T) as (i & At & [<-|(? & ? & ? & ? & ? & ? & ? & _ & ->)]).
     + exact (Old b i B At).
     + reflexivity.
-  - apply in_map_iff in T as (gd & <- & _). exact I.
+  - apply in_map_iff in T as (gd & <- & _). reflexivity.
 Qed.
 
 Lemma hoist f : body CMHoist f -> body CMHoist (hoist_checks_func f).
@@ -66,7 +66,7 @@ Proof.
   - destruct (back _ _ _ _ (CheckHoistProof.limited_shape _ _ _ _) T) as (i & At & [<-|(? & ? & ? & ? & ? & ? & ? & _ & ->)]).
     + exact (Old b i B At).
     + reflexivity.
-  - apply in_map_iff in T as (ld & <- & _). exact I.
+  - apply in_map_iff in T as (ld & <- & _). reflexivity.
 Qed.
 
 (** The scheduler can restore a widened check after trying a renewal.
@@ -120,6 +120,18 @@ Proof.
     | In _ (renew_checks_module _ _) => apply in_map_iff in F as ([h| | |] & E & F); try discriminate; injection E as <-; apply renew
     end.
   all: eapply initial; [|exact F]; first [exact U|now apply CheckRenewProof.reuse_checks_preserves_unstaged].
+Qed.
+
+(** Lowering can discard a span test or a limit calculation, or
+    replace a check that reads its result. Only the guard and hoist
+    passes introduce those instructions. All other pipelines retain
+    the reads that the allocation proof expects. *)
+Theorem retained mode md : unstaged_checks_module md = true ->
+  mode <> CMGuard -> mode <> CMHoist -> LocatedAllocation.no_dropped_reads (checks_module mode md).
+Proof.
+  intros U Guard Hoist f pl rc bs b i F _ _ _ B At.
+  pose proof (pipeline _ _ _ U F b i B At) as Kind.
+  destruct i; try exact I. destruct o; try contradiction; destruct k; exact I.
 Qed.
 
 (** The lookup here is the one that identifies the donor of a reused

@@ -7,8 +7,8 @@ From Stdlib Require Import List Bool ZArith.
 From Nanofil Require Import Syntax ValidFast.
 From Backend Require Import Asm Amd64Compiled Amd64AuditCompiler Amd64Labels SelectDriver SelectReads.
 From Backend Require Amd64ProcedureLoop Certified CertifiedShared CertifiedStructure ImageBuild ImageEnvironment ImageFold
-  Amd64EncodeLabels Encode Gimso ImageLines ImageResume Regs SelectFamilies GetterSource SelectGetterLink
-  SelectRetains SelectValidated.
+  Amd64EncodeLabels Checks Encode FreshChecks Gimso ImageLines ImageResume LocatedAllocation Regs SelectFamilies GetterSource
+  SelectForwardPipeline SelectGetterLink SelectRetains SelectValidated.
 Local Open Scope Z_scope.
 
 (** The linker's replay checks the listing against the final IR. The
@@ -95,6 +95,35 @@ Proof.
     rewrite (Replay i I),Lines,(proj2 (labels table base listing points i (Unique i I) Lines) Labels),Env. reflexivity.
 Qed.
 
+(** Suppose the compiler produced an object from validated IR. The
+    linker can reproduce the listing exactly when lowering kept the
+    operand reads that register allocation relies on. The choice of
+    a provider for each imported symbol plays no part in this test. *)
+Theorem replay_reads md os pad obj : Gimso.validated md ->
+  force_pieces (Regs.module_code_allocated md) = Some os ->
+  Encode.encode_lines pad (output_lines os) = inl obj ->
+  (ImageBuild.replay md (output_lines os) = true <-> LocatedAllocation.no_dropped_reads md).
+Proof.
+  intros V Built Enc. pose proof (Amd64EncodeLabels.encode_lines_unique _ _ _ Enc) as Unique.
+  assert (Compiled : Gimso.compiles_to_amd64 md (output_lines os)) by (exists os; auto).
+  rewrite <- (CertifiedStructure.reads _ _ V Compiled).
+  unfold ImageBuild.replay. unfold Gimso.validated in V. rewrite valid_fast_eq,V,Built,Unique.
+  unfold ImageFold.equal. destruct (list_eq_dec _ _ _); [now rewrite andb_true_r|congruence].
+Qed.
+
+(** Suppose the input contains no checks introduced by optimization.
+    Unless we select guard insertion or limit hoisting, the linker can
+    replay the listing before it checks how any function runs. *)
+Corollary pipeline mode input os pad obj : FreshChecks.unstaged_checks_module input = true ->
+  mode <> Checks.CMGuard -> mode <> Checks.CMHoist ->
+  let md := Checks.checks_module mode input in
+  Gimso.validated md -> force_pieces (Regs.module_code_allocated md) = Some os ->
+  Encode.encode_lines pad (output_lines os) = inl obj -> ImageBuild.replay md (output_lines os) = true.
+Proof.
+  intros U Guard Hoist md V Built Enc. apply (replay_reads _ _ _ _ V Built Enc).
+  exact (SelectForwardPipeline.retained mode input U Guard Hoist).
+Qed.
+
 (** The standalone checker and the linker allow different kinds of
     calls. Both reject a plan that discards a required read. That
     fact lets us reproduce the listing under either set of rules. *)
@@ -105,13 +134,12 @@ Lemma reproduce borrowed enabled md os pad obj {T H k ge rt} :
   ImageEnvironment.candidate T H k md = Some (ge,rt) -> SelectValidated.bodies borrowed enabled md ->
   ImageBuild.replay md (output_lines os) = true.
 Proof.
-  intros V Built Enc Names Table Body. pose proof (Amd64EncodeLabels.encode_lines_unique _ _ _ Enc) as Unique.
+  intros V Built Enc Names Table Body. apply (replay_reads _ _ _ _ V Built Enc).
+  pose proof (Amd64EncodeLabels.encode_lines_unique _ _ _ Enc) as Unique.
   assert (Compiled : Gimso.compiles_to_amd64 md (output_lines os)) by (exists os; auto).
   pose proof (proj2 (SelectValidated.encoded borrowed enabled md _ _ _ V Compiled Enc)
     (proj2 (SelectGetterLink.named_bodies borrowed enabled Names Table V Built) Body)) as All.
-  pose proof (proj2 (CertifiedStructure.reads _ _ V Compiled) (SelectRetains.retained _ _ _ All)) as Reads.
-  unfold ImageBuild.replay. unfold Gimso.validated in V. rewrite valid_fast_eq,V,Reads,Built,Unique.
-  unfold ImageFold.equal. destruct (list_eq_dec _ _ _); [reflexivity|congruence].
+  exact (SelectRetains.retained _ _ _ All).
 Qed.
 
 (** The ordinary compiler need not certify each file before the linker
