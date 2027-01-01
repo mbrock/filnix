@@ -15,6 +15,7 @@ From Backend Require Import Asm Plan Fuse Abi Layout Emit Regs Amd64StaticUsesLi
   Amd64Survives Amd64Compiled Amd64AuditCompiler SelectDriver SelectFamilies SelectJumpInput
   SelectDischarge SelectValidExit.
 From Backend Require Amd64Frame Amd64Word SelectBodyEntry.
+From Backend Require SelectLayout SelectWindows SelectLocalSource SelectLocalPrefix SelectLocalInit SelectInvoke Amd64FullCheck.
 From Backend Require Gimso Encode SelectEntryStructure SelectPairForms SelectBinaryItems.
 From Backend Require Located LocatedLive SelectOrigin SelectPollStep SelectPollLayout SelectFused
   SelectDataChecks SelectUnreachable SelectBranchChecks SelectFusedChecks
@@ -213,9 +214,61 @@ Proof.
   - apply selected. right. right. right. right. exact (unreachable md sy i f pl rc n eb V M Low C B J).
 Qed.
 
+(** The entry check has already set aside space for every local.
+    It also counts their declarations in the first block. We trace
+    each initialization back to its declaration to rule out a second
+    allocation in a later block. *)
+Lemma initialize x n eb off idx id : valid md = Some true -> In x (items md) ->
+  check (Item (index x) (fn x) (lowered x) (context x) Entry) = true ->
+  action x = Instruction n eb off (EPlain idx (PAbi [AInitializeLocal id])) -> check x = true.
+Proof.
+  intros V Here EntryOK Act.
+  assert (Local : SelectLocalInit.fam_local x = true).
+  { unfold SelectLocalInit.fam_local. rewrite Act.
+    apply item_origin in Here as (i & f & pl & rc & At & _ & L & _ & Here).
+    apply SelectObligations.actions in Here as (a & -> & Need). cbn [action] in Act. subst a.
+    destruct Need as [E|[[_ E]|(j & block & B & [[_ E]|[(k & op & Op & E)|E]])]]; try discriminate.
+    injection E as <- <- <- <-.
+    destruct (SelectFusedChecks.missing _ _ _ _ _ _ V (nth_error_In _ _ At) L B)
+      as (b & gs & Pos & (_ & _ & Src & Code & _ & _ & Groups) & _).
+    apply nth_error_In in Op. rewrite Code in Op.
+    pose proof (SelectWindows.intervals_cover _ Groups) as Cover.
+    assert (Decl : exists size, In (id,size) (SelectLocalPrefix.declarations (b_insts b))).
+    { assert (Raw : exists size, In (LocalAlloc id size) (prepared_insts (flat_map SelectLayout.source gs))).
+      { clear -Cover Op. induction Cover as [|xs y rest ys Chunk More IH]; [contradiction|].
+        destruct Op as [->|H].
+        - destruct (SelectLocalSource.local_chunk _ _ _ Chunk) as [size ->]. exists size. now left.
+        - destruct (IH H) as [size InTail]. exists size. apply in_or_app. now right. }
+      destruct Raw as [size InRaw]. apply in_flat_map in InRaw as (raw & Member & Prep).
+      assert (Eq : prepared_check raw = LocalAlloc id size) by
+        (destruct raw; try contradiction; destruct Prep as [Eq|[]]; exact Eq).
+      destruct (Amd64FullCheck.prepared_cases raw) as [Same|(q & lo & hi & r & al & vs & Full & _)]; [|congruence].
+      rewrite Same in Eq. subst raw. exists size. apply in_flat_map. exists (LocalAlloc id size).
+      split; [rewrite Src; apply in_or_app; now left|now left]. }
+    destruct Decl as [size Decl].
+    assert (Objects : In (id,size) (local_objects f)) by (apply in_flat_map; exists b; split; [eapply nth_error_In; exact Pos|exact Decl]).
+    assert (Layout : SelectLocalInit.locals_ok f pl rc = true).
+    { destruct (entry_forms md borrowed enabled i f pl rc Entry EntryOK (or_introl eq_refl)) as [Fixed|Body].
+      - destruct (entry_spec _ _ _ Fixed) as (first & bs & im & _ & _ & Test & _).
+        unfold SelectInvoke.no_local_objects in Test. destruct (local_objects f); [contradiction|exact Test].
+      - destruct (SelectBodyEntry.body_spec _ _ _ Body) as (first & bs & im & rs & _ & _ & [Test _] & _).
+        unfold SelectInvoke.no_local_objects in Test. destruct (local_objects f); [contradiction|exact Test]. }
+    destruct n as [|j]; [exact Layout|].
+    apply andb_true_iff in Layout as [Once _]. destruct (fn_blocks f) as [|first bs] eqn:Blocks; [discriminate|].
+    destruct (SelectLocalPrefix.entry_only _ _ _ Once Blocks) as [Only _].
+    unfold local_objects in Only. rewrite Blocks in Only. cbn [flat_map] in Only.
+    assert (Empty : flat_map (fun t => SelectLocalPrefix.declarations (b_insts t)) bs = []).
+    { apply (app_inv_head (SelectLocalPrefix.declarations (b_insts first))). now rewrite app_nil_r. }
+    assert (Later : In (id,size) (flat_map (fun t => SelectLocalPrefix.declarations (b_insts t)) bs))
+      by (apply in_flat_map; exists b; split; [exact (nth_error_In bs j Pos)|exact Decl]).
+    now rewrite Empty in Later. }
+  unfold check,family_with. rewrite Local. repeat rewrite orb_true_r. reflexivity.
+Qed.
+
 (** We recognize the operation alone. Validation and allocation must
     establish the operand count, widths and homes for every such item. *)
 Definition simple_instruction op := match op with
+  | EPlain _ (PAbi [AInitializeLocal _]) => true
   | EPlain _ (PInst (FPlain (Flight _ Copy _ _))) => true
   | EPlain _ (PInst (FPlain (Let _ _ (Select | Sar | Shr | Shl | Ext _ | Ptoi | Itop | Udiv | Rem | Urem) _))) => true
   | EPlain _ (PInst (FPlain (Let _ _ (FloatToInt (Single | Double) _) _))) => true
@@ -228,11 +281,15 @@ Definition simple_instruction op := match op with
 Lemma instruction os pad obj x n eb off op : valid md = Some true ->
   force_pieces (module_code_allocated md) = Some os ->
   Encode.encode_lines pad (output_lines os) = inl obj -> In x (items md) ->
-  Amd64Frame.frame_encodable (rc_cx (context x)) ->
+  check (Item (index x) (fn x) (lowered x) (context x) Entry) = true ->
   action x = Instruction n eb off op -> simple_instruction op = true -> check x = true.
 Proof.
-  intros V Built Enc Here Frame Act Simple.
-  destruct op as [idx [[i| | |]|]|]; try discriminate.
+  intros V Built Enc Here EntryOK Act Simple.
+  pose proof (entry_frame _ _ _ _ EntryOK) as Frame.
+  destruct op as [idx [[i| | |]|acts]|]; try discriminate.
+  2: { destruct acts as [|a tail]; [discriminate|]. destruct a; try discriminate.
+       destruct tail; [|discriminate].
+       eapply initialize; [exact V|exact Here|exact EntryOK|exact Act]. }
   destruct i; try discriminate.
   2: { match type of Simple with context [Flight _ ?o _ _] => destruct o end; try discriminate.
        eapply SelectPointerCopyItems.enumerated; [exact V|exact Built|exact Here|exact Act]. }
@@ -277,7 +334,7 @@ Proof.
   destruct (Rest i f pl rc At L C) as (Plain & EntryOK & Blocks). split; [exact Plain|]. split; [exact EntryOK|].
   intros n eb B. destruct (Blocks n eb B) as [Ops Need]. split.
   - intros k op Op x Fence. destruct (simple_instruction op) eqn:Simple; [|exact (Ops k op Op Fence Simple)].
-    refine (instruction os pad obj x n eb k op V Built Enc _ (entry_frame _ _ _ _ EntryOK) eq_refl Simple).
+    refine (instruction os pad obj x n eb k op V Built Enc _ EntryOK eq_refl Simple).
     apply item_origin. exists i,f,pl,rc. split; [exact At|]. split; [exact Plain|]. split; [exact L|]. split; [exact C|].
     apply SelectObligations.actions. exists (Instruction n eb k op). split; [reflexivity|].
     right. right. exists n,eb. split; [exact B|]. right. left. exists k,op. now split.
