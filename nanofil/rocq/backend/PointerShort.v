@@ -32,22 +32,19 @@ Let L := NextChoice.links files owner.
 Hypothesis Gates : JointFamilies.BeforeRows (extra:=extra) arms raw locate units relocate V providers library provide mark start first.
 Variable Linked : image_linked files locate units relocate.
 Variable Services : direct_services files locate V.
-Lemma short i p u j q D c how d a s cfg F :
+Lemma path i p u j q D c how d a s cfg F :
   GenericMiss.generic_entry_roots files locate relocate V L extra i p u j q D c how d a s cfg F ->
-  indirect_call_conv (call_function a) (site_result s) (site_args s) (call_arguments a) = Some (ConvTrap Memory.ArgumentSize) ->
-  JointInvariant.offer (extra:=extra) raw locate units relocate V providers start first i D j q how c p SelectIndirectLink.generic_line u (fun _ => False).
+  JointInvariant.entry (extra:=extra) raw locate units relocate V providers start first i D c how ->
+  (List.length (site_args s) < List.length (Syntax.fn_params (call_function a)))%nat ->
+  PointerPath.path files locate relocate j c q (call_machine a).
 Proof.
-  intros Ask Trap log rest v Cross Line Why Entry Prefix.
+  intros Ask Entry Short.
   pose proof (JointFamilies.bindings_before arms raw locate units relocate V providers library provide mark start first Gates) as Binding.
   destruct Gates as (Good & _ & _ & _ & _ & _ & _ & ([Pass _] & Local & _ & _ & Need) & _).
   pose proof Entry as (_ & _ & _ & Honest & _).
   pose proof (PointerChild.sender raw locate units relocate V providers start first Binding _ _ _ _ Entry) as Ready.
-  pose proof (proj1 (proj1 (Refusal.only_short _ _ _ _ _) Trap)) as Short.
-  pose proof (PointerRefusal.short raw units V providers locate relocate library provide mark (JointFamilies.ptr arms) (JointFamilies.local arms)
-    (JointFamilies.abort arms) Local Pass Need Good Linked Services _ _ _ _ _ _ _ _ _ _ _ _ _ Ask Honest Ready Short) as Path.
-  exists (fun _ => False),i,D,c,how. split; [|intros y Impossible; contradiction].
-  apply refused_call; [exact Why|]. exists d,a,s,cfg,F. split; [exact Ask|]. split; [exact Trap|].
-  split; [apply PointerPath.forget; exact Path|reflexivity].
+  exact (PointerRefusal.short raw units V providers locate relocate library provide mark (JointFamilies.ptr arms) (JointFamilies.local arms)
+    (JointFamilies.abort arms) Local Pass Need Good Linked Services _ _ _ _ _ _ _ _ _ _ _ _ _ Ask Honest Ready Short).
 Qed.
 End Image.
 End PrivateRoots.
