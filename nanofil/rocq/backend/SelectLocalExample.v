@@ -155,11 +155,6 @@ Example back_edge : SelectLocalPrefix.once ir_fn{ "local" "again"() -> RVoid {
 } } = false.
 Proof. reflexivity. Qed.
 
-Example after_indirect : SelectLocalPrefix.once ir_fn{ "local" "indirect"(P %"p") -> RVoid {
-  @"entry": %"f" : F = CheckFunction %"p"; rawcall void %"f"(); alloca "cell" 8 => ret void
-} } = false.
-Proof. reflexivity. Qed.
-
 Example after_jump : SelectLocalPrefix.once ir_fn{ "local" "later"() -> RVoid {
   @"entry": => goto "body";
   @"body": alloca "cell" 8 => ret void
@@ -296,3 +291,28 @@ Example adapted_child w : (forall b, ~ SelectRuntime.outside_function w b) -> in
 Proof. intro Empty. check_indirect. Qed.
 Example promoted_child w : (forall b, ~ SelectRuntime.outside_function w b) -> indirect_safe w extra variadic_child.
 Proof. intro Empty. check_indirect. Qed.
+
+(** A callback can run between two declarations. The child allocates
+    its own local before the caller resumes and initializes the second
+    [[root]]. Only the checker for borrowed frames admits this call. *)
+Definition pending := ir_fn{ "export" "parent"(P %"fn", W %"x") -> (RClass W) {
+  @"entry": alloca "first" 8; %"q" : F = CheckFunction %"fn";
+    rawcall %"r" : W = %"q"(W %"x"); alloca "second" 4 => ret %"r"
+} }.
+Definition callbacks := [IFunc pending; IFunc word_child].
+Definition callback_output := Eval vm_compute in
+  match force_pieces (module_code_allocated callbacks) with Some os => os | None => [] end.
+
+Example after_indirect ge w table : (forall b, ~ SelectRuntime.outside_function w b) ->
+  all_in_family family callbacks = false /\
+  memory_safe Flavours.flagged (SelectRuntime.honest w)
+    (from_entry (SelectLibrarySite.caller_ready ge w) pending) FileCall.owned
+    (SelectLibrarySite.links ge (fun _ => true) w table) (sites w) callbacks (output_lines callback_output).
+Proof.
+  intro Empty. split; [vm_compute; reflexivity|].
+  apply safe_library_entry; [intro; exact Empty|vm_compute; reflexivity|now left|reflexivity| |exists callback_output; vm_compute; easy].
+  apply SelectScope.whole. split; [intros g [E|[E|[]]]; injection E as <-; reflexivity|].
+  split; [|vm_compute; reflexivity].
+  intros g pl rc bs b i [E|[E|[]]]; injection E as <-; intros _ _ _ [<-|[]] I0;
+    repeat destruct I0 as [<-|I0]; first [exact I | inversion I0].
+Qed.

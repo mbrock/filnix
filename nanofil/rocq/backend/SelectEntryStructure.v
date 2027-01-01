@@ -8,7 +8,7 @@ From Nanofil Require IRNotation.
 From Backend Require Import Plan Abi Layout Regs Located LocatedAllocation Amd64Word Amd64Frame
   Amd64Survives Amd64StaticUsesLines Amd64EmitFrame Amd64AuditInterface Amd64Compiled Amd64AuditCompiler
   SelectRep SelectInstall SelectHomes SelectDriver SelectBodyShim.
-From Backend Require Encode Gimso Amd64EmitAllocation Amd64AllocatedClasses Amd64WordCompiler
+From Backend Require Encode Gimso Amd64EmitAllocation Amd64AllocatedClasses Amd64WordCompiler Amd64LocalAccessSource
   RegsProof LocatedSlots LocatedFrameDemand SelectVariadicDepth SelectFrameEncoding SelectPollLayout
   SelectFamilies SelectLocalStructure SelectRuntime SelectRetained SelectMapEntry SelectBodyEntry SelectBufferPreserve.
 Import ListNotations.
@@ -103,7 +103,6 @@ Definition variadic_image f pl rc :=
     entry, the assignment of stack arguments gives the same answer. *)
 Definition remaining f pl rc (fixed : bool) := pl_return pl = Registers /\
   (forall n, In (n,Extended) (function_temps f) -> ~ LocatedFrameDemand.keep f pl n) /\
-  SelectLocalStructure.ordered f = true /\
   (if variadic_func f then SelectRuntime.local_target f rc && variadic_image f pl rc
    else fixed) = true.
 
@@ -118,6 +117,7 @@ Proof.
   assert (Fits : frame_encodable (rc_cx rc)) by (apply fits_signed_iff in Fit; exact (Z.lt_le_incl _ _ (proj2 Fit))).
   unfold SelectFamilies.entry_ok,SelectBodyEntry.body_ok,remaining,variadic_image.
   rewrite (SelectLocalStructure.reduced _ _ _ _ _ V M L C Fits), (SelectLocalStructure.entry_order _ _ V M).
+  rewrite (SelectLocalStructure.validated_order _ (Amd64LocalAccessSource.checked_locals _ _ V M)).
   rewrite B, <- (homes _ _ _ _ _ V M L C Fits). destruct (pl_return pl) as [|n]; [|intuition discriminate].
   rewrite (proj2 (Z.leb_le _ _) Pos),Fit,(proj2 (Z.leb_le _ _) (words f)),(proj2 (Z.leb_le _ _) (words (private_body f))).
   destruct (variadic_func f), (body_image f pl rc), (shim_regs (private_body f) Original (shim f pl rc));

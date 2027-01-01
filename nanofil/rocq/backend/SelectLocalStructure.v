@@ -1,7 +1,7 @@
 (** When a function initializes a local, it clears the payload and
     shadow arrays and writes the shadow address into a [[root]]. The
     allocator gives each local enough space for those writes. The
-    last declaration must precede any indirect call. *)
+    [[validator]] puts every declaration in the entry block. *)
 From Stdlib Require Import List String Bool ZArith Lia.
 From Nanofil Require Import Term Maps Syntax Validate Dominance.
 From Nanofil Require IRNotation.
@@ -11,7 +11,7 @@ From Backend Require Import Plan PlanTerm Fuse FrameSlots Abi Layout Regs Locate
   SelectRep SelectInstall SelectHomes SelectAuxSlot SelectLocalPrefix SelectLocalInit.
 From Backend Require Encode Gimso Amd64EmitAllocation Amd64Lowering Amd64AllocatedOffsets Amd64EmitPools
   Amd64AllocatedSpill Amd64AllocatedDestination Amd64LocalAccessSource LocatedSlots LocatedSharedCaps
-  SelectAuxLayout SelectPollLayout SelectFrameEncoding SelectInvoke.
+  SelectAuxLayout SelectPollLayout SelectFrameEncoding SelectInvoke PizlonateProof.
 Import ListNotations.
 Local Open Scope list_scope.
 Local Open Scope Z_scope.
@@ -197,11 +197,23 @@ Proof.
 Qed.
 End Function.
 
-(** The first indirect call must follow the last declaration.
-    A function without locals passes immediately. *)
+(** The entry block must contain as many declarations as the whole
+    function. A call between declarations does not affect the count. *)
 Definition ordered f := match fn_blocks f with
   | b :: _ => SelectLocalPrefix.prefix (b_insts b) (List.length (local_objects f))
   | [] => false end.
+
+(** Validation counts declarations by instruction index. Erasing the
+    indices gives the same names as collecting declarations by size. *)
+Lemma validated_order f : valid_locals f = true -> ordered f = true.
+Proof.
+  rewrite PizlonateProof.checked_locals_form. unfold PizlonateProof.locals_for,ordered.
+  destruct (fn_blocks f) as [|b bs]; [now rewrite andb_false_r|].
+  intros Good. apply andb_true_iff in Good as [_ Good]. apply andb_true_iff in Good as [Count _].
+  apply Nat.eqb_eq in Count. rewrite <- (length_map fst (PizlonateProof.declares _ _)),
+    PizlonateProof.declared_names,length_map in Count.
+  unfold SelectLocalPrefix.prefix. rewrite <- Count. apply Nat.leb_refl.
+Qed.
 
 (** The [[validator]] rules out jumps back to the entry block,
     including jumps that poll the collector. *)
@@ -222,8 +234,7 @@ Proof.
 Qed.
 
 (** The stack adjustment in the encoded object bounds every offset
-    in the [[frame]]. Only the entry prefix test remains for functions
-    that declare locals. *)
+    in the [[frame]]. Validation supplies the declaration count. *)
 Theorem compiled md code rest obj f pl rc : valid md = Some true ->
   Gimso.compiles_to_amd64 md code -> Encode.encode_lines rest code = inl obj -> In (IFunc f) md ->
   lower_function (module_symbols md) f = Some pl -> allocated_context (module_symbols md) f pl = Some rc ->

@@ -501,7 +501,7 @@ Definition fam_fast md x := fast_at md x (fun p _ => SelectFastSource.copied_fun
 Definition dynamic_packet x args := Nat.leb (List.length args) 32 &&
   forallb (fun arg => match arg with Arg Double v => word_input x Double v | _ => argument_ok x arg end) args &&
   (reservation (Abi.fast_args args) + 16 <=? stack_slack).
-Definition fam_dynamic_for borrowed := SelectDynamicForm.admits borrowed done_call import_destination dynamic_packet pointer_source placement_of.
+Definition fam_dynamic_for borrowed := SelectDynamicForm.admits borrowed import_destination dynamic_packet pointer_source placement_of.
 Definition fam_dynamic := fam_dynamic_for false.
 
 Definition family_with borrowed enabled (md : Syntax.module) x := fam_entry x || fam_body x || fam_return x || fam_flight x || SelectAdjust.fam_adjust x ||
