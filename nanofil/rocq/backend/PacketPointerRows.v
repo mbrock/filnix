@@ -1,7 +1,7 @@
 (** A fixed function and a variadic function can both receive arguments
     in a packet. They share the proof of a call through a pointer but
     use different rules to return to their callers. *)
-From Backend Require PacketPointer PacketPointerSegment.
+From Backend Require PacketPointer PacketPointerSegment SendCut PushPlan ImageWords.
 From Stdlib Require Import String List ZArith Bool Lia Relations.
 From Stdlib Require Fin.
 From Nanofil Require Import Term Maps Syntax Values Memory Semantics Steps.
@@ -33,18 +33,30 @@ Context (raw:id -> file) (locate:Z -> option (id * nat)) (units:id -> nat) (relo
   (marks:id -> bool) (root:id) (first:function_call).
 Let files := NextChoice.image raw (DirectManifest.owner providers) V.
 Let L := NextChoice.links files (DirectManifest.owner providers).
-Hypothesis Gates : JointFamilies.BeforeRows (extra:=extra) arms raw locate units relocate V providers library provide marks root first.
 Variable Linked : image_linked files locate units relocate.
 Variable Services : direct_services files locate V.
 Let ptr := JointFamilies.ptr arms.
 Let E := LinkedIR.E_link_roots extra L.
-Hypothesis Step : forall i D kind, PacketPointer.instruction (extra:=extra) (arms:=arms) raw locate units relocate V providers marks root first Linked Services i D kind.
-Lemma buffered : Rows.buffered (extra:=extra) ptr raw locate units relocate V providers root first Linked Services ptr.
+Variable evidence : @SendCut.evidence count.
+Local Abbreviation lines := (list (list (list line))).
+Variable checked loaded : id -> ImageEnvironment.table -> lines -> plan_item -> Prop.
+Variable grant : id -> PacketPointer.target_kind -> ImageEnvironment.table -> lines -> plan_item -> Z -> Values.cap -> Prop.
+Hypothesis Built : forall i, built (files i).
+Hypothesis Supply : forall i D, PacketPointerSegment.current (arms:=arms) raw locate V providers marks i D
+  (checked i) (loaded i) (grant i).
+Hypothesis Step : forall i D kind, PacketPointer.instruction_by (extra:=extra) (arms:=arms) raw locate units relocate V providers root first
+  Linked Services i D evidence (checked i) (grant i kind) (loaded i) kind.
+
+(** Both entry conventions use the same call proof. Only the return
+    changes when the caller entered through an adapter. *)
+Let segment i D := PacketPointerSegment.segment_by raw locate units relocate V providers marks root first Linked Services i D
+  evidence (checked i) (loaded i) (grant i) (Built i) (Supply i D) (Step i D).
+Lemma buffered_by : Rows.buffered_by (extra:=extra) ptr raw locate units relocate V providers root first Linked Services evidence ptr.
 Proof.
   intros i D c how os A Entry Fixed Ready Build a m Listing Policy x l pc u inner Site Cut Reach Start Current Path Ledger Hit.
   assert (Test : BufferedOrigin.buffered c = true).
   { unfold BufferedOrigin.fixed_buffer in Fixed. apply andb_true_iff in Fixed as [B _]. unfold BufferedOrigin.buffered. now rewrite B,orb_true_r. }
-  pose proof (PacketPointerSegment.segment raw locate units relocate V providers library provide marks root first Gates Linked Services i D (Step i D) c how os Entry Test Build a m Listing Policy x l pc u inner Site Cut Reach Start
+  pose proof (segment i D c how os Entry Test Build a m Listing Policy x l pc u inner Site Cut Reach Start
     (conj Current (conj Path Ledger)) Hit) as Run.
   apply as_tree in Run. apply as_tree.
   refine (SelectRun.carry_path a E E _ _ _ _ _ _ c _ _ _ l false l pc u (fun _ _ _ _ _ h => h) _ _ Run (rt_refl _ _ _)).
@@ -52,13 +64,13 @@ Proof.
   - intros last why v o _ Done. unfold SharedExit.at_label. rewrite Fixed.
     unfold BufferedBase.checked,BufferedBase.result in Done. rewrite Fixed in Done. destruct why; try exact Done. now left.
 Qed.
-Lemma adapter : Rows.adapter (extra:=extra) ptr raw locate units relocate V providers root first Linked Services ptr.
+Lemma adapter_by : Rows.adapter_by (extra:=extra) ptr raw locate units relocate V providers root first Linked Services evidence ptr.
 Proof.
   intros i D c Test os A md ge w Entry Build a m Listing Policy x l pc u inner Site Cut Reach Start Current Path Ledger Hit.
   assert (Buffer : BufferedOrigin.buffered c = true) by (unfold BufferedOrigin.buffered; now rewrite Test).
   pose proof (RootCut.ready _ _ _ _ _ _ _ _ _ _ _ _ _ Current) as Initial.
   pose proof (PacketPointerBridge.bridge w md os a ge m c Test Initial) as Bridge.
-  pose proof (PacketPointerSegment.segment raw locate units relocate V providers library provide marks root first Gates Linked Services i D (Step i D) c BufferedOrigin.ordinary os Entry Buffer Build a m Listing Policy x l pc u inner Site Cut Reach Start
+  pose proof (segment i D c BufferedOrigin.ordinary os Entry Buffer Build a m Listing Policy x l pc u inner Site Cut Reach Start
     (conj (proj1 (Bridge [] _ _ _ _) Current) (conj Path Ledger)) Hit) as Run.
   apply AdapterExit.provider. apply as_tree in Run. apply as_tree.
   refine (SelectRun.carry_path a E E _ _ _ _ _ _ c _ _ _ l false l pc u (fun _ _ _ _ _ h => h) _ _ Run (rt_refl _ _ _)).
@@ -73,6 +85,10 @@ Proof.
   - intros last why v o _ Done. unfold BufferedBase.checked,BufferedBase.result,BufferedOrigin.fixed_buffer in Done.
     rewrite Test,andb_false_r in Done. exact Done.
 Qed.
+Theorem both_by :
+  Rows.adapter_by (extra:=extra) ptr raw locate units relocate V providers root first Linked Services evidence ptr /\
+  Rows.buffered_by (extra:=extra) ptr raw locate units relocate V providers root first Linked Services evidence ptr.
+Proof. exact (conj adapter_by buffered_by). Qed.
 End Run.
 Section Consumer.
 Context {extra : list Values.ptr}.
@@ -92,8 +108,13 @@ Theorem both
   Rows.adapter (extra:=extra) ptr raw locate units relocate V providers root first linked services ptr /\
   Rows.buffered (extra:=extra) ptr raw locate units relocate V providers root first linked services ptr.
 Proof.
-  intros G linked services. split.
-  - exact (adapter raw locate units relocate V providers library provide marks root first G linked services (Run G linked services)).
-  - exact (buffered raw locate units relocate V providers library provide marks root first G linked services (Run G linked services)).
+  intros G linked services.
+  exact (both_by raw locate units relocate V providers marks root first linked services
+    (PushPlan.actual (extra:=extra) raw V providers)
+    (fun i T os x => Sites.full raw V providers locate marks T i os x = true)
+    (fun _ T _ _ => ImageWords.targets raw locate V providers marks T ptr)
+    (fun i _ T _ x _ _ => Indirect.outside (extra:=extra) raw locate V providers T (JointFamilies.abort arms) i x)
+    (proj1 G) (PacketPointerSegment.legacy raw locate units relocate V providers library provide marks root first G)
+    (Run G linked services)).
 Qed.
 End Consumer.
