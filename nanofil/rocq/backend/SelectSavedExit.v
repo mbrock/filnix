@@ -11,7 +11,8 @@ From Backend Require Import Asm Plan Abi Layout EmitObject Regs Fuse Amd64Word A
   ResultArea ResultExit SelectBuffer Amd64StaticUsesLines SelectReturn.
 From Backend Require SelectSavedSuspend SelectSavedReturn SelectSavedSend SelectSavedContinue SelectSavedMap
   SelectRuntime SelectRetained SelectLocalState LocatedReplay SelectEndLocals SelectBank SelectTyped
-  SelectResult SelectImportLane SelectSuspended SelectBufferCall ResultRow.
+  SelectResult SelectImportLane SelectSuspended SelectBufferCall ResultRow SelectSavedEpilogue
+  SelectSavedCall SelectBufferWrapped SelectBufferStep SelectBufferPreserve SetjmpResult.
 Import ListNotations.
 Local Open Scope list_scope.
 Local Open Scope nat_scope.
@@ -111,6 +112,8 @@ Theorem dispatch {rt os} (a : addresses rt (output_lines os)) (mode : routing a)
   exists m' t events target, invalidate_locals child_locals m = Some m' /\
     run_from rt hs (rpjump_lines r label next (PReturnBuffer sent)) 0%Z None u = Some (Returned target,t,events) /\
     line_at a target = Some (S site) /\
+    (forall current, SelectSavedEpilogue.path a outer (layout_of md) current
+      (rpjump_lines r label next (PReturnBuffer sent)) u) /\
     run_by mode (OutsideStep:=outside) FileCall.owned result ge (layout_of md) (cuts os md)
       (region_post m' (rep os md (inv_by w md os a ge allow mode))) outer false ret (S site) t.
 Proof.
@@ -155,6 +158,30 @@ Proof.
     Plan Alloc Buf Block Row Jump State Exit Links Back Reads Heap Live)
     as (vals & t & events & target & Step & Run & PC & Delivered & Reply & Paid & _ & Restored & Source).
   exists after,t,events,target. split; [exact Pop|]. split; [exact Run|]. split; [exact PC|].
+  split.
+  { intro current. pose proof Now as (_ & Caller & Old & _ & _ & P & R & Fr & N & Small & Packet & _ & _ & _ &
+      (start & rest' & Passed & Entered & _) & _).
+    destruct (SelectBufferCall.from_caller w md outer c rt rc n ws (call_machine parent) before start l _ (lowered x)
+      Ready Caller Old P R Fr Small Passed Entered Packet N) as (Loan & Th & Lim & Bounds & _).
+    assert (Upper : forall i, SelectBuffer.area c n i -> (i < stack (call_machine outer))%Z)
+      by (intros i I; exact (proj2 (Bounds _ I))).
+    pose proof (body_frame _ _ _ _ _ State) as Frame.
+    pose proof (eq_trans (SelectBufferWrapped.raw u) (proj1 Frame)) as Raw.
+    destruct (SelectBufferStep.evaluate md outer c rt p r n u (proj1 Program) G Plan Alloc Buf Th Lim
+      blk sent Block Row ge K ro arrays m st child_locals _ label left right fuel Jump State Reads w _ _
+      (SelectBufferWrapped.normalized u) Raw Ready Heap Live Exit Loan Upper)
+      as (_ & _ & ks & zs & (_ & _ & Words & _) & _).
+    assert (SmallRow : (n <= 4)%Z).
+    { pose proof (ResultRow.plan_return _ _ _ Plan) as Protocol. rewrite Buf in Protocol.
+      destruct (proj1 (ResultRow.large_result _ _ _ (proj1 Program) G) Protocol) as (ty & _ & [H|[H|[H|[]]]]);
+        injection H as <- <-; lia. }
+    pose proof (SelectBuffer.placement _ _ _ Loan) as Place. pose proof (proj1 (packet_range n (incoming_words c))).
+    specialize (Upper (base c + 8 + 8*n - 1)%Z ltac:(unfold SelectBuffer.area,SetjmpResult.space; lia)).
+    refine (SelectSavedEpilogue.epilogue a outer (layout_of md) current r (entry c) u ltac:(split; lia) Exit
+      (proj1 (SelectBufferPreserve.isolated _ _ _ _ _ (proj1 Program) G Plan Alloc)) (base c) n ltac:(lia) _
+      Frame Th _ sent zs label next (SelectSavedCall.reached _ _ _ _ _ _ _ (proj1 Program) G Plan Alloc Buf Frame)
+      Words (ResultExit.row_length _ _ _ (proj1 Program) G Plan n Buf _ _ Block Row)).
+    intros i I. apply (SelectBufferCall.mapped_stack _ _ _ Ready _ _ Back). specialize (Bounds _ I). lia. }
   exact (SelectSavedContinue.ordinary a mode result outside w md ge allow outer parent c l before n u t
     (SelectRuntime.function_lower w) K ro m target vals rs args idx payload reads tag ch (lc_frame ret) fuel after r
     x block eb b pre group post off locals arrays Built X G Act B E Aligned Prefix Pick Head Call Lower
@@ -184,6 +211,8 @@ Theorem resume {rt os} (a : addresses rt (output_lines os)) (mode : routing a)
   exists m' t events target pc, invalidate_locals child_locals m = Some m' /\
     run_from rt hs (rpjump_lines r label next (PReturnBuffer sent)) 0%Z None u = Some (Returned target,t,events) /\
     line_at a target = Some pc /\
+    (forall current, SelectSavedEpilogue.path a outer (layout_of md) current
+      (rpjump_lines r label next (PReturnBuffer sent)) u) /\
     run_by mode (OutsideStep:=outside) FileCall.owned result ge (layout_of md) (cuts os md)
       (region_post m' (rep os md (inv_by w md os a ge allow mode))) outer false ret pc t.
 Proof.

@@ -2,7 +2,7 @@
     The callee's plan rules out the register continuations, and the
     caller's original instruction supplies both destination names.
     We use the same instruction to identify the saved site on entry. *)
-From Stdlib Require Import List Bool ZArith Lia.
+From Stdlib Require Import List Bool ZArith Lia Relations.
 From Nanofil Require Import Term Maps Syntax Values Memory Semantics.
 From Backend Require Import Asm Plan Abi Layout EmitObject Emit Regs Fuse Amd64Word Amd64Machine
   Amd64Flow Amd64Procedure Amd64ProcedureLoop Amd64File Amd64AuditCompiler Amd64Compiled
@@ -10,7 +10,7 @@ From Backend Require Import Asm Plan Abi Layout EmitObject Emit Regs Fuse Amd64W
   SelectFragment SelectTerms SelectStack SelectCall SelectInv SelectRouting SelectLayout
   SelectDriver SelectWindows SelectCopy Amd64StaticUsesLines SelectReturn Amd64AuditInterface.
 From Backend Require Import SelectLiveness Amd64LoopGuard SelectEdges.
-From Backend Require SelectOutermost SelectForwardKeep SelectRetained SelectLocalState.
+From Backend Require SelectOutermost SelectForwardKeep SelectRetained SelectLocalState SelectSavedEpilogue SelectSavedWindow SelectRun.
 From Backend Require LocatedBranch LocatedBindings ResultRow SelectDirect SelectFamilies
   SelectResult SelectImportLane SelectSavedLayout SelectSavedExit SelectSavedSuspend SelectRuntime.
 Import ListNotations.
@@ -110,6 +110,7 @@ Theorem nested {rt os} (a : addresses rt (output_lines os)) (mode : routing a)
     invalidate_locals (lf_locals (lc_frame l)) (lc_mem l) = Some m' /\
     run_from rt hs (emitted x) 0%Z None u = Some (Returned target,t,events) /\
     line_at a target = Some next /\
+    (forall current, SelectSavedEpilogue.path a outer (layout_of md) current (emitted x) u) /\
     run_by mode (OutsideStep:=outside) FileCall.owned result ge (layout_of md) (cuts os md)
       (region_post m' (rep os md (inv_by w md os a ge allow mode))) outer false ret next t.
 Proof.
@@ -171,3 +172,72 @@ Proof.
   - destruct (lf_at (lc_frame l)) as [|name [pred|]|]; try contradiction. destruct Match as [-> _].
     now elim (SelectFamilies.fresh_cut md os Built x X).
 Qed.
+
+(** ## The return address lies inside the call item *)
+
+(** The processor can reach a cut before the caller has copied its
+    results. At that cut we supply the proof of the suffix itself.
+    The next ordinary cut then has the usual located invariant. *)
+Section Return.
+Context {rt os} (a : addresses rt (output_lines os)) (mode : routing a)
+    (result : FileCall.exit_contract) (outside : OpenIR.effect) (w : SelectRuntime.world)
+    (md : Syntax.module) (ge : genv) (allow : bool).
+Let lo := layout_of md.
+Let state := rep os md (inv_by w md os a ge allow mode).
+Let run := run_by mode (OutsideStep:=outside) FileCall.owned result ge lo (cuts os md).
+
+Theorem progress outer x l pc u block eb sent :
+  force_pieces (module_code_allocated md) = Some os -> SelectRuntime.origin_links w rt ->
+  site os md x l pc -> action x = Terminator block eb -> eb_jump eb = EJumpPlain (PReturnBuffer sent) ->
+  inv_by w md os a ge allow mode outer l pc u ->
+  placed_at (output_lines os) pc (emitted x) /\ emitted x <> [] /\ stays_on mode (emitted x) /\
+  (forall j, pc < j < pc + List.length (emitted x) -> cuts os md j = false) /\
+  fragment result a outer ge lo (fun dst ret t => exists next m', dst = Some (Resume next) /\
+    invalidate_locals (lf_locals (lc_frame l)) (lc_mem l) = Some m' /\
+    run (region_post m' state) outer false ret next t) (emitted x) pc l u.
+Proof.
+  intros Built Origins Site Act Jump Inv.
+  destruct (nested a mode result outside w md ge allow outer x l pc u block eb sent (fun _ _ => false)
+    Built Origins Site Act Jump Inv) as (-> & Here & ret & label & v & z & lf & rs & cs & m' & t & events & target & next &
+      Strip & _ & _ & _ & Pop & Run & Address & Path & Continue).
+  specialize (Path l). pose proof (SelectSavedEpilogue.quiet a outer lo l mode md _ _ eq_refl Path) as Quiet.
+  split; [exact Here|]. split; [intro Nil; rewrite Nil in Run; discriminate|].
+  split; [intros i I; exact (proj2 (proj1 (Forall_forall _ _) Quiet i I))|].
+  split.
+  - intros j J. apply (SelectSavedWindow.interior a mode md x [] (emitted x) Built (proj1 Site) eq_refl Quiet j).
+    unfold finish. cbn [List.length]. lia.
+  - refine (SelectSavedEpilogue.replay a outer lo l ge _ _ _ Path _ _ _ _ _ _ _ _ Run Address Strip _).
+    exists next,m'. auto.
+Qed.
+
+Definition boundary c l pc u := state c l pc u \/ run state c false l pc u.
+
+(** A saved suffix ends at the ordinary invariant. It cannot defer
+    the same obligation again, since its proof mentions only state. *)
+Lemma lift c l pc u : run state c false l pc u -> run boundary c false l pc u.
+Proof.
+  intro More. apply as_tree in More. apply as_tree.
+  exact (SelectRun.carry_path a outside outside _ _ _ _ _ _ _ _ _ _ l _ _ _ _
+    (fun _ _ _ _ _ e => e) (fun _ _ _ _ e => or_introl e) (fun _ _ _ _ _ e => e) More (rt_refl _ _ _)).
+Qed.
+
+Lemma advance c l pc u : (state c l pc u -> run boundary c false l pc u) ->
+  boundary c l pc u -> run boundary c false l pc u.
+Proof. intros Ordinary [Here|More]; [now apply Ordinary|now apply lift]. Qed.
+
+Theorem routed outer x l pc u block eb sent :
+  force_pieces (module_code_allocated md) = Some os -> SelectRuntime.origin_links w rt ->
+  site os md x l pc -> action x = Terminator block eb -> eb_jump eb = EJumpPlain (PReturnBuffer sent) ->
+  inv_by w md os a ge allow mode outer l pc u -> run boundary outer false l pc u.
+Proof.
+  intros Built Origins Site Act Jump Inv.
+  destruct (progress _ _ _ _ _ _ _ _ Built Origins Site Act Jump Inv) as (Here & Nonempty & Local & Interior & Steps).
+  replace false with (match emitted x with [] => cuts os md pc | _ => false end) by
+    (destruct (emitted x); [contradiction|reflexivity]).
+  refine (placed_local mode outer ge lo (cuts os md) boundary _ _ l _ _ _ _ _ Local (rt_refl _ _ _) Here eq_refl Interior Steps).
+  intros dst ret t j _ (next & m' & -> & _ & More) Target. change (j = next) in Target. subst j.
+  apply forget_regions_from in More. destruct (cuts os md next).
+  - apply local_leaf. now right.
+  - now apply lift.
+Qed.
+End Return.
