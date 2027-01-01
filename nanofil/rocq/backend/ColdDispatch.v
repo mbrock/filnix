@@ -56,8 +56,8 @@ Definition receipt how p q u receive :=
 (** The suspended call and its continuation use the same result
     predicate. The entry supplies the caller's binding, while the
     crossing identifies the actual destination of the call. *)
-Theorem visit how log rest n q p u v l K ro arr :
-  built A -> built B -> JointInvariant.entry (extra:=extra) raw locate units relocate V providers start first i D c how ->
+Theorem visit {loader} how log rest n q p u v l K ro arr :
+  built A -> built B -> JointInvariant.entry_with (extra:=extra) (loader:=loader) raw locate units relocate V providers start first i D c how ->
   ImagePolicy.prefix files locate relocate i c p u ->
   Push.crossing files locate relocate start first (BufferedOrigin.lender first) log i p u j q v ->
   nth_error (code A) p = Some (ins0 "call" [plt (DirectProvider.sym_of n)]) -> pushable files i p u ->
@@ -105,7 +105,7 @@ Proof.
     unfold imported_data in Import. destruct (existsb _ _) in Import; [|discriminate].
     destruct (ImageGetterRow.data_home files V i D _ _ _ _ _ _ _ _ _ State Import Left Right) as [Pub Root].
     pose proof Room as ([Low High] & _ & Limit & Bound & _).
-    pose proof (Runtime j D (LinkedStack.reached (extra:=extra) raw units V providers locate relocate start first i D c how Called)) as Service.
+    pose proof (Runtime j D (LinkedStack.reached_with (extra:=extra) raw units V providers locate relocate start first i D c how Called)) as Service.
     pose proof (proj1 (BufferedVisit.protected _ _ _ _ Src)) as Protected.
     destruct (ImageGetter.warm files locate relocate V i D (PacketTransfer.physical c) j q n p u (lc_mem l) (payload_base g) Build Service
       (fun key h bit Cache x Range Stack => entry_cache _ _ _ Protected key h bit Cache x Range (or_introl Stack))

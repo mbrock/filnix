@@ -174,8 +174,8 @@ Qed.
 (** The checker fixes the provider and its return address. The
     linked entry supplies the caller's binding and the bound on its
     registered frame. Only the provider's helper calls need grants. *)
-Theorem visit how log rest n q p u v l K ro arr g a its :
-  built A -> built B -> JointInvariant.entry (extra:=extra) raw locate units relocate V providers start first i D c how ->
+Theorem visit {loader} how log rest n q p u v l K ro arr g a its :
+  built A -> built B -> JointInvariant.entry_with (extra:=extra) (loader:=loader) raw locate units relocate V providers start first i D c how ->
   ImagePolicy.prefix files locate relocate i c p u ->
   Push.crossing files locate relocate start first (BufferedOrigin.lender first) log i p u j q v ->
   nth_error (code A) p = Some (ins0 "call" [plt (DirectProvider.sym_of n)]) -> pushable files i p u ->
@@ -193,7 +193,7 @@ Proof.
   unfold step in Step. rewrite Away in Step. unfold enter_local in Step. destruct (_ && _)%bool; [|discriminate].
   assert (Start : v = push_address u (address_of (addr A) (S p))) by (inversion Step; reflexivity).
   subst v. clear Step Eq.
-  pose proof (Runtime j D (LinkedStack.reached (extra:=extra) raw units V providers locate relocate start first i D c how Called)) as Service.
+  pose proof (Runtime j D (LinkedStack.reached_with (extra:=extra) raw units V providers locate relocate start first i D c how Called)) as Service.
   destruct (ColdGetter.sound files locate relocate V T data hs s frames gs i D _ _ _ _ _ _ Test Value Env Honest)
     as (Route & Data & Import & Row & PC & _ & Decl & Table & Fits & _).
   assert (Request : ImageCold.request_for files locate relocate V D i d
