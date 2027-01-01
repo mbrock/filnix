@@ -3471,5 +3471,6 @@ SelectInvokeSource.v
 SelectInvokeArguments.v
 SelectInvokeDestination.v
 SelectInvokeImplementation.v
+SelectInvokeEntry.v
 ImageResume.v
 JointStructure.v
