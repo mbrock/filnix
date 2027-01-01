@@ -33,7 +33,6 @@ Let mode_by evidence i D how := JointPolicy.mode (private:=extra) raw locate uni
   (JointInvariant.policy_by (extra:=extra) pointer raw locate units relocate V providers start first evidence i D)
   Linked (Services i).
 Let actual := PushPlan.actual (extra:=extra) raw V providers.
-Let mode := mode_by actual.
 Let entry := JointInvariant.entry (extra:=extra) raw locate units relocate V providers start first.
 Local Abbreviation test := (id -> list (list (list line)) -> plan_item -> bool).
 Section Packet.
@@ -68,12 +67,12 @@ Definition buffered := buffered_by actual.
     [[lower]]. Only a pointer call can leave one such result pending.
     A pointer call can also reach a public entry before the shim loads
     the stack arguments. Each case retains the history and reachable IR state. *)
-Definition fixed (arm:test) := forall i D c os, let A := files i in let md := program A in let ge := env A in
+Definition fixed_by evidence (arm:test) := forall i D c os, let A := files i in let md := program A in let ge := env A in
   let w := active_world V i D in
   entry i D c BufferedOrigin.ordinary -> ready w md c -> force_pieces (module_code_allocated md) = Some os ->
   forall (a:addresses (rt A) (output_lines os)) (m:routing a),
     A = File md (output_lines os) (rt A) a ge (table A) ->
-    policy_of m = policy_of (mode i D BufferedOrigin.ordinary) ->
+    policy_of m = policy_of (mode_by evidence i D BufferedOrigin.ordinary) ->
     forall x l pc u, site os md x l pc -> cuts os md pc = true -> reaches m c pc u ->
     tracking E md ge (fun _ => True) (Lift.recorded (extra:=extra) w L (inv_by w md os a ge true m)) c l pc u ->
     arm i os x = true ->
@@ -83,6 +82,7 @@ Definition fixed (arm:test) := forall i D c os, let A := files i in let md := pr
         pointer i os x = true /\ ((exists dest,
           tracking E md ge (fun _ => True) (Lift.recorded (extra:=extra) w L (inv_at_by w md os a ge true m [dest])) d last j v) \/
           tracking E md ge (fun _ => True) (Lift.recorded (extra:=extra) w L (SelectFamilies.bridge w md os a ge true (services m w md))) d last j v))) c false l pc u.
+Definition fixed := fixed_by actual.
 Definition adapter_by evidence (arm:test) := forall i D c (test:PacketRoot.adapter c = true) os, let A := files i in
   let md := program A in let ge := env A in let w := active_world V i D in
   entry i D c BufferedOrigin.ordinary -> force_pieces (module_code_allocated md) = Some os ->
@@ -99,5 +99,5 @@ Definition adapter := adapter_by actual.
     [dyn] selects both pointer calls and local variadic calls. *)
 Definition handles arm := fixed arm /\ adapter arm /\ buffered arm.
 Lemma empty : handles (fun _ _ _ => false).
-Proof. split; [unfold fixed|split; [unfold adapter,adapter_by|unfold buffered,buffered_by,buffered_item]]; intros; discriminate. Qed.
+Proof. split; [unfold fixed,fixed_by|split; [unfold adapter,adapter_by|unfold buffered,buffered_by,buffered_item]]; intros; discriminate. Qed.
 End Image.

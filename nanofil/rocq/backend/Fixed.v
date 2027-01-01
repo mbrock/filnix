@@ -29,7 +29,7 @@ From Backend Require LibraryOffer LibraryReceipt LibrarySegment LibraryTransmit 
 From Backend Require JointInvariant JointFamilies JointPolicy NextChoice DirectManifest Joint BufferedOrigin PacketManifest.
 From Backend Require BufferedEvent.
 From Backend Require JointItems Rows.
-From Backend Require LocalLine JointFixed FixedGetter.
+From Backend Require LocalLine JointFixed FixedGetter SendCut PushPlan.
 Section PrivateRoots.
 Context {extra : list Values.ptr}.
 Section Image.
@@ -52,26 +52,37 @@ Let L := NextChoice.links files (DirectManifest.owner providers).
 Let E := LinkedIR.E_link_roots extra L.
 Variable Linked : image_linked files locate units relocate.
 Variable Services : direct_services files locate V.
-Let mode := JointInvariant.mode (extra:=extra) (JointFamilies.ptr arms) raw locate units relocate V providers start first Linked Services.
+Let actual := PushPlan.actual (extra:=extra) raw V providers.
+Let pointer := JointFamilies.ptr arms.
+Let mode evidence := SendCut.mode (extra:=extra) raw V providers pointer locate units relocate start first evidence Linked Services.
 Let entry := JointInvariant.entry (extra:=extra) raw locate units relocate V providers start first.
 Let choose := Joint.choose_route raw units V providers locate relocate library marks.
-Definition External := forall i D c os, let A := files i in let md := program A in let ge := env A in
+Definition external_by evidence := forall i D c os, let A := files i in let md := program A in let ge := env A in
   let w := ImageViews.active_world V i D in
   entry i D c BufferedOrigin.ordinary -> SelectRuntime.ready w md c -> force_pieces (module_code_allocated md) = Some os ->
   forall (a:addresses (rt A) (output_lines os)) (m:routing a),
     A = File md (output_lines os) (rt A) a ge (table A) ->
-    policy_of m = policy_of (mode i D BufferedOrigin.ordinary) ->
+    policy_of m = policy_of (mode evidence i D BufferedOrigin.ordinary) ->
     forall x l pc u, site os md x l pc -> cuts os md pc = true -> reaches m c pc u ->
     tracking E md ge (fun _ => True) (Lift.recorded (extra:=extra) w L (inv_by w md os a ge true m)) c l pc u ->
     (choose i x <> Joint.internal /\ choose i x <> Joint.reject /\ resumes os md x = []) ->
     run_by m (OutsideStep:=E) FileCall.owned (ReturnCut.result (extra:=extra) L w ge) ge (layout_of md) (cuts os md)
       (rep os md (tracking E md ge (fun _ => True) (Lift.recorded (extra:=extra) w L (inv_by w md os a ge true m)))) c false l pc u.
-Theorem fixed : JointFamilies.Gates (extra:=extra) arms raw locate units relocate V providers library provide marks start first ->
-  Rows.fixed (extra:=extra) (JointFamilies.ptr arms) raw locate units relocate V providers start first Linked Services (JointFamilies.dyn arms) ->
+Definition External := external_by actual.
+
+(** The ordinary body keeps its frame when it calls a getter. The
+    policy must accept that visit without asking for a child packet. *)
+Theorem fixed_by evidence :
+  SendCut.named (extra:=extra) (arms:=arms) raw V providers locate units relocate library provide marks start first ->
+  Joint.Supply_roots (extra:=extra) raw units V providers locate relocate library provide marks start first ->
+  Rows.fixed_by (extra:=extra) pointer raw locate units relocate V providers start first Linked Services evidence (JointFamilies.dyn arms) ->
   JointFamilies.GetOffer (extra:=extra) raw locate units relocate V providers start first ->
-  External -> JointFixed.Driver (extra:=extra) (pointer:=JointFamilies.ptr arms) raw locate units relocate V providers start first Linked Services.
+  (forall i D c p n u accept, let line := ins0 "call" [plt (DirectProvider.sym_of n)] in
+    JointInvariant.request (extra:=extra) pointer raw locate units relocate V providers start first i D BufferedOrigin.ordinary c p line u accept ->
+    SelectRun.request (policy_of (mode evidence i D BufferedOrigin.ordinary)) c p line u accept) ->
+  external_by evidence -> JointFixed.driver_by (extra:=extra) (pointer:=pointer) raw locate units relocate V providers start first Linked Services evidence.
 Proof.
-  intros (Good & _ & _ & _ & _ & _ & _ & ((Pass & _) & _) & _ & _ & _ & Supply & _) Dynamic Offer Other i D c p os A md w Entry Ready Built At.
+  intros (Good & _ & _ & _ & _ & _ & _ & (Pass & _) & _) Supply Dynamic Offer Getter Other i D c p os A md w Entry Ready Built At.
   pose proof Entry as (Called & _ & Source & Honest & _ & _ & Framed & _). fold A w in Honest.
   pose proof (proj1 (Supply i D c _ Called Framed (proj1 Source))) as Provide.
   unfold BufferedOrigin.lender in Provide. rewrite (BufferedEvent.fixed _ _ _ Ready) in Provide.
@@ -138,6 +149,7 @@ Proof.
       assert (Visit : forall j n dst q v accept, DirectPolicy.visiting files locate relocate V i D c j n dst q v accept ->
         SelectRun.request (policy_of m) c j (ins0 "call" [plt (DirectProvider.sym_of n)]) v accept).
       { rewrite Policy. intros j n dst q v accept Ask.
+        apply (Getter i D c j n v accept).
         exact (FixedGetter.visit (extra:=extra) (pointer:=JointFamilies.ptr arms) raw locate units relocate V providers start first i D c j n dst q v accept Offer Ready Ask). }
       exact (FixedGetter.run (E:=E) (result:=result) files locate units relocate V i D (provide i) os a m c x l pc u Linked (Services i)
         Valid Built Listing Unique Env Honest Ready (f_equal SelectRun.leaves Policy) Visit Provide Get Site Cut Prefix Inv).
@@ -155,6 +167,15 @@ Proof.
   apply Restart; [unfold reaches; rewrite Policy; exact Pre|]. rewrite Cut. apply SelectRun.leaf.
   split; [exact (proj1 Init)|]. left. split; [exact (proj2 Init)|].
   destruct (proj1 Init) as [x Site]. exists x. split; [exact Site|now apply (DirectFrame.entry md os c fr st fuel x p)].
+Qed.
+Theorem fixed : JointFamilies.Gates (extra:=extra) arms raw locate units relocate V providers library provide marks start first ->
+  Rows.fixed (extra:=extra) pointer raw locate units relocate V providers start first Linked Services (JointFamilies.dyn arms) ->
+  JointFamilies.GetOffer (extra:=extra) raw locate units relocate V providers start first ->
+  External -> JointFixed.Driver (extra:=extra) (pointer:=pointer) raw locate units relocate V providers start first Linked Services.
+Proof.
+  intros G Dynamic Offer. pose proof G as (_ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & Supply & _).
+  exact (fixed_by actual (SendCut.named_before raw V providers locate units relocate library provide marks start first
+    (JointFamilies.before_rows arms _ _ _ _ _ _ _ _ _ _ _ G)) Supply Dynamic Offer (fun _ _ _ _ _ _ _ ask => ask)).
 Qed.
 End Image.
 End PrivateRoots.

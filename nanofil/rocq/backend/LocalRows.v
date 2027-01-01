@@ -53,7 +53,7 @@ Lemma family i os : let A := files i in let md := program A in
 Proof.
   exact (JointItems.family raw units V providers locate relocate library provide marks dyn arm (proj2 Gates) i os).
 Qed.
-Lemma fixed : Rows.fixed (extra:=extra) pointer raw locate units relocate V providers root first Linked Services arm.
+Lemma fixed_by evidence : Rows.fixed_by (extra:=extra) pointer raw locate units relocate V providers root first Linked Services evidence arm.
 Proof.
   intros i D c os A md ge w Entry Ready Build a m Eq Policy x l pc u Site Cut Reach Track Hit.
   destruct Entry as (_ & _ & _ & Honest & _).
@@ -142,6 +142,7 @@ Proof.
   - intros last why v o _ Done. unfold BufferedBase.checked,BufferedBase.result,BufferedOrigin.fixed_buffer in Done.
     rewrite Test,andb_false_r in Done. exact Done.
 Qed.
+Definition fixed := fixed_by (PushPlan.actual (extra:=extra) raw V providers).
 Definition adapter := adapter_by (PushPlan.actual (extra:=extra) raw V providers).
 Definition buffered := buffered_by (PushPlan.actual (extra:=extra) raw V providers).
 Theorem handles : Rows.handles (extra:=extra) pointer raw locate units relocate V providers root first Linked Services arm.

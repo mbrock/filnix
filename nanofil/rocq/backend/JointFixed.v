@@ -11,7 +11,7 @@ From Backend Require JointPolicy JointInvariant BufferedOrigin PacketRoot Buffer
   DirectManifest NextChoice LinkedIR PacketAccessChange BufferedEvent DirectSelect ReturnCut ProviderCursor.
 Import ListNotations.
 From Backend Require Import Amd64Compiled Amd64AuditCompiler Plan Layout Emit.
-From Backend Require JointFamilies DirectGrants Regs.
+From Backend Require JointFamilies DirectGrants Regs SendCut PushPlan.
 Section PrivateRoots.
 Context {extra : list Values.ptr}.
 Section Image.
@@ -31,15 +31,18 @@ Let files := NextChoice.image raw owner V.
 Let L := NextChoice.links files owner.
 Variable Linked : image_linked files locate units relocate.
 Variable Services : direct_services files locate V.
-Definition Driver := forall i D c p os, let A := files i in let md := program A in let w := active_world V i D in
+Let actual := PushPlan.actual (extra:=extra) raw V providers.
+Let route evidence := SendCut.mode (extra:=extra) raw V providers pointer locate units relocate start first evidence Linked Services.
+Definition driver_by evidence := forall i D c p os, let A := files i in let md := program A in let w := active_world V i D in
   JointInvariant.entry (extra:=extra) raw locate units relocate V providers start first i D c BufferedOrigin.ordinary ->
   ready w md c -> force_pieces (Regs.module_code_allocated md) = Some os ->
   label_pc (code A) (call_label c) = Some p ->
   forall (a:addresses (rt A) (output_lines os)) (m:routing a),
     A = File md (output_lines os) (rt A) a (env A) (table A) ->
-    policy_of m = policy_of (JointInvariant.mode (extra:=extra) pointer raw locate units relocate V providers start first Linked Services i D BufferedOrigin.ordinary) ->
+    policy_of m = policy_of (route evidence i D BufferedOrigin.ordinary) ->
     returns_outside a c -> services m w md c ->
     DirectSelect.starts_here (LinkedIR.E_link_roots extra L) (ReturnCut.result (extra:=extra) L w (env A)) md (env A) _ _ a m c p.
+Definition Driver := driver_by actual.
 Variable i : id.
 Variable D : footprint.
 Variable c : function_call.
@@ -47,10 +50,14 @@ Let A := files i.
 Let w := active_world V i D.
 Let E := LinkedIR.E_link_roots extra L.
 Let result := ReturnCut.result (extra:=extra) L w (env A).
-Let mode := JointInvariant.mode (extra:=extra) pointer raw locate units relocate V providers start first Linked Services i D BufferedOrigin.ordinary.
+Section Policy.
+Variable evidence : @SendCut.evidence count.
+Let mode := route evidence i D BufferedOrigin.ordinary.
+Let cursor := JointInvariant.cur_by (extra:=extra) pointer raw locate units relocate V providers start first Linked Services evidence
+  (SharedExit.at_label (extra:=extra) raw V providers i D c) i D c BufferedOrigin.ordinary.
 Lemma fixed p : ready w (program A) c -> label_pc (code A) (call_label c) = Some p ->
   DirectSelect.starts_here E result (program A) (env A) _ _ (addr A) mode c p ->
-  JointInvariant.cur (extra:=extra) pointer raw locate units relocate V providers start first Linked Services i D c BufferedOrigin.ordinary p (call_machine c).
+  cursor p (call_machine c).
 Proof.
   intros Ready At (cut & rep & l & Restart & (fuel & init & s & Neg & (fr & st & Frame & Load & _ & Eq) & Path) & Tree).
   pose proof (BufferedEvent.fixed _ _ _ Ready) as Fixed.
@@ -64,12 +71,12 @@ Proof.
       exists fr,st,fuel. split; [exact Neg|]. split; [exact Frame|]. now split.
 Qed.
 
-Lemma start_fixed p : Driver -> built A ->
+Lemma start_by p : driver_by evidence -> built A ->
   DirectGrants.guarded_grants files V first locate relocate ->
   JointFamilies.Helpers raw locate relocate V providers first ->
   JointInvariant.entry (extra:=extra) raw locate units relocate V providers start first i D c BufferedOrigin.ordinary ->
   ready w (program A) c -> label_pc (code A) (call_label c) = Some p ->
-  JointInvariant.cur (extra:=extra) pointer raw locate units relocate V providers start first Linked Services i D c BufferedOrigin.ordinary p (call_machine c).
+  cursor p (call_machine c).
 Proof.
   intros Run (_ & _ & (os & Build & Listing & _) & _) Grants Helpers Entry Ready At.
   pose proof Entry as (_ & _ & _ & _ & Outside & _ & Frame & _).
@@ -79,5 +86,7 @@ Proof.
   apply (fixed p Ready At). refine (DirectSelect.listing_start E result A mode c p os w Listing Outside Sites _).
   exact (Run i D c p os Entry Ready Build At).
 Qed.
+End Policy.
+Definition start_fixed := start_by actual.
 End Image.
 End PrivateRoots.
