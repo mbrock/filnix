@@ -35,6 +35,7 @@ COptKeys.v
 CGetterInput.v
 CInlineArgument.v
 CGlobalTerms.v
+CLowerGlobals.v
 CGlobalCallee.v
 CGlobalInline.v
 CGlobalCode.v
