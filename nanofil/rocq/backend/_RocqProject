@@ -3110,3 +3110,5 @@ RemoteGrant.v
 RemoteAllocation.v
 RemoteStore.v
 RemoteRows.v
+RemoteConsumer.v
+RemoteHistory.v

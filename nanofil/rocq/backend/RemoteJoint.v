@@ -7,7 +7,7 @@ From Backend Require Import Asm Amd64Machine Amd64Flow Amd64Procedure Amd64Proce
   Gimso SelectTerms SelectRep SelectRuntime SelectCrossEdge FunctionImage ImageViews ImageExtended.
 From Backend Require JointPolicy JointInvariant JointAudit DirectManifest NextChoice BufferEntry
   RemoteActual RemoteCell PushPlan Spine Push BufferedOrigin PacketRoot SelectReturn LinkedRows
-  ConvertedDelivery LinkedIR StackWindow PacketDriver SharedExit.
+  ConvertedDelivery LinkedIR StackWindow PacketDriver SharedExit PointerBinding.
 Import ListNotations.
 Section Image.
 Context {extra : list Values.ptr} {count:nat}.
@@ -37,6 +37,7 @@ Let finish := JointInvariant.finish_by locate first actual.
 Let cur := JointInvariant.cur_by (extra:=extra) ptr raw locate units relocate V providers start first Linked Services actual.
 Let visit := JointInvariant.visit_by (extra:=extra) raw locate relocate V providers first actual.
 Definition body rest i D c how p u := entry i D c how /\ exists exit : FileCall.exit_contract,
+  (PointerBinding.valid c how -> exit = fallback i D c) /\
   (forall x v o m, exit c (Returned x) v o m -> x = SelectReturn.caller_pc (call_machine c)) /\
   finish exit rest i D c how /\ cur exit i D c how p u.
 Definition inv := PushPlan.invariant raw locate relocate V providers first body visit.
@@ -61,6 +62,9 @@ Theorem converted rest frame prev j d c how site p v :
   cur exit j d c how p v -> body ((frame,prev)::rest) j d c how p v.
 Proof.
   intros exit Envs Parent Child Here Adapter Cursor. split; [exact Child|]. exists exit.
+  split.
+  { intro Valid. destruct Here as (i & p0 & u & q & D & b & receive & cfg & F & ys & words & pl & rc & _ & -> & _).
+    specialize (Valid ltac:(unfold BufferedOrigin.fixed_buffer; now rewrite Adapter,Bool.andb_false_r)). discriminate. }
   split; [exact (RemoteCell.returning E _ _ site c)|]. split; [|exact Cursor].
   intros t (o & m & Out). rewrite (location _ _ _ _ _ _ _ Here). intro Full.
   refine (proj2 (RemoteActual.finish (extra:=extra) raw locate units relocate V providers start first fallback
@@ -76,7 +80,7 @@ Lemma standard rest i D c how p u :
   (forall x v o m, fallback i D c c (Returned x) v o m -> x = SelectReturn.caller_pc (call_machine c)) ->
   entry i D c how -> finish (fallback i D c) rest i D c how -> cur (fallback i D c) i D c how p u ->
   body rest i D c how p u.
-Proof. intros Pc Entry Finish Cursor. split; [exact Entry|]. exists (fallback i D c). auto. Qed.
+Proof. intros Pc Entry Finish Cursor. split; [exact Entry|]. exists (fallback i D c). split; [reflexivity|auto]. Qed.
 
 (** The access proof still uses the entry binding. The exit proof uses
     the corresponding continuation, including after a nested call. *)
@@ -84,7 +88,7 @@ Theorem audit (Good : forall i, built (files i)) rest i caller D c how p u :
   inv rest i caller D c how p u -> StackWindow.full root u ->
   Spine.observe (extra:=extra) files locate relocate L first root actual rest i caller D c how p u.
 Proof.
-  intros [(-> & _ & (_ & _ & Source & _) & exit & Pc & Finish & Current)|(_ & state & Now & Visit)] Full.
+  intros [(-> & _ & (_ & _ & Source & _) & exit & Same & Pc & Finish & Current)|(_ & state & Now & Visit)] Full.
   2: exact (proj1 (Visit p u Now) Full).
   destruct (JointAudit.frame _ _ _ _ (proj1 (Good i)) (proj1 Source)) as [Member Frame].
   destruct (JointPolicy.audit (private:=extra) raw locate units relocate V providers i D how (policy i D) Linked (Services i) c
@@ -104,10 +108,10 @@ Qed.
 Lemma labels rest i caller D c how p u n : inv rest i caller D c how p u ->
   nth_error (code (files i)) p = Some (Label (LSym n)) -> inv rest i caller D c how (S p) u.
 Proof.
-  intros [(Eq & (Tie & Back & log & R & Depth) & Entry & exit & Pc & Finish & Cur)|(Ne & state & Here & More)] At.
+  intros [(Eq & (Tie & Back & log & R & Depth) & Entry & exit & Same & Pc & Finish & Cur)|(Ne & state & Here & More)] At.
   - left. split; [exact Eq|]. split.
     + split; [exact Tie|]. split; [exact Back|]. exists log. split; [eapply skip; eassumption|exact Depth].
-    + split; [exact Entry|]. exists exit. split; [exact Pc|]. split; [exact Finish|].
+    + split; [exact Entry|]. exists exit. split; [exact Same|]. split; [exact Pc|]. split; [exact Finish|].
       exact (JointPolicy.label (private:=extra) raw locate units relocate V providers i D how (policy i D) Linked (Services i) c
         (fun _ => BufferEntry.owned) (fun _ => exit) (init i c) p u n Cur At).
   - right. split; [exact Ne|]. exists state. split; [exact (proj1 (proj2 (More p u Here)) n At)|exact More].
@@ -117,11 +121,11 @@ Lemma inside rest i caller D c how p u op suf args h q v : inv rest i caller D c
   nth_error (code (files i)) p = Some (Ins op suf args) ->
   step files locate relocate i p h (Ins op suf args) u = Some (next i q None,v) -> inv rest i caller D c how q v.
 Proof.
-  intros [(Eq & (Tie & Back & log & R & Depth) & Entry & exit & Pc & Finish & Cur)|(Ne & state & Here & More)] At Step.
+  intros [(Eq & (Tie & Back & log & R & Depth) & Entry & exit & Same & Pc & Finish & Cur)|(Ne & state & Here & More)] At Step.
   - left. split; [exact Eq|]. split.
     + split; [exact Tie|]. split; [exact Back|]. exists log. split; [|exact Depth].
       exact (execute files locate relocate i c log i p u op suf args h i q None v R At Step).
-    + split; [exact Entry|]. exists exit. split; [exact Pc|]. split; [exact Finish|].
+    + split; [exact Entry|]. exists exit. split; [exact Same|]. split; [exact Pc|]. split; [exact Finish|].
       exact (JointPolicy.move (private:=extra) raw locate units relocate V providers i D how (policy i D) Linked (Services i) c
         (fun _ => BufferEntry.owned) (fun _ => exit) (init i c) p u op suf args h q v Cur At Step).
   - right. split; [exact Ne|]. exists state. split; [|exact More].
@@ -136,7 +140,7 @@ Theorem choose log i p u j q v : Push.crossing files locate relocate start first
 Proof.
   intros Cross Cover rest caller D c how Why.
   pose proof Cross as (_ & _ & _ & op & suf & args & h & At & Step).
-  destruct (Cover rest caller D c how Why) as [(Eq & (Tie & Back & Prefix) & Entry & exit & Pc & Finish & Cur)|(Ne & state & Here & More)].
+  destruct (Cover rest caller D c how Why) as [(Eq & (Tie & Back & Prefix) & Entry & exit & Same & Pc & Finish & Cur)|(Ne & state & Here & More)].
   2: { exact (False_rect _ (proj2 (proj2 (More p u Here)) op suf args h j q (Some (into i p u j q)) v At Step)). }
   subst caller. split; [reflexivity|].
   destruct (JointPolicy.choose (private:=extra) raw locate units relocate V providers i D how (policy i D) Linked (Services i) c
@@ -146,7 +150,7 @@ Proof.
   exists receive,who,d,child,bound. split; [exact Child|]. intros t Rec Actual Full Replay.
   left. split; [reflexivity|]. split.
   - split; [exact Tie|]. split; [exact Back|]. destruct Prefix as (l & Run & Depth). exact (Replay i c l O Run Depth).
-  - split; [exact Entry|]. exists exit. split; [exact Pc|]. split; [exact Finish|]. exact (Resume t (Answer t Rec Actual Full Replay) Replay).
+  - split; [exact Entry|]. exists exit. split; [exact Same|]. split; [exact Pc|]. split; [exact Finish|]. exact (Resume t (Answer t Rec Actual Full Replay) Replay).
 Qed.
 
 (** Admission still owes a body for every account at every crossing. *)
