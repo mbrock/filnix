@@ -54,7 +54,7 @@ Hypothesis Typed : forall c l, SelectRuntime.ready w md c -> reached md ge c l -
 
 (** Each test in the list has a selection proof that preserves regions.
     The proof also covers traps, which need no later reservation. *)
-Lemma rows (Environment : program_environment md ge) : Forall (SelectInv.preserving_by (OutsideStep:=E) w md os a ge borrowed mode (result:=result)) plain.
+Lemma rows {F : OpenIR.effect} (Environment : program_environment md ge) : Forall (SelectInv.preserving_by (OutsideStep:=F) w md os a ge borrowed mode (result:=result)) plain.
 Proof.
   pose proof (SelectRuntime.linked_origins _ _ Honest) as Origins.
   assert (Failure : FileCall.accepts_failure result).
@@ -114,24 +114,39 @@ Qed.
 
 (** For a heap object, we record the address the allocator returned.
     For a local object, we check that it fits inside the frame. *)
+Theorem dispatch_by {F : OpenIR.effect} (Environment : program_environment md ge) x c l pc u
+    (P : Memory.mem -> Prop) :
+  (forall t, m_regions t = m_regions (lc_mem l) -> P t) ->
+  (forall q base, P (allocated (lc_mem l) q base)) -> handles md x = true ->
+  site os md x l pc -> cuts os md pc = true -> reaches mode c pc u -> Lift.recorded (extra:=extra) w L state c l pc u ->
+  run_by mode (OutsideStep:=F) FileCall.owned result ge (layout_of md) (cuts os md)
+    (fun k r j v => P (lc_mem r) /\ rep os md (Lift.recorded (extra:=extra) w L state) k r j v) c false l pc u.
+Proof.
+  intros Same Grant Ok Site Cut Reach [Before Inv]. unfold handles in Ok. rewrite !orb_true_iff in Ok.
+  destruct Ok as [[Heap|Local]|Other].
+  - eapply settle_by; [|refine (SelectAllocRun.alloc_run_with w md os a ge mode Honest Valid Built Unique
+      x c l pc u Heap Site Cut Reach Inv (fun m _ => P m /\ ExitHistory.trace w E (call_memory c) m) _)].
+    + intros last j v _ [[New History] [Point Next]]. exists last. split; [apply rt_refl|exact (conj New (conj Point (conj History Next)))].
+    + intros ord eb off idx d al n src v t p sym size base Act Loc Path At Hist Call Returned Arg Fresh.
+      split; [apply Grant|]. rewrite <- Arg. exact (ExitHistory.grant w E _ _ rt v t (al >=? sixteen) al Before Honest Hist Call Returned).
+  - refine (SelectLocalRun.run_local_with w md os a ge mode Built (SelectRuntime.linked_origins _ _ Honest)
+      x c l pc u Local Site Cut Reach Inv _ _).
+    intros base n r j v Bounds Size High Memory [Point Next]. split; [rewrite Memory; apply Grant|]. split; [exact Point|]. split; [|exact Next].
+    rewrite Memory. exact (ExitHistory.local w E _ _ base n Before Bounds Size High).
+  - apply existsb_exists in Other as (test & Member & Good). pose proof (rows (F:=F) Environment) as All.
+    rewrite Forall_forall in All. eapply settle_by; [|exact (All test Member x c l pc u Good Site Cut Reach Inv)].
+    intros last j v _ [Eq [Point Next]]. exists last. split; [apply rt_refl|].
+    exact (conj (Same _ Eq) (conj Point (conj (ExitHistory.same _ _ _ _ _ Before Eq) Next))).
+Qed.
+
 Theorem dispatch (Environment : program_environment md ge) x c l pc u : handles md x = true ->
   site os md x l pc -> cuts os md pc = true -> reaches mode c pc u -> Lift.recorded (extra:=extra) w L state c l pc u ->
   run_by mode (OutsideStep:=E) FileCall.owned result ge (layout_of md) (cuts os md)
     (rep os md (Lift.recorded (extra:=extra) w L state)) c false l pc u.
 Proof.
-  intros Ok Site Cut Reach [Before Inv]. unfold handles in Ok. rewrite !orb_true_iff in Ok.
-  destruct Ok as [[Heap|Local]|Other].
-  - eapply settle_by; [|refine (SelectAllocRun.alloc_run_with w md os a ge mode Honest Valid Built Unique
-      x c l pc u Heap Site Cut Reach Inv (fun m _ => ExitHistory.trace w E (call_memory c) m) _)].
-    + intros last j v _ [History [Point Next]]. exists last. split; [apply rt_refl|exact (conj Point (conj History Next))].
-    + intros ord eb off idx d al n src v t p sym size base Act Loc Path At Hist Call Returned Arg Fresh.
-      rewrite <- Arg. exact (ExitHistory.grant w E _ _ rt v t (al >=? sixteen) al Before Honest Hist Call Returned).
-  - refine (SelectLocalRun.run_local_with w md os a ge mode Built (SelectRuntime.linked_origins _ _ Honest)
-      x c l pc u Local Site Cut Reach Inv _ _).
-    intros base n r j v Bounds Size High Memory [Point Next]. split; [exact Point|]. split; [|exact Next].
-    rewrite Memory. exact (ExitHistory.local w E _ _ base n Before Bounds Size High).
-  - apply existsb_exists in Other as (test & Member & Good). pose proof (rows Environment) as All.
-    rewrite Forall_forall in All. apply (Lift.lift (extra:=extra)); [exact (All test Member x c l pc u Good Site Cut Reach Inv)|exact Before].
+  intros Ok Site Cut Reach Inv. eapply settle_by;
+    [|exact (dispatch_by Environment x c l pc u (fun _ => True) (fun _ _ => I) (fun _ _ => I) Ok Site Cut Reach Inv)].
+  intros last j v _ [_ Post]. exists last. split; [apply rt_refl|exact Post].
 Qed.
 
 (** The entry proof loads the arguments once. The history starts in
