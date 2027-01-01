@@ -101,7 +101,7 @@ Proof.
   assert (Keep : forall im, arguments f pl rc rs = Some im -> saved_image rc im = true /\ origin_image f rc im = true).
   { intros im. unfold arguments. destruct (compute _ _ _ _ _) as [mid|] eqn:A; [|discriminate]. intro B.
     destruct (stable _ _ _ _ L C Ready) as [Before After].
-    exact (protected _ _ Ready _ _ _ _ (SelectPollStep.context_name _ _ _ _ L C) U
+    exact (protected _ _ Ready _ _ _ _ (no_retbuf _ _ _ _ L C Ret) (SelectPollStep.context_name _ _ _ _ L C) U
       (run _ _ _ _ _ _ Before A) (run _ _ _ _ _ _ After B)). }
   assert (Image : final_image f pl rc = match pl_sites pl with [] => arguments f pl rc rs | _ => None end).
   { unfold final_image,arguments. rewrite Shim,(prefix _ _ Ready Fits _ _ _ Ret U),(parts _ _ _ _ Ready Ret),append.
