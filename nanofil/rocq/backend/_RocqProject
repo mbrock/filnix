@@ -3384,6 +3384,7 @@ SelectParityItems.v
 SelectTruncateItems.v
 SelectGetterItems.v
 SelectGetterSymbols.v
+SelectAllocItems.v
 SelectIntToFloatItems.v
 SelectFloatItems.v
 SelectImagePrefix.v

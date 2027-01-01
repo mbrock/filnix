@@ -6,10 +6,10 @@
     arithmetic, square roots and bit casts on singles and doubles,
     conversions to integers and the moves on every branch.
     The entry check covers local initialization and bounds the frame
-    offsets that integer copies and [[poll]]s need. Once the encoder
-    succeeds, conversions from integers and integer arithmetic need
-    no further check, even when the emitter folds arithmetic into a
-    comparison. *)
+    offsets that heap allocations, integer copies and [[poll]]s need.
+    Once the encoder succeeds, conversions from integers and integer
+    arithmetic need no further check, even when the emitter folds
+    arithmetic into a comparison. *)
 From Stdlib Require Import List String Bool ZArith.
 From Nanofil Require Import Term Maps Syntax Semantics Validate Walk Invariant Dominance.
 From Backend Require Import Asm Plan Fuse Abi Layout Emit Regs Amd64StaticUsesLines
@@ -18,7 +18,7 @@ From Backend Require Import Asm Plan Fuse Abi Layout Emit Regs Amd64StaticUsesLi
 From Backend Require Amd64Frame Amd64Word SelectBodyEntry.
 From Backend Require SelectLayout SelectWindows SelectLocalSource SelectLocalPrefix SelectLocalInit SelectInvoke Amd64FullCheck.
 From Backend Require Gimso Encode SelectEntryStructure SelectPairForms SelectBinaryItems.
-From Backend Require SelectGetterItems SelectIntToFloatItems SelectFloatItems.
+From Backend Require SelectGetterItems SelectAllocItems SelectIntToFloatItems SelectFloatItems.
 From Backend Require Located LocatedLive SelectOrigin SelectPollStep SelectPollLayout SelectFused
   SelectDataChecks SelectUnreachable SelectBranchChecks SelectFusedChecks
   SelectPairChecks SelectChoiceItems SelectCopyItems SelectCompareItems SelectObligations
@@ -274,7 +274,7 @@ Definition simple_instruction op := match op with
   | EPlain _ (PAbi [AInitializeLocal _]) => true
   | EPlain _ (PAbi [AOrigin; AGetter k _]) => SelectGetterItems.linkage_ok md k
   | EPlain _ (PInst (FPlain (Flight _ (Copy | Add | Sub) _ _))) => true
-  | EPlain _ (PInst (FPlain (Let _ _ (Select | Sar | Shr | Shl | Ext _ | Ptoi | Itop | Udiv | Rem | Urem) _))) => true
+  | EPlain _ (PInst (FPlain (Let _ _ (Select | Sar | Shr | Shl | Ext _ | Ptoi | Itop | Udiv | Rem | Urem | Alloc _) _))) => true
   | EPlain _ (PInst (FPlain (Let _ k (IntToFloat _ _) _))) => match k with Single | Double => true | _ => false end
   | EPlain _ (PInst (FPlain (Let _ _ (FloatToInt (Single | Double) _) _))) => true
   | EPlain _ (PInst (FPlain (Let _ k (Add | Sub | Mul | Div | Neg | Copy) _)))
@@ -304,6 +304,7 @@ Proof.
        all: try solve [eapply SelectAdjustItems.enumerated; [exact V|exact Built|exact Here|exact Act|exact Frame|auto]].
        eapply SelectPointerCopyItems.enumerated; [exact V|exact Built|exact Here|exact Act]. }
   match type of Simple with context [Let _ _ ?o _] => destruct o end; try discriminate.
+  all: try solve [eapply SelectAllocItems.enumerated; [exact V|exact Built|exact Here|exact Act|exact Frame]].
   all: try solve [eapply SelectFloatItems.enumerated; [exact V|exact Built|exact Here|exact Act|exact Simple]].
   all: try solve [eapply SelectDivideItems.enumerated; [exact V|exact Built|exact Here|exact Act|discriminate|discriminate]].
   all: try solve [eapply SelectShiftItems.enumerated; [exact V|exact Built|exact Here|exact Act|discriminate]].

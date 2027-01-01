@@ -92,16 +92,18 @@ Proof.
   exact (reaches _ _ _ _ _ _ B I).
 Qed.
 
-Lemma result md x eb idx k d : valid md = Some true -> In (IFunc (fn x)) md ->
+(** Both a getter and an allocation define a pointer. Its address
+    and lower word must have separate homes in the caller. *)
+Lemma result md x eb op d : valid md = Some true -> In (IFunc (fn x)) md ->
   lower_function (module_symbols md) (fn x) = Some (lowered x) ->
   allocated_context (module_symbols md) (fn x) (lowered x) = Some (context x) ->
-  In eb (allocated_blocks (lowered x)) -> In (get idx k d) (eb_insts eb) ->
+  In eb (allocated_blocks (lowered x)) -> In op (eb_insts eb) -> In d (einst_defs op) ->
   In (d,P) (temp_defs (fn x)) -> result_ok x d = true.
 Proof.
-  intros V M Low C B I Def.
+  intros V M Low C B I Writes Def.
   assert (Kept : In d (materialized (fn x) (allocated_blocks (lowered x)))).
   { apply in_or_app. right. apply in_flat_map. exists eb. split; [exact B|]. apply in_or_app. right.
-    apply in_flat_map. eexists. split; [exact I|now left]. }
+    apply in_flat_map. now exists op. }
   destruct (SelectJumpInput.home md _ x V M Low C _ _ Def eq_refl Kept) as [Word Root].
   specialize (Root eq_refl). unfold root_slot in Root.
   destruct (pm_lower _ _) as [|dest|] eqn:D; try discriminate.
@@ -144,7 +146,7 @@ Proof.
     apply in_or_app. right. apply in_flat_map. apply nth_error_In,filter_In in Src as [InS _].
     eexists. split; [exact InS|now left]. }
   apply nth_error_In in At,Block,Op.
-  pose proof (result md x eb idx k d V At Low C Block Op Def) as Result.
+  pose proof (result md x eb _ d V At Low C Block Op (or_introl eq_refl) Def) as Result.
   assert (Call : call_result_ok x d = true <-> cx_base (rc_cx rc) <= 2147483656).
   { unfold call_result_ok. rewrite Result. cbn [x fn lowered context andb].
     rewrite (SelectPollLayout.structural _ _ _ _ _ V At Low C),(linked _ _ _ _ _ _ _ _ C Block Op). tauto. }
