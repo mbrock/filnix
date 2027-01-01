@@ -23,7 +23,7 @@ From Backend Require DirectManifest NextChoice BufferedOrigin BufferedEvent Uniq
   SelectReservation SelectIndirectWords SelectIndirectLink SelectFileExit ExitHistory ViewTransport ImageSeparation
   GenericMiss Refusal ConvertedLeave IndexedReport RemoteActual RemoteJoint RemoteRows RemoteVariadic RemoteFixedSite
   RemoteFixedRow RemoteMiss PacketRoot LinkedIR SenderHistory BackingCarry RemoteActivation RemoteHistory FromMiss MissEntry
-  PointerPacket BufferedAccess BufferedChildFixed.
+  PointerPacket BufferedAccess BufferedChildFixed RemoteConsumer RemoteDispatchMiss Eligible JointItems Regs Amd64Compiled.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope Z_scope.
@@ -80,16 +80,22 @@ Hypothesis Scan : forall i, RemoteFixedSite.combined raw locate V providers read
 (** A mismatched tag enters the adapter of a fixed function. The image check
     compares the adapter's word with the code it must enter, so we need from
     the caller only the stack and the lock laws that it lends. *)
-Lemma crossed i D c how : (entry i D c how -> PointerPacket.sends raw V providers i D c how) -> MissRow i D c how.
-Proof using Named Local Scan.
-  intros Lends p u j q d child bound receive Child Entry Event Account Fixed Called.
-  pose proof Named as (Good & _ & _ & _ & Laws & _ & Check & [Pass _] & _). destruct (Scan i) as [Rows Stable].
+Lemma crossed_by both i D c how : RemoteFixedSite.scan raw locate V providers read both ptr i = true ->
+  RemoteVariadic.stable V read i -> (entry i D c how -> PointerPacket.sends raw V providers i D c how) -> MissRow i D c how.
+Proof using Named Local.
+  intros Rows Stable Lends p u j q d child bound receive Child Entry Event Account Fixed Called.
+  pose proof Named as (Good & _ & _ & _ & Laws & _ & Check & [Pass _] & _).
   refine (PointerPacket.activate (extra:=extra) raw locate units relocate V providers start first Good Laws Check Child
     i p u j q D c how d child bound receive Entry (Lends Entry) Event Account Fixed _ Called).
   intros a s cfg F ys words Ask Conv Plain Eq. rewrite Eq.
   exact (RemoteFixedRow.destination raw locate relocate V providers read _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ Stable Ask Conv Plain
-    (proj1 (RemoteFixedSite.chosen raw locate units relocate V providers read library provide marks arms Local Pass true
+    (proj1 (RemoteFixedSite.chosen raw locate units relocate V providers read library provide marks arms Local Pass both
       _ _ _ _ _ _ _ _ _ _ _ _ _ Rows Stable Ask))).
+Qed.
+
+Lemma crossed i D c how : (entry i D c how -> PointerPacket.sends raw V providers i D c how) -> MissRow i D c how.
+Proof using Named Local Scan.
+  exact (crossed_by true i D c how (proj1 (Scan i)) (proj2 (Scan i))).
 Qed.
 
 (** Every binding except a converted packet satisfies the four rules. The
@@ -124,11 +130,15 @@ Qed.
     call may lie behind other calls that have returned since. We find the call
     in the history and start the adapter from it again. *)
 Hypothesis Initial : FixedActivation.admission (at_file V start) (files start) first.
-Lemma received i D c how : entry i D c how -> PointerBinding.valid c how \/
+Lemma received_by i D c how : entry i D c how ->
+  (forall k p u q B b prev recv, PacketRoot.adapter c = true ->
+    GenericMiss.miss_roots files locate relocate V L extra k p u i q B b prev D c how recv ->
+    Eligible.eligible (program (files i)) (call_function c) = true) ->
+  PointerBinding.valid c how \/
   PacketRoot.adapter c = true /\ exists K ro site ys words rc, how = BufferedOrigin.packet ys (call_arguments c) /\
     MissEntry.entry (active_world V i D) (program (files i)) c K ro site ys words rc.
-Proof using Named Local Scan Initial.
-  intros ((log & rest & q0 & _ & _ & Why) & _). pose proof Named as (Good & _ & _ & _ & Laws & _ & Check & [Pass _] & _).
+Proof using Named Initial.
+  intros ((log & rest & q0 & _ & _ & Why) & _) Eligible. pose proof Named as (Good & _ & _ & _ & Laws & _ & Check & _).
   destruct (proj1 (RemoteHistory.history (extra:=extra) raw locate units relocate V providers start first _ _ _ _ _ _ _ Why) eq_refl)
     as [->|(k & p & u & q & B & b & prev & recv & tail & ys & xs & -> & Bound & Event & Account & Kind)]; [left; now intro|].
   destruct Kind as [[On _]|[Adapter Args]]; [left; intro Off; congruence|].
@@ -139,10 +149,7 @@ Proof using Named Local Scan Initial.
   apply Forall_inv in Backs,Anchors. cbn [fst parent] in Backs,Anchors.
   pose proof Event as (a & s & cfg & F & zs & words & fr & Ask & _ & Eq & _).
   assert (Same : call_function c = call_function a) by now rewrite Eq.
-  destruct (Scan k) as [Rows Stable].
-  destruct (RemoteFixedSite.chosen raw locate units relocate V providers read library provide marks arms Local Pass true
-    _ _ _ _ _ _ _ _ _ _ _ _ _ Rows Stable Ask) as [_ Body]. rewrite <- Same in Body.
-  destruct (Body eq_refl (proj1 (proj1 (andb_true_iff _ _) Adapter))) as (Test & _).
+  pose proof (Eligible _ _ _ _ _ _ _ _ Adapter Event) as Test.
   assert (Member : In (IFunc (call_function c)) (program (files i))).
   { pose proof Ask as (_ & _ & _ & _ & _ & ? & f & ? & ? & ? & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & Found & _ & _ & _ & _ & Raw & _).
     rewrite Same,Raw. cbn [call_function]. pose proof (find_fn_in _ _ _ Found) as M.
@@ -153,6 +160,19 @@ Proof using Named Local Scan Initial.
     (requirements files V i D c (Laws i) Member (proj1 (proj1 Account))) Test Event)
     as (_ & _ & site & G & vs & ws & pl & rc & Eq' & _ & _ & Entry & _).
   do 6 eexists. split; [exact Eq'|exact Entry].
+Qed.
+
+Lemma received i D c how : entry i D c how -> PointerBinding.valid c how \/
+  PacketRoot.adapter c = true /\ exists K ro site ys words rc, how = BufferedOrigin.packet ys (call_arguments c) /\
+    MissEntry.entry (active_world V i D) (program (files i)) c K ro site ys words rc.
+Proof using Named Local Scan Initial.
+  intro Entry. apply (received_by i D c how Entry).
+  intros k p u q B b prev recv Adapter (a & s & cfg & F & zs & words & fr & Ask & _ & Eq & _).
+  pose proof Named as (_ & _ & _ & _ & _ & _ & _ & [Pass _] & _). destruct (Scan k) as [Rows Stable].
+  destruct (RemoteFixedSite.chosen raw locate units relocate V providers read library provide marks arms Local Pass true
+    _ _ _ _ _ _ _ _ _ _ _ _ _ Rows Stable Ask) as [_ Body].
+  assert (Same : call_function c = call_function a) by now rewrite Eq. rewrite <- Same in Body.
+  exact (proj1 (Body eq_refl (proj1 (proj1 (andb_true_iff _ _) Adapter)))).
 Qed.
 
 (** The adapter's entry lends the same stack as any other buffered entry. The
@@ -383,14 +403,13 @@ Qed.
 (** A mismatched tag enters the public adapter of a fixed function. The child
     receives the converted arguments and the caller reads the result through
     the receipt that it kept for the original packet. *)
-Lemma miss log rest i p u j q v D c how d child bound receive : PointerRuntime.reached (extra:=extra) raw locate units relocate V providers start first ->
+Lemma miss_by log rest i p u j q v D c how : LinkedRows.environments L ->
+  PointerRuntime.reached (extra:=extra) raw locate units relocate V providers start first ->
   Push.crossing files locate relocate start first (BufferedOrigin.lender first) log i p u j q v ->
-  why log rest i i D c how -> inv rest i i D c how p u -> enters i D c how ->
-  GenericMiss.miss_roots files locate relocate V L extra i p u j q D c how d child bound receive ->
-  child_account files V L first extra j child bound -> BufferedOrigin.fixed_buffer child = true ->
-  inv ((Suspend i (S p) D c receive,how)::rest) j j d child bound q v.
-Proof using Named Body.
-  intros Runtime Cross Why Inv (_ & _ & _ & Miss) Event Account On. pose proof Named as (_ & _ & Envs & _).
+  why log rest i i D c how -> inv rest i i D c how p u -> MissRow i D c how ->
+  RemoteConsumer.fixed_child (extra:=extra) raw locate units relocate V providers start first Linked Services arms rest i p u j q v D c how.
+Proof using Body.
+  intros Envs Runtime Cross Why Inv Miss d child bound receive Event Account On.
   destruct (sent _ _ _ _ _ _ _ _ _ _ _ Cross Inv) as (Entry & _ & _ & -> & _).
   destruct (GenericMiss.grounded _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ Event) as (Machine & Label & _).
   assert (Reached : why (into i p u j q::log) ((Suspend i (S p) D c receive,how)::rest) j j d child bound) by (eapply missed_call; eassumption).
@@ -400,7 +419,7 @@ Proof using Named Body.
   destruct Event as (a & s & cfg & F & ys & words & fr & Ask & Conv & Eq & Bound & Frame & Reply).
   pose proof Ask as (_ & _ & _ & _ & [Here _] & xs & f & label & tag & thread & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ &
     _ & _ & _ & Check & _ & _ & Raw & Cont & _ & [Prov _] & [Ret _] & _).
-  rewrite <- Machine. refine (begin rest i p j q D c how receive d child bound _ Tie Child Label _ Here _).
+  fold owner files in Machine. rewrite <- Machine. refine (begin rest i p j q D c how receive d child bound _ Tie Child Label _ Here _).
   - intro Off. congruence.
   - rewrite Eq. exact (eq_trans Ret Cont).
   - intros y (o & pre & Exit) Full.
@@ -418,6 +437,17 @@ Proof using Named Body.
       Ask Envs Loan (Within y Full) (ExitHistory.begin _ _ _) Ledger (IndexedReport.forget _ _ _ _ _ _ _ _ _ _ Report))).
 Qed.
 
+Lemma miss log rest i p u j q v D c how d child bound receive : PointerRuntime.reached (extra:=extra) raw locate units relocate V providers start first ->
+  Push.crossing files locate relocate start first (BufferedOrigin.lender first) log i p u j q v ->
+  why log rest i i D c how -> inv rest i i D c how p u -> enters i D c how ->
+  GenericMiss.miss_roots files locate relocate V L extra i p u j q D c how d child bound receive ->
+  child_account files V L first extra j child bound -> BufferedOrigin.fixed_buffer child = true ->
+  inv ((Suspend i (S p) D c receive,how)::rest) j j d child bound q v.
+Proof using Named Body.
+  intros Runtime Cross Why Inv (_ & _ & _ & Miss). pose proof Named as (_ & _ & Envs & _).
+  exact (miss_by log rest i p u j q v D c how Envs Runtime Cross Why Inv Miss d child bound receive).
+Qed.
+
 (** ## Every explanation of a crossing
 
     We can now go through the explanations. The instruction rules some of them
@@ -429,6 +459,44 @@ Hypothesis Sites : RemoteMiss.sites raw V providers locate marks read ptr.
 Hypothesis Child : forall i os x, ptr i os x = true -> PointerRuntime.reached (extra:=extra) raw locate units relocate V providers start first.
 Hypothesis Grants : DirectGrants.guarded_grants files V first locate relocate.
 Hypothesis Supply : Joint.Supply_roots (extra:=extra) raw units V providers locate relocate library provide marks start first.
+
+(** The caller may itself have entered through an adapter. In that case
+    we need its eligibility, but we do not check its whole body again.
+    The fixed and variadic children use the same suspended frame. *)
+Theorem dispatch log rest i p u j q v D c how os :
+  PointerRuntime.reached (extra:=extra) raw locate units relocate V providers start first ->
+  RemoteFixedSite.check raw locate V providers read ptr i = true -> RemoteVariadic.stable V read i ->
+  (PacketRoot.adapter c = true -> Eligible.eligible (program (files i)) (call_function c) = true) ->
+  Amd64Compiled.force_pieces (Regs.module_code_allocated (program (files j))) = Some os ->
+  RemoteDispatchMiss.providers_at raw locate units relocate V providers library read i j os = true ->
+  Push.crossing files locate relocate start first (BufferedOrigin.lender first) log i p u j q v ->
+  why log rest i i D c how -> inv rest i i D c how p u ->
+  (forall d child bound receive site ys K ro words rc,
+    RemoteActual.origin (extra:=extra) raw locate relocate V providers (Suspend i (S p) D c receive) how j d child bound site ->
+    bound = BufferedOrigin.packet ys (call_arguments child) -> entry j d child bound ->
+    MissEntry.entry (active_world V j d) (program (files j)) child K ro site ys words rc ->
+    RemoteDispatchMiss.nested (extra:=extra) raw locate units relocate V providers start first arms Linked Services j d child ys site os) ->
+  Push.missed (extra:=extra) files locate relocate V L first inv i p u j q v rest D c how.
+Proof using Named Local Initial Body Grants Supply.
+  intros Runtime Rows Stable Test Built Checked Cross Why Inv Other.
+  pose proof Named as (Good & _ & Envs & _ & Laws & _ & Check & [Pass _] & _).
+  pose proof (proj1 (sent _ _ _ _ _ _ _ _ _ _ _ Cross Inv)) as Entry.
+  pose proof (proj2 (JointItems.rows raw units V providers locate relocate library provide marks
+    (JointFamilies.dyn arms) (JointFamilies.local arms) Pass j os Built)) as AllRows.
+  refine (RemoteDispatchMiss.missed (extra:=extra) raw locate units relocate V providers library start first arms Linked Services
+    provide marks read log rest i p u j q v D c how os (SendCut.named_image raw V providers _ _ _ _ _ _ _ _ Named)
+    Runtime Initial Grants Supply (proj1 (proj1 (andb_true_iff _ _) (proj1 (forallb_forall _ _) Check j (Ownership.full _ j))))
+    (fun k _ _ _ _ _ => proj1 (forallb_forall _ _) Check k (Ownership.full _ k)) Built
+    (RemoteDispatchMiss.entries raw locate units relocate V providers library provide marks _ j os AllRows)
+    Stable Checked Cross Why Entry (miss_by log rest i p u j q v D c how Envs Runtime Cross Why Inv _) Other).
+  apply (crossed_by false i D c how Rows Stable).
+  destruct (received_by i D c how Entry (fun _ _ _ _ _ _ _ _ A _ => Test A))
+    as [Valid|(Adapter & K & ro & site & ys & words & rc & -> & Miss)].
+  - intro Here. left. exact (PointerChild.sender_for raw locate units relocate V providers start first i D c how Valid Here).
+  - intros (_ & _ & _ & _ & _ & _ & Frame & _). right.
+    exact (BufferedChildDirect.converted_access raw V providers start first i D c K ro site ys words rc Initial Adapter Miss Frame).
+Qed.
+
 Theorem handlers log rest i p u j q v D c how :
   Push.crossing files locate relocate start first (BufferedOrigin.lender first) log i p u j q v ->
   why log rest i i D c how -> inv rest i i D c how p u -> enters i D c how ->

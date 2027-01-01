@@ -30,7 +30,6 @@ Let entry := JointInvariant.entry (extra:=extra) raw locate units relocate V pro
 Let history := explains_extended_roots (extra:=extra) files locate units relocate V L start first.
 Hypothesis Good : forall i, built (files i).
 Hypothesis Laws : forall i, view_laws files V i.
-Hypothesis Check : forallb (fun i => DirectEntry.check V first i (program (files i))) (Ownership.enumerate count) = true.
 Hypothesis Runtime : PointerRuntime.reached (extra:=extra) raw locate units relocate V providers start first.
 Hypothesis Initial : FixedActivation.admission (at_file V start) (files start) first.
 
@@ -47,6 +46,7 @@ Qed.
     the parent's binding and the child keeps both argument lists. *)
 Theorem activate log rest i p u j q v D c how d child bound receive :
   let md := program (files j) in let f := call_function child in let dst := active_world V j d in
+  DirectInventory.check (at_file V j) md (call_machine first) = true ->
   Push.crossing files locate relocate start first (BufferedOrigin.lender first) log i p u j q v ->
   history log rest i i D c how -> entry i D c how ->
   GenericMiss.miss_roots files locate relocate V L extra i p u j q D c how d child bound receive ->
@@ -65,7 +65,7 @@ Theorem activate log rest i p u j q v D c how d child bound receive :
       (env (files i)) (env (files j)) F d child (address_of (addr (files i)) (S p)) y site o t) /\
     exists cfg, GenericMiss.generic_entry_roots files locate relocate V L extra i p u j q D c how d child site cfg F.
 Proof.
-  intros md f dst (Run & _ & _ & op & suf & args & h & At & Step) Parent Entry Event Account Test Plain Link.
+  intros md f dst Inventory (Run & _ & _ & op & suf & args & h & At & Step) Parent Entry Event Account Test Plain Link.
   destruct (GenericMiss.grounded _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ Event) as (Machine & Pc & _).
   assert (Reached : history (into i p u j q::log) ((Suspend i (S p) D c receive,how)::rest) j j d child bound)
     by (eapply missed_call; eassumption).
@@ -85,7 +85,6 @@ Proof.
   assert (Fn : call_function child = g) by now rewrite Eq,Raw.
   assert (Lab : call_label child = symbol) by now rewrite Eq,Raw.
   rewrite <- Fn in Member,Label. rewrite <- Lab in Label.
-  pose proof (proj1 (andb_true_iff _ _) (proj1 (forallb_forall _ _) Check j (Ownership.full _ j))) as [Inventory _].
   destruct Entry as (_ & _ & _ & Honest & _ & Anchor & Frame & Space & _).
   apply child_facts in Account as [Account Roots].
   pose proof (proj1 (BackingCarry.carried files V _ _ _ _ _ _ _ _ _ _ _ _ _ initial Parent)) as Back.

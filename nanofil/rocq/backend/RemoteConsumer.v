@@ -170,6 +170,41 @@ Qed.
     chose another explanation of this machine step. The old handler
     owes only fixed packets. A variadic packet uses its own checked
     body and the actual caller's receipt. *)
+Definition fixed rest i p u j q v D c how :=
+  forall d child bound receive,
+    let stack := (Suspend i (S p) D c receive,how)::rest in
+    GenericMiss.miss_roots files locate relocate V L extra i p u j q D c how d child bound receive ->
+    child_account files V L first extra j child bound -> BufferedOrigin.fixed_buffer child = true ->
+    PushPlan.body_point raw locate relocate V providers first stack j child bound q v /\
+    entry j d child bound /\ JointInvariant.finish (extra:=extra) raw locate V providers first stack j d child bound /\
+    cur portable j d child bound q v.
+
+(** A crossing proof can establish the child's invariant directly.
+    It need not expose the cursor that it used to start the body. *)
+Definition fixed_child rest i p u j q v D c how := forall d child bound receive,
+  GenericMiss.miss_roots files locate relocate V L extra i p u j q D c how d child bound receive ->
+  child_account files V L first extra j child bound -> BufferedOrigin.fixed_buffer child = true ->
+  inv ((Suspend i (S p) D c receive,how)::rest) j j d child bound q v.
+
+Theorem missed_by log rest i p u j q v D c how :
+  why log rest i i D c how -> fixed_child rest i p u j q v D c how ->
+  (forall d child bound receive,
+    GenericMiss.miss_roots files locate relocate V L extra i p u j q D c how d child bound receive ->
+    child_account files V L first extra j child bound -> PacketRoot.adapter child = true ->
+    inv ((Suspend i (S p) D c receive,how)::rest) j j d child bound q v) ->
+  Push.missed (extra:=extra) files locate relocate V L first inv i p u j q v rest D c how.
+Proof.
+  intros Parent Fixed Converted d child bound receive Event Account.
+  pose proof (missed_call (extra:=extra) files locate units relocate V L start first log rest i D c how p u j q d child bound receive Parent Event Account) as Child.
+  pose proof Event as (a & s & cfg & F & ys & words & fr & [Line _] & _ & _ & Bound & _).
+  destruct (classify _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ Line Child) as [Ne|[Valid|(_ & Adapter & _)]]; [contradiction| |].
+  - assert (On : BufferedOrigin.fixed_buffer child = true).
+    { destruct (BufferedOrigin.fixed_buffer child) eqn:H; [reflexivity|specialize (Valid H); congruence]. }
+    exact (Fixed d child bound receive Event Account On).
+  - exact (Converted d child bound receive Event Account Adapter).
+Qed.
+
+(** The original handler checks the simple rows of the converted body. *)
 Theorem missed library provide marks dyn local log rest i p u j q v D c how :
   (forall k, built (files k)) -> (forall k, view_laws files V k) ->
   forallb (fun k => DirectEntry.check V first k (program (files k))) (Ownership.enumerate count) = true ->
@@ -180,13 +215,7 @@ Theorem missed library provide marks dyn local log rest i p u j q v D c how :
   Joint.Supply_roots (extra:=extra) raw units V providers locate relocate library provide marks start first ->
   Push.crossing files locate relocate start first (BufferedOrigin.lender first) log i p u j q v ->
   why log rest i i D c how -> entry i D c how ->
-  (forall d child bound receive,
-    let stack := (Suspend i (S p) D c receive,how)::rest in
-    GenericMiss.miss_roots files locate relocate V L extra i p u j q D c how d child bound receive ->
-    child_account files V L first extra j child bound -> BufferedOrigin.fixed_buffer child = true ->
-    PushPlan.body_point raw locate relocate V providers first stack j child bound q v /\
-    entry j d child bound /\ JointInvariant.finish (extra:=extra) raw locate V providers first stack j d child bound /\
-    cur portable j d child bound q v) ->
+  fixed rest i p u j q v D c how ->
   (forall d child bound receive,
     let md := program (files j) in let f := call_function child in
     GenericMiss.miss_roots files locate relocate V L extra i p u j q D c how d child bound receive ->
@@ -195,18 +224,18 @@ Theorem missed library provide marks dyn local log rest i p u j q v D c how :
     SelectImport.variadic_link (active_world V j d) md (addr (files j)) (fn_name f) f /\ RemoteRows.simple md f = true) ->
   Push.missed (extra:=extra) files locate relocate V L first inv i p u j q v rest D c how.
 Proof.
-  intros Good Laws Check Runtime Initial Envs Pass Grants Supply Cross Parent Entry Fixed Converted d child bound receive Event Account.
-  pose proof (missed_call (extra:=extra) files locate units relocate V L start first log rest i D c how p u j q d child bound receive Parent Event Account) as Child.
-  pose proof Event as (a & s & cfg & F & ys & words & fr & [Line _] & _ & _ & Bound & _).
-  destruct (classify _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ Line Child) as [Ne|[Valid|(_ & Adapter & _)]]; [contradiction| |].
-  - assert (On : BufferedOrigin.fixed_buffer child = true).
-    { destruct (BufferedOrigin.fixed_buffer child) eqn:H; [reflexivity|specialize (Valid H); congruence]. }
+  intros Good Laws Check Runtime Initial Envs Pass Grants Supply Cross Parent Entry Fixed Converted.
+  refine (missed_by log rest i p u j q v D c how Parent _ _).
+  { intros d child bound receive Event Account On.
     destruct (Fixed d child bound receive Event Account On) as (Point & Start & Finish & Cursor).
-    left. split; [reflexivity|]. split; [exact Point|]. exact (standard _ _ _ _ _ _ _ Valid Start Finish Cursor).
-  - destruct (Converted d child bound receive Event Account Adapter) as (Test & Plain & Link & Simple).
-    exact (proj1 (RemoteRows.missed (extra:=extra) ptr raw locate units relocate V providers start first Linked Services shared
-      library provide marks dyn local log rest i p u j q v D c how d child bound receive Good Laws Check Runtime Initial Envs
-      Pass Grants Supply Cross Parent Entry Event Account Test Plain Link Simple)).
+    left. split; [reflexivity|]. split; [exact Point|].
+    assert (Valid : PointerBinding.valid child bound) by (intro Off; congruence).
+    exact (standard _ _ _ _ _ _ _ Valid Start Finish Cursor). }
+  intros d child bound receive Event Account Adapter.
+  destruct (Converted d child bound receive Event Account Adapter) as (Test & Plain & Link & Simple).
+  exact (proj1 (RemoteRows.missed (extra:=extra) ptr raw locate units relocate V providers start first Linked Services shared
+    library provide marks dyn local log rest i p u j q v D c how d child bound receive Good Laws Check Runtime Initial Envs
+    Pass Grants Supply Cross Parent Entry Event Account Test Plain Link Simple)).
 Qed.
 Variable library : id -> LibraryOffer.manifest.
 Variable provide : id -> name -> bool.

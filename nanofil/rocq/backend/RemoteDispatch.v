@@ -110,12 +110,12 @@ Theorem rows dst x K ro words rc :
   forallb RemoteWide.entry (items md) = true -> RemoteRows.checked md (call_function c) accepts = true ->
   (forall (a : addresses (rt A) (output_lines os)) (m : routing a),
     A = File md (output_lines os) (rt A) a ge (table A) -> policy_of m = policy_of route ->
-    RemoteWide.remaining E w md os a m ge c ys call) ->
+    RemoteWide.remaining_with_stores E w md os a m ge c ys call) ->
   RemoteCursor.rows (extra:=extra) (JointFamilies.ptr arms) raw locate units relocate V providers root first
     Linked Services shared i D c ys call rc dst.
 Proof.
   intros Built At Test X Fn Act C Ok Ready Helpers Entries Check Other.
-  pose proof Entry as (_ & _ & _ & Honest & Out & _ & Frame & _ & _ & Link & _).
+  pose proof Entry as (Called & _ & _ & Honest & Out & _ & _ & _ & _ & Link & _).
   destruct (proj1 Image i) as (Valid & [Plain Reads] & (os' & Build & Code & Unique) & Env).
   assert (Same : os' = os) by (unfold md,A,files,owner in Built; congruence). subst os'.
   pose proof (RemoteRows.borrow (extra:=extra) (JointFamilies.ptr arms) raw locate units relocate V providers root first
@@ -131,12 +131,9 @@ Proof.
   assert (Program : program_ok md ge) by exact (conj Valid (conj Plain (conj Reads (environment_base _ _ _ Env)))).
   destruct (AdapterRows.prepared_rows raw V providers i os md _ _ a m _ c _ dst x Code eq_refl Test Honest Program Built Unique At Outside Site X Fn Act Ok Link Local)
     as (b & bs & im & ws & res & address & Prepared).
-  refine (select a m Eq Policy dst x b bs im ws res address _ K ro words rc C Prepared _ Ready Entries Check Support (Other a m Eq Policy)).
-  assert (TLS : tls (call_machine c) = tls (call_machine first)).
-  { destruct Frame as [Same|(_ & Same & _)]; congruence. }
-  unfold BufferedStoreRetained.pointer. rewrite TLS.
-  unfold FixedActivation.admission in Initial. destruct (BufferedOrigin.fixed_buffer first).
-  - exact (BufferedOrigin.pointer _ _ _ (proj1 (proj2 Initial))).
-  - exact (SelectRuntime.pointer_stable _ _ _ Initial).
+  pose proof (RemoteWide.linked_stores files locate units relocate V _ root first i D c how Initial Called) as Stable.
+  refine (select a m Eq Policy dst x b bs im ws res address _ K ro words rc C Prepared (proj2 Stable) Ready Entries Check Support _).
+  exact (RemoteWide.stores E w md os a m ge c ys call K ro words rc Built Program Honest Stable
+    (conj Outside Support) Ready Unique (Other a m Eq Policy)).
 Qed.
 End Image.

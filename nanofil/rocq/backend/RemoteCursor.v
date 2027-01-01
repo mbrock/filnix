@@ -10,7 +10,7 @@ From Backend Require Import Asm Amd64Machine Amd64Flow Amd64Procedure Amd64Proce
 From Backend Require JointPolicy JointInvariant DirectManifest NextChoice BufferEntry RemoteActivation
   RemoteActual RemoteJoint ConvertedCut ConvertedPath ConvertedDelivery RootProvider ProviderCursor
   Push BufferedOrigin PacketRoot SelectReturn LinkedRows LinkedIR MissEntry GenericMiss Eligible
-  FixedActivation DirectEntry Ownership Indirect SelectCrossMap Amd64StaticUsesLines SelectRun.
+  FixedActivation DirectInventory Indirect SelectCrossMap Amd64StaticUsesLines SelectRun.
 Import ListNotations.
 
 (** The listing fixes the type of the address table. Keeping the table
@@ -121,7 +121,7 @@ Theorem missed log rest i p u j q v D c how d child bound receive :
   let f := call_function child in let dst := active_world V j d in
   let origin := RemoteActual.origin (extra:=extra) raw locate relocate V providers frame how j d child bound in
   (forall k, built (files k)) -> (forall k, view_laws files V k) ->
-  forallb (fun k => DirectEntry.check V first k (program (files k))) (Ownership.enumerate count) = true ->
+  DirectInventory.check (at_file V j) md (call_machine first) = true ->
   PointerRuntime.reached (extra:=extra) raw locate units relocate V providers start first -> FixedActivation.admission (at_file V start) (files start) first ->
   LinkedRows.environments L ->
   Push.crossing files locate relocate start first (BufferedOrigin.lender first) log i p u j q v ->
@@ -142,8 +142,8 @@ Theorem missed log rest i p u j q v D c how d child bound receive :
       (Returned (SelectReturn.caller_pc (call_machine child))) t o m.
 Proof.
   intros frame md f dst origin Good Laws Check Runtime Initial Envs Cross Parent Entry Event Account Test Plain Link Rows.
-  destruct (RemoteActivation.activate (extra:=extra) raw locate units relocate V providers start first Good Laws Check Runtime Initial
-    log rest i p u j q v D c how d child bound receive Cross Parent Entry Event Account Test Plain Link)
+  destruct (RemoteActivation.activate (extra:=extra) raw locate units relocate V providers start first Good Laws Runtime Initial
+    log rest i p u j q v D c how d child bound receive Check Cross Parent Entry Event Account Test Plain Link)
     as (-> & Pc & History & Child & Var & site & F & ys & words & pl & rc & Bound & Plan & Ctx & Ready & Reply & Ask).
   destruct (RemoteActual.activate (extra:=extra) raw locate relocate V providers fallback i p u j q D c how d child bound receive
     site F ys words pl rc Var Bound Plan Ctx Ready Reply Ask) as (Here & Adapter & Answer).

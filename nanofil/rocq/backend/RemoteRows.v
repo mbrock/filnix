@@ -205,8 +205,9 @@ Theorem missed library provide marks dyn local log rest i p u j q v D c how d ch
       (Returned (SelectReturn.caller_pc (call_machine child))) t o m.
 Proof.
   intros frame md f dst L origin Good Laws Check Runtime Initial Envs Pass Grants Supply Cross Parent Entry Event Account Test Plain Link Simple.
+  pose proof (proj1 (andb_true_iff _ _) (proj1 (forallb_forall _ _) Check j (Ownership.full _ j))) as [Inventory _].
   refine (RemoteCursor.missed (extra:=extra) ptr raw locate units relocate V providers start first Linked Services fallback
-    log rest i p u j q v D c how d child bound receive Good Laws Check Runtime Initial Envs Cross Parent Entry Event Account Test Plain Link _).
+    log rest i p u j q v D c how d child bound receive Good Laws Inventory Runtime Initial Envs Cross Parent Entry Event Account Test Plain Link _).
   intros site ys pl rc K ro words Here Eq Child At Var Adapter Ready Plan Ctx. rewrite Eq in Child.
   exact (rows library provide marks dyn local j d child ys site pl rc q K ro words Good Initial Pass Grants Supply Child At Var Adapter Ready Plan Ctx Simple).
 Qed.
