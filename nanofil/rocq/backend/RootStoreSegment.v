@@ -18,7 +18,7 @@ From Backend Require Import SelectRouting RootAccessPath RootAccessRun RootStore
 Import ListNotations.
 Local Open Scope Z_scope.
 
-Theorem store_segment_by {OutsideStep : OpenIR.effect} {result : FileCall.exit_contract} (Failure : RootReport.accepts result) os md x {rt} (a : addresses rt (output_lines os)) (mode : routing a) ge rep w c
+Theorem store_segment_with source (proof : supplies source) {OutsideStep : OpenIR.effect} {result : FileCall.exit_contract} (Failure : RootReport.accepts result) os md x {rt} (a : addresses rt (output_lines os)) (mode : routing a) ge rep w c
     st locals cs b leading gap locs trailing rest j m fuel u p v off delta amount cap n al pc
     ptr q d width k z s links K ro arrays side prior outer :
   let f := fn x in let pl := lowered x in let rc := context x in let lo := layout_of md in
@@ -42,7 +42,7 @@ Theorem store_segment_by {OutsideStep : OpenIR.effect} {result : FileCall.exit_c
   slot (rc_cx rc) (KLower (KTmp p)) = Some off -> slot_access rc c s m u off S64 Read ->
   lookup p (view pm st) = Some (WPtr (mkPtr v cap)) ->
   st (pm_lower pm p) = CCap cap -> lower_on K m ro u lw cap -> linked_lower rt ro lw cap ->
-  report_ready w md c rc s u K m ro off cap -> reuse_at md ge l side prior -> retained_on w md c l u K ro arrays ->
+  report_ready w md c rc s u K m ro off cap -> source md ge l side prior -> retained_on w md c l u K ro arrays ->
   (forall y, reserved outer y -> reserved (call_machine c) y) ->
   chain md outer cs s u links -> body pm rc s st u -> exit_area rc s u ->
   (forall next, lreachable ge lo l next -> located_operands lo next) ->
@@ -60,7 +60,7 @@ Proof.
   pose proof (protected_at _ _ _ _ _ _ _ _ H) as Apart.
   assert (Start : lreachable ge lo first l) by now apply skip_locations.
   assert (Inventory : pm_temps pm = function_temps f) by (unfold pm,lo,layout_of; now rewrite LocatedNeed.allocated_inventory).
-  pose proof (access_path ge md f st locals cs b gap locs (raw :: trailing ++ rest) j m fuel p ptr delta amount q v cap
+  pose proof (access_path_by source proof ge md f st locals cs b gap locs (raw :: trailing ++ rest) j m fuel p ptr delta amount q v cap
     side n Write al prior K ro arrays u lw Earlier (retained_heap _ _ _ _ _ _ _ _ H) Rooted
     Offset Gap Skip Fold Input Lower Fits (proj1 (proj1 N)) Q U Ghost Inventory) as [Half Path].
   pose proof (store_nonempty rc width z d Width) as Nonempty.
@@ -88,3 +88,7 @@ Proof.
       destruct (Range Allowed) as (id & obj & EqId & Kb & Found & Alive & Lo & Hi).
       apply (Exit last out (get_reg S64 RAX t) val id obj); assumption.
 Qed.
+
+Definition store_segment_by {OutsideStep : OpenIR.effect} {result : FileCall.exit_contract} (Failure : RootReport.accepts result)
+    os md x {rt} (a : addresses rt (output_lines os)) :=
+  store_segment_with reuse_at ordinary_guard (OutsideStep:=OutsideStep) Failure os md x a.

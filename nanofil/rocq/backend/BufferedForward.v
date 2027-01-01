@@ -347,7 +347,8 @@ Proof.
     + intros val out next More Saved State' Mapping Store Allowed.
       destruct (SelectForwardKeep.follow_body_member _ _ _ _ _ _ K ro u Valid Plain Reads Env (proj1 Inputs) Reach More Current) as [Later Now].
       destruct (BufferedStore.store_after w md os a x outer inner entry st locals cs (b_label b) lead ins rest (b_jump b) m fuel u out K ro arrays ls st
-        (get_reg S64 RAX v) z val _ obj Setup Survive Plan Ctx Active Body Chain Callers H Parents Scanned CoverMap Free Saved State' Mapping
+        (get_reg S64 RAX v) z val _ obj (BufferedAccess.prepared _ _ _ _ Setup) (BufferedStoreRetained.ordinary_scalar _ _ _ Ready)
+        Survive Plan Ctx Active Body Chain Callers H Parents Scanned CoverMap Free Saved State' Mapping
         Store Kept Found Alive Low High Now Exclude) as (After & Resident & Words).
       rewrite End,Cut'. apply as_tree,SelectRun.leaf. unfold ProviderLoan.next. rewrite Cut'. apply as_tree,SelectRun.leaf.
       refine (BufferedUpdate.advance (how:=how) OutsideStep w md os a ge route outer inner _ _ u next _ out entry []

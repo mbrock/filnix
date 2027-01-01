@@ -34,7 +34,8 @@ Lemma store_after x c inner entry st locals cs b lead ins rest j m fuel u v K ro
   let f := fn x in let pm := lo_place lo f in let rc := context x in
   let cur := cursor f st locals cs b ins j m fuel in
   let next := cursor f last locals cs b rest j (store_bytes m addr (operand_size z) val) fuel in
-  BufferedBase.setup w md c inner -> surviving (call_machine c) (call_machine inner) -> Abi.lower_function (Abi.module_symbols md) f = Some (lowered x) ->
+  BufferedAccess.setup w md c inner -> BufferedStoreRetained.scalar w c ->
+  surviving (call_machine c) (call_machine inner) -> Abi.lower_function (Abi.module_symbols md) f = Some (lowered x) ->
   allocated_context (Abi.module_symbols md) f (lowered x) = Some rc ->
   active_frame w md os a inner entry (cursor f st locals cs b (lead ++ ins) j m fuel) u -> body pm rc entry st u ->
   chain md (call_machine inner) cs entry u ls -> Forall2 (SelectSuspended.caller md rt u) cs ls ->
@@ -50,16 +51,16 @@ Lemma store_after x c inner entry st locals cs b lead ins rest j m fuel u v K ro
   active_frame w md os a inner entry next v /\ resident w md c next v /\
   SelectLocalKeep.local_words rc (allocated_placement f (lowered x) rc) entry u v.
 Proof.
-  intros f pm rc cur next Setup Prior Plan Ctx Active Body Chain Callers H Parents Scanned Shape Free Saved State Mapping Store Kept Found Alive Low High Live Excluded.
+  intros f pm rc cur next Setup Stable Prior Plan Ctx Active Body Chain Callers H Parents Scanned Shape Free Saved State Mapping Store Kept Found Alive Low High Live Excluded.
   refine (BufferedStoreFrame.protected_before_result w md os a x c inner entry st locals cs b lead ins rest j m fuel u v K ro arrays ls last (lc_mem next) last
-    (BufferedAccess.prepared _ _ _ _ Setup) Prior Plan Ctx Active Body Chain Callers Parents Scanned Shape Free Saved State Mapping eq_refl _ _ _ Live Excluded ltac:(intros; reflexivity)).
+    Setup Prior Plan Ctx Active Body Chain Callers Parents Scanned Shape Free Saved State Mapping eq_refl _ _ _ Live Excluded ltac:(intros; reflexivity)).
   - eapply SelectPointerDemand.written_rows; [exact Kept|exact Found|reflexivity|].
     intros p Away. cbn [next cursor lc_mem store_bytes m_bytes m_aux]. destruct (_ && _)%bool eqn:E; [|auto].
     rewrite Bool.andb_true_iff,Z.leb_le,Z.ltb_lt in E. lia.
   - intros y Word. rewrite Store. apply write_bytes_outside.
     pose proof (protected_at _ _ _ _ _ _ _ _ H y Word _ _ Kept Found) as [Away _].
     unfold operand_size in High. lia.
-  - exact (BufferedStoreRetained.retained_write w md c cur next u v K ro arrays _ obj addr z val (BufferedBase.public _ _ _ _ Setup) H
+  - exact (BufferedStoreRetained.retained_write w md c cur next u v K ro arrays _ obj addr z val (BufferedAccess.public _ _ _ _ Setup) Stable H
       eq_refl Kept Found Alive Low High Mapping Store).
 Qed.
 
@@ -221,7 +222,8 @@ Proof.
     rewrite EqId in Low.
     destruct (SelectForwardKeep.follow_body_member _ _ _ _ _ _ K ro u Valid Plain Reads Env (proj1 Inputs) Reach More Current) as [Later Live].
     destruct (store_after x outer inner entry st locals cs (b_label b) lead ins rest (b_jump b) m fuel u v K ro arrays ls last
-      addr z val id obj Setup Prior Plan Ctx Active Body Chain Callers H Parents Scanned Shape Free Saved State Mapping Store Kept Found
+      addr z val id obj (BufferedAccess.prepared _ _ _ _ Setup) (BufferedStoreRetained.ordinary_scalar _ _ _ Ready)
+      Prior Plan Ctx Active Body Chain Callers H Parents Scanned Shape Free Saved State Mapping Store Kept Found
       Alive Low High Live Excluded) as (After & Resident & Words).
     rewrite End,Cut'. apply as_tree,SelectRun.leaf. unfold ProviderLoan.next. rewrite Cut'. apply as_tree,SelectRun.leaf.
     refine (BufferedUpdate.advance (how:=how) OutsideStep w md os a ge route outer inner _ _ u next _ v entry []

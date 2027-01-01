@@ -62,9 +62,26 @@ Proof.
   - rewrite Mem, Regions. exact (hidden_at _ _ _ _ _ _ _ _ H).
 Qed.
 
+(** A scalar write updates the public bytes without changing the
+    thread's lock. The original entry supplies this law even if a
+    later call converts the arguments in a packet. *)
+Definition scalar (w : SelectRuntime.world) (c : function_call) := forall v t m (K : SelectFootprint.tracked) ro arrays b obj a z value,
+  represents_memory w v m -> heap_on K m ro arrays v -> K b -> object_region b (m_regions m) = Some obj ->
+  r_life obj = Live -> Values.addr b <= a -> a + Z.of_nat (size_bytes z) <= r_end obj -> mapped t = mapped v ->
+  (forall x, bytes t x = write_at z (bytes v) a value x) ->
+  represents_memory w t (store_bytes m a (Z.of_nat (size_bytes z)) value) /\
+  lock_state w (bytes t) (tls (call_machine c)) = lock_state w (bytes v) (tls (call_machine c)).
+
+Lemma ordinary_scalar w md c : BufferedBase.ready w md c -> scalar w c.
+Proof.
+  intro Ready. destruct (BufferedBase.cases _ _ _ Ready) as [G|[how fixed]].
+  - exact (payload_stable _ _ _ G).
+  - exact (BufferedOrigin.scalar _ _ _ (proj1 (proj1 fixed))).
+Qed.
+
 Theorem retained_write w md c l next v t K ro arrays base obj a z val :
   let s := call_machine c in let m := lc_mem l in
-  BufferedBase.ready w md c -> retained_on w md c l v K ro arrays ->
+  BufferedAccess.ready w md c -> scalar w c -> retained_on w md c l v K ro arrays ->
   lc_mem next = store_bytes m a (Z.of_nat (size_bytes z)) val ->
   K base -> object_region base (m_regions m) = Some obj -> r_life obj = Live ->
   addr base <= a -> a + Z.of_nat (size_bytes z) <= r_end obj -> mapped t = mapped v ->
@@ -72,10 +89,9 @@ Theorem retained_write w md c l next v t K ro arrays base obj a z val :
   retained_on w md c next t K ro arrays /\ lock_state w (bytes t) (tls s) = lock_state w (bytes v) (tls s) /\
   metadata_kept w v t.
 Proof.
-  intros s m Ready H Mem Live Found Alive Lo Hi Map Store.
+  intros s m Ready Stable H Mem Live Found Alive Lo Hi Map Store.
   pose proof (retained_heap _ _ _ _ _ _ _ _ H) as Heap.
   pose proof (protected_at _ _ _ _ _ _ _ _ H) as Apart.
-  pose proof (match BufferedBase.cases _ _ _ Ready with or_introl G => payload_stable _ _ _ G | or_intror (ex_intro _ _ fixed) => BufferedOrigin.scalar _ _ _ (proj1 (proj1 fixed)) end) as Stable.
   destruct (Stable v t m K ro arrays base obj a z val
     (history_at _ _ _ _ _ _ _ _ H) Heap Live Found Alive Lo Hi Map Store) as [Hist Lock].
   fold s in Lock, Apart.
@@ -85,7 +101,7 @@ Proof.
     destruct Inside as [A|(y & q & Q & Span)].
     - pose proof (space_on _ _ _ _ _ Heap d other D F x A base obj Live Found). lia.
     - pose proof (proj1 (boxes_on _ _ _ _ _ Heap d y q D Q) base obj x Live Found Span). lia. }
-  refine (store_survives _ _ _ _ _ _ _ _ _ _ _ (BufferedAccess.ordinary _ _ _ Ready) H Mem eq_refl Map Hist Lock _ _ _ _ _).
+  refine (store_survives _ _ _ _ _ _ _ _ _ _ _ Ready H Mem eq_refl Map Hist Lock _ _ _ _ _).
   - intros x Word. rewrite Store. apply write_bytes_outside. destruct Word as [Word|X].
     + specialize (Apart _ Word _ _ Live Found). lia.
     + pose proof (proj2 (space_held _ _ _ _ _ _ _ _ (outside_at _ _ _ _ _ _ _ _ H) x X) _ _ Live Found). lia.

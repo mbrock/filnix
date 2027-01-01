@@ -9,7 +9,7 @@ From Backend Require Import Asm Regs Amd64Word Amd64Machine Amd64Flow Amd64Proce
 From Backend Require BufferedAccess BufferedAdvance BufferedLet BufferedAdd BufferEntry FixedSender
   ConvertedCut ConvertedChild ConvertedInvoke ConvertedDelivery ConvertedLive RemoteSnapshot RemoteReplay
   MissEntry PacketTransfer ProviderLoan SelectRun SelectLocalState SelectLocalKeep BufferedInteger
-  RemoteLoad RemoteForward SelectLoadForm.
+  RemoteLoad RemoteForward SelectLoadForm SelectForwardForm SelectStoreForm RemotePayload BufferedStoreRetained.
 Import ListNotations.
 
 Definition accepts x := fam_add x || fam_compare x || fam_extend x || fam_alu x.
@@ -113,10 +113,13 @@ Qed.
 
 (** A scalar read advances like arithmetic. A pointer read can add a
     retained object, so it returns the new roots along with the value.
-    Neither read changes the suspended caller or its packet. *)
-Theorem load K ro words rc x l pc u : honest w rt -> program_ok md ge ->
+    A write needs the initial caller's payload guarantee. *)
+Theorem access K ro words rc x l pc u : honest w rt -> program_ok md ge ->
   MissEntry.entry w md c K ro call ys words rc -> force_pieces (module_code_allocated md) = Some os ->
-  unique_labels (output_lines os) = true -> (RemoteLoad.accepts_by true x || RemoteForward.accepts x) = true ->
+  unique_labels (output_lines os) = true ->
+  (RemoteLoad.accepts_by true x = true \/
+   (SelectForwardForm.fam_forward x = true /\ (RemoteForward.accepts x = true \/ BufferedStoreRetained.scalar w c)) \/
+   (SelectStoreForm.fam_store x = true /\ BufferedStoreRetained.scalar w c)) ->
   site os md x l pc -> local_objects (fn x) = [] ->
   ConvertedInvoke.nested E w md os a ge c ys c l pc u -> run l pc u.
 Proof.
@@ -126,9 +129,10 @@ Proof.
   apply nth_error_In in At. rewrite <- Fn in At.
   assert (Running : frame_ready l /\ exists s, active_frame w md os a root s l u).
   { assert (Access : exists test, SelectLoadForm.access_family true test x = true).
-    { apply orb_true_iff in Ok as [Load|Forward].
+    { destruct Ok as [Load|[[Forward _]|[Store _]]].
       - exists RemoteLoad.item. exact (proj1 (proj1 (andb_true_iff _ _) Load)).
-      - now exists RemoteForward.item. }
+      - now exists SelectForwardForm.forward_item.
+      - now exists SelectStoreForm.store_item. }
     destruct Access as [test Access].
     destruct (SelectLoadForm.access_site true test os md x Access) as (ord & eb & off & e & Act & _ & Empty & _).
     unfold matches in Match. rewrite Act in Match.
@@ -166,10 +170,27 @@ Proof.
       * split; [apply running; [exact Ready|now exists s|exact Begin]|].
         unfold ConvertedInvoke.direct in *. rewrite CS,Same,(level _ _ _ (here _ _ _ _ _ _ _ _ After) Last).
         now rewrite (level _ _ _ (here _ _ _ _ _ _ _ _ Active) First) in Direct. }
-  apply orb_true_iff in Ok as [Load|Forward].
+  destruct Ok as [Load|[[Forward Law]|[Store Stable]]].
   - exact (RemoteLoad.read E w md os a ge mode x c ys call _ _ _ _ l pc u root s true combined
       Honest Built Labels Program Entry Load Site No Frame Replay Roots Anchor Active Scalar Pointer).
-  - exact (RemoteForward.read E w md os a ge mode x c ys call _ _ _ _ l pc u root s combined
-      Honest Built Labels Program Entry Forward Site No Frame Replay Roots Anchor Active Scalar Pointer).
+  - exact (RemoteForward.access E w md os a ge mode x c ys call _ _ _ _ l pc u root s
+      Honest Built Labels Program Entry Forward Law Site No Frame Child Direct Replay Roots Anchor Active Scalar Pointer).
+  - exact (RemotePayload.store E w md os a ge mode c ys call _ _ _ _ x root s l pc u
+      Honest Built Labels Program Entry Stable Store Site No Frame Child Anchor Direct Active).
+Qed.
+
+Theorem load K ro words rc x l pc u : honest w rt -> program_ok md ge ->
+  MissEntry.entry w md c K ro call ys words rc -> force_pieces (module_code_allocated md) = Some os ->
+  unique_labels (output_lines os) = true -> (RemoteLoad.accepts_by true x || RemoteForward.accepts x) = true ->
+  site os md x l pc -> local_objects (fn x) = [] ->
+  ConvertedInvoke.nested E w md os a ge c ys c l pc u -> run l pc u.
+Proof.
+  intros Honest Program Entry Built Labels Ok.
+  refine (access _ _ _ _ x l pc u Honest Program Entry Built Labels _).
+  apply orb_true_iff in Ok as [Load|Forward]; [now left|].
+  right. left. split; [|now left].
+  unfold RemoteForward.accepts, SelectForwardForm.fam_forward, SelectLoadForm.access_family, RemoteForward.item in *.
+  destruct (action x); try discriminate. apply andb_true_iff in Forward as [Item Rest].
+  apply andb_true_iff. exact (conj (proj1 (proj1 (andb_true_iff _ _) Item)) Rest).
 Qed.
 End Child.

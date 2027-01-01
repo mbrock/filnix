@@ -271,7 +271,8 @@ Proof.
       - intros y Word. destruct hit; [|now rewrite Store]. rewrite Store. apply write_bytes_outside.
         pose proof (protected_at _ _ _ _ _ _ _ _ H y Word _ _ Kept Found) as [Away _]. unfold operand_size in High. lia.
       - destruct hit.
-        + exact (BufferedStoreRetained.retained_write w md outer cur next u mid K ro arrays _ obj addr z val Ready H
+        + exact (BufferedStoreRetained.retained_write w md outer cur next u mid K ro arrays _ obj addr z val
+            (BufferedAccess.ordinary _ _ _ Ready) (BufferedStoreRetained.ordinary_scalar _ _ _ Ready) H
             eq_refl Kept Found Alive Low High Mapping Store).
         + split.
           * eapply retained_change_by; [exact (BufferedBase.preserve _ _ _ Ready)| |exact Mapping|intros y _; now rewrite Store,Mapping].

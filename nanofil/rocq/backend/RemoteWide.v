@@ -8,7 +8,7 @@ From Backend Require Import Asm Regs Amd64Machine Amd64Flow Amd64Procedure Amd64
   SelectTerms SelectRuntime SelectRep SelectCrossEdge FunctionImage SelectRouting
   Amd64Compiled Amd64Labels Amd64AuditCompiler SelectDriver Located SelectFamilies SelectInv.
 From Backend Require BufferedStoreRetained BufferedCallRow BufferedBase RemoteRows RootBridge SelectRun RemoteLoad RemoteForward BufferedPlain
-  SelectAdjust SelectAddress BufferedPositionRows
+  SelectAdjust SelectAddress BufferedPositionRows SelectForwardForm SelectStoreForm ImageViews FixedActivation BufferedOrigin
   ConvertedLocal ConvertedChild ConvertedInvoke ConvertedReturn ConvertedResume ConvertedScalar ConvertedBranch ConvertedCut
   ConvertedDelivery BufferEntry MissEntry ImageLibraryLines ImageLocalBindings ImagePolicy RemoteCursor RootProvider.
 Import ListNotations.
@@ -31,6 +31,24 @@ Definition child_row x := ConvertedScalar.accepts x || fam_flight x || fam_copy 
   | [] => (RemoteLoad.accepts_by true x || RemoteForward.accepts x) || ConvertedBranch.accepts x || fam_entry x ||
       (fam_return x && ImageLibraryLines.ordinary (emitted x) &&
        match fn_ret (fn x) with RClass W => true | _ => false end)
+  | _ => false end.
+
+(** The initial file and the active file interpret payload bytes in
+    the same way. The lock also agrees when both calls use the same
+    thread pointer. *)
+Lemma initial_scalar {count : nat} (V : @ImageViews.views count) start A first i D c :
+  FixedActivation.admission (ImageViews.at_file V start) A first ->
+  tls (call_machine c) = tls (call_machine first) ->
+  BufferedStoreRetained.scalar (ImageViews.active_world V i D) c.
+Proof.
+  intros Initial TLS. unfold BufferedStoreRetained.scalar. rewrite TLS.
+  unfold FixedActivation.admission in Initial. destruct (BufferedOrigin.fixed_buffer first).
+  - exact (BufferedOrigin.scalar _ _ _ (proj1 (proj2 Initial))).
+  - exact (SelectRuntime.payload_stable _ _ _ Initial).
+Qed.
+
+Definition child_with_stores x := child_row x || match local_objects (fn x) with
+  | [] => SelectForwardForm.fam_forward x || SelectStoreForm.fam_store x
   | _ => false end.
 
 Lemma image {count : nat} (files : Fin.t count -> file) locate units relocate i ls {rt} (a : addresses rt ls) (m : routing a) :
@@ -79,6 +97,25 @@ Qed.
     in the linked image or the order in which files call one another. *)
 Definition remaining := forall x l p u, site os md x l p -> reaches m c p u -> cuts os md p = true ->
   ConvertedInvoke.nested E w md os a ge c ys c l p u -> child_row x = false -> run false l p u.
+
+Definition remaining_with_stores := forall x l p u, site os md x l p -> reaches m c p u -> cuts os md p = true ->
+  ConvertedInvoke.nested E w md os a ge c ys c l p u -> child_with_stores x = false -> run false l p u.
+
+(** A caller with the payload guarantee can discharge both kinds of
+    scalar write before handing the other rows to the driver. *)
+Lemma stores K ro words rc : force_pieces (module_code_allocated md) = Some os -> program_ok md ge ->
+  honest w rt -> BufferedStoreRetained.scalar w c -> MissEntry.entry w md c K ro call ys words rc ->
+  unique_labels (output_lines os) = true -> remaining_with_stores -> remaining.
+Proof.
+  intros Built Program Honest Stable Ready Labels Other x l p u Site Reach Cut Child Row.
+  destruct (child_with_stores x) eqn:Test; [|exact (Other x l p u Site Reach Cut Child Test)].
+  unfold child_with_stores in Test. rewrite Row in Test. cbn [orb] in Test.
+  destruct (local_objects (fn x)) eqn:No; [|discriminate].
+  refine (ConvertedScalar.access E w md os a m ge c ys call _ _ _ _ x l p u Honest Program Ready Built Labels _ Site No Child).
+  right. apply orb_true_iff in Test as [Forward|Store].
+  - left. split; [exact Forward|now right].
+  - now right.
+Qed.
 
 (** The caller chooses how to restart the original body. The nested
     frames and pending results still use the same return contract. *)
