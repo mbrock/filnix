@@ -12,9 +12,9 @@ from pathlib import Path
 cc = '/nix/store/0g4gm9r1k7gw6wsn0kzkawi2kq1rp3qr-filc-cc-wrapper-/bin/clang'
 lib = Path('/nix/store/4dx832p6j00ix1rk5pf0mljdcdgvckxz-filc-glibc-2.44/lib/libc.so.6666')
 names = '''__ctype_b_loc __errno_location calloc close exit fchmod fchown fclose fdopen ferror fflush
-fgetc fileno fopen64 fprintf fread free fwrite getenv isatty lstat64 malloc
+fgetc fileno fopen fopen64 fprintf fread free fwrite getenv isatty lstat64 malloc
 memchr memcpy memmove memset open64 perror remove
-rewind signal stat64 strcat strcmp strcpy strerror strlen strncmp strncpy strstr ungetc utime'''.split()
+rewind signal stat64 strcat strcmp strcpy strerror strlen strncmp strncpy strrchr strstr ungetc utime'''.split()
 named = set(re.findall(r'^  \("(\w+)"', Path('Catalog.v').read_text(), re.M))
 headers = 'fcntl sys/stat unistd stdio ctype errno stdlib signal string utime'.split()
 src = '#define _GNU_SOURCE\n' + ''.join(f'#include <{h}.h>\n' for h in headers)

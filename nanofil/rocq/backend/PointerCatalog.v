@@ -11,6 +11,7 @@ Definition extra : list (string * (ret_type * list class * bool * string)) := [
   ("calloc", (RClass P, [L;L], false, "GLIBC_2.2.5"));
   ("exit", (RVoid, [W], false, "GLIBC_2.2.5"));
   ("fdopen", (RClass P, [W;P], false, "GLIBC_2.2.5"));
+  ("fopen", (RClass P, [P;P], false, "GLIBC_2.2.5"));
   ("fopen64", (RClass P, [P;P], false, "GLIBC_2.2.5"));
   ("free", (RVoid, [P], false, "GLIBC_2.2.5"));
   ("getenv", (RClass P, [P], false, "GLIBC_2.2.5"));
@@ -29,5 +30,6 @@ Definition extra : list (string * (ret_type * list class * bool * string)) := [
   ("strlen", (RClass L, [P], false, "GLIBC_2.2.5"));
   ("strncmp", (RClass W, [P;P;L], false, "GLIBC_2.2.5"));
   ("strncpy", (RClass P, [P;P;L], false, "GLIBC_2.2.5"));
+  ("strrchr", (RClass P, [P;W], false, "GLIBC_2.2.5"));
   ("strstr", (RClass P, [P;P], false, "GLIBC_2.2.5"));
   ("utime", (RClass W, [P;P], false, "GLIBC_2.2.5"))].
