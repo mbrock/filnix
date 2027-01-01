@@ -13,7 +13,7 @@ From Backend Require BufferedOrigin DirectManifest NextChoice Joint DirectBuild
   DirectGrants ImageExtended PacketWords EntryLinked EntryLoader EntryRuntime CheckedStart
   MixedImage MixedCalls JointFamilies LocalStartup IndirectStartup Indirect PortableStart
   MixedStart RemoteFixedSite PacketPointerRows PacketPointer PointerLocal LocalRule
-  RemoteConsumer SharedExit JointInvariant PacketRoot PointerBinding
+  RemoteConsumer SharedExit JointInvariant Rows PointerBinding
   RemoteJoint Amd64ProcedureLoop.
 
 Section Start.
@@ -51,13 +51,11 @@ Let portable := RemoteConsumer.portable (extra:=extra) raw V names.
 Let exit := SharedExit.at_label (extra:=extra) raw V names.
 Let entry := JointInvariant.entry (extra:=extra) raw locate units relocate V names start first.
 
-(** The image proof handles both kinds of packet entry. The crossing
-    rule combines those proofs with the ordinary direct entry. *)
+(** An ordinary caller needs a pointer rule only when the pointer
+    test selects the current instruction. The crossing rule combines
+    the resulting body proof with the packet entry proofs. *)
 Definition handlers := forall (services : direct_services files locate V) (linked : image_linked files locate units relocate),
-  (forall i D c p, BufferedOrigin.fixed_buffer c = false -> PacketRoot.adapter c = false ->
-    entry i D c BufferedOrigin.ordinary -> Amd64ProcedureLoop.label_pc (code (files i)) (call_label c) = Some p ->
-    JointInvariant.cur_by (extra:=extra) ptr raw locate units relocate V names start first linked services portable
-      (exit i D c) i D c BufferedOrigin.ordinary p (call_machine c)) /\
+  Rows.fixed_by (extra:=extra) ptr raw locate units relocate V names start first linked services portable ptr /\
   ((forall rest i D c how p, PointerBinding.valid c how -> entry i D c how ->
     JointInvariant.finish (extra:=extra) raw locate V names first rest i D c how ->
     Amd64ProcedureLoop.label_pc (code (files i)) (call_label c) = Some p ->

@@ -10,7 +10,7 @@ From Backend Require Joint JointFamilies MixedCalls LocalSafety PointerFixedJoin
   ImageEnvironment FixedActivation SelectReturn ImageExtended PacketRoot BufferedOrigin DirectBuild
   DirectGrants PrivateHeap JointBuildFacts MarkRoute LocalNested JointRoot PointerImage.
 From Backend Require PacketPointerSegment PacketFixed PointerLocal PointerBinding JointOpen AdapterComplete JointInvariant
-  RemoteJoint RemoteConsumer SharedExit JointStart JointAdapter JointCallProof SendCut StackWindow.
+  RemoteJoint RemoteConsumer SharedExit JointStart JointAdapter JointCallProof SendCut StackWindow Rows.
 
 Section Image.
 Context {extra : list Values.ptr}.
@@ -123,10 +123,7 @@ Theorem portable_image_at_label :
   Joint.RuntimeAtChild_roots (extra:=extra) raw units V providers locate relocate start first ->
   Joint.Supply_roots (extra:=extra) raw units V providers locate relocate library provide marks start first ->
   (forall linked : image_linked files locate units relocate,
-    (forall i D c p, BufferedOrigin.fixed_buffer c = false -> PacketRoot.adapter c = false ->
-      entry i D c BufferedOrigin.ordinary -> Amd64ProcedureLoop.label_pc (code (files i)) (call_label c) = Some p ->
-      JointInvariant.cur_by (extra:=extra) pointer raw locate units relocate V providers start first linked services portable
-        (exit i D c) i D c BufferedOrigin.ordinary p (call_machine c)) /\
+    Rows.fixed_by (extra:=extra) pointer raw locate units relocate V providers start first linked services portable pointer /\
     ((forall rest i D c how p, PointerBinding.valid c how -> entry i D c how ->
       JointInvariant.finish (extra:=extra) raw locate V providers first rest i D c how ->
       Amd64ProcedureLoop.label_pc (code (files i)) (call_label c) = Some p ->
@@ -144,7 +141,9 @@ Proof.
     split; [exact (LocalNested.next_targets files owner Good (fun _ => eq_refl))|].
     split; [exact (JointRoot.laws _ _ _ _ _ Reserve)|]. split; [exact Providers|]. split; [exact Inventory|].
     split; [exact Checked|]. split; [exact Routed|]. split; [exact Load|]. split; [exact Runtime|]. intros; reflexivity. }
-  destruct (Handlers Linked) as [Direct Every].
+  destruct (Handlers Linked) as [Pointer Every].
+  pose proof (MixedCalls.direct (extra:=extra) raw locate units relocate V providers library provide marks pointer abort start first
+    Words Named Linked Services Loans Supply Pointer) as Direct.
   assert (Cases := JointOpen.cases_by (extra:=extra) (arms:=arms) raw locate units relocate V providers library provide marks
     start first Linked Services portable (AdapterComplete.rows (extra:=extra)) Named
     (fun _ _ _ _ _ _ Exit => Exit (fun _ => eq_refl))
