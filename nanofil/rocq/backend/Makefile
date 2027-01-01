@@ -539,6 +539,8 @@ AMD64 = Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Asm Amd64Xmm Amd64Tota
   HeapCheck Physical StartWalk CallerChain CallerRoots EntryPacket EntryFinite \
   EntryInventory EntryMetadata EntryCore EntryHeap EntryShadow EntrySpace \
   EntryOpaque OpaqueControl \
+  OutsideEntry OpaqueService OpaqueIdentity \
+  OpaqueMachine OpaqueRoute OpaqueLines OpaquePayload OpaqueSite OpaqueLoader \
   EntryBridge EntryLoader EntryChecked EntryDecision EntryLinked EntryStorage EntryServices EntryRuntime \
   EntryBacking EntrySeparation CheckedStart \
   LocalCollect LocalFixedRow LocalFrame LocalLanding LocalLinks LocalOlder \

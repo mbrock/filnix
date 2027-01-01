@@ -2904,6 +2904,15 @@ EntryShadow.v
 EntrySpace.v
 EntryOpaque.v
 OpaqueControl.v
+OutsideEntry.v
+OpaqueService.v
+OpaqueIdentity.v
+OpaqueMachine.v
+OpaqueRoute.v
+OpaqueLines.v
+OpaquePayload.v
+OpaqueSite.v
+OpaqueLoader.v
 EntryBridge.v
 EntryLoader.v
 EntryChecked.v
