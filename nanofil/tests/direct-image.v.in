@@ -2,7 +2,8 @@ From Nanofil Require Import Syntax Semantics.
 From Backend Require ImageBuild ImageEnvironment ImageLines ImageViews Ownership Placement Resolution
   DirectManifest DirectSafety DirectInventory DirectEntry DirectNarrow DirectNoLocals DirectCheck DirectFrame
   DirectSelect SelectInvoke SelectScope SelectFamilies SelectDriver ImageLocalBindings SelectRuntime
-  LibraryChoice LibrarySafety DirectGetter SelectEval ImagePrivate PrivateOwners.
+  LibraryChoice LibrarySafety DirectGetter SelectEval ImagePrivate PrivateOwners
+  EntryLinked Frozen NextChoice IndirectStartup MixedStart.
 
 Definition private_prepare := ImagePrivate.prepare.
 Definition private_rows := ImagePrivate.providers_ok.
@@ -48,8 +49,16 @@ Definition library_scope := DirectSelect.nested.
 Definition family_site := SelectFamilies.family_with true false.
 Definition is_flat md := DirectFrame.flat md (fun _ => true).
 Definition view := ImageEnvironment.view_of.
+Definition entry_select := EntryLinked.select.
+Definition word_index := Frozen.index.
+Definition record_words := Frozen.words.
+Definition mixed_files := @NextChoice.image.
+Definition mixed_owner := @DirectManifest.owner.
+Definition requested_calls := @IndirectStartup.calls.
+Definition mixed_start := @MixedStart.check.
 Set Extraction Output Directory "extraction".
 Extraction "nanofil_backend.ml" decode_module setjmp_func Asm.rev_lines_parts module_code_allocated Amd64Compiled.force_pieces
+  entry_select word_index record_words mixed_files mixed_owner requested_calls mixed_start
   private_prepare private_rows private_rename private_qualify private_relabel private_owners ImagePrivate.original
   getter_file getter_compiled flat_image flat_item flat_file
   build_image resolve_image place_image manifest_image select_image inventory_image narrow_image

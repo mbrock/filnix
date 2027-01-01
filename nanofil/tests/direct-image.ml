@@ -6,6 +6,7 @@ let zero = z "0"
 let int = int_of_string
 let root = Sys.argv.(1) ^ "/"
 let dir = Sys.argv.(2) ^ "/"
+let mixed = Array.length Sys.argv = 4 && Sys.argv.(3) = "mixed"
 let read p = In_channel.with_open_bin p In_channel.input_all
 let lines p = In_channel.with_open_bin (dir ^ p) In_channel.input_lines
 let records p f = List.iter (fun s -> f (String.split_on_char ' ' s)) (lines p)
@@ -44,12 +45,17 @@ let store a size v = for j = 0 to size - 1 do
   Hashtbl.replace bytes (a+j) (Big.big_int_of_int ((v lsr (8*j)) land 255)) done
 let defs = Hashtbl.create 1024
 let generics = Hashtbl.create 16
+let entries = Hashtbl.create 128
 let () = records "table" (function
   | ["origin";i;n;k;o;a;r;s;l] ->
     origins := (int i,n,k,z o,z a)::!origins;
     store (int a+16) 4 (int r); store (int a+36) 4 (int s); store (int a+40) 4 (int l)
   | ["function";i;n;b;tag;x] ->
     assert (original (TAtom n));
+    if mixed then begin
+      if Hashtbl.mem entries (int i,n) then failwith ("duplicate function: " ^ n);
+      Hashtbl.add entries (int i,n) (z b,z tag,z x)
+    end;
     if tag="0" && i="-1" then Hashtbl.add generics n (z x);
     Hashtbl.add defs (int i,n) (Function (z b), if tag="0" then None else Some (z tag,z x))
   | ["data";i;n;gp;b] ->
@@ -95,6 +101,13 @@ let () = Array.iteri (fun i md ->
         | Let (_,P,Copy,[Global n]) -> use n
         | _ -> ()) b.b_insts) f.fn_blocks
     | _ -> ()) md) modules
+(* The caller outside the image can hold main even when no file in the
+   image takes its address. Preserve any readers the scan already found. *)
+let () = if mixed then begin
+  let key = Hashtbl.find exports "main", "main" in
+  if not (Hashtbl.mem defs key) then failwith "missing main function object";
+  if not (Hashtbl.mem uses key) then Hashtbl.add uses key []
+end
 let providers = ref []
 let inventory = Hashtbl.fold (fun (j,k) readers acc ->
   let value0,fast = Hashtbl.find defs (j,k) in
@@ -151,16 +164,8 @@ let choose i x = List.find_map (fun (s,y) -> if x=y then Some s else None) label
 let relocate = resolve table patches
 let views = {shared_world=view table 0 arena_world; rows_of=(fun i -> cache_at table (num i));
   imports_of=(fun i -> imports table (num i)); origins_of=(fun i -> table.origins0 (num i))}
-(* Only the origin counts and the TLS limit are read from the root. The
-   latter is a test input, not an observation of a running process. *)
-let tls = 1 lsl 40
-let () = store tls 8 (int Sys.argv.(3))
-let byte a = Hashtbl.find bytes (Big.int_of_big_int a)
-let machine = mkMachine (function RDI -> Big.big_int_of_int tls | _ -> zero) (fun _ -> false) byte (fun _ -> false)
 let main = match find_direct (TAtom "main") (source (Hashtbl.find exports "main")) with
   | Some (Defined f) -> f | _ -> failwith "no main"
-let first = {call_label="main"; call_function=main; call_arguments=[]; call_machine=machine;
-  call_memory={m_bytes=byte; m_regions=[]; m_aux=(fun _ -> CNone); atomic_address=(fun _ -> None)}}
 (* Proof arguments erase. When ImageBuild refuses, the later decisions
    describe only the candidate, never an instance of DirectBuild.safe. *)
 let raw = files table zero source listing points count choose inert (fun _ _ -> None)
@@ -196,6 +201,9 @@ let generic_abi = function
   | "sprintf" | "fprintf" -> Some (RClass W, [P; P])
   | "snprintf" -> Some (RClass W, [P; L; P])
   | "open" -> Some (RClass W, [P; W])
+  | "open64" when mixed -> Some (RClass W, [P; W])
+  | "fchmod" when mixed -> Some (RClass W, [W; W])
+  | "fchown" when mixed -> Some (RClass W, [W; W; W])
   | "fcntl" -> Some (RClass W, [W; W])
   | _ -> None
 let library id n =
@@ -205,6 +213,163 @@ let library id n =
     Option.map (fun getter1 -> {signature0=zero; getter1; destination1; result; params})
       (List.assoc_opt (getter_symbol k) labels.(i))
   | _ -> registrations.(i) n
+
+(* Run the driver as `driver ROOT DIR mixed` for one public entry. ROOT
+   supplies the terms and assembly, as for a report. DIR contains the
+   relocated objects, layout.tsv, calls, pairs and table plus initial
+   (registers and stack limit), state (runtime labels and frame metadata),
+   headers (function entries) and snapshot (packet, roots, words and maps).
+   The driver exits 0 on acceptance, 1 on refusal and 2 on missing input.
+   It models library ABIs, adapter aliases, getter answers and handle
+   identities. It does not certify the recording or runtime. *)
+let replay_mixed () =
+  let start = List.nth ids (Hashtbl.find exports "main") in
+  let md = source (num start) in
+  let label = match Option.bind (List.find_index ((=) (IFunc main)) md) (entry_select md) with
+    | Some (_,label) -> label | None -> failwith "unsupported main entry" in
+  let limit,sp,tls,marker,entry,caller = match lines "initial" with
+    | [line] -> (match String.split_on_char ' ' line with
+      | [l;s;t;b;m;c] -> z l,z s,z t,z b,z m,z c
+      | _ -> failwith "bad initial registers")
+    | _ -> failwith "expected one initial record" in
+  let packet = ref None and storage = ref M.empty and maps = ref [] in
+  let frames = ref [] and globals = ref [] and opaque = ref [] in
+  let data = ref [] and keep = ref [] and handles = ref [] in
+  let warm = Hashtbl.create 16 in
+  let modulus = Big.power_int_positive_int 2 64 in
+  records "snapshot" (function
+    | ["packet";n;a;e;r] when !packet = None -> packet := Some (z n,id (z a),id (z e),z r)
+    | "frame"::p::q::o::a::n::j::k::ws when int n = List.length ws ->
+        frames := (((((z p,z q),z o),z a),List.map z [n;j;k]),List.map z ws)::!frames
+    | ["global";i;n;g;b;x;y] ->
+        globals := ((((z i,n),z g),z b),[z x;z y])::!globals;
+        if i = "-1" then begin
+          if x <> b || y <> b then failwith ("missing warm getter: " ^ n);
+          Hashtbl.add warm (getter_symbol n) (z b)
+        end
+    | "data"::b::u::t::seen::ws when seen = "0" || seen = "1" ->
+        data := ((((z b,z u),z t),[]),List.map z ws)::!data;
+        if seen = "1" then keep := id (z b)::!keep
+    | "handle"::b::u::t::ws -> handles := (((z b,z u),z t),List.map z ws)::!handles
+    | ["opaque";b] -> opaque := z b::!opaque
+    | ["word";p;w] ->
+        let a = z p and value = z w in
+        if int p < 8 || int p mod 8 <> 0 || M.mem (word_index a) !storage ||
+           Big.sign_big_int value < 0 || Big.ge_big_int value modulus then
+          failwith ("invalid or repeated word: " ^ p);
+        storage := record_words a [value] !storage
+    | ["map";l;h] when Big.lt_big_int (z l) (z h) -> maps := (z l,z h)::!maps
+    | kind::_ -> failwith ("invalid snapshot row: " ^ kind)
+    | [] -> failwith "empty snapshot row");
+  let n,a,e,rdx = match !packet with Some p -> p | None -> failwith "missing packet" in
+  let storage = !storage and frames = List.rev !frames and globals = List.rev !globals in
+  let handles = List.rev !handles and data = List.rev !data in
+  let observed x = if Big.lt_big_int x (z "8") || not (M.mem (word_index x) storage) then
+    failwith ("missing recorded word for byte " ^ Big.string_of_big_int x) in
+  let read x = observed x; byte_at storage x in
+  let mapped x = List.exists (fun (lo,hi) -> Big.le_big_int lo x && Big.lt_big_int x hi) !maps in
+  let regs = function RSP -> sp | RDI -> tls | RSI -> entry | RDX -> rdx
+    | _ -> failwith "unrecorded entry register" in
+  let v = mkMachine regs (fun _ -> failwith "unrecorded entry flag") read mapped in
+  if !maps = [] then failwith "missing readable maps";
+  if word_at v tls <> limit || word_at v sp <> caller then failwith "initial words disagree";
+  (* A decoded row and the machine bytes are independent observations.
+     Never let Frozen's default zero stand in for a missing word. *)
+  let agree kind p ws = List.iteri (fun i w ->
+    let x = Big.add_int_big_int (8*i) p in
+    if word_at v x <> w then failwith (kind ^ " disagrees at " ^ Big.string_of_big_int x)) ws in
+  let minus16 x = Big.add_int_big_int (-16) x in
+  List.iter (fun ((((b,u),t),_),shadow) ->
+    if Big.lt_big_int u b then failwith "reversed payload bounds";
+    (* Advance to the next aligned word, even when the first or last
+       word contributes just one byte to the payload. *)
+    let rec check p = if Big.lt_big_int p u then begin
+      observed p;
+      check (Big.add_int_big_int 8 (Big.mult_int_big_int 8 (word_index p)))
+    end in
+    check b;
+    agree "data header" (minus16 b) [u;t];
+    let aux = Big.mod_big_int t (Big.power_int_positive_int 2 48) in
+    agree "shadow" aux shadow) data;
+  List.iter (fun (((b,u),t),ws) -> agree "handle" (minus16 b) (u::t::ws)) handles;
+  List.iter (fun (((((p,q),o),_),_),ws) -> agree "frame" p (q::o::ws)) frames;
+  List.iter (fun (((_,g),_),ws) -> agree "global" g ws) globals;
+  let mark = ref None and descriptors = ref [] and regions = ref [] in
+  records "state" (function
+    | ["mark";x] when !mark = None -> mark := Some (z x)
+    | ["frame";o;b;r;s;l] -> descriptors := (z o,z b,List.map z [r;s;l])::!descriptors
+    | ["data";b;u] -> regions := (z b,z u)::!regions
+    | _ -> failwith "invalid runtime state");
+  let mark = match !mark with Some x -> x | None -> failwith "missing marking state" in
+  if List.rev !descriptors <> List.map (fun ((((_,o),b),ns),_) -> o,b,ns) frames then
+    failwith "frame descriptors disagree";
+  let bounds = List.map (fun ((((p,q),_),_),_) -> p,q) data in
+  if List.rev !regions <> List.map (fun ((_,b),_) -> match List.assoc_opt b bounds with
+    | Some u -> b,u | None -> failwith "missing global payload") globals then
+    failwith "global regions disagree";
+  let headers = Hashtbl.create 128 and adapters = ref [] in
+  records "headers" (function
+    | [i;name;b;fast;generic;tag] ->
+        let base = z b and fast = z fast and generic = z generic and tag = z tag in
+        if Hashtbl.mem headers base then failwith ("duplicate header: " ^ name);
+        let target = if tag = zero then generic else fast in
+        if Hashtbl.find_opt entries (int i,name) <> Some (base,tag,target) then
+          failwith ("header disagrees with table: " ^ name);
+        agree ("header for " ^ name) base [fast;generic;tag];
+        Hashtbl.add headers base ();
+        if i="-1" then adapters := (generic,if tag = zero then impl_symbol zero name
+          else "pizlonated2ET" ^ Big.string_of_big_int tag)::!adapters
+    | _ -> failwith "bad function header");
+  if Hashtbl.length headers <> Hashtbl.length entries then failwith "missing function header";
+  let adapters = List.sort_uniq compare !adapters in
+  let extra = List.map (fun (o,b,_) -> (None,o),b) !descriptors in
+  let table = {table with singleton_base=marker; opaque_rows=List.rev !opaque;
+    origins0=(fun i -> extra @ table.origins0 i)} in
+  Array.iteri (fun i _ ->
+    add i "filc_current_marking_state" mark;
+    add i "filc_free_singleton" (minus16 marker);
+    List.iter (fun r -> match r.value0 with
+      | Data (g,_) when r.provider<>None && not (reads i r) ->
+          let name = name_text (cache_name table i r) in
+          add i (".LpizlonatedGP_" ^ name) g.address0;
+          add i (data_object_symbol name) (minus16 g.payload_base)
+      | Function _ ->
+          Option.iter (fun (tag,x) -> add i (impl_symbol tag (name_text r.key1)) x) (table.fast r.key1)
+      | _ -> ()) inventory;
+    List.iter (fun (x,s) -> add i s x) adapters) labels;
+  let choose i x = match List.assoc_opt x adapters with Some s -> Some s | None -> choose i x in
+  let per_file f = let a = Array.init count f in fun i -> a.(num i) in
+  let views = {shared_world=view table 0 arena_world; rows_of=per_file (cache_at table);
+    imports_of=per_file (imports table); origins_of=per_file table.origins0} in
+  let helpers = {inert with answer=(fun s u -> Option.map (fun b ->
+    {u with regs=(function RAX | RDX -> b | r -> u.regs r)}) (Hashtbl.find_opt warm s))} in
+  let os = List.map (fun ((_,o),b) -> o,b) (at_file count views start).origin_table in
+  let bases = Hashtbl.fold (fun b () bs -> b::bs) headers [] in
+  let ks = List.rev !keep,List.map (fun (((b,_),t),_) -> kind_of t,id b) handles in
+  let image = {symbols0=table; image_base=zero; modules=source; listings=listing; addresses0=points;
+    size1=count; link_unit=unit_at; relocations0=patches; spans0=pairs} in
+  if not (build_image table zero source listing points count) then failwith "image build refused";
+  let raw = files table zero source listing points count choose helpers (fun _ _ -> None) in
+  let linked = mixed_files count raw (mixed_owner count providers) views in
+  let provide = getter_compiled count linked locate (fun i -> resolve table patches (num i)) views in
+  let choices = {choose; providers; library0=library; provide; marks=(fun _ -> false)} in
+  mixed_start image choices helpers views start data handles storage v label
+    main n a (requested_calls count) [] ks e frames globals marker os bases (fun _ -> v)
+
+let () = if mixed then begin
+  let ok = try replay_mixed () with
+    | Failure reason | Sys_error reason -> Printf.eprintf "mixed input: %s\n%!" reason; exit 2 in
+  Printf.printf "replay mixed %b\n%!" ok;
+  exit (if ok then 0 else 1)
+end
+(* Only the origin counts and the TLS limit are read from the root. The
+   latter is a test input, not an observation of a running process. *)
+let tls = 1 lsl 40
+let () = store tls 8 (int Sys.argv.(3))
+let byte a = Hashtbl.find bytes (Big.int_of_big_int a)
+let machine = mkMachine (function RDI -> Big.big_int_of_int tls | _ -> zero) (fun _ -> false) byte (fun _ -> false)
+let first = {call_label="main"; call_function=main; call_arguments=[]; call_machine=machine;
+  call_memory={m_bytes=byte; m_regions=[]; m_aux=(fun _ -> CNone); atomic_address=(fun _ -> None)}}
 let check = Sys.argv.(4)
 let compiled = getter_compiled count linked locate rel views
 let accepts = getter_file count raw unit_at views providers locate rel library scope compiled

@@ -98,6 +98,7 @@ after("variadic_thunk", take("variadic_thunk_fast") +
 # label_pc returns the line after the first matching symbolic label.
 target = unique_names(r'^let seek (target\d+) = function', source)
 code = unique_names(r'^let rec label_pc (code\d*) target\d+ =', source)
+rest = unique_names(r'^  \| l :: (rest\d*) ->$', definition('label_pc'))
 index = unique_names(r'^let head outputs (index\d+) f pl rc =', source)
 require(f"""let seek {target} = function
 | Label s ->
@@ -108,25 +109,34 @@ require(f"""let seek {target} = function
 replace(f"""let rec label_pc {code} {target} =
   match {code} with
   | [] -> None
-  | l :: rest ->
+  | l :: {rest} ->
     (match seek {target} l with
      | Some _ ->
-       option_map (fun x -> Stdlib.Int.succ x) (label_pc rest {target})
-     | None -> Some (Stdlib.Int.succ 0))""", """
+       option_map (fun x -> Stdlib.Int.succ x) (label_pc {rest} {target})
+     | None -> Some (Stdlib.Int.succ 0))\n\n""", """
 let coverage_labels = coverage_once (fun code ->
   let table = Hashtbl.create 512 in
   List.iteri (fun i -> function
     | Label (LSym n) when not (Hashtbl.mem table n) -> Hashtbl.add table n (i+1)
     | _ -> ()) code;
   table)
-let label_pc code name = Hashtbl.find_opt (coverage_labels code) name""")
+let label_pc code name = Hashtbl.find_opt (coverage_labels code) name\n\n""")
 
 # start needs prefix lengths, not copies of all preceding lines. Keep the
 # extracted rules for entry shims, block labels and within-block offsets.
+blocks = unique_names(r'^    \| eb :: (rest\d*) ->$', definition('preceding_blocks'))
+require(f"""let rec preceding_blocks rc ordinal ebs =
+  (fun fO fS n -> if n=0 then fO () else fS (n-1))
+    (fun _ -> [])
+    (fun k ->
+    match ebs with
+    | [] -> []
+    | eb :: {blocks} ->
+      app (emitted_block rc eb {blocks}) (preceding_blocks rc k {blocks}))
+    ordinal\n\n""")
 for expression in ("concat (concat outputs)",
                    f"app (output_lines (firstn {index} outputs)) (allocated_head f pl rc)",
-                   f"app (head outputs {index} f pl rc)\n    (preceding_blocks rc n0 (allocated_blocks pl))",
-                   "app (emitted_block rc eb rest) (preceding_blocks rc k rest)"):
+                   f"app (head outputs {index} f pl rc)\n    (preceding_blocks rc n0 (allocated_blocks pl))"):
     require(expression)
 after("before_block", """
 let prefix_lengths size xs =
@@ -166,7 +176,13 @@ let slice os pc size =
   let a = lines_by_pc os in
   if pc >= Array.length a then []
   else Array.to_list (Array.sub a pc (min size (Array.length a - pc)))""")
-replace("firstn size1 (skipn pc (output_lines os))", "slice os pc size1")
+size = unique_names(r'^  let (size\d*) = List.length lines0 in$', definition('span'))
+require(f"""let span os md pc lines0 =
+  let {size} = List.length lines0 in
+  if same_lines (firstn {size} (skipn pc (output_lines os))) lines0
+  then quiet os md pc {size}
+  else false\n\n""")
+replace(f"firstn {size} (skipn pc (output_lines os))", f"slice os pc {size}")
 if 'let build_image =' in source:
     # Every address lookup visits the same immutable line tables. Share
     # their indices across the files of this one image, never across runs.
