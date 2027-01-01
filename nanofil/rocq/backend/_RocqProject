@@ -3388,6 +3388,7 @@ SelectGetterItems.v
 SelectGetterSymbols.v
 SelectGetterAlias.v
 SelectGetterSource.v
+SelectGetterConverse.v
 SelectAllocItems.v
 SelectIntToFloatItems.v
 SelectFloatItems.v
@@ -3401,6 +3402,11 @@ SelectImageExecution.v
 SelectParameterHomes.v
 SelectParameterCount.v
 SelectOrdinaryInputs.v
+SelectSlotInputs.v
+SelectSlotMoves.v
+SelectSlotGroup.v
+SelectSlotClear.v
+SelectEntrySlots.v
 SelectPairChecks.v
 SelectPairEncoding.v
 SelectPairForms.v
@@ -3413,6 +3419,7 @@ SelectAccessOrigin.v
 SelectAccessInputs.v
 SelectLoadItems.v
 SelectStoreItems.v
+SelectForwardItems.v
 SelectSpanItems.v
 SelectPlain.v
 SelectCursorItems.v

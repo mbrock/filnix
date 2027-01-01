@@ -19,7 +19,7 @@ From Backend Require Amd64Frame Amd64Word SelectBodyEntry.
 From Backend Require SelectLayout SelectWindows SelectLocalSource SelectLocalPrefix SelectLocalInit SelectInvoke Amd64FullCheck.
 From Backend Require Gimso Encode SelectEntryStructure SelectPairForms SelectBinaryItems.
 From Backend Require SelectGetterSource SelectAllocItems SelectIntToFloatItems SelectFloatItems SelectCursorItems SelectSpanItems.
-From Backend Require SelectLoadItems SelectStoreItems SelectPlainItems SelectPlainWide SelectPlainRest.
+From Backend Require SelectGetterConverse SelectForwardItems SelectLoadItems SelectStoreItems SelectPlainItems SelectPlainWide SelectPlainRest.
 From Backend Require Located LocatedLive SelectOrigin SelectPollStep SelectPollLayout SelectFused
   SelectDataChecks SelectUnreachable SelectBranchChecks SelectFusedChecks
   SelectPairChecks SelectChoiceItems SelectCopyItems SelectCompareItems SelectObligations
@@ -332,8 +332,9 @@ Definition access x := SelectLoadItems.residual x || SelectPointerForm.fam_point
     other plain instructions, only four fixed-register operations
     lack a machine step.
 
-    A [[getter]] needs only a lookup in the final IR. The compiler
-    determines the position of the copy and the homes of both words.
+    The module accounts for every [[getter]] in one scan of the final
+    IR. A load or store that reuses an earlier [[check]] still needs
+    the right access width and the pointer from that check.
     Taking a snapshot needs no further check. Consuming an argument
     requires a temporary cursor and a caller without local objects.
     The entry check already rules out an extended result, but the
@@ -342,7 +343,8 @@ Definition residual x := match action x with
   | Instruction _ _ _ (EPlain _ (PInst (FPlain (Let _ k o args)))) => SelectPlainWide.literal k o args = false
   | Instruction _ _ _ (EPlain _ (PInst (FPlain inst))) => SelectPlainRest.other inst = true
   | Instruction _ _ _ (EPlain _ (PInst (FFused _ _)) | EFlightFused _ _ _ _ _ _ _ _) => access x = true
-  | Instruction _ _ _ (EPlain _ (PAbi [AOrigin; AGetter k _])) => SelectGetterSource.target md k = true
+  | Instruction _ _ _ (EPlain _ (PInst (FReused _))) => SelectForwardItems.residual x = true
+  | Instruction _ _ _ (EPlain _ (PAbi [AOrigin; AGetter _ _])) => True
   | Instruction _ _ _ (EPlain _ (PAbi [ASnapshotCursor _ _])) => True
   | Instruction _ _ _ (EPlain _ (PAbi [AOrigin; AConsumeVa k v _ _])) =>
       (exists q, v = Tmp q) /\ k <> Single /\ SelectInvoke.no_local_objects (fn x) = true
@@ -350,12 +352,12 @@ Definition residual x := match action x with
 
 Lemma reduction os pad obj i f pl rc n eb pos op : valid md = Some true ->
   force_pieces (module_code_allocated md) = Some os -> Encode.encode_lines pad (output_lines os) = inl obj ->
-  In (IFunc f) md ->
+  SelectGetterSource.covered md = true -> In (IFunc f) md ->
   lower_function (module_symbols md) f = Some pl -> allocated_context (module_symbols md) f pl = Some rc ->
   check (Item i f pl rc Entry) = true -> In eb (allocated_blocks pl) -> In op (eb_insts eb) ->
   let x := Item i f pl rc (Instruction n eb pos op) in In x (items md) -> (check x = true <-> residual x).
 Proof.
-  intros V Built Enc M Low C EntryOK B Op x Member.
+  intros V Built Enc Globals M Low C EntryOK B Op x Member.
   assert (Load : SelectLoadForm.fam_load x = SelectLoadItems.residual x).
   { pose proof (SelectLoadItems.encoded _ _ _ _ _ V Built Enc Member) as H.
     destruct (SelectLoadForm.fam_load x), (SelectLoadItems.residual x); intuition discriminate. }
@@ -373,13 +375,15 @@ Proof.
     - unfold check. rewrite (SelectPlainWide.rejected borrowed enabled md x n eb pos idx d k o args eq_refl Wide).
       split; discriminate.
     - split; [reflexivity|]. intros _. exact (instruction os pad obj x n eb pos _ V Built Enc Member EntryOK eq_refl Simple). }
-  1,3: change (check x = true <-> access x = true); unfold access; rewrite <- Load,<- Store;
+  1,4: change (check x = true <-> access x = true); unfold access; rewrite <- Load,<- Store;
     unfold check,family_with; destruct n; repeat rewrite orb_false_r; reflexivity.
+  { change (check x = true <-> SelectForwardItems.residual x = true).
+    rewrite <- (SelectForwardItems.enumerated _ _ _ V Built Member).
+    unfold check,family_with. destruct n; repeat rewrite orb_false_r; reflexivity. }
   destruct acts as [|a tail]; [reflexivity|]. destruct a; try reflexivity.
   - destruct tail as [|a tail]; [reflexivity|]. destruct a; try reflexivity; destruct tail; try reflexivity.
-    + transitivity (SelectGetterForm.fam_get md x = true).
-      2: { exact (SelectGetterSource.site Built Enc V x n eb pos idx _ _ Member eq_refl). }
-      unfold check,family_with. destruct n; repeat rewrite orb_false_r; reflexivity.
+    + split; [now intros|]. intros _.
+      exact (SelectGetterSource.enumerated Built Enc V borrowed enabled x n eb pos idx _ _ Globals Member eq_refl).
     + exact (SelectCursorItems.family md borrowed enabled i f pl rc n eb pos idx _ _ _ _ V M Low C EntryOK B Op).
   - destruct tail; [|reflexivity]. split; [now intros|]. intro _H.
     pose proof (SelectCursorItems.snapshot md x V M Low C n eb pos idx _ _ B Op eq_refl) as Snapshot.
@@ -397,12 +401,12 @@ Definition remaining i f pl rc :=
     instructions i f pl rc n eb /\ rest rc (eb_jump eb).
 
 Theorem complete os pad obj : valid md = Some true -> force_pieces (module_code_allocated md) = Some os ->
-  Encode.encode_lines pad (output_lines os) = inl obj ->
+  Encode.encode_lines pad (output_lines os) = inl obj -> SelectGetterSource.covered md = true ->
   (forall i f pl rc, nth_error md i = Some (IFunc f) -> lower_function (module_symbols md) f = Some pl ->
     allocated_context (module_symbols md) f pl = Some rc -> remaining i f pl rc) ->
   all_in_family (family_with borrowed enabled) md = true.
 Proof.
-  intros V Built Enc Rest. apply (SelectDischarge.complete _ _ _ _ Built). intros i f pl rc At L C.
+  intros V Built Enc Globals Rest. apply (SelectDischarge.complete _ _ _ _ Built). intros i f pl rc At L C.
   destruct (Rest i f pl rc At L C) as (Plain & EntryOK & Blocks). split; [exact Plain|]. split; [exact EntryOK|].
   intros n eb B. destruct (Blocks n eb B) as [Ops Need]. split.
   - intros k op Op x Fence. assert (Member : In x (items md)).
@@ -411,28 +415,31 @@ Proof.
       right. right. exists n,eb. split; [exact B|]. right. left. exists k,op. now split. }
     destruct (simple_instruction op) eqn:Simple.
     + exact (instruction os pad obj x n eb k op V Built Enc Member EntryOK eq_refl Simple).
-    + apply (proj2 (reduction os pad obj i f pl rc n eb k op V Built Enc (nth_error_In _ _ At) L C EntryOK
+    + apply (proj2 (reduction os pad obj i f pl rc n eb k op V Built Enc Globals (nth_error_In _ _ At) L C EntryOK
         (nth_error_In _ _ B) (nth_error_In _ _ Op) Member)). exact (Ops k op Op Fence Simple).
   - intro _Auto. exact (terminator i f pl rc n eb V (nth_error_In _ _ At) L C B (entry_frame _ _ _ _ EntryOK) Need).
 Qed.
 
-(** For an encoded object, a refusal must come from the choice of
-    backend, the entry convention or an instruction inside a block.
-    The entry convention already excludes returns through a buffer.
-    No caller needs to inspect a block's final jump. *)
-Theorem encoded code pad obj : valid md = Some true -> Gimso.compiles_to_amd64 md code ->
-  Encode.encode_lines pad code = inl obj ->
-  (all_in_family (family_with borrowed enabled) md = true <->
+Definition bodies :=
    forall i f pl rc, nth_error md i = Some (IFunc f) -> lower_function (module_symbols md) f = Some pl ->
      allocated_context (module_symbols md) f pl = Some rc ->
      setjmp_func f = false /\ SelectEntryStructure.remaining f pl rc /\
-     forall n eb, nth_error (allocated_blocks pl) n = Some eb -> instructions i f pl rc n eb).
+     forall n eb, nth_error (allocated_blocks pl) n = Some eb -> instructions i f pl rc n eb.
+
+(** The source names and the function bodies account for every
+    refusal once the encoder accepts the listing. Each global copy
+    gives rise to a getter and every getter comes from such a copy.
+    No caller needs to inspect a block's final jump. *)
+Theorem encoded code pad obj : valid md = Some true -> Gimso.compiles_to_amd64 md code ->
+  Encode.encode_lines pad code = inl obj ->
+  (all_in_family (family_with borrowed enabled) md = true <-> SelectGetterSource.covered md = true /\ bodies).
 Proof.
   intros V Compiled Enc.
   pose proof (fun i f pl rc At L C => SelectEntryStructure.entry md code pad obj f pl rc borrowed enabled i Entry
     V Compiled Enc (nth_error_In md i At) L C (or_introl eq_refl)) as EntryRule.
   destruct Compiled as (os & Built & -> & _). split.
-  - intros All i f pl rc At L C.
+  - intro All. pose proof (SelectGetterConverse.covered _ _ _ _ _ _ V Built Enc All) as Globals.
+    split; [exact Globals|]. intros i f pl rc At L C.
     pose proof (proj1 (forallb_forall _ _) All _ (nth_error_In _ _ (SelectObligations.slot _ _ _ At))) as Slot.
     cbn [items_of] in Slot. rewrite L,C in Slot. destruct (setjmp_func f) eqn:Plain; [discriminate|].
     split; [reflexivity|]. split.
@@ -442,10 +449,10 @@ Proof.
       { apply SelectObligations.actions. exists (Instruction n eb k op). split; [reflexivity|].
         right. right. exists n,eb. split; [exact B|]. right. left. exists k,op. now split. }
       assert (Member : In x (items md)) by (apply item_origin; exists i,f,pl,rc; now repeat split).
-      apply (proj1 (reduction os pad obj i f pl rc n eb k op V Built Enc (nth_error_In _ _ At) L C
+      apply (proj1 (reduction os pad obj i f pl rc n eb k op V Built Enc Globals (nth_error_In _ _ At) L C
         (proj1 (forallb_forall _ _) Slot _ (or_introl eq_refl)) (nth_error_In _ _ B) (nth_error_In _ _ Op) Member)).
       exact (proj1 (forallb_forall _ _) Slot _ Here).
-  - intro Rest. apply (complete os pad obj V Built Enc). intros i f pl rc At L C.
+  - intros [Globals Rest]. apply (complete os pad obj V Built Enc Globals). intros i f pl rc At L C.
     destruct (Rest i f pl rc At L C) as (Plain & EntryOK & Ops).
     split; [exact Plain|]. split; [now apply (proj2 (EntryRule i f pl rc At L C))|].
     intros n eb B. split; [exact (Ops n eb B)|].

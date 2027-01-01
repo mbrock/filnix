@@ -6,6 +6,7 @@ From Stdlib Require Fin.
 From Nanofil Require Import Term Maps Syntax Semantics Validate.
 From Backend Require Import Plan Abi Layout Amd64ProcedureLoop.
 From Backend Require Gimso SelectGetterAlias SelectExternal ImageSymbols.
+From Backend Require Encode CertifiedShared CertifiedStructure SelectValidated SelectObligations.
 From Backend Require Import Amd64Compiled Amd64AuditCompiler ImageEnvironment SelectGetterSymbols SelectGetterCandidate.
 From Backend Require Regs ResolutionControl ImageBuild ImageGetterBindings ImageCalls Resolution Placement SelectRuntime SelectGetterForm SelectGetterSource.
 Import ListNotations.
@@ -74,6 +75,27 @@ Proof.
   exact (SelectExternal.atom_import _ _ _ Built Definitions D A Data).
 Qed.
 End File.
+
+(** With string names and an accepted table, certification of the
+    encoded listing depends only on the function bodies. The body
+    rules already require every function to use the ordinary backend. *)
+Theorem certification {T H i md ge rt os pad obj} :
+  candidate T H i md = Some (ge,rt) -> valid md = Some true ->
+  force_pieces (Regs.module_code_allocated md) = Some os ->
+  Encode.encode_lines pad (output_lines os) = inl obj ->
+  SelectExternal.atomic_definitions md ->
+  (forall n, Gimso.copies_global md n -> getter_target (module_symbols md) n = GetExternal n ->
+    n = TAtom (name_text n)) ->
+  (CertifiedShared.checked md = Some (output_lines os) <-> SelectValidated.bodies false false md).
+Proof.
+  intros Table V Built Enc Definitions Imports.
+  rewrite (CertifiedStructure.checked _ _ _ _ V Built Enc). split; [apply proj2|].
+  intro Bodies. split; [|exact Bodies].
+  refine (atomic Table V Built _ Definitions Imports).
+  intros f M. destruct (In_nth_error _ _ M) as [j At].
+  destruct (SelectObligations.function_at Built j f At) as (pl & rc & code & L & C & _).
+  exact (proj1 (Bodies j f pl rc At L C)).
+Qed.
 
 (** We give every emitted label its listing offset. The imported atom
     names a library object, so the table names no compiled provider.

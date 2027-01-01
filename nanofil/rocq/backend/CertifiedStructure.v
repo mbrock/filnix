@@ -8,7 +8,7 @@ From Nanofil Require Import Term Syntax Transport ValidFast.
 From Backend Require Import Asm Compile Fuse Abi Regs Amd64Compiled Amd64AuditCompiler
   Amd64Labels Amd64StaticUsesLines Amd64Survives LocatedAllocation SelectReads SelectDriver.
 From Backend Require Amd64EncodeLabels Certified CertifiedShared ChecksProof Encode Gimso SelectFamilies
-  SelectObligations SelectEntryStructure SelectPlain SelectRetains SelectValidated SelectRep SelectRuntime SelectLibrary.
+  SelectObligations SelectGetterSource SelectPlain SelectRetains SelectValidated SelectRep SelectRuntime SelectLibrary.
 
 (** The read check visits the original instructions. A failed fusion
     would make the check return false before it visited any of them.
@@ -31,17 +31,15 @@ Proof.
   - unfold lower_function in Low. rewrite F in Low. discriminate.
 Qed.
 
-(** A function must use the ordinary backend and satisfy its entry
+(** The module must resolve each global address that a function copies.
+    A function must use the ordinary backend and satisfy its entry
     convention. Inside each block only the instructions left by
     [SelectValidated.instructions] need attention. The compiler has
     already settled every branch, including the moves for [[phi]]s.
     Selection rejects any plan that drops a required read, so the
     caller need not prove that property separately. *)
 Definition remaining md :=
-  forall i f pl rc, nth_error md i = Some (IFunc f) ->
-    lower_function (module_symbols md) f = Some pl -> allocated_context (module_symbols md) f pl = Some rc ->
-    setjmp_func f = false /\ SelectEntryStructure.remaining f pl rc /\
-    forall n eb, nth_error (allocated_blocks pl) n = Some eb -> SelectValidated.instructions false false md i f pl rc n eb.
+  SelectGetterSource.covered md = true /\ SelectValidated.bodies false false md.
 
 (** The encoder rejects duplicate labels, so a second test for unique
     labels cannot reject an object that the encoder produced. *)
