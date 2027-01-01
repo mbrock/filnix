@@ -557,7 +557,12 @@ AMD64 = Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Asm Amd64Xmm Amd64Tota
   PacketSetup PacketFreeReplay PacketGeneric PacketStable PacketProtect PacketAdmit \
   PacketPending PacketFastBack PacketMatch PacketGenericBack PacketFixed PacketSlow \
   PacketSendFast PacketCrossInputs PacketBoth PacketAtCall PacketCross \
-  PacketOutsideBack PacketOutsideFixed PacketOutsideRun PacketOutside MixedImage
+  PacketOutsideBack PacketOutsideFixed PacketOutsideRun PacketOutside \
+  PacketLocalInvoke PacketLocalHit PacketLocalTarget PacketLocalSetup PacketLocalOnlyJump \
+  PacketLocalShort PacketLocalOnlyShort PacketLocalRead PacketLocalEntry PacketLocalPrologue \
+  PacketLocalRoute PacketLocalJump PacketLocalLive PacketLocalArrive PacketLocalMismatch \
+  PacketLocalProtect PacketLocalGuard PacketLocalReceipt PacketLocalPromoted PacketLocalMiss \
+  PacketLocalJoin MixedImage
 
 REGS = OrderProof RegsProof LivenessRounds LivenessSweep LivenessCells RegsLiveSets \
   RegsLiveTotal RegsGenKill RegsLiveFixed RegsLivePaths RegsColorChoice RegsColorSafe \
@@ -573,7 +578,7 @@ CHECKS = HalfCheckProof CheckReuseProof CheckRenewProof CheckGuardProof CheckHoi
 PROOFS = $(REGS:=.vo) NfbProof.vo NfbTotal.vo $(PIZLONATE:=.vo) $(CHECKS:=.vo) $(AMD64:=.vo) \
   SelectOutside.vo SelectIndirectLink.vo PacketRoot.vo PacketBodyCut.vo ImageCold.vo NextRequest.vo Eligible.vo \
   PushPlan.vo DirectArms.vo GetterCut.vo JointInvariant.vo ReturnRows.vo SelectSignatures.vo JointLocalCalls.vo JointFamilies.vo PacketChild.vo RootGetCore.vo Catalog.vo PointerCatalog.vo \
-  Frozen.vo LocalBridgeCases.vo PacketPointer.vo
+  Frozen.vo LocalBridgeCases.vo PacketPointer.vo PacketLocalCases.vo
 
 all: nanofil-backend RegsProof.vo SelectOutside.vo .regs-assumptions .pizlonate-assumptions .checks-assumptions .amd64-assumptions
 
