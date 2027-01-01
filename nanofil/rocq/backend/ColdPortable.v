@@ -12,7 +12,7 @@ From Backend Require Import Amd64Word Amd64Machine SelectTerms SelectCrossEdge F
 From Backend Require DirectManifest NextChoice Joint JointFamilies MixedCalls MixedStart Ownership Resolution
   Placement PacketManifest DirectEntry LinkedSafety ImageBuild ImageEnvironment Indirect IndirectStartup
   LocalStartup RemoteFixedSite PortableCrossing PortableStart CheckedStart DirectInventory
-  ColdAlternative ColdMemory ColdScan ColdPlanScan ColdStartup.
+  ColdAlternative ColdMemory ColdScan ColdPlanScan ColdAgreement ColdShadow ColdStartup.
 
 Section Start.
 Context (image : LinkedSafety.linked_image) (choices : LinkedSafety.routing_choices image)
@@ -68,6 +68,32 @@ Definition prepare nested marker os functions sample :=
   | Some ps => if isolated ps && ColdMemory.check data hs s ps && tests nested ps marker os functions sample
                then Some ps else None
   | None => None end.
+
+(** Once the linker has placed the files, requests for the same table
+    agree. If the old [[shadow]] words fit their tables, the loader need
+    only establish isolation and the remaining image checks. We keep
+    the memory comparison for inputs that lack this bound. *)
+Theorem placed :
+  Placement.check T base (LinkedSafety.modules image) (LinkedSafety.listings image) points count
+    (LinkedSafety.link_unit image) (Resolution.resolve T (LinkedSafety.relocations image)) (LinkedSafety.spans image) = true ->
+  exists ps, ColdPlanScan.inventory raw locate relocate V names T data hs s frames gs = Some ps /\
+    (ColdShadow.bounded data ps -> forall nested marker os functions sample,
+      prepare nested marker os functions sample = Some ps <->
+      isolated ps = true /\ tests nested ps marker os functions sample = true).
+Proof.
+  intro Place.
+  destruct (ColdAgreement.from_build _ _ _ _ _ _ ok (LinkedSafety.choose image choices) runtime
+    (fun _ _ => None) _ _ _ V names data hs s frames gs Place) as [ps Rows].
+  exists ps. split; [exact Rows|]. intros Bound nested marker os functions sample.
+  unfold prepare. fold raw locate relocate in Rows. rewrite Rows.
+  destruct (isolated ps) eqn:Alone; [|split; [discriminate|intros [H _]; discriminate]].
+  rewrite (ColdPlanScan.inventory_exact raw locate relocate V names T data hs s frames gs
+    (ColdPlanScan.from_build _ _ _ _ _ _ ok (LinkedSafety.choose image choices) runtime (fun _ _ => None))) in Rows.
+  assert (Scan : ColdScan.check raw locate relocate V names T data hs s frames gs start (sent n a e) = true).
+  { unfold ColdScan.check. rewrite Rows. exact Alone. }
+  rewrite (ColdShadow.from_scan raw _ _ _ _ _ _ _ _ _ _ _ _ _ Rows Scan Bound).
+  destruct (tests _ _ _ _ _ _); simpl; intuition discriminate.
+Qed.
 
 Let request := @IndirectStartup.calls count.
 Let ptr := PortableStart.pointer raw V names marks.

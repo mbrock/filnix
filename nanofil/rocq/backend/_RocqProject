@@ -3326,6 +3326,7 @@ ColdPlan.v
 ColdSourcePlan.v
 ColdPlanScan.v
 ColdAgreement.v
+ColdShadow.v
 ColdPortable.v
 ColdStandard.v
 ColdPortableSafety.v
