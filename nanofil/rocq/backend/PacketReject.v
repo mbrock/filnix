@@ -11,7 +11,7 @@ From Backend Require Import SelectTerms Plan Layout Regs EmitInst Emit Amd64Word
   SelectRep SelectFragment SelectMoves SelectReturn SelectPacket SelectSpill SelectDriver SelectInv
   SelectCall SelectInvoke SelectRetained SelectRejected SelectNotFunction SelectRoutes SelectRouting
   SelectExternal.
-From Backend Require SelectRuntime.
+From Backend Require SelectRuntime OpaqueDisplaced.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope list_scope.
@@ -36,7 +36,7 @@ Proof.
     rewrite wrap_small by lia. lia. }
   intro last. rewrite (reporter_stop a last _ _ _ _ D). exists l. split; [apply rt_refl|exact Final].
 Qed.
-Lemma reject_run {result : FileCall.exit_contract} {OutsideStep : OpenIR.effect} w md os x {rt} (a : addresses rt (output_lines os)) ge (route:routing a) c s l next u p addr lw cap K ro arrays pc after (NotOpaque : forall b, cap <> OpaqueFn b) :
+Lemma reject_run {result : FileCall.exit_contract} {OutsideStep : OpenIR.effect} w md os x {rt} (a : addresses rt (output_lines os)) ge (route:routing a) c s l next u p addr lw cap K ro arrays pc after (Clear : cap <> OpaqueFn addr) :
   let rc := context x in let lo := layout_of md in let loads := rflight_load rc (Tmp p) in
   let check := function_check (special_label (rc_cx rc) "notfn") in
   force_pieces (module_code_allocated md) = Some os -> unique_labels (output_lines os) = true ->
@@ -94,12 +94,6 @@ Proof.
       + intros j0 J. apply Interior. lia.
       + eapply report_packet; [exact (proj1 (BufferedBase.limits _ _ _ Ready))|now rewrite SP|now apply (runtime_external md _ _ Built)|exact Final].
     - intros line H t. repeat destruct H as [<-|H]; try contradiction; apply ordinary_here; discriminate. }
-  destruct (home_evidence _ _ _ _ _ _ _ Root) as [Live Named].
-  pose proof (rejected_operand_with BufferEntry.owned packet_header a w md c ge lo next u K ro arrays z cap NotOpaque) as Fail.
-  cbn zeta in Fail. unfold z,v in Fail. rewrite get_set_reg_same in Fail by reflexivity.
-  rewrite get_set_reg_other in Fail by discriminate.
-  rewrite !get_set_reg_same in Fail by reflexivity. rewrite Fits,Small in Fail.
-  apply Fail; try assumption; try reflexivity. split.
-  - intros b E Ne. rewrite (Named b E Ne). exact (SelectRuntime.linked_singleton _ _ Honest).
-  - intros n E. subst cap. exact (proj1 (SelectRuntime.linked_functions _ _ Honest _ _ (pinned_function _ _ _ _ _ _ _ Root))).
+  exact (OpaqueDisplaced.checked BufferEntry.owned packet_header a w md c ge lo next u K ro arrays addr lw cap
+    Clear Small Fits Honest Heap Root Current Global Bad).
 Qed.

@@ -132,9 +132,8 @@ Proof.
   pose proof (BufferedBase.private_root _ _ _ _ Setup) as (Below & _ & _ & Lim & _).
   pose proof (proj2 (proj2 (Full i os x On)) ord eb off op idx d p sig args size cells need results
     D c st locals cs _ m fuel s u addr lw cap K ro Act At Dec Path Pair Value Root) as Clear.
-  pose proof (PointerClass.operand V i D K m ro u lw cap Root Clear) as NotOpaque.
-  destruct Choice as [[Opaque _]|[[Bad Globals]|(n & Eq & Addr & InNames & Pin & Global & Good & Choices)]].
-  { now destruct (NotOpaque lw Opaque). }
+  destruct Choice as [Opaque|[[Bad Globals]|(n & Eq & Addr & InNames & Pin & Global & Good & Choices)]].
+  { exact (False_rect _ (Clear Opaque)). }
   { pose proof Entry as (_ & _ & _ & Honest & _).
     pose proof (position_lines _ _ _ _ _ Listed _ _ _ (instruction_position os _ _ _ _ _ _ Act At)) as Placed.
     destruct (SelectFastWindow.emitted_fast _ _ _ _ _ _ _ _ _ _ _ _ _ Act HasFast) as [middle Code].
@@ -155,7 +154,7 @@ Proof.
     unfold invoke,SelectFastWindow.prefix,SelectFastSetup.guard_lines in Here,Inside.
     rewrite <- !app_assoc,app_assoc in Here. rewrite !length_app in Inside.
     refine (PacketReject.reject_run (OutsideStep:=E) w md os x a ge route c s _
-      (at_inst (fn x) st locals cs (b_label b) (check::rawcall::rest) (b_jump b) m fuel) u p addr lw cap K ro arrays _ _ NotOpaque Built Unique X Dispatch Honest Ready
+      (at_inst (fn x) st locals cs (b_label b) (check::rawcall::rest) (b_jump b) m fuel) u p addr lw cap K ro arrays _ _ Clear Built Unique X Dispatch Honest Ready
       (PacketLoads.loads_run (BufferedBase.local E w ge) w md os x a ge c base how s _ _ u p addr lw _
         Setup Anchor State Area (proj1 Frame) Pair (local_run _ _ _ _ _ Loc)) ltac:(lia) Pair _ Root
       ltac:(intros _; exists p,addr; split; [reflexivity|exact Value]) Globals Bad (local_run _ _ _ _ _ Loc)

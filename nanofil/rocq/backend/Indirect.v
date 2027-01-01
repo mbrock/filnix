@@ -46,9 +46,9 @@ Definition outside {extra} T abort i x :=
     | None => False end
   | _ => False end.
 Definition decoder := string -> machine -> Provider.refusal -> Prop.
-(** A program may retain opaque functions elsewhere in memory. At an
-    enabled dispatch, only the lower in the caller's operand matters.
-    The address itself may have moved away from that lower. *)
+(** An enabled call may inspect an unnamed function after pointer arithmetic
+    has changed its address. Only the original address can pass the check
+    and reach a dispatch for which the image supplies no target. *)
 Definition clear i x :=
   let A := files i in let md := program A in
   forall ord eb off op idx d p sig args size cells need results D c st locals cs pt m fuel parent u addr lw cap K ro,
@@ -57,12 +57,15 @@ Definition clear i x :=
     SelectLiveness.reached md (env A) c (Located.mkLConfig (Located.mkLFrame (fn x) st locals None pt) cs m fuel) ->
     SelectReturn.pair_input (context x) parent u (Tmp p) addr lw ->
     Term.lookup p (Located.view (Located.lo_place (layout_of md) (fn x)) st) = Some (WPtr (mkPtr addr cap)) ->
-    home_lower (active_world V i D) K m ro u lw cap -> ~ outside_function (shared_world V) lw.
+    home_lower (active_world V i D) K m ro u lw cap -> cap <> OpaqueFn addr.
 Lemma clear_empty T i x :
   (forall b, outside_function (shared_world V) b -> In b (I.opaque_rows T)) ->
   I.opaque_rows T = nil -> clear i x.
 Proof.
-  intros Listed Empty. unfold clear. intros until ro. intros _ _ _ _ _ _ _ Row.
+  intros Listed Empty. unfold clear. intros until ro. intros _ _ _ _ _ _ Root Eq. subst cap.
+  destruct Root as [[[_ [E|(objid & E & _)]]|(objid & obj & _ & _ & _ & E & _)]|
+    [(n & E & _)|[(objid & E & <- & Row & _)|(k & j & E & _)]]]; try discriminate;
+    try solve [destruct (ro objid); discriminate].
   specialize (Listed lw Row). rewrite Empty in Listed. exact Listed.
 Qed.
 (** A pointer test may restrict the accepted sites further. Every site

@@ -2972,6 +2972,7 @@ OutsideRun.v
 OutsideInvoke.v
 OutsideFixed.v
 CallerOutside.v
+OpaqueDisplaced.v
 CallerReject.v
 PointerLocal.v
 CallerBranches.v

@@ -1,5 +1,5 @@
 (** A caller must distinguish a rejected pointer from a function in this file, another file or the library.
-    An opaque function has a header, but the caller has no rule for invoking or rejecting it. *)
+    A displaced pointer to an opaque function fails the address comparison before dispatch. *)
 
 From Stdlib Require Import List ZArith Bool.
 From Nanofil Require Import Term Values Memory Semantics.
@@ -23,24 +23,12 @@ Let files := NextChoice.image raw owner V.
 Let L := NextChoice.links files owner.
 Let ge := env (files i).
 Let names := map ImageEnvironment.key (ImageEnvironment.functions T).
-(** The retained lower identifies the object even when the caller has
-    changed the pointer's address. Only this lower needs a negative test. *)
-Lemma operand D K m ro u lw cap :
-  home_lower (active_world V i D) K m ro u lw cap ->
-  ~ outside_function (shared_world V) lw -> forall b, cap <> OpaqueFn b.
-Proof.
-  intros Root Clear b Eq. subst cap.
-  destruct Root as [[[_ [E|(d & E & _)]]|(d & obj & _ & _ & _ & E & _)]|
-    [(n & E & _)|[(d & E & <- & Row & _)|(k & j & E & _)]]]; try discriminate;
-    try solve [destruct (ro d); discriminate].
-  exact (Clear Row).
-Qed.
 Lemma classify os x D K m ro u lw cap addr :
   Indirect.registry raw V providers T ->
   (forall n, function_lower (shared_world V) n = ImageEnvironment.lower T n) ->
   Sites.full raw V providers locate marks T i os x = true ->
   home_lower (active_world V i D) K m ro u lw cap ->
-  (cap = OpaqueFn lw /\ outside_function (active_world V i D) lw /\ SelectFootprint.function_header u lw) \/
+  cap = OpaqueFn addr \/
   (function_check_res ge (mkPtr addr cap) = Some (RTrap NotAFunction) /\
     (forall n, cap = Fn n -> function_pointer ge n = Some (mkPtr lw (Fn n)))) \/
   exists n, cap = Fn n /\ addr = lw /\ In n names /\ function_lower (active_world V i D) n = Some lw /\
@@ -53,7 +41,10 @@ Proof.
     try (right; left; split; [reflexivity|intros; discriminate]).
   2,3: destruct Root as [[[Native _]|(b & obj & _ & _ & _ & Eq & _)]|[(n0 & Eq & _)|[(d & Eq & <- & Row & Header)|(k0 & i0 & Eq & _)]]]; try discriminate;
     try solve [inversion Native as [|key]; subst; destruct (ro key); discriminate | destruct (ro b); discriminate].
-  2: { left. auto. }
+  2: { injection Eq as <-. destruct (Z.eqb_spec opaque addr) as [->|Different].
+       - now left.
+       - right. left. split; [|intros; discriminate]. unfold function_check_res. cbn [ptr_cap ptr_addr].
+         now rewrite (proj2 (Z.eqb_neq _ _) Different). }
   right.
   pose proof (SelectRejected.pinned_function _ _ _ _ _ _ _ Root) as Pin.
   assert (Ptr : function_pointer ge n = Some (mkPtr lw (Fn n))).

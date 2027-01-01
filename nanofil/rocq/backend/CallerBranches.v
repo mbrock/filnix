@@ -109,10 +109,9 @@ Proof.
   specialize (Root K ro Current).
   pose proof (proj2 (proj2 (Full i os x On)) ord eb off op idx d p sig args size cells need results
     D c st locals cs _ m fuel parent u addr lw cap K ro Act At Dec Path Pair Value Root) as Clear.
-  pose proof (PointerClass.operand V i D K m ro u lw cap Root Clear) as NotOpaque.
   destruct (PointerClass.classify raw V providers locate marks T i os x D K m ro u lw cap addr Reg Low Checked Root)
-    as [[Opaque _]|[[Bad Globals]|(n & Eq & Addr & InNames & Pin & Global & Good & Choices)]].
-  { now destruct (NotOpaque lw Opaque). }
+    as [Opaque|[[Bad Globals]|(n & Eq & Addr & InNames & Pin & Global & Good & Choices)]].
+  { exact (False_rect _ (Clear Opaque)). }
   { right. pose proof Called as (_ & _ & _ & Honest & _).
     destruct (item_facts _ _ X) as (_ & _ & Plan & Ctx & _).
     destruct (here _ _ _ _ _ _ _ _ State) as (pl' & rc' & P & C & Body).
@@ -142,7 +141,7 @@ Proof.
     unfold invoke,SelectFastWindow.prefix,SelectFastSetup.guard_lines in Here,Inside.
     rewrite <- !app_assoc,app_assoc in Here. rewrite !length_app in Inside.
     refine (CallerReject.reject_run (OutsideStep:=E) LocalExit w md os x a ge route c parent before
-      (at_inst (fn x) st locals cs (b_label b) (check::rawcall::rest) (b_jump b) m fuel) u p addr lw cap K ro arrays _ _ NotOpaque Built Unique X Dispatch Honest Ready
+      (at_inst (fn x) st locals cs (b_label b) (check::rawcall::rest) (b_jump b) m fuel) u p addr lw cap K ro arrays _ _ Clear Built Unique X Dispatch Honest Ready
       State Area (proj1 Frame) ltac:(lia) Pair _ Root ltac:(intros _; exists p,addr; split; [reflexivity|exact Value]) Globals Bad Reach
       (SelectRejected.failed_check _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ Value Bad) (proj1 (SelectRoutes.placed_split _ _ _ _ Here)) _).
     - destruct Heap. constructor; assumption.
