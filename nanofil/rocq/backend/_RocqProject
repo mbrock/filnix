@@ -3434,6 +3434,8 @@ CertifiedStructure.v
 CertifiedImage.v
 GetterChecks.v
 GetterSource.v
+GetterCopies.v
+GetterPromotion.v
 SelectGetterCandidate.v
 SelectGetterLink.v
 SelectDirectTarget.v

@@ -7,7 +7,7 @@ From Nanofil Require Import Term Maps Syntax Semantics Validate.
 From Backend Require Import Plan Abi Layout Amd64ProcedureLoop.
 From Backend Require Gimso SelectGetterAlias SelectExternal ImageSymbols.
 From Backend Require Encode CertifiedShared CertifiedStructure SelectValidated SelectObligations.
-From Backend Require Compile GetterSource.
+From Backend Require Compile GetterSource GetterPromotion.
 From Backend Require Import Amd64Compiled Amd64AuditCompiler ImageEnvironment SelectGetterSymbols SelectGetterCandidate.
 From Backend Require Regs ResolutionControl ImageBuild ImageGetterBindings ImageCalls Resolution Placement SelectRuntime SelectGetterForm SelectGetterSource.
 Import ListNotations.
@@ -103,6 +103,22 @@ Qed.
     the final IR names an object that the input already mentioned. *)
 Definition string_name (n : name) := n = TAtom (name_text n).
 
+Lemma named_module {T H i md ge rt os pad obj} :
+  GetterSource.result string_name md -> candidate T H i md = Some (ge,rt) -> valid md = Some true ->
+  force_pieces (Regs.module_code_allocated md) = Some os -> Encode.encode_lines pad (output_lines os) = inl obj ->
+  (CertifiedStructure.remaining md <-> SelectValidated.bodies false false md).
+Proof.
+  intros Keys Table V Built Enc.
+  assert (Definitions : SelectExternal.atomic_definitions md).
+  { intros it n M D. pose proof (proj1 (GetterSource.member _ _ _ Keys M)) as Key.
+    destruct it as [| |x lk a xs|]; try destruct lk; try discriminate; injection D as <-; exact Key. }
+  assert (Imports : forall n, Gimso.copies_global md n -> getter_target (module_symbols md) n = GetExternal n ->
+    string_name n).
+  { intros n (f & b & d & F & B & Copy) _. exact (GetterSource.copied _ _ _ _ _ _ Keys F B Copy). }
+  rewrite <- (CertifiedStructure.checked _ _ _ _ V Built Enc).
+  exact (certification Table V Built Enc Definitions Imports).
+Qed.
+
 Theorem copied {T H i md ge rt mode src ps os pad obj} :
   GetterSource.source string_name (GetterSource.original string_name) src ->
   Compile.checked_lines_allocated_checks mode src = Compile.Pieces ps ->
@@ -114,14 +130,27 @@ Proof.
   rewrite (CertifiedStructure.copied _ _ _ _ _ _ Ordinary Built Enc),Final.
   destruct (checked_allocated_valid _ _ _ Ordinary) as (m & Same & V & ->).
   rewrite Final in Same. injection Same as <-.
-  pose proof (GetterSource.checked _ _ _ _ Names Final) as Keys.
-  assert (Definitions : SelectExternal.atomic_definitions md).
-  { intros it n M D. pose proof (proj1 (GetterSource.member _ _ _ Keys M)) as Key.
-    destruct it as [| |x lk a xs|]; try destruct lk; try discriminate; injection D as <-; exact Key. }
-  assert (Imports : forall n, Gimso.copies_global md n -> getter_target (module_symbols md) n = GetExternal n ->
-    string_name n).
-  { intros n (f & b & d & F & B & Copy) _. exact (GetterSource.copied _ _ _ _ _ _ Keys F B Copy). }
-  rewrite <- (certification Table V Built Enc Definitions Imports), (CertifiedStructure.checked _ _ _ _ V Built Enc).
+  rewrite <- (named_module (GetterSource.checked _ _ _ _ Names Final) Table V Built Enc).
+  split.
+  - intros [m [E R]]. now injection E as <-.
+  - intro R. now exists md.
+Qed.
+
+(** When the compiler promotes a local variable, a load can become
+    a copy of the global address last stored there. Checking those
+    stored names at input covers the extra copies after promotion. *)
+Theorem full {T H i md ge rt mode src ps os pad obj} :
+  GetterSource.source string_name (GetterPromotion.input string_name) src ->
+  Compile.cc_allocated_checks mode src = Compile.Pieces ps ->
+  force_pieces ps = Some os -> Encode.encode_lines pad (output_lines os) = inl obj ->
+  final_module mode src = Some md -> candidate T H i md = Some (ge,rt) ->
+  (CertifiedShared.full mode src = Some (output_lines os) <-> SelectValidated.bodies false false md).
+Proof.
+  intros Names Ordinary Built Enc Final Table.
+  rewrite (CertifiedStructure.full _ _ _ _ _ _ Ordinary Built Enc),Final.
+  destruct (allocated_valid _ _ _ Ordinary) as (m & Same & V & ->).
+  rewrite Final in Same. injection Same as <-.
+  rewrite <- (named_module (GetterPromotion.final _ _ _ _ Names Final) Table V Built Enc).
   split.
   - intros [m [E R]]. now injection E as <-.
   - intro R. now exists md.
