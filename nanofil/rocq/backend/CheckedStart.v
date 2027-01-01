@@ -10,7 +10,7 @@ From Nanofil Require Import Term Syntax Values Memory Semantics.
 From Backend Require Import Amd64Word Amd64Machine SelectRep SelectTerms SelectRuntime
   SelectFootprint SelectCrossEdge FunctionImage ImageViews.
 From Backend Require BufferedOrigin DirectManifest NextChoice Joint DirectBuild
-  Ownership Resolution SelectReturn LinkedSafety ImageBuild ImageEnvironment PacketRoot
+  Ownership Resolution SelectReturn LinkedSafety ImageBuild ImageEnvironment EntrySeparation EntryHeap
   DirectGrants ImageExtended EntryTarget JointLabel EntryCarry PacketWords.
 From Backend Require Import HeapCheck Frozen Physical EntryPacket EntryBridge.
 From Backend Require EntryLinked EntryLoader EntryChecked EntryDecision EntryStorage EntryServices EntryRuntime ImageDataLinks.
@@ -59,7 +59,9 @@ Definition check extra ks e fs gs marker os functions sample :=
     the table that supplies the compiled files. The program may import
     library functions with their own registered roots. The runtime
     can use the checked symbols and initial contents of the function
-    objects when it proves its part of the contract. *)
+    objects when it proves its part of the contract. The entry checks
+    keep the initial heap off the stack. The runtime must keep any
+    additional storage off the same stack. *)
 Theorem safe (extra : list Values.ptr) index ks e fs gs marker os functions sample :
   EntryLinked.select (LinkedSafety.modules image (Ownership.number count start)) index = Some (f,label) ->
   check extra ks e fs gs marker os functions sample = true ->
@@ -68,7 +70,7 @@ Theorem safe (extra : list Values.ptr) index ks e fs gs marker os functions samp
   lock_state w (bytes v) (tls v) = released -> registered_frame w = empty_frame ->
   EntryCore.provider w v ->
   (Joint.locals raw V names = true -> SelectRuntime.stable (shared_world V)) ->
-  PacketRoot.stack_space w physical -> PacketWords.preserved raw V names v ->
+  EntrySeparation.additional w ks m v -> PacketWords.preserved raw V names v ->
   ImageEnvironment.library_sound T runtime ->
   (data_links w (rt (files start)) -> EntryRuntime.facts w (rt (files start)) v -> honest w (rt (files start))) ->
   DirectBuild.stack_contract T runtime physical -> DirectGrants.guarded_grants files V first locate relocate ->
@@ -78,7 +80,7 @@ Theorem safe (extra : list Values.ptr) index ks e fs gs marker os functions samp
   ImageExtended.safe_extended_roots (extra:=extra) files locate units relocate V
     (NextChoice.links files (DirectManifest.owner names)) start first.
 Proof.
-  intros Selected Checked Agree Pages Issued Rep Lock Empty Provider Stable Space Keep Library Honest.
+  intros Selected Checked Agree Pages Issued Rep Lock Empty Provider Stable Additional Keep Library Honest.
   apply EntryLinked.selected in Selected as (Member & Fixed & Label & (x & y & Params) & Ret & Blocks).
   unfold check in Checked. destruct (locate (SelectReturn.caller_pc v)) eqn:Outside; [discriminate|].
   rewrite !andb_true_iff in Checked. destruct Checked as [[[[[[[[Data Links] Target] Checked] Private] Imports] Locals] Services] Words].
@@ -89,6 +91,12 @@ Proof.
   specialize (Honest (proj1 (EntryRuntime.exact_check T w _ v (proj1 (proj2 Agree))) Links)).
   apply EntryServices.exact_check in Services.
   apply EntryDecision.exact_checks in Checked as (Finite & Loaded & Test & Metadata).
+  assert (Buffered : BufferedOrigin.buffered first = true).
+  { pose proof (EntryCore.fixed_label first Fixed Label) as Buffer.
+    unfold BufferedOrigin.fixed_buffer in Buffer. apply andb_true_iff in Buffer.
+    unfold BufferedOrigin.buffered. rewrite (proj1 Buffer). apply orb_true_r. }
+  pose proof (proj2 (EntrySeparation.exact_space w first ks fs gs marker os functions
+    Buffered (EntryHeap.frozen data hs storage) (proj1 (proj2 Finite)) Test) Additional) as Space.
   pose proof (EntryStorage.registered extra m Private) as Roots.
   pose proof (EntryStorage.globals files V data hs storage Imports) as Globals.
   pose proof (EntryStorage.local_root raw V names start label f n a data hs storage v (fst ks) e

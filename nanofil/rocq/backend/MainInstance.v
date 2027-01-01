@@ -9,6 +9,7 @@
 From Stdlib Require Import List Bool ZArith Eqdep_dec Lia.
 From Backend Require Import SelectRuntime SelectTerms SelectCrossEdge ImageViews MainFiles MainReplay MainSpace MainAdmission.
 From Backend Require CheckedStart EntryLoader Frozen MainLaws NextChoice Joint ImageExtended LinkedSafety.
+From Backend Require EntryBacking EntrySeparation.
 From Backend Require Import MainGrants MainHonest MainSupply.
 From Backend Require BufferedOrigin FixedActivation LinkedStack LinkedFrames LinkedSupply.
 Import ListNotations.
@@ -48,11 +49,15 @@ Proof.
     [b;bw;4096] (fun _ => initial) eq_refl checked (EntryLoader.view T O model)) as Apply.
   unfold LinkedSafety.files in Apply. change (LinkedSafety.accepted linked choices H V _ accepted_image)
     with (LinkedSafety.accepted linked choices H V first accepted_image) in Apply. rewrite same in Apply.
-  refine (Apply _ (fun k i bad => False_rect _ bad) start eq_refl eq_refl MainLaws.writes _ stack_space
+  refine (Apply _ (fun k i bad => False_rect _ bad) start eq_refl eq_refl MainLaws.writes _ _
     (fun a bad => False_rect _ bad) sound
     (from_start root empty_frame) maps guarded child supplied).
-  - intros x X. change (98304 <= x < 132432) in X. change ((x <? 2^47-16) = true). apply Z.ltb_lt. lia.
+  - apply (EntryBacking.from_ranges initial [(0,2^47-16)]); [|reflexivity].
+    intros a z [Eq|Bad] x X; [|contradiction]. injection Eq as <- <-.
+    change ((x <? 2^47-16) = true). apply Z.ltb_lt. lia.
   - discriminate.
+  - intros t u Rep K flag ar Heap Auth x Held _ X.
+    exact (proj2 (EntrySeparation.unused _ _ _ _ _) (stack_space t u Rep K flag ar Heap Auth x X) Held).
 Qed.
 Lemma room : BufferedOrigin.room (program (files root)) first.
 Proof.
