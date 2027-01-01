@@ -23,10 +23,10 @@ Let files := NextChoice.image raw owner V.
 Let L := NextChoice.links files owner.
 Let ge := env (files i).
 Let names := map ImageEnvironment.key (ImageEnvironment.functions T).
-Lemma classify os x D K m ro u lw cap addr :
+Lemma classify_by D K m ro u lw cap addr :
   Indirect.registry raw V providers T ->
   (forall n, function_lower (shared_world V) n = ImageEnvironment.lower T n) ->
-  Sites.full raw V providers locate marks T i os x = true ->
+  Inventory.coverage raw V providers T i names ->
   home_lower (active_world V i D) K m ro u lw cap ->
   cap = OpaqueFn addr \/
   (function_check_res ge (mkPtr addr cap) = Some (RTrap NotAFunction) /\
@@ -53,12 +53,16 @@ Proof.
   destruct (Z.eqb_spec lw addr) as [<-|Diff].
   - assert (Good : function_check_res ge (mkPtr lw (Fn n)) = Some ok).
     { unfold function_check_res. cbn [ptr_cap]. rewrite Ptr. cbn [ptr_addr]. now rewrite Z.eqb_refl. }
-    destruct (Sites.covered raw V providers locate marks T names i os x Coherent (Env i) Checked lw _ Good)
+    destruct (Checked lw _ Good)
       as [(name & Eq & InNames & _ & _ & Split)|[Bad _]]; [|discriminate]. injection Eq as <-.
     right. exists n. repeat first [assumption|reflexivity|split].
   - left. split; [|intros t [= <-]; exact Ptr]. unfold function_check_res. cbn [ptr_cap]. rewrite Ptr.
     cbn [ptr_addr]. now rewrite (proj2 (Z.eqb_neq _ _) Diff).
 Qed.
+Definition classify os x D K m ro u lw cap addr (Reg : Indirect.registry raw V providers T) Low
+    (Checked : Sites.full raw V providers locate marks T i os x = true) :=
+  classify_by D K m ro u lw cap addr Reg Low
+    (Sites.covered raw V providers locate marks T names i os x (proj1 Reg) (proj2 Reg i) Checked).
 Lemma outside {extra} abort x ord eb off op idx out p tag args size cells need results n b D :
   let w := active_world V i D in let sig := OutsideRow.object_tag w n in
   let d := SelectImportLane.binding_of (context x) out in

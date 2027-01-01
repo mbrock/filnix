@@ -25,7 +25,12 @@ Let A := files i.
 Let ge := env A.
 Let md := program A.
 Let lo := layout_of md.
-Let E := ServiceBoundary.effect extra svc L.
+(** A named response works with either caller. The portable caller
+    keeps its linked history. The service caller also permits opaque
+    events at other instructions. *)
+Definition effect (events:bool) := if events then ServiceBoundary.effect extra svc L else LinkedIR.E_link_roots extra L.
+Variable events : bool.
+Let E := effect events.
 
 Theorem run {how:BufferedOrigin.binding} os (a : addresses (rt A) (output_lines os)) (route:routing a)
     c priv l call base sig pc v x key g parent u pl rc dest xs zs :
@@ -106,7 +111,7 @@ Proof.
   set (links := frame_link rc parent :: ls).
   set (F := SelectContext.Context outer (BufferedOrigin.lent c) k links (SelectProjection.local_projection md (waiting_calls l call) links (lc_mem l) outer entry) K ro arrays (args_of (callee b))).
   set (D := snapshot md (waiting_calls l call) links c inner (registered_frame w) (lent inner) K).
-  refine (OutsideService.invoke_at svc L files locate i w shared relocate how c l call xs g sig x key pc v ys F thread D
+  refine (OutsideService.invoke_at svc L files locate i w shared relocate E how c l call xs g sig x key pc v ys F thread D
     BufferEntry.owned (BufferedBase.checked E w ge) (cuts os md) _
     Honest Bind Shared Service Lower Hist Site Link Args Conv ltac:(lia) _ os a route Listing Policy
     Cont Bound Valid Source Line Wire Enter Registered _).
@@ -128,7 +133,9 @@ Proof.
     { right. apply ordinary_site. exact (conj Site Ordinary). }
     destruct (OutsideService.read w inner call rc dest t o m K' ro' k Match Res Words) as [Read Held].
     destruct (PacketPending.resume_fast w md os a route ge c priv l call xs (observed (site_result call) o) m t entry parent pl rc ls K' ro' arrays' dest k (S pc) (SelectRelease.packet_bytes inner) (Bank Reserve) Facts Anchor' Program Ready
-      Reach Replay Outside Origin Control Restored OpenSite Args Safe Plan Ctx Framed Home Res Room Current Map' Old Waiting
+      Reach Replay Outside Origin Control Restored OpenSite Args
+      (if events as b0 return LinkedIR.accepted (effect b0) ge call xs (lc_mem l) (observed (site_result call) o) m
+       then Safe else Library) Plan Ctx Framed Home Res Room Current Map' Old Waiting
       Saved' World Scan Lock' (linked_origins _ _ Honest) Read Held Return ltac:(fold inner; rewrite Amount; exact (fun st => Window st m))) as (next & Memory & Step0 & Point & Inv).
     exists next. split; [exact Step0|]. apply as_tree.
     destruct Return as (y & Y & InR & _).

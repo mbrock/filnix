@@ -83,10 +83,10 @@ Definition mixed read i d args tag n := match owner n,fast_object (at_file V i) 
         (mkCallSite n d n args nil Syntax.JRetVoid)
     | _ => false end
   | _,_ => Sites.row raw V providers locate marks i d args tag n end.
-Lemma hit read T i D os x ord eb pos op idx out p sig size cells need results s j base entry :
+Lemma hit read outside T i D os x ord eb pos op idx out p sig size cells need results s j base entry :
   let w := active_world V i D in let A := files i in let n := site_name s in
   (forall k, function_lower (shared_world V) k = ImageEnvironment.lower T k) ->
-  RemoteSite.check raw V providers locate marks T i (mixed read i) os x = true ->
+  RemoteSite.check_by raw V providers locate marks T i (mixed read i) outside os x = true ->
   SelectDriver.action x = Instruction ord eb pos op ->
   SelectDynamicForm.decode op = Some (idx,out,p,sig,site_args s,size,cells,need,results) ->
   site_result s = SelectImportLane.binding_of (context x) out ->
@@ -98,7 +98,7 @@ Lemma hit read T i D os x ord eb pos op idx out p sig size cells need results s 
 Proof.
   intros w A n Low Ok Act Dec Res Pin Diff Owner Obj.
   pose proof (PointerClass.complete V T i Low n base Pin) as InNames.
-  destruct (RemoteSite.decoded raw V providers locate marks T i _ os x ord eb pos op idx out p sig _ size cells need results _
+  destruct (RemoteSite.decoded_by raw V providers locate marks T i _ outside os x ord eb pos op idx out p sig _ size cells need results _
     Ok Act Dec Res) as (Sig & _ & _ & Hits & Rows).
   apply forallb_forall with (x:=n) in Rows; [|exact InNames].
   change (fast_object (at_file V i) n = Some (sig,entry)) in Obj.

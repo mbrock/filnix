@@ -9,10 +9,9 @@ From Backend Require Import SelectTerms Plan Layout Regs Amd64Word Amd64Memory A
   SelectCrossEdge FunctionImage ImageViews Text SelectReturn SelectAccessStep SelectTrack SelectLayout
   SelectCopy SelectLiveness SelectFamilies SelectWindows LocatedTyped SelectDirect SelectReservation.
 From Backend Require SelectMixed BufferedOrigin Lift DirectManifest NextChoice JointFamilies JointInvariant
-  LibraryOffer PointerCut Amd64Compiled SelectDynamicForm CallerTag SelectFastWindow SelectIndirectSetup
-  SelectRoutes PointerItem PointerClass RootCallRow LiveRows Sites Indirect SelectFastForm SelectTyped
+  LibraryOffer PointerCut RootCallRow LiveRows
   BufferedBase BufferedInvoke BufferedLet FixedSender SelectImport OpenReplay
-  SelectRetained.
+  SelectRetained SendCut.
 Import ListNotations.
 Local Open Scope Z_scope.
 Section Run.
@@ -24,14 +23,11 @@ Context (raw:id -> file) (locate:Z -> option (id * nat)) (units:id -> nat) (relo
   (marks:id -> bool) (root:id) (first:function_call).
 Let files := NextChoice.image raw (DirectManifest.owner providers) V.
 Let L := NextChoice.links files (DirectManifest.owner providers).
-Hypothesis Gates : JointFamilies.BeforeRows (extra:=extra) arms raw locate units relocate V providers library provide marks root first.
-Variable Linked : image_linked files locate units relocate.
-Variable Services : direct_services files locate V.
+Section Named.
+Hypothesis Gates : SendCut.named (extra:=extra) (arms:=arms) raw V providers locate units relocate library provide marks root first.
 Variable i : id.
 Variable D : footprint.
 Let w := active_world V i D.
-Let ptr := JointFamilies.ptr arms.
-Let pol := policy_of (JointInvariant.mode (extra:=extra) ptr raw locate units relocate V providers root first Linked Services i D BufferedOrigin.ordinary).
 Let A := files i.
 Let ge := env A.
 Let md := program A.
@@ -39,7 +35,7 @@ Let lo := layout_of md.
 Let E := LinkedIR.E_link_roots extra L.
 Local Open Scope string_scope.
 Local Open Scope list_scope.
-Theorem cut os (a:addresses (rt A) (output_lines os)) (route:routing a) c how priv parent u x st locals cs pt m fuel b q rest last d n args :
+Theorem cut_named os (a:addresses (rt A) (output_lines os)) (route:routing a) c how priv parent u x st locals cs pt m fuel b q rest last d n args :
   let before := mkLConfig (mkLFrame (fn x) st locals None pt) cs m fuel in
   let call := mkCallSite (b_label b) (binding_of (context x) d) n args rest (b_jump b) in
   let ins := RawCall (binding_of (context x) d) (Tmp q) args in
@@ -53,7 +49,7 @@ Theorem cut os (a:addresses (rt A) (output_lines os)) (route:routing a) c how pr
   exists xs, PointerCut.cut (extra:=extra) raw V providers i D how c l call xs.
 Proof.
   intros before call ins l X Input Ready [Inv [Actual Trace]] State Steps Only Pending Site (label & code & jump & ->).
-  pose proof Gates as (_ & _ & _ & _ & _ & _ & _ & ((Pass & _) & _) & _).
+  pose proof Gates as (_ & _ & _ & _ & _ & _ & _ & (Pass & _) & _).
   pose proof Inv as [Facts Outside Origin Program Path Replay Back Anchor _ _ Roots Live Bank].
   pose proof Program as (Valid & Plain & Reads & Env).
   pose proof (BufferedBase.member _ _ _ (BufferedBase.public _ _ _ _ Ready)) as Public.
@@ -88,4 +84,7 @@ Proof.
   split; [exact Neg0|]. split; [|now split]. cbn [BufferedOrigin.entry_frame] in Start0 |- *.
   unfold call_frame,packet_frame in *. now rewrite Nonvar in Start0 |- *.
 Qed.
+End Named.
+Definition cut (Gates : JointFamilies.BeforeRows (extra:=extra) arms raw locate units relocate V providers library provide marks root first) :=
+  cut_named (SendCut.named_before raw V providers _ _ _ _ _ _ _ _ Gates).
 End Run.

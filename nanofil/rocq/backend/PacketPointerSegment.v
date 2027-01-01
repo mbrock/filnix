@@ -4,7 +4,7 @@
     reporter. Only a successful check needs a rule for the target. *)
 From Backend Require PacketPointer PacketReject SelectIndirectSetup SelectRoutes.
 From Backend Require Import SelectAccessStep.
-From Backend Require PacketLoads PacketShim.
+From Backend Require PacketLoads PacketShim SendCut PushPlan ImageWords RemoteSite OutsideRow.
 From Backend Require Import Emit SelectPacket SelectFastSetup.
 From Stdlib Require Import String List ZArith Bool Lia Relations.
 From Stdlib Require Fin.
@@ -44,17 +44,35 @@ Variable i : id.
 Variable D : footprint.
 Let w := active_world V i D.
 Let ptr := JointFamilies.ptr arms.
-Let pol how := policy_of (JointInvariant.mode (extra:=extra) ptr raw locate units relocate V providers root first Linked Services i D how).
+Let pol evidence how := policy_of (SendCut.mode (extra:=extra) raw V providers ptr locate units relocate root first evidence Linked Services i D how).
 Let A := files i.
 Let ge := env A.
 Let md := program A.
 Let lo := layout_of md.
 Let E := LinkedIR.E_link_roots extra L.
-Lemma segment (Run:forall kind, PacketPointer.instruction (extra:=extra) (arms:=arms) raw locate units relocate V providers marks root first Linked Services i D kind) c how os :
+(** The site supplies its own row test and outside test. Once the
+    pointer has passed the check, only the selected branch needs to
+    grant that target at this instruction. *)
+Local Abbreviation lines := (list (list (list line))).
+Definition current (checked loaded : ImageEnvironment.table -> lines -> plan_item -> Prop)
+    (grant : PacketPointer.target_kind -> ImageEnvironment.table -> lines -> plan_item -> Z -> Values.cap -> Prop) :=
+  forall os x, force_pieces (module_code_allocated md) = Some os -> In x (items md) -> ptr i os x = true ->
+  exists T row outside, Indirect.registry raw V providers T /\
+    (forall n, function_lower (shared_world V) n = ImageEnvironment.lower T n) /\
+    RemoteSite.check_by raw V providers locate marks T i row outside os x = true /\
+    Indirect.clear raw V providers i x /\ checked T os x /\ loaded T os x /\
+    forall kind addr lw cap ord eb off op idx d p sig args size cells need results,
+      action x = Instruction ord eb off op ->
+      SelectDynamicForm.decode op = Some (idx,d,p,sig,args,size,cells,need,results) ->
+      PacketPointer.classified raw V providers i D kind T addr lw cap -> grant kind T os x sig cap.
+
+Lemma segment_by evidence checked loaded grant (All : built (files i)) (Supply : current checked loaded grant)
+    (Run:forall kind, PacketPointer.instruction_by (extra:=extra) (arms:=arms) raw locate units relocate V providers root first Linked Services i D
+      evidence checked (grant kind) loaded kind) c how os :
   JointInvariant.entry (extra:=extra) raw locate units relocate V providers root first i D c how ->
   BufferedOrigin.buffered c = true -> force_pieces (module_code_allocated md) = Some os ->
   forall (a:addresses (rt A) (output_lines os)) (route:routing a),
-    A = File md (output_lines os) (rt A) a ge (table A) -> policy_of route = pol how ->
+    A = File md (output_lines os) (rt A) a ge (table A) -> policy_of route = pol evidence how ->
     forall x l pc u inner, site os md x l pc -> cuts os md pc = true -> SelectRouting.reaches route c pc u -> item_start os md pc ->
     BufferedInvoke.indexed (how:=how) w md os a ge inner E route c l pc u -> ptr i os x = true ->
     run_by route (OutsideStep:=E) BufferEntry.owned (BufferedBase.checked E w ge) ge lo (cuts os md)
@@ -62,15 +80,13 @@ Lemma segment (Run:forall kind, PacketPointer.instruction (extra:=extra) (arms:=
         (ptr i os x = true) (BufferedBase.either w md os a how E ge route c)) c false l pc u.
 Proof.
   intros Entry Test Built a route Listing Policy x l pc u base (X & Fn & Listed & Match) Cut Reach AtStart Inv On.
-  pose proof Gates as (All & _ & _ & _ & _ & _ & _ & (_ & _ & _ & _ & Need) & _).
-  destruct (Need (ex_intro _ i (ex_intro _ os (ex_intro _ x On)))) as (T & _ & Reg & Low & Load & Full).
-  pose proof (proj1 (Full i os x On)) as Checked. pose proof Checked as Ok.
-  unfold Sites.full,Sites.check,Sites.site_ok in Ok. do 5 apply andb_true_iff in Ok as [Ok _].
+  destruct (Supply os x Built X On) as (T & row & outside & Reg & Low & Check & Clean & Checked & Load & Give).
+  destruct (RemoteSite.inventory_by raw V providers locate marks T i row outside os x Reg Check) as (Ok & _ & Coverage & _).
   pose proof Ok as Family. unfold fam_dynamic_for,SelectDynamicForm.admits in Ok.
   destruct (action x) as [| |ord eb off op| |] eqn:Act; try discriminate.
   destruct (SelectDynamicForm.decode op) as [[[[[[[[[idx d] p] sig] args] size] cells] need] results]|] eqn:Dec; [|discriminate].
   unfold matches in Match. rewrite Act in Match.
-  destruct (All i) as (_ & _ & (_ & _ & _ & Unique) & _). fold files A in Unique. rewrite Listing in Unique.
+  destruct All as (_ & _ & (_ & _ & _ & Unique) & _). fold files A in Unique. rewrite Listing in Unique.
   pose proof (proj1 Inv) as [Facts _ _ Program Path _ Back Anchor _ Phase Roots LiveState _].
   destruct Phase as [[_ Phase]|[Suffix _]].
   2: { destruct AtStart as (y & Y & Eq). rewrite Eq in Suffix. now elim (fresh_cut md os Built y Y). }
@@ -120,7 +136,7 @@ Proof.
   assert (Value : Term.lookup p (view (lo_place lo (fn x)) st) = Some (WPtr (mkPtr addr cap))).
   { unfold value_x in Read. destruct (Term.lookup _ _); exact Read. }
   specialize (Root K ro Current).
-  pose proof (PointerClass.classify raw V providers locate marks T i os x D K m ro u lw cap addr Reg Low Checked Root) as Choice.
+  pose proof (PointerClass.classify_by raw V providers T i D K m ro u lw cap addr Reg Low Coverage Root) as Choice.
   destruct (item_facts _ _ X) as (_ & _ & Plan & Ctx & _).
   destruct (here _ _ _ _ _ _ _ _ State) as (pl' & rc' & P & C & Body).
   change (Abi.lower_function (Abi.module_symbols md) (fn x) = Some pl') in P. rewrite Plan in P. injection P as <-.
@@ -131,7 +147,7 @@ Proof.
   destruct (BufferedPush.call_space _ _ _ _ _ _ _ _ _ Setup Back Chain Frame Area Framed
     (entry_aligned _ _ _ _ _ _ _ _ State) Depth) as (Range & Floor & _).
   pose proof (BufferedBase.private_root _ _ _ _ Setup) as (Below & _ & _ & Lim & _).
-  pose proof (proj2 (proj2 (Full i os x On)) ord eb off op idx d p sig args size cells need results
+  pose proof (Clean ord eb off op idx d p sig args size cells need results
     D c st locals cs _ m fuel s u addr lw cap K ro Act At Dec Path Pair Value Root) as Clear.
   destruct Choice as [Opaque|[[Bad Globals]|(n & Eq & Addr & InNames & Pin & Global & Good & Choices)]].
   { exact (False_rect _ (Clear Opaque)). }
@@ -176,7 +192,9 @@ Proof.
        (Exec (b_label b) (lead ++ check::rawcall::rest) (b_jump b))) cs m fuel) (start os x) u).
   { destruct kind; [exact Branch|now apply PacketShim.lift|now apply PacketShim.lift]. }
   refine (Run kind c how os a route x ord eb off op idx d p sig args size cells need results st locals cs _ m fuel base s u T addr lw cap K ro arrays _
-    Listing Policy Entry Test Built Unique X Listed Act At Dec On Checked (proj1 (proj2 (Full i os x On))) Reg Low Load Family Inv Control State Reach Cut Setup _ Pair Value Loc eq_refl _ _ Root Picked _ _).
+    Listing Policy Entry Test Built Unique X Listed Act At Dec On Checked
+    (Give kind addr lw cap ord eb off op idx d p sig args size cells need results eq_refl Dec Picked)
+    Reg Low Load Family Inv Control State Reach Cut Setup _ Pair Value Loc eq_refl _ _ Root Picked _ _).
   - lia.
   - intros _. exists p,addr. now split.
   - destruct Heap. constructor; assumption.
@@ -184,4 +202,18 @@ Proof.
   - exact (PacketLoads.loads_run (BufferedBase.local E w ge) w md os x a ge c base how s _ _ u p addr lw _
       Setup Anchor State Area (proj1 Frame) Pair (local_run _ _ _ _ _ Loc)).
 Qed.
+
+Lemma legacy : current (fun T os x => Sites.full raw V providers locate marks T i os x = true)
+    (fun T _ _ => ImageWords.targets raw locate V providers marks T ptr)
+    (fun _ T _ x _ _ => Indirect.outside (extra:=extra) raw locate V providers T (JointFamilies.abort arms) i x).
+Proof.
+  intros os x Built X On. pose proof Gates as (_ & _ & _ & _ & _ & _ & _ & (_ & _ & _ & _ & Need) & _).
+  destruct (Need (ex_intro _ i (ex_intro _ os (ex_intro _ x On)))) as (T & _ & Reg & Low & Load & Full).
+  destruct (Full i os x On) as (Check & Give & Clear).
+  exists T,(Sites.row raw V providers locate marks i),(OutsideRow.misses (at_file V i) T).
+  refine (conj Reg (conj Low (conj Check (conj Clear (conj Check (conj Load _)))))).
+  intros. exact Give.
+Qed.
+
+Definition segment := segment_by (PushPlan.actual (extra:=extra) raw V providers) _ _ _ (proj1 Gates i) legacy.
 End Run.

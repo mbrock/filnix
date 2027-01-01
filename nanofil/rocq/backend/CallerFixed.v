@@ -83,9 +83,12 @@ Proof.
     Framed Depth Home Res Act Dec BindingOk Pin Diff Owner Absent Mismatch Built Item On Eq At
     Given Base Hist Map SP Thread Bytes BP Regs Bound Line Unique Len Size Send Here Inside Exit.
   pose proof Gates as (_ & _ & _ & _ & _ & _ & _ & (_ & _ & _ & _ & Need) & _).
+  assert (Different : forall t addr, fast_object w n = Some (t,addr) -> t <> sig).
+  { intros t addr Obj. destruct (linked_fast _ _ Honest n t addr Obj) as (b0 & gen & Lower & _ & _ & Read).
+    rewrite Pin in Lower. injection Lower as <-. destruct (Read _ _ Hist) as (_ & _ & _ & Tag & _). now rewrite <- Tag. }
   destruct (CallerDest.resolve raw locate relocate V providers marks _ ptr i D os x off ord eb pos op idx out p0 sig size cells need results call v (lc_mem l) j
-    Need Built Item On At Act Dec BindingOk Honest Hist ltac:(rewrite Base; exact Pin) Diff Owner Absent ltac:(rewrite Base; exact Mismatch))
-    as (Ordinary & Tag & Range & A16 & Access & g & key & q & (One & Link & _ & Find & Name & Check & Label & Pc) & Exclude & Foreign & Word).
+    (or_introl Need) Built Item On At Act Dec BindingOk Honest Hist ltac:(rewrite Base; exact Pin) Diff Owner Absent Different)
+    as (_ & Ordinary & Tag & Range & A16 & Access & g & key & q & (One & Link & _ & Find & Name & Check & Label & Pc) & Exclude & Foreign & Word).
   rewrite Base in Range,A16,Access,Word. rewrite <- Eq in One.
   set (b := Binding key g (env (files j))).
   pose proof (proj1 (proj2 Cut)) as Site.

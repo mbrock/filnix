@@ -555,7 +555,7 @@ AMD64 = Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Asm Amd64Xmm Amd64Tota
   LocalReady LocalSupply LocalStartup LocalFull PointerItem ProviderPacket MixedCalls PacketResult \
   CallerFast CallerInputs PointerCut PointerOffer CallerHit CallerPending CallerRestore \
   PointerClass CallerMatch IndirectSize IndirectTail IndirectCopy IndirectResume \
-  OutsideRestore CallerBack CallerDest PacketOffer PointerShort CallerMiss CallerFixed \
+  OutsideRestore CallerBack RemoteMiss CallerDest PacketOffer PointerShort CallerMiss CallerFixed \
   CallerSetup RemoteSite CallerTag CallerBoth OutsidePaid OutsideBack Answer OutsideRun OutsideInvoke \
   OutsideFixed CallerOutside OpaqueDisplaced CallerReject PointerLocal CallerBranches CallerCursor \
   LocalInvoke LocalHit LocalPrologue LocalShort LocalMismatchRoute \

@@ -86,7 +86,7 @@ Definition service how (c:function_call) l call xs g tag x key pc v :=
 (** Each caller supplies its own stack permission and provenance. Both
     receive the same named effect, without an opaque event, and use the
     ordinary library payment rule for the returned memory. *)
-Theorem invoke_at how c l call xs g sig x key pc v ys F thread D
+Theorem invoke_at (step:OpenIR.effect) how c l call xs g sig x key pc v ys F thread D
     (owned : function_call -> Memory.mem -> machine -> Z -> Z -> rights -> Prop)
     (result : FileCall.exit_contract) cut inv :
   honest w (rt A) -> OutsideFast.bind files locate i w call = Some (g,sig,(x,key)) ->
@@ -106,14 +106,14 @@ Theorem invoke_at how c l call xs g sig x key pc v ys F thread D
   (forall t o m, SelectIndirectExit.returned_at F (rebind w D) inner k t call o m true ->
     LinkedIR.accepted E ge call xs (lc_mem l) (observed (site_result call) o) m ->
     LinkedIR.accepted (LinkedIR.E_link_roots extra L) ge call xs (lc_mem l) (observed (site_result call) o) m ->
-    exists next, open_lstep E ge lo l next /\
-      run_by route (OutsideStep:=E) owned result ge lo cut inv c (cut (S pc)) next (S pc) t) ->
-  run_by route (OutsideStep:=E) owned result ge lo cut inv c false l pc v.
+    exists next, open_lstep step ge lo l next /\
+      run_by route (OutsideStep:=step) owned result ge lo cut inv c (cut (S pc)) next (S pc) t) ->
+  run_by route (OutsideStep:=step) owned result ge lo cut inv c false l pc v.
 Proof.
   intros Honest Bind Shared Service Lower Hist Site Link Args Conv Low Push os a route Listing Policy k inner
     Cont Bound Valid Source Line Wire Enter Registered Resume.
   specialize (Service ys F thread D Bind Shared Lower Hist Site Args Conv).
-  pose proof (fun (r:routing (addr A)) accept => OutsideFast.step files locate i w r relocate owned result E
+  pose proof (fun (r:routing (addr A)) accept => OutsideFast.step files locate i w r relocate owned result step
     cut inv c l call g sig x key pc v accept Honest Bind Lower Hist) as Step.
   fold A in Step. rewrite Listing in Step,Service.
   specialize (Service Cont Bound Valid Source Line Wire Enter Registered).
@@ -233,7 +233,7 @@ Proof.
   set (links := frame_link rc parent :: ls).
   set (F := import_context md c l call b k entry links K ro arrays).
   set (D := snapshot md (waiting_calls l call) links c inner (registered_frame w) (lent inner) K).
-  refine (invoke_at BufferedOrigin.ordinary c l call xs g sig x key pc v ys F thread D FileCall.owned result (cuts os md) _
+  refine (invoke_at E BufferedOrigin.ordinary c l call xs g sig x key pc v ys F thread D FileCall.owned result (cuts os md) _
     Honest Bind Shared Service Lower Hist Site Link Args Conv ltac:(lia) _ os a route Listing Policy
     Cont Bound Valid Source Line Wire Enter Registered _).
   - pose proof Saved as (_ & _ & [Above _] & _). left. fold outer. intuition lia.

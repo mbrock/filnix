@@ -224,15 +224,16 @@ Qed.
 
 (** The buffered caller keeps its private frame across the guard and
     passes the updated anchor to the send and return proofs. *)
-Theorem buffered priv how :
+Theorem buffered events priv how :
+  let step := PacketOutsideService.effect (extra:=extra) svc L events in
   FixedSender.ready w md c how -> BufferedBase.anchor w md os a how c priv initial ->
   BufferedBase.setup w md c priv -> returns_outside a c /\ BufferedBase.support w md os a mode c ->
   active_frame w md os a priv parent before initial -> FixedSender.backed c initial ->
-  Ledger.account w (call_memory c) (lc_mem l) -> open_reached E md ge c l ->
-  routed (run_by mode (OutsideStep:=E) BufferEntry.owned (BufferedBase.checked E w ge) ge lo (cuts os md)
-    (BufferedBase.either w md os a how E ge mode c) c false before pc initial).
+  Ledger.account w (call_memory c) (lc_mem l) -> open_reached step md ge c l ->
+  routed (run_by mode (OutsideStep:=step) BufferEntry.owned (BufferedBase.checked step w ge) ge lo (cuts os md)
+    (BufferedBase.either w md os a how step ge mode c) c false before pc initial).
 Proof.
-  intros Source Anchor Ready Outside State Back Trace Actual. apply (consume how). intros g x key Choice Service.
+  intros step Source Anchor Ready Outside State Back Trace Actual. apply (consume how). intros g x key Choice Service.
   destruct (PacketCrossInputs.dynamic raw V providers i D os a item ord eb pos op idx dest p sig size cells need results call c priv l parent xs how
     Family Act Dec Item Current Program Source Reach Site Args) as (_ & _ & _ & Mixed).
   destruct (OutsideChoice.facts owner files locate i w shared _ _ _ _ _ Choice) as (Link & Obj & Room).
@@ -264,7 +265,7 @@ Proof.
       { unfold t,prepare_fast. rewrite get_set_reg_same by easy. apply wrap_small. pose proof (proj1 Header). change (0 <= base < 2^64). lia. }
       fold send last in End. pose proof bound as Bound. pose proof Return as Ret. pose proof Window as Win.
       specialize (Service t). rewrite <- End in Service,Bound,Ret,Win.
-      refine (PacketOutsideService.run svc L files locate i w shared relocate (how:=how) os a mode c priv l call base sig j t x key g parent u pl rc dest xs zs
+      refine (PacketOutsideService.run svc L files locate i w shared relocate events (how:=how) os a mode c priv l call base sig j t x key g parent u pl rc dest xs zs
         Listing Policy Reserve Trace Actual Sources Laws Source Anchor2 Program Ready Honest Reach Replay Outside Origin At Back' Live Control Local Member Suffix
         Plan Ctx Framed Depth Home Res Site Link Pin Bind Shared Good Service Given Base Hist Map SP _ Bytes BP _ Bound Line (Packet _) Ret Win).
       * change (get_reg S64 RDI (set_reg S64 RDI (tls parent) v) = tls parent). rewrite get_set_reg_same by easy. apply wrap_wrap.

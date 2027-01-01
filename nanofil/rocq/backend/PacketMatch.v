@@ -70,8 +70,8 @@ Theorem run os (a : addresses (rt A) (output_lines os)) (route:routing a) c priv
   function_lower w n = Some base -> i <> j -> DirectManifest.owner providers n = Some j ->
   word_at v (base+16) = sig ->
   Amd64Compiled.force_pieces (module_code_allocated md) = Some os -> In x (items md) -> ptr i os x = true ->
-  (exists T row, (forall n, function_lower (shared_world V) n = ImageEnvironment.lower T n) /\
-    RemoteSite.check raw V providers locate marks T i row os x = true) ->
+  (exists T row outside, (forall n, function_lower (shared_world V) n = ImageEnvironment.lower T n) /\
+    RemoteSite.check_by raw V providers locate marks T i row outside os x = true) ->
   pc = (SelectDriver.start os x + off)%nat -> nth_error (emitted x) off = Some fast_line ->
   SelectMixed.mixed rc parent u (view pm (lf_store lf)) R args xs zs ->
   get_reg S64 RSI v = base -> represents_memory w v (lc_mem l) ->
@@ -92,11 +92,11 @@ Theorem run os (a : addresses (rt A) (output_lines os)) (route:routing a) c priv
 Proof.
   intros outer lf f pm args n code k entry resume R Listing Policy Called Cut Trace Actual Laws Facts Anchor Program Ready Honest Reach Replay Outside Origin
     State Back (K & ro & arrays & Heap & Homes & [Active _] & Older & Slots & Lock) Control LocalState Member Suffix Plan Ctx
-    Framed Depth Home Res Act Dec BindingOk Pin Diff Owner Tag Built Item On (T & row & Lower & Ok) Eq At Given Base Hist Map SP Thread Bytes BP Regs Bound Line
+    Framed Depth Home Res Act Dec BindingOk Pin Diff Owner Tag Built Item On (T & row & outside & Lower & Ok) Eq At Given Base Hist Map SP Thread Bytes BP Regs Bound Line
     Send Obj Word Foreign Table Find Route Symbol Good Guard Return Window.
   destruct Good as [Matched Name Ordinary Scalar Max Supported Allowed Match Params].
-  pose proof (RemoteSite.saved raw V providers locate marks T i row os x off _ Ok At (or_introl eq_refl)) as One. rewrite <- Eq in One.
-  destruct (RemoteSite.decoded raw V providers locate marks T i row os x ord eb pos op idx out p0 sig _ size cells need results _
+  pose proof (RemoteSite.saved_by raw V providers locate marks T i row outside os x off _ Ok At (or_introl eq_refl)) as One. rewrite <- Eq in One.
+  destruct (RemoteSite.decoded_by raw V providers locate marks T i row outside os x ord eb pos op idx out p0 sig _ size cells need results _
     Ok Act Dec BindingOk) as (Sig & _ & _ & Hits & _).
   destruct (linked_fast w _ Honest n sig _ Obj) as (addr0 & gen & Lower0 & _ & _ & Read).
   rewrite Pin in Lower0. injection Lower0 as <-. pose proof (proj1 (Read _ _ Hist)) as Access.

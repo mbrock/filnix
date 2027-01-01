@@ -159,7 +159,7 @@ Proof.
           (fun _ _ _ _ _ _ proof => proof) Linked Services i D os a route c priv l call j base sig pc t x off
           ord eb pos op idx out p0 size cells need results parent u pl rc out xs zs q b Listing Policy Called Cut Trace Actual Laws Facts Anchor2 (conj Valid (conj Plain (conj Reads Env)))
           Ready Honest Reach Replay Outside Origin At Back' Live Control Cells Member Suffix Plan Ctx Framed Depth Home Res Act Dec Res Pin Diff Owner Tag Built Item On
-          (ex_intro _ T (ex_intro _ _ (conj Low Checked))) Eq Here
+          (ex_intro _ T (ex_intro _ _ (ex_intro _ _ (conj Low Checked)))) Eq Here
           Given Base Hist Map SP _ Bytes BP _ Bound Line (Packet _) Obj ActualWord _ Table Find Route Symbol Good Test Suf Window).
         -- change (get_reg S64 RDI (set_reg S64 RDI (tls parent) v) = tls parent). rewrite get_set_reg_same by easy. apply wrap_wrap.
         -- intros r _. destruct r; apply Regs.
@@ -171,9 +171,11 @@ Proof.
            unfold files. rewrite EA,Access,Target,Away,Loc. destruct (Fin.eq_dec i j); congruence.
     + pose proof Live as (K' & ro' & ar' & Kept & _).
       destruct (Read _ _ (history_at _ _ _ _ _ _ _ _ Kept)) as (_ & _ & _ & Tag & _).
-      exact (PacketSlow.run raw locate units relocate V providers library provide marks root first Gates Linked Services i D os a route c priv l call j base sig x aux fast ret
+      exact (PacketSlow.run raw locate units relocate V providers library provide marks root first
+        (SendCut.named_before raw V providers _ _ _ _ _ _ _ _ Gates) (or_introl Gates) (PushPlan.actual (extra:=extra) raw V providers)
+        Linked Services i D os a route c priv l call j base sig x aux fast ret
         ord eb pos op idx out p0 size cells need results parent u pl xs zs Listing Policy Called Cut Trace Actual Laws Facts Anchor2 (conj Valid (conj Plain (conj Reads Env)))
         Ready Honest Reach Replay Outside Origin At Back' Live Control Cells Member Suffix Plan Ctx Framed Depth Home Act Dec Res Pin Diff Owner Absent
-        ltac:(now rewrite Tag) (ex_intro _ tag (ex_intro _ entry Obj)) Built Item On Code Free Placed Unique Given Slot Range Word Types Len Exit).
+        ltac:(now rewrite Tag) Built Item On Code Free Placed Unique Given Slot Range Word Types Len Exit).
 Qed.
 End Run.

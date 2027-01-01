@@ -12,7 +12,7 @@ From Backend Require Import SelectTerms Plan Layout Regs Amd64Word Amd64Memory A
 From Backend Require SelectSuspended SelectMixed BufferedOrigin Lift ExitHistory DirectManifest NextChoice
   JointFamilies JointInvariant LibraryOffer PointerCut Amd64Compiled SelectDynamicForm PacketFixed
   PacketSetup SelectGenericSetup SelectIndirectRun SelectIndirectWords SelectDynamicWindow
-  SelectExternal SelectWindows.
+  SelectExternal SelectWindows SendCut.
 From Backend Require PacketAdmit PacketProtect PacketFastBack FixedSender BufferedBase BufferedPush BufferEntry Ledger SelectProjection SelectContext.
 Import ListNotations.
 Local Open Scope Z_scope.
@@ -25,7 +25,9 @@ Context (raw:id -> file) (locate:Z -> option (id * nat)) (units:id -> nat) (relo
   (marks:id -> bool) (root:id) (first:function_call).
 Let files := NextChoice.image raw (DirectManifest.owner providers) V.
 Let L := NextChoice.links files (DirectManifest.owner providers).
-Hypothesis Gates : JointFamilies.BeforeRows (extra:=extra) arms raw locate units relocate V providers library provide marks root first.
+Hypothesis Gates : SendCut.named (extra:=extra) (arms:=arms) raw V providers locate units relocate library provide marks root first.
+Hypothesis Checks : PacketFixed.checks (extra:=extra) (arms:=arms) raw locate units relocate V providers library provide marks root first.
+Variable evidence : @SendCut.evidence count.
 Variable Linked : image_linked files locate units relocate.
 Variable Services : direct_services files locate V.
 Variable i : id.
@@ -33,7 +35,7 @@ Variable D : footprint.
 Let w := active_world V i D.
 Let ptr := JointFamilies.ptr arms.
 Context {how : BufferedOrigin.binding}.
-Let pol := policy_of (JointInvariant.mode (extra:=extra) ptr raw locate units relocate V providers root first Linked Services i D how).
+Let pol := policy_of (SendCut.mode (extra:=extra) raw V providers ptr locate units relocate root first evidence Linked Services i D how).
 Let A := files i.
 Let ge := env A.
 Let md := program A.
@@ -68,7 +70,6 @@ Theorem run os (a : addresses (rt A) (output_lines os)) (route:routing a) c priv
   site_result call = binding_of (SelectDriver.context x) out ->
   function_lower w n = Some base -> i <> j -> DirectManifest.owner providers n = Some j ->
   find_fn ge n = None -> word_at u (base+16) <> sig ->
-  (exists tag addr, fast_object w n = Some (tag,addr)) ->
   Amd64Compiled.force_pieces (module_code_allocated md) = Some os -> In x (items md) -> ptr i os x = true ->
   emitted x = fast ++ ret ++ slow -> forallb (SelectDriver.uninterrupted SelectExternal.runtime_name) slow = true ->
   placed_at code (SelectDriver.start os x) (emitted x) -> unique_labels code = true ->
@@ -80,7 +81,7 @@ Theorem run os (a : addresses (rt A) (output_lines os)) (route:routing a) c priv
     (BufferedBase.either w md os a how E ge route c) c false l dst u.
 Proof.
   intros outer lf f pm args n code rc slow dst resume R Listing Policy Called Cut Trace Actual Laws Facts Anchor Program Ready Honest Reach Replay Outside Origin
-    State Back Roots Control LocalState Member Suffix Plan Ctx Framed Depth Home Act Dec Res Pin Diff Owner Absent Miss (tag & addr & Obj)
+    State Back Roots Control LocalState Member Suffix Plan Ctx Framed Depth Home Act Dec Res Pin Diff Owner Absent Miss
     Built Item On Code Free Placed Unique Given Slot Range Word Types Len Exit.
   destruct (SelectDynamicWindow.slow_window os md x fast ret (eb_label eb) idx args out Built Unique Item Code Free Placed)
     as (_ & Setup & Tail & Bound & End & Open).
@@ -91,9 +92,10 @@ Proof.
   { rewrite Code. unfold slow,SelectDynamicForm.slow_lines,off. rewrite nth_error_app2 by lia. rewrite nth_error_app2 by lia.
     replace (List.length fast + List.length ret + 2 + List.length setup - List.length fast - List.length ret)%nat with (S (S (List.length setup))) by lia.
     cbn [app nth_error]. fold setup. rewrite nth_error_app2 by apply Nat.le_refl. now rewrite Nat.sub_diag. }
-  destruct (linked_fast _ _ Honest _ _ _ Obj) as (b & generic & Lower & _ & _ & Read).
-  rewrite Pin in Lower. injection Lower as <-. pose proof Roots as (K & ro & arrays & Heap & _).
-  destruct (Read _ _ (history_at _ _ _ _ _ _ _ _ Heap)) as (_ & _ & _ & Old & _).
+  assert (Different : forall tag addr, fast_object w n = Some (tag,addr) -> tag <> sig).
+  { intros tag addr Obj. destruct (linked_fast _ _ Honest _ _ _ Obj) as (b & generic & Lower & _ & _ & Read).
+    rewrite Pin in Lower. injection Lower as <-. pose proof Roots as (K & ro & arrays & Heap & _).
+    destruct (Read _ _ (history_at _ _ _ _ _ _ _ _ Heap)) as (_ & _ & _ & Old & _). now rewrite <- Old. }
   assert (Small : wrap S64 base = base) by (rewrite <- Word; unfold contents; apply wrap_small,read_at_range).
   fold rc dst setup pc in Setup,Tail,Bound,End,Open. rewrite End in Exit,Open.
   refine (PacketSetup.setup_segment_by w md os a ge route c priv parent u l dst pl rc aux base _ R args xs zs _
@@ -101,13 +103,11 @@ Proof.
     Len Setup _ _).
   - intros h H. apply Open. unfold pc,setup in *. lia.
   - intros v (Map & Thread & Base & Count & Bytes & Regs) Packet _ Hist Line.
-    destruct (Read _ _ Hist) as (_ & _ & _ & New & _).
-    refine (PacketFixed.run raw locate units relocate V providers library provide marks root first Gates Linked Services i D os a route c priv l call j base sig pc v x off
+    refine (PacketFixed.run raw locate units relocate V providers library provide marks root first Gates Checks evidence Linked Services i D os a route c priv l call j base sig pc v x off
       ord eb pos op idx out p0 size cells need results parent u pl rc out xs zs (special_label (rc_cx rc) "exc")
       (local_label (rc_cx rc) (eb_label eb) (decimal idx) "retok") (local_label (rc_cx rc) (eb_label eb) (decimal idx) "done")
       Listing Policy Called Cut Trace Actual Laws Facts Anchor Program Ready Honest Reach Replay Outside Origin State Back Roots Control LocalState Member Suffix Plan Ctx
-      Framed Depth Home Res Act Dec Res Pin Diff Owner Absent _ Built Item On Eq At Given Base Hist Map _ Thread Bytes _ _ Bound Line Unique Len Count Packet Tail _ Exit).
-    + now rewrite New,<- Old.
+      Framed Depth Home Res Act Dec Res Pin Diff Owner Absent Different Built Item On Eq At Given Base Hist Map _ Thread Bytes _ _ Bound Line Unique Len Count Packet Tail _ Exit).
     + apply Regs. now left.
     + apply Regs. right. now left.
     + intros r [<-|[<-|[<-|[<-|[<-|[]]]]]]; apply Regs; cbn; auto 8.
