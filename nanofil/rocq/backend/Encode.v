@@ -1139,17 +1139,18 @@ Section EncodeLines.
 Variable regs : smap reg.
 Variable forms : smap form.
 
-(** A declaration may precede a label. Only an earlier label sets
-    the section in [s_def], and changing sections keeps that field. *)
+(** A declaration may precede a label or an alias. A label fixes the
+    symbol's location, so the same name cannot also denote an alias. *)
 Definition step (st : pstate) (l : line) : pstate + string :=
   match l with
   | Label (LSym s) =>
       let y := get_sym st s in
-      match s_def y with
-      | Some _ => inr ("duplicate label " ++ s)%string
-      | None =>
+      match s_def y, s_set y with
+      | Some _, _ => inr ("duplicate label " ++ s)%string
+      | None, Some _ => inr ("label and alias " ++ s)%string
+      | None, None =>
           let y' := mksym (s_glob y) (s_weak y) (s_hidden y) (s_type y) (s_size y)
-                          (s_set y) (Some (c_name (p_cur st))) (s_tls y) in
+                          None (Some (c_name (p_cur st))) (s_tls y) in
           inl (add_item (put_sym st s y') (ILabel s) (c_data (p_cur st)))
       end
   | Label _ => inr (line_text l)
@@ -1187,9 +1188,13 @@ Definition step (st : pstate) (l : line) : pstate + string :=
       | DSizeOf (LSym s) (LInt n) =>
           inl (upd_sym st s (fun y => mksym (s_glob y) (s_weak y) (s_hidden y) (s_type y) (Some (Some n)) (s_set y) (s_def y) (s_tls y)))
       | DSet (LSym s) e =>
-          match flat e with
-          | Some (Some t, a) => inl (upd_sym st s (fun y => mksym (s_glob y) (s_weak y) (s_hidden y) (s_type y) (s_size y) (Some (t, a)) (s_def y) (s_tls y)))
-          | _ => inr (line_text l)
+          let y := get_sym st s in
+          match s_def y, flat e with
+          | Some _, _ => inr ("label and alias " ++ s)%string
+          | None, Some (Some t, a) =>
+              inl (put_sym st s (mksym (s_glob y) (s_weak y) (s_hidden y) (s_type y)
+                                        (s_size y) (Some (t, a)) None (s_tls y)))
+          | _, _ => inr (line_text l)
           end
       | DQuad e => match data_item 8 e with Some it => data_dir it | None => inr (line_text l) end
       | DLong n | DInt n => match data_item 4 (ELit n) with Some it => data_dir it | None => inr (line_text l) end

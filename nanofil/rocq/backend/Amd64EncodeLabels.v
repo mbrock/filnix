@@ -49,9 +49,11 @@ Local Lemma get_added st it data x :
   get_sym (add_item st it data) x = get_sym st x.
 Proof. reflexivity. Qed.
 
+Local Definition binding (y : sym) := (s_def y, s_set y).
+
 Local Lemma update_preserves st x y f :
-  (forall v, s_def (f v) = s_def v) ->
-  s_def (get_sym (upd_sym st y f) x) = s_def (get_sym st x).
+  (forall v, binding (f v) = binding v) ->
+  binding (get_sym (upd_sym st y f) x) = binding (get_sym st x).
 Proof.
   intro E. unfold upd_sym. rewrite get_put. destruct (String.eqb y x) eqn:Same.
   - apply String.eqb_eq in Same. now subst y.
@@ -62,69 +64,103 @@ Qed.
     flag does not affect the section of a label. *)
 Local Lemma instruction_preserves regs forms st op suffix os st' x :
   step regs forms st (Ins op suffix os) = inl st' ->
-  s_def (get_sym st' x) = s_def (get_sym st x).
+  binding (get_sym st' x) = binding (get_sym st x).
 Proof.
   unfold step.
   destruct (sm_find _ forms), (dec_all regs os) as [ps|]; try discriminate.
   destruct (encode_form _ _ _); [|discriminate].
   intro H. injection H as <-.
   set (init := if is_got ps then _ else _).
-  assert (E : s_def (get_sym init x) = s_def (get_sym st x)).
+  assert (E : binding (get_sym init x) = binding (get_sym st x)).
   { unfold init. now destruct (is_got ps). }
   clearbody init. induction (tpoff_syms ps) as [|s rest IH] in init, E |- *.
   - exact E.
   - apply IH. rewrite update_preserves by reflexivity. exact E.
 Qed.
 
-(** Directives can declare a symbol and change its attributes.
-    Switching sections carries the same symbol table forward. *)
+(** Only a .set directive for the symbol itself can change its
+    binding. Even a switch to another section keeps that binding. *)
 Local Lemma directive_preserves regs forms st d st' x :
   step regs forms st (Dir d) = inl st' ->
-  s_def (get_sym st' x) = s_def (get_sym st x).
+  (forall e, d <> DSet (LSym x) e) ->
+  binding (get_sym st' x) = binding (get_sym st x).
 Proof.
-  intro H. destruct d; cbn [step] in H;
+  intros H Other. destruct d; cbn [step] in H;
     repeat match type of H with
     | (match ?e with _ => _ end) = _ => destruct e
     end; try discriminate; injection H as <-;
     try reflexivity; try (apply update_preserves; reflexivity).
-  unfold switch. destruct (String.eqb _ _); [reflexivity|].
-  destruct (take_sec _ _) as [found tmp].
-  destruct (take_sec _ _) as [[c|] rest]; reflexivity.
+  - unfold switch. destruct (String.eqb _ _); [reflexivity|].
+    destruct (take_sec _ _) as [found tmp].
+    destruct (take_sec _ _) as [[c|] rest]; reflexivity.
+  - rewrite get_put. destruct (String.eqb _ x) eqn:E; [|reflexivity].
+    apply String.eqb_eq in E. subst. exfalso. eapply Other. reflexivity.
+Qed.
+
+(** An alias requires a name without a label. It leaves that name
+    bound, so a later label cannot take it either. *)
+Local Lemma alias_step regs forms st x e st' :
+  step regs forms st (Dir (DSet (LSym x) e)) = inl st' ->
+  s_def (get_sym st x) = None /\ binding (get_sym st' x) <> (None, None).
+Proof.
+  cbn [step]. destruct (s_def (get_sym st x)); [discriminate|].
+  destruct (flat e) as [[[t|] a]|]; try discriminate.
+  intros [= <-]. rewrite get_put, String.eqb_refl. repeat split. discriminate.
 Qed.
 
 (** ## The lines that remain
 
     We work backwards from the last line. The remaining labels must
-    be distinct, and the encoder must have recorded no definition
-    for any of them yet. *)
+    be distinct and unbound. An alias may reuse an alias name, but
+    no label on either side of the directive may have that name. *)
 
 Local Definition fresh (st : pstate) (ls : list line) :=
   NoDup (symbolic_labels ls) /\
-  forall x, In x (symbolic_labels ls) -> s_def (get_sym st x) = None.
+  (forall x, In x (symbolic_labels ls) -> binding (get_sym st x) = (None, None)) /\
+  forall x e, In (Dir (DSet (LSym x) e)) ls ->
+    s_def (get_sym st x) = None /\ ~ In x (symbolic_labels ls).
 
 Local Lemma fresh_nil st : fresh st [].
-Proof. split; [constructor|intros x H; contradiction]. Qed.
+Proof. split; [constructor|]. split; intros; contradiction. Qed.
 
 Local Lemma fresh_step regs forms st l st' ls :
   step regs forms st l = inl st' ->
   fresh st' ls -> fresh st (l :: ls).
 Proof.
-  intros Run [Unique New].
+  intros Run [Unique [New Aliases]].
   destruct l as [[n|s]|m|op suffix os|d]; [discriminate| | | |].
   - cbn [step] in Run. destruct (s_def (get_sym st s)) eqn:Def; [discriminate|].
-    injection Run as <-.
+    destruct (s_set (get_sym st s)) eqn:Unset; [discriminate|]. injection Run as <-.
     split.
     + constructor; [|exact Unique]. intro Seen.
       specialize (New s Seen).
       rewrite get_added, get_put, String.eqb_refl in New. discriminate.
-    + intros x [<-|Seen]; [exact Def|].
-      specialize (New x Seen). rewrite get_added, get_put in New.
-      destruct (String.eqb s x); [discriminate|exact New].
-  - injection Run as <-. split; assumption.
-  - split; [exact Unique|]. intros x Seen.
-    rewrite <- (instruction_preserves _ _ _ _ _ _ _ x Run). now apply New.
-  - split; [exact Unique|]. intros x Seen.
-    rewrite <- (directive_preserves _ _ _ _ _ x Run). now apply New.
+    + split.
+      * intros x [<-|Seen]; [unfold binding; now rewrite Def,Unset|].
+        specialize (New x Seen). rewrite get_added, get_put in New.
+        destruct (String.eqb s x); [discriminate|exact New].
+      * intros x e [Bad|Seen]; [discriminate|]. destruct (Aliases x e Seen) as [Free Absent].
+        rewrite get_added, get_put in Free. destruct (String.eqb s x) eqn:Eq; [discriminate|].
+        apply String.eqb_neq in Eq. split; [exact Free|]. intros [Same|InTail]; contradiction.
+  - injection Run as <-. split; [exact Unique|]. split; [exact New|].
+    intros x e [Bad|Seen]; [discriminate|now apply (Aliases x e)].
+  - split; [exact Unique|]. split.
+    + intros x Seen. rewrite <- (instruction_preserves _ _ _ _ _ _ _ x Run). now apply New.
+    + intros x e [Bad|Seen]; [discriminate|]. destruct (Aliases x e Seen) as [Free Absent].
+      split; [|exact Absent]. change (fst (binding (get_sym st x)) = None).
+      now rewrite <- (instruction_preserves _ _ _ _ _ _ _ x Run).
+  - split; [exact Unique|]. split.
+    + intros x Seen. rewrite <- (directive_preserves _ _ _ _ _ x Run); [now apply New|].
+      intros e Eq. subst d. exact (proj2 (alias_step _ _ _ _ _ _ Run) (New x Seen)).
+    + intros x e [Head|Seen].
+      * injection Head as ->. destruct (alias_step _ _ _ _ _ _ Run) as [Free Bound].
+        split; [exact Free|]. intro L. exact (Bound (New x L)).
+      * destruct (Aliases x e Seen) as [Free Absent]. split; [|exact Absent].
+        destruct (s_def (get_sym st x)) eqn:Def; [|reflexivity].
+        assert (Other : forall t, d <> DSet (LSym x) t).
+        { intros t Eq. subst d. destruct (alias_step _ _ _ _ _ _ Run) as [Before _]. congruence. }
+        pose proof (directive_preserves _ _ _ _ _ x Run Other) as Same.
+        unfold binding in Same. congruence.
 Qed.
 
 (** Each batch consumes its full allowance or exhausts the input.
@@ -168,6 +204,17 @@ Proof.
   exact (proj1 (fresh_runs _ _ _ _ _ _ (Nat.le_refl _) Run)).
 Qed.
 
+(** A successful object cannot give an alias the name of a block,
+    even when the two definitions lie in different batches. *)
+Theorem encode_lines_disjoint rest_first ls o x e :
+  encode_lines rest_first ls = inl o ->
+  In (Dir (DSet (LSym x) e)) ls -> ~ In x (symbolic_labels ls).
+Proof.
+  unfold encode_lines. destruct (steps _ ls) as [st|] eqn:Run; [|discriminate].
+  intros _ Alias. destruct (fresh_runs _ _ _ _ _ _ (Nat.le_refl _) Run) as [_ [_ A]].
+  exact (proj2 (A x e Alias)).
+Qed.
+
 (** A function in a larger module inherits the certificate.
     Either emitter can use it to identify its failure blocks. *)
 Corollary encoded_function_unique rest_first pre code post o :
@@ -199,3 +246,15 @@ Example declared_function :
   | inr _ => false
   end = true.
 Proof. vm_compute. reflexivity. Qed.
+
+(** An alias can refer to a label. It cannot also define the name
+    of a label, whichever definition the encoder sees first. *)
+Local Definition alias_f := Dir (DSet (LSym "g") (ELit (LSym "f"))).
+Example label_and_alias :
+  encode_lines false [label "f"; label "g"; alias_f] = inr "label and alias g" /\
+  encode_lines false [alias_f; label "f"; label "g"] = inr "label and alias g" /\
+  match encode_lines false [Dir (DGlobl (LSym "g")); alias_f; label "f"] with
+  | inl _ => true
+  | inr _ => false
+  end = true.
+Proof. vm_compute. repeat split. Qed.
