@@ -1,7 +1,7 @@
 (** A variadic caller can reach another file or a library through the
     same named call. We recover the arguments once and use the linker's
     decision to follow the emitted call or its [[thunk]]. *)
-From Backend Require AdapterThunk ColdLinked JointPacketReceipt JointReceipt JointStaying.
+From Backend Require AdapterThunk ColdLinked JointPacketReceipt JointReceipt JointStaying JointCallProof.
 From Backend Require LibraryMixed SelectCopy SelectImportSegment.
 From Stdlib Require Import List String Bool ZArith Lia Relations.
 From Stdlib Require Fin.
@@ -95,17 +95,20 @@ Definition thunk x := Joint.choose_route raw units V providers locate relocate l
 
 Definition compiled x := Joint.choose_route raw units V providers locate relocate library marks i x = Joint.compiled.
 
+(** The linker chooses whether the caller enters a thunk or calls the
+    helper directly. Only the selected library route owes a framed reply. *)
+Definition replies x :=
+  let route := Joint.choose_route raw units V providers locate relocate library marks i x in
+  let reply := AdapterThunk.reply_for (extra:=extra) raw locate units relocate V providers i D c library marks in
+  (route = Joint.thunk -> reply Joint.thunk x) /\ (route = Joint.redirect -> reply Joint.redirect x).
+
 Section Selected.
 Variable evidence : @SendCut.evidence count.
 Hypothesis SendGetter : getter evidence.
 
-(** Only redirects still need the ordinary history. Both compiled entries
-    use the history that the caller receives when the child returns. *)
-Definition remaining effect := effect = linked /\
-  JointFamilies.Redirect (extra:=extra) raw locate units relocate V providers library marks.
-
 Theorem row_by effect (Erase : LinkedIR.includes effect linked)
     (Leaf : LinkedIR.includes (ColdLinked.framed extra L) effect)
+    (RedirectStep : JointFamilies.Redirect (extra:=extra) raw locate units relocate V providers library marks)
     (ThunkStep : JointFamilies.Thunk (extra:=extra) raw locate units relocate V providers library marks root first Linker Services (JointFamilies.ptr arms))
     (Exit : SendCut.ordinary_by raw V providers effect evidence)
     (FastReturn : JointReceipt.report (extra:=extra) raw locate units relocate V providers root first effect)
@@ -117,7 +120,7 @@ Theorem row_by effect (Erase : LinkedIR.includes effect linked)
     A = File md (output_lines os) (rt A) a ge (table A) ->
     policy_of mode = policy_of (SendCut.mode (extra:=extra) raw V providers (JointFamilies.ptr arms) locate units relocate root first evidence Linker Services i D BufferedOrigin.ordinary) ->
     AdapterSplit.with_effect raw V providers i D c os a mode effect
-      (fun x => named os x /\ (packet x \/ thunk x \/ compiled x \/ remaining effect)).
+      (fun x => named os x /\ (packet x \/ effect = linked \/ replies x)).
 Proof.
   intros Entry Test os a mode Built Listing Policy x l pc u base (X & Fn & List & Match) Cut Machine AtStart Now Actual Account
     [(Passed & NoResume & Grant & Choice) Allowed].
@@ -301,7 +304,7 @@ Proof.
       s u (start os x) (fn x) st locals (b_label b) lead rest (b_jump b) cs m fuel (lowered x) rc d name sig args xs zs entry exit
       Honest Test (conj Route (conj Grant (ex_intro _ sig Request))) Owner Run Caller Outside Inv State Neg Skip Member Older Plan Ctx Linked Depth Local Home Mixed Room
       NoGetter Target Out Setup Fast End Len Here _ _ _ _).
-    - destruct Allowed as [(_ & _ & Reply)|[Other|[Eq _]]]; [now right|unfold compiled in Other; congruence|now left].
+    - destruct Allowed as [Eq|[Reply _]]; [now left|right; exact (Reply Route)].
     - intros; apply Quiet; lia.
     - rewrite Len. exact Straight.
     - rewrite Len; exact Done.
@@ -321,12 +324,11 @@ Proof.
   - intros p v Resume Range Space Prepared Bound Line Open.
     assert (Label : label_pc (output_lines os) target <> None) by congruence.
     destruct Branch as [[Route Extra]|(Packet & j & pair & Owner & Fast0)].
-    + destruct Allowed as [[Other _]|[Other|[EqEffect Redirect0]]]; [congruence|unfold compiled in Other; congruence|].
-      subst effect. set (effect := linked) in *.
-      refine (AdapterRedirect.cross (extra:=extra) raw locate units relocate V providers i D c library provide marks root first Linker Services
-          evidence Gates Redirect0 Entry (AdapterExit.local effect w ge) os a mode Listing Policy x sig base atcall site0 (lowered x) rc s u
-          (start os x) v p xs zs d _ Route Grant Request Extra Caller Test Now Reached Account AtCall Again Residents Alive Range Honest State2 ReadyAt
+    + refine (AdapterRedirect.cross (extra:=extra) raw locate units relocate V providers i D c library provide marks root first Linker Services
+          effect Leaf evidence Gates RedirectStep Entry (AdapterExit.local effect w ge) os a mode Listing Policy x sig base atcall site0 (lowered x) rc s u
+          (start os x) v p xs zs d _ Route _ Grant Request Extra Caller Test Now Reached Account AtCall Again Residents Alive Range Honest State2 ReadyAt
           Member Older Plan Ctx Linked Depth Home eq_refl eq_refl Given Space Prepared Bound Line Label Open _ _ _).
+      { destruct Allowed as [Eq|[_ Reply]]; [now left|right; exact (Reply Route)]. }
       all: rewrite <- Resume,Len; cbn [site0 site_args].
       * exact Straight.
       * exact Done.
@@ -352,14 +354,37 @@ Corollary row : JointInvariant.entry (extra:=extra) raw locate units relocate V 
     AdapterSplit.row (extra:=extra) raw V providers i D c os a mode (named os).
 Proof.
   intros Entry Test os a mode Built Listing Policy x l p u inner Site Cut Reach Start Now Path Book Call.
-  refine (row_by original OriginalGetter linked (fun _ _ _ _ _ _ h => h) (ColdLinked.linked extra L) Thunks
+  exact (row_by original OriginalGetter linked (fun _ _ _ _ _ _ h => h) (ColdLinked.linked extra L) Redirects Thunks
     (SendCut.ordinary_return (extra:=extra) raw V providers original OrdinaryExit) DirectReturn Return Entry Test os a mode Built Listing Policy
-    x l p u inner Site Cut Reach Start Now Path Book (conj Call (or_intror (or_intror (or_intror _))))).
-  exact (conj eq_refl Redirects).
+    x l p u inner Site Cut Reach Start Now Path Book (conj Call (or_intror (or_introl eq_refl)))).
 Qed.
 
 Let framed := ColdLinked.framed extra L.
 Let actual := SendCut.actual_by raw V providers framed.
+Corollary framed_routes :
+  JointInvariant.entry (extra:=extra) raw locate units relocate V providers root first i D c BufferedOrigin.ordinary ->
+  PacketRoot.adapter c = true ->
+  forall os (a : addresses (rt A) (output_lines os)) (mode : routing a),
+    force_pieces (Regs.module_code_allocated md) = Some os ->
+    A = File md (output_lines os) (rt A) a ge (table A) ->
+    policy_of mode = policy_of (SendCut.mode (extra:=extra) raw V providers (JointFamilies.ptr arms) locate units relocate root first actual Linker Services i D BufferedOrigin.ordinary) ->
+    AdapterSplit.with_effect raw V providers i D c os a mode framed (fun x => named os x /\ (packet x \/ replies x)).
+Proof.
+  intros Entry Test os a mode Built Listing Policy x l p u inner Site Cut Reach Start Now Path Book [Call Hit].
+  pose proof Gates as (Files & _ & _ & _ & _ & _ & _ & Pass & _).
+  assert (Visit : getter actual).
+  { intros pc n v accept. exact (SendCut.request_actual (extra:=extra) raw V providers framed (ColdLinked.linked extra L)
+      (JointFamilies.ptr arms) locate units relocate root first Linker Services i D BufferedOrigin.ordinary c pc _ v accept). }
+  refine (row_by actual Visit _ (ColdLinked.linked extra L) (fun _ _ _ _ _ _ h => h)
+    (JointCallProof.redirect (extra:=extra) raw locate units relocate V providers library marks)
+    (JointStaying.Thunk (extra:=extra) raw locate units relocate V providers library marks root first Linker Services)
+    (SendCut.ordinary_actual raw V providers framed)
+    (JointReceipt.framed_direct (extra:=extra) raw locate units relocate V providers root first)
+    (JointPacketReceipt.framed_packet (extra:=extra) raw locate units relocate V providers library provide marks root first Files Pass)
+    Entry Test os a mode Built Listing Policy x l p u inner Site Cut Reach Start Now Path Book (conj Call _)).
+  destruct Hit; [now left|right; now right].
+Qed.
+
 Corollary framed_named :
   JointInvariant.entry (extra:=extra) raw locate units relocate V providers root first i D c BufferedOrigin.ordinary ->
   PacketRoot.adapter c = true ->
@@ -370,17 +395,10 @@ Corollary framed_named :
     AdapterSplit.with_effect raw V providers i D c os a mode framed (fun x => named os x /\ (packet x \/ thunk x \/ compiled x)).
 Proof.
   intros Entry Test os a mode Built Listing Policy x l p u inner Site Cut Reach Start Now Path Book [Call Hit].
-  pose proof Gates as (Files & _ & _ & _ & _ & _ & _ & Pass & _).
-  assert (Visit : getter actual).
-  { intros pc n v accept. exact (SendCut.request_actual (extra:=extra) raw V providers framed (ColdLinked.linked extra L)
-      (JointFamilies.ptr arms) locate units relocate root first Linker Services i D BufferedOrigin.ordinary c pc _ v accept). }
-  refine (row_by actual Visit _ (ColdLinked.linked extra L) (fun _ _ _ _ _ _ h => h)
-    (JointStaying.Thunk (extra:=extra) raw locate units relocate V providers library marks root first Linker Services)
-    (SendCut.ordinary_actual raw V providers framed)
-    (JointReceipt.framed_direct (extra:=extra) raw locate units relocate V providers root first)
-    (JointPacketReceipt.framed_packet (extra:=extra) raw locate units relocate V providers library provide marks root first Files Pass)
-    Entry Test os a mode Built Listing Policy x l p u inner Site Cut Reach Start Now Path Book (conj Call _)).
-  destruct Hit as [P|[T|C]]; [now left|right; now left|right; right; now left].
+  refine (framed_routes Entry Test os a mode Built Listing Policy x l p u inner Site Cut Reach Start Now Path Book (conj Call _)).
+  destruct Hit as [P|[(Route & _ & Reply)|Route]]; [now left| |unfold compiled in Route].
+  - right. split; [intros; exact Reply|congruence].
+  - right. split; congruence.
 Qed.
 
 Corollary framed_cases :

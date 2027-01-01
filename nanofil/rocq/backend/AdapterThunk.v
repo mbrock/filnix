@@ -60,12 +60,13 @@ Let linked := LinkedIR.E_link_roots extra L.
 (** On a successful call the provider must give one delivery whose
     memory also preserves the atomic entries of unmodified globals.
     A stopped helper owes no such memory. *)
-Definition reply x := forall site b xs m k v F thread childD y,
+Definition reply_for kind x := forall site b xs m k v F thread childD y,
   let inner := SelectImport.invoke b xs m v k in
-  SelectSignatures.grant (extra:=extra) raw locate units relocate V providers library marks i D c BufferedOrigin.ordinary x Joint.thunk site ->
+  SelectSignatures.grant (extra:=extra) raw locate units relocate V providers library marks i D c BufferedOrigin.ordinary x kind site ->
   DeliveryDesign.entry w (addr A) ge (LibraryChoice.named library i (site_name site)) md c BufferedOrigin.ordinary site b xs m k v F ->
   registered_at w thread inner F childD -> call_helper (rt A) (symbol_name b) v = Some y ->
   exists o t, LibraryOffer.delivery F (rebind w childD) inner k y o t /\ ColdProduce.leaf extra ge site xs m o t.
+Definition reply := reply_for Joint.thunk.
 
 Variable evidence : @SendCut.evidence count.
 Hypothesis Gates : SendCut.named (extra:=extra) (arms:=arms) raw V providers locate units relocate library provide marks startFile first.
