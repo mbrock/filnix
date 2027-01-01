@@ -42,6 +42,23 @@ Variable s : Frozen.store.
 Variable frames : list Frozen.frame.
 Variable gs : list Frozen.global.
 
+(** A miss names the table in the provider that the processor called.
+    The saved result uses the caller's own frame and its original
+    binding. A hit still uses the ordinary published-pair rule. *)
+Definition relocated how p q u receive := exists n l K ro arr g a its,
+  nth_error (code A) p = Some (ins0 "call" [plt (DirectProvider.sym_of n)]) /\
+  getter_route files locate i j q n /\ pushable files i p u /\ value_only_import (program A) n /\
+  DirectGetter.provided files locate relocate V i n = false /\
+  ColdGetter.request files locate relocate V T data hs s frames gs i n j q g a its l u /\
+  BufferedOrigin.source w (program A) c how /\ room c u /\
+  retained_on w (program A) c l u K ro arr /\ entry_roots w c l K u /\
+  receive = ColdJoint.reply raw V providers i D c l K ro u g.
+
+Definition receipt how p q u receive :=
+  (exists n x, getter_route files locate i j q n /\ nth_error (code A) p = Some x /\
+     helper_form x = ins0 "call" [plt (getter_symbol (name_text n))] /\ getter_request files w c i j n x u receive) \/
+  relocated how p q u receive.
+
 (** The suspended call and its continuation use the same result
     predicate. The entry supplies the caller's binding, while the
     crossing identifies the actual destination of the call. *)
@@ -62,13 +79,14 @@ Theorem visit how log rest n q p u v l K ro arr :
   (forall g a its, ColdGetter.check files locate relocate V T data hs s frames gs i n = Some (j,q,g,a,its) -> miss u g ->
     ColdPublication.contents (lc_mem l) (payload_base g) (ColdProvider.resolve T (Ownership.number count j) (program B)) its /\
     ColdLocks.locks raw locate relocate V providers i j D c q p u /\ ColdJoint.batch raw locate relocate V providers i j D c q p u) ->
-  exists accept, JointInvariant.visit (extra:=extra) raw locate relocate V providers first
+  exists accept, receipt how p q u accept /\ JointInvariant.visit (extra:=extra) raw locate relocate V providers first
     ((Suspend i (S p) D c accept,how)::rest) j i D c how q v /\
     forall t, accept t -> getter_return w (program A) (env A) d n u l K ro t.
 Proof.
   intros Caller Build Entry Prefix Cross At Push Kind Away Old New Room State Roots Preserve Runtime Linked Services Grants Need.
   pose proof Caller as (Valid & _ & _ & Env).
   pose proof Entry as (Called & _ & [Src _] & Honest & _ & _ & Frame & _).
+  pose proof Old as Refused.
   unfold DirectGetter.provided in Old. unfold ColdAlternative.provided in New.
   destruct (DirectGetter.library files V i n); [discriminate|].
   apply andb_true_iff in New as [Agree Test]. rewrite Agree in Old.
@@ -83,6 +101,8 @@ Proof.
     assert (Req : ColdGetter.request files locate relocate V T data hs s frames gs i n j q g a its l u)
       by (exact (conj Check (conj Away (conj Miss Contents)))).
     exists (ColdJoint.reply raw V providers i D c l K ro u g). split.
+    { right. exists n,l,K,ro,arr,g,a,its. repeat first [assumption|reflexivity|split]. }
+    split.
     + exact (ColdJoint.visit (extra:=extra) raw locate units relocate V providers start first i j D c T data hs s frames gs
         how log rest n q p u v l K ro arr g a its Caller Build Entry Prefix Cross At Push Value Req Room State Roots Runtime Linked Services Pair Batch).
     + intro t. exact (ColdJoint.resume raw locate relocate V providers i j D c T data hs s frames gs n q g a its l u K ro t Req Value Env Honest).
@@ -99,6 +119,10 @@ Proof.
       (PC p At) Push Limit ltac:(unfold stack_slack; lia) High) as (state & Start & All).
     exists (fun t => mapped t = mapped u /\ (forall x, ~ (limit u - stack_slack <= x < stack u) -> bytes t x = bytes u x) /\
       kept_regs u t caller_saved /\ reg64_at t RAX = payload_base g /\ reg64_at t RDX = payload_base g). split.
+    { left. exists n,(ins0 "call" [plt (DirectProvider.sym_of n)]).
+      split; [exact Route|]. split; [exact At|]. split; [reflexivity|].
+      apply getter_pair_request. right. exists g. now split. }
+    split.
     + destruct Cross as (_ & _ & _ & op & suf & args & h & Line & Step).
       fold A in Line. assert (Eq : ins0 "call" [plt (DirectProvider.sym_of n)] = Ins op suf args) by congruence.
       rewrite <- Eq in Step. unfold step in Step. rewrite Away in Step. unfold enter_local in Step.

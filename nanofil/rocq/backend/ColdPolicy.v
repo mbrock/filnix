@@ -11,7 +11,8 @@ From Backend Require Import Asm Layout Amd64Word Amd64Memory Amd64Machine Amd64F
 From Backend Require ColdAlternative ColdCarry ColdDispatch ColdJoint ColdLocks ColdGetter ColdLinked
   ColdExclusive ColdProvider DirectManifest DirectGetter DirectProvider DirectGrants NextChoice
   JointPolicy JointInvariant JointAudit ImagePolicy LinkedStack NativeEntry BufferedOrigin Push BufferEntry ImageHistory
-  SelectCold SelectRetained SelectGetterRoots SelectHelper SelectRun Ownership Frozen FrozenCold ImageEnvironment.
+  SelectCold SelectRetained SelectGetterRoots SelectHelper SelectRun Ownership Frozen FrozenCold ImageEnvironment
+  ImageExtended Spine StackWindow.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope Z_scope.
@@ -128,7 +129,8 @@ Theorem visit how c log rest j q p x u v accept :
   Push.crossing files locate relocate start first (BufferedOrigin.lender first) log i p u j q v ->
   LinkedStack.on_stack raw V providers start first -> image_linked files locate units relocate -> services_at files locate V j ->
   DirectGrants.guarded_grants files V first locate relocate -> loans -> cut j q how c p x u accept ->
-  exists receive, JointInvariant.visit (extra:=extra) raw locate relocate V providers first
+  exists receive, ColdDispatch.receipt raw locate relocate V providers i j D c T data hs s frames gs how p q u receive /\
+    JointInvariant.visit (extra:=extra) raw locate relocate V providers first
     ((Suspend i (S p) D c receive,how)::rest) j i D c how q v /\ forall t, receive t -> accept t.
 Proof.
   intros Caller Build Free Targets Entry Prefix Cross Runtime Linked Services Grants Loans
@@ -157,6 +159,58 @@ Variable exit : FileCall.exit_contract.
 Let cur c how := JointPolicy.cursor (private:=extra) raw locate units relocate V providers i D how policy
   Linked (Services i) c (fun _ => BufferEntry.owned) (fun _ => exit) (JointInvariant.initial raw V providers i c).
 
+Let relocated j c := ColdDispatch.relocated raw locate relocate V providers i j D c T data hs s frames gs.
+Let why := ImageExtended.explains_extended_roots (extra:=extra) files locate units relocate V L start first.
+
+(** Every explanation of this miss must justify the provider's steps,
+    even if the caller selected a different explanation. We recover
+    the exact reply from the request and borrow only at that site. *)
+Theorem every how c log rest j q p u v receive :
+  built A -> built (files j) ->
+  JointInvariant.entry (extra:=extra) raw locate units relocate V providers start first i D c how ->
+  ImagePolicy.prefix files locate relocate i c p u ->
+  Push.crossing files locate relocate start first (BufferedOrigin.lender first) log i p u j q v ->
+  LinkedStack.on_stack raw V providers start first -> DirectGrants.guarded_grants files V first locate relocate ->
+  loans -> relocated j c how p q u receive ->
+  i <> j /\ JointInvariant.visit (extra:=extra) raw locate relocate V providers first
+    ((Suspend i (S p) D c receive,how)::rest) j i D c how q v.
+Proof.
+  intros Caller Build Entry Prefix Cross Runtime Grants Loans
+    (n & l & K & ro & arr & g & a & its & At & Route & Push & Value & _ & Req & Src & Room & State & Roots & ->).
+  pose proof Entry as (Called & _ & _ & _ & _ & _ & Frame & _).
+  pose proof Req as (Check & Away & Miss & _).
+  destruct (Loans i D c how Called Frame Src j q p u n g a its Check At Away Prefix Miss) as [Locks Batch].
+  pose proof (ColdLocks.pair raw locate units relocate V providers first i j D c q p u Build Linked (Services j) Grants Frame Locks) as Pair.
+  split; [exact (proj1 Route)|].
+  exact (ColdJoint.visit (extra:=extra) raw locate units relocate V providers start first i j D c T data hs s frames gs
+    how log rest n q p u v l K ro arr g a its Caller Build Entry Prefix Cross At Push Value Req Room State Roots Runtime Linked (Services j) Pair Batch).
+Qed.
+
+Theorem classified how c log rest j q p u v :
+  built A -> built (files j) -> ge_free (env A) = free_res -> ColdLinked.targets L ->
+  JointInvariant.entry (extra:=extra) raw locate units relocate V providers start first i D c how ->
+  ImagePolicy.prefix files locate relocate i c p u ->
+  Push.crossing files locate relocate start first (BufferedOrigin.lender first) log i p u j q v ->
+  LinkedStack.on_stack raw V providers start first -> DirectGrants.guarded_grants files V first locate relocate ->
+  loans -> cur c how p u ->
+  exists receive, ((exists x, nth_error (code A) p = Some x /\ prior j q how c p x u receive) \/
+    ColdDispatch.receipt raw locate relocate V providers i j D c T data hs s frames gs how p q u receive /\
+    JointInvariant.visit (extra:=extra) raw locate relocate V providers first
+      ((Suspend i (S p) D c receive,how)::rest) j i D c how q v) /\
+    forall t, receive t -> ImageHistory.replay files locate relocate i p u i (S p) t -> cur c how (S p) t.
+Proof.
+  intros Caller Build Free Targets Entry Prefix Cross Runtime Grants Loans Current.
+  pose proof Cross as (_ & _ & _ & op & suf & args & h & At & Step).
+  destruct (JointPolicy.choose (private:=extra) raw locate units relocate V providers i D how policy Linked (Services i) c
+    (fun _ => BufferEntry.owned) (fun _ => exit) (JointInvariant.initial raw V providers i c)
+    p u op suf args h j q v Current At Step) as (accept & [[Bad _]|[Old|New]] & Resume); [contradiction| |].
+  - exists accept. split; [left; exists (Ins op suf args); now split|exact Resume].
+  - destruct (visit how c log rest j q p _ u v accept Caller Build Free Targets Entry Prefix Cross Runtime Linked
+      (Services j) Grants Loans New) as (receive & Request & Child & Answer).
+    exists receive. split; [right; now split|]. intros t Receipt. exact (Resume t (Answer t Receipt)).
+Qed.
+
+(** Existing clients need only the visit and the continuation. *)
 Theorem choose how c log rest j q p u v :
   built A -> built (files j) -> ge_free (env A) = free_res -> ColdLinked.targets L ->
   JointInvariant.entry (extra:=extra) raw locate units relocate V providers start first i D c how ->
@@ -170,13 +224,41 @@ Theorem choose how c log rest j q p u v :
     forall t, receive t -> ImageHistory.replay files locate relocate i p u i (S p) t -> cur c how (S p) t.
 Proof.
   intros Caller Build Free Targets Entry Prefix Cross Runtime Grants Loans Current.
-  pose proof Cross as (_ & _ & _ & op & suf & args & h & At & Step).
-  destruct (JointPolicy.choose (private:=extra) raw locate units relocate V providers i D how policy Linked (Services i) c
-    (fun _ => BufferEntry.owned) (fun _ => exit) (JointInvariant.initial raw V providers i c)
-    p u op suf args h j q v Current At Step) as (accept & [[Bad _]|[Old|New]] & Resume); [contradiction| |].
-  - exists accept. split; [left; exists (Ins op suf args); now split|exact Resume].
-  - destruct (visit how c log rest j q p _ u v accept Caller Build Free Targets Entry Prefix Cross Runtime Linked
-      (Services j) Grants Loans New) as (receive & Child & Answer).
-    exists receive. split; [now right|]. intros t Receipt. exact (Resume t (Answer t Receipt)).
+  destruct (classified how c log rest j q p u v Caller Build Free Targets Entry Prefix Cross Runtime Grants Loans Current)
+    as (receive & Choice & Resume).
+  exists receive. split; [destruct Choice as [Old|[_ Child]]; auto|exact Resume].
+Qed.
+
+(** Existing calls keep their public explanations. A published pair
+    uses the existing getter rule even when the loader checked a table.
+    Only the unpublished case needs a new history edge. Its callee
+    retains the caller's binding and the exact suspended receipt. *)
+Theorem suspend how c log rest j q p u v :
+  built A -> built (files j) -> ge_free (env A) = free_res -> ColdLinked.targets L ->
+  JointInvariant.entry (extra:=extra) raw locate units relocate V providers start first i D c how ->
+  ImagePolicy.prefix files locate relocate i c p u ->
+  Push.crossing files locate relocate start first (BufferedOrigin.lender first) log i p u j q v ->
+  LinkedStack.on_stack raw V providers start first -> DirectGrants.guarded_grants files V first locate relocate ->
+  loans -> why log rest i i D c how -> cur c how p u ->
+  exists receive who d child bound, let stack := (Suspend i (S p) D c receive,how)::rest in
+    (why (into i p u j q::log) stack j who d child bound \/
+      (who = i /\ d = D /\ child = c /\ bound = how /\ relocated j c how p q u receive /\
+       JointInvariant.visit (extra:=extra) raw locate relocate V providers first stack j i D c how q v)) /\
+    forall t, Spine.matched evidence stack j who d child bound i (S p) t -> StackWindow.full (BufferedOrigin.lender first) t ->
+      ImageHistory.replay files locate relocate i p u i (S p) t -> cur c how (S p) t.
+Proof.
+  intros Caller Build Free Targets Entry Prefix Cross Runtime Grants Loans Why Current.
+  destruct (classified how c log rest j q p u v Caller Build Free Targets Entry Prefix Cross Runtime Grants Loans Current)
+    as (accept & [(x & At & _ & Offer)|[Request Visit]] & Resume).
+  - destruct (Offer log rest v Cross At Why Entry Prefix) as (receive & who & d & child & bound & Child & Answer).
+    exists receive,who,d,child,bound. split; [now left|].
+    intros t (frame & prev & tail & Stack & _ & _ & Receipt & Report) Full Replay.
+    injection Stack as <- <- <-. exact (Resume t (Answer t Receipt Report Full Replay) Replay).
+  - exists accept,i,D,c,how. split.
+    + destruct Request as [(n & x & Route & At & Form & Getter)|Miss].
+      * left. eapply ImageExtended.getter_call; eassumption.
+      * right. repeat first [assumption|reflexivity|split].
+    + intros t (frame & prev & tail & Stack & _ & _ & Receipt & _) _ Replay.
+      injection Stack as <- <- <-. exact (Resume t Receipt Replay).
 Qed.
 End Policy.
