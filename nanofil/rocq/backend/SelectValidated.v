@@ -1,13 +1,13 @@
-(** Which terminators still need a selection proof after validation?
+(** Which instructions still need a selection proof after validation?
     The validator settles the classes and destinations. The allocator
-    supplies each live operand. This leaves fused branches, edges with
-    moves or polls, and tuples that need a return buffer. *)
+    supplies each live operand. Together these facts settle integer
+    choices and branches that need neither moves nor polls. *)
 From Stdlib Require Import List String Bool.
 From Nanofil Require Import Term Maps Syntax Semantics Validate Walk Invariant.
-From Backend Require Import Asm Plan Abi Layout Emit Regs Amd64StaticUsesLines
+From Backend Require Import Asm Plan Fuse Abi Layout Emit Regs Amd64StaticUsesLines
   Amd64Survives Amd64Compiled SelectDriver SelectFamilies SelectJumpInput
   SelectResidual SelectDischarge SelectValidExit.
-From Backend Require LocatedLive SelectDataChecks SelectUnreachable SelectBranchChecks.
+From Backend Require LocatedLive SelectDataChecks SelectUnreachable SelectBranchChecks SelectChoiceItems SelectObligations.
 Import ListNotations.
 Local Open Scope string_scope.
 
@@ -108,12 +108,30 @@ Proof.
   - apply selected. right. right. right. right. exact (unreachable md sy i f pl rc n eb V M Low C B J).
 Qed.
 
+(** We recognize the operation alone. Validation and allocation must
+    establish the operand count, widths and homes for every such item. *)
+Definition simple_instruction op := match op with
+  | EPlain _ (PInst (FPlain (Let _ _ Select _))) => true
+  | _ => false end.
+
+Lemma instruction os x n eb off op : valid md = Some true ->
+  force_pieces (module_code_allocated md) = Some os -> In x (items md) ->
+  action x = Instruction n eb off op -> simple_instruction op = true -> check x = true.
+Proof.
+  intros V Built Here Act Simple.
+  destruct op as [idx [[i| | |]|]|]; try discriminate.
+  destruct i; try discriminate.
+  match type of Simple with context [Let _ _ ?o _] => destruct o end; try discriminate.
+  pose proof (SelectChoiceItems.enumerated _ _ _ _ _ _ _ _ _ _ V Built Here Act) as H.
+  unfold check,family_with. rewrite H. repeat rewrite orb_true_r. reflexivity.
+Qed.
+
 Definition remaining i f pl rc :=
   setjmp_func f = false /\ check (Item i f pl rc Entry) = true /\
   forall n eb, nth_error (allocated_blocks pl) n = Some eb ->
     (forall k op, nth_error (eb_insts eb) k = Some op ->
       let x := Item i f pl rc (Instruction n eb k op) in
-      SelectFence.fam_fence x = false -> check x = true) /\
+      SelectFence.fam_fence x = false -> simple_instruction op = false -> check x = true) /\
     rest (Item i f pl rc (Terminator n eb)) eb (eb_jump eb).
 
 Theorem complete os : valid md = Some true -> force_pieces (module_code_allocated md) = Some os ->
@@ -123,7 +141,12 @@ Theorem complete os : valid md = Some true -> force_pieces (module_code_allocate
 Proof.
   intros V Built Rest. apply (SelectDischarge.complete _ _ _ _ Built). intros i f pl rc At L C.
   destruct (Rest i f pl rc At L C) as (Plain & EntryOK & Blocks). split; [exact Plain|]. split; [exact EntryOK|].
-  intros n eb B. destruct (Blocks n eb B) as [Ops Need]. split; [exact Ops|]. intro _Auto.
-  exact (terminator _ i f pl rc n eb V (nth_error_In _ _ At) L C (nth_error_In _ _ B) Need).
+  intros n eb B. destruct (Blocks n eb B) as [Ops Need]. split.
+  - intros k op Op x Fence. destruct (simple_instruction op) eqn:Simple; [|exact (Ops k op Op Fence Simple)].
+    refine (instruction os x n eb k op V Built _ eq_refl Simple).
+    apply item_origin. exists i,f,pl,rc. split; [exact At|]. split; [exact Plain|]. split; [exact L|]. split; [exact C|].
+    apply SelectObligations.actions. exists (Instruction n eb k op). split; [reflexivity|].
+    right. right. exists n,eb. split; [exact B|]. right. left. exists k,op. now split.
+  - intro _Auto. exact (terminator _ i f pl rc n eb V (nth_error_In _ _ At) L C (nth_error_In _ _ B) Need).
 Qed.
 End File.
