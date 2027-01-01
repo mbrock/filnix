@@ -602,7 +602,7 @@ AMD64 = Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Asm Amd64Xmm Amd64Tota
   RemoteFixed RemoteSelect RemoteFixedSite SenderHistory PortableCrossing RemoteListing FixedSlots PortableStart PortableSafety RemoteFixedControl FixedSlotsControl RemoteShort RemoteTransfer \
   ColdOutsideProvider ColdPointerCut ColdPointerPass PointerEdge PointerMode ColdDynamic \
   SelectObligations ColdStartup ColdStartupControl SelectOrigin SelectChoice SelectChoiceItems \
-  ScalarInventory ScalarInventoryControl
+  ScalarInventory ScalarInventoryControl SelectResidual SelectDischarge
 
 REGS = OrderProof RegsProof LivenessRounds LivenessSweep LivenessCells RegsLiveSets \
   RegsLiveTotal RegsGenKill RegsLiveFixed RegsLivePaths RegsColorChoice RegsColorSafe \

@@ -3299,3 +3299,5 @@ SelectChoice.v
 SelectChoiceItems.v
 ScalarInventory.v
 ScalarInventoryControl.v
+SelectResidual.v
+SelectDischarge.v
