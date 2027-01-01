@@ -137,7 +137,7 @@ Theorem enabled {count} (files : Fin.t count -> SelectCrossEdge.file) locate rel
     let q := Ask addr tmp lab (binding_of (context x) dst) argv tail jump xs in
     let lower := cursor f (ServiceGuard.checked_store st q) locals [] lab (code q :: tail) jump m fuel in
     expected addr 8 = Some key /\ body = Let tmp F CheckFunction [Tmp p] :: code q :: tail /\
-    at_lower ge (config_of lo lower) q /\ evaluated ge (config_of lo lower) q /\
+    local_path ge lo [] l lower /\ at_lower ge (config_of lo lower) q /\ evaluated ge (config_of lo lower) q /\
     forall svc b P, symbol_name b = key ->
     (local_objects f <> [] -> 2^47 <= fst (local_space w) /\ stable w /\
       PrivateHeap.registered extra m /\ InitialCaps.sources_ok ge xs m) ->
@@ -149,12 +149,12 @@ Proof.
   intros lo f pc l File Policy Check Runtime Cut Built Site Head Act Dec Family Value Member Miss.
   destruct (request_at extra L w md os a ge route c st locals lab body jump m fuel u x ord eb off op idx dst p sig
     argv size cells need results addr Cut Built Site Head Act Dec Family Value Member)
-    as (tmp & tail & xs & Body & Suffix & Placed & Sig & _ & Lower & Args).
+    as (tmp & tail & xs & Body & Suffix & Placed & Sig & Steps & Lower & Args).
   set (q := Ask addr tmp lab (binding_of (context x) dst) argv tail jump xs) in *.
   destruct (generic_slot files locate relocate i initial expected w ge q sig Check
     ltac:(rewrite File; exact Runtime) Member Miss Sig) as (key & Key & Selected & Routed).
   rewrite File in Selected,Routed. exists tmp,tail,xs,key.
-  split; [exact Key|]. split; [exact Body|]. split; [exact Lower|]. split; [exact Args|].
+  split; [exact Key|]. split; [exact Body|]. split; [exact Steps|]. split; [exact Lower|]. split; [exact Args|].
   intros svc b P Name Laws Supply Continue. subst key body.
   exists st,locals,m,fuel,ord,off,op,dst,sig,size,cells,need,results,(read_at S64 (bytes initial) (addr + 16)).
   split; [reflexivity|]. split; [reflexivity|]. split; [exact Laws|]. split; [exact (proj1 Site)|].
