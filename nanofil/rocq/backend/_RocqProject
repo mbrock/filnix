@@ -3422,3 +3422,4 @@ SelectPlainWide.v
 SelectValidated.v
 CertifiedStructure.v
 CertifiedImage.v
+SelectGetterCandidate.v
