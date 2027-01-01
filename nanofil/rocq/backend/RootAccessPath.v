@@ -48,14 +48,15 @@ Definition supplies (source : Syntax.module -> genv -> lconfig -> option bound -
 
 (** Failure ends at the check itself. Success reaches the raw
     access with a proof of the address that the processor checked. *)
-Theorem access_path_by source (proof : supplies source) ge md f st locals cs b gap locs rest j m fuel p d delta amount q x cap side n r al prior K ro arrays v lw :
+Theorem access_path_from source (proof : supplies source) ge md f st locals cs b gap locs rest j m fuel p donor d delta amount q x src y0 cap side n r al prior K ro arrays v lw :
   let lo := layout_of md in
   let pm := lo_place lo f in let addr := raw_address (index_base delta x) amount in
   let check := original_guard q d side n r al prior in
-  let l := cursor f st locals cs b (prefix_code p d delta gap (check :: locs ++ rest)) j m fuel in
+  let l := cursor f st locals cs b (prefix_code_from p donor d delta gap (check :: locs ++ rest)) j m fuel in
   source md ge l side prior -> heap_on K m ro arrays v -> lower_on K m ro v lw cap ->
   offset_value ge (view pm st) delta amount -> prepared_insts gap = [] -> prepared_insts locs = [] -> folded pm p d delta ->
-  lookup p (view pm st) = Some (WPtr (mkPtr x cap)) -> st (pm_lower pm p) = CCap cap ->
+  lookup p (view pm st) = Some (WPtr (mkPtr x src)) -> (delta = None -> donor = p) ->
+  lookup donor (view pm st) = Some (WPtr (mkPtr y0 cap)) -> st (pm_lower pm donor) = CCap cap ->
   raw_address x 0 = x -> 0 < n -> In (q,A) (pm_temps pm) ->
   (forall k, In (q,k) (pm_temps pm) -> k = A) -> pm_home pm q = HGhost q false ->
   pm_temps pm = function_temps f ->
@@ -69,7 +70,7 @@ Theorem access_path_by source (proof : supplies source) ge md f st locals cs b g
   | RUnchecked _ => True
   end.
 Proof.
-  intros lo pm addr check l Evidence Heap Root Offset Gap Skip Fold Input Lower Exact Size Member Unique Ghost Inventory.
+  intros lo pm addr check l Evidence Heap Root Offset Gap Skip Fold Input Direct Donor Lower Exact Size Member Unique Ghost Inventory.
   destruct (proof _ _ _ _ _ Evidence) as [Count Earlier].
   assert (Answer : exists result, access_res m addr cap n r al = Some result).
   { destruct Root as [Data|[(fn & -> & _)|[(opaque & -> & _)|(k & i & -> & _)]]]; [|now eexists|now eexists|now eexists].
@@ -81,12 +82,13 @@ Proof.
     only_ghosts st mid /\ lookup d (view pm mid) = Some (WPtr (mkPtr addr cap))).
   { destruct delta as [z|].
     - destruct Fold as (D & U & H & L).
-      destruct (flight_binding ge lo f st locals cs b (gap ++ check :: locs ++ rest) j m fuel p d z amount x cap
-        Offset Input Lower D U H L) as (mid & Step & Keep & Read).
+      destruct (flight_binding_from ge lo f st locals cs b (gap ++ check :: locs ++ rest) j m fuel p donor d z amount x src y0 cap
+        Offset Input Donor Lower D U H L) as (mid & Step & Keep & Read).
       exists mid. split; [|now split]. eapply rt_trans; [|exact (local_locations ge lo [] f mid locals cs b gap _ j m fuel Gap)].
       apply rt_step. split; [exact Step|]. split; [reflexivity|]. split; [reflexivity|]. intros name _ [<-|[]] off Slot.
       change (pm_lower pm d = HSlot off) in Slot. congruence.
-    - cbn [folded] in Fold. subst d. exists st. split; [apply rt_refl|].
+    - specialize (Direct eq_refl). subst donor. rewrite Input in Donor. injection Donor as <- <-.
+      cbn [folded] in Fold. subst d. exists st. split; [apply rt_refl|].
       split; [split; [intros h a Cell _; now exists h|now split]|]. unfold addr. cbn [index_base offset_value] in Offset |- *. now rewrite Offset,Exact. }
   destruct Prefix as (mid & Reach & Keep & Read).
   assert (Fits : raw_address addr 0 = addr).
@@ -120,5 +122,10 @@ Proof.
     rewrite Inventory in Unique. specialize (Unique _ Class). discriminate.
   - split; [eapply ghosts_trans; eassumption|exact Value].
 Qed.
+
+Definition access_path_by source (proof : supplies source) ge md f st locals cs b gap locs rest j m fuel p d delta amount q x cap side n r al prior K ro arrays v lw :=
+  fun reuse heap root offset skip trail fold input =>
+    access_path_from source proof ge md f st locals cs b gap locs rest j m fuel p p d delta amount q x cap x cap side n r al prior K ro arrays v lw
+      reuse heap root offset skip trail fold input (fun _ => eq_refl) input.
 
 Definition access_path := access_path_by reuse_at ordinary_guard.

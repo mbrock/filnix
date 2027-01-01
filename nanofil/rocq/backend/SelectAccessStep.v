@@ -79,20 +79,21 @@ Definition displacement_of t (n : Z) := match t with SelectOffset.Decrease => -n
 Definition index_value ge env (z : SelectOffset.adjustment * value) amount := exists n,
   value_x ge env L (snd z) = Some (WInt (wrap S64 n)) /\ amount = displacement_of (fst z) n.
 
-(** A folded [[flight]] has two ghost homes. It gets a new address
-    but copies the capability from its input, so the collector still
-    has a root for every capability in the new store. *)
-Lemma flight_binding ge lo f st locals cs b rest j m fuel p d delta amount x cap :
+(** A folded [[flight]] gets the address from one input and the
+    [[capability]] from its donor. The donor supplies the root for
+    the new ghost even when the two inputs name different objects. *)
+Lemma flight_binding_from ge lo f st locals cs b rest j m fuel p donor d delta amount x source y0 cap :
   let pm := lo_place lo f in
   index_value ge (view pm st) delta amount ->
-  lookup p (view pm st) = Some (WPtr (mkPtr x cap)) -> st (pm_lower pm p) = CCap cap ->
+  lookup p (view pm st) = Some (WPtr (mkPtr x source)) ->
+  lookup donor (view pm st) = Some (WPtr (mkPtr y0 cap)) -> st (pm_lower pm donor) = CCap cap ->
   In (d,P) (pm_temps pm) -> (forall k, In (d,k) (pm_temps pm) -> k = P) ->
   pm_home pm d = HGhost d false -> pm_lower pm d = HGhost d true ->
-  exists last, lstep ge lo (cursor f st locals cs b (Flight d (SelectOffset.adjust_op (fst delta)) (index_args p (fst delta) (snd delta)) (LowerOf (Tmp p)) :: rest) j m fuel)
+  exists last, lstep ge lo (cursor f st locals cs b (Flight d (SelectOffset.adjust_op (fst delta)) (index_args p (fst delta) (snd delta)) (LowerOf (Tmp donor)) :: rest) j m fuel)
     (cursor f last locals cs b rest j m fuel) /\ only_ghosts st last /\
     lookup d (view pm last) = Some (WPtr (mkPtr (raw_address (index_base (Some delta) x) amount) cap)).
 Proof.
-  intros pm (num & Offset & ->) Input Root Member Unique Home Lower.
+  intros pm (num & Offset & ->) Input Donor Root Member Unique Home Lower.
   set (amount := displacement_of (fst delta) num).
   set (y := raw_address (index_base (Some delta) x) amount). set (ptr := WPtr (mkPtr y cap)).
   destruct (replace_cell st (HGhost d true) (CCap cap)) as (mid & Other & Base).
@@ -106,7 +107,7 @@ Proof.
     + apply step_next. destruct delta as [[] arg]; cbn [snd] in Offset;
         cbn [Semantics.step config_of with_store cursor c_frame frame_of fr_at fr_doomed
           c_mem lc_frame lc_mem lf_at lf_doomed inst_step fr_env value_x lf_store lf_fn map_option flight_arg_x flight_cap index_args fst snd];
-        fold pm; rewrite Input,Offset; unfold ptr,y,amount; cbn [index_base displacement_of fst].
+        fold pm; rewrite ?Input,Offset,Donor; unfold ptr,y,amount; cbn [index_base displacement_of fst].
       * replace (raw_address x num) with (wrap S64 (wrap S64 x + wrap S64 num)) by now rewrite wrap_add_l,wrap_add_r. reflexivity.
       * replace (raw_address x (-num)) with (wrap S64 (wrap S64 x - wrap S64 num)) by now rewrite wrap_sub_l,wrap_sub_r. reflexivity.
       * unfold raw_address. rewrite Z.add_0_l. reflexivity.
@@ -121,10 +122,14 @@ Proof.
     + split; [|split; intros; now rewrite Keep,Other by discriminate]. intros h c H _.
       destruct (home_dec h (HGhost d false)) as [->|Ne]; [congruence|]. rewrite Keep in H by assumption.
       destruct (home_dec h (HGhost d true)) as [->|Diff].
-      * exists (pm_lower pm p). congruence.
+      * exists (pm_lower pm donor). congruence.
       * exists h. now rewrite Other in H.
     + apply LocatedLive.view_read; [exact (in_map fst _ _ Member)|]. intros k InT. now rewrite (Unique k InT).
 Qed.
+
+Definition flight_binding ge lo f st locals cs b rest j m fuel p d delta amount x cap :=
+  fun offset input => flight_binding_from ge lo f st locals cs b rest j m fuel p p d delta amount x cap x cap
+    offset input input.
 
 (** The raw load uses the proof's address. The access check may
     cover a larger span, but only the bytes of the load contribute

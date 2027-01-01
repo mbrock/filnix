@@ -18,9 +18,10 @@ Import ListNotations.
 Local Open Scope list_scope.
 Local Open Scope nat_scope.
 
-Definition checked_lines rc p delta side n r al tail :=
-  address_lines rc p delta ++ rlower_load rc (Tmp p) "rcx"%string ++
+Definition checked_lines_from rc p donor delta side n r al tail :=
+  address_lines rc p delta ++ rlower_load rc (Tmp donor) "rcx"%string ++
   guard_lines (rc_cx rc) side n r al ++ tail.
+Definition checked_lines rc p := Eval cbv beta delta [checked_lines_from] in checked_lines_from rc p p.
 
 (** The failure path writes the link after the check has used its
     scratch registers. The frame and the pointer's [[lower]] must
@@ -69,8 +70,8 @@ Qed.
 (** A touch emits no payload instruction. Its [[check]] ends at the
     next instruction boundary, while a load or store continues inside
     the current group of lines. *)
-Theorem checked_segment_by {OutsideStep : OpenIR.effect} {result : FileCall.exit_contract} (Failure : FileCall.accepts_failure result) os md x {rt} (a : addresses rt (output_lines os)) (mode : routing a) ge lo rep
-    w c entry first l u K ro arrays p base off delta amount cap side n r al pc tail :
+Theorem checked_segment_from {OutsideStep : OpenIR.effect} {result : FileCall.exit_contract} (Failure : FileCall.accepts_failure result) os md x {rt} (a : addresses rt (output_lines os)) (mode : routing a) ge lo rep
+    w c entry first l u K ro arrays p donor base off delta amount cap side n r al pc tail :
   force_pieces (module_code_allocated md) = Some os -> unique_labels (output_lines os) = true ->
   In x (items md) -> SelectPanic.link_ok (context x) = true ->
   In (mkKind n (rights_write r) al) (access_check_kinds (pl_blocks (lowered x))) ->
@@ -78,12 +79,12 @@ Theorem checked_segment_by {OutsideStep : OpenIR.effect} {result : FileCall.exit
   let run := run_by mode (OutsideStep:=OutsideStep) FileCall.owned result ge lo cut rep c in
   let addr := raw_address base amount in
   let lw := read_at S64 (bytes u) (get_reg S64 RBP u - off) in
-  let lines := checked_lines rc p delta side n r al tail in
+  let lines := checked_lines_from rc p donor delta side n r al tail in
   let answer := access_res (lc_mem l) addr cap n r al in
   report_ready w md c rc entry u K (lc_mem l) ro off cap ->
   retained_on w md c l u K ro arrays -> lower_on K (lc_mem l) ro u lw cap -> linked_lower rt ro lw cap ->
   address_run a c lo first u rc p delta addr ->
-  slot (rc_cx rc) (KLower (KTmp p)) = Some off -> slot_access rc c entry (lc_mem first) u off S64 Read ->
+  slot (rc_cx rc) (KLower (KTmp donor)) = Some off -> slot_access rc c entry (lc_mem first) u off S64 Read ->
   lreachable ge lo first l ->
   (match side with None => True | Some bd => half_agrees bd (lc_mem l) addr n cap r al end) ->
   supported_check n al -> placed_at (output_lines os) pc lines ->
@@ -104,17 +105,17 @@ Proof.
   assert (Trace : trace a c lo first (address_lines rc p delta) u (delivered u RAX addr)).
   { destruct delta; [exact Move|now apply address_trace]. }
   assert (Len : List.length lines = List.length (address_lines rc p delta) +
-    (List.length (rlower_load rc (Tmp p) "rcx"%string) + (List.length guard + List.length tail))).
-  { unfold lines,checked_lines. now rewrite !length_app. }
+    (List.length (rlower_load rc (Tmp donor) "rcx"%string) + (List.length guard + List.length tail))).
+  { unfold lines,checked_lines_from. now rewrite !length_app. }
   assert (Pos : 0 < List.length guard) by (destruct side as [[]|]; apply Nat.lt_0_succ).
-  unfold lines,checked_lines in Here. destruct (Amd64NativeReuseSetup.placed_split _ _ _ _ Here) as [Prefix More].
+  unfold lines,checked_lines_from in Here. destruct (Amd64NativeReuseSetup.placed_split _ _ _ _ Here) as [Prefix More].
   refine (SelectPair.run_trace_from_by a mode ge lo cut rep c first pc u _ _ (address_stays a mode rc p delta) Trace Prefix _ _).
   { intros j Bounds. apply Inside. lia. }
   intros mid [Unchanged Value] ReachMid. pose proof Unchanged as (BytesMid & MapMid & Reg).
   pose proof (Reg RBP (or_introl eq_refl) ltac:(discriminate)) as BP.
   pose proof (slot_access_after _ _ _ _ _ mid _ _ _ Access BytesMid MapMid BP) as Later.
-  destruct (lower_move a c lo first entry rc p off mid Slot Later) as (op & suf & args & Line & Allow & Step).
-  pose proof (lower_stays a mode rc (Tmp p) "rcx"%string) as Local. rewrite Line in Local. specialize (Local _ (or_introl eq_refl) mid).
+  destruct (lower_move a c lo first entry rc donor off mid Slot Later) as (op & suf & args & Line & Allow & Step).
+  pose proof (lower_stays a mode rc (Tmp donor) "rcx"%string) as Local. rewrite Line in Local. specialize (Local _ (or_introl eq_refl) mid).
   rewrite Line in More,Len. cbn [app List.length] in More,Len.
   destruct (Amd64LoopAttempt.placed_tail _ _ _ _ More) as [At Placed].
   destruct (guard_site ge lo first l w md c u K ro arrays addr cap n r al Start H Fail)
@@ -155,6 +156,39 @@ Proof.
       intros y Y. unfold accessible. rewrite (eq_trans Map MapMid). now apply Mapped.
     + rewrite Same by discriminate. rewrite B,Mem. exact Home.
     + left. rewrite Same by discriminate. exact Bad.
+Qed.
+
+Theorem checked_segment_by {OutsideStep : OpenIR.effect} {result : FileCall.exit_contract} (Failure : FileCall.accepts_failure result) os md x {rt} (a : addresses rt (output_lines os)) (mode : routing a) ge lo rep
+    w c entry first l u K ro arrays p base off delta amount cap side n r al pc tail :
+  force_pieces (module_code_allocated md) = Some os -> unique_labels (output_lines os) = true ->
+  In x (items md) -> SelectPanic.link_ok (context x) = true ->
+  In (mkKind n (rights_write r) al) (access_check_kinds (pl_blocks (lowered x))) ->
+  let rc := context x in let cut := cuts os md in
+  let run := run_by mode (OutsideStep:=OutsideStep) FileCall.owned result ge lo cut rep c in
+  let addr := raw_address base amount in
+  let lw := read_at S64 (bytes u) (get_reg S64 RBP u - off) in
+  let lines := checked_lines rc p delta side n r al tail in
+  let answer := access_res (lc_mem l) addr cap n r al in
+  report_ready w md c rc entry u K (lc_mem l) ro off cap ->
+  retained_on w md c l u K ro arrays -> lower_on K (lc_mem l) ro u lw cap -> linked_lower rt ro lw cap ->
+  address_run a c lo first u rc p delta addr ->
+  slot (rc_cx rc) (KLower (KTmp p)) = Some off -> slot_access rc c entry (lc_mem first) u off S64 Read ->
+  lreachable ge lo first l ->
+  (match side with None => True | Some bd => half_agrees bd (lc_mem l) addr n cap r al end) ->
+  supported_check n al -> placed_at (output_lines os) pc lines ->
+  (forall j, pc < j < pc + List.length lines -> cut j = false) ->
+  (forall why, answer = Some (RTrap why) -> exists last, lreachable ge lo l last /\
+    lc_mem last = lc_mem l /\ lfinal ge lo last (Semantics.Trap why) /\
+    forall lower, guard_operand lo last lower cap) ->
+  (forall j t, answer = Some ok -> placed_at (output_lines os) j tail ->
+    j + List.length tail = pc + List.length lines -> bytes t = bytes u -> mapped t = mapped u ->
+    get_reg S64 RAX t = addr -> get_reg S64 RCX t = lw ->
+    (forall pm s st, body pm rc s st u -> body pm rc s st t) ->
+    (reaches mode c pc u -> reaches mode c j t) ->
+    (tail <> [] -> cut j = false) -> run (cut j) l j t) ->
+  run false first pc u.
+Proof.
+  exact (@checked_segment_from OutsideStep result Failure os md x rt a mode ge lo rep w c entry first l u K ro arrays p p base off delta amount cap side n r al pc tail).
 Qed.
 
 (** For one file every step follows the file schedule. *)

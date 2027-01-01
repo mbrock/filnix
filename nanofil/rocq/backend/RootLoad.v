@@ -35,13 +35,13 @@ Proof.
     (cuts os md) rep (cuts os md) (fun _ H => H) false l pc u _).
   set (mode := ProviderLoan.restricted a route). set (c := PacketTransfer.physical outer).
   destruct (access_site true load_item os md x Ok) as (ord & eb & off & e & Act & Test & Empty & Original).
-  destruct (load_shape x e Test) as (p & ptr & delta & side & n & rights & al & d & k & t & Good & Lines & Source).
+  destruct (load_shape x e Test) as (p & donor & ptr & delta & side & n & rights & al & d & k & t & Supply & Good & Lines & Source).
     destruct (instruction_window _ _ _ _ _ _ _ _ _ _ _ _ _ _ Built Act Empty Site Inv)
       as (entry & st & locals & cs & b & pre & g & post & extra & rest & m & fuel & -> & -> & (_ & Objects & Neg & _) & Active & B & Aligned & Prefix & Pick & One & Extra & Block & Placed & Interior & [End Begin] & Site').
     pose proof (proj1 Site) as X. pose proof (proj1 (RootCut.program _ _ _ _ _ _ _ _ _ _ _ _ _ Inv)) as Valid.
     destruct (original_interval true _ _ _ _ _ _ _ _ Aligned Prefix Pick (Original _ B)) as [Chunk All].
     destruct (Source _ Chunk) as (q & old & Src & Size).
-    destruct (access_interval true _ _ _ _ _ _ _ _ _ _ _ All Src ltac:(destruct k; exact I))
+    destruct (interval_from true _ _ _ _ _ _ _ _ _ _ _ _ All Src ltac:(destruct k; exact I))
       as (prior & lead & gap & locs & trail & Code & Lead & Gap & Skip & Trail & Count & Used).
     destruct (item_facts _ _ X) as (At & _ & Plan & Ctx & _). apply nth_error_In in At.
     pose proof (valid_function_temps _ _ Valid At) as Unique.
@@ -52,9 +52,9 @@ Proof.
       cbn [flat_map]. rewrite Code. apply in_or_app. left. apply in_or_app. right.
       destruct delta; [right; apply in_or_app; right|]; now left. }
     set (raw := Let d k (RawLoad t 0) [Tmp q]). set (check := original_guard q ptr side n rights al prior).
-    set (ins := prefix_code p ptr delta gap (check :: locs ++ raw :: (trail ++ extra) ++ rest)).
+    set (ins := prefix_code_from p donor ptr delta gap (check :: locs ++ raw :: (trail ++ extra) ++ rest)).
     assert (Pt : source g ++ extra ++ rest = lead ++ ins).
-    { rewrite Code. unfold ins,check,raw. destruct delta; cbn [prefix_code app];
+    { rewrite Code. unfold ins,check,raw. destruct delta; cbn [prefix_code_from app];
         repeat (rewrite <- app_assoc; cbn [app]); reflexivity. }
     rewrite Pt in Active,Inv,OpenPath,Account |- *.
     pose proof Inv as [Facts _ _ Program Path Replay _ Anchor _ _ Roots _ _].
@@ -65,7 +65,7 @@ Proof.
     pose proof (here _ _ _ _ _ _ _ _ Active) as Rep.
     destruct (RootPaths.frame _ _ _ _ _ _ _ _ Adapter Anchor (bounds_at _ _ _ _ _ _ _ _ Active))
       as ((_ & (_ & _ & _ & _ & Thread & _) & _) & Bounds & _).
-    assert (Eq : emitted x = checked_lines (context x) p delta side n rights al (rraw_load (context x) t k d)).
+    assert (Eq : emitted x = checked_lines_from (context x) p donor delta side n rights al (rraw_load (context x) t k d)).
     { unfold emitted. rewrite Act. apply Lines. }
     rewrite Eq in Interior,End,Placed,Begin,Site'.
     unfold load_ok in Good. cbn zeta in Good.
@@ -92,13 +92,16 @@ Proof.
       split; [exact D|]. split; [intros j J; exact (LocatedCuts.unique_class _ _ _ _ Unique J D)|].
       rewrite Pm. cbn [allocated_placement pm_home pm_lower]. unfold temp_home,lower_home. now rewrite H. }
     set (cur := cursor (fn x) st locals cs (b_label b) ins (b_jump b) m fuel).
-    assert (Use : In p (next_uses (lf_at (lc_frame cur)))).
-    { unfold cur,ins,check. cbn [cursor lf_at lc_frame]. now apply (checked_use pm). }
     pose proof Path as Initial. destruct Path as (ticks & init & first & Negative & Start & Path).
     assert (Reach : reached md ge outer cur).
     { exists ticks,init,first. split; [exact Negative|]. split; [exact Start|]. eapply SelectLiveness.append_core; [exact Path|now apply skip_locations]. }
     rewrite <- Inventory in PI,DI,Q.
+    destruct (donor_home x pm p donor ptr delta gap q side n rights al prior (locs ++ raw :: (trail ++ extra) ++ rest)
+      (b_label b) (b_jump b) slotP Pm (or_intror Supply) F PI LP Slot)
+      as (Use & DUse & Direct & MemberD & slotD & LDnr & SlotD).
     pose proof (RootReturn.typed w md ge outer cur Program Ready Reach p P Use PI) as Operand.
+    destruct (donor_value pm st donor (RootReturn.typed w md ge outer cur Program Ready Reach donor P DUse MemberD))
+      as (donorAddr & cap & Donor & Lower & Bits).
     assert (Body : body pm (context x) entry st u).
     { pose proof Rep as (pl & rc & Plan' & Ctx' & Body).
       cbn [SelectCopy.at_inst lc_frame lf_fn lf_store] in Plan',Ctx',Body. rewrite Plan in Plan'. injection Plan' as <-.
@@ -109,12 +112,12 @@ Proof.
     { intros name cls ofs Member Place. eapply (slots _ _ _ _ _ _ _ _ Active _ _ name cls ofs Plan Ctx);
         cbn [SelectCopy.at_inst lc_frame lf_fn]; rewrite <- Pm; [exact Member|now left]. }
     destruct (read_base a c lo x pm entry st u p slotP delta amount Pm PH Base PI LP Body Operand AtIndex Bounds)
-      as (addr & cap & Input & Lower & Bits & Fits & Move).
+      as (addr & addrCap & Input & _ & _ & Fits & Move).
     { intros ofs Place. eapply (slots _ _ _ _ _ _ _ _ Active _ _ p P ofs Plan Ctx);
         cbn [SelectCopy.at_inst lc_frame lf_fn]; rewrite <- Pm; [exact PI|now left]. }
-    assert (Access : slot_access (context x) c entry m u slotP S64 Read).
+    assert (Access : slot_access (context x) c entry m u slotD S64 Read).
     { apply slot_accessible; [exact Bounds| |exact (proj1 (body_frame _ _ _ _ _ Body))].
-      eapply (slots _ _ _ _ _ _ _ _ Active _ _ p P slotP Plan Ctx); cbn [SelectCopy.at_inst lc_frame lf_fn]; rewrite <- Pm; [exact PI|now right]. }
+      eapply (slots _ _ _ _ _ _ _ _ Active _ _ donor P slotD Plan Ctx); cbn [SelectCopy.at_inst lc_frame lf_fn]; rewrite <- Pm; [exact MemberD|now right]. }
     assert (U : forall n k j, In (n,k) (pm_temps pm) -> In (n,j) (pm_temps pm) -> j = k).
     { rewrite Inventory. intros name cls j I J. exact (LocatedCuts.unique_class _ _ _ _ Unique J I). }
     assert (Last : prepared_insts (trail ++ extra) = []).
@@ -122,26 +125,26 @@ Proof.
     pose proof Roots as (K & ro & arrays & Ret & _ & [Old _] & _). pose proof Program as (_ & Plain & Reads & Env).
     pose proof (local_locations ge lo [] (fn x) st locals cs (b_label b) lead ins (b_jump b) m fuel Lead) as Strip.
     destruct (RootReadFacts.follow _ _ _ _ _ _ K m ro u Valid Plain Reads Env (proj1 Inputs) Initial Strip Old) as (_ & _ & Current).
-    rewrite Inventory in PI. destruct (named_operand w md rt K m ro u (lc_frame cur) p _ slotP Honest Current PI Use Bits LP) as [Root Link].
+    rewrite Inventory in MemberD. destruct (named_operand w md rt K m ro u (lc_frame cur) donor _ slotD Honest Current MemberD DUse Bits LDnr) as [Root Link].
     assert (H : retained_on w md c cur u K ro arrays) by (apply ProviderLoan.retained; destruct Ret; constructor; assumption).
     assert (HD : integer_destination pm (context x) c entry m u d).
     { apply (load_destination _ x _ _ _ _ _ _ Ctx Pm DH Dst). intros ofs Place.
       apply slot_accessible; [exact Bounds| |exact (proj1 (body_frame _ _ _ _ _ Body))].
       eapply (slots _ _ _ _ _ _ _ _ Active _ _ d k ofs Plan Ctx); cbn [SelectCopy.at_inst lc_frame lf_fn]; rewrite <- Pm; [exact DI|now left]. }
     refine (load_segment_by (result:=fun _ => AdapterExit.checked OutsideStep w ge outer) (fun _ _ _ _ h => h) os md x a mode ge _ w c entry st locals cs (b_label b)
-      lead gap locs (trail ++ extra) rest (b_jump b) m fuel u p addr slotP delta amount cap n rights al (start os x)
+      lead gap locs (trail ++ extra) rest (b_jump b) m fuel u p donor addr addrCap donorAddr slotD delta amount cap n rights al (start os x)
       ptr q d t k z K ro arrays side prior Built Labels X Frame Kind Plan Ctx Width HD DI (fun j => U _ _ j DI)
       Lead Gap Skip Last F Q (fun j => U _ _ j Q) Ghost Size Span
-      (Move _) Fits Offset Slot Access Input Lower Root Link
+      (Move _) Fits Offset SlotD Access Input Direct Donor Lower Root Link
       (conj Count (fun _ => ex_intro _ outer (conj Program (conj Inputs (conj Reach
         (RootAccessPath.replay_local _ _ _ _ _ _ Program Inputs Replay Strip))))))
-      H Rep (report_at w md os a c inner entry _ u K m ro (lc_frame cur) p _ slotP _ _ _ _
-        Loan Thread Active Plan Ctx Body Current PI Use Bits LP)
+      H Rep (report_at w md os a c inner entry _ u K m ro (lc_frame cur) donor _ slotD _ _ _ _
+        Loan Thread Active Plan Ctx Body Current MemberD DUse Bits LDnr)
       Placed Interior _).
     intros next v More [_ [last ->]] State Effect (mid & PrefixRun & Mid & Mem & Step).
     rewrite End. apply as_tree, SelectRun.leaf. unfold ProviderLoan.next. rewrite End. apply RootSegment.local_leaf.
     pose proof (RootReadFacts.prefix _ _ _ _ _ _ _ _ _ Program (proj1 Inputs) Initial PrefixRun Step Effect eq_refl
-      (eq_sym (access_declarations lead p ptr delta gap q side n rights al prior locs raw (trail ++ extra) rest Lead Gap Skip Last I))) as Full.
+      (eq_sym (declarations_from lead p donor ptr delta gap q side n rights al prior locs raw (trail ++ extra) rest Lead Gap Skip Last I))) as Full.
     destruct (RootAdvance.advance OutsideStep w md os a ge outer inner Adapter sites entry _ u _ v _ _
       (SelectRuntime.linked_origins _ _ Honest) Inv OpenPath Active At ltac:(discriminate) State Full
       ltac:(split; [reflexivity|]; split; [exact Objects|]; split; [exact Neg|discriminate]) Begin) as [Now Later].

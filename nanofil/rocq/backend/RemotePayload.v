@@ -106,7 +106,7 @@ Proof.
     (cuts os md) combined (cuts os md) (fun _ H => H) false l pc u _).
   set (mode := ProviderLoan.restricted a route). set (c := PacketTransfer.physical outer).
   destruct (access_site true store_item os md x Ok) as (ord & eb & off & e & Act & Test & Empty & Original).
-  destruct (store_shape x e Test) as (p & ptr & delta & side & n & al & d & t & Good & Lines & Source).
+  destruct (store_shape x e Test) as (p & donor & ptr & delta & side & n & al & d & t & Supply & Good & Lines & Source).
   destruct Site as (X & Fn & Listing & Match). unfold matches in Match. rewrite Act in Match.
   assert (Here : pc = start os x /\ instruction_at x ord eb off e (lf_at (lc_frame l))).
   { destruct (lf_at _) as [|name [pred|]|]; try contradiction. destruct Match as [Here|[R _]]; [exact Here|].
@@ -129,7 +129,7 @@ Proof.
     destruct Site as (b & pre & g & post & B & E & Aligned & Prefix & Pick & Point & _).
     destruct (original_interval true _ _ _ _ _ _ _ _ Aligned Prefix Pick (Original _ B)) as [Chunk All].
     destruct (Source _ Chunk) as (q & old & Src & Size).
-    destruct (access_interval true _ _ _ _ _ _ _ _ _ _ _ All Src I)
+    destruct (interval_from true _ _ _ _ _ _ _ _ _ _ _ _ All Src I)
       as (prior & lead & gap & locs & trail & Code & Lead & Gap & Skip & Trail & Count & Used).
     destruct (item_facts _ _ X) as (At & _ & Plan & Ctx & _). apply nth_error_In in At.
     pose proof (valid_function_temps _ _ Valid At) as Unique.
@@ -144,9 +144,9 @@ Proof.
       as ([Cut' Begin] & extra & rest & Tail & Extra & Site').
     rewrite <- app_assoc in Tail. cbn [app] in Tail. rewrite Code,Tail,<- app_assoc in Point.
     set (raw := RawStore t 0 d (Tmp q)). set (check := original_guard q ptr side n Write al prior).
-    set (ins := prefix_code p ptr delta gap (check :: locs ++ raw :: (trail ++ extra) ++ rest)).
+    set (ins := prefix_code_from p donor ptr delta gap (check :: locs ++ raw :: (trail ++ extra) ++ rest)).
     assert (Pt : pt = Exec (b_label b) (lead ++ ins) (b_jump b)).
-    { rewrite Point. unfold ins,check,raw. destruct delta; cbn [prefix_code app];
+    { rewrite Point. unfold ins,check,raw. destruct delta; cbn [prefix_code_from app];
         repeat (rewrite <- app_assoc; cbn [app]); reflexivity. }
     clear Point. subst pt.
     assert (End : (start os x + List.length (emitted x))%nat =
@@ -157,7 +157,7 @@ Proof.
     assert (Interior : forall j, (start os x < j < start os x + List.length (emitted x))%nat -> cuts os md j = false).
     { intros j Range. apply (window_interior os md x (start os x) j Built X (Nat.le_refl _)).
       unfold window. rewrite Empty,Nat.sub_diag. exact Range. }
-    assert (Eq : emitted x = checked_lines (context x) p delta side n Write al (rraw_store (context x) t d)).
+    assert (Eq : emitted x = checked_lines_from (context x) p donor delta side n Write al (rraw_store (context x) t d)).
     { unfold emitted. rewrite Act. apply Lines. }
     rewrite Eq in Interior,End,Placed.
     unfold store_ok in Good. cbn zeta in Good.
@@ -188,13 +188,16 @@ Proof.
       split; [exact D|]. split; [intros j J; exact (LocatedCuts.unique_class _ _ _ _ Unique J D)|].
       rewrite Pm. cbn [allocated_placement pm_home pm_lower]. unfold temp_home,lower_home. now rewrite H. }
     set (cur := cursor (fn x) st locals cs (b_label b) ins (b_jump b) m fuel).
-    assert (Use : In p (next_uses (lf_at (lc_frame cur)))).
-    { unfold cur,ins,check. cbn [cursor lf_at lc_frame]. now apply (SelectAccessPath.checked_use pm). }
     rewrite <- Inventory in PI,Q.
     pose proof (local_locations ge lo [] (fn x) st locals cs (b_label b) lead ins (b_jump b) m fuel Lead) as Strip.
     pose proof (RemoteReplay.local _ _ _ _ _ _ _ _ Program Parent Replay Strip) as Now.
     pose proof (proj1 (ConvertedLive.typed _ _ _ _ _ _ _ _ _ _ _ Program Entry Now)) as Typed.
+    destruct (donor_home x pm p donor ptr delta gap q side n Write al prior (locs ++ raw :: (trail ++ extra) ++ rest)
+      (b_label b) (b_jump b) slotP Pm (or_intror Supply) F PI LP Slot)
+      as (Use & DUse & SameBase & MemberD & slotD & LDnr & SlotD).
     pose proof (Typed p P Use PI) as Operand.
+    destruct (donor_value pm st donor (Typed donor P DUse MemberD))
+      as (donorAddr & cap & Donor & Lower & Bits).
     assert (Body : body pm (context x) entry st u).
     { pose proof Rep as (pl & rc & Plan' & Ctx' & Body).
       cbn [lc_frame lf_fn lf_store] in Plan',Ctx',Body. rewrite Plan in Plan'. injection Plan' as <-.
@@ -205,12 +208,12 @@ Proof.
     { intros name cls ofs Member Place. eapply (slots _ _ _ _ _ _ _ _ Active _ _ name cls ofs Plan Ctx);
         cbn [lc_frame lf_fn]; rewrite <- Pm; [exact Member|now left]. }
     destruct (read_base a c lo x pm entry st u p slotP delta amount Pm PH Base PI LP Body Operand AtIndex Bounds)
-      as (baseAddr & cap & Input & Lower & Bits & Fits & Move).
+      as (baseAddr & addrCap & Input & _ & _ & Fits & Move).
     { intros ofs Place. eapply (slots _ _ _ _ _ _ _ _ Active _ _ p P ofs Plan Ctx);
         cbn [lc_frame lf_fn]; rewrite <- Pm; [exact PI|now left]. }
-    assert (Access : slot_access (context x) c entry m u slotP S64 Read).
+    assert (Access : slot_access (context x) c entry m u slotD S64 Read).
     { apply slot_accessible; [exact Bounds| |exact (proj1 (body_frame _ _ _ _ _ Body))].
-      eapply (slots _ _ _ _ _ _ _ _ Active _ _ p P slotP Plan Ctx); cbn [lc_frame lf_fn]; rewrite <- Pm; [exact PI|now right]. }
+      eapply (slots _ _ _ _ _ _ _ _ Active _ _ donor P slotD Plan Ctx); cbn [lc_frame lf_fn]; rewrite <- Pm; [exact MemberD|now right]. }
     assert (U : forall n k j, In (n,k) (pm_temps pm) -> In (n,j) (pm_temps pm) -> j = k).
     { rewrite Inventory. intros name cls j I J. exact (LocatedCuts.unique_class _ _ _ _ Unique J I). }
     assert (Last : prepared_insts (trail ++ extra) = []).
@@ -218,18 +221,18 @@ Proof.
     destruct Roots as (K & ro & arrays & Ret & _ & Old & Parents & Scanned & Free).
     pose proof (proj1 (RemoteSnapshot.pointers _ _ _ _ _ _ _ _ _ _ _ Program Entry Replay)) as Past.
     destruct (BufferedClearPayload.follow_body _ _ _ _ _ K m ro u Valid Plain Reads Env Past Strip (proj1 Old)) as (_ & _ & Current).
-    rewrite Inventory in PI. destruct (named_operand w md rt K m ro u (lc_frame cur) p _ slotP Honest Current PI Use Bits LP) as [Root Link].
+    rewrite Inventory in MemberD. destruct (named_operand w md rt K m ro u (lc_frame cur) donor _ slotD Honest Current MemberD DUse Bits LDnr) as [Root Link].
     assert (H : retained_on w md outer cur u K ro arrays) by (destruct Ret; constructor; assumption).
     destruct (suspended_at _ _ _ _ _ _ _ _ Active) as [ls [Chain Callers]].
     pose proof (area _ _ _ _ _ _ _ _ Active _ _ Plan Ctx) as Room.
     refine (store_segment_with guard_at (fun _ _ _ _ _ h => h) (result:=fun _ => ConvertedDelivery.returned OutsideStep w ge call outer)
       (fun _ _ _ _ h => h) os md x a mode ge _ w c st locals cs (b_label b)
-      lead gap locs (trail ++ extra) rest (b_jump b) m fuel u p baseAddr slotP delta amount cap n al (start os x)
+      lead gap locs (trail ++ extra) rest (b_jump b) m fuel u p donor baseAddr addrCap donorAddr slotD delta amount cap n al (start os x)
       ptr q d t k z entry ls K ro arrays side prior (call_machine inner) Built Labels X Frame Kind Width Class DataOK
-      Lead Gap Skip Last F Q (fun j => U _ _ j Q) Ghost Size Span (Move _) Fits Offset Slot Access Input Lower
+      Lead Gap Skip Last F Q (fun j => U _ _ j Q) Ghost Size Span (Move _) Fits Offset SlotD Access Input SameBase Donor Lower
       Root Link
-      (report_at w md os a c inner entry _ u K m ro (lc_frame cur) p _ slotP _ _ _ _
-        Loan Thread Active Plan Ctx Body Current PI Use Bits LP)
+      (report_at w md os a c inner entry _ u K m ro (lc_frame cur) donor _ slotD _ _ _ _
+        Loan Thread Active Plan Ctx Body Current MemberD DUse Bits LDnr)
       (RemoteStore.guard _ _ _ _ _ _ _ _ _ _ _ _ _ Program Entry Now Count)
       (ProviderLoan.retained _ _ _ _ _ _ _ _ H) Sub Chain Body Room _ Placed Interior _).
     { intros next More. exact (proj1 (ConvertedLive.typed_after _ _ _ _ _ _ _ _ _ _ _ _ Program Entry Now More)). }

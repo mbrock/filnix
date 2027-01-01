@@ -35,25 +35,26 @@ Definition accepts := accepts_by false.
 (** Both kinds of load start with the same address calculation and
     check. The raw instruction determines which result the frame saves. *)
 Lemma shape x e xs : item x e = true -> selected_chunk xs e ->
-  exists p ptr delta side n rights al d k op q old,
-    xs = prefix p ptr delta ++ [prepared_guard q (Tmp ptr) side n rights al old; Let d k op [Tmp q]] /\
+  exists p donor ptr delta side n rights al d k op q old,
+    (donor = p \/ supplies_lower x p donor delta) /\
+    xs = prefix_from p donor ptr delta ++ [prepared_guard q (Tmp ptr) side n rights al old; Let d k op [Tmp q]] /\
     (match k,op with A,Check _ _ _ _ => False | _,_ => True end) /\
     ((exists t, op = RawLoad t 0 /\ load_ok x p ptr delta n rights al d k t = true /\ supported_check n al /\
-       forall b, reinst_lines (context x) b e = checked_lines (context x) p delta side n rights al (rraw_load (context x) t k d)) \/
-     (exists idx es, op = RawLoadPointer 0 es /\ k = P /\ n = 8 /\ rights = Read /\ al = 8 /\
+       forall b, reinst_lines (context x) b e = checked_lines_from (context x) p donor delta side n rights al (rraw_load (context x) t k d)) \/
+     (exists idx es, donor = p /\ op = RawLoadPointer 0 es /\ k = P /\ n = 8 /\ rights = Read /\ al = 8 /\
        pointer_ok x p ptr delta d = true /\ (es = load_effects \/ es = [AtomicRead]) /\
        forall b, reinst_lines (context x) b e = checked_lines (context x) p delta side 8 Read 8
          (flat_map (pointer_load_effect (rc_cx (context x)) b idx) es ++ rflight_store (context x) d))).
 Proof.
   intros Test Chunk. apply orb_true_iff in Test as [Scalar|Pointer].
-  - destruct (load_shape _ _ Scalar) as (p & ptr & delta & side & n & r & al & d & k & t & Good & Lines & Source).
+  - destruct (load_shape _ _ Scalar) as (p & donor & ptr & delta & side & n & r & al & d & k & t & Supply & Good & Lines & Source).
     destruct (Source _ Chunk) as (q & old & Src & Size).
-    exists p,ptr,delta,side,n,r,al,d,k,(RawLoad t 0),q,old. split; [exact Src|].
+    exists p,donor,ptr,delta,side,n,r,al,d,k,(RawLoad t 0),q,old. split; [now right|]. split; [exact Src|].
     split; [destruct k; exact I|]. left. exists t. auto.
   - destruct (pointer_shape _ _ Pointer) as (p & ptr & delta & side & d & idx & es & Good & Cases & Lines & Source).
     destruct (Source _ Chunk) as (q & old & Src).
-    exists p,ptr,delta,side,8,Read,8,d,P,(RawLoadPointer 0 es),q,old. split; [exact Src|].
-    split; [exact I|]. right. exists idx,es. do 5 (split; [reflexivity|]). tauto.
+    exists p,p,ptr,delta,side,8,Read,8,d,P,(RawLoadPointer 0 es),q,old. split; [now left|]. split; [exact Src|].
+    split; [exact I|]. right. exists idx,es. do 6 (split; [reflexivity|]). tauto.
 Qed.
 
 (** The source pointer must still be live when the processor reads
@@ -114,18 +115,18 @@ Proof.
     length (flat_map (reinst_lines (context x) (eb_label eb)) (firstn off (eb_insts eb))) + length (reinst_lines (context x) (eb_label eb) e))%nat) by (unfold start,emitted; now rewrite Act).
   rewrite <- AtEnd in End,Begin,Site'.
   destruct (original_interval true _ _ _ _ _ _ _ _ Aligned Prefix Pick (Original _ B)) as [Chunk All].
-  destruct (shape _ _ _ Test Chunk) as (p & ptr & delta & side & n & rights & al & d & k & op & q & old & Src & Raw & Cases).
-  destruct (access_interval true _ p ptr delta q side n rights al old (Let d k op [Tmp q]) All Src Raw)
+  destruct (shape _ _ _ Test Chunk) as (p & donor & ptr & delta & side & n & rights & al & d & k & op & q & old & Supply & Src & Raw & Cases).
+  destruct (interval_from true _ p donor ptr delta q side n rights al old (Let d k op [Tmp q]) All Src Raw)
     as (prior & lead & gap & locs & trail & Code & Lead & Gap & Skip & Trail & Count & _).
   set (raw := Let d k op [Tmp q]). set (check := original_guard q ptr side n rights al prior).
-  set (ins := prefix_code p ptr delta gap (check :: locs ++ raw :: (trail ++ extra) ++ rest)).
+  set (ins := prefix_code_from p donor ptr delta gap (check :: locs ++ raw :: (trail ++ extra) ++ rest)).
   assert (Pt : source g ++ extra ++ rest = lead ++ ins).
-  { rewrite Code. unfold ins,check,raw. destruct delta; cbn [prefix_code app];
+  { rewrite Code. unfold ins,check,raw. destruct delta; cbn [prefix_code_from app];
       repeat (rewrite <- app_assoc; cbn [app]); reflexivity. }
   assert (Inside : forall i, In i (check :: locs ++ raw :: trail) -> In i (b_insts b)).
   { rewrite (proj1 (proj2 (proj2 Aligned))),flat_map_app. cbn [flat_map].
     rewrite Code. intros i Member. apply in_or_app. left. apply in_or_app. right. apply in_or_app. left. apply in_or_app. right.
-    destruct delta; cbn [prefix_code]; [right; apply in_or_app; right|]; exact Member. }
+    destruct delta; cbn [prefix_code_from]; [right; apply in_or_app; right|]; exact Member. }
   rewrite Act,B in Full.
   destruct (item_facts _ _ X) as (At & _ & Plan & Ctx & _). apply nth_error_In in At.
   pose proof (valid_function_temps _ _ Valid At) as Unique.
@@ -161,7 +162,7 @@ Proof.
   assert (Common : exists slotP, base_ok (context x) p delta = true /\ kept x p = true /\
     slot (rc_cx (context x)) (KLower (KTmp p)) = Some slotP /\ access_offset_ok x delta = true /\
     temp x p P = true /\ temp x d k = true /\ kept x d = true /\ folded pm p ptr delta).
-  { destruct Cases as [(t & _ & Good & _)|(idx & es & _ & -> & _ & _ & _ & Good & _)].
+  { destruct Cases as [(t & _ & Good & _)|(idx & es & _ & _ & -> & _ & _ & _ & Good & _)].
     1: unfold load_ok in Good; cbn zeta in Good; destruct (SelectLoadLine.scalar_load t k); [|discriminate].
     2: unfold pointer_ok in Good; cbn zeta in Good.
     all: destruct (base_ok _ _ _) eqn:Base; [|discriminate].
@@ -179,27 +180,30 @@ Proof.
   apply temp_member in PI,DI. rewrite <- Inventory in PI,DI,Q.
   assert (LP : pm_lower pm p = HSlot slotP).
   { rewrite Pm. cbn [allocated_placement pm_lower]. unfold lower_home,key_pm_loc. unfold kept in PH. now rewrite PH,Slot. }
-  assert (Use : In p (next_uses (lf_at (lc_frame cur)))).
-  { unfold cur,ins,check. cbn [cursor lf_at lc_frame]. now apply (SelectAccessPath.checked_use pm). }
+  destruct (donor_home x pm p donor ptr delta gap q side n rights al prior (locs ++ raw :: (trail ++ extra) ++ rest)
+    (b_label b) (b_jump b) slotP Pm Supply F PI LP Slot)
+    as (Use & DUse & Direct & MemberD & slotD & LDnr & SlotD).
   pose proof (Typed p P Use PI) as Operand.
+  destruct (donor_value pm st donor (Typed donor P DUse MemberD))
+    as (donorAddr & cap & Donor & Lower & Bits).
   destruct (read_offset ge x pm st entry u delta phys m Pm Body Index Bounds
     ltac:(intros sub name IsIndex; subst delta; apply (Typed name L); destruct sub; first [now left | right; now left]))
     as (amount & AtIndex & Offset).
   { intros name cls ofs Member Place. eapply (slots _ _ _ _ _ _ _ _ Active _ _ name cls ofs Plan Ctx);
       cbn [SelectCopy.at_inst lc_frame lf_fn]; rewrite <- Pm; [exact Member|now left]. }
   destruct (read_base a phys lo x pm entry st u p slotP delta amount Pm PH Base PI LP Body Operand AtIndex Bounds)
-    as (addr & cap & Input & Lower & Bits & Fits & Move).
+    as (addr & addrCap & Input & _ & _ & Fits & Move).
   { intros ofs Place. eapply (slots _ _ _ _ _ _ _ _ Active _ _ p P ofs Plan Ctx);
       cbn [SelectCopy.at_inst lc_frame lf_fn]; rewrite <- Pm; [exact PI|now left]. }
-  assert (AccessSlot : slot_access (context x) phys entry m u slotP S64 Read).
+  assert (AccessSlot : slot_access (context x) phys entry m u slotD S64 Read).
   { apply slot_accessible; [exact Bounds| |exact (proj1 (body_frame _ _ _ _ _ Body))].
-    eapply (slots _ _ _ _ _ _ _ _ Active _ _ p P slotP Plan Ctx); cbn [SelectCopy.at_inst lc_frame lf_fn]; rewrite <- Pm; [exact PI|now right]. }
-  rewrite Inventory in PI. destruct (named_operand w md rt K m ro u (lc_frame cur) p _ slotP Honest Current PI Use Bits LP) as [Root Link].
-  pose proof (report_at w md os a phys inner entry _ u K m ro (lc_frame cur) p _ slotP _ _ _ _
-    (conj Physical Low) TLS Active Plan Ctx Body Current PI Use Bits LP) as Report.
+    eapply (slots _ _ _ _ _ _ _ _ Active _ _ donor P slotD Plan Ctx); cbn [SelectCopy.at_inst lc_frame lf_fn]; rewrite <- Pm; [exact MemberD|now right]. }
+  rewrite Inventory in MemberD. destruct (named_operand w md rt K m ro u (lc_frame cur) donor _ slotD Honest Current MemberD DUse Bits LDnr) as [Root Link].
+  pose proof (report_at w md os a phys inner entry _ u K m ro (lc_frame cur) donor _ slotD _ _ _ _
+    (conj Physical Low) TLS Active Plan Ctx Body Current MemberD DUse Bits LDnr) as Report.
   set (route := ProviderLoan.restricted a mode).
   set (result := fun _ : function_call => ConvertedDelivery.returned E w ge call c).
-  destruct Cases as [(t & Op & Good & Size & Lines)|(idx & es & Op & Class & Width & Rights & Align & Good & Effects & Lines)].
+  destruct Cases as [(t & Op & Good & Size & Lines)|(idx & es & Same & Op & Class & Width & Rights & Align & Good & Effects & Lines)].
   - subst op. unfold load_ok in Good. cbn zeta in Good.
     destruct (SelectLoadLine.scalar_load t k) as [z|] eqn:Width; [|discriminate].
     rewrite Base,Slot,Index in Good. destruct (has_location _ _) eqn:Dst; [|discriminate].
@@ -211,9 +215,9 @@ Proof.
       eapply (slots _ _ _ _ _ _ _ _ Active _ _ d k ofs Plan Ctx); cbn [SelectCopy.at_inst lc_frame lf_fn]; rewrite <- Pm; [exact DI|now left]. }
     unfold emitted in Placed,Interior,End,Begin,Site'. rewrite Act,Lines in Placed,Interior,End,Begin,Site'.
     refine (load_segment_with guard_at (fun _ _ _ _ _ h => h) (result:=result) (fun _ _ _ _ h => h) os md x a route ge _ w phys entry st locals cs (b_label b)
-      lead gap locs (trail ++ extra) rest (b_jump b) m fuel u p addr slotP delta amount cap n rights al (start os x)
+      lead gap locs (trail ++ extra) rest (b_jump b) m fuel u p donor addr addrCap donorAddr slotD delta amount cap n rights al (start os x)
       ptr q d t k z K ro arrays side prior Built Labels X Frame Kind Plan Ctx Width HD DI (fun j => U _ _ j DI)
-      Lead Gap Skip Last F Q (fun j => U _ _ j Q) Ghost Size Span (Move _) Fits Offset Slot AccessSlot Input Lower Root Link
+      Lead Gap Skip Last F Q (fun j => U _ _ j Q) Ghost Size Span (Move _) Fits Offset SlotD AccessSlot Input Direct Donor Lower Root Link
       Earlier (ProviderLoan.retained _ _ _ _ _ _ _ _ HereHeap) Rep Report Placed Interior _).
     intros next v More [_ [last ->]] State Effect (mid & Path & Mid & Mem & Step).
     rewrite End. apply as_tree,SelectRun.leaf. unfold ProviderLoan.next. rewrite End. apply as_tree,SelectRun.leaf.
@@ -225,7 +229,7 @@ Proof.
       split; [exact Effect|]. exists results. split; [eapply rt_trans; [apply local_prefix; exact Path|exact Steps]|].
       split.
       * split; [reflexivity|]. split; [|now rewrite Fn in Words]. symmetry.
-        exact (access_declarations lead p ptr delta gap q side n rights al prior locs raw (trail ++ extra) rest Lead Gap Skip Last I).
+        exact (declarations_from lead p donor ptr delta gap q side n rights al prior locs raw (trail ++ extra) rest Lead Gap Skip Last I).
       * split; [unfold writes_lower in Write; now rewrite Fn in Write|].
         intros name off' cap' Home Align Cell. rewrite <- Fn in Home.
         destruct (Slots name off' cap' Home Align Cell) as [Same|[(src & val & srcOff & Member & Need & Read & Tag & Slot' & Value)|Zero]]; auto.
@@ -233,7 +237,8 @@ Proof.
         { unfold lo,layout_of in Member. now rewrite LocatedNeed.allocated_inventory in Member. }
         destruct (Keep src Need Temp ltac:(tauto) srcOff Slot') as [Before Eq].
         rewrite Eq in Read. rewrite Fn in Member,Slot'. auto 8.
-  - subst op k n rights al. destruct Effects as [-> | ->].
+  - subst op k n rights al donor. rewrite Input in Donor. injection Donor as <- ->.
+    rewrite Slot in SlotD. injection SlotD as <-. destruct Effects as [-> | ->].
     2: { apply forallb_forall with (x:=raw) in Full; [discriminate|]. apply Inside. right. apply in_or_app. right. now left. }
     unfold pointer_ok in Good. cbn zeta in Good. rewrite Base,Slot,Index in Good.
     destruct (slot (rc_cx (context x)) (KLower (KTmp d))) as [dest|] eqn:Dest; [|discriminate].

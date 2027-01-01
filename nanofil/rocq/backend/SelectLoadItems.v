@@ -24,17 +24,17 @@ Proof.
   all: split; [reflexivity|eexists; split; reflexivity].
 Qed.
 
-Lemma complete md sy x eb e p ptr delta side n r al d k t :
+Lemma complete md sy x eb e p donor ptr delta side n r al d k t :
   valid md = Some true -> In (IFunc (fn x)) md -> lower_function sy (fn x) = Some (lowered x) ->
   allocated_context sy (fn x) (lowered x) = Some (context x) -> Amd64Frame.frame_encodable (rc_cx (context x)) ->
   In eb (allocated_blocks (lowered x)) -> In e (eb_insts eb) ->
-  form p n r al (ALoad d k t 0 (AtValue (Tmp ptr))) ptr delta side e -> t <> LdX -> load_item x e = true.
+  form p n r al (ALoad d k t 0 (AtValue (Tmp ptr))) donor ptr delta side e -> t <> LdX -> load_item x e = true.
 Proof.
   intros V M Low C Frame B I Shape Small.
-  destruct (transfer md sy x V M Low C Frame _ _ _ _ _ _ _ _ _ _
+  destruct (transfer md sy x V M Low C Frame _ _ _ _ _ _ _ _ _ _ _
     (fun q => Let d k (RawLoad t 0) [Tmp q]) (XLoad t) Read B I Shape eq_refl
     (fun q i => load_source i q _ _ _ _) (fun _ => eq_refl))
-    as ((Base & Off & Temp & Kept & [slot Slot] & Link & Kind & Ptr) & Bound & _ & b & q & Block & At & Valid).
+    as (((Base & Off & Temp & Kept & [slot Slot] & Link & Kind & Ptr) & Supply) & Bound & _ & b & q & Block & At & Valid).
   assert (Good : op_result_ok (RawLoad t 0) k = true).
   { destruct k; cbn [valid_inst] in Valid; repeat rewrite andb_true_iff in Valid; tauto. }
   destruct (scalar _ _ Small Good) as (Class & z & Size & Bytes).
@@ -52,7 +52,8 @@ Proof.
   inversion Shape; subst.
   - destruct side; exact Ok.
   - destruct t0,r; cbn [load_item adjust_op index_args ck_write ck_size ck_align rights_write];
-      repeat rewrite (proj2 (name_eqb_true _ _) eq_refl); exact Ok.
+      cbn [supplies_lower] in Supply; repeat rewrite (proj2 (name_eqb_true _ _) eq_refl);
+      try rewrite Supply; exact Ok.
 Qed.
 
 (** The address setup and the access have no local calls. A branch
@@ -80,10 +81,10 @@ Proof.
     end; reflexivity.
 Qed.
 
-Lemma local_check rc p delta side n r al tail : forallb no_local tail = true ->
-  forallb no_local (SelectAccessRun.checked_lines rc p delta side n r al tail) = true.
+Lemma local_check rc p donor delta side n r al tail : forallb no_local tail = true ->
+  forallb no_local (SelectAccessRun.checked_lines_from rc p donor delta side n r al tail) = true.
 Proof.
-  intro Tail. unfold SelectAccessRun.checked_lines. rewrite !forallb_app,setup,Tail,!andb_true_iff.
+  intro Tail. unfold SelectAccessRun.checked_lines_from. rewrite !forallb_app,setup,Tail,!andb_true_iff.
   repeat split.
   - unfold rlower_load,lower_load,slot_load,with_slot. destruct (slot _ _); reflexivity.
   - unfold guard_lines,heap_check,Amd64Access.aligned_check,access_check,upper_check,write_check,align_check.
@@ -93,7 +94,7 @@ Qed.
 
 Lemma local_lines x e label : load_item x e = true -> forallb no_local (reinst_lines (context x) label e) = true.
 Proof.
-  intro Item. destruct (load_shape _ _ Item) as (p & ptr & delta & side & n & r & al & d & k & t & Ok & Lines & _).
+  intro Item. destruct (load_shape _ _ Item) as (p & donor & ptr & delta & side & n & r & al & d & k & t & _ & Ok & Lines & _).
   rewrite Lines. apply local_check. unfold load_ok in Ok.
   destruct (SelectLoadLine.scalar_load t k) eqn:Size; [|discriminate].
   unfold rraw_load,slot_store,with_slot. cbn zeta. destruct (nm_find d _); [|destruct (slot _ (KTmp d))];
@@ -102,16 +103,15 @@ Qed.
 
 (** ## The remaining source test
 
-    A flight can legally take its lower from a different pointer.
-    The indexed load rule needs the address and the lower to come
-    from the same pointer. Fusion itself checks that the raw access
-    reads the result of that flight. *)
+    The flight may take its lower from a different pointer. The allocator
+    keeps both inputs, and fusion checks that the raw access reads
+    the result of the flight. *)
 Definition scalar_type t := match t with LdX => false | _ => true end.
 Definition ordinary e := match e with
   | EPlain _ (PInst (FFused (HalfCheck _ 0 _ _ _ | Check 0 _ _ _) (ALoad _ _ t 0 (AtValue (Tmp _)))))
   | EFlightFused _ _ _ Copy [FValue _] (LowerOf (Tmp _)) _ (ALoad _ _ t 0 (AtValue (Tmp _))) => scalar_type t
-  | EFlightFused _ _ _ (Add | Sub) [FAddress (Tmp p); FValue _] (LowerOf (Tmp base)) _
-      (ALoad _ _ t 0 (AtValue (Tmp _))) => name_eqb p base && scalar_type t
+  | EFlightFused _ _ _ (Add | Sub) [FAddress (Tmp _); FValue _] (LowerOf (Tmp _)) _
+      (ALoad _ _ t 0 (AtValue (Tmp _))) => scalar_type t
   | _ => false end.
 
 Lemma necessary x e : load_item x e = true -> ordinary e = true.
@@ -119,7 +119,7 @@ Proof.
   unfold load_item. repeat match goal with |- (match ?v with _ => _ end) = _ -> _ => destruct v; try discriminate end.
   all: rewrite ?andb_true_iff; intro H; repeat match goal with A : _ /\ _ |- _ => destruct A end;
     match goal with L : load_ok _ _ _ _ _ _ _ _ _ ?t = true |- _ =>
-      destruct t; try discriminate L; cbn [ordinary scalar_type]; try reflexivity; now rewrite andb_true_r end.
+      destruct t; try discriminate L; cbn [ordinary scalar_type]; reflexivity end.
 Qed.
 
 Lemma sufficient md sy x eb e : valid md = Some true -> In (IFunc (fn x)) md ->
@@ -129,22 +129,23 @@ Lemma sufficient md sy x eb e : valid md = Some true -> In (IFunc (fn x)) md ->
 Proof.
   intros V M Low C Frame B I. unfold ordinary.
   repeat match goal with |- (match ?v with _ => _ end) = _ -> _ => destruct v; try discriminate end.
-  all: try (rewrite andb_true_iff,name_eqb_true; intros [-> Small]); try intro Small.
+  all: intro Small.
   all: try match goal with ck : check_kind |- _ =>
     destruct (SelectAccessItems.folded _ _ _ _ _ _ _ _ _ _ B I) as (pb & _ & _ & _ & Place & _);
     injection Place as <-; destruct ck as [bytes [] al] end.
   all: lazymatch type of I with
     | In (EPlain ?i (PInst (FFused (Check _ ?n ?r ?al) (ALoad ?d ?k ?t _ (AtValue (Tmp ?p)))))) _ =>
-        exact (complete md sy x _ _ _ _ _ _ _ _ _ _ _ _ V M Low C Frame B I
+        exact (complete md sy x _ _ _ _ _ _ _ _ _ _ _ _ _ V M Low C Frame B I
           (direct p n r al (ALoad d k t 0 (AtValue (Tmp p))) i None) ltac:(intro E; subst; discriminate))
     | In (EPlain ?i (PInst (FFused (HalfCheck ?bd _ ?n ?r ?al) (ALoad ?d ?k ?t _ (AtValue (Tmp ?p)))))) _ =>
-        exact (complete md sy x _ _ _ _ _ _ _ _ _ _ _ _ V M Low C Frame B I
+        exact (complete md sy x _ _ _ _ _ _ _ _ _ _ _ _ _ V M Low C Frame B I
           (direct p n r al (ALoad d k t 0 (AtValue (Tmp p))) i (Some bd)) ltac:(intro E; subst; discriminate))
     | In (EFlightFused ?i ?j ?ptr ?o ?args (LowerOf (Tmp ?p)) (mkKind ?n ?w ?al) ?a) _ =>
         let t := match o with Copy => constr:(Unchanged) | Add => constr:(Increase) | Sub => constr:(Decrease) end in
+        let base := match args with [FValue _] => constr:(p) | [FAddress (Tmp ?b);_] => constr:(b) end in
         let y := match args with [FValue ?v] => constr:(v) | [_;FValue ?v] => constr:(v) end in
-        exact (complete md sy x _ _ _ _ _ _ _ _ _ _ _ _ V M Low C Frame B I
-          (indexed p n (if w then Write else Read) al a i j ptr t y) ltac:(intro E; subst; discriminate))
+        exact (complete md sy x _ _ _ _ _ _ _ _ _ _ _ _ _ V M Low C Frame B I
+          (indexed base n (if w then Write else Read) al a i j ptr t y p ltac:(congruence)) ltac:(intro E; subst; discriminate))
   end.
 Qed.
 

@@ -45,16 +45,16 @@ Hypothesis M : In (IFunc f) md.
 Hypothesis Low : lower_function sy f = Some pl.
 Hypothesis C : allocated_context sy f pl = Some (context x).
 
-Lemma payload eb e p ptr delta side n r al w v k :
+Lemma payload eb e p donor ptr delta side n r al w v k :
   In eb (allocated_blocks pl) -> In e (eb_insts eb) ->
-  form p n r al (AStore w 0 v (AtValue (Tmp ptr))) ptr delta side e ->
+  form p n r al (AStore w 0 v (AtValue (Tmp ptr))) donor ptr delta side e ->
   inputs x p ptr delta n r al -> (k = W \/ k = L \/ k = Single \/ k = Double) ->
   valid_use (temp_defs f) k v = true -> store_value x v k = true.
 Proof.
   intros B I Shape Inputs Class Use. destruct v as [v|z|]; [|reflexivity|discriminate].
   destruct (payload_class _ _ _ Class Use) as (h & D & H & NotPtr & Width).
   assert (Live : In v (materialized f (allocated_blocks pl))).
-  { destruct Shape as [i side|i j erased t y].
+  { destruct Shape as [i side|i j erased t y donor CopyOnly].
     - eapply SelectAccessItems.plain; [exact Low|exact B|exact I|now left|exact D|exact H].
     - destruct Inputs as (_ & _ & _ & _ & _ & _ & _ & Temp & _).
       apply existsb_exists in Temp as ([a t0] & Decl & Test).
@@ -74,18 +74,18 @@ Qed.
 
 (** The source check must authorize a write. It must cover every
     byte stored, even when the store uses only part of a register. *)
-Lemma complete eb e p ptr delta side n r al w v :
+Lemma complete eb e p donor ptr delta side n r al w v :
   Amd64Frame.frame_encodable (rc_cx (context x)) -> In eb (allocated_blocks pl) -> In e (eb_insts eb) ->
-  form p n r al (AStore w 0 v (AtValue (Tmp ptr))) ptr delta side e ->
+  form p n r al (AStore w 0 v (AtValue (Tmp ptr))) donor ptr delta side e ->
   w <> Wx -> store_item x e = true.
 Proof.
   intros Frame B I Shape Small.
-  destruct (transfer md sy x V M Low C Frame _ _ _ _ _ _ _ _ _ _
+  destruct (transfer md sy x V M Low C Frame _ _ _ _ _ _ _ _ _ _ _
     (fun q => RawStore w 0 v (Tmp q)) (XWidth w) Write B I Shape eq_refl
     (fun q i => store_source i q _ _ _) (fun _ => eq_refl))
-    as (Inputs & Bound & Permit & b & q & Block & At & Valid).
+    as ([Inputs Supply] & Bound & Permit & b & q & Block & At & Valid).
   destruct (scalar _ _ _ _ _ Small Valid) as (z & k & Size & Class & Bytes & Use & Width).
-  pose proof (payload _ _ _ _ _ _ _ _ _ _ _ _ B I Shape Inputs Width Use) as Stored.
+  pose proof (payload _ _ _ _ _ _ _ _ _ _ _ _ _ B I Shape Inputs Width Use) as Stored.
   destruct Inputs as (Base & Off & Temp & Kept & [slot Slot] & Link & Kind & Ptr).
   assert (R : r = Write) by (destruct r; discriminate || reflexivity). subst r.
   assert (Ok : store_ok x p ptr delta n al v w = true).
@@ -94,21 +94,21 @@ Proof.
   inversion Shape; subst.
   - destruct side; exact Ok.
   - destruct t; cbn [store_item adjust_op index_args ck_write ck_size ck_align rights_write];
-      repeat rewrite (proj2 (name_eqb_true _ _) eq_refl); exact Ok.
+      cbn [supplies_lower] in Supply; repeat rewrite (proj2 (name_eqb_true _ _) eq_refl);
+      try rewrite Supply; exact Ok.
 Qed.
 End File.
 
 (** ## The remaining source test
 
-    A copy takes its address from an integer and its [[lower]] from
-    a pointer. Addition and subtraction still require the base pointer
-    to supply the lower. Validation establishes the write permission. *)
+    A flight may take its address and its [[lower]] from different
+    inputs. The compiler keeps the donor in a frame slot. Validation establishes the write permission. *)
 Definition scalar_width w := match w with Wx => false | _ => true end.
 Definition ordinary e := match e with
   | EPlain _ (PInst (FFused (HalfCheck _ 0 _ _ _ | Check 0 _ _ _) (AStore w 0 _ (AtValue (Tmp _)))))
   | EFlightFused _ _ _ Copy [FValue _] (LowerOf (Tmp _)) _ (AStore w 0 _ (AtValue (Tmp _))) => scalar_width w
-  | EFlightFused _ _ _ (Add | Sub) [FAddress (Tmp p); FValue _] (LowerOf (Tmp base)) _
-      (AStore w 0 _ (AtValue (Tmp _))) => name_eqb p base && scalar_width w
+  | EFlightFused _ _ _ (Add | Sub) [FAddress (Tmp _); FValue _] (LowerOf (Tmp _)) _
+      (AStore w 0 _ (AtValue (Tmp _))) => scalar_width w
   | _ => false end.
 
 Lemma necessary x e : store_item x e = true -> ordinary e = true.
@@ -116,7 +116,7 @@ Proof.
   unfold store_item. repeat match goal with |- (match ?v with _ => _ end) = _ -> _ => destruct v; try discriminate end.
   all: rewrite ?andb_true_iff; intro H; repeat match goal with A : _ /\ _ |- _ => destruct A end;
     match goal with S : store_ok _ _ _ _ _ _ _ ?w = true |- _ =>
-      destruct w; try discriminate S; cbn [ordinary scalar_width]; try reflexivity; now rewrite andb_true_r end.
+      destruct w; try discriminate S; cbn [ordinary scalar_width]; reflexivity end.
 Qed.
 
 Lemma sufficient md sy x eb e : valid md = Some true -> In (IFunc (fn x)) md ->
@@ -126,28 +126,29 @@ Lemma sufficient md sy x eb e : valid md = Some true -> In (IFunc (fn x)) md ->
 Proof.
   intros V M Low C Frame B I. unfold ordinary.
   repeat match goal with |- (match ?v with _ => _ end) = _ -> _ => destruct v; try discriminate end.
-  all: try (rewrite andb_true_iff,name_eqb_true; intros [-> Small]); try intro Small.
+  all: intro Small.
   all: try match goal with ck : check_kind |- _ =>
     destruct (SelectAccessItems.folded _ _ _ _ _ _ _ _ _ _ B I) as (pb & _ & _ & _ & Place & _);
     injection Place as <-; destruct ck as [bytes [] al] end.
   all: lazymatch type of I with
     | In (EPlain ?i (PInst (FFused (Check _ ?n ?r ?al) (AStore ?w _ ?v (AtValue (Tmp ?p)))))) _ =>
-        eapply (complete md sy x V M Low C _ _ _ _ _ _ _ _ _ _ _ Frame B I
+        eapply (complete md sy x V M Low C _ _ _ _ _ _ _ _ _ _ _ _ Frame B I
           (direct p n r al (AStore w 0 v (AtValue (Tmp p))) i None))
     | In (EPlain ?i (PInst (FFused (HalfCheck ?bd _ ?n ?r ?al) (AStore ?w _ ?v (AtValue (Tmp ?p)))))) _ =>
-        eapply (complete md sy x V M Low C _ _ _ _ _ _ _ _ _ _ _ Frame B I
+        eapply (complete md sy x V M Low C _ _ _ _ _ _ _ _ _ _ _ _ Frame B I
           (direct p n r al (AStore w 0 v (AtValue (Tmp p))) i (Some bd)))
     | In (EFlightFused ?i ?j ?ptr ?o ?args (LowerOf (Tmp ?p)) (mkKind ?n ?write ?al) ?a) _ =>
         let t := match o with Copy => constr:(Unchanged) | Add => constr:(Increase) | Sub => constr:(Decrease) end in
+        let base := match args with [FValue _] => constr:(p) | [FAddress (Tmp ?b);_] => constr:(b) end in
         let y := match args with [FValue ?v] => constr:(v) | [_;FValue ?v] => constr:(v) end in
-        eapply (complete md sy x V M Low C _ _ _ _ _ _ _ _ _ _ _ Frame B I
-          (indexed p n (if write then Write else Read) al a i j ptr t y))
+        eapply (complete md sy x V M Low C _ _ _ _ _ _ _ _ _ _ _ _ Frame B I
+          (indexed base n (if write then Write else Read) al a i j ptr t y p ltac:(congruence)))
   end; intro E; subst; discriminate.
 Qed.
 
 Lemma local_lines x e label : store_item x e = true -> forallb no_local (reinst_lines (context x) label e) = true.
 Proof.
-  intro Item. destruct (store_shape _ _ Item) as (p & ptr & delta & side & n & al & v & w & Ok & Lines & _).
+  intro Item. destruct (store_shape _ _ Item) as (p & donor & ptr & delta & side & n & al & v & w & _ & Ok & Lines & _).
   rewrite Lines. apply SelectLoadItems.local_check. unfold store_ok in Ok.
   destruct w,v; try discriminate Ok; cbn [rraw_store EmitInst.width_value_class width_suffix];
     repeat match goal with
@@ -174,14 +175,16 @@ From Nanofil Require Import IRNotation Values Memory.
 (** These functions use the same integer as the address input and
     the stored value. We check both the store rule and the complete
     selector on the instruction the compiler emits. *)
-Definition emitted_store md op accepted := valid md = Some true /\
+Definition emitted_access f op := let md := [IFunc f] in valid md = Some true /\
   match force_pieces (module_code_allocated md) with
   | Some os => match Encode.encode_lines false (Amd64AuditCompiler.output_lines os) with
     | inl _ => true | _ => false end
   | None => false end = true /\
+  forallb (family md) (items md) = true /\
   existsb (fun x => match action x with
-    | Instruction _ _ _ (EFlightFused _ _ _ o _ _ _ (AStore _ _ _ _)) =>
-        op o && Bool.eqb (fam_store x) accepted && Bool.eqb (family md x) accepted
+    | Instruction _ _ _ (EFlightFused _ _ _ o _ _ _ a) =>
+        match o,op with Add,Add | Sub,Sub | Copy,Copy => true | _,_ => false end &&
+        match a with AStore _ _ _ _ => fam_store x | ALoad _ _ _ _ _ => fam_load x | _ => false end
     | _ => false end) (items md) = true.
 
 Definition copy_store donor := ir_fn{ "export" "copied"(P %"p", P %"other", L %"bits") -> RVoid {
@@ -190,24 +193,23 @@ Definition copy_store donor := ir_fn{ "export" "copied"(P %"p", P %"other", L %"
     store Wl [%"q" + 0] <- %"bits" => ret void
 } }.
 
-Example copied : forallb (fun donor => forallb (family [IFunc (copy_store donor)])
-    (items [IFunc (copy_store donor)])) [TAtom "p"; TAtom "other"] = true /\
-  emitted_store [IFunc (copy_store (TAtom "p"))] (fun o => match o with Copy => true | _ => false end) true /\
-  emitted_store [IFunc (copy_store (TAtom "other"))] (fun o => match o with Copy => true | _ => false end) true.
+Example copied : emitted_access (copy_store (TAtom "p")) Copy /\ emitted_access (copy_store (TAtom "other")) Copy.
 Proof. vm_compute. repeat split. Qed.
 
 (** The integer names the first object. Changing only the donor to
     the second object must trap before the store. A read-only donor
     must also trap even when the address is in bounds. *)
-Definition copy_result donor other :=
-  let f := copy_store donor in
+Definition access_result f base other offset :=
   let ge := mkGenv [IFunc f] [] free_res in
-  let m := mkMem (fun _ => 0) [mkRegion (Oid 4096 O) 4104 Heap Live;
-    mkRegion (Oid 8192 O) 8200 Heap Live] (fun _ => CNone) (fun _ => None) in
+  let m := mkMem (fun a => if a =? 4096 then 17 else if a =? 8192 then 23 else 0)
+    [mkRegion (Oid 4096 O) 4112 Heap Live; mkRegion (Oid 8192 O) 8208 Heap Live]
+    (fun _ => CNone) (fun _ => None) in
   let advance s := match s with Next c => step ge c | _ => s end in
-  match call_frame f [WPtr (mkPtr 4096 (Obj (Oid 4096 O))); WPtr other; WInt 4096] with
+  match call_frame f [WPtr base; WPtr other; WInt offset] with
   | Some fr => advance (advance (advance (step ge (mkConfig fr [] m 1))))
   | None => Stuck "entry" end.
+
+Definition copy_result donor other := access_result (copy_store donor) (mkPtr 4096 (Obj (Oid 4096 O))) other 4096.
 
 Example donor_check : let other := mkPtr 8192 (Obj (Oid 8192 O)) in
   match copy_result (TAtom "p") other with Next c => load_bytes (c_mem c) 4096 8 | _ => 0 end = 4096 /\
@@ -215,16 +217,34 @@ Example donor_check : let other := mkPtr 8192 (Obj (Oid 8192 O)) in
   copy_result (TAtom "other") (mkPtr 4096 (Ro (Oid 4096 O))) = Done (Trap Readonly).
 Proof. vm_compute. repeat split. Qed.
 
-Definition indexed_store donor := [IFunc ir_fn{ "export" "indexed"(P %"p", P %"other", L %"i") -> RVoid {
-  @"entry": (Flight (TAtom "field") Add [FAddress (Tmp (TAtom "p")); FValue (Tmp (TAtom "i"))] (LowerOf (Tmp donor)));
+Definition indexed_store o donor := ir_fn{ "export" "indexed"(P %"p", P %"other", L %"i") -> RVoid {
+  @"entry": (Flight (TAtom "field") o [FAddress (Tmp (TAtom "p")); FValue (Tmp (TAtom "i"))] (LowerOf (Tmp donor)));
     %"q" : A = (Check 0 8 Write 1) %"field";
     store Wl [%"q" + 0] <- %"i" => ret void
-} }].
+} }.
 
-Example other_lower : emitted_store (indexed_store (TAtom "other"))
-  (fun o => match o with Add => true | _ => false end) false.
+Definition indexed_load o donor := ir_fn{ "export" "indexed"(P %"p", P %"other", L %"i") -> (RClass L) {
+  @"entry": (Flight (TAtom "field") o [FAddress (Tmp (TAtom "p")); FValue (Tmp (TAtom "i"))] (LowerOf (Tmp donor)));
+    %"q" : A = (Check 0 8 Read 1) %"field";
+    %"x" : L = (RawLoad LdL 0) %"q" => ret %"x"
+} }.
+
+Example other_lower : let d := TAtom "other" in
+  emitted_access (indexed_store Add d) Add /\ emitted_access (indexed_store Sub d) Sub /\
+  emitted_access (indexed_load Add d) Add /\ emitted_access (indexed_load Sub d) Sub /\
+  emitted_access (indexed_store Add (TAtom "p")) Add.
 Proof. vm_compute. repeat split. Qed.
 
-Example same_lower : emitted_store (indexed_store (TAtom "p"))
-  (fun o => match o with Add => true | _ => false end) true.
+(** Adding or subtracting 4096 reaches the other object. Only its
+    donor permits that access. An offset of zero reverses the result. *)
+Definition crosses o x y expected :=
+  let run f d := access_result (f o (TAtom d)) (mkPtr x (Obj (Oid x O))) (mkPtr y (Obj (Oid y O))) in
+  match run indexed_store "other" 4096 with Next c => load_bytes (c_mem c) y 8 | _ => 0 end = 4096 /\
+  match run indexed_load "other" 4096 with Next c => lookup (TAtom "x") (fr_env (c_frame c)) | _ => None end = Some (WInt expected) /\
+  run indexed_store "p" 4096 = Done (Trap OutOfBounds) /\ run indexed_load "p" 4096 = Done (Trap OutOfBounds) /\
+  run indexed_store "other" 0 = Done (Trap OutOfBounds) /\ run indexed_load "other" 0 = Done (Trap OutOfBounds) /\
+  match run indexed_store "p" 0 with Next c => load_bytes (c_mem c) x 8 | _ => 1 end = 0 /\
+  match run indexed_load "p" 0 with Next _ => true | _ => false end = true.
+
+Example both_directions : crosses Add 4096 8192 23 /\ crosses Sub 8192 4096 17.
 Proof. vm_compute. repeat split. Qed.

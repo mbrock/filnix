@@ -50,6 +50,17 @@ Definition load_ok x p ptr delta n r al d k t :=
     match delta with Some _ => temp x ptr P && negb (kept x ptr) | None => name_eqb p ptr end
   | _,_,_,_,_ => false end.
 
+(** A folded addition or subtraction reads the address from one
+    pointer and the [[lower]] from the donor's frame slot. A direct
+    access and a copy need only one pointer. *)
+Definition donor_ok x donor := temp x donor P && kept x donor &&
+  match slot (rc_cx (context x)) (KLower (KTmp donor)) with Some _ => true | None => false end.
+
+Definition supplies_lower x p donor (delta : option (SelectOffset.adjustment * value)) :=
+  match delta with
+  | Some ((SelectOffset.Increase | SelectOffset.Decrease),_) => donor_ok x donor = true
+  | _ => donor = p end.
+
 Definition load_item x e := match e with
   | EPlain _ (PInst (FFused (HalfCheck _ 0 n r al) (ALoad d k t 0 (AtValue (Tmp p)))))
   | EPlain _ (PInst (FFused (Check 0 n r al) (ALoad d k t 0 (AtValue (Tmp p))))) =>
@@ -60,11 +71,11 @@ Definition load_item x e := match e with
         (ck_size ck) (if ck_write ck then Write else Read) (ck_align ck) d k t
   | EFlightFused _ _ ptr Add [FAddress (Tmp p); FValue delta] (LowerOf (Tmp base)) ck
       (ALoad d k t 0 (AtValue (Tmp use))) =>
-      name_eqb p base && name_eqb ptr use &&
+      donor_ok x base && name_eqb ptr use &&
       load_ok x p ptr (Some (SelectOffset.Increase,delta)) (ck_size ck) (if ck_write ck then Write else Read) (ck_align ck) d k t
   | EFlightFused _ _ ptr Sub [FAddress (Tmp p); FValue delta] (LowerOf (Tmp base)) ck
       (ALoad d k t 0 (AtValue (Tmp use))) =>
-      name_eqb p base && name_eqb ptr use &&
+      donor_ok x base && name_eqb ptr use &&
       load_ok x p ptr (Some (SelectOffset.Decrease,delta)) (ck_size ck) (if ck_write ck then Write else Read) (ck_align ck) d k t
   | _ => false end.
 
@@ -79,25 +90,28 @@ Definition fam_load := access_family true load_item.
 
 Definition prefix p ptr delta := match delta with
   | None => [] | Some z => [access_flight p ptr z] end.
+Definition prefix_from p donor ptr delta := match delta with
+  | None => [] | Some z => [access_flight_from p donor ptr z] end.
 
 (** The two shapes give the same address setup and payload, once
     we account for the displacement in the folded case. *)
-Lemma load_shape x e : load_item x e = true -> exists p ptr delta side n r al d k t,
-  load_ok x p ptr delta n r al d k t = true /\
-  (forall b, reinst_lines (context x) b e = checked_lines (context x) p delta side n r al (rraw_load (context x) t k d)) /\
-  forall xs, selected_chunk xs e -> exists q old, xs = prefix p ptr delta ++
+Lemma load_shape x e : load_item x e = true -> exists p donor ptr delta side n r al d k t,
+  supplies_lower x p donor delta /\ load_ok x p ptr delta n r al d k t = true /\
+  (forall b, reinst_lines (context x) b e = checked_lines_from (context x) p donor delta side n r al (rraw_load (context x) t k d)) /\
+  forall xs, selected_chunk xs e -> exists q old, xs = prefix_from p donor ptr delta ++
     [prepared_guard q (Tmp ptr) side n r al old; Let d k (RawLoad t 0) [Tmp q]] /\ Amd64Checks.supported_check n al.
 Proof.
   unfold load_item. repeat match goal with |- (match ?v with _ => _ end) = _ -> _ => destruct v; try discriminate end.
   all: try match goal with ck : check_kind |- _ => destruct ck as [width [] alignment]; cbn [ck_size ck_write ck_align] end.
   all: try (rewrite !andb_true_iff, !name_eqb_true; intros [Names Good];
-    lazymatch type of Names with _ /\ _ => destruct Names as [-> ->] | _ => subst end).
+    lazymatch type of Names with _ /\ _ => destruct Names as [Supply ->] | _ => subst end).
   all: try intro Good.
   all: lazymatch type of Good with load_ok _ ?p ?ptr ?delta ?n ?r ?al ?d ?k ?t = true =>
     let side := match goal with |- context [FFused (HalfCheck ?bd _ _ _ _) _] => constr:(Some bd) | _ => constr:(@None bound) end in
-    exists p,ptr,delta,side,n,r,al,d,k,t; split; [exact Good|]; split;
-    [intro label; try reflexivity; unfold checked_lines; cbn [reinst_lines rpinst_lines access_place rflight_load]; rewrite ?app_assoc; reflexivity|];
-    intros xs Pick; destruct (selected_check xs _ (prefix p ptr delta) (Tmp ptr) side n r al
+    let donor := match goal with H : donor_ok _ ?v = true |- _ => constr:(v) | _ => constr:(p) end in
+    exists p,donor,ptr,delta,side,n,r,al,d,k,t; split; [reflexivity || exact Supply|]; split; [exact Good|]; split;
+    [intro label; try reflexivity; unfold checked_lines_from; cbn [reinst_lines rpinst_lines access_place rflight_load]; rewrite ?app_assoc; reflexivity|];
+    intros xs Pick; destruct (selected_check xs _ (prefix_from p donor ptr delta) (Tmp ptr) side n r al
       (ALoad d k t 0 (AtValue (Tmp ptr))) Pick eq_refl ltac:(repeat split; try congruence))
       as (q & old & raw & Eq & Access & Size & _); rewrite (load_source _ _ _ _ _ _ Access) in Eq; now exists q,old
   end.
@@ -116,15 +130,15 @@ Qed.
 
 (** Location annotations can precede each instruction and can also
     follow the raw access before the next group begins. *)
-Lemma access_interval allow xs p ptr delta q side n r al old raw :
+Lemma interval_from allow xs p donor ptr delta q side n r al old raw :
   let check := prepared_guard q (Tmp ptr) side n r al old in
-  forallb (source_check allow) xs = true -> prepared_insts xs = prefix p ptr delta ++ [check;raw] ->
+  forallb (source_check allow) xs = true -> prepared_insts xs = prefix_from p donor ptr delta ++ [check;raw] ->
   (match raw with Let _ A (Check _ _ _ _) _ => False | _ => True end) ->
-  exists prior lead gap locs trail, xs = lead ++ prefix_code p ptr delta gap (original_guard q ptr side n r al prior :: locs ++ raw :: trail) /\
+  exists prior lead gap locs trail, xs = lead ++ prefix_code_from p donor ptr delta gap (original_guard q ptr side n r al prior :: locs ++ raw :: trail) /\
     prepared_insts lead = [] /\ prepared_insts gap = [] /\ prepared_insts locs = [] /\ prepared_insts trail = [] /\
     prior_count side prior /\ (side = None -> prior <> [] -> allow = true).
 Proof.
-  intros check All Src Raw. destruct delta as [z|]; cbn [prefix app] in Src.
+  intros check All Src Raw. destruct delta as [z|]; cbn [prefix_from app] in Src.
   - destruct (original_head _ _ _ _ All Src I) as (lead & ys & -> & L & A1 & S1).
     destruct (renewal_head _ _ _ _ _ _ _ _ _ _ A1 S1) as (prior & gap & zs & -> & G & A2 & S2 & Count & Used).
     destruct (original_head _ _ _ _ A2 S2 Raw) as (locs & trail & -> & H & _ & T).
@@ -133,3 +147,12 @@ Proof.
     destruct (original_head _ _ _ _ A1 S1 Raw) as (locs & trail & -> & H & _ & T).
     exists prior,lead,[],locs,trail. repeat split; assumption.
 Qed.
+
+Lemma access_interval allow xs p ptr delta q side n r al old raw :
+  let check := prepared_guard q (Tmp ptr) side n r al old in
+  forallb (source_check allow) xs = true -> prepared_insts xs = prefix p ptr delta ++ [check;raw] ->
+  (match raw with Let _ A (Check _ _ _ _) _ => False | _ => True end) ->
+  exists prior lead gap locs trail, xs = lead ++ prefix_code p ptr delta gap (original_guard q ptr side n r al prior :: locs ++ raw :: trail) /\
+    prepared_insts lead = [] /\ prepared_insts gap = [] /\ prepared_insts locs = [] /\ prepared_insts trail = [] /\
+    prior_count side prior /\ (side = None -> prior <> [] -> allow = true).
+Proof. exact (interval_from allow xs p p ptr delta q side n r al old raw). Qed.
