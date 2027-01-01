@@ -544,6 +544,7 @@ AMD64 = Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Asm Amd64Xmm Amd64Tota
   ReplayWitness ServiceLink ServiceOld ServiceRows ServiceReplay ServiceBoundary \
   ServiceControl ServiceReplayControl ServiceBoundaryControl ServiceDelivery ServiceDeliveryControl \
   ServiceTyped ServiceReach ServiceProducer ServiceProducerControl ServiceTypedControl \
+  ServiceCut ServiceFree ServiceCutReach ServiceConsumer \
   EntryBridge EntryLoader EntryChecked EntryDecision EntryLinked EntryStorage EntryServices EntryRuntime \
   EntryBacking EntrySeparation CheckedStart \
   LocalCollect LocalFixedRow LocalFrame LocalLanding LocalLinks LocalOlder \
