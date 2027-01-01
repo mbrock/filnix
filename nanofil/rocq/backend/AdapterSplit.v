@@ -8,7 +8,7 @@ From Backend Require Import Asm Regs Amd64Machine Amd64Flow Amd64File Amd64Audit
 From Backend Require AdapterEntry Joint JointFamilies JointInvariant LinkedIR BufferedOrigin PacketRoot NextChoice DirectManifest LibraryOffer
   RootKind RootCut SelectInv OpenLocated Ledger ProviderDelivery BufferEntry ImageLocalBindings DirectGetter Dispatch ImageLibraryLines
   ImageRedirect SelectFree PacketChoice LibraryMixed Redirect.
-From Backend Require AdapterCases JointItems BufferedTarget Rows PacketShim.
+From Backend Require AdapterCases JointItems BufferedTarget Rows PacketShim JointPolicy SendCut PushPlan.
 Import ListNotations.
 Section PrivateRoots.
 Context {extra : list Values.ptr}.
@@ -33,7 +33,10 @@ Let E := LinkedIR.E_link_roots extra (NextChoice.links files owner).
 Variable Linked : image_linked files locate units relocate.
 Variable Services : direct_services files locate V.
 Let entry := JointInvariant.entry (extra:=extra) raw locate units relocate V providers start first.
-Let mode := JointInvariant.mode (extra:=extra) (JointFamilies.ptr arms) raw locate units relocate V providers start first Linked Services.
+Let mode evidence i D how := JointPolicy.mode (private:=extra) raw locate units relocate V providers i D how
+  (JointInvariant.policy_by (extra:=extra) (JointFamilies.ptr arms) raw locate units relocate V providers start first evidence i D) Linked (Services i).
+Let checks := SendCut.named (extra:=extra) (arms:=arms) raw V providers locate units relocate library provide marks start first.
+Let supply := Joint.Supply_roots (extra:=extra) raw units V providers locate relocate library provide marks start first.
 Let choose := Joint.choose_route raw units V providers locate relocate library marks.
 Let grant := Joint.grant_roots (extra:=extra) raw units V providers locate relocate library marks.
 Let gates := JointFamilies.Gates (extra:=extra) arms raw locate units relocate V providers library provide marks start first.
@@ -81,13 +84,13 @@ Definition branches :=
 (** The call's entry account supplies the loans for getters and named
     calls. The free rule turns its grant into the runtime links needed
     to release an object. *)
-Lemma normal : gates -> row_by (fun x => post (JointFamilies.ptr arms i os x = true) rep)
+Lemma normal : checks -> supply -> row_by (fun x => post (JointFamilies.ptr arms i os x = true) rep)
   (fun x => JointFamilies.dyn arms i os x = true) -> JointFamilies.Free (extra:=extra) raw locate units relocate V providers library marks ->
   entry i D c BufferedOrigin.ordinary -> force_pieces (module_code_allocated md) = Some os -> branches ->
   forall l p u, reaches m c p u -> AdapterCases.at_cut E w md os a ge m c c l p u ->
     run (post (exists x, In x (items md) /\ JointFamilies.ptr arms i os x = true) rep) c false l p u.
 Proof.
-  intros (_ & _ & _ & _ & _ & _ & _ & ((Pass & _) & _) & _ & _ & _ & Supply & _ & FreeOp & _) Dynamic Free
+  intros (_ & _ & _ & _ & _ & _ & _ & (Pass & _) & _ & _ & _ & FreeOp) Supply Dynamic Free
     (Called & _ & Source & _ & _ & _ & Frame & _) Built
     (Pending & Resume & _ & Plain & Return & Get & Call & Release & Named) l p u Prefix
     (_ & Cut & [(x & Site & Empty & inner & Now & Path & Bank)|(x & d & Site & inner & Now & Path & Bank)]).
@@ -113,18 +116,20 @@ Proof.
     + exact (Named x l p u inner Site Cut Prefix Start Now Path Bank).
 Qed.
 End Rows.
-Definition cases := forall i D c (test:PacketRoot.adapter c = true) os, let A := files i in
+Definition cases_by evidence := forall i D c (test:PacketRoot.adapter c = true) os, let A := files i in
   entry i D c BufferedOrigin.ordinary -> force_pieces (module_code_allocated (program A)) = Some os ->
   forall (a:addresses (rt A) (output_lines os)) (m:routing a),
-  A = File (program A) (output_lines os) (rt A) a (env A) (table A) -> policy_of m = policy_of (mode i D BufferedOrigin.ordinary) ->
+  A = File (program A) (output_lines os) (rt A) a (env A) (table A) -> policy_of m = policy_of (mode evidence i D BufferedOrigin.ordinary) ->
   branches i D c os a m.
 
 (** The same handlers serve the first block and every later cut.
     The proof keeps the public call fixed across all those segments. *)
-Theorem restart : gates -> Rows.adapter (extra:=extra) (JointFamilies.ptr arms) raw locate units relocate V providers start first Linked Services (JointFamilies.dyn arms) -> JointFamilies.Free (extra:=extra) raw locate units relocate V providers library marks -> cases ->
-  AdapterEntry.restart (extra:=extra) (arms:=arms) raw locate units relocate V providers start first Linked Services.
+Theorem restart_by evidence : checks -> supply ->
+  Rows.adapter_by (extra:=extra) (JointFamilies.ptr arms) raw locate units relocate V providers start first Linked Services evidence (JointFamilies.dyn arms) ->
+  JointFamilies.Free (extra:=extra) raw locate units relocate V providers library marks -> cases_by evidence ->
+  AdapterEntry.restart_by (extra:=extra) (arms:=arms) raw locate units relocate V providers start first Linked Services evidence.
 Proof.
-  intros Gates Dynamic Free All i D c test os A w md Entry Built a m Eq Policy sites.
+  intros Gates Supply Dynamic Free All i D c test os A w md Entry Built a m Eq Policy sites.
   pose proof (All i D c test os Entry Built a m Eq Policy) as Rows.
   pose proof (proj1 (proj2 (proj2 Rows))) as Silent.
   exists (PacketShim.post os md c (AdapterCases.state E w md os a (env A) m c [])
@@ -133,7 +138,16 @@ Proof.
     exists next. split; [exact Path|now left].
   - eapply PacketShim.again; [exact Built|exact (AdapterCases.settle E w md os a (env A) m c Silent)| |].
     + intros x l p u Site State. split; [reflexivity|]. split; [now exists x|now left].
-    + exact (normal i D c os a m Gates (Dynamic i D c test os Entry Built a m Eq Policy) Free Entry Built Rows).
+    + exact (normal i D c os a m Gates Supply (Dynamic i D c test os Entry Built a m Eq Policy) Free Entry Built Rows).
+Qed.
+Definition cases := cases_by (PushPlan.actual (extra:=extra) raw V providers).
+Theorem restart : gates -> Rows.adapter (extra:=extra) (JointFamilies.ptr arms) raw locate units relocate V providers start first Linked Services (JointFamilies.dyn arms) -> JointFamilies.Free (extra:=extra) raw locate units relocate V providers library marks -> cases ->
+  AdapterEntry.restart (extra:=extra) (arms:=arms) raw locate units relocate V providers start first Linked Services.
+Proof.
+  intro G. pose proof G as (_ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & Supply & _).
+  exact (restart_by (PushPlan.actual (extra:=extra) raw V providers)
+    (SendCut.named_before raw V providers locate units relocate library provide marks start first
+      (JointFamilies.before_rows arms _ _ _ _ _ _ _ _ _ _ _ G)) Supply).
 Qed.
 End Image.
 Print Assumptions restart.

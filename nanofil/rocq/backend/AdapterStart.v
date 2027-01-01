@@ -5,7 +5,7 @@ From Nanofil Require Import Term Syntax Semantics ExternalMachine.
 From Backend Require Import Asm Amd64Machine Amd64Flow Amd64Procedure Amd64ProcedureLoop Amd64File Gimso
   SelectTerms SelectRuntime SelectRep SelectCrossEdge FunctionImage ImageViews ImageExtended SelectRouting OpenLocated.
 From Backend Require BufferedOrigin DirectManifest NextChoice Joint PacketRoot RootProvider JointFamilies JointInvariant
-  JointPolicy ProviderCursor PacketDriver LinkedIR ImageOrigin ImagePolicy.
+  JointPolicy ProviderCursor PacketDriver LinkedIR ImageOrigin ImagePolicy SendCut.
 Import ListNotations.
 Section PrivateRoots.
 Context {extra : list Values.ptr}.
@@ -32,7 +32,9 @@ Variable c : function_call.
 Let A := files i.
 Let w := active_world V i D.
 Let E := LinkedIR.E_link_roots extra L.
-Let mode := JointInvariant.mode (extra:=extra) pointer raw locate units relocate V providers start first Linked Services i D BufferedOrigin.ordinary.
+Variable evidence : @SendCut.evidence count.
+Let policy := JointInvariant.policy_by (extra:=extra) pointer raw locate units relocate V providers start first evidence i D.
+Let mode := JointPolicy.mode (private:=extra) raw locate units relocate V providers i D BufferedOrigin.ordinary policy Linked (Services i).
 
 (** The helper borrows no incoming stack slots. Erasing the arguments
     preserves the entry label and the machine that reaches the helper. *)
@@ -54,11 +56,12 @@ Qed.
     the first body state supplies the initial [[frame]] for the IR run. *)
 Lemma cursor p (test : PacketRoot.adapter c = true) :
   RootProvider.selected E w (program A) (rt A) (env A) c test p (code A) (addr A) mode ->
-  JointInvariant.cur (extra:=extra) pointer raw locate units relocate V providers start first Linked Services i D c BufferedOrigin.ordinary p (call_machine c).
+  JointInvariant.cur_by (extra:=extra) pointer raw locate units relocate V providers start first Linked Services evidence
+    (SharedExit.at_label (extra:=extra) raw V providers i D c) i D c BufferedOrigin.ordinary p (call_machine c).
 Proof.
   intro Selected. destruct (RootProvider.handoff _ _ _ _ _ _ _ _ _ _ _ Selected) as (cut & rep & Restart & Begin).
   refine (JointPolicy.enter (private:=extra) raw locate units relocate V providers i D BufferedOrigin.ordinary
-    (JointInvariant.policy (extra:=extra) pointer raw locate units relocate V providers start first i D) Linked (Services i) c
+    policy Linked (Services i) c
     (fun _ => BufferEntry.owned) (fun _ => PacketDriver.result (extra:=extra) raw V providers i D c)
     (JointInvariant.initial raw V providers i c) cut rep p (call_machine c) _ _);
     unfold PacketDriver.result,SharedExit.at_label,BufferedOrigin.fixed_buffer; rewrite test,Bool.andb_false_r; [exact Restart|].

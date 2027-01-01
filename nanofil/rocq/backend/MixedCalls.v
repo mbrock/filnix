@@ -8,6 +8,9 @@ From Nanofil Require Import Term Syntax Semantics.
 From Backend Require Import Asm Plan Layout Regs Amd64ProcedureLoop Amd64File SelectTerms SelectCrossEdge FunctionImage ImageViews SelectDriver.
 From Backend Require Joint JointFamilies Indirect LocalRule LocalRows LocalSafety Rows
   LibraryOffer Sites SiteMarks MarkRoute BufferedComplete.
+From Backend Require PacketPointerRows PacketPointerSegment PacketLocalJoin PointerLocal PacketFixed
+  SendCut PushPlan RemoteConsumer RemoteSelect AdapterSplit AdapterEntry JointInvariant JointCallProof
+  BufferedOrigin DirectManifest NextChoice DirectGrants SharedExit PacketRoot PointerBinding RemoteJoint.
 Section Image.
 Context {extra : list Values.ptr} {count : nat}.
 Local Abbreviation id := (Fin.t count).
@@ -68,6 +71,26 @@ Variable start : id.
 Variable first : function_call.
 Hypothesis Words : LocalSafety.words raw units relocate V providers.
 
+(** The local call never leaves its file. Its proof uses only the
+    destination part of the policy, so it can share either return
+    convention with the pointer call. *)
+Theorem packets_by (Local : LocalRule.Gates_by raw locate units relocate V providers marks library provide both) linked services evidence :
+  Rows.adapter_by (extra:=extra) pointer raw locate units relocate V providers start first linked services evidence pointer /\
+  Rows.buffered_by (extra:=extra) pointer raw locate units relocate V providers start first linked services evidence pointer ->
+  Rows.adapter_by (extra:=extra) pointer raw locate units relocate V providers start first linked services evidence both /\
+  Rows.buffered_by (extra:=extra) pointer raw locate units relocate V providers start first linked services evidence both.
+Proof.
+  intros [PA PB]. split.
+  - pose proof (LocalRows.adapter_by (extra:=extra) raw locate units relocate V providers marks library provide start first linked services
+      pointer both Local Words evidence) as A.
+    intros i D c Test os U md ge w Entry Build a m Eq Policy x l pc u inner Site Cut Reach Start Current Path Ledger Hit.
+    apply orb_true_iff in Hit as [Hit|Hit]; [eapply A|eapply PA]; eassumption.
+  - pose proof (LocalRows.buffered_by (extra:=extra) raw locate units relocate V providers marks library provide start first linked services
+      pointer both Local Words evidence) as B.
+    intros i D c how os U Entry Test Ready Build a m Eq Policy x l pc u inner Site Cut Reach Start Current Path Ledger Hit.
+    apply orb_true_iff in Hit as [Hit|Hit]; [eapply B|eapply PB]; eassumption.
+Qed.
+
 (** The pointer proof supplies only the calls its own test accepts.
     All three caller entries use that test for the return cursor, even
     when the instruction dispatcher also accepts named calls. *)
@@ -75,16 +98,11 @@ Theorem handlers linked services :
   Rows.handles (extra:=extra) pointer raw locate units relocate V providers start first linked services pointer ->
   Rows.handles (extra:=extra) pointer raw locate units relocate V providers start first linked services both.
 Proof.
-  intros (PF & PA & PB).
-  destruct (LocalRows.handles (extra:=extra) raw locate units relocate V providers marks library provide start first linked services
-    pointer both Gates Words) as (F & A & B).
-  split; [|split].
-  - intros i D c os U md ge w Entry Ready Build a m Eq Policy x l pc u Site Cut Reach Track Hit.
-    apply orb_true_iff in Hit as [Hit|Hit]; [eapply F|eapply PF]; eassumption.
-  - intros i D c Test os U md ge w Entry Build a m Eq Policy x l pc u inner Site Cut Reach Start Current Path Ledger Hit.
-    apply orb_true_iff in Hit as [Hit|Hit]; [eapply A|eapply PA]; eassumption.
-  - intros i D c how os U Entry Test Ready Build a m Eq Policy x l pc u inner Site Cut Reach Start Current Path Ledger Hit.
-    apply orb_true_iff in Hit as [Hit|Hit]; [eapply B|eapply PB]; eassumption.
+  intros [PF Packets]. split; [|exact (packets_by Gates linked services (PushPlan.actual (extra:=extra) raw V providers) Packets)].
+  pose proof (LocalRows.fixed (extra:=extra) raw locate units relocate V providers marks library provide start first linked services
+    pointer both Gates Words) as F.
+  intros i D c os U md ge w Entry Ready Build a m Eq Policy x l pc u Site Cut Reach Track Hit.
+  apply orb_true_iff in Hit as [Hit|Hit]; [eapply F|eapply PF]; eassumption.
 Qed.
 
 (** The image proof needs the call rules before it can construct the
@@ -101,5 +119,81 @@ Proof.
   split; [exact conditions|]. split; [exact All|]. intro Early.
   exact (BufferedComplete.fixed (extra:=extra) (arms:=arms) raw locate units relocate V providers library provide marks start first Early
     (fun linked services => proj2 (proj2 (All linked services)))).
+Qed.
+
+Let files := NextChoice.image raw (DirectManifest.owner providers) V.
+Let portable := RemoteConsumer.portable (extra:=extra) raw V providers.
+Variable shared : Z -> option string.
+Hypothesis Named : SendCut.named (extra:=extra) (arms:=arms) raw V providers locate units relocate library provide marks start first.
+Hypothesis Checks : PacketFixed.checks (extra:=extra) (arms:=arms) raw locate units relocate V providers library provide marks start first.
+Hypothesis Runtime : forall i os x, pointer i os x = true -> Indirect.child_runtime raw V providers.
+Hypothesis Current : forall i D, PacketPointerSegment.current (arms:=arms) raw locate V providers marks i D
+  (PacketLocalJoin.mixed raw locate V providers marks i) (fun T _ x => PointerLocal.loaded raw V providers T i x)
+  (PacketPointerRows.grant (extra:=extra) (arms:=arms) raw locate V providers shared i).
+Variable linked : image_linked files locate units relocate.
+Variable services : direct_services files locate V.
+
+(** Each pointer call supplies its own target and service evidence.
+    The named calls use the same policy when they resume. *)
+Theorem packets :
+  Rows.adapter_by (extra:=extra) pointer raw locate units relocate V providers start first linked services portable both /\
+  Rows.buffered_by (extra:=extra) pointer raw locate units relocate V providers start first linked services portable both.
+Proof.
+  pose proof Named as (Good & _ & _ & _ & _ & _ & _ & (Pass & _) & _).
+  exact (packets_by (conj Good Pass) linked services portable
+    (PacketPointerRows.packets (extra:=extra) (arms:=arms) raw locate units relocate V providers library provide marks start first
+      shared Named Checks Runtime Current linked services)).
+Qed.
+
+Let entry := JointInvariant.entry (extra:=extra) raw locate units relocate V providers start first.
+Let cursor i D c := JointInvariant.cur_by (extra:=extra) pointer raw locate units relocate V providers start first linked services
+  portable (SharedExit.at_label (extra:=extra) raw V providers i D c) i D c.
+
+(** The two packet entries share the dynamic rows. Only the variadic
+    adapter needs a separate proof for the other body instructions. *)
+Theorem select
+    (Grants : DirectGrants.guarded_grants files V first locate relocate)
+    (Supply : Joint.Supply_roots (extra:=extra) raw units V providers locate relocate library provide marks start first) :
+  (forall i D c how p, BufferedOrigin.fixed_buffer c = true -> entry i D c how ->
+    label_pc (code (files i)) (call_label c) = Some p -> cursor i D c how p (call_machine c)) /\
+  (JointFamilies.Helpers raw locate relocate V providers first ->
+    AdapterSplit.cases_by (extra:=extra) (arms:=arms) raw locate units relocate V providers library provide marks start first linked services portable ->
+    forall i D c p, entry i D c BufferedOrigin.ordinary -> PacketRoot.adapter c = true ->
+    label_pc (code (files i)) (call_label c) = Some p -> cursor i D c BufferedOrigin.ordinary p (call_machine c)).
+Proof.
+  destruct packets as [Adapter Buffered]. split.
+  - exact (RemoteSelect.select (extra:=extra) (arms:=arms) raw locate units relocate V providers library provide marks start first
+      linked services Named Grants Supply Buffered).
+  - intros Helpers Cases. exact (AdapterEntry.adapter_by (extra:=extra) (arms:=arms) raw locate units relocate V providers library provide marks
+      start first linked services portable Named Grants Supply Helpers
+      (AdapterSplit.restart_by (extra:=extra) (arms:=arms) raw locate units relocate V providers library provide marks start first
+        linked services portable Named Supply Adapter (JointCallProof.free (extra:=extra) raw locate units relocate V providers library marks) Cases)).
+Qed.
+
+(** The history tells us whether this particular call has an ordinary
+    binding. A converted variadic packet still needs its own return
+    proof. A direct entry needs a separate rule for its fixed frame. *)
+Theorem standard
+    (Grants : DirectGrants.guarded_grants files V first locate relocate)
+    (Supply : Joint.Supply_roots (extra:=extra) raw units V providers locate relocate library provide marks start first)
+    (Helpers : JointFamilies.Helpers raw locate relocate V providers first)
+    (Cases : AdapterSplit.cases_by (extra:=extra) (arms:=arms) raw locate units relocate V providers library provide marks start first linked services portable)
+    (Direct : forall i D c p, BufferedOrigin.fixed_buffer c = false -> PacketRoot.adapter c = false ->
+      entry i D c BufferedOrigin.ordinary -> label_pc (code (files i)) (call_label c) = Some p ->
+      cursor i D c BufferedOrigin.ordinary p (call_machine c))
+    rest i D c how p : PointerBinding.valid c how -> entry i D c how ->
+  JointInvariant.finish (extra:=extra) raw locate V providers first rest i D c how ->
+  label_pc (code (files i)) (call_label c) = Some p ->
+  RemoteJoint.body (extra:=extra) pointer raw locate units relocate V providers start first linked services
+    (SharedExit.at_label (extra:=extra) raw V providers) rest i D c how p (call_machine c).
+Proof.
+  intros Valid Entry Finish At.
+  refine (RemoteConsumer.standard (extra:=extra) raw locate units relocate V providers start first linked services arms
+    rest i D c how p (call_machine c) Valid Entry Finish _).
+  destruct (select Grants Supply) as [Buffered Adapter].
+  destruct (BufferedOrigin.fixed_buffer c) eqn:B; [exact (Buffered i D c how p B Entry At)|].
+  specialize (Valid B). subst how. destruct (PacketRoot.adapter c) eqn:A.
+  - exact (Adapter Helpers Cases i D c p Entry A At).
+  - exact (Direct i D c p B A Entry At).
 Qed.
 End Image.

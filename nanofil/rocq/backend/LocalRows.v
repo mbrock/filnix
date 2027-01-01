@@ -113,7 +113,7 @@ Proof.
            destruct (accessible S64 _ _); [destruct (Fin.eq_dec i i); [reflexivity|contradiction]|reflexivity].
 Qed.
 
-Lemma buffered : Rows.buffered (extra:=extra) pointer raw locate units relocate V providers root first Linked Services arm.
+Lemma buffered_by evidence : Rows.buffered_by (extra:=extra) pointer raw locate units relocate V providers root first Linked Services evidence arm.
 Proof.
   intros i D c how os A Entry Fixed Ready Build a m Listing Policy x l pc u inner Site Cut Reach Start Current Path Ledger Hit.
   destruct Entry as (_ & _ & _ & Honest & _).
@@ -127,7 +127,7 @@ Proof.
   - intros last why v o _ Done. unfold SharedExit.at_label. rewrite Fixed.
     unfold BufferedBase.checked,BufferedBase.result in Done. rewrite Fixed in Done. destruct why; try exact Done. now left.
 Qed.
-Lemma adapter : Rows.adapter (extra:=extra) pointer raw locate units relocate V providers root first Linked Services arm.
+Lemma adapter_by evidence : Rows.adapter_by (extra:=extra) pointer raw locate units relocate V providers root first Linked Services evidence arm.
 Proof.
   intros i D c Test os A md ge w Entry Build a m Listing Policy x l pc u inner Site Cut Reach Start Current Path Ledger Hit.
   destruct Entry as (_ & _ & _ & Honest & _).
@@ -142,6 +142,8 @@ Proof.
   - intros last why v o _ Done. unfold BufferedBase.checked,BufferedBase.result,BufferedOrigin.fixed_buffer in Done.
     rewrite Test,andb_false_r in Done. exact Done.
 Qed.
+Definition adapter := adapter_by (PushPlan.actual (extra:=extra) raw V providers).
+Definition buffered := buffered_by (PushPlan.actual (extra:=extra) raw V providers).
 Theorem handles : Rows.handles (extra:=extra) pointer raw locate units relocate V providers root first Linked Services arm.
 Proof.
   exact (conj fixed (conj adapter buffered)).

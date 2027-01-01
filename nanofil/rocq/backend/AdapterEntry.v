@@ -8,7 +8,7 @@ From Backend Require Import Asm Regs Amd64Machine Amd64Flow Amd64Procedure Amd64
 From Backend Require BufferedOrigin DirectManifest NextChoice Joint PacketRoot RootProvider JointFamilies JointInvariant
   JointPolicy ProviderCursor PacketDriver LinkedIR ImageOrigin ImagePolicy RootKind RootPaths RootPosition ProviderDelivery
   LibraryOffer SelectFastCall Ownership.
-From Backend Require AdapterRows AdapterStart.
+From Backend Require AdapterRows AdapterStart SendCut PushPlan DirectGrants.
 Import ListNotations.
 
 Section PrivateRoots.
@@ -52,16 +52,17 @@ Variable Linked : image_linked files locate units relocate.
 Variable Services : direct_services files locate V.
 Let E := LinkedIR.E_link_roots extra L.
 Let entry := JointInvariant.entry (extra:=extra) raw locate units relocate V providers start first.
-Let mode := JointInvariant.mode (extra:=extra) (JointFamilies.ptr arms) raw locate units relocate V providers start first Linked Services.
+Let mode evidence i D how := JointPolicy.mode (private:=extra) raw locate units relocate V providers i D how
+  (JointInvariant.policy_by (extra:=extra) (JointFamilies.ptr arms) raw locate units relocate V providers start first evidence i D) Linked (Services i).
 
 (** The body proof must accept the state that the prologue constructs.
     Whenever the machine reaches another cut in that state relation,
     the proof must supply the next segment of execution. *)
-Definition restart := forall i D c (test:PacketRoot.adapter c = true) os,
+Definition restart_by evidence := forall i D c (test:PacketRoot.adapter c = true) os,
   let A := files i in let w := active_world V i D in let md := program A in
   entry i D c BufferedOrigin.ordinary -> force_pieces (module_code_allocated md) = Some os ->
   forall (a:addresses (rt A) (output_lines os)) (m:routing a),
-  A = File md (output_lines os) (rt A) a (env A) (table A) -> policy_of m = policy_of (mode i D BufferedOrigin.ordinary) ->
+  A = File md (output_lines os) (rt A) a (env A) (table A) -> policy_of m = policy_of (mode evidence i D BufferedOrigin.ordinary) ->
   let sites := RootKind.support w md os a m in
   exists rep, (forall l p u, RootPaths.executing l -> RootPosition.body E w md os a (env A) c test true sites [] c l p u ->
     exists next, Located.lreachable (env A) (layout_of md) l next /\ rep c next p u) /\
@@ -70,26 +71,29 @@ Definition restart := forall i D c (test:PacketRoot.adapter c = true) os,
 
 (** Once the body can restart, the checked adapter and the helper loans
     suffice to begin execution at the public label. *)
-Theorem adapter : JointFamilies.Gates (extra:=extra) arms raw locate units relocate V providers library provide marks start first ->
-  JointFamilies.Helpers raw locate relocate V providers first -> restart ->
+Theorem adapter_by evidence : SendCut.named (extra:=extra) (arms:=arms) raw V providers locate units relocate library provide marks start first ->
+  DirectGrants.guarded_grants files V first locate relocate ->
+  Joint.Supply_roots (extra:=extra) raw units V providers locate relocate library provide marks start first ->
+  JointFamilies.Helpers raw locate relocate V providers first -> restart_by evidence ->
   forall i D c p, entry i D c BufferedOrigin.ordinary -> PacketRoot.adapter c = true ->
   label_pc (code (files i)) (call_label c) = Some p ->
-  JointInvariant.cur (extra:=extra) (JointFamilies.ptr arms) raw locate units relocate V providers start first Linked Services i D c BufferedOrigin.ordinary p (call_machine c).
+  JointInvariant.cur_by (extra:=extra) (JointFamilies.ptr arms) raw locate units relocate V providers start first Linked Services evidence
+    (SharedExit.at_label (extra:=extra) raw V providers i D c) i D c BufferedOrigin.ordinary p (call_machine c).
 Proof.
-  intros (Good & _ & _ & _ & _ & _ & _ & ((Pass & _) & _) & Grants & _ & _ & Supply & _) Helpers Restart i D c p Entry Test At.
+  intros (Good & _ & _ & _ & _ & _ & _ & (Pass & _) & _) Grants Supply Helpers Restart i D c p Entry Test At.
   pose proof Entry as (Called & _ & Source & Honest & Out & _ & Frame & Space & _ & Link & _).
   pose proof (proj1 (proj2 (Supply i D c _ Called Frame (proj1 Source)))) as Loans.
   destruct Source as [Source _]. unfold BufferedOrigin.source,BufferedOrigin.fixed_buffer in Source.
   rewrite Test,Bool.andb_false_r in Source.
   apply (proj1 (StackWindow.physical_space (active_world V i D) c ltac:(unfold BufferedOrigin.fixed_buffer; now rewrite Test,Bool.andb_false_r))) in Space.
   pose proof (Helpers i D c Grants Frame (proj1 (PacketRoot.Generic.initial_call _ _ _ Source)) Loans) as Help.
-  pose proof (AdapterStart.loans (extra:=extra) (pointer:=JointFamilies.ptr arms) raw locate units relocate V providers start first Linked Services i D c Test Help) as Sites.
+  pose proof (AdapterStart.loans (extra:=extra) (pointer:=JointFamilies.ptr arms) raw locate units relocate V providers start first Linked Services i D c evidence Test Help) as Sites.
   destruct (Good i) as (Valid & [Plain Reads] & (os & Build & Code & Unique) & Env).
   pose proof (proj1 (forallb_forall _ _) Pass i (Ownership.full _ i)) as Check.
   unfold Joint.file_check_with in Check. apply andb_true_iff in Check as [_ Check]. fold owner files in Check,Build.
   rewrite Build in Check. apply andb_true_iff in Check as [_ Rows].
   destruct (AdapterRows.find_entry _ _ _ _ _ _ _ _ _ _ _ _ _ _ Rows Source) as (x & X & Fn & Act & Ok).
-  apply (AdapterStart.cursor (extra:=extra) (pointer:=JointFamilies.ptr arms) raw locate units relocate V providers start first Linked Services i D c p Test).
+  apply (AdapterStart.cursor (extra:=extra) (pointer:=JointFamilies.ptr arms) raw locate units relocate V providers start first Linked Services i D c evidence p Test).
   refine (listing E (files i) _ c Test p os _ _ Code Out Sites Sites _).
   intros a m Eq Policy Outside Site Support. fold owner files in Code,Unique,Link. rewrite Code in At,Unique.
   specialize (Link Test). rewrite Eq in Link.
@@ -101,6 +105,16 @@ Proof.
     as (b & bs & im & ws & res & address & Ready).
   destruct (Restart i D c Test os Entry Build a m Eq Policy) as (rep & Include & Again).
   exact (RootProvider.select E _ _ _ _ c Test p os a m true _ x b bs im ws res address _ rep Ready Include Again).
+Qed.
+Definition restart := restart_by (PushPlan.actual (extra:=extra) raw V providers).
+Theorem adapter : JointFamilies.Gates (extra:=extra) arms raw locate units relocate V providers library provide marks start first ->
+  JointFamilies.Helpers raw locate relocate V providers first -> restart ->
+  forall i D c p, entry i D c BufferedOrigin.ordinary -> PacketRoot.adapter c = true ->
+  label_pc (code (files i)) (call_label c) = Some p ->
+  JointInvariant.cur (extra:=extra) (JointFamilies.ptr arms) raw locate units relocate V providers start first Linked Services i D c BufferedOrigin.ordinary p (call_machine c).
+Proof.
+  intro G. pose proof G as (_ & _ & _ & _ & _ & _ & _ & _ & Grants & _ & _ & Supply & _).
+  exact (adapter_by _ (SendCut.named_before _ _ _ _ _ _ _ _ _ _ _ (JointFamilies.before_rows arms _ _ _ _ _ _ _ _ _ _ _ G)) Grants Supply).
 Qed.
 End Image.
 End PrivateRoots.
