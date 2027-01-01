@@ -4,15 +4,16 @@
     copies, integer choices, comparisons, shifts and extensions. They
     also settle the moves on every branch. The entry check bounds the
     frame offsets that integer copies and [[poll]]s need.
-    Once the object encoder succeeds, arithmetic folded into a
-    comparison needs no further check either. *)
+    Once the object encoder succeeds, integer addition, subtraction,
+    multiplication and bitwise operations need no further check,
+    even when the emitter folds them into a comparison. *)
 From Stdlib Require Import List String Bool ZArith.
 From Nanofil Require Import Term Maps Syntax Semantics Validate Walk Invariant Dominance.
 From Backend Require Import Asm Plan Fuse Abi Layout Emit Regs Amd64StaticUsesLines
   Amd64Survives Amd64Compiled SelectDriver SelectFamilies SelectJumpInput
   SelectDischarge SelectValidExit.
 From Backend Require Amd64Frame Amd64Word SelectBodyEntry.
-From Backend Require Gimso Encode SelectEntryStructure SelectPairForms.
+From Backend Require Gimso Encode SelectEntryStructure SelectPairForms SelectBinaryItems.
 From Backend Require Located LocatedLive SelectOrigin SelectPollStep SelectPollLayout SelectFused
   SelectDataChecks SelectUnreachable SelectBranchChecks SelectFusedChecks
   SelectPairChecks SelectChoiceItems SelectCopyItems SelectCompareItems SelectObligations
@@ -214,21 +215,24 @@ Qed.
 Definition simple_instruction op := match op with
   | EPlain _ (PInst (FPlain (Flight _ Copy _ _))) => true
   | EPlain _ (PInst (FPlain (Let _ _ (Select | Sar | Shr | Shl | Ext _) _))) => true
-  | EPlain _ (PInst (FPlain (Let _ k Copy _))) => match k with W | L => true | _ => false end
+  | EPlain _ (PInst (FPlain (Let _ k (Copy | Add | Sub | Mul | And | Or | Xor) _)))
   | EPlain _ (PInst (FPlain (Let _ _ (Cmp _ k) _))) => match k with W | L => true | _ => false end
   | _ => false end.
 
-Lemma instruction os x n eb off op : valid md = Some true ->
-  force_pieces (module_code_allocated md) = Some os -> In x (items md) ->
+Lemma instruction os pad obj x n eb off op : valid md = Some true ->
+  force_pieces (module_code_allocated md) = Some os ->
+  Encode.encode_lines pad (output_lines os) = inl obj -> In x (items md) ->
   Amd64Frame.frame_encodable (rc_cx (context x)) ->
   action x = Instruction n eb off op -> simple_instruction op = true -> check x = true.
 Proof.
-  intros V Built Here Frame Act Simple.
+  intros V Built Enc Here Frame Act Simple.
   destruct op as [idx [[i| | |]|]|]; try discriminate.
   destruct i; try discriminate.
   2: { match type of Simple with context [Flight _ ?o _ _] => destruct o end; try discriminate.
        eapply SelectPointerCopyItems.enumerated; [exact V|exact Built|exact Here|exact Act]. }
   match type of Simple with context [Let _ _ ?o _] => destruct o end; try discriminate.
+  1-6: eapply SelectBinaryItems.enumerated; [exact V|exact Built|exact Enc|exact Here|exact Act|
+    match type of Simple with context [Let _ ?k _ _] => destruct k end; discriminate || auto|reflexivity|discriminate].
   1-3: eapply SelectShiftItems.enumerated; [exact V|exact Built|exact Here|exact Act|discriminate].
   { eapply SelectCopyItems.enumerated; [exact V|exact Built|exact Here|exact Act|exact Frame|].
     match type of Simple with context [Let _ ?k Copy _] => destruct k end; discriminate || auto. }
@@ -249,16 +253,17 @@ Definition remaining i f pl rc :=
   forall n eb, nth_error (allocated_blocks pl) n = Some eb ->
     instructions i f pl rc n eb /\ rest rc (eb_jump eb).
 
-Theorem complete os : valid md = Some true -> force_pieces (module_code_allocated md) = Some os ->
+Theorem complete os pad obj : valid md = Some true -> force_pieces (module_code_allocated md) = Some os ->
+  Encode.encode_lines pad (output_lines os) = inl obj ->
   (forall i f pl rc, nth_error md i = Some (IFunc f) -> lower_function (module_symbols md) f = Some pl ->
     allocated_context (module_symbols md) f pl = Some rc -> remaining i f pl rc) ->
   all_in_family (family_with borrowed enabled) md = true.
 Proof.
-  intros V Built Rest. apply (SelectDischarge.complete _ _ _ _ Built). intros i f pl rc At L C.
+  intros V Built Enc Rest. apply (SelectDischarge.complete _ _ _ _ Built). intros i f pl rc At L C.
   destruct (Rest i f pl rc At L C) as (Plain & EntryOK & Blocks). split; [exact Plain|]. split; [exact EntryOK|].
   intros n eb B. destruct (Blocks n eb B) as [Ops Need]. split.
   - intros k op Op x Fence. destruct (simple_instruction op) eqn:Simple; [|exact (Ops k op Op Fence Simple)].
-    refine (instruction os x n eb k op V Built _ (entry_frame _ _ _ _ EntryOK) eq_refl Simple).
+    refine (instruction os pad obj x n eb k op V Built Enc _ (entry_frame _ _ _ _ EntryOK) eq_refl Simple).
     apply item_origin. exists i,f,pl,rc. split; [exact At|]. split; [exact Plain|]. split; [exact L|]. split; [exact C|].
     apply SelectObligations.actions. exists (Instruction n eb k op). split; [reflexivity|].
     right. right. exists n,eb. split; [exact B|]. right. left. exists k,op. now split.
@@ -289,7 +294,7 @@ Proof.
     + intros n eb B k op Op x _ _. apply (proj1 (forallb_forall _ _) Slot).
       apply SelectObligations.actions. exists (Instruction n eb k op). split; [reflexivity|].
       right. right. exists n,eb. split; [exact B|]. right. left. exists k,op. now split.
-  - intro Rest. apply (complete os V Built). intros i f pl rc At L C.
+  - intro Rest. apply (complete os pad obj V Built Enc). intros i f pl rc At L C.
     destruct (Rest i f pl rc At L C) as (Plain & EntryOK & Ops).
     split; [exact Plain|]. split; [now apply (proj2 (EntryRule i f pl rc At L C))|].
     intros n eb B. split; [exact (Ops n eb B)|].
