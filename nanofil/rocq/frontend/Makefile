@@ -6,8 +6,10 @@ BACKEND = $(shell awk '/\.v$$/' ../backend/_RocqProject | sed 's|^|../backend/|'
 OPT = $(shell awk '/\.v$$/' ../opt/_RocqProject | sed 's|^|../opt/|')
 AUDIT = CAudit CAuditCalls CAuditExamples CAuditCallExamples CAuditStore CAuditComparison \
   CKeys CTopKeys CLinkKeys CModuleKeys COptFunctions COptKeys CGetterInput CInlineArgument \
-  CGlobalTerms CLowerGlobals CLowerScope CGlobalCallee CGlobalInline CGlobalCode CGlobalRounds CGlobalInput \
-  CGlobalAddress CGlobalLocal CGlobalReps CGlobalSubst CGlobalCopy CGlobalSlots CGlobalWalk CGlobalPromote CGlobalOptimizer
+  CGlobalTerms CLowerGlobals CLowerScope CScopeAsm CGlobalCallee CGlobalInline CGlobalCode CGlobalRounds CGlobalInput \
+  CGlobalAddress CGlobalLocal CGlobalReps CGlobalSubst CGlobalCopy CGlobalSlots CGlobalWalk CGlobalPromote CGlobalOptimizer \
+  CGlobalArithmetic CGlobalBoolean CGlobalFold CGlobalFacts CGlobalOperands CGlobalInstructions CGlobalDom \
+  CGlobalPrune CGlobalLive CGlobalEdges CGlobalBypass CGlobalMerge CGlobalSimplify
 
 all: nanofil-frontend
 

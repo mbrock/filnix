@@ -37,6 +37,7 @@ CInlineArgument.v
 CGlobalTerms.v
 CLowerGlobals.v
 CLowerScope.v
+CScopeAsm.v
 CGlobalCallee.v
 CGlobalInline.v
 CGlobalCode.v
@@ -51,4 +52,17 @@ CGlobalSlots.v
 CGlobalWalk.v
 CGlobalPromote.v
 CGlobalOptimizer.v
+CGlobalArithmetic.v
+CGlobalBoolean.v
+CGlobalFold.v
+CGlobalFacts.v
+CGlobalOperands.v
+CGlobalInstructions.v
+CGlobalDom.v
+CGlobalPrune.v
+CGlobalLive.v
+CGlobalEdges.v
+CGlobalBypass.v
+CGlobalMerge.v
+CGlobalSimplify.v
 Extract.v
