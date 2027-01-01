@@ -3335,6 +3335,9 @@ SelectDischarge.v
 SelectJumpRead.v
 SelectJumpInput.v
 SelectBufferInputs.v
+SelectBufferProtect.v
+SelectBufferTail.v
+SelectBufferWrapped.v
 SelectDataChecks.v
 SelectValidExit.v
 SelectBranchChecks.v
