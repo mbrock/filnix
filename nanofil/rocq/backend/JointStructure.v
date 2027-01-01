@@ -12,6 +12,7 @@ From Backend Require DirectGetter DirectManifest Dispatch Joint JointItems Libra
 From Backend Require Amd64AuditCompiler Amd64EncodeLabels DirectFrame Encode GetterSource Gimso
   ImageEnvironment SelectGetterLink SelectPlain SelectRetains SelectScope SelectValidated.
 From Backend Require SelectGetterConverse SelectGetterForm SelectGetterItems SelectGetterRun SelectGetterSymbols WeakFile.
+From Backend Require SelectCall SelectImportLane SelectLibrarySite SelectLibrarySpan SelectOutsideForm.
 Import ListNotations.
 
 (** The file checker accepts both forms of a signature in one test.
@@ -223,13 +224,13 @@ Proof.
 Qed.
 
 (** A request that stays in the file needs a call rule or a provider
-    for the address it fetches. A request that leaves the file must
-    leave no return address inside the item. *)
+    for the address it fetches. For an outgoing request, the choice
+    of a destination suffices. The compiler settles where to resume. *)
 Definition route x := match choose x with
   | Joint.reject => False
   | Joint.internal => dyn i os x = true \/
       match SelectGetterRun.external_name x with Some n => provide i n = true | None => False end
-  | _ => resumes os md x = [] end.
+  | _ => True end.
 
 (** None of the ordinary instruction rules can take the place of a
     call rule. A call through the public entry also cannot use the
@@ -263,6 +264,44 @@ Hypothesis Built : Amd64Compiled.force_pieces (Regs.module_code_allocated md) = 
 Hypothesis Same : listing = Amd64AuditCompiler.output_lines os.
 Hypothesis Unique : Amd64Labels.unique_labels (Amd64AuditCompiler.output_lines os) = true.
 Context {T H k ge rt} (Table : ImageEnvironment.candidate T H k md = Some (ge,rt)).
+
+(** An external [[thunk]] runs through to its exit before the caller
+    resumes. Its label cannot also enter a local function. The same
+    argument applies when the signature takes more than one word. *)
+Local Lemma external_resume borrowed extended builtin x :
+  thunk_with borrowed extended builtin false md x = true -> resumes os md x = [].
+Proof.
+  unfold thunk_with. destruct (action x) as [| |ord eb off op| |] eqn:Act; try discriminate.
+  destruct (decode_named (unmark op)) as [[[[idx d] [|n tag]] args]|] eqn:Dec; try discriminate.
+  destruct (nth_error _ _) as [b|]; [|discriminate].
+  rewrite !andb_true_iff. intros [_ [_ Test]].
+  apply named_spec in Dec. pose proof (proj1 (unmark_spec op (context x) (eb_label eb))) as Lines.
+  rewrite Dec in Lines.
+  assert (Code : emitted x = (SelectCall.direct_lines (context x) false (Abi.fast_args args)
+    (SelectLibrarySpan.symbol_for n tag) ++ rfast_result (context x) Registers (SelectImportLane.channels_of d))%list).
+  { unfold emitted. rewrite Act,Lines. unfold named_op.
+    cbn [reinst_lines rpinst_lines flat_map raction_lines app]. now rewrite app_nil_r. }
+  rewrite Built in Test. destruct tag as [sig|r argc].
+  - destruct (Abi.call_signature _ _) as [actual|]; [|discriminate].
+    rewrite !andb_true_iff in Test. destruct Test as [[_ Span] _].
+    destruct (SelectOutsideForm.thunk_spec _ _ _ _ _ Span) as (_ & entry & exit & Label & Quiet & _).
+    exact (SelectLibrarySite.outside_only _ _ _ _ _ _ _ _ Label Quiet Code).
+  - rewrite andb_true_iff in Test. destruct Test as [_ Long].
+    destruct (SelectLibrarySpan.long_spec _ _ _ _ _ _ _ _ Long) as (_ & _ & _ & _ & _ & entry & Label & Quiet).
+    exact (SelectLibrarySite.outside_only _ _ _ _ _ _ _ _ Label Quiet Code).
+Qed.
+
+Local Lemma outside_resume x : choose x <> Joint.internal -> choose x <> Joint.reject -> resumes os md x = [].
+Proof.
+  unfold choose,Joint.choose_route. cbn [NextChoice.image program]. fold md.
+  destruct (_ && _) eqn:Free; [intros; exact (external_resume _ _ _ _ (proj2 (andb_prop _ _ Free)))|].
+  destruct (Joint.outside md x) eqn:Out; [intros; exact (external_resume _ _ _ _ Out)|].
+  destruct (PacketChoice.packet_request x) as [[[[n [|r argc]] d] args]|] eqn:Req; try congruence.
+  destruct (DirectManifest.owner providers n), (SelectRuntime.fast_object (shared_world V) n); try congruence.
+  destruct (Joint.long_outside md x) eqn:Long.
+  - unfold Joint.long_outside in Long. rewrite Req in Long. intros. exact (external_resume _ _ _ _ Long).
+  - intros _ Reject. now elim Reject.
+Qed.
 
 (** A call through the linkage table can name a weak definition in
     the same file. The image table rules out that case for a copied
@@ -329,7 +368,9 @@ Proof.
   destruct (family_with true true md x) eqn:Family; [|intuition discriminate].
   rewrite (entry _ Member Family).
   destruct (needs_route x) eqn:Need.
-  - unfold route. destruct (choose x); try solve [destruct (resumes os md x); intuition discriminate].
+  - unfold route. pose proof (outside_resume x) as Resume.
+    destruct (choose x); try solve [rewrite (Resume ltac:(discriminate) ltac:(discriminate)); intuition];
+      try solve [intuition discriminate].
     destruct (routed _ Need Family) as (Silent & Plain & Return & Call & Get).
     rewrite Silent,Plain,Return,Call,!andb_false_l,!orb_false_r,orb_true_iff,(getter _ Member),Get.
     destruct (SelectGetterRun.external_name x); intuition discriminate.
