@@ -57,7 +57,7 @@ Lemma save_resume outgoing f st locals b rest j cs pl rc entry d resume :
   let lf := mkLFrame f st locals None (Exec b rest j) in
   let pm := lo_place lo f in
   In (IFunc f) md -> Abi.lower_function sy f = Some pl -> allocated_context sy f pl = Some rc ->
-  SelectLocalState.done_at lf -> local_home pm rc d ->
+  SelectRetained.empty_ok lf -> local_home pm rc d ->
   resume_suffix md os resume -> channel_window md os lf cs rc (channels_of d) outgoing resume ->
   (forall m fuel, exists x, site os md x (mkLConfig lf cs m fuel) resume) ->
   line_at a (caller_pc entry) = Some resume -> 0 <= outgoing <= stack_slack - 16 ->
@@ -135,11 +135,10 @@ Proof.
   split; [reflexivity|]. split; [exact Ret|]. split.
   - rewrite Machine. intros mem z.
     destruct Window as [Window|(dest & marks & tail & -> & -> & Empty & Window & Next)].
-    + apply direct_exact. exact (save_resume _ _ _ _ _ _ _ _ _ _ _ _ _ Member Plan Ctx (proj1 Local) Result Suffix Window Site Address Room SP mem z).
+    + apply direct_exact. exact (save_resume _ _ _ _ _ _ _ _ _ _ _ _ _ Member Plan Ctx (proj1 (proj1 Local)) Result Suffix Window Site Address Room SP mem z).
     + split; [apply Site|]. eexists. split; [apply scalar_cross; exact Empty|].
       refine (save_resume _ _ _ _ _ _ _ _ _ _ _ _ _ Member Plan Ctx _ Result Suffix Window Next Address Room SP mem z).
-      unfold lf in Local. clear -Empty Local. induction marks as [|i marks IH]; [exact (proj1 Local)|].
-      destruct i; try discriminate. now apply IH.
+      exact (proj1 (proj1 Local)).
   - split; [exact Fixed|]. split; [reflexivity|]. exists s,u,ls. split; [exact Suspended|]. split; [exact Linked|]. split; [exact NZ|]. split; [exact Back|].
     split; [reflexivity|]. split; [|intros; destruct State; constructor; assumption].
     exact Local.
@@ -235,7 +234,8 @@ Lemma pushed_call c s u f st locals b lead rest j cs m fuel pl rc d call args xs
   active_frame w md os a c s l u -> fuel < 0 -> Fuse.prepared_insts lead = [] ->
   In (IFunc f) md -> SelectSuspended.call_suffix lf -> Abi.lower_function sy f = Some pl ->
   allocated_context sy f pl = Some rc -> rc_framed rc = true -> depth rc mod 16 = 0 -> saved_locals md c lf cs ->
-  (local_objects f <> [] -> SelectLocalState.live w md c l u /\ SelectLocalState.done_at (lc_frame l)) -> call_home pm rc d ->
+  SelectLocalState.live w md c l u -> SelectLocalPrefix.declarations (call::rest) = SelectLocalPrefix.declarations rest ->
+  call_home pm rc d ->
   packed rc s u (view pm st)
     (fun lw cap => forall K ro, SelectRetained.active_demands w md c l u K ro -> SelectRuntime.home_lower w K m ro u lw cap)
     args xs zs -> (List.length zs <= List.length bank)%nat ->
@@ -256,7 +256,7 @@ Lemma pushed_call c s u f st locals b lead rest j cs m fuel pl rc d call args xs
   incoming_frame w md os a c (mkFunctionCall target g xs m entry) callers fuel.
 Proof.
   intros outer pm res pt l lf callers next Defs Ready Path Back Roots State Neg Skip Member Suffix Plan Ctx Framed Depth
-    Objects Cells Result Given FitsBank Ret Params Blocks Fixed Unique Target Reserve Load Resume Window Site Chain Count Saved Child Args Address SP
+    Objects Cells Later Result Given FitsBank Ret Params Blocks Fixed Unique Target Reserve Load Resume Window Site Chain Count Saved Child Args Address SP
     (t & EqEntry & Stack & Bytes & Mapped) Lanes.
   destruct (here _ _ _ _ _ _ _ _ State) as (p & q & P & Q & Body).
   change (Abi.lower_function sy f = Some p) in P. rewrite Plan in P. injection P as <-.
@@ -288,7 +288,7 @@ Proof.
     split; [now apply Loaded|]. split; [exact Word|].
     eapply SelectRetained.home_change with (K:=K) (m:=m) (ro:=ro); [exact (Root K ro Active)|reflexivity|auto|auto|auto|exact Meta]. }
   pose proof (push_live w md ge c f st locals b lead rest j cs m fuel res None call g first bs (init entry)
-    pl rc s u ls entry entry (proj1 Objects) Framed Cells Defs Valid Plain Reads Env Ready Path Roots Skip Blocks Plan Ctx Body Chain (ex_intro _ rt Count)
+    pl rc s u ls entry entry (proj1 (proj1 Objects)) Framed Cells Later Defs Valid Plain Reads Env Ready Path Roots Skip Blocks Plan Ctx Body Chain (ex_intro _ rt Count)
     Saved eq_refl Child Map Change (fun p P _ => Same p P) (ex_intro _ os (ex_intro _ rt (ex_intro _ a
       (conj (SelectRuntime.linked_origins _ _ Honest) (conj Back (conj Member State)))))) Incoming) as NextRoots.
   split; [exact Back'|]. split; [exact NextRoots|].
@@ -427,7 +427,7 @@ Proof.
     split; [now apply Loaded|]. split; [exact Word|].
     eapply SelectRetained.home_change with (K:=K) (m:=m) (ro:=ro); [exact (Root K ro Active)|reflexivity|auto|auto|auto|exact Meta]. }
   pose proof (push_live w md ge c f st locals b lead rest j cs m fuel res None call g first bs (init entry)
-    pl rc s u ls entry entry (proj1 Complete) Framed Alive (Single.call_defs _ _ _) Valid Plain Reads Env Ready Path Roots Skip Blocks Plan Ctx Body Chain (ex_intro _ rt Count)
+    pl rc s u ls entry entry (proj1 (proj1 Complete)) Framed (fun H => proj1 (Alive H) H) eq_refl (Single.call_defs _ _ _) Valid Plain Reads Env Ready Path Roots Skip Blocks Plan Ctx Body Chain (ex_intro _ rt Count)
     Saved eq_refl Child Map Change (fun p P _ => Same p P) (ex_intro _ os (ex_intro _ rt (ex_intro _ a
       (conj (SelectRuntime.linked_origins _ _ Honest) (conj Back (conj Member State)))))) Incoming) as NextRoots.
   apply Exit; [exact Reach|exact Back'|exact NextRoots| |exact Args].

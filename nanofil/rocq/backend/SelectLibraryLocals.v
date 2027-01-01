@@ -29,7 +29,9 @@ Proof.
   - injection At as <- <-. injection Pos as <-. intros Plan Context Member Bound Storage Range.
     destruct All as [(_ & _ & Cases) _]. cbn [fst] in Cases. unfold f in Member.
     destruct (Cases ltac:(intro Nil; rewrite Nil in Member; contradiction)) as (_ & _ & _ & _ & _ & Layout).
-    destruct (Layout pl rc Plan Context x n Member) as [Test (base & o & r & B & Installed & S & Homes)].
+    destruct (Layout pl rc Plan Context x n Member) as [Test Case].
+    destruct (existsb _ _) in Case; [destruct Case; congruence|].
+    destruct Case as (base & o & r & B & Installed & S & Homes).
     rewrite Bound in B. injection B as <-. rewrite Storage in S. injection S as <- <-.
     split; [exact Test|]. split; [eexists; exact Installed|apply Homes; exact Range].
   - exact (IH ls (proj2 All) k lf pd link pl rc x n b obj root j At Pos).
@@ -51,7 +53,9 @@ Proof.
     injection At as <- <-. cbn [fst] in Cases.
     destruct (Cases ltac:(intro Nil; rewrite Nil in Decl; contradiction)) as (_ & _ & Out & _ & _ & Layout).
     split; [exact (Out _ _ _ Decl Get)|].
-    destruct (Layout pl rc Plan Ctx _ _ Decl) as (_ & i & obj & root & Find & (_ & _ & _ & Row & _) & _).
+    destruct (Layout pl rc Plan Ctx _ _ Decl) as [_ Case].
+    destruct (existsb _ _) in Case; [destruct Case; congruence|].
+    destruct Case as (i & obj & root & Find & (_ & _ & _ & Row & _) & _).
     rewrite Get in Find. injection Find as <-. eexists. exact Row.
   - intros q cap ([|k] & fr & next & p & g & r & x & n & b & obj & root & j & At & Pos & Lower & Context & Decl & Get & Store & J & Eq & Value);
       rewrite pushed_stack by lia.
@@ -272,12 +276,12 @@ Proof.
   intro Has. exact (scope_rows _ (plain (fun _ => False)) _ _ (fun _ _ h => h) (fun _ _ => Safe Has)).
 Qed.
 
-Lemma recover_frames w md K m ro v cs ls K' t ro' u base entry :
-  waiting_all w md K m ro v cs ls ->
+Lemma recover_frames w md K m ro cs ls K' t ro' u base entry :
+  waiting_all w md K m ro u cs ls ->
   typed (local_projection md cs ls m base entry) w K' t ro' u ->
   (forall b, saved_row cs b -> ~ K' b) ->
   (forall b, saved_row cs b -> forall space rc bp x n,
-    SelectLocalState.installed_at space rc bp v m x n b -> SelectLocalState.installed_at space rc bp u t x n b /\
+    SelectLocalState.installed_at space rc bp u m x n b -> SelectLocalState.installed_at space rc bp u t x n b /\
     forall j, 0 <= j -> SelectLocalHomes.local_cap t b n j = SelectLocalHomes.local_cap m b n j) ->
   waiting_all w md K' t ro' u cs ls.
 Proof.
@@ -291,10 +295,11 @@ Proof.
       split; [exact Once|]. split; [exact Unique|]. split.
       * intros x n b Member At. apply Excluded. exists O,lf,pd,x,n. auto.
       * split; [exact Low|]. split; [exact High|]. intros pl rc Plan Context x n Member.
-        destruct (Layout pl rc Plan Context x n Member) as (Test & b & obj & root & At & Installed & Store & Homes).
+        destruct (Layout pl rc Plan Context x n Member) as [Test Case]. split; [exact Test|].
+        destruct (existsb _ _); [exact Case|]. destruct Case as (b & obj & root & At & Installed & Store & Homes).
         assert (Row : saved_row ((lf,pd)::cs) b) by (exists O,lf,pd,x,n; auto).
         destruct (Keep b Row _ _ _ _ _ Installed) as [New Same].
-        split; [exact Test|]. exists b,obj,root. split; [exact At|]. split; [exact New|]. split; [exact Store|].
+        exists b,obj,root. split; [exact At|]. split; [exact New|]. split; [exact Store|].
         intros j Range. rewrite (Same j (proj1 Range)). apply Slots. right.
         exists O,lf,pd,link,pl,rc,x,n,b,obj,root,j. repeat split; try assumption; lia.
   - assert (Lift : forall b, saved_row cs b -> saved_row ((lf,pd)::cs) b).
@@ -318,7 +323,7 @@ Lemma restore_older_scoped w md K m ro v cs ls K' t ro' u base entry s head link
 Proof.
   intros Chain All Meta Bytes Slots Hidden Rows.
   pose proof (waiting_change _ _ _ _ _ _ _ _ _ _ _ m Chain All eq_refl (same_rows _ _) Meta Bytes) as New.
-  refine (recover_frames _ _ _ _ _ _ _ _ _ _ _ _ base entry New _ _ _).
+  refine (recover_frames _ _ _ _ _ _ _ _ _ _ _ base entry New _ _ _).
   - intros q cap [Ord|Aux].
     + destruct Ord as (k & g & next & p & pl & rc & n & b & d & Facts).
       apply Slots. left. exists (S k),g,next,p,pl,rc,n,b,d. exact Facts.

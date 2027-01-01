@@ -112,7 +112,7 @@ Proof.
     exact (Amd64File.returns_to _ _ a _ _ _ At Bound). }
   destruct (pushed_call w md os a ge Valid Honest Plain Reads Env c s u f st locals b [] rest j cs m fuel pl rc d call args xs zs
     g first bs init target resume ls entry (Single.raw_call_defs _ _ _) Ready Path Back Roots State Neg eq_refl Member Suffix Plan
-    Ctx Framed Depth Objects Cells Result Given Fits Ret Params Blocks Fixed Unique PaidTarget Reserve Load Resume Window Site Chain Count Saved Child Args
+    Ctx Framed Depth Objects (fun H => proj1 (Cells H) H) eq_refl Result Given Fits Ret Params Blocks Fixed Unique PaidTarget Reserve Load Resume Window Site Chain Count Saved Child Args
     Lookup SP (ex_intro _ t (conj eq_refl (conj Stack (conj Bytes Mapped)))) Lanes)
     as (Back' & NextRoots & Incoming).
   set (post := fun dest l' t' => dest = Some (Named target) /\ l' = next /\ t' = entry).

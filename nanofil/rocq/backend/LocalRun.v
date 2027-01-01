@@ -118,7 +118,7 @@ Proof.
     Stay Honest Machine Inv State Neg Skip Member Suffix Plan Ctx Framed Depth Room Mixed Label Len Here Inside (proj1 Window) _).
   intros ls entry K ro arrays links Route Reach Replay Actual Address NZ Sep Frame Saved SP Base Range Aligned Map Bytes Live Homes Active Packet Old New Slots Scan Lock Child Parents Linked Frames All.
   fold outgoing in SP. fold base in Range.
-  pose proof (save_resume md os a (proj1 Program) outgoing f st locals label tail j cs pl rc entry (General d) resume Member Plan Ctx (proj1 SavedLocal) Home
+  pose proof (save_resume md os a (proj1 Program) outgoing f st locals label tail j cs pl rc entry (General d) resume Member Plan Ctx (proj1 (proj1 SavedLocal)) Home
     Resume Window Next Address
     ltac:(unfold stack_slack; lia) (eq_trans SP Base)) as Continue.
   destruct (chain_bounds _ _ _ _ _ _ Child) as (High & Limit & Thread).
@@ -167,8 +167,8 @@ Proof.
         destruct (here _ _ _ _ _ _ _ _ Frame) as (p0 & r0 & P0 & C0 & Body).
         change (Abi.lower_function sy f = Some p0) in P0. rewrite Plan in P0. injection P0 as <-.
         change (allocated_context sy f pl = Some r0) in C0. rewrite Ctx in C0. injection C0 as <-.
-        refine (BufferedPush.suspend_cells w md c public f st locals label insts tail j cs m fuel pl rc parent u ls entry K ro _
-          (proj1 SavedLocal) Framed (fun _ => conj Live (conj (proj1 (proj1 SavedLocal)) (proj2 (proj1 SavedLocal))))
+        refine (SelectCallRoots.suspend_cells w md c public f st locals label insts tail j cs m fuel pl rc parent u ls entry K ro _
+          (proj1 (proj1 SavedLocal)) Framed Live eq_refl
           Homes Plan Ctx Body (proj1 Frames) _ (proj1 (proj2 (proj2 (proj2 Saved))))).
         intros q Q. destruct (metadata_at _ _ _ _ _ _ _ _ New q Q) as [A B], (metadata_at _ _ _ _ _ _ _ _ Old q Q) as [C D]. now rewrite A,B,C,D. }
       assert (Change : private_change base u t).

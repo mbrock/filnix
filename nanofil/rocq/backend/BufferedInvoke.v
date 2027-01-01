@@ -159,11 +159,8 @@ Proof.
   { destruct (local_objects g) eqn:Obj; [intros; unfold SelectRuntime.local_target; now rewrite Obj|].
     destruct (Nested ltac:(discriminate)) as [[Var|[_ [_ Paid]]] _]; [congruence|exact Paid]. }
   assert (Complete : saved_locals md base lf cs).
-  { split; [exact Done|]. intro Has. destruct (Live Has) as (Kind0 & Origin0 & _). split; [|exact Kind0].
+  { split; [now apply SelectRest.complete|]. intro Has. destruct (Live Has) as (Kind0 & Origin0 & _). split; [|exact Kind0].
     destruct Origin0 as [Same|N]; [|now right]. destruct LimitLocals as [No|Equal]; [exfalso; apply Has; now rewrite <- Same in No|left; rewrite Equal; exact Same]. }
-  assert (Alive : SelectLocalState.done_at (lc_frame l)).
-  { split; [exact (proj1 Done)|]. change (SelectLocalPrefix.declarations (lead ++ call::rest) = []).
-    rewrite (skip_declarations _ _ Skip). exact (proj2 Done). }
   pose proof (BufferedAccess.private_root _ _ _ _ Ready) as RootFrame.
   pose proof (proj1 RootFrame) as Below. fold outer in Below.
   destruct RootFrame as (_ & _ & TLS & Lim & _). fold outer in TLS,Lim.
@@ -241,7 +238,7 @@ Proof.
     split; [now apply Loaded|]. split; [exact Word|].
     eapply SelectRetained.home_change with (K:=K) (m:=m) (ro:=ro); [exact (Root K ro Active)|reflexivity|auto|auto|auto|exact Meta]. }
   pose proof (BufferedPush.push_live_body w md ge base c f st locals b lead rest j cs m fuel res None call g first bs (init entry)
-    pl rc s u ls entry entry Done Framed (fun _ => conj Live Alive) (Single.call_defs _ _ _) Valid Plain Reads Env Ready Path Roots Skip Blocks Plan Ctx Body Chain (ex_intro _ rt Count)
+    pl rc s u ls entry entry (proj1 Done) Framed Live eq_refl (Single.call_defs _ _ _) Valid Plain Reads Env Ready Path Roots Skip Blocks Plan Ctx Body Chain (ex_intro _ rt Count)
     Saved eq_refl Child Map Change (fun p P _ => Same p P) (ex_intro _ os (ex_intro _ rt (ex_intro _ a
       (conj (SelectRuntime.linked_origins _ _ Honest) (conj Back (conj Member State)))))) Incoming) as NextRoots.
   assert (Packet : packet_bytes (mkFunctionCall target g xs m entry) = pop).

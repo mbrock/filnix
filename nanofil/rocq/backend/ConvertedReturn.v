@@ -62,12 +62,11 @@ Proof.
   pose proof (RemoteReplay.local _ _ _ _ _ _ _ _ Program Member Replay Local) as End.
   pose proof (proj1 (RemoteSnapshot.pointers _ _ _ _ _ _ _ _ _ _ _ Program Entry End)) as History.
   assert (Objects : saved_locals md c lf cs).
-  { split; [|intro Has; contradiction]. clear -Move Done. destruct Move as [|g old ls label marks rest jump Empty]; [exact Done|].
-    destruct Done as [Names End]. split; [exact Names|]. cbn [lf_at SelectLocalState.remaining].
-    rewrite skip_declarations by exact Empty. exact End. }
+  { split; [|intro Has; contradiction]. split; [|intro Has; contradiction].
+    destruct Move; exact Done. }
   pose proof (BufferedPlainExit.plain_access w md os a ge c root inner result pc u resume f st [] b (JRet src)
     prefix lf cs m m fuel caller (Some dest) rc links (PReturnValue (RClass W) src Plan.Registers) K ro arrays
-    Program Ready Map History Local eq_refl (fun _ H => H) Objects Roots Waiting Slots Free Saved Parent Child Limit Chain Frame Area Apart
+    Program Ready Map History Local eq_refl (fun _ H => H) Spare Objects Roots Waiting Slots Free Saved Parent Child Limit Chain Frame Area Apart
     (ex_intro _ true (ex_intro _ src (ex_intro _ z (conj eq_refl (conj eq_refl (conj Ret Input))))))) as Run.
   pose proof (ConvertedChild.local_exit E w ge call) as Exit.
   pose proof (nested_fragment Exit md root inner _ _ _ a ge lo _ lines pc l u resume Chain Borrow Address Run) as Whole.

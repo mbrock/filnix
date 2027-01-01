@@ -25,7 +25,11 @@ Let lo := layout_of md.
     with live objects therefore uses the nested allocation rule. *)
 Lemma public_saved c root lf cs : RootSaved.setup w md c root -> saved_locals md root lf cs -> saved_locals md c lf cs.
 Proof.
-  intros Ready [Done Saved]. split; [exact Done|]. intro Has. destruct (Saved Has) as [[Same|Nested] Kind]; [|auto].
+  intros Ready [Done Saved]. split.
+  { refine (SelectRest.extend_credit md root c _ _ _ Done).
+    destruct (RootSaved.root _ _ _ _ Ready) as (_ & Frame & _).
+    rewrite (RootCut.credit _ _ (RootSaved.body _ _ _ _ Ready) Frame). destruct Frame as (Pos & _). lia. }
+  intro Has. destruct (Saved Has) as [[Same|Nested] Kind]; [|auto].
   exfalso. apply Has. rewrite Same,(RootSaved.body _ _ _ _ Ready).
   exact (proj1 (proj2 (proj2 (PacketRoot.Generic.initial_call _ _ _ (RootSaved.ready _ _ _ _ Ready))))).
 Qed.

@@ -162,7 +162,7 @@ Proof.
     { unfold top_link at 1. rewrite TLS. rewrite (frame_top _ _ _ (body_frame _ _ _ _ _ Body)),Framed in Top. exact Top. }
     refine (RootLocalReturn.adapter_return_roots w md ge root c s parent u v caller pl pd [] lf cs m fuel st' (mkLFrame f st locals None (Exec b [] jump)) K ro arrays links
       Valid Plain Keep Env Ready _ Step Chain Parents ltac:(destruct Roots; constructor; assumption)
-      (fun Top Meta => Grow v (SelectMapLocal.unlink_map _ _ _ _ _ _ _ Slots Top Meta Same Bytes)) Free SavedLF Plan Ctx Framed (fun n C _ => Unique n C) Point Head
+      (fun Top Meta => Grow v (SelectMapLocal.unlink_map _ _ _ _ _ _ _ Slots Top Meta Same Bytes)) Free SavedLF Bank Plan Ctx Framed (fun n C _ => Unique n C) Point Head
       (eq_trans (proj2 (proj2 (chain_bounds _ _ _ _ _ _ Tail))) TLS0) Apart Same Private ltac:(intros; apply Bytes; lia) _ _).
     + destruct Path as (z & init & first & Neg & Start & Reach). exists z,init,first. split; [exact Neg|].
       split; [exact Start|eapply append_core; eassumption].

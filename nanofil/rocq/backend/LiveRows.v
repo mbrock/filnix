@@ -47,9 +47,12 @@ Proof.
   - refine (installed _ _ _ _ Name _ b Here). intros x n obj Decl Read.
     destruct (Plans p (or_introl eq_refl)) as (pl & rc & Plan & Context).
     destruct (Cases ltac:(intro Nil; rewrite Nil in Decl; contradiction)) as (_ & _ & _ & Low & High & Get).
-    destruct (Get pl rc Plan Context x n Decl) as [Layout (base & slot & root & Read' & Data & _)].
+    destruct (Get pl rc Plan Context x n Decl) as [Layout Data].
+    destruct (existsb _ _) in Data; [rewrite Read in Data; destruct Data as [Bad _]; discriminate|].
+    destruct Data as (base & slot & root & Read' & Data & _).
     rewrite Read in Read'. injection Read' as <-. do 4 eexists. split; [exact Layout|].
-    exact (SelectLocalState.widen _ _ _ _ _ _ _ _ _ _ Low High Data).
+    refine (SelectLocalState.widen _ _ _ _ _ _ _ _ _ _ Low _ Data).
+    unfold SelectRetained.used_end. pose proof (SelectLocalSpace.budget_nonnegative (SelectLocalState.remaining (lf_at (fst p)))). lia.
   - exact (IH links Rest Tail (fun q Q => Plans q (or_intror Q)) b There).
 Qed.
 

@@ -27,7 +27,9 @@ Let lo := layout_of md.
     The fixed entry preserves the function even though it changes the label. *)
 Lemma public_saved {how : BufferedOrigin.binding} c root lf cs u : BufferedBase.setup w md c root -> BufferedBase.anchor w md os a how c root u -> saved_locals md root lf cs -> saved_locals md c lf cs.
 Proof.
-  intros Setup Ready [Done Saved]. split; [exact Done|]. intro Has. destruct (Saved Has) as [[Same|Nested] Kind]; [|auto].
+  intros Setup Ready [Done Saved]. split.
+  { exact (SelectRest.extend_credit _ _ _ _ _ (BufferedLoan.credit _ _ _ _ _ _ _ _ Ready) Done). }
+  intro Has. destruct (Saved Has) as [[Same|Nested] Kind]; [|auto].
   destruct (BufferedEntryFunction.same _ _ _ _ how _ _ _ (BufferedBase.public _ _ _ _ Setup) Ready) as [No|Eq].
   - unfold BufferedBase.anchor,BufferedFrame.anchor,RootKind.anchor in Ready. destruct (PacketRoot.adapter c).
     + destruct Ready as (pl & i & pc & _ & _ & _ & Eq & _). exfalso. apply Has. rewrite Same,Eq. exact No.

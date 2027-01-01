@@ -139,8 +139,8 @@ Proof.
   - destruct (here _ _ _ _ _ _ _ _ State) as (p0 & r0 & P0 & C0 & Body0).
     change (Abi.lower_function sy f = Some p0) in P0. rewrite Plan in P0. injection P0 as <-.
     change (allocated_context sy f pl = Some r0) in C0. rewrite Ctx in C0. injection C0 as <-.
-    refine (BufferedPush.suspend_cells w md c public f st locals b (call::rest) rest j cs m fuel pl rc s u ls entry K ro pd
-      (proj1 Objects) Framed Live Homes Plan Ctx Body0 Chain _ (proj1 (proj2 (proj2 (proj2 Saved))))).
+    refine (SelectCallRoots.suspend_cells w md c public f st locals b (call::rest) rest j cs m fuel pl rc s u ls entry K ro pd
+      (proj1 (proj1 Objects)) Framed (fun H => proj1 (Live H) H) eq_refl Homes Plan Ctx Body0 Chain _ (proj1 (proj2 (proj2 (proj2 Saved))))).
     intros z Z. destruct (metadata_at _ _ _ _ _ _ _ _ New z Z) as [A B], (metadata_at _ _ _ _ _ _ _ _ Old z Z) as [C D].
     exact (conj (eq_trans A (eq_sym C)) (eq_trans B (eq_sym D))).
   - intros base' init Extent Words FreshB Load.

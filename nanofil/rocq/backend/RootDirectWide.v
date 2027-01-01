@@ -94,7 +94,7 @@ Proof.
     { unfold top_link at 1. rewrite TLS. rewrite (frame_top _ _ _ (body_frame _ _ _ _ _ Body)),Framed in Link. exact Link. }
     refine (RootLocalReturn.adapter_return_roots w md ge root c s parent u v caller pl pd [] lf cs m fuel out fr K ro arrays links
       Valid Plain Keep Env Ready At Step Chain Parents Roots
-      (fun Top' Meta => SelectMapLocal.unlink_map _ _ _ _ _ _ _ Slots Top' Meta Same Bytes) Free Saved Plan Ctx Framed
+      (fun Top' Meta => SelectMapLocal.unlink_map _ _ _ _ _ _ _ Slots Top' Meta Same Bytes) Free Saved Bank Plan Ctx Framed
       (fun n C _ => Only n C) Point Head (eq_trans (proj2 (proj2 (chain_bounds _ _ _ _ _ _ Tail))) TLS0)
       Apart Same Private ltac:(intros; apply Bytes; lia) _ _).
     - exists (released pop (fun _ => false) v). split; [|split; [apply released_bytes|apply released_reg; discriminate]].

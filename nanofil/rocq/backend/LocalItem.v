@@ -112,7 +112,7 @@ Proof.
   { set (saved := mkLFrame (fn x) st locals None (Exec (b_label b) rest (b_jump b))).
     assert (SavedLocal : saved_locals md base saved cs).
     { destruct (local_objects (fn x)) eqn:Decl; [|discriminate]. split.
-      - exact (SelectCallRoots.empty_done saved Decl (Local eq_refl) Older).
+      - apply SelectRest.complete. exact (SelectCallRoots.empty_done saved Decl (Local eq_refl) Older).
       - intro Has. exact (False_rect _ (Has Decl)). }
     destruct d as [d|p dst| ]; [|discriminate|discriminate].
     destruct (SelectNamedTarget.accepted _ _ _ _ _ _ _ Built Check) as

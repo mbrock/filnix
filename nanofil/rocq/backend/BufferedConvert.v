@@ -193,7 +193,7 @@ Proof.
     + destruct (SelectThunkFinish.pop_roots w md c fr _ prior m fuel u K ro arrays links Gone Rows History Roots Waiting)
         as (Older & Held & Grow).
       refine (BufferedCopy.installed_roots w md os a ge c root s parent u z caller pl lf cs m fuel fr dest links prior K ro arrays x cap lw out t
-        Valid Plain Keep Env Ready Reach Step Chain Older Held Origins _ Free Member Objects Home Plan Ctx Framed Control _ (eq_trans Parent TLS0) Apart Pages (BufferedLoan.private _ _ _ _ Pair0 Private) Stack Before State (SelectReleaseLocals.home Gone _ _ _ _ _ Root) LW Writes).
+        Valid Plain Keep Env Ready Reach Step Chain Older Held Origins _ Free Member Objects Bank Home Plan Ctx Framed Control _ (eq_trans Parent TLS0) Apart Pages (BufferedLoan.private _ _ _ _ Pair0 Private) Stack Before State (SelectReleaseLocals.home Gone _ _ _ _ _ Root) LW Writes).
       { intros NewHead Meta. apply Grow. exact (BufferedBuffer.slots _ _ _ _ Ready _ _ _ _ _ (proj1 (chain_bounds _ _ _ _ _ _ Chain)) Slots Pages Agree NewHead Meta). }
       assert (ThreadEq : tls s = tls parent) by (destruct extra; exact TLS).
       unfold top_link at 1. rewrite ThreadEq.

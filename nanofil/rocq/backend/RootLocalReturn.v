@@ -93,12 +93,9 @@ Proof.
   { destruct (local_objects g) eqn:Obj; [intros; unfold SelectRuntime.local_target; now rewrite Obj|].
     destruct (Nested ltac:(discriminate)) as [[Var|[_ [_ Paid]]] _]; [congruence|exact Paid]. }
   assert (Complete : saved_locals md base lf cs).
-  { split; [exact Done|]. intro Has. destruct (Live Has) as (Kind0 & Origin0 & _). split; [|exact Kind0].
+  { split; [now apply SelectRest.complete|]. intro Has. destruct (Live Has) as (Kind0 & Origin0 & _). split; [|exact Kind0].
     right. destruct Origin0 as [Same|N]; [|exact N]. exfalso. apply Has.
     destruct allow_locals; [rewrite <- Same in LimitLocals|]; exact LimitLocals. }
-  assert (Alive : SelectLocalState.done_at (lc_frame l)).
-  { split; [exact (proj1 Done)|]. change (SelectLocalPrefix.declarations (lead ++ call::rest) = []).
-    rewrite (skip_declarations _ _ Skip). exact (proj2 Done). }
   pose proof (RootCarry.setup _ _ _ _ _ _ Adapter _ Facts Exit) as Ready.
   assert (Back : PacketRoot.backed c u) by (unfold ImageOrigin.backed,ImageOrigin.lent in Map0; now rewrite Adapter in Map0).
   pose proof (RootSaved.root _ _ _ _ Ready) as RootFrame.
@@ -182,7 +179,7 @@ Proof.
     split; [now apply Loaded|]. split; [exact Word|].
     eapply SelectRetained.home_change with (K:=K) (m:=m) (ro:=ro); [exact (Root K ro Active)|reflexivity|auto|auto|auto|exact Meta]. }
   pose proof (RootPush.push_live w md ge base c f st locals b lead rest j cs m fuel res None call g first bs (init entry)
-    pl rc s u ls entry entry Done Framed (fun _ => conj Live Alive) (Single.call_defs _ _ _) Valid Plain Reads Env Ready Path Roots Skip Blocks Plan Ctx Body Chain (ex_intro _ rt Count)
+    pl rc s u ls entry entry (proj1 Done) Framed Live eq_refl (Single.call_defs _ _ _) Valid Plain Reads Env Ready Path Roots Skip Blocks Plan Ctx Body Chain (ex_intro _ rt Count)
     Saved eq_refl Child Map Change (fun p P _ => Same p P) (ex_intro _ os (ex_intro _ rt (ex_intro _ a
       (conj (SelectRuntime.linked_origins _ _ Honest) (conj Back (conj Member State)))))) Incoming) as NextRoots.
   assert (Arrive : incoming_frame w md os a base (mkFunctionCall target g xs m entry) callers fuel).
@@ -280,7 +277,8 @@ Proof.
     Resume Window Site Len Here Inside NoneHere Seed (x & Item & Start & Kind & Fn & Listed & Shim).
   apply RootDelivery.adapter.
   refine (invoke_segment_with false LocalExit route base c s u pc f st locals b lead rest j cs m fuel pl rc d name sig args xs zs
-    g first bs init dst Stay Test Inv State Neg Skip Member Suffix Plan Ctx Framed Depth Empty Done Home Given Types Mode Room Find
+    g first bs init dst Stay Test Inv State Neg Skip Member Suffix Plan Ctx Framed Depth Empty
+    (SelectCallRoots.empty_done lf Empty (proj1 Done Empty) Suffix) Home Given Types Mode Room Find
     Ret Params Blocks Fixed Reserve Load Label Cut Resume Window Site Len Here Inside _ Seed _).
   - intro Has. contradiction.
   - exists x. exact (conj Item (conj Start (conj (or_introl Kind) (conj Fn (conj Listed (fun _ => Shim)))))).
@@ -314,7 +312,7 @@ Section File.
 Context (w : SelectRuntime.world) (md : Syntax.module) (outputs : list (list (list line)))
   {rt : linkage} (a : addresses rt (output_lines outputs)) (ge : genv).
 Let lo := layout_of md.
-Lemma adapter_return_roots b c s parent u v caller pl pd skip lf cs m fuel st fr K ro arrays links {prior : Memory.mem} :
+Lemma adapter_return_roots b c s parent u v caller pl pd skip lf cs m fuel st fr K ro arrays links {prior : Memory.mem} {allow_locals : bool} :
   let l := mkLConfig fr ((lf,pd)::cs) prior fuel in let next := mkLConfig (with_store lf st) cs m fuel in
   validated md -> plain_module md -> no_dropped_reads md -> program_environment md ge ->
   RootSaved.setup w md c b -> reached md ge c l -> lstep ge lo l next ->
@@ -324,7 +322,7 @@ Lemma adapter_return_roots b c s parent u v caller pl pd skip lf cs m fuel st fr
   (top_link (call_machine c) v = top_link s s -> SelectRuntime.metadata_kept w u v ->
     mapped_slots w (call_machine c) K m v) ->
   SelectRuntime.lock_state w (bytes u) (tls (call_machine c)) = SelectRuntime.released ->
-  saved_locals md c lf cs ->
+  saved_locals md c lf cs -> balance w allow_locals c lf cs m ->
   Abi.lower_function (Abi.module_symbols md) (lf_fn lf) = Some pl ->
   allocated_context (Abi.module_symbols md) (lf_fn lf) pl = Some caller -> rc_framed caller = true ->
   (forall n, In (n,P) (pm_temps (lo_place lo (lf_fn lf))) -> ~ In n skip -> ~ In n (Single.result_names (pd_res pd))) ->
@@ -337,7 +335,7 @@ Lemma adapter_return_roots b c s parent u v caller pl pd skip lf cs m fuel st fr
   (SelectRuntime.metadata_kept w u v -> SelectRetained.demands w md K m ro v (with_store lf st) (get_reg S64 RBP v) skip ->
     SelectRetained.current_demands skip w md c next v K ro) -> SelectRetained.resident_with skip w md c next v /\ SelectLocalState.live w md c next v.
 Proof.
-  intros l next Valid Plain Keep Env Ready Path Step Chain Waiting Roots Slots Free Objects Plan Ctx Framed Unique Point Head TLS
+  intros l next Valid Plain Keep Env Ready Path Step Chain Waiting Roots Slots Free Objects Bank Plan Ctx Framed Unique Point Head TLS
     Apart Map Private Same (t & Frame & SameBytes & SameBP) Finish.
   assert (BP : get_reg S64 RBP v = (stack parent - 8)%Z) by (rewrite <- SameBP; exact (proj1 Frame)).
   assert (Top : top_link (call_machine c) v = frame_link caller parent).
@@ -356,8 +354,11 @@ Proof.
   assert (Base : SelectRest.linked_bp md (lf_fn lf) v (frame_link caller parent)).
   { intros p r P C. rewrite Plan in P. injection P as <-. rewrite Ctx in C. injection C as <-.
     split; [exact Framed|unfold frame_link,at_slot; lia]. }
-  destruct (SelectRest.resume_local w md c next v K ro pd _ lf Point eq_refl eq_refl
-    (proj1 Objects) (proj2 Objects) Base Saved) as (Live & Homes & Excluded).
+  pose proof (SelectRest.resume_room w md c K m ro u lf pd cs _ _ _ _ _ pl caller
+    (PacketRoot.Generic.initial_locals _ _ _ (RootSaved.ready _ _ _ _ Ready)) (proj1 Objects)
+    (balance_base _ _ _ _ _ _ Bank) Chain Waiting Plan Ctx) as Room.
+  destruct (SelectRest.resume_local w md c next v K ro pd _ lf Point eq_refl eq_refl eq_refl
+    Room (proj2 Objects) Base Saved) as (Live & Homes & Excluded).
   split; [|exact Live]. pose proof (proj1 Saved) as First.
   exists K,ro,arrays. split.
   - destruct (SelectRetained.retained_change_by _ _ _ _ _ _ _ _ _ Pres Roots Map Private). constructor; assumption.
@@ -463,7 +464,7 @@ Proof.
     assert (Head : top_link s s = frame_link rc parent).
     { unfold top_link at 1. rewrite TLS. rewrite (frame_top _ _ _ (body_frame _ _ _ _ _ Body)),Framed in Link. exact Link. }
     refine (adapter_return_roots w md ge base c s parent v v rc pl pd [] lf cs m fuel _ (lc_frame l) K ro arrays links
-      Valid Plain Reads Env Ready Path Step After Waiting Heap (fun _ _ => Slots) Free Saved Plan Ctx Framed _ Point Head
+      Valid Plain Reads Env Ready Path Step After Waiting Heap (fun _ _ => Slots) Free Saved Reserved Plan Ctx Framed _ Point Head
       (eq_trans (proj2 (proj2 (chain_bounds _ _ _ _ _ _ Tail))) Thread) Apart eq_refl _ _ _ _).
     + intros n Class _ [].
     + intros; split; reflexivity.

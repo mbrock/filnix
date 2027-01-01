@@ -71,7 +71,7 @@ Proof.
   eapply SelectRetained.home_change; [exact Old|reflexivity|auto|auto|auto|exact Meta].
 Qed.
 
-Lemma installed_roots prior K ro arrays x cap lw out t :
+Lemma installed_roots prior K ro arrays x cap lw out t {allow_locals : bool} :
   let next := mkLConfig (with_store lf out) cs m fuel in
   validated md -> plain_module md -> no_dropped_reads md -> program_environment md ge ->
   SelectRuntime.ready w md c -> reached md ge c (mkLConfig fr ((lf,pd)::cs) prior fuel) -> lstep ge lo (mkLConfig fr ((lf,pd)::cs) prior fuel) next ->
@@ -82,7 +82,7 @@ Lemma installed_roots prior K ro arrays x cap lw out t :
   (top_link (call_machine c) v = top_link s s -> SelectRuntime.metadata_kept w u v ->
     SelectMap.mapped_slots w (call_machine c) K m v) ->
   SelectRuntime.lock_state w (bytes u) (tls (call_machine c)) = SelectRuntime.released ->
-  In (IFunc (lf_fn lf)) md -> saved_locals md c lf cs -> dynamic_home pm caller dest ->
+  In (IFunc (lf_fn lf)) md -> saved_locals md c lf cs -> balance w allow_locals c lf cs m -> dynamic_home pm caller dest ->
   Abi.lower_function (Abi.module_symbols md) (lf_fn lf) = Some pl ->
   allocated_context (Abi.module_symbols md) (lf_fn lf) pl = Some caller -> rc_framed caller = true ->
   frame_ready next -> top_link s s = frame_link caller parent -> tls parent = tls (call_machine c) ->
@@ -93,7 +93,7 @@ Lemma installed_roots prior K ro arrays x cap lw out t :
   SelectRuntime.home_lower w K m ro u lw cap -> wrap S64 lw = lw ->
   installed pm caller parent v dest x cap lw out t -> SelectRetained.resident w md c next t /\ SelectLocalState.live w md c next t.
 Proof.
-  intros next Valid Plain Keep Env Ready Path Step Chain Waiting Roots Origins Slots Free Member Saved Home Plan Ctx Framed
+  intros next Valid Plain Keep Env Ready Path Step Chain Waiting Roots Origins Slots Free Member Saved Bank Home Plan Ctx Framed
     Control Head TLS Apart Map Private Same Frame State Root LW (Body & Local & Map' & Writes).
   pose proof (proj2 (proj2 (proj2 Control))) as Point.
   pose proof (SelectForwardTrace.caller_cut _ _ _ _ _ _ _ _ _ _ Valid Plain Keep Env Ready Path) as Empty.
@@ -104,8 +104,8 @@ Proof.
   destruct (copy_cases x cap lw out t Valid Member Home (conj Body (conj Local (conj Map' Writes)))) as [[Unique Scalar]|[d Eq]].
   - rewrite <- LocatedNeed.allocated_inventory with (sy:=Abi.module_symbols md) in Unique.
     assert (Prior : SelectRetained.resident w md c next v /\ SelectLocalState.live w md c next v).
-    { refine (return_roots w md ge c s parent u v caller pl pd [] lf cs m fuel out fr K ro arrays links
-        Valid Plain Keep Env Ready Path Step Chain Waiting Roots Slots Free Saved Plan Ctx Framed (fun n C _ => Unique n C)
+    { refine (return_roots w md ge allow_locals c s parent u v caller pl pd [] lf cs m fuel out fr K ro arrays links
+        Valid Plain Keep Env Ready Path Step Chain Waiting Roots Slots Free Saved Bank Plan Ctx Framed (fun n C _ => Unique n C)
         Point Head TLS Apart Map Private Same (ex_intro _ v (conj Frame (conj eq_refl eq_refl))) _).
       intros _ Active. apply SelectRetained.at_cut; [exact Empty|].
       apply (in_body w md c next v K ro (fun n => Point n None)). exact Active. }
@@ -115,9 +115,9 @@ Proof.
     set (z := set_reg S64 RCX lw v).
     assert (Word : get_reg S64 RCX z = lw) by (unfold z; rewrite get_set_reg_same by easy; exact LW).
     assert (Prior : SelectRetained.resident_with [d] w md c next z /\ SelectLocalState.live w md c next z).
-    { refine (return_roots w md ge c s parent u z caller pl pd [d] lf cs m fuel out fr K ro arrays links
+    { refine (return_roots w md ge allow_locals c s parent u z caller pl pd [d] lf cs m fuel out fr K ro arrays links
         Valid Plain Keep Env Ready Path Step Chain Waiting Roots
-        (fun Head Meta => SelectMapLocal.same_words _ _ _ _ v z eq_refl eq_refl (Slots Head Meta)) Free Saved Plan Ctx Framed (fun _ _ N => N)
+        (fun Head Meta => SelectMapLocal.same_words _ _ _ _ v z eq_refl eq_refl (Slots Head Meta)) Free Saved Bank Plan Ctx Framed (fun _ _ N => N)
         Point Head TLS Apart Map Private Same (ex_intro _ v (conj Frame (conj eq_refl eq_refl))) _).
       intros Meta Active. split; [exact Active|]. eexists. split; [exact Read|]. rewrite Word.
       eapply SelectRetained.home_change; [exact Root|reflexivity|auto|auto|auto|exact Meta]. }

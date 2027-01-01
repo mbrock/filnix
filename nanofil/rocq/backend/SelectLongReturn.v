@@ -109,9 +109,9 @@ Proof.
     { pose proof Suspended as (Tail & _ & _ & _ & _ & TLS & Link & _).
       assert (Head : top_link s s = frame_link caller parent).
       { unfold top_link at 1. rewrite TLS. rewrite (frame_top _ _ _ (body_frame _ _ _ _ _ Body)),Framed in Link. exact Link. }
-      refine (return_roots w md ge c s parent u v caller pl pd [] lf cs m fuel out (mkLFrame f st [] None (Exec b [] (JRets [src;arg]))) K ro arrays links
+      refine (return_roots w md ge allow_locals c s parent u v caller pl pd [] lf cs m fuel out (mkLFrame f st [] None (Exec b [] (JRets [src;arg]))) K ro arrays links
         Valid Plain Keep Env Ready At Step Chain Parents ltac:(destruct Roots; constructor; assumption)
-        (fun Top' Meta => SelectMapLocal.unlink_map _ _ _ _ _ _ _ Slots Top' Meta Same Bytes) Free SavedLF Plan Ctx Framed _ Point Head
+        (fun Top' Meta => SelectMapLocal.unlink_map _ _ _ _ _ _ _ Slots Top' Meta Same Bytes) Free SavedLF Bank Plan Ctx Framed _ Point Head
         (proj2 (proj2 (chain_bounds _ _ _ _ _ _ Tail))) Apart Same Private ltac:(intros; apply Bytes; lia) _ _).
       - intros n Cl _ [Eq|[Eq|[]]]; subst n; [specialize (Only _ Cl)|specialize (Only' _ Cl)]; discriminate.
       - exists (released (packet_bytes inner) (fun _ => false) v). split; [|split; [apply released_bytes|apply released_reg; discriminate]].

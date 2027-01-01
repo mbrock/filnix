@@ -28,11 +28,14 @@ Proof.
   - split; [exact Done|]. intro Ne. destruct (Cases Ne) as (Once & Unique & Out & Lo & Hi & Layout).
     split; [exact Once|]. split; [exact Unique|]. split.
     + intros x n b Member At New. apply (Out x n b Member At).
-      destruct (Layout pl rc Plan Context x n Member) as [_ (base & obj & root & Get & Installed & _)].
+      destruct (Layout pl rc Plan Context x n Member) as [_ Case].
+      destruct (existsb _ _) in Case; [destruct Case; congruence|].
+      destruct Case as (base & obj & root & Get & Installed & _).
       rewrite At in Get. injection Get as <-. destruct Installed as (_ & _ & _ & Row & _). eapply Old; eassumption.
     + split; [exact Lo|]. split; [exact Hi|]. intros q r P C bp x n Member.
-      destruct (Layout q r P C x n Member) as (Test & b & obj & root & At & Installed & S & Homes).
-      split; [exact Test|]. exists b,obj,root. split; [exact At|].
+      destruct (Layout q r P C x n Member) as [Test Case]. split; [exact Test|].
+      destruct (existsb _ _); [exact Case|]. destruct Case as (b & obj & root & At & Installed & S & Homes).
+      exists b,obj,root. split; [exact At|].
       destruct (saved_cell _ _ _ _ _ _ _ _ v _ _ _ r bp _ _ _ _ _ Test S (Out x n b Member At)
         Rows Move ltac:(intros; reflexivity) Installed Homes) as [New Aux]. auto.
 Qed.

@@ -142,8 +142,7 @@ Proof.
   split; [apply Raw|]. exists marks,rest. split; [reflexivity|]. split; [exact Empty|].
   refine (save_resume md os a Valid pop f st locals b rest j cs pl rc entry _ pc Member Plan Ctx _
     Home Suffix Window Site Address Room Stack m fuel).
-  unfold raw in Done. clear -Empty Done. induction marks as [|i marks IH]; [exact Done|].
-  destruct i; try discriminate. now apply IH.
+  exact (proj1 Done).
 Qed.
 
 (** The history predicate may distinguish the two source points. We

@@ -22,75 +22,55 @@ Proof.
     destruct (Cases Nonempty) as (Once & Unique & Out & Lo & Hi & Layout).
     split; [exact Once|]. split; [exact Unique|]. split; [exact Out|]. split; [exact Lo|]. split; [exact Hi|].
     intros pl rc Plan Ctx bp x n Member.
-    destruct (Layout pl rc Plan Ctx x n Member) as (Test & b & obj & root & At & Installed & S & Homes).
-    split; [exact Test|]. exists b,obj,root. split; [exact At|]. split.
+    destruct (Layout pl rc Plan Ctx x n Member) as [Test Case]. split; [exact Test|].
+    destruct (existsb _ _).
+    { unfold uninstalled_at in *. now rewrite Same. }
+    destruct Case as (b & obj & root & At & Installed & S & Homes).
+    exists b,obj,root. split; [exact At|]. split.
     + unfold installed_at. now rewrite Same.
     + split; [exact S|]. intros i I. unfold word_at. rewrite Same.
       eapply home_change; [exact (Homes i I)|reflexivity|auto|auto|auto|exact Meta].
-Qed.
-
-Lemma full_cursor w l label ins j : lf_at (lc_frame l) = Exec label ins j ->
-  done_at (lc_frame l) -> used_to w l = local_cursor (fst (local_space w)) (lc_callers l) + cost (lf_fn (lc_frame l)).
-Proof.
-  intros E [_ D]. unfold used_to,cost. cbn zeta. rewrite E in D |- *. rewrite D.
-  destruct (local_objects _); cbn [budget]; lia.
 Qed.
 
 Definition linked_bp md f v link := forall pl rc, lower_function (module_symbols md) f = Some pl ->
   allocated_context (module_symbols md) f pl = Some rc ->
   rc_framed rc = true /\ get_reg S64 RBP v = link + cx_base (rc_cx rc).
 
-Lemma suspend_local w md c l v K ro pd link label ins j :
-  lf_at (lc_frame l) = Exec label ins j -> done_at (lc_frame l) ->
-  linked_bp md (lf_fn (lc_frame l)) v link -> live w md c l v ->
-  SelectLocalHomes.local_homes w md c l v K ro -> excludes_locals (lc_frame l) K ->
-  waiting w md K (lc_mem l) ro v (lc_frame l,pd) link ->
-  resting w md K (lc_mem l) ro v (local_cursor (fst (local_space w)) (lc_callers l)) (lc_frame l,pd) link.
-Proof.
-  intros E Done BP Live Homes Out Temps. split; [exact Temps|]. split; [exact Done|].
-  cbn [fst]. intros Nonempty. destruct (Live Nonempty) as (_ & _ & Body).
-  rewrite (full_cursor w l _ _ _ E Done),E in Body.
-  destruct Done as [_ D]. rewrite E in D. rewrite D in Body.
-  destruct Body as (Once & Unique & Low & _ & High & _ & Cases).
-  split; [exact Once|]. split; [exact Unique|]. split; [exact Out|].
-  split; [exact Low|]. split; [exact High|]. intros pl rc Plan Context x n Member.
-  destruct (Cases pl rc Plan Context x n Member) as [Layout [b [At Installed]]].
-  destruct (BP pl rc Plan Context) as [Framed Base]. split; [exact Layout|].
-  destruct (SelectLocalInit.storage rc x) as [[obj root]|] eqn:S;
-    [|unfold SelectLocalInit.layout_ok in Layout; rewrite S in Layout; discriminate].
-  exists b,obj,root. split; [exact At|]. rewrite <- Base.
-  split; [exact Installed|]. split; [reflexivity|]. exact (Homes pl rc Plan Context Framed x n b obj root Member At Layout S).
-Qed.
-
 Lemma resume_local w md c l v K ro pd link fr :
   (forall name pred, lf_at (lc_frame l) <> Enter name pred) -> lf_fn fr = lf_fn (lc_frame l) ->
-  lf_locals fr = lf_locals (lc_frame l) -> done_at (lc_frame l) ->
+  lf_locals fr = lf_locals (lc_frame l) -> lf_at fr = lf_at (lc_frame l) ->
+  (local_objects (lf_fn fr) <> [] -> remaining (lf_at fr) <> [] ->
+    room (used_end (local_cursor (fst (local_space w)) (lc_callers l)) fr,snd (local_space w))
+      (lc_mem l) (budget (remaining (lf_at fr)))) ->
   (local_objects (lf_fn (lc_frame l)) <> [] -> (lf_fn (lc_frame l) = call_function c \/ nested md) /\
     (lc_callers l <> [] -> nested_kind md (lf_fn (lc_frame l)))) ->
   linked_bp md (lf_fn (lc_frame l)) v link ->
   resting w md K (lc_mem l) ro v (local_cursor (fst (local_space w)) (lc_callers l)) (fr,pd) link ->
   live w md c l v /\ SelectLocalHomes.local_homes w md c l v K ro /\ excludes_locals (lc_frame l) K.
 Proof.
-  intros E Fn Ls Done Kind BP (_ & _ & Cases). cbn [fst] in Cases.
-  unfold excludes_locals in Cases. rewrite Fn,Ls in Cases.
+  intros E Fn Ls Point Future Kind BP (_ & [_ Span] & Cases). cbn [fst] in Span,Cases.
+  unfold excludes_locals,used_end in *. rewrite Fn,Ls,Point in Cases. rewrite Fn,Point in Span,Future.
   split.
   - intros Nonempty. destruct (Kind Nonempty) as [Top Nested]. split; [exact Nested|]. split; [exact Top|].
-    destruct Done as [_ D]. rewrite D.
-    assert (Full : used_to w l = local_cursor (fst (local_space w)) (lc_callers l) + cost (lf_fn (lc_frame l))).
+    assert (Used : used_to w l = local_cursor (fst (local_space w)) (lc_callers l) + cost (lf_fn (lc_frame l)) -
+        budget (remaining (lf_at (lc_frame l)))).
     { unfold used_to,cost. cbn zeta. destruct (lf_at (lc_frame l)) as [|q p|]; [|now elim (E q p)|];
-        destruct (local_objects _) eqn:Obj; try contradiction; cbn [remaining budget] in D |- *; try rewrite D; cbn [budget]; lia. }
-    rewrite Full.
+        destruct (local_objects _); [contradiction|reflexivity|contradiction|reflexivity]. }
+    rewrite Used. specialize (Span Nonempty). specialize (Future Nonempty).
     destruct (Cases Nonempty) as (Once & Unique & _ & Low & High & Layout).
+    pose proof (budget_nonnegative (remaining (lf_at (lc_frame l)))).
     destruct (lf_at (lc_frame l)) as [|q p|]; [|now elim (E q p)|].
     all: split; [exact Once|]; split; [exact Unique|]; split; [exact Low|];
-      split; [unfold cost; pose proof (budget_nonnegative (local_objects (lf_fn (lc_frame l)))); lia|];
-      split; [exact High|]; split; [contradiction|]; intros pl rc Plan Context x n Member;
-      destruct (Layout pl rc Plan Context x n Member) as [Test (b & obj & root & At & Installed & _)];
-      split; [exact Test|]; exists b; split; [exact At|]; now rewrite (proj2 (BP pl rc Plan Context)).
+      split; [lia|]; split; [exact High|]; split; [exact Future|]; intros pl rc Plan Context x n Member;
+      destruct (Layout pl rc Plan Context x n Member) as [Test Case];
+      split; [exact Test|]; rewrite (proj2 (BP pl rc Plan Context)); destruct (existsb _ _); [exact Case|];
+      destruct Case as (b & obj & root & At & Installed & _); exists b; now split.
   - split.
     + intros pl rc Plan Context Framed x n b obj root Member At Test S.
       destruct (Cases ltac:(intro Nil; rewrite Nil in Member; contradiction)) as (_ & _ & _ & _ & _ & Layout).
-      destruct (Layout pl rc Plan Context x n Member) as [_ (b' & obj' & root' & At' & _ & S' & Homes)].
+      destruct (Layout pl rc Plan Context x n Member) as [_ Case].
+      destruct (existsb _ _) in Case; [rewrite At in Case; discriminate (proj1 Case)|].
+      destruct Case as (b' & obj' & root' & At' & _ & S' & Homes).
       rewrite At in At'. injection At' as <-. rewrite S in S'. injection S' as <- <-.
       rewrite (proj2 (BP pl rc Plan Context)). exact Homes.
     + intros x n b Member At. destruct (Cases ltac:(intro Nil; rewrite Nil in Member; contradiction)) as (_ & _ & Out & _).
@@ -154,9 +134,90 @@ Proof.
   - apply in_map_iff in Here as ([x value] & Eq & Found). cbn in Eq. subst value.
     destruct (Named x _ Found) as (n & Decl & At). cbn [fst] in Cases,Decl,At.
     destruct (Cases ltac:(intro Nil; rewrite Nil in Decl; contradiction)) as (_ & _ & _ & _ & _ & Layout).
-    destruct (Layout pl rc Plan Context x n Decl) as [_ (base & obj & root & At' & Installed & _)].
+    destruct (Layout pl rc Plan Context x n Decl) as [_ Case].
+    destruct (existsb _ _) in Case; [rewrite At in Case; discriminate (proj1 Case)|].
+    destruct Case as (base & obj & root & At' & Installed & _).
     rewrite At in At'. injection At' as <-. destruct Installed as ([_ Below] & End & _ & Row & _).
-    split; [exact Below|]. exists (addr b+n). now split.
+    cbn [fst snd] in Below,End. unfold used_end in Below,End.
+    pose proof (budget_nonnegative (remaining (lf_at lf))).
+    split; [lia|]. exists (addr b+n). split; [lia|exact Row].
   - destruct (IH tail More Others b There) as (Below & e & End & Row).
     pose proof (budget_nonnegative (local_objects (lf_fn lf))). unfold cost. split; [lia|]. exists e. split; [lia|exact Row].
+Qed.
+
+From Backend Require SelectBank.
+
+(** A caller that has more objects to declare saves the names that can
+    occupy the arena and the limit it paid for before making the call.
+    These facts do not depend on the callee's memory. *)
+Definition saved_at md c fr cs := empty_ok fr /\
+  (local_objects (lf_fn fr) <> [] -> remaining (lf_at fr) <> [] ->
+    nested md /\ SelectLifetime.named (lf_fn fr) (lf_locals fr) /\
+    Forall (fun p => SelectLifetime.named (lf_fn (fst p)) (lf_locals (fst p))) cs /\
+    forall low, local_cursor low cs + cost (lf_fn fr) <= low + local_credit c).
+
+Lemma complete md c fr cs : done_at fr -> saved_at md c fr cs.
+Proof. intros [Empty Done]. split; [exact Empty|intros _ Later; contradiction]. Qed.
+
+Lemma extend_credit md c d fr cs : local_credit c <= local_credit d -> saved_at md c fr cs -> saved_at md d fr cs.
+Proof.
+  intros More [Empty Saved]. split; [exact Empty|]. intros Has Later.
+  destruct (Saved Has Later) as (Nest & Named & Names & Paid).
+  split; [exact Nest|]. split; [exact Named|]. split; [exact Names|]. intro low. specialize (Paid low). lia.
+Qed.
+
+Lemma save_credit w md c s fr cs pl rc : empty_ok fr -> nested md ->
+  SelectLifetime.named (lf_fn fr) (lf_locals fr) ->
+  Forall (fun p => SelectLifetime.named (lf_fn (fst p)) (lf_locals (fst p))) cs ->
+  body_credit w md c s (lf_fn fr) cs -> lower_function (module_symbols md) (lf_fn fr) = Some pl ->
+  allocated_context (module_symbols md) (lf_fn fr) pl = Some rc -> saved_at md c fr cs.
+Proof.
+  intros Empty Nest Named Names Paid P C. split; [exact Empty|]. intros _ _.
+  split; [exact Nest|]. split; [exact Named|]. split; [exact Names|]. intro low.
+  specialize (Paid Nest pl rc P C). unfold paid_end in Paid.
+  assert (Offset : local_cursor low cs - low = local_cursor (fst (local_space w)) cs - fst (local_space w)).
+  { clear -low. induction cs as [|[lf pd] cs IH]; cbn [local_cursor]; lia. }
+  lia.
+Qed.
+
+(** Once the child has released its objects, the bank permits only the
+    surviving locals to occupy reserved addresses. They all end before
+    the next declaration, including objects with empty payloads. *)
+Lemma resume_room w md c K m ro v fr pd cs outer s links ls link pl rc :
+  let p := local_cursor (fst (local_space w)) cs in
+  local_requirements w md c -> saved_at md c fr cs ->
+  SelectBank.base_spare w c (lf_locals fr ++ flat_map (fun z => lf_locals (fst z)) cs) m ->
+  chain md outer ((fr,pd)::cs) s v links -> waiting_all w md K m ro v ((fr,pd)::cs) (link::ls) ->
+  lower_function (module_symbols md) (lf_fn fr) = Some pl -> allocated_context (module_symbols md) (lf_fn fr) pl = Some rc ->
+  local_objects (lf_fn fr) <> [] -> remaining (lf_at fr) <> [] ->
+  room (used_end p fr,snd (local_space w)) m (budget (remaining (lf_at fr))).
+Proof.
+  intros p Init [_ Saved] Bank Chain [[_ [[_ Span] Cases]] More] Plan Ctx Has Pending.
+  destruct (Saved Has Pending) as (Nest & Named & Names & Paid). specialize (Paid (fst (local_space w))). fold p in Paid.
+  specialize (Span Has). cbn [fst] in Span,Cases. destruct (Cases Has) as (_ & _ & _ & Low & _ & All).
+  fold p in Low,Span,All.
+  pose proof (budget_nonnegative (local_objects (call_function c))).
+  destruct (Bank (local_high _ _ _ Init Nest) (local_stable _ _ _ Init (or_intror Nest)) (local_credit c)
+    ltac:(unfold local_credit; lia) (nested_room _ _ _ Init Nest)) as (Pos & Align & End & Top & Clear).
+  assert (Bound : used_end p fr + budget (remaining (lf_at fr)) <= fst (local_space w) + local_credit c)
+    by (unfold used_end; lia).
+  split; [lia|]. split.
+  { assert (Aligned : forall xs, budget xs mod 16 = 0).
+    { intros xs. induction xs as [|[x n] xs IH]; [reflexivity|]. cbn [budget].
+      rewrite Z.add_mod by lia. rewrite IH,(proj2 (proj2 (stride_spec n))). reflexivity. }
+    unfold used_end,p,cost. rewrite Zminus_mod,Zplus_mod,(proj2 (cursor_bounds _ _)),Align,!Aligned. reflexivity. }
+  split; [lia|]. split; [exact Top|]. intros x X i r Found Life.
+  destruct (Clear x ltac:(lia) i r Found Life) as [Member|Out]; [|exact Out].
+  rewrite map_app,in_app_iff in Member. destruct Member as [Here|There].
+  - apply in_map_iff in Here as ([y value] & Eq & InY). cbn in Eq. subst value.
+    destruct (Named _ _ InY) as (n & Decl & Get).
+    destruct (All pl rc Plan Ctx y n Decl) as [_ Case].
+    destruct (existsb _ _) in Case; [rewrite Get in Case; discriminate (proj1 Case)|].
+    destruct Case as (b & obj & root & At & ([_ Below] & Limit & _ & Row & _) & _).
+    rewrite Get in At. injection At as <-. rewrite Row in Found. injection Found as <-.
+    right. cbn [fst snd r_end] in *. lia.
+  - assert (Tail : exists parent tail, chain md outer cs parent v tail) by (inversion Chain; subst; eauto).
+    destruct Tail as (parent & tail & Prev).
+    destruct (older_cells _ _ _ _ _ _ _ _ _ _ _ Prev More Names i There) as [Below [e [Limit Row]]].
+    rewrite Row in Found. injection Found as <-. right. cbn [r_end]. fold p in Below,Limit. lia.
 Qed.

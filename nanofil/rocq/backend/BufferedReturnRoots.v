@@ -37,7 +37,7 @@ Lemma return_access b c s parent u v caller pl pd skip lf cs m fuel st fr K ro a
   (top_link (call_machine c) v = top_link s s -> SelectRuntime.metadata_kept w u v ->
     mapped_slots w (call_machine c) K m v) ->
   SelectRuntime.lock_state w (bytes u) (tls (call_machine c)) = SelectRuntime.released ->
-  saved_locals md c lf cs ->
+  saved_locals md c lf cs -> balance w true c lf cs m ->
   Abi.lower_function (Abi.module_symbols md) (lf_fn lf) = Some pl ->
   allocated_context (Abi.module_symbols md) (lf_fn lf) pl = Some caller -> rc_framed caller = true ->
   (forall n, In (n,P) (pm_temps (lo_place lo (lf_fn lf))) -> ~ In n skip -> ~ In n (Single.result_names (pd_res pd))) ->
@@ -50,7 +50,7 @@ Lemma return_access b c s parent u v caller pl pd skip lf cs m fuel st fr K ro a
   (SelectRuntime.metadata_kept w u v -> SelectRetained.demands w md K m ro v (with_store lf st) (get_reg S64 RBP v) skip ->
     SelectRetained.current_demands skip w md c next v K ro) -> SelectRetained.resident_with skip w md c next v /\ SelectLocalState.live w md c next v.
 Proof.
-  intros l next Valid Plain Keep Env Ready Path Step Chain Waiting Roots Slots Free Objects Plan Ctx Framed Unique Point Head TLS
+  intros l next Valid Plain Keep Env Ready Path Step Chain Waiting Roots Slots Free Objects Bank Plan Ctx Framed Unique Point Head TLS
     Apart Map Private Same (t & Frame & SameBytes & SameBP) Finish.
   assert (BP : get_reg S64 RBP v = (stack parent - 8)%Z) by (rewrite <- SameBP; exact (proj1 Frame)).
   assert (Top : top_link (call_machine c) v = frame_link caller parent).
@@ -68,8 +68,13 @@ Proof.
   assert (Base : SelectRest.linked_bp md (lf_fn lf) v (frame_link caller parent)).
   { intros p r P C. rewrite Plan in P. injection P as <-. rewrite Ctx in C. injection C as <-.
     split; [exact Framed|unfold frame_link,at_slot; lia]. }
-  destruct (SelectRest.resume_local w md c next v K ro pd _ lf Point eq_refl eq_refl
-    (proj1 Objects) (proj2 Objects) Base Saved) as (Live & Homes & Excluded).
+  assert (Init : SelectRuntime.local_requirements w md c).
+  { destruct (BufferedAccess.public _ _ _ _ Ready) as (_ & _ & _ & _ & [G|[_ Body]]);
+      [exact (PacketRoot.Generic.initial_locals _ _ _ G)|exact (BufferBody.local _ _ _ Body)]. }
+  pose proof (SelectRest.resume_room w md c K m ro u lf pd cs _ _ _ _ _ pl caller
+    Init (proj1 Objects) (balance_base w true _ _ _ _ Bank) Chain Waiting Plan Ctx) as Room.
+  destruct (SelectRest.resume_local w md c next v K ro pd _ lf Point eq_refl eq_refl eq_refl
+    Room (proj2 Objects) Base Saved) as (Live & Homes & Excluded).
   split; [|exact Live]. pose proof (proj1 Saved) as First.
   exists K,ro,arrays. split.
   - destruct (SelectRetained.retained_change_by _ _ _ _ _ _ _ _ _ Pres Roots Map Private). constructor; assumption.

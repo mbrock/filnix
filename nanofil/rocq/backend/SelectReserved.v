@@ -46,9 +46,12 @@ Proof.
   apply in_map_iff in Here as ([x value] & Eq & At). cbn in Eq. subst value.
   destruct (Named x _ At) as (n & Decl & Read). cbn [fst] in Cases,Decl,Read.
   destruct (Cases ltac:(intro Nil; rewrite Nil in Decl; contradiction)) as (_ & _ & _ & Low & High & Layout).
-  destruct (Layout pl rc Plan Context x n Decl) as [Test (base & obj & root & Read' & Installed & _)].
+  destruct (Layout pl rc Plan Context x n Decl) as [Test Case].
+  destruct (existsb _ _) in Case; [destruct Case; congruence|].
+  destruct Case as (base & obj & root & Read' & Installed & _).
   rewrite Read in Read'. injection Read' as <-. destruct Installed as (Span & End & _ & Row & _).
   rewrite Row in Found. injection Found as <-. cbn [fst snd] in Span,End.
+  unfold used_end in Span,End. pose proof (budget_nonnegative (remaining (lf_at lf))).
   split; [lia|]. exists (addr b+n). split; [|reflexivity].
   unfold SelectLocalInit.layout_ok in Test. destruct (SelectLocalInit.storage _ _) as [[o p]|]; [|discriminate].
   repeat rewrite andb_true_iff in Test. assert (Nonneg : (0 <=? n) = true) by tauto. apply Z.leb_le in Nonneg. lia.
@@ -192,10 +195,13 @@ Proof.
   split; [intros pl rc P C n p Class Need Skip Read d Low; apply Move; exact (Temps pl rc P C n p Class Need Skip Read d Low)|].
   split; [exact Done|]. intro Ne. destruct (Cases Ne) as (Once & Unique & Out & Lo & Hi & Layout).
   split; [exact Once|]. split; [exact Unique|]. split; [exact Out|]. split; [exact Lo|]. split; [exact Hi|].
-  intros pl rc P C bp x n Member. destruct (Layout pl rc P C x n Member) as (Test & b & obj & root & At & Installed & S & Homes).
-  split; [exact Test|]. exists b,obj,root. split; [exact At|].
+  intros pl rc P C bp x n Member. destruct (Layout pl rc P C x n Member) as [Test Case].
+  split; [exact Test|]. destruct (existsb _ _); [exact Case|].
+  destruct Case as (b & obj & root & At & Installed & S & Homes).
+  exists b,obj,root. split; [exact At|].
   destruct Installed as (Span & End & Align & Row & Own & o & d & Obj & Size & Root & Ptr & Count & Data).
-  cbn [fst snd] in Span,End. rewrite <- Region in Row by lia.
+  cbn [fst snd] in Span,End. unfold used_end in Span,End. pose proof (budget_nonnegative (remaining (lf_at fr))).
+  rewrite <- Region in Row by lia.
   split.
   - split; [exact Span|]. split; [exact End|]. split; [exact Align|]. split; [exact Row|]. split.
     + intros i I. split; [eexists; eexists; split; [exact Row|cbn [r_end]; lia]|].

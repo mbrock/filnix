@@ -45,7 +45,7 @@ Theorem plain_access (result : FileCall.exit_contract) pc u resume f st locals b
   program_ok md ge -> BufferedAccess.setup w md c root -> FixedSender.backed c u -> body_history md ret ->
   local_path ge lo [] l ret -> invalidate_locals locals prior = Some m ->
   (forall v, SelectMap.mapped_slots w (call_machine c) K prior v -> SelectMap.mapped_slots w (call_machine c) K m v) ->
-  saved_locals md c lf cs ->
+  balance w true c lf cs m -> saved_locals md c lf cs ->
   SelectRetained.retained_on w md c (mkLConfig fr ((lf,pd)::cs) m fuel) u K ro arrays ->
   SelectRetained.waiting_all w md K m ro u ((lf,pd)::cs) links ->
   SelectMapLocal.return_map w K prior (call_machine c) s u ->
@@ -69,7 +69,7 @@ Theorem plain_access (result : FileCall.exit_contract) pc u resume f st locals b
     pending_moves w md os a root next v caller (packet_bytes inner) (General (SelectResult.Plain d)) /\
     SelectRetained.resident w md c next v /\ SelectLocalState.live w md c next v) lines pc l u.
 Proof.
-  intros pd fr l ret lines Program Ready Map Path Local Pop Grow SavedLF Roots Parents Slots Free
+  intros pd fr l ret lines Program Ready Map Path Local Pop Grow Bank SavedLF Roots Parents Slots Free
     (_ & nf & Move & _ & _ & _ & _ & At & Address & Room & Stack & pl & Plan & Ctx & Result)
     (parent & before & rest & Suspended & Framed & NZ & Back & Old) Child Limit Chain Frame Area Apart Input.
   pose proof (ScalarHistory.point _ _ Move At) as Point. clear At.
@@ -167,7 +167,7 @@ Proof.
     { unfold top_link at 1. rewrite TLS. rewrite (frame_top _ _ _ (body_frame _ _ _ _ _ Body)),Framed in Top. exact Top. }
     refine (BufferedReturnRoots.return_access w md ge root c s parent u v caller pl pd [] lf cs m fuel st' (mkLFrame f st locals None (Exec b [] jump)) K ro arrays links
       Valid Plain Keep Env Ready Path Step Chain Parents ltac:(destruct Roots; constructor; assumption)
-      (fun Top Meta => Grow v (SelectMapLocal.unlink_map _ _ _ _ _ _ _ Slots Top Meta Same Bytes)) Free SavedLF Plan Ctx Framed (fun n C _ => Unique n C) Point Head
+      (fun Top Meta => Grow v (SelectMapLocal.unlink_map _ _ _ _ _ _ _ Slots Top Meta Same Bytes)) Free SavedLF Bank Plan Ctx Framed (fun n C _ => Unique n C) Point Head
       (eq_trans (proj2 (proj2 (chain_bounds _ _ _ _ _ _ Tail))) TLS0) Apart Same Private ltac:(intros; apply Bytes; lia) Restored _).
     + intros _ Active. apply SelectRetained.at_cut.
       * exact Empty.
@@ -221,7 +221,7 @@ Proof.
     split; [exact Start|exact (append_core _ _ _ _ _ Reach (local_run _ _ _ _ _ Local))]. }
   refine (CallNormalize.advance a _ inner ge lo _ _ lines pc l u _ _
     (plain_access _ pc u resume f st locals b jump prefix lf cs prior m fuel caller d rc links op K ro arrays
-      Program (BufferedAccess.prepared _ _ _ _ Ready) Map Past Local Pop Grow SavedLF Roots Parents Slots Free Saved
+      Program (BufferedAccess.prepared _ _ _ _ Ready) Map Past Local Pop Grow Bank SavedLF Roots Parents Slots Free Saved
       Parent Child Limit Chain Frame Area Apart Input)).
   - intros next v [Bad _]. discriminate.
   - intros dst next v (Addr & (out & -> & Step) & _ & Private & _ & Back & _ & Pending & New & Live).

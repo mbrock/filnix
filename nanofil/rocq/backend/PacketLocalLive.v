@@ -99,7 +99,7 @@ Proof.
     split; [exact (Load n P _ Temp Val)|]. split; [exact Word|].
     eapply SelectRetained.home_change with (K:=K) (m:=m) (ro:=ro); [exact (Root K ro Active)|reflexivity|auto|auto|auto|exact Meta]. }
   pose proof (BufferedPush.push_live w md ge c public f st locals b lead rest j cs m fuel res (pd_conv pd) (RawCall res (Tmp q) args) g first bs init
-    pl rc s u ls _ entry (proj1 Objects) Framed Live (Single.raw_call_defs _ _ _) Valid Plain Reads Env Ready Path Roots Skip Blocks Plan Ctx Body Chain
+    pl rc s u ls _ entry (proj1 (proj1 Objects)) Framed (fun H => proj1 (Live H) H) eq_refl (Single.raw_call_defs _ _ _) Valid Plain Reads Env Ready Path Roots Skip Blocks Plan Ctx Body Chain
     (ex_intro _ rt Count) (proj1 Link) eq_refl Child Map Change Same (ex_intro _ os (ex_intro _ rt (ex_intro _ a
       (conj (SelectRuntime.linked_origins _ _ Honest) (conj Back (conj Member State)))))) Incoming) as NextRoots.
   split; [intros x X; rewrite Map; now apply Back|]. split; [exact NextRoots|]. split; [|exact Args].

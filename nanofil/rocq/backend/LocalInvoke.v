@@ -191,7 +191,7 @@ Proof.
     exists addr,low,p,lw. split; [exact Src|]. split; [now apply Loaded|]. split; [exact Word'|].
     eapply SelectRetained.home_change with (K:=K) (m:=m) (ro:=ro); [exact (Root K ro Active)|reflexivity|auto|auto|auto|exact Meta]. }
   pose proof (push_live w md ge c f st locals b [] rest j cs m fuel res None call g first bs (init entry)
-    pl rc s u ls entry entry (proj1 Objects) Framed Cells (Single.raw_call_defs _ _ _) Valid Plain Reads Env Ready Path Roots eq_refl Blocks Plan Ctx Body Chain (ex_intro _ rt Count)
+    pl rc s u ls entry entry (proj1 (proj1 Objects)) Framed (fun H => proj1 (Cells H) H) eq_refl (Single.raw_call_defs _ _ _) Valid Plain Reads Env Ready Path Roots eq_refl Blocks Plan Ctx Body Chain (ex_intro _ rt Count)
     Saved eq_refl Child Mapped Change (fun p H _ => Same p H) (ex_intro _ os (ex_intro _ rt (ex_intro _ a
       (conj (SelectRuntime.linked_origins _ _ Honest) (conj Back (conj Member State)))))) Incoming) as NextRoots.
   refine (Exit t _ Step Back' NextRoots _ Args ltac:(fold pre; lia) ltac:(fold pre entry; lia) ltac:(fold pre entry; lia)).

@@ -3641,7 +3641,7 @@ Proof.
   { set (saved := mkLFrame (fn x) st locals None (Exec (b_label b) rest (b_jump b))).
     assert (SavedLocal : saved_locals md c saved cs).
     { split.
-      - destruct (local_objects (fn x)) eqn:Decl.
+      - apply SelectRest.complete. destruct (local_objects (fn x)) eqn:Decl.
         + exact (SelectCallRoots.empty_done saved Decl (Local eq_refl) Older).
         + split; [change (local_objects (fn x) = [] -> locals = []); now rewrite Decl|]. change (SelectLocalPrefix.declarations rest = []).
           destruct (Permission ltac:(discriminate)) as (_ & _ & Test). rewrite Orig in Test.
@@ -3893,22 +3893,23 @@ Proof.
     exact (seed_loaded rt (inner v) image _ _ _ env (CallBounds (depth ctx + 24) (RSI :: RAX :: incoming_registers pl))
       eq_refl _ Pair (proj2 (proj2 (proj2 Check)))). }
   set (saved := mkLFrame (fn x) st locals None (Exec (b_label b) rest (b_jump b))).
+  assert (Finished : SelectLocalState.done_at saved).
+  { apply orb_true_iff in Eligible as [NoneHere|Done].
+    - unfold no_local_objects in NoneHere. destruct (local_objects (fn x)) eqn:No; [|discriminate].
+      exact (SelectCallRoots.empty_done saved No (Local eq_refl) Older).
+    - apply andb_true_iff in Done as [_ Done]. split; [exact Local|].
+      unfold done_call in Done. rewrite Orig in Done.
+      change (match SelectLocalPrefix.declarations rest with [] => true | _ => false end = true) in Done.
+      change (SelectLocalPrefix.declarations rest = []). now destruct (SelectLocalPrefix.declarations rest). }
   assert (SavedLocal : saved_locals md c saved cs).
-  { split.
-    - apply orb_true_iff in Eligible as [NoneHere|Done].
-      + unfold no_local_objects in NoneHere. destruct (local_objects (fn x)) eqn:No; [|discriminate].
-        exact (SelectCallRoots.empty_done saved No (Local eq_refl) Older).
-      + apply andb_true_iff in Done as [_ Done]. split; [exact Local|].
-        unfold done_call in Done. rewrite Orig in Done.
-        change (match SelectLocalPrefix.declarations rest with [] => true | _ => false end = true) in Done.
-        change (SelectLocalPrefix.declarations rest = []). now destruct (SelectLocalPrefix.declarations rest).
-    - intro Has. destruct (LiveState Has) as (Kind & Outer & _). now split. }
+  { split; [now apply SelectRest.complete|].
+    intro Has. destruct (LiveState Has) as (Kind & Outer & _). now split. }
   assert (Alive : local_objects (fn x) <> [] ->
     SelectLocalState.live w md c (at_inst (fn x) st locals cs (b_label b) (lead ++ call::rest) (b_jump b) m fuel) u /\
     SelectLocalState.done_at (mkLFrame (fn x) st locals None (Exec (b_label b) (lead ++ call::rest) (b_jump b)))).
   { intro Has. split; [exact LiveState|]. split; [exact Local|].
     change (SelectLocalPrefix.declarations (lead ++ call::rest) = []). rewrite (skip_declarations _ _ Skip).
-    exact (proj2 (proj1 SavedLocal)). }
+    exact (proj2 Finished). }
   refine (invoke_segment w md os a ge Valid Honest Plain Reads Env LocalExit route c s u (start os x) (fn x) st locals (b_label b) lead rest
     (b_jump b) cs m fuel (lowered x) rc d name sig args xs zs g first bs init (start os body) (region_post m (rep os md (inv_by w md os a ge borrowed route)))
     _ Ready Path Back Roots State Neg Skip Member Older Plan Ctx Linked Depth SavedLocal Alive Home Given Support Mode Room Found Ret Params Blocks Fixed
@@ -4135,7 +4136,7 @@ Proof.
     - now rewrite (register_shim _ _ _ _ Fixed NoStack Lower H).
     - unfold shim. now rewrite H. }
   assert (SavedLocal : saved_locals md c (mkLFrame (fn x) last [] None (Exec (b_label b) rest (b_jump b))) cs).
-  { split; [apply SelectCallRoots.empty_done; [exact Objects|reflexivity|exact Older]|].
+  { split; [apply SelectRest.complete,SelectCallRoots.empty_done; [exact Objects|reflexivity|exact Older]|].
     intro H. now elim (H Objects). }
   refine (SelectFastInvoke.fast_invoke w md os a ge (SelectFileExit.local_result OutsideStep w ge) route c s v (start os x + List.length guard)%nat
     (fn x) last [] (b_label b) rest (b_jump b) cs m fuel (lowered x) rc d q n base aux args xs zs g first bs init
@@ -4402,17 +4403,18 @@ Proof.
   { intros _. split; [now split|]. split; [exact Generic|]. apply Open. unfold ret. lia. }
   intros v Reached At Back' Live Cells Word.
   set (saved := mkLFrame (fn x) last locals None (Exec (b_label b) rest (b_jump b))).
+  assert (Finished : SelectLocalState.done_at saved).
+  { apply orb_true_iff in Eligible as [NoneHere|Done].
+    - unfold no_local_objects in NoneHere. destruct (local_objects (fn x)) eqn:No; [|discriminate].
+      exact (SelectCallRoots.empty_done saved No (NoLocals eq_refl) Older).
+    - apply andb_true_iff in Done as [_ Done]. split; [exact NoLocals|].
+      unfold done_call in Done. rewrite Tail in Done.
+      change (match SelectLocalPrefix.declarations rest with [] => true | _ => false end = true) in Done.
+      change (SelectLocalPrefix.declarations rest = []). now destruct (SelectLocalPrefix.declarations rest). }
   assert (SavedLocal : saved_locals md c saved cs).
-  { split.
-    - apply orb_true_iff in Eligible as [NoneHere|Done].
-      + unfold no_local_objects in NoneHere. destruct (local_objects (fn x)) eqn:No; [|discriminate].
-        exact (SelectCallRoots.empty_done saved No (NoLocals eq_refl) Older).
-      + apply andb_true_iff in Done as [_ Done]. split; [exact NoLocals|].
-        unfold done_call in Done. rewrite Tail in Done.
-        change (match SelectLocalPrefix.declarations rest with [] => true | _ => false end = true) in Done.
-        change (SelectLocalPrefix.declarations rest = []). now destruct (SelectLocalPrefix.declarations rest).
-    - intro Has. destruct (Cells Has) as (Kind & Outer & _). now split. }
-  pose proof (fun _ : local_objects (fn x) <> [] => conj Cells (proj1 SavedLocal)) as Alive.
+  { split; [now apply SelectRest.complete|].
+    intro Has. destruct (Cells Has) as (Kind & Outer & _). now split. }
+  pose proof (fun _ : local_objects (fn x) <> [] => conj Cells Finished) as Alive.
   unfold dynamic_packet in Input. rewrite !andb_true_iff,Nat.leb_le,Z.leb_le in Input.
   destruct Input as [[Len Input] SpaceOut]. fold outgoing in SpaceOut.
   assert (Fits : 0 <= outgoing <= stack_slack - 16).
@@ -4437,7 +4439,7 @@ Proof.
        unfold skip. rewrite (proj1 (proj2 ImportRow)). apply Lift.
        refine (SelectIndirectRun.send_import (SelectFileExit.local_result OutsideStep w ge) w md os a ge hs c here site binding tag adapter base sig _ b q s v (lowered x) rc d xs zs
          (special_label (rc_cx rc) "exc") (local_label (rc_cx rc) (eb_label eb) (decimal idx) "retok") done aux
-         Reached Spare _ Program Ready Honest AtCall CallReplay Outside Origin At Back' Live _ PlainOnly Cells (fun _ => proj2 (proj1 SavedLocal)) Member InBlock (proj2 Both) Older Plan Ctx
+         Reached Spare _ Program Ready Honest AtCall CallReplay Outside Origin At Back' Live _ PlainOnly Cells (fun _ => proj2 Finished) Member InBlock (proj2 Both) Older Plan Ctx
          Linked Depth Home eq_refl CheckedSite Pin ImportRow Promise Signature Given Supported Len Fits Slot (slot_range _ _ _ _ Safe)
          Word Small Unique _).
        - intros On Ordinary. destruct (BorrowedSite On) as (Effect & Init & Run). rewrite Effect in Run. split.

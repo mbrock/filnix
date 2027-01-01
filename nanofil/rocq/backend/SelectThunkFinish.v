@@ -157,8 +157,8 @@ Proof.
       split; [exact Start|eapply append_core; [exact Path|now apply rt_step]].
     - exact (replay_pop _ _ _ _ _ _ _ _ Program Ready Replay Step Pop Gone).
     - unfold backed. now rewrite Same. }
-  refine (return_roots w md ge c s parent u v rc pl pd (pending_names d) lf cs m fuel out fr K ro arrays links
-      Valid Plain Reads Env Ready Reach Step Chain Older Held _ Free Objects Plan Ctx Framed _ Point _ Parent Apart Same Private Stack
+  refine (return_roots w md ge allow_locals c s parent u v rc pl pd (pending_names d) lf cs m fuel out fr K ro arrays links
+      Valid Plain Reads Env Ready Reach Step Chain Older Held _ Free Objects Bank Plan Ctx Framed _ Point _ Parent Apart Same Private Stack
       (ex_intro _ t (conj (body_frame _ _ _ _ _ Fresh) (conj (released_bytes _ _ _) (released_reg _ _ _ S64 RBP ltac:(discriminate))))) _).
     + intros New Meta. apply Grow. split; [unfold SelectMap.outer_mapped; now rewrite Same|]. rewrite New. split.
       2: { eapply SelectMapLocal.private_aux with (base:=outer) (low:=stack s+8); [|rewrite <- Thread; exact (proj1 Slots)|exact Arrays|exact Meta|exact Same|].

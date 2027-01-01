@@ -84,13 +84,20 @@ Definition waiting w md K m ro v (caller : lframe * Semantics.pending) link :=
 Definition excludes_locals fr (K : SelectFootprint.tracked) := forall x n b,
   In (x,n) (local_objects (lf_fn fr)) -> lookup x (lf_locals fr) = Some (Some b) -> ~ K b.
 
+(** The next frame starts after the caller's entire reservation. The caller's
+    installed objects occupy only the part before its next declaration. *)
+Definition used_end p fr := p + SelectLocalState.cost (lf_fn fr) -
+  SelectLocalSpace.budget (SelectLocalState.remaining (lf_at fr)).
+
+Definition empty_ok fr := local_objects (lf_fn fr) = [] -> lf_locals fr = [].
+
 (** A call within this file leaves the registration unchanged. Only
     callers outside this run registered hidden objects. The suspended
     caller's own locals must be distinct from those objects, and
     [excludes_locals] keeps them out of the collector's retained set. *)
 Definition resting w md K m ro v p (saved : lframe * Semantics.pending) link :=
   let fr := fst saved in let f := lf_fn fr in let ls := lf_locals fr in
-  waiting w md K m ro v saved link /\ SelectLocalState.done_at fr /\
+  waiting w md K m ro v saved link /\ (empty_ok fr /\ (local_objects f <> [] -> p <= used_end p fr)) /\
   (local_objects f <> [] -> SelectLocalPrefix.once f = true /\
     (SelectLocalState.unique_bases f ls /\
       forall x n b, In (x,n) (local_objects f) -> lookup x ls = Some (Some b) ->
@@ -101,8 +108,10 @@ Definition resting w md K m ro v p (saved : lframe * Semantics.pending) link :=
       allocated_context (module_symbols md) f pl = Some rc ->
       let bp := link + cx_base (rc_cx rc) in
       forall x n, In (x,n) (local_objects f) -> SelectLocalInit.layout_ok f pl rc x n = true /\
-        exists b obj root, lookup x ls = Some (Some b) /\
-          SelectLocalState.installed_at (p,p+SelectLocalState.cost f) rc bp v m x n b /\
+        if existsb (fun z => name_eqb x (fst z)) (SelectLocalState.remaining (lf_at fr)) then
+          lookup x ls = Some None /\ SelectLocalState.uninstalled_at rc bp v x
+        else exists b obj root, lookup x ls = Some (Some b) /\
+          SelectLocalState.installed_at (p,used_end p fr) rc bp v m x n b /\
           SelectLocalInit.storage rc x = Some (obj,root) /\
           forall j, 0 <= j < ls_padded obj / 8 ->
             home_lower w K m ro v (word_at v (bp-(ls_aux obj-8-8*j)))
@@ -223,6 +232,16 @@ Proof.
     apply Z.leb_le in Inside. now rewrite (proj2 (proj2 (Cells (8*j) ltac:(lia)))).
 Qed.
 
+Lemma saved_zero f pl rc bp v u x n : SelectLocalInit.layout_ok f pl rc x n = true ->
+  (forall a, bp-depth rc <= a < bp -> bytes u a = bytes v a) ->
+  SelectLocalState.uninstalled_at rc bp v x -> SelectLocalState.uninstalled_at rc bp u x.
+Proof.
+  intros Test Same Zero Framed obj root S. specialize (Zero Framed obj root S).
+  rewrite <- Zero. apply read_at_agree. intros i I.
+  unfold SelectLocalInit.layout_ok in Test. rewrite S in Test. rewrite !andb_true_iff in Test.
+  destruct Test as [[[_ Slot] _] _]. pose proof (slot_range _ _ _ Slot). cbn in I. apply Same. lia.
+Qed.
+
 (** A callee can write below its return address. The caller's
     [[lower]] slots lie above that address, so each caller can still
     read the same word when the callee gives control back. *)
@@ -275,13 +294,17 @@ Proof.
   split; [exact Once|]. split; [exact Unique|]. split; [exact Out|].
   split; [exact Lo|]. split; [exact Hi|]. intros plan ctx P C. cbn zeta. intros x n Member.
   cbn [fst] in P,C. unfold sy,f in *. rewrite Plan in P. injection P as <-. rewrite Ctx in C. injection C as <-.
-  destruct (Layout pl rc Plan Ctx x n Member) as (Test & b & obj & root & At & Installed & S & Homes).
-  split; [exact Test|]. exists b,obj,root. split; [exact At|].
-  destruct (saved_cell w K m ro v K m' ro t _ _ _ rc (frame_link rc parent + cx_base (rc_cx rc)) _ _ _ _ _ Test S
-    (Out x n b Member At) Rows ltac:(intros; eapply home_change; eauto)
-    ltac:(intros a A; apply Same; pose proof (proj1 (chain_bounds _ _ _ _ _ _ Chain));
-      pose proof (proj1 (proj2 (body_frame _ _ _ _ _ Body))); unfold frame_link,at_slot in *; lia)
-    Installed Homes) as [New Aux]. auto.
+  destruct (Layout pl rc Plan Ctx x n Member) as [Test Case]. split; [exact Test|].
+  assert (Bytes : let bp := frame_link rc parent + cx_base (rc_cx rc) in
+      forall a, bp-depth rc <= a < bp -> bytes t a = bytes v a).
+  { intros bp a A. apply Same. pose proof (proj1 (chain_bounds _ _ _ _ _ _ Chain)).
+    pose proof (proj1 (proj2 (body_frame _ _ _ _ _ Body))). unfold bp,frame_link,at_slot in *. lia. }
+  destruct (existsb _ _).
+  - exact (conj (proj1 Case) (saved_zero _ _ _ _ _ _ _ _ Test Bytes (proj2 Case))).
+  - destruct Case as (b & obj & root & At & Installed & S & Homes).
+    exists b,obj,root. split; [exact At|].
+    destruct (saved_cell w K m ro v K m' ro t _ _ _ rc _ _ _ _ _ _ Test S
+      (Out x n b Member At) Rows ltac:(intros; eapply home_change; eauto) Bytes Installed Homes) as [New Aux]. auto.
 Qed.
 
 Lemma lent_stack c x : limit (call_machine c) - stack_slack <= x < stack (call_machine c) + 8 -> lent c x.

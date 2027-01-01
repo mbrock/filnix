@@ -281,8 +281,8 @@ Proof.
   pose proof Suspended as (Tail & _ & _ & _ & _ & TLS & Link & _).
     assert (Head : top_link s s = frame_link rc parent).
     { unfold top_link at 1. rewrite TLS. rewrite (frame_top _ _ _ (body_frame _ _ _ _ _ Body)),Framed in Link. exact Link. }
-    refine (return_roots w md ge c s parent v v rc pl pd [] lf cs m fuel _ (lc_frame l) K ro arrays links
-      Valid Plain Reads Env Ready Path Step After Waiting Heap (fun _ _ => Slots) Free Saved Plan Ctx Framed _ Point Head
+    refine (return_roots w md ge allow_locals c s parent v v rc pl pd [] lf cs m fuel _ (lc_frame l) K ro arrays links
+      Valid Plain Reads Env Ready Path Step After Waiting Heap (fun _ _ => Slots) Free Saved Reserved Plan Ctx Framed _ Point Head
       (proj2 (proj2 (chain_bounds _ _ _ _ _ _ Tail))) Apart eq_refl _ _ _ _).
     + intros n Class _ [].
     + intros; split; reflexivity.

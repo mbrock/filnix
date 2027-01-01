@@ -6,7 +6,7 @@ From Backend Require BufferedOrigin.
 
 From Stdlib Require Import List ZArith Lia.
 From Nanofil Require Import Term Maps Syntax Values Memory Semantics Dominance.
-From Backend Require SelectLocalStart SelectLocalState SelectRest.
+From Backend Require SelectCallRoots SelectLocalStart SelectLocalState SelectRest.
 From Backend Require Import Asm Plan Layout Regs Amd64Word Amd64Memory Amd64Machine Amd64StaticUsesLines
   Located LocatedAllocation LocatedNeed LocatedLive Gimso SelectRep SelectStack SelectEntry SelectCall
   SelectRuntime SelectDriver SelectRetained SelectLiveness.
@@ -14,42 +14,6 @@ From Backend Require SelectSuspended SelectMapActive SelectMapMove SelectInv.
 Import ListNotations.
 Local Open Scope Z_scope.
 From Backend Require RootSaved RootScan PacketRoot ColdOrigin ProviderRoot.
-Lemma suspend_cells w md base c f st locals b ins rest j cs m fuel pl rc s u ls entry K ro pd :
-  let sy := Abi.module_symbols md in
-  let l := mkLConfig (mkLFrame f st locals None (Exec b ins j)) cs m fuel in
-  let lf := mkLFrame f st locals None (Exec b rest j) in
-  SelectLocalState.done_at lf -> rc_framed rc = true ->
-  (local_objects f <> [] -> SelectLocalState.live w md c l u /\ SelectLocalState.done_at (lc_frame l)) ->
-  local_roots w md c l u K ro ->
-  Abi.lower_function sy f = Some pl -> allocated_context sy f pl = Some rc ->
-  body (function_placement sy f) rc s st u -> chain md (call_machine base) cs s u ls ->
-  metadata_kept w u entry -> (forall p, stack u <= p < stack (call_machine base)+8 -> bytes entry p = bytes u p) ->
-  waiting w md K m ro entry (lf,pd) (frame_link rc s) ->
-  resting w md K m ro entry (SelectLocalState.local_cursor (fst (local_space w)) cs) (lf,pd) (frame_link rc s).
-Proof.
-  intros sy l lf Done Framed Local [Excluded Homes] Plan Ctx Body Chain Meta Same Temps. split; [exact Temps|].
-  split; [exact Done|]. intro Has. destruct (Local Has) as [Alive Complete].
-  assert (Base : SelectRest.linked_bp md f u (frame_link rc s)).
-  { intros p r P R. fold sy in P,R. rewrite Plan in P. injection P as <-. rewrite Ctx in R. injection R as <-.
-    split; [exact Framed|rewrite (proj1 (body_frame _ _ _ _ _ Body)); unfold frame_link,at_slot; lia]. }
-  destruct (Alive Has) as (_ & _ & Once & Unique & Low & Span & High & _ & Layout).
-  split; [exact Once|]. split; [exact Unique|]. split; [exact Excluded|]. split; [exact Low|]. split; [exact High|].
-  intros p r P R bp x n Member. change (Abi.lower_function sy f = Some p) in P. rewrite Plan in P. injection P as <-.
-  change (allocated_context sy f pl = Some r) in R. rewrite Ctx in R. injection R as <-.
-  destruct (Layout pl rc Plan Ctx x n Member) as [Test Known]. rewrite (proj2 Complete) in Known.
-  destruct Known as (id & At & Installed).
-  rewrite (SelectRest.full_cursor w l _ _ _ eq_refl Complete),(proj2 (Base pl rc Plan Ctx)) in Installed.
-  destruct (SelectLocalInit.storage rc x) as [[obj root]|] eqn:Store;
-    [|unfold SelectLocalInit.layout_ok in Test; now rewrite Store in Test].
-  split; [exact Test|]. exists id,obj,root. split; [exact At|].
-  assert (Aux := Homes pl rc Plan Ctx Framed x n id obj root Member At Test Store).
-  rewrite (proj2 (Base pl rc Plan Ctx)) in Aux.
-  assert (Preserve : forall a, frame_link rc s + cx_base (rc_cx rc) - depth rc <= a < frame_link rc s + cx_base (rc_cx rc) -> bytes entry a = bytes u a).
-  { intros a' A. apply Same. pose proof (proj1 (chain_bounds _ _ _ _ _ _ Chain)).
-    pose proof (proj1 (proj2 (body_frame _ _ _ _ _ Body))). unfold at_slot,frame_link in *. unfold at_slot in *. lia. }
-  destruct (saved_cell w K m ro u K m ro entry _ _ _ _ _ _ _ _ _ _ Test Store (Excluded x n id Member At)
-    (same_rows _ _) ltac:(intros; eapply home_change; eauto) Preserve Installed Aux) as [NewCell Roots]. auto.
-Qed.
 
 (** A caller can suspend after an adapter converts its arguments. The
     history of the body tells us which pointers survive the call even
@@ -59,8 +23,8 @@ Theorem push_live_body w md ge base c f st locals b lead rest j cs m fuel res co
   let l := mkLConfig (mkLFrame f st locals None (Exec b (lead ++ call :: rest) j)) cs m fuel in
   let lf := mkLFrame f st locals None (Exec b rest j) in
   let callers := (lf,mkPending res conv)::cs in
-  SelectLocalState.done_at lf -> rc_framed rc = true ->
-  (local_objects f <> [] -> SelectLocalState.live w md c l u /\ SelectLocalState.done_at (lc_frame l)) ->
+  empty_ok lf -> rc_framed rc = true ->
+  SelectLocalState.live w md c l u -> SelectLocalPrefix.declarations (call::rest) = SelectLocalPrefix.declarations rest ->
   map fst (Validate.inst_temp_defs call) = Single.result_names res ->
   validated md -> plain_module md -> no_dropped_reads md -> program_environment md ge ->
   BufferedAccess.setup w md c base -> body_history md l -> resident w md c l u -> Fuse.prepared_insts lead = [] ->
@@ -77,7 +41,7 @@ Theorem push_live_body w md ge base c f st locals b lead rest j cs m fuel res co
     incoming_roots w md K m ro entry (lc_frame (entry_state g init first callers m fuel))) ->
   resident w md c (entry_state g init first callers m fuel) entry.
 Proof.
-  intros outer sy l lf callers Done Framed Local Defs V Plain Reads Env Ready Path (K & ro & arrays & Heap & [Excluded Homes] & [Active _] & Older & [Pages Words] & Free)
+  intros outer sy l lf callers Empty Framed Local Later Defs V Plain Reads Env Ready Path (K & ro & arrays & Heap & [Excluded Homes] & [Active _] & Older & [Pages Words] & Free)
     Skip Blocks Plan Ctx Body Chain [rt Count] (_ & Intact & Order & Same & Bounds & _ & Top & _) Bytes Child Map Change Above
     (os & link & a & Origins & Backed & Fn & Frame) Incoming.
   unfold top_link in Top. rewrite Bytes in Same,Top.
@@ -110,7 +74,9 @@ Proof.
          cbn zeta in *. unfold top_link in Head,Older |- *. fold outer. now rewrite Thread,Head. }
        pose proof (waiting_at w md base l u K ro s ls Chain State Count Older') as Prev.
        eapply waiting_change; [exact Chain|exact Prev|reflexivity|apply same_rows|exact Meta|intros; apply Same; lia]. }
-  refine (suspend_cells w md base c f st locals b (lead ++ call::rest) rest j cs m fuel pl rc s u ls entry K ro (mkPending res conv) Done Framed Local (conj Excluded Homes) Plan Ctx Body Chain Meta Same _).
+  refine (SelectCallRoots.suspend_cells w md base c f st locals b (lead ++ call::rest) rest j cs m fuel pl rc s u ls entry K ro (mkPending res conv)
+    Empty Framed Local (eq_trans (SelectFragment.skip_declarations _ _ Skip) Later)
+    (conj Excluded Homes) Plan Ctx Body Chain Meta Same _).
   intros plan ctx Lower Alloc n p Class Need SkipResult Read off Low.
   change (Abi.lower_function sy f = Some plan) in Lower. rewrite Plan in Lower. injection Lower as <-.
   change (allocated_context sy f pl = Some ctx) in Alloc. rewrite Ctx in Alloc. injection Alloc as <-.
@@ -132,9 +98,9 @@ Proof.
 Qed.
 
 Definition push_live w md ge base c f st locals b lead rest j cs m fuel res conv call g first bs init pl rc s u ls snapshot entry
-    done_at framed live defs V plain reads env setup path :=
+    empty framed live later defs V plain reads env setup path :=
   push_live_body w md ge base c f st locals b lead rest j cs m fuel res conv call g first bs init pl rc s u ls snapshot entry
-    done_at framed live defs V plain reads env (BufferedAccess.prepared _ _ _ _ setup)
+    empty framed live later defs V plain reads env (BufferedAccess.prepared _ _ _ _ setup)
     (reached_body md ge c _ V plain reads env (BufferedBase.member _ _ _ (BufferedBase.public _ _ _ _ setup)) path).
 
 (** Each call saves the state that its own return must restore. The

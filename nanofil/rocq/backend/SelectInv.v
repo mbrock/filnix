@@ -315,7 +315,7 @@ Definition long_home pm caller n :=
 Definition saved_continuation s outgoing lf cs m fuel caller d resume :=
   let sy := Abi.module_symbols md in
   let pm := lo_place lo (lf_fn lf) in
-  SelectLocalState.done_at lf /\
+  SelectRetained.empty_ok lf /\
   resume_suffix resume /\ channel_window lf cs caller (channels_of d) outgoing resume /\
   (exists x, site outputs md x (mkLConfig lf cs m fuel) resume) /\
   (forall name pred, lf_at lf <> Enter name pred) /\
@@ -409,10 +409,10 @@ Arguments entry_aligned {cont}.
 Arguments current_limit {cont}.
 Arguments current_origin {cont}.
 
-(** A suspended caller must have finished allocating its locals. In
-    ordinary mode it has none. In recursive mode we also check that a
-    nested caller with locals qualifies for its share of the stack. *)
-Definition saved_locals c lf (rest : list (lframe * Semantics.pending)) := SelectLocalState.done_at lf /\
+(** A suspended caller keeps its share of the stack, including space
+    for objects it will declare after the call. In ordinary mode the
+    caller has no locals. *)
+Definition saved_locals c lf (rest : list (lframe * Semantics.pending)) := SelectRest.saved_at md c lf rest /\
   (local_objects (lf_fn lf) <> [] ->
     (lf_fn lf = call_function c \/ SelectRuntime.nested md) /\
     (rest <> [] -> SelectLocalState.nested_kind md (lf_fn lf))).
@@ -745,6 +745,16 @@ Definition balance c fr (cs : list (lframe * Semantics.pending)) m :=
   if allow_locals then SelectBank.spare w c (lf_locals fr ++ flat_map (fun p => lf_locals (fst p)) cs) m
   else Forall (fun p => local_objects (lf_fn (fst p)) = [] /\ lf_locals (fst p) = []) cs /\
     SelectBank.base_spare w c (lf_locals fr) m.
+
+Lemma balance_base c fr cs m : balance c fr cs m ->
+  SelectBank.base_spare w c (lf_locals fr ++ flat_map (fun p => lf_locals (fst p)) cs) m.
+Proof.
+  unfold balance. destruct allow_locals; intros Bank H S n N Free.
+  - apply (Bank H S _ n (Z.le_refl _) N). now destruct (SelectRuntime.local_space w).
+  - destruct (proj2 Bank H S n N Free) as (Pos & Mod & End & Bound & Clear).
+    repeat split; try assumption. intros x X i r At Life. destruct (Clear x X i r At Life) as [Member|Outside]; [|now right].
+    left. rewrite map_app. apply in_or_app. now left.
+Qed.
 
 (** A cut needs both the execution that arrived there and the facts
     that let the validator replay it. A service call changes both
@@ -1152,7 +1162,7 @@ Lemma return_roots c s parent u v caller pl pd skip lf cs m fuel st fr K ro arra
   (top_link (call_machine c) v = top_link s s -> SelectRuntime.metadata_kept w u v ->
     mapped_slots w (call_machine c) K m v) ->
   SelectRuntime.lock_state w (bytes u) (tls (call_machine c)) = SelectRuntime.released ->
-  saved_locals c lf cs ->
+  saved_locals c lf cs -> balance c lf cs m ->
   Abi.lower_function (Abi.module_symbols md) (lf_fn lf) = Some pl ->
   allocated_context (Abi.module_symbols md) (lf_fn lf) pl = Some caller -> rc_framed caller = true ->
   (forall n, In (n,P) (pm_temps (lo_place lo (lf_fn lf))) -> ~ In n skip -> ~ In n (Single.result_names (pd_res pd))) ->
@@ -1165,7 +1175,7 @@ Lemma return_roots c s parent u v caller pl pd skip lf cs m fuel st fr K ro arra
   (SelectRuntime.metadata_kept w u v -> SelectRetained.demands w md K m ro v (with_store lf st) (get_reg S64 RBP v) skip ->
     SelectRetained.current_demands skip w md c next v K ro) -> SelectRetained.resident_with skip w md c next v /\ SelectLocalState.live w md c next v.
 Proof.
-  intros l next Valid Plain Keep Env Ready Path Step Chain Waiting Roots Slots Free Objects Plan Ctx Framed Unique Point Head TLS
+  intros l next Valid Plain Keep Env Ready Path Step Chain Waiting Roots Slots Free Objects Bank Plan Ctx Framed Unique Point Head TLS
     Apart Map Private Same (t & Frame & SameBytes & SameBP) Finish.
   assert (BP : get_reg S64 RBP v = (stack parent - 8)%Z) by (rewrite <- SameBP; exact (proj1 Frame)).
   assert (Top : top_link (call_machine c) v = frame_link caller parent).
@@ -1179,8 +1189,10 @@ Proof.
   assert (Base : SelectRest.linked_bp md (lf_fn lf) v (frame_link caller parent)).
   { intros p r P C. rewrite Plan in P. injection P as <-. rewrite Ctx in C. injection C as <-.
     split; [exact Framed|unfold frame_link,at_slot; lia]. }
-  destruct (SelectRest.resume_local w md c next v K ro pd _ lf Point eq_refl eq_refl
-    (proj1 Objects) (proj2 Objects) Base Saved) as (Live & Homes & Excluded).
+  pose proof (SelectRest.resume_room w md c K m ro u lf pd cs _ _ _ _ _ pl caller
+    (SelectRuntime.initial_locals _ _ _ Ready) (proj1 Objects) (balance_base _ _ _ _ Bank) Chain Waiting Plan Ctx) as Room.
+  destruct (SelectRest.resume_local w md c next v K ro pd _ lf Point eq_refl eq_refl eq_refl
+    Room (proj2 Objects) Base Saved) as (Live & Homes & Excluded).
   split; [|exact Live]. pose proof (proj1 Saved) as First.
   exists K,ro,arrays. split.
   - destruct (SelectRetained.retained_change _ _ _ _ _ _ _ _ _ Ready Roots Map Private). constructor; assumption.
@@ -1414,7 +1426,7 @@ Proof.
     intros Same Private Bytes Pending.
     refine (return_roots c s parent u v caller pl pd [] lf cs m fuel st' (mkLFrame f st locals None (Exec b [] jump)) K ro arrays links
       Valid Plain Keep Env Ready _ Step Chain Parents ltac:(destruct Roots; constructor; assumption)
-      (fun Top Meta => Grow v (unlink_map _ _ _ _ _ _ _ Slots Top Meta Same Bytes)) Free SavedLF Plan Ctx Framed (fun n C _ => Unique n C) Point Head
+      (fun Top Meta => Grow v (unlink_map _ _ _ _ _ _ _ Slots Top Meta Same Bytes)) Free SavedLF Bank Plan Ctx Framed (fun n C _ => Unique n C) Point Head
       (proj2 (proj2 (chain_bounds _ _ _ _ _ _ Tail))) Apart Same Private ltac:(intros; apply Bytes; lia) _ _).
     + destruct Path as (z & init & first & Neg & Start & Reach). exists z,init,first. split; [exact Neg|].
       split; [exact Start|eapply append_core; eassumption].
@@ -1553,7 +1565,7 @@ Proof.
       { unfold top_link at 1. rewrite TLS. rewrite (frame_top _ _ _ (body_frame _ _ _ _ _ Body)),Framed in Link. exact Link. }
       refine (return_roots c s parent u v caller pl pd [d] lf cs m fuel out (mkLFrame f st [] None (Exec b [] (JRet src))) K ro arrays links
         Valid Plain Keep Env Ready Reach Step Chain Parents ltac:(destruct Roots; constructor; assumption)
-        (fun Top Meta => unlink_map _ _ _ _ _ _ _ Slots Top Meta Same Bytes) Free SavedLF Plan Ctx Framed
+        (fun Top Meta => unlink_map _ _ _ _ _ _ _ Slots Top Meta Same Bytes) Free SavedLF Bank Plan Ctx Framed
         (fun _ _ notin => notin) Point Head (proj2 (proj2 (chain_bounds _ _ _ _ _ _ Tail))) Apart Same Private ltac:(intros; apply Bytes; lia)
         (ex_intro _ t0 (conj Restored (conj (released_bytes _ _ _) (released_reg _ _ _ S64 RBP ltac:(discriminate))))) _).
       intros Meta Active. split; [exact Active|]. eexists. split; [exact Read|]. rewrite C.

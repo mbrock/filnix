@@ -123,7 +123,7 @@ Proof.
       Test Now Local Step Pop Gone Bank Private ltac:(unfold FixedSender.backed; rewrite Same; exact Map) Control Pending (proj1 Both) (proj2 Both)) as Done0.
     destruct d as [dst|n]; [left; now exists root|right; now exists n,root]. }
   refine (BufferedReturnRoots.adapter_return_roots w md ge root c s parent u v rc pl pd (pending_names d) lf cs m fuel out fr K ro arrays links
-      Valid Plain Reads Env Ready Reach Step Chain Older Held _ Free Objects Plan Ctx Framed _ Point _ (eq_trans Parent TLS0) Apart Same (BufferedLoan.private _ _ _ _ Pair Private) Stack
+      Valid Plain Reads Env Ready Reach Step Chain Older Held _ Free Objects Bank Plan Ctx Framed _ Point _ (eq_trans Parent TLS0) Apart Same (BufferedLoan.private _ _ _ _ Pair Private) Stack
       (ex_intro _ t (conj (body_frame _ _ _ _ _ Fresh) (conj (released_bytes _ _ _) (released_reg _ _ _ S64 RBP ltac:(discriminate))))) _).
     + intros New Meta. apply Grow. exact (BufferedBuffer.slots _ _ _ _ Ready _ _ _ _ _ (proj1 (chain_bounds _ _ _ _ _ _ Chain)) Slots Same Agree New Meta).
     + destruct d as [[n|]|n]; [|intros ? ? ? []|intros; assumption].

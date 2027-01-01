@@ -94,8 +94,9 @@ Proof.
   split; [exact Once|]. split; [exact Unique|]. split; [intros x n b X B New; exact (Out x n b X B (Sub b New))|].
   split; [exact Lo|]. split; [exact Hi|]. intros q r P C. cbn zeta. intros x n Member.
   cbn [fst] in P,C. unfold sy,f in *. rewrite Plan in P. injection P as <-. rewrite Ctx in C. injection C as <-.
-  destruct (Layout pl rc Plan Ctx x n Member) as (Test & b & obj & root & At & Installed & Store & Homes).
-  split; [exact Test|]. exists b,obj,root. split; [exact At|]. split; [exact Installed|]. split; [exact Store|].
+  destruct (Layout pl rc Plan Ctx x n Member) as [Test Case]. split; [exact Test|].
+  destruct (existsb _ _); [exact Case|]. destruct Case as (b & obj & root & At & Installed & Store & Homes).
+  exists b,obj,root. split; [exact At|]. split; [exact Installed|]. split; [exact Store|].
   intros j J. eapply (home_change w (scanned w K v origin (lc_mem l)) keep (lc_mem l) (lc_mem l) ro ro v v); [|reflexivity|intros; split; [apply Grow; eassumption|reflexivity]|exact Handles|auto|intros; now split]. apply (SelectLocalTrace.retain_target _ _ _ _ _ _ _ _ _ _ (retained_heap _ _ _ _ _ _ _ _ Heap) (Homes j J)).
   destruct (Rows _ (or_introl eq_refl)) as [Link Row].
   pose proof (loaded_origin_by _ _ _ _ _ _ _ _ _ Ready (linked_origins _ _ H) (metadata_at _ _ _ _ _ _ _ _ Heap) Fn Plan Kind Symbol) as Loaded.

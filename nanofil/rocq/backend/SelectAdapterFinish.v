@@ -170,7 +170,7 @@ Proof.
     + destruct (SelectThunkFinish.pop_roots w md c fr _ prior m fuel u K ro arrays links Gone Rows History Roots Waiting)
         as (Older & Held & Grow).
       refine (installed_roots w md os a ge c s parent u z caller pl lf cs m fuel fr dest links prior K ro arrays x cap lw out t
-        Valid Plain Keep Env Ready Path Step Chain Older Held Origins _ Free Member Objects Home Plan Ctx Framed Control _ Parent Apart Pages Private Stack Before State (SelectReleaseLocals.home Gone _ _ _ _ _ Root) LW Writes).
+        Valid Plain Keep Env Ready Path Step Chain Older Held Origins _ Free Member Objects Bank Home Plan Ctx Framed Control _ Parent Apart Pages Private Stack Before State (SelectReleaseLocals.home Gone _ _ _ _ _ Root) LW Writes).
       { intros Head' Meta. apply Grow.
         split; [unfold SelectMap.outer_mapped; rewrite Pages; exact OldPages|].
         rewrite Head'. split.
