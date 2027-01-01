@@ -183,7 +183,8 @@ Proof.
              destruct Act; cbn [unmark invokes app] in Dec; unfold named_op in Dec; try discriminate;
                injection Dec; intros; subst; reflexivity. }
            subst m. rewrite Owner in S. destruct (fast_object _ _) in S; [discriminate|].
-           destruct (_ && _) eqn:Ok in S; [|discriminate]. now apply andb_true_iff in Ok as [Ok _]; apply andb_true_iff in Ok as [_ Ok]. }
+           destruct (_ && _) eqn:Ok in S; [|discriminate].
+           apply andb_true_iff in Ok as [Ok _]. now apply andb_true_iff in Ok as [_ Ok]. }
       all: destruct (dyn i os x) eqn:Dynamic; [exact (Routed i os n op a idx p f pl rc ord eb off k Act Dynamic Owner Absent)|].
       all: rewrite orb_false_l in S; pose proof (local_refused _ _ _ idx p f pl rc ord eb off (provide i) os _ Act Direct) as Refused.
       all: exfalso; apply Bool.diff_true_false; rewrite <- Refused; symmetry; apply orb_true_iff.
