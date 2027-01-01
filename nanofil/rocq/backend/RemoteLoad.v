@@ -16,7 +16,7 @@ From Backend Require Import Asm Plan Layout Regs Fuse Amd64Word Amd64Memory Amd6
   RootAccessPath RootAccessRun RootLoadSegment RootPointerSegment.
 From Backend Require LocatedCuts LocatedFrameDemand ConvertedCut ConvertedDelivery RemoteSnapshot
   RemoteReplay MissEntry ConvertedLive BufferEntry PacketTransfer ProviderLoan ProviderRoot
-  SelectForwardKeep SelectPointerDemand RemoteStore BufferedClearPayload BufferBody.
+  SelectForwardKeep SelectPointerDemand RemoteStore BufferedClearPayload BufferBody RootPointerHomes SelectLocalHeapWrite.
 Import ListNotations.
 Local Open Scope Z_scope.
 
@@ -64,7 +64,7 @@ Theorem read E w md os {rt} (a : addresses rt (output_lines os)) ge (mode : rout
     inner entry reuse (rep : function_call -> lconfig -> nat -> machine -> Prop) :
   SelectRuntime.honest w rt -> force_pieces (module_code_allocated md) = Some os -> unique_labels (output_lines os) = true ->
   program_ok md ge -> MissEntry.entry w md c before flags0 call ys words rc0 ->
-  accepts_by reuse x = true -> site os md x l pc -> local_objects (fn x) = [] -> frame_ready l ->
+  accepts_by reuse x = true -> site os md x l pc -> SelectLocalState.live w md c l u -> frame_ready l ->
   RemoteReplay.replay LinkedIR.E_boundary md ge c ys l -> resident w md c l u ->
   ConvertedCut.anchor w md os a c ys inner u -> active_frame w md os a inner entry l u ->
   (forall next j v, (exists y, site os md y next j) -> item_start os md j -> frame_ready next ->
@@ -77,9 +77,9 @@ Theorem read E w md os {rt} (a : addresses rt (output_lines os)) ge (mode : rout
   run_by mode (OutsideStep:=E) BufferEntry.owned (ConvertedDelivery.returned E w ge call) ge (layout_of md) (cuts os md)
     rep c false l pc u.
 Proof.
-  intros Honest Built Labels Program Entry Ok Site No (Doom & Objects & Neg & _) Replay
-    (K & ro & arrays & Heap & _ & (Live & Retained & Homes) & Wait & Scanned & Free) Anchor Active Scalar Pointer.
-  pose proof Entry as ((Parent & _ & _ & _ & Preserve & _) & _ & _ & _ & _ & NoLoc & _ & _ & _ & _ & _ & (Low & Apart & _) & _).
+  intros Honest Built Labels Program Entry Ok Site Locals (Doom & Objects & Neg & _) Replay
+    (K & ro & arrays & Heap & Exclude & (Live & Retained & Homes) & Wait & Scanned & Free) Anchor Active Scalar Pointer.
+  pose proof Entry as ((Parent & _ & _ & _ & Preserve & _) & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & (Low & Apart & _) & _).
   pose proof Anchor as (pl0 & base0 & resume0 & _ & _ & _ & _ & Return & _ & _ & Loan & _).
   assert (Root : ProviderRoot.root c inner) by exact (conj (proj1 Return) (conj (proj1 (proj2 Return)) Loan)).
   pose proof (ProviderRoot.below _ _ Root) as Below. destruct Root as (_ & (_ & _ & _ & _ & TLS & Lim & Top & _) & _).
@@ -133,7 +133,7 @@ Proof.
   assert (Q : In (q,A) (function_temps (fn x))).
   { apply in_or_app. right. apply in_flat_map. exists b. split; [now apply nth_error_In in B|]. apply in_or_app. right.
     apply in_flat_map. exists check. split; [apply Inside; now left|now left]. }
-  rewrite Pt in Scalar,Pointer,Active,Replay,Heap,Live,Retained,Homes,Wait |- *.
+  rewrite Pt in Scalar,Pointer,Active,Replay,Heap,Live,Retained,Homes,Wait,Locals,Exclude |- *.
   pose proof (here _ _ _ _ _ _ _ _ Active) as Rep.
   set (pm := lo_place lo (fn x)).
   assert (Pm : pm = allocated_placement (fn x) (lowered x) (context x)).
@@ -262,7 +262,8 @@ Proof.
     change (tls (call_machine c) + 24 <= limit (call_machine c) - stack_slack \/ stack (call_machine c) + 8 <= tls (call_machine c)) in Apart.
     destruct (pair_frame_by w md os a c inner entry (fn x) st st out locals cs (b_label b) (lead ++ ins) rest (b_jump b) m fuel
       u v K more ro arr dest lw tag _ _ Valid At (SelectRuntime.linked_origins _ _ Honest) Scanned Preserve (Z.lt_le_incl _ _ Below) TLS Top Bounds ltac:(lia)
-      Active Plan Ctx Live Wait Free State M Local Grow Handles OldLive ltac:(destruct Kept; now constructor) New Update (or_introl No))
+      Active Plan Ctx Live Wait Free State M Local Grow Handles OldLive ltac:(destruct Kept; now constructor) New Update (or_intror (conj
+        (RootPointerHomes.prior_headers _ _ _ _ _ _ _ _ _ _ u _ _ Active Locals ltac:(discriminate) Plan Ctx ltac:(intros ? ? ? ?; reflexivity)) Words)))
       as [After (Heap' & Live' & Parents)].
     { intros name off' Class Need Home Ne.
       destruct (carry_path_body _ _ _ _ _ Valid Plain Reads Env Past More) as (_ & _ & Carry).
@@ -275,7 +276,14 @@ Proof.
     + split; [reflexivity|]. split; [exact Objects|]. split; [exact Neg|discriminate].
     + split; [reflexivity|]. split; [|exact Words]. symmetry.
       exact (access_declarations lead p ptr delta gap q side 8 Read 8 prior locs raw (trail ++ extra) rest Lead Gap Skip Last I).
-    + exists more,ro,arr. split; [exact Heap'|]. split; [now apply empty_locals|]. split; [|exact Parents].
+    + exists more,ro,arr. split; [exact Heap'|]. split.
+      { split; [exact (SelectLocalHeapWrite.exclude_live _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ Locals Plan Ctx (proj1 Exclude) OldLive)|].
+        eapply RootPointerHomes.result_homes; [exact Active|exact (here _ _ _ _ _ _ _ _ After)|exact Plan|exact Ctx|exact (proj2 Exclude)|
+          reflexivity|reflexivity|reflexivity| |exact Words|].
+        - intros ? ? ? ?. reflexivity.
+        - intros lw' cap' Old. eapply home_change; [exact Old|reflexivity|auto|auto|auto|].
+          intros y' Y'. destruct (metadata_at _ _ _ _ _ _ _ _ Heap y' Y'), (metadata_at _ _ _ _ _ _ _ _ Heap' y' Y'). split; congruence. }
+      split; [|exact Parents].
       split; [exact Live'|]. eapply SelectForwardKeep.keep_body with (w:=w); [exact Valid|exact Plain|exact Reads|exact Env|exact Past|
         exact More|exact Grow|exact Live|exact Retained|exact Homes|].
       exact (SelectPointerDemand.held_update w md more m ro entry u v (fn x) st out dest lw tag (context x) d next
@@ -293,9 +301,8 @@ Theorem run E w md os {rt} (a : addresses rt (output_lines os)) ge (mode : routi
 Proof.
   intros Honest Built Labels Program Entry Ok Site First.
   pose proof First as (_ & _ & _ & CS & Name & Frame & Actual & Replay & Account & Bank & Back & Roots & Alive & inner & Anchor & Active).
-  pose proof Entry as ((Parent & _) & _ & _ & _ & _ & No & _).
-  refine (read E w md os a ge mode x c ys call _ _ _ _ l pc u inner _ false _ Honest Built Labels Program Entry Ok Site _ Frame Replay Roots Anchor Active _ _).
-  - now rewrite <- (proj1 (proj2 Site)),Name.
+  pose proof Entry as ((Parent & _) & _).
+  refine (read E w md os a ge mode x c ys call _ _ _ _ l pc u inner _ false _ Honest Built Labels Program Entry Ok Site Alive Frame Replay Roots Anchor Active _ _).
   - intros next j v At Begin Ready State Step. left.
     exact (ConvertedLive.advance E w md os a ge c ys _ _ _ _ _ _ _ _ _ _ _ Program
       (SelectRuntime.linked_origins _ _ Honest) Entry First At Begin Ready (ex_intro _ inner (conj Anchor (conj Active (conj State Step))))).

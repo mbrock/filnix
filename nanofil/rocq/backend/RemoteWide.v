@@ -174,9 +174,9 @@ Proof.
   unfold child_with_stores in Test. rewrite Row in Test. cbn [orb] in Test.
   apply orb_true_iff in Test as [Write|Test].
   { exact (ConvertedScalar.pointer_store E w md os a m ge c ys call _ _ _ _ x l p u Honest Program Ready Built Labels Outside Pointer Write Site Reach Child). }
-  destruct (local_objects (fn x)) eqn:No; [|discriminate].
-  refine (ConvertedScalar.access E w md os a m ge c ys call _ _ _ _ x l p u Honest Program Ready Built Labels _ Site No Child).
-  right. apply orb_true_iff in Test as [Forward|Store].
+  refine (ConvertedScalar.access E w md os a m ge c ys call _ _ _ _ x l p u Honest Program Ready Built Labels _ Site Child).
+  right. destruct (local_objects (fn x)) in Test; [|discriminate].
+  apply orb_true_iff in Test as [Forward|Store].
   - left. split; [exact Forward|now right].
   - now right.
 Qed.
@@ -229,9 +229,10 @@ Proof.
         + destruct (lf_at (lc_frame l)) as [|name [pred|]|] eqn:At; try contradiction. now elim (Exec name (Some pred)).
         + destruct (lf_at (lc_frame l)) as [|name [pred|]|] eqn:At; try contradiction. now elim (Exec name (Some pred)).
         + contradiction. }
+    destruct (RemoteLoad.accepts_by true x || RemoteForward.accepts x) eqn:Load.
+    { exact (ConvertedScalar.load E w md os a m ge c ys call _ _ _ _ x l p u Honest Program Ready Built Labels Load Site Child). }
     destruct (local_objects (fn x)) as [|obj rest] eqn:Objects in Body; [|discriminate].
-    rewrite Branch,orb_false_r,!orb_true_iff in Body. destruct Body as [[Load|Enter]|End].
-    { apply orb_true_iff in Load. exact (ConvertedScalar.load E w md os a m ge c ys call _ _ _ _ x l p u Honest Program Ready Built Labels Load Site Objects Child). }
+    rewrite Branch in Body. cbn [orb] in Body. apply orb_true_iff in Body as [Enter|End].
     { refine (ConvertedChild.enter E w md os a m ge c ys call _ _ _ _ x l p u Honest Built Program Ready Enter Site _ Child).
       now rewrite (proj1 (proj2 Site)). }
     rewrite !andb_true_iff in End. destruct End as [[Ret Lines] Word].

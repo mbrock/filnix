@@ -12,7 +12,7 @@ From Backend Require Import Asm Plan Layout Regs Fuse Amd64Word Amd64Memory Amd6
   SelectWindows SelectAccessSetup SelectAccessRun SelectAccessPath SelectAccessSource
   SelectLoad SelectReturn SelectStoreForm SelectStoreLine SelectStoreSegment SelectStoreLinks SelectStoreRetained
   SelectLet SelectCompare SelectFootprint SelectInv SelectLiteral.
-From Backend Require SelectMap SelectSuspended LocatedCuts LocatedFrameDemand.
+From Backend Require SelectMap SelectSuspended LocatedCuts LocatedFrameDemand SelectLocalHeapWrite.
 From Backend Require Import SelectRouting SelectTerms SelectLiveness RootAccessPath.
 From Backend Require Import SelectStore RootAccessRun RootStoreSegment.
 From Backend Require BufferedAccess BufferedScan BufferedStore BufferedStoreRetained BufferedClearPayload BufferedClearAfter
@@ -36,7 +36,8 @@ Lemma finish before flags words rc0 x inner entry st locals cs b lead ins rest j
   SelectRuntime.honest w rt -> program_ok md ge -> MissEntry.entry w md outer before flags call ys words rc0 ->
   BufferedStoreRetained.scalar w outer -> ConvertedInvoke.nested OutsideStep w md os a ge outer ys outer first pc u ->
   ConvertedCut.anchor w md os a outer ys inner u -> ConvertedInvoke.direct md outer inner first u ->
-  local_objects f = [] -> In (IFunc f) md -> Abi.lower_function (Abi.module_symbols md) f = Some (lowered x) ->
+  SelectLocalPrefix.declarations (lead ++ ins) = SelectLocalPrefix.declarations rest ->
+  local_roots w md outer first u K ro -> In (IFunc f) md -> Abi.lower_function (Abi.module_symbols md) f = Some (lowered x) ->
   allocated_context (Abi.module_symbols md) f (lowered x) = Some rc ->
   active_frame w md os a inner entry first u -> body pm rc entry st u ->
   chain md (call_machine inner) cs entry u ls -> Forall2 (SelectSuspended.caller md rt u) cs ls ->
@@ -49,9 +50,9 @@ Lemma finish before flags words rc0 x inner entry st locals cs b lead ins rest j
   r_life obj = Live -> Values.addr base <= addr -> addr + operand_size z <= r_end obj ->
   (exists y, site os md y next stop) -> item_start os md stop -> frame_ready next -> combined outer next stop v.
 Proof.
-  intros f pm rc first cur next Honest Program Entry Stable Child Anchor Direct No At Plan Ctx Active Body Chain Callers
+  intros f pm rc first cur next Honest Program Entry Stable Child Anchor Direct Decl Excluded At Plan Ctx Active Body Chain Callers
     Ret Parents Scanned Free (Prior & Roots & Homes) Path Saved State Mapping Store Kept Found Alive Low High Site Begin Frame.
-  destruct Child as (_ & NE & Actual & Replay & Account & Bank & Map & _).
+  destruct Child as (_ & NE & Actual & Replay & Account & Bank & Map & _ & Locals & _).
   pose proof (proj1 (proj1 Entry)) as Parent. pose proof Program as (Valid & Plain & Reads & Env).
   destruct (ConvertedChild.setup w md os a outer ys call _ _ _ _ _ _ Entry Anchor) as [Setup _].
   pose proof Anchor as (_ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & Survive & _).
@@ -69,14 +70,19 @@ Proof.
   assert (H : retained_on w md outer cur u K ro arrays) by (destruct Ret; constructor; assumption).
   destruct (BufferedStore.store_after w md os a x outer inner entry st locals cs b lead ins rest j m fuel u v K ro arrays ls last
     addr z val base obj Setup Stable Survive Plan Ctx Active Body Chain Callers H Parents Scanned Shape Free Saved State Mapping Store Kept Found
-    Alive Low High Live (empty_locals _ _ _ cur _ _ _ No)) as (After & Resident & _).
+    Alive Low High Live Excluded) as (After & Resident & Words).
   right. left. split; [exact Site|]. split; [reflexivity|]. split; [exact NE|].
   split; [exact (RemoteReplay.local _ _ _ _ _ _ _ _ Program Parent Actual Path)|].
   split; [exact (RemoteReplay.local _ _ _ _ _ _ _ _ Program Parent Replay Path)|].
   split; [eapply Ledger.advance; [exact Account|apply History.same; reflexivity]|].
   split; [eapply SelectBank.change; [exact Bank|reflexivity]|].
   split; [unfold FixedSender.backed; now rewrite Mapping|]. split; [exact Resident|].
-  split; [intro Bad; now elim Bad|]. split; [exact Begin|]. exists inner. split.
+  split.
+  { eapply SelectLocalHeapWrite.heap_write; [exact Locals|exact (proj1 (body_frame _ _ _ _ _ Body))|exact (proj1 (body_frame _ _ _ _ _ State))|exact Plan|exact Ctx|exact (area _ _ _ _ _ _ _ _ Active _ _ Plan Ctx)|exact Words|exact Decl|exact (proj1 Excluded)|exact Kept|exact Found|reflexivity|].
+    intros y Away. split; [|reflexivity]. unfold store_bytes. cbn [m_bytes].
+    destruct ((addr <=? y) && (y <? addr + operand_size z)) eqn:Inside; [|reflexivity].
+    rewrite andb_true_iff,Z.leb_le,Z.ltb_lt in Inside. lia. }
+  split; [exact Begin|]. exists inner. split.
   - eapply ConvertedChild.keep; [exact Anchor|]. intros y Range. rewrite Store. apply write_bytes_outside.
     pose proof (proj1 (proj2 (BufferedAccess.private_root _ _ _ _ Setup))) as Floor.
     assert (InStack : reserved (call_machine outer) y) by (left; lia).
@@ -92,14 +98,14 @@ Qed.
 Theorem store before flags words rc0 x inner entry l pc u :
   SelectRuntime.honest w rt -> force_pieces (module_code_allocated md) = Some os -> unique_labels (output_lines os) = true ->
   program_ok md ge -> MissEntry.entry w md outer before flags call ys words rc0 ->
-  BufferedStoreRetained.scalar w outer -> fam_store x = true -> site os md x l pc -> local_objects (fn x) = [] ->
+  BufferedStoreRetained.scalar w outer -> fam_store x = true -> site os md x l pc ->
   frame_ready l -> ConvertedInvoke.nested OutsideStep w md os a ge outer ys outer l pc u ->
   ConvertedCut.anchor w md os a outer ys inner u -> ConvertedInvoke.direct md outer inner l u ->
   active_frame w md os a inner entry l u ->
   run_by route (OutsideStep:=OutsideStep) BufferEntry.owned (ConvertedDelivery.returned OutsideStep w ge call) ge lo (cuts os md)
     combined outer false l pc u.
 Proof.
-  intros Honest Built Labels Program Entry Stable Ok Site No Control Child Anchor Direct Active.
+  intros Honest Built Labels Program Entry Stable Ok Site Control Child Anchor Direct Active.
   pose proof Child as (_ & _ & _ & Replay & _ & _ & _ & Roots & _).
   pose proof Program as (Valid & Plain & Reads & Env).
   refine (ProviderLoan.transfer a route OutsideStep (ConvertedDelivery.returned OutsideStep w ge call) ge lo outer
@@ -218,7 +224,7 @@ Proof.
     { rewrite Inventory. intros name cls j I J. exact (LocatedCuts.unique_class _ _ _ _ Unique J I). }
     assert (Last : prepared_insts (trail ++ extra) = []).
     { unfold prepared_insts in *. now rewrite flat_map_app,Trail,Extra. }
-    destruct Roots as (K & ro & arrays & Ret & _ & Old & Parents & Scanned & Free).
+    destruct Roots as (K & ro & arrays & Ret & Excluded & Old & Parents & Scanned & Free).
     pose proof (proj1 (RemoteSnapshot.pointers _ _ _ _ _ _ _ _ _ _ _ Program Entry Replay)) as Past.
     destruct (BufferedClearPayload.follow_body _ _ _ _ _ K m ro u Valid Plain Reads Env Past Strip (proj1 Old)) as (_ & _ & Current).
     rewrite Inventory in MemberD. destruct (named_operand w md rt K m ro u (lc_frame cur) donor _ slotD Honest Current MemberD DUse Bits LDnr) as [Root Link].
@@ -240,7 +246,9 @@ Proof.
     rewrite EqId in Low.
     rewrite End,Cut'. apply as_tree,SelectRun.leaf. unfold ProviderLoan.next. rewrite Cut'. apply as_tree,SelectRun.leaf.
     refine (finish _ _ _ _ x inner entry st locals cs (b_label b) lead ins rest (b_jump b) m fuel u v K ro arrays ls last
-      addr z val id obj _ _ Honest Program Entry Stable Child Anchor Direct No At Plan Ctx Active Body Chain Callers Ret Parents Scanned Free Old
+      addr z val id obj _ _ Honest Program Entry Stable Child Anchor Direct
+      (declarations_from lead p donor ptr delta gap q side n Write al prior locs raw (trail ++ extra) rest Lead Gap Skip Last I)
+      Excluded At Plan Ctx Active Body Chain Callers Ret Parents Scanned Free Old
       (rt_trans _ _ _ _ _ Strip More) Saved State Mapping Store Kept Found Alive Low High _ Begin _).
     - now apply Site'.
     - split; [reflexivity|]. split; [exact Objects|]. split; [exact Neg|discriminate].

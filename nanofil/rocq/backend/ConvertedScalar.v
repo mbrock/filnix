@@ -171,10 +171,10 @@ Theorem access K ro words rc x l pc u : honest w rt -> program_ok md ge ->
   (RemoteLoad.accepts_by true x = true \/
    (SelectForwardForm.fam_forward x = true /\ (RemoteForward.accepts x = true \/ BufferedStoreRetained.scalar w c)) \/
    (SelectStoreForm.fam_store x = true /\ BufferedStoreRetained.scalar w c)) ->
-  site os md x l pc -> local_objects (fn x) = [] ->
+  site os md x l pc ->
   ConvertedInvoke.nested E w md os a ge c ys c l pc u -> run l pc u.
 Proof.
-  intros Honest Program Entry Built Labels Ok Site No Child.
+  intros Honest Program Entry Built Labels Ok Site Child.
   pose proof Child as (_ & NE & Actual & Replay & Account & Bank & Map & Roots & Alive & _ & root & Anchor & Phase & Direct).
   pose proof Site as (X & Fn & _). destruct (item_facts _ _ X) as (At & _).
   apply nth_error_In in At. rewrite <- Fn in At.
@@ -213,17 +213,17 @@ Proof.
         now rewrite (level _ _ _ (here _ _ _ _ _ _ _ _ Active) First) in Direct. }
   destruct Ok as [Load|[[Forward Law]|[Store Stable]]].
   - exact (RemoteLoad.read E w md os a ge mode x c ys call _ _ _ _ l pc u root s true combined
-      Honest Built Labels Program Entry Load Site No Frame Replay Roots Anchor Active Scalar Pointer).
+      Honest Built Labels Program Entry Load Site Alive Frame Replay Roots Anchor Active Scalar Pointer).
   - exact (RemoteForward.access E w md os a ge mode x c ys call _ _ _ _ l pc u root s
-      Honest Built Labels Program Entry Forward Law Site No Frame Child Direct Replay Roots Anchor Active Scalar Pointer).
+      Honest Built Labels Program Entry Forward Law Site Frame Child Direct Replay Roots Anchor Active Scalar Pointer).
   - exact (RemotePayload.store E w md os a ge mode c ys call _ _ _ _ x root s l pc u
-      Honest Built Labels Program Entry Stable Store Site No Frame Child Anchor Direct Active).
+      Honest Built Labels Program Entry Stable Store Site Frame Child Anchor Direct Active).
 Qed.
 
 Theorem load K ro words rc x l pc u : honest w rt -> program_ok md ge ->
   MissEntry.entry w md c K ro call ys words rc -> force_pieces (module_code_allocated md) = Some os ->
   unique_labels (output_lines os) = true -> (RemoteLoad.accepts_by true x || RemoteForward.accepts x) = true ->
-  site os md x l pc -> local_objects (fn x) = [] ->
+  site os md x l pc ->
   ConvertedInvoke.nested E w md os a ge c ys c l pc u -> run l pc u.
 Proof.
   intros Honest Program Entry Built Labels Ok.

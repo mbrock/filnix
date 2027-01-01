@@ -17,7 +17,8 @@ From Backend Require Import SelectPointerRead SelectPointerResult SelectPointerF
   SelectShadowKeep SelectSpill SelectTyped LocatedNeed SelectTerms.
 From Backend Require SelectLocalHeapWrite SelectLocalKeep LocatedCuts LocatedForward SelectPollPath Amd64NativeReuseSetup Amd64Reused.
 From Backend Require Import SelectRouting SelectAccessSetup SelectLiveness.
-From Backend Require RootForwardEvidence SelectPointerForm RemotePayload BufferedStoreRetained ConvertedChild ConvertedInvoke.
+From Backend Require RootForwardEvidence SelectPointerForm RemotePayload BufferedStoreRetained ConvertedChild ConvertedInvoke
+  RootPointerHomes.
 From Backend Require Import RootStoreResult.
 Import ListNotations.
 Local Open Scope Z_scope.
@@ -48,7 +49,7 @@ Theorem access E w md os {rt} (a : addresses rt (output_lines os)) ge (mode : ro
   SelectRuntime.honest w rt -> force_pieces (module_code_allocated md) = Some os -> unique_labels (output_lines os) = true ->
   program_ok md ge -> MissEntry.entry w md c before flags0 call ys words rc0 ->
   fam_forward x = true -> (accepts x = true \/ BufferedStoreRetained.scalar w c) ->
-  site os md x l pc -> local_objects (fn x) = [] -> frame_ready l ->
+  site os md x l pc -> frame_ready l ->
   ConvertedInvoke.nested E w md os a ge c ys c l pc u -> ConvertedInvoke.direct md c inner l u ->
   RemoteReplay.replay LinkedIR.E_boundary md ge c ys l -> resident w md c l u ->
   ConvertedCut.anchor w md os a c ys inner u -> active_frame w md os a inner entry l u ->
@@ -62,13 +63,14 @@ Theorem access E w md os {rt} (a : addresses rt (output_lines os)) ge (mode : ro
   run_by mode (OutsideStep:=E) BufferEntry.owned (ConvertedDelivery.returned E w ge call) ge (layout_of md) (cuts os md)
     rep c false l pc u.
 Proof.
-  intros rep Honest Built Labels Program Entry Ok Allowed Site No (Doom & Objects & Neg & _) Child Direct Replay
-    (K & ro & arrays & Ret & _ & (Prior & Retained & Homes) & Wait & Scanned & Free) Anchor Active Scalar Pointer.
+  intros rep Honest Built Labels Program Entry Ok Allowed Site (Doom & Objects & Neg & _) Child Direct Replay
+    (K & ro & arrays & Ret & Exclude & (Prior & Retained & Homes) & Wait & Scanned & Free) Anchor Active Scalar Pointer.
+  pose proof Child as (_ & _ & _ & _ & _ & _ & _ & _ & Locals & _).
   refine (ProviderLoan.transfer a mode E (ConvertedDelivery.returned E w ge call) ge (layout_of md) c
     (cuts os md) rep (cuts os md) (fun _ H => H) false l pc u _).
   rename mode into route, c into outer, E into OutsideStep.
   set (mode := ProviderLoan.restricted a route).
-  pose proof Entry as ((Parent & _ & _ & _ & Preserve & _) & _ & _ & _ & _ & NoLoc & _ & _ & _ & _ & _ & (Low & Apart & _) & _).
+  pose proof Entry as ((Parent & _ & _ & _ & Preserve & _) & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & (Low & Apart & _) & _).
   pose proof Anchor as (pl0 & base0 & resume0 & _ & _ & _ & _ & Return & _ & _ & Loan & _).
   assert (Root : ProviderRoot.root outer inner) by exact (conj (proj1 Return) (conj (proj1 (proj2 Return)) Loan)).
   pose proof (ProviderRoot.below _ _ Root) as Below. destruct Root as (_ & (_ & _ & _ & _ & TLS & Lim & Top & _) & _).
@@ -255,7 +257,8 @@ Proof.
            change (tls (call_machine outer) + 24 <= limit (call_machine outer) - stack_slack \/ stack (call_machine outer) + 8 <= tls (call_machine outer)) in Apart.
            destruct (pair_frame_by w md os a outer inner entry (fn x) st st out locals cs (b_label b) (lead ++ ins) rest (b_jump b) m fuel
              u machine K more ro arr dest lower _ _ _ Valid At (SelectRuntime.linked_origins _ _ Honest) Scanned Preserve (Z.lt_le_incl _ _ Below) TLS Top Bounds ltac:(lia)
-             Active Plan Ctx Prior Wait Free State' M Local Grow Handles OldLive ltac:(destruct State; now constructor) New Update (or_introl No))
+             Active Plan Ctx Prior Wait Free State' M Local Grow Handles OldLive ltac:(destruct State; now constructor) New Update (or_intror (conj
+               (RootPointerHomes.prior_headers _ _ _ _ _ _ _ _ _ _ u _ _ Active Locals ltac:(discriminate) Plan Ctx ltac:(intros ? ? ? ?; reflexivity)) Words)))
              as [AfterFrame (Heap' & Live' & Parents)].
            { intros name ofs Class Need Home' Ne.
              destruct (carry_path_body _ _ _ _ _ Valid Plain Reads Env Past All) as (_ & _ & Carry).
@@ -267,7 +270,14 @@ Proof.
            * now apply Site'.
            * split; [reflexivity|]. split; [exact Objects|]. split; [exact Neg|discriminate].
            * exact (conj eq_refl (conj (eq_sym Decl) Words)).
-           * exists more,ro,arr. split; [exact Heap'|]. split; [now apply empty_locals|]. split; [|exact Parents].
+           * exists more,ro,arr. split; [exact Heap'|]. split.
+             { split; [exact (SelectLocalHeapWrite.exclude_live _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ Locals Plan Ctx (proj1 Exclude) OldLive)|].
+               eapply RootPointerHomes.result_homes; [exact Active|exact (here _ _ _ _ _ _ _ _ AfterFrame)|exact Plan|exact Ctx|exact (proj2 Exclude)|
+                 reflexivity|reflexivity|reflexivity| |exact Words|].
+               - intros ? ? ? ?. reflexivity.
+               - intros lw' cap' Old. eapply home_change; [exact Old|reflexivity|auto|auto|auto|].
+                 intros y' Y'. destruct (metadata_at _ _ _ _ _ _ _ _ Ret y' Y'), (metadata_at _ _ _ _ _ _ _ _ Heap' y' Y'). split; congruence. }
+             split; [|exact Parents].
              split; [exact Live'|]. eapply SelectForwardKeep.keep_body with (w:=w); [exact Valid|exact Plain|exact Reads|exact Env|exact Past|
                exact All|exact Grow|exact Prior|exact Retained|exact Homes|].
              exact (SelectPointerDemand.held_update w md more m ro entry u machine (fn x) st out dest lower _ (context x) d next
@@ -349,7 +359,7 @@ Proof.
       rewrite End,Cut'. apply as_tree,SelectRun.leaf. unfold ProviderLoan.next. rewrite Cut'. apply as_tree,SelectRun.leaf.
       refine (RemotePayload.finish OutsideStep w md os a ge route outer ys call _ _ _ _ x inner entry st locals cs
         (b_label b) lead ins rest (b_jump b) m fuel u out K ro arrays ls st (get_reg S64 RAX v) z val ident obj _ _ Honest Program Entry
-        Stable Child Anchor Direct No At Plan Ctx Active Body Chain Callers Ret Wait Scanned Free (conj Prior (conj Retained Homes))
+        Stable Child Anchor Direct Decl Exclude At Plan Ctx Active Body Chain Callers Ret Wait Scanned Free (conj Prior (conj Retained Homes))
         (rt_trans _ _ _ _ _ Strip More) Saved State' Mapping Store Kept Found Alive Lo High _ Begin _).
       * now apply Site'.
       * split; [reflexivity|]. split; [exact Objects|]. split; [exact Neg|discriminate].
