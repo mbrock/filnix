@@ -5,7 +5,7 @@ From Stdlib Require Import List String ZArith Bool.
 From Nanofil Require Import Term Syntax Transport IRNotation.
 From Backend Require Import Compile Regs Amd64Compiled Amd64AuditCompiler Amd64Labels
   SelectDriver SelectFamilies SelectInvoke.
-From Backend Require Nfb Promote Copy Pizlonate.
+From Backend Require Nfb Promote Copy Pizlonate Checks CertifiedShared.
 Import ListNotations.
 Local Open Scope string_scope.
 
@@ -33,3 +33,10 @@ Proof. vm_compute. repeat split. Qed.
 Example dropped : checked (input []) = Some [caller [];callee] /\ builds (input []) = true /\
   existsb (fam_call_for true [caller [];callee]) (items [caller [];callee]) = true.
 Proof. vm_compute. repeat split. Qed.
+
+(** Keeping the poll in both inputs isolates the effect of the marks.
+    The public checker must accept both and return the same code. *)
+Example public : exists code,
+  CertifiedShared.full Checks.CMReference (input [loop]) = Some code /\
+  CertifiedShared.full Checks.CMReference (Nfb.enc_module [caller [];callee;loop]) = Some code.
+Proof. vm_compute. eexists. split; reflexivity. Qed.
