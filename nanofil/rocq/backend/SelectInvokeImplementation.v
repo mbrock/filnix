@@ -9,6 +9,7 @@ From Backend Require Import Plan Fuse Abi Layout Regs Amd64Survives Amd64StaticU
 From Backend Require SelectInvokeItems SelectInvokeSource SelectInvokeDestination SelectDirect
   SelectDirectPlan SelectDirectTarget SelectDirectPacket SelectPacket SelectLocalBudget
   SelectLocalState SelectLocalPrefix SelectMixedWire SelectWire SelectCallSupport LocatedBindings ResultRow ScalarSaved.
+From Backend Require SelectHomes SelectInstall SelectDynamicForm SelectParameters Gimso Encode Amd64EncodeLabels.
 Import ListNotations.
 Local Open Scope Z_scope.
 
@@ -38,20 +39,51 @@ Proof.
   unfold fast_params,fast_args in *. destruct k; cbn [flat_map fst app List.length]; now rewrite IH.
 Qed.
 
-(** The first four words fit in registers even when they all use
-    the same register bank. Longer calls must also pass the callee's
-    entry check and leave room for its stack test. *)
+(** A direct call bypasses the public entry. This changes the source
+    of an argument only when a private entry takes a stack word in
+    RSI or RAX. In every other case the ordinary prologue proof
+    already accounts for every argument and every [[root]]. *)
+Lemma direct_inputs md g pl rc : lower_function (module_symbols md) g = Some pl ->
+  variadic_func g = false -> SelectHomes.checked_image g pl rc = true ->
+  (match SelectWire.direct_image g pl rc with
+   | Some im => SelectWire.direct_check md g pl rc im | None => false end) =
+  SelectDynamicForm.private_inputs md g pl rc.
+Proof.
+  intros Low Fixed Image. unfold SelectDynamicForm.private_inputs.
+  destruct ((0 <? SelectHomes.stack_words g) && has_private_entry (entry_plan g pl)) eqn:Loads; [reflexivity|].
+  assert (Same : SelectWire.direct_args md g = args_of g /\
+    SelectInstall.shim_regs g SelectInstall.Original (shim g pl rc) = Some SelectInstall.Original).
+  { destruct (has_private_entry (entry_plan g pl)) eqn:H.
+    - rewrite andb_true_r,Z.ltb_ge in Loads.
+      assert (No : forall i, ~ In (LocStack i) (inputs g)).
+      { intros i At. destruct (SelectMixedWire.wire_layout (fast_params (fn_params g))) as (_ & _ & _ & _ & Slots).
+        specialize (Slots i At). change (0 <= i /\ 8*i+8 <= stack_bytes (SelectHomes.stack_words g)) in Slots.
+        unfold stack_bytes,sixteen in Slots.
+        assert ((SelectHomes.stack_words g+1)/2 < 1) by (apply Z.div_lt_upper_bound; lia). lia. }
+      split; [now apply SelectWire.register_args|]. now rewrite (SelectWire.register_shim _ _ _ _ Fixed No Low H).
+    - split; [|unfold shim; now rewrite H]. unfold SelectWire.direct_args,SelectWire.direct_mode,args_of. rewrite Low,H.
+      f_equal. rewrite <- (map_id (inputs g)) at 2. apply map_ext. intros []; reflexivity. }
+  unfold SelectHomes.checked_image,SelectHomes.final_image in Image. rewrite (proj2 Same) in Image.
+  fold (SelectWire.direct_image g pl rc) in Image.
+  destruct (SelectWire.direct_image _ _ _) as [im|]; [|discriminate].
+  rewrite !andb_true_iff in Image. destruct Image as (Saved & Origin & Slots & Params).
+  exact (SelectWire.unchanged_inputs _ _ _ _ _ (proj1 Same) Saved Origin Slots Params).
+Qed.
+
+(** The first four words always fit in registers. A longer call
+    needs room for the stack test even if the two register banks
+    together hold every argument. *)
 Definition entry md g pl rc ws := (4 < List.length ws)%nat ->
   reservation ws + 16 + Z.max 0 (depth rc) <= stack_slack /\
-  exists im, SelectWire.direct_image g pl rc = Some im /\ SelectWire.direct_check md g pl rc im = true.
+  SelectDynamicForm.private_inputs md g pl rc = true.
 
 Local Lemma packet md g pl rc args private :
   lower_function (module_symbols md) g = Some pl -> variadic_func g = false ->
   map fst (fn_params g) = map SelectPacket.arg_class args ->
-  private = has_private_entry (entry_plan g pl) ->
+  private = has_private_entry (entry_plan g pl) -> SelectHomes.checked_image g pl rc = true ->
   (packet_target md private g pl rc (fast_args args) = true <-> entry md g pl rc (fast_args args)).
 Proof.
-  intros Low Fixed K ->. unfold packet_target,entry. destruct (Nat.leb _ _) eqn:Short.
+  intros Low Fixed K -> Image. unfold packet_target,entry. destruct (Nat.leb _ _) eqn:Short.
   - apply Nat.leb_le in Short. split; [intros _ Bad; lia|]. intros _.
     rewrite <- (count _ _ K) in Short. pose proof (SelectDirectPacket.short_packet _ Short) as Zero.
     destruct (SelectMixedWire.wire_layout (fast_params (fn_params g))) as (_ & _ & _ & _ & Slots).
@@ -61,10 +93,7 @@ Proof.
     + now rewrite (SelectWire.register_shim _ _ _ rc Fixed No Low H).
     + unfold shim. now rewrite H.
   - apply Nat.leb_gt in Short. rewrite Bool.eqb_reflx,andb_true_l,andb_true_iff,Z.leb_le.
-    destruct (SelectWire.direct_image _ _ _) as [im|].
-    + split; [intros [Bound Check] _; split; eauto|]. intro E. destruct (E Short) as [Bound [i [Eq Test]]].
-      injection Eq as <-. now split.
-    + split; [intros [_ Bad]; discriminate|]. intro E. destruct (E Short) as [_ [i [Bad _]]]. discriminate.
+    rewrite (direct_inputs _ _ _ _ Low Fixed Image). tauto.
 Qed.
 
 Local Lemma classes ks : same_classes ks ks = true.
@@ -83,6 +112,7 @@ Local Lemma callee md g pl rc tag args d rest :
   lower_function (module_symbols md) g = Some pl -> allocated_context (module_symbols md) g pl = Some rc ->
   map fst (fn_params g) = map SelectPacket.arg_class args ->
   SelectInvokeSource.accepts (TImplementation (fn_name g) tag) rest d ->
+  (pl_return pl = Registers -> setjmp_func g = false -> SelectHomes.checked_image g pl rc = true) ->
   let private := is_atom "local"%string (fn_linkage g) in
   let target := if private then private_label (name_text (fn_name g)) else impl_symbol tag (name_text (fn_name g)) in
   (setjmp_func g = false -> String.eqb (SelectCallee.body_label g pl rc) target =
@@ -90,7 +120,7 @@ Local Lemma callee md g pl rc tag args d rest :
   (scalar_target md private target (fn_name g) args (result_ret d) = true <->
     policy md g pl rc d (fast_args args)).
 Proof.
-  intros V G D Fixed Low C K Acc private target Label.
+  intros V G D Fixed Low C K Acc Image private target Label.
   unfold scalar_target,policy,fixed_target. rewrite D,Low,C,(SelectLocalBudget.target _ _ _ _ _ V G Low C),Fixed,K,classes.
   assert (Locals : no_local_objects g = true <-> local_objects g = []).
   { unfold no_local_objects. destruct (local_objects g); intuition congruence. }
@@ -104,18 +134,20 @@ Proof.
     repeat match type of Low with (match ?x with _ => _ end) = _ => destruct x; [|discriminate] end.
     injection Low as <-. split; [reflexivity|]. unfold has_private_entry,entry_plan,share_param_lowers.
     destruct (shared_flights g); cbn [pl_linkage pl_return]; now rewrite andb_true_r. }
+  pose proof (fun R Plain => packet _ _ _ _ _ _ Low Fixed K (proj2 (Fields R)) (Image (proj1 (Fields R)) Plain)) as Inputs.
   split.
   - intros [[[[[[Local Plain] _] _] R] _] Packet].
-    exact (conj Plain (conj R (conj Local (proj1 (packet _ _ _ _ _ _ Low Fixed K (proj2 (Fields R))) Packet)))).
+    exact (conj Plain (conj R (conj Local (proj1 (Inputs R Plain) Packet)))).
   - intros (Plain & R & Local & Packet). rewrite (Label Plain),(proj1 (Fields R)).
-    apply (proj2 (packet _ _ _ _ _ _ Low Fixed K (proj2 (Fields R)))) in Packet. intuition.
+    apply (proj2 (Inputs R Plain)) in Packet. intuition.
 Qed.
 
 (** A caller with local objects must finish declaring them before
     the call. The result determines whether a source location marker
     may follow the call. *)
-Theorem implementation md os x j eb off idx acts n tag q ws :
+Theorem implementation md os x j eb off idx acts n tag q ws {pad obj} :
   valid md = Some true -> force_pieces (module_code_allocated md) = Some os ->
+  Encode.encode_lines pad (output_lines os) = inl obj ->
   In x (items md) -> action x = Instruction j eb off (EPlain idx (PAbi acts)) ->
   In (AInvoke (TImplementation n tag) q ws) acts ->
   exists b d args rest g pl rc,
@@ -129,9 +161,12 @@ Theorem implementation md os x j eb off idx acts n tag q ws :
       SelectInvokeSource.accepts (TImplementation n tag) rest d /\
       policy md g pl rc d ws.
 Proof.
-  intros V Built M A Inv.
+  intros V Built Enc M A Inv.
   destruct (SelectDirectPlan.local_call _ _ _ _ _ _ _ _ _ _ _ _ V Built M A Inv)
     as (g & pl & rc & G & <- & D & Fixed & Low & C & _ & Label).
+  assert (Compiled : Gimso.compiles_to_amd64 md (output_lines os))
+    by (exists os; exact (conj Built (conj eq_refl (Amd64EncodeLabels.encode_lines_unique _ _ _ Enc)))).
+  pose proof (SelectParameters.ordinary _ _ _ _ _ _ _ V Compiled Enc G Low C Fixed) as Image.
   destruct (SelectInvokeDestination.source _ _ _ _ _ _ _ _ _ _ V M A Inv)
     as (Frame & Align & b & d & args & rest & B & S & W & Mixed & Test).
   destruct (SelectInvokeItems.source_at _ _ _ _ _ _ _ _ _ _ V M A Inv)
@@ -163,9 +198,9 @@ Proof.
     { apply Test. exists out. exact (conj (eq_sym Bind) (conj T (conj eq_refl (conj Source Dest)))). }
     destruct (target_spec _ _ _ _ _ _ Target) as (h & p & r & Lookup & Plain & _).
     rewrite D in Lookup. injection Lookup as <-. rewrite (Mode Plain) in Target,Label. rewrite T in Target.
-    exact (conj (proj1 Local L) (conj Acc (proj1 (callee _ _ _ _ _ _ _ _ V G D Fixed Low C K Acc Label) Target))).
+    exact (conj (proj1 Local L) (conj Acc (proj1 (callee _ _ _ _ _ _ _ _ V G D Fixed Low C K Acc Image Label) Target))).
   - intros (L & Acc & Policy). destruct (proj1 Test Acc) as (out & Bind & T & Dec & Source & Dest).
     rewrite Dec,Frame,Align,Z.eqb_refl,Dest,Mixed,Source,T. rewrite (Mode (proj1 Policy)) in Label |- *.
     rewrite (SelectCallSupport.checked_support _ _ _ Mixed),(proj2 Local L).
-    exact (proj2 (callee _ _ _ _ _ _ _ _ V G D Fixed Low C K Acc Label) Policy).
+    exact (proj2 (callee _ _ _ _ _ _ _ _ V G D Fixed Low C K Acc Image Label) Policy).
 Qed.

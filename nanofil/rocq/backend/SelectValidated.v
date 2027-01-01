@@ -394,7 +394,7 @@ Proof.
   unfold residual. cbn [x action].
   destruct (SelectInvokeFamily.find acts) as [[[t q] ws]|] eqn:Found.
   { exact (SelectInvokeFamily.reduction borrowed enabled md os x n eb pos idx acts t q ws
-      V Built Member eq_refl (SelectInvokeFamily.found _ _ _ _ Found)). }
+      V Built Enc Member eq_refl (SelectInvokeFamily.found _ _ _ _ Found)). }
   destruct acts as [|a tail]; [reflexivity|]. destruct a; try reflexivity.
   - destruct tail as [|a tail]; [reflexivity|]. destruct a; try reflexivity; destruct tail; try reflexivity.
     + split; [now intros|]. intros _.

@@ -6,7 +6,7 @@ From Nanofil Require Import Term Maps Syntax Semantics Validate.
 From Backend Require Import Plan Fuse Abi Layout Regs Amd64Survives Amd64StaticUsesLines
   Amd64EmitAllocation Amd64Compiled Amd64AuditCompiler SelectDriver SelectFamilies SelectInvoke.
 From Backend Require MarkCall SelectDirectPlan SelectDirect SelectInvokeItems SelectInvokeSource
-  SelectInvokeImplementation SelectInvokeEntry SelectLocalPrefix.
+  SelectInvokeImplementation SelectInvokeEntry SelectLocalPrefix Encode.
 Import ListNotations.
 
 Fixpoint find (acts : list Plan.action) := match acts with
@@ -98,16 +98,17 @@ Definition residual borrowed enabled md x j eb off t :=
          path borrowed false false true os md x n tag d args rest)
     end.
 
-Theorem reduction borrowed enabled md os x j eb off idx acts t q ws :
+Theorem reduction borrowed enabled md os x j eb off idx acts t q ws {pad obj} :
   valid md = Some true -> force_pieces (module_code_allocated md) = Some os ->
+  Encode.encode_lines pad (output_lines os) = inl obj ->
   In x (items md) -> action x = Instruction j eb off (EPlain idx (PAbi acts)) ->
   In (AInvoke t q ws) acts ->
   (family_with borrowed enabled md x = true <-> residual borrowed enabled md x j eb off t).
 Proof.
-  intros V Built M A Inv. rewrite (alternatives _ _ _ _ _ _ _ _ _ _ _ _ _ V Built M A Inv).
+  intros V Built Enc M A Inv. rewrite (alternatives _ _ _ _ _ _ _ _ _ _ _ _ _ V Built M A Inv).
   destruct t as [n tag|n tag].
   - rewrite (fixed _ _ _ _ _ _ _ _ _ _ _ _ _ V M A Inv).
-    destruct (SelectInvokeImplementation.implementation _ _ _ _ _ _ _ _ _ _ _ _ V Built M A Inv)
+    destruct (SelectInvokeImplementation.implementation _ _ _ _ _ _ _ _ _ _ _ _ V Built Enc M A Inv)
       as (b & d & args & rest & g & pl & rc & B & S & W & _ & D & L & C & Rule).
     rewrite Rule. subst ws. split.
     + intros (Local & Acc & Policy). exists b,d,args,rest. split; [exact B|]. split; [exact S|].
