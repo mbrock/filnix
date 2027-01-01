@@ -536,7 +536,8 @@ AMD64 = Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Asm Amd64Xmm Amd64Tota
   PlainHandles StackCompatibility SlotControl \
   HeapCheck Physical StartWalk CallerChain CallerRoots EntryPacket EntryFinite \
   EntryInventory EntryMetadata EntryCore EntryHeap EntryShadow EntrySpace \
-  EntryBridge EntryLoader EntryChecked EntryDecision EntryLinked EntryStorage EntryServices EntryRuntime CheckedStart \
+  EntryBridge EntryLoader EntryChecked EntryDecision EntryLinked EntryStorage EntryServices EntryRuntime \
+  EntryBacking EntrySeparation CheckedStart \
   LocalCollect LocalFixedRow LocalFrame LocalLanding LocalLinks LocalOlder \
   LocalPacket LocalPacketEnter LocalPromotion LocalProtect LocalReceipt LocalSave \
   LocalStart LocalLive LocalNamedPath LocalBody LocalTransmit LocalRoute \
