@@ -49,14 +49,15 @@ Qed.
 (** The copy already has a proof using ordinary ownership. We keep
     every step of that proof and change only what the next cut records. *)
 Lemma lift {rt lines} {a : addresses rt lines} (route : routing a) (E : OpenIR.effect)
+    (source : function_call -> Memory.mem -> machine -> Z -> Z -> rights -> Prop)
     owned result ge lo cut before after c stop l pc u :
-  (forall f m v p n r, FileCall.owned f m v p n r -> owned f m v p n r) ->
+  (forall f m v p n r, source f m v p n r -> owned f m v p n r) ->
   (forall z j v, before c z j v -> after c z j v) ->
-  run_by route (OutsideStep:=E) FileCall.owned result ge lo cut before c stop l pc u ->
+  run_by route (OutsideStep:=E) source result ge lo cut before c stop l pc u ->
   run_by route (OutsideStep:=E) owned result ge lo cut after c stop l pc u.
 Proof.
   intros More End. rewrite !as_tree.
-  assert (Allow : forall z v line, permitted FileCall.owned a lo c z v line -> permitted owned a lo c z v line).
+  assert (Allow : forall z v line, permitted source a lo c z v line -> permitted owned a lo c z v line).
   { intros z v line (o & D & P). exists o. split; [exact D|]. intros p n r T.
     destruct (P p n r T) as [Own|Rest]; [left; now apply More|now right]. }
   revert stop l pc u. fix IH 5. intros stop l pc u Run.
@@ -128,7 +129,7 @@ Proof.
     + destruct (ServiceReply.success extra svc w md a ge c l q b pc u lo ir tag sig F thread D v
         Early Lower Args Chosen Offer Registered Rule Called) as (_ & o & m & e & Return & Op & Delivery).
       exists l. split; [apply rt_refl|].
-      eapply lift; [intros; now left| |exact (Next o m e v eq_refl Return Op Delivery)].
+      eapply lift with (source:=FileCall.owned); [intros; now left| |exact (Next o m e v eq_refl Return Op Delivery)].
       intros z j t Tail. exists o,m,e. now split.
     + destruct Rule as (reason & Stop & Ok). unfold without_return,runtime_stop. rewrite Stop. now left.
 Qed.

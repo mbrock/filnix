@@ -50,7 +50,7 @@ Context {result : FileCall.exit_contract} {OutsideStep : OpenIR.effect}
 Let run := run_by route (OutsideStep:=OutsideStep) own result ge lo cut after c false.
 
 Lemma compare l next u b sig tag generic dst pc :
-  (forall v p n r, OpaqueMachine.tag_access b p n r -> own c (lc_mem l) v p n r) ->
+  (forall v p n r, reaches route c (S pc) v -> OpaqueMachine.tag_access b p n r -> own c (lc_mem l) v p n r) ->
   16 <= b < 2^48 -> get_reg S64 RCX u = b -> OpaqueRoute.tagged u b tag ->
   0 <= sig < size_modulus S64 -> tag <> sig -> label_pc lines generic = Some dst ->
   placed_at lines pc (compare_lines sig generic) -> cut (S pc) = false -> cut (S (S pc)) = false ->
@@ -58,15 +58,24 @@ Lemma compare l next u b sig tag generic dst pc :
   (forall z, reaches route c dst z -> unchanged u z RAX -> run next dst z) -> run l pc u.
 Proof.
   intros Grant Range C [Map Word] Fits Miss Label Here Open More End Reach Steps Exit.
-  pose proof (OpaqueMachine.signature_flags a c lo l own u b sig tag Grant Range C Map Word Fits) as Test.
+  pose proof (OpaqueMachine.signature_flags a c lo l (fun _ _ _ => OpaqueMachine.tag_access b)
+    u b sig tag (fun _ _ _ _ H => H) Range C Map Word Fits) as Test.
   cbn [compare_lines signature_test app] in Here.
   destruct (SelectRoutes.placed_cons _ _ _ _ Here) as [Move Tail].
   destruct (SelectRoutes.placed_cons _ _ _ _ Tail) as [Cmp Last].
   destruct (SelectRoutes.placed_cons _ _ _ _ Last) as [Jne _].
-  unfold run. eapply routed_line; [exact Move|apply ordinary_here; discriminate|destruct (Test (fun _ => false) pc) as (? & Safe & _); exact Safe|].
+  unfold run. eapply routed_line; [exact Move|apply ordinary_here; discriminate| |].
+  { assert (Wide : wide_immediate_fits sig = true).
+    { unfold wide_immediate_fits. rewrite andb_true_iff,Z.leb_le,Z.ltb_lt.
+      change (-9223372036854775808 <= sig < size_modulus S64). lia. }
+    exists (Basic (Ordinary (IMov S64 (SImm sig) RSI))). split.
+    - lazy -[wide_immediate_fits]. now rewrite Wide.
+    - intros p n r T. rewrite file_attempted_basic in T. discriminate. }
   intro h. destruct (Test h pc) as (v & _ & Go1 & Safe & Test2). unfold ins in Go1. rewrite Go1. exists l. split; [apply rt_refl|]. rewrite Open.
   assert (At : reaches route c (S pc) v) by (eapply reach_step; [exact Reach|exact Move|apply ordinary_here; discriminate|exact Go1]).
-  eapply routed_line; [exact Cmp|apply ordinary_here; discriminate|exact Safe|].
+  eapply routed_line; [exact Cmp|apply ordinary_here; discriminate| |].
+  { destruct Safe as (o & D & P). exists o. split; [exact D|]. intros p n r T.
+    destruct (P p n r T) as [Read|Other]; [left; now apply Grant|now right]. }
   intro h'. destruct (Test2 h' (S pc)) as (z & Go2 & Flags & Same). unfold ins in Go2. rewrite Go2. exists l. split; [apply rt_refl|]. rewrite More.
   assert (To : reaches route c (S (S pc)) z) by (eapply reach_step; [exact At|exact Cmp|apply ordinary_here; discriminate|exact Go2]).
   eapply routed_line; [exact Jne|apply ordinary_here; discriminate| |].
@@ -77,21 +86,28 @@ Proof.
 Qed.
 End Run.
 
+Definition checked_store (st : store) q := fun h =>
+  if home_dec h (HGhost (operand q) false) then CWord (WPtr (OpaqueService.pointer (base q))) else st h.
+
 Lemma bind ge lo f st locals m fuel q p :
   let pm := lo_place lo f in let ptr := WPtr (OpaqueService.pointer (base q)) in
   let l := cursor f st locals [] (label q) (Let (operand q) F CheckFunction [Tmp p] :: code q :: rest q) (branch q) m fuel in
   In (operand q,F) (pm_temps pm) -> (forall k, In (operand q,k) (function_temps f) -> k = F) ->
   pm_temps pm = function_temps f -> pm_home pm (operand q) = HGhost (operand q) false ->
   lookup p (view pm st) = Some ptr -> In (base q) (ge_opaque ge) ->
-  exists last, let next := cursor f last locals [] (label q) (code q :: rest q) (branch q) m fuel in
+  let last := checked_store st q in let next := cursor f last locals [] (label q) (code q :: rest q) (branch q) m fuel in
     local_path ge lo [] l next /\ only_ghosts st last /\ at_lower ge (config_of lo next) q.
 Proof.
   intros pm ptr l Member Unique Temps Ghost Input Registered.
   assert (Checked : function_check_res ge (OpaqueService.pointer (base q)) = Some ok)
     by (apply OpaqueService.check_exact; now split).
-  destruct (replace_cell st (HGhost (operand q) false) (CWord ptr)) as (last & Other & Cell).
+  set (last := checked_store st q).
+  assert (Other : forall h, h <> HGhost (operand q) false -> last h = st h).
+  { intros h Ne. unfold last,checked_store. destruct (home_dec _ _); congruence. }
+  assert (Cell : last (HGhost (operand q) false) = CWord ptr).
+  { unfold last,checked_store,ptr. destruct (home_dec _ _); congruence. }
   assert (Read : read_temp pm last (operand q) F = Some ptr) by (unfold read_temp; now rewrite Ghost,Cell).
-  exists last. split.
+  split.
   - apply rt_step. split.
     + eapply lstep_local with (s0:=st) (s1:=st) (s2:=last)
         (c':=at_code (config_of lo l) (label q) (code q::rest q) (branch q) (put (operand q) ptr (view pm st)) m);
@@ -137,10 +153,11 @@ Theorem generic {result : FileCall.exit_contract} {OutsideStep : OpenIR.effect}
   lookup p (view (lo_place lo f) st) = Some (WPtr (OpaqueService.pointer (base q))) -> In (base q) (ge_opaque ge) ->
   tag <> sig ->
   (Abi.call_signature (dest q) (args q) = Some sig -> sig <> Abi.never_signature ->
-    forall v addr n r, OpaqueMachine.tag_access (base q) addr n r -> own c m v addr n r) ->
+    forall v addr n r, reaches route c (S (pc + List.length (guard_lines rc p))) v ->
+      OpaqueMachine.tag_access (base q) addr n r -> own c m v addr n r) ->
   (SelectRuntime.outside_function w (base q) -> Abi.call_signature (dest q) (args q) = Some sig ->
     forall v, SelectRuntime.represents_memory w v m -> OpaqueRoute.tagged v (base q) tag) ->
-  (forall last first z, let next := cursor f last locals [] (label q) raw (branch q) m fuel in
+  (forall first z, let next := cursor f (checked_store st q) locals [] (label q) raw (branch q) m fuel in
     local_path ge lo [] l next -> at_lower ge (config_of lo next) q -> label_pc (output_lines os) lab = Some first ->
     reaches route c first z -> active_frame w md os a c s next z -> backed c z -> SelectRetained.resident w md c next z ->
     SelectLocalState.live w md c next z -> (forall d, slot (rc_cx rc) KAux = Some d -> contents s z d = base q) ->
@@ -165,7 +182,8 @@ Proof.
   rewrite <- Pm in MemberQ,Ghost,Aux. assert (Temps : pm_temps (lo_place lo f) = function_temps f) by now rewrite Pm.
   destruct (bind ge lo f st locals m fuel q p MemberQ
     ltac:(rewrite Temps in MemberQ; intros k InK; exact (LocatedCuts.unique_class _ _ _ _ (valid_function_temps _ _ V Member) InK MemberQ))
-    Temps Ghost Input Registered) as (last & Steps & Only & Lower).
+    Temps Ghost Input Registered) as (Steps & Only & Lower).
+  set (last := checked_store st q) in *.
   set (next := cursor f last locals [] (label q) raw (branch q) m fuel) in *.
   assert (Typed : LocatedTyped.located_operands lo l).
   { destruct Path as (n & init & first & Neg & Start & Run).
@@ -241,7 +259,7 @@ Proof.
       { intros r H. pose proof (proj2 (proj2 (proj2 (SelectRuntime.initial_origins _ _ _ Ready)) r H)) as Away.
         rewrite Bytes,Map. unfold t. cbn [bytes mapped set_bytes]. rewrite (proj1 Same),(proj1 (proj2 Same)). split; [|reflexivity].
         apply (private_slot _ _ _ _ (base q) Safe Frame). unfold reserved in Away. unfold s in *. lia. }
-      apply (Exit last _ z Steps Lower Label Arrive).
+      apply (Exit _ z Steps Lower Label Arrive).
       * eapply keep_frame_local; [exact Ready|exact AtNext| |reflexivity|exact Map|reflexivity|intros r _; now rewrite Bytes].
         destruct (here _ _ _ _ _ _ _ _ AtNext) as (plan & ctx & L & A & H). exists plan,ctx. split; [exact L|].
         split; [exact A|exact (preserve_body _ _ _ _ _ _ Keep H)].
