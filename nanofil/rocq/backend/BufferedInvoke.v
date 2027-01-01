@@ -45,6 +45,19 @@ Proof.
   intro Old. eapply OpenReplay.open_replay_member; [exact V|exact P|exact R|exact Env0|exact M|exact Old|
     now apply OpenLocated.located_core|now apply Identity.persists_same|rewrite Same;exact (proj1 Old)|rewrite Same;exact (proj1 (proj2 Old))].
 Qed.
+(** A direct call names a definition in the current file. We keep
+    the resolved function so a suspended caller can identify its child
+    even after the child has moved past the entry label. *)
+Definition resolved x := match action x with
+  | Instruction _ _ _ op => match decode_scalar op with
+    | Some (_,_,name,_,_) => match find_direct name md with
+      | Some (Semantics.Defined g) => Some g
+      | _ => None end
+    | None => None end
+  | _ => None end.
+
+Definition origin f g := exists x, In x (items md) /\ fn x = f /\ resolved x = Some g.
+
 (** The machine pushes the same frame for both kinds of adapter. The
     caller supplies the execution history that justifies its live slots
     and extends its own replay when the child starts. *)
@@ -62,6 +75,7 @@ Definition launch base c l u (post : function_call -> lconfig -> nat -> machine 
     (lc_callers l = [] -> exists lf pd pl rc, lc_callers next = [(lf,pd)] /\ lf_fn lf = lf_fn (lc_frame l) /\
       Abi.lower_function sy (lf_fn lf) = Some pl /\ allocated_context sy (lf_fn lf) pl = Some rc /\
       variadic_func (lf_fn (lc_frame next)) = false /\
+      origin (lf_fn lf) (lf_fn (lc_frame next)) /\
       BufferedAccess.level next v + 8 + stack_bytes (stack_words (lf_fn (lc_frame next))) = at_slot (call_machine base) (depth rc)) ->
     post c next p v.
 
@@ -118,7 +132,7 @@ Theorem invoke_segment_with {result : FileCall.exit_contract} (LocalExit : Selec
   supported private ws ->
   ((List.length zs <= 4)%nat \/ private = SelectWire.direct_mode md g) ->
   0 <= pop <= stack_slack - 16 ->
-  find_fn ge name = Some (Semantics.Defined g) ->
+  find_fn ge name = Some (Semantics.Defined g) -> origin f g ->
   fn_ret g = type_of rc d -> map fst (fn_params g) = map arg_class args -> fn_blocks g = first::bs -> variadic_func g = false ->
   (forall p r, Abi.lower_function sy g = Some p -> allocated_context sy g p = Some r -> depth r + 8 <= stack u - pop - 8) ->
   (forall entry, packet_at g xs (SelectWire.direct_args md g) entry ->
@@ -138,7 +152,7 @@ Theorem invoke_segment_with {result : FileCall.exit_contract} (LocalExit : Selec
     (rep os md post) c false l pc u.
 Proof.
   intros outer pm res private target call pt l lf callers ws pop resume lines Stay (Program & Ready & (apc & Addr & Lookup0) & Back & Path & Roots & Live & Bank & ResumeAt) State Neg Skip
-    Member Suffix Plan Ctx Framed Depth LimitLocals Done Result Given Types Mode Room Find Ret Params Blocks Fixed Reserve Load Label Cut
+    Member Suffix Plan Ctx Framed Depth LimitLocals Done Result Given Types Mode Room Find Origin Ret Params Blocks Fixed Reserve Load Label Cut
     Resume Window Site Len Here Inside Nested Seed (x & Item & Start & Kind & Fn & Listed & Shim).
   pose proof Program as (Valid & Plain & Reads & Env).
   assert (Target : forall p r, Abi.lower_function sy g = Some p -> allocated_context sy g p = Some r -> SelectRuntime.local_target g r = true).
@@ -252,6 +266,7 @@ Proof.
     - apply SelectReserved.extend. exact Bank.
     - intro Nil. change (cs = []) in Nil. subst cs. exists lf,(mkPending res None),pl,rc.
       split; [reflexivity|]. split; [reflexivity|]. split; [exact Plan|]. split; [exact Ctx|]. split; [exact Fixed|].
+      split; [exact Origin|].
       change (s = call_machine base) in Cont. change (stack_bytes (stack_words g) = pop) in Packet.
       change (stack entry + 8 + stack_bytes (stack_words g) = at_slot (call_machine base) (depth rc)).
       rewrite <- Cont,Packet,SP,(proj1 (proj2 Frame)). lia. }

@@ -114,6 +114,7 @@ Proof.
   unfold fam_call_for in Ok. destruct (action x) as [| |ord eb off op| |] eqn:Act; try discriminate.
   destruct (decode_scalar op) as [[[[[idx d] name] sig] args]|] eqn:Dec; [|discriminate].
   unfold call_space in SpaceAt. rewrite Act,Dec in SpaceAt.
+  pose proof Dec as Decode.
   apply decode_spec in Dec. subst op. set (op := scalar_op idx d name sig args) in *.
   destruct (nth_error _ _) as [b|] eqn:B; [|discriminate].
   rewrite !andb_true_iff,Z.eqb_eq in Ok. destruct Ok as [[[[[[[Eligible Linked] Depth] Dest] Input] Support] Source] Callee].
@@ -158,6 +159,8 @@ Proof.
   set (invoke := SelectDirectSend.direct_send rc private (Abi.fast_args args) target) in *.
   set (pop := reservation (Abi.fast_args args)) in *.
   destruct (target_spec _ _ _ _ _ _ Callee) as (g & pl & ctx & Find & Simple & NonVar & Empty & Lower & Alloc & Params & Ret & Label & PacketTest).
+  assert (Origin : BufferedInvoke.origin md (fn x) g).
+  { exists x. split; [exact X|]. split; [reflexivity|]. unfold BufferedInvoke.resolved. now rewrite Act,Decode,Find. }
   destruct (body_target os md ge _ _ _ _ (proj1 Env) Built Unique Find Simple Lower Alloc)
     as (Found & j & Y & Listed & Target & EntryAt & Boundary).
   set (body := Item j g pl ctx (if has_private_entry (entry_plan g pl) then PrivateEntry else SelectDriver.Entry)) in *.
@@ -242,7 +245,7 @@ Proof.
   }
   refine (BufferedInvoke.invoke_segment_with w md os a ge Honest LocalExit route base c s u (start os x) (fn x) st locals (b_label b) lead rest
     (b_jump b) cs m fuel (lowered x) rc d name sig args xs zs g first bs init (start os body) after
-    _ Inv State Neg Skip Member Older Plan Ctx Linked Depth NoRoot SavedLocal Home Given Support Mode Room Found Ret Params Blocks Fixed
+    _ Inv State Neg Skip Member Older Plan Ctx Linked Depth NoRoot SavedLocal Home Given Support Mode Room Found Origin Ret Params Blocks Fixed
     Reserve Load Target Boundary Suffix Window (fun mem t => ex_intro _ x (Site mem t)) Len Here Inside _ _ _).
   - intros line InLine. apply Stay. rewrite Code. apply in_or_app. now left.
   - intro Has. assert (Nested : SelectRuntime.nested md).

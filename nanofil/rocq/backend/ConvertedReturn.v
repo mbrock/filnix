@@ -112,7 +112,7 @@ Proof.
   2: { destruct Start as (y & Y & Eq). rewrite Eq in Resume. now elim (fresh_cut md os Built y Y). }
   2: { contradiction. }
   destruct Control as (Doom & Locals & Negative & _).
-  destruct Direct as (lf & pd & cp & cr & Callers & Name & Lower & Alloc & Fixed & Gap).
+  destruct Direct as (lf & pd & cp & cr & Callers & Name & Lower & Alloc & Fixed & _ & Gap).
   destruct l as [[f st locals doom pt] cs m fuel].
   cbn [lc_frame lc_callers lf_doomed lf_locals lf_fn lf_at] in Fn,Match,Doom,Locals,Callers,Fixed.
   subst f doom cs. specialize (Locals No). subst locals. destruct pt as [|name [pred|]|]; try contradiction.

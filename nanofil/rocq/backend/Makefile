@@ -589,7 +589,7 @@ AMD64 = Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Asm Amd64Xmm Amd64Tota
   ServiceScalar ServiceAccess ServiceImmediate ServiceStraight \
   ServiceImageAccess ServiceImageJoin \
   ServiceCallerCuts ServiceFirstSite ServiceFirstLocals ServiceSiteAccess ServiceLinkedGuard ServiceInstall ServiceReturn \
-  RemoteFixed RemoteSelect RemoteFixedSite SenderHistory PortableCrossing FixedSlots PortableStart PortableSafety RemoteFixedControl FixedSlotsControl RemoteShort RemoteTransfer
+  RemoteFixed RemoteSelect RemoteFixedSite SenderHistory PortableCrossing RemoteListing FixedSlots PortableStart PortableSafety RemoteFixedControl FixedSlotsControl RemoteShort RemoteTransfer
 
 REGS = OrderProof RegsProof LivenessRounds LivenessSweep LivenessCells RegsLiveSets \
   RegsLiveTotal RegsGenKill RegsLiveFixed RegsLivePaths RegsColorChoice RegsColorSafe \

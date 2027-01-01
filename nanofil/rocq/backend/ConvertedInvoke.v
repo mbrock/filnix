@@ -22,6 +22,7 @@ Context (E : OpenIR.effect) (w : world) (md : Syntax.module) (os : list (list (l
 Definition direct base l v := exists lf pd pl rc, lc_callers l = [(lf,pd)] /\ lf_fn lf = call_function c /\
   Abi.lower_function (Abi.module_symbols md) (lf_fn lf) = Some pl /\
   allocated_context (Abi.module_symbols md) (lf_fn lf) pl = Some rc /\ variadic_func (lf_fn (lc_frame l)) = false /\
+  BufferedInvoke.origin md (lf_fn lf) (lf_fn (lc_frame l)) /\
   BufferedAccess.level l v + 8 + stack_bytes (SelectHomes.stack_words (lf_fn (lc_frame l))) = at_slot (call_machine base) (depth rc).
 
 (** A child starts with a pending result in its caller. The adapter's
