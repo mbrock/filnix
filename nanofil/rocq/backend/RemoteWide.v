@@ -7,7 +7,7 @@ From Nanofil Require Import Term Syntax Semantics ExternalMachine.
 From Backend Require Import Asm Regs Amd64Machine Amd64Flow Amd64Procedure Amd64ProcedureLoop Amd64File Gimso
   SelectTerms SelectRuntime SelectRep SelectCrossEdge FunctionImage SelectRouting
   Amd64Compiled Amd64Labels Amd64AuditCompiler SelectDriver Located SelectFamilies SelectInv.
-From Backend Require BufferedStoreRetained BufferedCallRow BufferedBase RemoteRows RootBridge SelectRun
+From Backend Require BufferedStoreRetained BufferedCallRow BufferedBase RemoteRows RootBridge SelectRun RemoteLoad
   ConvertedLocal ConvertedChild ConvertedInvoke ConvertedReturn ConvertedResume ConvertedScalar ConvertedBranch ConvertedCut
   ConvertedDelivery BufferEntry MissEntry ImageLibraryLines ImageLocalBindings ImagePolicy RemoteCursor RootProvider.
 Import ListNotations.
@@ -27,7 +27,7 @@ Definition checked md listing f := forallb entry (items md) && RemoteRows.checke
 Definition child_row x := ConvertedScalar.accepts x ||
   match action x with BlockEntry _ _ => true | _ => false end ||
   match local_objects (fn x) with
-  | [] => ConvertedBranch.accepts x || fam_entry x ||
+  | [] => RemoteLoad.accepts_by true x || ConvertedBranch.accepts x || fam_entry x ||
       (fam_return x && ImageLibraryLines.ordinary (emitted x) &&
        match fn_ret (fn x) with RClass W => true | _ => false end)
   | _ => false end.
@@ -108,7 +108,8 @@ Proof.
         + destruct (lf_at (lc_frame l)) as [|name [pred|]|] eqn:At; try contradiction. now elim (Exec name (Some pred)).
         + contradiction. }
     destruct (local_objects (fn x)) as [|obj rest] eqn:Objects in Body; [|discriminate].
-    rewrite !orb_true_iff in Body. destruct Body as [[Branch|Enter]|End].
+    rewrite !orb_true_iff in Body. destruct Body as [[[Load|Branch]|Enter]|End].
+    { exact (ConvertedScalar.load E w md os a m ge c ys call _ _ _ _ x l p u Honest Program Ready Built Labels Load Site Objects Child). }
     { exact (ConvertedBranch.branch E w md os a m ge c ys call K Built Labels Honest Program (conj Out Support) ro words rc x l p u
         Ready Site Branch Objects Reach Child). }
     { refine (ConvertedChild.enter E w md os a m ge c ys call _ _ _ _ x l p u Honest Built Program Ready Enter Site _ Child).

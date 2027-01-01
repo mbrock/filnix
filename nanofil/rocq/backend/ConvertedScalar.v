@@ -4,11 +4,12 @@
 From Stdlib Require Import List Relations ZArith Lia Bool.
 From Nanofil Require Import Syntax Semantics ExternalMachine.
 From Backend Require Import Asm Regs Amd64Word Amd64Machine Amd64Flow Amd64Procedure Amd64File
-  Amd64AuditCompiler Amd64Compiled Located Gimso SelectTerms SelectRep SelectRuntime SelectDriver
+  Amd64AuditCompiler Amd64Compiled Amd64Labels Located Gimso SelectTerms SelectRep SelectRuntime SelectDriver
   SelectInv SelectRouting SelectLayout SelectWindows SelectFragment SelectFile SelectArith SelectCompare SelectExtend SelectALU.
 From Backend Require BufferedAccess BufferedAdvance BufferedLet BufferedAdd BufferEntry FixedSender
   ConvertedCut ConvertedChild ConvertedInvoke ConvertedDelivery ConvertedLive RemoteSnapshot RemoteReplay
-  MissEntry PacketTransfer ProviderLoan SelectRun SelectLocalState SelectLocalKeep BufferedInteger.
+  MissEntry PacketTransfer ProviderLoan SelectRun SelectLocalState SelectLocalKeep BufferedInteger
+  RemoteLoad SelectLoadForm.
 Import ListNotations.
 
 Definition accepts x := fam_add x || fam_compare x || fam_extend x || fam_alu x.
@@ -108,5 +109,55 @@ Proof.
   - exact (step _ _ _ _ _ x l pc u Origins Program Entry (BufferedInteger.run_compare_by w md os a ge mode V P R Built) Cmp).
   - exact (step _ _ _ _ _ x l pc u Origins Program Entry (BufferedInteger.run_extend_by w md os a ge mode V P R Built) Ext).
   - exact (step _ _ _ _ _ x l pc u Origins Program Entry (BufferedInteger.run_alu_by w md os a ge mode V P R Built) Alu).
+Qed.
+
+(** A scalar read advances like arithmetic. A pointer read can add a
+    retained object, so it returns the new roots along with the value.
+    Neither read changes the suspended caller or its packet. *)
+Theorem load K ro words rc x l pc u : honest w rt -> program_ok md ge ->
+  MissEntry.entry w md c K ro call ys words rc -> force_pieces (module_code_allocated md) = Some os ->
+  unique_labels (output_lines os) = true -> RemoteLoad.accepts_by true x = true ->
+  site os md x l pc -> local_objects (fn x) = [] ->
+  ConvertedInvoke.nested E w md os a ge c ys c l pc u -> run l pc u.
+Proof.
+  intros Honest Program Entry Built Labels Ok Site No Child.
+  pose proof Child as (_ & NE & Actual & Replay & Account & Bank & Map & Roots & Alive & _ & root & Anchor & Phase & Direct).
+  pose proof Site as (X & Fn & _ & Match). destruct (item_facts _ _ X) as (At & _).
+  apply nth_error_In in At. rewrite <- Fn in At.
+  assert (Running : frame_ready l /\ exists s, active_frame w md os a root s l u).
+  { apply andb_true_iff in Ok as [Access _].
+    destruct (SelectLoadForm.access_site true RemoteLoad.item os md x Access) as (ord & eb & off & e & Act & _ & Empty & _).
+    unfold matches in Match. rewrite Act in Match.
+    assert (Start : pc = start os x /\ instruction_at x ord eb off e (lf_at (lc_frame l))).
+    { destruct (lf_at _) as [|name [pred|]|]; try contradiction. destruct Match as [H|[Bad _]]; [exact H|now rewrite Empty in Bad]. }
+    destruct Start as [Pos (b & pre & g & post & _ & _ & _ & _ & _ & Point & _)].
+    destruct Phase as [inner fr st cs fuel pc v Fr _ _ _ _|l pc v Frame Active _|l pc v rc' d Resume _ _|].
+    - unfold call_frame in Fr. destruct (_ <? _)%nat in Fr; [discriminate|]. destruct (fn_blocks _) in Fr; [discriminate|].
+      injection Fr as <-. cbn [lc_frame placed lf_at fr_at] in Point. now destruct (variadic_func _).
+    - now split.
+    - destruct Resume as (y & Y & Here & Bound). pose proof (resume_bound os md _ _ Here).
+      destruct (file_apart os md x y Built X Y) as [->|[A|A]]; unfold finish in *; lia.
+    - discriminate. }
+  destruct Running as [Frame [s Active]].
+  pose proof (fun b => proj2 (proj2 (proj2 Frame)) b None) as First.
+  refine (RemoteLoad.read E w md os a ge mode x c ys call _ _ _ _ l pc u root s true combined
+    Honest Built Labels Program Entry Ok Site No Frame Replay Roots Anchor Active _ _).
+  - exact (advance _ _ _ _ l pc u root s (linked_origins _ _ Honest) Program Entry Child Anchor Direct Active At First).
+  - intros next j v d Next Begin Ready Path Mem CS Same Keep M Bytes New After.
+    pose proof (proj1 (proj1 Entry)) as Member. pose proof (proj1 Keep) as Locals.
+    pose proof (fun b => proj2 (proj2 (proj2 Ready)) b None) as Last.
+    right. left. split; [exact Next|]. split; [reflexivity|]. split; [now rewrite CS|].
+    split; [exact (RemoteReplay.local _ _ _ _ _ _ _ _ Program Member Actual Path)|].
+    split; [exact (RemoteReplay.local _ _ _ _ _ _ _ _ Program Member Replay Path)|].
+    split; [now rewrite Mem|]. split; [unfold balance in *; now rewrite Locals,CS,Mem|].
+    split; [unfold FixedSender.backed; now rewrite M|]. split; [exact New|]. split.
+    + exact (SelectLocalKeep.private_live _ _ _ _ _ _ _ _ Alive (here _ _ _ _ _ _ _ _ Active)
+        (here _ _ _ _ _ _ _ _ After) (area _ _ _ _ _ _ _ _ Active) First Last Mem CS Same Keep).
+    + split; [exact Begin|]. exists root. split.
+      * eapply ConvertedChild.keep; [exact Anchor|]. intros p Range. apply Bytes. right. left.
+        pose proof (proj1 (bounds_at _ _ _ _ _ _ _ _ Active)). lia.
+      * split; [apply running; [exact Ready|now exists s|exact Begin]|].
+        unfold ConvertedInvoke.direct in *. rewrite CS,Same,(level _ _ _ (here _ _ _ _ _ _ _ _ After) Last).
+        now rewrite (level _ _ _ (here _ _ _ _ _ _ _ _ Active) First) in Direct.
 Qed.
 End Child.

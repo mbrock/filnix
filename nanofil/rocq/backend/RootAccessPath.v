@@ -24,14 +24,36 @@ Proof.
     (OpenLocated.located_core _ _ _ _ _ Step) (Identity.persists_same _ _ Same) _ _); rewrite Same; apply Old.
 Qed.
 
+(** The preceding address calculation can change the current frame.
+    The replay must justify the earlier checks at the guard itself. *)
+Definition guard_at md ge l side prior := prior_count side prior /\
+  (prior <> [] -> forall next, local_path ge (layout_of md) [] l next -> reuse_evidence_at md ge next).
+
+Lemma ordinary_guard md ge l side prior : reuse_at md ge l side prior -> guard_at md ge l side prior.
+Proof.
+  intros [Count Earlier]. split; [exact Count|]. intros Used next Path.
+  destruct (Earlier Used) as (c & Program & Ready & Run & Replay).
+  destruct (replay_local _ _ _ _ _ _ Program Ready Replay Path) as (Fit & Empty & Witness).
+  destruct Program as (Valid & Plain & Reads & Env).
+  refine (RootReuse.current_reuse md ge next Valid Plain Reads Env _ Fit Empty _).
+  - apply (reached_body md ge c next Valid Plain Reads Env (proj1 Ready)).
+    destruct Run as (ticks & init & first & Neg & Start & Run). exists ticks,init,first.
+    split; [exact Neg|]. split; [exact Start|]. eapply append_core; [exact Run|exact (local_run _ _ _ _ _ Path)].
+  - intro Checked. destruct (Witness Checked) as (state & fuel & init & first & Start & Steps & Link & Inv).
+    exists state. exact (conj Link (conj Inv (SelectTyped.bindings_inputs _ Valid ge c fuel init first Env Ready Start state Steps))).
+Qed.
+
+Definition supplies (source : Syntax.module -> genv -> lconfig -> option bound -> list name -> Prop) :=
+  forall md ge l side prior, source md ge l side prior -> guard_at md ge l side prior.
+
 (** Failure ends at the check itself. Success reaches the raw
     access with a proof of the address that the processor checked. *)
-Theorem access_path ge md f st locals cs b gap locs rest j m fuel p d delta amount q x cap side n r al prior K ro arrays v lw :
+Theorem access_path_by source (proof : supplies source) ge md f st locals cs b gap locs rest j m fuel p d delta amount q x cap side n r al prior K ro arrays v lw :
   let lo := layout_of md in
   let pm := lo_place lo f in let addr := raw_address (index_base delta x) amount in
   let check := original_guard q d side n r al prior in
   let l := cursor f st locals cs b (prefix_code p d delta gap (check :: locs ++ rest)) j m fuel in
-  reuse_at md ge l side prior -> heap_on K m ro arrays v -> lower_on K m ro v lw cap ->
+  source md ge l side prior -> heap_on K m ro arrays v -> lower_on K m ro v lw cap ->
   offset_value ge (view pm st) delta amount -> prepared_insts gap = [] -> prepared_insts locs = [] -> folded pm p d delta ->
   lookup p (view pm st) = Some (WPtr (mkPtr x cap)) -> st (pm_lower pm p) = CCap cap ->
   raw_address x 0 = x -> 0 < n -> In (q,A) (pm_temps pm) ->
@@ -47,7 +69,8 @@ Theorem access_path ge md f st locals cs b gap locs rest j m fuel p d delta amou
   | RUnchecked _ => True
   end.
 Proof.
-  intros lo pm addr check l [Count Earlier] Heap Root Offset Gap Skip Fold Input Lower Exact Size Member Unique Ghost Inventory.
+  intros lo pm addr check l Evidence Heap Root Offset Gap Skip Fold Input Lower Exact Size Member Unique Ghost Inventory.
+  destruct (proof _ _ _ _ _ Evidence) as [Count Earlier].
   assert (Answer : exists result, access_res m addr cap n r al = Some result).
   { destruct Root as [Data|[(fn & -> & _)|[(opaque & -> & _)|(k & i & -> & _)]]]; [|now eexists|now eexists|now eexists].
     destruct Data as [[Root _]|(base & obj & Found & _ & _ & -> & _)];
@@ -70,25 +93,19 @@ Proof.
   { unfold addr,raw_address. rewrite Z.add_0_r. apply Z.mod_mod. discriminate. }
   set (at_check := cursor f mid locals cs b (check :: locs ++ rest) j m fuel).
   set (fr := frame_of lo (lc_frame at_check)).
-  assert (At : prior <> [] -> exists c, RootReuse.reuse_evidence_at md ge c at_check /\ SelectTyped.inputs_ok md c /\ reached md ge c at_check).
-  { intro Used. destruct (Earlier Used) as (c & Program & Ready & (ticks & init & first & Neg & Start & Run) & Replay). exists c.
-    pose proof (replay_local _ _ _ _ _ _ Program Ready Replay Reach) as Current.
-    destruct Program as (Valid & Plain & Reads & Env).
-    split; [exact (RootReuse.current_reuse md ge c at_check Valid Plain Reads Env (fun _ _ _ => Current))|].
-    split; [exact Ready|]. exists ticks,init,first. split; [exact Neg|]. split; [exact Start|].
-    eapply append_core; [exact Run|exact (local_run _ _ _ _ _ Reach)]. }
+  assert (At : prior <> [] -> reuse_evidence_at md ge at_check) by (intro Used; exact (Earlier Used _ Reach)).
   assert (Agreement : (match side with Some bd => half_agrees bd m addr n cap r al | None => True end) /\
     inst_step ge fr m check = Some (bind_res q (Ops.checked_res result (WPtr (mkPtr addr cap))) (view pm mid) locals m)).
   { destruct side as [bd|].
-    { destruct prior as [|a [|h tail]]; try discriminate. destruct (At ltac:(discriminate)) as (c & Evidence & Ready & Here).
-      destruct (Evidence b (locs ++ rest) j q (HalfCheck bd 0 n r al) [a] d (mkPtr addr cap)
-        Ready Here eq_refl eq_refl I Read) as [Safe Previous].
+    { destruct prior as [|a [|h tail]]; try discriminate.
+      destruct (At ltac:(discriminate) b (locs ++ rest) j q (HalfCheck bd 0 n r al) [a] d (mkPtr addr cap)
+        eq_refl eq_refl I Read) as [Safe Previous].
       apply Forall_cons_iff in Previous as [Old _]. exact (half_instruction ge fr m q d a bd n r al addr cap result Read Fits Answer Safe Old). }
     split; [exact I|]. apply (renewal_instruction ge fr m q d n r al prior addr cap result K ro arrays v lw
-      Heap Root Size Read Fits Answer Count). intro Used. destruct (At Used) as (c & Evidence & Ready & Here).
+      Heap Root Size Read Fits Answer Count). intro Used. specialize (At Used).
     unfold check,original_guard in *. destruct prior as [|a [|h [|k tail]]]; [contradiction| | |cbn in Count; lia].
-    - exact (Evidence b (locs ++ rest) j q (Renew 0 n r al) [a] d (mkPtr addr cap) Ready Here eq_refl eq_refl I Read).
-    - exact (Evidence b (locs ++ rest) j q (RenewHull 0 n r al) [a;h] d (mkPtr addr cap) Ready Here eq_refl eq_refl I Read). }
+    - exact (At b (locs ++ rest) j q (Renew 0 n r al) [a] d (mkPtr addr cap) eq_refl eq_refl I Read).
+    - exact (At b (locs ++ rest) j q (RenewHull 0 n r al) [a;h] d (mkPtr addr cap) eq_refl eq_refl I Read). }
   destruct Agreement as [Half Agreement]. split; [exact Half|]. intros other Eq. rewrite Answer in Eq. injection Eq as <-.
   unfold check,original_guard in Agreement. cbn zeta in Agreement.
   pose proof (check_binding ge lo f mid locals cs b (locs ++ rest) j m fuel q _ _ addr cap result
@@ -103,3 +120,5 @@ Proof.
     rewrite Inventory in Unique. specialize (Unique _ Class). discriminate.
   - split; [eapply ghosts_trans; eassumption|exact Value].
 Qed.
+
+Definition access_path := access_path_by reuse_at ordinary_guard.

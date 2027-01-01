@@ -16,20 +16,48 @@ From Backend Require Import Asm Plan Layout Regs Fuse Amd64Word Amd64Memory Amd6
   RootAccessPath RootAccessRun RootLoadSegment RootPointerSegment.
 From Backend Require LocatedCuts LocatedFrameDemand ConvertedCut ConvertedDelivery RemoteSnapshot
   RemoteReplay MissEntry ConvertedLive BufferEntry PacketTransfer ProviderLoan ProviderRoot
-  SelectForwardKeep SelectPointerDemand RemoteStore BufferedClearPayload.
+  SelectForwardKeep SelectPointerDemand RemoteStore BufferedClearPayload RootReuse LocatedBindings
+  LocatedMemory SelectTyped BufferBody.
 Import ListNotations.
 Local Open Scope Z_scope.
 
-(** A full check supplies both bounds without an earlier access. Atomic
-    pointer reads call a helper and need a separate rule for its return. *)
-Definition ordinary i := match i with
+(** A child can reuse a check from its own execution. Atomic pointer
+    reads call a helper and need a separate rule for its return. *)
+Definition ordinary (reuse : bool) i := match i with
   | Let _ P (RawLoadPointer _ [AtomicRead]) _ => false
-  | _ => RemoteStore.full i end.
+  | _ => reuse || RemoteStore.full i end.
 Definition item x e := load_item x e || pointer_item x e.
-Definition accepts x := access_family true item x && match action x with
+Definition accepts_by reuse x := access_family true item x && match action x with
   | Instruction ord _ _ _ => match nth_error (fn_blocks (fn x)) ord with
-    | Some b => forallb ordinary (b_insts b) | None => false end
+    | Some b => forallb (ordinary reuse) (b_insts b) | None => false end
   | _ => false end.
+Definition accepts := accepts_by false.
+
+(** The converted packet starts a typed execution. At a reused check,
+    the replay of that execution supplies the earlier capability and
+    rules out an unchecked alias failure. *)
+Lemma guard w md ge c ys call before flags0 words rc0 l side prior :
+  program_ok md ge -> MissEntry.entry w md c before flags0 call ys words rc0 ->
+  RemoteReplay.replay LinkedIR.E_boundary md ge c ys l -> prior_count side prior -> guard_at md ge l side prior.
+Proof.
+  intros Program Entry Replay Count. split; [exact Count|]. intros _ next Path.
+  pose proof (RemoteReplay.local _ _ _ _ _ _ _ _ Program (proj1 (proj1 Entry)) Replay Path) as Later.
+  pose proof (proj1 (RemoteSnapshot.pointers _ _ _ _ _ _ _ _ _ _ _ Program Entry Later)) as Past.
+  pose proof (ConvertedLive.parameters _ _ _ _ _ _ _ _ _ Entry) as Params.
+  destruct Entry as ((Member & _ & _ & Body & _) & _).
+  destruct Program as (V & Plain & Reads & Env). pose proof Env as [G Canon].
+  destruct Later as (Fit & Empty & fuel & fr & st & _ & Frame & _ & _ & Witness).
+  refine (RootReuse.current_reuse md ge next V Plain Reads Env Past Fit Empty _).
+  intro Checked. destruct (Witness Checked) as (state & Run & Link & Inv).
+  exists state. split; [exact Link|]. split; [exact Inv|].
+  assert (Initial : LocatedBindings.state_form md (mkConfig fr [] (call_memory c) fuel)).
+  { split; [exact I|exact (LocatedBindings.entry_form md _ (ys,call_arguments c) fr V Member Params Frame)]. }
+  assert (Bytes : LocatedMemory.canonical_memory (c_mem (mkConfig fr [] (call_memory c) fuel)))
+    by exact (BufferBody.memory_ok _ _ _ Body).
+  enough (LocatedMemory.canonical_memory (c_mem state) /\ LocatedBindings.state_form md state) by tauto.
+  clear -Run V G Canon Initial Bytes. induction Run; [eapply SelectTyped.import_step; eassumption|auto|].
+  destruct (IHRun1 Initial Bytes). now apply IHRun2.
+Qed.
 
 (** Both kinds of load start with the same address calculation and
     check. The raw instruction determines which result the frame saves. *)
@@ -58,23 +86,34 @@ Qed.
 (** The source pointer must still be live when the processor reads
     the payload. The packet supplies its value and the collector's map
     supplies its lower. Neither fact alone authorizes the read. *)
-Theorem run E w md os {rt} (a : addresses rt (output_lines os)) ge (mode : routing a) x c ys call before flags0 words rc0 l pc u :
+Theorem read E w md os {rt} (a : addresses rt (output_lines os)) ge (mode : routing a) x c ys call before flags0 words rc0 l pc u
+    inner entry reuse (rep : function_call -> lconfig -> nat -> machine -> Prop) :
   SelectRuntime.honest w rt -> force_pieces (module_code_allocated md) = Some os -> unique_labels (output_lines os) = true ->
   program_ok md ge -> MissEntry.entry w md c before flags0 call ys words rc0 ->
-  accepts x = true -> site os md x l pc -> ConvertedCut.first E w md os a ge c ys c l pc u ->
+  accepts_by reuse x = true -> site os md x l pc -> local_objects (fn x) = [] -> frame_ready l ->
+  RemoteReplay.replay LinkedIR.E_boundary md ge c ys l -> resident w md c l u ->
+  ConvertedCut.anchor w md os a c ys inner u -> active_frame w md os a inner entry l u ->
+  (forall next j v, (exists y, site os md y next j) -> item_start os md j -> frame_ready next ->
+    SelectRep.active md entry next v -> private_step ge (layout_of md) entry l u next v -> rep c next j v) ->
+  (forall next j v d, (exists y, site os md y next j) -> item_start os md j -> frame_ready next ->
+    local_path ge (layout_of md) [d] l next -> lc_mem next = lc_mem l -> lc_callers next = lc_callers l ->
+    lf_fn (lc_frame next) = lf_fn (lc_frame l) -> preserves_locals (layout_of md) entry l u next v ->
+    mapped v = mapped u -> local_bytes entry u v -> resident w md c next v ->
+    active_frame w md os a inner entry next v -> rep c next j v) ->
   run_by mode (OutsideStep:=E) BufferEntry.owned (ConvertedDelivery.returned E w ge call) ge (layout_of md) (cuts os md)
-    (ConvertedCut.initial E w md os a mode ge c ys call) c false l pc u.
+    rep c false l pc u.
 Proof.
-  intros Honest Built Labels Program Entry Ok Site First.
-  pose proof First as (_ & _ & _ & CS & Name & (Doom & Objects & Neg & _) & Actual & Replay & Account & Bank & Back &
-    (K & ro & arrays & Heap & _ & (Live & Retained & Homes) & Wait & Scanned & Free) & inner & Anchor & Active).
+  intros Honest Built Labels Program Entry Ok Site No (Doom & Objects & Neg & _) Replay
+    (K & ro & arrays & Heap & _ & (Live & Retained & Homes) & Wait & Scanned & Free) Anchor Active Scalar Pointer.
   pose proof Entry as ((Parent & _ & _ & _ & Preserve & _) & _ & _ & _ & _ & NoLoc & _ & _ & _ & _ & _ & (Low & Apart & _) & _).
   pose proof Anchor as (pl0 & base0 & resume0 & _ & _ & _ & _ & Return & _ & _ & Loan & _).
   assert (Root : ProviderRoot.root c inner) by exact (conj (proj1 Return) (conj (proj1 (proj2 Return)) Loan)).
   pose proof (ProviderRoot.below _ _ Root) as Below. destruct Root as (_ & (_ & _ & _ & _ & TLS & Lim & Top & _) & _).
-  set (entry := call_machine inner) in *.
+  destruct (bounds_at _ _ _ _ _ _ _ _ Active) as [Height Limit].
+  destruct (suspended_at _ _ _ _ _ _ _ _ Active) as (ls & Chain & _).
+  destruct (SelectStack.chain_bounds _ _ _ _ _ _ Chain) as (_ & _ & Thread).
   set (phys := PacketTransfer.physical c).
-  assert (Bounds : within phys entry) by (split; [exact (Z.lt_le_incl _ _ Below)|exact Lim]).
+  assert (Bounds : within phys entry) by (change (stack entry <= stack (call_machine c) /\ limit entry = limit (call_machine c)); lia).
   assert (Physical : preservation w md phys) by (destruct Preserve; constructor; assumption).
   set (lo := layout_of md) in *.
   pose proof Program as (Valid & Plain & Reads & Env).
@@ -114,16 +153,13 @@ Proof.
   { rewrite (proj1 (proj2 (proj2 Aligned))),flat_map_app. cbn [flat_map].
     rewrite Code. intros i Member. apply in_or_app. left. apply in_or_app. right. apply in_or_app. left. apply in_or_app. right.
     destruct delta; cbn [prefix_code]; [right; apply in_or_app; right|]; exact Member. }
-  rewrite Act,B in Full. pose proof (proj1 (forallb_forall _ _) Full check (Inside check (or_introl eq_refl))) as Allowed.
-  assert (NoPrior : prior = []).
-  { unfold check,original_guard in Allowed. destruct side; [discriminate|].
-    destruct prior as [|h [|j tl]]; [reflexivity|discriminate|discriminate]. }
+  rewrite Act,B in Full.
   destruct (item_facts _ _ X) as (At & _ & Plan & Ctx & _). apply nth_error_In in At.
   pose proof (valid_function_temps _ _ Valid At) as Unique.
   assert (Q : In (q,A) (function_temps (fn x))).
   { apply in_or_app. right. apply in_flat_map. exists b. split; [now apply nth_error_In in B|]. apply in_or_app. right.
     apply in_flat_map. exists check. split; [apply Inside; now left|now left]. }
-  rewrite Pt in First,Active,Actual,Replay,Heap,Live,Retained,Homes,Wait,Name |- *.
+  rewrite Pt in Scalar,Pointer,Active,Replay,Heap,Live,Retained,Homes,Wait |- *.
   pose proof (here _ _ _ _ _ _ _ _ Active) as Rep.
   set (pm := lo_place lo (fn x)).
   assert (Pm : pm = allocated_placement (fn x) (lowered x) (context x)).
@@ -145,10 +181,10 @@ Proof.
   assert (U : forall n k j, In (n,k) (pm_temps pm) -> In (n,j) (pm_temps pm) -> j = k).
   { rewrite Inventory. intros name cls j I J. exact (LocatedCuts.unique_class _ _ _ _ Unique J I). }
   assert (Last : prepared_insts (trail ++ extra) = []) by (unfold prepared_insts in *; now rewrite flat_map_app,Trail,Extra).
-  assert (Earlier : RootAccessPath.reuse_at md ge cur side prior) by exact (conj Count (fun neq => False_rect _ (neq NoPrior))).
+  pose proof (guard _ _ _ _ _ _ _ _ _ _ _ _ _ Program Entry Now Count) as Earlier.
   assert (HereHeap : retained_on w md c cur u K ro arrays) by (destruct Heap; now constructor).
   refine (ProviderLoan.transfer a mode E (ConvertedDelivery.returned E w ge call) ge lo c (cuts os md)
-    (ConvertedCut.initial E w md os a mode ge c ys call) (cuts os md) (fun _ H => H) false _ (start os x) u _).
+    rep (cuts os md) (fun _ H => H) false _ (start os x) u _).
   assert (Common : exists slotP, base_ok (context x) p delta = true /\ kept x p = true /\
     slot (rc_cx (context x)) (KLower (KTmp p)) = Some slotP /\ access_offset_ok x delta = true /\
     temp x p P = true /\ temp x d k = true /\ kept x d = true /\ folded pm p ptr delta).
@@ -201,19 +237,17 @@ Proof.
       apply slot_accessible; [exact Bounds| |exact (proj1 (body_frame _ _ _ _ _ Body))].
       eapply (slots _ _ _ _ _ _ _ _ Active _ _ d k ofs Plan Ctx); cbn [SelectCopy.at_inst lc_frame lf_fn]; rewrite <- Pm; [exact DI|now left]. }
     unfold emitted in Placed,Interior,End,Begin,Site'. rewrite Act,Lines in Placed,Interior,End,Begin,Site'.
-    refine (load_segment_by (result:=result) (fun _ _ _ _ h => h) os md x a route ge _ w phys entry st locals cs (b_label b)
+    refine (load_segment_with guard_at (fun _ _ _ _ _ h => h) (result:=result) (fun _ _ _ _ h => h) os md x a route ge _ w phys entry st locals cs (b_label b)
       lead gap locs (trail ++ extra) rest (b_jump b) m fuel u p addr slotP delta amount cap n rights al (start os x)
       ptr q d t k z K ro arrays side prior Built Labels X Frame Kind Plan Ctx Width HD DI (fun j => U _ _ j DI)
       Lead Gap Skip Last F Q (fun j => U _ _ j Q) Ghost Size Span (Move _) Fits Offset Slot AccessSlot Input Lower Root Link
       Earlier (ProviderLoan.retained _ _ _ _ _ _ _ _ HereHeap) Rep Report Placed Interior _).
     intros next v More [_ [last ->]] State Effect (mid & Path & Mid & Mem & Step).
-    rewrite End. apply as_tree,SelectRun.leaf. unfold ProviderLoan.next. rewrite End. apply as_tree,SelectRun.leaf. left.
-    refine (ConvertedLive.advance E w md os a ge c ys _ _ _ _ _ _ _ _ _ _ _ Program
-      (SelectRuntime.linked_origins _ _ Honest) Entry First _ Begin _ _).
+    rewrite End. apply as_tree,SelectRun.leaf. unfold ProviderLoan.next. rewrite End. apply as_tree,SelectRun.leaf.
+    refine (Scalar _ _ _ _ Begin _ State _).
     + now apply Site'.
     + split; [reflexivity|]. split; [exact Objects|]. split; [exact Neg|discriminate].
-    + exists inner. split; [exact Anchor|]. split; [exact Active|]. split; [exact State|].
-      destruct Step as [_ (results & Steps & (_ & _ & Words) & Write & Slots)].
+    + destruct Step as [_ (results & Steps & (_ & _ & Words) & Write & Slots)].
       destruct (carry_path_body _ _ _ _ _ Valid Plain Reads Env Past Path) as (_ & Fn & Keep).
       split; [exact Effect|]. exists results. split; [eapply rt_trans; [apply local_prefix; exact Path|exact Steps]|].
       split.
@@ -241,13 +275,12 @@ Proof.
       eapply (slots _ _ _ _ _ _ _ _ Active _ _ d P ofs Plan Ctx); cbn [SelectCopy.at_inst lc_frame lf_fn]; rewrite <- Pm; [exact DI|now left]. }
     destruct Output as [Out Sep].
     unfold emitted in Placed,Interior,End,Begin,Site'. rewrite Act,<- (proj1 Aligned),Lines in Placed,Interior,End,Begin,Site'.
-    refine (pointer_segment_by (result:=result) (fun _ _ _ _ h => h) os md x a route ge _ w phys entry st locals cs (b_label b)
+    refine (pointer_segment_with guard_at (fun _ _ _ _ _ h => h) (result:=result) (fun _ _ _ _ h => h) os md x a route ge _ w phys entry st locals cs (b_label b)
       lead gap locs (trail ++ extra) rest (b_jump b) m fuel u p addr slotP delta amount cap (start os x)
       ptr q d dest idx K ro arrays side prior c eq_refl Built Labels X Frame Kind Plan Ctx Out Wide Dest DI (fun j => U _ _ j DI) Sep LD
       Lead Gap Skip Last F Q (fun j => U _ _ j Q) Ghost (Move _) Fits Offset Slot AccessSlot Input Lower Root Link
       HereHeap Bounds GoodSlot Rep Report Earlier Placed Interior _).
     intros out v more arr lw tag next More State M Local Grow Handles OldLive Kept New Update Words.
-    assert (No : local_objects (fn x) = []) by (change (fn x = call_function c) in Name; now rewrite Name).
     change (tls (call_machine c) + 24 <= limit (call_machine c) - stack_slack \/ stack (call_machine c) + 8 <= tls (call_machine c)) in Apart.
     destruct (pair_frame_by w md os a c inner entry (fn x) st st out locals cs (b_label b) (lead ++ ins) rest (b_jump b) m fuel
       u v K more ro arr dest lw tag _ _ Valid At (SelectRuntime.linked_origins _ _ Honest) Scanned Preserve (Z.lt_le_incl _ _ Below) TLS Top Bounds ltac:(lia)
@@ -258,18 +291,42 @@ Proof.
       change (pm_lower pm name = HSlot off') in Home.
       assert (Other : ~ In name [d]) by (intros [Eq|[]]; subst name; congruence).
       destruct (Carry name Need Class Other off' Home) as [Old _]. split; [exact Old|exact (Inputs name Class Old)]. }
-    unfold load_effects in End. rewrite End. apply as_tree,SelectRun.leaf. unfold ProviderLoan.next. rewrite End. apply as_tree,SelectRun.leaf. left.
-    split; [reflexivity|]. split; [now apply Site'|]. split; [exact Begin|]. split; [exact CS|]. split; [exact Name|].
-    split; [split; [reflexivity|split; [exact Objects|split; [exact Neg|discriminate]]]|].
-    split; [exact (RemoteReplay.local _ _ _ _ _ _ _ _ Program Parent Actual More)|].
-    split; [exact (RemoteReplay.local _ _ _ _ _ _ _ _ Program Parent Replay More)|]. split; [exact Account|].
-    split; [exact Bank|]. split; [intros r H; rewrite M; now apply Back|]. split.
+    unfold load_effects in End. rewrite End. apply as_tree,SelectRun.leaf. unfold ProviderLoan.next. rewrite End. apply as_tree,SelectRun.leaf.
+    refine (Pointer _ _ _ d _ Begin _ More eq_refl eq_refl eq_refl _ M Local _ After).
+    + now apply Site'.
+    + split; [reflexivity|]. split; [exact Objects|]. split; [exact Neg|discriminate].
+    + split; [reflexivity|]. split; [|exact Words]. symmetry.
+      exact (access_declarations lead p ptr delta gap q side 8 Read 8 prior locs raw (trail ++ extra) rest Lead Gap Skip Last I).
     + exists more,ro,arr. split; [exact Heap'|]. split; [now apply empty_locals|]. split; [|exact Parents].
       split; [exact Live'|]. eapply SelectForwardKeep.keep_body with (w:=w); [exact Valid|exact Plain|exact Reads|exact Env|exact Past|
         exact More|exact Grow|exact Live|exact Retained|exact Homes|].
       exact (SelectPointerDemand.held_update w md more m ro entry u v (fn x) st out dest lw tag (context x) d next
         (body_frame _ _ _ _ _ Body) State eq_refl eq_refl LD New Update).
-    + exists inner. split; [|exact After]. destruct Anchor as (pl & base & resume & P0 & Zero & Fresh & Child & R & Addr0 & Tail0 & L & Saved & Prior & Meta & Links & Keep).
-      exists pl,base,resume. do 12 (split; [assumption|]). intros r Range. fold entry in Range.
-      rewrite Local by (right; left; lia). now apply Keep.
+Qed.
+
+(** The original body has no suspended callers. Its own entry bounds
+    the bytes that a load may change below the saved packet. *)
+Theorem run E w md os {rt} (a : addresses rt (output_lines os)) ge (mode : routing a) x c ys call before flags0 words rc0 l pc u :
+  SelectRuntime.honest w rt -> force_pieces (module_code_allocated md) = Some os -> unique_labels (output_lines os) = true ->
+  program_ok md ge -> MissEntry.entry w md c before flags0 call ys words rc0 ->
+  accepts x = true -> site os md x l pc -> ConvertedCut.first E w md os a ge c ys c l pc u ->
+  run_by mode (OutsideStep:=E) BufferEntry.owned (ConvertedDelivery.returned E w ge call) ge (layout_of md) (cuts os md)
+    (ConvertedCut.initial E w md os a mode ge c ys call) c false l pc u.
+Proof.
+  intros Honest Built Labels Program Entry Ok Site First.
+  pose proof First as (_ & _ & _ & CS & Name & Frame & Actual & Replay & Account & Bank & Back & Roots & inner & Anchor & Active).
+  pose proof Entry as ((Parent & _) & _ & _ & _ & _ & No & _).
+  refine (read E w md os a ge mode x c ys call _ _ _ _ l pc u inner _ false _ Honest Built Labels Program Entry Ok Site _ Frame Replay Roots Anchor Active _ _).
+  - now rewrite <- (proj1 (proj2 Site)),Name.
+  - intros next j v At Begin Ready State Step. left.
+    exact (ConvertedLive.advance E w md os a ge c ys _ _ _ _ _ _ _ _ _ _ _ Program
+      (SelectRuntime.linked_origins _ _ Honest) Entry First At Begin Ready (ex_intro _ inner (conj Anchor (conj Active (conj State Step))))).
+  - intros next j v d At Begin Ready More Mem Stack Fn (Locals & _) M Local New After. left.
+    split; [reflexivity|]. split; [exact At|]. split; [exact Begin|]. split; [now rewrite Stack|]. split; [now rewrite Fn|].
+    split; [exact Ready|]. split; [exact (RemoteReplay.local _ _ _ _ _ _ _ _ Program Parent Actual More)|].
+    split; [exact (RemoteReplay.local _ _ _ _ _ _ _ _ Program Parent Replay More)|]. split; [now rewrite Mem|].
+    split; [now rewrite Locals,Mem|]. split; [intros r H; rewrite M; now apply Back|]. split; [exact New|].
+    exists inner. split; [|exact After]. destruct Anchor as (pl & base & resume & P0 & Zero & Fresh & Child & R & Addr0 & Tail0 & L & Saved & Prior & Meta & Links & Keep).
+    exists pl,base,resume. do 12 (split; [assumption|]). intros r Range.
+    rewrite Local by (right; left; lia). now apply Keep.
 Qed.

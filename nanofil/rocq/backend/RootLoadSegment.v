@@ -18,7 +18,7 @@ From Backend Require Import RootAccessPath RootAccessRun.
 Import ListNotations.
 Local Open Scope Z_scope.
 
-Theorem load_segment_by {OutsideStep : OpenIR.effect} {result : FileCall.exit_contract} (Failure : RootReport.accepts result) os md x {rt} (a : addresses rt (output_lines os)) (mode : routing a) ge rep w c entry
+Theorem load_segment_with source (proof : supplies source) {OutsideStep : OpenIR.effect} {result : FileCall.exit_contract} (Failure : RootReport.accepts result) os md x {rt} (a : addresses rt (output_lines os)) (mode : routing a) ge rep w c entry
     st locals cs b leading gap locs trailing rest j m fuel u p v off delta amount cap n rights al pc
     ptr q d t k z K ro arrays side prior :
   let f := fn x in let pl := lowered x in let rc := context x in let lo := layout_of md in
@@ -44,7 +44,7 @@ Theorem load_segment_by {OutsideStep : OpenIR.effect} {result : FileCall.exit_co
   lookup p (view pm st) = Some (WPtr (mkPtr v cap)) ->
   st (pm_lower pm p) = CCap cap -> lower_on K m ro u (SelectRuntime.word_at u (get_reg S64 RBP u-off)) cap ->
   linked_lower rt ro (SelectRuntime.word_at u (get_reg S64 RBP u-off)) cap ->
-  reuse_at md ge (cursor f st locals cs b ins j m fuel) side prior ->
+  source md ge (cursor f st locals cs b ins j m fuel) side prior ->
   retained_on w md c (cursor f st locals cs b ins j m fuel) u K ro arrays -> active md entry first u ->
   report_ready w md c rc entry u K m ro off cap ->
   placed_at (output_lines os) pc lines -> (forall j, (pc < j < pc + length lines)%nat -> cut j = false) ->
@@ -59,7 +59,7 @@ Proof.
   set (l := cursor f st locals cs b ins j m fuel).
   assert (Start : lreachable ge lo first l) by now apply skip_locations.
   assert (Inventory : pm_temps pm = function_temps f) by (unfold pm,lo,layout_of; now rewrite LocatedNeed.allocated_inventory).
-  pose proof (access_path ge md f st locals cs b gap locs (raw :: trailing ++ rest) j m fuel p ptr delta amount q v cap
+  pose proof (access_path_by source proof ge md f st locals cs b gap locs (raw :: trailing ++ rest) j m fuel p ptr delta amount q v cap
     side n rights al prior K ro arrays u _ Earlier (retained_heap _ _ _ _ _ _ _ _ H) Root
     Offset Gap Skip Fold Input Lower Fits (proj1 (proj1 N)) Q U Ghost Inventory) as [Half Path].
   destruct (load_decode rc d t k z _ Width eq_refl) as (line & op & Lines & _). fold tail in Lines.
@@ -86,3 +86,7 @@ Proof.
         -- eapply rt_trans; [|exact Reach]. now apply local_locations.
         -- eapply ghost_rep; eassumption.
 Qed.
+
+Definition load_segment_by {OutsideStep : OpenIR.effect} {result : FileCall.exit_contract} (Failure : RootReport.accepts result)
+    os md x {rt} (a : addresses rt (output_lines os)) :=
+  load_segment_with reuse_at ordinary_guard (OutsideStep:=OutsideStep) Failure os md x a.

@@ -19,7 +19,7 @@ From Backend Require Import RootAccessPath RootAccessRun.
 Import ListNotations.
 Local Open Scope Z_scope.
 
-Theorem pointer_segment_by {OutsideStep : OpenIR.effect} {result : FileCall.exit_contract} (Failure : RootReport.accepts result) os md x {rt} (a : addresses rt (output_lines os)) (mode : routing a) ge rep w c entry
+Theorem pointer_segment_with source (proof : supplies source) {OutsideStep : OpenIR.effect} {result : FileCall.exit_contract} (Failure : RootReport.accepts result) os md x {rt} (a : addresses rt (output_lines os)) (mode : routing a) ge rep w c entry
     st locals cs b leading gap locs trailing rest j m fuel u p v off delta amount cap pc
     ptr q d dest index K ro arrays side prior public :
   c = PacketTransfer.physical public ->
@@ -51,7 +51,7 @@ Theorem pointer_segment_by {OutsideStep : OpenIR.effect} {result : FileCall.exit
   st (pm_lower pm p) = CCap cap -> lower_on K m ro u base cap -> linked_lower rt ro base cap ->
   retained_on w md public l u K ro arrays -> within c entry -> slot_ok rc entry u dest -> active md entry l u ->
   report_ready w md c rc entry u K m ro off cap ->
-  reuse_at md ge l side prior -> placed_at (output_lines os) pc lines -> (forall j, (pc < j < pc + length lines)%nat -> cut j = false) ->
+  source md ge l side prior -> placed_at (output_lines os) pc lines -> (forall j, (pc < j < pc + length lines)%nat -> cut j = false) ->
   (forall out v (more : tracked) arr lw k, let next := cursor f out locals cs b rest j m fuel in
     local_path ge lo [d] first next -> active md entry next v -> mapped v = mapped u -> local_bytes entry u v ->
     (forall h, K h -> more h) -> (forall k i, SelectFootprint.handles K k i -> SelectFootprint.handles more k i) ->
@@ -66,7 +66,7 @@ Proof.
   assert (Start : lreachable ge lo first l) by now apply skip_locations.
   assert (Physical : retained_on w md c l u K ro arrays) by (rewrite Eq; now apply ProviderLoan.retained).
   assert (Inventory : pm_temps pm = function_temps f) by (unfold pm,lo,layout_of; now rewrite LocatedNeed.allocated_inventory).
-  pose proof (access_path ge md f st locals cs b gap locs (raw :: trailing ++ rest) j m fuel p ptr delta amount q v cap
+  pose proof (access_path_by source proof ge md f st locals cs b gap locs (raw :: trailing ++ rest) j m fuel p ptr delta amount q v cap
     side 8 Read 8 prior K ro arrays u base Earlier (retained_heap _ _ _ _ _ _ _ _ H) Root
     Offset Gap Skip Fold Input Lower Fits ltac:(lia) Q U Ghost Inventory) as [Half Path].
   refine (checked_segment_by Failure os md x a mode ge lo rep w c entry first l u K ro arrays p (SelectAccessStep.index_base delta v) off delta amount cap side 8 Read 8 pc tail
@@ -110,3 +110,7 @@ Proof.
         refine (Exit out machine more arr lw _ _ Active M Local Grow Handles Prior State New Update Words).
         eapply rt_trans; [|exact More]. now apply local_locations.
 Qed.
+
+Definition pointer_segment_by {OutsideStep : OpenIR.effect} {result : FileCall.exit_contract} (Failure : RootReport.accepts result)
+    os md x {rt} (a : addresses rt (output_lines os)) :=
+  pointer_segment_with reuse_at ordinary_guard (OutsideStep:=OutsideStep) Failure os md x a.
