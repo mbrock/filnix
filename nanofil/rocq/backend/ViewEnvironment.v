@@ -9,7 +9,7 @@ From Backend Require Import Asm Layout Amd64Word Amd64Memory Amd64Machine Amd64F
   Gimso SelectTerms SelectRep SelectRuntime SelectCrossEdge FunctionImage ImageViews
   SelectImportedExample ViewFiles ViewHonest ViewReady ViewRun ImageEnvironment ImageRows ImageGraft ImageCalls
   ImageInventory ImageSymbols.
-From Backend Require SelectFunctionArgument SelectImportExample.
+From Backend Require SelectFunctionArgument SelectImportExample ImageDataLinks.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope list_scope.
@@ -87,29 +87,10 @@ Proof.
     change (4096 = b) in Base. subst b. exact (function_tag 4096 u o flag ltac:(lia) E Header).
 Qed.
 
-Lemma cached j n p : data_cache (model j) n = Some p ->
-  n = PublishedData.key \/ n = lib \/ n = str \/ n = spare.
-Proof.
-  intro Hit. change (cache_at image (unit_id j) n = Some p) in Hit. unfold cache_at in Hit.
-  destruct (filter _ _) as [|[k q] [|x xs]] eqn:E; try discriminate.
-  assert (In (k,q) (filter (fun p => name_eqb n (fst p)) (caches image (unit_id j)))) by (rewrite E; now left).
-  apply filter_In in H as [Here Key]. apply term_eqb_eq in Key. subst n.
-  both j; destruct Here as [Here|[Here|[Here|[Here|[]]]]]; injection Here as <- <-; auto.
-Qed.
-
 Lemma links j : data_links (model j) (link j).
 Proof.
-  intros n g flag E. destruct (cached _ _ _ E) as [->|[->|[->| ->]]]; both j;
-    vm_compute in E; injection E as <- <-.
-  2,4,5,6,7,8: vm_compute; easy.
-  - split; [vm_compute; easy|]. split; [reflexivity|]. split; [reflexivity|].
-    exists warm,(witness 64 false),(mkRegion (global_id 64) 0 GlobalData Live).
-    split; [reflexivity|]. split; [reflexivity|]. split; [reflexivity|].
-    split; [constructor; vm_compute; easy|easy].
-  - split; [vm_compute; easy|]. split; [reflexivity|]. split; [reflexivity|].
-    exists ViewFiles.answer,ViewFiles.answer,(mkRegion (global_id 96) 112 GlobalData Live).
-    split; [reflexivity|]. split; [reflexivity|]. split; [reflexivity|].
-    split; [constructor; vm_compute; easy|easy].
+  apply (ImageDataLinks.sound image (unit_id j) (model j) (link j) (fun _ => ViewFiles.answer) eq_refl).
+  both j; vm_compute; reflexivity.
 Qed.
 Lemma view_honest i : honest (model i) (link i).
 Proof.

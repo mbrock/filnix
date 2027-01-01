@@ -26,14 +26,14 @@ Definition keys := Frozen.retained objects frames [] [].
     two slots. The checker follows those slots from the saved frame. *)
 Lemma checked : CheckedStart.check linked choices H V root objects [] payload initial
   (call_label first) main argc argv accepted_image [] keys argv frames [] 2064
-  (EntryLoader.descriptors T O) [b;bw;4096] = true.
+  (EntryLoader.descriptors T O) [b;bw;4096] (fun _ => initial) = true.
 Proof. vm_compute. reflexivity. Qed.
 
 Theorem instance : ImageExtended.safe_extended files locate units relocate V (NextChoice.links files owner) root first.
 Proof.
   pose proof (CheckedStart.safe linked choices H V root objects [] payload initial (call_label first)
     main argc argv accepted_image [] O keys argv frames [] 2064 (EntryLoader.descriptors T O)
-    [b;bw;4096] eq_refl checked (EntryLoader.view T O model)) as Apply.
+    [b;bw;4096] (fun _ => initial) eq_refl checked (EntryLoader.view T O model)) as Apply.
   unfold LinkedSafety.files in Apply. change (LinkedSafety.accepted linked choices H V _ accepted_image)
     with (LinkedSafety.accepted linked choices H V first accepted_image) in Apply. rewrite same in Apply.
   assert (Provider : EntryCore.provider W0 (files root) first).

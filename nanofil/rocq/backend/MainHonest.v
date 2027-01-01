@@ -29,10 +29,11 @@ Proof.
   - split; [reflexivity|]. split; [reflexivity|]. split; [|apply ImageGraft.pair_regs; lia].
     intros r Not. unfold ImageEnvironment.pair_result. rewrite !get_set_reg_other; try reflexivity; intro E; subst r; apply Not; cbn; auto.
 Qed.
-Lemma from_start i D : EntryRuntime.facts W0 (rt (files i)) initial -> honest (active_world V i D) (rt (files i)).
+Lemma from_start i D : data_links W0 (rt (files i)) ->
+  EntryRuntime.facts W0 (rt (files i)) initial -> honest (active_world V i D) (rt (files i)).
 Proof.
-  intro Links.
-  constructor; try solve [intros; discriminate | unfold contract; intros v t [_ Bad]; discriminate | unfold contract; intros K v t [_ Bad]; discriminate].
+  intros Data Links.
+  constructor; [exact Data|..]; try solve [intros; discriminate | unfold contract; intros v t [_ Bad]; discriminate | unfold contract; intros K v t [_ Bad]; discriminate].
   - exact (EntryRuntime.origins _ _ _ Links).
   - exact (EntryRuntime.free _ _ _ Links).
   - exact (functions D i Links).
@@ -62,6 +63,6 @@ Proof.
 Qed.
 Lemma runtime i D : honest (active_world V i D) (rt (files i)).
 Proof.
-  apply from_start. apply (EntryRuntime.exact_check T W0 _ initial eq_refl).
+  apply from_start; [intros; discriminate|]. apply (EntryRuntime.exact_check T W0 _ initial eq_refl).
   vm_compute. reflexivity.
 Qed.

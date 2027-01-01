@@ -332,7 +332,7 @@ AMD64 = Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Asm Amd64Xmm Amd64Tota
   FunctionImage ImageBinding ImageSightings ImageLines ImageFold ImageBytes OverrideExample FoldExample FoldSend BoundExample \
   SharedLayout SharedBranches \
   ViewFiles ViewHonest ViewReady ViewRun ViewSites ViewGetter \
-  ImageEnvironment ImageRows ImageRegistry ImageLinks ImageFixed ImageShift ImageCalls ImageGraft Service ImageServices ImageInventory ImageSymbols ViewEnvironment \
+  ImageEnvironment ImageRows ImageRegistry ImageLinks ImageFixed ImageShift ImageCalls ImageGraft Service ImageServices ImageInventory ImageSymbols ImageDataLinks ViewEnvironment \
   HelloResidual \
   FileCuts ImageCore ImageAdmission ColdOrigin ColdPath ColdViews ColdLines ColdSteps ColdInit ColdVisit ViewCold \
   LockHeap LockPublish LockHelpers LockPath LockSites LockLinks LockReady LockRoots LockRequest LockReturn \
