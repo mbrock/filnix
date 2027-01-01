@@ -14,7 +14,7 @@ From Backend Require SelectLocalJump SelectLocalPrefix SelectRuntime SelectFused
   ProviderRoot SelectRun SelectPhi SelectGoto RootPhi SelectEdgeState SelectHomes LocatedBindings
   LocatedMemory LocatedNeed LocatedLive LocatedCuts PacketRun SelectTyped BufferBody LinkedIR
   BufferedOrigin BufferedBase BufferedAccess BufferedPollCompose BufferedPhiMoves FixedSender
-  RootPollWindow SelectPollRun SelectForwardWindow SelectLocalState.
+  RootPollWindow SelectPollRun SelectForwardWindow SelectLocalState BufferedAdvance RemoteSnapshot.
 From Backend Require Import SelectRetained SelectRuntimePoll SelectPollStep SelectPollDemand SelectStack.
 Import ListNotations.
 Local Open Scope string_scope.
@@ -94,6 +94,92 @@ Qed.
 (** The branch has already selected its successor. We replay the
     assignments before scanning the stack, but choose which registers
     the IR loses only after the flag test and the possible call. *)
+Lemma scan (post : function_call -> lconfig -> nat -> machine -> Prop) ro words ctx x inner s p tag dst st locals cs m fuel v start source :
+  let f := fn x in let rc := context x in let entry := enter_at f st locals cs p (Poll dst) m fuel in
+  MissEntry.entry w md c K ro call ys words ctx -> returns_outside a c /\ BufferedBase.support w md os a mode c ->
+  In x (items md) -> listing os (index x) f (lowered x) rc -> accepts_edge x p dst tag = true ->
+  local_objects f = [] -> fuel < 0 -> BufferedAccess.setup w md c inner -> FixedSender.backed c v ->
+  RemoteReplay.replay LinkedIR.E_boundary md ge c ys entry -> active_frame w md os a inner s entry v ->
+  resident w md c entry v -> reaches mode c start v -> lc_mem source = m -> lreachable ge lo source entry ->
+  (forall j d, slot (rc_cx rc) KThread = Some d -> label_pc (output_lines os) (block_label (rc_cx rc) dst) = Some j ->
+    RootPollWindow.interval_by (OutsideStep:=E) (result:=result) os md a ge mode rc p tag dst j c post start) ->
+  (forall b j z last rest, let out := at_inst f last locals cs dst rest (b_jump b) m (fuel-1) in
+    (exists i, site os md i out j) -> item_start os md j ->
+    local_path ge lo (pointers (b_phis b)) entry (at_inst f last locals cs dst (b_insts b) (b_jump b) m (fuel-1)) ->
+    local_path ge lo [] (at_inst f last locals cs dst (b_insts b) (b_jump b) m (fuel-1)) out ->
+    FixedSender.backed c z -> (forall q, stack s <= q < stack (call_machine c)+8 -> bytes z q = bytes v q) ->
+    active_frame w md os a inner s out z -> resident w md c out z -> SelectLocalState.live w md c out z -> post c out j z) ->
+  run_by mode (OutsideStep:=E) BufferEntry.owned result ge lo (cuts os md) post c false source start v.
+Proof.
+  intros f rc entry Entry Outside X Listed Check No Neg Setup Map Replay State Roots Machine Equal BeforePoll Window Finish.
+  pose proof (proj1 Program) as Valid.
+  pose proof (BufferedAccess.public _ _ _ _ Setup) as Ready.
+  pose proof (BufferedAccess.private_root _ _ _ _ Setup) as (Low & _ & TLS & Limit & Top & _).
+  pose proof (BufferedAccess.limits _ _ _ Ready) as (_ & Apart & _).
+  destruct (bounds_at _ _ _ _ _ _ _ _ State) as [Height SameLimit].
+  assert (Bound : within (PacketTransfer.physical c) s).
+  { change (stack s <= stack (call_machine c) /\ limit s = limit (call_machine c)). lia. }
+  destruct (proj2 (ConvertedLive.typed _ _ _ _ _ _ _ _ _ _ _ Program Entry Replay)) as [D R].
+  pose proof (proj1 (RemoteSnapshot.pointers _ _ _ _ _ _ _ _ _ _ _ Program Entry Replay)) as History.
+  unfold accepts_edge in Check. fold f rc in Check.
+  destruct (find_block dst (fn_blocks f)) as [b|] eqn:Found; [|discriminate].
+  rewrite !andb_true_iff in Check. destruct Check as [[Polls Test] Prefix].
+  destruct (item_facts _ _ X) as (At & _ & Plan & Ctx & _). apply nth_error_In in At. fold f rc in At,Plan,Ctx.
+  set (pm := allocated_placement f (lowered x) rc).
+  assert (Place : lo_place lo f = pm) by (unfold lo,layout_of; cbn [allocated_layout lo_place]; unfold function_placement; now rewrite Plan,Ctx).
+  pose proof (fun d k pairs n => incoming _ _ _ _ _ _ _ _ _ _ _ _ d k pairs n Entry Replay Found) as Read.
+  set (exec := fun t => at_inst f t locals cs dst (b_insts b) (b_jump b) m (fuel-1)).
+  set (test := (start + List.length (redge_moves rc p (To dst) tag))%nat).
+  enough (Suffix : forall t y, reaches mode c test y -> FixedSender.backed c y -> local_bytes s v y ->
+    active_frame w md os a inner s (exec t) y -> resident w md c (exec t) y ->
+    (forall z, loses (lo_poll lo f) t z -> lstep ge lo entry (exec z)) ->
+    run_by mode (OutsideStep:=E) BufferEntry.owned result ge lo (cuts os md) post c false source test y).
+  { destruct (redge_moves rc p (To dst) tag) eqn:Moves in Prefix.
+    - unfold test in Suffix. rewrite Moves,Nat.add_0_r in Suffix.
+      refine (Suffix st v Machine Map (fun _ _ => eq_refl) _ _ _).
+      + destruct State. now constructor.
+      + destruct Roots as (T & flags & arrays & Kept & Exclude & [Active _] & Older & Free).
+        exists T,flags,arrays. split; [destruct Kept; now constructor|]. split; [exact Exclude|]. split; [|now split].
+        apply at_cut.
+        { intros pm' i j Win. pose proof (SelectForwardWindow.block_start _ _ _ [] _ Found eq_refl eq_refl _ _ _ Win) as FirstBlock.
+          rewrite (SelectForwardWindow.no_poll _ _ _ _ _ p FirstBlock) in Polls. discriminate. }
+        fold pm in Prefix. rewrite <- Place in Prefix. exact (phi_demands w md T m flags v f st locals dst p b D Valid At R Found Prefix Active).
+      + rewrite Place in Read. destruct (silent pm st p b (valid_function_temps _ _ Valid At) Read Prefix) as (e & Phis & Writes).
+        rewrite <- Place in Phis,Writes. intros z Lost. eapply SelectEdgeState.enter_written; try eassumption. now rewrite Polls.
+    - rewrite <- Moves in Prefix.
+      destruct (BufferedPhiMoves.edge_moves_by w md os rt a ge c inner s x st locals cs p dst m fuel b v (Enter dst (Some p)) _ source
+        Program X Found Read History (rt_refl _ _ _) State Bound Prefix) as (done & Trace & End).
+      destruct (SelectPhi.target_site os md Unique x dst b X Listed Found) as (j & _ & _ & Target & _).
+      destruct (slot (rc_cx rc) KThread) as [d|] eqn:Slot.
+      2: { unfold SelectPollFrame.check in Test. rewrite Slot in Test. rewrite !andb_true_iff in Test. intuition discriminate. }
+      destruct (Window j d eq_refl Target) as (Here & _ & Inside & _).
+      eapply RootRoutes.run_trace_from_by; [apply SelectPollRun.edge_stays|exact Trace|exact Here| |].
+      + intros k Range. apply Inside. unfold rpollcheck. rewrite !length_app. cbn [List.length app]. lia.
+      + intros y Done Reach. destruct (End y Done) as (last & e & Body & Mapped & Private & Keep & Flow & Phis & Writes & Words).
+        fold f rc pm in Body,Phis,Writes,Words. rewrite <- Place in Body,Phis,Writes,Words.
+        assert (Step : forall z, loses (lo_poll lo f) last z -> lstep ge lo entry (exec z)).
+        { intros z Lost. eapply SelectEdgeState.enter_written; try eassumption. now rewrite Polls. }
+        pose proof (RootPhi.written _ _ _ _ _ _ _ _ _ _ _ _ Valid At Found (Step last (loses_same _ _))) as Path.
+        assert (After : active md s (exec last) y) by (now exists (lowered x),rc).
+        assert (Effect : private_effect s entry v (exec last) y) by
+          exact (conj eq_refl (conj eq_refl (conj Keep (conj Mapped (conj eq_refl Private))))).
+        destruct (BufferedAdvance.edge_roots_body w md os a ge c inner s entry v (exec last) y (exec last)
+          (SelectRuntime.linked_origins _ _ Honest) (BufferedAccess.preserve _ _ _ Ready) Program History Apart
+          (conj Low (conj TLS (conj Limit Top))) Roots (fun H => False_rect _ (H No)) State At ltac:(discriminate)
+          After (conj Effect (ex_intro _ _ (conj Path Flow))) After Effect ltac:(discriminate) eq_refl Words (fun _ _ H => H)) as [New Live].
+        refine (Suffix last y (Reach Machine) _ Private New Live Step). unfold FixedSender.backed. now rewrite Mapped. }
+  intros t y Reach Backed Held Active Live Step.
+  refine (BufferedPollCompose.collect E w md os a ge mode result x c inner s start p tag dst st locals cs m fuel b D source post t y
+    Program Honest Built Unique X Listed Found Polls Test Window Setup Outside R History Equal BeforePoll Reach Backed Active
+    (fun H => False_rect _ (H No)) Live _ _).
+  - intros z last [->| ->]; apply Step; [apply loses_same|apply poll_loses].
+  - intros j z last rest out Site Begin Written Strip Mapped Keep Resume Resident Alive.
+    refine (Finish b j z last rest Site Begin Written Strip Mapped _ Resume Resident Alive).
+    intros q Range. rewrite Keep by assumption. apply Held. right. left. lia.
+Qed.
+
+(** In the converted function itself the active frame starts at the
+    adapter's private entry. No child separates the two stacks. *)
 Theorem run ro words ctx x inner curr pc u p tag dst st locals cs m fuel v start source :
   let f := fn x in let rc := context x in let s := call_machine inner in
   let entry := enter_at f st locals cs p (Poll dst) m fuel in
@@ -134,63 +220,9 @@ Proof.
   { intros q H. rewrite Map0. apply Back. unfold BufferedOrigin.lent in H. rewrite Buffered in H. exact (proj2 (PacketTransfer.physical_loan _ _ Adapter) H). }
   pose proof (RemoteReplay.local _ _ _ _ _ _ _ _ Program Parent Actual Jump) as Run.
   pose proof (RemoteReplay.local _ _ _ _ _ _ _ _ Program Parent Types Jump) as Replay.
-  destruct (proj2 (ConvertedLive.typed _ _ _ _ _ _ _ _ _ _ _ Program Entry Replay)) as [D R].
-  assert (History : body_history md entry).
-  { destruct (RemoteReplay.path _ _ _ _ _ _ Replay) as (z & fr & init & _ & Start & Load & Path).
-    destruct (PacketRun.packet_run _ _ Valid Plain Reads ge _ (ys,call_arguments c) _ _ _ _ (proj1 Env) Parent Start Load entry Path)
-      as (state & Steps & Link & _). exists state. split; [exact Link|].
-    exact (PacketRun.packet_history _ _ _ _ (ys,call_arguments c) _ _ _ _ Valid Plain (proj1 Env) Parent Start Steps). }
-  unfold accepts_edge in Check. fold f rc in Check.
-  destruct (find_block dst (fn_blocks f)) as [b|] eqn:Found; [|discriminate].
-  rewrite !andb_true_iff in Check. destruct Check as [[Polls Test] Prefix].
-  destruct (item_facts _ _ X) as (At & _ & Plan & Ctx & _). apply nth_error_In in At. fold f rc in At,Plan,Ctx.
-  set (pm := allocated_placement f (lowered x) rc).
-  assert (Place : lo_place lo f = pm) by (unfold lo,layout_of; cbn [allocated_layout lo_place]; unfold function_placement; now rewrite Plan,Ctx).
-  pose proof (fun d k pairs n => incoming _ _ _ _ _ _ _ _ _ _ _ _ d k pairs n Entry Replay Found) as Read.
-  set (exec := fun t => at_inst f t locals cs dst (b_insts b) (b_jump b) m (fuel-1)).
-  set (test := (start + List.length (redge_moves rc p (To dst) tag))%nat).
-  enough (Suffix : forall t y, reaches mode c test y -> FixedSender.backed c y -> ConvertedCut.anchor w md os a c ys inner y ->
-    active_frame w md os a inner s (exec t) y -> resident w md c (exec t) y ->
-    (forall z, loses (lo_poll lo f) t z -> lstep ge lo entry (exec z)) ->
-    run_by mode (OutsideStep:=E) BufferEntry.owned result ge lo (cuts os md) initial c false source test y).
-  { destruct (redge_moves rc p (To dst) tag) eqn:Moves in Prefix.
-    - unfold test in Suffix. rewrite Moves,Nat.add_0_r in Suffix.
-      refine (Suffix st v Machine Map Anchor _ _ _).
-      + destruct State. now constructor.
-      + destruct Roots as (T & flags & arrays & Kept & Exclude & [Active _] & Older & Free).
-        exists T,flags,arrays. split; [destruct Kept; now constructor|]. split; [exact Exclude|]. split; [|now split].
-        apply at_cut.
-        { intros pm' i j Win. pose proof (SelectForwardWindow.block_start _ _ _ [] _ Found eq_refl eq_refl _ _ _ Win) as FirstBlock.
-          rewrite (SelectForwardWindow.no_poll _ _ _ _ _ p FirstBlock) in Polls. discriminate. }
-        fold pm in Prefix. rewrite <- Place in Prefix. exact (phi_demands w md T m flags v f st locals dst p b D Valid At R Found Prefix Active).
-      + rewrite Place in Read. destruct (silent pm st p b (valid_function_temps _ _ Valid At) Read Prefix) as (e & Phis & Writes).
-        rewrite <- Place in Phis,Writes. intros z Lost. eapply SelectEdgeState.enter_written; try eassumption. now rewrite Polls.
-    - rewrite <- Moves in Prefix.
-      destruct (BufferedPhiMoves.edge_moves_by w md os rt a ge c inner s x st locals cs p dst m fuel b v (Enter dst (Some p)) _ source
-        Program X Found Read History (rt_refl _ _ _) State (conj (Z.lt_le_incl _ _ Below) Lim) Prefix) as (done & Trace & End).
-      destruct (SelectPhi.target_site os md Unique x dst b X Listed Found) as (j & _ & _ & Target & _).
-      destruct (slot (rc_cx rc) KThread) as [d|] eqn:Slot.
-      2: { unfold SelectPollFrame.check in Test. rewrite Slot in Test. rewrite !andb_true_iff in Test. intuition discriminate. }
-      destruct (Window j d eq_refl Target) as (Here & _ & Inside & _).
-      eapply RootRoutes.run_trace_from_by; [apply SelectPollRun.edge_stays|exact Trace|exact Here| |].
-      + intros k Range. apply Inside. unfold rpollcheck. rewrite !length_app. cbn [List.length app]. lia.
-      + intros y Done Reach. destruct (End y Done) as (last & e & Body & Mapped & Private & Keep & Flow & Phis & Writes & Words).
-        fold f rc pm in Body,Phis,Writes,Words. rewrite <- Place in Body,Phis,Writes,Words.
-        assert (Step : forall z, loses (lo_poll lo f) last z -> lstep ge lo entry (exec z)).
-        { intros z Lost. eapply SelectEdgeState.enter_written; try eassumption. now rewrite Polls. }
-        pose proof (RootPhi.written _ _ _ _ _ _ _ _ _ _ _ _ Valid At Found (Step last (loses_same _ _))) as Path.
-        destruct (ConvertedLive.during E w md os a ge c ys entry v (exec last) y inner _ _ _ _ _ _ Program
-          (SelectRuntime.linked_origins _ _ Honest) Entry Callers Fn ltac:(discriminate) ltac:(discriminate) Run Roots Anchor State
-          (ex_intro _ (lowered x) (ex_intro _ rc (conj Plan (conj Ctx Body))))
-          (conj eq_refl (conj eq_refl (conj Keep (conj Mapped (conj eq_refl Private))))) Path eq_refl Words Flow)
-          as (Live & After & Saved').
-        refine (Suffix last y (Reach Machine) _ Saved' After Live Step). unfold FixedSender.backed. now rewrite Mapped. }
-  intros t y Reach Backed Held Active Live Step.
-  refine (BufferedPollCompose.collect E w md os a ge mode result x c inner s start p tag dst st locals cs m fuel b D source initial t y
-    Program Honest Built Unique X Listed Found Polls Test Window Setup Outside R History Equal BeforePoll Reach Backed Active
-    ltac:(intro Ne; elim Ne; change (local_objects f = []); now rewrite Fn) Live _ _).
-  - intros z last [->| ->]; apply Step; [apply loses_same|apply poll_loses].
-  - intros j z last rest out Site Begin Written Strip Mapped Keep Resume Resident _.
+  refine (scan initial ro words ctx x inner s p tag dst st locals cs m fuel v start source Entry Outside X Listed Check
+    ltac:(change (local_objects f = []); now rewrite Fn) Neg Setup Map Replay State Roots Machine Equal BeforePoll Window _).
+  intros b j z last rest out Site Begin Written Strip Mapped Keep Resume Resident _.
     left. split; [reflexivity|]. split; [exact Site|]. split; [exact Begin|]. split; [exact Callers|]. split; [exact Fn|].
     split; [split; [reflexivity|split; [exact Objects|split; [change (fuel-1 < 0); lia|discriminate]]]|].
     split; [exact (RemoteReplay.local _ _ _ _ _ _ _ _ Program Parent (RemoteReplay.local _ _ _ _ _ _ _ _ Program Parent Run Written) Strip)|].
@@ -198,7 +230,7 @@ Proof.
     cbn [out at_inst lc_mem lc_frame lf_locals]. split; [now rewrite Mem|]. split; [now rewrite Same,Mem|]. split.
     + intros q H. apply Mapped. unfold BufferedOrigin.lent. rewrite Buffered. exact (proj1 (PacketTransfer.physical_loan _ _ Adapter) H).
     + split; [exact Resident|]. exists inner. split; [|exact Resume].
-      destruct Held as (pl' & base & r & A & B & C & D0 & F & G & I & J & L & N & O & P0 & Intact).
+      destruct Anchor as (pl' & base & r & A & B & C & D0 & F & G & I & J & L & N & O & P0 & Intact).
       exists pl',base,r. do 12 (split; [assumption|]). intros q Q. rewrite Keep by exact Q. now apply Intact.
 Qed.
 End Branch.

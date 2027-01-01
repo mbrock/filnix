@@ -91,7 +91,7 @@ Proof.
     destruct (local_objects (fn x)) as [|obj rest] eqn:Objects.
     2: { apply (Other x l p u Site Reach Cut Child Add); [intros [_ Bad]|intros [_ Bad]|intros (_ & _ & _ & Bad)]; congruence. }
     destruct (ConvertedBranch.accepts x) eqn:Branch.
-    { exact (ConvertedBranch.branch E w md os a m ge c ys call K Built Labels Honest Program ro words rc x l p u
+    { exact (ConvertedBranch.branch E w md os a m ge c ys call K Built Labels Honest Program (conj Out Support) ro words rc x l p u
         Ready Site Branch Objects Reach Child). }
     specialize (Other x l p u Site Reach Cut Child Add ltac:(intros [Bad _]; congruence)).
     destruct (fam_entry x) eqn:Enter.
