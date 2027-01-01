@@ -10,7 +10,7 @@ From Nanofil Require Import Term Syntax Values Memory Semantics ExternalMachine.
 From Backend Require Import Asm Plan Layout Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Flow
   Amd64Procedure Amd64ProcedureLoop Amd64File Gimso SelectTerms SelectRuntime SelectImport SelectRep SelectFile
   SelectCrossEdge SelectIndirectLink FunctionImage ImageViews SelectContext FileCuts NextChoice Located OpenLocated SelectDriver.
-From Backend Require SendCut.
+From Backend Require SendCut ColdRequest.
 Import ListNotations.
 Local Open Scope Z_scope.
 Section PrivateRoots.
@@ -59,20 +59,22 @@ Definition answer c l u b xs F childD j (v : machine) :=
       PacketRoot.packet_delivery E (fun K => SelectFramedSafety.returned_slots (rebind w childD) F child v K t)
         F (rebind w childD) (env (files j)) child k v o t /\ Joint.receipt_by raw V providers E i D l site xs o t.
 
-Definition sent c l u b xs F childD := exists j, provider n = Some j /\
-  JointInvariant.remote_by (extra:=extra) (JointFamilies.ptr arms) raw locate units relocate V providers start first evidence i D how c p generic_line u
+Section History.
+Context {loader : option ColdRequest.snapshot}.
+Definition sent_with c l u b xs F childD := exists j, provider n = Some j /\
+  JointInvariant.remote_with (extra:=extra) (loader:=loader) (JointFamilies.ptr arms) raw locate units relocate V providers start first evidence i D how c p generic_line u
     (answer c l u b xs F childD j).
 
 (** The checker tests the continuation immediately after the setup
     and the indirect call. A request at an arbitrary address would
     not tell us whether another file shares that continuation. *)
-Lemma transmit c l u b xs F thread childD :
+Lemma transmit_with c l u b xs F thread childD :
   BufferedOrigin.generic_ask w (program A) (addr A) (table A) c how site b xs (lc_mem l) p u F thread childD ->
   pushable files i p u ->
   (forall j q r, getter_route files locate i j r n -> defines_packet (files j) site -> generic_route L A (files j) site b q ->
-    unique_line files locate i (S p) -> JointInvariant.offer_by (extra:=extra) raw locate units relocate V providers start first evidence i D j q
+    unique_line files locate i (S p) -> JointInvariant.offer_with (extra:=extra) (loader:=loader) raw locate units relocate V providers start first evidence i D j q
       how c p generic_line u (answer c l u b xs F childD j)) ->
-  sent c l u b xs F childD.
+  sent_with c l u b xs F childD.
 Proof.
   intros Ask Push Offer.
   pose proof Ask as (Row & Fast & _ & Pin & Mem & _).
@@ -98,18 +100,22 @@ Proof.
   - exact (Offer j q r Get Def Route Unique).
 Qed.
 
-Theorem adapter library provide marks
-    (G : SendCut.named (extra:=extra) (arms:=arms) raw V providers locate units relocate library provide marks start first)
-    (Return : JointFamilies.packet_return (extra:=extra) raw locate units relocate V providers start first E)
+Theorem adapter_with library provide marks
+    (G : SendCut.named_with (extra:=extra) (loader:=loader) (arms:=arms) raw V providers locate units relocate library provide marks start first)
+    (Return : JointFamilies.packet_return_with (extra:=extra) (loader:=loader) raw locate units relocate V providers start first E)
     (Pop : JointFamilies.Pop (extra:=extra) raw V providers) c l u b xs F thread childD :
-  JointFamilies.PacketRow (extra:=extra) raw locate units relocate V providers start first i D c how ->
+  JointFamilies.PacketRow_with (extra:=extra) (loader:=loader) raw locate units relocate V providers start first i D c how ->
   CallerCut.cut (extra:=extra) raw V providers i D how c l site xs ->
   BufferedOrigin.generic_ask w (program A) (addr A) (table A) c how site b xs (lc_mem l) p u F thread childD ->
-  pushable files i p u -> sent c l u b xs F childD.
+  pushable files i p u -> sent_with c l u b xs F childD.
 Proof.
-  intros Child Cut Ask Push. refine (transmit _ _ _ _ _ _ _ _ Ask Push _).
-  intros j q r. exact (PacketNamed.offer_by (extra:=extra) raw locate units relocate V providers library provide marks start first
+  intros Child Cut Ask Push. refine (transmit_with _ _ _ _ _ _ _ _ Ask Push _).
+  intros j q r. exact (PacketNamed.offer_with (extra:=extra) raw locate units relocate V providers library provide marks start first
     Pop G evidence E Erase Ordinary Return i D c how j q r l site b xs p u F thread childD Child Cut Ask).
 Qed.
+End History.
+Definition sent := @sent_with None.
+Definition transmit := @transmit_with None.
+Definition adapter := @adapter_with None.
 End Send.
 End PrivateRoots.

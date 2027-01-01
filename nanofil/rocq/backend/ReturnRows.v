@@ -31,7 +31,6 @@ Let files := NextChoice.image raw owner V.
 Let L := NextChoice.links files owner.
 Let E := LinkedIR.E_link_roots extra L.
 Let reached loader := JointInvariant.entry_with (extra:=extra) (loader:=loader) raw locate units relocate V providers start first.
-Let entry := reached None.
 Variable i : id.
 Variable D : footprint.
 Variable c : function_call.
@@ -57,10 +56,10 @@ Definition direct_with {loader} effect :=
     LinkedIR.accepted effect (env A) site xs m o t /\ History.paid w m t.
 Definition direct_by := @direct_with None.
 Definition Direct := direct_by E.
-Definition packet_by effect := forall j q p u site b xs m F thread d r v,
+Definition packet_with {loader} effect := forall j q p u site b xs m F thread d r v,
   let k := address_of (addr A) (S p) in let child := invoke b xs m u k in
   LinkedRows.environments L -> PacketManifest.providers_ok raw units V providers locate relocate = true ->
-  entry i D c how -> entry j d child BufferedOrigin.ordinary ->
+  reached loader i D c how -> reached loader j d child BufferedOrigin.ordinary ->
   getter_route files locate i j r (site_name site) -> defines_packet (files j) site -> generic_route L A (files j) site b q ->
   (SelectLibrary.generic_ask w (program A) (addr A) (table A) c site b xs m p u F thread d \/
     (BufferedOrigin.buffered c = true /\ BufferedOrigin.generic_ask w (program A) (addr A) (table A) c how site b xs m p u F thread d)) ->
@@ -68,19 +67,21 @@ Definition packet_by effect := forall j q p u site b xs m F thread d r v,
   SelectCrossProtect.slots_at (BufferedOrigin.lender c) v /\ exists o t,
     PacketRoot.packet_delivery effect (fun K => SelectFramedSafety.returned_slots (rebind w d) F child v K t)
       F (rebind w d) (env (files j)) child k v o t /\ LinkedIR.accepted effect (env A) site xs m o t /\ History.paid w m t.
+Definition packet_by := @packet_with None.
 Definition Packet := packet_by E.
 Definition requested j n x u receive := getter_request files w c i j n x u receive \/
   (x = ins0 "call" [plt (getter_symbol (name_text n))] /\ BufferedGetter.request files w c how i j n u receive).
 Definition Offer := forall j q p x u n receive,
   getter_route files locate i j q n -> helper_form x = ins0 "call" [plt (getter_symbol (name_text n))] ->
   requested j n x u receive -> JointInvariant.offer (extra:=extra) raw locate units relocate V providers start first i D j q how c p x u receive.
-Definition Visit := forall log rest j q p x u n receive v,
-  built A -> built (files j) -> entry i D c how -> ImagePolicy.prefix files locate relocate i c p u ->
+Definition Visit_with {loader} := forall log rest j q p x u n receive v,
+  built A -> built (files j) -> reached loader i D c how -> ImagePolicy.prefix files locate relocate i c p u ->
   Push.crossing files locate relocate start first (BufferedOrigin.lender first) log i p u j q v ->
   nth_error (code A) p = Some x -> foreign files locate relocate i x u = Some (j,q) -> pushable files i p u ->
   GetterCut.physical raw locate relocate V providers i D j q how c p x u ->
   getter_route files locate i j q n -> helper_form x = ins0 "call" [plt (getter_symbol (name_text n))] ->
   requested j n x u receive ->
   JointInvariant.visit (extra:=extra) raw locate relocate V providers first ((Suspend i (S p) D c receive,how)::rest) j i D c how q v.
+Definition Visit := @Visit_with None.
 End Rows.
 End PrivateRoots.

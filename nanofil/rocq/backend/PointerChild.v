@@ -3,7 +3,7 @@
     caller's stack limits and must return through the same address. *)
 From Stdlib Require Import List String ZArith Lia.
 From Nanofil Require Import Term Syntax Semantics Steps ExternalMachine.
-From Backend Require PointerRuntime DirectInventory LinkedIR LinkedPacket.
+From Backend Require PointerRuntime DirectInventory LinkedIR LinkedPacket ColdRequest.
 From Backend Require BufferedAccess BufferedChildDirect BufferedChildFixed MissEntry.
 From Backend Require Import Asm Layout Amd64Machine Amd64Flow Amd64ProcedureLoop Amd64File Gimso
   SelectTerms SelectRep SelectRuntime SelectImport SelectCrossEdge FunctionImage ImageViews ImageExtended FileCuts.
@@ -26,21 +26,22 @@ Variable first : function_call.
 Let owner := DirectManifest.owner providers.
 Let files := NextChoice.image raw owner V.
 Let L := NextChoice.links files owner.
-Let entry := JointInvariant.entry (extra:=extra) raw locate units relocate V providers start first.
-Let called := NativeEntry.called_at_roots (extra:=extra) files locate units relocate V L start first.
 Hypothesis PlainBinding : JointFamilies.binding_ok (extra:=extra) raw locate units relocate V providers start first.
 Hypothesis Good : forall i, built (files i).
 Hypothesis Laws : forall i, view_laws files V i.
 Hypothesis Check : forallb (fun i => DirectEntry.check V first i (program (files i))) (Ownership.enumerate count) = true.
 Hypothesis Runtime : PointerRuntime.reached (extra:=extra) raw locate units relocate V providers start first.
-Lemma sender_for i D c how : PointerBinding.valid c how -> entry i D c how ->
+Lemma sender_with {loader} i D c how : PointerBinding.valid c how ->
+  JointInvariant.entry_with (extra:=extra) (loader:=loader) raw locate units relocate V providers start first i D c how ->
   FixedSender.ready (active_world V i D) (program (files i)) c how.
 Proof.
   intros Binding (_ & _ & Act & _). split; [exact (proj1 Act)|].
   destruct (BufferedOrigin.fixed_buffer c) eqn:B; [exact (proj2 (proj2 Act B))|].
   rewrite (Binding B). exact I.
 Qed.
-Lemma sender i D c how : entry i D c how -> FixedSender.ready (active_world V i D) (program (files i)) c how.
+Definition sender_for := @sender_with None.
+Lemma sender i D c how : JointInvariant.entry (extra:=extra) raw locate units relocate V providers start first i D c how ->
+  FixedSender.ready (active_world V i D) (program (files i)) c how.
 Proof.
   intro Entry. exact (sender_for _ _ _ _ (PlainBinding _ _ _ _ (proj1 Entry)) Entry).
 Qed.
@@ -63,9 +64,13 @@ Proof.
   exact (conj Inventory (proj1 (forallb_forall _ _) All _ Member)).
 Qed.
 
+Section History.
+Context {loader : option ColdRequest.snapshot}.
+Let entry := JointInvariant.entry_with (extra:=extra) (loader:=loader) raw locate units relocate V providers start first.
+Let called := NativeEntry.called_at_with (extra:=extra) (loader:=loader) files locate units relocate V L start first.
 (** The caller may have converted its own arguments before making this
     call. Both entry rules preserve the stack and the registered roots. *)
-Lemma fast_by (Run : PointerRuntime.reached (extra:=extra) raw locate units relocate V providers start first)
+Lemma fast_by_with (Run : PointerRuntime.reached_with (extra:=extra) (loader:=loader) raw locate units relocate V providers start first)
     i D c how (Targets : targets i c how) p u j q site b xs ys m F thread d :
   let A := files i in let B := files j in let w := active_world V i D in
   let k := address_of (addr A) (S p) in let child := invoke b ys m u k in
@@ -116,7 +121,8 @@ Proof.
     destruct Frame as [->|(_ & _ & [_ High] & _)]; lia.
 Qed.
 
-Lemma fast i D c how p u j q site b xs ys m F thread d :
+Lemma fast_with (Run : PointerRuntime.reached_with (extra:=extra) (loader:=loader) raw locate units relocate V providers start first)
+    i D c how p u j q site b xs ys m F thread d :
   let A := files i in let B := files j in let w := active_world V i D in
   let k := address_of (addr A) (S p) in let child := invoke b ys m u k in
   entry i D c how -> FixedSender.ready w (program A) c how ->
@@ -127,42 +133,50 @@ Lemma fast i D c how p u j q site b xs ys m F thread d :
   SelectReturn.caller_pc (call_machine child) = k /\ locate k = Some (i,S p) /\ BufferedOrigin.buffered child = false /\ entry j d child BufferedOrigin.ordinary.
 Proof.
   intros A B w k child Entry Ready.
-  exact (fast_by Runtime i D c how (checked_targets i c how) p u j q site b xs ys m F thread d Entry (or_introl Ready)).
+  exact (fast_by_with Run i D c how (checked_targets i c how) p u j q site b xs ys m F thread d Entry (or_introl Ready)).
 Qed.
 
 (** The tag match selects a fixed child. The child returns to the
     instruction after the call even when the parent entered by packet. *)
-Definition FastRow i D c how := forall p u j q site b xs zs m F thread d,
+Definition FastRow_with i D c how := forall p u j q site b xs zs m F thread d,
   let A := files i in let B := files j in let w := active_world V i D in
   let k := address_of (addr A) (S p) in let child := invoke b zs m u k in
-  PointerRuntime.reached (extra:=extra) raw locate units relocate V providers start first ->
+  PointerRuntime.reached_with (extra:=extra) (loader:=loader) raw locate units relocate V providers start first ->
   entry i D c how -> pushable files i p u -> i <> j -> unique_line files locate i (S p) ->
   limit u <= stack u + SelectReservation.reservation (Abi.fast_params (fn_params (callee b))) ->
   FastEvent.fast_ask_roots extra L w A B c how site b xs zs m p u F thread d q ->
   child_account files V L first extra j child BufferedOrigin.ordinary -> called j d child BufferedOrigin.ordinary ->
   SelectReturn.caller_pc (call_machine child) = k /\ locate k = Some (i,S p) /\ entry j d child BufferedOrigin.ordinary.
 
-Theorem converted_at i D c K ro site ys words rc :
+Theorem converted_at_with i D c K ro site ys words rc :
   targets i c (BufferedOrigin.packet ys (call_arguments c)) ->
   FixedActivation.admission (at_file V start) (files start) first ->
   PacketRoot.adapter c = true ->
   MissEntry.entry (active_world V i D) (program (files i)) c K ro site ys words rc ->
-  FastRow i D c (BufferedOrigin.packet ys (call_arguments c)).
+  FastRow_with i D c (BufferedOrigin.packet ys (call_arguments c)).
 Proof.
   intros Targets Initial Test Miss p u j q out b xs zs m F thread d A B w k child Run Entry Room Ne Unique Floor Ask Account Reached.
   pose proof Entry as (_ & _ & _ & _ & _ & _ & Frame & _).
   pose proof (BufferedChildDirect.converted_access raw V providers start first i D c K ro site ys words rc Initial Test Miss Frame) as Access.
-  destruct (fast_by Run i D c _ Targets p u j q out b xs zs m F thread d Entry (or_intror Access)
+  destruct (fast_by_with Run i D c _ Targets p u j q out b xs zs m F thread d Entry (or_intror Access)
     Room Ne Unique Floor Ask Account Reached) as (Pc & Here & _ & Child).
   exact (conj Pc (conj Here Child)).
 Qed.
 
-Theorem converted i D c K ro site ys words rc :
+Theorem converted_with i D c K ro site ys words rc :
   FixedActivation.admission (at_file V start) (files start) first ->
   PacketRoot.adapter c = true ->
   MissEntry.entry (active_world V i D) (program (files i)) c K ro site ys words rc ->
-  FastRow i D c (BufferedOrigin.packet ys (call_arguments c)).
-Proof. exact (converted_at i D c K ro site ys words rc (checked_targets i c _)). Qed.
+  FastRow_with i D c (BufferedOrigin.packet ys (call_arguments c)).
+Proof. exact (converted_at_with i D c K ro site ys words rc (checked_targets i c _)). Qed.
+End History.
+Definition fast_by := @fast_by_with None.
+Definition fast := @fast_with None Runtime.
+Definition FastRow := @FastRow_with None.
+Definition converted_at := @converted_at_with None.
+Definition converted := @converted_with None.
+Let entry := JointInvariant.entry (extra:=extra) raw locate units relocate V providers start first.
+Let called := NativeEntry.called_at_roots (extra:=extra) files locate units relocate V L start first.
 From Backend Require Import Amd64Procedure.
 From Backend Require Push HitCursor HitMachine Hit HitReturn JointReceipt ViewTransport SharedExit SelectFileExit ExitHistory.
 Import ListNotations.

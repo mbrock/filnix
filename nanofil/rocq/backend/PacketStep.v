@@ -31,15 +31,15 @@ Let owner := DirectManifest.owner providers.
 Let files := NextChoice.image raw owner V.
 Let L := NextChoice.links files owner.
 Let entry := JointInvariant.entry (extra:=extra) raw locate units relocate V providers start first.
-Let why := explains_extended_roots (extra:=extra) files locate units relocate V L start first.
+Let why loader := explains_with (extra:=extra) (loader:=loader) files locate units relocate V L start first.
 Hypothesis Gates : JointFamilies.Gates (extra:=extra) arms raw locate units relocate V providers library provide mark start first.
 Hypothesis Return : JointFamilies.PReturn (extra:=extra) raw locate units relocate V providers start first.
 
 (** The child starts with the return address that the machine pushed.
     The extended history records which caller supplied its arguments. *)
-Lemma ordinary (Named : SendCut.named (extra:=extra) (arms:=arms) raw V providers locate units relocate library provide mark start first)
+Lemma ordinary_with {loader} (Named : SendCut.named_with (loader:=loader) (extra:=extra) (arms:=arms) raw V providers locate units relocate library provide mark start first)
     i D c (Plain : BufferedOrigin.fixed_buffer c = false) :
-  JointFamilies.PacketRow (extra:=extra) raw locate units relocate V providers start first i D c BufferedOrigin.ordinary.
+  JointFamilies.PacketRow_with (extra:=extra) (loader:=loader) raw locate units relocate V providers start first i D c BufferedOrigin.ordinary.
 Proof.
   intros log p u j q v rest site b xs m F thread d r A B w k child receive Cross Why Entry Ask Get Def Route Unique Account.
   destruct Cross as (Run & _ & _ & op & suf & args & h & At & Step).
@@ -58,12 +58,12 @@ Proof.
   { destruct (BufferedOrigin.buffered c) eqn:Buf.
     - right. eapply BufferedEvent.named_packet; eassumption.
     - left. now apply BufferedOrigin.generic_ask_fixed in Ask. }
-  assert (Next : why (into i p u j q::log) ((Suspend i (S p) D c receive,BufferedOrigin.ordinary)::rest) j j d child BufferedOrigin.ordinary).
+  assert (Next : why loader (into i p u j q::log) ((Suspend i (S p) D c receive,BufferedOrigin.ordinary)::rest) j j d child BufferedOrigin.ordinary).
   { destruct Event as [Fixed|Packet].
     - eapply ImageExtended.generic_call; eassumption.
     - eapply ImageExtended.buffered_call; eassumption. }
   split; [exact Next|].
-  assert (Reached : NativeEntry.called_at_roots (extra:=extra) files locate units relocate V L start first j d child BufferedOrigin.ordinary).
+  assert (Reached : NativeEntry.called_at_with (extra:=extra) (loader:=loader) files locate units relocate V L start first j d child BufferedOrigin.ordinary).
   { do 2 eexists. exists q. split; [rewrite <- Machine; exact (execute files locate relocate start first log i p u op suf args h j q (Some (into i p u j q)) v Run At Step)|].
     split; [exact (proj2 (proj2 (proj2 (proj2 Route))))|exact Next]. }
   apply child_facts in Account as [Account Roots].
@@ -78,6 +78,7 @@ Proof.
     change (line_at (addr B) (SelectReturn.caller_pc (call_machine child)) = None). rewrite Pc. exact (proj2 Unique j (proj1 Get)).
 Qed.
 
+Definition ordinary := @ordinary_with None.
 Lemma push i D c how : JointFamilies.PacketRow (extra:=extra) raw locate units relocate V providers start first i D c how.
 Proof.
   intros log p u j q v rest site b xs m F thread d r A B w k child receive Cross Why Entry.

@@ -144,14 +144,17 @@ Proof.
   - right. exists start,(files start),first. split; [exact Initial|]. destruct Frame as [Same|(_ & Same & _)]; congruence.
 Qed.
 
-Lemma converted i D c K ro site ys words rc : targets i ->
+Lemma converted_with {loader}
+    (Honesty : Joint.RuntimeAtChild_with (extra:=extra) (loader:=loader) raw units V providers locate relocate start first)
+    i D c K ro site ys words rc : targets i ->
   FixedActivation.admission (at_file V start) (files start) first ->
   PacketRoot.adapter c = true -> MissEntry.entry (active_world V i D) (program (files i)) c K ro site ys words rc ->
-  JointFamilies.DirectRow (extra:=extra) raw locate units relocate V providers start first i D c
+  JointFamilies.DirectRow_with (extra:=extra) (loader:=loader) raw locate units relocate V providers start first i D c
     (BufferedOrigin.packet ys (call_arguments c)).
 Proof.
-  intros Targets Initial Test Entry. apply direct_access; [exact Targets|]. intros _.
+  intros Targets Initial Test Entry. apply (access_with Honesty); [exact Targets|]. intros _.
   exact (converted_access i D c K ro site ys words rc Initial Test Entry).
 Qed.
+Definition converted := @converted_with None Runtime.
 End Image.
 End PrivateRoots.

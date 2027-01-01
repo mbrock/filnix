@@ -41,7 +41,7 @@ Let files := NextChoice.image raw owner V.
 Let L := NextChoice.links files owner.
 (** A named call uses the checked route and provider table. It does
     not inspect the pointer test for any other instruction. *)
-Definition named locate units relocate library provide marks root first :=
+Definition named_with {loader} locate units relocate library provide marks root first :=
   (forall i, built (files i)) /\ placed files locate units relocate /\ LinkedRows.environments L /\
   LocalNested.targets files L /\ (forall i, view_laws files V i) /\
   PacketManifest.providers_ok raw units V providers locate relocate = true /\
@@ -49,8 +49,9 @@ Definition named locate units relocate library provide marks root first :=
   JointFamilies.checked_calls arms raw locate units relocate V providers library provide marks /\
   MarkRoute.routed raw V providers marks (JointFamilies.dyn arms) /\
   Joint.PacketLoad raw V providers locate relocate /\
-  Joint.RuntimeAtChild_roots (extra:=extra) raw units V providers locate relocate root first /\
+  Joint.RuntimeAtChild_with (extra:=extra) (loader:=loader) raw units V providers locate relocate root first /\
   (forall i, ge_free (env (files i)) = Memory.free_res).
+Definition named := @named_with None.
 Lemma named_before locate units relocate library provide marks root first :
   JointFamilies.BeforeRows (extra:=extra) arms raw locate units relocate V providers library provide marks root first ->
   named locate units relocate library provide marks root first.
@@ -66,12 +67,14 @@ Definition image_with {loader} locate units relocate root first :=
   Joint.RuntimeAtChild_with (extra:=extra) (loader:=loader) raw units V providers locate relocate root first /\
   (forall i, ge_free (env (files i)) = Memory.free_res).
 Definition image_facts := @image_with None.
-Lemma named_image locate units relocate library provide marks root first :
-  named locate units relocate library provide marks root first -> image_facts locate units relocate root first.
+Lemma named_image_with {loader} locate units relocate library provide marks root first :
+  named_with (loader:=loader) locate units relocate library provide marks root first ->
+  image_with (loader:=loader) locate units relocate root first.
 Proof.
   intros (B & P & E & T & W & _ & _ & _ & _ & _ & R & F).
   repeat (split; [assumption|]). exact F.
 Qed.
+Definition named_image := @named_image_with None.
 Definition evidence := @suspended count -> BufferedOrigin.binding -> Fin.t count -> Fin.t count ->
     SelectRuntime.footprint -> function_call -> BufferedOrigin.binding -> Amd64Machine.machine -> Prop.
 Definition mode pointer locate units relocate root first (proof : evidence) linked (services : direct_services files locate V) i D how :=

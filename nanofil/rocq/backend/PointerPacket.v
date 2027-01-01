@@ -3,7 +3,7 @@
     root guarantees to the new activation. *)
 From Stdlib Require Import List String ZArith Lia.
 From Nanofil Require Import Term Syntax Semantics Steps ExternalMachine.
-From Backend Require PointerRuntime.
+From Backend Require PointerRuntime ColdRequest.
 From Backend Require Import Asm Layout Amd64Machine Amd64Flow Amd64ProcedureLoop Amd64File Gimso
   SelectTerms SelectRep SelectRuntime SelectImport SelectCrossEdge FunctionImage ImageViews ImageExtended FileCuts.
 From Backend Require DirectManifest NextChoice BufferedOrigin BufferedEvent NativeEntry LinkedRows SelectReturn
@@ -43,18 +43,23 @@ Hypothesis Runtime : PointerRuntime.reached (extra:=extra) raw locate units relo
 Definition sends i D c how := let w := active_world V i D in let md := program (files i) in
   FixedSender.ready w md c how \/ BufferedAccess.ready w md c /\ BufferedChildFixed.stores V D i md c.
 
+Section History.
+Context {loader : option ColdRequest.snapshot}.
+Hypothesis Honesty : PointerRuntime.reached_with (extra:=extra) (loader:=loader) raw locate units relocate V providers start first.
+Let reached := JointInvariant.entry_with (extra:=extra) (loader:=loader) raw locate units relocate V providers start first.
+Let seen := NativeEntry.called_at_with (extra:=extra) (loader:=loader) files locate units relocate V L start first.
 (** The packet carries the converted arguments to the fixed entry. The
     child inherits the sender's stack limits and thread header. *)
-Lemma packet i j D d c how p u q a s cfg F ys words fr :
+Lemma packet_with i j D d c how p u q a s cfg F ys words fr :
   let w := active_world V i D in let dst := active_world V j d in let A := files i in let B := files j in
   let child := BufferedOrigin.with_arguments a ys in let bound := BufferedOrigin.packet ys (call_arguments a) in
-  entry i D c how -> sends i D c how ->
+  reached i D c how -> sends i D c how ->
   GenericMiss.generic_entry_roots files locate relocate V L extra i p u j q D c how d a s cfg F ->
   variadic_func (call_function a) = false ->
   indirect_call_conv (call_function a) (site_result s) (site_args s) (call_arguments a) = Some (Converted ys words) ->
   packet_frame (call_function a) (ys,call_arguments a) = Some fr ->
-  child_account files V L first extra j child bound -> called j d child bound ->
-  FixedActivation.target dst B child -> Room.fits (program B) (call_function a) (site_args s) = true -> entry j d child bound.
+  child_account files V L first extra j child bound -> seen j d child bound ->
+  FixedActivation.target dst B child -> Room.fits (program B) (call_function a) (site_args s) = true -> reached j d child bound.
 Proof.
   intros w dst A B child bound Entry Ready Ask Fixed Conv Bind Account Called Target Fits.
   pose proof Ask as Event.
@@ -109,7 +114,7 @@ Proof.
       apply ColdOrigin.source_entry in R as [R|R]; [exact (pointer_stable _ _ _ R)|exact (PacketRoot.Generic.pointer_stable _ _ _ R)]. }
   pose proof (Room.missed files locate relocate V L i p u j q D c how d a s cfg F ys Event Packet Fits) as Room.
   split; [exact Called|]. split; [exact Account|]. split; [exact (PointerMiss.activation files V j d a ys s Target Law Room Packet)|].
-  split; [exact (Runtime i j q D d child F thread bound Honest Pc (or_intror Reg) Called)|]. split.
+  split; [exact (Honesty i j q D d child F thread bound Honest Pc (or_intror Reg) Called)|]. split.
   - change (line_at (addr B) (SelectReturn.caller_pc (call_machine a)) = None). rewrite Ret,Cont. exact (Outside j Ne).
   - split.
     + split; [exact (eq_trans Lim Limit)|]. intros x H. pose proof (metadata_intact _ _ _ _ _ _ _ State x (ViewTransport.meta V D j i x H)) as Meta.
@@ -129,8 +134,8 @@ Qed.
 (** We need the sender's contract only for this invocation. The
     destination check supplies the adapter and its stack bound for the
     arguments that the machine actually sent. *)
-Lemma activate i p u j q D c how d child bound receive :
-  entry i D c how -> sends i D c how ->
+Lemma activate_with i p u j q D c how d child bound receive :
+  reached i D c how -> sends i D c how ->
   GenericMiss.miss_roots files locate relocate V L extra i p u j q D c how d child bound receive ->
   child_account files V L first extra j child bound -> BufferedOrigin.fixed_buffer child = true ->
   (forall a s cfg F ys words,
@@ -138,7 +143,7 @@ Lemma activate i p u j q D c how d child bound receive :
     indirect_call_conv (call_function a) (site_result s) (site_args s) (call_arguments a) = Some (Converted ys words) ->
     variadic_func (call_function a) = false -> child = BufferedOrigin.with_arguments a ys ->
     FixedActivation.target (active_world V j d) (files j) child /\ Room.fits (program (files j)) (call_function a) (site_args s) = true) ->
-  called j d child bound -> entry j d child bound.
+  seen j d child bound -> reached j d child bound.
 Proof.
   intros Entry Ready (a & s & cfg & F & ys & words & fr & Ask & Conv & Eq & -> & Frame & _) Account On Dest Called.
   assert (Fixed : variadic_func (call_function a) = false).
@@ -148,8 +153,11 @@ Proof.
     destruct (Abi.adapter_return _); [|discriminate]. destruct (variadic_func (call_function a)); [|reflexivity].
     cbn in On. destruct (String.eqb _ _); discriminate. }
   rewrite Fixed in Eq. destruct (Dest _ _ _ _ _ _ Ask Conv Fixed Eq) as [Target Fits]. subst child.
-  exact (packet i j D d c how p u q a s cfg F ys words fr Entry Ready Ask Fixed Conv Frame Account Called Target Fits).
+  exact (packet_with i j D d c how p u q a s cfg F ys words fr Entry Ready Ask Fixed Conv Frame Account Called Target Fits).
 Qed.
+End History.
+Definition packet := @packet_with None Runtime.
+Definition activate := @activate_with None Runtime.
 
 (** The current image check supplies both facts without a new row. *)
 Lemma checked (library : id -> LibraryOffer.manifest) provide marks (arms : JointFamilies.tests count)

@@ -46,7 +46,7 @@ Proof. exact (offer_with (loader:=None) (PushPlan.actual (extra:=extra) raw V pr
 
 (** A warm getter only needs the physical stack loan. A cold getter
     also calls two helpers, which must respect the saved binding. *)
-Theorem visit : JointFamilies.GetVisit (extra:=extra) raw locate units relocate V providers start first.
+Theorem visit_with {loader} : JointFamilies.GetVisit_with (extra:=extra) (loader:=loader) raw locate units relocate V providers start first.
 Proof.
   intros i D c how log rest j q p x u n receive v (Valid & _ & _ & Env) Build
     (_ & _ & [Src _] & Honest & _) Prefix (_ & _ & _ & op & suf & args & h & Line & Step)
@@ -116,5 +116,6 @@ Proof.
       intros a s args' h' action z Instr Next. destruct (Run _ _ _ _ _ _ Instr Next) as [Go|[Back|(key & why & _ & Halt & _)]];
         [now left|right; now left|right; right; now exists key,why].
 Qed.
+Definition visit := @visit_with None.
 End Visit.
 End PrivateRoots.

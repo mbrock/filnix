@@ -4,7 +4,7 @@
 From Stdlib Require Import List String ZArith Lia.
 From Stdlib Require Fin.
 From Nanofil Require Import Term Syntax Semantics ExternalMachine Steps.
-From Backend Require PointerRuntime.
+From Backend Require PointerRuntime ColdRequest.
 From Backend Require Import SelectTerms Amd64File Gimso SelectRuntime SelectImport SelectCrossEdge
   FunctionImage ImageViews ImageExtended FileCuts Located Amd64Procedure SelectRep.
 From Backend Require DirectManifest NextChoice BufferedOrigin NativeEntry SelectReturn Joint LibraryOffer
@@ -35,11 +35,13 @@ Variable first : function_call.
 Let owner := DirectManifest.owner providers.
 Let files := NextChoice.image raw owner V.
 Let L := NextChoice.links files owner.
-Hypothesis Gates : SendCut.named (extra:=extra) (arms:=arms) raw V providers locate units relocate library provide mark start first.
-Hypothesis Runtime : PointerRuntime.reached (extra:=extra) raw locate units relocate V providers start first.
+Section History.
+Context {loader : option ColdRequest.snapshot}.
+Hypothesis Gates : SendCut.named_with (extra:=extra) (loader:=loader) (arms:=arms) raw V providers locate units relocate library provide mark start first.
+Hypothesis Runtime : PointerRuntime.reached_with (extra:=extra) (loader:=loader) raw locate units relocate V providers start first.
 Variable evidence : @SendCut.evidence count.
 Hypothesis OrdinaryExit : SendCut.ordinary (extra:=extra) raw V providers evidence.
-Theorem offer i D c how j q l site b xs ys p u F thread d :
+Theorem offer_with i D c how j q l site b xs ys p u F thread d :
   let A := files i in let w := active_world V i D in
   let B := files j in let m := lc_mem l in let k := address_of (addr A) (S p) in let child := invoke b ys m u k in
   PointerCut.cut (extra:=extra) raw V providers i D how c l site xs ->
@@ -48,7 +50,7 @@ Theorem offer i D c how j q l site b xs ys p u F thread d :
   compatible_result (fn_ret (callee b)) (Abi.result_ret (site_result site)) ->
   pushable files i p u -> unique_line files locate i (S p) ->
   limit u <= stack u + SelectReservation.reservation (Abi.fast_params (fn_params (callee b))) ->
-  JointInvariant.offer_by (extra:=extra) raw locate units relocate V providers start first evidence i D j q how c p fast_line u
+  JointInvariant.offer_with (extra:=extra) (loader:=loader) raw locate units relocate V providers start first evidence i D j q how c p fast_line u
     (fun t => SelectCrossProtect.slots_at (BufferedOrigin.lender c) t /\ exists o z,
       SelectFramedSafety.delivered_open_with (LinkedIR.E_link_roots extra L) F (rebind w d) (env B) child k t o z /\
       Joint.receipt (extra:=extra) raw V providers i D l site xs (LinkedIR.observed (site_result site) o) z).
@@ -58,7 +60,8 @@ Proof.
   pose proof Ask as (_ & _ & Ordinary & _ & _ & Find & (_ & _ & Label) & _ & _ & _ & Conv &
     (_ & _ & _ & [Prov _] & _ & _ & Enter) & _).
   pose proof Prov as (_ & _ & Base & _ & Less & _).
-  destruct (PointerCut.live_named (extra:=extra) raw V providers i locate units relocate library provide mark start first D c _ l site xs Gates Entry Cut Ordinary)
+  destruct (PointerCut.live_with (extra:=extra) raw V providers i locate units relocate start first D c _ l site xs
+    (SendCut.named_image_with raw V providers _ _ _ _ _ _ _ _ Gates) Entry Cut Ordinary)
     as (Globals & Clear & Saved).
   assert (Account : child_account files V L first extra j child BufferedOrigin.ordinary).
   { apply child_facts. split; [|destruct Saved; assumption].
@@ -78,7 +81,7 @@ Proof.
         intros ptr InY. apply (proj1 (LocalPush.unmarked _ _ _)). exact (proj1 (Forall_forall _ _) Clean (Values.WPtr ptr) InY). }
       pose proof (Clear (MarkRoute.predecessor raw locate units relocate V providers library provide mark (JointFamilies.dyn arms) (JointFamilies.local arms) Routed (proj1 Pass) Scan Built i j Edge Need)) as Empty.
       change (SelectBank.spare (shared_world V) c (LiveReturn.waiting l) m) in Bank. rewrite Empty in Bank.
-      destruct (PacketNamed.reserve_named (extra:=extra) raw locate units relocate V providers library provide mark start first Gates j Need) as [High Stable].
+      destruct (PacketNamed.reserve_with (extra:=extra) raw locate units relocate V providers library provide mark start first Gates j Need) as [High Stable].
       pose proof (proj1 (proj2 Parent Here)) as Before.
       change (SelectLocalSpace.room (local_space (shared_world V)) (call_memory c) (bound files first)) in Before.
       change (SelectLocalSpace.room (local_space (shared_world V)) m (bound files first)).
@@ -92,13 +95,13 @@ Proof.
   destruct (HitMachine.crossing files locate relocate i _ _ _ _ _ _ Step) as (Foreign & _ & Pushed & Ne & _).
   change (v = call_machine child) in Pushed. subst v.
   set (frame := Suspend i (S p) D c (FastEvent.fast_receives_roots extra L A B w d F child k site xs m)).
-  assert (Next : explains_extended_roots (extra:=extra) files locate units relocate V L start first (into i p u j q::log)
+  assert (Next : explains_with (extra:=extra) (loader:=loader) files locate units relocate V L start first (into i p u j q::log)
     ((frame,how)::rest) j j d child BufferedOrigin.ordinary).
   { eapply fast_call; [exact Why|econstructor; [exact Foreign|exact Ask]|exact Account]. }
-  assert (Called : NativeEntry.called_at_roots (extra:=extra) files locate units relocate V L start first j d child BufferedOrigin.ordinary).
+  assert (Called : NativeEntry.called_at_with (extra:=extra) (loader:=loader) files locate units relocate V L start first j d child BufferedOrigin.ordinary).
   { exists (into i p u j q::log),((frame,how)::rest),q. split; [|exact (conj Label Next)].
     exact (execute files locate relocate start first log i p u _ _ _ h j q (Some (into i p u j q)) _ Run Line Step). }
-  destruct (PointerChild.fast (extra:=extra) raw locate units relocate V providers start first Built Laws Check Runtime
+  destruct (PointerChild.fast_with (extra:=extra) raw locate units relocate V providers start first Built Laws Check Runtime
     i D c how p u j q site b xs ys m F thread d Entry Ready Room Ne Unique Floor Ask Account Called) as (Pc & Here & Off & Child).
   do 5 eexists. split; [exact Next|]. intros y _ Actual Full _.
   destruct Entry as (_ & _ & _ & _ & _ & _ & _ & Space & Within & _).
@@ -115,5 +118,7 @@ Proof.
     (Within y Full) (ExitHistory.begin _ _ m) (Book k eq_refl) Moved) as (t0 & Given & Accepted & Paid & _).
   split; [exact (Within y Full)|]. exists o,t0. split; [exact Given|exact (LiveReturn.pop (extra:=extra) raw V providers i D c l site xs _ _ Targets Saved Accepted Paid)].
 Qed.
+End History.
+Definition offer := @offer_with None.
 End Image.
 End PrivateRoots.

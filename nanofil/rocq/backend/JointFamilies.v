@@ -101,7 +101,7 @@ Definition Every := PushPlan.Every (extra:=extra) raw locate units relocate V pr
     of named call. The cursor and the two entry rules share that binding. *)
 Let reached loader := Cursor.entry_with (extra:=extra) (loader:=loader) raw locate units relocate V providers start first.
 Let entry := reached None.
-Let why := explains_extended_roots (extra:=extra) files locate units relocate V L start first.
+Let why loader := explains_with (extra:=extra) (loader:=loader) files locate units relocate V L start first.
 Definition DirectRow_with {loader} i D c how :=
   forall p u j q site b xs m F thread d name,
   let A := files i in let B := files j in let w := active_world V i D in
@@ -115,17 +115,18 @@ Definition DirectRow_with {loader} i D c how :=
   SelectReturn.caller_pc (call_machine child) = k /\ locate k = Some (i,S p) /\
   reached loader j d child BufferedOrigin.ordinary.
 Definition DirectRow := @DirectRow_with None.
-Definition PacketRow i D c how := forall log p u j q v rest site b xs m F thread d r,
+Definition PacketRow_with {loader} i D c how := forall log p u j q v rest site b xs m F thread d r,
   let A := files i in let B := files j in let w := active_world V i D in
   let k := address_of (addr A) (S p) in let child := invoke b xs m u k in
   let receive := generic_receives_roots L extra A B w d F child k site xs m in
-  Push.crossing files locate relocate start first (BufferedOrigin.lender first) log i p u j q v -> why log rest i i D c how -> entry i D c how ->
+  Push.crossing files locate relocate start first (BufferedOrigin.lender first) log i p u j q v -> why loader log rest i i D c how -> reached loader i D c how ->
   BufferedOrigin.generic_ask w (program A) (addr A) (table A) c how site b xs m p u F thread d ->
   getter_route files locate i j r (site_name site) -> defines_packet B site -> generic_route L A B site b q ->
   unique_line files locate i (S p) -> child_account files V L first extra j child BufferedOrigin.ordinary ->
   v = call_machine child /\ SelectReturn.caller_pc (call_machine child) = k /\
-  why (into i p u j q::log) ((Suspend i (S p) D c receive,how)::rest) j j d child BufferedOrigin.ordinary /\
-  entry j d child BufferedOrigin.ordinary.
+  why loader (into i p u j q::log) ((Suspend i (S p) D c receive,how)::rest) j j d child BufferedOrigin.ordinary /\
+  reached loader j d child BufferedOrigin.ordinary.
+Definition PacketRow := @PacketRow_with None.
 Definition FixedRows := forall i D c how,
   NativeEntry.called_at_roots (extra:=extra) files locate units relocate V L start first i D c how ->
   BufferedOrigin.fixed_buffer c = true ->
@@ -164,11 +165,13 @@ Qed.
 Lemma bindings : Gates -> binding_ok.
 Proof. intro G. exact (bindings_before (before_rows G)). Qed.
 Definition DReturn := forall i D c how, Returns.Direct (extra:=extra) raw locate units relocate V providers start first i D c how.
-Definition packet_return effect := forall i D c how,
-  Returns.packet_by (extra:=extra) raw locate units relocate V providers start first i D c how effect.
+Definition packet_return_with {loader} effect := forall i D c how,
+  Returns.packet_with (extra:=extra) (loader:=loader) raw locate units relocate V providers start first i D c how effect.
+Definition packet_return := @packet_return_with None.
 Definition PReturn := packet_return (LinkedIR.E_link_roots extra L).
 Definition GetOffer := forall i D c how, Returns.Offer (extra:=extra) raw locate units relocate V providers start first i D c how.
-Definition GetVisit := forall i D c how, Returns.Visit (extra:=extra) raw locate units relocate V providers start first i D c how.
+Definition GetVisit_with {loader} := forall i D c how, Returns.Visit_with (extra:=extra) (loader:=loader) raw locate units relocate V providers start first i D c how.
+Definition GetVisit := @GetVisit_with None.
 Definition Pop := forall i D c l site xs o t, Locals.suspended (extra:=extra) raw V providers i D c l site xs ->
   LinkedIR.accepted (LinkedIR.E_link_roots extra L) (env (files i)) site xs (Located.lc_mem l) o t ->
   History.paid (active_world V i D) (Located.lc_mem l) t -> Joint.receipt (extra:=extra) raw V providers i D l site xs o t.

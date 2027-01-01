@@ -69,8 +69,8 @@ Qed.
 (** The physical argument cells agree with the provider's fixed
     prefix. The caller can therefore accept the adapter's result
     without converting any of those arguments. *)
-Theorem packet_by E (Erase : LinkedIR.includes E (LinkedIR.E_link_roots extra L)) (Close : ThroughPacket.closes L E) :
-  JointFamilies.packet_return (extra:=extra) raw locate units relocate V providers start first E.
+Theorem packet_with {loader} E (Erase : LinkedIR.includes E (LinkedIR.E_link_roots extra L)) (Close : ThroughPacket.closes L E) :
+  JointFamilies.packet_return_with (extra:=extra) (loader:=loader) raw locate units relocate V providers start first E.
 Proof.
   intros i D c how j q p u site b xs m F thread d r v k child Envs Scan
     (_ & _ & _ & _ & _ & _ & _ & Space & Within & _) _ _ _ (Link & _ & Found & Label & _) Ask (o & last & Done) Full.
@@ -101,9 +101,11 @@ Proof.
     as (Delivery & Accepted & Paid & _).
   exists o,last. exact (conj Delivery (conj Accepted Paid)).
 Qed.
+Definition packet_by := @packet_with None.
 Corollary packet : JointFamilies.PReturn (extra:=extra) raw locate units relocate V providers start first.
 Proof. exact (packet_by _ (fun _ _ _ _ _ _ h => h) (LinkedIR.compiled_return_roots extra L)). Qed.
-Corollary framed_packet : JointFamilies.packet_return (extra:=extra) raw locate units relocate V providers start first (ColdLinked.framed extra L).
-Proof. exact (packet_by _ (ColdLinked.linked extra L) (ColdProduce.compiled extra L)). Qed.
+Corollary framed_with {loader} : JointFamilies.packet_return_with (extra:=extra) (loader:=loader) raw locate units relocate V providers start first (ColdLinked.framed extra L).
+Proof. exact (packet_with _ (ColdLinked.linked extra L) (ColdProduce.compiled extra L)). Qed.
+Definition framed_packet := @framed_with None.
 End Image.
 End PrivateRoots.
