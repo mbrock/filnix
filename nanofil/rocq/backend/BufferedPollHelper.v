@@ -10,7 +10,7 @@ From Backend Require Import Asm Plan Layout Regs Amd64Word Amd64Memory Amd64Mach
   SelectFile SelectDriver SelectRuntime SelectRuntimePoll SelectRetained SelectStack.
 From Backend Require Import SelectRouting.
 From Backend Require Import SelectPoll Amd64AuditCompiler.
-From Backend Require BufferedBase FixedSender BufferedOrigin BufferedHeld SelectExternal BufferEntry
+From Backend Require BufferedAccess BufferedBase FixedSender BufferedOrigin BufferedHeld SelectExternal BufferEntry
   PacketTransfer.
 Import ListNotations.
 Local Open Scope string_scope.
@@ -18,7 +18,7 @@ Local Open Scope Z_scope.
 
 (** The helper preserves the caller's roots and the stack above the origin. *)
 Lemma poll_return w md c l K ro arrays rt v t :
-  BufferedBase.ready w md c -> helper_prefix c v ->
+  BufferedAccess.ready w md c -> helper_prefix c v ->
   honest w rt -> valid_call w poll_helper v -> borrows w (PacketTransfer.physical c) poll_helper v ->
   call_helper rt poll_helper v = Some t -> retained_on w md c l v K ro arrays ->
   rooted w K v (reg64_at v RSI) (lc_mem l) -> FixedSender.backed c v ->
@@ -36,7 +36,7 @@ Proof.
   split; [exact Conv|]. split.
   { constructor; try assumption; [now apply (Stable _ Loan)|exact (cache_unchanged _ _ _ _ _ _ Data Caches)|
       exact (Protect _ Loan Meta)|exact (Rules _ Loan Shadows)|eapply keep_metadata; eassumption|].
-    eapply BufferedHeld.helper with (name:=poll_helper); [exact Ready|exact H|exact Valid|exact Loan|exact Call|exact Prefix|eassumption|exact Held|apply (Space _ Loan)|auto|].
+    eapply BufferedHeld.helper_access with (name:=poll_helper); [exact Ready|exact H|exact Valid|exact Loan|exact Call|exact Prefix|eassumption|exact Held|apply (Space _ Loan)|auto|].
     intros lw cap Same Lower. eapply home_change; [exact Lower|reflexivity|auto|auto|auto|exact Same]. }
   split.
   { intros x L. rewrite Maps; [now apply Map|].
@@ -54,7 +54,7 @@ Let s := call_machine c.
     two registers it can overwrite. *)
 Theorem slow_poll_by pc l pm rc entry links st K ro arrays v origin :
   let cx := rc_cx rc in let p := top v + 8 in
-  BufferedBase.setup w md c inner -> honest w rt -> compiles_to_amd64 md code -> returns_outside a c /\ BufferedBase.support w md os a mode c ->
+  BufferedAccess.setup w md c inner -> honest w rt -> compiles_to_amd64 md code -> returns_outside a c /\ BufferedBase.support w md os a mode c ->
   reaches mode c pc v -> nth_error code pc = Some (ins0 "call" [plt poll_helper]) ->
   limit s <= stack v <= stack s -> stack v mod 16 = 0 ->
   chain md (call_machine inner) (lc_callers l) entry v links -> protected pm rc entry v ->
@@ -72,10 +72,10 @@ Theorem slow_poll_by pc l pm rc entry links st K ro arrays v origin :
     homes pm rc entry (after_poll st u) u /\ frame rc entry u.
 Proof.
   intros cx p Setup H Comp [Out Sites] Reach Here Range Align Chain Protect Framed NZ Homes Frame State Roots Map Addr Lo Hi Sep Access.
-  pose proof (BufferedBase.public _ _ _ _ Setup) as Ready.
-  pose proof (BufferedBase.preserve _ _ _ Ready) as Preserve.
-  pose proof (proj1 (BufferedBase.private_root _ _ _ _ Setup)) as Below.
-  destruct (BufferedBase.private_root _ _ _ _ Setup) as (_ & _ & T & Lim & Top & _).
+  pose proof (BufferedAccess.public _ _ _ _ Setup) as Ready.
+  pose proof (BufferedAccess.preserve _ _ _ Ready) as Preserve.
+  pose proof (proj1 (BufferedAccess.private_root _ _ _ _ Setup)) as Below.
+  destruct (BufferedAccess.private_root _ _ _ _ Setup) as (_ & _ & T & Lim & Top & _).
   fold s in Below,T,Lim,Top.
   destruct (chain_bounds _ _ _ _ _ _ Chain) as (Bound & _ & TLS).
   assert (Thread : reg64_at v RDI = tls s) by (rewrite <- T,<- TLS; exact (proj1 Protect)).

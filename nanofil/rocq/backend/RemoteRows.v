@@ -56,7 +56,7 @@ Proof.
   apply orb_true_iff in Ok as [Ok|Load].
   2: exact (RemoteLoad.run E w md os a ge m x c ys call K ro words rc l p u Honest Build Labels Program Ready Load Site First).
   apply orb_true_iff in Ok as [Ok|Test].
-  2: exact (RemoteBranch.branch E w md os a m ge c ys call K Build Labels Honest Program ro words rc x l p u Ready Site Test Reach First).
+  2: exact (RemoteBranch.branch E w md os a m ge c ys call K Build Labels Honest Program (conj Out Support) ro words rc x l p u Ready Site Test Reach First).
   apply orb_true_iff in Ok as [Ok|Store].
   2: exact (RemoteStore.run E w md os a ge m x c ys call K ro words rc l p u Honest Build Labels Program Ready (conj Out Support) Stable Store Site Reach First).
   apply orb_true_iff in Ok as [Ok|Alloc].

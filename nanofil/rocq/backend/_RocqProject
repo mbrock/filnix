@@ -3128,6 +3128,8 @@ RemoteSnapshot.v
 RemoteGrant.v
 RemoteAllocation.v
 RemoteStore.v
+RemotePoll.v
+ConvertedEdge.v
 RemoteBranch.v
 RemoteLoad.v
 RemoteRows.v

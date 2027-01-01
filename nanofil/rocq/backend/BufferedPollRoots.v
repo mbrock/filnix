@@ -7,7 +7,7 @@ From Nanofil Require Import Term Syntax Values Memory Semantics.
 From Backend Require Import SelectFootprint Plan Layout Regs Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Flow
   Amd64StaticUsesLines Located LocatedAllocation LocatedNeed Gimso SelectRep SelectStack SelectReturn
   SelectRetained SelectRuntime SelectRuntimePoll SelectPoll SelectCollect.
-From Backend Require BufferedBase FixedSender BufferedPins BufferedScan SelectPollFrame SelectSuspended.
+From Backend Require BufferedAccess BufferedBase FixedSender BufferedPins BufferedScan SelectPollFrame SelectSuspended.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope Z_scope.
@@ -19,7 +19,7 @@ Theorem prepare_poll w md rt c inner l s u ls loc which pl rc K ro arrays :
   let outer := call_machine c in let lf := lc_frame l in let f := lf_fn lf in let sy := Abi.module_symbols md in
   let pm := function_placement sy f in let m := lc_mem l in
   let arg := fun h => set_reg S64 RSI loc (tested u (tls outer) h) in
-  validated md -> plain_module md -> no_dropped_reads md -> BufferedBase.setup w md c inner -> honest w rt -> FixedSender.backed c u ->
+  validated md -> plain_module md -> no_dropped_reads md -> BufferedAccess.setup w md c inner -> honest w rt -> FixedSender.backed c u ->
   chain md (call_machine inner) (lc_callers l) s u ls -> Forall2 (SelectSuspended.caller md rt u) (lc_callers l) ls ->
   In (IFunc f) md -> Abi.lower_function sy f = Some pl -> allocated_context sy f pl = Some rc ->
   SelectPollFrame.check pm rc = true -> exit_area rc s u -> body pm rc s (lf_store lf) u -> stack s mod 16 = 8 ->
@@ -36,11 +36,11 @@ Theorem prepare_poll w md rt c inner l s u ls loc which pl rc K ro arrays :
     stack v <= p /\ p + 8 <= stack s /\ (stack outer + 8 <= tls outer \/ tls outer + 24 <= stack v) /\ accessible S64 p outer = true.
 Proof.
   intros outer lf f sy pm m arg Valid Plain Reads Setup Honest Map Chain Parents Fn Plan Ctx Test Area Body Align Kind Symbol Range Keep Active Scanned Wait.
-  pose proof (BufferedBase.public _ _ _ _ Setup) as Ready.
-  pose proof (BufferedBase.preserve _ _ _ Ready) as Preserve.
-  pose proof (proj1 (BufferedBase.private_root _ _ _ _ Setup)) as Below.
-  destruct (BufferedBase.private_root _ _ _ _ Setup) as (_ & _ & T & Lim & Top & _).
-  destruct (BufferedBase.limits _ _ _ Ready) as (_ & Apart & _).
+  pose proof (BufferedAccess.public _ _ _ _ Setup) as Ready.
+  pose proof (BufferedAccess.preserve _ _ _ Ready) as Preserve.
+  pose proof (proj1 (BufferedAccess.private_root _ _ _ _ Setup)) as Below.
+  destruct (BufferedAccess.private_root _ _ _ _ Setup) as (_ & _ & T & Lim & Top & _).
+  destruct (BufferedAccess.limits _ _ _ Ready) as (_ & Apart & _).
   fold outer in Below,T,Lim,Top,Apart.
   destruct (chain_bounds _ _ _ _ _ _ Chain) as (High & Limit & TLS).
   set (v := arg (fun _ => false)).
@@ -51,7 +51,7 @@ Proof.
     rewrite get_set_reg_same by easy. apply wrap_small,get_reg_range. }
   assert (Exit : exit_area rc s v) by (destruct Area; now constructor).
   destruct (SelectPollFrame.slow_frame_by outer pm rc s _ v Apart
-    (fun p => BufferedScan.stack_word _ _ _ outer p Ready ltac:(intros x X; reflexivity))
+    (fun p => BufferedScan.stack_word_access _ _ _ outer p Ready ltac:(intros x X; reflexivity))
     Test Exit (Frame _) ltac:(lia) ltac:(lia) ltac:(lia) Align Thread)
     as (Bounds & Aligned & Protect & NZ & Addr & Low & Hi & Sep & Access).
   pose proof (chain_bytes _ _ _ _ _ _ v Chain eq_refl) as Later.
@@ -62,10 +62,10 @@ Proof.
   assert (Saved : top (call_machine inner) = top outer).
   { change (top_link (call_machine inner) (call_machine inner) = top_link outer outer). unfold top_link. now rewrite T. }
   assert (Frozen : forall i, pins (registered_frame w) i -> frozen (private (registered_frame w)) outer (addr i)).
-  { exact (BufferedPins.frozen_at _ _ _ Ready). }
+  { exact (BufferedPins.frozen_at_access _ _ _ Ready). }
   destruct (collect_frame_by w md rt c inner l s v ls loc which pl rc K ro arrays (lf_store lf)
-    Valid Plain Reads Preserve Honest Frozen (BufferedScan.frozen_handles _ _ _ Ready)
-    ltac:(intros p Low' Up; apply (BufferedScan.stack_word _ _ _ u p Ready Map); fold outer; lia)
+    Valid Plain Reads Preserve Honest Frozen (BufferedScan.frozen_handles_access _ _ _ Ready)
+    ltac:(intros p Low' Up; apply (BufferedScan.stack_word_access _ _ _ u p Ready Map); fold outer; lia)
     T Saved Later All
     ltac:(lia) Thread NZ Fn Plan Ctx Framed (Frame _) Kind Symbol
     (retained_change_by _ _ _ _ _ v _ _ _ Preserve Keep eq_refl ltac:(intros; split; reflexivity))

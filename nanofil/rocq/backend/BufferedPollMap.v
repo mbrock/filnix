@@ -8,13 +8,13 @@ From Backend Require Import Plan Layout Regs Amd64Word Amd64Memory Amd64Machine 
   SelectStack SelectReturn SelectRetained SelectInv SelectMap SelectMapStack SelectMapKeep SelectMapHelper SelectPoll.
 Local Open Scope Z_scope.
 From Backend Require Import SelectMapPoll.
-From Backend Require BufferedBase FixedSender BufferedScan PacketTransfer SelectAuxKeep.
+From Backend Require BufferedAccess BufferedBase FixedSender BufferedScan PacketTransfer SelectAuxKeep.
 
 (** Restoring the origin changes one word outside the scanned slots. *)
 Lemma slow_map w md os rt (a : addresses rt (output_lines os)) c inner s l u K ro arrays pl rc ls next loc flags t origin :
   let base := call_machine c in let f := lf_fn (lc_frame l) in
   let arg := set_reg S64 RSI loc (tested u (tls base) flags) in let v := restore (rc_cx rc) t origin in
-  validated md -> BufferedBase.setup w md c inner -> honest w rt -> FixedSender.backed c u -> In (IFunc f) md ->
+  validated md -> BufferedAccess.setup w md c inner -> honest w rt -> FixedSender.backed c u -> In (IFunc f) md ->
   Abi.lower_function (Abi.module_symbols md) f = Some pl -> allocated_context (Abi.module_symbols md) f pl = Some rc ->
   active_frame w md os a inner s l u -> retained_on w md c l u K ro arrays -> mapped_slots w base K (lc_mem l) u ->
   chain md (call_machine inner) (lc_callers l) s u ls -> frame rc s u -> rc_framed rc = true ->
@@ -26,10 +26,10 @@ Lemma slow_map w md os rt (a : addresses rt (output_lines os)) c inner s l u K r
   mapped_slots w base K (lc_mem l) v.
 Proof.
   intros base f arg v Valid Setup H Back Fn Plan Ctx State Heap Scanned Chain Frame Framed Call Loan Run Range NZ Addr High Sep Meta Map Eq After.
-  pose proof (BufferedBase.public _ _ _ _ Setup) as Ready.
-  pose proof (BufferedBase.preserve _ _ _ Ready) as Preserve.
-  pose proof (proj1 (BufferedBase.private_root _ _ _ _ Setup)) as Below.
-  destruct (BufferedBase.private_root _ _ _ _ Setup) as (_ & _ & T & _ & Saved & _).
+  pose proof (BufferedAccess.public _ _ _ _ Setup) as Ready.
+  pose proof (BufferedAccess.preserve _ _ _ Ready) as Preserve.
+  pose proof (proj1 (BufferedAccess.private_root _ _ _ _ Setup)) as Below.
+  destruct (BufferedAccess.private_root _ _ _ _ Setup) as (_ & _ & T & _ & Saved & _).
   fold base in Below,T,Saved.
   destruct (argument_top base u flags loc) as [Thread Top]. fold arg in Thread,Top.
   destruct (chain_bounds _ _ _ _ _ _ Chain) as (Limit & _ & TLS).
@@ -42,7 +42,7 @@ Proof.
   destruct (poll_ok _ _ H K _ _ Call Run) as [Conv _].
   destruct (restore_call (rc_cx rc) _ _ origin Conv Addr ltac:(change (top arg+16 <= tls arg+16 \/ tls arg+24 <= top arg+8); lia)) as [Store _].
   pose proof (linked_origins _ _ H) as Origins.
-  pose proof (proj1 (BufferedScan.active_shape _ _ _ _ a inner c s l u K ro arrays Valid Setup Origins Back Fn State Heap (proj1 Scanned))) as Shape.
+  pose proof (proj1 (BufferedScan.active_shape_access _ _ _ _ a inner c s l u K ro arrays Valid Setup Origins Back Fn State Heap (proj1 Scanned))) as Shape.
   eapply (resume_map_by w md os rt a c inner s l u v K ro arrays pl rc next K Preserve Origins T Shape Fn Plan Ctx Framed State Heap Scanned);
     [|exact Meta| | | |exact Eq|exact After|auto|auto].
   - unfold helper_prefix. cbn zeta. fold base.
@@ -56,7 +56,7 @@ Proof.
     + lia.
     + unfold frame_storage. rewrite T. exact Storage.
     + now rewrite <- Top.
-  - apply (BufferedScan.stack_word w md c _ _ Ready Map); unfold stack_slack; fold base; lia.
+  - apply (BufferedScan.stack_word_access w md c _ _ Ready Map); unfold stack_slack; fold base; lia.
   - fold base. intros p o Path Above Listed q Cell Away.
     assert (Hi : top arg <= p).
     { rewrite Top. apply split_chain in Path; [|lia]. destruct Path as [[-> _]|Old]; [lia|].

@@ -7,7 +7,7 @@ From Backend Require Import SelectFootprint Plan Layout Regs Amd64Word Amd64Memo
   Amd64Flow Amd64Poll Amd64StaticUsesLines Amd64File Amd64AuditCompiler Located LocatedAllocation Gimso SelectTerms SelectRep
   SelectStack SelectInv SelectDriver SelectWindows SelectCopy SelectJump SelectMoves SelectReturn
   SelectRuntime SelectRuntimePoll SelectPoll SelectPollLinks Fuse.
-From Backend Require BufferedBase FixedSender BufferedPins BufferedScan SelectSuspended SelectPollFrame PacketTransfer.
+From Backend Require BufferedAccess BufferedBase FixedSender BufferedPins BufferedScan SelectSuspended SelectPollFrame PacketTransfer.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope list_scope.
@@ -18,7 +18,7 @@ From Backend Require Import SelectPollStep SelectRetained.
 Lemma resume_poll w md os rt (a : addresses rt (output_lines os)) c inner s l u v next pl rc ls loc origin :
   let outer := call_machine c in let f := lf_fn (lc_frame l) in let sy := Abi.module_symbols md in
   let pm := function_placement sy f in let st := lf_store (lc_frame l) in
-  BufferedBase.setup w md c inner -> honest w rt -> active_frame w md os a inner s l u -> FixedSender.backed c u -> FixedSender.backed c v ->
+  BufferedAccess.setup w md c inner -> honest w rt -> active_frame w md os a inner s l u -> FixedSender.backed c u -> FixedSender.backed c v ->
   lf_fn (lc_frame next) = f -> lc_callers next = lc_callers l ->
   Abi.lower_function sy f = Some pl -> allocated_context sy f pl = Some rc ->
   SelectPollFrame.check pm rc = true -> body pm rc s st u -> body pm rc s (lf_store (lc_frame next)) v ->
@@ -34,16 +34,16 @@ Lemma resume_poll w md os rt (a : addresses rt (output_lines os)) c inner s l u 
   forall d, slot_ok rc s u d -> contents s v d = contents s u d.
 Proof.
   intros outer f sy pm st Setup H State Map Maps Fn CS Plan Ctx Test Old New Chain Parents Later Catch Range Hist Meta Way.
-  pose proof (BufferedBase.public _ _ _ _ Setup) as Ready.
-  pose proof (BufferedBase.preserve _ _ _ Ready) as Preserve.
-  pose proof (proj1 (BufferedBase.private_root _ _ _ _ Setup)) as Below.
-  destruct (BufferedBase.private_root _ _ _ _ Setup) as (_ & _ & T & Lim & _ ).
-  destruct (BufferedBase.limits _ _ _ Ready) as (_ & Apart & _).
+  pose proof (BufferedAccess.public _ _ _ _ Setup) as Ready.
+  pose proof (BufferedAccess.preserve _ _ _ Ready) as Preserve.
+  pose proof (proj1 (BufferedAccess.private_root _ _ _ _ Setup)) as Below.
+  destruct (BufferedAccess.private_root _ _ _ _ Setup) as (_ & _ & T & Lim & _ ).
+  destruct (BufferedAccess.limits _ _ _ Ready) as (_ & Apart & _).
   fold outer in Below,T,Lim,Apart.
   destruct (chain_bounds _ _ _ _ _ _ Chain) as (High & Limit & TLS).
   pose proof (area _ _ _ _ _ _ _ _ State _ _ Plan Ctx) as Area.
-  destruct (frame_mapping inner s u v rc (BufferedPins.backing _ _ _ _ Setup _ Map)
-    (BufferedPins.backing _ _ _ _ Setup _ Maps) High Limit TLS Area) as [Exit Slots].
+  destruct (frame_mapping inner s u v rc (BufferedPins.backing_access _ _ _ _ Setup _ Map)
+    (BufferedPins.backing_access _ _ _ _ Setup _ Maps) High Limit TLS Area) as [Exit Slots].
   assert (Framed : rc_framed rc = true) by (unfold SelectPollFrame.check in Test; rewrite !andb_true_iff in Test; tauto).
   assert (Resume : Forall2 (SelectSuspended.caller md rt v) (lc_callers l) ls /\ callers_linked w (call_machine inner) s v /\
     word_at v (tls s) = limit s /\ (exists which, In which ["n";"c"] /\
@@ -65,7 +65,7 @@ Proof.
       { rewrite TLS,T. change (get_reg S64 RDI (set_reg S64 RDI (tls outer) u) = tls outer).
         rewrite get_set_reg_same by easy. apply wrap_small,get_reg_range. }
       destruct (SelectPollFrame.slow_frame_by outer pm rc s st arg Apart
-        (fun p => BufferedScan.stack_word _ _ _ outer p Ready ltac:(intros x X; reflexivity))
+        (fun p => BufferedScan.stack_word_access _ _ _ outer p Ready ltac:(intros x X; reflexivity))
         Test Tested ltac:(now constructor) ltac:(lia) ltac:(lia) ltac:(lia)
         (entry_aligned _ _ _ _ _ _ _ _ State) Thread) as (Bounds & _ & Protect & NZ & Addr & Low & Hi & Sep & _).
       fold arg in Frame. assert (Top : top arg = frame_link rc s).

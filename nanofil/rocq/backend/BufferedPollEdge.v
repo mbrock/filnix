@@ -11,7 +11,7 @@ From Backend Require Import Asm Plan Layout Regs Amd64Word Amd64Memory Amd64Mach
   SelectFile SelectDriver SelectRuntime SelectRuntimePoll SelectRetained SelectStack.
 From Backend Require Import SelectRouting.
 From Backend Require Import SelectPoll Amd64AuditCompiler.
-From Backend Require BufferedBase FixedSender BufferEntry PacketTransfer.
+From Backend Require BufferedAccess BufferedBase FixedSender BufferEntry PacketTransfer.
 Import ListNotations.
 From Backend Require Import RootPollLines.
 From Backend Require Import BufferedPollHelper.
@@ -26,7 +26,7 @@ Theorem poll_edge_by {OutsideStep : OpenIR.effect} {rt os} (a : addresses rt (ou
   let finish := (pc + List.length (rpollcheck cx block tag))%nat in
   let run := run_by mode (OutsideStep:=OutsideStep) BufferEntry.owned result ge lo cut rep c in
   lc_mem start = lc_mem l ->
-  BufferedBase.setup w md c inner -> honest w rt -> compiles_to_amd64 md code -> returns_outside a c /\ BufferedBase.support w md os a mode c ->
+  BufferedAccess.setup w md c inner -> honest w rt -> compiles_to_amd64 md code -> returns_outside a c /\ BufferedBase.support w md os a mode c ->
   reaches mode c pc u -> placed_at code pc (rpollcheck cx block tag) ->
   (forall j, (pc < j < finish)%nat -> cut j = false) -> label_pc code (local_label cx block tag "poll") = Some finish ->
   slot cx KThread = Some d ->
@@ -55,8 +55,8 @@ Theorem poll_edge_by {OutsideStep : OpenIR.effect} {rt os} (a : addresses rt (ou
 Proof.
   intros code s cx thread saved finish run Mem Ready H Comp Out Reach Here Inside Target Slot Fit Disp Safe Map Word Range State
     Chain Homes Frame Retained Back Slow Next.
-  pose proof (BufferedBase.public _ _ _ _ Ready) as Initial.
-  pose proof (BufferedBase.preserve _ _ _ Initial) as Preserve.
+  pose proof (BufferedAccess.public _ _ _ _ Ready) as Initial.
+  pose proof (BufferedAccess.preserve _ _ _ Initial) as Preserve.
   eapply (poll_interval_by a mode ge lo cut rep result c start w md pc cx block tag d u loc origin); try eassumption.
   - intros h _ Arrive. destruct (setup_frame _ _ _ _ _ h thread loc Homes Frame) as (Home & Fr & _).
     apply (Next _ st Arrive); [|exact Back|eapply chain_bytes; [exact Chain|reflexivity]|exact Home|exact Fr|left; repeat split].
@@ -71,7 +71,7 @@ Proof.
     destruct (slow_poll_by a mode w md c inner _ _ _ _ _ _ _ _ _ _ v origin Ready H Comp Out At Call Bounds Align
       (chain_bytes _ _ _ _ _ _ v Chain eq_refl) Protect Framed NZ Home Fr Keep Roots Back Address Low High Sep Access) as (Valid & Loan & Return).
     split; [exact Valid|]. split.
-    { left. destruct (BufferedBase.limits _ _ _ Initial) as (Floor & _).
+    { left. destruct (BufferedAccess.limits _ _ _ Initial) as (Floor & _).
       pose proof (get_reg_range S64 RSP v) as Bound. fold (stack v) in Bound.
       change (limit s <= stack v <= stack s) in Bounds.
       change (0 <= limit s - stack_slack) in Floor.

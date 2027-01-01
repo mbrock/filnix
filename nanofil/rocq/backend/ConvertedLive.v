@@ -106,17 +106,20 @@ Qed.
 (** The adapter saves its registers above the private frame. The
     machine's slot writes preserve those bytes and the collector's map.
     Both replays follow the same instructions to the next cut. *)
-Lemma advance E w md os {rt} (a : addresses rt (output_lines os)) ge c ys l pc u next j v before flags call words ctx :
+Lemma during E w md os {rt} (a : addresses rt (output_lines os)) ge c ys l u next v inner results before flags call words ctx :
   program_ok md ge -> origin_links w rt -> MissEntry.entry w md c before flags call ys words ctx ->
-  ConvertedCut.first E w md os a ge c ys c l pc u ->
-  (exists x, SelectDriver.site os md x next j) -> item_start os md j -> frame_ready next ->
-  (exists inner, ConvertedCut.anchor w md os a c ys inner u /\ active_frame w md os a inner (call_machine inner) l u /\
-    SelectRep.active md (call_machine inner) next v /\ private_step ge (layout_of md) (call_machine inner) l u next v) ->
-  ConvertedCut.first E w md os a ge c ys c next j v.
+  lc_callers l = [] -> lf_fn (lc_frame l) = call_function c ->
+  (forall b, lf_at (lc_frame l) <> Enter b None) -> (forall b, lf_at (lc_frame next) <> Enter b None) ->
+  RemoteReplay.replay E md ge c ys l -> resident w md c l u ->
+  ConvertedCut.anchor w md os a c ys inner u -> active_frame w md os a inner (call_machine inner) l u ->
+  SelectRep.active md (call_machine inner) next v -> private_effect (call_machine inner) l u next v ->
+  local_path ge (layout_of md) results l next -> lf_locals (lc_frame next) = lf_locals (lc_frame l) ->
+  untouched_words (lo_place (layout_of md) (lf_fn (lc_frame l))) (call_machine inner) u v ->
+  slot_flow (layout_of md) (call_machine inner) l u (lf_store (lc_frame next)) v results ->
+  resident w md c next v /\ active_frame w md os a inner (call_machine inner) next v /\ ConvertedCut.anchor w md os a c ys inner v.
 Proof.
   intros Program Origins ((Member & _ & _ & _ & Preserve & _) & _ & _ & _ & _ & No & _ & _ & _ & _ & _ & (_ & Apart & _) & _)
-    (_ & _ & _ & CS & Fn & Before & Actual & Types & Account & Bank & Back & Old & _)
-    Site Begin Control (inner & Anchor & Frame & After & (Mem & Callers & _ & Map & Same & Bytes) & results & Path & (Locals & _ & Words) & Slots).
+    CS Fn Before Control Actual Old Anchor Frame After (Mem & Callers & _ & Map & Same & Bytes) Path Locals Words Slots.
   pose proof Anchor as (pl0 & base0 & resume0 & _ & _ & _ & _ & Return0 & _ & _ & Loan0 & _).
   assert (Root : ProviderRoot.root c inner) by exact (conj (proj1 Return0) (conj (proj1 (proj2 Return0)) Loan0)).
   pose proof (ProviderRoot.below _ _ Root) as Low.
@@ -130,8 +133,8 @@ Proof.
   { eapply RootRecovery.change_roots; [exact Preserve|exact Old|exact Mem|exact Map|exact Private|exact Same|exact Locals| |].
     - intros. apply SelectLocalHomes.absent. now rewrite Same,Fn.
     - intros K ro _ [Demand Forward] _ Init Scan.
-      apply (proj1 (in_body w md c l u K ro (fun b => proj2 (proj2 (proj2 Before)) b None))) in Demand.
-      destruct (in_body w md c next v K ro (fun b => proj2 (proj2 (proj2 Control)) b None)) as [Next Waiting].
+      apply (proj1 (in_body w md c l u K ro Before)) in Demand.
+      destruct (in_body w md c next v K ro Control) as [Next Waiting].
       split.
       + destruct (here _ _ _ _ _ _ _ _ Frame) as (pl & rc & Plan & Ctx & Body).
         pose proof (body_frame _ _ _ _ _ Body) as Prior.
@@ -149,6 +152,27 @@ Proof.
       + destruct (local_demands E w md ge c ys _ l u next v K ro results Program Member Actual Path Slots
           (here _ _ _ _ _ _ _ _ Frame) After Metadata Mem (conj Demand Forward)) as [Live More].
         split; [exact (conj (proj2 Next Live) More)|apply Waiting]. exists []. rewrite Callers,CS. now split. }
+  split; [exact Roots|]. split; [exact Active|].
+  destruct Anchor as (pl & base & resume & Plan & Empty & Fresh & Child & Return & Addr & Tail & Loan & B & Prior & Meta & Links & Keep).
+  exists pl,base,resume. repeat first [assumption|split]. intros p Range. rewrite Bytes; [now apply Keep|right;left;lia].
+Qed.
+
+(** At the next cut both replays have crossed the same private instructions. *)
+Lemma advance E w md os {rt} (a : addresses rt (output_lines os)) ge c ys l pc u next j v before flags call words ctx :
+  program_ok md ge -> origin_links w rt -> MissEntry.entry w md c before flags call ys words ctx ->
+  ConvertedCut.first E w md os a ge c ys c l pc u ->
+  (exists x, SelectDriver.site os md x next j) -> item_start os md j -> frame_ready next ->
+  (exists inner, ConvertedCut.anchor w md os a c ys inner u /\ active_frame w md os a inner (call_machine inner) l u /\
+    SelectRep.active md (call_machine inner) next v /\ private_step ge (layout_of md) (call_machine inner) l u next v) ->
+  ConvertedCut.first E w md os a ge c ys c next j v.
+Proof.
+  intros Program Origins Entry (_ & _ & _ & CS & Fn & Before & Actual & Types & Account & Bank & Back & Old & _)
+    Site Begin Control (inner & Anchor & Frame & After & Effect & results & Path & (Locals & _ & Words) & Slots).
+  pose proof (proj1 (proj1 Entry)) as Member.
+  destruct (during E w md os a ge c ys l u next v inner results _ _ _ _ _ Program Origins Entry CS Fn
+    (fun b => proj2 (proj2 (proj2 Before)) b None) (fun b => proj2 (proj2 (proj2 Control)) b None)
+    Actual Old Anchor Frame After Effect Path Locals Words Slots) as (Roots & Active & Saved).
+  destruct Effect as (Mem & Callers & _ & Map & Same & Bytes).
   pose proof (SelectForwardKeep.regions _ _ _ _ _ Path) as Regions.
   split; [reflexivity|]. split; [exact Site|]. split; [exact Begin|]. split.
   - congruence.
@@ -157,7 +181,5 @@ Proof.
     split; [exact (RemoteReplay.local _ _ _ _ _ _ _ _ Program Member Types Path)|].
     split; [exact (Ledger.advance _ _ _ _ Account (History.same _ _ _ Regions))|].
     split; [rewrite Locals;exact (SelectBank.change _ _ _ _ _ Bank Regions)|].
-    split; [intros p H;rewrite Map;now apply Back|]. split; [exact Roots|]. exists inner. split; [|exact Active].
-    destruct Anchor as (pl & base & resume & Plan & Empty & Fresh & Child & Return & Addr & Tail & Loan & B & Prior & Meta & Links & Keep).
-    exists pl,base,resume. repeat first [assumption|split]. intros p Range. rewrite Bytes; [now apply Keep|right;left;lia].
+    split; [intros p H;rewrite Map;now apply Back|]. split; [exact Roots|]. now exists inner.
 Qed.
