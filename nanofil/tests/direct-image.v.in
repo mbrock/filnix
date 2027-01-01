@@ -3,7 +3,7 @@ From Backend Require ImageBuild ImageEnvironment ImageLines ImageViews Ownership
   DirectManifest DirectSafety DirectInventory DirectEntry DirectNarrow DirectNoLocals DirectCheck DirectFrame
   DirectSelect SelectInvoke SelectScope SelectFamilies SelectDriver ImageLocalBindings SelectRuntime
   LibraryChoice LibrarySafety DirectGetter SelectEval ImagePrivate PrivateOwners
-  EntryLinked Frozen NextChoice IndirectStartup MixedStart PortableStart.
+  EntryLinked Frozen NextChoice IndirectStartup MixedStart PortableStart FixedSlots.
 
 Definition private_prepare := ImagePrivate.prepare.
 Definition private_rows := ImagePrivate.providers_ok.
@@ -57,8 +57,13 @@ Definition mixed_owner := @DirectManifest.owner.
 Definition requested_calls := @IndirectStartup.calls.
 Definition mixed_start := @MixedStart.check.
 Definition portable_start := @PortableStart.check.
+Definition slot_inventory := @FixedSlots.inventory.
+Definition residual_words := FixedSlots.remaining.
+Definition byte_check := FixedSlots.check.
+Definition site_ptr := @PortableStart.pointer.
 Set Extraction Output Directory "extraction".
 Extraction "nanofil_backend.ml" decode_module setjmp_func Asm.rev_lines_parts module_code_allocated Amd64Compiled.force_pieces
+  slot_inventory residual_words byte_check site_ptr
   entry_select word_index record_words mixed_files mixed_owner requested_calls mixed_start portable_start
   private_prepare private_rows private_rename private_qualify private_relabel private_owners ImagePrivate.original
   getter_file getter_compiled flat_image flat_item flat_file

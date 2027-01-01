@@ -223,6 +223,9 @@ let library id n =
    relocated objects, layout.tsv, calls, pairs and table plus initial
    (registers and stack limit), state (runtime labels and frame metadata),
    headers (function entries) and snapshot (packet, roots, words and maps).
+   Portable replay merges body.words when present. For residual words
+   it needs DIR/permissions from direct-image-permissions.py. Read-only
+   mappings at entry do not establish that the runtime preserves them.
    An optional `local-space LO HI` state row declares a modeled half-open
    interval for IR local identities. EntryStorage.locals checks it against
    the initial heap and the image's bound. It adds no machine mappings
@@ -245,6 +248,15 @@ let replay_mixed () =
   let data = ref [] and keep = ref [] and handles = ref [] in
   let warm = Hashtbl.create 16 in
   let modulus = Big.power_int_positive_int 2 64 in
+  let record supplemental p w =
+    let a = z p and value = z w in
+    if Big.lt_big_int a (z "8") || Big.ge_big_int a modulus || Big.mod_big_int a (z "8") <> zero ||
+       Big.sign_big_int value < 0 || Big.ge_big_int value modulus then failwith ("invalid word: " ^ p);
+    match M.find (word_index a) !storage with
+    | None -> storage := record_words a [value] !storage
+    | Some old when old <> value -> failwith ("conflicting word: " ^ p)
+    | Some _ when not supplemental -> failwith ("repeated snapshot word: " ^ p)
+    | Some _ -> () in
   records "snapshot" (function
     | ["packet";n;a;e;r] when !packet = None -> packet := Some (z n,id (z a),id (z e),z r)
     | "frame"::p::q::o::a::n::j::k::ws when int n = List.length ws ->
@@ -260,15 +272,14 @@ let replay_mixed () =
         if seen = "1" then keep := id (z b)::!keep
     | "handle"::b::u::t::ws -> handles := (((z b,z u),z t),List.map z ws)::!handles
     | ["opaque";b] -> opaque := z b::!opaque
-    | ["word";p;w] ->
-        let a = z p and value = z w in
-        if int p < 8 || int p mod 8 <> 0 || M.mem (word_index a) !storage ||
-           Big.sign_big_int value < 0 || Big.ge_big_int value modulus then
-          failwith ("invalid or repeated word: " ^ p);
-        storage := record_words a [value] !storage
+    | ["word";p;w] -> record false p w
     | ["map";l;h] when Big.lt_big_int (z l) (z h) -> maps := (z l,z h)::!maps
     | kind::_ -> failwith ("invalid snapshot row: " ^ kind)
     | [] -> failwith "empty snapshot row");
+  if portable && Sys.file_exists (dir ^ "body.words") then
+    records "body.words" (function
+      | ["word";p;w] -> record true p w
+      | _ -> failwith "invalid body.words row");
   let n,a,e,rdx = match !packet with Some p -> p | None -> failwith "missing packet" in
   let storage = !storage and frames = List.rev !frames and globals = List.rev !globals in
   let handles = List.rev !handles and data = List.rev !data in
@@ -367,6 +378,31 @@ let replay_mixed () =
   let provide = getter_compiled count linked locate (fun i -> resolve table patches (num i)) views in
   let choices = {choose; providers; library0=library; provide; marks=(fun _ -> false)} in
   let check = if portable then begin
+    let slots = slot_inventory count raw (fun i -> image.link_unit (num i))
+      (fun i -> resolve table patches (num i)) views providers table (requested_calls count)
+      (site_ptr count raw views providers choices.marks) in
+    if not (byte_check (fun x -> observed x; mapped x) slots) then failwith "unmapped slot byte";
+    let words = residual_words (at_file count views start) (List.map fst providers) slots
+      |> List.sort_uniq Big.compare_big_int in
+    if words <> [] then begin
+      let rows = match lines "permissions" with
+        | header::rows when String.split_on_char ' ' header =
+            "entry" :: List.map Big.string_of_big_int [sp;tls;entry] -> rows
+        | _ -> failwith "permissions disagree with initial" in
+      (* The capture lists disjoint, half-open ranges in address order.
+         Check both kinds before discarding the writable ones. *)
+      let _,ranges = List.fold_left (fun (last,acc) row -> match String.split_on_char ' ' row with
+        | [("ro" | "rw") as kind;l;h] ->
+            let lo = z l and hi = z h in
+            if Big.lt_big_int lo last || Big.le_big_int hi lo || Big.gt_big_int hi modulus then
+              failwith "invalid or overlapping permission ranges";
+            hi, (if kind = "ro" then (lo,hi)::acc else acc)
+        | _ -> failwith "invalid permission row") (zero,[]) rows in
+      let readonly x = List.exists (fun (lo,hi) -> Big.le_big_int lo x && Big.lt_big_int x hi) ranges in
+      if not (byte_check readonly words) then failwith "residual byte lacks read-only mapping";
+      List.iter (fun x -> Printf.printf "read-only at entry; runtime must preserve [%s,%s)\n%!"
+        (Big.string_of_big_int x) (Big.string_of_big_int (Big.add_int_big_int 8 x))) words
+    end;
     let bindings = List.filter_map (fun r -> match r.provider, table.fast r.key1 with
       | None, Some (tag,x) -> Some (x,impl_symbol tag (name_text r.key1))
       | _ -> None) (functions table) in
