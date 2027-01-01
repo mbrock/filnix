@@ -56,7 +56,7 @@ Lemma lower_kind K m ro v lw cap : lower_on K m ro v lw cap ->
   (cap = OpaqueFn lw /\ function_header v lw) \/
   exists k i, cap = Special k i /\ lw = addr i /\ handles K k i.
 Proof.
-  intros [Data|[Named|[(b & -> & -> & Header)|Handle]]]; [left|now right; left|right; right; now left|right; right; now right].
+  intros [Data|[Named|[(b & -> & -> & Header)|Handle]]]; [left|right; now left|right; right; now left|right; right; now right].
   destruct Data as [([|b obj R] & _)|(b & obj & _ & _ & _ & -> & _)];
     unfold object_cap; try destruct (ro b); repeat split; intros; discriminate.
 Qed.
