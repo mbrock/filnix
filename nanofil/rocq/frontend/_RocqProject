@@ -34,4 +34,10 @@ COptFunctions.v
 COptKeys.v
 CGetterInput.v
 CInlineArgument.v
+CGlobalTerms.v
+CGlobalCallee.v
+CGlobalInline.v
+CGlobalCode.v
+CGlobalRounds.v
+CGlobalInput.v
 Extract.v
