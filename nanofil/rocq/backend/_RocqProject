@@ -3327,6 +3327,8 @@ ScalarFrame.v
 ScalarFrameControl.v
 CallLocations.v
 CallLocationsControl.v
+CallNormalize.v
+ScalarSaved.v
 SelectResidual.v
 SelectDischarge.v
 SelectJumpRead.v
