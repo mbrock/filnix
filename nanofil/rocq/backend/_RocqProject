@@ -2947,6 +2947,8 @@ ColdLinked.v
 ColdProduce.v
 ColdCursor.v
 ColdTable.v
+ColdMemory.v
+ColdMemoryControl.v
 EntryShadow.v
 EntrySpace.v
 EntryOpaque.v
