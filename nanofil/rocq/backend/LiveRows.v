@@ -93,22 +93,22 @@ Qed.
 
 (** Both entries reach the same IR call. We use the public function's
     membership in the file to recover the names of all live slots. *)
-Theorem caller D c l site xs u :
+Theorem invocation D c l site u :
   let w := active_world V i D in
   Joint.checked_with raw units V providers locate relocate library provide marks (JointFamilies.dyn arms) (JointFamilies.local arms) = true ->
   program_ok md ge -> In (IFunc (call_function c)) md -> SelectLiveness.reached md ge c l ->
   OpenLocated.open_reached (LinkedIR.E_link_roots extra L) md ge c l ->
   (exists K ro, SelectRetained.caller_demands w md c l u K ro) -> SelectLocalState.live w md c l u ->
   balance w true c (lc_frame l) (lc_callers l) (lc_mem l) ->
-  SelectImportRoots.call_at l site ->
-  map_option (arg_x ge (fr_env (c_frame (config_of (layout_of md) l)))) (site_args site) = Some xs ->
-  CallerCut.cut (extra:=extra) raw V providers i D BufferedOrigin.ordinary c l site xs.
+  SelectImportRoots.invocation_at l site ->
+  JointPolicy.path (private:=extra) raw V providers i BufferedOrigin.ordinary (JointInvariant.initial raw V providers i c) l /\
+  balance w true c (lc_frame l) (lc_callers l) (lc_mem l) /\ local_rows w (lc_mem l) (LiveReturn.waiting l).
 Proof.
-  intros w Pass (Valid & Plain & Reads & Env) Member Path Actual Roots Live Bank Call Args.
+  intros w Pass (Valid & Plain & Reads & Env) Member Path Actual Roots Live Bank (ins & Call & _).
   split.
   - destruct Actual as (fuel & initial & first' & Neg & (fr & store & Frame & Load & _ & Init) & Run).
     exists first'. split; [exists fr,store,fuel; exact (conj Neg (conj Frame (conj Load Init)))|exact Run].
-  - split; [exact Call|]. split; [exact Args|]. split; [exact Bank|].
+  - split; [exact Bank|].
     destruct (SelectLiveness.reached_live_member _ _ _ _ Valid Plain Reads Env Member Path)
       as (d & Link & _ & fuel & init & first & (fr & st' & Frame & _ & -> & _) & Run).
     assert (Start : stack_ok (mkConfig fr [] (call_memory c) fuel)).
@@ -127,7 +127,7 @@ Proof.
     assert (Members : In (IFunc (lf_fn (lc_frame l))) md /\ forall p, In p (lc_callers l) -> In (IFunc (lf_fn (fst p))) md).
     { destruct Link as [f e st ls why pt cs ds m ticks defs Member Stack]. split; [exact Member|].
       intros [lf pd] I. exact (LiveCut.members _ _ _ _ Stack _ (in_map (fun p => (frame_of (layout_of md) (fst p), snd p)) ds (lf,pd) I)). }
-    destruct Roots as (K & ro & Wait). unfold SelectImportRoots.call_at in Call.
+    destruct Roots as (K & ro & Wait).
     unfold SelectRetained.caller_demands in Wait. rewrite Call in Wait. destruct Wait as (links & Waiting & _).
     unfold LiveReturn.waiting. intros b Hit. rewrite map_app,in_app_iff in Hit. destruct Hit as [Here|There].
     + refine (installed _ _ _ _ Names _ b Here). intros x n obj Decl Read.
@@ -139,6 +139,24 @@ Proof.
       destruct Data as (base & Read' & Data). rewrite Read in Read'. injection Read' as <-.
       do 4 eexists. split; [exact Layout|]. exact (SelectLocalState.widen _ _ _ _ _ _ _ _ _ _ Low (Z.le_trans _ _ _ Bound High) Data).
     + exact (older _ _ _ _ _ _ _ _ Waiting Old (fun p P => plans Pass _ (proj2 Members p P)) b There).
+Qed.
+
+(** A direct call already supplies the callee's name. We combine its
+    argument values with the live slots shared by both kinds of call. *)
+Theorem caller D c l site xs u :
+  let w := active_world V i D in
+  Joint.checked_with raw units V providers locate relocate library provide marks (JointFamilies.dyn arms) (JointFamilies.local arms) = true ->
+  program_ok md ge -> In (IFunc (call_function c)) md -> SelectLiveness.reached md ge c l ->
+  OpenLocated.open_reached (LinkedIR.E_link_roots extra L) md ge c l ->
+  (exists K ro, SelectRetained.caller_demands w md c l u K ro) -> SelectLocalState.live w md c l u ->
+  balance w true c (lc_frame l) (lc_callers l) (lc_mem l) ->
+  SelectImportRoots.call_at l site ->
+  map_option (arg_x ge (fr_env (c_frame (config_of (layout_of md) l)))) (site_args site) = Some xs ->
+  CallerCut.cut (extra:=extra) raw V providers i D BufferedOrigin.ordinary c l site xs.
+Proof.
+  intros w Pass Program Member Path Actual Roots Live Bank Call Args.
+  destruct (invocation D c l site u Pass Program Member Path Actual Roots Live Bank (SelectImportRoots.direct_at _ _ Call)) as [Start Rest].
+  exact (conj Start (conj Call (conj Args Rest))).
 Qed.
 
 (** The fixed driver keeps its allocation trace for the resumption. *)

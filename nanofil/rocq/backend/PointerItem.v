@@ -9,7 +9,7 @@ From Backend Require Import Asm Text Plan Layout EmitInst Emit Regs Fuse Amd64Pr
   Amd64Labels Amd64Survives Amd64AuditCompiler Amd64Compiled Amd64LoopGuard Located
   LocatedAllocation SelectLayout SelectDriver SelectWindows SelectDirect SelectReservation
   SelectImportLane SelectImportResult SelectAdapterFrame SelectCopy SelectAccessStep
-  SelectLiveness SelectFamilies SelectRoutes SelectInv SelectResult.
+  SelectLiveness SelectFamilies SelectRoutes SelectInv SelectResult SelectFragment.
 From Backend Require SelectFastWindow SelectFastForm SelectFastStep SelectDynamicForm
   SelectIndirectSetup SelectMemoryALU SelectExternal SelectImport SelectSuspended LocatedCuts.
 Import ListNotations.
@@ -48,7 +48,7 @@ Theorem named os md ge x ord eb off op idx d p sig args size cells need results
     let here := at_inst (fn x) last locals cs (b_label b) (raw :: rest) (b_jump b) m fuel in
     let resume := resume_frame_at call (lc_frame here) last in
     In b (fn_blocks (fn x)) /\ In raw (b_insts b) /\
-    local_path ge lo [] before here /\ only_ghosts st last /\
+    local_path ge lo [] before here /\ only_ghosts st last /\ pending_locals here = pending_locals before /\
     SelectImport.indirect_site ge (config_of lo here) call /\
     SelectSuspended.call_suffix resume /\ channel_exit md os resume cs (finish os x) /\
     forall st' m', let next := resume_at here call m' st' in
@@ -106,6 +106,9 @@ Proof.
   { unfold before. rewrite Point,Src,<- app_assoc. cbn [app]. rewrite <- Rest.
     eapply rt_trans; [apply local_locations; exact Skip|exact Bind]. }
   split; [exact Only|]. split.
+  { unfold before. rewrite Point,Src,<- app_assoc. cbn [app]. rewrite <- Rest.
+    symmetry. apply skip_declarations. exact Skip. }
+  split.
   { split; [reflexivity|]. exists q,base. split; [reflexivity|]. split; [|exact (conj GlobalOk (conj Checked Find))].
     change (value_x ge (view (lo_place lo (fn x)) last) F (Tmp q) = Some (WPtr (mkPtr base (Fn n)))).
     unfold value_x. now rewrite Q. }
