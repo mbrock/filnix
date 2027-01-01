@@ -7,7 +7,7 @@ From Backend Require Import Asm Layout Amd64Machine Amd64Flow Amd64ProcedureLoop
   SelectTerms SelectRep SelectRuntime SelectImport SelectCrossEdge FunctionImage ImageViews ImageExtended FileCuts.
 From Backend Require DirectManifest NextChoice BufferedOrigin BufferedEvent NativeEntry LinkedRows SelectReturn
   DirectEntry DirectGrants Ownership StackWindow EntryCarry JointFamilies FixedActivation JointInvariant
-  PointerTarget PointerReady FastEvent FixedSender Indirect PacketRoot.
+  PointerTarget PointerReady FastEvent FixedSender Indirect PacketRoot PointerBinding.
 Local Open Scope Z_scope.
 Section Image.
 Context {extra : list Values.ptr}.
@@ -31,11 +31,16 @@ Hypothesis Good : forall i, built (files i).
 Hypothesis Laws : forall i, view_laws files V i.
 Hypothesis Check : forallb (fun i => DirectEntry.check V first i (program (files i))) (Ownership.enumerate count) = true.
 Hypothesis Runtime : Indirect.child_runtime raw V providers.
+Lemma sender_for i D c how : PointerBinding.valid c how -> entry i D c how ->
+  FixedSender.ready (active_world V i D) (program (files i)) c how.
+Proof.
+  intros Binding (_ & _ & Act & _). split; [exact (proj1 Act)|].
+  destruct (BufferedOrigin.fixed_buffer c) eqn:B; [exact (proj2 (proj2 Act B))|].
+  rewrite (Binding B). exact I.
+Qed.
 Lemma sender i D c how : entry i D c how -> FixedSender.ready (active_world V i D) (program (files i)) c how.
 Proof.
-  intros (Called & _ & Act & _). split; [exact (proj1 Act)|].
-  destruct (BufferedOrigin.fixed_buffer c) eqn:B; [exact (proj2 (proj2 Act B))|].
-  rewrite (PlainBinding _ _ _ _ Called B). exact I.
+  intro Entry. exact (sender_for _ _ _ _ (PlainBinding _ _ _ _ (proj1 Entry)) Entry).
 Qed.
 Lemma fast i D c how p u j q site b xs ys m F thread d :
   let A := files i in let B := files j in let w := active_world V i D in

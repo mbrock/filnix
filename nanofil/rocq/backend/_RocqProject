@@ -3100,6 +3100,8 @@ SetjmpSites.v
 SetjmpReturn.v
 SetjmpSitesLoop.v
 RemoteVariadic.v
+RemoteFixedRow.v
+RemoteFixedControl.v
 RemoteActivation.v
 RemoteResume.v
 RemoteReceipt.v

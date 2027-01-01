@@ -28,8 +28,8 @@ Let entry := JointInvariant.entry (extra:=extra) raw locate units relocate V pro
 Let called := NativeEntry.called_at_roots (extra:=extra) files locate units relocate V L start first.
 From Backend Require Import SelectRetained SelectContext Amd64Procedure.
 From Backend Require DirectInventory ViewTransport ColdOrigin BufferCells BufferEntry FromMiss GenericMiss
-  PointerChild PointerMiss MissPacket MissHeap PacketTransfer SelectCrossProtect Room.
-Hypothesis PlainBinding : JointFamilies.binding_ok (extra:=extra) raw locate units relocate V providers start first.
+  PointerChild PointerBinding PointerMiss MissPacket MissHeap PacketTransfer SelectCrossProtect Room
+  PointerDestination LibraryOffer PointerPlan Joint.
 Hypothesis Good : forall i, built (files i).
 Hypothesis Laws : forall i, view_laws files V i.
 Hypothesis Check : forallb (fun i => DirectEntry.check V first i (program (files i))) (Ownership.enumerate count) = true.
@@ -37,16 +37,17 @@ Hypothesis Runtime : Indirect.child_runtime raw V providers.
 Lemma packet i j D d c how p u q a s cfg F ys words fr :
   let w := active_world V i D in let dst := active_world V j d in let A := files i in let B := files j in
   let child := BufferedOrigin.with_arguments a ys in let bound := BufferedOrigin.packet ys (call_arguments a) in
-  entry i D c how -> GenericMiss.generic_entry_roots files locate relocate V L extra i p u j q D c how d a s cfg F ->
+  entry i D c how -> PointerBinding.valid c how ->
+  GenericMiss.generic_entry_roots files locate relocate V L extra i p u j q D c how d a s cfg F ->
   variadic_func (call_function a) = false ->
   indirect_call_conv (call_function a) (site_result s) (site_args s) (call_arguments a) = Some (Converted ys words) ->
   packet_frame (call_function a) (ys,call_arguments a) = Some fr ->
   child_account files V L first extra j child bound -> called j d child bound ->
   FixedActivation.target dst B child -> Room.fits (program B) (call_function a) (site_args s) = true -> entry j d child bound.
 Proof.
-  intros w dst A B child bound Entry Ask Fixed Conv Bind Account Called Target Fits.
+  intros w dst A B child bound Entry Binding Ask Fixed Conv Bind Account Called Target Fits.
   pose proof Ask as Event.
-  pose proof (PointerChild.sender raw locate units relocate V providers start first PlainBinding _ _ _ _ Entry) as Ready.
+  pose proof (PointerChild.sender_for raw locate units relocate V providers start first _ _ _ _ Binding Entry) as Ready.
   destruct Entry as (_ & _ & _ & Honest & _ & [Limit Keep] & Frame & Space & _).
   destruct Ask as (_ & _ & Route & _ & [Unique Outside] & xs & f & symbol & sig & thread & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ &
     _ & Found & _ & Test & Label & Pc & Raw & Cont & Context & [(Valid & _ & Base & Loan & Less & Links & Rows & Map) Args] & Enter & Reg & _).
@@ -100,5 +101,50 @@ Proof.
           change (limit (call_machine a) - stack_slack <= x < stack (call_machine a) + 8 + 8 * 0) in Range; lia.
       * split; [|split; [|exact Roots]; unfold child,PacketRoot.adapter; cbn [BufferedOrigin.with_arguments call_function]; rewrite Fixed;discriminate].
         intros v Full x Range. change (stack (call_machine a)+8 <= x < stack (call_machine a)+8+8*0) in Range. lia.
+Qed.
+
+(** The caller needs a valid binding only for this invocation. The
+    destination check supplies the adapter and its stack bound for the
+    arguments that the machine actually sent. *)
+Lemma activate i p u j q D c how d child bound receive :
+  entry i D c how -> PointerBinding.valid c how ->
+  GenericMiss.miss_roots files locate relocate V L extra i p u j q D c how d child bound receive ->
+  child_account files V L first extra j child bound -> BufferedOrigin.fixed_buffer child = true ->
+  (forall a s cfg F ys words,
+    GenericMiss.generic_entry_roots files locate relocate V L extra i p u j q D c how d a s cfg F ->
+    indirect_call_conv (call_function a) (site_result s) (site_args s) (call_arguments a) = Some (Converted ys words) ->
+    variadic_func (call_function a) = false -> child = BufferedOrigin.with_arguments a ys ->
+    FixedActivation.target (active_world V j d) (files j) child /\ Room.fits (program (files j)) (call_function a) (site_args s) = true) ->
+  called j d child bound -> entry j d child bound.
+Proof.
+  intros Entry Binding (a & s & cfg & F & ys & words & fr & Ask & Conv & Eq & -> & Frame & _) Account On Dest Called.
+  assert (Fixed : variadic_func (call_function a) = false).
+  { rewrite Eq in On. unfold BufferedOrigin.fixed_buffer, BufferEntry.buffer, PacketRoot.adapter in On.
+    cbn [BufferedOrigin.with_arguments call_function call_label] in On.
+    unfold BufferEntry.label, Abi.public_object in On. cbv zeta in On.
+    destruct (Abi.adapter_return _); [|discriminate]. destruct (variadic_func (call_function a)); [|reflexivity].
+    cbn in On. destruct (String.eqb _ _); discriminate. }
+  rewrite Fixed in Eq. destruct (Dest _ _ _ _ _ _ Ask Conv Fixed Eq) as [Target Fits]. subst child.
+  exact (packet i j D d c how p u q a s cfg F ys words fr Entry Binding Ask Fixed Conv Frame Account Called Target Fits).
+Qed.
+
+(** The current image check supplies both facts without a new row. *)
+Lemma checked (library : id -> LibraryOffer.manifest) provide marks (arms : JointFamilies.tests count)
+    i p u j q D c how d child bound receive :
+  PointerPlan.named_only (JointFamilies.local arms) ->
+  Joint.checked_with raw units V providers locate relocate library provide marks (JointFamilies.dyn arms) (JointFamilies.local arms) = true ->
+  Indirect.requires_roots raw locate V providers extra marks (JointFamilies.abort arms) (JointFamilies.ptr arms) ->
+  entry i D c how -> GenericMiss.miss_roots files locate relocate V L extra i p u j q D c how d child bound receive ->
+  child_account files V L first extra j child bound -> BufferedOrigin.fixed_buffer child = true ->
+  called j d child bound -> entry j d child bound.
+Proof.
+  intros Local Pass Need Entry Event Account On.
+  pose proof (PointerBinding.ordinary (extra:=extra) raw units V providers locate relocate library provide marks
+    (JointFamilies.ptr arms) (JointFamilies.local arms) (JointFamilies.abort arms) Local Pass Need start first i D c how (proj1 Entry)) as Binding.
+  refine (activate _ _ _ _ _ _ _ _ _ _ _ _ Entry Binding Event Account On _).
+  intros a s cfg F ys words Ask Conv _ Eq. pose proof Entry as (_ & _ & _ & Honest & _).
+  rewrite Eq. exact (proj2 (PointerDestination.destination (extra:=extra) raw units V providers locate relocate library provide marks
+    (JointFamilies.ptr arms) (JointFamilies.local arms) (JointFamilies.abort arms) Local Pass Need i p u j q D c how d a s cfg F ys
+    Ask Honest (FromMiss.enough _ _ _ _ _ _ Conv))).
 Qed.
 End Image.

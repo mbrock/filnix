@@ -21,7 +21,7 @@ Variable V : @views count.
 Variable providers : list (name * id).
 Variable start : id.
 Variable first : function_call.
-From Backend Require PointerForeign PointerLeave PointerPacket PointerDestination FromMiss LibraryOffer PointerRefusal PointerChild Refusal.
+From Backend Require PointerForeign PointerLeave PointerPacket PointerBinding LibraryOffer PointerRefusal PointerChild Refusal.
 Let files := NextChoice.image raw (DirectManifest.owner providers) V.
 Variable library : id -> LibraryOffer.manifest.
 Variable provide : id -> name -> bool.
@@ -51,16 +51,11 @@ Proof.
       _ & _ & _ & _ & _ & _ & Raw & _). now rewrite Raw in Path. }
   intros log0 i0 p0 u0 j0 q0 v0 rest0 D0 c0 how0 Move Parent Entry _.
   refine (PointerLeave.push (extra:=extra) raw locate units relocate V providers start first ptr Linked Services Select Envs _ _ _ _ _ _ _ _ _ _ _ Move Parent Entry _).
-  intros d child bound receive (a & s & cfg & F & ys & words & fr & Ask & Conv & -> & -> & Frame & _) Account Called.
-  pose proof Entry as (_ & _ & _ & Honest & _).
-  destruct (PointerDestination.destination (extra:=extra) raw units V providers locate relocate library provide marks ptr (JointFamilies.local arms) (JointFamilies.abort arms)
-    Local Pass Need i0 p0 u0 j0 q0 D0 c0 how0 d a s cfg F ys Ask Honest (FromMiss.enough _ _ _ _ _ _ Conv)) as (Fixed & Target & Fits).
-  rewrite Fixed in Account,Called |- *. split.
-  - pose proof Ask as (_ & _ & _ & _ & _ & xs & f & symbol & sig & thread & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ &
-      _ & _ & _ & _ & Label & _ & Raw & _).
-    subst a. unfold BufferedOrigin.fixed_buffer,BufferEntry.buffer,PacketRoot.adapter.
-    cbn [BufferedOrigin.with_arguments call_function call_label] in Fixed |- *. now rewrite Fixed,Label,String.eqb_refl.
-  - exact (PointerPacket.packet (extra:=extra) raw locate units relocate V providers start first Binding Good Laws Check Runtime
-      i0 j0 D0 d c0 how0 p0 u0 q0 a s cfg F ys words fr Entry Ask Fixed Conv Frame Account Called Target Fits).
+  intros d child bound receive Event Account Called.
+  pose proof (PointerBinding.no_miss (extra:=extra) raw units V providers locate relocate library provide marks ptr
+    (JointFamilies.local arms) (JointFamilies.abort arms) Local Pass Need _ _ _ _ _ _ _ _ _ _ _ _ Event) as On.
+  split; [exact On|].
+  exact (PointerPacket.checked (extra:=extra) raw locate units relocate V providers start first Good Laws Check Runtime
+    library provide marks arms i0 p0 u0 j0 q0 D0 c0 how0 d child bound receive Local Pass Need Entry Event Account On Called).
 Qed.
 End Image.
