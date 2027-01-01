@@ -2918,6 +2918,7 @@ ColdExclusive.v
 ColdPermission.v
 ColdAliases.v
 ColdGetter.v
+ColdRequest.v
 ColdJoint.v
 ColdAlternative.v
 ColdLocks.v

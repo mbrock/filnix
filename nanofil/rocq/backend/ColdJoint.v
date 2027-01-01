@@ -8,7 +8,7 @@ From Backend Require Import Asm Layout Amd64Machine Amd64Flow Amd64Procedure Amd
   Amd64File Amd64Checks Amd64GetterCold Located Gimso SelectTerms SelectRep SelectRuntime SelectCrossEdge
   FunctionImage ImageViews FileCuts.
 From Backend Require DirectManifest NextChoice DirectProvider DirectGrants Joint JointInvariant
-  GetterState GetterMatch BufferedOrigin BufferedVisit BufferedGetter BufferEntry PacketRoot
+  GetterState GetterMatch BufferedOrigin BufferedVisit ColdRequest BufferEntry PacketRoot
   PacketTransfer ImageOrigin ImagePolicy ImageRoutes SelectExternal SelectHelper SelectRetained
   SelectCold ImageCold ColdGetter ColdOrigin ColdVisit LinkedStack Push Frozen ImageEnvironment
   StackWindow SelectGetterRoots ImageGetterRow.
@@ -100,12 +100,11 @@ Qed.
 (** The continuation remembers the public binding. The private body
     uses the same machine and memory, even when the public entry
     received a packet instead of stack arguments. *)
-Definition reply l K ro u g := if BufferedOrigin.buffered c then
-  BufferedGetter.result files w i c l K ro u g true else cold_result files w i c l K ro u g true.
+Definition reply := ColdRequest.reply files V i D c.
 
 Lemma restore l K ro u g t : cold_result files w i d l K ro u g true t -> reply l K ro u g t.
 Proof.
-  unfold reply,d,BufferedOrigin.lender. destruct (BufferedOrigin.buffered c); [|auto].
+  unfold reply,ColdRequest.reply,d,BufferedOrigin.lender. destruct (BufferedOrigin.buffered c); [|auto].
   unfold cold_result. rewrite BufferedVisit.physical_lender.
   intros (Keep & Frame & Save & Lock & Pub & AX & DX & K' & ro' & arr' & Growth & Held & Rest).
   split; [exact Keep|]. split; [exact Frame|]. split; [exact Save|]. split; [exact Lock|].
@@ -157,11 +156,11 @@ Proof.
   destruct Bind as (_ & flag & _ & Other & _ & _ & Lookup). rewrite Import in Other. injection Other as <-.
   unfold imported_data in Import. destruct (existsb _ _) eqn:L; [|discriminate].
   assert (Keep : SelectCold.intact w d u t).
-  { unfold reply in Answer. unfold d,BufferedOrigin.lender. destruct (BufferedOrigin.buffered c) eqn:Buf.
+  { unfold reply,ColdRequest.reply in Answer. unfold d,BufferedOrigin.lender. destruct (BufferedOrigin.buffered c) eqn:Buf.
     - exact (proj1 Answer).
     - unfold BufferedOrigin.buffered in Buf. apply orb_false_iff in Buf as [Adapter _].
       unfold cold_result,ImageOrigin.lender in Answer. rewrite Adapter in Answer. exact (proj1 Answer). }
-  unfold reply in Answer. destruct (BufferedOrigin.buffered c);
+  unfold reply,ColdRequest.reply in Answer. destruct (BufferedOrigin.buffered c);
     destruct Answer as (_ & _ & Word & Lock & Pub & X & Y & K' & ro' & arr & Grow & After & _).
   all: exists (payload_base g),(object_cap (global_id (payload_base g)) true),K',ro',arr.
   all: split; [exact Lookup|]; split; [exact Keep|]; split; [now right|].

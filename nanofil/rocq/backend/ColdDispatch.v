@@ -8,7 +8,7 @@ From Backend Require Import Asm Layout Amd64Word Amd64Memory Amd64Machine Amd64S
   Amd64Flow Amd64Procedure Amd64ProcedureLoop Amd64File Amd64Checks Amd64AuditRegisters
   Amd64AuditTransfer Amd64NativeHeap Located Gimso SelectTerms SelectRep SelectRuntime
   SelectRetained SelectHelper SelectCold SelectGetter SelectGetterRoots SelectCrossEdge FunctionImage ImageViews FileCuts.
-From Backend Require ColdJoint ColdLocks ColdAlternative ColdGetter ColdPublication ColdProvider
+From Backend Require ColdRequest ColdJoint ColdLocks ColdAlternative ColdGetter ColdPublication ColdProvider
   DirectManifest NextChoice DirectProvider DirectGetter DirectGrants JointInvariant GetterState GetterMatch
   BufferedOrigin BufferedVisit PacketTransfer ImagePolicy Push LinkedStack Frozen ImageEnvironment
   StackWindow ImageGetter ImageGetterRow Ownership.
@@ -45,14 +45,8 @@ Variable gs : list Frozen.global.
 (** A miss names the table in the provider that the processor called.
     The saved result uses the caller's own frame and its original
     binding. A hit still uses the ordinary published-pair rule. *)
-Definition relocated how p q u receive := exists n l K ro arr g a its,
-  nth_error (code A) p = Some (ins0 "call" [plt (DirectProvider.sym_of n)]) /\
-  getter_route files locate i j q n /\ pushable files i p u /\ value_only_import (program A) n /\
-  DirectGetter.provided files locate relocate V i n = false /\
-  ColdGetter.request files locate relocate V T data hs s frames gs i n j q g a its l u /\
-  BufferedOrigin.source w (program A) c how /\ room c u /\
-  retained_on w (program A) c l u K ro arr /\ entry_roots w c l K u /\
-  receive = ColdJoint.reply raw V providers i D c l K ro u g.
+Definition relocated := ColdRequest.relocated files locate relocate V i j D c
+  (Some (ColdRequest.Snapshot T data hs s frames gs)).
 
 Definition receipt how p q u receive :=
   (exists n x, getter_route files locate i j q n /\ nth_error (code A) p = Some x /\
