@@ -3140,6 +3140,8 @@ ConvertedInvoke.v
 ConvertedChild.v
 ConvertedReturn.v
 ConvertedResume.v
+ConvertedScalar.v
+RemoteWide.v
 SetjmpExit.v
 SetjmpResult.v
 SetjmpExitLoop.v

@@ -23,9 +23,12 @@ Let lo := layout_of md.
 
 (** A branch writes the slots at the end of one block. A [[phi]] can
     then change which names depend on them at the next block. *)
-Lemma edge_roots_from s l u mid v next : origin_links w rt ->
-  FixedSender.ready w md c how -> program_ok md ge -> SelectLiveness.reached md ge c l ->
-  BufferedFrame.anchor w md os a tail c inner u -> resident w md c l u -> SelectLocalState.live w md c l u ->
+Lemma edge_roots_body s l u mid v next : origin_links w rt ->
+  preservation w md c -> program_ok md ge -> SelectLiveness.body_history md l ->
+  (tls (call_machine c) + 24 <= limit (call_machine c) - stack_slack \/ stack (call_machine c) + 8 <= tls (call_machine c)) ->
+  (stack (call_machine inner) < stack (call_machine c) /\ tls (call_machine inner) = tls (call_machine c) /\
+   limit (call_machine inner) = limit (call_machine c) /\ top_link (call_machine c) (call_machine inner) = top_link (call_machine c) (call_machine c)) ->
+  resident w md c l u -> SelectLocalState.live w md c l u ->
   active_frame w md os a inner s l u ->
   In (IFunc (lf_fn (lc_frame l))) md -> (forall b, lf_at (lc_frame l) <> Enter b None) ->
   SelectRep.active md s mid v ->
@@ -36,18 +39,15 @@ Lemma edge_roots_from s l u mid v next : origin_links w rt ->
   (forall K ro, body_demands w md mid v K ro -> body_demands w md next v K ro) ->
   active_frame w md os a inner s next v /\ resident w md c next v.
 Proof.
-  intros Origins Ready Program Path Anchor Roots Alive State Member First Mid
+  intros Origins Preserve Program Path Apart (Low & TLS & Limit & Top) Roots Alive State Member First Mid
     [Effect (results & Local & Slots)] After (Mem & CS & _ & Map & Fn & Bytes) Last Locals Words Transfer.
-  pose proof (proj1 (FixedPublic.inputs _ _ _ _ (proj1 Program) Ready)) as M.
-  pose proof (FixedSender.preservation _ _ _ _ Ready) as Preserve.
-  destruct (BufferedFrame.frame _ _ _ _ _ _ _ _ _ Anchor (bounds_at _ _ _ _ _ _ _ _ State)) as (Bound & Saved).
-  destruct (BufferedFrame.shape _ _ _ _ _ _ _ _ Anchor) as (Low & _ & TLS & Limit & Top & _).
+  destruct (bounds_at _ _ _ _ _ _ _ _ State) as [Height SameLimit].
+  assert (Bound : within c s) by (unfold within; lia).
   pose proof (outer_change c s u v Bound Map Bytes) as Change.
   pose proof (private_metadata_by _ _ _ _ _ Preserve Change) as Meta.
   destruct (suspended_at _ _ _ _ _ _ _ _ State) as (ls & Chain & Count).
   assert (New : active_frame w md os a inner s next v).
-  { destruct (FixedPublic.limits _ _ _ _ Ready test) as (_ & Apart & _).
-    destruct (chain_bounds _ _ _ _ _ _ Chain) as (High & Lim & Thread).
+  { destruct (chain_bounds _ _ _ _ _ _ Chain) as (High & Lim & Thread).
     eapply keep_frame_metadata; [exact Meta|lia|exact State|exact After|exact CS|exact Map|exact Fn|exact Bytes]. }
   split.
   - exact New.
@@ -79,7 +79,7 @@ Proof.
         + exact (Kept pl rc Plan Ctx).
       - rewrite Mem. rewrite (proj1 Before) in Active. intros d _. exact (flow_row _ _ _ _ _ _ _ _ _ _ _ _ Plan Ctx Slots Meta Active d).
       - now rewrite Mem. }
-    destruct (Transfer K ro (local_demands_member w md ge c s l u mid v K ro results Valid Plain Reads Env M Path Local Slots
+    destruct (Transfer K ro (local_demands_body w md ge s l u mid v K ro results Valid Plain Reads Env Path Local Slots
       (here _ _ _ _ _ _ _ _ State) Mid Meta (proj1 Effect) (conj Active Forward))) as [Live More].
     split; [exact (conj (proj2 C Live) More)|apply D]. apply B in Waiting.
     assert (Same : forall t z, suspended_demands w md c t z K ro <-> suspended_demands w md inner t z K ro).
@@ -87,6 +87,28 @@ Proof.
     apply Same. apply Same in Waiting.
     eapply local_callers; [exact Chain|exact Count| |exact (here _ _ _ _ _ _ _ _ State)|exact After|exact CS|now rewrite Mem|rewrite Mem; apply same_rows|exact Bytes|exact Meta|exact Waiting].
     eapply higher_chain; [exact Chain|]. intros. apply Bytes. lia.
+Qed.
+
+(** An ordinary caller supplies the same history from its entry arguments. *)
+Lemma edge_roots_from s l u mid v next : origin_links w rt ->
+  FixedSender.ready w md c how -> program_ok md ge -> SelectLiveness.reached md ge c l ->
+  BufferedFrame.anchor w md os a tail c inner u -> resident w md c l u -> SelectLocalState.live w md c l u ->
+  active_frame w md os a inner s l u ->
+  In (IFunc (lf_fn (lc_frame l))) md -> (forall b, lf_at (lc_frame l) <> Enter b None) ->
+  SelectRep.active md s mid v ->
+  (private_effect s l u mid v /\ exists results, local_path ge lo results l mid /\ slot_flow lo s l u (lf_store (lc_frame mid)) v results) ->
+  SelectRep.active md s next v -> private_effect s l u next v ->
+  (forall b, lf_at (lc_frame next) <> Enter b None) ->
+  lf_locals (lc_frame next) = lf_locals (lc_frame l) -> untouched_words (lo_place lo (lf_fn (lc_frame l))) s u v ->
+  (forall K ro, body_demands w md mid v K ro -> body_demands w md next v K ro) ->
+  active_frame w md os a inner s next v /\ resident w md c next v.
+Proof.
+  intros Origins Ready Program Path Anchor. pose proof Program as (V & P & R & G).
+  pose proof (proj1 (FixedPublic.inputs _ _ _ _ V Ready)) as M.
+  destruct (BufferedFrame.shape _ _ _ _ _ _ _ _ Anchor) as (Low & _ & TLS & Limit & Top & _).
+  destruct (FixedPublic.limits _ _ _ _ Ready test) as (_ & Apart & _).
+  exact (edge_roots_body s l u mid v next Origins (FixedSender.preservation _ _ _ _ Ready) Program
+    (SelectLiveness.reached_body _ _ _ _ V P R G M Path) Apart (conj Low (conj TLS (conj Limit Top)))).
 Qed.
 
 (** At the start of an item the cut supplies the public path and the

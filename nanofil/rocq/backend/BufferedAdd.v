@@ -19,10 +19,10 @@ Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope list_scope.
 Local Open Scope Z_scope.
-Theorem run_add_by {result : FileCall.exit_contract} {OutsideStep : OpenIR.effect} w md outputs {rt} (a : addresses rt (output_lines outputs)) ge (route : routing a) :
+Theorem scalar_add w md outputs {rt} (a : addresses rt (output_lines outputs)) ge (route : routing a) :
   validated md -> plain_module md -> no_dropped_reads md ->
   force_pieces (module_code_allocated md) = Some outputs ->
-  handles (OutsideStep:=OutsideStep) w md outputs a ge result route fam_add.
+  BufferedLet.scalar w md outputs a ge route fam_add.
 Proof.
   intros V Plain Keep Built. apply run_let_by.
   { apply let_stays. intros rc d k op args Ok.
@@ -68,3 +68,9 @@ Proof.
     + destruct (Finish (set_flags h eff u) eq_refl eq_refl (fun _ H => flags_body _ _ _ _ _ _ _ H)) as (next & Path & End).
       exists next. split; [exact Path|]. left. split; [reflexivity|exact End].
 Qed.
+
+Theorem run_add_by {result : FileCall.exit_contract} {OutsideStep : OpenIR.effect} w md outputs {rt} (a : addresses rt (output_lines outputs)) ge (route : routing a) :
+  validated md -> plain_module md -> no_dropped_reads md ->
+  force_pieces (module_code_allocated md) = Some outputs ->
+  handles (OutsideStep:=OutsideStep) w md outputs a ge result route fam_add.
+Proof. intros. apply BufferedLet.ordinary, scalar_add; assumption. Qed.

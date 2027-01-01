@@ -43,7 +43,30 @@ Definition handles (result : FileCall.exit_contract) (route : routing a) fam :=
     OpenLocated.open_reached OutsideStep md ge c next -> Ledger.account w (call_memory c) (lc_mem next) -> rep c next j v) ->
   run_by route (OutsideStep:=OutsideStep) BufferEntry.owned result ge (layout_of md) (cuts outputs md) rep c false l pc u.
 
-Lemma run_let_by {result : FileCall.exit_contract} (route : routing a) accept :
+(** The instruction needs the operands at this cut. The caller decides
+    how to preserve the history that supplied them at the next cut. *)
+Definition scalar (route : routing a) fam := forall x inner l pc u,
+  fam x = true -> site outputs md x l pc -> cuts outputs md pc = true ->
+  (phase w md outputs a inner l pc u \/ resume_suffix md outputs pc) -> located_operands (layout_of md) l ->
+  forall contract lender, exists entry (successor : option SelectFragment.target -> lconfig -> Prop),
+    active_frame w md outputs a inner entry l u /\
+    (forall b, lf_at (lc_frame l) <> Enter b None) /\ stays_on route (emitted x) /\ emitted x <> [] /\
+    boundaries md outputs ge x l pc (emitted x) successor /\
+    private_impl contract md lender entry a ge (layout_of md) (emitted x) l u successor.
+
+Lemma ordinary {result : FileCall.exit_contract} (route : routing a) fam : scalar route fam -> handles result route fam.
+Proof.
+  intros Step Origins saved how x c inner sites l pc u rep test Ok Site Cut Inv Reach Account Leaf.
+  pose proof Inv as [Ready _ _ Program Path _ _ _ _ Phase _ _ _].
+  assert (Here : phase w md outputs a inner l pc u \/ resume_suffix md outputs pc)
+    by (destruct Phase as [[_ P]|[R _]]; auto).
+  destruct (Step x inner l pc u Ok Site Cut Here (typed _ _ _ _ _ _ Program Ready Path) (fun _ => result c) (BufferedOrigin.lender c))
+    as (entry & successor & Rep & First & Stay & Nonempty & (Pos & Interior & Exit) & Impl).
+  exact (BufferedAdvance.lift_position OutsideStep w md outputs a ge route saved how c inner test sites result rep Leaf
+    x entry _ pc u _ _ Stay Origins Site Inv Reach Account Pos Nonempty Rep First Impl Interior Exit).
+Qed.
+
+Lemma run_let_by (route : routing a) accept :
   (forall x, let_family accept x = true -> stays_on route (emitted x)) ->
   let_sites_by w md outputs a ge route accept uniform_use ->
   (forall (contract : FileCall.exit_contract) c entry pl rc idx f st locals cs b locs rest j m fuel d k o args u,
@@ -57,24 +80,22 @@ Lemma run_let_by {result : FileCall.exit_contract} (route : routing a) accept :
     let i := Let d k o args in let lines := reinst_lines rc b (EPlain idx (PInst (FPlain i))) in
     lines <> [] /\ private_impl contract md c entry a ge lo lines
       (cursor f st locals cs b (i::locs ++ rest) j m fuel) u (after_let f locals cs b rest j m fuel)) ->
-  handles result route (let_family accept).
+  scalar route (let_family accept).
 Proof.
-  intros Stay Sites Local Origins saved how x c inner sites l pc u rep test Ok Site Cut Inv Reach Account Leaf. specialize (Stay x Ok). unfold let_family in Ok.
+  intros Stay Sites Local x inner l pc u Ok Site Cut Here Typed. specialize (Stay x Ok). unfold let_family in Ok.
   destruct (action x) as [| |ord eb off ei| |] eqn:Act; try discriminate.
   destruct ei as [idx pi|]; try discriminate. destruct pi as [fi|]; try discriminate.
   destruct fi as [i| | |]; try discriminate. destruct i as [d k o args| | | | | | | | | |]; try discriminate.
-  pose proof Inv as [Ready _ _ Program Path _ _ _ _ Phase _ _ _].
-  assert (Here : phase w md outputs a inner l pc u \/ resume_suffix md outputs pc)
-    by (destruct Phase as [[_ P]|[R _]]; auto).
-  destruct (Sites x inner l pc u _ _ _ _ _ _ _ _ Act Ok Site Cut Here (typed _ _ _ _ _ _ Program Ready Path)) as
+  destruct (Sites x inner l pc u _ _ _ _ _ _ _ _ Act Ok Site Cut Here Typed) as
     (entry & st & locals & cs & locs & rest & j & m & fuel & -> & Skip & Rep & Plan & Context & Member & Unique & Home & Input & Pos & Interior & Exit).
-  unfold emitted in Stay,Pos,Interior,Exit. rewrite Act in Stay,Pos,Interior,Exit.
-  destruct (Local (fun _ => result c) (PacketTransfer.physical c) entry _ _ idx _ st locals cs (eb_label eb) locs rest j m fuel _ _ _ _ u Skip Ok Plan Context Member Unique
+  intros contract lender. exists entry,(after_let (fn x) locals cs (eb_label eb) rest j m fuel).
+  split; [exact Rep|]. split; [discriminate|]. split; [exact Stay|].
+  destruct (Local contract lender entry _ _ idx _ st locals cs (eb_label eb) locs rest j m fuel _ _ _ _ u Skip Ok Plan Context Member Unique
     ltac:(intros r Reg; unfold has_location,integer_destination in Home; rewrite Reg in Home; apply Home; reflexivity)
     ltac:(intros n Use r Reg; specialize (Input n _ (conj Use eq_refl)); unfold has_location,integer_input in Input;
       rewrite Reg in Input; apply Input; reflexivity))
-    as (Nonempty & Impl).
-  replace (PacketTransfer.physical c) with (BufferedOrigin.lender c) in Impl by (unfold BufferedOrigin.lender; now rewrite test).
-  exact (BufferedAdvance.lift_position OutsideStep w md outputs a ge route saved how c inner test sites result rep Leaf x entry _ pc u _ _ Stay Origins Site Inv Reach Account Pos Nonempty Rep ltac:(discriminate) Impl Interior Exit).
+    as [Nonempty Impl].
+  split; [unfold emitted; now rewrite Act|]. split; [exact (conj Pos (conj Interior Exit))|].
+  unfold emitted. now rewrite Act.
 Qed.
 End Sites.

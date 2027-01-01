@@ -1,0 +1,86 @@
+(** A fixed child reads the same registers whether its caller received
+    converted arguments or ordinary ones. Its arithmetic changes the
+    current frame, while the caller's [[snapshot]] stays above it. *)
+From Stdlib Require Import List Relations ZArith Lia.
+From Nanofil Require Import Syntax Semantics ExternalMachine.
+From Backend Require Import Asm Regs Amd64Word Amd64Machine Amd64Flow Amd64Procedure Amd64File
+  Amd64AuditCompiler Amd64Compiled Located Gimso SelectTerms SelectRep SelectRuntime SelectDriver
+  SelectInv SelectRouting SelectLayout SelectWindows SelectFragment SelectFile SelectArith.
+From Backend Require BufferedAccess BufferedAdvance BufferedLet BufferedAdd BufferEntry FixedSender
+  ConvertedCut ConvertedChild ConvertedInvoke ConvertedDelivery ConvertedLive RemoteSnapshot RemoteReplay
+  MissEntry PacketTransfer ProviderLoan SelectRun SelectLocalState SelectLocalKeep.
+Import ListNotations.
+
+Section Child.
+Context (E : OpenIR.effect) (w : world) (md : Syntax.module) (os : list (list (list line)))
+  {rt : linkage} (a : addresses rt (output_lines os)) (mode : routing a) (ge : genv)
+  (c : function_call) (ys : list Values.word) (call : call_site).
+Let result := ConvertedDelivery.returned E w ge call.
+Let combined := ConvertedChild.combined E w md os a mode ge c ys call.
+Let lo := layout_of md.
+Let run := run_by mode (OutsideStep:=E) BufferEntry.owned result ge lo (cuts os md) combined c false.
+
+Lemma level s l u : SelectRep.active md s l u -> (forall b, lf_at (lc_frame l) <> Enter b None) ->
+  BufferedAccess.level l u = stack s.
+Proof.
+  intros State Exec. unfold BufferedAccess.level. pose proof (SelectLocalState.active_base _ _ _ _ State).
+  destruct (lf_at _) as [|b [pred|]|]; try lia. now elim (Exec b).
+Qed.
+
+(** The instruction proof supplies a private step and the next cut.
+    The same local path advances both IR executions. Only the outer
+    call needs the address of the saved packet. *)
+Theorem step K ro words rc fam x l pc u : origin_links w rt -> program_ok md ge ->
+  MissEntry.entry w md c K ro call ys words rc -> BufferedLet.scalar w md os a ge mode fam ->
+  fam x = true -> site os md x l pc -> cuts os md pc = true ->
+  ConvertedInvoke.nested E w md os a ge c ys c l pc u -> run l pc u.
+Proof.
+  intros Origins Program Entry Step Ok Site Cut
+    (_ & NE & Actual & Replay & Account & Bank & Map & Roots & Alive & Start & root & Anchor & Phase & Direct).
+  pose proof (proj1 (proj1 Entry)) as Member.
+  destruct (ConvertedChild.setup w md os a c ys call _ _ _ _ _ _ Entry Anchor) as [Setup _].
+  pose proof (BufferedAccess.public _ _ _ _ Setup) as Ready.
+  pose proof (BufferedAccess.private_root _ _ _ _ Setup) as (Low & _ & TLS & Limit & Top & _).
+  pose proof (BufferedAccess.limits _ _ _ Ready) as (_ & Apart & _).
+  destruct (Step x root l pc u Ok Site Cut (or_introl Phase)
+    (proj1 (ConvertedLive.typed _ _ _ _ _ _ _ _ _ _ _ Program Entry Replay)) (fun _ => result c) (PacketTransfer.physical c))
+    as (s & successor & State & First & Stay & Nonempty & (Pos & Interior & Exit) & Impl).
+  destruct Site as (X & Fn & Listing & _). pose proof (position_lines _ _ _ _ _ Listing _ _ _ Pos) as Here.
+  destruct (item_facts _ _ X) as (At & _). apply nth_error_In in At. rewrite <- Fn in At.
+  destruct (bounds_at _ _ _ _ _ _ _ _ State) as [Height Lim].
+  assert (Range : within (PacketTransfer.physical c) s) by (change ((stack s <= stack (call_machine c))%Z /\ limit s = limit (call_machine c)); lia).
+  pose proof (here _ _ _ _ _ _ _ _ State) as Before.
+  specialize (Impl Range Before). destruct (emitted x) as [|line lines]; [contradiction|].
+  refine (ProviderLoan.transfer a mode E result ge lo c (cuts os md) combined (cuts os md) (fun _ H => H) false _ pc u _).
+  refine (segment_local (ProviderLoan.restricted a mode) (PacketTransfer.physical c) ge lo (cuts os md) _ _ _ l _ _ _ _ _ Stay
+    (rt_refl _ _ _) Here eq_refl Interior (Impl pc Here)).
+  intros dst next v j Reach [[Next After] [Effect (results & Local & Keep & Slots)]] Dst.
+  destruct (Exit dst next j Reach Next Dst) as ([Stop Begin] & Site & Frame).
+  pose proof Keep as (Locals & _ & Words). pose proof Effect as (Mem & CS & _ & Mapped & Same & Bytes).
+  pose proof (fun b => proj2 (proj2 (proj2 Frame)) b None) as Last.
+  destruct (BufferedAdvance.edge_roots_body w md os a ge c root s l u next v next Origins
+    (BufferedAccess.preserve _ _ _ Ready) Program (proj1 (RemoteSnapshot.pointers _ _ _ _ _ _ _ _ _ _ _ Program Entry Replay))
+    Apart (conj Low (conj TLS (conj Limit Top))) Roots Alive State At First After
+    (conj Effect (ex_intro _ results (conj Local Slots))) After Effect Last Locals Words (fun _ _ H => H)) as [New Held].
+  split; [exact Stop|]. unfold ProviderLoan.next. rewrite Stop. apply as_tree,SelectRun.leaf. right. left.
+  split; [exact Site|]. split; [reflexivity|]. split; [now rewrite CS|].
+  split; [exact (RemoteReplay.local _ _ _ _ _ _ _ _ Program Member Actual Local)|].
+  split; [exact (RemoteReplay.local _ _ _ _ _ _ _ _ Program Member Replay Local)|].
+  split; [now rewrite Mem|]. split; [unfold balance in *; now rewrite Locals,CS,Mem|].
+  split; [unfold FixedSender.backed; now rewrite Mapped|]. split; [exact Held|]. split.
+  - eapply SelectLocalKeep.private_live; [exact Alive|exact Before|exact After|exact (area _ _ _ _ _ _ _ _ State)|exact First|exact Last|exact Mem|exact CS|exact Same|exact Keep].
+  - split; [exact Begin|]. exists root. split.
+    + eapply ConvertedChild.keep; [exact Anchor|]. intros p Range0. apply Bytes. right. left. lia.
+    + split; [apply running; [exact Frame|now exists s|exact Begin]|].
+      unfold ConvertedInvoke.direct in *. rewrite CS,Same,(level _ _ _ After Last). now rewrite (level _ _ _ Before First) in Direct.
+Qed.
+
+Theorem add K ro words rc x l pc u : origin_links w rt -> program_ok md ge ->
+  MissEntry.entry w md c K ro call ys words rc -> force_pieces (module_code_allocated md) = Some os ->
+  fam_add x = true -> site os md x l pc -> cuts os md pc = true ->
+  ConvertedInvoke.nested E w md os a ge c ys c l pc u -> run l pc u.
+Proof.
+  intros Origins Program Entry Built. pose proof Program as (V & P & R & _).
+  exact (step _ _ _ _ _ x l pc u Origins Program Entry (BufferedAdd.scalar_add w md os a ge mode V P R Built)).
+Qed.
+End Child.

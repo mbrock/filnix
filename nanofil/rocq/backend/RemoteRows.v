@@ -36,23 +36,29 @@ Definition terminal x := match action x with
   | Entry | PrivateEntry | BlockEntry _ _ => true
   | _ => fam_return x && ImageLibraryLines.ordinary (emitted x) end.
 
-Definition simple md f := forallb (fun x => negb (name_eqb (fn_name (fn x)) (fn_name f)) ||
-  terminal x || SelectCursorForm.fam_snapshot x || SelectAllocForm.fam_alloc x || RemoteStore.accepts x ||
-  RemoteBranch.accepts x || RemoteLoad.accepts x) (items md).
+Definition simple_row x := terminal x || SelectCursorForm.fam_snapshot x || SelectAllocForm.fam_alloc x ||
+  RemoteStore.accepts x || RemoteBranch.accepts x || RemoteLoad.accepts x.
 
-Lemma restart E w md os rt (a:addresses rt (output_lines os)) (m:routing a) ge c ys call K ro words rc :
+Definition checked md f test := forallb (fun x => negb (name_eqb (fn_name (fn x)) (fn_name f)) || test x) (items md).
+Definition simple md f := checked md f simple_row.
+
+Lemma current md f test x : checked md f test = true -> In x (items md) -> fn x = f -> test x = true.
+Proof.
+  intros Check X <-. pose proof (proj1 (forallb_forall _ _) Check x X) as Ok.
+  cbv beta in Ok. unfold name_eqb in Ok. now rewrite term_eqb_refl in Ok.
+Qed.
+
+Lemma simple_step E w md os rt (a:addresses rt (output_lines os)) (m:routing a) ge c ys call K ro words rc :
   force_pieces (module_code_allocated md) = Some os -> SelectInv.program_ok md ge -> returns_outside a c ->
-  honest w rt -> BufferedStoreRetained.pointer w c -> MissEntry.entry w md c K ro call ys words rc -> simple md (call_function c) = true ->
+  honest w rt -> BufferedStoreRetained.pointer w c -> MissEntry.entry w md c K ro call ys words rc ->
   unique_labels (output_lines os) = true -> BufferedBase.support w md os a m c ->
-  forall l p u, reaches m c p u -> ConvertedCut.first E w md os a ge c ys c l p u ->
+  forall x l p u, reaches m c p u -> ConvertedCut.first E w md os a ge c ys c l p u -> site os md x l p -> simple_row x = true ->
     run_by m (OutsideStep:=E) BufferEntry.owned (ConvertedDelivery.returned E w ge call) ge (layout_of md)
       (cuts os md) (ConvertedCut.initial E w md os a m ge c ys call) c false l p u.
 Proof.
-  intros Build Program Out Honest Stable Ready Check Labels Support l p u Reach First.
-  pose proof First as (_ & [x Site] & _ & _ & Name & (_ & _ & _ & Exec) & _).
-  pose proof Site as (X & Fn & _ & Match).
-  pose proof (proj1 (forallb_forall _ _) Check x X) as Ok.
-  cbv beta in Ok. rewrite <- Fn,Name in Ok. unfold name_eqb in Ok. rewrite term_eqb_refl in Ok.
+  intros Build Program Out Honest Stable Ready Labels Support x l p u Reach First Site Ok.
+  pose proof First as (_ & _ & _ & _ & _ & (_ & _ & _ & Exec) & _).
+  pose proof Site as (_ & _ & _ & Match). unfold simple_row in Ok.
   apply orb_true_iff in Ok as [Ok|Load].
   2: exact (RemoteLoad.run E w md os a ge m x c ys call K ro words rc l p u Honest Build Labels Program Ready Load Site First).
   apply orb_true_iff in Ok as [Ok|Test].
@@ -70,6 +76,20 @@ Proof.
   apply andb_true_iff in Good as [Ret Stay].
   exact (ConvertedExit.bottom E w md os rt a m ge _ c x l p u K ro call ys words rc Build Program Out Ready Site Ret
     (ImageLibraryLines.plain m _ Stay) First).
+Qed.
+
+Lemma restart E w md os rt (a:addresses rt (output_lines os)) (m:routing a) ge c ys call K ro words rc :
+  force_pieces (module_code_allocated md) = Some os -> SelectInv.program_ok md ge -> returns_outside a c ->
+  honest w rt -> BufferedStoreRetained.pointer w c -> MissEntry.entry w md c K ro call ys words rc -> simple md (call_function c) = true ->
+  unique_labels (output_lines os) = true -> BufferedBase.support w md os a m c ->
+  forall l p u, reaches m c p u -> ConvertedCut.first E w md os a ge c ys c l p u ->
+    run_by m (OutsideStep:=E) BufferEntry.owned (ConvertedDelivery.returned E w ge call) ge (layout_of md)
+      (cuts os md) (ConvertedCut.initial E w md os a m ge c ys call) c false l p u.
+Proof.
+  intros Build Program Out Honest Stable Ready Check Labels Support l p u Reach First.
+  pose proof First as (_ & [x Site] & _ & _ & Name & _). pose proof Site as (X & Fn & _).
+  exact (simple_step E w md os rt a m ge c ys call K ro words rc Build Program Out Honest Stable Ready Labels Support
+    x l p u Reach First Site (current _ _ _ _ Check X (eq_trans (eq_sym Fn) Name))).
 Qed.
 
 Section Image.
