@@ -8,7 +8,7 @@ From Backend Require Import Asm Plan Regs Amd64Machine Amd64Flow Amd64File Amd64
   Amd64Compiled Amd64Labels Amd64StaticUsesLines Located LocatedAllocation LocatedTyped Gimso
   SelectRep SelectTerms SelectFile SelectDriver SelectRouting SelectInv SelectLiveness.
 From Backend Require SelectFamilies SelectScope SelectWire SelectRuntime SelectTyped SelectFileExit
-  SelectSavedDriver SelectSavedPacket SelectBufferItems SelectArith SelectChoice.
+  SelectSavedDriver SelectSavedPacket SelectBufferItems.
 Import ListNotations.
 Module F := SelectFamilies.
 Module D := SelectSavedDriver.
@@ -32,14 +32,12 @@ Qed.
 (** The register call rule checks every destination of the caller.
     We give that rule a separate set of functions, since a buffered
     entry cannot pass the ordinary register check. *)
-Definition local_row regs md x := F.fam_entry x || F.fam_copy x || SelectArith.fam_add x ||
-  SelectChoice.family x || (F.fam_call_for false md x &&
-    forallb (fun b => forallb (SelectScope.stays md regs) (b_insts b)) (fn_blocks (fn x))).
-
 Definition accepts os regs md x :=
   (F.family md x || shifted md x || SelectBufferItems.accepts x || SelectSavedPacket.check os md false x) &&
   negb (F.fam_dynamic_for false md x) &&
-  (negb (existsb (fun test => test x) (F.ordinary_tests md false false)) || local_row regs md x).
+  (negb (existsb (fun test => test x) (F.linked_tests md false false)) &&
+   (negb (F.fam_call_for false md x) ||
+    forallb (fun b => forallb (SelectScope.stays md regs) (b_insts b)) (fn_blocks (fn x)))).
 
 Definition checked s regs md f := s f = true /\ SelectScope.all_on F.family md regs = true /\
   exists os, force_pieces (module_code_allocated md) = Some os /\ SelectScope.covered_on (accepts os regs) md s.
@@ -91,20 +89,20 @@ Proof.
       x c l pc u Channel Site Cut Machine Inv Path) as [Normal|Pair]; [left|now right].
     eapply settle_by with (before:=rep os md (inv w md os a ge false)); [|exact Normal].
     intros last j v _ [At State]. exists last. split; [apply rt_refl|]. split; [exact At|now left].
-  - apply Forall_forall. intros test T x c l pc u Link Path Pass Site Cut Machine Inv.
-    specialize (Here x (proj1 Site) (F.site_selected _ _ _ _ _ _ _ _ _ Bound Link Path Site)).
-    unfold accepts in Here. apply andb_true_iff in Here as [_ Row].
-    assert (Has : existsb (fun t => t x) (F.ordinary_tests md false false) = true)
-      by (apply existsb_exists; now exists test).
-    rewrite Has in Row. cbn [negb orb] in Row. unfold local_row in Row.
-    rewrite !orb_true_iff,andb_true_iff in Row. destruct Row as [[[[Entry|Copy]|Add]|Choice]|[Call Out]].
-    + apply (forget_regions (FileRun a hs)). exact (F.entry_run w md os a ge hs false false Built Honest x c l pc u Entry Site Cut Machine Inv).
-    + apply (forget_regions (FileRun a hs)). exact (F.copy_run w md os a ge hs false false Built Typed Valid Origins x c l pc u Copy Site Cut Machine Inv).
-    + apply (forget_regions (FileRun a hs)). exact (SelectArith.run_add w md os a ge hs Valid Plain Keep Built Typed Origins x c l pc u Add Site Cut Machine Inv).
-    + apply (forget_regions (FileRun a hs)). exact (SelectChoice.run_by w md os a ge (FileRun a hs) Valid Plain Keep Built Typed Origins x c l pc u Choice Site Cut Machine Inv).
-    + refine (F.call_run_by w md os a ge hs false false Built Unique Typed Valid regs Registers (FileRun a hs)
+  - apply (F.file_rows w md os a ge hs false false Built Unique Typed Valid allowed Plain Keep Env Honest).
+    + intros x c l pc u Link Path Call Site Cut Machine Inv.
+      specialize (Here x (proj1 Site) (F.site_selected _ _ _ _ _ _ _ _ _ Bound Link Path Site)).
+      unfold accepts in Here. rewrite !andb_true_iff,Call in Here. destruct Here as [_ [_ Out]].
+      refine (F.call_run_by w md os a ge hs false false Built Unique Typed Valid regs Registers (FileRun a hs)
         Honest x c l pc u _ Call Site Cut Machine Inv (file_stays a hs _)).
       intros b i B I. exact (proj1 (forallb_forall _ _) (proj1 (forallb_forall _ _) Out b B) i I).
+    + apply Forall_forall. intros test T. eapply F.unreached_row; [exact Bound|].
+      intros x X On. specialize (Here x X On). unfold accepts in Here.
+      rewrite !andb_true_iff in Here. destruct Here as [_ [None _]].
+      destruct (test x) eqn:Pass; [|reflexivity].
+      assert (Has : existsb (fun t => t x) (F.linked_tests md false false) = true)
+        by (apply existsb_exists; now exists test).
+      rewrite Has in None. discriminate.
   - intros c [Ready Eq]. split; [exact Ready|]. split; [now split|]. rewrite Eq. split; [exact Active|].
     destruct (In_nth_error _ _ Member) as [i At].
     destruct (SelectScope.selected_piece _ _ _ _ _ Checks At Active) as (xs & Piece & _).

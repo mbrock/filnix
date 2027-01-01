@@ -4717,6 +4717,11 @@ End Calls.
     Each family needs a proof that follows the same rules for calls
     as the program that will run the code. *)
 
+(** These calls need facts about the file's links or the scope of
+    their destinations beyond the ordinary direct call rule. *)
+Definition linked_tests := [thunk_with borrowed enabled false false md;
+  fam_free md; thunk_with borrowed false false true md; fam_fast md; SelectGetterForm.fam_get md].
+
 (** Each row tells us how to run one family of instructions. If we
     teach the checker to accept another family without adding a row,
     Rocq can no longer compile [ordinary_item]. *)
@@ -4734,9 +4739,8 @@ Definition ordinary_tests : list (plan_item -> bool) :=
    SelectPointerForm.fam_pointer_load; SelectStoreForm.fam_store; SelectCasForm.fam_cas;
    SelectNullLoad.fam_null_load; SelectTouch.fam_touch; SelectLocalInit.fam_local; SelectLocalForm.fam_local_access;
    SelectClearForm.fam_clear; SelectClearForm.fam_variable; SelectClearForm.fam_atomic_store;
-   SelectForwardForm.fam_forward; SelectPollStep.accepts; fam_call_for borrowed md; thunk_with borrowed enabled false false md;
-   fam_free md; thunk_with borrowed false false true md; fam_fast md; SelectGetterForm.fam_get md;
-   SelectAllocForm.fam_alloc; SelectCursorForm.fam_snapshot;
+   SelectForwardForm.fam_forward; SelectPollStep.accepts; fam_call_for borrowed md] ++ linked_tests ++
+  [SelectAllocForm.fam_alloc; SelectCursorForm.fam_snapshot;
    SelectCursorForm.fam_consume; fam_data].
 
 Lemma ordinary_item x : family md x = true -> fam_silent x = false ->
@@ -4746,7 +4750,7 @@ Proof.
   intros H Silent Channel. apply orb_false_iff in Channel as [Return Dynamic].
   unfold family,family_with in H. rewrite Silent,Return,Dynamic,!orb_false_r in H.
   apply existsb_exists with (f:=fun test => test x).
-  cbn [ordinary_tests existsb]. rewrite orb_false_r, !orb_assoc. exact H.
+  cbn [ordinary_tests linked_tests app existsb]. rewrite orb_false_r, !orb_assoc. exact H.
 Qed.
 
 Section Dispatch.
@@ -4957,50 +4961,17 @@ Proof.
 Qed.
 End Dispatch.
 
-(** In a single file each row uses the file's schedule. The import
-    contract supplies the facts about calls to outside functions. *)
-Theorem simulation_for table s (admit : Syntax.module -> function_call -> Prop) (target : FileCall.exit_contract) :
-  (forall x, In x (items md) -> s (fn x) = true -> fam_dynamic_for borrowed md x = true ->
-    SelectImport.needs_dynamic md = true -> forall b, ~ SelectRuntime.outside_function w b) ->
-  (enabled = true -> SelectLibrary.long_generic w) ->
-  (borrowed = true -> forall x, In x (items md) -> s (fn x) = true ->
-    thunk_with borrowed enabled false false md x || fam_dynamic_for borrowed md x = true ->
-    OutsideStep = Flavours.flagged /\ forall c, admit md c -> SelectLibrarySite.initial ge c) ->
-  SelectScope.closed_calls md s = true -> SelectScope.all_on family md s = true ->
-  SelectScope.confined OutsideStep md ge (admit md) s ->
-  (forall c why v o m, SelectFileExit.file_result OutsideStep w ge c why v o m -> target c why v o m) -> plain_module md -> no_dropped_reads md -> environment_of md rt ge -> SelectRuntime.honest w rt ->
-  (forall c, admit md c -> SelectRuntime.ready w md c /\ s (call_function c) = true /\ SelectLibrary.open_links_on s enabled OutsideStep w table rt _ a md ge c) ->
-  family_sound (OutsideStep:=OutsideStep) family admit FileCall.owned target
-    (fun _ _ addr program c => SelectRuntime.sites_for w program c addr) md os a hs ge (tracking OutsideStep md ge (admit md) settled).
+(** A caller can change how it checks call destinations without
+    repeating the proofs for the other instructions in the file. *)
+Lemma file_rows allowed : plain_module md -> no_dropped_reads md -> environment_of md rt ge ->
+  SelectRuntime.honest w rt -> row (FileRun a hs) allowed (fam_call_for borrowed md) ->
+  Forall (row (FileRun a hs) allowed) linked_tests -> Forall (row (FileRun a hs) allowed) ordinary_tests.
 Proof.
-  intros Registry Long Borrow Closed Checks Bound Project Plain Keep Env Honest Policy.
+  intros Plain Keep Env Honest Direct Links.
   pose proof (SelectRuntime.linked_origins _ _ Honest) as Origins.
-  assert (Active : forall x c l pc, admit md c -> OpenLocated.open_reached OutsideStep md ge c l ->
-    site os md x l pc -> s (fn x) = true).
-  { intros x c l pc Allowed Actual Site.
-    rewrite <- (proj1 (proj2 Site)). exact (proj1 (Bound c l Allowed Actual)). }
-  assert (Calls : forall x c l pc, admit md c -> OpenLocated.open_reached OutsideStep md ge c l ->
-    site os md x l pc -> SelectScope.outgoing md s (fn x)).
-  { intros x c l pc Allowed Actual Site. apply (SelectScope.outgoing_at _ _ _ Closed (proj1 Site)).
-    exact (Active _ _ _ _ Allowed Actual Site). }
-  apply file_family.
-  refine (simulation_on_for (FileRun a hs) (admit md) s admit target Checks Bound Project Plain Keep Env Honest _ _ _).
-  - intros c Allowed. destruct (Policy c Allowed) as (Ready & Entry & _). auto.
-  - intros x c l pc u Allowed Actual Channel Site Cut Machine Inv.
-    apply orb_true_iff in Channel as [Return|Dynamic].
-    2: { destruct (Policy c Allowed) as (_ & _ & _ & _ & [Local Account] & _).
-         pose proof (fun B => Borrow B x (proj1 Site) (Active _ _ _ _ Allowed Actual Site) (proj2 (orb_true_iff _ _) (or_intror Dynamic))) as Here.
-         refine (dynamic_run s Checks x c l pc u _ Env Honest (Calls _ _ _ _ Allowed Actual Site) Local Account (fun B => conj (proj1 (Here B)) (conj (proj2 (Here B) c Allowed) Actual)) Dynamic Site Cut Machine Inv).
-         intros ord eb off op idx d p sig args size cells need results addr cap K m ro lw _ _ Needed _ Root z Eq. subst cap.
-         destruct Root as [[[Native _]|(b & obj & _ & _ & _ & Bad & _)]|[(n & Bad & _)|[(b & _ & _ & Row & _)|(k & i & Bad & _)]]]; try discriminate.
-         - inversion Native as [|id]; subst; destruct (ro id); discriminate.
-         - destruct (ro b); discriminate.
-         - exact (Registry x (proj1 Site) (Active _ _ _ _ Allowed Actual Site) Dynamic Needed b Row). }
-    destruct (return_run Origins Valid Plain Keep (environment_base _ _ _ Env) x c l pc u Return Site Cut Machine Inv Actual)
-      as [Normal|Pair]; [left|now right].
-    eapply settle_by with (before:=rep os md rel); [|exact Normal].
-    intros last j v _ [At State]. exists last. split; [apply rt_refl|]. split; [exact At|now left].
-  - unfold ordinary_tests. repeat apply Forall_cons; [..|apply Forall_nil].
+  unfold ordinary_tests. rewrite !Forall_app. split; [|split; [exact Links|]].
+  all: repeat apply Forall_cons; [..|apply Forall_nil].
+  all: try exact Direct.
     all: intros x c l pc u Allowed Actual H Site Cut Machine Inv.
     + apply (forget_regions (FileRun a hs)). exact (entry_run Honest x c l pc u H Site Cut Machine Inv).
     + apply (forget_regions (FileRun a hs)). exact (body_run Honest x c l pc u H Site Cut Machine Inv).
@@ -5052,6 +5023,58 @@ Proof.
     + apply (forget_regions (FileRun a hs)). exact (SelectClear.atomic_store_run w md os a ge hs (SelectFileExit.failure OutsideStep w ge) Honest Valid Built Unique Typed x c l pc u H Site Cut Machine Inv).
     + apply (forget_regions (FileRun a hs)). exact (SelectForward.forward_run w md os a ge hs Valid Built Unique Typed Origins x c l pc u H Site Cut Machine Inv).
     + apply (forget_regions (FileRun a hs)). exact (polling Plain Keep (environment_base _ _ _ Env) Honest x c l pc u H Site Cut Machine Inv).
+    + exact (SelectAllocRun.alloc_run w md os a ge (FileRun a hs) Honest Valid Built Unique x c l pc u H Site Cut Machine Inv).
+    + apply (forget_regions (FileRun a hs)). exact (SelectSnapshot.snapshot_run w md os a ge hs Honest Built x c l pc u H Site Cut Machine Inv).
+    + apply (forget_regions (FileRun a hs)). exact (SelectConsume.consume_run w md os a ge (FileRun a hs) Honest Built Unique x c l pc u H Site Cut Machine Inv).
+    + exact (data_run_by (FileRun a hs) Honest x c l pc u Actual H Site Machine Inv).
+Qed.
+
+(** In a single file each row uses the file's schedule. The import
+    contract supplies the facts about calls to outside functions. *)
+Theorem simulation_for table s (admit : Syntax.module -> function_call -> Prop) (target : FileCall.exit_contract) :
+  (forall x, In x (items md) -> s (fn x) = true -> fam_dynamic_for borrowed md x = true ->
+    SelectImport.needs_dynamic md = true -> forall b, ~ SelectRuntime.outside_function w b) ->
+  (enabled = true -> SelectLibrary.long_generic w) ->
+  (borrowed = true -> forall x, In x (items md) -> s (fn x) = true ->
+    thunk_with borrowed enabled false false md x || fam_dynamic_for borrowed md x = true ->
+    OutsideStep = Flavours.flagged /\ forall c, admit md c -> SelectLibrarySite.initial ge c) ->
+  SelectScope.closed_calls md s = true -> SelectScope.all_on family md s = true ->
+  SelectScope.confined OutsideStep md ge (admit md) s ->
+  (forall c why v o m, SelectFileExit.file_result OutsideStep w ge c why v o m -> target c why v o m) -> plain_module md -> no_dropped_reads md -> environment_of md rt ge -> SelectRuntime.honest w rt ->
+  (forall c, admit md c -> SelectRuntime.ready w md c /\ s (call_function c) = true /\ SelectLibrary.open_links_on s enabled OutsideStep w table rt _ a md ge c) ->
+  family_sound (OutsideStep:=OutsideStep) family admit FileCall.owned target
+    (fun _ _ addr program c => SelectRuntime.sites_for w program c addr) md os a hs ge (tracking OutsideStep md ge (admit md) settled).
+Proof.
+  intros Registry Long Borrow Closed Checks Bound Project Plain Keep Env Honest Policy.
+  pose proof (SelectRuntime.linked_origins _ _ Honest) as Origins.
+  assert (Active : forall x c l pc, admit md c -> OpenLocated.open_reached OutsideStep md ge c l ->
+    site os md x l pc -> s (fn x) = true).
+  { intros x c l pc Allowed Actual Site.
+    rewrite <- (proj1 (proj2 Site)). exact (proj1 (Bound c l Allowed Actual)). }
+  assert (Calls : forall x c l pc, admit md c -> OpenLocated.open_reached OutsideStep md ge c l ->
+    site os md x l pc -> SelectScope.outgoing md s (fn x)).
+  { intros x c l pc Allowed Actual Site. apply (SelectScope.outgoing_at _ _ _ Closed (proj1 Site)).
+    exact (Active _ _ _ _ Allowed Actual Site). }
+  apply file_family.
+  refine (simulation_on_for (FileRun a hs) (admit md) s admit target Checks Bound Project Plain Keep Env Honest _ _ _).
+  - intros c Allowed. destruct (Policy c Allowed) as (Ready & Entry & _). auto.
+  - intros x c l pc u Allowed Actual Channel Site Cut Machine Inv.
+    apply orb_true_iff in Channel as [Return|Dynamic].
+    2: { destruct (Policy c Allowed) as (_ & _ & _ & _ & [Local Account] & _).
+         pose proof (fun B => Borrow B x (proj1 Site) (Active _ _ _ _ Allowed Actual Site) (proj2 (orb_true_iff _ _) (or_intror Dynamic))) as Here.
+         refine (dynamic_run s Checks x c l pc u _ Env Honest (Calls _ _ _ _ Allowed Actual Site) Local Account (fun B => conj (proj1 (Here B)) (conj (proj2 (Here B) c Allowed) Actual)) Dynamic Site Cut Machine Inv).
+         intros ord eb off op idx d p sig args size cells need results addr cap K m ro lw _ _ Needed _ Root z Eq. subst cap.
+         destruct Root as [[[Native _]|(b & obj & _ & _ & _ & Bad & _)]|[(n & Bad & _)|[(b & _ & _ & Row & _)|(k & i & Bad & _)]]]; try discriminate.
+         - inversion Native as [|id]; subst; destruct (ro id); discriminate.
+         - destruct (ro b); discriminate.
+         - exact (Registry x (proj1 Site) (Active _ _ _ _ Allowed Actual Site) Dynamic Needed b Row). }
+    destruct (return_run Origins Valid Plain Keep (environment_base _ _ _ Env) x c l pc u Return Site Cut Machine Inv Actual)
+      as [Normal|Pair]; [left|now right].
+    eapply settle_by with (before:=rep os md rel); [|exact Normal].
+    intros last j v _ [At State]. exists last. split; [apply rt_refl|]. split; [exact At|now left].
+  - apply (file_rows _ Plain Keep Env Honest).
+    2: repeat apply Forall_cons; [..|apply Forall_nil].
+    all: intros x c l pc u Allowed Actual H Site Cut Machine Inv.
     + exact (call_run_by s Checks (FileRun a hs) Honest x c l pc u (Calls _ _ _ _ Allowed Actual Site) H Site Cut Machine Inv (file_stays a hs _)).
     + pose proof (fun B => Borrow B x (proj1 Site) (Active _ _ _ _ Allowed Actual Site) (proj2 (orb_true_iff _ _) (or_introl H))) as Here.
       exact (thunk_run s Checks table enabled false false Long Honest x c l pc u (Active _ _ _ _ Allowed Actual Site) (Calls _ _ _ _ Allowed Actual Site)
@@ -5070,10 +5093,6 @@ Proof.
       destruct (proj1 Outside) as (f & block & d & args & F & B & I).
       destruct (Direct n f block d args Outside F B I) as (b & sig & Row & _).
       exact (proj1 (proj2 (proj2 (proj2 (Rows n b Row))))).
-    + exact (SelectAllocRun.alloc_run w md os a ge (FileRun a hs) Honest Valid Built Unique x c l pc u H Site Cut Machine Inv).
-    + apply (forget_regions (FileRun a hs)). exact (SelectSnapshot.snapshot_run w md os a ge hs Honest Built x c l pc u H Site Cut Machine Inv).
-    + apply (forget_regions (FileRun a hs)). exact (SelectConsume.consume_run w md os a ge (FileRun a hs) Honest Built Unique x c l pc u H Site Cut Machine Inv).
-    + exact (data_run_by (FileRun a hs) Honest x c l pc u Actual H Site Machine Inv).
 Qed.
 End Simulation.
 
