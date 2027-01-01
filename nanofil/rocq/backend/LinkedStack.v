@@ -86,8 +86,8 @@ Qed.
 (** The saved bounds matter on return. A getter keeps its caller's
     registration even though the machine changes files. A library's
     private [[root|roots]] do not change the bounds of a stack frame. *)
-Lemma history log rest i caller D c how :
-  explains_extended_roots (extra:=extra) files locate units relocate V L start first log rest i caller D c how ->
+Lemma history_with {loader} log rest i caller D c how :
+  explains_with (extra:=extra) (loader:=loader) files locate units relocate V L start first log rest i caller D c how ->
   bounded D c /\ Forall (fun fh => bounded (FunctionImage.saved (fst fh)) (parent (fst fh))) rest.
 Proof.
   induction 1; cbn zeta in *.
@@ -116,16 +116,18 @@ Proof.
     end.
   all: exact (push _ _ _ _ _ _ Now Base Low Limit High (proj1 (proj2 Reg))).
 Qed.
+Definition history := @history_with None.
 
 (** The runtime need only consider registrations inside the entry stack
     together with the private bytes that the external caller supplied. *)
 Definition on_stack := forall j D, within D -> honest (active_world V j D) (rt (files j)).
 
-Lemma reached i D c how :
-  NativeEntry.called_at_roots (extra:=extra) files locate units relocate V L start first i D c how -> within D.
+Lemma reached_with {loader} i D c how :
+  NativeEntry.called_at_with (extra:=extra) (loader:=loader) files locate units relocate V L start first i D c how -> within D.
 Proof.
-  intros (log & rest & p & _ & _ & Why). exact (proj1 (proj1 (history _ _ _ _ _ _ _ Why))).
+  intros (log & rest & p & _ & _ & Why). exact (proj1 (proj1 (history_with _ _ _ _ _ _ _ Why))).
 Qed.
+Definition reached := @reached_with None.
 
 Theorem child : on_stack -> Joint.RuntimeAtChild_roots (extra:=extra) raw units V providers locate relocate start first.
 Proof.

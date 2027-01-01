@@ -7,7 +7,7 @@ From Backend Require Import Asm Layout Amd64Word Amd64Machine Amd64Flow Amd64Pro
   SelectTerms SelectRep SelectRuntime SelectCrossEdge FunctionImage ImageViews ImageExtended FileCuts.
 From Backend Require BufferedOrigin BufferedGetter PacketRoot PacketTransfer BufferEntry SelectRetained PacketVisit ImageOrigin
   DirectManifest NextChoice BufferedVisit ImageGetter DirectProvider ColdVisit ImageCold.
-From Backend Require JointFamilies GetterState GetterMatch.
+From Backend Require JointFamilies JointInvariant PushPlan GetterState GetterMatch.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope Z_scope.
@@ -28,7 +28,11 @@ Let files := NextChoice.image raw (DirectManifest.owner providers) V.
 
 (** The getter saves the caller's binding. Its reply suffices to
     resume the caller even when the caller entered through an adapter. *)
-Theorem offer : JointFamilies.GetOffer (extra:=extra) raw locate units relocate V providers start first.
+Theorem offer_with {loader} evidence : forall i D c how j q p x u n receive,
+  getter_route files locate i j q n -> helper_form x = ins0 "call" [plt (getter_symbol (name_text n))] ->
+  JointFamilies.Returns.requested raw V providers i D c how j n x u receive ->
+  JointInvariant.offer_with (extra:=extra) (loader:=loader) raw locate units relocate V providers start first
+    evidence i D j q how c p x u receive.
 Proof.
   intros i D c how j q p x u n receive Route Form Request log rest v _ At Why _ _.
   exists receive,i,D,c,how. split; [|now intros t Reply].
@@ -36,6 +40,9 @@ Proof.
   - eapply getter_call; eassumption.
   - eapply buffered_getter; eassumption.
 Qed.
+
+Corollary offer : JointFamilies.GetOffer (extra:=extra) raw locate units relocate V providers start first.
+Proof. exact (offer_with (loader:=None) (PushPlan.actual (extra:=extra) raw V providers)). Qed.
 
 (** A warm getter only needs the physical stack loan. A cold getter
     also calls two helpers, which must respect the saved binding. *)

@@ -13,7 +13,7 @@ From Backend Require SelectIndirectLink GenericMiss Hit SelectReservation.
 From Backend Require PushPlan JointPolicy DirectArms GetterCut.
 Import ListNotations.
 Local Open Scope string_scope.
-From Backend Require PrivateHeap.
+From Backend Require PrivateHeap ColdRequest.
 Section PrivateRoots.
 Context {extra : list Values.ptr}.
 Definition test count := Fin.t count -> list (list (list line)) -> plan_item -> bool.
@@ -34,7 +34,7 @@ Variable first : function_call.
 Let owners := DirectManifest.owner providers.
 Let files := NextChoice.image raw owners V.
 Let L := NextChoice.links files owners.
-Let why := explains_extended_roots (extra:=extra) files locate units relocate V L start first.
+Let why loader := explains_with (extra:=extra) (loader:=loader) files locate units relocate V L start first.
 Let actual := PushPlan.actual (extra:=extra) raw V providers.
 Let prefix := ImagePolicy.prefix files locate relocate.
 Let crossing := Push.crossing files locate relocate start first (BufferedOrigin.lender first).
@@ -44,13 +44,14 @@ Definition initial i c how l := exists fr st fuel,
   loaded (lo_place (layout_of (program (files i))) (call_function c)) (fr_env fr) st /\
   l = mkLConfig (Located.placed fr st) [] (call_memory c) fuel.
 Definition cut i D := DirectArms.cut (extra:=extra) raw V providers i D (initial i).
-Definition entry i D c how := let A := files i in let w := active_world V i D in
-  NativeEntry.called_at_roots (extra:=extra) files locate units relocate V L start first i D c how /\
+Definition entry_with {loader} i D c how := let A := files i in let w := active_world V i D in
+  NativeEntry.called_at_with (extra:=extra) (loader:=loader) files locate units relocate V L start first i D c how /\
   entry_account files V L first i c how /\ FixedActivation.entry w A c how /\
   honest w (rt A) /\ returns_outside (addr A) c /\ DirectInventory.anchor w first c /\
   DirectGrants.frame first (call_machine c) /\ PacketRoot.stack_space w (BufferedOrigin.lender c) /\ StackWindow.within (BufferedOrigin.lender first) (BufferedOrigin.lender c) /\
   (PacketRoot.adapter c = true -> FunctionImage.adapter_link w A (call_function c)) /\
   PrivateHeap.registered extra (call_memory c).
+Definition entry := @entry_with None.
 Section Indexed.
 Variable evidence : @suspended count -> binding -> id -> id -> footprint -> function_call -> binding -> machine -> Prop.
 Definition finish_by (exit : FileCall.exit_contract) (rest:frames) i D c how := forall v,
@@ -59,13 +60,16 @@ Definition finish_by (exit : FileCall.exit_contract) (rest:frames) i D c how := 
   | Some (j,q) => StackWindow.full (BufferedOrigin.lender first) v -> Spine.matched evidence rest i i D c how j q v
   | None => rest = [] /\ SelectReturn.caller_pc (call_machine c) = SelectReturn.caller_pc (call_machine first)
   end.
-Definition offer_by i D j q how c p (x:line) u (accept:machine -> Prop) :=
+(** A call extends the caller's actual history. The loader snapshot
+    stays fixed across both the prefix and the newly suspended frame. *)
+Definition offer_with {loader} i D j q how c p (x:line) u (accept:machine -> Prop) :=
   forall log rest v, crossing log i p u j q v -> nth_error (code (files i)) p = Some x ->
-  why log rest i i D c how -> entry i D c how -> prefix i c p u ->
+  why loader log rest i i D c how -> entry_with (loader:=loader) i D c how -> prefix i c p u ->
   exists receive who d child bound, let frame := Suspend i (S p) D c receive in
-    why (into i p u j q::log) ((frame,how)::rest) j who d child bound /\
+    why loader (into i p u j q::log) ((frame,how)::rest) j who d child bound /\
     forall t, receive t -> evidence frame how j who d child bound t -> StackWindow.full (BufferedOrigin.lender first) t ->
       replay i p u i (S p) t -> accept t.
+Definition offer_by := @offer_with None.
 Definition form i D j q x u := let w := active_world V i D in
   (exists s, x = ins0 "call" [sym s]) \/ (exists s, x = ins0 "call" [plt s]) \/
   (x = SelectIndirectLink.generic_line /\ exists n b, table (files i) n = Some b /\
@@ -93,12 +97,18 @@ Definition physical i D j q how c p x u := (form i D j q x u \/ window i j q p x
   (forall n, helper_form x = ins0 "call" [plt (getter_symbol (name_text n))] ->
     GetterCut.physical raw locate relocate V providers i D j q how c p x u) /\
   (x = fast_line \/ x = SelectIndirectLink.generic_line -> unique_line files locate i (S p)).
-Definition selected_by i D j q how c p x u accept :=
-  physical i D j q how c p x u /\ offer_by i D j q how c p x u accept.
-Definition remote_by i D how c p x u accept := exists j q,
-  foreign files locate relocate i x u = Some (j,q) /\ pushable files i p u /\ selected_by i D j q how c p x u accept.
-Definition policy_by i D := JointPolicy.Policy raw locate relocate V providers i
-  (fun _ _ _ _ _ _ => False) (remote_by i D) (selected_by i D) (fun _ _ _ _ _ _ => iff_refl _).
+Section History.
+Context {loader : option ColdRequest.snapshot}.
+Definition selected_with i D j q how c p x u accept :=
+  physical i D j q how c p x u /\ offer_with (loader:=loader) i D j q how c p x u accept.
+Definition remote_with i D how c p x u accept := exists j q,
+  foreign files locate relocate i x u = Some (j,q) /\ pushable files i p u /\ selected_with i D j q how c p x u accept.
+Definition policy_with i D := JointPolicy.Policy raw locate relocate V providers i
+  (fun _ _ _ _ _ _ => False) (remote_with i D) (selected_with i D) (fun _ _ _ _ _ _ => iff_refl _).
+End History.
+Definition selected_by := @selected_with None.
+Definition remote_by := @remote_with None.
+Definition policy_by := @policy_with None.
 End Indexed.
 Definition finish rest i D c := finish_by actual (SharedExit.at_label (extra:=extra) raw V providers i D c) rest i D c.
 Definition offer := offer_by actual.
