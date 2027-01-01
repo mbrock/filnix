@@ -11,6 +11,7 @@ From Backend Require DirectGetter DirectManifest Dispatch Joint JointItems Libra
   NextChoice PacketChoice ScalarInventory SelectLocalBudget SelectObligations ServiceImageJoin WeakTarget.
 From Backend Require Amd64AuditCompiler Amd64EncodeLabels DirectFrame Encode GetterSource Gimso
   ImageEnvironment SelectGetterLink SelectPlain SelectRetains SelectScope SelectValidated.
+From Backend Require SelectGetterForm SelectGetterItems SelectGetterRun SelectGetterSymbols WeakFile.
 Import ListNotations.
 
 (** The file checker accepts both forms of a signature in one test.
@@ -96,13 +97,13 @@ Proof.
 Qed.
 
 (** A call to an entry symbol can leave the file. A call through a
-    pointer, a [[getter]] or a return through the data helper also
+    pointer, an imported [[getter]] or a return through the data helper also
     needs a routing rule. We can identify these sites in the plan
     before the linker assigns an address to any of them. *)
 Definition needs_route x := match PacketChoice.packet_request x with
   | Some _ => true
   | None => match action x with
-    | Instruction _ _ _ (EPlain _ (PAbi [AOrigin; AGetter _ _]))
+    | Instruction _ _ _ (EPlain _ (PAbi [AOrigin; AGetter (GetExternal _) _]))
     | Instruction _ _ _ (EPlain _ (PAbi (AOrigin :: AReserveResult _ :: ADispatch _ _ _ _ _ _ _ _ _ :: _))) => true
     | Terminator _ eb => match eb_jump eb with EJumpPlain (PReturnData _) => true | _ => false end
     | _ => false end end.
@@ -116,31 +117,31 @@ Proof.
   destruct (decode_named (unmark op)) as [[[[idx d] [|n sig]] args]|]; discriminate || reflexivity.
 Qed.
 
-(** The ordinary instruction rules cover every other selected site
-    except silent moves, ordinary returns and direct scalar calls.
-    Each of those three cases stays in the file too. *)
+(** A local getter stays in the file, just like a direct scalar call.
+    Neither case needs a provider from another file. *)
 Local Lemma independent md x : needs_route x = false -> family_with true true md x = true ->
   fam_silent x = false -> Dispatch.handles md x = false ->
-  fam_return x = true \/ fam_call_for true md x = true.
+  fam_return x = true \/ fam_call_for true md x = true \/
+  (SelectGetterForm.fam_get md x = true /\ SelectGetterRun.external_name x = None).
 Proof.
   intro Local. destruct (no_request md x Local) as [R T]. unfold needs_route in Local. rewrite R in Local.
   assert (Calls : fam_fast md x = false /\ fam_dynamic_for true md x = false /\
-    SelectGetterForm.fam_get md x = false /\ fam_data x = false).
-  { unfold fam_fast,fast_at,fam_dynamic_for,SelectDynamicForm.admits,SelectGetterForm.fam_get,fam_data.
+    SelectGetterRun.external_name x = None /\ fam_data x = false).
+  { unfold fam_fast,fast_at,fam_dynamic_for,SelectDynamicForm.admits,SelectGetterRun.external_name,fam_data.
     destruct (action x) as [| |j eb k op|j eb|]; try solve [repeat split].
     - destruct op as [idx [inst|acts]|]; try solve [repeat split].
       destruct acts as [|a tail]; [repeat split|]. destruct a; try solve [repeat split].
       destruct tail as [|a tail]; [repeat split|]. destruct a; try solve [repeat split].
       + destruct r; try solve [repeat split].
         destruct tail as [|a tail]; [repeat split|]. destruct a; discriminate || now repeat split.
-      + destruct tail; discriminate || now repeat split.
+      + destruct g,tail; discriminate || now repeat split.
     - destruct (eb_jump eb) as [p| |]; try solve [repeat split]. destruct p; discriminate || now repeat split. }
   destruct Calls as (Fast & Dynamic & Get & Data).
-  unfold family_with,fam_free,thunk_family,thunk_for. rewrite !T,Fast,Dynamic,Get,Data.
+  unfold family_with,fam_free,thunk_family,thunk_for. rewrite !T,Fast,Dynamic,Data.
   intros Family Silent Plain. unfold Dispatch.handles,Dispatch.plain in Plain. cbn [existsb] in Plain.
   rewrite !orb_false_iff in Plain. repeat match goal with H : _ /\ _ |- _ => destruct H end.
   repeat match goal with H : ?t = false |- _ => rewrite H in Family end.
-  rewrite !orb_false_r in Family. exact (proj1 (orb_true_iff _ _) Family).
+  rewrite !orb_false_r,orb_false_l,!orb_true_iff in Family. tauto.
 Qed.
 
 (** A local variadic call prevents the file from passing the shortcut
@@ -229,7 +230,8 @@ Definition route x := match choose x with
   | Joint.internal => fam_silent x = false -> Dispatch.handles md x = false ->
       dyn i os x = true \/
       fam_return x = true \/
-      DirectGetter.accepts (provide i) os md x = true \/
+      (SelectGetterForm.fam_get md x = true /\
+        match SelectGetterRun.external_name x with Some n => provide i n = true | None => True end) \/
       fam_call_for true md x = true
   | _ => resumes os md x = [] end.
 
@@ -238,6 +240,40 @@ Hypothesis Valid : valid md = Some true.
 Hypothesis Built : Amd64Compiled.force_pieces (Regs.module_code_allocated md) = Some os.
 Hypothesis Same : listing = Amd64AuditCompiler.output_lines os.
 Hypothesis Unique : Amd64Labels.unique_labels (Amd64AuditCompiler.output_lines os) = true.
+Context {T H k ge rt} (Table : ImageEnvironment.candidate T H k md = Some (ge,rt)).
+
+(** A call through the linkage table can name a weak definition in
+    the same file. The image table rules out that case for a copied
+    import. The remaining question is who supplies the address. *)
+Local Lemma getter x : In x (items md) ->
+  (DirectGetter.accepts (provide i) os md x = true <-> SelectGetterForm.fam_get md x = true /\
+    match SelectGetterRun.external_name x with Some n => provide i n = true | None => True end).
+Proof.
+  intro Member. unfold DirectGetter.accepts. rewrite (WeakFile.visible _ _ Built),andb_true_r,andb_true_iff.
+  destruct (SelectGetterRun.external_name x) as [n|] eqn:Name; [|tauto].
+  rewrite andb_true_iff. split; [tauto|]. intros [Selected Supplied].
+  split; [exact Selected|]. split; [|exact Supplied].
+  destruct (SelectGetterForm.getter_shape _ _ Selected) as (j & eb & off & idx & y & d & remote & Act & _).
+  unfold SelectGetterRun.external_name in Name. rewrite Act in Name. destruct remote; [|discriminate].
+  injection Name as ->.
+  pose proof (proj1 (proj1 (SelectGetterSymbols.enumerated _ _ _ _ _ _ _ _ _ Valid Built Member Act) Selected)) as Link.
+  apply (SelectObligations.enumerated Built) in Member as
+    (ord & f & pl & rc & code & a & At & _ & Low & _ & _ & _ & -> & Need).
+  cbn [action] in Act. subst a.
+  destruct Need as [Eq|[[_ Eq]|(u & block & Block & [[_ Eq]|[(pos & op & Op & Eq)|Eq]])]]; try discriminate.
+  injection Eq as <- <- <- <-.
+  destruct (SelectGetterItems.source_copy _ _ _ _ _ _ _ _ _ Low Block Op) as (b & Here & Src).
+  apply nth_error_In,filter_In in Src as [Copy _].
+  assert (Copied : Gimso.copies_global md n) by
+    (exists f,b,d; exact (conj (nth_error_In _ _ At) (conj (nth_error_In _ _ Here) Copy))).
+  pose proof (SelectGetterSymbols.decision _ _ _ _ _ _ _ Low (nth_error_In _ _ Block) (nth_error_In _ _ Op)) as Target.
+  destruct (SelectGetterLink.imported Table _ Copied Target) as (Direct & Alias & Data & _).
+  destruct (SelectGetterSymbols.lookup _ n Valid) as [Present Fn].
+  cbn [SelectGetterItems.global SelectGetterSymbols.remaining SelectGetterForm.get_kind] in Target,Link.
+  rewrite Present,Fn,Direct,Data,Alias in Link.
+  unfold SelectGetterForm.imported_ok. rewrite Target,Direct,Alias,Data,Built.
+  unfold name_eqb. rewrite term_eqb_refl. exact Link.
+Qed.
 
 Local Lemma entry x : In x (items md) ->
   family_with true true md x = true ->
@@ -271,10 +307,11 @@ Proof.
   destruct (family_with true true md x) eqn:Family; [|intuition discriminate].
   rewrite (entry _ Member Family).
   assert (Auto : needs_route x = false -> route x).
-  { intro No. destruct (no_request md x No) as [R T]. unfold route,choose,Joint.choose_route.
+  { intro No. destruct (no_request md x No) as [R Thunk]. unfold route,choose,Joint.choose_route.
     cbn [NextChoice.image program]. fold md. unfold Joint.outside,fam_free,thunk_family,thunk_for.
-    rewrite !T,andb_false_r,R. intros Silent Plain.
-    destruct (independent _ _ No Family Silent Plain); auto. }
+    rewrite !Thunk,andb_false_r,R. intros Silent Plain.
+    destruct (independent _ _ No Family Silent Plain) as [Return|[Call|[Get Local]]]; auto.
+    right. right. left. rewrite Local. now split. }
   assert (Needed : (needs_route x = true -> route x) <-> route x) by (destruct (needs_route x); intuition).
   rewrite Needed. unfold route.
   destruct (choose x); try solve [destruct (resumes os md x); intuition discriminate].
@@ -283,6 +320,7 @@ Proof.
   { exists os. rewrite Same. now repeat split. }
   pose proof (binding _ _ _ true Valid Compiled Member) as Local.
   pose proof (ServiceImageJoin.local_return x) as Return.
+  rewrite (getter _ Member).
   destruct (fam_silent x),(Dispatch.handles md x); intuition discriminate.
 Qed.
 
@@ -344,7 +382,7 @@ Proof.
       as (_ & _ & C & _). exact C. }
   unfold Joint.file_check_with. cbn [NextChoice.image program code]. fold md listing.
   rewrite Built,!andb_true_iff,orb_true_iff,andb_true_iff. fold selected.
-  rewrite (selection Valid Built Same Unique),Bodies,(inventory _ _ _ Valid Compiled).
+  rewrite (selection Valid Built Same Unique Table),Bodies,(inventory _ _ _ Valid Compiled).
   unfold bindings. rewrite negb_true_iff,andb_false_iff.
   assert (Flat : DirectFrame.flat md (fun _ => true) = true ->
       forall x, In x (items md) -> fam_variadic md x = true -> local i os x = true).
