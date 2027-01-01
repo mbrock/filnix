@@ -47,6 +47,7 @@ Theorem branch pc ws alloc n fail tag generic dst base target zs entry :
   (forall v, guarded w s entry bottom (lc_mem l) n zs v -> run (cut dst) l dst v) -> run false l pc entry.
 Proof.
   intros sp pop bottom p lines H R Lookup Pin [_ Object] Fits Send Hist TLS Limit Apart Types Packet Top Fit Room Low Floor Map At Quiet Getter Resume.
+  pose proof (BufferedAccess.prepared _ _ _ _ R) as Access.
   assert (Pos : 0 <= pop) by exact (proj1 (proj2 (proj2 (proj2 (wire_layout ws))))).
   destruct (placed_split _ _ _ _ At) as [Init Rest]. fold p in Rest. apply placed_cons in Rest as [Call Tail].
   set (tail := save_object fail ++ match tag with SigNumber sig => SelectFastGuard.compare_lines sig generic | SigNever _ _ => [] end).
@@ -60,7 +61,7 @@ Proof.
     repeat split. exact (proj1 (ImageLibraryLines.saved _ _ _ "")). }
   2: { intros. apply Quiet. unfold last. lia. }
   2: { apply (BufferedSegment.adapter_fragment LocalExit public c a ge lo _ _ _ _ _ apc (BufferedBase.private_root _ _ _ _ R) Lookup).
-    eapply trace_fragment; [discriminate|exact (BufferedLibraryPrefix.prepare_run w md public a c lo l ws alloc n zs entry _ R Hist TLS Limit Apart Types Packet Top Fit Room Low Floor Map)|].
+    eapply trace_fragment; [discriminate|exact (BufferedLibraryPrefix.prepare_run w md public a c lo l ws alloc n zs entry _ Access Hist TLS Limit Apart Types Packet Top Fit Room Low Floor Map)|].
     intros x State. exists l. split; [apply rt_refl|auto]. }
   intros d next x j _ (-> & -> & Sx & Mx & Lx & HistX & Next) To.
   change (j = p) in To. subst j. rewrite Quiet by (unfold last,p; lia).
@@ -71,7 +72,7 @@ Proof.
   apply (Getter x Call Bound Clear Sx Lx HistX); [unfold accessible; rewrite Mx,Sx; apply Map; lia|lia|lia|].
   intros y (My & By & Ry & A & D).
   assert (HistY : represents_memory w y (lc_mem l)).
-  { apply (proj1 (BufferedLibraryPrefix.stable _ _ _ _ R x y _ HistX ltac:(intros q Away; split; [apply By; fold s in Away; lia|now rewrite My]))). }
+  { apply (proj1 (BufferedLibraryPrefix.stable _ _ _ _ Access x y _ HistX ltac:(intros q Away; split; [apply By; fold s in Away; lia|now rewrite My]))). }
   destruct (Next y base My By Ry Pin A) as [BP Done]. fold sp in BP.
   destruct (linked_functions _ _ H n base Pin) as [Link Header].
   destruct tag as [sig|r k].
@@ -82,7 +83,7 @@ Proof.
     - intros d next v j _ (-> & -> & Guard) To. change (j = last) in To. subst j. now apply Resume.
     - intros. apply Quiet. unfold p in *. lia.
     - apply (BufferedSegment.adapter_fragment LocalExit public c a ge lo _ _ _ _ _ apc (BufferedBase.private_root _ _ _ _ R) Lookup).
-      unfold tail. eapply prefix_trace; [eapply (BufferedLibraryPrefix.save_checked w md public a c lo l n y _ base fail H R Pin HistY A D); fold s; try lia|].
+      unfold tail. eapply prefix_trace; [eapply (BufferedLibraryPrefix.save_checked w md public a c lo l n y _ base fail H Access Pin HistY A D); fold s; try lia|].
       { unfold accessible. rewrite My,Mx. apply Map; lia. }
       intros z (Mz & Bytes & Keep & New & C). split; [reflexivity|]. split; [reflexivity|]. now apply Done. }
   refine (RootSegment.placed_local mode public ge lo cut inv (fun d next v => d = Some (Named generic) /\ next = l /\ guarded w s entry bottom (lc_mem l) n zs v)
@@ -91,7 +92,7 @@ Proof.
     rewrite Send in To. injection To as <-. now apply Resume.
   - intros. apply Quiet. unfold p in *. lia.
   - apply (BufferedSegment.adapter_fragment LocalExit public c a ge lo _ _ _ _ _ apc (BufferedBase.private_root _ _ _ _ R) Lookup).
-    unfold checks. eapply prefix_trace; [eapply (BufferedLibraryPrefix.save_checked w md public a c lo l n y _ base fail H R Pin HistY A D); fold s; try lia|].
+    unfold checks. eapply prefix_trace; [eapply (BufferedLibraryPrefix.save_checked w md public a c lo l n y _ base fail H Access Pin HistY A D); fold s; try lia|].
     { unfold accessible. rewrite My,Mx. apply Map; lia. }
     intros z (Mz & Bytes & Keep & New & C). destruct (Object z _ New) as (Mapped & Word & _).
     eapply dispatch; [exact Link|exact (proj1 (Header _ _ HistY))|exact C|exact Mapped|exact Word| |apply rt_refl|].
@@ -100,6 +101,6 @@ Proof.
       destruct Same as (B & M & _). split; [reflexivity|]. split; [reflexivity|].
       apply Done; [exact (eq_trans M Mz)|exact (eq_trans B Bytes)| |].
       * intros r Other. now rewrite Reg,Keep by assumption.
-      * refine (proj1 (BufferedLibraryPrefix.stable _ _ _ _ R z t _ New _)). intros q _. now rewrite B,M.
+      * refine (proj1 (BufferedLibraryPrefix.stable _ _ _ _ Access z t _ New _)). intros q _. now rewrite B,M.
 Qed.
 End Guard.

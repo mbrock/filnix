@@ -1,7 +1,7 @@
 (** The callee supplies one memory after releasing its local objects.
     We use that memory both to recover the saved [[root]] words and
     to advance the caller's IR. *)
-From Backend Require BufferedBase BufferedFrame BufferedPins BufferedSegment FixedSender BufferedOrigin
+From Backend Require BufferedAccess BufferedHistory BufferedBase BufferedFrame BufferedPins BufferedSegment FixedSender BufferedOrigin
   BufferedRecovery BufferedInvoke BufferedOlder BufferedSplitMoves BufferedSplitDelivery SelectRuntime
   SelectContext SelectFramedSafety SelectRebind SelectMapOuter SelectMapLocal SelectStubRoots
   SelectAuxDelivery SelectLocalState SelectLocalPrefix SelectLibraryLocals RootRestore RootDelivery
@@ -19,7 +19,7 @@ Local Open Scope Z_scope.
 (** A library routine and a compiled function restore the same registers
     and stack links. Each must separately account for the caller's local
     objects, the rows in older frames and the space for future allocations. *)
-Lemma restore_delivery {result : FileCall.exit_contract} {OutsideStep : OpenIR.effect} w md os {rt} (a : addresses rt (output_lines os)) ge c root l site b xs o m u entry parent before
+Lemma restore_by {result : FileCall.exit_contract} {OutsideStep : OpenIR.effect} (after : lconfig -> Prop) w md os {rt} (a : addresses rt (output_lines os)) ge c root l site b xs o m u entry parent before
     pl rc ls K ro arrays dest k pc v y (loan : Z -> Prop) K' ro' arrays' :
   let private := call_machine root in
   let base := call_machine c in let lf := lc_frame l in let f := lf_fn lf in let pm := lo_place (layout_of md) f in
@@ -28,7 +28,7 @@ Lemma restore_delivery {result : FileCall.exit_contract} {OutsideStep : OpenIR.e
   let pop := import_pop (site_args site) in
   let D := SelectStubRoots.snapshot md (waiting_calls l site) links c inner (SelectRuntime.registered_frame w) loan K in
   let W := SelectRuntime.rebind w D in
-  program_ok md ge -> BufferedBase.setup w md c root -> callers_linked w private child child -> open_reached LinkedIR.E_boundary md ge c l -> open_replay LinkedIR.E_boundary md ge c l ->
+  program_ok md ge -> BufferedAccess.setup w md c root -> callers_linked w private child child -> BufferedHistory.history md ge l after ->
   frame_ready l -> balance w true c lf (lc_callers l) m -> SelectLocalState.live w md c l before ->
   SelectLibraryLocals.scoped (waiting_calls l site) (lc_mem l) m ->
   (local_objects f <> [] -> SelectLocalPrefix.declarations (site_rest site) <> [] -> forall low n,
@@ -56,21 +56,21 @@ Lemma restore_delivery {result : FileCall.exit_contract} {OutsideStep : OpenIR.e
   SelectContext.retained W base m v K' ro' arrays' -> SelectRuntime.lock_state W (bytes v) (tls base) = SelectRuntime.released ->
   FixedSender.backed c v -> SelectRuntime.word_at v (tls base) = limit base ->
   SelectFramedSafety.returned_slots W F inner v K' m -> holds D W inner m v K' ro' arrays' ->
-  saved_words entry y /\ BufferedSplitDelivery.adapter_back_at (OutsideStep:=OutsideStep) (result:=result) w md os a ge c root parent rc dest pop pc l site (unwind entry y) m child.
+  saved_words entry y /\ BufferedSplitDelivery.back_by after (OutsideStep:=OutsideStep) (result:=result) w md os a ge c root parent rc dest pop pc l site (unwind entry y) m child.
 Proof.
-  intros private base lf f pm inner child links F pop D W Program Start PrivateLinks Reach Replay Control Bank Live Keep Space Site Args Safe Plan Ctx Framed NZ Home Res
+  intros private base lf f pm inner child links F pop D W Program Start PrivateLinks Replay Control Bank Live Keep Space Site Args Safe Plan Ctx Framed NZ Home Res
     State Map Suspended SP Room Saves TLS Head Chain (PriorChain & Waiting & Images) Prior Origins Away Context BY MY BP Regs Top
     Child Words Root Heap Lock Back Limit [[Shape Slots] More] Held.
-  pose proof (BufferedBase.public _ _ _ _ Start) as Ready.
-  pose proof (proj1 (BufferedBase.private_root _ _ _ _ Start)) as Less. fold private base in Less.
-  destruct (BufferedBase.private_root _ _ _ _ Start) as (_ & _ & Tls0 & Lim0 & Top0 & _). fold private base in Tls0,Lim0,Top0.
-  destruct (BufferedBase.callers _ _ _ Ready) as (k0 & Roots).
+  pose proof (BufferedAccess.public _ _ _ _ Start) as Ready.
+  pose proof (proj1 (BufferedAccess.private_root _ _ _ _ Start)) as Less. fold private base in Less.
+  destruct (BufferedAccess.private_root _ _ _ _ Start) as (_ & _ & Tls0 & Lim0 & Top0 & _). fold private base in Tls0,Lim0,Top0.
+  destruct (BufferedAccess.callers _ _ _ Ready) as (k0 & Roots).
   pose proof (proj1 (proj1 (proj1 (SelectMap.import_map _ _ _ _) Roots))) as Shape0.
   pose proof (chain_links _ _ _ _ _ _ Chain) as Prefix. rewrite <- Head in Prefix.
   replace (top_link base child) with (top_link child child) in Prefix by (unfold top_link; now rewrite TLS).
   pose proof Saves as (_ & Low & _). pose proof (proj1 (chain_bounds _ _ _ _ _ _ Chain)) as Hi.
   replace (top_link private private) with (SelectRuntime.top base) in Prefix by (unfold top_link;rewrite Tls0;now symmetry).
-  pose proof (BufferedOlder.adapter_older_holds w md c inner (waiting_calls l site) ls (frame_link rc parent) v K _ _ _ _ _ _
+  pose proof (BufferedOlder.adapter_older_access w md c inner (waiting_calls l site) ls (frame_link rc parent) v K _ _ _ _ _ _
     loan Ready ltac:(change (stack child <= stack base); lia) (metadata_at _ _ _ _ _ _ _ _ Prior)
     (outside_at _ _ _ _ _ _ _ _ Prior) Prefix Held) as Old.
   destruct Held as [Private Typed _ Survive _ Rows]. fold child in BP,Regs,Top,Child,Private.
@@ -87,7 +87,7 @@ Proof.
   assert (Same : forall x, stack entry - 24 <= x < stack base + 8 -> bytes v x = bytes child x /\ mapped v x = mapped child x).
   { intros x X. apply Private. right. split; [change (stack child + 8 <= x < stack base + 8); lia|now apply Away]. }
   split; [apply (saved_after _ _ _ Saves BP); intros; rewrite BY,MY; apply Same; lia|].
-  unfold BufferedSplitDelivery.adapter_back_at, BufferedSplitDelivery.back_by.
+  unfold BufferedSplitDelivery.back_by.
   rewrite <- (app_nil_r (release pop)).
   apply release_step; [exact Room|]. intro h. split; [reflexivity|]. split; [reflexivity|].
   set (t := released pop h (unwind entry y)).
@@ -121,7 +121,7 @@ Proof.
     destruct (metadata_at _ _ _ _ _ _ _ _ Prior x X) as [P Q], (SelectContext.metadata_intact _ _ _ _ _ _ _ Heap x X) as [R S].
     exact (conj (eq_trans R (eq_sym P)) (eq_trans S (eq_sym Q))). }
   assert (Mapped : FixedSender.backed c t) by (unfold FixedSender.backed; now rewrite M).
-  pose proof (restored_frame w md os a root l parent before ls pl rc entry child t State (BufferedPins.backing _ _ _ _ Start _ Map) (BufferedPins.backing _ _ _ _ Start _ Mapped) Plan Ctx Framed NZ Suspended
+  pose proof (restored_frame w md os a root l parent before ls pl rc entry child t State (BufferedPins.backing_access _ _ _ _ Start _ Map) (BufferedPins.backing_access _ _ _ _ Start _ Mapped) Plan Ctx Framed NZ Suspended
     ltac:(intros; apply Bytes; unfold private in *; lia) Frame Top' Saved ltac:(now rewrite Finished,Frame) New ltac:(fold private;congruence)
     ltac:(unfold top_link in Head,Link |- *; rewrite Thread,Thread',Tls0 in Head; fold private; rewrite Thread',Tls0 in Link |- *; congruence)
     ltac:(fold private;rewrite Tls0,Lim0;unfold SelectRuntime.word_at; rewrite B; exact Limit)) as Restored.
@@ -141,10 +141,10 @@ Proof.
     - intros d H. exact (Rows d (or_intror H)).
     - intros i n Row. apply Keep. destruct Row as (j & g & pd & x & sz & Pos & Dcl & At). exists (S j),g,pd,x,sz. auto. }
   split; [exact Bank|].
-  enough (Out : exists st, let next := resume_at l site m st in open_lstep OutsideStep ge (layout_of md) l next /\ (open_reached LinkedIR.E_boundary md ge c next /\ open_replay LinkedIR.E_boundary md ge c next) /\ frame_ready next /\ fragment result a root ge (layout_of md) (BufferedRecovery.resumed w md os a c root t parent next) (rfast_result rc Registers (channels_of dest)) (pc+length (release pop))%nat next t).
+  enough (Out : exists st, let next := resume_at l site m st in open_lstep OutsideStep ge (layout_of md) l next /\ after next /\ frame_ready next /\ fragment result a root ge (layout_of md) (BufferedRecovery.resumed w md os a c root t parent next) (rfast_result rc Registers (channels_of dest)) (pc+length (release pop))%nat next t).
   { destruct Out as (st & Step & Path & Control2 & Run). exists st. refine (conj Step (conj Path (conj Control2 _))).
     rewrite app_nil_r. eapply conclude; [exact Run|]. intros dst last z Post. split; [exact Post|]. intros x X. rewrite (proj1 (proj2 (proj2 Post)) x X),B. unfold BufferedFrame.window in X. fold private base in X. exact (proj1 (Same x ltac:(lia))). }
-  refine (BufferedSplitMoves.resume_import w md os a ge c root l site xs o m t child parent pl rc ls K' ro' arrays' dest k _ Program Start Reach Replay
+  refine (BufferedSplitMoves.resume_access w md os a ge c root after l site xs o m t child parent pl rc ls K' ro' arrays' dest k _ Program Start Replay
     Control _ (or_introl Site) Args Safe Plan Ctx Framed Home Res Restored Mapped Older Size _ _ Origins
     (SelectMapLocal.same_words _ _ _ _ _ _ B M Scan) ltac:(rewrite B; exact Lock) _ _).
   - intro st. refine (AdapterLocals.restore_locals_scoped w md os rt a c root l site parent before t m st pl rc ls child K' ro'
@@ -167,10 +167,10 @@ Proof.
       - exact (proj2 (SelectRebind.apart_same w _ _ _ _ _ _) Apart).
       - exact (proj2 (SelectRebind.rules_same w _ _ _ _ _ _) Shadows).
       - intros d D0. destruct (hidden_at _ _ _ _ _ _ _ _ Prior d D0) as [e F0]. exists e.
-        assert (Ok : regions_ok (lc_mem l)) by exact (conj (proj1 Replay) (proj1 (proj2 Replay))).
+        pose proof (BufferedHistory.regions _ _ _ _ Replay) as Ok.
         pose proof (proj2 Safe Ok) as Boundary.
         apply (proj1 (LinkedIR.lifetimes site (lc_mem l) o m Boundary) d _ F0). left. discriminate. }
-    exists last. split; [reflexivity|exact (retained_change_by _ _ _ _ _ t _ _ _ (BufferedBase.preserve _ _ _ Ready) World M Change)].
+    exists last. split; [reflexivity|exact (retained_change_by _ _ _ _ _ t _ _ _ (BufferedAccess.preserve _ _ _ Ready) World M Change)].
   - destruct Words as [Words|[Width [Clear Value]]].
     2: { right. split; [exact Width|]. split; [now rewrite Read by discriminate|].
          rewrite Value. unfold t. now rewrite released_reg by discriminate. }
@@ -188,6 +188,15 @@ Proof.
   - intros p Eq. rewrite Read by discriminate. eapply home_change; [exact (Root p Eq)|reflexivity|auto|auto|auto|].
     intros i _. now rewrite B,M,BY,MY.
 Qed.
+
+(** An ordinary invocation starts both executions in the public frame. *)
+Definition restore_delivery {result : FileCall.exit_contract} {OutsideStep : OpenIR.effect} w md os {rt}
+    (a : addresses rt (output_lines os)) ge c root l site b xs o m u entry parent before
+    pl rc ls K ro arrays dest k pc v y loan K' ro' arrays' (Program : program_ok md ge)
+    (Setup : BufferedBase.setup w md c root) Links Reach Replay :=
+  restore_by (result:=result) (OutsideStep:=OutsideStep) _ w md os a ge c root l site b xs o m u entry parent before
+    pl rc ls K ro arrays dest k pc v y loan K' ro' arrays' Program (BufferedAccess.prepared _ _ _ _ Setup) Links
+    (BufferedHistory.ordinary md ge c l Program (BufferedBase.member _ _ _ (BufferedBase.public _ _ _ _ Setup)) Reach Replay).
 
 From Backend Require Import Amd64ProcedureLoop Amd64LoopGuard SelectLayout SelectRoutes SelectImportExit
   SelectOutsideCall SelectRouting SelectReturn.

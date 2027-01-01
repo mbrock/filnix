@@ -76,7 +76,7 @@ Proof.
   destruct (BufferedBase.limits _ _ _ (BufferedBase.public _ _ _ _ Ready)) as (Low & Apart & _). fold base in Low,Apart.
   assert (Outside : SelectRuntime.imported w n = true /\ exists b, SelectRuntime.function_lower w n = Some b) by now rewrite Name.
   pose proof (BufferedFreeSetup.setup_run c w md a root lo l args n (prefix_name n sig ++ ".fail") sig (prefix_name n sig ++ ".generic")
-    (prefix_name n sig) addr zs entry (lc_mem l) Honest Ready Outside Getter Object (history_at _ _ _ _ _ _ _ _ Heap)
+    (prefix_name n sig) addr zs entry (lc_mem l) Honest (BufferedAccess.prepared _ _ _ _ Ready) Outside Getter Object (history_at _ _ _ _ _ _ _ _ Heap)
     Thread Limit ltac:(fold private; lia) (mixed_fit _ _ _ _ _ _ _ _ Given) Input (proj2 Floor) (proj1 Floor) Align Room ltac:(fold private;lia)
     ltac:(intros p A B; fold private in A,B; apply (BufferedScan.stack_word _ _ _ _ _ (BufferedBase.public _ _ _ _ Ready) Map); fold base; lia)) as Trace.
   fold lines in Trace.
@@ -96,7 +96,7 @@ Proof.
       pose proof (before_push entry u k Space ltac:(lia) Saves) as SavedU.
       assert (Range : limit base - stack_slack + 8 <= stack u <= stack entry) by (unfold stack_slack; lia).
       assert (ThreadU : tls u = tls base) by exact (eq_trans TLS T).
-      destruct (BufferedSendLinks.sent_links_by w md rt c root l entry u _ _ K ro arrays V Plain Reads Ready Honest Chain Saved Linked Map Heap Slots Lock All
+      destruct (BufferedSendLinks.sent_links_by w md rt c root l entry u _ _ K ro arrays V Plain Reads (BufferedAccess.prepared _ _ _ _ Ready) Honest Chain Saved Linked Map Heap Slots Lock All
         (proj1 Range) ltac:(lia) MapU ltac:(intros;apply SameU;assumption) TLS) as (ChainU & Top & Links & BackU & HeapU & FreeU & AllU & _ & ScanU & Kept).
       assert (Meta : SelectRuntime.metadata_kept w before u).
       { intros x X. destruct (metadata_at _ _ _ _ _ _ _ _ HeapU x X) as [A B], (metadata_at _ _ _ _ _ _ _ _ Old x X) as [C D].

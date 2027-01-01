@@ -1,7 +1,7 @@
 (** A [[thunk]] writes the argument packet into the thread record before
     it calls another adapter. The collector must still find the suspended
     frames, and the outer adapter must recover its saved registers. *)
-From Backend Require BufferedBase BufferedFrame BufferedScan FixedSender BufferedTrace SelectSuspended
+From Backend Require BufferedAccess BufferedFrame BufferedScan FixedSender BufferedTrace SelectSuspended
   SelectFramedSafety SelectPoll.
 From Stdlib Require Import List ZArith Lia.
 From Nanofil Require Import Term Syntax Values Memory Semantics Machine Steps Dominance.
@@ -13,7 +13,7 @@ Local Open Scope Z_scope.
     to show that no saved root occupies one of those bytes. *)
 Theorem sent_links_by w md rt c root l entry child cs ls K ro arrays :
   let base := call_machine c in let private := call_machine root in let low := limit base - stack_slack in
-  validated md -> plain_module md -> no_dropped_reads md -> BufferedBase.setup w md c root -> honest w rt ->
+  validated md -> plain_module md -> no_dropped_reads md -> BufferedAccess.setup w md c root -> honest w rt ->
   chain md private cs entry entry ls -> Forall2 (SelectSuspended.caller md rt entry) cs ls ->
   callers_linked w private entry entry -> FixedSender.backed c entry -> retained_on w md c l entry K ro arrays ->
   mapped_slots w base K (lc_mem l) entry ->
@@ -31,18 +31,18 @@ Theorem sent_links_by w md rt c root l entry child cs ls K ro arrays :
 Proof.
   intros base private low Valid Plain Reads Ready Honest Chain Saved Linked Back Heap (Pages & Words & Aux) Free Roots Range
     Below Map Bytes Thread.
-  pose proof (BufferedBase.public _ _ _ _ Ready) as G.
-  pose proof (proj1 (BufferedBase.private_root _ _ _ _ Ready)) as Less.
-  destruct (BufferedBase.private_root _ _ _ _ Ready) as (_ & _ & T & Lim & _).
-  destruct (BufferedBase.limits _ _ _ (BufferedBase.public _ _ _ _ Ready)) as (_ & Apart & _).
+  pose proof (BufferedAccess.public _ _ _ _ Ready) as G.
+  pose proof (proj1 (BufferedAccess.private_root _ _ _ _ Ready)) as Less.
+  destruct (BufferedAccess.private_root _ _ _ _ Ready) as (_ & _ & T & Lim & _).
+  destruct (BufferedAccess.limits _ _ _ (BufferedAccess.public _ _ _ _ Ready)) as (_ & Apart & _).
   destruct (chain_bounds _ _ _ _ _ _ Chain) as (Upper & Bound & TLS).
   fold private base in T,Lim,Less,Thread,Bytes,Apart. rewrite T in Thread,TLS.
   unfold cc in Bytes. rewrite T,Lim in Bytes. fold (cc base) in Bytes.
   assert (Same : forall x, stack entry <= x < stack base + 8 -> bytes child x = bytes entry x).
-  { intros x X. apply Bytes; [|lia]. intro Hit. apply (proj2 (proj2 (proj1 (proj2 (proj2 (proj2 (proj2 (BufferedBase.limits _ _ _ G)))))) x Hit)). fold base. unfold low in *. lia. }
+  { intros x X. apply Bytes; [|lia]. intro Hit. apply (proj2 (proj2 (proj1 (proj2 (proj2 (proj2 (proj2 (BufferedAccess.limits _ _ _ G)))))) x Hit)). fold base. unfold low in *. lia. }
   assert (Change : private_change base entry child).
   { intros p P. unfold low in *. split; [apply Bytes; intuition lia|now rewrite Map]. }
-  pose proof (BufferedBase.preserve _ _ _ G) as Pres.
+  pose proof (BufferedAccess.preserve _ _ _ G) as Pres.
   pose proof (private_metadata_by _ _ _ _ _ Pres Change) as Meta.
   assert (Head : top_link base child = top_link entry entry).
   { unfold top_link. rewrite TLS. apply read_at_agree. intros i I. change (0 <= i < 8) in I.
@@ -50,7 +50,7 @@ Proof.
   assert (Eq : top child = top entry) by (change (top_link child child = top_link entry entry); unfold top_link in *; now rewrite Thread).
   pose proof (SelectPoll.suspended_bytes _ _ _ _ _ _ child Chain ltac:(intros; apply Same; lia)) as New.
   pose proof (SelectSuspended.keep_callers _ _ _ _ _ _ _ child Chain Saved ltac:(intros; apply Same; lia)) as Callers.
-  pose proof (BufferedScan.suspended_shape w md rt root c cs entry entry ls (stack entry+8) Valid Ready (linked_origins _ _ Honest) Back
+  pose proof (BufferedScan.suspended_shape_access w md rt root c cs entry entry ls (stack entry+8) Valid Ready (linked_origins _ _ Honest) Back
     (links_held _ _ _ _ _ _ _ _ (outside_at _ _ _ _ _ _ _ _ Heap)) Pages (metadata_at _ _ _ _ _ _ _ _ Heap) Chain Saved
     ltac:(fold base;unfold low in *;lia) ltac:(fold base;unfold thread_reserve,low in *;lia)) as [Shape _].
   assert (Links : callers_linked w private entry child).
@@ -68,7 +68,7 @@ Proof.
     { unfold SelectFramedSafety.context_slots. rewrite Head.
       unfold top_link in Words,Aux. rewrite <- TLS in Words,Aux.
       split.
-      + refine (proj1 (BufferedScan.suspended_shape w md rt root c cs entry child ls _ Valid Ready (linked_origins _ _ Honest) Map'
+      + refine (proj1 (BufferedScan.suspended_shape_access w md rt root c cs entry child ls _ Valid Ready (linked_origins _ _ Honest) Map'
           (links_held _ _ _ _ _ _ _ _ (outside_at _ _ _ _ _ _ _ _ Heap')) _ (metadata_at _ _ _ _ _ _ _ _ Heap') New Callers _ _));
           [unfold outer_mapped; now rewrite Map|fold base;unfold low in *;lia|fold base;unfold thread_reserve,low in *;lia].
       + split.
@@ -76,7 +76,7 @@ Proof.
           intros p P _ Hit. apply Bytes; [unfold cc in Hit; now rewrite TLS in Hit|lia].
         * eapply private_aux; [|exact Shape|exact Aux|exact Meta|exact Map|intros; apply Bytes;auto;lia]. lia. }
     split.
-    + refine (BufferedTrace.projected_trace w md rt c root l cs entry child ls K ro arrays Valid Plain Reads Ready Honest Map'
+    + refine (BufferedTrace.projected_trace_access w md rt c root l cs entry child ls K ro arrays Valid Plain Reads Ready Honest Map'
         New ltac:(lia) Eq Callers Range Heap' _ All).
       change (top child) with (top_link child child). unfold top_link. rewrite Thread. exact (proj1 (proj2 (proj2 Scan))).
     + split; [exact Scan|]. intros x X. unfold BufferedFrame.window in X. fold base private in X. apply Same. lia.

@@ -580,7 +580,8 @@ AMD64 = Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Asm Amd64Xmm Amd64Tota
   ConvertedCut RemoteCell RemoteJoint RemoteCompatible RemoteCursor \
   ConvertedLive ConvertedExit RemoteSnapshot RemoteGrant RemoteAllocation RemoteStore RemotePoll ConvertedEdge RemoteBranch RemoteLoad RemoteOffset RemoteRows RemoteHistory RemoteOrigin RemoteConsumer \
   ConvertedLocal ConvertedInvoke ConvertedChild ConvertedReturn ConvertedResume \
-  RemotePayload RemoteForward ConvertedScalar ConvertedBranch RemoteWide RemoteReturn RemoteExternal RemoteDispatch RemoteDispatchMiss \
+  RemotePayload RemoteForward ConvertedScalar ConvertedBranch RemoteWide RemoteReturn RemoteExternal \
+  RemoteThunkReturn RemoteThunk RemoteDispatch RemoteDispatchMiss \
   SetjmpExit SetjmpResult SetjmpExitLoop ResultRow ResultArea ResultExit ResultRun \
   ResultCheck ResultCheckRun ResultFused ResultFusedRun \
   ServiceCopy ServiceBack ServiceCaller ServiceSetup ServiceGuard ServiceNext ServiceGuardControl ServiceDispatch ServiceBranch ServiceFirst ServicePrefix \

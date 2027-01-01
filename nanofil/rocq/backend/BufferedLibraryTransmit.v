@@ -1,7 +1,7 @@
 (** The caller moves arguments into registers and stack slots before
     it calls the [[thunk]]. We follow those moves and show that the
     collector can still find the pointers saved by older callers. *)
-From Backend Require BufferedBase BufferedScan BufferedSegment BufferedOrigin BufferedProtect
+From Backend Require BufferedAccess FixedSender BufferedBase BufferedScan BufferedSegment BufferedOrigin BufferedProtect
   BufferedPush BufferedInvoke SelectRuntime SelectSuspended SelectLocal SelectMixedCaller SelectMap
   RootLocalReturn SelectForwardKeep RootSegment BufferEntry.
 From Stdlib Require Import String List ZArith Lia Relations.
@@ -34,10 +34,32 @@ Context {how : BufferedOrigin.binding} (result : FileCall.exit_contract).
 Context (rep : function_call -> lconfig -> nat -> machine -> Prop).
 Let via (mode : routing a) := run_by mode (OutsideStep:=OutsideStep) BufferEntry.owned result ge lo cut rep c.
 
+Definition history (current : lconfig -> nat -> machine -> Prop) (path replay : lconfig -> Prop) :=
+  forall l p u, current l p u -> program_ok md ge /\ BufferedAccess.setup w md c root /\
+  (exists apc, line_at a (caller_pc base) = Some apc) /\ FixedSender.backed c u /\ resident w md c l u /\
+  body_history md l /\ forall next, local_path ge lo [] l next -> path next /\ replay next.
+
+Lemma ordinary (test : BufferedOrigin.buffered c = true) mode :
+  history (BufferedInvoke.indexed (how:=how) w md os a ge root OutsideStep mode c)
+    (reached md ge c) (open_replay LinkedIR.E_boundary md ge c).
+Proof.
+  intros l p u [[Facts _ _ Program Path Replay Back Anchor _ _ Roots _ _] _].
+  pose proof (BufferedBase.start _ _ _ _ how _ _ _ test Facts Anchor) as Ready.
+  destruct (BufferedBase.lookup _ _ _ _ how _ _ _ Anchor) as (apc & PC & Found).
+  pose proof (BufferedBase.member _ _ _ (BufferedBase.public _ _ _ _ Ready)) as Public.
+  pose proof Program as (V & Plain & Reads & Env).
+  refine (conj Program (conj (BufferedAccess.prepared _ _ _ _ Ready) (conj (ex_intro _ apc _)
+    (conj Back (conj Roots (conj (reached_body _ _ _ _ V Plain Reads Env Public Path) _)))))).
+  - unfold base. now rewrite PC.
+  - intros next Loc. split.
+    + exact (proj1 (carry_path_member _ _ _ _ _ _ V Plain Reads Env Public Path Loc)).
+    + exact (RootLocalReturn.replay_steps md ge c l next Program Public Replay Loc).
+Qed.
+
 (** Source locations before the call emit no instructions. We follow
     them in the IR so the thunk receives the roots at the call itself.
     The argument packet still refers to the roots before those steps. *)
-Theorem transmit_by (test : BufferedOrigin.buffered c = true) mode (LocalExit : SelectCall.local_exit result) s u pc f st locals label lead rest j cs m fuel pl rc d n symbol args xs zs start :
+Theorem transmit_access {current path replay} (History : history current path replay) mode (LocalExit : SelectCall.local_exit result) s u pc f st locals label lead rest j cs m fuel pl rc d n symbol args xs zs start :
   let res := binding_of rc d in let call := mkCallSite label res n args rest j in
   let body := Call res (Global n) args :: rest in
   let initial := mkLConfig (mkLFrame f st locals None (Exec label (lead ++ body) j)) cs m fuel in
@@ -47,7 +69,7 @@ Theorem transmit_by (test : BufferedOrigin.buffered c = true) mode (LocalExit : 
   let resume := SelectCall.continuation false (pc + List.length (SelectMixedCaller.setup rc ws))%nat in
   let moves := (release pop ++ rfast_result rc Registers (channels_of d))%list in
   stays_on mode lines -> SelectRuntime.honest w rt ->
-  BufferedInvoke.indexed (how:=how) w md os a ge root OutsideStep mode c initial pc u -> active_frame w md os a root s initial u -> fuel < 0 -> Fuse.prepared_insts lead = [] ->
+  current initial pc u -> active_frame w md os a root s initial u -> fuel < 0 -> Fuse.prepared_insts lead = [] ->
   In (IFunc f) md -> SelectSuspended.call_suffix lf -> Abi.lower_function (Abi.module_symbols md) f = Some pl ->
   allocated_context (Abi.module_symbols md) f pl = Some rc -> rc_framed rc = true -> depth rc mod 16 = 0 ->
   import_room args = true ->
@@ -57,7 +79,7 @@ Theorem transmit_by (test : BufferedOrigin.buffered c = true) mode (LocalExit : 
   resume = (pc + List.length lines)%nat -> placed_at (output_lines os) pc lines ->
   (forall i, (pc < i < resume)%nat -> cut i = false) -> placed_at (output_lines os) resume moves ->
   (forall ls entry K ro arrays, let links := frame_link rc s :: ls in
-    reached md ge c l -> open_replay LinkedIR.E_boundary md ge c l ->
+    path l -> replay l ->
     line_at a (caller_pc entry) = Some resume ->
     frame_link rc s <> 0 -> frame_link rc s <> tls s + 16 -> active_frame w md os a root s l u ->
     suspended md base cs s u ls rc entry entry -> stack entry + 8 + pop = stack u ->
@@ -75,15 +97,14 @@ Theorem transmit_by (test : BufferedOrigin.buffered c = true) mode (LocalExit : 
 Proof.
   intros res call insts initial l lf ws pop lines resume moves LocalLines Honest Inv State Neg Skip Member Suffix Plan Ctx Framed Depth
     Room Given Label Len Here Inside Tail Next.
-  destruct Inv as [[Facts _ _ Program Path Replay Back Anchor _ _ (K & ro & arrays & Heap & Homes & Current & Older & Slots & Free) _ _] _].
-  pose proof (BufferedBase.start _ _ _ _ how _ _ _ test Facts Anchor) as Ready.
-  destruct (BufferedBase.lookup _ _ _ _ how _ _ _ Anchor) as (apc & PC & Found).
+  destruct (History initial pc u Inv) as (Program & Ready & (apc & Found) & Back &
+    (K & ro & arrays & Heap & Homes & Current & Older & Slots & Free) & Path & Follow).
   pose proof Program as (V & Plain & Reads & Env).
   pose proof State as [(p & q & P & Q & Body) _ Area _ [ls [Chain Count]] _ Cont Align Limit _].
   change (Abi.lower_function (Abi.module_symbols md) f = Some p) in P. rewrite Plan in P. injection P as <-.
   change (allocated_context (Abi.module_symbols md) f pl = Some q) in Q. rewrite Ctx in Q. injection Q as <-.
   specialize (Area _ _ Plan Ctx). pose proof (body_frame _ _ _ _ _ Body) as Frame.
-  destruct (BufferedPush.call_space _ _ _ _ _ _ _ _ _ Ready Back Chain Frame Area Framed Align Depth)
+  destruct (BufferedPush.call_space_access _ _ _ _ _ _ _ _ _ Ready Back Chain Frame Area Framed Align Depth)
     as (Range & Floor & Aligned & Push & Apart & NZ & Sep & off & Slot & Fits & Low & Bot & Pos & Access).
   assert (Bound : (resume < List.length (output_lines os))%nat).
   { rename Tail into At. unfold moves,release in At. destruct (pop >? 0),d as [[]| | ]; specialize (At 0%nat _ eq_refl);
@@ -91,18 +112,21 @@ Proof.
   pose proof (SelectLocal.private_bounds md f pl rc s u V Member Plan Ctx Framed Area) as Bounds.
   destruct (current_call w md os a root s f cs Cont) as (parent & Eq & Borrow).
   destruct (chain_bounds _ _ _ _ _ _ Chain) as (High & SameLimit & SameThread). fold base in High,SameLimit,SameThread.
-  destruct (BufferedBase.limits _ _ _ (BufferedBase.public _ _ _ _ Ready)) as (LowStack & Separate & _).
-  pose proof (proj1 (BufferedBase.private_root _ _ _ _ Ready)) as Less.
-  destruct (BufferedBase.private_root _ _ _ _ Ready) as (_ & _ & T & Lim & _). fold base in Less,T,Lim.
+  destruct (BufferedAccess.limits _ _ _ (BufferedAccess.public _ _ _ _ Ready)) as (LowStack & Separate & _).
+  pose proof (proj1 (BufferedAccess.private_root _ _ _ _ Ready)) as Less.
+  destruct (BufferedAccess.private_root _ _ _ _ Ready) as (_ & _ & T & Lim & _). fold base in Less,T,Lim.
   destruct (wire_layout ws) as (_ & _ & Al & Nonneg & _). change (pop mod 16 = 0) in Al. change (0 <= pop) in Nonneg.
   assert (Space : 0 <= pop <= stack_slack - 16).
   { pose proof Room as R. unfold import_room in R. apply Z.leb_le in R. fold pop in R. pose proof (import_alloc_nonnegative args). lia. }
   assert (AccessAll : forall p, stack u - pop - 8 <= p -> p + 8 <= stack u -> accessible S64 p u = true).
-  { intros. apply (BufferedScan.stack_word _ _ _ _ _ (BufferedBase.public _ _ _ _ Ready) Back); fold base; lia. }
+  { intros. apply (BufferedScan.stack_word_access _ _ _ _ _ (BufferedAccess.public _ _ _ _ Ready) Back); fold base; lia. }
   pose proof (local_locations ge lo [] f st locals cs label lead insts j m fuel Skip) as Loc.
-  pose proof (BufferedBase.member _ _ _ (BufferedBase.public _ _ _ _ Ready)) as Public.
-  destruct (SelectForwardKeep.follow_body_member w md ge c initial l K ro u V Plain Reads Env Public Path Loc Current) as [Reach Live].
-  pose proof (RootLocalReturn.replay_steps md ge c initial l Program Public Replay Loc) as Again.
+  destruct (Follow l Loc) as [Reach Again].
+  destruct (carry_path_body _ _ _ _ _ V Plain Reads Env Path Loc) as ((state & Inv0 & _) & _ & Carry).
+  assert (Live : active_demands w md c l u K ro).
+  { intros name ptr Class Need Not Read displacement Home.
+    destruct (Carry name Need Class Not displacement Home) as [Before Same].
+    exact (proj1 Current name ptr Class Before Not (eq_trans (eq_sym Same) Read) displacement Home). }
   pose proof (import_transmit (result:=result) md base a parent ge pc initial l lf (mkPending res None)
     args xs zs (fun lw cap => forall K ro, active_demands w md c initial u K ro -> SelectRuntime.home_lower w K m ro u lw cap)
     pl rc u ls off symbol start (local_run _ _ _ _ _ Loc)) as Run.
@@ -115,7 +139,7 @@ Proof.
   pose proof (direct_resume a pc (SelectMixedCaller.setup rc ws) rc false symbol Here Bound) as Return.
   destruct lines; [unfold resume,SelectCall.continuation in Len; cbn in Len; lia|].
   refine (RootSegment.placed_local (OutsideStep:=OutsideStep) mode c ge lo cut rep _ resume initial _ _ pc initial u
-    LocalLines (rt_refl _ _ _) Here (eq_sym Len) Inside (BufferedSegment.adapter_fragment LocalExit c root a ge lo _ _ _ _ _ apc (BufferedBase.private_root _ _ _ _ Ready) ltac:(now rewrite PC) Outer)).
+    LocalLines (rt_refl _ _ _) Here (eq_sym Len) Inside (BufferedSegment.adapter_fragment LocalExit c root a ge lo _ _ _ _ _ apc (BufferedAccess.private_root _ _ _ _ Ready) Found Outer)).
   intros dst next entry where' _ (-> & -> & Address & SP & Base & Map & Bytes & [Saved Child] & Packet) To.
   change (label_pc (output_lines os) symbol = Some where') in To. rewrite Label in To. injection To as <-.
   fold pop in SP. assert (Aligned' : stack entry mod 16 = 8).
@@ -124,11 +148,12 @@ Proof.
   assert (Retained : retained_on w md c l u K ro arrays) by (destruct Heap; constructor; assumption).
   assert (Locals : local_roots w md c l u K ro) by (destruct Homes; split; assumption).
   assert (Site : call_at l call) by reflexivity.
-  destruct (BufferedProtect.adapter_stub_live LinkedIR.E_boundary w md os a ge c root l call pl rc s u ls entry K ro arrays Program Ready Honest Reach (direct_at _ _ Site) After Member Suffix
-    Plan Ctx Framed Chain Count Saved Map Bytes ltac:(lia) Retained (proj1 Live) Older Back Slots Free) as (Scan & New & Lock & Parents & Linked & Frames & All).
+  destruct (BufferedProtect.adapter_stub_access w md os a ge c root l call pl rc s u ls entry K ro arrays Program Ready Honest (ex_intro _ state Inv0) (direct_at _ _ Site) After Member Suffix
+    Plan Ctx Framed Chain Count Saved Map Bytes ltac:(lia) Retained Live Older Back Slots Free) as (Scan & New & Lock & Parents & Linked & Frames & All).
   refine (Next ls entry K ro arrays Reach Again ltac:(rewrite Address; exact Return) NZ Sep
-    After Saved SP Base ltac:(lia) Aligned' Map ltac:(intros; apply Bytes; lia) Locals (proj1 Current) (proj1 Live) Packet Retained New Slots Scan Lock Child Parents Linked Frames All).
+    After Saved SP Base ltac:(lia) Aligned' Map ltac:(intros; apply Bytes; lia) Locals (proj1 Current) Live Packet Retained New Slots Scan Lock Child Parents Linked Frames All).
 Qed.
+Definition transmit_by test mode := transmit_access (ordinary test mode) mode.
 End Transfer.
 End Import.
 End PrivateRoots.

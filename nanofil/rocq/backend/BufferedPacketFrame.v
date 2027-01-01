@@ -31,7 +31,7 @@ Theorem sent_links w md rt c root l entry child cs ls K ro arrays alloc R args x
 Proof.
   intros base private low Valid Plain Reads Ready Honest Chain Saved Linked Back Heap Slots Free Roots Range
     (_ & _ & (_ & Below & _) & Map & Bytes & _ & Thread & _).
-  exact (BufferedSendLinks.sent_links_by w md rt c root l entry child cs ls K ro arrays Valid Plain Reads Ready Honest Chain Saved Linked Back
+  exact (BufferedSendLinks.sent_links_by w md rt c root l entry child cs ls K ro arrays Valid Plain Reads (BufferedAccess.prepared _ _ _ _ Ready) Honest Chain Saved Linked Back
     Heap Slots Free Roots Range Below Map Bytes Thread).
 Qed.
 Theorem protect {how : BufferedOrigin.binding} w md os {rt} (a : addresses rt (output_lines os)) ge c root l site b pl rc s u ls K ro arrays

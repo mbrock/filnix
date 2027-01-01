@@ -1,7 +1,7 @@
 (** The fast path starts at the thunk's first push and ends just
     before the indirect call. The caller can now match the address
     in RSI to a function object and pass its arguments to the callee. *)
-From Backend Require BufferedBase.
+From Backend Require BufferedAccess.
 From Stdlib Require Import List String ZArith Lia.
 From Nanofil Require Import Term Syntax Memory ExternalMachine.
 From Backend Require Import Asm Plan Layout Regs EmitObject EmitThunk Amd64Word Amd64Memory Amd64Machine
@@ -20,7 +20,7 @@ Section Public.
 Variable public : function_call.
 Theorem guard w md {rt code} (a : addresses rt code) c lo l n v m b sig entry fail generic :
   let p := get_reg S64 RBP v - 24 in
-  honest w rt -> BufferedBase.setup w md public c -> function_lower w n = Some b -> fast_object w n = Some (sig,entry) ->
+  honest w rt -> BufferedAccess.setup w md public c -> function_lower w n = Some b -> fast_object w n = Some (sig,entry) ->
   represents_memory w v m -> get_reg S64 RAX v = b -> get_reg S64 RDX v = b ->
   0 <= p -> limit (call_machine c) - stack_slack <= p -> p+8 <= stack (call_machine c) ->
   accessible S64 p v = true -> trace a c lo l (checks fail sig generic) v (fun t =>
@@ -43,7 +43,7 @@ Proof.
 Qed.
 Theorem prefix_run w md {rt code} (a : addresses rt code) c lo l ws alloc n fail sig generic target zs entry m :
   let s := call_machine c in let sp := stack entry in let pop := reservation ws in let bottom := sp-24-alloc in
-  honest w rt -> BufferedBase.setup w md public c -> (imported w n = true /\ exists b, function_lower w n = Some b) ->
+  honest w rt -> BufferedAccess.setup w md public c -> (imported w n = true /\ exists b, function_lower w n = Some b) ->
   label_pc code (getter_symbol (name_text n)) = None -> fast_object w n = Some (sig,target) ->
   represents_memory w entry m -> tls entry = tls s -> limit entry = limit s ->
   (stack s + 8 <= tls s \/ tls s + 24 <= limit s - stack_slack) ->
@@ -70,7 +70,7 @@ Qed.
 Theorem setup_run w md {rt code} (a : addresses rt code) c lo l args n fail sig generic g target zs entry m :
   let s := call_machine c in let sp := stack entry in let ws := Abi.fast_args args in
   let pop := import_pop args in let alloc := import_alloc args in let low := limit s - stack_slack in
-  honest w rt -> BufferedBase.setup w md public c -> (imported w n = true /\ exists b, function_lower w n = Some b) ->
+  honest w rt -> BufferedAccess.setup w md public c -> (imported w n = true /\ exists b, function_lower w n = Some b) ->
   label_pc code (getter_symbol (name_text n)) = None -> fast_object w n = Some (sig,target) ->
   represents_memory w entry m -> tls entry = tls s -> limit entry = limit s ->
   (stack s + 8 <= tls s \/ tls s + 24 <= low) ->

@@ -31,9 +31,9 @@ Variable c : function_call.
 Variable how : BufferedOrigin.binding.
 Let A := files i.
 Let w := active_world V i D.
-Lemma receive library provide marks start first l site xs o t :
+Lemma receive_from start first l site xs o t :
   let n := site_name site in let f := lf_fn (lc_frame l) in
-  SendCut.named (extra:=extra) (arms:=arms) raw V providers locate units relocate library provide marks start first ->
+  SendCut.image_facts (extra:=extra) raw V providers locate units relocate start first ->
   JointInvariant.entry (extra:=extra) raw locate units relocate V providers start first i D c how ->
   CallerCut.cut (extra:=extra) raw V providers i D how c l site xs ->
   In (IFunc f) (program A) -> L (env A) n = None ->
@@ -48,7 +48,7 @@ Lemma receive library provide marks start first l site xs o t :
 Proof.
   intros n f G Entry Cut Member Miss Target Safe.
   pose proof G as (_ & _ & _ & Targets & Laws & _).
-  destruct (SendCut.live_before (extra:=extra) raw V providers i locate units relocate library provide marks start first D c how
+  destruct (SendCut.live_from (extra:=extra) raw V providers i locate units relocate start first D c how
     l site xs G Entry Cut Target) as (_ & _ & Live).
   pose proof (PrivateHeap.effect_arguments _ _ _ _ _ _ _ Safe) as Small.
   assert (Accepted : LinkedIR.accepted (LinkedIR.E_link_roots extra L) (env A) site xs (lc_mem l) o t).
@@ -62,5 +62,8 @@ Proof.
   repeat (split; [assumption|]). intros Has _.
   apply (FastRoom.pending c w _ _ Paid); [apply (proj1 (Laws i))|apply (proj2 (Laws i))]; eexists; split; eassumption.
 Qed.
+Definition receive library provide marks start first l site xs o t
+    (G : SendCut.named (extra:=extra) (arms:=arms) raw V providers locate units relocate library provide marks start first) :=
+  receive_from start first l site xs o t (SendCut.named_image _ _ _ _ _ _ _ _ _ _ _ G).
 End Receipt.
 End PrivateRoots.

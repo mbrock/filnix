@@ -3167,6 +3167,8 @@ ConvertedBranch.v
 RemoteWide.v
 RemoteReturn.v
 RemoteExternal.v
+RemoteThunkReturn.v
+RemoteThunk.v
 RemoteDispatch.v
 RemoteDispatchMiss.v
 SetjmpExit.v

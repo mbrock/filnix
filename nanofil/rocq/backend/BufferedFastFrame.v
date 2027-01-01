@@ -1,7 +1,7 @@
 (** The collector can run while a [[thunk]] waits for a library or
     another file to return. We register the pointers in the private
     frame and in older callers against the public adapter's stack. *)
-From Backend Require BufferedBase BufferedScan FixedSender BufferedOrigin BufferedRegister
+From Backend Require BufferedAccess BufferedScan FixedSender BufferedOrigin BufferedRegister
   BufferedSendLinks BufferedSuspended FixedPublic SelectSuspended SelectCrossCaller SelectCrossMap
   SelectMap SelectLocalState RootProtect RootRecovery AdapterLocals.
 From Stdlib Require Import List ZArith Lia.
@@ -14,6 +14,20 @@ From Backend Require Import SelectFootprint Asm Plan Layout Regs Amd64Word Amd64
 Import ListNotations.
 Local Open Scope Z_scope.
 From Backend Require Import SelectPacket SelectMixed SelectMixedWire SelectImportRun SelectWire SelectReservation SelectImportPacket SelectReturn.
+Lemma ordinary_memory w md ge c how l : program_ok md ge -> FixedSender.ready w md c how ->
+  open_reached LinkedIR.E_boundary md ge c l -> LocatedMemory.canonical_memory (lc_mem l).
+Proof.
+  intros (V & Plain & Reads & Env) Facts Reach.
+  destruct (RootRecovery.open_reached_live _ _ _ _ _ V Plain Reads Env (proj1 (FixedPublic.inputs w md c how V Facts)) Reach)
+    as (state & Inv & _ & fr0 & fuel & _ & Steps).
+  assert (E : lc_mem l = c_mem state) by (now destruct Inv). rewrite E.
+  pose proof (proj1 (proj2 (FixedPublic.inputs w md c how V Facts))) as Bytes. destruct Env as [_ Env].
+  change (LocatedMemory.canonical_memory (c_mem (mkConfig fr0 [] (call_memory c) fuel))) in Bytes.
+  clear -Steps Bytes Env. induction Steps; [|exact Bytes|auto]. destruct H.
+  - eapply LocatedMemory.memory_step; eassumption.
+  - exact (LinkedIR.bytes_ok _ _ _ _ H1).
+Qed.
+
 Theorem protect {how : BufferedOrigin.binding} w md os {rt} (a : addresses rt (output_lines os)) ge c root l site b pl rc s u ls K ro arrays
     entry child k args xs zs fr :
   let base := call_machine c in let f := lf_fn (lc_frame l) in let m := lc_mem l in
@@ -21,8 +35,9 @@ Theorem protect {how : BufferedOrigin.binding} w md os {rt} (a : addresses rt (o
   let cs := waiting_calls l site in let nodes := frame_link rc s :: ls in
   let F := Context base (BufferedOrigin.lent c) k nodes (local_projection md cs nodes m base child) K ro arrays (args_of (callee b)) in
   let D := snapshot md cs nodes c inner (registered_frame w) (lent inner) K in
-  program_ok md ge -> FixedSender.ready w md c how -> BufferedBase.setup w md c root -> surviving base (call_machine root) -> honest w rt -> open_reached LinkedIR.E_boundary md ge c l ->
-  open_replay LinkedIR.E_boundary md ge c l -> active_frame w md os a root s l u -> FixedSender.backed c entry -> In (IFunc f) md ->
+  program_ok md ge -> BufferedOrigin.source w md c how -> BufferedAccess.setup w md c root -> surviving base (call_machine root) -> honest w rt ->
+  BufferedRegister.bounded w c -> LocatedMemory.canonical_memory m -> regions_ok m ->
+  active_frame w md os a root s l u -> FixedSender.backed c entry -> In (IFunc f) md ->
   Abi.lower_function (Abi.module_symbols md) f = Some pl -> allocated_context (Abi.module_symbols md) f pl = Some rc ->
   rc_framed rc = true -> frame_link rc s <> 0 -> suspended md (call_machine root) (lc_callers l) s u ls rc entry entry ->
   retained_on w md c l u K ro arrays -> SelectMap.mapped_slots w base K m entry ->
@@ -46,16 +61,15 @@ Theorem protect {how : BufferedOrigin.binding} w md os {rt} (a : addresses rt (o
   callers_linked w (call_machine root) child child /\ valid_context w F inner /\ BufferedOrigin.fast w md c how F inner /\ entered F w inner /\
   exists thread, registered_at w thread inner F D.
 Proof.
-  intros base f m inner cs nodes F D Program Facts Ready Survive Honest Reach Replay Frame Back Member Plan Ctx Framed NZ Saved
+  intros base f m inner cs nodes F D Program Source Ready Survive Honest Bounded Canon Replay Frame Back Member Plan Ctx Framed NZ Saved
     Old Slots Chain Parents Linked Heap Lock All Site LiveLoc Homes Frames Floor Above Range Align Fits PC Map' Same TLS0 Lim' Params Packet Initial Given Active.
   pose proof Program as (V & Plain & Reads & Env).
-  pose proof (BufferedBase.public _ _ _ _ Ready) as G.
-  pose proof (proj1 (BufferedBase.private_root _ _ _ _ Ready)) as Less.
-  destruct (BufferedBase.private_root _ _ _ _ Ready) as (_ & _ & Thread0 & Lim0 & Head0 & _).
+  pose proof (BufferedAccess.public _ _ _ _ Ready) as G.
+  pose proof (proj1 (BufferedAccess.private_root _ _ _ _ Ready)) as Less.
+  destruct (BufferedAccess.private_root _ _ _ _ Ready) as (_ & _ & Thread0 & Lim0 & Head0 & _).
   fold base in Less,Thread0,Lim0,Head0.
   assert (SameTop : top_link (call_machine root) (call_machine root) = top_link base base).
   { unfold top_link. rewrite Thread0. exact Head0. }
-  pose proof (proj1 Facts) as Source.
   destruct (BufferedSendLinks.sent_links_by w md rt c root l entry child cs nodes K ro arrays
     V Plain Reads Ready Honest Chain Parents Linked Back Heap Slots Lock All (proj1 Range) ltac:(lia) Map' (fun p _ => Same p) TLS0)
     as (NewChain & Head & Links & Back' & New & Free & Wait & Register & Shape & Window).
@@ -63,8 +77,8 @@ Proof.
   destruct (chain_bounds _ _ _ _ _ _ Chain) as (High & Limit & Thread).
   assert (TLS : tls child = tls base) by congruence.
   assert (Eq : top child = top entry) by (change (top_link child child = top_link entry entry); unfold top_link at 1; rewrite TLS; exact Head).
-  destruct (BufferedBase.limits _ _ _ (BufferedBase.public _ _ _ _ Ready)) as (_ & Apart & _). fold base in Apart.
-  pose proof (proj1 (proj2 (proj2 (proj2 (proj2 (BufferedBase.limits _ _ _ G)))))) as Space. unfold inline_space in Space. fold base in Space.
+  destruct (BufferedAccess.limits _ _ _ (BufferedAccess.public _ _ _ _ Ready)) as (_ & Apart & _). fold base in Apart.
+  pose proof (proj1 (proj2 (proj2 (proj2 (proj2 (BufferedAccess.limits _ _ _ G)))))) as Space. unfold inline_space in Space. fold base in Space.
   assert (Lim : limit child = limit base) by congruence.
   assert (Stack : forall x, stack entry <= x < stack base+8 -> bytes child x = bytes entry x).
   { intros x X. apply Same; lia. }
@@ -95,16 +109,8 @@ Proof.
   pose proof (Register Arrays) as Trace.
   assert (Wide : callers_linked w base child child).
   { refine (RootProtect.widen _ _ _ _ Less _ Survive SameTop Links).
-    destruct (BufferedBase.callers _ _ _ G) as (k0 & _ & Rs & _).
+    destruct (BufferedAccess.callers _ _ _ G) as (k0 & _ & Rs & _).
     intros p o L. exact (proj1 (proj2 (proj2 (proj2 (proj2 (proj2 (Rs _ _ L))))))). }
-  assert (Canon : LocatedMemory.canonical_memory (lc_mem l)).
-  { destruct (RootRecovery.open_reached_live _ _ _ _ _ V Plain Reads Env (BufferedBase.member _ _ _ G) Reach) as (state & Inv & _ & fr0 & fuel & _ & Steps).
-    assert (E : lc_mem l = c_mem state) by (now destruct Inv). rewrite E.
-    pose proof (proj1 (proj2 (FixedPublic.inputs w md c how V Facts))) as Bytes. destruct Env as [_ Env].
-    change (LocatedMemory.canonical_memory (c_mem (mkConfig fr0 [] (call_memory c) fuel))) in Bytes.
-    clear -Steps Bytes Env. induction Steps; [|exact Bytes|auto]. destruct H.
-    - eapply LocatedMemory.memory_step; eassumption.
-    - exact (LinkedIR.bytes_ok _ _ _ _ H1). }
   assert (Current : typed (saved F) w K m ro child)
     by (intros x cap [Slot|Slot]; [exact (proj2 (projected_words _ _ _ _ _ _ _ _ _ _ NewChain Wait x cap Slot))|
       exact (projected_aux _ _ _ _ _ _ _ _ Arrays x cap Slot)]).
@@ -126,7 +132,7 @@ Proof.
     split; [exact V|]. split; [exact Source|]. split; [reflexivity|]. split; [reflexivity|].
     split; [change (stack child < stack base); lia|]. split; [exact Older|]. split.
     { change (SelectCrossMap.rows w md base child (top child)). rewrite Eq.
-      exact (BufferedSuspended.suspended_rows _ _ _ _ _ _ _ _ _ Ready Origins Images NewChain Counts ltac:(lia)). }
+      exact (BufferedSuspended.suspended_rows_access _ _ _ _ _ _ _ _ _ Ready Origins Images NewChain Counts ltac:(lia)). }
     exact Pages.
     destruct (here _ _ _ _ _ _ _ _ Frame) as (p & q & P & Q & Body).
     change (Abi.lower_function (Abi.module_symbols md) f = Some p) in P. rewrite Plan in P. injection P as <-.
@@ -142,7 +148,7 @@ Proof.
     eapply SelectCrossCaller.live_demands with (s:=s) (pl:=pl) (rc:=rc) (K:=K);
       [exact V|now rewrite Initial|now rewrite Initial|now rewrite Initial|exact First|exact Nonzero| | |exact BodyFrame| |exact Active].
     + rewrite Initial. unfold saved_origin. rewrite (proj2 (Z.eqb_neq _ _) Nonzero),First.
-      exact (BufferedScan.loaded_origin _ _ _ _ _ _ _ _ _ G Origins Images Member Plan Kind Symbol).
+      exact (BufferedScan.loaded_origin_access _ _ _ _ _ _ _ _ _ G Origins Images Member Plan Kind Symbol).
     + unfold saved_origin. rewrite (proj2 (Z.eqb_neq _ _) Nonzero),TLS.
       assert (Top : top child = top_link base child) by (change (top_link child child = top_link base child); unfold top_link; now rewrite TLS).
       rewrite Top. exact (proj1 Shape).
@@ -156,10 +162,10 @@ Proof.
       split; [exact (project_heap _ _ _ _ _ _ _ _ New)|]. split; [fold base in Free; rewrite <- TLS in Free; exact Free|]. split.
       { pose proof (chain_links _ _ _ _ _ _ NewChain) as Prefix. now rewrite <- Head,SameTop in Prefix. }
       split; [exact Current|]. split; [exact Separate|]. split; [exact Canon|].
-      split; [exact (proj1 Replay)|]. split; [exact (proj1 (proj2 Replay))|]. split.
+      split; [exact (proj1 Replay)|]. split; [exact (proj2 Replay)|]. split.
       { exact (SelectMixed.sent _ _ _ _ _ _ _ _ _ Given Params). }
       exact (import_received _ _ _ _ _ _ _ _ _ (Amd64AuditWorld.World child m ro (fun _ => CNone)) (Move K Active) Params Packet).
-    + destruct (BufferedRegister.register_call w md c root inner l cs entry (frame_link rc s) ls K ro arrays (lent inner) Ready New NewChain Head Wait
+    + destruct (BufferedRegister.register_access w md c root inner l cs entry (frame_link rc s) ls K ro arrays (lent inner) Ready Bounded New NewChain Head Wait
         eq_refl Rows Trace ltac:(change (limit base - stack_slack <= stack child <= stack entry); lia) TLS
         ltac:(intros x H; destruct (Borrow x H); [left;lia|right;now right])
         ltac:(intros x X; fold base in X; apply Away; lia)) as ([thread Confined] & Number & Caches & Hide & Alive).

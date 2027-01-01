@@ -1,7 +1,7 @@
 (** A caller running under an adapter saves its arguments in the private frame before
     calling the library [[getter]]. We show that each write stays in
     the space that the public adapter already owns. *)
-From Backend Require BufferedBase BufferedLoan SelectThunkExit SelectLibraryMachine.
+From Backend Require BufferedAccess BufferedLoan SelectThunkExit SelectLibraryMachine.
 From Stdlib Require Import List String ZArith Lia Relations Bool.
 From Nanofil Require Import Term Syntax Values Memory Semantics ExternalMachine.
 From Backend Require Import Asm Plan Layout Regs EmitObject EmitInst EmitThunk Amd64Word Amd64Memory Amd64Machine
@@ -16,16 +16,16 @@ Local Open Scope string_scope.
 Local Open Scope list_scope.
 Local Open Scope Z_scope.
 
-Lemma stable w md public c : BufferedBase.setup w md public c ->
+Lemma stable w md public c : BufferedAccess.setup w md public c ->
   forall v t m, represents_memory w v m -> private_change (call_machine c) v t ->
   represents_memory w t m /\ lock_state w (bytes t) (tls (call_machine public)) = lock_state w (bytes v) (tls (call_machine public)).
 Proof.
-  intros R v t m H P. exact (SelectRetained.entry_stable _ _ _ (BufferedBase.preserve _ _ _ (BufferedBase.public _ _ _ _ R)) v t m H
-    (BufferedLoan.private _ _ _ _ (BufferedBase.private_root _ _ _ _ R) P)).
+  intros R v t m H P. exact (SelectRetained.entry_stable _ _ _ (BufferedAccess.preserve _ _ _ (BufferedAccess.public _ _ _ _ R)) v t m H
+    (BufferedLoan.private _ _ _ _ (BufferedAccess.private_root _ _ _ _ R) P)).
 Qed.
 Lemma prepare_run w md public {rt code} (a : addresses rt code) c lo l ws alloc n zs entry m :
   let s := call_machine c in let sp := stack entry in let pop := reservation ws in let bottom := sp-24-alloc in
-  BufferedBase.setup w md public c ->
+  BufferedAccess.setup w md public c ->
   represents_memory w entry m -> tls entry = tls s -> limit entry = limit s ->
   (stack s + 8 <= tls s \/ tls s + 24 <= limit s - stack_slack) ->
   Forall2 fits_word ws zs -> SelectMixedWire.packet ws zs entry (sp+8) -> sp+8+pop <= stack s ->
@@ -90,7 +90,7 @@ Proof.
                  assert (Idx : (i < List.length zs)%nat) by (apply nth_error_Some; congruence). lia.
 Qed.
 Lemma resolve_getter w md public {rt code} (a : addresses rt code) c lo l n v m :
-  honest w rt -> BufferedBase.setup w md public c -> (imported w n = true /\ exists b, function_lower w n = Some b) ->
+  honest w rt -> BufferedAccess.setup w md public c -> (imported w n = true /\ exists b, function_lower w n = Some b) ->
   label_pc code (getter_symbol (name_text n)) = None -> represents_memory w v m ->
   stack v mod 16 = 0 -> 8 <= stack v -> accessible S64 (stack v-8) v = true ->
   limit v = limit (call_machine c) -> limit v - stack_slack <= stack v - 8 -> stack v <= stack (call_machine c) ->
@@ -114,7 +114,7 @@ Proof.
 Qed.
 Lemma save_checked w md public {rt code} (a : addresses rt code) c lo l n v m b fail :
   let p := get_reg S64 RBP v - 24 in
-  honest w rt -> BufferedBase.setup w md public c -> function_lower w n = Some b ->
+  honest w rt -> BufferedAccess.setup w md public c -> function_lower w n = Some b ->
   represents_memory w v m -> get_reg S64 RAX v = b -> get_reg S64 RDX v = b ->
   0 <= p -> limit (call_machine c) - stack_slack <= p -> p+8 <= stack (call_machine c) ->
   accessible S64 p v = true -> trace a c lo l (save_object fail) v (fun t =>
@@ -157,7 +157,7 @@ Let s := call_machine c.
 
 Theorem branch pc ws alloc n fail tag generic dst base target zs entry :
   let sp := stack entry in let pop := reservation ws in let bottom := sp-24-alloc in
-  honest w rt -> BufferedBase.setup w md public c -> imported w n = true -> function_lower w n = Some base ->
+  honest w rt -> BufferedAccess.setup w md public c -> imported w n = true -> function_lower w n = Some base ->
   label_pc code (getter_symbol (name_text n)) = None -> generic_header w base target ->
   (match tag with SigNumber sig => 0 < sig < size_modulus S64 /\ label_pc code generic = Some dst
    | SigNever _ _ => True end) ->
