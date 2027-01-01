@@ -4,7 +4,7 @@
 From Stdlib Require Import List Bool Arith Lia.
 From Nanofil Require Import Syntax Values Semantics.
 From Backend Require Import Asm Plan Layout Regs EmitInst Emit Amd64File Amd64Compiled
-  Amd64AuditCompiler Amd64ProcedureLoop Located SelectLayout Gimso SelectDriver SelectWindows
+  Amd64AuditCompiler Amd64ProcedureLoop Amd64Survives Located SelectLayout Gimso SelectDriver SelectWindows
   SelectRouting SelectCompare SelectImportLane ServiceRequest.
 From Backend Require ServiceGuard ServiceBack ServiceScalar SelectDynamicForm SelectFamilies
   SelectFastForm SelectFastWindow SelectDirect.
@@ -19,19 +19,19 @@ Definition check x := match SelectDriver.action x with
 (** The source suffix includes any instructions erased by allocation.
     We recover it from the same aligned group as the guard, rather
     than inferring a source position from the line number alone. *)
-Lemma site_after os md x l n eb k op idx dst p sig argv size cells need results tmp lab tail jump :
+Lemma group_after os md x l n eb k op idx dst p sig argv size cells need results tmp lab tail jump :
   SelectDriver.site os md x l (start os x) ->
   lf_at (lc_frame l) = Exec lab (Let tmp F CheckFunction [Tmp p] :: RawCall (binding_of (context x) dst) (Tmp tmp) argv :: tail) jump ->
   SelectDriver.action x = Instruction n eb k op ->
   SelectDynamicForm.decode op = Some (idx,dst,p,sig,argv,size,cells,need,results) ->
-  SelectFamilies.fam_dynamic_for true md x = true -> check x = true ->
-  let y := exit_item x n eb in
-  SelectFamilies.fam_return y = true /\ finish os x = start os y /\ In y (items md) /\
-  forall z, lf_fn (lc_frame z) = fn x -> lf_at (lc_frame z) = Exec lab tail jump ->
-    SelectDriver.site os md y z (finish os x).
+  SelectFamilies.fam_dynamic_for true md x = true ->
+  exists b pre g post, nth_error (fn_blocks (fn x)) n = Some b /\
+    nth_error (allocated_blocks (lowered x)) n = Some eb /\
+    aligned (lowered x) b eb (pre ++ g :: post) /\ flat_map chosen pre = firstn k (eb_insts eb) /\
+    chosen g = [op] /\ lab = b_label b /\ jump = b_jump b /\
+    tail = flat_map SelectLayout.source post ++ residual b (pre ++ g :: post) /\ real_head tail.
 Proof.
-  intros (X & _ & Listed & Match) Point Act Dec Ok Test y.
-  unfold check in Test. rewrite Act,andb_true_iff,Nat.eqb_eq in Test. destruct Test as [Last Ret].
+  intros (X & _ & Listed & Match) Point Act Dec Ok.
   unfold SelectDriver.matches in Match. rewrite Act,Point in Match. destruct Match as [[_ At]|[Resume _]].
   2: { exact (False_rect _ (Nat.lt_irrefl _ (proj1 (resume_bound os md _ _ Resume)))). }
   destruct At as (b & pre & g & post & B & E & Align & Prefix & Pick & Src & _).
@@ -48,6 +48,26 @@ Proof.
   assert (Head : real_head (Let tmp F CheckFunction [Tmp p] :: RawCall (binding_of (context x) dst) (Tmp tmp) argv :: tail)) by exact I.
   rewrite Body in Head. apply SelectDirect.no_prefix in Head; [subst lead|exact Skip].
   cbn [app] in Body. injection Body as _ _ Body. subst tail.
+  exists b,pre,g,post. split; [exact B|]. split; [exact E|]. split; [exact Align|].
+  split; [exact Prefix|]. split; [exact Pick|]. split; [reflexivity|]. split; [reflexivity|]. now split.
+Qed.
+
+Lemma site_after os md x l n eb k op idx dst p sig argv size cells need results tmp lab tail jump :
+  SelectDriver.site os md x l (start os x) ->
+  lf_at (lc_frame l) = Exec lab (Let tmp F CheckFunction [Tmp p] :: RawCall (binding_of (context x) dst) (Tmp tmp) argv :: tail) jump ->
+  SelectDriver.action x = Instruction n eb k op ->
+  SelectDynamicForm.decode op = Some (idx,dst,p,sig,argv,size,cells,need,results) ->
+  SelectFamilies.fam_dynamic_for true md x = true -> check x = true ->
+  let y := exit_item x n eb in
+  SelectFamilies.fam_return y = true /\ finish os x = start os y /\ In y (items md) /\
+  forall z, lf_fn (lc_frame z) = fn x -> lf_at (lc_frame z) = Exec lab tail jump ->
+    SelectDriver.site os md y z (finish os x).
+Proof.
+  intros Site Point Act Dec Ok Test y.
+  destruct (group_after os md x l n eb k op idx dst p sig argv size cells need results tmp lab tail jump
+    Site Point Act Dec Ok) as (b & pre & g & post & B & E & Align & Prefix & Pick & Label & Jump & Rest & _).
+  subst lab jump. destruct Site as (X & _ & Listed & _).
+  unfold check in Test. rewrite Act,andb_true_iff,Nat.eqb_eq in Test. destruct Test as [Last Ret].
   assert (Ops : eb_insts eb = flat_map chosen (pre ++ [g]) ++ flat_map chosen post).
   { rewrite <- flat_map_app,<- app_assoc. exact (proj1 (proj2 (proj2 (proj2 Align)))). }
   assert (Zero : flat_map chosen post = []).

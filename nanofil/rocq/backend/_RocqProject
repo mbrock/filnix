@@ -3193,10 +3193,12 @@ ServiceFirst.v
 ServiceScalar.v
 ServiceAccess.v
 ServiceImmediate.v
+ServiceStraight.v
 ServicePrefix.v
 ServiceCallerCuts.v
 ServiceFirstSite.v
 ServiceFirstLocals.v
+ServiceSiteAccess.v
 ServiceInstall.v
 ServiceReturn.v
 RemoteFixed.v

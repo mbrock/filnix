@@ -124,7 +124,8 @@ Theorem enabled {count} (files : Fin.t count -> SelectCrossEdge.file) locate rel
   let lo := layout_of md in let f := fn x in let pc := start os x in
   let l := cursor f st locals [] lab body jump m fuel in
   files i = SelectCrossEdge.File md (output_lines os) rt a ge table ->
-  SelectRun.leaves (policy_of route) = ImagePolicy.leaves files locate relocate i ->
+  (forall key, ServiceDispatch.routed a (ImagePolicy.leaves files locate relocate i) key ->
+    ServiceDispatch.routed a (SelectRun.leaves (policy_of route)) key) ->
   OpaqueLoader.check files locate i initial expected (ge_opaque ge) = true -> OpaqueSite.runtime a w initial ->
   ServiceCallerCuts.cut extra L w md os a ge route [] c l pc u ->
   force_pieces (module_code_allocated md) = Some os -> SelectDriver.site os md x l pc ->
@@ -161,5 +162,5 @@ Proof.
   split; [exact Act|]. split; [exact Dec|]. split; [exact Family|]. split; [reflexivity|].
   split; [exact Placed|]. split; [exact Suffix|]. split; [exact Value|]. split; [exact Member|].
   split; [exact Miss|]. split; [intros Out _; exact (Selected Out)|]. split; [exact Args|].
-  split; [rewrite Policy; exact Routed|]. exact (conj Supply Continue).
+  split; [exact (Policy _ Routed)|]. exact (conj Supply Continue).
 Qed.
