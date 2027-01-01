@@ -595,7 +595,8 @@ AMD64 = Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Asm Amd64Xmm Amd64Tota
   RemoteThunkReturn RemoteThunk RemoteCompiled RemoteFree RemoteDispatch RemoteDispatchMiss \
   SetjmpExit SetjmpResult SetjmpExitLoop ResultRow ResultArea ResultExit ResultRun \
   SelectBuffer SelectBufferRun SelectBufferPreserve \
-  SelectBufferLoad SelectBufferStore SelectBufferTyped SelectBufferExit \
+  SelectBufferLoad SelectBufferStore SelectBufferTyped \
+  SelectBufferPop SelectBufferLeave SelectBufferRet SelectBufferExit \
   ResultCheck ResultCheckRun ResultFused ResultFusedRun \
   ServiceCopy ServiceBack ServiceCaller ServiceSetup ServiceGuard ServiceNext ServiceGuardControl ServiceDispatch ServiceBranch ServiceFirst ServicePrefix \
   ServiceScalar ServiceAccess ServiceImmediate ServiceStraight ServiceOrdinary \
@@ -609,7 +610,7 @@ AMD64 = Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Asm Amd64Xmm Amd64Tota
   ColdPlan ColdPlanScan ColdPortable ColdStandard ColdPortableSafety ColdExtent \
   CallLocations CallLocationsControl \
   ScalarInventory ScalarInventoryControl ScalarFrame ScalarFrameControl SelectResidual SelectDischarge \
-  SelectJumpRead SelectJumpInput SelectDataChecks SelectValidExit SelectBranchChecks SelectFusedChecks SelectValidated
+  SelectJumpRead SelectJumpInput SelectBufferInputs SelectDataChecks SelectValidExit SelectBranchChecks SelectFusedChecks SelectValidated
 
 REGS = OrderProof RegsProof LivenessRounds LivenessSweep LivenessCells RegsLiveSets \
   RegsLiveTotal RegsGenKill RegsLiveFixed RegsLivePaths RegsColorChoice RegsColorSafe \

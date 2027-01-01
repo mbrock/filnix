@@ -3245,6 +3245,9 @@ SelectBufferPreserve.v
 SelectBufferLoad.v
 SelectBufferStore.v
 SelectBufferTyped.v
+SelectBufferPop.v
+SelectBufferLeave.v
+SelectBufferRet.v
 SelectBufferExit.v
 ResultRun.v
 ResultCheck.v
@@ -3328,6 +3331,7 @@ SelectResidual.v
 SelectDischarge.v
 SelectJumpRead.v
 SelectJumpInput.v
+SelectBufferInputs.v
 SelectDataChecks.v
 SelectValidExit.v
 SelectBranchChecks.v

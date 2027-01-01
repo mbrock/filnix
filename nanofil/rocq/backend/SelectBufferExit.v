@@ -1,14 +1,15 @@
 (** A callee with a setjmp site must deliver the tuple and remove its
-    own jump buffers. We inspect the tuple just after the status store.
-    The same execution then runs the epilogue and restores the caller's
-    list of live jump buffers. *)
-From Stdlib Require Import String List ZArith.
+    own jump buffers. We inspect the tuple just after the status store
+    and again after the epilogue restores the caller's list of live
+    jump buffers. *)
+From Stdlib Require Import String List ZArith Lia.
 From Nanofil Require Import Term Syntax Values Memory Semantics Jumps Validate.
 From Backend Require Import Plan Abi Layout Regs Amd64Word Amd64Memory Amd64Machine
   Amd64Flow Amd64Procedure Amd64Frame Amd64StaticUsesLines SelectTerms SelectRep
   SelectFootprint SetjmpSites SetjmpReturn SetjmpExit ResultArea ResultExit
   SelectBuffer SelectBufferStore SelectBufferTyped.
-From Backend Require SelectRuntime SelectInv SelectReturn SetjmpContract.
+From Backend Require SelectRuntime SelectInv SelectReturn SetjmpContract SetjmpResult
+  SelectBufferPop SelectBufferRet.
 Import ListNotations.
 Local Open Scope Z_scope.
 Module J := SetjmpContract.
@@ -81,5 +82,42 @@ Proof.
     rc1 n args u0 v (call_machine c) u Agreed Room Passed Entered Inside Under Exit Links Th Lim Lo
     Apart Cell ground rest rs acts label Chain Search Ground Match blk sent Block Row Origin Tables
     hs from next None t0 [] Buffers Snaps Run).
+Qed.
+
+(** The caller's existing space proof protects the thread and every
+    linked frame. The extra condition on the inputs protects the
+    returned pointers' headers from the write to the thread. *)
+Theorem typed_return T K ro m lend hs from next o :
+  (forall x z, area c n x -> J.registered w u z \/ offered u (tls s) z -> ~ J.private_buffer w z x) ->
+  (forall x z, area c n x -> J.registered w u z -> ~ in_snapshot z x) ->
+  slots_laid_out (rc_cx rc) -> frame_encodable (rc_cx rc) -> loan lend c n ->
+  (forall x, area c n x -> mapped u x = true) ->
+  regs u RBP = stack s - 8 -> frame_placed (rc_cx rc) u ->
+  SelectBufferRet.protected T K ro m c n u rt rc sent o ->
+  exists t events, run_from rt hs (rpjump_lines rc from next (PReturnBuffer sent)) 0 None u =
+    Some (Returned (SelectReturn.caller_pc s),t,events) /\
+    stack t = wrap S64 (stack s + 8) /\ get_reg S64 RBP t = get_reg S64 RBP s /\
+    SelectBufferRet.delivered T K ro m c n u rc lend t o /\ mirrors w (tls s) rest rs t.
+Proof.
+  intros Buffers Snaps Layout Fits Loan Map Bp Frame Inputs.
+  pose proof (SetjmpResult.own_space w md outerCall rt f p d rc s u Ready Honest Valid Fn Low Site
+    Chosen Origin Tables (area c n) Exit Links Th Lim Lo Apart
+    (ResultExit.within md outerCall f p Valid Fn Low rc1 n args u0 v (call_machine c) Agreed Room Passed Entered Inside)
+    (ResultExit.below md f p Valid Fn Low rc1 n args u0 v (call_machine c) Agreed Room Passed Entered Under)
+    Buffers Snaps) as Space.
+  assert (Safe : SelectBufferPop.apart rc s u (area c n)).
+  { intro F. split; [exact Exit|]. split.
+    - intros x X. pose proof (space_thread _ _ _ _ Space x X). unfold SelectBufferPop.off_top. lia.
+    - intros q Q x Span X. pose proof (proj2 (SetjmpResult.listed_now _ _ _ Exit q) (or_intror Q)) as On.
+      pose proof (space_frames _ _ _ _ Space x q X On). lia. }
+  destruct (own_return _ _ _ Exit) as [Old Back].
+  destruct (SelectBufferRet.returned md (module_symbols md) p blk sent T K ro m c n u lend rt hs rc o from next
+    Valid Fn Low Agreed Block Row Layout Fits Loan Cell Map Bp Frame Inputs (own_area _ _ _ Exit) Old Back Safe)
+    as (t & ev & Go & Sp & B & Done).
+  assert (Sources : SelectBufferTyped.inputs T K ro m c n u rt rc sent o).
+  { destruct Inputs as (ks & zs & R & E & Words & _). exists ks,zs. auto. }
+  destruct (typed_result T K ro m lend hs from next o Buffers Snaps Layout Fits Loan Map Bp Frame Sources)
+    as (_ & _ & _ & y & tr & Run & _ & _ & Mirrors).
+  assert (y = t) by congruence. subst y. exists t,ev. auto 6.
 Qed.
 End Return.
