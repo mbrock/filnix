@@ -3,7 +3,7 @@
     named by the source tuple and read the result in the returned state. *)
 From Stdlib Require Import List ZArith Lia.
 From Nanofil Require Import Term Syntax Values Memory Semantics Validate.
-From Backend Require Import Plan Abi Regs Amd64Word Amd64Memory Amd64Machine Amd64Flow
+From Backend Require Import Plan Abi Regs Amd64Word Amd64Memory Amd64Machine Amd64Flow Amd64AllocatedHome
   Amd64Frame Amd64Procedure SelectTerms SelectRep SelectFootprint SelectBuffer
   SelectBufferLoad SelectBufferStore SelectBufferTyped SelectBufferPop SelectBufferLeave.
 From Backend Require SelectStoreHeap SetjmpExit SetjmpResult ResultRow ResultArea SelectReturn.
@@ -47,6 +47,23 @@ Definition delivered T K ro m c n u rc lend t o :=
   (forall x, area c n x -> lend x /\ mapped t x = true) /\
   (forall x, ~ area c n x -> (rc_framed rc = true -> off_top (entry c) x) -> bytes t x = bytes u x).
 
+(** The entry shift changes neither the stack pointer nor a register
+    home. We can therefore use the original call's saves at the shifted
+    entry. The ordinary frame invariant gives the same facts at exit. *)
+Lemma shifted_saves rc c v : ResultArea.held_saves rc (call_machine c) v ->
+  ResultArea.held_saves rc (entry c) v.
+Proof.
+  intros [Cells Regs]. split.
+  - intros r d I. specialize (Cells r d I). destruct r; exact Cells.
+  - intros r I Miss. specialize (Regs r I Miss). destruct r; exact Regs.
+Qed.
+
+Lemma frame_saves rc s v : frame rc s v -> ResultArea.held_saves rc s v.
+Proof.
+  intros (_ & _ & _ & Regs & Words). split; [|exact Regs].
+  intros r d I. apply Words. right; right; right; left. exists r,d. auto.
+Qed.
+
 Theorem returned md sy pl block ws T K ro m c n u lend rt hs rc o from next :
   valid md = Some true -> In (IFunc (call_function c)) md ->
   lower_function sy (call_function c) = Some pl -> pl_return pl = Buffer n ->
@@ -61,7 +78,8 @@ Theorem returned md sy pl block ws T K ro m c n u lend rt hs rc o from next :
   read_at S64 (bytes u) (stack s) = SelectReturn.caller_pc s -> apart rc s u (area c n) ->
   exists t events, run_from rt hs (rpjump_lines rc from next (PReturnBuffer ws)) 0 None u =
     Some (Returned (SelectReturn.caller_pc s),t,events) /\ stack t = wrap S64 (stack s + 8) /\
-    get_reg S64 RBP t = get_reg S64 RBP s /\ delivered T K ro m c n u rc lend t o.
+    get_reg S64 RBP t = get_reg S64 RBP s /\ delivered T K ro m c n u rc lend t o /\
+    (ResultArea.held_saves rc s u -> restores s t).
 Proof.
   intros V M Low Protocol Block Row Layout Fits Loan Cell Map Bp Frame (ks & zs & Ret & E & Words & Headers)
     s Area Old Back Apart.
@@ -71,9 +89,10 @@ Proof.
   assert (Bound : 0 <= n <= 4) by (destruct Large as [H|[H|[H|[]]]]; injection H as _ <-; lia).
   assert (Len : Z.of_nat (List.length ws) = n) by (rewrite Code; exact (proj2 (ResultRow.row_made _ _ v1 v2 Large))).
   assert (Count : Z.of_nat (List.length zs) = n) by (apply Forall2_length in Words; now rewrite <- Words).
-  destruct (execute rt hs rc lend c n u ws zs Layout Fits Loan Cell Map Bp Frame Bound Count Words)
-    as (v & Run & Mv & _ & Flag & Done & Outside).
-  destruct (prefix_frame rt hs rc c n lend u ws v Layout Fits Frame Bp Cell Loan Len Run) as [Shared Bv].
+  destruct (execute_held rt hs rc lend c n u ws zs Layout Fits Loan Cell Map Bp Frame Bound Count Words)
+    as (v & Run & Held & _ & Flag & Done & Outside).
+  pose proof (prefix_shared rc c n lend u ws Cell Loan Len) as Shared.
+  assert (Bv : get_reg S64 RBP v = get_reg S64 RBP u) by (unfold get_reg; now rewrite (frame_base _ _ _ Held)).
   assert (Above : forall x, area c n x -> stack s + 8 <= x).
   { intros x X. pose proof (placement _ _ _ Loan). pose proof (proj1 (ResultArea.packet_range n (incoming_words c))).
     unfold area,SetjmpResult.space in X. unfold s. lia. }
@@ -82,13 +101,13 @@ Proof.
     pose proof (SelectReturn.exit_nonneg _ _ _ Area). pose proof (get_reg_range S64 RSP s) as Sp. fold (stack s) in Sp. fold s. lia. }
   assert (Keep : forall x, ~ area c n x -> bytes v x = bytes u x).
   { intros x X. unfold area,SetjmpResult.space in X. apply Outside; lia. }
-  destruct (finish rt hs rc from next ws s u v _ Shared Run Area BP Old Back Apart Above Keep Mv Bv)
-    as (t & ev & Go & Sp & B & Mt & Same).
+  destruct (finish rt hs rc from next ws s u v _ Shared Run Area BP Old Back Apart Above Keep
+    (mapping _ _ _ Held) Bv (homes _ _ _ Held)) as (t & ev & Go & Sp & B & Mt & Same & Saves).
   assert (Inside : forall x, area c n x -> bytes t x = bytes v x).
   { intros x X. apply Same. intro F. exact (proj1 (proj2 (Apart F)) x X). }
   assert (Out : forall x, ~ area c n x -> (rc_framed rc = true -> off_top s x) -> bytes t x = bytes u x).
   { intros x X H. now rewrite Same,Keep. }
-  exists t,ev. split; [exact Go|]. split; [exact Sp|]. split; [exact B|]. split; [exact Mt|]. split.
+  exists t,ev. split; [exact Go|]. split; [exact Sp|]. split; [exact B|]. split; [|exact Saves]. split; [exact Mt|]. split.
   - rewrite <- Flag. apply read_at_agree. intros i I. change (0 <= i < 1) in I.
     apply Inside. unfold area,SetjmpResult.space. lia.
   - split; [|split; [intros x X; rewrite Mt; split; [exact (granted _ _ _ Loan x X)|now apply Map]|exact Out]].

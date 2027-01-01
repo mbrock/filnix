@@ -3,47 +3,53 @@
     its frame links and the thread's top word outside that area. *)
 From Stdlib Require Import String List ZArith Bool Lia.
 From Nanofil Require Import Term Syntax.
-From Backend Require Import Asm Plan Abi Layout Regs Amd64Word Amd64Memory Amd64Machine
+From Backend Require Import Asm Plan Abi Layout Emit Regs Amd64Word Amd64Memory Amd64Machine
   Amd64Step Amd64Asm Amd64Checks Amd64Flow Amd64ProcedureFlow Amd64Frame
-  Amd64AllocatedHome Amd64Flight SelectRep SetjmpSites SetjmpExit SetjmpResult SelectBuffer SelectBufferStore.
+  Amd64AllocatedHome SelectRep SetjmpSites SetjmpExit SetjmpResult SelectBuffer SelectBufferStore.
 From Backend Require SelectReturn ResultArea.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope list_scope.
 Local Open Scope Z_scope.
 
-(** The result stores and the byte clear leave the base register alone.
-    Each line also has the same meaning in the procedure interpreter. *)
-Lemma prefix_frame rt hs rc c n lend u ws t :
-  slots_laid_out (rc_cx rc) -> frame_encodable (rc_cx rc) ->
-  frame_placed (rc_cx rc) u -> regs u RBP = stack (entry c) - 8 ->
+(** Each line of the prefix has the same meaning in the procedure
+    interpreter as in the forward interpreter. *)
+Lemma prefix_shared rc c n lend u ws :
   returns_at rc (entry c) u (base c) -> loan lend c n -> Z.of_nat (List.length ws) = n ->
-  forward rt hs (prefix rc ws) None u = Some (None,t,[]) ->
-  Forall shared_line (prefix rc ws) /\ get_reg S64 RBP t = get_reg S64 RBP u.
+  Forall shared_line (prefix rc ws).
 Proof.
-  intros Layout Fits Placed Bp (d & Slot & _ & Cell) Loan Len Run.
+  intros (d & Slot & _) Loan Len.
   pose proof (ceiling _ _ _ Loan) as Top.
   assert (Pos : 0 <= base c) by apply (proj1 (get_reg_range S64 RDI (SelectTerms.call_machine c))).
   assert (Fill : fills (base c) n (rbuffer_words_acc rc ws eight [])).
   { apply fills_words; [unfold eight; lia|unfold eight; lia|exact Pos|exact Top|apply fills_loads; constructor]. }
-  unfold prefix,stores,slot_load,with_slot in *. rewrite Slot in Run |- *. split.
-  - apply Forall_cons; [intros ? ? ?; reflexivity|]. apply Forall_app.
-    split; [exact (proj1 Fill)|]. constructor; [intros ? ? ?; reflexivity|constructor].
-  - cbn [app forward] in Run. unfold flow_step at 1 in Run.
-    rewrite (load_pointer_word _ _ _ _ "rax" RAX _ Layout Fits Placed Slot eq_refl) in Run.
-    unfold slot_address in Run. rewrite Bp in Run. unfold at_slot in Cell.
-    rewrite Cell,record_empty,forward_app in Run.
-    set (v := set_reg S64 RAX (base c) u) in *.
-    assert (Ax : get_reg S64 RAX v = base c).
-    { unfold v. rewrite get_set_reg_same by reflexivity. apply wrap_small,get_reg_range. }
-    destruct (forward rt _ (rbuffer_words_acc _ _ _ _) None v) as [[[dst y] tr]|] eqn:E in Run; [|discriminate].
-    destruct (proj2 Fill _ _ _ _ _ _ Ax E) as (-> & -> & _ & _ & BP & _).
-    rewrite record_empty in Run. cbn [forward] in Run.
-    change (flow_step rt _ clear y) with
-      (let q := effective_address (mkAddress RAX 0) y in if immediate_fits S8 0 && accessible S8 q y
-       then Some (None : option string,set_bytes (write_at S8 (bytes y) q 0) y,[] : calls) else None) in Run.
-    cbv zeta in Run. destruct (immediate_fits _ _ && _) in Run; [|discriminate].
-    injection Run as <-. unfold v in BP. rewrite get_set_reg_other in BP by discriminate. exact BP.
+  unfold prefix,stores,slot_load,with_slot. rewrite Slot.
+  apply Forall_cons; [intros ? ? ?; reflexivity|]. apply Forall_app.
+  split; [exact (proj1 Fill)|]. constructor; [intros ? ? ?; reflexivity|constructor].
+Qed.
+
+(** The unlink uses only RSI and RDI. In particular it cannot destroy
+    the incoming value of a register with no reload. *)
+Lemma pop_homes rt hs rc s t v : rc_framed rc = true -> at_exit rc s t ->
+  run_flow rt hs (rframe_pop rc) t = Some (None,v,[]) ->
+  forall r, get_reg S64 (home_register r) v = get_reg S64 (home_register r) t.
+Proof.
+  intros F [BP (d & Slot & Range & _) Base _ _ _ Area _] Run r.
+  pose proof (SelectReturn.exit_disp _ _ _ Area) as Fit. apply fits_signed_iff in Fit.
+  assert (Load : forall k name R, 8 <= k <= depth rc ->
+    (name = "rsi" /\ R = RSI) \/ (name = "rdi" /\ R = RDI) ->
+    decode_line (ins "mov" "q" [mem (-k) "rbp"; reg name]) = Some (ILoad S64 (mkAddress RBP (-k)) R)).
+  { intros k name R K Names. assert (D : fits_signed S32 (-k) = true) by (apply fits_signed_iff; lia).
+    destruct Names as [[-> ->]|[-> ->]]; lazy -[fits_signed Z.opp]; now rewrite D. }
+  unfold run_flow,rframe_pop,frame_pop,slot_load,with_slot in Run. rewrite F,Slot in Run.
+  cbn [app forward] in Run. unfold flow_step in Run. cbn [check_step ins] in Run.
+  rewrite (Load _ _ _ Range (or_introl (conj eq_refl eq_refl))) in Run. cbn [step] in Run.
+  destruct (accessible _ _ _) in Run; [|discriminate]. cbn [record_calls] in Run.
+  rewrite (Load _ _ _ Base (or_intror (conj eq_refl eq_refl))) in Run. cbn [step] in Run.
+  destruct (accessible _ _ _) in Run; [|discriminate]. cbn [record_calls] in Run.
+  assert (Store : decode_line (ins "mov" "q" [reg "rdi"; mem thread_top_frame "rsi"]) =
+    Some (IStore S64 RDI (mkAddress RSI 16))) by reflexivity. rewrite Store in Run.
+  cbn [step] in Run. destruct (accessible _ _ _) in Run; [|discriminate]. injection Run as <-. destruct r; reflexivity.
 Qed.
 
 Definition off_top s x := x < tls s + 16 \/ tls s + 24 <= x.
@@ -61,7 +67,8 @@ Lemma pop rt hs rc s u t (W : Z -> Prop) :
   get_reg S64 RBP t = get_reg S64 RBP u ->
   exists v, forward rt hs (rframe_pop rc) None t = Some (None,v,[]) /\
     get_reg S64 RBP v = stack s - 8 /\ mapped v = mapped u /\
-    (forall x, (rc_framed rc = true -> off_top s x) -> bytes v x = bytes t x).
+    (forall x, (rc_framed rc = true -> off_top s x) -> bytes v x = bytes t x) /\
+    (forall r, get_reg S64 (home_register r) v = get_reg S64 (home_register r) t).
 Proof.
   intros Area BP Apart Above Same Map Bp. destruct (rc_framed rc) eqn:F.
   2: { exists t. unfold rframe_pop. rewrite F. repeat split; auto. now rewrite Bp. }
@@ -85,5 +92,6 @@ Proof.
       intros a A. split; apply read_at_agree; intros i I; change (0 <= i < 8) in I; apply Same, (Links a A); lia. }
   destruct (top_pop rt hs rc s t F Exit) as (v & Run & B & M & Bytes).
   exists v. split; [exact Run|]. split; [exact B|]. split; [congruence|].
+  split; [|exact (pop_homes _ _ _ _ _ _ F Exit Run)].
   intros x X. rewrite Bytes. apply unlinked_only. unfold top_word. specialize (X eq_refl). unfold off_top in X. lia.
 Qed.

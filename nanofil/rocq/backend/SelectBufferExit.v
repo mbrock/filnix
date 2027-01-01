@@ -9,7 +9,7 @@ From Backend Require Import Plan Abi Layout Regs Amd64Word Amd64Memory Amd64Mach
   SelectFootprint SetjmpSites SetjmpReturn SetjmpExit ResultArea ResultExit
   SelectBuffer SelectBufferStore SelectBufferTyped.
 From Backend Require SelectRuntime SelectInv SelectReturn SetjmpContract SetjmpResult
-  SelectBufferPop SelectBufferRet.
+  SelectBufferPop SelectBufferLeave SelectBufferRet.
 Import ListNotations.
 Local Open Scope Z_scope.
 Module J := SetjmpContract.
@@ -97,7 +97,8 @@ Theorem typed_return T K ro m lend hs from next o :
   exists t events, run_from rt hs (rpjump_lines rc from next (PReturnBuffer sent)) 0 None u =
     Some (Returned (SelectReturn.caller_pc s),t,events) /\
     stack t = wrap S64 (stack s + 8) /\ get_reg S64 RBP t = get_reg S64 RBP s /\
-    SelectBufferRet.delivered T K ro m c n u rc lend t o /\ mirrors w (tls s) rest rs t.
+    SelectBufferRet.delivered T K ro m c n u rc lend t o /\ mirrors w (tls s) rest rs t /\
+    (ResultArea.held_saves rc s u -> SelectBufferLeave.restores s t).
 Proof.
   intros Buffers Snaps Layout Fits Loan Map Bp Frame Inputs.
   pose proof (SetjmpResult.own_space w md outerCall rt f p d rc s u Ready Honest Valid Fn Low Site
@@ -113,11 +114,11 @@ Proof.
   destruct (own_return _ _ _ Exit) as [Old Back].
   destruct (SelectBufferRet.returned md (module_symbols md) p blk sent T K ro m c n u lend rt hs rc o from next
     Valid Fn Low Agreed Block Row Layout Fits Loan Cell Map Bp Frame Inputs (own_area _ _ _ Exit) Old Back Safe)
-    as (t & ev & Go & Sp & B & Done).
+    as (t & ev & Go & Sp & B & Done & Saves).
   assert (Sources : SelectBufferTyped.inputs T K ro m c n u rt rc sent o).
   { destruct Inputs as (ks & zs & R & E & Words & _). exists ks,zs. auto. }
   destruct (typed_result T K ro m lend hs from next o Buffers Snaps Layout Fits Loan Map Bp Frame Sources)
     as (_ & _ & _ & y & tr & Run & _ & _ & Mirrors).
-  assert (y = t) by congruence. subst y. exists t,ev. auto 6.
+  assert (y = t) by congruence. subst y. exists t,ev. auto 7.
 Qed.
 End Return.

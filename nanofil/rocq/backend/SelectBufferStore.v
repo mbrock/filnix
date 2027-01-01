@@ -90,7 +90,7 @@ Hypothesis Before : regs u RBP <= b.
 Lemma row ws zs : Forall2 (source_at rt rc u) ws zs -> forall hs o v,
   during b u v -> 8 <= o -> o + 8*Z.of_nat (List.length zs) <= 8+8*n ->
   exists t, forward rt hs (stores rc ws o) None v = Some (None,t,[]) /\
-    mapped t = mapped u /\ lend b /\ read_at S8 (bytes t) b = 0 /\ deposited lend t (b+o) zs /\
+    during b u t /\ lend b /\ read_at S8 (bytes t) b = 0 /\ deposited lend t (b+o) zs /\
     (forall x, x <> b -> (x < b+o \/ b+8+8*n <= x) -> bytes t x = bytes v x).
 Proof.
   pose proof (ceiling _ _ _ Loan) as Top. fold b in Top.
@@ -109,7 +109,10 @@ Proof.
         (let q := effective_address (mkAddress RAX 0) v in if immediate_fits S8 0 && accessible S8 q v
          then Some (None : option string,set_bytes (write_at S8 (bytes v) q 0) v,[] : calls) else None).
       cbv zeta. now rewrite Ea,Ok.
-    + split; [exact (mapping _ _ _ Same)|]. split; [exact (granted _ _ _ Loan b Hit)|].
+    + split.
+      { destruct Same. constructor; try assumption. intros x X. rewrite bytes_set_bytes. unfold write_at.
+        rewrite write_bytes_outside by (left; exact X). auto. }
+      split; [exact (granted _ _ _ Loan b Hit)|].
       split; [rewrite bytes_set_bytes,read_write_at_same; reflexivity|]. split; [exact I|].
       intros x X _. apply write_bytes_outside. change (x < b \/ b+1 <= x). lia.
   - cbn [List.length] in Hi. rewrite Nat2Z.inj_succ in Hi.
@@ -141,14 +144,14 @@ End Stores.
 (** The first load recovers the caller's grant from the saved slot.
     The prefix changes only the status byte and the words after it.
     In particular it preserves the seven padding bytes. *)
-Theorem execute rt hs rc lend c n u ws zs :
+Theorem execute_held rt hs rc lend c n u ws zs :
   slots_laid_out (rc_cx rc) -> frame_encodable (rc_cx rc) ->
   loan lend c n -> SetjmpExit.returns_at rc (entry c) u (base c) ->
   (forall x, area c n x -> mapped u x = true) ->
   regs u RBP = stack (entry c) - 8 -> frame_placed (rc_cx rc) u ->
   0 <= n <= 4 -> Z.of_nat (List.length zs) = n -> Forall2 (source_at rt rc u) ws zs ->
   exists t, forward rt hs (prefix rc ws) None u = Some (None,t,[]) /\
-    mapped t = mapped u /\ lend (base c) /\ read_at S8 (bytes t) (base c) = 0 /\
+    during (base c) u t /\ lend (base c) /\ read_at S8 (bytes t) (base c) = 0 /\
     deposited lend t (base c+8) zs /\
     (forall x, x <> base c -> (x < base c+8 \/ base c+8+8*n <= x) -> bytes t x = bytes u x).
 Proof.
@@ -166,4 +169,22 @@ Proof.
   cbn [app forward]. unfold flow_step at 1.
   rewrite (load_pointer_word _ _ _ _ "rax" RAX _ Layout Fits Placed Slot eq_refl).
   unfold slot_address. rewrite Bp. unfold at_slot in Cell. rewrite Cell. now rewrite record_empty.
+Qed.
+
+(** Callers interested only in memory can forget the register facts. *)
+Theorem execute rt hs rc lend c n u ws zs :
+  slots_laid_out (rc_cx rc) -> frame_encodable (rc_cx rc) ->
+  loan lend c n -> SetjmpExit.returns_at rc (entry c) u (base c) ->
+  (forall x, area c n x -> mapped u x = true) ->
+  regs u RBP = stack (entry c) - 8 -> frame_placed (rc_cx rc) u ->
+  0 <= n <= 4 -> Z.of_nat (List.length zs) = n -> Forall2 (source_at rt rc u) ws zs ->
+  exists t, forward rt hs (prefix rc ws) None u = Some (None,t,[]) /\
+    mapped t = mapped u /\ lend (base c) /\ read_at S8 (bytes t) (base c) = 0 /\
+    deposited lend t (base c+8) zs /\
+    (forall x, x <> base c -> (x < base c+8 \/ base c+8+8*n <= x) -> bytes t x = bytes u x).
+Proof.
+  intros L F Loan Cell Map BP Placed Bound Len Words.
+  destruct (execute_held rt hs rc lend c n u ws zs L F Loan Cell Map BP Placed Bound Len Words)
+    as (t & Run & Held & Facts).
+  exists t. split; [exact Run|]. split; [exact (mapping _ _ _ Held)|exact Facts].
 Qed.

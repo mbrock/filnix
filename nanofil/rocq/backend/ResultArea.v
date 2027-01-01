@@ -14,7 +14,7 @@ From Stdlib Require Import String List ZArith Bool Lia.
 From Nanofil Require Import Term Maps Syntax Values Memory Semantics.
 From Backend Require Import Asm Plan Abi Layout EmitInst EmitObject Emit Regs Amd64Word Amd64Memory Amd64Machine
   Amd64Step Amd64Asm Amd64Checks Amd64Flow Amd64Procedure Amd64ProcedureLoop Amd64AuditDecode Amd64AuditDecodeProof Amd64File Amd64Xmm Amd64StaticUsesLines
-  Amd64Survives Amd64EmitAllocation Amd64EmitPools Amd64EmitFrame.
+  Amd64Survives Amd64EmitAllocation Amd64EmitPools Amd64EmitFrame Amd64AllocatedHome.
 From Nanofil Require Validate.
 From Backend Require SelectRep SelectReturn.
 Import ListNotations.
@@ -409,7 +409,41 @@ Proof.
   destruct (IH (fun r d I => In0 r d (or_intror I)) w ltac:(rewrite A; exact BP) B) as (M & G & Y). subst w. split; [exact M|]. split; [exact G|]. intros x X. rewrite Y by exact X.
   cbn [set_bytes bytes]. apply write_bytes_outside. change (x < S-8-d \/ S-8-d+8 <= x). lia.
 Qed.
-Theorem area_received rc count n e u : frame_ready rc count -> Rep.depth rc + 8 <= Rep.stack e -> passes (entry_start rc n) e u -> area_kept rc e u.
+(** Each save has its own aligned word. The induction follows one
+    register through the stores, including the stores after its own. *)
+Lemma save_cells rc count S saves u v : frame_ready rc count -> Rep.depth rc + 8 <= S ->
+  incl saves (rc_saves rc) -> NoDup (map snd saves) -> get_reg S64 RBP u = S - 8 ->
+  passes (callee_save_stores saves) u v -> forall r d, In (r,d) (rc_saves rc) ->
+  (In (r,d) saves \/ (~ In d (map snd saves) /\ rd u (S-8-d) = get_reg S64 (home_register r) u)) ->
+  rd v (S-8-d) = get_reg S64 (home_register r) u.
+Proof.
+  intros Ready Room. destruct (base_bounds _ _ Ready) as [_ Base]. fold (Rep.depth rc) in Base.
+  revert u. induction saves as [|[q k] tail IH]; intros u Sub Unique BP Run r d Pair Have.
+  - inversion Run; subst. destruct Have as [[]|[_ H]]. exact H.
+  - inversion Unique as [|? ? Fresh Rest]; subst. cbn [snd] in Fresh.
+    change (callee_save_stores ((q,k)::tail)) with
+      ([ins "mov" "q" [reg (hreg64 q); mem (-k) "rbp"]] ++ callee_save_stores tail) in Run.
+    apply passes_app in Run as (w & Store & More).
+    destruct (save_bounds _ _ Ready _ _ (Sub _ (or_introl eq_refl))) as [[K Ak] _].
+    destruct (save_bounds _ _ Ready _ _ Pair) as [[D Ad] _].
+    apply (frame_store _ _ (home_register q) S) in Store; [|destruct q; reflexivity|exact BP|lia|lia].
+    subst w. refine (IH _ (fun a A => Sub a (or_intror A)) Rest _ More r d Pair _); [exact BP|].
+    destruct Have as [[Eq|Hit]|[Miss Val]]; [|now left|].
+    + injection Eq as <- <-. right. split; [exact Fresh|]. rewrite bytes_set_bytes,read_write_at_same. apply wrap_small,get_reg_range.
+    + assert (d <> k) by (intros ->; apply Miss; now left).
+      right. split; [intro I; apply Miss; now right|]. rewrite bytes_set_bytes,read_write_at_apart; [exact Val|].
+      change (size_bytes S64) with 8%nat. pose proof (Z.div_mod d 8 ltac:(lia)). pose proof (Z.div_mod k 8 ltac:(lia)). lia.
+Qed.
+
+(** A register that the allocator uses has a saved cell. The other
+    callee-saved registers still hold their incoming values. *)
+Definition held_saves rc s u :=
+  (forall r d, In (r,d) (rc_saves rc) -> rd u (Rep.at_slot s d) = get_reg S64 (home_register r) s) /\
+  (forall r, In r callee_saved_hregs -> (forall d, ~ In (r,d) (rc_saves rc)) ->
+    get_reg S64 (home_register r) u = get_reg S64 (home_register r) s).
+
+Theorem area_and_saves rc count n e u : frame_ready rc count -> Rep.depth rc + 8 <= Rep.stack e ->
+  passes (entry_start rc n) e u -> area_kept rc e u /\ held_saves rc e u.
 Proof.
   intros Ready Room R. pose proof (get_reg_range S64 RSP e) as Re. change (get_reg S64 RSP e) with (Rep.stack e) in Re. set (S := Rep.stack e) in *.
   destruct (base_bounds _ _ Ready) as [Cnt Base]. change (cx_size (rc_cx rc)) with (Rep.depth rc) in Base.
@@ -439,6 +473,8 @@ Proof.
   { rewrite G, <- E5, get_set_reg_other, <- E4, get_set_reg_other, S3 by discriminate. rewrite <- E2, get_set_reg_other, Sp1 by discriminate. rewrite (wrap_small S64 (Rep.depth rc)) by lia. apply wrap_small. lia. }
   assert (Mm : mapped u7 = mapped e) by (rewrite <- E7, <- E6, <- E5, <- E4; change (mapped u3 = mapped e); rewrite M3, <- E2, <- E1; reflexivity).
   assert (Mb : bytes u7 = write_at S64 (bytes e) (S-8) (get_reg S64 RBP e)) by (rewrite <- E7, <- E6, <- E5, <- E4; change (bytes u3 = write_at S64 (bytes e) (S-8) (get_reg S64 RBP e)); rewrite B3, <- E2, <- E1; reflexivity).
+  assert (Homes : forall r, get_reg S64 (home_register r) u7 = get_reg S64 (home_register r) e).
+  { intro r. rewrite G, <- E5, get_set_reg_other, <- E4, get_set_reg_other, Old by (destruct r; discriminate). reflexivity. }
   clear E1 E2 E4 E5 E6 E7 G Sp1 B3 M3 S3 Q3 Old R1 R2 R3 R4 R5 R6 R7.
   apply passes_app in R' as (u8 & R8 & R). destruct (saves_run S (Rep.depth rc) _ _ _ ltac:(intros r d I; destruct (save_bounds _ _ Ready _ _ I) as [[W _] _]; lia) Bp ltac:(lia) R8) as (M8 & G8 & B8).
   apply passes_app in R as (u9 & R9 & R10). unfold slot_store,with_slot in R9, R10.
@@ -453,6 +489,17 @@ Proof.
   assert (Ax9 : get_reg S64 RAX u9 = get_reg S64 RDI e) by (rewrite R9; change (get_reg S64 RAX u8 = get_reg S64 RDI e); now rewrite G8). rewrite Ax9 in R10.
   assert (Mem : forall x, ~ S - 8 - Rep.depth rc <= x < S - 8 -> bytes u x = bytes u7 x).
   { intros x X. rewrite R10. cbn [set_bytes bytes]. unfold write_at. rewrite write_bytes_outside by (change (x < S-8-db \/ S-8-db+8 <= x); lia). rewrite R9. cbn [set_bytes bytes]. unfold write_at. rewrite write_bytes_outside by (change (x < S-8-dt \/ S-8-dt+8 <= x); lia). now apply B8. }
+  split.
+  2: { split.
+    - intros r d Hit. destruct (save_bounds _ _ Ready _ _ Hit) as [[D Ad] _].
+      assert (Away : forall k a, slot (rc_cx rc) k = Some a -> d + 8 <= a \/ a + 8 <= d).
+      { intros k a0 K. pose proof (save_only _ _ Ready _ _ Hit k). destruct (word_bounds _ _ Ready _ _ K) as [_ A].
+        assert (d <> a0) by congruence. pose proof (Z.div_mod d 8 ltac:(lia)). pose proof (Z.div_mod a0 8 ltac:(lia)). lia. }
+      pose proof (Away _ _ Th). pose proof (Away _ _ Rb). unfold Rep.at_slot. fold S.
+      rewrite R10,bytes_set_bytes,read_write_at_apart by (change (size_bytes S64) with 8%nat; lia).
+      rewrite R9,bytes_set_bytes,read_write_at_apart by (change (size_bytes S64) with 8%nat; lia).
+      rewrite <- Homes. exact (save_cells rc count S _ _ _ Ready Room (incl_refl _) (save_unique _ _ Ready) Bp R8 r d Hit (or_introl Hit)).
+    - intros r _ _. rewrite R10,R9. change (get_reg S64 (home_register r) u8 = get_reg S64 (home_register r) e). now rewrite G8,Homes. }
   constructor; unfold Rep.at_slot; fold S.
   - rewrite R10. change (get_reg S64 RBP u9 = S - 8). rewrite R9. change (get_reg S64 RBP u8 = S - 8). now rewrite G8.
   - rewrite R10. change (get_reg S64 RSP u9 = S - 8 - Rep.depth rc). rewrite R9. change (get_reg S64 RSP u8 = S - 8 - Rep.depth rc). now rewrite G8.
@@ -462,4 +509,6 @@ Proof.
   - rewrite R10. change (mapped u9 = mapped e). rewrite R9. change (mapped u8 = mapped e). congruence.
   - intros x X. rewrite Mem by lia. rewrite Mb. apply write_bytes_outside. change (x < S-8 \/ S-8+8 <= x). lia.
 Qed.
+Theorem area_received rc count n e u : frame_ready rc count -> Rep.depth rc + 8 <= Rep.stack e -> passes (entry_start rc n) e u -> area_kept rc e u.
+Proof. intros Ready Room Run. exact (proj1 (area_and_saves rc count n e u Ready Room Run)). Qed.
 End Lines.
