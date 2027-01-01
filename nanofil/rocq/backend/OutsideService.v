@@ -13,7 +13,7 @@ From Backend Require Import Amd64Flow SelectCall SelectContext SelectFramedSafet
 From Backend Require SelectSuspended SelectFreeLocated SelectMixed Hit SelectReservation SelectMixedWire
   SelectIndirectWords SelectRelease SelectIndirectRun ExitHistory SelectRun ImagePolicy OutsideFast OutsideEntry
   OutsidePaid PrivateHeap SelectIndirectExit CallerPending ServiceBoundary BufferedOrigin BufferedEvent
-  ServiceLink ServiceOld.
+  ServiceLink ServiceOld ColdProduce ColdLinked Lift.
 Import ListNotations.
 Local Open Scope Z_scope.
 
@@ -65,7 +65,10 @@ Let E := ServiceBoundary.effect extra svc L.
 (** A helper sees the converted parameters. The source effect instead
     uses the caller's arguments and its view of the result width. A stop
     requires an actual terminal reason and promises no continuation. *)
-Definition service how (c:function_call) l call xs g tag x key pc v :=
+Definition reply (cold:bool) := if cold then ColdProduce.leaf extra else E_roots extra.
+Definition execution (cold:bool) := if cold then ColdLinked.framed extra L else E.
+Definition history (cold:bool) := if cold then LinkedIR.E_link_roots extra L else E.
+Definition service_by cold how (c:function_call) l call xs g tag x key pc v :=
   let b := Binding key g ge in let m := lc_mem l in let k := address_of (addr A) (S pc) in
   forall ys F thread D, let inner := SelectImport.invoke b ys m v k in
   OutsideFast.bind files locate i w call = Some (g,tag,(x,key)) ->
@@ -79,18 +82,21 @@ Definition service how (c:function_call) l call xs g tag x key pc v :=
   wire F = args_of g -> entered F w inner -> registered_at w thread inner F D ->
   match call_helper (rt A) key v with
   | Some t => exists o m', SelectIndirectExit.returned_at F (rebind w D) inner k t call o m' true /\
-      E_roots extra ge call xs m (observed (site_result call) o) m'
+      reply cold ge call xs m (observed (site_result call) o) m'
   | None => exists why, helper_stop (rt A) key v = Some why /\ SelectFile.runtime_exception (RuntimeStop key why) v
   end.
+
+Definition service := service_by false.
+Definition framed := service_by true.
 
 (** Each caller supplies its own stack permission and provenance. Both
     receive the same named effect, without an opaque event, and use the
     ordinary library payment rule for the returned memory. *)
-Theorem invoke_at (step:OpenIR.effect) how c l call xs g sig x key pc v ys F thread D
+Theorem invoke_by cold (step:OpenIR.effect) how c l call xs g sig x key pc v ys F thread D
     (owned : function_call -> Memory.mem -> machine -> Z -> Z -> rights -> Prop)
     (result : FileCall.exit_contract) cut inv :
   honest w (rt A) -> OutsideFast.bind files locate i w call = Some (g,sig,(x,key)) ->
-  OutsideEntry.restrict files locate shared i x = Some key -> service how c l call xs g sig x key pc v ->
+  OutsideEntry.restrict files locate shared i x = Some key -> service_by cold how c l call xs g sig x key pc v ->
   function_lower w (site_name call) = Some (get_reg S64 RSI v) -> represents_memory w v (lc_mem l) ->
   indirect_site ge (config_of lo l) call -> L ge (site_name call) = None ->
   map_option (arg_x ge (fr_env (c_frame (config_of lo l)))) (site_args call) = Some xs ->
@@ -104,7 +110,7 @@ Theorem invoke_at (step:OpenIR.effect) how c l call xs g sig x key pc v ys F thr
   BufferedOrigin.fast w md c how F inner -> nth_error (output_lines os) pc = Some fast_line ->
   wire F = args_of g -> entered F w inner -> registered_at w thread inner F D ->
   (forall t o m, SelectIndirectExit.returned_at F (rebind w D) inner k t call o m true ->
-    LinkedIR.accepted E ge call xs (lc_mem l) (observed (site_result call) o) m ->
+    LinkedIR.accepted (execution cold) ge call xs (lc_mem l) (observed (site_result call) o) m ->
     LinkedIR.accepted (LinkedIR.E_link_roots extra L) ge call xs (lc_mem l) (observed (site_result call) o) m ->
     exists next, open_lstep step ge lo l next /\
       run_by route (OutsideStep:=step) owned result ge lo cut inv c (cut (S pc)) next (S pc) t) ->
@@ -118,14 +124,19 @@ Proof.
   fold A in Step. rewrite Listing in Step,Service.
   specialize (Service Cont Bound Valid Source Line Wire Enter Registered).
   refine (Step route (fun t => exists o m, SelectIndirectExit.returned_at F (rebind w D) inner k t call o m true /\
-    E_roots extra ge call xs (lc_mem l) (observed (site_result call) o) m) Line Policy Low Push _ _).
+    reply cold ge call xs (lc_mem l) (observed (site_result call) o) m) Line Policy Low Push _ _).
   - cbn [rt] in Service |- *. destruct (call_helper (rt A) key v).
     + exact Service.
     + destruct Service as (why & Stop & Reason). exists why. split; [exact Stop|now left].
   - intros t _ (o & m & Delivery & Effect).
-    destruct (named _ _ _ _ _ _ Link Effect) as (_ & Safe & Old).
-    exact (Resume t o m Delivery Safe Old).
+    assert (Base : E_roots extra ge call xs (lc_mem l) (observed (site_result call) o) m).
+    { destruct cold; [exact (proj1 Effect)|exact Effect]. }
+    destruct (named _ _ _ _ _ _ Link Base) as (_ & Safe & Old).
+    refine (Resume t o m Delivery _ Old). destruct cold; [|exact Safe].
+    exact (ColdProduce.accept extra L _ _ _ _ _ _ Link (conj Effect (proj2 Old))).
 Qed.
+
+Definition invoke_at := invoke_by false.
 
 (** The caller reads the result at its own width. A returned pointer
     also needs its lower bound in RCX until the pending move saves it. *)
@@ -149,13 +160,14 @@ Proof.
     subst o. exact Root.
 Qed.
 
-Definition recorded (state : function_call -> lconfig -> nat -> machine -> Prop) c l p u :=
-  ExitHistory.trace w E (call_memory c) (lc_mem l) /\ state c l p u.
+Definition recorded_by cold (state : function_call -> lconfig -> nat -> machine -> Prop) c l p u :=
+  ExitHistory.trace w (history cold) (call_memory c) (lc_mem l) /\ state c l p u.
+Definition recorded := recorded_by false.
 
 (** The external key resolves at the fast address of the named object.
     The service uses no opaque event. A successful call restores the
     suspended caller at the next cut, including any pending pointer lower. *)
-Theorem run {result:FileCall.exit_contract} os (a : addresses (rt A) (output_lines os)) (route:routing a)
+Theorem run_with cold {result:FileCall.exit_contract} os (a : addresses (rt A) (output_lines os)) (route:routing a)
     c l call base sig pc v x key g parent u pl rc dest xs zs :
   let outer := call_machine c in let lf := lc_frame l in let f := lf_fn lf in
   let pm := lo_place lo f in let args := site_args call in let n := site_name call in
@@ -164,7 +176,7 @@ Theorem run {result:FileCall.exit_contract} os (a : addresses (rt A) (output_lin
   let R := fun lw cap => forall K ro, active_demands w md c l u K ro -> home_lower w K (lc_mem l) ro u lw cap in
   A = File md code (rt A) a ge (table A) ->
   (forall z t, SelectRun.leaves (policy_of route) z t = ImagePolicy.leaves files locate relocate i z t) ->
-  balance w true c lf (lc_callers l) (lc_mem l) -> ExitHistory.trace w E (call_memory c) (lc_mem l) ->
+  balance w true c lf (lc_callers l) (lc_mem l) -> ExitHistory.trace w (history cold) (call_memory c) (lc_mem l) ->
   (forall d, saved_row (waiting_calls l call) d -> InitialCaps.sources_ok ge (map Values.WPtr extra ++ xs)%list (lc_mem l)) ->
   (local_objects f <> [] -> 2^47 <= fst (local_space w) /\ stable w) ->
   program_ok md ge -> ready w md c -> honest w (rt A) -> open_reached LinkedIR.E_boundary md ge c l -> open_replay LinkedIR.E_boundary md ge c l ->
@@ -176,7 +188,7 @@ Theorem run {result:FileCall.exit_contract} os (a : addresses (rt A) (output_lin
   indirect_site ge (config_of lo l) call -> L ge n = None -> function_lower w n = Some base ->
   OutsideFast.bind files locate i w call = Some (g,sig,(x,key)) ->
   OutsideEntry.restrict files locate shared i x = Some key -> Hit.good call g ->
-  service BufferedOrigin.ordinary c l call xs g sig x key pc v ->
+  service_by cold BufferedOrigin.ordinary c l call xs g sig x key pc v ->
   SelectMixed.mixed rc parent u (view pm (lf_store lf)) R args xs zs ->
   get_reg S64 RSI v = base -> represents_memory w v (lc_mem l) ->
   mapped v = mapped u -> stack v + SelectReservation.reservation (Abi.fast_args args) = stack u -> tls v = tls parent ->
@@ -187,8 +199,8 @@ Theorem run {result:FileCall.exit_contract} os (a : addresses (rt A) (output_lin
   resume_suffix md os (S pc) ->
   (forall st m, let next := resume_at l call m st in channel_window md os (lc_frame next) (lc_callers next) rc (channels_of dest) (SelectReservation.reservation (Abi.fast_args args)) (S pc) /\
     exists y, SelectDriver.site os md y next (S pc)) ->
-  run_by route (OutsideStep:=E) FileCall.owned result ge lo (cuts os md)
-    (rep os md (recorded (inv_at_by w md os a ge true route (SelectIndirectRun.pending_names true dest)))) c false l pc v.
+  run_by route (OutsideStep:=execution cold) FileCall.owned result ge lo (cuts os md)
+    (rep os md (recorded_by cold (inv_at_by w md os a ge true route (SelectIndirectRun.pending_names true dest)))) c false l pc v.
 Proof.
   intros outer lf f pm args n code k entry resume R Listing Policy Reserve Trace Sources Laws Program Ready Honest Reach Replay Outside Origin
     State Back (K & ro & arrays & Heap & Homes & [Active _] & Older & Slots & Lock) Control LocalState Member Suffix Plan Ctx
@@ -233,7 +245,7 @@ Proof.
   set (links := frame_link rc parent :: ls).
   set (F := import_context md c l call b k entry links K ro arrays).
   set (D := snapshot md (waiting_calls l call) links c inner (registered_frame w) (lent inner) K).
-  refine (invoke_at E BufferedOrigin.ordinary c l call xs g sig x key pc v ys F thread D FileCall.owned result (cuts os md) _
+  refine (invoke_by cold (execution cold) BufferedOrigin.ordinary c l call xs g sig x key pc v ys F thread D FileCall.owned result (cuts os md) _
     Honest Bind Shared Service Lower Hist Site Link Args Conv ltac:(lia) _ os a route Listing Policy
     Cont Bound Valid Source Line Wire Enter Registered _).
   - pose proof Saved as (_ & _ & [Above _] & _). left. fold outer. intuition lia.
@@ -257,6 +269,9 @@ Proof.
     assert (Stop : cuts os md (S pc) = true).
     { apply existsb_exists. exists y. split; [exact Y|]. apply existsb_exists. exists (S pc). split; [now right|apply Nat.eqb_refl]. }
     rewrite Stop. apply SelectRun.leaf. split; [exact Point|]. split; [|exact Inv].
-    rewrite Memory. exact (ExitHistory.returned w E _ _ _ _ _ _ _ Trace Safe Paid).
+    rewrite Memory. refine (ExitHistory.returned w (history cold) _ _ ge call xs (observed (site_result call) o) _ Trace _ Paid).
+    destruct cold; [exact Library|exact Safe].
 Qed.
+Definition run {result} := @run_with false result.
+Definition run_framed {result} := @run_with true result.
 End Run.

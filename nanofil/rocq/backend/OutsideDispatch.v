@@ -80,7 +80,6 @@ Context {extra:list Values.ptr} (svc:OpaqueService.service) (relocate:Fin.t coun
 Let pc := start os item.
 Let rc := context item.
 Let b := eb_label eb.
-Let E := ServiceBoundary.effect extra svc L.
 Let lf := lc_frame l.
 Let f := lf_fn lf.
 Let pm := lo_place lo f.
@@ -174,15 +173,32 @@ Proof.
   - exact (proj1 (OutsideEvidence.mismatch raw locate V providers abort shared i (Nat.pred last) n base sig _ _ Own Miss) Row).
 Qed.
 
-Theorem fixed {result:FileCall.exit_contract} (LocalExit:SelectCall.local_exit result) :
+(** The guard chooses the entry before the caller requests an atomic
+    frame. Only the selected service can owe this stronger reply. *)
+Definition supply (cold:bool) how := if cold then
+  forall g x key, OutsideChoice.selected owner files locate i w shared call sig g x key ->
+    forall v, OutsideService.framed (extra:=extra) files locate i w shared how c l call xs g sig x key (Nat.pred last) v
+  else True.
+
+Lemma consume_by cold how (run:Prop) : supply cold how ->
+  (forall g x key, OutsideChoice.selected owner files locate i w shared call sig g x key ->
+    (forall v, OutsideService.service_by (extra:=extra) files locate i w shared cold how c l call xs g sig x key (Nat.pred last) v) -> run) ->
+  routed run.
+Proof.
+  intros Extra Fast. apply (consume how). intros g x key Choice Service.
+  apply (Fast g x key Choice). destruct cold; [exact (Extra g x key Choice)|exact Service].
+Qed.
+
+Theorem fixed_with cold {result:FileCall.exit_contract} (LocalExit:SelectCall.local_exit result) :
+  supply cold BufferedOrigin.ordinary ->
   ready w md c -> returns_outside a c /\ services mode w md c ->
   active_frame w md os a c parent before initial -> backed c initial ->
-  ExitHistory.trace w E (call_memory c) (lc_mem l) ->
-  routed (run_by mode (OutsideStep:=E) FileCall.owned result ge lo (cuts os md)
-    (rep os md (OutsideService.recorded (extra:=extra) svc L w
+  ExitHistory.trace w (OutsideService.history (extra:=extra) svc L cold) (call_memory c) (lc_mem l) ->
+  routed (run_by mode (OutsideStep:=OutsideService.execution (extra:=extra) svc L cold) FileCall.owned result ge lo (cuts os md)
+    (rep os md (OutsideService.recorded_by (extra:=extra) svc L w cold
       (inv_at_by w md os a ge true mode (SelectIndirectRun.pending_names true dest)))) c false before pc initial).
 Proof.
-  intros Ready Outside State Back Trace. apply (consume BufferedOrigin.ordinary). intros g x key Choice Service.
+  intros Extra Ready Outside State Back Trace. apply (consume_by cold BufferedOrigin.ordinary _ Extra). intros g x key Choice Service.
   destruct (CallerInputs.dynamic raw V providers i D os a item ord eb pos op idx dest p sig size cells need results call c l parent xs
     Family Act Dec Item Current Program Ready Reach Site Args) as (_ & _ & _ & Mixed).
   destruct (OutsideChoice.facts owner files locate i w shared _ _ _ _ _ Choice) as (Link & Obj & Room).
@@ -214,17 +230,21 @@ Proof.
       { unfold t,prepare_fast. rewrite get_set_reg_same by easy. apply wrap_small. pose proof (proj1 Header). change (0 <= base < 2^64). lia. }
       fold send last in End. pose proof bound as Bound. pose proof Return as Ret. pose proof Window as Win.
       specialize (Service t). rewrite <- End in Service,Bound,Ret,Win.
-      refine (OutsideService.run svc L files locate i w shared relocate os a mode c l call base sig j t x key g parent u pl rc dest xs zs
+      refine (OutsideService.run_with svc L files locate i w shared relocate cold os a mode c l call base sig j t x key g parent u pl rc dest xs zs
         Listing Policy Reserve Trace Sources Laws Program Ready Honest Reach Replay Outside Origin At Back' Live Control Local Member Suffix
         Plan Ctx Framed Depth Home Res Site Link Pin Bind Shared Good Service Given Base Hist Map SP _ Bytes BP _ Bound Line (Packet _) Ret Win).
       * change (get_reg S64 RDI (set_reg S64 RDI (tls parent) v) = tls parent). rewrite get_set_reg_same by easy. apply wrap_wrap.
       * intros r _. destruct r; apply Regs.
 Qed.
 
+Definition fixed {result} (LocalExit:SelectCall.local_exit result) := fixed_with false LocalExit I.
+Definition fixed_framed {result} := @fixed_with true result.
+
 (** The buffered caller keeps its private frame across the guard and
     passes the updated anchor to the send and return proofs. *)
-Theorem buffered events priv how :
-  let step := PacketOutsideService.effect (extra:=extra) svc L events in
+Theorem buffered_with cold events priv how :
+  let step := PacketOutsideService.effect_by (extra:=extra) svc L cold events in
+  supply cold how ->
   FixedSender.ready w md c how -> BufferedBase.anchor w md os a how c priv initial ->
   BufferedBase.setup w md c priv -> returns_outside a c /\ BufferedBase.support w md os a mode c ->
   active_frame w md os a priv parent before initial -> FixedSender.backed c initial ->
@@ -232,7 +252,7 @@ Theorem buffered events priv how :
   routed (run_by mode (OutsideStep:=step) BufferEntry.owned (BufferedBase.checked step w ge) ge lo (cuts os md)
     (BufferedBase.either w md os a how step ge mode c) c false before pc initial).
 Proof.
-  intros step Source Anchor Ready Outside State Back Trace Actual. apply (consume how). intros g x key Choice Service.
+  intros step Extra Source Anchor Ready Outside State Back Trace Actual. apply (consume_by cold how _ Extra). intros g x key Choice Service.
   destruct (PacketCrossInputs.dynamic raw V providers i D os a item ord eb pos op idx dest p sig size cells need results call c priv l parent xs how
     Family Act Dec Item Current Program Source Reach Site Args) as (_ & _ & _ & Mixed).
   destruct (OutsideChoice.facts owner files locate i w shared _ _ _ _ _ Choice) as (Link & Obj & Room).
@@ -264,12 +284,14 @@ Proof.
       { unfold t,prepare_fast. rewrite get_set_reg_same by easy. apply wrap_small. pose proof (proj1 Header). change (0 <= base < 2^64). lia. }
       fold send last in End. pose proof bound as Bound. pose proof Return as Ret. pose proof Window as Win.
       specialize (Service t). rewrite <- End in Service,Bound,Ret,Win.
-      refine (PacketOutsideService.run svc L files locate i w shared relocate events (how:=how) os a mode c priv l call base sig j t x key g parent u pl rc dest xs zs
+      refine (PacketOutsideService.run_with svc L files locate i w shared relocate cold events (how:=how) os a mode c priv l call base sig j t x key g parent u pl rc dest xs zs
         Listing Policy Reserve Trace Actual Sources Laws Source Anchor2 Program Ready Honest Reach Replay Outside Origin At Back' Live Control Local Member Suffix
         Plan Ctx Framed Depth Home Res Site Link Pin Bind Shared Good Service Given Base Hist Map SP _ Bytes BP _ Bound Line (Packet _) Ret Win).
       * change (get_reg S64 RDI (set_reg S64 RDI (tls parent) v) = tls parent). rewrite get_set_reg_same by easy. apply wrap_wrap.
       * intros r _. destruct r; apply Regs.
 Qed.
+Definition buffered events priv how := buffered_with false events priv how I.
+Definition buffered_framed := buffered_with true true.
 End Dispatch.
 
 (** Startup pairs each outside contract with a proof that the target

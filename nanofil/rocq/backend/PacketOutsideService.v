@@ -28,11 +28,13 @@ Let lo := layout_of md.
 (** A named response works with either caller. The portable caller
     keeps its linked history. The service caller also permits opaque
     events at other instructions. *)
-Definition effect (events:bool) := if events then ServiceBoundary.effect extra svc L else LinkedIR.E_link_roots extra L.
-Variable events : bool.
-Let E := effect events.
+Definition effect_by cold (events:bool) := if events then OutsideService.execution (extra:=extra) svc L cold else LinkedIR.E_link_roots extra L.
+Definition effect := effect_by false.
+Section Choice.
+Variable cold events : bool.
+Let E := effect_by cold events.
 
-Theorem run {how:BufferedOrigin.binding} os (a : addresses (rt A) (output_lines os)) (route:routing a)
+Theorem run_with {how:BufferedOrigin.binding} os (a : addresses (rt A) (output_lines os)) (route:routing a)
     c priv l call base sig pc v x key g parent u pl rc dest xs zs :
   let outer := call_machine c in let lf := lc_frame l in let f := lf_fn lf in
   let pm := lo_place lo f in let args := site_args call in let n := site_name call in
@@ -54,7 +56,7 @@ Theorem run {how:BufferedOrigin.binding} os (a : addresses (rt A) (output_lines 
   indirect_site ge (config_of lo l) call -> L ge n = None -> function_lower w n = Some base ->
   OutsideFast.bind files locate i w call = Some (g,sig,(x,key)) ->
   OutsideEntry.restrict files locate shared i x = Some key -> Hit.good call g ->
-  OutsideService.service (extra:=extra) files locate i w shared how c l call xs g sig x key pc v ->
+  OutsideService.service_by (extra:=extra) files locate i w shared cold how c l call xs g sig x key pc v ->
   SelectMixed.mixed rc parent u (view pm (lf_store lf)) R args xs zs ->
   get_reg S64 RSI v = base -> represents_memory w v (lc_mem l) ->
   mapped v = mapped u -> stack v + SelectReservation.reservation (Abi.fast_args args) = stack u -> tls v = tls parent ->
@@ -111,7 +113,7 @@ Proof.
   set (links := frame_link rc parent :: ls).
   set (F := SelectContext.Context outer (BufferedOrigin.lent c) k links (SelectProjection.local_projection md (waiting_calls l call) links (lc_mem l) outer entry) K ro arrays (args_of (callee b))).
   set (D := snapshot md (waiting_calls l call) links c inner (registered_frame w) (lent inner) K).
-  refine (OutsideService.invoke_at svc L files locate i w shared relocate E how c l call xs g sig x key pc v ys F thread D
+  refine (OutsideService.invoke_by svc L files locate i w shared relocate cold E how c l call xs g sig x key pc v ys F thread D
     BufferEntry.owned (BufferedBase.checked E w ge) (cuts os md) _
     Honest Bind Shared Service Lower Hist Site Link Args Conv ltac:(lia) _ os a route Listing Policy
     Cont Bound Valid Source Line Wire Enter Registered _).
@@ -134,7 +136,7 @@ Proof.
     destruct (OutsideService.read w inner call rc dest t o m K' ro' k Match Res Words) as [Read Held].
     destruct (PacketPending.resume_fast w md os a route ge c priv l call xs (observed (site_result call) o) m t entry parent pl rc ls K' ro' arrays' dest k (S pc) (SelectRelease.packet_bytes inner) (Bank Reserve) Facts Anchor' Program Ready
       Reach Replay Outside Origin Control Restored OpenSite Args
-      (if events as b0 return LinkedIR.accepted (effect b0) ge call xs (lc_mem l) (observed (site_result call) o) m
+      (if events as b0 return LinkedIR.accepted (effect_by cold b0) ge call xs (lc_mem l) (observed (site_result call) o) m
        then Safe else Library) Plan Ctx Framed Home Res Room Current Map' Old Waiting
       Saved' World Scan Lock' (linked_origins _ _ Honest) Read Held Return ltac:(fold inner; rewrite Amount; exact (fun st => Window st m))) as (next & Memory & Step0 & Point & Inv).
     exists next. split; [exact Step0|]. apply as_tree.
@@ -146,4 +148,7 @@ Proof.
     assert (Account : Ledger.account w (call_memory c) (lc_mem next)) by (rewrite Memory; exact (Ledger.advance _ _ _ _ Trace Paid)).
     destruct dest as [[d|d]|p d|e g0]; [left|right; exists d|left|left]; exists priv; auto.
 Qed.
+End Choice.
+Definition run events {how} := @run_with false events how.
+Definition run_framed {how} := @run_with true true how.
 End Run.

@@ -578,6 +578,7 @@ AMD64 = Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Asm Amd64Xmm Amd64Tota
   PacketPending PacketFastBack PacketMatch PacketGenericBack PacketFixed PacketSlow \
   PacketSendFast PacketCrossInputs PacketBoth PacketAtCall PacketCross \
   PacketOutsideBack PacketOutsideFixed PacketOutsideRun PacketOutside \
+  ColdOutsideInvoke ColdOutsideBack ColdPacketOutsideBack ColdOutsideFixed ColdPacketOutsideFixed \
   OutsideService PacketOutsideService OutsideBridge OutsideEvidence OutsideDispatch OutsideSelected OutsideCheck OutsideFastControl OutsideEvidenceControl \
   PacketLocalInvoke PacketLocalHit PacketLocalTarget PacketLocalSetup PacketLocalOnlyJump \
   PacketLocalShort PacketLocalOnlyShort PacketLocalRead PacketLocalEntry PacketLocalPrologue \

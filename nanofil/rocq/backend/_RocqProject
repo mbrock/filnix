@@ -3133,6 +3133,11 @@ PacketOutsideBack.v
 PacketOutsideFixed.v
 PacketOutsideRun.v
 PacketOutside.v
+ColdOutsideInvoke.v
+ColdOutsideBack.v
+ColdPacketOutsideBack.v
+ColdOutsideFixed.v
+ColdPacketOutsideFixed.v
 OutsideService.v
 PacketOutsideService.v
 OutsideBridge.v
