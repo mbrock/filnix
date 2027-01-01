@@ -11,7 +11,7 @@ Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope Z_scope.
 From Backend Require Import Regs SelectContext SelectLibrary OpenIR.
-From Backend Require LinkedRequests LibraryGeneric LinkedIR LibraryMixed LinkedLoans.
+From Backend Require LinkedRequests LibraryGeneric LinkedIR LibraryMixed LinkedSupply.
 From Nanofil Require Import ExternalCalls.
 From Backend Require Import MainGrants MainDelivery.
 
@@ -42,13 +42,9 @@ Qed.
 
 (** The same logging function serves callers that use an argument buffer and
     callers that pass their arguments in registers. *)
-Theorem supplied : Joint.Supply raw units V providers locate relocate library provide marks root first.
+Theorem logging : LinkedSupply.services (extra:=[]) raw units V providers locate relocate library marks root first.
 Proof.
-  intros i D c how A _ Frame Source. split; [intros n Bad;discriminate|]. split.
-  { intro Buffered. exact (LinkedLoans.loans raw V providers first locate relocate i D c how guarded
-      (fun _ _ _ H => H) Frame Source). }
-  apply (proj2 (LinkedRequests.exact_requests (extra:=[]) raw units V providers locate relocate library marks i D c how)).
-  intros r Used. assert (LinkedRequests.Generic (TAtom "log") = r)
+  intros i D c how _ Frame _ r Used. assert (LinkedRequests.Generic (TAtom "log") = r)
     by (destruct (indices i) as [->| ->]; vm_compute in Used |- *; tauto).
   subst r. apply returning. exact Frame.
 Qed.

@@ -64,9 +64,8 @@ Qed.
 Example external : LinkedSafety.library_contract image choices helpers V root first passes.
 Proof.
   constructor; unfold LinkedSafety.covers, LinkedSafety.at_entry, LinkedSafety.files; rewrite same_build.
-  - intros i D c how _ Frame _ x Member _. exact (JointCore.grants available i D c how Frame x Member).
-  - intros i D c how _ Frame _ x Member _. exact (JointCore.grants available i D c how Frame x Member).
-  - intros i D c how _ Frame _ x Member _. exact (JointCore.grants available i D c how Frame x Member).
+  all: intros i D c how At Frame Sources x Member _;
+    exact (proj2 (proj2 (JointInstance.supply available i D c how At Frame Sources)) x Member).
 Qed.
 Definition safe := LinkedSafety.linked_memory_safe image choices helpers V root first passes loaded laws linked supplied external.
 End FourFiles.
