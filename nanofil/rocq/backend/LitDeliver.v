@@ -147,12 +147,14 @@ Proof.
   split; [rewrite T0,L0; exact (eq_trans T Limit)|reflexivity].
 Qed.
 End Return.
-From Backend Require LitRuntime.
+From Backend Require LitRuntime PacketResult.
 From Backend Require Joint LinkedIR PrivateHeap.
 Local Open Scope string_scope.
 Definition service := TAtom "strerror".
 Definition key_of := "message".
 Definition spec_of := LibraryMixed.Spec 0 8212 8211 (RClass P) [Syntax.W].
+Lemma results : PacketResult.check raw service (RClass P) = true.
+Proof. vm_compute. reflexivity. Qed.
 Theorem returning i origin how : DirectGrants.frame first (call_machine origin) ->
   Joint.buffered_generic_roots (extra:=[cell]) raw V providers library i empty_frame origin how (service).
 Proof.
@@ -165,11 +167,8 @@ Proof.
     - destruct (LitLinks.word v m 6160 H ltac:(lia)) as [A B], (LitLinks.word v m 6152 H ltac:(lia)) as [C E].
       exact (conj A (conj B (conj C E))). }
   split; [reflexivity|].
-  intros binding site xs m p u F thread D Name (_ & _ & (f & block & Fn & Block & Call) & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & [(_ & _ & Base & _ & Smaller & _) _] & Enter & Reg).
-  rewrite Name in Call.
-  assert (Result : Abi.result_ret (site_result site) = RClass P).
-  { destruct (LitRuntime.indices i) as [->| ->]; destruct Fn as [Eq|[]]; injection Eq as <-; destruct Block as [<-|[]];
-      repeat destruct Call as [E|Call]; try contradiction; try discriminate; injection E as A C; now rewrite <- A. }
+  intros binding site xs m p u F thread D Name (_ & _ & Site & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & [(_ & _ & Base & _ & Smaller & _) _] & Enter & Reg).
+  pose proof (PacketResult.checked raw _ _ i site results Name Site) as Result.
   assert (Run : call_helper (LitFiles.rt i) (key_of) u = serve u) by (reflexivity).
   cbn zeta. change (call_helper _ _ u) with (call_helper (LitFiles.rt i) (key_of) u).
   rewrite Run. unfold serve. destruct ((_ && _)%bool) eqn:Tag.

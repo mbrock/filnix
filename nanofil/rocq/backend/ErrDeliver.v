@@ -55,10 +55,10 @@ Proof.
       constructor; [exact I|constructor].
 Qed.
 
-Lemma deliver get ge b xs m k u F thread D site : let c := invoke b xs m u k in let s := call_machine c in
+Lemma deliver get ge b xs m k u F thread D site args : let c := invoke b xs m u k in let s := call_machine c in
   Abi.result_ret (site_result site) = RClass (kind get) -> fn_ret (callee b) = RClass (kind get) ->
   DirectGrants.frame first (outer F) -> continuation F = k -> stack s < 131400 -> bytes u 96 = 128 ->
-  valid_context shared F c -> entered_generic F shared c [] -> registered_generic shared thread c F D ->
+  valid_context shared F c -> entered_generic F shared c args -> registered_generic shared thread c F D ->
   E_roots [cell] ge site xs m (result get) (after get m) /\
   library_delivery F (rebind shared D) c k (reply get u) site (result get) (after get m).
 Proof.
@@ -133,10 +133,10 @@ Proof.
   enough (Reply : ProviderPacket.reply shared F D c u t out
     (if get then ProviderPacket.pointer s t m cell else fun _ _ => cell_at s t 0 0 0)).
   { destruct get.
-    - apply and_comm. exact (ProviderPacket.receive [cell] ge shared F D b xs m u k t site cell thread []
+    - apply and_comm. exact (ProviderPacket.receive [cell] ge shared F D b xs m u k t site cell thread args
         (or_introl eq_refl) Result Return Cont Valid Enter Reg Reply).
     - split; [exact (effect_of ge site xs m Result AtSlot Canon)|].
-      refine (ProviderPacket.deliver shared F D b xs m u k t out site (result false) thread [] Cont Valid Enter Reg _ Reply _).
+      refine (ProviderPacket.deliver shared F D b xs m u k t out site (result false) thread args Cont Valid Enter Reg _ Reply _).
       intros K ro Cell. exists (result false). split; [apply exact_space; reflexivity|].
       exists 0,0,CNone. split; [exact Cell|]. split; [left; left; split; [constructor|auto]|].
       split; [cbn [invoke call_function]; rewrite Return; repeat split|].
@@ -171,7 +171,7 @@ Proof.
   split; [rewrite T0,L0; exact (eq_trans T Limit)|reflexivity].
 Qed.
 End Return.
-From Backend Require ErrRuntime.
+From Backend Require ErrRuntime PacketResult.
 From Backend Require Joint LinkedIR PrivateHeap LibraryWords LinkedRequests.
 Local Open Scope string_scope.
 Definition service (get:bool) := if get then TAtom "location" else TAtom "inner".
@@ -186,6 +186,8 @@ Proof.
   intros base pc InList a At v m H. apply (ErrLinks.word v m a H).
   vm_compute in InList. destruct InList as [Eq|[Eq|[]]]; injection Eq as <- <-; lia.
 Qed.
+Lemma results get : PacketResult.check raw (service get) (RClass (kind get)) = true.
+Proof. destruct get; vm_compute; reflexivity. Qed.
 Theorem returning get i origin how : DirectGrants.frame first (call_machine origin) ->
   In (LinkedRequests.Generic (service get)) (requests i) ->
   Joint.buffered_generic_roots (extra:=[cell]) raw V providers library i empty_frame origin how (service get).
@@ -196,19 +198,16 @@ Proof.
   assert (R : r = spec_of get) by (destruct get; injection Spec; auto). subst r.
   assert (K : key = key_of get) by (destruct get; destruct (ErrRuntime.indices i) as [->| ->]; injection Key; auto).
   subst key.
-  intros site b xs m p u F thread D (Row & _ & (f & block & Fn & Block & Call) & _ & _ & _ & _ & _ & _ & _ & Cont & _ & Valid & [(_ & _ & Base & _ & Smaller & _) _] & Enter & Reg).
+  intros site b xs m p u F thread D (Row & _ & Site & _ & _ & _ & _ & _ & _ & _ & Cont & _ & Valid & [(_ & _ & Base & _ & Smaller & _) _] & Enter & Reg).
   unfold LibraryGeneric.only in Row. destruct (term_eqb _ _) eqn:Name; [|discriminate]. injection Row as <-.
-  apply term_eqb_eq in Name. rewrite Name in Call.
-  assert (Shape : Abi.result_ret (site_result site) = RClass (kind get) /\ site_args site = []).
-  { destruct get; destruct (ErrRuntime.indices i) as [->| ->]; destruct Fn as [Eq|[]]; injection Eq as <-; destruct Block as [<-|[]];
-      repeat destruct Call as [E|Call]; try contradiction; try discriminate; injection E as A C; rewrite <- A,<- C; split; reflexivity. }
-  destruct Shape as [Result Args]. rewrite Args in Enter.
+  apply term_eqb_eq in Name.
+  pose proof (PacketResult.checked raw _ _ i site (results get) Name Site) as Result.
   set (binding := LibraryGeneric.binding_for (env (files i)) (service get) (spec_of get) (key_of get)).
   assert (Run : call_helper (ErrFiles.rt i) (key_of get) u = serve get u) by (destruct get; reflexivity).
   unfold library_answer. cbn zeta. change (call_helper _ _ u) with (call_helper (ErrFiles.rt i) (key_of get) u).
   rewrite Run. unfold serve. destruct (Z.eqb (bytes u 96) 128) eqn:Tag.
   - apply Z.eqb_eq in Tag.
-    destruct (deliver get (env (files i)) binding xs m _ u F thread D site Result ltac:(destruct get; reflexivity) ltac:(now rewrite Base) Cont
+    destruct (deliver get (env (files i)) binding xs m _ u F thread D site _ Result ltac:(destruct get; reflexivity) ltac:(now rewrite Base) Cont
       (Z.lt_le_trans _ _ _ Smaller (proj2 (proj2 (proj2 (base_frame _ Frame))))) Tag Valid Enter Reg) as [Effect Delivered].
     exists (result get),(after get m). split; [exact Delivered|]. split; [exact Effect|].
     exact (LinkedIR.E_safe_boundary _ _ _ _ _ _ (PrivateHeap.effect_arguments _ _ _ _ _ _ _ Effect)).
