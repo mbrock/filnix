@@ -53,7 +53,7 @@ Lemma call_rejected {rt code} (a : addresses rt code) c lo l u k :
   rejected a c lo l u.
 Proof.
   intros b ((Range & _ & _ & Map) & _ & _ & Tag) Read.
-  unfold rejected. fold b. intros _. split; [lia|]. split; [exact Map|].
+  unfold rejected, rejected_with. fold b. intros _. split; [lia|]. split; [exact Map|].
   split; [exact Read|]. left. rewrite Tag. destruct k; discriminate.
 Qed.
 
