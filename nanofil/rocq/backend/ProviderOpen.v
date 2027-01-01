@@ -59,7 +59,7 @@ Theorem route w md outside dst name ws res cells :
     (forall cfg, lc_mem cfg = next -> retained_on w md c cfg t more flags arr) ->
     scan_shape w s (tls s) (stack s+8) (top s) (saved_origin s) ->
     callers_linked w s s t -> mapped_slots w s more next t -> top_link s t = top s ->
-    lock_state w (bytes t) (tls s) = released -> History.paid w m next ->
+    lock_state w (bytes t) (tls s) = released -> History.paid w m next -> ProviderPromote.reserved_locals w md c next ->
     reaches mode c after t -> placed_at code after (rest name need ws res) ->
     continue after t) -> ProviderCursor.cursor a mode c continue dst s.
 Proof.
@@ -75,7 +75,7 @@ Proof.
   intros v (Saved & TLS & B & Size & Site & Head & Pack & State & Shape & Links & Scan & Lock) Reach.
   eapply ProviderPromote.call with (l:=l); [exact Facts|exact Away|exact Low|exact Freed|reflexivity|exact H|exact Built|
     exact Reach|exact Call|exact Site|exact Head|exact TLS|exact Size|exact Count|exact Pack|exact State|exact NextOut|exact Sites|].
-  intros t more flags arr b next Storage Thread Pair W Fresh End Empty Root Ext Held Paid At.
+  intros t more flags arr b next Storage Thread Pair W Fresh End Empty Root Ext Held Paid Reserved At.
   unfold after in Next. rewrite Nat.add_1_r in Next.
   assert (Post : callers_linked w s s t /\ mapped_slots w s more next t /\ top_link s t = top s /\
     lock_state w (bytes t) (tls s) = released).
@@ -89,6 +89,6 @@ Proof.
         TLS Head Links Scan Lock Storage Thread Ext). }
   destruct Post as (Parents & Slots & Top & Free).
   exact (Next args K ro v t more flags arr Cells Saved TLS B Storage Thread Pair W Fresh End Empty Root Ext Held
-    Shape Parents Slots Top Free Paid At Rest).
+    Shape Parents Slots Top Free Paid Reserved At Rest).
 Qed.
 End Entry.

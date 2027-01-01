@@ -85,7 +85,7 @@ Proof.
   destruct First as ([Cut Begin] & locs & rest & Split & Erased & Site).
   destruct (ConvertedPrefix.admission a c w md before flags call ys words _ Var Entry) as [Adapter _].
   destruct (ConvertedPrefix.public _ _ _ _ _ _ _ _ _ _ Entry Adapter Plan Ctx) as [Ready _].
-  pose proof Ready as (Member & _ & No & _).
+  pose proof (proj1 Ready) as Member.
   assert (Kind : Abi.adapter_return (fn_ret f) = Some res).
   { unfold Abi.public_object in Object. destruct (Abi.adapter_return _) eqn:K; [|discriminate].
     fold f in Object. rewrite Var in Object. injection Object. intros. congruence. }
@@ -94,7 +94,7 @@ Proof.
     (fun K ro args => K = before /\ ro = flags /\ args = SelectImport.buffer_args (site_args call)) _
     Honest (ex_intro _ os (conj Built (conj eq_refl Unique))) Label Placed Out Services Blocks Object Plan Ctx Params Link Own Read Local Apart Open _).
   - right. exists before,flags,call,words. exact (conj Var (conj Entry (conj eq_refl eq_refl))).
-  - intros ro base y resume more arr mem args child t init l Empty Fresh End Path Heap Canon Load Args Roots Nonneg Root Resume Addr Back Align Residents Links Paid Account Tail.
+  - intros ro base y resume more arr mem args child t init l Empty Fresh End Path Heap Canon Load Args Roots Nonneg Root Resume Addr Back Align Residents Links Paid Reserved Account Tail.
     set (inner := mkFunctionCall (impl_symbol (pl_sig (lowered x)) (name_text (fn_name f))) (private_body f) args mem t).
     assert (Private : ProviderRoot.root c inner).
     { pose proof (ProviderRoot.below _ _ Root) as Low. destruct Root as (A & B & [Same|Loan]); [rewrite Same in Low;lia|].
@@ -126,8 +126,8 @@ Proof.
       destruct (RootInstall.after w md c inner os rt a (lowered x) (context x) b im K flags' arrays v rest Ready Private Align eq_refl Load Args Held Incoming Pages Lock
         Plan Ctx (linked_origins _ _ Honest) Pos Fits Words Free Saves Slots Vacant Map Safe Installed Active Bits Agree Space) as (Frame & Hold & Keep).
       split; [reflexivity|]. split; [exact (Site next eq_refl eq_refl)|]. split; [exact Begin|]. split; [reflexivity|]. split; [reflexivity|]. split.
-      - split; [reflexivity|]. split; [intro;unfold next,at_inst,SelectLocalStart.pending,f;cbn;now rewrite No|]. split; [cbn;lia|discriminate].
-      - split; [exact Next|]. split; [exact Typed|]. split; [exact Account|]. split; [exact (RootEntry.bank w c mem f Paid No)|].
+      - split; [reflexivity|]. split; [intro No;unfold SelectLocalStart.pending;cbn in No |- *;now rewrite No|]. split; [cbn;lia|discriminate].
+      - split; [exact Next|]. split; [exact Typed|]. split; [exact Account|]. split; [exact (RootEntry.bank w c mem f Paid)|].
         split; [intros p H;rewrite Map;exact (Back p H)|]. split; [exact Hold|]. exists inner. split; [|exact Frame].
         exists (lowered x),base,resume. split; [exact Plan|]. split; [exact Empty|]. split; [intros H;split;auto|].
         split; [reflexivity|]. split; [exact Resume|]. split; [exact Addr|]. split.

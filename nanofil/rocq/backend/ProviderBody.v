@@ -83,7 +83,7 @@ Theorem enter_by {OutsideStep : OpenIR.effect} {result : FileCall.exit_contract}
     line_at a (address_of a resume) = Some resume ->
     PacketRoot.backed c t -> stack t mod 16 = 8 ->
     PacketBodyCut.body_resident w md c next t -> SelectInv.callers_linked w s t t ->
-    History.paid w m mem -> Ledger.account w m mem ->
+    History.paid w m mem -> ProviderPromote.reserved_locals w md c mem -> Ledger.account w m mem ->
     (forall i, (resume <= i < resume + List.length (finish generic res (pop k)))%nat -> cut i = false) ->
     run (cut target) next target t) -> ProviderCursor.cursor a mode c (fun p v => reaches mode c p v /\
       exists cfg, path cfg /\ run (cut p) cfg p v) dst s.
@@ -103,11 +103,11 @@ Proof.
       destruct (ConvertedPrefix.public _ _ _ _ _ _ _ _ _ _ Entry Adapter Plan Ctx) as (Public & Low & Count).
       destruct Entry as (_ & _ & _ & _ & _ & _ & Sep & _). exact (conj Public (conj Route (conj Low (conj Count Sep)))). }
   destruct Common as (Public & Route & Low & Count & Separate).
-  pose proof Public as (_ & Adapter & NoLocals & Preserve & _ & _ & _ & plan & rc & old & flags & _ & _ & _ & [Zero _] & _).
+  pose proof Public as (_ & Adapter & Preserve & _ & _ & _ & plan & rc & old & flags & _ & _ & _ & [Zero _] & _).
   assert (Var : variadic_func g = true) by (apply Bool.andb_true_iff in Adapter; exact (proj1 Adapter)).
   refine (ProviderOpen.route a mode c _ w md outside dst generic ws res _ Route Honest Built Label Placed Out Sites _).
   intros args before prior u v K ro arrays b mem Cells Saved TLS BX Storage Thread Pair Words Fresh End Empty Root Ext Held
-    Shape Parents Slots Top Free Paid Reach Here.
+    Shape Parents Slots Top Free Paid Reserved Reach Here.
   split; [exact Reach|]. fold pc in Here |- *.
   assert (Fit : (k <= 64)%nat).
   { unfold k. enough (forall ps, (List.length (Abi.fast_params ps) <= 2 * List.length ps)%nat) by
@@ -170,11 +170,11 @@ Proof.
     destruct (ProviderScan.copy w c v t K mem Scan Parents Slots Top Head Map (private_metadata_by _ _ _ _ _ Preserve Private)
       (fun x X => Upper x ltac:(fold s in X; lia))) as [Older Mapped].
     refine (Done ro b y resume more arr Empty Fresh End Path Final Canonical Load InPacket Roots Nonneg
-      (conj Adapter (conj Frame Borrow)) _ Addr Backed Align _ _ Paid (Ledger.advance w m m mem (Ledger.start w m) Paid) Tail).
+      (conj Adapter (conj Frame Borrow)) _ Addr Backed Align _ _ Paid Reserved (Ledger.advance w m m mem (Ledger.start w m) Paid) Tail).
     + refine (conj Adapter (conj Frame (conj Caller (conj Last (ex_intro _ res (conj _ Finish)))))).
       unfold Abi.public_object in Object. rewrite Var in Object.
       fold g. destruct (Abi.adapter_return (fn_ret g)); inversion Object. reflexivity.
-    + exists more,ro,arr. split; [exact Final|]. split; [exact (proj1 (empty_locals w md c next t more ro NoLocals))|].
+    + exists more,ro,arr. split; [exact Final|]. split; [exact (proj1 (RootInstall.pending_roots w md c next t more ro eq_refl))|].
       split; [exact Roots|]. pose proof (SelectForwardWindow.arrival g first bs None Blocks) as Vacant.
       split; [intros p q ptr [Win _]; now elim (Vacant _ _ _ Win)|].
       split; [intros p q ptr [Win _]; now elim (Vacant _ _ _ Win)|].

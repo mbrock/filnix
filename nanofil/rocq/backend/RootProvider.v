@@ -105,7 +105,7 @@ Proof.
   refine (ProviderBody.enter (OutsideStep:=E) (result:=result) w md a mode ge cut (initial rep) c dst outside first bs
     (lowered x) (context x) im ws res address (start os x) Ready Honest (ex_intro _ os (conj Built (conj eq_refl Unique))) Label Placed Out Services
     Blocks Object Plan Ctx Params Link Own Read Local Apart Open _).
-  intros ro base y resume more arr mem ys child t init l Empty Fresh End Path Heap Canon Load Args Roots Nonneg Root Resume Addr Back Align Residents Links Paid Account Tail.
+  intros ro base y resume more arr mem ys child t init l Empty Fresh End Path Heap Canon Load Args Roots Nonneg Root Resume Addr Back Align Residents Links Paid Reserved Account Tail.
   set (inner := mkFunctionCall (impl_symbol (pl_sig (lowered x)) (name_text (fn_name f))) (private_body f) ys mem t).
   assert (Private : ProviderRoot.root c inner).
   { pose proof (ProviderRoot.below _ _ Root) as Low. destruct Root as (A & B & [Same|Loan]); [rewrite Same in Low;lia|].

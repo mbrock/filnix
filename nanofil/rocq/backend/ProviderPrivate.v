@@ -26,7 +26,7 @@ Theorem frame w md c u v y body addr h ws zs :
   stack t mod 16 = 8 /\ mapped t = mapped v /\ (forall x, stack u <= x -> bytes t x = bytes v x).
 Proof.
   intros s z t k Ready Low (SP & Map & Bytes & A & B & C & Reg) TLS BX Storage Call Fit Address Gap Pages Outside Keep Len Fill.
-  destruct Ready as (_ & Adapter & _ & _ & _ & Align & _ & pl & rc & K & ro & _ & _ & _ & (Zero & Apart & _) & _).
+  destruct Ready as (_ & Adapter & _ & _ & Align & _ & pl & rc & K & ro & _ & _ & _ & (Zero & Apart & _) & _).
   change (tls s + 24 <= limit s - stack_slack \/ stack s + 8 <= tls s) in Apart.
   fold s in Zero,Align.
   assert (Floor : limit s - stack_slack + 512 <= stack u) by (unfold stack_slack; lia).

@@ -8,7 +8,7 @@ From Backend Require Import Asm Plan Layout Regs Amd64Word Amd64Memory Amd64Mach
   Located LocatedAllocation Gimso SelectTerms SelectRep SelectStack SelectReturn SelectDriver SelectInstall
   SelectHomes SelectRetained SelectInv SelectCopy SelectRuntime SelectMap SelectMapChain SelectMapOuter
   SelectMapKeep SelectMapLocal SelectMapMove SelectMapStack SelectEntry.
-From Backend Require PacketRoot ProviderRoot ColdOrigin SelectMapActive SelectMapEntry SelectAuxRow SelectAuxLayout
+From Backend Require PacketRoot ProviderRoot ColdOrigin SelectMapActive SelectMapEntry SelectAuxRow SelectMapOrigin ArrivalArrays
   SelectLocalStart SelectLocalState SelectForwardWindow LocatedNeed LocatedLive SelectCall.
 Import ListNotations.
 Local Open Scope Z_scope.
@@ -62,7 +62,7 @@ Qed.
 (** The private prologue sees the stack and roots of the public call.
     It does not need the caller's words to match the parameter classes. *)
 Definition public w md c := let s := call_machine c in let f := call_function c in
-  In (IFunc f) md /\ PacketRoot.adapter c = true /\ local_objects f = [] /\
+  In (IFunc f) md /\ PacketRoot.adapter c = true /\
   preservation w md c /\ inline_space c /\ stack s mod 16 = 8 /\ stack s + 8 <= size_modulus S64 /\
   exists pl rc K ro, Abi.lower_function (Abi.module_symbols md) f = Some pl /\
     allocated_context (Abi.module_symbols md) f pl = Some rc /\
@@ -74,35 +74,26 @@ Lemma ordinary_public w md c : PacketRoot.Generic.ready w md c -> public w md c.
 Proof.
   intro Ready. destruct (PacketRoot.Generic.initial_call _ _ _ Ready) as
     (M & Adapter & No & _ & _ & _ & _ & _ & Align & Top & _ & args & pl & rc & K & ro & P & C & Low & Depth & Back & _ & _ & Roots & _).
-  refine (conj M (conj Adapter (conj No (conj (ColdOrigin.source_preservation w md c
+  refine (conj M (conj Adapter (conj (ColdOrigin.source_preservation w md c
     (proj2 (ColdOrigin.source_entry _ _ _) (or_intror Ready))) (conj (PacketRoot.Generic.initial_cc _ _ _ Ready)
-    (conj Align (conj Top _))))))). exists pl,rc,K,ro. split; [exact P|]. split; [exact C|]. split; [lia|now split].
+    (conj Align (conj Top _)))))). exists pl,rc,K,ro. split; [exact P|]. split; [exact C|]. split; [lia|now split].
 Qed.
 
-(** The [[origin]] that the prologue writes names the public plan's counts. *)
-Lemma counts w md rt c v f pl o :
-  preservation w md c -> origin_links w rt -> metadata_kept w (call_machine c) v ->
-  In (IFunc f) md -> Abi.lower_function (Abi.module_symbols md) f = Some pl ->
-  symbol_address rt (origin_label (name_text (fn_name f)) "c"%string) = Some o ->
-  origin_counts v (word_at v o) (entry_plan f pl).
+(** A pending name cannot designate a live object until its declaration runs. *)
+Lemma pending_roots w md c l v K ro : lf_locals (lc_frame l) = SelectLocalStart.pending (lf_fn (lc_frame l)) ->
+  local_roots w md c l v K ro.
 Proof.
-  intros Preserve Honest Meta Fn Plan Symbol.
-  destruct (entry_origins _ _ _ Preserve) as (Origins & Records & _).
-  destruct (Origins _ Fn "c"%string (or_introl eq_refl)) as (addr & info & Entry & Counts).
-  destruct (Honest _ _ _ _ Entry) as [Addr _]. rewrite Symbol in Addr. injection Addr as <-.
-  assert (Listed : listed w o info) by (eexists; exact Entry).
-  destruct (Records _ _ Listed) as [_ Value]. specialize (Counts _ Plan).
-  rewrite <- Value in Listed,Counts. destruct (counts_kept _ _ _ _ Meta Listed) as (Eq & _ & Keep).
-  unfold origin_counts. rewrite Eq,(proj1 (Keep 16 ltac:(auto))),(proj1 (Keep 36 ltac:(auto))),(proj1 (Keep 40 ltac:(auto))).
-  unfold entry_plan,share_param_lowers in *. destruct (setjmp_func f),(shared_flights f); exact Counts.
+  intro Names. split.
+  - intros x n b Member Lookup. rewrite Names,(SelectLocalStart.undeclared _ _ _ Member) in Lookup. discriminate.
+  - intros pl rc P C F x n b obj root Member Lookup. rewrite Names,(SelectLocalStart.undeclared _ _ _ Member) in Lookup. discriminate.
 Qed.
 
-(** The private body adds ordinary roots but no local arrays. The old
-    map still describes every slot above the saved return address. *)
+(** The public [[origin]] counts the private body's array slots. The
+    prologue clears those slots before the collector can read them. *)
 Lemma install_map w md rt c inner pl rc im v K ro src e :
   let base := call_machine c in let s := call_machine inner in let m := call_memory inner in
   let f := call_function c in let env := Amd64AuditWorld.World s m ro (fun _ => CNone) in
-  public w md c -> origin_links w rt -> ProviderRoot.root c inner ->
+  public w md c -> origin_links w rt -> ProviderRoot.root c inner -> stack s mod 16 = 8 ->
   surviving base s -> metadata_kept w base s ->
   mapped_slots w base K m s -> metadata_kept w s v -> mapped v = mapped s -> SelectEntry.untouched s v ->
   Abi.lower_function (Abi.module_symbols md) f = Some pl ->
@@ -110,10 +101,10 @@ Lemma install_map w md rt c inner pl rc im v K ro src e :
   paired env (fun low cap => exists lw, incoming env low = Some lw /\ home_lower w K m ro s lw cap) src e ->
   SelectInstall.agrees rt rc inner im v -> SelectMapEntry.check_entry_slots rc pl im src = true -> mapped_slots w base K m v.
 Proof.
-  intros base s m f env Ready Origins Root Links Init (Pages & Words & Arrays) Meta Map Safe Plan Frame Area Origin Args Image Test.
-  destruct Ready as (Fn & _ & No & Preserve & _ & _ & _ & pl0 & rc0 & K0 & ro0 & _ & _ & _ & _ & Roots).
+  intros base s m f env Ready Origins Root Align Links Init (Pages & Words & Arrays) Meta Map Safe Plan Frame Area Origin Args Image Test.
+  destruct Ready as (Fn & _ & Preserve & Inline & _ & _ & pl0 & rc0 & K0 & ro0 & _ & _ & _ & (_ & Apart & _) & Roots).
   pose proof (ProviderRoot.below _ _ Root) as High. fold s base in High.
-  destruct Root as (_ & (_ & _ & _ & _ & TLS & _ & Top & _) & _). fold s base in TLS,Top.
+  destruct Root as (_ & (_ & _ & _ & _ & TLS & Limit & Top & _) & _). fold s base in TLS,Top.
   assert (Head : top_link s s = top base) by (unfold top_link at 1; rewrite TLS;exact Top).
   pose proof (proj1 (outer_shape _ _ _ (proj1 (proj1 (proj1 (import_map _ _ _ _) Roots))) Links Pages Init)) as Shape.
   assert (Scan : scan_shape w s (tls s) (stack s+8) (top_link s s) (word_at s (top_link s s+8))).
@@ -122,20 +113,19 @@ Proof.
   { intro H. pose proof (proj1 (exit_link _ _ _ Area H)). pose proof (exit_low _ _ _ Area). unfold frame_link,at_slot. lia. }
   assert (Full : metadata_kept w base v).
   { intros x X. destruct (Init x X) as [A B], (Meta x X) as [C D]. now rewrite C,D,A,B. }
+  pose proof (fun Framed => SelectMapOrigin.loaded_origin_by _ _ _ _ v _ _ _ _ Preserve Origins Full Fn Plan
+    (or_intror (or_introl eq_refl)) (Origin Framed)) as Loaded.
   split; [unfold outer_mapped; now rewrite Map|]. split.
   2: { apply (SelectAuxRow.frame_arrays _ _ _ _ _ _ _ _ TLS Frame eq_refl NZ). split.
-       - intro Framed. destruct (counts _ _ _ _ v _ _ _ Preserve Origins Full Fn Plan (Origin Framed)) as (_ & _ & Locals).
-         destruct (SelectAuxLayout.suffix_layout _ _ _ Plan) as (pre & post & _ & _ & Count & _).
-         unfold SelectAuxRow.array_row,aux_index. unfold word_at in Locals |- *.
-         fold f in No,Locals. rewrite No in Count. rewrite Locals,<- Count,Zlength_correct. cbn [List.length Z.of_nat].
-         split; [contradiction|intros i (_ & _ & Range);lia].
+       - intro Framed. exact (ArrivalArrays.entry_arrays_by w c K m f pl rc rt inner im src v _ Inline Apart
+           (Z.lt_le_incl _ _ High) Limit Align Area Image Test Framed (Loaded Framed)).
        - eapply private_aux with (low:=stack s+8) (u:=s); [lia| | |exact Meta|exact Map|].
          + now rewrite <- TLS.
          + unfold top_link in *. now rewrite TLS.
          + intros x X Away _. apply Safe; [right; lia|now rewrite TLS]. }
   apply (frame_words _ _ _ _ _ _ _ _ TLS Frame eq_refl NZ). split.
   - intros Framed i I.
-    destruct (counts _ _ _ _ v _ _ _ Preserve Origins Full Fn Plan (Origin Framed)) as (Total & _).
+    destruct (Loaded Framed) as (_ & _ & _ & _ & Total & _).
     eapply classified_more; [exact Meta| |intros k d H; exact H|eapply SelectMapEntry.entry_words; [exact Args|exact Image|exact Test|exact Framed|]].
     + intros x obj Live At. split; [exact Live|now exists obj].
     + unfold ordinary,word_at in I. fold f in Total. unfold word_at,entry_plan,share_param_lowers in Total.
@@ -174,8 +164,8 @@ Lemma after w md c inner os rt (a : addresses rt (output_lines os)) pl rc b im K
 Proof.
   intros sy f g base s m xs pm src st l next env bound R Ready Root Align Fn Load Args Heap Roots Pages Lock
     Plan Ctx Origins Pos Fits Words Free Saves Test Vacant Map Safe Installed Active Bits Agree Space.
-  pose proof Ready as (_ & Adapter & No & Preserve & _ & _ & _ & pl0 & rc0 & K0 & ro0 & _ & _ & _ & (_ & Apart & _) & Outer).
-  fold f in No. change (tls base + 24 <= limit base - stack_slack \/ stack base + 8 <= tls base) in Apart.
+  pose proof Ready as (_ & Adapter & Preserve & _ & _ & _ & pl0 & rc0 & K0 & ro0 & _ & _ & _ & (_ & Apart & _) & Outer).
+  change (tls base + 24 <= limit base - stack_slack \/ stack base + 8 <= tls base) in Apart.
   pose proof (proj1 (Bool.andb_true_iff _ _ ) Adapter) as [Var _]. fold f in Var.
   pose proof Root as (_ & (_ & _ & _ & Low & TLS & Limit & Top & _) & _). fold s base in Low,TLS,Limit,Top.
   pose proof (ProviderRoot.below _ _ Root) as High. fold s base in High.
@@ -198,8 +188,8 @@ Proof.
     + intros Nested p q P C. change (Abi.lower_function sy f = Some p) in P. rewrite Plan in P. injection P as <-.
       change (allocated_context sy f pl = Some q) in C. rewrite Ctx in C. injection C as <-.
       change (fst (local_space w) + SelectLocalState.cost f + Z.max 0 (stack s - 8 - depth rc - (limit s - stack_slack)) <= SelectLocalState.paid_end w inner).
-      unfold SelectLocalState.paid_end,local_credit,SelectLocalState.cost. fold s. rewrite No. cbn [SelectLocalSpace.budget].
-      pose proof (SelectLocalSpace.budget_nonnegative (local_objects (call_function inner))). lia.
+      unfold SelectLocalState.paid_end,local_credit,SelectLocalState.cost. fold s. rewrite Fn.
+      change (local_objects g) with (local_objects f). lia.
     + intros p q P C. change (Abi.lower_function sy f = Some p) in P. rewrite Plan in P. injection P as <-.
       change (allocated_context sy f pl = Some q) in C. rewrite Ctx in C. injection C as <-. exact Area.
     + intros p q n k d func place P C Member Home. change (Abi.lower_function sy f = Some p) in P. rewrite Plan in P. injection P as <-.
@@ -214,7 +204,7 @@ Proof.
     + intros p q func P C Framed. change (Abi.lower_function sy f = Some p) in P. rewrite Plan in P. injection P as <-.
       change (allocated_context sy f pl = Some q) in C. rewrite Ctx in C. injection C as <-. exists "c"%string. split; [right;now left|now apply Installed].
   - split; [|intros x X;apply Safe;lia].
-    exists K,ro,arr. split; [destruct Kept;constructor;assumption|]. split; [now apply empty_locals|]. split.
+    exists K,ro,arr. split; [destruct Kept;constructor;assumption|]. split; [now apply pending_roots|]. split.
     + apply at_cut; [exact Vacant|]. change (demands w md K m ro v (lc_frame next) (get_reg S64 RBP v) []).
       intros n [addr cap] Class _ _ Read d Slot. rewrite (proj1 Frame).
       assert (Temp : In (n,P) (pm_temps pm)) by (unfold pm,layout_of;now rewrite LocatedNeed.allocated_inventory).
@@ -222,7 +212,7 @@ Proof.
       change (pm_lower pm n = HSlot d) in Slot. rewrite Slot in Cell. rewrite Cell in Bits.
       eapply home_change; [exact Bits|reflexivity|auto|auto|auto|exact Meta].
     + split; [exists [];split; [constructor|contradiction]|]. split.
-      * refine (install_map w md rt c inner pl rc im v K ro src (bindings g xs) Ready Origins Root Prior
+      * refine (install_map w md rt c inner pl rc im v K ro src (bindings g xs) Ready Origins Root Align Prior
           (metadata_at _ _ _ _ _ _ _ _ Heap) Pages Meta Map Safe Plan Frame Area Installed _ Agree Test).
         exact (SelectMapActive.body_values w md K ro s m f g xs st (SelectLocalStart.pending f) (Enter (b_label b) None)
           src eq_refl ltac:(now rewrite Var) Args Load Roots).

@@ -67,7 +67,7 @@ Proof.
   destruct Test as [[[[Count _] _] _] _]. apply Nat.leb_le in Count.
   pose proof (proj2 (proj2 (SelectVariadicDepth.mixed_depth _ Count))) as Bound.
   fold s f in Low,Few,Depth. split; [|split;lia].
-  refine (conj M (conj Adapter (conj No (conj Facts (conj (BufferBody.arrays_at_entry _ _ _ Body)
-    (conj Align (conj Top _))))))). exists pl,rc,K,ro. split; [exact Plan|]. split; [exact Ctx|].
+  refine (conj M (conj Adapter (conj Facts (conj (BufferBody.arrays_at_entry _ _ _ Body)
+    (conj Align (conj Top _)))))). exists pl,rc,K,ro. split; [exact Plan|]. split; [exact Ctx|].
   split; [fold s f;lia|now split].
 Qed.

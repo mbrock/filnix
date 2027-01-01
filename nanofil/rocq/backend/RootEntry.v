@@ -11,8 +11,8 @@ From Backend Require Import Asm Plan Layout Regs Amd64Word Amd64Memory Amd64Mach
   Amd64Compiled Located LocatedAllocation Gimso SelectTerms SelectRep SelectFile SelectLayout SelectFragment
   SelectReturn SelectEntry SelectDriver SelectInstall SelectHomes SelectRetained Amd64Labels SelectInv SelectRuntime
   SelectRouting SelectVariadicStep SelectCopy PacketBodyCut OpenLocated SelectStack SelectSnapshotPacket.
-From Backend Require PacketRoot ProviderRoot SelectFamilies SelectCall SelectMapActive SelectMapEntry
-  SelectLocalStart Amd64EmitListing RootKind RootCut RootInstall History SelectBank PacketFacts ProviderReceipt
+From Backend Require PacketRoot ProviderRoot SelectFamilies SelectCall SelectMapActive SelectMapEntry SelectAuxEntry SelectLocalState SelectInvoke
+  SelectLocalStart Amd64EmitListing RootKind RootCut RootInstall History SelectBank SelectReserved PacketFacts ProviderReceipt
   SelectNamedTarget LocatedNeed LocatedLive LocatedReplay OpenReplay OpenIR SelectForwardWindow SelectSnapshotLines BufferEntry Ledger.
 Import ListNotations.
 Local Open Scope Z_scope.
@@ -33,7 +33,7 @@ Proof.
   intros base s env Ready Root Map Align Index Pos.
   pose proof (ProviderRoot.below _ _ Root) as High. fold s base in High.
   destruct Root as (Adapter & (_ & _ & _ & Floor & TLS & Limit & _) & Loan). fold s base in Floor,TLS,Limit.
-  destruct Ready as (_ & _ & _ & _ & [Thread Away] & _ & Bound & pl & rc0 & K & ro0 & _ & _ & _ & (Low & Apart & Pages) & _).
+  destruct Ready as (_ & _ & _ & [Thread Away] & _ & Bound & pl & rc0 & K & ro0 & _ & _ & _ & (Low & Apart & Pages) & _).
   change (tls base + 24 <= limit base - stack_slack \/ stack base + 8 <= tls base) in Apart.
   change (forall x, limit base - stack_slack <= x < stack base+8 \/ tls base <= x < tls base+24 -> mapped base x = true) in Pages.
   fold base in Low,Bound,Thread,Away.
@@ -83,7 +83,7 @@ Proof.
   intros sy f g s m xs pm src st l env bound R Ready Root Back Align Nonneg Fn Load Args Roots Plan Ctx List Blocks Ret Shim Before Pos Fits Names Free Run Saves Origin Symbol Params.
   pose proof Root as (Adapter & (_ & _ & Offset & Low & _ & Limit & _) & _). fold s in Low,Limit,Offset.
   pose proof (proj1 (Bool.andb_true_iff _ _ ) Adapter) as [Var _]. fold f in Var.
-  pose proof Ready as (_ & _ & _ & _ & _ & _ & _ & pl0 & rc0 & K0 & ro0 & P & C & Depth & (Floor & _) & _).
+  pose proof Ready as (_ & _ & _ & _ & _ & _ & pl0 & rc0 & K0 & ro0 & P & C & Depth & (Floor & _) & _).
   fold sy f in P,C. rewrite Plan in P. injection P as <-. rewrite Ctx in C. injection C as <-.
   assert (Range : depth rc + 8 <= stack s).
   { fold f in Offset,Depth. lia. }
@@ -195,12 +195,48 @@ Proof.
 Qed.
 
 (** The snapshot has already spent its share of the allocation budget. *)
-Lemma bank w c m f : History.paid w (call_memory c) m -> local_objects f = [] ->
+Lemma bank w c m f : History.paid w (call_memory c) m ->
   SelectBank.spare w c (SelectLocalStart.pending f) m.
 Proof.
-  intros [_ Keep] No. unfold SelectLocalStart.pending. rewrite No. specialize (Keep c [] ltac:(intros b H;contradiction)).
+  intros [_ Keep]. specialize (Keep c [] ltac:(intros b H;contradiction)).
   assert (Spare : SelectBank.spare w c [] (call_memory c)) by (intros H S lo n P N Room; now apply SelectBank.initially).
-  exact (Keep Spare).
+  pose proof (SelectReserved.extend _ _ _ _ (SelectLocalStart.pending f) (Keep Spare)) as More.
+  now rewrite app_nil_r in More.
+Qed.
+
+(** The public call owns the pending names. Its private prologue supplies
+    the cleared slots, and the snapshot helper preserves the room for
+    those names. Skipping source locations consumes none of that room. *)
+Lemma start_locals w md c inner os rt (a : addresses rt (output_lines os)) allow pl rc im st b bs locs rest v :
+  let f := call_function c in let sy := Abi.module_symbols md in let mem := call_memory inner in
+  let next := at_inst f st (SelectLocalStart.pending f) [] (b_label b) rest (b_jump b) mem (-2) in
+  validated md -> In (IFunc f) md -> Abi.lower_function sy f = Some pl -> allocated_context sy f pl = Some rc ->
+  fn_blocks f = b::bs -> b_insts b = locs ++ rest -> Fuse.prepared_insts locs = [] ->
+  (SelectInvoke.no_local_objects f || SelectLocalInit.locals_ok f pl rc)%bool = true ->
+  SelectMapEntry.check_entry_slots rc pl im (body_sources f) = true -> agrees rt rc inner im v ->
+  active_frame w md os a inner (call_machine inner) next v -> History.paid w (call_memory c) mem ->
+  (local_objects f <> [] -> SelectLocalSpace.room (local_space w) mem (SelectLocalState.cost f)) ->
+  frame_ready next /\ SelectLocalState.live w md c next v /\ balance w allow c (lc_frame next) [] mem.
+Proof.
+  intros f sy mem next Valid Member Plan Ctx Blocks Split Erased Layout Slots Agree Frame Paid Room.
+  split.
+  - split; [reflexivity|]. split; [|split; [cbn;lia|discriminate]].
+    change (local_objects f = [] -> SelectLocalStart.pending f = []). unfold SelectLocalStart.pending. now intros ->.
+  - split.
+    + destruct Frame as [Active _].
+      eapply SelectLocalStart.start_live; [exact Active|exact Blocks|exact Split|exact Erased|].
+      intro Has. apply Bool.orb_true_iff in Layout as [Empty|Layout].
+      { unfold SelectInvoke.no_local_objects in Empty. destruct (local_objects f); congruence. }
+      split; [contradiction|]. split; [now left|]. split.
+      { change (SelectLocalSpace.room (fst (local_space w),snd (local_space w)) mem (SelectLocalState.cost f)).
+        rewrite <- surjective_pairing. now apply Room. }
+      split; [now apply Bool.andb_true_iff in Layout as [Once _]|].
+      intros p q P C. unfold sy in Plan,Ctx. rewrite Plan in P. injection P as <-.
+      rewrite Ctx in C. injection C as <-. split; [exact Layout|].
+      intros x n Decl. exact (SelectAuxEntry.fresh_name _ _ _ _ _ _ _ _ _ _ _ Valid Member Plan Ctx Agree Slots Decl).
+    + pose proof (bank w c mem f Paid) as Spare. destruct allow.
+      * unfold balance. cbn [next at_inst lc_frame lf_locals flat_map]. now rewrite app_nil_r.
+      * split; [constructor|]. intros H S n N Free. apply (Spare H S _ n (Z.le_refl _) N). now rewrite <- surjective_pairing.
 Qed.
 
 (** The continuation of [ProviderBody.enter] supplies the private entry
@@ -287,7 +323,7 @@ Proof.
     + now intros.
     + left. split; [exact Last|apply running; [exact Control|now exists t|exact Last]].
     + intro Bad. exfalso. exact (Bad No).
-    + pose proof (bank w c mem f Paid No) as Spare. destruct allow_locals.
+    + pose proof (bank w c mem f Paid) as Spare. destruct allow_locals.
       * unfold balance. cbn [next at_inst lc_frame lc_callers lf_locals flat_map]. now rewrite app_nil_r.
       * split; [constructor|]. intros H S n N Room. apply (Spare H S _ n (Z.le_refl _) N). now rewrite <- surjective_pairing.
 Qed.

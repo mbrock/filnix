@@ -11,7 +11,7 @@ Local Open Scope Z_scope.
 From Backend Require PacketRoot.
 From Backend Require Import SelectAuxEntry.
 
-Lemma stack_array_word w md c v q : let s := call_machine c in PacketRoot.Generic.ready w md c ->
+Lemma stack_array_word_by c v q : let s := call_machine c in inline_space c ->
   (tls s+24 <= limit s-stack_slack \/ stack s+8 <= tls s) ->
   limit s-stack_slack <= q -> q+8 <= stack s -> 0 <= q -> q mod 8 = 0 -> accessible S64 q v = true ->
   aux_readable v q /\ aux_apart (tls s) q /\ forall x, q <= x < q+8 -> reserved s x \/ outer_word s x.
@@ -20,13 +20,16 @@ Proof.
   change (0 <= stack s < 2^64) in Bound. split.
   { split; [exact Pos|]. split; [exact (Z.le_trans _ _ _ High (Z.lt_le_incl _ _ (proj2 Bound)))|now split]. }
   split; [split; [lia|]|intros; left; left; lia].
-  intros x X Buffer. apply (proj2 (proj2 (PacketRoot.Generic.initial_cc _ _ _ Ready) x Buffer)). fold s. lia.
+  intros x X Buffer. apply (proj2 (proj2 Ready x Buffer)). fold s. lia.
 Qed.
 
+Definition stack_array_word w md c v q ready :=
+  stack_array_word_by c v q (PacketRoot.Generic.initial_cc w md c ready).
+
 (** The entry image tells us which stack words the prologue cleared. *)
-Lemma entry_arrays w md c K m f pl rc rt inner im src v o :
+Lemma entry_arrays_by w c K m f pl rc rt inner im src v o :
   let s := call_machine inner in let base := call_machine c in
-  PacketRoot.Generic.ready w md c -> (tls base+24 <= limit base-stack_slack \/ stack base+8 <= tls base) ->
+  inline_space c -> (tls base+24 <= limit base-stack_slack \/ stack base+8 <= tls base) ->
   stack s <= stack base -> limit s = limit base -> stack s mod 16 = 8 ->
   exit_area rc s v -> agrees rt rc inner im v -> check_entry_slots rc pl im src = true ->
   rc_framed rc = true -> SelectMapOrigin.loaded w v o (entry_plan f pl) ->
@@ -44,8 +47,11 @@ Proof.
     pose proof (exit_low _ _ _ Area); pose proof (exit_limit _ _ _ Area);
     assert (Read : accessible S64 (at_slot s d) v = true) by (apply (exit_map _ _ _ Area); left; unfold at_slot; lia);
     pose proof (Z.div_mod (stack s) 16 ltac:(lia)); pose proof (Z.div_mod d 8 ltac:(lia));
-    destruct (stack_array_word w md c v (at_slot s d) Ready Sep ltac:(unfold stack_slack,at_slot,base,s in *; lia)
+    destruct (stack_array_word_by c v (at_slot s d) Ready Sep ltac:(unfold stack_slack,at_slot,base,s in *; lia)
       ltac:(unfold at_slot,base,s in *; lia) ltac:(unfold at_slot,s in *; lia)
       ltac:(apply Z.mod_divide; [lia|exists (2*(stack s/16)-d/8); unfold at_slot; lia]) Read) as [Word Safe];
     split; [split; [exact Word|now left]|]; split; [intros q [->|[Bad _]]; [exact Safe|contradiction]|contradiction].
 Qed.
+
+Definition entry_arrays w md c K m f pl rc rt inner im src v o ready :=
+  entry_arrays_by w c K m f pl rc rt inner im src v o (PacketRoot.Generic.initial_cc w md c ready).

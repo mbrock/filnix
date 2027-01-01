@@ -10,6 +10,13 @@ From Backend Require PacketRoot ImageOrigin ColdOrigin ProviderFrames SelectExte
 From Backend Require History SelectReserved SelectBankGrow.
 Import ListNotations.
 Local Open Scope Z_scope.
+
+(** The snapshot must leave room for all the body's declarations, even
+    when the public call has no older frames with local objects. *)
+Definition reserved_locals w md c next := local_requirements w md c ->
+  local_objects (call_function c) <> [] ->
+  SelectLocalSpace.room (local_space w) next (SelectLocalState.cost (call_function c)).
+
 Section Helper.
 Context {rt code} (a : addresses rt code) (mode : routing a)
   (continue : nat -> machine -> Prop) (c : function_call).
@@ -33,7 +40,7 @@ Theorem call w md outside l pc v args K ro arrays :
     (xs <> [] -> b + req_extent (packet_request xs) <= 2^48) -> (xs = [] -> b = 0) ->
     (xs <> [] -> more (new_id m b) /\ flags (new_id m b) = true) -> extends J m ro more next flags ->
     (forall cfg, lc_mem cfg = next -> retained_on w md c cfg t more flags arr) ->
-    History.paid w m next -> reaches mode c (S pc) t -> continue (S pc) t) ->
+    History.paid w m next -> reserved_locals w md c next -> reaches mode c (S pc) t -> continue (S pc) t) ->
   ProviderCursor.cursor a mode c continue pc v.
 Proof.
   intros m xs J Facts Away Low Empty Mem H Built Reach Here Site Head Thread Size Count Packet State Out Sites Next.
@@ -79,19 +86,26 @@ Proof.
       (retained_heap _ _ _ _ _ _ _ _ State) (promote_ok _ _ H _ _ Valid Call))
       as (ThreadCall & Pair & W & Fresh & End & Safe & Hist & array & Kept).
     pose proof (ProviderFrames.retain w md rt c l v t J ro arrays) as Keep.
+    assert (Space : forall p n, stable w -> fst (local_space w) <= p ->
+      SelectLocalSpace.room (p,snd (local_space w)) m n ->
+      SelectLocalSpace.room (p,snd (local_space w)) (promoted m xs (reg64_at t RAX)) n).
+    { intros p n Stable Start Room. rewrite <- Mem in Empty.
+      exact (SelectBankGrow.promote_room w J m ro arrays v t xs _ _ n Stable Start eq_refl Room Empty Size Words Narrow Roots
+        (history_at _ _ _ _ _ _ _ _ State) (retained_heap _ _ _ _ _ _ _ _ State) (promote_ok _ _ H _ _ Valid Call)). }
+    assert (Reserved : reserved_locals w md c (promoted m xs (reg64_at t RAX))).
+    { intros Laws Has. rewrite (surjective_pairing (local_space w)).
+      apply Space; [exact (local_stable _ _ _ Laws (or_introl Has))|lia|].
+      rewrite <- surjective_pairing. unfold m. rewrite Mem. exact (local_room _ _ _ Laws Has). }
     assert (Paid : History.paid w m (promoted m xs (reg64_at t RAX))).
     { split.
       - intros d obj F. destruct xs as [|x xs]; [now left|]. unfold promoted.
         rewrite snapshot_values_regions. exact (allocated_persists _ _ _ _ _ F).
       - intros origin ls Rows Bank. refine (SelectReserved.promote_spare _ _ _ _ _ _ Rows Bank Fresh _).
-        intros Stable p n Start Room.
-        rewrite <- Mem in Empty.
-        exact (SelectBankGrow.promote_room w J m ro arrays v t xs _ _ n Stable Start eq_refl Room Empty Size Words Narrow Roots
-          (history_at _ _ _ _ _ _ _ _ State) (retained_heap _ _ _ _ _ _ _ _ State) (promote_ok _ _ H _ _ Valid Call)). }
+        intros Stable p n Start Room. exact (Space p n Stable Start Room). }
     destruct xs as [|x xs].
     + destruct Kept as [Zero Same]. assert (Ext : extends J m ro J m ro) by (split; auto).
       exact (Next t J ro arrays Storage ThreadCall Pair W Fresh End (fun _ => Zero) ltac:(contradiction) Ext
-        (Keep _ _ _ _ Facts Away H State (proj2 Range) Head Valid Loan Call Storage Hist Ext (fun _ _ F => conj F (fun X => X)) Same) Paid At).
+        (Keep _ _ _ _ Facts Away H State (proj2 Range) Head Valid Loan Call Storage Hist Ext (fun _ _ F => conj F (fun X => X)) Same) Paid Reserved At).
     + set (b := reg64_at t RAX) in *. set (more := grow J (new_id m b)).
       set (flags := fun d => if oid_eqb d (new_id m b) then true else ro d).
       set (arr := fun d => if oid_eqb d (new_id m b) then array else arrays d).
@@ -100,7 +114,7 @@ Proof.
         destruct (spared_region _ _ _ _ _ _ (Safe ltac:(discriminate)) Found Protected) as [At' Diff].
         unfold promoted,flags. rewrite snapshot_values_regions, Diff. auto. }
       refine (Next t more flags arr Storage ThreadCall Pair W Fresh End ltac:(discriminate) _ Ext
-        (Keep _ _ _ _ Facts Away H State (proj2 Range) Head Valid Loan Call Storage Hist Ext _ Kept) Paid At).
+        (Keep _ _ _ _ Facts Away H State (proj2 Range) Head Valid Loan Call Storage Hist Ext _ Kept) Paid Reserved At).
       * intro. split; [now right|unfold flags; now rewrite oid_eqb_refl].
       * intros d e F. split.
         -- unfold promoted. rewrite snapshot_values_regions, (lookup_old _ _ _ _ _ F). reflexivity.
