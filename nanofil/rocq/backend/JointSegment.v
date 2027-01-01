@@ -21,7 +21,7 @@ From Backend Require NextChoice BufferedOrigin DirectManifest SelectCrossProtect
 From Backend Require PacketManifest PacketGuard PacketBridge LibraryPacket PacketReceipt.
 From Backend Require Joint JointInvariant JointFamilies CallerCut LiveReturn LibraryOffer ImageExtended.
 From Backend Require FastRoom.
-From Backend Require JointSend LibraryReceipt.
+From Backend Require JointSend LibraryReceipt SendCut.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope list_scope.
@@ -57,13 +57,17 @@ Variable Services : direct_services files locate V.
 Variable library : id -> LibraryOffer.manifest.
 Variable provide : id -> name -> bool.
 Variable marks : id -> bool.
-Hypothesis Gates : JointFamilies.Gates (extra:=extra) arms raw locate units relocate V providers library provide marks root first.
+Hypothesis Gates : SendCut.named (extra:=extra) (arms:=arms) raw V providers locate units relocate library provide marks root first.
+Variable evidence : @SendCut.evidence count.
+Hypothesis OrdinaryExit : SendCut.ordinary (extra:=extra) raw V providers evidence.
+Hypothesis Get : JointSend.getters (extra:=extra) (arms:=arms) raw units V providers locate relocate index footprint0 root first Linker Services evidence.
 Hypothesis Offer : JointFamilies.GetOffer (extra:=extra) raw locate units relocate V providers root first.
 Hypothesis PReturn : JointFamilies.PReturn (extra:=extra) raw locate units relocate V providers root first.
 Hypothesis Pop : JointFamilies.Pop (extra:=extra) raw V providers.
 Local Abbreviation OutsideStep := (LinkedIR.E_link_roots extra L).
 Local Abbreviation allow_locals := true.
 Context (os : list (list (list line))) (a : addresses runtime (output_lines os)) (c : function_call).
+Hypothesis ChildRow : JointFamilies.PacketRow (extra:=extra) raw locate units relocate V providers root first index footprint0 c BufferedOrigin.ordinary.
 Let B := File md (output_lines os) runtime a ge table.
 Hypothesis Listing : A = B.
 Local Abbreviation result := (ReturnCut.result (extra:=extra) L w ge).
@@ -82,7 +86,7 @@ Theorem segment (mode : routing a)
   let resume := SelectCall.continuation false (pc + List.length (SelectMixedCaller.setup rc ws))%nat in
   let moves := release pop ++ rfast_result rc Registers (channels_of d) in let last := (resume + List.length moves)%nat in
   let R := fun lw cap => forall K ro, active_demands w md c initial u K ro -> home_lower w K m ro u lw cap in
-  honest w runtime -> policy_of mode = policy_of (JointInvariant.mode (extra:=extra) (JointFamilies.ptr arms) raw locate units relocate V providers root first Linker Services index footprint0 BufferedOrigin.ordinary) ->
+  honest w runtime -> policy_of mode = policy_of (SendCut.mode (extra:=extra) raw V providers (JointFamilies.ptr arms) locate units relocate root first evidence Linker Services index footprint0 BufferedOrigin.ordinary) ->
   unique_labels code = true -> NextChoice.check files provider locate relocate V index call sig = true ->
   NextChoice.loader files provider locate relocate V index call sig ->
   ExitHistory.trace w OutsideStep (call_memory c) m -> open_reached OutsideStep md ge c l -> stays_on mode lines ->
@@ -147,7 +151,7 @@ Proof.
     ltac:(lia) ltac:(fold base; lia)
     ltac:(intros q Lq Hq; fold base in Hq; apply (SelectTrace.stack_word _ _ _ _ _ Ready MapEntry); fold base; lia) Prefix Clear _ _).
   { intros x Call Size Silent _ LX HX MX RangeX FloorX ResumeX. apply as_tree. rewrite Policy.
-    refine (JointSend.getter (extra:=extra) raw units V providers locate relocate index footprint0 root first Linker Services Offer call sig start send Built Check At0 Send0
+    refine (JointSend.getter (extra:=extra) raw units V providers locate relocate index footprint0 root first Linker Services Offer evidence Get call sig start send Built Check At0 Send0
       c result cut rel B l x obj Listing Linker Outside (proj1 (initial_import _ _ _ Ready n Outside)) Pin Call Size Silent LX HX MX RangeX FloorX _).
     intros y Pair. specialize (ResumeX y Pair). apply as_tree in ResumeX. now rewrite Policy in ResumeX. }
   intros v Guard.
@@ -189,8 +193,8 @@ Proof.
     pose proof (SelectLibraryRun.same_lines args) as SameSetup.
     unfold SelectNamedSend.lines in SameSetup. apply app_inv_tail in SameSetup.
     rewrite SameSetup. apply as_tree. rewrite Policy.
-    refine (JointSend.handoff (extra:=extra) raw units V providers locate relocate index footprint0 root first Linker Services call sig start send Built Check Load At0 Send0
-      c result cut rel library provide marks Gates PReturn Pop B l t b xs F thread D Listing Honest Ready CallCut Ask
+    refine (JointSend.handoff (extra:=extra) raw units V providers locate relocate index footprint0 root first Linker Services evidence call sig start send Built Check Load At0 Send0
+      c result cut rel library provide marks Gates OrdinaryExit ChildRow PReturn Pop B l t b xs F thread D Listing Honest Ready CallCut Ask
       ltac:(change (S at_call < List.length code)%nat; now rewrite <- Index) Page ltac:(fold base; lia) ltac:(fold base; lia) _).
     intros provider_id v' o m' _ Delivery Receipt _.
     destruct (LiveReturn.resume (extra:=extra) raw V providers index footprint0 c l call xs o m' Susp Receipt) as [Shift Scope].

@@ -51,12 +51,15 @@ Let L := NextChoice.links files owner.
 Let effect := LinkedIR.E_link_roots extra L.
 Variable Linker : image_linked files locate units relocate.
 Variable Services : direct_services files locate V.
-Hypothesis Gates : JointFamilies.Gates (extra:=extra) arms raw locate units relocate V providers library provide marks root first.
+Hypothesis Gates : SendCut.named (extra:=extra) (arms:=arms) raw V providers locate units relocate library provide marks root first.
+Variable evidence : @SendCut.evidence count.
+Hypothesis Exit : SendCut.ordinary (extra:=extra) raw V providers evidence.
 Hypothesis Return : JointFamilies.DReturn (extra:=extra) raw locate units relocate V providers root first.
 Hypothesis Pop : JointFamilies.Pop (extra:=extra) raw V providers.
 Variable i : id.
 Variable D : SelectRuntime.footprint.
 Variable c : function_call.
+Hypothesis DirectRow : JointFamilies.DirectRow (extra:=extra) raw locate units relocate V providers root first i D c BufferedOrigin.ordinary.
 Let A := files i.
 Let w := ImageViews.active_world V i D.
 Let md := program A.
@@ -69,7 +72,7 @@ Let lo := layout_of md.
 Theorem row : JointInvariant.entry (extra:=extra) raw locate units relocate V providers root first i D c BufferedOrigin.ordinary ->
   SelectRuntime.ready w md c -> forall os (a:addresses (rt A) (output_lines os)) (mode:routing a),
   force_pieces (Regs.module_code_allocated md) = Some os -> A = File md (output_lines os) (rt A) a ge (table A) ->
-  policy_of mode = policy_of (JointInvariant.mode (extra:=extra) (JointFamilies.ptr arms) raw locate units relocate V providers root first Linker Services i D BufferedOrigin.ordinary) ->
+  policy_of mode = policy_of (SendCut.mode (extra:=extra) raw V providers (JointFamilies.ptr arms) locate units relocate root first evidence Linker Services i D BufferedOrigin.ordinary) ->
   forall x l pc u, Joint.outside md x = true -> resumes os md x = [] ->
   PacketChoice.route raw locate units relocate V providers library i x = true ->
   (exists n sig d args j pair, request x = Some (n,sig,d,args) /\ owner n = Some j /\ SelectRuntime.fast_object (ImageViews.shared_world V) n = Some pair) ->
@@ -81,7 +84,7 @@ Proof.
   intros Entry Fixed os a mode Built Listing Policy x l pc u Passed NoResume Test
     (n0 & sig0 & d0 & args0 & j & pair & Req & Own & Obj)
     (X & Fn & List & Match) Cut Machine tracked [[Before Inv] [_ Actual]].
-  pose proof Gates as (All & _ & _ & _ & Laws & _ & _ & ((Pass & _) & _) & _). pose proof (All i) as Good.
+  pose proof Gates as (All & _ & _ & _ & Laws & _ & _ & (Pass & _) & _). pose proof (All i) as Good.
   pose proof Entry as (_ & _ & _ & Honest & _).
   destruct Good as (Valid & [Ordinary ReadsOk] & (_ & _ & _ & Unique) & Environment).
   assert (Typed : forall d l, SelectRuntime.ready w md d -> reached md ge d l -> located_operands lo l).
@@ -175,7 +178,7 @@ Proof.
   pose proof (LiveRows.caller (extra:=extra) raw locate units relocate V providers library provide marks i D c atcall site xs u Pass
     Program (proj1 (proj1 (SelectRuntime.ready_at _ _ _ Ready))) AtCall Reached Waiting Alive Bank eq_refl
     (SelectMixed.mixed_values _ _ _ _ _ _ _ _ ge Given)) as CallCut.
-  destruct (SendCut.live (extra:=extra) raw V providers i locate units relocate library provide marks root first D c _ atcall site xs Gates Entry CallCut TargetAt)
+  destruct (SendCut.live_before (extra:=extra) raw V providers i locate units relocate library provide marks root first D c _ atcall site xs Gates Entry CallCut TargetAt)
     as (_ & _ & Susp).
   refine (DirectCall.setup_with_locals (OutsideStep:=effect) w md os a ge c (rep os md tracked) mode (ReturnCut.local (extra:=extra) L w ge)
     s u (start os x) (fn x) st locals (b_label b) lead rest (b_jump b) cs m fuel (lowered x) rc d name target args xs zs
@@ -193,7 +196,7 @@ Proof.
     pose proof (BufferedEvent.fixed _ _ _ Ready) as Buf.
     assert (Send : BufferedOrigin.direct_ask w A c BufferedOrigin.ordinary site binding xs m p v F thread D' target).
     { unfold BufferedOrigin.direct_ask. cbn zeta. rewrite BufferedOrigin.fast_fixed by exact Buf. exact Ask. }
-    pose proof (FastOffer.offer (extra:=extra) raw locate units relocate V providers library provide marks root first Gates Return Pop i D c _ other point atcall site binding xs p v F thread D' target CallCut Send TargetAt Found Route Link Push) as Offer.
+    pose proof (FastOffer.offer_by (extra:=extra) raw locate units relocate V providers library provide marks root first Return Pop Gates evidence Exit i D c _ other point atcall site binding xs p v F thread D' target DirectRow CallCut Send TargetAt Found Route Link Push) as Offer.
     pose proof (ImageRoutes.redirect files locate units relocate i Linker (ins0 "call" [sym target]) v target other point eq_refl Route) as Foreign.
     rewrite Policy. destruct Link as [Hit [Dst _]]. split; [now rewrite Dst|]. split; [now rewrite Dst|]. split.
     + change (ImagePolicy.leaves files locate relocate i (ins0 "call" [sym target]) v = true). unfold ImagePolicy.leaves. now rewrite Foreign.

@@ -15,7 +15,7 @@ From Backend Require Import Amd64AuditDecode Amd64AuditTransfer SelectRouting.
 From Backend Require BufferedEvent SelectLibrary OpenIR.
 From Backend Require PacketManifest PacketVisit PacketSend PacketAccessChange.
 From Backend Require JointInvariant JointFamilies CallerCut Joint LibraryOffer.
-From Backend Require FixedSend.
+From Backend Require BufferedTransmit SendCut.
 From Backend Require PacketBridge.
 Import ListNotations.
 Local Open Scope Z_scope.
@@ -44,7 +44,12 @@ Variable first : function_call.
 Variable Linker : image_linked files locate units relocate.
 Variable Services : direct_services files locate V.
 Hypothesis Offer : JointFamilies.GetOffer (extra:=extra) raw locate units relocate V providers start first.
-Let pol := policy_of (JointInvariant.mode (extra:=extra) (JointFamilies.ptr arms) raw locate units relocate V providers start first Linker Services i D BufferedOrigin.ordinary).
+Variable evidence : @SendCut.evidence count.
+Let pol := policy_of (SendCut.mode (extra:=extra) raw V providers (JointFamilies.ptr arms) locate units relocate start first evidence Linker Services i D BufferedOrigin.ordinary).
+Definition getters := forall c pc name u accept, let line := ins0 "call" [plt (getter_symbol (name_text name))] in
+  JointInvariant.request (extra:=extra) (JointFamilies.ptr arms) raw locate units relocate V providers start first i D BufferedOrigin.ordinary c pc line u accept ->
+  SelectRun.request pol c pc line u accept.
+Hypothesis Get : getters.
 Variable site : call_site.
 Variable sig : sigref.
 Let n := site_name site.
@@ -84,7 +89,7 @@ Proof.
     + intros a len need Touch. rewrite file_attempted_basic in Touch. injection Touch as <- <- <-.
       left. left. fold (stack x) s. rewrite wrap_small; [lia|]. pose proof (get_reg_range S64 RSP x). unfold stack in *. lia.
   - change (ImagePolicy.leaves files locate relocate i line x = true). unfold ImagePolicy.leaves. fold provider files n key line in Away; now rewrite Away.
-  - left. right. exists j,r. split; [exact Away|]. split; [exact (conj Bound (conj (proj1 Range) Map))|]. split.
+  - apply (Get origin g n x). left. right. exists j,r. split; [exact Away|]. split; [exact (conj Bound (conj (proj1 Range) Map))|]. split.
     + split; [left; right; left; now exists key|]. split; [intros a Form dest Eq; left; eauto|intros [Bad|Bad]; discriminate].
     + destruct (PacketVisit.request _ _ _ _ _ _ _ _ _ _ _ _ _ Away Visit) as (value & G & Form & Request).
       exact (Offer i D origin BufferedOrigin.ordinary j r g line x value _ G Form (or_introl Request)).
@@ -94,7 +99,9 @@ Qed.
 Variable library : id -> LibraryOffer.manifest.
 Variable provide : id -> name -> bool.
 Variable marks : id -> bool.
-Hypothesis Gates : JointFamilies.Gates (extra:=extra) arms raw locate units relocate V providers library provide marks start first.
+Hypothesis Gates : SendCut.named (extra:=extra) (arms:=arms) raw V providers locate units relocate library provide marks start first.
+Hypothesis Ordinary : SendCut.ordinary (extra:=extra) raw V providers evidence.
+Hypothesis ChildRow : JointFamilies.PacketRow (extra:=extra) raw locate units relocate V providers start first i D origin BufferedOrigin.ordinary.
 Hypothesis Return : JointFamilies.PReturn (extra:=extra) raw locate units relocate V providers start first.
 Hypothesis Pop : JointFamilies.Pop (extra:=extra) raw V providers.
 Lemma handoff (B : file) l u b xs F thread childD :
@@ -115,11 +122,11 @@ Proof.
   intros c base s <- Honest Ready Cut Ask Len Map Low Range Resume.
   assert (Push : pushable files i p u) by exact (conj Len (conj (proj1 Range) Map)).
   apply (proj2 (BufferedOrigin.generic_ask_fixed _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ (BufferedEvent.fixed _ _ _ Ready))) in Ask.
-  destruct (FixedSend.adapter (extra:=extra) raw units V providers locate relocate i D site sig entry send Built Check Load At Send start first library provide marks Gates Return Pop origin l u b xs F thread childD Cut Ask Push) as (j & Owner0 & Remote).
+  destruct (BufferedTransmit.adapter (extra:=extra) raw units V providers locate relocate i D BufferedOrigin.ordinary site sig entry send Built Check Load At Send start first evidence Ordinary library provide marks Gates Return Pop origin l u b xs F thread childD ChildRow Cut Ask Push) as (j & Owner0 & Remote).
   pose proof Remote as (dst0 & q & Away & _).
   set (m:=lc_mem l) in *.
   destruct Ask as (Row & _ & Member & Pin & Mem & Access & _ & Call & Test & Room & Cont & _ & Context & Source & Cells & Reg).
-  eapply SelectRun.transfer with (accept:=FixedSend.answer (extra:=extra) raw V providers i D site send origin l u b xs F childD j); [exact Call| | | |].
+  eapply SelectRun.transfer with (accept:=BufferedTransmit.answer (extra:=extra) raw V providers i D site send origin l u b xs F childD j); [exact Call| | | |].
   - pose proof (proj1 (linked_functions _ _ Honest _ _ Pin)) as Object.
     destruct static as (dst & binding & point & r & obj & _ & _ & Lower & Owner & _ & _ & _ & _ & (_ & _ & Found & Label & Pc) & _).
     rewrite Label in Pc. destruct (Load Check dst obj (callee binding) point Owner Lower Found Pc) as [[Bound _] _].

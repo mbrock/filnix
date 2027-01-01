@@ -11,7 +11,7 @@ From Backend Require Joint JointFamilies Indirect LocalRule LocalRows LocalSafet
 From Backend Require PacketPointerRows PacketPointerSegment PacketLocalJoin PointerLocal PacketFixed
   SendCut PushPlan RemoteConsumer RemoteSelect AdapterSplit AdapterEntry JointInvariant JointCallProof
   BufferedOrigin DirectManifest NextChoice DirectGrants SharedExit PacketRoot PointerBinding RemoteJoint.
-From Backend Require Fixed JointFixed GetterVisit.
+From Backend Require Fixed JointFixed GetterVisit FixedExternal JointSend JointReceipt JointPacketReceipt LiveReturn.
 Section Image.
 Context {extra : list Values.ptr} {count : nat}.
 Local Abbreviation id := (Fin.t count).
@@ -158,6 +158,29 @@ Let entry := JointInvariant.entry (extra:=extra) raw locate units relocate V pro
 Let cursor i D c := JointInvariant.cur_by (extra:=extra) pointer raw locate units relocate V providers start first linked services
   portable (SharedExit.at_label (extra:=extra) raw V providers i D c) i D c.
 
+Lemma getters i D : JointSend.getters (extra:=extra) (arms:=arms) raw units V providers locate relocate i D start first linked services portable.
+Proof.
+  intros c pc n u accept. apply (RemoteConsumer.unchanged (extra:=extra) raw locate units relocate V providers start first arms i D BufferedOrigin.ordinary c pc).
+  discriminate.
+Qed.
+
+(** A named call enters its provider with ordinary arguments even
+    when the caller uses a packet. Its receipt restores the caller's
+    own frame at the continuation selected by the instruction. *)
+Lemma external (Supply : Joint.Supply_roots (extra:=extra) raw units V providers locate relocate library provide marks start first) :
+  Fixed.external_by (extra:=extra) (arms:=arms) raw locate units relocate V providers library marks start first linked services portable.
+Proof.
+  pose proof Named as (Good & _ & _ & Targets & _ & _ & _ & Calls & _).
+  refine (FixedExternal.external_by (extra:=extra) (arms:=arms) raw locate units relocate V providers library provide marks start first linked services
+    (JointCallProof.free (extra:=extra) raw locate units relocate V providers library marks)
+    (JointReceipt.direct (extra:=extra) raw locate units relocate V providers start first)
+    (JointPacketReceipt.packet (extra:=extra) raw locate units relocate V providers library provide marks start first Good Calls)
+    (GetterVisit.offer (extra:=extra) raw locate units relocate V providers start first) _
+    (JointCallProof.redirect (extra:=extra) raw locate units relocate V providers library marks) portable Named Supply _ getters).
+  - intros i D c l site xs o t. exact (LiveReturn.pop (extra:=extra) raw V providers i D c l site xs o t Targets).
+  - intros frame prev j d child t Reply. exact (Reply (fun _ => eq_refl)).
+Qed.
+
 (** An ordinary entry uses the physical argument slots. The body can
     suspend at a pointer call without changing the caller's exit or
     assuming that every other call uses an ordinary binding. *)
@@ -165,7 +188,6 @@ Theorem direct
     (Grants : DirectGrants.guarded_grants files V first locate relocate)
     (Supply : Joint.Supply_roots (extra:=extra) raw units V providers locate relocate library provide marks start first)
     (Pointer : Rows.fixed_by (extra:=extra) pointer raw locate units relocate V providers start first linked services portable pointer)
-    (Outside : Fixed.external_by (extra:=extra) (arms:=arms) raw locate units relocate V providers library marks start first linked services portable)
     i D c p : BufferedOrigin.fixed_buffer c = false -> PacketRoot.adapter c = false ->
   entry i D c BufferedOrigin.ordinary -> label_pc (code (files i)) (call_label c) = Some p ->
   cursor i D c BufferedOrigin.ordinary p (call_machine c).
@@ -177,9 +199,7 @@ Proof.
     _ (Good i) Grants (JointCallProof.helpers raw locate relocate V providers first) Entry Ready At).
   refine (Fixed.fixed_by (extra:=extra) (arms:=arms) raw locate units relocate V providers library provide marks start first linked services portable
     Named Supply (fixed_by (conj Good Pass) linked services portable Pointer)
-    (GetterVisit.offer (extra:=extra) raw locate units relocate V providers start first) _ Outside).
-  intros j d caller pc n u accept. apply (RemoteConsumer.unchanged (extra:=extra) raw locate units relocate V providers start first arms j d BufferedOrigin.ordinary caller pc).
-  discriminate.
+    (GetterVisit.offer (extra:=extra) raw locate units relocate V providers start first) getters (external Supply)).
 Qed.
 
 (** The two packet entries share the dynamic rows. Only the variadic
