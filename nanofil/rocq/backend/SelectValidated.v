@@ -19,7 +19,7 @@ From Backend Require Amd64Frame Amd64Word SelectBodyEntry.
 From Backend Require SelectLayout SelectWindows SelectLocalSource SelectLocalPrefix SelectLocalInit SelectInvoke Amd64FullCheck.
 From Backend Require Gimso Encode SelectEntryStructure SelectPairForms SelectBinaryItems.
 From Backend Require SelectGetterSource SelectAllocItems SelectIntToFloatItems SelectFloatItems SelectCursorItems SelectSpanItems.
-From Backend Require SelectLoadItems SelectStoreItems SelectPlainItems SelectPlainWide.
+From Backend Require SelectLoadItems SelectStoreItems SelectPlainItems SelectPlainWide SelectPlainRest.
 From Backend Require Located LocatedLive SelectOrigin SelectPollStep SelectPollLayout SelectFused
   SelectDataChecks SelectUnreachable SelectBranchChecks SelectFusedChecks
   SelectPairChecks SelectChoiceItems SelectCopyItems SelectCompareItems SelectObligations
@@ -328,7 +328,9 @@ Definition access x := SelectLoadItems.residual x || SelectPointerForm.fam_point
 
 (** A plain [Let] can fail selection only when it converts an
     extended literal. The literal needs no slot, so the entry check
-    cannot rule it out by inspecting the temporary homes.
+    cannot rule it out by inspecting the temporary homes. Among the
+    other plain instructions, only four fixed-register operations
+    lack a machine step.
 
     A [[getter]] needs only a lookup in the final IR. The compiler
     determines the position of the copy and the homes of both words.
@@ -338,6 +340,7 @@ Definition access x := SelectLoadItems.residual x || SelectPointerForm.fam_point
     cursor rule also excludes singles. *)
 Definition residual x := match action x with
   | Instruction _ _ _ (EPlain _ (PInst (FPlain (Let _ k o args)))) => SelectPlainWide.literal k o args = false
+  | Instruction _ _ _ (EPlain _ (PInst (FPlain inst))) => SelectPlainRest.other inst = true
   | Instruction _ _ _ (EPlain _ (PInst (FFused _ _)) | EFlightFused _ _ _ _ _ _ _ _) => access x = true
   | Instruction _ _ _ (EPlain _ (PAbi [AOrigin; AGetter k _])) => SelectGetterSource.target md k = true
   | Instruction _ _ _ (EPlain _ (PAbi [ASnapshotCursor _ _])) => True
@@ -360,7 +363,9 @@ Proof.
   { pose proof (SelectStoreItems.encoded _ _ _ _ _ V Built Enc Member) as H.
     destruct (SelectStoreForm.fam_store x), (SelectStoreItems.residual x); intuition discriminate. }
   destruct op as [idx [[inst| | |]|acts]|]; try reflexivity.
-  { destruct inst; try reflexivity.
+  { pose proof (SelectPlainRest.reduction borrowed enabled md os x n eb pos idx inst
+      V Built Member eq_refl (entry_frame _ _ _ _ EntryOK)) as Other.
+    destruct inst; try solve [unfold check; rewrite Other; reflexivity].
     change (check x = true <-> SelectPlainWide.literal k o args = false).
     pose proof (SelectPlainWide.remaining borrowed enabled md os pad obj x n eb pos idx d k o args
       V Built Enc Member EntryOK eq_refl) as Simple.
