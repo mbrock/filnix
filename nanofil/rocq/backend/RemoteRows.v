@@ -9,7 +9,7 @@ From Backend Require BufferedStoreRetained RemoteStore BufferedOrigin BufferedBa
   JointPolicy LinkedIR ImageOrigin ImagePolicy SelectFastCall Ownership DirectGrants JointCallProof
   AdapterRows RemoteActual RemoteCursor MissEntry ConvertedExit ConvertedCut ConvertedDelivery BufferEntry
   SelectWindows SelectInv ImageLibraryLines Amd64StaticUsesLines SelectCursorForm RemoteSnapshot PacketTransfer
-  DirectEntry Indirect FixedActivation LinkedRows Push GenericMiss Eligible RemoteJoint SelectReturn RemoteBranch RemoteLoad.
+  DirectEntry Indirect FixedActivation LinkedRows Push GenericMiss Eligible RemoteJoint SelectReturn RemoteBranch RemoteLoad RemoteOffset.
 Import ListNotations.
 
 Definition loans {rt ls} {a:addresses rt ls} (m:routing a) w md c outside :=
@@ -37,7 +37,7 @@ Definition terminal x := match action x with
   | _ => fam_return x && ImageLibraryLines.ordinary (emitted x) end.
 
 Definition simple_row x := terminal x || SelectCursorForm.fam_snapshot x || SelectAllocForm.fam_alloc x ||
-  RemoteStore.accepts x || RemoteBranch.accepts x || RemoteLoad.accepts x.
+  RemoteStore.accepts x || RemoteBranch.accepts x || RemoteLoad.accepts x || fam_flight x.
 
 Definition checked md f test := forallb (fun x => negb (name_eqb (fn_name (fn x)) (fn_name f)) || test x) (items md).
 Definition simple md f := checked md f simple_row.
@@ -59,6 +59,8 @@ Proof.
   intros Build Program Out Honest Stable Ready Labels Support x l p u Reach First Site Ok.
   pose proof First as (_ & _ & _ & _ & _ & (_ & _ & _ & Exec) & _).
   pose proof Site as (_ & _ & _ & Match). unfold simple_row in Ok.
+  apply orb_true_iff in Ok as [Ok|Offset].
+  2: exact (RemoteOffset.flight E w md os a ge m c ys call K Build (linked_origins _ _ Honest) Program ro words rc x l p u Ready Offset Site First).
   apply orb_true_iff in Ok as [Ok|Load].
   2: exact (RemoteLoad.run E w md os a ge m x c ys call K ro words rc l p u Honest Build Labels Program Ready Load Site First).
   apply orb_true_iff in Ok as [Ok|Test].
