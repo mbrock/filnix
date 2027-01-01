@@ -48,10 +48,9 @@ Lemma snapshot E w md os rt (a:addresses rt (output_lines os)) (mode:routing a) 
   run_by mode (OutsideStep:=E) BufferEntry.owned (ConvertedDelivery.returned E w ge call) ge (layout_of md)
     (cuts os md) (ConvertedCut.initial E w md os a mode ge c ys call) c false l pc u.
 Proof.
-  intros Built Program Honest Entry Site Ok (_ & _ & Begin0 & CS & Fn & Control & Actual & Boundary & Account & Bank & Back & Roots & inner & Anchor & Active).
+  intros Built Program Honest Entry Site Ok (_ & _ & Begin0 & CS & Fn & Control & Actual & Boundary & Account & Bank & Back & Roots & Locals & inner & Anchor & Active).
   destruct (pointers _ _ _ _ _ _ _ _ _ _ _ Program Entry Boundary) as [Path Inputs].
   destruct Entry as ((Member & _ & _ & _ & Preserve & _) & _ & _ & _ & _ & NoLoc & _ & _ & _ & _ & _ & (_ & Apart & _) & _).
-  assert (Locals : SelectLocalState.live w md c l u) by (intro Ne; elim Ne; now rewrite Fn).
   destruct (snapshot_shape _ Ok) as (ord & eb & pos & idx & off & d & Act & Source & Dest & No).
   refine (SelectCursorSite.cursor_window w md os a x inner l pc u ord eb pos idx _ (Let d P VaArgs [Const off]) _ Built Act eq_refl No Site
     (running w md os a inner l pc u Control (ex_intro (fun s => active_frame w md os a inner s l u) _ Active) Begin0) _).
@@ -74,6 +73,6 @@ Proof.
     split; [exact AfterFrame|]. split; [exact (RemoteReplay.local _ _ _ _ _ _ _ _ Program Member Actual More)|].
     split; [exact (RemoteReplay.local _ _ _ _ _ _ _ _ Program Member Boundary More)|]. split; [exact Account|].
     split; [exact Bank|]. split; [intros p H; rewrite Map; now apply Back|]. split; [exact Resident|].
-    exists inner. split; [|exact After]. exists pl,base,resume. do 12 (split; [assumption|]).
+    split; [exact Live|]. exists inner. split; [|exact After]. exists pl,base,resume. do 12 (split; [assumption|]).
     intros p Range. rewrite Local by (right;left;lia). now apply Keep.
 Qed.

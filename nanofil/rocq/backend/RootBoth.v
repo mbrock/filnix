@@ -70,6 +70,7 @@ Proof.
     E w rt a mode ge c base t u resume test f g pl xs m ys mem inner st l next inv Fn Facts Out Sites Label Program Origins
     Empty Fresh End Path Canon Load Args Nonneg Root Resume Addr Back Align Residents Links Paid Account Tail.
   pose proof (ImageOrigin.initial _ _ _ Facts) as Ready. unfold ImageOrigin.source in Ready. rewrite (proj1 Resume) in Ready.
+  pose proof (PacketRoot.Generic.initial_call _ _ _ Ready) as (_ & _ & No & _). rewrite Fn in No.
   destruct (item_facts _ _ X) as (At & Plain & Plan & Ctx & _).
   destruct (emitted_listing md os _ _ Built At Plain) as (p & r & P & C & List). rewrite Plan in P. injection P as <-.
   rewrite Ctx in C. injection C as <-.
@@ -78,7 +79,8 @@ Proof.
   unfold emitted in Last |- *. rewrite Act,Public in Last |- *.
   pose proof (RootEntry.entry E w md os rt a false (RootKind.support w md os a mode) ge c x b [] im base t resume (fun _ _ _ _ _ => False) test [] (b_insts b) eq_refl eq_refl) as Entry.
   rewrite Fn in Entry. cbv zeta in Entry. unfold shim in Entry. unfold f in Entry. rewrite Public in Entry. cbn [List.length] in Entry. rewrite Nat.add_0_r in Entry. unfold f in *. destruct (Entry Ready Facts Out Sites Label Program Built X eq_refl Act Plan Ctx List Blocks Phis Last Ret
-    Pos Fits Words Names Free Run Saves Origin Origins Symbol Params Test Empty Fresh End Path Canon Load Args Nonneg Root Resume Addr Back
+    Pos Fits Words Names Free Run Saves Origin Origins Symbol Params Test
+    ltac:(unfold SelectInvoke.no_local_objects; now rewrite No) ltac:(contradiction) Empty Fresh End Path Canon Load Args Nonneg Root Resume Addr Back
     Align Residents Links Paid Account Tail) as [Start Segment].
   specialize (Segment Original t eq_refl ltac:(repeat split; reflexivity)).
   split; [exact Start|]. intro Steps. destruct (finish _ _ _ _ _ _ _ _ _ _ _ Segment Steps (fun _ _ _ H => proj1 H)) as (here & _ & _ & _ & Good). exact Good.

@@ -88,7 +88,7 @@ Proof.
   destruct (label_pc ls (impl_symbol (pl_sig (lowered x)) (name_text (fn_name f)))) as [target|] eqn:Dest; [|discriminate].
   rewrite !andb_true_iff,Nat.eqb_eq,Nat.ltb_lt in Ok.
   destruct Ok as [[[[[[[[[_ _] Body] ->] Bound] Entry] _] Place] Apart] Open].
-  destruct (SelectBodyEntry.body_spec _ _ _ Body) as (b & bs & im & rs & Blocks & Phis & _ & Ret & Image & _ & _ & Pos & Fits & Words & Free & Saved & Origin & Slots & Params & _).
+  destruct (SelectBodyEntry.body_spec _ _ _ Body) as (b & bs & im & rs & Blocks & Phis & [Layout _] & Ret & Image & _ & _ & Pos & Fits & Words & Free & Saved & Origin & Slots & Params & _).
   assert (Size : need = 8 * Z.of_nat (List.length (fn_params f))).
   { unfold Abi.public_object in Object. destruct (Abi.adapter_return _); [|discriminate]. rewrite Var in Object.
     injection Object as <- _ _. now rewrite Zlength_correct,length_map. }
@@ -97,7 +97,7 @@ Proof.
   do 5 (split; [assumption|]). split.
   { destruct (list_eq_dec _ _ _) as [Eq|]; [|discriminate].
     exact (SelectCold.subrows (pc:=O) (xs:=ls) dst _ (fun _ _ H => H) Eq). }
-  do 20 (split; [assumption|]). split.
+  do 21 (split; [assumption|]). split.
   { intros v m Mem. destruct (Cell v m Mem) as [Access Address]. split; [exact Access|].
     destruct (SelectWindows.item_facts _ _ X) as (_ & _ & Lower & _). rewrite Fn in Lower.
     change (line_at a (word_at v address) = Some (start os x)).

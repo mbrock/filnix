@@ -11,7 +11,7 @@ From Backend Require Import Asm Plan Abi Layout EmitData Regs Amd64Word Amd64Mem
 From Backend Require SelectPacket SelectNamedTarget SelectVariadicDepth SelectSnapshotLayout
   SelectFramed SelectInv SelectRetained SelectFileExit SelectHomes SelectInstall SelectSuspended
   SelectSnapshotLines Amd64LoopGuard LocatedTyped SelectGenericSend SelectFunctionGet
-  SelectSnapshotPacket SelectVariadicStep.
+  SelectSnapshotPacket SelectVariadicStep SelectLocalStart SelectInvoke SelectLocalInit.
 Import ListNotations Semantics.
 Local Open Scope string_scope.
 Local Open Scope list_scope.
@@ -46,13 +46,14 @@ Definition body_start A c w E pc v := let md := program A in let g := call_funct
   let s := call_machine c in let xs := call_arguments c in let m := call_memory c in
   exists os x first bs st fuel b resume im,
     let after := SelectVariadicStep.promoted m xs b in let ys := firstn (List.length (fn_params g)) xs ++ [SelectVariadicStep.hidden m xs b] in
-    let next := mkLConfig (mkLFrame g st [] None (Enter (b_label first) None)) [] after fuel in
+    let next := mkLConfig (mkLFrame g st (SelectLocalStart.pending g) None (Enter (b_label first) None)) [] after fuel in
     let body := SelectHomes.private_body g in let pl := SelectDriver.lowered x in
     let inner := mkFunctionCall (impl_symbol (pl_sig pl) (name_text (fn_name g))) body ys after v in
     let src := SelectRetained.body_sources g in let place := lo_place (SelectDriver.layout_of md) g in
     Amd64Compiled.force_pieces (Regs.module_code_allocated md) = Some os /\
     In x (SelectDriver.items md) /\ SelectDriver.fn x = g /\ SelectDriver.action x = SelectDriver.Entry /\
-    pc = SelectDriver.start os x /\ fn_blocks g = first::bs /\ fuel < 0 /\ local_objects g = [] /\
+    pc = SelectDriver.start os x /\ fn_blocks g = first::bs /\ fuel < 0 /\
+    (SelectInvoke.no_local_objects g || SelectLocalInit.locals_ok g pl (SelectDriver.context x)) = true /\
     (xs = [] -> b = 0) /\ (xs <> [] -> fresh m (SelectVariadicStep.packet_request xs) b /\
       b + req_extent (SelectVariadicStep.packet_request xs) <= 2^48) /\
     OpenLocated.open_reached E md (env A) c next /\

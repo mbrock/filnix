@@ -8,7 +8,7 @@ From Backend Require Import Asm Plan Abi Layout Regs Amd64Machine Amd64Flow Amd6
   Amd64AuditCompiler Located SelectTerms SelectRep SelectStack SelectRuntime SelectDriver
   PacketRoot PacketBodyCut SelectRouting.
 From Backend Require Amd64Compiled SelectInv SelectRetained SelectHomes SelectVariadicStep
-  SelectCall OpenLocated ImageOriginBody.
+  SelectCall OpenLocated ImageOriginBody SelectLocalStart SelectInvoke SelectLocalInit.
 Import ListNotations Semantics.
 Local Open Scope list_scope.
 Local Open Scope Z_scope.
@@ -18,19 +18,21 @@ Context (E : OpenIR.effect) (w : world) (md : Syntax.module) (os : list (list (l
   {rt : linkage} (a : addresses rt (output_lines os)) (ge : genv).
 
 (** The adapter passes the named arguments and a pointer to their
-    saved copy. The IR still names the public function. The machine
-    will return to the adapter before it returns to the caller. *)
+    saved copy. The IR already holds the snapshot, but its local names
+    remain pending. The prologue must clear the slots before the first
+    instruction can use the local layout. *)
 Definition entering c inner next pc v := let g := call_function c in
   let s := call_machine c in let xs := call_arguments c in let m := call_memory c in
   exists x first bs st fuel b resume im,
     let after := SelectVariadicStep.promoted m xs b in let ys := firstn (List.length (fn_params g)) xs ++ [SelectVariadicStep.hidden m xs b] in
     let body := SelectHomes.private_body g in let pl := SelectDriver.lowered x in
     let src := SelectRetained.body_sources g in let place := lo_place (SelectDriver.layout_of md) g in
-    next = mkLConfig (mkLFrame g st [] None (Enter (b_label first) None)) [] after fuel /\
+    next = mkLConfig (mkLFrame g st (SelectLocalStart.pending g) None (Enter (b_label first) None)) [] after fuel /\
     inner = mkFunctionCall (impl_symbol (pl_sig pl) (name_text (fn_name g))) body ys after v /\
     Amd64Compiled.force_pieces (Regs.module_code_allocated md) = Some os /\
     In x (SelectDriver.items md) /\ SelectDriver.fn x = g /\ SelectDriver.action x = SelectDriver.Entry /\
-    pc = SelectDriver.start os x /\ fn_blocks g = first::bs /\ fuel < 0 /\ local_objects g = [] /\
+    pc = SelectDriver.start os x /\ fn_blocks g = first::bs /\ fuel < 0 /\
+    (SelectInvoke.no_local_objects g || SelectLocalInit.locals_ok g pl (SelectDriver.context x))%bool = true /\
     (xs = [] -> b = 0) /\ (xs <> [] -> fresh m (SelectVariadicStep.packet_request xs) b /\
       b + req_extent (SelectVariadicStep.packet_request xs) <= 2^48) /\
     OpenLocated.open_reached E md ge c next /\

@@ -32,7 +32,7 @@ Theorem run E w md os {rt} (a : addresses rt (output_lines os)) ge (mode : routi
     (ConvertedCut.initial E w md os a mode ge c ys call) c false l pc u.
 Proof.
   intros Honest Built Labels Program Entry Outside Ok Site Machine
-    (_ & _ & _ & CS & Name & Control & Actual & Replay & Account & Spare & Backed & Roots & root & Anchor & Active).
+    (_ & _ & _ & CS & Name & Control & Actual & Replay & Account & Spare & Backed & Roots & Locals & root & Anchor & Active).
   pose proof Entry as ((Parent & Label & _ & Public & Preserve & _) & _ & _ & _ & _ & NoLoc & _ & _ & Upper & _ & _ &
     (Low & Apart0 & Pages) & _ & Parents0 & _).
   pose proof Anchor as (pl0 & addr0 & resume & Plan0 & Zero & Fresh & Child & Return & Lookup & NoCuts & Loan & Saved & Old & Meta & Links & Bytes).
@@ -52,7 +52,6 @@ Proof.
   destruct (BufferedAccess.limits _ _ _ Ready) as (_ & Apart & _).
   pose proof (proj2 (RemoteSnapshot.pointers _ _ _ _ _ _ _ _ _ _ _ Program Entry Replay)) as Inputs.
   destruct (proj2 (ConvertedLive.typed _ _ _ _ _ _ _ _ _ _ _ Program Entry Replay)) as [D R].
-  assert (Locals : SelectLocalState.live w md c l u) by (intro Ne; elim Ne; now rewrite Name).
   destruct (alloc_shape _ Ok) as (ord & eb & off & idx & d & al & n & src & Act & Align & Input & Dest & Loc).
   apply andb_true_iff in Dest as [Dest Check]. unfold result_ok in Dest. cbn zeta in Dest.
   destruct (slot _ _) as [dest|] eqn:Slot; [|discriminate]. rewrite !andb_true_iff,negb_true_iff in Dest.
@@ -184,6 +183,7 @@ Proof.
       - apply empty_locals. cbn [lc_frame lf_fn] in Name. change (local_objects (fn x) = []); now rewrite Name.
       - split; [|exact Parents']. apply at_cut; [|exact Active'].
         exact (SelectForwardKeep.past_helper (fn x) D (b_label b) lead i (trail ++ extra) rest (b_jump b) R ltac:(discriminate) Last). }
+    split; [intro Has; elim Has; change (local_objects (fn x) = []); cbn [lc_frame lf_fn] in Name; now rewrite Name|].
     exists root. split; [|exact Frame']. exists pl0,addr0,resume. do 12 (split; [assumption|]).
     intros p Range. rewrite Private by (right;left;lia).
     pose proof (SelectReturn.frame_stack root _ _ _ (bounds_at _ _ _ _ _ _ _ _ Active)

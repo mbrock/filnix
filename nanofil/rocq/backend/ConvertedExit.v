@@ -22,7 +22,7 @@ Theorem bottom E w md os rt (a : addresses rt (output_lines os)) (mode : routing
   run_by mode (OutsideStep:=E) BufferEntry.owned (ConvertedDelivery.returned E w ge call) ge (layout_of md) (cuts os md) rep c false l pc u.
 Proof.
   intros Pieces Program Out Ready (X & Fn & List & Match) Ok Stay
-    (_ & _ & _ & Bottom & Name0 & Control & Actual & Types & Account & _ & Back & Roots & inner & Anchor & A).
+    (_ & _ & _ & Bottom & Name0 & Control & Actual & Types & Account & _ & Back & Roots & _ & inner & Anchor & A).
   pose proof Ready as ((Member & _ & _ & _ & Preserve & _) & _ & _ & _ & Allowed & No & _).
   assert (Entry : fn x = call_function c) by congruence.
   rewrite <- Entry in No,Allowed. destruct Control as (Doom & Locals & _).

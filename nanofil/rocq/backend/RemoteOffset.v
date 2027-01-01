@@ -37,7 +37,7 @@ Lemma fallthrough ro words rc x l pc u n eb k op i :
   run_by route (OutsideStep:=effect) BufferEntry.owned out ge lo (cuts os md) rep c false l pc u.
 Proof.
   intros Entry Act Plain Shape (X & Fn & List & Match) First Local.
-  pose proof First as (_ & _ & _ & _ & _ & (Doom & Locals & NegFuel & _) & _ & Replay & _ & _ & _ & _ & root & Anchor & Frame).
+  pose proof First as (_ & _ & _ & _ & _ & (Doom & Locals & NegFuel & _) & _ & Replay & _ & _ & _ & _ & _ & root & Anchor & Frame).
   pose proof Anchor as (pl & base & resume & _ & _ & _ & _ & Return & _ & _ & Loan & _).
   assert (Root : ProviderRoot.root c root) by exact (conj (proj1 Return) (conj (proj1 (proj2 Return)) Loan)).
   pose proof (ProviderRoot.below _ _ Root) as Below. destruct Root as (_ & (_ & _ & _ & _ & _ & Lim & _) & _).

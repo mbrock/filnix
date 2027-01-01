@@ -68,7 +68,7 @@ Proof.
     (BufferedOrigin.buffered c = true -> FixedSender.backed c u) /\ SelectRetained.resident w md c l u /\
     SelectLocalState.live w md c l u /\ item_start os md pc /\
     exists root, ConvertedCut.anchor w md os a c ys root u /\ phase w md os a root l pc u /\ direct root l u).
-  { destruct From as [(_ & _ & Start & CS & Name & Control & Actual & Replay & Account & Spare & Backed & Roots & root & Anchor & Active)|
+  { destruct From as [(_ & _ & Start & CS & Name & Control & Actual & Replay & Account & Spare & Backed & Roots & Alive & root & Anchor & Active)|
       [(_ & _ & Actual & Replay & Account & Bank & Map & Roots & Live & Start & Path) Empty]].
     2: { repeat first [assumption | split | intro]. }
     refine (conj _ (conj Actual (conj Replay (conj Account (conj _ (conj _ (conj Roots (conj _ (conj Start _))))))))).
@@ -77,7 +77,7 @@ Proof.
     - intros Buffered p H. apply Backed. unfold BufferedOrigin.lent in H. rewrite Buffered in H.
       destruct Anchor as (pl & addr & resume & _ & _ & _ & _ & [Test _] & _).
       exact (proj2 (PacketTransfer.physical_loan _ _ Test) H).
-    - intro Has. elim Has. now rewrite Name.
+    - exact Alive.
     - exists root. split; [exact Anchor|]. split.
       { exact (running w md os a root l pc u Control (ex_intro (fun s => active_frame w md os a root s l u) _ Active) Start). }
       unfold direct,BufferedAccess.level. rewrite CS. split; [exact Name|].

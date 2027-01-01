@@ -9,7 +9,7 @@ From Backend Require Import Asm Plan Layout Regs EmitObject Amd64Word Amd64Memor
   SelectRetained SelectRuntime SelectRouting SelectVariadicStep SelectCopy PacketBodyCut OpenLocated SelectStack SelectWindows SelectFragment.
 From Backend Require PacketRoot ProviderRoot SelectFamilies SelectLocalStart SelectSnapshotLines BufferEntry RootPosition RootEntry
   RootBridge ProviderBody ProviderCursor SelectRun OpenIR RootProvider RootInstall ConvertedPrefix ConvertedPath ConvertedDelivery
-  RemoteReplay MissEntry Ledger SelectForwardWindow SelectImport SelectBank.
+  RemoteReplay MissEntry Ledger SelectForwardWindow SelectImport SelectBank BufferBody SelectLocalState.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope list_scope.
@@ -48,7 +48,7 @@ Definition first origin l pc v := origin = c /\ (exists x, SelectDriver.site os 
   RemoteReplay.replay E md ge c ys l /\ RemoteReplay.replay LinkedIR.E_boundary md ge c ys l /\
   Ledger.account w m (lc_mem l) /\
   SelectBank.spare w c (lf_locals (lc_frame l)) (lc_mem l) /\ PacketRoot.backed c v /\ resident w md c l v /\
-  exists inner, anchor inner v /\ active_frame w md os a inner (call_machine inner) l v.
+  SelectLocalState.live w md c l v /\ exists inner, anchor inner v /\ active_frame w md os a inner (call_machine inner) l v.
 
 (** The indirect call may stop at the prologue itself. In that case
     the driver already has the proof that runs it to the first block. *)
@@ -69,7 +69,7 @@ Theorem enter dst x b bs im ws res address outside before flags words :
   ProviderCursor.cursor a mode c (fun p u => reaches mode c p u /\
     exists l, ConvertedPath.path E md ge c ys xs l /\ run initial c (cut p) l p u) dst s.
 Proof.
-  intros Var Entry (Honest & Program & Built & Unique & Label & Placed & Out & Services & X & Fn & Act & Blocks & Phis & Object & Ret & Pos & Fits & Words & Free & Image & Saves & Origin & Params & Slots & Link & Own & Read & Local & Apart & Open).
+  intros Var Entry (Honest & Program & Built & Unique & Label & Placed & Out & Services & X & Fn & Act & Blocks & Phis & Object & Ret & Pos & Fits & Words & Free & Image & Saves & Origin & Params & Slots & Layout & Link & Own & Read & Local & Apart & Open).
   destruct (item_facts _ _ X) as (At & Plain & Plan & Ctx & _).
   destruct (emitted_listing md os _ _ Built At Plain) as (pl & rc & P0 & C0 & Listed).
   rewrite Plan in P0. injection P0 as <-. rewrite Ctx in C0. injection C0 as <-.
@@ -85,7 +85,7 @@ Proof.
   destruct First as ([Cut Begin] & locs & rest & Split & Erased & Site).
   destruct (ConvertedPrefix.admission a c w md before flags call ys words _ Var Entry) as [Adapter _].
   destruct (ConvertedPrefix.public _ _ _ _ _ _ _ _ _ _ Entry Adapter Plan Ctx) as [Ready _].
-  pose proof (proj1 Ready) as Member.
+  pose proof Entry as ((Member & _ & _ & Body & _) & _).
   assert (Kind : Abi.adapter_return (fn_ret f) = Some res).
   { unfold Abi.public_object in Object. destruct (Abi.adapter_return _) eqn:K; [|discriminate].
     fold f in Object. rewrite Var in Object. injection Object. intros. congruence. }
@@ -125,10 +125,14 @@ Proof.
         unfold f. rewrite Blocks. cbn. now rewrite Walk.name_eqb_refl. }
       destruct (RootInstall.after w md c inner os rt a (lowered x) (context x) b im K flags' arrays v rest Ready Private Align eq_refl Load Args Held Incoming Pages Lock
         Plan Ctx (linked_origins _ _ Honest) Pos Fits Words Free Saves Slots Vacant Map Safe Installed Active Bits Agree Space) as (Frame & Hold & Keep).
+      destruct (RootEntry.start_locals w md c inner os rt a true (lowered x) (context x) im init b bs locs rest v
+        (proj1 Program) Member Plan Ctx Blocks Split Erased Layout Slots Agree Frame Paid (Reserved (BufferBody.local _ _ _ Body)))
+        as (Control & Live & Bank).
+      unfold balance in Bank. cbn [at_inst lc_frame lf_locals flat_map] in Bank. rewrite app_nil_r in Bank.
       split; [reflexivity|]. split; [exact (Site next eq_refl eq_refl)|]. split; [exact Begin|]. split; [reflexivity|]. split; [reflexivity|]. split.
-      - split; [reflexivity|]. split; [intro No;unfold SelectLocalStart.pending;cbn in No |- *;now rewrite No|]. split; [cbn;lia|discriminate].
-      - split; [exact Next|]. split; [exact Typed|]. split; [exact Account|]. split; [exact (RootEntry.bank w c mem f Paid)|].
-        split; [intros p H;rewrite Map;exact (Back p H)|]. split; [exact Hold|]. exists inner. split; [|exact Frame].
+      - exact Control.
+      - split; [exact Next|]. split; [exact Typed|]. split; [exact Account|]. split; [exact Bank|].
+        split; [intros p H;rewrite Map;exact (Back p H)|]. split; [exact Hold|]. split; [exact Live|]. exists inner. split; [|exact Frame].
         exists (lowered x),base,resume. split; [exact Plan|]. split; [exact Empty|]. split; [intros H;split;auto|].
         split; [reflexivity|]. split; [exact Resume|]. split; [exact Addr|]. split.
         + intros r R. rewrite Kind in R. injection R as <-. exact Tail.

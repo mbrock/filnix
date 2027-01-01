@@ -62,6 +62,7 @@ Definition rows dst x first bs im ws res address outside :=
   body_image f pl rc = Some im /\ saved_image rc im = true /\ origin_image f rc im = true /\
   parameters im (allocated_placement f pl rc) (body_sources f) (incoming_registers pl) = true /\
   SelectMapEntry.check_entry_slots rc pl im (body_sources f) = true /\
+  (SelectInvoke.no_local_objects f || SelectLocalInit.locals_ok f pl rc)%bool = true /\
   linked_word rt (name ++ ".body")%string 0 = Some address /\ body_read rt code address 8 Read /\
   (forall h m, represents_memory w h m -> accessible S64 address h = true /\ line_at a (read_at S64 (bytes h) address) = Some target) /\
   (forall u, line_at a (word_at u (get_reg S64 RSI u)) = Some target -> stays mode SelectFastCall.indirect_line u) /\
@@ -81,7 +82,7 @@ Theorem enter dst x first bs im ws res address outside (rep : function_call -> l
   ProviderCursor.cursor a mode c (fun p u => reaches mode c p u /\
     exists l, open_reached E md ge c l /\ run (initial rep) c (cut p) l p u) dst (call_machine c).
 Proof.
-  intros (Ready & Space & Sites & Honest & Program & Built & Unique & Label & Placed & Out & Services & X & Fn & Act & Blocks & Phis & Object & Ret & Pos & Fits & Words & Free & Image & Saves & Origin & Params & Slots & Link & Own & Read & Local & Apart & Open) Include.
+  intros (Ready & Space & Sites & Honest & Program & Built & Unique & Label & Placed & Out & Services & X & Fn & Act & Blocks & Phis & Object & Ret & Pos & Fits & Words & Free & Image & Saves & Origin & Params & Slots & Layout & Link & Own & Read & Local & Apart & Open) Include.
   assert (Facts : ImageOrigin.facts w md c).
   { constructor; [unfold ImageOrigin.source;now rewrite test|exact Space|].
     intros v m Mem p. unfold PacketRoot.stack_end. rewrite test. lia. }
@@ -114,7 +115,8 @@ Proof.
     by now rewrite Nat.add_1_r.
   destruct (RootEntry.entry E w md os rt a allow_locals sites ge c x first bs im base t resume result test locs rest Split Erased
     Ready Facts Out Sites (ex_intro _ dst Label) Program Built X Fn Act Plan Ctx Listed Blocks Phis Last Ret Pos Fits Words Names Free Image Saves Origin
-    (linked_origins _ _ Honest) Symbol Params Slots Empty Fresh End Path Canon Load Args Nonneg Private Resume Addr Back Align Residents Links Paid Account
+    (linked_origins _ _ Honest) Symbol Params Slots Layout (Reserved (PacketRoot.Generic.initial_locals _ _ _ Ready))
+    Empty Fresh End Path Canon Load Args Nonneg Private Resume Addr Back Align Residents Links Paid Account
     ltac:(intros r R;fold f in R;rewrite Kind in R;injection R as <-;exact Tail)) as [Start Segment].
   rewrite Nat.add_1_r in Segment.
   set (next := at_inst f init (SelectLocalStart.pending f) [] (b_label first) rest (b_jump first) mem (-2)).

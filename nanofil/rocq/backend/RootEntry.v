@@ -267,6 +267,8 @@ Theorem entry E w md os rt (a : addresses rt (output_lines os)) allow_locals sit
   (exists p, symbol_address rt (origin_label (cx_name (rc_cx rc)) "c"%string) = Some p /\ 0 <= p < size_modulus S64) ->
   parameters im (allocated_placement f pl rc) (body_sources f) (incoming_registers pl) = true ->
   SelectMapEntry.check_entry_slots rc pl im (body_sources f) = true ->
+  (SelectInvoke.no_local_objects f || SelectLocalInit.locals_ok f pl rc)%bool = true ->
+  (local_objects f <> [] -> SelectLocalSpace.room (local_space w) mem (SelectLocalState.cost f)) ->
   (xs = [] -> base = 0) -> (xs <> [] -> fresh m (packet_request xs) base) ->
   (xs <> [] -> base + req_extent (packet_request xs) <= 2^48) -> open_reached E md ge c l ->
   Forall2 (fun p z => word_at_class (fst p) z = Some z) (fn_params g) ys ->
@@ -281,16 +283,16 @@ Theorem entry E w md os rt (a : addresses rt (output_lines os)) allow_locals sit
     lreachable ge (layout_of md) here next /\ inv next last v /\ open_reached E md ge c next /\ Ledger.account w m (lc_mem next)) lines pc l pre.
 Proof.
   intros f g public pl rc xs m ys mem inner st l next pc lines last inv Ready Facts Out Sites Label Program Pieces X Fn Act Plan Ctx
-    List Blocks Phis Last Ret Pos Fits Words Names Free Run Saves Origin Origins Symbol Params Test
+    List Blocks Phis Last Ret Pos Fits Words Names Free Run Saves Origin Origins Symbol Params Test Layout Room
     Empty Fresh End Path Canon Load Args Nonneg Root Resume Addr Back Align Residents Links Paid Account Tail.
   destruct (PacketRoot.Generic.initial_call _ _ _ Ready) as
-    (M & Adapter & No & _ & _ & _ & _ & _ & _ & _ & _ & args & pl0 & rc0 & K0 & ro0 & P & C & Start & Depth & (Floor & _) & _).
-  fold f in No,P,C. rewrite Plan in P. injection P as <-. rewrite Ctx in C. injection C as <-.
+    (M & Adapter & _ & _ & _ & _ & _ & _ & _ & _ & _ & args & pl0 & rc0 & K0 & ro0 & P & C & Start & Depth & (Floor & _) & _).
+  fold f in P,C. rewrite Plan in P. injection P as <-. rewrite Ctx in C. injection C as <-.
   pose proof Resume as (_ & (_ & _ & Offset & _ ) & _). fold f public in Offset,Depth,Start,Floor.
   split.
   - right. split; [reflexivity|]. exists x,b,bs,st,(-1),base,resume,im.
-    split; [unfold l,entry_state;now rewrite No|]. split; [reflexivity|]. split; [exact Pieces|]. split; [exact X|].
-    split; [exact Fn|]. split; [exact Act|]. split; [reflexivity|]. split; [exact Blocks|]. split; [lia|]. split; [exact No|].
+    split; [reflexivity|]. split; [reflexivity|]. split; [exact Pieces|]. split; [exact X|].
+    split; [exact Fn|]. split; [exact Act|]. split; [reflexivity|]. split; [exact Blocks|]. split; [lia|]. split; [exact Layout|].
     split; [exact Empty|]. split; [intros H;split;auto|]. split; [exact Path|]. split; [exact Run|]. split; [reflexivity|].
     split; [exact Load|]. split; [exact Canon|]. split; [exact Args|]. split; [exact (proj2 (proj2 Root))|]. split; [exact Nonneg|].
     split; [exact Residents|]. split; [exact Links|]. split; [exact Back|]. split; [exact Resume|]. split; [exact Align|].
@@ -310,8 +312,8 @@ Proof.
     pose proof (SelectFamilies.enter ge (layout_of md) f st b bs [] (-1) mem locs rest ltac:(lia) Blocks Phis Split Erased) as Path0.
     destruct (paths E md ge c l next [] Program M Path0 Reach Replay Path) as (Reached & Replayed & Actual).
     split; [reflexivity|]. split; [reflexivity|]. split; [exact (local_run _ _ _ _ _ Path0)|]. split; [|now split].
-    assert (Control : frame_ready next).
-    { split; [reflexivity|]. split; [intro;unfold next,at_inst,SelectLocalStart.pending;cbn;now rewrite No|]. split; [cbn;lia|discriminate]. }
+    destruct (start_locals w md c inner os rt a allow_locals pl rc im st b bs locs rest v
+      (proj1 Program) M Plan Ctx Blocks Split Erased Layout Test Agree Frame Paid Room) as (Control & Live & Bank).
     left. constructor; try assumption.
     + now split.
     + unfold ImageOrigin.backed,ImageOrigin.lent. rewrite Adapter. intros p H. rewrite Map. exact (Back p H).
@@ -322,8 +324,4 @@ Proof.
       * exact (conj (links_held _ _ _ _ _ _ _ _ (outside_at _ _ _ _ _ _ _ _ Heap)) (conj (metadata_at _ _ _ _ _ _ _ _ Heap) (conj Links Keep))).
     + now intros.
     + left. split; [exact Last|apply running; [exact Control|now exists t|exact Last]].
-    + intro Bad. exfalso. exact (Bad No).
-    + pose proof (bank w c mem f Paid) as Spare. destruct allow_locals.
-      * unfold balance. cbn [next at_inst lc_frame lc_callers lf_locals flat_map]. now rewrite app_nil_r.
-      * split; [constructor|]. intros H S n N Room. apply (Spare H S _ n (Z.le_refl _) N). now rewrite <- surjective_pairing.
 Qed.

@@ -176,8 +176,9 @@ Lemma advance E w md os {rt} (a : addresses rt (output_lines os)) ge c ys l pc u
     SelectRep.active md (call_machine inner) next v /\ private_step ge (layout_of md) (call_machine inner) l u next v) ->
   ConvertedCut.first E w md os a ge c ys c next j v.
 Proof.
-  intros Program Origins Entry (_ & _ & _ & CS & Fn & Before & Actual & Types & Account & Bank & Back & Old & _)
-    Site Begin Control (inner & Anchor & Frame & After & Effect & results & Path & (Locals & _ & Words) & Slots).
+  intros Program Origins Entry (_ & _ & _ & CS & Fn & Before & Actual & Types & Account & Bank & Back & Old & Alive & _)
+    Site Begin Control (inner & Anchor & Frame & After & Effect & results & Path & Keep & Slots).
+  pose proof Keep as (Locals & _ & Words).
   pose proof (proj1 (proj1 Entry)) as Member.
   destruct (during E w md os a ge c ys l u next v inner results _ _ _ _ _ Program Origins Entry CS Fn
     (fun b => proj2 (proj2 (proj2 Before)) b None) (fun b => proj2 (proj2 (proj2 Control)) b None)
@@ -191,5 +192,8 @@ Proof.
     split; [exact (RemoteReplay.local _ _ _ _ _ _ _ _ Program Member Types Path)|].
     split; [exact (Ledger.advance _ _ _ _ Account (History.same _ _ _ Regions))|].
     split; [rewrite Locals;exact (SelectBank.change _ _ _ _ _ Bank Regions)|].
-    split; [intros p H;rewrite Map;now apply Back|]. split; [exact Roots|]. now exists inner.
+    split; [intros p H;rewrite Map;now apply Back|]. split; [exact Roots|]. split; [|now exists inner].
+    exact (SelectLocalKeep.private_live _ _ _ _ _ _ _ _ Alive (here _ _ _ _ _ _ _ _ Frame) After
+      (area _ _ _ _ _ _ _ _ Frame) (fun b => proj2 (proj2 (proj2 Before)) b None)
+      (fun b => proj2 (proj2 (proj2 Control)) b None) Mem Callers Same Keep).
 Qed.

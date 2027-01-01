@@ -67,7 +67,7 @@ Proof.
   { intros p l nm u m H Build Return [_ Reach].
     exact (ImagePolicy.lender_sites pair locate relocate (rebind shared D) dst c Services p l nm u m H Build Return Reach). }
   split; [vm_compute; left; reflexivity|].
-  do 15 (split; [vm_compute; easy|]).
+  do 16 (split; [vm_compute; easy|]).
   destruct (PacketLinks.adapter D) as (p & Link & Own & _).
   change (Some 41472 = Some p) in Link. injection Link as <-.
   split; [reflexivity|]. split; [exact Own|].

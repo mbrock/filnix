@@ -120,7 +120,7 @@ Theorem row_with K0 flags words ctx :
       (ConvertedCut.first effect w md os a ge c ys) c false l pc u.
 Proof.
   intros Entry Initial Miss os a mode Built Listing Policy x l pc u (X & Fn & List & Match)
-    (_ & _ & Start & CS & Name & Control & Actual & Replay & Account & Bank & Backed & Roots & base & Anchor & State)
+    (_ & _ & Start & CS & Name & Control & Actual & Replay & Account & Bank & Backed & Roots & _ & base & Anchor & State)
     Passed.
   unfold accepts in Passed. apply andb_true_iff in Passed as [Passed Packet].
   destruct (ImageRedirect.request x) as [[[[n z] out] params]|] eqn:Req; [|discriminate].

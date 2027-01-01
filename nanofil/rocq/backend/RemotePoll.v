@@ -222,14 +222,14 @@ Proof.
   pose proof (RemoteReplay.local _ _ _ _ _ _ _ _ Program Parent Types Jump) as Replay.
   refine (scan initial ro words ctx x inner s p tag dst st locals cs m fuel v start source Entry Outside X Listed Check
     ltac:(change (local_objects f = []); now rewrite Fn) Neg Setup Map Replay State Roots Machine Equal BeforePoll Window _).
-  intros b j z last rest out Site Begin Written Strip Mapped Keep Resume Resident _.
+  intros b j z last rest out Site Begin Written Strip Mapped Keep Resume Resident Alive.
     left. split; [reflexivity|]. split; [exact Site|]. split; [exact Begin|]. split; [exact Callers|]. split; [exact Fn|].
     split; [split; [reflexivity|split; [exact Objects|split; [change (fuel-1 < 0); lia|discriminate]]]|].
     split; [exact (RemoteReplay.local _ _ _ _ _ _ _ _ Program Parent (RemoteReplay.local _ _ _ _ _ _ _ _ Program Parent Run Written) Strip)|].
     split; [exact (RemoteReplay.local _ _ _ _ _ _ _ _ Program Parent (RemoteReplay.local _ _ _ _ _ _ _ _ Program Parent Replay Written) Strip)|].
     cbn [out at_inst lc_mem lc_frame lf_locals]. split; [now rewrite Mem|]. split; [now rewrite Same,Mem|]. split.
     + intros q H. apply Mapped. unfold BufferedOrigin.lent. rewrite Buffered. exact (proj1 (PacketTransfer.physical_loan _ _ Adapter) H).
-    + split; [exact Resident|]. exists inner. split; [|exact Resume].
+    + split; [exact Resident|]. split; [exact Alive|]. exists inner. split; [|exact Resume].
       destruct Anchor as (pl' & base & r & A & B & C & D0 & F & G & I & J & L & N & O & P0 & Intact).
       exists pl',base,r. do 12 (split; [assumption|]). intros q Q. rewrite Keep by exact Q. now apply Intact.
 Qed.

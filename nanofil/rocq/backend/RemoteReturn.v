@@ -95,7 +95,7 @@ Proof.
   destruct (proj2 Safe (conj (proj1 Replay) (proj1 (proj2 Replay)))) as [_ _ [Fit Empty] Keep _].
   refine (conj eq_refl (conj Positioned (conj Start (conj CS (conj Name (conj Ready (conj
     (RemoteReplay.advance _ _ _ _ _ _ _ Program (proj1 (proj1 Entry)) Actual Step Keep Fit Empty)
-    (conj After (conj (Ledger.advance _ _ _ _ Account Paid) (conj _ (conj _ (conj Roots (ex_intro _ root (conj _ Current)))))))))))))).
+    (conj After (conj (Ledger.advance _ _ _ _ Account Paid) (conj _ (conj _ (conj Roots (conj Live (ex_intro _ root (conj _ Current))))))))))))))).
   - unfold balance in Bank. rewrite CS in Bank. cbn [flat_map] in Bank. now rewrite app_nil_r in Bank.
   - intros x X. apply Map. unfold BufferedOrigin.lent,BufferedOrigin.buffered. rewrite Test. exact (proj1 (PacketTransfer.physical_loan _ _ Test) X).
   - exists plan,addr,resume. repeat first [assumption | split].

@@ -292,18 +292,23 @@ Theorem run E w md os {rt} (a : addresses rt (output_lines os)) ge (mode : routi
     (ConvertedCut.initial E w md os a mode ge c ys call) c false l pc u.
 Proof.
   intros Honest Built Labels Program Entry Ok Site First.
-  pose proof First as (_ & _ & _ & CS & Name & Frame & Actual & Replay & Account & Bank & Back & Roots & inner & Anchor & Active).
+  pose proof First as (_ & _ & _ & CS & Name & Frame & Actual & Replay & Account & Bank & Back & Roots & Alive & inner & Anchor & Active).
   pose proof Entry as ((Parent & _) & _ & _ & _ & _ & No & _).
   refine (read E w md os a ge mode x c ys call _ _ _ _ l pc u inner _ false _ Honest Built Labels Program Entry Ok Site _ Frame Replay Roots Anchor Active _ _).
   - now rewrite <- (proj1 (proj2 Site)),Name.
   - intros next j v At Begin Ready State Step. left.
     exact (ConvertedLive.advance E w md os a ge c ys _ _ _ _ _ _ _ _ _ _ _ Program
       (SelectRuntime.linked_origins _ _ Honest) Entry First At Begin Ready (ex_intro _ inner (conj Anchor (conj Active (conj State Step))))).
-  - intros next j v d At Begin Ready More Mem Stack Fn (Locals & _) M Local New After. left.
+  - intros next j v d At Begin Ready More Mem Stack Fn Preserve M Local New After. left.
+    pose proof (proj1 Preserve) as Locals.
     split; [reflexivity|]. split; [exact At|]. split; [exact Begin|]. split; [now rewrite Stack|]. split; [now rewrite Fn|].
     split; [exact Ready|]. split; [exact (RemoteReplay.local _ _ _ _ _ _ _ _ Program Parent Actual More)|].
     split; [exact (RemoteReplay.local _ _ _ _ _ _ _ _ Program Parent Replay More)|]. split; [now rewrite Mem|].
     split; [now rewrite Locals,Mem|]. split; [intros r H; rewrite M; now apply Back|]. split; [exact New|].
+    split.
+    { exact (SelectLocalKeep.private_live _ _ _ _ _ _ _ _ Alive (here _ _ _ _ _ _ _ _ Active) (here _ _ _ _ _ _ _ _ After)
+        (area _ _ _ _ _ _ _ _ Active) (fun b => proj2 (proj2 (proj2 Frame)) b None)
+        (fun b => proj2 (proj2 (proj2 Ready)) b None) Mem Stack Fn Preserve). }
     exists inner. split; [|exact After]. destruct Anchor as (pl & base & resume & P0 & Zero & Fresh & Child & R & Addr0 & Tail0 & L & Saved & Prior & Meta & Links & Keep).
     exists pl,base,resume. do 12 (split; [assumption|]). intros r Range.
     rewrite Local by (right; left; lia). now apply Keep.

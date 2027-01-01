@@ -218,19 +218,18 @@ Theorem run E w md os {rt} (a : addresses rt (output_lines os)) ge (mode : routi
     (ConvertedCut.initial E w md os a mode ge c ys call) c false l pc u.
 Proof.
   intros Honest Built Labels Program Entry Outside Stable Ok Site Machine
-    (_ & _ & _ & CS & Name & Control & Actual & Replay & Account & Bank & Backed & Roots & root & Anchor & Active).
+    (_ & _ & _ & CS & Name & Control & Actual & Replay & Account & Bank & Backed & Roots & Live & root & Anchor & Active).
   pose proof Anchor as (_ & _ & _ & _ & _ & _ & _ & (Test & _) & _).
   assert (Buffered : BufferedOrigin.buffered c = true) by (unfold BufferedOrigin.buffered; now rewrite Test).
   refine (write E w md os a ge mode x c ys call _ _ _ _ l pc u root _ _ Honest Built Labels Program Entry Outside Stable _ Site Machine
-    Control Actual Replay Account _ _ Roots _ Anchor Active _).
+    Control Actual Replay Account _ _ Roots Live Anchor Active _).
   - apply orb_true_iff. left. exact (proj1 (proj1 (andb_true_iff _ _) Ok)).
   - unfold balance. rewrite CS,app_nil_r. exact Bank.
   - intros p H. apply Backed. unfold BufferedOrigin.lent in H. rewrite Buffered in H. exact (proj2 (PacketTransfer.physical_loan _ _ Test) H).
-  - pose proof Entry as (_ & _ & _ & _ & _ & NoLoc & _). intro Ne. elim Ne. now rewrite Name.
-  - intros next j v Next Begin Frame Callers Fn Real Replay' Paid Spare Back Resident _ New State.
+  - intros next j v Next Begin Frame Callers Fn Real Replay' Paid Spare Back Resident Alive New State.
     left. rewrite CS in Callers. rewrite Name in Fn. unfold balance in Spare. rewrite Callers,app_nil_r in Spare.
     split; [reflexivity|]. split; [exact Next|]. split; [exact Begin|]. split; [exact Callers|]. split; [exact Fn|].
     split; [exact Frame|]. split; [exact Real|]. split; [exact Replay'|]. split; [exact Paid|]. split; [exact Spare|].
-    split; [|split; [exact Resident|now exists root]].
+    split; [|split; [exact Resident|split; [exact Alive|now exists root]]].
     intros r H. apply Back. unfold BufferedOrigin.lent. rewrite Buffered. exact (proj1 (PacketTransfer.physical_loan _ _ Test) H).
 Qed.
