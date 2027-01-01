@@ -79,3 +79,12 @@ Definition missing a := if a =? 4168 then None else read generic a.
 Example separate : RemoteFixedSite.check raw locate V providers missing ptr i = true /\
   RemoteVariadic.check raw (DirectManifest.owner providers) V locate missing i j (fn_name var) var site = false.
 Proof. vm_compute. split; reflexivity. Qed.
+
+(** The combined scan needs the fixed adapter word and all three
+    variadic words. Each negative control removes just one word. *)
+Definition combined words := RemoteFixedSite.combined raw locate V providers words ptr i.
+Definition omit x a := if a =? x then None else read generic a.
+Example all_words : combined (read generic) = true /\ combined (omit 4104) = false /\
+  combined (omit 4168) = false /\ combined (omit 4176) = false /\
+  combined (omit (address (impl_symbol 0 "va" ++ ".body"))) = false.
+Proof. vm_compute. repeat split. Qed.

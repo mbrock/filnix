@@ -1,4 +1,4 @@
-(** We check the fixed providers once for each selected dispatch.
+(** We check the providers once for each selected dispatch.
     The linked call identifies a provider by name. The adapter word
     then ties that provider to the file the machine entered. *)
 From Stdlib Require Import List String ZArith Bool Lia.
@@ -8,7 +8,8 @@ From Backend Require Import Asm Plan Layout Regs Amd64Word Amd64Machine Amd64Ste
   SelectCrossEdge FunctionImage ImageViews ImageExtended SelectDriver SelectIndirectLink.
 From Backend Require DirectManifest NextChoice Joint JointFamilies JointInvariant PointerPlan RawPlan
   SelectDynamicForm RemoteFixedRow RemoteVariadic RemoteFixed RemoteConsumer GenericMiss UniqueCheck
-  LibraryOffer DirectEntry Ownership Indirect LinkedRows PointerBinding BufferedOrigin Push PushPlan SharedExit.
+  LibraryOffer DirectEntry Ownership Indirect LinkedRows PointerBinding BufferedOrigin Push PushPlan SharedExit
+  RemoteRows RemoteJoint SelectImportLane SelectImport Eligible PacketRoot DirectGrants FixedActivation.
 Import ListNotations.
 Local Open Scope Z_scope.
 Section Image.
@@ -26,25 +27,32 @@ Let files := NextChoice.image raw owner V.
 Let L := NextChoice.links files owner.
 
 (** A linked miss needs a registered pointer and no local definition.
-    A variadic provider still owes its own check and handler. *)
-Definition provider i args (pair : name * id) := let '(n,k) := pair in
+    Both adapters use the same routing check. A variadic adapter also
+    reads the address of its private body. *)
+Definition provider both i result args (pair : name * id) := let '(n,k) := pair in
   match function_lower (at_file V i) n, find_fn (env (files i)) n, find_fn (env (files k)) n with
-  | Some b, None, Some (Semantics.Defined f) => if variadic_func f then true else
-      RemoteFixedRow.row raw V providers read i k args f &&
+  | Some b, None, Some (Semantics.Defined f) => if variadic_func f && negb both then true else
+      (if variadic_func f then
+        RemoteVariadic.check raw owner V locate read i k n f (mkCallSite n result n args [] JRetVoid) &&
+        RemoteRows.simple (program (files k)) f
+       else RemoteFixedRow.row raw V providers read i k args f) &&
       match read (b+8) with
       | Some x => match locate x with Some (j,_) => if Fin.eq_dec j k then true else false | None => false end
       | None => false end
   | _,_,_ => true end.
 
-Definition site i x := match action x with
+Definition site both i x := match action x with
   | Instruction _ _ _ op => match SelectDynamicForm.decode op with
-    | Some (_,_,_,_,args,_,_,_,_) => forallb (provider i args) providers
+    | Some (_,dest,_,_,args,_,_,_,_) =>
+        forallb (provider both i (SelectImportLane.binding_of (context x) dest) args) providers
     | None => false end
   | _ => false end.
-Definition check (ptr : JointInvariant.test count) i := let md := program (files i) in
+Definition scan both (ptr : JointInvariant.test count) i := let md := program (files i) in
   match force_pieces (module_code_allocated md) with
-  | Some os => forallb (fun x => negb (ptr i os x) || site i x) (items md)
+  | Some os => forallb (fun x => negb (ptr i os x) || site both i x) (items md)
   | None => false end.
+Definition check := scan false.
+Definition combined := scan true.
 
 Variable library : id -> LibraryOffer.manifest.
 Variable provide : id -> name -> bool.
@@ -57,14 +65,14 @@ Hypothesis Pass : Joint.checked_with raw units V providers locate relocate libra
 
 (** Lowering may fuse the raw call with its pointer check. Decoding
     the selected instruction recovers the same arguments in either case. *)
-Lemma decoded i g b r tmp args : check ptr i = true ->
+Lemma decoded both i g b r tmp args : scan both ptr i = true ->
   In (IFunc g) (program (files i)) -> In b (fn_blocks g) -> In (RawCall r (Tmp tmp) args) (b_insts b) ->
-  forallb (provider i args) providers = true.
+  exists result, forallb (provider both i result args) providers = true.
 Proof.
   intros Rows Member Block Raw.
   destruct (PointerPlan.checked raw units V providers locate relocate library provide marks ptr local Local Pass
     _ _ _ _ _ _ Member Block Raw) as (os & x & ord & eb & off & idx & p & sig & rt & ch & size & cells & need & out & On & Build & Here & _ & Act).
-  unfold check in Rows. cbv zeta in Rows. fold owner files in Build,Here. rewrite Build in Rows.
+  unfold scan in Rows. cbv zeta in Rows. fold owner files in Build,Here. rewrite Build in Rows.
   apply forallb_forall with (x:=x) in Rows; [|exact Here]. rewrite On in Rows. cbn [negb orb] in Rows.
   unfold site in Rows. rewrite Act in Rows.
   match type of Rows with context [SelectDynamicForm.decode ?op] =>
@@ -72,30 +80,36 @@ Proof.
   apply SelectDynamicForm.decode_spec in Dec as [Eq _]. unfold RawPlan.dispatch,SelectDynamicForm.dispatch in Eq.
   injection Eq. intros; subst.
   match goal with E : Abi.fast_args _ = Abi.fast_args _ |- _ => apply PointerPlan.injective in E; subst end.
-  exact Rows.
+  eexists. exact Rows.
 Qed.
 
 (** Two files could have equal environments. The loader and the
     machine must agree on the file that owns the address, too. *)
-Lemma chosen i p u j q D c how d a s cfg F :
-  check ptr i = true -> RemoteVariadic.stable V read i ->
+Lemma chosen both i p u j q D c how d a s cfg F :
+  scan both ptr i = true -> RemoteVariadic.stable V read i ->
   GenericMiss.generic_entry_roots files locate relocate V L extra i p u j q D c how d a s cfg F ->
-  RemoteFixedRow.row raw V providers read i j (site_args s) (call_function a) = true.
+  let f := call_function a in let md := program (files j) in
+  RemoteFixedRow.row raw V providers read i j (site_args s) f = true /\
+  (both = true -> variadic_func f = true -> Eligible.eligible md f = true /\ setjmp_func f = false /\
+    SelectImport.variadic_link (active_world V j d) md (addr (files j)) (fn_name f) f /\ RemoteRows.simple md f = true).
 Proof.
   intros Check Stable (_ & _ & Route & _ & _ & xs & f & label & sig & thread & _ & _ & _ &
-    (g & b & tmp & Member & Block & Raw) & _ & Lower & Rep & _ & _ & Bound & _ & _ & Link & _ & _ & _ & _ & _ & -> & _).
-  cbn [call_function]. destruct (variadic_func f) eqn:Var; [unfold RemoteFixedRow.row; now rewrite Var|].
-  pose proof (decoded _ _ _ _ _ _ Check Member Block Raw) as Rows.
+    (g & b & tmp & Member & Block & Raw) & _ & Lower & Rep & _ & _ & Bound & _ & _ & Link & _ & Name & _ & _ & _ & -> & _).
+  cbv zeta. cbn [call_function].
+  destruct (variadic_func f && negb both) eqn:Skip.
+  { apply andb_true_iff in Skip as [Var Off]. split; [unfold RemoteFixedRow.row; now rewrite Var|].
+    intros ->. discriminate. }
+  destruct (decoded _ _ _ _ _ _ _ Check Member Block Raw) as [result Rows].
   set (n := site_name s) in *. unfold L,NextChoice.links in Link.
   destruct (find_fn (env (files i)) n) eqn:Absent; [discriminate|].
   destruct (owner n) as [k|] eqn:Own; [|discriminate].
   destruct (find_fn (env (files k)) n) as [[h|]|] eqn:Find; try discriminate. injection Link as _ Eq. subst h.
   assert (MemberRow : In (n,k) providers).
   { unfold owner,DirectManifest.owner in Own. destruct (find _ _) as [[m z]|] eqn:H; [|discriminate].
-    apply find_some in H as [InRow Name]. cbn in Name,Own. apply term_eqb_eq in Name. injection Own as <-. now subst. }
+    apply find_some in H as [InRow Same]. cbn in Same,Own. apply term_eqb_eq in Same. injection Own as <-. now subst. }
   apply forallb_forall with (x:=(n,k)) in Rows; [|exact MemberRow].
   change (function_lower (at_file V i) n = Some (get_reg S64 RSI u)) in Lower.
-  unfold provider in Rows. rewrite Absent,Find,Var,Lower in Rows. apply andb_true_iff in Rows as [Row At].
+  unfold provider in Rows. rewrite Absent,Find,Lower,Skip in Rows. apply andb_true_iff in Rows as [Row At].
   destruct (read _) as [x|] eqn:Read; [|discriminate].
   destruct (Stable _ _ Read u _ Rep) as [_ Word].
   destruct (UniqueCheck.named_or_indirect files locate relocate i _ _ _ _ Route) as [(ad & Dec & Go)|(nm & z & Bad & _)]; [|discriminate].
@@ -103,7 +117,12 @@ Proof.
   rewrite Decode in Dec. injection Dec as <-.
   change (locate (word_at u (wrap S64 (get_reg S64 RSI u + 8))) = Some (j,q)) in Go.
   pose proof (get_reg_range S64 RSI u) as Range. rewrite wrap_small,Word in Go by lia.
-  rewrite Go in At. destruct (Fin.eq_dec j k) as [->|]; [exact Row|discriminate].
+  rewrite Go in At. destruct (Fin.eq_dec j k) as [->|]; [|discriminate].
+  destruct (variadic_func f) eqn:Var; [|split; [exact Row|intros _ Bad;discriminate]].
+  split; [unfold RemoteFixedRow.row; now rewrite Var|]. intros _ _.
+  apply andb_true_iff in Row as [Test Simple].
+  destruct (RemoteVariadic.inspected raw owner V locate read i k n f _ d Stable Test) as (Tested & Plain & _ & LinkedBody & _).
+  rewrite Name. exact (conj Tested (conj Plain (conj LinkedBody Simple))).
 Qed.
 
 Variable start : id.
@@ -116,11 +135,11 @@ Let cur j d child := JointInvariant.cur_by (extra:=extra) ptr raw locate units r
 
 (** This supplies the fixed handler only. The caller of the miss rule
     must still justify each explanation that enters a variadic adapter. *)
-Theorem fixed log rest i p u j q v D c how :
+Theorem fixed {both} log rest i p u j q v D c how :
   (forall k, built (files k)) -> (forall k, view_laws files V k) ->
   forallb (fun k => DirectEntry.check V first k (program (files k))) (Ownership.enumerate count) = true ->
   Indirect.child_runtime raw V providers -> LinkedRows.environments L ->
-  check ptr i = true -> RemoteVariadic.stable V read i -> PointerBinding.valid c how ->
+  scan both ptr i = true -> RemoteVariadic.stable V read i -> PointerBinding.valid c how ->
   Push.crossing files locate relocate start first (BufferedOrigin.lender first) log i p u j q v ->
   explains_extended_roots (extra:=extra) files locate units relocate V L start first log rest i i D c how -> entry i D c how ->
   (forall d child bound, BufferedOrigin.fixed_buffer child = true -> entry j d child bound ->
@@ -137,6 +156,35 @@ Proof.
     log i p u j q v rest D c how d child bound receive Cross Parent Entry Event Account On _ (Select _ _ _ On)).
   refine (RemoteFixedRow.activate (extra:=extra) raw locate units relocate V providers read start first i p u j q D c how d child bound receive
     Good Laws Inventory Runtime Stable Entry Valid Event Account On _).
-  intros a s cfg F ys words Ask _ _. exact (chosen _ _ _ _ _ _ _ _ _ _ _ _ _ Rows Stable Ask).
+  intros a s cfg F ys words Ask _ _. exact (proj1 (chosen both _ _ _ _ _ _ _ _ _ _ _ _ _ Rows Stable Ask)).
+Qed.
+
+(** The combined scan supplies both handlers. A fixed child starts
+    with the portable selector. A variadic child instead uses the
+    checked private body and the receipt for this call. *)
+Theorem missed log rest i p u j q v D c how :
+  (forall k, built (files k)) -> (forall k, view_laws files V k) ->
+  forallb (fun k => DirectEntry.check V first k (program (files k))) (Ownership.enumerate count) = true ->
+  Indirect.child_runtime raw V providers -> FixedActivation.admission (at_file V start) (files start) first ->
+  LinkedRows.environments L -> DirectGrants.guarded_grants files V first locate relocate ->
+  Joint.Supply_roots (extra:=extra) raw units V providers locate relocate library provide marks start first ->
+  combined ptr i = true -> RemoteVariadic.stable V read i -> PointerBinding.valid c how ->
+  Push.crossing files locate relocate start first (BufferedOrigin.lender first) log i p u j q v ->
+  explains_extended_roots (extra:=extra) files locate units relocate V L start first log rest i i D c how -> entry i D c how ->
+  (forall d child bound, BufferedOrigin.fixed_buffer child = true -> entry j d child bound ->
+    label_pc (code (files j)) (call_label child) = Some q -> cur j d child bound q (call_machine child)) ->
+  Push.missed (extra:=extra) files locate relocate V L first
+    (RemoteJoint.inv (extra:=extra) ptr raw locate units relocate V providers start first Linked Services
+      (SharedExit.at_label (extra:=extra) raw V providers)) i p u j q v rest D c how.
+Proof.
+  intros Good Laws Inventory Runtime Initial Envs Grants Supply Rows Stable Valid Cross Parent Entry Select.
+  refine (RemoteConsumer.missed (extra:=extra) raw locate units relocate V providers start first Linked Services arms
+    library provide marks (JointFamilies.dyn arms) local log rest i p u j q v D c how Good Laws Inventory Runtime Initial Envs Pass
+    Grants Supply Cross Parent Entry (fixed (both:=true) log rest i p u j q v D c how Good Laws Inventory Runtime Envs
+      Rows Stable Valid Cross Parent Entry Select) _).
+  intros d child bound receive md f (a & s & cfg & F & ys & words & fr & Ask & _ & Eq & _) _ Adapter.
+  unfold f. rewrite Eq in Adapter |- *. cbn [BufferedOrigin.with_arguments call_function].
+  apply (proj2 (chosen true _ _ _ _ _ _ _ _ _ _ _ _ _ Rows Stable Ask) eq_refl).
+  exact (proj1 (proj1 (andb_true_iff _ _) Adapter)).
 Qed.
 End Image.

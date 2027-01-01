@@ -54,6 +54,44 @@ Definition check n f s := let key := impl_symbol 0 (name_text n) in
     | _,_ => false end
   | _,_,_,_,_,_ => false end.
 
+(** A miss already identifies the call site. Recovering its adapter
+    and private body needs only the checked row and the loader's words. *)
+Lemma inspected n f s D : stable -> check n f s = true ->
+  Eligible.eligible md f = true /\ setjmp_func f = false /\ fast_object w n = None /\
+  variadic_link (active_world V j D) md (addr B) n f /\
+  NextChoice.named (program A) n = false /\ BufferEntry.check f s = true /\
+  exists base q, let key := impl_symbol 0 (name_text n) in let entry := address_of (addr B) q in
+    function_lower w n = Some base /\ (exists need ws res, Abi.public_object f = Some (GenericOnly need ws res)) /\
+    label_pc (code B) key = Some q /\ line_at (addr A) entry = None /\ locate entry = Some (j,q) /\
+    base+24 <= size_modulus S64 /\ matches (base+16) 0 = true /\ matches (base+8) entry = true.
+Proof.
+  intros Load Test. set (key := impl_symbol 0 (name_text n)).
+  unfold check in Test. cbv zeta in Test. fold key in Test.
+  destruct (fast_object w n) eqn:Fast; [discriminate|].
+  destruct (Abi.public_object f) as [[|need ws res]|] eqn:Obj; try discriminate.
+  destruct (function_lower w n) as [base|] eqn:Pin; [|discriminate].
+  destruct (label_pc (code B) key) as [q|] eqn:Adapter; [|discriminate].
+  destruct (linked_word _ _ _) as [slot|] eqn:Slot; [|discriminate].
+  destruct (Abi.lower_function _ _) as [pl|] eqn:Plan; [|discriminate].
+  set (entry := address_of (addr B) q) in *.
+  destruct (line_at (addr A) entry) eqn:Away; [discriminate|].
+  destruct (label_pc (code B) (impl_symbol (pl_sig pl) (name_text n))) as [pc|] eqn:Body; [|discriminate].
+  rewrite !andb_true_iff in Test. destruct Test as [[[[[[[[Eligible Plain] Named] Packet] Here] Range] Zero] Target] Private].
+  apply negb_true_iff in Plain. apply negb_true_iff in Named. apply NextChoice.located in Here. apply Z.leb_le in Range.
+  split; [exact Eligible|]. split; [exact Plain|]. split; [reflexivity|]. split.
+  - exists base,slot,entry. split; [exact Pin|]. split.
+    + split; [exact Range|]. intros u t R. exact (conj (proj1 (load Load _ _ Zero u t R))
+        (conj (proj2 (load Load _ _ Zero u t R)) (load Load _ _ Target u t R))).
+    + split.
+      { intros r E. fold key in E. rewrite Adapter in E. now injection E as <-. }
+      split; [exact Slot|].
+      intros u t R. destruct (load Load _ _ Private u t R) as [Ok Value]. split; [exact Ok|].
+      intros pl' pc' E. rewrite Plan in E. injection E as <-. rewrite Body. injection 1 as <-. exact Value.
+  - split; [exact Named|]. split; [exact Packet|]. exists base,q. cbv zeta.
+    split; [reflexivity|]. split; [exists need,ws,res; reflexivity|].
+    exact (conj Adapter (conj Away (conj Here (conj Range (conj Zero Target))))).
+Qed.
+
 (** The caller supplies the saved return address and the registry's
     uniqueness property. The result identifies the actual machine
     destination and gives the callee its variadic linkage contract. *)
@@ -78,32 +116,16 @@ Theorem resolve s f tag p v m relocate D :
     word_at v (base+8) = address_of (addr B) q.
 Proof.
   intros n base key Load Diff Own Absent Find Name Direct Path Test Pin Unique Rep Saved.
-  unfold check in Test. cbv zeta in Test. fold key in Test. rewrite Pin in Test.
-  destruct (fast_object w n) eqn:Fast; [discriminate|].
-  destruct (Abi.public_object f) as [[|need ws res]|] eqn:Obj; try discriminate.
-  destruct (label_pc (code B) key) as [q|] eqn:Adapter; [|discriminate].
-  destruct (linked_word _ _ _) as [slot|] eqn:Slot; [|discriminate].
-  destruct (Abi.lower_function _ _) as [pl|] eqn:Plan; [|discriminate].
+  destruct (inspected n f s D Load Test) as (Eligible & Plain & Fast & Link & Named & Packet & b & q & Lower &
+    (need & ws & res & Obj) & Adapter & Away & Here & Range & Zero & Target).
+  rewrite Pin in Lower. injection Lower as <-. fold key in Adapter.
   set (entry := address_of (addr B) q) in *.
-  destruct (line_at (addr A) entry) eqn:Away; [discriminate|].
-  destruct (label_pc (code B) (impl_symbol (pl_sig pl) (name_text n))) as [pc|] eqn:Body; [|discriminate].
-  rewrite !andb_true_iff in Test. destruct Test as [[[[[[[[Eligible Plain] Named] Packet] Here] Range] Zero] Target] Private].
-  apply negb_true_iff in Plain.
-  apply negb_true_iff in Named. apply NextChoice.located in Here. apply Z.leb_le in Range.
   pose proof (SelectDynamicForm.path_spec _ _ _ _ _ _ Path Direct) as Facts.
   assert (Pos : 0 < tag) by (destruct Facts as [(a & b & c & _ & H & _)|(? & ? & ? & ? & ? & E & _)]; congruence).
   destruct (load Load _ _ Zero v m Rep) as [Access Tag].
   destruct (load Load _ _ Target v m Rep) as [Read Word].
   split; [exact Eligible|]. split; [exact Plain|].
-  refine (conj eq_refl (conj Facts (conj _ (conj Range (conj Access (conj _ (conj Read _))))))).
-  - exists base,slot,entry. split; [exact Pin|]. split.
-    + split; [exact Range|]. intros u t R. exact (conj (proj1 (load Load _ _ Zero u t R))
-        (conj (proj2 (load Load _ _ Zero u t R)) (load Load _ _ Target u t R))).
-    + split.
-      { intros r E. fold key in E. rewrite Adapter in E. now injection E as <-. }
-      split; [exact Slot|].
-      intros u t R. destruct (load Load _ _ Private u t R) as [Ok Value]. split; [exact Ok|].
-      intros pl' pc' E. rewrite Plan in E. injection E as <-. rewrite Body. injection 1 as <-. exact Value.
+  refine (conj Fast (conj Facts (conj Link (conj Range (conj Access (conj _ (conj Read _))))))).
   - lia.
   - exists q. split.
     + split; [exact Saved|]. split.
