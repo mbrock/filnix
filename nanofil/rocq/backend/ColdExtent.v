@@ -13,10 +13,17 @@ From Backend Require SelectHomes SelectCrossStack BufferedOrigin StackWindow
   ImageFold Ownership LinkedLoans.
 Local Open Scope Z_scope.
 
-(** The provider needs one function with at least as many incoming
-    stack words as the physical caller. Register arguments do not count. *)
+(** A runtime that looks only at the machine can use any function
+    in the provider. A runtime that tracks the loan's extent needs a
+    function with at least as many incoming stack words as the caller. *)
+Inductive basis := machine_only | stack_extent.
+
+Section Loans.
+Variable rule : basis.
 Definition covers A caller := existsb (fun it => match it with
-  | IFunc f => SelectHomes.stack_words caller <=? SelectHomes.stack_words f
+  | IFunc f => match rule with
+      | machine_only => true
+      | stack_extent => SelectHomes.stack_words caller <=? SelectHomes.stack_words f end
   | _ => false end) (program A).
 
 (** A packet supplies its arguments in a buffer. Even a function with
@@ -26,6 +33,7 @@ Lemma packet A c : BufferedOrigin.buffered c = true -> ColdLoan.defines A ->
 Proof.
   intros Buffered [f Member]. unfold covers,BufferedOrigin.lender. rewrite Buffered.
   apply existsb_exists. exists (IFunc f). split; [exact Member|].
+  destruct rule; [reflexivity|].
   change ((0 <=? SelectHomes.stack_words f) = true). apply Z.leb_le.
   unfold SelectHomes.stack_words,typed_locations.
   match goal with |- context [bank_locations ?ks ?rs 0 0] =>
@@ -44,11 +52,12 @@ Proof.
   intros [Stack|Other]; [left; lia|now right].
 Qed.
 
-(** The runtime decides which loans it accepts. This law lets it
-    inspect the bytes it borrows, but requires it to accept a smaller
-    loan on the same machine for the three initialization helpers. *)
-Definition narrows w := forall key a d v, In key ColdGetter.helpers ->
-  call_machine a = call_machine d -> (forall x, lent d x -> lent a x) ->
+(** The runtime decides which loans it accepts. For the three helpers
+    we ask it to transfer a grant on the same machine. The weaker law
+    requires this only when every byte was already on loan. *)
+Definition transfer w := forall key a d v, In key ColdGetter.helpers ->
+  call_machine a = call_machine d ->
+  (rule = stack_extent -> forall x, lent d x -> lent a x) ->
   borrows w a key v -> borrows w d key v.
 
 Section Image.
@@ -74,9 +83,9 @@ Let loader := Some (ColdRequest.Snapshot T data hs s frames gs).
 Let past := NativeEntry.called_at_with (extra:=extra) (loader:=loader) files locate units relocate V L start first.
 Let tables := ColdLockLoan.tables raw locate relocate V providers T data hs s frames gs.
 
-(** A file that defines only data has no grant to reuse. A file with
-    functions still needs a separate loan if all their incoming stack
-    areas are shorter than the caller's. *)
+(** A file that defines only data has no grant to reuse. If the runtime
+    tracks the extent, a separate loan also covers callers whose stack
+    arguments exceed those of every function in the provider. *)
 Definition missing := ColdLockLoan.lends raw locate relocate V providers first past
   (fun i c j p q u => tables i c j p q u /\ covers (files j) (call_function (BufferedOrigin.lender c)) = false)
   ColdGetter.helpers.
@@ -120,16 +129,16 @@ Qed.
     and the link rules out a transfer to a different file. *)
 Theorem lends : DirectGrants.guarded_grants files V first locate relocate ->
   (forall j, built (files j)) -> image_linked files locate units relocate -> direct_services files locate V ->
-  (forall j, narrows (at_file V j)) ->
+  (forall j, transfer (at_file V j)) ->
   (missing <-> ColdImage.lends (extra:=extra) raw locate units relocate V providers start first T data hs s frames gs).
 Proof.
-  intros Grants Build Linked Services Narrow. split.
+  intros Grants Build Linked Services Transfer. split.
   - intros Rest i D c how j p q u r key v (Called & Frame & Source & Table) Name Ask d Sound Guard.
     destruct (covers (files j) (call_function d)) eqn:Cover.
     2: { apply (Rest i D c how j p q u r key v); [|assumption|assumption|assumption|assumption].
          exact (conj Called (conj Frame (conj Source (conj Table Cover)))). }
     unfold covers in Cover. apply existsb_exists in Cover as (it & Member & Words).
-    destruct it as [f| | |]; try discriminate. apply Z.leb_le in Words.
+    destruct it as [f| | |]; try discriminate.
     destruct Ask as (log & _ & _ & Line). destruct Sound as ((m & Memory) & Site & Lock).
     destruct (ColdLockLoan.outside raw locate units relocate V providers key j r v
       (Build j) Linked (Services j) Name Line) as [Local Stay].
@@ -138,8 +147,10 @@ Proof.
     destruct (Grants j a key v m Local Stay (ColdLockLoan.listed _ _ _ _ Name Line) Frame Member Memory
       (or_introl Site) Lock Guard) as [Valid Loan].
     split; [intros _; exact Valid|intros _].
-    exact (Narrow j key a d v Name eq_refl (contained a d eq_refl Words) Loan).
+    refine (Transfer j key a d v Name eq_refl _ Loan).
+    intro Extent. rewrite Extent in Words. apply Z.leb_le in Words. exact (contained a d eq_refl Words).
   - intros All i D c how j p q u r key v (Called & Frame & Source & Table & _).
     exact (All i D c how j p q u r key v (conj Called (conj Frame (conj Source Table)))).
 Qed.
 End Image.
+End Loans.
