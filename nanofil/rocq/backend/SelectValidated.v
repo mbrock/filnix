@@ -1,49 +1,77 @@
 (** Which instructions still need a selection proof after validation?
     The validator settles the classes and destinations. The allocator
     supplies each live operand. Together these facts settle integer
-    choices and both plain and comparison branches whose edges need
-    neither moves nor polls. When a branch also computes the left
-    operand, its arithmetic can still need an instruction selection check. *)
+    choices and branches whose edges need no moves. A [[poll]] on
+    such an edge needs only the check of the function's frame.
+    Arithmetic folded into a comparison can still need a separate check. *)
 From Stdlib Require Import List String Bool.
-From Nanofil Require Import Term Maps Syntax Semantics Validate Walk Invariant.
+From Nanofil Require Import Term Maps Syntax Semantics Validate Walk Invariant Dominance.
 From Backend Require Import Asm Plan Fuse Abi Layout Emit Regs Amd64StaticUsesLines
   Amd64Survives Amd64Compiled SelectDriver SelectFamilies SelectJumpInput
   SelectResidual SelectDischarge SelectValidExit.
-From Backend Require LocatedLive SelectDataChecks SelectUnreachable SelectBranchChecks SelectFusedChecks
+From Backend Require Located LocatedLive SelectOrigin SelectPollStep SelectPollFrame SelectFused
+  SelectDataChecks SelectUnreachable SelectBranchChecks SelectFusedChecks
   SelectPairChecks SelectChoiceItems SelectObligations.
 Import ListNotations.
 Local Open Scope string_scope.
 
-Definition pending f t := match t with
-  | Poll _ => true
-  | To l => match find_block l (fn_blocks f) with
-    | Some b => match b_phis b with [] => false | _ => true end
-    | None => false end end.
-
-Lemma direct md f t : valid md = Some true -> In (IFunc f) md ->
-  Validate.mem (edge_label t) (labels f) = true -> pending f t = false ->
-  exists l, t = To l /\ empty_target f l.
+Lemma found f l : Validate.mem l (labels f) = true -> exists b, find_block l (fn_blocks f) = Some b.
 Proof.
-  intros V M Target Free. destruct t as [l|l]; [|discriminate]. exists l. split; [reflexivity|].
+  unfold labels. induction (fn_blocks f) as [|b bs IH]; [discriminate|]. cbn [find_block].
+  destruct (name_eqb (b_label b) l) eqn:E; [intros; eexists; reflexivity|].
+  cbn [Validate.mem map existsb]. rewrite name_eqb_sym,E. exact IH.
+Qed.
+
+(** Even when the emitter folds a comparison into a branch, it keeps
+    both targets and their poll flags. Unique labels let us recover
+    the source block that the poll check will look up. *)
+Lemma polling md sy f pl eb l : valid md = Some true -> In (IFunc f) md ->
+  lower_function sy f = Some pl -> In eb (allocated_blocks pl) ->
+  In (Poll l) (ejump_targets (eb_jump eb)) -> Located.polls_into f (eb_label eb) l = true.
+Proof.
+  intros V M Low Block Edge.
+  destruct (SelectOrigin.block_source _ _ _ _ Low Block) as (b & gs & B & Label & _ & _ & _ & Targets & _).
   destruct (LocatedLive.facts _ _ V M) as (_ & _ & _ & _ & Unique & _).
-  assert (Found : exists b, find_block l (fn_blocks f) = Some b).
-  { unfold labels in Target. cbn [edge_label] in Target. clear -Target.
-    induction (fn_blocks f) as [|b bs IH]; [discriminate|]. cbn [find_block].
-    destruct (name_eqb (b_label b) l) eqn:E; [eexists; reflexivity|].
-    apply IH. cbn [Validate.mem map existsb] in Target. rewrite name_eqb_sym,E in Target. exact Target. }
-  split; [exact Found|]. destruct Found as [b B]. intros c I Name.
-  rewrite (find_block_unique _ _ _ _ Unique B I Name). unfold pending in Free. rewrite B in Free.
-  destruct (b_phis b); discriminate || reflexivity.
+  destruct (found f (eb_label eb) ltac:(apply mem_in; rewrite <- Label; now apply in_map)) as (src & At).
+  rewrite <- (find_block_unique _ _ _ _ Unique At B Label) in At.
+  unfold Located.polls_into. rewrite At. apply existsb_exists. exists (Poll l).
+  split; [now rewrite Targets in Edge|apply name_eqb_refl].
+Qed.
+
+(** The caller still has to justify the moves for a [[phi]] block.
+    Otherwise the edge has no moves, even if it polls. *)
+Definition need x t (moves : Prop) := match find_block (edge_label t) (fn_blocks (fn x)) with
+  | Some b => match b_phis b with
+    | [] => match t with To _ => True | Poll _ => SelectPollFrame.check (placement_of x) (context x) = true end
+    | _ => moves end
+  | None => True end.
+
+Lemma edge md sy x eb t tag (moves : Prop) : valid md = Some true -> In (IFunc (fn x)) md ->
+  lower_function sy (fn x) = Some (lowered x) -> allocated_context sy (fn x) (lowered x) = Some (context x) ->
+  In eb (allocated_blocks (lowered x)) -> In t (ejump_targets (eb_jump eb)) ->
+  Validate.mem (edge_label t) (labels (fn x)) = true -> need x t moves ->
+  moves \/ match t with To _ => simple_edge x eb t tag = true
+    | Poll l => SelectPollStep.accepts_edge x (eb_label eb) l tag = true end.
+Proof.
+  intros V M Low C Block Edge Target Need. destruct (found _ _ Target) as [b B].
+  unfold need in Need. rewrite B in Need. destruct (b_phis b) eqn:Phis; [right|now left].
+  assert (Empty : empty_target (fn x) (edge_label t)).
+  { split; [now exists b|]. intros c I Name. destruct (LocatedLive.facts _ _ V M) as (_ & _ & _ & _ & Unique & _).
+    now rewrite (find_block_unique _ _ _ _ Unique B I Name). }
+  destruct t as [l|l]; [exact (simple sy x eb l tag Low C Empty)|].
+  cbn [edge_label] in B,Empty. unfold SelectPollStep.accepts_edge. cbn zeta.
+  rewrite B,(polling _ _ _ _ _ _ V M Low Block Edge),(no_moves _ _ _ _ _ (eb_label eb) tag Low C Empty),Phis.
+  fold (placement_of x). now rewrite Need.
 Qed.
 
 Lemma arm md sy x eb t tag : valid md = Some true -> In (IFunc (fn x)) md ->
   lower_function sy (fn x) = Some (lowered x) -> allocated_context sy (fn x) (lowered x) = Some (context x) ->
+  In eb (allocated_blocks (lowered x)) -> In t (ejump_targets (eb_jump eb)) ->
   Validate.mem (edge_label t) (labels (fn x)) = true ->
-  (pending (fn x) t = true -> checked_edge x eb t tag = true) -> checked_edge x eb t tag = true.
+  need x t (checked_edge x eb t tag = true) -> checked_edge x eb t tag = true.
 Proof.
-  intros V M Low C Target Need. destruct (pending (fn x) t) eqn:T; [now apply Need|].
-  destruct (direct _ _ t V M Target T) as (l & -> & Empty).
-  unfold checked_edge. now rewrite (simple sy x eb l tag Low C Empty).
+  intros V M Low C B E Target Need. destruct (edge md sy x eb t tag _ V M Low C B E Target Need) as [Done|OK]; auto.
+  unfold checked_edge. apply orb_true_iff. destruct t; [now left|now right].
 Qed.
 
 Section File.
@@ -51,11 +79,10 @@ Context (borrowed enabled : bool) (md : Syntax.module).
 Let check := family_with borrowed enabled md.
 
 Definition pending_edges x eb t u :=
-  (pending (fn x) t = true -> checked_edge x eb t "t" = true) /\
-  (pending (fn x) u = true -> checked_edge x eb u "f" = true).
+  need x t (checked_edge x eb t "t" = true) /\ need x u (checked_edge x eb u "f" = true).
 
 Definition rest x eb j := match j with
-  | EJumpPlain (PJump (JGoto t)) => pending (fn x) t = true -> check x = true
+  | EJumpPlain (PJump (JGoto t)) => need x t (check x = true)
   | EJumpPlain (PJump (JBranch _ t u)) | EJumpCmp _ _ _ _ t u => pending_edges x eb t u
   | EJumpLetCmp _ h o args _ _ _ t u => SelectPairChecks.remaining (context x) h o args /\ pending_edges x eb t u
   | EJumpPlain (PReturnBuffer _) => False
@@ -79,13 +106,15 @@ Lemma terminator sy i f pl rc n eb : valid md = Some true -> In (IFunc f) md ->
   lower_function sy f = Some pl -> allocated_context sy f pl = Some rc -> nth_error (allocated_blocks pl) n = Some eb ->
   let x := Item i f pl rc (Terminator n eb) in rest x eb (eb_jump eb) -> check x = true.
 Proof.
-  intros V M Low C B x Need. destruct (eb_jump eb) as [j|c k q y t u|q h o args c k y t u] eqn:J.
+  intros V M Low C B x Need.
+  pose proof (arm md sy x eb) as Arm. pose proof (nth_error_In _ _ B) as Block.
+  destruct (eb_jump eb) as [j|c k q y t u|q h o args c k y t u] eqn:J.
   3: {
     destruct (SelectPairChecks.checks md sy i f pl rc n eb q h o args c k y t u V M Low C B J)
       as (Width & [code Cond] & Ghost & Run & Yes & No & [Pair _]).
     destruct Need as [Prefix [T U]]. specialize (Pair Prefix). fold x in Ghost,Run,Pair.
-    pose proof (arm md sy x eb t "t" V M Low C Yes T) as TrueEdge.
-    pose proof (arm md sy x eb u "f" V M Low C No U) as FalseEdge.
+    pose proof (Arm t "t" V M Low C Block (or_introl eq_refl) Yes T) as TrueEdge.
+    pose proof (Arm u "f" V M Low C Block (or_intror (or_introl eq_refl)) No U) as FalseEdge.
     assert (OK : SelectPair.fam_pair checked_edge x = true).
     { unfold SelectPair.fam_pair. change (action x) with (Terminator n eb). cbn iota. rewrite J.
       destruct Width as [->| ->]; unfold SelectPair.accepts_pair; rewrite Cond; fold (placement_of x);
@@ -95,27 +124,33 @@ Proof.
     destruct (SelectFusedChecks.checks md sy i f pl rc n eb c k q y t u V M Low C B J)
       as (Width & [code Cond] & Ghost & Left & Right & Run & Yes & No).
     destruct Need as [T U]. fold x in Ghost,Left,Right,Run.
-    pose proof (arm md sy x eb t "t" V M Low C Yes T) as TrueEdge.
-    pose proof (arm md sy x eb u "f" V M Low C No U) as FalseEdge.
+    pose proof (Arm t "t" V M Low C Block (or_introl eq_refl) Yes T) as TrueEdge.
+    pose proof (Arm u "f" V M Low C Block (or_intror (or_introl eq_refl)) No U) as FalseEdge.
     assert (OK : fam_fused x = true).
     { unfold fam_fused. change (action x) with (Terminator n eb). cbn iota. rewrite J.
       destruct Width as [->| ->]; unfold fused_ok; rewrite Cond; cbn [SelectCompare.int_class];
         change (fn x) with f; now rewrite Ghost,Left,Right,TrueEdge,FalseEdge,Run. }
     unfold check,family_with. rewrite OK,orb_true_r. reflexivity. }
-  apply nth_error_In in B.
+  clear B. rename Block into B.
   destruct (SelectJumpInput.origin md sy x V M Low C eb j B J) as (src & Eq & Protocol & Good & Use).
   change (fn x) with f in *. change (lowered x) with pl in *. subst j.
   destruct src as [t|v t u|v|vs| |].
-  - change (pending f t = true -> check x = true) in Need.
-    destruct (pending f t) eqn:T; [now apply Need|].
-    destruct (direct _ _ t V M Good T) as (l & -> & Empty).
-    apply selected. right. left. unfold fam_jump. change (action x) with (Terminator n eb). cbn iota.
-    rewrite J. exact (simple sy x eb l "j" Low C Empty).
+  - destruct (edge md sy x eb t "j" (check x = true) V M Low C B ltac:(rewrite J; now left) Good Need)
+      as [Done|OK]; [exact Done|]. destruct t as [l|l].
+    + apply selected. right. left. unfold fam_jump. change (action x) with (Terminator n eb). cbn iota.
+      rewrite J. exact OK.
+    + assert (PollOK : SelectPollStep.accepts x = true).
+      { unfold SelectPollStep.accepts. change (action x) with (Terminator n eb). cbn iota. rewrite J.
+        cbn [lower_jump]. rewrite OK. unfold SelectFused.runtime_only,SelectFused.allowed_calls,emitted.
+        cbn [x action context lowered]. rewrite J. cbn [lower_jump rejump_lines rpjump_lines].
+        unfold rselected_edge,redge. destruct (to_next _ _); rewrite ?forallb_app, SelectBranchChecks.edge; reflexivity. }
+      unfold check,family_with. rewrite PollOK,orb_true_r. reflexivity.
   - cbn [valid_jump] in Good. rewrite !andb_true_iff in Good. destruct Good as [[Test Target] Other].
     specialize (Use v W (incl_refl _) Test). apply selected. right. right. left.
     destruct Need as [T U]. unfold fam_branch. change (action x) with (Terminator n eb). cbn iota.
     change (integer_source x W v = true) in Use. rewrite J. cbn [lower_jump].
-    rewrite Use,(arm md sy x eb t "t" V M Low C Target T),(arm md sy x eb u "f" V M Low C Other U).
+    rewrite Use,(Arm t "t" V M Low C B (or_introl eq_refl) Target T),
+      (Arm u "f" V M Low C B (or_intror (or_introl eq_refl)) Other U).
     exact (SelectBranchChecks.runtime i f pl rc n eb v t u J).
   - cbn [valid_jump] in Good. destruct (fn_ret f) as [k| |ks|] eqn:R; try discriminate.
     + specialize (Use v k (incl_refl _) Good). apply selected. left. unfold fam_return.
@@ -129,7 +164,7 @@ Proof.
     destruct Tuple as [ks R]. rewrite R in Protocol,J,Need.
     pose proof (lanes md x ks vs _ V M R Protocol Good Use) as Wide.
     apply selected. left. unfold fam_return. change (action x) with (Terminator n eb). cbn iota. rewrite J.
-    apply orb_true_iff. right. destruct (lower_jump _ _ _); exact Wide || contradiction.
+    apply orb_true_iff. right. destruct (lower_jump (RTuple ks) _ _); exact Wide || contradiction.
   - cbn [valid_jump] in Good. destruct (fn_ret f) eqn:R; try discriminate. injection Protocol as Ret.
     apply selected. left. unfold fam_return. change (action x) with (Terminator n eb). cbn iota. rewrite J.
     unfold exit_ok. change (fn x) with f. now rewrite R, <- Ret.
