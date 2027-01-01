@@ -1,0 +1,174 @@
+(** The compiler can justify a branch without knowing where the linker
+    will put the file. A call to another file needs more evidence. We
+    separate the checks on the function bodies from the checks on how
+    the linked program enters a function and resumes its caller. *)
+From Stdlib Require Import List String Bool ZArith.
+From Nanofil Require Import Term Syntax Validate.
+From Backend Require Import Asm Plan SelectCrossEdge ImageViews SelectDriver SelectFamilies SelectInvoke.
+From Backend Require DirectGetter DirectManifest Dispatch ImageLibraryLines Joint JointItems LibraryOffer
+  NextChoice PacketChoice ScalarInventory SelectLocalBudget SelectObligations.
+From Backend Require Amd64AuditCompiler Amd64EncodeLabels DirectFrame Encode GetterSource Gimso
+  ImageEnvironment Regs SelectGetterLink SelectPlain SelectRetains SelectScope SelectValidated.
+Import ListNotations.
+
+(** The file checker accepts both forms of a signature in one test.
+    The linker separates them because a long signature needs a packet
+    entry. A numeric signature that passes the first test also passes
+    the simpler numeric check. *)
+Local Lemma split_thunk md x : thunk_with true true false false md x = true ->
+  Joint.outside md x = true \/ Joint.long_outside md x = true.
+Proof.
+  intro Pass. unfold Joint.long_outside,PacketChoice.packet_request.
+  unfold Joint.outside,thunk_with in *.
+  destruct (action x) as [| |ord eb off op| |]; try discriminate.
+  destruct (decode_named (unmark op)) as [[[[idx d] [|n [sig|]]] args]|]; try discriminate.
+  - left. destruct (nth_error _ _) as [b|]; [|discriminate].
+    destruct (Abi.call_signature _ _); [|exact Pass].
+    destruct (Amd64Compiled.force_pieces (Regs.module_code_allocated md)); [|exact Pass].
+    rewrite !andb_true_iff in Pass |- *. intuition reflexivity.
+  - now right.
+Qed.
+
+Lemma common md x : In x (items md) ->
+  (family_with true false md x || Joint.long_outside md x = true <-> family_with true true md x = true).
+Proof.
+  intro Member. split; [now apply JointItems.extend_family|].
+  unfold family_with. fold (Joint.outside md x).
+  destruct (thunk_with true true false false md x) eqn:T.
+  - destruct (split_thunk _ _ T) as [->| ->]; rewrite !orb_true_r; reflexivity.
+  - destruct (Joint.outside md x); [rewrite !orb_true_r; reflexivity|]. intro H. now rewrite H.
+Qed.
+
+Section Image.
+Context {count : nat}.
+Local Abbreviation id := (Fin.t count).
+Variable raw : id -> file.
+Variable units : id -> nat.
+Variable V : @views count.
+Variable providers : list (name * id).
+Variable locate : Z -> option (id * nat).
+Variable relocate : id -> string -> option Z.
+Variable library : id -> LibraryOffer.manifest.
+Variable provide : id -> name -> bool.
+Variable protected_leaf : id -> bool.
+Variable dyn : id -> list (list (list line)) -> plan_item -> bool.
+Variable local : id -> list (list (list line)) -> plan_item -> bool.
+Section Unit.
+Variable i : id.
+Variable os : list (list (list line)).
+Let choose := Joint.choose_route raw units V providers locate relocate library protected_leaf i.
+Let selected := Joint.selected_by raw units V providers locate relocate library provide protected_leaf dyn i os.
+Let listing := code (raw i).
+
+(** A fixed entry already checks its local objects. Only a variadic
+    entry needs the linker to identify its adapter in the listing. *)
+Definition adapter x := action x = Entry -> variadic_func (fn x) = true ->
+  Joint.adapter_ok raw V providers i os x = true.
+
+(** A silent instruction emits no code. The ordinary dispatch proof
+    covers arithmetic, memory operations and branches. For the other
+    instructions we need the actual binding or return convention. *)
+Definition route md x := match choose x with
+  | Joint.reject => False
+  | Joint.internal => fam_silent x = false -> Dispatch.handles md x = false ->
+      dyn i os x = true \/
+      (fam_return x = true /\ ImageLibraryLines.ordinary (emitted x) = true) \/
+      DirectGetter.accepts (provide i) os md x = true \/
+      (fam_call_for true md x = true /\ ScalarInventory.binding listing x = true)
+  | _ => resumes os md x = [] end.
+
+Local Lemma entry md x : valid md = Some true -> In x (items md) ->
+  family_with true true md x = true ->
+  (match action x with
+   | Entry => if variadic_func (fn x) then Joint.adapter_ok raw V providers i os x else
+       SelectRuntime.local_target (fn x) (context x) &&
+       (no_local_objects (fn x) || SelectLocalInit.locals_ok (fn x) (lowered x) (context x))
+   | _ => true end = true <-> adapter x).
+Proof.
+  intros Valid Member Family. unfold adapter.
+  apply item_origin in Member as (j & f & pl & rc & At & _ & L & C & Here).
+  apply SelectObligations.actions in Here as (a & -> & _). cbn [action fn lowered context].
+  destruct a; try solve [split; [intros _ Bad; discriminate|reflexivity]].
+  destruct (variadic_func f) eqn:Var; [intuition|].
+  pose proof (checked_entry md true true j f pl rc Entry Family (or_introl eq_refl) Var) as Check.
+  destruct (entry_spec _ _ _ Check) as (b & bs & im & _ & _ & Locals & _).
+  rewrite (SelectLocalBudget.target _ _ _ _ _ Valid (nth_error_In _ _ At) L C),Locals.
+  split; [intros _ _ Bad; discriminate|reflexivity].
+Qed.
+
+Lemma item md x : valid md = Some true -> In x (items md) ->
+  (selected md x = true <-> family_with true true md x = true /\ adapter x /\ route md x).
+Proof.
+  intros Valid Member. unfold selected,Joint.selected_by. fold choose.
+  rewrite !andb_true_iff,(common _ _ Member).
+  destruct (family_with true true md x) eqn:Family; [|intuition discriminate].
+  rewrite (entry _ _ Valid Member Family). unfold route,listing.
+  destruct (choose x); try solve [destruct (resumes os md x); intuition discriminate].
+  cbn [NextChoice.image code]. rewrite !orb_true_iff,!andb_true_iff.
+  destruct (fam_silent x),(Dispatch.handles md x); intuition discriminate.
+Qed.
+
+(** The driver omits a function from the item list if it could not
+    lower it. Keeping the file check on the left of the conjunction
+    ensures that such an omission still rejects the entire file. *)
+Theorem selection md : valid md = Some true ->
+  (all_in_family selected md = true <-> all_in_family (family_with true true) md = true /\
+    forall x, In x (items md) -> adapter x /\ route md x).
+Proof.
+  intro Valid. split.
+  - intro All. split.
+    + unfold all_in_family in *. rewrite forallb_forall in *. intros part Hit. specialize (All part Hit).
+      destruct part as [xs|]; [|discriminate]. rewrite forallb_forall in *. intros x X.
+      refine (proj1 (proj1 (item md x Valid _) (All x X))).
+      unfold items. apply in_flat_map. now exists (Some xs).
+    + intros x X. exact (proj2 (proj1 (item md x Valid X) (checked _ _ _ All X))).
+  - intros [All Routes]. unfold all_in_family in *. rewrite forallb_forall in *.
+    intros part Hit. specialize (All part Hit). destruct part as [xs|]; [|discriminate].
+    rewrite forallb_forall in *. intros x X.
+    assert (M : In x (items md)) by (unfold items; apply in_flat_map; now exists (Some xs)).
+    exact (proj2 (item md x Valid M) (conj (All x X) (Routes x M))).
+Qed.
+
+(** A file that makes no local calls needs no table of local targets.
+    Otherwise each local variadic call needs its adapter, and each
+    ordinary local call needs a definition in the listing. The linker
+    also decides which files may keep local objects across calls. *)
+Let md := program (raw i).
+Definition bindings :=
+  (protected_leaf i = true -> Joint.has raw V providers i = false) /\
+  Joint.packet_values (at_file V i) md = true /\
+  (DirectFrame.flat md (fun _ => true) = false ->
+    ScalarInventory.checked_by (local i os) md listing (fun _ => true) = true) /\
+  forall x, In x (items md) -> adapter x /\ route md x.
+
+(** The linker sees the ordinary compiler's output. Its symbol table
+    settles the global names, and successful encoding settles label
+    uniqueness. Since we check every function, every local destination
+    belongs to the set of functions we checked. *)
+Theorem file_selection {T H k ge rt pad obj} :
+  Gimso.validated md -> GetterSource.result SelectGetterLink.string_name md ->
+  Amd64Compiled.force_pieces (Regs.module_code_allocated md) = Some os ->
+  listing = Amd64AuditCompiler.output_lines os -> Encode.encode_lines pad listing = inl obj ->
+  ImageEnvironment.candidate T H k md = Some (ge,rt) ->
+  (Joint.file_check_with raw units V providers locate relocate library provide protected_leaf dyn local i = true <->
+    SelectValidated.bodies true true md /\ bindings).
+Proof.
+  intros Valid Names Built Same Enc Table.
+  assert (Compiled : Gimso.compiles_to_amd64 md listing).
+  { exists os. exact (conj Built (conj Same (Amd64EncodeLabels.encode_lines_unique _ _ _ Enc))). }
+  assert (Bodies : all_in_family (family_with true true) md = true <-> SelectValidated.bodies true true md).
+  { rewrite (SelectValidated.encoded true true md _ _ _ Valid Compiled Enc).
+    exact (SelectGetterLink.named_bodies true true Names Table Valid Built). }
+  assert (Closed : SelectValidated.bodies true true md -> SelectScope.closed_calls md (fun _ => true) = true).
+  { intro B. apply Bodies in B.
+    destruct (proj2 (SelectScope.whole (family_with true true) md)
+      (conj (SelectPlain.compiled _ _ Valid Compiled) (conj (SelectRetains.retained _ _ _ B) B)))
+      as (_ & _ & C & _). exact C. }
+  unfold Joint.file_check_with. cbn [NextChoice.image program code]. fold md listing.
+  rewrite Built,!andb_true_iff,orb_true_iff,andb_true_iff. fold selected.
+  rewrite (selection md Valid),Bodies.
+  unfold bindings. rewrite negb_true_iff,andb_false_iff.
+  destruct (protected_leaf i),(DirectFrame.flat md (fun _ => true)); intuition discriminate.
+Qed.
+End Unit.
+End Image.

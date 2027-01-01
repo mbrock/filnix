@@ -5,7 +5,8 @@
 From Stdlib Require Import List ZArith.
 From Backend Require Import Asm Amd64Compiled Amd64AuditCompiler.
 From Backend Require CertifiedImage CertifiedShared Compile Encode GetterSource GetterPromotion
-  Gimso ImageBuild ImageEnvironment ImageLines ImageResume Regs SelectGetterLink SelectValidated.
+  Gimso ImageBuild ImageEnvironment ImageLines ImageResume Joint JointStructure Ownership Regs
+  SelectCrossEdge SelectGetterLink SelectValidated.
 From Frontend Require Import CAudit CGetterInput CGlobalHandoff.
 Local Open Scope Z_scope.
 
@@ -58,4 +59,68 @@ Theorem ordinary_image table base source listing offsets count :
 Proof.
   intro Files. rewrite ImageResume.complete.
   exact (CertifiedImage.ordinary_image _ _ _ _ _ _ (fun i I => file_facts _ _ (Files i I))).
+Qed.
+
+(** A program that uses the linked calling conventions may fail the
+    standalone check. The layout and table still suffice to place it
+    when its functions pass the body rules for linked calls. *)
+Theorem linked_placement table base source listing points count :
+  (forall i, (i < count)%nat -> compiled (source i) (listing i) /\
+    SelectValidated.bodies true true (source i) /\
+    exists env, ImageEnvironment.candidate table ImageBuild.inert i (source i) = Some env) ->
+  (ImageBuild.check table base source listing points count = true <->
+   0 <= base < 2^48 /\ forall i, (i < count)%nat ->
+     ImageLines.checked (listing i) (points i) = true /\
+     forall n s, nth_error (listing i) n = Some (Label (LSym s)) ->
+       ImageEnvironment.symbol table i s = Some (base + ImageLines.offset (points i) n)).
+Proof.
+  intro Files.
+  assert (Replay : forall i, (i < count)%nat -> ImageBuild.replay (source i) (listing i) = true).
+  { intros i I. destruct (Files i I) as (C & Body & [ge rt] & Table).
+    destruct (file_facts _ _ C) as (V & Names & (os & Built & Same) & pad & obj & Enc).
+    rewrite Same in Enc |- *. exact (CertifiedImage.reproduce true true _ _ _ _ V Built Enc Names Table Body). }
+  rewrite (CertifiedImage.placement _ _ _ _ _ _ Replay). split; intros [Base All]; split; [exact Base| |exact Base|].
+  - intros i I. destruct (All i I) as (Lines & Labels & _). now split.
+  - intros i I. destruct (All i I) as [Lines Labels]. exact (conj Lines (conj Labels (proj2 (proj2 (Files i I))))).
+Qed.
+
+(** The linker can route a call to a function in another file. We
+    therefore use the rules for linked calls here, without requiring
+    each file to pass the standalone checker. The same table that
+    placed the code supplies all the evidence about global names. *)
+Theorem linked_selection table base source listing points count
+    (Placed : ImageBuild.check table base source listing points count = true)
+    choose helpers imports units view providers locate relocate library provide marks dyn local :
+  let raw := ImageBuild.files table base source listing points count Placed choose helpers imports in
+  (forall i, (i < count)%nat -> compiled (source i) (listing i)) ->
+  (Joint.checked_with raw units view providers locate relocate library provide marks dyn local = true <->
+    forall i, let md := SelectCrossEdge.program (raw i) in
+      SelectValidated.bodies true true md /\
+      forall os, force_pieces (Regs.module_code_allocated md) = Some os ->
+        JointStructure.bindings raw units view providers locate relocate library provide marks dyn local i os).
+Proof.
+  intros raw Files. unfold Joint.checked_with. rewrite forallb_forall.
+  assert (File : forall i os, let md := SelectCrossEdge.program (raw i) in
+    force_pieces (Regs.module_code_allocated md) = Some os ->
+    (Joint.file_check_with raw units view providers locate relocate library provide marks dyn local i = true <->
+      SelectValidated.bodies true true md /\
+      JointStructure.bindings raw units view providers locate relocate library provide marks dyn local i os)).
+  { intros i os md Built.
+    destruct (file_facts _ _ (Files _ (proj2_sig (Fin.to_nat i))))
+      as (V & Names & (out & Run & Same) & pad & obj & Enc).
+    change (force_pieces (Regs.module_code_allocated md) = Some out) in Run.
+    rewrite Built in Run. injection Run as <-.
+    pose proof (ImageBuild.row_ok _ _ _ _ _ _ Placed i) as Row.
+    unfold ImageBuild.check_file in Row. apply Bool.andb_true_iff in Row as [_ Table].
+    destruct (ImageEnvironment.candidate _ _ _ _) as [[ge rt]|] eqn:E in Table; [|discriminate].
+    exact (JointStructure.file_selection raw units view providers locate relocate library provide marks dyn local
+      i os V Names Built Same Enc E). }
+  split.
+  - intros All i. specialize (All i (Ownership.full _ i)).
+    destruct (file_facts _ _ (Files _ (proj2_sig (Fin.to_nat i)))) as (_ & _ & (os & Built & _) & _).
+    split; [exact (proj1 (proj1 (File i os Built) All))|].
+    intros out Run. exact (proj2 (proj1 (File i out Run) All)).
+  - intros All i _. destruct (All i) as [Body Bind].
+    destruct (file_facts _ _ (Files _ (proj2_sig (Fin.to_nat i)))) as (_ & _ & (os & Built & _) & _).
+    exact (proj2 (File i os Built) (conj Body (Bind os Built))).
 Qed.

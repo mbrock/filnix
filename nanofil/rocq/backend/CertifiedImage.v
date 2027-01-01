@@ -7,7 +7,8 @@ From Stdlib Require Import List Bool ZArith.
 From Nanofil Require Import Syntax ValidFast.
 From Backend Require Import Asm Amd64Compiled Amd64AuditCompiler Amd64Labels SelectDriver SelectReads.
 From Backend Require Amd64ProcedureLoop Certified CertifiedShared CertifiedStructure ImageBuild ImageEnvironment ImageFold
-  Encode Gimso ImageLines ImageResume Regs SelectFamilies GetterSource SelectGetterLink SelectValidated.
+  Amd64EncodeLabels Encode Gimso ImageLines ImageResume Regs SelectFamilies GetterSource SelectGetterLink
+  SelectRetains SelectValidated.
 Local Open Scope Z_scope.
 
 (** The linker's replay checks the listing against the final IR. The
@@ -65,12 +66,11 @@ Proof.
     destruct (In_nth_error _ _ Member) as [n Here]. apply (At n s Here). now apply All.
 Qed.
 
-(** For any number of certified files, the first image check has
-    only the base address, line positions, local labels and symbol
-    environment left to check. Later checks still have to justify
-    each relocation and the calls between files. *)
+(** Once the linker can reproduce each file, it still checks the
+    base address, line positions, local labels and symbol table.
+    Later checks justify the relocations and calls between files. *)
 Theorem placement table base source listing points count :
-  (forall i, (i < count)%nat -> CertifiedShared.checked (source i) = Some (listing i)) ->
+  (forall i, (i < count)%nat -> ImageBuild.replay (source i) (listing i) = true) ->
   (ImageBuild.check table base source listing points count = true <->
    0 <= base < 2^48 /\ forall i, (i < count)%nat ->
      ImageLines.checked (listing i) (points i) = true /\
@@ -78,11 +78,9 @@ Theorem placement table base source listing points count :
        ImageEnvironment.symbol table i s = Some (base + ImageLines.offset (points i) n)) /\
      exists env, ImageEnvironment.candidate table ImageBuild.inert i (source i) = Some env).
 Proof.
-  intro Certified.
-  assert (File : forall i, (i < count)%nat ->
-    ImageBuild.replay (source i) (listing i) = true /\ unique_labels (listing i) = true).
-  { intros i I. pose proof (proj1 (proj1 (replay _ _) (Certified i I))) as R.
-    destruct (ImageBuild.compiled _ _ R) as (_ & _ & os & _ & _ & Unique). now split. }
+  intro Replay.
+  assert (Unique : forall i, (i < count)%nat -> unique_labels (listing i) = true).
+  { intros i I. destruct (ImageBuild.compiled _ _ (Replay i I)) as (_ & _ & os & _ & _ & U). exact U. }
   unfold ImageBuild.check.
   rewrite !andb_true_iff,Z.leb_le,Z.ltb_lt,forallb_forall.
   split; intros [Base All]; split; try exact Base; intros i I.
@@ -90,11 +88,30 @@ Proof.
     specialize (All i Member).
     unfold ImageBuild.check_file in All. rewrite !andb_true_iff in All.
     destruct All as [[[_ Lines] Labels] Env]. split; [exact Lines|]. split.
-    + exact (proj1 (labels _ _ _ _ _ (proj2 (File i I)) Lines) Labels).
+    + exact (proj1 (labels _ _ _ _ _ (Unique i I) Lines) Labels).
     + destruct (ImageEnvironment.candidate table ImageBuild.inert i (source i)) eqn:E; [eauto|discriminate].
   - apply in_seq in I as [_ I]. destruct (All i I) as [Lines [Labels [env Env]]].
-    destruct (File i I) as [Replay Unique]. unfold ImageBuild.check_file.
-    rewrite Replay,Lines,(proj2 (labels table base listing points i Unique Lines) Labels),Env. reflexivity.
+    unfold ImageBuild.check_file.
+    rewrite (Replay i I),Lines,(proj2 (labels table base listing points i (Unique i I) Lines) Labels),Env. reflexivity.
+Qed.
+
+(** The standalone checker and the linker allow different kinds of
+    calls. Both reject a plan that discards a required read. That
+    fact lets us reproduce the listing under either set of rules. *)
+Lemma reproduce borrowed enabled md os pad obj {T H k ge rt} :
+  Gimso.validated md -> force_pieces (Regs.module_code_allocated md) = Some os ->
+  Encode.encode_lines pad (output_lines os) = inl obj ->
+  GetterSource.result SelectGetterLink.string_name md ->
+  ImageEnvironment.candidate T H k md = Some (ge,rt) -> SelectValidated.bodies borrowed enabled md ->
+  ImageBuild.replay md (output_lines os) = true.
+Proof.
+  intros V Built Enc Names Table Body. pose proof (Amd64EncodeLabels.encode_lines_unique _ _ _ Enc) as Unique.
+  assert (Compiled : Gimso.compiles_to_amd64 md (output_lines os)) by (exists os; auto).
+  pose proof (proj2 (SelectValidated.encoded borrowed enabled md _ _ _ V Compiled Enc)
+    (proj2 (SelectGetterLink.named_bodies borrowed enabled Names Table V Built) Body)) as All.
+  pose proof (proj2 (CertifiedStructure.reads _ _ V Compiled) (SelectRetains.retained _ _ _ All)) as Reads.
+  unfold ImageBuild.replay. unfold Gimso.validated in V. rewrite valid_fast_eq,V,Reads,Built,Unique.
+  unfold ImageFold.equal. destruct (list_eq_dec _ _ _); [reflexivity|congruence].
 Qed.
 
 (** The ordinary compiler need not certify each file before the linker
@@ -130,7 +147,8 @@ Proof.
     rewrite Same in Enc |- *. rewrite (CertifiedStructure.checked _ _ _ _ V Built Enc).
     exact (SelectGetterLink.named_module Names Table V Built). }
   split.
-  - intros [Image All]. apply (placement _ _ _ _ _ _ All) in Image as [Base Files].
+  - intros [Image All].
+    apply (placement _ _ _ _ _ _ (fun i I => proj1 (proj1 (replay _ _) (All i I)))) in Image as [Base Files].
     split; [exact Base|]. intros i I. destruct (Files i I) as (Lines & Labels & Table).
     apply ImageResume.criterion in Lines. split; [exact Lines|]. split.
     + intros n s At. rewrite <- Offset. now apply Labels.
@@ -138,7 +156,8 @@ Proof.
   - intros [Base Files].
     assert (All : forall i, (i < count)%nat -> CertifiedShared.checked (source i) = Some (listing i)).
     { intros i I. destruct (Files i I) as (_ & _ & Table & Body). now apply (Bodies i I Table). }
-    split; [apply (placement _ _ _ _ _ _ All)|exact All]. split; [exact Base|].
+    split; [apply (placement _ _ _ _ _ _ (fun i I => proj1 (proj1 (replay _ _) (All i I))))|exact All].
+    split; [exact Base|].
     intros i I. destruct (Files i I) as (Lines & Labels & Table & _).
     split; [now apply ImageResume.criterion|]. split; [|exact Table].
     intros n s At. rewrite Offset. now apply Labels.
