@@ -13,10 +13,6 @@ Local Open Scope string_scope.
 Local Open Scope list_scope.
 Local Open Scope Z_scope.
 
-Definition distinct rc o args dst := match o,args,dst with
-  | Add,[a;b],Some r => negb (val_uses_hreg rc (flight_arg_val a) r && val_uses_hreg rc (flight_arg_val b) r)
-  | _,_,_ => true end.
-
 Lemma register rc a r : locate rc (Tmp a) = Some (FromReg r) -> nm_find a (rc_reg rc) = Some r.
 Proof. unfold locate. destruct (nm_find _ _); [congruence|]. destruct (slot _ _); discriminate. Qed.
 
@@ -27,21 +23,21 @@ Local Ltac emit := cbn [core operator arguments operation rint_op_into int_class
     source. Subtraction saves the second input in RCX instead. *)
 Lemma registers rc t a b r s d : SelectPairForms.bounded rc -> (t = Plus \/ t = Calc Minus) ->
   locate rc (Tmp a) = Some (FromReg r) -> locate rc (Tmp b) = Some (FromReg s) ->
-  (t = Plus -> negb (val_uses_hreg rc (Tmp a) d && val_uses_hreg rc (Tmp b) d) = true) ->
   check_rhs rc false t (Tmp a) (Tmp b) (Some d) (FromReg s) = true \/
   three rc false t (Tmp a) (Tmp b) (Some d) (FromReg r) (FromReg s) = true \/
-  staged rc false t (Tmp a) (Tmp b) (Some d) (FromReg r) (FromReg s) = true.
+  staged rc false t (Tmp a) (Tmp b) (Some d) (FromReg r) (FromReg s) = true \/
+  (t = Plus /\ r = d /\ s = d).
 Proof.
-  intros Bound Op A B Dist. pose proof (register _ _ _ A) as R. pose proof (register _ _ _ B) as S.
+  intros Bound Op A B. pose proof (register _ _ _ A) as R. pose proof (register _ _ _ B) as S.
   assert (Use : forall n h, nm_find n (rc_reg rc) = Some h ->
     val_uses_hreg rc (Tmp n) d = String.eqb (hreg64 h) (hreg64 d)).
   { intros n h H. unfold val_uses_hreg. rewrite H. destruct h,d; reflexivity. }
   pose proof (Use a r R) as U. pose proof (Use b s S) as V.
   destruct Op as [->| ->].
-  - specialize (Dist eq_refl). rewrite U,V in Dist.
-    destruct (String.eqb (hreg64 s) (hreg64 d)) eqn:Y.
-    + rewrite andb_true_r in Dist. apply negb_true_iff in Dist.
-      right. right. unfold staged,swapped. apply orb_true_iff. left. apply andb_true_iff. split.
+  - destruct (String.eqb (hreg64 s) (hreg64 d)) eqn:Y.
+    + right. right. destruct (String.eqb (hreg64 r) (hreg64 d)) eqn:Dist.
+      { right. split; [reflexivity|]. split; [destruct r,d|destruct s,d]; discriminate || reflexivity. }
+      left. unfold staged,swapped. apply orb_true_iff. left. apply andb_true_iff. split.
       * apply andb_true_iff. split; [reflexivity|]. apply SelectBinaryForms.temporary; [exact Bound|discriminate|exact A|intros h E; injection E as <-; congruence|].
         emit. unfold SelectBinaryForms.ordinary. cbn [rload_into direct_src_operand target_full]. now rewrite S,R,Y.
       * destruct (same_lines _ _) as [|N]; [reflexivity|]. exfalso. apply N. emit. now rewrite R,S,Dist,Y.
@@ -51,7 +47,7 @@ Proof.
       * right. left. unfold three. cbn [triple]. destruct (same_lines _ _) as [|N]; [reflexivity|].
         exfalso. apply N. emit. now rewrite R,S,X,Y.
   - destruct (val_uses_hreg rc (Tmp b) d) eqn:Y.
-    + right. right. unfold staged. apply orb_true_iff. right. destruct (same_lines _ _) as [|N]; [reflexivity|].
+    + right. right. left. unfold staged. apply orb_true_iff. right. destruct (same_lines _ _) as [|N]; [reflexivity|].
       exfalso. apply N. emit. rewrite Y. unfold via_count. now rewrite <- app_assoc.
     + left. apply SelectBinaryForms.temporary; [exact Bound|discriminate|exact B|intros h E; congruence|]. emit. now rewrite Y.
 Qed.
@@ -126,10 +122,9 @@ Qed.
 
 Lemma forms rc t x y dst p q : SelectPairForms.bounded rc -> (t = Increase \/ t = Decrease) ->
   locate rc x = Some p -> locate rc y = Some q ->
-  distinct rc (adjust_op t) [FValue x;FValue y] dst = true ->
   offset_ok rc t (FValue x) (FValue y) dst p q = true.
 Proof.
-  intros Bound Op A B Dist.
+  intros Bound Op A B.
   assert (Math : adjust_math t = Plus \/ adjust_math t = Calc Minus) by (destruct Op as [->| ->]; auto).
   destruct (SelectBinaryForms.binary rc false (adjust_math t) x y dst p q Bound
     ltac:(destruct Math; congruence) ltac:(intros; destruct Math; congruence) A B)
@@ -137,8 +132,12 @@ Proof.
   all: try solve [destruct Op as [->| ->]; cbn [offset_ok flight_arg_val]; rewrite H; repeat rewrite orb_true_r; reflexivity].
   - now apply binding_ok.
   - destruct Regs as (a & b & r & s & d & -> & -> & -> & -> & ->).
-    destruct (registers _ _ _ _ _ _ d Bound Math A B ltac:(destruct Op as [->| ->]; [exact (fun _ => Dist)|discriminate]))
-      as [H|[H|H]]; destruct Op as [->| ->]; cbn [offset_ok flight_arg_val]; rewrite H; repeat rewrite orb_true_r; reflexivity.
+    destruct (registers _ _ _ _ _ _ d Bound Math A B) as [H|[H|[H|[PlusOnly [-> ->]]]]].
+    all: try solve [destruct Op as [->| ->]; cbn [offset_ok flight_arg_val]; rewrite H; repeat rewrite orb_true_r; reflexivity].
+    destruct Op as [->| ->]; [|discriminate]. cbn [offset_ok flight_arg_val adjust_math].
+    apply orb_true_iff. right. rewrite RegsProof.hreg_eqb_refl.
+    destruct (same_lines _ _) as [|N]; [reflexivity|]. exfalso. apply N. emit.
+    now rewrite (register _ _ _ A),(register _ _ _ B),String.eqb_refl.
   - destruct Imm as (a & n & r & iv & -> & -> & -> & -> & I & NZ & _). injection B as <-.
     pose proof (immediate _ _ _ _ _ _ Math A I NZ) as H.
     destruct Op as [->| ->]; cbn [offset_ok flight_arg_val]; now rewrite H.
@@ -155,10 +154,8 @@ Qed.
 
 Theorem checked rc t a b dst p q : SelectPairForms.bounded rc -> (t = Increase \/ t = Decrease) ->
   locate rc (flight_arg_val a) = Some p -> locate rc (flight_arg_val b) = Some q ->
-  distinct rc (adjust_op t) [a;b] dst = true -> offset_ok rc t a b dst p q = true.
+  offset_ok rc t a b dst p q = true.
 Proof.
-  intros Bound Op A B Dist.
-  assert (D : distinct rc (adjust_op t) [FValue (flight_arg_val a);FValue (flight_arg_val b)] dst = true).
-  { destruct Op as [->| ->]; destruct dst; exact Dist. }
-  pose proof (forms _ _ _ _ _ _ _ Bound Op A B D) as H. destruct Op as [->| ->]; exact H.
+  intros Bound Op A B. pose proof (forms _ _ _ _ dst _ _ Bound Op A B) as H.
+  destruct Op as [->| ->]; exact H.
 Qed.

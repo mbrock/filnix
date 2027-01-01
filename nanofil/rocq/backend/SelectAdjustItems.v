@@ -186,10 +186,9 @@ Theorem enumerated borrowed enabled md os x n eb off idx d o args lw :
   valid md = Some true -> force_pieces (module_code_allocated md) = Some os ->
   In x (items md) -> action x = Instruction n eb off (EPlain idx (PInst (FPlain (Flight d o args lw)))) ->
   Amd64Frame.frame_encodable (rc_cx (context x)) -> (o = Add \/ o = Sub) ->
-  SelectOffsetForms.distinct (context x) o args (nm_find d (rc_reg (context x))) = true ->
   family_with borrowed enabled md x = true.
 Proof.
-  intros V Built Member Act Frame Op Dist.
+  intros V Built Member Act Frame Op.
   assert (Facts : SelectPairForms.bounded (context x) /\ operands x d args lw).
   { apply (SelectObligations.enumerated Built) in Member as
       (i & f & pl & rc & code & u & At & _ & Low & C & _ & _ & -> & Need).

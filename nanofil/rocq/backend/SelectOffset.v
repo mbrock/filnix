@@ -9,6 +9,7 @@ From Backend Require Import Asm Plan Layout Emit EmitOps Regs Amd64Word Amd64Mem
   Amd64StaticUsesLines Amd64File Located LocatedAllocation Gimso SelectRep SelectFile
   SelectFragment SelectMoves SelectDriver SelectInv SelectLet SelectCompare SelectALU SelectSpill
   SelectScratch SelectMemoryALU SelectThree SelectStaged SelectArith Fuse Amd64Compiled Amd64AuditCompiler.
+From Backend Require RegsProof.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope list_scope.
@@ -25,7 +26,9 @@ Definition adjust_lines rc t x y dst := rflight_addr_into rc (adjust_op t)
 
 (** Addition can stage a wide literal in RCX after loading the other
     operand. We can check the operands in reverse order only if the
-    emitter produces exactly the same instructions in both orders. *)
+    emitter produces exactly the same instructions in both orders.
+    When both inputs occupy the destination, the processor reads the
+    old register twice before it writes the sum. *)
 Definition offset_ok rc t x y dst p q :=
   let op := adjust_math t in
   let a := flight_arg_val x in let b := flight_arg_val y in
@@ -45,6 +48,11 @@ Definition offset_ok rc t x y dst p q :=
       (wrap S64 n =? 0) &&
       (if same_lines (core rc false op a b dst) (rload_into rc b false (target_full dst) (target_low dst))
        then true else false)
+    | Increase,FromReg r => match q,dst with
+      | FromReg s,Some d => hreg_eqb r d && hreg_eqb s d &&
+          (if same_lines (core rc false op a b dst) [ins "add" "q" [reg (hreg64 d);reg (hreg64 d)]]
+           then true else false)
+      | _,_ => false end
     | _,_ => false end
   end.
 
@@ -75,7 +83,14 @@ Proof.
   all: cbn [offset_ok adjust_math] in Check |- *; rewrite !orb_true_iff in Check;
     destruct Check as [[[[Direct|Three]|Stage]|Zero]|LeftZero].
   all: try solve [discriminate LeftZero].
-  5: { destruct p as [| |n]; try discriminate. apply orb_true_iff in LeftZero as [Swap|Zero].
+  5: { destruct p as [r| |n]; try discriminate.
+       { destruct q as [s| |],dst as [d|]; try discriminate.
+         apply andb_true_iff in LeftZero as [Regs Lines]. apply andb_true_iff in Regs as [R S].
+         apply RegsProof.hreg_eqb_spec in R,S. subst r s.
+         destruct (same_lines _ _) as [Eq|]; [|discriminate]. rewrite Eq.
+         exact (sum_trace a c lo l _ _ _ _ _ u
+           (inplace a false d (reg (hreg64 d)) (SReg (home_register d)) ltac:(destruct d; reflexivity))). }
+       apply orb_true_iff in LeftZero as [Swap|Zero].
        - destruct (same_lines _ _) as [Eq|]; [|discriminate]. rewrite Eq.
          cbn [result_of]. rewrite Z.add_comm.
          exact (staged_trace a c lo l rc false Plus _ _ dst q (Literal n) u Y X Right Left Swap).
