@@ -10,7 +10,7 @@ From Backend Require SelectCrossEdge SelectFamilies SelectDynamicForm SelectWind
   OpaqueService OpaqueLoader ServiceFirst ServiceBranch BufferedOrigin ServicePrefix Lift ImagePolicy
   JointFamilies JointInvariant SendCut DirectManifest NextChoice ServiceStraight ServiceLinkedGuard ServiceImageAccess
   ImageLibraryLines FunctionImage ServiceAccess ServiceLink ServiceOld SelectRep BufferEntry BufferedEvent OpaqueRoute
-  ServiceCallerCuts SelectReturn Amd64Procedure.
+  ServiceCallerCuts SelectReturn Amd64Procedure ImageExtended.
 Import ListNotations.
 Local Open Scope Z_scope.
 
@@ -356,5 +356,51 @@ Proof.
   intros Explain Depth Outside Exit At Step.
   pose proof (Exit Outside op suf args h _ t At Step) as Delivery.
   exact (conj (root_stack _ _ _ _ _ _ _ _ Explain Depth) (conj (proj1 Delivery) Delivery)).
+Qed.
+
+(** Each push saves the current caller and its argument binding. A
+    getter can borrow that caller even in another file. Following the
+    saved frames to the bottom recovers the original invocation. *)
+Fixpoint bottom (stack : list (@FunctionImage.suspended count * BufferedOrigin.binding))
+    (file caller : Fin.t count) D c how first : Prop :=
+  match stack with
+  | [] => file = i /\ caller = i /\ D = registered_frame (ImageViews.at_file V i) /\
+      c = first /\ how = BufferedOrigin.ordinary
+  | (frame,previous) :: rest => bottom rest (FunctionImage.owner frame) (FunctionImage.owner frame)
+      (FunctionImage.saved frame) (FunctionImage.parent frame) previous first
+  end.
+
+Lemma extended_root extra loader locate units relocate first log rest file caller D c how :
+  ImageExtended.explains_with (extra:=extra) (loader:=loader) files locate units relocate V L i first
+    log rest file caller D c how -> FunctionImage.depth log O ->
+  rest = [] /\ file = i /\ caller = i /\ D = registered_frame (ImageViews.at_file V i) /\ c = first /\ how = BufferedOrigin.ordinary.
+Proof.
+  intro Explain.
+  assert (Origin : bottom rest file caller D c how first).
+  { induction Explain; [repeat split|..]; exact IHExplain. }
+  assert (Size : forall n, FunctionImage.depth log n -> length rest = n).
+  { clear Origin. induction Explain; intros level Depth; inversion Depth; subst; cbn; try reflexivity;
+      try solve [f_equal; now apply IHExplain].
+    match goal with H : FunctionImage.depth _ (S _) |- _ => specialize (IHExplain _ H) end.
+    now injection IHExplain. }
+  intro Depth. apply Size,length_zero_iff_nil in Depth. subst rest. exact (conj eq_refl Origin).
+Qed.
+
+Corollary extended_return extra loader locate units relocate first log rest caller saved origin how svc D os
+    (a : addresses (SelectCrossEdge.rt A) (output_lines os)) q b j v op suf args h k t :
+  ImageExtended.explains_with (extra:=extra) (loader:=loader) files locate units relocate V L i first
+    log rest i caller saved origin how ->
+  FunctionImage.depth log O -> locate (SelectReturn.caller_pc (call_machine first)) = None ->
+  root_exit locate relocate extra svc D os a first q b j v ->
+  nth_error (SelectCrossEdge.code A) j = Some (Ins op suf args) ->
+  FunctionImage.step files locate relocate i j h (Ins op suf args) v =
+    Some (FunctionImage.done (Procedure (Amd64Procedure.Returned k)),t) ->
+  rest = [] /\ k = SelectReturn.caller_pc (call_machine first) /\
+    ServiceImageAccess.delivered raw locate relocate V providers i extra svc D md os a ge first k t q b.
+Proof.
+  intros Explain Depth Outside Exit At Step.
+  pose proof (Exit Outside op suf args h _ t At Step) as Delivery.
+  destruct (extended_root _ _ _ _ _ _ _ _ _ _ _ _ _ Explain Depth) as [Empty _].
+  exact (conj Empty (conj (proj1 Delivery) Delivery)).
 Qed.
 End Caller.
