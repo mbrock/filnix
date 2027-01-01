@@ -41,4 +41,13 @@ CGlobalInline.v
 CGlobalCode.v
 CGlobalRounds.v
 CGlobalInput.v
+CGlobalAddress.v
+CGlobalLocal.v
+CGlobalReps.v
+CGlobalSubst.v
+CGlobalCopy.v
+CGlobalSlots.v
+CGlobalWalk.v
+CGlobalPromote.v
+CGlobalOptimizer.v
 Extract.v
