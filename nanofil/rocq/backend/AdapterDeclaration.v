@@ -13,7 +13,6 @@ Section PrivateRoots.
 Context {extra : list Values.ptr}.
 Section Image.
 Context {count:nat}.
-Context {arms : JointFamilies.tests count}.
 Local Abbreviation id := (Fin.t count).
 Variable raw : id -> file.
 Variable locate : Z -> option (id * nat).
@@ -21,16 +20,12 @@ Variable units : id -> nat.
 Variable relocate : id -> string -> option Z.
 Variable V : @views count.
 Variable providers : list (name * id).
-Variable library : id -> LibraryOffer.manifest.
-Variable provide : id -> name -> bool.
-Variable marks : id -> bool.
 Variable start : id.
 Variable first : function_call.
 Let owner := DirectManifest.owner providers.
 Let files := NextChoice.image raw owner V.
 Let E := LinkedIR.E_link_roots extra (NextChoice.links files owner).
 Let entry := JointInvariant.entry (extra:=extra) raw locate units relocate V providers start first.
-Let gates := JointFamilies.Gates (extra:=extra) arms raw locate units relocate V providers library provide marks start first.
 Section Rows.
 Variable i : id.
 Variable D : footprint.
@@ -42,11 +37,11 @@ Let ge := env A.
 Variable os : list (list (list line)).
 Variable a : addresses (rt A) (output_lines os).
 Variable m : routing a.
-Theorem local_declaration : gates -> PacketRoot.adapter c = true -> entry i D c BufferedOrigin.ordinary ->
+Theorem local_declaration : PacketRoot.adapter c = true -> entry i D c BufferedOrigin.ordinary ->
   force_pieces (module_code_allocated md) = Some os ->
   AdapterSplit.row (extra:=extra) raw V providers i D c os a m (fun x => SelectLocalInit.fam_local x = true).
 Proof.
-  intros _ Test (_ & _ & _ & Honest & _) Built x l p u inner Site Cut Prefix Start Now Path Bank Ok.
+  intros Test (_ & _ & _ & Honest & _) Built x l p u inner Site Cut Prefix Start Now Path Bank Ok.
   exact (RootDeclaration.run E w md os a ge m Built (linked_origins _ _ Honest) x c inner l p u Test Ok Site Prefix Now Path Bank).
 Qed.
 End Rows.

@@ -9,7 +9,7 @@ From Backend Require Joint JointFamilies MixedCalls LocalSafety PointerFixedJoin
   PacketLocalJoin PacketCross PacketOutside DirectManifest NextChoice Ownership Resolution Placement ImageBuild PacketManifest DirectEntry
   ImageEnvironment FixedActivation SelectReturn ImageExtended PacketRoot BufferedOrigin DirectBuild
   DirectGrants PrivateHeap JointBuildFacts MarkRoute LocalNested JointRoot PointerImage.
-From Backend Require PacketPointerSegment PacketFixed PointerLocal PointerBinding AdapterSplit JointInvariant
+From Backend Require PacketPointerSegment PacketFixed PointerLocal PointerBinding JointOpen AdapterComplete JointInvariant
   RemoteJoint RemoteConsumer SharedExit JointStart JointAdapter JointCallProof SendCut StackWindow.
 
 Section Image.
@@ -123,7 +123,6 @@ Theorem portable_image_at_label :
   Joint.RuntimeAtChild_roots (extra:=extra) raw units V providers locate relocate start first ->
   Joint.Supply_roots (extra:=extra) raw units V providers locate relocate library provide marks start first ->
   (forall linked : image_linked files locate units relocate,
-    AdapterSplit.cases_by (extra:=extra) (arms:=arms) raw locate units relocate V providers library provide marks start first linked services portable /\
     (forall i D c p, BufferedOrigin.fixed_buffer c = false -> PacketRoot.adapter c = false ->
       entry i D c BufferedOrigin.ordinary -> Amd64ProcedureLoop.label_pc (code (files i)) (call_label c) = Some p ->
       JointInvariant.cur_by (extra:=extra) pointer raw locate units relocate V providers start first linked services portable
@@ -145,7 +144,12 @@ Proof.
     split; [exact (LocalNested.next_targets files owner Good (fun _ => eq_refl))|].
     split; [exact (JointRoot.laws _ _ _ _ _ Reserve)|]. split; [exact Providers|]. split; [exact Inventory|].
     split; [exact Checked|]. split; [exact Routed|]. split; [exact Load|]. split; [exact Runtime|]. intros; reflexivity. }
-  destruct (Handlers Linked) as (Cases & Direct & Every).
+  destruct (Handlers Linked) as [Direct Every].
+  assert (Cases := JointOpen.cases_by (extra:=extra) (arms:=arms) raw locate units relocate V providers library provide marks
+    start first Linked Services portable (AdapterComplete.rows (extra:=extra)) Named
+    (fun _ _ _ _ _ _ Exit => Exit (fun _ => eq_refl))
+    ltac:(intros i D c p n u accept; apply (RemoteConsumer.unchanged (extra:=extra) raw locate units relocate V providers
+      start first arms i D BufferedOrigin.ordinary c p); discriminate)).
   pose proof (MixedCalls.standard (extra:=extra) raw locate units relocate V providers library provide marks pointer abort start first Words
     shared Named Checks Child Current Linked Services Loans Supply (JointCallProof.helpers raw locate relocate V providers first) Cases Direct) as Select.
   refine (RemoteJoint.safe (extra:=extra) pointer raw locate units relocate V providers start first Linked Services exit Good

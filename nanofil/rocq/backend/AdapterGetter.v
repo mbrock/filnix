@@ -10,7 +10,7 @@ From Backend Require Import Asm Layout Regs Amd64Word Amd64Machine Amd64Flow Amd
   SelectGetterForm SelectGetterRun DirectGetter.
 From Backend Require ImageGet ImagePolicy SelectRuntime SelectFamilies SelectRun LinkedIR OpenLocated
   JointFamilies JointInvariant BufferedOrigin NextChoice DirectManifest PacketRoot AdapterSplit
-  RootGetCore RootGetRun RootFunction RootData RootCross.
+  RootGetCore RootGetRun RootFunction RootData RootCross SendCut.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope Z_scope.
@@ -41,7 +41,11 @@ Variable c : function_call.
 Variable os : list (list (list line)).
 Variable a : addresses (rt A) (output_lines os).
 Variable m : routing a.
-Let mode := JointInvariant.mode (extra:=extra) pointer raw locate units relocate V providers start first Linked Services i D BufferedOrigin.ordinary.
+Variable evidence : @SendCut.evidence count.
+Let mode := SendCut.mode (extra:=extra) raw V providers pointer locate units relocate start first evidence Linked Services i D BufferedOrigin.ordinary.
+Hypothesis Getter : forall p n u accept, let line := ins0 "call" [plt (getter_symbol (name_text n))] in
+  JointInvariant.request (extra:=extra) pointer raw locate units relocate V providers start first i D BufferedOrigin.ordinary c p line u accept ->
+  SelectRun.request (policy_of mode) c p line u accept.
 
 Lemma imported {E result} provide n :
   JointFamilies.GetOffer (extra:=extra) raw locate units relocate V providers start first ->
@@ -63,7 +67,7 @@ Proof.
       Linked (Services i) Offer Honest Env Test Ready Supply Bind Kind ltac:(rewrite <- Code in Missing,At,Size; assumption) Function
       ltac:(rewrite <- Code in Missing,At,Size; assumption) ltac:(rewrite <- Code in Missing,At,Size; assumption) ltac:(rewrite Policy in Away; exact Away) Room State Roots Keep)
       as (accept & Request & Resume).
-    apply as_tree. eapply SelectRun.transfer; [exact At| |exact Away|rewrite Policy; exact Request|].
+    apply as_tree. eapply SelectRun.transfer; [exact At| |exact Away|rewrite Policy; exact (Getter p n u accept Request)|].
     + exists (Basic (Invoke (getter_symbol (name_text n)))). split.
       * unfold file_decode. change (local_call _ _) with (label_pc (output_lines os) (getter_symbol (name_text n))). now rewrite Missing.
       * intros q len need Touch. rewrite file_attempted_basic in Touch. injection Touch as <- <- <-.

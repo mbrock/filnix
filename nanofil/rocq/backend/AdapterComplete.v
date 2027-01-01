@@ -1,18 +1,18 @@
 (** A variadic function can run ordinary instructions and call a
     [[getter]] from its private frame. Together these cases close
     the two remaining rows of the joint image proof. *)
-From Backend Require Joint JointOpen AdapterDispatchRows AdapterGetter AdapterLocalGetter.
+From Backend Require Joint JointOpen JointFamilies AdapterDispatchRows AdapterGetter AdapterLocalGetter.
 
 Section PrivateRoots.
 Context {extra : list Values.ptr}.
 Theorem rows : JointOpen.rows (extra:=extra).
 Proof.
-  intros count arms raw locate units relocate V providers library provide marks start first files Linked Services
-    G Offer i D c Test os A md Entry Built a m Eq Policy.
+  intros count arms raw locate units relocate V providers provide start first files Linked Services evidence
+    Good Getter Offer i D c Test os A md Entry Built a m Eq Policy.
   split.
-  - exact (AdapterDispatchRows.dispatch (extra:=extra) raw locate units relocate V providers library provide marks start first i D c os a m G Test Entry Built).
-  - pose proof G as (Good & _). pose proof Entry as (_ & _ & _ & Honest & _).
-    exact (AdapterGetter.row (extra:=extra) raw locate units relocate V providers start first Linked Services i D c os a m (provide i)
+  - exact (AdapterDispatchRows.dispatch (extra:=extra) raw locate units relocate V providers start first i D c os a m (Good i) Test Entry Built).
+  - pose proof Entry as (_ & _ & _ & Honest & _).
+    exact (AdapterGetter.row (extra:=extra) (pointer:=JointFamilies.ptr arms) raw locate units relocate V providers start first Linked Services i D c os a m evidence (Getter i D c) (provide i)
       AdapterLocalGetter.local Offer (Good i) Honest Test Built Policy).
 Qed.
 

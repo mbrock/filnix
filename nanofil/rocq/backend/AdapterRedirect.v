@@ -21,7 +21,7 @@ From Backend Require Import SelectTerms SelectCrossEdge FunctionImage Amd64Audit
 From Backend Require Joint JointInvariant JointFamilies NextChoice ImageViews DirectManifest LibraryOffer LibraryMixed
   LibraryGeneric LibraryChoice ImageRedirect SelectOutsideForm Redirect DeliveryDesign DeliveryGrant CallerCut AdapterCases
   SelectRun BufferEntry ImagePolicy.
-From Backend Require AdapterPaid AdapterFast SplitReturn SplitDelivery.
+From Backend Require BufferedPaid SendCut AdapterFast SplitReturn SplitDelivery.
 Local Open Scope string_scope.
 Section PrivateRoots.
 Context {extra : list Values.ptr}.
@@ -55,7 +55,8 @@ Variable first : function_call.
 Variable Linker : image_linked files locate units relocate.
 Variable Services : direct_services files locate V.
 Let E := LinkedIR.E_link_roots extra L.
-Hypothesis Gates : JointFamilies.Gates (extra:=extra) arms raw locate units relocate V providers library provide marks root first.
+Variable evidence : @SendCut.evidence count.
+Hypothesis Gates : SendCut.named (extra:=extra) (arms:=arms) raw V providers locate units relocate library provide marks root first.
 Hypothesis Runtime : JointFamilies.Redirect (extra:=extra) raw locate units relocate V providers library marks.
 Hypothesis Entry : JointInvariant.entry (extra:=extra) raw locate units relocate V providers root first i D c BufferedOrigin.ordinary.
 Context {result : FileCall.exit_contract} (Local : local_exit result).
@@ -63,7 +64,7 @@ Variable os : list (list (list line)).
 Variable a : addresses (rt A) (output_lines os).
 Variable mode : routing a.
 Hypothesis Listing : A = File md (output_lines os) (rt A) a ge (table A).
-Hypothesis Policy : policy_of mode = policy_of (JointInvariant.mode (extra:=extra) (JointFamilies.ptr arms) raw locate units relocate V providers root first Linker Services i D BufferedOrigin.ordinary).
+Hypothesis Policy : policy_of mode = policy_of (SendCut.mode (extra:=extra) raw V providers (JointFamilies.ptr arms) locate units relocate root first evidence Linker Services i D BufferedOrigin.ordinary).
 Lemma cross x sig base l site pl rc s u start v p xs zs dest initial :
   let f := lf_fn (lc_frame l) in let args := site_args site in let n := site_name site in
   let symbol := SelectOutsideForm.target n sig in let pc := S p in
@@ -138,7 +139,7 @@ Proof.
   - right. exists service. split; [exact Foreign|]. split; [exact Outside|].
     exact Step.
   - intros y (o & t & Delivery & Safe) _.
-    destruct (AdapterPaid.receive (extra:=extra) raw locate units relocate V providers i D c library provide marks root first l site xs o t
+    destruct (BufferedPaid.receive (extra:=extra) raw locate units relocate V providers i D c BufferedOrigin.ordinary library provide marks root first l site xs o t
       Gates Entry Caller Member Miss (conj Find (conj Global Free)) Safe) as (Accepted & Paid & Scope & Bank & Pending).
     destruct (Return y o t Accepted Paid Scope Bank Pending
       (DeliveryDesign.receipt (extra:=extra) w ge site xs (lc_mem l) F childD b k v y o t Delivery Safe)) as (next & Path & Run).

@@ -3,7 +3,7 @@
     that object and returns through the thunk's epilogue. *)
 From Backend Require Import SelectFragment SelectImportSegment SelectOutsideForm ImageLibrary SelectRoutes SelectTrack Amd64LoopGuard SelectJump SelectReturn SelectInvoke SelectImportResume.
 From Backend Require SelectSignatures SelectLocalState SelectLocalPrefix SelectMixedCaller RootSegment ImageLibraryLines AdapterExit.
-From Backend Require AdapterFast AdapterPaid AdapterStack AdapterFreeSetup AdapterReceipt RootLibraryTransmit.
+From Backend Require AdapterFast BufferedPaid SendCut AdapterStack AdapterFreeSetup AdapterReceipt RootLibraryTransmit.
 From Stdlib Require Import String List ZArith Lia Relations.
 From Stdlib Require Fin.
 From Nanofil Require Import Term Maps Syntax Values Memory Semantics Machine Steps Dominance ExternalMachine.
@@ -57,13 +57,14 @@ Variable first : function_call.
 Variable Linker : image_linked files locate units relocate.
 Variable Services : direct_services files locate V.
 Let E := LinkedIR.E_link_roots extra L.
-Hypothesis Gates : JointFamilies.Gates (extra:=extra) arms raw locate units relocate V providers library provide marks startFile first.
+Variable evidence : @SendCut.evidence count.
+Hypothesis Gates : SendCut.named (extra:=extra) (arms:=arms) raw V providers locate units relocate library provide marks startFile first.
 Hypothesis Entry : JointInvariant.entry (extra:=extra) raw locate units relocate V providers startFile first i D c BufferedOrigin.ordinary.
 Variable os : list (list (list line)).
 Variable a : addresses (rt A) (output_lines os).
 Variable mode : routing a.
 Hypothesis Listing : A = File md (output_lines os) (rt A) a ge (table A).
-Hypothesis Policy : policy_of mode = policy_of (JointInvariant.mode (extra:=extra) (JointFamilies.ptr arms) raw locate units relocate V providers startFile first Linker Services i D BufferedOrigin.ordinary).
+Hypothesis Policy : policy_of mode = policy_of (SendCut.mode (extra:=extra) raw V providers (JointFamilies.ptr arms) locate units relocate startFile first evidence Linker Services i D BufferedOrigin.ordinary).
 Hypothesis Runtime : JointFamilies.Thunk (extra:=extra) raw locate units relocate V providers library marks startFile first Linker Services (JointFamilies.ptr arms).
 Variable root : function_call.
 Local Abbreviation result := (AdapterExit.checked E w ge).
@@ -195,7 +196,7 @@ Proof.
       (RootSegment.adapter_fragment local_result c root a ge lo _ _ _ _ _ apc Root Lookup0
         (jump_line a root ge lo (fun dst mid z => dst = Some (Named (out n sig)) /\ mid = l /\ z = y) _ _ _ _ l (ex_intro _ exit Label) (rt_refl _ _ _) (conj eq_refl (conj eq_refl eq_refl))))).
     intros dst mid z j' _ (-> & -> & ->) To. change (label_pc code (out n sig) = Some j') in To. rewrite Label in To. injection To as <-.
-    destruct (AdapterPaid.receive (extra:=extra) raw locate units relocate V providers i D c library provide marks startFile first l call xs o t
+    destruct (BufferedPaid.receive (extra:=extra) raw locate units relocate V providers i D c BufferedOrigin.ordinary library provide marks startFile first l call xs o t
       Gates Entry Caller Member Lookup (conj Find (conj Global Free)) Safe) as (Accepted & Paid & Scope & Balance & Pending).
     destruct Delivery as (K' & ro' & arrays' & _ & (_ & _ & BP & Regs & Top) & Links & (Words & Ptr) & Heap' & Lock' & Back' & Limit' & Slots' & Held).
     assert (Kind : fn_ret (callee b) = type_of rc d).

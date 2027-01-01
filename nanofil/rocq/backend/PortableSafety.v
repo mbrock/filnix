@@ -13,7 +13,7 @@ From Backend Require BufferedOrigin DirectManifest NextChoice Joint DirectBuild
   DirectGrants ImageExtended PacketWords EntryLinked EntryLoader EntryRuntime CheckedStart
   MixedImage MixedCalls JointFamilies LocalStartup IndirectStartup Indirect PortableStart
   MixedStart RemoteFixedSite PacketPointerRows PacketPointer PointerLocal LocalRule
-  RemoteConsumer SharedExit JointInvariant AdapterSplit PacketRoot PointerBinding
+  RemoteConsumer SharedExit JointInvariant PacketRoot PointerBinding
   RemoteJoint Amd64ProcedureLoop.
 
 Section Start.
@@ -51,11 +51,9 @@ Let portable := RemoteConsumer.portable (extra:=extra) raw V names.
 Let exit := SharedExit.at_label (extra:=extra) raw V names.
 Let entry := JointInvariant.entry (extra:=extra) raw locate units relocate V names start first.
 
-(** The packet proof handles dynamic instructions. The other adapter
-    branches and ordinary entries must use the same return policy.
-    The crossing rule gets the resulting body proof for each valid binding. *)
+(** The image proof handles both kinds of packet entry. The crossing
+    rule combines those proofs with the ordinary direct entry. *)
 Definition handlers := forall (services : direct_services files locate V) (linked : image_linked files locate units relocate),
-  AdapterSplit.cases_by (extra:=extra) (arms:=arms) raw locate units relocate V names library provide marks start first linked services portable /\
   (forall i D c p, BufferedOrigin.fixed_buffer c = false -> PacketRoot.adapter c = false ->
     entry i D c BufferedOrigin.ordinary -> Amd64ProcedureLoop.label_pc (code (files i)) (call_label c) = Some p ->
     JointInvariant.cur_by (extra:=extra) ptr raw locate units relocate V names start first linked services portable

@@ -56,7 +56,10 @@ Variable first : function_call.
 Variable Linker : image_linked files locate units relocate.
 Variable Services : direct_services files locate V.
 Let E := LinkedIR.E_link_roots extra L.
-Hypothesis Gates : JointFamilies.Gates (extra:=extra) arms raw locate units relocate V providers library provide marks root first.
+Variable evidence : @SendCut.evidence count.
+Hypothesis Ordinary : SendCut.ordinary (extra:=extra) raw V providers evidence.
+Hypothesis Gates : SendCut.named (extra:=extra) (arms:=arms) raw V providers locate units relocate library provide marks root first.
+Hypothesis DirectChild : JointFamilies.DirectRow (extra:=extra) raw locate units relocate V providers root first i D c BufferedOrigin.ordinary.
 Hypothesis DReturn : JointFamilies.DReturn (extra:=extra) raw locate units relocate V providers root first.
 Hypothesis Pop : JointFamilies.Pop (extra:=extra) raw V providers.
 Hypothesis Entry : JointInvariant.entry (extra:=extra) raw locate units relocate V providers root first i D c BufferedOrigin.ordinary.
@@ -65,7 +68,7 @@ Variable os : list (list (list line)).
 Variable a : addresses (rt A) (output_lines os).
 Variable mode : routing a.
 Hypothesis Listing : A = File md (output_lines os) (rt A) a ge (table A).
-Hypothesis Policy : policy_of mode = policy_of (JointInvariant.mode (extra:=extra) (JointFamilies.ptr arms) raw locate units relocate V providers root first Linker Services i D BufferedOrigin.ordinary).
+Hypothesis Policy : policy_of mode = policy_of (SendCut.mode (extra:=extra) raw V providers (JointFamilies.ptr arms) locate units relocate root first evidence Linker Services i D BufferedOrigin.ordinary).
 Lemma cross x sig j pair base l site pl rc s u start v p xs zs dest initial :
   let f := lf_fn (lc_frame l) in let args := site_args site in let n := site_name site in
   let symbol := SelectOutsideForm.target n sig in let pc := S p in
@@ -113,9 +116,9 @@ Proof.
   { unfold BufferedOrigin.direct_ask. cbn zeta. split; [exact Row|]. split; [exact Outside|]. split; [exact Named|].
     split; [exact Ret|]. split; [exact Params|]. split; [exists sig; auto|]. rewrite Listing.
     exact (conj Line (conj Bound (conj Zero (conj Cont (conj Wire (conj Floor (conj Valid (conj Enter (conj Source Reg))))))))). }
-  pose proof (FastOffer.offer (extra:=extra) raw locate units relocate V providers library provide marks root first Gates DReturn Pop i D c _ other point l site b xs p v F thread childD symbol Caller Ask Target Found Route Link Push) as Offer.
+  pose proof (FastOffer.offer_by (extra:=extra) raw locate units relocate V providers library provide marks root first DReturn Pop Gates evidence Ordinary i D c _ other point l site b xs p v F thread childD symbol DirectChild Caller Ask Target Found Route Link Push) as Offer.
   pose proof (ImageRoutes.redirect files locate units relocate i Linker (ins0 "call" [sym symbol]) v symbol other point eq_refl Route) as Foreign.
-  destruct (SendCut.live (extra:=extra) raw V providers i locate units relocate library provide marks root first D c _ l site xs Gates Entry Caller Target)
+  destruct (SendCut.live_before (extra:=extra) raw V providers i locate units relocate library provide marks root first D c _ l site xs Gates Entry Caller Target)
     as (_ & _ & Susp).
   rewrite Open. apply as_tree. rewrite Policy.
   eapply SelectRun.transfer with (accept:=fun t => SelectCrossProtect.slots_at (BufferedOrigin.lender c) t /\ exists o z,

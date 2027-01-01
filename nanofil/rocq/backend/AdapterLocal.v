@@ -6,7 +6,7 @@ From Nanofil Require Import Term Syntax Semantics ExternalMachine.
 From Backend Require Import Asm Regs Amd64Machine Amd64Flow Amd64File Amd64AuditCompiler Amd64Compiled
   Located Gimso SelectTerms SelectRuntime SelectCrossEdge FunctionImage ImageViews SelectDriver SelectRouting SelectFamilies.
 From Backend Require JointFamilies JointInvariant LinkedIR BufferedOrigin PacketRoot NextChoice DirectManifest LibraryOffer
-  ImageLocalBindings AdapterSplit JointItems RootCallRow ImageLibrary SelectRun.
+  ImageLocalBindings AdapterSplit JointItems RootCallRow ImageLibrary SelectRun SendCut.
 From Backend Require Import Amd64ProcedureLoop.
 Import ListNotations.
 Section PrivateRoots.
@@ -32,8 +32,7 @@ Let E := LinkedIR.E_link_roots extra (NextChoice.links files owner).
 Variable Linked : image_linked files locate units relocate.
 Variable Services : direct_services files locate V.
 Let entry := JointInvariant.entry (extra:=extra) raw locate units relocate V providers start first.
-Let mode := JointInvariant.mode (extra:=extra) (JointFamilies.ptr arms) raw locate units relocate V providers start first Linked Services.
-Let gates := JointFamilies.Gates (extra:=extra) arms raw locate units relocate V providers library provide marks start first.
+Let gates := SendCut.named (extra:=extra) (arms:=arms) raw V providers locate units relocate library provide marks start first.
 Section Rows.
 Variable i : id.
 Variable D : footprint.
@@ -48,13 +47,13 @@ Variable m : routing a.
 
 (** The call segment ends at the callee's entry, so it cannot exit
     the file. We carry the original adapter and its account to that cut. *)
-Lemma local_call : gates -> PacketRoot.adapter c = true -> entry i D c BufferedOrigin.ordinary ->
+Lemma local_call evidence : gates -> PacketRoot.adapter c = true -> entry i D c BufferedOrigin.ordinary ->
   force_pieces (module_code_allocated md) = Some os ->
-  policy_of m = policy_of (mode i D BufferedOrigin.ordinary) ->
+  policy_of m = policy_of (SendCut.mode (extra:=extra) raw V providers (JointFamilies.ptr arms) locate units relocate start first evidence Linked Services i D BufferedOrigin.ordinary) ->
   AdapterSplit.row (extra:=extra) raw V providers i D c os a m (fun x => fam_call_for true md x = true /\
     forallb (ImageLocalBindings.local_line (code A)) (emitted x) = true).
 Proof.
-  intros (Good & _ & _ & _ & _ & _ & _ & ((Pass & _) & _) & _) Test (_ & _ & _ & Honest & _) Built Policy
+  intros (Good & _ & _ & _ & _ & _ & _ & (Pass & _) & _) Test (_ & _ & _ & Honest & _) Built Policy
     x l p u inner Site Cut Prefix Start Now Path Bank [Ok Lines].
   destruct (Good i) as (_ & _ & (out & Build & Code & Unique) & _).
   change (force_pieces (module_code_allocated md) = Some out) in Build.
