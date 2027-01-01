@@ -189,4 +189,40 @@ Proof.
   exact (on_stack index ks e fs gs marker os functions sample Selected Checked Preserve Held More
     Clear Reply Agree Pages Issued Rep Lock Empty Provider Stable Additional Keep).
 Qed.
+
+(** The loader can omit the words that the runtime already fixes for
+    registered functions. It still checks the remaining addresses, such
+    as the private word that a variadic adapter reads. *)
+Corollary residual_slots index ks e fs gs marker os functions sample fixed :
+  EntryLinked.select (LinkedSafety.modules image (Ownership.number count start)) index = Some (f,label) ->
+  PortableStart.check image choices runtime V start ok data hs storage v label f n a abort shared
+    extra ks e fs gs marker os functions sample = true ->
+  FixedSlots.check fixed (FixedSlots.remaining w (map fst names)
+    (FixedSlots.inventory raw units relocate V names T request ptr)) = true ->
+  (forall t u, represents_memory (shared_world V) t u -> forall x, fixed x = true ->
+    bytes t x = bytes v x /\ mapped t x = true) ->
+  (forall i os x, force_pieces (module_code_allocated (program (files i))) = Some os ->
+    In x (items (program (files i))) -> ptr i os x = true -> Indirect.clear raw V names i x) ->
+  (forall i os x, force_pieces (module_code_allocated (program (files i))) = Some os ->
+    In x (items (program (files i))) -> ptr i os x = true -> forall D addr lw cap,
+    PacketPointer.classified raw V names i D PacketPointer.outside T addr lw cap ->
+    PacketPointerRows.answers (extra:=extra) (arms:=arms) raw locate V names shared i os x T cap) ->
+  EntryLoader.agrees T (Ownership.number count start) w ->
+  backed v -> authorized w (keep ks) -> represents_memory w v m ->
+  lock_state w (bytes v) (tls v) = released -> registered_frame w = empty_frame ->
+  EntryCore.provider w v -> (Joint.locals raw V names = true -> SelectRuntime.stable (shared_world V)) ->
+  EntrySeparation.additional w ks m v ->
+  ImageEnvironment.library_sound T runtime -> LinkedStack.on_stack raw V names start first ->
+  DirectBuild.stack_contract T runtime (BufferedOrigin.lender first) -> DirectGrants.guarded_grants files V first locate relocate ->
+  Joint.Supply_roots (extra:=extra) raw units V names locate relocate library provide marks start first ->
+  ImageExtended.safe_extended_roots (extra:=extra) files locate units relocate V
+    (NextChoice.links files (DirectManifest.owner names)) start first.
+Proof.
+  intros Selected Checked Slots Fixed Clear Reply Agree Pages Issued Rep Lock Empty Provider Stable Additional Library Stack.
+  pose proof (Stack start (registered_frame w) (fun x X => or_introl X)) as Honest.
+  destruct (FixedSlots.from_words raw units relocate V names T request ptr v
+    (FixedSlots.residual w _ (map fst names) _ v m fixed Honest Rep Slots Fixed)) as (Keep & Preserve & Held & More).
+  exact (on_stack index ks e fs gs marker os functions sample Selected Checked Preserve Held More
+    Clear Reply Agree Pages Issued Rep Lock Empty Provider Stable Additional Keep Library Stack).
+Qed.
 End Start.

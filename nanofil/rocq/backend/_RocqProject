@@ -3210,5 +3210,6 @@ FixedSlots.v
 PortableStart.v
 PortableSafety.v
 RemoteFixedControl.v
+FixedSlotsControl.v
 RemoteShort.v
 RemoteTransfer.v
