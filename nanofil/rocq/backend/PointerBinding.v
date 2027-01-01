@@ -100,4 +100,26 @@ Qed.
 Theorem ordinary start first i D c how :
   NativeEntry.called_at_roots (extra:=extra) files locate units relocate V L start first i D c how -> valid c how.
 Proof. intros (log & rest & p & _ & _ & Why). exact (proj1 (history _ _ _ _ _ _ _ _ _ Why)). Qed.
+
+(** A packet can also belong to a variadic adapter. In that case the
+    child keeps the words sent by the caller. The binding retains the
+    converted prefix as well. We recover the actual miss even after
+    the child has called another file and resumed. *)
+Definition origin first j d child bound := bound = BufferedOrigin.ordinary \/
+  exists i p u q D c how receive,
+    GenericMiss.miss_roots files locate relocate V L extra i p u j q D c how d child bound receive /\
+    child_account files V L first extra j child bound.
+Lemma origins start first log stack i caller D c how :
+  explains_extended_roots files locate units relocate V L (extra:=extra) start first log stack i caller D c how ->
+  origin first caller D c how /\ Forall (fun fh => let h := fst fh in
+    origin first (FunctionImage.owner h) (saved h) (parent h) (snd fh)) stack.
+Proof.
+  induction 1; cbn zeta in *.
+  1: split; [now left|constructor].
+  all: destruct IHexplains_extended_roots as [Now Saved].
+  all: try solve [split; [now left|constructor; [exact Now|exact Saved]]].
+  all: try solve [split; [exact Now|constructor; [exact Now|exact Saved]]].
+  - apply Forall_cons_iff in Saved as [Top Rest]. split; [exact Top|exact Rest].
+  - split; [|constructor;assumption]. right. do 8 eexists. split; eassumption.
+Qed.
 End Image.

@@ -20,15 +20,18 @@ Proof.
   now rewrite (proj2 (Z.eqb_neq _ _) NZ).
 Qed.
 
-Lemma reduce w md c l v K ro arrays xs : let s := call_machine c in
-  PacketRoot.Generic.ready w md c -> retained_on w md c l v K ro arrays ->
+(** The collector needs the saved roots, not a match between the
+    caller's argument classes and the callee's parameter classes. *)
+Lemma reduce_by w md c l v K ro arrays xs B : let s := call_machine c in
+  caller_roots w B s (call_memory c) -> origin_tables w md s ->
+  numbered_roots (registered_frame w) w s ->
+  (forall i, pins (registered_frame w) i -> frozen (private (registered_frame w)) s (addr i)) ->
+  (forall k i, handle_pins (registered_frame w) k i -> frozen (private (registered_frame w)) s (addr i)) ->
+  retained_on w md c l v K ro arrays ->
   top v = top s -> tls v = tls s ->
   retained_on w md c l v (small w K v (lc_mem l) xs) ro arrays.
 Proof.
-  intros s Ready State Top TLS.
-  destruct (PacketRoot.Generic.initial_call _ _ _ Ready) as
-    (_ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & args & pl & rc & B & flags &
-      _ & _ & _ & _ & _ & _ & _ & Roots & _ & _ & Origins & _ & _ & _ & Number & _ & _ & Pins & HPins & _).
+  intros s Roots Origins Number Pins HPins State Top TLS.
   destruct (outside_at _ _ _ _ _ _ _ _ State) as [Same _ _ Older Held _ Handles].
   pose proof (metadata_at _ _ _ _ _ _ _ _ State) as Meta.
   pose proof (lift s v Older Top TLS) as Lift.
@@ -69,9 +72,22 @@ Proof.
            rewrite (proj1 (Keep _ (or_intror (conj Nonzero (or_introl eq_refl))))). rewrite At in NZ |- *. auto.
   - intros i P. destruct (Held i P) as [Ki [obj F]].
     pose proof (Amd64Checks.lower_range _ _ _ _ (headers_on _ _ _ _ _ (retained_heap _ _ _ _ _ _ _ _ State) _ _ Ki F)).
-    exact (proj1 (frozen_trace _ _ _ _ _ K (lc_mem l) _ _ i Roots Meta Older Same Lift (proj1 (Pins i P))) ltac:(lia)).
+    exact (proj1 (frozen_trace _ _ _ _ _ K (lc_mem l) _ _ i Roots Meta Older Same Lift (Pins i P)) ltac:(lia)).
   - intros k i P.
     destruct (special_headers _ _ _ _ _ (retained_heap _ _ _ _ _ _ _ _ State) k i (Handles k i P)) as [[Range _] _].
-    destruct (proj1 (frozen_source _ _ _ _ _ (saved_origin v) _ i Roots Meta Older Same Lift (proj1 (HPins k i P))) ltac:(lia))
+    destruct (proj1 (frozen_source _ _ _ _ _ (saved_origin v) _ i Roots Meta Older Same Lift (HPins k i P)) ltac:(lia))
       as [Slot|Array]; [now left|right; now left].
+Qed.
+
+Lemma reduce w md c l v K ro arrays xs : let s := call_machine c in
+  PacketRoot.Generic.ready w md c -> retained_on w md c l v K ro arrays ->
+  top v = top s -> tls v = tls s ->
+  retained_on w md c l v (small w K v (lc_mem l) xs) ro arrays.
+Proof.
+  intros s Ready.
+  destruct (PacketRoot.Generic.initial_call _ _ _ Ready) as
+    (_ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & args & pl & rc & B & flags &
+      _ & _ & _ & _ & _ & _ & _ & Roots & _ & _ & Origins & _ & _ & _ & Number & _ & _ & Pins & HPins & _).
+  exact (reduce_by w md c l v K ro arrays xs B Roots Origins Number
+    (fun i P => proj1 (Pins i P)) (fun k i P => proj1 (HPins k i P))).
 Qed.

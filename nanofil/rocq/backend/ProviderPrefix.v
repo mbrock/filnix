@@ -65,8 +65,7 @@ Section Start.
 Context {rt code} (a : addresses rt code) (c : function_call) (lo : layout).
 Let s := call_machine c.
 Let need := 8 * Z.of_nat (List.length (fn_params (call_function c))).
-Theorem start w md short l : PacketRoot.Generic.ready w md c -> lc_mem l = call_memory c ->
-  exists args K ro, PacketRoot.cells w c K ro args /\
+Definition saved w md short l args K ro :=
     trace a (PacketTransfer.physical c) lo l (check short need) s (fun v =>
       protected s v /\ tls v = tls s /\ get_reg S64 RBX v = tls s /\
       get_reg S64 RSI v = 8 * Z.of_nat (List.length args) /\
@@ -76,24 +75,38 @@ Theorem start w md short l : PacketRoot.Generic.ready w md c -> lc_mem l = call_
       scan_shape w s (tls s) (stack s+8) (top s) (saved_origin s) /\
       callers_linked w s s v /\ mapped_slots w s (SelectPromotion.small w K v (call_memory c) (call_arguments c)) (call_memory c) v /\
       lock_state w (bytes v) (tls s) = released).
+
+(** The size comparison counts argument cells, regardless of the
+    conversions the private body will perform. The collector sees the
+    original words and the roots of the suspended caller. *)
+Lemma save_packet w md short l args K ro : let m := call_memory c in let D := registered_frame w in
+  lc_mem l = m -> preservation w md c -> represents_memory w s m ->
+  lock_state w (bytes s) (tls s) = released -> inline_space c -> origin_tables w md s ->
+  stack s mod 16 = 8 -> limit s <= stack s - 24 + SelectVariadicDepth.promotion_bound ->
+  backing (limit s - stack_slack) (Amd64AuditWorld.World s m ro (fun _ => CNone)) ->
+  private_heap s K m ro (arrays_of s) s -> caller_roots w K s m -> cache_state w K m ro s ->
+  shadow_rules w s K m (arrays_of s) s -> protected_apart w s K m (arrays_of s) s ->
+  numbered_roots D w s -> separated D K m (arrays_of s) s -> typed D w K m ro s ->
+  (forall i, SelectRuntime.pins D i -> frozen (private D) s (addr i) /\ SelectRuntime.present K m i) ->
+  (forall k i, handle_pins D k i -> frozen (private D) s (addr i) /\ SelectFootprint.handles K k i) ->
+  (forall b, hidden D b -> ~ SelectFootprint.members K b) ->
+  (forall b, hidden D b -> exists e, object_region b (m_regions m) = Some (mkRegion b e Stack Live)) ->
+  (List.length (fn_params (call_function c)) <= List.length args <= 32)%nat ->
+  get_reg S64 RDX s = 8 * Z.of_nat (List.length args) ->
+  packet_at c (home_lower w K m ro s) s 0 args (call_arguments c) -> saved w md short l args K ro.
 Proof.
-  intros Ready Mem. destruct (PacketRoot.Generic.initial_call _ _ _ Ready) as
-    (_ & _ & _ & _ & _ & _ & _ & _ & Align & _ & _ & args & pl & rc & K & ro & _ & _ & Low & Depth &
-      (Zero & Apart & Pages) & Heap & _ & Roots & Cells & Data & _ & Shadows & Meta & _ & _ & Space & Slots & Pins & Handles & Rows & Live).
-  assert (Facts : preservation w md c) by (apply ColdOrigin.source_preservation,ColdOrigin.source_entry; now right).
+  intros m D Mem Facts History Lock CC Origins Align Low (Zero & Apart & Pages) Heap Roots Data Shadows Meta
+    Number Space Slots Pins Handles Rows Live [Few Count] Len Packet.
+  unfold m,D in *. unfold saved.
   assert (State : retained_on w md c l s K ro (arrays_of s)).
   { constructor; try rewrite Mem; try assumption.
-    - exact (PacketRoot.Generic.initial_history _ _ _ Ready).
-    - unfold s. rewrite (PacketRoot.Generic.initial_generation _ _ _ Ready). split; [constructor|].
+    - fold s. rewrite Lock. split; [constructor|].
       split; [intros x Bad; contradiction|]. split; [auto|constructor].
-    - unfold s. rewrite (PacketRoot.Generic.initial_generation _ _ _ Ready). intros g Bad. contradiction.
+    - fold s. rewrite Lock. intros g Bad. contradiction.
     - intros x M. split; reflexivity.
     - constructor; [intros x X|exact Slots|exact Space|intros p o Link|intros i P; exact (proj2 (Pins _ P))|exact Rows|
         intros k i P; exact (proj2 (Handles _ _ P))]; repeat split; reflexivity. }
-  exists args,K,ro. split; [exact Cells|]. destruct Cells as [((Few & Count) & _) [Len [Packet _]]].
-  fold s in Low,Zero,Pages,Len,Packet. unfold PacketRoot.drop,stack_bytes,sixteen in Depth.
-  match type of Depth with context[?x / 2] => assert (0 <= x / 2) by (apply Z.div_pos; lia) end.
-  assert (Floor : limit s - stack_slack <= stack s - 24) by lia.
+  assert (Floor : limit s - stack_slack <= stack s - 24) by (unfold stack_slack; lia).
   eapply sequence; [change (24 <= stack s <= stack s); lia|exact Floor| | | |].
   - intros p Range. apply all_mapped_spec. intros i I. change (0 <= i < 8) in I.
     apply Pages. left. change (limit s - stack_slack <= p+i < stack s+8). lia.
@@ -107,17 +120,17 @@ Proof.
     assert (Change : private_change s s v) by (intros x Away; split; [apply Bytes; lia|now rewrite Map]).
     pose proof (retained_change_by _ _ _ _ _ _ _ _ _ Facts State Map Change) as New.
     split.
-    + pose proof (proj2 (proj2 (SelectVariadicDepth.mixed_depth _ Count))) as Bound.
-      split; [change (limit s - 1072 <= stack v <= stack s); lia|]. split.
+    + split; [change (limit s - 1072 <= stack v <= stack s); lia|]. split.
       { rewrite Sp,Zminus_mod,Align. reflexivity. }
       split; [now left|]. right. right. unfold SelectPromotion.helper,site_helpers. simpl. tauto.
     + split; [exact Head|]. split.
       * eapply SelectNamedRun.packet_change with (R:=home_lower w K (call_memory c) ro s).
         -- eapply move_packet with (c:=c) (u:=s); [reflexivity| |lia|lia|exact Packet].
-           intros x Hit. apply Bytes. pose proof (proj2 (proj2 (PacketRoot.Generic.initial_cc _ _ _ Ready) x Hit)) as Away. fold s in Away. lia.
+           intros x Hit. apply Bytes. pose proof (proj2 (proj2 CC x Hit)) as Away. fold s in Away. lia.
         -- intros lw cap Root. eapply home_change; [exact Root|reflexivity|auto|auto|auto|exact (metadata_at _ _ _ _ _ _ _ _ New)].
       * assert (Top : top v = top s) by (change (top_link v v = top s); unfold top_link; now rewrite T).
-        split; [rewrite <- Mem; exact (ProviderCollect.reduce _ _ _ _ _ _ _ _ _ Ready New Top T)|].
+        split; [rewrite <- Mem; exact (ProviderCollect.reduce_by _ _ _ _ _ _ _ _ _ _ Roots Origins Number
+          (fun i P => proj1 (Pins i P)) (fun k i P => proj1 (Handles k i P)) New Top T)|].
         pose proof (proj1 (proj1 (proj1 (import_map _ _ _ _) Roots))) as Shape.
         pose proof (metadata_at _ _ _ _ _ _ _ _ New) as Kept.
         destruct (ProviderScan.copy w c s v K (call_memory c) (proj1 (initial_map _ _ _ _ Roots))
@@ -127,7 +140,21 @@ Proof.
         -- refine (ProviderScan.narrow _ _ _ _ _ _ (eq_trans Head (eq_sym Top)) _ Scan).
            rewrite Top. exact (proj1 (outer_shape _ _ _ Shape (links_held _ _ _ _ _ _ _ _
              (outside_at _ _ _ _ _ _ _ _ New)) (proj1 Scan) Kept)).
-        -- exact (eq_trans (proj2 (entry_stable _ _ _ Facts _ _ _ (PacketRoot.Generic.initial_history _ _ _ Ready) Change))
-             (PacketRoot.Generic.initial_generation _ _ _ Ready)).
+        -- exact (eq_trans (proj2 (entry_stable _ _ _ Facts _ _ _ History Change)) Lock).
+Qed.
+
+Theorem start w md short l : PacketRoot.Generic.ready w md c -> lc_mem l = call_memory c ->
+  exists args K ro, PacketRoot.cells w c K ro args /\ saved w md short l args K ro.
+Proof.
+  intros Ready Mem. destruct (PacketRoot.Generic.initial_call _ _ _ Ready) as
+    (_ & _ & _ & _ & _ & _ & _ & _ & Align & _ & _ & args & pl & rc & K & ro & _ & _ & Low & _ &
+      Back & Heap & _ & Roots & Cells & Data & Origins & Shadows & Meta & _ & Number & Space & Slots & Pins & Handles & Rows & Live).
+  exists args,K,ro. split; [exact Cells|]. destruct Cells as [(Size & _) [Len [Packet _]]].
+  pose proof (proj2 (proj2 (SelectVariadicDepth.mixed_depth _ (proj2 Size)))) as Bound.
+  refine (save_packet w md short l args K ro Mem _ (PacketRoot.Generic.initial_history _ _ _ Ready)
+    (PacketRoot.Generic.initial_generation _ _ _ Ready) (PacketRoot.Generic.initial_cc _ _ _ Ready) Origins Align _
+    Back Heap Roots Data Shadows Meta Number Space Slots Pins Handles Rows Live Size Len Packet).
+  - apply ColdOrigin.source_preservation,ColdOrigin.source_entry. now right.
+  - fold s in Low. lia.
 Qed.
 End Start.

@@ -15,9 +15,9 @@ Section Image.
 Context {count : nat} (files : Fin.t count -> file) (V : @views count).
 
 (** The initial mapping suffices for the entire call history. *)
-Theorem carried locate units relocate L start first log rest j i D c how :
+Theorem carried {extra : list Values.ptr} locate units relocate L start first log rest j i D c how :
   stack_backed first ->
-  explains_extended files locate units relocate V L start first log rest j i D c how ->
+  explains_extended_roots (extra:=extra) files locate units relocate V L start first log rest j i D c how ->
   stack_backed c /\ Forall (fun pair => stack_backed (parent (fst pair))) rest.
 Proof.
   intros Init Why. induction Why.

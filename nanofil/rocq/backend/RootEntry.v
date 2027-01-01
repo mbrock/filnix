@@ -23,7 +23,7 @@ Local Open Scope list_scope.
 Lemma stack_inputs w md c inner rc ro :
   let base := call_machine c in let s := call_machine inner in
   let env := Amd64AuditWorld.World s (call_memory inner) ro (fun _ => CNone) in
-  PacketRoot.Generic.ready w md c -> ProviderRoot.root c inner -> PacketRoot.backed c s ->
+  RootInstall.public w md c -> ProviderRoot.root c inner -> PacketRoot.backed c s ->
   stack s mod 16 = 8 -> (forall i, In (LocStack i) (SelectRep.inputs (call_function inner)) -> 0 <= i) ->
   0 <= depth rc ->
   entry_inputs (call_function inner) s /\ stack s + 8 <= size_modulus S64 /\ tls s + 24 <= size_modulus S64 /\
@@ -33,11 +33,10 @@ Proof.
   intros base s env Ready Root Map Align Index Pos.
   pose proof (ProviderRoot.below _ _ Root) as High. fold s base in High.
   destruct Root as (Adapter & (_ & _ & _ & Floor & TLS & Limit & _) & Loan). fold s base in Floor,TLS,Limit.
-  destruct (PacketRoot.Generic.initial_call _ _ _ Ready) as
-    (_ & _ & _ & _ & _ & _ & _ & _ & _ & Bound & _ & args & pl & rc0 & K & ro0 & _ & _ & _ & _ & (Low & Apart & Pages) & _).
+  destruct Ready as (_ & _ & _ & _ & [Thread Away] & _ & Bound & pl & rc0 & K & ro0 & _ & _ & _ & (Low & Apart & Pages) & _).
   change (tls base + 24 <= limit base - stack_slack \/ stack base + 8 <= tls base) in Apart.
   change (forall x, limit base - stack_slack <= x < stack base+8 \/ tls base <= x < tls base+24 -> mapped base x = true) in Pages.
-  fold base in Low,Bound. destruct (PacketRoot.Generic.initial_cc _ _ _ Ready) as [Thread Away]. fold base in Thread,Away.
+  fold base in Low,Bound,Thread,Away.
   assert (Read : forall x, limit base - stack_slack <= x < stack base+8 \/ tls base <= x < tls base+24 -> mapped s x = true).
   { intros x X. rewrite Map; [now apply Pages|]. unfold PacketRoot.lent,PacketRoot.stack_end. rewrite Adapter. fold base. intuition lia. }
   split.
@@ -64,7 +63,7 @@ Lemma install w md c inner os rt (a : addresses rt (output_lines os)) ge index p
   let env := Amd64AuditWorld.World s m ro (fun _ => CNone) in
   let bound := CallBounds (depth rc + 8 + 16) [] in
   let R := fun cap lw => SelectRuntime.home_lower w K m ro s lw cap in
-  PacketRoot.Generic.ready w md c -> ProviderRoot.root c inner -> PacketRoot.backed c s ->
+  RootInstall.public w md c -> ProviderRoot.root c inner -> PacketRoot.backed c s ->
   stack s mod 16 = 8 -> (forall i, In (LocStack i) (inputs g) -> 0 <= i) ->
   call_function inner = g -> loaded pm (bindings g xs) st -> SelectCall.packet g xs s ->
   incoming_roots w md K m ro s (lc_frame l) ->
@@ -83,8 +82,7 @@ Proof.
   intros sy f g s m xs pm src st l env bound R Ready Root Back Align Nonneg Fn Load Args Roots Plan Ctx List Blocks Ret Public Pos Fits Names Free Run Saves Origin Symbol Params.
   pose proof Root as (Adapter & (_ & _ & Offset & Low & _ & Limit & _) & _). fold s in Low,Limit,Offset.
   pose proof (proj1 (Bool.andb_true_iff _ _ ) Adapter) as [Var _]. fold f in Var.
-  destruct (PacketRoot.Generic.initial_call _ _ _ Ready) as
-    (_ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & args & pl0 & rc0 & K0 & ro0 & P & C & Start & Depth & (Floor & _) & _ & _ & _ & (([_ Count] & _) & _) & _).
+  pose proof Ready as (_ & _ & _ & _ & _ & _ & _ & pl0 & rc0 & K0 & ro0 & P & C & Depth & (Floor & _) & _).
   fold sy f in P,C. rewrite Plan in P. injection P as <-. rewrite Ctx in C. injection C as <-.
   assert (Range : depth rc + 8 <= stack s).
   { fold f in Offset,Depth. lia. }
@@ -262,14 +260,14 @@ Proof.
     change (depth rc + 8 <= stack t /\ limit public - stack_slack + 8 + Z.max 0 (depth rc) <= stack t). lia.
   - destruct Residents as (K & ro & arr & Heap & _ & Roots & _ & _ & _ & Pages & Lock).
     pose proof (install w md c inner os rt a ge (index x) pl rc b bs im pc K ro (fun _ => result c)
-      Ready Root Back Align Nonneg eq_refl Load Args Roots Plan Ctx List Blocks Ret Public Pos Fits Names Free Run Saves Origin Symbol Params) as Segment.
+      (RootInstall.ordinary_public _ _ _ Ready) Root Back Align Nonneg eq_refl Load Args Roots Plan Ctx List Blocks Ret Public Pos Fits Names Free Run Saves Origin Symbol Params) as Segment.
     refine (transport a c inner ge _ result lines pc l t _ _ Root Segment _).
     intros dst here v (-> & -> & Map & Safe & Installed & Active & [Bits Agree] & Space).
     assert (Vacant : SelectForwardWindow.vacant f (lf_at (lc_frame next))).
     { intros pm p q Win. apply (SelectForwardWindow.arrival f b bs None Blocks pm p q).
       refine (SelectForwardWindow.block_start f (b_label b) b locs rest _ Split Erased pm p q Win).
       rewrite Blocks. cbn. now rewrite Walk.name_eqb_refl. }
-    destruct (RootInstall.after w md c inner os rt a pl rc b im K ro arr v rest Ready Root Align eq_refl Load Args Heap Roots Pages Lock
+    destruct (RootInstall.after w md c inner os rt a pl rc b im K ro arr v rest (RootInstall.ordinary_public _ _ _ Ready) Root Align eq_refl Load Args Heap Roots Pages Lock
       Plan Ctx Origins Pos Fits Words Free Saves Test Vacant Map Safe Installed Active Bits Agree Space) as (Frame & Hold & Keep).
     destruct (journey w md ge c b bs st base Program Ready Blocks Fresh End Load) as [Reach Replay].
     pose proof (SelectFamilies.enter ge (layout_of md) f st b bs [] (-1) mem locs rest ltac:(lia) Blocks Phis Split Erased) as Path0.

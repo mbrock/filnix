@@ -7,14 +7,15 @@ From Backend Require Import Layout Amd64Word Amd64Memory Amd64Machine Amd64File 
   SelectRep SelectStack SelectInv SelectPacket SelectOutgoing SelectGenericWords SelectRuntime SelectRetained
   SelectSnapshotLoad SelectSnapshotBank SelectSnapshotLayout SelectSnapshotPredict SelectSnapshotStage
   SelectVariadicStep SelectPromotion SelectVariadicSave SelectReturn PacketBodyCut.
-From Backend Require PacketRoot ImageOrigin ProviderPushed SelectVariadicDepth.
+From Backend Require PacketRoot ImageOrigin ProviderPushed RootInstall SelectVariadicDepth.
 Import ListNotations.
 Local Open Scope Z_scope.
 
 Theorem frame w md c u v y body addr h ws zs :
   let s := call_machine c in let z := prepared y body in let t := push_address z addr in
   let k := List.length (Abi.fast_params (fn_params (call_function c))) in
-  PacketRoot.Generic.ready w md c -> protected s u -> tls u = tls s -> get_reg S64 RBX u = tls s ->
+  RootInstall.public w md c -> limit s <= stack s - 24 + SelectVariadicDepth.promotion_bound ->
+  protected s u -> tls u = tls s -> get_reg S64 RBX u = tls s ->
   borrowed_storage w (ImageOrigin.lender c) helper u v -> thread_call 0 None u v ->
   (k <= 64)%nat -> 0 <= addr < size_modulus S64 ->
   stack h = stack v - pop k -> mapped h = mapped v ->
@@ -24,17 +25,15 @@ Theorem frame w md c u v y body addr h ws zs :
   private_frame s t (pop k) /\ caller_pc t = addr /\ private_change s v t /\ PacketRoot.backed c t /\
   stack t mod 16 = 8 /\ mapped t = mapped v /\ (forall x, stack u <= x -> bytes t x = bytes v x).
 Proof.
-  intros s z t k Ready (SP & Map & Bytes & A & B & C & Reg) TLS BX Storage Call Fit Address Gap Pages Outside Keep Len Fill.
-  destruct (PacketRoot.Generic.initial_call _ _ _ Ready) as
-    (_ & Adapter & _ & _ & _ & _ & _ & _ & Align & _ & _ & args & pl & rc & K & ro & _ & _ & Low & _ &
-      (Zero & Apart & _) & _ & _ & _ & (([_ Count] & _) & _) & _).
+  intros s z t k Ready Low (SP & Map & Bytes & A & B & C & Reg) TLS BX Storage Call Fit Address Gap Pages Outside Keep Len Fill.
+  destruct Ready as (_ & Adapter & _ & _ & _ & Align & _ & pl & rc & K & ro & _ & _ & _ & (Zero & Apart & _) & _).
   change (tls s + 24 <= limit s - stack_slack \/ stack s + 8 <= tls s) in Apart.
-  fold s in Low,Zero,Align. pose proof (proj2 (proj2 (SelectVariadicDepth.mixed_depth _ Count))) as Bound.
+  fold s in Zero,Align.
   assert (Floor : limit s - stack_slack + 512 <= stack u) by (unfold stack_slack; lia).
   assert (Stable : forall p, tls s <= p <= tls s + 16 -> word_at u p = word_at s p).
   { intros p P. apply read_at_agree. intros i I. change (0 <= i < 8) in I. apply Bytes. lia. }
   assert (Limit : limit u = limit s) by (unfold limit at 1; rewrite TLS; apply Stable; lia).
-  destruct (ProviderPushed.pushed w md c u v y body addr k h ws zs Ready Storage Call TLS Limit BX Fit
+  destruct (ProviderPushed.pushed w c u v y body addr k h ws zs Adapter Apart Storage Call TLS Limit BX Fit
     ltac:(fold s;lia) ltac:(fold s;lia) Gap Pages Outside Keep Len Fill)
     as (Size & Offset & Thread & End & Head & RB & Regs & Above & Mapping & Private & Upper).
   fold z t s in Size,Offset,Thread,End,Head,RB,Regs,Above,Mapping,Private,Upper.

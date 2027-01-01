@@ -56,7 +56,7 @@ Proof.
   unfold packet. let b := eval vm_compute in first_block in lazymatch b with Some ?x => exists x end.
   let result := eval vm_compute in (Abi.public_object leaf) in
     lazymatch result with Some (GenericOnly _ ?ws ?res) => exists ws,res end.
-  split; [reflexivity|]. unfold RootProvider.ready. cbv zeta. rewrite Fn,Label.
+  split; [reflexivity|]. unfold RootProvider.ready,RootProvider.rows. cbv zeta. rewrite Fn,Label.
   split; [exact Ready|]. split; [exact Space|]. split; [exact Sites|]. split; [exact Honest|].
   split.
   { destruct (build dst) as (V & [Plain Reads] & _ & Env). exact (conj V (conj Plain (conj Reads (environment_base _ _ _ Env)))). }

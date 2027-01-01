@@ -92,6 +92,80 @@ Proof.
   - contradiction.
 Qed.
 
+(** The private body loads the same registers for either kind of
+    packet. The continuation decides how to deliver the result after
+    the processor has removed the frame. *)
+Lemma loads_by w md os rt (a : addresses rt (output_lines os)) ge c inner x st b j m fuel u xs K ro result post :
+  let l := at_inst (fn x) st [] [] b [] j m fuel in let rc := context x in
+  let first := at_inst (fn x) st [] [] b xs j m fuel in let t := call_machine inner in
+  In x (items md) -> checked x j -> preservation w md c -> located_operands (layout_of md) l ->
+  active_frame w md os a inner t first u -> demands w md K m ro u (lc_frame l) (get_reg S64 RBP u) [] ->
+  (forall pc v0 o, frame rc t u -> frame rc t v0 -> exit_area rc t v0 -> mapped v0 = mapped u -> bytes v0 = bytes u ->
+    lfinal ge (layout_of md) l o -> same_exit (Returned (caller_pc (call_machine c))) o -> SelectFileExit.packet (fn_ret (fn x)) o ->
+    (forall v, private_change (call_machine c) u v -> get_reg S64 RAX v = 0 -> get_reg S64 RDX v = get_reg S64 RDX v0 ->
+      get_reg S64 RCX v = get_reg S64 RCX v0 -> exit_registers K ro m (Returned (caller_pc t)) v o /\
+      (forall p, o = Ret (WPtr p) -> home_lower w K m ro v (get_reg S64 RCX v) (ptr_cap p))) ->
+    fragment result a inner ge (layout_of md) post (rframe_pop rc ++ rsuccess rc Registers) pc first v0) ->
+  fragment result a inner ge (layout_of md) post
+    (loads rc (fn_ret (fn x)) j ++ rframe_pop rc ++ rsuccess rc Registers) (start os x) first u.
+Proof.
+  intros l rc first t X Input Preserve Typed [Active _ Area Homes _ _ _ _ _ _] Demand Run.
+  destruct (item_facts _ _ X) as (_ & _ & Plan & Ctx & _).
+  pose proof Active as (p & q & P0 & C & Body). change (Abi.lower_function (Abi.module_symbols md) (fn x) = Some p) in P0.
+  rewrite Plan in P0. injection P0 as <-. change (allocated_context (Abi.module_symbols md) (fn x) (lowered x) = Some q) in C.
+  rewrite Ctx in C. injection C as <-. pose proof (Area _ _ Plan Ctx) as Exit.
+  pose proof (body_frame _ _ _ _ _ Body) as Frame.
+  unfold checked in Input. unfold l in *. destruct (fn_ret (fn x)) as [k| |ks|] eqn:Kind; [destruct k| | |];
+    destruct j as [| |src| | |]; try contradiction.
+  1: pose (half := true).
+  2: pose (half := false).
+  1,2:
+    destruct (SelectFamilies.integer_at md x (call_machine inner) st [] [] b [] (JRet src) m fuel u half src X Input
+      (fun n k d T H => Homes _ _ n k d Plan Ctx T (or_introl (eq_sym H))) ltac:(intros n ->;now left) Active Typed) as (z & Word);
+    destruct (return_load a inner (layout_of md) first rc u _ src z half
+      "d"%string RDX (or_introl (conj eq_refl eq_refl)) Word (proj1 Frame)) as (op & suf & args0 & Load & Safe & Step);
+    cbn [loads rret_value]; unfold half in Load; cbn -[rload] in Load; rewrite Load; split; [exact Safe|]; intro h; rewrite Step;
+    eexists; split; [apply rt_refl|]; left; split; [reflexivity|];
+    refine (Run _ (set_reg S64 RDX (wrap (width half) z) u) (Ret (WInt (wrap (width half) z))) Frame _ _ eq_refl eq_refl _ I _ _);
+    [destruct Frame as (BP & SP & TP & Rest & Words); split; [exact BP|]; split; [exact SP|]; split; [exact TP|];
+     split; [|exact Words]; intros reg CS Miss; specialize (Rest reg CS Miss); destruct reg;exact Rest
+    |destruct Exit; constructor;assumption
+    |exists st; split; [apply loses_same|];
+     change (Semantics.step ge (mkConfig (Semantics.mkFrame (fn x) (view (lo_place (layout_of md) (fn x)) st) [] None
+       (Exec b [] (JRet src))) [] m fuel) = Done (Ret (WInt (wrap (width half) z))));
+     cbn -[value_x view invalidate_locals]; rewrite Kind; cbn -[value_x view invalidate_locals];
+     pose proof (input_value _ _ _ ge _ _ _ half Word) as V; unfold half in V; cbn -[value_x view] in V; now rewrite V
+    |apply SelectFileExit.single; split; [apply wrap_range|now split]
+    |intros v Change Clear D C0; split; [split; [exact Clear|rewrite D,get_set_reg_same by easy;apply wrap_wider;cbn;lia]|discriminate]].
+  - destruct (SelectFamilies.pair_at w md true false x (call_machine inner) st [] [] b [] (JRet src) m fuel u src X Input Active Typed
+      ltac:(intros n ->;now left)) as (z & lw & cap & Pair & Value & Wide & Pin).
+    specialize (Pin K ro Demand).
+    destruct (pair_loads a inner (layout_of md) rc u first src z lw Exit (proj1 Frame) Pair)
+      as [(op & suf & args0 & Load & Safe & Step) (op' & suf' & args' & Lower & Safe' & Step')].
+    cbn [loads rret_value]. rewrite Load,Lower. split; [exact Safe|]. intro h. rewrite Step.
+    eexists. split; [apply rt_refl|]. left. split; [reflexivity|]. split; [exact Safe'|]. intro h'. rewrite Step'.
+    eexists. split; [apply rt_refl|]. left. split; [reflexivity|].
+    refine (Run _ (set_reg S64 RCX lw (set_reg S64 RDX (wrap S64 z) u)) (Ret (WPtr (mkPtr (wrap S64 z) cap))) Frame _ _ eq_refl eq_refl _ I _ _).
+    + destruct Frame as (BP & SP & TP & Rest & Words). split; [exact BP|]. split; [exact SP|]. split; [exact TP|].
+      split; [|exact Words]. intros reg CS Miss. specialize (Rest reg CS Miss). destruct reg;exact Rest.
+    + destruct Exit. constructor;assumption.
+    + exists st. split; [apply loses_same|].
+      change (Semantics.step ge (mkConfig (Semantics.mkFrame (fn x) (view (lo_place (layout_of md) (fn x)) st) [] None
+        (Exec b [] (JRet src))) [] m fuel) = Done (Ret (WPtr (mkPtr (wrap S64 z) cap)))).
+      cbn -[value_x view invalidate_locals]. rewrite Kind. cbn -[value_x view invalidate_locals].
+      specialize (Value ge). cbn -[value_x view] in Value. now rewrite Value.
+    + apply SelectFileExit.single. split; [exact I|split; [apply wrap_range|exact I]].
+    + intros v Change Clear D C0.
+      pose proof (home_change w K K m m ro ro u v _ _ Pin eq_refl (fun _ H => conj H eq_refl) (fun _ _ H => H) (fun _ _ _ _ => eq_refl)
+        (private_metadata_by _ _ _ _ _ Preserve Change)) as Valid.
+      rewrite get_set_reg_other in D by discriminate. rewrite get_set_reg_same in D,C0 by easy. rewrite Wide in C0. rewrite wrap_wrap in D.
+      split; [split; [exact Clear|split; [exact D|rewrite C0;exact (proj1 (home_evidence _ _ _ _ _ _ _ Valid))]]|].
+      intros p Eq. injection Eq as <-. now rewrite C0.
+  - refine (Run _ _ RetVoid Frame Frame Exit eq_refl eq_refl _ I _ _).
+    + exists st. split; [apply loses_same|]. reflexivity.
+    + intros [|dst kind|tuple] Shape; try discriminate. now exists [].
+    + intros v Change Clear D C0. split; [exact Clear|discriminate].
+Qed.
 (** The private machine supplies the result word. The public call
     accounts for the memory accesses and the final IR step. *)
 Theorem boundary_from E w md os rt (a : addresses rt (output_lines os)) (mode : routing a) ge rep c inner x st b j m fuel u allow_locals sites xs
@@ -118,78 +192,27 @@ Proof.
   destruct Anchor as (pl & base & resume & _ & _ & _ & _ & Return & Addr & Tail & Loan & _ & Prior & _ & _ & Keep).
   destruct Roots as (K & ro & arr & Heap & _ & [Demand _] & _ & Slots & Lock).
   pose proof (active_return_from w md os rt a inner pc u _ st b j m fuel xs (SelectFamilies.fresh_cut md os Pieces x X) Phase) as A.
-  destruct A as [Active _ Area Homes _ _ _ _ Limit _].
-  destruct (item_facts _ _ X) as (_ & _ & Plan & Ctx & _).
+  pose proof A as [_ _ _ _ _ _ _ _ Limit _].
   pose proof (proj1 (PacketRoot.Generic.initial_call _ _ _ Ready)) as Member.
   pose proof Program as (Validated & Plain & Reads & Env).
   destruct (carry_path_member _ _ _ _ _ _ Validated Plain Reads Env Member Path Prefix) as (Last & _ & Live).
   pose proof (typed w md ge c l Program Ready Last) as Typed.
   pose proof (local_run _ _ _ _ _ Prefix) as Skip.
   pose proof (extend_run _ _ _ _ _ _ PriorPath (OpenLocated.lift_run _ _ _ _ _ Skip)) as Actual.
-  pose proof Active as (p & q & P0 & C & Body). change (Abi.lower_function (Abi.module_symbols md) (fn x) = Some p) in P0.
-  rewrite Plan in P0. injection P0 as <-. change (allocated_context (Abi.module_symbols md) (fn x) (lowered x) = Some q) in C.
-  rewrite Ctx in C. injection C as <-. pose proof (Area _ _ Plan Ctx) as Exit.
-  pose proof (proj1 Replay) as Fit. pose proof (body_frame _ _ _ _ _ Body) as Frame.
+  pose proof (proj1 Replay) as Fit.
   assert (LastHeap : retained_on w md c l u K ro arr) by (destruct Heap;constructor;assumption).
   unfold l in Actual,LastHeap. rewrite Fn in Actual,LastHeap.
   pose proof (fun pc0 v0 o => leave_from E w md a mode ge (cuts os md) rep c inner pc0 resume u rc st b j m fuel K ro arr v0 o first
-    Ready Out Program Actual Fit Account Return Loan Addr Tail Prior Keep LastHeap Lock Back Slots Limit Frame) as Run.
+    Ready Out Program Actual Fit Account Return Loan Addr Tail Prior Keep LastHeap Lock Back Slots Limit) as Run.
   rewrite <- Fn in Run.
   exists resume. split.
   { pose proof Return as (_ & _ & _ & _ & res & Kind & _). apply (Tail res Kind).
     unfold SelectSnapshotLines.finish. rewrite length_app. cbn [List.length]. lia. }
   refine (RootEntry.transport a c inner ge _ result _ _ _ _ _ _
     (conj test (conj (proj1 (proj2 Return)) Loan)) _ (fun _ _ _ H => H)).
-  unfold checked in Input. unfold l in *. destruct (fn_ret (fn x)) as [k| |ks|] eqn:Kind; [destruct k| | |];
-    destruct j as [| |src| | |]; try contradiction.
-  1: pose (half := true).
-  2: pose (half := false).
-  1,2:
-    destruct (SelectFamilies.integer_at md x (call_machine inner) st [] [] b [] (JRet src) m fuel u half src X Input
-      (fun n k d T H => Homes _ _ n k d Plan Ctx T (or_introl (eq_sym H))) ltac:(intros n ->;now left) Active Typed) as (z & Word);
-    destruct (return_load a inner (layout_of md) first rc u _ src z half
-      "d"%string RDX (or_introl (conj eq_refl eq_refl)) Word (proj1 Frame)) as (op & suf & args0 & Load & Safe & Step);
-    cbn [loads rret_value]; unfold half in Load; cbn -[rload] in Load; rewrite Load; split; [exact Safe|]; intro h; rewrite Step;
-    eexists; split; [apply rt_refl|]; left; split; [reflexivity|];
-    refine (Run _ (set_reg S64 RDX (wrap (width half) z) u) (Ret (WInt (wrap (width half) z))) _ _ eq_refl eq_refl _ I _ _ Skip);
-    [destruct Frame as (BP & SP & TP & Rest & Words); split; [exact BP|]; split; [exact SP|]; split; [exact TP|];
-     split; [|exact Words]; intros reg CS Miss; specialize (Rest reg CS Miss); destruct reg;exact Rest
-    |destruct Exit; constructor;assumption
-    |exists st; split; [apply loses_same|];
-     change (Semantics.step ge (mkConfig (Semantics.mkFrame (fn x) (view (lo_place (layout_of md) (fn x)) st) [] None
-       (Exec b [] (JRet src))) [] m fuel) = Done (Ret (WInt (wrap (width half) z))));
-     cbn -[value_x view invalidate_locals]; rewrite Kind; cbn -[value_x view invalidate_locals];
-     pose proof (input_value _ _ _ ge _ _ _ half Word) as V; unfold half in V; cbn -[value_x view] in V; now rewrite V
-    |apply SelectFileExit.single; split; [apply wrap_range|now split]
-    |intros v Change Clear D C0; split; [split; [exact Clear|rewrite D,get_set_reg_same by easy;apply wrap_wider;cbn;lia]|discriminate]].
-  - destruct (SelectFamilies.pair_at w md allow_locals false x (call_machine inner) st [] [] b [] (JRet src) m fuel u src X Input Active Typed
-      ltac:(intros n ->;now left)) as (z & lw & cap & Pair & Value & Wide & Pin).
-    specialize (Pin K ro ltac:(intros n ptr Class Need Free Read z0 Slot;
-      exact (Demand n ptr Class (proj1 (Live n Need Class Free z0 Slot)) Free Read z0 Slot))).
-    destruct (pair_loads a inner (layout_of md) rc u first src z lw Exit (proj1 Frame) Pair)
-      as [(op & suf & args0 & Load & Safe & Step) (op' & suf' & args' & Lower & Safe' & Step')].
-    cbn [loads rret_value]. rewrite Load,Lower. split; [exact Safe|]. intro h. rewrite Step.
-    eexists. split; [apply rt_refl|]. left. split; [reflexivity|]. split; [exact Safe'|]. intro h'. rewrite Step'.
-    eexists. split; [apply rt_refl|]. left. split; [reflexivity|].
-    refine (Run _ (set_reg S64 RCX lw (set_reg S64 RDX (wrap S64 z) u)) (Ret (WPtr (mkPtr (wrap S64 z) cap))) _ _ eq_refl eq_refl _ I _ _ Skip).
-    + destruct Frame as (BP & SP & TP & Rest & Words). split; [exact BP|]. split; [exact SP|]. split; [exact TP|].
-      split; [|exact Words]. intros reg CS Miss. specialize (Rest reg CS Miss). destruct reg;exact Rest.
-    + destruct Exit. constructor;assumption.
-    + exists st. split; [apply loses_same|].
-      change (Semantics.step ge (mkConfig (Semantics.mkFrame (fn x) (view (lo_place (layout_of md) (fn x)) st) [] None
-        (Exec b [] (JRet src))) [] m fuel) = Done (Ret (WPtr (mkPtr (wrap S64 z) cap)))).
-      cbn -[value_x view invalidate_locals]. rewrite Kind. cbn -[value_x view invalidate_locals].
-      specialize (Value ge). cbn -[value_x view] in Value. now rewrite Value.
-    + apply SelectFileExit.single. split; [exact I|split; [apply wrap_range|exact I]].
-    + intros v Change Clear D C0.
-      pose proof (ColdOrigin.source_preservation w md c (proj2 (ColdOrigin.source_entry _ _ _) (or_intror Ready))) as Preserve.
-      pose proof (home_change w K K m m ro ro u v _ _ Pin eq_refl (fun _ H => conj H eq_refl) (fun _ _ H => H) (fun _ _ _ _ => eq_refl)
-        (private_metadata_by _ _ _ _ _ Preserve Change)) as Valid.
-      rewrite get_set_reg_other in D by discriminate. rewrite get_set_reg_same in D,C0 by easy. rewrite Wide in C0. rewrite wrap_wrap in D.
-      split; [split; [exact Clear|split; [exact D|rewrite C0;exact (proj1 (home_evidence _ _ _ _ _ _ _ Valid))]]|].
-      intros p Eq. injection Eq as <-. now rewrite C0.
-  - refine (Run _ _ RetVoid Frame Exit eq_refl eq_refl _ I _ _ Skip).
-    + exists st. split; [apply loses_same|]. reflexivity.
-    + intros [|dst kind|tuple] Shape; try discriminate. now exists [].
-    + intros v Change Clear D C0. split; [exact Clear|discriminate].
+  pose proof (ColdOrigin.source_preservation w md c (proj2 (ColdOrigin.source_entry _ _ _) (or_intror Ready))) as Preserve.
+  refine (loads_by w md os rt a ge c inner x st b j m fuel u xs K ro _ _ X Input Preserve Typed A _
+    (fun p v o F G H M B L S P W => Run p v o F G H M B L S P W Skip)).
+  intros n ptr Class Need Free Read z0 Slot.
+  exact (Demand n ptr Class (proj1 (Live n Need Class Free z0 Slot)) Free Read z0 Slot).
 Qed.

@@ -26,15 +26,12 @@ Proof.
 Qed.
 
 (** The prologue needs the private stack bound. The return needs the public one. *)
-Lemma links w md c u v : let s := call_machine c in
-  PacketRoot.Generic.ready w md c -> stack u <= stack s -> tls u = tls s -> top u = top s ->
+Lemma links_from w c K u v : let s := call_machine c in
+  caller_roots w K s (call_memory c) -> stack u <= stack s -> tls u = tls s -> top u = top s ->
   surviving s u -> surviving s v -> metadata_kept w s v ->
   SelectInv.callers_linked w s s v /\ SelectInv.callers_linked w u u v.
 Proof.
-  intros s Ready High Thread Head AtEntry Now Meta.
-  destruct (PacketRoot.Generic.initial_call _ _ _ Ready) as
-    (_ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & args & pl & rc & K & ro & _ & _ & _ & _ & _ & _ & _ & (_ & Outer & _) & _).
-  fold s in Outer.
+  intros s (_ & Outer & _) High Thread Head AtEntry Now Meta.
   assert (Copy : forall p o, linked_frame s (saved_origin s) p o -> linked_frame u (saved_origin u) p o).
   { intros p o L. unfold linked_frame,saved_origin. rewrite Head. induction L as [NZ|p o L IH NZ].
     - unfold saved_origin. rewrite (proj2 (Z.eqb_neq _ _) NZ),(proj1 (proj2 (AtEntry _ _ (current _ _ _ NZ)))). constructor; exact NZ.
@@ -52,15 +49,44 @@ Proof.
       destruct (Outer _ _ (parent _ _ _ _ _ Old NZ)) as (_ & _ & _ & _ & _ & Bound & _);lia].
 Qed.
 
+Lemma links w md c u v : let s := call_machine c in
+  PacketRoot.Generic.ready w md c -> stack u <= stack s -> tls u = tls s -> top u = top s ->
+  surviving s u -> surviving s v -> metadata_kept w s v ->
+  SelectInv.callers_linked w s s v /\ SelectInv.callers_linked w u u v.
+Proof.
+  intros s Ready. destruct (PacketRoot.Generic.initial_call _ _ _ Ready) as
+    (_ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & args & pl & rc & K & ro & _ & _ & _ & _ & _ & _ & _ & Roots & _).
+  exact (links_from w c K u v Roots).
+Qed.
+
+(** The private prologue sees the stack and roots of the public call.
+    It does not need the caller's words to match the parameter classes. *)
+Definition public w md c := let s := call_machine c in let f := call_function c in
+  In (IFunc f) md /\ PacketRoot.adapter c = true /\ local_objects f = [] /\
+  preservation w md c /\ inline_space c /\ stack s mod 16 = 8 /\ stack s + 8 <= size_modulus S64 /\
+  exists pl rc K ro, Abi.lower_function (Abi.module_symbols md) f = Some pl /\
+    allocated_context (Abi.module_symbols md) f pl = Some rc /\
+    limit s - stack_slack + 40 + PacketRoot.drop f + Z.max 0 (depth rc) <= stack s /\
+    backing (limit s - stack_slack) (Amd64AuditWorld.World s (call_memory c) ro (fun _ => CNone)) /\
+    caller_roots w K s (call_memory c).
+
+Lemma ordinary_public w md c : PacketRoot.Generic.ready w md c -> public w md c.
+Proof.
+  intro Ready. destruct (PacketRoot.Generic.initial_call _ _ _ Ready) as
+    (M & Adapter & No & _ & _ & _ & _ & _ & Align & Top & _ & args & pl & rc & K & ro & P & C & Low & Depth & Back & _ & _ & Roots & _).
+  refine (conj M (conj Adapter (conj No (conj (ColdOrigin.source_preservation w md c
+    (proj2 (ColdOrigin.source_entry _ _ _) (or_intror Ready))) (conj (PacketRoot.Generic.initial_cc _ _ _ Ready)
+    (conj Align (conj Top _))))))). exists pl,rc,K,ro. split; [exact P|]. split; [exact C|]. split; [lia|now split].
+Qed.
+
 (** The [[origin]] that the prologue writes names the public plan's counts. *)
 Lemma counts w md rt c v f pl o :
-  PacketRoot.Generic.ready w md c -> origin_links w rt -> metadata_kept w (call_machine c) v ->
+  preservation w md c -> origin_links w rt -> metadata_kept w (call_machine c) v ->
   In (IFunc f) md -> Abi.lower_function (Abi.module_symbols md) f = Some pl ->
   symbol_address rt (origin_label (name_text (fn_name f)) "c"%string) = Some o ->
   origin_counts v (word_at v o) (entry_plan f pl).
 Proof.
-  intros Ready Honest Meta Fn Plan Symbol.
-  pose proof (ColdOrigin.source_preservation w md c (proj2 (ColdOrigin.source_entry _ _ _) (or_intror Ready))) as Preserve.
+  intros Preserve Honest Meta Fn Plan Symbol.
   destruct (entry_origins _ _ _ Preserve) as (Origins & Records & _).
   destruct (Origins _ Fn "c"%string (or_introl eq_refl)) as (addr & info & Entry & Counts).
   destruct (Honest _ _ _ _ Entry) as [Addr _]. rewrite Symbol in Addr. injection Addr as <-.
@@ -76,7 +102,7 @@ Qed.
 Lemma install_map w md rt c inner pl rc im v K ro src e :
   let base := call_machine c in let s := call_machine inner in let m := call_memory inner in
   let f := call_function c in let env := Amd64AuditWorld.World s m ro (fun _ => CNone) in
-  PacketRoot.Generic.ready w md c -> origin_links w rt -> ProviderRoot.root c inner ->
+  public w md c -> origin_links w rt -> ProviderRoot.root c inner ->
   surviving base s -> metadata_kept w base s ->
   mapped_slots w base K m s -> metadata_kept w s v -> mapped v = mapped s -> SelectEntry.untouched s v ->
   Abi.lower_function (Abi.module_symbols md) f = Some pl ->
@@ -85,8 +111,7 @@ Lemma install_map w md rt c inner pl rc im v K ro src e :
   SelectInstall.agrees rt rc inner im v -> SelectMapEntry.check_entry_slots rc pl im src = true -> mapped_slots w base K m v.
 Proof.
   intros base s m f env Ready Origins Root Links Init (Pages & Words & Arrays) Meta Map Safe Plan Frame Area Origin Args Image Test.
-  destruct (PacketRoot.Generic.initial_call _ _ _ Ready) as
-    (Fn & _ & No & _ & _ & _ & _ & _ & _ & _ & _ & args & pl0 & rc0 & K0 & ro0 & _ & _ & _ & _ & _ & _ & _ & Roots & _).
+  destruct Ready as (Fn & _ & No & Preserve & _ & _ & _ & pl0 & rc0 & K0 & ro0 & _ & _ & _ & _ & Roots).
   pose proof (ProviderRoot.below _ _ Root) as High. fold s base in High.
   destruct Root as (_ & (_ & _ & _ & _ & TLS & _ & Top & _) & _). fold s base in TLS,Top.
   assert (Head : top_link s s = top base) by (unfold top_link at 1; rewrite TLS;exact Top).
@@ -99,7 +124,7 @@ Proof.
   { intros x X. destruct (Init x X) as [A B], (Meta x X) as [C D]. now rewrite C,D,A,B. }
   split; [unfold outer_mapped; now rewrite Map|]. split.
   2: { apply (SelectAuxRow.frame_arrays _ _ _ _ _ _ _ _ TLS Frame eq_refl NZ). split.
-       - intro Framed. destruct (counts _ _ _ _ v _ _ _ Ready Origins Full Fn Plan (Origin Framed)) as (_ & _ & Locals).
+       - intro Framed. destruct (counts _ _ _ _ v _ _ _ Preserve Origins Full Fn Plan (Origin Framed)) as (_ & _ & Locals).
          destruct (SelectAuxLayout.suffix_layout _ _ _ Plan) as (pre & post & _ & _ & Count & _).
          unfold SelectAuxRow.array_row,aux_index. unfold word_at in Locals |- *.
          fold f in No,Locals. rewrite No in Count. rewrite Locals,<- Count,Zlength_correct. cbn [List.length Z.of_nat].
@@ -110,7 +135,7 @@ Proof.
          + intros x X Away _. apply Safe; [right; lia|now rewrite TLS]. }
   apply (frame_words _ _ _ _ _ _ _ _ TLS Frame eq_refl NZ). split.
   - intros Framed i I.
-    destruct (counts _ _ _ _ v _ _ _ Ready Origins Full Fn Plan (Origin Framed)) as (Total & _).
+    destruct (counts _ _ _ _ v _ _ _ Preserve Origins Full Fn Plan (Origin Framed)) as (Total & _).
     eapply classified_more; [exact Meta| |intros k d H; exact H|eapply SelectMapEntry.entry_words; [exact Args|exact Image|exact Test|exact Framed|]].
     + intros x obj Live At. split; [exact Live|now exists obj].
     + unfold ordinary,word_at in I. fold f in Total. unfold word_at,entry_plan,share_param_lowers in Total.
@@ -133,7 +158,7 @@ Lemma after w md c inner os rt (a : addresses rt (output_lines os)) pl rc b im K
   let env := Amd64AuditWorld.World s m ro (fun _ => CNone) in
   let bound := CallBounds (depth rc + 8 + 16) [] in
   let R := fun cap lw => home_lower w K m ro s lw cap in
-  PacketRoot.Generic.ready w md c -> ProviderRoot.root c inner -> stack s mod 16 = 8 ->
+  public w md c -> ProviderRoot.root c inner -> stack s mod 16 = 8 ->
   call_function inner = g -> loaded pm (bindings g xs) st -> SelectCall.packet g xs s ->
   retained_on w md c l s K ro arr -> incoming_roots w md K m ro s (lc_frame l) ->
   SelectMap.mapped_slots w base K m s -> lock_state w (bytes s) (tls base) = released ->
@@ -149,8 +174,7 @@ Lemma after w md c inner os rt (a : addresses rt (output_lines os)) pl rc b im K
 Proof.
   intros sy f g base s m xs pm src st l next env bound R Ready Root Align Fn Load Args Heap Roots Pages Lock
     Plan Ctx Origins Pos Fits Words Free Saves Test Vacant Map Safe Installed Active Bits Agree Space.
-  destruct (PacketRoot.Generic.initial_call _ _ _ Ready) as
-    (_ & Adapter & No & _ & _ & _ & _ & _ & _ & _ & _ & args & pl0 & rc0 & K0 & ro0 & _ & _ & _ & _ & (_ & Apart & _) & _).
+  pose proof Ready as (_ & Adapter & No & Preserve & _ & _ & _ & pl0 & rc0 & K0 & ro0 & _ & _ & _ & (_ & Apart & _) & Outer).
   fold f in No. change (tls base + 24 <= limit base - stack_slack \/ stack base + 8 <= tls base) in Apart.
   pose proof (proj1 (Bool.andb_true_iff _ _ ) Adapter) as [Var _]. fold f in Var.
   pose proof Root as (_ & (_ & _ & _ & Low & TLS & Limit & Top & _) & _). fold s base in Low,TLS,Limit,Top.
@@ -158,7 +182,6 @@ Proof.
   assert (Head : top s = top base) by (change (top_link s s = top base);unfold top_link at 1; rewrite TLS;exact Top).
   assert (Private : private_change base s v).
   { apply (ProviderRoot.private _ _ _ _ Root). intros x X. fold s in X. split; [apply Safe;lia|now rewrite Map]. }
-  pose proof (ColdOrigin.source_preservation w md c (proj2 (ColdOrigin.source_entry _ _ _) (or_intror Ready))) as Preserve.
   pose proof (private_metadata_by _ _ _ _ _ Preserve Private) as Meta.
   pose proof (retained_change_by _ _ _ _ _ _ _ _ _ Preserve Heap Map Private) as Kept.
   pose proof (links_held _ _ _ _ _ _ _ _ (outside_at _ _ _ _ _ _ _ _ Heap)) as Prior.
@@ -184,7 +207,7 @@ Proof.
       pose proof (free_at _ _ _ _ _ Free Member Home) as T. apply andb_true_iff in T as [_ Spare].
       exact (spare_ok _ _ env [] _ _ Spare Words eq_refl Space Back).
     + exists []. split;constructor.
-    + exact (proj2 (links _ _ _ _ _ Ready (Z.lt_le_incl _ _ High) TLS Head Prior Survive (metadata_at _ _ _ _ _ _ _ _ Kept))).
+    + exact (proj2 (links_from w c K0 s v Outer (Z.lt_le_incl _ _ High) TLS Head Prior Survive (metadata_at _ _ _ _ _ _ _ _ Kept))).
     + reflexivity.
     + exact Align.
     + apply read_at_agree. intros i I. cbn in I. apply Safe;lia.

@@ -2131,6 +2131,7 @@ ProviderScan.v
 ProviderPrefix.v
 ProviderPromote.v
 ProviderOpen.v
+ConvertedPrefix.v
 ProviderPushed.v
 ProviderPrivate.v
 ProviderReceipt.v
@@ -3047,3 +3048,17 @@ MixedImage.v
 MixedStart.v
 SetjmpContract.v
 SetjmpLoop.v
+RemoteVariadic.v
+RemoteActivation.v
+RemoteResume.v
+RemoteReceipt.v
+RemoteReplay.v
+RemoteEnd.v
+RemoteActual.v
+ConvertedCut.v
+RemoteCell.v
+RemoteJoint.v
+RemoteCompatible.v
+RemoteCursor.v
+ConvertedLive.v
+ConvertedExit.v

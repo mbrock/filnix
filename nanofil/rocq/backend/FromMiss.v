@@ -58,7 +58,7 @@ Qed.
 
 (** The provider starts with the live roots. Its continuation uses the
     same call site and suspended [[frame]] that supplied the packet. *)
-Theorem from_miss {count : nat} (files : Fin.t count -> file) locate relocate
+Theorem from_miss {extra : list Values.ptr} {count : nat} (files : Fin.t count -> file) locate relocate
     (V : @views count) L i p u j q D origin how D' c bound receive root :
   let md := program (files j) in let f := call_function c in
   let w := active_world V i D in let dst := active_world V j D' in
@@ -66,7 +66,7 @@ Theorem from_miss {count : nat} (files : Fin.t count -> file) locate relocate
   DirectInventory.check (at_file V j) md (call_machine root) = true ->
   DirectInventory.anchor w root origin -> BackingStep.stack_backed origin -> local_requirements dst md c ->
   eligible md f = true ->
-  GenericMiss.miss files locate relocate V L i p u j q D origin how D' c bound receive ->
+  GenericMiss.miss_roots files locate relocate V L extra i p u j q D origin how D' c bound receive ->
   DirectInventory.anchor dst root c /\ variadic_func f = true /\
   exists site F ys words pl rc,
     bound = BufferedOrigin.packet ys (call_arguments c) /\
@@ -74,8 +74,9 @@ Theorem from_miss {count : nat} (files : Fin.t count -> file) locate relocate
     Amd64StaticUsesLines.allocated_context (Abi.module_symbols md) f pl = Some rc /\
     entry dst md c (SelectCrossMap.live dst (kept F) (call_machine c) (call_memory c))
       (readonly F) site ys words rc /\
-    receive = (fun v => exists o t, Receipt.receipt (LinkedIR.E_link L) w
-      (env (files i)) (env (files j)) F D' c (address_of (addr (files i)) (S p)) v site o t).
+    receive = (fun v => exists o t, Receipt.receipt (LinkedIR.E_link_roots extra L) w
+      (env (files i)) (env (files j)) F D' c (address_of (addr (files i)) (S p)) v site o t) /\
+    exists cfg, GenericMiss.generic_entry_roots files locate relocate V L extra i p u j q D origin how D' c site cfg F.
 Proof.
   cbn zeta.
   intros Built Checked Anchor Space Locals Test (raw & site & cfg & F & ys & words & fr & X & Conv & -> & -> & Frame & ->).
@@ -83,7 +84,7 @@ Proof.
   rewrite !andb_true_iff in Test. destruct Test as [[[[Var No] Sep] Classes] Depth].
   rewrite Var in Locals |- *. destruct raw as [symbol f xs m s].
   cbn [call_function call_arguments call_label call_memory call_machine BufferedOrigin.with_arguments] in *.
-  destruct X as (_ & _ & _ & (_ & Push & _) & _ & zs & g & sym & sig & thread & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ &
+  pose proof X as (_ & _ & _ & (_ & Push & _) & _ & zs & g & sym & sig & thread & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ &
     _ & Found & _ & Check & Label & _ & Child & _ & Valid & Generic & Enter & Reg & Bound).
   injection Child as E1 E2 E3 E4 E5. subst sym g zs s.
   set (k := address_of (addr (files i)) (S p)) in *.
@@ -106,7 +107,7 @@ Proof.
   unfold required in Depth. destruct (Abi.lower_function (Abi.module_symbols md) f) as [pl|] eqn:Plan; [|discriminate].
   destruct (Amd64StaticUsesLines.allocated_context _ _ _) as [rc|] eqn:Ctx; [|discriminate].
   apply Z.leb_le in Depth. exists site,F,ys,words,pl,rc. split; [reflexivity|]. split; [reflexivity|]. split; [exact Ctx|].
-  split; [|reflexivity]. split.
+  split; [|split; [reflexivity|now exists cfg]]. split.
   - split; [exact Member|]. split; [exact Label|]. split; [change (xs = if variadic_func f then xs else ys);now rewrite Var|]. split; [exact Body|]. split; [exact Preserve|].
     exists site,words,(SelectCrossMap.live (active_world V j D') (kept F) (call_machine child) m),(readonly F),fr.
     split; [exact LiveCells|exact Frame].

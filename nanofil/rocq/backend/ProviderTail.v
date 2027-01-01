@@ -18,7 +18,7 @@ Let s := call_machine c.
 Let m := lc_mem l.
 Let r := fn_ret (call_function c).
 Let drop := PacketRoot.drop (call_function c).
-Hypothesis Ready : PacketRoot.Generic.ready w md c.
+Hypothesis P : preservation w md c.
 Hypothesis Heap : retained_on w md c l v K ro arr.
 Hypothesis Pages : mapped_slots w s K m v.
 Hypothesis Top : top_link s v = top_link s s.
@@ -28,7 +28,6 @@ Lemma maps t : mapped t = mapped v -> (forall x, ~ cc s x -> bytes t x = bytes v
   SelectInv.callers_linked w s s v -> SelectInv.callers_linked w s s t /\ context_slots w s K m t (stack t).
 Proof.
   intros Map Same (_ & SP & _ & _ & Head) Meta Kept Links. fold s in SP,Head.
-  pose proof (ColdOrigin.source_preservation w md c (proj2 (ColdOrigin.source_entry w md c) (or_intror Ready))) as P.
   destruct (entry_frames _ _ _ P) as [D Roots].
   pose proof (proj1 (proj1 (proj1 (import_map _ _ _ _) Roots))) as Start.
   assert (Shape : forall u, retained_on w md c l u K ro arr -> mapped u = mapped v ->

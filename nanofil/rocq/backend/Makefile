@@ -393,6 +393,7 @@ AMD64 = Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Asm Amd64Xmm Amd64Tota
   ProviderCursor ProviderResult ProviderDelivery \
   ProviderLoan ProviderRoot ProviderFinish ProviderTail ProviderReturn \
   ProviderFrames ProviderCollect ProviderOuter ProviderScan ProviderPrefix ProviderPromote ProviderOpen \
+  ConvertedPrefix \
   ProviderPushed ProviderPrivate ProviderReceipt ProviderValues ProviderEnter ProviderBody \
   ConvertedValues ConvertedPath ConvertedEnter ConvertedResult PacketRun IndexedReport ConvertedDelivery ConvertedLeave \
   PacketVisit PacketManifest PacketChoice PacketSend PacketReceipt PacketAccess ProviderDriver PacketDriver PacketFast \
@@ -562,7 +563,10 @@ AMD64 = Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Asm Amd64Xmm Amd64Tota
   PacketLocalShort PacketLocalOnlyShort PacketLocalRead PacketLocalEntry PacketLocalPrologue \
   PacketLocalRoute PacketLocalJump PacketLocalLive PacketLocalArrive PacketLocalMismatch \
   PacketLocalProtect PacketLocalGuard PacketLocalReceipt PacketLocalPromoted PacketLocalMiss \
-  PacketLocalJoin MixedImage MixedStart SetjmpContract SetjmpLoop
+  PacketLocalJoin MixedImage MixedStart SetjmpContract SetjmpLoop \
+  RemoteVariadic RemoteActivation RemoteResume RemoteReceipt RemoteReplay RemoteEnd RemoteActual \
+  ConvertedCut RemoteCell RemoteJoint RemoteCompatible RemoteCursor \
+  ConvertedLive ConvertedExit
 
 REGS = OrderProof RegsProof LivenessRounds LivenessSweep LivenessCells RegsLiveSets \
   RegsLiveTotal RegsGenKill RegsLiveFixed RegsLivePaths RegsColorChoice RegsColorSafe \

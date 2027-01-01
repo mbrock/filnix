@@ -52,12 +52,11 @@ Qed.
 (** The entry in the object file supplies the target of the indirect
     call. The loader must resolve that word to this function's prologue.
     The public caller supplies the stack separation and helper loans. *)
-Definition ready dst x first bs im ws res address outside :=
+Definition rows dst x first bs im ws res address outside :=
   let name := call_label c in let need := 8 * Z.of_nat (List.length (fn_params f)) in
   let pc := (dst + List.length (SelectVariadicSave.check (name ++ ".short")%string need) + 1)%nat in
   let len := List.length (SelectVariadicRoute.rest name need ws res) in
   let pl := lowered x in let rc := context x in let target := start os x in
-  PacketRoot.Generic.ready w md c /\ PacketRoot.stack_space w c /\ sites c /\
   honest w rt /\ program_ok md ge /\ force_pieces (module_code_allocated md) = Some os /\
   Amd64Labels.unique_labels code = true /\ label_pc code name = Some dst /\
   placed_at code dst (tl (tl (tl (variadic_adapter name (name ++ ".body")%string need ws res)))) /\
@@ -74,6 +73,10 @@ Definition ready dst x first bs im ws res address outside :=
   (forall h m, represents_memory w h m -> accessible S64 address h = true /\ line_at a (read_at S64 (bytes h) address) = Some target) /\
   (forall u, line_at a (word_at u (get_reg S64 RSI u)) = Some target -> stays mode SelectFastCall.indirect_line u) /\
   (target <= pc \/ pc + len <= target)%nat /\ (forall i, (pc <= i < pc + len)%nat -> cut i = false).
+
+Definition ready dst x first bs im ws res address outside :=
+  PacketRoot.Generic.ready w md c /\ PacketRoot.stack_space w c /\ sites c /\
+  rows dst x first bs im ws res address outside.
 
 (** The first block may start with copies that emit no machine code.
     The label lets the IR perform those copies before the next line

@@ -12,9 +12,10 @@ Import ListNotations.
 Local Open Scope Z_scope.
 From Backend Require PacketRoot ImageOrigin PacketTransfer.
 
-Lemma pushed w md c u v y body addr k h ws zs :
+Lemma pushed w c u v y body addr k h ws zs :
   let s := call_machine c in let z := prepared y body in let t := push_address z addr in
-  PacketRoot.Generic.ready w md c -> borrowed_storage w (ImageOrigin.lender c) helper u v -> thread_call 0 None u v ->
+  PacketRoot.adapter c = true -> (tls s + 24 <= limit s - stack_slack \/ stack s + 8 <= tls s) ->
+  borrowed_storage w (ImageOrigin.lender c) helper u v -> thread_call 0 None u v ->
   tls u = tls s -> limit u = limit s -> get_reg S64 RBX u = tls s ->
   (k <= 64)%nat -> 504 <= stack u <= stack s -> limit s - stack_slack <= stack u - 504 ->
   stack h = stack v - pop k -> mapped h = mapped v ->
@@ -27,10 +28,7 @@ Lemma pushed w md c u v y body addr k h ws zs :
   (forall p, stack u <= p < stack s+8 -> bytes t p = bytes u p /\ mapped t p = mapped u p) /\
   mapped t = mapped v /\ private_change s v t /\ (forall p, stack u <= p -> bytes t p = bytes v p).
 Proof.
-  intros s z t Ready Borrow Call Thread Limit BX Fit Range Floor SP Map Same Keep Len Image.
-  destruct (PacketRoot.Generic.initial_call _ _ _ Ready) as
-    (_ & Adapter & _ & _ & _ & _ & _ & _ & _ & _ & _ & args & pl & rc & K & ro & _ & _ & _ & _ & (_ & Away & _) & _).
-  change (tls s + 24 <= limit s - stack_slack \/ stack s + 8 <= tls s) in Away.
+  intros s z t Adapter Away Borrow Call Thread Limit BX Fit Range Floor SP Map Same Keep Len Image.
   unfold ImageOrigin.lender in Borrow. rewrite Adapter in Borrow.
   assert (Pos : stack v = stack u) by (apply (registers_kept _ _ _ _ (proj1 Call)); cbn; intuition discriminate).
   assert (High : forall x, stack u <= x < stack s+8 -> bytes v x = bytes u x /\ mapped v x = mapped u x).

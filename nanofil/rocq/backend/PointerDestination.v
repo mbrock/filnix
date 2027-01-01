@@ -108,3 +108,25 @@ Proof.
   exact (PointerMiss.target files locate relocate V L i j D d p u q c how a s cfg F ys sig result Ask Honest Signature Ne Fixed Enough Header Path).
 Qed.
 End Image.
+
+(** The adapter reads its body address from a word in the emitted
+    object. The loader supplies the value, while the compiler listing
+    proves that the adapter has permission to read it. *)
+From Backend Require PacketWords Amd64WordFile Eligible.
+Lemma variadic w B f :
+  built B -> In (IFunc f) (program B) -> setjmp_func f = false ->
+  Eligible.eligible (program B) f = true ->
+  variadic_link w (program B) (addr B) (fn_name f) f -> adapter_link w B f.
+Proof.
+  intros Built Member Plain Test (b & slot & adapter & _ & _ & _ & Link & Read).
+  exists slot. split; [exact Link|]. split; [|exact Read].
+  unfold Eligible.eligible in Test. rewrite !andb_true_iff in Test.
+  destruct Test as [[[[Var _] _] _] Room]. unfold Eligible.required in Room.
+  destruct (Abi.lower_function _ _) as [pl|] eqn:Plan; [|discriminate].
+  pose proof (proj2 (Amd64WordFile.lowered_public _ _ _ Plan)) as Obj.
+  replace (pl_object (entry_plan f pl)) with (pl_object pl) in Obj by
+    (unfold entry_plan,share_param_lowers; destruct (shared_flights f); reflexivity).
+  unfold Abi.public_object in Obj. destruct (Abi.adapter_return _); [|discriminate].
+  rewrite Var in Obj. injection Obj as Kind.
+  eapply PacketWords.permission; [exact Built|exact Member|exact Plain|exact Plan|symmetry; exact Kind|exact Link].
+Qed.

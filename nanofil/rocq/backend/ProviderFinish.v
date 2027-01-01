@@ -13,11 +13,13 @@ Local Open Scope string_scope.
 Local Open Scope list_scope.
 Local Open Scope Z_scope.
 
-Theorem finish {OutsideStep : OpenIR.effect} {result : FileCall.exit_contract} w md {rt code}
+Theorem finish {OutsideStep : OpenIR.effect} {result : FileCall.exit_contract} {rt code}
     (a : addresses rt code) (mode : routing a) ge lo cut rep c l pc v r res drop :
   let s := call_machine c in let d := PacketTransfer.physical c in
   let lines := SelectSnapshotLines.finish (call_label c) res drop in
-  PacketRoot.Generic.ready w md c -> returns_outside a c ->
+  PacketRoot.adapter c = true -> inline_space c ->
+  (forall p, backed d v -> limit s - stack_slack <= p -> p <= stack s -> accessible S64 p v = true) ->
+  returns_outside a c ->
   In r [RVoid; RClass W; RClass L; RClass P] -> Abi.adapter_return r = Some res ->
   PacketRoot.backed c v -> get_reg S64 RBX v = tls s -> get_reg S64 RAX v = 0 ->
   0 <= drop <= 496 -> limit s - stack_slack <= stack v -> stack v + drop = stack s - 24 ->
@@ -28,11 +30,8 @@ Theorem finish {OutsideStep : OpenIR.effect} {result : FileCall.exit_contract} w
     (restored c r (released drop g v) s true h)) ->
   run_by mode (OutsideStep:=OutsideStep) BufferEntry.owned result ge lo cut rep c false l pc v.
 Proof.
-  intros s d lines Ready Out Kind Res Back BX Clear Amount Floor SP Extra Save Addr Here Open Done.
-  pose proof (PacketRoot.Generic.initial_cc _ _ _ Ready) as Space.
-  destruct (PacketRoot.Generic.initial_call _ _ _ Ready) as (_ & Adapter & _).
+  intros s d lines Adapter Space Pages Out Kind Res Back BX Clear Amount Floor SP Extra Save Addr Here Open Done.
   assert (B : backed d v) by (intros x X; apply Back; now apply (PacketTransfer.physical_loan c x Adapter)).
-  pose proof (proj2 (ProviderLoan.physical _ _ _ Ready) v) as Pages.
   assert (Path : fragment (fun _ => result c) a d ge lo (fun _ _ _ => False) lines pc l v).
   { refine (exit_adapter_by a d ge lo l (result:=fun _ => result c) r res
       (call_label c ++ ".done") pc v s drop true _ ltac:(cbn in Kind |- *; tauto) Res Space B BX Clear Amount Floor _ _ Extra _ _).

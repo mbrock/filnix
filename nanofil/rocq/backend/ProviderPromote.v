@@ -18,7 +18,9 @@ Let physical := ImageOrigin.lender c.
 Let line := ins0 "call" [plt helper].
 Theorem call w md outside l pc v args K ro arrays :
   let m := lc_mem l in let xs := call_arguments c in let J := small w K v m xs in
-  PacketRoot.Generic.ready w md c -> lc_mem l = call_memory c -> honest w rt -> compiles_to_amd64 md code ->
+  preservation w md c -> (forall x, private (registered_frame w) x -> ~ lent physical x) ->
+  0 <= limit s - stack_slack -> Runtime.freed_empty (m_regions (call_memory c)) ->
+  lc_mem l = call_memory c -> honest w rt -> compiles_to_amd64 md code ->
   reaches mode c pc v -> nth_error code pc = Some line ->
   site s helper v -> top_link s v = top s -> reg64_at v RDI = tls s ->
   reg64_at v RSI = 8 * Z.of_nat (List.length args) -> (List.length args <= 32)%nat ->
@@ -34,9 +36,8 @@ Theorem call w md outside l pc v args K ro arrays :
     History.paid w m next -> reaches mode c (S pc) t -> continue (S pc) t) ->
   ProviderCursor.cursor a mode c continue pc v.
 Proof.
-  intros m xs J Ready Mem H Built Reach Here Site Head Thread Size Count Packet State Out Sites Next.
+  intros m xs J Facts Away Low Empty Mem H Built Reach Here Site Head Thread Size Count Packet State Out Sites Next.
   pose proof (proj1 Site) as Range. change (limit s - 1072 <= stack v <= stack s) in Range.
-  assert (Source : ImageOrigin.source w md c) by (apply ColdOrigin.source_entry; now right).
   assert (External : label_pc code helper = None) by (eapply SelectExternal.compiled_external; [exact Built|reflexivity]).
   assert (Local : stays mode line v) by (eapply runtime_here; [exact Here|exact External|reflexivity]).
   assert (SameMachine : call_machine physical = s) by (unfold physical,ImageOrigin.lender; destruct (PacketRoot.adapter c); reflexivity).
@@ -56,8 +57,6 @@ Proof.
     + change (match label_pc code helper with Some q => Some (Direct q) | None => Some (Basic (Invoke helper)) end = Some (Basic (Invoke helper))).
       now rewrite External.
     + intros p n r Touch. injection Touch as <- <- <-. left. left.
-      destruct (PacketRoot.Generic.initial_call _ _ _ Ready) as
-        (_ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & cells & pl & rc & kept & flags & _ & _ & _ & _ & [Low _] & _).
       pose proof (get_reg_range S64 RSP v) as Bound. fold (stack v) in Bound. fold s in Low |- *.
       change (limit s - stack_slack <= wrap S64 (stack v - 8) /\ wrap S64 (stack v - 8) + 8 <= stack s + 8 /\
         (Write = Write -> wrap S64 (stack v - 8) + 8 <= stack s)).
@@ -85,14 +84,14 @@ Proof.
       - intros d obj F. destruct xs as [|x xs]; [now left|]. unfold promoted.
         rewrite snapshot_values_regions. exact (allocated_persists _ _ _ _ _ F).
       - intros origin ls Rows Bank. refine (SelectReserved.promote_spare _ _ _ _ _ _ Rows Bank Fresh _).
-        intros Stable p n Start Room. pose proof (proj2 (PacketRoot.Generic.initial_regions _ _ _ Ready)) as Empty.
+        intros Stable p n Start Room.
         rewrite <- Mem in Empty.
         exact (SelectBankGrow.promote_room w J m ro arrays v t xs _ _ n Stable Start eq_refl Room Empty Size Words Narrow Roots
           (history_at _ _ _ _ _ _ _ _ State) (retained_heap _ _ _ _ _ _ _ _ State) (promote_ok _ _ H _ _ Valid Call)). }
     destruct xs as [|x xs].
     + destruct Kept as [Zero Same]. assert (Ext : extends J m ro J m ro) by (split; auto).
       exact (Next t J ro arrays Storage ThreadCall Pair W Fresh End (fun _ => Zero) ltac:(contradiction) Ext
-        (Keep _ _ _ _ Source H State (proj2 Range) Head Valid Loan Call Storage Hist Ext (fun _ _ F => conj F (fun X => X)) Same) Paid At).
+        (Keep _ _ _ _ Facts Away H State (proj2 Range) Head Valid Loan Call Storage Hist Ext (fun _ _ F => conj F (fun X => X)) Same) Paid At).
     + set (b := reg64_at t RAX) in *. set (more := grow J (new_id m b)).
       set (flags := fun d => if oid_eqb d (new_id m b) then true else ro d).
       set (arr := fun d => if oid_eqb d (new_id m b) then array else arrays d).
@@ -101,7 +100,7 @@ Proof.
         destruct (spared_region _ _ _ _ _ _ (Safe ltac:(discriminate)) Found Protected) as [At' Diff].
         unfold promoted,flags. rewrite snapshot_values_regions, Diff. auto. }
       refine (Next t more flags arr Storage ThreadCall Pair W Fresh End ltac:(discriminate) _ Ext
-        (Keep _ _ _ _ Source H State (proj2 Range) Head Valid Loan Call Storage Hist Ext _ Kept) Paid At).
+        (Keep _ _ _ _ Facts Away H State (proj2 Range) Head Valid Loan Call Storage Hist Ext _ Kept) Paid At).
       * intro. split; [now right|unfold flags; now rewrite oid_eqb_refl].
       * intros d e F. split.
         -- unfold promoted. rewrite snapshot_values_regions, (lookup_old _ _ _ _ _ F). reflexivity.

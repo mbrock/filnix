@@ -44,7 +44,8 @@ Qed.
 From Backend Require Import SelectHeap SelectFootprint SelectGetter SelectHelper.
 Lemma retain w md rt c l v t K ro arrays more next flags arr :
   let m := lc_mem l in let s := call_machine c in let physical := ImageOrigin.lender c in
-  ImageOrigin.source w md c -> honest w rt -> retained_on w md c l v K ro arrays ->
+  preservation w md c -> (forall x, private (registered_frame w) x -> ~ lent physical x) ->
+  honest w rt -> retained_on w md c l v K ro arrays ->
   stack v <= stack s -> top_link s v = top s -> valid_call w helper v -> loans w helper v physical ->
   call_helper rt helper v = Some t ->
   borrowed_storage w physical helper v t -> represents_memory w t next -> extends K m ro more next flags ->
@@ -53,7 +54,7 @@ Lemma retain w md rt c l v t K ro arrays more next flags arr :
   keeps_heap w K (loans w helper v) v t m ro arrays more next flags arr ->
   forall cfg, lc_mem cfg = next -> retained_on w md c cfg t more flags arr.
 Proof.
-  intros m s physical R H [_ Lock Apart Heap Cache Protect Rules Meta Held Hidden] SP Head Valid Loan Run
+  intros m s physical Facts Away H [_ Lock Apart Heap Cache Protect Rules Meta Held Hidden] SP Head Valid Loan Run
     (_ & _ & Locks & _ & Saved & Frames & _ & Caches) History Extension Stacks (_ & _ & _ & Shadow & Safe & Space & Private) cfg Eq.
   assert (Same : call_machine physical = s) by (unfold physical,ImageOrigin.lender; destruct (PacketRoot.adapter c); reflexivity).
   rewrite Same in Locks. destruct (Locks Lock Apart) as [Lock' Apart']. constructor; try assumption; try rewrite Eq.
@@ -68,9 +69,8 @@ Proof.
   - unfold s in Same. rewrite <- Same in Protect |- *. exact (Safe physical Loan Protect).
   - unfold s in Same. rewrite <- Same in Rules |- *. exact (Shadow physical Loan Rules).
   - eapply keep_metadata; eassumption.
-  - pose proof (ColdOrigin.source_preservation _ _ _ R) as Facts.
-    eapply held_change_by; [exact Facts|exact Held| | |apply (Space physical Loan); exact (space_held _ _ _ _ _ _ _ _ Held)| |].
-    + eapply (registered_ok _ _ H physical helper v t Valid Loan Run). exact (ColdOrigin.private_outside _ _ _ R).
+  - eapply held_change_by; [exact Facts|exact Held| | |apply (Space physical Loan); exact (space_held _ _ _ _ _ _ _ _ Held)| |].
+    + eapply (registered_ok _ _ H physical helper v t Valid Loan Run). exact Away.
     + eapply survives; [exact Facts|exact (links_held _ _ _ _ _ _ _ _ Held)|exact SP|exact Head| |exact Meta].
       unfold frame_storage in Frames. rewrite Same in Frames. exact Frames.
     + intros d D. destruct (Hidden d D) as [e F]. exact (proj2 (Stacks d e F)).
