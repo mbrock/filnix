@@ -9,6 +9,7 @@ From Backend Require BufferedOrigin LinkedRows PacketRun LocalLinked LocalPath S
 From Backend Require JointFamilies JointInvariant LiveReturn LibraryOffer.
 From Backend Require LiveCut FlatSlots.
 From Backend Require CallerCut.
+From Backend Require PacketManifest DirectEntry Ownership MarkRoute Joint PushPlan JointPolicy.
 Import ListNotations.
 
 (** The source facts about an argument depend on its binding and memory,
@@ -38,12 +39,40 @@ Variable providers : list (name * Fin.t count).
 Let owner := DirectManifest.owner providers.
 Let files := NextChoice.image raw owner V.
 Let L := NextChoice.links files owner.
+(** A named call uses the checked route and provider table. It does
+    not inspect the pointer test for any other instruction. *)
+Definition named locate units relocate library provide marks root first :=
+  (forall i, built (files i)) /\ placed files locate units relocate /\ LinkedRows.environments L /\
+  LocalNested.targets files L /\ (forall i, view_laws files V i) /\
+  PacketManifest.providers_ok raw units V providers locate relocate = true /\
+  forallb (fun i => DirectEntry.check V first i (program (files i))) (Ownership.enumerate count) = true /\
+  JointFamilies.checked_calls arms raw locate units relocate V providers library provide marks /\
+  MarkRoute.routed raw V providers marks (JointFamilies.dyn arms) /\
+  Joint.PacketLoad raw V providers locate relocate /\
+  Joint.RuntimeAtChild_roots (extra:=extra) raw units V providers locate relocate root first /\
+  (forall i, ge_free (env (files i)) = Memory.free_res).
+Lemma named_before locate units relocate library provide marks root first :
+  JointFamilies.BeforeRows (extra:=extra) arms raw locate units relocate V providers library provide marks root first ->
+  named locate units relocate library provide marks root first.
+Proof.
+  intros (B & P & E & T & Vw & S & C & (A & _ & R & _) & _ & Ld & Rt & _ & _ & F & _).
+  repeat (split; [assumption|]). exact F.
+Qed.
+Definition evidence := @suspended count -> BufferedOrigin.binding -> Fin.t count -> Fin.t count ->
+    SelectRuntime.footprint -> function_call -> BufferedOrigin.binding -> Amd64Machine.machine -> Prop.
+Definition mode pointer locate units relocate root first (proof : evidence) linked (services : direct_services files locate V) i D how :=
+  JointPolicy.mode (private:=extra) raw locate units relocate V providers i D how
+    (JointInvariant.policy_by (extra:=extra) pointer raw locate units relocate V providers root first proof i D)
+    linked (services i).
+Definition ordinary (evidence : evidence) :=
+  forall frame prev j d child t, evidence frame prev j j d child BufferedOrigin.ordinary t ->
+    PushPlan.actual (extra:=extra) raw V providers frame prev j j d child BufferedOrigin.ordinary t.
 Variable i : Fin.t count.
 Let A := files i.
 Let ge := env A.
 Let md := program A.
 Theorem live_before locate units relocate library provide marks root first D c how l site xs :
-  JointFamilies.BeforeRows (extra:=extra) arms raw locate units relocate V providers library provide marks root first ->
+  named locate units relocate library provide marks root first ->
   JointInvariant.entry (extra:=extra) raw locate units relocate V providers root first i D c how ->
   CallerCut.cut (extra:=extra) raw V providers i D how c l site xs ->
   (find_fn ge (site_name site) = None /\ external_target ge (site_name site) = true /\ is_free_name (site_name site) = false) ->
@@ -51,7 +80,7 @@ Theorem live_before locate units relocate library provide marks root first D c h
   ((forall f, In (IFunc f) md -> local_objects f = []) -> LiveReturn.waiting l = []) /\
   LiveReturn.suspended (extra:=extra) raw V providers i D c l site xs.
 Proof.
-  intros (Good & _ & Envs & Targets & _ & _ & _ & _ & _ & _ & _ & _ & _ & Free & _)
+  intros (Good & _ & Envs & Targets & _ & _ & _ & _ & _ & _ & _ & Free)
     (_ & Account & Src & _ & _ & _ & _ & _ & _ & _ & Roots) ((initial & (fr & st & fuel & _ & F & Load & ->) & Path) & Call & Args & Bank & Rows) Target.
   destruct (Good i) as (Valid & (Plain & Reads) & _ & Env).
   destruct (environment_base _ _ _ Env) as [Module Canon].
@@ -74,8 +103,8 @@ Proof.
   constructor; [exact Bank|exact Rows| | |].
   3: { destruct Inv. exact (PrivateHeap.retained _ _ _ (LinkedRows.kept_ids _ _ _ End) Roots). }
   - intro Need.
-    assert (Valid' : valid (ge_module ge) = Some true) by (unfold ge,A,files,owner; rewrite Module; exact Valid).
-    assert (M' : In (IFunc (call_function c)) (ge_module ge)) by (unfold ge,A,files,owner; rewrite Module; exact M).
+    assert (Valid' : valid (ge_module ge) = Some true) by (unfold ge,A; rewrite Module; exact Valid).
+    assert (M' : In (IFunc (call_function c)) (ge_module ge)) by (unfold ge,A; rewrite Module; exact M).
     pose proof (LiveCut.start raw V providers i _ _ _ fuel _ Valid' M' Bytes Empty Typed Frame Account Need) as Initial.
     destruct (PrivateCalls.reached files L extra _ _ _ _ Targets Valid' (Free i) Canon
       (proj1 (proj2 Initial)) Roots Initial Run) as [State _].
@@ -102,7 +131,7 @@ Theorem live locate units relocate library provide marks root first D c how l si
   LiveReturn.suspended (extra:=extra) raw V providers i D c l site xs.
 Proof.
   intro G. exact (live_before locate units relocate library provide marks root first D c how l site xs
-    (JointFamilies.before_rows arms _ _ _ _ _ _ _ _ _ _ _ G)).
+    (named_before _ _ _ _ _ _ _ _ (JointFamilies.before_rows arms _ _ _ _ _ _ _ _ _ _ _ G))).
 Qed.
 
 Corollary facts locate units relocate library provide marks root first D c how l site xs :

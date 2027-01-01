@@ -16,6 +16,7 @@ From Backend Require Import Asm Plan Layout Regs Amd64Word Amd64Machine Amd64Mem
   SelectRep SelectStack SelectCall SelectDriver SelectRuntime SelectRetained SelectLiveness SelectEntry SelectInv
   SelectLocal SelectFramed SelectProjection SelectContext SelectFramedSafety OpenIR OpenLocated OpenReplay
   SelectImport SelectImportResult SelectImportRoots SelectImportEntry SelectStubRoots SelectStubLive SelectIndirectLink.
+From Backend Require SendCut.
 Import ListNotations.
 Local Open Scope Z_scope.
 From Backend Require Import SelectRouting SelectImportLane SelectImportPacket SelectReservation SelectRelease SelectResult.
@@ -52,16 +53,17 @@ Variable provide : id -> name -> bool.
 Variable marks : id -> bool.
 Variable startFile : id.
 Variable first : function_call.
+Variable evidence : @SendCut.evidence count.
 Variable Linker : image_linked files locate units relocate.
 Variable Services : direct_services files locate V.
 Let E := LinkedIR.E_link_roots extra L.
-Hypothesis Gates : JointFamilies.BeforeRows (extra:=extra) arms raw locate units relocate V providers library provide marks startFile first.
+Hypothesis Gates : SendCut.named (extra:=extra) (arms:=arms) raw V providers locate units relocate library provide marks startFile first.
 Hypothesis Entry : JointInvariant.entry (extra:=extra) raw locate units relocate V providers startFile first i D c how.
 Variable os : list (list (list line)).
 Variable a : addresses (rt A) (output_lines os).
 Variable mode : routing a.
 Hypothesis Listing : A = File md (output_lines os) (rt A) a ge (table A).
-Hypothesis Policy : policy_of mode = policy_of (JointInvariant.mode (extra:=extra) (JointFamilies.ptr arms) raw locate units relocate V providers startFile first Linker Services i D how).
+Hypothesis Policy : policy_of mode = policy_of (SendCut.mode (extra:=extra) raw V providers (JointFamilies.ptr arms) locate units relocate startFile first evidence Linker Services i D how).
 Hypothesis Runtime : JointFamilies.Thunk (extra:=extra) raw locate units relocate V providers library marks startFile first Linker Services (JointFamilies.ptr arms).
 Variable root : function_call.
 Local Abbreviation result := (BufferedBase.checked E w ge).

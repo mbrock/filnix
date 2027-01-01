@@ -10,7 +10,7 @@ From Backend Require Import Asm Plan Layout Amd64Word Amd64Memory Amd64Machine A
   Amd64AuditDecode Amd64AuditTransfer SelectRouting.
 From Backend Require BufferedOrigin SelectLibrarySpan SelectThunkPacket LinkedIR CallerCut SelectCall FixedSend LiveReturn
   JointInvariant JointFamilies Joint DirectManifest SendCut BufferEntry PacketVisit SelectRun.
-From Backend Require JointGetter AdapterPacket AdapterPaid FastRoom.
+From Backend Require PushPlan JointGetter AdapterPacket AdapterPaid FastRoom.
 From Backend Require SelectSignatures LibraryGeneric LibraryMixed SelectLibrary.
 From Stdlib Require Import Relations.
 Import ListNotations.
@@ -97,7 +97,7 @@ Proof.
     At Send start first library provide marks G Return Pop c l u b xs F thread childD Cut Ask (conj Bound (conj (proj1 Range) Page)))
     as (j & Owner & Remote).
   refine (JointGetter.transfer (extra:=extra) (pointer:=JointFamilies.ptr arms) raw units V providers locate relocate i D start first Linked Services c BufferedOrigin.ordinary
-    result cut rep A l p u _ _ _ _ Call _ Remote _).
+    result cut rep (PushPlan.actual (extra:=extra) raw V providers) A l p u _ _ _ _ (PushPlan.actual (extra:=extra) raw V providers) Call _ Remote (fun r => r) _).
   - exact (access l u obj dest Honest Lower Header Pin Range Low).
   - intros v [_ (o & t & Packet & Receipt)]. apply Next.
     destruct (SendCut.live (extra:=extra) raw V providers i locate units relocate library provide marks start first D c BufferedOrigin.ordinary

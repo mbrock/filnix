@@ -44,13 +44,15 @@ Variable entry send : nat.
 Let p := (send + List.length (SelectThunkPacket.setup args))%nat.
 Variable start : id.
 Variable first : function_call.
+Variable evidence : @SendCut.evidence count.
+Hypothesis Ordinary : SendCut.ordinary (extra:=extra) raw V providers evidence.
 Context (Linked : image_linked files locate units relocate) (Services : direct_services files locate V).
 Variable c : function_call.
 Variable how : BufferedOrigin.binding.
 Variable result : FileCall.exit_contract.
 Variable cut : nat -> bool.
 Variable rep : function_call -> lconfig -> nat -> machine -> Prop.
-Let policy := policy_of (JointInvariant.mode (extra:=extra) (JointFamilies.ptr arms) raw locate units relocate V providers start first Linked Services i D how).
+Let policy := policy_of (SendCut.mode (extra:=extra) raw V providers (JointFamilies.ptr arms) locate units relocate start first evidence Linked Services i D how).
 Let run (B:file) := SelectRun.tree (addr B) E policy BufferEntry.owned result (env A) (layout_of (program A)) c cut rep.
 
 Lemma access l u obj dest : let s := call_machine c in
@@ -73,7 +75,7 @@ Proof.
 Qed.
 
 Lemma transfer library provide marks
-    (G : JointFamilies.BeforeRows (extra:=extra) arms raw locate units relocate V providers library provide marks start first)
+    (G : SendCut.named (extra:=extra) (arms:=arms) raw V providers locate units relocate library provide marks start first)
     (Return : JointFamilies.PReturn (extra:=extra) raw locate units relocate V providers start first)
     (Pop : JointFamilies.Pop (extra:=extra) raw V providers) (B:file) l u b xs F thread childD obj dest :
   let k := address_of (addr B) (S p) in let s := call_machine c in
@@ -95,10 +97,10 @@ Proof.
   subst B. pose proof G as (Built & _ & _ & _ & Laws & _ & _ & _ & _ & Load & _).
   pose proof Ask as (_ & _ & _ & Pin & _ & _ & _ & Call & _ & _ & _ & Bound & _).
   destruct (BufferedTransmit.adapter (extra:=extra) raw units V providers locate relocate i D how site sig entry send Built Check (Load i site sig)
-    At Send start first library provide marks G Return Pop c l u b xs F thread childD Child Cut Ask (conj Bound (conj (proj1 Range) Page)))
+    At Send start first evidence Ordinary library provide marks G Return Pop c l u b xs F thread childD Child Cut Ask (conj Bound (conj (proj1 Range) Page)))
     as (j & Owner & Remote).
   refine (JointGetter.transfer (extra:=extra) (pointer:=JointFamilies.ptr arms) raw units V providers locate relocate i D start first Linked Services c how
-    result cut rep A l p u _ _ _ _ Call _ Remote _).
+    result cut rep evidence A l p u _ _ _ _ evidence Call _ Remote (fun r => r) _).
   - exact (access l u obj dest Honest Lower Header Pin Range Low).
   - intros v [_ (o & t & Packet & Receipt)]. apply Next.
     destruct (SendCut.live_before (extra:=extra) raw V providers i locate units relocate library provide marks start first D c how
@@ -114,7 +116,7 @@ Proof.
     apply (FastRoom.pending c w _ _ Paid); [apply (proj1 (Laws i))|apply (proj2 (Laws i))]; eexists; split; eassumption.
 Qed.
 Lemma library_call library provide marks
-    (G : JointFamilies.BeforeRows (extra:=extra) arms raw locate units relocate V providers library provide marks start first)
+    (G : SendCut.named (extra:=extra) (arms:=arms) raw V providers locate units relocate library provide marks start first)
     (Generic : JointFamilies.Generic (extra:=extra) raw locate units relocate V providers library marks start first Linked Services (JointFamilies.ptr arms))
     (B:file) x l u b xs F thread childD r obj key :
   let k := address_of (addr B) (S p) in let s := call_machine c in

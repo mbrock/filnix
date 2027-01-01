@@ -26,7 +26,7 @@ From Backend Require SelectCrossProtect LinkedRows InitialCaps Marked FileCuts.
 From Backend Require Lift ReturnCut BufferEntry SelectLibrary NextChoice NextBranch BufferedOrigin DirectManifest.
 From Backend Require AdapterSplit AdapterCases AdapterExit RootCallRow RootReturn RootSaved RootCarry PacketRoot
   Joint JointFamilies JointInvariant LiveRows SelectLocalState SelectFragment SelectRetained SelectMixed LibraryOffer.
-From Backend Require JointGetter AdapterSend AdapterPacket AdapterTarget.
+From Backend Require PushPlan JointGetter AdapterSend AdapterPacket AdapterTarget.
 From Backend Require SplitSetup AdapterRedirect AdapterCompiled.
 From Backend Require RootLocalReturn SelectForwardKeep Redirect PacketChoice.
 Section PrivateRoots.
@@ -222,7 +222,7 @@ Proof.
       + apply as_tree. rewrite Policy.
         refine (JointGetter.visit (extra:=extra) (pointer:=JointFamilies.ptr arms) raw units V providers locate relocate i D site0 sig e send All Checked
           ltac:(fold provider files A; rewrite Listing; exact Label) ltac:(fold provider files A; rewrite Listing; exact Send)
-          root first Offer Linker Services c BufferedOrigin.ordinary result (cuts os md) rel B atcall v obj Listing Outside Import Pin
+          root first Offer Linker Services c BufferedOrigin.ordinary result (cuts os md) rel (PushPlan.actual (extra:=extra) raw V providers) B atcall v obj (fun _ r => r) Listing Outside Import Pin
           Line Size Quiet0 Limit Mem Page Range Floor _).
         intros y Pair. specialize (Next0 y Pair). apply as_tree in Next0. now rewrite Policy in Next0.
       + refine (AdapterSend.local_getter a mode effect w ge lo c (cuts os md) rel result name obj atcall _ v Honest Pin NoGetter _ Line Quiet0 Mem Page Range Floor Aligned Import Next0).

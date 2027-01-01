@@ -13,7 +13,7 @@ From Backend Require NextBranch NextRequest BufferedOrigin SelectRun SelectLibra
 From Backend Require LinkedExact LinkedPacket NextThrough ViewTransport SelectFramedSafety.
 From Backend Require Import Amd64AuditDecode Amd64AuditTransfer SelectRouting.
 From Backend Require BufferedEvent SelectLibrary OpenIR.
-From Backend Require PacketVisit JointInvariant JointFamilies DirectManifest PacketBridge BufferEntry.
+From Backend Require PacketVisit JointInvariant JointFamilies DirectManifest PacketBridge BufferEntry SendCut PushPlan.
 Import ListNotations.
 Local Open Scope Z_scope.
 Section PrivateRoots.
@@ -77,34 +77,40 @@ Variable how : BufferedOrigin.binding.
 Variable result : FileCall.exit_contract.
 Variable cut : nat -> bool.
 Variable rep : function_call -> lconfig -> nat -> machine -> Prop.
-Let policy := policy_of (JointInvariant.mode (extra:=extra) pointer raw locate units relocate V providers start first Linked Services i D how).
+Variable evidence : @SendCut.evidence count.
+Let policy := policy_of (SendCut.mode (extra:=extra) raw V providers pointer locate units relocate start first evidence Linked Services i D how).
 Let run (B:file) := SelectRun.tree (addr B) E policy BufferEntry.owned result (env A) (layout_of (program A)) origin cut rep.
 
-Lemma transfer (B:file) l pc x op suf operands accept : let line := Ins op suf operands in
+Lemma transfer (B:file) l pc x op suf operands accept (source : @SendCut.evidence count) : let line := Ins op suf operands in
   nth_error (code B) pc = Some line -> permitted BufferEntry.owned (addr B) (layout_of (program A)) origin l x line ->
-  JointInvariant.remote (extra:=extra) pointer raw locate units relocate V providers start first i D how origin pc line x accept ->
+  JointInvariant.remote_by (extra:=extra) pointer raw locate units relocate V providers start first source i D how origin pc line x accept ->
+  (SelectRun.request (policy_of (SendCut.mode (extra:=extra) raw V providers pointer locate units relocate start first source Linked Services i D how)) origin pc line x accept ->
+    SelectRun.request policy origin pc line x accept) ->
   (forall y, accept y -> run B (cut (S pc)) l (S pc) y) -> run B false l pc x.
 Proof.
-  intros line Here Access Remote Next.
+  intros line Here Access Remote Convert Next.
   refine (SelectRun.transfer _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ accept Here Access _ _ _).
   - destruct Remote as (j & r & Away & _).
     change (foreign files locate relocate i line x = Some (j,r)) in Away.
     change (ImagePolicy.leaves files locate relocate i line x = true). unfold ImagePolicy.leaves. now rewrite Away.
-  - left. now right.
+  - apply Convert. left. now right.
   - intros y Done _. exists l. split; [constructor 2|now apply Next].
 Qed.
 
 Lemma visit (B:file) l x obj : let g := getter_pc entry args in let s := call_machine origin in
+  (forall accept, let line := ins0 "call" [plt (getter_symbol (name_text n))] in
+    JointInvariant.request (extra:=extra) pointer raw locate units relocate V providers start first i D how origin g line x accept ->
+    SelectRun.request policy origin g line x accept) ->
   A = B -> outside_name (program A) n -> imported w n = true -> function_lower w n = Some obj ->
   nth_error (code B) g = Some (ins0 "call" [plt (getter_symbol (name_text n))]) ->
   (S g < List.length (code B))%nat -> cut (S g) = false -> limit x = limit s -> represents_memory w x (lc_mem l) ->
   accessible S64 (stack x-8) x = true -> 8 <= stack x <= stack s -> limit s - stack_slack <= stack x-8 ->
   (forall y, PacketVisit.pair x obj y -> run B false l (S g) y) -> run B false l g x.
 Proof.
-  intros g s <- Outside Imported Lower Call Bound Quiet Limit Mem Map Range Floor Resume.
+  intros g s Convert <- Outside Imported Lower Call Bound Quiet Limit Mem Map Range Floor Resume.
   destruct (getter origin how _ x obj Linked Outside Imported Lower Limit Mem (conj Bound (conj (proj1 Range) Map))
     (proj2 Range) Floor) as [Decode Remote].
-  eapply transfer; [exact Call| |exact Remote|now rewrite Quiet].
+  eapply transfer with (source:=PushPlan.actual (extra:=extra) raw V providers); [exact Call| |exact Remote|apply Convert|now rewrite Quiet].
   eexists. split; [exact Decode|]. intros a len need Touch. rewrite file_attempted_basic in Touch. injection Touch as <- <- <-.
   left. left. fold (stack x) s. rewrite wrap_small; [lia|]. pose proof (get_reg_range S64 RSP x). unfold stack in *. lia.
 Qed.

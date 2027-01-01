@@ -7,8 +7,7 @@ From Backend Require Import Asm Amd64Machine Amd64ProcedureLoop Amd64File Amd64C
   Gimso SelectTerms SelectRuntime SelectCrossEdge SelectRouting FunctionImage ImageViews ImageExtended.
 From Backend Require JointFamilies JointInvariant JointPolicy NextChoice DirectManifest Joint DirectGrants
   LibraryOffer SharedExit RemoteConsumer RemoteFixed BufferedBridge BufferedRestart BufferedOrigin
-  BufferedItems BufferedGetterRow BufferedFree FixedActivation GetterVisit JointCallProof SelectRun
-  Push PushPlan GenericMiss NativeEntry LinkedIR LinkedRows.
+  BufferedComplete SendCut JointCallProof Push PushPlan GenericMiss NativeEntry LinkedRows.
 Import ListNotations.
 Section Image.
 Context {extra : list Values.ptr} {count:nat} {arms : JointFamilies.tests count}.
@@ -33,46 +32,30 @@ Let portable := RemoteConsumer.portable (extra:=extra) raw V providers.
 Let entry := JointInvariant.entry (extra:=extra) raw locate units relocate V providers start first.
 Let cur i D c := JointInvariant.cur_by (extra:=extra) ptr raw locate units relocate V providers start first Linked Services
   portable (SharedExit.at_label (extra:=extra) raw V providers i D c) i D c.
-Let mode i D how := JointPolicy.mode (private:=extra) raw locate units relocate V providers i D how
-  (JointInvariant.policy_by (extra:=extra) ptr raw locate units relocate V providers start first portable i D) Linked (Services i).
-Hypothesis Good : forall i, built (files i).
-Hypothesis Pass : Joint.checked_with raw units V providers locate relocate library provide marks
-  (JointFamilies.dyn arms) (JointFamilies.local arms) = true.
+Hypothesis Checks : SendCut.named (extra:=extra) (arms:=arms) raw V providers locate units relocate library provide marks start first.
 Hypothesis Grants : DirectGrants.guarded_grants files V first locate relocate.
 Hypothesis Supply : Joint.Supply_roots (extra:=extra) raw units V providers locate relocate library provide marks start first.
-Hypothesis Free : forall i, ge_free (env (files i)) = Memory.free_res.
 Hypothesis Dynamic : BufferedRestart.dynamic (extra:=extra) (arms:=arms) raw locate units relocate V providers start first Linked Services portable.
-Hypothesis Named : forall i D c how os, let A := files i in
-  entry i D c how -> BufferedOrigin.fixed_buffer c = true ->
-  force_pieces (Regs.module_code_allocated (program A)) = Some os ->
-  forall (a:addresses (rt A) (output_lines os)) (m:routing a),
-  A = File (program A) (output_lines os) (rt A) a (env A) (table A) -> policy_of m = policy_of (mode i D how) ->
-  BufferedItems.row (LinkedIR.E_link_roots extra L) (active_world V i D) (program A) os a (env A) m how c
-    (BufferedRestart.named (extra:=extra) raw locate units relocate V providers library marks i D c how os).
 
-(** The getter uses a direct instruction. The free operation depends
-    only on which instructions can leave the file. *)
+(** The named packet uses a generic instruction, but the provider
+    enters with ordinary arguments. Its return therefore supplies
+    the same exit as a direct call. *)
+Theorem external : BufferedRestart.external (extra:=extra) (arms:=arms) raw locate units relocate V providers library provide marks start first Linked Services portable.
+Proof.
+  refine (BufferedComplete.external (extra:=extra) (arms:=arms) raw locate units relocate V providers library provide marks start first Linked Services portable Checks _ _).
+  - intros frame prev j d child t Reply. exact (Reply (fun _ => eq_refl)).
+  - intros i D how c p n u accept. apply (RemoteConsumer.unchanged (extra:=extra) raw locate units relocate V providers start first arms i D how c p).
+    discriminate.
+Qed.
+
 Theorem select i D c how p : BufferedOrigin.fixed_buffer c = true -> entry i D c how ->
   label_pc (code (files i)) (call_label c) = Some p -> cur i D c how p (call_machine c).
 Proof.
+  pose proof Checks as (Good & _ & _ & _ & _ & _ & _ & (Pass & _) & _ & _ & _ & Free).
   refine (BufferedBridge.select (extra:=extra) (arms:=arms) raw locate units relocate V providers library provide marks start first
     Linked Services portable i D c how p Good Pass Grants Supply _).
-  refine (BufferedRestart.assemble (extra:=extra) (arms:=arms) raw locate units relocate V providers library provide marks start first
-    Linked Services portable Good Pass Supply Free (JointCallProof.free (extra:=extra) raw locate units relocate V providers library marks) Dynamic _).
-  intros j d child bound os A Entry Fixed Built a m Eq Policy.
-  pose proof Entry as (_ & _ & Source & Honest & _).
-  destruct (FixedActivation.activation _ _ _ _ Source Fixed) as [_ [[Rules _] _]].
-  assert (Test : BufferedOrigin.buffered child = true).
-  { unfold BufferedOrigin.fixed_buffer in Fixed. apply andb_true_iff in Fixed as [B _]. unfold BufferedOrigin.buffered. now rewrite B,orb_true_r. }
-  split.
-  - refine (BufferedGetterRow.row_by (extra:=extra) (pointer:=ptr) raw locate units relocate V providers start first Linked Services
-      j d child bound os a m portable _ (provide j) (GetterVisit.offer (extra:=extra) raw locate units relocate V providers start first)
-      (Good j) Honest Test Rules Built Policy).
-    intros pc n u accept. apply (RemoteConsumer.unchanged (extra:=extra) raw locate units relocate V providers start first arms j d bound child pc).
-    discriminate.
-  - split.
-    + exact (BufferedFree.row_by (extra:=extra) raw locate units relocate V providers j d child bound Linked Honest Test os a m Built Eq (f_equal SelectRun.leaves Policy)).
-    + exact (Named j d child bound os Entry Fixed Built a m Eq Policy).
+  exact (BufferedRestart.assemble (extra:=extra) (arms:=arms) raw locate units relocate V providers library provide marks start first
+    Linked Services portable Good Pass Supply Free (JointCallProof.free (extra:=extra) raw locate units relocate V providers library marks) Dynamic external).
 Qed.
 
 (** The caller supplies activation for this particular crossing.

@@ -10,6 +10,7 @@ From Nanofil Require Import Term Syntax Values Memory Semantics ExternalMachine.
 From Backend Require Import Asm Plan Layout Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Flow
   Amd64Procedure Amd64ProcedureLoop Amd64File Gimso SelectTerms SelectRuntime SelectImport SelectRep SelectFile
   SelectCrossEdge SelectIndirectLink FunctionImage ImageViews SelectContext FileCuts NextChoice Located OpenLocated SelectDriver.
+From Backend Require SendCut.
 Import ListNotations.
 Local Open Scope Z_scope.
 Section PrivateRoots.
@@ -48,6 +49,8 @@ Hypothesis At : label_pc (code A) (SelectLibrarySpan.symbol_for n tag) = Some en
 Hypothesis Send : SelectLibrarySpan.send_pc (code A) n tag args entry = Some send.
 Variable start : id.
 Variable first : function_call.
+Variable evidence : @SendCut.evidence count.
+Hypothesis Ordinary : SendCut.ordinary (extra:=extra) raw V providers evidence.
 
 Definition answer c l u b xs F childD j (v : machine) :=
       SelectCrossProtect.slots_at (BufferedOrigin.lender c) v /\ exists o t,
@@ -56,7 +59,7 @@ Definition answer c l u b xs F childD j (v : machine) :=
         F (rebind w childD) (env (files j)) child k v o t /\ Joint.receipt (extra:=extra) raw V providers i D l site xs o t.
 
 Definition sent c l u b xs F childD := exists j, provider n = Some j /\
-  JointInvariant.remote (extra:=extra) (JointFamilies.ptr arms) raw locate units relocate V providers start first i D how c p generic_line u
+  JointInvariant.remote_by (extra:=extra) (JointFamilies.ptr arms) raw locate units relocate V providers start first evidence i D how c p generic_line u
     (answer c l u b xs F childD j).
 
 (** The checker tests the continuation immediately after the setup
@@ -66,7 +69,7 @@ Lemma transmit c l u b xs F thread childD :
   BufferedOrigin.generic_ask w (program A) (addr A) (table A) c how site b xs (lc_mem l) p u F thread childD ->
   pushable files i p u ->
   (forall j q r, getter_route files locate i j r n -> defines_packet (files j) site -> generic_route L A (files j) site b q ->
-    unique_line files locate i (S p) -> JointInvariant.offer (extra:=extra) raw locate units relocate V providers start first i D j q
+    unique_line files locate i (S p) -> JointInvariant.offer_by (extra:=extra) raw locate units relocate V providers start first evidence i D j q
       how c p generic_line u (answer c l u b xs F childD j)) ->
   sent c l u b xs F childD.
 Proof.
@@ -95,7 +98,7 @@ Proof.
 Qed.
 
 Theorem adapter library provide marks
-    (G : JointFamilies.BeforeRows (extra:=extra) arms raw locate units relocate V providers library provide marks start first)
+    (G : SendCut.named (extra:=extra) (arms:=arms) raw V providers locate units relocate library provide marks start first)
     (Return : JointFamilies.PReturn (extra:=extra) raw locate units relocate V providers start first)
     (Pop : JointFamilies.Pop (extra:=extra) raw V providers) c l u b xs F thread childD :
   JointFamilies.PacketRow (extra:=extra) raw locate units relocate V providers start first i D c how ->
@@ -105,7 +108,7 @@ Theorem adapter library provide marks
 Proof.
   intros Child Cut Ask Push. refine (transmit _ _ _ _ _ _ _ _ Ask Push _).
   intros j q r. exact (PacketNamed.offer_by (extra:=extra) raw locate units relocate V providers library provide marks start first
-    Return Pop G i D c how j q r l site b xs p u F thread childD Child Cut Ask).
+    Return Pop G evidence Ordinary i D c how j q r l site b xs p u F thread childD Child Cut Ask).
 Qed.
 End Send.
 End PrivateRoots.
