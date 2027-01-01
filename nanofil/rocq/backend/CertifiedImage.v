@@ -7,7 +7,7 @@ From Stdlib Require Import List Bool ZArith.
 From Nanofil Require Import Syntax ValidFast.
 From Backend Require Import Asm Amd64Compiled Amd64AuditCompiler Amd64Labels SelectDriver SelectReads.
 From Backend Require Amd64ProcedureLoop Certified CertifiedShared CertifiedStructure ImageBuild ImageEnvironment ImageFold
-  Encode Gimso ImageLines Regs SelectFamilies.
+  Encode Gimso ImageLines Regs SelectFamilies GetterSource SelectGetterLink SelectValidated.
 Local Open Scope Z_scope.
 
 (** The linker's replay checks the listing against the final IR. The
@@ -95,4 +95,42 @@ Proof.
   - apply in_seq in I as [_ I]. destruct (All i I) as [Lines [Labels [env Env]]].
     destruct (File i I) as [Replay Unique]. unfold ImageBuild.check_file.
     rewrite Replay,Lines,(proj2 (labels table base listing points i Unique Lines) Labels),Env. reflexivity.
+Qed.
+
+(** The ordinary compiler need not certify each file before the linker
+    sees it. When the files use string names, the same symbol table
+    that the linker checks also settles the compiler's global lookups.
+    We can therefore check the function bodies and placement together,
+    without assuming that either check has already passed. *)
+Theorem ordinary_image table base source listing points count :
+  (forall i, (i < count)%nat -> Gimso.validated (source i) /\
+    GetterSource.result SelectGetterLink.string_name (source i) /\
+    (exists os, force_pieces (Regs.module_code_allocated (source i)) = Some os /\ listing i = output_lines os) /\
+    (exists pad obj, Encode.encode_lines pad (listing i) = inl obj)) ->
+  (ImageBuild.check table base source listing points count = true /\
+    (forall i, (i < count)%nat -> CertifiedShared.checked (source i) = Some (listing i)) <->
+   0 <= base < 2^48 /\ forall i, (i < count)%nat ->
+     ImageLines.checked (listing i) (points i) = true /\
+     (forall n s, nth_error (listing i) n = Some (Label (LSym s)) ->
+       ImageEnvironment.symbol table i s = Some (base + ImageLines.offset (points i) n)) /\
+     (exists env, ImageEnvironment.candidate table ImageBuild.inert i (source i) = Some env) /\
+     SelectValidated.bodies false false (source i)).
+Proof.
+  intro Compiled.
+  assert (Bodies : forall i, (i < count)%nat ->
+    (exists env, ImageEnvironment.candidate table ImageBuild.inert i (source i) = Some env) ->
+    (CertifiedShared.checked (source i) = Some (listing i) <-> SelectValidated.bodies false false (source i))).
+  { intros i I [[ge rt] Table].
+    destruct (Compiled i I) as (V & Names & (os & Built & Same) & pad & obj & Enc).
+    rewrite Same in Enc |- *. rewrite (CertifiedStructure.checked _ _ _ _ V Built Enc).
+    exact (SelectGetterLink.named_module Names Table V Built Enc). }
+  split.
+  - intros [Image All]. apply (placement _ _ _ _ _ _ All) in Image as [Base Files].
+    split; [exact Base|]. intros i I. destruct (Files i I) as (Lines & Labels & Table).
+    exact (conj Lines (conj Labels (conj Table (proj1 (Bodies i I Table) (All i I))))).
+  - intros [Base Files].
+    assert (All : forall i, (i < count)%nat -> CertifiedShared.checked (source i) = Some (listing i)).
+    { intros i I. destruct (Files i I) as (_ & _ & Table & Body). now apply (Bodies i I Table). }
+    split; [apply (placement _ _ _ _ _ _ All)|exact All]. split; [exact Base|].
+    intros i I. destruct (Files i I) as (Lines & Labels & Table & _). exact (conj Lines (conj Labels Table)).
 Qed.
