@@ -129,7 +129,7 @@ Proof.
   set (rel := rep os md record).
   refine (track_by a mode ge (fun _ => True) record c _ l start entry result result (fun _ _ _ _ _ H => H) _ I Actual).
   rewrite (Clear start) by (split; [lia|apply Nat.lt_add_pos_r; apply Nat.lt_0_succ]).
-  refine (PacketGuard.branch (E:=OutsideStep) (result:=result) w md a mode c ge lo l cut rel start ws alloc n (p ++ ".fail")%string sig
+  refine (PacketGuard.branch (E:=OutsideStep) (result:=result) w md a mode c ge lo l cut rel start ws alloc n (p ++ ".fail")%string tag
     (p ++ ".generic")%string send obj addr zs entry Honest Ready Pin Header Fits Send
     (history_at _ _ _ _ _ _ _ _ New) Thread Limit ltac:(fold base; lia) (SelectMixed.mixed_fit _ _ _ _ _ _ _ _ Mixed) Packet
     ltac:(change (stack entry + 8 + pop <= stack base); lia) Fit ltac:(change (pop + alloc + 24 <= stack_slack); unfold stack_slack; lia)
