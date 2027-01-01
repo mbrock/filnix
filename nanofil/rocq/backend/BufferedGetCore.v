@@ -18,9 +18,9 @@ Proof.
   - exact (SelectContext.functions _ _ _ _ Static n Local).
 Qed.
 
-Definition core (E : OpenIR.effect) (result : FileCall.exit_contract) w md os {rt}
-    (a : addresses rt (output_lines os)) ge (mode : routing a) c n (remote : bool) :=
-  forall rep l pc u K ro arrays,
+Definition at_state (E : OpenIR.effect) (result : FileCall.exit_contract) w md os {rt}
+    (a : addresses rt (output_lines os)) ge (mode : routing a) c n (remote : bool) rep l :=
+  forall pc u K ro arrays,
   let s := call_machine c in let line := ins0 "call" [get_operand remote n] in
   let run := run_by mode (OutsideStep:=E) BufferEntry.owned result ge (layout_of md) (cuts os md) rep c in
   validated md -> force_pieces (module_code_allocated md) = Some os -> unique_labels (output_lines os) = true ->
@@ -32,6 +32,9 @@ Definition core (E : OpenIR.effect) (result : FileCall.exit_contract) w md os {r
     (forall x, ~ (limit s - stack_slack <= x < stack u) -> bytes t x = bytes u x) -> intact w (PacketTransfer.physical c) u t) ->
   (forall t, getter_return w md ge (PacketTransfer.physical c) n u l K ro t -> run (cuts os md (S pc)) l (S pc) t) ->
   run false l pc u.
+
+Definition core E result w md os {rt} (a : addresses rt (output_lines os)) ge mode c n remote :=
+  forall rep l, at_state E result w md os a ge mode c n remote rep l.
 
 Definition local := forall E result w md os rt (a : addresses rt (output_lines os)) ge mode c n,
   SelectWeak.object_value w md ge n ->

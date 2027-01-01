@@ -8,7 +8,7 @@ From Backend Require Import Asm Layout Amd64Machine Amd64Flow Amd64ProcedureLoop
   SelectRetained SelectHelper SelectCold SelectGetter SelectGetterRoots SelectCrossEdge FunctionImage ImageViews.
 From Backend Require ImagePolicy SelectRun DirectManifest NextChoice JointInvariant JointFamilies
   DirectGetter DirectProvider BufferedOrigin PacketRoot PacketTransfer ImageOrigin ColdOrigin.
-From Backend Require RootReceive.
+From Backend Require RootReceive ChosenCall.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope Z_scope.
@@ -34,10 +34,13 @@ Let w := active_world V i D.
 Let md := program A.
 Let ge := env A.
 
-Theorem remote c provide n p u l K ro arr :
+Theorem remote {loader} chosen evidence c provide n p u l K ro arr :
   let s := call_machine c in let line := ins0 "call" [plt (getter_symbol (name_text n))] in
   image_linked files locate units relocate -> services_at files locate V i ->
-  JointFamilies.GetOffer (extra:=extra) raw locate units relocate V providers start first ->
+  (forall j q accept, getter_route files locate i j q n ->
+    JointFamilies.Returns.requested raw V providers i D c BufferedOrigin.ordinary j n line u accept ->
+    ChosenCall.offer_with (extra:=extra) (loader:=loader) chosen raw locate units relocate V providers start first
+      evidence i D j q BufferedOrigin.ordinary c p line u accept) ->
   honest w (rt A) -> environment_of md (rt A) ge -> PacketRoot.adapter c = true ->
   PacketRoot.Generic.ready w md c -> DirectGetter.supply files locate relocate V i D (BufferedOrigin.lender c) provide ->
   provide n = true -> (value_only_import md n \/ outside_name md n) ->
@@ -48,7 +51,8 @@ Theorem remote c provide n p u l K ro arr :
   retained_on w md c l u K ro arr -> entry_roots w c l K u ->
   (forall t, kept_regs u t caller_saved -> mapped t = mapped u ->
     (forall x, ~ (limit s - stack_slack <= x < stack u) -> bytes t x = bytes u x) -> intact w (PacketTransfer.physical c) u t) ->
-  exists accept, JointInvariant.request (extra:=extra) pointer raw locate units relocate V providers start first i D BufferedOrigin.ordinary c p line u accept /\
+  exists accept, JointPolicy.request (private:=extra) raw locate units relocate V providers i D BufferedOrigin.ordinary
+    (ChosenCall.policy_with (extra:=extra) (loader:=loader) chosen pointer raw locate units relocate V providers start first evidence i D) c p line u accept /\
     forall t, accept t -> getter_return w md ge (PacketTransfer.physical c) n u l K ro t.
 Proof.
   intros s line Linked Services Offer H Env Test Ready Supply Bind Kind Missing Function At Size Leaves Room State Roots Keep.
@@ -68,7 +72,7 @@ Proof.
   destruct (Accept Keep) as (accept & Request & Resume). exists accept. split; [|exact Resume].
   destruct Room as (Range & Align & Limit & Low & Sep & Access). fold s in Range,Limit,Low,Sep.
   left. right. exists j,q. split; [exact Hit|]. split; [split; [exact Size|split; [lia|apply Access; now left]]|].
-  split; [|exact (Offer i D c BufferedOrigin.ordinary j q p line u n accept Route eq_refl (or_introl Request))].
+  split; [|exact (Offer j q accept Route (or_introl Request))].
   split; [left; right; left; eexists; reflexivity|]. split; [|intros [Bad|Bad]; discriminate].
   intros _ _ key _. right. exists n,(lc_mem l). split; [reflexivity|]. split; [exact Check|]. split; [exact Kind|].
   split; [exact Route|]. split; [exact (history_at _ _ _ _ _ _ _ _ State)|]. split; [exact Limit|].

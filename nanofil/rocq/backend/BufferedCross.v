@@ -11,6 +11,7 @@ From Backend Require Import Asm Layout Amd64Machine Amd64Flow Amd64ProcedureLoop
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope Z_scope.
+From Backend Require JointGetter JointPolicy SendCut PushPlan ChosenCall.
 Section PrivateRoots.
 Context {extra : list Values.ptr}.
 Section Image.
@@ -33,10 +34,10 @@ Let w := active_world V i D.
 Let md := program A.
 Let ge := env A.
 
-Theorem remote c how provide n p u l K ro arr :
+Theorem remote_chosen {loader} chosen (source : @SendCut.evidence count) c how provide n p u l K ro arr :
   let s := call_machine c in let line := ins0 "call" [plt (getter_symbol (name_text n))] in
   image_linked files locate units relocate -> services_at files locate V i ->
-  JointFamilies.GetOffer (extra:=extra) raw locate units relocate V providers start first ->
+  JointGetter.offers_chosen (extra:=extra) (loader:=loader) raw units V providers locate relocate start first chosen source ->
   honest w (rt A) -> environment_of md (rt A) ge -> BufferedOrigin.buffered c = true ->
   FixedSender.ready w md c how -> DirectGetter.supply files locate relocate V i D (BufferedOrigin.lender c) provide ->
   provide n = true -> (value_only_import md n \/ outside_name md n) ->
@@ -47,7 +48,8 @@ Theorem remote c how provide n p u l K ro arr :
   retained_on w md c l u K ro arr -> entry_roots w c l K u ->
   (forall t, kept_regs u t caller_saved -> mapped t = mapped u ->
     (forall x, ~ (limit s - stack_slack <= x < stack u) -> bytes t x = bytes u x) -> intact w (PacketTransfer.physical c) u t) ->
-  exists accept, JointInvariant.request (extra:=extra) pointer raw locate units relocate V providers start first i D how c p line u accept /\
+  exists accept, JointPolicy.request (private:=extra) raw locate units relocate V providers i D how
+    (ChosenCall.policy_with (extra:=extra) (loader:=loader) chosen pointer raw locate units relocate V providers start first source i D) c p line u accept /\
     forall t, accept t -> getter_return w md ge (PacketTransfer.physical c) n u l K ro t.
 Proof.
   intros s line Linked Services Offer H Env Test Ready Supply Bind Kind Missing Function At Size Leaves Room State Roots Keep.
@@ -72,5 +74,7 @@ Proof.
   split; [exact Route|]. split; [exact (history_at _ _ _ _ _ _ _ _ State)|]. split; [exact Limit|].
   split; [rewrite Limit; unfold stack_slack; lia|now split].
 Qed.
+Definition remote_with {loader} := @remote_chosen loader false.
+Definition remote := @remote_with None (PushPlan.actual (extra:=extra) raw V providers).
 End Image.
 End PrivateRoots.

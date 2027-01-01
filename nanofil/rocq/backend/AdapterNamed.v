@@ -29,6 +29,7 @@ From Backend Require AdapterSplit AdapterCases AdapterExit RootCallRow RootRetur
 From Backend Require SendCut PortableChildren JointGetter AdapterSend BufferedSend AdapterPacket AdapterTarget.
 From Backend Require SplitSetup AdapterRedirect AdapterCompiled.
 From Backend Require RootLocalReturn SelectForwardKeep Redirect PacketChoice.
+From Backend Require ChosenCall ColdCarry ColdRequest JointPolicy PushPlan.
 Section PrivateRoots.
 Context {extra : list Values.ptr}.
 Section Image.
@@ -103,22 +104,33 @@ Definition replies x :=
   (route = Joint.thunk -> reply Joint.thunk x) /\ (route = Joint.redirect -> reply Joint.redirect x).
 
 Section Selected.
+Context {loader : option ColdRequest.snapshot}.
+Variable chosen : bool.
 Variable evidence : @SendCut.evidence count.
-Hypothesis SendGetter : getter evidence.
+Variable route : JointPolicy.policy raw locate relocate V providers i.
+Let source_policy reason := ChosenCall.policy_with (extra:=extra) (loader:=loader) chosen (JointFamilies.ptr arms) raw locate units relocate V providers root first reason i D.
+Let ask := JointPolicy.request (private:=extra) raw locate units relocate V providers i D BufferedOrigin.ordinary.
+Hypothesis Promote : forall call pc line u accept, ask (source_policy evidence) call pc line u accept -> ask route call pc line u accept.
+Variable reason : @SendCut.evidence count.
+Hypothesis Give : JointGetter.offers_chosen (extra:=extra) (loader:=loader) raw units V providers locate relocate root first chosen reason.
+Hypothesis SendGetter : forall p n u accept, let line := ins0 "call" [plt (getter_symbol (name_text n))] in
+  ask (source_policy reason) c p line u accept -> ask route c p line u accept.
+Hypothesis NamedGates : SendCut.named_with (extra:=extra) (loader:=loader) (arms:=arms) raw V providers locate units relocate library provide marks root first.
 
 Theorem row_by effect (Erase : LinkedIR.includes effect linked)
     (Leaf : LinkedIR.includes (ColdLinked.framed extra L) effect)
+    (ChosenPath : chosen = true -> effect = ColdLinked.framed extra L)
     (RedirectStep : JointFamilies.Redirect (extra:=extra) raw locate units relocate V providers library marks)
     (ThunkStep : JointFamilies.Thunk (extra:=extra) raw locate units relocate V providers library marks root first Linker Services (JointFamilies.ptr arms))
     (Exit : SendCut.ordinary_by raw V providers effect evidence)
-    (FastReturn : JointReceipt.report (extra:=extra) raw locate units relocate V providers root first effect)
-    (Report : JointFamilies.packet_return (extra:=extra) raw locate units relocate V providers root first effect) :
-  JointInvariant.entry (extra:=extra) raw locate units relocate V providers root first i D c BufferedOrigin.ordinary ->
+    (FastReturn : JointReceipt.report_with (extra:=extra) (loader:=loader) raw locate units relocate V providers root first effect)
+    (Report : JointFamilies.packet_return_with (extra:=extra) (loader:=loader) raw locate units relocate V providers root first effect) :
+  JointInvariant.entry_with (extra:=extra) (loader:=loader) raw locate units relocate V providers root first i D c BufferedOrigin.ordinary ->
   PacketRoot.adapter c = true ->
   forall os (a : addresses (rt A) (output_lines os)) (mode : routing a),
     force_pieces (Regs.module_code_allocated md) = Some os ->
     A = File md (output_lines os) (rt A) a ge (table A) ->
-    policy_of mode = policy_of (SendCut.mode (extra:=extra) raw V providers (JointFamilies.ptr arms) locate units relocate root first evidence Linker Services i D BufferedOrigin.ordinary) ->
+    policy_of mode = policy_of (JointPolicy.mode (private:=extra) raw locate units relocate V providers i D BufferedOrigin.ordinary route Linker (Services i)) ->
     AdapterSplit.with_effect raw V providers i D c os a mode effect
       (fun x => named os x /\ (packet x \/ effect = linked \/ replies x)).
 Proof.
@@ -126,9 +138,9 @@ Proof.
     [(Passed & NoResume & Grant & Choice) Allowed].
   fold provider files A md ge w in X,Fn,List,Match,Cut,Machine,AtStart,Now,Actual,Account,Passed,NoResume.
   pose proof (conj Now (conj Actual Account)) as Inv.
-  pose proof Gates as (All & _ & _ & _ & _ & _ & _ & (Pass & _) & _ & Load & _).
+  pose proof NamedGates as (All & _ & _ & _ & _ & _ & _ & (Pass & _) & _ & Load & _).
   assert (PublicAdapter : BufferedOrigin.fixed_buffer c = false) by (unfold BufferedOrigin.fixed_buffer; now rewrite Test,andb_false_r).
-  destruct (PortableChildren.ordinary raw locate units relocate V providers library provide marks root first Gates i D c PublicAdapter)
+  destruct (PortableChildren.ordinary_with raw locate units relocate V providers library provide marks root first NamedGates i D c PublicAdapter)
     as [DirectChild PacketChild].
   pose proof Entry as (_ & _ & _ & Honest & _).
   pose proof (All i) as Good. fold provider files A in Good.
@@ -236,6 +248,12 @@ Proof.
   pose proof (extend_run _ _ _ _ _ _ Actual (OpenLocated.lift_run _ _ _ _ _ (local_run _ _ _ _ _ Loc))) as Reached.
   pose proof (LiveRows.caller (extra:=extra) raw locate units relocate V providers library provide marks i D c atcall site0 xs u Pass Program Public
     AtCall (project _ Erase _ Reached) Waiting Alive Bank eq_refl (SelectMixed.mixed_values _ _ _ _ _ _ _ _ _ Given)) as Caller.
+  assert (Sent : find_fn ge name = None -> external_target ge name = true -> is_free_name name = false ->
+    ChosenCall.sent extra chosen raw V providers i BufferedOrigin.ordinary c site0 xs (lc_mem atcall)).
+  { intros Find Global Free On. exists atcall. split.
+    - apply ColdCarry.ordinary. now rewrite (ChosenPath On) in Reached.
+    - split; [left; exact (conj eq_refl (conj eq_refl (conj Find (conj Global Free))))|].
+      exact (conj (proj1 (proj2 (proj2 Caller))) eq_refl). }
   assert (Outside : SelectRuntime.outside_name md name).
   { split; [exists (fn x),b,res,args; auto|]. apply negb_true_iff in Kind. exact (conj Direct (conj Alias (conj Get (conj Data Kind)))). }
   set (rel := AdapterCases.either effect w md os a ge mode c).
@@ -269,22 +287,22 @@ Proof.
     - intros e send Label Send gpc v Line Size Quiet0 Limit Mem Page Range Floor Aligned Import Next0.
       destruct Route as [[_ Checked]|(r & key & g & _ & _ & _ & _ & _ & Symbol & Away & _)].
       + apply as_tree. rewrite Policy.
-        refine (JointGetter.visit (extra:=extra) (pointer:=JointFamilies.ptr arms) raw units V providers locate relocate effect i D site0 sig e send All Checked
+        refine (JointGetter.visit_chosen (extra:=extra) (pointer:=JointFamilies.ptr arms) raw units V providers locate relocate effect i D site0 sig e send All Checked
           ltac:(fold provider files A; rewrite Listing; exact Label) ltac:(fold provider files A; rewrite Listing; exact Send)
-          root first Offer Linker Services c BufferedOrigin.ordinary result (cuts os md) rel evidence B atcall v obj (SendGetter _ name v) Listing Outside Import Pin
+          root first Linker Services c BufferedOrigin.ordinary result (cuts os md) rel route chosen reason Give B atcall v obj (SendGetter _ name v) Listing Outside Import Pin
           Line Size Quiet0 Limit Mem Page Range Floor _).
         intros y Pair. specialize (Next0 y Pair). apply as_tree in Next0. now rewrite Policy in Next0.
       + refine (AdapterSend.local_getter a mode effect w ge lo c (cuts os md) rel result name obj atcall _ v Honest Pin NoGetter _ Line Quiet0 Mem Page Range Floor Aligned Import Next0).
         unfold stays. rewrite Policy. refine (getter_here files locate i units relocate name g v Linker _ Symbol Away). fold A. rewrite Listing. exact NoGetter.
     - intros e send Label Send pc0 k0 t F thread childD Ask Page Range Floor Next0. apply as_tree. rewrite Policy.
       destruct Route as [[-> Checked]|(r & key & g & -> & -> & Spec & Ext & NoneAt & _ & _ & Grant & _)].
-      + refine (BufferedSend.transfer_by (extra:=extra) raw units V providers locate relocate i D site0 sig e send root first evidence Linker Services c BufferedOrigin.ordinary result
-          (cuts os md) rel effect Erase Exit library provide marks Gates Report Pop B atcall t binding xs F thread childD obj dst PacketChild Listing Entry Checked Label Send
-          Caller Member (conj Find (conj Global Free)) Honest Ret Pin Header Ask Page Range Floor _).
+      + refine (BufferedSend.transfer_chosen (extra:=extra) raw units V providers locate relocate i D site0 sig e send root first evidence Linker Services c BufferedOrigin.ordinary result
+          (cuts os md) rel chosen route Promote effect Erase Exit library provide marks NamedGates Report Pop B atcall t binding xs F thread childD obj dst PacketChild Listing Entry Checked Label Send
+          Caller (Sent Find Global Free) Member (conj Find (conj Global Free)) Honest Ret Pin Header Ask Page Range Floor _).
         intros y Reply. specialize (Next0 y Reply). apply as_tree in Next0. now rewrite Policy in Next0.
       + fold provider files A in Ext. rewrite Listing in Ext.
-        refine (BufferedSend.library_call_by (extra:=extra) raw units V providers locate relocate i D site0 send root first evidence Linker Services c BufferedOrigin.ordinary result (cuts os md)
-          rel effect Leaf library provide marks Gates Runtime B x atcall t binding xs F thread childD r obj key Listing Entry Grant Spec Ext Caller Member NoneAt
+        refine (BufferedSend.library_call_with (extra:=extra) raw units V providers locate relocate i D site0 send root first Linker Services c BufferedOrigin.ordinary result (cuts os md)
+          rel route effect Leaf library provide marks NamedGates Runtime B x atcall t binding xs F thread childD r obj key Listing Entry Grant Spec Ext Caller Member NoneAt
           (conj Find (conj Global Free)) Honest Pin Header Ask Range Floor _).
         intros y Reply. specialize (Next0 y Reply). apply as_tree in Next0. now rewrite Policy in Next0.
     - exists b. auto.
@@ -300,7 +318,7 @@ Proof.
   destruct (SelectOutsideForm.thunk_spec _ _ _ _ _ Thunk) as (_ & e & exit & Label & _ & Out & Setup & Fast & End).
   change (label_pc (output_lines os) target = Some e) in Label. rewrite Target in Label. injection Label as <-.
   destruct Cases as [(Route & Owner & Run)|Branch].
-  { refine (AdapterThunk.segment_by (extra:=extra) raw locate units relocate V providers i D c library provide marks root first Linker Services evidence Gates Entry os a mode Listing Policy ThunkStep base effect Leaf x _
+  { refine (AdapterThunk.segment_by (extra:=extra) raw locate units relocate V providers i D c library provide marks root first Linker Services route NamedGates Entry os a mode Listing Policy ThunkStep base effect Leaf x _
       s u (start os x) (fn x) st locals (b_label b) lead rest (b_jump b) cs m fuel (lowered x) rc d name sig args xs zs entry exit
       Honest Test (conj Route (conj Grant (ex_intro _ sig Request))) Owner Run Caller Outside Inv State Neg Skip Member Older Plan Ctx Linked Depth Local Home Mixed Room
       NoGetter Target Out Setup Fast End Len Here _ _ _ _).
@@ -325,8 +343,8 @@ Proof.
     assert (Label : label_pc (output_lines os) target <> None) by congruence.
     destruct Branch as [[Route Extra]|(Packet & j & pair & Owner & Fast0)].
     + refine (AdapterRedirect.cross (extra:=extra) raw locate units relocate V providers i D c library provide marks root first Linker Services
-          effect Leaf evidence Gates RedirectStep Entry (AdapterExit.local effect w ge) os a mode Listing Policy x sig base atcall site0 (lowered x) rc s u
-          (start os x) v p xs zs d _ Route _ Grant Request Extra Caller Test Now Reached Account AtCall Again Residents Alive Range Honest State2 ReadyAt
+          route effect Leaf NamedGates RedirectStep Entry (AdapterExit.local effect w ge) os a mode Listing Policy x _ sig base atcall site0 (lowered x) rc s u
+          (start os x) v p xs zs d _ Route Grant Request Extra Caller Test Now Reached Account AtCall Again Residents Alive Range Honest State2 ReadyAt
           Member Older Plan Ctx Linked Depth Home eq_refl eq_refl Given Space Prepared Bound Line Label Open _ _ _).
       { destruct Allowed as [Eq|[_ Reply]]; [now left|right; exact (Reply Route)]. }
       all: rewrite <- Resume,Len; cbn [site0 site_args].
@@ -334,8 +352,8 @@ Proof.
       * exact Done.
       * intros; apply Next; reflexivity.
     + refine (AdapterCompiled.cross (extra:=extra) raw locate units relocate V providers i D c library provide marks root first Linker Services
-          effect Erase evidence Exit Gates DirectChild FastReturn Pop Entry (AdapterExit.local effect w ge) os a mode Listing Policy x sig j pair base atcall site0 (lowered x) rc s u
-          (start os x) v p xs zs d _ Request Packet Owner Fast0 Outside Sig Caller Test Now Reached Account AtCall Again Residents Alive Range Honest State2 ReadyAt
+          effect Erase evidence Exit chosen route (Promote c) NamedGates DirectChild FastReturn Pop Entry (AdapterExit.local effect w ge) os a mode Listing Policy x sig j pair base atcall site0 (lowered x) rc s u
+          (start os x) v p xs zs d _ Request Packet Owner Fast0 Outside Sig Caller Sent Test Now Reached Account AtCall Again Residents Alive Range Honest State2 ReadyAt
           Member Older Plan Ctx Linked Depth Home eq_refl eq_refl Given Space Prepared Bound Line Label Open _ _ _).
       all: rewrite <- Resume,Len; cbn [site0 site_args].
       * exact Straight.
@@ -344,6 +362,9 @@ Proof.
 Qed.
 
 End Selected.
+
+Let previous := JointInvariant.policy_by (extra:=extra) (JointFamilies.ptr arms) raw locate units relocate V providers root first.
+Let legacy := PushPlan.actual (extra:=extra) raw V providers.
 
 Corollary row : JointInvariant.entry (extra:=extra) raw locate units relocate V providers root first i D c BufferedOrigin.ordinary ->
   PacketRoot.adapter c = true ->
@@ -354,7 +375,8 @@ Corollary row : JointInvariant.entry (extra:=extra) raw locate units relocate V 
     AdapterSplit.row (extra:=extra) raw V providers i D c os a mode (named os).
 Proof.
   intros Entry Test os a mode Built Listing Policy x l p u inner Site Cut Reach Start Now Path Book Call.
-  exact (row_by original OriginalGetter linked (fun _ _ _ _ _ _ h => h) (ColdLinked.linked extra L) Redirects Thunks
+  exact (row_by (loader:=None) false original (previous original i D) (fun _ _ _ _ _ h => h) legacy Offer OriginalGetter Gates
+    linked (fun _ _ _ _ _ _ h => h) (ColdLinked.linked extra L) ltac:(discriminate) Redirects Thunks
     (SendCut.ordinary_return (extra:=extra) raw V providers original OrdinaryExit) DirectReturn Return Entry Test os a mode Built Listing Policy
     x l p u inner Site Cut Reach Start Now Path Book (conj Call (or_intror (or_introl eq_refl)))).
 Qed.
@@ -375,7 +397,8 @@ Proof.
   assert (Visit : getter actual).
   { intros pc n v accept. exact (SendCut.request_actual (extra:=extra) raw V providers framed (ColdLinked.linked extra L)
       (JointFamilies.ptr arms) locate units relocate root first Linker Services i D BufferedOrigin.ordinary c pc _ v accept). }
-  refine (row_by actual Visit _ (ColdLinked.linked extra L) (fun _ _ _ _ _ _ h => h)
+  refine (row_by (loader:=None) false actual (previous actual i D) (fun _ _ _ _ _ h => h) legacy Offer Visit Gates
+    _ (ColdLinked.linked extra L) (fun _ _ _ _ _ _ h => h) ltac:(discriminate)
     (JointCallProof.redirect (extra:=extra) raw locate units relocate V providers library marks)
     (JointStaying.Thunk (extra:=extra) raw locate units relocate V providers library marks root first Linker Services)
     (SendCut.ordinary_actual raw V providers framed)

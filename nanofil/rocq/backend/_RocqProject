@@ -2281,6 +2281,7 @@ PacketStep.v
 FlatSlots.v
 CallerCut.v
 SendCut.v
+ChosenCall.v
 PacketNamed.v
 FixedSend.v
 LiveRows.v
@@ -2950,6 +2951,10 @@ ColdFixedHistory.v
 ColdFixedRoots.v
 ColdFixedRun.v
 ColdOrdinaryGetter.v
+ColdBufferedGetter.v
+ColdBuffered.v
+ColdAdapterGetter.v
+ColdAdapterCases.v
 ColdRestart.v
 ColdDirect.v
 ColdBuffer.v

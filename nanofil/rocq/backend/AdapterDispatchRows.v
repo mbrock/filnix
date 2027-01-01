@@ -29,7 +29,7 @@ Variable start : id.
 Variable first : function_call.
 Let owner := DirectManifest.owner providers.
 Let files := NextChoice.image raw owner V.
-Let E := LinkedIR.E_link_roots extra (NextChoice.links files owner).
+Context {E : OpenIR.effect}.
 Variable i : id.
 Variable D : footprint.
 Variable c : function_call.
@@ -40,7 +40,7 @@ Let ge := env A.
 Variable os : list (list (list line)).
 Variable a : addresses (rt A) (output_lines os).
 Variable m : routing a.
-Let row (fam : plan_item -> bool) := AdapterSplit.row (extra:=extra) raw V providers i D c os a m (fun x => fam x = true).
+Let row (fam : plan_item -> bool) := AdapterSplit.with_effect raw V providers i D c os a m E (fun x => fam x = true).
 Let handles (fam : plan_item -> bool) := AdapterCases.handles E w md os a ge m c [] (fun x _ => fam x = true).
 Let arrival := ArrivalSetup.handler (OutsideStep:=E) w md os a ge m.
 
@@ -61,8 +61,8 @@ Proof.
 Qed.
 
 
-Lemma dispatch : FunctionImage.built A ->
-  PacketRoot.adapter c = true -> JointInvariant.entry (extra:=extra) raw locate units relocate V providers start first i D c BufferedOrigin.ordinary ->
+Lemma dispatch {loader} : FunctionImage.built A ->
+  PacketRoot.adapter c = true -> JointInvariant.entry_with (extra:=extra) (loader:=loader) raw locate units relocate V providers start first i D c BufferedOrigin.ordinary ->
   force_pieces (module_code_allocated md) = Some os -> row (Dispatch.handles md).
 Proof.
   intros G Test Entry Built.

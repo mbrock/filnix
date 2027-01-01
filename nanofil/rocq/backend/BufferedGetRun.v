@@ -4,7 +4,7 @@
 From Backend Require BufferedItems BufferedUpdate FixedPublic BufferedBase BufferedFrame FixedSender
   BufferedOrigin SelectRun LocatedCuts SelectRuntime SelectAllocForm SelectMapLocal SelectWeak
   SelectFunctionGet SelectLocalHeapWrite SelectLocalKeep SelectLocalState RootPointerHomes
-  BufferedGetCall BufferedGetSetup BufferedGetCore RootPush ProviderLoan.
+  BufferedGetCall BufferedGetSetup BufferedGetCore RootPush ProviderLoan OpenLocated.
 From Stdlib Require Import List String ZArith Bool Relations Lia.
 From Nanofil Require Import Term Maps Syntax Values Memory Semantics Dominance.
 From Backend Require Import Asm Plan Layout Regs Fuse Amd64Word Amd64Memory Amd64Machine
@@ -31,7 +31,9 @@ Theorem row (mode : routing a) c how : BufferedOrigin.buffered c = true ->
     0 <= loc < size_modulus S64) ->
   BufferedItems.row OutsideStep w md os a ge mode how c (fun x => fam_get md x = true /\
     forall n (remote:bool), external_name x = (if remote then Some n else None) -> copies_global md n ->
-    (remote = false -> SelectWeak.object_value w md ge n) -> BufferedGetCore.core OutsideStep (BufferedBase.result OutsideStep w ge) w md os a ge mode c n remote).
+    (remote = false -> SelectWeak.object_value w md ge n) -> forall rep l,
+    OpenLocated.open_reached OutsideStep md ge c l ->
+    BufferedGetCore.at_state OutsideStep (BufferedBase.result OutsideStep w ge) w md os a ge mode c n remote rep l).
 Proof.
   intros Adapter Honest Environment Built Labels Origins x l pc u inner Site Cut Machine _ Inv OpenPath Account [Ok Core].
   pose proof Inv as [Facts Outside Origin (Valid & Plain & Reads & Env) Path Replay Map Anchor _ Phase Roots Locals _].
@@ -114,7 +116,7 @@ Proof.
       pose proof (linked_function_value _ _ _ Environment _ _ Local Sym) as Lookup. rewrite Z.sub_add in Lookup. now exists v. }
     refine (BufferedGetCall.getter_roots_by (how:=how) a c inner ge mode rel (S (S (start os x))) _ w md K ro arrays n remote entry (fn x) st locals cs (b_label b) ins (b_jump b) m fuel (lowered x) (context x)
       Valid Plain Reads Built Labels Environment Honest Setup Outside (KeepAnchor (set_reg S64 RSI loc (set_reg S64 RDI (tls (call_machine c)) u)) ltac:(unfold local_bytes; intros; reflexivity))
-      (Core n remote ltac:(unfold external_name; rewrite Act; destruct remote; reflexivity) Copied LocalValue) At Plan Ctx Check Prepared Back Before Current Parents
+      (Core n remote ltac:(unfold external_name; rewrite Act; destruct remote; reflexivity) Copied LocalValue rel _ OpenPath) At Plan Ctx Check Prepared Back Before Current Parents
       ltac:(eapply SelectMapLocal.same_words; [| |exact Scanned]; reflexivity) Free TLS Addr Reach Call Room _).
     clear Copy. intros t base cap more ro' arr after Lookup Held AX DX Mapped Frame Retained Live' Wait' Slots Lock Root OldStack Trace KeepWords. rewrite Interior by lia.
     destruct (here _ _ _ _ _ _ _ _ Frame) as (pl & rc & Plan' & Ctx' & Body).

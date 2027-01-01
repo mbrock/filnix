@@ -24,8 +24,9 @@ Variable start : id.
 Variable first : function_call.
 Let owner := DirectManifest.owner providers.
 Let files := NextChoice.image raw owner V.
-Let E := LinkedIR.E_link_roots extra (NextChoice.links files owner).
-Let entry := JointInvariant.entry (extra:=extra) raw locate units relocate V providers start first.
+Context {E : OpenIR.effect}.
+Context {loader : option ColdRequest.snapshot}.
+Let entry := JointInvariant.entry_with (extra:=extra) (loader:=loader) raw locate units relocate V providers start first.
 Section Rows.
 Variable i : id.
 Variable D : footprint.
@@ -39,7 +40,7 @@ Variable a : addresses (rt A) (output_lines os).
 Variable m : routing a.
 Theorem local_declaration : PacketRoot.adapter c = true -> entry i D c BufferedOrigin.ordinary ->
   force_pieces (module_code_allocated md) = Some os ->
-  AdapterSplit.row (extra:=extra) raw V providers i D c os a m (fun x => SelectLocalInit.fam_local x = true).
+  AdapterSplit.with_effect raw V providers i D c os a m E (fun x => SelectLocalInit.fam_local x = true).
 Proof.
   intros Test (_ & _ & _ & Honest & _) Built x l p u inner Site Cut Prefix Start Now Path Bank Ok.
   exact (RootDeclaration.run E w md os a ge m Built (linked_origins _ _ Honest) x c inner l p u Test Ok Site Prefix Now Path Bank).

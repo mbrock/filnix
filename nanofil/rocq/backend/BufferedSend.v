@@ -4,7 +4,7 @@
 From Backend Require BufferedOrigin BufferedPaid BufferedTransmit SelectLibrarySpan SelectThunkPacket
   LinkedIR CallerCut SelectCall LiveReturn JointInvariant JointFamilies Joint DirectManifest SendCut
   BufferEntry PacketVisit SelectRun JointGetter AdapterPacket FastRoom NativeEntry SelectSignatures
-  LibraryGeneric LibraryMixed ColdProduce ColdLinked.
+  LibraryGeneric LibraryMixed ColdProduce ColdLinked JointPolicy ColdRequest.
 From Stdlib Require Import List String ZArith Lia.
 From Stdlib Require Fin.
 From Nanofil Require Import Term Syntax Values Memory Semantics ExternalMachine.
@@ -15,6 +15,7 @@ From Backend Require Import Asm Plan Layout Amd64Word Amd64Memory Amd64Machine A
 From Stdlib Require Import Relations.
 Import ListNotations.
 Local Open Scope Z_scope.
+From Backend Require ChosenCall.
 Section PrivateRoots.
 Context {extra : list Values.ptr}.
 Section Send.
@@ -52,7 +53,6 @@ Variable how : BufferedOrigin.binding.
 Variable result : FileCall.exit_contract.
 Variable cut : nat -> bool.
 Variable rep : function_call -> lconfig -> nat -> machine -> Prop.
-Let policy := policy_of (SendCut.mode (extra:=extra) raw V providers (JointFamilies.ptr arms) locate units relocate start first evidence Linked Services i D how).
 
 Lemma access l u obj dest : let s := call_machine c in
   honest w (rt A) -> function_lower w n = Some obj -> generic_header w obj dest ->
@@ -73,16 +73,26 @@ Proof.
     injection Write as <- <- <-. left. left. fold s. intuition lia.
 Qed.
 
-Lemma transfer_by effect (Erase : LinkedIR.includes effect E) (Exit : SendCut.ordinary_by raw V providers effect evidence) library provide marks
-    (G : SendCut.named (extra:=extra) (arms:=arms) raw V providers locate units relocate library provide marks start first)
-    (Return : JointFamilies.packet_return (extra:=extra) raw locate units relocate V providers start first effect)
+Section Loaded.
+Context {loader : option ColdRequest.snapshot}.
+Variable chosen : bool.
+Variable route : JointPolicy.policy raw locate relocate V providers i.
+Let policy := policy_of (JointPolicy.mode (private:=extra) raw locate units relocate V providers i D how route Linked (Services i)).
+Hypothesis Promote : forall origin pc line u accept,
+  JointPolicy.request (private:=extra) raw locate units relocate V providers i D how
+    (ChosenCall.policy_with (extra:=extra) (loader:=loader) chosen (JointFamilies.ptr arms) raw locate units relocate V providers start first evidence i D) origin pc line u accept ->
+  SelectRun.request policy origin pc line u accept.
+Lemma transfer_chosen effect (Erase : LinkedIR.includes effect E) (Exit : SendCut.ordinary_by raw V providers effect evidence) library provide marks
+    (G : SendCut.named_with (extra:=extra) (loader:=loader) (arms:=arms) raw V providers locate units relocate library provide marks start first)
+    (Return : JointFamilies.packet_return_with (extra:=extra) (loader:=loader) raw locate units relocate V providers start first effect)
     (Pop : JointFamilies.Pop (extra:=extra) raw V providers) (B:file) l u b xs F thread childD obj dest :
   let k := address_of (addr B) (S p) in let s := call_machine c in
-  JointFamilies.PacketRow (extra:=extra) raw locate units relocate V providers start first i D c how -> A = B -> JointInvariant.entry (extra:=extra) raw locate units relocate V providers start first i D c how ->
+  JointFamilies.PacketRow_with (extra:=extra) (loader:=loader) raw locate units relocate V providers start first i D c how -> A = B -> JointInvariant.entry_with (extra:=extra) (loader:=loader) raw locate units relocate V providers start first i D c how ->
   NextChoice.check files provider locate relocate V i site sig = true ->
   label_pc (code B) (SelectLibrarySpan.symbol_for n tag) = Some entry ->
   SelectLibrarySpan.send_pc (code B) n tag args entry = Some send ->
   CallerCut.cut (extra:=extra) raw V providers i D how c l site xs ->
+  ChosenCall.sent extra chosen raw V providers i how c site xs (lc_mem l) ->
   In (IFunc (lf_fn (lc_frame l))) (program A) ->
   (find_fn (env A) n = None /\ external_target (env A) n = true /\ is_free_name n = false) ->
   honest w (rt B) -> fn_ret (callee b) = Abi.result_ret (site_result site) ->
@@ -93,18 +103,18 @@ Lemma transfer_by effect (Erase : LinkedIR.includes effect E) (Exit : SendCut.or
   (forall v, AdapterPacket.reply effect w (env A) c l site xs F (rebind w childD) (invoke b xs (lc_mem l) u k) k v ->
     run B (cut (S p)) l (S p) v) -> run B false l p u.
 Proof.
-  intros k s Child Eq Entry Check At Send Cut Member Target Honest Ret Lower Header Ask Page Range Low tree Next.
+  intros k s Child Eq Entry Check At Send Cut Sent Member Target Honest Ret Lower Header Ask Page Range Low tree Next.
   subst B. pose proof G as (Built & _ & _ & _ & Laws & _ & _ & _ & _ & Load & _).
   pose proof Ask as (_ & _ & _ & Pin & _ & _ & _ & Call & _ & _ & _ & Bound & _).
-  destruct (BufferedTransmit.adapter (extra:=extra) raw units V providers locate relocate effect Erase i D how site sig entry send Built Check (Load i site sig)
-    At Send start first evidence Exit library provide marks G Return Pop c l u b xs F thread childD Child Cut Ask (conj Bound (conj (proj1 Range) Page)))
+  destruct (BufferedTransmit.adapter_chosen (extra:=extra) raw units V providers locate relocate effect Erase i D how site sig entry send Built Check (Load i site sig)
+    At Send start first evidence Exit chosen library provide marks G Return Pop c l u b xs F thread childD Child Cut Sent Ask (conj Bound (conj (proj1 Range) Page)))
     as (j & Owner & Remote).
-  refine (JointGetter.transfer (extra:=extra) (pointer:=JointFamilies.ptr arms) raw units V providers locate relocate effect i D start first Linked Services c how
-    result cut rep evidence A l p u _ _ _ _ evidence Call _ Remote (fun r => r) _).
+  refine (JointGetter.transfer_chosen (extra:=extra) (pointer:=JointFamilies.ptr arms) raw units V providers locate relocate effect i D start first Linked Services c how
+    result cut rep route chosen A l p u _ _ _ _ evidence Call _ Remote (Promote _ _ _ _ _) _).
   - exact (access l u obj dest Honest Lower Header Pin Range Low).
   - intros v [_ (o & t & Packet & Receipt)]. apply Next.
-    destruct (SendCut.live_before (extra:=extra) raw V providers i locate units relocate library provide marks start first D c how
-      l site xs G Entry Cut Target) as (_ & _ & Live).
+    destruct (SendCut.live_with (extra:=extra) raw V providers i locate units relocate start first D c how
+      l site xs (SendCut.named_image_with _ _ _ _ _ _ _ _ _ _ _ G) Entry Cut Target) as (_ & _ & Live).
     destruct Receipt as (Accepted & Paid & More).
     destruct (LiveReturn.resume (extra:=extra) raw V providers i D c l site xs o t Live
       (conj (conj (Erase _ _ _ _ _ _ (proj1 Accepted)) (proj2 Accepted)) (conj Paid More))) as [Bank Keep].
@@ -116,15 +126,12 @@ Proof.
     repeat (split; [assumption|]). intros Has _.
     apply (FastRoom.pending c w _ _ Paid); [apply (proj1 (Laws i))|apply (proj2 (Laws i))]; eexists; split; eassumption.
 Qed.
-Definition transfer := transfer_by E (fun _ _ _ _ _ _ h => h)
-  (SendCut.ordinary_return (extra:=extra) raw V providers evidence Ordinary).
-Definition framed_transfer := transfer_by (ColdLinked.framed extra L) (ColdLinked.linked extra L).
-Lemma library_call_by effect (Project : LinkedIR.includes (ColdLinked.framed extra L) effect) library provide marks
-    (G : SendCut.named (extra:=extra) (arms:=arms) raw V providers locate units relocate library provide marks start first)
+Lemma library_call_with effect (Project : LinkedIR.includes (ColdLinked.framed extra L) effect) library provide marks
+    (G : SendCut.named_with (extra:=extra) (loader:=loader) (arms:=arms) raw V providers locate units relocate library provide marks start first)
     (Generic : JointFamilies.Generic (extra:=extra) raw locate units relocate V providers library marks start first Linked Services (JointFamilies.ptr arms))
     (B:file) x l u b xs F thread childD r obj key :
   let k := address_of (addr B) (S p) in let s := call_machine c in
-  A = B -> JointInvariant.entry (extra:=extra) raw locate units relocate V providers start first i D c how ->
+  A = B -> JointInvariant.entry_with (extra:=extra) (loader:=loader) raw locate units relocate V providers start first i D c how ->
   SelectSignatures.grant (extra:=extra) raw locate units relocate V providers library marks i D c how x Joint.generic site ->
   library i n = Some r -> external_at (addr B) (LibraryMixed.destination r) = Some key ->
   CallerCut.cut (extra:=extra) raw V providers i D how c l site xs ->
@@ -139,7 +146,7 @@ Lemma library_call_by effect (Project : LinkedIR.includes (ColdLinked.framed ext
 Proof.
   intros k s Eq Entry Grant Spec Ext Cut Member Miss Target Honest Lower Header Ask Range Low tree Next. subst B.
   pose proof Ask as (_ & _ & _ & Pin & _ & _ & _ & Call & _).
-  pose proof (NativeEntry.binding (extra:=extra) _ _ _ _ _ _ _ _ _ _ _ _ (proj1 Entry)) as Tie.
+  pose proof (NativeEntry.binding_with (extra:=extra) _ _ _ _ _ _ _ _ _ _ _ _ (proj1 Entry)) as Tie.
   destruct (Generic i D c how x site b xs _ p u F thread childD r obj key Grant Tie Spec Lower Ext Ask)
     as (_ & _ & Stay & Step).
   eapply SelectRun.local_step; [exact Call|left; exact (access l u obj _ Honest Lower Header Pin Range Low)|exact Stay| | |].
@@ -147,7 +154,7 @@ Proof.
     change (file_step (addr A) h p generic_line u = Some (Amd64File.Go j,v)) in Go. rewrite Go in Step.
     destruct Step as [(y & Eq & o & t & Delivery & Safe)|(why & Bad & _)]; [|discriminate]. injection Eq as -> ->.
     exists l. split; [apply rt_refl|]. apply Next.
-    destruct (BufferedPaid.receive (extra:=extra) raw locate units relocate V providers i D c how library provide marks start first l site xs o t
+    destruct (BufferedPaid.receive_with (extra:=extra) raw locate units relocate V providers i D c how library provide marks start first l site xs o t
       G Entry Cut Member Miss Target (proj1 (proj1 Safe))) as (_ & Paid & Keep & Bank & Pending).
     destruct (ColdProduce.accept extra L _ _ _ _ _ _ Miss Safe) as [Strong Boundary].
     assert (Accepted : LinkedIR.accepted effect (env A) site xs (lc_mem l) o t)
@@ -159,6 +166,15 @@ Proof.
     destruct Step as [(y & Bad & _)|(reason & Eq & Stop)]; [discriminate|]. injection Eq as -> ->. now left.
   - intros h _. destruct (Step h) as [(v & Go & _)|(why & Halt & _)]; eauto.
 Qed.
+End Loaded.
+Definition transfer_with {loader} route Promote effect Erase Exit library provide marks G Return Pop B l u b xs F thread childD obj dest Child Eq Entry Check At Send Cut :=
+  @transfer_chosen loader false route Promote effect Erase Exit library provide marks G Return Pop B l u b xs F thread childD obj dest Child Eq Entry Check At Send Cut ltac:(intros; discriminate).
+Let route := JointInvariant.policy_by (extra:=extra) (JointFamilies.ptr arms) raw locate units relocate V providers start first evidence i D.
+Definition transfer_by := @transfer_with None route (fun _ _ _ _ _ ask => ask).
+Definition transfer := transfer_by E (fun _ _ _ _ _ _ h => h)
+  (SendCut.ordinary_return (extra:=extra) raw V providers evidence Ordinary).
+Definition framed_transfer := transfer_by (ColdLinked.framed extra L) (ColdLinked.linked extra L).
+Definition library_call_by := @library_call_with None route.
 Definition library_call := library_call_by E (ColdLinked.linked extra L).
 Definition framed_call := library_call_by (ColdLinked.framed extra L) (fun _ _ _ _ _ _ h => h).
 End Send.

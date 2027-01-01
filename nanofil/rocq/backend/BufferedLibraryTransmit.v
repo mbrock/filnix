@@ -20,8 +20,7 @@ Local Open Scope Z_scope.
 Section PrivateRoots.
 Context {extra : list Values.ptr}.
 Section Import.
-Variable L : LinkedIR.links.
-Local Abbreviation OutsideStep := (LinkedIR.E_link_roots extra L).
+Variable OutsideStep : OpenIR.effect.
 Context (w : SelectRuntime.world) (md : Syntax.module) (os : list (list (list line)))
   {rt : linkage} (a : addresses rt (output_lines os)) (ge : genv)
   (c : function_call).
@@ -39,7 +38,7 @@ Definition history (current : lconfig -> nat -> machine -> Prop) (path replay : 
   (exists apc, line_at a (caller_pc base) = Some apc) /\ FixedSender.backed c u /\ resident w md c l u /\
   body_history md l /\ forall next, local_path ge lo [] l next -> path next /\ replay next.
 
-Lemma ordinary (test : BufferedOrigin.buffered c = true) mode :
+Lemma ordinary_effect (test : BufferedOrigin.buffered c = true) mode :
   history (BufferedInvoke.indexed (how:=how) w md os a ge root OutsideStep mode c)
     (reached md ge c) (open_replay LinkedIR.E_boundary md ge c).
 Proof.
@@ -59,7 +58,7 @@ Qed.
 (** Source locations before the call emit no instructions. We follow
     them in the IR so the thunk receives the roots at the call itself.
     The argument packet still refers to the roots before those steps. *)
-Theorem transmit_access {current path replay} (History : history current path replay) mode (LocalExit : SelectCall.local_exit result) s u pc f st locals label lead rest j cs m fuel pl rc d n symbol args xs zs start :
+Theorem transmit_access_effect {current path replay} (History : history current path replay) mode (LocalExit : SelectCall.local_exit result) s u pc f st locals label lead rest j cs m fuel pl rc d n symbol args xs zs start :
   let res := binding_of rc d in let call := mkCallSite label res n args rest j in
   let body := Call res (Global n) args :: rest in
   let initial := mkLConfig (mkLFrame f st locals None (Exec label (lead ++ body) j)) cs m fuel in
@@ -153,7 +152,14 @@ Proof.
   refine (Next ls entry K ro arrays Reach Again ltac:(rewrite Address; exact Return) NZ Sep
     After Saved SP Base ltac:(lia) Aligned' Map ltac:(intros; apply Bytes; lia) Locals (proj1 Current) Live Packet Retained New Slots Scan Lock Child Parents Linked Frames All).
 Qed.
-Definition transmit_by test mode := transmit_access (ordinary test mode) mode.
+Definition transmit_effect test mode := transmit_access_effect (ordinary_effect test mode) mode.
 End Transfer.
 End Import.
+Variable L : LinkedIR.links.
+Definition ordinary := ordinary_effect (LinkedIR.E_link_roots extra L).
+Definition transmit_access := transmit_access_effect (LinkedIR.E_link_roots extra L).
+Definition transmit_by := transmit_effect (LinkedIR.E_link_roots extra L).
 End PrivateRoots.
+Arguments ordinary {extra} L w md os {rt} a ge c root {how}.
+Arguments transmit_access {extra} L w md os {rt} a ge c root result rep {current path replay}.
+Arguments transmit_by {extra} L w md os {rt} a ge c root {how}.

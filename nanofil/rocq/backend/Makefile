@@ -412,7 +412,7 @@ AMD64 = Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Asm Amd64Xmm Amd64Tota
   MarkCall MarkRoute LiveCut JointReceipt JointPacketReceipt \
   GetterState GetterMatch GetterVisit JointStaying JointMoves \
   RawPlan RawReject PacketStatic PacketReady PacketStep \
-  FlatSlots CallerCut SendCut PacketNamed FixedSend LiveRows \
+  FlatSlots CallerCut SendCut ChosenCall PacketNamed FixedSend LiveRows \
   FastRoom FastStatic FastOffer FastCross FastRow \
   JointItems OutsideCases \
   JointSend JointSegment RowsAtCut RuntimePath FixedFree NamedRoutes \
@@ -547,6 +547,7 @@ AMD64 = Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Asm Amd64Xmm Amd64Tota
   ColdScan ColdEntryLoader \
   ColdResume ColdReceipt ColdOffer ColdConverted ColdConvertedRows ColdCrossing ColdHandlers ColdRows \
   ColdGetterVisit ColdFixedGetter ColdFixedHistory ColdFixedRoots ColdFixedRun ColdOrdinaryGetter \
+  ColdBufferedGetter ColdBuffered ColdAdapterGetter ColdAdapterCases \
   ColdRestart ColdDirect ColdBuffer ColdAdapter ColdSelect \
   ColdLoan ColdLoanLimit ColdLoanControl ColdLockLoan ColdLockLimit \
   ColdCursor \

@@ -24,7 +24,7 @@ Theorem getter_roots_by {how : BufferedOrigin.binding} {OutsideStep : OpenIR.eff
   validated md -> plain_module md -> no_dropped_reads md -> force_pieces (module_code_allocated md) = Some os ->
   unique_labels (output_lines os) = true -> environment_of md rt ge -> honest w rt -> BufferedBase.setup w md c inner ->
   returns_outside a c /\ BufferedBase.support w md os a mode c ->
-  BufferedBase.anchor w md os a how c inner u -> BufferedGetCore.core OutsideStep result w md os a ge mode c n remote ->
+  BufferedBase.anchor w md os a how c inner u -> BufferedGetCore.at_state OutsideStep result w md os a ge mode c n remote rep l ->
   In (IFunc f) md -> Abi.lower_function sy f = Some pl ->
   allocated_context sy f pl = Some rc -> SelectPollFrame.check pm rc = true ->
   active_frame w md os a inner s l u -> FixedSender.backed c u -> retained_on w md c l u K ro arrays ->
@@ -64,7 +64,7 @@ Proof.
   pose proof (body_frame _ _ _ _ _ Body) as Frame.
   assert (LimitNow : limit u = limit outer).
   { unfold limit at 1. rewrite TLS. exact (eq_trans (current_limit _ _ _ _ _ _ _ _ State) (eq_trans Limit Lim)). }
-  refine (Core rep l pc u _ ro arrays Valid Built Unique Env H Ready Out Reach Line Size _ Kept Entry _ _).
+  refine (Core pc u _ ro arrays Valid Built Unique Env H Ready Out Reach Line Size _ Kept Entry _ _).
   - unfold FunctionImage.room. cbv zeta. fold outer in Range |- *. split; [lia|]. split; [exact Align|]. split; [exact LimitNow|]. split; [lia|]. split; [lia|].
     intros off I. assert (8 <= off <= 32) by (destruct I as [<-|[<-|[<-|[<-|[]]]]]; lia).
     apply (BufferedScan.stack_word w md c u _ Ready Map); fold outer; unfold stack_slack; lia.

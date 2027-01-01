@@ -20,6 +20,8 @@ From Backend Require Import SelectRouting SelectImportLane SelectImportPacket Se
 From Backend Require Import SelectMixed SelectMixedWire SelectPacket SelectWire SelectImportRun.
 From Backend Require Import SelectTerms SelectCrossEdge FunctionImage Amd64AuditDecode Amd64AuditTransfer Amd64Step Amd64ProcedureLoop SelectFile.
 Local Open Scope string_scope.
+From Backend Require JointPolicy ColdRequest JointReceipt.
+From Backend Require ChosenCall.
 Section PrivateRoots.
 Context {extra : list Values.ptr}.
 Section Image.
@@ -54,19 +56,29 @@ Variable evidence : @SendCut.evidence count.
 Hypothesis Ordinary : SendCut.ordinary (extra:=extra) raw V providers evidence.
 Variable Linker : image_linked files locate units relocate.
 Variable Services : direct_services files locate V.
-Let E := LinkedIR.E_link_roots extra L.
-Hypothesis Gates : SendCut.named (extra:=extra) (arms:=arms) raw V providers locate units relocate library provide marks root first.
-Hypothesis DReturn : JointFamilies.DReturn (extra:=extra) raw locate units relocate V providers root first.
-Hypothesis DirectChild : JointFamilies.DirectRow (extra:=extra) raw locate units relocate V providers root first i D c how.
+Section Loaded.
+Variable E : OpenIR.effect.
+Hypothesis Erase : LinkedIR.includes E (LinkedIR.E_link_roots extra L).
+Hypothesis Exit : SendCut.ordinary_by raw V providers E evidence.
+Context {loader : option ColdRequest.snapshot}.
+Variable chosen : bool.
+Variable route : JointPolicy.policy raw locate relocate V providers i.
+Hypothesis Promote : forall origin pc line u accept,
+  JointPolicy.request (private:=extra) raw locate units relocate V providers i D how
+    (ChosenCall.policy_with (extra:=extra) (loader:=loader) chosen (JointFamilies.ptr arms) raw locate units relocate V providers root first evidence i D) origin pc line u accept ->
+  SelectRun.request (policy_of (JointPolicy.mode (private:=extra) raw locate units relocate V providers i D how route Linker (Services i))) origin pc line u accept.
+Hypothesis Gates : SendCut.named_with (loader:=loader) (extra:=extra) (arms:=arms) raw V providers locate units relocate library provide marks root first.
+Hypothesis DReturn : JointReceipt.report_with (loader:=loader) (extra:=extra) raw locate units relocate V providers root first E.
+Hypothesis DirectChild : JointFamilies.DirectRow_with (loader:=loader) (extra:=extra) raw locate units relocate V providers root first i D c how.
 Hypothesis Pop : JointFamilies.Pop (extra:=extra) raw V providers.
-Hypothesis Entry : JointInvariant.entry (extra:=extra) raw locate units relocate V providers root first i D c how.
+Hypothesis Entry : JointInvariant.entry_with (loader:=loader) (extra:=extra) raw locate units relocate V providers root first i D c how.
 Context {result : FileCall.exit_contract} (Local : local_exit result).
 Variable os : list (list (list line)).
 Variable a : addresses (rt A) (output_lines os).
 Variable mode : routing a.
 Hypothesis Listing : A = File md (output_lines os) (rt A) a ge (table A).
-Hypothesis Policy : policy_of mode = policy_of (SendCut.mode (extra:=extra) raw V providers (JointFamilies.ptr arms) locate units relocate root first evidence Linker Services i D how).
-Lemma cross_by inv (rel : function_call -> lconfig -> nat -> machine -> Prop) x sig j pair base l site pl rc s u v p xs zs dest :
+Hypothesis Policy : policy_of mode = policy_of (JointPolicy.mode (private:=extra) raw locate units relocate V providers i D how route Linker (Services i)).
+Lemma cross_by_with inv (rel : function_call -> lconfig -> nat -> machine -> Prop) x sig j pair base l site pl rc s u v p xs zs dest :
   let f := lf_fn (lc_frame l) in let args := site_args site in let n := site_name site in
   let symbol := SelectOutsideForm.target n sig in let pc := S p in
   let pop := import_pop args in let k := address_of a pc in
@@ -76,7 +88,9 @@ Lemma cross_by inv (rel : function_call -> lconfig -> nat -> machine -> Prop) x 
   provider n = Some j -> fast_object (ImageViews.shared_world V) n = Some pair ->
   outside_name md n -> Abi.call_signature (site_result site) args = Some sig ->
   CallerCut.cut (extra:=extra) raw V providers i D how c l site xs ->
-  SendCut.image_facts (extra:=extra) raw V providers locate units relocate root first ->
+  (find_fn ge n = None -> external_target ge n = true -> is_free_name n = false ->
+    ChosenCall.sent extra chosen raw V providers i how c site xs (lc_mem l)) ->
+  SendCut.image_with (loader:=loader) (extra:=extra) raw V providers locate units relocate root first ->
   FastOffer.clear raw V providers i l ->
   (forall last pos z, rep os md inv c last pos z -> rel c last pos z) ->
   (forall b, let inner := SelectImport.invoke b xs (lc_mem l) v k in
@@ -105,7 +119,7 @@ Lemma cross_by inv (rel : function_call -> lconfig -> nat -> machine -> Prop) x 
   (forall m st, exists y, SelectDriver.site os md y (resume_at l site m st) last) ->
   run_by mode (OutsideStep:=E) BufferEntry.owned result ge lo (cuts os md) rel c (cuts os md p) l p v.
 Proof.
-  intros f args n symbol pc pop k lines last Request Test Own Object Outside Sig Caller Image Flat Inject Build
+  intros f args n symbol pc pop k lines last Request Test Own Object Outside Sig Caller Sent Image Flat Inject Build
     Residents Alive Range Honest State Control Member Suffix Plan Ctx Framed Depth Home Res At Given Room Prepared Bound Line Label Open Tail Done Next.
   destruct (FastStatic.resolve raw locate units relocate V providers library i D x site sig pair j Request Test Own Object Outside)
     as (b & other & point & dst & Row & Target & Named & Ret & Params & Impl & Fast & Route & Link & Found).
@@ -123,13 +137,14 @@ Proof.
   { unfold BufferedOrigin.direct_ask. cbn zeta. split; [exact Row|]. split; [exact Outside|]. split; [exact Named|].
     split; [exact Ret|]. split; [exact Params|]. split; [exists sig; auto|]. rewrite Listing.
     exact (conj Line (conj Bound (conj Zero (conj Cont (conj Wire (conj Floor (conj Valid (conj Enter (conj Source Reg))))))))). }
-  pose proof (FastOffer.offer_by (extra:=extra) raw locate units relocate V providers root first DReturn Pop evidence Ordinary Image i D c _ other point l site b xs p v F thread childD symbol Flat DirectChild Caller Ask Target Found Route Link Push) as Offer.
+  specialize (Sent (proj1 Target) (proj1 (proj2 Target)) (proj2 (proj2 Target))).
+  pose proof (FastOffer.chosen (extra:=extra) raw locate units relocate V providers root first Pop evidence chosen E Erase Exit DReturn Image i D c _ other point l site b xs p v F thread childD symbol Flat DirectChild Caller Sent Ask Target Found Route Link Push) as Offer.
   pose proof (ImageRoutes.redirect files locate units relocate i Linker (ins0 "call" [sym symbol]) v symbol other point eq_refl Route) as Foreign.
-  destruct (SendCut.live_from (extra:=extra) raw V providers i locate units relocate root first D c _ l site xs Image Entry Caller Target)
+  destruct (SendCut.live_with (extra:=extra) raw V providers i locate units relocate root first D c _ l site xs Image Entry Caller Target)
     as (_ & _ & Susp).
   rewrite Open. apply as_tree. rewrite Policy.
   eapply SelectRun.transfer with (accept:=fun t => SelectCrossProtect.slots_at (BufferedOrigin.lender c) t /\ exists o z,
-    delivered_open_with E F (rebind w childD) (env (files other)) inner k t o z /\ Joint.receipt (extra:=extra) raw V providers i D l site xs o z); [exact Line| | | |].
+    delivered_open_with E F (rebind w childD) (env (files other)) inner k t o z /\ Joint.receipt_by raw V providers E i D l site xs o z); [exact Line| | | |].
   - destruct (label_pc (output_lines os) symbol) as [destpc|] eqn:FoundPC; [|contradiction].
     change (local_call (output_lines os) (Ins "call" None [sym symbol]) = Some destpc) in FoundPC.
     exists (Direct destpc). split; [unfold file_decode; now rewrite FoundPC|].
@@ -139,12 +154,14 @@ Proof.
     injection Touch as <- <- <-. left. left. unfold stack_slack in *. intuition lia.
   - change (ImagePolicy.leaves files locate relocate i (ins0 "call" [sym symbol]) v = true).
     unfold ImagePolicy.leaves. now rewrite Foreign.
-  - left. right. exists other,point. split; [exact Foreign|]. split; [exact Push|]. split.
+  - apply Promote. left. right. exists other,point. split; [exact Foreign|]. split; [exact Push|]. split.
     + split; [left; left; now exists symbol|]. split; [intros|intros [Bad|Bad]]; discriminate.
     + fold provider files A in Offer. rewrite Listing in Offer. exact Offer.
   - intros y (_ & o & t & Delivery & Receipt) _.
-    destruct (LiveReturn.resume (extra:=extra) raw V providers i D c l site xs o t Susp Receipt) as [Bank Scope].
-    destruct Receipt as (Accepted & Paid & _).
+    destruct Receipt as [Accepted Restored].
+    destruct (LiveReturn.resume (extra:=extra) raw V providers i D c l site xs o t Susp
+      (conj (conj (Erase _ _ _ _ _ _ (proj1 Accepted)) (proj2 Accepted)) Restored)) as [Bank Scope].
+    destruct Restored as [Paid _].
     assert (Pending : local_objects f <> [] -> SelectLocalPrefix.declarations (site_rest site) <> [] -> forall low z,
       fst (local_space w) <= low -> SelectLocalSpace.room (low,snd (local_space w)) (lc_mem l) z ->
       SelectLocalSpace.room (low,snd (local_space w)) t z).
@@ -160,7 +177,7 @@ Proof.
     + intros last' pos z _ Here. now apply Inject.
     + auto.
 Qed.
-Lemma cross x sig j pair base l site pl rc s u start v p xs zs dest initial :
+Lemma cross_with x sig j pair base l site pl rc s u start v p xs zs dest initial :
   let f := lf_fn (lc_frame l) in let args := site_args site in let n := site_name site in
   let symbol := SelectOutsideForm.target n sig in let pc := S p in
   let pop := import_pop args in let k := address_of a pc in
@@ -170,6 +187,8 @@ Lemma cross x sig j pair base l site pl rc s u start v p xs zs dest initial :
   provider n = Some j -> fast_object (ImageViews.shared_world V) n = Some pair ->
   outside_name md n -> Abi.call_signature (site_result site) args = Some sig ->
   CallerCut.cut (extra:=extra) raw V providers i D how c l site xs ->
+  (find_fn ge n = None -> external_target ge n = true -> is_free_name n = false ->
+    ChosenCall.sent extra chosen raw V providers i how c site xs (lc_mem l)) ->
   BufferedOrigin.buffered c = true -> BufferedBase.current w md os a how ge (BufferedBase.support w md os a mode) [] c base initial start u ->
   open_reached E md ge c l -> Ledger.account w (call_memory c) (lc_mem l) ->
   open_reached LinkedIR.E_boundary md ge c l -> open_replay LinkedIR.E_boundary md ge c l ->
@@ -187,11 +206,11 @@ Lemma cross x sig j pair base l site pl rc s u start v p xs zs dest initial :
   (forall m st, exists y, SelectDriver.site os md y (resume_at l site m st) last) ->
   run_by mode (OutsideStep:=E) BufferEntry.owned result ge lo (cuts os md) (BufferedBase.either w md os a how E ge mode c) c (cuts os md p) l p v.
 Proof.
-  intros f args n symbol pc pop k lines last Request Test Own Object Outside Sig Caller Adapter Now Actual Account Reach Replay
+  intros f args n symbol pc pop k lines last Request Test Own Object Outside Sig Caller Sent Adapter Now Actual Account Reach Replay
     Residents Alive Range Honest State Control Member Suffix Plan Ctx Framed Depth Home Res At Given Room Prepared Bound Line Label Open Tail Done Next.
-  refine (cross_by (BufferedInvoke.indexed (how:=how) w md os a ge base E mode) _ x sig j pair base l site pl rc s u v p xs zs dest
-    Request Test Own Object Outside Sig Caller (SendCut.named_image raw V providers _ _ _ _ _ _ _ _ Gates)
-    (FastOffer.named_clear raw locate units relocate V providers library provide marks root first Gates i l)
+  refine (cross_by_with (BufferedInvoke.indexed (how:=how) w md os a ge base E mode) _ x sig j pair base l site pl rc s u v p xs zs dest
+    Request Test Own Object Outside Sig Caller Sent (SendCut.named_image_with raw V providers _ _ _ _ _ _ _ _ Gates)
+    (FastOffer.named_clear_with raw locate units relocate V providers library provide marks root first Gates i l)
     _ _ Residents Alive Range Honest State Control Member Suffix Plan Ctx Framed Depth Home Res At Given Room Prepared Bound Line Label Open Tail Done Next).
   - intros last' pos z [Here Now']. split; [reflexivity|]. split; [exact Here|]. left. now exists base.
   - intros b inner Site Ret Params Amount Even.
@@ -199,5 +218,15 @@ Proof.
       Adapter Now Actual Account Reach Replay Residents Alive (proj2 Range) Honest State Control Member Suffix Plan Ctx Framed Depth Home Res
       Site (mixed_values _ _ _ _ _ _ _ _ ge Given) Ret Params Given Amount Room Even Prepared Bound Tail Done Next).
 Qed.
+End Loaded.
+Let route := JointInvariant.policy_by (extra:=extra) (JointFamilies.ptr arms) raw locate units relocate V providers root first evidence i D.
+Definition cross_by DReturn DirectChild Pop Entry result os a mode Listing Policy inv rel x sig j pair base l site pl rc s u v p xs zs dest Request Test Own Object Outside Sig Caller :=
+  @cross_by_with (LinkedIR.E_link_roots extra L) (fun _ _ _ _ _ _ h => h) (SendCut.ordinary_return (extra:=extra) raw V providers evidence Ordinary) None false route (fun _ _ _ _ _ ask => ask)
+    DReturn DirectChild Pop Entry result os a mode Listing Policy inv rel x sig j pair base l site pl rc s u v p xs zs dest Request Test Own Object Outside Sig Caller (fun _ _ _ Bad => ltac:(discriminate Bad)).
+Definition cross Gates DReturn DirectChild Pop Entry result Local os a mode Listing Policy x sig j pair base l site pl rc s u start v p xs zs dest initial Request Test Own Object Outside Sig Caller :=
+  @cross_with (LinkedIR.E_link_roots extra L) (fun _ _ _ _ _ _ h => h) (SendCut.ordinary_return (extra:=extra) raw V providers evidence Ordinary) None false route (fun _ _ _ _ _ ask => ask)
+    Gates DReturn DirectChild Pop Entry result Local os a mode Listing Policy x sig j pair base l site pl rc s u start v p xs zs dest initial Request Test Own Object Outside Sig Caller (fun _ _ _ Bad => ltac:(discriminate Bad)).
 End Image.
 End PrivateRoots.
+Arguments cross_by {extra count arms} raw locate units relocate V providers i D c how library root first evidence Ordinary Linker Services DReturn DirectChild Pop Entry {result}.
+Arguments cross {extra count arms} raw locate units relocate V providers i D c how library provide marks root first evidence Ordinary Linker Services Gates DReturn DirectChild Pop Entry {result}.

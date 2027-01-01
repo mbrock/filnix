@@ -28,11 +28,12 @@ Variable start : id.
 Variable first : function_call.
 Let owner := DirectManifest.owner providers.
 Let files := NextChoice.image raw owner V.
-Let E := LinkedIR.E_link_roots extra (NextChoice.links files owner).
+Context {E : OpenIR.effect}.
 Variable Linked : image_linked files locate units relocate.
 Variable Services : direct_services files locate V.
-Let entry := JointInvariant.entry (extra:=extra) raw locate units relocate V providers start first.
-Let gates := SendCut.named (extra:=extra) (arms:=arms) raw V providers locate units relocate library provide marks start first.
+Context {loader : option ColdRequest.snapshot}.
+Let entry := JointInvariant.entry_with (extra:=extra) (loader:=loader) raw locate units relocate V providers start first.
+Let gates := SendCut.named_with (extra:=extra) (loader:=loader) (arms:=arms) raw V providers locate units relocate library provide marks start first.
 Section Rows.
 Variable i : id.
 Variable D : footprint.
@@ -47,10 +48,10 @@ Variable m : routing a.
 
 (** The call segment ends at the callee's entry, so it cannot exit
     the file. We carry the original adapter and its account to that cut. *)
-Lemma local_call evidence : gates -> PacketRoot.adapter c = true -> entry i D c BufferedOrigin.ordinary ->
+Lemma local_call_with : gates -> PacketRoot.adapter c = true -> entry i D c BufferedOrigin.ordinary ->
   force_pieces (module_code_allocated md) = Some os ->
-  policy_of m = policy_of (SendCut.mode (extra:=extra) raw V providers (JointFamilies.ptr arms) locate units relocate start first evidence Linked Services i D BufferedOrigin.ordinary) ->
-  AdapterSplit.row (extra:=extra) raw V providers i D c os a m (fun x => fam_call_for true md x = true /\
+  SelectRun.leaves (policy_of m) = ImagePolicy.leaves files locate relocate i ->
+  AdapterSplit.with_effect raw V providers i D c os a m E (fun x => fam_call_for true md x = true /\
     forallb (ImageLocalBindings.local_line (code A)) (emitted x) = true).
 Proof.
   intros (Good & _ & _ & _ & _ & _ & _ & (Pass & _) & _) Test (_ & _ & _ & Honest & _) Built Policy
@@ -79,6 +80,15 @@ Proof.
   - auto.
   - intros last j v _ [At Facts]. split; [reflexivity|]. split; [exact At|]. left. now exists inner.
   - contradiction.
+Qed.
+
+Lemma local_call evidence : gates -> PacketRoot.adapter c = true -> entry i D c BufferedOrigin.ordinary ->
+  force_pieces (module_code_allocated md) = Some os ->
+  policy_of m = policy_of (SendCut.mode (extra:=extra) raw V providers (JointFamilies.ptr arms) locate units relocate start first evidence Linked Services i D BufferedOrigin.ordinary) ->
+  AdapterSplit.with_effect raw V providers i D c os a m E (fun x => fam_call_for true md x = true /\
+    forallb (ImageLocalBindings.local_line (code A)) (emitted x) = true).
+Proof.
+  intros G Test Entry Built Policy. exact (local_call_with G Test Entry Built (f_equal SelectRun.leaves Policy)).
 Qed.
 End Rows.
 End Image.

@@ -4,6 +4,7 @@
 From Backend Require Import SelectFragment SelectImportSegment SelectOutsideForm ImageLibrary SelectRoutes SelectTrack Amd64LoopGuard SelectJump SelectReturn SelectInvoke SelectImportResume.
 From Backend Require SelectSignatures SelectLocalState SelectLocalPrefix SelectMixedCaller RootSegment ImageLibraryLines AdapterExit.
 From Backend Require AdapterFast BufferedPaid SendCut AdapterStack AdapterFreeSetup AdapterReceipt RootLibraryTransmit.
+From Backend Require ColdReplyThunk ColdReply ColdRequest JointPolicy.
 From Stdlib Require Import String List ZArith Lia Relations.
 From Stdlib Require Fin.
 From Nanofil Require Import Term Maps Syntax Values Memory Semantics Machine Steps Dominance ExternalMachine.
@@ -60,64 +61,25 @@ Let linked := LinkedIR.E_link_roots extra L.
 (** On a successful call the provider must give one delivery whose
     memory also preserves the atomic entries of unmodified globals.
     A stopped helper owes no such memory. *)
-Definition reply_for kind x := forall site b xs m k v F thread childD y,
-  let inner := SelectImport.invoke b xs m v k in
-  SelectSignatures.grant (extra:=extra) raw locate units relocate V providers library marks i D c BufferedOrigin.ordinary x kind site ->
-  DeliveryDesign.entry w (addr A) ge (LibraryChoice.named library i (site_name site)) md c BufferedOrigin.ordinary site b xs m k v F ->
-  registered_at w thread inner F childD -> call_helper (rt A) (symbol_name b) v = Some y ->
-  exists o t, LibraryOffer.delivery F (rebind w childD) inner k y o t /\ ColdProduce.leaf extra ge site xs m o t.
+Definition reply_for := ColdReply.reply (extra:=extra) raw locate units relocate V providers library marks i D c BufferedOrigin.ordinary.
 Definition reply := reply_for Joint.thunk.
 
-Variable evidence : @SendCut.evidence count.
-Hypothesis Gates : SendCut.named (extra:=extra) (arms:=arms) raw V providers locate units relocate library provide marks startFile first.
-Hypothesis Entry : JointInvariant.entry (extra:=extra) raw locate units relocate V providers startFile first i D c BufferedOrigin.ordinary.
+Context {loader : option ColdRequest.snapshot}.
+Variable route : JointPolicy.policy raw locate relocate V providers i.
+Hypothesis Gates : SendCut.named_with (loader:=loader) (extra:=extra) (arms:=arms) raw V providers locate units relocate library provide marks startFile first.
+Hypothesis Entry : JointInvariant.entry_with (loader:=loader) (extra:=extra) raw locate units relocate V providers startFile first i D c BufferedOrigin.ordinary.
 Variable os : list (list (list line)).
 Variable a : addresses (rt A) (output_lines os).
 Variable mode : routing a.
 Hypothesis Listing : A = File md (output_lines os) (rt A) a ge (table A).
-Hypothesis Policy : policy_of mode = policy_of (SendCut.mode (extra:=extra) raw V providers (JointFamilies.ptr arms) locate units relocate startFile first evidence Linker Services i D BufferedOrigin.ordinary).
+Hypothesis Policy : policy_of mode = policy_of (JointPolicy.mode (private:=extra) raw locate units relocate V providers i D BufferedOrigin.ordinary route Linker (Services i)).
 Hypothesis Runtime : JointFamilies.Thunk (extra:=extra) raw locate units relocate V providers library marks startFile first Linker Services (JointFamilies.ptr arms).
 Variable root : function_call.
 Section Effect.
 Variable E : OpenIR.effect.
 Hypothesis Leaf : LinkedIR.includes (ColdLinked.framed extra L) E.
 
-(** A step to the next instruction identifies the successful helper
-    call. We choose the delivery and its history together, before
-    restoring registers or charging the call to the ledger. *)
-Lemma delivered x site b xs m k v F thread childD y h fast dst :
-  let inner := SelectImport.invoke b xs m v k in
-  E = linked \/ reply x ->
-  SelectSignatures.grant (extra:=extra) raw locate units relocate V providers library marks i D c BufferedOrigin.ordinary x Joint.thunk site ->
-  DeliveryDesign.entry w a ge (LibraryChoice.named library i (site_name site)) md c BufferedOrigin.ordinary site b xs m k v F ->
-  registered_at w thread inner F childD -> L ge (site_name site) = None ->
-  accessible S64 (get_reg S64 RSI v) v = true -> word_at v (get_reg S64 RSI v) = dst ->
-  external_at (addr A) dst = Some (symbol_name b) -> entry_for (addr A) dst (symbol_name b) ->
-  file_step (addr A) h fast fast_line v = Some (Amd64File.Go (S fast),y) ->
-  DeliveryDesign.receive (extra:=extra) w ge site xs m F childD inner k y ->
-  exists o t, LibraryOffer.delivery F (rebind w childD) inner k y o t /\ E_roots extra ge site xs m o t /\ E ge site xs m o t.
-Proof.
-  intros inner Support Grant Call Reg Lookup Access Word Ext Key Go Old.
-  destruct Support as [Eq|Fresh].
-  - destruct Old as (o & t & Delivery & Safe). exists o,t. split; [exact Delivery|]. split; [exact Safe|].
-    rewrite Eq. exists O. exact (conj Lookup Safe).
-  - assert (Returned : call_helper (rt A) (symbol_name b) v = Some y).
-    { destruct Key as (No & key & Hit & Report & Ne & _). rewrite Ext in Hit. injection Hit as <-.
-      assert (BaseAddr : effective_address (mkAddress RSI 0) v = get_reg S64 RSI v).
-      { unfold effective_address. cbn [address_base address_displacement]. rewrite Z.add_0_r. apply wrap_small,get_reg_range. }
-      unfold word_at in Word. rewrite (indirect_external (addr A) h fast fast_line (mkAddress RSI 0) v
-        (symbol_name b) eq_refl ltac:(now rewrite BaseAddr) ltac:(now rewrite BaseAddr,Word)
-        ltac:(now rewrite BaseAddr,Word)),Report in Go.
-      apply String.eqb_neq in Ne. rewrite Ne in Go. unfold helper_result in Go.
-      destruct (call_helper _ _ _) as [z|]; [congruence|].
-      unfold without_return,runtime_stop in Go. destruct (helper_stop _ _ _); [discriminate|].
-      destruct (helper_resume _ _ _); discriminate. }
-    specialize (Fresh site b xs m k v F thread childD y Grant). cbn zeta in Fresh.
-    rewrite Listing in Fresh.
-    destruct (Fresh Call Reg Returned) as (o & t & Delivery & Safe).
-    exists o,t. split; [exact Delivery|]. split; [exact (proj1 Safe)|]. apply Leaf. exists O.
-    cbn [ColdLinked.depth]. rewrite Lookup. exact Safe.
-Qed.
+Let delivered := ColdReplyThunk.delivered (extra:=extra) raw locate units relocate V providers i D c BufferedOrigin.ordinary library marks os a Listing E Leaf.
 Local Abbreviation result := (AdapterExit.checked E w ge).
 Local Abbreviation local_result := (AdapterExit.local E w ge).
 Local Open Scope list_scope.
@@ -250,7 +212,7 @@ Proof.
       (RootSegment.adapter_fragment local_result c root a ge lo _ _ _ _ _ apc Root Lookup0
         (jump_line a root ge lo (fun dst mid z => dst = Some (Named (out n sig)) /\ mid = l /\ z = y) _ _ _ _ l (ex_intro _ exit Label) (rt_refl _ _ _) (conj eq_refl (conj eq_refl eq_refl))))).
     intros dst mid z j' _ (-> & -> & ->) To. change (label_pc code (out n sig) = Some j') in To. rewrite Label in To. injection To as <-.
-    destruct (BufferedPaid.receive (extra:=extra) raw locate units relocate V providers i D c BufferedOrigin.ordinary library provide marks startFile first l call xs o t
+    destruct (BufferedPaid.receive_with (extra:=extra) raw locate units relocate V providers i D c BufferedOrigin.ordinary library provide marks startFile first l call xs o t
       Gates Entry Caller Member Lookup (conj Find (conj Global Free)) Safe) as ([_ Boundary] & Paid & Scope & Balance & Pending).
     assert (Accepted : LinkedIR.accepted E ge call xs m o t) by exact (conj Effect Boundary).
     destruct Delivery as (K' & ro' & arrays' & _ & (_ & _ & BP & Regs & Top) & Links & (Words & Ptr) & Heap' & Lock' & Back' & Limit' & Slots' & Held).

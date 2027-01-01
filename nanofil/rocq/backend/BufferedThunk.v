@@ -23,6 +23,7 @@ From Backend Require Import SelectRouting SelectImportLane SelectImportPacket Se
 From Backend Require Import SelectMixed SelectMixedWire SelectPacket SelectWire SelectImportRun.
 From Backend Require Import SelectTerms SelectCrossEdge FunctionImage Amd64AuditDecode Amd64AuditTransfer Amd64Step Amd64ProcedureLoop SelectFile.
 Local Open Scope string_scope.
+From Backend Require JointPolicy ColdRequest ColdReply ColdReplyThunk ColdLinked.
 Section PrivateRoots.
 Context {extra : list Values.ptr}.
 Section Image.
@@ -56,14 +57,20 @@ Variable first : function_call.
 Variable evidence : @SendCut.evidence count.
 Variable Linker : image_linked files locate units relocate.
 Variable Services : direct_services files locate V.
-Let E := LinkedIR.E_link_roots extra L.
-Hypothesis Gates : SendCut.named (extra:=extra) (arms:=arms) raw V providers locate units relocate library provide marks startFile first.
-Hypothesis Entry : JointInvariant.entry (extra:=extra) raw locate units relocate V providers startFile first i D c how.
+Section Loaded.
+Context {loader : option ColdRequest.snapshot}.
+Variable route : JointPolicy.policy raw locate relocate V providers i.
+Variable E : OpenIR.effect.
+Hypothesis Leaf : LinkedIR.includes (ColdLinked.framed extra L) E.
+Hypothesis Replies : forall x, Joint.choose_route raw units V providers locate relocate library marks i x = Joint.thunk ->
+  E = LinkedIR.E_link_roots extra L \/ ColdReply.reply (extra:=extra) raw locate units relocate V providers library marks i D c how Joint.thunk x.
+Hypothesis Gates : SendCut.named_with (loader:=loader) (extra:=extra) (arms:=arms) raw V providers locate units relocate library provide marks startFile first.
+Hypothesis Entry : JointInvariant.entry_with (loader:=loader) (extra:=extra) raw locate units relocate V providers startFile first i D c how.
 Variable os : list (list (list line)).
 Variable a : addresses (rt A) (output_lines os).
 Variable mode : routing a.
 Hypothesis Listing : A = File md (output_lines os) (rt A) a ge (table A).
-Hypothesis Policy : policy_of mode = policy_of (SendCut.mode (extra:=extra) raw V providers (JointFamilies.ptr arms) locate units relocate startFile first evidence Linker Services i D how).
+Hypothesis Policy : policy_of mode = policy_of (JointPolicy.mode (private:=extra) raw locate units relocate V providers i D how route Linker (Services i)).
 Hypothesis Runtime : JointFamilies.Thunk (extra:=extra) raw locate units relocate V providers library marks startFile first Linker Services (JointFamilies.ptr arms).
 Variable root : function_call.
 Local Open Scope list_scope.
@@ -77,12 +84,12 @@ Variable rel : function_call -> lconfig -> nat -> machine -> Prop.
 Variables path replay after : lconfig -> Prop.
 Variable current : lconfig -> nat -> machine -> Prop.
 Hypothesis TraceBody : BufferedLibraryTransmit.history w md os a ge c root current path replay.
-Hypothesis Image : SendCut.image_facts (extra:=extra) raw V providers locate units relocate startFile first.
+Hypothesis Image : SendCut.image_with (loader:=loader) (extra:=extra) raw V providers locate units relocate startFile first.
 
 (** The thunk uses the same machine instructions for both kinds of
     packet. The caller supplies the history at the call and decides
     which frame to resume after the result moves. *)
-Theorem segment_by x s u pc f st locals label lead rest j cs m fuel pl rc d n sig args xs zs start exit :
+Theorem segment_by_with x s u pc f st locals label lead rest j cs m fuel pl rc d n sig args xs zs start exit :
   let code := output_lines os in let base := call_machine c in let cut := cuts os md in
   let res := binding_of rc d in let call := mkCallSite label res n args rest j in
   let body := Call res (Global n) args :: rest in
@@ -141,7 +148,7 @@ Proof.
   pose proof (BufferedAccess.private_root _ _ _ _ Ready) as Root. pose proof (proj1 Root) as Less.
   pose proof Root as (_ & _ & T0 & L0 & _). fold base in Less,T0,L0.
   destruct (BufferedAccess.limits _ _ _ G) as (Low & Apart & _). fold base in Low,Apart.
-  refine (BufferedLibraryTransmit.transmit_access (extra:=extra) L w md os a ge c root result rel TraceBody mode local_result s u pc f st locals label lead rest j cs m fuel pl rc d n (target n sig) args xs zs start
+  refine (BufferedLibraryTransmit.transmit_access_effect E w md os a ge c root result rel TraceBody mode local_result s u pc f st locals label lead rest j cs m fuel pl rc d n (target n sig) args xs zs start
     LocalCall Honest Inv State Neg Skip Member Suffix Plan Ctx Framed Depth Room Mixed Target Len Here Inside (proj1 Tail) _).
   intros ls entry K ro arrays links Reach Replay Address NZ Sep Frame Saved SP Base Range Aligned Map Bytes Roots Active Current Packet Old New Slots Scan Lock Child Parents Linked Frames All.
   destruct (HistoryAt Reach Replay) as [History Canon].
@@ -197,8 +204,11 @@ Proof.
       - change (Some (wrap S64 (stack v - 8),8,Syntax.Write) = Some (p,z,rights)) in Write.
         pose proof (get_reg_range S64 RSP v) as Span. fold (stack v) in Span. rewrite wrap_small in Write by lia.
         injection Write as <- <- <-. left. left. pose proof (pushed_stack v k Space) as SPV. fold child in SPV. fold base. intuition lia. }
-    intro h. specialize (Step h). rewrite StepEq in Step. destruct Step as [(y & Go & o & t & Delivery & Safe)|(reason & Halt & Stop)].
+    intro h. specialize (Step h). rewrite StepEq in Step. destruct Step as [(y & Go & RawReply)|(reason & Halt & Stop)].
     2: { change (file_step a h fast fast_line v = Some (Amd64File.Halt (RuntimeStop (symbol_name b) reason),v)) in Halt. unfold fast_line,ins in Halt. rewrite Halt. now left. }
+    destruct (ColdReplyThunk.delivered (extra:=extra) raw locate units relocate V providers i D c how library marks os a Listing E Leaf
+      x call b xs m k v F thread childD y h fast _ (Replies x (proj1 Grant)) Grant Call Reg Lookup Access Word Ext Key
+      (eq_trans (StepEq h) Go) RawReply) as (o & t & Delivery & Safe & Effect).
     change (file_step a h fast fast_line v = Some (Amd64File.Go (S fast),y)) in Go. unfold fast_line,ins in Go. rewrite Go.
     exists l. split; [apply rt_refl|]. rewrite Quiet by (cbn;lia).
     refine (RootSegment.placed_local mode c ge lo cut rel _ (S (S fast)) l _ [ins0 "jmp" [sym (out n sig)]] (S fast) l y
@@ -206,8 +216,9 @@ Proof.
       (BufferedSegment.adapter_fragment local_result c root a ge lo _ _ _ _ _ apc Root Lookup0
         (jump_line a root ge lo (fun dst mid z => dst = Some (Named (out n sig)) /\ mid = l /\ z = y) _ _ _ _ l (ex_intro _ exit Label) (rt_refl _ _ _) (conj eq_refl (conj eq_refl eq_refl))))).
     intros dst mid z j' _ (-> & -> & ->) To. change (label_pc code (out n sig) = Some j') in To. rewrite Label in To. injection To as <-.
-    destruct (BufferedPaid.receive_from (extra:=extra) raw locate units relocate V providers i D c how startFile first l call xs o t
-      Image Entry Caller Member Lookup (conj Find (conj Global Free)) Safe) as (Accepted & Paid & Scope & Balance & Pending).
+    destruct (BufferedPaid.receive_from_with (extra:=extra) raw locate units relocate V providers i D c how startFile first l call xs o t
+      Image Entry Caller Member Lookup (conj Find (conj Global Free)) Safe) as (OldAccepted & Paid & Scope & Balance & Pending).
+    assert (Accepted : LinkedIR.accepted E ge call xs m o t) by exact (conj Effect (proj2 OldAccepted)).
     destruct Delivery as (K' & ro' & arrays' & _ & (_ & _ & BP & Regs & Top) & Links & (Words & Ptr) & Heap' & Lock' & Back' & Limit' & Slots' & Held).
     assert (Kind : fn_ret (callee b) = type_of rc d).
     { change (fn_ret (callee b) = Abi.result_ret res) in Result. rewrite Result. unfold res. destruct d as [[[dst|]|dst]|p dst|x1 x2]; reflexivity. }
@@ -236,7 +247,7 @@ Qed.
 End Transfer.
 Local Abbreviation result := (BufferedBase.checked E w ge).
 Local Abbreviation local_result := (BufferedBase.local E w ge).
-Theorem segment x s u pc f st locals label lead rest j cs m fuel pl rc d n sig args xs zs start exit :
+Theorem segment_with x s u pc f st locals label lead rest j cs m fuel pl rc d n sig args xs zs start exit :
   let code := output_lines os in let base := call_machine c in let cut := cuts os md in
   let res := binding_of rc d in let call := mkCallSite label res n args rest j in
   let body := Call res (Global n) args :: rest in
@@ -277,10 +288,10 @@ Proof.
     - exact (BufferedOrigin.imports _ _ _ Laws n Outside). }
   pose proof (local_locations ge lo [] f st locals cs label lead body j m fuel Skip) as Loc.
   pose proof (extend_run _ _ _ _ _ _ (proj1 (proj2 Inv)) (OpenLocated.lift_run _ _ _ _ _ (local_run _ _ _ _ _ Loc))) as Actual.
-  refine (segment_by result local_result (BufferedBase.either w md os a how E ge mode c) _ _
+  refine (segment_by_with result local_result (BufferedBase.either w md os a how E ge mode c) _ _
     (fun next => open_reached LinkedIR.E_boundary md ge c next /\ open_replay LinkedIR.E_boundary md ge c next) _
-    (BufferedLibraryTransmit.ordinary (extra:=extra) (how:=how) L w md os a ge c root test mode)
-    (SendCut.named_image raw V providers _ _ _ _ _ _ _ _ Gates)
+    (BufferedLibraryTransmit.ordinary_effect (how:=how) E w md os a ge c root test mode)
+    (SendCut.named_image_with raw V providers _ _ _ _ _ _ _ _ Gates)
     x s u pc f st locals label lead rest j cs m fuel pl rc d n sig args xs zs start exit
     Honest (BufferedRegister.bounded_entry _ _ _ G) (BufferedBase.prior _ _ _ _ Ready) Grant Miss Checked Caller Imports
     Inv Live State Neg Skip Member Suffix Plan Ctx Framed Depth Names Home Mixed Room Getter Target Label
@@ -291,5 +302,9 @@ Proof.
   - intros entry child y o t Accepted Paid Same Low Range Address Receipt.
     exact (BufferedReceipt.leave (E:=E) local_result w md os a ge c root mode s rc d pop resume l call exit y initial pc u t entry child test (proj1 Inv) Actual (proj2 (proj2 Inv)) Paid Same Tail Cut Next End Low Range Address Receipt).
 Qed.
+End Loaded.
+Let route := JointInvariant.policy_by (extra:=extra) (JointFamilies.ptr arms) raw locate units relocate V providers startFile first evidence i D.
+Definition segment_by := @segment_by_with None route _ (ColdLinked.linked extra L) (fun _ _ => or_introl eq_refl).
+Definition segment := @segment_with None route _ (ColdLinked.linked extra L) (fun _ _ => or_introl eq_refl).
 End Image.
 End PrivateRoots.

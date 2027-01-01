@@ -1,7 +1,7 @@
 (** A named variadic call must leave room for the provider's local
     objects. If the provider can reach an allocation, the link checker
     rules out local objects in every function in the caller's file. *)
-From Stdlib Require Import List String ZArith Lia.
+From Stdlib Require Import List String ZArith Lia Bool.
 From Stdlib Require Fin.
 From Nanofil Require Import Term Syntax Semantics ExternalMachine Steps.
 From Backend Require Import Asm Layout Amd64Machine Amd64Flow Amd64ProcedureLoop Amd64File Gimso
@@ -11,6 +11,7 @@ From Backend Require DirectManifest NextChoice Push BufferedOrigin BufferedEvent
   DirectGrants LocalRoot LiveReturn SelectBank SelectLocalSpace.
 From Backend Require PacketStep PacketStatic MarkRoute SelectIndirectLink SelectCrossProtect SelectFramedSafety PacketRoot LinkedIR.
 From Backend Require CallerCut SendCut LocalExclude PushPlan ColdRequest.
+From Backend Require ChosenCall JointPacketReceipt LinkedExact LinkedPacket.
 Import ListNotations.
 Local Open Scope Z_scope.
 Section PrivateRoots.
@@ -57,20 +58,21 @@ Variable E : OpenIR.effect.
 Hypothesis Erase : LinkedIR.includes E (LinkedIR.E_link_roots extra L).
 Hypothesis Ordinary : SendCut.ordinary_by raw V providers E evidence.
 Hypothesis Report : JointFamilies.packet_return_with (extra:=extra) (loader:=loader) raw locate units relocate V providers start first E.
-Theorem offer_with : forall i D c how j q r l site b xs p u F thread d,
+Theorem offer_chosen (chosen : bool) : forall i D c how j q r l site b xs p u F thread d,
   let A := files i in let w := active_world V i D in
   let B := files j in let m := lc_mem l in let k := address_of (addr A) (S p) in let child := invoke b xs m u k in
   JointFamilies.PacketRow_with (extra:=extra) (loader:=loader) raw locate units relocate V providers start first i D c how ->
   CallerCut.cut (extra:=extra) raw V providers i D how c l site xs ->
+  ChosenCall.sent extra chosen raw V providers i how c site xs m ->
   BufferedOrigin.generic_ask w (program A) (addr A) (table A) c how site b xs m p u F thread d ->
   getter_route files locate i j r (site_name site) -> defines_packet B site -> generic_route L A B site b q ->
   unique_line files locate i (S p) ->
-  JointInvariant.offer_with (extra:=extra) (loader:=loader) raw locate units relocate V providers start first evidence i D j q how c p SelectIndirectLink.generic_line u
+  ChosenCall.offer_with (extra:=extra) (loader:=loader) chosen raw locate units relocate V providers start first evidence i D j q how c p SelectIndirectLink.generic_line u
     (fun t => SelectCrossProtect.slots_at (BufferedOrigin.lender c) t /\ exists o z,
       PacketRoot.packet_delivery E (fun K => SelectFramedSafety.returned_slots (rebind w d) F child t K z)
         F (rebind w d) (env B) child k t o z /\ Joint.receipt_by raw V providers E i D l site xs o z).
 Proof.
-  intros i D c how j q r l site b xs p u F thread d A w B m k child PushChild Cut Ask Get Def Route Unique
+  intros i D c how j q r l site b xs p u F thread d A w B m k child PushChild Cut Sent Ask Get Def Route Unique
     log rest v Cross Line Why Entry Prefix.
   pose proof Early as (Built & _ & Envs & Targets & _ & Scan & _ & Pass & Routed & Load & _).
   pose proof Ask as (_ & Miss & Member & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & [(_ & _ & Base & _ & Less & _) _] & Enter & _).
@@ -107,7 +109,24 @@ Proof.
       split; [exact Pos|]. split; [exact Mod|]. split; [exact End|]. split; [exact Fit|].
       intros x Range a obj At Life. destruct (Free x Range a obj At Life) as [[]|Ok]. exact Ok. }
   destruct (PushChild log p u j q v rest site b xs m F thread d r Cross Why Entry Ask Get Def Route Unique Account) as (_ & _ & Next & Child).
-  do 5 eexists. split; [exact Next|]. intros t _ Actual Full _.
+  do 5 eexists. split; [exact Next|]. apply ChosenCall.keep.
+  { intro Keep. right. split; [reflexivity|].
+    destruct Ask as (Row & _ & (f & block & InF & InB & I) & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & [_ Cells] & _).
+    destruct (JointPacketReceipt.remote (arms:=arms) raw locate units relocate V providers library provide mark Built Pass
+      i site b f block _ (proj1 Route) Row Miss Scan InF InB I) as (_ & Shape & tag & Code).
+    unfold NextChoice.shape,NextChoice.allowed in Shape. rewrite !andb_true_iff in Shape.
+    destruct Shape as [[[[[[_ _] Pre] _] _] _] _].
+    destruct (NextChoice.prefix_sound _ _ Pre) as [Ret [[Len _] [Same _]]].
+    unfold buffer_args in Len. rewrite length_map in Len.
+    exists site,xs,(firstn (List.length (fn_params (callee b))) xs),None.
+    split; [exact (Sent Keep)|]. split; [exact (proj1 Route)|]. split.
+    - exact (LinkedExact.converted _ _ _ _ _ Len (LinkedExact.equal_result _ _ _ Ret Code)
+        (LinkedPacket.wire _ _ _ _ _ _ _ Same Cells)).
+    - change (packet_frame (callee b) (firstn (List.length (fn_params (callee b))) xs,xs) = call_frame (callee b) xs).
+      unfold call_frame,packet_frame. rewrite length_firstn. destruct (List.length xs <? List.length (fn_params (callee b)))%nat eqn:H.
+      + apply Nat.ltb_lt in H. rewrite Nat.min_r by lia. apply Nat.ltb_lt in H. now rewrite H.
+      + apply Nat.ltb_ge in H. rewrite Nat.min_l by lia. now rewrite Nat.ltb_irrefl,firstn_firstn,Nat.min_id. }
+  intros t _ Actual Full _.
   assert (Event : SelectLibrary.generic_ask (active_world V i D) (program (files i)) (addr (files i)) (table (files i)) c site b xs m p u F thread d \/
     (BufferedOrigin.buffered c = true /\ BufferedOrigin.generic_ask (active_world V i D) (program (files i)) (addr (files i)) (table (files i)) c how site b xs m p u F thread d)).
   { destruct (BufferedOrigin.buffered c) eqn:Buf; [now right|]. left.
@@ -118,6 +137,8 @@ Proof.
   split; [exact Slots|]. exists o,z. split; [exact Delivery|]. split; [exact Accepted|].
   exact (proj2 (Pop i D c l site xs o z Saved (conj (Erase _ _ _ _ _ _ (proj1 Accepted)) (proj2 Accepted)) Paid)).
 Qed.
+Definition offer_with i D c how j q r l site b xs p u F thread d Child Cut :=
+  offer_chosen false i D c how j q r l site b xs p u F thread d Child Cut ltac:(intros; discriminate).
 End BeforeCursor.
 Definition reserve_named := @reserve_with None.
 Definition offer_by := @offer_with None.

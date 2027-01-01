@@ -32,7 +32,8 @@ Theorem row (mode : routing a) c : PacketRoot.adapter c = true ->
     0 <= loc < size_modulus S64) ->
   AdapterCases.handles OutsideStep w md os a ge mode c [] (fun x _ => fam_get md x = true /\
     forall n (remote:bool), external_name x = (if remote then Some n else None) -> copies_global md n ->
-    (remote = false -> SelectWeak.object_value w md ge n) -> RootGetCore.core OutsideStep (ProviderDelivery.result OutsideStep w ge) w md os a ge mode c n remote).
+    (remote = false -> SelectWeak.object_value w md ge n) -> forall rep l, OpenLocated.open_reached OutsideStep md ge c l ->
+    RootGetCore.at_state OutsideStep (ProviderDelivery.result OutsideStep w ge) w md os a ge mode c n remote rep l).
 Proof.
   intros Adapter Honest Environment Built Labels Origins x l pc u inner Site Cut Machine [Ok Core] Inv OpenPath Account.
   pose proof Inv as [Facts Outside Origin (Valid & Plain & Reads & Env) Path Replay Map Anchor _ Phase Roots Locals _].
@@ -116,7 +117,7 @@ Proof.
       pose proof (linked_function_value _ _ _ Environment _ _ Local Sym) as Lookup. rewrite Z.sub_add in Lookup. now exists v. }
     refine (RootGetCall.getter_roots_by a c inner ge mode rel (S (S (start os x))) _ w md K ro arrays n remote entry (fn x) st locals cs (b_label b) ins (b_jump b) m fuel (lowered x) (context x)
       Valid Plain Reads Built Labels Environment Honest Setup Outside (KeepAnchor (set_reg S64 RSI loc (set_reg S64 RDI (tls (call_machine c)) u)) ltac:(unfold local_bytes; intros; reflexivity))
-      (Core n remote ltac:(unfold external_name; rewrite Act; destruct remote; reflexivity) Copied LocalValue) At Plan Ctx Check Prepared Back Before Current Parents
+      (Core n remote ltac:(unfold external_name; rewrite Act; destruct remote; reflexivity) Copied LocalValue rel _ OpenPath) At Plan Ctx Check Prepared Back Before Current Parents
       ltac:(eapply SelectMapLocal.same_words; [| |exact Scanned]; reflexivity) Free TLS Addr Reach Call Room _).
     clear Copy. intros t base cap more ro' arr after Lookup Held AX DX Mapped Frame Retained Live' Wait' Slots Lock Root OldStack Trace KeepWords. rewrite Interior by lia.
     destruct (here _ _ _ _ _ _ _ _ Frame) as (pl & rc & Plan' & Ctx' & Body).

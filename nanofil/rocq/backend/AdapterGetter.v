@@ -63,8 +63,10 @@ Proof.
       destruct (Term.lookup _ _) as [[v cap]|]; [|discriminate]. destruct cap; try discriminate.
       rewrite !andb_true_iff,Z.eqb_eq in Agree. destruct Agree as [[_ ->] NameEq]. apply term_eqb_eq in NameEq. now subst. }
   destruct (SelectRun.leaves (policy_of m) line u) eqn:Away.
-  - destruct (RootCross.remote (extra:=extra) (pointer:=pointer) raw locate units relocate V providers start first i D c provide n p u l K ro arr
-      Linked (Services i) Offer Honest Env Test Ready Supply Bind Kind ltac:(rewrite <- Code in Missing,At,Size; assumption) Function
+  - destruct (RootCross.remote (extra:=extra) (pointer:=pointer) (loader:=None) raw locate units relocate V providers start first i D
+      false (PushPlan.actual (extra:=extra) raw V providers) c provide n p u l K ro arr
+      Linked (Services i) (fun j q accept Route => Offer i D c BufferedOrigin.ordinary j q p line u n accept Route eq_refl)
+      Honest Env Test Ready Supply Bind Kind ltac:(rewrite <- Code in Missing,At,Size; assumption) Function
       ltac:(rewrite <- Code in Missing,At,Size; assumption) ltac:(rewrite <- Code in Missing,At,Size; assumption) ltac:(rewrite Policy in Away; exact Away) Room State Roots Keep)
       as (accept & Request & Resume).
     apply as_tree. eapply SelectRun.transfer; [exact At| |exact Away|rewrite Policy; exact (Getter p n u accept Request)|].
@@ -95,9 +97,9 @@ Proof.
   refine (RootGetRun.row w md os a ge m c Test Honest Env Built Unique
     (fun y Y => SelectFamilies.origin_address md os a Built y "c" Y (or_introl eq_refl))
     x l p u inner Site Cut Reach (conj Get _) Now Path Bank).
-  intros n remote Name Copy Object. destruct remote.
+  intros n remote Name Copy Object rep last _. destruct remote.
   - rewrite Name in Remote. apply andb_true_iff in Remote as [Import Bind].
-    exact (imported provide n Offer Test Code Policy Supply Bind Import Copy).
+    exact (imported provide n Offer Test Code Policy Supply Bind Import Copy rep last).
   - apply Local; [exact (Object eq_refl)|]. intros dst t Label Bound. unfold stays. rewrite Policy.
     rewrite <- Code in Label,Bound,Visible.
     exact (ImageGet.here files locate units relocate i n dst false t Visible Linked Label Bound).

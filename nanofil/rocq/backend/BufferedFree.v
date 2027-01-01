@@ -42,11 +42,12 @@ Let w := ImageViews.active_world V i D.
 Let md := program A.
 Let ge := env A.
 Let lo := layout_of md.
-Let effect := LinkedIR.E_link_roots extra L.
+Section Effect.
+Variable effect : OpenIR.effect.
 
 (** The adapter determines the execution that reaches the call. The
     same argument moves and helper steps serve either execution. *)
-Theorem row_access : image_linked files locate units relocate -> SelectRuntime.honest w (rt A) ->
+Theorem row_access_effect : image_linked files locate units relocate -> SelectRuntime.honest w (rt A) ->
   forall os (a : addresses (rt A) (output_lines os)) (mode : routing a),
     force_pieces (Regs.module_code_allocated md) = Some os ->
     A = File md (output_lines os) (rt A) a ge (table A) ->
@@ -154,7 +155,7 @@ Proof.
     refine (getter_here files locate i units relocate name g v Linker _ Symbol OutsideGetter). fold A; rewrite Listing; exact NoGetter. }
   assert (LocalFast : forall v, SelectRuntime.word_at v (get_reg S64 RSI v) = dst -> stays mode SelectImport.fast_line v).
   { intros v Word. unfold stays. rewrite Policy. exact (fast_here files locate i relocate v dst Word OutOfImage). }
-  refine (BufferedLibraryTransmit.transmit_access (extra:=extra) L w md os a ge c base result routed Trace mode LocalExit
+  refine (BufferedLibraryTransmit.transmit_access_effect effect w md os a ge c base result routed Trace mode LocalExit
     s u (start os x) (fn x) st [] (b_label b) lead rest (b_jump b) cs m fuel (lowered x) rc d name target args xs zs entry
     LocalCall Honest Inv State Neg Skip Member Older Plan Ctx Linked Depth Room Given Target Len Here _ _ _).
   { intros; apply Quiet; lia. }
@@ -179,7 +180,7 @@ Proof.
   - eapply transfer_mixed; [exact Given|]. intros lw cap H. exact (H K ro Active).
   - intros z Z. apply Bytes. unfold BufferedFrame.window in Z. lia.
 Qed.
-Theorem row_by how : image_linked files locate units relocate -> SelectRuntime.honest w (rt A) -> BufferedOrigin.buffered c = true ->
+Theorem row_effect how : image_linked files locate units relocate -> SelectRuntime.honest w (rt A) -> BufferedOrigin.buffered c = true ->
   forall os (a : addresses (rt A) (output_lines os)) (mode : routing a),
     force_pieces (Regs.module_code_allocated md) = Some os ->
     A = File md (output_lines os) (rt A) a ge (table A) ->
@@ -194,9 +195,9 @@ Proof.
   2: { destruct AtStart as (y & Y & Eq). rewrite Eq in Suffix. now elim (fresh_cut md os Built y Y). }
   pose proof (BufferedBase.member w md c (conj Test (ex_intro _ how Facts))) as Public.
   apply (BufferedSegment.provider mode effect w ge).
-  refine (row_access Linker Honest os a mode Built Listing Policy base (BufferedBase.checked effect w ge)
+  refine (row_access_effect Linker Honest os a mode Built Listing Policy base (BufferedBase.checked effect w ge)
     (BufferedBase.either w md os a how effect ge mode c) _ _ _ _ (BufferedBase.local effect w ge)
-    (BufferedLibraryTransmit.ordinary (extra:=extra) (how:=how) L w md os a ge c base Test mode)
+    (BufferedLibraryTransmit.ordinary_effect (how:=how) effect w md os a ge c base Test mode)
     (fun _ h _ => BufferedLet.typed _ _ _ _ _ _ Program Facts h) (fun z => BufferedHistory.ordinary md ge c z Program Public)
     x l pc u Site0 AtStart Phase (conj Now (conj Actual Bank)) Bank Reserve Passed Choice _).
   intros mid call parent last Loc State Exec CS Fn.
@@ -212,5 +213,8 @@ Proof.
     + intros _. exact Frame.
     + left. split; [exact Start'|apply running; eauto].
 Qed.
+End Effect.
+Definition row_access := row_access_effect (LinkedIR.E_link_roots extra L).
+Definition row_by := row_effect (LinkedIR.E_link_roots extra L).
 End Image.
 End PrivateRoots.

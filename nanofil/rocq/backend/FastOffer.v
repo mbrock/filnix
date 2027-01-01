@@ -12,6 +12,7 @@ From Backend Require DirectManifest NextChoice Push BufferedOrigin BufferedEvent
 From Backend Require PacketStep PacketStatic MarkRoute SelectIndirectLink SelectCrossProtect SelectFramedSafety PacketRoot LinkedIR.
 From Backend Require CallerCut SendCut LocalExclude PushPlan.
 From Backend Require DirectChild PacketNamed JointReceipt.
+From Backend Require ChosenCall LinkedExact.
 Import ListNotations.
 Local Open Scope Z_scope.
 Local Open Scope string_scope.
@@ -46,18 +47,21 @@ Hypothesis Early : SendCut.named (extra:=extra) (arms:=arms) raw V providers loc
     An ordinary caller may instead use the static predecessor check. *)
 Definition clear i l := forall j, body_edge files L i j -> needs files L j ->
   LiveReturn.waiting l = [] \/ (forall f, In (IFunc f) (program (files i)) -> local_objects f = []).
-Lemma named_clear i l : clear i l.
+Lemma named_clear_with {loader}
+    (Named : SendCut.named_with (extra:=extra) (loader:=loader) (arms:=arms) raw V providers locate units relocate library provide mark start first)
+    i l : clear i l.
 Proof.
   intros j Edge Need. right.
-  destruct Early as (Built & _ & _ & _ & _ & Scan & _ & Pass & Routed & _).
+  destruct Named as (Built & _ & _ & _ & _ & Scan & _ & Pass & Routed & _).
   exact (MarkRoute.predecessor raw locate units relocate V providers library provide mark
     (JointFamilies.dyn arms) (JointFamilies.local arms) Routed (proj1 Pass) Scan Built i j Edge Need).
 Qed.
+Definition named_clear := named_clear_with Early.
 
 (** We pass the free space to the provider at the checked continuation.
     When the provider returns, its receipt lets us restore the caller. *)
 Variable evidence : @SendCut.evidence count.
-Theorem offer_with {loader} E (Erase : LinkedIR.includes E (LinkedIR.E_link_roots extra L))
+Theorem chosen {loader} (keep : bool) E (Erase : LinkedIR.includes E (LinkedIR.E_link_roots extra L))
     (Ordinary : SendCut.ordinary_by raw V providers E evidence)
     (Report : JointReceipt.report_with (extra:=extra) (loader:=loader) raw locate units relocate V providers start first E)
     (Image : SendCut.image_with (extra:=extra) (loader:=loader) raw V providers locate units relocate start first) :
@@ -66,16 +70,17 @@ Theorem offer_with {loader} E (Erase : LinkedIR.includes E (LinkedIR.E_link_root
   let B := files j in let m := lc_mem l in let k := address_of (addr A) (S p) in let child := invoke b xs m u k in
   clear i l -> JointFamilies.DirectRow_with (extra:=extra) (loader:=loader) raw locate units relocate V providers start first i D c how ->
   CallerCut.cut (extra:=extra) raw V providers i D how c l site xs ->
+  ChosenCall.sent extra keep raw V providers i how c site xs m ->
   BufferedOrigin.direct_ask w A c how site b xs m p u F thread d name ->
   (find_fn (env A) (site_name site) = None /\ external_target (env A) (site_name site) = true /\ is_free_name (site_name site) = false) ->
   find_fn (env B) (site_name site) = Some (Semantics.Defined (callee b)) ->
   overrides files units i name j q -> direct_route L A B site b q -> pushable files i p u ->
-  JointInvariant.offer_with (extra:=extra) (loader:=loader) raw locate units relocate V providers start first evidence i D j q how c p (ins0 "call" [sym name]) u
+  ChosenCall.offer_with (extra:=extra) (loader:=loader) keep raw locate units relocate V providers start first evidence i D j q how c p (ins0 "call" [sym name]) u
     (fun t => SelectCrossProtect.slots_at (BufferedOrigin.lender c) t /\ exists o z,
       SelectFramedSafety.delivered_open_with E F (rebind w d) (env B) child k t o z /\
       Joint.receipt_by raw V providers E i D l site xs o z).
 Proof.
-  intros i D c how j q l site b xs p u F thread d name A w B m k child Flat Direct Cut Ask External Find Over Route Room
+  intros i D c how j q l site b xs p u F thread d name A w B m k child Flat Direct Cut Sent Ask External Find Over Route Room
     log rest v Cross Line Why Entry Prefix.
   pose proof Image as (Built & Place & Envs & Targets & Laws & Runtime & _).
   pose proof Ask as (_ & [Member _] & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & Enter & [(_ & _ & Base & _ & Less & _) _] & _).
@@ -128,12 +133,21 @@ Proof.
       destruct (_ && _)%bool; [now inversion Step|discriminate]. }
     rewrite <- Machine. exact (execute files locate relocate start first log i p u op suf args h j q (Some (into i p u j q)) v Run At Step). }
   destruct (Direct p u j q site b xs m F thread d name Entry Room Over Route Event Account Called) as (_ & _ & Child).
-  do 5 eexists. split; [exact Next|]. intros t _ Actual Full _.
+  do 5 eexists. split; [exact Next|]. apply ChosenCall.keep.
+  { intro Keep. right. split; [reflexivity|]. exists site,xs,xs,None.
+    split; [exact (Sent Keep)|]. split; [exact (proj1 Route)|]. split; [|reflexivity].
+    destruct Ask as (_ & _ & _ & Ret & Params & (tag & Code & _) & _).
+    destruct Enter as (_ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & Args & _).
+    exact (LinkedExact.exact_conv _ _ _ tag Ret Params Code Args). }
+  intros t _ Actual Full _.
   destruct (Report i D c _ j q p u site b xs m F thread d name t Envs Entry Child Over Route Event (Ordinary _ _ _ _ _ _ Actual) Full)
     as (Slots & o & z & Delivery & Accepted & Paid).
   split; [exact Slots|]. exists o,z. split; [exact Delivery|]. split; [exact Accepted|].
   exact (proj2 (Pop i D c l site xs o z Saved (conj (Erase _ _ _ _ _ _ (proj1 Accepted)) (proj2 Accepted)) Paid)).
 Qed.
+Definition offer_with {loader} E Erase Ordinary Report Image i D c how j q l site b xs p u F thread d name Flat Direct Cut :=
+  @chosen loader false E Erase Ordinary Report Image i D c how j q l site b xs p u F thread d name Flat Direct Cut
+    (fun bad => False_rect _ (Bool.diff_false_true bad)).
 Definition offer_effect := @offer_with None.
 Definition offer_by (Ordinary : SendCut.ordinary (extra:=extra) raw V providers evidence) :=
   offer_effect _ (fun _ _ _ _ _ _ h => h)

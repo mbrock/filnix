@@ -44,13 +44,13 @@ Let w := ImageViews.active_world V i D.
 Let md := program A.
 Let ge := env A.
 Let lo := layout_of md.
-Let effect := LinkedIR.E_link_roots extra L.
-Theorem row_by : image_linked files locate units relocate -> SelectRuntime.honest w (rt A) -> PacketRoot.adapter c = true ->
+Context {effect : OpenIR.effect}.
+Theorem row_with : image_linked files locate units relocate -> SelectRuntime.honest w (rt A) -> PacketRoot.adapter c = true ->
   forall os (a : addresses (rt A) (output_lines os)) (mode : routing a),
     force_pieces (Regs.module_code_allocated md) = Some os ->
     A = File md (output_lines os) (rt A) a ge (table A) ->
     SelectRun.leaves (policy_of mode) = ImagePolicy.leaves files locate relocate i ->
-    AdapterSplit.row (extra:=extra) raw V providers i D c os a mode (fun x => fam_free md x = true /\ resumes os md x = [] /\
+    AdapterSplit.with_effect raw V providers i D c os a mode effect (fun x => fam_free md x = true /\ resumes os md x = [] /\
       free_at files locate units relocate i /\ ge_free ge = free_res /\ SelectFree.free_links w (addr A) md ge).
 Proof.
   intros Linker Honest Test os a mode Built Listing Policy x l pc u base (X & Fn & List & Match) Cut Machine AtStart Now Actual Bank
@@ -178,3 +178,6 @@ Proof.
 Qed.
 End Image.
 End PrivateRoots.
+Definition row_by {extra count} raw locate units relocate V providers i D c :=
+  @row_with count raw locate units relocate V providers i D c
+    (LinkedIR.E_link_roots extra (NextChoice.links (NextChoice.image raw (DirectManifest.owner providers) V) (DirectManifest.owner providers))).

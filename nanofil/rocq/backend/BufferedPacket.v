@@ -26,8 +26,7 @@ Local Open Scope Z_scope.
 Section PrivateRoots.
 Context {extra : list Values.ptr}.
 Section Buffer.
-Variable L : LinkedIR.links.
-Local Abbreviation OutsideStep := (LinkedIR.E_link_roots extra L).
+Variable OutsideStep : OpenIR.effect.
 Context (w : world) (md : Syntax.module) (os : list (list (list line))) {rt : linkage}
     (a : addresses rt (output_lines os)) (ge : genv) (table : imports) (c : function_call).
 
@@ -35,7 +34,7 @@ Context {how : BufferedOrigin.binding}.
 Context (root : function_call) (test : BufferedOrigin.buffered c = true).
 Local Abbreviation result := (BufferedBase.checked OutsideStep w ge).
 Local Abbreviation local_result := (BufferedBase.local OutsideStep w ge).
-Definition reply l site xs F W inner k v := exists o t K ro arrays,
+Definition reply_effect l site xs F W inner k v := exists o t K ro arrays,
   SelectFramed.restored inner k v /\ callers_linked W (outer F) (call_machine inner) v /\
   Z.land (get_reg S8 RAX v) 1 = 0 /\ (exists body, library_payload W K t ro inner v (site_result site) body o) /\
   retained W (outer F) t v K ro arrays /\ lock_state W (bytes v) (tls (outer F)) = released /\
@@ -50,7 +49,7 @@ Definition reply l site xs F W inner k v := exists o t K ro arrays,
 (** The private caller pushes the return address. The public adapter
     owns the packet and the IR history. We join them at the call,
     then carry the library's result back to the next caller cut. *)
-Theorem library_segment (mode : routing a)
+Theorem library_effect (mode : routing a)
     s u pc f st locals label lead rest j cs m fuel pl rc d n sig args xs zs b obj addr :
   let tag := sig in
   let code := output_lines os in let base := call_machine c in let lo := layout_of md in
@@ -80,7 +79,7 @@ Theorem library_segment (mode : routing a)
     let p := (send + List.length (SelectThunkPacket.setup args))%nat in let k := address_of a (S p) in
     forall t F thread D, BufferedOrigin.generic_ask w md a table c how call b xs m p t F thread D ->
     accessible S64 (stack t-8) t = true -> 8 <= stack t <= stack base -> limit base - stack_slack <= stack t-8 ->
-    (forall v, reply l call xs F (rebind w D) (SelectImport.invoke b xs m t k) k v -> run (cut (S p)) l (S p) v) -> run false l p t) ->
+    (forall v, reply_effect l call xs F (rebind w D) (SelectImport.invoke b xs m t k) k v -> run (cut (S p)) l (S p) v) -> run false l p t) ->
   BufferedInvoke.indexed (how:=how) w md os a ge root OutsideStep mode c initial pc u -> active_frame w md os a root s initial u ->
   fuel < 0 -> Fuse.prepared_insts lead = [] -> In (IFunc f) md -> SelectSuspended.call_suffix lf ->
   Abi.lower_function (Abi.module_symbols md) f = Some pl -> allocated_context (Abi.module_symbols md) f pl = Some rc ->
@@ -126,7 +125,7 @@ Proof.
   rewrite Zlength_correct,Width in Fit.
   assert (Room : import_room args = true) by (unfold import_room,stack_slack; apply Z.leb_le; fold pop alloc; lia).
   set (rel := BufferedBase.either w md os a how OutsideStep ge mode c).
-  refine (BufferedLibraryTransmit.transmit_by (extra:=extra) (how:=how) L w md os a ge c root result rel test mode local_result s u pc f st locals label lead rest j cs m fuel pl rc (General dest) n (SelectLibrarySpan.symbol_for n tag) args xs zs start
+  refine (BufferedLibraryTransmit.transmit_effect (how:=how) OutsideStep w md os a ge c root result rel test mode local_result s u pc f st locals label lead rest j cs m fuel pl rc (General dest) n (SelectLibrarySpan.symbol_for n tag) args xs zs start
     LocalCall Honest Inv State Neg Skip Member Suffix Plan Ctx Framed Depth Room Mixed Label Len Here Inside (proj1 Tail) _).
   intros ls entry K ro arrays links Reach Replay Address NZ Sep Frame Saved SP Base Range Aligned Map Bytes Roots Active Current Packet Old New Slots Scan Lock Child Parents Linked Frames All.
   pose proof (local_locations ge lo [] f st locals cs label lead body j m fuel Skip) as Loc.
@@ -214,4 +213,8 @@ Proof.
     intros x X. unfold BufferedFrame.window in X. fold base in X. rewrite Same; [apply Bytes;lia| |lia].
     unfold cc. rewrite T0. intro Hit. apply (proj2 (proj2 (proj1 (proj2 (proj2 (proj2 (proj2 (BufferedBase.limits _ _ _ G)))))) x Hit)). fold base. lia.
 Qed. End Buffer.
+Variable L : LinkedIR.links.
+Definition reply := reply_effect (LinkedIR.E_link_roots extra L).
+Definition library_segment := library_effect (LinkedIR.E_link_roots extra L).
 End PrivateRoots.
+Arguments library_segment {extra} L w md os {rt} a ge table c {how}.
