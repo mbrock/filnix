@@ -3134,9 +3134,12 @@ SetjmpExitLoop.v
 ServiceCopy.v
 ServiceBack.v
 ServiceCaller.v
+ServiceSetup.v
+ServiceDispatch.v
+ServiceBranch.v
 RemoteFixed.v
+RemoteSelect.v
 RemoteFixedSite.v
 RemoteFixedControl.v
-RemoteSelect.v
 RemoteShort.v
 RemoteTransfer.v
