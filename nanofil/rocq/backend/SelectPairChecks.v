@@ -5,7 +5,7 @@ From Stdlib Require Import List String Bool ZArith Lia.
 From Nanofil Require Import Term Maps Syntax Semantics Validate Dominance.
 From Backend Require Import Asm Plan Fuse Abi Layout Emit EmitOps Regs Amd64Survives
   Amd64StaticUsesLines Amd64EmitAllocation Located LocatedAllocation SelectDriver
-  SelectFused SelectOperands SelectFamilies SelectFusedChecks SelectSpill SelectCompare.
+  SelectFused SelectOperands SelectFamilies SelectFusedChecks SelectSpill SelectCompare Amd64Word SelectMoves.
 From Backend Require SelectPair SelectCount SelectHomes SelectJumpInput LocatedBindings SelectMemoryALU.
 Import ListNotations.
 Local Open Scope string_scope.
@@ -160,25 +160,51 @@ Proof.
   unfold SelectPair.physical. destruct (locate _ _) as [[]|]; try discriminate; now eexists.
 Qed.
 
-(** The prefix proof recognizes particular instruction sequences.
-    It expects a temporary for a conversion and an actual shift for
-    an immediate count. Binary arithmetic has several possible forms,
-    so we ask only whether the emitted sequence matches one of them. *)
+(** Only binary arithmetic still needs a check of the emitted sequence.
+    A conversion can read a literal, and a shift can reduce to a move. *)
 Definition remaining rc h o args : Prop :=
   let half := match h with W => true | _ => false end in
-  match o,args with
-  | (Ptoi | Ext _), [Const _] => False
-  | (Shl | Shr | Sar), [_;y] => SelectCount.active_count half y = true
-  | _, [x;y] => match SelectMemoryALU.math_op o with
+  match args with
+  | [x;y] => match SelectMemoryALU.math_op o with
     | Some op => forall p q, locate rc x = Some p -> locate rc y = Some q ->
         SelectPair.arithmetic_ok rc half op x y p q = true
     | None => True end
-  | _,_ => True end.
+  | _ => True end.
+
+(** A literal can represent zero even when its high bits are set.
+    Subtraction uses the displacement for its negation instead. *)
+Lemma zero_immediate half i : wrap (width half) i = 0 -> integer_immediate half i = Some 0.
+Proof.
+  destruct half; intro Zero.
+  - change (i mod two32 = 0) in Zero. unfold integer_immediate.
+    rewrite <- Z.add_mod_idemp_l by discriminate. rewrite Zero. reflexivity.
+  - change (i mod two64 = 0) in Zero. unfold integer_immediate. rewrite Zero. reflexivity.
+Qed.
+
+(** When a temporary occupies a register, the emitter selects a move
+    for all three ways to add or subtract zero. A spilled input can
+    still take the ordinary arithmetic path. *)
+Lemma zero_register rc half n r i : nm_find n (rc_reg rc) = Some r -> wrap (width half) i = 0 ->
+  let k := int_class half in
+  remaining rc k Add [Tmp n;Const i] /\ remaining rc k Add [Const i;Tmp n] /\ remaining rc k Sub [Tmp n;Const i].
+Proof.
+  intros Reg Zero k. pose proof (zero_immediate _ _ Zero) as Pos.
+  assert (Neg : integer_immediate half (-i) = Some 0).
+  { apply zero_immediate. unfold wrap in *. rewrite Z.mod_opp_l_z;
+      [reflexivity|pose proof (size_modulus_pos (width half)); lia|exact Zero]. }
+  unfold k. destruct half; cbn [remaining int_class SelectMemoryALU.math_op locate]; rewrite Reg;
+    repeat split; intros p q P Q; injection P as <-; injection Q as <-;
+    unfold SelectPair.arithmetic_ok; apply orb_true_iff; right;
+    unfold SelectPair.identity_move; rewrite Zero; destruct (SelectMemoryALU.same_lines _ _) as [E|N]; try reflexivity;
+    exfalso; apply N; cbn [SelectMemoryALU.core SelectMemoryALU.operator SelectMemoryALU.arguments
+      SelectALU.operation rint_op_into int_class class_half radd_into rsub_into]; rewrite Reg,?Pos,?Neg;
+    destruct r; reflexivity.
+Qed.
 
 Lemma negate rc half x p : SelectPair.arithmetic_ok rc half (SelectMemoryALU.Calc SelectALU.Opposite)
   x (Const 0) p (Literal 0) = true.
 Proof.
-  unfold SelectPair.arithmetic_ok. apply orb_true_iff. left. apply orb_true_iff. left.
+  unfold SelectPair.arithmetic_ok. repeat (apply orb_true_iff; left).
   destruct half; unfold SelectMemoryALU.check_rhs; cbn [integer_immediate];
     unfold SelectMemoryALU.check_line; destruct (SelectMemoryALU.same_lines _ _) as [E|N]; try reflexivity; exfalso; apply N; reflexivity.
 Qed.
@@ -202,8 +228,8 @@ Proof.
       pose proof (Src half y ltac:(right; now left) Y) as B;
       destruct (located _ _ _ _ A) as [p E]; destruct (located _ _ _ _ B) as [r F];
       unfold SelectPair.binary_ok; rewrite A,B,E,F; exact (Need p r E F)
-    | |- SelectPair.source_ok _ _ ?half _ && _ && _ = _ =>
-      rewrite (Src half x ltac:(now left) X),(Src true y ltac:(right; now left) Y); exact Need
+    | |- SelectPair.source_ok _ _ ?half _ && _ = _ =>
+      now rewrite (Src half x ltac:(now left) X),(Src true y ltac:(right; now left) Y)
     end].
   all: try solve [destruct Check as [_ [Len _]]; discriminate].
   all: destruct Check as [Good [_ [X _]]].
@@ -211,10 +237,10 @@ Proof.
   all: try solve [match goal with |- SelectPair.binary_ok _ _ ?half _ _ _ = _ =>
     pose proof (Src half x ltac:(now left) X) as A; destruct (located _ _ _ _ A) as [p E];
     unfold SelectPair.binary_ok; rewrite A,E; apply negate end].
-  all: destruct x as [r| |]; [|contradiction|discriminate].
-  all: try solve [destruct (Ptr r ltac:(now left) X) as [A B]; now rewrite A,B].
-  all: match goal with |- context [ext_op ?n _] => destruct n; try solve [destruct Good as [[_ H] _]; discriminate];
-    (apply (Src true); [now left|exact X]) end.
+  all: try solve [match goal with |- context [ext_op ?n _] => destruct n; try solve [destruct Good as [[_ H] _]; discriminate];
+    (apply (Src true); [now left|exact X]) end].
+  all: destruct x as [r| |]; [|reflexivity|discriminate].
+  all: destruct (Ptr r ltac:(now left) X) as [A B]; now rewrite A,B.
 Qed.
 
 (** The residual condition cannot reject a prefix that the existing
@@ -225,8 +251,6 @@ Proof.
   destruct h; try discriminate; destruct args as [|x [|y [|z rest]]]; try discriminate.
   all: destruct o; cbn [remaining SelectPair.prefix_ok SelectPair.operation_ok SelectCount.chosen_shift
     SelectMemoryALU.math_op]; try discriminate; try solve [intros; exact I].
-  all: try solve [destruct x; discriminate || (intros; exact I)].
-  all: try solve [intros H; apply andb_true_iff in H; exact (proj2 H)].
   all: unfold SelectPair.binary_ok; intros H p q P Q; rewrite P,Q in H; apply andb_true_iff in H; exact (proj2 H).
 Qed.
 
