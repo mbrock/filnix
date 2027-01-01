@@ -1,8 +1,9 @@
 (** Which instructions still need a selection proof after validation?
     The validator settles the classes and destinations. The allocator
     supplies each live operand. Together these facts settle integer
-    choices and the moves on every branch. The entry check
-    bounds the frame offsets that integer copies and [[poll]]s need.
+    choices, integer comparisons that produce a 32-bit word and the
+    moves on every branch. The entry check bounds the frame offsets
+    that integer copies and [[poll]]s need.
     Once the object encoder succeeds, arithmetic folded into a
     comparison needs no further check either. *)
 From Stdlib Require Import List String Bool ZArith.
@@ -14,7 +15,7 @@ From Backend Require Amd64Frame Amd64Word SelectBodyEntry.
 From Backend Require Gimso Encode SelectEntryStructure SelectPairForms.
 From Backend Require Located LocatedLive SelectOrigin SelectPollStep SelectPollLayout SelectFused
   SelectDataChecks SelectUnreachable SelectBranchChecks SelectFusedChecks
-  SelectPairChecks SelectChoiceItems SelectCopyItems SelectObligations
+  SelectPairChecks SelectChoiceItems SelectCopyItems SelectCompareItems SelectObligations
   SelectPhiChecks SelectPhiHomes SelectMoveChecked SelectPhiMoves SelectConstPhi.
 Import ListNotations.
 Local Open Scope string_scope.
@@ -212,6 +213,8 @@ Qed.
 Definition simple_instruction op := match op with
   | EPlain _ (PInst (FPlain (Let _ _ Select _))) => true
   | EPlain _ (PInst (FPlain (Let _ k Copy _))) => match k with W | L => true | _ => false end
+  | EPlain _ (PInst (FPlain (Let _ dst (Cmp _ k) _))) =>
+      match dst, k with W, W | W, L => true | _, _ => false end
   | _ => false end.
 
 Lemma instruction os x n eb off op : valid md = Some true ->
@@ -225,8 +228,11 @@ Proof.
   match type of Simple with context [Let _ _ ?o _] => destruct o end; try discriminate.
   { eapply SelectCopyItems.enumerated; [exact V|exact Built|exact Here|exact Act|exact Frame|].
     match type of Simple with context [Let _ ?k Copy _] => destruct k end; discriminate || auto. }
-  pose proof (SelectChoiceItems.enumerated _ _ _ _ _ _ _ _ _ _ V Built Here Act) as H.
-  unfold check,family_with. rewrite H. repeat rewrite orb_true_r. reflexivity.
+  { pose proof (SelectChoiceItems.enumerated _ _ _ _ _ _ _ _ _ _ V Built Here Act) as H.
+    unfold check,family_with. rewrite H. repeat rewrite orb_true_r. reflexivity. }
+  match type of Simple with context [Let _ ?k (Cmp _ _) _] => destruct k end; try discriminate.
+  eapply SelectCompareItems.enumerated; [exact V|exact Built|exact Here|exact Act|].
+  match type of Simple with context [Cmp _ ?k] => destruct k end; discriminate || auto.
 Qed.
 
 Definition instructions i f pl rc n eb :=

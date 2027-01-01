@@ -3355,7 +3355,12 @@ SelectValidExit.v
 SelectBranchChecks.v
 SelectFusedChecks.v
 SelectCopyItems.v
+SelectCompareItems.v
 SelectEntryStructure.v
+SelectImagePrefix.v
+SelectImageMoves.v
+SelectImageHeader.v
+SelectImageOrdinary.v
 SelectPairChecks.v
 SelectPairEncoding.v
 SelectPairForms.v
