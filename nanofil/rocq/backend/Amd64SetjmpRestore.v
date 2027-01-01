@@ -420,12 +420,14 @@ Definition ordinary_root p k := In k (fr_roots (pl_frame p)) /\ ~ In k (map buff
     stack. The runtime supplies the roots. The snapshot must still be mapped
     and unchanged, which needs the collector to keep it and every other store
     to miss it. A later visit to the same call overwrites the snapshot, so c
-    must belong to the latest visit. *)
+    must belong to the latest visit. We ask only for the words that the first
+    copy saved. The snapshot can be longer, but the second copy never reads
+    the rest. *)
 Record returned_again cx p (ks : list key) q c v : Prop := {
   again_base : regs v RBP = regs c RBP;
   again_frame : frame_placed cx v;
   again_roots : forall k, ordinary_root p k -> held cx v k = held cx c k;
-  again_mapped : room cx v q (Zlength (pl_payload p));
+  again_mapped : room cx v q (Zlength ks);
   again_words : forall i, 0 <= i < Zlength ks -> rd v (q + 8 * i) = rd c (q + 8 * i);
   again_result : get_reg S32 RAX v <> 0
 }.
@@ -536,7 +538,7 @@ Theorem return_lines_run rt hs b index s c v q : regs c RBP = regs s RBP -> fram
   returned_again cx p ks q c v ->
   exists out, run_flow rt hs (return_lines cx b index d ks) v = Some (None,out,[]) /\ resumed cx p d ks s v out.
 Proof.
-  intros BC F Keep Ptr Saved Pointer Separate [Base Fv Roots Room Words Result]. apply enough in Room.
+  intros BC F Keep Ptr Saved Pointer Separate [Base Fv Roots Room Words Result].
   destruct numbered as (os & All & N). pose proof short as Short. pose proof Fits as [Laid _ _ Apart _ Here _ _ _].
   destruct (In_nth_error _ _ Here) as [j J]. destruct (partner' _ _ _ _ _ All J) as (r & R & Kd).
   assert (BP : regs v RBP = regs s RBP) by congruence.
@@ -684,7 +686,7 @@ Qed.
     The caller supplies a mapped frame of at most two to the 31 bytes and a
     snapshot at the address in its root. The function's entry code asks the
     collector for one word per name in the plan, and that is the size we use
-    here. *)
+    when control first reaches the call. *)
 
 Local Lemma roots_are_lowers sy f p k : lower_function sy f = Some p -> In k (fr_roots (pl_frame p)) ->
   (exists n, k = KLower n) \/ exists x, k = KStackAux x.
@@ -920,8 +922,32 @@ Proof.
   split; [exact P|]. split; [exact C|]. split; [rewrite Sites; now left|]. cbv zeta.
   split; [unfold frame_encodable; lia|]. split; [split; [reflexivity|change (size_modulus S64) with 18446744073709551616; lia]|].
   split; [now apply Placed|]. split; [exact Held|]. split; [now apply Placed|]. split; [exact Run|].
-  destruct (Placed (jumped_back cx p c) Base Map) as [F R]. constructor; [reflexivity|exact F| |exact R| |].
+  destruct (Placed (jumped_back cx p c) Base Map) as [F R]. constructor; [reflexivity|exact F| |rewrite Short; rewrite Count in R; exact R| |].
   - intros k [I _]. exact (proj1 map_ext_in_iff Roots k I).
   - intros i I. rewrite Short in I. apply (proj1 map_ext_in_iff Words i). cbn [In]. lia.
   - unfold jumped_back. rewrite get_set_reg_same by (cbn; lia). vm_compute. discriminate.
 Qed.
+
+(** In the function above both emitters save the same five words. A [[phi]]
+    makes the difference. The plan of the next function has eight words, and
+    the optimizing emitter saves seven of them. We map only the first n words
+    of the snapshot and run the second copy. It needs all seven and does not
+    touch the eighth. *)
+Definition joined := ir_fn{ "export" "joined"(P %"a", P %"p", P %"q", W %"x") -> (RClass W) {
+  @"start": => br %"x" ? "left" : "right";
+  @"left": => goto "meet";
+  @"right": => goto "meet";
+  @"meet" [ %"m" : P = phi("left" => %"p", "right" => %"q") ]:
+    %"r" : W = (Setjmp SjSetjmp) %"a", #0; %"t" = %"m" +p #0 => ret %"r" } }.
+Definition returned_with cx n := mkMachine (fun r => match r with RBP => 9120 | RAX => 7 | _ => 0 end) (fun _ => false)
+  (fill cx [snapshot_root (TAtom "r")] 16384 (fun _ => 0)) (fun a => a <? 16384 + 8 * n).
+Example phi_boundary : Validate.valid [IFunc joined] = Some true /\
+  match lower_function (module_symbols [IFunc joined]) joined with
+  | Some p => match allocated_context (module_symbols [IFunc joined]) joined p with
+    | Some rc => let cx := rc_cx rc in let ks := saved_keys p in
+      (Zlength (pl_payload p), Zlength ks,
+       map (fun n => match after (returned_with cx n) (emitted_return cx ks) with Some _ => true | None => false end) [8;7;6])
+      = (8, 7, [true;true;false])
+    | None => False end
+  | None => False end.
+Proof. vm_compute. split; reflexivity. Qed.

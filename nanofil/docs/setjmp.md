@@ -136,8 +136,8 @@ result holds the value it had when control reached the call, and the
 copies leave every root alone. The proof takes six facts about the
 machine at the second return as premises (`returned_again`): the frame
 pointer is the same, the frame is mapped, the runtime has restored the
-ordinary roots, the snapshot is mapped and unchanged, and the result is
-not zero. Nobody has proved yet that the real `longjmp` supplies these
+ordinary roots, the saved words of the snapshot are mapped and unchanged,
+and the result is not zero. Nobody has proved yet that the real `longjmp` supplies these
 facts, and the safety theorem still refuses functions that call `setjmp`.
 
 **Compiler temporaries and phi slots get their setjmp-time values. C
