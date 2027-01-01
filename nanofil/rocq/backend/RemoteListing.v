@@ -275,13 +275,14 @@ Hypothesis Body : forall rest i D c how p, PointerBinding.valid c how -> entry i
 Hypothesis Grants : DirectGrants.guarded_grants files V first locate relocate.
 Hypothesis Supply : Joint.Supply_roots (extra:=extra) raw units V providers locate relocate library provide marks start first.
 
-(** A library owes a reply only for a converted entry and an instruction
-    that the linker routes to the library's thunk. *)
+(** A library owes a reply only when the linker routes an instruction
+    from the converted caller's file to the library's thunk. *)
 Definition replies {loader} := forall i D c ys incoming K flags words ctx,
   let how := BufferedOrigin.packet ys (call_arguments c) in
   JointInvariant.entry_with (extra:=extra) (loader:=loader) raw locate units relocate V providers start first i D c how ->
   MissEntry.entry (active_world V i D) (program (files i)) c K flags incoming ys words ctx ->
-  forall x, Joint.choose_route raw units V providers locate relocate library marks i x = Joint.thunk ->
+  forall x, In x (items (program (files i))) ->
+  Joint.choose_route raw units V providers locate relocate library marks i x = Joint.thunk ->
   ColdReply.reply (extra:=extra) raw locate units relocate V providers library marks i D c how Joint.thunk x.
 
 Section Loaded.
@@ -325,7 +326,7 @@ Proof.
   refine (RemoteThunk.remaining_with (extra:=extra) (arms:=arms) raw locate units relocate V providers j d child ys site library start first
     Linked Services plain marks Inventory (policy j d) E Erase Leaf _ Image Available
     K ro words rc os a m Entry Miss Built Listing Policy _).
-  { intros x Way. destruct Reply as [Old|Fresh]; [now left|]. right. exact (Fresh j d child ys site K ro words rc Entry Miss x Way). }
+  { intros x X Way. destruct Reply as [Old|Fresh]; [now left|]. right. exact (Fresh j d child ys site K ro words rc Entry Miss x X Way). }
   intros x l p u Site Reach Cut Nested Other Thunk.
   pose proof Site as (X & Fn & _).
   pose proof Nested as (_ & Nonempty & _ & _ & _ & _ & _ & _ & _ & _ & base & Anchor & _ & Direct).

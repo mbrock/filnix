@@ -121,7 +121,7 @@ Variable route : JointPolicy.policy raw locate relocate V providers i.
 Variable effect : OpenIR.effect.
 Hypothesis Erase : LinkedIR.includes effect (LinkedIR.E_link_roots extra L).
 Hypothesis Leaf : LinkedIR.includes (ColdLinked.framed extra L) effect.
-Hypothesis Replies : forall x, Joint.choose_route raw units V providers locate relocate library marks i x = Joint.thunk ->
+Hypothesis Replies : forall x, In x (items md) -> Joint.choose_route raw units V providers locate relocate library marks i x = Joint.thunk ->
   effect = LinkedIR.E_link_roots extra L \/ ColdReply.reply (extra:=extra) raw locate units relocate V providers library marks i D c how Joint.thunk x.
 Hypothesis Facts : SendCut.image_with (loader:=loader) (extra:=extra) raw V providers locate units relocate root first.
 Hypothesis Available : Joint.Supply_with (loader:=loader) (extra:=extra) raw units V providers locate relocate library provide marks root first.
@@ -270,10 +270,10 @@ Proof.
       (conj Back (conj Roots (conj Body _)))))).
     intros next Steps. exact (conj (RemoteReplay.local _ _ _ _ _ _ _ _ Program Public Actual Steps)
       (RemoteReplay.local _ _ _ _ _ _ _ _ Program Public Replay Steps)). }
-  refine (BufferedThunk.segment_by_with (extra:=extra) (arms:=arms) raw locate units relocate V providers i D c how library marks root first Linker Services
-    route effect Leaf Replies
+  refine (BufferedThunk.segment_at (extra:=extra) (arms:=arms) raw locate units relocate V providers i D c how library marks root first Linker Services
+    route effect Leaf
     Entry os a mode Listing Policy Runtime base result Exit (ConvertedChild.combined effect w md os a mode ge c ys incoming)
-    _ _ replay current Trace Facts x s u (start os x) (fn x) st locals (b_label b) lead rest (b_jump b) cs m fuel (lowered x) rc d name sig args xs zs entry exit
+    _ _ replay current Trace Facts x (Replies x X) s u (start os x) (fn x) st locals (b_label b) lead rest (b_jump b) cs m fuel (lowered x) rc d name sig args xs zs entry exit
     Honest Bounded Survive (conj Way (conj Grant (ex_intro _ sig Request))) Owner Run Caller Imports
     (conj eq_refl (conj eq_refl eq_refl)) Live State Neg Skip Member Older Plan Ctx Linked Depth Local Home Given Room
     NoGetter Target Out SetupLines Fast End Len Here _ _ _ _ _ _).
@@ -311,7 +311,7 @@ Proof.
 Qed.
 End Loaded.
 Let route := JointInvariant.policy_by (extra:=extra) (JointFamilies.ptr arms) raw locate units relocate V providers root first evidence i D.
-Definition row := @row_with None route _ (fun _ _ _ _ _ _ h => h) (ColdLinked.linked extra L) (fun _ _ => or_introl eq_refl) Gates Supply.
-Definition remaining := @remaining_with None route _ (fun _ _ _ _ _ _ h => h) (ColdLinked.linked extra L) (fun _ _ => or_introl eq_refl) Gates Supply.
+Definition row := @row_with None route _ (fun _ _ _ _ _ _ h => h) (ColdLinked.linked extra L) (fun _ _ _ => or_introl eq_refl) Gates Supply.
+Definition remaining := @remaining_with None route _ (fun _ _ _ _ _ _ h => h) (ColdLinked.linked extra L) (fun _ _ _ => or_introl eq_refl) Gates Supply.
 End Image.
 End PrivateRoots.

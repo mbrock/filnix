@@ -89,7 +89,9 @@ Hypothesis Image : SendCut.image_with (loader:=loader) (extra:=extra) raw V prov
 (** The thunk uses the same machine instructions for both kinds of
     packet. The caller supplies the history at the call and decides
     which frame to resume after the result moves. *)
-Theorem segment_by_with x s u pc f st locals label lead rest j cs m fuel pl rc d n sig args xs zs start exit :
+Theorem segment_at x (Reply : Joint.choose_route raw units V providers locate relocate library marks i x = Joint.thunk ->
+    E = LinkedIR.E_link_roots extra L \/ ColdReply.reply (extra:=extra) raw locate units relocate V providers library marks i D c how Joint.thunk x)
+    s u pc f st locals label lead rest j cs m fuel pl rc d n sig args xs zs start exit :
   let code := output_lines os in let base := call_machine c in let cut := cuts os md in
   let res := binding_of rc d in let call := mkCallSite label res n args rest j in
   let body := Call res (Global n) args :: rest in
@@ -207,7 +209,7 @@ Proof.
     intro h. specialize (Step h). rewrite StepEq in Step. destruct Step as [(y & Go & RawReply)|(reason & Halt & Stop)].
     2: { change (file_step a h fast fast_line v = Some (Amd64File.Halt (RuntimeStop (symbol_name b) reason),v)) in Halt. unfold fast_line,ins in Halt. rewrite Halt. now left. }
     destruct (ColdReplyThunk.delivered (extra:=extra) raw locate units relocate V providers i D c how library marks os a Listing E Leaf
-      x call b xs m k v F thread childD y h fast _ (Replies x (proj1 Grant)) Grant Call Reg Lookup Access Word Ext Key
+      x call b xs m k v F thread childD y h fast _ (Reply (proj1 Grant)) Grant Call Reg Lookup Access Word Ext Key
       (eq_trans (StepEq h) Go) RawReply) as (o & t & Delivery & Safe & Effect).
     change (file_step a h fast fast_line v = Some (Amd64File.Go (S fast),y)) in Go. unfold fast_line,ins in Go. rewrite Go.
     exists l. split; [apply rt_refl|]. rewrite Quiet by (cbn;lia).
@@ -244,6 +246,7 @@ Proof.
     (BufferedSegment.adapter_fragment local_result c root a ge lo _ _ _ _ _ apc Root Lookup0 Run)).
   intros dst mid v j' _ (-> & -> & Done) To. change (j' = fast) in To. now subst j'.
 Qed.
+Definition segment_by_with x := segment_at x (Replies x).
 End Transfer.
 Local Abbreviation result := (BufferedBase.checked E w ge).
 Local Abbreviation local_result := (BufferedBase.local E w ge).
