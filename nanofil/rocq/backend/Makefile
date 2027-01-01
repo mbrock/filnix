@@ -617,10 +617,10 @@ AMD64 = Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Asm Amd64Xmm Amd64Tota
   SelectDataChecks SelectValidExit SelectBranchChecks \
   SelectFusedChecks SelectCopyItems SelectPointerCopyItems SelectCompareItems SelectExtendItems SelectShiftItems \
   SelectLocalStructure SelectEntryStructure \
-  SelectAddressItems SelectDivideItems SelectNegItems SelectSignItems \
+  SelectAddressItems SelectItopItems SelectDivideItems SelectNegItems SelectSignItems SelectParityItems \
   SelectImagePrefix SelectImageMoves SelectImageHeader SelectImageOrdinary \
   SelectImageLoad SelectImageBank SelectImageExecution \
-  SelectParameterHomes SelectParameterCount \
+  SelectParameterHomes SelectParameterCount SelectOrdinaryInputs \
   SelectPairChecks SelectPairEncoding SelectPairForms SelectBinaryForms SelectBinaryItems SelectValidated
 
 REGS = OrderProof RegsProof LivenessRounds LivenessSweep LivenessCells RegsLiveSets \

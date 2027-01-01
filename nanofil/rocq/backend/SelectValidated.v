@@ -19,7 +19,7 @@ From Backend Require Located LocatedLive SelectOrigin SelectPollStep SelectPollL
   SelectDataChecks SelectUnreachable SelectBranchChecks SelectFusedChecks
   SelectPairChecks SelectChoiceItems SelectCopyItems SelectCompareItems SelectObligations
   SelectPointerCopyItems SelectExtendItems SelectShiftItems
-  SelectAddressItems SelectDivideItems SelectNegItems SelectSignItems
+  SelectAddressItems SelectItopItems SelectDivideItems SelectNegItems SelectSignItems SelectParityItems
   SelectPhiChecks SelectPhiHomes SelectMoveChecked SelectPhiMoves SelectConstPhi.
 Import ListNotations.
 Local Open Scope string_scope.
@@ -216,11 +216,11 @@ Qed.
     establish the operand count, widths and homes for every such item. *)
 Definition simple_instruction op := match op with
   | EPlain _ (PInst (FPlain (Flight _ Copy _ _))) => true
-  | EPlain _ (PInst (FPlain (Let _ _ (Select | Sar | Shr | Shl | Ext _ | Ptoi | Udiv | Rem | Urem) _))) => true
-  | EPlain _ (PInst (FPlain (Let _ k (Add | Sub | Mul | Div | Neg | Copy) _))) =>
+  | EPlain _ (PInst (FPlain (Let _ _ (Select | Sar | Shr | Shl | Ext _ | Ptoi | Itop | Udiv | Rem | Urem) _))) => true
+  | EPlain _ (PInst (FPlain (Let _ k (Add | Sub | Mul | Div | Neg | Copy) _)))
+  | EPlain _ (PInst (FPlain (Let _ _ (Cmp _ k) _))) =>
       match k with W | L | Single | Double => true | _ => false end
-  | EPlain _ (PInst (FPlain (Let _ k (And | Or | Xor) _)))
-  | EPlain _ (PInst (FPlain (Let _ _ (Cmp _ k) _))) => match k with W | L => true | _ => false end
+  | EPlain _ (PInst (FPlain (Let _ k (And | Or | Xor) _))) => match k with W | L => true | _ => false end
   | _ => false end.
 
 Lemma instruction os pad obj x n eb off op : valid md = Some true ->
@@ -235,19 +235,21 @@ Proof.
   2: { match type of Simple with context [Flight _ ?o _ _] => destruct o end; try discriminate.
        eapply SelectPointerCopyItems.enumerated; [exact V|exact Built|exact Here|exact Act]. }
   match type of Simple with context [Let _ _ ?o _] => destruct o end; try discriminate.
-  5-7: eapply SelectDivideItems.enumerated; [exact V|exact Built|exact Here|exact Act|discriminate|discriminate].
-  8-10: eapply SelectShiftItems.enumerated; [exact V|exact Built|exact Here|exact Act|discriminate].
-  1-9: match type of Simple with context [Let _ ?k _ _] => destruct k end; try discriminate;
+  all: try solve [eapply SelectDivideItems.enumerated; [exact V|exact Built|exact Here|exact Act|discriminate|discriminate]].
+  all: try solve [eapply SelectShiftItems.enumerated; [exact V|exact Built|exact Here|exact Act|discriminate]].
+  all: try solve [match type of Simple with context [Let _ ?k _ _] => destruct k end; try discriminate;
     solve [eapply SelectSignItems.enumerated; [exact V|exact Built|exact Here|exact Act|auto|auto 6]
           |eapply SelectBinaryItems.enumerated; [exact V|exact Built|exact Enc|exact Here|exact Act|auto|reflexivity|discriminate]
           |eapply SelectDivideItems.enumerated; [exact V|exact Built|exact Here|exact Act|discriminate|auto]
           |eapply SelectNegItems.enumerated; [exact V|exact Built|exact Here|exact Act|auto]
-          |eapply SelectCopyItems.enumerated; [exact V|exact Built|exact Here|exact Act|exact Frame|auto]].
+          |eapply SelectCopyItems.enumerated; [exact V|exact Built|exact Here|exact Act|exact Frame|auto]]].
   { eapply SelectAddressItems.enumerated; [exact V|exact Built|exact Here|exact Act]. }
+  { exfalso. eapply SelectItopItems.excluded; [exact V|exact Built|exact Here|exact Act]. }
   { pose proof (SelectChoiceItems.enumerated _ _ _ _ _ _ _ _ _ _ V Built Here Act) as H.
     unfold check,family_with. rewrite H. repeat rewrite orb_true_r. reflexivity. }
-  { eapply SelectCompareItems.enumerated; [exact V|exact Built|exact Here|exact Act|].
-    match type of Simple with context [Cmp _ ?k] => destruct k end; discriminate || auto. }
+  { match type of Simple with context [Cmp _ ?k] => destruct k end; try discriminate;
+      solve [eapply SelectCompareItems.enumerated; [exact V|exact Built|exact Here|exact Act|auto]
+            |eapply SelectParityItems.enumerated; [exact V|exact Built|exact Here|exact Act|auto]]. }
   eapply SelectExtendItems.enumerated; [exact V|exact Built|exact Here|exact Act].
 Qed.
 

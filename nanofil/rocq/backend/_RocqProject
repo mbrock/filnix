@@ -3371,9 +3371,11 @@ SelectShiftItems.v
 SelectLocalStructure.v
 SelectEntryStructure.v
 SelectAddressItems.v
+SelectItopItems.v
 SelectDivideItems.v
 SelectNegItems.v
 SelectSignItems.v
+SelectParityItems.v
 SelectImagePrefix.v
 SelectImageMoves.v
 SelectImageHeader.v
@@ -3383,6 +3385,7 @@ SelectImageBank.v
 SelectImageExecution.v
 SelectParameterHomes.v
 SelectParameterCount.v
+SelectOrdinaryInputs.v
 SelectPairChecks.v
 SelectPairEncoding.v
 SelectPairForms.v
