@@ -3408,4 +3408,7 @@ SelectAccessItems.v
 SelectAccessOrigin.v
 SelectAccessInputs.v
 SelectLoadItems.v
+SelectSpanItems.v
+SelectPlain.v
 SelectValidated.v
+CertifiedStructure.v
