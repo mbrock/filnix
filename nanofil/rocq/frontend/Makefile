@@ -6,10 +6,14 @@ BACKEND = $(shell awk '/\.v$$/' ../backend/_RocqProject | sed 's|^|../backend/|'
 OPT = $(shell awk '/\.v$$/' ../opt/_RocqProject | sed 's|^|../opt/|')
 AUDIT = CAudit CAuditCalls CAuditExamples CAuditCallExamples CAuditStore CAuditComparison \
   CKeys CTopKeys CLinkKeys CModuleKeys COptFunctions COptKeys CGetterInput CInlineArgument \
-  CGlobalTerms CLowerGlobals CLowerScope CScopeAsm CGlobalCallee CGlobalInline CGlobalCode CGlobalRounds CGlobalInput \
+  CGlobalTerms CLowerGlobals CLowerScope CScopeAsm CScopeMemory CScopeArithmetic CScopeCalls CScopeHelpers \
+  CScopeRun CScopeBuiltins CScopeComplete CGlobalCallee CGlobalInline CGlobalCode CGlobalRounds CGlobalInput \
   CGlobalAddress CGlobalLocal CGlobalReps CGlobalSubst CGlobalCopy CGlobalSlots CGlobalWalk CGlobalPromote CGlobalOptimizer \
   CGlobalArithmetic CGlobalBoolean CGlobalFold CGlobalFacts CGlobalOperands CGlobalInstructions CGlobalDom \
-  CGlobalPrune CGlobalLive CGlobalEdges CGlobalBypass CGlobalMerge CGlobalSimplify CGlobalLink CGlobalHandoff
+  CGlobalPrune CGlobalLive CGlobalEdges CGlobalBypass CGlobalMerge CGlobalSimplify CGlobalLink \
+  CGlobalShadows CGlobalDemands CGlobalRewrite CGlobalLaunder CGlobalState CGlobalFrame CGlobalEmit \
+  CGlobalParams CGlobalMemory CGlobalMath CGlobalArgs CGlobalFinish CGlobalReturn CGlobalInit \
+  CGlobalFunction CGlobalControl CGlobalAsm CGlobalPlaces CGlobalTop CGlobalHandoff
 
 all: nanofil-frontend
 

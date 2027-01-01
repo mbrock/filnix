@@ -7,7 +7,19 @@ From Backend Require Import GetterSource Amd64Compiled Amd64AuditCompiler.
 From Backend Require Compile Encode CertifiedShared ImageEnvironment SelectValidated.
 From Frontend Require Import CAst CTypeAst CLowerState CLower CAudit CKeys CModuleKeys
   COptFunctions CGetterInput CGlobalCode.
-From Frontend Require CGlobalInput CGlobalSimplify.
+From Frontend Require CGlobalInput CGlobalSimplify CGlobalTop CGlobalLink CGlobalLaunder.
+
+(** Once each function uses string names, the frontend can defer
+    functions, resolve aliases and rewrite calls without introducing
+    a different kind of name. *)
+Lemma module_code opts items result : functions_obey code ->
+  c_module_opts opts items = TOk result -> Forall code (cm_items result).
+Proof.
+  intro Func. refine (assembled code opts items result (CGlobalTop.top Func) (CGlobalTop.used Func)
+    CGlobalLink.aliases CGlobalLink.directives CGlobalTop.weak_alias CGlobalLink.weak
+    CGlobalLink.calls CGlobalLaunder.launder _).
+  intros. unfold variadic_declarations. apply Forall_map,Forall_forall. intros; exact I.
+Qed.
 
 (** We need the operand invariant only for the translation unit that
     the parser hands to the lowerer. The choice of passes can depend
@@ -32,7 +44,7 @@ Qed.
     invariant, the linker supplies the only remaining evidence about
     global names. *)
 Theorem certification opts levels c23 file input opt src mode ps os pad obj md T H i ge rt :
-  (forall items result, c_module_opts opts items = TOk result -> Forall code (cm_items result)) ->
+  functions_obey code ->
   prepare_chars opts levels c23 file input = InputIR opt src ->
   (if opt then Compile.checked_lines_allocated_checks else Compile.cc_allocated_checks) mode src = Compile.Pieces ps ->
   force_pieces ps = Some os -> Encode.encode_lines pad (output_lines os) = inl obj ->
@@ -43,5 +55,6 @@ Theorem certification opts levels c23 file input opt src mode ps os pad obj md T
 Proof.
   intros Lower Ready. refine (CGetterInput.certification opts levels c23 file input opt src mode ps os pad obj md T H i ge rt Ready _).
   unfold prepare_chars,prepare_tokens in Ready. destruct (CLex.lex_chars file input); try discriminate.
-  destruct (CParse.c_parse _) as [items|]; [exact (translation _ _ _ _ _ (Lower items) Ready)|discriminate].
+  destruct (CParse.c_parse _) as [items|]; [|discriminate].
+  exact (translation _ _ _ _ _ (fun r => module_code opts items r Lower) Ready).
 Qed.

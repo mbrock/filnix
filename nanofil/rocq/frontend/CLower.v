@@ -1409,6 +1409,8 @@ Definition type_size_const (tn : c_type_name) (env0 : c_type_env) (loc : c_loc) 
     recursion fuel so functions with thousands of statements or giant
     initializers only consume fuel proportional to AST nesting depth. *)
 
+Definition statement_label_fuel := 256%nat.
+
 Fixpoint lower_f (fuel : nat) (x : c_typed_node) (ctx : c_lower_ctx) (st0 : c_func_st)
   : l_res c_val :=
   match fuel with
@@ -2234,7 +2236,7 @@ with lower_node_f (fuel : nat) (x : c_typed_node) (ctx : c_lower_ctx) (st0 : c_f
             end in
           let se_last (it : c_block_item) (c : c_lower_ctx) (s : c_func_st) : l_res c_val :=
             match it with
-            | BIStmt st => se_last_stmt 256%nat st c s
+            | BIStmt st => se_last_stmt statement_label_fuel st c s
             | _ =>
                 match item_f f it c s with
                 | LErr msg => LErr msg
