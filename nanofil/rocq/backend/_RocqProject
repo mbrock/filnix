@@ -3441,6 +3441,7 @@ SelectSavedCopies.v
 SelectSavedLayout.v
 SelectSavedStep.v
 SelectSavedFrame.v
+LocatedCallResults.v
 SelectSavedDistinct.v
 SelectSavedResume.v
 SelectSavedRoots.v
@@ -3466,5 +3467,7 @@ SelectDirectPlan.v
 SelectInvokeItems.v
 SelectInvokeSource.v
 SelectInvokeArguments.v
+SelectInvokeDestination.v
+SelectInvokeImplementation.v
 ImageResume.v
 JointStructure.v

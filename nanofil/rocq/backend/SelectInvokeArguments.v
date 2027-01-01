@@ -39,6 +39,16 @@ Proof.
   intros _ I. destruct (all_some_in _ _ _ _ D (in_map arg_class _ _ I)) as (z & Z & _). now exists z.
 Qed.
 
+Lemma site md x j eb off op : In x (items md) -> action x = Instruction j eb off op ->
+  lower_function (module_symbols md) (fn x) = Some (lowered x) /\
+  In eb (allocated_blocks (lowered x)) /\ In op (eb_insts eb).
+Proof.
+  intros M A. apply item_origin in M as (i & g & pl & rc & At & _ & Low & _ & Here).
+  apply SelectObligations.actions in Here as (a & -> & Need). cbn [action] in A. subst a.
+  destruct Need as [E|[[_ E]|(k & block & B & [[_ E]|[(l & inst & Op & E)|E]])]]; try discriminate.
+  injection E as <- <- <- <-. exact (conj Low (conj (nth_error_In _ _ B) (nth_error_In _ _ Op))).
+Qed.
+
 (** The check accepts a long temporary at word width. It also accepts
     a spilled pointer because the allocation keeps its lower word. *)
 Theorem arguments md x j eb off idx acts t q ws :
@@ -50,13 +60,7 @@ Proof.
   destruct (SelectInvokeItems.source_at _ _ _ _ _ _ _ _ _ _ V M A Inv)
     as (F & C & _ & _ & b & d & args & sig & c & rest & _ & _ & _ & Ok & S & _ & _ & W & U & _ & Plan).
   exists args. split; [exact U|]. subst ws.
-  assert (Site : lower_function (module_symbols md) (fn x) = Some (lowered x) /\
-    In eb (allocated_blocks (lowered x)) /\ In (EPlain idx (PAbi acts)) (eb_insts eb)).
-  { apply item_origin in M as (i & g & pl & rc & At & _ & Low & _ & Here).
-    apply SelectObligations.actions in Here as (a & -> & Need). cbn [action] in A. subst a.
-    destruct Need as [E|[[_ E]|(k & block & B & [[_ E]|[(l & op & Op & E)|E]])]]; try discriminate.
-    injection E as <- <- <- <-. exact (conj Low (conj (nth_error_In _ _ B) (nth_error_In _ _ Op))). }
-  destruct Site as (Low & B & I). apply andb_true_iff in Ok as [_ Uses].
+  destruct (site _ _ _ _ _ _ M A) as (Low & B & I). apply andb_true_iff in Ok as [_ Uses].
   apply forallb_forall. intros [k v] ArgIn. destruct (digit _ _ _ _ S ArgIn) as [z K].
   apply forallb_forall with (x:=Arg k v) in Uses; [|exact ArgIn]. cbn [arg_class arg_value] in K,Uses.
   destruct v as [n|a|g]; [|destruct k; discriminate || reflexivity|discriminate].
