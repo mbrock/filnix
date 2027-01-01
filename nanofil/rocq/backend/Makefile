@@ -635,7 +635,7 @@ AMD64 = Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Asm Amd64Xmm Amd64Tota
   SelectConsumeSource SelectConsumeControl \
   SelectPlainItems SelectPlainWide SelectPlainRest SelectValidated CertifiedStructure CertifiedImage \
   GetterChecks GetterSource GetterCopies GetterPromotion SelectGetterCandidate SelectGetterLink SelectDirectTarget SelectDirectPlan \
-  SelectInvokeItems SelectInvokeSource ImageResume
+  SelectInvokeItems SelectInvokeSource SelectInvokeArguments ImageResume
 
 REGS = OrderProof RegsProof LivenessRounds LivenessSweep LivenessCells RegsLiveSets \
   RegsLiveTotal RegsGenKill RegsLiveFixed RegsLivePaths RegsColorChoice RegsColorSafe \

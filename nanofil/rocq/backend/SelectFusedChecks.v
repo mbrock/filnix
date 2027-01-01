@@ -212,10 +212,11 @@ Qed.
     well. A temporary in either position was already read there. *)
 From Backend Require Import SelectFamilies.
 
-(** A fused access and a plain instruction both retain the reads of
-    the instruction that the ABI pass put in the plan. *)
-Lemma material_input sy f pl n h src action : lower_function sy f = Some pl ->
-  In src (pl_blocks pl) -> In (PInst action) (pb_insts src) -> In n (finst_uses action) ->
+(** A plan may expand a call into several actions. We only need to
+    know that the original instruction read the same temporary. *)
+Lemma material_plan sy f pl n h src p : lower_function sy f = Some pl ->
+  In src (pl_blocks pl) -> In p (pb_insts src) ->
+  (forall payload reads fi, lower_inst sy payload reads fi = Some p -> In n (finst_uses fi)) ->
   (In n (flat_map before_defs (pl_blocks pl)) -> In n (flat_map after_defs (allocated_blocks pl))) ->
   In (n,h) (function_temps f) -> proof_class h = false -> In n (materialized f (allocated_blocks pl)).
 Proof.
@@ -230,12 +231,9 @@ Proof.
   { destruct (all_some_out _ _ _ _ All Block) as (fb & Member & Lower).
     unfold lower_block in Lower. destruct (all_some _ _) as [pis|] eqn:Run in Lower; [|discriminate].
     injection Lower as <-. destruct (all_some_out _ _ _ _ Run Op) as (fi & Here & Step).
-    assert (Fi : fi = action).
-    { unfold lower_inst in Step. repeat match type of Step with
-      | (match ?v with _ => _ end) = _ => destruct v
-      end; try discriminate; injection Step as <-; reflexivity. }
-    subst fi. apply in_flat_map. exists fb. split; [exact Member|]. unfold fused_reads.
-    apply in_or_app. right. apply in_or_app. right. apply in_flat_map. now exists action. }
+    apply in_flat_map. exists fb. split; [exact Member|]. unfold fused_reads.
+    apply in_or_app. right. apply in_or_app. right. apply in_flat_map.
+    exists fi. split; [exact Here|exact (Use _ _ _ Step)]. }
   assert (Value : In (n,h) (Amd64AllocatedDefs.values_of (Amd64AllocatedDefs.original_temps (body_params f) (fn_blocks f)))).
   { apply filter_In. split; [exact Def|]. cbn [snd]. now rewrite Class. }
   rewrite (Amd64AllocatedDefs.fused_results_preserved _ _ _ _ Fuse) in Value.
@@ -248,11 +246,24 @@ Proof.
     + apply in_flat_map. rewrite allocated_blocks_map. apply in_map with (f:=build_eblock (plan_read_counts_acc (pl_blocks pl) nm_empty)) in P.
       eexists. split; [exact P|]. apply in_or_app. left. rewrite (proj2 (selected_header _ _)).
       apply in_map_iff in Phi as ([r a ps] & Eq & H). injection Eq as <- <-. apply in_map_iff. now exists (Syntax.Phi r a ps).
-    + apply in_flat_map in Result as (fi & I & R). destruct (all_some_in _ _ _ _ Run I) as (p & L & H).
+    + apply in_flat_map in Result as (fi & I & R). destruct (all_some_in _ _ _ _ Run I) as (pi & L & H).
       assert (Survives : In n (flat_map after_defs (allocated_blocks pl))).
-      { apply Keep. apply in_flat_map. eexists. split; [exact P|]. apply in_flat_map. exists p. split; [exact H|].
+      { apply Keep. apply in_flat_map. eexists. split; [exact P|]. apply in_flat_map. exists pi. split; [exact H|].
         eapply SelectJumpRead.result; [exact Here|exact I|exact L|exact Read|]. apply in_map_iff. now exists (n,h). }
       apply in_flat_map in Survives as (e & E & D). apply in_flat_map. exists e. split; [exact E|]. apply in_or_app. now right.
+Qed.
+
+(** A fused access and a plain instruction both retain the reads of
+    the instruction that the ABI pass put in the plan. *)
+Lemma material_input sy f pl n h src action : lower_function sy f = Some pl ->
+  In src (pl_blocks pl) -> In (PInst action) (pb_insts src) -> In n (finst_uses action) ->
+  (In n (flat_map before_defs (pl_blocks pl)) -> In n (flat_map after_defs (allocated_blocks pl))) ->
+  In (n,h) (function_temps f) -> proof_class h = false -> In n (materialized f (allocated_blocks pl)).
+Proof.
+  intros Plan Block Op Use. apply (material_plan _ _ _ _ _ _ _ Plan Block Op).
+  intros payload reads fi Step. unfold lower_inst in Step. repeat match type of Step with
+  | (match ?v with _ => _ end) = _ => destruct v
+  end; try discriminate; injection Step as <-; exact Use.
 Qed.
 
 Lemma material sy f pl n h : lower_function sy f = Some pl -> paid pl n ->

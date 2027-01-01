@@ -3465,4 +3465,5 @@ SelectDirectTarget.v
 SelectDirectPlan.v
 SelectInvokeItems.v
 SelectInvokeSource.v
+SelectInvokeArguments.v
 ImageResume.v
