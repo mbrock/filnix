@@ -17,11 +17,12 @@ Let v := after flags0.
 Lemma saved_at p x : saved rc b p x ->
   read_at S64 (bytes v) p = x /\ (p=132392 \/ p=132384 \/ p=132360 \/ p=132320 \/ p=144).
 Proof.
-  intros [[-> ->]|[[-> ->]|[(d & D & -> & ->)|[(r & d & Bad & _)|Link]]]].
+  intros [[-> ->]|[[-> ->]|[(d & D & -> & ->)|[(r & d & Bad & _)|[(d & Buffer & _)|Link]]]]].
   - split;[vm_compute;reflexivity|left;vm_compute;reflexivity].
   - split;[vm_compute;reflexivity|right;left;vm_compute;reflexivity].
   - change (Some 24 = Some d) in D. injection D as <-. split;[vm_compute;reflexivity|right;right;left;vm_compute;reflexivity].
   - vm_compute in Bad. contradiction.
+  - discriminate Buffer.
   - vm_compute in Link.
     destruct Link as [[-> ->]|[-> ->]];split;[vm_compute;reflexivity|tauto|vm_compute;reflexivity|tauto].
 Qed.

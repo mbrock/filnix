@@ -97,11 +97,12 @@ From Backend Require Import SelectMoves.
 Lemma saved_at p x : saved rc b p x ->
   read_at S64 (bytes v) p = x /\ (p=132392 \/ p=132384 \/ p=132368 \/ p=144).
 Proof.
-  intros [[-> ->]|[[-> ->]|[(d & D & -> & ->)|[(r & d & Bad & _)|Link]]]].
+  intros [[-> ->]|[[-> ->]|[(d & D & -> & ->)|[(r & d & Bad & _)|[(d & Buffer & _)|Link]]]]].
   - split;[vm_compute;reflexivity|left;vm_compute;reflexivity].
   - split;[vm_compute;reflexivity|right;left;vm_compute;reflexivity].
   - change (Some 16 = Some d) in D. injection D as <-. split;[vm_compute;reflexivity|right;right;left;vm_compute;reflexivity].
   - contradiction.
+  - discriminate Buffer.
   - change (p = tls b+16 /\ x = read_at S64 (bytes b) (tls b+16)) in Link. destruct Link as [-> ->].
     split;[vm_compute;reflexivity|right;right;right;vm_compute;reflexivity].
 Qed.

@@ -116,7 +116,7 @@ Proof.
       * pose proof (proj1 (chain_bounds _ _ _ _ _ _ Chain)). fold base. lia.
     + assert (Private : private_word rc parent (frame_link rc parent)).
       { right. left. exists (top_link parent parent). split; [|exact Away].
-        right. right. right. right. rewrite Frame. left. split; reflexivity. }
+        right. right. right. right. right. rewrite Frame. left. split; reflexivity. }
       unfold prior_origin. assert (Prev : word_at v (frame_link rc parent) = top_link parent parent).
       { unfold word_at. rewrite (read_at_agree S64 _ _ _ (Keep _ Private)). now apply frame_parent. }
       rewrite Prev. apply IH; try assumption; lia.
