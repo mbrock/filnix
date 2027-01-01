@@ -11,7 +11,7 @@ From Backend Require Import Amd64Word Amd64Machine SelectRep SelectTerms SelectR
   SelectFootprint SelectCrossEdge FunctionImage ImageViews.
 From Backend Require BufferedOrigin DirectManifest NextChoice Joint DirectBuild
   Ownership Resolution SelectReturn LinkedSafety ImageBuild ImageEnvironment PacketRoot
-  DirectGrants ImageExtended EntryTarget JointLabel EntryCarry.
+  DirectGrants ImageExtended EntryTarget JointLabel EntryCarry PacketWords.
 From Backend Require Import HeapCheck Frozen Physical EntryPacket EntryBridge.
 From Backend Require EntryLinked EntryLoader EntryChecked EntryDecision EntryStorage EntryServices EntryRuntime ImageDataLinks.
 
@@ -51,7 +51,8 @@ Definition check extra ks e fs gs marker os functions sample :=
       EntryDecision.check T (Ownership.number count start) ks m v n a e fs gs marker os functions &&
       forallb (EntryStorage.private_root m) extra &&
       forallb (fun i => EntryStorage.imports m (at_file V i) (program (files i))) (Ownership.enumerate count) &&
-      EntryStorage.locals raw V names first && EntryServices.check files locate V
+      EntryStorage.locals raw V names first && EntryServices.check files locate V &&
+      PacketWords.check raw V names v
   end.
 
 (** The loader checks the function object and the frame descriptors in
@@ -67,7 +68,7 @@ Theorem safe (extra : list Values.ptr) index ks e fs gs marker os functions samp
   lock_state w (bytes v) (tls v) = released -> registered_frame w = empty_frame ->
   EntryCore.provider w v ->
   (Joint.locals raw V names = true -> SelectRuntime.stable (shared_world V)) ->
-  PacketRoot.stack_space w physical -> Joint.PacketLoad raw V names locate relocate ->
+  PacketRoot.stack_space w physical -> PacketWords.preserved raw V names v ->
   ImageEnvironment.library_sound T runtime ->
   (data_links w (rt (files start)) -> EntryRuntime.facts w (rt (files start)) v -> honest w (rt (files start))) ->
   DirectBuild.stack_contract T runtime physical -> DirectGrants.guarded_grants files V first locate relocate ->
@@ -77,10 +78,13 @@ Theorem safe (extra : list Values.ptr) index ks e fs gs marker os functions samp
   ImageExtended.safe_extended_roots (extra:=extra) files locate units relocate V
     (NextChoice.links files (DirectManifest.owner names)) start first.
 Proof.
-  intros Selected Checked Agree Pages Issued Rep Lock Empty Provider Stable Space Packets Library Honest.
+  intros Selected Checked Agree Pages Issued Rep Lock Empty Provider Stable Space Keep Library Honest.
   apply EntryLinked.selected in Selected as (Member & Fixed & Label & (x & y & Params) & Ret & Blocks).
   unfold check in Checked. destruct (locate (SelectReturn.caller_pc v)) eqn:Outside; [discriminate|].
-  rewrite !andb_true_iff in Checked. destruct Checked as [[[[[[[Data Links] Target] Checked] Private] Imports] Locals] Services].
+  rewrite !andb_true_iff in Checked. destruct Checked as [[[[[[[[Data Links] Target] Checked] Private] Imports] Locals] Services] Words].
+  pose proof (PacketWords.sound raw V names v locate relocate
+    (ImageBuild.sound T base _ _ points count (LinkedSafety.accepted image choices runtime V first passed)
+      (LinkedSafety.choose image choices) runtime (fun _ _ => None) Library) Words Keep) as Packets.
   specialize (Honest (ImageDataLinks.sound T _ w _ sample (proj1 Agree) Data)).
   specialize (Honest (proj1 (EntryRuntime.exact_check T w _ v (proj1 (proj2 Agree))) Links)).
   apply EntryServices.exact_check in Services.

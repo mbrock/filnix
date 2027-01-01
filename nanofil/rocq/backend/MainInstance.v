@@ -36,7 +36,8 @@ Proof.
     [b;bw;4096] (fun _ => initial) eq_refl checked (EntryLoader.view T O model)) as Apply.
   unfold LinkedSafety.files in Apply. change (LinkedSafety.accepted linked choices H V _ accepted_image)
     with (LinkedSafety.accepted linked choices H V first accepted_image) in Apply. rewrite same in Apply.
-  refine (Apply _ (fun k i bad => False_rect _ bad) start eq_refl eq_refl MainLaws.writes _ stack_space packet sound
+  refine (Apply _ (fun k i bad => False_rect _ bad) start eq_refl eq_refl MainLaws.writes _ stack_space
+    (fun a bad => False_rect _ bad) sound
     (from_start root empty_frame) maps guarded child supplied).
   - intros x X. change (98304 <= x < 132432) in X. change ((x <? 2^47-16) = true). apply Z.ltb_lt. lia.
   - discriminate.

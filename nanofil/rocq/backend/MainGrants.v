@@ -5,7 +5,7 @@
 From Stdlib Require Import List String ZArith Lia Bool.
 From Nanofil Require Import Term Syntax Values Memory Semantics ExternalMachine.
 From Backend Require Import Asm Layout Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Flow Amd64ProcedureLoop Amd64File Amd64Checks Gimso SelectRep SelectRuntime SelectTerms ImageViews SelectCrossEdge FunctionImage SelectImport SelectDriver.
-From Backend Require ImageGraft ImageEnvironment DirectBuild ImageExtended DirectManifest NextChoice Ownership DirectGrants BufferedOrigin Joint ResolutionControl.
+From Backend Require ImageGraft ImageEnvironment DirectBuild ImageExtended ImageBuild PacketWords Ownership DirectGrants BufferedOrigin Joint ResolutionControl.
 From Backend Require Import MainFiles MainReplay MainSpace.
 Import ListNotations.
 Local Open Scope string_scope.
@@ -34,11 +34,10 @@ Lemma locals : Joint.LocalRoot raw V providers root first.
 Proof. intro Bad. discriminate. Qed.
 Lemma packet : Joint.PacketLoad raw V providers locate relocate.
 Proof.
-  intros i site sig Check j base f q Owner Lower Found Label.
-  unfold NextChoice.check in Check. cbn zeta in Check. rewrite Owner in Check.
-  change (option_map snd (if name_eqb (site_name site) (fn_name worker) then Some (fn_name worker,other) else None) = Some j) in Owner.
-  destruct (name_eqb _ _) eqn:E in Owner; [|discriminate]. apply term_eqb_eq in E. rewrite E in Check.
-  destruct (find_fn _ _); discriminate.
+  apply (PacketWords.sound _ _ _ initial).
+  - exact (ImageBuild.sound T 0 source lines points 2 accepted choose H (fun _ _ => None) sound).
+  - vm_compute. reflexivity.
+  - intros a Bad. contradiction.
 Qed.
 Lemma wanted i D n : In n (DirectGrants.names (files i) (active_world V i D)) -> n = Amd64Poll.poll_helper.
 Proof. destruct (indices i) as [->| ->]; [intros [<-|[]];reflexivity|contradiction]. Qed.
