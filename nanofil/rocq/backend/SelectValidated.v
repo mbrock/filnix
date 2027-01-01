@@ -2,7 +2,7 @@
     The validator settles the classes and destinations. The allocator
     supplies each live operand. Together these facts settle integer
     choices and branches whose edges need no moves. The entry check
-    already bounds the frame offsets that a [[poll]] needs.
+    bounds the frame offsets that integer copies and [[poll]]s need.
     Arithmetic folded into a comparison can still need a separate check. *)
 From Stdlib Require Import List String Bool ZArith.
 From Nanofil Require Import Term Maps Syntax Semantics Validate Walk Invariant Dominance.
@@ -12,7 +12,7 @@ From Backend Require Import Asm Plan Fuse Abi Layout Emit Regs Amd64StaticUsesLi
 From Backend Require Amd64Frame Amd64Word SelectBodyEntry.
 From Backend Require Located LocatedLive SelectOrigin SelectPollStep SelectPollLayout SelectFused
   SelectDataChecks SelectUnreachable SelectBranchChecks SelectFusedChecks
-  SelectPairChecks SelectChoiceItems SelectObligations.
+  SelectPairChecks SelectChoiceItems SelectCopyItems SelectObligations.
 Import ListNotations.
 Local Open Scope string_scope.
 
@@ -190,16 +190,20 @@ Qed.
     establish the operand count, widths and homes for every such item. *)
 Definition simple_instruction op := match op with
   | EPlain _ (PInst (FPlain (Let _ _ Select _))) => true
+  | EPlain _ (PInst (FPlain (Let _ k Copy _))) => match k with W | L => true | _ => false end
   | _ => false end.
 
 Lemma instruction os x n eb off op : valid md = Some true ->
   force_pieces (module_code_allocated md) = Some os -> In x (items md) ->
+  Amd64Frame.frame_encodable (rc_cx (context x)) ->
   action x = Instruction n eb off op -> simple_instruction op = true -> check x = true.
 Proof.
-  intros V Built Here Act Simple.
+  intros V Built Here Frame Act Simple.
   destruct op as [idx [[i| | |]|]|]; try discriminate.
   destruct i; try discriminate.
   match type of Simple with context [Let _ _ ?o _] => destruct o end; try discriminate.
+  { eapply SelectCopyItems.enumerated; [exact V|exact Built|exact Here|exact Act|exact Frame|].
+    match type of Simple with context [Let _ ?k Copy _] => destruct k end; discriminate || auto. }
   pose proof (SelectChoiceItems.enumerated _ _ _ _ _ _ _ _ _ _ V Built Here Act) as H.
   unfold check,family_with. rewrite H. repeat rewrite orb_true_r. reflexivity.
 Qed.
@@ -221,7 +225,7 @@ Proof.
   destruct (Rest i f pl rc At L C) as (Plain & EntryOK & Blocks). split; [exact Plain|]. split; [exact EntryOK|].
   intros n eb B. destruct (Blocks n eb B) as [Ops Need]. split.
   - intros k op Op x Fence. destruct (simple_instruction op) eqn:Simple; [|exact (Ops k op Op Fence Simple)].
-    refine (instruction os x n eb k op V Built _ eq_refl Simple).
+    refine (instruction os x n eb k op V Built _ (entry_frame _ _ _ _ EntryOK) eq_refl Simple).
     apply item_origin. exists i,f,pl,rc. split; [exact At|]. split; [exact Plain|]. split; [exact L|]. split; [exact C|].
     apply SelectObligations.actions. exists (Instruction n eb k op). split; [reflexivity|].
     right. right. exists n,eb. split; [exact B|]. right. left. exists k,op. now split.

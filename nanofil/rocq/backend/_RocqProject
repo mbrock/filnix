@@ -3353,5 +3353,7 @@ SelectDataChecks.v
 SelectValidExit.v
 SelectBranchChecks.v
 SelectFusedChecks.v
+SelectCopyItems.v
+SelectEntryStructure.v
 SelectPairChecks.v
 SelectValidated.v
