@@ -78,7 +78,7 @@ Proof.
       cbn [private_reg lower class_half word_class] in R.
       destruct (Z.eqb_spec i 0) as [->|N]; [|destruct (Z.eqb_spec i 1) as [->|N']; [|discriminate]];
         injection R as <-; cbv in D; injection D as <-; unfold source_reg;
-        rewrite Live by (right; split; [reflexivity|exists n; cbn [In]; auto]); reflexivity. }
+        rewrite Live by (right; split; [reflexivity|exists (lower n); split; [discriminate|cbn [In]; auto]]); reflexivity. }
     all: destruct (through_stack i im out n Run) as (off & S & ->); split.
     all: try (exists off,(OldSlot (-(16+8*i))); now split).
     all: intros r [P|[E _]]; try discriminate; destruct P as [->|[->|[->| ->]]]; apply Tail; left; unfold public; auto.

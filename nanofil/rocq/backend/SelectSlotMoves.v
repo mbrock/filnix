@@ -33,7 +33,7 @@ Definition watched mode xs r := public r \/ (mode = Some true /\ needs xs r).
 
 Lemma tail_live mode w l xs im : live mode ((w,l)::xs) im -> live mode xs im.
 Proof.
-  intros H r [P|[E [n [[A I]|[A I]]]]]; apply H; [now left| |].
+  intros H r [P|[E [n [K [[A I]|[A I]]]]]]; apply H; [now left| |].
   all: right; split; [exact E|exists n; cbn [In]; tauto].
 Qed.
 
@@ -51,7 +51,7 @@ Proof.
 Qed.
 
 Local Lemma home h : ~ watched mode xs (home_register h).
-Proof. intros [P|[_ [n [[E _]|[E _]]]]]; unfold public in *; destruct h; intuition discriminate. Qed.
+Proof. intros [P|[_ [n [_ [[E _]|[E _]]]]]]; unfold public in *; destruct h; intuition discriminate. Qed.
 
 Local Lemma copy (half : bool) src dst r : ~ watched mode xs r ->
   sized_register (if half then S32 else S64) (reg dst) = Some r ->
@@ -125,7 +125,7 @@ Proof.
       destruct (Z.eqb_spec i 0) as [->|N]; [|destruct (Z.eqb_spec i 1) as [->|M]; [|discriminate]];
       injection R as <-.
     all: eapply (copy true); [|reflexivity].
-    all: intros [P|[_ [m [[E I]|[E I]]]]]; try (unfold public in P; intuition discriminate);
+    all: intros [P|[_ [m [_ [[E I]|[E I]]]]]]; try (unfold public in P; intuition discriminate);
       try discriminate; apply Fresh; apply in_map_iff; eexists; split; [|exact I]; reflexivity. }
   revert im. induction All as [|a ls Step All IH]; intros im Live Run; [injection Run as <-; now split|].
   cbn [compute] in Run. destruct (transfer _ _ _ _ _) as [mid|] eqn:T; [|discriminate].

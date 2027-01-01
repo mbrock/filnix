@@ -625,6 +625,7 @@ AMD64 = Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Asm Amd64Xmm Amd64Tota
   SelectImageLoad SelectImageBank SelectImageExecution \
   SelectParameterHomes SelectParameterCount SelectOrdinaryInputs \
   SelectSlotInputs SelectSlotMoves SelectSlotGroup SelectSlotClear SelectEntrySlots \
+  SelectParamWords SelectParamOwner SelectParamMove SelectParamGroup SelectParamImage SelectParameters \
   SelectPairChecks SelectPairEncoding SelectPairForms SelectBinaryForms SelectBinaryItems \
   SelectOffsetForms SelectAdjustItems SelectAccessItems SelectAccessOrigin SelectAccessInputs \
   SelectLoadItems SelectStoreItems SelectForwardItems SelectForwardSource SelectSpanItems SelectPlain SelectCursorItems SelectRetains \

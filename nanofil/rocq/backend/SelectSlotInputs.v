@@ -96,8 +96,9 @@ Qed.
     other four argument registers survive both the shim and the header. *)
 Definition public r := r = RDX \/ r = RCX \/ r = R8 \/ r = R9.
 Definition expected r := match r with RSI => OldSlot (-16) | RAX => OldSlot (-24) | _ => Original r end.
-Definition needs (xs : list (Plan.word * location)) r := exists n,
-  (r = RSI /\ In (lower n,LocStack 0) xs) \/ (r = RAX /\ In (lower n,LocStack 1) xs).
+Definition needs (xs : list (Plan.word * location)) r := exists w,
+  class_half (word_class w) <> None /\
+  ((r = RSI /\ In (w,LocStack 0) xs) \/ (r = RAX /\ In (w,LocStack 1) xs)).
 Definition live mode xs rs := forall r, public r \/ (mode = Some true /\ needs xs r) -> rs r = expected r.
 
 Local Lemma prefix ws ls acc : private_shim_acc ws ls acc = rev acc ++ private_shim_acc ws ls [].
@@ -113,23 +114,23 @@ Local Lemma loads f ws ls tag rs out r :
   needs (combine ws ls) r \/ rs r = expected r -> out r = expected r.
 Proof.
   revert ls rs. induction ws as [|w ws IH]; intros [|l ls] rs Run Init;
-    cbn [private_shim_acc] in Run; try (injection Run as <-; destruct Init as [[n [[_ I]|[_ I]]]|H]; contradiction || assumption).
+    cbn [private_shim_acc] in Run; try (injection Run as <-; destruct Init as [[n [_ [[_ I]|[_ I]]]]|H]; contradiction || assumption).
   rewrite prefix,rev_append_rev,rev_app_distr,rev_involutive,<- app_assoc in Run.
   assert (Next : needs (combine ws ls) r \/ rs r = expected r \/
-    exists n, w = lower n /\ ((r = RSI /\ l = LocStack 0) \/ (r = RAX /\ l = LocStack 1))).
-  { destruct Init as [[n [[-> [E|I]]|[-> [E|I]]]]|H]; try solve [left; exists n; auto]; try tauto;
-      injection E as W Loc; subst w l; right; right; exists n; auto. }
-  destruct l as [| |i]; try (eapply IH; [exact Run|destruct Next as [H|[H|[n [_ [[_ E]|[_ E]]]]]]; tauto || discriminate]).
+    class_half (word_class w) <> None /\ ((r = RSI /\ l = LocStack 0) \/ (r = RAX /\ l = LocStack 1))).
+  { destruct Init as [[n [K [[-> [E|I]]|[-> [E|I]]]]]|H]; try solve [left; exists n; auto]; try tauto;
+      injection E as W Loc; subst w l; right; right; auto. }
+  destruct l as [| |i]; try (eapply IH; [exact Run|destruct Next as [H|[H|[_ [[_ E]|[_ E]]]]]; tauto || discriminate]).
   unfold private_reg in Run. destruct (class_half (word_class w)) eqn:K.
   - destruct (Z.eqb_spec i 0) as [->|N]; [|destruct (Z.eqb_spec i 1) as [->|M]].
     + simpl shim_regs in Run. destruct (stack_arg f 16); [|discriminate]. eapply IH; [exact Run|].
       cbv beta. destruct (gpr_eqb r RSI) eqn:E; [apply gpr_eqb_eq in E; subst; now right|].
-      destruct Next as [H|[H|[n [_ [[-> _]|[_ Bad]]]]]]; auto; discriminate.
+      destruct Next as [H|[H|[_ [[-> _]|[_ Bad]]]]]; auto; discriminate.
     + simpl shim_regs in Run. destruct (stack_arg f 24); [|discriminate]. eapply IH; [exact Run|].
       cbv beta. destruct (gpr_eqb r RAX) eqn:E; [apply gpr_eqb_eq in E; subst; now right|].
-      destruct Next as [H|[H|[n [_ [[_ Bad]|[-> _]]]]]]; auto; discriminate.
-    + eapply IH; [exact Run|]. destruct Next as [H|[H|[n [_ [[_ E]|[_ E]]]]]]; auto; congruence.
-  - eapply IH; [exact Run|]. destruct Next as [H|[H|[n [-> _]]]]; auto; discriminate.
+      destruct Next as [H|[H|[_ [[_ Bad]|[-> _]]]]]; auto; discriminate.
+    + eapply IH; [exact Run|]. destruct Next as [H|[H|[_ [[_ E]|[_ E]]]]]; auto; congruence.
+  - eapply IH; [exact Run|]. tauto.
 Qed.
 
 Lemma initial f pl rc rs : let p := entry_plan f pl in

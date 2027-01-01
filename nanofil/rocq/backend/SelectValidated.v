@@ -17,7 +17,7 @@ From Backend Require Import Asm Plan Fuse Abi Layout Emit Regs Amd64StaticUsesLi
   SelectDischarge SelectValidExit.
 From Backend Require Amd64Frame Amd64Word SelectBodyEntry.
 From Backend Require SelectLayout SelectWindows SelectLocalSource SelectLocalPrefix SelectLocalInit SelectInvoke Amd64FullCheck.
-From Backend Require Gimso Encode SelectEntryStructure SelectPairForms SelectBinaryItems.
+From Backend Require Gimso Encode SelectEntryStructure SelectParameters SelectPairForms SelectBinaryItems.
 From Backend Require SelectGetterSource SelectAllocItems SelectIntToFloatItems SelectFloatItems SelectCursorItems SelectSpanItems.
 From Backend Require SelectGetterConverse SelectForwardSource SelectLoadItems SelectStoreItems SelectPlainItems SelectPlainWide SelectPlainRest.
 From Backend Require Located LocatedLive SelectOrigin SelectPollStep SelectPollLayout SelectFused
@@ -421,10 +421,27 @@ Proof.
   - intro _Auto. exact (terminator i f pl rc n eb V (nth_error_In _ _ At) L C B (entry_frame _ _ _ _ EntryOK) Need).
 Qed.
 
+(** The private entry copies the first two stack words in full. The
+    parameter checker expects only the low half for a single. For a
+    fixed argument list, this is the only disagreement the compiler
+    can produce between the prologue and the expected arguments. *)
+Lemma arguments code pad obj i f pl rc : valid md = Some true -> Gimso.compiles_to_amd64 md code ->
+  Encode.encode_lines pad code = inl obj -> In (IFunc f) md ->
+  lower_function (module_symbols md) f = Some pl -> allocated_context (module_symbols md) f pl = Some rc ->
+  setjmp_func f = false ->
+  (check (Item i f pl rc Entry) = true <-> SelectEntryStructure.remaining f pl rc (SelectParameters.compatible f pl)).
+Proof.
+  intros V Built Enc M L C Plain. unfold check.
+  rewrite (SelectEntryStructure.entry md code pad obj f pl rc borrowed enabled i Entry V Built Enc M L C (or_introl eq_refl)).
+  unfold SelectEntryStructure.remaining. destruct (variadic_func f) eqn:Var; [reflexivity|].
+  destruct (pl_return pl) eqn:Ret; [|intuition discriminate].
+  now rewrite (SelectParameters.ordinary _ _ _ _ _ _ _ V Built Enc M L C Var Ret Plain).
+Qed.
+
 Definition bodies :=
    forall i f pl rc, nth_error md i = Some (IFunc f) -> lower_function (module_symbols md) f = Some pl ->
      allocated_context (module_symbols md) f pl = Some rc ->
-     setjmp_func f = false /\ SelectEntryStructure.remaining f pl rc /\
+     setjmp_func f = false /\ SelectEntryStructure.remaining f pl rc (SelectParameters.compatible f pl) /\
      forall n eb, nth_error (allocated_blocks pl) n = Some eb -> instructions i f pl rc n eb.
 
 (** The source names and the function bodies account for every
@@ -436,15 +453,14 @@ Theorem encoded code pad obj : valid md = Some true -> Gimso.compiles_to_amd64 m
   (all_in_family (family_with borrowed enabled) md = true <-> SelectGetterSource.covered md = true /\ bodies).
 Proof.
   intros V Compiled Enc.
-  pose proof (fun i f pl rc At L C => SelectEntryStructure.entry md code pad obj f pl rc borrowed enabled i Entry
-    V Compiled Enc (nth_error_In md i At) L C (or_introl eq_refl)) as EntryRule.
+  pose proof (fun i f pl rc At => arguments code pad obj i f pl rc V Compiled Enc (nth_error_In md i At)) as EntryRule.
   destruct Compiled as (os & Built & -> & _). split.
   - intro All. pose proof (SelectGetterConverse.covered _ _ _ _ _ _ V Built Enc All) as Globals.
     split; [exact Globals|]. intros i f pl rc At L C.
     pose proof (proj1 (forallb_forall _ _) All _ (nth_error_In _ _ (SelectObligations.slot _ _ _ At))) as Slot.
     cbn [items_of] in Slot. rewrite L,C in Slot. destruct (setjmp_func f) eqn:Plain; [discriminate|].
     split; [reflexivity|]. split.
-    + apply (proj1 (EntryRule i f pl rc At L C)). apply (proj1 (forallb_forall _ _) Slot). now left.
+    + apply (proj1 (EntryRule i f pl rc At L C Plain)). apply (proj1 (forallb_forall _ _) Slot). now left.
     + intros n eb B k op Op x _ _.
       assert (Here : In x (function_items i f pl rc)).
       { apply SelectObligations.actions. exists (Instruction n eb k op). split; [reflexivity|].
@@ -455,7 +471,7 @@ Proof.
       exact (proj1 (forallb_forall _ _) Slot _ Here).
   - intros [Globals Rest]. apply (complete os pad obj V Built Enc Globals). intros i f pl rc At L C.
     destruct (Rest i f pl rc At L C) as (Plain & EntryOK & Ops).
-    split; [exact Plain|]. split; [now apply (proj2 (EntryRule i f pl rc At L C))|].
+    split; [exact Plain|]. split; [now apply (proj2 (EntryRule i f pl rc At L C Plain))|].
     intros n eb B. split; [exact (Ops n eb B)|].
     destruct (eb_jump eb) as [j| |] eqn:J; [|exact I|eapply SelectPairForms.remaining; eassumption].
     pose (x := Item i f pl rc (Terminator n eb)).

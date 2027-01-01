@@ -98,16 +98,20 @@ Definition variadic_image f pl rc :=
       forallb (fun entry => unchanged_lower rs (snd entry)) src
   | _,_ => false end.
 
-Definition remaining f pl rc := pl_return pl = Registers /\
+(** For fixed arguments the first reduction uses the symbolic image
+    of the prologue. Once we know the function takes the ordinary
+    entry, the assignment of stack arguments gives the same answer. *)
+Definition remaining f pl rc (fixed : bool) := pl_return pl = Registers /\
   (forall n, In (n,Extended) (function_temps f) -> ~ LocatedFrameDemand.keep f pl n) /\
   SelectLocalStructure.ordered f = true /\
   (if variadic_func f then SelectRuntime.local_target f rc && variadic_image f pl rc
-   else checked_image f pl rc) = true.
+   else fixed) = true.
 
 Lemma reduced md sy f pl rc : valid md = Some true -> In (IFunc f) md ->
   lower_function sy f = Some pl -> allocated_context sy f pl = Some rc ->
   0 <= depth rc -> fits_signed S32 (depth rc) = true ->
-  (SelectFamilies.entry_ok f pl rc = true \/ SelectBodyEntry.body_ok f pl rc = true <-> remaining f pl rc).
+  (SelectFamilies.entry_ok f pl rc = true \/ SelectBodyEntry.body_ok f pl rc = true <->
+   remaining f pl rc (checked_image f pl rc)).
 Proof.
   intros V M L C Pos Fit. destruct (Amd64EmitAllocation.validated_entry _ _ V M) as ([b ph xs j] & bs & B & Ph).
   cbn [b_phis] in Ph. subst ph.
@@ -124,7 +128,8 @@ Theorem entry md code rest obj f pl rc borrowed enabled i act :
   valid md = Some true -> Gimso.compiles_to_amd64 md code -> Encode.encode_lines rest code = inl obj ->
   In (IFunc f) md -> lower_function (module_symbols md) f = Some pl ->
   allocated_context (module_symbols md) f pl = Some rc -> act = Entry \/ act = PrivateEntry ->
-  (SelectFamilies.family_with borrowed enabled md (Item i f pl rc act) = true <-> remaining f pl rc).
+  (SelectFamilies.family_with borrowed enabled md (Item i f pl rc act) = true <->
+   remaining f pl rc (checked_image f pl rc)).
 Proof.
   intros V Built Enc M L C Kind.
   destruct (SelectFrameEncoding.compiled _ _ _ _ _ V Built Enc M) as (p & r & Low & Context & [Pos _] & Fit & _).

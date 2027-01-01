@@ -3408,6 +3408,12 @@ SelectSlotMoves.v
 SelectSlotGroup.v
 SelectSlotClear.v
 SelectEntrySlots.v
+SelectParamWords.v
+SelectParamOwner.v
+SelectParamMove.v
+SelectParamGroup.v
+SelectParamImage.v
+SelectParameters.v
 SelectPairChecks.v
 SelectPairEncoding.v
 SelectPairForms.v
