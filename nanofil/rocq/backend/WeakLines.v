@@ -1,6 +1,6 @@
-(** A weak getter or thunk cannot change a direct call. We check
-    the spelling of each kind of symbol before following the emitter
-    through its lists of instructions and directives. *)
+(** A weak getter or thunk cannot change a direct call. A hidden
+    thunk entry cannot hide a getter either. We check both properties
+    as we follow the emitter through its instructions and directives. *)
 From Stdlib Require Import String List Bool ZArith Ascii.
 From Nanofil Require Import Term Maps Syntax.
 From Backend Require Import Text Asm Plan Abi Layout EmitOps EmitInst EmitObject Emit EmitData EmitThunk Regs Amd64EmitSymbols.
@@ -22,10 +22,17 @@ Proof.
   discriminate.
 Qed.
 
-Definition clean ls := forall name, direct name -> ~ In (Dir (DWeak (LSym name))) ls.
+Inductive watched : directive -> Prop :=
+| binding name : direct name -> watched (DWeak (LSym name))
+| hidden name : String.prefix "pizlonated_" name = true -> watched (DHidden (LSym name)).
+
+Lemma hidden_entry s n : ~ watched (DHidden (LSym (entry_symbol s n))).
+Proof. intro H. inversion H. destruct s; discriminate. Qed.
+
+Definition clean ls := forall d, watched d -> ~ In (Dir d) ls.
 Lemma empty : clean []. Proof. intros n D I. contradiction. Qed.
-Lemma more l ls : (forall name, direct name -> l <> Dir (DWeak (LSym name))) -> clean ls -> clean (l :: ls).
-Proof. intros A B n D [E|I]; [exact (A n D E)|exact (B n D I)]. Qed.
+Lemma more l ls : (forall d, l = Dir d -> ~ watched d) -> clean ls -> clean (l :: ls).
+Proof. intros A B n D [E|I]; [exact (A n E D)|exact (B n D I)]. Qed.
 Lemma join xs ys : clean xs -> clean ys -> clean (xs ++ ys).
 Proof. intros A B n D I. apply in_app_iff in I as [I|I]; [exact (A n D I)|exact (B n D I)]. Qed.
 Lemma backwards xs ys : clean xs -> clean ys -> clean (rev_append xs ys).
@@ -43,7 +50,9 @@ Ltac scan known :=
     | lazymatch goal with
       | |- clean [] => apply empty
       | |- clean (_ :: _) => let D := fresh in let E := fresh in
-        apply more; [intros ? D; first [discriminate | intro E; injection E as <-; first [exact (entry _ _ D) | inversion D]]|]
+        apply more; [intros ? E; first [discriminate | injection E as <-;
+          first [apply hidden_entry | intro D; inversion D; subst;
+            match goal with H : direct _ |- _ => first [exact (entry _ _ H) | inversion H] end]]|]
       | |- clean (_ ++ _) => apply join
       | |- clean (rev_append _ _) => apply backwards
       | |- clean (flat_map _ _) => apply each; intro
@@ -72,7 +81,7 @@ Proof.
   unfold relocations. apply join; generalize 0; induction rs; intro i; cbn [reloc_entries reloc_nodes]; lines.
 Qed.
 Lemma filtered ls : clean (filter is_todo ls).
-Proof. intros n D I. apply filter_In in I as [_ Bad]. discriminate. Qed.
+Proof. intros n D I. apply filter_In in I as [_ Bad]. destruct D; discriminate. Qed.
 Local Ltac storage := scan ltac:(first [simple apply relocs | simple apply filtered]).
 Lemma global n lk a items : clean (data_object n lk a items).
 Proof.
