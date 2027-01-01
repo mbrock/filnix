@@ -219,6 +219,10 @@ let library id n =
    relocated objects, layout.tsv, calls, pairs and table plus initial
    (registers and stack limit), state (runtime labels and frame metadata),
    headers (function entries) and snapshot (packet, roots, words and maps).
+   An optional `local-space LO HI` state row declares a modeled half-open
+   interval for IR local identities. EntryStorage.locals checks it against
+   the initial heap and the image's bound. It adds no machine mappings
+   and does not establish that the runtime preserves the reserve.
    The driver exits 0 on acceptance, 1 on refusal and 2 on missing input.
    It models library ABIs, adapter aliases, getter answers and handle
    identities. It does not certify the recording or runtime. *)
@@ -295,8 +299,10 @@ let replay_mixed () =
   List.iter (fun (((((p,q),o),_),_),ws) -> agree "frame" p (q::o::ws)) frames;
   List.iter (fun (((_,g),_),ws) -> agree "global" g ws) globals;
   let mark = ref None and descriptors = ref [] and regions = ref [] in
+  let local_space = ref None in
   records "state" (function
     | ["mark";x] when !mark = None -> mark := Some (z x)
+    | ["local-space";lo;hi] when !local_space = None -> local_space := Some (z lo,z hi)
     | ["frame";o;b;r;s;l] -> descriptors := (z o,z b,List.map z [r;s;l])::!descriptors
     | ["data";b;u] -> regions := (z b,z u)::!regions
     | _ -> failwith "invalid runtime state");
@@ -339,7 +345,10 @@ let replay_mixed () =
     List.iter (fun (x,s) -> add i s x) adapters) labels;
   let choose i x = match List.assoc_opt x adapters with Some s -> Some s | None -> choose i x in
   let per_file f = let a = Array.init count f in fun i -> a.(num i) in
-  let views = {shared_world=view table 0 arena_world; rows_of=per_file (cache_at table);
+  let world = match !local_space with
+    | None -> arena_world
+    | Some local_space -> {arena_world with local_space} in
+  let views = {shared_world=view table 0 world; rows_of=per_file (cache_at table);
     imports_of=per_file (imports table); origins_of=per_file table.origins0} in
   let helpers = {inert with answer=(fun s u -> Option.map (fun b ->
     {u with regs=(function RAX | RDX -> b | r -> u.regs r)}) (Hashtbl.find_opt warm s))} in
