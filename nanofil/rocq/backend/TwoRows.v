@@ -49,7 +49,9 @@ Proof.
       - intros j os x Check b fast generic tag (k & n & f & l & q & Low & No & _). discriminate.
       - intros j os x Check A ord eb off op idx out p sig args size cells need results n b g Act Dec Low No. discriminate. }
     intros j os x. rewrite (single j). unfold test. rewrite andb_true_iff. intros [Full Guard].
-    split; [exact Full|]. unfold Indirect.outside. destruct (action x) as [| |a b c op| |]; try discriminate.
+    split; [exact Full|]. split.
+    2: { eapply Indirect.clear_empty with (T:=T); [intros b H; exact H|reflexivity]. }
+    unfold Indirect.outside. destruct (action x) as [| |a b c op| |]; try discriminate.
     destruct (SelectDynamicForm.decode op) as [((((((((idx,out),p),sig),args),size),cells),need),results)|]; [|discriminate].
     apply andb_true_iff in Guard as [Tag Shape]. apply Z.eqb_eq in Tag. subst sig.
     intros n addr (r & Find & Name & Value & _).
