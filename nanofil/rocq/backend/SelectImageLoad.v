@@ -94,6 +94,28 @@ Proof.
   cbn [transfer]. rewrite Dec. cbn [move store_source]. rewrite R,Z.opp_involutive,Test. eexists. reflexivity.
 Qed.
 
+(** Both entry paths spill the same two registers. The shim supplies
+    stack words and a direct call supplies register words. Neither path
+    has to clear the upper half of a [Single] before entry. *)
+Lemma private_float names im n d i r (single : bool) :
+  let w := Wf (if single then Single else Double) (SrcSlot (KTmp n)) in
+  let lane := if i =? 0 then RSI else RAX in
+  let src := registers im lane in
+  private_reg w (LocStack i) = Some r ->
+  Maps.nm_find n (rc_reg rc) = None -> slot (rc_cx rc) (KTmp n) = Some d ->
+  compute rc f names im (rprivate_incoming rc r w) =
+    Some (if single then put_slot (put_reg im lane (Low src)) d (Low src) else put_slot im d src).
+Proof.
+  cbv zeta. intros Lane Spilled Slot.
+  destruct (SelectImagePrefix.word _ _ Ready Fits d (word_bounds _ _ Ready _ _ Slot)) as [Fit Test].
+  unfold private_reg in Lane. destruct single; cbn [word_class class_half] in Lane;
+    destruct (Z.eqb_spec i 0) as [->|N]; try (destruct (Z.eqb_spec i 1) as [->|M]; [|discriminate]);
+    injection Lane as <-; cbn [rprivate_incoming word_class rincoming_word rstore_key];
+    rewrite Spilled; unfold slot_store,with_slot; rewrite Slot;
+    cbn [compute]; lazy -[fits_signed Z.opp move registers put_slot put_reg compute];
+    rewrite Fit; cbn [move store_source]; rewrite Z.opp_involutive,Test; reflexivity.
+Qed.
+
 Local Lemma spill k s : source s -> Forall real (slot_store (rc_cx rc) s k) ->
   Forall (executable rc f) (slot_store (rc_cx rc) s k).
 Proof.

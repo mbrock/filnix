@@ -1994,6 +1994,16 @@ Fixpoint private_shim_acc (ws : list word) (ls : list location) (acc : list line
   | _, _ => rev' acc
   end.
 
+(** The shim loads a whole stack word, but a [Single] needs zeros in
+    the upper half of its home. Narrow the argument in its own register
+    so the first move leaves the second argument in RAX intact. *)
+Definition rprivate_incoming (rc : rctx) (r : string) (w : word) : list line :=
+  let move := rincoming_word rc (LocReg r) w in
+  match word_class w with
+  | Single => ins "mov" "l" [reg (reg32 r); reg (reg32 r)] :: move
+  | _ => move
+  end.
+
 (** The incoming words ws at ls, the private ones only ([private]) or
     the others only. *)
 Fixpoint rtyped_incoming_acc (rc : rctx) (private : bool) (ws : list word) (ls : list location)
@@ -2001,7 +2011,7 @@ Fixpoint rtyped_incoming_acc (rc : rctx) (private : bool) (ws : list word) (ls :
   match ws, ls with
   | w :: ws', l :: ls' =>
       let cur := match private, private_reg w l with
-                 | true, Some r => rincoming_word rc (LocReg r) w
+                 | true, Some r => rprivate_incoming rc r w
                  | true, None => []
                  | false, _ => rincoming_word rc l w
                  end in

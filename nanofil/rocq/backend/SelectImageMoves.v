@@ -116,6 +116,12 @@ Proof.
   destruct (transfer_size _); [|discriminate]. injection Run as <-. apply put,scratch.
 Qed.
 
+Lemma private_lane w l r : private_reg w l = Some r -> r = "si" \/ r = "a".
+Proof.
+  destruct l as [| |i]; try discriminate. unfold private_reg. destruct (class_half _); [|discriminate].
+  destruct (i =? 0); [|destruct (i =? 1); [|discriminate]]; intro E; injection E as <-; auto.
+Qed.
+
 Section Incoming.
 Context (rc : rctx) (count : Z).
 Hypothesis Ready : frame_ready rc count.
@@ -163,7 +169,11 @@ Proof.
   { intros cur Good. rewrite rev_append_rev. apply Forall_app. split; [now apply Forall_rev|exact A]. }
   split.
   - intro mode. refine (proj1 (IH ls _ (Next _ _)) mode).
-    destruct mode,(private_reg w l); try constructor; now apply incoming.
+    destruct mode,(private_reg w l) as [r|] eqn:R; try constructor; try now apply incoming.
+    unfold rprivate_incoming. destruct (word_class w); try now apply incoming.
+    constructor; [|now apply incoming]. destruct (private_lane _ _ _ R) as [->| ->].
+    + apply (copy rc true _ _ RSI); [intros h; destruct h; discriminate|reflexivity].
+    + apply (copy rc true _ _ RAX); [apply scratch|reflexivity].
   - refine (proj2 (IH ls _ (Next _ _))). destruct (private_reg w l); [constructor|now apply incoming].
 Qed.
 

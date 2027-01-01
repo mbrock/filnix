@@ -6,7 +6,7 @@ From Stdlib Require Import List String Bool ZArith Lia.
 From Nanofil Require Import Term Syntax Semantics.
 From Backend Require Import Asm Plan Abi Layout Regs Amd64Word Amd64Frame Amd64EmitFrame
   Amd64Survives Amd64AuditInterface SelectRep SelectInstall SelectHomes SelectImageOrdinary SelectImageLoad.
-From Backend Require SelectPacket SelectMixedWire.
+From Backend Require SelectPacket SelectMixedWire SelectImageMoves.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope list_scope.
@@ -46,7 +46,7 @@ Qed.
     line splits into a property of the accumulator and one of the
     moves for each word. The public group skips the private words. *)
 Definition one rc (mode : option bool) w l := match mode,private_reg w l with
-  | Some true, Some r => rincoming_word rc (LocReg r) w
+  | Some true, Some r => rprivate_incoming rc r w
   | Some true, None | None, Some _ => []
   | _,_ => rincoming_word rc l w end.
 
@@ -91,7 +91,10 @@ Proof.
   cbn [fst snd] in Real |- *. unfold one in Real |- *.
   destruct mode as [[|]|], (private_reg w l) as [s|] eqn:R; try constructor;
     try exact (incoming _ _ _ Ready Fits _ _ A Size Real).
-  exact (incoming _ _ _ Ready Fits w (LocReg s) (proj1 (private _ _ _ R)) Logic.I Real).
+  pose proof (incoming _ _ f Ready Fits w (LocReg s) (proj1 (private _ _ _ R)) Logic.I) as Move.
+  unfold rprivate_incoming in Real |- *. destruct (word_class w); try now apply Move.
+  constructor; [|exact (Move (Forall_inv_tail Real))].
+  destruct (SelectImageMoves.private_lane _ _ _ R) as [->| ->]; intros names im; eexists; reflexivity.
 Qed.
 
 Lemma start : stack_words f <= 268435454 -> Forall real (early rc p) -> Forall (executable rc f) (early rc p).

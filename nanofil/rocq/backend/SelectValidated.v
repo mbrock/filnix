@@ -424,32 +424,33 @@ Proof.
   - intro _Auto. exact (terminator i f pl rc n eb V (nth_error_In _ _ At) L C B (entry_frame _ _ _ _ EntryOK) Need).
 Qed.
 
-(** The private entry copies the first two stack words in full. The
-    parameter checker expects only the low half for a single. The
-    extra pointer to a variadic snapshot introduces no further
-    disagreement between the prologue and the expected arguments. *)
+(** Both ordinary and variadic entries install their arguments at the
+    expected width. Once we exclude [setjmp_func], only the return
+    protocol and live extended values can still prevent entry. *)
+Definition entry_shape f pl := pl_return pl = Registers /\
+  (forall n, In (n,Extended) (LocatedAllocation.function_temps f) -> ~ LocatedFrameDemand.keep f pl n).
+
 Lemma arguments code pad obj i f pl rc : valid md = Some true -> Gimso.compiles_to_amd64 md code ->
   Encode.encode_lines pad code = inl obj -> In (IFunc f) md ->
   lower_function (module_symbols md) f = Some pl -> allocated_context (module_symbols md) f pl = Some rc ->
   setjmp_func f = false ->
-  (check (Item i f pl rc Entry) = true <-> SelectEntryStructure.remaining f pl (SelectParameters.compatible f pl)).
+  (check (Item i f pl rc Entry) = true <-> entry_shape f pl).
 Proof.
   intros V Built Enc M L C Plain. unfold check.
   rewrite (SelectEntryStructure.entry md code pad obj f pl rc borrowed enabled i Entry V Built Enc M L C (or_introl eq_refl)).
-  unfold SelectEntryStructure.remaining,SelectEntryStructure.image.
+  unfold SelectEntryStructure.remaining,SelectEntryStructure.image,entry_shape.
   destruct (pl_return pl) eqn:Ret; [|intuition discriminate].
   destruct (variadic_func f) eqn:Var.
   - pose proof (SelectVariadicInputs.body _ _ _ _ _ _ _ V Built Enc M L C Ret) as Body.
     fold (SelectEntryStructure.variadic_image f pl rc) in Body.
     rewrite Body,(Amd64Setjmp.no_setjmp_sites _ _ _ L Plain). tauto.
-  - now rewrite (SelectParameters.ordinary _ _ _ _ _ _ _ V Built Enc M L C Var Ret Plain).
+  - rewrite (SelectParameters.ordinary _ _ _ _ _ _ _ V Built Enc M L C Var Ret Plain). tauto.
 Qed.
 
 Definition bodies :=
    forall i f pl rc, nth_error md i = Some (IFunc f) -> lower_function (module_symbols md) f = Some pl ->
      allocated_context (module_symbols md) f pl = Some rc ->
-     setjmp_func f = false /\ SelectConsumeSource.ready f /\
-     SelectEntryStructure.remaining f pl (SelectParameters.compatible f pl) /\
+     setjmp_func f = false /\ SelectConsumeSource.ready f /\ entry_shape f pl /\
      forall n eb, nth_error (allocated_blocks pl) n = Some eb -> instructions i f pl rc n eb.
 
 (** The source names and the function bodies account for every

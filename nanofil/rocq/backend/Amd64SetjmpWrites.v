@@ -880,7 +880,10 @@ Qed.
 Local Lemma calm_rincoming p ws ls acc : Forall word_ok ws -> calm acc -> calm (rtyped_incoming_acc rc p ws ls acc).
 Proof.
   intro Ok. revert ls acc. induction Ok as [|w ws W Ok IH]; intros [|l ls] acc A; cbn [rtyped_incoming_acc]; try now apply calm_rev.
-  apply IH. apply calm_onto; [|exact A]. destruct p; [destruct (private_reg w l); [|constructor]|]; now apply calm_rincoming_word.
+  apply IH. apply calm_onto; [|exact A]. destruct p; [|now apply calm_rincoming_word].
+  destruct (private_reg w l); [|constructor]. unfold rprivate_incoming.
+  destruct (word_class w); try now apply calm_rincoming_word.
+  apply calm_cons; [exact I|now apply calm_rincoming_word].
 Qed.
 Local Lemma calm_rpublic ws ls acc : Forall word_ok ws -> calm acc -> calm (rpublic_incoming_acc rc ws ls acc).
 Proof.

@@ -14,9 +14,8 @@ Local Open Scope list_scope.
 Local Open Scope Z_scope.
 
 Definition original k l := match k with Single | Double => float_source l | _ => from_location l end.
-Definition result (early : bool) k x := match k with Single => if early then x else Low x | _ => x end.
-Definition private mode := match mode with Some true => true | _ => false end.
-Definition landed early k l y := exists x, original k l = Some x /\ view k y = result early k x.
+Definition result k x := match k with Single => Low x | _ => x end.
+Definition landed k l y := exists x, original k l = Some x /\ view k y = result k x.
 Definition keys (xs : list (Plan.word * location)) := map (fun p => key_of (fst p)) xs.
 
 Local Lemma separate ps : NoDup (map snd ps) -> NoDup (map key_of (fast_params ps)).
@@ -39,11 +38,33 @@ Hypothesis M : In (IFunc f) md.
 Hypothesis Lw : lower_function (module_symbols md) f = Some pl.
 Hypothesis C : allocated_context (module_symbols md) f pl = Some rc.
 
+(** The private entry narrows a Single in the register that holds it.
+    Neither RSI nor RAX can be a parameter home, so this extra write
+    preserves every other home, even when the destination is a slot. *)
+Local Lemma private_move a im out s r k :
+  (s = "si" /\ r = RSI \/ s = "a" /\ r = RAX) ->
+  (forall n, a = KTmp n -> temp_is_w rc n = class_eqb k W) ->
+  source_reg im r = expected r ->
+  compute rc (private_body f) names im (rprivate_incoming rc s (part k a)) = Some out ->
+  effect im out (dest rc a) k (result k (expected r)).
+Proof.
+  intros Lane Width E Run.
+  assert (S : spelling (reg64 s) r) by (destruct Lane as [[-> ->]|[-> ->]]; now split).
+  destruct k; try exact (receive rc (private_body f) names a im out (reg64 s) r _ (expected r) S Width ltac:(now rewrite E) Run).
+  destruct Lane as [[-> ->]|[-> ->]];
+    match type of S with spelling ?src ?q =>
+      change (compute rc (private_body f) names (put_reg im q (Low (source_reg im q)))
+        (rstore_key rc src a) = Some out) in Run;
+      destruct (receive rc (private_body f) names a (put_reg im q (Low (source_reg im q))) out src q Single (Low (expected q)) S Width
+        ltac:(change (Low (source_reg im q) = Low (expected q)); now rewrite E) Run) as [At Keep];
+      split; [exact At|]; intros [h| |] N; rewrite Keep by exact N; try reflexivity; destruct h; reflexivity end.
+Qed.
+
 Local Lemma move mode k a l xs im out : In (part k a,l) (packet (private_body f)) -> ordinary k ->
   (forall n, a = KTmp n -> temp_is_w rc n = class_eqb k W) ->
   live mode ((part k a,l)::xs) (registers im) -> active mode (part k a) l = true ->
   compute rc (private_body f) names im (one rc mode (part k a) l) = Some out ->
-  landed (private mode) k l (physical out (dest rc a)) /\
+  landed k l (physical out (dest rc a)) /\
   forall g, g <> dest rc a -> physical out g = physical im g.
 Proof.
   intros I K Width Live. pose proof (lane _ _ _ I) as Kind. unfold active,one.
@@ -61,10 +82,10 @@ Proof.
   - destruct (private_reg _ _) as [s|] eqn:R,mode as [[|]|]; try discriminate; intros _ Run.
     { cbn [private_reg part word_class] in R. destruct (class_half k) eqn:H; [|discriminate].
       destruct (Z.eqb_spec i 0) as [->|N]; [|destruct (Z.eqb_spec i 1) as [->|N']; [|discriminate]]; injection R as <-.
-      all: match type of Run with context [LocReg ?str] =>
+      all: match type of Run with context [rprivate_incoming _ ?str _] =>
         let r := eval compute in (if String.eqb str "si" then RSI else RAX) in
         assert (E : source_reg im r = expected r) by (apply (Live r); right; split; [reflexivity|exists (part k a); split; [cbn [part word_class]; congruence|cbn [In]; auto]]);
-        destruct (receive _ _ _ _ _ _ (reg64 str) r k (expected r) ltac:(now split) Width ltac:(now rewrite E) Run) as [At Keep];
+        destruct (private_move a im out str r k ltac:(first [left; now split|right; now split]) Width E Run) as [At Keep];
         split; [exists (expected r); destruct k; now split|exact Keep] end. }
     all: destruct (stack_move _ _ _ _ _ _ _ _ K Width Run) as [At Keep].
     all: split; [exists (OldSlot (-(16+8*i))); destruct k; now split|exact Keep].
@@ -89,7 +110,7 @@ Lemma run mode im out : live mode (packet (private_body f)) (registers im) ->
   compute rc (private_body f) names im (group rc mode (fast_params (fn_params (private_body f))) (inputs (private_body f)) []) = Some out ->
   (forall r, public r -> registers out r = expected r) /\
   (forall k a l, In (part k a,l) (packet (private_body f)) -> active mode (part k a) l = true ->
-    landed (private mode) k l (physical out (dest rc a))) /\
+    landed k l (physical out (dest rc a))) /\
   (forall a, SelectParameterHomes.belongs f a -> ~ written mode (packet (private_body f)) a ->
     physical out (dest rc a) = physical im (dest rc a)).
 Proof.

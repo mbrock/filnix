@@ -45,8 +45,8 @@ Proof.
 Qed.
 
 (** A setjmp site emits a helper call that the symbolic prologue cannot
-    run. Otherwise the only remaining test concerns a Single that the
-    private shim loads as a full word. *)
+    run. Every other variadic prologue passes the image check, including
+    those with a Single in either private register. *)
 Theorem body md code rest obj f pl rc : valid md = Some true -> Gimso.compiles_to_amd64 md code ->
   Encode.encode_lines rest code = inl obj -> In (IFunc f) md ->
   lower_function (module_symbols md) f = Some pl -> allocated_context (module_symbols md) f pl = Some rc ->
@@ -57,7 +57,7 @@ Theorem body md code rest obj f pl rc : valid md = Some true -> Gimso.compiles_t
        saved_image rc im && origin_image f rc im && SelectMapEntry.check_entry_slots rc pl im src &&
        parameters im (allocated_placement f pl rc) src (incoming_registers pl) &&
        forallb (fun entry => unchanged_lower rs (snd entry)) src
-   | _,_ => false end = true <-> pl_sites pl = [] /\ compatible f pl = true).
+   | _,_ => false end = true <-> pl_sites pl = []).
 Proof.
   intros V Built Enc M L C Ret.
   destruct (SelectImageOrdinary.body _ _ _ _ _ _ _ V Built Enc M L C Ret) as (rs & Shim & _ & Image & Keep).
@@ -69,5 +69,5 @@ Proof.
   change (SelectMapEntry.check_entry_slots rc pl im (body_sources f) = true) in Slots.
   cbv zeta.
   rewrite Saved,Origin,Slots,(preserved _ _ _ _ _ L Ret Shim),andb_true_r. cbn [andb].
-  split; [intro H; split; [reflexivity|]|intros [_ H]]; now apply (parameters_exact _ _ _ _ V M L C Ret _ _ Shim Run).
+  split; [reflexivity|intro; exact (parameters_exact _ _ _ _ V M L C Ret _ _ Shim Run)].
 Qed.

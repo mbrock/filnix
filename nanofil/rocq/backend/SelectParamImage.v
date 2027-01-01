@@ -23,9 +23,6 @@ Proof.
   - now apply IH.
 Qed.
 
-Definition via_shim (priv : bool) l := priv && match l with
-  | LocStack i => (i =? 0) || (i =? 1) | _ => false end.
-
 Section Function.
 Context (md : Syntax.module) (f : func) (pl : plan) (rc : rctx).
 Hypothesis V : valid md = Some true.
@@ -82,7 +79,7 @@ Qed.
 
 Theorem delivered rs im : shim_regs (private_body f) Original (shim f pl rc) = Some rs ->
   arguments f pl rc rs = Some im -> forall k a l, In (part k a,l) (packet (private_body f)) ->
-  landed (via_shim priv l) k l (physical im (dest rc a)).
+  landed k l (physical im (dest rc a)).
 Proof.
   intros Shim Run. destruct (SelectEntrySlots.words _ _ _ Lw Ret) as (W & R & _). fold p in W,R.
   set (ws := fast_params (fn_params (private_body f))). fold ws in W.
@@ -103,10 +100,7 @@ Proof.
     assert (Late : live None (packet (private_body f)) (registers (publish rc v))) by
       (intros r [P|[Bad _]]; [now rewrite Reg,Bank|discriminate]).
     destruct (Group _ _ _ Late Run) as (_ & Done & Preserve).
-    assert (A : active (Some true) (part k a) l = via_shim true l).
-    { destruct l; try reflexivity. unfold via_shim. destruct K as [->|[->|[->| ->]]]; cbn [active private_reg part word_class class_half];
-        destruct (i =? 0),(i =? 1); reflexivity. }
-    rewrite <- A. destruct (active _ _ _) eqn:Act.
+    destruct (active (Some true) (part k a) l) eqn:Act.
     + rewrite Preserve,Save by (try exact B; intros (t & loc & J & H);
         destruct (once _ _ _ _ (proj1 (unique _ _ V M)) I _ _ J) as [-> ->];
         unfold active in Act,H; destruct (private_reg (part k a) l); discriminate).

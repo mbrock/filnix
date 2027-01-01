@@ -145,11 +145,10 @@ Example writer_targets : validated (Writer.program Writer.number) /\ Writer.acce
   Writer.accepts Writer.single = false /\ Writer.accepts Writer.extended = false /\ Writer.accepts Writer.reserved = true.
 Proof. vm_compute. now repeat split. Qed.
 
-(** Why does the checker accept the public call but reject the private
-    one? The caller runs out of argument registers and puts two doubles
-    and an integer on the stack. The private entry moves the doubles
-    into RSI and RAX. The checker cannot yet follow them from those
-    registers to their assigned slots. *)
+(** The public convention puts two doubles and an integer on the
+    stack when the argument registers fill up. The private entry
+    takes those doubles in RSI and RAX. The checker follows both
+    routes to the same parameter slots. *)
 Module Banks.
 Definition full := ir_fn{ "local" "full"(Double %"a", Double %"b", L %"c", Double %"d", Double %"e", L %"f",
     Double %"g", Double %"h", L %"i", Double %"j", Double %"k", L %"l") -> (RClass L) {
@@ -168,7 +167,7 @@ End Banks.
 
 Example mixed_slots : SelectHomes.stack_words Banks.full = 0%Z /\ SelectHomes.stack_words Banks.overflow = 3%Z /\
   Banks.accepts Banks.full = true /\ Banks.accepts Banks.public = true /\
-  SelectWire.direct_mode [IFunc Banks.overflow] Banks.overflow = true /\ Banks.accepts Banks.overflow = false.
+  SelectWire.direct_mode [IFunc Banks.overflow] Banks.overflow = true /\ Banks.accepts Banks.overflow = true.
 Proof. vm_compute. now repeat split. Qed.
 
 (** The safety theorem covers this caller without knowing which
