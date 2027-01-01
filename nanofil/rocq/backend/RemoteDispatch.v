@@ -8,7 +8,7 @@ From Nanofil Require Import Term Syntax Semantics ExternalMachine.
 From Backend Require Import Asm Regs Amd64Machine Amd64Flow Amd64ProcedureLoop Amd64File Gimso
   SelectTerms SelectRuntime SelectRep SelectCrossEdge FunctionImage ImageViews SelectRouting
   Amd64Compiled Amd64Labels Amd64AuditCompiler SelectDriver Located SelectFamilies SelectInv.
-From Backend Require BufferedStoreRetained BufferedBase BufferedOrigin ConvertedChild ConvertedInvoke
+From Backend Require BufferedStoreRetained BufferedBase BufferedOrigin ConvertedChild RemoteChild ConvertedInvoke
   ConvertedCut ConvertedDelivery BufferEntry MissEntry RemoteRows RemoteCursor RemoteWide RemoteExternal
   RootProvider DirectManifest NextChoice LinkedIR JointFamilies JointInvariant SharedExit RemoteActual
   SendCut FixedActivation LibraryOffer BufferedChildDirect AdapterRows Joint PacketRoot ImagePolicy SelectFastCall.
@@ -75,7 +75,7 @@ Proof.
   pose proof (RemoteWide.image files locate units relocate i _ a m Linked
     (f_equal code Listing) ltac:(rewrite Policy; reflexivity)) as Local.
   refine (RemoteCursor.select_by E w md (rt A) ge c ys call rc dst os a m x b bs im ws res address outside
-    (ConvertedChild.combined E w md os a m ge c ys call) C Rows (fun _ _ _ H => or_introl H) _).
+    (RemoteChild.settled E w md os a m ge c ys call) C Rows (fun _ _ _ H => or_introl H) _).
   refine (RemoteWide.restart_by E w md os a m ge c ys call K ro words rc Built Program Out Honest Stable Ready
     _ Unique Support Local Other).
   intros l p u Reach First. pose proof First as (_ & [y Site] & _ & _ & Name & _).
