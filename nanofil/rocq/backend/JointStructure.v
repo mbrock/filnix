@@ -6,7 +6,7 @@ From Stdlib Require Import List String Bool ZArith Lia.
 From Nanofil Require Import Term Syntax Validate.
 From Nanofil Require Steps.
 From Backend Require Import Asm Plan SelectCrossEdge ImageViews SelectDriver SelectFamilies SelectInvoke.
-From Backend Require Amd64StaticUsesLines ImageLocalBindings SelectCallee SelectLayout.
+From Backend Require AdapterListing Amd64StaticUsesLines ImageLocalBindings SelectCallee SelectLayout SelectNamedTarget.
 From Backend Require DirectGetter DirectManifest Dispatch ImageLibraryLines Joint JointItems LibraryOffer
   NextChoice PacketChoice ScalarInventory SelectLocalBudget SelectObligations WeakTarget.
 From Backend Require Amd64AuditCompiler Amd64EncodeLabels DirectFrame Encode GetterSource Gimso
@@ -115,11 +115,12 @@ Variable os : list (list (list line)).
 Let choose := Joint.choose_route raw units V providers locate relocate library protected_leaf i.
 Let selected := Joint.selected_by raw units V providers locate relocate library provide protected_leaf dyn i os.
 Let listing := code (raw i).
+Let md := program (raw i).
 
-(** A fixed entry already checks its local objects. Only a variadic
-    entry needs the linker to identify its adapter in the listing. *)
+(** The emitter places each variadic adapter after the function body.
+    The entry rule still restricts local objects and parameter names. *)
 Definition adapter x := action x = Entry -> variadic_func (fn x) = true ->
-  Joint.adapter_ok raw V providers i os x = true.
+  no_local_objects (fn x) = true /\ SelectNamedTarget.separate (fn x) = true.
 
 (** A silent instruction emits no code. The ordinary dispatch proof
     covers arithmetic, memory operations and branches. For the other
@@ -133,7 +134,13 @@ Definition route md x := match choose x with
       fam_call_for true md x = true
   | _ => resumes os md x = [] end.
 
-Local Lemma entry md x : valid md = Some true -> In x (items md) ->
+Section Compiled.
+Hypothesis Valid : valid md = Some true.
+Hypothesis Built : Amd64Compiled.force_pieces (Regs.module_code_allocated md) = Some os.
+Hypothesis Same : listing = Amd64AuditCompiler.output_lines os.
+Hypothesis Unique : Amd64Labels.unique_labels (Amd64AuditCompiler.output_lines os) = true.
+
+Local Lemma entry x : In x (items md) ->
   family_with true true md x = true ->
   (match action x with
    | Entry => if variadic_func (fn x) then Joint.adapter_ok raw V providers i os x else
@@ -141,55 +148,64 @@ Local Lemma entry md x : valid md = Some true -> In x (items md) ->
        (no_local_objects (fn x) || SelectLocalInit.locals_ok (fn x) (lowered x) (context x))
    | _ => true end = true <-> adapter x).
 Proof.
-  intros Valid Member Family. unfold adapter.
+  intros Member Family. unfold adapter.
+  assert (Variadic : action x = Entry -> variadic_func (fn x) = true ->
+      (Joint.adapter_ok raw V providers i os x = true <->
+       no_local_objects (fn x) = true /\ SelectNamedTarget.separate (fn x) = true)).
+  { intros Act Var. unfold Joint.adapter_ok. cbn [NextChoice.image program code]. fold md listing.
+    rewrite Same,(AdapterListing.selected _ _ _ _ _ Valid Built Unique Member Act Var Family).
+    apply andb_true_iff. }
   apply item_origin in Member as (j & f & pl & rc & At & _ & L & C & Here).
   apply SelectObligations.actions in Here as (a & -> & _). cbn [action fn lowered context].
   destruct a; try solve [split; [intros _ Bad; discriminate|reflexivity]].
-  destruct (variadic_func f) eqn:Var; [intuition|].
+  destruct (variadic_func f) eqn:Var.
+  { rewrite (Variadic eq_refl Var). cbn [fn]. intuition. }
   pose proof (checked_entry md true true j f pl rc Entry Family (or_introl eq_refl) Var) as Check.
   destruct (entry_spec _ _ _ Check) as (b & bs & im & _ & _ & Locals & _).
   rewrite (SelectLocalBudget.target _ _ _ _ _ Valid (nth_error_In _ _ At) L C),Locals.
   split; [intros _ _ Bad; discriminate|reflexivity].
 Qed.
 
-Lemma item md x : valid md = Some true -> Gimso.compiles_to_amd64 md listing -> In x (items md) ->
+Lemma item x : In x (items md) ->
   (selected md x = true <-> family_with true true md x = true /\ adapter x /\ route md x).
 Proof.
-  intros Valid Built Member. unfold selected,Joint.selected_by. fold choose.
+  intro Member. unfold selected,Joint.selected_by. fold choose.
   rewrite !andb_true_iff,(common _ _ Member).
   destruct (family_with true true md x) eqn:Family; [|intuition discriminate].
-  rewrite (entry _ _ Valid Member Family). unfold route.
+  rewrite (entry _ Member Family). unfold route.
   destruct (choose x); try solve [destruct (resumes os md x); intuition discriminate].
   cbn [NextChoice.image code]. fold listing. rewrite !orb_true_iff,!andb_true_iff.
-  pose proof (binding _ _ _ true Valid Built Member) as Local.
+  assert (Compiled : Gimso.compiles_to_amd64 md listing).
+  { exists os. rewrite Same. now repeat split. }
+  pose proof (binding _ _ _ true Valid Compiled Member) as Local.
   destruct (fam_silent x),(Dispatch.handles md x); intuition discriminate.
 Qed.
 
 (** The driver omits a function from the item list if it could not
     lower it. Keeping the file check on the left of the conjunction
     ensures that such an omission still rejects the entire file. *)
-Theorem selection md : valid md = Some true -> Gimso.compiles_to_amd64 md listing ->
+Theorem selection :
   (all_in_family selected md = true <-> all_in_family (family_with true true) md = true /\
     forall x, In x (items md) -> adapter x /\ route md x).
 Proof.
-  intros Valid Built. split.
+  split.
   - intro All. split.
     + unfold all_in_family in *. rewrite forallb_forall in *. intros part Hit. specialize (All part Hit).
       destruct part as [xs|]; [|discriminate]. rewrite forallb_forall in *. intros x X.
-      refine (proj1 (proj1 (item md x Valid Built _) (All x X))).
+      refine (proj1 (proj1 (item x _) (All x X))).
       unfold items. apply in_flat_map. now exists (Some xs).
-    + intros x X. exact (proj2 (proj1 (item md x Valid Built X) (checked _ _ _ All X))).
+    + intros x X. exact (proj2 (proj1 (item x X) (checked _ _ _ All X))).
   - intros [All Routes]. unfold all_in_family in *. rewrite forallb_forall in *.
     intros part Hit. specialize (All part Hit). destruct part as [xs|]; [|discriminate].
     rewrite forallb_forall in *. intros x X.
     assert (M : In x (items md)) by (unfold items; apply in_flat_map; now exists (Some xs)).
-    exact (proj2 (item md x Valid Built M) (conj (All x X) (Routes x M))).
+    exact (proj2 (item x M) (conj (All x X) (Routes x M))).
 Qed.
+End Compiled.
 
 (** A file that makes no local calls needs no table of local targets.
     Otherwise each local variadic call needs its adapter. The linker
     also decides which files may keep local objects across calls. *)
-Let md := program (raw i).
 Definition bindings :=
   (protected_leaf i = true -> Joint.has raw V providers i = false) /\
   Joint.packet_values (at_file V i) md = true /\
@@ -210,8 +226,9 @@ Theorem file_selection {T H k ge rt pad obj} :
     SelectValidated.bodies true true md /\ bindings).
 Proof.
   intros Valid Names Built Same Enc Table.
-  assert (Compiled : Gimso.compiles_to_amd64 md listing).
-  { exists os. exact (conj Built (conj Same (Amd64EncodeLabels.encode_lines_unique _ _ _ Enc))). }
+  pose proof (Amd64EncodeLabels.encode_lines_unique _ _ _ Enc) as Unique.
+  assert (Compiled : Gimso.compiles_to_amd64 md listing) by (exists os; now repeat split).
+  rewrite Same in Unique.
   assert (Bodies : all_in_family (family_with true true) md = true <-> SelectValidated.bodies true true md).
   { rewrite (SelectValidated.encoded true true md _ _ _ Valid Compiled Enc).
     exact (SelectGetterLink.named_bodies true true Names Table Valid Built). }
@@ -222,7 +239,7 @@ Proof.
       as (_ & _ & C & _). exact C. }
   unfold Joint.file_check_with. cbn [NextChoice.image program code]. fold md listing.
   rewrite Built,!andb_true_iff,orb_true_iff,andb_true_iff. fold selected.
-  rewrite (selection md Valid Compiled),Bodies,(inventory _ _ _ Valid Compiled).
+  rewrite (selection Valid Built Same Unique),Bodies,(inventory _ _ _ Valid Compiled).
   unfold bindings. rewrite negb_true_iff,andb_false_iff.
   destruct (protected_leaf i),(DirectFrame.flat md (fun _ => true)); intuition discriminate.
 Qed.
