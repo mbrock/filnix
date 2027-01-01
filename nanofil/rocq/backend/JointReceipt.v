@@ -9,7 +9,7 @@ From Backend Require Import Asm Plan Layout Amd64Machine Amd64Flow Amd64Procedur
   SelectCrossEdge FunctionImage ImageViews SelectFileExit.
 From Backend Require BufferedOrigin BufferedEvent ColdOrigin PacketRoot PacketTransfer JointFamilies DirectManifest
   NextChoice HitReturn ViewTransport LinkedIR LinkedExact LinkedRows History ThroughExit.
-From Backend Require MissScan SharedExit.
+From Backend Require MissScan SharedExit ThroughPacket ColdLinked ColdProduce.
 Local Open Scope Z_scope.
 
 Section PrivateRoots.
@@ -44,12 +44,14 @@ Variable first : function_call.
 Let owner := DirectManifest.owner providers.
 Let files := NextChoice.image raw owner V.
 Let L := NextChoice.links files owner.
-Let E := LinkedIR.E_link_roots extra L.
+Definition report E := forall i D c how,
+  JointFamilies.Returns.direct_by (extra:=extra) raw locate units relocate V providers start first i D c how E.
 
 (** A positive signature rules out the adapter entry. We use the
     memory after local cleanup both for the caller's restored frame
     and for the linked IR step. *)
-Theorem direct : JointFamilies.DReturn (extra:=extra) raw locate units relocate V providers start first.
+Theorem direct_by E (Erase : LinkedIR.includes E (LinkedIR.E_link_roots extra L))
+    (Close : ThroughPacket.closes L E) : report E.
 Proof.
   intros i D c how j q p u site b xs m F thread d name v k child Envs
     (_ & _ & _ & _ & _ & _ & _ & Space & Within & _) _ _ [Link _] Ask (o & last & Done) Full.
@@ -73,20 +75,24 @@ Proof.
   assert (Pc : SelectReturn.caller_pc (call_machine child) = k) by exact (eq_trans (proj1 Enter) Cont).
   pose proof (ImageExtended.fixed_child b xs m u k _ _ _ _ Code Label) as Agree.
   unfold ImageExtended.agrees in Agree. fold child in Agree.
-  unfold PacketDriver.result,SharedExit.at_label,BufferedOrigin.fixed_buffer in Done. rewrite Agree,Plain,Pc in Done.
+  unfold SharedExit.at_label_by,BufferedOrigin.fixed_buffer in Done. rewrite Agree,Plain,Pc in Done.
   destruct Done as (ls & [_ Finish] & Book). destruct (Finish k eq_refl) as (t & Given & Fit & Typed & Pop).
   pose proof (ViewTransport.transport V d j i _ _ _ _ _ _ _ Given) as Moved.
   exists o,t. split; [exact (HitReturn.restore_by E w _ child F thread d _ k v o t Roots Room (fun _ => Slots) Base Loan Valid Enter Survive Reg Moved)|].
   destruct Enter as (_ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & Bytes & _ & Empty & Args & _).
   destruct Given as (fr & fuel & ir & K & ro & arr & Frame & Neg & Path & Stack & Final & _ & Clean & _).
   assert (Effect : E (env (files i)) site xs m o t).
-  { refine (LinkedIR.compiled_return_roots extra _ _ _ _ _ _ _ _ _ Link Name Found _).
+  { refine (Close _ _ _ _ _ _ _ _ Link Name Found _).
     apply (proj2 (LinkedExact.exact_abi _ _ _ site xs _ _ _ tag Sig Params Code Args)).
     exists fr,fuel,ir,o. do 6 (split; [assumption|]).
     destruct (Typed _ Sig) as [ys Packet]. destruct (site_result site),o; try contradiction; reflexivity. }
-  pose proof (LinkedRows.E_link_boundary_roots extra _ _ _ _ _ _ _ Envs Effect Bytes Empty Fit (Typed _ Sig)) as Bound.
+  pose proof (LinkedRows.E_link_boundary_roots extra _ _ _ _ _ _ _ Envs (Erase _ _ _ _ _ _ Effect) Bytes Empty Fit (Typed _ Sig)) as Bound.
   split; [exact (conj Effect (fun _ => Bound))|].
   exact (History.finish w _ _ _ _ (ThroughExit.refund w _ _ _ _ (Book k eq_refl) Pop (LinkedIR.lifetimes _ _ _ _ Bound)) Pop).
 Qed.
+Corollary direct : JointFamilies.DReturn (extra:=extra) raw locate units relocate V providers start first.
+Proof. exact (direct_by _ (fun _ _ _ _ _ _ h => h) (LinkedIR.compiled_return_roots extra L)). Qed.
+Corollary framed_direct : report (ColdLinked.framed extra L).
+Proof. exact (direct_by _ (ColdLinked.linked extra L) (ColdProduce.compiled extra L)). Qed.
 End Image.
 End PrivateRoots.

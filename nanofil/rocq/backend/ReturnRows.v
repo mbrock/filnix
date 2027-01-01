@@ -40,18 +40,20 @@ Let w := active_world V i D.
 Definition paid site xs m o t := LinkedIR.accepted E (env A) site xs m o t /\ History.paid w m t.
 Definition returned j d child v := exists o last,
   PacketDriver.result (extra:=extra) raw V providers j d child child (Returned (SelectReturn.caller_pc (call_machine child))) v o last.
-Definition Direct := forall j q p u site b xs m F thread d name v,
+Definition returned_by effect j d child v := exists o last,
+  SharedExit.at_label_by (ir_runs effect) effect (active_world V j d) (env (files j)) child child
+    (Returned (SelectReturn.caller_pc (call_machine child))) v o last.
+Definition direct_by effect := forall j q p u site b xs m F thread d name v,
   let k := address_of (addr A) (S p) in let child := invoke b xs m u k in
   LinkedRows.environments L -> entry i D c how -> entry j d child BufferedOrigin.ordinary ->
   overrides files units i name j q -> direct_route L A (files j) site b q ->
   (direct_ask w A c site b xs m p u F thread d name \/
     (BufferedOrigin.buffered c = true /\ BufferedOrigin.direct_ask w A c how site b xs m p u F thread d name)) ->
-  returned j d child v -> StackWindow.full (BufferedOrigin.lender first) v ->
+  returned_by effect j d child v -> StackWindow.full (BufferedOrigin.lender first) v ->
   SelectCrossProtect.slots_at (BufferedOrigin.lender c) v /\ exists o t,
-    SelectFramedSafety.delivered_open_with E F (rebind w d) (env (files j)) child k v o t /\ paid site xs m o t.
-Definition returned_by effect j d child v := exists o last,
-  SharedExit.at_label_by (ir_runs effect) effect (active_world V j d) (env (files j)) child child
-    (Returned (SelectReturn.caller_pc (call_machine child))) v o last.
+    SelectFramedSafety.delivered_open_with effect F (rebind w d) (env (files j)) child k v o t /\
+    LinkedIR.accepted effect (env A) site xs m o t /\ History.paid w m t.
+Definition Direct := direct_by E.
 Definition packet_by effect := forall j q p u site b xs m F thread d r v,
   let k := address_of (addr A) (S p) in let child := invoke b xs m u k in
   LinkedRows.environments L -> PacketManifest.providers_ok raw units V providers locate relocate = true ->

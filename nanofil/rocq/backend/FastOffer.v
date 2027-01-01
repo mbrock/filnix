@@ -11,7 +11,7 @@ From Backend Require DirectManifest NextChoice Push BufferedOrigin BufferedEvent
   DirectGrants LocalRoot LiveReturn SelectBank SelectLocalSpace.
 From Backend Require PacketStep PacketStatic MarkRoute SelectIndirectLink SelectCrossProtect SelectFramedSafety PacketRoot LinkedIR.
 From Backend Require CallerCut SendCut LocalExclude PushPlan.
-From Backend Require DirectChild PacketNamed.
+From Backend Require DirectChild PacketNamed JointReceipt.
 Import ListNotations.
 Local Open Scope Z_scope.
 Local Open Scope string_scope.
@@ -57,8 +57,10 @@ Qed.
 (** We pass the free space to the provider at the checked continuation.
     When the provider returns, its receipt lets us restore the caller. *)
 Variable evidence : @SendCut.evidence count.
-Hypothesis Ordinary : SendCut.ordinary (extra:=extra) raw V providers evidence.
-Theorem offer_by (Image : SendCut.image_facts (extra:=extra) raw V providers locate units relocate start first) :
+Theorem offer_effect E (Erase : LinkedIR.includes E (LinkedIR.E_link_roots extra L))
+    (Ordinary : SendCut.ordinary_by raw V providers E evidence)
+    (Report : JointReceipt.report (extra:=extra) raw locate units relocate V providers start first E)
+    (Image : SendCut.image_facts (extra:=extra) raw V providers locate units relocate start first) :
   forall i D c how j q l site b xs p u F thread d name,
   let A := files i in let w := active_world V i D in
   let B := files j in let m := lc_mem l in let k := address_of (addr A) (S p) in let child := invoke b xs m u k in
@@ -70,8 +72,8 @@ Theorem offer_by (Image : SendCut.image_facts (extra:=extra) raw V providers loc
   overrides files units i name j q -> direct_route L A B site b q -> pushable files i p u ->
   JointInvariant.offer_by (extra:=extra) raw locate units relocate V providers start first evidence i D j q how c p (ins0 "call" [sym name]) u
     (fun t => SelectCrossProtect.slots_at (BufferedOrigin.lender c) t /\ exists o z,
-      SelectFramedSafety.delivered_open_with (LinkedIR.E_link_roots extra L) F (rebind w d) (env B) child k t o z /\
-      Joint.receipt (extra:=extra) raw V providers i D l site xs o z).
+      SelectFramedSafety.delivered_open_with E F (rebind w d) (env B) child k t o z /\
+      Joint.receipt_by raw V providers E i D l site xs o z).
 Proof.
   intros i D c how j q l site b xs p u F thread d name A w B m k child Flat Direct Cut Ask External Find Over Route Room
     log rest v Cross Line Why Entry Prefix.
@@ -127,10 +129,14 @@ Proof.
     rewrite <- Machine. exact (execute files locate relocate start first log i p u op suf args h j q (Some (into i p u j q)) v Run At Step). }
   destruct (Direct p u j q site b xs m F thread d name Entry Room Over Route Event Account Called) as (_ & _ & Child).
   do 5 eexists. split; [exact Next|]. intros t _ Actual Full _.
-  destruct (Return i D c _ j q p u site b xs m F thread d name t Envs Entry Child Over Route Event (Ordinary _ _ _ _ _ _ Actual eq_refl) Full)
+  destruct (Report i D c _ j q p u site b xs m F thread d name t Envs Entry Child Over Route Event (Ordinary _ _ _ _ _ _ Actual) Full)
     as (Slots & o & z & Delivery & Accepted & Paid).
-  split; [exact Slots|]. exists o,z. split; [exact Delivery|exact (Pop i D c l site xs o z Saved Accepted Paid)].
+  split; [exact Slots|]. exists o,z. split; [exact Delivery|]. split; [exact Accepted|].
+  exact (proj2 (Pop i D c l site xs o z Saved (conj (Erase _ _ _ _ _ _ (proj1 Accepted)) (proj2 Accepted)) Paid)).
 Qed.
+Definition offer_by (Ordinary : SendCut.ordinary (extra:=extra) raw V providers evidence) :=
+  offer_effect _ (fun _ _ _ _ _ _ h => h)
+    (SendCut.ordinary_return (extra:=extra) raw V providers evidence Ordinary) Return.
 End BeforeCursor.
 Theorem offer : forall i D c how j q l site b xs p u F thread d name,
   let A := files i in let w := active_world V i D in

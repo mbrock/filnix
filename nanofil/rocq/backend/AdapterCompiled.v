@@ -22,7 +22,7 @@ From Backend Require Joint JointInvariant JointFamilies NextChoice ImageViews Di
   LibraryGeneric LibraryChoice ImageRedirect SelectOutsideForm Redirect DeliveryDesign DeliveryGrant CallerCut AdapterCases
   SelectRun BufferEntry ImagePolicy.
 From Backend Require FastStatic FastOffer FastRoom LiveReturn SendCut PacketChoice FileCuts ImageRoutes.
-From Backend Require SplitReturn SplitDelivery.
+From Backend Require SplitReturn SplitDelivery JointReceipt.
 Local Open Scope string_scope.
 Section PrivateRoots.
 Context {extra : list Values.ptr}.
@@ -55,12 +55,13 @@ Variable root : id.
 Variable first : function_call.
 Variable Linker : image_linked files locate units relocate.
 Variable Services : direct_services files locate V.
-Let E := LinkedIR.E_link_roots extra L.
+Variable E : OpenIR.effect.
+Hypothesis Erase : LinkedIR.includes E (LinkedIR.E_link_roots extra L).
 Variable evidence : @SendCut.evidence count.
-Hypothesis Ordinary : SendCut.ordinary (extra:=extra) raw V providers evidence.
+Hypothesis Ordinary : SendCut.ordinary_by raw V providers E evidence.
 Hypothesis Gates : SendCut.named (extra:=extra) (arms:=arms) raw V providers locate units relocate library provide marks root first.
 Hypothesis DirectChild : JointFamilies.DirectRow (extra:=extra) raw locate units relocate V providers root first i D c BufferedOrigin.ordinary.
-Hypothesis DReturn : JointFamilies.DReturn (extra:=extra) raw locate units relocate V providers root first.
+Hypothesis DReturn : JointReceipt.report (extra:=extra) raw locate units relocate V providers root first E.
 Hypothesis Pop : JointFamilies.Pop (extra:=extra) raw V providers.
 Hypothesis Entry : JointInvariant.entry (extra:=extra) raw locate units relocate V providers root first i D c BufferedOrigin.ordinary.
 Context {result : FileCall.exit_contract} (Local : local_exit result).
@@ -116,7 +117,7 @@ Proof.
   { unfold BufferedOrigin.direct_ask. cbn zeta. split; [exact Row|]. split; [exact Outside|]. split; [exact Named|].
     split; [exact Ret|]. split; [exact Params|]. split; [exists sig; auto|]. rewrite Listing.
     exact (conj Line (conj Bound (conj Zero (conj Cont (conj Wire (conj Floor (conj Valid (conj Enter (conj Source Reg))))))))). }
-  pose proof (FastOffer.offer_by (extra:=extra) raw locate units relocate V providers root first DReturn Pop evidence Ordinary
+  pose proof (FastOffer.offer_effect (extra:=extra) raw locate units relocate V providers root first Pop evidence E Erase Ordinary DReturn
     (SendCut.named_image raw V providers _ _ _ _ _ _ _ _ Gates) i D c _ other point l site b xs p v F thread childD symbol
     (FastOffer.named_clear raw locate units relocate V providers library provide marks root first Gates i l) DirectChild Caller Ask Target Found Route Link Push) as Offer.
   pose proof (ImageRoutes.redirect files locate units relocate i Linker (ins0 "call" [sym symbol]) v symbol other point eq_refl Route) as Foreign.
@@ -124,7 +125,7 @@ Proof.
     as (_ & _ & Susp).
   rewrite Open. apply as_tree. rewrite Policy.
   eapply SelectRun.transfer with (accept:=fun t => SelectCrossProtect.slots_at (BufferedOrigin.lender c) t /\ exists o z,
-    delivered_open_with E F (rebind w childD) (env (files other)) inner k t o z /\ Joint.receipt (extra:=extra) raw V providers i D l site xs o z); [exact Line| | | |].
+    delivered_open_with E F (rebind w childD) (env (files other)) inner k t o z /\ Joint.receipt_by raw V providers E i D l site xs o z); [exact Line| | | |].
   - destruct (label_pc (output_lines os) symbol) as [destpc|] eqn:FoundPC; [|contradiction].
     change (local_call (output_lines os) (Ins "call" None [sym symbol]) = Some destpc) in FoundPC.
     exists (Direct destpc). split; [unfold file_decode; now rewrite FoundPC|].
@@ -138,8 +139,10 @@ Proof.
     + split; [left; left; now exists symbol|]. split; [intros|intros [Bad|Bad]]; discriminate.
     + fold provider files A in Offer. rewrite Listing in Offer. exact Offer.
   - intros y (_ & o & t & Delivery & Receipt) _.
-    destruct (LiveReturn.resume (extra:=extra) raw V providers i D c l site xs o t Susp Receipt) as [Bank Scope].
-    destruct Receipt as (Accepted & Paid & _).
+    destruct Receipt as [Accepted Restored].
+    destruct (LiveReturn.resume (extra:=extra) raw V providers i D c l site xs o t Susp
+      (conj (conj (Erase _ _ _ _ _ _ (proj1 Accepted)) (proj2 Accepted)) Restored)) as [Bank Scope].
+    destruct Restored as [Paid _].
     assert (Pending : local_objects f <> [] -> SelectLocalPrefix.declarations (site_rest site) <> [] -> forall low z,
       fst (local_space w) <= low -> SelectLocalSpace.room (low,snd (local_space w)) (lc_mem l) z ->
       SelectLocalSpace.room (low,snd (local_space w)) t z).
