@@ -466,7 +466,9 @@ Hypothesis Supply : Joint.Supply_roots (extra:=extra) raw units V providers loca
 Theorem dispatch log rest i p u j q v D c how os :
   PointerRuntime.reached (extra:=extra) raw locate units relocate V providers start first ->
   RemoteFixedSite.check raw locate V providers read ptr i = true -> RemoteVariadic.stable V read i ->
-  (PacketRoot.adapter c = true -> Eligible.eligible (program (files i)) (call_function c) = true) ->
+  (forall k r t z B b prev recv, PacketRoot.adapter c = true ->
+    GenericMiss.miss_roots files locate relocate V L extra k r t i z B b prev D c how recv ->
+    Eligible.eligible (program (files i)) (call_function c) = true) ->
   Amd64Compiled.force_pieces (Regs.module_code_allocated (program (files j))) = Some os ->
   RemoteDispatchMiss.providers_at raw locate units relocate V providers library read i j os = true ->
   Push.crossing files locate relocate start first (BufferedOrigin.lender first) log i p u j q v ->
@@ -490,11 +492,44 @@ Proof using Named Local Initial Body Grants Supply.
     (RemoteDispatchMiss.entries raw locate units relocate V providers library provide marks _ j os AllRows)
     Stable Checked Cross Why Entry (miss_by log rest i p u j q v D c how Envs Runtime Cross Why Inv _) Other).
   apply (crossed_by false i D c how Rows Stable).
-  destruct (received_by i D c how Entry (fun _ _ _ _ _ _ _ _ A _ => Test A))
+  destruct (received_by i D c how Entry Test)
     as [Valid|(Adapter & K & ro & site & ys & words & rc & -> & Miss)].
   - intro Here. left. exact (PointerChild.sender_for raw locate units relocate V providers start first i D c how Valid Here).
   - intros (_ & _ & _ & _ & _ & _ & Frame & _). right.
     exact (BufferedChildDirect.converted_access raw V providers start first i D c K ro site ys words rc Initial Adapter Miss Frame).
+Qed.
+
+(** The loader reads the same slots as the fixed scan and its adapter
+    supplement. A converted caller has a recorded sender. We recover
+    eligibility from that sender's check, even after intervening calls. *)
+Definition loader (pointer : JointInvariant.test count) := forallb (fun i => RemoteFixedSite.check raw locate V providers read pointer i &&
+  RemoteDispatchMiss.caller raw locate units relocate V providers library read i) (Ownership.enumerate count).
+
+Theorem scanned log rest i p u j q v D c how :
+  loader ptr = true -> (forall k, RemoteVariadic.stable V read k) ->
+  PointerRuntime.reached (extra:=extra) raw locate units relocate V providers start first ->
+  Push.crossing files locate relocate start first (BufferedOrigin.lender first) log i p u j q v ->
+  why log rest i i D c how -> inv rest i i D c how p u ->
+  (forall os, Amd64Compiled.force_pieces (Regs.module_code_allocated (program (files j))) = Some os ->
+    forall d child bound receive site ys K ro words rc,
+    RemoteActual.origin (extra:=extra) raw locate relocate V providers (Suspend i (S p) D c receive) how j d child bound site ->
+    bound = BufferedOrigin.packet ys (call_arguments child) -> entry j d child bound ->
+    MissEntry.entry (active_world V j d) (program (files j)) child K ro site ys words rc ->
+    RemoteDispatchMiss.nested (extra:=extra) raw locate units relocate V providers start first arms Linked Services j d child ys site os) ->
+  Push.missed (extra:=extra) files locate relocate V L first inv i p u j q v rest D c how.
+Proof using Named Local Initial Body Grants Supply.
+  intros Load Stable Runtime Cross Why Inv Other. pose proof (proj1 Named) as Good.
+  pose proof (fun k => proj1 (andb_true_iff _ _) (proj1 (forallb_forall _ _) Load k (Ownership.full _ k))) as Rows.
+  destruct (Good j) as (_ & _ & (os & Build & _) & _).
+  refine (dispatch log rest i p u j q v D c how os Runtime (proj1 (Rows i)) (Stable i) _ Build
+    (RemoteDispatchMiss.checked raw locate units relocate V providers library read i j os (proj2 (Rows i)) Build)
+    Cross Why Inv (Other os Build)).
+  intros k r t z B b prev recv Adapter Event.
+  destruct (Good i) as (_ & _ & (src & Built & _) & _).
+  pose proof (RemoteDispatchMiss.checked raw locate units relocate V providers library read k i src (proj2 (Rows k)) Built) as Checked.
+  destruct (RemoteDispatchMiss.provider (extra:=extra) raw locate units relocate V providers library read k i src r t z B b prev D c how recv
+    (Good i) (Stable k) Checked Event Adapter) as [[s Row] _].
+  exact (proj1 (RemoteVariadic.inspected raw owner V locate read k i _ _ s D (Stable k) Row)).
 Qed.
 
 Theorem handlers log rest i p u j q v D c how :

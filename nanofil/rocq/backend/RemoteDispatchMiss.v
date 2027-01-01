@@ -2,7 +2,7 @@
     variadic adapter in another file. We check that adapter and its
     converted body, then start the cursor with the actual packet.
     Nested calls still owe a restart for each unsupported child row. *)
-From Stdlib Require Import List String Bool ZArith.
+From Stdlib Require Import List String Bool ZArith Lia.
 From Nanofil Require Import Term Syntax Semantics Steps ExternalMachine.
 From Backend Require Import Asm Regs Amd64Machine Amd64Flow Amd64Procedure Amd64ProcedureLoop Amd64File
   Gimso SelectTerms SelectRuntime SelectRep SelectCrossEdge FunctionImage ImageViews ImageExtended
@@ -10,7 +10,8 @@ From Backend Require Import Asm Regs Amd64Machine Amd64Flow Amd64Procedure Amd64
 From Backend Require RemoteDispatch RemoteConsumer RemoteJoint RemoteRows RemoteCursor RemoteActual RemoteWide
   RemoteVariadic Joint JointItems JointCallProof JointFamilies JointInvariant JointReceipt LiveReturn
   BufferedChildDirect BufferedOrigin PointerRuntime DirectInventory DirectManifest DirectGrants NextChoice
-  LibraryOffer LinkedIR SharedExit SendCut FixedActivation MissEntry PacketRoot Push GenericMiss Indirect BufferEntry.
+  LibraryOffer LinkedIR SharedExit SendCut FixedActivation MissEntry PacketRoot Push GenericMiss Indirect BufferEntry
+  Ownership UniqueCheck Amd64Step SelectIndirectLink.
 Import ListNotations.
 
 Section Image.
@@ -66,32 +67,70 @@ Definition header read i j f op := match op with
       negb (BufferEntry.check f s) || RemoteVariadic.check raw owner V locate read i j n f s
   | _ => true end.
 
-Definition providers_at read i j os := forallb (fun it => match it with
-  | IFunc f => match function_lower (at_file V i) (fn_name f), find_fn (env (files i)) (fn_name f) with
-    | Some _, None => negb (variadic_func f) || (body j os f &&
+Definition calls i := existsb (fun src => match src with
+  | IFunc g => existsb (fun b => existsb (fun op => match op with
+    | RawCall _ (Tmp _) _ => true | _ => false end) (b_insts b)) (fn_blocks g)
+  | _ => false end) (program (files i)).
+
+(** Two files can define the same private name. We skip the other
+    definition only when the adapter word points to the named owner.
+    A file without pointer calls needs no remote adapter. *)
+Definition providers_at (read : Z -> option Z) i j os := negb (calls i) || forallb (fun it => match it with
+  | IFunc f => match function_lower (at_file V i) (fn_name f), find_fn (env (files i)) (fn_name f), owner (fn_name f) with
+    | Some base, None, Some k => negb (variadic_func f) || (if Fin.eq_dec j k then body j os f &&
         forallb (fun src => match src with
         | IFunc g => forallb (fun b => forallb (header read i j f) (b_insts b)) (fn_blocks g)
-        | _ => true end) (program (files i)))
-    | _,_ => true end
+        | _ => true end) (program (files i))
+      else match read (base+8)%Z with
+        | Some x => match locate x with Some (dst,_) => if Fin.eq_dec dst k then true else false | _ => false end
+        | _ => false end)
+    | _,_,_ => true end
   | _ => true end) (program (files j)).
 
+Definition caller read i := negb (calls i) || forallb (fun j =>
+  match force_pieces (module_code_allocated (program (files j))) with
+  | Some os => providers_at read i j os | None => false end) (Ownership.enumerate count).
+
+Lemma checked read i j os : caller read i = true ->
+  force_pieces (module_code_allocated (program (files j))) = Some os -> providers_at read i j os = true.
+Proof.
+  unfold caller. intros H Build. apply orb_true_iff in H as [None|Rows].
+  - unfold providers_at. now rewrite None.
+  - apply forallb_forall with (x:=j) in Rows; [|apply Ownership.full]. now rewrite Build in Rows.
+Qed.
+
 Lemma provider read i j os p u q D c how d child bound receive :
-  built (files j) -> providers_at read i j os = true ->
+  built (files j) -> RemoteVariadic.stable V read i -> providers_at read i j os = true ->
   GenericMiss.miss_roots files locate relocate V L extra i p u j q D c how d child bound receive ->
   PacketRoot.adapter child = true -> let f := call_function child in
   (exists s, RemoteVariadic.check raw owner V locate read i j (fn_name f) f s = true) /\ body j os f = true.
 Proof.
-  intros Good Rows (a & s & cfg & F & ys & words & fr & Ask & _ & Eq & _) Adapter.
-  destruct Ask as (_ & _ & _ & _ & _ & xs & f & symbol & sig & thread & _ & _ & _ &
-    (g & b & tmp & Member & Block & Raw) & _ & Lower & _ & _ & _ & _ & _ & _ & Link & Found & Name & Packet & _ & _ & Call & _).
+  intros Good Stable Rows (a & s & cfg & F & ys & words & fr & Ask & _ & Eq & _) Adapter.
+  destruct Ask as (_ & _ & Route & _ & _ & xs & f & symbol & sig & thread & _ & _ & _ &
+    (g & b & tmp & Member & Block & Raw) & _ & Lower & Rep & _ & _ & Bound & _ & _ & Link & Found & Name & Packet & _ & _ & Call & _).
   unfold L,NextChoice.links in Link. destruct (find_fn (env (files i)) (site_name s)) eqn:Absent; [discriminate|].
+  destruct (owner (site_name s)) as [k|] eqn:Own; [|discriminate].
+  assert (Active : calls i = true).
+  { apply existsb_exists. eexists. split; [exact Member|]. apply existsb_exists. eexists. split; [exact Block|].
+    apply existsb_exists. eexists. split; [exact Raw|reflexivity]. }
+  unfold providers_at in Rows. rewrite Active in Rows. cbn [negb orb] in Rows.
   rewrite Eq,Call in Adapter |- *. cbn [BufferedOrigin.with_arguments call_function].
   pose proof (find_fn_in _ _ _ Found) as Target.
   rewrite (proj1 (environment_base _ _ _ (proj2 (proj2 (proj2 Good))))) in Target.
   pose proof (proj1 (forallb_forall _ _) Rows _ Target) as Row.
   change (function_lower (at_file V i) (site_name s) = Some (get_reg Amd64Word.S64 RSI u)) in Lower.
   assert (Var : variadic_func f = true) by exact (proj1 (proj1 (andb_true_iff _ _) Adapter)).
-  cbn beta iota in Row. rewrite Name,Lower,Absent,Var in Row.
+  cbn beta iota in Row. rewrite Name,Lower,Absent,Own,Var in Row.
+  destruct (Fin.eq_dec j k) as [Same|Other].
+  2: { destruct (read _) as [x|] eqn:Read; [|discriminate].
+    destruct (Stable _ _ Read u _ Rep) as [_ Word].
+    destruct (UniqueCheck.named_or_indirect files locate relocate i _ _ _ _ Route) as [(ad & Dec & Go)|(nm & z & Bad & _)]; [|discriminate].
+    assert (Decode : file_decode (code (files i)) SelectIndirectLink.generic_line =
+      Some (Extra (Indirect (Amd64Step.mkAddress RSI 8)))) by reflexivity.
+    rewrite Decode in Dec. injection Dec as <-.
+    change (locate (word_at u (Amd64Word.wrap Amd64Word.S64 (get_reg Amd64Word.S64 RSI u + 8))) = Some (j,q)) in Go.
+    pose proof (get_reg_range Amd64Word.S64 RSI u) as Range. rewrite Amd64Word.wrap_small,Word in Go by lia.
+    rewrite Go in Row. destruct (Fin.eq_dec j k); [contradiction|discriminate]. }
   apply andb_true_iff in Row as [Body Calls]. split; [|exact Body].
   pose proof (proj1 (forallb_forall _ _) Calls _ Member) as Blocks.
   pose proof (proj1 (forallb_forall _ _) Blocks _ Block) as Ops.
@@ -139,7 +178,7 @@ Proof.
   refine (RemoteConsumer.missed_by (extra:=extra) raw locate units relocate V providers root first Linked Services arms
     log rest i p u j q v D c how Parent Fixed _).
   intros d child bound receive Event Account Adapter.
-  destruct (provider read i j os p u q D c how d child bound receive (Good j) Checked Event Adapter) as [[s Row] Body].
+  destruct (provider read i j os p u q D c how d child bound receive (Good j) Stable Checked Event Adapter) as [[s Row] Body].
   apply andb_true_iff in Body as [Public Private].
   destruct (RemoteVariadic.inspected raw owner V locate read i j _ _ s d Stable Row) as (Test & Plain & _ & Link & _).
   refine (proj1 (RemoteCursor.missed (extra:=extra) ptr raw locate units relocate V providers root first Linked Services shared

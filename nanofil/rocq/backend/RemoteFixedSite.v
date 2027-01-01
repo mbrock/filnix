@@ -251,14 +251,22 @@ Context {count : nat} (raw : Fin.t count -> file) (locate : Z -> option (Fin.t c
 Let words := loaded raw V providers T request ptr v.
 Definition loader := forallb (combined raw locate V providers words ptr) (Ownership.enumerate count).
 
+(** Both scans use the same words. Their stability depends only on the
+    two inventories and does not require either body check to pass. *)
+Lemma stable_loaded : IndirectStartup.preserved raw V providers T request v ->
+  preserved raw V providers T request ptr v -> forall i, RemoteVariadic.stable V words i.
+Proof.
+  intros Old New i. apply stable. intros a Member. apply in_app_iff in Member as [Here|Here].
+  - exact (Old a Here).
+  - exact (New a Here).
+Qed.
+
 Theorem ready : loader = true -> IndirectStartup.preserved raw V providers T request v ->
   preserved raw V providers T request ptr v -> forall i,
   combined raw locate V providers words ptr i = true /\ RemoteVariadic.stable V words i.
 Proof.
   intros Check Old New i. split.
   - exact (proj1 (forallb_forall _ _) Check i (Ownership.full _ i)).
-  - apply stable. intros a Member. apply in_app_iff in Member as [Here|Here].
-    + exact (Old a Here).
-    + exact (New a Here).
+  - exact (stable_loaded Old New i).
 Qed.
 End Startup.
