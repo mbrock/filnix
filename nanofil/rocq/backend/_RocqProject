@@ -2990,3 +2990,4 @@ LocalOnlyShort.v
 LocalPromoted.v
 LocalMiss.v
 PointerFixedJoin.v
+MixedImage.v
