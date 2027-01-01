@@ -7,6 +7,8 @@ From Nanofil Require Import Term Syntax Semantics ExternalMachine.
 From Backend Require Import Asm Amd64Machine Amd64Flow Amd64Procedure Amd64ProcedureLoop Amd64File
   Gimso SelectTerms SelectRep SelectRuntime SelectCrossEdge FunctionImage ImageViews ImageExtended.
 From Backend Require JointAssembly.
+From Backend Require RemoteHistory SelectIndirectLink GenericMiss RemoteRows DirectEntry
+  LinkedRows DirectGrants Indirect Ownership Eligible SelectImport Refusal.
 From Backend Require JointInvariant DirectManifest NextChoice RemoteActual PushPlan Spine JointPolicy
   BufferedOrigin PointerBinding PacketRoot SharedExit PacketDriver RemoteJoint RemoteCompatible
   JointFamilies JointStart JointAdapter ProviderCursor SelectRun SelectReturn BufferEntry StackWindow
@@ -60,47 +62,179 @@ Let cur evidence i D c how := JointInvariant.cur_by (extra:=extra) ptr raw locat
   evidence (shared i D c) i D c how.
 Let inv := RemoteJoint.inv (extra:=extra) ptr raw locate units relocate V providers start first Linked Services shared.
 Let prior := JointInvariant.inv (extra:=extra) ptr raw locate units relocate V providers start first Linked Services.
+(** At a cut the incoming tree is a leaf. Away from a cut it already
+    proves the required run. Neither case needs a reverse translation. *)
 Lemma cursor a b i D c how :
-  (forall p x u k, request a i D how c p x u k <-> request b i D how c p x u k) ->
+  (forall p x u k, request a i D how c p x u k -> request b i D how c p x u k) ->
   forall p u, cur a i D c how p u -> cur b i D c how p u.
 Proof.
   intro Same. fix IH 3. intros p u Run.
   destruct Run as [p u (Reach & cut & rep & l & Restart & Path & Tree)|p u op suf args x At Stay Safe Next].
   - apply ProviderCursor.handoff. split; [exact Reach|]. exists cut,rep,l.
     split; [|split; [exact Path|]].
-    + intros m q v Here Tail.
+    + intros m q v Here Tail. destruct (cut q) eqn:Stop; [|exact Tail].
       refine (tree _ _ _ _ _ (request a i D how) (request b i D how) _ _ _ _ c cut rep
-        (fun r y t k => proj1 (Same r y t k)) _ _ _ _ (Restart m q v Here _)).
-      exact (tree _ _ _ _ _ (request b i D how) (request a i D how) _ _ _ _ c cut rep
-        (fun r y t k => proj2 (Same r y t k)) _ _ _ _ Tail).
+        Same _ _ _ _ (Restart m q v Here _)).
+      rewrite Stop. inversion Tail; subst. now apply SelectRun.leaf.
     + exact (tree _ _ _ _ _ (request a i D how) (request b i D how) _ _ _ _ c cut rep
-        (fun r y t k => proj1 (Same r y t k)) _ _ _ _ Tree).
+        Same _ _ _ _ Tree).
   - eapply ProviderCursor.local; [exact At|exact Stay|exact Safe|].
     intro h. destruct (Next h) as [(j & v & Step & More)|Stop]; [|now right].
     left. exists j,v. exact (conj Step (IH j v More)).
 Qed.
 
+Let entry := JointInvariant.entry (extra:=extra) raw locate units relocate V providers start first.
+Let why := explains_extended_roots (extra:=extra) files locate units relocate V L start first.
+
+(** A visit makes no claim about the child's return. For a body,
+    the top frame identifies the instruction in the sending file.
+    Only a generic instruction can have sent a converted packet. *)
+Lemma classify log rest i p u j q D c how receive who d child bound x :
+  nth_error (code (files i)) p = Some x ->
+  why (into i p u j q::log) ((Suspend i (S p) D c receive,how)::rest) j who d child bound ->
+  who <> j \/ PointerBinding.valid child bound \/
+    (x = SelectIndirectLink.generic_line /\ PacketRoot.adapter child = true /\
+     exists ys, bound = BufferedOrigin.packet ys (call_arguments child) /\
+       GenericMiss.miss_roots files locate relocate V L extra i p u j q D c how d child bound receive).
+Proof.
+  intros At Child. destruct (Fin.eq_dec who j) as [->|Ne]; [right|now left].
+  destruct (proj1 (RemoteHistory.history (extra:=extra) raw locate units relocate V providers start first _ _ _ _ _ _ _ Child) eq_refl)
+    as [Ordinary|(k & r & t & z & B & b & prev & recv & tail & ys & xs & Frame & Bound & Event & Account & Kind)].
+  - left. now intro.
+  - destruct Kind as [[Fixed _]|[Adapter Args]].
+    + left. intro Bad. congruence.
+    + right. split; [|split; [exact Adapter|exists ys; split; [now rewrite Args|]]].
+      * injection Frame as Eq Pos _ _ _ _ _. subst k r.
+        destruct Event as (a & site & cfg & F & zs & words & fr & [Line _] & _).
+        exact (f_equal (fun l => match l with Some y => y | None => x end) (eq_trans (eq_sym At) Line)).
+      * inversion Child; subst; try discriminate; try assumption.
+        all: match goal with H : getter_route _ _ _ _ _ _ |- _ => destruct H as [Ne _]; contradiction
+          | H : Refusal.refused_roots _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ |- _ =>
+            destruct H as (d' & a & s & cfg & F & (_ & _ & Away & _) & _); unfold foreign in Away;
+            destruct (destination _ _ _ _ _ _) as [[k' r']|]; [|discriminate]; destruct (Fin.eq_dec j k'); congruence end.
+Qed.
+
+(** A packet offer can take any evidence parameter. We choose one
+    that asks only for the receipt on a converted miss, so its
+    continuation never needs an ordinary run on the raw arguments. *)
+Definition portable frame prev j who d child bound t :=
+  PointerBinding.valid child bound -> old frame prev j who d child bound t.
+
+Lemma send (a b : @FunctionImage.suspended count -> BufferedOrigin.binding -> id -> id -> footprint -> function_call -> BufferedOrigin.binding -> machine -> Prop) i D how c p x u k :
+  (forall log rest j q receive who d child bound t,
+    nth_error (code (files i)) p = Some x ->
+    why (into i p u j q::log) ((Suspend i (S p) D c receive,how)::rest) j who d child bound ->
+    b (Suspend i (S p) D c receive) how j who d child bound t ->
+    a (Suspend i (S p) D c receive) how j who d child bound t) ->
+  request a i D how c p x u k -> request b i D how c p x u k.
+Proof.
+  intros Convert [[Legacy|(j & q & Away & Room & Physical & Offer)]|Answer];
+    [left; left; exact Legacy| |now right].
+  left. right. exists j,q. split; [exact Away|]. split; [exact Room|]. split; [exact Physical|].
+  intros log rest v Cross At Why Entry Prefix.
+  destruct (Offer log rest v Cross At Why Entry Prefix) as (receive & who & d & child & bound & Child & Reply).
+  exists receive,who,d,child,bound. split; [exact Child|]. intros t Paid Actual.
+  exact (Reply t Paid (Convert _ _ _ _ _ _ _ _ _ _ At Child Actual)).
+Qed.
+
+Lemma unchanged i D how c p x u k : x <> SelectIndirectLink.generic_line ->
+  request old i D how c p x u k -> request portable i D how c p x u k.
+Proof.
+  intro Other. apply send. intros log rest j q receive who d child bound t At Child Reply.
+  destruct (classify _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ At Child) as [Visit|[Valid|[Line _]]].
+  - intro Eq. contradiction.
+  - exact (Reply Valid).
+  - contradiction.
+Qed.
+
+Lemma indexed i D how c p x u k : request portable i D how c p x u k -> request new i D how c p x u k.
+Proof.
+  apply send. intros log rest j q receive who d child bound t At Child Reply Valid.
+  exact (proj1 (RemoteCompatible.same (extra:=extra) raw locate relocate V providers _ _ _ _ _ _ _ _ Valid) Reply).
+Qed.
+
+Theorem standard rest i D c how p u : PointerBinding.valid c how -> entry i D c how ->
+  JointInvariant.finish (extra:=extra) raw locate V providers first rest i D c how ->
+  cur portable i D c how p u ->
+  RemoteJoint.body (extra:=extra) ptr raw locate units relocate V providers start first Linked Services shared rest i D c how p u.
+Proof.
+  intros Valid Entry Finish Cur.
+  refine (RemoteJoint.standard (extra:=extra) ptr raw locate units relocate V providers start first Linked Services shared
+    rest i D c how p u (PacketDriver.returning (extra:=extra) raw V providers i D c) Entry _ _).
+  - exact (proj2 (RemoteCompatible.finish (extra:=extra) raw locate relocate V providers first rest i D c how Valid) Finish).
+  - exact (cursor portable new i D c how (indexed i D how c) p u Cur).
+Qed.
+
+(** We inspect the explanation being proved, even if the selector
+    chose another explanation of this machine step. The old handler
+    owes only fixed packets. A variadic packet uses its own checked
+    body and the actual caller's receipt. *)
+Theorem missed library provide marks dyn local log rest i p u j q v D c how :
+  (forall k, built (files k)) -> (forall k, view_laws files V k) ->
+  forallb (fun k => DirectEntry.check V first k (program (files k))) (Ownership.enumerate count) = true ->
+  Indirect.child_runtime raw V providers -> FixedActivation.admission (at_file V start) (files start) first ->
+  LinkedRows.environments L ->
+  Joint.checked_with raw units V providers locate relocate library provide marks dyn local = true ->
+  DirectGrants.guarded_grants files V first locate relocate ->
+  Joint.Supply_roots (extra:=extra) raw units V providers locate relocate library provide marks start first ->
+  Push.crossing files locate relocate start first (BufferedOrigin.lender first) log i p u j q v ->
+  why log rest i i D c how -> entry i D c how ->
+  (forall d child bound receive,
+    let stack := (Suspend i (S p) D c receive,how)::rest in
+    GenericMiss.miss_roots files locate relocate V L extra i p u j q D c how d child bound receive ->
+    child_account files V L first extra j child bound -> BufferedOrigin.fixed_buffer child = true ->
+    PushPlan.body_point raw locate relocate V providers first stack j child bound q v /\
+    entry j d child bound /\ JointInvariant.finish (extra:=extra) raw locate V providers first stack j d child bound /\
+    cur portable j d child bound q v) ->
+  (forall d child bound receive,
+    let md := program (files j) in let f := call_function child in
+    GenericMiss.miss_roots files locate relocate V L extra i p u j q D c how d child bound receive ->
+    child_account files V L first extra j child bound -> PacketRoot.adapter child = true ->
+    Eligible.eligible md f = true /\ setjmp_func f = false /\
+    SelectImport.variadic_link (active_world V j d) md (addr (files j)) (fn_name f) f /\ RemoteRows.simple md f = true) ->
+  Push.missed (extra:=extra) files locate relocate V L first inv i p u j q v rest D c how.
+Proof.
+  intros Good Laws Check Runtime Initial Envs Pass Grants Supply Cross Parent Entry Fixed Converted d child bound receive Event Account.
+  pose proof (missed_call (extra:=extra) files locate units relocate V L start first log rest i D c how p u j q d child bound receive Parent Event Account) as Child.
+  pose proof Event as (a & s & cfg & F & ys & words & fr & [Line _] & _ & _ & Bound & _).
+  destruct (classify _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ Line Child) as [Ne|[Valid|(_ & Adapter & _)]]; [contradiction| |].
+  - assert (On : BufferedOrigin.fixed_buffer child = true).
+    { destruct (BufferedOrigin.fixed_buffer child) eqn:H; [reflexivity|specialize (Valid H); congruence]. }
+    destruct (Fixed d child bound receive Event Account On) as (Point & Start & Finish & Cursor).
+    left. split; [reflexivity|]. split; [exact Point|]. exact (standard _ _ _ _ _ _ _ Valid Start Finish Cursor).
+  - destruct (Converted d child bound receive Event Account Adapter) as (Test & Plain & Link & Simple).
+    exact (proj1 (RemoteRows.missed (extra:=extra) ptr raw locate units relocate V providers start first Linked Services shared
+      library provide marks dyn local log rest i p u j q v D c how d child bound receive Good Laws Check Runtime Initial Envs
+      Pass Grants Supply Cross Parent Entry Event Account Test Plain Link Simple)).
+Qed.
 Variable library : id -> LibraryOffer.manifest.
 Variable provide : id -> name -> bool.
 Variable marks : id -> bool.
 Hypothesis Gates : JointFamilies.Gates (extra:=extra) arms raw locate units relocate V providers library provide marks start first.
 
-(** Under the current checks every possible explanation of a push
-    has a standard binding. This is where variadic admission would
-    require a stronger argument about the destination. *)
-Lemma requests i D how c p x u k : request old i D how c p x u k <-> request new i D how c p x u k.
+(** The old selector does not promise to use only the receipt. Its
+    guard excludes a converted miss at this instruction. We need no
+    restriction on the bindings saved farther down the stack. *)
+Lemma guarded log rest i p u j q D c how receive who d child bound x t :
+  nth_error (code (files i)) p = Some x ->
+  why (into i p u j q::log) ((Suspend i (S p) D c receive,how)::rest) j who d child bound ->
+  (new (Suspend i (S p) D c receive) how j who d child bound t <->
+   old (Suspend i (S p) D c receive) how j who d child bound t).
 Proof.
   pose proof Gates as (_ & _ & _ & _ & _ & _ & _ & ([Pass _] & Local & _ & _ & Need) & _).
-  assert (History : forall log rest j caller B b bound,
-    explains_extended_roots (extra:=extra) files locate units relocate V L start first log rest j caller B b bound ->
-    PointerBinding.valid b bound).
-  { intros log rest j caller B b bound Why.
-    exact (proj1 (PointerBinding.history (extra:=extra) raw units V providers locate relocate library provide marks ptr
-      (JointFamilies.local arms) (JointFamilies.abort arms) Local Pass Need start first log rest j caller B b bound Why)). }
-  split; intros [[Legacy|(j & q & Away & Room & Physical & Offer)]|Answer];
-    try (left; left; exact Legacy); try (right; exact Answer).
-  all: left; right; exists j,q; split; [exact Away|]; split; [exact Room|]; split; [exact Physical|];
-    apply (RemoteCompatible.offer (extra:=extra) raw locate units relocate V providers start first i D j q how c p x u k History); exact Offer.
+  intros At Child.
+  destruct (classify _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ At Child) as [Visit|[Valid|(_ & Adapter & ys & Eq & Event)]].
+  - split; intros _ Eq; contradiction.
+  - exact (RemoteCompatible.same (extra:=extra) raw locate relocate V providers _ _ _ _ _ _ _ _ Valid).
+  - pose proof (PointerBinding.no_miss (extra:=extra) raw units V providers locate relocate library provide marks ptr
+      (JointFamilies.local arms) (JointFamilies.abort arms) Local Pass Need _ _ _ _ _ _ _ _ _ _ _ _ Event) as Fixed.
+    unfold BufferedOrigin.fixed_buffer in Fixed. rewrite Adapter,andb_false_r in Fixed. discriminate.
+Qed.
+
+Lemma requests i D how c p x u k : request old i D how c p x u k <-> request new i D how c p x u k.
+Proof.
+  split; apply send; intros log rest j q receive who d child bound t At Child;
+    apply (guarded _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ t At Child).
 Qed.
 
 Lemma lift rest i caller D c how p u : prior rest i caller D c how p u -> inv rest i caller D c how p u.
@@ -112,7 +246,7 @@ Proof.
     refine (RemoteJoint.standard (extra:=extra) ptr raw locate units relocate V providers start first Linked Services shared
       rest i D c how p u (PacketDriver.returning (extra:=extra) raw V providers i D c) Entry _ _).
     + exact (proj2 (RemoteCompatible.finish (extra:=extra) raw locate relocate V providers first rest i D c how Valid) Finish).
-    + exact (cursor old new i D c how (requests i D how c) p u Cur).
+    + exact (cursor old new i D c how (fun r x v k => proj1 (requests i D how c r x v k)) p u Cur).
   - right. split; [exact Ne|]. exists state. split; [exact Now|]. intros r t Here.
     destruct (Visit r t Here) as [Observe Steps]. split; [|exact Steps]. intro Full.
     destruct (Observe Full) as (Rec & Prog & Out & Back & Access).
@@ -130,7 +264,7 @@ Proof.
   rewrite (Same Valid) in Finish,Cur. left. split; [reflexivity|]. split; [exact Point|].
   split; [exact Entry|]. split.
   - exact (proj1 (RemoteCompatible.finish (extra:=extra) raw locate relocate V providers first rest i D c how Valid) Finish).
-  - exact (cursor new old i D c how (fun r x v k => iff_sym (requests i D how c r x v k)) p u Cur).
+  - exact (cursor new old i D c how (fun r x v k => proj2 (requests i D how c r x v k)) p u Cur).
 Qed.
 
 (** The loader starts with no saved continuation. We use the same
