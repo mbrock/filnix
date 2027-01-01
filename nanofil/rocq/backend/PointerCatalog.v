@@ -8,12 +8,17 @@ Local Open Scope string_scope.
 Definition extra : list (string * (ret_type * list class * bool * string)) := [
   ("__ctype_b_loc", (RClass P, [], false, "GLIBC_2.3"));
   ("__errno_location", (RClass P, [], false, "GLIBC_2.2.5"));
+  ("calloc", (RClass P, [L;L], false, "GLIBC_2.2.5"));
   ("exit", (RVoid, [W], false, "GLIBC_2.2.5"));
   ("fdopen", (RClass P, [W;P], false, "GLIBC_2.2.5"));
   ("fopen64", (RClass P, [P;P], false, "GLIBC_2.2.5"));
   ("free", (RVoid, [P], false, "GLIBC_2.2.5"));
   ("getenv", (RClass P, [P], false, "GLIBC_2.2.5"));
   ("malloc", (RClass P, [L], false, "GLIBC_2.2.5"));
+  ("memchr", (RClass P, [P;W;L], false, "GLIBC_2.2.5"));
+  ("memcpy", (RClass P, [P;P;L], false, "GLIBC_2.2.5"));
+  ("memmove", (RClass P, [P;P;L], false, "GLIBC_2.2.5"));
+  ("memset", (RClass P, [P;W;L], false, "GLIBC_2.2.5"));
   ("perror", (RVoid, [P], false, "GLIBC_2.2.5"));
   ("rewind", (RVoid, [P], false, "GLIBC_2.2.5"));
   ("signal", (RClass P, [W;P], false, "GLIBC_2.2.5"));
