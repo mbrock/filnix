@@ -16,7 +16,7 @@ Local Open Scope Z_scope.
 Lemma base_frame input : DirectGrants.frame first input -> limit input = 131072 /\ tls input = 128 /\ 98312 <= stack input <= 131400.
 Proof. intros [->|(L & T & R & _)]; [vm_compute; easy|]. change (98312 <= stack input < 131400) in R. split; [exact L|]. split; [exact T|lia]. Qed.
 Section Return.
-From Backend Require LitSlot LitEffects ProviderReply.
+From Backend Require LitSlot LitEffects ProviderReply ProviderPacket.
 From Backend Require PrivateHeap PrivateLiteral LitEntry.
 
 From Nanofil Require Import ExternalCalls.
@@ -49,28 +49,14 @@ Proof.
   - intros x Range. rewrite Sp in Range. symmetry. apply write_bytes_outside. exact Range.
 Qed.
 
-Definition result := Ret (WPtr cell).
-Lemma effect_of ge site xs m : Abi.result_ret (site_result site) = RClass P ->
-  object_region slot (m_regions m) = Some live -> LocatedMemory.canonical_memory m ->
-  E_roots [cell] ge site xs m result m.
+Lemma deliver b xs m k u F thread D args : let c := invoke b xs m u k in let s := call_machine c in
+  DirectGrants.frame first (outer F) -> stack s < 131400 -> bytes u 96 = 128 ->
+  entered_generic F shared c args -> registered_generic shared thread c F D ->
+  ProviderPacket.reply shared F D c u (reply u) m (ProviderPacket.pointer s (reply u) m cell).
 Proof.
-  unfold E_roots. destruct (site_result site) as [|n k|ds]; try discriminate. intros R At Canon. injection R as ->.
-  - exists [],m,[mkSpan cell 4],[],[],[WPtr cell]. split; [constructor|].
-    split; [intros s [<-|[]]; apply global_cap; now left|]. split; [intros b []|].
-    split; [apply local_effect_refl|]. split; [exact Canon|]. split; [repeat split; cbn; lia|].
-    constructor; [right; left; exists (mkSpan cell 4); split; [now left|reflexivity]|constructor].
-Qed.
-
-Lemma deliver ge b xs m k u F thread D site : let c := invoke b xs m u k in let s := call_machine c in
-  Abi.result_ret (site_result site) = RClass P -> fn_ret (callee b) = RClass P ->
-  DirectGrants.frame first (outer F) -> continuation F = k -> stack s < 131400 -> bytes u 96 = 128 ->
-  valid_context shared F c -> entered_generic F shared c [Arg Syntax.W (Const 2)] -> registered_generic shared thread c F D ->
-  E_roots [cell] ge site xs m result m /\
-  library_delivery F (rebind shared D) c k (reply u) site result m.
-Proof.
-  intros c s Result Return Base Cont Hi' LiveTag (Links & _ & _ & ((ls & End) & Frames) & Words & _)
-    (Pc & Low & Align & Back & Limit & TLS & Hi & Heap & Released & _ & _ & _ & Canon & _ & _ & _ & _ & PacketSize & Packet)
-    ((Bound & Number & _ & Roots & Space & Hide & StackOnly) & _ & _ & _ & Pins & Handles).
+  intros c s Base Hi' LiveTag
+    (_ & Low & Align & _ & Limit & TLS & _ & Heap & _ & _ & _ & _ & Canon & _)
+    ((Bound & _ & _ & _ & Space & _ & StackOnly) & _).
   change (limit s - stack_slack + 8 <= stack s) in Low.
   change (stack s mod 16 = 8) in Align.
   change (limit s = limit (outer F)) in Limit. change (tls s = tls (outer F)) in TLS.
@@ -90,7 +76,6 @@ Proof.
   rewrite Old in LiveTag by lia.
   assert (AtSlot : object_region slot (m_regions m) = Some live).
   { rewrite (proj1 (proj1 Region)). reflexivity. }
-  split; [exact (effect_of ge site xs m Result AtSlot Canon)|].
   assert (Regions : m_regions out = m_regions m) by (unfold out; reflexivity).
   assert (Next : history t out).
   { split; [eapply LitLinks.phase_move; [exact Region|exact Regions|intros; apply Bytes; lia|reflexivity]|].
@@ -125,105 +110,41 @@ Proof.
     intros x X. unfold cc,cc_at in X. rewrite T0 in X. split; [|reflexivity].
     unfold t,reply. cbn [set_reg set_bytes bytes]. unfold write_at. rewrite !write_bytes_outside by (cbn; lia). reflexivity. }
   set (base := mkFunctionCall (call_label first) (call_function first) [] m (outer F)).
-  destruct (ProviderReply.packet shared base (fun d => d = base) (kept F) m (readonly F) (arrays F) s J flag
-    (fun _ => 0) u out t Heap eq_refl (LitEffects.keep s u m m (kept F) (readonly F) (arrays F) J flag (fun _ => 0) (fun d => d = base)
-      ltac:(intros d ->; exact (LitEffects.clear_frame _ Base)) Before Auth Auth Joined) Step eq_refl)
-    as (_ & Stored & Protected & Shadows).
   assert (Meta : metadata_kept shared s t).
   { intros x X. split; [apply Bytes; pose proof (LitLinks.meta caller x X); lia|reflexivity]. }
-  assert (High : forall x, stack s + 8 <= x -> word_at t x = word_at s x).
-  { intros x X. apply read_at_agree. intros i I. apply Bytes; lia. }
   assert (T : word_at t 128 = limit s).
   { unfold limit. rewrite TLS. apply read_at_agree. intros i I. cbn in I. apply Bytes; lia. }
   set (h := top_link (outer F) s). set (a := word_at s (h+8)).
   assert (Head : top_link (outer F) t = h).
   { unfold h,top_link. rewrite T0. change (word_at t 144 = word_at s 144).
     apply read_at_agree. intros i I. cbn in I. apply Bytes; lia. }
-  assert (H : top s = h) by (change (top_link s s = h); unfold h,top_link; now rewrite T0,TLS).
-  assert (Floor : forall p o, frame_chain s h a p o -> stack s + 8 <= p)
-    by (intros p o Path; exact (proj1 (Frames p o Path))).
-  assert (Origin : h <> 0 -> word_at t (h+8) = a).
-  { intros NZ. apply High. pose proof (Floor _ _ (current _ _ _ NZ)). lia. }
-  destruct (same_chain s t h a ls End) as [Chain Lift].
-  { intros p o Path. pose proof (Floor _ _ Path). split; [apply High|intros; apply High]; lia. }
-  assert (Lift' : forall p o, frame_chain t h (word_at t (h+8)) p o -> frame_chain s h a p o).
-  { intros p o Path. apply Lift. rewrite <- Origin; [exact Path|induction Path; assumption]. }
-  exists J,flag,(fun _ => 0). split; [now symmetry|]. split.
-  { split; [now rewrite <- Cont|]. split; [rewrite SP; symmetry; apply wrap_small; change (size_modulus S64) with 18446744073709551616; lia|].
-    split; [reflexivity|]. split; [intros r [<-|[<-|[<-|[<-|[<-|[]]]]]]; reflexivity|].
-    change (top_link s t = top_link s s). unfold top_link. rewrite TLS. unfold h,top_link in Head. rewrite T0 in Head. exact Head. }
-  split.
-  { intros p o Path. change (frame_chain t (top s) (word_at t (top s+8)) p o) in Path.
-    rewrite H in Path. apply Lift' in Path. pose proof (Floor _ _ Path) as P.
-    destruct (Links p o ltac:(change (frame_chain s (top s) (word_at s (top s+8)) p o); now rewrite H)) as (A & B & C & E & G).
-    change (listed shared o (word_at s o)) in C.
-    split; [exact A|]. split; [exact B|]. split.
-    - change (listed shared o (word_at t o)). now rewrite (proj1 (counts_kept _ _ _ _ Meta C)).
-    - split; [exact E|]. rewrite High by lia. exact G. }
-  split; [reflexivity|]. split.
-  { exists result. split; [apply exact_space; reflexivity|].
-    exists 112,112,(Ro slot). split.
-    - unfold cell_at. change (call_machine c) with s. rewrite TLS.
+  exists (fun i => i = slot),flag,(fun _ => 0). split.
+  { split; [reflexivity|]. exists slot,live. split; [now right|]. split; [exact AtSlot|].
+    split; [reflexivity|]. split; [reflexivity|]. unfold cell_at. change (call_machine c) with s. rewrite TLS.
       unfold t,reply. cbn [set_reg set_bytes bytes].
       change (128 + SelectInline.offset false 0) with 256. change (128 + SelectInline.offset true 0) with 512.
       rewrite read_write_at_apart by (cbn;lia). rewrite !read_write_at_same. now split.
-    - split.
-      +
-        left. left. split.
-        * change (native_root out flag (Values.addr slot) (object_cap slot (flag slot))).
-          econstructor. rewrite Regions. exact AtSlot.
-        * right. exists slot. split; [reflexivity|now right].
-      + split; [cbn [c invoke call_function]; rewrite Return; repeat split|].
-        destruct (site_result site) as [|n cl|ds]; try discriminate. injection Result as ->. reflexivity. }
-  assert (Lock : lock_state shared (bytes t) (tls (outer F)) = released) by reflexivity.
+  }
+  split; [exact Flags|]. split; [exact Dead|]. split.
+  { intros id _ Hid. destruct (StackOnly id Hid) as [e Eq]. destruct (LitLinks.one _ _ _ _ Hist Eq) as [[_ Bad]|[_ Bad]]; discriminate. }
   split.
-  { constructor.
-    - exact Next.
-    - change (coherent t (lock_state shared (bytes t) (tls (outer F)))). rewrite Lock. apply LockHelpers.clean.
-    - change (caches_apart (outer F) (lock_state shared (bytes t) (tls (outer F)))). rewrite Lock. intros g Bad. contradiction.
-    - exact Stored.
-    - intros n g f E. destruct (published_entry _ _ _ E) as (-> & -> & ->).
+  { intros x X. split; [exact (proj1 (Space x X))|].
+    intros b0 r K A. pose proof (LitLinks.range _ _ _ _ Next A).
+    assert (BX : stack s + 8 <= x) by exact (proj1 (proj1 (Bound x X))). split; [right; lia|].
+    split; [intros [NZ _]|intros a0 q (o & _ & _ & NZ & _)]; contradiction NZ; reflexivity. }
+  split.
+  { exists base. split; [reflexivity|]. exact (LitEffects.keep s u m m (kept F) (readonly F) (arrays F) J flag (fun _ => 0) (fun d => d = base)
+      ltac:(intros d ->; exact (LitEffects.clear_frame _ Base)) Before Auth Auth Joined). }
+  split; [exact Step|]. split; [reflexivity|]. split; [reflexivity|]. split; [exact Next|]. split.
+  { intros n g f E. destruct (published_entry _ _ _ E) as (-> & -> & ->).
       destruct (LitLinks.warm _ _ Next) as (A & B & C & Pair). split; [exact A|]. split; [exact B|].
       intros _ _. split; [exact C|]. split; [exact Pair|]. split; [now left|]. split; [exact RG|].
       exists PublishedData.obj. split; [exact GlobalAt|now split].
-    - apply SelectRebind.apart_same. exact Protected.
-    - apply SelectRebind.rules_same. exact Shadows.
-    - intros x X. split; [rewrite (proj1 (Meta x X)); exact (proj1 (Metadata x X))|exact (proj2 (Metadata x X))]. }
-  split; [exact Lock|]. split; [exact Back|]. split; [rewrite T0,L0; exact (eq_trans T Limit)|].
-  split.
-  { split; [|split; [intros id Word j obj Eq Live At; split; [now left|exists obj; exact At]|intros kind id _ Held; exact Held]].
-    change (all_slots shared J out t (tls (outer F)) (stack t) (top_link (outer F) t)
-      (word_at t (top_link (outer F) t+8))). rewrite Head,SP.
-    split; [split; [now exists ls|]|].
-    - intros p o Path. specialize (Frames p o (Lift' _ _ Path)).
-      destruct Frames as (Lo & P & Q & Apart' & NZ & O & List & A & B & C & Size & Slots).
-      destruct (counts_kept _ _ _ _ Meta List) as (Eq & _ & Cnt).
-      unfold frame_map. cbn zeta. rewrite Eq. unfold frame_apart_at,ordinary.
-      rewrite (proj1 (Cnt 16 ltac:(auto))), (proj1 (Cnt 36 ltac:(auto))), (proj1 (Cnt 40 ltac:(auto))).
-      exact (conj Lo (conj P (conj Q (conj Apart' (conj NZ (conj O (conj List (conj A (conj B (conj C (conj Size Slots))))))))))).
-    - intros p o Path i I. apply Lift' in Path. pose proof (Floor _ _ Path).
-      destruct (Frames p o Path) as (_ & _ & _ & _ & _ & _ & List & _).
-      destruct (counts_kept _ _ _ _ Meta List) as (Eq & _ & Cnt).
-      unfold ordinary in I. rewrite Eq,(proj1 (Cnt 16 ltac:(auto))),(proj1 (Cnt 36 ltac:(auto))),(proj1 (Cnt 40 ltac:(auto))) in I.
-      rewrite High by lia. eapply (classified_more shared (kept F) J); [exact Meta| |intros kind id Held; exact Held|exact (Words _ _ Path i I)].
-      intros id obj Kept At. split; [now left|exists obj; exact At]. }
-  split; [|intros Bad; change (2^47 <= 0) in Bad; lia]. constructor.
-  - intros x X. split; [pose proof (proj1 (proj1 (Bound x X))) as BX; change (stack s + 8 <= x) in BX; apply Bytes; lia|reflexivity].
-  - intros p cap Root. rewrite High by (apply (proj1 (proj1 (Bound p (proj1 (Number p cap Root) p ltac:(lia)))))).
-    exact (home_change shared _ J m out _ flag s t _ _ (Roots p cap Root) Regions
-      (fun i Y => conj (or_introl Y) (Flags i Y)) (fun _ _ Held => Held) Dead Meta).
-  - intros x X. split; [exact (proj1 (Space x X))|].
-    intros b0 r K A. pose proof (LitLinks.range _ _ _ _ Next A).
-    assert (BX : stack s + 8 <= x) by exact (proj1 (proj1 (Bound x X))). split; [right; lia|].
-    split; [intros [NZ _]|intros a0 q (o & _ & _ & NZ & _)]; contradiction NZ; reflexivity.
-  - change (surviving s t). intros p o Path. unfold linked_frame,saved_origin in Path. rewrite H in Path.
-    assert (NZ : h <> 0) by (induction Path; assumption).
-    rewrite (proj2 (Z.eqb_neq _ _) NZ) in Path. pose proof (Floor _ _ Path) as P.
-    split; [now apply High|]. split; [apply High; lia|]. intros q X. split; [|reflexivity].
-    apply High. exact (storage_floor s (stack s+8) p o q (stack s+8) (Z.le_refl _) ltac:(lia) X).
-  - intros id Pin. destruct (proj2 (proj1 (Pins id) Pin)) as [K [r At]]. split; [now left|exists r; exact At].
-  - intros id Hid. destruct (StackOnly id Hid) as [e Eq]. destruct (LitLinks.one _ _ _ _ Hist Eq) as [[_ Bad]|[_ Bad]]; discriminate.
-  - intros kind id Pin. exact (proj2 (proj1 (Handles kind id) Pin)).
+  }
+  split; [exact Meta|]. split; [intros x X; change (stack s + 8 <= x) in X; apply Bytes; lia|]. split; [exact SP|].
+  split; [reflexivity|]. split; [intros r [<-|[<-|[<-|[<-|[<-|[]]]]]]; reflexivity|].
+  split; [change (top_link s t = top_link s s); unfold top_link; rewrite TLS; unfold h,top_link in Head; now rewrite T0 in Head|].
+  split; [rewrite T0,L0; exact (eq_trans T Limit)|reflexivity].
 Qed.
 End Return.
 From Backend Require LitRuntime.
@@ -235,28 +156,25 @@ Definition spec_of := LibraryMixed.Spec 0 8212 8211 (RClass P) [Syntax.W].
 Theorem returning i origin how : DirectGrants.frame first (call_machine origin) ->
   Joint.buffered_generic_roots (extra:=[cell]) raw V providers library i empty_frame origin how (service).
 Proof.
-  intros Frame r obj key Spec Lower Key.
+  intro Frame. apply (ProviderPacket.getter [cell] raw V providers library i empty_frame origin how service cell); [now left|].
+  intros r obj key Spec Lower Key.
   assert (R : r = spec_of) by (injection Spec; auto). subst r.
   assert (K : key = key_of) by (destruct (LitRuntime.indices i) as [->| ->]; injection Key; auto).
   subst key. split.
   { injection Lower as <-; split; [vm_compute; easy|intros v m H].
     - destruct (LitLinks.word v m 6160 H ltac:(lia)) as [A B], (LitLinks.word v m 6152 H ltac:(lia)) as [C E].
       exact (conj A (conj B (conj C E))). }
-  intros site b xs m p u F thread D (Row & _ & (f & block & Fn & Block & Call) & _ & _ & _ & _ & _ & _ & _ & Cont & _ & Valid & [(_ & _ & Base & _ & Smaller & _) _] & Enter & Reg).
-  unfold LibraryGeneric.only in Row. destruct (term_eqb _ _) eqn:Name; [|discriminate]. injection Row as <-.
-  apply term_eqb_eq in Name. rewrite Name in Call.
-  assert (Shape : Abi.result_ret (site_result site) = RClass P /\ site_args site = [Arg Syntax.W (Const 2)]).
+  split; [reflexivity|].
+  intros binding site xs m p u F thread D Name (_ & _ & (f & block & Fn & Block & Call) & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & [(_ & _ & Base & _ & Smaller & _) _] & Enter & Reg).
+  rewrite Name in Call.
+  assert (Result : Abi.result_ret (site_result site) = RClass P).
   { destruct (LitRuntime.indices i) as [->| ->]; destruct Fn as [Eq|[]]; injection Eq as <-; destruct Block as [<-|[]];
-      repeat destruct Call as [E|Call]; try contradiction; try discriminate; injection E as A C; rewrite <- A,<- C; split; reflexivity. }
-  destruct Shape as [Result Args]. rewrite Args in Enter.
-  set (binding := LibraryGeneric.binding_for (env (files i)) (service) (spec_of) (key_of)).
+      repeat destruct Call as [E|Call]; try contradiction; try discriminate; injection E as A C; now rewrite <- A. }
   assert (Run : call_helper (LitFiles.rt i) (key_of) u = serve u) by (reflexivity).
-  unfold library_answer. cbn zeta. change (call_helper _ _ u) with (call_helper (LitFiles.rt i) (key_of) u).
+  cbn zeta. change (call_helper _ _ u) with (call_helper (LitFiles.rt i) (key_of) u).
   rewrite Run. unfold serve. destruct ((_ && _)%bool) eqn:Tag.
   - apply Bool.andb_true_iff in Tag as [Tag _]. apply Z.eqb_eq in Tag.
-    destruct (deliver (env (files i)) binding xs m _ u F thread D site Result ltac:(reflexivity) ltac:(now rewrite Base) Cont
-      (Z.lt_le_trans _ _ _ Smaller (proj2 (proj2 (proj2 (base_frame _ Frame))))) Tag Valid Enter Reg) as [Effect Delivered].
-    exists result,m. split; [exact Delivered|]. split; [exact Effect|].
-    exact (LinkedIR.E_safe_boundary _ _ _ _ _ _ (PrivateHeap.effect_arguments _ _ _ _ _ _ _ Effect)).
+    split; [exact Result|]. exact (deliver binding xs m _ u F thread D _ ltac:(now rewrite Base)
+      (Z.lt_le_trans _ _ _ Smaller (proj2 (proj2 (proj2 (base_frame _ Frame))))) Tag Enter Reg).
   - exists LibraryAbort. now split.
 Qed.
