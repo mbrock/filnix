@@ -20,7 +20,7 @@ From Backend Require SelectLayout SelectWindows SelectLocalSource SelectLocalPre
 From Backend Require Gimso Encode SelectEntryStructure SelectParameters SelectPairForms SelectBinaryItems.
 From Backend Require Amd64Setjmp SelectVariadicInputs SelectPointerItems SelectPointerStoreItems.
 From Backend Require SelectGetterSource SelectAllocItems SelectIntToFloatItems SelectFloatItems SelectCursorItems SelectSpanItems.
-From Backend Require SelectConsumeSource SelectInvokeFamily.
+From Backend Require SelectConsumeSource SelectInvokeFamily SelectDispatchFamily.
 From Backend Require SelectGetterConverse SelectForwardSource SelectLoadItems SelectStoreItems SelectPlainItems SelectPlainWide SelectPlainRest.
 From Backend Require Located LocatedLive SelectOrigin SelectPollStep SelectPollLayout SelectFused
   SelectDataChecks SelectUnreachable SelectBranchChecks SelectFusedChecks
@@ -343,9 +343,10 @@ Definition access x := SelectLoadItems.residual x || SelectPointerItems.residual
     Taking a snapshot needs no further check. We check variadic
     reads once in the IR, before the allocator places the cursor.
 
-    For a named call we recover the original IR arguments and result.
-    The allocator already supplies their locations. We still need to
-    check how the caller lends its locals and which entry it uses. *)
+    For a named call or a call through a pointer we recover the IR
+    arguments and result. The allocator supplies their locations.
+    The remaining checks concern the calling convention, the caller's
+    local objects, the possible targets and where the caller resumes. *)
 Definition residual x := match action x with
   | Instruction _ _ _ (EPlain _ (PInst (FPlain (Let _ k o args)))) => SelectPlainWide.literal k o args = false
   | Instruction _ _ _ (EPlain _ (PInst (FPlain inst))) => SelectPlainRest.other inst = true
@@ -355,6 +356,8 @@ Definition residual x := match action x with
       match SelectInvokeFamily.find acts with
       | Some (t,_,_) => SelectInvokeFamily.residual borrowed enabled md x n eb pos t
       | None => match acts with
+        | AOrigin :: AReserveResult _ :: ADispatch ptr sig _ _ _ _ _ _ _ :: _ =>
+            SelectDispatchFamily.residual borrowed md x n eb pos ptr sig
         | [AOrigin; AGetter _ _] | [ASnapshotCursor _ _] | [AOrigin; AConsumeVa _ _ _ _] => True
         | _ => check x = true end
       end
@@ -397,6 +400,9 @@ Proof.
       V Built Enc Member eq_refl (SelectInvokeFamily.found _ _ _ _ Found)). }
   destruct acts as [|a tail]; [reflexivity|]. destruct a; try reflexivity.
   - destruct tail as [|a tail]; [reflexivity|]. destruct a; try reflexivity; destruct tail; try reflexivity.
+    + destruct a; try reflexivity.
+      eapply SelectDispatchFamily.reduction; [exact V|exact Member|reflexivity|right; right; left; reflexivity|].
+      exact (entry_frame _ _ _ _ EntryOK).
     + split; [now intros|]. intros _.
       exact (SelectGetterSource.enumerated Built Enc V borrowed enabled x n eb pos idx _ _ Globals Member eq_refl).
     + split; [now intros|]. intros _.

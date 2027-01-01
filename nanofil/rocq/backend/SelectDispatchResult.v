@@ -8,7 +8,7 @@ From Backend Require Import Plan Fuse Abi Layout Regs Amd64Survives Amd64StaticU
   SelectImportLane SelectInvoke SelectHomes SelectWindows.
 From Backend Require SelectInvokeArguments SelectInvokeDestination SelectInvokeEntry
   SelectJumpInput SelectParityItems LocatedAbi LocatedBindings SelectResult SelectCall
-  SelectLanes SelectForwardTrace LocatedSlots SelectDispatchOperands SelectDynamicForm
+  SelectLanes SelectForwardTrace LocatedSlots SelectDynamicForm
   SelectFastForm SelectDispatchItems SelectPacket Amd64Xmm.
 Import ListNotations.
 
@@ -72,30 +72,28 @@ Definition decoded (dynamic : bool) op idx out p sig args size cells need result
   if dynamic then SelectDynamicForm.decode op = Some (idx,out,p,sig,args,size,cells,need,results)
   else exists dst, out = General dst /\ SelectFastForm.decode op = Some (idx,dst,p,sig,args,size,cells,need,results).
 
-Theorem reduction md x j eb off idx acts p sig q ws c size cells need results :
-  valid md = Some true -> In x (items md) -> action x = Instruction j eb off (EPlain idx (PAbi acts)) ->
-  In (ADispatch (Tmp p) sig q ws c size cells need results) acts ->
-  exists b a d args rest, nth_error (fn_blocks (fn x)) j = Some b /\
-    SelectDirect.call_suffix b eb off = Let a F CheckFunction [Tmp p] :: RawCall d (Tmp a) args :: rest /\
-    SelectPacket.unpack ws = Some args /\ call_signature d args = Some sig /\
-    forall dynamic, (Z.eqb sig never_signature = false /\ real_head rest /\ accepted dynamic d <->
-      exists out, decoded dynamic (EPlain idx (PAbi acts)) idx out p sig args size cells need results /\
-        import_destination x out = true /\
-        SelectFastForm.source_ok (SelectDirect.call_suffix b eb off) (placement_of x) (binding_of (context x) out) p args = true).
+Definition test x suffix op idx p sig args size cells need results mode :=
+  exists out, decoded mode op idx out p sig args size cells need results /\ import_destination x out = true /\
+    SelectFastForm.source_ok suffix (placement_of x) (binding_of (context x) out) p args = true.
+
+(** Both dispatch paths read the same result. The decoder chooses its
+    channel, and the source check rules out a tuple with the same layout. *)
+Theorem channel x suffix idx p sig q ws c size cells need results d args rest :
+  Abi.fast_result d = Some (q,c) -> SelectPacket.unpack ws = Some args ->
+  (forall r, SelectFastForm.source_ok suffix (placement_of x) r p args = true <->
+    real_head rest /\ same_result d r = true) ->
+  (match d with CTuple _ => True | _ => binding_of (context x) (SelectInvokeEntry.channel d) = d /\
+    import_destination x (SelectInvokeEntry.channel d) = true end) ->
+  let op := EPlain idx (PAbi (SelectDispatchItems.actions (Tmp p) sig q ws c size cells need results)) in
+  forall dynamic, test x suffix op idx p sig args size cells need results dynamic <->
+    sig <> never_signature /\ real_head rest /\ accepted dynamic d.
 Proof.
-  intros V X Act Inv.
-  destruct (SelectDispatchItems.source_at _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ V X Act Inv)
-    as (M & C & _ & _ & _ & b & a & d & args & rest & B & Src & Check & Raw & _ & _ & S & R & _ & U & _ & _ & _ & Acts & Plan).
-  exists b,a,d,args,rest. split; [exact B|]. split; [exact Src|]. split; [exact U|]. split; [exact S|].
-  apply nth_error_In in B. intro dynamic. rewrite Src.
-  pose proof (fun r => SelectDispatchOperands.source md x b a p d args rest r V M B Check) as Source.
-  split.
+  intros R U Source Dst op dynamic. rewrite <- Z.eqb_neq. symmetry. split.
   - intros (N & Head & Kind). exists (SelectInvokeEntry.channel d).
-    pose proof (destination _ _ _ _ _ _ _ _ _ _ _ _ _ _ V M X Act C B Raw (Plan [] nm_empty) R) as Dst.
     assert (Scalar : binding_of (context x) (SelectInvokeEntry.channel d) = d /\ import_destination x (SelectInvokeEntry.channel d) = true)
       by (destruct d; contradiction || exact Dst).
     destruct Scalar as [Bind Dest]. split.
-    + rewrite Acts. destruct d as [|n k|rs]; [|destruct k|]; destruct dynamic; try contradiction; try discriminate;
+    + unfold op. destruct d as [|n k|rs]; [|destruct k|]; destruct dynamic; try contradiction; try discriminate;
         injection R as <- <-; cbn [decoded SelectDispatchItems.actions SelectDynamicForm.decode SelectFastForm.decode SelectInvokeEntry.channel];
         rewrite N; unfold name_eqb; rewrite ?term_eqb_refl,U; cbn [option_map]; eauto.
     + split; [exact Dest|]. rewrite Bind,Source. split; [exact Head|].

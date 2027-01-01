@@ -637,7 +637,7 @@ AMD64 = Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Asm Amd64Xmm Amd64Tota
   SelectConsumeSource SelectConsumeControl \
   SelectDirectTarget SelectDirectPlan SelectInvokeItems SelectInvokeSource SelectInvokeArguments \
   SelectInvokeDestination SelectInvokeImplementation SelectInvokeEntry SelectInvokeFamily \
-  SelectDispatchItems SelectDispatchOperands SelectDispatchResult \
+  SelectDispatchItems SelectDispatchOperands SelectDispatchResult SelectDispatchLines SelectDispatchFamily \
   SelectPlainItems SelectPlainWide SelectPlainRest SelectValidated CertifiedStructure CertifiedImage \
   GetterChecks GetterSource GetterCopies GetterPromotion SelectGetterCandidate SelectGetterLink \
   WeakLines WeakMoves WeakAdapters WeakBlocks WeakFile WeakTarget \
