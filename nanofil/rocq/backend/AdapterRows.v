@@ -83,11 +83,11 @@ Proof.
   intros Code Md Test Honest Program Built Unique Label Out Loans X Fn Act Ok Link Local.
   unfold PacketRoot.adapter in Test. apply andb_true_iff in Test as [Var Name]. apply String.eqb_eq in Name.
   fold f in Var,Name. rewrite Name in Label.
-  unfold Joint.adapter_ok in Ok. cbv zeta in Ok. fold A in Ok. rewrite Code,Md,Fn,Label in Ok.
+  unfold Joint.adapter_ok,Joint.adapter_listing in Ok. cbv zeta in Ok. fold A in Ok. rewrite Code,Md,Fn,Label in Ok.
   destruct (Abi.public_object f) as [[|need ws res]|] eqn:Object; try discriminate.
   destruct (label_pc ls (impl_symbol (pl_sig (lowered x)) (name_text (fn_name f)))) as [target|] eqn:Dest; [|discriminate].
-  rewrite !andb_true_iff,negb_true_iff,Nat.eqb_eq,Nat.ltb_lt in Ok.
-  destruct Ok as [[[[[[[[[[_ _] Body] Public] ->] Bound] Entry] _] Place] Apart] Open].
+  rewrite !andb_true_iff,Nat.eqb_eq,Nat.ltb_lt in Ok.
+  destruct Ok as [[[[[[[[[_ _] Body] ->] Bound] Entry] _] Place] Apart] Open].
   destruct (SelectBodyEntry.body_spec _ _ _ Body) as (b & bs & im & rs & Blocks & Phis & _ & Ret & Image & _ & _ & Pos & Fits & Words & Free & Saved & Origin & Slots & Params & _).
   assert (Size : need = 8 * Z.of_nat (List.length (fn_params f))).
   { unfold Abi.public_object in Object. destruct (Abi.adapter_return _); [|discriminate]. rewrite Var in Object.

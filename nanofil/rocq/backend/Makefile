@@ -404,7 +404,7 @@ AMD64 = Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Asm Amd64Xmm Amd64Tota
   LocalNested LocalPush LocalPath LocalEnd LocalPop LocalWrite LocalBind LocalContinue LocalJump LocalEnter \
   LocalCore LocalLinked PrivateCalls LocalCounter LocalSite LocalRoot LocalOffer \
   LData LMachine LIR LPath LBank LRun LReady LPilot LGraph LReject LPremises LStacked LReuse \
-  Joint LinkedStack LinkedFrames LinkedLoans LinkedRequests LinkedSupply PacketWords LibraryWords JointFiles JointWorld JointSpace JointEntry JointBase JointHeap JointLinks JointPublish \
+  Joint AdapterShimControl LinkedStack LinkedFrames LinkedLoans LinkedRequests LinkedSupply PacketWords LibraryWords JointFiles JointWorld JointSpace JointEntry JointBase JointHeap JointLinks JointPublish \
   JointCopy JointPromote JointReturns JointHonest JointPacket JointDeliver JointServices JointCore \
   JointLoans JointInstance JointReplay JointExhaust ReturnControl ReturnRoutes \
   JointValues JointValueControl JointAlias \

@@ -2212,6 +2212,7 @@ LPremises.v
 LStacked.v
 LReuse.v
 Joint.v
+AdapterShimControl.v
 LinkedStack.v
 LinkedFrames.v
 LinkedLoans.v

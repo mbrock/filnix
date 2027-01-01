@@ -159,25 +159,28 @@ Definition choose_route i x := let md := program (files i) in
     | _,_ => reject end
   | _ => internal end.
 
-(** The public adapter must reach this item's private entry. A cut in
+(** The body word points before the argument moves. The first block
+    follows those moves, frame setup and the block label. A cut in
     the adapter tail would let the driver restart with the wrong root. *)
-Definition adapter_ok i os x := let f := fn x in let pl := lowered x in let rc := context x in
-  let md := program (files i) in let ls := code (files i) in let n := name_text (fn_name f) in
+Definition adapter_listing md ls os x := let f := fn x in let pl := lowered x in let rc := context x in
+  let n := name_text (fn_name f) in
   let key := impl_symbol 0 n in let dest := impl_symbol (pl_sig pl) n in
   match Abi.public_object f, label_pc ls key, label_pc ls dest with
   | Some (Plan.GenericOnly need ws res),Some dst,Some target =>
     let tail := SelectVariadicRoute.rest key need ws res in
     let p := (dst + List.length (SelectVariadicSave.check (key ++ ".short") need) + 1)%nat in
     let body := tl (tl (tl (EmitObject.variadic_adapter key (key ++ ".body") need ws res))) in
-    let next := (start os x + List.length (rentry_lines rc (entry_plan f pl)) + 1)%nat in
+    let next := (start os x + List.length (shim f pl rc) + List.length (rentry_lines rc (entry_plan f pl)) + 1)%nat in
     SelectInvoke.no_local_objects f && SelectNamedTarget.separate f &&
-    SelectBodyEntry.body_ok f pl rc && negb (has_private_entry (entry_plan f pl)) &&
+    SelectBodyEntry.body_ok f pl rc &&
     Nat.eqb target (start os x) && Nat.ltb target (List.length ls) && entry_label ls dest &&
     existsb (fun y => Nat.eqb next (start os y)) (items md) &&
     (if list_eq_dec ImageFold.line_dec (firstn (List.length body) (skipn dst ls)) body then true else false) &&
     (Nat.leb (S target) p || Nat.leb (p + List.length tail) target) &&
     forallb (fun q => negb (cuts os md q)) (seq p (List.length tail))
   | _,_,_ => false end.
+
+Definition adapter_ok i := adapter_listing (program (files i)) (code (files i)).
 
 Section Selection.
 Variable dyn : id -> list (list (list line)) -> plan_item -> bool.
