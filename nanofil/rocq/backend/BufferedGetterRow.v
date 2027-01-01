@@ -1,7 +1,7 @@
 (** The loader decides whether a [[getter]] calls another compiled
     file or a runtime helper. Both routes return the same address
     and lower bound to the private frame. *)
-From Backend Require BufferedItems BufferedLocalGetterRow FixedSender ImageGet SelectRuntime
+From Backend Require BufferedItems BufferedLocalGetterRow FixedSender ImageGet SelectRuntime JointPolicy PushPlan
   SelectFamilies SelectRun LinkedIR OpenLocated JointFamilies JointInvariant BufferedOrigin NextChoice
   DirectManifest BufferedGetCore BufferedGetRun BufferedFunction BufferedData BufferedCross.
 From Stdlib Require Import List String Bool ZArith Lia Relations.
@@ -42,7 +42,13 @@ Variable how : BufferedOrigin.binding.
 Variable os : list (list (list line)).
 Variable a : addresses (rt A) (output_lines os).
 Variable m : routing a.
-Let mode := JointInvariant.mode (extra:=extra) pointer raw locate units relocate V providers start first Linked Services i D how.
+Section Indexed.
+Variable evidence : @suspended count -> BufferedOrigin.binding -> id -> id -> SelectRuntime.footprint -> function_call -> BufferedOrigin.binding -> machine -> Prop.
+Let mode := JointPolicy.mode (private:=extra) raw locate units relocate V providers i D how
+  (JointInvariant.policy_by (extra:=extra) pointer raw locate units relocate V providers start first evidence i D) Linked (Services i).
+Hypothesis Getter : forall p n u accept, let line := ins0 "call" [plt (getter_symbol (name_text n))] in
+  JointInvariant.request (extra:=extra) pointer raw locate units relocate V providers start first i D how c p line u accept ->
+  SelectRun.request (policy_of mode) c p line u accept.
 
 Lemma imported {E result} provide n :
   JointFamilies.GetOffer (extra:=extra) raw locate units relocate V providers start first ->
@@ -64,7 +70,7 @@ Proof.
       Linked (Services i) Offer Honest Env (proj1 Ready) Sender Supply Bind Kind ltac:(rewrite <- Code in Missing,At,Size; assumption) Function
       ltac:(rewrite <- Code in Missing,At,Size; assumption) ltac:(rewrite <- Code in Missing,At,Size; assumption) ltac:(rewrite Policy in Away; exact Away) Room State Roots Keep)
       as (accept & Request & Resume).
-    apply as_tree. eapply SelectRun.transfer; [exact At| |exact Away|rewrite Policy; exact Request|].
+    apply as_tree. eapply SelectRun.transfer; [exact At| |exact Away|rewrite Policy; exact (Getter p n u accept Request)|].
     + exists (Basic (Invoke (getter_symbol (name_text n)))). split.
       * unfold file_decode. change (local_call _ _) with (label_pc (output_lines os) (getter_symbol (name_text n))). now rewrite Missing.
       * intros q len need Touch. rewrite file_attempted_basic in Touch. injection Touch as <- <- <-.
@@ -80,7 +86,7 @@ Proof.
       ltac:(now exists g,flag) Reach At Away Missing (conj Low (proj2 Range)) Align State Roots Continue).
 Qed.
 
-Lemma row provide :
+Lemma row_by provide :
   JointFamilies.GetOffer (extra:=extra) raw locate units relocate V providers start first ->
   FunctionImage.built A -> SelectRuntime.honest w (rt A) -> BufferedOrigin.buffered c = true -> BufferedOrigin.laws w md c ->
   force_pieces (module_code_allocated md) = Some os -> policy_of m = policy_of mode ->
@@ -103,5 +109,7 @@ Proof.
     rewrite <- Code in Label,Bound,Visible.
     exact (ImageGet.here files locate units relocate i n dst false t Visible Linked Label Bound).
 Qed.
+End Indexed.
+Definition row := row_by (PushPlan.actual (extra:=extra) raw V providers) (fun _ _ _ _ ask => ask).
 End Image.
 End PrivateRoots.

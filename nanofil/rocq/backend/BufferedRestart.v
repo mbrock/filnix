@@ -1,7 +1,7 @@
 (** A private function can call a helper or another file while the public
     adapter waits for its result. We keep the caller’s binding across every
     cut and use the public exit contract when control leaves the adapter. *)
-From Backend Require JointFamilies JointInvariant LinkedIR BufferedOrigin NextChoice DirectManifest
+From Backend Require JointFamilies JointInvariant JointPolicy FixedSender LinkedIR BufferedOrigin NextChoice DirectManifest
   LibraryOffer ImageLocalBindings JointItems ImageLibrary SelectRun Joint Rows SharedExit BufferEntry
   BufferedBase BufferedItems DirectGetter ImageRedirect PacketChoice LibraryMixed Redirect SelectFree
   BufferedTarget ImageLibraryLines BufferedSettle BufferedSilent BufferedWide BufferedPointer PacketShim.
@@ -31,7 +31,6 @@ Let E := LinkedIR.E_link_roots extra (NextChoice.links files owner).
 Variable Linked : image_linked files locate units relocate.
 Variable Services : direct_services files locate V.
 Let entry := JointInvariant.entry (extra:=extra) raw locate units relocate V providers start first.
-Let mode := JointInvariant.mode (extra:=extra) (JointFamilies.ptr arms) raw locate units relocate V providers start first Linked Services.
 Let choose := Joint.choose_route raw units V providers locate relocate library marks.
 Let grant := Joint.grant_roots (extra:=extra) raw units V providers locate relocate library marks.
 Section Body.
@@ -57,6 +56,17 @@ End Body.
 
 (** The dynamic arm uses the image’s return contract directly. The other
     arms deliver the same result through the fixed adapter’s contract. *)
+Variable evidence : @suspended count -> BufferedOrigin.binding -> id -> id -> footprint -> function_call -> BufferedOrigin.binding -> machine -> Prop.
+Let mode i D how := JointPolicy.mode (private:=extra) raw locate units relocate V providers i D how
+  (JointInvariant.policy_by (extra:=extra) (JointFamilies.ptr arms) raw locate units relocate V providers start first evidence i D) Linked (Services i).
+Definition dynamic := forall i D c how os, let A := files i in
+  entry i D c how -> BufferedOrigin.fixed_buffer c = true ->
+  FixedSender.ready (active_world V i D) (program A) c how ->
+  force_pieces (module_code_allocated (program A)) = Some os ->
+  forall (a:addresses (rt A) (output_lines os)) (m:routing a),
+    A = File (program A) (output_lines os) (rt A) a (env A) (table A) ->
+    policy_of m = policy_of (mode i D how) -> Rows.buffered_item (extra:=extra) (JointFamilies.ptr arms)
+      raw V providers i D c how os a m (JointFamilies.dyn arms).
 Definition external := forall i D c how os, let A := files i in
   entry i D c how -> BufferedOrigin.fixed_buffer c = true ->
   force_pieces (module_code_allocated (program A)) = Some os ->
@@ -76,8 +86,7 @@ Definition assembly := (forall i, built (files i)) ->
   Joint.Supply_roots (extra:=extra) raw units V providers locate relocate library provide marks start first ->
   (forall i, ge_free (env (files i)) = Memory.free_res) ->
   JointFamilies.Free (extra:=extra) raw locate units relocate V providers library marks ->
-  Rows.buffered (extra:=extra) (JointFamilies.ptr arms) raw locate units relocate V providers start first Linked Services (JointFamilies.dyn arms) ->
-  external -> restart.
+  dynamic -> external -> restart.
 
 (** The cut keeps the public call fixed. This lets the dynamic arm
     and the other instructions exchange exit contracts at that call
