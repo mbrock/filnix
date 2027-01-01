@@ -1,7 +1,7 @@
 (** A call must leave the collector a path to every pointer the
     caller will read after the return. The result does not exist
     yet, so the collector need not follow the old value in its slot. *)
-From Backend Require BufferedBase BufferedSegment BufferedFrame FixedSender BufferedLoan BufferedScan BufferedSaved.
+From Backend Require BufferedBase BufferedAccess FixedSender BufferedLoan BufferedScan.
 From Backend Require BufferedOrigin.
 
 From Stdlib Require Import List ZArith Lia.
@@ -14,14 +14,6 @@ From Backend Require SelectSuspended SelectMapActive SelectMapMove SelectInv.
 Import ListNotations.
 Local Open Scope Z_scope.
 From Backend Require RootSaved RootScan PacketRoot ColdOrigin ProviderRoot.
-Theorem reached_ready md ge c l : validated md -> plain_module md -> no_dropped_reads md ->
-  program_environment md ge -> In (IFunc (call_function c)) md -> reached md ge c l ->
-  In (IFunc (lf_fn (lc_frame l))) md /\ exists D, LocatedLive.ready (lf_fn (lc_frame l)) D (lf_at (lc_frame l)).
-Proof.
-  intros V Plain Reads Env Ready Reach.
-  destruct (SelectLiveness.reached_live_member _ _ _ _ V Plain Reads Env Ready Reach) as (state & Link & _).
-  inversion Link; subst. split; [assumption|eexists; eassumption].
-Qed.
 Lemma suspend_cells w md base c f st locals b ins rest j cs m fuel pl rc s u ls entry K ro pd :
   let sy := Abi.module_symbols md in
   let l := mkLConfig (mkLFrame f st locals None (Exec b ins j)) cs m fuel in
@@ -59,7 +51,10 @@ Proof.
     (same_rows _ _) ltac:(intros; eapply home_change; eauto) Preserve Installed Aux) as [NewCell Roots]. auto.
 Qed.
 
-Theorem push_live w md ge base c f st locals b lead rest j cs m fuel res conv call g first bs init pl rc s u ls snapshot entry :
+(** A caller can suspend after an adapter converts its arguments. The
+    history of the body tells us which pointers survive the call even
+    when the original arguments differ from the current bindings. *)
+Theorem push_live_body w md ge base c f st locals b lead rest j cs m fuel res conv call g first bs init pl rc s u ls snapshot entry :
   let outer := call_machine base in let sy := Abi.module_symbols md in
   let l := mkLConfig (mkLFrame f st locals None (Exec b (lead ++ call :: rest) j)) cs m fuel in
   let lf := mkLFrame f st locals None (Exec b rest j) in
@@ -68,7 +63,7 @@ Theorem push_live w md ge base c f st locals b lead rest j cs m fuel res conv ca
   (local_objects f <> [] -> SelectLocalState.live w md c l u /\ SelectLocalState.done_at (lc_frame l)) ->
   map fst (Validate.inst_temp_defs call) = Single.result_names res ->
   validated md -> plain_module md -> no_dropped_reads md -> program_environment md ge ->
-  BufferedBase.setup w md c base -> reached md ge c l -> resident w md c l u -> Fuse.prepared_insts lead = [] ->
+  BufferedAccess.setup w md c base -> body_history md l -> resident w md c l u -> Fuse.prepared_insts lead = [] ->
   fn_blocks g = first::bs -> Abi.lower_function sy f = Some pl -> allocated_context sy f pl = Some rc ->
   body (function_placement sy f) rc s st u -> chain md outer cs s u ls ->
   (exists rt, Forall2 (SelectSuspended.caller md rt u) cs ls) ->
@@ -87,13 +82,12 @@ Proof.
     (os & link & a & Origins & Backed & Fn & Frame) Incoming.
   unfold top_link in Top. rewrite Bytes in Same,Top.
   pose proof (suspended_floor _ _ _ (body_frame _ _ _ _ _ Body) Bounds) as Floor.
-  pose proof (BufferedBase.public _ _ _ _ Ready) as G.
-  pose proof (BufferedBase.member _ _ _ G) as InFile.
-  pose proof (BufferedLoan.private _ _ _ _ (BufferedBase.private_root _ _ _ _ Ready) Change) as Public.
-  assert (Pres : preservation w md c) by (exact (BufferedBase.preserve _ _ _ G)).
+  pose proof (BufferedAccess.public _ _ _ _ Ready) as G.
+  pose proof (BufferedLoan.private _ _ _ _ (BufferedAccess.private_root _ _ _ _ Ready) Change) as Public.
+  pose proof (BufferedAccess.preserve _ _ _ G) as Pres.
   pose proof (private_metadata_by _ _ _ _ _ Pres Public) as Meta.
   pose proof (retained_change_by _ _ _ _ _ _ _ _ _ Pres Heap Map Public) as New.
-  destruct (BufferedBase.private_root _ _ _ _ Ready) as (_ & _ & Thread & _ & Head & _).
+  destruct (BufferedAccess.private_root _ _ _ _ Ready) as (_ & _ & Thread & _ & Head & _).
   fold outer in Thread,Head.
   exists K,ro,arrays. split; [destruct New; constructor; assumption|].
   split.
@@ -102,7 +96,7 @@ Proof.
       rewrite (SelectLocalStart.undeclared g x n Member) in Eq; discriminate. }
   split; [apply at_cut; [eapply SelectForwardWindow.arrival; exact Blocks|exact (Incoming K ro Active Meta)]|]. split.
   2: { split; [|exact (eq_trans (proj2 (entry_stable _ _ _ Pres _ _ _ (history_at _ _ _ _ _ _ _ _ Heap) Public)) Free)].
-       refine (BufferedScan.push_map w md os link a base c s l u K ro arrays entry V Ready Origins Backed Fn Frame Heap
+       refine (BufferedScan.push_map_access w md os link a base c s l u K ro arrays entry V Ready Origins Backed Fn Frame Heap
          (conj Pages Words) Map Meta Top _).
        intros p P Away. destruct (Z_le_dec (stack s) p); [apply Above;[assumption|unfold cc;now rewrite Thread]|].
        pose proof (proj1 (chain_bounds _ _ _ _ _ _ Chain)). apply Same. lia. }
@@ -121,8 +115,9 @@ Proof.
   change (Abi.lower_function sy f = Some plan) in Lower. rewrite Plan in Lower. injection Lower as <-.
   change (allocated_context sy f pl = Some ctx) in Alloc. rewrite Ctx in Alloc. injection Alloc as <-.
   pose proof (local_locations ge (layout_of md) [] f st locals cs b lead (call::rest) j m fuel Skip) as Locs.
-  destruct (SelectLiveness.carry_path_member _ _ _ _ _ _ V Plain Reads Env InFile Path Locs) as (At & _ & Back).
-  destruct (reached_ready _ _ _ _ V Plain Reads Env InFile At) as [_ [D Before]].
+  destruct (carry_path_body _ _ _ _ _ V Plain Reads Env Path Locs) as ((state & Link & _) & _ & Back).
+  assert (Before : exists D, LocatedLive.ready f D (Exec b (call::rest) j)) by (inversion Link; subst; eexists; eassumption).
+  destruct Before as [D Before].
   assert (Live : needed f (Exec b (call::rest) j) n).
   { eapply carry; [exact Before|apply instr|exact Need|]. rewrite Defs. exact SkipResult. }
   pose proof (Active n p Class (proj1 (Back n Live Class ltac:(auto) off Low)) ltac:(auto) Read off Low) as Root.
@@ -135,6 +130,12 @@ Proof.
   - eapply home_change; [exact Root|reflexivity|auto|auto|auto|exact Meta].
   - rewrite (proj1 (body_frame _ _ _ _ _ Body)). apply Intact. left. now exists key,off.
 Qed.
+
+Definition push_live w md ge base c f st locals b lead rest j cs m fuel res conv call g first bs init pl rc s u ls snapshot entry
+    done_at framed live defs V plain reads env setup path :=
+  push_live_body w md ge base c f st locals b lead rest j cs m fuel res conv call g first bs init pl rc s u ls snapshot entry
+    done_at framed live defs V plain reads env (BufferedAccess.prepared _ _ _ _ setup)
+    (reached_body md ge c _ V plain reads env (BufferedBase.member _ _ _ (BufferedBase.public _ _ _ _ setup)) path).
 
 (** Each call saves the state that its own return must restore. The
     younger frame inherits the thread and stack bounds, while the
@@ -158,8 +159,8 @@ Local Open Scope list_scope.
 Local Open Scope Z_scope.
 From Backend Require Import SelectInvoke.
 From Backend Require RootSaved PacketRoot ProviderRoot RootScan.
-Theorem call_space w md public c cs s u ls rc :
-  BufferedBase.setup w md public c -> FixedSender.backed public u -> chain md (call_machine c) cs s u ls ->
+Theorem call_space_access w md public c cs s u ls rc :
+  BufferedAccess.setup w md public c -> FixedSender.backed public u -> chain md (call_machine c) cs s u ls ->
   frame rc s u -> exit_area rc s u -> rc_framed rc = true -> stack s mod 16 = 8 ->
   depth rc mod 16 = 0 ->
   8 <= stack u <= stack s /\ limit s <= stack u /\ stack u mod 16 = 0 /\
@@ -173,21 +174,23 @@ Proof.
   destruct (chain_bounds _ _ _ _ _ _ Chain) as (High & Limit & Thread).
   destruct (exit_link _ _ _ Area Linked) as [Base (d & Slot & Range)].
   pose proof (exit_low _ _ _ Area). pose proof (exit_limit _ _ _ Area).
-  destruct (BufferedBase.limits _ _ _ (BufferedBase.public _ _ _ _ Ready)) as (_ & Apart & _).
-  pose proof (proj1 (BufferedBase.private_root _ _ _ _ Ready)).
-  destruct (BufferedBase.private_root _ _ _ _ Ready) as (_ & _ & T & L & _).
+  destruct (BufferedAccess.limits _ _ _ (BufferedAccess.public _ _ _ _ Ready)) as (_ & Apart & _).
+  pose proof (proj1 (BufferedAccess.private_root _ _ _ _ Ready)).
+  destruct (BufferedAccess.private_root _ _ _ _ Ready) as (_ & _ & T & L & _).
   unfold stack_slack in Apart. unfold frame_link,at_slot in *.
   split; [lia|]. split; [lia|]. split.
   - rewrite SP,Zminus_mod,(Zminus_mod (stack s) 8 16),Align,Depth. reflexivity.
-  - split; [eapply BufferedScan.stack_word; [exact (BufferedBase.public _ _ _ _ Ready)|exact Back|unfold stack_slack; lia|lia]|].
+  - split; [eapply BufferedScan.stack_word_access; [exact (BufferedAccess.public _ _ _ _ Ready)|exact Back|unfold stack_slack; lia|lia]|].
     split; [lia|]. split; [lia|]. split; [lia|]. exists d. split; [exact Slot|]. split.
     + pose proof (exit_disp _ _ _ Area) as Fits. unfold fits_signed in *.
       rewrite Bool.andb_true_iff,Z.leb_le,Z.ltb_lt in Fits |- *. lia.
     + split; [lia|]. split; [lia|]. split; [lia|]. apply (exit_map _ _ _ Area). left. unfold at_slot. lia.
 Qed.
-Theorem suspend_links w md rt public c cs s u ls lf pd pl rc snapshot entry :
+Definition call_space w md public c cs s u ls rc setup :=
+  call_space_access w md public c cs s u ls rc (BufferedAccess.prepared _ _ _ _ setup).
+Theorem suspend_links_access w md rt public c cs s u ls lf pd pl rc snapshot entry :
   let outer := call_machine c in let sy := Abi.module_symbols md in let f := lf_fn lf in
-  BufferedBase.setup w md public c -> SelectRuntime.honest w rt -> SelectRuntime.metadata_kept w (call_machine public) entry ->
+  BufferedAccess.setup w md public c -> SelectRuntime.honest w rt -> SelectRuntime.metadata_kept w (call_machine public) entry ->
   chain md outer cs s u ls -> Forall2 (SelectSuspended.caller md rt u) cs ls ->
   callers_linked w outer s entry -> In (IFunc f) md -> SelectSuspended.call_suffix lf ->
   Abi.lower_function sy f = Some pl -> allocated_context sy f pl = Some rc ->
@@ -236,7 +239,7 @@ Proof.
       destruct IH as [[-> _]|Old]; [rewrite Prev in NZ |- *; now constructor|now apply (SelectRuntime.parent _ _ _ _ _ Old)]. }
     intros q o Path. destruct (Tail _ _ Path) as [[-> ->]|Old].
     + split; [exact Low|]. split; [lia|]. split.
-      * pose proof (BufferedScan.origins _ _ _ (BufferedBase.public _ _ _ _ Ready)) as Tables.
+      * pose proof (BufferedScan.origins_access _ _ _ (BufferedAccess.public _ _ _ _ Ready)) as Tables.
         destruct (proj1 Tables f Member which ltac:(cbn in Kind |- *; tauto)) as (o & info & Item & _).
         pose proof (proj1 (SelectRuntime.linked_origins _ _ Honest _ _ _ _ Item)) as Address.
         rewrite Origin in Address. injection Address as <-.
@@ -249,6 +252,8 @@ Proof.
         pose proof (proj1 (Older _ _ (SelectRuntime.current _ _ _ NZ))). lia.
     + destruct (Older _ _ Old) as (Above & Sep & Rest). rewrite TLS. split; [lia|]. now split.
 Qed.
+Definition suspend_links w md rt public c cs s u ls lf pd pl rc snapshot entry setup :=
+  suspend_links_access w md rt public c cs s u ls lf pd pl rc snapshot entry (BufferedAccess.prepared _ _ _ _ setup).
 Section Call.
 Context {how : BufferedOrigin.binding}.
 Context {OutsideStep : OpenIR.effect}.
@@ -258,12 +263,12 @@ Let sy := Abi.module_symbols md.
 Let lo := layout_of md.
 Hypothesis Valid : validated md.
 Hypothesis Honest : SelectRuntime.honest w rt.
-Lemma push_snapshot public c f st locals b rest j cs m fuel pl rc s u ls entry d resume pt target g xs :
+Lemma push_snapshot_access public c f st locals b rest j cs m fuel pl rc s u ls entry d resume pt target g xs :
   let outer := call_machine c in let lf := mkLFrame f st locals None (Exec b rest j) in
   let pd := mkPending (binding_of rc d) None in
   let inner := mkFunctionCall target g xs m entry in let pm := lo_place lo f in
   let l := mkLConfig (mkLFrame f st locals None pt) cs m fuel in
-  BufferedBase.setup w md public c -> backed c u -> fuel < 0 -> active_frame w md os a c s l u ->
+  BufferedAccess.setup w md public c -> backed c u -> fuel < 0 -> active_frame w md os a c s l u ->
   SelectRuntime.metadata_kept w (call_machine public) entry -> private_change outer u entry ->
   (forall p, stack s <= p -> bytes entry p = bytes u p) ->
   (stack outer + 8 <= tls entry \/ tls entry + 24 <= stack entry) ->
@@ -294,11 +299,11 @@ Proof.
   pose proof (links _ _ _ _ _ _ _ _ State) as Earlier.
   assert (Next : callers_linked w outer s entry).
   { refine (keep_nodes_metadata w c s u entry _ Earlier _).
-    - intros x M. apply Change. destruct (proj2 (proj2 (BufferedScan.origins _ _ _ (BufferedBase.public _ _ _ _ Ready))) x M) as [_ Away].
-      destruct (BufferedBase.private_root _ _ _ _ Ready) as (_ & _ & T & L & _).
-      pose proof (proj1 (BufferedBase.private_root _ _ _ _ Ready)). unfold reserved,cc,cc_at,outer in *. lia.
+    - intros x M. apply Change. destruct (proj2 (proj2 (BufferedScan.origins_access _ _ _ (BufferedAccess.public _ _ _ _ Ready))) x M) as [_ Away].
+      destruct (BufferedAccess.private_root _ _ _ _ Ready) as (_ & _ & T & L & _).
+      pose proof (proj1 (BufferedAccess.private_root _ _ _ _ Ready)). unfold reserved,cc,cc_at,outer in *. lia.
     - intros p o x C X. pose proof (proj1 (Earlier _ _ C)). apply Same. lia. }
-  destruct (suspend_links w md rt public c cs s u ls lf pd pl rc entry entry Ready Honest Meta Chain Count Next
+  destruct (suspend_links_access w md rt public c cs s u ls lf pd pl rc entry entry Ready Honest Meta Chain Count Next
     Member Suffix Plan Ctx Framed (body_frame _ _ _ _ _ Body)
     (area _ _ _ _ _ _ _ _ State _ _ Plan Ctx) (current_origin _ _ _ _ _ _ _ _ State _ _ Plan Ctx Framed)
     Saved eq_refl eq_refl eq_refl Apart) as [Parents Links].
@@ -319,4 +324,7 @@ Proof.
         split; [exact Args|].
         split; [discriminate|exact Len].
 Qed.
+Definition push_snapshot public c f st locals b rest j cs m fuel pl rc s u ls entry d resume pt target g xs setup :=
+  push_snapshot_access public c f st locals b rest j cs m fuel pl rc s u ls entry d resume pt target g xs
+    (BufferedAccess.prepared _ _ _ _ setup).
 End Call.

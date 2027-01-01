@@ -1,7 +1,7 @@
 (** The adapter supplies arguments for the public function, but a call
     in its body reads the private machine. We use the public execution
     to type each argument and the active frame to find its value. *)
-From Backend Require BufferedInvoke BufferedEntryFunction BufferedLet.
+From Backend Require BufferedInvoke BufferedEntryFunction BufferedLet BufferedAccess.
 From Backend Require SelectContext.
 From Backend Require BufferedBase BufferedSegment BufferedFrame FixedSender BufferedLoan BufferedScan BufferedSaved.
 From Backend Require BufferedOrigin.
@@ -78,18 +78,33 @@ Proof.
 Qed.
 (** The call starts at its first instruction. A return to the same item
     resumes inside it and follows the separate pending-result rule. *)
-Theorem call_preserving {result : FileCall.exit_contract} (LocalExit : SelectCall.local_exit result)
+Definition wide_call x := match action x with
+  | Instruction _ _ _ op => match decode_scalar op with
+    | Some (_,_,_,_,args) => Nat.ltb 4 (List.length (Abi.fast_args args))
+    | None => false end
+  | _ => false end.
+
+Theorem call_body {result : FileCall.exit_contract} (LocalExit : SelectCall.local_exit result)
     (route : routing a) : SelectRuntime.honest w rt -> force_pieces (module_code_allocated md) = Some os ->
-  unique_labels (output_lines os) = true -> SelectScope.all_on (family_with true true) md (fun _ => true) = true ->
-  forall x c l pc u base, BufferedOrigin.buffered c = true -> fam_call_for true md x = true -> site os md x l pc ->
-  item_start os md pc -> BufferedInvoke.indexed (how:=how) w md os a ge base OutsideStep route c l pc u ->
+  unique_labels (output_lines os) = true ->
+  (forall i f pl rc act, In (Item i f pl rc act) (items md) -> (act = Entry \/ act = PrivateEntry) ->
+    variadic_func f = false -> entry_ok f pl rc = true) ->
+  forall x c l pc u base after, fam_call_for true md x = true -> site os md x l pc ->
+  item_start os md pc -> BufferedInvoke.launch w md os a ge base c l u after ->
+  phase w md os a base l pc u -> (local_objects (call_function c) = [] \/ call_function base = call_function c) ->
+  (wide_call x = true \/ forall g spec, In (IFunc g) md -> function_interface (Abi.module_symbols md) g = Some spec ->
+    Amd64AuditWorld.stack_depth (bounds spec) <= limit (call_machine c)) ->
+  (forall next, local_path ge lo [] l next -> located_operands lo next) ->
   stays_on route (emitted x) ->
   run_by route (OutsideStep:=OutsideStep) BufferEntry.owned result ge lo (cuts os md)
-    (rep os md (BufferedInvoke.indexed (how:=how) w md os a ge base OutsideStep route)) c false l pc u.
+    (rep os md after) c false l pc u.
 Proof.
-  intros Honest Built Unique Checks x c l pc u base Test Ok (X & Fn & List & Match) AtStart Inv Stay.
+  intros Honest Built Unique Checks x c l pc u base after Ok (X & Fn & List & Match) AtStart Inv Phase NoRoot SpaceAt Typed Stay.
+  pose proof Inv as (Program & Setup & _ & _ & Path & _).
+  pose proof (BufferedAccess.public _ _ _ _ Setup) as Ready.
   unfold fam_call_for in Ok. destruct (action x) as [| |ord eb off op| |] eqn:Act; try discriminate.
   destruct (decode_scalar op) as [[[[[idx d] name] sig] args]|] eqn:Dec; [|discriminate].
+  unfold wide_call in SpaceAt. rewrite Act,Dec in SpaceAt.
   apply decode_spec in Dec. subst op. set (op := scalar_op idx d name sig args) in *.
   destruct (nth_error _ _) as [b|] eqn:B; [|discriminate].
   rewrite !andb_true_iff,Z.eqb_eq in Ok. destruct Ok as [[[[[[[Eligible Linked] Depth] Dest] Input] Support] Source] Callee].
@@ -103,17 +118,6 @@ Proof.
   { unfold emitted. rewrite Act. unfold invoke,target,private,SelectCall.direct_lines,op,scalar_op,named_op.
     cbn [reinst_lines rpinst_lines flat_map raction_lines app]. fold rc. destruct (private_callee rc name); now rewrite ?app_nil_r. }
   unfold matches in Match. rewrite Act in Match.
-  pose proof (proj1 Inv) as [Facts _ _ Program Path _ _ Anchor _ Phase _ LiveState _].
-  destruct Phase as [[_ Phase]|[Suffix _]].
-  2: { destruct AtStart as (y & Y & Eq). rewrite Eq in Suffix. now elim (fresh_cut md os Built y Y). }
-  pose proof (BufferedBase.start _ _ _ _ how _ _ _ Test Facts Anchor) as Setup.
-  pose proof (BufferedBase.public _ _ _ _ Setup) as Ready.
-  pose proof (BufferedBase.member _ _ _ Ready) as Public.
-  pose proof (BufferedEntryFunction.same _ _ _ _ how _ _ _ Ready Anchor) as NoRoot.
-  assert (SpaceAt : forall g spec, In (IFunc g) md -> function_interface (Abi.module_symbols md) g = Some spec -> Amd64AuditWorld.stack_depth (bounds spec) <= limit (call_machine c)).
-  { destruct (BufferedBase.cases _ _ _ Ready) as [G|(h & _ & site & ys & (_ & _ & _ & _ & _ & Link & _) & _)].
-    - destruct (PacketRoot.Generic.initial_call _ _ _ G) as (_ & _ & _ & _ & _ & _ & _ & Space & _). exact Space.
-    - exact (SelectContext.depths _ _ _ _ Link). }
   destruct Phase as [inner fr st cs fuel pc u Fr _ _ _ _|l pc u Control [s State] Start|l pc u caller dest Resume [Frame (pop & Room & Window & Pending)] _|].
   4: { contradiction. }
   { unfold call_frame in Fr. destruct (_ <? _)%nat; [discriminate|]. destruct (fn_blocks (call_function inner)); [discriminate|].
@@ -133,9 +137,9 @@ Proof.
   destruct (item_facts _ _ X) as (Member & _ & Plan & Ctx & _). apply nth_error_In in Member.
   set (call := Call (binding_of rc d) (Global name) args) in *.
   pose proof (local_locations ge lo [] (fn x) st locals cs (b_label b) lead (call::rest) (b_jump b) m fuel Skip) as Loc.
-  destruct (carry_path_member _ _ _ _ _ _ Valid Plain Reads Env Public Path Loc) as (AtCall & SameFn & Keep).
+  destruct (carry_path_body _ _ _ _ _ Valid Plain Reads Env Path Loc) as (AtCall & SameFn & Keep).
   destruct (packet_at_call x c base s st locals cs b lead call rest m fuel u args X
-    (BufferedLet.typed _ _ _ _ _ how Program Facts AtCall) State Input (incl_refl _)
+    (Typed _ Loc) State Input (incl_refl _)
     ltac:(intros K ro Active n ptr Class Need Free Read z Slot;
       destruct (Keep n Need Class Free z Slot) as [Prev Same];
       exact (Active n ptr Class Prev Free Read z Slot)))
@@ -170,10 +174,10 @@ Proof.
   assert (InCall : In call (b_insts b)).
   { rewrite (proj1 (proj2 (proj2 Align))),flat_map_app. cbn [flat_map]. rewrite Src,<- !app_assoc.
     cbn [app]. apply in_or_app. right. apply in_or_app. right. now left. }
-  pose proof (checked_entry md true true _ _ _ _ _ (SelectScope.checked_on _ _ _ _ Checks Y eq_refl) ltac:(destruct (has_private_entry _); auto) NonVar) as Ok.
+  pose proof (Checks _ _ _ _ _ Y ltac:(destruct (has_private_entry _); auto) NonVar) as Ok.
   destruct (entry_spec _ _ _ Ok) as (first & bs & im & Blocks & _ & _ & Protocol & _ & Fixed & _ & _ & _ & _ & Image & Saves & TargetOrigin & TargetSlots & Inputs).
   assert (Floor : limit (call_machine c) <= stack u).
-  { destruct (BufferedBase.private_root _ _ _ _ Setup) as (_ & _ & _ & Lim & _).
+  { destruct (BufferedAccess.private_root _ _ _ _ Setup) as (_ & _ & _ & Lim & _).
     rewrite <- Lim,<- (proj2 (bounds_at _ _ _ _ _ _ _ _ State)).
     destruct (here _ _ _ _ _ _ _ _ State) as (p & r & P & R & StateBody).
     pose proof (area _ _ _ _ _ _ _ _ State _ _ P R) as Area.
@@ -185,7 +189,8 @@ Proof.
   { destruct (packet_target_spec _ _ _ _ _ _ PacketTest) as [[Short Shim]|(Mode & Bound & Direct)].
     - assert (Zero : pop = 0) by now apply SelectDirectPacket.short_packet.
       split; [left; lia|]. split; [unfold stack_slack; lia|]. split.
-      + pose proof (SpaceAt g (from_plan pl (rc_cx ctx))
+      + destruct SpaceAt as [Wide|SpaceAt]; [apply Nat.ltb_lt in Wide; lia|].
+        pose proof (SpaceAt g (from_plan pl (rc_cx ctx))
           (Steps.find_direct_in _ _ _ Find) ltac:(unfold function_interface,selected_emitter; now rewrite Lower,Protocol,Alloc)) as Space.
         change (depth ctx + 8 + 16 <= limit (call_machine c)) in Space. lia.
       + assert (NoStack : forall i, ~ In (LocStack i) (inputs g)).
@@ -195,7 +200,7 @@ Proof.
           as (p & r & image & P & R & I & Check & _). cbn [call_function] in P,R,I,Check.
         rewrite Lower in P. injection P as <-. rewrite Alloc in R. injection R as <-. now exists image.
     - fold pop in Bound. split; [right; unfold direct_mode; now rewrite Lower|]. split; [lia|].
-      pose proof (proj1 (BufferedBase.limits _ _ _ Ready)) as Low. split; [lia|exact Direct]. }
+      pose proof (proj1 (BufferedAccess.limits _ _ _ Ready)) as Low. split; [lia|exact Direct]. }
   destruct TargetFacts as (Mode & Room & Space & image & Direct & Check).
   assert (Reserve : forall p r, Abi.lower_function sy g = Some p -> allocated_context sy g p = Some r ->
     depth r + 8 <= stack u - pop - 8).
@@ -223,9 +228,9 @@ Proof.
         change (match SelectLocalPrefix.declarations rest with [] => true | _ => false end = true) in Done.
         change (SelectLocalPrefix.declarations rest = []). now destruct (SelectLocalPrefix.declarations rest).
   }
-  refine (BufferedInvoke.invoke_segment_with (how:=how) w md os a ge Honest LocalExit route base c s u (start os x) (fn x) st locals (b_label b) lead rest
-    (b_jump b) cs m fuel (lowered x) rc d name sig args xs zs g first bs init (start os body)
-    _ Test Inv State Neg Skip Member Older Plan Ctx Linked Depth NoRoot SavedLocal Home Given Support Mode Room Found Ret Params Blocks Fixed
+  refine (BufferedInvoke.invoke_segment_with w md os a ge Honest LocalExit route base c s u (start os x) (fn x) st locals (b_label b) lead rest
+    (b_jump b) cs m fuel (lowered x) rc d name sig args xs zs g first bs init (start os body) after
+    _ Inv State Neg Skip Member Older Plan Ctx Linked Depth NoRoot SavedLocal Home Given Support Mode Room Found Ret Params Blocks Fixed
     Reserve Load Target Boundary Suffix Window (fun mem t => ex_intro _ x (Site mem t)) Len Here Inside _ _ _).
   - intros line InLine. apply Stay. rewrite Code. apply in_or_app. now left.
   - intro Has. assert (Nested : SelectRuntime.nested md).
@@ -235,5 +240,33 @@ Proof.
   - intro v. exists pl,ctx,image. exact (conj Lower (conj Alloc (conj Direct (conj Check eq_refl)))).
   - exists body. split; [exact Y|]. split; [reflexivity|]. unfold body. cbn [action fn lowered context index].
     destruct (has_private_entry _) eqn:Priv; split; [auto| |auto|]; split; [reflexivity| |reflexivity|]; split; [exact Listed|congruence|exact Listed|congruence].
+Qed.
+(** An ordinary call supplies the stack bound from its entry contract.
+    Its replay starts with the same arguments the adapter received. *)
+Theorem call_preserving {result : FileCall.exit_contract} (LocalExit : SelectCall.local_exit result)
+    (route : routing a) : SelectRuntime.honest w rt -> force_pieces (module_code_allocated md) = Some os ->
+  unique_labels (output_lines os) = true -> SelectScope.all_on (family_with true true) md (fun _ => true) = true ->
+  forall x c l pc u base, BufferedOrigin.buffered c = true -> fam_call_for true md x = true -> site os md x l pc ->
+  item_start os md pc -> BufferedInvoke.indexed (how:=how) w md os a ge base OutsideStep route c l pc u ->
+  stays_on route (emitted x) ->
+  run_by route (OutsideStep:=OutsideStep) BufferEntry.owned result ge lo (cuts os md)
+    (rep os md (BufferedInvoke.indexed (how:=how) w md os a ge base OutsideStep route)) c false l pc u.
+Proof.
+  intros Honest Built Unique Checks x c l pc u base Test Ok Site AtStart Inv Stay.
+  pose proof (proj1 Inv) as [Facts _ _ Program Path _ _ Anchor _ Phase _ _ _].
+  destruct Phase as [[_ Phase]|[Suffix _]].
+  2: { destruct AtStart as (y & Y & Eq). rewrite Eq in Suffix. now elim (fresh_cut md os Built y Y). }
+  pose proof (BufferedBase.start _ _ _ _ how _ _ _ Test Facts Anchor) as Setup.
+  pose proof (BufferedBase.public _ _ _ _ Setup) as Ready.
+  refine (call_body LocalExit route Honest Built Unique _ x c l pc u base _ Ok Site AtStart
+    (BufferedInvoke.ordinary (how:=how) w md os a ge _ _ _ _ _ _ Test Inv) Phase
+    (BufferedEntryFunction.same _ _ _ _ how _ _ _ Ready Anchor) _ _ Stay).
+  - intros i f pl rc act Y. exact (checked_entry md true true _ _ _ _ _ (SelectScope.checked_on _ _ _ _ Checks Y eq_refl)).
+  - right. destruct (BufferedBase.cases _ _ _ Ready) as [G|(h & _ & site & ys & (_ & _ & _ & _ & _ & Link & _) & _)].
+    + destruct (PacketRoot.Generic.initial_call _ _ _ G) as (_ & _ & _ & _ & _ & _ & _ & Space & _). exact Space.
+    + exact (SelectContext.depths _ _ _ _ Link).
+  - intros next Loc. pose proof Program as (V & P & R & Env).
+    exact (BufferedLet.typed _ _ _ _ _ how Program Facts
+      (proj1 (carry_path_member _ _ _ _ _ _ V P R Env (BufferedBase.member _ _ _ Ready) Path Loc))).
 Qed.
 End Calls.
