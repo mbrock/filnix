@@ -15,9 +15,45 @@ From Backend Require DirectManifest NextChoice OutsideRow OutsideChoice OutsideE
   SelectDynamicForm SelectSuspended SelectMixed SelectMixedWire SelectReservation SelectFastWindow
   SelectIndirectSetup SelectIndirectRun SelectFastPrefix CallerFast PacketPrefix PacketSendFast
   OutsideService PacketOutsideService ServiceBoundary BufferedOrigin BufferedBase FixedSender BufferEntry
-  Ledger ExitHistory SelectRun ImagePolicy SelectRoutes.
+  Ledger ExitHistory SelectRun ImagePolicy SelectRoutes ImageFold.
 Import ListNotations.
 Local Open Scope Z_scope.
+
+(** The selected instruction fixes the start of the guard. The last
+    line of the send must be the fast call in the loaded file. *)
+Definition final_pc os item eb idx p sig args :=
+  Nat.pred (start os item + List.length (SelectFastWindow.prefix (context item) (eb_label eb) idx p sig) +
+    List.length (SelectIndirectSetup.fast_send (context item) (Abi.fast_args args))).
+
+Definition checked_pc (A:file) os item := match SelectDriver.action item with
+  | Instruction _ eb _ op => match SelectDynamicForm.decode op with
+    | Some (idx,_,p,sig,args,_,_,_,_) => let q := final_pc os item eb idx p sig args in
+      match nth_error (code A) q with
+      | Some line => if ImageFold.line_dec line fast_line then Some q else None
+      | None => None end
+    | None => None end
+  | _ => None end.
+
+Lemma exact_pc A os item ord eb pos op idx dest p sig args size cells need results q :
+  SelectDriver.action item = Instruction ord eb pos op ->
+  SelectDynamicForm.decode op = Some (idx,dest,p,sig,args,size,cells,need,results) ->
+  checked_pc A os item = Some q ->
+  q = final_pc os item eb idx p sig args /\ nth_error (code A) q = Some fast_line.
+Proof.
+  intros Act Dec. unfold checked_pc. rewrite Act,Dec. cbv zeta.
+  destruct (nth_error _ _) as [line|] eqn:At; [|discriminate].
+  destruct (ImageFold.line_dec _ _) as [->|]; [|discriminate]. injection 1 as <-. now split.
+Qed.
+
+Definition grant {count:nat} {extra:list Values.ptr} (raw:Fin.t count -> file) locate (V : @views count) providers
+    (abort:Indirect.decoder) shared i T os item :=
+  match SelectDriver.action item with
+  | Instruction _ _ _ op => match SelectDynamicForm.decode op, checked_pc (raw i) os item with
+    | Some (_,out,_,sig,args,_,_,_,_), Some q =>
+      OutsideEvidence.outside (extra:=extra) raw locate V providers abort shared i q T sig
+        (binding_of (context item) out) args
+    | _,_ => False end
+  | _ => False end.
 
 Section Dispatch.
 Context {count:nat} (raw : Fin.t count -> file) (locate : Z -> option (Fin.t count * nat))
@@ -40,7 +76,8 @@ Context {extra:list Values.ptr} (svc:OpaqueService.service) (relocate:Fin.t coun
   (c:function_call) (before l:lconfig) (call:call_site) (xs:list Values.word)
   (parent initial:machine) (pl:Plan.plan) (item:plan_item) (dest:SelectImportLane.output)
   (ord pos:nat) (eb:eblock) (op:einst) (p:name) (idx aux base sig size need:Z)
-  (cells results:list Plan.cell) (pc:nat).
+  (cells results:list Plan.cell).
+Let pc := start os item.
 Let rc := context item.
 Let b := eb_label eb.
 Let E := ServiceBoundary.effect extra svc L.
@@ -99,8 +136,7 @@ Hypothesis Current : f = fn item.
 Hypothesis Args : map_option (arg_x ge (view pm (lf_store lf))) args = Some xs.
 Hypothesis Out : Inventory.outside T n base.
 Hypothesis Own : owner n = None.
-Hypothesis Rows : OutsideEvidence.outside (extra:=extra) raw locate V providers abort shared i (Nat.pred last)
-  T sig (binding_of rc dest) args.
+Hypothesis Grant : grant (extra:=extra) raw locate V providers abort shared i T os item.
 Hypothesis Placed : placed_at code pc (guard ++ send)%list.
 Hypothesis Inside : forall h, (pc < h < last)%nat -> cuts os md h = false.
 Hypothesis Slot : slot (rc_cx rc) KAux = Some aux.
@@ -127,7 +163,10 @@ Lemma consume how (run:Prop) :
     (forall v, OutsideService.service (extra:=extra) files locate i w shared how c l call xs g sig x key (Nat.pred last) v) -> run) ->
   routed run.
 Proof.
-  intro Fast. pose proof (Rows n base Out Own) as Row. unfold routed.
+  intro Fast. pose proof Grant as Rows. unfold grant in Rows. rewrite Act,Dec in Rows.
+  destruct (checked_pc _ _ _) as [q|] eqn:At; [|contradiction].
+  destruct (exact_pc _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ Act Dec At) as [-> _].
+  pose proof (Rows n base Out Own) as Row. unfold routed.
   destruct (Z.eqb_spec sig tag) as [Same|Miss].
   - destruct (OutsideEvidence.hit raw locate V providers abort shared i (Nat.pred last) n base sig _ _ Own Same Row)
       as (g & x & key & Offer).

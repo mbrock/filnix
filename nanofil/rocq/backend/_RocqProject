@@ -3063,6 +3063,7 @@ PacketOutsideService.v
 OutsideBridge.v
 OutsideEvidence.v
 OutsideDispatch.v
+OutsideSelected.v
 OutsideFastControl.v
 OutsideEvidenceControl.v
 PacketLocalCases.v
@@ -3091,6 +3092,7 @@ MixedImage.v
 IndirectStartup.v
 IndirectStartupControl.v
 MixedStart.v
+OutsideStartControl.v
 SetjmpContract.v
 SetjmpLoop.v
 SetjmpSites.v

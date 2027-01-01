@@ -3,7 +3,7 @@
     same files that supply the public entry packet and its [[root|roots]]. *)
 From Stdlib Require Import List ZArith Bool.
 From Stdlib Require Fin.
-From Nanofil Require Import Term Syntax Values Memory Semantics.
+From Nanofil Require Import Term Syntax Values Memory Semantics ExternalMachine.
 From Backend Require Import Amd64Word Amd64Machine SelectRep SelectTerms SelectRuntime
   SelectFootprint SelectCrossEdge FunctionImage ImageViews.
 From Backend Require BufferedOrigin DirectManifest NextChoice Joint DirectBuild
@@ -12,6 +12,8 @@ From Backend Require BufferedOrigin DirectManifest NextChoice Joint DirectBuild
 From Backend Require Import HeapCheck Frozen Physical EntryPacket EntryBridge.
 From Backend Require EntryLinked EntryLoader EntryRuntime CheckedStart MixedImage MixedCalls
   JointFamilies LocalStartup IndirectStartup Indirect Placement PacketManifest DirectEntry.
+From Backend Require OutsideDispatch OutsideSelected OutsideChoice OutsideEvidence OutsideRow
+  OutsideService Inventory SelectFamilies SelectDynamicForm SelectImportLane SelectDriver Regs Amd64Compiled SelectImport.
 
 Section Start.
 Context (image : LinkedSafety.linked_image) (choices : LinkedSafety.routing_choices image)
@@ -67,6 +69,67 @@ Definition permissions extra := (exists i os x, pointer i os x = true) ->
   (forall n, function_lower (shared_world V) n = ImageEnvironment.lower T n) /\
   forall i os x, pointer i os x = true ->
     Indirect.outside (extra:=extra) raw locate V names T abort i x /\ Indirect.clear raw V names i x.
+
+(** A rejected request can carry evidence for a future service rule.
+    The old rule still governs every accepted request. In particular,
+    an image that passes startup owes no additional evidence. *)
+Definition pending : JointFamilies.test count := fun i os x => request i os x && negb (pointer i os x).
+Definition offers shared extra := OutsideSelected.permissions raw locate V names T abort shared pending extra.
+
+Lemma legacy shared extra : IndirectStartup.valid raw V names locate marks T request = true ->
+  permissions extra -> permissions extra /\ offers shared extra.
+Proof.
+  intros Valid Old. split; [exact Old|]. intros i x Member.
+  apply OutsideSelected.selected in Member as (os & Build & Here & On).
+  unfold pending in On. apply andb_true_iff in On as [Ask Off].
+  pose proof (IndirectStartup.requested raw V names locate marks T request i os x Valid Build Here Ask) as On.
+  unfold pointer in Off. rewrite On in Off. discriminate.
+Qed.
+
+Theorem requested_service shared extra i os item : (pointer i os item = true -> permissions extra) -> offers shared extra ->
+  Amd64Compiled.force_pieces (Regs.module_code_allocated (program (raw i))) = Some os ->
+  In item (SelectDriver.items (program (raw i))) -> request i os item = true ->
+  Indirect.clear raw V names i item /\
+  (if pointer i os item then Indirect.outside (extra:=extra) raw locate V names T abort i item
+   else SelectFamilies.fam_dynamic_for true (program (raw i)) item = true /\
+     (exists q, OutsideDispatch.checked_pc (raw i) os item = Some q /\ unique_line files locate i (S q)) /\
+     OutsideDispatch.grant (extra:=extra) raw locate V names abort shared i T os item).
+Proof.
+  intros Old New Build Here Ask. destruct (pointer i os item) eqn:On.
+  - destruct (Old eq_refl (ex_intro _ i (ex_intro _ os (ex_intro _ item On)))) as (_ & _ & Allowed).
+    destruct (Allowed i os item On) as [Row Clear]. exact (conj Clear Row).
+  - assert (Pending : pending i os item = true) by (unfold pending; now rewrite Ask,On).
+    destruct (OutsideSelected.consume raw locate V names T abort shared pending extra i os item New Build Here Pending)
+      as (Family & Pc & Grant & Clear). exact (conj Clear (conj Family (conj Pc Grant))).
+Qed.
+
+(** A matching call obtains a service at the checked instruction. The
+    common map and the caller's own decoder name the same entry. *)
+Lemma matching shared extra i os item ord eb pos op idx dest p sig args size cells need results
+    D call b how c l xs :
+  OutsideDispatch.grant (extra:=extra) raw locate V names abort shared i T os item ->
+  SelectDriver.action item = SelectDriver.Instruction ord eb pos op ->
+  SelectDynamicForm.decode op = Some (idx,dest,p,sig,args,size,cells,need,results) ->
+  site_result call = SelectImportLane.binding_of (SelectDriver.context item) dest -> site_args call = args ->
+  Inventory.outside T (site_name call) b -> DirectManifest.owner names (site_name call) = None ->
+  sig = OutsideRow.object_tag (at_file V i) (site_name call) ->
+  let q := OutsideDispatch.final_pc os item eb idx p sig args in
+  nth_error (code (raw i)) q = Some SelectImport.fast_line /\
+  exists g x key, shared x = Some key /\ LinkedSafety.choose image choices i x = Some key /\
+    OutsideChoice.selected (DirectManifest.owner names) files locate i (active_world V i D) shared call sig g x key /\
+    forall u, OutsideService.service (extra:=extra) files locate i (active_world V i D) shared how c l call xs g sig x key q u.
+Proof.
+  intros Grant Act Dec Res Args Out Own Same q. unfold OutsideDispatch.grant in Grant. rewrite Act,Dec in Grant.
+  destruct (OutsideDispatch.checked_pc _ _ _) as [pc|] eqn:At; [|contradiction].
+  destruct (OutsideDispatch.exact_pc _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ Act Dec At) as [-> Line].
+  split; [exact Line|].
+  destruct (OutsideEvidence.hit raw locate V names abort shared i q _ b sig _ _ Own Same (Grant _ _ Out Own))
+    as (g & x & key & Ready).
+  destruct (Ready D call eq_refl Res Args) as (_ & Key & Choice & Service).
+  exists g,x,key. split; [exact Key|]. split; [|exact (conj Choice (Service how c l xs))].
+  exact (proj2 (OutsideSelected.chosen T base (LinkedSafety.modules image) (LinkedSafety.listings image)
+    points count ok (LinkedSafety.choose image choices) runtime V names locate shared i x key (proj1 (proj2 (proj2 Choice))))).
+Qed.
 
 (** The runtime preserves the addresses that startup checked. The
     image supplies the same registry for these checks and for dispatch. *)
