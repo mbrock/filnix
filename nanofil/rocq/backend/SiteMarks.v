@@ -33,17 +33,22 @@ Proof.
   rewrite !andb_false_iff. left. left. right. inversion Act; subst; cbn [SelectDriver.action];
     unfold MarkCall.invokes; destruct r; reflexivity.
 Qed.
-Lemma routed i os x : dyn i os x = true -> forall n k,
+Lemma edges i : forallb (Sites.edge_ok raw V providers mark i) providers = true -> forall n k,
   owner n = Some k -> find_fn (env (files i)) n = None -> Joint.edge raw V providers mark i k = true.
 Proof.
-  intros H n k O Absent. unfold dyn,Sites.full,Sites.check,Sites.site_ok in H.
-  do 4 apply andb_true_iff in H as [H _]. apply andb_true_iff in H as [_ Edges].
+  intros Edges n k O Absent.
   assert (InRow : In (n,k) providers).
   { unfold owner,DirectManifest.owner in O. destruct (find _ _) as [[m j]|] eqn:Found; [|discriminate].
     apply find_some in Found as [Member Eq]. cbn in Eq,O. apply term_eqb_eq in Eq. injection O as <-. now subst. }
   apply forallb_forall with (x:=(n,k)) in Edges; [|exact InRow].
   unfold Sites.edge_ok in Edges. fold owner files in Edges. rewrite O,Absent in Edges.
   destruct (Fin.eq_dec k k); [exact Edges|contradiction].
+Qed.
+Lemma routed i os x : dyn i os x = true -> forall n k,
+  owner n = Some k -> find_fn (env (files i)) n = None -> Joint.edge raw V providers mark i k = true.
+Proof.
+  intro H. apply edges. unfold dyn,Sites.full,Sites.check,Sites.site_ok in H.
+  do 4 apply andb_true_iff in H as [H _]. now apply andb_true_iff in H as [_ Edges].
 Qed.
 Theorem protected : Joint.checked_with raw units V providers locate relocate library provide mark dyn Joint.disabled = true ->
   PacketManifest.providers_ok raw units V providers locate relocate = true ->

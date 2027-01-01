@@ -44,21 +44,23 @@ Let physical := BufferedOrigin.lender first.
 
 (** The build check fixes the listing. Only the local rule can justify
     a local binding, but either rule can select an internal call. *)
-Definition check extra ks e fs gs marker os functions sample :=
-  let arms := MixedCalls.arms raw units relocate V names pointer abort in
+Definition check_by (enabled : JointFamilies.test count) valid extra ks e fs gs marker os functions sample :=
+  let arms := MixedCalls.arms raw units relocate V names enabled abort in
   Resolution.check T base (LinkedSafety.listings image) points count (LinkedSafety.link_unit image)
     (LinkedSafety.relocations image) (LinkedSafety.choose image choices) &&
   Placement.check T base (LinkedSafety.modules image) (LinkedSafety.listings image) points count
     (LinkedSafety.link_unit image) (Resolution.resolve T (LinkedSafety.relocations image)) (LinkedSafety.spans image) &&
   PacketManifest.providers_ok raw units V names locate relocate &&
   forallb (fun i => DirectEntry.check V first i (program (files i))) (Ownership.enumerate count) &&
-  IndirectStartup.valid raw V names locate marks T request &&
+  valid &&
   Joint.checked_with raw units V names locate relocate (LinkedSafety.library image choices)
     (LinkedSafety.provide image choices) (LinkedSafety.marks image choices)
     (JointFamilies.dyn arms) (JointFamilies.local arms) &&
   LocalStartup.check raw units relocate V names v &&
   IndirectStartup.check raw V names T request v &&
   CheckedStart.tests image choices runtime V start data hs storage v label f n a ok extra ks e fs gs marker os functions sample.
+
+Definition check := check_by pointer (IndirectStartup.valid raw V names locate marks T request).
 
 (** A readable object does not authorize a call. If the pointer rule
     accepts any site, the runtime must support child calls and agree
@@ -155,7 +157,7 @@ Theorem safe (extra : list Values.ptr) index ks e fs gs marker os functions samp
 Proof.
   intros Selected Checked Preserve Held Permit Agree Pages Issued Rep Lock Empty Provider Stable Additional Keep Library Honest
     Maps Loans Child Supply.
-  unfold check in Checked. rewrite !andb_true_iff in Checked.
+  unfold check,check_by in Checked. rewrite !andb_true_iff in Checked.
   destruct Checked as [[[[[[[[Resolve Place] Providers] Inventory] Valid] JointCheck] LocalTest] Objects] Tests].
   assert (Need : Indirect.requires_roots raw locate V names extra (LinkedSafety.marks image choices) abort pointer).
   { intro Hit. destruct (Permit Hit) as (Children & Lower & Allowed). exists T.

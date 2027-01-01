@@ -6,7 +6,8 @@ let zero = z "0"
 let int = int_of_string
 let root = Sys.argv.(1) ^ "/"
 let dir = Sys.argv.(2) ^ "/"
-let mixed = Array.length Sys.argv = 4 && Sys.argv.(3) = "mixed"
+let portable = Array.length Sys.argv = 4 && Sys.argv.(3) = "portable"
+let mixed = portable || (Array.length Sys.argv = 4 && Sys.argv.(3) = "mixed")
 let read p = In_channel.with_open_bin p In_channel.input_all
 let lines p = In_channel.with_open_bin (dir ^ p) In_channel.input_lines
 let records p f = List.iter (fun s -> f (String.split_on_char ' ' s)) (lines p)
@@ -214,7 +215,10 @@ let library id n =
       (List.assoc_opt (getter_symbol k) labels.(i))
   | _ -> registrations.(i) n
 
-(* Run the driver as `driver ROOT DIR mixed` for one public entry. ROOT
+(* Run the driver as `driver ROOT DIR mixed` for one public entry. Use
+   `portable` instead of `mixed` to check named fast entries and remote
+   variadic providers against the recorded function objects. Neither
+   mode supplies runtime services or rules out unnamed targets. ROOT
    supplies the terms and assembly, as for a report. DIR contains the
    relocated objects, layout.tsv, calls, pairs and table plus initial
    (registers and stack limit), state (runtime labels and frame metadata),
@@ -362,13 +366,20 @@ let replay_mixed () =
   let linked = mixed_files count raw (mixed_owner count providers) views in
   let provide = getter_compiled count linked locate (fun i -> resolve table patches (num i)) views in
   let choices = {choose; providers; library0=library; provide; marks=(fun _ -> false)} in
-  mixed_start image choices helpers views start data handles storage v label
-    main n a (requested_calls count) [] ks e frames globals marker os bases (fun _ -> v)
+  let check = if portable then begin
+    let bindings = List.filter_map (fun r -> match r.provider, table.fast r.key1 with
+      | None, Some (tag,x) -> Some (x,impl_symbol tag (name_text r.key1))
+      | _ -> None) (functions table) in
+    portable_start image choices helpers views start data handles storage v label
+      main n a (fun x -> List.assoc_opt x bindings)
+  end else mixed_start image choices helpers views start data handles storage v label
+    main n a (requested_calls count) in
+  check [] ks e frames globals marker os bases (fun _ -> v)
 
 let () = if mixed then begin
   let ok = try replay_mixed () with
-    | Failure reason | Sys_error reason -> Printf.eprintf "mixed input: %s\n%!" reason; exit 2 in
-  Printf.printf "replay mixed %b\n%!" ok;
+    | Failure reason | Sys_error reason -> Printf.eprintf "%s input: %s\n%!" Sys.argv.(3) reason; exit 2 in
+  Printf.printf "replay %s %b\n%!" Sys.argv.(3) ok;
   exit (if ok then 0 else 1)
 end
 (* Only the origin counts and the TLS limit are read from the root. The

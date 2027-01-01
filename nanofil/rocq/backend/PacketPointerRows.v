@@ -195,6 +195,18 @@ Proof.
     destruct kind; [exact I|exact I|exact (authorize i os x T _ sig cap Check (Reply D addr lw cap Target))].
 Qed.
 
+Lemma checked_checks
+    (Local : PointerPlan.named_only (JointFamilies.local arms))
+    (Initial : FixedActivation.admission (at_file V root) (files root) first)
+    (Scan : forall i, RemoteFixedSite.combined raw locate V providers read ptr i = true /\ RemoteVariadic.stable V read i) :
+  PacketFixed.checks (extra:=extra) (arms:=arms) raw locate units relocate V providers library provide marks root first.
+Proof.
+  right. exists read. split; [exact Local|]. split; [exact Initial|]. split; [|exact Scan].
+  intros i os x Build Item On. pose proof (proj1 (Supply i os x Build Item On)) as Check.
+  unfold OutsideCheck.check in Check. apply andb_true_iff in Check as [_ Site].
+  exists T,(OutsideCheck.outside raw locate V providers T shared i). exact (conj Low Site).
+Qed.
+
 Theorem checked_packets
     (Gates : SendCut.named (extra:=extra) (arms:=arms) raw V providers locate units relocate library provide marks root first)
     (Local : PointerPlan.named_only (JointFamilies.local arms))
@@ -205,12 +217,7 @@ Theorem checked_packets
   Rows.adapter_by (extra:=extra) ptr raw locate units relocate V providers root first linked services portable ptr /\
   Rows.buffered_by (extra:=extra) ptr raw locate units relocate V providers root first linked services portable ptr.
 Proof.
-  refine (packets Gates _ Runtime _ linked services).
-  - right. exists read. split; [exact Local|]. split; [exact Initial|]. split; [|exact Scan].
-    intros i os x Build Item On. pose proof (proj1 (Supply i os x Build Item On)) as Check.
-    unfold OutsideCheck.check in Check. apply andb_true_iff in Check as [_ Site].
-    exists T,(OutsideCheck.outside raw locate V providers T shared i). exact (conj Low Site).
-  - exact checked_current.
+  exact (packets Gates (checked_checks Local Initial Scan) Runtime checked_current linked services).
 Qed.
 End Checked.
 
