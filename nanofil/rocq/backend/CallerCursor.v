@@ -9,6 +9,7 @@ From Backend Require Import SelectTerms Plan Layout Regs Amd64File Amd64AuditCom
   ImageViews Text SelectReturn SelectTrack SelectFamilies SelectWindows.
 From Backend Require BufferedOrigin Lift DirectManifest NextChoice JointFamilies JointInvariant
   LibraryOffer Amd64Compiled SelectDynamicForm SelectFastWindow Sites CallerBranches ReturnCut.
+From Backend Require SendCut PacketFixed PointerLocal Indirect RemoteSite.
 Import ListNotations.
 Local Open Scope Z_scope.
 Section Run.
@@ -20,14 +21,20 @@ Context (raw:id -> file) (locate:Z -> option (id * nat)) (units:id -> nat) (relo
   (marks:id -> bool) (root:id) (first:function_call).
 Let files := NextChoice.image raw (DirectManifest.owner providers) V.
 Let L := NextChoice.links files (DirectManifest.owner providers).
-Hypothesis Gates : JointFamilies.BeforeRows (extra:=extra) arms raw locate units relocate V providers library provide marks root first.
+Hypothesis Gates : SendCut.named (extra:=extra) (arms:=arms) raw V providers locate units relocate library provide marks root first.
+Hypothesis Checks : PacketFixed.checks (extra:=extra) (arms:=arms) raw locate units relocate V providers library provide marks root first.
+Variable evidence : @SendCut.evidence count.
+Hypothesis OrdinaryExit : SendCut.ordinary (extra:=extra) raw V providers evidence.
 Variable Linked : image_linked files locate units relocate.
 Variable Services : direct_services files locate V.
 Variable i : id.
 Variable D : footprint.
 Let w := active_world V i D.
 Let ptr := JointFamilies.ptr arms.
-Let pol := policy_of (JointInvariant.mode (extra:=extra) ptr raw locate units relocate V providers root first Linked Services i D BufferedOrigin.ordinary).
+Variable shared : Z -> option string.
+Hypothesis Supply : CallerBranches.current (extra:=extra) (arms:=arms) raw locate V providers marks i D shared.
+Hypothesis Runtime : forall os x, ptr i os x = true -> Indirect.child_runtime raw V providers.
+Let pol := policy_of (SendCut.mode (extra:=extra) raw V providers ptr locate units relocate root first evidence Linked Services i D BufferedOrigin.ordinary).
 Let A := files i.
 Let ge := env A.
 Let md := program A.
@@ -51,7 +58,9 @@ Theorem item c os (a:addresses (rt A) (output_lines os)) (route:routing a) x l p
     function_lower w n = Some lw /\ function_pointer ge n = Some (mkPtr lw (Fn n)) /\
     DirectManifest.owner providers n = Some i /\ find_fn ge n = Some (Semantics.Defined g) /\
     find_direct n md = Some (Semantics.Defined g) /\
-    SelectDynamicForm.path_facts md sig args (Abi.result_ret (binding_of (context x) d)) n g) \/
+    SelectDynamicForm.path_facts md sig args (Abi.result_ret (binding_of (context x) d)) n g /\
+    fam_dynamic_for true md x = true /\ PointerLocal.entries raw V providers i n lw g sig D /\
+    PointerLocal.private raw V providers i n g args) \/
   run_by route (OutsideStep:=E) FileCall.owned (ReturnCut.result (extra:=extra) L w ge) ge lo (cuts os md)
     (rep os md (fun d last h v =>
       tracking E md ge (fun _ => True) (Lift.recorded (extra:=extra) w L (inv_by w md os a ge true route)) d last h v \/
@@ -59,10 +68,9 @@ Theorem item c os (a:addresses (rt A) (output_lines os)) (route:routing a) x l p
         tracking E md ge (fun _ => True) (Lift.recorded (extra:=extra) w L (inv_at_by w md os a ge true route [dest])) d last h v)) c false l pc u.
 Proof.
   intros Listing Policy Called Built (X & Fn & Listed & Match) Cut Machine Tracked On.
-  pose proof Gates as (All & _ & _ & _ & View & _ & _ & (_ & _ & _ & _ & Need) & _).
-  destruct (Need (ex_intro _ i (ex_intro _ os (ex_intro _ x On)))) as (T & _ & _ & _ & _ & Full).
-  pose proof (proj1 (Full i os x On)) as Ok.
-  unfold Sites.full,Sites.check,Sites.site_ok in Ok. do 5 apply andb_true_iff in Ok as [Ok _].
+  pose proof Gates as (All & _ & _ & _ & View & _).
+  destruct (Supply os x Built X On) as (T & row & outside & Reg & _ & Check & _).
+  pose proof (proj1 (RemoteSite.inventory_by raw V providers locate marks T i row outside os x Reg Check)) as Ok.
   unfold fam_dynamic_for,SelectDynamicForm.admits in Ok.
   destruct (SelectDriver.action x) as [| |ord eb off op| |] eqn:Act; try discriminate.
   destruct (SelectDynamicForm.decode op) as [[[[[[[[[idx d] p] sig] args] size] cells] need] results]|] eqn:Dec; [|discriminate].
@@ -96,7 +104,7 @@ Proof.
   assert (Laws : local_objects (fn x) <> [] -> 2^47 <= fst (local_space w) /\ stable w).
   { intro Has. pose proof (nth_error_In _ _ (proj1 (item_facts _ _ X))) as Member.
     destruct (View i) as [High Stable]. split; [exact (High (ex_intro _ _ (conj Member Has)))|exact (Stable (ex_intro _ _ (conj Member Has)))]. }
-  destruct (CallerBranches.active raw locate units relocate V providers library provide marks root first Gates Linked Services i D
+  destruct (CallerBranches.active raw locate units relocate V providers library provide marks root first Gates Checks evidence OrdinaryExit Linked Services i D shared Supply Runtime
     (ReturnCut.local (extra:=extra) L w ge) os a route c x ord eb off op idx d p sig args size cells need results st locals cs _ m fuel parent u
     Listing Policy Called Laws Built Unique X Listed Act At Dec On Tracked Control State Machine) as [(n & lw & g & Rest)|Run]; [|now right].
   left. exists ord,eb,off,op,idx,d,p,sig,args,size,cells,need,results,parent,n,lw,g.

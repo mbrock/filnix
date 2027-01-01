@@ -17,6 +17,7 @@ From Backend Require SelectSuspended BufferedOrigin Lift SelectRun DirectManifes
   PointerLocal SelectScope SelectLocalStart LocatedCuts SelectLocalPrefix SelectDirectPacket
   SelectFastTarget SelectFastStep SelectFunctionGet SelectDynamicEntry SelectGenericStack SelectGenericRead
   JointItems LocalInvoke LocalBridgeCases AdapterRows.
+From Backend Require SendCut.
 Import ListNotations.
 Local Open Scope Z_scope.
 Section Run.
@@ -28,14 +29,15 @@ Context (raw:id -> file) (locate:Z -> option (id * nat)) (units:id -> nat) (relo
   (marks:id -> bool) (root:id) (first:function_call).
 Let files := NextChoice.image raw (DirectManifest.owner providers) V.
 Let L := NextChoice.links files (DirectManifest.owner providers).
-Hypothesis Gates : JointFamilies.BeforeRows (extra:=extra) arms raw locate units relocate V providers library provide marks root first.
+Hypothesis Gates : SendCut.named (extra:=extra) (arms:=arms) raw V providers locate units relocate library provide marks root first.
+Variable evidence : @SendCut.evidence count.
 Variable Linked : image_linked files locate units relocate.
 Variable Services : direct_services files locate V.
 Variable i : id.
 Variable D : footprint.
 Let w := active_world V i D.
 Let ptr := JointFamilies.ptr arms.
-Let pol := policy_of (JointInvariant.mode (extra:=extra) ptr raw locate units relocate V providers root first Linked Services i D BufferedOrigin.ordinary).
+Let pol := policy_of (SendCut.mode (extra:=extra) raw V providers ptr locate units relocate root first evidence Linked Services i D BufferedOrigin.ordinary).
 Let A := files i.
 Let ge := env A.
 Let md := program A.
@@ -45,19 +47,16 @@ Local Open Scope string_scope.
 Local Open Scope list_scope.
 Local Open Scope Z_scope.
 Let sy := Abi.module_symbols md.
-Theorem run : LocalBridgeCases.residual (extra:=extra) (arms:=arms) raw locate units relocate V providers root first Linked Services i D true.
+Theorem run : LocalBridgeCases.residual (extra:=extra) (arms:=arms) raw locate units relocate V providers root first evidence Linked Services i D true.
 Proof.
   unfold LocalBridgeCases.residual. intros contract LocalExit os a route
     c x ord eb off op idx d p sig args size cells need results st locals cs pt m fuel s u
     Listing Policy Called Laws Built Unique X List Act At Dec On Track Control State Machine
-    n base g Pair Value Pin GlobalOk Own Found Find Facts Hit.
+    n base g Pair Value Pin GlobalOk Own Found Find Facts Ok Words _ Hit.
   fold files A ge md w L E ptr pol in Listing,Policy,Called,Laws,Built,X,On,Track,State,Value,Pin,GlobalOk,Found,Find,Facts |- *.
   set (before := mkLConfig (mkLFrame (fn x) st locals None pt) cs m fuel) in *.
   destruct Track as [[Trace Inv] [_ Actual]].
-  pose proof Gates as (All & _ & _ & _ & _ & _ & _ & ((Pass & _) & _ & _ & _ & Need) & _).
-  destruct (Need (ex_intro _ i (ex_intro _ os (ex_intro _ x On)))) as (T & _ & [Coherent EnvT] & LowT & LoadT & FullT).
-  pose proof (proj1 (FullT i os x On)) as TestSite. pose proof TestSite as Ok.
-  unfold Sites.full,Sites.check,Sites.site_ok in Ok. do 5 apply andb_true_iff in Ok as [Ok _].
+  pose proof Gates as (_ & _ & _ & _ & _ & _ & _ & [Pass _] & _).
   unfold fam_dynamic_for,SelectDynamicForm.admits in Ok. rewrite Act,Dec in Ok.
   pose proof Called as (_ & _ & _ & Honest & _).
   pose proof Inv as [Ready Outside Origin Path Replay Back Phase Roots Program LiveState Spare].
@@ -68,10 +67,6 @@ Proof.
     exact (SelectTyped.open_operands md ge _ _ _ _ _ _ Valid Plain Reads (proj1 Env)
       (proj1 (proj1 (ready_at _ _ _ Ready0))) Start
       (SelectTyped.typed_call w md Valid ge c0 ticks init first0 Env Ready0 Neg0 Start) l Reach). }
-  assert (Good : function_check_res ge (mkPtr base (Fn n)) = Some ok).
-  { unfold function_check_res. cbn [ptr_cap]. rewrite GlobalOk. cbn [ptr_addr]. now rewrite Z.eqb_refl. }
-  destruct (Sites.covered raw V providers locate marks T _ i os x Coherent (EnvT i) TestSite base _ Good)
-    as [(name & EqN & InNames & _ & _ & _)|[Bad _]]; [|discriminate]. injection EqN as <-.
   pose proof (SelectDynamicForm.decode_spec _ _ _ _ _ _ _ _ _ _ Dec) as (Form & HasFast & Channel). subst op.
   set (op := SelectDynamicForm.dispatch idx d p sig args size cells need results) in *.
   destruct (nth_error _ _) as [b|] eqn:B; [|discriminate]. apply andb_true_iff in Ok as [Eligible Ok].
@@ -79,13 +74,7 @@ Proof.
   destruct (Abi.call_signature _ _) as [actual|] eqn:Signature; [|discriminate].
   rewrite !andb_true_iff,!Z.eqb_eq,Z.leb_le,Z.ltb_lt in Ok.
   destruct Ok as [[[[[[[[[[[[[[Framed Depth] Dest] Input] Pointer] Aux] Source] Eq] Low] High] Dispatch] Emitted] Free] Single] Paths].
-  pose proof TestSite as Rows. unfold Sites.full,Sites.check,Sites.site_ok in Rows.
-  do 2 apply andb_true_iff in Rows as [Rows _]. apply andb_true_iff in Rows as [_ Rows].
-  rewrite Act,Dec in Rows. cbv zeta in Rows. rewrite Signature in Rows. apply andb_true_iff in Rows as [_ Rows].
-  apply forallb_forall with (x:=n) in Rows; [|exact InNames].
-  destruct (PointerLocal.resolve raw locate V providers marks T ptr i os x _ args sig n base g D (All i)
-    (conj Built (conj X (conj On TestSite))) LoadT Rows ltac:(rewrite <- LowT; exact Pin) Own Found)
-    as (_ & _ & [(tag & bytes & ws & res & pos & Obj & Label & Row & _)|(sz & params & out & dst & Obj & _)]);
+  destruct Words as [(tag & bytes & ws & res & pos & Obj & Label & Row & _)|(sz & params & out & dst & Obj & _)];
     rewrite Obj in Hit; [|discriminate].
   set (entry := address_of (addr A) pos) in *.
   destruct Facts as [(sz & params & out & Other & _)|(tag' & sz & params & out & pl & Other & Lower & Spec)]; [congruence|].

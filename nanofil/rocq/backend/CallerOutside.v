@@ -13,8 +13,33 @@ From Backend Require SelectSuspended BufferedOrigin Lift ExitHistory SelectRun D
   JointFamilies JointInvariant LibraryOffer PointerCut Amd64Compiled SelectDynamicForm SelectGenericCaller
   SelectGenericSetup SelectIndirectRun SelectDynamicWindow SelectExternal SelectWindows CallerInputs
   SelectFastPrefix SelectFastWindow SelectIndirectSetup SelectRoutes OutsideRow OutsideFixed.
+From Backend Require SendCut SelectFamilies ServiceBoundary ServiceOld OpaqueService.
 Import ListNotations.
 Local Open Scope Z_scope.
+
+(** With unnamed services disabled, the service log must be empty.
+    We can therefore enter the service proof with a linked history
+    and recover a linked history when the named call returns. *)
+Lemma history w (E F : OpenIR.effect) m t :
+  (forall ge s xs u o v, E ge s xs u o v -> F ge s xs u o v) ->
+  ExitHistory.trace w E m t -> ExitHistory.trace w F m t.
+Proof.
+  intros Move Trace. induction Trace.
+  - constructor.
+  - eapply ExitHistory.same; eassumption.
+  - eapply ExitHistory.local; eassumption.
+  - eapply ExitHistory.grant; eassumption.
+  - eapply ExitHistory.freed; eassumption.
+  - eapply ExitHistory.popped; eassumption.
+  - destruct H as [Run Bound]. eapply ExitHistory.returned; [exact IHTrace| |eassumption].
+    split; [apply Move; exact Run|exact Bound].
+  - eapply ExitHistory.copied; eassumption.
+Qed.
+
+Lemma silent extra L ge s xs m o t : ServiceBoundary.effect extra OpaqueService.disabled L ge s xs m o t ->
+  LinkedIR.E_link_roots extra L ge s xs m o t.
+Proof. intros [log H]. now apply ServiceOld.old_link in H as [_ H]. Qed.
+
 Section Run.
 Context {extra : list Values.ptr}.
 Context {count:nat} {arms:JointFamilies.tests count}.
@@ -24,14 +49,15 @@ Context (raw:id -> file) (locate:Z -> option (id * nat)) (units:id -> nat) (relo
   (marks:id -> bool) (root:id) (first:function_call).
 Let files := NextChoice.image raw (DirectManifest.owner providers) V.
 Let L := NextChoice.links files (DirectManifest.owner providers).
-Hypothesis Gates : JointFamilies.BeforeRows (extra:=extra) arms raw locate units relocate V providers library provide marks root first.
+Hypothesis Gates : SendCut.named (extra:=extra) (arms:=arms) raw V providers locate units relocate library provide marks root first.
+Variable evidence : @SendCut.evidence count.
 Variable Linked : image_linked files locate units relocate.
 Variable Services : direct_services files locate V.
 Variable i : id.
 Variable D : footprint.
 Let w := active_world V i D.
 Let ptr := JointFamilies.ptr arms.
-Let pol := policy_of (JointInvariant.mode (extra:=extra) ptr raw locate units relocate V providers root first Linked Services i D BufferedOrigin.ordinary).
+Let pol := policy_of (SendCut.mode (extra:=extra) raw V providers ptr locate units relocate root first evidence Linked Services i D BufferedOrigin.ordinary).
 Let A := files i.
 Let ge := env A.
 Let md := program A.
@@ -78,6 +104,7 @@ Theorem run {result:FileCall.exit_contract} (LocalExit:SelectCall.local_exit res
   OutsideRow.object_tag w n <> sig ->
   f = fn x ->
   Amd64Compiled.force_pieces (module_code_allocated md) = Some os -> In x (items md) -> ptr i os x = true ->
+  SelectFamilies.fam_dynamic_for true md x = true ->
   emitted x = fast ++ ret ++ slow -> forallb (SelectDriver.uninterrupted SelectExternal.runtime_name) slow = true ->
   placed_at code (SelectDriver.start os x) (emitted x) -> unique_labels code = true ->
   (forall h, (start < h < hit + List.length send)%nat -> cuts os md h = false) ->
@@ -93,17 +120,16 @@ Theorem run {result:FileCall.exit_contract} (LocalExit:SelectCall.local_exit res
 Proof.
   intros outer lf f pm args n code rc guard send fast slow start hit dst resume R run Listing Policy Called Cut Trace Laws Program Ready Reach Replay Outside Origin
     State Back Roots Control LocalState Member Suffix Path Steps Mem CS Fn Locals First Last Ghost Pending Pair Plan Ctx Framed Depth Home Act Dec Res Pin AbsentLink Row Miss Current
-    Built Item On Code Free Placed Unique Inside Slot Aux Machine Exit ActualPath.
+    Built Item On Family Code Free Placed Unique Inside Slot Aux Machine Exit ActualPath.
   enough (Run : run before start initial).
   { eapply settle_by; [|exact (track_by a route ge (fun _ => True) _ _ _ _ _ _ result result (fun _ _ _ _ _ h => h) Run I ActualPath)].
     intros last h v _ [Point [[History Result] PathEnd]]. exists last. split; [apply rt_refl|]. split; [exact Point|]. destruct Result as [Normal|[d PendingResult]].
     - left. exact (conj (conj History Normal) PathEnd).
     - right. split; [exact On|]. exists d. exact (conj (conj History PendingResult) PathEnd). }
-  pose proof Gates as (_ & _ & _ & _ & _ & _ & _ & (_ & _ & _ & _ & Need) & _).
   pose proof Called as (_ & _ & _ & Honest & _).
   pose proof Cut as (_ & Site & Args & _). pose proof Site as (_ & _ & _ & _ & _ & _ & _ & Absent).
-  destruct (CallerInputs.inputs raw locate V providers marks _ ptr i D os a x ord eb pos op idx out p0 sig size cells need results call c l parent xs
-    Need On Act Dec Item Current Program Ready Reach Site Args) as (Fits & Types & Len & Mixed).
+  destruct (CallerInputs.dynamic raw V providers i D os a x ord eb pos op idx out p0 sig size cells need results call c l parent xs
+    Family Act Dec Item Current Program Ready Reach Site Args) as (Fits & Types & Len & Mixed).
   set (tag := OutsideRow.object_tag w n) in *.
   assert (Object : exists entry, fast_object w n = Some (tag,entry) \/ (tag = 0 /\ fast_object w n = None /\ exists gen, generic_header w base gen)).
   { pose proof Row as (_ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & Header).
@@ -142,12 +168,12 @@ Proof.
       Len Setup _ Reached _).
     + intros h H. apply Open. unfold pc,setup in *. lia.
     + intros v _ (Map & Thread & Base & Count & Bytes & Regs) Packet _ Hist Line.
-      pose proof Gates as (_ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & Dealloc & _).
+      pose proof Gates as (_ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & Dealloc).
       pose proof Cut as (_ & _ & _ & Reserve & _).
       eapply settle_by; [|refine (OutsideFixed.run (extra:=extra) files locate i w (JointFamilies.abort arms) relocate L os a route c l call g generic key base tag pc v
         parent u pl rc out xs zs (special_label (rc_cx rc) "exc") (local_label (rc_cx rc) (eb_label eb) (decimal idx) "retok")
         (local_label (rc_cx rc) (eb_label eb) (decimal idx) "done") Listing (fun line t => f_equal (fun r => SelectRun.leaves r line t) Policy) Reserve Trace Laws
-        (PointerCut.outside raw V providers i locate units relocate library provide marks root first D c _ l call xs Gates Called Cut)
+        (PointerCut.outside_named raw V providers i locate units relocate library provide marks root first D c _ l call xs Gates Called Cut)
         (conj Valid (conj Plain (conj Reads Env))) Ready Honest Reach Replay Outside Origin At Back' Live Control Cells Member Suffix Plan Ctx
         Framed Depth Home Res Site (Dealloc i) AbsentLink Row Given Base Hist Map _ Thread Bytes _ _ Bound Line Unique Len Count Packet Tail _ Exit)].
       * intros last h y _ [Y [H Inv]]. exists last. exact (conj (rt_refl _ _ _) (conj Y (conj H (or_introl Inv)))).

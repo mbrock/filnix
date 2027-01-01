@@ -13,7 +13,7 @@ From Backend Require BufferedOrigin DirectManifest NextChoice Joint DirectBuild
   DirectGrants ImageExtended PacketWords EntryLinked EntryLoader EntryRuntime CheckedStart
   MixedImage MixedCalls JointFamilies LocalStartup IndirectStartup Indirect PortableStart
   MixedStart RemoteFixedSite PacketPointerRows PacketPointer PointerLocal LocalRule
-  RemoteConsumer SharedExit JointInvariant Rows PointerBinding
+  SharedExit JointInvariant PointerBinding
   RemoteJoint Amd64ProcedureLoop.
 
 Section Start.
@@ -47,20 +47,17 @@ Let request := @IndirectStartup.calls count.
 Let ptr := PortableStart.pointer raw V names marks.
 Let read := RemoteFixedSite.loaded raw V names T request ptr v.
 Let arms := MixedCalls.arms raw units relocate V names ptr abort.
-Let portable := RemoteConsumer.portable (extra:=extra) raw V names.
 Let exit := SharedExit.at_label (extra:=extra) raw V names.
 Let entry := JointInvariant.entry (extra:=extra) raw locate units relocate V names start first.
 
-(** An ordinary caller needs a pointer rule only when the pointer
-    test selects the current instruction. The crossing rule combines
-    the resulting body proof with the packet entry proofs. *)
+(** The image proof supplies the body rule for ordinary callers.
+    The crossing rule uses it to handle every possible packet entry. *)
 Definition handlers := forall (services : direct_services files locate V) (linked : image_linked files locate units relocate),
-  Rows.fixed_by (extra:=extra) ptr raw locate units relocate V names start first linked services portable ptr /\
-  ((forall rest i D c how p, PointerBinding.valid c how -> entry i D c how ->
+  (forall rest i D c how p, PointerBinding.valid c how -> entry i D c how ->
     JointInvariant.finish (extra:=extra) raw locate V names first rest i D c how ->
     Amd64ProcedureLoop.label_pc (code (files i)) (call_label c) = Some p ->
     RemoteJoint.body (extra:=extra) ptr raw locate units relocate V names start first linked services exit rest i D c how p (call_machine c)) ->
-    RemoteJoint.Every (extra:=extra) ptr raw locate units relocate V names start first linked services exit).
+  RemoteJoint.Every (extra:=extra) ptr raw locate units relocate V names start first linked services exit.
 
 (** The service contract applies only to classified outside targets at
     enabled instructions. A matching tag requires a service at the checked

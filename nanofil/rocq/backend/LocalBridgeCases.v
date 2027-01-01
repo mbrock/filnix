@@ -10,6 +10,7 @@ From Backend Require Import Asm Amd64Flow SelectTerms Plan Regs Amd64File Amd64L
   FunctionImage ImageViews SelectReturn SelectTrack SelectLayout SelectFamilies.
 From Backend Require BufferedOrigin Lift DirectManifest NextChoice JointFamilies JointInvariant
   Amd64Compiled SelectDynamicForm.
+From Backend Require SendCut PointerLocal.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope list_scope.
@@ -23,13 +24,14 @@ Context (raw:id -> file) (locate:Z -> option (id * nat)) (units:id -> nat) (relo
   (V : @views count) (providers:list (name * id)) (root:id) (first:function_call).
 Let files := NextChoice.image raw (DirectManifest.owner providers) V.
 Let L := NextChoice.links files (DirectManifest.owner providers).
+Variable evidence : @SendCut.evidence count.
 Variable Linked : image_linked files locate units relocate.
 Variable Services : direct_services files locate V.
 Variable i : id.
 Variable D : footprint.
 Let w := active_world V i D.
 Let ptr := JointFamilies.ptr arms.
-Let pol := policy_of (JointInvariant.mode (extra:=extra) ptr raw locate units relocate V providers root first Linked Services i D BufferedOrigin.ordinary).
+Let pol := policy_of (SendCut.mode (extra:=extra) raw V providers ptr locate units relocate root first evidence Linked Services i D BufferedOrigin.ordinary).
 Let A := files i.
 Let ge := env A.
 Let md := program A.
@@ -57,6 +59,8 @@ Definition residual (hit:bool) := forall (result:FileCall.exit_contract), Select
     DirectManifest.owner providers n = Some i -> find_fn ge n = Some (Semantics.Defined g) ->
     find_direct n md = Some (Semantics.Defined g) ->
     SelectDynamicForm.path_facts md sig args (Abi.result_ret (binding_of (context x) d)) n g ->
+    fam_dynamic_for true md x = true -> PointerLocal.entries raw V providers i n lw g sig D ->
+    PointerLocal.private raw V providers i n g args ->
     (match Abi.public_object g with
      | Some (FastAndGeneric tag _ _ _) => Z.eqb tag sig
      | _ => false end) = hit ->

@@ -10,7 +10,7 @@ From Backend Require Joint JointFamilies MixedCalls LocalSafety PointerFixedJoin
   ImageEnvironment FixedActivation SelectReturn ImageExtended PacketRoot BufferedOrigin DirectBuild
   DirectGrants PrivateHeap JointBuildFacts MarkRoute LocalNested JointRoot PointerImage.
 From Backend Require PacketPointerSegment PacketFixed PointerLocal PointerBinding JointOpen AdapterComplete JointInvariant
-  RemoteJoint RemoteConsumer SharedExit JointStart JointAdapter JointCallProof SendCut StackWindow Rows.
+  RemoteJoint RemoteConsumer SharedExit JointStart JointAdapter JointCallProof SendCut StackWindow.
 
 Section Image.
 Context {extra : list Values.ptr}.
@@ -123,17 +123,16 @@ Theorem portable_image_at_label :
   Joint.RuntimeAtChild_roots (extra:=extra) raw units V providers locate relocate start first ->
   Joint.Supply_roots (extra:=extra) raw units V providers locate relocate library provide marks start first ->
   (forall linked : image_linked files locate units relocate,
-    Rows.fixed_by (extra:=extra) pointer raw locate units relocate V providers start first linked services portable pointer /\
-    ((forall rest i D c how p, PointerBinding.valid c how -> entry i D c how ->
+    (forall rest i D c how p, PointerBinding.valid c how -> entry i D c how ->
       JointInvariant.finish (extra:=extra) raw locate V providers first rest i D c how ->
       Amd64ProcedureLoop.label_pc (code (files i)) (call_label c) = Some p ->
       RemoteJoint.body (extra:=extra) pointer raw locate units relocate V providers start first linked services exit rest i D c how p (call_machine c)) ->
-      RemoteJoint.Every (extra:=extra) pointer raw locate units relocate V providers start first linked services exit)) ->
+    RemoteJoint.Every (extra:=extra) pointer raw locate units relocate V providers start first linked services exit) ->
   ImageExtended.safe_extended_roots (extra:=extra) files locate units relocate V L start first.
 Proof.
   intros T base source listing points count Accepted choose H unit_at patches pairs V providers library provide marks start first pointer abort shared
     raw owner files L locate units relocate W arms portable exit entry Resolve Place Providers Inventory Checked Routed Words Checks Child Current
-    Library Services Honest Fixed Outside Globals Space Maps Loans Roots Reserve Load Runtime Supply Handlers.
+    Library Services Honest Fixed Outside Globals Space Maps Loans Roots Reserve Load Runtime Supply Every.
   destruct (JointBuildFacts.world T base source listing points count Accepted choose H unit_at patches pairs V providers start first
     Resolve Place Library Outside) as (Good & Placed & Linked & Envs & Returns).
   assert (Named : SendCut.named (extra:=extra) (arms:=arms) raw V providers locate units relocate library provide marks start first).
@@ -141,7 +140,8 @@ Proof.
     split; [exact (LocalNested.next_targets files owner Good (fun _ => eq_refl))|].
     split; [exact (JointRoot.laws _ _ _ _ _ Reserve)|]. split; [exact Providers|]. split; [exact Inventory|].
     split; [exact Checked|]. split; [exact Routed|]. split; [exact Load|]. split; [exact Runtime|]. intros; reflexivity. }
-  destruct (Handlers Linked) as [Pointer Every].
+  pose proof (PointerFixedJoin.portable (extra:=extra) (arms:=arms) raw locate units relocate V providers
+    library provide marks start first Linked Services shared Named Checks Child Current) as Pointer.
   pose proof (MixedCalls.direct (extra:=extra) raw locate units relocate V providers library provide marks pointer abort start first
     Words Named Linked Services Loans Supply Pointer) as Direct.
   assert (Cases := JointOpen.cases_by (extra:=extra) (arms:=arms) raw locate units relocate V providers library provide marks
@@ -153,7 +153,7 @@ Proof.
     shared Named Checks Child Current Linked Services Loans Supply (JointCallProof.helpers raw locate relocate V providers first) Cases Direct) as Select.
   refine (RemoteJoint.safe (extra:=extra) pointer raw locate units relocate V providers start first Linked Services exit Good
     (fun i => proj1 (DirectBuild.on_helpers T H (BufferedOrigin.lender first) (Ownership.number count i)) Maps)
-    (StackWindow.physical_initial _ _ _ Fixed) _ (Every Select)).
+    (StackWindow.physical_initial _ _ _ Fixed) _ (Every Linked Select)).
   intros p At. pose proof (JointAdapter.initial (extra:=extra) raw locate units relocate V providers start first Reserve Fixed Globals p At) as Init.
   destruct (JointStart.enter (extra:=extra) raw locate units relocate V providers start first Fixed Honest Outside Returns Space Roots p Init) as [Entry Finish].
   left. split; [reflexivity|]. split; [exact (proj1 (proj2 (proj2 Init)))|].
