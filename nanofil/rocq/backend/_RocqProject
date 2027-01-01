@@ -3369,6 +3369,10 @@ SelectExtendItems.v
 SelectShiftItems.v
 SelectLocalStructure.v
 SelectEntryStructure.v
+SelectAddressItems.v
+SelectDivideItems.v
+SelectNegItems.v
+SelectSignItems.v
 SelectImagePrefix.v
 SelectImageMoves.v
 SelectImageHeader.v
