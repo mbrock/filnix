@@ -103,6 +103,33 @@ Proof.
     unfold spare,slot_test in Spare. rewrite !andb_true_iff,!Z.leb_le,Z.eqb_eq in Spare. tauto.
 Qed.
 
+(** A local caller has already paired each pointer with its physical
+    lower. The stack check needs only space for the prologue. A public
+    caller supplies both facts through its admission contract. *)
+Definition prepared w lend md c n K ro pl rc :=
+  let f := call_function c in
+  valid md = Some true /\ In (IFunc f) md /\ 0 <= n /\ pl_return pl = Buffer n /\ loan lend c n /\
+  paired (bank c ro) (lower w c K ro) (actual f n) (bindings f (call_arguments c)) /\
+  exists auth regs, frame_space (R.function_lower w) (CallBounds (depth rc + 8 + 16) regs)
+    (World (entry c) (call_memory c) ro auth).
+
+Lemma public w lend md c n K ro pl rc : let sy := module_symbols md in let f := call_function c in
+  admit (R.function_lower w) lend md c n K ro -> lower_function sy f = Some pl ->
+  allocated_context sy f pl = Some rc -> prepared w lend md c n K ro pl rc.
+Proof.
+  intros sy f Admit Low Alloc.
+  destruct (shape _ _ _ _ _ _ _ Admit) as (ks & _ & Large).
+  assert (Count : 0 <= n) by (destruct Large as [E|[E|[E|[]]]]; injection E; lia).
+  destruct Admit as (V & Member & Var & Loan & _ & Roots & _ & p & r & auth & Plan & Context & Ret & _ & Place & Room & Back & Args).
+  fold sy f in Plan,Context. assert (p = pl) by congruence. subst p. assert (r = rc) by congruence. subst r.
+  split; [exact V|]. split; [exact Member|]. split; [exact Count|]. split; [exact Ret|]. split; [exact Loan|]. split.
+  - refine (packet w c n K ro auth _ _ _ [] [] Args Roots _ (fun _ => I)).
+    intros y short reg Pair Reg. apply (call_roots _ _ Place). apply incoming_register_spec.
+    exists y,short. split; [|exact Reg]. rewrite Ret,(lowered_words _ _ _ Low).
+    unfold body_params. fold f in Var. now rewrite Var.
+  - exists auth,(incoming_registers pl). split; [exact Place|now split].
+Qed.
+
 (** The entry leaves the located machine at the original first block.
     Its store already loads the arguments before the first push. The
     machine reaches those homes only after the last argument move. *)
@@ -111,7 +138,7 @@ Theorem emitted {rt code} (a : addresses rt code) {result : FileCall.exit_contra
   let f := call_function c in let s := entry c in let sy := module_symbols md in
   let pm := allocated_placement f pl rc in let st := initial_store rt c n pl rc im in
   let l := entry_state f st b cs (call_memory c) fuel in
-  admit (R.function_lower w) lend md c n K ro -> lower_function sy f = Some pl ->
+  prepared w lend md c n K ro pl rc -> lower_function sy f = Some pl ->
   allocated_context sy f pl = Some rc -> fn_blocks f = b::bs -> fits_signed S32 (depth rc) = true ->
   (forall name, In name (symbolic_labels (allocated_tail f pl rc)) -> exists p, symbol_address rt name = Some p) ->
   (rc_framed rc = true -> exists p, symbol_address rt (origin_label (cx_name (rc_cx rc)) "c"%string) = Some p /\
@@ -126,21 +153,13 @@ Theorem emitted {rt code} (a : addresses rt code) {result : FileCall.exit_contra
     agrees rt rc (B.view c) im v) (rentry_lines rc (entry_plan f pl)) pc l (call_machine c).
 Proof.
   intros f s sy pm st l Admit Low Alloc Blocks Fits Names Addr Run Test Origin Params Free.
-  destruct (shape _ _ _ _ _ _ _ Admit) as (ks & _ & Large).
-  assert (Count : 0 <= n) by (destruct Large as [E|[E|[E|[]]]]; injection E; lia).
-  destruct Admit as (V & Member & Var & Loan & _ & Roots & _ & p & r & auth & Plan & Context & Ret & _ & Place & Room & Back & Args).
-  fold sy f in Plan,Context. assert (p = pl) by congruence. subst p. assert (r = rc) by congruence. subst r.
-  assert (Pair : paired (bank c ro) (lower w c K ro) (actual f n) (bindings f (call_arguments c))).
-  { refine (packet w c n K ro auth _ _ _ [] [] Args Roots _ (fun _ => I)).
-    intros y short reg Pair Reg. apply (call_roots _ _ Place). apply incoming_register_spec.
-    exists y,short. split; [|exact Reg]. rewrite Ret,(lowered_words _ _ _ Low).
-    unfold body_params. fold f in Var. now rewrite Var. }
+  destruct Admit as (V & Member & Count & Ret & Loan & Pair & auth & regs & Place & Room & Back).
   split; [exact Pair|]. split.
   { unfold function_placement. rewrite Low,Alloc.
     exact (seed_loaded rt (B.view c) im pm _ _ (bank c ro) (bounds (from_plan pl (rc_cx rc))) eq_refl _ Pair Params). }
-  set (u := World s (call_memory c) ro auth). set (bound := bounds (from_plan pl (rc_cx rc))).
+  set (u := World s (call_memory c) ro auth). set (bound := CallBounds (depth rc + 8 + 16) regs).
   assert (Space : frame_space (R.function_lower w) bound u) by (split; [exact Place|now split]).
-  pose proof (image_range rc (B.view c) u (incoming_registers pl) eq_refl Place) as Range.
+  pose proof (image_range rc (B.view c) u regs eq_refl Place) as Range.
   change (depth rc + 24 <= stack s /\ stack s + 8 <= size_modulus S64 /\ tls s + 24 <= size_modulus S64 /\
     (tls s + 24 <= stack s - depth rc - 24 \/ stack s + 8 <= tls s)) in Range.
   pose proof Range as (Size & Top & Thread & Apart).

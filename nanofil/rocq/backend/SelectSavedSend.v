@@ -8,7 +8,7 @@ From Backend Require Import Asm Plan Abi Layout EmitInst EmitObject Emit Regs Am
   Amd64AuditCompiler Amd64StaticUsesLines Amd64Survives Amd64AllocatedHome Located LocatedAllocation
   Gimso SelectTerms SelectRep SelectStack SelectCall SelectReturn SelectInv SelectLocal SelectMap
   SelectRetained ResultArea ResultExit SelectBuffer.
-From Backend Require SelectSuspended SelectRuntime SelectSavedMap SelectMapActive SelectBufferCall.
+From Backend Require SelectSuspended SelectRuntime SelectSavedMap SelectMapActive SelectBufferCall SelectPollLayout.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope list_scope.
@@ -89,7 +89,7 @@ Theorem send w md os rt (a : addresses rt (output_lines os)) outer l parent u K 
   callers_linked w o s s /\ backed outer s /\ retained_on w md outer l s K ro arrays /\
   loan grant c n /\ base c <= stack o /\ limit s = limit o /\ tls s = tls o /\
   scan_shape w s (tls s) (stack s+8) (top_link s s) (SelectRuntime.word_at s (top_link s s+8)) /\
-  mapped_slots w o K (call_memory c) s.
+  mapped_slots w o K (call_memory c) s /\ SelectRuntime.metadata_kept w u s /\ stack s mod 16 = 8.
 Proof.
   intros o f cs s t grant Valid Ready Honest State Back Heap Slots Member Plan Ctx Framed Fn Store Suffix Mem N Small Packet Run Decode Step.
   destruct (suspended_at _ _ _ _ _ _ _ _ State) as (ls & Chain & Parents).
@@ -153,7 +153,15 @@ Proof.
   split; [exists ls; auto|]. split; [exact Linked|]. split; [exact Back'|]. split; [exact New|].
   split; [exact Loan|]. split.
   - specialize (Bounds (base c) ltac:(unfold SelectBuffer.area,SetjmpResult.space; lia)). lia.
-  - split; [exact Limit|]. split; [exact TLS|]. split; [|exact Keep].
+  - split; [exact Limit|]. split; [exact TLS|]. split.
+    2: { split; [exact Keep|]. split; [exact Meta|].
+         assert (Align : stack u mod 16 = 0).
+         { rewrite (proj1 (proj2 Frame)). unfold at_slot.
+           rewrite Zminus_mod,(SelectPollLayout.aligned _ _ _ _ Ctx),(Zminus_mod (stack parent) 8),
+             (entry_aligned _ _ _ _ _ _ _ _ State). reflexivity. }
+         rewrite Stack,SP. unfold buffer_bytes,round16,packet,stack_bytes,sixteen.
+         rewrite Zminus_mod,(Zminus_mod (_ - _) (_ * 16)),(Zminus_mod (stack u) (_ * 16)),
+           Align,!Z.mod_mul by lia. reflexivity. }
     exact (SelectSavedMap.caller_scan w md rt outer _ _ t s Valid Ready (SelectRuntime.linked_origins _ _ Honest)
       Back' (links_held _ _ _ _ _ _ _ _ (outside_at _ _ _ _ _ _ _ _ New)) (proj1 Keep) Full Live Count SP' TLS' Head ltac:(fold o; lia)).
 Qed.

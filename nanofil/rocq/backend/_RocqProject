@@ -3362,6 +3362,7 @@ SelectBufferCall.v
 SelectSavedSend.v
 SelectSavedProgress.v
 SelectSavedSuspend.v
+SelectSavedChild.v
 SelectBufferItems.v
 SelectBufferItemsRun.v
 SelectDataChecks.v

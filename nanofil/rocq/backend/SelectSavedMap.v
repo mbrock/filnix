@@ -148,7 +148,7 @@ Theorem emitted {rt code} (a : addresses rt code) {result : FileCall.exit_contra
   base c <= stack o -> limit s = limit o -> tls s = tls o ->
   scan_shape w s (tls s) (stack s+8) (top_link s s) (word_at s (top_link s s+8)) ->
   mapped_slots w o K (call_memory c) s ->
-  admit (function_lower w) lend md c n K ro -> lower_function sy f = Some pl ->
+  D.prepared w lend md c n K ro pl rc -> lower_function sy f = Some pl ->
   allocated_context sy f pl = Some rc -> fn_blocks f = b::bs -> fits_signed S32 (depth rc) = true ->
   (forall name, In name (symbolic_labels (allocated_tail f pl rc)) -> exists p, symbol_address rt name = Some p) ->
   (rc_framed rc = true -> exists p, symbol_address rt (origin_label (cx_name (rc_cx rc)) "c"%string) = Some p /\
@@ -167,8 +167,7 @@ Proof.
   destruct (D.emitted a (result:=fun _ => result outer) w lend md c n K ro pl rc im ge pc b bs cs fuel
     Admit Low Alloc Blocks Fits Names Addr Run Test Origin Params Free) as (Pair & Load & Steps).
   split; [exact Load|].
-  destruct Admit as (V & Member & _ & Loan & _ & _ & _ & p & r & auth & Plan & Context & _ & _ & Place & Room & Back & _).
-  fold sy f in Plan,Context. assert (p = pl) by congruence. subst p. assert (r = rc) by congruence. subst r.
+  destruct Admit as (V & Member & _ & _ & Loan & _ & auth & regs & Place & Room & Back).
   destruct (base_bounds _ _ (context_frame _ _ _ _ _ V Member Low Alloc)) as [Cnt Bound].
   fold (depth rc) in Bound. assert (Pos : 0 <= depth rc) by lia.
   change (limit s < stack s - (depth rc + 8 + 16) + 16) in Room.
@@ -179,7 +178,7 @@ Proof.
   do 9 (split; [assumption|]).
   assert (Area : exit_area rc s v).
   { unfold B.checked in Test. apply andb_true_iff in Test as [Saved _].
-    refine (exit_image rc (B.view c) (Amd64AuditWorld.World s (call_memory c) ro auth) (incoming_registers pl)
+    refine (exit_image rc (B.view c) (Amd64AuditWorld.World s (call_memory c) ro auth) regs
       v im Pos Fits Saved _ eq_refl (table:=function_lower w) (conj Place (conj Room Back)) _).
     - unfold stack_words,typed_locations. pose proof (bank_range
         (map word_class (fast_params (fn_params (call_function (B.view c))))) (form_short_regs Registers) 0 0) as H.
