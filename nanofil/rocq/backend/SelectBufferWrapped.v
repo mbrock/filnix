@@ -7,7 +7,7 @@ From Nanofil Require Import Term Maps Syntax.
 From Backend Require Import Asm Plan Layout Emit Regs Amd64Word Amd64Memory Amd64Machine Amd64Step
   Amd64Asm Amd64Checks Amd64Flow Amd64Frame Amd64ProcedureFlow Amd64AllocatedHome SelectRep
   SelectBuffer SelectBufferLoad SelectBufferStore.
-From Backend Require SetjmpExit SelectBufferPop.
+From Backend Require SetjmpExit SelectBufferPop SelectBufferPreserve.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope list_scope.
@@ -182,4 +182,26 @@ Proof.
     split; [exact Grant|]. split; [now rewrite <- B|]. split; [|rewrite <- B; exact Out].
     revert Data. generalize (base c+8). clear Words Len. induction zs; cbn [deposited]; intros; [exact I|].
     rewrite <- B. intuition eauto.
+Qed.
+
+(** A nested call may change the integer behind RBP. The caller
+    only needs its frame and loan to stay mapped and the saved
+    address to survive. Other bytes may change. *)
+Lemma resume rc c n u v : SelectBufferPreserve.ready rc c n u ->
+  intact rc (entry c) u v -> get_reg S64 RBP v = get_reg S64 RBP u ->
+  (forall x, SelectBufferPreserve.covered rc c n x -> mapped v x = mapped u x) ->
+  SelectBufferPreserve.ready rc c n (normalize v) /\ get_reg S64 RBP v = stack (entry c) - 8.
+Proof.
+  intros [(d & Slot & Range & Word) [Map [BP [Bounds Placed]]]] Intact Reg M.
+  assert (Raw : regs (normalize v) RBP = regs u RBP).
+  { unfold normalize. rewrite regs_set_reg_64,wrap_small by apply get_reg_range.
+    rewrite Reg. unfold get_reg. apply wrap_small. unfold depth in Range. lia. }
+  split; [|rewrite <- BP, <- Raw; unfold normalize; rewrite regs_set_reg_64; symmetry; apply wrap_small,get_reg_range].
+  split.
+  - exists d. split; [exact Slot|]. split; [exact Range|]. rewrite <- Word. apply read_at_agree.
+    apply Intact. left. exists KRetbuf,d. now split.
+  - split.
+    + intros x X. exact (eq_trans (M x (or_intror X)) (Map x X)).
+    + split; [now rewrite Raw|]. unfold frame_placed. rewrite Raw. split; [exact Bounds|].
+      intros x X. refine (eq_trans (M x (or_introl _)) (Placed x X)). unfold at_slot,depth. now rewrite <- BP.
 Qed.

@@ -3338,6 +3338,7 @@ SelectBufferInputs.v
 SelectBufferProtect.v
 SelectBufferTail.v
 SelectBufferWrapped.v
+SelectBufferStep.v
 SelectDataChecks.v
 SelectValidExit.v
 SelectBranchChecks.v
