@@ -2998,4 +2998,7 @@ PacketPointerSegment.v
 PacketPointerRows.v
 PacketSave.v
 PacketPrefix.v
+PacketSetup.v
+PacketFreeReplay.v
+PacketGeneric.v
 MixedImage.v

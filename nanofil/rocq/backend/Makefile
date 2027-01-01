@@ -553,7 +553,8 @@ AMD64 = Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Asm Amd64Xmm Amd64Tota
   LocalInvoke LocalHit LocalPrologue LocalShort LocalMismatchRoute \
   LocalMismatchJump LocalMismatch LocalMissTarget LocalOnlyJump LocalOnlyShort \
   LocalPromoted LocalMiss PointerFixedJoin PacketLoads PacketReject \
-  PacketPointerBridge PacketPointerSegment PacketPointerRows PacketSave PacketPrefix MixedImage
+  PacketPointerBridge PacketPointerSegment PacketPointerRows PacketSave PacketPrefix \
+  PacketSetup PacketFreeReplay PacketGeneric MixedImage
 
 REGS = OrderProof RegsProof LivenessRounds LivenessSweep LivenessCells RegsLiveSets \
   RegsLiveTotal RegsGenKill RegsLiveFixed RegsLivePaths RegsColorChoice RegsColorSafe \

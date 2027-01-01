@@ -29,8 +29,10 @@ Import ListNotations.
 Local Open Scope Z_scope.
 From Backend Require Import SelectIndirectExit.
 From Backend Require Import RootRestore.
-Theorem restore_scoped w md os {rt} (a : addresses rt (output_lines os)) c root l site b xs o m parent before
-    pl rc ls K ro arrays k entry symbol v (fast : bool) :
+(** Restoring the frame does not inspect the result registers. We keep
+    the callee's guarantee with the same roots that justify the return. *)
+Theorem restore_with w md os {rt} (a : addresses rt (output_lines os)) c root l site b xs m parent before
+    pl rc ls K ro arrays k entry symbol v (fast : bool) (payload : SelectFootprint.tracked -> (oid -> bool) -> Prop) :
   let base := call_machine c in let lf := lc_frame l in let f := lf_fn lf in
   let inner := mkFunctionCall symbol (callee b) xs (lc_mem l) entry in
   let links := frame_link rc parent :: ls in let cs := waiting_calls l site in
@@ -51,7 +53,12 @@ Theorem restore_scoped w md os {rt} (a : addresses rt (output_lines os)) c root 
   (local_objects f <> [] -> SelectLocalPrefix.declarations (site_rest site) <> [] -> forall low n, fst (local_space w) <= low ->
     SelectLocalSpace.room (low,snd (local_space w)) (lc_mem l) n -> SelectLocalSpace.room (low,snd (local_space w)) m n) ->
   SelectLibraryLocals.scoped (lc_callers l) (lc_mem l) m ->
-  valid_context w F inner -> returned_at F (rebind w D) inner k v site o m fast ->
+  valid_context w F inner ->
+  (let W := rebind w D in exists J flags sizes, restored inner k v /\ callers_linked W base entry v /\
+    payload J flags /\ retained W base m v J flags sizes /\ lock_state W (bytes v) (tls base) = released /\
+    (forall x, BufferedOrigin.lent c x -> mapped v x = mapped base x) /\ word_at v (tls base) = limit base /\
+    returned_slots W F inner v J m /\ holds (registered_frame W) W inner m v J flags sizes /\
+    SelectRuntime.preserves W (lc_mem l) m) ->
   (forall d e, object_region d (m_regions (lc_mem l)) = Some (mkRegion d e Stack Live) ->
     object_region d (m_regions m) = Some (mkRegion d e Stack Live)) ->
   (forall x, stack (call_machine root) <= x < stack base+8 -> bytes v x = bytes entry x) /\
@@ -62,7 +69,7 @@ Theorem restore_scoped w md os {rt} (a : addresses rt (output_lines os)) c root 
       local_roots w md c (SelectImportResult.resume_at l site m st) v K' ro') /\
     retained_world w md c m v K' ro' arrays' /\ SelectMap.mapped_slots w base K' m v /\
     lock_state w (bytes v) (tls base) = released /\ SelectRuntime.preserves w (lc_mem l) m /\
-    if fast then words_on w K' m ro' inner k v o else exists body, buffer_result w K' m ro' inner v (site_result site) body o.
+    payload K' ro'.
 Proof.
   intros base lf f inner links cs F pop loan D fresh Start PrivateLinks Plan Ctx Framed State Map Saved SP Chain Prior Away (Prev & Waiting & Images) Site Locals Keep Room Local Context Return Stacks.
   pose proof (BufferedBase.public _ _ _ _ Start) as Ready.
@@ -146,4 +153,44 @@ Proof.
   - exact (proj2 (SelectRebind.apart_same w _ _ _ _ _ _) Apart).
   - exact (proj2 (SelectRebind.rules_same w _ _ _ _ _ _) Shadows).
   - intros d B. destruct (hidden_at _ _ _ _ _ _ _ _ Prior d B) as [e F0]. exists e. now apply Stacks.
+Qed.
+Theorem restore_scoped w md os {rt} (a : addresses rt (output_lines os)) c root l site b xs o m parent before
+    pl rc ls K ro arrays k entry symbol v (fast : bool) :
+  let base := call_machine c in let lf := lc_frame l in let f := lf_fn lf in
+  let inner := mkFunctionCall symbol (callee b) xs (lc_mem l) entry in
+  let links := frame_link rc parent :: ls in let cs := waiting_calls l site in
+  let F := Context base (BufferedOrigin.lent c) k links (local_projection md cs links (lc_mem l) base entry) K ro arrays (args_of (callee b)) in
+  let pop := if fast then SelectRelease.packet_bytes inner else 0 in
+  let loan := if fast then lent inner else reserved entry in
+  let D := snapshot md cs links c inner (registered_frame w) loan K in
+  let fresh := mkLConfig (with_store lf (refresh (lf_store lf) v)) (lc_callers l) (lc_mem l) (lc_fuel l) in
+  BufferedBase.setup w md c root -> callers_linked w (call_machine root) entry entry -> Abi.lower_function (Abi.module_symbols md) f = Some pl ->
+  allocated_context (Abi.module_symbols md) f pl = Some rc -> rc_framed rc = true ->
+  active_frame w md os a root parent l before -> FixedSender.backed c before ->
+  suspended md (call_machine root) (lc_callers l) parent before ls rc entry entry -> stack entry + 8 + pop = stack before ->
+  chain md (call_machine root) cs entry entry links -> retained_on w md c l entry K ro arrays ->
+  (forall x, stack before <= x < stack base+8 -> ~ loan x) ->
+  (chain md (call_machine root) (lc_callers l) parent before ls /\ waiting_all w md K (lc_mem l) ro before (lc_callers l) ls /\ metadata_kept w (call_machine c) before) ->
+  invocation_at l site -> SelectLocalState.live w md c l before ->
+  (local_objects f <> [] -> SelectLibraryLocals.scoped cs (lc_mem l) m) ->
+  (local_objects f <> [] -> SelectLocalPrefix.declarations (site_rest site) <> [] -> forall low n, fst (local_space w) <= low ->
+    SelectLocalSpace.room (low,snd (local_space w)) (lc_mem l) n -> SelectLocalSpace.room (low,snd (local_space w)) m n) ->
+  SelectLibraryLocals.scoped (lc_callers l) (lc_mem l) m ->
+  valid_context w F inner -> returned_at F (rebind w D) inner k v site o m fast ->
+  (forall d e, object_region d (m_regions (lc_mem l)) = Some (mkRegion d e Stack Live) ->
+    object_region d (m_regions m) = Some (mkRegion d e Stack Live)) ->
+  (forall x, stack (call_machine root) <= x < stack base+8 -> bytes v x = bytes entry x) /\
+  (forall h, active_frame w md os a root parent fresh (SelectRelease.released pop h v)) /\
+  FixedSender.backed c v /\ chain md (call_machine root) (lc_callers l) parent v ls /\
+  exists K' ro' arrays', waiting_all w md K' m ro' v (lc_callers l) ls /\ typed (projection md cs links base entry) w K' m ro' v /\
+    (forall st, SelectLocalState.live w md c (SelectImportResult.resume_at l site m st) v /\
+      local_roots w md c (SelectImportResult.resume_at l site m st) v K' ro') /\
+    retained_world w md c m v K' ro' arrays' /\ SelectMap.mapped_slots w base K' m v /\
+    lock_state w (bytes v) (tls base) = released /\ SelectRuntime.preserves w (lc_mem l) m /\
+    if fast then words_on w K' m ro' inner k v o else exists body, buffer_result w K' m ro' inner v (site_result site) body o.
+Proof.
+  intros base lf f inner links cs F pop loan D fresh.
+  exact (restore_with w md os a c root l site b xs m parent before pl rc ls K ro arrays k entry symbol v fast
+    (fun J flags => if fast then words_on w J m flags inner k v o
+      else exists body, buffer_result w J m flags inner v (site_result site) body o)).
 Qed.
