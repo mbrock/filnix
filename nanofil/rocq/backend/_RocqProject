@@ -3412,5 +3412,6 @@ SelectLoadItems.v
 SelectStoreItems.v
 SelectSpanItems.v
 SelectPlain.v
+SelectCursorItems.v
 SelectValidated.v
 CertifiedStructure.v

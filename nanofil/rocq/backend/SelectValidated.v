@@ -18,7 +18,7 @@ From Backend Require Import Asm Plan Fuse Abi Layout Emit Regs Amd64StaticUsesLi
 From Backend Require Amd64Frame Amd64Word SelectBodyEntry.
 From Backend Require SelectLayout SelectWindows SelectLocalSource SelectLocalPrefix SelectLocalInit SelectInvoke Amd64FullCheck.
 From Backend Require Gimso Encode SelectEntryStructure SelectPairForms SelectBinaryItems.
-From Backend Require SelectGetterItems SelectAllocItems SelectIntToFloatItems SelectFloatItems.
+From Backend Require SelectGetterItems SelectAllocItems SelectIntToFloatItems SelectFloatItems SelectCursorItems.
 From Backend Require Located LocatedLive SelectOrigin SelectPollStep SelectPollLayout SelectFused
   SelectDataChecks SelectUnreachable SelectBranchChecks SelectFusedChecks
   SelectPairChecks SelectChoiceItems SelectCopyItems SelectCompareItems SelectObligations
@@ -328,10 +328,34 @@ Proof.
   match type of Simple with context [Let _ ?k _ _] => destruct k end; discriminate || auto.
 Qed.
 
+(** Taking a snapshot needs no further check. Consuming an argument
+    requires a temporary cursor and a caller without local objects.
+    The entry check already rules out an extended result, but the
+    cursor rule also excludes singles. *)
+Definition residual x := match action x with
+  | Instruction _ _ _ (EPlain _ (PAbi [ASnapshotCursor _ _])) => True
+  | Instruction _ _ _ (EPlain _ (PAbi [AOrigin; AConsumeVa k v _ _])) =>
+      (exists q, v = Tmp q) /\ k <> Single /\ SelectInvoke.no_local_objects (fn x) = true
+  | _ => check x = true end.
+
+Lemma cursor i f pl rc n eb pos op : valid md = Some true -> In (IFunc f) md ->
+  lower_function (module_symbols md) f = Some pl -> allocated_context (module_symbols md) f pl = Some rc ->
+  check (Item i f pl rc Entry) = true -> In eb (allocated_blocks pl) -> In op (eb_insts eb) ->
+  let x := Item i f pl rc (Instruction n eb pos op) in check x = true <-> residual x.
+Proof.
+  intros V M Low C EntryOK B Op. destruct op as [idx [|acts]|]; try reflexivity.
+  destruct acts as [|a tail]; [reflexivity|]. destruct a; try reflexivity.
+  - destruct tail as [|a tail]; [reflexivity|]. destruct a; try reflexivity. destruct tail; [|reflexivity].
+    exact (SelectCursorItems.family md borrowed enabled i f pl rc n eb pos idx _ _ _ _ V M Low C EntryOK B Op).
+  - destruct tail; [|reflexivity]. intro x. split; [now intros|]. intro _H.
+    pose proof (SelectCursorItems.snapshot md x V M Low C n eb pos idx _ _ B Op eq_refl) as Snapshot.
+    unfold check,family_with. rewrite Snapshot. repeat rewrite orb_true_r. reflexivity.
+Qed.
+
 Definition instructions i f pl rc n eb :=
   forall k op, nth_error (eb_insts eb) k = Some op ->
     let x := Item i f pl rc (Instruction n eb k op) in
-    SelectFence.fam_fence x = false -> simple_instruction op = false -> check x = true.
+    SelectFence.fam_fence x = false -> simple_instruction op = false -> residual x.
 
 Definition remaining i f pl rc :=
   setjmp_func f = false /\ check (Item i f pl rc Entry) = true /\
@@ -347,7 +371,9 @@ Proof.
   intros V Built Enc Rest. apply (SelectDischarge.complete _ _ _ _ Built). intros i f pl rc At L C.
   destruct (Rest i f pl rc At L C) as (Plain & EntryOK & Blocks). split; [exact Plain|]. split; [exact EntryOK|].
   intros n eb B. destruct (Blocks n eb B) as [Ops Need]. split.
-  - intros k op Op x Fence. destruct (simple_instruction op) eqn:Simple; [|exact (Ops k op Op Fence Simple)].
+  - intros k op Op x Fence. destruct (simple_instruction op) eqn:Simple.
+    2: { apply (proj2 (cursor i f pl rc n eb k op V (nth_error_In _ _ At) L C EntryOK
+           (nth_error_In _ _ B) (nth_error_In _ _ Op))). exact (Ops k op Op Fence Simple). }
     refine (instruction os pad obj x n eb k op V Built Enc _ EntryOK eq_refl Simple).
     apply item_origin. exists i,f,pl,rc. split; [exact At|]. split; [exact Plain|]. split; [exact L|]. split; [exact C|].
     apply SelectObligations.actions. exists (Instruction n eb k op). split; [reflexivity|].
@@ -376,7 +402,10 @@ Proof.
     cbn [items_of] in Slot. rewrite L,C in Slot. destruct (setjmp_func f); [discriminate|].
     split; [reflexivity|]. split.
     + apply (proj1 (EntryRule i f pl rc At L C)). apply (proj1 (forallb_forall _ _) Slot). now left.
-    + intros n eb B k op Op x _ _. apply (proj1 (forallb_forall _ _) Slot).
+    + intros n eb B k op Op x _ _.
+      apply (proj1 (cursor i f pl rc n eb k op V (nth_error_In _ _ At) L C
+        (proj1 (forallb_forall _ _) Slot _ (or_introl eq_refl)) (nth_error_In _ _ B) (nth_error_In _ _ Op))).
+      apply (proj1 (forallb_forall _ _) Slot).
       apply SelectObligations.actions. exists (Instruction n eb k op). split; [reflexivity|].
       right. right. exists n,eb. split; [exact B|]. right. left. exists k,op. now split.
   - intro Rest. apply (complete os pad obj V Built Enc). intros i f pl rc At L C.
