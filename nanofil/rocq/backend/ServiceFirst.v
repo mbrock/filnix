@@ -123,16 +123,20 @@ Definition grant extra svc L w md os {rt} (a : addresses rt (output_lines os)) g
           (first + List.length (SelectGenericSetup.setup rc (args q)))%nat v /\
         OpaqueSite.request_read ge lo next (config_of lo next) q v addr n r)).
 
+(** A refusal may stop the processor, but no normal return can bypass
+    the copy. The copy carries the helper's receipt to the next cut. *)
 Definition segment extra svc L w md os {rt} (a : addresses rt (output_lines os)) ge (route:routing a)
     c q b x eb idx p (P : lconfig -> nat -> machine -> Prop) l pc u :=
   let lo := layout_of md in let fr := lc_frame l in
   let lower := cursor (fn x) (ServiceGuard.checked_store (lf_store fr) q) (lf_locals fr) []
     (label q) (code q :: rest q) (branch q) (lc_mem l) (lc_fuel l) in
   let E := ServiceBoundary.effect extra svc L in
-  let result := SharedExit.at_label_by (ServiceBoundary.runs extra svc L) E w ge c in
+  let result : FileCall.exit_contract := fun _ _ _ _ _ => False in
   run_by route (OutsideStep:=E) (grant extra svc L w md os a ge route c q b x eb idx p l pc) result ge lo (cuts os md)
     (fun _ z j t => exists o mem e, local_path ge lo [] l lower /\
       OpaqueService.returns extra svc ge (config_of lo lower) (reply q o mem) e /\
+      (z = lower /\ exists atpc before, reaches route c atpc before /\
+        ServiceDispatch.receipt w md a c lower q b atpc before o mem) /\
       exists next, OpaqueService.lstep_with extra E svc ge lo (Some (reply q o mem)) z next /\ P next j t)
     c false l pc u.
 
@@ -191,7 +195,9 @@ Proof.
       exists x,ord,eb,off,op,idx,dst,p,sig,size,cells,need,results,first,tag,(call_machine c),z,(start os x).
       pose proof (proj1 (OpaqueRoute.emitted _ _ _ _ _ _ _ _ _ _ _ _ _ _ Act Dec)) as Fast.
       repeat first [assumption | reflexivity | split].
-    + intros cfg j t (o & mem' & e & Return & Tail). exists o,mem',e. exact (conj Steps (conj Return Tail)).
+    + intros cfg j t (o & mem' & e & Return & (v & (_ & _ & At & _) & Receipt) & Eq & Tail).
+      exists o,mem',e. split; [exact Steps|]. split; [exact Return|]. split; [|exact Tail].
+      split; [exact Eq|]. eexists _,v. exact (conj At Receipt).
 Qed.
 
 (** The next site can choose its request and binding from the copied

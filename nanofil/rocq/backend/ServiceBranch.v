@@ -55,7 +55,7 @@ Theorem generic extra svc L w md os {rt} (a : addresses rt (output_lines os)) ge
   let s := ServiceRequest.continuation l q in let rc := context x in let lf := lc_frame l in
   let pc := (first + length (SelectGenericSetup.setup rc (args q)))%nat in
   let lo := layout_of md in let ir := config_of lo l in let E := ServiceBoundary.effect extra svc L in
-  let result := SharedExit.at_label_by (ServiceBoundary.runs extra svc L) E w ge c in
+  let result : FileCall.exit_contract := fun _ _ _ _ _ => False in
   let R := fun lw cap => forall K ro, active_demands w md c l before K ro -> home_lower w K (lc_mem l) ro before lw cap in
   let prepared := fun u => SelectGenericSetup.prepared parent before u (base q) (args q) /\
     SelectGenericSend.packet_at c R u 0 (buffer_args (args q)) (actual q) /\ reaches route c pc u /\
@@ -84,7 +84,8 @@ Theorem generic extra svc L w md os {rt} (a : addresses rt (output_lines os)) ge
   ServiceBack.continues extra svc L w md os a ge route c l s parent (SelectWindows.finish os x) P ->
   run_by route (OutsideStep:=E) owned result ge lo (cuts os md)
     (fun _ z j t => exists o m e, OpaqueService.returns extra svc ge ir (reply q o m) e /\
-      exists next, OpaqueService.lstep_with extra E svc ge lo (Some (reply q o m)) z next /\ P next j t)
+      (exists before, prepared before /\ ServiceDispatch.receipt w md a c l q b pc before o m) /\
+      z = l /\ exists next, OpaqueService.lstep_with extra E svc ge lo (Some (reply q o m)) z next /\ P next j t)
     c false l first before.
 Proof.
   intros s rc lf pc lo ir E result R prepared owned Cut Trace Honest Control State Empty Reach Laws Built Unique Item
@@ -105,9 +106,9 @@ Proof.
     repeat first [assumption | reflexivity | split]. }
   pose proof (Rule c l q pc u Request) as Contract.
   refine (ServiceDispatch.dispatch extra svc w md a ge c l q b pc u route E result lo (cuts os md) ir tag sig prepared
-    (fun event _ z j t => exists next, OpaqueService.lstep_with extra E svc ge lo (Some event) z next /\ P next j t)
+    (fun event _ z j t => z = l /\ exists next, OpaqueService.lstep_with extra E svc ge lo (Some event) z next /\ P next j t)
     Early Lower Args Chosen Fast High Low Here Stay Contract _).
-  exact (ServiceCaller.selected extra svc L w md os a ge route c l ir q b parent before oldpc u x ord eb off op idx dst p sig
+  exact (ServiceCaller.selected result extra svc L w md os a ge route c l ir q b parent before oldpc u x ord eb off op idx dst p sig
     size cells need results first tag P Cut Trace Honest Control State Empty Laws Built Unique Item Fn Act Dec Ok Res
     Placed Label Early Lower Args Prep Packet At Stay Range Tag Different Slot Continue).
 Qed.

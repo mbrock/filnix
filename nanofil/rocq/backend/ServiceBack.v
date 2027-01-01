@@ -48,7 +48,7 @@ Proof.
     Reach Empty Stay Fixed Adapter).
 Qed.
 
-Theorem copy extra svc L w md os {rt} (a : addresses rt (output_lines os)) ge (route:routing a)
+Theorem copy (result : FileCall.exit_contract) extra svc L w md os {rt} (a : addresses rt (output_lines os)) ge (route:routing a)
     c l ir ev e b parent before oldpc pl rc ls K ro arrays u v dst callpc tag sig exc retok finish P :
   let pc := S callpc in
   let root := call_machine c in let lf := lc_frame l in let f := lf_fn lf in
@@ -59,7 +59,6 @@ Theorem copy extra svc L w md os {rt} (a : addresses rt (output_lines os)) ge (r
   let D := snapshot md cs links c inner (registered_frame w) (reserved entry) K in
   let lo := layout_of md in let pm := lo_place lo f in let E := ServiceBoundary.effect extra svc L in
   let lines := copy_lines rc dst exc retok finish in let last := (pc + length lines)%nat in
-  let result := SharedExit.at_label_by (ServiceBoundary.runs extra svc L) E w ge c in
   ServiceReach.cut extra svc L md ge w os a true (services route w md) [] c l oldpc before ->
   ExitHistory.trace w E (call_memory c) (lc_mem l) -> honest w rt -> frame_ready l ->
   (local_objects f <> [] -> 2^47 <= fst (local_space w) /\ stable w) ->
@@ -82,10 +81,10 @@ Theorem copy extra svc L w md os {rt} (a : addresses rt (output_lines os)) ge (r
   placed_at (output_lines os) pc lines -> (forall i, (pc <= i < last)%nat -> cuts os md i = false) ->
   continues extra svc L w md os a ge route c l s parent last P ->
   run_by route (OutsideStep:=E) FileCall.owned result ge lo (cuts os md)
-    (fun _ z j t => exists next, lstep_with extra E svc ge lo (Some ev) z next /\ P next j t)
+    (fun _ z j t => z = l /\ exists next, lstep_with extra E svc ge lo (Some ev) z next /\ P next j t)
     c (cuts os md pc) l pc v.
 Proof.
-  intros pc root lf f s k inner entry links cs F D lo pm E lines last result Cut Trace Honest Control Laws
+  intros pc root lf f s k inner entry links cs F D lo pm E lines last Cut Trace Honest Control Laws
     Plan Ctx Framed Home Res State Saved Pos Child Prior Away Frames Source Context Early Reply Op
     Before Line Local Range Base Sig Tag Miss Slot Called Delivery Unique Here Inside [StartItem Continue].
   assert (At : cuts os md last = true).
@@ -118,7 +117,7 @@ Proof.
     Ready Plan Ctx Framed State Back Saved Pos Child Prior Away Frames Invoke LocalState
     (fun _ => Keep) (fun H _ => FastRoom.pending c w _ _ Paid (proj1 (Laws H)) (proj2 (Laws H))) OldKeep Context Delivery Stacks)
     as (Current & Map & Old & K' & ro' & arrays' & Waiting & Saved' & Restored & World & Scan & Lock & Space & Clear & body & Words).
-  let post := constr:(fun (_ : function_call) z j t => reaches route c j t -> exists next,
+  let post := constr:(fun (_ : function_call) z j t => reaches route c j t -> z = l /\ exists next,
       lstep_with extra E svc ge lo (Some ev) z next /\ P next j t) in
   assert (Run : run_by route (OutsideStep:=E) FileCall.owned result ge lo (cuts os md) post c (cuts os md pc) l pc v).
   { refine (IndirectResume.resume_copy w md os a ge route c l s (answer ev) (after ev) v entry parent pl rc ls K' ro' arrays' dst inner body pc exc retok finish
@@ -129,7 +128,7 @@ Proof.
     destruct (ServiceCopy.saved extra svc _ E md ge c l ev out Program Start Path Point Move) as [Vacant Read].
     split; [exact Vacant|]. split; [exact Read|]. intros t Frame Mapped Active [Roots Live].
     exists l. split; [apply rt_refl|]. fold lines last. rewrite At. apply as_tree, SelectRun.leaf. intro Reached.
-    exists next. split; [exact Move|].
+    split; [reflexivity|]. exists next. split; [exact Move|].
     assert (Phase : phase w md os a c next last t) by (apply running; [exact Frame|now exists parent|exact StartItem]).
     destruct (ServiceConsumer.post_copy extra svc L w md os a ge [] c l oldpc before next ev route last t
       Cut Trace Move Op Mapped Phase Roots Live) as [Inv History].

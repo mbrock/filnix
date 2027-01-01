@@ -82,13 +82,12 @@ Qed.
 (** The offer precedes the runtime reply. The helper must deliver the
     result to this caller's projection, using the same event for the
     allocated step and for the return memory. *)
-Theorem selected extra svc L w md os {rt} (a : addresses rt (output_lines os)) ge (route:routing a)
+Theorem selected (result : FileCall.exit_contract) extra svc L w md os {rt} (a : addresses rt (output_lines os)) ge (route:routing a)
     c l ir q b parent before oldpc u x ord eb off op idx dst p sig size cells need results first tag P :
   let s := ServiceRequest.continuation l q in let rc := context x in let lf := lc_frame l in
   let pc := (first + length (SelectGenericSetup.setup rc (args q)))%nat in
   let k := address_of a (S pc) in let inner := invoke b (actual q) (lc_mem l) u k in
   let lo := layout_of md in let E := ServiceBoundary.effect extra svc L in
-  let result := SharedExit.at_label_by (ServiceBoundary.runs extra svc L) E w ge c in
   let R := fun lw cap => forall K ro, active_demands w md c l before K ro -> home_lower w K (lc_mem l) ro before lw cap in
   ServiceReach.cut extra svc L md ge w os a true (services route w md) [] c l oldpc before ->
   ExitHistory.trace w E (call_memory c) (lc_mem l) -> honest w rt -> frame_ready l ->
@@ -115,10 +114,10 @@ Theorem selected extra svc L w md os {rt} (a : addresses rt (output_lines os)) g
     (m_regions m = m_regions (lc_mem l) \/ exists ptr, free_res ptr (lc_mem l) = Some (ok,m)) ->
     SelectLibrary.library_delivery F (rebind w D) inner k v s o m ->
     run_by route (OutsideStep:=E) FileCall.owned result ge lo (cuts os md)
-      (fun _ z j t => exists next, lstep_with extra E svc ge lo (Some event) z next /\ P next j t)
+      (fun _ z j t => z = l /\ exists next, lstep_with extra E svc ge lo (Some event) z next /\ P next j t)
       c (cuts os md (S pc)) l (S pc) v.
 Proof.
-  intros s rc lf pc k inner lo E result R Cut Trace Honest Control State Empty Laws Built Unique Item Fn Act Dec Ok Res
+  intros s rc lf pc k inner lo E R Cut Trace Honest Control State Empty Laws Built Unique Item Fn Act Dec Ok Res
     Placed Label Early Lower Args (Map & TLS & Base & Size & Bytes & Regs) Packet Reach Stay Range Tag Miss Slot Continue.
   pose proof Cut as [Ready _ _ Path Replay Back _ (K & ro & arrays & Heap & Homes & [Active _] & Older & Slots & Lock) Program Local _].
   assert (At : lf_at lf = source q).
@@ -152,7 +151,7 @@ Proof.
     injection Found as <- <-. destruct (Laws ltac:(intro Nil; change (In (z,n) (local_objects (lf_fn lf))) in Member; now rewrite Nil in Member)) as (_ & _ & Roots & Src).
     exact (PrivateHeap.sources _ _ _ _ Roots Src). }
   rewrite End in Inside,Continue.
-  exact (ServiceBack.copy extra svc L w md os a ge route c l ir event e b parent before oldpc (lowered x) rc ls K ro arrays u v dst pc tag sig
+  exact (ServiceBack.copy result extra svc L w md os a ge route c l ir event e b parent before oldpc (lowered x) rc ls K ro arrays u v dst pc tag sig
     (special_label (rc_cx rc) "exc") (local_label (rc_cx rc) (eb_label eb) (decimal idx) "retok")
     (local_label (rc_cx rc) (eb_label eb) (decimal idx) "done") P Cut Trace Honest Control
     (fun H => conj (proj1 (Laws H)) (proj1 (proj2 (Laws H)))) Plan Ctx Framed Home Res State Saved Pos Child Prior Away Frames Sources
@@ -199,7 +198,7 @@ Theorem dispatch extra svc L w md os {rt} (a : addresses rt (output_lines os)) g
       OpaqueService.returns extra svc ge ir event e /\
       SelectLibrary.library_delivery F (rebind w D) inner k v s o m /\
       run_by route (OutsideStep:=E) FileCall.owned result ge lo (cuts os md)
-        (fun _ z j t => exists next, lstep_with extra E svc ge lo (Some event) z next /\
+        (fun _ z j t => z = l /\ exists next, lstep_with extra E svc ge lo (Some event) z next /\
           run_by route (OutsideStep:=E) FileCall.owned result ge lo (cuts os md) leaf c false next j t)
         c (cuts os md (S pc)) l (S pc) v
   | None => forall h v, file_step a h pc SelectAdapterCall.generic_line u <> Some (Go (S pc),v)
@@ -207,7 +206,7 @@ Theorem dispatch extra svc L w md os {rt} (a : addresses rt (output_lines os)) g
 Proof.
   intros s rc lf pc k inner lo E result R Cut Trace Honest Control State Empty Laws Built Unique Item Fn Act Dec Ok Res
     Placed Label Early Lower Args Prep Packet Reach Stay Range Tag Miss Slot Ret Site On Fixed Adapter.
-  destruct (selected extra svc L w md os a ge route c l ir q b parent before oldpc u x ord eb off op idx dst p sig
+  destruct (selected result extra svc L w md os a ge route c l ir q b parent before oldpc u x ord eb off op idx dst p sig
     size cells need results first tag _ Cut Trace Honest Control State Empty Laws Built Unique Item Fn Act Dec Ok Res
     Placed Label Early Lower Args Prep Packet Reach Stay Range Tag Miss Slot
     (ServiceBack.direct extra svc L w md os a ge route c l s parent (SelectWindows.finish os x) y leaf

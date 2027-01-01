@@ -128,17 +128,9 @@ Theorem generic extra svc L w md os {rt} (a : addresses rt (output_lines os)) ge
   let check := Let (operand q) F CheckFunction [Tmp p] in let raw := code q :: rest q in
   let l := cursor f st locals [] (label q) (check :: raw) (branch q) m fuel in
   let lower := cursor f (ServiceGuard.checked_store st q) locals [] (label q) raw (branch q) m fuel in
-  let pc := start os x in let lab := local_label (rc_cx rc) (eb_label eb) (decimal idx) "generic" in
+  let pc := start os x in
   let E := ServiceBoundary.effect extra svc L in
   let result := SharedExit.at_label_by (ServiceBoundary.runs extra svc L) E w ge c in
-  let owned := fun d mem v addr n r => FileCall.owned d mem v addr n r \/
-    (d = c /\ mem = m /\ ((reaches route c (S (pc + List.length (guard_lines rc p))) v /\
-      OpaqueMachine.tag_access (base q) addr n r) \/
-      exists first, let next := lower in
-        local_path ge lo [] l next /\ label_pc (output_lines os) lab = Some first /\
-        ServiceBranch.eligible extra svc L w md os a ge route (base q) b c next q
-          (first + List.length (SelectGenericSetup.setup rc (args q)))%nat v /\
-        OpaqueSite.request_read ge lo next (config_of lo next) q v addr n r)) in
   cut extra L w md os a ge route [] c l pc u -> honest w rt -> reaches route c pc u ->
   (local_objects f <> [] -> 2^47 <= fst (local_space w) /\ stable w /\
     PrivateHeap.registered extra m /\ InitialCaps.sources_ok ge (actual q) m) ->
@@ -158,14 +150,10 @@ Theorem generic extra svc L w md os {rt} (a : addresses rt (output_lines os)) ge
   SelectFamilies.fam_return y = true ->
   SelectDriver.site os md y (resume_at l (continuation l q) m st) (SelectWindows.finish os x) ->
   stays_on route (emitted y) -> BufferedOrigin.fixed_buffer c = false -> PacketRoot.adapter c = false ->
-  run_by route (OutsideStep:=E) owned result ge lo (cuts os md)
-    (fun _ z j t => exists o mem e, local_path ge lo [] l lower /\
-      OpaqueService.returns extra svc ge (config_of lo lower) (reply q o mem) e /\
-      exists next, OpaqueService.lstep_with extra E svc ge lo (Some (reply q o mem)) z next /\
-        run_by route (OutsideStep:=E) FileCall.owned result ge lo (cuts os md) leaf c false next j t)
-    c false l pc u.
+  ServiceFirst.segment extra svc L w md os a ge route c q b x eb idx p
+    (run_by route (OutsideStep:=E) FileCall.owned result ge lo (cuts os md) leaf c false) l pc u.
 Proof.
-  intros f rc lo check raw l lower pc lab E result owned [[Trace [Prior Replay]] Inv] Honest Reach Laws Built Unique Item.
+  intros f rc lo check raw l lower pc E result [[Trace [Prior Replay]] Inv] Honest Reach Laws Built Unique Item.
   destruct (outer_frame w md os a ge route c l x u (label q) (check :: raw) (branch q) Built Item Inv eq_refl eq_refl)
     as [Control State].
   exact (ServiceFirst.generic extra svc L w md os a ge route c st locals m fuel q b u x ord eb off op idx dst p sig

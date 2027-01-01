@@ -75,9 +75,9 @@ Proof.
   exists fr,fuel,ir. split; [exact Frame|]. split; [now exists log|exact Safe].
 Qed.
 
-Lemma consume own (rep : function_call -> lconfig -> nat -> machine -> Prop) :
+Lemma consume {exit : FileCall.exit_contract} own (rep : function_call -> lconfig -> nat -> machine -> Prop) :
   (forall l pc u, reached l -> rep c l pc u -> safe own pc u) ->
-  forall stop l pc u, SelectFile.segment (OutsideStep:=E) own result a hs ge lo (cuts os md) rep c stop l pc u ->
+  forall stop l pc u, SelectFile.segment (OutsideStep:=E) own exit a hs ge lo (cuts os md) rep c stop l pc u ->
     reached l -> safe own pc u.
 Proof.
   intro Leaf. fix IH 5. intros stop l pc u Run Path.
@@ -112,7 +112,7 @@ Lemma combined n q b x eb idx p l pc u :
   reached l -> safe (ServiceFirst.grant extra svc L w md os a ge route c q b x eb idx p l pc) pc u.
 Proof.
   intros Run Path. refine (consume _ _ _ _ _ _ _ Run Path).
-  intros z j v (fuel & init & first & Neg & Start & Steps) (o & mem & e & _ & _ & next & Move & Rest).
+  intros z j v (fuel & init & first & Neg & Start & Steps) (o & mem & e & _ & _ & _ & next & Move & Rest).
   assert (Reach : reached next).
   { exists fuel,init,first. split; [exact Neg|]. split; [exact Start|].
     eapply rt_trans; [exact Steps|]. apply rt_step. exists (Some (ServiceRequest.reply q o mem)). exact Move. }

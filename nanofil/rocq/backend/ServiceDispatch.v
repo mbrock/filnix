@@ -94,6 +94,14 @@ Definition contract :=
       runtime_exception (RuntimeStop (symbol_name b) reason) u
   end.
 
+(** The helper must have delivered this outcome and memory to the
+    offered frame. A second permitted outcome cannot replace them. *)
+Definition receipt before o m := let child := invoke b (actual q) (lc_mem l) before k in
+  exists F thread D v, offered_indirect w md a c s child pc F false /\ registered_generic w thread child F D /\
+  call_helper rt (symbol_name b) before = Some v /\
+  (forall h, file_step a h pc SelectAdapterCall.generic_line before = Some (Go (S pc),v)) /\
+  SelectLibrary.library_delivery F (rebind w D) child k v s o m.
+
 Theorem dispatch (route : routing a) (E : OpenIR.effect) result lo cut ir tag sig
     (prepared : machine -> Prop) (post : OpaqueService.event -> function_call -> lconfig -> nat -> machine -> Prop) :
   let owned := fun f m v p n r => FileCall.owned f m v p n r \/
@@ -110,7 +118,8 @@ Theorem dispatch (route : routing a) (E : OpenIR.effect) result lo cut ir tag si
     SelectLibrary.library_delivery F (rebind w D) inner k v s o m ->
     run_by route (OutsideStep:=E) FileCall.owned result ge lo cut (post (reply q o m)) c (cut (S pc)) l (S pc) v) ->
   run_by route (OutsideStep:=E) owned result ge lo cut
-    (fun f z j v => exists o m e, OpaqueService.returns extra svc ge ir (reply q o m) e /\ post (reply q o m) f z j v)
+    (fun f z j v => exists o m e, OpaqueService.returns extra svc ge ir (reply q o m) e /\
+      (exists before, prepared before /\ receipt before o m) /\ post (reply q o m) f z j v)
     c false l pc u.
 Proof.
   intros owned Early Lower Args Chosen Fast Range Low Prep Stay Rule (F & thread & D & Offer & Registered & Next).
@@ -127,10 +136,12 @@ Proof.
   - intro h. rewrite Step. unfold contract in Rule. unfold helper_result.
     destruct (call_helper rt (symbol_name b) u) as [v|] eqn:Called.
     + destruct (ServiceReply.success extra svc w md a ge c l q b pc u lo ir tag sig F thread D v
-        Early Lower Args Chosen Offer Registered Rule Called) as (_ & o & m & e & Return & Op & Delivery).
+        Early Lower Args Chosen Offer Registered Rule Called) as (Go & o & m & e & Return & Op & Delivery).
       exists l. split; [apply rt_refl|].
       eapply lift with (source:=FileCall.owned); [intros; now left| |exact (Next o m e v eq_refl Return Op Delivery)].
-      intros z j t Tail. exists o,m,e. now split.
+      intros z j t Tail. exists o,m,e. split; [exact Return|]. split; [|exact Tail].
+      exists u. split; [exact Prep|]. exists F,thread,D,v. split; [exact Offer|]. split; [exact Registered|].
+      split; [exact Called|now split].
     + destruct Rule as (reason & Stop & Ok). unfold without_return,runtime_stop. rewrite Stop. now left.
 Qed.
 End Call.

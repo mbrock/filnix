@@ -8,7 +8,9 @@ From Backend Require Import Asm Amd64Machine Amd64Flow Amd64Procedure Amd64Proce
   SelectInv SelectRouting SelectCrossEdge ImageViews SelectRep.
 From Backend Require SelectRun FunctionImage ImagePolicy JointPolicy NextChoice DirectManifest
   BufferedOrigin ServiceFirst ServiceScalar ServiceBoundary ServiceAccess ServiceReach
-  ServiceRequest SharedExit.
+  ServiceRequest SharedExit ServiceDispatch ServiceGuard ServiceReplay ServiceLink ServiceOld
+  SelectReturn SelectFileExit ReturnCut BufferedEvent PacketRoot SelectLiveness LocatedLive LocatedNeed
+  LocatedSharedCaps ServiceLink OpaqueService.
 Import ListNotations.
 
 Section Image.
@@ -93,9 +95,9 @@ Proof.
   exact (FunctionImage.execute files locate relocate i c log i p u op suf args h i q None t Past At Step).
 Qed.
 
-Lemma consume own (rep : function_call -> lconfig -> nat -> machine -> Prop) :
+Lemma consume {exit : FileCall.exit_contract} own (rep : function_call -> lconfig -> nat -> machine -> Prop) :
   (forall l pc u, reached l -> prefix c pc u -> rep c l pc u -> safe own pc u) ->
-  forall stop l pc u, SelectRun.tree a E policy own result ge lo c (cuts os md) rep stop l pc u ->
+  forall stop l pc u, SelectRun.tree a E policy own exit ge lo c (cuts os md) rep stop l pc u ->
     reached l -> prefix c pc u -> safe own pc u.
 Proof.
   intro Leaf. fix IH 5. intros stop l pc u Run Path Prefix.
@@ -158,7 +160,7 @@ Theorem combined n q b x eb idx p l pc u :
 Proof.
   intros Path Prefix Run. unfold ServiceFirst.segment in Run. cbn zeta in Run.
   apply as_tree in Run. rewrite Policy in Run. refine (consume _ _ _ _ _ _ _ Run Path Prefix).
-  intros z j v (fuel & init & first & Neg & Start & Steps) Past (o & mem & e & _ & _ & next & Move & Rest).
+  intros z j v (fuel & init & first & Neg & Start & Steps) Past (o & mem & e & _ & _ & _ & next & Move & Rest).
   assert (Reach : reached next).
   { exists fuel,init,first. split; [exact Neg|]. split; [exact Start|].
     eapply rt_trans; [exact Steps|]. apply rt_step. exists (Some (ServiceRequest.reply q o mem)). exact Move. }
@@ -171,4 +173,152 @@ Proof.
   - left. now right.
   - now right.
 Qed.
+
+(** The processor first reads the return address, then the image
+    decides whether to resume a caller or leave the image. Both cases
+    have the same file step and the same returned machine. *)
+Definition returning j v k t := exists op suf args h,
+  nth_error (code (files i)) j = Some (Ins op suf args) /\
+  FunctionImage.foreign files locate relocate i (Ins op suf args) v = None /\
+  file_step (addr (files i)) h j (FunctionImage.routed_line files locate relocate i (Ins op suf args)) v =
+    Some (Halt (Procedure (Returned k)),t).
+
+Section Return.
+Variable j : nat.
+Variable v : machine.
+Variable k : Z.
+Variable t : machine.
+Hypothesis Ret : returning j v k t.
+Local Abbreviation path := (open_lreachable E ge lo).
+Definition finished_at (exit : FileCall.exit_contract) l := exists last o,
+  path l last /\ lfinal ge lo last o /\ same_exit (Returned k) o /\ exit c (Returned k) t o (lc_mem last).
+
+(** Every return either belongs to this segment or follows a leaf
+    reached by the same machine steps. An outside reply advances the
+    caller only through the continuation that accepted it. *)
+Lemma until_cut own exit rep : forall stop l pc u,
+  SelectRun.tree a E policy own exit ge lo c (cuts os md) rep stop l pc u ->
+  prefix c pc u -> suffix j v pc u -> finished_at exit l \/
+  exists z r y, path l z /\ prefix c r y /\ suffix j v r y /\ rep c z r y.
+Proof.
+  revert j v Ret. fix IH 8. intros j v Ret stop l pc u Tree Past Via.
+  assert (Lines : code (files i) = output_lines os) by now rewrite Listing.
+  assert (Earlier : forall m, path l m ->
+    (finished_at exit m \/ exists z r y, path m z /\ prefix c r y /\ suffix j v r y /\ rep c z r y) ->
+    finished_at exit l \/ exists z r y, path l z /\ prefix c r y /\ suffix j v r y /\ rep c z r y).
+  { intros m Move [(last & o & Steps & Rest)|(z & r & y & Steps & Rest)].
+    - left. exists last,o. split; [eapply rt_trans; eassumption|exact Rest].
+    - right. exists z,r,y. split; [eapply rt_trans; eassumption|exact Rest]. }
+  destruct Tree as [l pc u End|l next pc u name At Steps Tail|
+    l pc u op suf args x At Allow Stay Next Halt Progress|l pc u op suf args accept x At Allow Leave Ask Resume].
+  - right. exists l,pc,u. split; [apply rt_refl|]. now repeat split.
+  - rewrite <- Lines in At. pose proof Ret as (o & s & xs & h & Line & _).
+    inversion Via; subst; try congruence. destruct Past as (log & Run & Depth).
+    apply (Earlier next (lift_run _ _ _ _ _ Steps)). eapply (IH _ _ Ret _ _ _ _ Tail); [|eassumption].
+    exists log. split; [eapply FunctionImage.skip; eassumption|exact Depth].
+  - unfold x in *. rewrite <- Lines in At. change (ImagePolicy.leaves files locate relocate i (Ins op suf args) u = false) in Stay.
+    unfold ImagePolicy.leaves in Stay. destruct (FunctionImage.foreign _ _ _ _ _ _) as [[d r]|]; [discriminate|].
+    destruct (FunctionImage.outside_call files locate relocate i (Ins op suf args)) eqn:Plain; [discriminate|].
+    inversion Via as [| |p z o s xs h r y Line Step More]; subst; try congruence.
+    + destruct Ret as (o & s & xs & h & Line & _ & Step). rewrite At in Line. injection Line as <- <- <-.
+      unfold FunctionImage.routed_line in Step. rewrite Plain,Listing in Step.
+      destruct (Halt h _ _ I Step) as (last & answer & Reach & Final & Same & Done).
+      left. exists last,answer. split; [now apply lift_run|exact (conj Final (conj Same Done))].
+    + rewrite At in Line. injection Line as <- <- <-.
+      destruct (silent _ _ _ _ _ _ Step) as [_ Go]. unfold FunctionImage.routed_line in Go. rewrite Plain,Listing in Go.
+      destruct (Next h r y I Go) as (m & Move & Tail).
+      exact (Earlier m Move (IH _ _ Ret _ _ _ _ Tail (extend _ _ _ _ _ _ _ _ Past At Step) More)).
+  - unfold x in *. rewrite <- Lines in At. inversion Via as [| |p z o s xs h r y Line Step More]; subst; try congruence.
+    + destruct Ret as (o & s & xs & h & Line & No & Step). rewrite At in Line. injection Line as <- <- <-.
+      destruct Ask as [Remote|(key & _ & _ & Answer)].
+      * destruct (JointPolicy.leaves (private:=extra) raw locate units relocate V providers i D BufferedOrigin.ordinary arms
+          Linked _ _ _ _ _ Remote) as (d & r & Hit & _). discriminate (eq_trans (eq_sym No) Hit).
+      * destruct (Answer h) as [(out & Go & _)|(why & Stop & _)];
+          [discriminate (eq_trans (eq_sym Step) Go)|discriminate (eq_trans (eq_sym Step) Stop)].
+    + rewrite At in Line. injection Line as <- <- <-.
+      destruct (proj2 (transfer _ _ _ _ Ask) h r y Step) as [Eq Reply]. subst r.
+      pose proof (extend _ _ _ _ _ _ _ _ Past At Step) as Back.
+      destruct (Resume y Reply Back) as (m & Move & Tail). exact (Earlier m Move (IH _ _ Ret _ _ _ _ Tail Back More)).
+Qed.
+
+Lemma finish_tail n : forall l pc u, tail n l pc u -> prefix c pc u -> suffix j v pc u -> finished_at result l.
+Proof.
+  induction n as [|n IH]; intros l pc u Run Past Via; cbn [ServiceScalar.segments] in Run;
+    apply as_tree in Run; rewrite Policy in Run;
+    destruct (until_cut _ _ _ _ _ _ _ Run Past Via) as [End|(z & r & y & Move & Reach & More & Rest)]; try exact End.
+  - contradiction.
+  - destruct (IH z r y Rest Reach More) as (last & o & Steps & End). exists last,o.
+    split; [eapply rt_trans; eassumption|exact End].
+Qed.
+Local Abbreviation linked := (ServiceLink.linked extra svc L).
+
+(** We split the source run at the reply that reached the copy. The
+    suffix starts with that reply's bindings and output memory, and
+    ends with the value and memory observed at the root return. *)
+Definition replayed z ev answer m := exists fr fuel src e ir,
+  call_frame (call_function c) (call_arguments c) = Some fr /\ (fuel < 0)%Z /\
+  R ge (mkConfig fr [] (call_memory c) fuel) src /\ c_mem src = lc_mem z /\
+  OpaqueService.returns extra svc ge src ev e /\
+  R ge (OpaqueService.resume_ir src ev e) ir /\ final ge ir answer /\ c_mem ir = m.
+
+Lemma replay_reply z next ev last answer : reached z ->
+  OpaqueService.lstep_with extra E svc ge lo (Some ev) z next ->
+  path next last -> lfinal ge lo last answer -> replayed z ev answer (lc_mem last).
+Proof.
+  intros (fuel & init & first & Neg & Start & Run) Move Tail Final.
+  destruct Program as (Valid & Plain & Reads & [Module _]).
+  destruct (ServiceReplay.allocated extra svc linked md Valid Plain Reads _ _ _ _ _ _ _ Module Member Start z Run)
+    as (src & log & Begin & Track & Inv & _).
+  destruct Start as (fr & st & Frame & _ & -> & _).
+  assert (Mem : c_mem src = lc_mem z) by (inversion Inv; reflexivity).
+  rewrite <- Module in Valid,Plain,Reads,Move,Tail,Final,Track,Inv.
+  destruct (OpaqueService.simulate_cut extra E svc ge (Some ev) src z next Valid Plain Reads Track Inv Move)
+    as (d & (e & Reply & ->) & Tracked & After & _).
+  assert (Rest : forall state, LocatedSharedCaps.tracked (ge_module ge) state ->
+    LocatedLive.invariant LocatedNeed.needed (layout_of (ge_module ge)) (ge_module ge) state next ->
+    exists ir, R ge state ir /\ LocatedLive.invariant LocatedNeed.needed (layout_of (ge_module ge)) (ge_module ge) ir last).
+  { clear Move Tracked After Final. induction Tail as [x y Step|x|x y endp Left IH Right More]; intros state T I.
+    - destruct (OpaqueService.simulate_cut extra E svc ge None state x y Valid Plain Reads T I Step)
+        as (ir & IR & _ & Match & _).
+      destruct (proj2 (ServiceLink.project extra svc linked ge state ir) (ex_intro _ None IR)) as [events Edge].
+      exists ir. split; [exists events; now apply ServiceLink.single|exact Match].
+    - exists state. split; [exists []; apply ServiceLink.stay|exact I].
+    - destruct (IH state T I) as (mid & [xs LeftRun] & Middle).
+      destruct (More mid (ServiceReplay.history extra svc linked _ _ _ _ _ Valid Plain eq_refl LeftRun T) Middle)
+        as (ir & [ys RightRun] & Match).
+      exists ir. split; [exists (xs ++ ys)%list; eapply ServiceLink.join; eassumption|exact Match]. }
+  destruct (Rest _ Tracked After) as (ir & End & Match).
+  exists fr,fuel,src,e,ir. split; [exact Frame|]. split; [exact Neg|]. split; [now exists log|].
+  split; [exact Mem|]. split; [exact Reply|]. split; [exact End|]. split.
+  - exact (proj2 (LocatedLive.observe _ _ ge _ _ (needed_layout _ Valid Plain Reads) Valid Match) answer Final).
+  - inversion Match. reflexivity.
+Qed.
+
+(** The registered helper delivers the very reply that the source
+    consumes. Cleanup starts in the memory at the end of that replay. *)
+Definition delivered q b := k = SelectReturn.caller_pc (call_machine c) /\
+  exists z atpc before o mem answer m,
+    prefix c atpc before /\ ServiceDispatch.receipt w md a c z q b atpc before o mem /\
+    replayed z (ServiceRequest.reply q o mem) answer m /\ same_exit (Returned k) answer /\
+    ReturnCut.result_by R w ge c (Returned k) t answer m.
+
+Lemma finish n q b x eb idx p l pc u : SelectRuntime.ready w md c -> reached l -> prefix c pc u ->
+  ServiceFirst.segment extra svc L w md os a ge route c q b x eb idx p (tail n) l pc u ->
+  suffix j v pc u -> delivered q b.
+Proof.
+  intros Ready Reach Past Run Via. unfold ServiceFirst.segment in Run. cbn zeta in Run.
+  apply as_tree in Run. rewrite Policy in Run.
+  destruct (until_cut _ _ _ _ _ _ _ Run Past Via) as [(last & answer & _ & _ & _ & Bad)|
+    (z & r & y & Steps & Here & More & o & mem & e & _ & _ & (Eq & atpc & before & At & Receipt) & next & Move & Rest)].
+  - contradiction.
+  - destruct (finish_tail n next r y Rest Here More) as (last & answer & Tail & Final & Same & Done).
+    pose proof (replay_reply z next _ last answer (ServiceAccess.extend _ _ _ _ _ _ _ _ Reach Steps) Move Tail Final) as Replay.
+    unfold reaches in At. rewrite Policy in At.
+    pose proof (BufferedEvent.fixed _ _ _ Ready) as Fixed. apply Bool.orb_false_iff in Fixed as [Adapter Buffer].
+    unfold SharedExit.at_label_by,BufferedOrigin.fixed_buffer in Done. rewrite Buffer,Adapter in Done.
+    split; [exact (proj1 (ReturnCut.local_by R w ge) c k t answer _ Done)|].
+    exists z,atpc,before,o,mem,answer,(lc_mem last). split; [exact At|]. split; [now rewrite Eq|].
+    exact (conj Replay (conj Same Done)).
+Qed.
+End Return.
 End Image.
