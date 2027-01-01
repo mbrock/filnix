@@ -7,7 +7,8 @@ From Nanofil Require Import Term Maps Syntax Semantics Validate Dominance.
 From Backend Require Import Asm Plan Fuse Abi Layout Emit EmitOps EmitInst Regs Amd64Survives
   Amd64StaticUsesLines Amd64EmitAllocation Amd64Lowering Amd64Compiled Amd64AuditEffect
   Amd64Guarded Located LocatedAllocation SelectDriver SelectFamilies SelectAccessSource
-  SelectLoadForm SelectAccessStep SelectAccessSetup SelectOffset SelectAccessInputs.
+  SelectLoadForm SelectAccessStep SelectAccessSetup SelectOffset SelectAccessInputs SelectLayout SelectWindows.
+From Backend Require Amd64FullCheck.
 From Backend Require SelectAddressItems SelectJumpInput SelectLoadLine SelectAccessItems
   SelectObligations Amd64Frame Amd64AuditCompiler Encode SelectFrameEncoding SelectRep.
 Import ListNotations.
@@ -147,10 +148,89 @@ Proof.
   end.
 Qed.
 
+(** Fusion always consumes a raw operation after the guard. A folded
+    address adds a flight before it. Neither instruction can hide a
+    rewritten check, and preparation never produces a half check. *)
+
+Lemma position xs es off e tail : covers selected_chunk xs es -> nth_error es off = Some e ->
+  selected_chunk (firstn (source_count e) (skipn (preceding (firstn off es)) (xs ++ tail))) e.
+Proof.
+  intro Cover. revert off. induction Cover as [|ys a rest more Pick Next IH]; intros [|off] At; try discriminate.
+  - injection At as ->. cbn [firstn preceding fold_right skipn].
+    rewrite <- (selected_length _ _ Pick),<- app_assoc,firstn_app,firstn_all,Nat.sub_diag,app_nil_r. exact Pick.
+  - cbn [firstn]. unfold preceding. cbn [fold_right].
+    rewrite <- (selected_length _ _ Pick),<- app_assoc,skipn_app,skipn_all2 by lia.
+    rewrite Nat.add_comm,Nat.add_sub. exact (IH off At).
+Qed.
+
+Lemma window sy f pl n eb off e b : lower_function sy f = Some pl ->
+  nth_error (allocated_blocks pl) n = Some eb -> nth_error (eb_insts eb) off = Some e ->
+  nth_error (fn_blocks f) n = Some b ->
+  selected_chunk (map prepared_check (firstn (source_count e)
+    (skipn (preceding (firstn off (eb_insts eb))) (filter unlocated (b_insts b))))) e.
+Proof.
+  intros Low Block At Here. pose proof (lower_aligned _ _ _ Low) as Al.
+  assert (Match : exists gs, aligned pl b eb gs).
+  { clear Low. revert n Block Here. induction Al as [|x y xs ys A Rest IH]; intros [|n] Block Here; try discriminate.
+    - injection Block as ->. injection Here as ->. exact A.
+    - exact (IH n Block Here). }
+  destruct Match as (gs & _ & _ & Body & Code & _ & _ & Groups).
+  assert (Prep : forall xs, prepared_insts xs = map prepared_check (filter unlocated xs)).
+  { induction xs as [|i xs IH]; [reflexivity|]. destruct i; cbn [filter unlocated map]; rewrite <- IH; reflexivity. }
+  rewrite Code in At |- *. rewrite Body,filter_app,<- firstn_map,<- skipn_map,map_app,<- !Prep.
+  exact (position _ _ _ _ _ (intervals_cover _ Groups) At).
+Qed.
+
+Lemma raw i q p a : proven_access Heap (prepared_check i) q p = Some a -> source_check true i = true.
+Proof.
+  destruct (Amd64FullCheck.prepared_cases i) as [Same|(d & lo & hi & r & al & args & Full & _)];
+    [rewrite Same|rewrite Full; discriminate].
+  intro Access. unfold source_check. repeat match goal with
+  | |- (match ?v with _ => _ end) = _ => destruct v; try reflexivity
+  end; discriminate.
+Qed.
+
+Definition guard_only e xs := match e with
+  | EPlain _ (PInst (FFused (HalfCheck _ 0 _ _ _) a)) =>
+      match access_place a with AtValue _ => true | _ => forallb (source_check true) xs end
+  | EPlain _ (PInst (FFused (Check 0 _ _ _) a)) =>
+      match access_place a, xs with AtValue _, i :: _ => source_check true i | _,_ => forallb (source_check true) xs end
+  | EFlightFused _ _ _ _ _ _ _ a =>
+      match access_place a, xs with AtValue _, _ :: i :: _ => source_check true i | _,_ => forallb (source_check true) xs end
+  | _ => forallb (source_check true) xs end.
+
+Lemma only_guard xs e : selected_chunk (map prepared_check xs) e ->
+  forallb (source_check true) xs = guard_only e xs.
+Proof.
+  intro Pick. destruct e as [idx [[|op a| |]|]|i j d op args lw [n w al] a]; try reflexivity.
+  - destruct op; try reflexivity;
+      match goal with |- context [FFused (Check ?z _ _ _) _] => destruct z
+                      | |- context [FFused (HalfCheck _ ?z _ _ _) _] => destruct z end; try reflexivity;
+      cbn [guard_only]; destruct (access_place a) as [p|] eqn:Place; try reflexivity.
+    all: match type of Pick with
+    | selected_chunk _ (EPlain _ (PInst (FFused (Check _ ?n ?r ?al) _))) =>
+        destruct (selected_check _ _ [] _ None n r al _ Pick Place (conj eq_refl eq_refl)) as (q & old & u & Eq & U & _)
+    | selected_chunk _ (EPlain _ (PInst (FFused (HalfCheck ?bd _ ?n ?r ?al) _))) =>
+        destruct (selected_check _ _ [] _ (Some bd) n r al _ Pick Place (conj eq_refl eq_refl)) as (q & old & u & Eq & U & _)
+    end.
+    all: destruct xs as [|g [|t [|h xs]]]; try discriminate; injection Eq as G <-;
+      cbn [forallb]; rewrite (raw _ _ _ _ U),!andb_true_r; try reflexivity.
+    destruct (Amd64FullCheck.prepared_cases g) as [Same|(z & lo' & hi' & r' & al' & vs & Full & _)];
+      [rewrite Same in G; subst; reflexivity|rewrite Full in G; discriminate].
+  - cbn [guard_only]. destruct (access_place a) as [p|] eqn:Place; [|reflexivity].
+    destruct (selected_check _ _ [Flight d op args lw] _ None n (if w then Write else Read) al _ Pick Place
+      ltac:(destruct w; repeat split)) as (q & old & u & Eq & U & _).
+    destruct xs as [|f [|g [|t [|h xs]]]]; try discriminate. injection Eq as F G <-.
+    destruct (Amd64FullCheck.prepared_cases f) as [Same|(z & lo & hi & r' & al' & vs & Full & _)];
+      [rewrite Same in F; subst|rewrite Full in F; discriminate].
+    cbn [forallb source_check]. now rewrite (raw _ _ _ _ U),!andb_true_r.
+Qed.
+
 Definition access_test test x := match action x with
   | Instruction ord eb off e => test e &&
     match nth_error (fn_blocks (fn x)) ord with
-    | Some b => original_at true b eb off e
+    | Some b => guard_only e (firstn (source_count e)
+        (skipn (preceding (firstn off (eb_insts eb))) (filter unlocated (b_insts b))))
     | None => false end
   | _ => false end.
 
@@ -167,15 +247,19 @@ Lemma access_iff md os x test simple :
 Proof.
   intros NeedShape Give Quiet V Built Member Frame. unfold access_family,access_test.
   destruct (action x) as [| |n eb off e| |] eqn:Act; try reflexivity.
-  assert (Item : simple e = true -> test x e = true).
+  destruct (nth_error _ _) as [b|] eqn:Here; [|now rewrite !andb_false_r].
+  assert (Item : (simple e = true -> test x e = true) /\
+      selected_chunk (map prepared_check (firstn (source_count e)
+        (skipn (preceding (firstn off (eb_insts eb))) (filter unlocated (b_insts b))))) e).
   { apply (SelectObligations.enumerated Built) in Member as
       (i & f & pl & rc & code & a & At & _ & Low & C & _ & _ & -> & Need).
     cbn [action] in Act. subst a.
     destruct Need as [Eq|[[_ Eq]|(j & block & Block & [[_ Eq]|[(pos & op & Op & Eq)|Eq]])]]; try discriminate.
     injection Eq as <- <- <- <-.
+    split; [|exact (window _ _ _ _ _ _ _ _ Low Block Op Here)].
     exact (Give _ (Item i f pl rc (Instruction n eb off e)) eb e V (nth_error_In _ _ At) Low C Frame
       (nth_error_In _ _ Block) (nth_error_In _ _ Op)). }
-  destruct (nth_error _ _); [|now rewrite !andb_false_r]. rewrite !andb_true_iff. split.
+  destruct Item as [Item Pick]. unfold original_at. rewrite (only_guard _ _ Pick),!andb_true_iff. split.
   - intros [H [Orig _]]. split; [exact (NeedShape _ _ H)|exact Orig].
   - intros [H Orig]. specialize (Item H). repeat split; try assumption.
     unfold emitted. rewrite Act. now apply Quiet.
