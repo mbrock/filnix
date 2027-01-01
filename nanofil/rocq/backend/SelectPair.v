@@ -11,7 +11,7 @@ From Backend Require Import Asm Plan Layout Emit EmitOps Regs Amd64Word Amd64Mac
   LocatedTyped LocatedNeed Gimso SelectRep SelectFile SelectCompare SelectJump SelectFragment
   SelectMoves SelectLayout SelectEdges SelectWindows SelectDriver SelectRoutes SelectFlight Fuse Amd64AuditCompiler
   SelectFused SelectALU SelectSpill SelectMemoryALU Amd64Compiled SelectLiveness SelectFlags SelectLet Amd64Memory.
-From Backend Require SelectHomes SelectPhi Amd64EmitFusion SelectCount SelectWiden SelectScratch SelectCarry SelectThree SelectStaged SelectShortcut.
+From Backend Require SelectHomes SelectPhi Amd64EmitFusion SelectCount SelectWiden SelectCarry SelectThree SelectStaged SelectShortcut.
 From Backend Require Import SelectRouting.
 Import ListNotations.
 Local Open Scope string_scope.
@@ -256,15 +256,7 @@ Definition computes k o args :=
 Lemma move_trace half x p : locate rc x = Some p -> allowed rc c (lc_mem initial) u (width half) p ->
   trace a c lo initial (rload_into rc x half "rax" "eax") u (delivered u RAX (read_input (width half) p u)).
 Proof.
-  intros A Left.
-  pose proof (SelectScratch.stage_operand a c lo initial rc x p half "a" RAX u A Left (or_introl (conj eq_refl eq_refl))) as Load.
-  assert (Lines : rload_into rc x half "rax" "eax" = rload rc x (int_class half) "a").
-  { destruct half,x; try reflexivity; cbn [int_class class_half rload_into rload];
-      destruct (nm_find _ _) as [r|]; try reflexivity; destruct r; reflexivity. }
-  rewrite Lines. eapply trace_move; [exact Load|]. split.
-  - split; [reflexivity|]. split; [reflexivity|]. intros. now apply get_set_reg_other.
-  - rewrite get_set_reg_same by easy. rewrite <- (input_range (width half) p u) at 1.
-    rewrite wrap_wider by (destruct half; cbn; lia). apply input_range.
+  intros A Left. exact (proj2 (SelectCount.load_result a c lo initial rc x p half None u A Left eq_refl)).
 Qed.
 
 Lemma pointer_prefix x src cap : locate rc x = Some src -> allowed rc c (lc_mem initial) u S64 src ->
@@ -273,25 +265,6 @@ Proof.
   intros Loc Access Read. exists (read_input S64 src u). split.
   - unfold pm in Read. cbn -[value_x view lo_place read_input]. now rewrite Read.
   - exact (move_trace false x src Loc Access).
-Qed.
-
-(** The emitter drops a shift whose immediate count masks to zero.
-    The source still passes through the same width-specific load. *)
-Lemma shift_result_trace kind half x y p q :
-  locate rc x = Some p -> locate rc y = Some q ->
-  allowed rc c (lc_mem initial) u (width half) p -> allowed rc c (lc_mem initial) u S32 q ->
-  trace a c lo initial (SelectCount.shift_core rc kind half x y None) u (delivered u RAX
-    (SelectCount.shifted kind half (read_input (width half) p u) (SelectCount.count half (read_input S32 q u)))).
-Proof.
-  intros X Y Left Right. destruct (SelectCount.active_count half y) eqn:Active.
-  - exact (proj2 (SelectCount.shift_trace a c lo initial rc kind half x y p q None u X Y Active Left Right)).
-  - destruct y as [|i|]; try discriminate. injection Y as <-.
-    apply negb_false_iff in Active. unfold SelectCount.shift_core,rshift_into.
-    replace (i mod (if half then 32 else 64)) with (SelectCount.count half i) by (destruct half; reflexivity).
-    rewrite Active,app_nil_r. apply Z.eqb_eq in Active.
-    cbn [read_input]. rewrite (proj2 (SelectCount.count_mask half i)),Active.
-    destruct kind; unfold SelectCount.shifted; rewrite Z.pow_0_r,?Z.mul_1_r,?Z.div_1_r,?wrap_signed_at,?input_range;
-      exact (move_trace half x p X Left).
 Qed.
 
 (** The emitter can load a wide left literal into RCX after moving the
@@ -463,18 +436,14 @@ Proof.
       { destruct half; cbn -[value_x view lo_place read_input] in First |- *; rewrite First; reflexivity. }
       replace (rint_op_into rc (Ext ext) (int_class half) [x] None "rax" "eax") with
         (rext_into rc ext (int_class half) x "rax" "eax") by (destruct half; reflexivity).
-      destruct x as [n|z|]; try discriminate.
-      * exact (proj2 (SelectWiden.widen_trace a c lo initial rc ext half op suf to_a n p None u Form A Left)).
-      * unfold rext_into. rewrite Form.
-        eapply trace_app; [exact (load_first a c lo initial rc (Const z) p true None u A Left)|].
-        intros v [Same [Value _]]. apply trace_register.
-        exact (SelectWiden.widen_last a ext half op suf to_a None None u v _ Form Same Value).
+      exact (proj2 (SelectWiden.widen_trace a c lo initial rc ext half op suf to_a x p None u Form A Left)).
   - destruct (SelectCount.chosen_shift o) as [kind|] eqn:Shift.
     + assert (o = SelectCount.shift_op kind) as -> by (destruct o; inversion Shift; reflexivity).
       apply andb_true_iff in Check as [X Y].
       destruct (source_read _ _ _ ge _ _ _ _ _ _ _ _ [x;y] _ _ _ _ _ _ _ c Bounds Free X (or_introl eq_refl) Body Reads) as (p & A & Left & First).
       destruct (source_read _ _ _ ge _ _ _ _ _ _ _ _ [x;y] _ _ _ _ _ _ _ c Bounds Free Y (or_intror (or_introl eq_refl)) Body Reads) as (q & B & Right & Second).
-      pose proof (shift_result_trace a c lo initial rc u kind half x y p q A B Left Right) as Run.
+      destruct (SelectCount.shift_trace a c lo initial rc kind half x y p q None u A B
+        (orb_true_r _) Left Right) as [_ Run].
       exists (SelectCount.shifted kind half (read_input (width half) p u) (SelectCount.count half (read_input S32 q u))). split.
       * destruct kind,half; cbn -[value_x view lo_place read_input] in First,Second |- *; rewrite First,Second; reflexivity.
       * destruct kind,half; exact Run.

@@ -137,9 +137,17 @@ Proof.
   { unfold emitted. rewrite Act,shift_lines. intro Empty. apply app_eq_nil in Empty as [Empty _].
     unfold shift_core,rshift_into in Empty. destruct y as [n|i|]; try discriminate.
     - apply app_eq_nil in Empty as [_ Empty]. apply app_eq_nil in Empty. discriminate (proj2 Empty).
-    - apply negb_true_iff in Active. apply app_eq_nil in Empty as [_ Empty].
-      replace (i mod (if half then 32 else 64)) with (count half i) in Empty by (destruct half; reflexivity).
-      rewrite Active in Empty. discriminate. }
+    - apply app_eq_nil in Empty as [Load Shift].
+      replace (i mod (if half then 32 else 64)) with (count half i) in Shift by (destruct half; reflexivity).
+      unfold active_count in Active. destruct (count half i =? 0); [|discriminate].
+      cbn [negb orb] in Active. unfold rload_into in Load. destruct t as [n|z|]; try discriminate.
+      + unfold needs_load in Active. destruct (nm_find n _) as [r|] eqn:R in Load.
+        * destruct (nm_find d _) as [dst|] in Load,Active; [|destruct r; discriminate].
+          rewrite R in Active. apply negb_true_iff in Active. cbn [target_full] in Load.
+          rewrite Active in Load. discriminate.
+        * unfold with_slot in Load. destruct (slot _ _) in Load; discriminate.
+      + unfold load_const_reg in Load. repeat match type of Load with
+        | context [if ?b then _ else _] => destruct b in Load end; discriminate. }
   split; [exact Bounds|]. split; [apply BufferedLet.advance; exact Skip|].
   unfold emitted. rewrite Act,shift_lines. intros Bound State.
   assert (Access : forall off z need, slot_access (context x) inner s m u off z need ->

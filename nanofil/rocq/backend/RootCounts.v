@@ -59,19 +59,19 @@ Theorem run_predicate_by {result : FileCall.exit_contract} {OutsideStep : OpenIR
 Proof.
   intros V Plain Keep Built. apply (run_let_homes_by w md os a ge route _); [|exact V|exact Plain|exact Keep|exact Built| |].
   { apply let_stays. intros rc d k op args Ok.
-    destruct (predicate_shape _ _ _ _ _ Ok) as (half & cc & suffix & x & y & p & q & -> & -> & -> & _).
-    destruct half; reflexivity. }
+    destruct (predicate_shape _ _ _ _ _ Ok) as (out & half & cc & suffix & x & y & p & q & -> & -> & -> & _).
+    destruct out,half; reflexivity. }
   - intros item ord eb off idx d k o args Act Ok.
-    destruct (predicate_shape _ _ _ _ _ Ok) as (half & cc & suffix & x & y & p & q & -> & -> & -> & Code & _).
-    split; [left; now left|]. apply no_resumes. unfold emitted. rewrite Act,(predicate_code _ _ _ _ _ _ _ _ _ Code).
+    destruct (predicate_shape _ _ _ _ _ Ok) as (out & half & cc & suffix & x & y & p & q & -> & -> & -> & Code & _).
+    split; [left; destruct out; auto|]. apply no_resumes. unfold emitted. rewrite Act,(predicate_code _ _ _ _ _ _ _ _ _ _ Code).
     rewrite !Forall_app. split.
     + split; [apply predicate_form|destruct cc; try discriminate; injection Code as <-; repeat constructor].
     + unfold write_back,slot_store,with_slot. destruct (nm_find d _); [|destruct (slot _ _)]; repeat constructor.
   - intros contract c entry pl rc idx f st locals cs b locs rest j m fuel d k o args u sy lo pm Skip Ok Plan Ctx Member Unique Home Input.
-    destruct (predicate_shape _ _ _ _ _ Ok) as (half & cc & suffix & x & y & p & q & -> & -> & -> & Code & X & Y & Dest).
+    destruct (predicate_shape _ _ _ _ _ Ok) as (out & half & cc & suffix & x & y & p & q & -> & -> & -> & Code & X & Y & Dest).
     pose (k := int_class half). set (z := width half).
     assert (K : scalar_class k) by (left; unfold k; destruct half; auto).
-    assert (Classes : op_arg_classes (Cmp cc k) W = Some [k;k]) by reflexivity.
+    assert (Classes : op_arg_classes (Cmp cc k) (int_class out) = Some [k;k]) by reflexivity.
     destruct (operand_value rc x p ge pm st c entry m u half X) as [Left A].
     { intros n E. subst x. exact (Input _ n k Classes (or_introl eq_refl) K). }
     destruct (operand_value rc y q ge pm st c entry m u half Y) as [Right B].
@@ -80,14 +80,15 @@ Proof.
       ltac:(rewrite <- (input_range z p u); apply wrap_range) ltac:(rewrite <- (input_range z q u); apply wrap_range)) as Bit.
     cbn zeta in Bit.
     match type of Bit with context [if ?test then _ else _] => set (bit := if test then 1 else 0) in Bit end.
-    cbn zeta. rewrite (predicate_code _ _ _ _ _ _ _ _ _ Code).
+    cbn zeta. rewrite (predicate_code _ _ _ _ _ _ _ _ _ _ Code).
     assert (NE : rcompare_flags rc k x y ++ bit_lines suffix (nm_find d (rc_reg rc)) <> []).
     { intro Empty. apply app_eq_nil in Empty as [_ Bad]. discriminate. }
     split; [intro E; apply app_eq_nil in E; exact (NE (proj1 E))|].
-    refine (finish_trace md c entry a ge pl rc f st locals cs b locs rest j m fuel d W _ _ u bit _
-      Skip Plan Ctx (or_introl (or_introl eq_refl)) Member Unique (Home Dest) _ _ NE _).
-    + unfold bit. destruct (condition_holds _ _); reflexivity.
-    + unfold pm,lo in A,B. unfold z in Bit. destruct half;
+    assert (Width : int_class out = W \/ int_class out = L) by (destruct out; auto).
+    refine (finish_trace md c entry a ge pl rc f st locals cs b locs rest j m fuel d (int_class out) _ _ u bit _
+      Skip Plan Ctx (or_introl Width) Member Unique (Home Dest) _ _ NE _).
+    + unfold bit. destruct out,(condition_holds _ _); reflexivity.
+    + unfold pm,lo in A,B. unfold z in Bit. destruct out,half;
         cbn -[value_x view lo_place read_input cond_bit] in A,B,Bit |- *; rewrite A,B;
         cbn -[cond_bit read_input]; rewrite Bit; reflexivity.
     + eapply trace_app; [eapply flags_trace; [exact Code|exact X|exact Y|exact Left|exact Right]|].
@@ -106,14 +107,13 @@ Proof.
   - intros x ord eb off idx d k o args Act Ok.
     destruct (widen_shape _ _ _ _ _ Ok) as (half & t & n & src & op & suf & to_a & -> & -> & -> & Form & _).
     split; [left; destruct half; auto|]. apply no_resumes. unfold emitted. rewrite Act,widen_code,Forall_app. split.
-    + unfold rext_into. rewrite Form. destruct (nm_find n _); [|apply Forall_app; split; [apply (stage_form _ _ _ true)|]];
-        destruct t,half; try discriminate; injection Form as <- <- <-; repeat constructor.
+    + exact (widen_form _ _ _ _ _ _ _ _ _ _ Form).
     + unfold write_back,slot_store,with_slot. destruct (nm_find d _); [|destruct (slot _ _)]; repeat constructor.
   - intros contract c entry pl rc idx f st locals cs b locs rest j m fuel d k o args u sy lo pm Skip Ok Plan Ctx Member Unique Home Input.
     destruct (widen_shape _ _ _ _ _ Ok) as (half & t & n & src & op & suf & to_a & -> & -> & -> & Form & Loc & Dest).
-    destruct (operand_value rc (Tmp n) src ge pm st c entry m u true Loc) as [Access Value].
-    { intros q E. injection E as <-. exact (Input [W] n W eq_refl (or_introl eq_refl) (or_introl (or_introl eq_refl))). }
-    destruct (widen_trace a c lo (cursor f st locals cs b (Let d (int_class half) (Ext t) [Tmp n]::locs ++ rest) j m fuel)
+    destruct (operand_value rc n src ge pm st c entry m u true Loc) as [Access Value].
+    { intros q E. subst n. exact (Input [W] q W eq_refl (or_introl eq_refl) (or_introl (or_introl eq_refl))). }
+    destruct (widen_trace a c lo (cursor f st locals cs b (Let d (int_class half) (Ext t) [n]::locs ++ rest) j m fuel)
       rc t half op suf to_a n src (nm_find d (rc_reg rc)) u Form Loc Access) as [NE Run].
     cbn zeta. rewrite widen_code. split; [intro E; apply app_eq_nil in E; exact (NE (proj1 E))|].
     refine (finish_trace md c entry a ge pl rc f st locals cs b locs rest j m fuel d (int_class half) _ _ u _ _

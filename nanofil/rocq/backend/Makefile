@@ -615,7 +615,8 @@ AMD64 = Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Asm Amd64Xmm Amd64Tota
   SelectJumpRead SelectJumpInput SelectPhiChecks SelectBufferInputs SelectBufferProtect SelectBufferTail \
   SelectBufferStep SelectSavedBuffer SelectSavedCell SelectSavedCall SelectSavedOpen SelectBufferCall \
   SelectDataChecks SelectValidExit SelectBranchChecks \
-  SelectFusedChecks SelectCopyItems SelectCompareItems SelectEntryStructure \
+  SelectFusedChecks SelectCopyItems SelectPointerCopyItems SelectCompareItems SelectExtendItems SelectShiftItems \
+  SelectLocalStructure SelectEntryStructure \
   SelectImagePrefix SelectImageMoves SelectImageHeader SelectImageOrdinary \
   SelectPairChecks SelectPairEncoding SelectPairForms SelectValidated
 

@@ -11,7 +11,7 @@ From Backend Require Import Asm Plan Layout Emit EmitOps Regs Amd64Word Amd64Mem
   Amd64StaticUsesLines Amd64File Located LocatedAllocation LocatedTyped Gimso SelectRep SelectFile
   SelectFragment SelectMoves SelectDriver SelectInv SelectLet SelectCompare SelectALU SelectSpill
   SelectArith SelectMemoryALU Fuse Amd64Compiled Amd64AuditCompiler Amd64EmitEffective.
-From Backend Require RegsProof.
+From Backend Require RegsProof SelectThree SelectStaged SelectScratch.
 From Backend Require Import SelectRouting.
 Import ListNotations.
 Local Open Scope string_scope.
@@ -35,7 +35,27 @@ Definition shortcut rc half t x y dst p q :=
           then true else false
       | None => false end
   | _,_,_ => false end.
-Definition fam_shortcut := let_family (spill_ok shortcut).
+
+(** A standalone binding can reuse the right operand's register. An
+    immediate add then needs no initial move, even when a word result
+    narrows a long input. A wide literal can go through RCX instead. *)
+Definition inplace_add rc half t x y dst p q := match t,p,q,dst with
+  | Plus,Literal n,FromReg r,Some d => hreg_eqb r d &&
+      match integer_immediate half n with
+      | Some iv => if same_lines (core rc half t x y dst)
+          [ins "add" (class_suffix half) [imm iv;reg (hreg_at d half)]] then true else false
+      | None => false end
+  | _,_,_,_ => false end.
+
+Definition reverse_count rc half t x y dst p := match p with
+  | Literal _ => SelectStaged.commutative t &&
+      (if same_lines (core rc half t x y dst) (core rc half t y x dst) then true else false) &&
+      (if same_lines (core rc half t y x dst) (SelectStaged.via_count rc half t y x dst false) then true else false)
+  | _ => false end.
+
+Definition binding rc half t x y dst p q := shortcut rc half t x y dst p q ||
+  inplace_add rc half t x y dst p q || reverse_count rc half t x y dst p.
+Definition fam_shortcut := let_family (spill_ok binding).
 
 Lemma copy_trace {rt code} (a : addresses rt code) c lo l half dst r u :
   trace a c lo l [copy_line half dst r] u
@@ -81,14 +101,12 @@ Proof.
       rewrite <- Same. unfold wrap at 1 2. rewrite Z.mul_mod_idemp_l by (pose proof (size_modulus_pos z); lia). exact Done.
 Qed.
 
-Theorem run_shortcut_by {result : FileCall.exit_contract} {OutsideStep : OpenIR.effect} w md outputs {rt} (a : addresses rt (output_lines outputs)) ge (route : routing a) :
-  validated md -> plain_module md -> no_dropped_reads md ->
-  force_pieces (module_code_allocated md) = Some outputs ->
-  (forall c l, SelectRuntime.ready w md c -> reached md ge c l -> located_operands (layout_of md) l) ->
-  linked_preserving_by w md outputs a ge allow_locals route (result:=result) fam_shortcut.
+Lemma binding_form code rc half t x y dst p q : binding rc half t x y dst p q = true ->
+  core rc half t x y dst <> [] /\
+  Forall (fun line => uninterrupted (outside_code code) line = true) (core rc half t x y dst).
 Proof.
-  apply (run_arithmetic_by w md outputs a ge route shortcut).
-  - intros rc half t x y dst p q Check. unfold shortcut in Check.
+  unfold binding. rewrite !orb_true_iff. intros [[Check|Check]|Check].
+  - unfold shortcut in Check.
     destruct t as [|[]],p,q; try discriminate;
       try (apply andb_true_iff in Check as [_ Check]);
       try (destruct (integer_immediate _ _) in Check; try discriminate);
@@ -100,7 +118,57 @@ Proof.
       | |- context [match nm_find ?n ?m with _ => _ end] => destruct (nm_find n m)
       | |- context [match slot ?cx ?key with _ => _ end] => destruct (slot cx key)
       end; repeat constructor.
-  - intros c lo l rc half t x y dst p q u _ Y _ _ Right. exact (shortcut_trace a c lo l rc half t x y dst p q u Y Right).
+  - unfold inplace_add in Check. destruct t,p,q,dst; try discriminate.
+    apply andb_true_iff in Check as [_ Check]. destruct (integer_immediate _ _); [|discriminate].
+    destruct (same_lines _ _) as [->|]; [split; [discriminate|repeat constructor]|discriminate].
+  - unfold reverse_count in Check. destruct p; try discriminate. rewrite !andb_true_iff in Check.
+    destruct Check as [[Comm Eq] Lines]. destruct (same_lines _ _) as [E|]; [|discriminate].
+    destruct (same_lines _ _) as [F|]; [|discriminate]. rewrite E,F. unfold SelectStaged.via_count.
+    split; [intro H; apply app_eq_nil in H; discriminate (proj2 H)|].
+    apply Forall_app. split; [|destruct t as [|[]]; repeat constructor].
+    apply Forall_app. split; [|apply SelectScratch.stage_form].
+    unfold rload_into,load_const_reg,with_slot; destruct y; repeat match goal with
+      | |- context [if ?b then _ else _] => destruct b
+      | |- context [match nm_find ?n ?m with _ => _ end] => destruct (nm_find n m)
+      | |- context [match slot ?cx ?key with _ => _ end] => destruct (slot cx key)
+      end; repeat constructor.
+Qed.
+
+Lemma binding_trace {rt code} (a : addresses rt code) c lo l rc half t x y dst p q u :
+  locate rc x = Some p -> locate rc y = Some q -> (t = Calc Opposite -> y = Const 0) ->
+  allowed rc c (lc_mem l) u (width half) p -> allowed rc c (lc_mem l) u (width half) q ->
+  binding rc half t x y dst p q = true ->
+  trace a c lo l (core rc half t x y dst) u (delivered u (target_reg dst)
+    (result_of t (width half) (read_input (width half) p u) (read_input (width half) q u))).
+Proof.
+  intros X Y _ Left Right. unfold binding. rewrite !orb_true_iff. intros [[Check|Check]|Check].
+  - exact (shortcut_trace a c lo l rc half t x y dst p q u Y Right Check).
+  - unfold inplace_add in Check. destruct t,p as [rp|off|n],q as [r|addr|m],dst as [d|]; try discriminate.
+    apply andb_true_iff in Check as [Same Check]. apply RegsProof.hreg_eqb_spec in Same. subst r.
+    destruct (integer_immediate half n) as [iv|] eqn:I; [|discriminate].
+    destruct (same_lines _ _) as [Eq|]; [|discriminate]. rewrite Eq.
+    assert (Bits : wrap (width half) iv = wrap (width half) n) by (destruct half; exact (RegsProof.imm32_congruent _ _ _ I)).
+    cbn [result_of read_input]. rewrite Z.add_comm, <- Bits.
+    apply (SelectThree.sum_trace a c lo l half (Some d) d (SImm iv)). apply inplace.
+    pose proof (displacement_fits half _ (selected_displacement _ _ _ I)) as Fit.
+    destruct half,d; unfold alu_size in Fit; lazy -[immediate_fits]; now rewrite Fit.
+  - unfold reverse_count in Check. destruct p as [| |n]; try discriminate. rewrite !andb_true_iff in Check.
+    destruct Check as [[Comm Eq] Lines]. destruct (same_lines _ _) as [E|]; [|discriminate]. rewrite E.
+    assert (Swap : forall z i j, result_of t z i j = result_of t z j i).
+    { intros. destruct t as [|[]]; try discriminate; cbn [result_of answer];
+        [now rewrite Z.add_comm|apply Z.land_comm|apply Z.lor_comm|apply Z.lxor_comm|now rewrite Z.mul_comm]. }
+    rewrite Swap. apply (SelectStaged.staged_trace a c lo l rc half t y x dst q (Literal n) u Y X Right Left).
+    unfold SelectStaged.staged. apply orb_true_iff. right. destruct t as [|[]]; try discriminate;
+      (destruct (same_lines _ (SelectStaged.via_count _ _ _ _ _ _ true)); [reflexivity|exact Lines]).
+Qed.
+
+Theorem run_shortcut_by {result : FileCall.exit_contract} {OutsideStep : OpenIR.effect} w md outputs {rt} (a : addresses rt (output_lines outputs)) ge (route : routing a) :
+  validated md -> plain_module md -> no_dropped_reads md ->
+  force_pieces (module_code_allocated md) = Some outputs ->
+  (forall c l, SelectRuntime.ready w md c -> reached md ge c l -> located_operands (layout_of md) l) ->
+  linked_preserving_by w md outputs a ge allow_locals route (result:=result) fam_shortcut.
+Proof.
+  exact (run_arithmetic_by w md outputs a ge route binding (binding_form _) (binding_trace a)).
 Qed.
 
 Theorem run_shortcut {result : FileCall.exit_contract} {OutsideStep : OpenIR.effect} w md outputs {rt} (a : addresses rt (output_lines outputs)) ge hs :

@@ -10,7 +10,7 @@ From Backend Require Import Asm Plan Layout Emit EmitOps Regs Amd64Word Amd64Mac
   Amd64Asm Amd64Flow Amd64Procedure Amd64AuditDecode Amd64AuditCompiler Amd64AllocatedHome
   Amd64StaticUsesLines Amd64File Located Gimso SelectRep SelectFile SelectFragment SelectMoves
   SelectDriver SelectInv SelectCompare Fuse Amd64Compiled LocatedAllocation LocatedTyped SelectLet SelectALU
-  SelectSpill SelectScratch.
+  SelectSpill SelectScratch Amd64EmitStack Amd64EmitEffective.
 From Backend Require Import SelectRouting.
 Import ListNotations.
 Local Open Scope string_scope.
@@ -98,17 +98,31 @@ Proof.
 Qed.
 
 Definition active_count half y := match y with Const i => negb (count half i =? 0) | _ => true end.
+
+(** A literal count can mask to zero. The load still runs unless
+    the input already occupies the target register at the right width.
+    A spilled result uses RAX, which never holds an input. *)
+Definition needs_load rc half x dst := match dst with
+  | None => true
+  | Some r => match x with
+    | Tmp n => match nm_find n (rc_reg rc) with
+      | Some q => negb (String.eqb (hreg64 q) (hreg64 r) && (negb half || temp_is_w rc n))
+      | None => true end
+    | _ => true end end.
+
 Definition shift_ok rc d k o args := match k,chosen_shift o,args with
   | (W|L),Some _,[x;y] => has_location rc d &&
     match locate rc x,locate rc y with
-    | Some _,Some _ => active_count (match k with W => true | _ => false end) y
+    | Some _,Some _ => let half := class_eqb k W in
+        active_count half y || needs_load rc half x (nm_find d (rc_reg rc))
     | _,_ => false end
   | _,_,_ => false end.
 Definition fam_shift := let_family shift_ok.
 
 Lemma shift_shape rc d k o args : shift_ok rc d k o args = true ->
   exists half kind x y p q, k = int_class half /\ o = shift_op kind /\ args = [x;y] /\
-    has_location rc d = true /\ locate rc x = Some p /\ locate rc y = Some q /\ active_count half y = true.
+    has_location rc d = true /\ locate rc x = Some p /\ locate rc y = Some q /\
+    (active_count half y || needs_load rc half x (nm_find d (rc_reg rc))) = true.
 Proof.
   unfold shift_ok. destruct (chosen_shift o) as [kind|] eqn:S; [|destruct k; discriminate].
   assert (o = shift_op kind) by (destruct o; try discriminate; injection S as <-; reflexivity). subst o.
@@ -130,8 +144,42 @@ Proof.
     [rewrite app_nil_r|]; destruct kind,half; reflexivity.
 Qed.
 
+(** When only the load remains, the next instruction can read the
+    whole result register. Even a 32-bit move establishes its high
+    bits because the processor clears them. *)
+Lemma load_result {rt code} (a : addresses rt code) c lo l rc x p half dst u :
+  locate rc x = Some p -> allowed rc c (lc_mem l) u (width half) p -> needs_load rc half x dst = true ->
+  let lines := rload_into rc x half (target_full dst) (target_low dst) in
+  lines <> [] /\ trace a c lo l lines u (delivered u (target_reg dst) (read_input (width half) p u)).
+Proof.
+  intros X Access Load lines. set (r := target_reg dst).
+  assert (Full : spells (target_full dst) r) by (destruct dst as [[]|]; reflexivity).
+  assert (Low : register (target_low dst) = Some (S32,r)) by (destruct dst as [[]|]; reflexivity).
+  assert (Move : moves a c lo l u lines (set_reg S64 r (read_input (width half) p u) u)).
+  { unfold lines,rload_into. unfold locate in X. destruct x as [n|i|]; try discriminate.
+    - rewrite <- (input_range _ p u), <- zero_upper, input_range.
+      destruct (nm_find n _) as [q|] eqn:Q.
+      + injection X as <-. destruct (String.eqb _ _ && _) eqn:Skip.
+        { destruct dst as [s|]; [|destruct q; discriminate].
+          unfold needs_load in Load. rewrite Q in Load. apply negb_true_iff in Load.
+          cbn [target_full] in Skip. congruence. }
+        eapply decoded_move with (i:=IMov (width half) (SReg (home_register q)) r);
+          [auto| |intros; discriminate|reflexivity].
+        pose proof (allocated_spelling q half) as Src. unfold spells in Full.
+        destruct half; unfold hreg_at,alu_size in Src; lazy -[register hreg32 hreg64 target_full target_low home_register r];
+          now rewrite Src,?Full,?Low.
+      + unfold with_slot. destruct (slot _ _) as [off|]; try discriminate. injection X as <-.
+        destruct Access as [entry Access]. exact (read_slot a c lo l rc entry off half _ _ r u Access Full Low).
+    - injection X as <-. exact (constant a c lo l u i half _ _ r Full Low). }
+  split; [destruct Move as (op & suf & args & -> & _); discriminate|].
+  eapply trace_move; [exact Move|]. split.
+  - split; [reflexivity|]. split; [reflexivity|]. intros. now apply get_set_reg_other.
+  - rewrite get_set_reg_same by easy. rewrite <- (input_range (width half) p u) at 1.
+    rewrite wrap_wider by (destruct half; cbn; lia). apply input_range.
+Qed.
+
 Lemma shift_trace {rt code} (a : addresses rt code) c lo l rc kind half x y p q dst u :
-  locate rc x = Some p -> locate rc y = Some q -> active_count half y = true ->
+  locate rc x = Some p -> locate rc y = Some q -> (active_count half y || needs_load rc half x dst) = true ->
   allowed rc c (lc_mem l) u (width half) p -> allowed rc c (lc_mem l) u S32 q ->
   let z := width half in let r := target_reg dst in let lines := shift_core rc kind half x y dst in
   lines <> [] /\ trace a c lo l lines u (delivered u r
@@ -155,9 +203,13 @@ Proof.
       unfold z. rewrite Other by (destruct dst as [s|]; [destruct s|]; discriminate).
       rewrite get_set_reg_same,wrap_narrower by (destruct half; cbn; lia). apply count_mask. }
     unfold r in Done. unfold z in Same. now rewrite Value,Same,Low in Done.
-  - injection Y as <-. unfold active_count in Active. apply negb_true_iff in Active.
+  - injection Y as <-. unfold active_count in Active.
     replace (i mod (if half then 32 else 64)) with (count half i) by (destruct half; reflexivity).
-    rewrite Active. split; [intro E; apply app_eq_nil in E; discriminate (proj2 E)|].
+    destruct (count half i =? 0) eqn:Zero.
+    { rewrite app_nil_r. apply Z.eqb_eq in Zero. cbn [read_input]. rewrite (proj2 (count_mask half i)),Zero.
+      destruct kind; unfold shifted; rewrite Z.pow_0_r,?Z.mul_1_r,?Z.div_1_r,?wrap_signed_at,?input_range;
+        exact (load_result a c lo l rc x p half dst u X Left Active). }
+    split; [intro E; apply app_eq_nil in E; discriminate (proj2 E)|].
     eapply trace_app; [exact (load_first a c lo l rc x p half dst u X Left)|]. intros v [Keep [Value _]].
     assert (Fit : 0 <= count half i < 256) by (pose proof (count_small half i); destruct half; cbn [width size_bits] in *; lia).
     apply trace_register. split; [destruct kind; reflexivity|]. eexists. split; [exact (immediate_shift a kind half dst _ Fit)|]. intro h.
@@ -248,9 +300,31 @@ Definition program := [IFunc ir_fn{ "export" "shift"(L %"x", W %"n") -> (RClass 
             %"q" : W = Shr %"p", %"j";
             %"r" : W = Shr %"q", %"k" => ret %"r"
 } }].
+
+(** Counts just below and above each width still emit a shift. At
+    the width itself the move disappears, except when the word result
+    needs to clear the high bits of a long. *)
+Definition boundaries := [IFunc ir_fn{ "export" "bounds"() -> (RClass W) {
+  @"entry": %"a" : L = Shl #7, #0;
+            %"b" : L = Shr %"a", #63;
+            %"c" : L = Sar %"b", #64;
+            %"d" : L = Shl %"c", #65;
+            %"e" : W = Sar %"d", #32;
+            %"f" : W = Shl %"e", #31;
+            %"g" : W = Shr %"f", #32;
+            %"h" : W = Shr %"g", #33 => ret %"h"
+} }].
 End CountExample.
 
 Example selected_shifts : Validate.valid CountExample.program = Some true /\
   match force_pieces (module_code_allocated CountExample.program) with Some _ => True | None => False end /\
   List.length (filter fam_shift (items CountExample.program)) = 19%nat.
+Proof. vm_compute. repeat split. Qed.
+
+Example masked_shifts : let md := CountExample.boundaries in
+  Validate.valid md = Some true /\
+  match force_pieces (module_code_allocated md) with Some _ => True | None => False end /\
+  map (fun x => (fam_shift x,match emitted x with [] => false | _ => true end))
+    (filter (fun x => match action x with Instruction _ _ _ _ => true | _ => false end) (items md)) =
+    [(true,true);(true,true);(false,false);(true,true);(true,true);(true,true);(false,false);(true,true)].
 Proof. vm_compute. repeat split. Qed.
