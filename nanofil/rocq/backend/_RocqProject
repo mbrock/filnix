@@ -3299,6 +3299,8 @@ SelectChoice.v
 SelectChoiceItems.v
 ColdImage.v
 ColdNamed.v
+FixedPolicy.v
+ColdFixedExternal.v
 ScalarInventory.v
 ScalarInventoryControl.v
 ScalarFrame.v

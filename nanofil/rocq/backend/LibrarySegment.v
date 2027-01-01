@@ -44,34 +44,35 @@ Qed.
 
 Section Import.
 Variable L : LinkedIR.links.
-Local Abbreviation OutsideStep := (LinkedIR.E_link_roots extra L).
+Variable OutsideStep leaf : OpenIR.effect.
+Hypothesis LinkReply : LibraryMixed.bridge (extra:=extra) L leaf OutsideStep.
 Local Abbreviation allow_locals := true.
 Context (w : SelectRuntime.world) (md : Syntax.module) (os : list (list (list line)))
   {rt : linkage} (a : addresses rt (output_lines os)) (ge : genv)
   (table : LibraryOffer.manifest) (c : function_call).
 Let base := call_machine c.
 Let lo := layout_of md.
-Local Abbreviation result := (ReturnCut.result (extra:=extra) L w ge).
+Local Abbreviation result := (ReturnCut.result_by (Gimso.ir_runs OutsideStep) w ge).
 Let cut := cuts os md.
 Let routed mode := rep os md (tracking OutsideStep md ge (fun _ => True) (Lift.recorded (extra:=extra) w L (inv_by w md os a ge true mode))).
 Let via mode := run_by mode (OutsideStep:=OutsideStep) FileCall.owned result ge lo cut (routed mode) c.
 
-Definition route l call sig addr dest :=
+Definition route_by l call sig addr dest :=
   (SelectRuntime.outside_name md (site_name call) /\ row w a ge table call sig addr /\
-    LibraryOffer.contract (extra:=extra) w a ge table md c /\ L ge (site_name call) = None) \/
+    LibraryOffer.contract_at leaf w a ge table md c call /\ L ge (site_name call) = None) \/
   (site_name call = free_name /\ dest = General (SelectResult.Plain None) /\ (exists src, site_args call = [Arg P src]) /\
     local_objects (lf_fn (lc_frame l)) = [] /\ ge_free ge = free_res /\ SelectFree.free_library w a ge).
 
 (** A registered free operation has its own rule for preserving local
     objects. Only other library calls need the caller's saved rows. *)
-Lemma thunk_segment_when mode l call sig addr start exit resume pl rc dest parent before ls entry xs zs K ro arrays initial pc :
+Lemma thunk_when_effect mode l call sig addr start exit resume pl rc dest parent before ls entry xs zs K ro arrays initial pc :
   let n := site_name call in let args := site_args call in let f := lf_fn (lc_frame l) in
   let pop := import_pop args in let lines := setup n sig args in let fast := (start + List.length lines)%nat in
   let moves := (release pop ++ rfast_result rc Registers (channels_of dest))%list in let last := (resume + List.length moves)%nat in
   let links := frame_link rc parent :: ls in
   SelectRuntime.honest w rt ->
-  SelectRuntime.fast_object w n = Some (sig,addr) -> route l call sig addr dest ->
-  ExitHistory.trace w OutsideStep (call_memory c) (lc_mem l) ->
+  SelectRuntime.fast_object w n = Some (sig,addr) -> route_by l call sig addr dest ->
+  ExitHistory.trace w (LinkedIR.E_link_roots extra L) (call_memory c) (lc_mem l) ->
   open_reached OutsideStep md ge c l ->
   stays_on mode lines -> (forall u, SelectRuntime.word_at u (get_reg S64 RSI u) = addr -> stays mode fast_line u) ->
   inv_by w md os a ge allow_locals mode c initial pc before -> balance w allow_locals c (lc_frame l) (lc_callers l) (lc_mem l) ->
@@ -125,7 +126,7 @@ Proof.
     specialize (LocalFast u Word).
     set (k := address_of a (S fast)). set (child := push_address u k).
     destruct (Packet k) as (Saves & Size & Al & Map' & Same & TLS & Lim & Passed). fold child in Saves,Size,Al,Map',Same,TLS,Lim,Passed.
-    unfold route in Route. fold n args f in Route.
+    unfold route_by in Route. fold n args f in Route.
     destruct Route as [(_ & (r & Row & Tag & Target & Classes & Return & Find & Global & Free & _ & Get & Key & EntryFor) & Imports & Miss)|
       (Name & -> & [src Args] & Objects & FreeOp & Find & Global & Free & _ & _ & (target' & Obj & Local & External) & Lib)].
     2: {
@@ -168,9 +169,9 @@ Proof.
         Program Ready Reach Replay Control Objects At Res Site Honest Access Word Local External Label Addr Plan Ctx Framed NZ State Back
         Suspended ltac:(lia) SavedU ThreadU Top ChainU Links BackU Frames AllU HeapU Classified FreeU Offer (Lib _ _ _ _ _ _ _ Offer)) as Transfer.
       unfold last,moves in Cut,Next. unfold moves in Tail. rewrite Pop in Tail,Cut,Next.
-      pose proof (LibraryFree.receipt (extra:=extra) L w md os a ge c parent rc resume l call _ exit fast u src result
+      pose proof (LibraryFree.receipt (extra:=extra) OutsideStep L w md os a ge c parent rc resume l call _ exit fast u src result
         FreeOp Find Global (proj1 Control) (proj1 (proj2 Site)) Paid Transfer) as Returned.
-      exact (LibraryCut.import_return_by (extra:=extra) L w md os a ge c mode parent rc (General (SelectResult.Plain None)) 0 resume l call _ exit fast u initial pc before LocalFast Inv Reserve Tail Cut Next End Label Pair Returned Actual). }
+      exact (LibraryCut.import_effect (extra:=extra) L OutsideStep w md os a ge c mode parent rc (General (SelectResult.Plain None)) 0 resume l call _ exit fast u initial pc before LocalFast Inv Reserve Tail Cut Next End Label Pair Returned Actual). }
     set (b := Binding (LibraryMixed.key n r) (mkFunc n n (Abi.result_ret (site_result call))
       (map (fun k => (k,n)) (map arg_class args)) []) ge).
     assert (Params : map fst (fn_params (callee b)) = map arg_class args).
@@ -247,11 +248,11 @@ Proof.
       { eapply transfer_mixed; [exact Pack|]. intros lw cap Root.
         eapply home_change; [eassumption|reflexivity|auto|auto|auto|exact Meta]. }
       exact (SelectCrossCaller.sources_from_live w F (SelectImport.invoke b xs (lc_mem l) u k) _ _ _ _ _ _ Small Params Passed). }
-    destruct (LibraryRegistered.outside_call_run (extra:=extra) (allow_locals:=allow_locals) (result:=result) L w md os a ge table c l call b fast u entry parent before pl rc ls K ro arrays dest xs zs (out n sig) exit resume
+    destruct (LibraryRegistered.outside_call_run (extra:=extra) (allow_locals:=allow_locals) (result:=result) L OutsideStep leaf LinkReply w md os a ge table c l call b fast u entry parent before pl rc ls K ro arrays dest xs zs (out n sig) exit resume
       Program Ready Reach Replay Control LocalState (Effects Free) Site Imports Miss Paid Origin Link Here Jump Label Addr (proj1 Floor) Plan Ctx Framed NZ Home Res State Back
       Suspended SP Saves Size Room Packed Passed Al Back' Lim TLS Heap' Free' Chain' Top Frames All' Arrays Rows Links Registered
       (SelectRuntime.linked_origins _ _ Honest) Scan) as (_ & _ & Transfer).
-    exact (LibraryCut.import_return_by (extra:=extra) L w md os a ge c mode parent rc dest pop resume l call _ exit fast u initial pc before LocalFast Inv Reserve Tail Cut Next End Label Pair Transfer Actual). }
+    exact (LibraryCut.import_effect (extra:=extra) L OutsideStep w md os a ge c mode parent rc dest pop resume l call _ exit fast u initial pc before LocalFast Inv Reserve Tail Cut Next End Label Pair Transfer Actual). }
   rewrite Clear by lia. unfold via.
   refine (placed_local (OutsideStep:=OutsideStep) mode c ge lo cut (routed mode) _ fast l _ lines start l entry
     LocalSetup (rt_refl _ _ _) Setup eq_refl ltac:(intros; apply Clear; unfold fast in *; lia) Run).
@@ -260,14 +261,14 @@ Qed.
 
 (** Callers that already supply every row can use the same rule
     without inspecting the name of the library function. *)
-Lemma thunk_segment_by mode l call sig addr start exit resume pl rc dest parent before ls entry xs zs K ro arrays initial pc :
+Lemma thunk_effect mode l call sig addr start exit resume pl rc dest parent before ls entry xs zs K ro arrays initial pc :
   let n := site_name call in let args := site_args call in let f := lf_fn (lc_frame l) in
   let pop := import_pop args in let lines := setup n sig args in let fast := (start + List.length lines)%nat in
   let moves := (release pop ++ rfast_result rc Registers (channels_of dest))%list in let last := (resume + List.length moves)%nat in
   let links := frame_link rc parent :: ls in
   SelectRuntime.honest w rt ->
-  SelectRuntime.fast_object w n = Some (sig,addr) -> route l call sig addr dest ->
-  ExitHistory.trace w OutsideStep (call_memory c) (lc_mem l) ->
+  SelectRuntime.fast_object w n = Some (sig,addr) -> route_by l call sig addr dest ->
+  ExitHistory.trace w (LinkedIR.E_link_roots extra L) (call_memory c) (lc_mem l) ->
   open_reached OutsideStep md ge c l ->
   stays_on mode lines -> (forall u, SelectRuntime.word_at u (get_reg S64 RSI u) = addr -> stays mode fast_line u) ->
   inv_by w md os a ge allow_locals mode c initial pc before -> balance w allow_locals c (lc_frame l) (lc_callers l) (lc_mem l) ->
@@ -296,8 +297,14 @@ Lemma thunk_segment_by mode l call sig addr start exit resume pl rc dest parent 
   SelectLibraryLocals.prior_frames w md c l parent before ls K ro -> Forall2 (waiting w md K (lc_mem l) ro entry) (waiting_calls l call) links -> via mode (cut start) l start entry.
 Proof.
   intros n args f pop lines fast moves last links Honest Object Route Paid Actual LocalSetup LocalFast Inv Reserve Reach Replay Control LocalState Homes Effects.
-  exact (thunk_segment_when mode l call sig addr start exit resume pl rc dest parent before ls entry xs zs K ro arrays initial pc
+  exact (thunk_when_effect mode l call sig addr start exit resume pl rc dest parent before ls entry xs zs K ro arrays initial pc
     Honest Object Route Paid Actual LocalSetup LocalFast Inv Reserve Reach Replay Control LocalState Homes (fun _ => Effects)).
 Qed.
 End Import.
+Definition route L w md os {rt} (a : addresses rt (output_lines os)) :=
+  route_by L (OpenIR.E_roots extra) w md os a.
+Definition thunk_segment_when L w md os {rt} (a : addresses rt (output_lines os)) :=
+  thunk_when_effect L _ _ (LibraryMixed.ordinary (extra:=extra) L) w md os a.
+Definition thunk_segment_by L w md os {rt} (a : addresses rt (output_lines os)) :=
+  thunk_effect L _ _ (LibraryMixed.ordinary (extra:=extra) L) w md os a.
 End PrivateRoots.

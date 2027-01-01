@@ -201,7 +201,7 @@ Proof.
         pose proof (Rows (b_label b) rest (b_jump b)) as Named.
         unfold ge,md in Imports,Named. rewrite Listing in Imports,Named.
         pose proof Named as (r & _ & _ & _ & _ & _ & _ & _ & _ & Object & _).
-        exists lib. split; [exact Object|]. left. repeat (first [assumption|split]). }
+        exists lib. split; [exact Object|]. left. split; [assumption|]. split; [exact Named|]. split; [exact (Imports (mkCallSite (b_label b) res name args rest (b_jump b)))|exact Miss]. }
   destruct Paths as [(other & dst & point & Object & Route & Rows & External)|Library].
   { destruct (Rows _ _ res args sig dst External Member InBlock InCall Object)
     as (binding & Row & Find & Global & NotFree & Named & Ret & Params & Impl).

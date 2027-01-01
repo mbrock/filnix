@@ -25,13 +25,12 @@ Local Open Scope Z_scope.
 
 (** A caller that tracks only linked execution can forget the boundary
     check once it has extended its path with the returned step. *)
-Lemma ordinary extra L md ge c l (state : function_call -> lconfig -> nat -> machine -> Prop) :
-  let E := LinkedIR.E_link_roots extra L in
-  open_reached E md ge c l -> forall next, ServicePrefix.edge extra L md ge l next ->
+Lemma ordinary E md ge c l (state : function_call -> lconfig -> nat -> machine -> Prop) :
+  open_reached E md ge c l -> forall next, ServicePrefix.edge_by md ge E l next ->
   open_lstep E ge (layout_of md) l next /\ (forall pc v, state c next pc v ->
     SelectTrack.tracking E md ge (fun _ => True) state c next pc v).
 Proof.
-  intros E Path next [Move _].
+  intros Path next [Move _].
   assert (Actual : open_lstep E ge (layout_of md) l next).
   { destruct Move as [l next Core|l s xs o m e a b d lf pm ir Lose Site Args [Run _] Bind During Write].
     - now apply located_core.
@@ -53,18 +52,19 @@ Let files := NextChoice.image raw (DirectManifest.owner providers) V.
 Variable parent : SelectRuntime.footprint.
 Let w := ImageViews.active_world V i parent.
 Let L := NextChoice.links files (DirectManifest.owner providers).
+Variable E : OpenIR.effect.
+Hypothesis Erase : LinkedIR.includes E (LinkedIR.E_link_roots extra L).
 Context (md : Syntax.module) (os : list (list (list line)))
   {rt : linkage} (a : addresses rt (output_lines os)) (ge : genv) (table : imports) (c : function_call).
 Context (mode : routing a).
-Let result := ReturnCut.result (extra:=extra) L w ge.
+Let result := ReturnCut.result_by (Gimso.ir_runs E) w ge.
 Let base := call_machine c.
 Let lo := layout_of md.
 Let cut := cuts os md.
-Let E := LinkedIR.E_link_roots extra L.
 Let recorded := Lift.recorded (extra:=extra) w L (inv_by w md os a ge true mode).
 Variable post : function_call -> lconfig -> nat -> machine -> Prop.
 Let rel := rep os md post.
-Let carry l := forall next, ServicePrefix.edge extra L md ge l next ->
+Let carry l := forall next, ServicePrefix.edge_by md ge E l next ->
   open_lstep E ge lo l next /\ (forall pc v, recorded c next pc v -> post c next pc v).
 
 (** The caller uses the same returned memory to recover its saved
@@ -85,9 +85,9 @@ Lemma cross_by l site b xs zs s u pl rc d symbol p v start initial :
     SelectRun.request (policy_of mode) c p (ins0 "call" [sym symbol]) v accept /\
     forall t, accept t -> exists o last,
       SelectIndirectExit.returned_at F (SelectRuntime.rebind w D) inner k t site o last true /\
-      Joint.receipt (extra:=extra) raw V providers i parent l site xs o last) ->
+      Joint.receipt_by raw V providers E i parent l site xs o last) ->
   SelectRuntime.honest w rt -> inv_by w md os a ge true mode c initial start u ->
-  carry l -> ExitHistory.trace w E (call_memory c) (lc_mem l) ->
+  carry l -> ExitHistory.trace w (LinkedIR.E_link_roots extra L) (call_memory c) (lc_mem l) ->
   LiveReturn.suspended (extra:=extra) raw V providers i parent c l site xs ->
   SelectInv.balance w true c (lc_frame l) (lc_callers l) (lc_mem l) -> open_reached LinkedIR.E_boundary md ge c l ->
   open_replay LinkedIR.E_boundary md ge c l -> frame_ready l -> SelectLocalState.live w md c l u ->
@@ -184,9 +184,9 @@ Proof.
   - exact Offer.
   - intros t AcceptedAt _. destruct (Answer t AcceptedAt) as (o & m & Delivered & Receipt).
     pose proof (mixed_values _ _ _ _ _ _ _ _ ge Given) as Args.
-    destruct (LiveReturn.resume (extra:=extra) raw V providers i parent c l site xs o m Susp Receipt) as [Shift Scope].
+    destruct (LiveReturn.resume (extra:=extra) raw V providers i parent c l site xs o m Susp (conj (conj (Erase _ _ _ _ _ _ (proj1 (proj1 Receipt))) (proj2 (proj1 Receipt))) (proj2 Receipt))) as [Shift Scope].
     destruct Receipt as (Accepted & Paid & _). fold files in Accepted. rewrite Listing in Accepted. cbn [SelectCrossEdge.env] in Accepted.
-    pose proof (ExitHistory.returned w E _ _ _ _ _ _ _ Before Accepted Paid) as Trace.
+    pose proof (ExitHistory.returned w (LinkedIR.E_link_roots extra L) _ _ _ _ _ _ _ Before (conj (Erase _ _ _ _ _ _ (proj1 Accepted)) (proj2 Accepted)) Paid) as Trace.
     assert (Pending : local_objects f <> [] -> SelectLocalPrefix.declarations (site_rest site) <> [] -> forall low z,
       fst (SelectRuntime.local_space w) <= low -> SelectLocalSpace.room (low,snd (SelectRuntime.local_space w)) (lc_mem l) z ->
       SelectLocalSpace.room (low,snd (SelectRuntime.local_space w)) m z).
@@ -197,13 +197,13 @@ Proof.
       Amount State Back Saved Pos Room Child Frames Reserve New (SelectRuntime.linked_origins _ _ Honest) Away Context Delivered) as Return.
     destruct (DirectReturn.resume_by (extra:=extra) (OutsideStep:=E) w md os a ge c L true mode s rc d pop (S p) l site t initial start u m
       (LinkedIR.accepted E) post Inv Reserve Trace Tail Done Next Return
-      (fun st Move => let H := Actual _ (ServicePrefix.receipt extra L md ge l (resume_at l site m st) site xs o Move Accepted) in
+      (fun st Move => let H := Actual _ (ServicePrefix.receipt_by md ge E l (resume_at l site m st) site xs o Move Accepted) in
         conj (proj1 H) (proj2 H last)))
       as (next & Step & Run). exists next. split; [exact Step|]. now apply as_tree.
 Qed.
 Let accepts l site xs b F D inner k t := SelectCrossProtect.slots_at c t /\ exists o last,
   SelectFramedSafety.delivered_open_with E F (SelectRuntime.rebind w D) (environment b) inner k t o last /\
-  Joint.receipt (extra:=extra) raw V providers i parent l site xs o last.
+  Joint.receipt_by raw V providers E i parent l site xs o last.
 
 (** A compiled provider supplies the full execution that produced
     the result. We use its final registers and memory at the return
@@ -220,7 +220,7 @@ Lemma cross l site b xs zs s u pl rc d sig symbol p v start initial :
     SelectRun.leaves (policy_of mode) (ins0 "call" [sym symbol]) v = true /\
     SelectRun.request (policy_of mode) c p (ins0 "call" [sym symbol]) v (accepts l site xs b F D inner k)) ->
   SelectRuntime.honest w rt -> inv_by w md os a ge true mode c initial start u ->
-  carry l -> ExitHistory.trace w E (call_memory c) (lc_mem l) ->
+  carry l -> ExitHistory.trace w (LinkedIR.E_link_roots extra L) (call_memory c) (lc_mem l) ->
   LiveReturn.suspended (extra:=extra) raw V providers i parent c l site xs ->
   SelectInv.balance w true c (lc_frame l) (lc_callers l) (lc_mem l) -> open_reached LinkedIR.E_boundary md ge c l ->
   open_replay LinkedIR.E_boundary md ge c l -> frame_ready l -> SelectLocalState.live w md c l u ->

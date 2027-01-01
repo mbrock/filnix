@@ -22,7 +22,8 @@ Context {extra : list Values.ptr}.
 Section Outside.
 Context {allow_locals : bool}.
 Variable L : LinkedIR.links.
-Local Abbreviation OutsideStep := (LinkedIR.E_link_roots extra L).
+Variable OutsideStep leaf : OpenIR.effect.
+Hypothesis LinkReply : LibraryMixed.bridge (extra:=extra) L leaf OutsideStep.
 Context (w : SelectRuntime.world) (md : Syntax.module) (os : list (list (list line)))
   {rt : linkage} (a : addresses rt (output_lines os)) (ge : genv) (table : LibraryOffer.manifest) (c : function_call).
 Let lo := layout_of md.
@@ -32,7 +33,7 @@ Context {result : FileCall.exit_contract}.
 Definition after_import parent rc dest pop resume l site out exit pc (dst : option target) last v :=
   dst = None /\ last = l /\ fragment result a c ge lo (fun jmp here u => jmp = Some (Named out) /\ here = l /\
     fragment result a c ge lo (fun ret at_ret t => ret = Some (Resume resume) /\ at_ret = l /\
-      LibraryReceipt.back_at (ExitHistory.trace w OutsideStep (call_memory c)) (allow_locals:=allow_locals) (OutsideStep:=OutsideStep) (result:=result) w md os a ge c parent rc dest pop resume l site t) epilogue exit here u) [ins0 "jmp" [sym out]] (S pc) last v.
+      LibraryReceipt.back_at (ExitHistory.trace w (LinkedIR.E_link_roots extra L) (call_memory c)) (allow_locals:=allow_locals) (OutsideStep:=OutsideStep) (result:=result) w md os a ge c parent rc dest pop resume l site t) epilogue exit here u) [ins0 "jmp" [sym out]] (S pc) last v.
 
 Theorem outside_call_run l site b pc u entry parent before pl rc ls K ro arrays dest xs zs out exit resume :
   let lf := lc_frame l in let f := lf_fn lf in let pm := lo_place lo f in
@@ -41,8 +42,8 @@ Theorem outside_call_run l site b pc u entry parent before pl rc ls K ro arrays 
   let pop := import_pop (site_args site) in
   program_ok md ge -> SelectRuntime.ready w md c -> open_reached LinkedIR.E_boundary md ge c l -> open_replay LinkedIR.E_boundary md ge c l ->
   frame_ready l -> SelectLocalState.live w md c l before -> LibraryReceipt.rows (extra:=extra) allow_locals md ge l site xs ->
-  external_site ge (config_of lo l) site -> LibraryOffer.contract (extra:=extra) w a ge table md c ->
-  L ge (site_name site) = None -> ExitHistory.trace w OutsideStep (call_memory c) (lc_mem l) ->
+  external_site ge (config_of lo l) site -> LibraryOffer.contract_at leaf w a ge table md c site ->
+  L ge (site_name site) = None -> ExitHistory.trace w (LinkedIR.E_link_roots extra L) (call_memory c) (lc_mem l) ->
   SelectCrossMap.provenance w md c F inner ->
   LibraryOffer.identified w a ge table site b u -> nth_error (output_lines os) pc = Some fast_line ->
   nth_error (output_lines os) (S pc) = Some (ins0 "jmp" [sym out]) ->
@@ -98,7 +99,7 @@ Proof.
     eq_refl Rows Trace
     ltac:(fold base child; lia) TLS ltac:(intros x H; destruct (Borrow x H); [left; lia|right; now right])
     ltac:(intros x X; apply Away; fold base in X; lia)) as ([thread Confined] & Number & Caches & Hide & Alive).
-  specialize (Honest _ _ _ _ _ _ _ thread D Entry). destruct Entry as (_ & _ & _ & _ & _ & _ & Valid & Enter & _).
+  specialize (Honest _ _ _ _ _ _ thread D Entry). destruct Entry as (_ & _ & _ & _ & _ & _ & Valid & Enter & _).
   assert (Reg : registered_at w thread inner F D).
   { split; [|split; [intros; reflexivity|split; [intros; reflexivity|split; [intros; reflexivity|split; intros; reflexivity]]]].
     split; [exact Confined|]. split; [exact Number|]. split; [exact Caches|].
@@ -129,8 +130,10 @@ Proof.
   apply String.eqb_neq in Check. rewrite Check. unfold helper_result.
   destruct (call_helper rt (symbol_name b) u) as [v|].
   2: { destruct Honest as (why & Stop & Allowed). unfold without_return,runtime_stop. rewrite Stop. now left. }
-  destruct Honest as (o & m & Delivery & Effect).
-  destruct (LibraryMixed.through (extra:=extra) _ _ _ _ _ _ _ _ _ Miss Before Effect) as (Safe & _ & After & _).
+  destruct Honest as (o & m & Delivery & Reply).
+  pose proof (LibraryMixed.forget L leaf OutsideStep LinkReply _ _ _ _ _ _ Reply) as Effect.
+  destruct (LibraryMixed.through (extra:=extra) _ _ _ _ _ _ _ _ _ Miss Before Effect) as (Old & _ & After & _).
+  pose proof (LibraryMixed.accept L leaf OutsideStep LinkReply _ _ _ _ _ _ Miss (conj Reply (proj2 Old))) as Safe.
   pose proof (SelectLibrary.library_preserves w _ _ _ _ _ _ (PrivateHeap.effect_arguments _ _ _ _ _ _ _ Effect)) as Reserve.
   assert (ReturnType : fn_ret (callee b) = type_of rc dest).
   { rewrite Ret,Res. destruct dest as [[[d|]|d]|p d|x y]; reflexivity. }
@@ -148,7 +151,7 @@ Proof.
     Site (SelectMixed.mixed_values _ _ _ _ _ _ _ _ _ Given)
     Safe Plan Ctx Framed NZ Home Res State Map Suspended SP Room Saves TLS Top Chain Frames Heap Origins Away Valid
     eq_refl eq_refl BP Regs Head Child (or_introl Result) ltac:(intros p Eq; subst o; exact Root) New Lock' Back' Limit' Slots Held Reserve
-    (ExitHistory.trace w OutsideStep (call_memory c)) After) as [Saved Done].
+    (ExitHistory.trace w (LinkedIR.E_link_roots extra L) (call_memory c)) After) as [Saved Done].
   exists l. split; [apply rt_refl|]. left. split; [reflexivity|]. split; [reflexivity|]. split; [reflexivity|].
   apply jump_line with (last:=l); [now exists exit|apply rt_refl|]. split; [reflexivity|]. split; [reflexivity|].
   pose proof (get_reg_range S64 RSP child) as Nonneg. fold (stack child) in Nonneg.

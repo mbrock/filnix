@@ -602,7 +602,7 @@ AMD64 = Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Asm Amd64Xmm Amd64Tota
   RemoteFixed RemoteSelect RemoteFixedSite SenderHistory PortableCrossing RemoteListing FixedSlots PortableStart PortableSafety RemoteFixedControl FixedSlotsControl RemoteShort RemoteTransfer \
   ColdOutsideProvider ColdPointerCut ColdPointerPass PointerEdge PointerMode ColdDynamic \
   SelectObligations ColdStartup ColdStartupControl SelectOrigin SelectChoice SelectChoiceItems \
-  ColdImage ColdNamed \
+  ColdImage ColdNamed FixedPolicy ColdFixedExternal \
   CallLocations CallLocationsControl \
   ScalarInventory ScalarInventoryControl ScalarFrame ScalarFrameControl SelectResidual SelectDischarge \
   SelectJumpRead SelectJumpInput SelectDataChecks SelectValidExit SelectBranchChecks SelectValidated

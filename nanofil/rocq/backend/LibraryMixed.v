@@ -122,4 +122,18 @@ Proof.
   pose proof (ExitHistory.returned _ _ _ _ _ _ _ _ _ Before Accept Paid) as After.
   exact (conj Accept (conj Paid (conj After (ExitHistory.account _ _ _ _ After)))).
 Qed.
+
+(** The helper returns once. Its reply must both preserve the caller's
+    roots and supply the effect that resumes the linked program. *)
+Record bridge (L : LinkedIR.links) (leaf linked : OpenIR.effect) : Prop := Bridge {
+  forget : LinkedIR.includes leaf (E_roots extra);
+  accept : forall ge site xs m o t, L ge (site_name site) = None ->
+    LinkedIR.accepted leaf ge site xs m o t -> LinkedIR.accepted linked ge site xs m o t
+}.
+
+Lemma ordinary L : bridge L (E_roots extra) (LinkedIR.E_link_roots extra L).
+Proof.
+  split; [intros ? ? ? ? ? ? H; exact H|].
+  intros ge site xs m o t Miss [Reply Bound]. split; [exists O; now split|exact Bound].
+Qed.
 End PrivateRoots.

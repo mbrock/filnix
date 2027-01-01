@@ -9,17 +9,14 @@ From Backend Require Import Asm Layout Amd64Word Amd64Machine Amd64Flow Amd64Pro
 From Backend Require DirectManifest NextChoice Joint BufferedOrigin BufferedEvent ColdReply LibraryChoice
   LibraryOffer DeliveryProof SelectFile ImageRedirect.
 Local Open Scope Z_scope.
+From Backend Require ColdProduce ColdLinked.
 Section Fixed.
 Context {extra : list Values.ptr}.
-Definition contract w {rt code} (a : addresses rt code) ge lib md origin site :=
-  forall b xs m pc u F thread D, LibraryOffer.offered w a ge lib md origin site b xs m pc u F ->
-  let k := address_of a (S pc) in let inner := invoke b xs m u k in
-  registered_at w thread inner F D ->
-  match call_helper rt (symbol_name b) u with
-  | Some v => ColdReply.receive (extra:=extra) w ge site xs m F D inner k v
-  | None => exists why, helper_stop rt (symbol_name b) u = Some why /\
-      SelectFile.runtime_exception (RuntimeStop (symbol_name b) why) u
-  end.
+Definition contract w {rt code} (a : addresses rt code) ge lib md origin :=
+  LibraryOffer.contract_at (ColdProduce.leaf extra) w a ge lib md origin.
+
+Lemma bridge L : LibraryMixed.bridge (extra:=extra) L (ColdProduce.leaf extra) (ColdLinked.framed extra L).
+Proof. split; [intros ? ? ? ? ? ? H; exact (proj1 H)|exact (ColdProduce.accept extra L)]. Qed.
 
 Context {count:nat}.
 Local Abbreviation id := (Fin.t count).

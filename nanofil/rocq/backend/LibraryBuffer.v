@@ -23,12 +23,13 @@ Section PrivateRoots.
 Context {extra : list Values.ptr}.
 Section Buffer.
 Variable L : LinkedIR.links.
-Local Abbreviation OutsideStep := (LinkedIR.E_link_roots extra L).
+Variable OutsideStep leaf : OpenIR.effect.
+Hypothesis LinkReply : LibraryMixed.bridge (extra:=extra) L leaf OutsideStep.
 Local Abbreviation allow_locals := true.
 Context (w : world) (md : Syntax.module) (os : list (list (list line))) {rt : linkage}
     (a : addresses rt (output_lines os)) (ge : genv) (table : imports) (c : function_call).
-Local Abbreviation result := (ReturnCut.result (extra:=extra) L w ge).
-Theorem library_segment (mode : routing a)
+Local Abbreviation result := (ReturnCut.result_by (Gimso.ir_runs OutsideStep) w ge).
+Theorem library_effect (mode : routing a)
     s u pc f st locals label lead rest j cs m fuel pl rc d n sig args xs zs b obj addr :
   let tag := SigNumber sig in
   let code := output_lines os in let base := call_machine c in let lo := layout_of md in
@@ -43,8 +44,8 @@ Theorem library_segment (mode : routing a)
   let resume := SelectCall.continuation false (pc + List.length (SelectMixedCaller.setup rc ws))%nat in
   let moves := release pop ++ rfast_result rc Registers (channels_of d) in let last := (resume + List.length moves)%nat in
   let R := fun lw cap => forall K ro, active_demands w md c initial u K ro -> home_lower w K m ro u lw cap in
-  honest w rt -> SelectLibrary.library_imports w md a ge table (E_roots extra) c -> unique_labels code = true ->
-  L ge n = None -> ExitHistory.trace w OutsideStep (call_memory c) m -> open_reached OutsideStep md ge c l ->
+  honest w rt -> SelectLibrary.library_imports w md a ge table leaf c -> unique_labels code = true ->
+  L ge n = None -> ExitHistory.trace w (LinkedIR.E_link_roots extra L) (call_memory c) m -> open_reached OutsideStep md ge c l ->
   stays_on mode lines -> stays_on mode (SelectOutsideForm.setup n sig args) ->
   (forall v, word_at v (effective_address (mkAddress RSI 8) v) = addr -> stays mode generic_line v) ->
   reaches mode c pc u -> inv_by w md os a ge allow_locals mode c initial pc u -> active_frame w md os a c s initial u ->
@@ -81,7 +82,7 @@ Proof.
   change (8 + 8 * Zlength ws <= alloc) in Fit. change (alloc mod 16 = 0) in Align.
   rewrite Zlength_correct,Width in Fit.
   assert (Room : import_room args = true) by (unfold import_room,stack_slack; apply Z.leb_le; fold pop alloc; lia).
-  refine (LibraryTransmit.transmit_segment_by (extra:=extra) L w md os a ge c mode (ReturnCut.local (extra:=extra) L w ge) s u pc f st locals label lead rest j cs m fuel pl rc (General dest) n (SelectLibrarySpan.symbol_for n tag) args xs zs start
+  refine (LibraryTransmit.transmit_effect (extra:=extra) L OutsideStep w md os a ge c mode (ReturnCut.local_by (Gimso.ir_runs OutsideStep) w ge) s u pc f st locals label lead rest j cs m fuel pl rc (General dest) n (SelectLibrarySpan.symbol_for n tag) args xs zs start
     LocalCall Honest Machine Inv State Neg Skip Member Suffix Plan Ctx Framed Depth Room Mixed Label Len Here Inside (proj1 Tail) _).
   intros ls entry K ro arrays links Route Reach Replay Address NZ Sep Frame Saved SP Base Range Aligned Map Bytes Locals Homes Active Packet Old New Slots Scan Lock Child Parents Linked Frames All.
   fold pop in SP. fold base in Range. fold l cut.
@@ -156,18 +157,21 @@ Proof.
     intros y BY MY BPY RegY Words Root.
     assert (Control : frame_ready l) by (split; [reflexivity|]; split; [exact Names|]; split; [exact Neg|intros; discriminate]).
     assert (Site : external_site ge (config_of lo l) call) by (split; [reflexivity|]; split; [reflexivity|]; split; [exact Find|now split]).
-    destruct (LibraryMixed.through (extra:=extra) w L ge call xs _ m o m' Miss Before (proj1 Safe)) as (Accepted & _ & After & _).
+    destruct (LibraryMixed.through (extra:=extra) w L ge call xs _ m o m' Miss Before (LibraryMixed.forget L leaf OutsideStep LinkReply _ _ _ _ _ _ (proj1 Safe))) as (_ & _ & After & _).
+    pose proof (LibraryMixed.accept L leaf OutsideStep LinkReply ge call xs m o _ Miss Safe) as Accepted.
     destruct (LibraryReceipt.resume_delivery (extra:=extra) (allow_locals:=allow_locals) (result:=result) w md os a ge c l call b xs o m' t entry s u pl rc ls K ro arrays (General dest) k resume
       v' y (reserved child) K' ro' arrays' Program Ready Reach Replay Control Locals
-      Effects (proj1 Safe)
+      Effects (LibraryMixed.forget L leaf OutsideStep LinkReply _ _ _ _ _ _ (proj1 Safe))
       Site (SelectMixed.mixed_values _ _ _ _ _ _ _ _ _ Mixed)
       Accepted Plan Ctx Framed NZ Home eq_refl Frame Back Saved (eq_trans SP Base) ltac:(change (0 <= pop <= stack_slack - 16); unfold stack_slack; lia)
       Saves ThreadMid Head Chain Frames Heap (linked_origins _ _ Honest) Away Valid BY MY (eq_trans BPY BP)
       ltac:(intros r In; rewrite RegY; [now apply Regs|destruct r; simpl in In |- *; intuition discriminate]) Top Parents' Words Root
       NewHeap Lock' Back' Limit' Slots' Held Reserve _ After) as [SavedWords Done].
-    refine (LibraryCut.leave_thunk_by (extra:=extra) L w md os a ge c mode s rc (General dest) pop resume l call exit y initial pc u Inv Spare Tail Cut Next End _).
+    refine (LibraryCut.leave_effect (extra:=extra) L OutsideStep w md os a ge c mode s rc (General dest) pop resume l call exit y initial pc u Inv Spare Tail Cut Next End _).
       eapply conclude; [exact (return_to_caller a c ge lo l exit resume entry y ltac:(lia) ltac:(fold base; lia) SavedWords Address)|].
       intros dst last' z (-> & -> & ->). split; [reflexivity|]. split; [reflexivity|exact Done].
 Qed.
 End Buffer.
+Definition library_segment L w md os {rt} (a : addresses rt (output_lines os)) :=
+  library_effect L _ _ (LibraryMixed.ordinary (extra:=extra) L) w md os a.
 End PrivateRoots.

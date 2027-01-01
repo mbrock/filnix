@@ -18,15 +18,17 @@ Local Abbreviation lo := (layout_of md).
 
 (** A core instruction supplies the same region facts as ordinary
     replay. An import gets both facts from the accepted return. *)
-Definition edge l next := open_lstep (LinkedIR.accepted E) ge lo l next /\
+Definition edge_by (effect : OpenIR.effect) l next := open_lstep (LinkedIR.accepted effect) ge lo l next /\
   (regions_ok (lc_mem l) -> persists (lc_mem l) (lc_mem next) /\ regions_ok (lc_mem next)).
 
-Lemma receipt l next site xs o : open_lstep (LinkedIR.accepted E) ge lo l next ->
-  LinkedIR.accepted E ge site xs (lc_mem l) o (lc_mem next) -> edge l next.
+Lemma receipt_by (effect : OpenIR.effect) l next site xs o : open_lstep (LinkedIR.accepted effect) ge lo l next ->
+  LinkedIR.accepted effect ge site xs (lc_mem l) o (lc_mem next) -> edge_by effect l next.
 Proof.
   intros Move [_ Safe]. split; [exact Move|]. intro Ok.
   destruct (Safe Ok) as [_ _ Bounds Keep _]. now split.
 Qed.
+Definition edge := edge_by E.
+Definition receipt := receipt_by E.
 
 Definition prefix c l := open_reached (ServiceFirst.paid extra L) md ge c l /\ open_replay E md ge c l.
 

@@ -19,6 +19,7 @@ From Backend Require BufferedTransmit SendCut.
 From Backend Require PacketBridge.
 Import ListNotations.
 Local Open Scope Z_scope.
+From Backend Require ChosenCall ColdRequest JointPolicy FixedPolicy ColdGetterVisit.
 Section PrivateRoots.
 Context {extra : list Values.ptr}.
 Section Send.
@@ -43,13 +44,40 @@ Variable start : id.
 Variable first : function_call.
 Variable Linker : image_linked files locate units relocate.
 Variable Services : direct_services files locate V.
-Hypothesis Offer : JointFamilies.GetOffer (extra:=extra) raw locate units relocate V providers start first.
 Variable evidence : @SendCut.evidence count.
 Let pol := policy_of (SendCut.mode (extra:=extra) raw V providers (JointFamilies.ptr arms) locate units relocate start first evidence Linker Services i D BufferedOrigin.ordinary).
 Definition getters := forall c pc name u accept, let line := ins0 "call" [plt (getter_symbol (name_text name))] in
   JointInvariant.request (extra:=extra) (JointFamilies.ptr arms) raw locate units relocate V providers start first i D BufferedOrigin.ordinary c pc line u accept ->
   SelectRun.request pol c pc line u accept.
-Hypothesis Get : getters.
+End Send.
+End PrivateRoots.
+Section PrivateRoots.
+Context {extra : list Values.ptr}.
+Section Send.
+Context {count:nat}.
+Context {arms : JointFamilies.tests count}.
+Local Abbreviation id := (Fin.t count).
+Variable raw : id -> file.
+Variable units : id -> nat.
+Variable V : @views count.
+Variable providers : list (name * id).
+Variable locate : Z -> option (id * nat).
+Variable relocate : id -> string -> option Z.
+Let provider := DirectManifest.owner providers.
+Let files := NextChoice.image raw provider V.
+Let L := NextChoice.links files provider.
+Variable i : id.
+Variable D : footprint.
+Let A := files i.
+Let w := active_world V i D.
+Variable start : id.
+Variable first : function_call.
+Variable loader : option ColdRequest.snapshot.
+Variable evidence : @SendCut.evidence count.
+Let E := FixedPolicy.effect loader extra L.
+Variable Linker : image_linked files locate units relocate.
+Variable Services : direct_services files locate V.
+Let pol := policy_of (JointPolicy.mode (private:=extra) raw locate units relocate V providers i D BufferedOrigin.ordinary (FixedPolicy.policy (extra:=extra) loader raw locate units relocate V providers start first i D (JointFamilies.ptr arms) evidence) Linker (Services i)).
 Variable site : call_site.
 Variable sig : sigref.
 Let n := site_name site.
@@ -71,7 +99,7 @@ Variable rep : function_call -> lconfig -> nat -> machine -> Prop.
 Let lo := layout_of (program A).
 Let ge := env A.
 Let run (B : file) := SelectRun.tree (addr B) E pol FileCall.owned result ge lo origin cut rep.
-Lemma getter (B : file) l x obj : let g := getter_pc entry args in let s := call_machine origin in
+Lemma getter_with (B : file) l x obj : let g := getter_pc entry args in let s := call_machine origin in
   A = B -> image_linked files locate units relocate -> outside_name (program A) n ->
   imported w n = true -> function_lower w n = Some obj ->
   nth_error (code B) g = Some (ins0 "call" [plt (getter_symbol (name_text n))]) ->
@@ -89,41 +117,42 @@ Proof.
     + intros a len need Touch. rewrite file_attempted_basic in Touch. injection Touch as <- <- <-.
       left. left. fold (stack x) s. rewrite wrap_small; [lia|]. pose proof (get_reg_range S64 RSP x). unfold stack in *. lia.
   - change (ImagePolicy.leaves files locate relocate i line x = true). unfold ImagePolicy.leaves. fold provider files n key line in Away; now rewrite Away.
-  - apply (Get origin g n x). left. right. exists j,r. split; [exact Away|]. split; [exact (conj Bound (conj (proj1 Range) Map))|]. split.
+  - apply (FixedPolicy.previous (extra:=extra) loader raw locate units relocate V providers start first i D (JointFamilies.ptr arms) evidence BufferedOrigin.ordinary). left. right. exists j,r. split; [exact Away|]. split; [exact (conj Bound (conj (proj1 Range) Map))|]. split.
     + split; [left; right; left; now exists key|]. split; [intros a Form dest Eq; left; eauto|intros [Bad|Bad]; discriminate].
     + destruct (PacketVisit.request _ _ _ _ _ _ _ _ _ _ _ _ _ Away Visit) as (value & G & Form & Request).
-      exact (Offer i D origin BufferedOrigin.ordinary j r g line x value _ G Form (or_introl Request)).
+      exact (ColdGetterVisit.chosen (extra:=extra) (loader:=loader) raw locate units relocate V providers start first (FixedPolicy.keep loader) evidence i D origin BufferedOrigin.ordinary j r g line x value _ G Form (or_introl Request)).
   - intros y Pair _. exists l. split; [constructor 2|rewrite Quiet; now apply Resume].
 Qed.
 
 Variable library : id -> LibraryOffer.manifest.
 Variable provide : id -> name -> bool.
 Variable marks : id -> bool.
-Hypothesis Gates : SendCut.named (extra:=extra) (arms:=arms) raw V providers locate units relocate library provide marks start first.
-Hypothesis Ordinary : SendCut.ordinary (extra:=extra) raw V providers evidence.
-Hypothesis ChildRow : JointFamilies.PacketRow (extra:=extra) raw locate units relocate V providers start first i D origin BufferedOrigin.ordinary.
-Hypothesis Return : JointFamilies.PReturn (extra:=extra) raw locate units relocate V providers start first.
+Hypothesis Gates : SendCut.named_with (loader:=loader) (extra:=extra) (arms:=arms) raw V providers locate units relocate library provide marks start first.
+Hypothesis ChildRow : JointFamilies.PacketRow_with (loader:=loader) (extra:=extra) raw locate units relocate V providers start first i D origin BufferedOrigin.ordinary.
+Hypothesis Exit : SendCut.ordinary_by raw V providers E evidence.
+Hypothesis Return : JointFamilies.packet_return_with (extra:=extra) (loader:=loader) raw locate units relocate V providers start first E.
 Hypothesis Pop : JointFamilies.Pop (extra:=extra) raw V providers.
-Lemma handoff (B : file) l u b xs F thread childD :
+Lemma handoff_with (B : file) l u b xs F thread childD :
   let c := invoke b xs (lc_mem l) u (address_of (addr B) (S p)) in
   let base := get_reg S64 RSI u in let s := call_machine origin in
   A = B -> honest w (rt A) -> SelectRuntime.ready w (program A) origin ->
   CallerCut.cut (extra:=extra) raw V providers i D BufferedOrigin.ordinary origin l site xs ->
+  ChosenCall.sent extra (FixedPolicy.keep loader) raw V providers i BufferedOrigin.ordinary origin site xs (lc_mem l) ->
   SelectLibrary.generic_ask w (program A) (addr B) (table A) origin site b xs (lc_mem l) p u F thread childD ->
   (S p < List.length (code B))%nat -> accessible S64 (stack u-8) u = true ->
   limit (call_machine origin) - stack_slack <= stack u - 8 -> 8 <= stack u <= stack (call_machine origin) ->
   (forall j v o t, provider n = Some j ->
     PacketRoot.packet_delivery E (fun K => SelectFramedSafety.returned_slots (rebind w childD) F c v K t)
       F (rebind w childD) (env (files j)) c (address_of (addr B) (S p)) v o t ->
-    Joint.receipt (extra:=extra) raw V providers i D l site xs o t ->
+    Joint.receipt_by raw V providers E i D l site xs o t ->
     ImagePolicy.prefix files locate relocate i origin (S p) v ->
     exists next, open_lreachable E ge lo l next /\ run B (cut (S p)) next (S p) v) -> run B false l p u.
 Proof.
-  intros c base s <- Honest Ready Cut Ask Len Map Low Range Resume.
+  intros c base s <- Honest Ready Cut Sent Ask Len Map Low Range Resume.
   assert (Push : pushable files i p u) by exact (conj Len (conj (proj1 Range) Map)).
   apply (proj2 (BufferedOrigin.generic_ask_fixed _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ (BufferedEvent.fixed _ _ _ Ready))) in Ask.
-  destruct (BufferedTransmit.adapter (extra:=extra) raw units V providers locate relocate E (fun _ _ _ _ _ _ h => h) i D BufferedOrigin.ordinary site sig entry send Built Check Load At Send start first evidence
-    (SendCut.ordinary_return (extra:=extra) raw V providers evidence Ordinary) library provide marks Gates Return Pop origin l u b xs F thread childD ChildRow Cut Ask Push) as (j & Owner0 & Remote).
+  destruct (BufferedTransmit.adapter_chosen (extra:=extra) (loader:=loader) raw units V providers locate relocate E (FixedPolicy.erase loader extra L) i D BufferedOrigin.ordinary site sig entry send Built Check Load At Send start first evidence
+    Exit (FixedPolicy.keep loader) library provide marks Gates Return Pop origin l u b xs F thread childD ChildRow Cut Sent Ask Push) as (j & Owner0 & Remote).
   pose proof Remote as (dst0 & q & Away & _).
   set (m:=lc_mem l) in *.
   destruct Ask as (Row & _ & Member & Pin & Mem & Access & _ & Call & Test & Room & Cont & _ & Context & Source & Cells & Reg).
@@ -143,7 +172,7 @@ Proof.
       rewrite wrap_small in Write by (destruct Push as [_ [P _]]; pose proof (get_reg_range S64 RSP u); unfold stack in *; lia).
       injection Write as <- <- <-. left. left. unfold s in *. intuition lia.
   - change (ImagePolicy.leaves files locate relocate i generic_line u = true). unfold ImagePolicy.leaves. fold provider files in Away. now rewrite Away.
-  - left. right. exact Remote.
+  - apply (FixedPolicy.previous (extra:=extra) loader raw locate units relocate V providers start first i D (JointFamilies.ptr arms) evidence BufferedOrigin.ordinary). left. right. exact Remote.
   - intros v [Slots (o & t & Done & Receipt)] Prefix. exact (Resume j v o t Owner0 Done Receipt Prefix).
 Qed.
 End Send.

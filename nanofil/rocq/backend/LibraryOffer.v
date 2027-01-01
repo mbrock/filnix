@@ -71,15 +71,17 @@ Definition delivery F w inner k v o t := exists K ro arrays,
   (forall x, loan F x -> mapped v x = mapped (outer F) x) /\ word_at v (tls (outer F)) = limit (outer F) /\
   returned_slots w F inner v K t /\ holds (registered_frame w) w inner t v K ro arrays.
 
-Definition contract w {rt code} (a : addresses rt code) ge library md origin :=
-  forall site b xs m pc u F thread D, offered w a ge library md origin site b xs m pc u F ->
+Definition contract_at (H : OpenIR.effect) w {rt code} (a : addresses rt code) ge library md origin site :=
+  forall b xs m pc u F thread D, offered w a ge library md origin site b xs m pc u F ->
   let k := address_of a (S pc) in let inner := invoke b xs m u k in
   registered_at w thread inner F D ->
   match call_helper rt (symbol_name b) u with
-  | Some v => exists o t, delivery F (rebind w D) inner k v o t /\ (E_roots extra) ge site xs m o t
+  | Some v => exists o t, delivery F (rebind w D) inner k v o t /\ H ge site xs m o t
   | None => exists why, helper_stop rt (symbol_name b) u = Some why /\
       SelectFile.runtime_exception (RuntimeStop (symbol_name b) why) u
   end.
+Definition contract w {rt code} (a : addresses rt code) ge library md origin :=
+  forall site, contract_at (E_roots extra) w a ge library md origin site.
 
 Theorem admit_import w md {rt code} (a : addresses rt code) ge table c l site b pc u entry links K ro arrays
     rc parent before xs zs :

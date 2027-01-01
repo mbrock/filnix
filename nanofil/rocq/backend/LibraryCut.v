@@ -18,11 +18,11 @@ Section PrivateRoots.
 Context {extra : list Values.ptr}.
 Section Return.
 Variable L : LinkedIR.links.
-Local Abbreviation OutsideStep := (LinkedIR.E_link_roots extra L).
+Variable OutsideStep : OpenIR.effect.
 Local Abbreviation allow_locals := true.
 Context (w : SelectRuntime.world) (md : Syntax.module) (os : list (list (list line)))
   {rt : linkage} (a : addresses rt (output_lines os)) (ge : genv) (c : function_call).
-Local Abbreviation result := (ReturnCut.result (extra:=extra) L w ge).
+Local Abbreviation result := (ReturnCut.result_by (Gimso.ir_runs OutsideStep) w ge).
 Let lo := layout_of md.
 Let cut := cuts os md.
 Let routed mode := rep os md (Lift.recorded (extra:=extra) w L (inv_by w md os a ge allow_locals mode)).
@@ -33,7 +33,7 @@ Definition straight pc lines := placed_at (output_lines os) pc lines /\
 
 (** Both routes leave through the same epilogue. The caller takes
     its IR step after it has reclaimed the outgoing stack words. *)
-Theorem leave_thunk_by mode parent rc dest pop resume l call exit z initial start u :
+Theorem leave_effect mode parent rc dest pop resume l call exit z initial start u :
   let moves := rfast_result rc Registers (channels_of dest) in
   let last := resume + length (release pop ++ moves) in
   inv_by w md os a ge allow_locals mode c initial start u -> balance w allow_locals c (lc_frame l) (lc_callers l) (lc_mem l) ->
@@ -41,7 +41,7 @@ Theorem leave_thunk_by mode parent rc dest pop resume l call exit z initial star
   ordinary_cut os md last -> (forall m st, exists y, site os md y (resume_at l call m st) last) ->
   straight exit epilogue ->
   fragment result a c ge lo (fun ret at_ret t => ret = Some (Resume resume) /\ at_ret = l /\
-    LibraryReceipt.back_at (ExitHistory.trace w OutsideStep (call_memory c)) (OutsideStep:=OutsideStep) (allow_locals:=allow_locals) (result:=result) w md os a ge c parent rc dest pop resume l call t) epilogue exit l z ->
+    LibraryReceipt.back_at (ExitHistory.trace w (LinkedIR.E_link_roots extra L) (call_memory c)) (OutsideStep:=OutsideStep) (allow_locals:=allow_locals) (result:=result) w md os a ge c parent rc dest pop resume l call t) epilogue exit l z ->
   run mode (cut exit) l exit z.
 Proof.
   intros moves last [Ready Outside Origin _ _ _ _ _ Program] Reserve [Tail Quiet] [Cut Start] Site [End Clear] Ret.
@@ -75,7 +75,7 @@ Proof.
   destruct (release pop); [exact Done|exists l; split; [apply rt_refl|exact Done]].
 Qed.
 
-Theorem import_return_by mode parent rc dest pop resume l call out exit pc v initial start u :
+Theorem import_effect mode parent rc dest pop resume l call out exit pc v initial start u :
   let moves := rfast_result rc Registers (channels_of dest) in
   let last := resume + length (release pop ++ moves) in
   stays mode fast_line v -> inv_by w md os a ge allow_locals mode c initial start u -> balance w allow_locals c (lc_frame l) (lc_callers l) (lc_mem l) ->
@@ -83,7 +83,7 @@ Theorem import_return_by mode parent rc dest pop resume l call out exit pc v ini
   ordinary_cut os md last -> (forall m st, exists y, site os md y (resume_at l call m st) last) ->
   straight exit epilogue -> label_pc (output_lines os) out = Some exit ->
   straight pc [fast_line;ins0 "jmp" [sym out]] ->
-  fragment result a c ge lo (LibraryRegistered.after_import (extra:=extra) (allow_locals:=allow_locals) (result:=result) L w md os a ge c parent rc dest pop resume l call out exit pc) [fast_line] pc l v ->
+  fragment result a c ge lo (LibraryRegistered.after_import (extra:=extra) (allow_locals:=allow_locals) (result:=result) L OutsideStep w md os a ge c parent rc dest pop resume l call out exit pc) [fast_line] pc l v ->
   open_reached OutsideStep md ge c l ->
   run_by mode (OutsideStep:=OutsideStep) FileCall.owned result ge lo cut
     (rep os md (tracking OutsideStep md ge (fun _ => True) (Lift.recorded (extra:=extra) w L (inv_by w md os a ge true mode)))) c (cut pc) l pc v.
@@ -102,7 +102,9 @@ Proof.
     ltac:(intros line [<-|[]] u'; apply ordinary_here; discriminate) (rt_refl _ _ _) Jump ltac:(cbn; lia) ltac:(intros; lia) More).
   intros dst mid z j _ (-> & -> & Ret) At. change (label_pc (output_lines os) out = Some j) in At.
   rewrite Label in At. injection At as <-.
-  exact (leave_thunk_by mode parent rc dest pop resume l call exit z initial start u Inv Reserve Tail Cut Site End Ret).
+  exact (leave_effect mode parent rc dest pop resume l call exit z initial start u Inv Reserve Tail Cut Site End Ret).
 Qed.
 End Return.
+Definition leave_thunk_by L w md os {rt} (a : addresses rt (output_lines os)) :=
+  leave_effect L (LinkedIR.E_link_roots extra L) w md os a.
 End PrivateRoots.

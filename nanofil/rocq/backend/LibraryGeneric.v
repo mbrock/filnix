@@ -29,6 +29,7 @@ Definition compatible r d args :=
     (firstn (List.length (params r)) (map SelectPacket.arg_class args)) then true else false).
 
 Section Route.
+Variable leaf : OpenIR.effect.
 Context {count : nat}.
 Local Abbreviation id := (Fin.t count).
 Variable raw : id -> file.
@@ -61,17 +62,17 @@ Definition check n sig d args :=
 (** The manifest describes the header, but the loader supplies its
     bytes. The promise covers only the named function in this file.
     Several names can share the same physical entry. *)
-Definition grant D c n := forall r obj key, library i n = Some r -> function_lower w n = Some obj ->
+Definition grant_by D c n := forall r obj key, library i n = Some r -> function_lower w n = Some obj ->
   external_at (addr A) (destination r) = Some key ->
   generic_header (active_world V i D) obj (destination r) /\
   SelectLibrary.library_imports (active_world V i D) (program A) (addr A) (env A)
-    (only (env A) n r key) (E_roots extra) c.
+    (only (env A) n r key) leaf c.
 
 Variable units : id -> nat.
-Lemma checked D c n sig d args : check n sig d args = true -> grant D c n ->
+Lemma checked_by D c n sig d args : check n sig d args = true -> grant_by D c n ->
   let W := active_world V i D in let target := SelectOutsideForm.target n sig in
   exists table b obj dst g,
-    SelectLibrary.library_imports W (program A) (addr A) (env A) table (E_roots extra) c /\
+    SelectLibrary.library_imports W (program A) (addr A) (env A) table leaf c /\
     DirectManifest.lookup raw V providers (env A) n = None /\ table n = Some b /\
     find_fn (env A) n = None /\ external_target (env A) n = true /\ is_free_name n = false /\
     fn_ret (callee b) = Abi.result_ret d /\ fast_object W n = None /\ function_lower W n = Some obj /\
@@ -104,4 +105,6 @@ Proof.
     unfold ImageLibrary.local_entry in Here. rewrite Lab,Rel in Here. now apply Z.eqb_eq in Here.
 Qed.
 End Route.
+Definition grant {count} := grant_by (E_roots extra) (count:=count).
+Definition checked {count} := checked_by (E_roots extra) (count:=count).
 End PrivateRoots.

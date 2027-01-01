@@ -66,10 +66,12 @@ Proof.
   injection H as <-. now exists x.
 Qed.
 
+Variable OutsideStep : OpenIR.effect.
+
 Lemma advance w L ge lo m l next label src rest jump : ge_free ge = free_res -> find_fn ge free_name = None ->
   external_target ge free_name = true -> lf_doomed (lc_frame l) = None ->
   lf_at (lc_frame l) = Exec label (Call CVoid (Global free_name) [Arg P src] :: rest) jump ->
-  ExitHistory.trace w (LinkedIR.E_link_roots extra L) m (lc_mem l) -> open_lstep (LinkedIR.E_link_roots extra L) ge lo l next ->
+  ExitHistory.trace w (LinkedIR.E_link_roots extra L) m (lc_mem l) -> open_lstep OutsideStep ge lo l next ->
   ExitHistory.trace w (LinkedIR.E_link_roots extra L) m (lc_mem next).
 Proof.
   intros Free Find Global Doom At Before Move. destruct Move as [l next Step|l site xs o t e s0 s1 s2 lf pm c _ Site].
@@ -91,10 +93,10 @@ Lemma receipt L w md os {rt} (a : addresses rt (output_lines os)) ge c parent rc
   lf_doomed (lc_frame l) = None ->
   lf_at (lc_frame l) = Exec (site_label site) (Call CVoid (Global free_name) [Arg P src] :: site_rest site) (site_jump site) ->
   ExitHistory.trace w (LinkedIR.E_link_roots extra L) (call_memory c) (lc_mem l) ->
-  fragment result a c ge (layout_of md) (SelectOutsideCall.after_import (OutsideStep:=LinkedIR.E_link_roots extra L)
+  fragment result a c ge (layout_of md) (SelectOutsideCall.after_import (OutsideStep:=OutsideStep)
     (allow_locals:=true) (result:=result) w md os a ge c parent rc dest 0 resume l site out exit pc) [SelectImport.fast_line] pc l v ->
   fragment result a c ge (layout_of md) (LibraryRegistered.after_import (extra:=extra) (allow_locals:=true) (result:=result)
-    L w md os a ge c parent rc dest 0 resume l site out exit pc) [SelectImport.fast_line] pc l v.
+    L OutsideStep w md os a ge c parent rc dest 0 resume l site out exit pc) [SelectImport.fast_line] pc l v.
 Proof.
   intros dest Free Find Global Doom At Before Run.
   eapply conclude; [exact Run|]. intros dst mid u (-> & -> & Jump). split; [reflexivity|]. split; [reflexivity|].

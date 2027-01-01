@@ -21,11 +21,12 @@ From Backend Require NextChoice BufferedOrigin DirectManifest SelectCrossProtect
 From Backend Require PacketManifest PacketGuard PacketBridge LibraryPacket PacketReceipt.
 From Backend Require Joint JointInvariant JointFamilies CallerCut LiveReturn LibraryOffer ImageExtended.
 From Backend Require FastRoom.
-From Backend Require JointSend LibraryReceipt SendCut.
+From Backend Require JointSend LibraryTransmit LibraryCut LibraryReceipt SendCut.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope list_scope.
 Local Open Scope Z_scope.
+From Backend Require ColdCarry ColdRequest ChosenCall JointPolicy FixedPolicy.
 Section PrivateRoots.
 Context {extra : list Values.ptr}.
 Section Buffer.
@@ -53,24 +54,23 @@ Hypothesis Built : forall j, built (files j).
 Hypothesis Linker : image_linked files locate units relocate.
 Variable root : id.
 Variable first : function_call.
+Variable loader : option ColdRequest.snapshot.
+Variable evidence : @SendCut.evidence count.
 Variable Services : direct_services files locate V.
 Variable library : id -> LibraryOffer.manifest.
 Variable provide : id -> name -> bool.
 Variable marks : id -> bool.
-Hypothesis Gates : SendCut.named (extra:=extra) (arms:=arms) raw V providers locate units relocate library provide marks root first.
-Variable evidence : @SendCut.evidence count.
-Hypothesis OrdinaryExit : SendCut.ordinary (extra:=extra) raw V providers evidence.
-Hypothesis Get : JointSend.getters (extra:=extra) (arms:=arms) raw units V providers locate relocate index footprint0 root first Linker Services evidence.
-Hypothesis Offer : JointFamilies.GetOffer (extra:=extra) raw locate units relocate V providers root first.
-Hypothesis PReturn : JointFamilies.PReturn (extra:=extra) raw locate units relocate V providers root first.
+Hypothesis Gates : SendCut.named_with (loader:=loader) (extra:=extra) (arms:=arms) raw V providers locate units relocate library provide marks root first.
+Hypothesis ExitLaw : SendCut.ordinary_by raw V providers (FixedPolicy.effect loader extra L) evidence.
+Hypothesis Report : JointFamilies.packet_return_with (extra:=extra) (loader:=loader) raw locate units relocate V providers root first (FixedPolicy.effect loader extra L).
 Hypothesis Pop : JointFamilies.Pop (extra:=extra) raw V providers.
-Local Abbreviation OutsideStep := (LinkedIR.E_link_roots extra L).
+Local Abbreviation OutsideStep := (FixedPolicy.effect loader extra L).
 Local Abbreviation allow_locals := true.
 Context (os : list (list (list line))) (a : addresses runtime (output_lines os)) (c : function_call).
-Hypothesis ChildRow : JointFamilies.PacketRow (extra:=extra) raw locate units relocate V providers root first index footprint0 c BufferedOrigin.ordinary.
+Hypothesis ChildRow : JointFamilies.PacketRow_with (loader:=loader) (extra:=extra) raw locate units relocate V providers root first index footprint0 c BufferedOrigin.ordinary.
 Let B := File md (output_lines os) runtime a ge table.
 Hypothesis Listing : A = B.
-Local Abbreviation result := (ReturnCut.result (extra:=extra) L w ge).
+Local Abbreviation result := (ReturnCut.result_by (Gimso.ir_runs (FixedPolicy.effect loader extra L)) w ge).
 Theorem segment (mode : routing a)
     s u pc f st locals label lead rest j cs m fuel pl rc d n sig args xs zs b obj addr :
   let tag : sigref := sig in
@@ -86,10 +86,10 @@ Theorem segment (mode : routing a)
   let resume := SelectCall.continuation false (pc + List.length (SelectMixedCaller.setup rc ws))%nat in
   let moves := release pop ++ rfast_result rc Registers (channels_of d) in let last := (resume + List.length moves)%nat in
   let R := fun lw cap => forall K ro, active_demands w md c initial u K ro -> home_lower w K m ro u lw cap in
-  honest w runtime -> policy_of mode = policy_of (SendCut.mode (extra:=extra) raw V providers (JointFamilies.ptr arms) locate units relocate root first evidence Linker Services index footprint0 BufferedOrigin.ordinary) ->
+  honest w runtime -> policy_of mode = policy_of (JointPolicy.mode (private:=extra) raw locate units relocate V providers index footprint0 BufferedOrigin.ordinary (FixedPolicy.policy (extra:=extra) loader raw locate units relocate V providers root first index footprint0 (JointFamilies.ptr arms) evidence) Linker (Services index)) ->
   unique_labels code = true -> NextChoice.check files provider locate relocate V index call sig = true ->
   NextChoice.loader files provider locate relocate V index call sig ->
-  ExitHistory.trace w OutsideStep (call_memory c) m -> open_reached OutsideStep md ge c l -> stays_on mode lines ->
+  ExitHistory.trace w (LinkedIR.E_link_roots extra L) (call_memory c) m -> open_reached OutsideStep md ge c l -> stays_on mode lines ->
   SelectRouting.reaches mode c pc u -> inv_by w md os a ge allow_locals mode c initial pc u -> active_frame w md os a c s initial u ->
   fuel < 0 -> Fuse.prepared_insts lead = [] -> In (IFunc f) md -> SelectSuspended.call_suffix lf ->
   Abi.lower_function (Abi.module_symbols md) f = Some pl -> allocated_context (Abi.module_symbols md) f pl = Some rc ->
@@ -126,7 +126,7 @@ Proof.
   change (8 + 8 * Zlength ws <= alloc) in Fit. change (alloc mod 16 = 0) in Align.
   rewrite Zlength_correct,Width in Fit.
   assert (Room : import_room args = true) by (unfold import_room,stack_slack; apply Z.leb_le; fold pop alloc; lia).
-  refine (LibraryTransmit.transmit_segment_by (extra:=extra) L w md os a ge c mode (ReturnCut.local (extra:=extra) L w ge) s u pc f st locals label lead rest j cs m fuel pl rc (General dest) n (SelectLibrarySpan.symbol_for n tag) args xs zs start
+  refine (LibraryTransmit.transmit_effect (extra:=extra) L OutsideStep w md os a ge c mode (ReturnCut.local_by (Gimso.ir_runs (FixedPolicy.effect loader extra L)) w ge) s u pc f st locals label lead rest j cs m fuel pl rc (General dest) n (SelectLibrarySpan.symbol_for n tag) args xs zs start
     LocalCall Honest Machine Inv State Neg Skip Member Suffix Plan Ctx Framed Depth Room Mixed Label Len Here Inside (proj1 Tail) _).
   intros ls entry K ro arrays links Route Reach Replay Address NZ Sep Frame Saved SP Base Range Aligned Map Bytes Locals Homes Active Packet Old New Slots Scan Lock Child Parents Linked Frames All.
   fold pop in SP. fold base in Range. fold l cut.
@@ -151,7 +151,7 @@ Proof.
     ltac:(lia) ltac:(fold base; lia)
     ltac:(intros q Lq Hq; fold base in Hq; apply (SelectTrace.stack_word _ _ _ _ _ Ready MapEntry); fold base; lia) Prefix Clear _ _).
   { intros x Call Size Silent _ LX HX MX RangeX FloorX ResumeX. apply as_tree. rewrite Policy.
-    refine (JointSend.getter (extra:=extra) raw units V providers locate relocate index footprint0 root first Linker Services Offer evidence Get call sig start send Built Check At0 Send0
+    refine (JointSend.getter_with (extra:=extra) raw units V providers locate relocate index footprint0 root first loader evidence Linker Services call sig start send Built Check At0 Send0
       c result cut rel B l x obj Listing Linker Outside (proj1 (initial_import _ _ _ Ready n Outside)) Pin Call Size Silent LX HX MX RangeX FloorX _).
     intros y Pair. specialize (ResumeX y Pair). apply as_tree in ResumeX. now rewrite Policy in ResumeX. }
   intros v Guard.
@@ -193,13 +193,17 @@ Proof.
     pose proof (SelectLibraryRun.same_lines args) as SameSetup.
     unfold SelectNamedSend.lines in SameSetup. apply app_inv_tail in SameSetup.
     rewrite SameSetup. apply as_tree. rewrite Policy.
-    refine (JointSend.handoff (extra:=extra) raw units V providers locate relocate index footprint0 root first Linker Services evidence call sig start send Built Check Load At0 Send0
-      c result cut rel library provide marks Gates OrdinaryExit ChildRow PReturn Pop B l t b xs F thread D Listing Honest Ready CallCut Ask
+    assert (Chosen : ChosenCall.sent extra (FixedPolicy.keep loader) raw V providers index BufferedOrigin.ordinary c call xs (lc_mem l)).
+    { intro Keep. exists l. split.
+      - apply ColdCarry.ordinary. unfold FixedPolicy.effect in Actual. now rewrite Keep in Actual.
+      - exact (conj (or_introl (conj eq_refl (conj eq_refl (conj Find (conj Global Free))))) (conj (proj1 (proj2 (proj2 CallCut))) eq_refl)). }
+    refine (JointSend.handoff_with (extra:=extra) raw units V providers locate relocate index footprint0 root first loader evidence Linker Services call sig start send Built Check Load At0 Send0
+      c result cut rel library provide marks Gates ChildRow ExitLaw Report Pop B l t b xs F thread D Listing Honest Ready CallCut Chosen Ask
       ltac:(change (S at_call < List.length code)%nat; now rewrite <- Index) Page ltac:(fold base; lia) ltac:(fold base; lia) _).
     intros provider_id v' o m' _ Delivery Receipt _.
-    destruct (LiveReturn.resume (extra:=extra) raw V providers index footprint0 c l call xs o m' Susp Receipt) as [Shift Scope].
+    destruct (LiveReturn.resume (extra:=extra) raw V providers index footprint0 c l call xs o m' Susp (conj (conj (FixedPolicy.erase loader extra L _ _ _ _ _ _ (proj1 (proj1 Receipt))) (proj2 (proj1 Receipt))) (proj2 Receipt))) as [Shift Scope].
     destruct Receipt as (Accepted & Paid & _).
-    pose proof (ExitHistory.returned w OutsideStep _ _ _ _ _ _ _ Before Accepted Paid) as After.
+    pose proof (ExitHistory.returned w (LinkedIR.E_link_roots extra L) _ _ _ _ _ _ _ Before (conj (FixedPolicy.erase loader extra L _ _ _ _ _ _ (proj1 Accepted)) (proj2 Accepted)) Paid) as After.
     assert (Prior : SelectLibraryLocals.scoped cs m m').
     { intros r z (idx & fr & pd & x & size & Hit & InRow & Read). apply Scope.
       exists (S idx),fr,pd,x,size. auto. }
@@ -212,7 +216,7 @@ Proof.
     destruct Delivery as (fr & budget & ir & K' & ro' & arrays' & _ & _ & _ & _ & _ & _ & _ & _ & _ &
       (_ & _ & BP & Regs & Top) & Parents' & Buffer & NewHeap & Lock' & Back' & Limit' & Slots' & Held).
     destruct (Buffer res Ret) as [ClearBit Payload].
-    exists l. split; [apply rt_refl|]. rewrite <- Policy. apply as_tree. cbn [call site_args]. fold at_call. rewrite <- Index.
+    exists l. split; [apply rt_refl|]. refine (eq_ind _ (fun policy => SelectRun.tree a OutsideStep policy FileCall.owned result ge lo c cut rel (cut (S at_call)) l (S at_call) v') _ _ Policy). apply as_tree. cbn [call site_args]. fold at_call. rewrite <- Index.
     assert (Kind : fn_ret (call_function inner) = result_type rc dest).
     { change (fn_ret (callee b) = result_type rc dest). rewrite Ret. unfold res. destruct dest as [[x|]|x]; reflexivity. }
     assert (RBX : get_reg S64 RBX v' = tls base) by (exact (eq_trans (Regs HRbx ltac:(simpl; auto)) BX)).
@@ -230,7 +234,7 @@ Proof.
       Saves ThreadMid Head Chain Frames Heap (linked_origins _ _ Honest) Away Valid BY MY (eq_trans BPY BP)
       ltac:(intros r In; rewrite RegY; [now apply Regs|destruct r; simpl in In |- *; intuition discriminate]) Top Parents' Words Root
       NewHeap Lock' Back' Limit' Slots' Held (fun _ => Shift) _ After) as [SavedWords Done].
-    refine (LibraryCut.leave_thunk_by (extra:=extra) L w md os a ge c mode s rc (General dest) pop resume l call exit y initial pc u Inv Spare Tail Cut Next End _).
+    refine (LibraryCut.leave_effect (extra:=extra) L OutsideStep w md os a ge c mode s rc (General dest) pop resume l call exit y initial pc u Inv Spare Tail Cut Next End _).
       eapply conclude; [exact (return_to_caller a c ge lo l exit resume entry y ltac:(lia) ltac:(fold base; lia) SavedWords Address)|].
       intros dst last' z (-> & -> & ->). split; [reflexivity|]. split; [reflexivity|exact Done].
 Qed.
