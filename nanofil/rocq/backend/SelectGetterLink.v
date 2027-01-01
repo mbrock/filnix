@@ -7,6 +7,7 @@ From Nanofil Require Import Term Maps Syntax Semantics Validate.
 From Backend Require Import Plan Abi Layout Amd64ProcedureLoop.
 From Backend Require Gimso SelectGetterAlias SelectExternal ImageSymbols.
 From Backend Require Encode CertifiedShared CertifiedStructure SelectValidated SelectObligations.
+From Backend Require Compile GetterSource.
 From Backend Require Import Amd64Compiled Amd64AuditCompiler ImageEnvironment SelectGetterSymbols SelectGetterCandidate.
 From Backend Require Regs ResolutionControl ImageBuild ImageGetterBindings ImageCalls Resolution Placement SelectRuntime SelectGetterForm SelectGetterSource.
 Import ListNotations.
@@ -95,6 +96,35 @@ Proof.
   intros f M. destruct (In_nth_error _ _ M) as [j At].
   destruct (SelectObligations.function_at Built j f At) as (pl & rc & code & L & C & _).
   exact (proj1 (Bodies j f pl rc At L C)).
+Qed.
+
+(** We can check the names before the compiler inserts or removes
+    checks. Each definition keeps its name and each global copy in
+    the final IR names an object that the input already mentioned. *)
+Definition string_name (n : name) := n = TAtom (name_text n).
+
+Theorem copied {T H i md ge rt mode src ps os pad obj} :
+  GetterSource.source string_name (GetterSource.original string_name) src ->
+  Compile.checked_lines_allocated_checks mode src = Compile.Pieces ps ->
+  force_pieces ps = Some os -> Encode.encode_lines pad (output_lines os) = inl obj ->
+  checked_final mode src = Some md -> candidate T H i md = Some (ge,rt) ->
+  (CertifiedShared.copied mode src = Some (output_lines os) <-> SelectValidated.bodies false false md).
+Proof.
+  intros Names Ordinary Built Enc Final Table.
+  rewrite (CertifiedStructure.copied _ _ _ _ _ _ Ordinary Built Enc),Final.
+  destruct (checked_allocated_valid _ _ _ Ordinary) as (m & Same & V & ->).
+  rewrite Final in Same. injection Same as <-.
+  pose proof (GetterSource.checked _ _ _ _ Names Final) as Keys.
+  assert (Definitions : SelectExternal.atomic_definitions md).
+  { intros it n M D. pose proof (proj1 (GetterSource.member _ _ _ Keys M)) as Key.
+    destruct it as [| |x lk a xs|]; try destruct lk; try discriminate; injection D as <-; exact Key. }
+  assert (Imports : forall n, Gimso.copies_global md n -> getter_target (module_symbols md) n = GetExternal n ->
+    string_name n).
+  { intros n (f & b & d & F & B & Copy) _. exact (GetterSource.copied _ _ _ _ _ _ Keys F B Copy). }
+  rewrite <- (certification Table V Built Enc Definitions Imports), (CertifiedStructure.checked _ _ _ _ V Built Enc).
+  split.
+  - intros [m [E R]]. now injection E as <-.
+  - intro R. now exists md.
 Qed.
 
 (** We give every emitted label its listing offset. The imported atom
