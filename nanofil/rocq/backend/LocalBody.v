@@ -178,7 +178,7 @@ Proof.
         (address_of a last) (pop k) lf pd pl Susp Send Protect LowY Pos ltac:(lia) (proj2 Drop) Thread Limit'
         (eq_trans Head' (eq_trans Top Head)) RBXt High (fun p P => proj1 (SavedBytes p P)) Plan Ctx Body Framed NZ Apart)
         as ((Restore & Size & Height & BX' & OldBX & R13' & R12') & Child & Older).
-      split; [exact Child|]. split; [exact Older|]. intro Away. right. right. right.
+      split; [exact Child|]. split; [exact Older|]. intro Away. right. right. right. left.
       exists inner,rc,d,last,parent,before,ls. split; [reflexivity|]. split; [exact Borrow|]. split; [exact Away|].
       split; [exact Var|]. split; [exact Pending|]. split; [now exists pl|]. split; [exact Home|].
       split.

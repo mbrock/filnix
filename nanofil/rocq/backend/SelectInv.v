@@ -21,6 +21,7 @@ From Backend Require SelectForwardWindow SelectForwardTrace SelectLocalState Sel
 From Backend Require Import SelectRouting Amd64Procedure Amd64LoopGuard.
 From Backend Require SelectRun OpenLocated.
 From Backend Require SelectBank SelectReleaseLocals SelectRest.
+From Backend Require ResultArea SelectWindows.
 From Nanofil Require Identity.
 Import ListNotations.
 Local Open Scope Z_scope.
@@ -476,6 +477,49 @@ Definition promoted_case c s f lf pd rest (prior : machine -> Prop) :=
     (forall name pred, lf_at lf <> Enter name pred) /\
     forall m fuel, frame_at (prior parent) c parent (mkLConfig lf rest m fuel) before.
 
+(** A buffered caller reserves a result area before it sends the
+    arguments. The saved call identifies the emitted copy instructions.
+    The parent frame supplies the older continuation and the bounds
+    needed to recover the loan. *)
+Definition buffered_site x g n args rs lf l :=
+  exists idx tag ch payload reads block eb b pre group post off,
+    let ws := Abi.fast_args args in let sy := Abi.module_symbols md in
+    let tail := (flat_map source post ++ residual b (pre ++ group :: post))%list in
+    let actions := [AOrigin; AReserveResult (Buffer n); AInvoke (TImplementation (fn_name g) tag) (Buffer n) ws;
+      AResult (Buffer n) ch; AReleaseResult (Buffer n)] in
+    let op := EPlain idx (PAbi actions) in
+    lf = mkLFrame (fn x) (lf_store (lc_frame l)) (lf_locals (lc_frame l)) None (Exec (b_label b) tail (b_jump b)) /\
+    In x (items md) /\ action x = Instruction block eb off op /\ nth_error (fn_blocks (fn x)) block = Some b /\
+    nth_error (Amd64Survives.allocated_blocks (lowered x)) block = Some eb /\ aligned (lowered x) b eb (pre ++ group :: post) /\
+    flat_map chosen pre = firstn off (eb_insts eb) /\ chosen group = [op] /\ SelectWindows.real_head tail /\
+    In (Call (CTuple rs) (Global (fn_name g)) args) (source group) /\
+    Abi.lower_inst sy payload reads (FPlain (Call (CTuple rs) (Global (fn_name g)) args)) = Some (PAbi actions).
+
+(** The callee moves the result address into RAX and restores the
+    thread pointer to RDI before it opens its frame. *)
+Definition buffer_shift v := set_reg S64 RDI (get_reg S64 RSI v) (set_reg S64 RAX (get_reg S64 RDI v) v).
+
+Definition buffered_case c s f lf pd cs (prior : machine -> Prop) :=
+  exists n,
+    Abi.return_protocol (fn_ret f) = Some (Buffer n) /\
+  exists inner pc parent before l x v ls args rs,
+    let rc := context x in let ws := Abi.fast_args args in let sy := Abi.module_symbols md in
+    let addr := address_of a pc in let g := call_function inner in
+    line_at a (caller_pc s) = Some pc /\
+    borrowed c (mkFunctionCall (call_label inner) f (call_arguments inner) (call_memory inner) s) /\
+    Abi.lower_function sy (lf_fn lf) = Some (lowered x) /\ allocated_context sy (lf_fn lf) (lowered x) = Some rc /\
+    (stack s + 8 + stack_bytes (SelectHomes.stack_words f) < stack (call_machine parent) - 8 - depth rc)%Z /\
+    frame_at (prior (call_machine parent)) c (call_machine parent) l before /\
+    g = f /\ pd = mkPending (CTuple rs) None /\ lc_callers l = cs /\ lf_fn (lc_frame l) = fn x /\
+    borrowed c parent /\ backed c before /\ SelectLocalState.live w md c l before /\ rc_framed rc = true /\
+    (0 <= n /\ buffer_bytes n + ResultArea.packet n ws + 8 <= stack_slack)%Z /\
+    ResultArea.packet n ws = ResultArea.packet n (Abi.fast_params (fn_params g)) /\
+    ResultArea.area_passed rc n ws before v /\ call_machine inner = push_address v addr /\ s = push_address (buffer_shift v) addr /\
+    (8 <= stack v)%Z /\
+    suspended md (call_machine c) cs (call_machine parent) before ls rc (buffer_shift (call_machine inner)) (buffer_shift (call_machine inner)) /\
+    pc = S (start outputs x + S (List.length (ResultArea.area_setup rc n ws))) /\
+    buffered_site x g n args rs lf l.
+
 (** The callee saves the caller's entry machine and the state just
     before the call. Its return restores this particular frame, so
     the caller can in turn use its own saved return address. *)
@@ -497,6 +541,7 @@ Fixpoint returns_to c s f cs := match cs with
     \/ (variadic_func f = false /\ adapter_case c s f lf pd rest (fun parent => returns_to c parent (lf_fn lf) rest))
     \/ thunk_case c s f lf pd rest (fun parent => returns_to c parent (lf_fn lf) rest)
     \/ promoted_case c s f lf pd rest (fun parent => returns_to c parent (lf_fn lf) rest)
+    \/ buffered_case c s f lf pd rest (fun parent => returns_to c parent (lf_fn lf) rest)
   end.
 
 (** Each nested entry borrows stack space from the same outer call.
@@ -506,7 +551,7 @@ Lemma nested_address c s f cs : returns_to c s f cs -> cs <> [] ->
   exists inner pc, s = call_machine inner /\ borrowed c inner /\
     line_at a (caller_pc s) = Some pc.
 Proof.
-  destruct cs as [|[lf pd] rest]; [contradiction|]. intros [Direct|[Adapter|[Thunk|Promoted]]] _.
+  destruct cs as [|[lf pd] rest]; [contradiction|]. intros [Direct|[Adapter|[Thunk|[Promoted|Buffered]]]] _.
   - destruct Direct as (inner & caller & d & pc & -> & Loan & _ & _ & _ & Saved & _).
     destruct (direct_window _ _ _ _ _ _ _ _ _ (Saved (call_memory c) 0%Z))
       as (nf & _ & _ & _ & _ & _ & _ & _ & PC & _).
@@ -523,6 +568,8 @@ Proof.
     unfold promoted_window in Window. destruct (Abi.generic_result _) in Window.
     destruct Window as (res & done & ok & exc & finish & last & _ & _ & _ & PC & _).
     exists inner,pc. auto.
+  - destruct Buffered as (n & _ & inner & pc & parent & before & l & x & v & ls & args & rs & PC & Loan & _).
+    exists (mkFunctionCall (call_label inner) f (call_arguments inner) (call_memory inner) s),pc. auto.
 Qed.
 
 Definition active_frame c s l u := frame_at (returns_to c s (lf_fn (lc_frame l)) (lc_callers l)) c s l u.

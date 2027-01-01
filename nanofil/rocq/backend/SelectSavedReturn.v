@@ -48,7 +48,7 @@ Lemma start_call result ge K ro arrays i p r next :
   continuation s.
 Proof.
   intros Borrow State Map Fn Store Plan Alloc Framed Small PC
-    (N & Packet & Loan & _ & _ & TLS & _ & (v & ls & _ & Passed & Entered & Saved & _) & _).
+    (N & Packet & Loan & _ & _ & TLS & _ & (v & ls & _ & Passed & Entered & _ & _ & Saved & _) & _).
   unfold continuation. do 14 (split; [assumption|]). split; [exists v,ls; auto|auto].
 Qed.
 

@@ -82,7 +82,7 @@ Proof.
   revert f level s. induction cs as [|[lf pd] cs IH]; intros f level s Path Return.
   - destruct Path as [_ ->]. change (s = call_machine root) in Return. subst s. now split.
   - destruct Path as (pl & rc & top & Plan & Alloc & Fixed & _ & Gap & Tail).
-    destruct Return as [Direct|[[_ Adapter]|[Thunk|Promoted]]].
+    destruct Return as [Direct|[[_ Adapter]|[Thunk|[Promoted|Buffered]]]].
     + destruct Direct as (inner & caller & d & resume & Eq & Loan & Apart & Pending & Ret & Saved & _ & Fn &
         parent & old & links & Suspended & Framed & NZ & Back & Normal & Locals & Old).
       destruct (gap _ _ _ _ _ _ _ _ _ _ _ Eq Fn Saved Suspended Old) as [(p & Low & Ctx) Distance].
@@ -99,6 +99,10 @@ Proof.
       unfold at_slot in Distance. pose proof (proj1 (IH _ _ _ Tail Cont)). split; [lia|]. intro Exact. lia.
     + destruct Thunk as (i & r & d & j & p & o & ls & t & mid & outgoing & alloc & pop & _ & _ & _ & _ & _ & Var & _). congruence.
     + destruct Promoted as (i & r & d & j & p & o & ls & _ & _ & _ & Var & _). congruence.
+    + destruct Buffered as (n & _ & inner & pc & parent & before & l & x & v & ls & args & rs & _ & _ & Low & Ctx & Distance & Old & _).
+      unfold sy in Plan,Alloc. rewrite Plan in Low. injection Low as Eq. rewrite Eq in Alloc.
+      rewrite Alloc in Ctx. injection Ctx as Same. rewrite <- Same in Distance.
+      pose proof (proj1 (IH _ _ _ Tail (continuation _ _ _ _ _ _ _ _ Old))). split; [lia|]. intro Exact. lia.
 Qed.
 
 Theorem unwind f s lf pd cs : path f ((lf,pd)::cs) (stack s) ->

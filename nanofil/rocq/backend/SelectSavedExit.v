@@ -4,33 +4,47 @@
     its continuation must remember the loan of the result area. *)
 From Stdlib Require Import List ZArith Lia.
 From Nanofil Require Import Syntax Values Memory Semantics.
-From Backend Require Import Asm Plan Abi Layout EmitObject Regs Fuse Amd64Word Amd64Machine
+From Backend Require Import Asm Plan Abi Layout EmitObject Regs Fuse Amd64Word Amd64Memory Amd64Machine
   Amd64Flow Amd64Procedure Amd64ProcedureLoop Amd64File Amd64AuditCompiler Amd64Compiled Amd64Survives
   Located LocatedAllocation LocatedTyped Gimso SelectRep SelectFile SelectFragment SelectTerms SelectStack
   SelectCall SelectInv SelectRouting SelectLayout SelectDriver SelectWindows SelectCopy
   ResultArea ResultExit SelectBuffer Amd64StaticUsesLines SelectReturn.
 From Backend Require SelectSavedSuspend SelectSavedReturn SelectSavedSend SelectSavedContinue SelectSavedMap
   SelectRuntime SelectRetained SelectLocalState LocatedReplay SelectEndLocals SelectBank SelectTyped
-  SelectResult SelectImportLane SelectSuspended.
+  SelectResult SelectImportLane SelectSuspended SelectBufferCall ResultRow.
 Import ListNotations.
 Local Open Scope list_scope.
 Local Open Scope nat_scope.
 
-(** The ordinary direct tuple channel carries two longs. None of the
-    other continuations binds a tuple containing a pointer either. *)
-Lemma missing {rt os} (a : addresses rt (output_lines os)) w md outer s g lf rs cs :
+(** The ordinary direct tuple channel carries two longs. A pending
+    tuple containing a pointer therefore singles out the saved buffer
+    among the continuations that the caller can install. *)
+Lemma recover {rt os} (a : addresses rt (output_lines os)) w md outer s g lf rs cs :
   In P (map snd rs) ->
-  ~ returns_to w md os a outer s g ((lf,mkPending (CTuple rs) None)::cs).
+  returns_to w md os a outer s g ((lf,mkPending (CTuple rs) None)::cs) ->
+  buffered_case w md os a outer s g lf (mkPending (CTuple rs) None) cs
+    (fun parent => returns_to w md os a outer parent (lf_fn lf) cs).
 Proof.
-  intros Pointer [Direct|[[_ Adapter]|[Thunk|Promoted]]].
+  intros Pointer [Direct|[[_ Adapter]|[Thunk|[Promoted|Buffered]]]]; [| | | |exact Buffered].
   - destruct Direct as (inner & rc & d & pc & _ & _ & _ & Eq & _).
     destruct d as [[[x|]|x]|p x|x y]; try discriminate. injection Eq as ->. simpl in Pointer. intuition discriminate.
   - destruct Adapter as (inner & rc & d & pc & par & before & ls & _ & _ & _ & Eq & _ & Home & _).
-    destruct d as [[[x|]|x]|p x|x y]; try discriminate. exact Home.
+    destruct d as [[[x|]|x]|p x|x y]; try discriminate. exfalso. exact Home.
   - destruct Thunk as (inner & rc & d & pc & par & before & ls & e & mid & out & alloc & pop & _ & _ & _ & Eq & _).
     destruct d as [[x|]|x]; discriminate.
   - destruct Promoted as (inner & rc & d & pc & par & before & ls & _ & _ & _ & _ & Eq & _ & Home & _).
-    destruct d as [[[x|]|x]|p x|x y]; try discriminate. exact Home.
+    destruct d as [[[x|]|x]|p x|x y]; try discriminate. exfalso. exact Home.
+Qed.
+
+Lemma entered v addr : (8 <= stack v)%Z -> enters v (push_address v addr).
+Proof.
+  intro Room. constructor.
+  - now apply pushed_stack.
+  - intros q Q. unfold push_address. cbv zeta. now rewrite get_set_reg_other.
+  - reflexivity.
+  - intros x X. unfold push_address. cbn [set_reg set_bytes bytes]. apply write_bytes_outside.
+    pose proof (get_reg_range S64 RSP v). unfold stack in *. rewrite wrap_small by lia.
+    change (x < get_reg S64 RSP v - 8 \/ get_reg S64 RSP v - 8 + 8 <= x)%Z. lia.
 Qed.
 
 (** The caller chain pushes the return address after the argument
@@ -147,4 +161,61 @@ Proof.
     Program Ready External Origin Now Links Limit Delivered Paid Reply Restored Source Step Pop Path Replay Gone Neg Refund
     Suffix Parent Nest Origins Back (ex_intro _ p (conj Plan Alloc)) (body_frame _ _ _ _ _ State) Exit Heap Older Slots Lock
     (Rows after Pop) History).
+Qed.
+
+(** The running frame supplies the saved call and its copy instructions.
+    We recover the loan from the parent's frame and the actual argument
+    packet. The child need not keep a second return invariant. *)
+Theorem resume {rt os} (a : addresses rt (output_lines os)) (mode : routing a)
+    (result : FileCall.exit_contract) (outside : OpenIR.effect) w md ge allow
+    outer base g lf rs cs n u m fuel p r blk sent st child_locals label left right hs next :
+  let j := JRets [left;right] in
+  let ret := at_inst g st child_locals ((lf,mkPending (CTuple rs) None)::cs) label [] j m fuel in
+  force_pieces (module_code_allocated md) = Some os -> In (IFunc g) md -> In P (map snd rs) ->
+  lower_function (module_symbols md) g = Some p -> allocated_context (module_symbols md) g p = Some r ->
+  pl_return p = Buffer n -> In blk (pl_blocks p) -> pb_jump blk = PReturnBuffer sent ->
+  lower_jump (fn_ret g) (Buffer n) j = PReturnBuffer sent ->
+  SelectRuntime.origin_links w rt -> program_ok md ge -> SelectRuntime.ready w md outer ->
+  returns_outside a outer /\ services mode w md outer ->
+  (exists pc, label_pc (output_lines os) (call_label outer) = Some pc) ->
+  reached md ge outer ret -> LocatedReplay.replay md ge outer ret -> backed outer u ->
+  frame_ready ret -> active_frame w md os a outer base ret u -> SelectRetained.resident w md outer ret u ->
+  SelectLocalState.live w md outer ret u -> balance w allow outer (lc_frame ret) (lc_callers ret) m ->
+  exists m' t events target pc, invalidate_locals child_locals m = Some m' /\
+    run_from rt hs (rpjump_lines r label next (PReturnBuffer sent)) 0%Z None u = Some (Returned target,t,events) /\
+    line_at a target = Some pc /\
+    run_by mode (OutsideStep:=outside) FileCall.owned result ge (layout_of md) (cuts os md)
+      (region_post m' (rep os md (inv_by w md os a ge allow mode))) outer false ret pc t.
+Proof.
+  intros j ret Built G Ptr Plan Alloc Buf Block Row Jump Origins Program Ready External Origin Path Replay Back
+    Control Frame Roots Local Bank.
+  destruct (recover a w md outer base g lf rs cs Ptr (continuation _ _ _ _ _ _ _ _ Frame))
+    as (k & Protocol & c & pc & parent & before & l & x & v & ls & args & dest & PC & _ & Low & Ctx & _ & Old &
+      Fn & Pending & Callers & Caller & Borrow & Map & Live & Framed & [N Small] & Packet & Passed & Push & Anchor &
+      Room & Susp & Place & Site).
+  rewrite (ResultRow.plan_return _ _ _ Plan),Buf in Protocol. injection Protocol as <-.
+  injection Pending as <-. subst g cs pc base.
+  destruct Site as (idx & tag & ch & payload & reads & block & eb & b & pre & group & post & off & Saved & X & Act &
+    B & E & Aligned & Prefix & Pick & Head & Call & Lower).
+  assert (Same : lf_fn lf = lf_fn (lc_frame l)) by (rewrite Saved,Caller; reflexivity).
+  assert (Store : lf_store lf = lf_store (lc_frame l)) by (rewrite Saved; reflexivity).
+  rewrite Same in Low,Ctx,Old.
+  set (rc := context x) in *. set (ws := fast_args args) in *.
+  set (site := start os x + length (SelectSavedSend.setup rc n ws)).
+  change (call_machine c = push_address v (address_of a (S site))) in Push.
+  assert (Entered : enters v (call_machine c)) by (rewrite Push; now apply entered).
+  destruct (SelectBufferCall.from_caller w md outer c rt rc n ws (call_machine parent) before v l _ (lowered x)
+    Ready Old Map Low Ctx Framed Small Passed Entered Packet N) as (Loan & Thread & _).
+  assert (Return : line_at a (caller_pc (call_machine c)) = Some (S site)).
+  { rewrite Push. unfold caller_pc. rewrite <- (proj1 (taken_facts (push_address v (address_of a (S site))))),
+      <- (proj1 (SelectSavedMap.anchor v (address_of a (S site)))). exact PC. }
+  assert (Cont : SelectSavedReturn.continuation w md os rt a outer parent c l before lf (lowered x) rc n ws site (entry c)).
+  { unfold SelectSavedReturn.continuation. do 14 (split; [assumption|]). split; [exists v,ls; auto|auto]. }
+  rewrite Saved in Cont. subst lf.
+  destruct (dispatch a mode result outside w md ge allow outer parent c l before n u m rs args idx payload reads tag ch fuel
+    x block eb b pre group post off (lf_locals (lc_frame l)) v p r blk sent st child_locals label left right hs next
+    Built X G Act B E Aligned Prefix Pick Head Call Lower Push Live Plan Alloc Buf Block Row Jump Origins Program Ready
+    External Origin Path Replay Back Control ltac:(destruct Frame; constructor; assumption) Roots Local Bank)
+    as (after & t & events & target & Done).
+  now exists after,t,events,target,(S site).
 Qed.

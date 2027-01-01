@@ -1317,6 +1317,26 @@ Proof.
         exists false,false; do 2 eexists; repeat split; assumption].
 Qed.
 
+(** A register return cannot have a saved buffer. The two words of a
+    pointer fit when the other result uses a floating register. *)
+Lemma register_cases x r p j q {A B C : Prop} {outer base lf pd cs prior} :
+  q = Abi.lower_jump r p j -> (exit_ok x q = true \/ wide_exit x q = true) ->
+  A \/ B \/ C \/ buffered_case w md os a outer base (fn x) lf pd cs prior -> A \/ B \/ C.
+Proof.
+  intros J Form [H|[H|[H|(n & Buf & _)]]]; [now left|right; now left|right; now right|].
+  destruct Form as [Ok|Wide].
+  - destruct (exit_jump _ _ _ _ _ J Ok) as [[-> _]|[(src & _ & _ & Ty & _)|(half & src & _ & _ & Ty & _)]].
+    + unfold exit_ok in Ok. destruct (fn_ret (fn x)); discriminate.
+    + rewrite Ty in Buf. discriminate.
+    + rewrite Ty in Buf. destruct half; discriminate.
+  - destruct (wide_jump _ _ _ _ _ J Wide) as [(half & src & _ & _ & Ty & _)|
+      [(v & z & k & h & _ & _ & Ty & K & H & _)|(front & half & src & z & _ & _ & Ty & _)]];
+      rewrite Ty in Buf.
+    + destruct half; discriminate.
+    + destruct k,h; discriminate.
+    + destruct front,half; discriminate.
+Qed.
+
 Lemma reg_at x n r : pm_home (placement_of x) n = HReg r -> nm_find n (rc_reg (context x)) = Some r.
 Proof.
   cbn [placement_of allocated_placement pm_home]. unfold temp_home,key_pm_loc.
@@ -1683,7 +1703,8 @@ Proof.
                TLS Frame eq_refl NZ) Scan)).
            - exact (proj2 (proj1 (SelectAuxRow.frame_arrays _ _ _ _ _ _ _ _ TLS Frame eq_refl NZ) Aux)). }
          destruct Cont as [Direct|Adapter].
-         2: { assert (Only : wide_exit x q = true -> fn_ret (fn x) = RClass Double).
+         2: { apply (register_cases _ _ _ _ _ J Form) in Adapter.
+              assert (Only : wide_exit x q = true -> fn_ret (fn x) = RClass Double).
               { intro Wide. destruct Adapter as [Adapter|[Thunk|Promoted]].
                    2: { destruct Thunk as (inner & caller & d & resume & parent & before & ls' & entry' & mid & outgoing & alloc & pop & _ & _ & _ & _ & Return & _).
                         cbn [lc_frame lf_fn] in Return. unfold wide_exit in Wide. rewrite Return in Wide.
@@ -2159,7 +2180,8 @@ Proof.
   unfold emitted in Here,Inside. rewrite Act,Jump,<- Name in Here,Inside.
   pose proof (continuation _ _ _ _ _ _ _ _ Active) as Cont.
   destruct cs as [|[lf pd] cs].
-  2: { destruct Cont as [(inner & caller & d & resume & _ & _ & _ & _ & Ty & _)|[Adapter|[Thunk|Promoted]]].
+  2: { destruct Cont as [(inner & caller & d & resume & _ & _ & _ & _ & Ty & _)|[Adapter|[Thunk|[Promoted|(n' & Buf & _)]]]].
+       5: { cbn [lc_frame lf_fn] in Buf. rewrite Sig in Buf. discriminate. }
        - cbn [lc_frame lf_fn] in Ty. rewrite Sig in Ty. destruct Ty as [Ty|[[Ty _]|[Ty _]]]; try discriminate.
          destruct d as [[[dst|]|]| |]; discriminate.
        - destruct Adapter as (_ & inner & caller & d & resume & parent & before & ls & _ & _ & _ & _ & _ & _ & Window & _).

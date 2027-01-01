@@ -10,7 +10,7 @@ From Backend Require Import Asm Plan Abi Layout Emit Regs Amd64Word Amd64Memory 
   SelectReturn SelectEntry SelectInstall SelectHomes SelectDriver SelectInv SelectMap SelectRetained
   SelectCall ResultArea ResultExit SelectBuffer SelectRuntime SelectCopy SelectWindows SelectLayout Fuse Amd64LoopGuard.
 From Backend Require SelectSavedBody SelectSavedBuffer SelectSavedSend SelectSavedMap SelectSavedSuspend SelectSavedOpen
-  SelectSuspended SelectPoll SelectFamilies SelectMapEntry SetjmpExit LocatedLive SelectForwardWindow ResultRow.
+  SelectSuspended SelectPoll SelectFamilies SelectMapEntry SetjmpExit LocatedLive SelectForwardWindow ResultRow SelectLocalState.
 Import ListNotations.
 Local Open Scope list_scope.
 Local Open Scope Z_scope.
@@ -91,6 +91,7 @@ Definition child (result : FileCall.exit_contract) w md os rt (a : addresses rt 
   loan grant c n /\ stack s mod 16 = 8 /\ limit s = limit o /\ tls s = tls o /\
   paired (D.bank c ro) (D.lower w c K ro) (D.actual g n) (bindings g (call_arguments c)) /\
   (exists v ls, passes a (SelectSavedSend.setup rc n ws) u v /\ area_passed rc n ws u v /\ enters v (call_machine c) /\
+    call_machine c = push_address v (address_of a (S site)) /\ limit s - stack_slack + 8 <= stack s /\
     suspended md o (lc_callers l) parent u ls rc s s /\
     chain md o (lc_callers next) (push_address (taken v) (address_of a (S site))) s (frame_link rc parent::ls) /\
     Forall2 (SelectSuspended.caller md rt s) (lc_callers next) (frame_link rc parent::ls)) /\
@@ -140,7 +141,10 @@ Proof.
   pose proof (received w md outer l u c n K ro Live Meta Pair) as Args.
   split; [exact N|]. split; [exact Packet|].
   split; [exact Loan|]. split; [exact Align|]. split; [exact Limit|]. split; [exact TLS|]. split; [exact Args|].
-  split; [exists v,ls; auto 8|]. intro Range.
+  split.
+  { exists v,ls. split; [exact Run|]. split; [exact Passed|]. split; [exact Entered|].
+    split; [exact (SelectSavedSend.push a (fun _ => false) site _ _ _ v _ Decode (Step _))|]. auto 6. }
+  intro Range.
   destruct (base_bounds _ _ (context_frame _ _ _ _ _ V Member Low Alloc)) as [Cnt Bound]. fold (depth r) in Bound.
   destruct (space w md outer c n grant ro r Ready Back' Loan Upper Limit TLS Align ltac:(lia)) as (High & Top & Map0 & Space).
   destruct (Z_lt_ge_dec (limit s) (stack s - 8 - depth r)) as [Room|Overflow].
@@ -180,6 +184,59 @@ Proof.
       (body_frame _ _ _ _ _ Body) Bits).
 Qed.
 
+(** Giving one general register to the buffer cannot reduce the
+    number of arguments on the stack. Floating arguments use the
+    same independent register bank in both conventions. *)
+Lemma fewer ks rs ts x i j : (List.length ts <= List.length rs)%nat -> i <= j ->
+  snd (fst (bank_locations ks rs x i)) <= snd (fst (bank_locations ks ts x j)).
+Proof.
+  revert rs ts x i j. induction ks as [|k ks IH]; intros rs ts x i j Len Bound; [exact Bound|].
+  cbn [bank_locations]. destruct (float_class k); [destruct (x <? eight)|destruct rs,ts]; try (simpl in Len; lia);
+    repeat match goal with |- context [bank_locations ks ?a ?b ?c] =>
+      let E := fresh in destruct (bank_locations ks a b c) as [[? ?] ?] eqn:E end;
+    match goal with A : bank_locations ks ?r ?x ?i = _, B : bank_locations ks ?t ?x ?j = _ |- _ =>
+      specialize (IH r t x i j ltac:(simpl in *; lia) ltac:(lia)); rewrite A,B in IH; exact IH end.
+Qed.
+
+Lemma gap f n ws s parent before rc u : 0 <= n -> frame rc parent u ->
+  ResultArea.packet n ws = ResultArea.packet n (Abi.fast_params (fn_params f)) ->
+  ResultArea.area_passed rc n ws u before -> stack s = stack before - 8 ->
+  stack s + 8 + stack_bytes (SelectHomes.stack_words f) < stack parent - 8 - depth rc.
+Proof.
+  intros N (_ & SP & _) Packet Passed Push.
+  pose proof (ResultArea.passed_stack _ _ _ _ _ Passed) as Stack. fold (stack before) (stack u) in Stack.
+  pose proof (ResultArea.buffer_holds n N). unfold at_slot in SP. rewrite Packet in Stack.
+  pose proof (fewer (map word_class (Abi.fast_params (fn_params f))) (form_short_regs Registers)
+    (form_short_regs (Buffer n)) 0 0 0 ltac:(cbn; lia) ltac:(lia)) as Less.
+  assert (Size : stack_bytes (SelectHomes.stack_words f) <= ResultArea.packet n (Abi.fast_params (fn_params f))).
+  { unfold SelectHomes.stack_words,ResultArea.packet,typed_locations,stack_bytes,sixteen.
+    apply Z.mul_le_mono_nonneg_r; [lia|]. apply Z.div_le_mono; lia. }
+  lia.
+Qed.
+
+Lemma borrow outer inner s : limit s - stack_slack <= stack s + 8 ->
+  stack s + 8 + stack_bytes (SelectHomes.stack_words (call_function inner)) <= stack (call_machine outer) ->
+  borrowed outer (mkFunctionCall (call_label inner) (call_function inner) (call_arguments inner) (call_memory inner) s).
+Proof.
+  intros Floor Ceiling. right. cbn [call_function call_machine]. intros i Input.
+  unfold inputs,SelectHomes.stack_words,typed_locations in *.
+  pose proof (ResultArea.bank_range (map word_class (Abi.fast_params (fn_params (call_function inner))))
+    (form_short_regs Registers) 0 0) as Bound.
+  destruct (bank_locations _ _ _ _) as [[ls count] floats]. cbn [fst snd] in Input,Ceiling.
+  pose proof (proj2 Bound i Input). unfold stack_bytes,sixteen in Ceiling.
+  pose proof (Z.div_mod (count+1) 2 ltac:(lia)). pose proof (Z.mod_pos_bound (count+1) 2 ltac:(lia)). lia.
+Qed.
+
+(** The link in the caller chain and the return address come from
+    the same push. We keep that link so the prologue can install the
+    ordinary frame without choosing another outgoing machine. *)
+Definition linked w md os rt (a : addresses rt (output_lines os)) outer c next site :=
+  exists v ls, let addr := address_of a (S site) in let base := push_address (taken v) addr in
+    call_machine c = push_address v addr /\
+    chain md (call_machine outer) (lc_callers next) base (entry c) ls /\
+    Forall2 (SelectSuspended.caller md rt (entry c)) (lc_callers next) ls /\
+    returns_to w md os a outer base (lf_fn (lc_frame next)) (lc_callers next).
+
 (** The caller and the callee use the same outer grant. Each machine
     that reaches the named entry carries both the saved continuation
     and the evidence for the callee's first block. *)
@@ -210,7 +267,9 @@ Theorem through {result : FileCall.exit_contract} w md os rt (a : addresses rt (
       let c := mkFunctionCall name g xs m raw in dest = Some (Named name) /\
       next = entry_state g (D.initial_store rt c n p r im) first ((saved,mkPending res None)::cs) m fuel /\
       line_at a (caller_pc raw) = Some (S site) /\
-      child result w md os rt a ge outer l (call_machine parent) u K ro arrays rc c n ws site i p r next)
+      child result w md os rt a ge outer l (call_machine parent) u K ro arrays rc c n ws site i p r next /\
+      (forall rs, res = CTuple rs -> pc = start os x -> buffered_site md x g n args rs saved l ->
+        SelectLocalState.live w md outer l u -> linked w md os rt a outer c next site))
       (lines ++ [area_call (fn_name g) tag]) pc l u.
 Proof.
   intros call sy l saved rc ws lines site name actions Program Built Unique Member Plain X Block Split Skip EB At Lower Here Framed Small
@@ -233,7 +292,38 @@ Proof.
       as (ks & _ & [Size|[Size|[Size|[]]]]); injection Size; lia. }
   assert (Suffix : SelectSuspended.call_suffix saved).
   { exists b,(pre ++ lead),call,rest. split; [exact Block|]. split; [now rewrite <- app_assoc|now split]. }
-  exact (enter w md os rt a ge outer l (call_machine parent) u K ro arrays (lowered x) rc saved (mkPending res None)
+  pose proof (enter (result:=result) w md os rt a ge outer l (call_machine parent) u K ro arrays (lowered x) rc saved (mkPending res None)
     (mkFunctionCall name g xs m raw) n ws site tag i p r im first bs fuel V Built Ready Honest State Back Heap Slots Live Caller Plan Ctx Framed
-    eq_refl eq_refl Suffix eq_refl N Small Packet Run Pair Member Plain Low Alloc Ret Blocks Fits Image Test Origin Params Free Check).
+    eq_refl eq_refl Suffix eq_refl N Small Packet Run Pair Member Plain Low Alloc Ret Blocks Fits Image Test Origin Params Free Check) as Child.
+  split; [exact Child|]. intros rs Tuple Place Site Local.
+  set (c := mkFunctionCall name g xs m raw) in *.
+  destruct Child as (_ & _ & _ & _ & _ & _ & _ & (v & links & _ & Passed & Entered & Push & Floor & Susp & Chain' & Count) & _).
+  set (addr := address_of a (S site)) in *. set (base := push_address (taken v) addr) in *.
+  exists v,(frame_link rc (call_machine parent)::links). split; [exact Push|]. split; [exact Chain'|]. split; [exact Count|].
+  fold addr base.
+  destruct (SelectSavedMap.anchor v addr) as (SP & _ & Lim & _). rewrite <- Push in SP,Lim. fold base (entry c) in SP,Lim.
+  pose proof (entered_stack _ _ Entered) as Height.
+  assert (Stack : stack base = stack raw) by exact (eq_trans SP (proj1 (taken_facts raw))).
+  assert (Room : 8 <= stack v).
+  { pose proof (get_reg_range S64 RSP (call_machine c)). unfold stack in *. lia. }
+  destruct (here _ _ _ _ _ _ _ _ State) as (q & t & Q & T & Body).
+  fold sy in Plan,Ctx.
+  change (lower_function sy (fn x) = Some q) in Q. rewrite Plan in Q. injection Q as <-.
+  change (allocated_context sy (fn x) (lowered x) = Some t) in T. rewrite Ctx in T. injection T as <-.
+  pose proof (gap g n ws base (call_machine parent) v rc u N (body_frame _ _ _ _ _ Body) Packet Passed
+    (eq_trans Stack Height)) as Distance.
+  right; right; right; right. exists n. split; [change (return_protocol (fn_ret g) = Some (Buffer n)); now rewrite (ResultRow.plan_return _ _ _ Low),Ret|].
+  exists c,(S site),parent,u,l,x,v,links,args,rs. split.
+  - unfold caller_pc in *. rewrite Stack. assert (Bytes : bytes base = bytes raw) by (change (bytes base = bytes (call_machine c)); rewrite Push; reflexivity).
+    now rewrite Bytes.
+  - split.
+    { apply (borrow outer c base); [rewrite SP,Lim; lia|].
+      pose proof (proj1 (bounds_at _ _ _ _ _ _ _ _ State)).
+      pose proof (exit_nonneg _ _ _ (SelectInv.area _ _ _ _ _ _ _ _ State _ _ Plan Ctx)) as Depth.
+      change (stack base + 8 + stack_bytes (SelectHomes.stack_words g) <= stack (call_machine outer)). fold rc in Depth. lia. }
+    split; [exact Plan|]. split; [exact Ctx|]. split; [exact Distance|]. split; [exact State|].
+    split; [reflexivity|]. split; [now rewrite Tuple|]. split; [reflexivity|]. split; [reflexivity|].
+    split; [exact Borrow|]. split; [exact Back|]. split; [exact Local|]. split; [exact Framed|].
+    split; [now split|]. split; [exact Packet|]. split; [exact Passed|]. split; [exact Push|].
+    split; [reflexivity|]. split; [exact Room|]. split; [exact Susp|]. split; [unfold site; now rewrite Place|exact Site].
 Qed.

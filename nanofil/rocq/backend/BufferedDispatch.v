@@ -145,7 +145,8 @@ Proof.
                TLS Frame eq_refl NZ) Scan)).
            - exact (proj2 (proj1 (SelectAuxRow.frame_arrays _ _ _ _ _ _ _ _ TLS Frame eq_refl NZ) Aux)). }
          destruct Cont as [Direct|Adapter].
-         2: { assert (Only : wide_exit x q = true -> fn_ret (fn x) = RClass Double).
+         2: { apply (register_cases w md os a true true _ _ _ _ _ J Form) in Adapter.
+              assert (Only : wide_exit x q = true -> fn_ret (fn x) = RClass Double).
               { intro Wide. destruct Adapter as [Adapter|[Thunk|Promoted]].
                    2: { destruct Thunk as (inner & caller & d & resume & parent & before & ls' & entry' & mid & outgoing & alloc & pop & _ & _ & _ & _ & Return & _).
                         cbn [lc_frame lf_fn] in Return. unfold wide_exit in Wide. rewrite Return in Wide.
