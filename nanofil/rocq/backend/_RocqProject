@@ -3138,6 +3138,8 @@ ServiceCopy.v
 ServiceBack.v
 ServiceCaller.v
 ServiceSetup.v
+ServiceGuard.v
+ServiceGuardControl.v
 ServiceDispatch.v
 ServiceBranch.v
 RemoteFixed.v
