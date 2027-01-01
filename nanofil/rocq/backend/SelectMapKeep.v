@@ -70,6 +70,23 @@ Proof.
     split; intros A i R; specialize (A i R); rewrite (proj2 (Same _ (M i R))) in *; exact A.
 Qed.
 
+Lemma keep_code w v t b : metadata_kept w v t -> (forall x, b-16 <= x < b -> metadata w x) ->
+  function_header v b -> function_header t b.
+Proof.
+  intros Same Pin Header.
+  pose proof (metadata_word _ _ _ b Same Pin) as Word.
+  destruct (Word S64 (b-16) ltac:(lia) ltac:(cbn; lia)) as [U A].
+  destruct (Word S64 (b-8) ltac:(lia) ltac:(cbn; lia)) as [W B].
+  unfold function_header. now rewrite U,A,W,B.
+Qed.
+
+Lemma keep_opaque w v t b : metadata_kept w v t ->
+  outside_function w b /\ function_header v b -> outside_function w b /\ function_header t b.
+Proof.
+  intros Same [Pin Header]. split; [exact Pin|]. apply (keep_code _ _ _ _ Same); [|exact Header].
+  intros x X. right. right. right. now exists b.
+Qed.
+
 Lemma keep_singleton w v t : metadata_kept w v t -> singleton_at v (singleton w) -> singleton_at t (singleton w).
 Proof.
   intros Same [Header [Access Flags]]. set (b := singleton w) in *.
@@ -89,12 +106,13 @@ Lemma classified_more w (K K' : SelectFootprint.tracked) m m' v t b : metadata_k
   (forall k i, handles K k i -> handles K' k i) ->
   classified w K m v b -> classified w K' m' t b.
 Proof.
-  intros Meta More Handles [Zero|[(i & obj & Eq & Live & At)|[Fn|[[-> Header]|(k & i & Held & Eq)]]]].
+  intros Meta More Handles [Zero|[(i & obj & Eq & Live & At)|[Fn|[[-> Header]|[Outside|(k & i & Held & Eq)]]]]].
   - now left.
   - right. left. destruct (More _ _ Live At) as [Keep [r Found]]. exists i,r. auto.
   - right. right. now left.
   - right. right. right. left. split; [reflexivity|now apply (keep_singleton w v)].
-  - right. right. right. right. exists k,i. split; auto.
+  - right. right. right. right. left. eapply keep_opaque; eassumption.
+  - right. right. right. right. right. exists k,i. split; auto.
 Qed.
 
 (** The loader records the number of roots and the sizes of the two

@@ -50,7 +50,7 @@ Qed.
 Theorem agrees K m ro arrays v a b cap : heap_on K m ro arrays v -> lower_on K m ro v b cap ->
   explains K m v a b cap.
 Proof.
-  intros Heap [[[Root Kept]|(d & obj & Found & Dead & _ & -> & Cases)]|[(n & -> & Header)|(k & i & -> & -> & Held)]].
+  intros Heap [[[Root Kept]|(d & obj & Found & Dead & _ & -> & Cases)]|[(n & -> & Header)|[(d & -> & <- & Header)|(k & i & -> & -> & Held)]]].
   - destruct Root as [|d obj Found].
     + unfold explains,decide,returned_data. cbn [ptr_addr ptr_cap]. destruct (a =? 0); [reflexivity|now eexists].
     + destruct Kept as [Bad|(i & Eq & Keep)]; [destruct (ro d); discriminate|].
@@ -62,6 +62,8 @@ Proof.
     destruct Flags as [Flags NZ]. unfold explains,decide. rewrite Flags,(proj2 (Z.eqb_neq _ _) NZ).
     unfold object_cap. destruct (ro d); unfold returned_data; cbn [ptr_addr ptr_cap];
       destruct (a =? 0); try reflexivity; rewrite Found; cbn; rewrite Dead; now eexists.
+  - unfold explains,decide,returned_data. cbn [ptr_addr ptr_cap]. rewrite split_flags,(function_flags _ _ Header).
+    destruct (a =? 0); [reflexivity|]. destruct (b =? 0); now eexists.
   - unfold explains,decide,returned_data. cbn [ptr_addr ptr_cap]. rewrite split_flags,(function_flags _ _ Header).
     destruct (a =? 0); [reflexivity|]. destruct (b =? 0); now eexists.
   - unfold explains,decide,returned_data. cbn [ptr_addr ptr_cap].

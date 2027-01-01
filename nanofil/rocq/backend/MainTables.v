@@ -18,7 +18,7 @@ Proof.
 Qed.
 Lemma meta x : metadata W0 x -> 1024 <= x < 12272 \/ 12432 <= x < 98304.
 Proof.
-  intros [S|[(o & info & (k & At) & X)|(n & b & H & B)]].
+  intros [S|[(o & info & (k & At) & X)|[(n & b & H & B)|(? & BadOpaque & _)]]]; try contradiction.
   - change (2064-16 <= x < 2064) in S. lia.
   - change (In (k,o,info) origins) in At.
     repeat destruct At as [E|At]; try contradiction; injection E as _ <- <-; lia.

@@ -90,13 +90,13 @@ Proof.
   specialize (Honest (ImageDataLinks.sound T _ w _ sample (proj1 Agree) Data)).
   specialize (Honest (proj1 (EntryRuntime.exact_check T w _ v (proj1 (proj2 Agree))) Links)).
   apply EntryServices.exact_check in Services.
-  apply EntryDecision.exact_checks in Checked as (Finite & Loaded & Test & Metadata).
+  apply EntryDecision.exact_checks in Checked as (Finite & Loaded & Test & Registry & Metadata).
   assert (Buffered : BufferedOrigin.buffered first = true).
   { pose proof (EntryCore.fixed_label first Fixed Label) as Buffer.
     unfold BufferedOrigin.fixed_buffer in Buffer. apply andb_true_iff in Buffer.
     unfold BufferedOrigin.buffered. rewrite (proj1 Buffer). apply orb_true_r. }
-  pose proof (proj2 (EntrySeparation.exact_space w first ks fs gs marker os functions
-    Buffered (EntryHeap.frozen data hs storage) (proj1 (proj2 Finite)) Test) Additional) as Space.
+  pose proof (proj2 (EntrySeparation.exact_space w first ks fs gs marker os functions (ImageEnvironment.opaque_rows T)
+    Buffered (EntryHeap.frozen data hs storage) (proj1 (proj2 Finite)) Test Registry) Additional) as Space.
   pose proof (EntryStorage.registered extra m Private) as Roots.
   pose proof (EntryStorage.globals files V data hs storage Imports) as Globals.
   pose proof (EntryStorage.local_root raw V names start label f n a data hs storage v (fst ks) e
@@ -106,8 +106,9 @@ Proof.
   destruct (EntryLoader.sound _ _ _ _ _ _ _ _ _ _ Agree Loaded) as (Load & Catalog & Cover).
   pose proof (proj1 (EntryLinked.checked image choices runtime V start first passed
     Honest Member Fixed Label Rep Lock Empty) Target) as Image.
-  pose proof (EntryChecked.enter w (files start) ks data hs storage v n a e fs gs marker os functions
-    label f x y Params Ret Blocks Finite Test Metadata Pages Load Catalog Cover Issued Provider Cold Room Image) as Entry.
+  destruct Agree as (_ & _ & _ & _ & Registered).
+  pose proof (EntryChecked.enter T w (files start) ks data hs storage v n a e fs gs marker os functions
+    label f x y Params Ret Blocks Finite Test Registered Registry Metadata Pages Load Catalog Cover Issued Provider Cold Room Image) as Entry.
   exact (JointLabel.linked_memory_safe_at_label (extra:=extra) image choices runtime V start first passed
     Entry Outside Globals Space Roots Local Packets Library Services Honest).
 Qed.

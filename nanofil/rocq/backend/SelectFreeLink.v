@@ -17,7 +17,7 @@ Definition model := SelectRuntime.World (fun _ _ => False) (fun _ _ _ => True)
   (fun v m => word_at v 4104 = 8193) (fun _ _ => released)
   (fun _ => (0,0)) (fun _ => None) (sample_origins "caller" 112) 2064
   (fun n => if name_eqb n free_name then Some 4096 else None)
-  (fun _ _ => False)
+  (fun _ => False) (fun _ _ => False)
   (fun n => if name_eqb n free_name then Some (1065,8194) else None)
   (fun n => name_eqb n free_name) [] empty_frame (0,0).
 Definition adapter := "pizlonated2ET1065".

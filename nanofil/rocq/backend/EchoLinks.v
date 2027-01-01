@@ -71,7 +71,7 @@ Qed.
 End Reply.
 Lemma meta D x : metadata (W D) x -> 1024 <= x < 81904.
 Proof.
-  intros [Free|[(o & info & (k & E) & Range)|(n & b & Row & R)]]; [change (2048 <= x < 2064) in Free; lia| |].
+  intros [Free|[(o & info & (k & E) & Range)|[(n & b & Row & R)|(b & Bad & _)]]]; [change (2048 <= x < 2064) in Free; lia| | |contradiction].
   - change (In (k,o,info) origins) in E. repeat destruct E as [E|E]; try contradiction; injection E as A B C; subst; lia.
   - change (EchoFiles.lower n = Some b) in Row. unfold EchoFiles.lower in Row. unfold function_bytes in R.
     repeat match type of Row with context [if ?k then _ else _] => destruct k end; try discriminate; injection Row as <-; unfold leafbase in R; lia.

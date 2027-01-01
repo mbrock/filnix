@@ -256,7 +256,12 @@ Theorem guard_segment_by w md s K ro arrays v cap cx side n r al pc :
   run false l pc v.
 Proof.
   intros H B M lw Root Link Current Width Evidence lines target answer after Here Inside Pass Fail.
-  destruct (lower_kind _ _ _ _ _ _ Root) as [Data|[(f & Eq & Header)|(k & i & Eq & Addr & Held)]].
+  destruct (lower_kind _ _ _ _ _ _ Root) as [Data|[(f & Eq & Header)|[(Eq & Header)|(k & i & Eq & Addr & Held)]]].
+  3: { subst cap. destruct side as [bd|]; [destruct Evidence as [pass [Bad _]]; discriminate|].
+       apply (function_segment_by v cx n r al pc); try assumption.
+       - apply EmptyBounds.function. unfold function_header, accessible in *. rewrite B,M. exact Header.
+       - eapply opaque_read; [exact Current|auto].
+       - intros t Keep. eapply Fail; [exact Keep|reflexivity]. }
   3: { subst cap. destruct side as [bd|]; [destruct Evidence as [pass [Bad _]]; discriminate|].
        apply (function_segment_by v cx n r al pc); try assumption.
        - unfold EmptyBounds.readable, accessible. rewrite B,M. fold lw. rewrite Addr.
@@ -326,7 +331,7 @@ Proof.
        - destruct Heap. constructor; try rewrite Mem; assumption.
        - split; [exact Operand|]. split; [discriminate|]. intros other E. now injection E as <-. }
   all: exists l; split; [exact Start|]; split; [reflexivity|]; split; [exact Heap|];
-    split; [|split; [reflexivity|discriminate]]; intros lw (k & i & -> & _); discriminate.
+    split; [|split; [reflexivity|discriminate]]; intros lw [(k & i & -> & _)| ->]; discriminate.
 Qed.
 
 (** For one file every step follows the file schedule. *)

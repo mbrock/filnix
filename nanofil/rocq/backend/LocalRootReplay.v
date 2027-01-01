@@ -47,7 +47,7 @@ Qed.
 Definition world0 := SelectRuntime.World (fun _ _ => False) (fun _ _ _ => True)
   (fun v _ => accessible S32 32 v = true) (fun _ _ => released) (fun _ => (0,0)) (fun _ => None) [] 2064
   (fun n => if name_eqb n (fn_name f) then Some object else None)
-  (fun _ _ => False)
+  (fun _ => False) (fun _ _ => False)
   (fun n => if name_eqb n (fn_name f) then Some (1,pc 500000 fast) else None)
   (fun _ => false) [] empty_frame (lo,hi).
 Lemma meta : metadata_kept world0 start after.
@@ -56,7 +56,7 @@ Proof.
   assert (Check : forallb (fun n => bytes after n =? bytes start n) xs = true) by (vm_compute;reflexivity).
   intros x X. split; [|vm_compute;reflexivity].
   assert (R : 2048 <= x < 2064 \/ 508064 <= x < 508104).
-  { destruct X as [S|[(o & info & (key & []) & _)|(n & b & Found & Range)]]; [now left|].
+  { destruct X as [S|[(o & info & (key & []) & _)|[(n & b & Found & Range)|(b & Bad & _)]]]; [now left| |contradiction].
     change ((if name_eqb n (fn_name f) then Some 508080 else None) = Some b) in Found.
     destruct (name_eqb _ _); [injection Found as <-|discriminate]. unfold function_bytes in Range. lia. }
   apply forallb_forall with (x:=x) in Check; [now apply Z.eqb_eq|].

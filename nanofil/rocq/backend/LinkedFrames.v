@@ -62,7 +62,7 @@ Proof.
     + now apply SelectRebind.rules_same.
     + now apply SelectRebind.apart_same.
     + split; [|exact Old]. intros _.
-      apply (separate t m K' ro' a' T); [apply Heap; [reflexivity|intros; now split]|exact (proj1 (proj2 (proj2 Rules)))].
+      apply (separate t m K' ro' a' T); [apply Heap; [reflexivity|intros; now split]|exact (proj1 (proj2 (proj2 (proj2 Rules))))].
 Qed.
 End Image.
 

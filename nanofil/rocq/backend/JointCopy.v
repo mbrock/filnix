@@ -57,10 +57,11 @@ Lemma spared i r : object_region i (m_regions m) = Some r -> victim q 81920 r = 
 Proof. intro R. unfold victim. rewrite (miss _ _ R). destruct (r_kind r),(r_life r); reflexivity. Qed.
 Lemma zero K ro c : no_handles K -> lower_on K m ro v 0 c -> c = CNone.
 Proof.
-  intros NoneIssued [[[Root _]|(b & r & R & _ & _ & _ & [[E _]|[_ [Head _]]])]|[(n & _ & Range & _)|(k & i & _ & _ & Held)]].
+  intros NoneIssued [[[Root _]|(b & r & R & _ & _ & _ & [[E _]|[_ [Head _]]])]|[(n & _ & Range & _)|[(b & _ & Eq & Range & _)|(k & i & _ & _ & Held)]]].
   - inversion Root; subst; auto. match goal with R : object_region _ _ = Some _ |- _ => destruct (before _ _ H A _ _ R) as [[Eq _]|L]; [subst; discriminate|lia] end.
   - destruct (before _ _ H A _ _ R) as [[-> _]|L]; [discriminate|lia].
   - pose proof (lower_range _ _ _ _ Head). lia.
+  - lia.
   - lia.
   - contradiction (NoneIssued k i Held).
 Qed.

@@ -35,7 +35,7 @@ Definition origins := (None,1536,1792) :: sample_origins "inner" 109.
 Definition model := SelectRuntime.World (fun _ _ => False) (fun _ _ _ => True)
   (fun v mem => mem = m /\ accessible S32 32 v = true)
   (fun _ _ => released) (fun _ => (0,0)) (fun _ => None) origins 2064 (fun _ => None)
-  (fun _ _ => False) (fun _ => None) (fun _ => false) [] empty_frame (0,0).
+  (fun _ => False) (fun _ _ => False) (fun _ => None) (fun _ => false) [] empty_frame (0,0).
 
 (** The caller saved 2064 at address 131464. Neither an object nor
     a function has that address. We check the frame separately from
@@ -143,12 +143,13 @@ Proof.
         -- split; [intros o info (key & [E|[E|[E|[]]]]); injection E as A B C; subst; vm_compute; easy|].
            intros x Meta. split; [reflexivity|].
            change (~ (131072-stack_slack <= x < 131432+8 \/ 128 <= x < 128+24 \/ 256 <= x < 768)). unfold stack_slack.
-           destruct Meta as [Range|[(o & info & (key & Entry) & Range)|(n & b & Bad & _)]];
-             [change (2064-16 <= x < 2064) in Range; lia| |discriminate].
+           destruct Meta as [Range|[(o & info & (key & Entry) & Range)|[(n & b & Bad & _)|(b & Bad & _)]]];
+             [change (2064-16 <= x < 2064) in Range; lia| |discriminate|contradiction].
            change (In (key,o,info) origins) in Entry.
            destruct Entry as [E|[E|[E|[]]]]; injection E as A B C; subst; unfold sample_address in *; lia.
       * split.
         { split; [intros lw b flag (d & r & addr & Bad & _); contradiction|].
+          split; [intros lw n (d & r & addr & Bad & _); contradiction|].
           split; [intros lw n (d & r & addr & Bad & _); contradiction|].
           split; [intros k i Bad|intros x (k & i & Bad & _)]; contradiction. }
         split; [intros x Meta b obj Bad; contradiction|apply empty_registration].

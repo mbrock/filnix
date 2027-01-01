@@ -7,7 +7,7 @@ From Nanofil Require IRNotation.
 From Backend Require Import Asm Plan Abi Layout Regs Amd64Flow Amd64File Amd64Compiled
   Amd64AuditCompiler Amd64AuditInterface Amd64AuditWorld Gimso SelectDriver
   SelectRuntime Amd64NativeHeap Amd64Machine Amd64Word Amd64Memory Amd64Procedure SelectRep SelectFootprint.
-From Backend Require SelectGetterExample SelectFamilies.
+From Backend Require SelectGetterExample SelectFamilies PlainHandles.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope Z_scope.
@@ -60,11 +60,7 @@ Proof.
       split; [destruct K as [->| ->]; unfold public_packet; cbn zeta; apply paired_one; reflexivity|].
       split; [intros n g flag; discriminate|]. split.
       2: { split; [|split; [intros x Meta b obj Bad; contradiction|apply empty_registration]].
-           split; [|split].
-           3: { split; [intros kind i Bad|intros x (kind & i & Bad & _)]; contradiction. }
-           1: intros lw b flag.
-           2: intros lw n.
-           all: intros (d & r & a & Bad & _); contradiction. }
+           apply PlainHandles.empty_shadows. }
       split; [|exact (proj2 (initial_origins _ _ _ Old))].
       intros f [E|[]] which Kind. injection E as Eq. subst f.
       destruct Kind as [<-|[<-|[]]]; eexists; eexists; split;

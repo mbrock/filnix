@@ -54,7 +54,8 @@ Example reservations : flat_map measure (items md) =
 Proof. vm_compute. reflexivity. Qed.
 
 Example release_safe : validated md /\ exists lines, compiles_to_amd64 md lines /\
-  forall w imports, memory_safe OpenIR.E_safe (SelectRuntime.honest w) (SelectRuntime.ready w) FileCall.owned
+  forall w imports, (forall b, ~ SelectRuntime.outside_function w b) ->
+  memory_safe OpenIR.E_safe (SelectRuntime.honest w) (SelectRuntime.ready w) FileCall.owned
     (SelectLibrary.links OpenIR.E_safe w imports) (SelectFamilies.sites w) md lines.
 Proof.
   assert (V : validated md) by (vm_compute; reflexivity).
@@ -70,7 +71,7 @@ Proof.
   destruct (force_pieces (module_code_allocated md)) as [os|] eqn:Code; [|discriminate].
   set (lines := output_lines os).
   assert (Built : compiles_to_amd64 md lines) by (exists os; auto).
-  exists lines. split; [exact Built|]. intros w imports. exact (SelectFamilies.safe OpenIR.E_safe w imports md lines V Covered Built).
+  exists lines. split; [exact Built|]. intros w imports Empty. exact (SelectFamilies.safe OpenIR.E_safe w imports md lines (fun _ => Empty) V Covered Built).
 Qed.
 
 (** The caller keeps seven pointers live across the call. It saves both

@@ -68,7 +68,7 @@ Proof.
   pose proof (narrow_apart _ _ _ _ _ _ _ (traced w (kept F) v (saved_origin v) (call_memory c))
     (marked w (kept F) v (saved_origin v) (call_memory c)) Apart Heap) as Small.
   pose proof (cross_rules _ _ _ Entry Cover) as Rules.
-  pose proof (scan_roots _ _ _ _ Scan Aux (proj1 (proj2 (proj2 Rules)))) as ScanRoots.
+  pose proof (scan_roots _ _ _ _ Scan Aux (proj1 (proj2 (proj2 (proj2 Rules))))) as ScanRoots.
   destruct (BufferedBase.limits _ _ _ Ready) as (_ & _ & _ & _ & Inline & _).
   constructor.
   - split.
@@ -108,7 +108,7 @@ Proof.
         exact (proj2 (Space x X) b obj B O).
     + split; [exact Classes|]. intros g k G I. rewrite Limit. exact (depths _ _ _ _ Static g k G I).
   - exact (history _ _ _ _ _ _ _ State).
-  - intros n b x Pin X L. apply (proj2 (Outer x (or_intror (or_intror (ex_intro _ n (ex_intro _ b (conj Pin X))))))).
+  - intros n b x Pin X L. apply (proj2 (Outer x (or_intror (or_intror (or_introl (ex_intro _ n (ex_intro _ b (conj Pin X)))))))).
     change (reserved base x). rewrite <- Base. exact (subloan _ _ _ Entry Below x L).
   - exact Bytes.
   - exact (conj Fit Empty).

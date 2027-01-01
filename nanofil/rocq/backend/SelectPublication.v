@@ -12,7 +12,7 @@ Local Open Scope Z_scope.
 Definition slot := Footprint (fun x => 131472 <= x < 131480) (fun p cap => p = 131472 /\ cap = CNone).
 Definition start := mkFunctionCall (call_label caller) ArenaEntry.f [] memory ArenaEntry.s.
 Definition w := SelectRuntime.World (valid_call model) (borrows model) (fun _ m => m = memory)
-  (lock_state model) (getter_pair model) table [] 2064 (fun _ => None) (issued model) (fun _ => None) (fun _ => false) [] slot (0,0).
+  (lock_state model) (getter_pair model) table [] 2064 (fun _ => None) (fun _ => False) (issued model) (fun _ => None) (fun _ => false) [] slot (0,0).
 
 Lemma only b r : object_region b (m_regions memory) = Some r -> b = global_id 64 /\ r = obj.
 Proof.
@@ -46,19 +46,19 @@ Proof.
   exists (SelectFootprint.plain (fun _ => True)),next,(fun _ => 0). split.
   - intros b Keep. split; [exact I|]. unfold next. destruct (oid_eqb b (global_id 64)) eqn:E; [apply oid_eqb_eq in E; subst b|reflexivity].
     exact (readonly_flag _ _ _ _ (headers_on _ _ _ _ _ (Old state eq_refl ltac:(intros x _; split; reflexivity)) (global_id 64) obj Keep eq_refl)).
-  - split; [exact (proj1 (proj2 (proj2 Rules)))|]. split.
+  - split; [exact (proj1 (proj2 (proj2 (proj2 Rules))))|]. split.
     + intros n g flag Entry. destruct (published_entry _ _ _ Entry) as (-> & -> & ->).
       split; [reflexivity|]. split; [reflexivity|]. intros _ _. repeat split. exists obj. easy.
     + split; [intros b r Found Life; destruct (only _ _ Found) as [_ ->]; discriminate|].
       split.
-      { split; [intros lw b flag|split; [intros lw n|split; [intros k i Bad|intros x (k & i & Bad & _)]; contradiction]];
+      { split; [intros lw b flag|split; [intros lw n|split; [intros lw n|split; [intros k i Bad|intros x (k & i & Bad & _)]; contradiction]]];
           intros (b' & r & a & _ & _ & _ & Bad & _); contradiction. }
       split; [apply storage; reflexivity|]. split.
       * intros x Word b r _ Found. destruct (only _ _ Found) as [-> ->].
         split; [|split; [intros [Bad _]|intros a q (o & _ & _ & Bad & _)]; contradiction].
         change (x < 48 \/ 80 <= x). destruct Word as [R|Meta|Frame|n g flag Entry R|g Bad|u d r a lw C D G P Bad].
         -- change (98304 <= x < 131408 \/ 128 <= x < 152 \/ 256 <= x < 768) in R. lia.
-        -- destruct Meta as [R|[(o & info & [k Bad] & _)|(n & b & Bad & _)]]; [change (2048 <= x < 2064) in R; lia|contradiction|discriminate].
+        -- destruct Meta as [R|[(o & info & [k Bad] & _)|[(n & b & Bad & _)|(? & Bad & _)]]]; [change (2048 <= x < 2064) in R; lia|contradiction|discriminate|contradiction].
         -- destruct Frame as (p & o & _ & High & [[Range|(i & [Lo _] & Range)]|(q & Aux & Range)]);
              change (131408 <= p) in High; try lia.
            pose proof (storage_floor _ 131408 p o q 131408 (Z.le_refl _) ltac:(lia) Aux). lia.
@@ -95,7 +95,7 @@ Proof.
         split; [reflexivity|]. split; [reflexivity|]. intros Bad. elim Bad. reflexivity.
       * intros t _ _. constructor; intros; contradiction.
       * intros x _ b r Bad. contradiction.
-      * split; [intros lw b flag|split; [intros lw n|split; [intros k i Bad|intros x (k & i & Bad & _)]; contradiction]];
+      * split; [intros lw b flag|split; [intros lw n|split; [intros lw n|split; [intros k i Bad|intros x (k & i & Bad & _)]; contradiction]]];
           intros (d & r & a & Bad & _); contradiction.
       * exists K,ro,arrays. split; [|split; [exact HitState|apply Space; intros x _; split; [intros (k & i & Bad & _)|intros b r Bad]; contradiction]].
         destruct (HitState key (Cache 16 64) false eq_refl) as (_ & _ & Hit).

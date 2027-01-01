@@ -43,7 +43,7 @@ Proof. let value := eval vm_compute in (function_interface (module_symbols toget
   lazymatch value with Some ?x => exact x end. Defined.
 Lemma metadata_local x : metadata (at_file (view_at data) root) x -> 2048 <= x < 54000.
 Proof.
-  intros [Free|[(o & info & (key & [E|[E|[E|[E|[]]]]]) & Range)|(n & b & Pin & Range)]].
+  intros [Free|[(o & info & (key & [E|[E|[E|[E|[]]]]]) & Range)|[(n & b & Pin & Range)|(b & Bad & _)]]]; try contradiction.
   1: { change (2064-16 <= x < 2064) in Free. lia. }
   all: try (injection E as A B C; subst; lia).
   destruct (pin empty_frame _ _ Pin) as [_ ->]. unfold function_bytes in Range; lia.

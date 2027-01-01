@@ -115,7 +115,7 @@ Proof.
   pose proof (protected_at _ _ _ _ _ _ _ _ H) as Apart.
   pose proof (match BufferedBase.cases _ _ _ Ready with or_introl G => pointer_stable _ _ _ G | or_intror (ex_intro _ _ fixed) => BufferedOrigin.pointer _ _ _ (proj1 (proj1 fixed)) end) as Stable.
   destruct (Stable v t m K ro arrays base obj a (mkPtr addr cap) lw
-    (history_at _ _ _ _ _ _ _ _ H) Heap (proj1 (proj2 (proj2 (shadows_at _ _ _ _ _ _ _ _ H)))) Keep Found Alive Pos NZ RW Pass Source Range Map Store) as [Hist Lock].
+    (history_at _ _ _ _ _ _ _ _ H) Heap (proj1 (proj2 (proj2 (proj2 (shadows_at _ _ _ _ _ _ _ _ H))))) Keep Found Alive Pos NZ RW Pass Source Range Map Store) as [Hist Lock].
   destruct (BufferedBase.limits _ _ _ Ready) as (_ & _ & _ & Origins & _).
   pose proof (clear_private w s K m ro arrays v t base obj a addr lw cap Heap Source Keep Found Pos NZ Store
     (fun x X => proj2 (proj2 (proj2 Origins) x X)) (objects_at _ _ _ _ _ _ _ _ H) Apart Map) as Private.

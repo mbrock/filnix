@@ -36,6 +36,7 @@ Proof.
   constructor; [exact Data|..]; try solve [intros; discriminate | unfold contract; intros v t [_ Bad]; discriminate | unfold contract; intros K v t [_ Bad]; discriminate].
   - exact (EntryRuntime.origins _ _ _ Links).
   - exact (EntryRuntime.free _ _ _ Links).
+  - intros b0 Bad. contradiction.
   - exact (functions D i Links).
   - intros n tag dest Row. apply (EntryRuntime.fast_link _ _ _ n tag dest Links kept Row).
     change (fast n = Some (tag,dest)) in Row. unfold fast in Row.

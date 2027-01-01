@@ -98,7 +98,7 @@ Definition w := SelectRuntime.World (fun _ _ => False) (fun _ _ _ => True) (fun 
   (fun _ _ => released) (fun _ => (0,0)) (fun _ => None) origins 2576
   (fun n => if name_eqb n (fn_name narrow) then Some 4096 else
             if name_eqb n (fn_name sink) then Some 4192 else None)
-  (fun _ _ => False) (fun _ => None)
+  (fun _ => False) (fun _ _ => False) (fun _ => None)
   (fun n => name_eqb n (fn_name narrow) || name_eqb n (fn_name sink)) [] empty_frame (0,0).
 Definition V := @ImageViews.constant 2 w.
 Definition spec : interface.
@@ -111,7 +111,7 @@ Proof.
 Qed.
 Lemma meta x : metadata w x -> 896 <= x < 16680.
 Proof.
-  intros [Free|[(o & info & (key & Rows) & Range)|(n & lo & Found & Range)]].
+  intros [Free|[(o & info & (key & Rows) & Range)|[(n & lo & Found & Range)|(? & BadOpaque & _)]]]; try contradiction.
   - change (2576-16 <= x < 2576) in Free. lia.
   - repeat destruct Rows as [E|Rows]; try contradiction; injection E as H B C; subst; lia.
   - pose proof (pin _ _ Found). unfold function_bytes in Range. lia.
@@ -193,7 +193,7 @@ Proof.
     apply forallb_forall with (x:=x) in All.
     + rewrite Z.eqb_eq in All. split;
         [exact All|reflexivity].
-    + rewrite !in_app_iff. destruct X as [Free|[(o & info & (key & E) & R)|(n & lo & Found & R)]].
+    + rewrite !in_app_iff. destruct X as [Free|[(o & info & (key & E) & R)|[(n & lo & Found & R)|(? & BadOpaque & _)]]]; try contradiction.
       * left. apply SelectCrossCut.within. exact Free.
       * right; right. apply in_flat_map. exists (key,o,info). split; [exact E|]. apply in_app_iff. destruct R; [left|right]; apply SelectCrossCut.within; cbn; lia.
       * right; left. pose proof (pin _ _ Found). unfold function_bytes in R. apply SelectCrossCut.within; cbn; lia.

@@ -42,8 +42,8 @@ Lemma apart a b K m arr v : protected_apart (F a) s K m arr v -> protected_apart
 Proof. intros Old x X. exact (Old x (ViewTransport.protect V D b a _ _ _ _ _ _ X)). Qed.
 Lemma shadow a b K m arr v : shadow_rules (F a) s K m arr v -> shadow_rules (F b) s K m arr v.
 Proof.
-  intros (Data & Fn & Auth & Apart). split.
-  2: { split; [exact Fn|]. split; [exact Auth|]. intros x X Y. exact (Apart x X (ViewTransport.protect V D b a _ _ _ _ _ _ Y)). }
+  intros (Data & Fn & Opaque & Auth & Apart). split.
+  2: { split; [exact Fn|]. split; [exact Opaque|]. split; [exact Auth|]. intros x X Y. exact (Apart x X (ViewTransport.protect V D b a _ _ _ _ _ _ Y)). }
   intros lw h flag R. destruct (Data lw h flag R) as [Free Live].
   split; [exact Free|]. intro Eq. destruct (Live Eq) as [Read [Away Rest]].
   split; [exact Read|]. split; [|exact Rest]. intros x Range X. exact (Away x Range (ViewTransport.protect V D b a _ _ _ _ _ _ X)).
@@ -136,7 +136,7 @@ Proof.
   split; [exact Free|]. split; [exact Hit|].
   pose proof (storage end_name _ _ (or_intror (or_introl eq_refl)) (borrowed_ok _ _ H _ end_name _ _ Valid Loan Call)) as Storage.
   pose proof Storage as (_ & _ & Preserve & _ & Saved & _ & _ & Effect).
-  destruct (Same K _ _ _ (history_at _ _ _ _ _ _ _ _ State) (proj1 (proj2 (proj2 (shadows_at _ _ _ _ _ _ _ _ State)))) (retained_heap _ _ _ _ _ _ _ _ State))
+  destruct (Same K _ _ _ (history_at _ _ _ _ _ _ _ _ State) (proj1 (proj2 (proj2 (proj2 (shadows_at _ _ _ _ _ _ _ _ State))))) (retained_heap _ _ _ _ _ _ _ _ State))
     as (Next & _ & _ & _ & _ & _ & _ & Stable).
   destruct State as [Hist Locks Apart Old Data Meta Shadows Initial Held Hidden].
   destruct (Preserve Locks Apart) as [Locks' Apart'].

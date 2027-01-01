@@ -84,9 +84,9 @@ Proof.
       * right. right. exists b,obj,a. split; [now apply CarryJ|]. split; [split; [exact Held|now right]|exact Rest].
     + intros i obj [_ [Path|Path]] _; [left; now apply TraceJ|right; now apply CarryJ].
   - intros n x At. pose proof (Cells _ _ At) as C. destruct x as [|p|]; try exact C.
-    destruct C as [Raw Lower]. split; [exact Raw|]. destruct Lower as [[[Nat [Null|(i & Cap & Keep)]]|Free]|[Fn|(k & i & Cap & Word & Keep)]];
-      [left; left; auto| |left; now right|right; now left|].
-    2: { right. right. exists k,i. split; [exact Cap|]. split; [exact Word|]. split; [exact Keep|].
+    destruct C as [Raw Lower]. split; [exact Raw|]. destruct Lower as [[[Nat [Null|(i & Cap & Keep)]]|Free]|[Fn|[Opaque|(k & i & Cap & Word & Keep)]]];
+      [left; left; auto| |left; now right|right; now left|right; right; now left|].
+    2: { right. right. right. exists k,i. split; [exact Cap|]. split; [exact Word|]. split; [exact Keep|].
          right. left. exists n,p. auto. }
     left. left. split; [exact Nat|]. right. exists i. split; [exact Cap|]. split; [exact Keep|]. right.
     eapply packet_root; [exact At|rewrite Cap; unfold object_cap; destruct (ro i); auto|].
@@ -144,8 +144,8 @@ Lemma old_home w K m ro more next flags v t lw cap :
 Proof.
   intros (Grow & Handles & Old) Meta Root.
   pose proof (home_change w K K m m ro ro v t lw cap Root eq_refl ltac:(auto) ltac:(auto) ltac:(auto) Meta) as Here.
-  destruct Here as [Data|[Function|(k & i & Cap & Word & Keep)]]; [left|right; now left|].
-  2: { right. right. exists k,i. auto. }
+  destruct Here as [Data|[Function|[Opaque|(k & i & Cap & Word & Keep)]]]; [left|right; now left|right; right; now left|].
+  2: { right. right. right. exists k,i. auto. }
   destruct Data as [([|d r Found] & Keep)|(d & r & Found & Life & End & Cap & Ne & Name & Header)].
   - left. split; [constructor|now left].
   - assert (Kd : K d) by (destruct Keep as [Bad|(i & E & Ki)]; unfold object_cap in *; [destruct (ro d); discriminate|destruct (ro d),(ro i); congruence]).
@@ -213,7 +213,7 @@ Proof.
   - intros why [->|[_ Large]]; [now left|]. unfold max_allocation_size in Large. lia.
   - intros t Valid Loan Run Storage At.
     destruct (packet_words _ _ _ _ _ _ _ _ Thread Count Packet) as (Len & W & Cells).
-    destruct (shadows_at _ _ _ _ _ _ _ _ State) as (_ & _ & Auth & _).
+    destruct (shadows_at _ _ _ _ _ _ _ _ State) as (_ & _ & _ & Auth & _).
     destruct (packet_cut w _ _ _ _ _ Auth Cells) as [Roots Narrow]. rewrite <- Len in Size.
     set (J := small w K v m xs) in *.
     assert (Space : stable w -> forall p n, fst (local_space w) <= p -> SelectLocalSpace.room (p,snd (local_space w)) m n ->

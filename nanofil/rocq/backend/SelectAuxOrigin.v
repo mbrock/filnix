@@ -34,13 +34,14 @@ Proof.
   cbn zeta. intros Nonempty j Range.
   destruct (Z.eq_dec (word_at u (word_at u (p+16+8*i)+8+8*j)) 0) as [Zero|Nonzero]; [now left|].
   enough (Target : aux_target w v origin (word_at u (word_at u (p+16+8*i)+8+8*j))).
-  { destruct (Items Nonempty j Range) as [Zero|[(id & obj & Eq & Keep & Obj)|[Fn|[Marker|(k & id & Keep & Eq)]]]].
+  { destruct (Items Nonempty j Range) as [Zero|[(id & obj & Eq & Keep & Obj)|[Fn|[Marker|[Outside|(k & id & Keep & Eq)]]]]].
     - now left.
     - right. left. exists id,obj. split; [exact Eq|]. split; [split; [exact Keep|]|exact Obj].
       apply SelectRuntime.auxiliary. now rewrite Eq.
     - right. right. now left.
     - right. right. right. now left.
-    - right. right. right. right. exists k,id. split; [split; [exact Keep|]|exact Eq]. right. left. now rewrite Eq. }
+    - right. right. right. right. now left.
+    - right. right. right. right. right. exists k,id. split; [split; [exact Keep|]|exact Eq]. right. left. now rewrite Eq. }
   destruct (Map _ _ Link) as (_ & _ & _ & _ & NZ & _ & List & _).
   exists p,o. split.
   - unfold linked_frame. rewrite Top. clear Entries Items Sentinel Valid Away Nonempty Range Nonzero NZ List I.

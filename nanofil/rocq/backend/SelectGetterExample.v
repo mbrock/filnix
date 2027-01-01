@@ -240,8 +240,8 @@ Proof.
         split; [intros n; exact I|].
         split; [exact (proj1 (proj2 (proj2 published_hit)))|].
         assert (High : forall x, metadata model x -> 896 <= x < 98304).
-        { intros x [Free|[(o & info & (key' & [E|[E|[]]]) & Range)|(n & d & Bad & _)]];
-            [change (2048 <= x < 2064) in Free; lia| | |discriminate];
+        { intros x [Free|[(o & info & (key' & [E|[E|[]]]) & Range)|[(n & d & Bad & _)|(d & Bad & _)]]];
+            [change (2048 <= x < 2064) in Free; lia| | |discriminate|contradiction];
             injection E as A B C; subst; unfold sample_address in *; lia. }
         split.
         { split.
@@ -253,7 +253,7 @@ Proof.
             intros x Meta. split; [reflexivity|]. specialize (High x Meta).
             change (~ (98304 <= x < 131400+8 \/ 128 <= x < 128+24 \/ 256 <= x < 768)). lia. }
         split.
-        { split; [intros lw b flag|split; [intros lw name|split; [intros k i Bad; contradiction|intros x (k & i & Bad & _); contradiction]]]; intros (d & r & a & _ & Found & _ & NZ & _);
+        { split; [intros lw b flag|split; [intros lw name|split; [intros lw name|split; [intros k i Bad; contradiction|intros x (k & i & Bad & _); contradiction]]]]; intros (d & r & a & _ & Found & _ & NZ & _);
           destruct (only_object _ _ Found) as [-> ->]; exfalso; apply NZ; reflexivity. }
         split; [|apply empty_registration]. intros x Word b r _ Found. destruct (only_object _ _ Found) as [-> ->].
         split; [change (x < 48 \/ 80 <= x)|split; [intros [Bad _]|intros a q (o & _ & _ & Bad & _)]; exfalso; apply Bad; reflexivity].

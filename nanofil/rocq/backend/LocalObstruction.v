@@ -66,9 +66,10 @@ Proof.
         -- intros k g flag Row. destruct (Published k g flag Row) as (Read & Next & Live).
            split; [exact Read|]. split; [exact Next|]. intros NZ NZ'. destruct (Live NZ NZ') as (_ & _ & K & _). contradiction (No _ K).
         -- intros x _ i r K. contradiction (No _ K).
-        -- destruct Shadows as (_ & _ & Issued & Away).
-           split; [|split; [|split; [exact Issued|]]].
+        -- destruct Shadows as (_ & _ & _ & Issued & Away).
+           split; [|split; [|split; [|split; [exact Issued|]]]].
            ++ intros lw k flag (d & r & a & K & _). contradiction (No _ K).
+           ++ intros lw k (d & r & a & K & _). contradiction (No _ K).
            ++ intros lw k (d & r & a & K & _). contradiction (No _ K).
            ++ intros x Handle Protected. apply (Away x Handle).
               destruct Protected; try contradiction; econstructor; eassumption.

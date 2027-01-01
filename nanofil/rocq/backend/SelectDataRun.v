@@ -19,7 +19,7 @@ Lemma linked w rt K m ro u b cap : honest w rt -> home_lower w K m ro u b cap ->
 Proof.
   intros H Root. destruct (home_evidence _ _ _ _ _ _ _ Root) as [_ Named]. split.
   - intros base Eq Ne. rewrite (Named base Eq Ne). exact (linked_singleton _ _ H).
-  - intros n Eq. rewrite Eq in Root. destruct Root as [[[Data _]|(base & obj & _ & _ & _ & Bad & _)]|[(g & E & Pin & _)|(k & i & Bad & _)]]; try discriminate.
+  - intros n Eq. rewrite Eq in Root. destruct Root as [[[Data _]|(base & obj & _ & _ & _ & Bad & _)]|[(g & E & Pin & _)|[(d & Bad & _)|(k & i & Bad & _)]]]; try discriminate.
     + inversion Data; subst. unfold object_cap in *. destruct (ro _); congruence.
     + destruct (ro base); discriminate.
     + injection E as <-. exact (proj1 (linked_functions _ _ H _ _ Pin)).

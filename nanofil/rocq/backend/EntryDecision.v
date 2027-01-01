@@ -5,7 +5,7 @@ From Stdlib Require Import List ZArith Bool.
 From Nanofil Require Import Values Memory.
 From Backend Require Import Amd64Word Amd64Memory Amd64Machine SelectStack SelectRuntime.
 From Backend Require Import HeapCheck Frozen StartWalk CallerChain CallerRoots EntryFinite EntryBridge.
-From Backend Require EntryPacket EntrySpace EntryChecked EntryMetadata EntryLoader.
+From Backend Require EntryPacket EntrySpace EntryChecked EntryMetadata EntryLoader EntryOpaque ImageEnvironment.
 Import ListNotations.
 Local Open Scope Z_scope.
 
@@ -46,11 +46,13 @@ Qed.
 Definition check T i ks m v n a e fs gs marker os functions :=
   inputs ks m v n a e fs gs && EntryLoader.check T i v fs gs (get_reg S64 RSI v) marker os functions &&
   EntryChecked.test ks m v fs gs marker os functions &&
+  EntryOpaque.check (ImageEnvironment.opaque_rows T) ks m v &&
   EntryMetadata.check v marker os functions (EntrySpace.pairs_of gs).
 
 Theorem exact_checks T i ks m v n a e fs gs marker os functions :
   check T i ks m v n a e fs gs marker os functions = true <->
   finite ks m v n a e fs gs /\ EntryLoader.check T i v fs gs (get_reg S64 RSI v) marker os functions = true /\
   EntryChecked.test ks m v fs gs marker os functions = true /\
+  EntryOpaque.check (ImageEnvironment.opaque_rows T) ks m v = true /\
   EntryMetadata.check v marker os functions (EntrySpace.pairs_of gs) = true.
 Proof. unfold check. rewrite !andb_true_iff, inputs_exact. tauto. Qed.

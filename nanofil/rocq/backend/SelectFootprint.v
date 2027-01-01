@@ -75,6 +75,7 @@ Definition lower_on (K : tracked) m ro v lw c :=
     r_end obj = addr b /\ c = object_cap b (ro b) /\
     ((lw = addr b /\ header_at (set_reg S64 RCX lw v) (addr b) obj (ro b)) \/ (lw <> addr b /\ singleton_at v lw))) \/
   (exists n, c = Fn n /\ function_header v lw) \/
+  (exists b, c = OpaqueFn b /\ lw = b /\ function_header v b) \/
   exists k i, c = Special k i /\ lw = addr i /\ handles K k i.
 
 (** An odd shadow word points one byte past the start of a box.

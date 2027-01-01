@@ -25,9 +25,10 @@ Local Open Scope Z_scope.
 Lemma home_evidence w K m ro v lw cap : home_lower w K m ro v lw cap ->
   lower_on K m ro v lw cap /\ (forall b, cap = object_cap b (ro b) -> lw <> addr b -> lw = singleton w).
 Proof.
-  intros [Data|[(n & -> & Pin & H)|(k & i & -> & -> & Held)]].
+  intros [Data|[(n & -> & Pin & H)|[(d & -> & -> & Pin & H)|(k & i & -> & -> & Held)]]].
   2: { split; [right; left; now exists n|]. intros b E. destruct (ro b); discriminate. }
-  2: { split; [right; right; now exists k,i|]. intros b E. destruct (ro b); discriminate. }
+  2: { split; [right; right; left; now exists d|]. intros b E. destruct (ro b); discriminate. }
+  2: { split; [right; right; right; now exists k,i|]. intros b E. destruct (ro b); discriminate. }
   split; [left|]; destruct Data as [Direct|(b & obj & Found & Life & End & Cap & Ne & Name & Header)].
   - now left.
   - right. exists b,obj. auto 8.
@@ -36,14 +37,12 @@ Proof.
   - auto.
 Qed.
 
+
 Lemma keep_function w v t n b : metadata_kept w v t -> function_lower w n = Some b ->
   function_header v b -> function_header t b.
 Proof.
-  intros Same Pin Header.
-  pose proof (metadata_word _ _ _ b Same ltac:(intros; right; right; exists n,b; split; [assumption|now left])) as Word.
-  destruct (Word S64 (b-16) ltac:(lia) ltac:(cbn; lia)) as [U A].
-  destruct (Word S64 (b-8) ltac:(lia) ltac:(cbn; lia)) as [W B].
-  unfold function_header. now rewrite U,A,W,B.
+  intros Same Pin. apply (keep_code _ _ _ _ Same). intros x X. right. right. left.
+  exists n,b. split; [exact Pin|now left].
 Qed.
 
 Lemma home_change w K (K' : SelectFootprint.tracked) m m' ro ro' v t lw cap :
@@ -53,9 +52,11 @@ Lemma home_change w K (K' : SelectFootprint.tracked) m m' ro ro' v t lw cap :
   (forall b obj, object_region b (m_regions m) = Some obj -> r_life obj = Freed -> ro' b = ro b) ->
   metadata_kept w v t -> home_lower w K' m' ro' t lw cap.
 Proof.
-  intros [Data|[(n & -> & Pin & Header)|(k & i & -> & -> & Held)]] Regions More Handles Dead Same.
+  intros [Data|[(n & -> & Pin & Header)|[(d & -> & -> & Pin & Header)|(k & i & -> & -> & Held)]]] Regions More Handles Dead Same.
   2: { right. left. exists n. split; [reflexivity|]. split; [exact Pin|eapply keep_function; eassumption]. }
-  2: { right. right. exists k,i. repeat split. now apply Handles. }
+  2: { right. right. left. exists d. split; [reflexivity|]. split; [reflexivity|]. split; [exact Pin|].
+       apply (keep_code _ _ _ _ Same); [intros x X; right; right; right; now exists d|exact Header]. }
+  2: { right. right. right. exists k,i. repeat split. now apply Handles. }
   left. destruct Data as [([|d r R] & Keep)|(b & obj & Found & Life & End & Cap & Ne & Name & Header)].
   - left. split; [constructor|now left].
   - destruct Keep as [Bad|(i & Cap & D)]; [destruct (ro d); discriminate|]. assert (i = d) by (unfold object_cap in Cap; destruct (ro i), (ro d); congruence). subst i. destruct (More _ D) as [D' Eq].
@@ -468,7 +469,7 @@ Proof.
   intros Move i [I [r F]].
   assert (Old : home_lower w K m ro v (addr i) (object_cap i (ro i))).
   { left. left. split; [now apply RegionRoot with r|right; now exists i]. }
-  destruct (Move _ _ Old) as [[[Root [Bad|(j & Eq & J)]]|(j & obj & _ & _ & _ & Eq & Ne & _)]|[(n & Eq & _)|(k & d & Eq & _)]];
+  destruct (Move _ _ Old) as [[[Root [Bad|(j & Eq & J)]]|(j & obj & _ & _ & _ & Eq & Ne & _)]|[(n & Eq & _)|[(x & Eq & _)|(k & d & Eq & _)]]];
     unfold object_cap in *; try solve [destruct (ro i); discriminate];
     assert (i = j) by (destruct (ro i), (ro' j); congruence); subst j; try contradiction.
   split; [exact J|]. inversion Root as [|d obj Found]; unfold object_cap in *; [destruct (ro i); congruence|].
@@ -491,8 +492,8 @@ Proof.
   - intros i P. eapply present_change; [exact Move|exact (Pins i P)].
   - intros b Row New. exact (Rows b Row (Back b Row New)).
   - intros k i P. assert (Home : home_lower w K m ro v (addr i) (Special k i)).
-    { right. right. exists k,i. auto. }
-    destruct (Move _ _ Home) as [[[_ [Bad|(j & Eq & _)]]|(j & obj & _ & _ & _ & Eq & _)]|[(n & Bad & _)|(h & j & Eq & _ & Held)]];
+    { right. right. right. exists k,i. auto. }
+    destruct (Move _ _ Home) as [[[_ [Bad|(j & Eq & _)]]|(j & obj & _ & _ & _ & Eq & _)]|[(n & Bad & _)|[(x & Bad & _)|(h & j & Eq & _ & Held)]]];
       try discriminate; try solve [unfold object_cap in Eq; destruct (ro' j); discriminate].
     now injection Eq as <- <-.
 Qed.
@@ -770,8 +771,8 @@ Proof.
     unfold shadow_on in *. destruct (arrays b =? 0); [exact S|].
     destruct S as (Lo & Hi & Map & Pair & Even & Lower).
     split; [exact Lo|]. split; [exact Hi|]. split; [exact Map|]. split; [exact Pair|]. split; [exact Even|].
-    destruct Lower as [Lower|[Function|(k & i & Eq & Addr & Held)]]; [left|right; now left|].
-    2: { right. right. exists k,i. split; [exact Eq|]. split; [exact Addr|].
+    destruct Lower as [Lower|[Function|[Outside|(k & i & Eq & Addr & Held)]]]; [left|right; now left|right; right; now left|].
+    2: { right. right. right. exists k,i. split; [exact Eq|]. split; [exact Addr|].
          split; [exact Held|]. eapply Specials; eassumption. }
     remember (aux_at m a) as cap eqn:Cap. revert Cap. destruct Lower as [([|d r Found] & Kept)|Redirect]; intro Cap.
     + left. split; [constructor|now left].
@@ -839,8 +840,8 @@ Proof.
            - intros (k & i & [Held _] & Range). apply Out. now exists k,i.
            - intros b obj [B _]. exact (Other b obj B). }
       2: { intros i Pinned. destruct (Pins _ Pinned) as [I R]. split; [split; [exact I|now apply Include,Scan]|exact R]. }
-      intros p cap Slot. destruct (Slots _ _ Slot) as [Word|[Function|(k & i & Eq & Addr & Held)]]; [left|right; now left|].
-      2: { right. right. exists k,i. split; [exact Eq|]. split; [exact Addr|]. split; [exact Held|].
+      intros p cap Slot. destruct (Slots _ _ Slot) as [Word|[Function|[Outside|(k & i & Eq & Addr & Held)]]]; [left|right; now left|right; right; now left|].
+      2: { right. right. right. exists k,i. split; [exact Eq|]. split; [exact Addr|]. split; [exact Held|].
            apply Marks. destruct (special_headers _ _ _ _ _ Heap _ _ Held) as [[Range _] _].
            destruct (Seen _ _ Slot ltac:(lia)) as [Direct|Aux]; [left|right; left]; now rewrite <- Addr. }
       destruct Word as [[Root [Null|Keep]]|Redirect]; [left; auto| |now right].
@@ -874,7 +875,7 @@ Proof.
     split; [|now split]. destruct (r_life obj) eqn:Life; [reflexivity|].
     pose proof (freed_end _ _ _ _ (headers_on _ _ _ _ _ Heap _ _ Keep Found) Life).
     unfold pointer_position in Pos. lia.
-  - split; [intros k i [Held _]; exact (proj1 (proj2 (proj2 (shadows_at _ _ _ _ _ _ _ _ State))) k i Held)|].
+  - split; [intros k i [Held _]; exact (proj1 (proj2 (proj2 (proj2 (shadows_at _ _ _ _ _ _ _ _ State)))) k i Held)|].
     split; [|intros b obj [_ Trace] _; now apply Lift].
     intros k i [_ [Slot|[Aux|(b & obj & a & Trace & Keep & Rest)]]]; [now left|right; now left|].
     right. right. exists b,obj,a. split; [now apply Lift|]. split; [now split|exact Rest].

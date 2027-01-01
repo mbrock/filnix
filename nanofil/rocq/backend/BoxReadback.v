@@ -30,7 +30,7 @@ Example readback :
     Some (RVal (WPtr old), store_atomic mixed 64 (mkPtr 32 CNone)).
 Proof.
   split; [reflexivity|]. split; [reflexivity|]. split; [reflexivity|]. split.
-  - unfold shadow_on. repeat split; try reflexivity; try (vm_compute; easy).
+  - unfold shadow_on. do 5 (split; [vm_compute; repeat split; easy|]).
     left. left. split; [eapply (Amd64NativeHeap.RegionRoot mixed (fun _ => false) (new_id blank 64)); reflexivity|right; exists (new_id blank 64); now split].
   - split; [vm_compute; repeat split; easy|]. repeat split; reflexivity.
 Qed.

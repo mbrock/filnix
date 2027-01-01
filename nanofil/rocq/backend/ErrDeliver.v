@@ -77,7 +77,7 @@ Proof.
       x < stack s \/ stack s + 8 <= x -> bytes t x = bytes s x).
   { intros x X Y Z. unfold t,reply. cbn [set_reg set_bytes bytes]. unfold write_at.
     rewrite !write_bytes_outside by (cbn; lia). destruct get; [|rewrite write_bytes_outside by (cbn; lia)]; auto. }
-  pose proof Heap as [Hist Locks Caches Storage Published Apart (_ & _ & Auth & _) Metadata].
+  pose proof Heap as [Hist Locks Caches Storage Published Apart (_ & _ & _ & Auth & _) Metadata].
   change (history s m) in Hist. pose proof Hist as [Region [Keep Agree]].
   pose proof (Storage s eq_refl ltac:(intros; now split)) as Real.
   rewrite Old in LiveTag by lia.

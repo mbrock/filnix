@@ -47,7 +47,7 @@ Definition history v m := m_regions m = [] /\ forall x, fixed x -> bytes v x = i
 Definition model := SelectRuntime.World (fun _ _ => False) (fun _ _ _ => True)
   history (fun _ _ => released) (fun _ => (0,0)) (fun _ => None) SelectCrossImage.origins 2064
   (fun n => if name_eqb n inner then Some 4096 else None)
-  (fun _ _ => False)
+  (fun _ => False) (fun _ _ => False)
   (fun n => if name_eqb n inner then Some (2141967,8193) else None) (fun n => name_eqb n inner) [] empty_frame (0,0).
 Definition impl := impl_symbol 2141967 "inner".
 
@@ -147,7 +147,7 @@ Proof.
       split.
       * intros o info (key & [E|[E|[E|[E|[]]]]]); injection E as A B C; subst; vm_compute; easy.
       * intros x Meta. split; [reflexivity|]. change (~ (98304 <= x < 131400+8 \/ 128 <= x < 128+24 \/ 256 <= x < 768)).
-        destruct Meta as [Free|[Origin|(n & b & Found & Range)]].
+        destruct Meta as [Free|[Origin|[(n & b & Found & Range)|(b & Bad & _)]]]; try contradiction.
         -- change (2064-16 <= x < 2064) in Free. lia.
         -- pose proof (SelectCrossImage.metadata_span x (or_intror (or_introl Origin))). lia.
         -- destruct (pin _ _ Found) as [_ ->]. unfold function_bytes in Range. lia.

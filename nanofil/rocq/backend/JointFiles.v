@@ -107,6 +107,6 @@ Definition lower n := if name_eqb n (TAtom "inner") then Some 4096 else if name_
   if name_eqb n (TAtom "w") then Some 50352 else if name_eqb n (TAtom "leaf") then Some 66320 else None.
 Definition imports n := match lower n with Some _ => true | _ => false end.
 Definition world history permission borrowing := SelectRuntime.World permission borrowing history LockHeap.generation
-  (fun _ => (64,64)) PublishedData.table origins 2064 lower (fun _ _ => False) fast imports [] empty_frame (2^47,2^48).
+  (fun _ => (64,64)) PublishedData.table origins 2064 lower (fun _ => False) (fun _ _ => False) fast imports [] empty_frame (2^47,2^48).
 Definition V history permission borrowing := @ImageViews.constant 4 (world history permission borrowing).
 Definition files history permission borrowing available := NextChoice.image (raw available) (DirectManifest.owner providers) (V history permission borrowing).

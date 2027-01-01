@@ -33,12 +33,13 @@ Proof.
   intros O H. unfold shadow_on. destruct (arr =? 0); [easy|].
   intros (L & U & M & B & E & D). split; [exact L|]. split; [exact U|].
   split; [exact M|]. split; [exact B|]. split; [exact E|].
-  destruct D as [[[R [N|(i & C & I)]]|Dead]|[Fn|(k & i & C & A & I)]].
+  destruct D as [[[R [N|(i & C & I)]]|Dead]|[Fn|[Opaque|(k & i & C & A & I)]]].
   - left. left. auto.
   - left. left. split; [exact R|]. right. exists i. auto.
   - left. now right.
   - right. now left.
-  - right. right. exists k,i. auto.
+  - right. right. now left.
+  - right. right. right. exists k,i. auto.
 Qed.
 
 Theorem expose K P m ro arr v : heap_on K m ro arr v ->
@@ -102,7 +103,7 @@ Proof.
   unfold shadow_on in S. destruct (arr i =? 0); [destruct S; intuition congruence|].
   destruct S as (_ & _ & _ & _ & _ & L).
   destruct L as [[[_ [N|(j & C & J)]]|(j & t & G & Dead & _ & C & _)]|
-                 [(n & C & _)|(k & j & C & _)]]; try solve [intuition congruence].
+                 [(n & C & _)|[(b & C & _)|(k & j & C & _)]]]; try solve [intuition congruence].
   - assert (j = d) by (unfold object_cap in C; destruct (ro j); intuition congruence). now subst j.
   - assert (j = d) by (unfold object_cap in C; destruct (ro j); intuition congruence). subst j. congruence.
 Qed.

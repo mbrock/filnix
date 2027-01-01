@@ -104,6 +104,7 @@ Proof.
   - exact Data.
   - exact Origins.
   - exact Free.
+  - intros b Bad. contradiction.
   - intros n b Row. destruct (pin packet n b Row) as [P [-> ->]].
     split; [exact (Provider P)|intros v m H; rewrite P in H; exact (proj2 H)].
   - intros n g flag Found name v t [[Bad _]|[Bad _]]; unfold name,getter_symbol in Bad; discriminate.

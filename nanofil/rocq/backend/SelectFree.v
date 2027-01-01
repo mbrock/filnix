@@ -83,11 +83,12 @@ Proof.
     unfold object_free_res,replace_region. rewrite Found.
     destruct (ptr_addr p =? 0), (negb (kind_eqb (r_kind obj) Heap)),
       (negb (ptr_addr p =? addr b)), (r_life obj); eauto. }
-  destruct Home as [[[Root _]|(b & obj & Found & _ & _ & E & _)]|[(n & E & _)|(k & i & E & _)]].
+  destruct Home as [[[Root _]|(b & obj & Found & _ & _ & E & _)]|[(n & E & _)|[(opaque & E & _)|(k & i & E & _)]]].
   - destruct Root as [|b obj Found].
     + unfold total. cbn [cap_free_res]. destruct (ptr_addr p =? 0); eauto.
     + exact (Obj b obj (ro b) Found).
   - rewrite E. exact (Obj b obj (ro b) Found).
+  - rewrite E. unfold total. cbn [cap_free_res]. destruct (ptr_addr p =? 0); eauto.
   - rewrite E. unfold total. cbn [cap_free_res]. destruct (ptr_addr p =? 0); eauto.
   - rewrite E. unfold total. cbn [cap_free_res]. destruct (ptr_addr p =? 0); eauto.
 Qed.

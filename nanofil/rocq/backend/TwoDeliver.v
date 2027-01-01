@@ -20,10 +20,10 @@ Definition fixed x := 4080 <= x < 5144.
 Definition history v m := m_regions m = [] /\ forall x, fixed x -> bytes v x = bytes (input true) x /\ mapped v x = true.
 Definition V := @ImageViews.constant 1 (I.view_of T O (World (fun _ _ => False) (fun _ _ _ => True)
   history (fun _ _ => released) (fun _ => (0,0)) (fun _ => None)
-  [] 16 (fun _ => None) (fun _ _ => False) (fun _ => None) (fun _ => false) [] empty_frame (0,0))).
+  [] 16 (fun _ => None) (fun _ => False) (fun _ _ => False) (fun _ => None) (fun _ => false) [] empty_frame (0,0))).
 Lemma meta D x : metadata (active_world V i D) x -> x < 81904.
 Proof.
-  intros [Free|[(o & info & (k & E) & Range)|(n & b & Row & R)]]; [change (0 <= x < 16) in Free; lia|contradiction|].
+  intros [Free|[(o & info & (k & E) & Range)|[(n & b & Row & R)|(b & Bad & _)]]]; [change (0 <= x < 16) in Free; lia|contradiction| |contradiction].
   change (I.lower T n = Some b) in Row. unfold I.lower in Row.
   destruct (I.named _ _) as [r|] eqn:H; try discriminate. apply ImageRows.named_spec in H as (_ & InRow & _).
   change (In r [entry true;entry false]) in InRow. unfold function_bytes in R.
@@ -118,7 +118,7 @@ Proof.
       + destruct (site_result site) as [|n kind|ds]; try discriminate. injection Result as ->.
         change (Ret (WInt z) = Ret (WInt (wrap S32 z))). now rewrite Canon. }
   destruct Heap as [Hist Locks Caches Storage Published Apart Shadows Metadata].
-  destruct Shadows as (_ & _ & NoneIssued & _).
+  destruct Shadows as (_ & _ & _ & NoneIssued & _).
   change (history s m) in Hist. destruct Hist as [Region Keep].
   assert (Lock : lock_state shared (bytes t) (tls (outer F)) = released) by reflexivity.
   split.
@@ -134,8 +134,8 @@ Proof.
       + intros x (kind & id & Held & _). contradiction (NoneIssued kind id Held).
     - intros; discriminate.
     - intros x X b0 r K A. rewrite Region in A. discriminate.
-    - split; [intros lw b0 flag|split; [intros lw n|]].
-      1,2: intros (i & r & a0 & _ & A & _); rewrite Region in A; discriminate.
+    - split; [intros lw b0 flag|split; [intros lw n|split; [intros lw n|]]].
+      1,2,3: intros (i & r & a0 & _ & A & _); rewrite Region in A; discriminate.
       split; [exact NoneIssued|]. intros x (kind & id & Held & _). contradiction (NoneIssued kind id Held).
     - intros x X. split; [rewrite (proj1 (Meta x X)); exact (proj1 (Metadata x X))|exact (proj2 (Metadata x X))]. }
   split; [exact Lock|]. split; [exact Back|]. split; [rewrite T0; exact (eq_trans T Limit)|].

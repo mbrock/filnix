@@ -20,7 +20,7 @@ From Backend Require Import Amd64Aux.
 Definition history0 u0 m0 := forall i r, object_region i (m_regions m0) = Some r ->
   addr i = 4096 /\ r_end r = 4112 /\ aux_address (bytes u0) 4096 = 0.
 Definition W0 := World (valid_call Wd) (borrows Wd) history0 (lock_state Wd) (getter_pair Wd)
-  (data_cache Wd) origins 2064 (function_lower Wd) (issued Wd) (fast_object Wd) (imported Wd) [] empty_frame (16,32).
+  (data_cache Wd) origins 2064 (function_lower Wd) (outside_function Wd) (issued Wd) (fast_object Wd) (imported Wd) [] empty_frame (16,32).
 Lemma zero_array u0 m0 K ro arr : history0 u0 m0 -> heap_on K m0 ro arr u0 ->
   forall i r, K i -> object_region i (m_regions m0) = Some r -> arr i = 0.
 Proof.
@@ -285,7 +285,7 @@ Proof. intros H. apply in_map_iff. exists (Z.to_nat (x-p)). rewrite in_seq. lia.
 Definition meta := flat_map (fun p => span p 40) [2048;13760;14672;15360;15632;16320].
 Lemma metadata_in x : metadata W0 x -> In x meta.
 Proof.
-  unfold meta. rewrite in_flat_map. intros [Free|[(o & info & (key & [E|[E|[]]]) & Range)|(n & base & Row & Span)]].
+  unfold meta. rewrite in_flat_map. intros [Free|[(o & info & (key & [E|[E|[]]]) & Range)|[(n & base & Row & Span)|(? & BadOpaque & _)]]]; try contradiction.
   - exists 2048. split; [now left|]. change (2048 <= x < 2064) in Free. apply inside. lia.
   - injection E as _ <- <-. destruct (Z_lt_ge_dec x 15360); [exists 14672|exists 15360]; split; [simpl;tauto|apply inside;lia|simpl;tauto|apply inside;lia].
   - injection E as _ <- <-. destruct (Z_lt_ge_dec x 16320); [exists 15632|exists 16320]; split; [simpl;tauto|apply inside;lia|simpl;tauto|apply inside;lia].

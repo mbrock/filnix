@@ -153,7 +153,7 @@ Proof.
       split; [intros; contradiction|]. split; [exact outer_frame|].
       split; [intros n; exact I|].
       split; [intros n g flag; discriminate|]. split; [|split; [|split; [intros x Meta b obj Bad; contradiction|apply empty_registration]]].
-      2: { split; [intros lw b flag|split; [intros lw n|split; [intros k i Bad; contradiction|intros x (k & i & Bad & _); contradiction]]];
+      2: { split; [intros lw b flag|split; [intros lw n|split; [intros lw n|split; [intros k i Bad; contradiction|intros x (k & i & Bad & _); contradiction]]]];
              intros (d & r & a & Bad & _); contradiction. }
       split.
       * intros fn [E|[]] which Kind. injection E as Eq. subst fn.

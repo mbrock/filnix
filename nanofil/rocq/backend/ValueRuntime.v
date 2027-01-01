@@ -25,6 +25,7 @@ Proof.
   - intros n which o info E. change (In (Some (n,which),o,info) origins) in E.
     repeat destruct E as [E|E]; try contradiction; injection E as A B C F; subst; split; reflexivity.
   - reflexivity.
+  - intros b Bad. contradiction.
   - exact (functions D i).
   - exact (fast_links D i).
   - exact (getters D i).
@@ -55,7 +56,7 @@ Proof.
     intros K m ro arrays Hist Next Cache Heap Meta Shadows. exists K,ro,arrays.
     split; [intros; now split|]. split; [auto|]. split; [exact Cache|]. split; [auto|].
     pose proof (Heap _ eq_refl ltac:(intros; now split)) as Real.
-    split; [eapply no_shadow; [exact Next|exact Real|exact (proj1 (proj2 (proj2 Shadows)))]|]. split; [exact Heap|]. split.
+    split; [eapply no_shadow; [exact Next|exact Real|exact (proj1 (proj2 (proj2 (proj2 Shadows))))]|]. split; [exact Heap|]. split.
     + eapply apart_move; [exact Hist| |reflexivity|exact Meta].
       exact (Heap v eq_refl ltac:(intros; now split)).
     + split; [intros H; exact H|auto].
@@ -120,9 +121,10 @@ Proof.
   destruct (_ && _) eqn:Test; [|exists Exhausted; split; [reflexivity|now left]].
   rewrite andb_true_iff,!Z.eqb_eq,Addr in Test. destruct Test as [Zero Bit].
   exists m. split.
-  - cbn [free_res]. rewrite Zero. destruct Home as [[[Root _]|(b & obj & _ & _ & _ & E & _)]|[(n & E & _)|(k & j & _ & _ & Held)]].
+  - cbn [free_res]. rewrite Zero. destruct Home as [[[Root _]|(b & obj & _ & _ & _ & E & _)]|[(n & E & _)|[(b & E & _)|(k & j & _ & _ & Held)]]].
     + inversion Root; [reflexivity|apply null_free].
     + rewrite E. apply null_free.
+    + now rewrite E.
     + now rewrite E.
     + contradiction (Auth k j Held).
   - split; [repeat split; reflexivity|]. split; [exact Bit|]. split; [reflexivity|].

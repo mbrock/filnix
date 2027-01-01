@@ -120,7 +120,7 @@ Proof.
   pose proof (retained_change_by _ _ _ _ _ v _ _ _ Preserve Heap eq_refl ltac:(intros; now split)) as Actual.
   assert (Input : SelectRuntime.cursor_input w K m ro arr v (mkPtr addr cap) k).
   { split; [exact (history_at _ _ _ _ _ _ _ _ Actual)|].
-    split; [exact (proj1 (proj2 (proj2 (shadows_at _ _ _ _ _ _ _ _ Actual))))|].
+    split; [exact (proj1 (proj2 (proj2 (proj2 (shadows_at _ _ _ _ _ _ _ _ Actual)))))|].
     split; [exact (retained_heap _ _ _ _ _ _ _ _ Actual)|].
     assert (Len : wrap S64 n = n) by (apply wrap_small; change (0 <= n < 2^64); unfold two32 in Fit; lia).
     split; [change (addr = wrap S64 (wrap S64 addr)); now rewrite !Range|]. split.

@@ -115,7 +115,7 @@ Qed.
 
 Lemma retained_after w s v ro arr : represents_memory w v t -> retained w s m v K ro arr -> retained w s t v K ro arr.
 Proof.
-  intros Rep [_ Lock Caches Storage Cache Apart (Rule & Fn & Auth & Away) Meta]. constructor; try assumption.
+  intros Rep [_ Lock Caches Storage Cache Apart (Rule & Fn & Outside & Auth & Away) Meta]. constructor; try assumption.
   - intros u Map Change. apply heap,Storage; assumption.
   - intros n g flag Row. destruct (Cache _ _ _ Row) as (A & B & Hit). split; [exact A|]. split; [exact B|].
     intros X Y. destruct (Hit X Y) as (Addr & Low & H & Flag & Rest). split; [exact Addr|]. split; [exact Low|].
@@ -126,7 +126,7 @@ Proof.
     rewrite Keep in Found by assumption. eapply protect_shadow with (u:=u) (b:=d) (obj:=r) (a:=a) (lw:=lw); try eassumption.
     intros (i & other & Eq & H & Old). apply Out. exists i,other. split; [exact Eq|]. split; [exact H|now rewrite Keep].
   - split.
-    2: { split; [intros; apply Fn; now apply earlier|]. split; [exact Auth|].
+    2: { split; [intros; apply Fn; now apply earlier|]. split; [intros; apply Outside; now apply earlier|]. split; [exact Auth|].
          intros x Held Word. apply (Away x Held). destruct Word;
            [constructor|apply protect_metadata|apply protect_frame|eapply protect_data|eapply protect_pending|contradiction]; eauto. }
     intros lw b flag Ref.

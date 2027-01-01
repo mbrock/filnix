@@ -58,8 +58,8 @@ Proof.
     - left. left. exact (conj B (or_introl C)).
     - left. left. split; [exact B|]. right. exists b. exact (conj Eq (conj M (trace V old i j _ _ _ _ _ T))).
     - left. now right.
-    - right. destruct U as [Fn|(tag & id & Cap & Eq & Held & Seen)]; [now left|].
-      right. exists tag,id. exact (conj Cap (conj Eq (conj Held (ViewTransport.mark V old i j _ _ _ _ _ _ Seen)))). }
+    - right. destruct U as [Fn|[Opaque|(tag & id & Cap & Eq & Held & Seen)]]; [now left|right; now left|].
+      right. right. exists tag,id. exact (conj Cap (conj Eq (conj Held (ViewTransport.mark V old i j _ _ _ _ _ _ Seen)))). }
   pose proof Entry as (_ & Low & _ & Back & _ & Limit & Thread & Depth & State & Free & _ & _ & _ &
     Bytes & Fit & Empty & Classes & Packet).
   cbn [erase physical outer loan call_machine call_memory kept readonly arrays] in Low,Back,Limit,Thread,Depth,State,Free,Bytes,Fit,Empty.
@@ -76,7 +76,7 @@ Proof.
   pose proof (narrow_apart _ _ _ _ _ _ _ (traced w (kept F) v (saved_origin v) (call_memory c))
     (marked w (kept F) v (saved_origin v) (call_memory c)) Apart Heap) as Small.
   pose proof (cross_rules _ _ _ Entry Cover) as Rules.
-  pose proof (scan_roots _ _ _ _ Scan Aux (proj1 (proj2 (proj2 Rules)))) as ScanRoots.
+  pose proof (scan_roots _ _ _ _ Scan Aux (proj1 (proj2 (proj2 (proj2 Rules))))) as ScanRoots.
   pose proof Start as (_ & _ & Align & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & Inline & _ & Count & _).
   assert (Reserved : forall x, PacketRoot.lent c x <-> reserved v x).
   { intro x. unfold PacketRoot.lent,PacketRoot.stack_end. rewrite Adapter. unfold reserved. fold v. rewrite Z.mul_0_r,Z.add_0_r. reflexivity. }
@@ -126,7 +126,7 @@ Proof.
         cbn [physical call_machine] in Eq. rewrite Eq.
         exact (proj2 (Space x X) b obj B O).
   - exact (history _ _ _ _ _ _ _ State).
-  - intros n b x Pin X L. apply (proj2 (Outer x (or_intror (or_intror (ex_intro _ n (ex_intro _ b (conj Pin X))))))).
+  - intros n b x Pin X L. apply (proj2 (Outer x (or_intror (or_intror (or_introl (ex_intro _ n (ex_intro _ b (conj Pin X)))))))).
     change (reserved base x). rewrite <- Base. exact (subreserved _ _ _ Entry x (proj1 (Reserved x) L)).
   - exact Bytes.
   - exact (conj Fit Empty).

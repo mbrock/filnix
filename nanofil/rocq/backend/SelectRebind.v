@@ -42,8 +42,8 @@ Proof. split; intros A x P; apply A; now apply protected_same. Qed.
 
 Lemma rules_same s K m a v : shadow_rules w s K m a v <-> shadow_rules next s K m a v.
 Proof.
-  split; intros (R & F & Auth & Away); split.
-  2,4: split; [exact F|]; split; [exact Auth|]; intros x H P; apply (Away x H); now apply protected_same.
+  split; intros (R & F & Opaque & Auth & Away); split.
+  2,4: split; [exact F|]; split; [exact Opaque|]; split; [exact Auth|]; intros x H P; apply (Away x H); now apply protected_same.
   all: intros l b f S; destruct (R l b f S) as [L H].
   all: split; [exact L|]; intro E; destruct (H E) as (A & P & B);
     split; [exact A|]; split; [|exact B]; intros x X T; apply (P x X); now apply protected_same.
@@ -148,7 +148,7 @@ Qed.
     can choose a different set of objects after the operation. *)
 Theorem honest_rebind : honest w rt -> honest next rt.
 Proof.
-  intros H. destruct H as [Data Origins Singleton Functions Fast Getter Imported Mark Start End Promote Reloc Cursor Return
+  intros H. destruct H as [Data Origins Singleton Opaque Functions Fast Getter Imported Mark Start End Promote Reloc Cursor Return
     Growth Poll Ensure Barrier Alloc Aligned Stops Partial Borrowed Registered Total Stop Stay AStore ACas ARead].
   constructor; try assumption.
   - intros n g flag Row name v t V C. destruct (Imported n g flag Row v t V C) as (Call & Origin & S & Rest).

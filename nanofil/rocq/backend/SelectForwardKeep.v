@@ -52,17 +52,19 @@ Proof.
       destruct (carry_path_member _ _ _ _ _ _ V Plain Reads Env Ready Reach Prefix) as (_ & Eq & Carry).
       destruct (Carry _ Need ltac:(now rewrite Eq) Other off ltac:(now rewrite Eq)) as [Earlier Input].
       rewrite Input in Read. change (lw = word_at u (get_reg S64 RBP u - off)) in Bits. rewrite Bits.
-      destruct (Old _ _ Class Earlier ltac:(simpl; tauto) Read _ Slot) as [[(Root & Ret)|Dead]|[Named|(k & i & SpecialCap & _) ]].
+      destruct (Old _ _ Class Earlier ltac:(simpl; tauto) Read _ Slot) as [[(Root & Ret)|Dead]|[Named|[Opaque|(k & i & SpecialCap & _) ]]].
       + left. left. split; [exact Root|]. destruct Ret as [Null|(i & Cap & Keep)]; [now left|right; exists i; auto].
       + left. now right.
       + right. now left.
+      + right. right. now left.
       + rewrite SpecialCap in OK. discriminate. }
   destruct Input as [Home (a & n & r & al & Pos & OK)]. unfold access_res in OK.
-  destruct Home as [[[Native Ret]|(b & obj & Found & _ & End & Cap & _)]|[(fn & Cap & _)|(k & i & Cap & _)]].
+  destruct Home as [[[Native Ret]|(b & obj & Found & _ & End & Cap & _)]|[(fn & Cap & _)|[(opaque & Cap & _)|(k & i & Cap & _)]]].
   - destruct Ret as [Null|Ret]; [rewrite Null in OK; discriminate|].
     split; [exact Ret|]. split; [now apply Transfer|]. exists a,n,r,al. unfold access_res. now rewrite Mem.
   - rewrite Cap in OK. pose proof (empty_access (lc_mem l) b obj (ro b) a n r al Found End Pos) as Bad.
     unfold access_res in Bad. congruence.
+  - rewrite Cap in OK. discriminate.
   - rewrite Cap in OK. discriminate.
   - rewrite Cap in OK. discriminate.
 Qed.

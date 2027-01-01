@@ -26,6 +26,7 @@ Proof.
   - intros n which o info E. change (In (Some (n,which),o,info) origins) in E.
     repeat destruct E as [E|E]; try contradiction; injection E as A B C F; subst; split; reflexivity.
   - reflexivity.
+  - intros b Bad. contradiction.
   - exact (functions empty_frame i).
   - exact (fast_links empty_frame i).
   - exact (getters empty_frame i).
@@ -59,7 +60,7 @@ Proof.
     intros K m ro arrays Hist Next Cache Heap Meta Shadows. exists K,ro,arrays.
     split; [intros; now split|]. split; [auto|]. split; [exact Cache|]. split; [auto|].
     pose proof (Heap _ eq_refl ltac:(intros; now split)) as Real.
-    split; [eapply no_shadow; [exact Next|exact Real|exact (proj1 (proj2 (proj2 Shadows)))]|]. split; [exact Heap|]. split.
+    split; [eapply no_shadow; [exact Next|exact Real|exact (proj1 (proj2 (proj2 (proj2 Shadows))))]|]. split; [exact Heap|]. split.
     + eapply apart_move; [exact Hist| |reflexivity|exact Meta].
       exact (Heap v eq_refl ltac:(intros; now split)).
     + split; [intros H; exact H|auto].

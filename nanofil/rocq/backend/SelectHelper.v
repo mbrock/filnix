@@ -176,7 +176,7 @@ Proof.
   destruct (end_branch _ _ _ _ g [] H Valid Call Active) as (Free & Hit & _).
   split; [exact Conv|]. split; [exact (proj1 (stack_kept _ _ _ _ (proj1 Conv) _ Word))|].
   split; [exact Free|]. split; [exact Hit|].
-  destruct (Same K _ _ _ (history_at _ _ _ _ _ _ _ _ State) (proj1 (proj2 (proj2 (shadows_at _ _ _ _ _ _ _ _ State)))) (retained_heap _ _ _ _ _ _ _ _ State))
+  destruct (Same K _ _ _ (history_at _ _ _ _ _ _ _ _ State) (proj1 (proj2 (proj2 (proj2 (shadows_at _ _ _ _ _ _ _ _ State))))) (retained_heap _ _ _ _ _ _ _ _ State))
     as (Hist & _ & _ & _ & _ & _ & _ & Stable).
   destruct (publication _ _ _ _ _ _ _ _ _ end_name _ Ready H Valid Loan Call Prefix State
     eq_refl Hist (Stable c Loan (objects_at _ _ _ _ _ _ _ _ State))) as (K' & ro' & arr & More & Next).

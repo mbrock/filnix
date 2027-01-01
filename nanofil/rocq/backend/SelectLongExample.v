@@ -43,7 +43,7 @@ Definition world_for fast := SelectRuntime.World (fun _ _ => False) (fun _ _ _ =
   (fun v _ => accessible S64 4112 v = true /\ word_at v 4112 = 0 /\
     accessible S64 4104 v = true /\ word_at v 4104 = 999)
   (fun _ _ => released) (fun _ => (0,0)) (fun _ => None) [] 1024
-  (fun _ => Some 4096) (fun _ _ => False) fast (fun _ => true) [] empty_frame (0,0).
+  (fun _ => Some 4096) (fun _ => False) (fun _ _ => False) fast (fun _ => true) [] empty_frame (0,0).
 Definition w := world_for (fun _ => None).
 Definition cells v (n : nat) := forallb (fun i => let j := Z.of_nat i in
   (word_at v (256 + 8*j) =? if Nat.eqb n 18 then j+1 else match j with 0 => 171 | 16 => 8008 | _ => j+1 end) &&
@@ -125,7 +125,7 @@ Proof. vm_compute. reflexivity. Qed.
 Example long_safe : memory_safe OpenIR.E_safe (honest w) (from_entry (ready w) caller)
     FileCall.owned (links_for true OpenIR.E_safe w table) (sites w) md code.
 Proof.
-  apply safe_long_entry; [exact (proj2 c_big_linked)|vm_compute; reflexivity|now left| |].
+  apply safe_long_entry; [intro Needed; discriminate|exact (proj2 c_big_linked)|vm_compute; reflexivity|now left| |].
   - exists (fun _ => true). split; [reflexivity|]. split.
     + intros f [E|[]]. injection E as <-. reflexivity.
     + split; [|vm_compute; easy]. intros f p r bs b i [E|[]]. injection E as <-.

@@ -14,12 +14,25 @@ Definition keep (ks : keys) := Track (fun b => In b (fst ks)) (fun k i => In (k,
 Definition arr v i := aux_address (bytes v) (addr i).
 Definition ro v i := Z.testbit (read_at S8 (bytes v) (addr i-2)) 1.
 Definition read v := read_at S64 (bytes v).
+
+(** The collector reads the two words below a function [[lower]].
+    It does not need to read the entry points or the signature. *)
+Definition header v b := (16 <=? b) && (b <? 2^48) && (b mod 8 =? 0) &&
+  accessible S64 (b-16) v && (read v (b-16) =? b) &&
+  accessible S64 (b-8) v && (read v (b-8) =? b + 131 * 2^48).
+
+Lemma header_ok v b : header v b = true <-> function_header v b.
+Proof.
+  unfold header,read,function_header. rewrite !andb_true_iff,Z.leb_le,Z.ltb_lt,!Z.eqb_eq. tauto.
+Qed.
+
 Definition direct ks m v lw c := match c with
   | CNone => lw =? 0
   | Obj i | Ro i => (lw =? addr i) && existsb (oid_eqb i) (fst ks) &&
     (match object_region i (m_regions m) with None => false | Some _ => true end) &&
     Bool.eqb (ro v i) (match c with Obj _ => false | _ => true end)
   | Special k i => (lw =? addr i) && existsb (fun '(h,j) => special_kind_eqb k h && oid_eqb i j) (snd ks)
+  | OpaqueFn b => (lw =? b) && header v b
   | _ => false end.
 
 Lemma lower ks m v lw c : direct ks m v lw c = true -> lower_on (keep ks) m (ro v) v lw c.
@@ -36,8 +49,9 @@ Proof.
     left. left. replace (Ro i) with (object_cap i (ro v i)) by (unfold object_cap; now rewrite R).
     split; [econstructor; eassumption|right; exists i; auto].
   - destruct E as [-> [[h j] [I Eq]]]. apply andb_true_iff in Eq as [K B].
-    apply special_kind_eqb_eq in K. apply oid_eqb_eq in B. subst h j. right; right.
+    apply special_kind_eqb_eq in K. apply oid_eqb_eq in B. subst h j. right; right; right.
     exists k,i. auto.
+  - rewrite header_ok in E. right; right; left. exists b. tauto.
 Qed.
 
 Definition every (lo hi : Z) (f : Z -> bool) :=

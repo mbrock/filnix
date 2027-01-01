@@ -82,7 +82,7 @@ Proof.
   split.
   { unfold words_on,FileCall.returned_words. cbn [c invoke call_function]. rewrite Ret. repeat split. }
   destruct Heap as [Hist Locks Caches Storage Published Apart Shadows Metadata].
-  destruct Shadows as (_ & _ & NoneIssued & _).
+  destruct Shadows as (_ & _ & _ & NoneIssued & _).
   assert (HighBase : JointWorld.high (outer F)) by (unfold JointWorld.high,stack_slack; lia).
   assert (Next : JointWorld.history t m) by (apply (JointPublish.move s _ _ Hist); [intros x X; apply Bytes; unfold fixed in X; lia|reflexivity]).
   assert (Shape : JointHeap.shape m (kept F) (readonly F) (arrays F)) by (apply (JointHeap.form s _ _ _ _ Hist); apply Storage; [reflexivity|intros; now split]).

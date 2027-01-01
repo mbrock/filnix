@@ -11,11 +11,12 @@ Local Open Scope Z_scope.
 Lemma low K m ro v lw c : history v m -> authorized W0 K -> home_lower W0 K m ro v lw c ->
   lw mod 2 = 0 /\ 0 <= lw < 98304.
 Proof.
-  intros Hist Auth [[[Root _]|(i & r & At & Dead & _)]|[(n & _ & Row & _)|(k & i & _ & _ & Held)]].
+  intros Hist Auth [[[Root _]|(i & r & At & Dead & _)]|[(n & _ & Row & _)|[(b0 & _ & _ & Bad & _)|(k & i & _ & _ & Held)]]].
   - destruct Root as [|i r At]; [vm_compute;easy|].
     destruct (only _ _ _ (region_list _ _ Hist) At) as [-> _]. vm_compute. easy.
   - destruct (only _ _ _ (region_list _ _ Hist) At) as [_ ->]. discriminate.
   - destruct (pin _ _ Row) as [->|[->| ->]]; vm_compute; easy.
+  - contradiction.
   - contradiction (Auth k i Held).
 Qed.
 Lemma stable v t m : history v m -> private_change initial v t -> history t m.

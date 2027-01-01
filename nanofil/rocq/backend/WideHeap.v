@@ -28,7 +28,7 @@ Proof. intros H. apply in_map_iff. exists (Z.to_nat (x-p)). rewrite in_seq. lia.
 Definition meta := flat_map (fun p => span p 40) [2048;15104;16016;16704;16976;17664].
 Lemma metadata_in x : metadata Wd x -> In x meta.
 Proof.
-  unfold meta. rewrite in_flat_map. intros [Free|[(o & info & (key & [E|[E|[]]]) & Range)|(n & base & Row & Span)]].
+  unfold meta. rewrite in_flat_map. intros [Free|[(o & info & (key & [E|[E|[]]]) & Range)|[(n & base & Row & Span)|(? & BadOpaque & _)]]]; try contradiction.
   - exists 2048. split; [now left|]. change (2048 <= x < 2064) in Free. apply inside. lia.
   - injection E as _ <- <-. destruct (Z_lt_ge_dec x 16704); [exists 16016|exists 16704]; split; [simpl;tauto|apply inside;lia|simpl;tauto|apply inside;lia].
   - injection E as _ <- <-. destruct (Z_lt_ge_dec x 17664); [exists 16976|exists 17664]; split; [simpl;tauto|apply inside;lia|simpl;tauto|apply inside;lia].

@@ -26,11 +26,12 @@ Proof.
 Qed.
 Lemma metadata_bounds x : metadata root x -> 1024 <= x < 98304.
 Proof.
-  intros [S|[(o & info & (k & At) & X)|(n & b & H & B)]].
+  intros [S|[(o & info & (k & At) & X)|[(n & b & H & B)|(b & Bad & _)]]].
   - change (2064-16 <= x < 2064) in S. lia.
   - change (In (k,o,info) LitFiles.origins) in At.
     repeat destruct At as [E|At]; try contradiction; injection E as _ <- <-; lia.
   - exact (bounds _ _ _ H B).
+  - contradiction.
 Qed.
 Lemma origins : origin_tables root md LitFiles.s.
 Proof.
@@ -113,8 +114,11 @@ Proof.
       split; [intros n; exact I|]. split.
       * intros n g flag E. destruct (published_entry _ _ _ E) as [-> [-> ->]]. repeat split. exists obj. easy.
       * split; [exact origins|]. split.
-        { split; [intros lw b flag|split; [intros lw n|split; [intros k i Bad|intros x (k & i & Bad & _)]; contradiction]];
-            intros (d & r & a & KG & F & _ & NZ & _);
+        { split; [|split; [|split]].
+          4: { split; [intros k i Bad|intros x (k & i & Bad & _)]; contradiction. }
+          1: intros lw b flag.
+          2,3: intros lw n.
+          all: intros (d & r & a & KG & F & _ & NZ & _);
             change (d = global_id 64) in KG; subst d; exfalso; apply NZ; reflexivity. }
         split; [|apply empty_registration]. intros x X b r KG F; change (b = global_id 64) in KG; subst b. change (Some obj = Some r) in F. injection F as <-.
         split; [change (x < 48 \/ 80 <= x)|split; [intros [Bad _]|intros a q (o & _ & _ & Bad & _)]; exfalso; apply Bad; reflexivity].

@@ -95,11 +95,12 @@ Proof.
    unfold clear. lia. }
  rewrite Addr in Arg. rewrite Lower in Home.
  assert (Cap : ptr_cap p = object_cap slot (ro slot)).
- { destruct Home as [[[Native _]|(b & r & _ & _ & _ & _ & _ & Bad & _)]|[(n & _ & B & _)|(k & i & _ & _ & Held)]].
+ { destruct Home as [[[Native _]|(b & r & _ & _ & _ & _ & _ & Bad & _)]|[(n & _ & B & _)|[(b & _ & _ & Bad & _)|(k & i & _ & _ & Held)]]].
    - inversion Native; subst. match goal with R : object_region _ _ = Some _ |- _ =>
        destruct (one _ _ _ _ H R) as [[-> _]|[-> _]]; [discriminate|reflexivity] end.
    - discriminate.
    - change (LiveFiles.lower n = Some 112) in B. unfold LiveFiles.lower in B. repeat destruct (name_eqb _ _); discriminate.
+   - contradiction.
    - contradiction (Auth k i Held). }
  set (u := mkMem (m_bytes m) [dead;PublishedData.obj] (m_aux m) (atomic_address m)).
  assert (N : history (paint v 112 112) u) by (eapply LiveSlot.next; [exact H|lia|right;now split]).

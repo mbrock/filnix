@@ -106,8 +106,8 @@ Proof.
     assert (Eq : arrays_of s b = a b) by exact (proj2 (array_on _ _ _ _ _ before _ _ B O)).
     rewrite Eq in NZ,Read. exists b,obj,p. auto 8. }
   pose proof Entry as (_ & _ & _ & _ & _ & _ & _ & _ & State & _).
-  destruct (shadows _ _ _ _ _ _ _ State) as (Rules & Fn & Auth & Clear). split.
-  2: { split; [intros; apply Fn; now apply Old|]. split; [exact Auth|].
+  destruct (shadows _ _ _ _ _ _ _ State) as (Rules & Fn & Opaque & Auth & Clear). split.
+  2: { split; [intros; apply Fn; now apply Old|]. split; [intros; apply Opaque; now apply Old|]. split; [exact Auth|].
        intros x X P. apply (Clear x X). exact (subprotected (plain (fun _ => False)) x (fun _ B => False_rect _ B) P). }
   intros lw b flag Ref. destruct (Rules _ _ _ (Old _ _ Ref)) as [Name Original].
   split; [exact Name|]. intro E. destruct (Original E) as (Access & Away & Others).

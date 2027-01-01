@@ -105,7 +105,7 @@ Lemma leaf_safe pc v : amd64_reaches target child pc v -> recognised listing pc 
     owns FileCall.owned callee_rt listing child ir v access \/ capability_permits ir access.
 Proof.
   intro Reach. destruct built as (Valid & Compiled & Family).
-  refine (SelectFamilies.safe OpenIR.E_safe next (fun _ => None) dst listing Valid Family Compiled _ target target_env child pc v
+  refine (SelectFamilies.safe OpenIR.E_safe next (fun _ => None) dst listing ltac:(intro Needed; discriminate) Valid Family Compiled _ target target_env child pc v
     _ _ _ (conj (or_introl eq_refl) (conj (proj1 child_ready) _)) (proj2 child_ready) Reach).
   - unfold next. apply honest_rebind; [constructor; intros; contradiction|apply runtime_ok; now right].
   - apply function_environment; [exact no_data|]. split; [reflexivity|]. split; [intros n p Bad; contradiction|intros; discriminate].

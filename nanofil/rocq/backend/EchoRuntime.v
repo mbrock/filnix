@@ -91,10 +91,11 @@ Proof.
   destruct (_ && _) eqn:Test; [|exists Exhausted; split; [reflexivity|now left]].
   rewrite andb_true_iff,!Z.eqb_eq,Addr in Test. destruct Test as [Zero Bit].
   exists m. split.
-  - cbn [free_res]. rewrite Zero. destruct Home as [[[Root _]|(b & obj & _ & _ & _ & E & _)]|[(n & E & _)|(k & i & E & _)]].
+  - cbn [free_res]. rewrite Zero. destruct Home as [[[Root _]|(b & obj & _ & _ & _ & E & _)]|[(n & E & _)|[(d & _ & _ & Bad & _)|(k & i & E & _)]]].
     + inversion Root; [reflexivity|apply null_free].
     + rewrite E. apply null_free.
     + now rewrite E.
+    + contradiction.
     + now rewrite E.
   - split; [repeat split; reflexivity|]. split; [exact Bit|]. split; [reflexivity|].
     split; [rewrite Zero; split; [unfold header_write; contradiction|reflexivity]|]. split.

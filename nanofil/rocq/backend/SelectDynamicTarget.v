@@ -16,6 +16,7 @@ Context (w : SelectRuntime.world) (md : Syntax.module) {rt code} (a : addresses 
 Lemma classify {OutsideStep : OpenIR.effect} K m ro u lw cap addr sig args result :
   needs_dynamic md = true -> dynamic_links w md a ge -> accounts OutsideStep w md a ge ->
   forallb (local_path md sig args result) md = true -> home_lower w K m ro u lw cap ->
+  (cap = OpaqueFn lw /\ outside_function w lw /\ SelectFootprint.function_header u lw) \/
   (function_check_res ge (mkPtr addr cap) = Some (RTrap NotAFunction) /\
     (forall n, cap = Fn n -> function_pointer ge n = Some (mkPtr lw (Fn n)))) \/
   exists n tag entry, cap = Fn n /\ addr = lw /\ function_lower w n = Some lw /\
@@ -26,10 +27,13 @@ Lemma classify {OutsideStep : OpenIR.effect} K m ro u lw cap addr sig args resul
         (tag = 0 /\ 0 < sig /\ Abi.public_object g = Some (GenericOnly need ws res)))) \/
      exists b adapter, indirect_row w md a ge n lw b tag adapter /\ promise OutsideStep w md a ge n lw b tag adapter).
 Proof.
-  intros Dynamic Links Account All Root. destruct cap as [|b|b|n|ext|token|lower];
-    try (left; split; [reflexivity|intros; discriminate]).
-  2,3: destruct Root as [[[Native _]|(b & obj & _ & _ & _ & Eq & _)]|[(n & Eq & _)|(k & i & Eq & _)]]; try discriminate;
-    [inversion Native as [|id]; subst; destruct (ro id); discriminate | destruct (ro b); discriminate].
+  intros Dynamic Links Account All Root.
+  destruct cap as [|b|b|n|ext|token key|lower];
+    try (right; left; split; [reflexivity|intros; discriminate]).
+  2,3: destruct Root as [[[Native _]|(b & obj & _ & _ & _ & Eq & _)]|[(n & Eq & _)|[(d & Eq & <- & Row & Header)|(k & i & Eq & _)]]]; try discriminate;
+    try solve [inversion Native as [|id]; subst; destruct (ro id); discriminate | destruct (ro b); discriminate].
+  2: { left. auto. }
+  right.
   pose proof (SelectRejected.pinned_function _ _ _ _ _ _ _ Root) as Pin.
   destruct (Links Dynamic) as (Globals & Fast & _ & Generic & _).
   destruct (Account Dynamic n lw Pin) as [[g Find]|(b & tag & adapter & Row & Promise)].

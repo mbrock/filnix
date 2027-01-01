@@ -19,8 +19,8 @@ Proof.
   assert (Bad : forall r f, ~ header_at (set_reg S64 RCX lw v) lw r f).
   { intros r f H. pose proof (data_tag _ _ _ _ H) as Tag.
     rewrite bytes_set_reg,Word,type_bits in Tag by lia. destruct Kind as [->| ->]; discriminate. }
-  intros [[[Root Keep]|(i & r & _ & _ & _ & _ & [[E H]|[_ [_ H]]])]|[(n & _ & _ & _ & _ & _ & _ & H)|(k & i & C & E & Held)]].
-  5: { destruct (special_headers _ _ _ _ _ Heap k i Held) as (_ & _ & _ & Tag).
+  intros [[[Root Keep]|(i & r & _ & _ & _ & _ & [[E H]|[_ [_ H]]])]|[(n & _ & _ & _ & _ & _ & _ & H)|[(b & _ & <- & _ & _ & _ & _ & _ & H)|(k & i & C & E & Held)]]].
+  6: { destruct (special_headers _ _ _ _ _ Heap k i Held) as (_ & _ & _ & Tag).
        rewrite <- E,Word,type_bits in Tag by lia.
        assert (k = kind flags) by (destruct Kind as [->| ->]; destruct k; first [reflexivity|discriminate]).
        subst k. exists i. auto. }
@@ -30,6 +30,7 @@ Proof.
     + unfold object_cap in Eq. destruct (ro i),(ro j); try discriminate; injection Eq as <-;
         exact (Bad r _ (headers_on _ _ _ _ _ Heap i r Kj At)).
   - rewrite <- E in H. exact (Bad _ _ H).
+  - lia.
   - lia.
   - lia.
 Qed.

@@ -5,6 +5,7 @@
 From Stdlib Require Import List String ZArith Bool Lia.
 From Nanofil Require Import Term Syntax Maps Values Memory Semantics.
 From Nanofil Require IRNotation.
+From Backend Require PlainHandles.
 From Backend Require Import Asm Plan Abi Layout Regs Amd64Flow Amd64Step Amd64ProcedureLoop
   Amd64AuditDecode Amd64File Amd64Compiled Amd64AuditCompiler Amd64AuditInterface Amd64AuditWorld
   Amd64AuditTransfer Amd64AuditRegisters Amd64Checks Amd64Poll Amd64Published
@@ -47,7 +48,7 @@ Definition fixed x := 32 <= x < 36 \/ 4080 <= x < 4120.
 Definition history v m := m_regions m = [] /\ forall x, fixed x -> bytes v x = image x /\ mapped v x = true.
 Definition model := SelectRuntime.World (fun _ _ => False) (fun _ _ _ => True)
   history (fun _ _ => released) (fun _ => (0,0)) (fun _ => None) (sample_origins "outer" 116) 2064
-  (fun n => if name_eqb n inner then Some 4096 else None) (fun _ _ => False)
+  (fun n => if name_eqb n inner then Some 4096 else None) (fun _ => False) (fun _ _ => False)
   (fun n => if name_eqb n inner then Some (1065,8193) else None) (fun n => name_eqb n inner) [] empty_frame (0,0).
 Definition impl := impl_symbol 1065 "free".
 Definition runtime (fallback : string -> machine -> option machine) := mkLinkage (fun name => match label_pc code name with
@@ -135,11 +136,7 @@ Proof.
       split; [unfold public_packet; cbn zeta; apply paired_one; destruct invoke; reflexivity|].
       split; [intros n g flag; discriminate|]. split.
       2: { split; [|split; [intros x Meta b obj Bad; contradiction|apply empty_registration]].
-           split; [|split].
-           3: { split; [intros k i Bad|intros x (k & i & Bad & _)]; contradiction. }
-           1: intros lw b flag.
-           2: intros lw n.
-           all: intros (d & r & a & Bad & _); contradiction. }
+           apply PlainHandles.empty_shadows. }
       split.
       { intros f [E|[]] which Kind. injection E as Eq. subst f.
         destruct Kind as [<-|[<-|[]]]; eexists; eexists; split;
@@ -148,7 +145,7 @@ Proof.
       split.
       * intros o info (key & [E|[E|[]]]); injection E as A B C; subst; vm_compute; easy.
       * intros x Meta. split; [reflexivity|]. change (~ (98304 <= x < 131400+8 \/ 128 <= x < 128+24 \/ 256 <= x < 768)).
-        destruct Meta as [Free|[(o & info & (key & [E|[E|[]]]) & Range)|(n & b & Found & Range)]].
+        destruct Meta as [Free|[(o & info & (key & [E|[E|[]]]) & Range)|[(n & b & Found & Range)|(b & Bad & _)]]]; try contradiction.
         -- change (2064-16 <= x < 2064) in Free. lia.
         -- injection E as A B C. subst. unfold sample_address in *. lia.
         -- injection E as A B C. subst. unfold sample_address in *. lia.
@@ -205,10 +202,11 @@ Proof.
   destruct (_ && _) eqn:Test; [|exists Exhausted; split; [reflexivity|now left]].
   rewrite andb_true_iff,!Z.eqb_eq,Addr in Test. destruct Test as [Zero Bit].
   exists m. split.
-  - cbn [free_res]. rewrite Zero. destruct Home as [[[Root _]|(b & obj & _ & _ & _ & E & _)]|[(n & E & _)|(k & i & E & _)]].
+  - cbn [free_res]. rewrite Zero. destruct Home as [[[Root _]|(b & obj & _ & _ & _ & E & _)]|[(n & E & _)|[(d & _ & _ & Bad & _)|(k & i & E & _)]]].
     + inversion Root; [reflexivity|apply null_free].
     + rewrite E. apply null_free.
     + now rewrite E.
+    + contradiction.
     + now rewrite E.
   - split; [repeat split; reflexivity|]. split; [exact Bit|]. split; [reflexivity|].
     split; [rewrite Zero; split; [unfold header_write; contradiction|reflexivity]|]. split.

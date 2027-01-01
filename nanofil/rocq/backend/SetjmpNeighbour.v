@@ -138,7 +138,7 @@ Theorem doubles_safe w table : memory_safe OpenIR.E_safe (SelectRuntime.honest w
   (SelectLibrary.links_on (only "doubles") OpenIR.E_safe w table) (sites w) mixed (output_lines mixed_output).
 Proof.
   refine (safe_scoped_entry OpenIR.E_safe w table mixed _ doubles (only "doubles")
-    (proj1 compiled) _ _ accepted (proj2 compiled)); [right; now left|reflexivity].
+    ltac:(intro Needed; discriminate) (proj1 compiled) _ _ accepted (proj2 compiled)); [right; now left|reflexivity].
 Qed.
 
 (** We cannot choose a set of functions that contains [saves], because

@@ -179,7 +179,7 @@ Definition direct_safe w f md os := memory_safe OpenIR.E_safe (SelectRuntime.hon
 
 Local Ltac check_direct os :=
   unfold direct_safe; apply safe_scoped_entry;
-  [vm_compute; reflexivity | now left | reflexivity | | exists os; vm_compute; easy];
+  [intro Needed; assumption || discriminate | vm_compute; reflexivity | now left | reflexivity | | exists os; vm_compute; easy];
   split; [intros g [E|[E|[]]]; injection E as <-; reflexivity|];
   split; [|vm_compute; easy];
   intros g pl rc bs b i [E|[E|[]]]; injection E as <-; intros _ _ _ [<-|[]] I0;
@@ -262,9 +262,9 @@ Local Ltac check_indirect :=
 
 Example known_child w : indirect_safe w known word_child.
 Proof. check_indirect. Qed.
-Example matching_child w : indirect_safe w matched word_child.
-Proof. check_indirect. Qed.
-Example adapted_child w : indirect_safe w extra word_child.
-Proof. check_indirect. Qed.
-Example promoted_child w : indirect_safe w extra variadic_child.
-Proof. check_indirect. Qed.
+Example matching_child w : (forall b, ~ SelectRuntime.outside_function w b) -> indirect_safe w matched word_child.
+Proof. intro Empty. check_indirect. Qed.
+Example adapted_child w : (forall b, ~ SelectRuntime.outside_function w b) -> indirect_safe w extra word_child.
+Proof. intro Empty. check_indirect. Qed.
+Example promoted_child w : (forall b, ~ SelectRuntime.outside_function w b) -> indirect_safe w extra variadic_child.
+Proof. intro Empty. check_indirect. Qed.

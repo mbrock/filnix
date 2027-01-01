@@ -17,7 +17,7 @@ Definition origins := [(Some ("send","c"),16543,1024);(Some ("send","n"),16558,1
 Definition w := SelectRuntime.World (fun _ _ => False) (fun _ _ _ => True) (fun _ m => m_regions m = [])
   (fun _ _ => released) (fun _ => (0,0)) (fun _ => None) origins 2064
   (fun n => if name_eqb n (fn_name narrow) then Some 4096 else None)
-  (fun _ _ => False)
+  (fun _ => False) (fun _ _ => False)
   (fun n => if name_eqb n (fn_name narrow) then Some (135,8197) else None)
   (fun n => name_eqb n (fn_name narrow)) [] empty_frame (0,0).
 Definition V := @ImageViews.constant 2 w.
@@ -28,7 +28,7 @@ Lemma pin n lo : function_lower w n = Some lo -> lo = 4096.
 Proof. cbn [w function_lower]. destruct (name_eqb _ _); congruence. Qed.
 Lemma meta x : metadata w x -> 896 <= x < 16580.
 Proof.
-  intros [Free|[(o & info & (key & [E|[E|[]]]) & Range)|(n & lo & Found & Range)]].
+  intros [Free|[(o & info & (key & [E|[E|[]]]) & Range)|[(n & lo & Found & Range)|(b & Bad & _)]]]; try contradiction.
   - change (2064-16 <= x < 2064) in Free. lia.
   - injection E as H B C; subst; lia.
   - injection E as H B C; subst; lia.

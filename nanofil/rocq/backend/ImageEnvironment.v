@@ -123,7 +123,7 @@ Definition foreign_function T n := match named (functions T) n with
 Definition view_of T i w := World (fun s v => compiled T s = false /\ valid_call w s v)
   (borrows w) (represents_memory w)
   (lock_state w) (getter_pair w) (cache_at T i) (origins T i) (singleton_base T)
-  (lower T) (issued w) (fast T) (foreign_function T)
+  (lower T) (fun b => In b (opaque_rows T)) (issued w) (fast T) (foreign_function T)
   (imports T i) (registered_frame w) (local_space w).
 (** The compiler aligns each function object to sixteen bytes. A library
     can pack its static function objects consecutively at word boundaries. *)

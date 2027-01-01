@@ -119,10 +119,11 @@ Definition visible (K : oid -> Prop) m c := forall d r, (c = Obj d \/ c = Ro d) 
 
 Lemma visible_lower K m ro v lw c : lower_on K m ro v lw c -> visible K m c.
 Proof.
-  intros [[[Root Keep]|(p & obj & At & Dead & _ & Eq & _)]|[(n & Eq & _)|(k & i & Eq & _)]] d r Cap Found LiveNow.
+  intros [[[Root Keep]|(p & obj & At & Dead & _ & Eq & _)]|[(n & Eq & _)|[(opaque & Eq & _)|(k & i & Eq & _)]]] d r Cap Found LiveNow.
   - destruct Root; [destruct Cap; discriminate|]. destruct Keep as [Bad|(i & Eq & Kept)];
       unfold object_cap in *; destruct (ro base); try destruct (ro i); destruct Cap; congruence.
   - unfold object_cap in Eq. destruct (ro p); destruct Cap; congruence.
+  - destruct Cap; congruence.
   - destruct Cap; congruence.
   - destruct Cap; congruence.
 Qed.

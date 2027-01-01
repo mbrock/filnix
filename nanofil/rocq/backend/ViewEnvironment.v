@@ -40,7 +40,7 @@ Definition service := graft image (Helpers (fun s v =>
 Definition link j := runtime image service (unit_id j).
 Definition seed j := World (valid_call (w j)) (borrows (w j))
   (SelectFunctionArgument.Argument.history_for false) (lock_state (w j)) (getter_pair (w j))
-  (data_cache (w j)) (origin_table (w j)) (singleton (w j)) (function_lower (w j)) (issued (w j))
+  (data_cache (w j)) (origin_table (w j)) (singleton (w j)) (function_lower (w j)) (outside_function (w j)) (issued (w j))
   (fast_object (w j)) (imported (w j)) (imported_data_names (w j)) (registered_frame (w j)) (local_space (w j)).
 Definition model j := view_of image (unit_id j) (seed j).
 Definition environment j := image_env image (unit_id j) (md j).
@@ -99,6 +99,7 @@ Proof.
   - intros n which o info E. both i; destruct E as [E|[E|[E|[E|[]]]]]; try discriminate;
       injection E as A B C D; subst; vm_compute; easy.
   - both i; vm_compute; reflexivity.
+  - intros b Bad. contradiction.
   - intros n b Row. change (lower image n = Some b) in Row. unfold lower,named in Row.
     cbn [functions image Table inventory filter value ImageEnvironment.key] in Row. destruct (name_eqb n (TAtom "inner")) eqn:N; [|discriminate].
     apply term_eqb_eq in N. subst n. injection Row as <-. split; [both i; reflexivity|exact SelectFunctionArgument.fixed_header].

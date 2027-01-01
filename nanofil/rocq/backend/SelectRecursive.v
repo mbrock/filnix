@@ -203,7 +203,7 @@ Proof.
   assert (Check : SelectScope.covered_on (family_with true false) recursive (fun _ => true)).
   { split; [exact Plain|]. split; [exact Reads|]. split; [exact Closed|vm_compute; reflexivity]. }
   destruct (outcomes_library_entry ge w (fun _ => None) recursive _ remember (fun _ => true)
-    Valid (or_introl eq_refl) eq_refl Check Built rt a env c why s Honest Env Links (conj Member (conj Ready Outside)) Sites Stops)
+    ltac:(intro Needed; discriminate) Valid (or_introl eq_refl) eq_refl Check Built rt a env c why s Honest Env Links (conj Member (conj Ready Outside)) Sites Stops)
     as [Outcome|Other]; [left|now right].
   destruct why; try exact Outcome.
   destruct Outcome as (o & m & Fin & Exit & Result). exists o,m. split; [exact Fin|].

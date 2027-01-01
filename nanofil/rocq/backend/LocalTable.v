@@ -66,7 +66,7 @@ Proof.
          rewrite H,Upper,Z.eqb_refl. reflexivity.
        - repeat split; try reflexivity. intros r Other. destruct r; try reflexivity; exfalso; apply Other; cbn; auto. }
   refine (runtime_at data 54000 local_origins _ D (ImageEnvironment.symbol T O) High _ eq_refl eq_refl eq_refl ltac:(lia) Lower Upper).
-  - intros x [Free|[(o & info & (key & [E|[E|[E|[E|[]]]]]) & Range)|(n & b & Pin & Range)]].
+  - intros x [Free|[(o & info & (key & [E|[E|[E|[E|[]]]]]) & Range)|[(n & b & Pin & Range)|(b & Bad & _)]]]; try contradiction.
     { change (2064-16 <= x < 2064) in Free. lia. }
     all: try (injection E as A B C; subst; lia).
     destruct (PacketRuntime.pin D _ _ Pin) as [-> ->]. unfold function_bytes in Range. lia.

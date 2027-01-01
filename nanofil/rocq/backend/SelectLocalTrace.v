@@ -51,9 +51,9 @@ Lemma retain_target w K m ro arrays u v origin lw cap :
   (lw <> 0 -> aux_target w v origin lw) ->
   home_lower w (scanned w K v origin m) m ro u lw cap.
 Proof.
-  intros Heap [[[Root Keep]|Redirect]|[Function|(k & i & -> & -> & Held)]] Seen;
-    [|left; now right|right; now left|].
-  2: { right. right. exists k,i. split; [reflexivity|]. split; [reflexivity|]. split; [exact Held|].
+  intros Heap [[[Root Keep]|Redirect]|[Function|[Opaque|(k & i & -> & -> & Held)]]] Seen;
+    [|left; now right|right; now left|right; right; now left|].
+  2: { right. right. right. exists k,i. split; [reflexivity|]. split; [reflexivity|]. split; [exact Held|].
        right. left. apply Seen. destruct (special_headers _ _ _ _ _ Heap _ _ Held) as [[Range _] _]. lia. }
   left. left. split; [exact Root|]. destruct Keep as [Empty|Live]; [now left|].
   destruct Root as [|b obj At]; [now left|]. destruct Live as (i & Eq & Live).

@@ -28,6 +28,6 @@ Proof.
   set (lines := match force_pieces (module_code_allocated packet) with Some os => output_lines os | None => [] end).
   assert (Built : compiles_to_amd64 packet lines) by (eexists; vm_compute; easy).
   exists lines. split; [exact Built|]. intros w imports. split.
-  - exact (SelectFamilies.safe OpenIR.E_safe w imports packet lines V Covered Built).
-  - exact (SelectFamilies.outcomes OpenIR.E_safe w imports packet lines V Covered Built).
+  - exact (SelectFamilies.safe OpenIR.E_safe w imports packet lines ltac:(intro Needed; discriminate) V Covered Built).
+  - exact (SelectFamilies.outcomes OpenIR.E_safe w imports packet lines ltac:(intro Needed; discriminate) V Covered Built).
 Qed.

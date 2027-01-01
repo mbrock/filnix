@@ -59,7 +59,7 @@ Definition assembly := Eval vm_compute in
 Example pass_safe w table : memory_safe OpenIR.E_safe (SelectRuntime.honest w) (SelectRuntime.ready w)
   FileCall.owned (SelectLibrary.links OpenIR.E_safe w table) (sites w) used (output_lines assembly).
 Proof.
-  apply safe; [vm_compute; reflexivity| |exists assembly; vm_compute; now repeat split].
+  apply safe; [intro Needed; discriminate|vm_compute; reflexivity| |exists assembly; vm_compute; now repeat split].
   split; [intros f [E|[E|[]]]; injection E as <-; reflexivity|].
   split; [|vm_compute; reflexivity]. intros f pl rc bs b i [E|[E|[]]]; injection E as <-;
     intros _ _ _ [<-|[]] InI; repeat destruct InI as [<-|InI]; try contradiction; exact I.
@@ -124,7 +124,7 @@ Definition wide_code := Eval vm_compute in
 Example wide_safe w table : memory_safe OpenIR.E_safe (SelectRuntime.honest w) (SelectRuntime.ready w)
   FileCall.owned (SelectLibrary.links OpenIR.E_safe w table) (sites w) wide (output_lines wide_code).
 Proof.
-  apply safe; [vm_compute; reflexivity| |exists wide_code; vm_compute; now repeat split].
+  apply safe; [intro Needed; discriminate|vm_compute; reflexivity| |exists wide_code; vm_compute; now repeat split].
   split; [intros f [E|[E|[]]]; injection E as <-; reflexivity|].
   split; [|vm_compute; reflexivity]. intros f pl rc bs b i [E|[E|[]]]; injection E as <-;
     intros _ _ _ [<-|[]] InI; repeat destruct InI as [<-|InI]; try contradiction; exact I.

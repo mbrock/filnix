@@ -59,7 +59,7 @@ Proof. vm_compute. reflexivity. Qed.
 Definition raw := ImageBuild.files T 0 source lines points 4 accepted choose (runtime true) (fun _ _ => None).
 Definition lower n := if name_eqb n (TAtom "v") then Some 34288 else JointFiles.lower n.
 Definition view := @ImageViews.constant 4 (SelectRuntime.World JointWorld.permission JointWorld.borrowing JointWorld.history
-  LockHeap.generation (fun _ => (64,64)) PublishedData.table origins 2064 lower (fun _ _ => False) fast imports [] empty_frame (2^47,2^48)).
+  LockHeap.generation (fun _ => (64,64)) PublishedData.table origins 2064 lower (fun _ => False) (fun _ _ => False) fast imports [] empty_frame (2^47,2^48)).
 Definition image := NextChoice.image raw (DirectManifest.owner providers) view.
 Definition fixed_words := Eval vm_compute in [(128,131072);(2048,2064);(2056,7*2^48);(34368,32832)] ++
   object_words 4096 8193 8195 135 ++ object_words 34288 0 33648 0 ++

@@ -15,7 +15,7 @@ Local Open Scope string_scope.
 Local Open Scope list_scope.
 Local Open Scope Z_scope.
 
-Lemma reject_run {result : FileCall.exit_contract} (LocalExit : SelectCall.local_exit result) {OutsideStep : OpenIR.effect} w md os x {rt} (a : addresses rt (output_lines os)) ge hs c s l next u p addr lw cap K ro arrays pc after :
+Lemma reject_run {result : FileCall.exit_contract} (LocalExit : SelectCall.local_exit result) {OutsideStep : OpenIR.effect} w md os x {rt} (a : addresses rt (output_lines os)) ge hs c s l next u p addr lw cap K ro arrays pc after (NotOpaque : forall b, cap <> OpaqueFn b) :
   let rc := context x in let lo := layout_of md in let loads := rflight_load rc (Tmp p) in
   let check := function_check (special_label (rc_cx rc) "notfn") in
   force_pieces (module_code_allocated md) = Some os -> unique_labels (output_lines os) = true ->
@@ -70,7 +70,7 @@ Proof.
   refine (rejected_call md os x a hs c ge lo next z _ after Built Unique X Has
     (SelectRuntime.ready_file _ _ _ Ready) Bounds Check ltac:(intros; apply Inside; unfold check,rc; lia) Final _).
   destruct (home_evidence _ _ _ _ _ _ _ Root) as [Live Named].
-  pose proof (rejected_operand a w md c ge lo next u K ro arrays z cap) as Fail.
+  pose proof (rejected_operand a w md c ge lo next u K ro arrays z cap NotOpaque) as Fail.
   cbn zeta in Fail. unfold z,v in Fail. rewrite get_set_reg_same in Fail by reflexivity.
   rewrite get_set_reg_other in Fail by discriminate.
   rewrite !get_set_reg_same in Fail by reflexivity. rewrite Fits,Small in Fail.

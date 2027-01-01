@@ -41,7 +41,7 @@ Definition model := SelectRuntime.World (fun _ _ => False) (fun _ _ _ => True)
     accessible S64 91136 v = true /\ word_at v 91136 = sample_address 149) (fun _ _ => released)
   (fun _ => (0,0)) (fun _ => None) [] 2064
   (fun n => if name_eqb n target then Some 128 else None)
-  (fun _ _ => False) (fun _ => None) (fun _ => false) [] empty_frame (0,0).
+  (fun _ => False) (fun _ _ => False) (fun _ => None) (fun _ => false) [] empty_frame (0,0).
 
 (** The signature word is zero. The adapter address occupies the
     preceding word, and a separate slot holds the private entry. *)

@@ -73,7 +73,7 @@ Proof.
   { eapply active_prefix; [exact (chain_nil md s v)|exact Frame|exact Framed|exact Thread|exact (proj2 Range)|exact NZ|unfold s in *; lia]. }
   destruct (store_intact w c v t helper (or_intror (conj eq_refl (conj (initial_cc _ _ _ Ready) (proj1 Range)))) Thread Low NZ Storage Conv) as [Keep _].
   destruct (Unchanged K _ ro arr (history_at _ _ _ _ _ _ _ _ Held)
-    (proj1 (proj2 (proj2 (shadows_at _ _ _ _ _ _ _ _ Held)))) (retained_heap _ _ _ _ _ _ _ _ Held)) as [Hist Stable].
+    (proj1 (proj2 (proj2 (proj2 (shadows_at _ _ _ _ _ _ _ _ Held))))) (retained_heap _ _ _ _ _ _ _ _ Held)) as [Hist Stable].
   destruct (store_retained w md c l v t helper K ro arr arr rt (or_intror eq_refl) Ready H Input Call Prefix Held Loan Storage Hist Stable) as [After Same].
   assert (Back : backed c t) by (intros x L; rewrite (intact_maps _ _ _ _ Keep _ L); now apply Map).
   pose proof (intact_meta _ _ _ _ Keep) as Meta.

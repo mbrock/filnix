@@ -49,7 +49,7 @@ Definition history v m := m_regions m = [] /\ forall x, fixed x -> bytes v x = i
 Definition model := SelectRuntime.World (fun _ _ => False) (fun _ _ _ => True)
   history (fun _ _ => released) (fun _ => (0,0)) (fun _ => None) (sample_origins "outer" 112) 2064
   (fun n => if name_eqb n inner then Some 4096 else None)
-  (fun _ _ => False)
+  (fun _ => False) (fun _ _ => False)
   (fun n => if name_eqb n inner then Some (135,8193) else None) (fun n => name_eqb n inner) [] empty_frame (0,0).
 Definition impl := impl_symbol 135 "inner".
 Definition runtime (fallback : string -> machine -> option machine) := mkLinkage (fun name => match label_pc code name with
@@ -165,7 +165,7 @@ Proof.
       split.
       * intros o info (key & [E|[E|[]]]); injection E as A B C; subst; vm_compute; easy.
       * intros x Meta. split; [reflexivity|]. change (~ (98304 <= x < 131400+8 \/ 128 <= x < 128+24 \/ 256 <= x < 768)).
-        destruct Meta as [Free|[(o & info & (key & [E|[E|[]]]) & Range)|(n & b & Found & Range)]].
+        destruct Meta as [Free|[(o & info & (key & [E|[E|[]]]) & Range)|[(n & b & Found & Range)|(? & BadOpaque & _)]]]; try contradiction.
         -- change (2064-16 <= x < 2064) in Free. lia.
         -- injection E as A B C. subst. unfold sample_address in *. lia.
         -- injection E as A B C. subst. unfold sample_address in *. lia.

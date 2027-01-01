@@ -74,17 +74,17 @@ Theorem packet w A ks (K : tracked) m ro v n a e name f x y marker os functions 
     inline_space c /\ backing (limit v - stack_slack) (Amd64AuditWorld.World v m ro (fun _ => CNone))) ->
   caller_roots w K v m -> catalog w marker os functions ->
   (forall key g flag, data_cache w key = Some (g,flag) -> In g caches) ->
-  EntryMetadata.check v marker os functions caches = true ->
+  EntryMetadata.check v marker os functions caches = true -> EntryMetadata.headers w v ->
   provider w v -> DirectInventory.pending w (program A) c -> local_requirements w (program A) c ->
   image w A c -> initial_heap w K m v ro -> FixedActivation.admission w A c.
 Proof.
   intros c Params Ret Blocks Inc Packet Canonical Fit Pages (Limit & Align & End & Inline & Backing) Roots
-    (Marker & Listed & Functions) Cover Metadata
+    (Marker & Listed & Functions) Cover Metadata Headers
     Provider Cold Locals [Fn Fixed Label Target Start Free Inventory Empty]
     (Heap & Caches & Rules & Apart).
   pose proof (laws w (program A) c K ro Provider Inventory Caches Cold) as Laws.
   pose proof (EntryMetadata.prior w (program A) c K marker os functions caches
-    Inventory Metadata Marker Listed Functions Cover Empty Roots (stable w v Provider)) as Prior.
+    Inventory Metadata Marker Listed Functions Cover Headers Empty Roots (stable w v Provider)) as Prior.
   destruct (at_packet w (program A) c Inventory Label Prior) as (Link & Origins & Away & Tables).
   destruct (cells w ks m ro v n a e K name f x y Params Ret Blocks Inc Packet) as [Cells [fr Frame]].
   assert (Register : BufferBody.registration (registered_frame w) w c K ro).

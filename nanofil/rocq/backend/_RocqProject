@@ -2897,6 +2897,8 @@ EntryCore.v
 EntryHeap.v
 EntryShadow.v
 EntrySpace.v
+EntryOpaque.v
+OpaqueControl.v
 EntryBridge.v
 EntryLoader.v
 EntryChecked.v

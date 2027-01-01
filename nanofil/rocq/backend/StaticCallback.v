@@ -60,7 +60,7 @@ Example physical : arrays_of state (global_id 64) = 96 /\ word_at state 64 = 409
 Proof. vm_compute; repeat split; easy. Qed.
 Definition w on := ImageEnvironment.view_of (symbols on) O
   (SelectRuntime.World (fun _ _ => False) (fun _ _ _ => True) (fun _ _ => True) (fun _ _ => released)
-    (fun _ => (64,64)) (fun _ => None) [] 2064 (fun _ => None) (fun _ _ => False) (fun _ => None) (fun _ => false) [] empty_frame (0,0)).
+    (fun _ => (64,64)) (fun _ => None) [] 2064 (fun _ => None) (fun _ => False) (fun _ _ => False) (fun _ => None) (fun _ => false) [] empty_frame (0,0)).
 (** Both cache words are nonzero. Any proposed entry proof must
     therefore account for the function pointer in the retained table. *)
 Example refused : ~ ready (w false) ArenaEntry.md root.
@@ -148,7 +148,7 @@ Proof.
 Qed.
 Lemma high x : metadata (w true) x -> 896 <= x < 98304.
 Proof.
-  intros [Free|[(o & info & (k & E) & Range)|(n & b & Found & Range)]].
+  intros [Free|[(o & info & (k & E) & Range)|[(n & b & Found & Range)|(? & BadOpaque & _)]]]; try contradiction.
   - change (2048 <= x < 2064) in Free. lia.
   - destruct E as [E|[E|[]]]; injection E as A B C; subst; unfold sample_address in *; lia.
   - rewrite (pin _ _ Found) in Range. unfold function_bytes in Range. lia.
@@ -210,10 +210,11 @@ Proof.
           intros x Meta. split; [reflexivity|]. pose proof (high _ Meta).
           change (~ (98304 <= x < 131400+8 \/ 128 <= x < 128+24 \/ 256 <= x < 768)). lia. }
       split.
-      { apply PlainHandles.plain_shadow. split; [intros lw b flag|intros lw n]; intros (d & r & a & -> & F & P & _ & L & C);
+      { apply PlainHandles.plain_shadow. split; [intros lw b flag|split; intros lw n]; intros (d & r & a & -> & F & P & _ & L & C);
           change (Some obj = Some r) in F; injection F as <-; apply pos in P; subst a.
         - destruct flag; discriminate.
-        - change (Fn callback = Fn n) in C. injection C as <-. change (4096 = lw) in L. now subst lw. }
+        - change (Fn callback = Fn n) in C. injection C as <-. change (4096 = lw) in L. now subst lw.
+        - discriminate. }
       split; [|apply empty_registration]. intros x Word b r Hb F. change (b = global_id 64) in Hb. subst b. change (Some obj = Some r) in F. injection F as <-.
       pose proof (apart x Word) as A. split; [change (x < 48 \/ 72 <= x); lia|].
       split; [intros [_ R]; change (96 <= x < 104) in R; lia|].

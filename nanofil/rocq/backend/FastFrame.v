@@ -37,7 +37,7 @@ Proof.
     apply forallb_forall with (x:=x) in All.
     + rewrite andb_true_iff,!Z.eqb_eq in All. destruct Which as [->| ->]; split;
         [exact (proj1 All)|reflexivity|exact (proj2 All)|reflexivity].
-    + rewrite !in_app_iff. destruct X as [Free|[(o & info & (key & [E|[E|[]]]) & R)|(n & lo & Found & R)]].
+    + rewrite !in_app_iff. destruct X as [Free|[(o & info & (key & [E|[E|[]]]) & R)|[(n & lo & Found & R)|(b & Bad & _)]]]; try contradiction.
       * left. apply SelectCrossCut.within. exact Free.
       * injection E as Key B C. subst. right; right. destruct R; [left|right;left]; apply SelectCrossCut.within; cbn; lia.
       * injection E as Key B C. subst. right; right. destruct R; [left|right;right]; apply SelectCrossCut.within; cbn; lia.

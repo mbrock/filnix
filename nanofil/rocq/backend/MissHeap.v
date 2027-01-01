@@ -43,8 +43,8 @@ Proof.
   - left. left. split; [exact B|]. right. exists b. split; [exact Eq|]. split; [exact M|].
     apply traced_same. apply (proj2 (traced_same _ D _ _ _ _ _)). exact (trace V D i j _ _ _ _ _ T).
   - left. now right.
-  - right. destruct U as [Fn|(tag & id & Cap & Eq & Held & Seen)]; [now left|].
-    right. exists tag,id. split; [exact Cap|]. split; [exact Eq|]. split; [exact Held|].
+  - right. destruct U as [Fn|[Opaque|(tag & id & Cap & Eq & Held & Seen)]]; [now left|right; now left|].
+    right. right. exists tag,id. split; [exact Cap|]. split; [exact Eq|]. split; [exact Held|].
     destruct (ViewTransport.mark V D i j _ _ _ _ _ _ Seen) as [Slot|[Aux|(b & obj & a & Path & Rest)]];
       [now left|right; now left|right; right; exists b,obj,a; split; [apply traced_same; now apply (proj2 (traced_same _ D _ _ _ _ _))|exact Rest]].
 Qed.
@@ -74,7 +74,7 @@ Proof.
   pose proof Entry as (_ & _ & _ & _ & _ & _ & _ & _ & State & _).
   unfold heap_at. fold v.
   split; [intros t M P; apply narrow_heap; [exact (live_follows dst _ _ _ _ _ Heap)|now apply Private]|].
-  split; [exact (scan_roots _ _ _ _ Scan Aux (proj1 (proj2 (proj2 (cross_rules _ _ _ Entry Cover)))))|]. split.
+  split; [exact (scan_roots _ _ _ _ Scan Aux (proj1 (proj2 (proj2 (proj2 (cross_rules _ _ _ Entry Cover))))))|]. split.
   - intros n g flag Cache. destruct (SelectContext.published _ _ _ _ _ _ _ State n g flag Cache) as (M & N & Hit).
     split; [exact M|]. split; [exact N|]. intros L R. destruct (Hit L R) as (X & Y & Keep & Rest).
     split; [exact X|]. split; [exact Y|]. split; [|exact Rest]. split; [exact Keep|].
@@ -91,12 +91,12 @@ Proof.
            split.
            2: { split; [|split; [intros b B [Keep _]; exact (Hidden b B Keep)|exact Active]].
                 exact (live_pin dst _ _ _ _ _ E Heap
-                  (scan_roots _ _ _ _ Scan Aux (proj1 (proj2 (proj2 (cross_rules _ _ _ Entry Cover))))) HPins). }
+                  (scan_roots _ _ _ _ Scan Aux (proj1 (proj2 (proj2 (proj2 (cross_rules _ _ _ Entry Cover)))))) HPins). }
            intros k Pin. destruct (proj1 (Pins k) Pin) as [Word [I [obj Fnd]]].
            split; [exact Word|]. split; [split; [exact I|]|now exists obj].
            pose proof (lower_range _ _ _ _ (headers_on _ _ _ _ _ Heap _ _ I Fnd)).
            refine (proj1 (frozen_trace dst v v _ _ (kept F) (call_memory c) (saved_origin v) (private E) k
-             (scan_roots _ _ _ _ Scan Aux (proj1 (proj2 (proj2 (cross_rules _ _ _ Entry Cover))))) _ _ _ _ Word) ltac:(lia)); intros; repeat split; try reflexivity; assumption. }
+             (scan_roots _ _ _ _ Scan Aux (proj1 (proj2 (proj2 (proj2 (cross_rules _ _ _ Entry Cover)))))) _ _ _ _ Word) ltac:(lia)); intros; repeat split; try reflexivity; assumption. }
       intros x X. split.
       { intros (tag & id & [Held _] & InWord). apply (proj1 (Space x X)). now exists tag,id. }
       intros b obj [B _] O. unfold in_array,box_at,arrays_of.

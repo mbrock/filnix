@@ -127,7 +127,7 @@ Proof.
   { intros x Private. change (stack child + 8 <= x < stack base + 8) in Private.
     assert (Space : reserved base x) by (left; lia).
     split.
-    { destruct (shadows_at _ _ _ _ _ _ _ _ Heap) as (_ & _ & _ & Away).
+    { destruct (shadows_at _ _ _ _ _ _ _ _ Heap) as (_ & _ & _ & _ & Away).
       intro Word. apply (Away x Word). now apply protect_reserved. }
     intros p obj Keep Found.
     destruct (protected_at _ _ _ _ _ _ _ _ Heap x (protect_reserved _ _ _ _ _ _ _ Space) p obj Keep Found)

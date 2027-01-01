@@ -32,9 +32,12 @@ Proof.
   constructor; try assumption.
   - intros b obj B Found a Pos. specialize (Shadows _ _ B Found _ Pos).
     unfold shadow_on in *. destruct (arr b =? 0); [exact Shadows|].
-    destruct Shadows as (Lo & Hi & Map & Pair & Even & [Data|[Fn|(k & i & _ & _ & Held)]]).
-    + exact (conj Lo (conj Hi (conj Map (conj Pair (conj Even (or_introl Data)))))).
-    + exact (conj Lo (conj Hi (conj Map (conj Pair (conj Even (or_intror (or_introl Fn))))))).
+    destruct Shadows as (Lo & Hi & Map & Pair & Even & Root).
+    refine (conj Lo (conj Hi (conj Map (conj Pair (conj Even _))))).
+    destruct Root as [Data|[Fn|[Opaque|(k & i & _ & _ & Held)]]].
+    + now left.
+    + right. now left.
+    + right. right. now left.
     + contradiction (Empty k i).
   - intros k i Bad. contradiction.
   - intros k i h j Bad. contradiction.

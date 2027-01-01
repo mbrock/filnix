@@ -144,7 +144,7 @@ Proof.
         - split; [unfold SelectRuntime.reg64_at; rewrite (proj1 (proj1 SavedU)); fold base; lia|].
           split; [exact Lower|]. split; [exact Data|]. split; [exact Cap|]. split; [exact Hist|].
           split; [apply (objects_at _ _ _ _ _ _ _ _ HeapU u eq_refl); intros; now split|].
-          split; [exact (proj1 (proj2 (proj2 (shadows_at _ _ _ _ _ _ _ _ HeapU))))|].
+          split; [exact (proj1 (proj2 (proj2 (proj2 (shadows_at _ _ _ _ _ _ _ _ HeapU)))))|].
           split; [exact (protected_at _ _ _ _ _ _ _ _ HeapU)|]. split.
           + exact (space_held _ _ _ _ _ _ _ _ (outside_at _ _ _ _ _ _ _ _ HeapU)).
           + destruct (registered_entry _ _ _ Ready) as (_ & _ & Away & _). intros x X. exact (proj1 (Away x X)). }

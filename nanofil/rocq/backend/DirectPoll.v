@@ -17,7 +17,7 @@ Local Open Scope Z_scope.
     for the calls it accepts. *)
 Definition change_permissions valid loan (w : world) := SelectRuntime.World valid loan
  (represents_memory w) (lock_state w) (getter_pair w) (data_cache w) (origin_table w)
- (singleton w) (function_lower w) (issued w) (fast_object w) (imported w) (imported_data_names w)
+ (singleton w) (function_lower w) (outside_function w) (issued w) (fast_object w) (imported w) (imported_data_names w)
  (registered_frame w) (local_space w).
 Definition deny w := change_permissions (fun _ _ => False) (borrows w) w.
 Lemma still_honest w r : honest w r -> honest (deny w) r.
@@ -50,8 +50,8 @@ Proof.
       intros k i H. destruct (Mark k i H) as [A|[A|(b & obj & a & Trace & More)]]; [now left|right; now left|].
       right. right. exists b,obj,a. split; [now apply Lift|exact More].
     + split; [|split; [intros x P; exact (Protect x (protect _ _ _ _ _ _ _ P))|exact Before]].
-      destruct Rules as (R & F & Auth & Away). split.
-      2: { split; [exact F|]. split; [exact Auth|]. intros x Word P. apply (Away x Word). now apply protect. }
+      destruct Rules as (R & F & Opaque & Auth & Away). split.
+      2: { split; [exact F|]. split; [exact Opaque|]. split; [exact Auth|]. intros x Word P. apply (Away x Word). now apply protect. }
       intros l b g S. destruct (R l b g S) as [L H].
       split; [exact L|]. intro E. destruct (H E) as (A & P & B).
       split; [exact A|]. split; [|exact B]. intros x X T. apply (P x X). now apply protect.

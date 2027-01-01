@@ -4,17 +4,18 @@
 From Stdlib Require Import List Bool ZArith.
 From Nanofil Require Import Term Values Memory.
 From Backend Require Import Amd64Machine SelectRep SelectRuntime SelectFootprint.
-From Backend Require ImageEnvironment.
+From Backend Require ImageEnvironment EntryOpaque.
 From Backend Require Import HeapCheck Frozen CallerChain CallerRoots EntrySpace EntryCore.
 Import ListNotations.
 Local Open Scope Z_scope.
 
 Definition agrees T i w :=
   data_cache w = ImageEnvironment.cache_at T i /\ function_lower w = ImageEnvironment.lower T /\
-  origin_table w = ImageEnvironment.origins T i /\ singleton w = ImageEnvironment.singleton_base T.
+  origin_table w = ImageEnvironment.origins T i /\ singleton w = ImageEnvironment.singleton_base T /\
+  EntryOpaque.agrees T w.
 
 Lemma view T i w : agrees T i (ImageEnvironment.view_of T i w).
-Proof. repeat split. Qed.
+Proof. repeat (split; [reflexivity|]). apply EntryOpaque.canonical. Qed.
 
 Lemma hit {A B} (f : A -> B) test xs y :
   option_map f (ImageEnvironment.alone (filter test xs)) = Some y -> exists x, In x xs /\ f x = y.
@@ -65,7 +66,7 @@ Theorem sound T i w v fs gs main marker os bs : agrees T i w ->
   check T i v fs gs main marker os bs = true ->
   loader w v fs gs main /\ catalog w marker os bs /\ covers w gs v.
 Proof.
-  intros (CacheAt & Lower & Origins & Base).
+  intros (CacheAt & Lower & Origins & Base & _).
   unfold check,callers,names,bounds,covered. rewrite !andb_true_iff.
   intros [[[C [W M]] [[S O] F]] G].
   rewrite forallb_forall in C,W,O,F,G. unfold loader,catalog,covers,listed.

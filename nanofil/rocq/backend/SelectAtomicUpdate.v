@@ -99,11 +99,12 @@ Proof.
   assert (Back : forall i r, object_region i (m_regions m) = Some r -> r_life r = Live ->
     K i \/ (cas = true /\ snd (atomic_pair v x (arrays b) (addr b)) = addr i /\ aux_at m x = object_cap i (ro i)) -> K i).
   { intros i r F Live [I|(_ & _ & Eq)]; [exact I|].
-    destruct Prev as [[[_ [Bad|(j & E & Keep)]]|(j & obj' & O & Dead & _ & E & _)]|[(? & Bad & _)|(? & ? & Bad & _) ]].
+    destruct Prev as [[[_ [Bad|(j & E & Keep)]]|(j & obj' & O & Dead & _ & E & _)]|[(? & Bad & _)|[(? & Bad & _)|(? & ? & Bad & _) ]]].
     + unfold object_cap in Eq. destruct (ro i); congruence.
     + unfold object_cap in Eq,E. destruct (ro i),(ro j); congruence.
     + assert (i = j) by (unfold object_cap in Eq,E; destruct (ro i),(ro j); congruence).
       subst j. rewrite F in O. injection O as <-. congruence.
+    + unfold object_cap in Eq. destruct (ro i); congruence.
     + unfold object_cap in Eq. destruct (ro i); congruence.
     + unfold object_cap in Eq. destruct (ro i); congruence. }
   destruct (update_retained w md c l last v t K ro arrays (Track (fun i => K i \/ (cas = true /\ snd (atomic_pair v x (arrays b) (addr b)) = addr i /\ aux_at m x = object_cap i (ro i))) (handles K)) _ rt cas Ready H Valid Loan Call Prefix State

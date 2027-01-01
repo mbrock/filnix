@@ -67,7 +67,7 @@ Hypothesis Common : forall i j,
 
 Definition seed i := World (valid i) (loan i) (represents_memory w) (lock_state w)
   (getter_pair w) (data_cache w) (origin_table w) (singleton w) (function_lower w)
-  (issued w) (fast_object w) (imported w) (imported_data_names w) (registered_frame w) (local_space w).
+  (outside_function w) (issued w) (fast_object w) (imported w) (imported_data_names w) (registered_frame w) (local_space w).
 
 Definition views_of : @views count.
 Proof.

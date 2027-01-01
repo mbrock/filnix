@@ -95,7 +95,7 @@ Definition fixed x := 32 <= x < 36 \/ base-16 <= x < base+24.
 Definition history v m := m_regions m = [] /\ forall x, fixed x -> bytes v x = image x /\ mapped v x = true.
 Definition model := SelectRuntime.World (fun _ _ => False) (fun _ _ _ => True)
   history (fun _ _ => released) (fun _ => (0,0)) caches records 2064
-  (fun n => if name_eqb n target then Some base else None) (fun _ _ => False)
+  (fun n => if name_eqb n target then Some base else None) (fun _ => False) (fun _ _ => False)
   (fun n => if name_eqb n target then Some (135,addr 124) else None) (fun _ => false) [] empty_frame (0,0).
 
 Lemma pin n b : function_lower model n = Some b -> n = target /\ b = base.
@@ -209,7 +209,7 @@ Proof.
   - split.
     + intros o info (key & Member). repeat (destruct Member as [E|Member]; [injection E as A B C; subst; vm_compute; easy|]). contradiction.
     + intros x Meta. split; [reflexivity|]. change (~ (98304 <= x < 131400+8 \/ 128 <= x < 128+24 \/ 256 <= x < 768)).
-      destruct Meta as [Free|[(o & info & (key & Member) & Range)|(n & b & Found & Range)]].
+      destruct Meta as [Free|[(o & info & (key & Member) & Range)|[(n & b & Found & Range)|(? & BadOpaque & _)]]]; try contradiction.
       * change (2064-16 <= x < 2064) in Free. lia.
       * repeat (destruct Member as [E|Member]; [injection E as A B C; subst; unfold addr in Range; lia|]). contradiction.
       * destruct (pin _ _ Found) as [_ ->]. unfold function_bytes,base,addr in Range. lia.
@@ -317,7 +317,7 @@ Theorem weak_safe pc v : amd64_reaches a request pc v -> recognised code pc /\ a
   exists ir, ir_reaches OpenIR.E_safe env request ir /\ forall access, amd64_attempts a pc v access ->
     owns FileCall.owned rt code request ir v access \/ capability_permits ir access.
 Proof.
-  exact (SelectFamilies.safe OpenIR.E_safe model (fun _ => None) md code (proj1 built) selected (proj2 built)
+  exact (SelectFamilies.safe OpenIR.E_safe model (fun _ => None) md code ltac:(intro Needed; discriminate) (proj1 built) selected (proj2 built)
     rt a env request pc v linked_image environment linked_table
     (conj (or_introl eq_refl) (conj ready_reader (eq_refl : returns_outside a request))) services).
 Qed.

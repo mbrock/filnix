@@ -177,7 +177,7 @@ Definition world_at origin := SelectRuntime.World (fun _ _ => False) (fun _ _ _ 
     word_at v 4176 = 0 /\ accessible S64 4168 v = true /\ word_at v 4168 = 8195) (fun _ _ => released)
   (fun _ => (0,0)) (fun _ => None) (sample_origins "caller" origin) 2064
   (fun n => if name_eqb n inner then Some 4096 else if name_eqb n many then Some 4160 else None)
-  (fun _ _ => False) (fun n => if name_eqb n inner then Some (4,8194) else None)
+  (fun _ => False) (fun _ _ => False) (fun n => if name_eqb n inner then Some (4,8194) else None)
   (fun n => name_eqb n inner || name_eqb n many) [] empty_frame (0,0).
 Definition adapter := "outside_double".
 Definition variadic_entry := Layout.impl_symbol 0 "many".
@@ -327,7 +327,7 @@ Definition local_world := SelectRuntime.World (fun _ _ => False) (fun _ _ _ => T
     accessible S64 136 v = true /\ word_at v 136 = sample_address start) /\
     accessible S64 cell v = true /\ word_at v cell = sample_address body_pc) (fun _ _ => released)
   (fun _ => (0,0)) (fun _ => None) [] 2064 (fun n => if name_eqb n many then Some 128 else None)
-  (fun _ _ => False) (fun _ => None) (fun _ => false) [] empty_frame (0,0).
+  (fun _ => False) (fun _ _ => False) (fun _ => None) (fun _ => false) [] empty_frame (0,0).
 Definition local_env := mkGenv file [(many,mkPtr 128 (Fn many))] (fun _ _ => None).
 End LocalAdapter.
 Import LocalAdapter.

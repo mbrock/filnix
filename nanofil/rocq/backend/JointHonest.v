@@ -65,6 +65,7 @@ Proof.
   - intros n which o info E. change (In (Some (n,which),o,info) origins) in E.
     repeat destruct E as [E|E]; try contradiction; injection E as A B C F; subst; split; reflexivity.
   - reflexivity.
+  - intros b Bad. contradiction.
   - exact (JointLinks.functions available D i).
   - exact (JointLinks.fast_links available D i).
   - exact (JointLinks.getters available D i).

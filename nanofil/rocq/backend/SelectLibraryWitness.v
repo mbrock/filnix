@@ -30,7 +30,7 @@ Definition s := mkMachine (regs ArenaEntry.s) (fun _ => false) image (fun _ => t
 Definition model := SelectRuntime.World arena_valid (fun c _ _ => above_arena (call_machine c)) arena_history
   (fun _ _ => released) (fun _ => (0,0)) (fun _ => None) (sample_origins "guest" 176) 2064
   (fun n => if name_eqb n (TAtom "visit") then Some 4096 else None)
-  (fun _ _ => False) (fun _ => None) (fun n => name_eqb n (TAtom "visit")) [] empty_frame (16,32).
+  (fun _ => False) (fun _ _ => False) (fun _ => None) (fun n => name_eqb n (TAtom "visit")) [] empty_frame (16,32).
 Definition spec : interface.
 Proof.
   let value := eval vm_compute in (function_interface (module_symbols md) guest) in
@@ -88,7 +88,7 @@ Lemma pin n b : function_lower model n = Some b -> b = 4096.
 Proof. cbn [model function_lower]. destruct (name_eqb _ _); congruence. Qed.
 Lemma guest_meta x : metadata model x -> 896 <= x < 98304.
 Proof.
-  intros [Free|[(o & info & (key & [E|[E|[]]]) & Range)|(n & b & Found & Range)]].
+  intros [Free|[(o & info & (key & [E|[E|[]]]) & Range)|[(n & b & Found & Range)|(? & BadOpaque & _)]]]; try contradiction.
   - change (2064-16 <= x < 2064) in Free. lia.
   - injection E as A B C. subst. unfold sample_address in *. lia.
   - injection E as A B C. subst. unfold sample_address in *. lia.
@@ -282,7 +282,7 @@ Proof.
     + discriminate.
     + contradiction.
     + contradiction.
-  - apply plain_shadow. split; [intros lw b flag|intros lw n]; intros (d & r & a & D & At & _ & NZ & _); contradiction.
+  - apply plain_shadow. split; [intros lw b flag|split; intros lw n]; intros (d & r & a & D & At & _ & NZ & _); contradiction.
   - intros x Meta. split; [|reflexivity]. change (child_image x = image x). unfold child_image.
     pose proof (guest_meta _ Meta) as [Lo Hi]. rewrite (proj2 (Z.leb_le _ _) Lo),(proj2 (Z.ltb_lt _ _) Hi),orb_true_r. reflexivity.
 Qed.
@@ -322,7 +322,7 @@ Proof.
   split; [exact Size|]. split; [exact Fresh|]. split; [exact End|]. split; [exact Spares|].
   split; [exact Next|]. split; [exact Heap|]. split; [exact Auth|]. split; [exact Preserved|].
   split; [|split; [|exact (conj Sep Private)]].
-  - intros call High _. apply plain_shadow. split; [intros lw b flag|intros lw n];
+  - intros call High _. apply plain_shadow. split; [intros lw b flag|split; intros lw n];
       intros (d & r & a & D & At & _ & NZ & _); exfalso; apply NZ;
       exact (arena_no_array _ _ _ _ _ _ _ Next Heap D At).
   - intros call High _ x Word b obj Keep Found.

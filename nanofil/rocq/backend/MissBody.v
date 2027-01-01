@@ -64,7 +64,7 @@ Proof.
     + exact Bytes.
     + exact (conj Fit Empty).
     + exact Free.
-    + intros n b x Pin X L. apply (proj2 (Outer x (or_intror (or_intror (ex_intro _ n (ex_intro _ b (conj Pin X))))))).
+    + intros n b x Pin X L. apply (proj2 (Outer x (or_intror (or_intror (or_introl (ex_intro _ n (ex_intro _ b (conj Pin X)))))))).
       exact (Sub x (proj1 (Loan x) L)).
     + split.
       * intros n lk al items l flags Item Flag. destruct (definitions _ _ _ _ Static _ _ _ _ _ _ Item Flag) as [g G].

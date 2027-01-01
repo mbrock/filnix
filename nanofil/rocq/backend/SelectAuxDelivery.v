@@ -43,7 +43,7 @@ Proof.
   rewrite (proj1 (Keep _ (or_introl eq_refl))). intro NZ.
   rewrite (proj1 (Keep _ (or_intror (conj NZ (or_introl eq_refl))))). intros j Range.
   rewrite (proj1 (Keep _ (or_intror (conj NZ (or_intror (ex_intro _ j (conj Range eq_refl))))))).
-  destruct (Items NZ j Range) as [Z|[(id & obj & EqId & Live & At)|[Fn|[[E Header]|(k & id & Held & EqId)]]]].
+  destruct (Items NZ j Range) as [Z|[(id & obj & EqId & Live & At)|[Fn|[[E Header]|[Opaque|(k & id & Held & EqId)]]]]].
   - now left.
   - right. left. exists id. assert (Pin : frozen (private (registered_frame W)) s (addr id)).
     { exists p,o. split; [exact (Same _ _ Old)|]. exists i. right. split; [exact I|]. split; [exact NZ|].
@@ -51,7 +51,8 @@ Proof.
     destruct (More _ Pin id obj eq_refl Live At) as [KeptId [r R]]. exists r. auto.
   - right. right. now left.
   - right. right. right. left. split; [exact E|]. rewrite E in Header |- *. now apply (keep_singleton w s).
-  - right. right. right. right. exists k,id. split; [|exact EqId]. apply Handles; [|exact Held].
+  - right. right. right. right. left. exact (keep_opaque _ _ _ _ Meta Opaque).
+  - right. right. right. right. right. exists k,id. split; [|exact EqId]. apply Handles; [|exact Held].
     exists p,o. split; [exact (Same _ _ Old)|]. exists i. right. split; [exact I|]. split; [exact NZ|].
     exists j. split; [exact Range|now rewrite EqId].
 Qed.

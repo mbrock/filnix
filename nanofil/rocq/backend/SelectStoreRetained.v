@@ -127,7 +127,7 @@ Proof.
   pose proof (retained_heap _ _ _ _ _ _ _ _ H) as Heap.
   pose proof (protected_at _ _ _ _ _ _ _ _ H) as Apart.
   destruct (pointer_stable _ _ _ Ready v t m K ro arrays base obj a (mkPtr addr cap) lw
-    (history_at _ _ _ _ _ _ _ _ H) Heap (proj1 (proj2 (proj2 (shadows_at _ _ _ _ _ _ _ _ H)))) Keep Found Alive Pos NZ RW Pass Source Range Map Store) as [Hist Lock].
+    (history_at _ _ _ _ _ _ _ _ H) Heap (proj1 (proj2 (proj2 (proj2 (shadows_at _ _ _ _ _ _ _ _ H))))) Keep Found Alive Pos NZ RW Pass Source Range Map Store) as [Hist Lock].
   pose proof (clear_private w s K m ro arrays v t base obj a addr lw cap Heap Source Keep Found Pos NZ Store
     (fun x X => proj2 (proj2 (proj2 (initial_origins _ _ _ Ready)) x X)) (objects_at _ _ _ _ _ _ _ _ H) Apart Map) as Private.
   refine (store_survives _ _ _ _ _ _ _ _ _ _ _ Ready H Mem eq_refl Map Hist Lock _ _ Private _ _).

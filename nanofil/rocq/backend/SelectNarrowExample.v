@@ -68,7 +68,7 @@ Proof.
   assert (Built : compiles_to_amd64 md code) by (eexists; vm_compute; easy).
   exists code. split; [exact Built|]. intros w imports rt a symbol m s pc v c Honest Env Links Ready Sites Stop.
   destruct narrow as [Valid [_ Covered]].
-  destruct (outcomes closed w imports md code Valid Covered Built rt a ge c _ v Honest Env Links Ready Sites Stop)
+  destruct (outcomes closed w imports md code ltac:(intro Needed; discriminate) Valid Covered Built rt a ge c _ v Honest Env Links Ready Sites Stop)
     as [(o & mem & (fr & fuel & last & Start & Neg & Run & End & _) & _ & (K & ro & arrays & _ & Regs) & _)
        |[[Bad|Bad]|Bad]]; [|discriminate Bad|discriminate Bad|exact (False_rect _ Bad)].
   assert (Value : o = Ret (WInt 7)).

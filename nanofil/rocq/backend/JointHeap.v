@@ -91,8 +91,8 @@ Proof.
 Qed.
 Lemma rules w s v m K ro arr : shape m K ro arr -> no_handles K -> shadow_rules w s K m arr v.
 Proof.
-  intros S NoneIssued. split; [intros lw b flag|split; [intros lw name|]].
-  1,2: intros (d & r & p & B & R & _ & Bad & _); destruct (S _ _ B R) as [E _]; contradiction.
+  intros S NoneIssued. split; [intros lw b flag|split; [intros lw name|split; [intros lw b|]]].
+  1,2,3: intros (d & r & p & B & R & _ & Bad & _); destruct (S _ _ B R) as [E _]; contradiction.
   split; [intros k i Held|intros x (k & i & Held & _)]; contradiction (NoneIssued k i Held).
 Qed.
 Lemma away D v m K ro arr : high_frame D -> shape m K ro arr -> no_handles K -> separated D K m arr v.
@@ -103,7 +103,7 @@ Proof.
 Qed.
 Lemma meta D x : metadata (W D) x -> 1024 <= x < 81904.
 Proof.
-  intros [Free|[(o & info & (k & E) & Range)|(n & b & Row & R)]]; [change (2048 <= x < 2064) in Free; lia| |].
+  intros [Free|[(o & info & (k & E) & Range)|[(n & b & Row & R)|(b & Bad & _)]]]; [change (2048 <= x < 2064) in Free; lia| | |contradiction].
   - change (In (k,o,info) origins) in E. repeat destruct E as [E|E]; try contradiction; injection E as A B C; subst; lia.
   - change (JointFiles.lower n = Some b) in Row. unfold JointFiles.lower in Row. unfold function_bytes in R.
     repeat match type of Row with context [if ?k then _ else _] => destruct k end; try discriminate; injection Row as <-; lia.

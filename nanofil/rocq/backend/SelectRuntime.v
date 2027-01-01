@@ -106,6 +106,7 @@ Record world := World {
       past it, where the runtime sets the upper bound too. *)
   singleton : Z;
   function_lower : name -> option Z;
+  outside_function : Z -> Prop;
   issued : special_kind -> oid -> Prop;
   fast_object : name -> option (Z * Z);
   imported : name -> bool;
@@ -128,7 +129,7 @@ Record world := World {
 
 Definition rebind w D := World (valid_call w) (borrows w) (represents_memory w) (lock_state w)
   (getter_pair w) (data_cache w) (origin_table w) (singleton w) (function_lower w)
-  (issued w) (fast_object w) (imported w) (imported_data_names w) D (local_space w).
+  (outside_function w) (issued w) (fast_object w) (imported w) (imported_data_names w) D (local_space w).
 
 Definition imported_data w n :=
   if existsb (name_eqb n) (imported_data_names w) then data_cache w n else None.
@@ -147,7 +148,8 @@ Definition function_bytes w n b x := b-16 <= x < b \/
 Definition listed w o info := exists key, In (key,o,info) (origin_table w).
 Definition metadata w x := singleton w - 16 <= x < singleton w \/ (exists o info, listed w o info /\
   (o <= x < o+8 \/ info+16 <= x < info+20 \/ info+36 <= x < info+44)) \/
-  exists n b, function_lower w n = Some b /\ function_bytes w n b x.
+  (exists n b, function_lower w n = Some b /\ function_bytes w n b x) \/
+  exists b, outside_function w b /\ b-16 <= x < b.
 
 (** The collector reads a [[lower]] directly from each ordinary slot.
     To find where these slots end, it subtracts the number of array
@@ -438,6 +440,7 @@ Definition shadow_rules w s K m arrays v := (forall lw b flag,
     (forall d obj, K d -> object_region d (m_regions m) = Some obj -> addr d = lw -> d = b) /\
     (forall d flag', shadow_ref K m arrays v lw (object_cap d flag') -> addr d = lw -> d = b))) /\
   (forall lw n, shadow_ref K m arrays v lw (Fn n) -> function_lower w n = Some lw) /\
+  (forall lw b, shadow_ref K m arrays v lw (OpaqueFn b) -> lw = b /\ outside_function w b) /\
   authorized w K /\ forall x, handle_word K x ->
     ~ protected_word w s (plain (fun _ => False)) m arrays v x.
 
@@ -466,8 +469,8 @@ Proof.
     - eapply protect_data; eassumption.
     - rewrite Lock in Pending. eapply protect_pending; eassumption.
     - contradiction. }
-  destruct Rules as (Rules & Pin & Authorized & ApartHandle). split.
-  2: { split; [intros; apply Pin; now apply Old|]. split.
+  destruct Rules as (Rules & Pin & Outside & Authorized & ApartHandle). split.
+  2: { split; [intros; apply Pin; now apply Old|]. split; [intros; apply Outside; now apply Old|]. split.
        - intros k i I. apply Authorized. now apply SubHandles.
        - intros x (k & i & I & Range) Word. apply (ApartHandle x); [exists k,i; split; [now apply SubHandles|exact Range]|now apply Protected]. }
   intros lw b flag Ref. destruct (Rules _ _ _ (Old _ _ Ref)) as [Name Full].
@@ -716,6 +719,7 @@ Definition home_lower w (K : tracked) m ro v lw cap :=
   exists b obj, object_region b (m_regions m) = Some obj /\ r_life obj = Freed /\
     r_end obj = addr b /\ cap = object_cap b (ro b) /\ lw <> addr b /\ lw = singleton w /\ singleton_at v lw) \/
   (exists n, cap = Fn n /\ function_lower w n = Some lw /\ function_header v lw) \/
+  (exists b, cap = OpaqueFn b /\ lw = b /\ outside_function w b /\ function_header v b) \/
   exists k i, cap = Special k i /\ lw = addr i /\ handles K k i.
 
 Section Calls.
@@ -1087,6 +1091,7 @@ Record honest (rt : Amd64Flow.linkage) : Prop := {
   linked_data : data_links w rt;
   linked_origins : origin_links w rt;
   linked_singleton : symbol_address rt "filc_free_singleton" = Some (singleton w - 16);
+  linked_outside : forall b, outside_function w b -> forall n, function_lower w n <> Some b;
   (** The link map uses the caller's name for the object that the
       getter returns. For example, the memset getter in glibc returns
       the object for __GI_memset. *)
@@ -1259,7 +1264,7 @@ Definition aux_rows w (K : tracked) m v thread floor head origin :=
         let b := word_at v (a+8+8*j) in
         b = 0 \/ (exists id obj, addr id = b /\ K id /\ object_region id (m_regions m) = Some obj) \/
           (exists n, function_lower w n = Some b) \/ (b = singleton w /\ singleton_at v b) \/
-          exists k i, handles K k i /\ addr i = b.
+          (outside_function w b /\ function_header v b) \/ exists k i, handles K k i /\ addr i = b.
 
 (** A suspended caller leaves a chain of frames. The collector must
     be able to classify each nonzero word in their root slots even
@@ -1279,7 +1284,7 @@ Definition caller_roots w K s m :=
     forall b, traced_slot w s (saved_origin s) b -> b <> 0 ->
       (exists id obj, addr id = b /\ K id /\ object_region id (m_regions m) = Some obj) \/
       (exists n, function_lower w n = Some b) \/ (b = singleton w /\ singleton_at s b) \/
-      exists k i, handles K k i /\ addr i = b.
+      (outside_function w b /\ function_header s b) \/ exists k i, handles K k i /\ addr i = b.
 
 (** Without a linked frame, the collector finds no stack roots. *)
 Lemma no_frames w K s m : top s = 0 -> rooted w K s (saved_origin s) m -> caller_roots w K s m.
@@ -1560,7 +1565,7 @@ Lemma function_apart w md c n b x : ready w md c -> function_lower w n = Some b 
   b-16 <= x < b -> ~ lent c x /\ ~ reserved (call_machine c) x.
 Proof.
   intros Ready Entry Range. split; [exact (function_space _ _ _ Ready n b x Entry (or_introl Range))|].
-  apply (proj2 (proj2 (initial_origins _ _ _ Ready)) x). right. right. exists n,b. split; [exact Entry|now left].
+  apply (proj2 (proj2 (initial_origins _ _ _ Ready)) x). right. right. left. exists n,b. split; [exact Entry|now left].
 Qed.
 
 Lemma linked_not_data w rt n b v m obj ro : honest w rt -> function_lower w n = Some b ->
@@ -1689,12 +1694,12 @@ Definition sample_symbol (table : list (option (string * string) * Z * Z)) s :=
 
 Definition arena_world := World arena_valid (fun c _ _ => above_arena (call_machine c))
   arena_history (fun _ _ => released) (fun _ => (0,0)) (fun _ => None) arena_origins 2064 (fun _ => None)
-  (fun _ _ => False) (fun _ => None) (fun _ => false) [] empty_frame (16,32).
+  (fun _ => False) (fun _ _ => False) (fun _ => None) (fun _ => false) [] empty_frame (16,32).
 
 Lemma arena_meta x : metadata arena_world x -> 896 <= x < 98304.
 Proof.
-  intros [Free|[(o & info & (key & Entry) & Range)|(n & b & Bad & _)]];
-    [change (2048 <= x < 2064) in Free; lia| |discriminate].
+  intros [Free|[(o & info & (key & Entry) & Range)|[(n & b & Bad & _)|(b & Bad & _)]]];
+    [change (2048 <= x < 2064) in Free; lia| |discriminate|contradiction].
   change (In (key,o,info) arena_origins) in Entry.
   destruct Entry as [E|[E|[E|[E|[E|[]]]]]]; injection E as A B C; subst; unfold sample_address in *; lia.
 Qed.
@@ -1793,8 +1798,9 @@ Qed.
 Lemma arena_shadows s v m K ro arrays : arena_history v m -> heap_on K m ro arrays v ->
   authorized arena_world K -> shadow_rules arena_world s K m arrays v.
 Proof.
-  intros Hist Heap Auth. split; [|split].
-  3: { split; [exact Auth|]. intros x (k & i & H & _). exact (False_rect _ (Auth k i H)). }
+  intros Hist Heap Auth. split; [|split; [|split]].
+  4: { split; [exact Auth|]. intros x (k & i & H & _). exact (False_rect _ (Auth k i H)). }
+  3: intros lw b.
   1: intros lw b flag.
   2: intros lw n.
   all: intros (d & r & a & D & F & _ & NZ & _); exfalso; apply NZ;
@@ -1959,7 +1965,7 @@ Proof.
         { destruct Effect as [->|[-> _]]; [reflexivity|]. apply read_at_agree. intros i R.
           cbn [bump bytes set_reg set_bytes]. destruct (Z.eqb_spec (tls (call_machine c)+i) 8); [lia|reflexivity]. }
         unfold cache_effect. destruct (may_publish _ _); [|intros; discriminate].
-        intros K m ro arrays Hist Next _ Old Meta (_ & _ & Auth & _). exists K,ro,arrays. split; [auto|]. split; [auto|]. split; [intros; discriminate|].
+        intros K m ro arrays Hist Next _ Old Meta (_ & _ & _ & Auth & _). exists K,ro,arrays. split; [auto|]. split; [auto|]. split; [intros; discriminate|].
         split; [auto|]. split; [exact (arena_shadows _ _ _ _ _ _ Next (Old t eq_refl ltac:(intros x _; split; reflexivity)) Auth)|].
         split; [exact Old|]. split; [|split; [intros _ x Bad; contradiction|auto]].
         exact (arena_apart _ _ _ _ _ _ (conj Lim (conj Th Stack)) Next (Old t eq_refl ltac:(intros x _; split; reflexivity))).
@@ -2161,8 +2167,9 @@ Proof.
       split; [intros n; exact I|].
       split; [intros n g flag; discriminate|]. split.
       2: { split; [|split; [intros x Meta b obj Bad; contradiction|apply empty_registration]].
-           split; [|split].
-           3: { split; [intros k i Bad|intros x (k & i & Bad & _)]; contradiction. }
+           split; [|split; [|split]].
+           4: { split; [intros k i Bad|intros x (k & i & Bad & _)]; contradiction. }
+           3: intros lw b.
            1: intros lw b flag.
            2: intros lw n.
            all: intros (d & r & a & Bad & _); contradiction. }
@@ -2264,7 +2271,7 @@ Definition model := {| valid_call := fun name _ => name = poll_helper; borrows :
     forall x, 64 <= x < 80 -> bytes v x = m_bytes m x;
   lock_state := fun _ _ => released;
   getter_pair := fun _ => (64,64); data_cache := table; origin_table := sample_origins "f" 121;
-  singleton := 2064; function_lower := fun _ => None; issued := fun _ _ => False;
+  singleton := 2064; function_lower := fun _ => None; outside_function := fun _ => False; issued := fun _ _ => False;
   fast_object := fun _ => None; imported := fun _ => false;
   imported_data_names := []; registered_frame := empty_frame; local_space := (0,0) |}.
 Definition runtime := mkLinkage (fun name =>

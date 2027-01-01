@@ -71,7 +71,7 @@ Proof.
   - intros why [->|[_ Large]]; [now left|]. unfold max_allocation_size in Large. lia.
   - intros t Valid Loan Run Storage At.
     destruct (packet_words _ _ _ _ _ _ _ _ Thread Count Packet) as (Len & W & Cells).
-    destruct (shadows_at _ _ _ _ _ _ _ _ State) as (_ & _ & Auth & _).
+    destruct (shadows_at _ _ _ _ _ _ _ _ State) as (_ & _ & _ & Auth & _).
     destruct (packet_cut w _ _ _ _ _ Auth Cells) as [Roots Narrow]. rewrite <- Len in Size.
     set (J := small w K v m xs) in *.
     assert (Space : stable w -> forall p n, fst (local_space w) <= p -> SelectLocalSpace.room (p,snd (local_space w)) m n ->

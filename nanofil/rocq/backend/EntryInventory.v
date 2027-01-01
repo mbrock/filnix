@@ -35,7 +35,7 @@ Proof.
     - exact (proj1 (proj2 Origins)). }
   refine (conj Link (conj Origins (conj _ _))).
   - intros n b x Pin X. rewrite (BufferEntry.buffer_loan c Label).
-    assert (M : metadata w x) by (right; right; now exists n,b).
+    assert (M : metadata w x) by (right; right; left; now exists n,b).
     exact (proj2 (proj2 (proj2 Origins) x M)).
   - split.
     + intros n lk a items linkage flags Item Flags.

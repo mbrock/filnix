@@ -80,7 +80,7 @@ Proof.
       change (limit v - stack_slack + 8 <= stack v) in Bound.
       assert (Space : reserved (call_machine c) x) by (left; lia).
       split.
-      { destruct (shadows_at _ _ _ _ _ _ _ _ Heap) as (_ & _ & _ & Away).
+      { destruct (shadows_at _ _ _ _ _ _ _ _ Heap) as (_ & _ & _ & _ & Away).
         intro Word. apply (Away x Word). now apply protect_reserved. }
       intros b obj Keep Found.
       destruct (protected_at _ _ _ _ _ _ _ _ Heap x (protect_reserved _ _ _ _ _ _ _ Space) b obj Keep Found)

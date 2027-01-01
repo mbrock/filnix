@@ -22,7 +22,7 @@ Proof.
   - split; intros i r At; destruct (only mem0 _ _ eq_refl At) as [-> ->]; [vm_compute;easy|discriminate].
   - reflexivity.
   - intros n y x E X. rewrite (BufferEntry.buffer_loan first eq_refl).
-    exact (proj2 (proj2 (proj2 tables) x (or_intror (or_intror (ex_intro _ n (ex_intro _ y (conj E X))))))).
+    exact (proj2 (proj2 (proj2 tables) x (or_intror (or_intror (or_introl (ex_intro _ n (ex_intro _ y (conj E X)))))))).
   - split; [intros n lk a items l flags [Bad|[]];discriminate|intros;discriminate].
   - exact tables.
   - exists keep,writable. exact register.

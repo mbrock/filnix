@@ -79,11 +79,13 @@ Qed.
 
 (** A check may read the bound, tag word or flag bytes of the handle
     it inspects. It may neither write there nor read the object body. *)
+Definition operand_kind cap b := (exists k i, cap = Special k i /\ b = addr i) \/ cap = OpaqueFn b.
+
 Definition operand_header f pt (e : env) (p n : Z) need :=
   need = Read /\ exists q a cap b,
     checked_operand f pt = Some q /\ lookup q e = Some (WPtr (mkPtr a cap)) /\
-    (exists k i, cap = Special k i /\ b = addr i) /\
-    ((n = 8 /\ (p = b-16 \/ p = b-8)) \/ (n = 1 /\ (p = b-2 \/ p = b-1)))%Z.
+    operand_kind cap b /\
+    ((n = 8 /\ (p = b-16 \/ p = b-8)) \/ (n = 1 /\ (p = b-2 \/ (p = b-1 /\ cap <> OpaqueFn b))))%Z.
 
 Definition access_through (e : env) (m : mem) (uses : list name)
     (p n : Z) (need : rights) : Prop :=
@@ -180,10 +182,10 @@ Definition function_object_read (rt : Amd64Flow.linkage) (access : memory_access
     (access_address access = h \/ access_address access = (h+8)%Z \/
      access_address access = (h+16)%Z \/ access_address access = (h+32)%Z \/ access_address access = (h+24)%Z).
 
-(** Only a handle needs an operand witness.
+(** A handle or an unnamed function needs an operand witness.
     A named function still uses the linker's symbol. *)
 Definition guard_operand lo l b cap := let lf := lc_frame l in
-  (exists k i, cap = Special k i /\ b = addr i) ->
+  operand_kind cap b ->
   exists q a, checked_operand (lf_fn lf) (lf_at lf) = Some q /\
     lookup q (view (lo_place lo (lf_fn lf)) (lf_store lf)) = Some (WPtr (mkPtr a cap)).
 
@@ -196,8 +198,18 @@ Lemma checked_read rt lo l b cap p n : guard_operand lo l b cap ->
   ((n = 8 /\ (p = b-16 \/ p = b-8)) \/ (n = 1 /\ (p = b-2 \/ p = b-1)))%Z ->
   guard_read rt lo l p n.
 Proof.
-  intros Current Kind Pair. destruct (Current Kind) as (q & a & Q & V).
-  right. split; [reflexivity|]. exists q,a,cap,b. auto.
+  intros Current Kind Pair. destruct (Current (or_introl Kind)) as (q & a & Q & V).
+  right. split; [reflexivity|]. exists q,a,cap,b. split; [exact Q|]. split; [exact V|].
+  split; [now left|]. destruct Kind as (k & i & -> & _). intuition discriminate.
+Qed.
+
+Lemma opaque_read rt lo l b p n : guard_operand lo l b (OpaqueFn b) ->
+  ((n = 8 /\ (p = b-16 \/ p = b-8)) \/ (n = 1 /\ p = b-2))%Z ->
+  guard_read rt lo l p n.
+Proof.
+  intros Current Pair. destruct (Current (or_intror eq_refl)) as (q & a & Q & V).
+  right. split; [reflexivity|]. exists q,a,(OpaqueFn b),b. split; [exact Q|]. split; [exact V|].
+  split; [now right|]. tauto.
 Qed.
 
 Lemma named_bound rt lo l b name :

@@ -81,7 +81,7 @@ Record history v (m:Memory.mem) : Prop := {
 }.
 Definition model := SelectRuntime.World (fun n _ => n = poll_helper) (fun _ _ _ => True) history
   (fun _ _ => released) (fun _ => (0,0)) (fun _ => None) origins 2064 (lower T)
-  (fun _ _ => False) fast (foreign_function T) [] empty_frame (2^47,2^48).
+  (fun _ => False) (fun _ _ => False) fast (foreign_function T) [] empty_frame (2^47,2^48).
 Definition V := @ImageViews.constant 2 (view_of T 0 model).
 Definition linked := LinkedSafety.Build_linked_image T 0 source lines points 2 ResolutionControl.same patch [].
 Definition choices := LinkedSafety.Build_routing_choices linked choose providers library (fun _ _ => false) (fun _ => false).

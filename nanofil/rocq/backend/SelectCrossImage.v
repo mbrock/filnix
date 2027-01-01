@@ -16,7 +16,7 @@ Local Open Scope Z_scope.
 Definition origins := [(Some ("inner","c"),896,1024); (Some ("inner","n"),960,1280)] ++ sample_origins "outer" 112.
 Definition image_world history := SelectRuntime.World (valid_call model) (borrows model) history
   (lock_state model) (getter_pair model) (data_cache model) origins 2064 (function_lower model)
-  (issued model) (fast_object model) (imported model) [] empty_frame (0,0).
+  (outside_function model) (issued model) (fast_object model) (imported model) [] empty_frame (0,0).
 
 (** Both files read the same origin records. Even when the caller
     never inspects the callee's counts, the loader must supply them. *)
@@ -52,7 +52,7 @@ Proof. intros (key & [E|[E|[E|[E|[]]]]]); injection E as A B C; subst; vm_comput
 Lemma metadata_span x : metadata shared x ->
   896 <= x < 1324 \/ 2048 <= x < 2064 \/ 4080 <= x < 4120 \/ 29952 <= x < 36616.
 Proof.
-  intros [Free|[(o & info & (key & [E|[E|[E|[E|[]]]]]) & Range)|(n & b & Found & Range)]].
+  intros [Free|[(o & info & (key & [E|[E|[E|[E|[]]]]]) & Range)|[(n & b & Found & Range)|(? & BadOpaque & _)]]]; try contradiction.
   { change (2064-16 <= x < 2064) in Free. lia. }
   all: try (injection E as A B C; subst; unfold sample_address in *; cbn in Range; lia).
   all: destruct (pin _ _ Found) as [_ ->]; unfold function_bytes in Range; lia.

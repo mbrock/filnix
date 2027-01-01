@@ -31,11 +31,12 @@ Proof.
       destruct (oid_eqb d b) eqn:E; try (apply oid_eqb_eq in E; subst d); try solve [exact (Fit _ _ At)|exact (Empty _ _ At)].
     - injection At as <-. cbn [r_end]. lia.
     - injection At as <-. reflexivity. }
-  destruct Home as [[[Root Keep]|(b & obj & Found & Life & _ & E & _)]|[(n & E & _)|(k & i & E & _)]].
+  destruct Home as [[[Root Keep]|(b & obj & Found & Life & _ & E & _)]|[(n & E & _)|[(x & E & _)|(k & i & E & _)]]].
   - remember (ptr_cap p) as cap. destruct Root as [|b obj Found].
     + cbn [cap_free_res] in Free. destruct (_ =? _) in Free; [injection Free as <-; auto|discriminate].
     + destruct Keep as [Bad|(i & Eq & Ki)]; [destruct (ro b); discriminate|]. assert (i = b) by (unfold object_cap in Eq; destruct (ro b), (ro i); congruence). subst i. apply (Obj b obj Found); destruct (ro b); simpl in *; intuition discriminate.
   - rewrite E in Free. apply (Obj b obj Found); [now left|now destruct (ro b)].
+  - rewrite E in Free. cbn [cap_free_res] in Free. destruct (_ =? _) in Free; [injection Free as <-; auto|discriminate].
   - rewrite E in Free. cbn [cap_free_res] in Free. destruct (_ =? _) in Free; [injection Free as <-; auto|discriminate].
   - rewrite E in Free. cbn [cap_free_res] in Free. destruct (_ =? _) in Free; [injection Free as <-; auto|discriminate].
 Qed.

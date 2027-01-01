@@ -24,10 +24,10 @@ Qed.
 Lemma no_shadow m v K ro arr w base t : history v m -> heap_on K m ro arr v ->
   authorized ValueFiles.world K -> shadow_rules w base K m arr t.
 Proof.
-  intros H Heap Auth. split; [|split].
-  3: { split; [intros k i Held|intros x (k & i & Held & _)]; contradiction (Auth k i Held). }
+  intros H Heap Auth. split; [|split; [|split]].
+  4: { split; [intros k i Held|intros x (k & i & Held & _)]; contradiction (Auth k i Held). }
   1: intros lw b flag.
-  2: intros lw n.
+  2,3: intros lw n.
   all: intros (d & r & a & B & R & _ & NZ & _);
     exact (False_rect _ (NZ (plain _ _ _ _ _ H Heap d r B R))).
 Qed.
@@ -130,7 +130,7 @@ Proof.
 Qed.
 Lemma meta D x : metadata (W D) x -> 1024 <= x < 81904.
 Proof.
-  intros [Free|[(o & info & (k & E) & Range)|(n & b & Row & R)]]; [change (2048 <= x < 2064) in Free; lia| |].
+  intros [Free|[(o & info & (k & E) & Range)|[(n & b & Row & R)|(? & Bad & _)]]]; [change (2048 <= x < 2064) in Free; lia| | |contradiction].
   - change (In (k,o,info) origins) in E. repeat destruct E as [E|E]; try contradiction; injection E as A B C; subst; lia.
   - change (ValueFiles.lower n = Some b) in Row. unfold ValueFiles.lower in Row. unfold function_bytes in R.
     repeat match type of Row with context [if ?k then _ else _] => destruct k end; try discriminate; injection Row as <-; unfold leafbase in R; lia.

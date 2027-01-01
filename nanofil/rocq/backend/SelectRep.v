@@ -410,6 +410,7 @@ Definition result (T : table) c why v o m :=
       match returned_pointer o with
       | Some p => match ptr_cap p with
         | Fn n => T n = Some (get_reg S64 RCX v)
+        | OpaqueFn b => get_reg S64 RCX v = b
         | Special _ i => get_reg S64 RCX v = addr i
         | _ => True end
       | _ => True end
@@ -497,7 +498,7 @@ Definition encodes (c : cell) x :=
     replace that address with a marker for freed objects. *)
 Definition entry_encoding (T : FileCall.table) c x := match c with
   | CCap cap => match cap with CNone => x = 0 | Obj b | Ro b | Special _ b => x = addr b
-    | Fn n => T n = Some x | _ => False end
+    | Fn n => T n = Some x | OpaqueFn b => x = b | _ => False end
   | _ => encodes c x end.
 
 Example wide_spill : encodes (CNarrow 1) 4294967297.

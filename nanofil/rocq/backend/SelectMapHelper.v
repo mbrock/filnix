@@ -19,13 +19,14 @@ Lemma scan_argument w K m u v thread floor h origin :
 Proof.
   intros Top B M [Shape Words]. split; [exact Shape|]. intros p o Link i I.
   enough (Slot : traced_slot w v origin (word_at u (p+16+8*i))).
-  { destruct (Words p o Link i I) as [Zero|[(id & obj & Eq & Keep & Obj)|[Fn|[Marker|(k & id & Keep & Eq)]]]].
+  { destruct (Words p o Link i I) as [Zero|[(id & obj & Eq & Keep & Obj)|[Fn|[Marker|[Opaque|(k & id & Keep & Eq)]]]]].
     - now left.
     - right. left. exists id,obj. split; [exact Eq|]. split; [split; [exact Keep|]|exact Obj].
       apply SelectRuntime.direct. now rewrite Eq.
     - right. right. now left.
     - right. right. right. now left.
-    - right. right. right. right. exists k,id. split; [split; [exact Keep|]|exact Eq]. left. now rewrite Eq. }
+    - right. right. right. right. now left.
+    - right. right. right. right. right. exists k,id. split; [split; [exact Keep|]|exact Eq]. left. now rewrite Eq. }
   destruct (proj2 Shape p o Link) as (_ & _ & _ & _ & NZ & _ & Listed & _ & _ & _ & _ & Slots).
   exists p,o. split.
   - clear I NZ Listed Slots. unfold linked_frame. rewrite Top. induction Link as [N|q r Path IH N]; [now constructor|].

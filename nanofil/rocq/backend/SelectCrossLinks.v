@@ -100,6 +100,7 @@ Proof.
   destruct (Good j) as (Valid & Cover & Built & Env).
   refine (edge L w A (files j) origin site b xs m pc u F thread D' Envs Ask Target Dispatch _).
   exact (framed_outcomes (LinkedIR.E_link L) w (program A) _ origin c F thread D' _ _ _
+    ltac:(intro Needed; rewrite (Static j) in Needed; discriminate)
     Valid Cover Built Runtime Env Link (proj1 (proj2 Child)) (proj2 (proj2 Child)) Space Overflow Context Enter Source Reg).
 Qed.
 
@@ -143,11 +144,14 @@ Proof.
   destruct State as [Start Reach]. pose proof (linked_imports_at Good Static Envs Apart Route i D c Start) as Link.
   destruct Start as [Runtime [[Ready Sites] Outside]]. destruct (Good i) as (Valid & Cover & Built & Env).
   set (w := rebind base D). set (E := LinkedIR.E_link L).
-  refine (@SelectDriver.safe E SelectFamilies.family (honest w) (SelectFamilies.at_entry_call w c)
+  refine (GIMSO E (fun p => needs_dynamic p = false /\ SelectDriver.covered SelectFamilies.family p) (honest w) (SelectFamilies.at_entry_call w c)
     FileCall.owned (SelectFileExit.file_result E w (env A)) (SelectFamilies.linked_at E w (table A) (env A) c)
-    (SelectFamilies.sites w) (fun md => @SelectFamilies.sound_for E w (table A) md _ _ _ _)
-    (program A) (code A) Valid Cover Built (rt A) (addr A) (env A) c pc v Runtime Env (conj eq_refl Link)
+    (SelectFamilies.sites w) (fun _ H => conj (proj1 (proj2 H)) (proj1 (proj2 (proj2 H))))
+    (fun p asm runtime addr hs env V H => SelectDriver.driver _ _ _ _ _ _ _ p
+      (@SelectFamilies.sound_for E w (table A) p _ _ _ ltac:(intro Needed; rewrite (proj1 H) in Needed; discriminate) _)
+      asm runtime addr hs env V (proj2 H))
+    (program A) (code A) Valid (conj (Static i) Cover) Built (rt A) (addr A) (env A) c pc v Runtime Env (conj eq_refl Link)
     (conj (proj1 (proj1 (initial_call _ _ _ Ready))) (conj (conj Ready eq_refl) Outside)) Sites Reach).
-  intros rt assembly a ge [-> Links]. split; [intros call [Ok ->]; now split|auto].
+  intros runtime' assembly a ge [-> Links]. split; [intros call [Ok ->]; now split|auto].
 Qed.
 End Files.

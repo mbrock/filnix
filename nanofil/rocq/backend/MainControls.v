@@ -73,7 +73,7 @@ Proof.
   match goal with H : home_lower _ _ _ _ _ ?lw _ |- _ =>
     match goal with R : channel _ _ _ lw |- _ => destruct R as (i & flag & _ & _ & Off & Read) end;
     injection Off as E; rewrite <- E in Read; change (4096 = lw) in Read; subst lw;
-    destruct H as [[[Native _]|(i' & r & At & Dead & _)]|[(n & Bad & _)|(k & j & Bad & _)]] end; try discriminate.
+    destruct H as [[[Native _]|(i' & r & At & Dead & _)]|[(n & Bad & _)|[(b0 & Bad & _)|(k & j & Bad & _)]]] end; try discriminate.
   - inversion Native as [|id r At Addr Cap]. destruct (only mem0 _ _ eq_refl At) as [-> _]. discriminate.
   - destruct (only mem0 _ _ eq_refl At) as [_ ->]. discriminate.
 Qed.

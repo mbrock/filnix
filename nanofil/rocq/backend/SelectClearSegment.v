@@ -141,7 +141,7 @@ Proof.
     assert (Dest : forall J, demands w md J m ro v (lc_frame l) (get_reg S64 RBP v) [] -> J base).
     { intros J Need. destruct (named_operand w md rt J m ro v (lc_frame l) p _ d Honest Need PI Use Bits LP) as [R _].
       unfold SelectRuntime.word_at in R. rewrite Bytes,(proj1 (body_frame _ _ _ _ _ Before)),<- (proj1 (body_frame _ _ _ _ _ Body)) in R.
-      destruct R as [[[_ [Bad|Good]]|(b' & o & F & Dead & _ & Eq & _)]|[(fn & Bad & _)|(k & id & Bad & _)]]; try discriminate.
+      destruct R as [[[_ [Bad|Good]]|(b' & o & F & Dead & _ & Eq & _)]|[(fn & Bad & _)|[(opaque & Bad & _)|(k & id & Bad & _)]]]; try discriminate.
       { destruct Good as (key & G & Jk). cbn [ptr_cap] in G. unfold object_cap in G. destruct (ro key); congruence. }
       cbn [ptr_cap] in Eq. unfold object_cap in Eq. destruct (ro b'); [discriminate|]. injection Eq as <-.
       change (object_region base (m_regions m) = Some obj) in Found. congruence. }

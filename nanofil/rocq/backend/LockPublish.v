@@ -44,7 +44,7 @@ Qed.
 Lemma publication packet imports i D c v : high_frame D -> high (call_machine c) -> cache_effect (world_for packet imports i D) c end_name v (finish v).
 Proof.
   intros Dhi H. unfold cache_effect. change (may_publish (world_for packet imports i D) end_name) with true.
-  intros K m ro arr Hist Rep Cache Private _ (_ & _ & NoneIssued & _). pose proof (underlying packet _ m Rep) as Next.
+  intros K m ro arr Hist Rep Cache Private _ (_ & _ & _ & NoneIssued & _). pose proof (underlying packet _ m Rep) as Next.
   assert (Heap : heap_on K m ro arr (finish v)) by (apply Private; [reflexivity|intros; now split]).
   pose proof (shape _ _ _ _ _ Next Heap) as S.
   set (flags := fun b => if oid_eqb b (global_id 64) then false else ro b).

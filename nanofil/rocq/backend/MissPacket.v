@@ -77,8 +77,8 @@ Proof.
     - left. left. exact (conj B (or_introl C)).
     - left. left. split; [exact B|]. right. exists b. exact (conj Eq (conj M (trace V old i j _ _ _ _ _ T))).
     - left. now right.
-    - right. destruct U as [Fn|(tag & id & Cap & Eq & Held & Seen)]; [now left|].
-      right. exists tag,id. exact (conj Cap (conj Eq (conj Held (ViewTransport.mark V old i j _ _ _ _ _ _ Seen)))). }
+    - right. destruct U as [Fn|[Opaque|(tag & id & Cap & Eq & Held & Seen)]]; [now left|right; now left|].
+      right. right. exists tag,id. exact (conj Cap (conj Eq (conj Held (ViewTransport.mark V old i j _ _ _ _ _ _ Seen)))). }
   pose proof Entry as (_ & Low & _ & Back & _ & Limit & Thread & Depth & State & Free & _ & _ & _ &
     Bytes & Fit & Empty & Classes & Packet).
   cbn [erase physical outer loan call_machine call_memory kept readonly arrays] in Low,Back,Limit,Thread,Depth,State,Free,Bytes,Fit,Empty.
@@ -107,7 +107,7 @@ Proof.
     exact (entry_stable _ _ _ Pres h t mem Hist Inside). }
   assert (Roots : caller_roots (rebind w D) (live w (kept F) v (call_memory c)) v (call_memory c)).
   { apply import_map. split; [exact (scan_small _ _ _ _ _ _ _ Scan)|].
-    pose proof (proj2 (proj1 (import_map _ _ _ _) (scan_roots _ _ _ _ Scan Aux (proj1 (proj2 (proj2 (cross_rules _ _ _ Entry Cover))))))) as [Roots Cells].
+    pose proof (proj2 (proj1 (import_map _ _ _ _) (scan_roots _ _ _ _ Scan Aux (proj1 (proj2 (proj2 (proj2 (cross_rules _ _ _ Entry Cover)))))))) as [Roots Cells].
     split; [now apply roots_same|exact Cells]. }
   assert (Reg : BufferBody.registration D (rebind w D) child (live w (kept F) v (call_memory c)) (readonly F)).
   { split; [intros x X; rewrite Reserved; exact (conj (proj2 (Bound x X)) (Caches x X))|].
@@ -116,12 +116,12 @@ Proof.
          split.
          2: { split; [|split; [intros b B [Keep _]; exact (Hidden b B Keep)|exact Active]].
               exact (live_pin w _ _ _ _ _ D Heap
-                (scan_roots _ _ _ _ Scan Aux (proj1 (proj2 (proj2 (cross_rules _ _ _ Entry Cover))))) HPins). }
+                (scan_roots _ _ _ _ Scan Aux (proj1 (proj2 (proj2 (proj2 (cross_rules _ _ _ Entry Cover)))))) HPins). }
          intros k Pin. destruct (proj1 (Pins k) Pin) as [Word [I [obj Fnd]]].
          split; [exact Word|]. split; [split; [exact I|]|now exists obj].
          pose proof (lower_range _ _ _ _ (headers_on _ _ _ _ _ Heap _ _ I Fnd)).
          refine (proj1 (frozen_trace w v v _ _ (kept F) (call_memory c) (saved_origin v) (private D) k
-           (scan_roots _ _ _ _ Scan Aux (proj1 (proj2 (proj2 (cross_rules _ _ _ Entry Cover))))) _ _ _ _ Word) ltac:(lia)); intros; repeat split; try reflexivity; assumption. }
+           (scan_roots _ _ _ _ Scan Aux (proj1 (proj2 (proj2 (proj2 (cross_rules _ _ _ Entry Cover)))))) _ _ _ _ Word) ltac:(lia)); intros; repeat split; try reflexivity; assumption. }
     intros x X. split.
     { intros (tag & id & [Held _] & InWord). apply (proj1 (Space x X)). now exists tag,id. }
     intros b obj [B _] O. unfold in_array,box_at,arrays_of.
@@ -139,7 +139,7 @@ Proof.
     - exact Bytes.
     - exact (conj Fit Empty).
     - exact Free.
-    - intros n b x Pin X L. apply (proj2 (Outer x (or_intror (or_intror (ex_intro _ n (ex_intro _ b (conj Pin X))))))).
+    - intros n b x Pin X L. apply (proj2 (Outer x (or_intror (or_intror (or_introl (ex_intro _ n (ex_intro _ b (conj Pin X)))))))).
       change (reserved base x). rewrite <- Base. exact (subreserved _ _ _ Entry x (proj1 (Reserved x) L)).
     - split.
       + intros n lk al items l flags Item Flag. destruct (definitions _ _ _ _ Static _ _ _ _ _ _ Item Flag) as [g G].

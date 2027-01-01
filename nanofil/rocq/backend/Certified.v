@@ -28,15 +28,23 @@ Definition certify {S : Type} (candidate : S -> option Syntax.module) src :=
   match candidate src with Some md => checked md | None => None end.
 
 (** The witness is the module the frontend actually supplied. Safety
-    does not say that this module implements the source program. *)
+    does not say that this module implements the source program.
+
+    A library can keep pointers to functions the program never names.
+    The collector can trace such a pointer, but the single-file proof
+    cannot follow a call through it. If the file dispatches through an
+    unknown pointer, [SelectFamilies.dispatch_closed] requires the loader
+    to register every function by name. The compiler cannot check this
+    condition from the file alone. *)
 Theorem safe {S : Type} (candidate : S -> option Syntax.module) src code E w table :
+  (forall md, candidate src = Some md -> SelectFamilies.dispatch_closed w md) ->
   certify candidate src = Some code ->
   exists md, candidate src = Some md /\ validated md /\ covered SelectFamilies.family md /\
     compiles_to_amd64 md code /\
     memory_safe E (SelectRuntime.honest w) (SelectRuntime.ready w) FileCall.owned
       (SelectLibrary.links E w table) (SelectFamilies.sites w) md code.
 Proof.
-  unfold certify. destruct (candidate src) as [md|]; [|discriminate].
+  intro Registry. unfold certify. destruct (candidate src) as [md|]; [|discriminate].
   unfold checked. rewrite valid_fast_eq. destruct (Validate.valid md) as [[]|] eqn:V; try discriminate.
   destruct (_ && _) eqn:C; [|discriminate]. apply andb_true_iff in C as [P F].
   apply plain_ok in P as [A B].
@@ -45,7 +53,7 @@ Proof.
   assert (covered SelectFamilies.family md) as Cover by exact (conj A (conj B F)).
   assert (compiles_to_amd64 md (output_lines os)) as Built by (exists os; auto).
   exists md. split; [reflexivity|]. split; [exact V|]. split; [exact Cover|].
-  split; [exact Built|exact (SelectFamilies.safe E w table md _ V Cover Built)].
+  split; [exact Built|exact (SelectFamilies.safe E w table md _ (Registry md eq_refl) V Cover Built)].
 Qed.
 
 (** The optimizing frontend has already propagated copies. Like the
@@ -90,28 +98,33 @@ Definition certified_output E w table final ordinary code :=
       (SelectLibrary.links E w table) (SelectFamilies.sites w) md code.
 
 Local Lemma same_output candidate (src : term) ordinary code E w table :
+  (forall md, candidate src = Some md -> SelectFamilies.dispatch_closed w md) ->
   certify candidate src = Some code ->
   (exists ps, ordinary = Pieces ps) ->
   (forall ps, ordinary = Pieces ps -> exists md, candidate src = Some md /\
     validated md /\ ps = Regs.module_code_allocated md) ->
   certified_output E w table (candidate src) ordinary code.
 Proof.
-  intros Done [ps O] Pin. destruct (Pin ps O) as (md & F & _ & ->).
-  destruct (safe _ _ _ E w table Done) as (m & M & Rest).
+  intros Registry Done [ps O] Pin. destruct (Pin ps O) as (md & F & _ & ->).
+  destruct (safe _ _ _ E w table Registry Done) as (m & M & Rest).
   rewrite F in M. injection M as <-. exists md. exact (conj F (conj O Rest)).
 Qed.
 
-Theorem copied_safe mode src code E w table : copied mode src = Some code ->
+Theorem copied_safe mode src code E w table :
+  (forall md, checked_final mode src = Some md -> SelectFamilies.dispatch_closed w md) ->
+  copied mode src = Some code ->
   certified_output E w table (checked_final mode src) (checked_lines_allocated_checks mode src) code.
 Proof.
-  intro H. destruct (copied_output _ _ _ H) as [O C].
-  exact (same_output _ _ _ _ E w table C O (checked_allocated_valid mode src)).
+  intros Registry H. destruct (copied_output _ _ _ H) as [O C].
+  exact (same_output _ _ _ _ E w table Registry C O (checked_allocated_valid mode src)).
 Qed.
 
-Theorem full_safe mode src code E w table : full mode src = Some code ->
+Theorem full_safe mode src code E w table :
+  (forall md, final_module mode src = Some md -> SelectFamilies.dispatch_closed w md) ->
+  full mode src = Some code ->
   certified_output E w table (final_module mode src) (cc_allocated_checks mode src) code.
 Proof.
-  intro H. apply same_output; [| |exact (allocated_valid mode src)].
+  intros Registry H. apply same_output; [exact Registry| | |exact (allocated_valid mode src)].
   all: unfold full in H; unfold certify, final_module, cc_allocated_checks, promoted_code;
     destruct (Promote.promote_module src) as [promoted|]; [|discriminate];
     destruct (Copy.copy_module promoted) as [propagated|]; [|discriminate];

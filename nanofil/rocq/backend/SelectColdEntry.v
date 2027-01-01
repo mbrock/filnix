@@ -96,7 +96,7 @@ Definition model := {| valid_call := fun name v => name = begin_name \/ (name = 
   getter_pair := fun _ => (data_base,data_base);
   data_cache := fun n => if name_eqb n node then Some (pair,false) else None;
   origin_table := sample_origins "address" 154; singleton := 2064; function_lower := fun _ => None;
-  issued := fun _ _ => False;
+  outside_function := fun _ => False; issued := fun _ _ => False;
   fast_object := fun _ => None; imported := fun _ => false; imported_data_names := [];
   registered_frame := empty_frame; local_space := (0,0) |}.
 Definition addr pc := match pc with
@@ -312,7 +312,7 @@ Proof.
   unfold arrays_of in Array. rewrite Array in Shadow. destruct Shadow as (_ & _ & _ & _ & _ & Lower).
   change (lower_on K initialized ro v (resolved v (word_at v 96)) (Obj (global_id data_base))) in Lower.
   rewrite Zero in Lower. change (lower_on K initialized ro v 0 (Obj (global_id data_base))) in Lower.
-  destruct Lower as [[[Root _]|(d & obj & There & Dead & _)]|[(f & Bad & _)|(k & i & Bad & _)]]; [inversion Root as [|key reg H]; destruct (node_only _ _ _ eq_refl H) as [E _]; subst; discriminate| |discriminate|discriminate].
+  destruct Lower as [[[Root _]|(d & obj & There & Dead & _)]|[(f & Bad & _)|[(b & Bad & _)|(k & i & Bad & _)]]]; [inversion Root as [|key reg H]; destruct (node_only _ _ _ eq_refl H) as [E _]; subst; discriminate| |discriminate|discriminate|discriminate].
   destruct (node_only _ _ _ eq_refl There) as [_ ->]. discriminate.
 Qed.
 
@@ -363,7 +363,7 @@ Proof.
       * split; [intros o info (key & [E|[E|[]]]); injection E as A B C; subst; vm_compute; easy|].
         intros x Meta. split; [reflexivity|].
         change (~ (98304 <= x < 131400+8 \/ 128 <= x < 128+24 \/ 256 <= x < 768)).
-        destruct Meta as [Free|[(o & info & (key & Entry) & Range)|(n & b & Bad & _)]];
+        destruct Meta as [Free|[(o & info & (key & Entry) & Range)|[(n & b & Bad & _)|(b & Impossible & _)]]]; try contradiction;
           [change (2048 <= x < 2064) in Free; lia| |discriminate].
         destruct Entry as [E|[E|[]]]; injection E as A B C; subst; unfold sample_address in *; lia.
   - split; [reflexivity|]. split; [reflexivity|]. split; [reflexivity|]. left. repeat split.
@@ -433,8 +433,8 @@ Proof.
           intros i I. rewrite Write. apply write_bytes_outside. cbn in I. unfold data_base. lia. }
         rewrite Shadow. split.
         -- change (ptr_cap p = (if wrap S64 lw =? 0 then CNone else Obj (global_id (wrap S64 lw)))).
-           destruct Lower as [[[Root _]|(d & obj & There & Dead & _)]|[(fn & _ & Pin & _)|(k & i & _ & _ & Held)]];
-             [|destruct (node_only _ _ _ Regions There) as [_ ->]; discriminate|discriminate|contradiction (Auth k i Held)].
+           destruct Lower as [[[Root _]|(d & obj & There & Dead & _)]|[(fn & _ & Pin & _)|[(b & _ & _ & Bad & _)|(k & i & _ & _ & Held)]]];
+             [|destruct (node_only _ _ _ Regions There) as [_ ->]; discriminate|discriminate|contradiction|contradiction (Auth k i Held)].
            inversion Root as [|base obj There]; [reflexivity|].
            destruct (node_only _ _ _ Regions There) as [Eq _]. subst. rewrite Writable. reflexivity.
         -- intros x Range. rewrite Write. transitivity (write_at S64 (m_bytes m) data_base (ptr_addr p) x); [|reflexivity].

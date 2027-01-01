@@ -121,11 +121,14 @@ Proof.
     [| |reflexivity|reflexivity|].
   - exists (Basic (CompareMemory (RegisterLeft S64 RAX) (mkAddress RCX (-16)))). split; [reflexivity|].
     intros p n r E. rewrite file_attempted_basic in E. cbn [attempted touches] in E. rewrite Addr in E.
-    injection E as <- <- <-. destruct (lower_kind _ _ _ _ _ _ Root) as [Data|[(f & Eq & _)|(k & i & Eq & Lower & _) ]].
+    injection E as <- <- <-. destruct (lower_kind _ _ _ _ _ _ Root) as [Data|[(f & Eq & _)|[(Eq & _)|(k & i & Eq & Lower & _)]]].
     + destruct (header_owned _ _ _ _ _ _ _ _ _ _ _ v1 (lw-16) 8 Heap Root Link Data NZ
         (proj1 Kv) (proj1 (proj2 Kv)) ltac:(lia) ltac:(lia) ltac:(lia)); [now left|right; left; right; now left].
     + right. left. right. right. right. split; [reflexivity|]. split; [reflexivity|].
       exists f,(lw-16)%Z. split; [exact (proj2 Link f Eq)|now left].
+    + subst cap. destruct (opaque_read rt lo l lw (lw-16) 8 Current ltac:(auto)) as [Named|Operand].
+      * right. left. right. right. now right.
+      * right. right. split; [reflexivity|]. split; [reflexivity|]. right. right. now right.
     + destruct (checked_read rt lo l lw cap (lw-16) 8 Current ltac:(now exists k,i) ltac:(auto)) as [Named|Operand].
       * right. left. right. right. now right.
       * right. right. split; [reflexivity|]. split; [reflexivity|]. right. right. now right.

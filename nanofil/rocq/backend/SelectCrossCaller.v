@@ -24,9 +24,9 @@ Lemma live_demands w md fr pl rc s before v K m ro :
 Proof.
   intros f sy Valid Fn Plan Ctx Top NZ (Nonzero & _ & Listed & _ & Counts) [_ Scan] Frame Intact Old n p N Need Free Read d At.
   enough (Seen : traced_slot w v (saved_origin v) (word_at before (get_reg S64 RBP before-d))).
-  { destruct (Old n p N Need Free Read d At) as [[[Native [Null|Keep]]|Redirect]|[FnPtr|(k & id & Cap & Eq & Held)]];
-      [left; left; auto| |left; now right|right; now left|].
-    2: { right. right. exists k,id. split; [exact Cap|]. split; [exact Eq|]. split; [exact Held|]. left. now rewrite <- Eq. }
+  { destruct (Old n p N Need Free Read d At) as [[[Native [Null|Keep]]|Redirect]|[FnPtr|[Opaque|(k & id & Cap & Eq & Held)]]];
+      [left; left; auto| |left; now right|right; now left|right; right; now left|].
+    2: { right. right. right. exists k,id. split; [exact Cap|]. split; [exact Eq|]. split; [exact Held|]. left. now rewrite <- Eq. }
     left. left. split; [exact Native|]. destruct Keep as (id & Cap & Keep). right. exists id. split; [exact Cap|]. split; [exact Keep|]. apply SelectRuntime.direct.
     assert (AddrId : addr id = word_at before (get_reg S64 RBP before-d)).
     { revert Cap. inversion Native as [|b obj Found]; intro Cap; [destruct (ro id); discriminate|]. unfold object_cap in Cap. destruct (ro id),(ro b); congruence. }
@@ -61,15 +61,16 @@ Proof.
   intros v m f env Packet. split.
   2: { intros n p k i Bound addr low At Read Cap _. specialize (Packet n).
        unfold f in Packet. rewrite At,Bound in Packet. destruct Packet as [_ (lw & Word & Home)].
-       rewrite Cap in Home. destruct Home as [[[_ [E|(j & E & _)]]|(j & obj & _ & _ & _ & E & _)]|[(name & E & _)|(tag & j & E & _ & _ & Trace)]];
+       rewrite Cap in Home. destruct Home as [[[_ [E|(j & E & _)]]|(j & obj & _ & _ & _ & E & _)]|[(name & E & _)|[(z & E & _)|(tag & j & E & _ & _ & Trace)]]];
          try discriminate; try (destruct (readonly F j); discriminate).
        injection E as <- <-. exact Trace. }
   intros n p b Bound addr low At Read Cap _. specialize (Packet n). unfold f in Packet. rewrite At,Bound in Packet.
   destruct Packet as [_ (lw & Word & Home)]. change (incoming env low = Some (Values.addr b)) in Read.
   rewrite Read in Word. injection Word as Eq. subst lw. rewrite Cap in Home.
-  destruct Home as [[[_ [Bad|(i & E & _ & Trace)]]|(d & obj & _ & _ & _ & Eq & Ne & _)]|[(name & Bad & _)|(k & i & Bad & _)]]; [|assert (i = b) by (unfold object_cap in E; destruct (readonly F i),(readonly F b); congruence); subst i; exact Trace| | |].
+  destruct Home as [[[_ [Bad|(i & E & _ & Trace)]]|(d & obj & _ & _ & _ & Eq & Ne & _)]|[(name & Bad & _)|[(z & Bad & _)|(k & i & Bad & _)]]]; [|assert (i = b) by (unfold object_cap in E; destruct (readonly F i),(readonly F b); congruence); subst i; exact Trace| | | |].
   - unfold object_cap in Bad. destruct (readonly F b); discriminate.
   - unfold object_cap in Eq. destruct (readonly F b),(readonly F d); congruence.
+  - unfold object_cap in Bad. destruct (readonly F b); discriminate.
   - unfold object_cap in Bad. destruct (readonly F b); discriminate.
   - unfold object_cap in Bad. destruct (readonly F b); discriminate.
 Qed.

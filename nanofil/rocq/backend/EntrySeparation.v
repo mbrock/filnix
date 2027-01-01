@@ -7,7 +7,7 @@ From Nanofil Require Import Values Memory.
 From Backend Require Import Amd64Machine SelectRep SelectTerms SelectFootprint SelectRuntime
   SelectHeap HeapCheck Frozen Physical EntryHeap EntrySpace.
 From Backend Require StackCompatibility PacketRoot BufferedOrigin PacketTransfer
-  EntryShadow EntryFinite EntryChecked.
+  EntryShadow EntryFinite EntryOpaque EntryChecked.
 Local Open Scope Z_scope.
 
 (** A later heap can redirect a shadow to another header or put a
@@ -40,27 +40,28 @@ Proof.
     + exact (Refs lw cap Ref X).
 Qed.
 
-(** A fresh shadow names a retained object, a handle or the null
-    address. The first two headers already occur in the checked ranges.
-    The interval below zero cannot meet the stack. *)
-Theorem initial ks m v fs gs marker os functions : fresh m ->
-  EntryFinite.layout v = true -> EntryChecked.test ks m v fs gs marker os functions = true ->
+(** The loader checks unnamed function headers separately from the
+    retained objects and handles. A null lower only protects bytes
+    below zero, which cannot meet the stack. *)
+Theorem initial ks m v rows : fresh m ->
+  EntryFinite.layout v = true -> heap_ok ks m v = true -> stack_clear ks m v = true ->
+  EntryOpaque.check rows ks m v = true ->
   forall x, low v <= x < stack v+8 -> ~ occupied (keep ks) m (arr v) v x.
 Proof.
-  intros Fresh Layout Test x X.
+  intros Fresh Layout Ok Stack Test x X.
   unfold EntryFinite.layout in Layout. rewrite !andb_true_iff in Layout.
   destruct Layout as [[[[[[L _] _] _] _] _] _]. apply Z.leb_le in L.
-  unfold EntryChecked.test in Test. rewrite !andb_true_iff in Test.
-  destruct Test as [[[[Ok Stack] _] _] _]. pose proof (heap_sound _ _ _ Ok) as H.
+  pose proof (heap_sound _ _ _ Ok) as H.
   assert (Clear : ~ owns (keep ks) m (arr v) x).
   { intro Held. apply (reserve _ _ _ Stack x Held). left. exact X. }
   intros [Held|[(b & obj & a & q & B & O & Box & Span)|(lw & cap & Ref & Span)]].
   - contradiction.
   - exact (no_box _ _ _ _ _ H Fresh b a q B Box).
   - destruct (EntryShadow.target _ _ _ _ H Fresh lw cap Ref)
-      as [[E _]|[(b & obj & B & O & E & _)|(k & i & _ & E & I)]].
+      as [[E _]|[(b & obj & B & O & E & _)|[Eq|(k & i & _ & E & I)]]].
     + lia.
     + apply Clear. right. exists b,obj. split; [exact B|]. split; [exact O|]. left. lia.
+    + subst cap. apply (EntryOpaque.away _ _ _ _ Test lw Ref x Span). left. exact X.
     + apply Clear. left. exists k,i. split; [exact I|]. lia.
 Qed.
 
@@ -72,14 +73,16 @@ Definition additional w ks m v :=
     authorized w K -> forall x, occupied K u ar t x -> ~ occupied (keep ks) m (arr v) v x ->
     ~ (low v <= x < stack v+8).
 
-Theorem exact_space w c ks fs gs marker os functions :
+Theorem exact_space w c ks fs gs marker os functions rows :
   let v := call_machine c in let m := call_memory c in
   BufferedOrigin.buffered c = true -> fresh m -> EntryFinite.layout v = true ->
-  EntryChecked.test ks m v fs gs marker os functions = true ->
+  EntryChecked.test ks m v fs gs marker os functions = true -> EntryOpaque.check rows ks m v = true ->
   (PacketRoot.stack_space w (BufferedOrigin.lender c) <-> additional w ks m v).
 Proof.
-  intros v m Buffer Fresh Layout Test.
-  pose proof (initial _ _ _ _ _ _ _ _ Fresh Layout Test) as Clear.
+  intros v m Buffer Fresh Layout Checks Test.
+  unfold EntryChecked.test in Checks. rewrite !andb_true_iff in Checks.
+  destruct Checks as [[[[Ok Stack] _] _] _].
+  pose proof (initial _ _ _ _ Fresh Layout Ok Stack Test) as Clear.
   unfold BufferedOrigin.lender. rewrite Buffer.
   assert (End : PacketRoot.stack_end (PacketTransfer.physical c) = stack v+8).
   { unfold PacketRoot.stack_end. destruct (PacketRoot.adapter _); apply Z.add_0_r. }

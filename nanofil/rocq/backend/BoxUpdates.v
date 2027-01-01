@@ -19,7 +19,8 @@ Qed.
 Lemma identify h K ro arr v cap : heap_on K (memory h) ro arr v -> image h v -> authorized w K ->
   home_lower w K (memory h) ro v 160 cap -> K target /\ ro target = false /\ cap = Obj target.
 Proof.
-  intros Heap Im Auth [[[N Keep]|(b & r & F & Dead & _ & _ & _ & Bad & _)]|[(n & _ & Bad & _)|(k & i & _ & _ & Held)]].
+  intros Heap Im Auth [[[N Keep]|(b & r & F & Dead & _ & _ & _ & Bad & _)]|
+    [(n & _ & Bad & _)|[(b & _ & _ & Bad & _)|(k & i & _ & _ & Held)]]].
   - inversion N; subst. match goal with H : object_region _ _ = Some _ |- _ =>
       destruct (lookup _ _ _ H) as [[[-> ->]|[-> ->]]|[-> ->]]; [discriminate| |discriminate] end.
     destruct Keep as [Bad|(i & Eq & T)]; [destruct (ro target); discriminate|].
@@ -29,6 +30,7 @@ Proof.
     now rewrite R.
   - discriminate.
   - discriminate.
+  - contradiction.
   - contradiction (Auth k i Held).
 Qed.
 Lemma destination h b ro : access_res (memory h) 64 (object_cap b ro) 8 Write 8 = Some ok ->

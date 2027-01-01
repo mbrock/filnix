@@ -33,14 +33,14 @@ Proof.
 Qed.
 
 Lemma byte_test u pc mask d : (mask = 132 /\ d = 2 \/ mask = 7 /\ d = 1) ->
-  (forall f, cap = Fn f -> d = 2) ->
+  (forall f, cap = Fn f -> d = 2) -> (forall x, cap = OpaqueFn x -> d = 2) ->
   bytes u = bytes v -> mapped u = mapped v -> get_reg S64 RCX u = b ->
   let line := ins "test" "b" [imm mask;mem (-d) "rcx"] in
   permitted FileCall.owned a lo c l u line /\
   forall h, file_step a h pc line u = Some (Go (S pc),set_flags h
     (binary_flags BTest S8 (read_at S8 (bytes v) (b-d)) mask) u).
 Proof.
-  intros Form First Bytes Map C line.
+  intros Form First OpaqueFirst Bytes Map C line.
   assert (D : 1 <= d <= 2) by lia.
   assert (Addr : effective_address (mkAddress RCX (-d)) u = b-d) by (apply header_address; [exact C|lia]).
   assert (Decode : audit_decode line = Some (TestByte mask (mkAddress RCX (-d)))).
@@ -50,16 +50,20 @@ Proof.
     { unfold line. destruct Form as [[-> ->]|[-> ->]]; reflexivity. }
     intros p z r Touch. rewrite file_attempted_basic in Touch. cbn [attempted touches] in Touch.
     rewrite Addr in Touch. injection Touch as <- <- <-.
-    destruct (lower_kind _ _ _ _ _ _ Root) as [Data|[(n & Eq & _)|(k & i & Eq & Lower & _) ]].
+    destruct (lower_kind _ _ _ _ _ _ Root) as [Data|[(n & Eq & _)|[(Eq & _)|(k & i & Eq & Lower & _)]]].
     + destruct (header_owned rt w md c l v K ro arrays b cap u (b-d) 1 Held Root Link Data NZ Bytes Map
         ltac:(lia) ltac:(lia) ltac:(lia)); [now left|right; left; right; now left].
     + right. left. right. right. right. split; [reflexivity|]. exists n,(b-16).
       split; [exact (proj2 Link n Eq)|]. cbn [access_address]. rewrite (First _ Eq). lia.
+    + pose proof (OpaqueFirst b Eq) as Two. rewrite Eq in Current.
+      destruct (opaque_read rt lo l b (b-d) 1 Current ltac:(lia)) as [Named|Operand].
+      * right. left. right. right. now right.
+      * right. right. split; [reflexivity|]. split; [reflexivity|]. right. right. now right.
     + destruct (checked_read rt lo l b cap (b-d) 1 Current ltac:(now exists k,i) ltac:(lia)) as [Named|Operand].
       * right. left. right. right. now right.
       * right. right. split; [reflexivity|]. split; [reflexivity|]. right. right. now right.
   - assert (Aux : accessible S64 (b-8) v = true).
-    { destruct (lower_kind _ _ _ _ _ _ Root) as [Data|[(_ & _ & _ & _ & _ & _ & Access & _)|(k & i & _ & -> & Handle)]]; [|exact Access|].
+    { destruct (lower_kind _ _ _ _ _ _ Root) as [Data|[(_ & _ & _ & _ & _ & _ & Access & _)|[(_ & _ & _ & _ & _ & Access & _)|(k & i & _ & -> & Handle)]]]; [|exact Access|exact Access|].
       2: { destruct (special_headers _ _ _ _ _ (retained_heap _ _ _ _ _ _ _ _ Held) k i Handle) as [(_ & _ & _ & Access) _]. exact Access. }
       destruct (data_header _ _ _ _ _ _ _ (retained_heap _ _ _ _ _ _ _ _ Held) Root Data NZ) as (obj & flag & H).
       exact (aux_mapped _ _ _ _ H). }
@@ -137,21 +141,22 @@ Proof.
   intro g. cbn zeta. destruct (b =? 0) eqn:Zero; [apply End; reflexivity|]. apply Z.eqb_neq in Zero.
   pose proof (byte_test a lo c l w md v K ro arrays b cap Held Root Link Current Zero) as Byte.
   match goal with |- guards _ _ _ _ _ _ _ _ ?j ?s _ => destruct (Byte s j 132 2 (or_introl (conj eq_refl eq_refl))
-    (fun _ _ => eq_refl) Bytes Map C) as [Safe Step] end.
+    (fun _ _ => eq_refl) (fun _ _ => eq_refl) Bytes Map C) as [Safe Step] end.
   eapply test_pair with (cc:=CondNE) (take:=negb (Z.land (read_at S8 (bytes v) (b-2)) 132 =? 0));
     [discriminate|discriminate|exact Safe|exact Step|reflexivity|reflexivity|reflexivity|discriminate|].
   intro h1. cbn zeta. destruct (Z.land _ 132 =? 0) eqn:First; [|apply End; reflexivity].
-  assert (NotFn : forall n, cap <> Fn n).
-  { destruct (lower_kind _ _ _ _ _ _ Root) as [[Data _]|[(n & Eq & Header)|(k & i & -> & _)]]; [exact Data| |discriminate].
-    rewrite (function_flags _ _ Header) in First. discriminate. }
+  assert (Neither : (forall n, cap <> Fn n) /\ (forall x, cap <> OpaqueFn x)).
+  { destruct (lower_kind _ _ _ _ _ _ Root) as [[Data [Outside _]]|[(n & Eq & Header)|[(Eq & Header)|(k & i & -> & _)]]];
+      [auto| | |split; discriminate]; rewrite (function_flags _ _ Header) in First; discriminate. }
+  destruct Neither as [NotFn NotOpaque].
   cbn [negb]. match goal with |- guards _ _ _ _ _ _ _ _ ?j ?s _ => destruct (Byte s j 7 1 (or_intror (conj eq_refl eq_refl))
-    (fun n E => False_rect _ (NotFn n E)) Bytes Map C) as [Safe2 Step2] end.
+    (fun n E => False_rect _ (NotFn n E)) (fun d E => False_rect _ (NotOpaque d E)) Bytes Map C) as [Safe2 Step2] end.
   eapply test_pair with (cc:=CondNE) (take:=negb (Z.land (read_at S8 (bytes v) (b-1)) 7 =? 0));
     [discriminate|discriminate|exact Safe2|exact Step2|reflexivity|reflexivity|reflexivity|discriminate|].
   intro h2. cbn zeta. destruct (Z.land _ 7 =? 0) eqn:Second; [|apply End; reflexivity].
   assert (Data : data_cap cap).
-  { destruct (lower_kind _ _ _ _ _ _ Root) as [D|[(n & Eq & _)|(k & i & _ & Lower & Handle)]];
-      [exact D|contradiction (NotFn n Eq)|].
+  { destruct (lower_kind _ _ _ _ _ _ Root) as [D|[(n & Eq & _)|[(Eq & _)|(k & i & _ & Lower & Handle)]]];
+      [exact D|contradiction (NotFn n Eq)|contradiction (NotOpaque b Eq)|].
     pose proof (flags_reject _ _ _ (special_headers _ _ _ _ _ (retained_heap _ _ _ _ _ _ _ _ Held) k i Handle)) as Reject.
     rewrite <- Lower,First,Second in Reject. discriminate. }
   eapply test_pair with (cc:=CondNE) (effect:=binary_flags BTest S8 (get_reg S8 RAX u) (wrap S8 (8-1))) (take:=negb (x mod 8 =? 0));

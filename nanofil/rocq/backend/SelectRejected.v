@@ -28,12 +28,13 @@ Lemma data_header K m ro arrays v lw cap : heap_on K m ro arrays v ->
   lower_on K m ro v lw cap -> data_cap cap -> lw <> 0 ->
   exists obj flag, header_at (set_reg S64 RCX lw v) lw obj flag.
 Proof.
-  intros Heap [[[Root Live]|(b & obj & Found & _ & _ & Eq & Cases)]|[(n & Eq & _)|(k & i & Eq & _)]] [Data Handles] NZ.
+  intros Heap [[[Root Live]|(b & obj & Found & _ & _ & Eq & Cases)]|[(n & Eq & _)|[(d & Eq & _)|(k & i & Eq & _)]]] [Data [Outside Handles]] NZ.
   - destruct Root as [|b obj Found]; [contradiction|]. destruct Live as [Eq|Keep]; [destruct (ro b); discriminate|].
     destruct Keep as (i & E & Keep). assert (i = b) by (unfold object_cap in E; destruct (ro i),(ro b); congruence). subst i.
     exists obj,(ro b). now apply (headers_on _ _ _ _ _ Heap).
   - destruct Cases as [[-> H]|[_ [H _]]]; do 2 eexists; exact H.
   - exact (False_rect _ (Data n Eq)).
+  - exact (False_rect _ (Outside d Eq)).
   - exact (False_rect _ (Handles k i Eq)).
 Qed.
 
@@ -43,17 +44,19 @@ Qed.
 Lemma pinned_function w K m ro v lw n : SelectRuntime.home_lower w K m ro v lw (Fn n) ->
   SelectRuntime.function_lower w n = Some lw.
 Proof.
-  intros [[(Root & _)|(b & obj & _ & _ & _ & Eq & _)]|[(g & Eq & Pin & _)|(k & i & Eq & _)]].
+  intros [[(Root & _)|(b & obj & _ & _ & _ & Eq & _)]|[(g & Eq & Pin & _)|[(d & Eq & _)|(k & i & Eq & _)]]].
   - inversion Root as [|b]; subst. destruct (ro b); discriminate.
   - destruct (ro b); discriminate.
   - now injection Eq as ->.
+  - discriminate.
   - discriminate.
 Qed.
 
 (** An address with a function capability still fails if it points
     past the start of the function object. The link must associate
     the capability's name with the same address in both machines. *)
-Theorem rejected_operand {rt code} (a : addresses rt code) w md c ge lo l v K ro arrays u cap :
+Theorem rejected_operand {rt code} (a : addresses rt code) w md c ge lo l v K ro arrays u cap
+    (NotOpaque : forall b, cap <> OpaqueFn b) :
   let lw := get_reg S64 RCX u in let addr := get_reg S64 RAX u in
   retained_on w md c l v K ro arrays -> lower_on K (lc_mem l) ro v lw cap ->
   linked_lower rt ro lw cap -> guard_operand lo l lw cap -> bytes u = bytes v -> mapped u = mapped v ->
@@ -67,7 +70,8 @@ Proof.
   assert (Addr : forall h, effective_address (mkAddress RCX (-8)) (set_flags h (binary_flags BTest S64 lw lw) u) = lw-8).
   { intro h. change (wrap S64 (lw + -8) = lw-8). pose proof (get_reg_range S64 RCX u). fold lw in H.
     rewrite wrap_small; [ring|lia]. }
-  destruct (lower_kind _ _ _ _ _ _ Root) as [Data|[(n & -> & Range & _ & _ & _ & Access & Word)|(k & i & Eq & Lower & Handle)]].
+  destruct (lower_kind _ _ _ _ _ _ Root) as [Data|[(n & -> & Range & _ & _ & _ & Access & Word)|[(Eq & _)|(k & i & Eq & Lower & Handle)]]].
+  3: { exact (False_rect _ (NotOpaque _ Eq)). }
   3: { destruct (special_headers _ _ _ _ _ Heap k i Handle) as ((_ & _ & _ & Access) & _ & _ & Tag).
        split; [unfold accessible; rewrite Map,Lower; exact Access|]. split.
        - intro h. exists (Basic (Ordinary (ILoad S64 (mkAddress RCX (-8)) RDX))). split; [reflexivity|].

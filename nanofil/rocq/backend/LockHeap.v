@@ -26,7 +26,7 @@ Definition permit name v := (name = Amd64GetterCold.begin_name /\ accessible S64
 Definition represented (packet : bool) v m := if packet then history v m /\ function_header v 40976 else history v m.
 Definition lower (packet : bool) n := if packet && name_eqb n (TAtom "address") then Some 40976 else None.
 Definition base packet := World permit (fun c _ _ => high (call_machine c)) (represented packet) generation
-  (getter_pair model) table [] 2064 (lower packet) (fun _ _ => False) (fun _ => None) (fun _ => false) [] empty_frame (0,0).
+  (getter_pair model) table [] 2064 (lower packet) (fun _ => False) (fun _ _ => False) (fun _ => None) (fun _ => false) [] empty_frame (0,0).
 Definition layout_for packet imports := Views (base packet) (fun _ => permit) (fun _ c _ _ => high (call_machine c))
   (rows_of V) imports (origins_of V) (same_rows V) (same_origins V).
 Definition settings packet := layout_for packet (imports_of V).
@@ -120,8 +120,8 @@ Proof.
 Qed.
 Lemma rules w s v m K ro arr : history v m -> describes K ro arr -> no_handles K -> shadow_rules w s K m arr v.
 Proof.
-  intros H S NoneIssued. split; [intros lw b flag|split; [intros lw name|]].
-  1,2: intro Ref; contradiction (no_shadow _ _ _ _ _ H S _ _ Ref).
+  intros H S NoneIssued. split; [intros lw b flag|split; [intros lw name|split; [intros lw name|]]].
+  1,2,3: intro Ref; contradiction (no_shadow _ _ _ _ _ H S _ _ Ref).
   split; [intros k i Held|intros x (k & i & Held & _)]; contradiction (NoneIssued k i Held).
 Qed.
 Lemma away D v m K ro arr : high_frame D -> history v m -> describes K ro arr -> no_handles K -> separated D K m arr v.
@@ -133,8 +133,8 @@ Proof.
 Qed.
 Lemma metadata_high packet i D x : metadata (configured packet i D) x -> 896 <= x < 98304.
 Proof.
-  intros [Free|[(o & info & (key' & E) & Range)|(n & d & Row & [Range|[[entry Bad] _]])]];
-    [change (2048 <= x < 2064) in Free; lia| |destruct (pin packet n d Row) as [_ [_ ->]]; lia|discriminate].
+  intros [Free|[(o & info & (key' & E) & Range)|[(n & d & Row & [Range|[[entry Bad] _]])|(? & Bad & _)]]];
+    [change (2048 <= x < 2064) in Free; lia| |destruct (pin packet n d Row) as [_ [_ ->]]; lia|discriminate|contradiction].
   both i; destruct E as [E|[E|[E|[E|[]]]]]; injection E as A B C; subst; unfold sample_address in *; lia.
 Qed.
 Lemma apart_by packet imports i D s v m K ro arr : high s -> history v m -> describes K ro arr -> protected_apart (world_for packet imports i D) s K m arr v.

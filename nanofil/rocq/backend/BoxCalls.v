@@ -38,7 +38,7 @@ Definition frame := Footprint (fun x => 176 <= x < 184) (fun _ _ => False).
 Definition lender := set_reg S64 RSP 37056 (input Create).
 Definition w := World valid (fun c _ _ => call_machine c = lender)
   (fun v m => m = memory (decode v) /\ exists e out, v = state e out) (fun _ _ => released) (fun _ => (0,0)) (fun _ => None)
-  arena_origins 2064 (fun _ => None) (fun _ _ => False) (fun _ => None) (fun _ => false) [] frame (16,32).
+  arena_origins 2064 (fun _ => None) (fun _ => False) (fun _ _ => False) (fun _ => None) (fun _ => false) [] frame (16,32).
 
 Lemma picture e (out : bool) : image (if out then after e else before e) (state e out).
 Proof. split; [intros x R; cbn [state mkMachine bytes]; now rewrite (proj2 (Z.ltb_lt _ _) (proj2 R))|reflexivity]. Qed.
@@ -101,7 +101,8 @@ Proof.
   intros Im A Auth. assert (Edge : forall lw cap, shadow_ref K (memory h) arrays v lw cap ->
     (lw = 0 /\ cap = CNone) \/ (lw = 160 /\ cap = Obj target)).
   { intros lw cap (b & r & a & _ & F & P & NZ & <- & <-). exact (shadow_value _ _ _ _ _ _ Im A F P NZ). }
-  split; [|split; [intros lw n H; destruct (Edge _ _ H) as [[_ E]|[_ E]]; discriminate|]].
+  split; [|split; [|split]].
+  2,3: intros lw n H; destruct (Edge _ _ H) as [[_ E]|[_ E]]; discriminate.
   2: { split; [exact Auth|]. intros x (k & i & Held & _). contradiction (Auth k i Held). }
   intros lw b flag Ref. destruct (Edge _ _ Ref) as [[_ E]|[-> E]]; destruct flag; try discriminate.
   injection E as E. subst b. split; [intros; contradiction|]. intro Eq. split; [unfold accessible; rewrite (proj2 Im); reflexivity|]. split.

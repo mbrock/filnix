@@ -131,9 +131,9 @@ Lemma scan_typed w K v m ro D : heap_on K m ro (arrays_of v) v ->
 Proof.
   intros Heap [_ Map] Aux Numbers Words p cap Root.
   enough (Seen : word_at v p <> 0 -> traced_slot w v (saved_origin v) (word_at v p) \/ aux_target w v (saved_origin v) (word_at v p)).
-  { destruct (Words _ _ Root) as [[[Native [Null|Keep]]|Redirect]|[Fn|(k & id & Eq & Lower & Held)]];
-      [left; left; auto| |left; now right|right; now left|].
-    2: { right. right. exists k,id. split; [exact Eq|]. split; [exact Lower|]. split; [exact Held|].
+  { destruct (Words _ _ Root) as [[[Native [Null|Keep]]|Redirect]|[Fn|[Opaque|(k & id & Eq & Lower & Held)]]];
+      [left; left; auto| |left; now right|right; now left|right; right; now left|].
+    2: { right. right. right. exists k,id. split; [exact Eq|]. split; [exact Lower|]. split; [exact Held|].
          destruct (special_headers _ _ _ _ _ Heap _ _ Held) as [[Range _] _].
          destruct (Seen ltac:(lia)) as [Slot|Array]; rewrite Lower in *; [now left|right; now left]. }
     left. left. split; [exact Native|]. destruct Keep as (id & E & Keep). right. exists id.

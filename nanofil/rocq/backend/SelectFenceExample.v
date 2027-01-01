@@ -39,5 +39,5 @@ Proof.
   set (lines := match force_pieces (module_code_allocated md) with Some os => output_lines os | None => [] end).
   assert (Built : compiles_to_amd64 md lines) by (destruct Member as [<-|[<-|[<-|[]]]]; eexists; vm_compute; easy).
   exists lines. split; [exact Built|]. intros w imports.
-  exact (SelectFamilies.safe_entry OpenIR.E_safe w imports md lines f V (or_introl eq_refl) C Built).
+  exact (SelectFamilies.safe_entry OpenIR.E_safe w imports md lines f ltac:(intro Needed; discriminate) V (or_introl eq_refl) C Built).
 Qed.

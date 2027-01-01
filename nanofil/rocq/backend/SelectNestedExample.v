@@ -23,7 +23,7 @@ Import Spin.
 Definition program := [IFunc spin].
 Definition w := SelectRuntime.World (fun _ _ => False) (fun _ _ _ => False)
   (fun _ _ => True) (fun _ _ => released) (fun _ => (0,0)) (fun _ => None) arena_origins 2064
-  (fun _ => None) (fun _ _ => False) (fun _ => None) (fun _ => false) [] empty_frame (2^47,2^47+65536).
+  (fun _ => None) (fun _ => False) (fun _ _ => False) (fun _ => None) (fun _ => false) [] empty_frame (2^47,2^47+65536).
 Definition spec : interface.
 Proof.
   let value := eval vm_compute in (function_interface (module_symbols program) spin) in

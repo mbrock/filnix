@@ -30,11 +30,11 @@ Proof.
 Qed.
 Lemma keep i j s m v K ro a : retained (W i) s m v K ro a -> retained (W j) s m v K ro a.
 Proof.
-  intros [H L C S P A [Data [Fn [Auth AwayH]]] M]. constructor; [exact H|exact L|exact C|exact S| | | |].
+  intros [H L C S P A [Data [Fn [Opaque [Auth AwayH]]]] M]. constructor; [exact H|exact L|exact C|exact S| | | |].
   - intros n g flag E. destruct (row _ i _ _ E) as [k E']. exact (P k g flag E').
   - intros x X. exact (A x (protect _ i _ _ _ _ _ _ X)).
   - split.
-    2: { split; [exact Fn|]. split; [exact Auth|]. intros x X Y. exact (AwayH x X (protect _ i _ _ _ _ _ _ Y)). }
+    2: { split; [exact Fn|]. split; [exact Opaque|]. split; [exact Auth|]. intros x X Y. exact (AwayH x X (protect _ i _ _ _ _ _ _ Y)). }
     intros lw b flag R. destruct (Data lw b flag R) as [Free Live].
     split; [exact Free|]. intro Eq. destruct (Live Eq) as [Read [Away Rest]].
     split; [exact Read|]. split; [|exact Rest]. intros x Range X. exact (Away x Range (protect _ i _ _ _ _ _ _ X)).

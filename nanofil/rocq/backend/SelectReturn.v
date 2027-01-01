@@ -314,6 +314,7 @@ Lemma packet_epilogue {functions : FileCall.table} {result} pc last o K ro array
     xmm_bits v = xmm_bits u -> FileCall.returned_words K ro (lc_mem last) c (caller_pc s) v o) ->
   (match FileCall.returned_pointer o with Some p => match ptr_cap p with
     | Fn n => functions n = Some (get_reg S64 RCX u)
+    | OpaqueFn b => get_reg S64 RCX u = b
     | Special _ i => get_reg S64 RCX u = addr i
     | _ => True end
    | _ => True end) ->
@@ -348,6 +349,7 @@ Lemma epilogue {functions : FileCall.table} {result} pc last o K ro arrays : ret
     xmm_bits v = xmm_bits u -> FileCall.registers K ro (lc_mem last) (fn_ret (call_function c)) (caller_pc s) v o) ->
   (match FileCall.returned_pointer o with Some p => match ptr_cap p with
     | Fn n => functions n = Some (get_reg S64 RCX u)
+    | OpaqueFn b => get_reg S64 RCX u = b
     | Special _ i => get_reg S64 RCX u = addr i
     | _ => True end
    | _ => True end) ->
@@ -410,7 +412,7 @@ Lemma pair_exit {functions : FileCall.table} {result} md c {rt code} (a : addres
   lreachable ge lo first last ->
   returns_outside a c -> private_heap s K m ro arrays u ->
   (forall v, private_change s u v -> lower_on K m ro v lw cap) ->
-  (match cap with Fn n => functions n = Some lw
+  (match cap with Fn n => functions n = Some lw | OpaqueFn b => lw = b
     | Special _ i => lw = addr i | _ => True end) ->
   reports functions result ge lo c last u K ro (Ret (WPtr (mkPtr (wrap S64 x) cap))) lw ->
   implements result md c a ge lo (rejump_lines rc b None (EJumpPlain (PReturnValue (RClass P) src Plan.Registers)))

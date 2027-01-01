@@ -90,7 +90,8 @@ Example double_routes : forall k, k = Double \/ k = L -> validated (program k) /
 Proof. intros k [->| ->]; vm_compute; now repeat split. Qed.
 
 Example double_safe k (K : k = Double \/ k = L) : exists lines, compiles_to_amd64 (program k) lines /\
-  forall w imports, memory_safe OpenIR.E_safe (SelectRuntime.honest w) (SelectRuntime.ready w) FileCall.owned
+  forall w imports, (forall b, ~ SelectRuntime.outside_function w b) ->
+  memory_safe OpenIR.E_safe (SelectRuntime.honest w) (SelectRuntime.ready w) FileCall.owned
     (SelectLibrary.links OpenIR.E_safe w imports) (SelectFamilies.sites w) (program k) lines.
 Proof.
   destruct (double_routes k K) as (Valid & _ & Checked).
@@ -106,7 +107,7 @@ Proof.
   destruct (force_pieces (module_code_allocated (program k))) as [os|] eqn:Code; [|discriminate].
   set (lines := output_lines os).
   assert (Built : compiles_to_amd64 (program k) lines) by (exists os; auto).
-  exists lines. split; [exact Built|]. intros w imports. exact (SelectFamilies.safe OpenIR.E_safe w imports _ lines Valid Covered Built).
+  exists lines. split; [exact Built|]. intros w imports Empty. exact (SelectFamilies.safe OpenIR.E_safe w imports _ lines (fun _ => Empty) Valid Covered Built).
 Qed.
 
 (** Lua calls its writer with four arguments. We must check every
@@ -173,7 +174,8 @@ Proof. vm_compute. now repeat split. Qed.
 (** The safety theorem covers this caller without knowing which
     function the pointer names or whether the check will succeed. *)
 Example parameter_safe : validated Source.md /\ exists lines, compiles_to_amd64 Source.md lines /\
-  forall w imports, memory_safe OpenIR.E_safe (SelectRuntime.honest w) (SelectRuntime.ready w) FileCall.owned
+  forall w imports, (forall b, ~ SelectRuntime.outside_function w b) ->
+  memory_safe OpenIR.E_safe (SelectRuntime.honest w) (SelectRuntime.ready w) FileCall.owned
     (SelectLibrary.links OpenIR.E_safe w imports) (SelectFamilies.sites w) Source.md lines.
 Proof.
   assert (V : validated Source.md) by (vm_compute; reflexivity).
@@ -185,7 +187,7 @@ Proof.
   split; [exact V|].
   set (lines := match force_pieces (module_code_allocated Source.md) with Some os => output_lines os | None => [] end).
   assert (Built : compiles_to_amd64 Source.md lines) by (eexists; vm_compute; easy).
-  exists lines. split; [exact Built|]. intros w imports. exact (SelectFamilies.safe OpenIR.E_safe w imports Source.md lines V Covered Built).
+  exists lines. split; [exact Built|]. intros w imports Empty. exact (SelectFamilies.safe OpenIR.E_safe w imports Source.md lines (fun _ => Empty) V Covered Built).
 Qed.
 
 Local Open Scope Z_scope.
@@ -254,7 +256,8 @@ Example short p : indirect_call_conv four (CResult (TAtom "r") L)
 Proof. reflexivity. Qed.
 
 Example wide_safe : exists lines, compiles_to_amd64 md lines /\
-  forall w imports, memory_safe OpenIR.E_safe (SelectRuntime.honest w) (SelectRuntime.ready w) FileCall.owned
+  forall w imports, (forall b, ~ SelectRuntime.outside_function w b) ->
+  memory_safe OpenIR.E_safe (SelectRuntime.honest w) (SelectRuntime.ready w) FileCall.owned
     (SelectLibrary.links OpenIR.E_safe w imports) (SelectFamilies.sites w) md lines.
 Proof.
   assert (Covered : covered family md).
@@ -265,5 +268,5 @@ Proof.
         repeat destruct B as [<-|B]; try contradiction; cbn [b_insts In] in I; repeat destruct I as [<-|I]; contradiction || exact Logic.I. }
   set (lines := match force_pieces (module_code_allocated md) with Some os => output_lines os | None => [] end).
   assert (Built : compiles_to_amd64 md lines) by (eexists; vm_compute; easy).
-  exists lines. split; [exact Built|]. intros w imports. exact (SelectFamilies.safe OpenIR.E_safe w imports md lines (proj1 dispatch) Covered Built).
+  exists lines. split; [exact Built|]. intros w imports Empty. exact (SelectFamilies.safe OpenIR.E_safe w imports md lines (fun _ => Empty) (proj1 dispatch) Covered Built).
 Qed.

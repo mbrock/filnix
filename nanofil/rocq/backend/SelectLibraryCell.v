@@ -40,7 +40,7 @@ Example visit_safe ge w table : memory_safe Flavours.flagged (SelectRuntime.hone
   (SelectLibrarySite.links ge (fun _ => true) w table) (sites w) md code.
 Proof.
   destruct visit_checked as (V & Built & _ & Covered).
-  exact (safe_library_entry ge w table md code guest (fun _ => true) V (or_introl eq_refl) eq_refl Covered Built).
+  exact (safe_library_entry ge w table md code guest (fun _ => true) ltac:(intro Needed; discriminate) V (or_introl eq_refl) eq_refl Covered Built).
 Qed.
 
 Example visit_outcomes ge w table : preserves_outcomes Flavours.flagged (SelectRuntime.honest w)
@@ -48,5 +48,5 @@ Example visit_outcomes ge w table : preserves_outcomes Flavours.flagged (SelectR
   (SelectLibrarySite.links ge (fun _ => true) w table) (sites w) md code.
 Proof.
   destruct visit_checked as (V & Built & _ & Covered).
-  exact (outcomes_library_entry ge w table md code guest (fun _ => true) V (or_introl eq_refl) eq_refl Covered Built).
+  exact (outcomes_library_entry ge w table md code guest (fun _ => true) ltac:(intro Needed; discriminate) V (or_introl eq_refl) eq_refl Covered Built).
 Qed.

@@ -19,15 +19,16 @@ Definition framed E {rt code} (a : addresses rt code) F w ge c :=
 
 Theorem framed_outcomes E w src md origin c F thread D ge table {rt code} (a : addresses rt code) :
   let W := rebind w D in
+  SelectFamilies.dispatch_closed W md ->
   validated md -> SelectDriver.covered SelectFamilies.family md -> compiles_to_amd64 md code ->
   honest W rt -> environment_of md rt ge -> SelectLibrary.open_links E W table rt code a md ge c ->
   ready_at_link W md c a -> returns_outside a c ->
   stack_space w origin -> overflow_backed w origin -> valid_context w F c -> entered F w c ->
   provenance w src origin F c -> registered_at w thread c F D -> framed E a F W ge c.
 Proof.
-  intros W Valid Cover Built Honest Env Link [Entry Sites] Outside Space Overflow Context Enter
+  intros W Registry Valid Cover Built Honest Env Link [Entry Sites] Outside Space Overflow Context Enter
     (_ & Ready & Base & Loan & _ & Survive & _) Registered why v Stop.
-  pose proof (SelectFamilies.file_outcomes E W table ge c md code Valid Cover Built rt a ge c why v
+  pose proof (SelectFamilies.file_outcomes E W table ge c md code Registry Valid Cover Built rt a ge c why v
     Honest Env (conj eq_refl Link) (conj (proj1 (proj1 (initial_call _ _ _ Entry))) (conj (conj Entry eq_refl) Outside)) Sites Stop) as Result.
   split.
   - destruct Result as [IR|Other]; [left|now right]. destruct why as [reason| | | | |]; try exact IR.

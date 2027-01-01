@@ -45,7 +45,7 @@ Proof.
     Ret B M _ _ _ Size I Guard _ _ _).
   - rewrite Zero. left. left. split; [constructor|now left].
   - split; [intros b E; unfold object_cap in E; destruct (ro b); discriminate|intros; discriminate].
-  - intros (k & i & Bad & _). discriminate.
+  - intros [(k & i & Bad & _)|Bad]; discriminate.
   - intros j J. apply Inside. lia.
   - intros t Keep Pass. discriminate.
   - intros t why Keep Bad. injection Bad as <-.

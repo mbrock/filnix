@@ -23,8 +23,9 @@ Definition grant c lo l p n r :=
 Lemma lower_range_on K m ro arrays v lw cap : heap_on K m ro arrays v -> lower_on K m ro v lw cap ->
   (lw = 0 /\ cap = CNone) \/ (16 <= lw < 2^48 /\ cap <> CNone).
 Proof.
-  intros Heap [[[Root Kept]|(b & obj & Found & Dead & End & -> & Cases)]|[(f & -> & Range & _)|(k & i & -> & -> & Held)]].
-  4: { right. split; [exact (proj1 (proj1 (special_headers _ _ _ _ _ Heap _ _ Held)))|discriminate]. }
+  intros Heap [[[Root Kept]|(b & obj & Found & Dead & End & -> & Cases)]|[(f & -> & Range & _)|[(x & -> & -> & Range & _)|(k & i & -> & -> & Held)]]].
+  5: { right. split; [exact (proj1 (proj1 (special_headers _ _ _ _ _ Heap _ _ Held)))|discriminate]. }
+  4: { right. split; [exact Range|discriminate]. }
   3: { right. split; [exact Range|discriminate]. }
   - destruct Root as [|b obj Found]; [now left|]. right.
     destruct Kept as [Bad|(i & Eq & Kept)]; [destruct (ro b); discriminate|].
@@ -48,15 +49,16 @@ Proof.
     repeat match type of E with context [if ?p then _ else _] => destruct p end; congruence.
 Qed.
 
-Definition data_cap c := (forall f, c <> Fn f) /\
+Definition data_cap c := (forall f, c <> Fn f) /\ (forall b, c <> OpaqueFn b) /\
   (forall k i, c <> Special k i).
 Lemma lower_kind K m ro v lw cap : lower_on K m ro v lw cap ->
   data_cap cap \/ (exists f, cap = Fn f /\ function_header v lw) \/
+  (cap = OpaqueFn lw /\ function_header v lw) \/
   exists k i, cap = Special k i /\ lw = addr i /\ handles K k i.
 Proof.
-  intros [Data|Code]; [left|now right].
+  intros [Data|[Named|[(b & -> & -> & Header)|Handle]]]; [left|now right; left|right; right; now left|right; right; now right].
   destruct Data as [([|b obj R] & _)|(b & obj & _ & _ & _ & -> & _)];
-    unfold object_cap; try destruct (ro b); split; intros; discriminate.
+    unfold object_cap; try destruct (ro b); repeat split; intros; discriminate.
 Qed.
 
 Lemma original_header w md c l v K ro arrays lw cap u a n obj :
@@ -80,8 +82,8 @@ Proof.
   assert (Original : forall i obj, lw = addr i -> object_region i (m_regions (lc_mem l)) = Some obj ->
     cap = object_cap i (ro i) -> FileCall.owned c (lc_mem l) u a n Read).
   { intros i obj -> Found Eq. eapply original_header; eassumption. }
-  destruct Root as [[[Root _]|(b & obj & Found & _ & _ & Eq & Cases)]|[(f & E & _)|(k & i & E & _)]];
-    [| |now destruct (proj1 Data f E)|now destruct (proj2 Data k i E)].
+  destruct Root as [[[Root _]|(b & obj & Found & _ & _ & Eq & Cases)]|[(f & E & _)|[(x & E & _)|(k & i & E & _)]]];
+    [| |now destruct (proj1 Data f E)|now destruct (proj1 (proj2 Data) x E)|now destruct (proj2 (proj2 Data) k i E)].
   - destruct Root as [|b obj Found]; [contradiction|]. left. exact (Original b obj eq_refl Found eq_refl).
   - destruct Cases as [[-> _]|[Ne _]]; [left; exact (Original b obj eq_refl Found Eq)|].
     right. split; [reflexivity|]. split; [exact Pos|]. exists (lw-16).
@@ -96,7 +98,7 @@ Lemma retained_range K m ro arrays v lw c a n r al :
   exists i obj, lw = addr i /\ K i /\ object_region i (m_regions m) = Some obj /\
     lw <= a /\ a+n <= r_end obj /\ c = object_cap i (ro i).
 Proof.
-  intros _ [[[Root Live]|(b & obj & Found & _ & End & -> & _)]|[(f & -> & _)|(k & i & -> & _)]] Positive Pass;
+  intros _ [[[Root Live]|(b & obj & Found & _ & End & -> & _)]|[(f & -> & _)|[(x & -> & _)|(k & i & -> & _)]]] Positive Pass;
     try discriminate.
   - destruct Root as [|b obj Found]; [discriminate|]. exists b,obj. split; [reflexivity|].
     split; [destruct Live as [E|(i & Eq & L)]; [destruct (ro b); discriminate|unfold object_cap in Eq; destruct (ro b), (ro i); congruence]|].
@@ -163,8 +165,9 @@ Theorem retained_check K m ro arrays v lw c cx u n r al :
   exists pass, access_decision (access_res m (get_reg S64 RAX u) c n r al) = Some pass /\
     decides (access_check cx k) u (check_fail_label cx k) pass.
 Proof.
-  intros H [[[Root Live]|(b & obj & Found & _ & End & -> & Cases)]|[(f & E & _)|(h & i & E & _)]] Data B M L N k.
-  4: now destruct (proj2 Data h i E).
+  intros H [[[Root Live]|(b & obj & Found & _ & End & -> & Cases)]|[(f & E & _)|[(d & E & _)|(h & i & E & _)]]] Data B M L N k.
+  5: now destruct (proj2 (proj2 Data) h i E).
+  4: now destruct (proj1 (proj2 Data) d E).
   3: now destruct (proj1 Data f E).
   - destruct Root as [|b obj Found].
     + exists false. split; [reflexivity|now apply null_check_fails].

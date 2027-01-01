@@ -1,5 +1,5 @@
-(** Every nonzero lower in a fresh data shadow names either another
-    retained object or a handle. This also accounts for headers that
+(** Each nonzero [[lower]] in a fresh data shadow names a retained
+    object, a handle or an unnamed function. This accounts for headers that
     the collector protects after a private stack write. *)
 From Stdlib Require Import ZArith Bool Lia.
 From Nanofil Require Import Values Memory.
@@ -17,16 +17,18 @@ Let ar := arrays_of v.
 Hypothesis H : heap_on K m flag ar v.
 Hypothesis F : fresh m.
 Hypothesis Clear : forall x, owns K m ar x -> ~ protected_word w v (plain (fun _ => False)) m ar v x.
+Hypothesis Pin : forall lw b, shadow_ref K m ar v lw (OpaqueFn b) -> lw = b /\ outside_function w b.
 
 Lemma target lw c : shadow_ref K m ar v lw c ->
   (lw = 0 /\ c = CNone) \/
   (exists b r, K b /\ object_region b (m_regions m) = Some r /\ lw = addr b /\ c = object_cap b (flag b)) \/
-  exists k i, c = Special k i /\ lw = addr i /\ handles K k i.
+  c = OpaqueFn lw \/ exists k i, c = Special k i /\ lw = addr i /\ handles K k i.
 Proof.
-  intros (b & obj & a & B & O & P & NZ & <- & <-).
-  destruct (direct_slot _ _ _ _ _ H F _ _ _ B O P NZ) as [Even Root].
-  unfold resolved. rewrite Even,Z.eqb_refl.
-  destruct (Root v) as [[[Native Cap]|(d & r & R & Dead & _)]|[(n & Bad & _)|Handle]].
+  intros (b & obj & a & B & O & P & NZ & Read & <-).
+  pose proof (shadows_on _ _ _ _ _ H b obj B O a P) as S.
+  unfold shadow_on in S. rewrite (proj2 (Z.eqb_neq _ _) NZ) in S.
+  destruct S as (_ & _ & _ & _ & _ & Root). rewrite Read in Root.
+  destruct Root as [[[Native Cap]|(d & r & R & Dead & _)]|[(n & Bad & _)|[(q & Eq & L & _)|Handle]]].
   - inversion Native as [|d r R E C].
     + left. auto.
     + right. left. exists d,r. rewrite <- C in Cap. unfold object_cap in Cap.
@@ -34,13 +36,14 @@ Proof.
       assert (d = i) by (destruct (flag d),(flag i); congruence). subst i. auto.
   - rewrite (proj1 F _ _ R) in Dead. discriminate.
   - contradiction (proj1 (proj2 F) _ _ Bad).
-  - right. now right.
+  - right. right. left. congruence.
+  - right. right. now right.
 Qed.
 
 Lemma original lw b f : shadow_ref K m ar v lw (object_cap b f) ->
   lw = addr b /\ K b /\ exists r, object_region b (m_regions m) = Some r.
 Proof.
-  intros Ref. destruct (target _ _ Ref) as [[_ Bad]|[(d & r & D & R & E & C)|(k & i & Bad & _)]];
+  intros Ref. destruct (target _ _ Ref) as [[_ Bad]|[(d & r & D & R & E & C)|[Bad|(k & i & Bad & _)]]];
     unfold object_cap in *; destruct f; try discriminate;
     assert (b = d) by (destruct (flag d); congruence); subst d; eauto.
 Qed.
@@ -64,9 +67,15 @@ Proof.
     + split.
       * intros x X W. pose proof (proj1 (special_space _ _ _ _ _ H _ W _ _ B R)). lia.
       * split.
-        -- intros d cap S Ne. destruct (target _ _ S) as [[-> _]|[(j & u & J & U & -> & _)|(k & i & _ & -> & I)]].
+        -- intros d cap S Ne. destruct (target _ _ S) as [[-> _]|[(j & u & J & U & -> & _)|[Eq|(k & i & _ & -> & I)]]].
            ++ pose proof (headers_on _ _ _ _ _ H _ _ B R) as A. destruct A. lia.
            ++ pose proof (disjoint_on _ _ _ _ _ H _ _ _ _ B J R U ltac:(congruence)). lia.
+           ++ subst cap. destruct (Pin _ _ S) as [_ Registered].
+              destruct (Z_le_gt_dec (addr b) (d-16)); [now left|]. right.
+              destruct (Z_le_gt_dec d (addr b-16)); [assumption|]. exfalso.
+              apply (Clear (Z.min d (addr b)-1)).
+              ** right. exists b,r. split; [exact B|]. split; [exact R|]. left. lia.
+              ** apply protect_metadata. right. right. right. exists d. split; [exact Registered|lia].
            ++ exact (handle_gap _ _ _ _ B R I).
         -- assert (Unique : forall d obj, K d -> object_region d (m_regions m) = Some obj -> addr d = addr b -> d = b).
            { intros d obj D O Eq. destruct (oid_eqb d b) eqn:E; [now apply oid_eqb_eq|].
@@ -74,7 +83,7 @@ Proof.
            split; [exact Unique|]. intros d g S Eq. destruct (original _ _ _ S) as [_ [D [u U]]]. exact (Unique _ _ D U Eq).
   - split.
     + intros lw n (b & r & a & _ & _ & _ & _ & _ & Bad). contradiction (proj1 (proj2 F) _ _ Bad).
-    + split; [exact Auth|]. intros x X. apply Clear. now left.
+    + split; [exact Pin|]. split; [exact Auth|]. intros x X. apply Clear. now left.
 Qed.
 
 Theorem protected : protected_apart w v K m ar v.
@@ -100,11 +109,13 @@ Proof.
     unfold resolved in Read. rewrite Even,Z.eqb_refl in Read.
     assert (Ref : shadow_ref K m ar v lw (aux_at m a)).
     { exists d,u,a. unfold resolved. rewrite Even,Z.eqb_refl. intuition. }
-    destruct (target _ _ Ref) as [[E _]|[(i & obj & I & O & E & _)|(k & i & _ & E & I)]].
+    destruct (target _ _ Ref) as [[E _]|[(i & obj & I & O & E & _)|[Eq|(k & i & _ & E & I)]]].
     + pose proof (headers_on _ _ _ _ _ H _ _ B R) as A. destruct A. split; [lia|]. split.
       * intros [_ X]. unfold ar,arrays_of,aux_address in X. pose proof (Z.mod_pos_bound (read_at S64 (bytes v) (addr b-8)) (2^48) ltac:(lia)). lia.
       * intros p q Q. contradiction (no_box _ _ _ _ _ H F _ _ _ B Q).
     + exfalso. apply Missing. exists i,obj. auto.
+    + rewrite Eq in Ref. apply Away. intro X. apply (Clear _ X),protect_metadata.
+      right. right. right. exists lw. split; [exact (proj2 (Pin _ _ Ref))|exact Range].
     + refine (special_space _ _ _ _ _ H x _ b r B R). exists k,i. subst lw. split; [exact I|lia].
 Qed.
 End Capture.

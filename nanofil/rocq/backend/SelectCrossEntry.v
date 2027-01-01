@@ -80,9 +80,9 @@ Proof.
   unfold packet_at,public_packet. cbn zeta. intros Wire Packet [Sources Handles] n. specialize (Packet n). rewrite Wire in Packet.
   destruct (lookup n (args_of _)) as [[k loc|addr low]|] eqn:L,(lookup n (bindings _ _)) as [[i|p|d]|] eqn:E; try exact Packet.
   destruct Packet as [Addr (lw & Read & Home)]. split; [exact Addr|]. exists lw. split; [exact Read|].
-  destruct Home as [[[Root [Null|Keep]]|Redirect]|[Fn|(k & i & Cap & Eq & Held)]];
-    [left; left; auto| |left; now right|right; now left|].
-  2: { right. right. exists k,i. split; [exact Cap|]. split; [exact Eq|]. split; [exact Held|].
+  destruct Home as [[[Root [Null|Keep]]|Redirect]|[Fn|[Opaque|(k & i & Cap & Eq & Held)]]];
+    [left; left; auto| |left; now right|right; now left|right; right; now left|].
+  2: { right. right. right. exists k,i. split; [exact Cap|]. split; [exact Eq|]. split; [exact Held|].
        apply (Handles n p k i E addr low L); [now rewrite <- Eq|exact Cap|exact Held]. }
   left. left. split; [exact Root|]. destruct Keep as (key & Cap & Kept).
   right. exists key. split; [exact Cap|]. split; [exact Kept|].
@@ -173,13 +173,14 @@ Proof.
       refine (conj Plan (conj Label (conj eq_refl (conj eq_refl (conj _ Fixed))))).
       destruct (cross_entry _ _ _ Entry Below _ _ _ Outer Base Loan _ Range) as [Check Map].
       split; [exact Check|]. split; [|rewrite <- Limit in Low; exact (conj Low Map)].
+      pose proof (cross_rules _ _ _ Entry Cover) as (_ & _ & _ & Auth & _).
       exists (live w (kept F) v (call_memory c)). split; [intros t M P; apply narrow_heap; [exact Follow|now apply Private]|]. split.
       * intros x X b obj B O. destruct (Small x (protect_reserved _ _ _ _ _ _ _ X) b obj B O) as [Body [Array _]].
         exact (conj Body Array).
       * split; [exact (cross_inputs _ _ _ Entry Below _ _ _ Outer Base Loan _ Inline (fun _ H => proj1 H))|].
         split.
         { apply import_map. split; [exact (scan_small _ _ _ _ _ _ _ Scan)|].
-          pose proof (proj2 (proj1 (import_map _ _ _ _) (scan_roots _ _ _ _ Scan Aux (proj1 (proj2 (proj2 (cross_rules _ _ _ Entry Cover))))))) as [Roots Cells].
+          pose proof (proj2 (proj1 (import_map _ _ _ _) (scan_roots _ _ _ _ Scan Aux Auth))) as [Roots Cells].
           split; [now apply roots_same|exact Cells]. }
         split; [exact (live_packet _ _ _ Wire Packet Args)|]. split.
         { intros n g flag Cache. destruct (SelectContext.published _ _ _ _ _ _ _ State n g flag Cache) as (M & N & Hit).
@@ -194,19 +195,19 @@ Proof.
              split.
              2: { split; [|split; [intros b B [Keep _]; exact (Hidden b B Keep)|exact Active]].
                   exact (live_pin w _ _ _ _ _ D Heap
-                    (scan_roots _ _ _ _ Scan Aux (proj1 (proj2 (proj2 (cross_rules _ _ _ Entry Cover))))) HPins). }
+                    (scan_roots _ _ _ _ Scan Aux Auth) HPins). }
              intros i Pin. destruct (proj1 (Pins i) Pin) as [Word [I [obj Fnd]]].
              split; [exact Word|]. split; [split; [exact I|]|now exists obj].
              pose proof (lower_range _ _ _ _ (headers_on _ _ _ _ _ Heap _ _ I Fnd)).
              refine (proj1 (frozen_trace w v v _ _ (kept F) (call_memory c) (saved_origin v) (private D) i
-               (scan_roots _ _ _ _ Scan Aux (proj1 (proj2 (proj2 (cross_rules _ _ _ Entry Cover))))) _ _ _ _ Word) ltac:(lia)); intros; repeat split; try reflexivity; assumption. }
+               (scan_roots _ _ _ _ Scan Aux Auth) _ _ _ _ Word) ltac:(lia)); intros; repeat split; try reflexivity; assumption. }
         intros x X. split.
         { intros (k & i & [Held _] & InWord). apply (proj1 (Space x X)). now exists k,i. }
         intros b obj [B _] O. unfold in_array,box_at,arrays_of. rewrite (proj2 (array_on _ _ _ _ _ (before _ _ _ Entry) b obj B O)).
         exact (proj2 (Space x X) b obj B O).
     + split; [exact Classes|]. intros g i G I. rewrite Limit. exact (depths _ _ _ _ Static g i G I).
   - exact (history _ _ _ _ _ _ _ State).
-  - intros n b x Pin X L. apply (proj2 (image_space _ _ _ _ Outer x (or_intror (or_intror (ex_intro _ n (ex_intro _ b (conj Pin X))))))).
+  - intros n b x Pin X L. apply (proj2 (image_space _ _ _ _ Outer x (or_intror (or_intror (or_introl (ex_intro _ n (ex_intro _ b (conj Pin X)))))))).
     change (reserved base x). rewrite <- Base. exact (subloan _ _ _ Entry Below x L).
   - exact Bytes.
   - exact (conj Fit Empty).

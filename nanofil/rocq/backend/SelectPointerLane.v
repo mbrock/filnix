@@ -99,7 +99,7 @@ Lemma pointer_lane prefix front half src z x lw cap y :
   pair_input rc s u src x lw -> value_x ge e P src = Some (WPtr p) -> wrap S64 lw = lw ->
   input_word (short k) rc s u e z y -> lreachable ge lo first last ->
   (forall v, private_change s u v -> lower_on K m ro v lw cap) ->
-  (match cap with Fn n => functions n = Some lw | Special _ i => lw = Values.addr i | _ => True end) ->
+  (match cap with Fn n => functions n = Some lw | OpaqueFn b => lw = b | Special _ i => lw = Values.addr i | _ => True end) ->
   reports functions result ge lo c last u K ro o lw ->
   implements result md c a ge lo (rejump_lines rc b None (EJumpPlain (PReturnTyped (order front P k) (order front src z))))
     first u (fun _ _ => False).

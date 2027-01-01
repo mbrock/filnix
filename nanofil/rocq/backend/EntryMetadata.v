@@ -31,17 +31,22 @@ Proof.
   split; [exact M|now apply away].
 Qed.
 
+(** A later write can put a registered function in a shadow even if
+    no shadow names it at startup. Check every registered header. *)
+Definition headers w v := forall b, outside_function w b -> forall x, b-16 <= x < b ->
+  mapped v x = true /\ ~ reserved v x.
+
 Theorem prior w md c K marker os functions caches : let v := call_machine c in
   DirectInventory.check w md v = true -> check v marker os functions caches = true ->
   singleton w = marker -> (forall o info, listed w o info -> In (o,info) os) ->
   (forall n b, function_lower w n = Some b -> In b functions) ->
   (forall n g flag, data_cache w n = Some (g,flag) -> In g caches) ->
-  registered_frame w = empty_frame -> caller_roots w K v (call_memory c) ->
+  headers w v -> registered_frame w = empty_frame -> caller_roots w K v (call_memory c) ->
   (forall s t m, represents_memory w s m -> private_change v s t -> represents_memory w t m /\
     lock_state w (bytes t) (tls v) = lock_state w (bytes s) (tls v)) ->
   SelectRetained.preservation w md c.
 Proof.
-  intros v Inventory Tests <- Origins Functions Caches Empty Frames Stable.
+  intros v Inventory Tests <- Origins Functions Caches Headers Empty Frames Stable.
   unfold check in Tests. rewrite !andb_true_iff,!forallb_forall in Tests.
   destruct Tests as [[[Marker Rows] Bodies] Pairs].
   assert (Read : forall o info, listed w o info -> o <> 0 /\ word_at v o = info).
@@ -51,12 +56,13 @@ Proof.
   { apply (DirectInventory.static w md c c Inventory); [split; [reflexivity|intros; now split]|exact Read]. }
   constructor; [now exists K|rewrite Empty; intros p cap Bad; contradiction|rewrite Empty; intros x Bad; contradiction| | |exact Stable].
   - refine (conj (SelectContext.records _ _ _ _ Link) (conj Read _)).
-    intros x [M|[(o & info & Row & R)|(n & b & Pin & R)]].
+    intros x [M|[(o & info & Row & R)|[(n & b & Pin & R)|(b & Pin & R)]]].
     + apply (inside _ _ _ Marker). cbn. lia.
     + specialize (Rows _ (Origins o info Row)). unfold origin in Rows. rewrite !andb_true_iff in Rows.
       destruct Rows as [[[_ A] B] C]. destruct R as [X|[X|X]];
         [apply (inside _ _ _ A)|apply (inside _ _ _ B)|apply (inside _ _ _ C)]; cbn; lia.
     + apply (inside _ _ _ (Bodies _ (Functions n b Pin))). unfold function_bytes in R. cbn. lia.
+    + exact (Headers b Pin x R).
   - intros n g flag Row x X. apply away. specialize (Pairs _ (Caches _ _ _ Row)).
     rewrite all_mapped_spec in Pairs. replace x with (address g + (x-address g)) by lia.
     apply Pairs. cbn. lia.

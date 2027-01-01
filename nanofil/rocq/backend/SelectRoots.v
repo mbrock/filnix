@@ -171,8 +171,8 @@ Theorem traced_demands w md K m ro v fr bp skip origin :
   demands w md (scanned w K v origin m) m ro v fr bp skip.
 Proof.
   intros f pm Old Seen n p Class Need Free Read d At.
-  destruct (Old _ _ Class Need Free Read d At) as [Data|[Function|(k & i & Eq & Addr & Held)]]; [left|right; now left|].
-  2: { right. right. exists k,i. split; [exact Eq|]. split; [exact Addr|]. split; [exact Held|].
+  destruct (Old _ _ Class Need Free Read d At) as [Data|[Function|[Opaque|(k & i & Eq & Addr & Held)]]]; [left|right; now left|right; right; now left|].
+  2: { right. right. right. exists k,i. split; [exact Eq|]. split; [exact Addr|]. split; [exact Held|].
        left. rewrite <- Addr. exact (Seen _ _ Class Need Free At). }
   destruct Data as [[Root [Null|Keep]]|Redirect]; [left; auto| |now right].
   destruct Keep as (i & Eq & Ki). left. split; [exact Root|]. right. exists i. split; [exact Eq|]. split; [exact Ki|]. apply direct.

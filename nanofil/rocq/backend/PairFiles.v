@@ -68,7 +68,7 @@ Definition history v m := m_regions m = [] /\ forall x, fixed x -> bytes v x = i
 Definition lower n := if name_eqb n (TAtom "inner") then Some 4096 else if name_eqb n free_name then Some 5120 else if name_eqb n (TAtom "leaf") then Some leafbase else None.
 Definition imports n := match lower n with Some _ => true | _ => false end.
 Definition world := SelectRuntime.World (fun _ _ => False) (fun _ _ _ => True) history (fun _ _ => released)
-  (fun _ => (0,0)) (fun _ => None) origins 2064 lower (fun _ _ => False) fast imports [] empty_frame (0,0).
+  (fun _ => (0,0)) (fun _ => None) origins 2064 lower (fun _ => False) (fun _ _ => False) fast imports [] empty_frame (0,0).
 Definition V := @ImageViews.constant 2 world.
 Lemma accepted : ImageBuild.check T 0 source lines points 2 = true.
 Proof. vm_compute. reflexivity. Qed.

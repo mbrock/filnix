@@ -137,7 +137,7 @@ Proof.
         + refine (home_change w K K _ _ ro ro u v _ _ (Root K ro Active) eq_refl ltac:(auto) ltac:(auto) ltac:(auto) _).
           intros x X. now rewrite Same,Map.
         + split; [exact Hist|]. split; [apply (objects_at _ _ _ _ _ _ _ _ HeapV v eq_refl); intros; now split|].
-          split; [exact (proj1 (proj2 (proj2 (shadows_at _ _ _ _ _ _ _ _ HeapV))))|].
+          split; [exact (proj1 (proj2 (proj2 (proj2 (shadows_at _ _ _ _ _ _ _ _ HeapV)))))|].
           split; [exact (protected_at _ _ _ _ _ _ _ _ HeapV)|]. split.
           * exact (space_held _ _ _ _ _ _ _ _ (outside_at _ _ _ _ _ _ _ _ HeapV)).
           * destruct (registered_entry _ _ _ Ready) as (_ & _ & Apart' & _). intros x X. exact (proj1 (Apart' x X)). }

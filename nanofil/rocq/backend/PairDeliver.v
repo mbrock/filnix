@@ -82,7 +82,7 @@ Proof.
   split.
   { unfold words_on,FileCall.returned_words. cbn [c invoke call_function]. rewrite Ret. repeat split. }
   destruct Heap as [Hist Locks Caches Storage Published Apart Shadows Metadata].
-  destruct Shadows as (_ & _ & NoneIssued & _).
+  destruct Shadows as (_ & _ & _ & NoneIssued & _).
   change (history s m) in Hist. destruct Hist as [Region Keep].
   assert (Lock : lock_state shared (bytes t) (tls (outer F)) = released) by reflexivity.
   split.
@@ -98,8 +98,8 @@ Proof.
       + intros x (kind & id & Held & _). contradiction (NoneIssued kind id Held).
     - intros; discriminate.
     - intros x X b0 r K A. rewrite Region in A. discriminate.
-    - split; [intros lw b0 flag|split; [intros lw n|]].
-      1,2: intros (i & r & a0 & _ & A & _); rewrite Region in A; discriminate.
+    - split; [intros lw b0 flag|split; [intros lw n|split; [intros lw n|]]].
+      1,2,3: intros (i & r & a0 & _ & A & _); rewrite Region in A; discriminate.
       split; [exact NoneIssued|]. intros x (kind & id & Held & _). contradiction (NoneIssued kind id Held).
     - intros x X. split; [rewrite (proj1 (Meta x X)); exact (proj1 (Metadata x X))|exact (proj2 (Metadata x X))]. }
   split; [exact Lock|]. split; [exact Back|]. split; [rewrite T0,L0; exact (eq_trans T Limit)|].

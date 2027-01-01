@@ -102,7 +102,7 @@ Proof.
   { intros x X. change (stack child+8 <= x < stack base+8) in X.
     assert (Span : reserved base x) by (left; lia).
     split.
-    { destruct (shadows_at _ _ _ _ _ _ _ _ New) as (_ & _ & _ & AwayH).
+    { destruct (shadows_at _ _ _ _ _ _ _ _ New) as (_ & _ & _ & _ & AwayH).
       intro Word. apply (AwayH x Word). now apply protect_reserved. }
     intros p obj Live Found.
     destruct (protected_at _ _ _ _ _ _ _ _ New x (protect_reserved _ _ _ _ _ _ _ Span) p obj Live Found) as [H Aux].

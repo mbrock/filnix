@@ -129,7 +129,7 @@ Qed.
 Lemma grown_rules : shadow_rules w s More m arr v.
 Proof.
   split; [|split; [intros; apply (proj1 (proj2 Rules)); now apply old_shadow|]].
-  2: { destruct Rules as (_ & _ & Auth & Away). split; [exact Auth|].
+  2: { destruct Rules as (_ & _ & Outside & Auth & Away). split; [intros; apply Outside; now apply old_shadow|]. split; [exact Auth|].
        intros x Word P. apply (Away x Word). destruct P; try contradiction;
          eauto using protect_reserved,protect_metadata,protect_frame,protect_data,protect_pending. }
   intros lw d flag Edge. destruct (proj1 Rules _ _ _ (old_shadow _ _ Edge)) as [Name Full].
@@ -182,8 +182,11 @@ Theorem retain_lower w md c l v K ro arrays lw cap :
     (forall d r, object_region d (m_regions (lc_mem l)) = Some r -> r_life r = Live -> K' d -> K d) /\
     retained_on w md c l v K' ro arrays' /\ home_lower w K' (lc_mem l) ro v lw cap.
 Proof.
-  intros State [[Root|(b & obj & Found & Dead & End & -> & Case)]|[(n & -> & Header)|Handle]] Source.
-  4: { exists K,arrays. split; [auto|]. split; [auto|]. split; [auto|]. split; [exact State|right; now right]. }
+  intros State [[Root|(b & obj & Found & Dead & End & -> & Case)]|[(n & -> & Header)|[(d & -> & -> & Header)|Handle]]] Source.
+  5: { exists K,arrays. split; [auto|]. split; [auto|]. split; [auto|]. split; [exact State|right; right; now right]. }
+  4: { exists K,arrays. split; [auto|]. split; [auto|]. split; [auto|]. split; [exact State|]. right. right. left. exists d.
+       split; [reflexivity|]. split; [reflexivity|]. split; [|exact Header]. destruct Source as [Bad|Edge]; [discriminate|].
+       exact (proj2 (proj1 (proj2 (proj2 (shadows_at _ _ _ _ _ _ _ _ State))) _ _ Edge)). }
   3: { exists K,arrays. split; [auto|]. split; [auto|]. split; [auto|]. split; [exact State|]. right. left. exists n.
        split; [reflexivity|]. split; [|exact Header]. destruct Source as [Bad|Edge]; [discriminate|].
        exact (proj1 (proj2 (shadows_at _ _ _ _ _ _ _ _ State)) _ _ Edge). }

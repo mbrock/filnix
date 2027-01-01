@@ -25,7 +25,7 @@ Definition history v m := (forall x, 32 <= x < 112 -> mapped v x = true) /\
     (slot_base (addr i) /\ r_kind r = Heap) \/ (16 <= addr i < 32 /\ r_end r <= 32 /\ r_kind r = Stack).
 Definition model := World arena_valid (fun c _ _ => above_arena (call_machine c)) history
   (fun _ _ => released) (fun _ => (0,0)) (fun _ => None) arena_origins 2064
-  (fun _ => None) (fun _ _ => False) (fun _ => None) (fun _ => false) [] empty_frame (16,32).
+  (fun _ => None) (fun _ => False) (fun _ _ => False) (fun _ => None) (fun _ => false) [] empty_frame (16,32).
 
 (** We put local variables below both heap cells. Creating a local or
     freeing it therefore leaves both cells available to the allocator. *)
@@ -174,10 +174,10 @@ Proof.
     - unfold b. destruct Slot as [->| ->]; reflexivity. }
   pose proof (image v m Hist) as Img. split; [now apply All|]. split; [exact Auth|].
   split; [intros k i Held; contradiction (Auth k i Held)|]. split.
-  - intros c _ _. split; [|split].
-    3: { split; [exact Auth|]. intros x (k & i & Held & _). contradiction (Auth k i Held). }
+  - intros c _ _. split; [|split; [|split]].
+    4: { split; [exact Auth|]. intros x (k & i & Held & _). contradiction (Auth k i Held). }
     1: intros lw d flag.
-    2: intros lw n.
+    2,3: intros lw n.
     all: intros (i & r & a & D & F & _ & NZ & _); contradiction (NZ (Zero _ _ D F)).
   - split.
     + intros c [Low [Th Sp]] _ x Word i r I F. split.

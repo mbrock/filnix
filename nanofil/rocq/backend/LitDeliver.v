@@ -70,7 +70,7 @@ Proof.
   { intros x X Y Z. unfold t,reply. cbn [set_reg set_bytes bytes]. unfold write_at.
     rewrite !write_bytes_outside by (cbn; lia). auto. }
   destruct (PrivateLiteral.delivery [cell] LitFiles.world first (outer F) m s (kept F) (readonly F) (arrays F) cell slot checked (or_introl eq_refl) eq_refl Heap) as (r0 & _ & _ & ReadOnly).
-  pose proof Heap as [Hist Locks Caches Storage Published Apart (_ & _ & Auth & _) Metadata].
+  pose proof Heap as [Hist Locks Caches Storage Published Apart (_ & _ & _ & Auth & _) Metadata].
   change (history s m) in Hist. pose proof Hist as [Region [Keep Agree]].
   pose proof (Storage s eq_refl ltac:(intros; now split)) as Real.
   rewrite Old in LiveTag by lia.

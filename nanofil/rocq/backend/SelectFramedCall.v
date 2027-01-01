@@ -121,6 +121,7 @@ Qed.
     run must agree on what outside calls can do. The outer call
     determines the final result. *)
 Theorem from_cut table c l pc u :
+  dispatch_closed w md ->
   validated md -> covered family md -> force_pieces (module_code_allocated md) = Some os ->
   unique_labels (output_lines os) = true -> environment_of md rt ge -> SelectRuntime.honest w rt ->
   SelectLibrary.links OutsideStep w table rt _ a md ge ->
@@ -130,7 +131,7 @@ Theorem from_cut table c l pc u :
     FileCall.owned (FileCall.result (SelectRuntime.function_lower w)) a hs ge lo,
     sel_rep _ _ _ _ _ _ _ sel c l pc u.
 Proof.
-  intros Valid (Plain & Reads & All) Built Unique Env Honest Link Cut Reach [Point State] Actual.
+  intros Registry Valid (Plain & Reads & All) Built Unique Env Honest Link Cut Reach [Point State] Actual.
   assert (Typed : forall call here, SelectRuntime.ready w md call -> reached md ge call here -> located_operands lo here).
   { intros call here Ready (fuel & init & first & Neg & Start & Path). destruct Env as [Env _].
     exact (SelectTyped.open_operands md ge _ _ _ _ _ _ Valid Plain Reads (proj1 Env)
@@ -138,7 +139,7 @@ Proof.
       (SelectTyped.typed_call w md Valid ge call fuel init first Env Ready Neg Start) here Path). }
   destruct (proj2 (SelectScope.whole family md) (conj Plain (conj Reads All))) as (_ & _ & Closed & Checks).
   destruct (simulation_for w md os a ge hs false false Built Unique Typed Valid table _ (SelectRuntime.ready w) (FileCall.result (SelectRuntime.function_lower w))
-    ltac:(discriminate) ltac:(discriminate) Closed Checks (unrestricted md ge (SelectRuntime.ready w md)) (fun _ _ _ _ _ H => proj1 H) Plain Reads Env Honest
+    (fun _ _ _ _ => Registry) ltac:(discriminate) ltac:(discriminate) Closed Checks (unrestricted md ge (SelectRuntime.ready w md)) (fun _ _ _ _ _ H => proj1 H) Plain Reads Env Honest
     (fun origin ready => conj ready (conj eq_refl (SelectLibrary.open_closed _ _ _ _ _ _ _ _ origin Link)))) as [Seed Run].
   set (rel := fun call here j v => rep os md (tracking OutsideStep md ge (SelectRuntime.ready w md) (settled w md os a ge false)) call here j v /\ amd64_reaches a call j v).
   assert (Step : forall call here j v, cuts os md j = true -> rel call here j v ->

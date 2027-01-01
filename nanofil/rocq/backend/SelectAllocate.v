@@ -31,7 +31,7 @@ Qed.
 
 Lemma old_home lw cap : home_lower w K m ro t lw cap -> home_lower w more next flags t lw cap.
 Proof.
-  intros [Data|[Function|(k & i & Cap & Eq & Held)]]; [left|right; now left|right; right; exists k,i; auto].
+  intros [Data|[Function|[Opaque|(k & i & Cap & Eq & Held)]]]; [left|right; now left|right; right; now left|right; right; right; exists k,i; auto].
   destruct Data as [([|x obj Found] & Keep)|(x & obj & Found & Life & End & Cap & Ne & Name & Header)].
   - left. split; [constructor|now left].
   - assert (Kx : K x) by (destruct Keep as [Bad|(i & Eq & Kp)]; unfold object_cap in *; [destruct (ro x); discriminate|destruct (ro x),(ro i); congruence]).

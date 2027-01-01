@@ -25,12 +25,12 @@ Definition valid name (_ : machine) := name = promote_name \/ reporter name.
 Definition world_at data hi rows := SelectRuntime.World valid (fun c _ _ => above (call_machine c)) (history_at data hi)
   (fun _ _ => released) (fun _ => (0,0)) (fun _ => None) rows 2064
   (fun n => if name_eqb n (TAtom "leaf") then Some 41040 else None)
-  (fun _ _ => False) (fun _ => None) (fun n => name_eqb n (TAtom "leaf")) [] empty_frame (0,0).
+  (fun _ => False) (fun _ _ => False) (fun _ => None) (fun n => name_eqb n (TAtom "leaf")) [] empty_frame (0,0).
 Definition shared := world_at image 45000 origins.
 Definition high D := forall x, private D x -> 96 <= x.
 Lemma metadata_range D x : metadata (rebind shared D) x -> 2048 <= x < 45000.
 Proof.
-  intros [Free|[(o & info & (key & [E|[E|[E|[E|[]]]]]) & Range)|(n & b & Pin & Range)]].
+  intros [Free|[(o & info & (key & [E|[E|[E|[E|[]]]]]) & Range)|[(n & b & Pin & Range)|(? & BadOpaque & _)]]]; try contradiction.
   1: { change (2064-16 <= x < 2064) in Free. lia. }
   all: try (injection E as A B C; subst; lia).
   all: cbn [shared world_at rebind function_lower] in Pin; destruct (name_eqb _ _) in Pin; [|discriminate];
@@ -137,7 +137,7 @@ Proof.
   assert (Zero : forall d r, K d -> object_region d (m_regions t) = Some r -> arrays d = 0).
   { intros d r D0 F. exact (proj2 (proj2 (stored_at _ _ _ _ _ _ _ Hist Heap D0 F))). }
   split; [exact Heap|]. split; [exact NoneIssued|]. split; [intros k i Held; contradiction (Old k i Held)|]. split.
-  - intros c _ _. split; [intros lw b flag|split; [intros lw n|split; [exact NoneIssued|intros x (k & i & Held & _); contradiction (NoneIssued k i Held)]]]; intros (d & r & a & Keep & F & _ & NZ & _);
+  - intros c _ _. split; [intros lw b flag|split; [intros lw n|split; [intros lw n|split; [exact NoneIssued|intros x (k & i & Held & _); contradiction (NoneIssued k i Held)]]]]; intros (d & r & a & Keep & F & _ & NZ & _);
       contradiction (NZ (Zero _ _ Keep F)).
   - split.
     + intros c (L & T & S) _ x Word b r Keep Found.
@@ -175,8 +175,8 @@ Proof.
   unfold packet_word,FileCall.packet_word,reg64_at in Word. cbn zeta in Word. unfold word_at,packet,tls in Raw,Aux.
   destruct x as [z|[a cap]|]; try contradiction; rewrite Raw,Aux in Word.
   - left. now rewrite <- (proj1 Word).
-  - right. cbn [ptr_addr ptr_cap] in Word. destruct Word as [<- [[[Root _]|(b & r & F' & _)]|[(n & _ & Range & _)|(k & d & _ & _ & Held)]]];
-      [|rewrite E in F'; discriminate|lia|contradiction (NoneIssued k d Held)].
+  - right. cbn [ptr_addr ptr_cap] in Word. destruct Word as [<- [[[Root _]|(b & r & F' & _)]|[(n & _ & Range & _)|[(b & _ & Eq & Range & _)|(k & d & _ & _ & Held)]]]];
+      [|rewrite E in F'; discriminate|lia|lia|contradiction (NoneIssued k d Held)].
     inversion Root; [reflexivity|]. match goal with H : object_region _ _ = _ |- _ => rewrite E in H; discriminate end.
 Qed.
 Lemma promotion_at D v : high D -> available v = true -> promote (rebind w D) v (reply v).

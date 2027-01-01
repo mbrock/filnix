@@ -24,6 +24,7 @@ Proof.
   - intros n which o info E. change (In (Some (n,which),o,info) origins) in E.
     repeat destruct E as [E|E]; try contradiction; injection E as A B C F; subst; split; reflexivity.
   - reflexivity.
+  - intros b Bad. contradiction.
   - exact (functions empty_frame i).
   - exact (fast_links empty_frame i).
   - exact (getters empty_frame i).
@@ -52,7 +53,7 @@ Proof.
     destruct (Z.testbit _ _); [discriminate|]. injection Call as <-.
     split; [auto|]. split; [auto|]. split; [auto|]. split; [auto|]. split; [intros x Meta; auto|].
     split; [unfold frame_storage; repeat split|]. split; [reflexivity|].
-    intros K m ro arrays Hist Next Cache Heap Meta (_ & _ & Auth & _). exists K,ro,arrays.
+    intros K m ro arrays Hist Next Cache Heap Meta (_ & _ & _ & Auth & _). exists K,ro,arrays.
     split; [intros; now split|]. split; [auto|]. split; [exact Cache|]. split; [auto|].
     pose proof (Heap _ eq_refl ltac:(intros; now split)) as Real.
     split; [eapply no_shadow; [exact Next|exact Real|exact Auth]|]. split; [exact Heap|]. split.

@@ -27,10 +27,11 @@ Proof.
   destruct (home_evidence _ _ _ _ _ _ _ Home) as [Live Named].
   split; [exact Live|]. split.
   - intros b E Ne. unfold lw. rewrite (Named b E Ne). exact (linked_singleton _ _ Link).
-  - intros f' E. rewrite E in Home. destruct Home as [[[Root _]|(b & obj & _ & _ & _ & Bad & _)]|[(g & Eq & Pin & _)|(k & i & Bad & _)]].
+  - intros f' E. rewrite E in Home. destruct Home as [[[Root _]|(b & obj & _ & _ & _ & Bad & _)]|[(g & Eq & Pin & _)|[(d0 & Bad & _)|(k & i & Bad & _)]]].
     + inversion Root; subst. unfold Amd64Checks.object_cap in *. destruct (ro _); congruence.
     + destruct (ro b); discriminate.
     + injection Eq as <-. exact (proj1 (linked_functions _ _ Link _ _ Pin)).
+    + discriminate.
     + discriminate.
 Qed.
 
@@ -39,7 +40,7 @@ Qed.
 Lemma null_home w K m ro v lw : home_lower w K m ro v lw CNone <-> lw = 0.
 Proof.
   split; [|intros ->; left; left; split; [constructor|now left]].
-  intros [[[Root _]|(b & obj & _ & _ & _ & Eq & _)]|[(f & Bad & _)|(k & i & Bad & _)]]; [| |discriminate|discriminate].
+  intros [[[Root _]|(b & obj & _ & _ & _ & Eq & _)]|[(f & Bad & _)|[(d0 & Bad & _)|(k & i & Bad & _)]]]; [| |discriminate|discriminate|discriminate].
   - inversion Root; subst; [reflexivity|]. unfold Amd64Checks.object_cap in *. destruct (ro _); congruence.
   - unfold Amd64Checks.object_cap in Eq. destruct (ro b); discriminate.
 Qed.

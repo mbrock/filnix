@@ -178,7 +178,7 @@ Example imported_safe :
 Proof.
   destruct imported_return as (V & Built & Honest & Env & [Entry Sites] & Outside & Link & Returned).
   split; [exact Returned|]. intros pc v Reach.
-  exact (SelectFamilies.safe OpenIR.E_safe model table md code V outside_covered Built
+  exact (SelectFamilies.safe OpenIR.E_safe model table md code ltac:(intro Needed; discriminate) V outside_covered Built
     _ a env call pc v Honest Env (SelectLibrary.fast_links _ _ _ _ _ _ _ _ Link
       (SelectLibrary.ordinary_links _ md _ eq_refl ltac:(SelectFamilies.closed_values)))
       (conj (or_introl eq_refl) (conj Entry Outside)) Sites Reach).
@@ -244,7 +244,7 @@ Definition rows n := if name_eqb n (TAtom "getc") then Some (Binding first one l
 Definition image := SelectRuntime.World (fun _ _ => False) (fun _ _ _ => True)
   history (fun _ _ => released) (fun _ => (0,0)) (fun _ => None) [] 2064
   (fun n => option_map (fun _ => 13570752) (rows n))
-  (fun _ _ => False)
+  (fun _ => False) (fun _ _ => False)
   (fun n => option_map (fun _ => (1066,6924080)) (rows n))
   (fun n => match rows n with Some _ => true | None => false end) [] empty_frame (0,0).
 End Aliases.
@@ -401,8 +401,8 @@ Proof.
     intros _ _ _ [<-|[]] [<-|[<-|[]]]; exact I. }
   split; [exact V|]. destruct (build_ok address_file ltac:(vm_compute; reflexivity)) as [lines Built].
   exists lines. split; [exact Built|]. intros w imports. split.
-  - exact (SelectFamilies.safe OpenIR.E_safe w imports address_file lines V Covered Built).
-  - exact (SelectFamilies.outcomes OpenIR.E_safe w imports address_file lines V Covered Built).
+  - exact (SelectFamilies.safe OpenIR.E_safe w imports address_file lines ltac:(intro Needed; discriminate) V Covered Built).
+  - exact (SelectFamilies.outcomes OpenIR.E_safe w imports address_file lines ltac:(intro Needed; discriminate) V Covered Built).
 Qed.
 
 (** Both ends of the small-copy range use ordinary outside calls.
@@ -424,7 +424,7 @@ Proof.
       intros _ _ _ [<-|[]] [<-|[<-|[]]]; exact I. }
   split; [exact V|].
   destruct (build_ok copies ltac:(vm_compute; reflexivity)) as [lines Built].
-  exists lines. split; [exact Built|]. intros w imports. exact (SelectFamilies.safe OpenIR.E_safe w imports copies lines V Covered Built).
+  exists lines. split; [exact Built|]. intros w imports. exact (SelectFamilies.safe OpenIR.E_safe w imports copies lines ltac:(intro Needed; discriminate) V Covered Built).
 Qed.
 
 (** The pointer takes two integer registers. Both register banks fill up,
@@ -446,5 +446,5 @@ Proof.
       intros _ _ _ [<-|[]] [<-|[]]; exact I. }
   split; [exact V|].
   destruct (build_ok mixed_arguments ltac:(vm_compute; reflexivity)) as [lines Built].
-  exists lines. split; [exact Built|]. intros w imports. exact (SelectFamilies.safe OpenIR.E_safe w imports mixed_arguments lines V Covered Built).
+  exists lines. split; [exact Built|]. intros w imports. exact (SelectFamilies.safe OpenIR.E_safe w imports mixed_arguments lines ltac:(intro Needed; discriminate) V Covered Built).
 Qed.

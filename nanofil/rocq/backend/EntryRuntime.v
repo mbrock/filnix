@@ -8,6 +8,7 @@ From Backend Require Import Layout Amd64Word Amd64Machine Amd64Step Amd64Flow
   SelectFootprint SelectRuntime.
 From Backend Require Amd64Barrier ImageEnvironment ImageRows SelectMapKeep.
 From Backend Require Import EntryServices.
+From Backend Require HeapCheck.
 Local Open Scope string_scope.
 Local Open Scope Z_scope.
 
@@ -46,15 +47,6 @@ Qed.
     has a [[fast-generic-convention|fast entry]], its address and
     signature must match the loader's record. The runtime must keep
     the generic address stable after this first read. *)
-Definition header v b := (16 <=? b) && (b <? 2^48) && (b mod 8 =? 0) &&
-  accessible S64 (b-16) v && (word_at v (b-16) =? b) &&
-  accessible S64 (b-8) v && (word_at v (b-8) =? b + 131 * 2^48).
-
-Lemma header_ok v b : header v b = true <-> function_header v b.
-Proof.
-  unfold header,word_at,function_header. rewrite !andb_true_iff,Z.leb_le,Z.ltb_lt,!Z.eqb_eq. tauto.
-Qed.
-
 Definition body w rt v n b := match fast_object w n with
   | None => true
   | Some (tag,pc) => at_address rt (impl_symbol tag (name_text n)) pc &&
@@ -77,7 +69,7 @@ Qed.
 Definition function_at_entry w rt v r := let n := ImageEnvironment.key r in
   match function_lower w n with
   | Some b => at_address rt (function_object_symbol (name_text n)) (b-16) &&
-      header v b && body w rt v n b
+      HeapCheck.header v b && body w rt v n b
   | None => true end.
 
 Definition check T w rt v := forallb (descriptor rt) (origin_table w) &&
@@ -107,10 +99,10 @@ Proof.
     destruct (ImageEnvironment.named _ _) as [r|] eqn:E; [|discriminate].
     destruct (ImageRows.named_spec _ _ _ E) as (_ & I & Key). specialize (All _ I).
     unfold function_at_entry in All. rewrite Key,Lower in All.
-    rewrite !andb_true_iff,address_ok,header_ok,body_ok in All. tauto.
+    rewrite !andb_true_iff,address_ok,HeapCheck.header_ok,body_ok in All. tauto.
   - intros [O S M F]. split; [auto|]. intros r _. unfold function_at_entry. cbn zeta.
     destruct (function_lower _ _) as [b|] eqn:Lower; [|reflexivity].
-    rewrite !andb_true_iff,address_ok,header_ok,body_ok. specialize (F _ _ Lower). tauto.
+    rewrite !andb_true_iff,address_ok,HeapCheck.header_ok,body_ok. specialize (F _ _ Lower). tauto.
 Qed.
 
 (** A failed check contradicts the runtime contract for this machine
@@ -144,7 +136,7 @@ Proof.
   destruct (Body tag pc Fast) as (Symbol & Range & Words).
   exists b,(word_at v (b+8)). refine (conj Lower (conj Symbol (conj Range _))).
   intros t m Rep. assert (Meta : forall x, b <= x < b+24 -> metadata w x).
-  { intros x X. right. right. exists n,b. split; [exact Lower|]. right. split; [eauto|exact X]. }
+  { intros x X. right. right. left. exists n,b. split; [exact Lower|]. right. split; [eauto|exact X]. }
   pose proof (SelectMapKeep.metadata_word w v t (b+16) (Keep t m Rep) ltac:(intros; apply Meta; lia)) as Low.
   pose proof (SelectMapKeep.metadata_word w v t (b+24) (Keep t m Rep) ltac:(intros; apply Meta; lia)) as High.
   destruct (Low S64 b ltac:(lia) ltac:(cbn; lia)) as [P A].

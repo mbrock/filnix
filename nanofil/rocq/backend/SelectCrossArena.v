@@ -16,7 +16,7 @@ Definition first := mkFunctionCall (call_label caller) fifth (repeat (WInt 0) 5)
 Definition arena := World (valid_call model) (borrows model)
   (fun v m => represents_memory model v m /\ forall x, 131408 <= x < 131416 -> mapped v x = true)
   (lock_state model) (getter_pair model) table (origin_table model) 2064 (function_lower model)
-  (issued model) (fast_object model) (imported model) [] empty_frame (0,0).
+  (outside_function model) (issued model) (fast_object model) (imported model) [] empty_frame (0,0).
 
 Example nonempty : stack_space arena first /\ overflow_backed arena first /\
   represents_memory arena state memory /\ stack_end first = 131416 /\

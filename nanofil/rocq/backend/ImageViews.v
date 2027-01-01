@@ -36,7 +36,7 @@ Record views := Views {
 Definition at_file (V : views) i := let w := shared_world V in
   World (valid_of V i) (borrows_of V i) (represents_memory w) (lock_state w)
     (getter_pair w) (rows_of V i) (origins_of V i) (singleton w)
-    (function_lower w) (issued w) (fast_object w) (imported w) (imports_of V i)
+    (function_lower w) (outside_function w) (issued w) (fast_object w) (imported w) (imports_of V i)
     (registered_frame w) (local_space w).
 Definition active_world V i D := rebind (at_file V i) D.
 

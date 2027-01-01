@@ -74,7 +74,7 @@ Proof.
     assert (At : reaches mode c (S pc) t) by (eapply reach_step; [exact Reach|exact Here|exact Local|exact Step]).
     pose proof (borrowed_ok _ _ H physical helper v t Input Loan Call) as Storage.
     destruct (packet_words _ _ _ _ _ _ _ _ Thread Count Packet) as (Len & Words & Cells).
-    destruct (shadows_at _ _ _ _ _ _ _ _ State) as (_ & _ & Auth & _).
+    destruct (shadows_at _ _ _ _ _ _ _ _ State) as (_ & _ & _ & Auth & _).
     destruct (packet_cut w _ _ _ _ _ Auth Cells) as [Roots Narrow]. rewrite <- Len in Size.
     destruct (promote_packet w J m ro arrays v t xs Size Words Narrow Roots (history_at _ _ _ _ _ _ _ _ State)
       (retained_heap _ _ _ _ _ _ _ _ State) (promote_ok _ _ H _ _ Valid Call))

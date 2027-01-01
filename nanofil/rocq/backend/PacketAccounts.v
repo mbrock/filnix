@@ -26,12 +26,12 @@ Lemma asked_authorized hs site0 b vs m0 C th D : asked hs site0 b vs m0 C th D -
 Proof.
   intros (_ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & Enter & _).
   destruct Enter as (_ & _ & _ & _ & _ & _ & _ & Heap & _).
-  destruct (shadows _ _ _ _ _ _ _ Heap) as (_ & _ & Auth & _). exact Auth.
+  destruct (shadows _ _ _ _ _ _ _ Heap) as (_ & _ & _ & Auth & _). exact Auth.
 Qed.
 Lemma zero_cap K m0 ro s cap : authorized shared K -> m_regions m0 = [] -> home_lower shared K m0 ro s 0 cap -> cap = CNone.
 Proof.
-  intros Auth Empty [[[Root _]|(b & r0 & Row & _)]|[(n & _ & Pin & _)|(kind & i & _ & _ & Held)]];
-    [|rewrite Empty in Row; discriminate|destruct (pin empty_frame _ _ Pin); discriminate|contradiction (Auth kind i Held)].
+  intros Auth Empty [[[Root _]|(b & r0 & Row & _)]|[(n & _ & Pin & _)|[(b & _ & _ & Bad & _)|(kind & i & _ & _ & Held)]]];
+    [|rewrite Empty in Row; discriminate|destruct (pin empty_frame _ _ Pin); discriminate|contradiction|contradiction (Auth kind i Held)].
   inversion Root; [reflexivity|]. match goal with H : object_region _ _ = _ |- _ => rewrite Empty in H; discriminate end.
 Qed.
 Lemma equal_nulls s K m0 ro i n vs : authorized shared K -> m_regions m0 = [] ->
@@ -42,8 +42,8 @@ Proof.
   destruct H as ((d & a & [D A] & Desc) & H), J as ((d' & a' & [D' A'] & [Z R]) & J).
   destruct val as [|[addr cap]|]; try contradiction. destruct Desc as [X Y].
   assert (Aux : a' = 0).
-  { destruct R as [[[Root _]|(b & r0 & Row & _)]|[(m1 & Bad & _)|(kind & key & Bad & _)]];
-      [|rewrite Empty in Row; discriminate|discriminate|discriminate].
+  { destruct R as [[[Root _]|(b & r0 & Row & _)]|[(m1 & Bad & _)|[(b & Bad & _)|(kind & key & Bad & _)]]];
+      [|rewrite Empty in Row; discriminate|discriminate|discriminate|discriminate].
     inversion Root; [reflexivity|]. match goal with H : object_region _ _ = _ |- _ => rewrite Empty in H; discriminate end. }
   change (d' = 0) in Z. change (d = addr) in X. assert (A0 : a = 0) by congruence. rewrite A0 in Y.
   pose proof (zero_cap _ _ _ _ _ Auth Empty Y) as Eq. change (cap = CNone) in Eq. subst cap.

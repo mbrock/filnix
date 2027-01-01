@@ -20,7 +20,7 @@ Definition link := mkLinkage (sample_symbol []) (fun name v =>
   then Some v else None) (fun name _ => if String.eqb name getter then Some Exhausted else None).
 Definition imports := World (fun name v => name = getter /\ (v = warm \/ v = cold))
   (fun _ _ _ => True) (represents_memory model) (fun _ _ => released) (fun _ => (64,64))
-  table [] 2064 (fun _ => None) (fun _ _ => False) (fun _ => None) (fun _ => false) [key] empty_frame (0,0).
+  table [] 2064 (fun _ => None) (fun _ => False) (fun _ _ => False) (fun _ => None) (fun _ => false) [key] empty_frame (0,0).
 
 Lemma row n g flag : imported_data imports n = Some (g,flag) -> n = key /\ g = Cache 16 64 /\ flag = false.
 Proof.

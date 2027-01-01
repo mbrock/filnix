@@ -58,7 +58,7 @@ Definition classify (data : list object) (hs : list handle) b :=
   | Some (_,_,t,_,_) => object_cap (id b) (Z.testbit t 49)
   | None => match find (fun '(p,_,_,_) => p =? b) hs with
     | Some (_,_,t,_) => Special (kind_of t) (id b)
-    | None => External (Term.TInt b) end end.
+    | None => OpaqueFn b end end.
 Definition memory data hs s :=
   let shadow := fold_right (fun '((b,_,_,_,ws) : object) => words b ws) (M.empty Z) data in
   mkMem (byte_at s) (map region_of data) (fun p => if p mod 8 =? 0 then

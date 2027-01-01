@@ -98,7 +98,7 @@ Definition barrier := "filc_store_barrier_for_lower_slow".
 Definition model_for := SelectRuntime.World (fun n _ => n = poll_helper \/ n = barrier) (fun _ _ _ => True)
   history_for (fun _ _ => released) (fun _ => (0,0)) (fun _ => None)
   [(Some ("is_null","c"),896,1024);(Some ("is_null","n"),960,1280)] 2064 table
-  (fun _ _ => False)
+  (fun _ => False) (fun _ _ => False)
   (fun n => if (enabled && name_eqb n target)%bool then Some (9,8192) else None) (fun _ => false) [] empty_frame (0,0).
 End Image.
 Definition model := model_for false.
@@ -139,6 +139,7 @@ Proof.
   constructor; try (unfold contract; intros; discriminate); try (intros ? ? _; reflexivity).
   - intros n which o info [E|[E|[]]]; inversion E; subst; split; reflexivity.
   - reflexivity.
+  - intros b Bad. contradiction.
   - intros n b Found. destruct (pin _ _ Found) as [-> ->]. split; [reflexivity|exact image_header].
   - intros n sig entry Row. change ((if (enabled && name_eqb n target)%bool then Some (9,8192) else None) = Some (sig,entry)) in Row.
     destruct enabled; [|discriminate]. cbn [andb] in Row. destruct (name_eqb n target) eqn:N; [|discriminate].
@@ -252,7 +253,7 @@ Proof.
       split.
       * intros o info (key & [E|[E|[]]]); injection E as A B C; subst; vm_compute; easy.
       * intros x Meta. split; [reflexivity|]. change (~ (98304 <= x < 131400+8 \/ 128 <= x < 128+24 \/ 256 <= x < 768)).
-        destruct Meta as [Free|[(o & info & (key & [E|[E|[]]]) & Range)|(n & b & Found & Range)]].
+        destruct Meta as [Free|[(o & info & (key & [E|[E|[]]]) & Range)|[(n & b & Found & Range)|(b & Bad & _)]]]; try contradiction.
         -- change (2064-16 <= x < 2064) in Free. lia.
         -- injection E as A B C. subst. lia.
         -- injection E as A B C. subst. lia.

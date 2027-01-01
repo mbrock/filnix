@@ -25,7 +25,7 @@ Proof.
 Qed.
 Lemma metadata_bounds x : metadata root x -> 1024 <= x < 98304.
 Proof.
-  intros [S|[(o & info & (k & At) & X)|(n & b & H & B)]].
+  intros [S|[(o & info & (k & At) & X)|[(n & b & H & B)|(b & Bad & _)]]]; try contradiction.
   - change (2064-16 <= x < 2064) in S. lia.
   - change (In (k,o,info) EchoFiles.origins) in At.
     repeat destruct At as [E|At]; try contradiction; injection E as _ <- <-; lia.
@@ -69,6 +69,7 @@ Proof.
       * intros; discriminate.
       * split; [exact origins|]. split.
         { split; [intros lw b flag (i & r & a & Bad & _); contradiction|].
+          split; [intros lw n (i & r & a & Bad & _); contradiction|].
           split; [intros lw n (i & r & a & Bad & _); contradiction|].
           split; [intros k i Bad|intros x (k & i & Bad & _)]; contradiction. }
         split; [intros x W b r Bad; contradiction|apply empty_registration].

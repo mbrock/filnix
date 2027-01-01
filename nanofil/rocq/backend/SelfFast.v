@@ -31,7 +31,7 @@ Definition W tag := I.view_of T O (World (fun _ _ => False) (fun _ _ _ => True)
   (fun u _ => Amd64Step.accessible S64 4104 u = true /\ word_at u 4104 = dst /\
                 Amd64Step.accessible S64 4112 u = true /\ word_at u 4112 = tag)
   (fun _ _ => released) (fun _ => (0,0)) (fun _ => None)
-  [] 16 (fun _ => None) (fun _ _ => False) (fun _ => None) (fun _ => false) [] empty_frame (0,0)).
+  [] 16 (fun _ => None) (fun _ => False) (fun _ _ => False) (fun _ => None) (fun _ => false) [] empty_frame (0,0)).
 Definition V tag := @ImageViews.constant 1 (W tag).
 Definition providers := [(n,i)].
 Definition files tag := NextChoice.image raw (DirectManifest.owner providers) (V tag).

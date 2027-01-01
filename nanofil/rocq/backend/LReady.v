@@ -17,7 +17,7 @@ Definition caches n := if name_eqb n (TAtom "first_data") then Some (Cache 16 40
 (** The root's world publishes the wrapper address and sets aside the high interval for locals. *)
 Definition w := SelectRuntime.World (fun _ _ => False) (fun _ _ _ => True)
   (fun v _ => accessible S32 32 v = true) (fun _ _ => released) (fun _ => (0,0)) caches root_origins 2064
-  (fun n => if name_eqb n (fn_name wrapfn) then Some 24576 else None) (fun _ _ => False) (fun _ => None)
+  (fun n => if name_eqb n (fn_name wrapfn) then Some 24576 else None) (fun _ => False) (fun _ _ => False) (fun _ => None)
   (fun n => name_eqb n (fn_name wrapfn)) [] empty_frame (lo,hi).
 (** The compiler supplies the calling convention against which we check the root's arguments. *)
 Definition spec : interface.
@@ -31,7 +31,7 @@ Proof. cbn [w function_lower]. destruct (name_eqb _ _); congruence. Qed.
 (** Three intervals suffice to bound every byte of runtime metadata. *)
 Lemma meta x : metadata w x -> 2048 <= x < 2064 \/ 200000 <= x < 300000 \/ 24560 <= x < 24576.
 Proof.
-  intros [Free|[(o & info & (key & [E|[E|[]]]) & Range)|(n & b & Found & Range)]].
+  intros [Free|[(o & info & (key & [E|[E|[]]]) & Range)|[(n & b & Found & Range)|(? & BadOpaque & _)]]]; try contradiction.
   - exact (or_introl Free).
   - injection E as H B C; subst; lia.
   - injection E as H B C; subst; lia.
@@ -118,7 +118,7 @@ Proof.
         - split; [intros o info (key & [E|[E|[]]]); injection E as H B C; subst; vm_compute; easy|].
           intros x Meta. split; [reflexivity|]. change (~ (32768 <= x < 131408 \/ 128 <= x < 152 \/ 256 <= x < 768)).
           pose proof (meta _ Meta). lia. }
-      split; [apply PlainHandles.plain_shadow; split; [intros lw b flag|intros lw n]; intros (d & r & a & _ & F & _ & NZ & _); exact (False_rect _ (NZ (zero _ _ F)))|].
+      split; [apply PlainHandles.plain_shadow; split; [intros lw b flag|split; intros lw n]; intros (d & r & a & _ & F & _ & NZ & _); exact (False_rect _ (NZ (zero _ _ F)))|].
       split; [|apply empty_registration]. intros x Word b r _ F. split.
       * assert (X : x < 4080 \/ 8200 <= x).
         { destruct Word as [R|Meta|Frame|n g flag Entry Range|g Bad|u b0 r0 a lw Change D Found P NZ].

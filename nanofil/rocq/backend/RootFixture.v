@@ -60,7 +60,7 @@ Definition s := set_reg S64 RSI 13776 (set_bytes image initial).
 Definition origins := [(Some ("take","c"),15360,14656);(Some ("take","n"),16320,15616)].
 Definition Wd := World (fun _ _ => True) (fun _ _ _ => True) (fun _ _ => True)
   (fun _ _ => released) (fun _ => (0,0)) (fun _ => None) origins 2064 (fun _ => Some 13776)
-  (fun _ _ => False) (fun _ => None) (fun _ => false) [] empty_frame (16,32).
+  (fun _ => False) (fun _ _ => False) (fun _ => None) (fun _ => false) [] empty_frame (16,32).
 Definition xs := [WInt 4294967303;WInt 8589934631].
 Definition c := mkFunctionCall entry_name take xs ArenaEntry.m s.
 Definition args := [Arg L (Tmp (TAtom "x"));Arg L (Tmp (TAtom "tail"))].
@@ -84,7 +84,7 @@ Proof.
 Qed.
 Lemma space x : metadata Wd x -> 768 <= x < 98304.
 Proof.
-  intros [Free|[(o & info & (key & [E|[E|[]]]) & Range)|(n & b & Row & Span)]].
+  intros [Free|[(o & info & (key & [E|[E|[]]]) & Range)|[(n & b & Row & Span)|(? & BadOpaque & _)]]]; try contradiction.
   - change (2048 <= x < 2064) in Free. lia.
   - injection E as _ <- <-. lia.
   - injection E as _ <- <-. lia.

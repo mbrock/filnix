@@ -32,7 +32,7 @@ Qed.
 
 Lemma fixed_addresses x : fixed x \/ metadata shared x -> In x fixed_bytes.
 Proof.
-  unfold fixed_bytes. rewrite !in_app_iff. intros [[X|X]|[X|[(p & info & (key & Row) & X)|(n & b & Row & X)]]].
+  unfold fixed_bytes. rewrite !in_app_iff. intros [[X|X]|[X|[(p & info & (key & Row) & X)|[(n & b & Row & X)|(? & Bad & _)]]]].
   - left. apply within. exact X.
   - right. right. left. apply within. exact X.
   - right. left. apply within. exact X.
@@ -40,6 +40,7 @@ Proof.
     unfold record_bytes. rewrite !in_app_iff. destruct X as [X|[X|X]];
       [left|right; left|right; right]; apply within; cbn; lia.
   - right. right. left. destruct (pin _ _ Row) as [_ ->]. apply within. unfold function_bytes in X. cbn. lia.
+  - contradiction.
 Qed.
 
 Lemma image_bytes : forallb (fun x => (bytes start x =? image x) && (bytes result x =? image x)) fixed_bytes = true.

@@ -55,5 +55,5 @@ Proof.
       * intros d c D NE. destruct (ref _ _ D) as [[-> _]|[-> _]]; change (Values.addr argv) with 12288 in *; lia.
       * split; [intros d r ->;easy|]. intros d f D. destruct (ref _ _ D) as [[_ E]|[E _]]; [|discriminate].
         unfold object_cap in E. destruct f; congruence.
-  - intros lw n R. destruct (ref _ _ R) as [[_ E]|[_ E]]; discriminate.
+  - split; intros lw n R; destruct (ref _ _ R) as [[_ E]|[_ E]]; discriminate.
 Qed.

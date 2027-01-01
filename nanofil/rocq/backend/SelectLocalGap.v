@@ -203,6 +203,7 @@ Proof.
   constructor; try (unfold contract; intros; discriminate); try (intros ? ? _; reflexivity).
   - intros n which o info [E|[E|[]]]; inversion E; subst; split; reflexivity.
   - reflexivity.
+  - exact (linked_outside _ _ linked_argument).
   - intros n b Found. destruct (pin _ _ Found) as [-> ->]. split; [reflexivity|exact fixed_header].
   - intros v m [_ Keep]. exists 32. split; [reflexivity|]. split; [vm_compute; easy|].
     apply all_mapped_spec. intros i I. change (0 <= i < 4) in I. apply Keep. unfold fixed. lia.

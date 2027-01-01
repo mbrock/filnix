@@ -35,7 +35,7 @@ Qed.
 Lemma publication D c v : high_frame D -> high (call_machine c) -> cache_effect (W D) c end_name v (finish v).
 Proof.
   intros DH Hi. unfold cache_effect. change (may_publish (W D) end_name) with true.
-  intros K m ro arr Hist Next Cache Private _ (_ & _ & NoneIssued & _).
+  intros K m ro arr Hist Next Cache Private _ (_ & _ & _ & NoneIssued & _).
   assert (Heap : heap_on K m ro arr (finish v)) by (apply Private; [reflexivity|intros; now split]).
   pose proof (form _ _ _ _ _ Next Heap) as S.
   set (flags := fun b => if oid_eqb b (global_id 64) then false else ro b).

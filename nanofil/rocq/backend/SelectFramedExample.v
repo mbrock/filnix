@@ -50,7 +50,7 @@ Definition handshake v := reg64_at v RSP = 131344 /\ reg64_at v RBP = 131392 /\ 
   (forall k o info, In (k,o,info) origins -> forall i, (ordinary v info i -> i = 0) /\ ~ aux_index v info i).
 Definition model := SelectRuntime.World (fun n v => n = poll_helper /\ handshake v)
   (fun caller _ _ => caller = c) (fun v m => m = ArenaEntry.m /\ accessible S32 32 v = true)
-  (fun _ _ => released) (fun _ => (0,0)) (fun _ => None) origins 2064 (fun _ => None) (fun _ _ => False) (fun _ => None) (fun _ => false) [] F (0,0).
+  (fun _ _ => released) (fun _ => (0,0)) (fun _ => None) origins 2064 (fun _ => None) (fun _ => False) (fun _ _ => False) (fun _ => None) (fun _ => false) [] F (0,0).
 
 Definition spill (damage : bool) v := if damage then
   set_bytes (fun x => if x =? 131480 then 1 else bytes v x) v else v.
@@ -81,8 +81,8 @@ Qed.
 
 Lemma away x : metadata model x -> 896 <= x < 40000.
 Proof.
-  intros [Range|[(o & info & (key & Entry) & Range)|(n & b & Bad & _)]];
-    [change (2064-16 <= x < 2064) in Range; lia| |discriminate].
+  intros [Range|[(o & info & (key & Entry) & Range)|[(n & b & Bad & _)|(b & Bad & _)]]];
+    [change (2064-16 <= x < 2064) in Range; lia| |discriminate|contradiction].
   change (In (key,o,info) origins) in Entry.
   destruct Entry as [E|[E|[E|[]]]]; injection E as A B C; subst; unfold sample_address in *; lia.
 Qed.
@@ -95,6 +95,7 @@ Proof.
   constructor; try (unfold contract; intros v t [Bad _]; discriminate); try (unfold contract; intros v t [[Bad _] _]; discriminate); try reflexivity.
   - intros n g flag Bad. discriminate.
   - intros n which o info [E|[E|[E|[]]]]; [discriminate| |]; inversion E; subst; split; reflexivity.
+  - intros b Bad. contradiction.
   - intros n b Bad. discriminate.
   - intros n sig entry Bad. discriminate.
   - intros n b v m Bad. discriminate.
@@ -114,6 +115,7 @@ Proof.
           destruct H0 as (? & Bad & _); discriminate. }
       split; [apply EmptyHeap|]. split; [exact Auth|]. split; [intros k i I; contradiction (NoneHeld k i)|]. split.
       * intros caller _ _. split; [intros lw b flag (d & obj & a & _ & Bad & _); discriminate|].
+        split; [intros lw n (d & obj & a & _ & Bad & _); discriminate|].
         split; [intros lw n (d & obj & a & _ & Bad & _); discriminate|].
         split; [exact Auth|intros x X; contradiction (Clear x)].
       * split; [intros caller _ _ x Word b obj _ Bad; discriminate|].
@@ -338,6 +340,7 @@ Proof.
            change (~ (131072-stack_slack <= x < 131400+8 \/ 128 <= x < 128+24 \/ 256 <= x < 768)). unfold stack_slack. lia.
       * split.
         { split; [intros lw b flag (d & r & a & Bad & _); contradiction|].
+          split; [intros lw n (d & r & a & Bad & _); contradiction|].
           split; [intros lw n (d & r & a & Bad & _); contradiction|].
           split; [intros k i Bad|intros x (k & i & Bad & _)]; contradiction. }
         split; [intros x Meta b obj Bad; contradiction|]. split; [intros x P; split; [intros (k & i & Bad & _)|intros b obj Bad]; contradiction|].

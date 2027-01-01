@@ -77,7 +77,7 @@ Proof.
   destruct Entry as (_ & Low & _ & _ & _ & E & _). rewrite Base in E. fold s in Low,E.
   unfold stack_end,between. fold a. lia.
 Qed.
-Let Layout := fun x X => Space v m (history _ _ _ _ _ _ _ State) K ro arr Heap (proj1 (proj2 (proj2 (shadows _ _ _ _ _ _ _ State)))) x (bounds x X).
+Let Layout := fun x X => Space v m (history _ _ _ _ _ _ _ State) K ro arr Heap (proj1 (proj2 (proj2 (proj2 (shadows _ _ _ _ _ _ _ State))))) x (bounds x X).
 
 Lemma above x : reserved a x -> between s a x \/ reserved s x.
 Proof.
@@ -118,8 +118,8 @@ Qed.
 
 Lemma wide_rules : shadow_rules w a K m arr v.
 Proof.
-  pose proof (shadows _ _ _ _ _ _ _ State) as (Rule & Fn & Auth & Away). split.
-  2: { split; [exact Fn|]. split; [exact Auth|]. intros x Word Bad.
+  pose proof (shadows _ _ _ _ _ _ _ State) as (Rule & Fn & Opaque & Auth & Away). split.
+  2: { split; [exact Fn|]. split; [exact Opaque|]. split; [exact Auth|]. intros x Word Bad.
        destruct (bigger (plain (fun _ => False)) x ltac:(intros; contradiction) Bad) as [R|R].
        - exact (proj2 (proj2 (Layout x R)) Word).
        - exact (Away _ Word R). }

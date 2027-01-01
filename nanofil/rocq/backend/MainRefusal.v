@@ -41,7 +41,7 @@ Proof.
   rewrite Rule in Eq. injection Eq as Y _. subst ys.
   inversion Given; subst. match goal with H : adapted _ _ [ptr] _ |- _ => inversion H; subst end.
   match goal with H : home_lower _ _ _ _ _ _ _ |- _ =>
-    destruct H as [[[_ [Bad|(i & Cap & Ki)]]|(i & r & At & Dead & _)]|[(n & Bad & _)|(k & i & Bad & _)]] end; try discriminate.
+    destruct H as [[[_ [Bad|(i & Cap & Ki)]]|(i & r & At & Dead & _)]|[(n & Bad & _)|[(b0 & Bad & _)|(k & i & Bad & _)]]] end; try discriminate.
   - unfold object_cap in Cap. destruct (ro i); [discriminate|]. injection Cap as E. now subst.
   - destruct (only mem0 _ _ eq_refl At) as [_ ->]. discriminate.
 Qed.

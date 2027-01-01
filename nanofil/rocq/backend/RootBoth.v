@@ -157,7 +157,7 @@ Proof.
   - exact live_heap.
   - intros n g flag Bad. discriminate.
   - exact protected.
-  - apply PlainHandles.plain_shadow. split; [intros lw i flag|intros lw n];
+  - apply PlainHandles.plain_shadow. split; [intros lw i flag|split; intros lw n];
       intros (d & r & a & _ & _ & _ & Bad & _);contradiction.
   - exact (proj1 unchanged).
   - constructor; [intros x Bad|intros p cap Bad|intros x Bad| |intros i Bad|intros i Bad|intros k i Bad];try contradiction.

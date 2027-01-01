@@ -27,11 +27,12 @@ Proof.
   split.
   - apply wrap_small. change (0 <= src < 2^64).
     destruct (lower_range_on _ _ _ _ _ _ _ Heap (proj1 (home_evidence _ _ _ _ _ _ _ Source))); lia.
-  - destruct Source as [[[Root B]|(b & r & F & _ & _ & _ & _ & _ & H & _)]|[(n & _ & _ & _ & Even & _)|(k & i & _ & -> & Held)]].
+  - destruct Source as [[[Root B]|(b & r & F & _ & _ & _ & _ & _ & H & _)]|[(n & _ & _ & _ & Even & _)|[(d & _ & <- & _ & _ & Even & _)|(k & i & _ & -> & Held)]]].
     + destruct Root as [|b r F]; [reflexivity|]. destruct B as [Bad|B]; [destruct (ro b); discriminate|].
       destruct B as (i & E & B). assert (i = b) by (unfold object_cap in E; destruct (ro i),(ro b); congruence). subst i.
       exact (lower_even _ _ _ _ (headers_on _ _ _ _ _ Heap _ _ B F)).
     + exact (lower_even _ _ _ _ H).
+    + apply Z.mod_divide; [lia|]. exists (4 * (src / 8)). pose proof (Z.div_mod src 8 ltac:(lia)). lia.
     + apply Z.mod_divide; [lia|]. exists (4 * (src / 8)). pose proof (Z.div_mod src 8 ltac:(lia)). lia.
     + destruct (special_headers _ _ _ _ _ Heap _ _ Held) as (_ & Align & _).
       apply Z.mod_divide; [lia|]. exists (8 * (Values.addr i / 16)). pose proof (Z.div_mod (Values.addr i) 16 ltac:(lia)). lia.
@@ -40,11 +41,12 @@ Qed.
 Lemma source_kind : src = 0 \/ (exists i r, src = Values.addr i /\ K i /\ object_region i (m_regions m) = Some r) \/
   forall x, src-16 <= x < src -> metadata w x \/ handle_word K x.
 Proof.
-  destruct Source as [[[Root B]|(b & r & F & _ & _ & _ & _ & -> & _)]|[(n & _ & Pin & _)|(k & i & _ & -> & Held)]].
+  destruct Source as [[[Root B]|(b & r & F & _ & _ & _ & _ & -> & _)]|[(n & _ & Pin & _)|[(d & _ & <- & Pin & _)|(k & i & _ & -> & Held)]]].
   - destruct Root as [|b r F]; [now left|]. destruct B as [Bad|B]; [destruct (ro b); discriminate|].
     right. left. destruct B as (i & Eq & B). exists b,r. split; [reflexivity|]. split; [unfold object_cap in Eq; destruct (ro b),(ro i); congruence|exact F].
   - right. right. intros. left. now left.
-  - right. right. intros. left. right. right. exists n,src. split; [exact Pin|now left].
+  - right. right. intros. left. right. right. left. exists n,src. split; [exact Pin|now left].
+  - right. right. intros. left. right. right. right. now exists src.
   - right. right. intros. right. now exists k,i.
 Qed.
 
@@ -124,23 +126,32 @@ Proof.
     + contradiction. }
   assert (DirectSource : forall d flag, object_cap d flag = tag -> Values.addr d = src ->
       K d /\ exists r, object_region d (m_regions m) = Some r).
-  { intros d flag Eq Lower. destruct Source as [[[Root D]|(i & r & R & _ & _ & E & Diff & _)]|[(f & E & _)|(k & j & E & _)]].
+  { intros d flag Eq Lower. destruct Source as [[[Root D]|(i & r & R & _ & _ & E & Diff & _)]|[(f & E & _)|[(x & E & _)|(k & j & E & _)]]].
     - revert Eq Lower. destruct Root as [|i r R]; [destruct flag; discriminate|].
       intros Eq _. destruct D as [Bad|(j & E & D)]; unfold object_cap in *; destruct flag,(ro i); try discriminate.
       all: destruct (ro j); split; [congruence|exists r; congruence|congruence|exists r; congruence].
     - unfold object_cap in Eq,E. destruct flag,(ro i); congruence.
     - unfold object_cap in Eq. destruct flag; congruence.
+    - unfold object_cap in Eq. destruct flag; congruence.
     - unfold object_cap in Eq. destruct flag; congruence. }
-  destruct Rules as (Rules & Pin & Auth & Away). split.
-  2: { split; [|split; [exact Auth|intros x H Word; apply (Away x H); now apply Fixed]].
+  destruct Rules as (Rules & Pin & Outside & Auth & Away). split.
+  2: { split; [|split; [|split; [exact Auth|intros x H Word; apply (Away x H); now apply Fixed]]].
+       2: { intros lw d Ref. destruct (Old _ _ Ref) as [[-> Eq]|Before]; [|now apply Outside].
+            destruct Source as [[[Root _]|(b & obj' & _ & _ & _ & E & _)]|[(f & E & _)|[(x & E & L & Reg & _)|(k & i & E & _)]]].
+            - exfalso. revert Eq. destruct Root as [|q r R]; [discriminate|]. destruct (ro q); discriminate.
+            - unfold object_cap in E. destruct (ro b); congruence.
+            - congruence.
+            - split; congruence.
+            - congruence. }
        intros lw n Ref. destruct (Old _ _ Ref) as [[-> Eq]|Before]; [|now apply Pin].
-       destruct Source as [[[Root _]|(b & obj' & _ & _ & _ & E & _)]|[(f & E & Link & _)|(k & i & E & _)]].
+       destruct Source as [[[Root _]|(b & obj' & _ & _ & _ & E & _)]|[(f & E & Link & _)|[(x & E & _)|(k & i & E & _)]]].
        - exfalso. revert Eq. destruct Root as [|d r R]; [discriminate|]. destruct (ro d); discriminate.
        - unfold object_cap in E. destruct (ro b); congruence.
        - congruence.
+       - congruence.
        - congruence. }
   intros lw b flag Ref. destruct (Old _ _ Ref) as [[-> Eq]|Before].
-  - destruct Source as [[[Root D]|(d & r & R & _ & _ & E & Diff & Link & _)]|[(f & E & _)|(k & j & E & _)]].
+  - destruct Source as [[[Root D]|(d & r & R & _ & _ & E & Diff & Link & _)]|[(f & E & _)|[(x & E & _)|(k & j & E & _)]]].
     + assert (Direct : Values.addr b = src /\ exists r, object_region b (m_regions m) = Some r).
       { revert Eq. destruct Root as [|d r R]; [destruct flag; discriminate|].
         intro Eq. assert (b = d) by (unfold object_cap in Eq; destruct flag,(ro d); congruence). subst d. split; [reflexivity|now exists r]. }
@@ -161,6 +172,7 @@ Proof.
                      symmetry. exact (Unique b r D R eq_refl).
     + assert (b = d) by (unfold object_cap in Eq,E; destruct flag,(ro d); congruence).
       split; [now intros|congruence].
+    + unfold object_cap in Eq. destruct flag; congruence.
     + unfold object_cap in Eq. destruct flag; congruence.
     + unfold object_cap in Eq. destruct flag; congruence.
   - destruct (Rules _ _ _ Before) as [Name Full]. split; [exact Name|]. intros Eq. subst lw.

@@ -98,7 +98,7 @@ Proof.
       + cbn [c invoke call_function]. rewrite Return. repeat split.
       + destruct (site_result site) as [|n kind|ds]; try discriminate. injection Result as ->.
         change (Ret (WInt z) = Ret (WInt (wrap S32 z))). now rewrite Canon. }
-  destruct Heap as [Hist Locks Caches Storage Published Apart (_ & _ & Auth & _) Metadata].
+  destruct Heap as [Hist Locks Caches Storage Published Apart (_ & _ & _ & Auth & _) Metadata].
   change (history s m) in Hist. pose proof Hist as [Region Keep].
   pose proof (Storage s eq_refl ltac:(intros; now split)) as Real.
   pose proof (LiveLinks.plain _ _ _ _ _ Hist Real) as Zero.

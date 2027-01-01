@@ -72,6 +72,7 @@ Proof.
   constructor; try (unfold contract; intros; discriminate); try (intros ? ? _; reflexivity); try reflexivity.
   { exact Origins. }
   { exact Free. }
+  { intros b Bad. contradiction. }
   { intros n b Row. destruct (pin D _ _ Row) as [-> ->]. split; [exact Object|]. intros v t (_ & Fix & _).
     destruct (read_fixed_at v 41024 Fix ltac:(lia) ltac:(lia)) as [A B]; destruct (read_fixed_at v 41032 Fix ltac:(lia) ltac:(lia)) as [C E];
     rewrite Lower in B. rewrite Upper in E. split; [vm_compute; easy|exact (conj eq_refl (conj A (conj B (conj C E))))]. }

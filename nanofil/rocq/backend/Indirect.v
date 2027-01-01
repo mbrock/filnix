@@ -8,6 +8,7 @@ From Backend Require Import Asm Amd64Machine Amd64Flow Amd64File Amd64Word Amd64
   SelectTerms SelectDriver SelectRuntime SelectImport SelectCrossEdge FunctionImage ImageViews.
 From Backend Require ImageEnvironment ImageBuild Ownership DirectManifest NextChoice BufferEntry Joint.
 From Backend Require Provider OutsideRow Inventory Sites SelectDynamicForm SelectImportLane ImageWords.
+From Backend Require Located SelectLiveness SelectReturn.
 Local Open Scope Z_scope.
 Module I := ImageEnvironment.
 Section Image.
@@ -45,13 +46,32 @@ Definition outside {extra} T abort i x :=
     | None => False end
   | _ => False end.
 Definition decoder := string -> machine -> Provider.refusal -> Prop.
+(** A program may retain opaque functions elsewhere in memory. At an
+    enabled dispatch, only the lower in the caller's operand matters.
+    The address itself may have moved away from that lower. *)
+Definition clear i x :=
+  let A := files i in let md := program A in
+  forall ord eb off op idx d p sig args size cells need results D c st locals cs pt m fuel parent u addr lw cap K ro,
+    SelectDriver.action x = Instruction ord eb off op -> instruction_at x ord eb off op pt ->
+    SelectDynamicForm.decode op = Some (idx,d,p,sig,args,size,cells,need,results) ->
+    SelectLiveness.reached md (env A) c (Located.mkLConfig (Located.mkLFrame (fn x) st locals None pt) cs m fuel) ->
+    SelectReturn.pair_input (context x) parent u (Tmp p) addr lw ->
+    Term.lookup p (Located.view (Located.lo_place (layout_of md) (fn x)) st) = Some (WPtr (mkPtr addr cap)) ->
+    home_lower (active_world V i D) K m ro u lw cap -> ~ outside_function (shared_world V) lw.
+Lemma clear_empty T i x :
+  (forall b, outside_function (shared_world V) b -> In b (I.opaque_rows T)) ->
+  I.opaque_rows T = nil -> clear i x.
+Proof.
+  intros Listed Empty. unfold clear. intros until ro. intros _ _ _ _ _ _ _ Row.
+  specialize (Listed lw Row). rewrite Empty in Listed. exact Listed.
+Qed.
 (** A pointer test may restrict the accepted sites further. Every site
     it accepts must pass the image check and have an outside service. *)
 Definition requires_roots extra marks (abort:decoder) (ptr:id -> list (list (list line)) -> plan_item -> bool) :=
   (exists i os x, ptr i os x = true) -> exists T,
     child_runtime /\ registry T /\ (forall n, function_lower (shared_world V) n = I.lower T n) /\
     ImageWords.targets raw locate V providers marks T ptr /\ forall i os x, ptr i os x = true ->
-      Sites.full raw V providers locate marks T i os x = true /\ outside (extra:=extra) T abort i x.
+      Sites.full raw V providers locate marks T i os x = true /\ outside (extra:=extra) T abort i x /\ clear i x.
 Definition requires := requires_roots nil.
 Lemma disabled {extra} marks abort : requires_roots extra marks abort Joint.disabled.
 Proof. intros (i & os & x & Accepted). discriminate. Qed.

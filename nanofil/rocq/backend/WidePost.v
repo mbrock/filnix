@@ -32,7 +32,7 @@ Proof.
   - exact (live_heap flags0).
   - intros n g flag Bad. discriminate.
   - exact (protected flags0).
-  - apply PlainHandles.plain_shadow. split; [intros lw i flag|intros lw n];
+  - apply PlainHandles.plain_shadow. split; [intros lw i flag|split; intros lw n];
       intros (d & r & a & _ & _ & _ & Bad & _);contradiction.
   - assert (C : forallb (fun x => bytes v x =? bytes s x) meta = true) by (vm_compute; reflexivity).
     rewrite forallb_forall in C. intros x X. split; [apply Z.eqb_eq,C,metadata_in,X|reflexivity].

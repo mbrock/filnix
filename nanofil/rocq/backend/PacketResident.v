@@ -58,7 +58,7 @@ Proof.
   - intros n g flag. discriminate.
   - intros x X b r0 K R. pose proof (above_protected _ X) as H. destruct (sep x H b r0 K R) as [_ Other].
     destruct (only _ _ R) as [-> ->]. split; [right; exact H|exact Other].
-  - apply PlainHandles.plain_shadow. split; [intros lw b flag|intros lw n]; intros (d & r0 & a & _ & _ & _ & NZ & _); contradiction NZ; reflexivity.
+  - apply PlainHandles.plain_shadow. split; [intros lw b flag|split; intros lw n]; intros (d & r0 & a & _ & _ & _ & NZ & _); contradiction NZ; reflexivity.
   - exact (PacketDelivery.metadata D' _ _ fixed_start fixed_body).
   - apply holds; [exact ok_body|exact saved_body|intros x cap Bad; contradiction|].
     apply PlainHandles.plain_separated.
