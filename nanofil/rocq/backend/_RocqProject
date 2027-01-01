@@ -3105,7 +3105,6 @@ SetjmpReturn.v
 SetjmpSitesLoop.v
 RemoteVariadic.v
 RemoteFixedRow.v
-RemoteFixedControl.v
 RemoteActivation.v
 RemoteResume.v
 RemoteReceipt.v
@@ -3136,6 +3135,8 @@ ServiceCopy.v
 ServiceBack.v
 ServiceCaller.v
 RemoteFixed.v
+RemoteFixedSite.v
+RemoteFixedControl.v
 RemoteSelect.v
 RemoteShort.v
 RemoteTransfer.v

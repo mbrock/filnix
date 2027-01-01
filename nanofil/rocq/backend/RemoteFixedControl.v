@@ -5,7 +5,8 @@ From Stdlib Require Import List String ZArith.
 From Nanofil Require Import Term Syntax Semantics ExternalMachine.
 From Backend Require Import Asm Plan Layout Amd64Machine Amd64ProcedureLoop Amd64File SelectTerms
   SelectRuntime SelectCrossEdge ImageViews.
-From Backend Require RemoteFixedRow RemoteVariadic MachineReplay SharedLayout ImageBuild DirectManifest Sites.
+From Backend Require RemoteFixedRow RemoteFixedSite RemoteVariadic MachineReplay SharedLayout ImageBuild DirectManifest Sites
+  SelectFamilies SelectDriver JointInvariant Joint.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope Z_scope.
@@ -59,4 +60,22 @@ Example mixed : ImageBuild.replay [IFunc send] src = true /\ ImageBuild.replay m
     Sites.destination raw V providers locate i j var (fn_name var) (site_result site) args tag = false.
 Proof. vm_compute. repeat split. eexists. split; [reflexivity|]. split; [discriminate|reflexivity]. Qed.
 Example wrong : rows adapter = false /\ neighbor adapter = true.
+Proof. vm_compute. split; reflexivity. Qed.
+
+(** The actual dispatch must be selected. A bad address and a valid
+    address attributed to the wrong file must both fail the check. *)
+Definition ptr : JointInvariant.test 2 := fun k _ => SelectFamilies.fam_dynamic_for true (program (raw k)).
+Definition checked route target := RemoteFixedSite.check raw route V providers (read target) ptr i.
+Definition misroute x := option_map (fun p => (i,p)) (line_at (addr B) x).
+Example dispatch : Joint.checked_with raw (fun _ => O) V providers locate (fun _ _ => None)
+    (fun _ _ => None) (fun _ _ => false) (fun _ => false) ptr Joint.disabled = true /\
+  existsb (SelectFamilies.fam_dynamic_for true [IFunc send]) (SelectDriver.items [IFunc send]) = true /\
+  checked locate generic = true /\ checked locate adapter = false /\ checked misroute generic = false.
+Proof. vm_compute. repeat split. Qed.
+
+(** The fixed side still passes if the loader omits the variadic
+    adapter word. The variadic check must catch that omission. *)
+Definition missing a := if a =? 4168 then None else read generic a.
+Example separate : RemoteFixedSite.check raw locate V providers missing ptr i = true /\
+  RemoteVariadic.check raw (DirectManifest.owner providers) V locate missing i j (fn_name var) var site = false.
 Proof. vm_compute. split; reflexivity. Qed.

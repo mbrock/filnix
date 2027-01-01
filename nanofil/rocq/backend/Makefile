@@ -573,12 +573,12 @@ AMD64 = Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Asm Amd64Xmm Amd64Tota
   PacketLocalProtect PacketLocalGuard PacketLocalReceipt PacketLocalPromoted PacketLocalMiss \
   PacketLocalJoin MixedImage IndirectStartup IndirectStartupControl MixedStart OutsideStartControl OutsideReturn SetjmpContract SetjmpLoop \
   SetjmpSites SetjmpReturn SetjmpSitesLoop \
-  RemoteVariadic RemoteFixedRow RemoteFixedControl RemoteActivation RemoteResume RemoteReceipt RemoteReplay RemoteEnd RemoteActual \
+  RemoteVariadic RemoteFixedRow RemoteActivation RemoteResume RemoteReceipt RemoteReplay RemoteEnd RemoteActual \
   ConvertedCut RemoteCell RemoteJoint RemoteCompatible RemoteCursor \
   ConvertedLive ConvertedExit RemoteSnapshot RemoteGrant RemoteAllocation RemoteStore RemoteBranch RemoteRows RemoteHistory RemoteConsumer \
   ConvertedLocal ConvertedInvoke \
   SetjmpExit SetjmpResult SetjmpExitLoop \
-  ServiceCopy ServiceBack ServiceCaller RemoteFixed RemoteSelect RemoteShort RemoteTransfer
+  ServiceCopy ServiceBack ServiceCaller RemoteFixed RemoteFixedSite RemoteFixedControl RemoteSelect RemoteShort RemoteTransfer
 
 REGS = OrderProof RegsProof LivenessRounds LivenessSweep LivenessCells RegsLiveSets \
   RegsLiveTotal RegsGenKill RegsLiveFixed RegsLivePaths RegsColorChoice RegsColorSafe \
