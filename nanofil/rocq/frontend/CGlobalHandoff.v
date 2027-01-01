@@ -9,7 +9,7 @@ From Backend Require Compile Encode Certified CertifiedShared ImageEnvironment S
 From Frontend Require Import CAst CTypeAst CLowerState CLower CAudit CKeys CModuleKeys
   COptFunctions CGetterInput CGlobalCode.
 From Frontend Require CGlobalInput CGlobalSimplify CGlobalTop CGlobalLink CGlobalLaunder
-  CGlobalFunction CGlobalComplete.
+  CGlobalFunction CGlobalComplete CGlobalOptimizer COptKeys.
 
 (** Once each function uses string names, the frontend can defer
     functions, resolve aliases and rewrite calls without introducing
@@ -24,20 +24,29 @@ Proof.
   intros. unfold variadic_declarations. apply Forall_map,Forall_forall. intros; exact I.
 Qed.
 
-(** The choice of passes can depend on the attributes of the translation
-    unit. Every choice preserves the names that lowering produced. *)
-Lemma translation opts levels items opt src :
-  prepare_translation opts levels items = InputIR opt src -> residual opt src = true.
+(** The translation unit's attributes can change the choice of passes.
+    The selected program still uses string names, and its functions
+    contain none of the checks that the backend introduces later. *)
+Theorem chosen opts levels items opt src :
+  prepare_translation opts levels items = InputIR opt src -> named src /\ program src.
 Proof.
-  intro Ready. apply (handoff _ _ _ _ _ Ready).
+  intro Ready.
   unfold prepare_translation in Ready. destruct (c_module_opts opts items) as [res|] eqn:L in Ready; [|discriminate].
   destruct (CLowerAsm.c_toplevel_asm items) as [[|a asm]|]; try discriminate.
   assert (K : named (source_ir res)) by exact (lowered _ _ _ L).
   assert (P : program (source_ir res)) by exact (module_code _ _ _ L).
   destruct (levels _) as [passes|].
   - destruct (choose_ir _ _) as [m|] eqn:E; [|discriminate]. injection Ready as <- <-.
-    exact (CGlobalSimplify.optimized passes _ _ K P E).
-  - injection Ready as <- <-. exact (CGlobalInput.input false _ K P).
+    split; [exact (COptKeys.optimize_keys passes _ _ K E)|].
+    exact (CGlobalOptimizer.optimize_code passes _ _ (CGlobalSimplify.all_levels passes) P E).
+  - injection Ready as <- <-. now split.
+Qed.
+
+Lemma translation opts levels items opt src :
+  prepare_translation opts levels items = InputIR opt src -> residual opt src = true.
+Proof.
+  intro Ready. apply (handoff _ _ _ _ _ Ready).
+  destruct (chosen _ _ _ _ _ Ready) as [K P]. exact (CGlobalInput.input opt _ K P).
 Qed.
 
 (** Both compiler paths certify exactly the ordinary listing when

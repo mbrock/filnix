@@ -106,18 +106,26 @@ Proof.
 Qed.
 
 Definition holds (P : term -> Prop) b := Forall P (tb_insts b).
-Lemma replace N reps bs ys : table local reps -> Forall (holds (original N)) bs ->
-  map_option (reps_block reps) bs = Some ys -> Forall (holds (original N)) ys.
+
+(** Both rounds of substitution use the same instruction rewriter.
+    A property that survives one substitution therefore survives the
+    simplification of phis as well. *)
+Section Substitution.
+Variable test : term -> Prop.
+Hypothesis step : forall reps i j, table local reps -> test i -> inst_reps reps i = Some j -> test j.
+
+Lemma replace reps bs ys : table local reps -> Forall (holds test) bs ->
+  map_option (reps_block reps) bs = Some ys -> Forall (holds test) ys.
 Proof.
   intros R A E. refine (mapped _ _ _ _ _ _ A E). intros b y H B. unfold reps_block in B.
   destruct (map_option _ (filter _ (tb_phis b))); [|discriminate].
   destruct (map_option _ (filter _ (tb_insts b))) eqn:I; [|discriminate].
   destruct (jump_reps _ _); [|discriminate]. injection B as <-.
-  exact (mapped _ _ _ _ _ (fun i j => instruction N reps i j R) (filtered _ _ _ H) I).
+  exact (mapped _ _ _ _ _ (fun i j => step reps i j R) (filtered _ _ _ H) I).
 Qed.
 
-Lemma trivial N classes reach bs ys : Forall (holds (original N)) bs ->
-  trivial_phis classes reach bs = Some ys -> Forall (holds (original N)) ys.
+Lemma trivial classes reach bs ys : Forall (holds test) bs ->
+  trivial_phis classes reach bs = Some ys -> Forall (holds test) ys.
 Proof.
   intros A E. unfold trivial_phis in E.
   match type of E with context [phi_worklist ?f ?p (nm_of_list ?ps) ?u []] =>
@@ -131,23 +139,24 @@ Proof.
     destruct (map_option _ args) eqn:M; constructor; [|constructor].
     refine (mapped (fun _ => True) local _ _ _ _ _ M); [|apply Forall_forall; auto].
     intros a v _ V. destruct (pair_parts a); [eapply value; exact V|discriminate].
-  - destruct (chain_reps _) eqn:C; [|discriminate]. refine (replace _ _ _ _ _ A E).
+  - destruct (chain_reps _) eqn:C; [|discriminate]. refine (replace _ _ _ _ A E).
     eapply chains; [|exact C]. eapply Permutation_Forall; [apply Permutation_sym, CheckRenewProof.msort_perm|exact H].
 Qed.
 
-Lemma copies N filc params bs ys : Forall (holds (original N)) bs ->
-  copy_blocks filc params bs = Some ys -> Forall (holds (original N)) ys.
+Lemma copies filc params bs ys : Forall (holds test) bs ->
+  copy_blocks filc params bs = Some ys -> Forall (holds test) ys.
 Proof.
   intros A E. unfold copy_blocks in E. destruct (calls_setjmp bs); [now injection E as <- |].
   destruct (term_cfg bs); [|discriminate]. destruct (cfg_idoms _); [|discriminate].
   destruct (negb _); [now injection E as <- |]. destruct (chain_reps _) eqn:C; [|discriminate].
-  destruct (map_option _ bs) eqn:M; [|discriminate]. refine (trivial _ _ _ _ _ (replace _ _ _ _ _ A M) E).
+  destruct (map_option _ bs) eqn:M; [|discriminate]. refine (trivial _ _ _ _ (replace _ _ _ _ A M) E).
   eapply chains; [|exact C]. apply Forall_flat_map, Forall_forall. intros b _.
   destruct (nm_mem _ _); [|constructor]. apply Forall_flat_map, Forall_forall. intros i _.
   destruct i as [| |f [|d [|k [|o [|[| | |[|src [|]]] [|]]]]]|]; try constructor.
   destruct (_ && _), (tmp_name d) as [|x [|]]; try constructor.
   destruct (copy_value _ _ _) eqn:V; constructor; [eapply value; exact V|constructor].
 Qed.
+End Substitution.
 
 (** A pass can return the entire module unchanged. Otherwise it
     removes locations and transforms only the blocks of functions. *)
@@ -170,3 +179,24 @@ Proof.
   - destruct (String.eqb g "data"); [|destruct (String.eqb g "alias"); [|discriminate]];
       destruct (arity _ _); [now injection J as <- |discriminate|now injection J as <- |discriminate].
 Qed.
+
+(** Substitution can change the arguments of a let instruction, but
+    it leaves the operator in place. *)
+Lemma unstaged_inst reps i j : table local reps -> unstaged i -> inst_reps reps i = Some j -> unstaged j.
+Proof.
+  intros _ H E. destruct i as [a| |f args|]; try discriminate.
+  { cbn [inst_reps] in E. destruct (String.eqb a "fence"); [now injection E as <- |discriminate]. }
+  cbn [inst_reps] in E. destruct (String.eqb f "loc"); [destruct (arity _ _); [now injection E as <- |discriminate]|].
+  destruct (String.eqb f "let") eqn:L.
+  - apply String.eqb_eq in L. subst f. destruct args as [|d [|k [|o [|[| | |vs] [|]]]]]; try discriminate.
+    destruct (map_option _ vs); [|discriminate]. injection E as <-. exact H.
+  - repeat match type of E with
+    | (if ?b then _ else _) = _ => destruct b eqn:?; try discriminate
+    | (match ?v with _ => _ end) = _ => destruct v; try discriminate
+    end; injection E as <-;
+      try match goal with H : (_ || _) = true |- _ => apply orb_true_iff in H as [H|H] end;
+      match goal with H : String.eqb f _ = true |- _ => apply String.eqb_eq in H; subst f end; exact I.
+Qed.
+
+Theorem unstaged_copy N src dst : source N unstaged src -> copy_module src = Some dst -> source N unstaged dst.
+Proof. exact (pass N _ _ src dst (copies unstaged unstaged_inst)). Qed.

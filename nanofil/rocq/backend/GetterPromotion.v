@@ -41,14 +41,25 @@ Proof.
       apply single; intros u E; discriminate.
 Qed.
 
-Lemma split_all filc splits addrs counts fuel bs : Forall (holds input) bs ->
-  Forall (holds input) (fst (split_words filc splits addrs counts fuel bs)).
+(** Promotion splits wide accesses and then renames slots along the
+    dominator tree. Both passes keep an instruction property if the
+    replacements they emit have it. *)
+Section Traversal.
+Variable keep : term -> Prop.
+Hypothesis split_step : forall splits addrs counts fuel k i n, keep i ->
+  Forall keep (fst (split_inst splits addrs counts fuel k i n)).
+Hypothesis store_value : forall i w v a, keep i -> store_parts i = Some (w,v,a) -> operand v.
+Hypothesis load_step : forall d k t op v, load_op t k = Some op -> operand v -> keep (let_term d k op [v]).
+Hypothesis shift_step : forall d v w, keep (let_term d (TAtom "w") (TAtom "shr") [v;w]).
+
+Lemma split_all filc splits addrs counts fuel bs : Forall (holds keep) bs ->
+  Forall (holds keep) (fst (split_words filc splits addrs counts fuel bs)).
 Proof.
   intro A. unfold split_words. cbn [fst]. unfold rev'. rewrite <- rev_alt. apply Forall_rev.
-  eapply folded with (P:=holds input) (Q:=fun st => Forall (holds input) (fst st)); [|exact A|constructor].
+  eapply folded with (P:=holds keep) (Q:=fun st => Forall (holds keep) (fst st)); [|exact A|constructor].
   intros st b H B. constructor; [|exact H]. unfold holds. cbn [tb_insts]. rewrite <- rev_alt. apply Forall_rev.
-  eapply folded with (P:=input) (Q:=fun st => Forall input (fst st)); [|exact B|constructor].
-  intros s i G I. cbn [fst]. rewrite rev_append_rev,Forall_app. split; [apply Forall_rev,split_one; exact I|exact G].
+  eapply folded with (P:=keep) (Q:=fun st => Forall keep (fst st)); [|exact B|constructor].
+  intros s i G I. cbn [fst]. rewrite rev_append_rev,Forall_app. split; [apply Forall_rev,split_step; exact I|exact G].
 Qed.
 
 Lemma zeros cur vs : table operand cur ->
@@ -58,32 +69,33 @@ Proof.
   intros. apply add; [assumption|intros n E; discriminate].
 Qed.
 
-Definition state (r : nmap term * list term) := table operand (fst r) /\ Forall input (snd r).
-Lemma rename slots alloc cur i : table operand cur -> input i -> success state (inst_renamed slots alloc cur i).
+Definition state (r : nmap term * list term) := table operand (fst r) /\ Forall keep (snd r).
+Lemma rename slots alloc cur i : table operand cur -> keep i -> success state (inst_renamed slots alloc cur i).
 Proof.
   intros C I. unfold inst_renamed. assert (K : state (cur,[i])) by (split; [exact C|now constructor]).
   destruct (let_parts i) as [[[[d k] o] vs]|].
   - destruct (if is_alloc o then _ else _); [split; [apply zeros; exact C|constructor]|].
     destruct (existsb _ _); [split; [exact C|constructor]|]. destruct (load_parts i) as [[[[u kl] t] x]|]; [|exact K].
     destruct (nm_find x slots) as [[var shift]|]; [|exact K]. destruct (nm_find var cur) eqn:V; [|exact Logic.I].
-    destruct (load_op _ _); [|exact Logic.I]. destruct (Z.eqb shift 0).
-    + split; [exact C|constructor; [apply single; exact (C _ _ V)|constructor]].
+    destruct (load_op _ _) eqn:Op; [|exact Logic.I]. destruct (Z.eqb shift 0).
+    + split; [exact C|constructor; [eapply load_step; [exact Op|exact (C _ _ V)]|constructor]].
     + match goal with |- success _ (match ?p with _ => _ end) => destruct p end; [|exact Logic.I].
-      split; [exact C|constructor; [apply binary|constructor; [apply single; intros n E; discriminate|constructor]]].
+      split; [exact C|]. constructor; [apply shift_step|]. constructor; [|constructor].
+      eapply load_step; [exact Op|intros n E; discriminate].
   - destruct (store_parts i) as [[[w v] a]|] eqn:S; [|exact K]. destruct (tmp_name a) as [|x [|]]; try exact K.
-    destruct (nm_find x slots) as [[var shift]|]; [|exact K]. split; [apply add; [exact C|exact (proj2 I _ _ _ S)]|constructor].
+    destruct (nm_find x slots) as [[var shift]|]; [|exact K]. split; [apply add; [exact C|eapply store_value; eassumption]|constructor].
 Qed.
 
-Definition good (r : renamed) := holds input (fst r).
+Definition good (r : renamed) := holds keep (fst r).
 Definition valid (block : name -> nmap term -> option (nmap term * renamed)) :=
   forall l cur, table operand cur -> success (fun r => table operand (fst r) /\ good (snd r)) (block l cur).
-Lemma block_ok slots alloc phi by_label succs : table (holds input) by_label ->
+Lemma block_ok slots alloc phi by_label succs : table (holds keep) by_label ->
   valid (block_renamed slots alloc phi by_label succs).
 Proof.
   intros B l cur C. unfold block_renamed. destruct (nm_find l by_label) as [b|] eqn:F; [|exact I].
   match goal with |- success _ (match ?run with _ => _ end) =>
     assert (R : success state run); [|destruct run as [r|]; [|exact I]] end.
-  - eapply folded with (P:=input); [|exact (B _ _ F)|].
+  - eapply folded with (P:=keep); [|exact (B _ _ F)|].
     + intros [s|] i H G; [|exact I]. destruct H as [M A]. pose proof (rename slots alloc _ _ M G) as V.
       cbn beta iota zeta. destruct (inst_renamed _ _ _ _) as [o|]; [|exact I]. destruct V as [T L].
       split; [exact T|]. cbn [snd]. rewrite rev_append_rev,Forall_app. split; [now apply Forall_rev|exact A].
@@ -103,8 +115,8 @@ Proof.
   intros [d|] k A _; [now apply IH|exact I].
 Qed.
 
-Lemma roots rs addrs counts fuel bs g idom ys : Forall (holds input) bs ->
-  promote_roots rs addrs counts fuel bs g idom = Some ys -> Forall (holds input) ys.
+Lemma roots rs addrs counts fuel bs g idom ys : Forall (holds keep) bs ->
+  promote_roots rs addrs counts fuel bs g idom = Some ys -> Forall (holds keep) ys.
 Proof.
   intro A. unfold promote_roots.
   match goal with |- context [Liveness.live_rounds ?k ?step ?m] => generalize (Liveness.live_rounds k step m) end.
@@ -125,19 +137,19 @@ Proof.
     destruct (block _ _) as [r|]; [|exact I]. constructor; [exact (proj2 U)|exact H].
   - refine (mapped _ _ _ _ _ _ A E). intros b y _ Y.
     match type of Y with context [nm_find ?l (nm_of_list ?ps)] =>
-      assert (M : table (holds input) (nm_of_list ps)) by (apply build,Forall_map; exact All);
+      assert (M : table (holds keep) (nm_of_list ps)) by (apply build,Forall_map; exact All);
       destruct (nm_find l (nm_of_list ps)) eqn:F; [|discriminate] end.
     injection Y as <-. exact (M _ _ F).
 Qed.
 
-Lemma promote filc params bs ys : Forall (holds input) bs ->
-  promote_blocks filc params bs = Some ys -> Forall (holds input) ys.
+Lemma promote filc params bs ys : Forall (holds keep) bs ->
+  promote_blocks filc params bs = Some ys -> Forall (holds keep) ys.
 Proof.
   intros A E. unfold promote_blocks in E. destruct (calls_setjmp _); [now injection E as <- |].
   destruct (negb _); [now injection E as <- |]. destruct (promotable _ _ _) as [an|]; [|discriminate].
   match type of E with (match ?split with _ => _ end) = _ =>
     destruct split as [[[bs' an']|]|] eqn:S; [| |discriminate] end.
-  1: assert (H : Forall (holds input) bs').
+  1: assert (H : Forall (holds keep) bs').
     { destruct (split_roots _ _ _) as [|r rs]; [discriminate|].
       match type of S with (match ?test with _ => _ end) = _ => destruct test; [|discriminate] end.
       destruct (promotable _ _ _); [|discriminate]. destruct (_ && _); [|discriminate].
@@ -147,6 +159,7 @@ Proof.
     match type of E with (match ?test with _ => _ end) = _ => destruct test as [[g idom]|] end;
     [eapply roots; eassumption|now injection E as <-].
 Qed.
+End Traversal.
 
 Lemma forget src : source N input src -> source N (original N) src.
 Proof.
@@ -161,6 +174,55 @@ Theorem final mode src md : source N input src -> final_module mode src = Some m
 Proof.
   intros H E. unfold final_module in E. destruct (promote_module src) eqn:P; [|discriminate].
   destruct (Copy.copy_module _) eqn:C; [|discriminate].
-  exact (checked N mode _ _ (pass N _ _ _ _ (copies N) (forget _ (pass N _ _ _ _ promote H P)) C) E).
+  refine (checked N mode _ _ (pass N _ _ _ _ (copies _ (instruction N)) (forget _ (pass N _ _ _ _ _ H P)) C) E).
+  apply promote; [exact split_one| | |].
+  - intros i w v a I. exact (proj2 I w v a).
+  - intros d k ty op v _. apply single.
+  - intros. apply binary.
 Qed.
 End Names.
+
+(** Splitting a word introduces shifts, arithmetic and ordinary loads
+    and stores. Reading a promoted slot needs only a copy or an extension. *)
+Lemma unstaged_split splits addrs counts fuel k i n : unstaged i ->
+  Forall unstaged (fst (split_inst splits addrs counts fuel k i n)).
+Proof.
+  intro H. unfold split_inst. destruct (store_parts i) as [[[w v] a]|].
+  - destruct (_ && _); [repeat constructor|now constructor].
+  - destruct (load_parts i) as [[[[d kl] t] x]|]; [|now constructor].
+    destruct (_ && _); [|now constructor]. repeat constructor; cbn; intuition discriminate.
+Qed.
+
+Lemma unstaged_load d k t op v : load_op t k = Some op -> unstaged (let_term d k op [v]).
+Proof.
+  destruct t; try discriminate. cbn [load_op]. intro E.
+  repeat match type of E with (if ?b then _ else _) = _ => destruct b; try discriminate end;
+    injection E as <-; cbn; intuition discriminate.
+Qed.
+
+Theorem unstaged_passes N src mid dst : source N unstaged src -> promote_module src = Some mid ->
+  Copy.copy_module mid = Some dst -> source N unstaged dst.
+Proof.
+  intros H P C. refine (unstaged_copy N _ _ (pass N _ _ _ _ _ H P) C).
+  apply (promote (fun _ => True) unstaged); [exact unstaged_split| | |].
+  - intros i w v a _ _ n _. exact I.
+  - intros d k t op v E _. exact (unstaged_load d k t op v E).
+  - intros. exact I.
+Qed.
+
+(** The optimizing frontend has already promoted local objects. The
+    other path promotes them here. In either case we can recover the
+    module just before the first check optimization runs. *)
+Theorem before_optimization (opt : bool) mode src md : source (fun _ => True) unstaged src ->
+  (if opt then checked_final else final_module) mode src = Some md ->
+  exists initial, FreshChecks.unstaged_checks_module initial = true /\ md = Checks.checks_module mode initial.
+Proof.
+  intros U Final.
+  assert (Copied : exists dst, source (fun _ => True) unstaged dst /\ checked_final mode dst = Some md).
+  { destruct opt; [now exists src|]. unfold final_module in Final.
+    destruct (promote_module src) eqn:P; [|discriminate]. destruct (Copy.copy_module _) eqn:C; [|discriminate].
+    eexists. split; [exact (unstaged_passes _ _ _ _ U P C)|exact Final]. }
+  destruct Copied as (dst & Clean & Run). unfold checked_final in Run.
+  destruct (pizlonate_module dst) eqn:R; [|discriminate]. destruct (decode_module _) eqn:D; [|discriminate].
+  injection Run as <-. eexists. split; [exact (before_checks _ _ _ Clean R D)|reflexivity].
+Qed.

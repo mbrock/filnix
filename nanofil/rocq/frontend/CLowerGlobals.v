@@ -12,7 +12,7 @@ Local Open Scope string_scope.
 Local Open Scope list_scope.
 
 Lemma global_name s : clean (ir_global s).
-Proof. constructor; [intros _ n [= <-]; reflexivity|assemble]. Qed.
+Proof. constructor; [intros _ n [= <-]; reflexivity|reflexivity|assemble]. Qed.
 
 Lemma temporary s : clean (ir_tmp s).
 Proof. unfold ir_tmp. assemble. Qed.
@@ -167,7 +167,7 @@ Proof.
   intros Eval Fixed Promote E R C P actual.
   assert (A : Forall clean actual) by (apply padding; [eapply arguments; eassumption|constructor]).
   split.
-  - unfold ir_call. apply compound; [discriminate|]. constructor; [exact R|]. constructor; [exact C|]. constructor; [now apply sequence|constructor].
+  - unfold ir_call. apply compound; [discriminate|reflexivity|]. constructor; [exact R|]. constructor; [exact C|]. constructor; [now apply sequence|constructor].
   - intros copies Map. exact (CGlobalTerms.param_copies _ _ _ P A Map).
 Qed.
 

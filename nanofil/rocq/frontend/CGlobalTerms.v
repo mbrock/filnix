@@ -11,10 +11,15 @@ Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope list_scope.
 
+(** Only the backend may introduce these checks. We exclude their
+    application heads even inside arguments that inlining can copy. *)
+Definition staged f := existsb (String.eqb f) GetterSource.staged_heads.
+
 Inductive clean : term -> Prop :=
 | integer z : clean (TInt z)
 | symbol s : clean (TAtom s)
-| compound f xs : (f = "global" -> forall n, xs = [n] -> atom n) -> Forall clean xs -> clean (TApp f xs)
+| compound f xs : (f = "global" -> forall n, xs = [n] -> atom n) ->
+    staged f = false -> Forall clean xs -> clean (TApp f xs)
 | sequence xs : Forall clean xs -> clean (TList xs).
 
 Ltac unpack := repeat match goal with
@@ -37,13 +42,13 @@ Proof. destruct x; intro H; first [exact H|constructor]. Qed.
 Lemma renamed p t : clean t -> clean (rename_temps p t).
 Proof.
   induction t as [t A] using deep. destruct t as [| |f xs|xs]; try solve [intro; constructor].
-  - cbn in A. intro H. inversion H as [| |? ? G B|]; subst.
+  - cbn in A. intro H. inversion H as [| |? ? G S B|]; subst.
     assert (M : Forall clean (map (rename_temps p) xs)).
     { apply Forall_map. rewrite Forall_forall in *. auto. }
-    destruct xs as [|x [|y rest]]; [assemble| |constructor; [intros; discriminate|exact M]].
+    destruct xs as [|x [|y rest]]; [assemble| |constructor; [intros; discriminate|exact S|exact M]].
     cbn [rename_temps]. destruct (String.eqb f "tmp").
-    + unpack. constructor; [discriminate|]. constructor; [now apply prefixed|constructor].
-    + constructor; [|exact M]. intros E n [= <-]. specialize (G E x eq_refl).
+    + unpack. constructor; [discriminate|reflexivity|]. constructor; [now apply prefixed|constructor].
+    + constructor; [|exact S|exact M]. intros E n [= <-]. specialize (G E x eq_refl).
       destruct x; try discriminate. reflexivity.
   - cbn in A. intro H. unpack. constructor. apply Forall_map. rewrite Forall_forall in *. auto.
 Qed.

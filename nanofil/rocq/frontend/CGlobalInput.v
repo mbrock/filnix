@@ -40,12 +40,45 @@ Proof.
   cbn [store_parts] in E. destruct (String.eqb _ _); [|discriminate]. injection E as <- <- <-. unpack. now apply operand.
 Qed.
 
+(** Each instruction in an encoded block inherits the property of
+    the whole function. The two uses below ask different questions
+    about the same list of instructions. *)
+Lemma block (P : term -> Prop) (step : forall i, clean i -> P i) b :
+  clean b -> in_block P b.
+Proof.
+  destruct b as [| |g [|l [|ph [|[| | |ins] [|j [|]]]]]|]; try easy.
+  intro B. unpack. eapply Forall_impl; [apply step|assumption].
+Qed.
+
 Theorem input opt m : named m -> program m -> source atom (needed opt) m.
 Proof.
   destruct m as [| |f [|[| | |xs] [|]]|]; try easy. intros K A. apply Forall_forall. intros i I.
   pose proof (proj1 (Forall_forall _ _) K i I) as N. pose proof (proj1 (Forall_forall _ _) A i I) as C.
   destruct i as [| |h [|n [|lk [|r [|ps [|[| | |bs] [|]]]]]]|]; try easy.
   intro. split; [exact N|]. cbn [code] in C. unpack. eapply Forall_impl with (P:=clean); [|assumption].
-  intros [| |g [|l [|ph [|[| | |ins] [|j [|]]]]]|] B; try easy.
-  unpack. eapply Forall_impl; [apply instruction|assumption].
+  exact (block _ (instruction opt)).
+Qed.
+
+(** Only an operation in a let instruction can introduce a staged
+    check. A function or variable may have the same name. *)
+Lemma operation i : clean i -> GetterSource.unstaged i.
+Proof.
+  destruct i as [| |h xs|]; try easy. intro H. unfold GetterSource.unstaged.
+  repeat match goal with
+  | |- match xs with _ => _ end => fail 1
+  | |- match ?v with _ => _ end => destruct v; try exact I
+  end.
+  destruct xs as [|d [|k [|[| |f args|] [|vs [|]]]]]; try exact I.
+  unpack. intro Member.
+  assert (S : staged f = true) by (apply existsb_exists; exists f; now rewrite String.eqb_refl).
+  congruence.
+Qed.
+
+Theorem unstaged m : program m -> source (fun _ => True) GetterSource.unstaged m.
+Proof.
+  destruct m as [| |f [|[| | |xs] [|]]|]; try easy. intro A.
+  eapply Forall_impl; [|exact A]. intros i C.
+  destruct i as [| |h [|n [|lk [|r [|ps [|[| | |bs] [|]]]]]]|]; try easy.
+  intro. split; [exact I|]. cbn [code] in C. unpack.
+  eapply Forall_impl; [apply block; exact operation|assumption].
 Qed.

@@ -3,22 +3,32 @@
     The linker chooses where the files go and which definition answers
     each request for a symbol. *)
 From Stdlib Require Import List ZArith.
-From Backend Require Import Asm Amd64Compiled Amd64AuditCompiler.
-From Backend Require CertifiedImage CertifiedShared Compile Encode GetterSource GetterPromotion
+From Backend Require Import Asm Amd64Compiled Amd64AuditCompiler Amd64AuditOptimized.
+From Backend Require CertifiedImage CertifiedShared Checks Compile Encode GetterSource GetterPromotion
   Gimso ImageBuild ImageEnvironment ImageLines ImageResume Joint JointStructure Ownership Regs
   SelectCrossEdge SelectGetterLink SelectValidated.
-From Frontend Require Import CAudit CGetterInput CGlobalHandoff.
+From Frontend Require Import CAudit CGlobalHandoff.
+From Frontend Require CGlobalInput.
 Local Open Scope Z_scope.
 
 (** We ask only for the results of ordinary compilation and encoding.
     A file need not carry a certificate or a proof about its names. *)
-Definition compiled md listing :=
-  exists opts levels c23 file input opt src mode ps os pad obj,
+Definition compiled_by mode md listing :=
+  exists opts levels c23 file input opt src ps os pad obj,
     prepare_chars opts levels c23 file input = InputIR opt src /\
-    (if opt then Compile.checked_lines_allocated_checks else Compile.cc_allocated_checks) mode src = Compile.Pieces ps /\
+    allocate_ir opt mode src = Compile.Pieces ps /\
     force_pieces ps = Some os /\ listing = output_lines os /\
     Encode.encode_lines pad listing = inl obj /\
     (if opt then checked_final else final_module) mode src = Some md.
+
+Definition compiled md listing := exists mode, compiled_by mode md listing.
+
+(** The driver returns pieces of assembly. Its success also identifies
+    the validated module that the linker needs for replay. *)
+Lemma allocated opt mode src ps : allocate_ir opt mode src = Compile.Pieces ps ->
+  exists md, (if opt then checked_final else final_module) mode src = Some md /\
+    Gimso.validated md /\ ps = Regs.module_code_allocated md.
+Proof. destruct opt; [apply checked_allocated_valid|apply allocated_valid]. Qed.
 
 (** The compiler's choice of passes determines which global operands
     can reach a copy. In both cases the final module uses string names
@@ -28,18 +38,59 @@ Lemma file_facts md listing : compiled md listing ->
   (exists os, force_pieces (Regs.module_code_allocated md) = Some os /\ listing = output_lines os) /\
   (exists pad obj, Encode.encode_lines pad listing = inl obj).
 Proof.
-  intros (opts & levels & c23 & file & input & opt & src & mode & ps & os & pad & obj &
+  intros (mode & opts & levels & c23 & file & input & opt & src & ps & os & pad & obj &
     Ready & Ordinary & Built & Same & Enc & Final).
   unfold prepare_chars,prepare_tokens in Ready. destruct (CLex.lex_chars file input); try discriminate.
   destruct (CParse.c_parse _) as [items|]; [|discriminate].
-  pose proof (proj1 (handoff _ _ _ _ _ Ready) (translation _ _ _ _ _ Ready)) as Names.
-  assert (Valid : Gimso.validated md /\ ps = Regs.module_code_allocated md).
-  { destruct opt.
-    - destruct (checked_allocated_valid _ _ _ Ordinary) as (m & E & R). rewrite Final in E. now injection E as <-.
-    - destruct (allocated_valid _ _ _ Ordinary) as (m & E & R). rewrite Final in E. now injection E as <-. }
-  destruct Valid as [V ->]. split; [exact V|]. split.
+  destruct (chosen _ _ _ _ _ Ready) as [Keys Program].
+  pose proof (CGlobalInput.input opt _ Keys Program) as Names.
+  destruct (allocated _ _ _ _ Ordinary) as (m & E & V & ->). rewrite Final in E. injection E as <-.
+  split; [exact V|]. split.
   - destruct opt; [exact (GetterSource.checked _ _ _ _ Names Final)|exact (GetterPromotion.final _ _ _ _ Names Final)].
   - split; [now exists os|now exists pad,obj].
+Qed.
+
+(** Both default pipelines retain the reads that register allocation
+    expects. The linker can therefore reproduce the AMD64 listing
+    before it knows which files will supply the imported functions. *)
+Theorem replay opts levels c23 file input opt src mode ps os pad obj :
+  prepare_chars opts levels c23 file input = InputIR opt src ->
+  allocate_ir opt mode src = Compile.Pieces ps -> force_pieces ps = Some os ->
+  Encode.encode_lines pad (output_lines os) = inl obj ->
+  mode <> Checks.CMGuard -> mode <> Checks.CMHoist ->
+  exists md, (if opt then checked_final else final_module) mode src = Some md /\
+    ImageBuild.replay md (output_lines os) = true.
+Proof.
+  intros Ready Ordinary Built Enc Guard Hoist.
+  destruct (allocated _ _ _ _ Ordinary) as (md & Final & V & ->). exists md. split; [exact Final|].
+  unfold prepare_chars,prepare_tokens in Ready. destruct (CLex.lex_chars file input); try discriminate.
+  destruct (CParse.c_parse _) as [items|]; [|discriminate].
+  pose proof (CGlobalInput.unstaged _ (proj2 (chosen _ _ _ _ _ Ready))) as Clean.
+  destruct (GetterPromotion.before_optimization opt mode _ _ Clean Final) as (initial & U & ->).
+  exact (CertifiedImage.pipeline _ _ _ _ _ U Guard Hoist V Built Enc).
+Qed.
+
+(** Each file may choose its own check optimizations. Outside guard
+    insertion and limit hoisting, the first image check asks only
+    about the layout and the symbol table. The linker checks the
+    bodies and their calls separately. *)
+Theorem placement table base source listing points count :
+  (forall i, (i < count)%nat -> exists mode, compiled_by mode (source i) (listing i) /\
+    mode <> Checks.CMGuard /\ mode <> Checks.CMHoist) ->
+  (ImageBuild.check table base source listing points count = true <->
+   0 <= base < 2^48 /\ forall i, (i < count)%nat ->
+     ImageLines.checked (listing i) (points i) = true /\
+     (forall n s, nth_error (listing i) n = Some (Label (LSym s)) ->
+       ImageEnvironment.symbol table i s = Some (base + ImageLines.offset (points i) n)) /\
+     exists env, ImageEnvironment.candidate table ImageBuild.inert i (source i) = Some env).
+Proof.
+  intro Files. apply CertifiedImage.placement. intros i I.
+  destruct (Files i I) as (mode & File & Guard & Hoist).
+  destruct File as (opts & levels & c23 & file & input & opt & src & ps & os & pad & obj &
+    Ready & Ordinary & Built & Same & Enc & Final).
+  rewrite Same in Enc |- *.
+  destruct (replay _ _ _ _ _ _ _ _ _ _ _ _ Ready Ordinary Built Enc Guard Hoist) as (md & E & Replay).
+  rewrite Final in E. now injection E as <-.
 Qed.
 
 (** The linker supplies byte offsets. The compiler can choose the

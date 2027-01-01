@@ -176,7 +176,7 @@ Proof.
     eapply Forall_impl; [|exact H]. intros [os t] T. cbn [snd] in T.
     destruct t as [| |f [|d [|k [|[| | |es] [|]]]]|]; try exact T.
     unfold fix_phi. cbv beta iota zeta. destruct (String.eqb _ _); [|exact T].
-    cbn [snd]. unpack. constructor; [intros; discriminate|].
+    cbn [snd]. unpack. constructor; [intros; discriminate|assumption|].
     constructor; [assumption|]. constructor; [assumption|]. constructor; [|constructor].
     constructor. apply Forall_map. eapply Forall_impl; [|eassumption].
     intros e E. destruct e as [| |ef [|[|l| |] [|v [|]]]|]; try exact E.

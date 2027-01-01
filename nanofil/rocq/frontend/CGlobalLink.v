@@ -42,15 +42,15 @@ Qed.
 Lemma references fin t : clean t -> clean (rename_refs_term fin t).
 Proof.
   induction t as [t A] using deep. destruct t as [| |f xs|xs]; try solve [intro; constructor].
-  - cbn in A. intro H. inversion H as [| |? ? G B|]; subst.
+  - cbn in A. intro H. inversion H as [| |? ? G S B|]; subst.
     assert (M : Forall clean (map (rename_refs_term fin) xs)).
     { apply Forall_map. rewrite Forall_forall in *. auto. }
     assert (Default : clean (TApp f (map (rename_refs_term fin) xs))).
-    { constructor; [|exact M]. intros E n Eq. destruct xs as [|x [|y rest]]; try discriminate.
+    { constructor; [|exact S|exact M]. intros E n Eq. destruct xs as [|x [|y rest]]; try discriminate.
       injection Eq as <-. specialize (G E x eq_refl). destruct x; try discriminate. reflexivity. }
     destruct xs as [|x [|y [|z rest]]]; [exact Default| | |destruct x; exact Default].
     + destruct x; try exact Default. cbn [rename_refs_term]. destruct (_ || _); [|exact H].
-      constructor; [intros _ n [= <-]; reflexivity|assemble].
+      constructor; [intros _ n [= <-]; reflexivity|exact S|assemble].
     + destruct x; try exact Default. cbn [rename_refs_term]. destruct (String.eqb _ _); [|exact Default].
       unpack. assemble.
   - cbn in A. intro H. unpack. constructor. apply Forall_map. rewrite Forall_forall in *. auto.
