@@ -58,7 +58,7 @@ Definition tests nested ps marker os functions sample :=
   PortableStart.check_by image wider runtime V start ok nested (ColdMemory.shadows data ps) hs
     (ColdMemory.payload s ps) v label f n a abort shared extra ks e frames gs marker os functions sample.
 
-(** The loader collects the tables once from the compiler's plans.
+(** The loader uses the IR to find which tables each file requests.
     It checks those same rows against the packet that the caller sends,
     including the environment pointer that the first function never receives. *)
 Definition isolated (ps : list ColdMemory.patch) :=

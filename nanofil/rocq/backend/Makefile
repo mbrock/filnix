@@ -607,7 +607,7 @@ AMD64 = Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Asm Amd64Xmm Amd64Tota
   SelectObligations ColdStartup ColdStartupControl SelectOrigin SelectChoice SelectChoiceItems \
   ColdImage ColdNamed FixedPolicy ColdFixedExternal ColdFastSupply \
   ColdRemoteExternal ColdNested \
-  ColdPlan ColdPlanScan ColdPortable ColdStandard ColdPortableSafety ColdExtent \
+  ColdPlan ColdSourcePlan ColdPlanScan ColdPortable ColdStandard ColdPortableSafety ColdExtent \
   CallLocations CallLocationsControl CallNormalize ScalarSaved \
   ScalarInventory ScalarInventoryControl ScalarFrame ScalarFrameControl SelectResidual SelectDischarge \
   SelectJumpRead SelectJumpInput SelectBufferInputs SelectDataChecks SelectValidExit SelectBranchChecks \

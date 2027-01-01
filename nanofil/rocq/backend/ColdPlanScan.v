@@ -1,12 +1,12 @@
 (** The loader needs to know which files call a table's [[getter]].
     Instead of searching the assembly for each table, we collect the
-    getter symbols once per file from the compiler's plans. The loader
+    getter symbols once per file from the IR. The loader
     still checks each request against the original name and provider. *)
 From Stdlib Require Import List String Bool ZArith.
 From Stdlib Require Fin.
 From Nanofil Require Import Term.
 From Backend Require Import SelectCrossEdge ImageViews.
-From Backend Require ColdPlan ColdScan DirectProvider Frozen Gimso ImageBuild ImageEnvironment Ownership.
+From Backend Require ColdSourcePlan ColdScan DirectProvider Frozen Gimso ImageBuild ImageEnvironment Ownership.
 Import ListNotations.
 
 Section Scan.
@@ -20,12 +20,12 @@ Context (raw : id -> file) (locate : Z -> option (id * nat))
 
 (** Two declarations can name the same table. Each gets its own turn
     in declaration order, even if the file calls the getter many times.
-    When there are no candidates, we can skip lowering altogether. *)
+    When there are no candidates, we can skip the scan altogether. *)
 Definition requests :=
   match ColdScan.names raw V providers with
   | [] => []
   | names => flat_map (fun i =>
-      let targets := ColdPlan.inventory (program (raw i)) in
+      let targets := ColdSourcePlan.inventory (program (raw i)) in
       flat_map (fun n => if existsb (String.eqb (DirectProvider.sym_of n)) targets
         then ColdScan.request raw locate relocate V providers T data hs s frames gs i n
         else []) names) (Ownership.enumerate count)
@@ -43,7 +43,7 @@ Proof.
   unfold requests,ColdScan.requests. destruct (ColdScan.names raw V providers) as [|n ns].
   - induction (Ownership.enumerate count); simpl; auto.
   - apply flat_map_ext. intro i. apply flat_map_ext. intro k.
-    now rewrite <- (ColdPlan.calls_exact raw V providers i k (compiled i)).
+    now rewrite <- (ColdSourcePlan.calls_exact raw V providers i k (compiled i)).
 Qed.
 
 Theorem inventory_exact :
