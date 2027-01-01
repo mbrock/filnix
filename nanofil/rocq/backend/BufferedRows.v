@@ -4,13 +4,13 @@ From Stdlib Require Import List Bool.
 From Nanofil Require Import Syntax Semantics.
 From Backend Require Import Asm Regs Amd64Machine Amd64Flow Amd64File Amd64AuditCompiler Amd64Compiled
   Located LocatedAllocation Gimso SelectTerms SelectRuntime SelectDriver SelectRouting SelectRep Amd64Labels.
-From Backend Require Dispatch BufferedOrigin PacketRoot BufferEntry OpenLocated Ledger.
+From Backend Require Dispatch BufferedOrigin PacketRoot BufferEntry OpenLocated Ledger BufferedSlots.
 From Backend Require FixedAnchor FixedActivation BufferedFrame BufferedCut BufferedLet BufferedPositionRows BufferedPlain BufferedAdd BufferedCounts BufferedInteger BufferedMath BufferedReal BufferedSpan BufferedSplitConvert.
 Import ListNotations.
 
-Definition shared := firstn 20 (skipn 2 Dispatch.plain) ++ firstn 2 (skipn 31 Dispatch.plain) ++
-  firstn 3 (skipn 37 Dispatch.plain).
-Lemma count : length shared = 25. Proof. reflexivity. Qed.
+Definition shared := firstn 21 (skipn 2 Dispatch.plain) ++ firstn 2 (skipn 32 Dispatch.plain) ++
+  firstn 3 (skipn 38 Dispatch.plain).
+Lemma count : length shared = 26. Proof. reflexivity. Qed.
 Section Image.
 Context (E : OpenIR.effect) (w : world) (md : Syntax.module) (os : list (list (list line)))
   {rt : linkage} (a : addresses rt (output_lines os)) (ge : genv) (m : routing a) (result : FileCall.exit_contract).
@@ -33,6 +33,8 @@ Proof.
   constructor; [apply BufferedMath.run_staged_by; assumption|].
   constructor; [apply BufferedMath.run_shortcut_by; assumption|].
   constructor; [apply BufferedCounts.run_divide_by; assumption|].
+  constructor; [exact (BufferedSlots.run_let_homes_by w md os a ge m SelectChoice.accepts (SelectChoice.stays m)
+    Valid Plain Keep Built (SelectChoice.form os md) (SelectChoice.local_step md a ge))|].
   constructor; [apply BufferedReal.run_float_by; assumption|].
   constructor; [apply BufferedReal.run_binary_float_by; assumption|].
   constructor; [apply BufferedReal.run_sign_by; assumption|].

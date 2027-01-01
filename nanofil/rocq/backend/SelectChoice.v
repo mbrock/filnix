@@ -152,20 +152,19 @@ Proof.
       now rewrite !Wide.
 Qed.
 
-(** Only the final move or spill advances the IR. The condition may
-    itself come from a long temporary, so we read it at class W. *)
-Theorem run_by {allow_locals : bool} {result : FileCall.exit_contract} {OutsideStep : OpenIR.effect}
-    w md outputs {rt} (a : addresses rt (output_lines outputs)) ge (route : routing a) :
-  validated md -> plain_module md -> no_dropped_reads md ->
-  force_pieces (module_code_allocated md) = Some outputs ->
-  (forall c l, SelectRuntime.ready w md c -> reached md ge c l -> located_operands (layout_of md) l) ->
-  linked_preserving_by w md outputs a ge allow_locals route (result:=result) family.
+Lemma stays {rt outputs} {a : addresses rt (output_lines outputs)} (route : routing a) :
+  forall x, family x = true -> stays_on route (emitted x).
 Proof.
-  intros V Plain Keep Built Typed. apply (run_let_homes_by w md outputs a ge route accepts); [|exact V|exact Plain|exact Keep|exact Built|exact Typed| |].
-  { apply let_stays. intros rc d k op args Ok.
-    destruct (shape _ _ _ _ _ Ok) as (half & t & x & y & r & p & q & -> & -> & -> & _).
-    destruct half; reflexivity. }
-  - intros item ord eb off idx d k o args Act Ok.
+  apply let_stays. intros rc d k op args Ok.
+  destruct (shape _ _ _ _ _ Ok) as (half & t & x & y & r & p & q & -> & -> & -> & _).
+  destruct half; reflexivity.
+Qed.
+
+Lemma form outputs md item ord eb off idx d k o args :
+  action item = Instruction ord eb off (EPlain idx (PInst (FPlain (Let d k o args)))) ->
+  accepts (context item) d k o args = true -> scalar_class k /\ resumes outputs md item = [].
+Proof.
+    intros Act Ok.
     destruct (shape _ _ _ _ _ Ok) as (half & t & x & y & r & p & q & -> & -> & -> & _).
     split; [left; destruct half; auto|]. apply no_resumes. unfold emitted. rewrite Act,lines.
     unfold core. repeat rewrite Forall_app. repeat split; try apply stage_form.
@@ -173,7 +172,22 @@ Proof.
     + repeat constructor.
     + destruct (nm_find d _); repeat constructor.
     + unfold write_back,slot_store,with_slot. destruct (nm_find d _); [|destruct (slot _ _)]; repeat constructor.
-  - intros c entry pl rc idx f st locals cs b locs rest j m fuel d k o args u sy lo pm Skip Ok Plan Context Member Unique Home Input.
+Qed.
+
+(** Only the final move or spill advances the IR. The condition may
+    itself come from a long temporary, so we read it at class W. *)
+Lemma local_step md {rt code} (a : addresses rt code) ge contract c entry pl rc idx f st locals cs b locs rest j m fuel d k o args u :
+  let sy := Abi.module_symbols md in let lo := layout_of md in let pm := lo_place lo f in
+  prepared_insts locs = [] -> accepts rc d k o args = true -> Abi.lower_function sy f = Some pl -> allocated_context sy f pl = Some rc ->
+  In (d,k) (pm_temps pm) -> (forall t, In (d,t) (pm_temps pm) -> t = k) ->
+  (has_location rc d = true -> integer_destination pm rc c entry m u d) ->
+  (forall classes n t, op_arg_classes o k = Some classes -> In (Tmp n,t) (combine args classes) ->
+    scalar_class t -> has_location rc n = true -> integer_input ge pm rc c entry m st u n t) ->
+  let i := Let d k o args in let ls := reinst_lines rc b (EPlain idx (PInst (FPlain i))) in
+  ls <> [] /\ private_impl contract md c entry a ge lo ls
+    (cursor f st locals cs b (i::locs ++ rest) j m fuel) u (after_let f locals cs b rest j m fuel).
+Proof.
+    intros sy lo pm Skip Ok Plan Context Member Unique Home Input.
     destruct (shape _ _ _ _ _ Ok) as (half & t & x & y & r & p & q & -> & -> & -> & Loc & T & X & Y).
     specialize (Input [W;int_class half;int_class half]).
     assert (K : int_class half = W \/ int_class half = L) by (destruct half; auto).
@@ -191,4 +205,16 @@ Proof.
     + replace (integer_size (int_class half)) with (width half) by (destruct half; reflexivity).
       destruct (_ =? _); apply input_range.
     + unfold pm,lo in *. destruct half; cbn -[value_x view lo_place read_input] in A,B,C |- *; rewrite A,B,C; reflexivity.
+Qed.
+
+Theorem run_by {allow_locals : bool} {result : FileCall.exit_contract} {OutsideStep : OpenIR.effect}
+    w md outputs {rt} (a : addresses rt (output_lines outputs)) ge (route : routing a) :
+  validated md -> plain_module md -> no_dropped_reads md ->
+  force_pieces (module_code_allocated md) = Some outputs ->
+  (forall c l, SelectRuntime.ready w md c -> reached md ge c l -> located_operands (layout_of md) l) ->
+  linked_preserving_by w md outputs a ge allow_locals route (result:=result) family.
+Proof.
+  intros V Plain Keep Built Typed.
+  exact (run_let_homes_by w md outputs a ge route accepts (stays route) V Plain Keep Built Typed
+    (form outputs md) (local_step md a ge result)).
 Qed.

@@ -117,6 +117,7 @@ Proof.
   - apply (SelectInv.forget_regions mode). exact (SelectStaged.run_staged_by w md os a ge mode Valid Plain Keep Built Typed Origins x d l pc u H Site Cut Machine Inv).
   - apply (SelectInv.forget_regions mode). exact (SelectShortcut.run_shortcut_by w md os a ge mode Valid Plain Keep Built Typed Origins x d l pc u H Site Cut Machine Inv).
   - apply (SelectInv.forget_regions mode). exact (SelectDivide.run_divide_by w md os a ge mode Valid Plain Keep Built Typed Origins x d l pc u H Site Cut Machine Inv).
+  - apply (SelectInv.forget_regions mode). exact (SelectChoice.run_by w md os a ge mode Valid Plain Keep Built Typed Origins x d l pc u H Site Cut Machine Inv).
   - apply (SelectInv.forget_regions mode). exact (SelectFloat.run_float_by w md os a ge mode Valid Plain Keep Built Typed Origins x d l pc u H Site Cut Machine Inv).
   - apply (SelectInv.forget_regions mode). exact (SelectBinaryFloat.run_binary_float_by w md os a ge mode Valid Plain Keep Built Typed Origins x d l pc u H Site Cut Machine Inv).
   - apply (SelectInv.forget_regions mode). exact (SelectSign.run_sign_by w md os a ge mode Valid Plain Keep Built Typed Origins x d l pc u H Site Cut Machine Inv).

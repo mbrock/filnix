@@ -19,7 +19,7 @@ Definition plain : list (plan_item -> bool) :=
    SelectCompare.fam_compare; SelectPredicate.fam_predicate; SelectExtend.fam_extend;
    SelectWiden.fam_widen; SelectArith.fam_add; SelectALU.fam_alu; SelectCount.fam_shift;
    SelectMemoryALU.fam_spill; SelectThree.fam_three; SelectStaged.fam_staged;
-   SelectShortcut.fam_shortcut; SelectDivide.fam_divide; SelectFloat.fam_float;
+   SelectShortcut.fam_shortcut; SelectDivide.fam_divide; SelectChoice.family; SelectFloat.fam_float;
    SelectBinaryFloat.fam_binary_float; SelectSign.fam_sign; SelectParity.fam_parity;
    SelectTruncate.fam_truncate; SelectFence.fam_fence; SelectUnreachable.fam_unreachable;
    SelectLoadForm.fam_load; SelectPointerForm.fam_pointer_load; SelectStoreForm.fam_store;
@@ -76,6 +76,7 @@ Proof.
   - exact (SelectStaged.run_staged_by w md os a ge mode Valid Plain Keep Built Typed Origins).
   - exact (SelectShortcut.run_shortcut_by w md os a ge mode Valid Plain Keep Built Typed Origins).
   - exact (SelectDivide.run_divide_by w md os a ge mode Valid Plain Keep Built Typed Origins).
+  - exact (SelectChoice.run_by w md os a ge mode Valid Plain Keep Built Typed Origins).
   - exact (SelectFloat.run_float_by w md os a ge mode Valid Plain Keep Built Typed Origins).
   - exact (SelectBinaryFloat.run_binary_float_by w md os a ge mode Valid Plain Keep Built Typed Origins).
   - exact (SelectSign.run_sign_by w md os a ge mode Valid Plain Keep Built Typed Origins).

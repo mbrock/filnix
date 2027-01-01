@@ -53,7 +53,7 @@ Proof.
   assert (Rows : Forall handles Dispatch.plain).
   { constructor; [apply arrival; apply BufferedArrival.entry|].
     constructor; [apply arrival; apply BufferedBody.body|].
-    refine (proj2 (Forall_app _ _ _) (conj Words (_ : Forall handles (skipn 22 Dispatch.plain)))).
+    refine (proj2 (Forall_app _ _ _) (conj Words (_ : Forall handles (skipn 23 Dispatch.plain)))).
     constructor; [intros x l p u b S K R A N P B O; exact (BufferedUnreachable.row w md os a ge m Unique Built x c b l p u Test O S N)|].
     constructor; [intros x l p u b S K R A N P B O; exact (BufferedLoad.load w md os a ge m Unique Honest Built x c b l p u Test O S N P B)|].
     constructor; [intros x l p u b S K R A N P B O; exact (BufferedPointerLoad.pointer_load w md os a ge m Unique Honest Built x c b l p u Test O S R N P B)|].
@@ -63,12 +63,12 @@ Proof.
     constructor; [intros x l p u b S K R A N P B O; exact (BufferedTouch.touch w md os a ge m Unique Honest Built x c b l p u Test O S N P B)|].
     constructor; [intros x l p u b S K R A N P B O; exact (BufferedSnapshotRow.row w md os a ge m c Test Honest Built x l p u b S O N P B)|].
     constructor; [intros x l p u b S K R A N P B O; exact (BufferedConsume.row w md os a ge m c Test Honest Built Unique x l p u b S R O N P B)|].
-    refine (proj2 (Forall_app _ _ _) (conj Copies (_ : Forall handles (skipn 33 Dispatch.plain)))).
+    refine (proj2 (Forall_app _ _ _) (conj Copies (_ : Forall handles (skipn 34 Dispatch.plain)))).
     constructor; [intros x l p u b S K R A N P B O; exact (BufferedJump.row E w md os a ge m how c Built Unique Honest Test x l p u b S O N P B)|].
     constructor; [intros x l p u b S K R A N P B O; exact (BufferedBranch.branch E w md os a ge m how c Built Unique Honest Test x l p u b S R O N P B)|].
     constructor; [intros x l p u b S K R A N P B O; exact (BufferedPhi.row E w md os a ge m how c Built Unique Honest Test x l p u b S O N P B)|].
     constructor; [intros x l p u b S K R A N P B O; exact (BufferedPhi.scheduled E w md os a ge m how c Built Unique Honest Test x l p u b S O N P B)|].
-    refine (proj2 (Forall_app _ _ _) (conj Casts (_ : Forall handles (skipn 40 Dispatch.plain)))).
+    refine (proj2 (Forall_app _ _ _) (conj Casts (_ : Forall handles (skipn 41 Dispatch.plain)))).
     constructor; [intros x l p u b S K R A N P B O; exact (BufferedBranch.fused E w md os a ge m how c Built Unique Honest Test x l p u b S R O N P B)|].
     constructor; [intros x l p u b S K R A N P B O; exact (BufferedBranch.pair E w md os a ge m how c Built Unique Honest Test x l p u b S R O N P B)|].
     constructor; [apply arrival; exact (BufferedLocalAccess.local_access w md os a ge m Unique)|].

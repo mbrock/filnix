@@ -89,6 +89,9 @@ Proof.
     constructor; [apply handle; apply RootSlots.row; [apply RootMath.run_staged_by; assumption|exact Links|exact Test]|].
     constructor; [apply handle; apply RootSlots.row; [apply RootMath.run_shortcut_by; assumption|exact Links|exact Test]|].
     constructor; [apply handle; apply RootSlots.row; [apply RootCounts.run_divide_by; assumption|exact Links|exact Test]|].
+    constructor; [apply handle; apply RootSlots.row; [|exact Links|exact Test]|].
+    { exact (RootSlots.run_let_homes_by w md os a ge m SelectChoice.accepts (SelectChoice.stays m)
+        Vld Plain Keep Built (SelectChoice.form os md) (SelectChoice.local_step md a ge)). }
     constructor; [apply handle; apply RootSlots.row; [apply RootReal.run_float_by; assumption|exact Links|exact Test]|].
     constructor; [apply handle; apply RootSlots.row; [apply RootReal.run_binary_float_by; assumption|exact Links|exact Test]|].
     constructor; [apply handle; apply RootSlots.row; [apply RootReal.run_sign_by; assumption|exact Links|exact Test]|].

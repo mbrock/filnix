@@ -23,7 +23,7 @@ From Backend Require SelectLetRoute.
 From Backend Require SelectMapActive SelectMapLocal SelectMapEntry SelectMapFlow SelectMapKeep SelectAuxEntry SelectAuxRow.
 From Backend Require SelectLocalRun SelectLocalForm SelectLocalAccessRun SelectTouch SelectNullLoad.
 From Backend Require SelectLocalStart SelectLocalJump SelectLocalInit SelectRuntime SelectGate SelectSegmentsExample SelectPacket SelectCall SelectFlight SelectAdjust LocatedCuts SelectLocal.
-From Backend Require SelectCompare SelectExtend SelectArith SelectALU SelectCount SelectMemoryALU SelectThree SelectStaged SelectShortcut SelectDivide SelectFloat SelectTruncate
+From Backend Require SelectCompare SelectExtend SelectArith SelectALU SelectCount SelectMemoryALU SelectThree SelectStaged SelectShortcut SelectDivide SelectChoice SelectFloat SelectTruncate
   SelectTyped SelectBranch SelectGoto SelectPhi SelectLoadForm SelectLoad SelectStoreForm SelectStore SelectCasForm SelectCas SelectSpan SelectUnsigned SelectRestore SelectFence SelectUnreachable.
 From Backend Require SelectRoutes SelectFused SelectPair SelectFlags EmitOps Amd64EmitFusion SelectReport Amd64EmitListing.
 From Backend Require SelectPollStep SelectPollRun SelectPollPath SelectPollWindow SelectRetained SelectEdgeState SelectPhiMoves.
@@ -504,7 +504,7 @@ Definition family_with borrowed enabled (md : Syntax.module) x := fam_entry x ||
   SelectCompare.fam_compare x || SelectPredicate.fam_predicate x || SelectExtend.fam_extend x || SelectWiden.fam_widen x ||
   SelectArith.fam_add x || SelectALU.fam_alu x ||
   SelectCount.fam_shift x || SelectMemoryALU.fam_spill x || SelectThree.fam_three x || SelectStaged.fam_staged x || SelectShortcut.fam_shortcut x || SelectDivide.fam_divide x ||
-  SelectFloat.fam_float x || SelectBinaryFloat.fam_binary_float x || SelectSign.fam_sign x || SelectParity.fam_parity x ||
+  SelectChoice.family x || SelectFloat.fam_float x || SelectBinaryFloat.fam_binary_float x || SelectSign.fam_sign x || SelectParity.fam_parity x ||
   SelectTruncate.fam_truncate x || SelectSpan.fam_span x ||
   SelectUnsigned.fam_unsigned x || SelectRestore.fam_restore x || SelectFence.fam_fence x ||
   SelectUnreachable.fam_unreachable x || fam_fused x ||
@@ -4660,7 +4660,7 @@ Definition ordinary_tests : list (plan_item -> bool) :=
    SelectCompare.fam_compare; SelectPredicate.fam_predicate; SelectExtend.fam_extend;
    SelectWiden.fam_widen; SelectArith.fam_add; SelectALU.fam_alu; SelectCount.fam_shift;
    SelectMemoryALU.fam_spill; SelectThree.fam_three; SelectStaged.fam_staged;
-   SelectShortcut.fam_shortcut; SelectDivide.fam_divide; SelectFloat.fam_float;
+   SelectShortcut.fam_shortcut; SelectDivide.fam_divide; SelectChoice.family; SelectFloat.fam_float;
    SelectBinaryFloat.fam_binary_float; SelectSign.fam_sign; SelectParity.fam_parity;
    SelectTruncate.fam_truncate; SelectSpan.fam_span; SelectUnsigned.fam_unsigned;
    SelectRestore.fam_restore; SelectFence.fam_fence; SelectUnreachable.fam_unreachable;
@@ -4959,6 +4959,7 @@ Proof.
     + apply (forget_regions (FileRun a hs)). exact (SelectStaged.run_staged w md os a ge hs Valid Plain Keep Built Typed Origins x c l pc u H Site Cut Machine Inv).
     + apply (forget_regions (FileRun a hs)). exact (SelectShortcut.run_shortcut w md os a ge hs Valid Plain Keep Built Typed Origins x c l pc u H Site Cut Machine Inv).
     + apply (forget_regions (FileRun a hs)). exact (SelectDivide.run_divide w md os a ge hs Valid Plain Keep Built Typed Origins x c l pc u H Site Cut Machine Inv).
+    + apply (forget_regions (FileRun a hs)). exact (SelectChoice.run_by w md os a ge (FileRun a hs) Valid Plain Keep Built Typed Origins x c l pc u H Site Cut Machine Inv).
     + apply (forget_regions (FileRun a hs)). exact (SelectFloat.run_float w md os a ge hs Valid Plain Keep Built Typed Origins x c l pc u H Site Cut Machine Inv).
     + apply (forget_regions (FileRun a hs)). exact (SelectBinaryFloat.run_binary_float w md os a ge hs Valid Plain Keep Built Typed Origins x c l pc u H Site Cut Machine Inv).
     + apply (forget_regions (FileRun a hs)). exact (SelectSign.run_sign w md os a ge hs Valid Plain Keep Built Typed Origins x c l pc u H Site Cut Machine Inv).
