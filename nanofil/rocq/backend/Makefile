@@ -466,7 +466,7 @@ AMD64 = Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Asm Amd64Xmm Amd64Tota
   ValueFiles ValueLinks ValueEntry ValueRuntime ValueDeliver ValueControl ValueReplay \
   LiveFiles LiveLinks LiveEntry LiveSlot LiveEffects LiveRuntime LiveDeliver LiveControl LiveReplay \
   PrivateLiteral LitNegative \
-  ProviderHistory ProviderReply ProviderStale \
+  ProviderHistory ProviderReply ProviderFast ProviderStale \
   ErrFiles ErrLinks ErrEntry ErrSlot ErrEffects ErrRuntime ErrDeliver ErrControl ErrReplay \
   LitFiles LitLinks LitEntry LitSlot LitEffects LitRuntime LitDeliver LitControl LitReplay \
   Inventory LocalExclude \

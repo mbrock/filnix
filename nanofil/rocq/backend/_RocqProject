@@ -2564,6 +2564,7 @@ PrivateLiteral.v
 LitNegative.v
 ProviderHistory.v
 ProviderReply.v
+ProviderFast.v
 ProviderStale.v
 ErrFiles.v
 ErrLinks.v
