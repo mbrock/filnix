@@ -2932,6 +2932,8 @@ ColdHistory.v
 ColdChosen.v
 ColdSafety.v
 ColdOverlap.v
+ColdScan.v
+ColdEntryLoader.v
 ColdActual.v
 ColdResume.v
 ColdReceipt.v
