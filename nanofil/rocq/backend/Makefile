@@ -633,7 +633,7 @@ AMD64 = Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Asm Amd64Xmm Amd64Tota
   SelectLoadItems SelectStoreItems SelectPointerItems SelectPointerStoreItems \
   SelectForwardItems SelectForwardSource SelectSpanItems SelectPlain SelectCursorItems SelectRetains \
   SelectForwardPipeline SelectSavedCopies SelectSavedLayout SelectSavedStep SelectSavedFrame LocatedCallResults SelectSavedDistinct SelectSavedResume \
-  SelectSavedRoots SelectSavedWindow SelectSavedContinue SelectSavedEpilogue SelectSavedExit SelectSavedAdmission SelectSavedDriver \
+  SelectSavedRoots SelectSavedWindow SelectSavedContinue SelectSavedEpilogue SelectSavedExit SelectSavedAdmission SelectSavedDriver SelectSavedPacket \
   SelectConsumeSource SelectConsumeControl \
   SelectDirectTarget SelectDirectPlan SelectInvokeItems SelectInvokeSource SelectInvokeArguments \
   SelectInvokeDestination SelectInvokeImplementation SelectInvokeEntry SelectInvokeFamily \
