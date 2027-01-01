@@ -635,9 +635,10 @@ AMD64 = Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Asm Amd64Xmm Amd64Tota
   SelectForwardPipeline SelectSavedCopies SelectSavedLayout SelectSavedStep SelectSavedFrame LocatedCallResults SelectSavedDistinct SelectSavedResume \
   SelectSavedRoots SelectSavedWindow SelectSavedContinue SelectSavedExit \
   SelectConsumeSource SelectConsumeControl \
+  SelectDirectTarget SelectDirectPlan SelectInvokeItems SelectInvokeSource SelectInvokeArguments \
+  SelectInvokeDestination SelectInvokeImplementation SelectInvokeEntry SelectInvokeFamily \
   SelectPlainItems SelectPlainWide SelectPlainRest SelectValidated CertifiedStructure CertifiedImage \
-  GetterChecks GetterSource GetterCopies GetterPromotion SelectGetterCandidate SelectGetterLink SelectDirectTarget SelectDirectPlan \
-  SelectInvokeItems SelectInvokeSource SelectInvokeArguments SelectInvokeDestination SelectInvokeImplementation SelectInvokeEntry \
+  GetterChecks GetterSource GetterCopies GetterPromotion SelectGetterCandidate SelectGetterLink \
   ImageResume JointStructure
 
 REGS = OrderProof RegsProof LivenessRounds LivenessSweep LivenessCells RegsLiveSets \

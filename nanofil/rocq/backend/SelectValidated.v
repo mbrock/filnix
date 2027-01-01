@@ -20,7 +20,7 @@ From Backend Require SelectLayout SelectWindows SelectLocalSource SelectLocalPre
 From Backend Require Gimso Encode SelectEntryStructure SelectParameters SelectPairForms SelectBinaryItems.
 From Backend Require Amd64Setjmp SelectVariadicInputs SelectPointerItems SelectPointerStoreItems.
 From Backend Require SelectGetterSource SelectAllocItems SelectIntToFloatItems SelectFloatItems SelectCursorItems SelectSpanItems.
-From Backend Require SelectConsumeSource.
+From Backend Require SelectConsumeSource SelectInvokeFamily.
 From Backend Require SelectGetterConverse SelectForwardSource SelectLoadItems SelectStoreItems SelectPlainItems SelectPlainWide SelectPlainRest.
 From Backend Require Located LocatedLive SelectOrigin SelectPollStep SelectPollLayout SelectFused
   SelectDataChecks SelectUnreachable SelectBranchChecks SelectFusedChecks
@@ -341,15 +341,23 @@ Definition access x := SelectLoadItems.residual x || SelectPointerItems.residual
     the right access width. The compiler identifies the pointer, but
     we must check that its two words still hold the original values.
     Taking a snapshot needs no further check. We check variadic
-    reads once in the IR, before the allocator places the cursor. *)
+    reads once in the IR, before the allocator places the cursor.
+
+    For a named call we recover the original IR arguments and result.
+    The allocator already supplies their locations. We still need to
+    check how the caller lends its locals and which entry it uses. *)
 Definition residual x := match action x with
   | Instruction _ _ _ (EPlain _ (PInst (FPlain (Let _ k o args)))) => SelectPlainWide.literal k o args = false
   | Instruction _ _ _ (EPlain _ (PInst (FPlain inst))) => SelectPlainRest.other inst = true
   | Instruction _ _ _ (EPlain _ (PInst (FFused _ _)) | EFlightFused _ _ _ _ _ _ _ _) => access x = true
   | Instruction _ _ _ (EPlain _ (PInst (FReused _))) => SelectForwardSource.residual x = true
-  | Instruction _ _ _ (EPlain _ (PAbi [AOrigin; AGetter _ _])) => True
-  | Instruction _ _ _ (EPlain _ (PAbi [ASnapshotCursor _ _])) => True
-  | Instruction _ _ _ (EPlain _ (PAbi [AOrigin; AConsumeVa _ _ _ _])) => True
+  | Instruction n eb pos (EPlain _ (PAbi acts)) =>
+      match SelectInvokeFamily.find acts with
+      | Some (t,_,_) => SelectInvokeFamily.residual borrowed enabled md x n eb pos t
+      | None => match acts with
+        | [AOrigin; AGetter _ _] | [ASnapshotCursor _ _] | [AOrigin; AConsumeVa _ _ _ _] => True
+        | _ => check x = true end
+      end
   | _ => check x = true end.
 
 Lemma reduction os pad obj i f pl rc n eb pos op : valid md = Some true ->
@@ -383,6 +391,10 @@ Proof.
   { change (check x = true <-> SelectForwardSource.residual x = true).
     rewrite <- (SelectForwardSource.reduced _ _ _ n eb pos idx _ V Built Member eq_refl).
     unfold check,family_with. destruct n; repeat rewrite orb_false_r; reflexivity. }
+  unfold residual. cbn [x action].
+  destruct (SelectInvokeFamily.find acts) as [[[t q] ws]|] eqn:Found.
+  { exact (SelectInvokeFamily.reduction borrowed enabled md os x n eb pos idx acts t q ws
+      V Built Member eq_refl (SelectInvokeFamily.found _ _ _ _ Found)). }
   destruct acts as [|a tail]; [reflexivity|]. destruct a; try reflexivity.
   - destruct tail as [|a tail]; [reflexivity|]. destruct a; try reflexivity; destruct tail; try reflexivity.
     + split; [now intros|]. intros _.
