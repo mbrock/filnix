@@ -9,7 +9,7 @@ From Backend Require Import Plan Abi Layout Regs Amd64Word Amd64Memory Amd64Mach
   LocatedTyped SelectDriver SelectCopy SelectTerms SelectRep SelectFootprint
   SetjmpSites SetjmpExit ResultArea ResultExit SelectBuffer.
 From Backend Require SelectRuntime SelectInv SelectStack SelectReturn SelectRetained
-  SelectBufferPreserve SelectBufferPop SelectBufferStep ResultRow.
+  SelectBufferPreserve SelectBufferPop SelectBufferStep SelectBufferWrapped ResultRow.
 Import ListNotations.
 Local Open Scope Z_scope.
 
@@ -102,7 +102,7 @@ Let cfg := config_of (layout_of md) l.
 
 (** The caller supplies the reservation before the call. At the reached
     return the body supplies the current memory and live operands. The
-    saved destination and the raw frame pointer tie these two cuts together. *)
+    saved destination ties these two cuts together. *)
 Theorem ordinary hs from next :
   valid md = Some true -> In (IFunc f) md -> lower_function (module_symbols md) f = Some p ->
   allocated_context (module_symbols md) f p = Some rc -> pl_return p = Buffer n ->
@@ -110,7 +110,7 @@ Theorem ordinary hs from next :
   lower_jump (fn_ret f) (Buffer n) j = PReturnBuffer sent ->
   SelectRep.body (allocated_placement f p rc) rc s st u -> SelectReturn.exit_area rc s u ->
   SelectInv.callers_linked r outer s u -> backed outerCall u ->
-  returns_at rc s u (SelectBuffer.base c) -> regs u RBP = stack s - 8 ->
+  returns_at rc s u (SelectBuffer.base c) ->
   located_operands (layout_of md) l -> SelectRetained.retained_on r md outerCall l u K ro arrays ->
   SelectRetained.active_demands r md outerCall l u K ro ->
   exists vals t events, Semantics.step ge cfg = return_step cfg (Rets vals) /\
@@ -118,7 +118,7 @@ Theorem ordinary hs from next :
       Some (Returned (SelectReturn.caller_pc s),t,events) /\
     SelectBuffer.reply (SelectRuntime.function_lower r) K ro m c n (SelectReturn.caller_pc s) t (Rets vals).
 Proof.
-  intros Valid Fn Low Chosen Agreed Block Row Jump Body Area Links Map Cell Bp Reads Held Live.
+  intros Valid Fn Low Chosen Agreed Block Row Jump Body Area Links Map Cell Reads Held Live.
   assert (Count : 0 <= n).
   { pose proof (ResultRow.plan_return _ _ _ Low) as R. rewrite Agreed in R.
     destruct (proj1 (ResultRow.large_result _ _ _ Valid Fn) R) as (ks & _ & [E|[E|[E|[]]]]);
@@ -126,7 +126,7 @@ Proof.
   destruct (from_caller Count) as (Loan & Th & Lim & Bounds & Head).
   assert (Upper : forall x, area c n x -> x < stack outer) by (intros x X; exact (proj2 (Bounds x X))).
   refine (SelectBufferStep.ordinary md outerCall c rt p rc n u Valid Fn Low Chosen Agreed Th Lim Cell
-    blk sent Block Row ge K ro arrays m st locals cs b a z fuel Jump Body Reads Bp r lend hs from next
+    blk sent Block Row ge K ro arrays m st locals cs b a z fuel Jump Body Reads r lend hs from next
     Ready Held Live Area _ Upper (proj1 (SelectBufferPreserve.isolated _ _ _ _ _ Valid Fn Low Chosen))
     _ Loan _ _).
   - refine (separated rc Loan Upper Head _ Links). intro Fr.
@@ -140,7 +140,8 @@ Proof.
     pose proof (SelectBuffer.placement _ _ _ Loan) as Place. fold s in Place.
     pose proof (proj1 (packet_range n (incoming_words c))).
     specialize (Upper (SelectBuffer.base c) ltac:(split; lia)).
-    unfold frame_placed. rewrite Bp. change (cx_size (rc_cx rc)) with (depth rc).
+    unfold frame_placed. rewrite SelectBufferWrapped.raw,(proj1 (body_frame _ _ _ _ _ Body)).
+    change (cx_size (rc_cx rc)) with (depth rc).
     split; [lia|]. intros x X. apply (mapped_stack _ _ Map). unfold at_slot in LowSlot. unfold stack_slack. lia.
 Qed.
 End Call.

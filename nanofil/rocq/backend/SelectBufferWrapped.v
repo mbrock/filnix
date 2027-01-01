@@ -150,8 +150,45 @@ Proof.
     + constructor; [apply save|apply IH].
 Qed.
 
-(** The caller can use the original machine for both execution and
-    unlinking. The normalized machine serves only to name source slots. *)
+(** The machine that names the slots may already have a canonical
+    frame pointer. Otherwise we use the normalized machine for reads.
+    In both cases the original machine executes the stores. *)
+Lemma execute_from rt hs rc lend c n u src ws zs :
+  same src u ->
+  slots_laid_out (rc_cx rc) -> frame_encodable (rc_cx rc) ->
+  loan lend c n -> SetjmpExit.returns_at rc (entry c) u (base c) ->
+  (forall x, area c n x -> mapped u x = true) ->
+  regs src RBP = stack (entry c) - 8 -> frame_placed (rc_cx rc) src ->
+  0 <= n <= 4 -> Z.of_nat (List.length zs) = n -> Forall2 (source_at rt rc src) ws zs ->
+  Forall shared_line (prefix rc ws) /\
+  exists t, forward rt hs (prefix rc ws) None u = Some (None,t,[]) /\
+    get_reg S64 RBP t = get_reg S64 RBP u /\ mapped t = mapped u /\
+    (forall r, get_reg S64 (home_register r) t = get_reg S64 (home_register r) u) /\
+    lend (base c) /\ read_at S8 (bytes t) (base c) = 0 /\ deposited lend t (base c+8) zs /\
+    (forall x, x <> base c -> (x < base c+8 \/ base c+8+8*n <= x) -> bytes t x = bytes u x).
+Proof.
+  intros Same Layout Fits Loan Cell Map Raw Placed Bound Len Words. split.
+  - apply (SelectBufferPop.prefix_shared rc c n lend u ws Cell Loan).
+    assert (List.length ws = List.length zs) by (clear Len; induction Words; cbn; congruence).
+    now rewrite H.
+  - unfold SetjmpExit.returns_at in Cell. rewrite <- (memory _ _ Same) in Cell.
+    rewrite <- (maps _ _ Same) in Map.
+    destruct (execute_held rt hs rc lend c n src ws zs Layout Fits Loan Cell Map Raw Placed Bound Len Words)
+      as (v & Run & Held & Grant & Zero & Data & Out).
+    pose proof (run rt hs _ _ _ (lines _ _ _ _ _ Words) Same) as Pair. rewrite Run in Pair.
+    destruct (forward _ _ _ _ u) as [[[[dst|] t] [|p ps]]|] eqn:Actual; try contradiction.
+    change (same v t) in Pair. destruct Pair as [B M G]. exists t. split; [reflexivity|].
+    split; [rewrite <- G; unfold get_reg; rewrite (frame_base _ _ _ Held); apply (bits _ _ Same)|].
+    split; [now rewrite <- M,(mapping _ _ _ Held),(maps _ _ Same)|].
+    split; [intro r; rewrite <- G,(homes _ _ _ Held); apply (bits _ _ Same)|].
+    split; [exact Grant|]. split; [now rewrite <- B|]. split; [|rewrite <- B, <- (memory _ _ Same); exact Out].
+    revert Data. generalize (base c+8). clear Words Len. induction zs; cbn [deposited]; intros; [exact I|].
+    rewrite <- B. intuition eauto.
+Qed.
+
+Lemma raw u : regs (normalize u) RBP = get_reg S64 RBP u.
+Proof. unfold normalize. rewrite regs_set_reg_64,wrap_small by apply get_reg_range. reflexivity. Qed.
+
 Theorem execute rt hs rc lend c n u ws zs :
   slots_laid_out (rc_cx rc) -> frame_encodable (rc_cx rc) ->
   loan lend c n -> SetjmpExit.returns_at rc (entry c) u (base c) ->
@@ -165,23 +202,7 @@ Theorem execute rt hs rc lend c n u ws zs :
     lend (base c) /\ read_at S8 (bytes t) (base c) = 0 /\ deposited lend t (base c+8) zs /\
     (forall x, x <> base c -> (x < base c+8 \/ base c+8+8*n <= x) -> bytes t x = bytes u x).
 Proof.
-  intros Layout Fits Loan Cell Map BP Placed Bound Len Words. split.
-  - apply (SelectBufferPop.prefix_shared rc c n lend u ws Cell Loan).
-    assert (List.length ws = List.length zs) by (clear Len; induction Words; cbn; congruence).
-    now rewrite H.
-  - assert (Raw : regs (normalize u) RBP = stack (entry c) - 8).
-    { unfold normalize. rewrite regs_set_reg_64,wrap_small by apply get_reg_range. exact BP. }
-    destruct (execute_held rt hs rc lend c n (normalize u) ws zs Layout Fits Loan Cell Map Raw Placed Bound Len Words)
-      as (v & Run & Held & Grant & Zero & Data & Out).
-    pose proof (run rt hs _ _ _ (lines _ _ _ _ _ Words) (normalized u)) as Pair. rewrite Run in Pair.
-    destruct (forward _ _ _ _ u) as [[[[dst|] t] [|p ps]]|] eqn:Actual; try contradiction.
-    change (same v t) in Pair. destruct Pair as [B M G]. exists t. split; [reflexivity|].
-    split; [rewrite <- G; unfold get_reg; rewrite (frame_base _ _ _ Held); apply (bits _ _ (normalized u))|].
-    split; [rewrite <- M; exact (mapping _ _ _ Held)|].
-    split; [intro r; rewrite <- G,(homes _ _ _ Held); apply (bits _ _ (normalized u))|].
-    split; [exact Grant|]. split; [now rewrite <- B|]. split; [|rewrite <- B; exact Out].
-    revert Data. generalize (base c+8). clear Words Len. induction zs; cbn [deposited]; intros; [exact I|].
-    rewrite <- B. intuition eauto.
+  rewrite <- (raw u) at 1. exact (execute_from rt hs rc lend c n u _ ws zs (normalized u)).
 Qed.
 
 (** A nested call may change the integer behind RBP. The caller

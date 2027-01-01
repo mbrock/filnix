@@ -3252,6 +3252,7 @@ SelectBufferStore.v
 SelectBufferTyped.v
 SelectBufferPop.v
 SelectBufferLeave.v
+SelectBufferWrapped.v
 SelectBufferRet.v
 SelectBufferExit.v
 ResultRun.v
@@ -3343,7 +3344,6 @@ SelectJumpInput.v
 SelectBufferInputs.v
 SelectBufferProtect.v
 SelectBufferTail.v
-SelectBufferWrapped.v
 SelectBufferStep.v
 SelectBufferCall.v
 SelectDataChecks.v
