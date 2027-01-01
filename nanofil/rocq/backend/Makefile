@@ -309,7 +309,7 @@ AMD64 = Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Asm Amd64Xmm Amd64Tota
   SelectAuxLayout SelectAuxIndex SelectAuxEntry SelectAuxKeep SelectAuxOrigin SelectAuxRow \
   SelectAuxPrivate SelectAuxCut SelectAuxLocal SelectAuxGetter SelectAuxDelivery \
   SelectMapPayload SelectMapMove SelectMapFlow SelectMapLocal SelectMapActive SelectMapHelper SelectMapPoll \
-  SelectCollect SelectPollFrame SelectStoreHelper SelectStoreState SelectStoreSlow SelectStoreMoves \
+  SelectCollect SelectPollFrame SelectPollLayout SelectStoreHelper SelectStoreState SelectStoreSlow SelectStoreMoves \
   SelectStoreBarrier SelectStoreEnsure SelectStoreInterval SelectPollWindow SelectPollLinks SelectPollStep SelectPollDemand SelectPollRoots \
   SelectPollPath SelectPollRun \
   SelectShadow SelectShadowLine SelectShadowBranch SelectPointerRead SelectPointerWrite SelectPointerForm SelectPointerResult \

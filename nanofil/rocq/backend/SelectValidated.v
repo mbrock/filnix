@@ -2,14 +2,14 @@
     The validator settles the classes and destinations. The allocator
     supplies each live operand. Together these facts settle integer
     choices and branches whose edges need no moves. A [[poll]] on
-    such an edge needs only the check of the function's frame.
+    such an edge needs only a signed displacement to the origin word.
     Arithmetic folded into a comparison can still need a separate check. *)
-From Stdlib Require Import List String Bool.
+From Stdlib Require Import List String Bool ZArith.
 From Nanofil Require Import Term Maps Syntax Semantics Validate Walk Invariant Dominance.
 From Backend Require Import Asm Plan Fuse Abi Layout Emit Regs Amd64StaticUsesLines
   Amd64Survives Amd64Compiled SelectDriver SelectFamilies SelectJumpInput
   SelectResidual SelectDischarge SelectValidExit.
-From Backend Require Located LocatedLive SelectOrigin SelectPollStep SelectPollFrame SelectFused
+From Backend Require Located LocatedLive SelectOrigin SelectPollStep SelectPollLayout SelectFused
   SelectDataChecks SelectUnreachable SelectBranchChecks SelectFusedChecks
   SelectPairChecks SelectChoiceItems SelectObligations.
 Import ListNotations.
@@ -39,10 +39,11 @@ Proof.
 Qed.
 
 (** The caller still has to justify the moves for a [[phi]] block.
-    Otherwise the edge has no moves, even if it polls. *)
+    Otherwise only a poll needs a bound. Its origin word lies eight
+    bytes closer to the frame pointer than the base of the link. *)
 Definition need x t (moves : Prop) := match find_block (edge_label t) (fn_blocks (fn x)) with
   | Some b => match b_phis b with
-    | [] => match t with To _ => True | Poll _ => SelectPollFrame.check (placement_of x) (context x) = true end
+    | [] => match t with To _ => True | Poll _ => (cx_base (rc_cx (context x)) <= 2147483656)%Z end
     | _ => moves end
   | None => True end.
 
@@ -61,7 +62,8 @@ Proof.
   destruct t as [l|l]; [exact (simple sy x eb l tag Low C Empty)|].
   cbn [edge_label] in B,Empty. unfold SelectPollStep.accepts_edge. cbn zeta.
   rewrite B,(polling _ _ _ _ _ _ V M Low Block Edge),(no_moves _ _ _ _ _ (eb_label eb) tag Low C Empty),Phis.
-  fold (placement_of x). now rewrite Need.
+  pose proof (SelectPollLayout.linked _ _ _ _ _ _ C Block Edge) as Frame.
+  now rewrite (proj2 (SelectPollLayout.structural _ _ _ _ _ V M Low C) (conj Frame Need)).
 Qed.
 
 Lemma arm md sy x eb t tag : valid md = Some true -> In (IFunc (fn x)) md ->
