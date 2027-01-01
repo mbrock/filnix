@@ -2,7 +2,7 @@
     parent holds a converted packet. The linker grants the call to
     the parent, and the child supplies the arguments and live slots. *)
 From Backend Require BufferedThunk BufferedLibraryTransmit RemoteThunkReturn RemoteExternal JointStaying RemoteWide
-  ConvertedInvoke DirectInventory LiveRows PacketRun LibraryMixed SelectImportRoots.
+  ConvertedInvoke DirectStack DirectInventory LiveRows PacketRun LibraryMixed SelectImportRoots.
 From Backend Require Import SelectLifetime Amd64StaticUsesLines.
 From Backend Require BufferedAccess BufferedRegister BufferedOrigin
   RemoteReturn RemoteReplay RemoteSnapshot ConvertedChild ConvertedCut ConvertedLive ConvertedDelivery MissEntry
@@ -71,18 +71,18 @@ Definition accepts x := Joint.outside md x &&
   match Joint.choose_route raw units V providers locate relocate library marks i x with
   | Joint.thunk => true | _ => false end.
 
-(** The public packet starts with the same empty local bindings as an
-    ordinary entry. The suspended parent has no local objects, so only
-    the child's storage map can contribute slots at this call. *)
-Lemma slots K flags words ctx l u site pl rc :
+(** The path excludes local objects in each suspended caller. The IR
+    replay tells us that each binding names a declared object, so only
+    the active child's storage map can contribute slots at this call. *)
+Lemma slots K flags words ctx l u site pl rc inner :
   program_ok md ge -> MissEntry.entry w md c K flags incoming ys words ctx ->
   RemoteReplay.replay LinkedIR.E_boundary md ge c ys l ->
-  (exists lf pd, lc_callers l = [(lf,pd)] /\ lf_fn lf = call_function c) ->
+  ConvertedInvoke.direct md c inner l u ->
   SelectLocalState.live w md c l u -> SelectImportRoots.call_at l site ->
   Abi.lower_function sy (lf_fn (lc_frame l)) = Some pl -> allocated_context sy (lf_fn (lc_frame l)) pl = Some rc ->
   SelectReserved.local_rows w (lc_mem l) (LiveReturn.waiting l).
 Proof.
-  intros (Vld & Plain & Reads & Env) ((Member & _) & _ & _ & _ & _ & No & _) Replay (lf & pd & CS & Name) Live Call Plan Ctx.
+  intros (Vld & Plain & Reads & Env) ((Member & _) & _) Replay Direct Live Call Plan Ctx.
   destruct (RemoteReplay.path _ _ _ _ _ _ Replay) as (fuel & fr & st & _ & Frame & Load & Path).
   destruct (PacketRun.packet_run _ _ Vld Plain Reads ge _ (ys,call_arguments c) _ _ _ _ (proj1 Env) Member Frame Load l Path)
     as (state & Run & Link & _).
@@ -92,15 +92,22 @@ Proof.
     injection Frame as <-. split; [apply bindings_start|constructor]. }
   destruct (names_run _ _ _ Run Start) as [[Current _] Prior].
   assert (Names : named (lf_fn (lc_frame l)) (lf_locals (lc_frame l))) by (destruct Link; exact Current).
-  assert (Old : named (lf_fn lf) (lf_locals lf)).
+  assert (Empty : flat_map (fun p => lf_locals (fst p)) (lc_callers l) = []).
   { destruct Link as [f e st0 ls why pt cs ds m ticks defs M Stack].
     pose proof (LocatedLive.callers_match _ _ _ _ _ Stack) as Match.
-    cbn [lc_callers] in CS. subst ds. inversion Match as [|a0 b0 cs0 ds0 [[F [Eq _]] _] More]; subst.
-    cbn [c_callers] in Prior. inversion Prior; subst. cbn [fst] in F,Eq. rewrite <- F,<- Eq. unfold bindings_ok in *; tauto. }
-  assert (Empty : lf_locals lf = []).
-  { destruct (lf_locals lf) as [|[x v] rest]; [reflexivity|].
-    destruct (Old x v (or_introl eq_refl)) as (n & Decl & _). rewrite Name,No in Decl. contradiction. }
-  unfold LiveReturn.waiting. rewrite CS. cbn [flat_map fst]. rewrite Empty,app_nil_r.
+    unfold ConvertedInvoke.direct in Direct. cbn [lc_frame lf_fn lc_callers] in Direct |- *.
+    cbn [c_callers] in Prior.
+    remember (BufferedAccess.level (mkLConfig (mkLFrame f st0 ls why pt) ds m ticks) u) as level in Direct.
+    clear - Match Prior Direct. revert f level Prior Direct.
+    induction Match as [|fr0 [lf pd] xs ds [[F [Eq _]] _] More IH]; [reflexivity|].
+    intros f level Prior Direct. inversion Prior as [|p ps [Old _] Rest]; subst.
+    destruct Direct as (plan & ctx0 & top & _ & _ & _ & [No _] & _ & Tail).
+    cbn [fst] in F,Eq. rewrite F,Eq in Old.
+    assert (Nil : lf_locals lf = []).
+    { destruct (lf_locals lf) as [|[x v] rest]; [reflexivity|].
+      destruct (Old x v (or_introl eq_refl)) as (n & Decl & _). rewrite No in Decl. contradiction. }
+    cbn [flat_map fst]. rewrite Nil. exact (IH _ _ Rest Tail). }
+  unfold LiveReturn.waiting. rewrite Empty,app_nil_r.
   refine (LiveRows.installed _ _ _ _ Names _). intros x n obj Decl Read.
   destruct (Live ltac:(intro Nil; rewrite Nil in Decl; contradiction)) as (_ & _ & Body).
   unfold SelectImportRoots.call_at in Call. rewrite Call in Body. destruct Body as (_ & _ & Low & [_ Bound] & High & _ & Get).
@@ -224,10 +231,9 @@ Proof.
     - destruct (RemoteReplay.path _ _ _ _ _ _ Reached) as (z0 & fr & seed & Neg0 & Frame & Load & Path).
       eexists. split; [exists fr,seed,z0; exact (conj Neg0 (conj Frame (conj Load eq_refl)))|exact Path].
     - split; [reflexivity|]. split; [exact (SelectMixed.mixed_values _ _ _ _ _ _ _ _ _ Given)|].
-      split; [exact Bank|]. refine (slots _ _ _ _ _ u site0 _ _ Program Miss AtCall _ _ eq_refl Plan Ctx).
-      + destruct DirectChild as (lf & pd & pl & rc0 & Stack & Name & _). now exists lf,pd.
-      + unfold SelectLocalState.live,SelectLocalState.used_to in Live |- *. cbn [lc_frame lf_at SelectLocalState.remaining] in Live.
-        rewrite (SelectFragment.skip_declarations _ _ Skip) in Live. exact Live. }
+      split; [exact Bank|]. refine (slots _ _ _ _ _ u site0 _ _ base Program Miss AtCall DirectChild _ eq_refl Plan Ctx).
+      unfold SelectLocalState.live,SelectLocalState.used_to in Live |- *. cbn [lc_frame lf_at SelectLocalState.remaining] in Live.
+      rewrite (SelectFragment.skip_declarations _ _ Skip) in Live. exact Live. }
   assert (Outside : SelectRuntime.outside_name md name).
   { split; [exists (fn x),b,res,args; auto|]. apply negb_true_iff in Kind. exact (conj Direct (conj Alias (conj GetName (conj Data Kind)))). }
   pose proof (DirectInventory.imports _ _ first Inventory name Outside) as Imports.
@@ -254,7 +260,7 @@ Proof.
   - intros _ R. exact (RemoteReturn.history _ _ _ _ _ _ _ _ _ _ _ Program Miss R).
   - intros sent child y o t Safe Paid Same Low Range Address0 Receipt.
     refine (RemoteThunkReturn.leave effect w md os a mode ge c ys incoming K0 flags words ctx base s rc d _ _ atcall site0 exit y u t sent child xs o
-      Program Miss Anchor DirectChild State2 ltac:(intros; discriminate) Reached AtCall Account Safe Paid Same _ _ _ End Low Range Address0 Receipt).
+      Program Miss Anchor CS DirectChild State2 ltac:(intros; discriminate) Reached AtCall Account Safe Paid Same _ _ _ End Low Range Address0 Receipt).
     + rewrite Len. exact Straight.
     + rewrite Len. exact Done.
     + rewrite Len. intros; apply Next; reflexivity.

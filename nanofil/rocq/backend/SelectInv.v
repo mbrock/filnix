@@ -454,6 +454,7 @@ Fixpoint returns_to c s f cs := match cs with
       SelectResult.compatible_result (fn_ret f) (type_of caller d) /\
       (forall m fuel, saved_continuation (call_machine inner) (packet_bytes inner) lf rest m fuel caller d resume) /\
       variadic_func f = false /\
+      call_function inner = f /\
       exists parent before ls,
         suspended md (call_machine c) rest parent before ls caller s s /\
         rc_framed caller = true /\ frame_link caller parent <> 0%Z /\

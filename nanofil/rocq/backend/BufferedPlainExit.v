@@ -65,6 +65,7 @@ Theorem plain_access (result : FileCall.exit_contract) pc u resume f st locals b
     (exists out, next = mkLConfig (with_store lf out) cs m fuel /\ lstep ge lo ret next) /\
     mapped v = mapped u /\ private_change (call_machine root) u v /\
     (forall p, p < tls s + 16 \/ tls s + 24 <= p -> bytes v p = bytes u p) /\ FixedSender.backed c v /\
+    get_reg S64 RBP v = get_reg S64 RBP s /\
     pending_moves w md os a root next v caller (packet_bytes inner) (General (SelectResult.Plain d)) /\
     SelectRetained.resident w md c next v /\ SelectLocalState.live w md c next v) lines pc l u.
 Proof.
@@ -139,7 +140,19 @@ Proof.
   pose proof (Public v Same Bytes) as Private.
   assert (Mapped : FixedSender.backed c v) by (unfold FixedSender.backed; rewrite Same; exact Map).
   split; [exact Addr|]. split; [exists st'; now split|]. split; [exact Same|]. split; [exact Private0|].
+  assert (Restored : exists t, frame caller parent t /\ bytes t = bytes v /\ get_reg S64 RBP t = get_reg S64 RBP v).
+  { destruct Pending as [Pending|[Before _]].
+    2: { eexists. exact (conj Before (conj (released_bytes _ _ _) (released_reg _ _ _ S64 RBP ltac:(discriminate)))). }
+    assert (After : exists t, active md parent next t /\ bytes t = bytes v /\ get_reg S64 RBP t = get_reg S64 RBP v).
+    { specialize (Pending (hs 0 0)). unfold released in Pending. destruct (packet_bytes inner >? 0)%Z; destruct d as [d|].
+      1,3: destruct Pending as [_ [r [_ Post]]]; eexists; split; [exact (Post (hs 0 0))|]; destruct r; split; reflexivity.
+      all: destruct Pending as [_ Post]; eexists; split; [exact (Post (hs 0 0))|]; split; reflexivity. }
+    destruct After as (t & (p & q & A & B & Body') & Rest). unfold next in A,B. cbn [lc_frame lf_fn with_store] in A,B.
+    rewrite Plan in A. injection A as <-. rewrite Ctx in B. injection B as <-. exists t. exact (conj (body_frame _ _ _ _ _ Body') Rest). }
   split; [exact Bytes|]. split; [exact Mapped|]. split.
+  { destruct Restored as (t & [BP _] & _ & Eq). destruct Suspended as (_ & _ & _ & _ & _ & _ & _ & OldBP & _).
+    rewrite <- Eq,BP,OldBP. symmetry. exact (proj1 (body_frame _ _ _ _ _ Body)). }
+  split.
   { destruct Pending as [Pending|[_ Pending]]; [left|now right].
     intro h0. specialize (Pending h0). unfold released in Pending |- *.
     destruct (packet_bytes inner >? 0)%Z; destruct d as [d|].
@@ -153,15 +166,7 @@ Proof.
     refine (BufferedReturnRoots.return_access w md ge root c s parent u v caller pl pd [] lf cs m fuel st' (mkLFrame f st locals None (Exec b [] jump)) K ro arrays links
       Valid Plain Keep Env Ready Path Step Chain Parents ltac:(destruct Roots; constructor; assumption)
       (fun Top Meta => Grow v (SelectMapLocal.unlink_map _ _ _ _ _ _ _ Slots Top Meta Same Bytes)) Free SavedLF Plan Ctx Framed (fun n C _ => Unique n C) Point Head
-      (eq_trans (proj2 (proj2 (chain_bounds _ _ _ _ _ _ Tail))) TLS0) Apart Same Private ltac:(intros; apply Bytes; lia) _ _).
-    + destruct Pending as [Pending|[Before _]].
-      2: { eexists. exact (conj Before (conj (released_bytes _ _ _) (released_reg _ _ _ S64 RBP ltac:(discriminate)))). }
-      assert (After : exists t, active md parent next t /\ bytes t = bytes v /\ get_reg S64 RBP t = get_reg S64 RBP v).
-      { specialize (Pending (hs 0 0)). unfold released in Pending. destruct (packet_bytes inner >? 0)%Z; destruct d as [d|].
-        1,3: destruct Pending as [_ [r [_ Post]]]; eexists; split; [exact (Post (hs 0 0))|]; destruct r; split; reflexivity.
-        all: destruct Pending as [_ Post]; eexists; split; [exact (Post (hs 0 0))|]; split; reflexivity. }
-      destruct After as (t & (p & q & A & B & Body') & Rest). unfold next in A,B. cbn [lc_frame lf_fn with_store] in A,B.
-      rewrite Plan in A. injection A as <-. rewrite Ctx in B. injection B as <-. exists t. exact (conj (body_frame _ _ _ _ _ Body') Rest).
+      (eq_trans (proj2 (proj2 (chain_bounds _ _ _ _ _ _ Tail))) TLS0) Apart Same Private ltac:(intros; apply Bytes; lia) Restored _).
     + intros _ Active. apply SelectRetained.at_cut.
       * exact Empty.
       * apply (in_body w md c next v K ro (fun n => Point n None)). exact Active.
@@ -214,7 +219,7 @@ Proof.
     apply (reached_body md ge c ret V Plain Reads Env (BufferedBase.member _ _ _ (BufferedBase.public _ _ _ _ Ready))).
     destruct Path as (z & init & first & Neg & Start & Reach). exists z,init,first. split; [exact Neg|].
     split; [exact Start|exact (append_core _ _ _ _ _ Reach (local_run _ _ _ _ _ Local))].
-  - intros dst next v (Addr & (out & -> & Step) & _ & Private & _ & Back & Pending & New & Live).
+  - intros dst next v (Addr & (out & -> & Step) & _ & Private & _ & Back & _ & Pending & New & Live).
     split; [exact Addr|]. split; [reflexivity|]. split; [exact Site|]. left. exists root.
     refine (BufferedResume.resume w md os a ge E mode c root l pc u ret lf cs m fuel out v resume [] locals K
       Test Now Local Step Pop Gone Bank Private Back Control _ New Live).

@@ -72,11 +72,11 @@ Definition launch base c l u (post : function_call -> lconfig -> nat -> machine 
     FixedSender.backed c v -> item_start os md p -> phase w md os a base next p v ->
     SelectRetained.resident w md c next v -> SelectLocalState.live w md c next v ->
     balance w true c (lc_frame next) (lc_callers next) (lc_mem next) ->
-    (lc_callers l = [] -> exists lf pd pl rc, lc_callers next = [(lf,pd)] /\ lf_fn lf = lf_fn (lc_frame l) /\
+    (exists lf pd pl rc, lc_callers next = (lf,pd)::lc_callers l /\ lf_fn lf = lf_fn (lc_frame l) /\
       Abi.lower_function sy (lf_fn lf) = Some pl /\ allocated_context sy (lf_fn lf) pl = Some rc /\
       variadic_func (lf_fn (lc_frame next)) = false /\
       origin (lf_fn lf) (lf_fn (lc_frame next)) /\
-      BufferedAccess.level next v + 8 + stack_bytes (stack_words (lf_fn (lc_frame next))) = at_slot (call_machine base) (depth rc)) ->
+      BufferedAccess.level next v + 8 + stack_bytes (stack_words (lf_fn (lc_frame next))) = BufferedAccess.level l u - 8 - depth rc) ->
     post c next p v.
 
 Lemma ordinary base c l pc u route : BufferedOrigin.buffered c = true -> indexed base OutsideStep route c l pc u ->
@@ -264,12 +264,12 @@ Proof.
       + unfold SelectInstall.before_setup,SelectEntry.same_base. repeat split; reflexivity.
     - intros Has. destruct (Nested Has) as [Kind0 N]. split; [intros; exact Kind0|]. split; [now right|discriminate].
     - apply SelectReserved.extend. exact Bank.
-    - intro Nil. change (cs = []) in Nil. subst cs. exists lf,(mkPending res None),pl,rc.
+    - exists lf,(mkPending res None),pl,rc.
       split; [reflexivity|]. split; [reflexivity|]. split; [exact Plan|]. split; [exact Ctx|]. split; [exact Fixed|].
       split; [exact Origin|].
-      change (s = call_machine base) in Cont. change (stack_bytes (stack_words g) = pop) in Packet.
-      change (stack entry + 8 + stack_bytes (stack_words g) = at_slot (call_machine base) (depth rc)).
-      rewrite <- Cont,Packet,SP,(proj1 (proj2 Frame)). lia. }
+      change (stack_bytes (stack_words g) = pop) in Packet.
+      change (stack entry + 8 + stack_bytes (stack_words g) = get_reg S64 RBP u + 8 - 8 - depth rc).
+      rewrite Packet,SP,(proj1 (proj2 Frame)),(proj1 Frame). unfold at_slot. lia. }
   destruct NextRoots as (K & ro & arrays & Heap & _).
   pose proof (proj1 (proj2 (proj2 (proj2 (proj2 (proj2 Saved)))))) as Thread.
   assert (Slots : forall i, In (LocStack i) (inputs g) -> 0 <= i /\ 8*i + 8 <= pop).

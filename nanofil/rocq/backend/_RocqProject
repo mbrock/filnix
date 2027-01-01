@@ -1302,6 +1302,7 @@ SelectCallRoots.v
 SelectDirectPacket.v
 SelectDirectSend.v
 SelectInvoke.v
+DirectStack.v
 SelectSignature.v
 SelectFastSource.v
 SelectFastStep.v

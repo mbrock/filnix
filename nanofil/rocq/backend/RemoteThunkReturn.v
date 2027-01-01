@@ -30,7 +30,7 @@ Let cut := cuts os md.
 Theorem leave K ro words ctx root parent rc dest pop resume l site0 exit y u m entry child xs o :
   let last := resume + length (release pop ++ rfast_result rc Registers (channels_of dest)) in
   program_ok md ge -> MissEntry.entry w md c K ro call ys words ctx ->
-  ConvertedCut.anchor w md os a c ys root u -> ConvertedInvoke.direct md c root l u ->
+  ConvertedCut.anchor w md os a c ys root u -> lc_callers l <> [] -> ConvertedInvoke.direct md c root l u ->
   active_frame w md os a root parent l u -> (forall b, lf_at (lc_frame l) <> Enter b None) ->
   RemoteReplay.replay E md ge c ys l -> replay l -> Ledger.account w (call_memory c) (lc_mem l) ->
   LinkedIR.accepted E ge site0 xs (lc_mem l) o m -> History.paid w (lc_mem l) m ->
@@ -44,7 +44,7 @@ Theorem leave K ro words ctx root parent rc dest pop resume l site0 exit y u m e
     w md os a ge c root parent rc dest pop resume l site0 (unwind entry y) m child ->
   run_by mode (OutsideStep:=E) BufferEntry.owned result ge lo cut combined c (cut exit) l exit y.
 Proof.
-  intros last Program Miss Anchor Direct State Exec Actual Replay Account Safe Paid Same Straight Cut Site
+  intros last Program Miss Anchor Nonempty Direct State Exec Actual Replay Account Safe Paid Same Straight Cut Site
     [At Quiet] Low Range Addr [Saved Done].
   destruct (proj2 Safe (conj (proj1 Replay) (proj1 (proj2 Replay)))) as [_ _ [Fit Empty] Persist _].
   destruct (ConvertedChild.setup _ _ _ a _ _ _ _ _ _ _ _ _ Miss Anchor) as [Setup (apc & PC & Here)].
@@ -67,13 +67,11 @@ Proof.
     intros st z next Start Positioned Step After Ready Bank Map Current Roots Live Bytes.
     pose proof (ConvertedScalar.level md parent l u (here _ _ _ _ _ _ _ _ State) Exec) as Before.
     pose proof (ConvertedScalar.level md parent next z (here _ _ _ _ _ _ _ _ Current) ltac:(intros; discriminate)) as Level.
-    destruct Direct as (lf & pd & pl & rc0 & CS & Name & Plan & Ctx & Fixed & Depth).
-    split; [reflexivity|]. split; [change (lc_callers l <> []); congruence|].
+    split; [reflexivity|]. split; [exact Nonempty|].
     split; [exact (RemoteReplay.advance _ _ _ _ _ _ _ Program (proj1 (proj1 Miss)) Actual Step Persist Fit Empty)|].
     split; [exact After|]. split; [exact (Ledger.advance _ _ _ _ Account Paid)|].
     split; [exact Bank|]. split; [exact Map|]. split; [exact Roots|]. split; [exact Live|]. split; [exact Start|].
     exists root. split; [exact (ConvertedChild.keep _ _ _ _ _ _ _ _ _ Anchor Bytes)|].
-    split; [apply running; eauto|]. exists lf,pd,pl,rc0. rewrite Level,<- Before.
-    exact (conj CS (conj Name (conj Plan (conj Ctx (conj Fixed Depth))))).
+    split; [apply running; eauto|]. unfold ConvertedInvoke.direct. rewrite Level,<- Before. exact Direct.
 Qed.
 End Child.

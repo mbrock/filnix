@@ -20,11 +20,12 @@ Let run := run_by mode (OutsideStep:=E) BufferEntry.owned result ge (layout_of m
 
 (** The child has returned in the IR. The machine still owes the caller
     its stack adjustment, exception test and result move. *)
-Definition pending origin l pc v := origin = c /\ lc_callers l = [] /\ lf_fn (lc_frame l) = call_function c /\
+Definition pending origin l pc v := origin = c /\ local_objects (lf_fn (lc_frame l)) = [] /\
   frame_ready l /\ RemoteReplay.replay E md ge c ys l /\ RemoteReplay.replay LinkedIR.E_boundary md ge c ys l /\
-  Ledger.account w (call_memory c) (lc_mem l) /\ SelectBank.spare w c (lf_locals (lc_frame l)) (lc_mem l) /\
-  PacketRoot.backed c v /\ SelectRetained.resident w md c l v /\
-  exists root rc d pop, ConvertedCut.anchor w md os a c ys root v /\ 0 <= pop <= stack_slack - 16 /\
+  Ledger.account w (call_memory c) (lc_mem l) /\ balance w true c (lc_frame l) (lc_callers l) (lc_mem l) /\
+  FixedSender.backed c v /\ SelectRetained.resident w md c l v /\
+  exists root rc d pop, ConvertedCut.anchor w md os a c ys root v /\ ConvertedInvoke.direct md c root l v /\
+    0 <= pop <= stack_slack - 16 /\
     result_window md os (lc_frame l) (lc_callers l) rc d pop pc /\
     pending_moves w md os a root l v rc pop (SelectImportLane.General (SelectResult.Plain d)).
 

@@ -196,7 +196,7 @@ Proof.
                   ltac:(intros v ->; now left) State (RootReturn.typed w md ge c _ Program Ready (ex_intro _ t (ex_intro _ init (ex_intro _ first
                     (conj Neg (conj Start (append_core _ _ _ _ _ Reach Skip)))))))) as [z Value].
                 right. right. right. exists half,src,z. exact (conj eq_refl (conj eq_refl (conj RetType Value))). }
-         destruct Direct as (inner & caller & d & resume & Eq & Borrow & Apart & Pending & Return & Saved & Fixed &
+         destruct Direct as (inner & caller & d & resume & Eq & Borrow & Apart & Pending & Return & Saved & Fixed & _ &
            parent & before & rest & Suspended & Framed & NZ & Back & Normal & EmptyLocals & Old).
          specialize (Free Fixed). pose proof (proj1 (proj1 EmptyLocals)) as Names.
          pose proof (RootResume.public_saved _ _ _ _ _ _ Setup EmptyLocals) as PublicSaved.
