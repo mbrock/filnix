@@ -9,7 +9,7 @@ From Backend Require Import Asm Regs Amd64Machine Amd64Flow Amd64Procedure Amd64
   Amd64Compiled Amd64Labels Amd64AuditCompiler SelectDriver Located SelectFamilies SelectInv.
 From Backend Require BufferedStoreRetained BufferedCallRow BufferedBase RemoteRows RootBridge SelectRun
   ConvertedLocal ConvertedChild ConvertedInvoke ConvertedReturn ConvertedResume ConvertedScalar ConvertedCut
-  ConvertedDelivery BufferEntry MissEntry ImageLibraryLines ImageLocalBindings ImagePolicy.
+  ConvertedDelivery BufferEntry MissEntry ImageLibraryLines ImageLocalBindings ImagePolicy RemoteCursor RootProvider.
 Import ListNotations.
 
 Definition entry x := match action x with
@@ -102,5 +102,22 @@ Proof.
     exact (ConvertedReturn.leave E w md os a m ge c ys call _ _ _ _ x l p u Built Origins Program Ready Site Ret
       (ImageLibraryLines.plain m _ Lines) Width Objects Child).
   - exact (ConvertedResume.resume E w md os a m ge c ys call _ _ _ _ l p u (linked_origins _ _ Honest) Program Ready Pending).
+Qed.
+
+(** The adapter enters at an original cut. The same cursor can then
+    restart at a child instruction or at the caller's result move. *)
+Theorem select dst x b bs im ws res address outside K ro words rc :
+  SelectDriver.context x = rc -> RootProvider.rows w md os a m ge c dst x b bs im ws res address outside ->
+  BufferedStoreRetained.pointer w c -> MissEntry.entry w md c K ro call ys words rc ->
+  checked md (output_lines os) (call_function c) = true ->
+  BufferedBase.support w md os a m c ->
+  (forall line, ImageLocalBindings.local_line (output_lines os) line = true -> forall u, stays m line u) -> remaining ->
+  RemoteCursor.selected E w md rt ge c ys call rc dst (output_lines os) a m.
+Proof.
+  intros C Rows Stable Ready Check Support Local Other.
+  pose proof Rows as (Honest & Program & Built & Unique & _ & _ & Out & _).
+  refine (RemoteCursor.select_by E w md rt ge c ys call rc dst os a m x b bs im ws res address outside combined C Rows
+    (fun _ _ _ H => or_introl H) _).
+  exact (restart K ro words rc Built Program Out Honest Stable Ready Check Unique Support Local Other).
 Qed.
 End Restart.

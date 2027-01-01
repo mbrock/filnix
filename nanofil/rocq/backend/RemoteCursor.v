@@ -1,7 +1,7 @@
 (** The public adapter and the private body use different argument
     lists. We start the cursor with the caller's packet and keep the
     originating instruction until the body returns to the adapter. *)
-From Stdlib Require Import List String ZArith.
+From Stdlib Require Import List String ZArith Relations.
 From Nanofil Require Import Term Syntax Semantics ExternalMachine.
 From Backend Require Import Asm Amd64Machine Amd64Flow Amd64Procedure Amd64ProcedureLoop Amd64File
   Amd64AuditCompiler Located Gimso SelectTerms SelectRep SelectRuntime SelectCrossEdge FunctionImage
@@ -9,18 +9,44 @@ From Backend Require Import Asm Amd64Machine Amd64Flow Amd64Procedure Amd64Proce
 From Backend Require JointPolicy JointInvariant DirectManifest NextChoice BufferEntry RemoteActivation
   RemoteActual RemoteJoint ConvertedCut ConvertedPath ConvertedDelivery RootProvider ProviderCursor
   Push BufferedOrigin PacketRoot SelectReturn LinkedRows LinkedIR MissEntry GenericMiss Eligible
-  FixedActivation DirectEntry Ownership Indirect SelectCrossMap Amd64StaticUsesLines.
+  FixedActivation DirectEntry Ownership Indirect SelectCrossMap Amd64StaticUsesLines SelectRun.
 Import ListNotations.
 
 (** The listing fixes the type of the address table. Keeping the table
     as an index lets the proof use the image's actual routing policy. *)
 Inductive selected E w md rt ge c ys site rc dst : forall code (a : addresses rt code), routing a -> Prop :=
-| select os (a : addresses rt (output_lines os)) (mode : routing a) x b bs im ws res address outside :
+| select_by os (a : addresses rt (output_lines os)) (mode : routing a) x b bs im ws res address outside
+    (rep : function_call -> lconfig -> nat -> machine -> Prop) :
+    let run := run_by mode (OutsideStep:=E) BufferEntry.owned (ConvertedDelivery.returned E w ge site) ge (layout_of md) (cuts os md) rep c in
+    SelectDriver.context x = rc -> RootProvider.rows w md os a mode ge c dst x b bs im ws res address outside ->
+    (forall l p u, ConvertedCut.initial E w md os a mode ge c ys site c l p u -> rep c l p u) ->
+    (forall l p u, reaches mode c p u -> run (cuts os md p) l p u -> run false l p u) ->
+    selected E w md rt ge c ys site rc dst (output_lines os) a mode.
+
+(** A body that never enters a child needs only the original cuts. *)
+Lemma select E w md rt ge c ys site rc dst os (a : addresses rt (output_lines os)) (mode : routing a) x b bs im ws res address outside :
     SelectDriver.context x = rc -> RootProvider.rows w md os a mode ge c dst x b bs im ws res address outside ->
     (forall l p u, SelectRouting.reaches mode c p u -> ConvertedCut.first E w md os a ge c ys c l p u ->
       run_by mode (OutsideStep:=E) BufferEntry.owned (ConvertedDelivery.returned E w ge site) ge (layout_of md)
         (cuts os md) (ConvertedCut.initial E w md os a mode ge c ys site) c false l p u) ->
     selected E w md rt ge c ys site rc dst (output_lines os) a mode.
+Proof.
+  intros C Rows Again. exact (select_by E w md rt ge c ys site rc dst os a mode x b bs im ws res address outside
+    _ C Rows (fun _ _ _ H => H) (ConvertedCut.restart E w md os a mode ge c ys site Again)).
+Qed.
+
+(** Changing the continuation preserves every step of the adapter,
+    including the case where the helper stops for lack of space. *)
+Lemma transport {rt code} (a : addresses rt code) (mode : routing a) c (P Q : nat -> machine -> Prop) :
+  (forall p u, P p u -> Q p u) -> forall p u, ProviderCursor.cursor a mode c P p u -> ProviderCursor.cursor a mode c Q p u.
+Proof.
+  intro Lift. fix IH 3. intros p u Start.
+  destruct Start as [p u End|p u op suf args x At Stay Access Next].
+  - apply ProviderCursor.handoff. now apply Lift.
+  - eapply ProviderCursor.local; [exact At|exact Stay|exact Access|].
+    intro h. destruct (Next h) as [(q & t & Go & More)|Stop]; [|now right].
+    left. exists q,t. split; [exact Go|exact (IH q t More)].
+Qed.
 
 Lemma handoff E w md rt ge c ys site rc dst code (a : addresses rt code) (mode : routing a) K ro words :
   let run := run_by mode (OutsideStep:=E) BufferEntry.owned (ConvertedDelivery.returned E w ge site) ge (layout_of md) in
@@ -30,10 +56,14 @@ Lemma handoff E w md rt ge c ys site rc dst code (a : addresses rt code) (mode :
     ProviderCursor.cursor a mode c (fun p u => SelectRouting.reaches mode c p u /\
       exists l, ConvertedPath.path E md ge c ys (call_arguments c) l /\ run cut rep c (cut p) l p u) dst (call_machine c).
 Proof.
-  cbv zeta. intros Var Ready [os addr route x b bs im ws res address outside <- Rows Again].
-  exists (cuts os md),(ConvertedCut.initial E w md os addr route ge c ys site). split.
-  - exact (ConvertedCut.restart E w md os addr route ge c ys site Again).
-  - exact (ConvertedCut.enter E w md os addr route ge c ys site dst x b bs im ws res address outside K ro words Var Ready Rows).
+  cbv zeta. intros Var Ready [os addr route x b bs im ws res address outside rep run <- Rows Add Again].
+  exists (cuts os md),rep. split; [exact Again|].
+  refine (transport addr route c _ _ _ _ _
+    (ConvertedCut.enter E w md os addr route ge c ys site dst x b bs im ws res address outside K ro words Var Ready Rows)).
+  intros p u [Reach (l & Path & Steps)]. split; [exact Reach|]. exists l. split; [exact Path|].
+  apply as_tree in Steps. apply as_tree.
+  exact (SelectRun.carry_path addr E E _ _ _ _ ge _ c _ _ rep l (cuts os md p) l p u
+    (fun _ _ _ _ _ H => H) (fun _ _ _ _ H => Add _ _ _ H) (fun _ _ _ _ _ H => H) Steps (rt_refl _ _ _)).
 Qed.
 
 Section Image.
@@ -75,13 +105,10 @@ Proof.
   refine (JointPolicy.enter (private:=extra) raw locate units relocate V providers i D (packet c ys) (policy i D)
     Linked (Services i) c (fun _ => BufferEntry.owned) (fun _ => exit) (JointInvariant.initial raw V providers i c)
     cut rep dst (call_machine c) Again _).
-  revert Start. generalize (call_machine c). generalize dst. fix IH 3. intros p u Start.
-  destruct Start as [p u [Reach (l & (fuel & fr & st & Neg & Frame & Load & Run) & Steps)]|p u op suf args x At Stay Access Next].
-  - apply ProviderCursor.handoff. split; [exact Reach|]. exists l. split; [|exact Steps].
-    eexists. split; [|exact Run]. exists fr,st,fuel. exact (conj Neg (conj Frame (conj Load eq_refl))).
-  - eapply ProviderCursor.local; [exact At|exact Stay|exact Access|].
-    intro h. destruct (Next h) as [(q & t & Go & More)|Stop]; [|now right].
-    left. exists q,t. split; [exact Go|exact (IH q t More)].
+  refine (transport _ _ _ _ _ _ _ _ Start).
+  intros p u [Reach (l & (fuel & fr & st & Neg & Frame & Load & Run) & Steps)].
+  split; [exact Reach|]. exists l. split; [|exact Steps].
+  eexists. split; [|exact Run]. exists fr,st,fuel. exact (conj Neg (conj Frame (conj Load eq_refl))).
 Qed.
 
 (** The miss handler starts the chosen body at the actual destination.
