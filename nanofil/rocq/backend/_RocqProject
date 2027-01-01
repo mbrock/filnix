@@ -2929,6 +2929,7 @@ ColdPolicy.v
 ColdEntry.v
 ColdEntryHistory.v
 ColdHistory.v
+ColdPublic.v
 ColdChosen.v
 ColdSafety.v
 ColdOverlap.v
@@ -2943,6 +2944,12 @@ ColdConvertedRows.v
 ColdCrossing.v
 ColdHandlers.v
 ColdRows.v
+ColdGetterVisit.v
+ColdFixedGetter.v
+ColdFixedHistory.v
+ColdFixedRoots.v
+ColdFixedRun.v
+ColdOrdinaryGetter.v
 ColdRestart.v
 ColdDirect.v
 ColdBuffer.v
