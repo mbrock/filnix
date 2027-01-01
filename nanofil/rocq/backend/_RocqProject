@@ -2911,6 +2911,7 @@ OpaqueControl.v
 OutsideEntry.v
 OpaqueService.v
 OpaqueIdentity.v
+ServiceRequest.v
 OpaqueMachine.v
 OpaqueRoute.v
 OpaqueLines.v
@@ -2923,7 +2924,6 @@ ServiceOld.v
 ServiceRows.v
 ServiceReplay.v
 ServiceBoundary.v
-ServiceRequest.v
 ServiceReply.v
 ServiceReplyControl.v
 ServiceRefusal.v

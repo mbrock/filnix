@@ -8,8 +8,9 @@ From Backend Require Import Asm Text Plan Layout EmitInst Regs Amd64Word Amd64Me
   Amd64Step Amd64Flow Amd64Procedure Amd64ProcedureLoop Amd64File Located Gimso SelectRep SelectFile
   SelectFragment SelectFastWindow SelectFootprint SelectTerms SelectReturn SelectDriver SelectMoves
   OpaqueMachine OpaqueRoute OpaquePayload.
-From Backend Require OpaqueService SelectALU SelectRuntime.
+From Backend Require OpaqueService ServiceRequest SelectALU SelectRuntime.
 Module E := OpaqueService.
+Module Q := ServiceRequest.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope list_scope.
@@ -24,9 +25,23 @@ Definition tag_read ge ir x p q n r := checking ge ir x p /\
 Definition early lo l ir := let lf := lc_frame l in exists st,
   loses (lost_before lo (lf_fn lf) (lf_at lf)) (lf_store lf) st /\
   ir = config_of lo (mkLConfig (with_store lf st) (lc_callers l) (lc_mem l) (lc_fuel l)).
-Definition entry_read ge lo l ir x v q n r := early lo l ir /\ E.at_lower ge ir x /\
-  exists sig tag, Abi.call_signature (E.dest x) (E.args x) = Some sig /\ sig <> Abi.never_signature /\
-    tagged v (E.base x) tag /\ slot_read (E.base x) tag sig q n r.
+Definition request_read ge lo l ir q v p n r := early lo l ir /\ Q.at_lower ge ir q /\
+  exists sig tag, Abi.call_signature (Q.dest q) (Q.args q) = Some sig /\ sig <> Abi.never_signature /\
+    tagged v (Q.base q) tag /\ slot_read (Q.base q) tag sig p n r.
+Definition input x := Q.Ask (E.base x) (E.operand x) (E.label x) (E.dest x)
+  (E.args x) (E.rest x) (E.branch x) (E.actual x).
+Definition entry_read ge lo l ir x := request_read ge lo l ir (input x).
+
+(** The caller cannot justify the other entry by choosing different
+    witnesses for the signature or the tag in the same machine. *)
+Lemma unselected ge lo l ir q v tag sig :
+  Abi.call_signature (Q.dest q) (Q.args q) = Some sig -> tagged v (Q.base q) tag ->
+  ~ request_read ge lo l ir q v (Q.base q + (if tag =? sig then 8 else 0)) 8 Read.
+Proof.
+  intros Sig [_ Tag] (_ & _ & s & t & S & _ & [_ T] & Addr & _).
+  assert (s = sig) by congruence. subst s. rewrite <- T, Tag in Addr.
+  unfold offset in Addr. destruct (tag =? sig); lia.
+Qed.
 
 Lemma event_at extra outside svc ge lo l x next : E.lstep_with extra outside svc ge lo (Some x) l next ->
   exists ir e, early lo l ir /\ c_mem ir = lc_mem l /\ E.returns extra svc ge ir x e.
@@ -104,6 +119,27 @@ Definition runtime {rt code} (a:addresses rt code) w initial :=
     forall tag sig key, tagged initial b tag -> service a initial b tag sig key ->
       tagged u b tag /\ service a u b tag sig key.
 
+(** The machine attempts the entry read and the stack push before the
+    helper can return or refuse the request. *)
+Theorem selected_request {rt code} (a:addresses rt code) ge ir q c lo l v sig tag key :
+  let b := Q.base q in
+  early lo l ir -> Q.at_lower ge ir q -> Abi.call_signature (Q.dest q) (Q.args q) = Some sig -> sig <> Abi.never_signature ->
+  16 <= b < 2^48 -> tagged v b tag -> service a v b tag sig key -> get_reg S64 RSI v = b ->
+  8 <= stack v <= stack (call_machine c) -> limit (call_machine c) - stack_slack <= stack v - 8 ->
+  permitted (fun f m z p n r => FileCall.owned f m z p n r \/ request_read ge lo l ir q z p n r)
+    a lo c l v (call_line tag sig) /\
+  forall h pc, file_step a h pc (call_line tag sig) v = helper_result rt pc key v.
+Proof.
+  intros b Early Current Sig Fast Bounds Now Entry Base Range Low.
+  destruct (transfer a v b tag sig key Bounds Base Entry) as (o & D & Access & Step).
+  split; [|exact Step]. exists o. split; [exact D|]. intros p n r T. left.
+  destruct (proj1 (Access p n r) T) as [ReadSlot|WriteStack].
+  - right. split; [exact Early|]. split; [exact Current|]. exists sig,tag. auto.
+  - left. change (Some (wrap S64 (stack v - 8),8,Syntax.Write) = Some (p,n,r)) in WriteStack.
+    rewrite wrap_small in WriteStack by (pose proof (get_reg_range S64 RSP v); unfold stack in *; lia).
+    injection WriteStack as <- <- <-. left. intuition lia.
+Qed.
+
 Theorem selected {rt code} (a:addresses rt code) ge ir x c lo l u v sig tag key :
   let b := E.base x in
   early lo l ir -> E.at_lower ge ir x -> Abi.call_signature (E.dest x) (E.args x) = Some sig -> sig <> Abi.never_signature ->
@@ -116,13 +152,8 @@ Theorem selected {rt code} (a:addresses rt code) ge ir x c lo l u v sig tag key 
 Proof.
   intros b Early Current Sig Fast Header Tag Link Preserved Base Range Low.
   destruct (keep a b tag sig key u v Preserved Tag Link) as [Now Entry].
-  destruct (transfer a v b tag sig key (proj1 Header) Base Entry) as (o & D & Access & Step).
-  split; [|exact Step]. exists o. split; [exact D|]. intros p n r T. left.
-  destruct (proj1 (Access p n r) T) as [ReadSlot|WriteStack].
-  - right. split; [exact Early|]. split; [exact Current|]. exists sig,tag. auto.
-  - left. change (Some (wrap S64 (stack v - 8),8,Syntax.Write) = Some (p,n,r)) in WriteStack.
-    rewrite wrap_small in WriteStack by (pose proof (get_reg_range S64 RSP v); unfold stack in *; lia).
-    injection WriteStack as <- <- <-. left. intuition lia.
+  exact (selected_request a ge ir (input x) c lo l v sig tag key Early Current Sig Fast
+    (proj1 Header) Now Entry Base Range Low).
 Qed.
 
 (** The replay proof supplies the located event. We retain its input

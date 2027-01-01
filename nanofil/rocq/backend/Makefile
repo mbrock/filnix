@@ -539,10 +539,10 @@ AMD64 = Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Asm Amd64Xmm Amd64Tota
   HeapCheck Physical StartWalk CallerChain CallerRoots EntryPacket EntryFinite \
   EntryInventory EntryMetadata EntryCore EntryHeap EntryShadow EntrySpace \
   EntryOpaque OpaqueControl \
-  OutsideEntry OpaqueService OpaqueIdentity \
+  OutsideEntry OpaqueService OpaqueIdentity ServiceRequest \
   OpaqueMachine OpaqueRoute OpaqueLines OpaquePayload OpaqueSite OpaqueLoader \
   ReplayWitness ServiceLink ServiceOld ServiceRows ServiceReplay ServiceBoundary \
-  ServiceRequest ServiceReply ServiceReplyControl ServiceRefusal \
+  ServiceReply ServiceReplyControl ServiceRefusal \
   ServiceControl ServiceReplayControl ServiceBoundaryControl ServiceDelivery ServiceDeliveryControl \
   ServiceTyped ServiceReach ServiceProducer ServiceProducerControl ServiceTypedControl \
   ServiceCut ServiceFree ServiceCutReach ServiceConsumer \
