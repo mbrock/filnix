@@ -264,7 +264,10 @@ Definition silent_word x d k src input := has_temp x d k && has_temp x src input
   match emitted x with [] => true | _ => false end.
 
 Definition fam_silent x := match action x with
-  | Instruction _ _ _ (EPlain _ (PInst (FPlain (Flight d Copy [arg] lw)))) => SelectSilentFlight.accepts x d arg lw
+  | Instruction _ _ _ (EPlain _ (PInst (FPlain (Flight d o args lw)))) =>
+      match SelectSilentFlight.source_arg o args with
+      | Some arg => SelectSilentFlight.accepts x d arg lw
+      | None => false end
   | Instruction _ _ _ (EPlain _ (PInst (FPlain (Let d W o args)))) =>
       match same_input true o args with Some src => silent_word x d W src W | None => false end
   | Instruction _ _ _ (EPlain _ (PInst (FPlain (Let d L o args)))) =>
@@ -3138,16 +3141,18 @@ Inductive silent_case x : inst -> Prop :=
     (match width with Some half => same_input half o args = Some src | None => o = Ptoi /\ args = [Tmp src] end) ->
     silent_word x d cls src (match width with Some _ => cls | None => P end) = true ->
     silent_case x (Let d cls o args)
-| silent_pointer d arg lw :
+| silent_pointer d o args arg lw :
+    SelectSilentFlight.source_arg o args = Some arg ->
     SelectAdjust.adjust_ok x d SelectOffset.Unchanged arg arg lw = true ->
-    SelectSilentFlight.shared (context x) d arg lw -> silent_case x (Flight d Copy [arg] lw).
+    SelectSilentFlight.shared (context x) d arg lw -> silent_case x (Flight d o args lw).
 
 Lemma silent_spec x : fam_silent x = true -> exists n eb k idx i,
   action x = Instruction n eb k (EPlain idx (PInst (FPlain i))) /\ emitted x = [] /\ silent_case x i.
 Proof.
   unfold fam_silent. repeat match goal with |- context [match ?t with _ => _ end] =>
     destruct t eqn:?; try discriminate end; intro Test; do 5 eexists; split; try reflexivity.
-  4: { apply SelectSilentFlight.accepts_spec in Test as [Lines [Ok Share]]. split; [exact Lines|now constructor]. }
+  4: { apply SelectSilentFlight.accepts_spec in Test as [Lines [Ok Share]]. split; [exact Lines|].
+       eapply silent_pointer; eassumption. }
   all: split; [unfold silent_word in Test; apply andb_true_iff in Test as [_ Empty]; now destruct (emitted x)|].
   - eapply silent_scalar with (width:=Some true); [eassumption|exact Test].
   - eapply silent_scalar with (width:=Some false); [eassumption|exact Test].
@@ -3169,7 +3174,7 @@ Proof.
   destruct (item_facts _ _ X) as (_ & _ & Plan & Ctx & _).
   assert (Pm : lo_place lo (fn x) = placement_of x).
   { change (function_placement (Abi.module_symbols md) (fn x) = placement_of x). unfold function_placement. now rewrite Plan,Ctx. }
-  destruct Case as [d width src o args cls SameOp Test|d arg lw Ok Share].
+  destruct Case as [d width src o args cls SameOp Test|d o args arg lw Same Ok Share].
   - set (i := Let d cls o args) in *.
     unfold silent_word in Test. rewrite !andb_true_iff in Test. destruct Test as [[[D S] Share] Empty].
     exists []. split; [|now apply fixed_slots].
@@ -3198,7 +3203,7 @@ Proof.
       eapply identity_step with (half:=half) (x:=z); [exact SameOp|exact Lookup|apply wrap_wrap|exact DI|exact DK|].
       change (read_temp (lo_place lo (fn x)) st src cls = Some (WInt z)) in Read.
       unfold cls in *. unfold lo,layout_of in Dst,From. destruct half; cbn [SelectCompare.int_class read_temp] in Read |- *; now rewrite Dst, <- From. }
-  - set (i := Flight d Copy [arg] lw) in *.
+  - set (i := Flight d o args lw) in *.
     assert (D : has_temp x d P = true).
     { pose proof Ok as Check. unfold SelectAdjust.adjust_ok in Check. cbn zeta in Check.
       repeat match type of Check with context [match ?t with _ => _ end] => destruct t eqn:?; try discriminate end.
@@ -3212,7 +3217,7 @@ Proof.
     assert (Free : SelectFlightInputs.frame_slots (placement_of x) (context x) s0 u).
     { intros name h off T Occ. exact (SelectInv.slots _ _ _ _ _ _ _ _ CurrentFrame _ _ name h off Plan Ctx T Occ). }
     assert (Operands : SelectFlightInputs.operand_reads (placement_of x) st i) by (rewrite <- Pm; exact Reads).
-    exists [d]. exact (SelectSilentFlight.rename md ge x c s0 u st locals cs (b_label b) locs rest (b_jump b) m fuel d arg lw
+    exists [d]. exact (SelectSilentFlight.rename md ge x c s0 u st locals cs (b_label b) locs rest (b_jump b) m fuel d o args arg lw Same
       Pm Skip DK Ok Share (bounds_at _ _ _ _ _ _ _ _ CurrentFrame) Body Free Operands).
 Qed.
 

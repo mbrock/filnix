@@ -184,7 +184,8 @@ Proof.
     assert (Empty : rflight_lines (context x) d Copy [a] lw = []).
     { unfold emitted in Lines. now rewrite Act in Lines. }
     apply silent in Empty as [Lower (p & r & Arg & Src & Dst)].
-    unfold fam_silent. rewrite Act. unfold SelectSilentFlight.accepts. cbn zeta.
+    unfold fam_silent. rewrite Act. cbn [SelectSilentFlight.source_arg].
+    unfold SelectSilentFlight.accepts. cbn zeta.
     rewrite Ok,Lower,Arg,Src,Dst,Lines. now destruct r. }
   unfold family_with. destruct Covered as [H|H]; rewrite H; repeat rewrite orb_true_r; reflexivity.
 Qed.

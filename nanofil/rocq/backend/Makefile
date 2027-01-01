@@ -616,7 +616,7 @@ AMD64 = Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Asm Amd64Xmm Amd64Tota
   SelectBufferStep SelectSavedBuffer SelectSavedCell SelectSavedCall SelectSavedOpen SelectSavedBody SelectSavedMap SelectBufferCall SelectSavedSend \
   SelectSavedProgress SelectBufferItems SelectBufferItemsRun \
   SelectDataChecks SelectValidExit SelectBranchChecks \
-  SelectFusedChecks SelectCopyItems SelectPointerCopyItems SelectCompareItems SelectExtendItems SelectShiftItems \
+  SelectFusedChecks SelectCopyItems SelectPointerCopyItems SelectAdjustItems SelectCompareItems SelectExtendItems SelectShiftItems \
   SelectLocalStructure SelectEntryStructure \
   SelectAddressItems SelectItopItems SelectDivideItems SelectNegItems SelectSignItems SelectParityItems \
   SelectImagePrefix SelectImageMoves SelectImageHeader SelectImageOrdinary \

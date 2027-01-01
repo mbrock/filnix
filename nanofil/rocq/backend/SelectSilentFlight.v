@@ -35,19 +35,68 @@ Proof.
   apply RegsProof.hreg_eqb_spec in Reg. subst s. exists n,r. auto.
 Qed.
 
+(** A literal contributes only address bits. A zero on either side
+    of addition or on the right of subtraction leaves the other
+    operand unchanged. The original instruction still chooses the
+    capability donor independently of this operand. *)
+Definition zero a := match flight_arg_val a with
+  | Const n => Z.eqb (wrap S64 n) 0
+  | _ => false end.
+
+Definition source_arg o args := match o,args with
+  | Copy,[a] => Some a
+  | Add,[a;b] => if zero b then Some a else if zero a then Some b else None
+  | Sub,[a;b] => if zero b then Some a else None
+  | _,_ => None end.
+
+Lemma zero_value ge e a : zero a = true -> flight_arg_x ge e a = Some (WInt 0).
+Proof.
+  destruct a as [[|n|]|[|n|]]; try discriminate; unfold zero; cbn [flight_arg_val];
+    intro E; apply Z.eqb_eq in E.
+  - change (Some (WInt (wrap S64 n)) = Some (WInt 0)). now rewrite E.
+  - change (Some (WInt (wrap S64 (wrap S64 n))) = Some (WInt 0)). now rewrite wrap_wrap,E.
+Qed.
+
+Lemma identity o args arg : source_arg o args = Some arg ->
+  In arg args /\ exists t a b, o = adjust_op t /\ args = adjust_args t a b /\
+    forall ge e z, flight_arg_x ge e arg = Some (WInt z) -> wrap S64 z = z ->
+      exists ws, map_option (flight_arg_x ge e) args = Some ws /\ Ops.alu o L ws = Some (WInt z).
+Proof.
+  destruct o; try discriminate; destruct args as [|a [|b [|v vs]]]; try discriminate.
+  - cbn [source_arg]. destruct (zero b) eqn:B.
+    + intro E. injection E as <-. split; [now left|]. exists Increase,a,b.
+      split; [reflexivity|]. split; [reflexivity|]. intros ge e z A Range.
+      exists [WInt z;WInt 0]. split; [cbn [map_option]; now rewrite A,(zero_value ge e b B)|].
+      change (Some (WInt (wrap S64 (z + 0))) = Some (WInt z)). now rewrite Z.add_0_r,Range.
+    + destruct (zero a) eqn:A; [|discriminate]. intro E. injection E as <-.
+      split; [right; now left|]. exists Increase,a,b.
+      split; [reflexivity|]. split; [reflexivity|]. intros ge e z Bv Range.
+      exists [WInt 0;WInt z]. split; [cbn [map_option]; now rewrite Bv,(zero_value ge e a A)|].
+      change (Some (WInt (wrap S64 (0 + z))) = Some (WInt z)). now rewrite Z.add_0_l,Range.
+  - cbn [source_arg]. destruct (zero b) eqn:B; [|discriminate]. intro E. injection E as <-.
+    split; [now left|]. exists Decrease,a,b.
+    split; [reflexivity|]. split; [reflexivity|]. intros ge e z A Range.
+    exists [WInt z;WInt 0]. split; [cbn [map_option]; now rewrite A,(zero_value ge e b B)|].
+    change (Some (WInt (wrap S64 (z - 0))) = Some (WInt z)). now rewrite Z.sub_0_r,Range.
+  - intro E. injection E as <-. split; [now left|]. exists Unchanged,a,a.
+    split; [reflexivity|]. split; [reflexivity|]. intros ge e z A _.
+    exists [WInt z]. split; [cbn [map_option]; now rewrite A|reflexivity].
+Qed.
+
 (** The located store already holds the two cells that the IR writes.
     We name the destination in the local path so that its next use
     can recover the donor's root even if the donor is then dead. *)
-Lemma rename md ge x c s u st locals cs b locs rest j m fuel d arg lw :
+Lemma rename md ge x c s u st locals cs b locs rest j m fuel d o args arg lw :
   let f := fn x in let rc := context x in let pm := allocated_placement (fn x) (lowered x) (context x) in let lo := layout_of md in
-  let i := Flight d Copy [arg] lw in
+  let i := Flight d o args lw in
   let l := at_inst f st locals cs b (i :: locs ++ rest) j m fuel in
+  source_arg o args = Some arg ->
   lo_place lo f = pm -> prepared_insts locs = [] -> (forall k, In (d,k) (pm_temps pm) -> k = P) ->
   adjust_ok x d Unchanged arg arg lw = true -> shared rc d arg lw ->
   within c s -> body pm rc s st u -> frame_slots pm rc s u -> operand_reads pm st i ->
   local_path ge lo [d] l (at_inst f st locals cs b rest j m fuel) /\ slot_flow lo s l u st u [d].
 Proof.
-  intros f rc pm lo i l Place Skip Unique Ok [Lower (n & r & Arg & Src & Dst)] Bounds Body Free Reads.
+  intros f rc pm lo i l Same Place Skip Unique Ok [Lower (n & r & Arg & Src & Dst)] Bounds Body Free Reads.
   destruct lw as [|[q| |]]; try discriminate.
   unfold shared_lower in Lower. apply andb_true_iff in Lower as [_ Lower].
   destruct (slot (rc_cx rc) (KLower (KTmp q))) as [off|] eqn:From; [|discriminate].
@@ -58,10 +107,14 @@ Proof.
   rewrite Input in Ok. destruct (locate rc (Tmp d)) in Ok; [|discriminate].
   rewrite !andb_true_iff in Ok. destruct Ok as [[[[[[[[Kd D] Donor] A] _] _] _] _] _].
   unfold donor_ok in Donor. rewrite !andb_true_iff in Donor. destruct Donor as [[Kq Q] _].
-  assert (Use : In q (Validate.inst_uses i)) by (unfold i; destruct arg as [[]|[]]; cbn; auto).
+  destruct (identity _ _ _ Same) as [Member (t & a & b' & -> & -> & Eval)].
+  assert (Use : In q (Validate.inst_uses i)).
+  { unfold i,Validate.inst_uses,Validate.value_temps. apply in_flat_map. exists (Tmp q).
+    split; [apply in_or_app; right; now left|now left]. }
   destruct (donor x s u st i Body Free Reads ge q off Kq Q From Use) as (cap & Cap & Slot & _ & Cell & _).
   assert (Read : In n (Validate.inst_uses i)).
-  { unfold i. destruct arg as [v|v]; cbn [flight_arg_val] in Arg; subst v; now left. }
+  { unfold i,Validate.inst_uses,Validate.value_temps. apply in_flat_map. exists (Tmp n).
+    split; [|now left]. apply in_or_app. left. apply in_map_iff. exists arg. split; [destruct arg; exact Arg|exact Member]. }
   destruct (flight_value x c s u st i Bounds Body Free Reads ge m arg _ A Input)
     as [_ Value]; [intros name E; assert (name = n) by congruence; now subst name|].
   unfold arg_ok in A. rewrite Arg in A. apply andb_true_iff in A as [Kn N].
@@ -78,7 +131,7 @@ Proof.
     destruct arg; destruct (st (HReg r)) as [[z| |]| |]; try discriminate; try contradiction;
       change (get_reg S64 (home_register r) u = z) in Bits; now rewrite <- Bits. }
   fold pm in Slot,Value,Cap. split.
-  - unfold lo in Place. refine (adjust_step md ge f st st st locals cs b locs rest j m fuel d Unchanged arg arg (LowerOf (Tmp q))
+  - unfold lo in Place. refine (adjust_step md ge f st st st locals cs b locs rest j m fuel d t a b' (LowerOf (Tmp q))
       (read_input S64 (FromReg r) u) cap Skip _ _ _ _ _ _ _ _).
     + rewrite Place. exact (temp_member _ _ _ D).
     + now rewrite Place.
@@ -87,8 +140,8 @@ Proof.
     + intros h _. reflexivity.
     + now rewrite Place,Out.
     + rewrite Place,Root,Out. discriminate.
-    + rewrite <- Place in Value,Cap. cbn -[flight_arg_x flight_cap view lo_place read_input].
-      now rewrite Value,Cap.
+    + rewrite <- Place in Value,Cap. destruct (Eval ge _ _ Value (input_range _ _ _)) as (ws & Args & Result).
+      cbn -[map_option Ops.alu flight_cap view lo_place read_input adjust_args adjust_op]. now rewrite Args,Result,Cap.
   - destruct (Reads _ _ Use (temp_member _ _ _ Q)) as (val & _ & QRead & _).
     rewrite <- Place in Slot,Root,Out.
     rewrite <- Place in QRead. eapply copied_slots with (src:=q) (off:=off) (dest:=off) (cap:=cap) (val:=val);

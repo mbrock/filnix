@@ -1,0 +1,172 @@
+(** The allocator gives both operands of a [[flight]] a home, even
+    when the pointer that supplies the [[lower]] is a third operand.
+    The address calculation can still disappear or use an instruction
+    sequence that the arithmetic checker does not recognize. *)
+From Stdlib Require Import List String Bool ZArith.
+From Nanofil Require Import Term Maps Syntax Semantics Validate Dominance.
+From Backend Require Import Asm Plan Fuse Abi Layout Emit EmitInst Regs
+  Amd64StaticUsesLines Amd64Survives Amd64EmitAllocation Amd64Lowering Amd64Compiled
+  Located LocatedAllocation SelectDriver SelectSpill SelectFamilies
+  SelectLoadForm SelectOffset SelectCarry SelectFlightInputs SelectNoLower SelectAdjust.
+From Backend Require LocatedSharedCaps LocatedBindings SelectOrigin
+  SelectCopyItems SelectJumpInput SelectObligations SelectFused.
+From Backend Require SelectPointerCopyItems.
+Import ListNotations.
+Local Open Scope string_scope.
+Local Open Scope list_scope.
+Local Open Scope Z_scope.
+
+Local Ltac lines Load Save := repeat first
+  [ reflexivity | apply Load | apply Save
+  | rewrite forallb_app; apply andb_true_iff; split
+  | match goal with |- forallb _ (match ?v with _ => _ end) = _ => destruct v end ].
+
+(** The address calculation may use a scratch register before or after
+    the first load. Neither order transfers control to a helper. *)
+Lemma quiet rc d o a b lw : o = Add \/ o = Sub ->
+  forallb no_local (rflight_lines rc d o [a;b] lw) = true.
+Proof.
+  intro Op.
+  assert (Load : forall v dst low, forallb no_local (rload_into rc v false dst low) = true).
+  { intros [n|z|g] dst low; unfold rload_into.
+    - destruct (nm_find _ _) as [r|].
+      + destruct (String.eqb _ _); reflexivity.
+      + unfold with_slot. destruct (slot _ _); reflexivity.
+    - unfold load_const_reg. cbn zeta. repeat match goal with |- context [if ?c then _ else _] => destruct c end; reflexivity.
+    - reflexivity. }
+  assert (Save : forall v, forallb no_local (rload rc v L "c") = true).
+  { intros []; unfold rload; cbn [class_half]; try reflexivity.
+    - destruct (nm_find _ _); [reflexivity|]. unfold with_slot. destruct (slot _ _); reflexivity.
+    - unfold load_const_reg. repeat match goal with |- context [if ?v then _ else _] => destruct v end; reflexivity. }
+  assert (Addr : forall dst full, forallb no_local (rflight_addr_into rc o [a;b] dst full) = true).
+  { intros dst full. destruct Op as [->| ->]; cbn [rflight_addr_into].
+    - assert (Comm : forall x y low, forallb no_local (ralu_comm_into rc "add" false x y dst full low) = true).
+      { intros x y low. unfold ralu_comm_into. cbn iota zeta.
+        match goal with |- context [if ?c then _ else _] => destruct c end; destruct dst; cbn iota zeta; lines Load Save. }
+      destruct (flight_arg_val a), (flight_arg_val b); unfold radd_into; cbn iota zeta; lines Load Save; apply Comm.
+    - destruct (flight_arg_val a), (flight_arg_val b); unfold rsub_into; cbn iota zeta; lines Load Save. }
+  assert (Lower : forallb no_local (match lw with LowerOf p => rlower_load rc p "rcx"
+    | LowerNone => [ins "xor" "l" [reg "ecx"; reg "ecx"]] end) = true).
+  { destruct lw as [|[n|z|g]]; try reflexivity. unfold rlower_load,lower_load,slot_load,with_slot.
+    destruct (slot _ _); reflexivity. }
+  unfold rflight_lines. destruct (nm_find _ _), (shared_lower _ _ _);
+    repeat rewrite forallb_app; rewrite Addr; repeat rewrite (proj2 (SelectPointerCopyItems.store _ _ _)); try rewrite Lower; reflexivity.
+Qed.
+
+Definition operands x d args lw :=
+  let rc := context x in
+  exists a y p q, args = [a;y] /\ locate rc (flight_arg_val a) = Some p /\
+    locate rc (flight_arg_val y) = Some q /\ forall t,
+    adjust_ok x d t a y lw = offset_ok rc t a y (nm_find d (rc_reg rc)) p q.
+
+Section File.
+Context (md : Syntax.module) (x : plan_item).
+Let rc := context x.
+Let sy := module_symbols md.
+Hypothesis V : valid md = Some true.
+Hypothesis M : In (IFunc (fn x)) md.
+Hypothesis Low : lower_function sy (fn x) = Some (lowered x).
+Hypothesis C : allocated_context sy (fn x) (lowered x) = Some rc.
+
+(** Both inputs survive allocation. The destination's lower word is
+    distinct from every spilled address, including the result itself.
+    The lower donor need not supply either address. *)
+Lemma complete eb idx d o args lw : (o = Add \/ o = Sub) -> In eb (allocated_blocks (lowered x)) ->
+  In (EPlain idx (PInst (FPlain (Flight d o args lw)))) (eb_insts eb) ->
+  operands x d args lw.
+Proof.
+  intros Op B I. destruct (SelectOrigin.plain_source _ _ _ _ _ _ Low B I) as (b & raw & Here & Src & Eq).
+  assert (Raw : raw = Flight d o args lw).
+  { unfold prepared_check in Eq. repeat match type of Eq with
+    | (match ?v with _ => _ end) = _ => destruct v
+    end; discriminate || exact Eq. }
+  subst raw. pose proof (validated_inst _ _ _ _ V M Here Src) as U.
+  assert (Shape : exists a y, args = [a;y]).
+  { destruct Op as [->| ->]; destruct args as [|a [|y [|w vs]]]; try discriminate; eauto. }
+  destruct Shape as (a & y & ->).
+  cbn [valid_inst] in U. rewrite !andb_true_iff in U. destruct U as [[_ Args] Donor].
+  assert (Def : In (d,P) (temp_defs (fn x))).
+  { apply in_or_app. right. apply in_flat_map. exists b. split; [exact Here|]. apply in_or_app. right.
+    apply in_flat_map. exists (Flight d o [a;y] lw). split; [exact Src|now left]. }
+  assert (Kept : In d (materialized (fn x) (allocated_blocks (lowered x)))).
+  { apply in_or_app. right. apply in_flat_map. exists eb. split; [exact B|]. apply in_or_app. right.
+    apply in_flat_map. eexists. split; [exact I|now left]. }
+  destruct (SelectJumpInput.home md sy x V M Low C _ _ Def eq_refl Kept) as [Word Root].
+  specialize (Root eq_refl). unfold root_slot in Root.
+  destruct (pm_lower _ _) as [|dest|] eqn:D; try discriminate.
+  pose proof (LocatedBindings.inventory_in _ _ Def) as Inv.
+  destruct (SelectPointerCopyItems.payload md x V M Low C _ _ _ _ Inv D Word) as (Kd & Td & out & Out & Sep).
+  pose proof (proj2 (LocatedSharedCaps.lower_slot_home _ _ _ _ _ D)) as Slot.
+  assert (Read : forall n k, k = P \/ k = L -> valid_use (temp_defs (fn x)) k (Tmp n) = true ->
+    In n (inst_uses (Flight d o [a;y] lw)) ->
+    word_input x k (Tmp n) = true /\ (k = P -> root_slot x n = true)).
+  { intros n k Kind Use Used. unfold valid_use in Use. destruct (lookup _ _) as [h|] eqn:E; [|discriminate].
+    destruct (lookup_some_in _ _ _ _ E) as (q & Name & InT). apply name_eqb_true in Name. subst q.
+    assert (Same : h = k) by (destruct Kind as [->| ->]; destruct h; discriminate || reflexivity).
+    subst h. assert (Class : proof_class k = false) by (destruct Kind as [->| ->]; reflexivity).
+    apply (SelectJumpInput.home md sy x V M Low C _ _ InT Class).
+    exact (SelectCopyItems.material _ _ _ _ _ _ _ _ Low B I Used (LocatedBindings.inventory_in _ _ InT) Class). }
+  assert (Don : donor_ok x lw = true).
+  { destruct lw as [|[n|z|g]]; try reflexivity; try discriminate.
+    destruct (Read n P (or_introl eq_refl) Donor) as [Wn Rn].
+    { unfold inst_uses,value_temps. apply in_flat_map. exists (Tmp n). split; [apply in_or_app; right; now left|now left]. }
+    specialize (Rn eq_refl). unfold root_slot in Rn. destruct (pm_lower (placement_of x) n) as [|s|] eqn:H; try discriminate.
+    destruct (LocatedSharedCaps.lower_slot_home _ _ _ _ _ H) as [_ S].
+    destruct (SelectPointerCopyItems.payload md x V M Low C _ _ _ _ Inv D Wn) as (Kn & Tn & _). unfold donor_ok. now rewrite Kn,Tn,S. }
+  assert (Input : forall v, In v [a;y] -> arg_ok x v = true /\
+    exists p, locate rc (flight_arg_val v) = Some p /\ avoids dest p = true).
+  { intros v Used. apply forallb_forall with (x:=v) in Args; [|exact Used].
+    assert (Use : forall n, flight_arg_val v = Tmp n -> In n (inst_uses (Flight d o [a;y] lw))).
+    { intros n E. unfold inst_uses,value_temps. apply in_flat_map. exists (Tmp n). split; [|now left].
+      apply in_or_app. left. apply in_map_iff. exists v. split; [destruct v; exact E|exact Used]. }
+    destruct v as [[n|z|g]|[n|z|g]]; try discriminate;
+      try (split; [reflexivity|exists (Literal z); now split]).
+    - destruct (SelectPointerCopyItems.payload md x V M Low C _ _ _ _ Inv D
+        (proj1 (Read n L (or_intror eq_refl) Args (Use n eq_refl)))) as (K & T & A).
+      split; [unfold arg_ok; cbn [flight_arg_val]; now rewrite K,T|exact A].
+    - destruct (SelectPointerCopyItems.payload md x V M Low C _ _ _ _ Inv D
+        (proj1 (Read n P (or_introl eq_refl) Args (Use n eq_refl)))) as (K & T & A).
+      split; [unfold arg_ok; cbn [flight_arg_val]; now rewrite K,T|exact A]. }
+  destruct (Input a (or_introl eq_refl)) as (A & p & At & First).
+  destruct (Input y (or_intror (or_introl eq_refl))) as (Y & q & To & Second).
+  exists a,y,p,q. split; [reflexivity|]. split; [exact At|]. split; [exact To|]. intro t.
+  unfold adjust_ok. fold rc in Slot,Out |- *. cbn zeta.
+  now rewrite At,To,Out,Slot,Kd,Td,Don,A,Y,Sep,First,Second.
+Qed.
+End File.
+
+Definition arithmetic rc d t a b :=
+  match locate rc (flight_arg_val a), locate rc (flight_arg_val b) with
+  | Some p, Some q => offset_ok rc t a b (nm_find d (rc_reg rc)) p q
+  | _, _ => false end.
+
+(** Only two tests remain. The offset checker must recognize the
+    address computation, and the entire flight must emit at least
+    one instruction. A lower move alone suffices for the latter. *)
+Definition remaining x d o args :=
+  match o,args with
+  | Add,[a;b] => arithmetic (context x) d Increase a b
+  | Sub,[a;b] => arithmetic (context x) d Decrease a b
+  | _,_ => false end && match emitted x with [] => false | _ => true end.
+
+Theorem enumerated md os x n eb off idx d o args lw :
+  valid md = Some true -> force_pieces (module_code_allocated md) = Some os ->
+  In x (items md) -> action x = Instruction n eb off (EPlain idx (PInst (FPlain (Flight d o args lw)))) ->
+  (o = Add \/ o = Sub) -> fam_adjust x = remaining x d o args.
+Proof.
+  intros V Built Member Act Op.
+  assert (Facts : operands x d args lw).
+  { apply (SelectObligations.enumerated Built) in Member as
+      (i & f & pl & rc & code & u & At & _ & Low & C & _ & _ & -> & Need).
+    cbn [action] in Act. subst u.
+    destruct Need as [Eq|[[_ Eq]|(j & block & Block & [[_ Eq]|[(pos & inst & Inst & Eq)|Eq]])]]; try discriminate.
+    injection Eq as <- <- <- <-.
+    set (item := Item i f pl rc (Instruction n eb off (EPlain idx (PInst (FPlain (Flight d o args lw)))))).
+    exact (complete md item V (nth_error_In _ _ At) Low C eb idx d o args lw Op
+      (nth_error_In _ _ Block) (nth_error_In _ _ Inst)). }
+  destruct Facts as (a & b & p & q & -> & A & B & Homes).
+  assert (Calls : SelectFused.no_calls x = true).
+  { unfold SelectFused.no_calls,SelectFused.allowed_calls,emitted. rewrite Act. now apply quiet. }
+  unfold fam_adjust,remaining,active_lines. rewrite Act,Calls.
+  destruct Op as [->| ->]; unfold arithmetic; now rewrite Homes,A,B.
+Qed.

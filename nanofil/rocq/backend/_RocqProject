@@ -3368,6 +3368,7 @@ SelectBranchChecks.v
 SelectFusedChecks.v
 SelectCopyItems.v
 SelectPointerCopyItems.v
+SelectAdjustItems.v
 SelectCompareItems.v
 SelectExtendItems.v
 SelectShiftItems.v
