@@ -3478,5 +3478,11 @@ GetterCopies.v
 GetterPromotion.v
 SelectGetterCandidate.v
 SelectGetterLink.v
+WeakLines.v
+WeakMoves.v
+WeakAdapters.v
+WeakBlocks.v
+WeakFile.v
+WeakTarget.v
 ImageResume.v
 JointStructure.v

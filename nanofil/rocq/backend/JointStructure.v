@@ -8,7 +8,7 @@ From Nanofil Require Steps.
 From Backend Require Import Asm Plan SelectCrossEdge ImageViews SelectDriver SelectFamilies SelectInvoke.
 From Backend Require Amd64StaticUsesLines ImageLocalBindings SelectCallee SelectLayout.
 From Backend Require DirectGetter DirectManifest Dispatch ImageLibraryLines Joint JointItems LibraryOffer
-  NextChoice PacketChoice ScalarInventory SelectLocalBudget SelectObligations.
+  NextChoice PacketChoice ScalarInventory SelectLocalBudget SelectObligations WeakTarget.
 From Backend Require Amd64AuditCompiler Amd64EncodeLabels DirectFrame Encode GetterSource Gimso
   ImageEnvironment Regs SelectGetterLink SelectPlain SelectRetains SelectScope SelectValidated.
 Import ListNotations.
@@ -41,20 +41,17 @@ Proof.
   - destruct (Joint.outside md x); [rewrite !orb_true_r; reflexivity|]. intro H. now rewrite H.
 Qed.
 
-(** A weak declaration lets the linker replace a function. Even if
-    the caller and callee share a file, the compiler alone cannot say
-    which definition will answer a call to a weak symbol. *)
-Definition nonweak ls x := forall name, ScalarInventory.target x = Some name ->
-  ~ In (Dir (DWeak (LSym name))) ls.
-
 (** A selected scalar call names the label just before the callee's
     prologue. Both entry paths have at least one instruction after
-    that label, since the prologue starts by saving RBP. *)
-Theorem binding md ls x locals : Gimso.compiles_to_amd64 md ls -> fam_call_for locals md x = true ->
-  (ScalarInventory.binding ls x = true <-> nonweak ls x).
+    that label, since the prologue starts by saving RBP. The compiler
+    routes weak definitions through a different kind of call. *)
+Theorem binding md ls x locals : valid md = Some true -> Gimso.compiles_to_amd64 md ls ->
+  In x (items md) -> fam_call_for locals md x = true -> ScalarInventory.binding ls x = true.
 Proof.
-  intros (out & Built & -> & Unique) Call.
-  unfold fam_call_for in Call. unfold ScalarInventory.binding,nonweak,ScalarInventory.target.
+  intros Valid Compiled Member Call.
+  pose proof (WeakTarget.nonweak _ _ _ Valid Compiled Member) as Strong.
+  destruct Compiled as (out & Built & -> & Unique).
+  unfold fam_call_for in Call. unfold ScalarInventory.binding,ScalarInventory.target in *.
   destruct (action x) as [| |j eb off op| |]; try discriminate.
   destruct (decode_scalar op) as [[[[[idx d] n] sig] args]|]; [|discriminate].
   destruct (nth_error _ _) as [b|]; [|discriminate]. apply andb_true_iff in Call as [_ Target].
@@ -62,7 +59,7 @@ Proof.
   destruct (In_nth_error _ _ (Steps.find_direct_in _ _ _ Find)) as [i At].
   destruct (SelectLayout.emitted_listing _ _ _ _ Built At Plain) as (p & r & P & R & Listed).
   rewrite Low in P. injection P as <-. rewrite C in R. injection R as <-.
-  rewrite <- Label. set (ls := Amd64AuditCompiler.output_lines out) in *.
+  rewrite <- Label in Strong |- *. set (ls := Amd64AuditCompiler.output_lines out) in *.
   set (name := SelectCallee.body_label g pl rc).
   set (ep := Amd64Survives.entry_plan g pl).
   assert (Here : exists k, Amd64ProcedureLoop.label_pc ls name = Some k /\ (k < List.length ls)%nat).
@@ -78,29 +75,24 @@ Proof.
   destruct Here as (k & PC & Bound). cbn [ImageLocalBindings.local_line Layout.ins0 Layout.sym].
   rewrite String.eqb_refl,PC,(proj2 (Nat.ltb_lt _ _) Bound),andb_true_l,negb_true_iff,
     <- Bool.not_true_iff_false,existsb_exists.
-  split.
-  - intros No s [= <-] Hit. apply No. exists (Dir (DWeak (LSym name))). split; [exact Hit|apply String.eqb_refl].
-  - intros No (l & Hit & Weak). unfold ImageLocalBindings.weak in Weak.
-    destruct l as [| | |dir]; try discriminate. destruct dir; try discriminate.
-    destruct s; try discriminate.
-    apply String.eqb_eq in Weak. subst. exact (No _ eq_refl Hit).
+  intros (l & Hit & Weak). unfold ImageLocalBindings.weak in Weak.
+  destruct l as [| | |dir]; try discriminate. destruct dir; try discriminate.
+  destruct s; try discriminate.
+  apply String.eqb_eq in Weak. subst. exact (Strong _ eq_refl Hit).
 Qed.
 
-(** A file with local calls needs two kinds of evidence. A variadic
-    call needs its adapter, and a scalar call must keep its binding
-    when the linker combines the files. *)
-Lemma inventory md ls local : Gimso.compiles_to_amd64 md ls ->
+(** Only local variadic calls still need the linker to check an adapter. *)
+Lemma inventory md ls local : valid md = Some true -> Gimso.compiles_to_amd64 md ls ->
   (ScalarInventory.checked_by local md ls (fun _ => true) = true <->
-   forall x, In x (items md) -> (fam_variadic md x = true -> local x = true) /\
-     (fam_call md x = true -> nonweak ls x)).
+   forall x, In x (items md) -> fam_variadic md x = true -> local x = true).
 Proof.
-  intro Built. unfold ScalarInventory.checked_by. rewrite forallb_forall.
-  split; intros All x Member; specialize (All x Member);
-    rewrite <- fam_call_false in *; cbn [negb orb] in *;
-    destruct (fam_call_for false md x) eqn:Call;
-    rewrite ?andb_true_iff,?orb_true_iff,?negb_true_iff in *;
-    try rewrite (binding _ _ _ _ Built Call) in *;
-    destruct (fam_variadic md x); intuition discriminate.
+  intros Valid Built. unfold ScalarInventory.checked_by. rewrite forallb_forall.
+  split; intros All x Member; specialize (All x Member); cbn [negb orb] in *;
+    rewrite andb_true_iff, !orb_true_iff, !negb_true_iff in *.
+  - intuition congruence.
+  - split; [destruct (fam_variadic md x); intuition|].
+    rewrite <- fam_call_false. destruct (fam_call_for false md x) eqn:Call; [right|now left].
+    exact (binding _ _ _ _ Valid Built Member Call).
 Qed.
 
 Section Image.
@@ -138,7 +130,7 @@ Definition route md x := match choose x with
       dyn i os x = true \/
       (fam_return x = true /\ ImageLibraryLines.ordinary (emitted x) = true) \/
       DirectGetter.accepts (provide i) os md x = true \/
-      (fam_call_for true md x = true /\ nonweak listing x)
+      fam_call_for true md x = true
   | _ => resumes os md x = [] end.
 
 Local Lemma entry md x : valid md = Some true -> In x (items md) ->
@@ -169,8 +161,7 @@ Proof.
   rewrite (entry _ _ Valid Member Family). unfold route.
   destruct (choose x); try solve [destruct (resumes os md x); intuition discriminate].
   cbn [NextChoice.image code]. fold listing. rewrite !orb_true_iff,!andb_true_iff.
-  assert (Local : fam_call_for true md x = true -> (ScalarInventory.binding listing x = true <-> nonweak listing x))
-    by exact (binding _ _ _ _ Built).
+  pose proof (binding _ _ _ true Valid Built Member) as Local.
   destruct (fam_silent x),(Dispatch.handles md x); intuition discriminate.
 Qed.
 
@@ -196,16 +187,14 @@ Proof.
 Qed.
 
 (** A file that makes no local calls needs no table of local targets.
-    Otherwise each local variadic call needs its adapter, and each
-    ordinary local call needs a strong binding. The linker
+    Otherwise each local variadic call needs its adapter. The linker
     also decides which files may keep local objects across calls. *)
 Let md := program (raw i).
 Definition bindings :=
   (protected_leaf i = true -> Joint.has raw V providers i = false) /\
   Joint.packet_values (at_file V i) md = true /\
   (DirectFrame.flat md (fun _ => true) = false ->
-    forall x, In x (items md) -> (fam_variadic md x = true -> local i os x = true) /\
-      (fam_call md x = true -> nonweak listing x)) /\
+    forall x, In x (items md) -> fam_variadic md x = true -> local i os x = true) /\
   forall x, In x (items md) -> adapter x /\ route md x.
 
 (** The linker sees the ordinary compiler's output. Its symbol table
@@ -233,7 +222,7 @@ Proof.
       as (_ & _ & C & _). exact C. }
   unfold Joint.file_check_with. cbn [NextChoice.image program code]. fold md listing.
   rewrite Built,!andb_true_iff,orb_true_iff,andb_true_iff. fold selected.
-  rewrite (selection md Valid Compiled),Bodies,(inventory _ _ _ Compiled).
+  rewrite (selection md Valid Compiled),Bodies,(inventory _ _ _ Valid Compiled).
   unfold bindings. rewrite negb_true_iff,andb_false_iff.
   destruct (protected_leaf i),(DirectFrame.flat md (fun _ => true)); intuition discriminate.
 Qed.
