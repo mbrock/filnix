@@ -138,7 +138,7 @@ Theorem invoke_segment_with {result : FileCall.exit_contract} (LocalExit : Selec
   (forall entry, packet_at g xs (SelectWire.direct_args md g) entry ->
     loaded (lo_place lo g) (bindings g xs) (init entry)) ->
   label_pc (output_lines os) target = Some dst -> cuts os md dst = true ->
-  resume_suffix md os resume -> channel_window md os lf cs rc (channels_of d) pop resume ->
+  resume_suffix md os resume -> caller_window md os f st locals b rest j cs rc d pop resume ->
   (forall m fuel, exists x, site os md x (mkLConfig lf cs m fuel) resume) ->
   resume = (pc + List.length lines)%nat -> placed_at (output_lines os) pc lines ->
   (forall i, (pc < i < resume)%nat -> cuts os md i = false) ->
@@ -175,7 +175,7 @@ Proof.
   destruct (BufferedPush.call_space_access _ _ _ _ _ _ _ _ _ Ready Back Chain Frame Area Framed Align Depth)
     as (Range & Floor & Aligned & RootPush & Apart & NZ & Sep & off & Slot & Fits & Low & Bot & Pos & Access).
   assert (Bound : (resume < List.length (output_lines os))%nat).
-  { destruct Window as [At _]. unfold release in At. destruct (pop >? 0),d as [[]|p n| ]; specialize (At 0%nat _ eq_refl); rewrite Nat.add_0_r in At;
+  { pose proof (caller_lines md os _ _ _ _ _ _ _ _ _ _ _ Window) as At. unfold release in At. destruct (pop >? 0),d as [[]|p n| ]; specialize (At 0%nat _ eq_refl); rewrite Nat.add_0_r in At;
       apply nth_error_Some; congruence. }
   pose proof (private_bounds md f pl rc s u Valid Member Plan Ctx Framed Area) as Bounds.
   pose proof (direct_resume a pc (direct_setup rc private ws) rc private target Here Bound) as Lookup.

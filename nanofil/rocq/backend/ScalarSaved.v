@@ -16,6 +16,23 @@ Local Open Scope string_scope.
 Local Open Scope list_scope.
 Local Open Scope nat_scope.
 
+(** The scalar return proof handles the markers after the call. The
+    source check still compares the result, callee and every argument.
+    Other channels need a real instruction or the end of the block. *)
+Definition direct_source xs rc d name args :=
+  source_ok (match d with General (SelectResult.Plain _) => firstn 1 xs | _ => xs end)
+    (binding_of rc d) name args.
+
+Lemma direct_source_spec xs rc d name args : direct_source xs rc d name args = true ->
+  exists raw, xs = Call (binding_of rc d) (Global name) args :: raw /\
+    (real_head raw \/ exists dest, d = General (SelectResult.Plain dest)).
+Proof.
+  unfold direct_source. intro Test. apply source_spec in Test as (rest & Eq & Head).
+  destruct d as [[dest|p]|p n|x y]; try solve [exists rest; exact (conj Eq (or_introl Head))].
+  destruct xs as [|i raw]; [discriminate|]. injection Eq as -> _.
+  exists raw. split; [reflexivity|right; now exists dest].
+Qed.
+
 Section Scalar.
 Context (md : Syntax.module) (os : list (list (list line)))
   {rt : linkage} (a : addresses rt (output_lines os)).
@@ -68,6 +85,44 @@ Proof.
   rewrite Rest in Window,Site. split; [exact Placed|]. split; [exact Quiet|]. split; [exact Inside|].
   exists i,marks,rest. split; [exact Suffix|]. split; [exact Empty|]. split; [exact Window|].
   intros m fuel point. split; [exact (Raw _ (point (marks ++ rest)) Return eq_refl eq_refl)|apply Site].
+Qed.
+
+(** All three direct dispatch rules use the same raw caller. For the
+    other channels a real head forces the trailing prefix to be empty. *)
+Lemma direct_call x n eb b pre g post off op d invoke st locals cs pop i raw trail :
+  let pc := start os x in let resume := pc + length invoke in
+  let lines := release pop ++ rfast_result (context x) Registers (channels_of d) in
+  force_pieces (module_code_allocated md) = Some os -> In x (items md) ->
+  listing os (index x) (fn x) (lowered x) (context x) -> action x = Instruction n eb off op ->
+  nth_error (fn_blocks (fn x)) n = Some b -> nth_error (allocated_blocks (lowered x)) n = Some eb ->
+  aligned (lowered x) b eb (pre ++ g :: post) -> flat_map chosen pre = firstn off (eb_insts eb) ->
+  chosen g = [op] -> source_count op = 1 -> call_suffix b eb off = i :: raw ->
+  (real_head raw \/ exists dest, d = General (SelectResult.Plain dest)) ->
+  raw = trail ++ flat_map source post ++ residual b (pre ++ g :: post) -> prepared_insts trail = [] ->
+  emitted x = invoke ++ lines -> resumes os md x = [resume] ->
+  placed_at (output_lines os) pc (emitted x) ->
+  placed_at (output_lines os) pc invoke /\ (forall k, pc < k < resume -> cuts os md k = false) /\
+  resume_suffix md os resume /\
+  caller_window md os (fn x) st locals (b_label b) raw (b_jump b) cs (context x) d pop resume /\
+  forall m fuel, site os md x (at_inst (fn x) st locals cs (b_label b) raw (b_jump b) m fuel) resume.
+Proof.
+  intros pc resume lines Built X List Act B E Align Prefix Pick Count Orig Head Rest Trail Code Returns Here.
+  assert (Return : In resume (resumes os md x)) by (rewrite Returns; now left).
+  assert (Only : forall k, In k (resumes os md x) -> k = resume \/ resume + length lines < k)
+    by (rewrite Returns; intros k [<-|[]]; now left).
+  destruct Head as [Real|[dest ->]].
+  - rewrite Rest in Real. pose proof (no_prefix _ _ Real Trail) as Z. subst trail raw.
+    destruct (call_window os md x n eb b pre g post off op d invoke [] st locals cs pop
+      Built X List Act B E Align Prefix Pick Real ltac:(now rewrite app_nil_r) (or_introl eq_refl) Return Only Here)
+      as (Placed & Quiet & Suffix & Window & Site).
+    exact (conj Placed (conj Quiet (conj Suffix (conj (or_introl Window) Site)))).
+  - destruct (window x n eb b pre g post off op dest invoke [] st locals cs pop Built X List Act B E Align Prefix Pick
+      Count ltac:(now rewrite app_nil_r) (or_introl eq_refl) Return Only Here)
+      as (Placed & Quiet & Suffix & k & marks & rest & Eq & Skip & Window & Sites).
+    rewrite Orig in Eq. injection Eq as _ ->. split; [exact Placed|]. split; [exact Quiet|]. split; [exact Suffix|].
+    split; [|intros m fuel; exact (proj1 (Sites m fuel))]. right. exists dest,marks,rest.
+    split; [reflexivity|]. split; [reflexivity|]. split; [exact Skip|]. split; [exact Window|].
+    intros m fuel. exists x. exact (proj2 (Sites m fuel)).
 Qed.
 
 Lemma save entry pop f st locals b marks rest j cs pl rc d pc :

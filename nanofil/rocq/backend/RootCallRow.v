@@ -116,8 +116,8 @@ Proof.
   destruct At as (block & pre & group & post & Block & E & Align & Prefix & Pick & Point & _).
   rewrite B in Block. injection Block as <-.
   destruct (call_source _ _ _ _ _ _ _ _ Align Prefix Pick eq_refl) as (lead & i & trail & Src & Skip & Trail & Tail).
-  destruct (source_spec _ _ _ _ Source) as (rest & Orig & Head). rewrite Orig in Tail. injection Tail as Step Rest.
-  pose proof Head as Real. rewrite Rest in Head. apply no_prefix in Head; [subst trail|exact Trail]. cbn [app] in Rest. subst i.
+  destruct (ScalarSaved.direct_source_spec _ _ _ _ _ Source) as (rest & Orig & Head).
+  rewrite Orig in Tail. injection Tail as Step Rest. subst i.
   rewrite Src,<- app_assoc in Point. cbn [app] in Point. rewrite <- Rest in Point. injection Point as -> -> ->.
   pose proof Program as (Valid & Plain & Reads & Env).
   destruct (item_facts _ _ X) as (Member & _ & Plan & Ctx & _). apply nth_error_In in Member.
@@ -145,12 +145,10 @@ Proof.
   fold (SelectDirectSend.direct_send rc private (Abi.fast_args args) target) invoke in Len.
   rewrite EntryAt in Returns.
   rewrite Len in Returns. pose proof (position_lines _ _ _ _ _ List _ _ _ Pos) as Placed.
-  rewrite Rest in Real.
-  destruct (call_window os md x ord eb b pre group post off op d invoke [] st locals cs pop Built X List Act B E Align Prefix Pick Real
-    ltac:(now rewrite app_nil_r) (or_introl eq_refl) ltac:(rewrite Returns; now left)
-    ltac:(rewrite Returns; intros j' [<-|[]]; now left) Placed)
+  destruct (ScalarSaved.direct_call md os x ord eb b pre group post off op d invoke st locals cs pop call rest trail
+    Built X List Act B E Align Prefix Pick eq_refl Orig Head Rest Trail Code Returns Placed)
     as (Here & Inside & Suffix & Window & Site).
-  rewrite <- Rest in Window,Site. fold invoke in Len. rewrite <- Len in Inside,Suffix,Window,Site.
+  fold invoke in Len. rewrite <- Len in Inside,Suffix,Window,Site.
   assert (Older : SelectSuspended.call_suffix (mkLFrame (fn x) st locals None (Exec (b_label b) rest (b_jump b)))).
   { exists b,(flat_map source pre ++ lead),call,rest. split; [now apply nth_error_In in B|]. split; [|now split].
     rewrite (proj1 (proj2 (proj2 Align))),flat_map_app. cbn [flat_map]. rewrite Src,<- !app_assoc. cbn [app]. now rewrite Rest. }

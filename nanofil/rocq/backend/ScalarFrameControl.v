@@ -5,7 +5,7 @@ From Stdlib Require Import List String ZArith Bool.
 From Nanofil Require Import Term Syntax Validate IRNotation.
 From Backend Require Import Asm Layout Regs Amd64Compiled Amd64AuditCompiler Amd64Labels
   SelectDriver SelectFamilies SelectInvoke SelectImportLane.
-From Backend Require SelectDirectPacket.
+From Backend Require SelectDirectPacket SelectResult ScalarSaved.
 Import ListNotations.
 Local Open Scope string_scope.
 
@@ -31,7 +31,7 @@ Definition inspect md :=
       [(fam_call_for true md x, no_local_objects (fn x) || done_call b eb off,
         local_destination x d, forallb (mixed_argument x) args,
         SelectDirectPacket.supports private (Abi.fast_args args),
-        source_ok (SelectDirect.call_suffix b eb off) (binding_of rc d) name args,
+        ScalarSaved.direct_source (SelectDirect.call_suffix b eb off) rc d name args,
         scalar_target md private target name args (type_of rc d))]
     | _,_ => [] end
   | _ => [] end) (items md)).
@@ -42,8 +42,23 @@ Definition inspect md :=
 Example restrictions : map inspect [sample [] W; sample [Loc (TAtom "sample.c") 3] W;
   sample [LocalAlloc (TAtom "buf") 8] W; sample [] L; mixed] =
   [(Some true,true,[(true,true,true,true,true,true,true)]);
-   (Some true,true,[(false,true,true,true,true,false,true)]);
+   (Some true,true,[(true,true,true,true,true,true,true)]);
    (Some true,true,[(false,false,true,true,true,true,true)]);
    (Some true,true,[(false,true,true,true,true,true,false)]);
    (Some true,true,[(false,true,true,true,false,true,true)])].
 Proof. vm_compute. reflexivity. Qed.
+
+(** A marker may follow a void scalar call. It still blocks a pointer
+    result and the original thunk check. The scalar check still refuses
+    a different target, a different result or a missing argument. *)
+Example marked_channels rc :
+  let f := TAtom "f" in let p := TAtom "p" in
+  let marked res := [Call res (Global f) []; Loc (TAtom "sample.c") 3] in
+  let void := General (SelectResult.Plain None) in
+  ScalarSaved.direct_source (marked CVoid) rc void f [] = true /\
+  ScalarSaved.direct_source (marked (CResult p P)) rc (General (SelectResult.Pair p)) f [] = false /\
+  source_ok (marked CVoid) CVoid f [] = false /\
+  ScalarSaved.direct_source (marked CVoid) rc void p [] = false /\
+  ScalarSaved.direct_source (marked (CResult p P)) rc void f [] = false /\
+  ScalarSaved.direct_source (marked CVoid) rc void f [Arg L (Const 1)] = false.
+Proof. repeat split. Qed.

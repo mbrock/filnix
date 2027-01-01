@@ -275,7 +275,7 @@ Lemma push_snapshot public c f st locals b rest j cs m fuel pl rc s u ls entry d
   rc_framed rc = true -> frame_link rc s <> 0 -> In (IFunc f) md -> SelectSuspended.call_suffix lf ->
   Abi.lower_function sy f = Some pl -> allocated_context sy f pl = Some rc ->
   saved_locals md c lf cs -> local_home pm rc d ->
-  resume_suffix md os resume -> channel_window md os lf cs rc (channels_of d) (packet_bytes inner) resume ->
+  resume_suffix md os resume -> caller_window md os f st locals b rest j cs rc d (packet_bytes inner) resume ->
   (forall m fuel, exists x, site os md x (mkLConfig lf cs m fuel) resume) ->
   line_at a (caller_pc entry) = Some resume -> 0 <= packet_bytes inner <= stack_slack - 16 ->
   stack entry + 8 + packet_bytes inner = get_reg S64 RBP entry - depth rc ->

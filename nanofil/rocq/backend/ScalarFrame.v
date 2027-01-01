@@ -87,7 +87,7 @@ Theorem residual locals md x n eb off op idx d name sig args b : In x (items md)
     (no_local_objects (fn x) || (locals && done_call b eb off)) &&
     local_destination x d && forallb (mixed_argument x) args &&
     SelectDirectPacket.supports private (Abi.fast_args args) &&
-    source_ok (SelectDirect.call_suffix b eb off) (binding_of rc d) name args &&
+    ScalarSaved.direct_source (SelectDirect.call_suffix b eb off) rc d name args &&
     scalar_target md private target name args (type_of rc d).
 Proof.
   intros X Act Dec B. destruct (facts _ _ _ _ _ _ _ _ _ _ _ X Act Dec) as (Frame & Size & _).

@@ -27,7 +27,7 @@ Definition builds t := match compile_allocated t with
   | _ => false end.
 Example kept : checked (input [loop]) = Some [caller marks;callee;loop] /\
   builds (input [loop]) = true /\ existsb (fam_call_for true [caller marks;callee;loop])
-    (items [caller marks;callee;loop]) = false.
+    (items [caller marks;callee;loop]) = true.
 Proof. vm_compute. repeat split. Qed.
 
 Example dropped : checked (input []) = Some [caller [];callee] /\ builds (input []) = true /\

@@ -94,6 +94,24 @@ Proof.
         destruct Result as (X & Y & Apart). exact (conj (Long _ X) (conj (Long _ Y) Apart)).
 Qed.
 
+(** The caller saves the raw source suffix. Only a scalar return can
+    cross location markers before it copies the result. The machine
+    uses the same return address at both source points. *)
+Definition caller_window f st locals b raw j cs rc d pop pc :=
+  let frame xs := mkLFrame f st locals None (Exec b xs j) in
+  channel_window md os (frame raw) cs rc (channels_of d) pop pc \/
+  exists dest marks rest, d = General (SelectResult.Plain dest) /\
+    raw = marks ++ rest /\ Fuse.prepared_insts marks = [] /\
+    result_window md os (frame rest) cs rc dest pop pc /\
+    forall m fuel, exists x, site os md x (mkLConfig (frame rest) cs m fuel) pc.
+
+Lemma caller_lines f st locals b raw j cs rc d pop pc :
+  caller_window f st locals b raw j cs rc d pop pc ->
+  placed_at (output_lines os) pc (release pop ++ rfast_result rc Plan.Registers (channels_of d)).
+Proof.
+  intros [[At _]|(dest & marks & rest & -> & _ & _ & [At _] & _ )]; exact At.
+Qed.
+
 Lemma save_caller c inner f st locals pt b rest j cs m fuel pl rc s u ls entry d resume :
   let outer := call_machine c in let lf := mkLFrame f st locals None (Exec b rest j) in
   let pd := mkPending (binding_of rc d) None in
@@ -105,7 +123,7 @@ Lemma save_caller c inner f st locals pt b rest j cs m fuel pl rc s u ls entry d
   suspended md outer cs s u ls rc entry entry -> rc_framed rc = true -> frame_link rc s <> 0 ->
   In (IFunc f) md -> Abi.lower_function sy f = Some pl -> allocated_context sy f pl = Some rc ->
   saved_locals md c lf cs -> local_home pm rc d ->
-  resume_suffix md os resume -> channel_window md os lf cs rc (channels_of d) (packet_bytes inner) resume ->
+  resume_suffix md os resume -> caller_window f st locals b rest j cs rc d (packet_bytes inner) resume ->
   (forall m fuel, exists x, site os md x (mkLConfig lf cs m fuel) resume) ->
   line_at a (caller_pc entry) = Some resume -> 0 <= packet_bytes inner <= stack_slack - 16 ->
   stack entry + 8 + packet_bytes inner = get_reg S64 RBP entry - depth rc ->
@@ -115,8 +133,13 @@ Proof.
     Local Result Suffix Window Site Address Room SP Fixed.
   left. exists inner,rc,d,resume. split; [now symmetry|]. split; [exact Borrow|]. split; [exact Apart|].
   split; [reflexivity|]. split; [exact Ret|]. split.
-  - rewrite Machine. intros mem z. apply direct_exact.
-    exact (save_resume _ _ _ _ _ _ _ _ _ _ _ _ _ Member Plan Ctx (proj1 Local) Result Suffix Window Site Address Room SP mem z).
+  - rewrite Machine. intros mem z.
+    destruct Window as [Window|(dest & marks & tail & -> & -> & Empty & Window & Next)].
+    + apply direct_exact. exact (save_resume _ _ _ _ _ _ _ _ _ _ _ _ _ Member Plan Ctx (proj1 Local) Result Suffix Window Site Address Room SP mem z).
+    + split; [apply Site|]. eexists. split; [apply scalar_cross; exact Empty|].
+      refine (save_resume _ _ _ _ _ _ _ _ _ _ _ _ _ Member Plan Ctx _ Result Suffix Window Next Address Room SP mem z).
+      unfold lf in Local. clear -Empty Local. induction marks as [|i marks IH]; [exact (proj1 Local)|].
+      destruct i; try discriminate. now apply IH.
   - split; [exact Fixed|]. split; [reflexivity|]. exists s,u,ls. split; [exact Suspended|]. split; [exact Linked|]. split; [exact NZ|]. split; [exact Back|].
     split; [reflexivity|]. split; [|intros; destruct State; constructor; assumption].
     exact Local.
@@ -145,7 +168,7 @@ Lemma push_snapshot c f st locals b rest j cs m fuel pl rc s u ls entry d resume
   rc_framed rc = true -> frame_link rc s <> 0 -> In (IFunc f) md -> SelectSuspended.call_suffix lf ->
   Abi.lower_function sy f = Some pl -> allocated_context sy f pl = Some rc ->
   saved_locals md c lf cs -> local_home pm rc d ->
-  resume_suffix md os resume -> channel_window md os lf cs rc (channels_of d) (packet_bytes inner) resume ->
+  resume_suffix md os resume -> caller_window f st locals b rest j cs rc d (packet_bytes inner) resume ->
   (forall m fuel, exists x, site os md x (mkLConfig lf cs m fuel) resume) ->
   line_at a (caller_pc entry) = Some resume -> 0 <= packet_bytes inner <= stack_slack - 16 ->
   stack entry + 8 + packet_bytes inner = get_reg S64 RBP entry - depth rc ->
@@ -283,7 +306,7 @@ Proof.
   - intros p r Lower Alloc. specialize (Reserve _ _ Lower Alloc). unfold outer in Reserve.
     rewrite (proj1 (proj2 (chain_bounds _ _ _ _ _ _ Chain))) in Floor. unfold outer in Floor. lia.
   - rewrite SelectWire.register_args by exact NoStack. exact Args.
-  - now rewrite Zero.
+  - rewrite Zero. now left.
   - rewrite Zero. unfold stack_slack. lia.
   - rewrite Zero,Z.add_0_r. rewrite wrap_small in SP; [exact SP|]. pose proof (get_reg_range S64 RSP u). unfold stack in *. lia.
 Qed.
@@ -319,7 +342,7 @@ Theorem invoke_segment {result : FileCall.exit_contract} (LocalExit : SelectCall
   (forall entry, packet_at g xs (SelectWire.direct_args md g) entry ->
     loaded (lo_place lo g) (bindings g xs) (init entry)) ->
   label_pc (output_lines os) target = Some dst -> cuts os md dst = true ->
-  resume_suffix md os resume -> channel_window md os lf cs rc (channels_of d) pop resume ->
+  resume_suffix md os resume -> caller_window f st locals b rest j cs rc d pop resume ->
   (forall m fuel, exists x, site os md x (mkLConfig lf cs m fuel) resume) ->
   resume = (pc + List.length lines)%nat -> placed_at (output_lines os) pc lines ->
   (forall i, (pc < i < resume)%nat -> cuts os md i = false) ->
@@ -339,7 +362,7 @@ Proof.
   destruct (call_space _ _ _ _ _ _ _ _ Ready Back Chain Frame Area Framed Align Depth)
     as (Range & Floor & Aligned & Push & Apart & NZ & Sep & off & Slot & Fits & Low & Bot & Pos & Access).
   assert (Bound : (resume < List.length (output_lines os))%nat).
-  { destruct Window as [At _]. unfold release in At. destruct (pop >? 0),d as [[]|p n| ]; specialize (At 0%nat _ eq_refl); rewrite Nat.add_0_r in At;
+  { pose proof (caller_lines _ _ _ _ _ _ _ _ _ _ _ Window) as At. unfold release in At. destruct (pop >? 0),d as [[]|p n| ]; specialize (At 0%nat _ eq_refl); rewrite Nat.add_0_r in At;
       apply nth_error_Some; congruence. }
   pose proof (private_bounds md f pl rc s u Valid Member Plan Ctx Framed Area) as Bounds.
   pose proof (direct_resume a pc (direct_setup rc private ws) rc private target Here Bound) as Lookup.

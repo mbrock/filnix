@@ -185,7 +185,7 @@ Proof.
   - right. intros i Hit. specialize (Slots i Hit). cbn [call_machine]. fold outer. lia.
   - intros i Hit. exact (proj1 (Slots i Hit)).
   - intros p r Lower Alloc. specialize (Reserve _ _ Lower Alloc). lia.
-  - now rewrite Packet.
+  - rewrite Packet. now left.
   - now rewrite Packet.
   - rewrite Packet. change (stack entry + 8 + pop = get_reg S64 RBP pre - depth rc).
     destruct Frame as (Base' & Floor' & _). unfold at_slot in Floor'. lia.
