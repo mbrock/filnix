@@ -42,10 +42,10 @@ Hypothesis Targets : LocalNested.targets files L.
 Hypothesis Flat : forall i j, body_edge files L i j -> needs files L j ->
   forall f, In (IFunc f) (program (files i)) -> local_objects f = [].
 Hypothesis Reserve : forall j, needs files L j -> 2^47 <= fst (local_space (shared_world V)) /\ stable (shared_world V).
-Theorem offer_by evidence i D c how j q l site xs p u F d a cfg ys words fr :
+Theorem offer_with {loader} evidence i D c how j q l site xs p u F d a cfg ys words fr :
   let A := files i in let w := active_world V i D in let B := files j in let m := lc_mem l in
   let k := address_of (addr A) (S p) in let child := BufferedOrigin.with_arguments a (if variadic_func (call_function a) then xs else ys) in
-  (JointInvariant.entry (extra:=extra) raw locate units relocate V providers start first i D c how ->
+  (JointInvariant.entry_with (extra:=extra) (loader:=loader) raw locate units relocate V providers start first i D c how ->
    is_free_name (site_name site) = false -> globals files V m /\
    ((forall f, In (IFunc f) (program A) -> local_objects f = []) -> LiveReturn.waiting l = []) /\
    LiveReturn.suspended (extra:=extra) raw V providers i D c l site xs) ->
@@ -53,7 +53,7 @@ Theorem offer_by evidence i D c how j q l site xs p u F d a cfg ys words fr :
   call_arguments a = xs -> call_memory a = m ->
   indirect_call_conv (call_function a) (site_result site) (site_args site) xs = Some (Converted ys words) ->
   packet_frame (call_function a) (ys,xs) = Some fr ->
-  JointInvariant.offer_by (extra:=extra) raw locate units relocate V providers start first evidence i D j q how c p SelectIndirectLink.generic_line u
+  JointInvariant.offer_with (extra:=extra) (loader:=loader) raw locate units relocate V providers start first evidence i D j q how c p SelectIndirectLink.generic_line u
     (fun t => SelectCrossProtect.slots_at (BufferedOrigin.lender c) t /\ exists o z,
       Receipt.receipt (LinkedIR.E_link_roots extra L) w (env A) (env B) F d a k t site o z /\
       Joint.receipt (extra:=extra) raw V providers i D l site xs o z).
@@ -116,6 +116,7 @@ Proof.
       _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & Accepted & Paid).
     rewrite Args,Mem in Accepted. rewrite Mem in Paid. exact (LiveReturn.pop (extra:=extra) raw V providers i D c l site xs o z Targets Saved Accepted Paid).
 Qed.
+Definition offer_by := @offer_with None.
 End Indexed.
 
 (** The existing caller uses the same receipt. Its checks supply the

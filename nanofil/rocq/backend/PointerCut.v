@@ -35,15 +35,15 @@ Definition cut D how c l site xs := let w := active_world V i D in
   map_option (arg_x ge (fr_env (c_frame (config_of (layout_of md) l)))) (site_args site) = Some xs /\
   SelectInv.balance w true c (lc_frame l) (lc_callers l) (lc_mem l) /\
   SelectReserved.local_rows w (lc_mem l) (LiveReturn.waiting l).
-Theorem live_named locate units relocate library provide marks root first D c how l site xs :
-  SendCut.named (extra:=extra) (arms:=arms) raw V providers locate units relocate library provide marks root first ->
-  JointInvariant.entry (extra:=extra) raw locate units relocate V providers root first i D c how ->
+Theorem live_with {loader} locate units relocate root first D c how l site xs :
+  SendCut.image_with (extra:=extra) (loader:=loader) raw V providers locate units relocate root first ->
+  JointInvariant.entry_with (extra:=extra) (loader:=loader) raw locate units relocate V providers root first i D c how ->
   cut D how c l site xs -> is_free_name (site_name site) = false ->
   globals files V (lc_mem l) /\
   ((forall f, In (IFunc f) md -> local_objects f = []) -> LiveReturn.waiting l = []) /\
   LiveReturn.suspended (extra:=extra) raw V providers i D c l site xs.
 Proof.
-  intros (Good & _ & Envs & Targets & _ & _ & _ & _ & _ & _ & _ & Free)
+  intros (Good & _ & Envs & Targets & _ & _ & Free)
     (_ & Account & Src & _ & _ & _ & _ & _ & _ & _ & Roots) ((initial & (fr & st & fuel & _ & F & Load & ->) & Path) & Call & Args & Bank & Rows) Target.
   destruct (Good i) as (Valid & (Plain & Reads) & _ & Env).
   destruct (environment_base _ _ _ Env) as [Module Canon].
@@ -89,6 +89,10 @@ Proof.
     + injection Eq as <- <-. exact Member.
     + exact (LiveCut.members _ _ _ _ Stack _ (in_map (fun p => (frame_of (layout_of md) (fst p), snd p)) ds (lf,pd) Tail)).
 Qed.
+
+Definition live_named locate units relocate library provide marks root first D c how l site xs
+    (G : SendCut.named (extra:=extra) (arms:=arms) raw V providers locate units relocate library provide marks root first) :=
+  live_with locate units relocate root first D c how l site xs (SendCut.named_image raw V providers _ _ _ _ _ _ _ _ G).
 
 Theorem live locate units relocate library provide marks root first D c how l site xs :
   JointFamilies.BeforeRows (extra:=extra) arms raw locate units relocate V providers library provide marks root first ->

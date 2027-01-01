@@ -7,7 +7,7 @@ From Nanofil Require Import Term Syntax Values Memory Semantics ExternalMachine 
 From Backend Require Import SelectTerms Amd64Word Amd64Machine Amd64Step Amd64File Gimso SelectRuntime
   SelectRep SelectFile SelectCrossEdge SelectIndirectLink FunctionImage ImageViews Located OpenLocated
   SelectDriver SelectRouting ImageExtended.
-From Backend Require JointPolicy LocalNested LiveReturn MarkRoute PacketNamed PushPlan PointerPath.
+From Backend Require JointPolicy LocalNested LiveReturn MarkRoute PacketNamed PushPlan PointerPath ColdRequest.
 From Backend Require DirectManifest NextChoice BufferedOrigin SelectRun LinkedIR ImagePolicy JointInvariant
   JointFamilies Joint LibraryOffer PointerCut PacketOffer PointerShort GenericMiss Refusal BufferCells
   BufferEntry Receipt SelectCrossProtect SelectStack Amd64Compiled Regs.
@@ -41,9 +41,10 @@ Let A := files i.
 Let w := active_world V i D.
 Let ptr := JointFamilies.ptr arms.
 Section Indexed.
+Context {loader : option ColdRequest.snapshot}.
 Variable evidence : @suspended count -> BufferedOrigin.binding -> id -> id -> footprint -> function_call -> BufferedOrigin.binding -> machine -> Prop.
 Let pol := policy_of (JointPolicy.mode (private:=extra) raw locate units relocate V providers i D how
-  (JointInvariant.policy_by (extra:=extra) ptr raw locate units relocate V providers start first evidence i D) Linked (Services i)).
+  (JointInvariant.policy_with (extra:=extra) (loader:=loader) ptr raw locate units relocate V providers start first evidence i D) Linked (Services i)).
 Hypothesis Good : forall k, built (files k).
 Hypothesis Targets : LocalNested.targets files L.
 Hypothesis Flat : forall h j, body_edge files L h j -> needs files L j ->
@@ -54,9 +55,9 @@ Variable cut : nat -> bool.
 Variable rep : function_call -> lconfig -> nat -> machine -> Prop.
 Variable owned : function_call -> Memory.mem -> machine -> Z -> Z -> rights -> Prop.
 Let run B := SelectRun.tree (addr B) E pol owned result (env A) (layout_of (program A)) c cut rep.
-Lemma transfer_by B k os x off l p u j q d a site cfg F :
+Lemma transfer_with B k os x off l p u j q d a site cfg F :
   A = B -> address_of (addr B) (S p) = k ->
-  JointInvariant.entry (extra:=extra) raw locate units relocate V providers start first i D c how ->
+  JointInvariant.entry_with (extra:=extra) (loader:=loader) raw locate units relocate V providers start first i D c how ->
   (owned = FileCall.owned \/ owned = BufferEntry.owned) ->
   stack u <= stack (call_machine c) ->
   Amd64Compiled.force_pieces (Regs.module_code_allocated (program A)) = Some os -> In x (items (program A)) ->
@@ -118,13 +119,14 @@ Proof.
       unfold packet_frame. destruct (Nat.ltb_spec (List.length ys) (List.length (fn_params (call_function a)))); [lia|].
       destruct (fn_blocks _); [discriminate|eexists; reflexivity]. }
     destruct Frame as [fr Bind].
-    pose proof (PacketOffer.offer_by raw locate units relocate V providers start first Good Targets Flat Reserve evidence
+    pose proof (PacketOffer.offer_with (loader:=loader) raw locate units relocate V providers start first Good Targets Flat Reserve evidence
       i D c how j q l site _ p u F d a cfg ys words fr (fun _ => Cut) Ask eq_refl Mem Conv Bind) as Offer.
     eapply SelectRun.transfer; [exact Line|exact Allow|exact Leaves| |].
     + left. right. exists j,q. exact (conj Away (conj Push (conj Physical Offer))).
     + intros t (Slots & o & z & Done & Paid) Prefix. exact (Resume t o z Slots Done Paid Prefix).
 Qed.
 End Indexed.
+Definition transfer_by := @transfer_with None.
 
 (** The existing selector proves the fixed adapter path from its
     image checks. It uses the same transfer with the original evidence. *)

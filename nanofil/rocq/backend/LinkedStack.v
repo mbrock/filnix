@@ -129,11 +129,12 @@ Proof.
 Qed.
 Definition reached := @reached_with None.
 
-Theorem child : on_stack -> Joint.RuntimeAtChild_roots (extra:=extra) raw units V providers locate relocate start first.
+Theorem child_with {loader} : on_stack -> Joint.RuntimeAtChild_with (extra:=extra) (loader:=loader) raw units V providers locate relocate start first.
 Proof.
   intros Runtime i D origin how p u j q d c A B w _ _ _ Called.
-  exact (Runtime j d (reached _ _ _ _ Called)).
+  exact (Runtime j d (reached_with _ _ _ _ Called)).
 Qed.
+Definition child := @child_with None.
 
 (** Honesty does not resolve a cold getter's helper calls or justify
     borrowing from its caller. The supplier proves those facts separately. *)

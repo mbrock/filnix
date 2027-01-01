@@ -320,13 +320,15 @@ Definition PacketLoad := forall i site sig, NextChoice.loader files owner locate
 (** An entry needs both a machine prefix from the root and an explanation
     of that prefix under [ImageExtended]. Neither contract below requires
     an execution to exist. *)
-Let called := NativeEntry.called_at_roots (extra:=extra) files locate units relocate V L start_file first.
+Let reached loader := NativeEntry.called_at_with (extra:=extra) (loader:=loader) files locate units relocate V L start_file first.
+Let called := reached None.
 (** Both caller and child must have reached their entries. Given the
     caller's frame and a direct override, named packet call or buffered
     body call, the runtime must be honest at the child's ordinary binding. *)
-Definition RuntimeAtChild_roots := forall i D origin how p u j q d c,
+Definition RuntimeAtChild_with {loader} :=
+  forall i D origin how p u j q d c,
   let A := files i in let B := files j in let w := active_world V i D in
-  DirectGrants.frame first (call_machine origin) -> called i D origin how ->
+  DirectGrants.frame first (call_machine origin) -> reached loader i D origin how ->
   ((exists site b xs m F thread name, c = invoke b xs m u (address_of (addr A) (S p)) /\
     direct_ask w A origin site b xs m p u F thread d name /\ overrides files units i name j q /\
     direct_route L A B site b q) \/
@@ -334,7 +336,8 @@ Definition RuntimeAtChild_roots := forall i D origin how p u j q d c,
     SelectLibrary.generic_ask w (program A) (addr A) (table A) origin site b xs m p u F thread d /\
     getter_route files locate i j r (site_name site) /\ defines_packet B site /\ generic_route L A B site b q) \/
    (exists receive, BufferedEvent.buffered_call_roots (extra:=extra) files locate units V L i p u j q D origin how d c receive)) ->
-  called j d c BufferedOrigin.ordinary -> honest (active_world V j d) (rt B).
+  reached loader j d c BufferedOrigin.ordinary -> honest (active_world V j d) (rt B).
+Definition RuntimeAtChild_roots := @RuntimeAtChild_with None.
 
 (** A public adapter does not meet the fixed caller's entry condition.
     The generic contract uses the caller's actual argument sources. *)

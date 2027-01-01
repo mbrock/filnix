@@ -60,11 +60,12 @@ Proof.
 Qed.
 (** The caller's path needs the image and its entry contracts. It does
     not depend on the instruction checks in other files. *)
-Definition image_facts locate units relocate root first :=
+Definition image_with {loader} locate units relocate root first :=
   (forall i, built (files i)) /\ placed files locate units relocate /\ LinkedRows.environments L /\
   LocalNested.targets files L /\ (forall i, view_laws files V i) /\
-  Joint.RuntimeAtChild_roots (extra:=extra) raw units V providers locate relocate root first /\
+  Joint.RuntimeAtChild_with (extra:=extra) (loader:=loader) raw units V providers locate relocate root first /\
   (forall i, ge_free (env (files i)) = Memory.free_res).
+Definition image_facts := @image_with None.
 Lemma named_image locate units relocate library provide marks root first :
   named locate units relocate library provide marks root first -> image_facts locate units relocate root first.
 Proof.
@@ -131,9 +132,9 @@ Variable i : Fin.t count.
 Let A := files i.
 Let ge := env A.
 Let md := program A.
-Theorem live_from locate units relocate root first D c how l site xs :
-  image_facts locate units relocate root first ->
-  JointInvariant.entry (extra:=extra) raw locate units relocate V providers root first i D c how ->
+Theorem live_with {loader} locate units relocate root first D c how l site xs :
+  image_with (loader:=loader) locate units relocate root first ->
+  JointInvariant.entry_with (extra:=extra) (loader:=loader) raw locate units relocate V providers root first i D c how ->
   CallerCut.cut (extra:=extra) raw V providers i D how c l site xs ->
   (find_fn ge (site_name site) = None /\ external_target ge (site_name site) = true /\ is_free_name (site_name site) = false) ->
   globals files V (lc_mem l) /\
@@ -181,6 +182,7 @@ Proof.
     + injection Eq as <- <-. exact Member.
     + exact (LiveCut.members _ _ _ _ Stack _ (in_map (fun p => (frame_of (layout_of md) (fst p), snd p)) ds (lf,pd) Tail)).
 Qed.
+Definition live_from := @live_with None.
 Theorem live_before locate units relocate library provide marks root first D c how l site xs :
   named locate units relocate library provide marks root first ->
   JointInvariant.entry (extra:=extra) raw locate units relocate V providers root first i D c how ->

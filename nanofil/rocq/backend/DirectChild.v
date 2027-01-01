@@ -35,15 +35,17 @@ Hypothesis Check : forallb (fun i => DirectEntry.check V first i (program (files
 Hypothesis Runtime : Joint.RuntimeAtChild_roots (extra:=extra) raw units V providers locate relocate start first.
 Context {arms : JointFamilies.tests count}.
 Hypothesis FixedRows : JointFamilies.FixedRows (extra:=extra) arms raw locate units relocate V providers start first.
-Lemma ordinary i D c (Plain : BufferedOrigin.fixed_buffer c = false) :
-  JointFamilies.DirectRow (extra:=extra) raw locate units relocate V providers start first i D c BufferedOrigin.ordinary.
+Lemma ordinary_with {loader}
+    (Honesty : Joint.RuntimeAtChild_with (extra:=extra) (loader:=loader) raw units V providers locate relocate start first)
+    i D c (Plain : BufferedOrigin.fixed_buffer c = false) :
+  JointFamilies.DirectRow_with (extra:=extra) (loader:=loader) raw locate units relocate V providers start first i D c BufferedOrigin.ordinary.
 Proof.
   intros p u j q site b xs m F thread d name A B w k child
     Entry Room Over Route Ask Account Reached.
   destruct Entry as (Called & _ & _ & Honest & _ & Anchor & Frame & Space & _).
   apply (proj1 (StackWindow.physical_space w c Plain)) in Space.
   assert (Honest2 : honest (active_world V j d) (rt B)).
-  { apply (Runtime i D c BufferedOrigin.ordinary p u j q d child Frame Called); [|exact Reached].
+  { apply (Honesty i D c BufferedOrigin.ordinary p u j q d child Frame Called); [|exact Reached].
     destruct Ask as [Ord|[Buf Ask]].
     - left. exists site,b,xs,m,F,thread,name. exact (conj eq_refl (conj Ord (conj Over Route))).
     - right. right. eexists. eapply BufferedEvent.public; eassumption. }
@@ -100,6 +102,7 @@ Proof.
     destruct Frame as [->|(_ & _ & [_ High] & _)]; lia.
 Qed.
 
+Definition ordinary := @ordinary_with None Runtime.
 Lemma direct : forall i D c how, JointFamilies.DirectRow (extra:=extra) raw locate units relocate V providers start first i D c how.
 Proof.
   intros i D c how p u j q site b xs m F thread d name A B w k child Entry.

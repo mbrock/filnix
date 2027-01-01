@@ -44,14 +44,15 @@ Variable first : function_call.
 Let owner := DirectManifest.owner providers.
 Let files := NextChoice.image raw owner V.
 Let L := NextChoice.links files owner.
-Definition report E := forall i D c how,
-  JointFamilies.Returns.direct_by (extra:=extra) raw locate units relocate V providers start first i D c how E.
+Definition report_with {loader} E := forall i D c how,
+  JointFamilies.Returns.direct_with (extra:=extra) (loader:=loader) raw locate units relocate V providers start first i D c how E.
+Definition report := @report_with None.
 
 (** A positive signature rules out the adapter entry. We use the
     memory after local cleanup both for the caller's restored frame
     and for the linked IR step. *)
-Theorem direct_by E (Erase : LinkedIR.includes E (LinkedIR.E_link_roots extra L))
-    (Close : ThroughPacket.closes L E) : report E.
+Theorem direct_with {loader} E (Erase : LinkedIR.includes E (LinkedIR.E_link_roots extra L))
+    (Close : ThroughPacket.closes L E) : report_with (loader:=loader) E.
 Proof.
   intros i D c how j q p u site b xs m F thread d name v k child Envs
     (_ & _ & _ & _ & _ & _ & _ & Space & Within & _) _ _ [Link _] Ask (o & last & Done) Full.
@@ -90,9 +91,11 @@ Proof.
   split; [exact (conj Effect (fun _ => Bound))|].
   exact (History.finish w _ _ _ _ (ThroughExit.refund w _ _ _ _ (Book k eq_refl) Pop (LinkedIR.lifetimes _ _ _ _ Bound)) Pop).
 Qed.
+Definition direct_by := @direct_with None.
 Corollary direct : JointFamilies.DReturn (extra:=extra) raw locate units relocate V providers start first.
 Proof. exact (direct_by _ (fun _ _ _ _ _ _ h => h) (LinkedIR.compiled_return_roots extra L)). Qed.
-Corollary framed_direct : report (ColdLinked.framed extra L).
-Proof. exact (direct_by _ (ColdLinked.linked extra L) (ColdProduce.compiled extra L)). Qed.
+Corollary framed_with {loader} : report_with (loader:=loader) (ColdLinked.framed extra L).
+Proof. exact (direct_with _ (ColdLinked.linked extra L) (ColdProduce.compiled extra L)). Qed.
+Definition framed_direct := @framed_with None.
 End Image.
 End PrivateRoots.

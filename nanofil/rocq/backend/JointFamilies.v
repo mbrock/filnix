@@ -99,19 +99,22 @@ Definition Every := PushPlan.Every (extra:=extra) raw locate units relocate V pr
 (** The fixed adapter can call another file before returning through
     its own epilogue. The caller keeps its binding across both kinds
     of named call. The cursor and the two entry rules share that binding. *)
-Let entry := Cursor.entry (extra:=extra) raw locate units relocate V providers start first.
+Let reached loader := Cursor.entry_with (extra:=extra) (loader:=loader) raw locate units relocate V providers start first.
+Let entry := reached None.
 Let why := explains_extended_roots (extra:=extra) files locate units relocate V L start first.
-Definition DirectRow i D c how := forall p u j q site b xs m F thread d name,
+Definition DirectRow_with {loader} i D c how :=
+  forall p u j q site b xs m F thread d name,
   let A := files i in let B := files j in let w := active_world V i D in
   let k := address_of (addr A) (S p) in let child := invoke b xs m u k in
-  entry i D c how -> pushable files i p u -> overrides files units i name j q ->
+  reached loader i D c how -> pushable files i p u -> overrides files units i name j q ->
   direct_route L A B site b q ->
   (direct_ask w A c site b xs m p u F thread d name \/
    (BufferedOrigin.buffered c = true /\ BufferedOrigin.direct_ask w A c how site b xs m p u F thread d name)) ->
   child_account files V L first extra j child BufferedOrigin.ordinary ->
-  NativeEntry.called_at_roots (extra:=extra) files locate units relocate V L start first j d child BufferedOrigin.ordinary ->
+  NativeEntry.called_at_with (extra:=extra) (loader:=loader) files locate units relocate V L start first j d child BufferedOrigin.ordinary ->
   SelectReturn.caller_pc (call_machine child) = k /\ locate k = Some (i,S p) /\
-  entry j d child BufferedOrigin.ordinary.
+  reached loader j d child BufferedOrigin.ordinary.
+Definition DirectRow := @DirectRow_with None.
 Definition PacketRow i D c how := forall log p u j q v rest site b xs m F thread d r,
   let A := files i in let B := files j in let w := active_world V i D in
   let k := address_of (addr A) (S p) in let child := invoke b xs m u k in

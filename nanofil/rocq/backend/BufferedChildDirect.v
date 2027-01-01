@@ -43,17 +43,19 @@ Qed.
 (** Only a file that supplies a callee needs to pass the entry inventory. *)
 Definition targets i := forall j site b q, outside_name (program (files i)) (site_name site) ->
   direct_route L (files i) (files j) site b q -> DirectEntry.check V first j (program (files j)) = true.
-Lemma direct_access : forall i D c how, targets i ->
+Lemma access_with {loader}
+    (Honesty : Joint.RuntimeAtChild_with (extra:=extra) (loader:=loader) raw units V providers locate relocate start first) :
+  forall i D c how, targets i ->
   (FixedActivation.entry (active_world V i D) (files i) c how -> DirectGrants.frame first (call_machine c) ->
     BufferedAccess.ready (active_world V i D) (program (files i)) c /\ BufferedChildFixed.stores V D i (program (files i)) c) ->
-  JointFamilies.DirectRow (extra:=extra) raw locate units relocate V providers start first i D c how.
+  JointFamilies.DirectRow_with (extra:=extra) (loader:=loader) raw locate units relocate V providers start first i D c how.
 Proof.
   intros i D c how Targets FixedEntry p u j q site b xs m F thread d name A B w k child
     Entry Room Over Route Ask Account Reached.
   destruct Entry as (Called & _ & Source & Honest & _ & Anchor & Frame & Space & _).
   destruct (FixedEntry Source Frame) as [Public Law].
   assert (Honest2 : honest (active_world V j d) (rt B)).
-  { apply (Runtime i D c how p u j q d child Frame Called); [|exact Reached].
+  { apply (Honesty i D c how p u j q d child Frame Called); [|exact Reached].
     destruct Ask as [Ord|[Buf Ask]].
     - left. exists site,b,xs,m,F,thread,name. exact (conj eq_refl (conj Ord (conj Over Route))).
     - right. right. eexists. eapply BufferedEvent.public; eassumption. }
@@ -110,14 +112,20 @@ Proof.
     destruct Frame as [->|(_ & _ & [_ High] & _)]; lia.
 Qed.
 
-Lemma direct : forall i D c how, BufferedOrigin.fixed_buffer c = true -> JointFamilies.DirectRow (extra:=extra) raw locate units relocate V providers start first i D c how.
+Definition direct_access := @access_with None Runtime.
+Lemma direct_with {loader}
+    (Honesty : Joint.RuntimeAtChild_with (extra:=extra) (loader:=loader) raw units V providers locate relocate start first) :
+  forall i D c how, BufferedOrigin.fixed_buffer c = true ->
+  JointFamilies.DirectRow_with (extra:=extra) (loader:=loader) raw locate units relocate V providers start first i D c how.
 Proof.
-  intros i D c how Fixed. apply direct_access.
+  intros i D c how Fixed. apply (access_with Honesty).
   { intros j site b q _ _. exact (proj1 (forallb_forall _ _) Check j (Ownership.full _ j)). }
   intros Entry _.
   destruct (source _ _ _ _ Entry Fixed) as [Public Law].
   exact (conj (BufferedAccess.ordinary _ _ _ Public) (or_introl Law)).
 Qed.
+
+Definition direct := @direct_with None Runtime.
 
 (** The converted prefix and the original packet travel together.
     The child gets the same stack loan as any other buffered call. *)

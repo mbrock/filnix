@@ -57,20 +57,20 @@ Qed.
 (** We pass the free space to the provider at the checked continuation.
     When the provider returns, its receipt lets us restore the caller. *)
 Variable evidence : @SendCut.evidence count.
-Theorem offer_effect E (Erase : LinkedIR.includes E (LinkedIR.E_link_roots extra L))
+Theorem offer_with {loader} E (Erase : LinkedIR.includes E (LinkedIR.E_link_roots extra L))
     (Ordinary : SendCut.ordinary_by raw V providers E evidence)
-    (Report : JointReceipt.report (extra:=extra) raw locate units relocate V providers start first E)
-    (Image : SendCut.image_facts (extra:=extra) raw V providers locate units relocate start first) :
+    (Report : JointReceipt.report_with (extra:=extra) (loader:=loader) raw locate units relocate V providers start first E)
+    (Image : SendCut.image_with (extra:=extra) (loader:=loader) raw V providers locate units relocate start first) :
   forall i D c how j q l site b xs p u F thread d name,
   let A := files i in let w := active_world V i D in
   let B := files j in let m := lc_mem l in let k := address_of (addr A) (S p) in let child := invoke b xs m u k in
-  clear i l -> JointFamilies.DirectRow (extra:=extra) raw locate units relocate V providers start first i D c how ->
+  clear i l -> JointFamilies.DirectRow_with (extra:=extra) (loader:=loader) raw locate units relocate V providers start first i D c how ->
   CallerCut.cut (extra:=extra) raw V providers i D how c l site xs ->
   BufferedOrigin.direct_ask w A c how site b xs m p u F thread d name ->
   (find_fn (env A) (site_name site) = None /\ external_target (env A) (site_name site) = true /\ is_free_name (site_name site) = false) ->
   find_fn (env B) (site_name site) = Some (Semantics.Defined (callee b)) ->
   overrides files units i name j q -> direct_route L A B site b q -> pushable files i p u ->
-  JointInvariant.offer_by (extra:=extra) raw locate units relocate V providers start first evidence i D j q how c p (ins0 "call" [sym name]) u
+  JointInvariant.offer_with (extra:=extra) (loader:=loader) raw locate units relocate V providers start first evidence i D j q how c p (ins0 "call" [sym name]) u
     (fun t => SelectCrossProtect.slots_at (BufferedOrigin.lender c) t /\ exists o z,
       SelectFramedSafety.delivered_open_with E F (rebind w d) (env B) child k t o z /\
       Joint.receipt_by raw V providers E i D l site xs o z).
@@ -79,7 +79,7 @@ Proof.
     log rest v Cross Line Why Entry Prefix.
   pose proof Image as (Built & Place & Envs & Targets & Laws & Runtime & _).
   pose proof Ask as (_ & [Member _] & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & Enter & [(_ & _ & Base & _ & Less & _) _] & _).
-  destruct (SendCut.live_from (extra:=extra) raw V providers i locate units relocate start first D c _ l site xs Image Entry Cut External)
+  destruct (SendCut.live_with (extra:=extra) raw V providers i locate units relocate start first D c _ l site xs Image Entry Cut External)
     as (Globals & Clear & Saved).
   assert (Account : child_account files V L first extra j child BufferedOrigin.ordinary).
   { apply child_facts. split; [|destruct Saved; assumption].
@@ -114,12 +114,12 @@ Proof.
     pose proof (LocalExclude.ordinary _ _ _ _ (proj1 (proj1 (proj2 (proj2 Entry)))) Buf) as Eq. subst how.
     unfold BufferedOrigin.direct_ask in Ask. cbn zeta in Ask. rewrite BufferedOrigin.fast_fixed in Ask by exact Buf. exact Ask. }
   set (frame := Suspend i (S p) D c (receives_roots L extra A B w d F child k site xs m)).
-  assert (Next : explains_extended_roots (extra:=extra) files locate units relocate V L start first (into i p u j q::log)
+  assert (Next : explains_with (extra:=extra) (loader:=loader) files locate units relocate V L start first (into i p u j q::log)
     ((frame,how)::rest) j j d child BufferedOrigin.ordinary).
   { destruct Event as [Ord|[Buf Send]].
     - eapply ImageExtended.override_call; eassumption.
     - eapply ImageExtended.buffered_call; [exact Why| |exact Account]. eapply BufferedEvent.public; eassumption. }
-  assert (Called : NativeEntry.called_at_roots (extra:=extra) files locate units relocate V L start first j d child BufferedOrigin.ordinary).
+  assert (Called : NativeEntry.called_at_with (extra:=extra) (loader:=loader) files locate units relocate V L start first j d child BufferedOrigin.ordinary).
   { exists (into i p u j q::log),((frame,how)::rest),q. split; [|exact (conj (proj2 (proj2 Route)) Next)].
     destruct Cross as (Run & _ & _ & op & suf & args & h & At & Step).
     pose proof (proj1 (UniqueCheck.away files locate relocate i _ _ _ _ _ _ _ Step)) as Away.
@@ -134,6 +134,7 @@ Proof.
   split; [exact Slots|]. exists o,z. split; [exact Delivery|]. split; [exact Accepted|].
   exact (proj2 (Pop i D c l site xs o z Saved (conj (Erase _ _ _ _ _ _ (proj1 Accepted)) (proj2 Accepted)) Paid)).
 Qed.
+Definition offer_effect := @offer_with None.
 Definition offer_by (Ordinary : SendCut.ordinary (extra:=extra) raw V providers evidence) :=
   offer_effect _ (fun _ _ _ _ _ _ h => h)
     (SendCut.ordinary_return (extra:=extra) raw V providers evidence Ordinary) Return.

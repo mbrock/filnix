@@ -30,7 +30,8 @@ Let owner := DirectManifest.owner providers.
 Let files := NextChoice.image raw owner V.
 Let L := NextChoice.links files owner.
 Let E := LinkedIR.E_link_roots extra L.
-Let entry := JointInvariant.entry (extra:=extra) raw locate units relocate V providers start first.
+Let reached loader := JointInvariant.entry_with (extra:=extra) (loader:=loader) raw locate units relocate V providers start first.
+Let entry := reached None.
 Variable i : id.
 Variable D : footprint.
 Variable c : function_call.
@@ -43,9 +44,10 @@ Definition returned j d child v := exists o last,
 Definition returned_by effect j d child v := exists o last,
   SharedExit.at_label_by (ir_runs effect) effect (active_world V j d) (env (files j)) child child
     (Returned (SelectReturn.caller_pc (call_machine child))) v o last.
-Definition direct_by effect := forall j q p u site b xs m F thread d name v,
+Definition direct_with {loader} effect :=
+  forall j q p u site b xs m F thread d name v,
   let k := address_of (addr A) (S p) in let child := invoke b xs m u k in
-  LinkedRows.environments L -> entry i D c how -> entry j d child BufferedOrigin.ordinary ->
+  LinkedRows.environments L -> reached loader i D c how -> reached loader j d child BufferedOrigin.ordinary ->
   overrides files units i name j q -> direct_route L A (files j) site b q ->
   (direct_ask w A c site b xs m p u F thread d name \/
     (BufferedOrigin.buffered c = true /\ BufferedOrigin.direct_ask w A c how site b xs m p u F thread d name)) ->
@@ -53,6 +55,7 @@ Definition direct_by effect := forall j q p u site b xs m F thread d name v,
   SelectCrossProtect.slots_at (BufferedOrigin.lender c) v /\ exists o t,
     SelectFramedSafety.delivered_open_with effect F (rebind w d) (env (files j)) child k v o t /\
     LinkedIR.accepted effect (env A) site xs m o t /\ History.paid w m t.
+Definition direct_by := @direct_with None.
 Definition Direct := direct_by E.
 Definition packet_by effect := forall j q p u site b xs m F thread d r v,
   let k := address_of (addr A) (S p) in let child := invoke b xs m u k in
