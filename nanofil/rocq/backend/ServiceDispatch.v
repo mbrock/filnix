@@ -1,13 +1,50 @@
 (** The prepared caller must account for the entry read even if the
     helper stops. Only a return starts the copy, and that copy must
     use the reply delivered to this caller. *)
-From Stdlib Require Import List ZArith Relations.
+From Stdlib Require Import List ZArith Relations Bool Lia.
+From Stdlib Require Fin.
 From Nanofil Require Import Syntax Values Memory Semantics.
-From Backend Require Import Amd64Word Amd64Machine Amd64Flow Amd64ProcedureLoop Amd64File
+From Backend Require Import Amd64Word Amd64Machine Amd64Step Amd64Flow Amd64ProcedureLoop Amd64File
   Located SelectTerms SelectRep SelectFile SelectRouting SelectRuntime SelectImport ServiceRequest.
 From Backend Require OpenIR SelectRun OpaqueSite OpaqueRoute OpaqueService SelectAdapterCall
-  SelectLibrary ServiceReply.
+  SelectLibrary ServiceReply SelectCrossEdge FunctionImage ImagePolicy UniqueCheck OpaqueLoader OutsideEntry.
 Local Open Scope Z_scope.
+
+(** The loader checks the initial entry, but the processor reads the
+    live one. Both entries must resolve to the same address if they
+    resolve to the same helper key. *)
+Definition routed {rt lines} (a : addresses rt lines) (leaves : Asm.line -> machine -> bool) key :=
+  forall u, external_at a (word_at u (effective_address (mkAddress RSI 8) u)) = Some key ->
+    leaves SelectAdapterCall.generic_line u = false.
+
+Lemma linked {count} (files : Fin.t count -> SelectCrossEdge.file) locate relocate i initial expected bs lower key :
+  OpaqueLoader.check files locate i initial expected bs = true -> In lower bs -> expected lower 8 = Some key ->
+  routed (SelectCrossEdge.addr (files i)) (ImagePolicy.leaves files locate relocate i) key.
+Proof.
+  intros Check Member Key u Live.
+  pose proof (proj1 (forallb_forall _ _) Check lower Member) as Row.
+  unfold OpaqueLoader.row in Row. rewrite !andb_true_iff in Row. destruct Row as [[_ Slot] _].
+  unfold OpaqueLoader.slot in Slot. rewrite Key,andb_true_iff in Slot.
+  destruct (OutsideEntry.sound _ _ _ _ _ (proj2 Slot)) as [Away [Local [Entry _]]].
+  unfold FunctionImage.lookup in Away. rewrite Local in Away.
+  pose proof (proj1 (external_linked _ _ _ _ _ Entry)) as Old.
+  pose proof (proj1 (external_linked _ _ _ _ _ Live)) as Now.
+  unfold ImagePolicy.leaves. destruct (FunctionImage.foreign _ _ _ _ _ _) as [[j p]|] eqn:Foreign; [|reflexivity].
+  destruct (UniqueCheck.named_or_indirect files locate relocate i _ _ _ _ Foreign)
+    as [(d & Dec & Hit)|(name & x & Call & _)]; [|discriminate].
+  change (Some (Extra (Indirect (mkAddress RSI 8))) = Some (Extra (Indirect d))) in Dec.
+  injection Dec as <-. congruence.
+Qed.
+
+Lemma stays_selected {rt lines} (a : addresses rt lines) (route : routing a) q b u tag sig :
+  routed a (SelectRun.leaves (policy_of route)) (symbol_name b) -> ServiceReply.selected a q b u tag sig ->
+  stays route SelectAdapterCall.generic_line u.
+Proof.
+  intros Route (Range & Base & _ & _ & Miss & _ & _ & Entry & _). apply Route.
+  unfold OpaqueRoute.offset in Entry. apply Z.eqb_neq in Miss. rewrite Miss in Entry.
+  unfold effective_address. cbn [address_base address_displacement]. rewrite Base,wrap_small; [exact Entry|].
+  change (0 <= base q + 8 < 2^64). lia.
+Qed.
 
 (** The copy already has a proof using ordinary ownership. We keep
     every step of that proof and change only what the next cut records. *)
@@ -63,7 +100,8 @@ Theorem dispatch (route : routing a) (E : OpenIR.effect) result lo cut ir tag si
   OpaqueSite.early lo l ir -> at_lower ge ir q -> evaluated ge ir q ->
   ServiceReply.selected a q b u tag sig -> sig <> Abi.never_signature ->
   8 <= stack u <= stack (call_machine c) -> limit (call_machine c) - stack_slack <= stack u - 8 ->
-  prepared u -> stays route SelectAdapterCall.generic_line u -> contract ->
+  prepared u -> stays route SelectAdapterCall.generic_line u ->
+  (forall F thread D, offered_indirect w md a c s inner pc F false -> registered_generic w thread inner F D -> contract) ->
   (exists F thread D, offered_indirect w md a c s inner pc F false /\ registered_generic w thread inner F D /\
     forall o m e v, call_helper rt (symbol_name b) u = Some v ->
     OpaqueService.returns extra svc ge ir (reply q o m) e ->
@@ -75,6 +113,7 @@ Theorem dispatch (route : routing a) (E : OpenIR.effect) result lo cut ir tag si
     c false l pc u.
 Proof.
   intros owned Early Lower Args Chosen Fast Range Low Prep Stay Rule (F & thread & D & Offer & Registered & Next).
+  specialize (Rule F thread D Offer Registered).
   pose proof Chosen as (Bounds & Base & Sig & Tag & Miss & Slot).
   destruct (OpaqueSite.selected_request a ge ir q c lo l u sig tag (symbol_name b)
     Early Lower Sig Fast Bounds Tag Slot Base Range Low) as [Access Step].
