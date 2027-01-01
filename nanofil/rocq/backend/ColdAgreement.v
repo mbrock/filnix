@@ -7,7 +7,7 @@ From Stdlib Require Fin.
 From Nanofil Require Import Term Syntax.
 From Backend Require Import Asm Layout Amd64Flow Amd64File Amd64ProcedureLoop Amd64Compiled Amd64AuditCompiler
   Amd64Labels Gimso SelectRuntime SelectCrossEdge FunctionImage ImageViews SelectWindows.
-From Backend Require Abi Regs EmitData ColdGetter ColdProvider ColdScan DirectProvider
+From Backend Require Abi Regs EmitData ColdGetter ColdProvider ColdScan ColdPlanScan DirectProvider
   DirectManifest NextChoice Frozen ImageEnvironment ImageBuild Ownership Placement OrdinaryBound.
 Import ListNotations.
 Local Open Scope string_scope.
@@ -156,21 +156,22 @@ Proof.
 Qed.
 End Scan.
 
-(** The loader has enough information as soon as it checks emission
-    and placement. It needs no further condition on weak overrides,
-    runtime helpers or the contents of the snapshot. *)
+(** Once the loader checks emission and placement, the inventory that
+    [ColdPortable.prepare] computes from the IR cannot report a conflict.
+    It can still be empty if no getter passes the provider check. *)
 Theorem from_build T base src lines points count
     (ok : ImageBuild.check T base src lines points count = true) choose runtime imports
     units reloc pairs V providers data hs s frames gs :
   Placement.check T base src lines points count units reloc pairs = true ->
   let raw := ImageBuild.files T base src lines points count ok choose runtime imports in
-  exists rows, ColdScan.inventory raw (Ownership.locate count points base)
+  exists rows, ColdPlanScan.inventory raw (Ownership.locate count points base)
     (fun i => reloc (Ownership.number count i)) V providers T data hs s frames gs = Some rows.
 Proof.
-  intros Placed raw. apply ColdScan.compatible.
+  intros Placed raw.
+  pose proof (ColdPlanScan.from_build _ _ _ _ _ _ ok choose runtime imports) as Compiled.
+  rewrite (ColdPlanScan.inventory_exact raw _ _ _ _ _ _ _ _ _ _ Compiled).
+  apply ColdScan.compatible.
   apply (agreement raw _ (fun i => units (Ownership.number count i))).
-  - intro i. pose proof (ImageBuild.row_ok _ _ _ _ _ _ ok i) as H.
-    unfold ImageBuild.check_file in H. rewrite !andb_true_iff in H.
-    destruct H as [[[Replay _] _] _]. exact (proj2 (proj2 (ImageBuild.compiled _ _ Replay))).
+  - exact Compiled.
   - exact (Placement.placement _ _ _ _ _ _ _ _ _ ok choose runtime imports Placed).
 Qed.

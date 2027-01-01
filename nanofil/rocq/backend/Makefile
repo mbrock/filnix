@@ -544,7 +544,7 @@ AMD64 = Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Asm Amd64Xmm Amd64Tota
   ColdGetter ColdRequest ColdJoint \
   ColdAlternative ColdLocks ColdDispatch ColdCarry ColdPolicy \
   ColdEntry ColdEntryHistory ColdHistory ColdPublic ColdChosen ColdSafety ColdOverlap \
-  ColdScan ColdAgreement ColdEntryLoader \
+  ColdScan ColdEntryLoader \
   ColdResume ColdReceipt ColdOffer ColdConverted ColdConvertedRows ColdCrossing ColdHandlers ColdRows \
   ColdGetterVisit ColdFixedGetter ColdFixedHistory ColdFixedRoots ColdFixedRun ColdOrdinaryGetter \
   ColdBufferedGetter ColdBuffered ColdAdapterGetter ColdAdapterCases \
@@ -607,10 +607,11 @@ AMD64 = Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Asm Amd64Xmm Amd64Tota
   SelectObligations ColdStartup ColdStartupControl SelectOrigin SelectChoice SelectChoiceItems \
   ColdImage ColdNamed FixedPolicy ColdFixedExternal ColdFastSupply \
   ColdRemoteExternal ColdNested \
-  ColdPlan ColdSourcePlan ColdPlanScan ColdPortable ColdStandard ColdPortableSafety ColdExtent \
+  ColdPlan ColdSourcePlan ColdPlanScan ColdAgreement ColdPortable ColdStandard ColdPortableSafety ColdExtent \
   CallLocations CallLocationsControl CallNormalize ScalarSaved \
   ScalarInventory ScalarInventoryControl ScalarFrame ScalarFrameControl SelectResidual SelectDischarge \
-  SelectJumpRead SelectJumpInput SelectBufferInputs SelectBufferProtect SelectBufferTail SelectBufferWrapped SelectBufferStep \
+  SelectJumpRead SelectJumpInput SelectBufferInputs SelectBufferProtect SelectBufferTail SelectBufferWrapped \
+  SelectBufferStep SelectBufferCall \
   SelectDataChecks SelectValidExit SelectBranchChecks \
   SelectFusedChecks SelectPairChecks SelectValidated
 
