@@ -49,9 +49,9 @@ Proof.
   intros r Used. assert (LinkedRequests.Generic (ErrDeliver.service true) = r \/ LinkedRequests.Free = r \/
     LinkedRequests.Generic (ErrDeliver.service false) = r) as [<-|[<-|<-]]
     by (destruct (indices i) as [->| ->]; vm_compute in Used |- *; tauto).
-  - apply (ErrDeliver.returning true). exact Frame.
+  - apply (ErrDeliver.returning true); assumption.
   - exact (ErrRuntime.free i).
-  - apply (ErrDeliver.returning false). exact Frame.
+  - apply (ErrDeliver.returning false); assumption.
 Qed.
 Lemma loans i D n : In n (DirectGrants.names (files i) (active_world V i D)) -> n = "pizlonated_g" \/ n = "filc_allocate".
 Proof. destruct (indices i) as [->| ->]; vm_compute; intuition. Qed.

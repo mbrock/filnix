@@ -11,19 +11,29 @@ Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope Z_scope.
 From Backend Require Import Regs SelectContext SelectLibrary OpenIR.
-From Backend Require LinkedRequests LibraryGeneric LinkedIR LibraryMixed LinkedSupply.
+From Backend Require LinkedRequests LibraryGeneric LinkedIR LibraryMixed LinkedSupply LibraryWords.
 From Nanofil Require Import ExternalCalls.
 From Backend Require Import MainGrants MainDelivery.
 
+Local Abbreviation requests := (LinkedRequests.required raw units V providers locate relocate library marks).
+Lemma headers : LibraryWords.check V library requests initial = true.
+Proof. vm_compute. reflexivity. Qed.
+Lemma preserved : LibraryWords.preserved V library requests initial.
+Proof.
+  intros base pc InList a At v m H. vm_compute in InList. destruct InList as [Eq|[]].
+  injection Eq as <- <-. apply (word v m a H). unfold fixed. intros; lia.
+Qed.
+
 Theorem returning caller i origin how : DirectGrants.frame first (call_machine origin) ->
+  In (LinkedRequests.Generic (TAtom "log")) (requests i) ->
   Joint.buffered_generic raw V providers library i caller origin how (TAtom "log").
 Proof.
-  intros Frame r obj key Spec Lower Key. injection Spec as <-. injection Lower as <-.
+  intros Frame Used r obj key Spec Lower Key. split.
+  { exact (LibraryWords.header V library requests initial headers preserved i _ Used r obj Spec Lower). }
+  clear Used Lower obj.
+  injection Spec as <-.
   assert (K : impl = key) by (destruct (indices i) as [->| ->]; injection Key; auto).
-  subst key. split.
-  { split; [vm_compute; easy|]. intros v m H.
-    destruct (word v m 4112 H ltac:(unfold fixed; intros; lia)) as [A B], (word v m 4104 H ltac:(unfold fixed; intros; lia)) as [C E].
-    exact (conj A (conj B (conj C E))). }
+  subst key.
   intros site b xs m p u F thread D (Row & _ & (f & block & Fn & Block & Call) & _ & _ & _ & _ & _ & _ & _ & Cont & _ & Valid & [(_ & _ & Base & _ & Smaller & _) _] & Enter & Reg).
   unfold LibraryGeneric.only in Row. destruct (term_eqb _ _) eqn:Name; [|discriminate]. injection Row as <-.
   apply term_eqb_eq in Name. rewrite Name in Call.
@@ -46,5 +56,5 @@ Theorem logging : LinkedSupply.services (extra:=[]) raw units V providers locate
 Proof.
   intros i D c how _ Frame _ r Used. assert (LinkedRequests.Generic (TAtom "log") = r)
     by (destruct (indices i) as [->| ->]; vm_compute in Used |- *; tauto).
-  subst r. apply returning. exact Frame.
+  subst r. apply returning; assumption.
 Qed.

@@ -222,24 +222,30 @@ Proof.
 Qed.
 End Return.
 From Backend Require ErrRuntime.
-From Backend Require Joint LinkedIR PrivateHeap.
+From Backend Require Joint LinkedIR PrivateHeap LibraryWords LinkedRequests.
 Local Open Scope string_scope.
 Definition service (get:bool) := if get then TAtom "location" else TAtom "inner".
 Definition key_of (get:bool) := if get then "getcell" else impl.
 Definition spec_of (get:bool) := if get then LibraryMixed.Spec 0 8212 8211 (RClass P) []
   else LibraryMixed.Spec 0 8194 8193 (RClass Syntax.W) [].
+Local Abbreviation requests := (LinkedRequests.required raw units V providers locate relocate library below).
+Lemma headers : LibraryWords.check V library requests s = true.
+Proof. vm_compute. reflexivity. Qed.
+Lemma preserved : LibraryWords.preserved V library requests s.
+Proof.
+  intros base pc InList a At v m H. apply (ErrLinks.word v m a H).
+  vm_compute in InList. destruct InList as [Eq|[Eq|[]]]; injection Eq as <- <-; lia.
+Qed.
 Theorem returning get i origin how : DirectGrants.frame first (call_machine origin) ->
+  In (LinkedRequests.Generic (service get)) (requests i) ->
   Joint.buffered_generic_roots (extra:=[cell]) raw V providers library i empty_frame origin how (service get).
 Proof.
-  intros Frame r obj key Spec Lower Key.
+  intros Frame Used r obj key Spec Lower Key. split.
+  { exact (LibraryWords.header V library requests s headers preserved i _ Used r obj Spec Lower). }
+  clear Used Lower obj.
   assert (R : r = spec_of get) by (destruct get; injection Spec; auto). subst r.
   assert (K : key = key_of get) by (destruct get; destruct (ErrRuntime.indices i) as [->| ->]; injection Key; auto).
-  subst key. split.
-  { destruct get; injection Lower as <-; split; [vm_compute; easy|intros v m H|vm_compute; easy|intros v m H].
-    - destruct (ErrLinks.word v m 6160 H ltac:(lia)) as [A B], (ErrLinks.word v m 6152 H ltac:(lia)) as [C E].
-      exact (conj A (conj B (conj C E))).
-    - destruct (ErrLinks.word v m 4112 H ltac:(lia)) as [A B], (ErrLinks.word v m 4104 H ltac:(lia)) as [C E].
-      exact (conj A (conj B (conj C E))). }
+  subst key.
   intros site b xs m p u F thread D (Row & _ & (f & block & Fn & Block & Call) & _ & _ & _ & _ & _ & _ & _ & Cont & _ & Valid & [(_ & _ & Base & _ & Smaller & _) _] & Enter & Reg).
   unfold LibraryGeneric.only in Row. destruct (term_eqb _ _) eqn:Name; [|discriminate]. injection Row as <-.
   apply term_eqb_eq in Name. rewrite Name in Call.
