@@ -5,7 +5,7 @@ From Stdlib Require Import String List ZArith Bool Lia Relations.
 From Nanofil Require Import Term Syntax Values Memory Semantics Machine Steps Walk Single ExternalMachine Identity.
 From Backend Require Import Asm Text Plan Layout Regs Amd64Word Amd64Machine Amd64Flow Amd64File
   Amd64Compiled Amd64AuditCompiler Amd64Labels Amd64StaticUsesLines Amd64ProcedureLoop Amd64LoopGuard
-  Located LocatedAllocation LocatedLive LocatedNeed Gimso SelectTerms SelectRep SelectStack SelectCall
+  Located LocatedAllocation LocatedLive LocatedNeed Gimso SelectTerms SelectRep SelectFile SelectStack SelectCall
   SelectDriver SelectRuntime SelectInv SelectRetained SelectImport SelectImportLane SelectRouting EmitInst SelectReturn ServiceRequest.
 From Backend Require SelectMoves SelectFamilies SelectRoutes SelectWindows SelectDynamicForm SelectDynamicWindow
   SelectGenericSetup SelectGenericSend SelectAdapterCall OpaqueSite OpaqueRoute SelectMixed SelectIndirectRun
@@ -121,11 +121,42 @@ Proof.
   intros u mem H. exact (Runtime _ Outside u mem H tag sig key Tag Entry).
 Qed.
 
+(** The same machine state can occur at two different instructions.
+    We index the permission by the current line until the helper
+    replies. The copy that follows has only ordinary permissions. *)
+Definition permission := nat -> function_call -> Memory.mem -> machine -> Z -> Z -> rights -> Prop.
+Definition continuation := bool -> lconfig -> nat -> machine -> Prop.
+Section Dispatch.
+Context {rt lines} {a : addresses rt lines} (route : routing a) (OutsideStep : OpenIR.effect)
+  (owned : permission) (result : FileCall.exit_contract) (ge : genv) (lo : layout) (cut : nat -> bool)
+  (after : function_call -> lconfig -> nat -> machine -> Prop) (c : function_call).
+
+Definition line_rule (run : continuation) := forall l pc u op suf args,
+  nth_error lines pc = Some (Ins op suf args) -> stays route (Ins op suf args) u ->
+  permitted (owned pc) a lo c l u (Ins op suf args) ->
+  (forall h, match file_step a h pc (Ins op suf args) u with
+    | Some (Go j,v) => exists m, lreachable ge lo l m /\ run (cut j) m j v
+    | Some (Halt why,v) => finished result ge lo c l why v
+    | None => False end) -> run false l pc u.
+
+Definition dispatch stop l pc u := forall run : continuation, line_rule run ->
+  (forall s z j v, run_by route (OutsideStep:=OutsideStep) FileCall.owned result ge lo cut after c s z j v ->
+    run s z j v) -> run stop l pc u.
+
+Lemma line : line_rule dispatch.
+Proof.
+  intros l pc u op suf args At Stay Permit Steps run Line End.
+  refine (Line _ _ _ _ _ _ At Stay Permit _). intro h. specialize (Steps h).
+  destruct (file_step _ _ _ _ _) as [[[j|why] v]|]; try exact Steps.
+  destruct Steps as (m & Move & Next). exists m. split; [exact Move|exact (Next run Line End)].
+Qed.
+End Dispatch.
+
 Lemma follow {result : FileCall.exit_contract} {OutsideStep : OpenIR.effect}
-    (owned : function_call -> Memory.mem -> machine -> Z -> Z -> rights -> Prop)
-    (More : forall f m v p n r, FileCall.owned f m v p n r -> owned f m v p n r)
+    (owned : permission)
+    (More : forall j f m v p n r, FileCall.owned f m v p n r -> owned j f m v p n r)
     {rt lines} (a : addresses rt lines) (route:routing a) ge lo cut after c l first before body last post :
-  let run := run_by route (OutsideStep:=OutsideStep) owned result ge lo cut after c in
+  let run := dispatch route OutsideStep owned result ge lo cut after c in
   stays_on route body -> placed_at lines first body -> (first + length body)%nat = last ->
   (forall j, (first < j <= last)%nat -> cut j = false) -> reaches route c first before ->
   SelectSpill.trace a c lo l body before post ->
@@ -136,7 +167,7 @@ Proof.
   - rewrite Nat.add_0_r in Size. subst last. now apply Next.
   - destruct (SelectRoutes.placed_cons _ _ _ _ Here) as [At Rest]. destruct Trace as [(o & Decode & Access) Step].
     pose proof (Stay _ (or_introl eq_refl) before) as Local. cbn [length] in Size.
-    unfold run. eapply routed_line; [exact At|exact Local| |].
+    unfold run. eapply line; [exact At|exact Local| |].
     + exists o. split; [exact Decode|]. intros p n r H. destruct (Access p n r H) as [Own|Other]; [left; now apply More|now right].
     + intro h. destruct (Step h first) as (v & Go & Trace). rewrite Go. exists l. split; [apply rt_refl|].
       rewrite Open by lia. apply (IH (S first) v); try assumption; try lia.
@@ -148,14 +179,14 @@ Qed.
 (** The continuation receives the packet at the call instruction for
     every execution of the setup. It still has to handle the call. *)
 Theorem send {result : FileCall.exit_contract} {OutsideStep : OpenIR.effect}
-    (owned : function_call -> Memory.mem -> machine -> Z -> Z -> rights -> Prop)
-    (More : forall f m v p n r, FileCall.owned f m v p n r -> owned f m v p n r)
+    (owned : permission)
+    (More : forall j f m v p n r, FileCall.owned f m v p n r -> owned j f m v p n r)
     w md os {rt} (a : addresses rt (output_lines os)) ge (route:routing a) c l q parent before
     x ord eb off op idx dst p sig size cells need results first tag key after :
   let rc := context x in let ir := config_of (layout_of md) l in
   let pc := (first + length (SelectGenericSetup.setup rc (args q)))%nat in
   let R := fun lw cap => forall K ro, active_demands w md c l before K ro -> home_lower w K (lc_mem l) ro before lw cap in
-  let run := run_by route (OutsideStep:=OutsideStep) owned result ge (layout_of md) (cuts os md) after c false l in
+  let run := dispatch route OutsideStep owned result ge (layout_of md) (cuts os md) after c false l in
   program_ok md ge -> ready w md c -> LocatedTyped.located_operands (layout_of md) l -> active_frame w md os a c parent l before ->
   lc_callers l = [] -> backed c before -> resident w md c l before -> reaches route c first before ->
   force_pieces (module_code_allocated md) = Some os -> unique_labels (output_lines os) = true ->

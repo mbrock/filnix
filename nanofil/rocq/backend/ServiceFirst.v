@@ -108,13 +108,13 @@ Qed.
 
 (** Each segment lends the comparison and entry reads only to this
     request. The continuation starts after the matching IR step. *)
-Definition grant extra svc L w md os {rt} (a : addresses rt (output_lines os)) ge (route:routing a)
+Definition loan_at extra svc L w md os {rt} (a : addresses rt (output_lines os)) ge (route:routing a)
     c q b x eb idx p l pc :=
   let rc := context x in let lo := layout_of md in let m := lc_mem l in let fr := lc_frame l in
   let lower := cursor (fn x) (ServiceGuard.checked_store (lf_store fr) q) (lf_locals fr) []
     (label q) (code q :: rest q) (branch q) m (lc_fuel l) in
   let lab := local_label (rc_cx rc) (eb_label eb) (decimal idx) "generic" in
-  fun d mem v addr n r => FileCall.owned d mem v addr n r \/
+  fun d mem v addr n r =>
     (d = c /\ mem = m /\ ((reaches route c (S (pc + List.length (guard_lines rc p))) v /\
       OpaqueMachine.tag_access (base q) addr n r) \/
       exists first, let next := lower in
@@ -122,6 +122,32 @@ Definition grant extra svc L w md os {rt} (a : addresses rt (output_lines os)) g
         ServiceBranch.eligible extra svc L w md os a ge route (base q) b c next q
           (first + List.length (SelectGenericSetup.setup rc (args q)))%nat v /\
         OpaqueSite.request_read ge lo next (config_of lo next) q v addr n r)).
+
+Definition grant extra svc L w md os {rt} (a : addresses rt (output_lines os)) ge (route:routing a)
+    c q b x eb idx p l pc d mem v addr n r := FileCall.owned d mem v addr n r \/
+  loan_at extra svc L w md os a ge route c q b x eb idx p l pc d mem v addr n r.
+
+(** The comparison reads the tag. Only the call after packet setup
+    reads the entry. Neither loan follows the reply into the copy. *)
+Definition point os q x eb idx p pc j addr :=
+  let rc := context x in
+  (j = S (pc + List.length (guard_lines rc p)) /\ addr = base q + 16) \/
+  exists first, label_pc (output_lines os) (local_label (rc_cx rc) (eb_label eb) (decimal idx) "generic") = Some first /\
+    j = (first + List.length (SelectGenericSetup.setup rc (args q)))%nat /\ addr = base q + 8.
+
+Definition scoped os q x eb idx p pc own : ServiceSetup.permission := fun j d m v addr n r =>
+  FileCall.owned d m v addr n r \/ (point os q x eb idx p pc j addr /\ own d m v addr n r).
+
+Lemma erase {rt lines} {a : addresses rt lines} (route : routing a) E os q x eb idx p start
+    own result ge lo cut after c stop l pc u :
+  ServiceSetup.dispatch route E (scoped os q x eb idx p start own) result ge lo cut after c stop l pc u ->
+  run_by route (OutsideStep:=E) (fun d m v addr n r => FileCall.owned d m v addr n r \/ own d m v addr n r)
+    result ge lo cut after c stop l pc u.
+Proof.
+  apply ServiceDispatch.forget.
+  - intros j d m v addr n r [Old|[_ Paid]]; [now left|now right].
+  - intros. now left.
+Qed.
 
 (** A refusal may stop the processor, but no normal return can bypass
     the copy. The copy carries the helper's receipt to the next cut. *)
@@ -132,7 +158,8 @@ Definition segment extra svc L w md os {rt} (a : addresses rt (output_lines os))
     (label q) (code q :: rest q) (branch q) (lc_mem l) (lc_fuel l) in
   let E := ServiceBoundary.effect extra svc L in
   let result : FileCall.exit_contract := fun _ _ _ _ _ => False in
-  run_by route (OutsideStep:=E) (grant extra svc L w md os a ge route c q b x eb idx p l pc) result ge lo (cuts os md)
+  ServiceSetup.dispatch route E (scoped os q x eb idx p pc (loan_at extra svc L w md os a ge route c q b x eb idx p l pc))
+    result ge lo (cuts os md)
     (fun _ z j t => exists o mem e, local_path ge lo [] l lower /\
       OpaqueService.returns extra svc ge (config_of lo lower) (reply q o mem) e /\
       (z = lower /\ exists atpc before, reaches route c atpc before /\
@@ -181,15 +208,22 @@ Proof.
     w md os a ge route c st locals m fuel q u x ord eb off op idx dst p sig size cells need results tag _
     Prior Trace Honest Control State Reach Built Unique Item Act Dec Ok Res Placed Suffix Input Registered Miss _ _ _).
   - intros. now left.
-  - intros _ _ v addr n r At Read. right. split; [reflexivity|]. split; [reflexivity|]. left. now split.
+  - intros _ _ v addr n r At Read. right. split; [left; exact (conj eq_refl (proj1 Read))|].
+    split; [reflexivity|]. split; [reflexivity|]. left. now split.
   - intros Out Sig v Rep. exact (proj1 (Link Out Sig v m Rep)).
   - intros first z Steps Lower Label Arrive Cut Account Frame Active Word Out Header Tag.
     pose proof (ServiceBranch.generic extra svc L w md os a ge route c _ q b (call_machine c) z (start os x) x ord eb off op idx dst p sig
       size cells need results first tag P Cut Account Honest Frame Active eq_refl Arrive Laws
       Built Unique Item eq_refl Act Dec Ok Res Placed Suffix Label Lower Args Word Header Miss (Link Out) Route Rule Continue) as Run.
-    eapply ServiceDispatch.lift; [| |exact Run].
-    + intros d m' v addr n r [Old|[-> [-> [[Prep [Packet [At Chosen]]] Read]]]]; [now left|].
-      right. split; [reflexivity|]. split; [reflexivity|]. right. exists first.
+    eapply ServiceDispatch.widen; [| |exact Run].
+    + intros j d m' v addr n r [Old|(-> & -> & -> & (Prep & Packet & At & Chosen) & Read)]; [now left|].
+      right. split.
+      { right. exists first. split; [exact Label|]. split; [reflexivity|].
+        destruct Read as (_ & _ & actual & word & A & _ & [_ B] & Address & _).
+        destruct Chosen as (_ & _ & S & [_ T] & Different & _).
+        assert (word <> actual) by congruence. apply Z.eqb_neq in H.
+        unfold OpaqueRoute.offset in Address. now rewrite H in Address. }
+      split; [reflexivity|]. split; [reflexivity|]. right. exists first.
       split; [exact Steps|]. split; [exact Label|]. split; [|exact Read].
       split; [reflexivity|]. split; [exact Lower|]. split; [exact Args|]. split; [exact At|].
       exists x,ord,eb,off,op,idx,dst,p,sig,size,cells,need,results,first,tag,(call_machine c),z,(start os x).

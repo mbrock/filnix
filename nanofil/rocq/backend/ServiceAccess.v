@@ -111,7 +111,8 @@ Lemma combined n q b x eb idx p l pc u :
   ServiceFirst.segment extra svc L w md os a ge route c q b x eb idx p (tail n) l pc u ->
   reached l -> safe (ServiceFirst.grant extra svc L w md os a ge route c q b x eb idx p l pc) pc u.
 Proof.
-  intros Run Path. refine (consume _ _ _ _ _ _ _ Run Path).
+  intros Run Path. unfold ServiceFirst.segment in Run. cbn zeta in Run.
+  apply ServiceFirst.erase in Run. refine (consume _ _ _ _ _ _ _ Run Path).
   intros z j v (fuel & init & first & Neg & Start & Steps) (o & mem & e & _ & _ & _ & next & Move & Rest).
   assert (Reach : reached next).
   { exists fuel,init,first. split; [exact Neg|]. split; [exact Start|].

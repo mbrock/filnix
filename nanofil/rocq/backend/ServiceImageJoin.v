@@ -133,8 +133,8 @@ Theorem checked extra locate units relocate library provide marks root first_cal
     let q := Ask addr tmp lab (binding_of (context x) dst) argv tail jump xs in
     expected addr 8 = Some key /\ body = Let tmp F CheckFunction [Tmp p] :: code q :: tail /\
     forall svc b, symbol_name b = key -> ServiceBranch.supplies extra svc L w md os a ge route addr b ->
-    ServiceImageAccess.safe raw locate relocate V providers i extra svc os a ge c
-      (ServiceFirst.grant extra svc L w md os a ge route c q b x eb idx p l pc) pc u /\
+    ServiceImageAccess.scoped_safe raw locate relocate V providers i extra svc os a ge c
+      (ServiceFirst.scoped os q x eb idx p pc (ServiceFirst.loan_at extra svc L w md os a ge route c q b x eb idx p l pc)) pc u /\
     forall j v, ServiceImageAccess.suffix raw locate relocate V providers i j v pc u ->
       root_exit locate relocate extra svc D os a c q b j v.
 Proof.
@@ -191,11 +191,17 @@ Definition account extra svc c j v lower grant := exists ir,
       (access_address access = lower + 16 \/ access_address access = lower + 8) /\
       grant c (c_mem ir) v (access_address access) (access_size access) (access_rights access)).
 
+Definition dispatch_account extra svc w c os (a : addresses (SelectCrossEdge.rt A) (output_lines os)) (route : routing a)
+    q b x eb idx p l pc j v := account extra svc c j v (base q) (fun d m t addr n r =>
+      ServiceFirst.point os q x eb idx p pc j addr /\
+      ServiceFirst.loan_at extra svc L w md os a ge route c q b x eb idx p l pc d m t addr n r).
+
 Lemma project extra svc w c os (a : addresses (SelectCrossEdge.rt A) (output_lines os)) (route : routing a)
     q b x eb idx p l pc j v :
-  let own := ServiceFirst.grant extra svc L w md os a ge route c q b x eb idx p l pc in
+  let own := ServiceFirst.loan_at extra svc L w md os a ge route c q b x eb idx p l pc in
   A = SelectCrossEdge.File md (output_lines os) (SelectCrossEdge.rt A) a ge (SelectCrossEdge.table A) ->
-  ready w md c -> ServiceAccess.audited extra svc L os a ge c own j v -> account extra svc c j v (base q) own.
+  ready w md c -> ServiceAccess.audited extra svc L os a ge c (ServiceFirst.scoped os q x eb idx p pc own j) j v ->
+  dispatch_account extra svc w c os a route q b x eb idx p l pc j v.
 Proof.
   intros own File Ready (_ & fr & fuel & ir & Frame & [trace Run] & Safe).
   exists ir. split.
@@ -205,23 +211,21 @@ Proof.
     + right. exists fr,fuel,stamp,history. split; [exact Frame|]. split; [exact Run|].
       exact (ServiceOld.events extra svc _ (ServiceOld.sound_link extra svc L) _ _ _ _ Run).
   - intros access Attempt. rewrite File in Attempt. destruct (Safe access Attempt) as [[Loan|Other]|Cap].
-    + destruct Loan as [Ordinary|Special].
-      * left. left. pose proof (BufferedEvent.fixed _ _ _ Ready) as Fixed.
+    + assert (Ordinary : SelectRep.FileCall.owned c (c_mem ir) v (access_address access) (access_size access) (access_rights access) ->
+          BufferEntry.owned c (c_mem ir) v (access_address access) (access_size access) (access_rights access)).
+      { pose proof (BufferedEvent.fixed _ _ _ Ready) as Fixed.
         apply Bool.orb_false_iff in Fixed as [_ Fast].
-        destruct Ordinary as [Stack|[TLS|[Args|Heap]]].
-        -- now left.
-        -- right. now left.
-        -- right. right. left. now split.
-        -- right. right. now right.
-      * right. right. assert (Grant : own c (c_mem ir) v (access_address access) (access_size access) (access_rights access)) by now right.
-        destruct Special as (_ & _ & [[_ (Address & Width & ReadOnly)]|
-          (first & _ & _ & Eligible & _ & _ & sig & tag & Sig & _ & [_ Tag] & Address & Width & ReadOnly)]).
-        -- split; [exact ReadOnly|]. split; [exact Width|]. split; [now left|exact Grant].
-        -- destruct Eligible as (_ & _ & _ & _ & y & ord & block & off & op & k & dst & ptr & s & sz & cells & need & res &
-             entry & t & parent & before & oldpc & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ &
-             (_ & _ & S & [_ T] & Miss & _) & _).
-           assert (tag <> sig) by congruence. apply Z.eqb_neq in H. unfold OpaqueRoute.offset in Address. rewrite H in Address.
-           split; [exact ReadOnly|]. split; [exact Width|]. split; [now right|exact Grant].
+        intros [Stack|[TLS|[Args|Heap]]].
+        - now left.
+        - right. now left.
+        - right. right. left. now split.
+        - right. right. now right. }
+      destruct Loan as [Old|[Point Special]]; [left; left; now apply Ordinary|].
+      right. right. assert (Address : access_address access = base q + 16 \/ access_address access = base q + 8).
+      { destruct Point as [[_ Addr]|(first & _ & _ & Addr)]; auto. }
+      pose proof Special as (_ & _ & [[_ (_ & Width & ReadOnly)]|
+        (first & _ & _ & _ & _ & _ & sig & tag & _ & _ & _ & _ & Width & ReadOnly)]);
+        exact (conj ReadOnly (conj Width (conj Address (conj Point Special)))).
     + left. right. rewrite File. exact Other.
     + right. now left.
 Qed.
@@ -257,7 +261,7 @@ Theorem checked_root extra locate units relocate library provide marks root firs
     forall j v, ServiceImageAccess.suffix raw locate relocate V providers i j v pc u ->
       FunctionImage.reaches files locate relocate root first_call log i j v /\
       recognised (SelectCrossEdge.code A) j /\ FunctionImage.progress files locate relocate i j v /\
-      account extra svc c j v addr (ServiceFirst.grant extra svc L w md os a ge route c q b x eb idx p l pc) /\
+      dispatch_account extra svc w c os a route q b x eb idx p l pc j v /\
       root_exit locate relocate extra svc D os a c q b j v.
 Proof.
   intros w f pc l Named Entry File Check Runtime [[Trace Path] Inv] Policy Prefix Past Built Site Head Act Dec Family Value Member Miss Test.
@@ -322,7 +326,10 @@ Proof.
     as (tmp & tail & xs & key & Key & Body & Safe).
   exists tmp,tail,xs,key. split; [exact Key|]. split; [exact Body|]. intros svc b Name Supply j v Via.
   destruct (Safe svc b Name Supply j v Via) as (Run & Known & Progress & Account & _).
-  exact (conj Run (conj Known (conj Progress Account))).
+  split; [exact Run|]. split; [exact Known|]. split; [exact Progress|].
+  destruct Account as (ir & Path & SafeAt). exists ir. split; [exact Path|]. intros access Attempt.
+  destruct (SafeAt access Attempt) as [Own|[Cap|(R & N & Where & _ & Grant)]]; [now left|right; now left|].
+  right. right. exact (conj R (conj N (conj Where (or_intror Grant)))).
 Qed.
 
 (** The caller prefix has its own log. The public return condition
@@ -402,5 +409,74 @@ Proof.
   pose proof (Exit Outside op suf args h _ t At Step) as Delivery.
   destruct (extended_root _ _ _ _ _ _ _ _ _ _ _ _ _ Explain Depth) as [Empty _].
   exact (conj Empty (conj (proj1 Delivery) Delivery)).
+Qed.
+
+(** The driver brings the root to its first service with a balanced
+    history. That same history explains the caller at every instruction
+    up to the next event. The service can change the IR memory without
+    pushing a new image frame. *)
+Theorem checked_history extra loader locate units relocate library provide marks first evidence linked services initial expected
+    os (a : addresses (SelectCrossEdge.rt A) (output_lines os)) (route : routing a)
+    st locals lab body jump m fuel u x ord eb off op idx dst p sig argv size cells need results addr n log :
+  let D := registered_frame (ImageViews.at_file V i) in let w := active_world V i D in
+  let f := fn x in let pc := start os x in let l := cursor f st locals [] lab body jump m fuel in
+  let history := ImageExtended.explains_with (extra:=extra) (loader:=loader) files locate units relocate V L i first log in
+  SendCut.named (extra:=extra) (arms:=arms) raw V providers locate units relocate library provide marks i first ->
+  JointInvariant.entry (extra:=extra) raw locate units relocate V providers i first i D first BufferedOrigin.ordinary ->
+  A = SelectCrossEdge.File md (output_lines os) (SelectCrossEdge.rt A) a ge (SelectCrossEdge.table A) ->
+  OpaqueLoader.check files locate i initial expected (ge_opaque ge) = true -> OpaqueSite.runtime a w initial ->
+  ServiceCallerCuts.cut extra L w md os a ge route [] first l pc u ->
+  policy_of route = policy_of (SendCut.mode (extra:=extra) raw V providers (JointFamilies.ptr arms)
+    locate units relocate i first evidence linked services i D BufferedOrigin.ordinary) ->
+  FunctionImage.reaches files locate relocate i first log i pc u -> FunctionImage.depth log O ->
+  (exists stack caller saved origin how, history stack i caller saved origin how) ->
+  locate (SelectReturn.caller_pc (call_machine first)) = None ->
+  force_pieces (module_code_allocated md) = Some os -> SelectDriver.site os md x l pc ->
+  SelectWindows.real_head body -> SelectDriver.action x = Instruction ord eb off op ->
+  SelectDynamicForm.decode op = Some (idx,dst,p,sig,argv,size,cells,need,results) ->
+  SelectFamilies.fam_dynamic_for true md x = true ->
+  lookup p (view (lo_place (layout_of md) f) st) = Some (WPtr (OpaqueService.pointer addr)) ->
+  In addr (ge_opaque ge) -> read_at S64 (bytes initial) (addr + 16) <> sig ->
+  ServiceStraight.check os md n x = true ->
+  exists tmp tail xs key,
+    let q := Ask addr tmp lab (binding_of (context x) dst) argv tail jump xs in
+    expected addr 8 = Some key /\ body = Let tmp F CheckFunction [Tmp p] :: code q :: tail /\
+    forall svc b, symbol_name b = key -> ServiceBranch.supplies extra svc L w md os a ge route addr b ->
+    forall j v, ServiceImageAccess.suffix raw locate relocate V providers i j v pc u ->
+      FunctionImage.reaches files locate relocate i first log i j v /\
+      recognised (SelectCrossEdge.code A) j /\ FunctionImage.progress files locate relocate i j v /\
+      history [] i i D first BufferedOrigin.ordinary /\
+      forall stack caller saved origin how, history stack i caller saved origin how ->
+        (stack = [] /\ caller = i /\ saved = D /\ origin = first /\ how = BufferedOrigin.ordinary) /\
+        (forall op suf args h k t, nth_error (SelectCrossEdge.code A) j = Some (Ins op suf args) ->
+          FunctionImage.step files locate relocate i j h (Ins op suf args) v =
+            Some (FunctionImage.done (Procedure (Amd64Procedure.Returned k)),t) ->
+          stack = [] /\ k = SelectReturn.caller_pc (call_machine first) /\
+          ServiceImageAccess.delivered raw locate relocate V providers i extra svc D md os a ge first k t q b) /\
+        (forall op suf args h d r t, nth_error (SelectCrossEdge.code A) j = Some (Ins op suf args) ->
+          FunctionImage.step files locate relocate i j h (Ins op suf args) v =
+            Some (FunctionImage.next d r (Some (FunctionImage.back i d r t)),t) -> False) /\
+        dispatch_account extra svc (active_world V i saved) origin os a route q b x eb idx p l pc j v.
+Proof.
+  intros D w f pc l history Named Entry File Check Runtime Cut Policy Past Depth Explained Outside Built Site Head Act Dec Family Value Member Miss Test.
+  destruct (checked_root extra locate units relocate library provide marks i first evidence linked services D first initial expected
+    os a route st locals lab body jump m fuel u x ord eb off op idx dst p sig argv size cells need results addr n log
+    Named Entry File Check Runtime Cut Policy (ex_intro _ log (conj Past Depth)) Past Built Site Head Act Dec Family Value Member Miss Test)
+    as (tmp & tail & xs & key & Key & Body & Safe).
+  exists tmp,tail,xs,key. split; [exact Key|]. split; [exact Body|]. intros svc b Name Supply j v Via.
+  destruct (Safe svc b Name Supply j v Via) as (Run & Known & Progress & Account & Exit).
+  split; [exact Run|]. split; [exact Known|]. split; [exact Progress|].
+  split.
+  { destruct Explained as (stack & caller & saved & origin & how & Exists).
+    destruct (extended_root _ _ _ _ _ _ _ _ _ _ _ _ _ Exists Depth) as (-> & _ & -> & -> & -> & ->).
+    exact Exists. }
+  intros stack caller saved origin how Explain.
+  destruct (extended_root _ _ _ _ _ _ _ _ _ _ _ _ _ Explain Depth) as (Empty & _ & Who & Frame & Call & Binding).
+  split; [exact (conj Empty (conj Who (conj Frame (conj Call Binding))))|].
+  split.
+  - intros o s args h k t At Step. pose proof (Exit Outside o s args h _ t At Step) as Done.
+    exact (conj Empty (conj (proj1 Done) Done)).
+  - split; [intros o s args h d r t At Step; exact (Exit Outside o s args h _ t At Step)|].
+    rewrite Frame,Call. exact Account.
 Qed.
 End Caller.

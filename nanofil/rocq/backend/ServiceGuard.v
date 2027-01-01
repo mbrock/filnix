@@ -44,13 +44,13 @@ Qed.
 
 Section Run.
 Context {result : FileCall.exit_contract} {OutsideStep : OpenIR.effect}
-  (own : function_call -> Memory.mem -> machine -> Z -> Z -> rights -> Prop)
+  (own : ServiceSetup.permission)
   {rt lines} (a:addresses rt lines) (route:routing a) (ge:genv) (lo:layout) (cut:nat -> bool)
   (after:function_call -> lconfig -> nat -> machine -> Prop) (c:function_call).
-Let run := run_by route (OutsideStep:=OutsideStep) own result ge lo cut after c false.
+Let run := ServiceSetup.dispatch route OutsideStep own result ge lo cut after c false.
 
 Lemma compare l next u b sig tag generic dst pc :
-  (forall v p n r, reaches route c (S pc) v -> OpaqueMachine.tag_access b p n r -> own c (lc_mem l) v p n r) ->
+  (forall v p n r, reaches route c (S pc) v -> OpaqueMachine.tag_access b p n r -> own (S pc) c (lc_mem l) v p n r) ->
   16 <= b < 2^48 -> get_reg S64 RCX u = b -> OpaqueRoute.tagged u b tag ->
   0 <= sig < size_modulus S64 -> tag <> sig -> label_pc lines generic = Some dst ->
   placed_at lines pc (compare_lines sig generic) -> cut (S pc) = false -> cut (S (S pc)) = false ->
@@ -64,7 +64,7 @@ Proof.
   destruct (SelectRoutes.placed_cons _ _ _ _ Here) as [Move Tail].
   destruct (SelectRoutes.placed_cons _ _ _ _ Tail) as [Cmp Last].
   destruct (SelectRoutes.placed_cons _ _ _ _ Last) as [Jne _].
-  unfold run. eapply routed_line; [exact Move|apply ordinary_here; discriminate| |].
+  unfold run. eapply ServiceSetup.line; [exact Move|apply ordinary_here; discriminate| |].
   { assert (Wide : wide_immediate_fits sig = true).
     { unfold wide_immediate_fits. rewrite andb_true_iff,Z.leb_le,Z.ltb_lt.
       change (-9223372036854775808 <= sig < size_modulus S64). lia. }
@@ -73,12 +73,12 @@ Proof.
     - intros p n r T. rewrite file_attempted_basic in T. discriminate. }
   intro h. destruct (Test h pc) as (v & _ & Go1 & Safe & Test2). unfold ins in Go1. rewrite Go1. exists l. split; [apply rt_refl|]. rewrite Open.
   assert (At : reaches route c (S pc) v) by (eapply reach_step; [exact Reach|exact Move|apply ordinary_here; discriminate|exact Go1]).
-  eapply routed_line; [exact Cmp|apply ordinary_here; discriminate| |].
+  eapply ServiceSetup.line; [exact Cmp|apply ordinary_here; discriminate| |].
   { destruct Safe as (o & D & P). exists o. split; [exact D|]. intros p n r T.
     destruct (P p n r T) as [Read|Other]; [left; now apply Grant|now right]. }
   intro h'. destruct (Test2 h' (S pc)) as (z & Go2 & Flags & Same). unfold ins in Go2. rewrite Go2. exists l. split; [apply rt_refl|]. rewrite More.
   assert (To : reaches route c (S (S pc)) z) by (eapply reach_step; [exact At|exact Cmp|apply ordinary_here; discriminate|exact Go2]).
-  eapply routed_line; [exact Jne|apply ordinary_here; discriminate| |].
+  eapply ServiceSetup.line; [exact Jne|apply ordinary_here; discriminate| |].
   - exists (Basic (Jump (Some CondNE) generic)). split; [reflexivity|]. intros p n r T. rewrite file_attempted_basic in T. discriminate.
   - intro h''. pose proof (jump a h'' (S (S pc)) z generic dst tag sig Flags Label) as Go3.
     apply Z.eqb_neq in Miss. rewrite Miss in Go3. unfold ins0 in Go3. rewrite Go3. exists next. split; [exact Steps|]. rewrite End.
@@ -132,14 +132,14 @@ Qed.
 (** The machine path stops at the first instruction of the generic
     sender. The local IR path has only bound the checked pointer. *)
 Theorem generic_body {result : FileCall.exit_contract} {OutsideStep : OpenIR.effect}
-    (own : function_call -> Memory.mem -> machine -> Z -> Z -> rights -> Prop)
-    (More : forall f m v p n r, FileCall.owned f m v p n r -> own f m v p n r)
+    (own : ServiceSetup.permission)
+    (More : forall j f m v p n r, FileCall.owned f m v p n r -> own j f m v p n r)
     w md os {rt} (a : addresses rt (output_lines os)) ge (route:routing a) c st locals m fuel q u
     x ord eb off op idx dst p sig size cells need results tag after :
   let f := fn x in let rc := context x in let s := call_machine c in let lo := layout_of md in
   let check := Let (operand q) F CheckFunction [Tmp p] in let raw := code q :: rest q in
   let l := cursor f st locals [] (label q) (check :: raw) (branch q) m fuel in
-  let run := run_by route (OutsideStep:=OutsideStep) own result ge lo (cuts os md) after c false in
+  let run := ServiceSetup.dispatch route OutsideStep own result ge lo (cuts os md) after c false in
   let pc := start os x in let lab := local_label (rc_cx rc) (eb_label eb) (decimal idx) "generic" in
   program_ok md ge -> SelectRuntime.honest w rt -> SelectRuntime.ready w md c ->
   LocatedTyped.located_operands lo l -> body_history md l ->
@@ -155,7 +155,7 @@ Theorem generic_body {result : FileCall.exit_contract} {OutsideStep : OpenIR.eff
   tag <> sig ->
   (Abi.call_signature (dest q) (args q) = Some sig -> sig <> Abi.never_signature ->
     forall v addr n r, reaches route c (S (pc + List.length (guard_lines rc p))) v ->
-      OpaqueMachine.tag_access (base q) addr n r -> own c m v addr n r) ->
+      OpaqueMachine.tag_access (base q) addr n r -> own (S (pc + List.length (guard_lines rc p))) c m v addr n r) ->
   (SelectRuntime.outside_function w (base q) -> Abi.call_signature (dest q) (args q) = Some sig ->
     forall v, SelectRuntime.represents_memory w v m -> OpaqueRoute.tagged v (base q) tag) ->
   (forall first z, let next := cursor f (checked_store st q) locals [] (label q) raw (branch q) m fuel in
@@ -274,14 +274,14 @@ Qed.
 (** Before the first service call, the ordinary path supplies both the
     operand types and the history of the live names. *)
 Theorem generic {result : FileCall.exit_contract} {OutsideStep : OpenIR.effect}
-    (own : function_call -> Memory.mem -> machine -> Z -> Z -> rights -> Prop)
-    (More : forall f m v p n r, FileCall.owned f m v p n r -> own f m v p n r)
+    (own : ServiceSetup.permission)
+    (More : forall j f m v p n r, FileCall.owned f m v p n r -> own j f m v p n r)
     w md os {rt} (a : addresses rt (output_lines os)) ge (route:routing a) c st locals m fuel q u
     x ord eb off op idx dst p sig size cells need results tag after :
   let f := fn x in let rc := context x in let s := call_machine c in let lo := layout_of md in
   let check := Let (operand q) F CheckFunction [Tmp p] in let raw := code q :: rest q in
   let l := cursor f st locals [] (label q) (check :: raw) (branch q) m fuel in
-  let run := run_by route (OutsideStep:=OutsideStep) own result ge lo (cuts os md) after c false in
+  let run := ServiceSetup.dispatch route OutsideStep own result ge lo (cuts os md) after c false in
   let pc := start os x in let lab := local_label (rc_cx rc) (eb_label eb) (decimal idx) "generic" in
   program_ok md ge -> SelectRuntime.honest w rt -> SelectRuntime.ready w md c -> reached md ge c l ->
   active_frame w md os a c s l u -> backed c u -> SelectRetained.resident w md c l u ->
@@ -296,7 +296,7 @@ Theorem generic {result : FileCall.exit_contract} {OutsideStep : OpenIR.effect}
   tag <> sig ->
   (Abi.call_signature (dest q) (args q) = Some sig -> sig <> Abi.never_signature ->
     forall v addr n r, reaches route c (S (pc + List.length (guard_lines rc p))) v ->
-      OpaqueMachine.tag_access (base q) addr n r -> own c m v addr n r) ->
+      OpaqueMachine.tag_access (base q) addr n r -> own (S (pc + List.length (guard_lines rc p))) c m v addr n r) ->
   (SelectRuntime.outside_function w (base q) -> Abi.call_signature (dest q) (args q) = Some sig ->
     forall v, SelectRuntime.represents_memory w v m -> OpaqueRoute.tagged v (base q) tag) ->
   (forall first z, let next := cursor f (checked_store st q) locals [] (label q) raw (branch q) m fuel in

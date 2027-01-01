@@ -60,8 +60,8 @@ Theorem generic extra svc L w md os {rt} (a : addresses rt (output_lines os)) ge
   let prepared := fun u => SelectGenericSetup.prepared parent before u (base q) (args q) /\
     SelectGenericSend.packet_at c R u 0 (buffer_args (args q)) (actual q) /\ reaches route c pc u /\
     ServiceReply.selected a q b u tag sig in
-  let owned := fun f m u addr n r => FileCall.owned f m u addr n r \/
-    (f = c /\ m = lc_mem l /\ prepared u /\ OpaqueSite.request_read ge lo l ir q u addr n r) in
+  let owned := fun j f m u addr n r => FileCall.owned f m u addr n r \/
+    (j = pc /\ f = c /\ m = lc_mem l /\ prepared u /\ OpaqueSite.request_read ge lo l ir q u addr n r) in
   ServiceReach.cut extra svc L md ge w os a true (services route w md) [] c l oldpc before ->
   ExitHistory.trace w E (call_memory c) (lc_mem l) -> honest w rt -> frame_ready l ->
   active_frame w md os a c parent l before -> lc_callers l = [] -> reaches route c first before ->
@@ -82,7 +82,7 @@ Theorem generic extra svc L w md os {rt} (a : addresses rt (output_lines os)) ge
   ServiceDispatch.routed a (SelectRun.leaves (policy_of route)) (symbol_name b) ->
   supplies extra svc L w md os a ge route (base q) b ->
   ServiceBack.continues extra svc L w md os a ge route c l s parent (SelectWindows.finish os x) P ->
-  run_by route (OutsideStep:=E) owned result ge lo (cuts os md)
+  ServiceSetup.dispatch route E owned result ge lo (cuts os md)
     (fun _ z j t => exists o m e, OpaqueService.returns extra svc ge ir (reply q o m) e /\
       (exists before, prepared before /\ ServiceDispatch.receipt w md a c l q b pc before o m) /\
       z = l /\ exists next, OpaqueService.lstep_with extra E svc ge lo (Some (reply q o m)) z next /\ P next j t)
@@ -92,7 +92,7 @@ Proof.
     Fn Act Dec Ok Res Placed Suffix Label Lower Args Word Header Miss Link Route Rule Continue.
   pose proof Cut as [Ready _ _ _ _ Back _ Roots Program _ _].
   pose proof (ServiceReach.typed_cut extra svc L md ge w os a true (services route w md) [] c l oldpc before Cut) as Typed.
-  refine (ServiceSetup.send (result:=result) (OutsideStep:=E) owned (fun _ _ _ _ _ _ H => or_introl H)
+  refine (ServiceSetup.send (result:=result) (OutsideStep:=E) owned (fun _ _ _ _ _ _ _ H => or_introl H)
     w md os a ge route c l q parent before x ord eb off op idx dst p sig size cells need results first tag (symbol_name b) _
     Program Ready Typed State Empty Back Roots Reach Built Unique Item Fn Act Dec Ok Res Placed Label Lower Args Word Header Miss Link _).
   intros u Early Prep Packet At Line Range Tag Different Slot Sig Fast High Low.

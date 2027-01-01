@@ -10,7 +10,7 @@ From Backend Require SelectRun FunctionImage ImagePolicy JointPolicy NextChoice 
   BufferedOrigin ServiceFirst ServiceScalar ServiceBoundary ServiceAccess ServiceReach
   ServiceRequest SharedExit ServiceDispatch ServiceGuard ServiceReplay ServiceLink ServiceOld
   SelectReturn SelectFileExit ReturnCut BufferedEvent PacketRoot SelectLiveness LocatedLive LocatedNeed
-  LocatedSharedCaps ServiceLink OpaqueService.
+  LocatedSharedCaps ServiceLink OpaqueService ServiceSetup.
 Import ListNotations.
 
 Section Image.
@@ -150,22 +150,61 @@ Proof.
   - intros z j v Reach Past Rest. exact (IH z j v Rest Reach Past).
 Qed.
 
+Definition scoped_safe (own : ServiceSetup.permission) pc u := forall j v, suffix j v pc u -> forall op suf args,
+  nth_error (code (files i)) j = Some (Ins op suf args) ->
+  (forall h, exists act t, step j h (Ins op suf args) v = Some (act,t)) /\
+  ServiceAccess.audited extra svc L os a ge c (own j) j v.
+
+(** We check the instruction before following its successor. This
+    keeps the permission at the actual PC even if a later instruction
+    reaches the same register and memory state. *)
+Lemma dispatch_line own : ServiceSetup.line_rule route own (fun _ _ _ _ _ => False) ge lo (cuts os md) c
+    (fun _ l pc u => reached l -> prefix c pc u -> scoped_safe own pc u).
+Proof.
+  intros l pc u op suf args At Stay Permit Steps Path Prefix j v Via.
+  assert (Here : nth_error (code (files i)) pc = Some (Ins op suf args)) by now rewrite Listing.
+  unfold stays in Stay. rewrite Policy in Stay.
+  change (ImagePolicy.leaves files locate relocate i (Ins op suf args) u = false) in Stay.
+  unfold ImagePolicy.leaves in Stay. destruct (FunctionImage.foreign _ _ _ _ _ _) eqn:Local; [discriminate|].
+  destruct (FunctionImage.outside_call _ _ _ _ _) eqn:Plain; [discriminate|].
+  inversion Via as [| |p z o s xs h r y Line Step More]; subst; try congruence.
+  - intros o s xs Line. rewrite Here in Line. injection Line as <- <- <-. split.
+    + intro h. unfold FunctionImage.step,FunctionImage.routed_line. rewrite Local,Plain,Listing.
+      cbn [addr SelectCrossEdge.rt code]. specialize (Steps h).
+      destruct (file_step _ _ _ _ _) as [[[q|why] t]|] eqn:Go; [| |contradiction].
+      * eexists. eexists. reflexivity.
+      * destruct why as [[k| |]| | | | |]; try (eexists; eexists; reflexivity); [|contradiction Steps].
+        destruct (locate k) as [[d r]|]; eexists; eexists; reflexivity.
+    + exact (ServiceAccess.inspect extra svc L md os a ge c Program Member _ _ _ _ _ _ _ Path At (or_introl Permit)).
+  - rewrite Here in Line. injection Line as <- <- <-.
+    destruct (silent _ _ _ _ _ _ Step) as [_ Go]. unfold FunctionImage.routed_line in Go. rewrite Plain,Listing in Go.
+    cbn [addr SelectCrossEdge.rt code] in Go. specialize (Steps h). rewrite Go in Steps.
+    destruct Steps as (m & Move & Next).
+    exact (Next (ServiceAccess.extend _ _ _ _ _ _ _ _ Path (lift_run _ _ _ _ _ Move))
+      (extend _ _ _ _ _ _ _ _ Prefix Here Step) _ _ More).
+Qed.
+
 (** The matching service event advances the IR at the copy. From
     that point the scalar instructions and the return need only the
     caller's ordinary permissions. *)
 Theorem combined n q b x eb idx p l pc u :
   reached l -> prefix c pc u ->
   ServiceFirst.segment extra svc L w md os a ge route c q b x eb idx p (tail n) l pc u ->
-  safe (ServiceFirst.grant extra svc L w md os a ge route c q b x eb idx p l pc) pc u.
+  scoped_safe (ServiceFirst.scoped os q x eb idx p pc
+    (ServiceFirst.loan_at extra svc L w md os a ge route c q b x eb idx p l pc)) pc u.
 Proof.
   intros Path Prefix Run. unfold ServiceFirst.segment in Run. cbn zeta in Run.
-  apply as_tree in Run. rewrite Policy in Run. refine (consume _ _ _ _ _ _ _ Run Path Prefix).
-  intros z j v (fuel & init & first & Neg & Start & Steps) Past (o & mem & e & _ & _ & _ & next & Move & Rest).
-  assert (Reach : reached next).
-  { exists fuel,init,first. split; [exact Neg|]. split; [exact Start|].
-    eapply rt_trans; [exact Steps|]. apply rt_step. exists (Some (ServiceRequest.reply q o mem)). exact Move. }
+  refine (Run _ (dispatch_line _) _ Path Prefix).
+  intros s start pos state Copy Reach0 Past0. apply as_tree in Copy. rewrite Policy in Copy.
+  assert (Plain : safe FileCall.owned pos state).
+  { refine (consume _ _ _ _ _ _ _ Copy Reach0 Past0).
+    intros z j v (fuel & init & first & Neg & Start & Steps) Past (o & mem & e & _ & _ & _ & next & Move & Rest).
+    assert (Reach : reached next).
+    { exists fuel,init,first. split; [exact Neg|]. split; [exact Start|].
+      eapply rt_trans; [exact Steps|]. apply rt_step. exists (Some (ServiceRequest.reply q o mem)). exact Move. }
+    exact (ordinary n next j v Rest Reach Past). }
   intros r t Via op suf args At.
-  destruct (ordinary n next j v Rest Reach Past r t Via op suf args At) as
+  destruct (Plain r t Via op suf args At) as
     (Progress & Known & fr & k & ir & Frame & Exec & Safe).
   split; [exact Progress|]. split; [exact Known|]. exists fr,k,ir. split; [exact Frame|]. split; [exact Exec|].
   intros access Touch. destruct (Safe access Touch) as [[Owned|Other]|Cap].
@@ -307,6 +346,7 @@ Lemma finish n q b x eb idx p l pc u : SelectRuntime.ready w md c -> reached l -
   suffix j v pc u -> delivered q b.
 Proof.
   intros Ready Reach Past Run Via. unfold ServiceFirst.segment in Run. cbn zeta in Run.
+  apply ServiceFirst.erase in Run.
   apply as_tree in Run. rewrite Policy in Run.
   destruct (until_cut _ _ _ _ _ _ _ Run Past Via) as [(last & answer & _ & _ & _ & Bad)|
     (z & r & y & Steps & Here & More & o & mem & e & _ & _ & (Eq & atpc & before & At & Receipt) & next & Move & Rest)].

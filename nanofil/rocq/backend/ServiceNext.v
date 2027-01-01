@@ -31,8 +31,8 @@ Qed.
     mismatch the machine reaches the generic label, while the IR stays
     at the call in the same emitted item. *)
 Theorem generic extra svc L {result : FileCall.exit_contract}
-    (own : function_call -> Memory.mem -> machine -> Z -> Z -> rights -> Prop)
-    (More : forall f m v p n r, FileCall.owned f m v p n r -> own f m v p n r)
+    (own : ServiceSetup.permission)
+    (More : forall j f m v p n r, FileCall.owned f m v p n r -> own j f m v p n r)
     w md os {rt} (a : addresses rt (output_lines os)) ge (route:routing a) c st locals m fuel q u
     x ord eb off op idx dst p sig size cells need results tag leaf :
   let f := fn x in let rc := context x in let s := call_machine c in let lo := layout_of md in
@@ -41,7 +41,7 @@ Theorem generic extra svc L {result : FileCall.exit_contract}
   let next := cursor f (ServiceGuard.checked_store st q) locals [] (label q) raw (branch q) m fuel in
   let pc := start os x in let lab := local_label (rc_cx rc) (eb_label eb) (decimal idx) "generic" in
   let E := ServiceBoundary.effect extra svc L in
-  let run := run_by route (OutsideStep:=E) own result ge lo (cuts os md) leaf c false in
+  let run := ServiceSetup.dispatch route E own result ge lo (cuts os md) leaf c false in
   let cut := ServiceReach.cut extra svc L md ge w os a true (services route w md) [] c in
   cut l pc u -> ExitHistory.trace w E (call_memory c) m ->
   SelectRuntime.honest w rt -> frame_ready l -> active_frame w md os a c s l u -> reaches route c pc u ->
@@ -55,7 +55,7 @@ Theorem generic extra svc L {result : FileCall.exit_contract}
   tag <> sig ->
   (Abi.call_signature (dest q) (args q) = Some sig -> sig <> Abi.never_signature ->
     forall v addr n r, reaches route c (S (pc + List.length (guard_lines rc p))) v ->
-      OpaqueMachine.tag_access (base q) addr n r -> own c m v addr n r) ->
+      OpaqueMachine.tag_access (base q) addr n r -> own (S (pc + List.length (guard_lines rc p))) c m v addr n r) ->
   (SelectRuntime.outside_function w (base q) -> Abi.call_signature (dest q) (args q) = Some sig ->
     forall v, SelectRuntime.represents_memory w v m -> OpaqueRoute.tagged v (base q) tag) ->
   (forall first z, local_path ge lo [] l next -> at_lower ge (config_of lo next) q ->

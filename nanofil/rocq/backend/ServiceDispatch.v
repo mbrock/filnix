@@ -7,7 +7,7 @@ From Nanofil Require Import Syntax Values Memory Semantics.
 From Backend Require Import Amd64Word Amd64Machine Amd64Step Amd64Flow Amd64ProcedureLoop Amd64File
   Located SelectTerms SelectRep SelectFile SelectRouting SelectRuntime SelectImport ServiceRequest.
 From Backend Require OpenIR SelectRun OpaqueSite OpaqueRoute OpaqueService SelectAdapterCall
-  SelectLibrary ServiceReply SelectCrossEdge FunctionImage ImagePolicy UniqueCheck OpaqueLoader OutsideEntry.
+  SelectLibrary ServiceReply SelectCrossEdge FunctionImage ImagePolicy UniqueCheck OpaqueLoader OutsideEntry ServiceSetup.
 Local Open Scope Z_scope.
 
 (** The loader checks the initial entry, but the processor reads the
@@ -77,6 +77,34 @@ Proof.
     exists m. split; [exact Steps|exact (IH _ _ _ _ Tail)].
 Qed.
 
+(** The enclosing guard also pays for the tag. It preserves the line
+    on each permission and changes the claim at the end of the copy. *)
+Lemma widen {rt lines} {a : addresses rt lines} (route : routing a) E source owned result ge lo cut before after c stop l pc u :
+  (forall j f m v p n r, source j f m v p n r -> owned j f m v p n r) ->
+  (forall z j v, before c z j v -> after c z j v) ->
+  ServiceSetup.dispatch route E source result ge lo cut before c stop l pc u ->
+  ServiceSetup.dispatch route E owned result ge lo cut after c stop l pc u.
+Proof.
+  intros More End Run part Line Copy. apply Run.
+  - intros z j v op suf args At Stay (o & Decode & Permit) Steps.
+    refine (Line _ _ _ _ _ _ At Stay _ Steps). exists o. split; [exact Decode|].
+    intros p n r Hit. destruct (Permit p n r Hit) as [Own|Rest]; [left; now apply More|now right].
+  - intros s z j v Tail. apply Copy. eapply lift; [|exact End|exact Tail]. auto.
+Qed.
+
+Lemma forget {rt lines} {a : addresses rt lines} (route : routing a) E source owned result ge lo cut after c stop l pc u :
+  (forall j f m v p n r, source j f m v p n r -> owned f m v p n r) ->
+  (forall f m v p n r, FileCall.owned f m v p n r -> owned f m v p n r) ->
+  ServiceSetup.dispatch route E source result ge lo cut after c stop l pc u ->
+  run_by route (OutsideStep:=E) owned result ge lo cut after c stop l pc u.
+Proof.
+  intros More Old Run. apply Run.
+  - intros z j v op suf args At Stay (o & Decode & Permit) Steps.
+    eapply routed_line; [exact At|exact Stay| |exact Steps]. exists o. split; [exact Decode|].
+    intros p n r Hit. destruct (Permit p n r Hit) as [Own|Rest]; [left; exact (More j _ _ _ _ _ _ Own)|now right].
+  - intros s z j v Tail. eapply lift; [exact Old| |exact Tail]. auto.
+Qed.
+
 Section Call.
 Context (extra : list Values.ptr) (svc : OpaqueService.service) (w : world) (md : Syntax.module)
   {rt lines} (a : addresses rt lines) (ge : genv) (c : function_call) (l : lconfig)
@@ -104,8 +132,8 @@ Definition receipt before o m := let child := invoke b (actual q) (lc_mem l) bef
 
 Theorem dispatch (route : routing a) (E : OpenIR.effect) result lo cut ir tag sig
     (prepared : machine -> Prop) (post : OpaqueService.event -> function_call -> lconfig -> nat -> machine -> Prop) :
-  let owned := fun f m v p n r => FileCall.owned f m v p n r \/
-    (f = c /\ m = lc_mem l /\ prepared v /\ OpaqueSite.request_read ge lo l ir q v p n r) in
+  let owned := fun j f m v p n r => FileCall.owned f m v p n r \/
+    (j = pc /\ f = c /\ m = lc_mem l /\ prepared v /\ OpaqueSite.request_read ge lo l ir q v p n r) in
   OpaqueSite.early lo l ir -> at_lower ge ir q -> evaluated ge ir q ->
   ServiceReply.selected a q b u tag sig -> sig <> Abi.never_signature ->
   8 <= stack u <= stack (call_machine c) -> limit (call_machine c) - stack_slack <= stack u - 8 ->
@@ -117,7 +145,7 @@ Theorem dispatch (route : routing a) (E : OpenIR.effect) result lo cut ir tag si
     (m_regions m = m_regions (lc_mem l) \/ exists ptr, free_res ptr (lc_mem l) = Some (ok,m)) ->
     SelectLibrary.library_delivery F (rebind w D) inner k v s o m ->
     run_by route (OutsideStep:=E) FileCall.owned result ge lo cut (post (reply q o m)) c (cut (S pc)) l (S pc) v) ->
-  run_by route (OutsideStep:=E) owned result ge lo cut
+  ServiceSetup.dispatch route E owned result ge lo cut
     (fun f z j v => exists o m e, OpaqueService.returns extra svc ge ir (reply q o m) e /\
       (exists before, prepared before /\ receipt before o m) /\ post (reply q o m) f z j v)
     c false l pc u.
@@ -129,16 +157,17 @@ Proof.
     Early Lower Sig Fast Bounds Tag Slot Base Range Low) as [Access Step].
   unfold OpaqueRoute.call_line in Access,Step. apply Z.eqb_neq in Miss. rewrite Miss in Access,Step.
   pose proof (proj1 (proj2 (proj2 (proj2 (proj2 Offer))))) as Line.
-  eapply routed_line; [exact Line|exact Stay| |].
+  eapply ServiceSetup.line; [exact Line|exact Stay| |].
   - destruct Access as (op & Decode & P). exists op. split; [exact Decode|]. intros p n r T.
     destruct (P p n r T) as [[Own|Read]|Rest]; [left; now left| |now right].
-    left. right. split; [reflexivity|]. split; [reflexivity|now split].
+    left. right. split; [reflexivity|]. split; [reflexivity|]. split; [reflexivity|now split].
   - intro h. rewrite Step. unfold contract in Rule. unfold helper_result.
     destruct (call_helper rt (symbol_name b) u) as [v|] eqn:Called.
     + destruct (ServiceReply.success extra svc w md a ge c l q b pc u lo ir tag sig F thread D v
         Early Lower Args Chosen Offer Registered Rule Called) as (Go & o & m & e & Return & Op & Delivery).
       exists l. split; [apply rt_refl|].
-      eapply lift with (source:=FileCall.owned); [intros; now left| |exact (Next o m e v eq_refl Return Op Delivery)].
+      intros run RuleLine Copy. apply Copy.
+      eapply lift with (source:=FileCall.owned); [auto| |exact (Next o m e v eq_refl Return Op Delivery)].
       intros z j t Tail. exists o,m,e. split; [exact Return|]. split; [|exact Tail].
       exists u. split; [exact Prep|]. exists F,thread,D,v. split; [exact Offer|]. split; [exact Registered|].
       split; [exact Called|now split].
