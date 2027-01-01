@@ -3355,6 +3355,7 @@ SelectSavedBuffer.v
 SelectSavedCell.v
 SelectSavedCall.v
 SelectSavedOpen.v
+SelectSavedBody.v
 SelectBufferCall.v
 SelectDataChecks.v
 SelectValidExit.v
@@ -3371,6 +3372,9 @@ SelectImagePrefix.v
 SelectImageMoves.v
 SelectImageHeader.v
 SelectImageOrdinary.v
+SelectImageLoad.v
+SelectImageBank.v
+SelectImageExecution.v
 SelectPairChecks.v
 SelectPairEncoding.v
 SelectPairForms.v
