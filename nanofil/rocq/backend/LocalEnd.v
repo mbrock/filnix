@@ -28,9 +28,9 @@ Proof.
 Qed.
 Local Open Scope Z_scope.
 (** The final jump supplies the declared result and its pointer sources. *)
-Lemma terminal ge c raw : valid (ge_module ge) = Some true -> canonical_memory (c_mem c) ->
-  state_form (ge_module ge) c -> Marked.safe_state LocalNested.clear ge c -> c_callers c = [] ->
-  normal raw -> final ge c raw -> return_form (fr_fn (c_frame c)) raw /\ Marked.good_out LocalNested.clear (c_mem c) raw.
+Lemma terminal_by mark ge c raw : valid (ge_module ge) = Some true -> canonical_memory (c_mem c) ->
+  state_form (ge_module ge) c -> Marked.safe_state mark ge c -> c_callers c = [] ->
+  normal raw -> final ge c raw -> return_form (fr_fn (c_frame c)) raw /\ Marked.good_out mark (c_mem c) raw.
 Proof.
   intros V Mem (_ & M & B & D & R & Pr) (((G & Aux & _) & [E _] & _) & _) C N H.
   unfold final,step in H. destruct (fr_at (c_frame c)) as [xs l|l from|l [|i rest] j] eqn:At.
@@ -77,3 +77,5 @@ Proof.
   - rewrite (Done _ H). split; [|exact I]. right. exists []. cbn [valid_jump] in J.
     destruct (fn_ret f); try discriminate; repeat split; try discriminate; constructor.
 Qed.
+
+Definition terminal := terminal_by LocalNested.clear.

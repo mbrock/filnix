@@ -10,9 +10,9 @@ Import ListNotations.
 From Backend Require Import LocalEnd.
 Local Open Scope Z_scope.
 (** Result conversion must preserve the sources of every delivered pointer. *)
-Lemma delivered m f r cv raw o : compatible_return f (mkPending r cv) -> LocatedBindings.ordinary r ->
-  return_form f raw -> Marked.good_out LocalNested.clear m raw -> delivery r cv raw = Some o ->
-  Marked.good_out LocalNested.clear m o /\ exists ys, o = words_outcome ys /\ (r = CVoid \/ Forall2 accepts (result_words r) ys).
+Lemma delivered_by mark m f r cv raw o : compatible_return f (mkPending r cv) -> LocatedBindings.ordinary r ->
+  return_form f raw -> Marked.good_out mark m raw -> delivery r cv raw = Some o ->
+  Marked.good_out mark m o /\ exists ys, o = words_outcome ys /\ (r = CVoid \/ Forall2 accepts (result_words r) ys).
 Proof.
   intros C O [(xs & -> & Form)|(xs & D & X & Form)] Good Out.
   - cbn [delivery deliver] in Out. destruct (_ <? _)%nat; [discriminate|]. destruct (map2_option _ _ _) as [ys|] eqn:Y; [|discriminate].
@@ -29,6 +29,8 @@ Proof.
       destruct raw; try exact (conj Good A). destruct x; try exact (conj Good A).
       split; [exact I|]. eexists [_]. split; [reflexivity|right]. constructor; [apply accept_form; cbn [form]; apply Z.mod_pos_bound; lia|constructor].
 Qed.
+Definition delivered := delivered_by LocalNested.clear.
+
 (** Removing regions preserves the older rows when their entries and bytes stay fixed. *)
 Lemma shrink m u t : intact m u -> region_step u t -> m_bytes t = m_bytes u -> m_aux t = m_aux u ->
   (forall b r, object_region b (m_regions m) = Some r -> r_kind r = Stack -> object_region b (m_regions t) = Some r) -> intact m t.
