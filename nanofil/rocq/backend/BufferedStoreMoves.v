@@ -1,6 +1,6 @@
 (** The barrier reads the thread and the pointer’s [[lower]] from the
     private frame. Both loads fall within the public stack loan. *)
-From Backend Require BufferedBase BufferedPollPrepare.
+From Backend Require BufferedAccess BufferedBase BufferedPollPrepare.
 From Stdlib Require Import List String ZArith Lia Relations.
 From Nanofil Require Import Term Syntax Values Memory Semantics.
 From Backend Require Import Asm Plan Layout Regs Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Flow
@@ -11,7 +11,7 @@ From Backend Require Import Asm Plan Layout Regs Amd64Word Amd64Memory Amd64Mach
   SelectStoreState SelectStoreSlow SelectRoutes.
 From Backend Require SelectPollFrame.
 From Backend Require Import SelectStoreMoves.
-From Backend Require RootSaved ProviderRoot RootPollPrepare RootPollLines BufferEntry PacketTransfer.
+From Backend Require RootSaved ProviderRoot RootPollLines BufferEntry PacketTransfer.
 From Backend Require Import BufferedStoreState BufferedStoreSlow.
 From Backend Require RootRoutes.
 From Backend Require Import SelectRouting.
@@ -19,11 +19,11 @@ Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope Z_scope.
 
-Lemma loan_bounds w md c inner s : BufferedBase.setup w md c inner -> within inner s ->
+Lemma loan_bounds w md c inner s : BufferedAccess.setup w md c inner -> within inner s ->
   within (PacketTransfer.physical c) s.
 Proof.
-  intros Ready [Low Lim]. pose proof (proj1 (BufferedBase.private_root _ _ _ _ Ready)).
-  destruct (BufferedBase.private_root _ _ _ _ Ready) as (_ & _ & _ & Same & _).
+  intros Ready [Low Lim]. pose proof (proj1 (BufferedAccess.private_root _ _ _ _ Ready)).
+  destruct (BufferedAccess.private_root _ _ _ _ Ready) as (_ & _ & _ & Same & _).
   change (within c s). split; [lia|congruence].
 Qed.
 
@@ -67,9 +67,9 @@ Proof.
   destruct (suspended_at _ _ _ _ _ _ _ _ State) as (ls & Chain & Parents).
   destruct (chain_bounds _ _ _ _ _ _ Chain) as (High & Limit & Thread).
   pose proof (area _ _ _ _ _ _ _ _ State _ _ Plan Ctx) as Area.
-  pose proof (proj1 (BufferedBase.private_root _ _ _ _ Ready)) as Below.
-  destruct (BufferedBase.private_root _ _ _ _ Ready) as (_ & _ & T & Lim & _).
-  destruct (BufferedPollPrepare.flags w md c inner _ rc s _ u (lc_mem l) Ready (mapped_stack _ _ _ _ _ _ _ _ _ _ _ _ Pending)
+  pose proof (proj1 (BufferedAccess.private_root _ _ _ _ Ready)) as Below.
+  destruct (BufferedAccess.private_root _ _ _ _ Ready) as (_ & _ & T & Lim & _).
+  destruct (BufferedPollPrepare.flags_access w md c inner _ rc s _ u (lc_mem l) Ready (mapped_stack _ _ _ _ _ _ _ _ _ _ _ _ Pending)
     Check Area Body ltac:(lia) ltac:(lia) ltac:(lia)) as (off & Slot & Fit & _ & Safe & Access & Word & _).
   unfold slot_load,with_slot in Here. rewrite Slot in Here. cbn [app] in Here.
   destruct (placed_cons _ _ _ _ Here) as [Load Tail].

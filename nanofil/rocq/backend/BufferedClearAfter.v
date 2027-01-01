@@ -2,7 +2,7 @@
     both places the processor writes: the field in the object and the
     matching word in the array that the collector just supplied. *)
 From Backend Require BufferedStoreFrame BufferedStoreRetained.
-From Backend Require BufferedBase BufferedFrame.
+From Backend Require BufferedAccess BufferedBase BufferedFrame.
 
 From Stdlib Require Import List ZArith Lia.
 From Nanofil Require Import Term Syntax Values Memory Semantics.
@@ -13,7 +13,6 @@ From Backend Require Import SelectFootprint Asm Plan Layout Regs Amd64Word Amd64
   SelectAccessStep SelectCompare SelectDriver SelectRuntimePoll Gimso SelectMap SelectMapOuter.
 From Backend Require RootSaved ProviderRoot.
 From Backend Require Import Amd64Survives.
-From Backend Require RootStoreFrame RootStoreRetained.
 Import ListNotations.
 Local Open Scope Z_scope.
 
@@ -24,7 +23,7 @@ Lemma clear_after w md os {rt} (a : addresses rt (output_lines os)) x c inner s 
   let next := cursor f (after_poll last u) locals cs b rest j (store_aux (store_bytes m addr 8 value) addr tag) fuel in
   let pos := arrays base + (addr-Values.addr base) in
   let t := set_bytes (write_at S64 (write_at S64 (bytes v) pos lw) addr value) v in
-  BufferedBase.setup w md c inner -> surviving (call_machine c) (call_machine inner) -> BufferedFrame.intact c inner u -> Abi.lower_function (Abi.module_symbols md) f = Some (lowered x) ->
+  BufferedAccess.setup w md c inner -> BufferedStoreRetained.pointer w c -> surviving (call_machine c) (call_machine inner) -> BufferedFrame.intact c inner u -> Abi.lower_function (Abi.module_symbols md) f = Some (lowered x) ->
   allocated_context (Abi.module_symbols md) f (lowered x) = Some rc -> rc_framed rc = true ->
   active_frame w md os a inner s cur u -> body pm rc s (after_poll st u) u -> only_ghosts st last ->
   retained_on w md c cur u K ro arrays -> suspended_demands w md c cur u K ro ->
@@ -39,7 +38,7 @@ Lemma clear_after w md os {rt} (a : addresses rt (output_lines os)) x c inner s 
   BufferedFrame.intact c inner t /\ active_frame w md os a inner s next t /\ resident w md c next t /\
   SelectLocalKeep.local_words rc (allocated_placement f (lowered x) rc) s u t.
 Proof.
-  intros f pm rc cur next pos t Setup Prior Intact Plan Ctx Framed Active Body Ghost H Parents Scanned Shape Free Same Kept Found Alive Pos NZ RW Pass Source Range Live [Local Installed].
+  intros f pm rc cur next pos t Setup Stable Prior Intact Plan Ctx Framed Active Body Ghost H Parents Scanned Shape Free Same Kept Found Alive Pos NZ RW Pass Source Range Live [Local Installed].
   destruct (suspended_at _ _ _ _ _ _ _ _ Active) as [ls [Chain Callers]].
   pose proof (area _ _ _ _ _ _ _ _ Active _ _ Plan Ctx) as Room.
   assert (FinalBody : body pm rc s (after_poll last u) u).
@@ -56,13 +55,13 @@ Proof.
   { intros y Word. destruct (Apart y Word _ _ Kept Found) as [Data Shadow].
     unfold pointer_position in Pos. unfold pos,in_array in *. lia. }
   assert (Reserve : forall y, reserved (call_machine inner) y -> reserved (call_machine c) y).
-  { pose proof (proj1 (BufferedBase.private_root _ _ _ _ Setup)).
-    destruct (BufferedBase.private_root _ _ _ _ Setup) as (_ & _ & TLS & Lim & _).
+  { pose proof (proj1 (BufferedAccess.private_root _ _ _ _ Setup)).
+    destruct (BufferedAccess.private_root _ _ _ _ Setup) as (_ & _ & TLS & Lim & _).
     unfold reserved,cc. rewrite TLS,Lim. intuition lia. }
   split.
   { intros y Window. rewrite <- Intact by exact Window.
     assert (R : reserved (call_machine c) y).
-    { left. unfold BufferedFrame.window in Window. destruct (BufferedBase.private_root _ _ _ _ Setup) as (_ & Floor & _). lia. }
+    { left. unfold BufferedFrame.window in Window. destruct (BufferedAccess.private_root _ _ _ _ Setup) as (_ & Floor & _). lia. }
     destruct (Away y (SelectRuntime.protect_reserved _ _ _ _ _ _ _ R)) as [Data Shadow].
     rewrite Store. unfold write_at. rewrite !write_bytes_outside; assumption || reflexivity. }
   destruct (store_frame md (call_machine inner) cs s v ls pm rc (after_poll last u) u S64 pos lw
@@ -78,7 +77,7 @@ Proof.
     destruct (Z.eqb_spec loc addr); [lia|auto].
   - intros y Word. destruct (Away y Word) as [Data Shadow]. rewrite Store. unfold write_at.
     rewrite !write_bytes_outside; assumption || reflexivity.
-  - exact (BufferedStoreRetained.retained_pointer w md c cur next u t K ro arrays base obj addr value lw tag (BufferedBase.public _ _ _ _ Setup) H eq_refl Source Kept
+  - exact (BufferedStoreRetained.retained_pointer w md c cur next u t K ro arrays base obj addr value lw tag (BufferedAccess.public _ _ _ _ Setup) Stable H eq_refl Source Kept
       Found Alive Pos NZ RW Pass Range Map Store).
   - intros y n d Y E i I Fit. cbn [next cursor lc_mem store_aux store_bytes m_aux].
     destruct (Z.eqb_spec (Values.addr d+8*i) addr) as [Eq|]; [|reflexivity].
@@ -90,10 +89,10 @@ Proof.
       rewrite E in At. injection At as <-. exfalso. apply (proj1 Local y n d Y E).
       unfold pointer_position in Pos. rewrite <- (proj2 (Own (8*i) ltac:(lia)) base obj Found ltac:(lia)). exact Kept.
 Qed.
-Lemma loan_bounds w md c inner s : BufferedBase.setup w md c inner -> within inner s ->
+Lemma loan_bounds w md c inner s : BufferedAccess.setup w md c inner -> within inner s ->
   within (PacketTransfer.physical c) s.
 Proof.
-  intros Ready [Low Lim]. pose proof (proj1 (BufferedBase.private_root _ _ _ _ Ready)).
-  destruct (BufferedBase.private_root _ _ _ _ Ready) as (_ & _ & _ & Same & _).
+  intros Ready [Low Lim]. pose proof (proj1 (BufferedAccess.private_root _ _ _ _ Ready)).
+  destruct (BufferedAccess.private_root _ _ _ _ Ready) as (_ & _ & _ & Same & _).
   change (within c s). split; [lia|congruence].
 Qed.

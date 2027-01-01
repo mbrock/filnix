@@ -16,7 +16,7 @@ From Backend Require Import Asm Plan Layout Regs Fuse Amd64Word Amd64Memory Amd6
   SelectAllocate SelectAllocForm SelectAllocResult SelectLiveness SelectRuntimePoll SelectPointerFrame
   SelectSpill SelectFlightInputs SelectAccessStep SelectRouting.
 From Backend Require SelectReserved SelectLocalApart SelectLocalHeapWrite SelectLocalKeep LocatedCuts SelectRuntime SelectMapLocal SelectEndLocals.
-From Backend Require RootGrant RootFramed RootGrantRows RootAllocSetup RootAllocMoves RootSaved RootCarry RootPush
+From Backend Require BufferedAccess RootGrantRows RootAllocMoves RootSaved RootCarry RootPush
   RootKind RootPaths RootCut PacketRoot PacketTransfer ProviderLoan ProviderRoot ProviderDelivery BufferEntry
   ColdOrigin ImageOrigin AdapterCases AdapterExit Ledger SelectFamilies SelectStack.
 Import ListNotations.
@@ -123,13 +123,13 @@ Proof.
       ltac:(intros y Eq; cbn [flight_arg_val] in Eq; subst n; now left)) as [Allowed Eval].
     cbn [flight_arg_x] in Eval. rewrite <- Pm in Eval.
     refine (BufferedAllocSetup.alloc_setup_by a ge mode rel c (start os x) u w md K ro arrays root entry curr (lowered x) (context x) n src d al
-      Setup Plan Ctx Check Active Map Live Wait Heap Machine Placed Loc Allowed (Interior (S (start os x)) ltac:(lia))
+      (BufferedAccess.prepared _ _ _ _ Setup) Plan Ctx Check Active Map Live Wait Heap Machine Placed Loc Allowed (Interior (S (start os x)) ltac:(lia))
       (Interior (S (S (start os x))) ltac:(lia)) Align (Interior (S (S (S (start os x)))) ltac:(lia)) _).
     intros Prepared Back Current Parents Before TLS Arg AlignedArg Reach Here.
     destruct (placed_cons _ _ _ _ Here) as [Call TailLines].
     assert (Compiled : compiles_to_amd64 md (output_lines os)) by (exists os; repeat split; assumption).
     refine (BufferedGrant.allocate_call_by a c root ge mode rel (call_at al (start os x)) _ w md K ro arrays entry (fn x) st locals cs (b_label b) ins (b_jump b)
-      m fuel (lowered x) (context x) (read_input S64 src u) al (al >=? sixteen) Valid Plain Reads Compiled Honest Setup Outside At Plan Ctx Check
+      m fuel (lowered x) (context x) (read_input S64 src u) al (al >=? sixteen) Valid Plain Reads Compiled Honest (BufferedAccess.prepared _ _ _ _ Setup) Outside At Plan Ctx Check
       Prepared Back Before Current Parents _ _ TLS Arg AlignedArg _ Reach Call _).
     { eapply SelectMapLocal.same_words with (u:=u); [| |exact Scanned]; unfold arguments; destruct (al >=? sixteen); reflexivity. }
     { unfold arguments. destruct (al >=? sixteen); exact Free. }

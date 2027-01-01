@@ -2655,6 +2655,7 @@ BufferedSplitLet.v
 BufferedSplitConvert.v
 BufferedRows.v
 BufferedBase.v
+BufferedAccess.v
 BufferedSegment.v
 BufferedSpace.v
 BufferedReadWindow.v
@@ -3069,3 +3070,8 @@ RemoteCompatible.v
 RemoteCursor.v
 ConvertedLive.v
 ConvertedExit.v
+RemoteSnapshot.v
+RemoteGrant.v
+RemoteAllocation.v
+RemoteStore.v
+RemoteRows.v

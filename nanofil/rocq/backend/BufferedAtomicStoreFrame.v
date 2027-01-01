@@ -11,7 +11,7 @@ From Backend Require Import SelectFootprint Asm Plan Layout Regs Amd64Word Amd64
   SelectGetterFrame SelectFile SelectCollect SelectMap SelectMapHelper.
 From Backend Require SelectPollFrame SelectTrace SelectSuspended.
 From Backend Require Import SelectRouting SelectStoreHelper.
-From Backend Require RootSaved RootScan RootKind RootHelper PacketRoot PacketTransfer ProviderRoot ColdOrigin BufferEntry.
+From Backend Require RootSaved RootScan RootKind PacketRoot PacketTransfer ProviderRoot ColdOrigin BufferEntry.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope Z_scope.

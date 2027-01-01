@@ -2,7 +2,7 @@
     current [[origin]] into argument registers. We use that state to
     identify the objects the collector must keep. The thread test may
     leave flags undefined, but no root depends on those flags. *)
-From Backend Require BufferedBase BufferedSegment BufferedFrame FixedSender FixedAnchor FixedPublic BufferedScan BufferedPins BufferedSaved.
+From Backend Require BufferedAccess BufferedBase FixedSender BufferedScan BufferedPins.
 From Backend Require BufferedOrigin.
 
 From Stdlib Require Import List String Bool ZArith Lia.
@@ -17,9 +17,9 @@ Local Open Scope Z_scope.
 From Backend Require Import SelectPollRoots.
 From Backend Require Import Amd64AuditWorld.
 From Backend Require RootSaved PacketRoot RootScan ProviderRoot ColdOrigin BufferEntry.
-Lemma flags w md c inner pm rc s st u m :
+Lemma flags_access w md c inner pm rc s st u m :
   let outer := call_machine c in let thread := tls outer in
-  BufferedBase.setup w md c inner -> FixedSender.backed c u -> SelectPollFrame.check pm rc = true -> exit_area rc s u ->
+  BufferedAccess.setup w md c inner -> FixedSender.backed c u -> SelectPollFrame.check pm rc = true -> exit_area rc s u ->
   body pm rc s st u -> stack s <= stack outer -> limit s = limit outer -> tls s = thread ->
   exists d, let a := effective_address (mkAddress RBP (-d)) u in
     slot (rc_cx rc) KThread = Some d /\ fits_signed S32 (-d) = true /\
@@ -41,7 +41,10 @@ Proof.
   split; [apply Saved; right; right; left; exists d; auto|].
   split; [pose proof (exit_thread _ _ _ Area); unfold thread_state; lia|].
   apply all_mapped_spec. intros i I. change (0 <= i < 1) in I. unfold thread_state.
-  rewrite Map by (unfold BufferedOrigin.lent; rewrite (proj1 (BufferedBase.public _ _ _ _ Ready)); right; left; cbn [PacketTransfer.physical call_machine]; fold outer thread; lia).
-  destruct (BufferedBase.limits _ _ _ (BufferedBase.public _ _ _ _ Ready)) as (_ & _ & Pages & _).
+  rewrite Map by (unfold BufferedOrigin.lent; rewrite (proj1 (BufferedAccess.public _ _ _ _ Ready)); right; left; cbn [PacketTransfer.physical call_machine]; fold outer thread; lia).
+  destruct (BufferedAccess.limits _ _ _ (BufferedAccess.public _ _ _ _ Ready)) as (_ & _ & Pages & _).
   apply Pages. right. fold outer thread. lia.
 Qed.
+
+Definition flags w md c inner pm rc s st u m S :=
+  flags_access w md c inner pm rc s st u m (BufferedAccess.prepared _ _ _ _ S).

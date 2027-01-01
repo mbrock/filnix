@@ -2,7 +2,7 @@
     bytes authorized by the destination pointer. On the second path
     the selector must recover the caller chain and the retained heap
     before execution can continue at the next instruction. *)
-From Backend Require BufferedBase BufferedAdvance BufferedSegment BufferedLet BufferedUpdate BufferedStoreRetained BufferedStoreFrame BufferedScan BufferedFrame FixedSender FixedPublic FixedAnchor.
+From Backend Require BufferedAccess BufferedBase BufferedSegment BufferedLet BufferedUpdate BufferedStoreRetained BufferedStoreFrame BufferedScan BufferedFrame FixedSender FixedPublic.
 From Backend Require BufferedOrigin.
 
 From Backend Require SelectPointerDemand.
@@ -21,8 +21,8 @@ From Backend Require SelectMap SelectMapActive SelectMapOuter.
 From Backend Require SelectSuspended LocatedCuts LocatedFrameDemand SelectLocalKeep SelectLocalHeapWrite.
 From Backend Require Import SelectRouting.
 From Backend Require Import SelectStore RootAccessRun RootStoreSegment.
-From Backend Require RootStoreFrame RootStoreRetained RootSaved RootCarry RootCut RootKind RootReadFacts RootScan RootPaths
-  ProviderLoan PacketTransfer ProviderRoot PacketRoot AdapterExit AdapterCases ProviderDelivery BufferEntry RootReturn RootUpdate Ledger SelectFamilies.
+From Backend Require RootSaved RootCarry RootCut RootKind
+  ProviderLoan PacketTransfer ProviderRoot PacketRoot AdapterExit AdapterCases ProviderDelivery BufferEntry Ledger SelectFamilies.
 Import ListNotations.
 Local Open Scope Z_scope.
 Section File.
@@ -52,7 +52,7 @@ Lemma store_after x c inner entry st locals cs b lead ins rest j m fuel u v K ro
 Proof.
   intros f pm rc cur next Setup Prior Plan Ctx Active Body Chain Callers H Parents Scanned Shape Free Saved State Mapping Store Kept Found Alive Low High Live Excluded.
   refine (BufferedStoreFrame.protected_before_result w md os a x c inner entry st locals cs b lead ins rest j m fuel u v K ro arrays ls last (lc_mem next) last
-    Setup Prior Plan Ctx Active Body Chain Callers Parents Scanned Shape Free Saved State Mapping eq_refl _ _ _ Live Excluded ltac:(intros; reflexivity)).
+    (BufferedAccess.prepared _ _ _ _ Setup) Prior Plan Ctx Active Body Chain Callers Parents Scanned Shape Free Saved State Mapping eq_refl _ _ _ Live Excluded ltac:(intros; reflexivity)).
   - eapply SelectPointerDemand.written_rows; [exact Kept|exact Found|reflexivity|].
     intros p Away. cbn [next cursor lc_mem store_bytes m_bytes m_aux]. destruct (_ && _)%bool eqn:E; [|auto].
     rewrite Bool.andb_true_iff,Z.leb_le,Z.ltb_lt in E. lia.

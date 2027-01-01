@@ -29,7 +29,7 @@ Theorem atomic_payload_by {OutsideStep : OpenIR.effect} {result : FileCall.exit_
   let before := cursor f last locals cs b (raw :: locs ++ rest) j m fuel in
   let lines := rpointer_store_effect rc block index val (Tmp p) AtomicWrite in
   let cut := cuts os md in let run := run_by mode (OutsideStep:=OutsideStep) BufferEntry.owned result ge lo cut rep c in
-  store_site_by a mode w md c inner f (lowered x) rc base m -> program_environment md ge -> reached md ge c l ->
+  store_site_by a mode w md c inner f (lowered x) rc base m -> BufferedBase.setup w md c inner -> program_environment md ge -> reached md ge c l ->
   pending_store a w md c inner s l base ro K arrays u -> get_reg S64 RAX u = addr -> get_reg S64 RCX u = Values.addr base ->
   object_region base (m_regions m) = Some obj -> pointer_position (Values.addr base) obj addr ->
   ro base = false -> access_res m addr (Obj base) 8 Write 8 = Some ok ->
@@ -42,8 +42,8 @@ Theorem atomic_payload_by {OutsideStep : OpenIR.effect} {result : FileCall.exit_
     SelectLocalKeep.local_words rc (allocated_placement f (lowered x) rc) s u t -> run (cut (pc+6)%nat) next (pc+6)%nat t) ->
   run false l pc u.
 Proof.
-  intros f rc lo pm l raw before lines cut run Site Env Reach Pending AX CX Found Pos RW Pass Skip Ghost Class Path Only Word Fits Machine Here Inside Good Typed Exit.
-  pose proof Site as [Valid Plain Reads Built H Ready Out Fn Plan Ctx Poll _].
+  intros f rc lo pm l raw before lines cut run Site Ready Env Reach Pending AX CX Found Pos RW Pass Skip Ghost Class Path Only Word Fits Machine Here Inside Good Typed Exit.
+  pose proof Site as [Valid Plain Reads Built H Setup Out Fn Plan Ctx Poll _].
   pose proof (BufferedBase.member _ _ _ (BufferedBase.public _ _ _ _ Ready)) as MemberFn.
   pose proof (proj1 (BufferedBase.private_root _ _ _ _ Ready)) as Below.
   destruct (BufferedBase.private_root _ _ _ _ Ready) as (_ & _ & T & Lim & _).
@@ -91,7 +91,7 @@ Proof.
         pose proof (proj1 (proj2 (BufferedBase.private_root _ _ _ _ Ready))). unfold BufferedFrame.window in Range0. lia. }
     destruct (Recover t Storage Conv Stack) as (Map & After & Older & Live' & Rows).
     assert (Current : active_frame w md os a inner s (physical l t) t).
-    { eapply normalize with (st:=after_poll (after_poll st v) t); [exact Ready|exact After|].
+    { eapply normalize with (st:=after_poll (after_poll st v) t); [exact Setup|exact After|].
       intros [r| |] X Y; try reflexivity. destruct r; try reflexivity; congruence. }
     assert (Words : frame_words rc s v t).
     { intros d D. apply read_at_agree. intros i I. cbn in I. pose proof (exit_apart _ _ _ Area).

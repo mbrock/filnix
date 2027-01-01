@@ -3,7 +3,7 @@
     it drops other objects. The check still names that pointer until
     the processor finishes both writes. *)
 From Backend Require BufferedClearAfter.
-From Backend Require BufferedBase BufferedFrame FixedSender.
+From Backend Require BufferedAccess BufferedBase BufferedFrame FixedSender.
 
 From Stdlib Require Import List ZArith Relations Bool Lia.
 From Nanofil Require Import Term Maps Syntax Values Memory Semantics.
@@ -20,6 +20,7 @@ From Backend Require Import SelectRouting SelectClearStep SelectAtomicPayload.
 From Backend Require Import SelectClearSegment Amd64Survives SelectStack RootAccessPath RootAccessRun.
 From Backend Require RootSaved RootKind RootPollRun ProviderRoot ProviderLoan ColdOrigin BufferEntry PacketTransfer PacketRoot RootReport SelectAuxPrivate.
 From Backend Require Import BufferedStoreState BufferedStoreSlow BufferedStoreMoves BufferedStoreInterval BufferedClearPayload BufferedAtomicPayload.
+From Backend Require BufferedStoreRetained SelectLiveness.
 Import ListNotations.
 Local Open Scope Z_scope.
 Theorem clear_segment_by {OutsideStep : OpenIR.effect} {result : FileCall.exit_contract} (Failure : RootReport.accepts result) w md os {rt} (a : addresses rt (output_lines os)) (mode : routing a) ge rep x c inner s st locals cs b lead locs
@@ -35,7 +36,9 @@ Theorem clear_segment_by {OutsideStep : OpenIR.effect} {result : FileCall.exit_c
   let cut := cuts os md in let run := run_by mode (OutsideStep:=OutsideStep) BufferEntry.owned result ge lo cut rep c in
   program_ok md ge -> SelectRuntime.honest w rt -> force_pieces (module_code_allocated md) = Some os ->
   unique_labels (output_lines os) = true -> In x (items md) -> In (IFunc f) md ->
-  BufferedBase.setup w md c inner -> surviving (call_machine c) (call_machine inner) -> BufferedFrame.intact c inner u -> returns_outside a c /\ BufferedBase.support w md os a mode c -> reached md ge c l -> reaches mode c pc u ->
+  BufferedAccess.setup w md c inner -> surviving (call_machine c) (call_machine inner) -> BufferedFrame.intact c inner u -> returns_outside a c /\ BufferedBase.support w md os a mode c ->
+  SelectLiveness.body_history md l -> BufferedStoreRetained.pointer w c ->
+  (atomic = true -> BufferedBase.setup w md c inner /\ reached md ge c l) -> reaches mode c pc u ->
   Abi.lower_function (Abi.module_symbols md) f = Some (lowered x) -> allocated_context (Abi.module_symbols md) f (lowered x) = Some rc ->
   SelectPollFrame.check pm rc = true -> In (mkKind 8 true 8) (access_check_kinds (pl_blocks (lowered x))) ->
   active_frame w md os a inner s first u -> body pm rc s st u -> FixedSender.backed c u ->
@@ -51,21 +54,22 @@ Theorem clear_segment_by {OutsideStep : OpenIR.effect} {result : FileCall.exit_c
   prepared_insts lead = [] -> prepared_insts locs = [] -> prepared_insts trail = [] ->
   In (q,A) (pm_temps pm) -> pm_home pm q = HGhost q false -> (forall k, In (q,k) (pm_temps pm) -> k = A) ->
   reuse_at md ge l side prior -> placed_at (output_lines os) pc lines -> (forall i, (pc < i < endpc)%nat -> cut i = false) ->
-  stored_source x n -> (forall z, reached md ge c z -> located_operands lo z) ->
+  stored_source x n -> (forall z, local_path ge lo [] l z -> located_operands lo z) ->
   (forall last t value tag, let next := cursor f last locals cs b rest j (pointer_write atomic m addr value tag) fuel in
     local_path ge lo [] l next -> BufferedFrame.intact c inner t -> FixedSender.backed c t -> active_frame w md os a inner s next t -> resident w md c next t ->
     SelectLocalState.live w md c next t ->
     run (cut endpc) next endpc t) -> run false first pc u.
 Proof.
-  intros f rc lo pm raw ins first l base tail lines endpc cut run Program Honest Built Labels X Fn Ready Prior Intact Outside Reach Machine
+  intros f rc lo pm raw ins first l base tail lines endpc cut run Program Honest Built Labels X Fn Ready Prior Intact Outside History Stable Atomic Machine
     Plan Ctx Poll Kind Active Body Back H LiveNow Parents Scanned Free Excluded Locals Spare Lower Access Saved Member LP Input Low Bits
     Lead Skip Trail Q Ghost Class Earlier Here Inside Source Typed Exit.
-  pose proof (BufferedBase.public _ _ _ _ Ready) as Initial.
-  pose proof (BufferedBase.preserve _ _ _ Initial) as Preserve.
-  pose proof (proj1 (BufferedBase.private_root _ _ _ _ Ready)) as Below.
-  destruct (BufferedBase.private_root _ _ _ _ Ready) as (_ & _ & TLS & Lim & Top & _).
-  destruct (BufferedBase.limits _ _ _ Initial) as (LowStack & Separate & _).
-  pose proof (conj (BufferedBase.physical _ _ _ Initial) LowStack) as Loan.
+  pose proof (BufferedAccess.public _ _ _ _ Ready) as Initial.
+  pose proof (BufferedAccess.preserve _ _ _ Initial) as Preserve.
+  pose proof (proj1 (BufferedAccess.private_root _ _ _ _ Ready)) as Below.
+  destruct (BufferedAccess.private_root _ _ _ _ Ready) as (_ & _ & TLS & Lim & Top & _).
+  destruct (BufferedAccess.limits _ _ _ Initial) as (LowStack & Separate & _).
+  assert (Physical : preservation w md (PacketTransfer.physical c)) by (destruct Preserve; constructor; assumption).
+  pose proof (conj Physical LowStack) as Loan.
   assert (Frame : rc_framed rc = true) by (unfold SelectPollFrame.check in Poll; repeat apply andb_prop in Poll as [Poll _]; exact Poll).
   assert (Inventory : pm_temps pm = function_temps f) by (unfold pm,lo,layout_of; now rewrite LocatedNeed.allocated_inventory).
   assert (Use : In p (next_uses (lf_at (lc_frame l)))) by
@@ -150,9 +154,10 @@ Proof.
           split; [|discriminate]. eapply RootPollRun.cross; [exact Active|exact Locals|discriminate|discriminate|reflexivity|reflexivity|reflexivity|reflexivity| | |exact Rep].
           + intro Once. symmetry. exact (skip_declarations _ _ Lead).
           + intros pl r g P Context e Good _ _. unfold contents. now rewrite Bytes. }
+      destruct (Atomic eq_refl) as [Setup Reach].
       refine (atomic_payload_by w md os a mode ge rep x c inner s st last locals cs b ins trail rest j m fuel v K ro arrays p addr base obj q n block index i
-        Site (proj2 (proj2 (proj2 Program))) Reach Pending _ (eq_trans C EqBase) Found Pos RW Pass Trail Ghost Class Check Only Word Fits
-        (Advance Machine) Placed _ Source (Typed _) _).
+        Site Setup (proj2 (proj2 (proj2 Program))) Reach Pending _ (eq_trans C EqBase) Found Pos RW Pass Trail Ghost Class Check Only Word Fits
+        (Advance Machine) Placed _ Source (fun _ => Typed _ Check) _).
       - now rewrite Fits in Addr.
       - intros k Range. apply Inside. lia.
       - intros out value tag next More SafeSave Backed After Resident Words. rewrite <- End in Exit.
@@ -197,8 +202,8 @@ Proof.
       { rewrite (Slots p P d Member (or_intror (conj eq_refl (eq_sym LP)))).
         unfold contents,at_slot. rewrite <- EqBase. unfold lw. rewrite Bytes,(proj1 (body_frame _ _ _ _ _ Body)). reflexivity. }
       refine (BufferedClearPayload.clear_payload_by w md os a mode ge rep x c inner s st last locals cs b ins trail rest j m fuel t J ro arr p d aux addr
-        base obj q n block index (i+19)%nat Program (SelectRuntime.linked_origins _ _ Honest) Fn Ready Prior Protected Reach Plan Ctx Frame Running Stack Ret Now Older Rows Lock Used Found Alive
-        Pos NZ RW Pass Aux Spare Array Lower Base Saved Member LP Use Input Bits Trail Ghost Class Check Only Word Fits Payload _ Source (Typed _) Private _).
+        base obj q n block index (i+19)%nat Program (SelectRuntime.linked_origins _ _ Honest) Fn Ready Prior Protected Stable History Plan Ctx Frame Running Stack Ret Now Older Rows Lock Used Found Alive
+        Pos NZ RW Pass Aux Spare Array Lower Base Saved Member LP Use Input Bits Trail Ghost Class Check Only Word Fits Payload _ Source (Typed _ Check) Private _).
       * intros k Range. apply Inside. change (i+19 <= k < i+19+length (clear_lines rc block index n p))%nat in Range. lia.
       * intros out value tag next More SafeSave Backed After Resident Words. rewrite <- End,Nat.add_assoc in Exit.
         apply (Exit _ out value tag More SafeSave Backed After Resident).

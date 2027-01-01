@@ -55,7 +55,7 @@ Proof.
   destruct (chain_bounds _ _ _ _ _ _ Chain) as (High & Limit & Thread).
   pose proof (area _ _ _ _ _ _ _ _ State _ _ Plan Ctx) as Area.
   assert (Transport : forall t, FixedSender.backed c t -> forall d, slot_ok rc s u d -> slot_ok rc s t d).
-  { intros t Map. exact (proj2 (frame_mapping inner s u t rc (BufferedPins.backing _ _ _ _ Ready _ Back) (BufferedPins.backing _ _ _ _ Ready _ Map) High Limit Thread Area)). }
+  { intros t Map. exact (proj2 (frame_mapping inner s u t rc (BufferedPins.backing_access _ _ _ _ Ready _ Back) (BufferedPins.backing_access _ _ _ _ Ready _ Map) High Limit Thread Area)). }
   assert (Pending : pending_store a w md c inner s l base ro K arrays u).
   { destruct (here _ _ _ _ _ _ _ _ State) as (pl' & rc' & P & A & Body).
     rewrite (proj1 (body_frame _ _ _ _ _ Body)) in Live,Dest. constructor; try assumption.

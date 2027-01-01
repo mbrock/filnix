@@ -1,7 +1,7 @@
 (** Both runtime calls may collect objects that the program no longer
     needs. Neither may overwrite the stack slot where the processor
     saves the [[aux]] array address between calls. *)
-From Backend Require BufferedBase BufferedFrame.
+From Backend Require BufferedAccess BufferedBase BufferedFrame.
 
 From Stdlib Require Import List String ZArith Lia Relations.
 From Nanofil Require Import Term Syntax Values Memory Semantics.
@@ -39,7 +39,7 @@ Record store_site_with {rt os} (a : addresses rt (output_lines os)) (sites : wor
   site_reads_by : no_dropped_reads md;
   site_built_by : compiles_to_amd64 md (output_lines os);
   site_honest_by : honest w rt;
-  site_ready_by : BufferedBase.setup w md c inner;
+  site_ready_by : BufferedAccess.setup w md c inner;
   site_outside_by : returns_outside a c /\ sites w md c;
   site_function_by : In (IFunc f) md;
   site_plan_by : Abi.lower_function (Abi.module_symbols md) f = Some pl;
@@ -74,11 +74,11 @@ Proof.
      exact State|exact Back|exact Heap|now rewrite BP|exact Older|exact Scanned|exact Free|exact TLS|exact Found|exact Life|now rewrite BP|
      exact Args|exact Reach|exact Line|].
   intros t K' arr next At Storage Subset Member Trace Result Same Map Active Ret Live Wait Rows Release.
-  pose proof (proj1 (BufferedBase.private_root _ _ _ _ Ready)) as Below.
-  destruct (BufferedBase.private_root _ _ _ _ Ready) as (_ & Low & T & Lim & _).
+  pose proof (proj1 (BufferedAccess.private_root _ _ _ _ Ready)) as Below.
+  destruct (BufferedAccess.private_root _ _ _ _ Ready) as (_ & Low & T & Lim & _).
   assert (Kept : BufferedFrame.intact c inner t).
   { intros x Range. rewrite <- Intact by exact Range. unfold BufferedFrame.window in Range.
-    destruct (BufferedBase.limits _ _ _ (BufferedBase.public _ _ _ _ Ready)) as (_ & DisjointTLS & _).
+    destruct (BufferedAccess.limits _ _ _ (BufferedAccess.public _ _ _ _ Ready)) as (_ & DisjointTLS & _).
     apply (proj1 (proj2 Storage)).
     - left. change (limit (call_machine c) - stack_slack <= x < stack (call_machine c) + 8 + 8*0). lia.
     - change (~ (tls (call_machine c) <= x < tls (call_machine c) + 24)). lia.

@@ -101,7 +101,9 @@ Theorem missed log rest i p u j q v D c how d child bound receive :
   entry i D c how -> GenericMiss.miss_roots files locate relocate V L extra i p u j q D c how d child bound receive ->
   child_account files V L first extra j child bound ->
   Eligible.eligible md f = true -> setjmp_func f = false -> variadic_link dst md (addr (files j)) (fn_name f) f ->
-  (forall site ys pl rc, origin site -> bound = packet child ys ->
+  (forall site ys pl rc K ro words, origin site -> bound = packet child ys ->
+    entry j d child bound -> label_pc (code (files j)) (call_label child) = Some q ->
+    variadic_func f = true -> PacketRoot.adapter child = true -> MissEntry.entry dst md child K ro site ys words rc ->
     Abi.lower_function (Abi.module_symbols md) f = Some pl ->
     Amd64StaticUsesLines.allocated_context (Abi.module_symbols md) f pl = Some rc ->
     rows j d child ys site rc q) ->
@@ -124,6 +126,7 @@ Proof.
     + exists []. split; [now apply begin_at|constructor].
   - refine (RemoteJoint.converted (extra:=extra) ptr raw locate units relocate V providers start first Linked Services fallback
       rest frame how j d child bound site q (call_machine child) Envs Entry Child Here Adapter _).
-    rewrite Bound. exact (enter j d child ys site rc q _ _ words Var Ready (Rows site ys pl rc Here Bound Plan Ctx)).
+    rewrite Bound. exact (enter j d child ys site rc q _ _ words Var Ready
+      (Rows site ys pl rc _ _ words Here Bound Child Pc Var Adapter Ready Plan Ctx)).
 Qed.
 End Image.

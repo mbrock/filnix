@@ -1,7 +1,7 @@
 (** A runtime helper borrows the physical stack of a buffered call.
     The public call still determines the path to the helper and owns
     the IR state when the helper returns or reports a [[trap]]. *)
-From Backend Require BufferedBase BufferedSegment BufferedFrame FixedSender FixedAnchor FixedPublic BufferedScan BufferedPins BufferedSaved.
+From Backend Require BufferedAccess BufferedBase FixedSender BufferedScan BufferedPins.
 From Backend Require BufferedOrigin.
 From Stdlib Require Import List String Bool ZArith Lia Relations.
 From Nanofil Require Import Term Syntax Values Memory Semantics.
@@ -14,11 +14,11 @@ Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope Z_scope.
 
-Theorem invoke {E : OpenIR.effect} {result : FileCall.exit_contract} w md {rt os}
+Theorem invoke_access {E : OpenIR.effect} {result : FileCall.exit_contract} w md {rt os}
     (a : addresses rt (output_lines os)) (mode : routing a) ge lo cut rep c l pc v name :
   let run := run_by mode (OutsideStep:=E) BufferEntry.owned result ge lo cut rep c in
   let d := PacketTransfer.physical c in
-  BufferedBase.ready w md c -> honest w rt ->
+  BufferedAccess.ready w md c -> honest w rt ->
   reaches mode c pc v -> nth_error (output_lines os) pc = Some (ins0 "call" [plt name]) ->
   stays mode (ins0 "call" [plt name]) v -> label_pc (output_lines os) name = None ->
   name <> "_setjmp" -> ~ reporter name -> limit (call_machine c)-1072 <= stack v <= stack (call_machine c) ->
@@ -37,7 +37,7 @@ Proof.
   eapply routed_line; [exact Here|exact Local| |].
   - exists (Basic (Invoke name)). split.
     2: { intros p n r Touch. injection Touch as <- <- <-. left. left.
-         pose proof (proj1 (BufferedBase.limits _ _ _ Ready)) as Low.
+         pose proof (proj1 (BufferedAccess.limits _ _ _ Ready)) as Low.
          pose proof (get_reg_range S64 RSP v) as Bound. fold (stack v) in Bound.
          change (0 <= limit (call_machine c) - stack_slack) in Low.
          fold (stack v). unfold stack_slack in *. rewrite wrap_small by lia. lia. }
@@ -57,10 +57,10 @@ Qed.
 
 (** A compiled runtime call stays in this file. The service rule checks
     the instruction at the reached PC before it grants the loan. *)
-Lemma grant w md {rt os}
+Lemma grant_access w md {rt os}
     (a : addresses rt (output_lines os)) (mode : routing a) c l pc v name :
   let d := PacketTransfer.physical c in
-  BufferedBase.ready w md c -> honest w rt -> compiles_to_amd64 md (output_lines os) ->
+  BufferedAccess.ready w md c -> honest w rt -> compiles_to_amd64 md (output_lines os) ->
   returns_outside a c /\ BufferedBase.support w md os a mode c ->
   reaches mode c pc v -> nth_error (output_lines os) pc = Some (ins0 "call" [plt name]) ->
   SelectExternal.runtime_name name = true -> name <> "filc_prepare_to_return_with_data" ->
@@ -82,11 +82,11 @@ Proof.
   now split.
 Qed.
 
-Theorem line {E : OpenIR.effect} {result : FileCall.exit_contract} w md {rt os}
+Theorem line_access {E : OpenIR.effect} {result : FileCall.exit_contract} w md {rt os}
     (a : addresses rt (output_lines os)) (mode : routing a) ge lo cut rep c l pc v name :
   let run := run_by mode (OutsideStep:=E) BufferEntry.owned result ge lo cut rep c in
   let d := PacketTransfer.physical c in
-  BufferedBase.ready w md c -> honest w rt -> compiles_to_amd64 md (output_lines os) ->
+  BufferedAccess.ready w md c -> honest w rt -> compiles_to_amd64 md (output_lines os) ->
   returns_outside a c /\ BufferedBase.support w md os a mode c ->
   reaches mode c pc v -> nth_error (output_lines os) pc = Some (ins0 "call" [plt name]) ->
   SelectExternal.runtime_name name = true -> name <> "filc_prepare_to_return_with_data" ->
@@ -104,8 +104,15 @@ Proof.
     simpl in Listed. intuition discriminate. }
   pose proof (SelectExternal.compiled_external _ _ _ Comp Runtime) as External.
   pose proof (runtime_here mode pc name v Here External Runtime) as Local.
-  destruct (grant w md a mode c l pc v name Ready H Comp Out Reach Here Runtime Other Ordinary Site Hist Lock Guard) as [Input Loan].
-  refine (invoke w md a mode ge lo cut rep c l pc v name Ready H Reach Here Local External Native Ordinary _ Input Loan).
+  destruct (grant_access w md a mode c l pc v name Ready H Comp Out Reach Here Runtime Other Ordinary Site Hist Lock Guard) as [Input Loan].
+  refine (invoke_access w md a mode ge lo cut rep c l pc v name Ready H Reach Here Local External Native Ordinary _ Input Loan).
   destruct Site as [Range _]. destruct (_ || _)%bool in Range; [lia|].
   destruct (String.eqb _ _) in Range; [lia|]. destruct (String.eqb _ _) in Range; lia.
 Qed.
+
+Definition invoke {E result} w md {rt os} a mode ge lo cut rep c l pc v name R :=
+  @invoke_access E result w md rt os a mode ge lo cut rep c l pc v name (BufferedAccess.ordinary _ _ _ R).
+Definition grant w md {rt os} a mode c l pc v name R :=
+  @grant_access w md rt os a mode c l pc v name (BufferedAccess.ordinary _ _ _ R).
+Definition line {E result} w md {rt os} a mode ge lo cut rep c l pc v name R :=
+  @line_access E result w md rt os a mode ge lo cut rep c l pc v name (BufferedAccess.ordinary _ _ _ R).

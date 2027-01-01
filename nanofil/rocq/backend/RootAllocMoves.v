@@ -55,13 +55,15 @@ Qed.
 
 (** The first two instructions turn the header into a pair of equal
     payload addresses. The next two put the pair in its final homes. *)
-Theorem alloc_moves {OutsideStep : OpenIR.effect} {result : FileCall.exit_contract} md {rt code} (a : addresses rt code) (mode : routing a) ge cut rep c entry f pl rc st
-    locals cs b lead locs rest j m fuel t d al arg n off pc :
+Theorem alloc_moves_by {OutsideStep : OpenIR.effect} {result : FileCall.exit_contract} md {rt code} (a : addresses rt code) (mode : routing a) ge cut rep c entry f pl rc st
+    locals cs b lead locs rest j m fuel t d al arg n off pc (post : lconfig -> Prop) :
   let lo := layout_of md in let pm := lo_place lo f in let base := get_reg S64 RAX t + 16 in
   let q := heap_req al n in let mem' := allocated m q base in
   let body_ir := lead ++ Let d P (Alloc al) [arg] :: locs ++ rest in let l := cursor f st locals cs b body_ir j m fuel in
   let run := run_by mode (OutsideStep:=OutsideStep) FileCall.owned result ge lo cut rep (PacketTransfer.physical c) in
-  program_ok md ge -> In (IFunc (call_function c)) md -> reached md ge c l -> LocatedReplay.replay md ge c l ->
+  (forall out, lstep ge lo (cursor f st locals cs b (Let d P (Alloc al) [arg] :: locs ++ rest) j m fuel)
+    (cursor f out locals cs b (locs ++ rest) j mem' fuel) ->
+    let next := cursor f out locals cs b rest j mem' fuel in lreachable ge lo l next /\ post next) ->
   Abi.lower_function (Abi.module_symbols md) f = Some pl -> allocated_context (Abi.module_symbols md) f pl = Some rc ->
   output_home pm rc entry t d -> temp_is_w rc d = false -> slot (rc_cx rc) (KLower (KTmp d)) = Some off ->
   In (d,P) (pm_temps pm) -> (forall k, In (d,k) (pm_temps pm) -> k = P) ->
@@ -73,13 +75,12 @@ Theorem alloc_moves {OutsideStep : OpenIR.effect} {result : FileCall.exit_contra
   placed_at code pc (ins "lea" "q" [Layout.mem 16 "rax";reg "rax"] :: ins "mov" "q" [reg "rax";reg "rcx"] :: rflight_store rc d) ->
   cut (S pc) = false -> cut (S (S pc)) = false -> cut (S (S (S pc))) = false ->
   (forall out v, let next := cursor f out locals cs b rest j mem' fuel in
-    lreachable ge lo l next -> reached md ge c next -> LocatedReplay.replay md ge c next ->
-    (forall y e, In (y,P) (function_temps f) -> needed f (Exec b rest j) y -> pm_lower pm y = HSlot e -> y <> d -> needed f (Exec b body_ir j) y) ->
+    lreachable ge lo l next -> post next ->
     active md entry next v -> mapped v = mapped t -> local_bytes entry t v -> lower_update rc entry t v st out off base (Obj (new_id m base)) ->
     untouched_words pm entry t v ->
     run (cut (S (S (S (S pc))))) next (S (S (S (S pc)))) v) -> run false l pc t.
 Proof.
-  intros lo pm base q mem' body_ir l run Program Ready Path Replay Plan Ctx Home Wide Slot Member Unique Sep Lower
+  intros lo pm base q mem' body_ir l run GrantPath Plan Ctx Home Wide Slot Member Unique Sep Lower
     Bounds Good Body Lead Skip Eval [Nonneg Size] Grant End Here Open More Last Exit.
   destruct (placed_cons _ _ _ _ Here) as [First Rest]. destruct (placed_cons _ _ _ _ Rest) as [Second Tail].
   assert (Range : wrap S64 base = base) by (apply wrap_small; pose proof (proj1 Grant); change (0 <= base < 2^64); lia).
@@ -105,8 +106,7 @@ Proof.
       - exact Address.
       - now rewrite <- Lower in Root.
       - fold lo pm. unfold read_temp. now rewrite Lower,Cell,Root,Word by assumption. }
-    destruct (grant_path md ge c f st out locals cs b lead locs rest j m fuel d al arg n base Program Ready Path Replay Lead Skip Nonneg Grant End StepIR)
-      as (Run & Reach & Replay' & Prior).
+    destruct (GrantPath out StepIR) as [Run Replayed].
     assert (Out : output_home pm rc entry u d).
     { unfold output_home in *. destruct (nm_find d _); [exact Home|]. destruct Home as (e & Slt & At & Valid).
       exists e. split; [exact Slt|]. split; [exact At|destruct Valid; constructor; assumption]. }
@@ -115,6 +115,40 @@ Proof.
       Member Lower Out Wide Slot Bounds Still Current Address _ Root Cell Tail Last _).
     + unfold u. now rewrite get_set_reg_other, X by discriminate.
     + intros v Rep Map Private Update Words. rewrite Y in Update. exists next. split; [exact Run|].
-      apply Exit; [exact Run|exact Reach|exact Replay'|exact Prior| |exact Map|exact Private|exact Update|exact Words].
+      apply Exit; [exact Run|exact Replayed| |exact Map|exact Private|exact Update|exact Words].
       exists pl,rc. auto.
+Qed.
+Theorem alloc_moves {OutsideStep : OpenIR.effect} {result : FileCall.exit_contract} md {rt code} (a : addresses rt code) (mode : routing a) ge cut rep c entry f pl rc st
+    locals cs b lead locs rest j m fuel t d al arg n off pc :
+  let lo := layout_of md in let pm := lo_place lo f in let base := get_reg S64 RAX t + 16 in
+  let q := heap_req al n in let mem' := allocated m q base in
+  let body_ir := lead ++ Let d P (Alloc al) [arg] :: locs ++ rest in let l := cursor f st locals cs b body_ir j m fuel in
+  let run := run_by mode (OutsideStep:=OutsideStep) FileCall.owned result ge lo cut rep (PacketTransfer.physical c) in
+  program_ok md ge -> In (IFunc (call_function c)) md -> reached md ge c l -> LocatedReplay.replay md ge c l ->
+  Abi.lower_function (Abi.module_symbols md) f = Some pl -> allocated_context (Abi.module_symbols md) f pl = Some rc ->
+  output_home pm rc entry t d -> temp_is_w rc d = false -> slot (rc_cx rc) (KLower (KTmp d)) = Some off ->
+  In (d,P) (pm_temps pm) -> (forall k, In (d,k) (pm_temps pm) -> k = P) ->
+  pm_home pm d <> HSlot off -> pm_lower pm d = HSlot off ->
+  within (PacketTransfer.physical c) entry -> slot_ok rc entry t off -> body pm rc entry (after_poll st t) t ->
+  prepared_insts lead = [] -> prepared_insts locs = [] -> value_x ge (view pm st) L arg = Some (WInt n) ->
+  0 <= n <= max_allocation_size ->
+  fresh m q base -> base + req_extent q <= 2^48 ->
+  placed_at code pc (ins "lea" "q" [Layout.mem 16 "rax";reg "rax"] :: ins "mov" "q" [reg "rax";reg "rcx"] :: rflight_store rc d) ->
+  cut (S pc) = false -> cut (S (S pc)) = false -> cut (S (S (S pc))) = false ->
+  (forall out v, let next := cursor f out locals cs b rest j mem' fuel in
+    lreachable ge lo l next -> reached md ge c next -> LocatedReplay.replay md ge c next ->
+    (forall y e, In (y,P) (function_temps f) -> needed f (Exec b rest j) y -> pm_lower pm y = HSlot e -> y <> d -> needed f (Exec b body_ir j) y) ->
+    active md entry next v -> mapped v = mapped t -> local_bytes entry t v -> lower_update rc entry t v st out off base (Obj (new_id m base)) ->
+    untouched_words pm entry t v ->
+    run (cut (S (S (S (S pc))))) next (S (S (S (S pc)))) v) -> run false l pc t.
+Proof.
+  intros lo pm base q mem' body_ir l run Program Ready Path Replay Plan Ctx Home Wide Slot Member Unique Sep Lower
+    Bounds Good Body Lead Skip Eval Size Grant End Here Open More Last Exit.
+  refine (alloc_moves_by md a mode ge cut rep c entry f pl rc st locals cs b lead locs rest j m fuel t d al arg n off pc
+    (fun next => reached md ge c next /\ LocatedReplay.replay md ge c next /\
+      forall y e, In (y,P) (function_temps f) -> needed f (Exec b rest j) y -> pm_lower pm y = HSlot e -> y <> d -> needed f (Exec b body_ir j) y)
+    _ Plan Ctx Home Wide Slot Member Unique Sep Lower Bounds Good Body Lead Skip Eval Size Grant End Here Open More Last _).
+  - intros out Step. exact (grant_path md ge c f st out locals cs b lead locs rest j m fuel d al arg n base
+      Program Ready Path Replay Lead Skip (proj1 Size) Grant End Step).
+  - intros out v next Run (Reach & Old & Prior). exact (Exit out v Run Reach Old Prior).
 Qed.

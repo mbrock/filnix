@@ -1,7 +1,7 @@
 (** A pointer store can call the runtime before it writes either word.
     The private [[frame]] preserves the lower slots and the adapter’s
     return address. The public call still owns the destination. *)
-From Backend Require BufferedBase BufferedFrame FixedSender.
+From Backend Require BufferedAccess BufferedBase BufferedFrame FixedSender.
 From Stdlib Require Import List ZArith Lia.
 From Nanofil Require Import Term Syntax Values Memory Semantics.
 From Backend Require Import SelectFootprint Plan Layout Regs Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Flow
@@ -52,7 +52,7 @@ Proof.
     eapply SelectLocalKeep.kept_binding; [exact Test|exact (area _ _ _ _ _ _ _ _ State _ _ P C)|exact (Words _ _ P C)].
 Qed.
 
-Lemma local_store K arrays u t : BufferedBase.setup w md c inner -> pending_store K arrays u ->
+Lemma local_store K arrays u t : BufferedAccess.setup w md c inner -> pending_store K arrays u ->
   SelectRep.active md s (physical l t) t -> mapped t = mapped u -> local_bytes s u t -> same_slots pm s u t ->
   (forall pl rc, let f := lf_fn (lc_frame l) in Abi.lower_function (Abi.module_symbols md) f = Some pl ->
     allocated_context (Abi.module_symbols md) f pl = Some rc -> SelectLocalKeep.local_words rc (allocated_placement f pl rc) s u t) ->
@@ -60,16 +60,16 @@ Lemma local_store K arrays u t : BufferedBase.setup w md c inner -> pending_stor
   pending_store K arrays t.
 Proof.
   intros Ready [State Saved Back Heap Live Wait Scanned Free Dest [Apart [Alive Point]]] Active Map Bytes Slots Words Scan.
-  pose proof (BufferedBase.public _ _ _ _ Ready) as G.
-  pose proof (BufferedBase.preserve _ _ _ G) as Preserve.
-  pose proof (proj1 (BufferedBase.private_root _ _ _ _ Ready)) as Below.
-  destruct (BufferedBase.private_root _ _ _ _ Ready) as (_ & _ & TLS & Limit & Top & _).
+  pose proof (BufferedAccess.public _ _ _ _ Ready) as G.
+  pose proof (BufferedAccess.preserve _ _ _ G) as Preserve.
+  pose proof (proj1 (BufferedAccess.private_root _ _ _ _ Ready)) as Below.
+  destruct (BufferedAccess.private_root _ _ _ _ Ready) as (_ & _ & TLS & Limit & Top & _).
   destruct (bounds_at _ _ _ _ _ _ _ _ State) as [High Lim].
   pose proof (outer_change c s u t ltac:(split;lia) Map Bytes) as Change.
   assert (Meta : metadata_kept w u t).
   { exact (SelectRetained.private_metadata_by _ _ _ _ _ Preserve Change). }
   assert (After : active_frame w md os a inner s (physical l t) t).
-  { destruct (BufferedBase.limits _ _ _ (BufferedBase.public _ _ _ _ Ready)) as (_ & Sep & _).
+  { destruct (BufferedAccess.limits _ _ _ (BufferedAccess.public _ _ _ _ Ready)) as (_ & Sep & _).
     destruct (suspended_at _ _ _ _ _ _ _ _ State) as (ls & Chain & _).
     destruct (chain_bounds _ _ _ _ _ _ Chain) as (_ & _ & T).
     eapply keep_frame_metadata; [exact Meta|lia|exact State|exact Active|reflexivity|exact Map|reflexivity|exact Bytes]. }
@@ -95,14 +95,14 @@ Qed.
 
 (** We use the same register description on both paths. If the
     processor skips the call, it still has the old register values. *)
-Lemma normalize u st : BufferedBase.setup w md c inner ->
+Lemma normalize u st : BufferedAccess.setup w md c inner ->
   active_frame w md os a inner s (mkLConfig (with_store (lc_frame l) st) (lc_callers l) (lc_mem l) (lc_fuel l)) u ->
   (forall h, h <> HReg HR10 -> h <> HReg HR11 -> st h = lf_store (lc_frame l) h) ->
   active_frame w md os a inner s (physical l u) u.
 Proof.
-  intros Ready State Eq. destruct (BufferedBase.limits _ _ _ (BufferedBase.public _ _ _ _ Ready)) as (_ & Sep & _).
-  pose proof (proj1 (BufferedBase.private_root _ _ _ _ Ready)) as Below.
-  destruct (BufferedBase.private_root _ _ _ _ Ready) as (_ & _ & TLS & Limit & _).
+  intros Ready State Eq. destruct (BufferedAccess.limits _ _ _ (BufferedAccess.public _ _ _ _ Ready)) as (_ & Sep & _).
+  pose proof (proj1 (BufferedAccess.private_root _ _ _ _ Ready)) as Below.
+  destruct (BufferedAccess.private_root _ _ _ _ Ready) as (_ & _ & TLS & Limit & _).
   destruct (suspended_at _ _ _ _ _ _ _ _ State) as (ls & Chain & _).
   destruct (chain_bounds _ _ _ _ _ _ Chain) as (High & Lim & T).
   eapply keep_frame_metadata; [intros; now split|lia|exact State| |reflexivity|reflexivity|reflexivity|unfold local_bytes; intros; reflexivity].
@@ -115,7 +115,7 @@ Proof.
     cbn [after_poll]; rewrite <- Eq by discriminate; exact Cell.
 Qed.
 
-Lemma scratch_store K arrays u t : BufferedBase.setup w md c inner -> pending_store K arrays u ->
+Lemma scratch_store K arrays u t : BufferedAccess.setup w md c inner -> pending_store K arrays u ->
   bytes t = bytes u -> mapped t = mapped u ->
   (forall r, r <> RAX -> r <> RDX -> r <> RSI -> r <> RDI -> r <> RCX -> r <> R8 -> r <> R9 -> regs t r = regs u r) ->
   pending_store K arrays t.
@@ -141,7 +141,7 @@ Qed.
 Lemma save_aux K arrays u pl rc d x :
   let sy := Abi.module_symbols md in let f := lf_fn (lc_frame l) in
   let t := set_bytes (write_at S64 (bytes u) (at_slot s d) x) u in
-  BufferedBase.setup w md c inner -> pending_store K arrays u ->
+  BufferedAccess.setup w md c inner -> pending_store K arrays u ->
   Abi.lower_function sy f = Some pl -> allocated_context sy f pl = Some rc -> slot_ok rc s u d ->
   (forall n k, In (n,k) (pm_temps pm) -> ~ occupies pm n k (HSlot d)) ->
   validated md -> In (IFunc f) md -> origin_links w rt -> slot (rc_cx rc) KAux = Some d ->
@@ -162,10 +162,10 @@ Proof.
        rewrite Plan in L. injection L as <-. rewrite Ctx in R. injection R as <-.
        intros e Good _ Ne. unfold t. rewrite spill_other; [reflexivity|congruence|exact (slot_align _ _ _ _ Good)|exact (slot_align _ _ _ _ Slot)]. }
   2: { intros After Meta.
-       pose proof (BufferedBase.public _ _ _ _ Ready) as G.
-       pose proof (BufferedBase.preserve _ _ _ G) as Preserve.
-       pose proof (proj1 (BufferedBase.private_root _ _ _ _ Ready)) as Below.
-       destruct (BufferedBase.private_root _ _ _ _ Ready) as (_ & _ & TLS & _).
+       pose proof (BufferedAccess.public _ _ _ _ Ready) as G.
+       pose proof (BufferedAccess.preserve _ _ _ G) as Preserve.
+       pose proof (proj1 (BufferedAccess.private_root _ _ _ _ Ready)) as Below.
+       destruct (BufferedAccess.private_root _ _ _ _ Ready) as (_ & _ & TLS & _).
        refine (local_map_by w md os a c inner s (physical l t) u t u pl rc K (Z.lt_le_incl _ _ Below) TLS (links _ _ _ _ _ _ _ _ (running _ _ _ State)) Preserve Origins Valid Fn Plan Ctx After Frame eq_refl
          Local eq_refl (metadata_at _ _ _ _ _ _ _ _ (retained _ _ _ State)) Meta _ _ (scanned _ _ _ State)).
        { eapply SelectAuxPrivate.private_arrays; [exact Valid|exact Fn|exact Plan|exact Ctx|exact Meta|reflexivity|exact Heads|

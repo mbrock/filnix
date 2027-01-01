@@ -1,7 +1,7 @@
 (** A store changes the memory that the runtime sees. It must
     leave both halves of a published cache and every pending cache
     unchanged, as well as the roots of the suspended callers. *)
-From Backend Require BufferedBase BufferedOrigin.
+From Backend Require BufferedAccess BufferedBase BufferedOrigin.
 
 From Stdlib Require Import List ZArith Bool Lia.
 From Nanofil Require Import Term Syntax Values Memory Semantics.
@@ -15,7 +15,7 @@ Local Open Scope Z_scope.
 
 Lemma store_survives w md c l next v t K ro arrays m' :
   let s := call_machine c in let m := lc_mem l in
-  BufferedBase.ready w md c -> retained_on w md c l v K ro arrays -> lc_mem next = m' -> m_regions m' = m_regions m ->
+  BufferedAccess.ready w md c -> retained_on w md c l v K ro arrays -> lc_mem next = m' -> m_regions m' = m_regions m ->
   mapped t = mapped v -> represents_memory w t m' -> lock_state w (bytes t) (tls s) = lock_state w (bytes v) (tls s) ->
   (forall x, protected_word w s K m arrays v x \/ private (registered_frame w) x -> bytes t x = bytes v x) ->
   (forall b p q, K b -> box_at m' arrays t b p q -> box_at m arrays v b p q) ->
@@ -44,10 +44,10 @@ Proof.
   - now rewrite Mem.
   - eapply keep_metadata; [exact (metadata_at _ _ _ _ _ _ _ _ H)|exact Meta].
   - pose proof (outside_at _ _ _ _ _ _ _ _ H) as Held. rewrite Mem.
-    eapply held_change_by; [exact (BufferedBase.preserve _ _ _ Ready)|exact Held| | | |auto|].
+    eapply held_change_by; [exact (BufferedAccess.preserve _ _ _ Ready)|exact Held| | | |auto|].
     + intros x X. split; [apply Same; now right|now rewrite Map].
     + intros p o Link. destruct (links_held _ _ _ _ _ _ _ _ Held _ _ Link) as (A & B & Arrays). rewrite <- A,<- B.
-      destruct (BufferedBase.callers _ _ _ Ready) as (K0 & _ & Frames & _).
+      destruct (BufferedAccess.callers _ _ _ Ready) as (K0 & _ & Frames & _).
       destruct (Frames _ _ Link) as (_ & _ & _ & _ & _ & High & _).
       split; [|split]. 1,2: apply read_at_agree; intros i I; cbn in I; apply Same; left; apply protect_frame;
         exists p,o; (split; [exact Link|split; [exact High|left; left; lia]]).
@@ -85,7 +85,7 @@ Proof.
     destruct Inside as [A|(y & q & Q & Span)].
     - pose proof (space_on _ _ _ _ _ Heap d other D F x A base obj Live Found). lia.
     - pose proof (proj1 (boxes_on _ _ _ _ _ Heap d y q D Q) base obj x Live Found Span). lia. }
-  refine (store_survives _ _ _ _ _ _ _ _ _ _ _ Ready H Mem eq_refl Map Hist Lock _ _ _ _ _).
+  refine (store_survives _ _ _ _ _ _ _ _ _ _ _ (BufferedAccess.ordinary _ _ _ Ready) H Mem eq_refl Map Hist Lock _ _ _ _ _).
   - intros x Word. rewrite Store. apply write_bytes_outside. destruct Word as [Word|X].
     + specialize (Apart _ Word _ _ Live Found). lia.
     + pose proof (proj2 (space_held _ _ _ _ _ _ _ _ (outside_at _ _ _ _ _ _ _ _ H) x X) _ _ Live Found). lia.
@@ -99,9 +99,17 @@ Proof.
   - eapply shadow_transport; [exact (shadows_at _ _ _ _ _ _ _ _ H)|exact Heap|auto|auto|reflexivity|reflexivity|exact Map|exact Lock|exact Same].
 Qed.
 
+Definition pointer (w : SelectRuntime.world) (c : function_call) := forall v t m (K : SelectFootprint.tracked) ro arrays b obj a p lw,
+    represents_memory w v m -> heap_on K m ro arrays v -> authorized w K -> K b -> object_region b (m_regions m) = Some obj ->
+    r_life obj = Live -> pointer_position (Values.addr b) obj a -> arrays b <> 0 -> ro b = false ->
+    access_res m a (Obj b) 8 Write 8 = Some ok -> home_lower w K m ro v lw (ptr_cap p) ->
+    0 <= ptr_addr p < 2^64 -> mapped t = mapped v ->
+    (forall x, bytes t x = write_at S64 (write_at S64 (bytes v) (arrays b + (a-Values.addr b)) lw) a (ptr_addr p) x) ->
+    represents_memory w t (store_aux (store_bytes m a 8 (ptr_addr p)) a (ptr_cap p)) /\
+    lock_state w (bytes t) (tls (call_machine c)) = lock_state w (bytes v) (tls (call_machine c)).
 Theorem retained_pointer w md c l next v t K ro arrays base obj a addr lw cap :
   let s := call_machine c in let m := lc_mem l in
-  BufferedBase.ready w md c -> retained_on w md c l v K ro arrays ->
+  BufferedAccess.ready w md c -> pointer w c -> retained_on w md c l v K ro arrays ->
   lc_mem next = store_aux (store_bytes m a 8 addr) a cap -> home_lower w K m ro v lw cap ->
   K base -> object_region base (m_regions m) = Some obj -> r_life obj = Live ->
   pointer_position (Values.addr base) obj a -> arrays base <> 0 -> ro base = false ->
@@ -110,13 +118,12 @@ Theorem retained_pointer w md c l next v t K ro arrays base obj a addr lw cap :
   retained_on w md c next t K ro arrays /\ lock_state w (bytes t) (tls s) = lock_state w (bytes v) (tls s) /\
   metadata_kept w v t.
 Proof.
-  intros s m Ready H Mem Source Keep Found Alive Pos NZ RW Pass Range Map Store.
+  intros s m Ready Stable H Mem Source Keep Found Alive Pos NZ RW Pass Range Map Store.
   pose proof (retained_heap _ _ _ _ _ _ _ _ H) as Heap.
   pose proof (protected_at _ _ _ _ _ _ _ _ H) as Apart.
-  pose proof (match BufferedBase.cases _ _ _ Ready with or_introl G => pointer_stable _ _ _ G | or_intror (ex_intro _ _ fixed) => BufferedOrigin.pointer _ _ _ (proj1 (proj1 fixed)) end) as Stable.
   destruct (Stable v t m K ro arrays base obj a (mkPtr addr cap) lw
     (history_at _ _ _ _ _ _ _ _ H) Heap (proj1 (proj2 (proj2 (proj2 (shadows_at _ _ _ _ _ _ _ _ H))))) Keep Found Alive Pos NZ RW Pass Source Range Map Store) as [Hist Lock].
-  destruct (BufferedBase.limits _ _ _ Ready) as (_ & _ & _ & Origins & _).
+  destruct (BufferedAccess.limits _ _ _ Ready) as (_ & _ & _ & Origins & _).
   pose proof (clear_private w s K m ro arrays v t base obj a addr lw cap Heap Source Keep Found Pos NZ Store
     (fun x X => proj2 (proj2 (proj2 Origins) x X)) (objects_at _ _ _ _ _ _ _ _ H) Apart Map) as Private.
   refine (store_survives _ _ _ _ _ _ _ _ _ _ _ Ready H Mem eq_refl Map Hist Lock _ _ Private _ _).

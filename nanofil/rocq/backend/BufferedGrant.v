@@ -2,9 +2,9 @@
     the actual helper result to charge the public caller's reservation
     and keep the [[root]] slots that the collector traced. *)
 From Backend Require BufferedFramed BufferedHeld.
-From Backend Require BufferedBase BufferedSegment BufferedFrame FixedSender FixedAnchor FixedPublic BufferedScan BufferedPins BufferedSaved.
+From Backend Require BufferedAccess BufferedBase FixedSender BufferedScan BufferedPins.
 From Backend Require BufferedOrigin.
-From Backend Require SelectPointerDemand RootFramed RootSaved RootHeld RootKind ProviderRoot PacketRoot PacketTransfer History BufferEntry.
+From Backend Require SelectPointerDemand ProviderRoot PacketRoot PacketTransfer History BufferEntry.
 From Stdlib Require Import List Bool String ZArith Lia Relations.
 From Nanofil Require Import Term Syntax Values Memory Semantics.
 From Backend Require Import SelectFootprint Asm Plan Layout Regs Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Flow
@@ -23,7 +23,7 @@ Theorem allocate_call_by {OutsideStep : OpenIR.effect} {result : FileCall.exit_c
   let l := at_inst f st locals cs b ins j m fuel in let q := heap_req al size in
   let run := run_by mode (OutsideStep:=OutsideStep) BufferEntry.owned result ge (layout_of md) (cuts os md) rep c in
   validated md -> plain_module md -> no_dropped_reads md -> compiles_to_amd64 md (output_lines os) ->
-  honest w rt -> BufferedBase.setup w md c inner -> returns_outside a c /\ BufferedBase.support w md os a mode c ->
+  honest w rt -> BufferedAccess.setup w md c inner -> returns_outside a c /\ BufferedBase.support w md os a mode c ->
   In (IFunc f) md -> Abi.lower_function sy f = Some pl -> allocated_context sy f pl = Some rc ->
   SelectPollFrame.check pm rc = true -> active_frame w md os a inner s l u -> FixedSender.backed c u -> retained_on w md c l u K ro arrays ->
   demands w md K m ro u (lc_frame l) (get_reg S64 RBP u) [] -> suspended_demands w md c l u K ro ->
@@ -48,8 +48,8 @@ Theorem allocate_call_by {OutsideStep : OpenIR.effect} {result : FileCall.exit_c
     home_lower w K' mem' flags t base (Obj (new_id m base)) -> run (cuts os md (S pc)) l (S pc) t) -> run false l pc u.
 Proof.
   intros outer sy pm l q run Valid Plain Reads Built H Setup Out Fn Plan Ctx Check State Map Heap Live Wait Scanned Free TLS Arg Align Big Reach Line Done.
-  pose proof (BufferedBase.public _ _ _ _ Setup) as Ready.
-  refine (BufferedFramed.framed_call_by a c inner ge mode rep pc u w md K ro arrays s f st st locals cs b ins j m fuel pl rc (allocator aligned)
+  pose proof (BufferedAccess.public _ _ _ _ Setup) as Ready.
+  refine (BufferedFramed.framed_call_by_access a c inner ge mode rep pc u w md K ro arrays s f st st locals cs b ins j m fuel pl rc (allocator aligned)
     Valid Plain Reads Built H Setup Out Fn Plan Ctx Check State Map Heap Live Wait Scanned TLS _ _ Reach Line _).
   - destruct aligned; unfold frame_helper,allocator; tauto.
   - intros why Stop. assert (Cases : why = Exhausted \/ (why = SizePanic /\ max_allocation_size < reg64_at u RSI) \/
@@ -90,9 +90,9 @@ Proof.
       intros d Range. apply read_at_agree. intros i I. cbn in I. pose proof (exit_apart _ _ _ Area).
       pose proof (exit_limit _ _ _ Area). pose proof (proj1 (proj2 (body_frame _ _ _ _ _ Body))). unfold at_slot in *.
       assert (Loaned : forall x, lent inner x -> lent (PacketTransfer.physical c) x).
-      { intros x X. pose proof (BufferedPins.subloan _ _ _ _ Setup x X) as L. unfold BufferedOrigin.lent in L. now rewrite (proj1 Ready) in L. }
+      { intros x X. pose proof (BufferedPins.subloan_access _ _ _ _ Setup x X) as L. unfold BufferedOrigin.lent in L. now rewrite (proj1 Ready) in L. }
       apply Stack; [apply Loaned,lent_stack; unfold stack_slack; lia| |].
-      { destruct (BufferedBase.private_root _ _ _ _ Setup) as (_ & _ & T & _).
+      { destruct (BufferedAccess.private_root _ _ _ _ Setup) as (_ & _ & T & _).
         cbn [PacketTransfer.physical call_machine]. lia. }
       destruct aligned; change (stack u + 0 <= stack s - 8 - d + i /\ True /\ True); intuition lia.
     + intros Local low n alt Start History Room.
@@ -105,7 +105,7 @@ Proof.
       * exact (Protect _ Loan Meta).
       * exact (Rules _ Loan Shadows).
       * eapply keep_metadata; eassumption.
-      * eapply BufferedHeld.helper with (name:=allocator aligned); [exact Ready|exact H|destruct aligned; exact ValidCall|exact Loan|exact Call|exact Prefix|eassumption|exact Held|apply (Space _ Loan)| |].
+      * eapply BufferedHeld.helper_access with (name:=allocator aligned); [exact Ready|exact H|destruct aligned; exact ValidCall|exact Loan|exact Call|exact Prefix|eassumption|exact Held|apply (Space _ Loan)| |].
         -- intros d D [Old|Eq]; [exact Old|]. subst d. destruct (Hidden _ D) as [e F]. now rewrite unused_id in F.
         -- intros lw cap Meta' Lower. apply (old_home m q base small Safe).
            eapply home_change; [exact Lower|reflexivity|auto|auto|auto|exact Meta'].

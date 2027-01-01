@@ -2,7 +2,7 @@
     the write. When the source is a temporary, the processor reloads
     its [[lower]] after the call. The program either reports a failed
     check or resumes with the field and its shadow updated together. *)
-From Backend Require BufferedBase BufferedFrame BufferedLet BufferedOrigin BufferedSegment BufferedUpdate FixedPublic.
+From Backend Require BufferedAccess BufferedBase BufferedFrame BufferedLet BufferedOrigin BufferedSegment BufferedUpdate FixedPublic.
 
 From Stdlib Require Import List ZArith Bool Relations Lia.
 From Nanofil Require Import Term Maps Syntax Values Memory Semantics Dominance.
@@ -19,7 +19,7 @@ From Backend Require LocatedCuts LocatedFrameDemand SelectPollPath.
 From Backend Require Import SelectRouting.
 From Backend Require Import BufferedReadWindow.
 From Backend Require Import RootAccessPath.
-From Backend Require RootReadFacts RootCarry RootSaved RootPaths RootReturn RootKind RootPollMoves RootUpdate PacketTransfer AdapterCases AdapterExit.
+From Backend Require RootPollMoves PacketTransfer SelectLiveness.
 From Backend Require Import BufferedClearSegment.
 From Backend Require BufferEntry.
 Import ListNotations.
@@ -119,12 +119,15 @@ Proof.
     assert (Last : prepared_insts (trail ++ extra) = []).
     { unfold prepared_insts in *. now rewrite flat_map_app,Trail,Extra. }
     assert (HereHeap : retained_on w md c cur u K ro arrays) by (destruct H; now constructor).
+    pose proof (match BufferedBase.cases _ _ _ Ready with or_introl G => PacketRoot.Generic.pointer_stable _ _ _ G | or_intror (ex_intro _ _ fixed) => BufferedOrigin.pointer _ _ _ (proj1 (proj1 fixed)) end) as Stable.
     refine (clear_segment_by (result:=BufferedBase.checked OutsideStep w ge) (fun _ _ _ _ h => h) w md os a mode ge _ x c inner entry st locals cs (b_label b)
       lead locs (trail ++ extra) rest (b_jump b) m fuel u K ro arrays p addr slotP atomic cap q n (b_label b) idx (start os x) side prior
-      Program Honest Built Labels X At Setup Prior Intact Outside Reach Machine Plan Ctx Poll Kind Active Body Map HereHeap Current Wait Scanned Free
+      Program Honest Built Labels X At (BufferedAccess.prepared _ _ _ _ Setup) Prior Intact Outside
+      (SelectLiveness.reached_body _ _ _ _ Valid Plain Reads Env (proj1 Inputs) Reach) Stable (fun _ => conj Setup Reach) Machine Plan Ctx Poll Kind Active Body Map HereHeap Current Wait Scanned Free
       Excluded Locals Spare Slot Access Saved PI LP Input Lower Bits Lead Skip Last Q Ghost (fun k => U _ _ k Q)
       (conj Count (fun _ => ex_intro _ c (conj Program (conj Inputs (conj Reach (RootAccessPath.replay_local _ _ _ _ _ _ Program Inputs Replay Strip)))))) Placed Interior
-      (Accept _ _ Accepted) (fun z => BufferedLet.typed w md ge c z how Program Facts) _).
+      (Accept _ _ Accepted) (fun z Steps => BufferedLet.typed w md ge c z how Program Facts
+        (proj1 (SelectLiveness.carry_path_member _ _ _ _ _ _ Valid Plain Reads Env (proj1 Inputs) Reach Steps))) _).
     intros last t value tag next More Protected Back State Resident Private.
     rewrite End. apply as_tree, SelectRun.leaf.
     refine (BufferedUpdate.advance (how:=how) OutsideStep w md os a ge mode c inner _ _ u next _ t entry [] Test Inv OpenPath Account

@@ -2,7 +2,7 @@
     The adapter's private [[frame]] holds both inputs, while the public
     caller supplies the physical stack loan. *)
 From Backend Require BufferedPollPrepare.
-From Backend Require BufferedBase BufferedSegment BufferedFrame FixedSender FixedAnchor FixedPublic BufferedScan BufferedPins BufferedSaved.
+From Backend Require BufferedAccess BufferedBase FixedSender BufferedScan BufferedPins.
 From Backend Require BufferedOrigin.
 From Stdlib Require Import List Bool String ZArith Lia Relations.
 From Nanofil Require Import Term Maps Syntax Values Memory Semantics.
@@ -15,7 +15,7 @@ From Backend Require Import Asm Plan Layout Regs Emit EmitInst Fuse Amd64Word Am
   SelectWindows SelectLayout SelectMoves SelectReturn SelectSpill SelectFlightInputs Amd64AllocatedHome.
 From Backend Require SelectPollFrame SelectExternal SelectAllocate SelectLet.
 From Backend Require Import SelectRouting SelectAllocForm.
-From Backend Require RootPollPrepare RootPollLines RootSaved PacketRoot ProviderRoot PacketTransfer BufferEntry ColdOrigin.
+From Backend Require RootPollLines RootSaved PacketRoot ProviderRoot PacketTransfer BufferEntry ColdOrigin.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope list_scope.
@@ -58,7 +58,7 @@ Theorem alloc_setup_by {OutsideStep : OpenIR.effect} {result : FileCall.exit_con
   let thread := tls (call_machine c) in let t := set_reg S64 RDI thread (set_reg S64 RSI (read_input S64 src u) u) in
   let v := arguments al t in
   let cut := cuts os md in let run := run_by mode (OutsideStep:=OutsideStep) BufferEntry.owned result ge (layout_of md) cut rep c in
-  BufferedBase.setup w md c inner -> Abi.lower_function sy f = Some pl -> allocated_context sy f pl = Some rc ->
+  BufferedAccess.setup w md c inner -> Abi.lower_function sy f = Some pl -> allocated_context sy f pl = Some rc ->
   SelectPollFrame.check pm rc = true -> active_frame w md os a inner s l u -> FixedSender.backed c u ->
   demands w md K (lc_mem l) ro u (lc_frame l) (get_reg S64 RBP u) [] -> suspended_demands w md c l u K ro ->
   retained_on w md c l u K ro arrays -> reaches mode c pc u -> placed_at (output_lines os) pc (alloc_lines rc n d al) ->
@@ -71,11 +71,11 @@ Theorem alloc_setup_by {OutsideStep : OpenIR.effect} {result : FileCall.exit_con
       ins "mov" "q" [reg "rax";reg "rcx"] :: rflight_store rc d) -> run false l (call_at al pc) v) -> run false l pc u.
 Proof.
   intros sy f pm thread t v cut run Setup Plan Ctx Test State Map Live Wait Heap Reach Here Loc AccessSize Open More Bound Third Done.
-  pose proof (BufferedBase.public _ _ _ _ Setup) as Ready.
-  pose proof (BufferedBase.preserve _ _ _ Ready) as Preserve.
-  pose proof (proj1 (BufferedBase.private_root _ _ _ _ Setup)) as Below.
-  destruct (BufferedBase.private_root _ _ _ _ Setup) as (_ & _ & T & Lim & Top & _).
-  destruct (BufferedBase.limits _ _ _ Ready) as (_ & Apart & _).
+  pose proof (BufferedAccess.public _ _ _ _ Setup) as Ready.
+  pose proof (BufferedAccess.preserve _ _ _ Ready) as Preserve.
+  pose proof (proj1 (BufferedAccess.private_root _ _ _ _ Setup)) as Below.
+  destruct (BufferedAccess.private_root _ _ _ _ Setup) as (_ & _ & T & Lim & Top & _).
+  destruct (BufferedAccess.limits _ _ _ Ready) as (_ & Apart & _).
   destruct (suspended_at _ _ _ _ _ _ _ _ State) as (ls & Chain & Parents).
   destruct (chain_bounds _ _ _ _ _ _ Chain) as (High & Limit & TLS).
   destruct (here _ _ _ _ _ _ _ _ State) as (pl' & rc' & P & C & Body).
@@ -89,7 +89,7 @@ Proof.
     all: try solve [intros y k h Member At; specialize (Homes y k h Member At); destruct Which as [->| ->], h as [[]| |]; exact Homes].
     all: destruct Which as [->| ->]; unfold frame; repeat split; try assumption; intros [] Saved Miss; exact (Callee _ Saved Miss). }
   assert (Area' : exit_area rc s mid) by (destruct Area; constructor; assumption).
-  destruct (BufferedPollPrepare.flags w md c inner pm rc s _ mid (lc_mem l) Setup Map Test Area' (Args mid (or_introl eq_refl)) ltac:(lia) ltac:(lia) ltac:(lia))
+  destruct (BufferedPollPrepare.flags_access w md c inner pm rc s _ mid (lc_mem l) Setup Map Test Area' (Args mid (or_introl eq_refl)) ltac:(lia) ltac:(lia) ltac:(lia))
     as (off & Slot & Fit & _ & Safe & Access & Word & _).
   assert (Local : stays_on mode (rload rc n L "si")).
   { intros line Member y. destruct n as [tmp|z|g]; cbn [rload class_half] in Member.

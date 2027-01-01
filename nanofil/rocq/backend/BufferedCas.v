@@ -1,7 +1,7 @@
 (** A caller can replace an integer only if it still has the expected
     value. Whether the comparison succeeds or fails, [[cas]] returns
     the old integer and keeps the caller's pointers intact. *)
-From Backend Require BufferedBase BufferedAdvance BufferedSegment BufferedLet BufferedUpdate BufferedStoreRetained BufferedStoreFrame BufferedScan BufferedFrame FixedSender FixedPublic FixedAnchor.
+From Backend Require BufferedAccess BufferedBase BufferedSegment BufferedLet BufferedUpdate BufferedStoreRetained BufferedStoreFrame BufferedScan BufferedFrame FixedSender FixedPublic.
 From Backend Require BufferedOrigin.
 
 From Stdlib Require Import List ZArith Bool Relations Lia.
@@ -21,8 +21,8 @@ From Backend Require Import SelectRouting.
 From Backend Require RootRecovery ColdOrigin.
 From Backend Require Import SelectStack SelectMapFlow.
 From Backend Require Import SelectStore RootAccessRun RootCasSegment.
-From Backend Require RootStoreFrame RootStoreRetained RootSaved RootCarry RootCut RootKind RootReadFacts RootScan RootPaths
-  ProviderLoan PacketTransfer ProviderRoot PacketRoot AdapterExit AdapterCases ProviderDelivery BufferEntry RootReturn RootUpdate Ledger SelectFamilies.
+From Backend Require RootSaved RootCarry RootCut RootKind
+  ProviderLoan PacketTransfer ProviderRoot PacketRoot AdapterExit AdapterCases ProviderDelivery BufferEntry Ledger SelectFamilies.
 Import ListNotations.
 Local Open Scope Z_scope.
 Section File.
@@ -262,7 +262,7 @@ Proof.
     assert (Aftermath : active_frame w md os a inner entry (cursor (fn x) preSave locals cs (b_label b) rest (b_jump b) (lc_mem next) fuel) mid /\
       resident w md outer next mid /\ SelectLocalKeep.local_words (context x) (allocated_placement (fn x) (lowered x) (context x)) entry u mid).
     { refine (BufferedStoreFrame.protected_before_result w md os a x outer inner entry st locals cs (b_label b) lead ins rest (b_jump b) m fuel u mid K ro arrays ls last (lc_mem next) preSave
-        Setup Prior Plan Ctx Active Body Chain Callers Parents Scanned Shape Free Saved State Mapping _ _ _ _ Live Excluded
+        (BufferedAccess.prepared _ _ _ _ Setup) Prior Plan Ctx Active Body Chain Callers Parents Scanned Shape Free Saved State Mapping _ _ _ _ Live Excluded
         ltac:(intros; destruct hit; reflexivity)).
       - destruct hit; reflexivity.
       - destruct hit; [|apply same_rows]. eapply SelectPointerDemand.written_rows; [exact Kept|exact Found|reflexivity|].

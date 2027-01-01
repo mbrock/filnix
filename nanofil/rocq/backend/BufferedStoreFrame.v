@@ -1,7 +1,7 @@
 (** A store in the private body must preserve both the adapter's
     stack and the public caller's [[root]] map. The private entry
     links the two chains even before the instruction saves its result. *)
-From Backend Require BufferedBase.
+From Backend Require BufferedAccess BufferedBase.
 From Backend Require RootSaved RootInstall ProviderRoot PacketRoot.
 From Stdlib Require Import List ZArith Bool Relations Lia.
 From Nanofil Require Import Term Maps Syntax Values Memory Semantics Dominance.
@@ -31,7 +31,7 @@ Lemma protected_before_result x c inner entry st locals cs b lead ins rest j m f
   let f := fn x in let pm := lo_place lo f in let rc := context x in
   let cur := cursor f st locals cs b ins j m fuel in
   let next := cursor f last locals cs b rest j mem fuel in
-  BufferedBase.setup w md c inner -> surviving (call_machine c) (call_machine inner) ->
+  BufferedAccess.setup w md c inner -> surviving (call_machine c) (call_machine inner) ->
   Abi.lower_function (Abi.module_symbols md) f = Some (lowered x) ->
   allocated_context (Abi.module_symbols md) f (lowered x) = Some rc ->
   active_frame w md os a inner entry (cursor f st locals cs b (lead ++ ins) j m fuel) u -> body pm rc entry st u ->
@@ -54,8 +54,8 @@ Lemma protected_before_result x c inner entry st locals cs b lead ins rest j m f
   SelectLocalKeep.local_words rc (allocated_placement f (lowered x) rc) entry u v.
 Proof.
   intros f pm rc cur next Setup Prior Plan Ctx Active Body Chain Callers Parents Scanned Shape Free Saved State Mapping Regions Rows Protected (New & Lock & Meta) [Live Forward] [Excluded Homes] Aux.
-  pose proof (BufferedBase.public _ _ _ _ Setup) as Ready.
-  destruct (BufferedBase.private_root _ _ _ _ Setup) as (Below & _ & Thread & Lim & Head & _).
+  pose proof (BufferedAccess.public _ _ _ _ Setup) as Ready.
+  destruct (BufferedAccess.private_root _ _ _ _ Setup) as (Below & _ & Thread & Lim & Head & _).
   pose proof (bounds_at _ _ _ _ _ _ _ _ Active) as Bounds.
   destruct Active as [Rep Paid Area Slots _ Links Cont Align Limit OriginAt].
   pose proof (Area _ _ Plan Ctx) as Room.
@@ -85,7 +85,7 @@ Proof.
         assert (NZ : SelectRuntime.top (call_machine c) <> 0) by (clear -Outside; induction Outside; assumption).
         rewrite (proj2 (Z.eqb_neq _ _) NZ) in Outside.
         pose proof (RootInstall.reverse _ _ Prior _ _ Outside) as Public.
-        destruct (BufferedBase.callers _ _ _ Ready) as (K0 & _ & Seen & _).
+        destruct (BufferedAccess.callers _ _ _ Ready) as (K0 & _ & Seen & _).
         destruct (Seen p o Public) as (_ & _ & _ & _ & _ & Above & _).
         apply SelectRuntime.protect_frame. exists p,o. split; [exact Public|]. split; [exact Above|left; lia].
     + exact Cont.
