@@ -2,7 +2,7 @@
     The callee supplies one memory after releasing its local objects.
     We use that memory both to recover the saved [[root]] words and
     to advance the caller's IR. *)
-From Backend Require BufferedBase BufferedPins FixedSender BufferedOrigin SelectRuntime SelectFramed
+From Backend Require BufferedAccess BufferedBase BufferedPins FixedSender BufferedOrigin SelectRuntime SelectFramed
   SelectContext SelectFramedSafety SelectRebind SelectMapOuter SelectStubRoots SelectAuxDelivery
   SelectLocalState SelectLocalPrefix SelectLibraryLocals SelectIndirectExit SelectRelease BufferedOlder
   AdapterLocals.
@@ -31,7 +31,7 @@ From Backend Require Import SelectIndirectExit.
 From Backend Require Import RootRestore.
 (** Restoring the frame does not inspect the result registers. We keep
     the callee's guarantee with the same roots that justify the return. *)
-Theorem restore_with w md os {rt} (a : addresses rt (output_lines os)) c root l site b xs m parent before
+Theorem restore_with_access w md os {rt} (a : addresses rt (output_lines os)) c root l site b xs m parent before
     pl rc ls K ro arrays k entry symbol v (fast : bool) (payload : SelectFootprint.tracked -> (oid -> bool) -> Prop) :
   let base := call_machine c in let lf := lc_frame l in let f := lf_fn lf in
   let inner := mkFunctionCall symbol (callee b) xs (lc_mem l) entry in
@@ -41,7 +41,7 @@ Theorem restore_with w md os {rt} (a : addresses rt (output_lines os)) c root l 
   let loan := if fast then lent inner else reserved entry in
   let D := snapshot md cs links c inner (registered_frame w) loan K in
   let fresh := mkLConfig (with_store lf (refresh (lf_store lf) v)) (lc_callers l) (lc_mem l) (lc_fuel l) in
-  BufferedBase.setup w md c root -> callers_linked w (call_machine root) entry entry -> Abi.lower_function (Abi.module_symbols md) f = Some pl ->
+  BufferedAccess.setup w md c root -> callers_linked w (call_machine root) entry entry -> Abi.lower_function (Abi.module_symbols md) f = Some pl ->
   allocated_context (Abi.module_symbols md) f pl = Some rc -> rc_framed rc = true ->
   active_frame w md os a root parent l before -> FixedSender.backed c before ->
   suspended md (call_machine root) (lc_callers l) parent before ls rc entry entry -> stack entry + 8 + pop = stack before ->
@@ -72,10 +72,10 @@ Theorem restore_with w md os {rt} (a : addresses rt (output_lines os)) c root l 
     payload K' ro'.
 Proof.
   intros base lf f inner links cs F pop loan D fresh Start PrivateLinks Plan Ctx Framed State Map Saved SP Chain Prior Away (Prev & Waiting & Images) Site Locals Keep Room Local Context Return Stacks.
-  pose proof (BufferedBase.public _ _ _ _ Start) as Ready.
-  pose proof (proj1 (BufferedBase.private_root _ _ _ _ Start)) as Less. fold base in Less.
-  destruct (BufferedBase.private_root _ _ _ _ Start) as (_ & _ & Tls0 & Lim0 & Top0 & _). fold base in Tls0,Lim0,Top0.
-  destruct (BufferedBase.callers _ _ _ Ready) as (k0 & Roots).
+  pose proof (BufferedAccess.public _ _ _ _ Start) as Ready.
+  pose proof (proj1 (BufferedAccess.private_root _ _ _ _ Start)) as Less. fold base in Less.
+  destruct (BufferedAccess.private_root _ _ _ _ Start) as (_ & _ & Tls0 & Lim0 & Top0 & _). fold base in Tls0,Lim0,Top0.
+  destruct (BufferedAccess.callers _ _ _ Ready) as (k0 & Roots).
   pose proof (proj1 (proj1 (proj1 (SelectMap.import_map _ _ _ _) Roots))) as Shape0.
   destruct Return as (K' & ro' & arrays' & (_ & Stack & BP & Regs & Top) & Child & Words & Heap & Lock & Back & Limit & [[Shape Slots] More] & Held & Reserve).
   change (call_machine inner) with entry in Stack,BP,Regs,Top.
@@ -87,7 +87,7 @@ Proof.
   rewrite Tls0 in TLS. assert (Hi : stack entry <= stack base) by lia.
   replace (top_link (call_machine root) (call_machine root)) with (top base) in Prefix by (unfold top_link; rewrite Tls0; now symmetry).
   pose proof (proj1 (proj2 Prefix)) as NZ.
-  pose proof (BufferedOlder.adapter_older_holds w md c inner cs ls (frame_link rc parent) v K _ _ _ _ _ _
+  pose proof (BufferedOlder.adapter_older_access w md c inner cs ls (frame_link rc parent) v K _ _ _ _ _ _
     loan Ready Hi (metadata_at _ _ _ _ _ _ _ _ Prior) (outside_at _ _ _ _ _ _ _ _ Prior) Prefix Held) as Old.
   destruct Held as [Private Typed _ Survive _ Hidden].
   assert (Scan : SelectMap.mapped_slots w base K' m v).
@@ -118,7 +118,7 @@ Proof.
       change (bytes v x = bytes base x) in R. change (mapped v x = mapped base x) in S. exact (conj (eq_trans R (eq_sym P)) (eq_trans S (eq_sym Q))). }
     replace fresh with (mkLConfig (with_store lf (refresh (lf_store lf) t)) (lc_callers l) (lc_mem l) (lc_fuel l))
       by (unfold fresh,t,SelectRelease.released; destruct (pop >? 0); reflexivity).
-    refine (restored_frame w md os a root l parent before ls pl rc entry entry t State (BufferedPins.backing _ _ _ _ Start _ Map) (BufferedPins.backing _ _ _ _ Start t ltac:(unfold FixedSender.backed; now rewrite M))
+    refine (restored_frame w md os a root l parent before ls pl rc entry entry t State (BufferedPins.backing_access _ _ _ _ Start _ Map) (BufferedPins.backing_access _ _ _ _ Start t ltac:(unfold FixedSender.backed; now rewrite M))
       Plan Ctx Framed NZ Saved ltac:(intros; rewrite B; apply Bytes;lia) _ _ _ _ New Thread Head ltac:(rewrite Tls0,Lim0;unfold word_at; now rewrite B)).
     - unfold t. now rewrite SelectRelease.released_reg by easy.
     - unfold top_link. now rewrite B.
@@ -154,7 +154,7 @@ Proof.
   - exact (proj2 (SelectRebind.rules_same w _ _ _ _ _ _) Shadows).
   - intros d B. destruct (hidden_at _ _ _ _ _ _ _ _ Prior d B) as [e F0]. exists e. now apply Stacks.
 Qed.
-Theorem restore_scoped w md os {rt} (a : addresses rt (output_lines os)) c root l site b xs o m parent before
+Theorem restore_scoped_access w md os {rt} (a : addresses rt (output_lines os)) c root l site b xs o m parent before
     pl rc ls K ro arrays k entry symbol v (fast : bool) :
   let base := call_machine c in let lf := lc_frame l in let f := lf_fn lf in
   let inner := mkFunctionCall symbol (callee b) xs (lc_mem l) entry in
@@ -164,7 +164,7 @@ Theorem restore_scoped w md os {rt} (a : addresses rt (output_lines os)) c root 
   let loan := if fast then lent inner else reserved entry in
   let D := snapshot md cs links c inner (registered_frame w) loan K in
   let fresh := mkLConfig (with_store lf (refresh (lf_store lf) v)) (lc_callers l) (lc_mem l) (lc_fuel l) in
-  BufferedBase.setup w md c root -> callers_linked w (call_machine root) entry entry -> Abi.lower_function (Abi.module_symbols md) f = Some pl ->
+  BufferedAccess.setup w md c root -> callers_linked w (call_machine root) entry entry -> Abi.lower_function (Abi.module_symbols md) f = Some pl ->
   allocated_context (Abi.module_symbols md) f pl = Some rc -> rc_framed rc = true ->
   active_frame w md os a root parent l before -> FixedSender.backed c before ->
   suspended md (call_machine root) (lc_callers l) parent before ls rc entry entry -> stack entry + 8 + pop = stack before ->
@@ -190,7 +190,16 @@ Theorem restore_scoped w md os {rt} (a : addresses rt (output_lines os)) c root 
     if fast then words_on w K' m ro' inner k v o else exists body, buffer_result w K' m ro' inner v (site_result site) body o.
 Proof.
   intros base lf f inner links cs F pop loan D fresh.
-  exact (restore_with w md os a c root l site b xs m parent before pl rc ls K ro arrays k entry symbol v fast
+  exact (restore_with_access w md os a c root l site b xs m parent before pl rc ls K ro arrays k entry symbol v fast
     (fun J flags => if fast then words_on w J m flags inner k v o
       else exists body, buffer_result w J m flags inner v (site_result site) body o)).
 Qed.
+
+Definition restore_with w md os {rt} (a : addresses rt (output_lines os)) c root l site b xs m parent before
+    pl rc ls K ro arrays k entry symbol v fast payload setup :=
+  restore_with_access w md os a c root l site b xs m parent before pl rc ls K ro arrays k entry symbol v fast payload
+    (BufferedAccess.prepared _ _ _ _ setup).
+Definition restore_scoped w md os {rt} (a : addresses rt (output_lines os)) c root l site b xs o m parent before
+    pl rc ls K ro arrays k entry symbol v fast setup :=
+  restore_scoped_access w md os a c root l site b xs o m parent before pl rc ls K ro arrays k entry symbol v fast
+    (BufferedAccess.prepared _ _ _ _ setup).

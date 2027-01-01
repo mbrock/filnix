@@ -1,7 +1,7 @@
 (** A function can trigger garbage collection while its caller waits
     for it to return. We show that the collector can still find the
     caller's pointers after the machine enters another file. *)
-From Backend Require BufferedBase BufferedPins BufferedOrigin BufferBody PacketTransfer SelectCold
+From Backend Require BufferedAccess BufferedBase BufferedPins BufferedOrigin BufferBody PacketTransfer SelectCold
   SelectInv SelectFramedSafety PacketRoot SelectMapKeep SelectAuxKeep.
 From Backend Require Import SelectFootprint.
 From Stdlib Require Import List Bool ZArith Lia.
@@ -21,7 +21,7 @@ From Backend Require Import Amd64Word Amd64Machine Amd64Memory Amd64Flow Amd64Fi
 Local Open Scope Z_scope.
 From Backend Require Import SelectStubRoots SelectImport SelectFramedSafety.
 Lemma numbered_array w md c v a o i j : let s := call_machine c in
-  BufferedBase.ready w md c -> surviving s v -> metadata_kept w s v ->
+  BufferedAccess.ready w md c -> surviving s v -> metadata_kept w s v ->
   linked_frame s (saved_origin s) a o -> listed w o (word_at s o) ->
   aux_index s (word_at s o) i -> word_at s (a+16+8*i) <> 0 ->
   0 <= j < word_at s (word_at s (a+16+8*i)) ->
@@ -31,7 +31,7 @@ Lemma numbered_array w md c v a o i j : let s := call_machine c in
   0 <= j < word_at v (word_at s (a+16+8*i)).
 Proof.
   intros s Ready Old Meta Link List I NZ J.
-  destruct (BufferedBase.callers _ _ _ Ready) as (k & _ & _ & _ & Rows & _).
+  destruct (BufferedAccess.callers _ _ _ Ready) as (k & _ & _ & _ & Rows & _).
   pose proof (proj1 (proj2 (Rows _ _ Link) i I)) as Valid. fold s in Valid.
   assert (Keep : forall q, aux_locations s (a+16+8*i) q -> same_word s v q).
   { intros q Q. apply (proj2 (proj2 (Old _ _ Link))). exists i. auto. }
@@ -49,7 +49,7 @@ Proof.
 Qed.
 Lemma suspend_numbered md cs ls parent c D w K m ro arrays chain_tail (loan : Z -> Prop) :
   let s := call_machine parent in let v := call_machine c in
-  BufferedBase.ready w md parent -> numbered_roots D w s -> holds D w parent m v K ro arrays -> metadata_kept w s v ->
+  BufferedAccess.ready w md parent -> numbered_roots D w s -> holds D w parent m v K ro arrays -> metadata_kept w s v ->
   top v <> 0 -> linked_prefix v (top s) (word_at v (top v)) chain_tail ->
   registered w v ls (local_projection md cs ls (call_memory c) s v) ->
   (forall p cap, SelectRuntime.roots (local_projection md cs ls (call_memory c) s v) p cap -> forall x, p <= x < p+8 -> ~ loan x) ->
@@ -80,10 +80,22 @@ Proof.
       * left. exists a,o,i. auto.
       * right. exists a,o,i,j. auto 6.
 Qed.
-Lemma register_call w md c b inner l cs entry link ls K ro arrays (loan : Z -> Prop) :
+(** The caller's entry bounds the words that older frames kept private.
+    A packet crossing supplies this interval before the body starts. *)
+Definition bounded w c := let base := call_machine c in
+  exists thread, stack base <= stack thread /\ forall x, private (registered_frame w) x -> stack base + 8 <= x < stack thread + 8.
+
+Lemma bounded_entry w md c : BufferedBase.ready w md c -> bounded w c.
+Proof.
+  intro Ready. destruct (BufferedBase.cases _ _ _ Ready) as [G|(how & _ & site & xs & (_ & _ & _ & _ & _ & _ & _ & _ & (thread & Upper & Bound) & _) & _)].
+  - destruct (PacketRoot.Generic.registered_confined _ _ _ G) as (thread & Upper & Bound). exists thread. split; [exact Upper|intros x X; exact (proj1 (Bound x X))].
+  - unfold BufferedOrigin.lender in Bound. rewrite (proj1 Ready) in Bound. exists thread. split; [exact Upper|intros x X; exact (proj1 (Bound x X))].
+Qed.
+
+Lemma register_access w md c b inner l cs entry link ls K ro arrays (loan : Z -> Prop) :
   let base := call_machine c in let child := call_machine inner in
   let D := snapshot md cs (link::ls) c inner (registered_frame w) loan K in
-  BufferedBase.setup w md c b -> retained_on w md c l child K ro arrays ->
+  BufferedAccess.setup w md c b -> bounded w c -> retained_on w md c l child K ro arrays ->
   chain md (call_machine b) cs entry child (link::ls) -> top_link base child = top_link entry entry ->
   Forall2 (waiting w md K (lc_mem l) ro child) cs (link::ls) ->
   call_memory inner = lc_mem l -> local_rows md cs (link::ls) (lc_mem l) K base entry ->
@@ -98,21 +110,17 @@ Lemma register_call w md c b inner l cs entry link ls K ro arrays (loan : Z -> P
   forall b, hidden D b -> exists e,
     object_region b (m_regions (lc_mem l)) = Some (mkRegion b e Stack Live).
 Proof.
-  intros base child D Start Heap Chain Top All Mem [Rows Bounds] New Range TLS Loan Away.
+  intros base child D Start Conf Heap Chain Top All Mem [Rows Bounds] New Range TLS Loan Away.
   rewrite <- Mem in New,Bounds.
-  pose proof (BufferedBase.public _ _ _ _ Start) as Ready. pose proof (proj1 (BufferedBase.private_root _ _ _ _ Start)) as Less. fold base in Less.
-  destruct (BufferedBase.private_root _ _ _ _ Start) as (_ & _ & Thread0 & _ & Head0 & _).
-  pose proof (BufferedBase.preserve _ _ _ Ready) as Preserve.
+  pose proof (BufferedAccess.public _ _ _ _ Start) as Ready. pose proof (proj1 (BufferedAccess.private_root _ _ _ _ Start)) as Less. fold base in Less.
+  destruct (BufferedAccess.private_root _ _ _ _ Start) as (_ & _ & Thread0 & _ & Head0 & _).
+  pose proof (BufferedAccess.preserve _ _ _ Ready) as Preserve.
   pose proof (entry_slots _ _ _ Preserve) as Numbers.
-  assert (Conf : exists thread, stack base <= stack thread /\ forall x, private (registered_frame w) x -> stack base + 8 <= x < stack thread + 8).
-  { destruct (BufferedBase.cases _ _ _ Ready) as [G|(how & _ & site & xs & (_ & _ & _ & _ & _ & _ & _ & _ & (thread & Upper & Bound) & _) & _)].
-    - destruct (PacketRoot.Generic.registered_confined _ _ _ G) as (thread & Upper & Bound). exists thread. split; [exact Upper|intros x X; exact (proj1 (Bound x X))].
-    - unfold BufferedOrigin.lender in Bound. rewrite (proj1 Ready) in Bound. exists thread. split; [exact Upper|intros x X; exact (proj1 (Bound x X))]. }
-  destruct Conf as (thread & Upper & Bound).
+  destruct Conf as (thread & Upper & Bound). fold base in Bound.
   pose proof (proj1 (chain_bounds _ _ _ _ _ _ Chain)) as High. fold base in Upper.
   split.
   { exists thread. intros x [Older|[Fresh Skip]].
-    - pose proof (Bound _ Older) as Span. pose proof (BufferedPins.away _ _ _ Ready x Older) as Skip. fold base in Span. split; [fold child; lia|].
+    - pose proof (Bound _ Older) as Span. pose proof (BufferedPins.away_access _ _ _ Ready x Older) as Skip. fold base in Span. split; [fold child; lia|].
       intro Lent. destruct (Loan x Lent) as [Low|Thread]; [lia|now apply Skip].
     - change (stack child+8 <= x < stack base+8) in Fresh. split; [fold child; lia|exact Skip]. }
   split.
@@ -132,7 +140,7 @@ Proof.
          - exact (hidden_at _ _ _ _ _ _ _ _ Heap id B).
          - exact (proj2 (Rows id Fresh)). }
     assert (old_cache : forall x, private (registered_frame w) x -> forall n g flag, data_cache w n = Some (g,flag) -> x < address g \/ address g + 16 <= x).
-    { destruct (BufferedBase.cases _ _ _ Ready) as [G|(h & _ & site & xs & (_ & _ & _ & Body & _) & _)].
+    { destruct Ready as (_ & _ & _ & _ & [G|[_ Body]]).
       - destruct (PacketRoot.Generic.initial_call _ _ _ G) as (_ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & args & pl & rc & k & flags & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & (Old & _)). intros x X. exact (proj2 (Old x X)).
       - destruct (BufferBody.roots _ _ _ Body) as (J & flags & Old & _). intros x X. exact (proj2 (Old x X)). }
     intros x [Older|[Fresh _]]; [exact (old_cache x Older)|].
@@ -140,3 +148,7 @@ Proof.
     destruct (Z_lt_ge_dec x (address g)); [now left|]. destruct (Z_lt_ge_dec x (address g+16)); [|right; lia].
     exfalso. apply (entry_cache _ _ _ Preserve n g flag Row x ltac:(lia)). left. fold base. lia.
 Qed.
+
+Definition register_call w md c b inner l cs entry link ls K ro arrays loan setup :=
+  register_access w md c b inner l cs entry link ls K ro arrays loan (BufferedAccess.prepared _ _ _ _ setup)
+    (bounded_entry _ _ _ (BufferedBase.public _ _ _ _ setup)).

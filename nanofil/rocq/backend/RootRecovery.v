@@ -44,17 +44,16 @@ Proof.
   destruct Start as (fr & st & Frame & _ & -> & _). exists d. split; [exact Inv|].
   split; [exact (open_history _ _ _ _ _ _ _ _ _ V Plain G M Frame Run)|now exists fr,fuel].
 Qed.
-Theorem import_pointer E md ge c l next site :
+Theorem import_pointer_history E md ge l next site :
   let lo := layout_of md in let fr := lc_frame l in let f := lf_fn fr in let last := lc_frame next in
   validated md -> plain_module md -> no_dropped_reads md -> program_environment md ge ->
-  In (IFunc (call_function c)) md -> open_reached E md ge c l -> open_site ge (config_of lo l) site ->
+  (exists state, invariant needed (layout_of md) md state l /\ tracked md state) -> open_site ge (config_of lo l) site ->
   open_lstep E ge lo l next -> lf_fn last = f /\
   forall n, needed f (lf_at last) n -> In (n,P) (function_temps f) ->
     ~ In n (result_names (site_result site)) -> needed f (lf_at fr) n /\
     read_temp (lo_place lo f) (lf_store last) n P = read_temp (lo_place lo f) (lf_store fr) n P.
 Proof.
-  intros lo fr f last V Plain Reads Env Ready Reach Site Step. subst last f fr lo.
-  destruct (open_reached_live _ _ _ _ _ V Plain Reads Env Ready Reach) as (state & Inv & History & _).
+  intros lo fr f last V Plain Reads Env (state & Inv & History) Site Step. subst last f fr lo.
   destruct Env as [G _]. subst md.
   destruct (open_simulate _ _ _ _ _ V Plain Reads History Inv Step) as (d & Move & After).
   pose proof (source_site _ _ _ _ _ V Plain Reads Inv Site) as Source.
@@ -83,16 +82,38 @@ Proof.
     (eq_trans (returned_env_other _ _ _ _ _ Bind Old)
       (A n (conj (needed_ready _ _ _ _ V M (Plain g M) Prev _ R) Prev)))).
 Qed.
+Lemma import_cut_history md l site st m :
+  (exists state, invariant needed (layout_of md) md state l) ->
+  invocation_at l site ->
+  let fr := lc_frame (resume_at l site m st) in SelectForwardWindow.vacant (lf_fn fr) (lf_at fr).
+Proof.
+  intros (state & Inv) (i & At & Kind) fr.
+  subst fr. destruct Inv as [g old src ls why pt cs ds mem fuel D M Stack R Cov A].
+  cbn [config_of frame_of lc_frame c_frame lf_at fr_at] in At. subst pt.
+  eapply SelectForwardWindow.helper_cut; [exact R|destruct Kind as [->|[q ->]]; discriminate].
+Qed.
+
+Theorem import_pointer E md ge c l next site :
+  let lo := layout_of md in let fr := lc_frame l in let f := lf_fn fr in let last := lc_frame next in
+  validated md -> plain_module md -> no_dropped_reads md -> program_environment md ge ->
+  In (IFunc (call_function c)) md -> open_reached E md ge c l -> open_site ge (config_of lo l) site ->
+  open_lstep E ge lo l next -> lf_fn last = f /\
+  forall n, needed f (lf_at last) n -> In (n,P) (function_temps f) ->
+    ~ In n (result_names (site_result site)) -> needed f (lf_at fr) n /\
+    read_temp (lo_place lo f) (lf_store last) n P = read_temp (lo_place lo f) (lf_store fr) n P.
+Proof.
+  intros lo fr f last V Plain Reads Env Ready Reach.
+  destruct (open_reached_live _ _ _ _ _ V Plain Reads Env Ready Reach) as (state & Inv & History & _).
+  exact (import_pointer_history E md ge l next site V Plain Reads Env (ex_intro _ state (conj Inv History))).
+Qed.
 Lemma import_cut E md ge c l site st m :
   program_ok md ge -> In (IFunc (call_function c)) md -> open_reached E md ge c l ->
   invocation_at l site ->
   let fr := lc_frame (resume_at l site m st) in SelectForwardWindow.vacant (lf_fn fr) (lf_at fr).
 Proof.
-  intros (V & Plain & Reads & Env) Ready Reach (i & At & Kind) fr.
+  intros (V & Plain & Reads & Env) Ready Reach.
   destruct (open_reached_live _ _ _ _ _ V Plain Reads Env Ready Reach) as (state & Inv & _).
-  subst fr. destruct Inv as [g old src ls why pt cs ds mem fuel D M Stack R Cov A].
-  cbn [config_of frame_of lc_frame c_frame lf_at fr_at] in At. subst pt.
-  eapply SelectForwardWindow.helper_cut; [exact R|destruct Kind as [->|[q ->]]; discriminate].
+  exact (import_cut_history md l site st m (ex_intro _ state Inv)).
 Qed.
 Theorem recover_roots w md c root l site st m t entry parent pl rc ls K ro arrays skip pop :
   let base := call_machine c in let f := lf_fn (lc_frame l) in let next := resume_at l site m st in

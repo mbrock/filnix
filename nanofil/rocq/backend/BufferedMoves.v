@@ -102,10 +102,10 @@ Qed.
 Definition result_roots_by skip c root l u v s pl rc t live kept setup :=
   result_roots_access skip c root l u v s pl rc t live kept (BufferedAccess.prepared _ _ _ _ setup).
 
-Lemma adapter_pointer_roots c root l u v d s off pl rc t mid :
+Lemma pointer_access c root l u v d s off pl rc t mid :
   let pm := lo_place lo (lf_fn (lc_frame l)) in
   SelectLocalState.live w md c l u -> In (d,P) (pm_temps pm) ->
-  BufferedBase.setup w md c root -> frame_ready l -> SelectForwardWindow.vacant (lf_fn (lc_frame l)) (lf_at (lc_frame l)) ->
+  BufferedAccess.setup w md c root -> frame_ready l -> SelectForwardWindow.vacant (lf_fn (lc_frame l)) (lf_at (lc_frame l)) ->
   SelectRetained.resident_with [d] w md c l u ->
   Abi.lower_function (Abi.module_symbols md) (lf_fn (lc_frame l)) = Some pl ->
   allocated_context (Abi.module_symbols md) (lf_fn (lc_frame l)) pl = Some rc ->
@@ -120,7 +120,7 @@ Lemma adapter_pointer_roots c root l u v d s off pl rc t mid :
   SelectRetained.resident w md c l v /\ SelectLocalState.live w md c l v.
 Proof.
   intros pm Live Temp Ready Frame Empty Roots Plan Ctx State Dest Before Slot Same BP Local Bytes Map Origins Program Fn AwayHome Payload Other.
-  refine (result_roots_by [d] _ _ _ _ _ _ _ _ _ Live _ Ready Frame Empty Roots Plan Ctx State Before Same Local Map Origins Program Fn _ _).
+  refine (result_roots_access [d] _ _ _ _ _ _ _ _ _ Live _ Ready Frame Empty Roots Plan Ctx State Before Same Local Map Origins Program Fn _ _).
   { intro Has. split; [exact BP|].
     intros i Good Free _. assert (Eq : pm = allocated_placement (lf_fn (lc_frame l)) pl rc).
     { unfold pm,lo,layout_of. cbn [allocated_layout lo_place]. unfold function_placement. now rewrite Plan,Ctx. }
@@ -153,6 +153,9 @@ Proof.
       eapply SelectRetained.home_change; [exact Old|reflexivity|auto|auto|auto|exact Meta].
     + pose proof (slot_align _ _ _ _ Slot). unfold at_slot. cbn. pose proof (Z.div_mod e 8 ltac:(lia)). pose proof (Z.div_mod off 8 ltac:(lia)). lia.
 Qed.
+Definition adapter_pointer_roots c root l u v d s off pl rc t mid live temp setup :=
+  pointer_access c root l u v d s off pl rc t mid live temp (BufferedAccess.prepared _ _ _ _ setup).
+
 
 Lemma numeric_access c root l u s pl rc t v :
   SelectLocalState.live w md c l u -> SelectLocalKeep.local_words rc (allocated_placement (lf_fn (lc_frame l)) pl rc) s u v ->

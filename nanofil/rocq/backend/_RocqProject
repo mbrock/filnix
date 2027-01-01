@@ -2847,6 +2847,7 @@ BufferedSplitRestore.v
 BufferedHandoff.v
 BufferedLibraryTransmit.v
 BufferedCross.v
+BufferedHistory.v
 BufferedSplitMoves.v
 BufferedFreeResume.v
 BufferedLibraryPacket.v
@@ -3157,6 +3158,8 @@ ConvertedResume.v
 ConvertedScalar.v
 ConvertedBranch.v
 RemoteWide.v
+RemoteReturn.v
+RemoteExternal.v
 SetjmpExit.v
 SetjmpResult.v
 SetjmpExitLoop.v

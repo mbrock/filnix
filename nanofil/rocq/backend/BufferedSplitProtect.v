@@ -1,7 +1,7 @@
 (** A direct call from the private body leaves the public adapter on
     the stack. The collector must find both the body's [[root]] words
     and the links saved by the adapter. *)
-From Backend Require BufferedBase BufferedFrame BufferedScan FixedSender BufferedOrigin BufferedPush
+From Backend Require BufferedAccess BufferedBase BufferedFrame BufferedScan FixedSender BufferedOrigin BufferedPush
   BufferedTrace BufferedProtect BufferedRegister SelectSuspended SelectCrossCaller SelectCrossMap
   SelectRelease SelectHomes AdapterLocals BufferedSuspended.
 From Stdlib Require Import List ZArith Lia.
@@ -32,7 +32,7 @@ Theorem protect w md os {rt} (a : addresses rt (output_lines os)) ge c root l si
   let pop := SelectRelease.packet_bytes inner in
   let loan := lent inner in
   let D := snapshot md cs nodes c inner (registered_frame w) loan K in
-  program_ok md ge -> BufferedBase.setup w md c root -> surviving base (call_machine root) -> honest w rt -> open_reached LinkedIR.E_boundary md ge c l ->
+  program_ok md ge -> BufferedAccess.setup w md c root -> surviving base (call_machine root) -> honest w rt -> BufferedRegister.bounded w c -> (exists state, invariant needed (layout_of md) md state l) ->
   invocation_at l site -> active_frame w md os a root s l u ->
   SelectLocalState.live w md c l u -> local_roots w md c l u K ro -> In (IFunc f) md ->
   SelectSuspended.call_suffix (resume_frame_at site (lc_frame l) (lf_store (lc_frame l))) ->
@@ -56,20 +56,20 @@ Theorem protect w md os {rt} (a : addresses rt (output_lines os)) ge c root l si
   stack entry < stack base /\ surviving base entry /\ SelectCrossMap.rows w md base entry (top entry) /\
   SelectMap.outer_mapped base entry /\ active_demands w md c l u (SelectCrossMap.live w K entry m) ro.
 Proof.
-  intros base f m entry inner cs nodes F pop loan D Program Ready Survive Honest Reach Site State Locals Homes Member Suffix Plan Ctx Framed Depth
+  intros base f m entry inner cs nodes F pop loan D Program Ready Survive Honest Bounded Reach Site State Locals Homes Member Suffix Plan Ctx Framed Depth
     Chain Count Heap Active Older Back Slots Free Room Even Map SP Thread Bytes BP Regs.
   pose proof Program as (Valid & Plain & Reads & Env).
   destruct (here _ _ _ _ _ _ _ _ State) as (p & z & P0 & A & Body).
   change (Abi.lower_function (Abi.module_symbols md) f = Some p) in P0. rewrite Plan in P0. injection P0 as <-.
   change (allocated_context (Abi.module_symbols md) f pl = Some z) in A. rewrite Ctx in A. injection A as <-.
   pose proof (area _ _ _ _ _ _ _ _ State _ _ Plan Ctx) as Area. pose proof (body_frame _ _ _ _ _ Body) as Frame.
-  destruct (BufferedPush.call_space _ _ _ _ _ _ _ _ _ Ready Back Chain Frame Area Framed (entry_aligned _ _ _ _ _ _ _ _ State) Depth)
+  destruct (BufferedPush.call_space_access _ _ _ _ _ _ _ _ _ Ready Back Chain Frame Area Framed (entry_aligned _ _ _ _ _ _ _ _ State) Depth)
     as (Range & Floor & Align & _ & Apart & NZ & Sep & _).
   destruct (chain_bounds _ _ _ _ _ _ Chain) as (High & Limit & TLS). fold base in Apart.
-  pose proof (BufferedBase.public _ _ _ _ Ready) as G. pose proof (proj1 (proj2 (proj2 (proj2 (proj2 (BufferedBase.limits _ _ _ G)))))) as Space.
-  destruct (BufferedBase.limits _ _ _ (BufferedBase.public _ _ _ _ Ready)) as (Bottom & Apart' & _). fold base in Bottom,Apart'.
-  pose proof (proj1 (BufferedBase.private_root _ _ _ _ Ready)) as Less. fold base in Less.
-  destruct (BufferedBase.private_root _ _ _ _ Ready) as (_ & _ & Thread0 & Lim0 & Head0 & _). fold base in Thread0,Lim0,Head0.
+  pose proof (BufferedAccess.public _ _ _ _ Ready) as G. pose proof (proj1 (proj2 (proj2 (proj2 (proj2 (BufferedAccess.limits _ _ _ G)))))) as Space.
+  destruct (BufferedAccess.limits _ _ _ (BufferedAccess.public _ _ _ _ Ready)) as (Bottom & Apart' & _). fold base in Bottom,Apart'.
+  pose proof (proj1 (BufferedAccess.private_root _ _ _ _ Ready)) as Less. fold base in Less.
+  destruct (BufferedAccess.private_root _ _ _ _ Ready) as (_ & _ & Thread0 & Lim0 & Head0 & _). fold base in Thread0,Lim0,Head0.
   rewrite Thread0 in TLS. rewrite Lim0 in Limit.
   assert (Pos : stack entry = stack v-8) by (unfold entry; rewrite pushed_stack; lia).
   assert (Low : limit base - stack_slack + 8 <= stack entry) by lia.
@@ -86,7 +86,7 @@ Proof.
   { intros x Out. unfold entry,push_address. cbn [bytes set_reg set_bytes].
     rewrite wrap_small by (pose proof (get_reg_range S64 RSP v); fold (stack v) in *; lia).
     unfold write_at. rewrite write_bytes_outside by (cbn; lia). apply Bytes. lia. }
-  destruct (BufferedProtect.adapter_stub_live LinkedIR.E_boundary w md os a ge c root l site pl rc s u ls entry K ro arrays Program Ready Honest Reach Site State Member
+  destruct (BufferedProtect.adapter_stub_access w md os a ge c root l site pl rc s u ls entry K ro arrays Program Ready Honest Reach Site State Member
     Suffix Plan Ctx Framed Chain Count Saved Map Same ltac:(fold base; lia) Heap Active Older Back Slots Free)
     as (Scan & New & Lock & Parents & Linked & Frames & All).
   assert (Back' : FixedSender.backed c entry) by (intros x X; change (mapped v x = mapped base x); rewrite Map; now apply Back).
@@ -94,9 +94,9 @@ Proof.
   assert (Top : top_link base entry = top_link entry entry) by (unfold top_link; now rewrite Eq).
   assert (Shape : context_slots w base K m entry (stack entry+8)).
   { split; [|exact (proj2 Scan)]. rewrite Top.
-    pose proof (proj1 (BufferedScan.suspended_shape w md rt root c cs entry entry nodes (stack entry+8) Valid Ready (linked_origins _ _ Honest) Back' (links_held _ _ _ _ _ _ _ _ (outside_at _ _ _ _ _ _ _ _ New)) (proj1 Scan) (metadata_at _ _ _ _ _ _ _ _ New) Child Parents ltac:(fold base;lia) ltac:(fold base; unfold SelectMap.thread_reserve;lia))) as Sh. exact Sh. }
+    pose proof (proj1 (BufferedScan.suspended_shape_access w md rt root c cs entry entry nodes (stack entry+8) Valid Ready (linked_origins _ _ Honest) Back' (links_held _ _ _ _ _ _ _ _ (outside_at _ _ _ _ _ _ _ _ New)) (proj1 Scan) (metadata_at _ _ _ _ _ _ _ _ New) Child Parents ltac:(fold base;lia) ltac:(fold base; unfold SelectMap.thread_reserve;lia))) as Sh. exact Sh. }
   assert (Trace : waiting_arrays w md K m ro entry cs nodes -> registered w entry nodes (local_projection md cs nodes m base entry)).
-  { intro Arrays. refine (BufferedTrace.projected_trace w md rt c root l cs entry entry nodes K ro arrays Valid Plain Reads Ready Honest Back' Child ltac:(lia) eq_refl Parents Low New _ All _).
+  { intro Arrays. refine (BufferedTrace.projected_trace_access w md rt c root l cs entry entry nodes K ro arrays Valid Plain Reads Ready Honest Back' Child ltac:(lia) eq_refl Parents Low New _ All _).
     - unfold top_link in Top; change (top_link base entry = top entry) in Top; rewrite <- Top. exact (proj1 (proj2 (proj2 Scan))).
     - assumption. }
   assert (Borrow : forall x, loan x -> x < stack u \/ tls base <= x < tls base+24 \/ cc base x).
@@ -140,7 +140,7 @@ Proof.
   assert (Ghead : top_link base entry = top_link ghost ghost).
   { destruct Saved as (_ & _ & _ & _ & _ & Parent & Head & _). transitivity (top_link entry entry); [exact Top|].
     unfold top_link. unfold ghost at 2. rewrite pushed_tls,Ztls,Parent. exact (eq_trans Head (eq_sym Gtop)). }
-  destruct (BufferedRegister.register_call w md c root inner l cs ghost (frame_link rc s) ls K ro arrays loan Ready New Ghost Ghead All
+  destruct (BufferedRegister.register_access w md c root inner l cs ghost (frame_link rc s) ls K ro arrays loan Ready Bounded New Ghost Ghead All
     eq_refl LocalRows Trace ltac:(change (limit base - stack_slack <= stack entry <= stack ghost); lia) Eq
     ltac:(intros x L; destruct (Borrow x L); [left; lia|right; now right]) ltac:(intros x X; fold base in X; apply Away; lia))
     as ([thread Confined] & Number & Caches & Hide & Alive).
@@ -158,19 +158,19 @@ Proof.
   split; [exact Saved|]. split; [exact Child|]. split; [lia|]. split.
   { replace (stack entry) with (stack u-pop-8) by lia. now rewrite Zminus_mod,(Zminus_mod (stack u) pop),Align,Even. }
   split; [exact Low|]. split; [exact Back'|]. split; [exact New|]. split; [exact Lock|].
-  destruct (BufferedBase.callers _ _ _ G) as (k0 & _ & Rows & _).
+  destruct (BufferedAccess.callers _ _ _ G) as (k0 & _ & Rows & _).
   assert (Wide : callers_linked w base entry entry).
   { refine (widen _ _ _ _ Less _ Survive _ Linked).
     - intros p o L. exact (proj1 (proj2 (proj2 (proj2 (proj2 (proj2 (Rows _ _ L))))))).
     - change (top_link (call_machine root) (call_machine root) = top_link base base). unfold top_link. rewrite Thread0. exact Head0. }
   split; [exact Linked|]. split; [exact (conj Wide (conj Trace (conj (fun _ H => H) Shape)))|]. split.
   2: { split; [exact Current|]. split; [exact Separate|]. split.
-       { apply (private_metadata_by _ _ _ _ _ (BufferedBase.preserve _ _ _ G)). intros x X. fold base in X.
+       { apply (private_metadata_by _ _ _ _ _ (BufferedAccess.preserve _ _ _ G)). intros x X. fold base in X.
          split; [apply Same; lia|change (mapped v x = mapped u x); now rewrite Map]. }
        split; [exact Away|]. split; [exact Frames|]. split; [intros x X; unfold BufferedFrame.window in X; apply Same; lia|].
        pose proof (linked_origins _ _ Honest) as Origins. pose proof (metadata_at _ _ _ _ _ _ _ _ New) as Images.
        split; [lia|]. split; [exact (links_held _ _ _ _ _ _ _ _ (outside_at _ _ _ _ _ _ _ _ New))|].
-       split; [exact (BufferedSuspended.suspended_rows _ _ _ _ _ _ _ _ _ Ready Origins Images Child Parents ltac:(lia))|].
+       split; [exact (BufferedSuspended.suspended_rows_access _ _ _ _ _ _ _ _ _ Ready Origins Images Child Parents ltac:(lia))|].
        split; [exact (proj1 Scan)|]. destruct Site as [i [At _]]. unfold active_demands in *. rewrite At in Active |- *.
        destruct Saved as (_ & Keep & _ & _ & _ & Parent & Head & _).
        assert (First : top entry = frame_link rc s).
@@ -181,7 +181,7 @@ Proof.
        eapply SelectCrossCaller.live_demands with (s:=s) (pl:=pl) (rc:=rc) (K:=K);
          [exact Valid|exact Member|exact Plan|exact Ctx|exact First|exact Nonzero| | |exact Frame|exact Keep|exact Active].
        - unfold saved_origin. rewrite (proj2 (Z.eqb_neq _ _) Nonzero),First.
-         exact (BufferedScan.loaded_origin _ _ _ _ _ _ _ _ _ G Origins Images Member Plan Kind Symbol).
+         exact (BufferedScan.loaded_origin_access _ _ _ _ _ _ _ _ _ G Origins Images Member Plan Kind Symbol).
        - unfold saved_origin. rewrite (proj2 (Z.eqb_neq _ _) Nonzero),Eq.
          change (top_link base entry = top entry) in Top. rewrite <- Top. exact (proj1 Shape). }
   exists thread. unfold D,loan in *. split; [|split; [intro; reflexivity|split; [intros; reflexivity|split; [intro; reflexivity|split; intros; reflexivity]]]].

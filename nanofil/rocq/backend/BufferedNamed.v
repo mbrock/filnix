@@ -277,9 +277,11 @@ Proof.
     exact (conj LiveNow (conj Older' (conj Slots Lock))). }
   pose proof (RootLocalReturn.replay_steps md ge c _ atcall Program Public Replay Loc) as Again.
   assert (ReadyAt : frame_ready atcall) by (split; [reflexivity|split; [exact Local|split; [exact Neg|intros; discriminate]]]).
-  refine (BufferedSplitSetup.setup_with_locals (how:=how) (OutsideStep:=effect) w md os a ge c base Test rel mode (BufferedBase.local effect w ge)
+  destruct (BufferedBase.lookup _ _ _ _ how _ _ _ Anchor) as (apc & Address & FoundPC).
+  refine (BufferedSplitSetup.setup_access (OutsideStep:=effect) w md os a ge c base rel mode (BufferedBase.local effect w ge)
     s u (start os x) (fn x) st locals (b_label b) lead rest (b_jump b) cs m fuel (lowered x) rc d name target args xs zs
-    Now State Skip Member Plan Ctx Linked Depth Room Given Len Here _ _ _).
+    Program (BufferedAccess.prepared _ _ _ _ (BufferedBase.start _ _ _ _ how _ _ _ Test Facts Anchor)) Back
+    (ex_intro _ apc (eq_trans (f_equal (line_at a) Address) FoundPC)) State Skip Member Plan Ctx Linked Depth Room Given Len Here _ _ _).
   - intros; apply Quiet; lia.
   - rewrite Len. exact Moves.
   - intros p v Resume Range Space Prepared Bound Line Open.

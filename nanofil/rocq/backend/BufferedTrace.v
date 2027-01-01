@@ -2,7 +2,7 @@
     only needs to know which stack bytes and [[root]] words to preserve.
     We pair each saved frame with its own link before discarding names,
     so recursive calls can suspend the same instruction twice. *)
-From Backend Require BufferedBase BufferedScan FixedSender SelectCold SelectRoots SelectSuspended
+From Backend Require BufferedAccess BufferedBase BufferedScan FixedSender SelectCold SelectRoots SelectSuspended
   SelectLocalInit SelectInstall SelectHomes SelectAuxSlot SelectDemand.
 From Stdlib Require Import List Bool ZArith Lia.
 From Nanofil Require Import Term Maps Syntax Values Memory Semantics Dominance.
@@ -15,7 +15,7 @@ Import ListNotations.
 Local Open Scope Z_scope.
 From Backend Require Import SelectProjection.
 Theorem suspended_word w md rt c b cs s v ls origin :
-  validated md -> plain_module md -> no_dropped_reads md -> BufferedBase.setup w md c b -> FixedSender.backed c v ->
+  validated md -> plain_module md -> no_dropped_reads md -> BufferedAccess.setup w md c b -> FixedSender.backed c v ->
   chain md (call_machine b) cs s v ls -> Forall2 (SelectSuspended.caller md rt v) cs ls ->
   limit (call_machine c) - stack_slack + 8 <= stack s ->
   (forall q, In q ls -> linked_frame v origin q (word_at v (q+8))) ->
@@ -23,7 +23,7 @@ Theorem suspended_word w md rt c b cs s v ls origin :
     needed (lf_fn lf) (lf_at lf) n -> exists p, nth_error ls k = Some p /\ root_word md rt v origin lf n p.
 Proof.
   intros Valid Plain Reads Ready Map Chain.
-  pose proof (proj1 (BufferedBase.private_root _ _ _ _ Ready)) as Less.
+  pose proof (proj1 (BufferedAccess.private_root _ _ _ _ Ready)) as Less.
   induction Chain as [v|lf pd cs parent before u addr v ls pl rc sy f
     Chain IH Plan Ctx Body Range Order TLS Limit Top Regs Keep Args Bounds Link]; [intros _ _ _ [|k] lf n; discriminate|].
   intros All Low Links k target n Member N Need. rewrite pushed_stack in Low by lia.
@@ -48,14 +48,14 @@ Proof.
     split; [exact Kind|]. split; [exact Origin|]. split; [reflexivity|].
     split; [fold f sy; now rewrite Place|]. split; [unfold frame_link,at_slot; lia|]. split; [exact Bound|].
     replace (frame_link rc parent+16+8*j) with (at_slot parent d) by (unfold frame_link,at_slot; lia).
-    split; [apply (BufferedScan.stack_word w md c); [exact (BufferedBase.public _ _ _ _ Ready)|exact Map|lia|lia]|]. fold f sy. rewrite Place,Slot. unfold word_at.
+    split; [apply (BufferedScan.stack_word_access w md c); [exact (BufferedAccess.public _ _ _ _ Ready)|exact Map|lia|lia]|]. fold f sy. rewrite Place,Slot. unfold word_at.
     rewrite (read_at_agree S64 _ _ _ (Keep _ Word)). exact Bits.
   - cbn [map nth_error] in Member |- *. eapply IH; try eassumption; try reflexivity; [lia|].
     intros q Q. apply Links. now right.
 Qed.
-Theorem projected_trace w md rt c b l cs entry s ls K ro arrays :
+Theorem projected_trace_access w md rt c b l cs entry s ls K ro arrays :
   let base := call_machine c in
-  validated md -> plain_module md -> no_dropped_reads md -> BufferedBase.setup w md c b -> honest w rt -> FixedSender.backed c s ->
+  validated md -> plain_module md -> no_dropped_reads md -> BufferedAccess.setup w md c b -> honest w rt -> FixedSender.backed c s ->
   chain md (call_machine b) cs entry s ls -> stack s <= stack entry -> top s = top entry ->
   Forall2 (SelectSuspended.caller md rt s) cs ls ->
   limit base - stack_slack + 8 <= stack s -> retained_on w md c l s K ro arrays ->
@@ -64,8 +64,8 @@ Theorem projected_trace w md rt c b l cs entry s ls K ro arrays :
   registered w s ls (local_projection md cs ls (lc_mem l) base s).
 Proof.
   intros base Valid Plain Reads Ready Honest Map Chain Below HeadEq Callers Low Heap Rows All Aux x cap Slot.
-  pose proof (proj1 (BufferedBase.private_root _ _ _ _ Ready)) as Less. fold base in Less.
-  pose proof (BufferedBase.public _ _ _ _ Ready) as G.
+  pose proof (proj1 (BufferedAccess.private_root _ _ _ _ Ready)) as Less. fold base in Less.
+  pose proof (BufferedAccess.public _ _ _ _ Ready) as G.
   assert (Links : forall q, In q ls -> linked_frame s (saved_origin s) q (word_at s (q+8))).
   { pose proof (chain_links _ _ _ _ _ _ Chain) as Prefix. destruct ls as [|p ls]; [intros q Q; contradiction|].
     destruct Prefix as [Eq [NZ Rest]]. change (top entry = p) in Eq. rewrite <- HeadEq in Eq. subst p.
@@ -88,8 +88,8 @@ Proof.
          rewrite !andb_true_iff,!Z.leb_le in Good. tauto. }
        pose proof (Bound _ Cell) as Range. pose proof (Bound _ D) as Start.
        split; [intros i I; cbn [local_projection private]; lia|].
-       split; [apply (BufferedScan.stack_word _ _ _ _ _ G Map); fold base; lia|].
-       destruct (BufferedScan.loaded_origin w md rt c s _ _ _ _ G (linked_origins _ _ Honest) (metadata_at _ _ _ _ _ _ _ _ Heap)
+       split; [apply (BufferedScan.stack_word_access _ _ _ _ _ G Map); fold base; lia|].
+       destruct (BufferedScan.loaded_origin_access w md rt c s _ _ _ _ G (linked_origins _ _ Honest) (metadata_at _ _ _ _ _ _ _ _ Heap)
          Fn Plan Kind Symbol) as (NZ & _ & Listed & _ & Total & Sites & Locals).
        unfold SelectLocalInit.storage in Store. rewrite Obj,Slot in Store. injection Store as <- <-.
        apply in_split in Decl as (before & after & Decl).
@@ -122,10 +122,10 @@ Proof.
   rewrite Lower in Plan. injection Plan as <-. rewrite Context in Ctx. injection Ctx as <-.
   change (pm_lower (function_placement (Abi.module_symbols md) (lf_fn fr)) n = HSlot d) in AtSlot.
   rewrite AtSlot in Home. injection Home as <-.
-  destruct (proj1 (BufferedScan.origins _ _ _ G) _ Fn which ltac:(simpl in Kind |- *; tauto)) as (addr & info & Entry & Counts).
+  destruct (proj1 (BufferedScan.origins_access _ _ _ G) _ Fn which ltac:(simpl in Kind |- *; tauto)) as (addr & info & Entry & Counts).
   destruct (linked_origins _ _ Honest _ _ _ _ Entry) as [Addr _]. rewrite Symbol in Addr. injection Addr as <-.
   assert (Listed : listed w o info) by (eexists; exact Entry).
-  destruct (proj1 (proj2 (BufferedScan.origins _ _ _ G)) _ _ Listed) as [Nonzero Value].
+  destruct (proj1 (proj2 (BufferedScan.origins_access _ _ _ G)) _ _ Listed) as [Nonzero Value].
   rewrite <- Value in Listed. specialize (Counts _ Lower). rewrite <- Value in Counts.
   destruct (SelectCold.slot_counts _ _ _ _ _ (metadata_at _ _ _ _ _ _ _ _ Heap) Listed
     (loaded_index _ _ _ _ _ Counts Range)) as [Same Ordinary].
@@ -133,3 +133,6 @@ Proof.
   split; [exact Access|]. exists p,o,i. split; [eapply nth_error_In; exact Pos|].
   exact (conj Link (conj Nonzero (conj Listed (or_introl (conj Ordinary eq_refl))))).
 Qed.
+
+Definition projected_trace w md rt c b l cs entry s ls K ro arrays valid plain reads setup :=
+  projected_trace_access w md rt c b l cs entry s ls K ro arrays valid plain reads (BufferedAccess.prepared _ _ _ _ setup).

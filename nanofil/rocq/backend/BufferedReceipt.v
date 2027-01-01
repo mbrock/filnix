@@ -87,7 +87,7 @@ Proof.
   assert (Same : forall x, stack entry - 24 <= x < stack base + 8 -> bytes v x = bytes child x /\ mapped v x = mapped child x).
   { intros x X. apply Private. right. split; [change (stack child + 8 <= x < stack base + 8); lia|now apply Away]. }
   split; [apply (saved_after _ _ _ Saves BP); intros; rewrite BY,MY; apply Same; lia|].
-  unfold BufferedSplitDelivery.adapter_back_at.
+  unfold BufferedSplitDelivery.adapter_back_at, BufferedSplitDelivery.back_by.
   rewrite <- (app_nil_r (release pop)).
   apply release_step; [exact Room|]. intro h. split; [reflexivity|]. split; [reflexivity|].
   set (t := released pop h (unwind entry y)).
@@ -141,8 +141,8 @@ Proof.
     - intros d H. exact (Rows d (or_intror H)).
     - intros i n Row. apply Keep. destruct Row as (j & g & pd & x & sz & Pos & Dcl & At). exists (S j),g,pd,x,sz. auto. }
   split; [exact Bank|].
-  enough (Out : exists st, let next := resume_at l site m st in open_lstep OutsideStep ge (layout_of md) l next /\ open_reached LinkedIR.E_boundary md ge c next /\ open_replay LinkedIR.E_boundary md ge c next /\ frame_ready next /\ fragment result a root ge (layout_of md) (BufferedRecovery.resumed w md os a c root t parent next) (rfast_result rc Registers (channels_of dest)) (pc+length (release pop))%nat next t).
-  { destruct Out as (st & Step & Path & Replay2 & Control2 & Run). exists st. refine (conj Step (conj Path (conj Replay2 (conj Control2 _)))).
+  enough (Out : exists st, let next := resume_at l site m st in open_lstep OutsideStep ge (layout_of md) l next /\ (open_reached LinkedIR.E_boundary md ge c next /\ open_replay LinkedIR.E_boundary md ge c next) /\ frame_ready next /\ fragment result a root ge (layout_of md) (BufferedRecovery.resumed w md os a c root t parent next) (rfast_result rc Registers (channels_of dest)) (pc+length (release pop))%nat next t).
+  { destruct Out as (st & Step & Path & Control2 & Run). exists st. refine (conj Step (conj Path (conj Control2 _))).
     rewrite app_nil_r. eapply conclude; [exact Run|]. intros dst last z Post. split; [exact Post|]. intros x X. rewrite (proj1 (proj2 (proj2 Post)) x X),B. unfold BufferedFrame.window in X. fold private base in X. exact (proj1 (Same x ltac:(lia))). }
   refine (BufferedSplitMoves.resume_import w md os a ge c root l site xs o m t child parent pl rc ls K' ro' arrays' dest k _ Program Start Reach Replay
     Control _ (or_introl Site) Args Safe Plan Ctx Framed Home Res Restored Mapped Older Size _ _ Origins

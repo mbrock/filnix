@@ -1,6 +1,6 @@
 (** The machine can stop between the two moves that install a pointer.
     We restore the caller’s [[root]] words as each move finishes. *)
-From Backend Require BufferedBase BufferedFrame FixedSender BufferedRecovery SelectRuntime
+From Backend Require BufferedAccess BufferedHistory BufferedBase BufferedFrame FixedSender BufferedRecovery SelectRuntime
   SelectRetained LocatedNeed SelectResult SelectLocalState OpenLocated RootRecovery SelectFramed
   LocatedCuts SelectMap.
 From Stdlib Require Import String List Bool ZArith Relations Lia.
@@ -44,10 +44,10 @@ Let base := call_machine c.
 Definition resumed t parent next (dst : option target) last v := dst = None /\ last = next /\ (forall x, BufferedFrame.window c root x -> bytes v x = bytes t x) /\ FixedSender.backed c v /\
   active_frame w md os a root parent next v /\ resident w md c next v /\ SelectLocalState.live w md c next v.
 
-Theorem resume_import l site xs o m t entry parent pl rc ls K ro arrays dest k pc :
+Theorem resume_access (after : lconfig -> Prop) l site xs o m t entry parent pl rc ls K ro arrays dest k pc :
   let lf := lc_frame l in let f := lf_fn lf in let pm := lo_place lo f in
   let fresh := mkLConfig (with_store lf (refresh (lf_store lf) t)) (lc_callers l) (lc_mem l) (lc_fuel l) in
-  program_ok md ge -> BufferedBase.setup w md c root -> open_reached LinkedIR.E_boundary md ge c l -> open_replay LinkedIR.E_boundary md ge c l ->
+  program_ok md ge -> BufferedAccess.setup w md c root -> BufferedHistory.history md ge l after ->
   frame_ready l -> (forall st, let next := resume_at l site m st in
     SelectLocalState.live w md c next t /\ local_roots w md c next t K ro) -> open_site ge (config_of lo l) site ->
   map_option (arg_x ge (view pm (lf_store lf))) (site_args site) = Some xs -> LinkedIR.accepted OutsideStep ge site xs (lc_mem l) o m ->
@@ -61,15 +61,15 @@ Theorem resume_import l site xs o m t entry parent pl rc ls K ro arrays dest k p
   caller_registers m t K ro (type_of rc dest) k o ->
   (forall p, o = Ret (WPtr p) -> SelectRuntime.home_lower w K m ro t (get_reg S64 RCX t) (ptr_cap p)) ->
   exists st, let next := resume_at l site m st in
-    open_lstep OutsideStep ge lo l next /\ open_reached LinkedIR.E_boundary md ge c next /\ open_replay LinkedIR.E_boundary md ge c next /\
+    open_lstep OutsideStep ge lo l next /\ after next /\
     frame_ready next /\ fragment result a root ge lo (resumed t parent next)
       (rfast_result rc Registers (channels_of dest)) pc next t.
 Proof.
-  intros lf f pm fresh Program Ready Reach Replay Control Locals Site Args Safe Plan Ctx Framed Home Res State Back Chain Size Saved Heap Origins Scan Lock Regs Root.
-  pose proof (BufferedBase.public _ _ _ _ Ready) as G. pose proof (BufferedBase.member _ _ _ G) as Fn.
+  intros lf f pm fresh Program Ready History Control Locals Site Args Safe Plan Ctx Framed Home Res State Back Chain Size Saved Heap Origins Scan Lock Regs Root.
+  pose proof (BufferedAccess.public _ _ _ _ Ready) as G. destruct History as [Reach Replay Extend].
   pose proof Program as (V & PlainOK & Reads & Env).
   assert (Member : In (IFunc f) md).
-  { destruct (RootRecovery.open_reached_live _ _ _ _ _ V PlainOK Reads Env Fn Reach) as (state & Inv & _).
+  { destruct Reach as (state & Inv & _).
     unfold f,lf. inversion Inv; assumption. }
   destruct (here _ _ _ _ _ _ _ _ State) as (q & r & A & B & Body).
   change (Abi.lower_function (Abi.module_symbols md) f = Some q) in A. rewrite Plan in A. injection A as <-.
@@ -78,19 +78,21 @@ Proof.
   { intros d kind off Class At. assert (Eq : pm = allocated_placement f pl rc).
     { change (function_placement (Abi.module_symbols md) f = allocated_placement f pl rc). unfold function_placement. now rewrite Plan,Ctx. }
     rewrite Eq in Class,At. exact (SelectInv.slots _ _ _ _ _ _ _ _ State pl rc d kind off Plan Ctx Class At). }
-  pose proof (LinkedIR.packet_ok _ _ _ _ (proj2 Safe (conj (proj1 Replay) (proj1 (proj2 Replay))))) as Packet.
+  pose proof (LinkedIR.packet_ok _ _ _ _ (proj2 Safe Replay)) as Packet.
   destruct (bind_packet (LinkedIR.accepted OutsideStep) md ge l site xs m t Site Args o root parent pl rc dest K ro k Safe V Member Plan Ctx
     (bounds_at _ _ _ _ _ _ _ _ State) Body Slots Home Res Packet Regs) as (st & Move & Pending).
-  destruct (RootRecovery.open_replay_import _ _ _ _ _ _ _ _ _ V PlainOK Reads Env Fn Replay Move Safe) as (Actual & Step & After).
   set (next := resume_at l site m st) in *.
-  pose proof (RootRecovery.import_cut _ _ _ _ _ site st m Program Fn Reach (proj2 (site_instruction _ _ _ Site))) as Empty. fold next in Empty.
-  pose proof (proj2 (RootRecovery.import_pointer _ _ _ _ _ _ _ V PlainOK Reads Env Fn Reach Site Step)) as Keep.
+  assert (Project : forall F : OpenIR.effect, (forall s args r mem, LinkedIR.accepted OutsideStep ge s args (lc_mem l) r mem -> F ge s args (lc_mem l) r mem) -> open_lstep F ge lo l next).
+  { intros F Sub. clearbody next. destruct Move; [now apply located_core|].
+    eapply located_import; [eassumption|eassumption|eassumption|apply Sub; eassumption|eassumption..]. }
+  pose proof (Project OutsideStep (fun _ _ _ _ h => proj1 h)) as Actual.
+  pose proof (Project LinkedIR.E_boundary (fun _ _ _ _ h => proj2 h Replay)) as Step.
+  pose proof (RootRecovery.import_cut_history md l site st m ltac:(destruct Reach as (state & I & _); now exists state) (proj2 (site_instruction _ _ _ Site))) as Empty. fold next in Empty.
+  pose proof (proj2 (RootRecovery.import_pointer_history _ _ _ _ _ _ V PlainOK Reads Env Reach Site Step)) as Keep.
   assert (Control' : frame_ready next).
   { destruct Control as (_ & Names & Fuel & _). split; [reflexivity|]. split; [exact Names|]. split; [exact Fuel|intros; discriminate]. }
   exists st. split; [exact Actual|]. split.
-  { destruct Reach as (fuel & init & first & Neg & Start & Path). exists fuel,init,first. split; [exact Neg|].
-    split; [exact Start|eapply rt_trans; [exact Path|now apply rt_step]]. }
-  split; [exact After|].
+  { destruct (proj2 Safe Replay) as [_ _ Ok Persist _]. exact (Extend next Step Persist Ok). }
   split; [exact Control'|].
   assert (World : retained_on w md c next t K ro arrays).
   { destruct Heap as (last & Eq & Heap). destruct Heap. rewrite Eq in *. constructor; assumption. }
@@ -106,16 +108,16 @@ Proof.
     lc_callers next = lc_callers before -> mapped v = mapped t -> lf_fn (lc_frame next) = lf_fn (lc_frame before) ->
     local_bytes parent t v -> active_frame w md os a root parent next v).
   { intros before v Old Active CS Map FnEq Bytes.
-    destruct (BufferedBase.limits _ _ _ (BufferedBase.public _ _ _ _ Ready)) as (_ & Apart & _).
+    destruct (BufferedAccess.limits _ _ _ (BufferedAccess.public _ _ _ _ Ready)) as (_ & Apart & _).
     destruct (chain_bounds _ _ _ _ _ _ Chain) as (High & Lim & TLS).
-    pose proof (proj1 (BufferedBase.private_root _ _ _ _ Ready)).
-    destruct (BufferedBase.private_root _ _ _ _ Ready) as (_ & _ & Thread & Limit & _).
+    pose proof (proj1 (BufferedAccess.private_root _ _ _ _ Ready)).
+    destruct (BufferedAccess.private_root _ _ _ _ Ready) as (_ & _ & Thread & Limit & _).
     eapply keep_frame_metadata; [|lia|exact Old|exact Active|exact CS|exact Map|exact FnEq|exact Bytes].
-    apply (private_metadata_by _ _ _ _ _ (BufferedBase.preserve _ _ _ G)).
+    apply (private_metadata_by _ _ _ _ _ (BufferedAccess.preserve _ _ _ G)).
     exact (outer_change c parent t v ltac:(unfold within;lia) Map Bytes). }
   destruct dest as [[d|d]|p d|]; cbn [home_of binding_of] in Home,Res; try contradiction.
   - assert (Roots : resident w md c next t).
-    { refine (BufferedRecovery.recover_roots w md c root l site st m t entry parent pl rc ls K ro arrays [] 0 (BufferedBase.private_root _ _ _ _ Ready) (fun n A B C => proj2 (Keep n A B C)) Homes Plan Ctx
+    { refine (BufferedRecovery.recover_roots w md c root l site st m t entry parent pl rc ls K ro arrays [] 0 (BufferedAccess.private_root _ _ _ _ Ready) (fun n A B C => proj2 (Keep n A B C)) Homes Plan Ctx
         Framed Frame Chain Size Saved World Scan Lock _ (at_cut _ _ _ _ _ _ _ Empty)).
       intros n Class _. rewrite Res. destruct d as [d|]; [|easy]. intros [Eq|[]]. subst n.
       assert (Temp : In (d,if temp_is_w rc d then W else L) (pm_temps pm)) by
@@ -131,7 +133,7 @@ Proof.
          { eapply KeepFrame; [exact State|exact (Write h)|reflexivity|reflexivity|reflexivity|].
            exact (private_slot _ _ _ _ (get_reg S64 RDX t) Good Frame). }
          split; [reflexivity|]. split; [reflexivity|]. split; [apply Older;exact (private_slot _ _ _ _ (get_reg S64 RDX t) Good Frame)|]. split; [exact Back|]. split; [exact Current|].
-         eapply adapter_scalar_roots with (z:=get_reg S64 RDX t); [exact Live|exact Ready|exact Control'|exact Empty|exact Roots|exact Plan|exact Ctx|exact Current|
+         eapply scalar_access with (z:=get_reg S64 RDX t); [exact Live|exact Ready|exact Control'|exact Empty|exact Roots|exact Plan|exact Ctx|exact Current|
            exact Frame|exact Good|exact Cell|reflexivity|reflexivity|reflexivity|reflexivity|exact Origins|exact Program|exact Member|].
          destruct Home as [(r & Get & _)|(i & _ & Slot & Place & Temp)]; [congruence|].
          rewrite At in Slot. injection Slot as <-. exists n,(if temp_is_w rc n then W else L). auto. }
@@ -139,12 +141,12 @@ Proof.
     intros dst last v (-> & -> & Active & Bytes & Map & BP). split; [reflexivity|]. split; [reflexivity|].
     split; [intros;now rewrite Bytes|]. split; [unfold FixedSender.backed; rewrite Map; exact Back|]. split.
     + eapply KeepFrame; [exact State|exact Active|reflexivity|exact Map|reflexivity|intros p Away; now rewrite Bytes].
-    + split; [|exact (Registers _ Bytes BP)]. eapply RootRecovery.register_roots; [exact (BufferedBase.preserve _ _ _ G)|exact Roots|intros; discriminate|exact Bytes|exact Map|exact BP].
+    + split; [|exact (Registers _ Bytes BP)]. eapply RootRecovery.register_roots; [exact (BufferedAccess.preserve _ _ _ G)|exact Roots|intros; discriminate|exact Bytes|exact Map|exact BP].
   - destruct Pending as [(cap & Ret & Read) Pending].
     assert (Temp : In (d,P) (pm_temps pm)) by
       (destruct Home as [(r & i & _ & _ & _ & _ & _ & T)|(e & i & _ & _ & _ & _ & _ & _ & _ & T)]; exact T).
     assert (Roots : resident_with [d] w md c next t).
-    { refine (BufferedRecovery.recover_roots w md c root l site st m t entry parent pl rc ls K ro arrays [d] 0 (BufferedBase.private_root _ _ _ _ Ready) (fun n A B C => proj2 (Keep n A B C)) Homes Plan Ctx
+    { refine (BufferedRecovery.recover_roots w md c root l site st m t entry parent pl rc ls K ro arrays [d] 0 (BufferedAccess.private_root _ _ _ _ Ready) (fun n A B C => proj2 (Keep n A B C)) Homes Plan Ctx
         Framed Frame Chain Size Saved World Scan Lock _ _).
       - intros n Class Old. rewrite Res. exact Old.
       - intro Active. split; [exact Active|]. eexists. split; [exact Read|exact (Root _ Ret)]. }
@@ -156,7 +158,7 @@ Proof.
          assert (Current : active_frame w md os a root parent next (install_pair parent e off h t)).
          { eapply KeepFrame; [exact State|exact (Write h)|reflexivity|reflexivity|reflexivity|exact Local]. }
          split; [reflexivity|]. split; [reflexivity|]. split; [exact (Older _ Local)|]. split; [exact Back|]. split; [exact Current|].
-         eapply adapter_pointer_roots with (mid:=install_slot parent e h t); [exact Live|exact Temp|exact Ready|exact Control'|exact Empty|exact Roots|
+         eapply pointer_access with (mid:=install_slot parent e h t); [exact Live|exact Temp|exact Ready|exact Control'|exact Empty|exact Roots|
            exact Plan|exact Ctx|exact Current|exact Low|exact Frame|exact Ok|reflexivity|reflexivity|exact Local|reflexivity|reflexivity|
            exact Origins|exact Program|exact Member| | |].
          { intros i Al Away. refine (spill_other parent t e (get_reg S64 RDX t) i _ Al (slot_align _ _ _ _ Good)).
@@ -172,11 +174,11 @@ Proof.
     assert (Current : active_frame w md os a root parent next v).
     { eapply KeepFrame; [exact State|exact Active|reflexivity|exact Map|reflexivity|exact Local]. }
     split; [reflexivity|]. split; [reflexivity|]. split; [exact (Older _ Local)|]. split; [unfold FixedSender.backed; rewrite Map; exact Back|]. split; [exact Current|].
-    eapply adapter_pointer_roots with (mid:=t); [exact Live|exact Temp|exact Ready|exact Control'|exact Empty|exact Roots|exact Plan|exact Ctx|exact Current|exact Low|
+    eapply pointer_access with (mid:=t); [exact Live|exact Temp|exact Ready|exact Control'|exact Empty|exact Roots|exact Plan|exact Ctx|exact Current|exact Low|
       exact Before|exact Slot|reflexivity|reflexivity|exact Local|exact Bytes|exact Map|exact Origins|exact Program|exact Member|reflexivity|reflexivity|reflexivity].
   - destruct Home as (Temp & Wide & Home). destruct Pending as [Clear Write].
     assert (Roots : resident w md c next t).
-    { refine (BufferedRecovery.recover_roots w md c root l site st m t entry parent pl rc ls K ro arrays [] 0 (BufferedBase.private_root _ _ _ _ Ready) (fun n A B C => proj2 (Keep n A B C)) Homes Plan Ctx
+    { refine (BufferedRecovery.recover_roots w md c root l site st m t entry parent pl rc ls K ro arrays [] 0 (BufferedAccess.private_root _ _ _ _ Ready) (fun n A B C => proj2 (Keep n A B C)) Homes Plan Ctx
         Framed Frame Chain Size Saved World Scan Lock _ (at_cut _ _ _ _ _ _ _ Empty)).
       intros n Class _. rewrite Res. intros [Eq|[]]. subst n.
       unfold pm,lo,layout_of in Temp. rewrite LocatedNeed.allocated_inventory in Temp.
@@ -192,7 +194,7 @@ Proof.
       * split; [reflexivity|]. split; [reflexivity|]. split; [intros;reflexivity|]. split; [exact Back|]. split.
         -- eapply KeepFrame; [exact State|exact Write|reflexivity|reflexivity|reflexivity|intros x Away; reflexivity].
         -- split; [|apply Registers; destruct r,p; reflexivity].
-           eapply RootRecovery.register_roots; [exact (BufferedBase.preserve _ _ _ G)|exact Roots|intros; discriminate|reflexivity|reflexivity|destruct r,p; reflexivity].
+           eapply RootRecovery.register_roots; [exact (BufferedAccess.preserve _ _ _ G)|exact Roots|intros; discriminate|reflexivity|reflexivity|destruct r,p; reflexivity].
     + destruct Write as (e & At & Good & Cell & Write). specialize (Write h).
       unfold slot_store,with_slot. rewrite At.
       assert (Ok : slot_ok rc parent (extracted p h t) e) by (destruct Good; constructor; assumption).
@@ -203,8 +205,15 @@ Proof.
         (set_bytes (write_at S64 (bytes t) (at_slot parent e) (get_reg S64 RAX (extracted p h t))) (extracted p h t))).
       { eapply KeepFrame; [exact State|exact Write|reflexivity|reflexivity|reflexivity|].
         exact (private_slot _ _ _ _ (get_reg S64 RAX (extracted p h t)) Good Frame). }
-      split; [exact Current|]. eapply adapter_scalar_roots with (z:=get_reg S64 RAX (extracted p h t));
+      split; [exact Current|]. eapply scalar_access with (z:=get_reg S64 RAX (extracted p h t));
         [exact Live|exact Ready|exact Control'|exact Empty|exact Roots|exact Plan|exact Ctx|exact Current|exact Frame|exact Good|exact Cell|
          reflexivity|reflexivity|reflexivity|reflexivity|exact Origins|exact Program|exact Member|].
       destruct Home as (i & Slot & Place). rewrite At in Slot. injection Slot as <-. exists d,(lane_class p). auto.
-Qed. End Resume.
+Qed.
+
+Definition resume_import l site xs o m t entry parent pl rc ls K ro arrays dest k pc
+    (P : program_ok md ge) (R : BufferedBase.setup w md c root) Reach Replay :=
+  resume_access _ l site xs o m t entry parent pl rc ls K ro arrays dest k pc P
+    (BufferedAccess.prepared _ _ _ _ R) (BufferedHistory.ordinary md ge c l P
+      (BufferedBase.member _ _ _ (BufferedBase.public _ _ _ _ R)) Reach Replay).
+End Resume.

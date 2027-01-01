@@ -524,7 +524,7 @@ AMD64 = Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Asm Amd64Xmm Amd64Tota
   BufferedTrace BufferedTransmit BufferedScalar BufferedChildFixed \
   BufferedScanGetter BufferedLocalGetterRow BufferedInstalled BufferedGuard \
   BufferedFreeSetup BufferedSplitRestore BufferedHandoff BufferedLibraryTransmit \
-  BufferedCross BufferedSplitMoves BufferedFreeResume BufferedLibraryPacket \
+  BufferedCross BufferedHistory BufferedSplitMoves BufferedFreeResume BufferedLibraryPacket \
   BufferedSilent BufferedPointer BufferedSplitProtect BufferedSendLinks \
   BufferedSend BufferedWide BufferedChildTarget BufferedChildCore \
   BufferedGetCall BufferedSetup BufferedSplitDelivery BufferedFreeExit \
@@ -579,7 +579,7 @@ AMD64 = Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Asm Amd64Xmm Amd64Tota
   ConvertedCut RemoteCell RemoteJoint RemoteCompatible RemoteCursor \
   ConvertedLive ConvertedExit RemoteSnapshot RemoteGrant RemoteAllocation RemoteStore RemotePoll ConvertedEdge RemoteBranch RemoteLoad RemoteOffset RemoteRows RemoteHistory RemoteConsumer \
   ConvertedLocal ConvertedInvoke ConvertedChild ConvertedReturn ConvertedResume \
-  ConvertedScalar ConvertedBranch RemoteWide \
+  ConvertedScalar ConvertedBranch RemoteWide RemoteReturn RemoteExternal \
   SetjmpExit SetjmpResult SetjmpExitLoop ResultRow ResultArea ResultExit ResultRun \
   ResultCheck ResultCheckRun \
   ServiceCopy ServiceBack ServiceCaller ServiceSetup ServiceGuard ServiceNext ServiceGuardControl ServiceDispatch ServiceBranch ServiceFirst ServicePrefix \

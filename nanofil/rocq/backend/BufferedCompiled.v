@@ -1,7 +1,7 @@
 (** A function entered through an adapter can call a fixed function in another file without
     entering a local [[thunk]]. We follow that call to the provider's fast
     entry and restore the private caller when the provider returns. *)
-From Backend Require BufferedBase BufferedOrigin BufferedSplitReturn SelectSuspended SelectRelease
+From Backend Require BufferedInvoke RootDelivery History BufferedBase BufferedOrigin BufferedSplitReturn SelectSuspended SelectRelease
   ImageRedirectPacket SelectImportSegment Ledger SelectIndirectExit Joint JointInvariant JointFamilies
   NextChoice ImageViews DirectManifest LibraryOffer ImageRedirect SelectOutsideForm CallerCut SelectRun
   BufferEntry ImagePolicy FastStatic FastOffer FastRoom LiveReturn SendCut PacketChoice FileCuts
@@ -66,7 +66,7 @@ Variable a : addresses (rt A) (output_lines os).
 Variable mode : routing a.
 Hypothesis Listing : A = File md (output_lines os) (rt A) a ge (table A).
 Hypothesis Policy : policy_of mode = policy_of (SendCut.mode (extra:=extra) raw V providers (JointFamilies.ptr arms) locate units relocate root first evidence Linker Services i D how).
-Lemma cross x sig j pair base l site pl rc s u start v p xs zs dest initial :
+Lemma cross_by inv (rel : function_call -> lconfig -> nat -> machine -> Prop) x sig j pair base l site pl rc s u v p xs zs dest :
   let f := lf_fn (lc_frame l) in let args := site_args site in let n := site_name site in
   let symbol := SelectOutsideForm.target n sig in let pc := S p in
   let pop := import_pop args in let k := address_of a pc in
@@ -76,9 +76,19 @@ Lemma cross x sig j pair base l site pl rc s u start v p xs zs dest initial :
   provider n = Some j -> fast_object (ImageViews.shared_world V) n = Some pair ->
   outside_name md n -> Abi.call_signature (site_result site) args = Some sig ->
   CallerCut.cut (extra:=extra) raw V providers i D how c l site xs ->
-  BufferedOrigin.buffered c = true -> BufferedBase.current w md os a how ge (BufferedBase.support w md os a mode) [] c base initial start u ->
-  open_reached E md ge c l -> Ledger.account w (call_memory c) (lc_mem l) ->
-  open_reached LinkedIR.E_boundary md ge c l -> open_replay LinkedIR.E_boundary md ge c l ->
+  (forall last pos z, rep os md inv c last pos z -> rel c last pos z) ->
+  (forall b, let inner := SelectImport.invoke b xs (lc_mem l) v k in
+    external_site ge (config_of lo l) site -> fn_ret (callee b) = Abi.result_ret (site_result site) ->
+    map fst (fn_params (callee b)) = map arg_class args -> packet_bytes inner = pop -> pop mod 16 = 0 ->
+  exists F D thread, outer F = call_machine c /\ continuation F = k /\ wire F = args_of (callee b) /\
+    valid_context w F inner /\ registered_at w thread inner F D /\ entered F w inner /\ BufferedOrigin.fast w md c how F inner /\
+    forall r o m, LinkedIR.accepted E ge site xs (lc_mem l) o m ->
+    History.paid w (lc_mem l) m -> SelectLibraryLocals.scoped (waiting_calls l site) (lc_mem l) m ->
+    balance w true c (lc_frame l) (lc_callers l) m ->
+    (local_objects f <> [] -> SelectLocalPrefix.declarations (site_rest site) <> [] -> forall low n, fst (local_space w) <= low ->
+      SelectLocalSpace.room (low,snd (local_space w)) (lc_mem l) n -> SelectLocalSpace.room (low,snd (local_space w)) m n) ->
+    SelectIndirectExit.returned_at F (rebind w D) inner k r site o m true ->
+    RootDelivery.advance_by (OutsideStep:=E) a c ge lo (cuts os md) (rep os md inv) result mode l pc r) ->
   resident w md c l u -> SelectLocalState.live w md c l u ->
   limit (call_machine c) <= stack u <= stack (call_machine c) -> honest w (rt A) -> active_frame w md os a base s l u -> SelectInv.frame_ready l ->
   In (IFunc f) md -> SelectSuspended.call_suffix (resume_frame_at site (lc_frame l) (lf_store (lc_frame l))) ->
@@ -91,9 +101,9 @@ Lemma cross x sig j pair base l site pl rc s u start v p xs zs dest initial :
   label_pc (output_lines os) symbol <> None -> cuts os md p = false ->
   SelectImportSegment.straight md os pc lines -> ordinary_cut os md last ->
   (forall m st, exists y, SelectDriver.site os md y (resume_at l site m st) last) ->
-  run_by mode (OutsideStep:=E) BufferEntry.owned result ge lo (cuts os md) (BufferedBase.either w md os a how E ge mode c) c (cuts os md p) l p v.
+  run_by mode (OutsideStep:=E) BufferEntry.owned result ge lo (cuts os md) rel c (cuts os md p) l p v.
 Proof.
-  intros f args n symbol pc pop k lines last Request Test Own Object Outside Sig Caller Adapter Now Actual Account Reach Replay
+  intros f args n symbol pc pop k lines last Request Test Own Object Outside Sig Caller Inject Build
     Residents Alive Range Honest State Control Member Suffix Plan Ctx Framed Depth Home Res At Given Room Prepared Bound Line Label Open Tail Done Next.
   destruct (FastStatic.resolve raw locate units relocate V providers library i D x site sig pair j Request Test Own Object Outside)
     as (b & other & point & dst & Row & Target & Named & Ret & Params & Impl & Fast & Route & Link & Found).
@@ -103,9 +113,7 @@ Proof.
     unfold reservation,typed_locations. now rewrite (mixed_classes _ _ _ _ _ _ _ _ _ Given Params). }
   assert (Site : external_site ge (config_of lo l) site) by (split; [exact (proj1 Control)|split; [exact At|exact Target]]).
   pose proof (proj1 (proj2 (proj2 (wire_layout (Abi.fast_args args))))) as Even.
-  destruct (BufferedSplitReturn.push_return (E:=E) Local w md os a ge mode c base l site b pl rc s u start v pc xs zs dest initial
-    Adapter Now Actual Account Reach Replay Residents Alive (proj2 Range) Honest State Control Member Suffix Plan Ctx Framed Depth Home Res
-    Site (mixed_values _ _ _ _ _ _ _ _ ge Given) Ret Params Given Amount Room Even Prepared Bound Tail Done Next)
+  destruct (Build b Site Ret Params Amount Even)
     as (F & childD & thread & Outer & Cont & Wire & Valid & Reg & Enter & Source & Return).
   pose proof Prepared as (_ & SP & _ & _ & _ & _ & Zero & Floor & Low & Access & _). fold pop in SP.
   assert (Push : FileCuts.pushable files i p v) by (unfold FileCuts.pushable; fold A; rewrite Listing; auto).
@@ -147,8 +155,45 @@ Proof.
     exists next. split; [exact Path|]. rewrite <- Policy. apply as_tree in Run.
     eapply SelectRun.carry_path with (root:=next); [| | |exact Run|apply rt_refl].
     + auto.
-    + intros last' pos z _ [Here Now']. split; [reflexivity|]. split; [exact Here|]. left. now exists base.
+    + intros last' pos z _ Here. now apply Inject.
     + auto.
+Qed.
+Lemma cross x sig j pair base l site pl rc s u start v p xs zs dest initial :
+  let f := lf_fn (lc_frame l) in let args := site_args site in let n := site_name site in
+  let symbol := SelectOutsideForm.target n sig in let pc := S p in
+  let pop := import_pop args in let k := address_of a pc in
+  let lines := (release pop ++ rfast_result rc Registers (channels_of dest))%list in
+  let last := (pc + length lines)%nat in
+  ImageRedirect.request x = Some (n,sig,site_result site,args) -> PacketChoice.route raw locate units relocate V providers library i x = true ->
+  provider n = Some j -> fast_object (ImageViews.shared_world V) n = Some pair ->
+  outside_name md n -> Abi.call_signature (site_result site) args = Some sig ->
+  CallerCut.cut (extra:=extra) raw V providers i D how c l site xs ->
+  BufferedOrigin.buffered c = true -> BufferedBase.current w md os a how ge (BufferedBase.support w md os a mode) [] c base initial start u ->
+  open_reached E md ge c l -> Ledger.account w (call_memory c) (lc_mem l) ->
+  open_reached LinkedIR.E_boundary md ge c l -> open_replay LinkedIR.E_boundary md ge c l ->
+  resident w md c l u -> SelectLocalState.live w md c l u ->
+  limit (call_machine c) <= stack u <= stack (call_machine c) -> honest w (rt A) -> active_frame w md os a base s l u -> SelectInv.frame_ready l ->
+  In (IFunc f) md -> SelectSuspended.call_suffix (resume_frame_at site (lc_frame l) (lf_store (lc_frame l))) ->
+  Abi.lower_function sy f = Some pl -> allocated_context sy f pl = Some rc ->
+  rc_framed rc = true -> SelectRep.depth rc mod 16 = 0 -> home_of (lo_place lo f) rc dest -> site_result site = binding_of rc dest ->
+  call_at l site -> mixed rc s u (view (lo_place lo f) (lf_store (lc_frame l))) (fun lw cap => forall K ro,
+    active_demands w md c l u K ro -> home_lower w K (lc_mem l) ro u lw cap) args xs zs ->
+  0 <= pop <= stack_slack - 16 -> ImageRedirectPacket.prepared s u args zs k v ->
+  (pc < List.length (output_lines os))%nat -> nth_error (output_lines os) p = Some (ins0 "call" [sym symbol]) ->
+  label_pc (output_lines os) symbol <> None -> cuts os md p = false ->
+  SelectImportSegment.straight md os pc lines -> ordinary_cut os md last ->
+  (forall m st, exists y, SelectDriver.site os md y (resume_at l site m st) last) ->
+  run_by mode (OutsideStep:=E) BufferEntry.owned result ge lo (cuts os md) (BufferedBase.either w md os a how E ge mode c) c (cuts os md p) l p v.
+Proof.
+  intros f args n symbol pc pop k lines last Request Test Own Object Outside Sig Caller Adapter Now Actual Account Reach Replay
+    Residents Alive Range Honest State Control Member Suffix Plan Ctx Framed Depth Home Res At Given Room Prepared Bound Line Label Open Tail Done Next.
+  refine (cross_by (BufferedInvoke.indexed (how:=how) w md os a ge base E mode) _ x sig j pair base l site pl rc s u v p xs zs dest
+    Request Test Own Object Outside Sig Caller _ _ Residents Alive Range Honest State Control Member Suffix Plan Ctx Framed Depth Home Res At Given Room Prepared Bound Line Label Open Tail Done Next).
+  - intros last' pos z [Here Now']. split; [reflexivity|]. split; [exact Here|]. left. now exists base.
+  - intros b inner Site Ret Params Amount Even.
+    exact (BufferedSplitReturn.push_return (E:=E) Local w md os a ge mode c base l site b pl rc s u start v pc xs zs dest initial
+      Adapter Now Actual Account Reach Replay Residents Alive (proj2 Range) Honest State Control Member Suffix Plan Ctx Framed Depth Home Res
+      Site (mixed_values _ _ _ _ _ _ _ _ ge Given) Ret Params Given Amount Room Even Prepared Bound Tail Done Next).
 Qed.
 End Image.
 End PrivateRoots.
