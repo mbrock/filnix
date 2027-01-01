@@ -34,10 +34,10 @@ Variable D : footprint.
 Let A := files i.
 Let w := active_world V i D.
 Variable site : call_site.
-Variable sig : Z.
+Variable sig : sigref.
 Let n := site_name site.
 Let args := site_args site.
-Let tag := SigNumber sig.
+Let tag := sig.
 Variable entry send : nat.
 Let p := (send + List.length (SelectThunkPacket.setup args))%nat.
 Let k := address_of (addr A) (S p).

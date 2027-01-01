@@ -30,10 +30,10 @@ Let A := files i.
 Let w := at_file V i.
 Let L := links files provider.
 Variable site : call_site.
-Variable sig : Z.
+Variable sig : sigref.
 Let n := site_name site.
 Let args := site_args site.
-Let tag := SigNumber sig.
+Let tag := sig.
 Let t := SelectLibrarySpan.symbol_for n tag.
 Variable entry send : nat.
 Let p := (send + List.length (SelectThunkPacket.setup args))%nat.
@@ -49,7 +49,7 @@ Proof.
   destruct (provider n) as [j|]; [|discriminate]. destruct (find_fn (env A) n); [discriminate|].
   destruct (fast_object w n), (function_lower w n); try discriminate.
   destruct (label_pc (code A) t) as [e|]; [|discriminate]. destruct (relocate i t); [|discriminate].
-  destruct (Abi.call_symbol_signature _ _) as [[s|]|]; try discriminate.
+  destruct (Abi.call_symbol_signature _ _) as [s|]; try discriminate.
   destruct (find_fn (env (files j)) n) as [[f|]|]; try discriminate.
   destruct (SelectLibrarySpan.send_pc (code A) n tag args e) as [pos|] eqn:Eq; [|discriminate].
   exists e,pos. now split.
@@ -70,27 +70,24 @@ Lemma static : exists j b q r base,
   find_fn (env A) n = None /\ external_target (env A) n = true /\ is_free_name n = false /\
   DirectProvider.unambiguous (program A) n = true /\ remote A n = true /\
   relocate j symbol = Some y /\ relocate i t = Some (address_of (addr A) entry) /\
-  Abi.call_signature (site_result site) args = Some sig.
+  Abi.call_symbol_signature (site_result site) args = Some sig.
 Proof.
   pose proof Check as Test. unfold check in Test. cbv zeta in Test. fold n args tag t A w symbol in Test.
   rewrite At,Send in Test. destruct (provider n) as [j|] eqn:Owner; [|discriminate].
   destruct (find_fn (env A) n) eqn:No; [discriminate|]. destruct (fast_object w n) eqn:Fast; [discriminate|].
   destruct (function_lower w n) as [base|] eqn:Base; [|discriminate].
-  destruct (relocate i t) as [x|] eqn:Rel; [|discriminate]. destruct (Abi.call_symbol_signature _ _) as [[s|]|] eqn:Sig; try discriminate.
+  destruct (relocate i t) as [x|] eqn:Rel; [|discriminate]. destruct (Abi.call_symbol_signature _ _) as [s|] eqn:Sig; try discriminate.
   set (B := files j) in *. destruct (find_fn (env B) n) as [[f|]|] eqn:Found; try discriminate.
   destruct (BufferEntry.label f) as [key|] eqn:Label; [|discriminate].
   destruct (label_pc (code B) symbol) as [q|] eqn:Pc; [|discriminate].
   rewrite !andb_true_iff in Test.
   destruct Test as [[[[[[[[[[[[[[[[Ne Tag] Unique] Addr] Ext] Free] Name] Shape] Compat] Get] Gu] Key] U] Dest] Remote] Target] Here].
   destruct Compat as [Compat Named].
-  apply Z.eqb_eq in Tag,Addr. subst s x. apply negb_true_iff in Free.
+  apply same_tag_eq in Tag. apply Z.eqb_eq in Addr. subst s x. apply negb_true_iff in Free.
   unfold DirectProvider.located_at in Target. destruct (relocate j symbol) as [y|] eqn:To; [|discriminate].
   apply Z.eqb_eq in Target. subst y.
   apply negb_true_iff in Ne. assert (Diff : i <> j) by (rewrite <- Fin.eqb_eq; congruence).
   apply term_eqb_eq in Name. apply String.eqb_eq in Key. subst key.
-  assert (Code : Abi.call_signature (site_result site) args = Some sig).
-  { unfold Abi.call_symbol_signature in Sig. destruct (Abi.call_signature _ _) as [z|]; [|discriminate].
-    destruct (z =? Abi.never_signature); [destruct (Abi.word_codes _ _); discriminate|]. now injection Sig as ->. }
   unfold getter in Get. cbv zeta in Get. fold A B in Get.
   set (gs := getter_symbol (name_text n)) in Get.
   destruct (symbol_address (rt A) gs) as [g|] eqn:G; [|discriminate Get].

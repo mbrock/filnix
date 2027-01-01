@@ -87,7 +87,7 @@ Proof.
       (proj1 (proj1 (SelectRuntime.ready_at _ _ _ Ok))) Start
       (SelectTyped.typed_call w md Valid ge d fuel init initial Base Ok Neg Start) l Reach). }
   pose proof (environment_base _ _ _ Env) as Base.
-  destruct (DirectFrame.seeded (extra:=extra) L w md os a ge m s false Valid Plain Reads Built Unique Honest Typed Family Base) as [Seed Run].
+  destruct (DirectFrame.seeded (extra:=extra) L w md os a ge m s true Valid Plain Reads Built Unique Honest Typed Family Base) as [Seed Run].
   set (normal := inv_by w md os a ge true m).
   set (pending := fun d => inv_at_by w md os a ge true m [d]).
   set (track := fun inv => tracking E md ge (fun _ => True) (Lift.recorded (extra:=extra) w L inv)).
@@ -144,8 +144,8 @@ Proof.
     - apply (Carry normal _ _ _ (fun _ _ _ h => or_introl h) _ Trace Actual).
       assert (Closed : SelectScope.closed_calls md s = true).
       { rewrite SelectScope.all_functions in Family.
-        destruct (proj2 (SelectScope.whole (family_with true false) md) (conj Plain (conj Reads Family))) as (_ & _ & Closed & _). exact Closed. }
-      refine (call_preserving (OutsideStep:=E) w md os a ge (fun _ _ _ => false) true false Built Unique Typed Valid s Family
+        destruct (proj2 (SelectScope.whole (family_with true true) md) (conj Plain (conj Reads Family))) as (_ & _ & Closed & _). exact Closed. }
+      refine (call_preserving (OutsideStep:=E) w md os a ge (fun _ _ _ => false) true true Built Unique Typed Valid s Family
         (ReturnCut.local (extra:=extra) L w ge) m Honest x c l pc u (SelectScope.outgoing_at _ _ _ Closed (proj1 Site) eq_refl) Call Site Cut Prefix Inv _).
       exact (LocalLine.certified files locate units relocate i m x Linked (ltac:(rewrite Policy; reflexivity)) Cert).
     - apply (Embed (track normal) _ _ _ (fun _ _ _ h => or_introl h)). exact (Other i D c os Entry Ready Built a m Eq Policy x l pc u Site Cut Prefix State Out). }

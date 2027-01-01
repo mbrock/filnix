@@ -109,7 +109,7 @@ Proof.
     rewrite !andb_true_iff in H. destruct H as [[[[ _ Free] _] _] Ex]. split; [now apply negb_true_iff in Free|].
     intros tag dst E. injection E as <- <-. exact Ex.
   - split; [|discriminate]. unfold PacketManifest.packet in H.
-    destruct (Abi.call_symbol_signature _ _) as [[sig|]|]; try discriminate.
+    destruct (Abi.call_symbol_signature _ _) as [sig|]; try discriminate.
     exact (packet_not_free i (mkCallSite n d n args [] JRetVoid) sig H).
 Qed.
 
@@ -123,6 +123,9 @@ Proof.
   intros Owner Req Route Ex Edges.
   { unfold Joint.edges in Edges. fold fast in Edges. destruct (fast n) as [[tag dst]|] eqn:Fast; [|exact Edges].
     specialize (Ex tag dst eq_refl). unfold PacketChoice.route,LibraryChoice.check,DirectCheck.route in Route.
+    pose proof (PacketChoice.numeric x) as Num. rewrite Req in Num.
+    destruct (PacketChoice.packet_request x) as [[[[name [s|]] res] ys]|]; try discriminate.
+    injection Num as <- <- <- <-.
     rewrite Req in Route. fold owner fast in Route. rewrite Owner,Fast in Route.
     apply andb_true_iff in Route as [_ Route]. change (fast_object (at_file V i) n = Some (tag,dst)) in Fast.
     rewrite Fast in Route. rewrite !andb_true_iff in Route. destruct Route as [[Tag _] _].
@@ -172,10 +175,19 @@ Proof.
       * destruct (Joint.edges _ _ _ _ _ _ _ _ _) eqn:Edges; [|discriminate].
         exact (propagated _ _ _ _ _ _ _ Owner Req R Ex Edges).
       * unfold Redirect.extra,Redirect.additional in S. rewrite Req in S. fold owner in S. rewrite Owner in S. discriminate.
-    + destruct (dyn i os x) eqn:Dynamic; [exact (Routed i os n op a idx p f pl rc ord eb off k Act Dynamic Owner Absent)|].
-      rewrite orb_false_l in S. pose proof (local_refused _ _ _ idx p f pl rc ord eb off (provide i) os _ Act Direct) as Refused.
-      exfalso. apply Bool.diff_true_false. rewrite <- Refused. symmetry. apply orb_true_iff.
-      apply orb_true_iff in S as [Other|Local]; [now left|right; now apply andb_true_iff in Local as [Local _]].
+    + destruct (PacketChoice.packet_request x) as [[[[m [z|r a0]] dst] ys]|] eqn:Req in S.
+      2: { assert (Same : m = n).
+           { unfold PacketChoice.packet_request,x in Req. cbn [action] in Req.
+             destruct (decode_named _) as [[[[pos d'] [|name tag]] xs]|] eqn:Dec; try discriminate.
+             injection Req as <- _ _ _. apply named_spec in Dec.
+             destruct Act; cbn [unmark invokes app] in Dec; unfold named_op in Dec; try discriminate;
+               injection Dec; intros; subst; reflexivity. }
+           subst m. rewrite Owner in S. destruct (fast_object _ _) in S; [discriminate|].
+           destruct (_ && _) eqn:Ok in S; [|discriminate]. now apply andb_true_iff in Ok as [Ok _]; apply andb_true_iff in Ok as [_ Ok]. }
+      all: destruct (dyn i os x) eqn:Dynamic; [exact (Routed i os n op a idx p f pl rc ord eb off k Act Dynamic Owner Absent)|].
+      all: rewrite orb_false_l in S; pose proof (local_refused _ _ _ idx p f pl rc ord eb off (provide i) os _ Act Direct) as Refused.
+      all: exfalso; apply Bool.diff_true_false; rewrite <- Refused; symmetry; apply orb_true_iff.
+      all: apply orb_true_iff in S as [Other|Local]; [now left|right; now apply andb_true_iff in Local as [Local _]].
 Qed.
 
 (** The induction excludes a mark on every copy of the current environment.

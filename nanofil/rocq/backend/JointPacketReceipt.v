@@ -60,7 +60,9 @@ Proof.
   destruct (NextBranch.static raw owner locate relocate V i site sig e s Built Test At Send)
     as (k & binding & point & r & obj & Hit & _ & _ & Own & _ & _ & _ & _ & _ & (_ & _ & _ & _ & Name & _) & _ & _ & Shape & _ & _ & _ & _ & _ & _ & _ & _ & Code).
   fold n in Own,Hit. fold files in Hit. rewrite Owner in Own. injection Own as <-. rewrite Row in Hit. injection Hit as <-.
-  split; [exact Name|]. split; [|now exists sig]. change (NextChoice.shape (ge_module (env (files j))) (callee b) site = true).
+  split; [exact Name|]. split.
+  2: { unfold Abi.call_symbol_signature in Code. destruct (Abi.call_signature _ _) as [z|]; [now exists z|discriminate]. }
+  change (NextChoice.shape (ge_module (env (files j))) (callee b) site = true).
   rewrite (proj1 (environment_base _ _ _ (proj2 (proj2 (proj2 (Built j)))))). exact Shape.
 Qed.
 

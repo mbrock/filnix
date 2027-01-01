@@ -7,7 +7,7 @@ From Nanofil Require Import Term Syntax Values Memory Semantics.
 From Backend Require Import Asm Plan Layout Regs Amd64Word Amd64Machine Amd64Flow
   Amd64Procedure Amd64Step Amd64ProcedureLoop Amd64File Amd64Compiled SelectTerms SelectRuntime SelectCrossEdge
   FunctionImage ImageViews SelectDriver SelectFamilies SelectInvoke MarkCall Gimso SelectRouting.
-From Backend Require Rows DirectManifest NextChoice SameFileVariadic SameFileVariadicRow
+From Backend Require JointItems Rows DirectManifest NextChoice SameFileVariadic SameFileVariadicRow
   SelectImport SelectScope Joint LibraryOffer Ownership SelectRun JointInvariant Sites RawPlan ObjectWords.
 Local Open Scope string_scope.
 Local Open Scope Z_scope.
@@ -132,21 +132,16 @@ Lemma fixed dyn : Gates_by dyn -> targets_by arm ->
 Proof.
   intros [Built Pass] Words i D c os A md ge w Entry Ready Build a m Eq Policy x l pc u Site Cut Reach Track Hit.
   destruct Entry as (_ & _ & _ & Honest & _).
-  assert (Family : SelectScope.all_on (family_with true false) md (fun _ => true) = true).
-  { pose proof (proj1 (forallb_forall _ _) Pass i (Ownership.full _ i)) as T.
-    unfold Joint.file_check_with in T. apply andb_true_iff in T as [_ T]. fold files A md in T.
-    rewrite Build in T. apply andb_true_iff in T as [_ H]. rewrite SelectScope.all_functions.
-    unfold all_in_family in *. rewrite forallb_forall in *. intros part Member. specialize (H part Member).
-    destruct part; [|discriminate]. rewrite forallb_forall in *. intros y Y. specialize (H y Y).
-    unfold Joint.selected_by in H. apply andb_true_iff in H as [H _]. now apply andb_true_iff in H as [H _]. }
+  pose proof (JointItems.family raw units V providers locate relocate library provide marks dyn arm Pass i os Build) as Family.
+  fold files A md in Family.
   pose proof (loader i os x Words Build (proj1 Site) Hit) as Load.
   apply andb_true_iff in Hit as [Hit _]. apply andb_true_iff in Hit as [Call Pick].
   eapply settle_by; [|refine
-    (SameFileVariadicRow.row files locate units relocate V L i D c false (fun _ => true)
+    (SameFileVariadicRow.row files locate units relocate V L i D c true (fun _ => true)
       (Built i) Linked Honest Family os a m Build Eq (f_equal SelectRun.leaves Policy) x l pc u eq_refl _ _ Pick Load Site Cut Reach Track)].
   - intros last j v _ [Point Done]. exists last. exact (conj (rt_refl _ _ _) (conj Point (or_introl Done))).
   - destruct (Built i) as (_ & [Plain Reads] & _). rewrite SelectScope.all_functions in Family.
-    destruct (proj2 (SelectScope.whole (family_with true false) md) (conj Plain (conj Reads Family))) as (_ & _ & Closed & _).
+    destruct (proj2 (SelectScope.whole (family_with true true) md) (conj Plain (conj Reads Family))) as (_ & _ & Closed & _).
     exact (SelectScope.outgoing_at _ _ _ Closed (proj1 Site) eq_refl).
   - unfold fam_variadic,thunk_family,thunk_for,thunk_with in Call. unfold thunk_with.
     destruct (action x); try discriminate.

@@ -36,7 +36,10 @@ Lemma resolve i D x site sig pair j : let n := site_name site in let A := files 
     direct_route L A (files h) site b r /\ find_fn (env (files h)) n = Some (Semantics.Defined (callee b)).
 Proof.
   intros n A Req Test Own Fast Outside. unfold PacketChoice.route in Test. fold owner in Test.
-  rewrite Req,Own,Fast in Test. unfold LibraryChoice.check in Test. fold owner in Test. rewrite Req,Own in Test.
+  pose proof (PacketChoice.numeric x) as Num. rewrite Req in Num.
+  destruct (PacketChoice.packet_request x) as [[[[name [s|]] res] ys]|]; try discriminate.
+  injection Num as <- <- <- <-.
+  rewrite Own,Fast in Test. unfold LibraryChoice.check in Test. fold owner in Test. rewrite Req,Own in Test.
   apply andb_true_iff in Test as [Row Route].
   destruct (DirectCheck.sound files units V i D x Route) as (other & key & tag & d & args & dst & q & Found & Object & Over).
   rewrite Req in Found. injection Found as <- <- <- <-.

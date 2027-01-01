@@ -39,7 +39,9 @@ Proof.
   unfold Joint.grant_roots in Grant. cbn zeta in Grant. rewrite Route in Grant.
   assert (Extra : Redirect.additional raw locate relocate V providers library i n sig d args = true).
   { unfold Joint.choose_route in Route. cbn zeta in Route.
-    destruct (_ && _); [discriminate|]. destruct (Joint.outside _ _); [|discriminate].
+    destruct (_ && _); [discriminate|]. destruct (Joint.outside _ _).
+    2: { rewrite PacketChoice.numeric in Req.
+         destruct (PacketChoice.packet_request x) as [[[[key [|]] dst] xs]|]; discriminate. }
     rewrite Req in Route. destruct (PacketChoice.route _ _ _ _ _ _ _ _ _).
     - destruct (DirectManifest.owner providers n);
         match type of Route with (if ?test then _ else _) = _ => destruct test; discriminate end.

@@ -8,7 +8,7 @@ From Backend Require Import Asm Plan Layout Regs Amd64Flow Amd64File Gimso Selec
   FunctionImage ImageViews SelectInvoke SelectDriver SelectFamilies SelectImportLane Amd64Compiled SelectImport.
 From Backend Require Joint PacketManifest DirectManifest Ownership NextChoice LibraryOffer NextBranch MarkRoute.
 From Backend Require Import MarkCall.
-From Backend Require JointFamilies.
+From Backend Require JointFamilies PacketChoice SelectLibrarySpan SelectStubGetter.
 Section Image.
 Context {count:nat}.
 Context {arms : JointFamilies.tests count}.
@@ -51,8 +51,23 @@ Proof.
     + destruct (MarkRoute.external_call _ _ _ idx p f pl rc ord eb off false _ Act Out) as (_ & _ & _ & _ & _ & _ & _ & Alias & _). exact Alias.
     + pose proof (Restrict i os _ _ _ _ idx p f pl rc ord eb off Act Direct) as No. fold x in No. rewrite No,orb_false_l in S.
       pose proof (MarkRoute.local_refused _ _ _ idx p f pl rc ord eb off (provide i) os _ Act Direct) as Refused.
-      exfalso. apply Bool.diff_true_false. rewrite <- Refused. symmetry. apply orb_true_iff.
-      apply orb_true_iff in S as [Other|Local]; [now left|right; now apply andb_true_iff in Local as [Local _]].
+      destruct (PacketChoice.packet_request x) as [[[[m [|r k]] dst] ys]|] eqn:Req in S.
+      2: { destruct (DirectManifest.owner _ _) in S; [|discriminate].
+           destruct (fast_object _ _) in S; [discriminate|].
+           destruct (_ && _) eqn:Ok in S; [|discriminate].
+           apply andb_true_iff in Ok as [Ok _]. apply andb_true_iff in Ok as [Span _].
+           unfold Joint.long_outside in Span. rewrite Req in Span.
+           unfold PacketChoice.packet_request,x in Req. unfold thunk_with,x in Span. cbn [action] in Req,Span.
+           destruct (decode_named _) as [[[[pos d'] [|name tag]] xs]|] eqn:Dec; try discriminate.
+           injection Req as <- -> _ _. destruct (nth_error _ _) in Span; [|discriminate].
+           apply andb_true_iff in Span as [_ Span]. apply andb_true_iff in Span as [_ Check].
+           destruct (force_pieces _) in Check; [|discriminate].
+           destruct (SelectLibrarySpan.long_spec _ _ _ _ _ _ _ _ Check) as (_ & _ & _ & _ & Getter & _).
+           destruct (SelectStubGetter.external_spec _ _ _ _ Getter) as (_ & _ & _ & Alias & _).
+           apply named_spec in Dec. destruct Act; cbn [unmark invokes List.app] in Dec; unfold named_op in Dec; try discriminate;
+             injection Dec; intros; subst; exact Alias. }
+      all: exfalso; apply Bool.diff_true_false; rewrite <- Refused; symmetry; apply orb_true_iff.
+      all: apply orb_true_iff in S as [Other|Local]; [now left|right; now apply andb_true_iff in Local as [Local _]].
 Qed.
 
 (** Two files can have the same IR environment. The getter address

@@ -32,7 +32,7 @@ Let sy := Abi.module_symbols md.
 Let lo := layout_of md.
 Theorem item {answer : FileCall.exit_contract} (mode : routing a) x c base l pc u :
   SelectCall.local_exit answer -> SelectRuntime.honest w rt -> force_pieces (module_code_allocated md) = Some os ->
-  unique_labels (output_lines os) = true -> SelectScope.all_on (family_with true false) md (fun _ => true) = true ->
+  unique_labels (output_lines os) = true -> SelectScope.all_on (family_with true true) md (fun _ => true) = true ->
   (forall ord eb off op idx d name sig args g,
     action x = Instruction ord eb off op -> decode_named (unmark op) = Some (idx,d,TEntry name (SigNumber sig),args) ->
     SelectImport.variadic_site md name g -> SelectImport.variadic_link w md a name g /\
@@ -133,7 +133,7 @@ Proof.
     destruct (SelectNamedTarget.target os md a w name g pl ctx need ws out Built Unique Find Get
       (ex_intro _ word (conj Cell Contents)) Lower Alloc KindOf)
       as (i & body & Y & Listed & Body & Permit & Read & InCode).
-    destruct (entry_forms md true false i g pl ctx Entry (SelectScope.checked_on _ _ _ _ Checks Y eq_refl) (or_introl eq_refl)) as [Ordinary|CheckBody].
+    destruct (entry_forms md true true i g pl ctx Entry (SelectScope.checked_on _ _ _ _ Checks Y eq_refl) (or_introl eq_refl)) as [Ordinary|CheckBody].
     { destruct (entry_spec _ _ _ Ordinary) as (_ & _ & _ & _ & _ & _ & _ & _ & NonVar & _). congruence. }
     destruct (SelectBodyEntry.body_spec _ _ _ CheckBody) as
       (first & bs & im & rs & Blocks & _ & [_ Paid] & _ & Image & _ & _ & _ & _ & _ & _ & _ & _ & _ & Installed & _).

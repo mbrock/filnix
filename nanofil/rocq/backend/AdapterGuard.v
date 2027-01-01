@@ -24,12 +24,14 @@ Let s := call_machine c.
 Context (public : function_call) (apc : nat) (LocalExit : SelectCall.local_exit result).
 Let run := run_by mode (OutsideStep:=E) BufferEntry.owned result ge lo cut inv public.
 
-Theorem branch pc ws alloc n fail sig generic dst base target zs entry :
+Theorem branch pc ws alloc n fail tag generic dst base target zs entry :
   let sp := stack entry in let pop := reservation ws in let bottom := sp-24-alloc in
   let p := (pc + List.length (prepare ws alloc))%nat in
-  let lines := adapter_prefix ws alloc n fail (SigNumber sig) generic in
+  let lines := adapter_prefix ws alloc n fail tag generic in
   honest w rt -> RootSaved.setup w md public c -> line_at a (caller_pc s) = Some apc -> function_lower w n = Some base ->
-  generic_header w base target -> 0 < sig < size_modulus S64 -> label_pc code generic = Some dst ->
+  generic_header w base target ->
+  (match tag with SigNumber sig => 0 < sig < size_modulus S64 | SigNever _ _ => True end) ->
+  (match tag with SigNumber _ => label_pc code generic | SigNever _ _ => Some (pc + List.length lines)%nat end) = Some dst ->
   represents_memory w entry (lc_mem l) -> tls entry = tls s -> limit entry = limit s ->
   (stack s + 8 <= tls s \/ tls s + 24 <= limit s - stack_slack) ->
   Forall2 fits_word ws zs -> SelectMixedWire.packet ws zs entry (sp+8) -> sp+8+pop <= stack s ->
@@ -46,9 +48,10 @@ Proof.
   intros sp pop bottom p lines H R Lookup Pin [_ Object] Fits Send Hist TLS Limit Apart Types Packet Top Fit Room Low Floor Map At Quiet Getter Resume.
   assert (Pos : 0 <= pop) by exact (proj1 (proj2 (proj2 (proj2 (wire_layout ws))))).
   destruct (placed_split _ _ _ _ At) as [Init Rest]. fold p in Rest. apply placed_cons in Rest as [Call Tail].
-  set (last := (S p + List.length (checks fail sig generic))%nat).
+  set (tail := save_object fail ++ match tag with SigNumber sig => SelectFastGuard.compare_lines sig generic | SigNever _ _ => [] end).
+  set (last := (S p + List.length tail)%nat).
   assert (End : (pc + List.length lines)%nat = last).
-  { unfold lines,adapter_prefix,last,p,checks. rewrite !length_app. cbn [List.length]. lia. }
+  { unfold lines,adapter_prefix,last,p,tail. rewrite !length_app. cbn [List.length]. lia. }
   rewrite End in Quiet.
   refine (RootSegment.placed_local mode public ge lo cut inv (fun d next x => d = None /\ next = l /\ SelectStubPrefix.prepared w s entry bottom (lc_mem l) n zs x)
     p l _ _ pc l entry _ (rt_refl _ _ _) Init eq_refl _ _).
@@ -70,6 +73,17 @@ Proof.
   { apply (proj1 (RootLibraryPrefix.stable _ _ _ _ R x y _ HistX ltac:(intros q Away; split; [apply By; fold s in Away; lia|now rewrite My]))). }
   destruct (Next y base My By Ry Pin A) as [BP Done]. fold sp in BP.
   destruct (linked_functions _ _ H n base Pin) as [Link Header].
+  destruct tag as [sig|r k].
+  2: { change (Some (pc + List.length lines)%nat = Some dst) in Send.
+    rewrite End in Send. injection Send as <-.
+    refine (RootSegment.placed_local mode public ge lo cut inv (fun d next v => d = None /\ next = l /\ guarded w s entry bottom (lc_mem l) n zs v)
+      last l _ tail (S p) l y (ImageLibraryLines.plain mode tail eq_refl) (rt_refl _ _ _) Tail eq_refl _ _).
+    - intros d next v j _ (-> & -> & Guard) To. change (j = last) in To. subst j. now apply Resume.
+    - intros. apply Quiet. unfold p in *. lia.
+    - apply (RootSegment.adapter_fragment LocalExit public c a ge lo _ _ _ _ _ apc (RootSaved.root _ _ _ _ R) Lookup).
+      unfold tail. eapply prefix_trace; [eapply (RootLibraryPrefix.save_checked w md public a c lo l n y _ base fail H R Pin HistY A D); fold s; try lia|].
+      { unfold accessible. rewrite My,Mx. apply Map; lia. }
+      intros z (Mz & Bytes & Keep & New & C). split; [reflexivity|]. split; [reflexivity|]. now apply Done. }
   refine (RootSegment.placed_local mode public ge lo cut inv (fun d next v => d = Some (Named generic) /\ next = l /\ guarded w s entry bottom (lc_mem l) n zs v)
     last l _ (checks fail sig generic) (S p) l y (ImageLibraryLines.plain mode (checks fail sig generic) eq_refl) (rt_refl _ _ _) Tail eq_refl _ _).
   - intros d next v j _ (-> & -> & Guard) To. change (label_pc code generic = Some j) in To.

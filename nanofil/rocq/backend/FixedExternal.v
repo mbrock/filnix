@@ -28,7 +28,7 @@ From Backend Require LibraryOffer LibraryReceipt LibrarySegment LibraryTransmit 
   LibraryBuffer LibraryPacket SelectLibrary.
 From Backend Require JointInvariant JointFamilies JointPolicy NextChoice DirectManifest Joint BufferedOrigin PacketManifest.
 From Backend Require BufferedEvent.
-From Backend Require OutsideCases FastRow.
+From Backend Require OutsideCases FastRow JointItems PacketChoice.
 From Backend Require FixedFree RuntimePath NamedRoutes Fixed JointFixed.
 Section PrivateRoots.
 Context {extra : list Values.ptr}.
@@ -72,18 +72,23 @@ Proof.
   - intros Resume Route Ok. destruct (Free i D c _ x Route Grant) as [Away Links].
     exact (FixedFree.row_by (extra:=extra) files locate units relocate V L i D c (Good i) Linked Honest Ready os a m Built Eq
       (f_equal SelectRun.leaves Policy) x l pc u Ok Resume (conj Away (conj (FreeOp i) Links)) Site Cut Prefix State).
+  - intros n r k d args j Resume Test Req Way Route Own Obj Edge.
+    refine (NamedRoutes.row (extra:=extra) raw locate units relocate V providers library provide marks start first Linked Services Gates Packet Offer Pop Redirect i D c Entry Ready os a m Built Eq Policy x l pc u Test Resume _ Site Cut Prefix State).
+    exists n,(SigNever r k),d,args. split; [exact Req|]. left. split; [exact Route|now exists j].
   - intros n sig d args Resume Test Req Cases.
-    pose proof (NamedRoutes.row (extra:=extra) raw locate units relocate V providers library provide marks start first Linked Services Gates Packet Offer Pop Redirect i D c Entry Ready os a m Built Eq Policy x l pc u Test Resume) as Other.
+    assert (Full : PacketChoice.packet_request x = Some (n,SigNumber sig,d,args)).
+    { rewrite PacketChoice.numeric in Req. destruct (PacketChoice.packet_request x) as [[[[name [|]] dst] ys]|]; inversion Req; reflexivity. }
+    pose proof (NamedRoutes.row (extra:=extra) raw locate units relocate V providers library provide marks start first Linked Services Gates Packet Offer Pop Redirect i D c Entry Ready os a m Built Eq Policy x l pc u (JointItems.extended md x (proj1 Site) Test) Resume) as Other.
     destruct Cases as [[Way [Route [j [Own _]]]]|[[Way [Route [Own Run]]]|[[Way [Route [Own Run]]]|[Way [_ Extra]]]]].
     + destruct (SelectRuntime.fast_object (ImageViews.shared_world V) n) as [pair|] eqn:Obj.
       * refine (FastRow.row (extra:=extra) raw locate units relocate V providers library provide marks start first Linked Services Gates Direct Pop i D c Entry Ready os a m Built Eq Policy x l pc u Test Resume Route _ Site Cut Prefix State).
         exists n,sig,d,args,j,pair. auto.
-      * refine (Other _ Site Cut Prefix State). exists n,sig,d,args. split; [exact Req|]. left. split; [exact Route|now exists j].
-    + refine (Other _ Site Cut Prefix State). exists n,sig,d,args. split; [exact Req|]. right. left.
+      * refine (Other _ Site Cut Prefix State). exists n,(SigNumber sig),d,args. split; [exact Full|]. left. split; [exact Route|now exists j].
+    + refine (Other _ Site Cut Prefix State). exists n,(SigNumber sig),d,args. split; [exact Full|]. right. exists sig. split; [reflexivity|left].
       exact (RuntimePath.local_path (extra:=extra) raw locate units relocate V providers library marks i D c x n sig d args Ready Req Own Route Grant (or_introl (conj Way Run))).
-    + refine (Other _ Site Cut Prefix State). exists n,sig,d,args. split; [exact Req|]. right. left.
+    + refine (Other _ Site Cut Prefix State). exists n,(SigNumber sig),d,args. split; [exact Full|]. right. exists sig. split; [reflexivity|left].
       exact (RuntimePath.local_path (extra:=extra) raw locate units relocate V providers library marks i D c x n sig d args Ready Req Own Route Grant (or_intror (conj Way Run))).
-    + refine (Other _ Site Cut Prefix State). exists n,sig,d,args. split; [exact Req|]. right. right. auto.
+    + refine (Other _ Site Cut Prefix State). exists n,(SigNumber sig),d,args. split; [exact Full|]. right. exists sig. split; [reflexivity|right]. auto.
 Qed.
 Theorem driver : Rows.fixed (extra:=extra) (JointFamilies.ptr arms) raw locate units relocate V providers start first Linked Services (JointFamilies.dyn arms) -> JointFixed.Driver (extra:=extra) (pointer:=JointFamilies.ptr arms) raw locate units relocate V providers start first Linked Services.
 Proof. intro Dynamic. exact (Fixed.fixed (extra:=extra) raw locate units relocate V providers library provide marks start first Linked Services Gates Dynamic Offer external). Qed.

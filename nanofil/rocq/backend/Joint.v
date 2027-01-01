@@ -138,6 +138,9 @@ Definition edges i n sig j := match fast_object (shared_world V) n with
         existsb (DirectCheck.strong t) ls && existsb (DirectCheck.alias ls t) ls) || edge i k) all
   end.
 Definition outside md x := thunk_with true false false false md x.
+Definition long_outside md x := match PacketChoice.packet_request x with
+  | Some (_,SigNever _ _,_,_) => thunk_with true true false false md x
+  | _ => false end.
 Definition choose_route i x := let md := program (files i) in
   if LibraryChoice.enabled raw locate relocate V providers library i && fam_free md x then release else
   if outside md x then match ImageRedirect.request x with
@@ -149,7 +152,12 @@ Definition choose_route i x := let md := program (files i) in
       | None => if LibraryMixed.runtime raw V providers locate relocate library i n sig d args
                 then thunk else generic end
     else if Redirect.extra raw locate relocate V providers library i x then redirect else reject
-  end else internal.
+  end else match PacketChoice.packet_request x with
+  | Some (n,SigNever _ _,_,_) => match owner n,fast_object (shared_world V) n with
+    | Some j,None => if long_outside md x && edge i j &&
+        PacketChoice.route raw locate units relocate V providers library i x then compiled else reject
+    | _,_ => reject end
+  | _ => internal end.
 
 (** The public adapter must reach this item's private entry. A cut in
     the adapter tail would let the driver restart with the wrong root. *)
@@ -178,7 +186,7 @@ Variable dyn : id -> list (list (list line)) -> plan_item -> bool.
     without local objects. Each other entry must account for its locals. *)
 Definition selected_by i os md x :=
   let f := fn x in
-  family_with true false md x &&
+  (family_with true false md x || long_outside md x) &&
   (match action x with
    | Entry => if variadic_func f then adapter_ok i os x else
        SelectRuntime.local_target f (context x) &&

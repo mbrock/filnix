@@ -4,7 +4,7 @@
 From Backend Require JointFamilies JointInvariant LinkedIR BufferedOrigin NextChoice DirectManifest
   LibraryOffer ImageLocalBindings JointItems ImageLibrary SelectRun Joint Rows SharedExit BufferEntry
   BufferedBase BufferedItems DirectGetter ImageRedirect PacketChoice LibraryMixed Redirect SelectFree
-  OutsideCases ImageLibraryLines BufferedSettle BufferedSilent BufferedWide BufferedPointer PacketShim.
+  BufferedTarget ImageLibraryLines BufferedSettle BufferedSilent BufferedWide BufferedPointer PacketShim.
 From Stdlib Require Import List String Bool ZArith Relations.
 From Nanofil Require Import Term Syntax Semantics ExternalMachine.
 From Backend Require Import Asm Regs Amd64Machine Amd64Flow Amd64File Amd64AuditCompiler Amd64Compiled
@@ -47,16 +47,7 @@ Variable os : list (list (list line)).
 Variable a : addresses (rt A) (output_lines os).
 Variable m : routing a.
 Let row := BufferedItems.row E w md os a ge m how c.
-Definition named x := Joint.outside md x = true /\ resumes os md x = [] /\ grant i D c how x /\
-  exists n sig d args, ImageRedirect.request x = Some (n,sig,d,args) /\
-    ((choose i x = Joint.compiled /\ PacketChoice.route raw locate units relocate V providers library i x = true /\
-      exists j, owner n = Some j /\ Joint.edges raw units V providers marks i n sig j = true) \/
-     (choose i x = Joint.thunk /\ PacketChoice.route raw locate units relocate V providers library i x = true /\ owner n = None /\
-      LibraryMixed.runtime raw V providers locate relocate library i n sig d args = true) \/
-     (choose i x = Joint.generic /\ PacketChoice.route raw locate units relocate V providers library i x = true /\ owner n = None /\
-      LibraryMixed.runtime raw V providers locate relocate library i n sig d args = false) \/
-     (choose i x = Joint.redirect /\ PacketChoice.route raw locate units relocate V providers library i x = false /\
-      Redirect.extra raw locate relocate V providers library i x = true)).
+Definition named := BufferedTarget.named (extra:=extra) raw locate units relocate V providers library marks i D c how os.
 Definition branches :=
   row (fun x => DirectGetter.accepts (provide i) os md x = true /\
     DirectGetter.supply files locate relocate V i D (BufferedOrigin.lender c) (provide i)) /\
@@ -153,10 +144,9 @@ Proof.
         discriminate (eq_trans (eq_sym Found) Strong). }
       unfold stays. rewrite Policy. exact (ImageLibrary.direct_here files locate i units relocate name q v Linked
         (ImageLocalBindings.no_override files units i name No) (ImageLocalBindings.no_outside files locate units relocate i name No) Label Range).
-    + apply (OutsideCases.split_route raw units V providers locate relocate library marks i os x _ Other).
+    + apply (BufferedTarget.split_named (extra:=extra) raw locate units relocate V providers library marks i D c how os x _ (proj1 Site) Grant Other).
       * intros Empty Route Ok. destruct (Free i D c how x Route Grant) as [Away Support].
         exact (Release x l p u inner Site Cut Prefix Start Now Path Bank (conj Ok (conj Empty (conj Away (conj (FreeOp i) Support))))).
-      * intros n sig d args Empty Outside Request Cases. apply (Named x l p u inner Site Cut Prefix Start Now Path Bank).
-        split; [exact Outside|]. split; [exact Empty|]. split; [exact Grant|]. now exists n,sig,d,args.
+      * exact (Named x l p u inner Site Cut Prefix Start Now Path Bank).
 Qed.
 End Image.

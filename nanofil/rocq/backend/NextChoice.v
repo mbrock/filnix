@@ -30,7 +30,8 @@ Definition prefix f site := let ks := map fst (fn_params f) in
   Nat.leb (List.length ks) (List.length args) && Nat.leb (List.length args) 32 &&
   forallb (fun a => match SelectPacket.arg_class a with W | L | P => true | _ => false end) args.
 Definition allowed f site := variadic_func f && BufferEntry.check f site && prefix f site &&
-  SelectLibrary.generic_capable (site_result site) (site_args site).
+  (SelectLibrary.generic_capable (site_result site) (site_args site) ||
+   SelectLibrary.long_capable (site_result site) (site_args site)).
 Lemma prefix_sound f site : prefix f site = true -> fn_ret f = Abi.result_ret (site_result site) /\
   PacketRoot.prefix_ok f (buffer_args (site_args site)).
 Proof.
@@ -143,11 +144,19 @@ Definition getter j n base := let t := getter_symbol (name_text n) in
   | Some x,Some r,None,Some y => at_pc x j r && Z.eqb y (base-16) | _,_,_,_ => false end.
 Definition getter_pc entry args := (entry + List.length
   (SelectStubPrefix.prepare (Abi.fast_args args) (SelectImportPacket.import_alloc args)))%nat.
-Definition check site sig := let n := site_name site in let tag := SigNumber sig in
+Definition same_tag a b := match a,b with
+  | SigNumber x,SigNumber y => x =? y
+  | SigNever r k,SigNever s l => (r =? s) && (k =? l)
+  | _,_ => false end.
+Lemma same_tag_eq a b : same_tag a b = true -> a = b.
+Proof using Type.
+  clear - a b. destruct a,b; cbn; try discriminate; rewrite ?andb_true_iff, !Z.eqb_eq; intuition congruence.
+Qed.
+Definition check site tag := let n := site_name site in
   let t := SelectLibrarySpan.symbol_for n tag in let ls := code A in
   match owner n,find_fn (env A) n,fast_object w n,function_lower w n,
     label_pc ls t,relocate i t,Abi.call_symbol_signature (site_result site) (site_args site) with
-  | Some j,None,None,Some base,Some entry,Some x,Some (SigNumber s) =>
+  | Some j,None,None,Some base,Some entry,Some x,Some s =>
     let B := files j in
     match find_fn (env B) n,SelectLibrarySpan.send_pc ls n tag (site_args site) entry with
     | Some (Semantics.Defined f),Some send =>
@@ -155,7 +164,7 @@ Definition check site sig := let n := site_name site in let tag := SigNumber sig
       let dest := impl_symbol 0 (name_text n) in
       match BufferEntry.label f,label_pc (code B) dest with
       | Some key,Some q => let y := address_of (addr B) q in
-        negb (Fin.eqb i j) && Z.eqb s sig && DirectProvider.unambiguous (program A) n && Z.eqb x (address_of (addr A) entry) &&
+        negb (Fin.eqb i j) && same_tag s tag && DirectProvider.unambiguous (program A) n && Z.eqb x (address_of (addr A) entry) &&
         external_target (env A) n && negb (is_free_name n) && term_eqb (fn_name f) n &&
         shape (program B) f site && (compatible_calls (program A) f && named (program A) n) &&
         getter j n base && unique (S (getter_pc entry (site_args site))) &&

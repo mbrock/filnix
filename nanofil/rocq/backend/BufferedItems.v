@@ -86,7 +86,7 @@ Proof.
     exact (Rows x l p u b S K R A N P B Ok).
 Qed.
 
-Lemma call : SelectScope.all_on (family_with true false) md (fun _ => true) = true ->
+Lemma call : SelectScope.all_on (family_with true true) md (fun _ => true) = true ->
   row (fun x => fam_call_for true md x = true /\ stays_on m (emitted x)).
 Proof.
   intros All x l p u b Site Cut Reach Start Now Path Bank [Ok Stay].

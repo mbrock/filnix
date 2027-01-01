@@ -54,7 +54,7 @@ Definition reply l site xs F W inner k v := exists o t K ro arrays,
     then carry the library's result back to the next caller cut. *)
 Theorem library_segment (mode : routing a)
     s u pc f st locals label lead rest j cs m fuel pl rc d n sig args xs zs b obj addr :
-  let tag := SigNumber sig in
+  let tag := sig in
   let code := output_lines os in let base := call_machine c in let lo := layout_of md in
   let cut := cuts os md in
   let res := binding_of rc d in let call := mkCallSite label res n args rest j in

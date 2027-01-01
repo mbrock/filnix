@@ -39,7 +39,7 @@ Proof.
 Qed.
 Lemma fast inner K ro pc :
   force_pieces (module_code_allocated md) = Some os -> unique_labels (output_lines os) = true ->
-  SelectScope.all_on (family_with true false) md (fun _ => true) = true -> program_ok md ge ->
+  SelectScope.all_on (family_with true true) md (fun _ => true) = true -> program_ok md ge ->
   SelectRuntime.honest w rt -> SelectRuntime.ready w md inner -> FixedSender.ready w md c how ->
   BufferedOrigin.fixed_buffer c = true -> FixedAnchor.anchor w md os a how c inner (call_machine inner) ->
   BufferedInitial.packet w c inner K ro -> returns_outside a c /\ BufferedBase.support w md os a route c ->
@@ -57,7 +57,7 @@ Proof.
   assert (Adapter : BufferedOrigin.buffered c = true).
   { unfold BufferedOrigin.fixed_buffer in Fixed. apply andb_true_iff in Fixed as [B _]. unfold BufferedOrigin.buffered. now rewrite B,orb_true_r. }
   rewrite <- (BufferedCut.fixed _ _ _ _ _ _ _ _ _ Fixed) in Anchor.
-  destruct (initial_item_on md os true false Built Unique _ inner pc Checks eq_refl (SelectRuntime.ready_at _ _ _ Private) At)
+  destruct (initial_item_on md os true true Built Unique _ inner pc Checks eq_refl (SelectRuntime.ready_at _ _ _ Private) At)
     as (i & pl & rc & world & Machine & (_ & (J & _ & _ & Stack & _) & _) & X & List & Ok & Start).
   set (f := call_function inner) in *.
   destruct (entry_spec _ _ _ Ok) as (b & bs & im & Blocks & Phis & Locals & Ret & [rs Shim] & Var & Pos & Fits & Words & Free & Image & Saves & Origins & Test & Params).

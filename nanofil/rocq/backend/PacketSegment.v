@@ -55,7 +55,7 @@ Hypothesis Space : SelectCrossProtect.stack_space w (BufferedOrigin.lender c).
 Local Abbreviation result := (ReturnCut.result (extra:=nil) L w ge).
 Theorem segment (mode : routing a)
     s u pc f st locals label lead rest j cs m fuel pl rc d n sig args xs zs b obj addr :
-  let tag := SigNumber sig in
+  let tag : sigref := sig in
   let code := output_lines os in let base := call_machine c in let lo := layout_of md in
   let cut := cuts os md in let record := Lift.recorded (extra:=nil) w L (inv_by w md os a ge allow_locals mode) in
   let res := binding_of rc d in let call := mkCallSite label res n args rest j in

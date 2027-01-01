@@ -32,10 +32,10 @@ Let A := files i.
 Let w := active_world V i D.
 Let pol := PacketManifest.policy (extra:=nil) raw units V providers locate relocate i D.
 Variable site : call_site.
-Variable sig : Z.
+Variable sig : sigref.
 Let n := site_name site.
 Let args := site_args site.
-Let tag := SigNumber sig.
+Let tag := sig.
 Variable entry send : nat.
 Let p := (send + List.length (SelectThunkPacket.setup args))%nat.
 Let k := address_of (addr A) (S p).
@@ -147,7 +147,9 @@ Proof.
   pose proof (ViewTransport.packet_returned V childD dst i _ _ _ _ _ _ _ Done) as Report.
   unfold PacketRoot.result in Report. fold c in Report. rewrite Adapter in Report.
   unfold buffer_args in Len. rewrite length_map in Len.
-  pose proof (LinkedExact.converted _ _ _ _ _ Len (LinkedExact.equal_result _ _ _ Ret Code)
+  unfold Abi.call_symbol_signature in Code.
+  destruct (Abi.call_signature _ _) as [z|] eqn:Result; [|discriminate].
+  pose proof (LinkedExact.converted _ _ _ _ _ Len (LinkedExact.equal_result _ _ _ Ret Result)
     (LinkedPacket.wire _ _ _ _ _ _ _ Same Cells)) as Conv.
   destruct (NextThrough.through L w (program A) origin c F thread childD (env A) (env (files dst)) site k v o t first _
     Envs Link Name Found Ret Conv Ready Space Slots Base Loan Valid Enter Survive Reg Before Account Report)

@@ -17,7 +17,8 @@ Theorem ready {count:nat} (V : @views count) D i j A B c site b xs m p u F threa
   honest w (rt A) -> generic_static W B c child ->
   built B -> defines_packet B site -> generic_route L A B site b q ->
   fn_name (callee b) = site_name site -> fn_ret (callee b) = Abi.result_ret (site_result site) ->
-  SelectLibrary.generic_capable (site_result site) (site_args site) = true ->
+  (SelectLibrary.generic_capable (site_result site) (site_args site) ||
+   SelectLibrary.long_capable (site_result site) (site_args site)) = true ->
   ImageOrigin.generic_ask w (program A) (addr A) (table A) c site b xs m p u F thread D' ->
   PacketRoot.Generic.ready W (program B) child.
 Proof.
@@ -31,8 +32,8 @@ Proof.
   assert (Adapter : PacketRoot.adapter child = true).
   { unfold PacketRoot.adapter. cbn [child invoke call_function call_label]. rewrite Var,Name,Symbol,String.eqb_refl. reflexivity. }
   assert (Ret : In (fn_ret (callee b)) [RVoid;RClass Syntax.W;RClass Syntax.L;RClass P]).
-  { rewrite Sig. unfold SelectLibrary.generic_capable in Eligible.
-    destruct (Abi.call_symbol_signature _ _) as [[z|]|]; try discriminate.
+  { rewrite Sig. unfold SelectLibrary.generic_capable,SelectLibrary.long_capable in Eligible.
+    destruct (Abi.call_symbol_signature _ _) as [[z|]|]; try discriminate;
     destruct (Abi.result_ret _) as [cl| |ks|]; try (destruct cl); try discriminate; cbn; auto. }
   assert (Same : limit (call_machine child) = limit u).
   { pose proof Enter as (_ & Low & _ & _ & Limit & Thread & _). rewrite Base in Limit,Thread.

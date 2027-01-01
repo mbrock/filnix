@@ -46,10 +46,10 @@ Variable Services : direct_services files locate V.
 Hypothesis Offer : JointFamilies.GetOffer (extra:=extra) raw locate units relocate V providers start first.
 Let pol := policy_of (JointInvariant.mode (extra:=extra) (JointFamilies.ptr arms) raw locate units relocate V providers start first Linker Services i D BufferedOrigin.ordinary).
 Variable site : call_site.
-Variable sig : Z.
+Variable sig : sigref.
 Let n := site_name site.
 Let args := site_args site.
-Let tag := SigNumber sig.
+Let tag := sig.
 Variable entry send : nat.
 Let p := (send + List.length (SelectThunkPacket.setup args))%nat.
 Hypothesis Built : forall j, built (files j).

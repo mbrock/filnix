@@ -75,7 +75,7 @@ Qed.
     resumes inside it and follows the separate pending-result rule. *)
 Theorem call_preserving {result : FileCall.exit_contract} (LocalExit : SelectCall.local_exit result)
     (route : routing a) : SelectRuntime.honest w rt -> force_pieces (module_code_allocated md) = Some os ->
-  unique_labels (output_lines os) = true -> SelectScope.all_on (family_with true false) md (fun _ => true) = true ->
+  unique_labels (output_lines os) = true -> SelectScope.all_on (family_with true true) md (fun _ => true) = true ->
   forall x c l pc u base, PacketRoot.adapter c = true -> fam_call_for true md x = true -> site os md x l pc ->
   item_start os md pc -> RootDelivery.indexed_with w md os a ge base true OutsideStep route c l pc u ->
   stays_on route (emitted x) ->
@@ -160,7 +160,7 @@ Proof.
   assert (InCall : In call (b_insts b)).
   { rewrite (proj1 (proj2 (proj2 Align))),flat_map_app. cbn [flat_map]. rewrite Src,<- !app_assoc.
     cbn [app]. apply in_or_app. right. apply in_or_app. right. now left. }
-  pose proof (checked_entry md true false _ _ _ _ _ (SelectScope.checked_on _ _ _ _ Checks Y eq_refl) ltac:(destruct (has_private_entry _); auto) NonVar) as Ok.
+  pose proof (checked_entry md true true _ _ _ _ _ (SelectScope.checked_on _ _ _ _ Checks Y eq_refl) ltac:(destruct (has_private_entry _); auto) NonVar) as Ok.
   destruct (entry_spec _ _ _ Ok) as (first & bs & im & Blocks & _ & _ & Protocol & _ & Fixed & _ & _ & _ & _ & Image & Saves & TargetOrigin & TargetSlots & Inputs).
   assert (Floor : limit (call_machine c) <= stack u).
   { destruct (RootSaved.root _ _ _ _ Setup) as (_ & (_ & _ & _ & _ & _ & Lim & _) & _).

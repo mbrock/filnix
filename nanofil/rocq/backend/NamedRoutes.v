@@ -74,14 +74,15 @@ Theorem row : JointInvariant.entry (extra:=extra) raw locate units relocate V pr
   SelectRuntime.ready w md c -> forall os (a:addresses (rt A) (output_lines os)) (mode:routing a),
   force_pieces (Regs.module_code_allocated md) = Some os -> A = File md (output_lines os) (rt A) a ge (table A) ->
   policy_of mode = policy_of (JointInvariant.mode (extra:=extra) (JointFamilies.ptr arms) raw locate units relocate V providers root first Linker Services i D BufferedOrigin.ordinary) ->
-  forall x l pc u, Joint.outside md x = true -> resumes os md x = [] ->
-  (exists n sig d args, request x = Some (n,sig,d,args) /\
+  forall x l pc u, thunk_with true true false false md x = true -> resumes os md x = [] ->
+  (exists n tag d args, PacketChoice.packet_request x = Some (n,tag,d,args) /\
     ((PacketChoice.route raw locate units relocate V providers library i x = true /\
       exists j, owner n = Some j /\ SelectRuntime.fast_object (ImageViews.shared_world V) n = None) \/
-     DirectSelect.library_path (extra:=extra) files locate units relocate V L i D c n sig d args \/
+     (exists sig, tag = SigNumber sig /\
+     (DirectSelect.library_path (extra:=extra) files locate units relocate V L i D c n sig d args \/
      (Joint.choose_route raw units V providers locate relocate library marks i x = Joint.redirect /\
       Joint.grant_roots (extra:=extra) raw units V providers locate relocate library marks i D c BufferedOrigin.ordinary x /\
-      Redirect.extra raw locate relocate V providers library i x = true))) ->
+      Redirect.extra raw locate relocate V providers library i x = true))))) ->
   site os md x l pc -> cuts os md pc = true -> reaches mode c pc u ->
   let state := tracking effect md ge (fun _ => True) (Lift.recorded (extra:=extra) w L (inv_by w md os a ge true mode)) in
   state c l pc u -> run_by mode (OutsideStep:=effect) FileCall.owned (ReturnCut.result (extra:=extra) L w ge) ge lo
@@ -103,15 +104,15 @@ Proof.
   destruct (action x) as [| |ord eb off op| |] eqn:Act; try discriminate.
   destruct (decode_named (unmark op)) as [[[[idx d] [|name tag]] args]|] eqn:Dec; try discriminate.
   destruct (nth_error _ _) as [b|] eqn:Index; [|discriminate].
-  destruct tag as [sig|r k]; [|unfold request in Req; rewrite Act,Dec in Req; discriminate].
-  assert (Request : request x = Some (name,sig,binding_of (context x) d,args)).
-  { unfold request. now rewrite Act,Dec. }
+  rename tag into sig.
+  assert (Request : PacketChoice.packet_request x = Some (name,sig,binding_of (context x) d,args)).
+  { unfold PacketChoice.packet_request. now rewrite Act,Dec. }
   rewrite Request in Req. injection Req as <- <- <- <-.
   apply named_spec in Dec. destruct (unmark_spec op (context x) (eb_label eb)) as [Lines Count].
   rewrite Dec in Lines,Count.
   apply andb_true_iff in Ok as [Permit Ok]. rewrite !andb_true_iff,Z.eqb_eq in Ok. destruct Ok as [[[[[[[Kind Linked] Depth] Dest] Input] Source] Room] Check].
   set (rc := context x) in *. set (res := binding_of rc d) in *.
-  set (target := SelectOutsideForm.target name sig) in *.
+  set (target := SelectLibrarySpan.symbol_for name sig) in *.
   set (invoke := SelectCall.direct_lines rc false (Abi.fast_args args) target).
   assert (Code : emitted x = invoke ++ rfast_result rc Plan.Registers (channels_of d)).
   { unfold emitted. rewrite Act. unfold rc in Lines. rewrite Lines. unfold named_op.
@@ -160,9 +161,19 @@ Proof.
   assert (Pm : lo_place lo (fn x) = placement_of x).
   { change (function_placement sy (fn x) = placement_of x). unfold function_placement,sy. now rewrite Plan,Ctx. }
   pose proof (import_destination_spec _ _ Dest) as Home. rewrite <- Pm in Home.
-  destruct (Abi.call_signature _ _) as [actual|] eqn:Sig; [|discriminate]. rewrite Built,!andb_true_iff,Z.eqb_eq in Check.
-  destruct Check as [[[Safe Eq] Thunk] Generic]. subst actual.
-  destruct (SelectOutsideForm.thunk_spec _ _ _ _ _ Thunk) as (Getter & entry & exit & Target & NoEntry & Out & Setup & Fast & End).
+  assert (Span : SelectStubGetter.external md (output_lines os) RefStrong name = true /\
+    SelectLibrarySpan.check_for os md name sig args rc d = true /\ exists entry,
+    label_pc (output_lines os) target = Some entry /\
+    (entry_at os md entry || variadic_thunk md (ins0 "call" [sym target])) = false).
+  { destruct sig as [z|r k].
+    - destruct (Abi.call_signature _ _) as [actual|]; [|discriminate]. rewrite Built,!andb_true_iff in Check.
+      destruct Check as [[[_ _] Thunk] Generic].
+      destruct (SelectOutsideForm.thunk_spec _ _ _ _ _ Thunk) as (Getter & entry & exit & Target & NoEntry & _).
+      exact (conj Getter (conj Generic (ex_intro _ entry (conj Target NoEntry)))).
+    - rewrite Built in Check.
+      destruct (SelectLibrarySpan.long_spec _ _ _ _ _ _ _ _ Check) as (_ & _ & _ & Span & Getter & Entry0).
+      exact (conj Getter (conj Span Entry0)). }
+  destruct Span as (Getter & Generic & entry & Target & NoEntry).
   destruct (SelectStubGetter.external_spec _ _ _ _ Getter) as (_ & NoGetter & Direct & Alias & Get & Data).
   destruct (scalar_resume os md x rc false target _ d q (Abi.fast_args args) _ (mixed_free rc (Abi.fast_args args) _) Slot Target Code) as [Len Returns].
   fold target in NoEntry. rewrite NoEntry in Returns. fold (SelectMixedCaller.invoke rc (Abi.fast_args args) target) invoke in Len.
@@ -183,7 +194,7 @@ Proof.
   pose proof (LiveRows.caller (extra:=extra) raw locate units relocate V providers library provide marks i D c atcall site xs u Pass
     Program (proj1 (proj1 (SelectRuntime.ready_at _ _ _ Ready))) AtCall Reached Waiting Alive Bank eq_refl
     (SelectMixed.mixed_values _ _ _ _ _ _ _ _ ge Given)) as CallCut.
-  destruct Paths as [(Test & j0 & Own & Obj)|[Choices|(Test & Grant & Extra)]].
+  destruct Paths as [(Test & j0 & Own & Obj)|(z & -> & Paths)].
   { unfold PacketChoice.route in Test. fold owner in Test. rewrite Request,Own,Obj in Test.
     assert (Checked : NextChoice.check files owner locate relocate V i site sig = true) by exact Test.
     destruct (NextBranch.positions raw owner locate relocate V i site sig Checked) as (e & send & Label & Send).
@@ -191,15 +202,22 @@ Proof.
     change (label_pc (code A) target = Some e) in Label. rewrite At in Label. injection Label as <-.
     destruct (NextBranch.static raw owner locate relocate V i site sig entry send All Checked At Send)
       as (j & binding & point & getter & obj & Row & Object & Pin & Owner & Miss & _ & _ & _ &
-        (_ & _ & Found & Name & Pc) & _ & _ & _ & Shape & _ & Find & Global & Free & _ & _ & _ & Rel & _).
+        (_ & _ & Found & Name & Pc) & _ & _ & _ & Shape & _ & Find & Global & Free & _ & _ & _ & Rel & Symbol).
     rewrite Name in Pc. destruct (Load site sig Checked j obj _ point Owner Pin Found Pc) as [Header _].
     unfold NextChoice.shape,NextChoice.allowed in Shape. rewrite !andb_true_iff in Shape.
-    destruct Shape as [[[[[[_ _] Pre] Capable] _] _] _].
+    destruct Shape as [[[[[[_ _] Pre] Eligible] _] _] _].
     destruct (NextChoice.prefix_sound _ _ Pre) as [Ret _].
-    change (SelectLibrary.generic_capable res args = true) in Capable.
+    change (Abi.call_symbol_signature res args = Some sig) in Symbol.
+    assert (Capable : SelectLibrarySpan.capable sig res args = true).
+    { change (SelectLibrary.generic_capable res args || SelectLibrary.long_capable res args = true) in Eligible.
+      destruct sig; cbn [SelectLibrarySpan.capable]; unfold SelectLibrary.generic_capable,SelectLibrary.long_capable in Eligible |- *;
+        rewrite Symbol in Eligible |- *; now rewrite ?orb_false_r in Eligible. }
     change (relocate i target = Some (address_of (addr A) entry)) in Rel.
     assert (InRange : (entry < List.length (output_lines os))%nat).
-    { pose proof (proj1 Setup O _ eq_refl) as First. rewrite Nat.add_0_r in First. apply nth_error_Some. congruence. }
+    { destruct (SelectLibrarySpan.checked _ _ _ _ _ _ _ Capable Generic) as
+        (dest & start & send0 & exit & adapter & srcs & _ & _ & _ & Label0 & Setup & _).
+      fold target in Label0. rewrite Target in Label0. injection Label0 as <-.
+      pose proof (proj1 Setup O _ eq_refl) as First. rewrite Nat.add_0_r in First. apply nth_error_Some. congruence. }
     assert (NoOverride : forall k r, ~ overrides files units i target k r).
     { intros k r Over. pose proof (proj1 Over) as Ne.
       destruct (proj1 Linker i target) as [(j' & q' & _ & [_ Apart] & Rel' & Only)|[[No _]|(z & h & key & _ & No & _)]].
@@ -229,15 +247,22 @@ Proof.
         exact (proj2 (proj2 (SelectPollPath.follow _ _ _ _ _ _ K m ro u Valid Plain Reads Env Ready Path Loc H))).
       - exists b. auto.
       - split; [exists (fn x),b,res,args; auto|]. exact (conj Direct (conj Alias (conj Get (conj Data Free)))).
-      - fold res. unfold SelectLibrary.generic_capable in Capable. unfold Abi.call_symbol_signature in Capable |- *.
-        rewrite Sig in Capable |- *. cbn iota in Capable |- *. destruct (sig =? Abi.never_signature); [|reflexivity].
-        destruct (Abi.word_codes _ _); discriminate.
+      - exact Symbol.
       - intros; apply Quiet; lia.
       - rewrite Len. split; [exact Moves|]. intros k J. apply Quiet. unfold SelectImportPacket.import_pop in J.
         unfold SelectCall.continuation in Len. lia.
       - rewrite Len; exact Done.
       - rewrite Len. intros; apply Next; reflexivity.
   }
+  rename z into sig. pose proof (PacketChoice.numeric x) as Numeric. rewrite Request in Numeric.
+  clear Request. rename Numeric into Request. cbn iota in Request.
+  change target with (SelectOutsideForm.target name sig) in *. clear target.
+  set (target := SelectOutsideForm.target name sig) in *.
+  destruct (Abi.call_signature _ _) as [actual|] eqn:Sig; [|discriminate]. rewrite Built,!andb_true_iff,Z.eqb_eq in Check.
+  destruct Check as [[[Safe Eq] Thunk] _]. subst actual.
+  destruct (SelectOutsideForm.thunk_spec _ _ _ _ _ Thunk) as (_ & e & exit & At0 & _ & Out & Setup & Fast & End).
+  fold target in At0. rewrite Target in At0. injection At0 as <-.
+  destruct Paths as [Choices|(Test & Grant & Extra)].
   { destruct Choices as (dst & g & Miss & OutOfImage & Symbol & OutsideGetter & NoOverride & NoBound & Branch).
     assert (TargetAt : find_fn ge name = None /\ external_target ge name = true /\ is_free_name name = false).
     { destruct Branch as [(lib & Imports & Rows)|(lib & binding & obj & Imports & Row & Find & Global & Free & _)].
@@ -364,7 +389,7 @@ Proof.
   - split; [reflexivity|]. split; [exact Local|]. split; [exact Neg|intros; discriminate].
   - repeat split; assumption.
   - intros K ro Active. exact (proj2 (proj2 (SelectPollPath.follow _ _ _ _ _ _ K m ro u Valid Plain Reads Env Ready Path Loc Active))).
-  - unfold target; congruence.
+  - rewrite Target. discriminate.
   - rewrite <- Resume,Len. split; [exact Moves|]. intros k H. apply Quiet. cbn [site_args] in H.
     unfold SelectImportPacket.import_pop in H. unfold SelectCall.continuation in Len. lia.
   - rewrite <- Resume,Len; exact Done.

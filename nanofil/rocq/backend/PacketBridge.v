@@ -35,10 +35,10 @@ Let A := files i.
 Let w := active_world V i D.
 Let pol := PacketManifest.policy (extra:=nil) raw units V providers locate relocate i D.
 Variable site : call_site.
-Variable sig : Z.
+Variable sig : sigref.
 Let n := site_name site.
 Let args := site_args site.
-Let tag := SigNumber sig.
+Let tag := sig.
 Variable entry send : nat.
 Let p := (send + List.length (SelectThunkPacket.setup args))%nat.
 Hypothesis Built : forall j, built (files j).

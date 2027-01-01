@@ -62,6 +62,17 @@ Proof.
     + destruct Answer as (why & Stop & Good). right. exists why. unfold without_return,runtime_stop. now rewrite Stop.
 Qed.
 Variable c : function_call.
+
+(** Both library calls require a numeric signature. The packet decoder
+    must therefore return the same number, not a long signature. *)
+Local Lemma numeric_packet x n sig d args :
+  ImageRedirect.request x = Some (n,sig,d,args) ->
+  PacketChoice.packet_request x = Some (n,Plan.SigNumber sig,d,args).
+Proof.
+  rewrite PacketChoice.numeric.
+  destruct (PacketChoice.packet_request x) as [[[[key [|]] dst] xs]|]; intro Req; inversion Req; reflexivity.
+Qed.
+
 (** The thunk calls through the first word of the function object.
     The library registration identifies the routine at that address. *)
 Lemma thunk : SelectSignatures.Thunk (extra:=extra) pointer raw locate units relocate V providers library below start first Linked Services i D c how.
@@ -69,7 +80,7 @@ Proof.
   intros x site b xs m p u F thread d k inner (Route & Grant & sig & Req) Entry Reg Read (r & Spec & Word).
   unfold Joint.grant_roots in Grant. cbn zeta in Grant. rewrite Route,Req in Grant.
   specialize (Grant site b xs m k u F thread d Entry Reg).
-  unfold Joint.choose_route in Route. cbn zeta in Route. rewrite Req in Route.
+  unfold Joint.choose_route in Route. cbn zeta in Route. rewrite Req,(numeric_packet _ _ _ _ _ Req) in Route.
   do 3 (match type of Route with (if ?test then _ else _) = _ => destruct test eqn:?; try discriminate end).
   2: { destruct (Redirect.extra raw locate relocate V providers library i x); discriminate. }
   destruct (DirectManifest.owner providers (site_name site)) eqn:Owner; [match type of Route with (if ?t then _ else _) = _ => destruct t; discriminate end|].
@@ -103,13 +114,14 @@ Proof.
   unfold LibraryGeneric.only in Row. rewrite term_eqb_refl in Row. injection Row as <-.
   rewrite Pin in Base. injection Base as Base. subst obj.
   destruct (Header u m Mem) as (_ & _ & _ & Word).
-  unfold Joint.choose_route in Route. cbn zeta in Route. rewrite Req in Route.
+  pose proof (numeric_packet _ _ _ _ _ Req) as Packet.
+  unfold Joint.choose_route in Route. cbn zeta in Route. rewrite Req,Packet in Route.
   do 2 (match type of Route with (if ?test then _ else _) = _ => destruct test; try discriminate end).
   match type of Route with (if ?test then _ else _) = _ => destruct test eqn:Pass end.
   2: { destruct (Redirect.extra raw locate relocate V providers library i x); discriminate. }
   destruct (DirectManifest.owner providers (site_name site)) eqn:Owner; [match type of Route with (if ?t then _ else _) = _ => destruct t; discriminate end|].
   destruct (LibraryMixed.runtime raw V providers locate relocate library i (site_name site) sig (site_result site) (site_args site)) eqn:Check; [discriminate|].
-  unfold PacketChoice.route,LibraryChoice.check in Pass. rewrite Req,Owner,Check in Pass.
+  unfold PacketChoice.route,LibraryChoice.check in Pass. rewrite Packet,Req,Owner,Check in Pass.
   change (LibraryGeneric.check raw locate relocate V providers library i (site_name site) sig (site_result site) (site_args site) = true) in Pass.
   unfold LibraryGeneric.check in Pass. rewrite Owner,Spec in Pass.
   change (fast_object (at_file V i) (site_name site) = None) in Fast.

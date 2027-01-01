@@ -81,7 +81,7 @@ Proof.
   { intros t NoneHere. change (ImagePolicy.leaves files locate relocate i fast_line t = false).
     unfold ImagePolicy.leaves. now rewrite NoneHere. }
   unfold JointInvariant.cur,JointPolicy.cursor.
-  refine (BufferedHandoff.enter files locate relocate i w c how os (family_with true false) p m _ (Good i) Build Unique
+  refine (BufferedHandoff.enter files locate relocate i w c how os (family_with true true) p m _ (Good i) Build Unique
     (eq_ind _ (fun test => test = true) Checks _ (SelectScope.all_functions _ _)) Honest Target Ready Fixed At Local a Eq _).
   intros inner q K ro Private Anchor Packet Fast Reach.
   set (result := SharedExit.at_label (extra:=extra) raw V providers i D c).

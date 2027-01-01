@@ -25,10 +25,23 @@ Let files := NextChoice.image raw owner V.
 Variable i : id.
 Let md := program (files i).
 Let enabled := LibraryChoice.enabled raw locate relocate V providers library i.
-Definition route x := match request x with
+Definition packet_request x := match action x with
+  | Instruction _ _ _ op => match decode_named (unmark op) with
+    | Some (_,d,Plan.TEntry n tag,args) => Some (n,tag,SelectImportLane.binding_of (context x) d,args)
+    | _ => None end
+  | _ => None end.
+Lemma numeric x : request x = match packet_request x with
+  | Some (n,Plan.SigNumber sig,d,args) => Some (n,sig,d,args)
+  | _ => None end.
+Proof.
+  unfold request,packet_request. destruct (action x) as [| |ord eb off op| |]; try reflexivity.
+  destruct (decode_named (unmark op)) as [[[[idx d] [|name [|]]] args]|]; reflexivity.
+Qed.
+Definition route x := match packet_request x with
   | Some (n,sig,d,args) => match owner n,SelectRuntime.fast_object (ImageViews.shared_world V) n with
     | Some _,None => NextChoice.check files owner locate relocate V i (mkCallSite n d n args [] JRetVoid) sig
-    | _,_ => LibraryChoice.check raw locate units relocate V providers library i x end
+    | _,_ => match sig with Plan.SigNumber _ => LibraryChoice.check raw locate units relocate V providers library i x
+             | _ => false end end
   | None => false end.
 (** A nested call may suspend a frame until the packet comes back.
     [PacketReceipt.resume_delivery] requires every such frame to have
@@ -46,7 +59,7 @@ Let L := NextChoice.links files owner.
 Variable D : SelectRuntime.footprint.
 Variable c : function_call.
 Hypothesis Pass : PacketManifest.providers_ok raw units V providers locate relocate = true.
-Definition packet_path x := exists n sig d args, request x = Some (n,sig,d,args) /\
+Definition packet_path x := exists n sig d args, packet_request x = Some (n,sig,d,args) /\
   forall label rest jump, NextChoice.check files owner locate relocate V i (mkCallSite label d n args rest jump) sig = true.
 (** A packet binding can change the IR lookup only for a name with
     a provider and no fast entry. All other calls keep the route
@@ -54,9 +67,9 @@ Definition packet_path x := exists n sig d args, request x = Some (n,sig,d,args)
 Lemma route_sound x : route x = true -> LibraryChoice.grant raw locate relocate V providers library i D c x ->
   DirectSelect.path files locate units relocate V L i D c x \/ packet_path x.
 Proof.
-  unfold route. destruct (request x) as [[[[n sig] d] args]|] eqn:Req; [|discriminate].
+  unfold route. destruct (packet_request x) as [[[[n sig] d] args]|] eqn:Req; [|discriminate].
   intros Test Grant. pose proof (PacketManifest.Checked raw units V providers locate relocate Pass) as Ok.
-  assert (Cases : packet_path x \/ (LibraryChoice.check raw locate units relocate V providers library i x = true /\
+  assert (Cases : packet_path x \/ ((match sig with Plan.SigNumber _ => LibraryChoice.check raw locate units relocate V providers library i x | _ => false end) = true /\
     L (env (files i)) n = DirectManifest.lookup raw V providers (env (files i)) n)).
   { destruct (owner n) as [j|] eqn:Own.
     - destruct (SelectRuntime.fast_object (ImageViews.shared_world V) n) as [[tag a]|] eqn:Fast.
@@ -65,9 +78,10 @@ Proof.
     - right. split; [exact Test|]. unfold L,NextChoice.links,DirectManifest.lookup,DirectManifest.binding_at.
       fold owner. rewrite Own. now destruct (find_fn _ _). }
   destruct Cases as [Packet|[Check Effect]]; [now right|].
-  left. exists n,sig,d,args. split; [exact Req|].
+  destruct sig as [sig|]; [|discriminate]. pose proof (numeric x) as Old. rewrite Req in Old.
+  left. exists n,sig,d,args. split; [exact Old|].
   destruct (LibraryChoice.choose raw locate units relocate V providers library i D c x Ok Check Grant)
-    as (other & tag & dst & params & R & Path). rewrite Req in R. injection R as <- <- <- <-.
+    as (other & tag & dst & params & R & Path). rewrite Old in R. injection R as <- <- <- <-.
   destruct Path as [(k & a & q & F & Over & Rows)|(a & g & Miss & More)].
   - left. exists k,a,q. split; [exact F|]. split; [exact Over|].
     intros f block r argv tag dst Out Member Block Call Fast.

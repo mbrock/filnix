@@ -8,7 +8,7 @@ From Backend Require Import Asm Regs Amd64Machine Amd64Flow Amd64File Amd64Audit
 From Backend Require AdapterEntry Joint JointFamilies JointInvariant LinkedIR BufferedOrigin PacketRoot NextChoice DirectManifest LibraryOffer
   RootKind RootCut SelectInv OpenLocated Ledger ProviderDelivery BufferEntry ImageLocalBindings DirectGetter Dispatch ImageLibraryLines
   ImageRedirect SelectFree PacketChoice LibraryMixed Redirect.
-From Backend Require AdapterCases JointItems OutsideCases Rows PacketShim.
+From Backend Require AdapterCases JointItems BufferedTarget Rows PacketShim.
 Import ListNotations.
 Section PrivateRoots.
 Context {extra : list Values.ptr}.
@@ -64,16 +64,7 @@ Definition row := row_by (fun _ => rep).
 (** A named call can reach a compiled function, a runtime thunk,
     a generic runtime entry or a registered redirect. The handler
     receives the same decision that the checker made for this item. *)
-Definition named x := Joint.outside md x = true /\ resumes os md x = [] /\ grant i D c BufferedOrigin.ordinary x /\
-  exists n sig d args, ImageRedirect.request x = Some (n,sig,d,args) /\
-    ((choose i x = Joint.compiled /\ PacketChoice.route raw locate units relocate V providers library i x = true /\
-      exists j, owner n = Some j /\ Joint.edges raw units V providers marks i n sig j = true) \/
-     (choose i x = Joint.thunk /\ PacketChoice.route raw locate units relocate V providers library i x = true /\ owner n = None /\
-      LibraryMixed.runtime raw V providers locate relocate library i n sig d args = true) \/
-     (choose i x = Joint.generic /\ PacketChoice.route raw locate units relocate V providers library i x = true /\ owner n = None /\
-      LibraryMixed.runtime raw V providers locate relocate library i n sig d args = false) \/
-     (choose i x = Joint.redirect /\ PacketChoice.route raw locate units relocate V providers library i x = false /\
-      Redirect.extra raw locate relocate V providers library i x = true)).
+Definition named := BufferedTarget.named (extra:=extra) raw locate units relocate V providers library marks i D c BufferedOrigin.ordinary os.
 
 (** The first two handlers complete pending results. The third moves
     the IR past erased copies. The rest execute ordinary items. *)
@@ -116,11 +107,10 @@ Proof.
   - exact (Return x l p u inner Site Cut Prefix Start Now Path Bank (conj Ret (ImageLibraryLines.plain m _ Stay))).
   - exact (Get x l p u inner Site Cut Prefix Start Now Path Bank (conj Getter Provide)).
   - exact (Call x l p u inner Site Cut Prefix Start Now Path Bank Local).
-  - apply (OutsideCases.split_route raw units V providers locate relocate library marks i os x _ Other).
+  - apply (BufferedTarget.split_named (extra:=extra) raw locate units relocate V providers library marks i D c BufferedOrigin.ordinary os x _ (proj1 Site) Grant Other).
     + intros NoneLeft Route Ok. destruct (Free i D c _ x Route Grant) as [Away Links].
       exact (Release x l p u inner Site Cut Prefix Start Now Path Bank (conj Ok (conj NoneLeft (conj Away (conj (FreeOp i) Links))))).
-    + intros n sig d args NoneLeft Outside Request Cases. apply (Named x l p u inner Site Cut Prefix Start Now Path Bank).
-      split; [exact Outside|]. split; [exact NoneLeft|]. split; [exact Grant|]. now exists n,sig,d,args.
+    + exact (Named x l p u inner Site Cut Prefix Start Now Path Bank).
 Qed.
 End Rows.
 Definition cases := forall i D c (test:PacketRoot.adapter c = true) os, let A := files i in

@@ -26,7 +26,7 @@ Definition started A (m:routing (addr A)) := let md := program A in let lo := la
 
 Lemma begin_run A (mode:routing (addr A)) os K ro : let md := program A in
   code A = output_lines os -> force_pieces (module_code_allocated md) = Some os -> unique_labels (output_lines os) = true ->
-  SelectScope.all_on (family_with true false) md (fun _ => true) = true -> program_ok md (env A) ->
+  SelectScope.all_on (family_with true true) md (fun _ => true) = true -> program_ok md (env A) ->
   honest w (rt A) -> ready w md inner -> FixedSender.ready w md c how ->
   BufferedOrigin.fixed_buffer c = true -> BufferedInitial.packet w c inner K ro ->
   returns_outside (addr A) c -> sites_for_by (service_prefix mode w c)

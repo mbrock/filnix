@@ -51,7 +51,10 @@ Proof.
     destruct (LibrarySegment.checked raw units V providers locate relocate library i D site sig r Bound) as (_ & _ & Row).
     unfold LibrarySegment.row,LibraryChoice.named. cbn [site_name]. rewrite term_eqb_refl. exact Row.
   - rewrite (BufferedEvent.fixed _ _ _ Ready) in Grant.
-    unfold PacketChoice.route in Test. fold owner in Test. rewrite Req,Own in Test.
+    unfold PacketChoice.route in Test. fold owner in Test.
+    pose proof (PacketChoice.numeric x) as Num. rewrite Req in Num.
+    destruct (PacketChoice.packet_request x) as [[[[name [s|]] res] ys]|]; try discriminate.
+    injection Num as <- <- <- <-. rewrite Own in Test.
     unfold LibraryChoice.check in Test. fold owner in Test. rewrite Req,Own,Slow in Test.
     destruct (LibraryGeneric.checked (extra:=extra) raw locate relocate V providers library i units D c n sig d args Test Grant)
       as (lib & b & obj & dst & g & Law & _ & Row & Find & Ext & Free & Ret & Object & Pin & Header & Entry & Cap & Gone & Symbol & Outside & NoOverride & NoBound).

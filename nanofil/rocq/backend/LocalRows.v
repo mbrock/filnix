@@ -12,7 +12,7 @@ From Backend Require ImageOutside SameFileVariadic ImageLibraryLines ImageLibrar
 From Backend Require Import ImageViews SelectRuntime Regs Amd64Procedure SelectInvoke MarkCall.
 From Backend Require LocalFixedRow LocalWords.
 From Stdlib Require Import Relations.
-From Backend Require Joint LibraryOffer Ownership JointInvariant DirectManifest NextChoice LocalRule LocalItem
+From Backend Require Joint JointItems LibraryOffer Ownership JointInvariant DirectManifest NextChoice LocalRule LocalItem
   LocalBridge BufferedInvoke BufferedBase BufferedOrigin BufferEntry AdapterExit PacketRoot RootCut SharedExit Rows.
 Import ListNotations.
 Local Open Scope string_scope.
@@ -49,15 +49,9 @@ Hypothesis LoadWords : LocalWords.targets raw units relocate V providers arm /\ 
 Let Words := proj2 (LocalWords.equivalent raw units relocate V providers arm) LoadWords.
 Lemma family i os : let A := files i in let md := program A in
   force_pieces (module_code_allocated md) = Some os ->
-  SelectScope.all_on (family_with true false) md (fun _ => true) = true.
+  SelectScope.all_on (family_with true true) md (fun _ => true) = true.
 Proof.
-  intros A md Build. destruct Gates as [_ Pass].
-  pose proof (proj1 (forallb_forall _ _) Pass i (Ownership.full _ i)) as T.
-  unfold Joint.file_check_with in T. apply andb_true_iff in T as [_ T]. fold owner files A md in T.
-  rewrite Build in T. apply andb_true_iff in T as [_ H]. rewrite SelectScope.all_functions.
-  unfold all_in_family in *. rewrite forallb_forall in *. intros part Member. specialize (H part Member).
-  destruct part; [|discriminate]. rewrite forallb_forall in *. intros y Y. specialize (H y Y).
-  unfold Joint.selected_by in H. apply andb_true_iff in H as [H _]. now apply andb_true_iff in H as [H _].
+  exact (JointItems.family raw units V providers locate relocate library provide marks dyn arm (proj2 Gates) i os).
 Qed.
 Lemma fixed : Rows.fixed (extra:=extra) pointer raw locate units relocate V providers root first Linked Services arm.
 Proof.
@@ -68,11 +62,11 @@ Proof.
   unfold arm,LocalRule.arm in Hit. apply andb_true_iff in Hit as [Hit _]. apply andb_true_iff in Hit as [Call Pick].
   pose proof (proj1 Gates i) as Built.
   eapply settle_by; [|refine
-    (LocalFixedRow.row (extra:=extra) files locate units relocate V L i D c false (fun _ => true)
+    (LocalFixedRow.row (extra:=extra) files locate units relocate V L i D c true (fun _ => true)
       Built Linked Honest Family os a m Build Eq (f_equal SelectRun.leaves Policy) x l pc u eq_refl _ _ Pick Load Site Cut Reach Track)].
   - intros last j v _ [Point Done]. exists last. exact (conj (rt_refl _ _ _) (conj Point (or_introl Done))).
   - destruct Built as (_ & [Plain Reads] & _). rewrite SelectScope.all_functions in Family.
-    destruct (proj2 (SelectScope.whole (family_with true false) md) (conj Plain (conj Reads Family))) as (_ & _ & Closed & _).
+    destruct (proj2 (SelectScope.whole (family_with true true) md) (conj Plain (conj Reads Family))) as (_ & _ & Closed & _).
     exact (SelectScope.outgoing_at _ _ _ Closed (proj1 Site) eq_refl).
   - unfold fam_variadic,thunk_family,thunk_for,thunk_with in Call. unfold thunk_with.
     destruct (action x); try discriminate.
