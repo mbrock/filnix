@@ -41,8 +41,8 @@ Variable md : Syntax.module.
 Variable os : list (list (list line)).
 Context {rt : linkage} (a : addresses rt (output_lines os)) (ge : genv) (mode : routing a).
 Variable borrowed : bool.
-Local Abbreviation E := (LinkedIR.E_link_roots extra L).
-Let result := ReturnCut.result (extra:=extra) L w ge.
+Variable E : OpenIR.effect.
+Let result := ReturnCut.result_by (Gimso.ir_runs E) w ge.
 Let state := inv_by w md os a ge borrowed mode.
 Hypothesis Valid : validated md.
 Hypothesis Plain : plain_module md.
@@ -60,8 +60,8 @@ Proof.
   assert (Failure : FileCall.accepts_failure result).
   { intros c v o m H. exists []. split; [split; [exact H|discriminate]|discriminate]. }
   unfold plain. repeat apply Forall_cons; [..|apply Forall_nil].
-  - exact (SelectFamilies.entry_run_by w md os a ge (fun _ _ _ => false) borrowed false Built (ReturnCut.local (extra:=extra) L w ge) mode Honest).
-  - exact (SelectFamilies.body_run_by w md os a ge (fun _ _ _ => false) borrowed false Built (ReturnCut.local (extra:=extra) L w ge) mode Honest).
+  - exact (SelectFamilies.entry_run_by w md os a ge (fun _ _ _ => false) borrowed false Built (ReturnCut.local_by (Gimso.ir_runs E) w ge) mode Honest).
+  - exact (SelectFamilies.body_run_by w md os a ge (fun _ _ _ => false) borrowed false Built (ReturnCut.local_by (Gimso.ir_runs E) w ge) mode Honest).
   - exact (SelectAdjust.run_adjust_by w md os a ge mode Valid Built Typed Origins).
   - exact (SelectAddress.run_address_by w md os a ge mode Valid Plain Keep Built Typed Origins).
   - exact (SelectCompare.run_compare_by w md os a ge mode Valid Plain Keep Built Typed Origins).
@@ -125,14 +125,14 @@ Proof.
   intros Same Grant Ok Site Cut Reach [Before Inv]. unfold handles in Ok. rewrite !orb_true_iff in Ok.
   destruct Ok as [[Heap|Local]|Other].
   - eapply settle_by; [|refine (SelectAllocRun.alloc_run_with w md os a ge mode Honest Valid Built Unique
-      x c l pc u Heap Site Cut Reach Inv (fun m _ => P m /\ ExitHistory.trace w E (call_memory c) m) _)].
+      x c l pc u Heap Site Cut Reach Inv (fun m _ => P m /\ ExitHistory.trace w (LinkedIR.E_link_roots extra L) (call_memory c) m) _)].
     + intros last j v _ [[New History] [Point Next]]. exists last. split; [apply rt_refl|exact (conj New (conj Point (conj History Next)))].
     + intros ord eb off idx d al n src v t p sym size base Act Loc Path At Hist Call Returned Arg Fresh.
-      split; [apply Grant|]. rewrite <- Arg. exact (ExitHistory.grant w E _ _ rt v t (al >=? sixteen) al Before Honest Hist Call Returned).
+      split; [apply Grant|]. rewrite <- Arg. exact (ExitHistory.grant w (LinkedIR.E_link_roots extra L) _ _ rt v t (al >=? sixteen) al Before Honest Hist Call Returned).
   - refine (SelectLocalRun.run_local_with w md os a ge mode Built (SelectRuntime.linked_origins _ _ Honest)
       x c l pc u Local Site Cut Reach Inv _ _).
     intros base n r j v Bounds Size High Memory [Point Next]. split; [rewrite Memory; apply Grant|]. split; [exact Point|]. split; [|exact Next].
-    rewrite Memory. exact (ExitHistory.local w E _ _ base n Before Bounds Size High).
+    rewrite Memory. exact (ExitHistory.local w (LinkedIR.E_link_roots extra L) _ _ base n Before Bounds Size High).
   - apply existsb_exists in Other as (test & Member & Good). pose proof (rows (F:=F) Environment) as All.
     rewrite Forall_forall in All. eapply settle_by; [|exact (All test Member x c l pc u Good Site Cut Reach Inv)].
     intros last j v _ [Eq [Point Next]]. exists last. split; [apply rt_refl|].

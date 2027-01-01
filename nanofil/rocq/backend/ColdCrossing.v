@@ -2,13 +2,13 @@
     caller reached tells us which explanations can apply. A relocated
     table adds a call through the linkage table, so it cannot imitate
     either of the two pointer instructions. *)
-From Stdlib Require Import List String ZArith.
+From Stdlib Require Import List String ZArith Bool.
 From Nanofil Require Import Term Syntax Memory Semantics ExternalMachine.
 From Backend Require Import Asm Layout Amd64Machine Amd64Flow Amd64Procedure Amd64ProcedureLoop Amd64File
   Gimso SelectTerms SelectRep SelectRuntime SelectImport SelectCrossEdge FunctionImage ImageViews ImageExtended FileCuts.
 From Backend Require ColdRequest ColdSafety ColdPolicy ColdLinked ColdOverlap DirectManifest NextChoice
-  DirectGrants LinkedStack NativeEntry BufferedOrigin SharedExit RemoteActual RemoteCompatible
-  JointInvariant JointPolicy PushPlan Push PointerBinding StackWindow SelectReturn PacketDriver
+  DirectGrants LinkedStack NativeEntry BufferedOrigin SharedExit ColdActual ColdCursor SendCut PacketRoot
+  JointInvariant JointPolicy PushPlan Push PointerBinding StackWindow SelectReturn
   SelectIndirectLink ImagePolicy UniqueCheck GetterCut DirectProvider BufferEntry Frozen ImageEnvironment.
 Import ListNotations.
 Local Open Scope string_scope.
@@ -37,8 +37,13 @@ Let loader := Some (ColdRequest.Snapshot T data hs s frames gs).
 Variable ptr : JointInvariant.test count.
 Variable Linked : image_linked files locate units relocate.
 Variable Services : direct_services files locate V.
-Let shared := SharedExit.at_label (extra:=extra) raw V providers.
-Let actual := RemoteActual.actual (extra:=extra) raw locate relocate V providers shared.
+
+(** A child returns the history that preserves the loader's tables.
+    The suspended caller can use that history after the call, even
+    though the linker's receipt only records the ordinary IR steps. *)
+Definition shared i D c := let E := ColdLinked.framed extra L in
+  SharedExit.at_label_by (ir_runs E) E (active_world V i D) (env (files i)) c.
+Definition actual := ColdActual.actual (extra:=extra) raw locate relocate V providers shared.
 Let entry := JointInvariant.entry_with (extra:=extra) (loader:=loader) raw locate units relocate V providers start first.
 Let why := explains_with (extra:=extra) (loader:=loader) files locate units relocate V L start first.
 Let cross := Push.crossing files locate relocate start first root.
@@ -108,18 +113,24 @@ Lemma begin rest i p j q D c how receive d child bound : let k := address_of (ad
   select -> PointerBinding.valid child bound -> tied child bound -> entry j d child bound ->
   label_pc (code (files j)) (call_label child) = Some q ->
   SelectReturn.caller_pc (call_machine child) = k -> locate k = Some (i,S p) ->
-  (forall y, (exists o last, shared j d child child (Returned (SelectReturn.caller_pc (call_machine child))) y o last) ->
+  (forall y, (exists o last, SharedExit.at_label (extra:=extra) raw V providers j d child child
+    (Returned (SelectReturn.caller_pc (call_machine child))) y o last) ->
     StackWindow.full root y -> receive y) ->
   inv ((Suspend i (S p) D c receive,how)::rest) j j d child bound q (call_machine child).
 Proof.
   intros k Select Valid Tie Child Label Pc Here Receive. left. split; [reflexivity|]. split.
   - split; [exact Tie|]. split; [exact Pc|]. exists []. split; [apply begin_at; exact Label|constructor].
   - split; [exact Child|]. exists (shared j d child). split; [reflexivity|].
-    split; [exact (PacketDriver.returning (extra:=extra) raw V providers j d child)|].
+    split; [exact (ColdCursor.returning (extra:=extra) raw V providers j d child)|].
     split; [|exact (Select _ _ _ _ _ Valid Child Label)].
-    apply (proj2 (RemoteCompatible.finish (extra:=extra) raw locate relocate V providers first _ _ _ _ _ Valid)).
-    intros y Actual. rewrite Pc,Here. intro Full. do 3 eexists.
-    split; [reflexivity|]. split; [reflexivity|]. split; [reflexivity|]. split; [exact (Receive y Actual Full)|intro; exact Actual].
+    intros y Report. rewrite Pc,Here. intro Full.
+    exists (Suspend i (S p) D c receive),how,rest. do 3 (split; [reflexivity|]). split.
+    + apply Receive; [|exact Full].
+      exact (SendCut.erase_actual (extra:=extra) raw V providers (ColdLinked.framed extra L)
+        (ColdLinked.linked extra L) (Suspend i (S p) D c receive) how j j d child bound y (fun _ => Report) eq_refl).
+    + intro. destruct bound; [exact Report|]. destruct (PacketRoot.adapter child) eqn:Adapter.
+      * specialize (Valid ltac:(unfold BufferedOrigin.fixed_buffer; now rewrite Adapter,andb_false_r)). discriminate.
+      * exact Report.
 Qed.
 
 (** The root has no suspended caller. A getter has no independent
@@ -140,7 +151,7 @@ Proof.
   - intros frame prev j i D c how t Ne Same. contradiction.
   - intros p Label. pose proof (Root p Label) as Entry. split; [exact Entry|].
     exists (shared start (registered_frame (at_file V start)) first). split; [reflexivity|].
-    split; [exact (PacketDriver.returning (extra:=extra) raw V providers _ _ first)|].
+    split; [exact (ColdCursor.returning (extra:=extra) raw V providers _ _ first)|].
     split; [intros y Report; rewrite Outside; now split|exact (Select _ _ _ _ _ (fun _ => eq_refl) Entry Label)].
 Qed.
 End Image.

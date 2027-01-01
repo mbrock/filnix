@@ -439,7 +439,7 @@ Proof.
       (proj1 (proj1 (SelectRuntime.ready_at _ _ _ Ok))) Start
       (SelectTyped.typed_call w md Valid ge d fuel init first Base Ok Neg Start) l Reach). }
   pose proof (environment_base _ _ _ Env) as Base.
-  destruct (DirectFrame.seeded (extra:=nil) L w md os a ge m s false Valid Plain Reads Built Unique Honest Typed Family Base) as [Seed Run].
+  destruct (DirectFrame.seeded (extra:=nil) L w md os a ge m E s false Valid Plain Reads Built Unique Honest Typed Family Base) as [Seed Run].
   set (normal := inv_by w md os a ge true m).
   set (pending := fun d => inv_at_by w md os a ge true m [d]).
   set (track := fun inv => tracking E md ge (fun _ => True) (Lift.recorded (extra:=nil) w L inv)).
@@ -451,7 +451,7 @@ Proof.
     step (track inv) l pc u -> step settled l pc u).
   { intros inv l pc u Into Tree. unfold step in *. eapply settle_by; [|exact Tree].
     intros last j v _ [Y S]. destruct (Into _ _ _ S) as [N|P].
-    - destruct (DirectFrame.settle (extra:=nil) L w md os a ge m Built Typed Valid (SelectRuntime.linked_origins _ _ Honest)
+    - destruct (DirectFrame.settle (extra:=nil) L w md os a ge m E Built Typed Valid (SelectRuntime.linked_origins _ _ Honest)
         c last j v (conj Y N)) as (next & Steps & End & y & Site & Active).
       exists next. split; [exact Steps|]. split; [now exists y|]. left. split; [exact End|now exists y].
     - exists last. split; [apply rt_refl|exact (conj Y (or_intror P))]. }

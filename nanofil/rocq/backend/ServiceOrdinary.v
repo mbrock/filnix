@@ -134,7 +134,7 @@ Proof.
   intros Built Unique Honest Test Site Cut Reach [[Trace Before] Inv].
   pose proof Inv as [Ready _ _ _ _ _ _ _ Program _ _]. pose proof Program as (Valid & Plain & Reads & Env).
   refine (segment c l false l pc u Program (proj1 (proj1 (SelectRuntime.ready_at _ _ _ Ready))) Before _ (rt_refl _ _ _)).
-  refine (Dispatch.dispatch_by (extra:=extra) (F:=no_import) L w md os a ge mode true Valid Plain Reads Built Unique Honest (operands Program)
+  refine (Dispatch.dispatch_by (extra:=extra) (F:=no_import) L w md os a ge mode true (LinkedIR.E_link_roots extra L) Valid Plain Reads Built Unique Honest (operands Program)
     Env x c l pc u (old_frees (lc_mem l)) _ (grant _) Test Site Cut Reach (conj Trace Inv)).
   intros t Same b r Found _. rewrite Same in Found. now exists r.
 Qed.

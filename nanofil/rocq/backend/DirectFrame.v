@@ -121,8 +121,8 @@ Variable w : SelectRuntime.world.
 Variable md : Syntax.module.
 Variable os : list (list (list line)).
 Context {rt : linkage} (a : addresses rt (output_lines os)) (ge : genv) (mode : routing a).
-Let E := LinkedIR.E_link_roots extra L.
-Let result := ReturnCut.result (extra:=extra) L w ge.
+Variable E : OpenIR.effect.
+Let result := ReturnCut.result_by (Gimso.ir_runs E) w ge.
 Let state := inv_by w md os a ge true mode.
 Let tracked := tracking E md ge (fun _ => True) (Lift.recorded (extra:=extra) w L state).
 
@@ -169,7 +169,7 @@ Theorem seeded s enabled : validated md -> plain_module md -> no_dropped_reads m
     FileCall.owned result md os a mode (services mode w md) ge tracked.
 Proof.
   intros V P K B U H T S Env.
-  destruct (Dispatch.seeded (extra:=extra) L w md os a ge mode true V P K B U H T s enabled S Env) as [Seed Run].
+  destruct (Dispatch.seeded (extra:=extra) L w md os a ge mode true E V P K B U H T s enabled S Env) as [Seed Run].
   constructor.
   - intros c pc R O At. destruct (Seed c pc R O At) as (fr & st & fuel & F & N & Load & Cut & Site & Inv).
     exists fr,st,fuel. split; [exact F|]. split; [exact N|]. split; [exact Load|]. split; [exact Cut|].

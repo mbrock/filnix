@@ -13,10 +13,10 @@ From Backend Require DirectManifest NextChoice BufferedOrigin BufferedEvent Nati
   Push SendCut FixedActivation PointerBinding LocalExclude SharedExit BufferEntry
   BufferedChildDirect BufferedChildren DirectChild PacketStep PointerChild FastEvent HitCursor HitMachine Hit HitReturn
   SelectReservation SelectIndirectWords SelectFileExit ExitHistory ViewTransport ImageSeparation
-  GenericMiss Refusal ConvertedLeave IndexedReport RemoteActual ColdOverlap ColdCrossing ColdRequest ImageEnvironment Frozen LinkedStack RemoteVariadic RemoteFixedSite
+  GenericMiss Refusal ConvertedLeave IndexedReport ColdOverlap ColdCrossing ColdRequest ImageEnvironment Frozen LinkedStack RemoteVariadic RemoteFixedSite
   RemoteFixedRow PacketRoot LinkedIR SenderHistory BackingCarry RemoteActivation RemoteHistory FromMiss MissEntry
   PointerPacket Eligible.
-From Backend Require ColdPolicy ColdLinked StackWindow RemoteMiss RemoteShort PointerVisit RemoteRows.
+From Backend Require ColdPolicy ColdLinked StackWindow RemoteMiss RemoteShort PointerVisit ColdConvertedRows.
 From Backend Require Import SelectIndirectLink.
 Import ListNotations.
 Local Open Scope string_scope.
@@ -427,7 +427,7 @@ Qed.
 
 Hypothesis Grants : DirectGrants.guarded_grants files V first locate relocate.
 Hypothesis Supply : Joint.Supply_with (extra:=extra) (loader:=loader) raw units V providers locate relocate library plain marks start first.
-Let actual := RemoteActual.actual (extra:=extra) raw locate relocate V providers shared.
+Let actual := ColdCrossing.actual (extra:=extra) raw locate relocate V providers.
 Let policy i D := ColdPolicy.policy (extra:=extra) raw locate units relocate V providers start first T data hs storage frames gs i D ptr actual.
 
 Theorem handlers log rest i p u j q v D c how :
@@ -495,7 +495,8 @@ Proof using All.
           _ _ _ _ _ _ _ _ _ _ _ _ _ Rows Stable Ask) as [_ Body0].
         assert (Same : call_function child = call_function a) by now rewrite Eq.
         rewrite <- Same in Body0. destruct (Body0 eq_refl Var) as (Test & Plain & Link & Simple).
-        exact (proj1 (RemoteRows.missed_with (extra:=extra) (loader:=loader) raw locate units relocate V providers start first Linked Services shared policy
+        exact (proj1 (ColdConvertedRows.missed_with (extra:=extra) (loader:=loader) raw locate units relocate V providers start first Linked Services
+          (ColdCrossing.shared (extra:=extra) raw V providers) policy
           library provide marks (JointFamilies.dyn arms) (JointFamilies.local arms) log rest i p u j q v D c how d child bound receive
           Good Laws Check Runtime Initial Envs Pass Grants Supply Cross Why Entry Event Account Test Plain Link Simple)).
     + exact (refused log rest i p u j q v D c how Cross Entry).

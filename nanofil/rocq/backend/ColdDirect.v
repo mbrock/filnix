@@ -34,6 +34,7 @@ From Backend Require LocalLine JointFixed FixedGetter SendCut PushPlan.
 From Backend Require Import ImageViews SelectRuntime SelectDriver.
 From Backend Require ColdRows ColdRequest ColdPolicy ColdSafety SharedExit RemoteActual Frozen ImageEnvironment
   DirectSelect DirectGrants PacketAccessChange ProviderCursor JointCallProof.
+From Backend Require ColdLinked ColdCrossing ColdRestart.
 Section Image.
 Context {extra : list Values.ptr} {count:nat} {arms : JointFamilies.tests count}.
 Local Abbreviation id := (Fin.t count).
@@ -52,7 +53,8 @@ Let owner := DirectManifest.owner providers.
 Let files := NextChoice.image raw owner V.
 Let L := NextChoice.links files owner.
 Let ptr := JointFamilies.ptr arms.
-Let shared := SharedExit.at_label (extra:=extra) raw V providers.
+Let E := ColdLinked.framed extra L.
+Let shared := ColdCrossing.shared (extra:=extra) raw V providers.
 Variable T : ImageEnvironment.table.
 Variable data : list Frozen.object.
 Variable hs : list Frozen.handle.
@@ -61,8 +63,7 @@ Variable frames : list Frozen.frame.
 Variable gs : list Frozen.global.
 Let loader := Some (ColdRequest.Snapshot T data hs storage frames gs).
 Let entry := JointInvariant.entry_with (extra:=extra) (loader:=loader) raw locate units relocate V providers start first.
-Let E := LinkedIR.E_link_roots extra L.
-Let actual := RemoteActual.actual (extra:=extra) raw locate relocate V providers shared.
+Let actual := ColdCrossing.actual (extra:=extra) raw locate relocate V providers.
 Let policy i D := ColdPolicy.policy (extra:=extra) raw locate units relocate V providers start first T data hs storage frames gs i D ptr actual.
 Variable Linked : image_linked files locate units relocate.
 Variable Services : direct_services files locate V.
@@ -83,7 +84,7 @@ Lemma driver : forall i D c p os, let A := files i in let md := program A in let
     A = File md (output_lines os) (rt A) a (env A) (table A) ->
     policy_of m = policy_of (mode i D BufferedOrigin.ordinary) ->
     returns_outside a c -> services m w md c ->
-    DirectSelect.starts_here (LinkedIR.E_link_roots extra L) (ReturnCut.result (extra:=extra) L w (env A)) md (env A) _ _ a m c p.
+    DirectSelect.starts_here E (ReturnCut.result_by (Gimso.ir_runs E) w (env A)) md (env A) _ _ a m c p.
 Proof.
   intros i D c p os A md w Entry Ready Built At.
   pose proof Checks as (Good & _ & _ & _ & _ & _ & _ & (Pass & _) & _).
@@ -92,7 +93,7 @@ Proof.
   fold owner files A md in Valid,Plain,Reads,Build,Listing,Unique,Env. rewrite Built in Build. injection Build as <-.
   pose proof (proj1 (PacketManifest.extends (extra:=extra) raw units V providers locate relocate i D) c p At) as Pre.
   pose proof (JointItems.family raw units V providers locate relocate library provide marks (JointFamilies.dyn arms) (JointFamilies.local arms) Pass i os Built) as Family.
-  set (s := fun _ : func => true). set (ge := env A). set (lo := layout_of md). set (result := ReturnCut.result (extra:=extra) L w ge).
+  set (s := fun _ : func => true). set (ge := env A). set (lo := layout_of md). set (result := ReturnCut.result_by (Gimso.ir_runs E) w ge).
   intros a m Eq Policy O Service. rewrite Listing in At,Unique.
   assert (Typed : forall d l, SelectRuntime.ready w md d -> reached md ge d l -> located_operands lo l).
   { intros d l Ok (fuel & init & initial & Neg & Start & Reach). destruct Env as [Base _].
@@ -100,7 +101,7 @@ Proof.
       (proj1 (proj1 (SelectRuntime.ready_at _ _ _ Ok))) Start
       (SelectTyped.typed_call w md Valid ge d fuel init initial Base Ok Neg Start) l Reach). }
   pose proof (environment_base _ _ _ Env) as Base.
-  destruct (DirectFrame.seeded (extra:=extra) L w md os a ge m s true Valid Plain Reads Built Unique Honest Typed Family Base) as [Seed Run].
+  destruct (DirectFrame.seeded (extra:=extra) L w md os a ge m E s true Valid Plain Reads Built Unique Honest Typed Family Base) as [Seed Run].
   set (normal := inv_by w md os a ge true m).
   set (pending := fun d => inv_at_by w md os a ge true m [d]).
   set (track := fun inv => tracking E md ge (fun _ => True) (Lift.recorded (extra:=extra) w L inv)).
@@ -114,12 +115,12 @@ Proof.
     step inv l pc u -> step settled l pc u).
   { intros inv l pc u Into Tree. unfold step in *. eapply settle_by; [|exact Tree].
     intros last j v _ [Y S]. destruct (Into _ _ _ S) as [N|P].
-    - destruct (DirectFrame.settle (extra:=extra) L w md os a ge m Built Typed Valid (SelectRuntime.linked_origins _ _ Honest)
+    - destruct (DirectFrame.settle (extra:=extra) L w md os a ge m E Built Typed Valid (SelectRuntime.linked_origins _ _ Honest)
         c last j v (conj Y N)) as (next & Steps & End & y & Site & Active).
       exists next. split; [exact Steps|]. split; [now exists y|]. left. split; [exact End|now exists y].
     - exists last. split; [apply rt_refl|exact (conj Y (or_intror P))]. }
   assert (Carry : forall inv l pc u, (forall last j v, track inv c last j v -> state c last j v) ->
-    forall mem, ExitHistory.trace w E (call_memory c) mem -> open_reached E md ge c l ->
+    forall mem, ExitHistory.trace w (LinkedIR.E_link_roots extra L) (call_memory c) mem -> open_reached E md ge c l ->
     run_by m (OutsideStep:=E) FileCall.owned result ge lo (cuts os md) (region_post mem (rep os md inv)) c false l pc u -> step settled l pc u).
   { intros inv l pc u Into mem H Actual Tree. apply (Embed (track inv) _ _ _ Into).
     exact (track_by a m ge (fun _ => True) _ _ _ _ _ _ result result (fun _ _ _ _ _ h => h)
@@ -141,7 +142,7 @@ Proof.
     - exact (Embed (track normal) _ _ _ (fun _ _ _ h => or_introl h) (Run x c l pc u Ok Site Cut Prefix State)).
     - pose proof (return_preserving (OutsideStep:=E) w md os a ge (fun _ _ _ => false) true false Built Unique Typed m
         (SelectRuntime.linked_origins _ _ Honest) Valid Plain Reads Base x c l pc u Ret Site Cut Prefix Inv Actual
-        (ImageLibraryLines.plain m _ Local) result (ReturnCut.local (extra:=extra) L w ge)
+        (ImageLibraryLines.plain m _ Local) result (ReturnCut.local_by (Gimso.ir_runs E) w ge)
         (fun why v o Done => ex_intro _ _ (conj Done (fun k _ => ExitHistory.account _ _ _ _ Trace)))) as Back.
       destruct (lc_callers l); [apply Back|]. destruct Back as (after & Pop & Next).
       pose proof (ExitHistory.popped _ _ _ _ _ _ Trace Pop) as After. destruct Next as [Next|[d Next]].
@@ -154,7 +155,7 @@ Proof.
       { rewrite SelectScope.all_functions in Family.
         destruct (proj2 (SelectScope.whole (family_with true true) md) (conj Plain (conj Reads Family))) as (_ & _ & Closed & _). exact Closed. }
       refine (call_preserving (OutsideStep:=E) w md os a ge (fun _ _ _ => false) true true Built Unique Typed Valid s Family
-        (ReturnCut.local (extra:=extra) L w ge) m Honest x c l pc u (SelectScope.outgoing_at _ _ _ Closed (proj1 Site) eq_refl) Call Site Cut Prefix Inv _).
+        (ReturnCut.local_by (Gimso.ir_runs E) w ge) m Honest x c l pc u (SelectScope.outgoing_at _ _ _ Closed (proj1 Site) eq_refl) Call Site Cut Prefix Inv _).
       exact (LocalLine.certified files locate units relocate i m x Linked (ltac:(rewrite Policy; reflexivity)) Cert).
     - apply (Embed (track normal) _ _ _ (fun _ _ _ h => or_introl h)). exact (Other i D c os Entry Ready Built a m Eq Policy x l pc u Site Cut Prefix State Out). }
   destruct (Seed c p (conj Ready eq_refl) (conj O Service) At) as (fr & st & fuel & Frame & _ & _ & Cut & Init).
@@ -172,7 +173,7 @@ Variable D : footprint.
 Variable c : function_call.
 Let A := files i.
 Let w := active_world V i D.
-Let result := ReturnCut.result (extra:=extra) L w (env A).
+Let result := ReturnCut.result_by (Gimso.ir_runs E) w (env A).
 Let route := mode i D BufferedOrigin.ordinary.
 Theorem direct p : DirectGrants.guarded_grants files V first locate relocate ->
   entry i D c BufferedOrigin.ordinary -> ready w (program A) c -> label_pc (code A) (call_label c) = Some p ->
@@ -186,14 +187,15 @@ Proof.
   unfold BufferedOrigin.lender in Sites. rewrite Fixed in Sites.
   pose proof (DirectSelect.listing_start E result A route c p os w Listing Outside Sites
     (driver i D c p os Entry Ready Build At)) as Run.
-  destruct Run as (cut & rep & l & Restart & (fuel & init & s & Neg & (fr & st & Frame & Load & _ & Eq) & Path) & Tree).
+  destruct Run as (cut & rep & l & Restart & Actual & Tree).
+  destruct (ColdRestart.project extra L _ _ c l Actual) as (fuel & init & s & Neg & (fr & st & Frame & Load & _ & Eq) & Path).
   unfold BufferedOrigin.buffered in Fixed. apply orb_false_iff in Fixed as [Adapter Buffer].
   pose proof (PacketAccessChange.fixed (addr A) E (policy_of route) result (env A) (layout_of (program A)) c cut rep _ _ Ready) as Both.
   apply ProviderCursor.handoff. split.
   - exact (proj1 (PacketManifest.extends (extra:=extra) raw units V providers locate relocate i D) c p At).
-  - exists cut,rep,l. unfold cursor,ColdSafety.cursor,shared,SharedExit.at_label,BufferedOrigin.fixed_buffer. rewrite Buffer,Adapter. split.
-    + intros m q u Prefix Run. apply (proj1 (Both _ _ _ _)). apply Restart; [exact Prefix|]. now apply (proj2 (Both _ _ _ _)).
-    + split; [|exact (proj1 (Both _ _ _ _) Tree)]. exists s. split; [|exact Path].
+  - exists cut,rep,l. unfold cursor,ColdSafety.cursor,shared,ColdCrossing.shared,SharedExit.at_label_by,BufferedOrigin.fixed_buffer. rewrite Buffer,Adapter. split.
+    + apply ColdRestart.again. intros m q u Prefix Run. apply (proj1 (Both _ _ _ _)). apply Restart; [exact Prefix|]. now apply (proj2 (Both _ _ _ _)).
+    + split; [|apply ColdRestart.forget; exact (proj1 (Both _ _ _ _) Tree)]. exists s. split; [|exact Path].
       exists fr,st,fuel. split; [exact Neg|]. split; [exact Frame|]. now split.
 Qed.
 End Image.

@@ -21,6 +21,7 @@ From Backend Require Import SelectTerms SelectRuntime SelectCrossEdge FunctionIm
 From Backend Require Import Asm Amd64File Amd64Compiled Amd64ProcedureLoop Amd64AuditCompiler Located Gimso
   SelectFamilies SelectRouting SelectImport.
 From Backend Require ColdRows ColdRequest ColdPolicy ColdSafety RemoteActual Frozen ImageEnvironment SendCut BufferedBridge.
+From Backend Require ColdLinked ColdCrossing ColdRestart.
 Section Image.
 Context {extra : list Values.ptr} {count:nat} {arms : JointFamilies.tests count}.
 Local Abbreviation id := (Fin.t count).
@@ -40,7 +41,8 @@ Let owner := DirectManifest.owner providers.
 Let files := NextChoice.image raw owner V.
 Let L := NextChoice.links files owner.
 Let ptr := JointFamilies.ptr arms.
-Let shared := SharedExit.at_label (extra:=extra) raw V providers.
+Let E := ColdLinked.framed extra L.
+Let shared := ColdCrossing.shared (extra:=extra) raw V providers.
 Variable T : ImageEnvironment.table.
 Variable data : list Frozen.object.
 Variable hs : list Frozen.handle.
@@ -49,8 +51,7 @@ Variable frames : list Frozen.frame.
 Variable gs : list Frozen.global.
 Let loader := Some (ColdRequest.Snapshot T data hs storage frames gs).
 Let entry := JointInvariant.entry_with (extra:=extra) (loader:=loader) raw locate units relocate V providers start first.
-Let E := LinkedIR.E_link_roots extra L.
-Let actual := RemoteActual.actual (extra:=extra) raw locate relocate V providers shared.
+Let actual := ColdCrossing.actual (extra:=extra) raw locate relocate V providers.
 Let policy i D := ColdPolicy.policy (extra:=extra) raw locate units relocate V providers start first T data hs storage frames gs i D ptr actual.
 Variable Linked : image_linked files locate units relocate.
 Variable Services : direct_services files locate V.
@@ -70,7 +71,7 @@ Lemma restart : forall i D c how os, let A := files i in let w := active_world V
   exists rep, (forall l p u, cuts os md p = true -> BufferedBase.either w md os a how E (env A) m c c l p u ->
     exists next, lreachable (env A) (layout_of md) l next /\ rep c next p u) /\
   forall l p u, reaches m c p u -> rep c l p u -> run_by m (OutsideStep:=E) BufferEntry.owned
-    (SharedExit.at_label (extra:=extra) raw V providers i D c) (env A) (layout_of md) (cuts os md) rep c false l p u.
+    (shared i D c) (env A) (layout_of md) (cuts os md) rep c false l p u.
 Proof.
   intros i D c how os A w md Entry Fixed Built a m Eq Policy.
   pose proof Checks as (Good & _ & _ & _ & _ & _ & _ & (Pass & _) & _ & _ & _ & FreeOp).
@@ -87,8 +88,8 @@ Proof.
     unfold BufferedOrigin.buffered. now rewrite On,orb_true_r. }
   pose proof (linked_origins _ _ Honest) as Links.
   pose proof (BufferedSilent.silent how E w md os a (env A) m c Test Built) as Silent.
-  assert (Same : SharedExit.at_label (extra:=extra) raw V providers i D c c = BufferedBase.result E w (env A) c).
-  { unfold SharedExit.at_label,BufferedBase.result. cbv zeta. rewrite Fixed. reflexivity. }
+  assert (Same : shared i D c c = BufferedBase.result E w (env A) c).
+  { unfold shared,ColdCrossing.shared,SharedExit.at_label_by,BufferedBase.result. cbv zeta. rewrite Fixed. reflexivity. }
   set (ready := PacketShim.post os md c (BufferedBase.state w md os a how E (env A) m c [])
     (exists x, In x (items md) /\ JointFamilies.ptr arms i os x = true) (BufferedSettle.at_cut E w md os a (env A) m c how)).
   pose proof (BufferedSettle.settle E w md os a (env A) m c how Silent) as Settle.
@@ -111,7 +112,7 @@ Proof.
       [|apply PacketShim.lift|apply PacketShim.lift|apply PacketShim.lift|apply PacketShim.lift|apply PacketShim.lift].
     + specialize (DynamicRow x l p u inner Site Cut Prefix Start Now Path Bank Hit).
       apply as_tree in DynamicRow. apply as_tree.
-      eapply SelectRun.carry_path with (root:=l); [| | |exact DynamicRow|apply rt_refl]; [auto| |now rewrite Same].
+      eapply SelectRun.carry_path with (root:=l); [| | |exact DynamicRow|apply rt_refl]; [auto| |auto].
       intros last j v _ [Done|[On Rest]]; [now left|]. right. split; [exists x; exact (conj (proj1 Site) On)|exact Rest].
     + exact (BufferedItems.dispatch E w md os a (env A) m how c Honest Built Unique Test Valid Plain Keep
         x l p u inner Site Cut Prefix Start Now Path Bank Step).
@@ -168,15 +169,15 @@ Proof.
   refine (BufferedHandoff.enter files locate relocate i w c how os (family_with true true) p m _ (Good i) Build Unique
     (eq_ind _ (fun test => test = true) Family _ (SelectScope.all_functions _ _)) Honest Target Ready Fixed At Local a Eq _).
   intros inner q K ro Private Anchor Packet Fast Reach.
-  set (result := SharedExit.at_label (extra:=extra) raw V providers i D c).
+  set (result := shared i D c).
   assert (Same : result c = BufferedBase.result E w (env A) c).
-  { unfold result,SharedExit.at_label,BufferedBase.result. cbv zeta. rewrite Fixed. reflexivity. }
+  { unfold result,shared,ColdCrossing.shared,SharedExit.at_label_by,BufferedBase.result. cbv zeta. rewrite Fixed. reflexivity. }
   destruct (BufferedBegin.begin_run E result w c how inner q A m os K ro Code Build Unique Family
     (conj Valid (conj Plain (conj Reads (environment_base _ _ _ Env)))) Honest Private
     (conj (proj1 Source) (proj2 (proj2 Source Fixed))) Fixed Packet Out Sites (ex_intro _ p At) Fast Same a Eq Anchor
     (restart i D c how os Entry Fixed Build)) as (cut & rep & fr & st & Again & First & Load & Run).
   split; [exact Reach|]. exists cut,rep,(mkLConfig (Located.placed fr st) [] (call_memory c) (-1)).
-  split; [exact Again|]. split; [|exact Run]. eexists. split; [|apply rt_refl].
+  split; [apply ColdRestart.again; exact Again|]. split; [|apply ColdRestart.forget; exact Run]. eexists. split; [|apply rt_refl].
   exists fr,st,(-1)%Z. split; [lia|]. split; [exact First|]. now split.
 Qed.
 End Image.

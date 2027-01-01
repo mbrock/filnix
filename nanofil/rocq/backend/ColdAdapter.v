@@ -19,6 +19,7 @@ From Backend Require BufferedOrigin DirectManifest NextChoice Joint PacketRoot R
 From Backend Require AdapterRows AdapterStart SendCut PushPlan DirectGrants.
 From Backend Require ColdRows ColdRequest ColdPolicy ColdSafety SharedExit RemoteActual Frozen ImageEnvironment
   JointCallProof AdapterSplit StackWindow.
+From Backend Require ColdLinked ColdCrossing ColdRestart.
 Section Image.
 Context {extra : list Values.ptr} {count:nat} {arms : JointFamilies.tests count}.
 Local Abbreviation id := (Fin.t count).
@@ -38,7 +39,8 @@ Let owner := DirectManifest.owner providers.
 Let files := NextChoice.image raw owner V.
 Let L := NextChoice.links files owner.
 Let ptr := JointFamilies.ptr arms.
-Let shared := SharedExit.at_label (extra:=extra) raw V providers.
+Let E := ColdLinked.framed extra L.
+Let shared := ColdCrossing.shared (extra:=extra) raw V providers.
 Variable T : ImageEnvironment.table.
 Variable data : list Frozen.object.
 Variable hs : list Frozen.handle.
@@ -47,8 +49,7 @@ Variable frames : list Frozen.frame.
 Variable gs : list Frozen.global.
 Let loader := Some (ColdRequest.Snapshot T data hs storage frames gs).
 Let entry := JointInvariant.entry_with (extra:=extra) (loader:=loader) raw locate units relocate V providers start first.
-Let E := LinkedIR.E_link_roots extra L.
-Let actual := RemoteActual.actual (extra:=extra) raw locate relocate V providers shared.
+Let actual := ColdCrossing.actual (extra:=extra) raw locate relocate V providers.
 Let policy i D := ColdPolicy.policy (extra:=extra) raw locate units relocate V providers start first T data hs storage frames gs i D ptr actual.
 Variable Linked : image_linked files locate units relocate.
 Variable Services : direct_services files locate V.
@@ -175,12 +176,13 @@ Proof.
   intro Selected. destruct (RootProvider.handoff _ _ _ _ _ _ _ _ _ _ _ Selected) as (cut & rep & Restart & Begin).
   refine (JointPolicy.enter (private:=extra) raw locate units relocate V providers i D BufferedOrigin.ordinary
     (policy i D) Linked (Services i) c
-    (fun _ => BufferEntry.owned) (fun _ => PacketDriver.result (extra:=extra) raw V providers i D c)
+    (fun _ => BufferEntry.owned) (fun _ => shared i D c)
     (JointInvariant.initial raw V providers i c) cut rep p (call_machine c) _ _);
-    unfold cursor,ColdSafety.cursor,shared,PacketDriver.result,SharedExit.at_label,BufferedOrigin.fixed_buffer; rewrite test,Bool.andb_false_r; [exact Restart|].
+    unfold cursor,ColdSafety.cursor,shared,ColdCrossing.shared,SharedExit.at_label_by,BufferedOrigin.fixed_buffer; rewrite test,Bool.andb_false_r; [apply ColdRestart.again; exact Restart|].
   clear Selected. revert Begin. generalize (call_machine c). revert p. fix IH 3. intros p u H.
-  destruct H as [p u [Reach [l [(fuel & init & s & Neg & (fr & st & Frame & Load & _ & Eq) & Path) Tree]]]|p u op suf args x Here Stay Access Step].
-  - apply ProviderCursor.handoff. split; [exact Reach|]. exists l. split; [|exact Tree].
+  destruct H as [p u [Reach [l [Actual Tree]]]|p u op suf args x Here Stay Access Step].
+  - apply ProviderCursor.handoff. split; [exact Reach|]. exists l. split; [|apply ColdRestart.forget; exact Tree].
+    destruct (ColdRestart.project extra L _ _ c l Actual) as (fuel & init & s & Neg & (fr & st & Frame & Load & _ & Eq) & Path).
     exists s. split; [|exact Path]. exists fr,st,fuel. split; [exact Neg|]. split; [exact Frame|]. now split.
   - eapply ProviderCursor.local; [exact Here|exact Stay|exact Access|].
     intro h. destruct (Step h) as [(q & v & Go & More)|Stop]; [|now right].

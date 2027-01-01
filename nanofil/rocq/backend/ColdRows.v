@@ -15,6 +15,7 @@ Import ListNotations.
 From Backend Require Import SelectFamilies.
 From Backend Require ColdPolicy ColdRequest RemoteActual Frozen ImageEnvironment Joint JointFamilies
   LibraryOffer DirectGetter AdapterSplit BufferedItems BufferedTarget Rows ImageLocalBindings Dispatch SelectFree.
+From Backend Require ColdLinked ColdCrossing.
 Section Image.
 Context {extra : list Values.ptr} {count:nat} {arms : JointFamilies.tests count}.
 Local Abbreviation id := (Fin.t count).
@@ -34,7 +35,7 @@ Let owner := DirectManifest.owner providers.
 Let files := NextChoice.image raw owner V.
 Let L := NextChoice.links files owner.
 Let ptr := JointFamilies.ptr arms.
-Let shared := SharedExit.at_label (extra:=extra) raw V providers.
+Let E := ColdLinked.framed extra L.
 Variable T : ImageEnvironment.table.
 Variable data : list Frozen.object.
 Variable hs : list Frozen.handle.
@@ -43,13 +44,32 @@ Variable frames : list Frozen.frame.
 Variable gs : list Frozen.global.
 Let loader := Some (ColdRequest.Snapshot T data hs storage frames gs).
 Let entry := JointInvariant.entry_with (extra:=extra) (loader:=loader) raw locate units relocate V providers start first.
-Let E := LinkedIR.E_link_roots extra L.
-Let actual := RemoteActual.actual (extra:=extra) raw locate relocate V providers shared.
+Let actual := ColdCrossing.actual (extra:=extra) raw locate relocate V providers.
 Let policy i D := ColdPolicy.policy (extra:=extra) raw locate units relocate V providers start first T data hs storage frames gs i D ptr actual.
 Variable Linked : image_linked files locate units relocate.
 Variable Services : direct_services files locate V.
 Let mode i D how := JointPolicy.mode (private:=extra) raw locate units relocate V providers i D how (policy i D) Linked (Services i).
 Local Abbreviation test := (id -> list (list (list line)) -> plan_item -> bool).
+Section Packet.
+Variable i : id.
+Variable D : footprint.
+Variable c : function_call.
+Variable how : BufferedOrigin.binding.
+Let A := files i.
+Let w := active_world V i D.
+Let md := program A.
+Let ge := env A.
+Variable os : list (list (list line)).
+Variable a : addresses (rt A) (output_lines os).
+Variable m : routing a.
+Definition buffered_item (arm:test) := forall x l p u inner,
+  site os md x l p -> cuts os md p = true -> reaches m c p u -> item_start os md p ->
+  BufferedBase.current w md os a how ge (BufferedBase.support w md os a m) [] c inner l p u ->
+  OpenLocated.open_reached E md ge c l -> Ledger.account w (call_memory c) (lc_mem l) -> arm i os x = true ->
+  run_by m (OutsideStep:=E) BufferEntry.owned (BufferedBase.result E w ge)
+    ge (layout_of md) (cuts os md) (PacketShim.post os md c (BufferedBase.state w md os a how E ge m c [])
+      (ptr i os x = true) (BufferedBase.either w md os a how E ge m c)) c false l p u.
+End Packet.
 
 (** The pointer test controls pending results. The instruction test
     may also select a named call that returns without a pending value. *)
@@ -59,7 +79,7 @@ Definition buffered (arm:test) := forall i D c how os, let A := files i in
   force_pieces (module_code_allocated (program A)) = Some os ->
   forall (a:addresses (rt A) (output_lines os)) (m:routing a),
     A = File (program A) (output_lines os) (rt A) a (env A) (table A) ->
-    policy_of m = policy_of (mode i D how) -> Rows.buffered_item (extra:=extra) ptr raw V providers i D c how os a m arm.
+    policy_of m = policy_of (mode i D how) -> buffered_item i D c how os a m arm.
 Definition fixed (arm:test) := forall i D c os, let A := files i in let md := program A in let ge := env A in
   let w := active_world V i D in
   entry i D c BufferedOrigin.ordinary -> ready w md c -> force_pieces (module_code_allocated md) = Some os ->
@@ -69,7 +89,7 @@ Definition fixed (arm:test) := forall i D c os, let A := files i in let md := pr
     forall x l pc u, site os md x l pc -> cuts os md pc = true -> reaches m c pc u ->
     tracking E md ge (fun _ => True) (Lift.recorded (extra:=extra) w L (inv_by w md os a ge true m)) c l pc u ->
     arm i os x = true ->
-    run_by m (OutsideStep:=E) FileCall.owned (ReturnCut.result (extra:=extra) L w ge) ge (layout_of md) (cuts os md)
+    run_by m (OutsideStep:=E) FileCall.owned (ReturnCut.result_by (Gimso.ir_runs E) w ge) ge (layout_of md) (cuts os md)
       (rep os md (fun d last j v =>
         tracking E md ge (fun _ => True) (Lift.recorded (extra:=extra) w L (inv_by w md os a ge true m)) d last j v \/
         ptr i os x = true /\ ((exists dest,
@@ -98,7 +118,7 @@ Definition ordinary (accept : id -> list (list (list line)) -> module -> plan_it
     forall x l pc u, site os md x l pc -> cuts os md pc = true -> reaches m c pc u ->
     tracking E md ge (fun _ => True) (Lift.recorded (extra:=extra) w L (inv_by w md os a ge true m)) c l pc u ->
     accept i os md x ->
-    run_by m (OutsideStep:=E) FileCall.owned (ReturnCut.result (extra:=extra) L w ge) ge (layout_of md) (cuts os md)
+    run_by m (OutsideStep:=E) FileCall.owned (ReturnCut.result_by (Gimso.ir_runs E) w ge) ge (layout_of md) (cuts os md)
       (rep os md (tracking E md ge (fun _ => True) (Lift.recorded (extra:=extra) w L (inv_by w md os a ge true m)))) c false l pc u.
 Definition external := ordinary (fun i os md x => let route := Joint.choose_route raw units V providers locate relocate library marks i x in
   route <> Joint.internal /\ route <> Joint.reject /\ resumes os md x = []).
@@ -117,7 +137,7 @@ Let ge := env A.
 Variable os : list (list (list line)).
 Variable a : addresses (rt A) (output_lines os).
 Variable m : routing a.
-Let row := AdapterSplit.row (extra:=extra) raw V providers i D c os a m.
+Let row := AdapterSplit.with_effect raw V providers i D c os a m E.
 Let named := BufferedTarget.named (extra:=extra) raw locate units relocate V providers library marks i D c BufferedOrigin.ordinary os.
 Definition branches :=
   (forall d, AdapterCases.handles E w md os a ge m c [d] (fun _ _ => True)) /\

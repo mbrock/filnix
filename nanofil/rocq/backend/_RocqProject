@@ -2928,9 +2928,16 @@ ColdCarry.v
 ColdPolicy.v
 ColdSafety.v
 ColdOverlap.v
+ColdActual.v
+ColdResume.v
+ColdReceipt.v
+ColdOffer.v
+ColdConverted.v
+ColdConvertedRows.v
 ColdCrossing.v
 ColdHandlers.v
 ColdRows.v
+ColdRestart.v
 ColdDirect.v
 ColdBuffer.v
 ColdAdapter.v
