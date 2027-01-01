@@ -11,7 +11,7 @@ From Backend Require BufferedOrigin DirectManifest NextChoice Joint DirectBuild
   DirectGrants ImageExtended PacketWords.
 From Backend Require Import HeapCheck Frozen Physical EntryPacket EntryBridge.
 From Backend Require EntryLinked EntryLoader EntryRuntime CheckedStart MixedImage MixedCalls
-  JointFamilies LocalStartup Indirect Placement PacketManifest DirectEntry.
+  JointFamilies LocalStartup IndirectStartup Indirect Sites Placement PacketManifest DirectEntry.
 
 Section Start.
 Context (image : LinkedSafety.linked_image) (choices : LinkedSafety.routing_choices image)
@@ -52,17 +52,27 @@ Definition check extra ks e fs gs marker os functions sample :=
     (LinkedSafety.provide image choices) (LinkedSafety.marks image choices)
     (JointFamilies.dyn arms) (JointFamilies.local arms) &&
   LocalStartup.check raw units relocate V names v &&
+  IndirectStartup.check raw V names T pointer v &&
   CheckedStart.tests image choices runtime V start data hs storage v label f n a ok extra ks e fs gs marker os functions sample.
 
-(** Startup checks the signature, adapter address and private body
-    address for each selected local call. The runtime must preserve
-    those words and account for the objects and services that the
-    pointer test can select. *)
+(** A readable object does not authorize a call. If the pointer rule
+    accepts any site, the runtime must support child calls and agree
+    with the loader's registry. Each accepted site still needs its own
+    dispatch check, library services and exclusion of unnamed targets. *)
+Definition permissions extra := (exists i os x, pointer i os x = true) ->
+  Indirect.child_runtime raw V names /\
+  (forall n, function_lower (shared_world V) n = ImageEnvironment.lower T n) /\
+  forall i os x, pointer i os x = true ->
+    Sites.full raw V names locate (LinkedSafety.marks image choices) T i os x = true /\
+    Indirect.outside (extra:=extra) raw locate V names T abort i x /\ Indirect.clear raw V names i x.
+
+(** The runtime preserves the addresses that startup checked. The
+    image supplies the same registry for these checks and for dispatch. *)
 Theorem safe (extra : list Values.ptr) index ks e fs gs marker os functions sample :
   EntryLinked.select (LinkedSafety.modules image (Ownership.number count start)) index = Some (f,label) ->
   check extra ks e fs gs marker os functions sample = true ->
   LocalStartup.preserved raw units relocate V names v ->
-  Indirect.requires_roots raw locate V names extra (LinkedSafety.marks image choices) abort pointer ->
+  IndirectStartup.preserved raw V names T pointer v -> permissions extra ->
   EntryLoader.agrees T (Ownership.number count start) w ->
   backed v -> authorized w (keep ks) -> represents_memory w v m ->
   lock_state w (bytes v) (tls v) = released -> registered_frame w = empty_frame ->
@@ -78,10 +88,17 @@ Theorem safe (extra : list Values.ptr) index ks e fs gs marker os functions samp
   ImageExtended.safe_extended_roots (extra:=extra) files locate units relocate V
     (NextChoice.links files (DirectManifest.owner names)) start first.
 Proof.
-  intros Selected Checked Preserve Need Agree Pages Issued Rep Lock Empty Provider Stable Additional Keep Library Honest
+  intros Selected Checked Preserve Held Permit Agree Pages Issued Rep Lock Empty Provider Stable Additional Keep Library Honest
     Maps Loans Child Supply.
   unfold check in Checked. rewrite !andb_true_iff in Checked.
-  destruct Checked as [[[[[[Resolve Place] Providers] Inventory] JointCheck] LocalTest] Tests].
+  destruct Checked as [[[[[[[Resolve Place] Providers] Inventory] JointCheck] LocalTest] Objects] Tests].
+  assert (Need : Indirect.requires_roots raw locate V names extra (LinkedSafety.marks image choices) abort pointer).
+  { intro Hit. destruct (Permit Hit) as (Children & Lower & Allowed). exists T.
+    split; [exact Children|]. split.
+    - exact (Indirect.build T base (LinkedSafety.modules image) (LinkedSafety.listings image) points count ok
+        (LinkedSafety.choose image choices) runtime V names start).
+    - split; [exact Lower|]. split; [|exact Allowed].
+      exact (IndirectStartup.sound raw V names T pointer locate (LinkedSafety.marks image choices) v Objects Held). }
   pose proof (LocalStartup.sound raw units relocate V names v LocalTest Preserve) as Words.
   pose proof (proj1 (forallb_forall _ _) Inventory start (Ownership.full _ start)) as Row.
   destruct (CheckedStart.entry image choices runtime V start data hs storage v label f n a ok

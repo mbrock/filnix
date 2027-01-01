@@ -3045,6 +3045,8 @@ PacketLocalPromoted.v
 PacketLocalMiss.v
 PacketLocalJoin.v
 MixedImage.v
+IndirectStartup.v
+IndirectStartupControl.v
 MixedStart.v
 SetjmpContract.v
 SetjmpLoop.v
