@@ -40,7 +40,7 @@ Definition fused x := fam_fused x && match action x with
     | _ => false end
   | _ => false end.
 
-Definition accepts x := plain x || fused x.
+Definition accepts x := plain x || fused x || SelectPair.fam_pair direct x.
 
 Section Branch.
 Context (E : OpenIR.effect) (w : SelectRuntime.world) (md : Syntax.module) (os : list (list (list line)))
@@ -195,6 +195,66 @@ Proof.
   - exact (FalseArm st locals cs m fuel v Neg Objects Steps Bytes eq_refl Pending Active Effect).
 Qed.
 
+(** A branch can compute a word and immediately compare it. The
+    comparison reads its second operand after the computation, so we
+    recover that operand from the extended packet replay. *)
+Lemma pair_run ro words rc x l pc u :
+  MissEntry.entry w md c K ro call ys words rc -> site os md x l pc -> SelectPair.fam_pair direct x = true ->
+  reaches mode c pc u -> ConvertedCut.first E w md os a ge c ys c l pc u ->
+  run_by mode (OutsideStep:=E) BufferEntry.owned result ge lo (cuts os md) initial c false l pc u.
+Proof.
+  intros Entry Site Ok Machine First. pose proof Site as (X & Fn & Listed & _).
+  destruct (SelectPair.pair_form _ _ Ok) as (n & eb & q & k & o & args & cc & half & y & t & f & Act & Jump & Check).
+  unfold SelectPair.accepts_pair in Check. destruct (EmitOps.cond_code cc) as [suffix|] eqn:Cond; [|discriminate].
+  rewrite !andb_true_iff in Check. destruct Check as [[[[Hidden Pair] Yes] No] Calls].
+  destruct (SelectFused.hidden_site os md x l pc n eb t f (placement_of x)
+    (fun d => [Let q k o args; Let d W (Cmp cc (SelectCompare.int_class half)) [Tmp q;y]]) Act
+    (fun b gs A => SelectPair.pair_suffix _ _ _ _ _ _ _ _ _ _ _ _ _ A Jump) Site Hidden)
+    as (b & gs & d & xs & -> & At & Aligned & Here & Point & Prepared & Ghost & Member).
+  pose proof First as (_ & _ & _ & _ & _ & (Doom & Objects & Neg & _) & _ & Replay & _ & _ & _ & _ & inner & Anchor & Frame).
+  destruct l as [[func st locals doom pt] cs m fuel].
+  cbn [lc_frame lc_callers lf_doomed lf_locals lf_fn lf_at lc_fuel] in Fn,Point,Doom,Objects,Neg.
+  subst func doom pt.
+  set (cur := at_inst (fn x) st locals cs (eb_label eb) xs (JBranch (Tmp d) t f) m fuel) in *.
+  set (s := call_machine inner) in *.
+  destruct (item_facts _ _ X) as (Index & _ & Plan & Ctx & _).
+  assert (Pm : lo_place lo (fn x) = placement_of x).
+  { change (function_placement (Abi.module_symbols md) (fn x) = placement_of x). unfold function_placement. now rewrite Plan,Ctx. }
+  destruct (SelectPair.pair_window os md x n eb b gs q k o args cc half y t f suffix
+    Built Unique X Listed Act At Aligned Calls Jump Cond) as (Code & Open & Inside & Fall).
+  destruct (arm _ _ _ x eb t "t" _ _ _ _ _ _ _ Entry X Listed Yes First Anchor Frame eq_refl Inside (Fall t)) as (jt & T & TrueArm).
+  destruct (arm _ _ _ x eb f "f" _ _ _ _ _ _ _ Entry X Listed No First Anchor Frame eq_refl Inside (Fall f)) as (jf & F & FalseArm).
+  destruct (here _ _ _ _ _ _ _ _ Frame) as (pl & ctx & P & C & Body).
+  change (Abi.lower_function (Abi.module_symbols md) (fn x) = Some pl) in P. rewrite Plan in P. injection P as <-.
+  change (allocated_context (Abi.module_symbols md) (fn x) (lowered x) = Some ctx) in C. rewrite Ctx in C. injection C as <-.
+  rewrite Code in Here. fold (placement_of x) in Pair. rewrite <- Pm in Member,Ghost,Pair.
+  assert (Names : NoDup (map fst (pm_temps (lo_place lo (fn x))))) by
+    (rewrite Pm; exact (valid_function_temps _ _ (proj1 Program) (nth_error_In _ _ Index))).
+  assert (Reads : forall next, lreachable ge lo cur next -> located_operands lo next).
+  { intros next Steps. exact (proj1 (ConvertedLive.typed_after _ _ _ _ _ _ _ _ _ _ _ _ Program Entry Replay Steps)). }
+  assert (Free : SelectLet.free_slots (lo_place lo (fn x)) (context x) s u).
+  { rewrite Pm. intros v kind off InT Home.
+    exact (free_slot w md os a _ _ _ _ _ _ _ _ X Frame eq_refl InT (or_introl (eq_sym Home))). }
+  assert (Compare : stays_on mode (rcompare_with_reg (context x) half (reg_name "a" half) y)).
+  { unfold rcompare_with_reg. destruct (direct_src_operand _ _ _);
+      [|apply SelectLetRoute.append_stays; [apply SelectLetRoute.load_stays|]];
+      intros line [<-|[]] v; apply ordinary_here; discriminate. }
+  destruct Anchor as (pl & base & resume & _ & _ & _ & _ & Return & _ & _ & Loan & _).
+  assert (Root : ProviderRoot.root c inner) by exact (conj (proj1 Return) (conj (proj1 (proj2 Return)) Loan)).
+  pose proof (ProviderRoot.below _ _ Root) as Low. destruct Root as (_ & (_ & _ & _ & _ & _ & Lim & _) & _).
+  assert (Bounds : within (PacketTransfer.physical c) s) by (split; [apply Z.lt_le_incl;exact Low|exact Lim]).
+  eapply (RootCompare.checked_route_by md c a mode ge _ _ _ (context x) s (fn x) st locals cs (eb_label eb) xs d t f m fuel
+    half cc suffix q y u _ jt jf k o args (SelectLetRoute.int_stays mode _ _ _ _ _ _ _) Compare Machine Pair Unique Prepared Cond Names Member Ghost Body
+    Bounds Free Reads Here Open T F).
+  intros take last v target Steps New Keep Bytes Map.
+  assert (Pending : pending_locals cur = []).
+  { change (SelectLocalPrefix.declarations xs = []). now rewrite SelectLocalJump.prepared,Prepared. }
+  destruct take; [apply (TrueArm last locals cs m fuel v Neg Objects Steps Bytes eq_refl Pending)|
+    apply (FalseArm last locals cs m fuel v Neg Objects Steps Bytes eq_refl Pending)].
+  all: try (exists (lowered x),(context x); exact (conj Plan (conj Ctx New))).
+  all: split; [reflexivity|]; split; [reflexivity|]; split; [exact Keep|]; split; [exact Map|split; [reflexivity|intros p Away; congruence]].
+Qed.
+
 (** The IR saves the comparison result in a temporary. The processor
     keeps only the flags, so the temporary must have a ghost home.
     Both arms inherit their capabilities from the store before the test. *)
@@ -203,7 +263,9 @@ Lemma branch ro words rc x l pc u :
   reaches mode c pc u -> ConvertedCut.first E w md os a ge c ys c l pc u ->
   run_by mode (OutsideStep:=E) BufferEntry.owned result ge lo (cuts os md) initial c false l pc u.
 Proof.
-  intros Entry Site Ok Machine First. apply orb_true_iff in Ok as [Plain|Test].
+  intros Entry Site Ok Machine First. apply orb_true_iff in Ok as [Ok|Pair].
+  2: exact (pair_run _ _ _ _ _ _ _ Entry Site Pair Machine First).
+  apply orb_true_iff in Ok as [Plain|Test].
   { exact (plain_run _ _ _ _ _ _ _ Entry Site Plain Machine First). }
   pose proof Site as (X & Fn & Listed & _). apply andb_true_iff in Test as [Family Edges].
   destruct (fused_form _ Family) as (n & eb & cc & half & q & y & t & f & Act & Jump & Check).

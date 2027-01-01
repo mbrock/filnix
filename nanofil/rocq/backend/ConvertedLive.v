@@ -37,15 +37,16 @@ Qed.
 (** Each import supplies a typed result at the boundary. The actual
     linked execution remains separate so that the caller can recover
     the report for its own call site. *)
-Lemma typed w md ge c before flags site ys words rc l :
+Lemma typed_after w md ge c before flags site ys words rc start l :
   program_ok md ge -> MissEntry.entry w md c before flags site ys words rc ->
-  RemoteReplay.replay LinkedIR.E_boundary md ge c ys l ->
+  RemoteReplay.replay LinkedIR.E_boundary md ge c ys start -> lreachable ge (layout_of md) start l ->
   located_operands (layout_of md) l /\ exists D, LocatedLive.ready (lf_fn (lc_frame l)) D (lf_at (lc_frame l)).
 Proof.
-  intros (V & Plain & Reads & [G Env]) Entry Replay.
+  intros (V & Plain & Reads & [G Env]) Entry Replay Steps.
   pose proof (parameters _ _ _ _ _ _ _ _ _ Entry) as Params.
   destruct Entry as ((M & _ & _ & Body & _) & _).
-  destruct (RemoteReplay.path _ _ _ _ _ _ Replay) as (fuel & fr & st & Neg & Frame & Load & Path).
+  destruct (RemoteReplay.path _ _ _ _ _ _ Replay) as (fuel & fr & st & Neg & Frame & Load & Prefix).
+  pose proof (append_core _ _ _ _ _ Prefix Steps) as Path.
   destruct (PacketRun.packet_run _ _ V Plain Reads ge _ (ys,call_arguments c) _ _ _ _ G M Frame Load l Path)
     as (state & Run & Link & _).
   assert (Initial : state_form md (mkConfig fr [] (call_memory c) fuel)).
@@ -67,6 +68,15 @@ Proof.
   - exact (in_map fst _ _ K).
   - intros j J. unfold layout_of in J. rewrite allocated_inventory in J.
     now rewrite (LocatedCuts.unique_class _ _ _ _ (valid_function_temps _ _ V Member) J Class).
+Qed.
+
+(** At a cut the packet already describes the instruction's operands. *)
+Lemma typed w md ge c before flags site ys words rc l :
+  program_ok md ge -> MissEntry.entry w md c before flags site ys words rc ->
+  RemoteReplay.replay LinkedIR.E_boundary md ge c ys l ->
+  located_operands (layout_of md) l /\ exists D, LocatedLive.ready (lf_fn (lc_frame l)) D (lf_at (lc_frame l)).
+Proof.
+  intros P Entry Replay. exact (typed_after _ _ _ _ _ _ _ _ _ _ _ _ P Entry Replay (rt_refl _ _ _)).
 Qed.
 
 (** A location marker defines no names. A [[lower]] needed by the
