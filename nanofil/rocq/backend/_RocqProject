@@ -1913,6 +1913,8 @@ SelectCursorShadow.v
 SelectCursorPayload.v
 SelectCursorPointer.v
 SelectCursorScalar.v
+SelectLiteralCursor.v
+SelectLiteralControl.v
 SelectConsume.v
 Extract.v
 SelectBodyShim.v

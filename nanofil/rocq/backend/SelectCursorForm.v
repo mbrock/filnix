@@ -22,6 +22,7 @@ Definition source_ok x n := SelectInvoke.no_local_objects (fn x) && cursor_home 
 Definition cursor_op actions := match actions with
   | [ASnapshotCursor off d] => Some (Let d P VaArgs [Const off])
   | [AOrigin; AConsumeVa k (Tmp q) _ d] => Some (Let d k VaArg [Tmp q])
+  | [AOrigin; AConsumeVa k (Const z) _ d] => Some (Let d k VaArg [Const z])
   | _ => None end.
 
 Lemma plain xs i : fusion xs (FPlain i) -> xs = [i].
@@ -78,7 +79,7 @@ Definition fam_snapshot x := match action x with
       cursor_home x va_snapshot && result_ok x d && forallb (uninterrupted runtime_name) (emitted x)
   | _ => false end.
 
-Definition fam_consume x := match action x with
+Definition temp_consume x := match action x with
   | Instruction _ _ _ (EPlain _ (PAbi [AOrigin; AConsumeVa k (Tmp q) size d])) =>
       source_ok x q && SelectPollFrame.check (allocated_placement (fn x) (lowered x) (context x)) (context x) &&
       (match k with
@@ -87,3 +88,17 @@ Definition fam_consume x := match action x with
            Bool.eqb (temp_is_w (context x) d) (class_eqb k W) && has_location (context x) d
        | _ => false end) && forallb (uninterrupted runtime_name) (emitted x)
   | _ => false end.
+
+(** A literal has no [[capability]], so the helper stops before the
+    caller needs a result home. Only the argument width matters. *)
+Definition literal_size k n := match k with
+  | Single | W => n =? 4
+  | L | Double | P => n =? 8
+  | Extended => n =? 16
+  | _ => false end.
+
+Definition literal_consume x := match action x with
+  | Instruction _ _ _ (EPlain _ (PAbi [AOrigin; AConsumeVa k (Const _) n _])) => literal_size k n
+  | _ => false end.
+
+Definition fam_consume x := temp_consume x || literal_consume x.

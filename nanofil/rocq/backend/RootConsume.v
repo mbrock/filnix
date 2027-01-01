@@ -19,6 +19,7 @@ Local Open Scope list_scope.
 Local Open Scope Z_scope.
 
 From Backend Require Import SelectConsume RootCursorCall RootCursorPointer RootCursorScalar.
+From Backend Require SelectLiteralCursor RootHelper BufferEntry.
 From Backend Require RootLane RootCarry RootSaved RootReadFacts RootPaths RootRoutes RootPollMoves PacketTransfer PacketRoot ProviderLoan RootKind AdapterCases RootUpdate ColdOrigin.
 Theorem row {OutsideStep : OpenIR.effect} w md os {rt} (a : addresses rt (output_lines os)) ge (mode : routing a) c :
   PacketRoot.adapter c = true ->
@@ -26,6 +27,19 @@ Theorem row {OutsideStep : OpenIR.effect} w md os {rt} (a : addresses rt (output
   unique_labels (output_lines os) = true -> AdapterCases.handles OutsideStep w md os a ge mode c [] (fun x _ => fam_consume x = true).
 Proof.
   intros Test Honest Built Labels x l pc u inner Site Cut Machine Ok Inv OpenPath Account.
+  apply orb_true_iff in Ok as [Ok|Literal].
+  2: { destruct Inv as [Facts Outside _ _ _ _ _ Anchor _ Phase (K & ro & arr & Heap & _) _ _].
+       pose proof (RootCarry.setup _ _ _ _ _ _ Test _ Facts Anchor) as Setup.
+       pose proof (RootSaved.ready _ _ _ _ Setup) as Ready.
+       pose proof (ColdOrigin.source_preservation w md c (proj2 (ColdOrigin.source_entry _ _ _) (or_intror Ready))) as Preserve.
+       assert (Compiled : compiles_to_amd64 md (output_lines os)) by (exists os; auto).
+       refine (SelectLiteralCursor.run w md os a ge mode BufferEntry.owned _ c inner (PacketTransfer.physical c) x l pc u
+         Honest Built Literal Site Machine _ _ Preserve _ _ _).
+       - intros ->. destruct Phase as [[_ Phase]|[Suffix _]]; [exact Phase|now elim (SelectFamilies.fresh_cut md os Built x (proj1 Site))].
+       - intros s B. exact (proj1 (proj2 (RootPaths.frame _ _ _ _ _ _ _ _ Test Anchor B))).
+       - now exists K,ro,arr.
+       - exact (RootRoutes.run_trace_from_by a mode ge _ _ _ c l pc u).
+       - exact (fun p v => RootHelper.line w md a mode ge _ _ _ c l p v helper Ready Honest Compiled Outside). }
   destruct (consume_shape _ Ok) as (ord & eb & pos & idx & k & q & n & d & Act & Source & Check & No & Dest).
   pose proof (proj1 Site) as X. destruct (item_facts _ _ X) as (At & _ & Plan & Ctx & _). apply nth_error_In in At.
   unfold source_ok,cursor_home in Source. rewrite !andb_true_iff in Source. destruct Source as [Empty [[Kept Kind] Loc]].

@@ -2,6 +2,7 @@
     size and its alignment. After the helper returns, the caller reads
     the argument and saves it in the destination's allocated homes. *)
 From Backend Require BufferedCursorCall BufferedCursorPointer BufferedCursorScalar.
+From Backend Require SelectLiteralCursor BufferedHelper.
 From Backend Require OpenLocated Ledger BufferEntry.
 From Backend Require BufferedBase BufferedFrame BufferedOrigin BufferedUpdate FixedPublic FixedSender.
 
@@ -33,6 +34,18 @@ Theorem row {how : BufferedOrigin.binding} {OutsideStep : OpenIR.effect} w md os
     (BufferedBase.either w md os a how OutsideStep ge mode c) c false l pc u.
 Proof.
   intros Test Honest Built Labels x l pc u inner Site Machine Ok Inv OpenPath Account.
+  apply orb_true_iff in Ok as [Ok|Literal].
+  2: { destruct Inv as [Facts Outside _ _ _ _ _ Anchor _ Phase (K & ro & arr & Heap & _) _ _].
+       pose proof (BufferedBase.start _ _ _ _ how _ _ _ Test Facts Anchor) as Setup.
+       pose proof (BufferedBase.public _ _ _ _ Setup) as Ready.
+       assert (Compiled : compiles_to_amd64 md (output_lines os)) by (exists os; auto).
+       refine (SelectLiteralCursor.run w md os a ge mode BufferEntry.owned _ c inner (PacketTransfer.physical c) x l pc u
+         Honest Built Literal Site Machine _ _ (BufferedBase.preserve _ _ _ Ready) _ _ _).
+       - intros ->. destruct Phase as [[_ Phase]|[Suffix _]]; [exact Phase|now elim (SelectFamilies.fresh_cut md os Built x (proj1 Site))].
+       - intros s B. exact (proj1 (BufferedFrame.frame _ _ _ _ _ _ _ _ _ Anchor B)).
+       - now exists K,ro,arr.
+       - exact (RootRoutes.run_trace_from_by a mode ge _ _ _ c l pc u).
+       - exact (fun p v => BufferedHelper.line w md a mode ge _ _ _ c l p v helper Ready Honest Compiled Outside). }
   destruct (consume_shape _ Ok) as (ord & eb & pos & idx & k & q & n & d & Act & Source & Check & No & Dest).
   pose proof (proj1 Site) as X. destruct (item_facts _ _ X) as (At & _ & Plan & Ctx & _). apply nth_error_In in At.
   unfold source_ok,cursor_home in Source. rewrite !andb_true_iff in Source. destruct Source as [Empty [[Kept Kind] Loc]].

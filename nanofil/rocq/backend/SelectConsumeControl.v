@@ -11,8 +11,8 @@ Local Open Scope string_scope.
 Definition sample k v := [IFunc ir_fn{ "export" "read"(P %"p") -> (RClass W) {
   @"entry": (Let (TAtom "out") k VaArg [v]) => ret #0
 } }].
-Definition local_case := [IFunc ir_fn{ "export" "read"(P %"p") -> (RClass W) {
-  @"entry": alloca "cell" 8; %"out":W = VaArg %"p" => ret #0
+Definition local_case v := [IFunc ir_fn{ "export" "read"(P %"p") -> (RClass W) {
+  @"entry": alloca "cell" 8; (Let (TAtom "out") W VaArg [v]) => ret #0
 } }].
 Definition probe md := (valid md, match force_pieces (module_code_allocated md) with
   | Some os => match Encode.encode_lines false (output_lines os) with inl _ => true | _ => false end
@@ -24,10 +24,13 @@ Definition probe md := (valid md, match force_pieces (module_code_allocated md) 
       [(v,k,sz,SelectInvoke.no_local_objects (fn x),family_with true true md x)]
   | _ => [] end) (items md)).
 Definition p := Tmp (TAtom "p").
-Example independent : map probe [sample W p; sample W (Const 0); sample W (Const 42); sample Single p; local_case] =
+Example independent : map probe [sample W p; sample W (Const 0); sample W (Const 42);
+    sample Single (Const 42); sample Single p; local_case (Const 42); local_case p] =
   [(Some true,true,true,[(p,W,4%Z,true,true)]);
-   (Some true,true,true,[(Const 0,W,4%Z,true,false)]);
-   (Some true,true,true,[(Const 42,W,4%Z,true,false)]);
+   (Some true,true,true,[(Const 0,W,4%Z,true,true)]);
+   (Some true,true,true,[(Const 42,W,4%Z,true,true)]);
+   (Some true,true,true,[(Const 42,Single,4%Z,true,true)]);
    (Some true,true,true,[(p,Single,4%Z,true,false)]);
+   (Some true,true,true,[(Const 42,W,4%Z,false,true)]);
    (Some true,true,true,[(p,W,4%Z,false,false)])].
 Proof. vm_compute. reflexivity. Qed.

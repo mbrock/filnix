@@ -13,6 +13,7 @@ From Backend Require Import SelectRouting Text Asm Plan Layout Regs Fuse Amd64Wo
   SelectSpill SelectFlightInputs SelectALU SelectExternal SelectCursorForm SelectCursorSite SelectCursorHeap
   SelectCursorMoves SelectRootedReload SelectCursorCall SelectCursorPointer SelectCursorScalar SelectCursorPayload.
 From Backend Require SelectRuntime SelectPollPath SelectPair SelectMapLocal SelectSnapshot SelectCursorRead.
+From Backend Require SelectLiteralCursor SelectHelper.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope list_scope.
@@ -21,14 +22,14 @@ Local Open Scope Z_scope.
 Section CallerMode.
 Context {allow_locals : bool}.
 
-Lemma consume_shape x : fam_consume x = true -> exists ord eb pos idx k q n d,
+Lemma consume_shape x : temp_consume x = true -> exists ord eb pos idx k q n d,
   action x = Instruction ord eb pos (EPlain idx (PAbi [AOrigin; AConsumeVa k (Tmp q) n d])) /\
   source_ok x q = true /\ SelectPollFrame.check (allocated_placement (fn x) (lowered x) (context x)) (context x) = true /\
   forallb (uninterrupted runtime_name) (emitted x) = true /\
   ((k = P /\ n = 8 /\ result_ok x d = true) \/ ((k = W \/ k = L \/ k = Double) /\ n = (if class_eqb k W then 4 else 8) /\
     temp x d k = true /\ kept x d = true /\ temp_is_w (context x) d = class_eqb k W /\ has_location (context x) d = true)).
 Proof.
-  unfold fam_consume. repeat match goal with |- (match ?v with _ => _ end) = _ -> _ => destruct v eqn:? end; try discriminate.
+  unfold temp_consume. repeat match goal with |- (match ?v with _ => _ end) = _ -> _ => destruct v eqn:? end; try discriminate.
   rewrite !andb_true_iff. intros [[[A B] Dest] C]. do 8 eexists. split; [reflexivity|].
   split; [exact A|]. split; [exact B|]. split; [exact C|].
   match type of Dest with (match ?k with _ => _ end) = _ => destruct k end; try discriminate;
@@ -40,6 +41,14 @@ Theorem consume_run {OutsideStep : OpenIR.effect} {result : FileCall.exit_contra
   unique_labels (output_lines os) = true -> preserving_by w md os a ge allow_locals mode (result:=result) fam_consume.
 Proof.
   intros Honest Built Labels x c l pc u Ok Site Cut Machine Inv.
+  apply orb_true_iff in Ok as [Ok|Literal].
+  2: { destruct Inv as [Ready Outside _ _ _ _ Phase (K & ro & arr & Heap & _) _].
+       assert (Compiled : compiles_to_amd64 md (output_lines os)) by (exists os; auto).
+       refine (SelectLiteralCursor.run w md os a ge mode _ _ c c c x l pc u Honest Built Literal Site Machine
+         (fun _ => Phase) (fun _ B => B) (SelectRetained.fixed_preservation _ _ _ Ready) _ _ _).
+       - now exists K,ro,arr.
+       - exact (SelectPair.run_trace_from_by a mode ge _ _ _ c l pc u).
+       - exact (fun p v => SelectHelper.helper_line_by w md a mode ge _ _ _ c l p v helper Ready Honest Compiled Outside). }
   destruct (consume_shape _ Ok) as (ord & eb & pos & idx & k & q & n & d & Act & Source & Check & No & Dest).
   pose proof (proj1 Site) as X. destruct (item_facts _ _ X) as (At & _ & Plan & Ctx & _). apply nth_error_In in At.
   unfold source_ok,cursor_home in Source. rewrite !andb_true_iff in Source. destruct Source as [Empty [[Kept Kind] Loc]].

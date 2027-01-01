@@ -207,19 +207,19 @@ Proof.
   cbn [consume reinst_lines rpinst_lines flat_map raction_lines app]. repeat rewrite in_app_iff. cbn [In]. tauto.
 Qed.
 
-(** The entry check excludes a materialized extended result. The cursor
-    checker itself rejects a single, a non-temporary cursor or a caller
-    with local objects. All other tests follow from the selected code. *)
+(** The entry check excludes a materialized extended result. For a
+    temporary cursor the caller also needs a supported result class
+    and a frame without local objects. *)
 Theorem remaining n eb pos idx k v size d : In eb (allocated_blocks pl) ->
   In (consume idx k v size d) (eb_insts eb) ->
   action x = Instruction n eb pos (consume idx k v size d) ->
   frame_encodable (rc_cx rc) ->
   (forall t, In (t,Extended) (function_temps f) -> ~ LocatedFrameDemand.keep f pl t) ->
-  (fam_consume x = true <->
+  (temp_consume x = true <->
     (exists q, v = Tmp q) /\ k <> Single /\ SelectInvoke.no_local_objects f = true).
 Proof.
   intros B I Act Fits Narrow. split.
-  - unfold fam_consume. rewrite Act. destruct v as [q| |]; cbn [consume]; try discriminate.
+  - unfold temp_consume. rewrite Act. destruct v as [q| |]; cbn [consume]; try discriminate.
     rewrite !andb_true_iff. intros [[[Source _] Dest] _]. split; [now exists q|]. split.
     + intro Eq. subst k. discriminate.
     + apply andb_true_iff in Source. exact (proj1 Source).
@@ -248,7 +248,7 @@ Proof.
     assert (Class : k = W \/ k = L \/ k = P \/ k = Double).
     { destruct k; try discriminate; try tauto. exfalso. exact (Narrow d Inv Keep). }
     destruct (SelectParityItems.home _ _ _ _ _ _ _ V M Low C Def Ok) as [Kind Place].
-    unfold fam_consume,source_ok,emitted. rewrite Act. cbn [consume]. fold f pl rc.
+    unfold temp_consume,source_ok,emitted. rewrite Act. cbn [consume]. fold f pl rc.
     rewrite Empty,Cursor,Check. apply andb_true_iff. split.
     + rewrite Width. destruct Class as [->|[->|[->| ->]]];
         [| |now rewrite (result _ Def Out)|]; unfold temp_is_w; now rewrite Temp,Keep,Kind,Place.
@@ -266,7 +266,8 @@ Theorem family md borrowed enabled i f pl rc n eb pos idx k v size d :
   family_with borrowed enabled md (Item i f pl rc Entry) = true ->
   In eb (allocated_blocks pl) -> In (consume idx k v size d) (eb_insts eb) ->
   (family_with borrowed enabled md (Item i f pl rc (Instruction n eb pos (consume idx k v size d))) = true <->
-    (exists q, v = Tmp q) /\ k <> Single /\ SelectInvoke.no_local_objects f = true).
+    ((exists q, v = Tmp q) /\ k <> Single /\ SelectInvoke.no_local_objects f = true) \/
+    ((exists z, v = Const z) /\ literal_size k size = true)).
 Proof.
   intros V M Low C EntryOK B I.
   assert (Facts : frame_encodable (rc_cx rc) /\ SelectHomes.free_homes rc (allocated_placement f pl rc) = true).
@@ -278,8 +279,15 @@ Proof.
   destruct Facts as [Fits Free]. pose proof (proj1 (SelectEntryStructure.homes _ _ _ _ _ V M Low C Fits) Free) as Narrow.
   pose (x := Item i f pl rc (Instruction n eb pos (consume idx k v size d))).
   change (family_with borrowed enabled md x = true <->
-    (exists q, v = Tmp q) /\ k <> Single /\ SelectInvoke.no_local_objects (fn x) = true).
+    ((exists q, v = Tmp q) /\ k <> Single /\ SelectInvoke.no_local_objects (fn x) = true) \/
+    ((exists z, v = Const z) /\ literal_size k size = true)).
   rewrite <- (remaining md x V M Low C n eb pos idx k v size d B I eq_refl Fits Narrow).
-  destruct n; change ((fam_consume x || false || false) = true <-> fam_consume x = true);
-    now rewrite !orb_false_r.
+  assert (Literal : literal_consume x = true <-> (exists z, v = Const z) /\ literal_size k size = true).
+  { destruct v as [q|z|g]; cbn [literal_consume x action consume]; split; try discriminate.
+    - intros [[a Bad] _]. discriminate.
+    - intro Size. split; [now exists z|exact Size].
+    - now intros [_ Size].
+    - intros [[a Bad] _]. discriminate. }
+  rewrite <- Literal,<- orb_true_iff. destruct n;
+    change ((fam_consume x || false || false) = true <-> fam_consume x = true); now rewrite !orb_false_r.
 Qed.

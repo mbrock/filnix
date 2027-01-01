@@ -1,6 +1,6 @@
-(** A variadic read needs a pointer, but the validator lets a literal
-    stand for a pointer. We recover the argument before applying the
-    cursor rule, which already assumes that the argument is a temporary. *)
+(** A variadic read can use a temporary or an integer literal. The
+    helper stops on a literal, so only a temporary needs the checks
+    that let the caller resume after the read. *)
 From Stdlib Require Import List Bool ZArith.
 From Nanofil Require Import Term Maps Syntax Semantics Validate Dominance.
 From Backend Require Import Plan Fuse Abi Layout Regs Amd64Survives LocatedAllocation
@@ -73,11 +73,10 @@ Proof.
   exact (proj2 (consumed md x L eb idx k q sz d B I Def)).
 Qed.
 
-(** We can ask all three questions about the IR before the allocator
-    chooses any homes. A function without a variadic read need not
-    meet the restriction on local objects. *)
-Definition ready f := forall b d k v, In b (fn_blocks f) -> In (Let d k VaArg [v]) (b_insts b) ->
-  (forall z, v <> Const z) /\ k <> Single /\ SelectInvoke.no_local_objects f = true.
+(** We check the result class and the caller's local objects before
+    the allocator chooses any homes. *)
+Definition ready f := forall b d k q, In b (fn_blocks f) -> In (Let d k VaArg [Tmp q]) (b_insts b) ->
+  k <> Single /\ SelectInvoke.no_local_objects f = true.
 
 Lemma sufficient md borrowed enabled i f pl rc n eb pos idx k v sz d :
   valid md = Some true -> In (IFunc f) md -> lower_function (module_symbols md) f = Some pl ->
@@ -87,10 +86,12 @@ Lemma sufficient md borrowed enabled i f pl rc n eb pos idx k v sz d :
   SelectFamilies.family_with borrowed enabled md (Item i f pl rc (Instruction n eb pos (consume idx k v sz d))) = true.
 Proof.
   intros V M L C EntryOK B I Ready. apply (family md borrowed enabled i f pl rc n eb pos idx k v sz d V M L C EntryOK B I).
-  destruct (origin _ _ _ _ _ _ _ _ _ L B I) as (_ & b & Here & Src).
-  destruct (Ready _ _ _ _ Here Src) as [NotLiteral Rest]. split; [|exact Rest].
-  destruct (argument md (Item i f pl rc Entry) _ _ _ _ _ _ V M L B I) as [_ [[z E]|(q & E & _)]];
-    [now destruct (NotLiteral z E)|now exists q].
+  destruct (origin _ _ _ _ _ _ _ _ _ L B I) as (Size & b & Here & Src).
+  destruct (argument md (Item i f pl rc Entry) _ _ _ _ _ _ V M L B I) as [_ [[z ->]|(q & -> & _)]].
+  - right. split; [now exists z|]. rewrite Size.
+    pose proof (proj1 (LocatedBindings.let_checks md f d k VaArg [Const z] [P]
+      (validated_inst _ _ _ _ V M Here Src) eq_refl)) as Ok. destruct k; discriminate || reflexivity.
+  - left. split; [now exists q|exact (Ready _ _ _ _ Here Src)].
 Qed.
 
 (** A variadic read cannot be the access that follows a bounds check.
@@ -112,15 +113,14 @@ Proof.
       end; discriminate.
 Qed.
 
-(** In the other direction, each source read reaches the checker in
-    the same block. A successful check settles the three questions
-    even if the caller discards the value it read. *)
+(** Each source read reaches the checker in the same block, even if
+    the caller discards the value it read. *)
 Theorem necessary md borrowed enabled i f pl rc :
   valid md = Some true -> In (IFunc f) md -> lower_function (module_symbols md) f = Some pl ->
   allocated_context (module_symbols md) f pl = Some rc ->
   forallb (SelectFamilies.family_with borrowed enabled md) (function_items i f pl rc) = true -> ready f.
 Proof.
-  intros V M L C All b d k v B Read. apply In_nth_error in B as [j At].
+  intros V M L C All b d k q B Read. set (v := Tmp q) in *. apply In_nth_error in B as [j At].
   destruct (block_groups _ _ _ _ (lower_aligned _ _ _ L) At) as (eb & gs & Block & Al).
   assert (Prep : In (Let d k VaArg [v]) (prepared_insts (b_insts b))).
   { apply in_flat_map. exists (Let d k VaArg [v]). split; [exact Read|destruct k; now left]. }
@@ -133,5 +133,5 @@ Proof.
   { apply All, SelectObligations.actions. eexists. split; [reflexivity|]. right. right.
     exists j,eb. split; [exact Block|]. right. left. eexists; eexists. split; [exact Op|reflexivity]. }
   apply (family md borrowed enabled i f pl rc j eb pos idx k v (width k) d V M L C EntryOK
-    (nth_error_In _ _ Block) Here) in Pass. destruct Pass as [[q ->] R]. split; [discriminate|exact R].
+    (nth_error_In _ _ Block) Here) in Pass. destruct Pass as [[_ R]|[[z Bad] _]]; [exact R|discriminate].
 Qed.

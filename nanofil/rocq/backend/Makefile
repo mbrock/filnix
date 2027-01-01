@@ -373,7 +373,7 @@ AMD64 = Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Asm Amd64Xmm Amd64Tota
   SelectFreeIndirect SelectFreeLocated SelectFreeDelivery SelectFreeFast SelectFreeLink \
   VariadicDiagnostic SelectCursorForm SelectCursorMoves SelectCursorRead \
   SelectCursorResult SelectCursorSite SelectCursorStep SelectSnapshot SelectCursorHeap SelectCursorCall \
-  SelectCursorShadow SelectCursorPayload SelectCursorPointer SelectCursorScalar SelectConsume SelectLongExample \
+  SelectCursorShadow SelectCursorPayload SelectCursorPointer SelectCursorScalar SelectLiteralCursor SelectLiteralControl SelectConsume SelectLongExample \
   InitialCaps InitialStep PrivateHeap LocalEffect Marked Flavours SelectReads Certified CertifiedShared \
   ImageBuild ImagePrivate PrivateControl Ownership Placement GetterReturn Resolution ReplayControl PlacementControl ResolutionControl \
   History Ledger ExitHistory ReturnRefund ThroughExit Lift ReturnCut Dispatch SameFileVariadicRow \
