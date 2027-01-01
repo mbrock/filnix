@@ -3137,6 +3137,10 @@ ConvertedResume.v
 SetjmpExit.v
 SetjmpResult.v
 SetjmpExitLoop.v
+ResultRow.v
+ResultArea.v
+ResultExit.v
+ResultRun.v
 ServiceCopy.v
 ServiceBack.v
 ServiceCaller.v
