@@ -53,16 +53,25 @@ Qed.
 
 (** The provider runs its emitted [[getter]] with the caller's roots.
     On return the processor pops the same address that the call saved. *)
-Theorem visit_by (source : Prop) n l K ro arrays g flag receive :
+Definition body (names : list string) n flag := exists lk a items fs,
+  In (IData n lk a items) (program B) /\ linkage_flags lk = Some (TAtom "export",fs) /\
+  flag = has_readonly fs /\ let rs := rev' (snd (payload_items items 0 [])) in
+  immediate_fits S32 (Zlength rs) = true /\
+  (rs <> [] -> In relocator names /\ exists z, symbol_address (rt B)
+    (table_name (LocalData (name_text n) flag a items)) = Some z).
+
+Theorem visit_for (source : Prop) names n l K ro arrays g flag receive :
   (source -> ColdOrigin.preservation_and_separation w (program A) c) ->
-  request_by files locate relocate V D i c source j q n p u l K ro arrays g flag receive ->
-  exists state, visits files locate relocate V D i c j p u receive state /\ state q (push_address u (address_of (addr A) (S p))).
+  In begin_name names -> In end_name names ->
+  request_for files locate relocate V D i c source (body names n flag)
+    (permissions files locate relocate V D i c names j q p u) j q n p u l K ro arrays g flag receive ->
+  exists state, visits_for files locate relocate V D i c names j p u receive state /\ state q (push_address u (address_of (addr A) (S p))).
 Proof.
-  intro Protect.
+  intros Protect StartName EndName.
   intros (Line & Route & (log & Reach & Depth) & Source & (_ & _ & (os & Built & Code & Unique) & _) & H &
     (Ne & Label & _) & (Hit & Apart) & (Bound & Low & Page) & (Range & Align & _ & Limit & Sep & Maps) &
-    Data & Import & Provider & (lk & a & items & fs & Member & Flags & Flag & Empty) & Sites & Miss & State & Roots & Eq).
-  subst receive. exists (ColdPath.path files locate relocate V D i c j p u (cold_result files w i c l K ro u g flag)).
+    Data & Import & Provider & (lk & a & items & fs & Member & Flags & Flag & Fits & Table) & Sites & Miss & State & Roots & Eq).
+  subst receive. exists (ColdPath.path files locate relocate V D i c j p u (cold_result files w i c l K ro u g flag) names).
   split; [apply ColdPath.covers|]. fold A B w W s in Source,Code,Unique,H,Label,Bound,Range,Limit,Sep,Import,State,Roots,Member.
   apply Protect in Source. pose proof (proj1 Source) as Ready.
   assert (Comp : compiles_to_amd64 (program B) (code B)) by (exists os; now auto).
@@ -79,8 +88,9 @@ Proof.
   change (label_pc (Amd64AuditCompiler.output_lines os) (getter_symbol (name_text n)) = Some dst) in Where.
   rewrite Label in Where. injection Where as <-. rewrite <- Code in Warm,Slow,Defined.
   set (d := LocalData (name_text n) (has_readonly fs) a items) in *.
-  assert (Plain : cold_lines d = slow_lines d) by (unfold cold_lines; cbn [d local_items]; rewrite Empty; reflexivity).
-  rewrite Plain in Slow. rewrite <- Code in Unique.
+  set (rs := rev' (snd (payload_items items 0 []))) in *.
+  set (batch := relocations_call rs (local_object d) (table_name d)).
+  unfold cold_lines in Slow. cbn [local_items d] in Slow. fold rs batch in Slow. rewrite <- Code in Unique.
   assert (Target : label_pc (code B) (local_slow d) = Some (q+8)%nat).
   { replace (q+8)%nat with (S (q+7)) by lia. apply linked_label; [exact Unique|].
     pose proof (Slow 0%nat _ eq_refl) as L. now rewrite Nat.add_0_r in L. }
@@ -103,19 +113,19 @@ Proof.
     ltac:(fold s; lia) X (proj2 Range) SepU eq_refl eq_refl eq_refl eq_refl Far) as (TopX & ArgX & RootsX & PrivateX).
   pose proof (retained_change_by _ _ _ _ _ x _ _ _ Ready State eq_refl PrivateX) as StateX.
   pose proof (push_miss n g flag u x Ready Import ltac:(lia) (proj2 Range) Far Miss) as MissX.
-  eapply (ColdLines.cache _ _ _ _ _ _ _ _ _ _ _ _ d g q x Start Warm Target First Second Left Right MissX);
+  eapply (ColdLines.cache _ _ _ _ _ _ _ _ _ _ _ names _ d g q x Start Warm Target First Second Left Right MissX);
     [now exists before,after|].
   intros t AtT Bytes M Regs.
   assert (SP : stack t = stack x) by (apply Regs; discriminate).
   assert (GP : symbol_address (rt B) (local_cache d) = Some (address g) /\ 0 <= address g < size_modulus S64).
   { change (linked_word (rt B) (local_cache d) 0 = Some (address g)) in First.
-    unfold linked_word in First. destruct (symbol_address _ _) as [z|]; [|discriminate].
+    unfold linked_word in First. destruct (symbol_address (rt B) (local_cache d)) as [z|]; [|discriminate].
     destruct (_ && _)%bool eqn:Test; [|discriminate]. rewrite !andb_true_iff, !Z.leb_le in Test. injection First as E.
     split; [f_equal; lia|lia]. }
   assert (PageX : accessible S64 (stack x-8) x = true).
   { rewrite X. replace (stack u-8-8) with (stack u-16) by lia. apply Maps. simpl. auto. }
   replace (q+8)%nat with (q+7+1)%nat in AtT |- * by lia.
-  eapply (ColdSteps.save _ _ _ _ _ _ _ _ _ _ _ _ d _ g t AtT);
+  eapply (ColdSteps.save _ _ _ _ _ _ _ _ _ _ _ names _ d _ g t AtT);
     [eapply subrows; [exact Slow|reflexivity]|fold s; lia|fold s; lia|rewrite SP; unfold accessible; now rewrite M|exact (proj1 GP)|exact Object|].
   intro Begin. set (v := begin_args g t) in Begin |- *.
   replace (q+7+1+4)%nat with (q+7+5)%nat in Begin |- * by lia.
@@ -138,8 +148,10 @@ Proof.
     rewrite !get_set_reg_other by discriminate. rewrite get_set_reg_same by reflexivity.
     rewrite wrap_small by apply get_reg_range. apply Regs; discriminate. }
   pose proof (proj1 (proj2 (proj2 Roots))) as Frame.
-  eapply (ColdInit.initialize files locate relocate V D i c j p u _ q d _ v l K ro arrays n g flag Source H Comp Sites);
-    [eapply subrows; [exact Slow|reflexivity]|exact Begin|lia|fold s; lia| |exact BX| |exact Import|exact Cache|exact Pair| | |exact RootsV|lia|].
+  eapply (ColdInit.initialize files locate relocate V D i c j p u _ names q d _ v l K ro arrays n g flag rs Source H Comp Sites StartName EndName Table Fits Object);
+    [eapply subrows; [exact Slow|reflexivity]| | |exact Begin|lia|fold s; lia| |exact BX| |exact Import|exact Cache|exact Pair| | |exact RootsV|lia|].
+  - rewrite <- Nat.add_assoc. eapply subrows; [exact Slow|]. unfold batch. destruct rs; reflexivity.
+  - rewrite <- (Nat.add_assoc (q+7+5)), <- (Nat.add_assoc (q+7)). eapply subrows; [exact Slow|]. unfold batch. destruct rs; reflexivity.
   - rewrite P,X. replace (stack u-8-8) with (stack u + -1*16) by lia. now rewrite Z.mod_add by lia.
   - rewrite Keep by discriminate. reflexivity.
   - exact (push_miss n g flag x v Ready Import ltac:(lia) ltac:(lia) Outside MissX).
@@ -160,9 +172,11 @@ Proof.
     destruct (restore_word_by w (program A) c x v y z _ Ready Intact P Head M WriteV (get_reg_range _ _ _) eq_refl eq_refl Restores
       ltac:(fold s; lia) ltac:(fold s; lia) ltac:(lia) SepX PageX) as (_ & Access & Restored).
     assert (Valid : 0 <= b < size_modulus S64) by (change (0 <= payload_base g < 2^64); lia).
-    replace (q+7+5+6)%nat with (q+7+11)%nat in Arrive |- * by lia.
-    eapply (ColdSteps.result files locate relocate V D i c j p u _ q d _ y b Arrive);
-      [eapply subrows; [exact Slow|reflexivity]|rewrite (intact_sp _ _ _ _ Intact); fold s; lia|exact Access|exact Object|exact Valid|].
+    fold batch in Arrive |- *.
+    eapply (ColdSteps.result files locate relocate V D i c j p u _ names q d _ y b Arrive);
+      [|rewrite (intact_sp _ _ _ _ Intact); fold s; lia|exact Access|exact Object|exact Valid|].
+    { replace (q+7+5+3+List.length batch+3)%nat with (q+7+(11+List.length batch))%nat by lia.
+      eapply subrows; [exact Slow|]. unfold batch. destruct rs; reflexivity. }
     intros ReturnAt Ret. fold z.
     set (out := set_reg S64 RSP (stack u) z).
     assert (RegsOut : word_at z (stack z) = k -> kept_regs u out caller_saved).
@@ -196,6 +210,21 @@ Proof.
                  rewrite get_set_reg_same by reflexivity. now apply wrap_small.
               ** exists K',ro',arr. split; [exact More|]. split; [|now split].
                  eapply retained_change_by; [exact Ready|exact After|reflexivity|]. intros r _. split; reflexivity.
+Qed.
+
+(** A getter without relocations needs neither a table address nor
+    permission to call the relocation helper. *)
+Theorem visit_by (source : Prop) n l K ro arrays g flag receive :
+  (source -> ColdOrigin.preservation_and_separation w (program A) c) ->
+  request_by files locate relocate V D i c source j q n p u l K ro arrays g flag receive ->
+  exists state, visits files locate relocate V D i c j p u receive state /\ state q (push_address u (address_of (addr A) (S p))).
+Proof.
+  intros Protect Req. eapply (visit_for source [begin_name;end_name] n l K ro arrays g flag receive Protect);
+    [simpl; auto|simpl; auto|].
+  unfold request_by,request_for in *. repeat (destruct Req as [? Req]; split; [assumption|]).
+  destruct Req as [(lk & a & items & fs & Member & Flags & Flag & Empty) Rest]. split; [|exact Rest].
+  exists lk,a,items,fs. split; [exact Member|]. split; [exact Flags|]. split; [exact Flag|].
+  rewrite Empty. split; [reflexivity|]. intros Bad. now elim Bad.
 Qed.
 Theorem visit n l K ro arrays g flag receive :
   cold_structure files locate relocate V D i c j q n p u l K ro arrays g flag receive.

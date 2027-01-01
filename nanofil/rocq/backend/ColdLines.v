@@ -34,11 +34,12 @@ Let W := active_world V j D.
 Variable p : nat.
 Variable u : machine.
 Variable receive : machine -> Prop.
+Variable names : list string.
 Variable q : nat.
 Local Open Scope Z_scope.
-Local Abbreviation run := (path files locate relocate V D i c j p u receive).
+Local Abbreviation run := (path files locate relocate V D i c j p u receive names).
 Local Abbreviation at_pc := (here files locate relocate i c j p u q).
-Local Abbreviation go := (forward files locate relocate V D i c j p u receive q).
+Local Abbreviation go := (forward files locate relocate V D i c j p u receive names q).
 Local Ltac row k := let E := fresh in let P := match goal with P : placed_at _ _ _ |- _ => P end in
   pose proof (P k _ eq_refl) as E; rewrite ?Nat.add_succ_r, ?Nat.add_0_r in E; exact E.
 

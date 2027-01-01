@@ -48,21 +48,23 @@ Proof.
   split; [exact Free|]. intro Eq. destruct (Live Eq) as [Read [Away Rest]].
   split; [exact Read|]. split; [|exact Rest]. intros x Range X. exact (Away x Range (ViewTransport.protect V D b a _ _ _ _ _ _ X)).
 Qed.
-Lemma storage name v t : In name [begin_name;end_name] ->
+Lemma storage name v t : In name [begin_name;end_name;relocator] ->
   borrowed_storage W c name v t -> borrowed_storage w c name v t.
 Proof.
   intros Names (Map & Stack & Locks & Same & Meta & [Frame Aux] & Limit & Effect).
-  assert (Hole : hole_at w name v = hole_at W name v) by (destruct Names as [<-|[<-|[]]]; reflexivity).
-  split; [exact Map|]. split; [destruct Names as [<-|[<-|[]]]; exact Stack|]. split; [exact Locks|]. split; [exact Same|]. split.
+  assert (Hole : hole_at w name v = hole_at W name v) by (destruct Names as [<-|[<-|[<-|[]]]]; reflexivity).
+  split; [exact Map|]. split; [destruct Names as [<-|[<-|[<-|[]]]]; exact Stack|]. split; [exact Locks|]. split; [exact Same|]. split.
   - intros x X. exact (Meta x (ViewTransport.meta V D i j x X)).
   - split.
     + split.
       * intros o p r Link Low. destruct (Frame _ _ _ Link Low) as (X & Y & C).
         split; [exact X|]. split; [now rewrite Hole|]. intro R. exact (C (ViewTransport.origin V D i j _ _ R)).
       * intros p o Link Low R. exact (Aux _ _ Link Low (ViewTransport.origin V D i j _ _ R)).
-    + split; [exact Limit|]. unfold cache_effect in *. destruct Names as [<-|[<-|[]]].
-      * intros n g flag E. destruct (ViewTransport.row V D i j _ _ E) as [k Row]. exact (Effect k _ _ Row).
-      * intros K m ro arr H H' Data Heap Space Shadow.
+    + split; [exact Limit|]. unfold cache_effect in *.
+      assert (SameEffect : may_publish w name = may_publish W name) by (destruct Names as [<-|[<-|[<-|[]]]]; reflexivity).
+      rewrite SameEffect. destruct (may_publish W name).
+      2: { intros n g flag E. destruct (ViewTransport.row V D i j _ _ E) as [k Row]. exact (Effect k _ _ Row). }
+      intros K m ro arr H H' Data Heap Space Shadow.
         destruct (Effect _ _ _ _ H H' (rows i j _ _ _ _ Data) Heap (apart i j _ _ _ _ Space) (shadow i j _ _ _ _ Shadow))
           as (K' & ro' & arr' & More & Handles & Data' & Dead & Shadow' & Heap' & Space' & Sep & Back).
         exists (K' : tracked),ro',arr'. split; [exact More|]. split; [exact Handles|]. split; [exact (rows j i _ _ _ _ Data')|]. split; [exact Dead|].
@@ -116,6 +118,39 @@ Proof.
   - exact (shadow j i _ _ _ _ (Rules c Loan (shadow i j _ _ _ _ Shadows))).
   - apply (held begin_name v t K _ ro arrays K ro arrays Valid Physical Call Storage Prefix Initial Held (Space c Loan)); [auto|].
     intros lw cap Same Lower. eapply home_change; [exact Lower|reflexivity|auto|auto|auto|exact Same].
+Qed.
+
+(** A nested leaf getter can publish more roots during the batch. The
+    caller keeps its original IR memory and learns the new shadow map. *)
+Lemma batch_return l v t K ro arrays : helper_prefix c v ->
+  valid_call W relocator v -> borrows W c relocator v -> borrows W (ImageOrigin.lender c) relocator v ->
+  call_helper (rt B) relocator v = Some t -> retained_on w (program A) c l v K ro arrays ->
+  rooted w K v (word_at v (top v+8)) (lc_mem l) ->
+  thread_call 0 (Some (top v+8)) v t /\ word_at t (top v+8) = word_at v (top v+8) /\
+  SelectRuntime.active (lock_state w (bytes t) (reg64_at v RDI)) =
+    SelectRuntime.active (lock_state w (bytes v) (reg64_at v RDI)) /\
+  exists K' ro' arr, growth (lc_mem l) K K' ro ro' /\ retained_on w (program A) c l t K' ro' arr.
+Proof.
+  intros Prefix Valid Loan Physical Call State (Auth & Marks & Seen).
+  destruct (relocations_ok _ _ H v t Valid Call) as (Conv & Origin & Survive & _ & _ & _ & Active & _).
+  split; [exact Conv|]. split; [exact Origin|]. split; [exact Active|].
+  assert (Trace : rooted W K v (word_at v (top v+8)) (lc_mem l)).
+  { split; [exact Auth|]. split.
+    - intros k id P. exact (ViewTransport.mark V D i j _ _ _ _ _ _ (Marks k id P)).
+    - intros b obj InK Found. exact (ViewTransport.trace V D i j _ _ _ _ _ (Seen _ _ InK Found)). }
+  pose proof (storage relocator _ _ ltac:(simpl; auto) (borrowed_ok _ _ H _ relocator _ _ Valid Loan Call)) as Storage.
+  pose proof Storage as (_ & _ & Preserve & _ & Saved & _ & _ & Effect).
+  destruct (Survive K _ _ _ (history_at _ _ _ _ _ _ _ _ State) Trace (retained_heap _ _ _ _ _ _ _ _ State))
+    as (Next & _ & _ & _ & _ & _ & _ & Stable).
+  destruct State as [Hist Locks Apart Old Data Meta Shadows Initial Held Hidden].
+  destruct (Preserve Locks Apart) as [Locks' Apart'].
+  destruct (Effect _ _ _ _ Hist Next Data (Stable c Loan Old) Meta Shadows)
+    as (K' & ro' & arr & More & Handles & Data' & Dead & Shadows' & New & Meta' & Space & StackOld).
+  exists (K' : tracked),ro',arr. split; [exact (conj More (conj Handles (conj Dead StackOld)))|].
+  constructor; try assumption; [eapply keep_metadata; eassumption|].
+  apply (held relocator v t K _ ro arrays K' ro' arr Valid Physical Call Storage Prefix Initial Held Space).
+  - intros b Bad NewB. destruct (Hidden b Bad) as [e Fnd]. exact (StackOld b _ NewB Fnd eq_refl).
+  - intros lw cap Keep Lower. eapply home_change; [exact Lower|reflexivity|exact More|exact Handles|exact Dead|exact Keep].
 Qed.
 
 Lemma end_return l v t K ro arrays n g flag : helper_prefix c v ->

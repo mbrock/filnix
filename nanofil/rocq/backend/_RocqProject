@@ -2917,6 +2917,7 @@ ColdCut.v
 ColdExclusive.v
 ColdPermission.v
 ColdAliases.v
+ColdGetter.v
 ColdAddress.v
 ColdAtomic.v
 ColdWalk.v

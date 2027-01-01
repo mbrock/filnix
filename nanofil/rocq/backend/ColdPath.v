@@ -35,6 +35,7 @@ Local Open Scope Z_scope.
 Variable p : nat.
 Variable u : machine.
 Variable receive : machine -> Prop.
+Variable names : list string.
 Variable q : nat.
 Definition here r v := exists log, depth log O /\ reaches files locate relocate i c (into i p u j q :: log) j r v.
 
@@ -45,14 +46,14 @@ Inductive path : nat -> machine -> Prop :=
     (forall ir access, file_attempted (addr B) effect v (access_address access) (access_size access) (access_rights access) ->
       owns PacketRoot.image_owned (rt B) (code B) c ir v access) ->
     (forall name, x = ins0 "call" [plt name] -> local_call (code B) x = None /\
-      foreign files locate relocate j x v = None /\ helper V D c j (reg64_at u RSI) name v) ->
+      foreign files locate relocate j x v = None /\ helper_for V D c names j (reg64_at u RSI) name v) ->
     (forall h, exists a t, step files locate relocate j r h x v = Some (a,t) /\
       ((exists k, a = next j k None /\ path k t) \/
        (a = next i (S p) (Some (back j i (S p) t)) /\ receive t) \/
        exists name why, x = ins0 "call" [plt name] /\ a = done (RuntimeStop name why) /\ stopped files V D j name v why)) ->
     path r v.
 
-Lemma covers : visits files locate relocate V D i c j p u receive path.
+Lemma covers : visits_for files locate relocate V D i c names j p u receive path.
 Proof.
   intros r v P. cbv zeta. unfold progress. fold B.
   destruct P as [r v name At Tail|r v op suf args effect x At Decode Own Help Go].

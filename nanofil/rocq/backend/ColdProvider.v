@@ -14,12 +14,12 @@ Module R := GetterRelocProbe.
 
 (** A getter address must identify one inventory row. A private name
     in a different file does not matter unless its address collides. *)
-Definition at_getter T a r := match E.provider r with
-  | Some j => match E.symbol T j (E.getter r) with Some b => b =? a | _ => false end
+Definition at_getter T a r := match ImageEnvironment.provider r with
+  | Some j => match ImageEnvironment.symbol T j (ImageEnvironment.getter r) with Some b => b =? a | _ => false end
   | None => false end.
-Definition pair T a := match E.alone (filter (at_getter T a) (E.inventory T)) with
-  | Some r => match E.value r with
-    | E.Data g true => let b := payload_base g in (b,b)
+Definition pair T a := match ImageEnvironment.alone (filter (at_getter T a) (ImageEnvironment.inventory T)) with
+  | Some r => match ImageEnvironment.value r with
+    | ImageEnvironment.Data g true => let b := payload_base g in (b,b)
     | _ => (0,0) end
   | _ => (0,0) end.
 
@@ -28,7 +28,7 @@ Definition rebuild T w := World (valid_call w) (borrows w) (represents_memory w)
   (function_lower w) (outside_function w) (issued w) (fast_object w) (imported w)
   (imported_data_names w) (registered_frame w) (local_space w).
 
-Definition declared md n := E.alone (filter (fun it => match it with
+Definition declared md n := ImageEnvironment.alone (filter (fun it => match it with
   | IData k _ _ _ => name_eqb n k | _ => false end) md).
 Lemma declaration md n it : declared md n = Some it -> In it md.
 Proof.
@@ -37,72 +37,72 @@ Proof.
   assert (H : In x [x]) by now left. rewrite F in H. now apply filter_In in H as [H _].
 Qed.
 
-Definition local T j n := match E.named (E.rows T j) n with
-  | Some r => match E.value r with
-    | E.Data g true => if E.owns j r && E.fits T j r then Some g else None
+Definition local T j n := match ImageEnvironment.named (ImageEnvironment.rows T j) n with
+  | Some r => match ImageEnvironment.value r with
+    | ImageEnvironment.Data g true => if ImageEnvironment.owns j r && ImageEnvironment.fits T j r then Some g else None
     | _ => None end
   | _ => None end.
 
 Lemma binding T j n g : local T j n = Some g ->
-  lookup n (E.globals T j) = Some (mkPtr (payload_base g) (Ro (global_id (payload_base g)))).
+  lookup n (ImageEnvironment.globals T j) = Some (mkPtr (payload_base g) (Ro (global_id (payload_base g)))).
 Proof.
-  unfold local. destruct (E.named _ _) as [r|] eqn:N; [|discriminate].
-  destruct (E.value r) as [c []|] eqn:V; try discriminate.
+  unfold local. destruct (ImageEnvironment.named _ _) as [r|] eqn:N; [|discriminate].
+  destruct (ImageEnvironment.value r) as [c []|] eqn:V; try discriminate.
   destruct (_ && _); [|discriminate]. intros [= <-].
-  destruct (ImageRows.named_spec _ _ _ N) as [L _]. unfold E.pointer in L. now rewrite V in L.
+  destruct (ImageRows.named_spec _ _ _ N) as [L _]. unfold ImageEnvironment.pointer in L. now rewrite V in L.
 Qed.
 
 Definition resolve T j md n := match declared md n, local T j n,
-    E.symbol T j (getter_symbol (name_text n)) with
+    ImageEnvironment.symbol T j (getter_symbol (name_text n)) with
   | Some it, Some g, Some a => let b := payload_base g in
-    if R.leaf n it && (0 <? a) && (0 <? b) && (fst (pair T a) =? b) then Some (a,b) else None
+    if GetterRelocProbe.leaf n it && (0 <? a) && (0 <? b) && (fst (pair T a) =? b) then Some (a,b) else None
   | _,_,_ => None end.
 
 Theorem resolved T j md n a b w : resolve T j md n = Some (a,b) ->
-  (exists it, In it md /\ R.leaf n it = true) /\
-  E.symbol T j (getter_symbol (name_text n)) = Some a /\
-  lookup n (E.globals T j) = Some (mkPtr b (Ro (global_id b))) /\
+  (exists it, In it md /\ GetterRelocProbe.leaf n it = true) /\
+  ImageEnvironment.symbol T j (getter_symbol (name_text n)) = Some a /\
+  lookup n (ImageEnvironment.globals T j) = Some (mkPtr b (Ro (global_id b))) /\
   getter_pair (rebuild T w) a = (b,b).
 Proof.
   unfold resolve. destruct (declared md n) as [it|] eqn:D; [|discriminate].
   destruct (local T j n) as [g|] eqn:G; [|discriminate].
-  destruct (E.symbol _ _ _) as [x|]; [|discriminate]. cbv zeta.
+  destruct (ImageEnvironment.symbol _ _ _) as [x|]; [|discriminate]. cbv zeta.
   destruct (_ && _) eqn:Test; [|discriminate]. intros [= <- <-].
   rewrite !andb_true_iff,Z.eqb_eq in Test. destruct Test as [[[Leaf _] _] P].
   split; [exists it; split; [now apply declaration in D|exact Leaf]|].
   split; [reflexivity|]. split; [now apply binding|].
   change (pair T x = (payload_base g,payload_base g)). rewrite <- P.
-  unfold pair. destruct (E.alone _) as [r|]; [destruct (E.value r) as [c []|]|]; reflexivity.
+  unfold pair. destruct (ImageEnvironment.alone _) as [r|]; [destruct (ImageEnvironment.value r) as [c []|]|]; reflexivity.
 Qed.
 
 (** The provider index comes from the caller's visible row. We look up
     the declaration, cache and relocation label at that index. *)
 Definition table_name n := ".Lpizlonated_" ++ name_text n ++ "..relocs".
-Definition source T caller n j g := match E.named (E.rows T caller) n with
-  | Some r => match E.provider r,E.value r with
-    | Some k,E.Data h true => E.reads caller r && Nat.eqb j k &&
+Definition source T caller n j g := match ImageEnvironment.named (ImageEnvironment.rows T caller) n with
+  | Some r => match ImageEnvironment.provider r,ImageEnvironment.value r with
+    | Some k,ImageEnvironment.Data h true => ImageEnvironment.reads caller r && Nat.eqb j k &&
         (address g =? address h) && (payload_base g =? payload_base h)
     | _,_ => false end
   | _ => false end.
 
 Lemma caller_binding T caller n j g : source T caller n j g = true ->
-  (exists r, E.named (E.rows T caller) n = Some r /\ E.provider r = Some j /\
-    E.reads caller r = true /\ E.value r = E.Data g true) /\
-  lookup n (E.globals T caller) = Some (mkPtr (payload_base g) (Ro (global_id (payload_base g)))).
+  (exists r, ImageEnvironment.named (ImageEnvironment.rows T caller) n = Some r /\ ImageEnvironment.provider r = Some j /\
+    ImageEnvironment.reads caller r = true /\ ImageEnvironment.value r = ImageEnvironment.Data g true) /\
+  lookup n (ImageEnvironment.globals T caller) = Some (mkPtr (payload_base g) (Ro (global_id (payload_base g)))).
 Proof.
-  unfold source. destruct (E.named _ _) as [r|] eqn:N; [|discriminate].
-  destruct (E.provider r) as [k|] eqn:P; [|discriminate].
-  destruct (E.value r) as [h []|] eqn:V; try discriminate.
+  unfold source. destruct (ImageEnvironment.named _ _) as [r|] eqn:N; [|discriminate].
+  destruct (ImageEnvironment.provider r) as [k|] eqn:P; [|discriminate].
+  destruct (ImageEnvironment.value r) as [h []|] eqn:V; try discriminate.
   rewrite !andb_true_iff,Nat.eqb_eq,!Z.eqb_eq. intros [[[Read ->] A] B].
   assert (g = h) by (destruct g,h; cbn in A,B; congruence). subst g.
   split; [exists r; auto|]. destruct (ImageRows.named_spec _ _ _ N) as [L _].
-  unfold E.pointer in L. now rewrite V in L.
+  unfold ImageEnvironment.pointer in L. now rewrite V in L.
 Qed.
 
 Definition replay T (modules : nat -> option module) caller n j data hs s frames gs :=
   match modules j with
   | None => None
-  | Some program => match declared program n, local T j n, E.symbol T j (table_name n) with
+  | Some program => match declared program n, local T j n, ImageEnvironment.symbol T j (table_name n) with
     | Some (IData k (LRo tag) align xs),Some h,Some t =>
       if name_eqb n k && term_eqb tag (TAtom "export") && (align =? 8) &&
         source T caller n j h && (t mod 8 =? 0) &&
@@ -114,13 +114,13 @@ Theorem linked T modules caller n j data hs s frames gs md g table its :
   replay T modules caller n j data hs s frames gs = Some (md,g,table,its) ->
   modules j = Some md /\ In (IData n (LRo (TAtom "export")) 8 its) md /\
   source T caller n j g = true /\ local T j n = Some g /\
-  E.symbol T j (table_name n) = Some table /\
+  ImageEnvironment.symbol T j (table_name n) = Some table /\
   start data hs s frames gs md (resolve T j md) table n its (payload_base g) = true.
 Proof.
   unfold replay. destruct (modules j) as [program|]; [|discriminate].
   destruct (declared program n) as [[| |k lk a xs|]|] eqn:D; try discriminate.
   destruct lk; try discriminate. destruct (local T j n) as [h|]; [|discriminate].
-  destruct (E.symbol _ _ _) as [t|]; [|discriminate].
+  destruct (ImageEnvironment.symbol _ _ _) as [t|]; [|discriminate].
   destruct (_ && _) eqn:C; [|discriminate]. intros [= <- <- <- <-].
   rewrite !andb_true_iff,!Z.eqb_eq in C. destruct C as [[[[[N L] A] Owner] _] Check].
   apply term_eqb_eq in N,L. subst. apply declaration in D. auto 8.
@@ -135,8 +135,8 @@ Lemma loaded md resolve table n its p ks m u i x :
 Proof.
   intros Check Hit. destruct (represented _ _ _ _ _ _ _ _ _ _ _ Check Hit) as [Row _].
   destruct x as [| |k [|x|x]| |]; try discriminate.
-  cbn [R.entry] in Row. destruct (resolve k) as [[a b]|]; [|discriminate].
-  unfold R.row in Row. cbv zeta in Row |- *. rewrite !andb_true_iff in Row. tauto.
+  cbn [GetterRelocProbe.entry] in Row. destruct (resolve k) as [[a b]|]; [|discriminate].
+  unfold GetterRelocProbe.row in Row. cbv zeta in Row |- *. rewrite !andb_true_iff in Row. tauto.
 Qed.
 
 (** Only three fields of the loaded row must survive until the helper
@@ -159,9 +159,9 @@ Proof.
   assert (I : (i < List.length its)%nat) by (apply nth_error_Some; congruence).
   specialize (Batch (Z.of_nat i) ltac:(lia)). unfold relocated in Batch. cbv zeta in Batch.
   destruct x as [| |k [|x|x]| |]; try discriminate.
-  cbn [R.entry] in Row. destruct (resolve T j md k) as [[a b]|] eqn:Res; [|discriminate].
+  cbn [GetterRelocProbe.entry] in Row. destruct (resolve T j md k) as [[a b]|] eqn:Res; [|discriminate].
   destruct (resolved _ _ _ _ _ _ w Res) as (_ & _ & _ & Pair).
-  apply andb_true_iff in Row as [_ Row]. unfold R.row in Row. cbv zeta in Row.
+  apply andb_true_iff in Row as [_ Row]. unfold GetterRelocProbe.row in Row. cbv zeta in Row.
   rewrite !andb_true_iff,!Z.eqb_eq in Row. destruct Row as [[[[ _ O] K] G] _].
   rewrite Table,Base,Off,Kind,Get,O,K,G,Z.eqb_refl,Pair in Batch.
   cbn [target] in *. rewrite Res in Value,Cap |- *.
