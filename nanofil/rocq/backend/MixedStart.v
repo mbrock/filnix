@@ -11,7 +11,7 @@ From Backend Require BufferedOrigin DirectManifest NextChoice Joint DirectBuild
   DirectGrants ImageExtended PacketWords.
 From Backend Require Import HeapCheck Frozen Physical EntryPacket EntryBridge.
 From Backend Require EntryLinked EntryLoader EntryRuntime CheckedStart MixedImage MixedCalls
-  JointFamilies LocalSafety Indirect Placement PacketManifest DirectEntry.
+  JointFamilies LocalStartup Indirect Placement PacketManifest DirectEntry.
 
 Section Start.
 Context (image : LinkedSafety.linked_image) (choices : LinkedSafety.routing_choices image)
@@ -51,15 +51,17 @@ Definition check extra ks e fs gs marker os functions sample :=
   Joint.checked_with raw units V names locate relocate (LinkedSafety.library image choices)
     (LinkedSafety.provide image choices) (LinkedSafety.marks image choices)
     (JointFamilies.dyn arms) (JointFamilies.local arms) &&
+  LocalStartup.check raw units relocate V names v &&
   CheckedStart.tests image choices runtime V start data hs storage v label f n a ok extra ks e fs gs marker os functions sample.
 
-(** The startup test establishes the entry facts. The runtime still
-    supplies the words for local calls and accounts for the function
-    objects and services that the pointer test can select. *)
+(** Startup checks the signature, adapter address and private body
+    address for each selected local call. The runtime must preserve
+    those words and account for the objects and services that the
+    pointer test can select. *)
 Theorem safe (extra : list Values.ptr) index ks e fs gs marker os functions sample :
   EntryLinked.select (LinkedSafety.modules image (Ownership.number count start)) index = Some (f,label) ->
   check extra ks e fs gs marker os functions sample = true ->
-  LocalSafety.words raw units relocate V names ->
+  LocalStartup.preserved raw units relocate V names v ->
   Indirect.requires_roots raw locate V names extra (LinkedSafety.marks image choices) abort pointer ->
   EntryLoader.agrees T (Ownership.number count start) w ->
   backed v -> authorized w (keep ks) -> represents_memory w v m ->
@@ -76,10 +78,11 @@ Theorem safe (extra : list Values.ptr) index ks e fs gs marker os functions samp
   ImageExtended.safe_extended_roots (extra:=extra) files locate units relocate V
     (NextChoice.links files (DirectManifest.owner names)) start first.
 Proof.
-  intros Selected Checked Words Need Agree Pages Issued Rep Lock Empty Provider Stable Additional Keep Library Honest
+  intros Selected Checked Preserve Need Agree Pages Issued Rep Lock Empty Provider Stable Additional Keep Library Honest
     Maps Loans Child Supply.
   unfold check in Checked. rewrite !andb_true_iff in Checked.
-  destruct Checked as [[[[[Resolve Place] Providers] Inventory] JointCheck] Tests].
+  destruct Checked as [[[[[[Resolve Place] Providers] Inventory] JointCheck] LocalTest] Tests].
+  pose proof (LocalStartup.sound raw units relocate V names v LocalTest Preserve) as Words.
   pose proof (proj1 (forallb_forall _ _) Inventory start (Ownership.full _ start)) as Row.
   destruct (CheckedStart.entry image choices runtime V start data hs storage v label f n a ok
     extra index ks e fs gs marker os functions sample (proj1 (proj1 (andb_true_iff _ _) Row))
