@@ -538,7 +538,7 @@ AMD64 = Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Asm Amd64Xmm Amd64Tota
   PlainHandles StackCompatibility SlotControl \
   HeapCheck Physical StartWalk CallerChain CallerRoots EntryPacket EntryFinite \
   EntryInventory EntryMetadata EntryCore EntryHeap EntryShadow EntrySpace \
-  GetterRelocProbe FrozenCold ColdProvider ColdPublication ColdContents ColdCut \
+  GetterRelocProbe FrozenCold ColdProvider ColdPublication ColdContents ColdCut ColdExclusive \
   EntryOpaque OpaqueControl \
   OutsideEntry OpaqueService OpaqueIdentity ServiceRequest \
   OpaqueMachine OpaqueRoute OpaqueLines OpaquePayload OpaqueSite OpaqueLoader \

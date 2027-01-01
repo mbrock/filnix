@@ -2910,6 +2910,7 @@ ColdProvider.v
 ColdPublication.v
 ColdContents.v
 ColdCut.v
+ColdExclusive.v
 EntryShadow.v
 EntrySpace.v
 EntryOpaque.v
