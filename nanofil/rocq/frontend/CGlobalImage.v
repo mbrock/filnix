@@ -95,7 +95,7 @@ Theorem linked_selection table base source listing points count
   (forall i, (i < count)%nat -> compiled (source i) (listing i)) ->
   (Joint.checked_with raw units view providers locate relocate library provide marks dyn local = true <->
     forall i, let md := SelectCrossEdge.program (raw i) in
-      SelectValidated.bodies true true md /\
+      SelectValidated.bodies true true md /\ JointStructure.variadic_locals md /\
       forall os, force_pieces (Regs.module_code_allocated md) = Some os ->
         JointStructure.bindings raw units view providers locate relocate library provide marks dyn local i os).
 Proof.
@@ -103,7 +103,7 @@ Proof.
   assert (File : forall i os, let md := SelectCrossEdge.program (raw i) in
     force_pieces (Regs.module_code_allocated md) = Some os ->
     (Joint.file_check_with raw units view providers locate relocate library provide marks dyn local i = true <->
-      SelectValidated.bodies true true md /\
+      SelectValidated.bodies true true md /\ JointStructure.variadic_locals md /\
       JointStructure.bindings raw units view providers locate relocate library provide marks dyn local i os)).
   { intros i os md Built.
     destruct (file_facts _ _ (Files _ (proj2_sig (Fin.to_nat i))))
@@ -118,9 +118,10 @@ Proof.
   split.
   - intros All i. specialize (All i (Ownership.full _ i)).
     destruct (file_facts _ _ (Files _ (proj2_sig (Fin.to_nat i)))) as (_ & _ & (os & Built & _) & _).
-    split; [exact (proj1 (proj1 (File i os Built) All))|].
-    intros out Run. exact (proj2 (proj1 (File i out Run) All)).
-  - intros All i _. destruct (All i) as [Body Bind].
+    destruct (proj1 (File i os Built) All) as (Body & Locals & _).
+    split; [exact Body|]. split; [exact Locals|].
+    intros out Run. exact (proj2 (proj2 (proj1 (File i out Run) All))).
+  - intros All i _. destruct (All i) as (Body & Locals & Bind).
     destruct (file_facts _ _ (Files _ (proj2_sig (Fin.to_nat i)))) as (_ & _ & (os & Built & _) & _).
-    exact (proj2 (File i os Built) (conj Body (Bind os Built))).
+    exact (proj2 (File i os Built) (conj Body (conj Locals (Bind os Built)))).
 Qed.

@@ -197,6 +197,30 @@ Let md := program (raw i).
 Definition adapter x := action x = Entry -> variadic_func (fn x) = true ->
   no_local_objects (fn x) = true.
 
+(** The restriction on variadic functions concerns the objects that
+    their IR declares. We can check it before allocating registers or
+    choosing any of the files that will supply imported functions. *)
+Definition variadic_locals (m : Syntax.module) := forall f, In (IFunc f) m ->
+  variadic_func f = true -> local_objects f = [].
+
+Local Lemma adapters : all_in_family (family_with true true) md = true ->
+  ((forall x, In x (items md) -> adapter x) <-> variadic_locals md).
+Proof.
+  intro All. split.
+  - intros Check f Member Var. destruct (In_nth_error _ _ Member) as [j At].
+    rewrite <- SelectScope.all_functions in All.
+    destruct (SelectScope.selected_piece _ _ _ _ _ All At eq_refl) as (xs & Piece & _).
+    cbn [items_of] in Piece. destruct (setjmp_func f) eqn:Plain; [discriminate|].
+    destruct (Abi.lower_function _ _) as [pl|] eqn:Low; [|discriminate].
+    destruct (Amd64StaticUsesLines.allocated_context _ _ _) as [rc|] eqn:Ctx; [|discriminate].
+    assert (Here : In (Item j f pl rc Entry) (items md)).
+    { apply item_origin. exists j,f,pl,rc. repeat split; try assumption. now left. }
+    specialize (Check _ Here eq_refl Var). cbn [fn] in Check. unfold no_local_objects in Check.
+    destruct (local_objects f); [reflexivity|discriminate].
+  - intros Empty x X _ Var. unfold no_local_objects.
+    now rewrite (Empty _ (nth_error_In _ _ (proj1 (SelectWindows.item_facts _ _ X))) Var).
+Qed.
+
 (** A silent instruction emits no code. The ordinary dispatch proof
     covers arithmetic, memory operations and branches. For the other
     instructions we need the actual binding or return convention. *)
@@ -267,20 +291,22 @@ Qed.
     ensures that such an omission still rejects the entire file. *)
 Theorem selection :
   (all_in_family selected md = true <-> all_in_family (family_with true true) md = true /\
-    forall x, In x (items md) -> adapter x /\ (needs_route x = true -> route x)).
+    variadic_locals md /\ forall x, In x (items md) -> needs_route x = true -> route x).
 Proof.
+  assert (Body : all_in_family selected md = true -> all_in_family (family_with true true) md = true).
+  { intro All. unfold all_in_family in *. rewrite forallb_forall in *. intros part Hit. specialize (All part Hit).
+    destruct part as [xs|]; [|discriminate]. rewrite forallb_forall in *. intros x X.
+    refine (proj1 (proj1 (item x _) (All x X))).
+    unfold items. apply in_flat_map. now exists (Some xs). }
   split.
-  - intro All. split.
-    + unfold all_in_family in *. rewrite forallb_forall in *. intros part Hit. specialize (All part Hit).
-      destruct part as [xs|]; [|discriminate]. rewrite forallb_forall in *. intros x X.
-      refine (proj1 (proj1 (item x _) (All x X))).
-      unfold items. apply in_flat_map. now exists (Some xs).
-    + intros x X. exact (proj2 (proj1 (item x X) (checked _ _ _ All X))).
-  - intros [All Routes]. unfold all_in_family in *. rewrite forallb_forall in *.
+  - intro All. split; [exact (Body All)|]. rewrite <- (adapters (Body All)).
+    split; intros x X; destruct (proj1 (item x X) (checked _ _ _ All X)) as (_ & EntryOK & Routes); assumption.
+  - intros (All & Locals & Routes). pose proof (proj2 (adapters All) Locals) as Empty.
+    unfold all_in_family in *. rewrite forallb_forall in *.
     intros part Hit. specialize (All part Hit). destruct part as [xs|]; [|discriminate].
     rewrite forallb_forall in *. intros x X.
     assert (M : In x (items md)) by (unfold items; apply in_flat_map; now exists (Some xs)).
-    exact (proj2 (item x M) (conj (All x X) (Routes x M))).
+    exact (proj2 (item x M) (conj (All x X) (conj (Empty x M) (Routes x M)))).
 Qed.
 End Compiled.
 
@@ -290,7 +316,7 @@ Definition bindings :=
   (protected_leaf i = true -> Joint.has raw V providers i = false) /\
   Joint.packet_values (at_file V i) md = true /\
   (forall x, In x (items md) -> fam_variadic md x = true -> local i os x = true) /\
-  forall x, In x (items md) -> adapter x /\ (needs_route x = true -> route x).
+  forall x, In x (items md) -> needs_route x = true -> route x.
 
 (** The linker sees the ordinary compiler's output. Its symbol table
     settles the global names, and successful encoding settles label
@@ -302,7 +328,7 @@ Theorem file_selection {T H k ge rt pad obj} :
   listing = Amd64AuditCompiler.output_lines os -> Encode.encode_lines pad listing = inl obj ->
   ImageEnvironment.candidate T H k md = Some (ge,rt) ->
   (Joint.file_check_with raw units V providers locate relocate library provide protected_leaf dyn local i = true <->
-    SelectValidated.bodies true true md /\ bindings).
+    SelectValidated.bodies true true md /\ variadic_locals md /\ bindings).
 Proof.
   intros Valid Names Built Same Enc Table.
   pose proof (Amd64EncodeLabels.encode_lines_unique _ _ _ Enc) as Unique.
