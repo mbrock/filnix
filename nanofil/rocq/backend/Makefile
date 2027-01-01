@@ -304,7 +304,7 @@ AMD64 = Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Asm Amd64Xmm Amd64Tota
   SelectAdapterRead SelectAdapterTail SelectAdapterBind SelectAdapterCopy SelectAdapterResume \
   SelectAdapterRoots SelectAdapterFinish SelectThunkBack SelectThunkBind SelectThunkFinish SelectAdapterReturn SelectAdapterExample SelectFloatLink \
   SelectGoto SelectPhi SelectPhiLiteral SelectPhiBindings SelectMoveLine SelectEval SelectMoveSchedule SelectMoveCells \
-  SelectMoveBindings SelectPhiMoves SelectMoveExamples SelectEdgeState SelectRoutes SelectFused SelectPair SelectConstPhi SelectRoots SelectDemand SelectTrace \
+  SelectMoveBindings SelectPhiMoves SelectPhiTable SelectMoveExamples SelectEdgeState SelectRoutes SelectFused SelectPair SelectConstPhi SelectRoots SelectDemand SelectTrace \
   SelectMap SelectMapStack SelectMapKeep SelectMapEntry SelectMapOuter SelectMapOrigin SelectMapBounds SelectMapChain \
   SelectAuxLayout SelectAuxIndex SelectAuxEntry SelectAuxKeep SelectAuxOrigin SelectAuxRow \
   SelectAuxPrivate SelectAuxCut SelectAuxLocal SelectAuxGetter SelectAuxDelivery \
@@ -544,7 +544,7 @@ AMD64 = Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Asm Amd64Xmm Amd64Tota
   ColdGetter ColdRequest ColdJoint \
   ColdAlternative ColdLocks ColdDispatch ColdCarry ColdPolicy \
   ColdEntry ColdEntryHistory ColdHistory ColdPublic ColdChosen ColdSafety ColdOverlap \
-  ColdScan ColdEntryLoader \
+  ColdScan ColdAgreement ColdEntryLoader \
   ColdResume ColdReceipt ColdOffer ColdConverted ColdConvertedRows ColdCrossing ColdHandlers ColdRows \
   ColdGetterVisit ColdFixedGetter ColdFixedHistory ColdFixedRoots ColdFixedRun ColdOrdinaryGetter \
   ColdBufferedGetter ColdBuffered ColdAdapterGetter ColdAdapterCases \

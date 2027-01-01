@@ -1504,6 +1504,7 @@ SelectMoveSchedule.v
 SelectMoveCells.v
 SelectMoveBindings.v
 SelectPhiMoves.v
+SelectPhiTable.v
 SelectMoveExamples.v
 SelectEdgeState.v
 SelectConstPhi.v
@@ -2935,6 +2936,7 @@ ColdChosen.v
 ColdSafety.v
 ColdOverlap.v
 ColdScan.v
+ColdAgreement.v
 ColdEntryLoader.v
 ColdActual.v
 ColdResume.v
