@@ -2908,6 +2908,8 @@ GetterRelocProbe.v
 FrozenCold.v
 ColdProvider.v
 ColdPublication.v
+ColdContents.v
+ColdCut.v
 EntryShadow.v
 EntrySpace.v
 EntryOpaque.v
