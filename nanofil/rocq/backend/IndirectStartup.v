@@ -10,7 +10,7 @@ From Backend Require Import Asm Plan Layout Regs Amd64Word Amd64Machine Amd64Ste
   Amd64Procedure Amd64ProcedureLoop Amd64File Amd64Compiled SelectTerms SelectRuntime SelectCrossEdge
   FunctionImage ImageViews SelectDriver.
 From Backend Require DirectManifest NextChoice Ownership ImageEnvironment BufferEntry ImageWords
-  SelectDynamicForm JointFamilies PacketWords Indirect Sites.
+  SelectDynamicForm JointFamilies PacketWords Indirect Sites PointerLocal ObjectWords.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope Z_scope.
@@ -89,17 +89,17 @@ Definition preserved v := forall a, In a slots -> forall t m, represents_memory 
 
 Variable locate : Z -> option (Fin.t count * nat).
 Variable marks : Fin.t count -> bool.
-Let checked := ImageWords.checked raw locate V providers marks T ptr.
-Lemma listed i os x : checked i os x -> In (i,x) selected.
+Lemma listed i os x : force_pieces (module_code_allocated (program (files i))) = Some os ->
+  In x (items (program (files i))) -> ptr i os x = true -> In (i,x) selected.
 Proof.
-  intros (Build & Member & On & _). apply in_flat_map. exists i. split; [apply Ownership.full|].
-  cbn beta zeta. unfold files,owner. rewrite Build. apply in_map_iff. exists x.
+  intros Build Member On. apply in_flat_map. exists i. split; [apply Ownership.full|].
+  cbn beta zeta. rewrite Build. apply in_map_iff. exists x.
   split; [reflexivity|now apply filter_In].
 Qed.
-Lemma rows i os x n j : checked i os x -> owner n = Some j ->
+Lemma rows i x n j : In (i,x) selected -> owner n = Some j ->
   In (object n) demands /\ In (private_word selected n) demands.
 Proof.
-  intros Hit Own. pose proof (listed i os x Hit) as Site.
+  intros Site Own.
   unfold owner,DirectManifest.owner in Own. destruct (find _ _) as [[k a]|] eqn:Row; [|discriminate].
   apply find_some in Row as [Member Eq]. cbn in Eq. apply term_eqb_eq in Eq. subst k.
   unfold demands. destruct selected as [|s rest]; [contradiction|].
@@ -122,10 +122,11 @@ Proof.
   destruct (Keep a Slot t m Rep) as [Access Same]. split; [exact Access|now rewrite Same].
 Qed.
 
-Lemma headers : ImageWords.headers raw locate V providers marks T ptr.
+Lemma header_at i x : In (i,x) selected -> forall b fast generic tag,
+  ImageWords.needs raw V providers T i x b fast generic tag -> ObjectWords.header (shared_world V) b fast generic tag.
 Proof.
-  intros i os x Hit b fast generic tag (j & n & f & l & q & Low & Own & Find & Lab & Pc & -> & Kind).
-  destruct (reads _ (proj1 (rows i os x n j Hit Own))) as (xs & E & Read).
+  intros Hit b fast generic tag (j & n & f & l & q & Low & Own & Find & Lab & Pc & -> & Kind).
+  destruct (reads _ (proj1 (rows i x n j Hit Own))) as (xs & E & Read).
   unfold object in E. unfold files,owner in E. rewrite Low,Own,Find,Lab,Pc in E.
   assert (Demand : header b (address_of (addr (files j)) q) tag fast = Some xs).
   { destruct (Abi.public_object f) as [[t need ws res|need ws res]|]; [| |contradiction];
@@ -138,15 +139,20 @@ Proof.
   split; [exact Adapter|]. exact (Read b a (or_intror (or_intror (or_introl eq_refl))) u m Rep).
 Qed.
 
-Theorem sound : ImageWords.targets raw locate V providers marks T ptr.
+(** The scan already includes every requested call. The local branch
+    can use its words even when another file needs a different row test. *)
+Theorem local_words i os x : force_pieces (module_code_allocated (program (files i))) = Some os ->
+  In x (items (program (files i))) -> ptr i os x = true -> PointerLocal.loaded raw V providers T i x.
 Proof.
-  split; [exact headers|].
-  intros i os x Hit A ord eb off op idx out p sig args size cells need results n b g Act Dec Low Own Find Var [Min Max].
+  intros Built Member On. pose proof (listed i os x Built Member On) as Hit.
+  split; [exact (header_at i x Hit)|].
+  intros ord eb off op idx out p sig args size cells need results n b g Act Dec Low Own Find Var [Min Max].
+  set (A := files i). fold files A in Find |- *.
   assert (Fits : existsb (fits i g) selected = true).
-  { apply existsb_exists. exists (i,x). split; [exact (listed i os x Hit)|].
+  { apply existsb_exists. exists (i,x). split; [exact Hit|].
     unfold fits. cbn [fst snd]. destruct (Fin.eq_dec i i); [|contradiction]. rewrite Act,Dec.
     apply andb_true_iff. split; now apply Nat.leb_le. }
-  destruct (reads _ (proj2 (rows i os x n i Hit Own))) as (xs & E & Read).
+  destruct (reads _ (proj2 (rows i x n i Hit Own))) as (xs & E & Read).
   unfold private_word in E. unfold files,owner in E. rewrite Low,Own in E. cbn zeta in E. fold A in E.
   rewrite Find,Var,Fits in E. cbn [andb] in E.
   destruct (linked_word _ _ _) as [slot|]; [|discriminate].
@@ -156,6 +162,12 @@ Proof.
   destruct (Read slot _ (or_introl eq_refl) u m Rep) as [Access Value].
   split; [exact Access|]. intros l q Lower At. rewrite Plan in Lower. injection Lower as <-.
   rewrite Pc in At. now injection At as <-.
+Qed.
+
+Theorem sound : ImageWords.targets raw locate V providers marks T ptr.
+Proof.
+  split; intros i os x (Built & Member & On & _);
+    [exact (proj1 (local_words i os x Built Member On))|exact (proj2 (local_words i os x Built Member On))].
 Qed.
 End Image.
 

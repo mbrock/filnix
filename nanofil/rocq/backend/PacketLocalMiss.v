@@ -18,7 +18,7 @@ From Backend Require SelectSuspended SelectMixed BufferedOrigin DirectManifest
   SelectFastWindow SelectIndirectSetup SelectMixedWire SelectRoutes SelectFastForm
   SelectMemoryALU SelectTyped SelectScope SelectLocalStart LocatedCuts SelectBodyEntry SelectNamedTarget
   SelectLocalPrefix Amd64WordFile SelectFastStep SelectDynamicEntry SelectGenericStack JointItems.
-From Backend Require PacketLocalPromoted PacketLocalOnlyShort PacketLocalMismatch.
+From Backend Require PacketLocalPromoted PacketLocalOnlyShort PacketLocalMismatch SendCut.
 From Backend Require PacketLocalTarget PacketLocalCases PacketPrefix BufferedBase BufferedInvoke FixedSender BufferedEntryFunction BufferedLet BufferedSaved BufferedFrame RootCallRow PacketShim BufferedScan RootRecovery PacketRoot SelectContext BufferEntry Ledger SelectReserved.
 From Backend Require Import OpenLocated OpenReplay.
 Import ListNotations.
@@ -35,7 +35,7 @@ Context (raw:id -> file) (locate:Z -> option (id * nat)) (units:id -> nat) (relo
   (marks:id -> bool) (root:id) (first:function_call).
 Let files := NextChoice.image raw (DirectManifest.owner providers) V.
 Let L := NextChoice.links files (DirectManifest.owner providers).
-Hypothesis Gates : JointFamilies.BeforeRows (extra:=extra) arms raw locate units relocate V providers library provide marks root first.
+Hypothesis Gates : SendCut.named (extra:=extra) (arms:=arms) raw V providers locate units relocate library provide marks root first.
 Variable Linked : image_linked files locate units relocate.
 Variable Services : direct_services files locate V.
 Variable i : id.
@@ -43,7 +43,8 @@ Variable D : footprint.
 Let w := active_world V i D.
 Let ptr := JointFamilies.ptr arms.
 Context (how:BufferedOrigin.binding).
-Let pol := policy_of (JointInvariant.mode (extra:=extra) ptr raw locate units relocate V providers root first Linked Services i D how).
+Variable evidence : @SendCut.evidence count.
+Let pol := policy_of (SendCut.mode (extra:=extra) raw V providers ptr locate units relocate root first evidence Linked Services i D how).
 Let A := files i.
 Let ge := env A.
 Let md := program A.
@@ -51,18 +52,18 @@ Let lo := layout_of md.
 Let E := LinkedIR.E_link_roots extra L.
 Let sy := Abi.module_symbols md.
 
-Theorem run : PacketLocalCases.residual (extra:=extra) (arms:=arms) raw locate units relocate V providers root first Linked Services i D how false.
+Theorem run : PacketLocalCases.residual (extra:=extra) (arms:=arms) raw locate units relocate V providers root first Linked Services i D how evidence false.
 Proof.
   unfold PacketLocalCases.residual. intros os a route
     c priv x ord eb off op idx d p sig args size cells need results st locals cs pt m fuel s u
     Listing Policy Called Laws Built Unique X List Act At Dec On Track Ready Control State Machine
-    n base g Pair Value Pin GlobalOk Own Found Find Facts Hit.
+    n base g Pair Value Pin GlobalOk Own Found Find Facts Ok Words SlotLaw Hit.
   fold files A ge md w L E ptr pol in Listing,Policy,Called,Laws,Built,X,On,Track,State,Value,Pin,GlobalOk,Found,Find,Facts |- *.
   set (before := mkLConfig (mkLFrame (fn x) st locals None pt) cs m fuel) in *.
   destruct Track as [Inv [Actual Trace]].
-  pose proof Gates as (_ & _ & _ & _ & _ & _ & _ & ((Pass & _) & _) & _).
-  destruct (PacketLocalTarget.target raw locate units relocate V providers library provide marks root first Gates Linked Services i D how os a route x ord eb off op idx d p sig args size cells need results n base g Listing Policy Built X On Act Dec Pin Own Found)
-    as (Ok & GenericStay & Stay & FixedWords & OnlyWords & BodyWords).
+  pose proof Gates as (_ & _ & _ & _ & _ & _ & _ & (Pass & _) & _).
+  destruct (PacketLocalTarget.target (extra:=extra) (arms:=arms) raw locate units relocate V providers root first Linked Services i D how evidence os a route sig args n base g Listing Policy Words SlotLaw)
+    as (GenericStay & Stay & FixedWords & OnlyWords & BodyWords).
   unfold fam_dynamic_for,SelectDynamicForm.admits in Ok. rewrite Act,Dec in Ok.
   pose proof Called as (_ & _ & _ & Honest & _).
   pose proof Inv as [Sender Outside Origin Program Path Replay Back Anchor _ Phase Roots LiveState Spare].

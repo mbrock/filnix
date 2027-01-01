@@ -10,7 +10,7 @@ From Backend Require Import Asm Amd64Flow SelectTerms Plan Regs Amd64File Amd64L
   FunctionImage ImageViews SelectReturn SelectTrack SelectLayout SelectFamilies.
 From Backend Require BufferedOrigin Lift DirectManifest NextChoice JointFamilies JointInvariant
   Amd64Compiled SelectDynamicForm.
-From Backend Require BufferedInvoke BufferedBase PacketShim BufferEntry.
+From Backend Require BufferedInvoke BufferedBase PacketShim BufferEntry SendCut PointerLocal.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope list_scope.
@@ -31,7 +31,8 @@ Variable D : footprint.
 Let w := active_world V i D.
 Let ptr := JointFamilies.ptr arms.
 Context (how:BufferedOrigin.binding).
-Let pol := policy_of (JointInvariant.mode (extra:=extra) ptr raw locate units relocate V providers root first Linked Services i D how).
+Variable evidence : @SendCut.evidence count.
+Let pol := policy_of (SendCut.mode (extra:=extra) raw V providers ptr locate units relocate root first evidence Linked Services i D how).
 Let A := files i.
 Let ge := env A.
 Let md := program A.
@@ -59,6 +60,8 @@ Definition residual (hit:bool) := forall os (a:addresses (rt A) (output_lines os
     DirectManifest.owner providers n = Some i -> find_fn ge n = Some (Semantics.Defined g) ->
     find_direct n md = Some (Semantics.Defined g) ->
     SelectDynamicForm.path_facts md sig args (Abi.result_ret (binding_of (context x) d)) n g ->
+    fam_dynamic_for true md x = true -> PointerLocal.entries raw V providers i n lw g sig D ->
+    PointerLocal.private raw V providers i n g args ->
     (match Abi.public_object g with
      | Some (FastAndGeneric tag _ _ _) => Z.eqb tag sig
      | _ => false end) = hit ->
