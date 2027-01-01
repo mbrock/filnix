@@ -23,6 +23,9 @@ Definition adjust_result t x y := match t with
 Definition adjust_lines rc t x y dst := rflight_addr_into rc (adjust_op t)
   (adjust_args t x y) dst (target_full dst).
 
+(** Addition can stage a wide literal in RCX after loading the other
+    operand. We can check the operands in reverse order only if the
+    emitter produces exactly the same instructions in both orders. *)
 Definition offset_ok rc t x y dst p q :=
   let op := adjust_math t in
   let a := flight_arg_val x in let b := flight_arg_val y in
@@ -36,7 +39,10 @@ Definition offset_ok rc t x y dst p q :=
        then true else false)
     | _ => false end ||
     match t,p with
-    | Increase,Literal n => (wrap S64 n =? 0) &&
+    | Increase,Literal n =>
+      (if same_lines (core rc false op a b dst) (core rc false op b a dst)
+       then staged rc false op b a dst q p else false) ||
+      (wrap S64 n =? 0) &&
       (if same_lines (core rc false op a b dst) (rload_into rc b false (target_full dst) (target_low dst))
        then true else false)
     | _,_ => false end
@@ -69,9 +75,13 @@ Proof.
   all: cbn [offset_ok adjust_math] in Check |- *; rewrite !orb_true_iff in Check;
     destruct Check as [[[[Direct|Three]|Stage]|Zero]|LeftZero].
   all: try solve [discriminate LeftZero].
-  all: try solve [destruct p; try discriminate; apply andb_true_iff in LeftZero as [Z E];
-    apply Z.eqb_eq in Z; destruct (same_lines _ _) as [Eq|]; try discriminate;
-    rewrite Eq; cbn [result_of answer read_input]; rewrite Z, Z.add_0_l,input_range; now apply move_address].
+  5: { destruct p as [| |n]; try discriminate. apply orb_true_iff in LeftZero as [Swap|Zero].
+       - destruct (same_lines _ _) as [Eq|]; [|discriminate]. rewrite Eq.
+         cbn [result_of]. rewrite Z.add_comm.
+         exact (staged_trace a c lo l rc false Plus _ _ dst q (Literal n) u Y X Right Left Swap).
+       - apply andb_true_iff in Zero as [Z E]. apply Z.eqb_eq in Z.
+         destruct (same_lines _ _) as [Eq|]; try discriminate.
+         rewrite Eq; cbn [result_of answer read_input]; rewrite Z, Z.add_0_l,input_range; now apply move_address. }
   all: try solve [eapply spill_trace; [exact X|exact Y|intros; discriminate|exact Left|exact Right|exact Direct]].
   all: try solve [destruct (matching_line _ _ _ _ _ _ _ _ Three) as (line & E & ->);
     destruct p as [r|off|n],q as [s|off'|m]; cbn [triple] in E; try discriminate;
@@ -86,29 +96,6 @@ Proof.
   all: try solve [destruct q; try discriminate; apply andb_true_iff in Zero as [Z E];
     apply Z.eqb_eq in Z; destruct (same_lines _ _) as [Eq|]; try discriminate;
     rewrite Eq; cbn [result_of answer read_input]; rewrite Z,?Z.add_0_r,?Z.sub_0_r,input_range; now apply move_address].
-  all: destruct (staged_cases _ _ _ _ _ _ _ _ Stage) as [(Comm & Swap & ->)|(Binary & early & When & ->)];
-    try discriminate.
-  1: { cbn [result_of]. rewrite Z.add_comm.
-       exact (spill_trace a c lo l rc false Plus _ _ dst q p u Y X ltac:(discriminate) Right Left Swap). }
-  all: assert (Ne : target_reg dst <> RCX) by (destruct dst as [r|]; [destruct r|]; discriminate).
-  all: assert (Scratch : forall v i r, observed r -> get_reg S64 r (set_reg S64 RCX i v) = get_reg S64 r v)
-    by (intros v i r Obs; apply get_set_reg_other; destruct Obs as [->|[->|[g ->]]]; try discriminate; destruct g; discriminate).
-  all: unfold via_count; destruct early; rewrite <- app_assoc.
-  all: try solve [pose proof (stage_operand a c lo l rc _ q false "c" RCX u Y Right (or_intror (conj eq_refl eq_refl))) as Save;
-    eapply trace_app with (mid:=eq (set_reg S64 RCX (read_input S64 q u) u));
-      [eapply trace_move; [exact Save|reflexivity]|]; intros v <-;
-    destruct (after_stage rc c (lc_mem l) u S64 p RCX (read_input S64 q u) (or_intror eq_refl) Left) as [Access Same];
-    eapply trace_app; [exact (load_first a c lo l rc _ p false dst _ X Access)|];
-    intros v [(B & M & O) [Value Other]]; apply count_finish; try apply input_range;
-    [exact Binary|split; [exact B|]; split; [exact M|]; intros r Obs Diff; rewrite O by assumption; now apply Scratch
-    |rewrite Value; exact Same|rewrite Other by congruence; now rewrite get_set_reg_same,input_range by (cbn; lia)]].
-  all: destruct When as [Bad|[n ->]]; [discriminate|];
-    eapply trace_app; [exact (load_first a c lo l rc _ p false dst u X Left)|]; intros v [(B & M & O) [Value _]];
-    eapply trace_app with (mid:=eq (set_reg S64 RCX (read_input S64 (Literal n) v) v));
-      [eapply trace_move; [exact (stage_operand a c lo l rc _ (Literal n) false "c" RCX v Y I
-      (or_intror (conj eq_refl eq_refl)))|reflexivity]|]; intros mid <-;
-    apply count_finish; try apply input_range;
-    [exact Binary|split; [exact B|]; split; [exact M|]; intros r Obs Diff; rewrite Scratch by assumption; now apply O
-    |now rewrite get_set_reg_other by assumption|now rewrite get_set_reg_same,input_range by (cbn; lia)].
+  all: eapply staged_trace; [exact X|exact Y|exact Left|exact Right|exact Stage].
 Qed.
 End Lines.
