@@ -3052,6 +3052,9 @@ IndirectStartupControl.v
 MixedStart.v
 SetjmpContract.v
 SetjmpLoop.v
+SetjmpSites.v
+SetjmpReturn.v
+SetjmpSitesLoop.v
 RemoteVariadic.v
 RemoteActivation.v
 RemoteResume.v

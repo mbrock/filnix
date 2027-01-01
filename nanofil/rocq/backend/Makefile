@@ -564,6 +564,7 @@ AMD64 = Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Asm Amd64Xmm Amd64Tota
   PacketLocalRoute PacketLocalJump PacketLocalLive PacketLocalArrive PacketLocalMismatch \
   PacketLocalProtect PacketLocalGuard PacketLocalReceipt PacketLocalPromoted PacketLocalMiss \
   PacketLocalJoin MixedImage IndirectStartup IndirectStartupControl MixedStart SetjmpContract SetjmpLoop \
+  SetjmpSites SetjmpReturn SetjmpSitesLoop \
   RemoteVariadic RemoteActivation RemoteResume RemoteReceipt RemoteReplay RemoteEnd RemoteActual \
   ConvertedCut RemoteCell RemoteJoint RemoteCompatible RemoteCursor \
   ConvertedLive ConvertedExit
