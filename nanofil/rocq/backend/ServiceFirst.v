@@ -108,23 +108,29 @@ Qed.
 
 (** Each segment lends the comparison and entry reads only to this
     request. The continuation starts after the matching IR step. *)
-Definition segment extra svc L w md os {rt} (a : addresses rt (output_lines os)) ge (route:routing a)
-    c q b x eb idx p (P : lconfig -> nat -> machine -> Prop) l pc u :=
+Definition grant extra svc L w md os {rt} (a : addresses rt (output_lines os)) ge (route:routing a)
+    c q b x eb idx p l pc :=
   let rc := context x in let lo := layout_of md in let m := lc_mem l in let fr := lc_frame l in
   let lower := cursor (fn x) (ServiceGuard.checked_store (lf_store fr) q) (lf_locals fr) []
     (label q) (code q :: rest q) (branch q) m (lc_fuel l) in
   let lab := local_label (rc_cx rc) (eb_label eb) (decimal idx) "generic" in
-  let E := ServiceBoundary.effect extra svc L in
-  let result := SharedExit.at_label_by (ServiceBoundary.runs extra svc L) E w ge c in
-  let owned := fun d mem v addr n r => FileCall.owned d mem v addr n r \/
+  fun d mem v addr n r => FileCall.owned d mem v addr n r \/
     (d = c /\ mem = m /\ ((reaches route c (S (pc + List.length (guard_lines rc p))) v /\
       OpaqueMachine.tag_access (base q) addr n r) \/
       exists first, let next := lower in
         local_path ge lo [] l next /\ label_pc (output_lines os) lab = Some first /\
         ServiceBranch.eligible extra svc L w md os a ge route (base q) b c next q
           (first + List.length (SelectGenericSetup.setup rc (args q)))%nat v /\
-        OpaqueSite.request_read ge lo next (config_of lo next) q v addr n r)) in
-  run_by route (OutsideStep:=E) owned result ge lo (cuts os md)
+        OpaqueSite.request_read ge lo next (config_of lo next) q v addr n r)).
+
+Definition segment extra svc L w md os {rt} (a : addresses rt (output_lines os)) ge (route:routing a)
+    c q b x eb idx p (P : lconfig -> nat -> machine -> Prop) l pc u :=
+  let lo := layout_of md in let fr := lc_frame l in
+  let lower := cursor (fn x) (ServiceGuard.checked_store (lf_store fr) q) (lf_locals fr) []
+    (label q) (code q :: rest q) (branch q) (lc_mem l) (lc_fuel l) in
+  let E := ServiceBoundary.effect extra svc L in
+  let result := SharedExit.at_label_by (ServiceBoundary.runs extra svc L) E w ge c in
+  run_by route (OutsideStep:=E) (grant extra svc L w md os a ge route c q b x eb idx p l pc) result ge lo (cuts os md)
     (fun _ z j t => exists o mem e, local_path ge lo [] l lower /\
       OpaqueService.returns extra svc ge (config_of lo lower) (reply q o mem) e /\
       exists next, OpaqueService.lstep_with extra E svc ge lo (Some (reply q o mem)) z next /\ P next j t)
