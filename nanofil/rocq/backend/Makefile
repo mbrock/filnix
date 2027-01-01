@@ -542,7 +542,8 @@ AMD64 = Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Asm Amd64Xmm Amd64Tota
   ColdPermission ColdAliases ColdAddress ColdAtomic ColdWalk ColdLinked ColdProduce ColdTable ColdMemory ColdMemoryControl \
   ColdReply ColdReplyFixed ColdReplyThunk ColdReplyExample \
   ColdGetter ColdRequest ColdJoint \
-  ColdAlternative ColdLocks ColdDispatch ColdCarry ColdPolicy ColdSafety ColdOverlap \
+  ColdAlternative ColdLocks ColdDispatch ColdCarry ColdPolicy \
+  ColdEntry ColdEntryHistory ColdHistory ColdChosen ColdSafety ColdOverlap \
   ColdResume ColdReceipt ColdOffer ColdConverted ColdConvertedRows ColdCrossing ColdHandlers ColdRows \
   ColdRestart ColdDirect ColdBuffer ColdAdapter ColdSelect \
   ColdLoan ColdLoanLimit ColdLoanControl ColdLockLoan ColdLockLimit \

@@ -13,9 +13,10 @@ From Backend Require DirectManifest NextChoice LinkedIR JointInvariant BufferedO
 From Backend Require BufferedBase FixedSender SharedExit SelectFamilies PacketShim JointPolicy PushPlan.
 Import ListNotations.
 From Backend Require Import SelectFamilies.
-From Backend Require ColdPolicy ColdRequest RemoteActual Frozen ImageEnvironment Joint JointFamilies
+From Backend Require ColdChosen ColdRequest RemoteActual Frozen ImageEnvironment Joint JointFamilies
   LibraryOffer DirectGetter AdapterSplit BufferedItems BufferedTarget Rows ImageLocalBindings Dispatch SelectFree.
 From Backend Require ColdLinked ColdCrossing.
+From Backend Require ColdEntryHistory.
 Section Image.
 Context {extra : list Values.ptr} {count:nat} {arms : JointFamilies.tests count}.
 Local Abbreviation id := (Fin.t count).
@@ -43,9 +44,10 @@ Variable storage : Frozen.store.
 Variable frames : list Frozen.frame.
 Variable gs : list Frozen.global.
 Let loader := Some (ColdRequest.Snapshot T data hs storage frames gs).
+Let carries := ColdEntryHistory.carries (extra:=extra) raw locate relocate V providers T data hs storage frames gs.
 Let entry := JointInvariant.entry_with (extra:=extra) (loader:=loader) raw locate units relocate V providers start first.
 Let actual := ColdCrossing.actual (extra:=extra) raw locate relocate V providers.
-Let policy i D := ColdPolicy.policy (extra:=extra) raw locate units relocate V providers start first T data hs storage frames gs i D ptr actual.
+Let policy i D := ColdChosen.policy (extra:=extra) raw locate units relocate V providers start first T data hs storage frames gs i D ptr actual.
 Variable Linked : image_linked files locate units relocate.
 Variable Services : direct_services files locate V.
 Let mode i D how := JointPolicy.mode (private:=extra) raw locate units relocate V providers i D how (policy i D) Linked (Services i).
@@ -109,7 +111,7 @@ Definition adapter (arm:test) := forall i D c (test:PacketRoot.adapter c = true)
 
 (** An ordinary caller has no pending result at a getter or a named
     external call. Both rules restore the same tracked state. *)
-Definition ordinary (accept : id -> list (list (list line)) -> module -> plan_item -> Prop) := forall i D c os, let A := files i in let md := program A in let ge := env A in
+Definition ordinary (accept : id -> function_call -> list (list (list line)) -> module -> plan_item -> Prop) := forall i D c os, let A := files i in let md := program A in let ge := env A in
   let w := ImageViews.active_world V i D in
   entry i D c BufferedOrigin.ordinary -> SelectRuntime.ready w md c -> force_pieces (module_code_allocated md) = Some os ->
   forall (a:addresses (rt A) (output_lines os)) (m:routing a),
@@ -117,12 +119,13 @@ Definition ordinary (accept : id -> list (list (list line)) -> module -> plan_it
     policy_of m = policy_of (mode i D BufferedOrigin.ordinary) ->
     forall x l pc u, site os md x l pc -> cuts os md pc = true -> reaches m c pc u ->
     tracking E md ge (fun _ => True) (Lift.recorded (extra:=extra) w L (inv_by w md os a ge true m)) c l pc u ->
-    accept i os md x ->
+    accept i c os md x ->
     run_by m (OutsideStep:=E) FileCall.owned (ReturnCut.result_by (Gimso.ir_runs E) w ge) ge (layout_of md) (cuts os md)
       (rep os md (tracking E md ge (fun _ => True) (Lift.recorded (extra:=extra) w L (inv_by w md os a ge true m)))) c false l pc u.
-Definition external := ordinary (fun i os md x => let route := Joint.choose_route raw units V providers locate relocate library marks i x in
+Definition external := ordinary (fun i _ os md x => let route := Joint.choose_route raw units V providers locate relocate library marks i x in
   route <> Joint.internal /\ route <> Joint.reject /\ resumes os md x = []).
-Definition getter := ordinary (fun i os md x => DirectGetter.accepts (provide i) os md x = true).
+Definition getter := ordinary (fun i c os md x => DirectGetter.accepts (provide i) os md x = true /\
+  carries i BufferedOrigin.ordinary c).
 
 (** A packet caller may still owe the store of a returned lower.
     The adapter also handles a return to its public entry. *)
@@ -144,7 +147,8 @@ Definition branches :=
   AdapterCases.handles E w md os a ge m c [] (fun _ p => SelectInv.resume_suffix md os p) /\
   AdapterCases.silent E w md os a ge m c /\ row (fun x => Dispatch.handles md x = true) /\
   row (fun x => fam_return x = true /\ stays_on m (emitted x)) /\
-  row (fun x => DirectGetter.accepts (provide i) os md x = true /\ DirectGetter.supply files locate relocate V i D (BufferedOrigin.lender c) (plain i)) /\
+  row (fun x => DirectGetter.accepts (provide i) os md x = true /\ DirectGetter.supply files locate relocate V i D (BufferedOrigin.lender c) (plain i) /\
+    carries i BufferedOrigin.ordinary c) /\
   row (fun x => fam_call_for true md x = true /\ forallb (ImageLocalBindings.local_line (code A)) (emitted x) = true) /\
   row (fun x => fam_free md x = true /\ resumes os md x = [] /\ free_at files locate units relocate i /\
     ge_free ge = Memory.free_res /\ SelectFree.free_links w (addr A) md ge) /\ row named.
@@ -170,7 +174,7 @@ Let row := BufferedItems.row E w md os a ge m how c.
 Definition named := BufferedTarget.named (extra:=extra) raw locate units relocate V providers library marks i D c how os.
 Definition buffer_branches :=
   row (fun x => DirectGetter.accepts (provide i) os md x = true /\
-    DirectGetter.supply files locate relocate V i D (BufferedOrigin.lender c) (plain i)) /\
+    DirectGetter.supply files locate relocate V i D (BufferedOrigin.lender c) (plain i) /\ carries i how c) /\
   row (fun x => fam_free md x = true /\ resumes os md x = [] /\ free_at files locate units relocate i /\
     ge_free ge = Memory.free_res /\ SelectFree.free_links w (addr A) md ge) /\ row named.
 End Body.

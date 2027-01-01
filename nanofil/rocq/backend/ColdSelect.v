@@ -49,15 +49,15 @@ Theorem standard :
   ColdRows.packet (extra:=extra) (arms:=arms) raw locate units relocate V providers library provide plain marks start first T data hs storage frames gs Linked Services ->
   ColdCrossing.select (extra:=extra) raw locate units relocate V providers start first T data hs storage frames gs ptr Linked Services.
 Proof.
-  intros Checks Grants Supply (Fixed & Adapter & Buffered) External Getter Cases Packet i D c how p Valid Entry At.
+  intros Checks Grants Supply (Fixed & Adapter & Buffered) External Getter Cases Packet i D c how p Valid Entry Held At.
   destruct (BufferedOrigin.fixed_buffer c) eqn:Buffer.
   - exact (ColdBuffer.buffered (extra:=extra) (arms:=arms) raw locate units relocate V providers library provide plain marks
-      start first T data hs storage frames gs Linked Services Checks Supply Buffered Packet i D c how p Grants Buffer Entry At).
+      start first T data hs storage frames gs Linked Services Checks Supply Buffered Packet i D c how p Grants Buffer Entry Held At).
   - specialize (Valid Buffer). subst how. destruct (PacketRoot.adapter c) eqn:Test.
     + exact (ColdAdapter.adapter (extra:=extra) (arms:=arms) raw locate units relocate V providers library provide plain marks
-        start first T data hs storage frames gs Linked Services Checks Supply Adapter Cases Grants i D c p Entry Test At).
+        start first T data hs storage frames gs Linked Services Checks Supply Adapter Cases Grants i D c p Entry Held Test At).
     + pose proof Entry as (_ & _ & [Ready _] & _). unfold BufferedOrigin.source in Ready. rewrite Buffer,Test in Ready.
       exact (ColdDirect.direct (extra:=extra) (arms:=arms) raw locate units relocate V providers library provide marks
-        start first T data hs storage frames gs Linked Services Checks Fixed Getter External i D c p Grants Entry Ready At).
+        start first T data hs storage frames gs Linked Services Checks Fixed Getter External i D c p Grants Entry Held Ready At).
 Qed.
 End Image.

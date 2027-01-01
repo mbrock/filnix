@@ -20,8 +20,9 @@ From Nanofil Require Import Term Syntax Semantics.
 From Backend Require Import SelectTerms SelectRuntime SelectCrossEdge FunctionImage ImageViews.
 From Backend Require Import Asm Amd64File Amd64Compiled Amd64ProcedureLoop Amd64AuditCompiler Located Gimso
   SelectFamilies SelectRouting SelectImport.
-From Backend Require ColdRows ColdRequest ColdPolicy ColdSafety RemoteActual Frozen ImageEnvironment SendCut BufferedBridge.
+From Backend Require ColdRows ColdRequest ColdChosen ColdSafety RemoteActual Frozen ImageEnvironment SendCut BufferedBridge.
 From Backend Require ColdLinked ColdCrossing ColdRestart.
+From Backend Require ColdEntryHistory.
 Section Image.
 Context {extra : list Values.ptr} {count:nat} {arms : JointFamilies.tests count}.
 Local Abbreviation id := (Fin.t count).
@@ -50,9 +51,10 @@ Variable storage : Frozen.store.
 Variable frames : list Frozen.frame.
 Variable gs : list Frozen.global.
 Let loader := Some (ColdRequest.Snapshot T data hs storage frames gs).
+Let carries := ColdEntryHistory.carries (extra:=extra) raw locate relocate V providers T data hs storage frames gs.
 Let entry := JointInvariant.entry_with (extra:=extra) (loader:=loader) raw locate units relocate V providers start first.
 Let actual := ColdCrossing.actual (extra:=extra) raw locate relocate V providers.
-Let policy i D := ColdPolicy.policy (extra:=extra) raw locate units relocate V providers start first T data hs storage frames gs i D ptr actual.
+Let policy i D := ColdChosen.policy (extra:=extra) raw locate units relocate V providers start first T data hs storage frames gs i D ptr actual.
 Variable Linked : image_linked files locate units relocate.
 Variable Services : direct_services files locate V.
 Let mode i D how := JointPolicy.mode (private:=extra) raw locate units relocate V providers i D how (policy i D) Linked (Services i).
@@ -65,7 +67,7 @@ Hypothesis External : ColdRows.packet (extra:=extra) (arms:=arms) raw locate uni
 (** The adapter keeps its original packet even after a getter returns.
     A pending pointer store and a wide return each resume at their own cut. *)
 Lemma restart : forall i D c how os, let A := files i in let w := active_world V i D in let md := program A in
-  entry i D c how -> BufferedOrigin.fixed_buffer c = true -> force_pieces (module_code_allocated md) = Some os ->
+  entry i D c how -> carries i how c -> BufferedOrigin.fixed_buffer c = true -> force_pieces (module_code_allocated md) = Some os ->
   forall (a:addresses (rt A) (output_lines os)) (m:routing a),
   A = File md (output_lines os) (rt A) a (env A) (table A) -> policy_of m = policy_of (mode i D how) ->
   exists rep, (forall l p u, cuts os md p = true -> BufferedBase.either w md os a how E (env A) m c c l p u ->
@@ -73,7 +75,7 @@ Lemma restart : forall i D c how os, let A := files i in let w := active_world V
   forall l p u, reaches m c p u -> rep c l p u -> run_by m (OutsideStep:=E) BufferEntry.owned
     (shared i D c) (env A) (layout_of md) (cuts os md) rep c false l p u.
 Proof.
-  intros i D c how os A w md Entry Fixed Built a m Eq Policy.
+  intros i D c how os A w md Entry Held Fixed Built a m Eq Policy.
   pose proof Checks as (Good & _ & _ & _ & _ & _ & _ & (Pass & _) & _ & _ & _ & FreeOp).
   pose proof (JointCallProof.free (extra:=extra) raw locate units relocate V providers library marks) as Free.
   destruct (External i D c how os Entry Fixed Built a m Eq Policy) as (Get & Release & Named).
@@ -118,7 +120,7 @@ Proof.
         x l p u inner Site Cut Prefix Start Now Path Bank Step).
     + exact (BufferedItems.exit E w md os a (env A) m how c Honest Built Unique Fixed
         x l p u inner Site Cut Prefix Start Now Path Bank (conj Ret (ImageLibraryLines.plain m _ Stay))).
-    + exact (Get x l p u inner Site Cut Prefix Start Now Path Bank (conj Getter Provide)).
+    + exact (Get x l p u inner Site Cut Prefix Start Now Path Bank (conj Getter (conj Provide Held))).
     + pose proof (JointItems.family raw units V providers locate relocate library provide marks (JointFamilies.dyn arms)
         (JointFamilies.local arms) Pass i os Built) as All.
       apply (BufferedItems.call E w md os a (env A) m how c Honest Built Unique Test All x l p u inner Site Cut Prefix Start Now Path Bank).
@@ -144,11 +146,11 @@ Qed.
 (** The public entry lends the packet stack to each helper. The private
     body inherits that loan when it takes its first step. *)
 Theorem buffered i D c how p : DirectGrants.guarded_grants files V first locate relocate ->
-  BufferedOrigin.fixed_buffer c = true -> entry i D c how -> label_pc (code (files i)) (call_label c) = Some p ->
+  BufferedOrigin.fixed_buffer c = true -> entry i D c how -> carries i how c -> label_pc (code (files i)) (call_label c) = Some p ->
   ColdSafety.cursor (extra:=extra) raw locate units relocate V providers start first T data hs storage frames gs ptr actual Linked Services
     (shared i D c) i D c how p (call_machine c).
 Proof.
-  intros Grants Fixed Entry At. pose proof Checks as (Good & _ & _ & _ & _ & _ & _ & (Pass & _) & _).
+  intros Grants Fixed Entry Held At. pose proof Checks as (Good & _ & _ & _ & _ & _ & _ & (Pass & _) & _).
   set (A := files i) in *. set (w := active_world V i D). set (m := mode i D how).
   pose proof Entry as (Called & _ & Source & Honest & Out & _ & Frame & _).
   destruct (FixedActivation.activation _ _ _ _ Source Fixed) as [Target Ready].
@@ -175,7 +177,7 @@ Proof.
   destruct (BufferedBegin.begin_run E result w c how inner q A m os K ro Code Build Unique Family
     (conj Valid (conj Plain (conj Reads (environment_base _ _ _ Env)))) Honest Private
     (conj (proj1 Source) (proj2 (proj2 Source Fixed))) Fixed Packet Out Sites (ex_intro _ p At) Fast Same a Eq Anchor
-    (restart i D c how os Entry Fixed Build)) as (cut & rep & fr & st & Again & First & Load & Run).
+    (restart i D c how os Entry Held Fixed Build)) as (cut & rep & fr & st & Again & First & Load & Run).
   split; [exact Reach|]. exists cut,rep,(mkLConfig (Located.placed fr st) [] (call_memory c) (-1)).
   split; [apply ColdRestart.again; exact Again|]. split; [|apply ColdRestart.forget; exact Run]. eexists. split; [|apply rt_refl].
   exists fr,st,(-1)%Z. split; [lia|]. split; [exact First|]. now split.

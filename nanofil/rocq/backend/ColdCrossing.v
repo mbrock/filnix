@@ -6,7 +6,7 @@ From Stdlib Require Import List String ZArith Bool.
 From Nanofil Require Import Term Syntax Memory Semantics ExternalMachine.
 From Backend Require Import Asm Layout Amd64Machine Amd64Flow Amd64Procedure Amd64ProcedureLoop Amd64File
   Gimso SelectTerms SelectRep SelectRuntime SelectImport SelectCrossEdge FunctionImage ImageViews ImageExtended FileCuts.
-From Backend Require ColdRequest ColdSafety ColdPolicy ColdLinked ColdOverlap DirectManifest NextChoice
+From Backend Require ColdRequest ColdSafety ColdPolicy ColdLinked ColdOverlap ColdHistory ColdEntryHistory DirectManifest NextChoice
   DirectGrants LinkedStack NativeEntry BufferedOrigin SharedExit ColdActual ColdCursor SendCut PacketRoot
   JointInvariant JointPolicy PushPlan Push PointerBinding StackWindow SelectReturn
   SelectIndirectLink ImagePolicy UniqueCheck GetterCut DirectProvider BufferEntry Frozen ImageEnvironment.
@@ -49,6 +49,7 @@ Let why := explains_with (extra:=extra) (loader:=loader) files locate units relo
 Let cross := Push.crossing files locate relocate start first root.
 Let cut := ColdPolicy.cut (extra:=extra) raw locate relocate V providers T data hs s frames gs.
 Definition inv := ColdSafety.inv (extra:=extra) raw locate units relocate V providers start first T data hs s frames gs ptr actual shared Linked Services.
+Definition guarded := ColdSafety.guarded (extra:=extra) raw locate units relocate V providers start first T data hs s frames gs ptr actual shared Linked Services.
 Definition ordinary := ColdSafety.ordinary (extra:=extra) raw locate units relocate V providers start first T data hs s frames gs ptr actual shared Linked Services.
 
 (** The instruction fixes the return address. The caller's cursor
@@ -106,6 +107,7 @@ Qed.
 (** A fixed child starts with its shared exit. Its receipt must cover
     the result of that exit at the address saved in this frame. *)
 Definition select := forall i D c how p, PointerBinding.valid c how -> entry i D c how ->
+  ColdEntryHistory.carries (extra:=extra) raw locate relocate V providers T data hs s frames gs i how c ->
   label_pc (code (files i)) (call_label c) = Some p ->
   ColdSafety.cursor (extra:=extra) raw locate units relocate V providers start first T data hs s frames gs ptr actual Linked Services
     (shared i D c) i D c how p (call_machine c).
@@ -116,13 +118,13 @@ Lemma begin rest i p j q D c how receive d child bound : let k := address_of (ad
   (forall y, (exists o last, SharedExit.at_label (extra:=extra) raw V providers j d child child
     (Returned (SelectReturn.caller_pc (call_machine child))) y o last) ->
     StackWindow.full root y -> receive y) ->
-  inv ((Suspend i (S p) D c receive,how)::rest) j j d child bound q (call_machine child).
+  guarded ((Suspend i (S p) D c receive,how)::rest) j j d child bound q (call_machine child).
 Proof.
-  intros k Select Valid Tie Child Label Pc Here Receive. left. split; [reflexivity|]. split.
+  intros k Select Valid Tie Child Label Pc Here Receive Tables. left. split; [reflexivity|]. split.
   - split; [exact Tie|]. split; [exact Pc|]. exists []. split; [apply begin_at; exact Label|constructor].
   - split; [exact Child|]. exists (shared j d child). split; [reflexivity|].
     split; [exact (ColdCursor.returning (extra:=extra) raw V providers j d child)|].
-    split; [|exact (Select _ _ _ _ _ Valid Child Label)].
+    split; [|exact (Select _ _ _ _ _ Valid Child Tables Label)].
     intros y Report. rewrite Pc,Here. intro Full.
     exists (Suspend i (S p) D c receive),how,rest. do 3 (split; [reflexivity|]). split.
     + apply Receive; [|exact Full].
@@ -143,15 +145,16 @@ Theorem safe : (forall i, built (files i)) -> LinkedStack.on_stack raw V provide
   locate (SelectReturn.caller_pc (call_machine first)) = None ->
   (forall p, label_pc (code (files start)) (call_label first) = Some p ->
     entry start (registered_frame (at_file V start)) first BufferedOrigin.ordinary) ->
-  select -> ordinary -> ImageExtended.safe_with (extra:=extra) (loader:=loader) files locate units relocate V L start first.
+  ColdEntryHistory.carries (extra:=extra) raw locate relocate V providers T data hs s frames gs start BufferedOrigin.ordinary first ->
+  select -> ordinary -> ColdHistory.safety (extra:=extra) (loader:=loader) raw locate units relocate V providers start first.
 Proof.
-  intros Good Runtime Grants Loans Free Targets Keeps Full Outside Root Select Other.
+  intros Good Runtime Grants Loans Free Targets Keeps Full Outside Root Tables Select Other.
   refine (ColdSafety.safe (extra:=extra) raw locate units relocate V providers start first T data hs s frames gs ptr actual shared
-    Linked Services Good Runtime Grants Loans Free Targets _ Keeps Full _ Other).
+    Linked Services Good Runtime Grants Loans Free Targets _ Keeps Full _ Tables Other).
   - intros frame prev j i D c how t Ne Same. contradiction.
   - intros p Label. pose proof (Root p Label) as Entry. split; [exact Entry|].
     exists (shared start (registered_frame (at_file V start)) first). split; [reflexivity|].
     split; [exact (ColdCursor.returning (extra:=extra) raw V providers _ _ first)|].
-    split; [intros y Report; rewrite Outside; now split|exact (Select _ _ _ _ _ (fun _ => eq_refl) Entry Label)].
+    split; [intros y Report; rewrite Outside; now split|exact (Select _ _ _ _ _ (fun _ => eq_refl) Entry Tables Label)].
 Qed.
 End Image.

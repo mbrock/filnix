@@ -1,15 +1,15 @@
 (** A call to a relocated table can return before another call begins.
     The linked stack therefore keeps the loader's snapshot even after
     it pops the [[getter]] frame. Each caller must be able to resume
-    from its chosen receipt, and every explanation of the crossing
-    must justify the instructions that the provider runs. *)
+    from its chosen receipt. Every explanation that passes the caller's
+    memory to the child must justify the provider's instructions. *)
 From Stdlib Require Import List String ZArith.
 From Nanofil Require Import Term Syntax Memory Semantics ExternalMachine.
 From Backend Require Import Asm Amd64Machine Amd64Flow Amd64Procedure Amd64ProcedureLoop Amd64File
   Gimso SelectTerms SelectRep SelectRuntime SelectCrossEdge FunctionImage ImageViews ImageExtended.
 From Backend Require JointPolicy JointInvariant JointAudit DirectManifest NextChoice BufferEntry
   PushPlan Spine Push BufferedOrigin SelectReturn StackWindow LinkedStack DirectGrants PointerBinding
-  ColdLinked ColdPolicy ColdRequest Frozen ImageEnvironment.
+  ColdLinked ColdPolicy ColdRequest Frozen ImageEnvironment ColdHistory ColdChosen ColdEntryHistory.
 Import ListNotations.
 Section Image.
 Context {extra : list Values.ptr} {count:nat}.
@@ -39,7 +39,7 @@ Variable Linked : image_linked files locate units relocate.
 Variable Services : direct_services files locate V.
 Let history := explains_with (extra:=extra) (loader:=loader) files locate units relocate V L start first.
 Let entry := JointInvariant.entry_with (extra:=extra) (loader:=loader) raw locate units relocate V providers start first.
-Let policy i D := ColdPolicy.policy (extra:=extra) raw locate units relocate V providers start first T data hs s frames gs i D ptr actual.
+Let policy i D := ColdChosen.policy (extra:=extra) raw locate units relocate V providers start first T data hs s frames gs i D ptr actual.
 Let init := JointInvariant.initial raw V providers.
 Let finish := JointInvariant.finish_by locate first actual.
 Definition cursor exit i D c how := JointPolicy.cursor (private:=extra) raw locate units relocate V providers i D how
@@ -55,11 +55,13 @@ Let visit := JointInvariant.visit_by (extra:=extra) raw locate relocate V provid
 Definition inv := PushPlan.invariant raw locate relocate V providers first body visit.
 Let cross := Push.crossing files locate relocate start first root.
 
-(** The ordinary handlers still have to justify every ordinary reading
-    of the call. The table handler below covers the additional reading. *)
+(** A handler need not reconstruct the loader's table from the machine
+    registers. The history of the call supplies the table at entry. *)
+Let carries := ColdEntryHistory.carries (extra:=extra) raw locate relocate V providers T data hs s frames gs.
+Definition guarded rest i caller D c how p u := carries caller how c -> inv rest i caller D c how p u.
 Definition ordinary := forall log i p u j q v rest D c how,
   cross log i p u j q v -> history log rest i i D c how -> inv rest i i D c how p u ->
-  Push.handlers (extra:=extra) files locate units relocate V L first inv i p u j q v rest D c how.
+  Push.handlers (extra:=extra) files locate units relocate V L first guarded i p u j q v rest D c how.
 Hypothesis Good : forall i, built (files i).
 Hypothesis Runtime : LinkedStack.on_stack raw V providers start first.
 Hypothesis Grants : DirectGrants.guarded_grants files V first locate relocate.
@@ -72,12 +74,12 @@ Hypothesis Targets : ColdLinked.targets L.
 Hypothesis Foreign : forall frame prev j i D c how t, i <> j -> actual frame prev j i D c how t.
 Lemma every : ordinary -> forall log i p u j q v rest D c how,
   cross log i p u j q v -> history log rest i i D c how -> inv rest i i D c how p u ->
-  Push.handlers_with (extra:=extra) (loader:=loader) files locate units relocate V L first inv i p u j q v rest D c how.
+  Push.handlers_with (extra:=extra) (loader:=loader) files locate units relocate V L first guarded i p u j q v rest D c how.
 Proof.
   intros Other log i p u j q v rest D c how Cross Why Here.
   split; [exact (Other _ _ _ _ _ _ _ _ _ _ _ Cross Why Here)|].
   destruct Here as [(_ & (_ & _ & Prefix) & Entry & _)|[Bad _]]; [|contradiction].
-  intros receive Miss. right.
+  intros receive Miss _. right.
   destruct (ColdPolicy.every (extra:=extra) raw locate units relocate V providers start first T data hs s frames gs i D
     Linked Services how c log rest j q p u v receive (Good i) (Good j) Entry Prefix Cross Runtime Grants Loans Miss)
     as (Ne & state & Begin & Run).
@@ -90,25 +92,53 @@ Proof.
   exists f,prev,tail. split; [exact Stack|]. split; [exact File|]. split; [exact Pc|]. split; [exact Receipt|now apply Foreign].
 Qed.
 
+(** The chosen call proves that a handoff exists. A different account
+    can explain the same machine state, but it must justify its own
+    handoff before it can use the loader's tables. *)
+Lemma enter : carries start BufferedOrigin.ordinary first -> ordinary ->
+  ColdHistory.ordinary (extra:=extra) (loader:=loader) raw locate units relocate V providers start first root inv.
+Proof.
+  intros Root Other log i p u j q v rest D c how receive who d child bound Cross Parent Here Why Pass.
+  pose proof (ColdHistory.push raw locate units relocate V providers start first log rest i p u j q D c how
+    receive who d child bound Parent Why Pass) as Child.
+  pose proof (proj1 (ColdHistory.carried raw locate units relocate V providers start first T data hs s frames gs
+    _ _ _ _ _ _ _ Good Free Root Child)) as Tables.
+  pose proof (ColdHistory.erase raw locate units relocate V providers start first _ _ _ _ _ _ _ Parent) as Old.
+  destruct (every Other _ _ _ _ _ _ _ _ _ _ _ Cross Old Here) as [(Ovr & Th & Gen & Get & Fast & Miss & Ref & Buf & BufGet) Table].
+  enough (H : guarded ((Suspend i (S p) D c receive,how)::rest) j who d child bound q v).
+  { exact (H Tables). }
+  inversion Why; subst.
+  - eapply Ovr; eassumption.
+  - eapply Th; eassumption.
+  - eapply Gen; eassumption.
+  - eapply Get; eassumption.
+  - eapply Fast; eassumption.
+  - eapply Miss; eassumption.
+  - eapply Ref; eassumption.
+  - eapply Buf; eassumption.
+  - eapply BufGet; eassumption.
+  - eapply Table; eassumption.
+Qed.
+
 (** The receipt identifies the frame that the machine just popped.
     Replay restores the caller's path up to its next instruction. *)
 Theorem choose log i p u j q v : cross log i p u j q v ->
-  Spine.covers_with (extra:=extra) (loader:=loader) files locate units relocate V L start first inv log i p u ->
-  Spine.suspend_with (extra:=extra) (loader:=loader) files locate units relocate V L start first root inv actual log i p u j q.
+  ColdHistory.covers (extra:=extra) (loader:=loader) raw locate units relocate V providers start first inv log i p u ->
+  ColdHistory.suspend (extra:=extra) (loader:=loader) raw locate units relocate V providers start first root inv actual log i p u j q.
 Proof.
   intros Cross Cover rest caller D c how Why.
   destruct (Cover rest caller D c how Why) as [(Eq & (Tie & Back & Prefix) & Entry & exit & Same & Pc & Finish & Cur)|(Ne & state & Here & More)].
   2: { destruct Cross as (_ & _ & _ & op & suf & args & h & At & Step).
        exact (False_rect _ (proj2 (proj2 (More p u Here)) op suf args h j q (Some (into i p u j q)) v At Step)). }
   subst caller. split; [reflexivity|].
-  destruct (ColdPolicy.suspend_with (extra:=extra) raw locate units relocate V providers start first T data hs s frames gs
+  destruct (ColdChosen.suspend_with (extra:=extra) raw locate units relocate V providers start first T data hs s frames gs
     i D ptr actual Linked Services exit how c log rest j q p u v (Good i) (Good j) (Free i) Targets Entry Prefix
     Cross Runtime Grants Loans Why Cur) as (receive & who & d & child & bound & Child & Resume).
   exists receive,who,d,child,bound. split; [exact Child|]. intros t Rec Actual Full Replay.
   left. split; [reflexivity|]. split.
   - split; [exact Tie|]. split; [exact Back|]. destruct Prefix as (l & Run & Depth). exact (Replay i c l O Run Depth).
   - split; [exact Entry|]. exists exit. split; [exact Same|]. split; [exact Pc|]. split; [exact Finish|].
-    refine (Resume t _ Full Replay). exists (Suspend i (S p) D c receive),how,rest. repeat split; assumption.
+    exact (Resume t Rec Actual Full Replay).
 Qed.
 
 (** A visit supplies its own instruction proof. A body instead uses
@@ -168,11 +198,12 @@ Qed.
 Theorem safe : (forall i, StackWindow.keeps root (rt (files i))) -> StackWindow.full root (call_machine first) ->
   (forall p, label_pc (code (files start)) (call_label first) = Some p ->
     body [] start (registered_frame (at_file V start)) first BufferedOrigin.ordinary p (call_machine first)) ->
-  ordinary -> ImageExtended.safe_with (extra:=extra) (loader:=loader) files locate units relocate V L start first.
+  carries start BufferedOrigin.ordinary first -> ordinary ->
+  ColdHistory.safety (extra:=extra) (loader:=loader) raw locate units relocate V providers start first.
 Proof.
-  intros Keeps Full Begin Handlers.
-  refine (Spine.safe_with (extra:=extra) (loader:=loader) files locate units relocate V L start first root inv actual Keeps Full _
-    audit labels inside (Push.push_with (extra:=extra) (loader:=loader) files locate units relocate V L start first root inv actual choose (every Handlers))).
+  intros Keeps Full Begin Root Handlers.
+  refine (ColdHistory.safe (extra:=extra) (loader:=loader) raw locate units relocate V providers start first root inv actual Keeps Full _
+    audit labels inside choose (enter Root Handlers)).
   intros p Label. left. split; [reflexivity|]. split; [|exact (Begin p Label)].
   split; [exact I|]. split; [reflexivity|]. exists []. split; [now apply begin_at|constructor].
 Qed.

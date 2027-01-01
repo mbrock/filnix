@@ -32,9 +32,10 @@ From Backend Require BufferedEvent.
 From Backend Require JointItems Rows.
 From Backend Require LocalLine JointFixed FixedGetter SendCut PushPlan.
 From Backend Require Import ImageViews SelectRuntime SelectDriver.
-From Backend Require ColdRows ColdRequest ColdPolicy ColdSafety SharedExit RemoteActual Frozen ImageEnvironment
+From Backend Require ColdRows ColdRequest ColdChosen ColdSafety SharedExit RemoteActual Frozen ImageEnvironment
   DirectSelect DirectGrants PacketAccessChange ProviderCursor JointCallProof.
 From Backend Require ColdLinked ColdCrossing ColdRestart.
+From Backend Require ColdEntryHistory.
 Section Image.
 Context {extra : list Values.ptr} {count:nat} {arms : JointFamilies.tests count}.
 Local Abbreviation id := (Fin.t count).
@@ -62,9 +63,10 @@ Variable storage : Frozen.store.
 Variable frames : list Frozen.frame.
 Variable gs : list Frozen.global.
 Let loader := Some (ColdRequest.Snapshot T data hs storage frames gs).
+Let carries := ColdEntryHistory.carries (extra:=extra) raw locate relocate V providers T data hs storage frames gs.
 Let entry := JointInvariant.entry_with (extra:=extra) (loader:=loader) raw locate units relocate V providers start first.
 Let actual := ColdCrossing.actual (extra:=extra) raw locate relocate V providers.
-Let policy i D := ColdPolicy.policy (extra:=extra) raw locate units relocate V providers start first T data hs storage frames gs i D ptr actual.
+Let policy i D := ColdChosen.policy (extra:=extra) raw locate units relocate V providers start first T data hs storage frames gs i D ptr actual.
 Variable Linked : image_linked files locate units relocate.
 Variable Services : direct_services files locate V.
 Let mode i D how := JointPolicy.mode (private:=extra) raw locate units relocate V providers i D how (policy i D) Linked (Services i).
@@ -77,7 +79,7 @@ Hypothesis Other : ColdRows.external (extra:=extra) (arms:=arms) raw locate unit
 (** A cut can hold a complete result, a pending lower, or a call
     that has entered the adapter but has yet to load its arguments. *)
 Lemma driver : forall i D c p os, let A := files i in let md := program A in let w := active_world V i D in
-  entry i D c BufferedOrigin.ordinary ->
+  entry i D c BufferedOrigin.ordinary -> carries i BufferedOrigin.ordinary c ->
   ready w md c -> force_pieces (Regs.module_code_allocated md) = Some os ->
   label_pc (code A) (call_label c) = Some p ->
   forall (a:addresses (rt A) (output_lines os)) (m:routing a),
@@ -86,7 +88,7 @@ Lemma driver : forall i D c p os, let A := files i in let md := program A in let
     returns_outside a c -> services m w md c ->
     DirectSelect.starts_here E (ReturnCut.result_by (Gimso.ir_runs E) w (env A)) md (env A) _ _ a m c p.
 Proof.
-  intros i D c p os A md w Entry Ready Built At.
+  intros i D c p os A md w Entry Held Ready Built At.
   pose proof Checks as (Good & _ & _ & _ & _ & _ & _ & (Pass & _) & _).
   pose proof Entry as (_ & _ & _ & Honest & _). fold owner files A w in Honest.
   pose proof (Good i) as (Valid & [Plain Reads] & (out & Build & Listing & Unique) & Env).
@@ -149,7 +151,7 @@ Proof.
       + exact (Carry normal _ _ _ (fun _ _ _ h => or_introl h) _ After Actual Next).
       + exact (Carry (pending d) _ _ _ (fun _ _ _ h => or_intror (or_introl (ex_intro _ d h))) _ After Actual Next).
     - apply (Embed (track normal) _ _ _ (fun _ _ _ h => or_introl h)).
-      exact (Getter i D c os Entry Ready Built a m Eq Policy x l pc u Site Cut Prefix State Get).
+      exact (Getter i D c os Entry Ready Built a m Eq Policy x l pc u Site Cut Prefix State (conj Get Held)).
     - apply (Carry normal _ _ _ (fun _ _ _ h => or_introl h) _ Trace Actual).
       assert (Closed : SelectScope.closed_calls md s = true).
       { rewrite SelectScope.all_functions in Family.
@@ -176,17 +178,17 @@ Let w := active_world V i D.
 Let result := ReturnCut.result_by (Gimso.ir_runs E) w (env A).
 Let route := mode i D BufferedOrigin.ordinary.
 Theorem direct p : DirectGrants.guarded_grants files V first locate relocate ->
-  entry i D c BufferedOrigin.ordinary -> ready w (program A) c -> label_pc (code A) (call_label c) = Some p ->
+  entry i D c BufferedOrigin.ordinary -> carries i BufferedOrigin.ordinary c -> ready w (program A) c -> label_pc (code A) (call_label c) = Some p ->
   cursor i D c BufferedOrigin.ordinary p (call_machine c).
 Proof.
-  intros Grants Entry Ready At. pose proof (proj1 Checks i) as (_ & _ & (os & Build & Listing & _) & _).
+  intros Grants Entry Held Ready At. pose proof (proj1 Checks i) as (_ & _ & (os & Build & Listing & _) & _).
   pose proof (JointCallProof.helpers raw locate relocate V providers first) as Helpers.
   pose proof Entry as (_ & _ & _ & _ & Outside & _ & Framed & _).
   pose proof (BufferedEvent.fixed _ _ _ Ready) as Fixed.
   pose proof (Helpers i D c Grants Framed (proj1 (proj1 (initial_call _ _ _ Ready))) ltac:(congruence)) as Sites.
   unfold BufferedOrigin.lender in Sites. rewrite Fixed in Sites.
   pose proof (DirectSelect.listing_start E result A route c p os w Listing Outside Sites
-    (driver i D c p os Entry Ready Build At)) as Run.
+    (driver i D c p os Entry Held Ready Build At)) as Run.
   destruct Run as (cut & rep & l & Restart & Actual & Tree).
   destruct (ColdRestart.project extra L _ _ c l Actual) as (fuel & init & s & Neg & (fr & st & Frame & Load & _ & Eq) & Path).
   unfold BufferedOrigin.buffered in Fixed. apply orb_false_iff in Fixed as [Adapter Buffer].

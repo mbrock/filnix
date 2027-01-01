@@ -17,9 +17,10 @@ From Backend Require BufferedOrigin DirectManifest NextChoice Joint PacketRoot R
   JointPolicy ProviderCursor PacketDriver LinkedIR ImageOrigin ImagePolicy RootKind RootPaths RootPosition ProviderDelivery
   LibraryOffer SelectFastCall Ownership.
 From Backend Require AdapterRows AdapterStart SendCut PushPlan DirectGrants.
-From Backend Require ColdRows ColdRequest ColdPolicy ColdSafety SharedExit RemoteActual Frozen ImageEnvironment
+From Backend Require ColdRows ColdRequest ColdChosen ColdSafety SharedExit RemoteActual Frozen ImageEnvironment
   JointCallProof AdapterSplit StackWindow.
 From Backend Require ColdLinked ColdCrossing ColdRestart.
+From Backend Require ColdEntryHistory.
 Section Image.
 Context {extra : list Values.ptr} {count:nat} {arms : JointFamilies.tests count}.
 Local Abbreviation id := (Fin.t count).
@@ -48,9 +49,10 @@ Variable storage : Frozen.store.
 Variable frames : list Frozen.frame.
 Variable gs : list Frozen.global.
 Let loader := Some (ColdRequest.Snapshot T data hs storage frames gs).
+Let carries := ColdEntryHistory.carries (extra:=extra) raw locate relocate V providers T data hs storage frames gs.
 Let entry := JointInvariant.entry_with (extra:=extra) (loader:=loader) raw locate units relocate V providers start first.
 Let actual := ColdCrossing.actual (extra:=extra) raw locate relocate V providers.
-Let policy i D := ColdPolicy.policy (extra:=extra) raw locate units relocate V providers start first T data hs storage frames gs i D ptr actual.
+Let policy i D := ColdChosen.policy (extra:=extra) raw locate units relocate V providers start first T data hs storage frames gs i D ptr actual.
 Variable Linked : image_linked files locate units relocate.
 Variable Services : direct_services files locate V.
 Let mode i D how := JointPolicy.mode (private:=extra) raw locate units relocate V providers i D how (policy i D) Linked (Services i).
@@ -89,12 +91,12 @@ Definition row_by := row_effect E.
     to release an object. *)
 Lemma normal : checks -> supply -> row_by (fun x => post (JointFamilies.ptr arms i os x = true) rep)
   (fun x => JointFamilies.dyn arms i os x = true) -> JointFamilies.Free (extra:=extra) raw locate units relocate V providers library marks ->
-  entry i D c BufferedOrigin.ordinary -> force_pieces (module_code_allocated md) = Some os -> ColdRows.branches (extra:=extra) raw locate units relocate V providers library provide plain marks i D c os a m ->
+  entry i D c BufferedOrigin.ordinary -> carries i BufferedOrigin.ordinary c -> force_pieces (module_code_allocated md) = Some os -> ColdRows.branches (extra:=extra) raw locate units relocate V providers library provide plain marks T data hs storage frames gs i D c os a m ->
   forall l p u, reaches m c p u -> AdapterCases.at_cut E w md os a ge m c c l p u ->
     run (post (exists x, In x (items md) /\ JointFamilies.ptr arms i os x = true) rep) c false l p u.
 Proof.
   intros (_ & _ & _ & _ & _ & _ & _ & (Pass & _) & _ & _ & _ & FreeOp) Supply Dynamic Free
-    (Called & _ & Source & _ & _ & _ & Frame & _) Built
+    (Called & _ & Source & _ & _ & _ & Frame & _) Held Built
     (Pending & Resume & _ & Plain & Return & Get & Call & Release & Named) l p u Prefix
     (_ & Cut & [(x & Site & Empty & inner & Now & Path & Bank)|(x & d & Site & inner & Now & Path & Bank)]).
   2: { apply PacketShim.lift. exact (Pending d x l p u inner Site Cut Prefix I Now Path Bank). }
@@ -111,7 +113,7 @@ Proof.
     + exists last. split; [apply Relations.Relation_Operators.rt_refl|]. right. split; [exists x; exact (conj (proj1 Site) On)|exact Rest].
   - exact (Plain x l p u inner Site Cut Prefix Start Now Path Bank Step).
   - exact (Return x l p u inner Site Cut Prefix Start Now Path Bank (conj Ret (ImageLibraryLines.plain m _ Stay))).
-  - exact (Get x l p u inner Site Cut Prefix Start Now Path Bank (conj Getter Provide)).
+  - exact (Get x l p u inner Site Cut Prefix Start Now Path Bank (conj Getter (conj Provide Held))).
   - exact (Call x l p u inner Site Cut Prefix Start Now Path Bank Local).
   - apply (BufferedTarget.split_named (extra:=extra) raw locate units relocate V providers library marks i D c BufferedOrigin.ordinary os x _ (proj1 Site) Grant Other).
     + intros NoneLeft Route Ok. destruct (Free i D c _ x Route Grant) as [Away Links].
@@ -124,7 +126,7 @@ End Rows.
     the proof must supply the next segment of execution. *)
 Lemma restart : forall i D c (test:PacketRoot.adapter c = true) os,
   let A := files i in let w := active_world V i D in let md := program A in
-  entry i D c BufferedOrigin.ordinary -> force_pieces (module_code_allocated md) = Some os ->
+  entry i D c BufferedOrigin.ordinary -> carries i BufferedOrigin.ordinary c -> force_pieces (module_code_allocated md) = Some os ->
   forall (a:addresses (rt A) (output_lines os)) (m:routing a),
   A = File md (output_lines os) (rt A) a (env A) (table A) -> policy_of m = policy_of (mode i D BufferedOrigin.ordinary) ->
   let sites := RootKind.support w md os a m in
@@ -133,7 +135,7 @@ Lemma restart : forall i D c (test:PacketRoot.adapter c = true) os,
   forall l p u, reaches m c p u -> rep c l p u -> run_by m (OutsideStep:=E) BufferEntry.owned
     (ProviderDelivery.result E w (env A)) (env A) (layout_of md) (cuts os md) rep c false l p u.
 Proof.
-  intros i D c test os A w md Entry Built a m Eq Policy sites.
+  intros i D c test os A w md Entry Held Built a m Eq Policy sites.
   pose proof (Cases i D c test os Entry Built a m Eq Policy) as Rows.
   pose proof (proj1 (proj2 (proj2 Rows))) as Silent.
   exists (PacketShim.post os md c (AdapterCases.state E w md os a (env A) m c [])
@@ -142,7 +144,7 @@ Proof.
     exists next. split; [exact Path|now left].
   - eapply PacketShim.again; [exact Built|exact (AdapterCases.settle E w md os a (env A) m c Silent)| |].
     + intros x l p u Site State. split; [reflexivity|]. split; [now exists x|now left].
-    + exact (normal i D c os a m Checked Supplied (Calls i D c test os Entry Built a m Eq Policy) (JointCallProof.free (extra:=extra) raw locate units relocate V providers library marks) Entry Built Rows).
+    + exact (normal i D c os a m Checked Supplied (Calls i D c test os Entry Built a m Eq Policy) (JointCallProof.free (extra:=extra) raw locate units relocate V providers library marks) Entry Held Built Rows).
 Qed.
 Section Entry.
 Variable i : id.
@@ -193,11 +195,11 @@ End Entry.
 (** The prologue may stop before reaching the body. On the other path,
     its first body state establishes the initial cut. *)
 Theorem adapter : DirectGrants.guarded_grants files V first locate relocate ->
-  forall i D c p, entry i D c BufferedOrigin.ordinary -> PacketRoot.adapter c = true ->
+  forall i D c p, entry i D c BufferedOrigin.ordinary -> carries i BufferedOrigin.ordinary c -> PacketRoot.adapter c = true ->
   label_pc (code (files i)) (call_label c) = Some p ->
   cursor i D c BufferedOrigin.ordinary p (call_machine c).
 Proof.
-  intros Grants i D c p Entry Test At.
+  intros Grants i D c p Entry Held Test At.
   pose proof Checked as (Good & _ & _ & _ & _ & _ & _ & (Pass & _) & _).
   pose proof (JointCallProof.helpers raw locate relocate V providers first) as Helpers.
   pose proof Entry as (Called & _ & Source & Honest & Out & _ & Frame & Space & _ & Link & _).
@@ -222,7 +224,7 @@ Proof.
   destruct (AdapterRows.prepared raw V providers i os _ _ _ a m _ c _ _ p x Code eq_refl Source Space Support Honest
     (conj Valid (conj Plain (conj Reads (environment_base _ _ _ Env)))) Build Unique At Outside Site X Fn Act Ok Link Local)
     as (b & bs & im & ws & res & address & Ready).
-  destruct (restart i D c Test os Entry Build a m Eq Policy) as (rep & Include & Again).
+  destruct (restart i D c Test os Entry Held Build a m Eq Policy) as (rep & Include & Again).
   exact (RootProvider.select E _ _ _ _ c Test p os a m true _ x b bs im ws res address _ rep Ready Include Again).
 Qed.
 End Image.

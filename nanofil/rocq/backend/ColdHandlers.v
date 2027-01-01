@@ -17,6 +17,7 @@ From Backend Require DirectManifest NextChoice BufferedOrigin BufferedEvent Nati
   RemoteFixedRow PacketRoot LinkedIR SenderHistory BackingCarry RemoteActivation RemoteHistory FromMiss MissEntry
   PointerPacket Eligible.
 From Backend Require ColdPolicy ColdLinked StackWindow RemoteMiss RemoteShort PointerVisit ColdConvertedRows.
+From Backend Require ColdHistory ColdChosen ColdEntryHistory.
 From Backend Require Import SelectIndirectLink.
 Import ListNotations.
 Local Open Scope string_scope.
@@ -196,6 +197,7 @@ Qed.
 Variable Linked : image_linked files locate units relocate.
 Variable Services : direct_services files locate V.
 Let inv := ColdCrossing.inv (extra:=extra) raw locate units relocate V providers start first T data hs storage frames gs ptr Linked Services.
+Let guarded := ColdCrossing.guarded (extra:=extra) raw locate units relocate V providers start first T data hs storage frames gs ptr Linked Services.
 Let sent := ColdCrossing.sent (extra:=extra) raw locate units relocate V providers start first T data hs storage frames gs ptr Linked Services.
 Let arrive := ColdCrossing.arrive (extra:=extra) raw locate units relocate V providers start first T data hs storage frames gs.
 Hypothesis Body : ColdCrossing.select (extra:=extra) raw locate units relocate V providers start first T data hs storage frames gs ptr Linked Services.
@@ -208,9 +210,9 @@ Lemma getter log rest i p u j q v D c how n x receive :
   nth_error (code (files i)) p = Some x -> getter_route files locate i j q n ->
   helper_form x = ins0 "call" [plt (getter_symbol (name_text n))] ->
   ReturnRows.requested raw V providers i D c how j n x u receive ->
-  inv ((Suspend i (S p) D c receive,how)::rest) j i D c how q v.
+  guarded ((Suspend i (S p) D c receive,how)::rest) j i D c how q v.
 Proof.
-  intros Cross Inv At Route Form Ask. destruct Named as (Good & _).
+  intros Cross Inv At Route Form Ask _. destruct Named as (Good & _).
   destruct (sent _ _ _ _ _ _ _ _ _ _ _ Cross Inv) as (Entry & Prefix & Room & Address & y & At' & Away & (_ & Get & _)).
   pose proof (eq_trans (eq_sym At) At') as SameLine. injection SameLine as <-.
   assert (Run : JointInvariant.visit (extra:=extra) raw locate relocate V providers first
@@ -243,7 +245,7 @@ Lemma direct log rest i p u j q v D c how site b xs m F thread d name :
   (direct_ask w A c site b xs m p u F thread d name \/
     (BufferedOrigin.buffered c = true /\ BufferedOrigin.direct_ask w A c how site b xs m p u F thread d name)) ->
   child_account files V L first extra j child BufferedOrigin.ordinary ->
-  inv ((Suspend i (S p) D c (receives_roots L extra A B w d F child k site xs m),how)::rest) j j d child BufferedOrigin.ordinary q v.
+  guarded ((Suspend i (S p) D c (receives_roots L extra A B w d F child k site xs m),how)::rest) j j d child BufferedOrigin.ordinary q v.
 Proof.
   intros A B w k child Cross Why Inv (Direct & _) Over Route Ask Account. pose proof Named as (_ & _ & Envs & _).
   destruct (sent _ _ _ _ _ _ _ _ _ _ _ Cross Inv) as (Entry & _ & Room & -> & _).
@@ -267,7 +269,7 @@ Lemma packet log rest i p u j q v D c how site b xs m F thread d r :
   BufferedOrigin.generic_ask w (program A) (addr A) (table A) c how site b xs m p u F thread d ->
   getter_route files locate i j r (site_name site) -> defines_packet B site -> generic_route L A B site b q ->
   child_account files V L first extra j child BufferedOrigin.ordinary ->
-  inv ((Suspend i (S p) D c (generic_receives_roots L extra A B w d F child k site xs m),how)::rest) j j d child BufferedOrigin.ordinary q v.
+  guarded ((Suspend i (S p) D c (generic_receives_roots L extra A B w d F child k site xs m),how)::rest) j j d child BufferedOrigin.ordinary q v.
 Proof.
   intros A B w k child Cross Why Inv (_ & Packet & _) Ask Get Def Route Account.
   pose proof Named as (Good & _ & Envs & _ & _ & Offers & _ & Pass & _).
@@ -299,7 +301,7 @@ Lemma fast log rest i p u j q v D c how : PointerRuntime.reached_with (loader:=l
   Push.crossing files locate relocate start first (BufferedOrigin.lender first) log i p u j q v ->
   why log rest i i D c how -> inv rest i i D c how p u -> enters i D c how ->
   unique_line files locate i (S p) -> JointInvariant.checked raw locate V providers i u ->
-  Push.fast (extra:=extra) files locate relocate V L first inv i p u j q v rest D c how.
+  Push.fast (extra:=extra) files locate relocate V L first guarded i p u j q v rest D c how.
 Proof.
   intros Child Cross Why Inv (_ & _ & Fast & _) Unique Tag d child receive Event Account.
   pose proof Named as (_ & _ & Envs & _).
@@ -354,7 +356,7 @@ Lemma miss log rest i p u j q v D c how d child bound receive : PointerRuntime.r
   why log rest i i D c how -> inv rest i i D c how p u -> enters i D c how ->
   GenericMiss.miss_roots files locate relocate V L extra i p u j q D c how d child bound receive ->
   child_account files V L first extra j child bound -> BufferedOrigin.fixed_buffer child = true ->
-  inv ((Suspend i (S p) D c receive,how)::rest) j j d child bound q v.
+  guarded ((Suspend i (S p) D c receive,how)::rest) j j d child bound q v.
 Proof.
   intros Runtime Cross Why Inv (_ & _ & _ & Miss) Event Account On. pose proof Named as (_ & _ & Envs & _).
   destruct (sent _ _ _ _ _ _ _ _ _ _ _ Cross Inv) as (Entry & _ & _ & -> & _).
@@ -395,9 +397,9 @@ Hypothesis Sites : RemoteMiss.sites raw V providers locate marks read ptr.
     survives intervening visits, including a visit to a relocated table. *)
 Lemma refused log rest i p u j q v D c how :
   Push.crossing files locate relocate start first (BufferedOrigin.lender first) log i p u j q v -> entry i D c how ->
-  Push.refused (extra:=extra) files locate relocate V L inv i p u j q v rest D c how.
+  Push.refused (extra:=extra) files locate relocate V L guarded i p u j q v rest D c how.
 Proof.
-  intros (_ & _ & _ & op & suf & args & h & Here & Step) Entry receive (d & a & site & cfg & F & Ask & Trap & _).
+  intros (_ & _ & _ & op & suf & args & h & Here & Step) Entry receive (d & a & site & cfg & F & Ask & Trap & _) _.
   pose proof (proj1 (proj1 (Refusal.only_short _ _ _ _ _) Trap)) as Short.
   pose proof Named as (Good & _ & _ & _ & _ & _ & _ & [Pass _] & _).
   destruct Entry as ((l & saved & pc & _ & _ & Why) & _ & _ & Honest & _).
@@ -428,17 +430,17 @@ Qed.
 Hypothesis Grants : DirectGrants.guarded_grants files V first locate relocate.
 Hypothesis Supply : Joint.Supply_with (extra:=extra) (loader:=loader) raw units V providers locate relocate library plain marks start first.
 Let actual := ColdCrossing.actual (extra:=extra) raw locate relocate V providers.
-Let policy i D := ColdPolicy.policy (extra:=extra) raw locate units relocate V providers start first T data hs storage frames gs i D ptr actual.
+Let policy i D := ColdChosen.policy (extra:=extra) raw locate units relocate V providers start first T data hs storage frames gs i D ptr actual.
 
 Theorem handlers log rest i p u j q v D c how :
   Push.crossing files locate relocate start first (BufferedOrigin.lender first) log i p u j q v ->
   why log rest i i D c how -> inv rest i i D c how p u -> enters i D c how ->
-  Push.handlers (extra:=extra) files locate units relocate V L first inv i p u j q v rest D c how.
+  Push.handlers (extra:=extra) files locate units relocate V L first guarded i p u j q v rest D c how.
 Proof using All.
   intros Cross Why Inv Enter. pose proof Named as (Good & _ & Envs & _ & Laws & _ & Check & [Pass _] & _).
   destruct (sent _ _ _ _ _ _ _ _ _ _ _ Cross Inv) as (Entry & _ & Room & _ & x & At & _ & (Kind & _ & Single)).
   fold owner files in At.
-  assert (Gets : Push.getter files locate V inv i p u j q v rest D c how /\ Push.buffered_getter files locate V inv i p u j q v rest D c how).
+  assert (Gets : Push.getter files locate V guarded i p u j q v rest D c how /\ Push.buffered_getter files locate V guarded i p u j q v rest D c how).
   { split.
     - intros n receive l Route Line Form Ask. eapply getter; [exact Cross|exact Inv|exact Line|exact Route|exact Form|now left].
     - intros n receive Route Line Ask. eapply getter; [exact Cross|exact Inv|exact Line|exact Route|reflexivity|right; now split]. }
@@ -495,6 +497,7 @@ Proof using All.
           _ _ _ _ _ _ _ _ _ _ _ _ _ Rows Stable Ask) as [_ Body0].
         assert (Same : call_function child = call_function a) by now rewrite Eq.
         rewrite <- Same in Body0. destruct (Body0 eq_refl Var) as (Test & Plain & Link & Simple).
+        intros _.
         exact (proj1 (ColdConvertedRows.missed_with (extra:=extra) (loader:=loader) raw locate units relocate V providers start first Linked Services
           (ColdCrossing.shared (extra:=extra) raw V providers) policy
           library provide marks (JointFamilies.dyn arms) (JointFamilies.local arms) log rest i p u j q v D c how d child bound receive
@@ -529,11 +532,12 @@ Theorem safe :
   locate (SelectReturn.caller_pc (call_machine first)) = None ->
   (forall p, label_pc (code (files start)) (call_label first) = Some p ->
     entry start (registered_frame (at_file V start)) first BufferedOrigin.ordinary) ->
-  ImageExtended.safe_with (extra:=extra) (loader:=loader) files locate units relocate V L start first.
+  ColdEntryHistory.carries (extra:=extra) raw locate relocate V providers T data hs storage frames gs start BufferedOrigin.ordinary first ->
+  ColdHistory.safety (extra:=extra) (loader:=loader) raw locate units relocate V providers start first.
 Proof.
-  intros Loans Targets Keeps Full Outside Root.
+  intros Loans Targets Keeps Full Outside Root Tables.
   pose proof Named as (Good & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & Free).
   exact (ColdCrossing.safe (extra:=extra) raw locate units relocate V providers start first T data hs storage frames gs ptr
-    Linked Services Good Stack Grants Loans Free Targets Keeps Full Outside Root Body every).
+    Linked Services Good Stack Grants Loans Free Targets Keeps Full Outside Root Tables Body every).
 Qed.
 End Image.
