@@ -31,7 +31,7 @@ Lemma fixed_with {loader:option ColdRequest.snapshot} shared evidence
     (Checks : PacketFixed.checks_with (snapshot:=loader) (extra:=extra) (arms:=arms) raw locate units relocate V providers library provide marks root first)
     (Ordinary : SendCut.ordinary_by raw V providers (Rows.effect loader extra L) evidence)
     (Runtime : forall i os x, ptr i os x = true -> PointerRuntime.reached_with (loader:=loader) (extra:=extra) raw locate units relocate V providers root first)
-    (Supply : forall i D, CallerBranches.current (extra:=extra) (arms:=arms) raw locate V providers marks i D shared) :
+    (Supply : forall i D, CallerBranches.current (loader:=loader) (extra:=extra) (arms:=arms) raw locate V providers marks i D shared) :
   Rows.fixed_with (loader:=loader) (extra:=extra) ptr raw locate units relocate V providers root first Linked Services (PointerMode.policy (loader:=loader) (extra:=extra) raw V providers ptr locate units relocate root first evidence) ptr.
 Proof.
   intros i D c os A md ge w Called Ready Built a route Listing Policy x l pc u Site Cut Machine Tracked On.
@@ -61,11 +61,11 @@ Qed.
 
 (** A direct caller can use the same inventory as a packet caller.
     Only a call into another file can select the new variadic row. *)
-Lemma inventory shared
+Lemma inventory {loader:option ColdRequest.snapshot} shared
     (Current : forall i D, PacketPointerSegment.current (arms:=arms) raw locate V providers marks i D
       (PacketLocalJoin.mixed raw locate V providers marks i) (fun T _ x => PointerLocal.loaded raw V providers T i x)
-      (PacketPointerRows.grant (extra:=extra) (arms:=arms) raw locate V providers shared i)) :
-  forall i D, CallerBranches.current (extra:=extra) (arms:=arms) raw locate V providers marks i D shared.
+      (PacketPointerRows.grant_with (loader:=loader) (extra:=extra) (arms:=arms) raw locate V providers shared i)) :
+  forall i D, CallerBranches.current (loader:=loader) (extra:=extra) (arms:=arms) raw locate V providers marks i D shared.
 Proof.
   intros i D os x Build Item On.
   destruct (Current i D os x Build Item On) as (T & row & outside & Reg & Low & Site & Clear & (read & test & Check) & Load & Give).

@@ -113,9 +113,10 @@ Let gates := JointFamilies.BeforeRows (extra:=extra) arms raw locate units reloc
 (** A compiled target gets its entry from its owner. Only an outside
     target needs a service grant, and only at the selected instruction. *)
 Variable shared : Z -> option string.
-Definition grant i kind T os x sig cap := match kind with
-  | PacketPointer.outside => PacketOutside.grant (extra:=extra) (arms:=arms) raw locate V providers i shared T os x sig cap
+Definition grant_with {loader : option ColdRequest.snapshot} i kind T os x sig cap := match kind with
+  | PacketPointer.outside => PacketOutside.grant (loader:=loader) (extra:=extra) (arms:=arms) raw locate V providers i shared T os x sig cap
   | _ => True end.
+Definition grant := grant_with (loader:=None).
 Let portable := RemoteConsumer.portable (extra:=extra) raw V providers.
 Theorem packets_with {loader : option ColdRequest.snapshot} evidence
     (Reports : PointerEdge.reports (loader:=loader) (extra:=extra) raw locate relocate V providers evidence)
@@ -125,20 +126,20 @@ Theorem packets_with {loader : option ColdRequest.snapshot} evidence
     (Checks : PacketFixed.checks_with (snapshot:=loader) (extra:=extra) (arms:=arms) raw locate units relocate V providers library provide marks root first)
     (Runtime : forall i os x, ptr i os x = true -> PointerRuntime.reached_with (loader:=loader) (extra:=extra) raw locate units relocate V providers root first)
     (Supply : forall i D, PacketPointerSegment.current (arms:=arms) raw locate V providers marks i D
-      (PacketLocalJoin.mixed raw locate V providers marks i) (fun T _ x => PointerLocal.loaded raw V providers T i x) (grant i))
+      (PacketLocalJoin.mixed raw locate V providers marks i) (fun T _ x => PointerLocal.loaded raw V providers T i x) (grant_with (loader:=loader) i))
     linked services :
   Rows.adapter_with (loader:=loader) (extra:=extra) ptr raw locate units relocate V providers root first linked services (PointerMode.policy (loader:=loader) (extra:=extra) raw V providers ptr locate units relocate root first evidence) ptr /\
   Rows.buffered_with (loader:=loader) (extra:=extra) ptr raw locate units relocate V providers root first linked services (PointerMode.policy (loader:=loader) (extra:=extra) raw V providers ptr locate units relocate root first evidence) ptr.
 Proof.
   refine (both_with (loader:=loader) raw locate units relocate V providers marks root first linked services evidence
     (PacketLocalJoin.mixed raw locate V providers marks) (fun i T _ x => PointerLocal.loaded raw V providers T i x)
-    grant (proj1 Gates) Supply _).
+    (grant_with (loader:=loader)) (proj1 Gates) Supply _).
   intros i D kind. destruct kind.
   - exact (PacketLocalJoin.instruction_by raw locate units relocate V providers library provide marks root first linked services i D Gates evidence _).
   - exact (PacketCross.instruction_by raw locate units relocate V providers library provide marks root first linked services i D Gates Checks
       (Runtime i) evidence Reports Ordinary _ _ _).
   - exact (PacketOutside.outside_by raw locate units relocate V providers library provide marks root first Gates linked services i D shared
-      evidence _ (grant i PacketPointer.outside) _ Replies (fun _ _ _ _ _ Given => Given)).
+      evidence _ (grant_with (loader:=loader) i PacketPointer.outside) _ Replies (fun _ _ _ _ _ Given => Given)).
 Qed.
 Theorem packets
     (Gates : SendCut.named (extra:=extra) (arms:=arms) raw V providers locate units relocate library provide marks root first)
@@ -170,21 +171,29 @@ Definition answers i os x T cap := forall ord eb pos op idx out p tag args size 
     exists generic key, forall D, OutsideRow.row (OpenIR.E_roots extra) files locate i (active_world V i D)
       (JointFamilies.abort arms) n base g generic key OutsideRow.Adapter (OutsideRow.object_tag w n) d args.
 
-Lemma authorize i os x T row sig cap :
-  OutsideCheck.check raw locate V providers marks T shared i row os x = true -> answers i os x T cap ->
-  PacketOutside.grant (extra:=extra) (arms:=arms) raw locate V providers i shared T os x sig cap.
+(** An image with a loader snapshot needs only the check here. The
+    runtime answers later, when the caller reaches the call. *)
+Definition owed {loader : option ColdRequest.snapshot} i os x T cap :=
+  match loader with None => answers i os x T cap | Some _ => True end.
+Lemma authorize {loader} i os x T row sig cap :
+  OutsideCheck.check raw locate V providers marks T shared i row os x = true -> owed (loader:=loader) i os x T cap ->
+  PacketOutside.grant (loader:=loader) (extra:=extra) (arms:=arms) raw locate V providers i shared T os x sig cap.
 Proof.
   intros Check Reply n base ord eb pos op idx out p args size cells need results Eq Out Own Act Dec.
-  specialize (Reply ord eb pos op idx out p sig args size cells need results n base Act Dec Eq Out Own).
   destruct (Z.eqb_spec sig (OutsideRow.object_tag (at_file V i) n)) as [Same|Miss].
   - destruct (OutsideCheck.hit raw locate V providers marks T shared i row os x ord eb pos op idx out p sig args size cells need results
       _ n base Check Act Dec eq_refl Out Own Same) as (q & g & entry & key & PC & Select).
-    exists q. split; [exact PC|]. unfold OutsideEvidence.row,OutsideChoice.choose,OutsideRow.route.
+    exists q. split; [exact PC|]. destruct loader; [exists g,entry,key; exact Select|].
+    specialize (Reply ord eb pos op idx out p sig args size cells need results n base Act Dec Eq Out Own).
+    rewrite (proj2 (Z.eqb_eq _ _) Same) in Reply. unfold OutsideEvidence.row,OutsideChoice.choose,OutsideRow.route.
     rewrite Own,<- Same,Z.eqb_refl. exists g,entry,key. intros D s Name Res Args.
     pose proof (Select D s Name Res Args) as Choice.
     exact (conj Choice (Reply q g entry key D s PC Name Res Args Choice)).
   - destruct (OutsideCheck.miss raw locate V providers marks T shared i row os x ord eb pos op idx out p sig args size cells need results
       _ n base Check Act Dec eq_refl Out Own Miss) as (g & Decl & Route).
+    destruct loader; [now exists g|].
+    specialize (Reply ord eb pos op idx out p sig args size cells need results n base Act Dec Eq Out Own).
+    rewrite (proj2 (Z.eqb_neq _ _) Miss) in Reply.
     destruct (Reply g Decl Route) as (generic & key & Rows). exists g,generic,key. now split.
 Qed.
 
@@ -192,26 +201,29 @@ Qed.
     cases. The check says nothing about unnamed pointers, so the caller
     must still exclude them at each enabled site. *)
 Section Checked.
-Context (T : ImageEnvironment.table) (read : _)
+Context (T : ImageEnvironment.table) (read : Z -> option Z)
     (Reg : Indirect.registry raw V providers T)
-    (Low : forall n, function_lower (shared_world V) n = ImageEnvironment.lower T n)
-    (Supply : forall i os x, force_pieces (module_code_allocated (program (files i))) = Some os ->
-      In x (items (program (files i))) -> ptr i os x = true ->
-      OutsideCheck.check raw locate V providers marks T shared i (CallerTag.mixed raw locate V providers marks read i) os x = true /\
-      PointerLocal.loaded raw V providers T i x /\ Indirect.clear raw V providers i x /\
-      forall D addr lw cap, PacketPointer.classified raw V providers i D PacketPointer.outside T addr lw cap -> answers i os x T cap).
+    (Low : forall n, function_lower (shared_world V) n = ImageEnvironment.lower T n).
+Definition supply {loader : option ColdRequest.snapshot} :=
+  forall i os x, force_pieces (module_code_allocated (program (files i))) = Some os ->
+  In x (items (program (files i))) -> ptr i os x = true ->
+  OutsideCheck.check raw locate V providers marks T shared i (CallerTag.mixed raw locate V providers marks read i) os x = true /\
+  PointerLocal.loaded raw V providers T i x /\ Indirect.clear raw V providers i x /\
+  forall D addr lw cap, PacketPointer.classified raw V providers i D PacketPointer.outside T addr lw cap -> owed (loader:=loader) i os x T cap.
 
-Lemma checked_current : forall i D, PacketPointerSegment.current (arms:=arms) raw locate V providers marks i D
-    (PacketLocalJoin.mixed raw locate V providers marks i) (fun T _ x => PointerLocal.loaded raw V providers T i x) (grant i).
+Lemma checked_with {loader} : supply (loader:=loader) -> forall i D, PacketPointerSegment.current (arms:=arms) raw locate V providers marks i D
+    (PacketLocalJoin.mixed raw locate V providers marks i) (fun T _ x => PointerLocal.loaded raw V providers T i x) (grant_with (loader:=loader) i).
 Proof.
-  intros i D os x Build Item On. destruct (Supply i os x Build Item On) as (Check & Load & Clear & Reply).
+  intros Supply i D os x Build Item On. destruct (Supply i os x Build Item On) as (Check & Load & Clear & Reply).
   pose proof Check as Site. unfold OutsideCheck.check in Site. apply andb_true_iff in Site as [_ Site].
   exists T,(CallerTag.mixed raw locate V providers marks read i),(OutsideCheck.outside raw locate V providers T shared i).
   refine (conj Reg (conj Low (conj Site (conj Clear (conj _ (conj Load _)))))).
   - exists read,(OutsideCheck.outside raw locate V providers T shared i). exact Site.
   - intros kind addr lw cap ord eb pos op idx out p sig args size cells need results Act Dec Target.
-    destruct kind; [exact I|exact I|exact (authorize i os x T _ sig cap Check (Reply D addr lw cap Target))].
+    destruct kind; [exact I|exact I|exact (authorize (loader:=loader) i os x T _ sig cap Check (Reply D addr lw cap Target))].
 Qed.
+Hypothesis Supply : supply (loader:=None).
+Definition checked_current := checked_with (loader:=None) Supply.
 
 Lemma checked_checks
     (Local : PointerPlan.named_only (JointFamilies.local arms))

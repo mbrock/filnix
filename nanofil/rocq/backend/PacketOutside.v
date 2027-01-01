@@ -11,7 +11,7 @@ From Backend Require Import SelectTerms Plan Layout Regs Amd64Word Amd64Memory A
   SelectCopy SelectLiveness SelectFamilies SelectWindows LocatedTyped SelectDirect SelectReservation.
 From Backend Require DirectManifest NextChoice JointFamilies JointInvariant LibraryOffer
   SelectDynamicForm PointerItem Indirect PacketPointer PacketAtCall PacketOutsideRun OutsideRow
-  OutsideDispatch OutsideEvidence SendCut PointerCut SelectRoutes SelectRun PushPlan Sites ImageWords OpaqueService Inventory.
+  OutsideDispatch OutsideEvidence OutsideChoice OutsideService Hit ColdOutsideInvoke SendCut PointerCut SelectRoutes SelectRun PushPlan Sites ImageWords OpaqueService Inventory.
 Import ListNotations.
 Local Open Scope Z_scope.
 Section Run.
@@ -42,29 +42,51 @@ Local Open Scope list_scope.
 Variable shared : Z -> option string.
 
 (** Only the target loaded by this instruction needs a grant. A miss
-    uses the adapter without asking for a fast binding or a call PC. *)
+    uses the adapter without asking for a fast binding or a call PC.
+    With a loader snapshot the grant names the checked entry only, and
+    the runtime answers later, for the call that the caller reaches. *)
 Definition grant T os x sig cap := forall n base ord eb off op idx d p args size cells need results,
   cap = Fn n -> Inventory.outside T n base -> DirectManifest.owner providers n = None ->
   SelectDriver.action x = Instruction ord eb off op ->
   SelectDynamicForm.decode op = Some (idx,d,p,sig,args,size,cells,need,results) ->
   if Z.eqb sig (OutsideRow.object_tag (at_file V i) n) then
-    exists q, OutsideDispatch.checked_pc (raw i) os x = Some q /\
-      OutsideEvidence.row (extra:=extra) raw locate V providers (JointFamilies.abort arms) shared i q n base sig (binding_of (context x) d) args
-  else OutsideEvidence.adapter (extra:=extra) raw locate V providers (JointFamilies.abort arms) i n base (binding_of (context x) d) args.
+    exists q, OutsideDispatch.checked_pc (raw i) os x = Some q /\ match loader with
+    | None => OutsideEvidence.row (extra:=extra) raw locate V providers (JointFamilies.abort arms) shared i q n base sig (binding_of (context x) d) args
+    | Some _ => exists g entry key, forall D s, site_name s = n -> site_result s = binding_of (context x) d -> site_args s = args ->
+        OutsideChoice.selected (DirectManifest.owner providers) files locate i (active_world V i D) shared s sig g entry key end
+  else match loader with
+    | None => OutsideEvidence.adapter (extra:=extra) raw locate V providers (JointFamilies.abort arms) i n base (binding_of (context x) d) args
+    | Some _ => exists g, OutsideRow.lookup (at_file V i) n = Some g end.
 
-(** Startup can supply the local grant by projecting its offer for this
-    item. The handler itself needs no rows for the other targets. *)
-Lemma from_offer T os x sig cap :
-  OutsideDispatch.grant (extra:=extra) raw locate V providers (JointFamilies.abort arms) shared i T os x ->
-  grant T os x sig cap.
+(** Both kinds of image end with the same facts about this call. An
+    image without a snapshot reads them from its grant. An image with a
+    snapshot joins the checked entry to the reply that it is owed. *)
+Lemma answer T os x sig c how l call xs base :
+  PointerFrames.replies (arms:=arms) (loader:=loader) (extra:=extra) raw locate units relocate V providers root first shared ->
+  PointerFrames.reached (arms:=arms) (loader:=loader) (extra:=extra) raw locate units relocate V providers root first i D c how os x sig l call xs base ->
+  Inventory.outside T (site_name call) base -> grant T os x sig (Fn (site_name call)) ->
+  if Z.eqb sig (OutsideRow.object_tag (at_file V i) (site_name call)) then is_free_name (site_name call) = false /\
+    OutsideDispatch.served (extra:=extra) raw locate V providers shared i D (match loader with Some _ => true | None => false end) how os x c l call xs sig
+  else exists g generic key, OutsideRow.row (OpenIR.E_roots extra) files locate i w (JointFamilies.abort arms) (site_name call) base g generic key
+      OutsideRow.Adapter (OutsideRow.object_tag w (site_name call)) (site_result call) (site_args call) /\
+    match loader with None => True | Some _ =>
+      ColdOutsideInvoke.success (extra:=extra) files i w (site_name call) base g generic key (site_result call) (site_args call) end.
 Proof.
-  intros Offer n base ord eb off op idx d p args size cells need results Eq Out Own Act Dec.
-  unfold OutsideDispatch.grant in Offer. rewrite Act,Dec in Offer.
-  destruct (OutsideDispatch.checked_pc _ _ _) as [q|] eqn:At; [|contradiction].
-  specialize (Offer n base Out Own).
-  destruct (Z.eqb_spec sig (OutsideRow.object_tag (at_file V i) n)) as [Same|Miss].
-  - exists q. now split.
-  - exact (proj1 (OutsideEvidence.mismatch raw locate V providers _ shared i q n base sig _ _ Own Miss) Offer).
+  clear Gates. intros Replies Call Out Give. pose proof Call as (_ & _ & _ & _ & _ & (ord & eb & off & op & idx & d & p & size & cells & need & results & Act & Dec & Res) & _ & Own & _).
+  specialize (Give _ base _ _ _ _ _ _ _ _ _ _ _ _ eq_refl Out Own Act Dec).
+  unfold PointerFrames.replies in Replies. destruct loader.
+  - destruct (Replies _ _ _ _ _ _ _ _ _ _ _ Call) as [Hit Miss].
+    destruct (Z.eqb_spec sig (OutsideRow.object_tag (at_file V i) (site_name call))) as [_|Diff].
+    + destruct Give as (q & At & g & entry & key & Select). specialize (Select D call eq_refl Res eq_refl).
+      split; [exact (Hit.not_free _ _ (proj2 (proj2 (proj2 Select))))|].
+      exists q. split; [exact At|]. exists g,entry,key. exact (conj Select (Hit q g entry key At Select)).
+    + destruct Give as [g Known]. destruct (Miss Diff g Known) as (generic & key & Reply). now exists g,generic,key.
+  - destruct (Z.eqb_spec sig (OutsideRow.object_tag (at_file V i) (site_name call))) as [Same|_].
+    + destruct Give as (q & At & Row).
+      destruct (OutsideEvidence.hit raw locate V providers _ shared i q _ base sig _ _ Own Same Row) as (g & entry & key & Offer).
+      destruct (Offer D call eq_refl Res eq_refl) as (Ordinary & _ & Select & Service).
+      split; [exact Ordinary|]. exists q. split; [exact At|]. exists g,entry,key. exact (conj Select (Service how c l xs)).
+    + destruct Give as (g & generic & key & _ & Row). exists g,generic,key. rewrite Res. exact (conj (Row D) I).
 Qed.
 
 Theorem outside_by evidence checked (give : ImageEnvironment.table -> list (list (list Asm.line)) -> plan_item -> Z -> Values.cap -> Prop) loaded
@@ -108,42 +130,35 @@ Proof.
   assert (First : forall label, lf_at (lc_frame before) <> Enter label None).
   { destruct At as (block & pre & group & post & Block & Alloc & Align & Prefix & Pick & Point & _).
     cbn [before lc_frame lf_at]. rewrite Point. intros; discriminate. }
-  pose proof (Give _ _ _ _ _ Service n lw ord eb off op idx d p args size cells need results eq_refl OutsideN Own Act Dec) as Grant.
-  assert (Reply : match loader with None => True | Some _ => PointerFrames.answer (arms:=arms) (extra:=extra) raw locate V providers shared i D c how os x sig l call xs end).
-  { destruct loader; [|exact I]. exact (Replies i D c how Called (or_intror Test) os x Built X On _ _ _ _ _ _ _ _ _ _ _ _ _ Act Dec l call xs eq_refl eq_refl Cut Own). }
-  destruct (Z.eqb_spec sig (OutsideRow.object_tag (at_file V i) n)) as [Same|Miss].
-  { pose proof Grant as (q & AtPC & Row).
-    destruct (OutsideEvidence.hit raw locate V providers _ shared i q n lw sig _ _ Own Same Row) as (g & entry & key & Offer).
-    pose proof (proj1 (Offer D call eq_refl eq_refl eq_refl)) as Ordinary.
+  pose proof (answer T os x sig c how l call xs lw Replies (conj Called (conj (or_intror Test) (conj Built (conj X (conj On (conj
+    (ex_intro _ _ (ex_intro _ _ (ex_intro _ _ (ex_intro _ _ (ex_intro _ _ (ex_intro _ _ (ex_intro _ _ (ex_intro _ _ (ex_intro _ _ (ex_intro _ _ (ex_intro _ _ (conj Act (conj Dec eq_refl))))))))))))) (conj Cut (conj Own Pin))))))))
+    OutsideN (Give _ _ _ _ _ Service)) as Answer.
+  change (site_name call) with n in Answer. destruct (Z.eqb_spec sig (OutsideRow.object_tag (at_file V i) n)) as [_|Miss].
+  { destruct Answer as [Ordinary Answer].
     pose proof (PointerCut.outside_named_with raw V providers i locate units relocate library provide marks root first D c how l call xs Gates Called Cut Ordinary) as Sources.
     pose proof Cut as (_ & _ & Args & Reserve & _). pose proof Called as (_ & _ & _ & Honest & _).
     rewrite Code in Placed.
     destruct loader.
-    { destruct (OutsideDispatch.exact_pc _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ Act Dec AtPC) as [-> _].
-    pose proof (OutsideDispatch.buffered_framed (extra:=extra) raw locate V providers i D shared (JointFamilies.abort arms) OpaqueService.disabled
+    { exact (OutsideDispatch.buffered_framed (extra:=extra) raw locate V providers i D shared OpaqueService.disabled
       relocate os a route c before l call xs parent u (lowered x) x d ord off eb op p idx aux lw sig size need cells results
       Listing (fun line t => f_equal (fun r => SelectRun.leaves r line t) Policy) Reserve Sources Laws Program Honest AtCall CallReplay Origin Roots
       Frame Live Member Older Path Steps eq_refl eq_refl eq_refl eq_refl First Only Pending Pair Plan Ctx Framed Depth Home eq_refl Site Pin
-      Family Act Dec X eq_refl Args Own Grant (proj1 (SelectRoutes.placed_split _ _ _ _ Placed)) Inside Slot Aux Machine Suffix
+      Family Act Dec X eq_refl Args (proj1 (SelectRoutes.placed_split _ _ _ _ Placed)) Inside Slot Aux Machine Suffix
       (fun st' m' => conj (proj1 (Window st' m')) (ex_intro _ x (proj2 (Window st' m'))))
-      priv how (fun f addr k => proj1 (Reply _ Pin) Same _ f addr k AtPC Row) Facts Anchor Ready Outside State Back Trace Reached) as Run.
-    change (sig = OutsideRow.object_tag (at_file V i) (site_name call)) in Same.
-    rewrite <- Same,Z.eqb_refl in Run. exact Run. }
-    pose proof (OutsideDispatch.buffered (extra:=extra) raw locate V providers i D shared (JointFamilies.abort arms) OpaqueService.disabled
+      priv how Answer Facts Anchor Ready Outside State Back Trace Reached). }
+    exact (OutsideDispatch.buffered (extra:=extra) raw locate V providers i D shared OpaqueService.disabled
       relocate os a route c before l call xs parent u (lowered x) x d ord off eb op p idx aux lw sig size need cells results
       Listing (fun line t => f_equal (fun r => SelectRun.leaves r line t) Policy) Reserve Sources Laws Program Honest AtCall CallReplay Origin Roots
       Frame Live Member Older Path Steps eq_refl eq_refl eq_refl eq_refl First Only Pending Pair Plan Ctx Framed Depth Home eq_refl Site Pin
-      Family Act Dec X eq_refl Args Own Grant (proj1 (SelectRoutes.placed_split _ _ _ _ Placed)) Inside Slot Aux Machine Suffix
+      Family Act Dec X eq_refl Args (proj1 (SelectRoutes.placed_split _ _ _ _ Placed)) Inside Slot Aux Machine Suffix
       (fun st' m' => conj (proj1 (Window st' m')) (ex_intro _ x (proj2 (Window st' m'))))
-      false priv how Facts Anchor Ready Outside State Back Trace Reached) as Run.
-    change (sig = OutsideRow.object_tag (at_file V i) (site_name call)) in Same.
-    rewrite <- Same,Z.eqb_refl in Run. exact Run. }
-  destruct Grant as (g & generic & key & _ & Row).
+      false priv how Answer Facts Anchor Ready Outside State Back Trace Reached). }
+  destruct Answer as (g & generic & key & Row & Strong).
   refine (PacketOutsideRun.run raw locate units relocate V providers library provide marks root first Gates evidence Linked Services i D (how:=how) os a route
     c priv l call g generic key lw sig x aux _ ord eb off op idx d p size cells need results parent before u (lowered x) xs
     Listing Policy Called Cut Trace Reached Laws Facts Anchor Program Ready AtCall CallReplay Outside Origin State Back Roots Frame Live Member Older Path Steps
     eq_refl eq_refl eq_refl eq_refl First ltac:(intros; discriminate) Only Pending Pair Plan Ctx Framed Depth Home Act Dec eq_refl
-    Pin NoLink (Row D) ltac:(destruct loader; [exact (proj2 (Reply _ Pin) Miss g generic key (Row D))|exact I]) (not_eq_sym Miss) eq_refl Built X Family Code Free Placed Unique Inside Slot Aux Machine Exit).
+    Pin NoLink Row Strong (not_eq_sym Miss) eq_refl Built X Family Code Free Placed Unique Inside Slot Aux Machine Exit).
 Qed.
 End Named.
 

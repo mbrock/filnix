@@ -63,27 +63,23 @@ Theorem select (nested:bool) (Linked:image_linked files locate units relocate) (
   IndirectStartup.preserved raw V providers T request v -> RemoteFixedSite.preserved raw V providers T request ptr v ->
   (forall i os x, force_pieces (module_code_allocated (program (files i))) = Some os ->
     In x (items (program (files i))) -> ptr i os x = true -> Indirect.clear raw V providers i x) ->
-  (forall i os x, force_pieces (module_code_allocated (program (files i))) = Some os ->
-    In x (items (program (files i))) -> ptr i os x = true -> forall D addr lw cap,
-    PacketPointer.classified raw V providers i D PacketPointer.outside T addr lw cap ->
-    PacketPointerRows.answers (extra:=extra) (arms:=arms) raw locate V providers shared i os x T cap) ->
   PointerFrames.replies (extra:=extra) (arms:=arms) (loader:=loader) raw locate units relocate V providers start first shared ->
   ColdFixedExternal.replies (extra:=extra) raw locate units relocate V providers library marks start first T data hs storage frames gs ->
   ColdAdapterCases.replies (extra:=extra) raw locate units relocate V providers library marks start first T data hs storage frames gs ->
   ColdBuffered.replies (extra:=extra) raw locate units relocate V providers library marks start first T data hs storage frames gs ->
   ColdCrossing.select (extra:=extra) raw locate units relocate V providers start first T data hs storage frames gs ptr Linked Services.
 Proof.
-  intros Named Admission Grants Supply Stack Reg Low Valid Dispatch LocalTest Objects Preserve Held More Clear Reply Frames Fixed Adapter Buffered.
+  intros Named Admission Grants Supply Stack Reg Low Valid Dispatch LocalTest Objects Preserve Held More Clear Replies Fixed Adapter Buffered.
   pose proof Named as (Good & _ & _ & Targets & _ & _ & _ & [Pass _] & _).
   assert (Sites : forall i os x, force_pieces (module_code_allocated (program (files i))) = Some os ->
     In x (items (program (files i))) -> ptr i os x = true ->
     PortableStart.caller raw locate V providers marks T shared v i os x = true /\ PointerLocal.loaded raw V providers T i x /\
     Indirect.clear raw V providers i x /\ forall D addr lw cap,
     PacketPointer.classified raw V providers i D PacketPointer.outside T addr lw cap ->
-    PacketPointerRows.answers (extra:=extra) (arms:=arms) raw locate V providers shared i os x T cap).
+    PacketPointerRows.owed (loader:=loader) (extra:=extra) (arms:=arms) raw locate V providers shared i os x T cap).
   { intros i os x Build Member On.
     destruct (PortableStart.supply raw locate V providers marks T shared v i os x Valid Objects Held Build Member On) as [Site Load].
-    exact (conj Site (conj Load (conj (Clear i os x Build Member On) (Reply i os x Build Member On)))). }
+    exact (conj Site (conj Load (conj (Clear i os x Build Member On) (fun _ _ _ _ _ => I)))). }
   assert (Checks : PacketFixed.checks_with (snapshot:=loader) (extra:=extra) (arms:=arms) raw locate units relocate V providers library provide marks start first).
   { right. exists read. split; [exact (LocalRule.raw_call raw units relocate V providers)|]. split; [exact Admission|]. split.
     - intros i os x Build Member On. pose proof (proj1 (Sites i os x Build Member On)) as Site.
@@ -99,7 +95,7 @@ Proof.
   - exact (ColdDynamic.dynamic (extra:=extra) (arms:=arms) raw locate units relocate V providers library provide marks
       start first T data hs storage frames gs Linked Services shared Named Checks
       (fun _ _ _ _ => PointerRuntime.on_stack_with (extra:=extra) (loader:=loader) raw locate units relocate V providers start first Stack)
-      Frames (PacketPointerRows.checked_current (extra:=extra) (arms:=arms) raw locate V providers marks shared T read Reg Low Sites)
+      Replies (PacketPointerRows.checked_with (loader:=loader) (extra:=extra) (arms:=arms) raw locate V providers marks shared T read Reg Low Sites)
       eq_refl (conj Good Pass) (LocalStartup.sound raw units relocate V providers v LocalTest Preserve)).
   - refine (ColdFixedExternal.external (extra:=extra) (arms:=arms) raw locate units relocate V providers library provide plain marks
       start first T data hs storage frames gs Linked Services (JointCallProof.free (extra:=extra) raw locate units relocate V providers library marks)

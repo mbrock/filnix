@@ -1,6 +1,6 @@
-(** A caller reads its arguments from a decoded pointer call. A mismatch
-    recovers the existing adapter row. On a match the caller runs the
-    guard and sends those arguments to the named service. *)
+(** A caller reads its arguments from a decoded pointer call. If the
+    function object has the tag of the call, the caller runs the guard
+    and sends those arguments to the service that the object selects. *)
 From Stdlib Require Import String List ZArith Lia.
 From Stdlib Require Fin.
 From Nanofil Require Import Term Syntax Values Semantics ExternalMachine.
@@ -55,10 +55,21 @@ Definition grant {count:nat} {extra:list Values.ptr} (raw:Fin.t count -> file) l
     | _,_ => False end
   | _ => False end.
 
+(** The caller needs one answer, for the call that it makes now. The
+    checked address fixes the entry, and the service there must keep
+    atomic slots if [cold] holds. Whoever supplies this answer need not
+    say anything about other callers or other targets. *)
+Definition served {count:nat} {extra:list Values.ptr} (raw:Fin.t count -> file) locate (V : @views count) providers
+    shared i D cold how os item c l call xs sig :=
+  let owner := DirectManifest.owner providers in let files := NextChoice.image raw owner V in
+  let w := active_world V i D in exists q, checked_pc (raw i) os item = Some q /\
+  exists g x key, OutsideChoice.selected owner files locate i w shared call sig g x key /\
+    forall v, OutsideService.service_by (extra:=extra) files locate i w shared cold how c l call xs g sig x key q v.
+
 Section Dispatch.
 Context {count:nat} (raw : Fin.t count -> file) (locate : Z -> option (Fin.t count * nat))
   (V : @views count) (providers:list (name * Fin.t count)) (i : Fin.t count) (D : footprint)
-  (shared : Z -> option string) (abort : Indirect.decoder).
+  (shared : Z -> option string).
 Let owner := DirectManifest.owner providers.
 Let files := NextChoice.image raw owner V.
 Let w := active_world V i D.
@@ -91,9 +102,7 @@ Let send := SelectIndirectSetup.fast_send rc (Abi.fast_args args).
 Let hit := (pc + List.length guard)%nat.
 Let last := (hit + List.length send)%nat.
 Let R := fun u lw cap => forall K ro, active_demands w md c l u K ro -> home_lower w K (lc_mem l) ro u lw cap.
-Let tag := OutsideRow.object_tag (at_file V i) n.
-Let routed := fun run : Prop => if sig =? tag then run else
-  OutsideEvidence.adapter (extra:=extra) raw locate V providers abort i n base (binding_of rc dest) args.
+Let answer := fun cold how => served (extra:=extra) raw locate V providers shared i D cold how os item c l call xs sig.
 Hypothesis Listing : A = File md code (rt A) a ge (table A).
 Hypothesis Policy : forall z t, SelectRun.leaves (policy_of mode) z t = ImagePolicy.leaves files locate relocate i z t.
 Hypothesis Reserve : balance w true c lf (lc_callers l) (lc_mem l).
@@ -133,9 +142,6 @@ Hypothesis Dec : SelectDynamicForm.decode op = Some (idx,dest,p,sig,args,size,ce
 Hypothesis Item : In item (items md).
 Hypothesis Current : f = fn item.
 Hypothesis Args : map_option (arg_x ge (view pm (lf_store lf))) args = Some xs.
-Hypothesis Own : owner n = None.
-Hypothesis Grant : exists q, checked_pc (raw i) os item = Some q /\
-  OutsideEvidence.row (extra:=extra) raw locate V providers abort shared i q n base sig (binding_of rc dest) args.
 Hypothesis Placed : placed_at code pc (guard ++ send)%list.
 Hypothesis Inside : forall h, (pc < h < last)%nat -> cuts os md h = false.
 Hypothesis Slot : slot (rc_cx rc) KAux = Some aux.
@@ -154,51 +160,25 @@ Proof.
     specialize (At _ eq_refl); unfold code; congruence.
 Qed.
 
-(** On a miss we return the original adapter obligation to its handler.
-    On a hit the row supplies both the binding and the service at the
-    call instruction immediately before the result window. *)
-Lemma consume how (run:Prop) :
-  (forall g x key, OutsideChoice.selected owner files locate i w shared call sig g x key ->
-    (forall v, OutsideService.service (extra:=extra) files locate i w shared how c l call xs g sig x key (Nat.pred last) v) -> run) ->
-  routed run.
+(** The answer names the address of the call through the checked
+    listing. The same address follows the guard and the send. *)
+Lemma consume cold how : answer cold how -> exists g x key,
+  OutsideChoice.selected owner files locate i w shared call sig g x key /\
+  forall v, OutsideService.service_by (extra:=extra) files locate i w shared cold how c l call xs g sig x key (Nat.pred last) v.
 Proof.
-  intro Fast. destruct Grant as (q & At & Row).
-  destruct (exact_pc _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ Act Dec At) as [-> _].
-  unfold routed.
-  destruct (Z.eqb_spec sig tag) as [Same|Miss].
-  - destruct (OutsideEvidence.hit raw locate V providers abort shared i (Nat.pred last) n base sig _ _ Own Same Row)
-      as (g & x & key & Offer).
-    destruct (Offer D call eq_refl Res eq_refl) as (_ & _ & Choice & Service).
-    exact (Fast g x key Choice (Service how c l xs)).
-  - exact (proj1 (OutsideEvidence.mismatch raw locate V providers abort shared i (Nat.pred last) n base sig _ _ Own Miss) Row).
-Qed.
-
-(** The guard chooses the entry before the caller requests an atomic
-    frame. Only the selected service can owe this stronger reply. *)
-Definition supply (cold:bool) how := if cold then
-  forall g x key, OutsideChoice.selected owner files locate i w shared call sig g x key ->
-    forall v, OutsideService.framed (extra:=extra) files locate i w shared how c l call xs g sig x key (Nat.pred last) v
-  else True.
-
-Lemma consume_by cold how (run:Prop) : supply cold how ->
-  (forall g x key, OutsideChoice.selected owner files locate i w shared call sig g x key ->
-    (forall v, OutsideService.service_by (extra:=extra) files locate i w shared cold how c l call xs g sig x key (Nat.pred last) v) -> run) ->
-  routed run.
-Proof.
-  intros Extra Fast. apply (consume how). intros g x key Choice Service.
-  apply (Fast g x key Choice). destruct cold; [exact (Extra g x key Choice)|exact Service].
+  intros (q & At & Given). destruct (exact_pc _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ Act Dec At) as [-> _]. exact Given.
 Qed.
 
 Theorem fixed_with cold {result:FileCall.exit_contract} (LocalExit:SelectCall.local_exit result) :
-  supply cold BufferedOrigin.ordinary ->
+  answer cold BufferedOrigin.ordinary ->
   ready w md c -> returns_outside a c /\ services mode w md c ->
   active_frame w md os a c parent before initial -> backed c initial ->
   ExitHistory.trace w (OutsideService.history (extra:=extra) svc L cold) (call_memory c) (lc_mem l) ->
-  routed (run_by mode (OutsideStep:=OutsideService.execution (extra:=extra) svc L cold) FileCall.owned result ge lo (cuts os md)
+  run_by mode (OutsideStep:=OutsideService.execution (extra:=extra) svc L cold) FileCall.owned result ge lo (cuts os md)
     (rep os md (OutsideService.recorded_by (extra:=extra) svc L w cold
-      (inv_at_by w md os a ge true mode (SelectIndirectRun.pending_names true dest)))) c false before pc initial).
+      (inv_at_by w md os a ge true mode (SelectIndirectRun.pending_names true dest)))) c false before pc initial.
 Proof.
-  intros Extra Ready Outside State Back Trace. apply (consume_by cold BufferedOrigin.ordinary _ Extra). intros g x key Choice Service.
+  intros Answer Ready Outside State Back Trace. destruct (consume _ _ Answer) as (g & x & key & Choice & Service).
   destruct (CallerInputs.dynamic raw V providers i D os a item ord eb pos op idx dest p sig size cells need results call c l parent xs
     Family Act Dec Item Current Program Ready Reach Site Args) as (_ & _ & _ & Mixed).
   destruct (OutsideChoice.facts owner files locate i w shared _ _ _ _ _ Choice) as (Link & Obj & Room).
@@ -237,22 +217,22 @@ Proof.
       * intros r _. destruct r; apply Regs.
 Qed.
 
-Definition fixed {result} (LocalExit:SelectCall.local_exit result) := fixed_with false LocalExit I.
+Definition fixed {result} := @fixed_with false result.
 Definition fixed_framed {result} := @fixed_with true result.
 
 (** The buffered caller keeps its private frame across the guard and
     passes the updated anchor to the send and return proofs. *)
 Theorem buffered_with cold events priv how :
   let step := PacketOutsideService.effect_by (extra:=extra) svc L cold events in
-  supply cold how ->
+  answer cold how ->
   FixedSender.ready w md c how -> BufferedBase.anchor w md os a how c priv initial ->
   BufferedBase.setup w md c priv -> returns_outside a c /\ BufferedBase.support w md os a mode c ->
   active_frame w md os a priv parent before initial -> FixedSender.backed c initial ->
   Ledger.account w (call_memory c) (lc_mem l) -> open_reached step md ge c l ->
-  routed (run_by mode (OutsideStep:=step) BufferEntry.owned (BufferedBase.checked step w ge) ge lo (cuts os md)
-    (BufferedBase.either w md os a how step ge mode c) c false before pc initial).
+  run_by mode (OutsideStep:=step) BufferEntry.owned (BufferedBase.checked step w ge) ge lo (cuts os md)
+    (BufferedBase.either w md os a how step ge mode c) c false before pc initial.
 Proof.
-  intros step Extra Source Anchor Ready Outside State Back Trace Actual. apply (consume_by cold how _ Extra). intros g x key Choice Service.
+  intros step Answer Source Anchor Ready Outside State Back Trace Actual. destruct (consume _ _ Answer) as (g & x & key & Choice & Service).
   destruct (PacketCrossInputs.dynamic raw V providers i D os a item ord eb pos op idx dest p sig size cells need results call c priv l parent xs how
     Family Act Dec Item Current Program Source Reach Site Args) as (_ & _ & _ & Mixed).
   destruct (OutsideChoice.facts owner files locate i w shared _ _ _ _ _ Choice) as (Link & Obj & Room).
@@ -290,7 +270,7 @@ Proof.
       * change (get_reg S64 RDI (set_reg S64 RDI (tls parent) v) = tls parent). rewrite get_set_reg_same by easy. apply wrap_wrap.
       * intros r _. destruct r; apply Regs.
 Qed.
-Definition buffered events priv how := buffered_with false events priv how I.
+Definition buffered := buffered_with false.
 Definition buffered_framed := buffered_with true true.
 End Dispatch.
 

@@ -77,16 +77,12 @@ Theorem safe nested index marker os functions sample :
   LocalStartup.preserved raw units relocate V names v ->
   (forall i listing x, force_pieces (module_code_allocated (program (files i))) = Some listing ->
     In x (items (program (files i))) -> ptr i listing x = true -> Indirect.clear raw V names i x) ->
-  (forall i listing x, force_pieces (module_code_allocated (program (files i))) = Some listing ->
-    In x (items (program (files i))) -> ptr i listing x = true -> forall D addr lw cap,
-    PacketPointer.classified raw V names i D PacketPointer.outside T addr lw cap ->
-    PacketPointerRows.answers (extra:=extra) (arms:=arms) raw locate V names shared i listing x T cap) ->
   PointerFrames.replies (extra:=extra) (arms:=arms) (loader:=loader) raw locate units relocate V names start first shared ->
   ColdFastSupply.demands (extra:=extra) raw locate units relocate V names library marks start first T data hs storage frames gs nested ->
   ColdPublic.memory_safe (extra:=extra) (loader:=loader) files locate units relocate V L start first.
 Proof.
   intros Selected Prepared Held More Agree Pages Issued Rep Lock Empty Provider Stable Additional Keep
-    Library Stack Maps Grants Lend Supply Preserve Clear Reply Frames Demands.
+    Library Stack Maps Grants Lend Supply Preserve Clear Replies Demands.
   destruct (proj1 (ColdFastSupply.exact _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ nested) Demands) as (Fixed & AdapterReplies & Buffered & Nested).
   destruct (ColdPortable.parts image choices runtime V start data hs storage machine0 label f n a ok abort shared
     extra e frames gs nested marker os functions sample ps Prepared)
@@ -107,7 +103,7 @@ Proof.
     (fun i => proj1 (DirectBuild.on_helpers T runtime (BufferedOrigin.lender first) (Ownership.number count i)) Maps)
     Grants Lend Supply (ColdStandard.select (extra:=extra) raw locate units relocate V names library marks start first
       T data hs storage frames gs abort shared v nested Linked Services Named Admission Grants Supply Stack Reg Low
-      Valid Dispatch LocalTest Objects Preserve Held More Clear Reply Frames Fixed AdapterReplies Buffered)).
+      Valid Dispatch LocalTest Objects Preserve Held More Clear Replies Fixed AdapterReplies Buffered)).
   - destruct nested.
     + apply andb_true_iff in Dispatch as [Load Listings].
       pose proof (RemoteFixedSite.stable_loaded raw V names T request ptr v Held More) as Stays.

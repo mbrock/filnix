@@ -64,7 +64,7 @@ Hypothesis Runtime : forall i os x, pointer i os x = true ->
 Hypothesis Replies : PointerFrames.replies (arms:=arms) (loader:=loader) (extra:=extra) raw locate units relocate V providers start first shared.
 Hypothesis Current : forall i D, PacketPointerSegment.current (arms:=arms) raw locate V providers marks i D
   (PacketLocalJoin.mixed raw locate V providers marks i) (fun T _ x => PointerLocal.loaded raw V providers T i x)
-  (PacketPointerRows.grant (extra:=extra) (arms:=arms) raw locate V providers shared i).
+  (PacketPointerRows.grant_with (loader:=loader) (extra:=extra) (arms:=arms) raw locate V providers shared i).
 
 Lemma pointers : rows pointer.
 Proof.
@@ -75,7 +75,7 @@ Proof.
   split.
   - exact (PointerFixedJoin.fixed_with (loader:=loader) raw locate units relocate V providers library provide marks start first
       Linked Services shared actual Reports Replies Named Checks Ordinary Runtime
-      (PointerFixedJoin.inventory (arms:=arms) (extra:=extra) raw locate V providers marks shared Current)).
+      (PointerFixedJoin.inventory (loader:=loader) (arms:=arms) (extra:=extra) raw locate V providers marks shared Current)).
   - exact (PacketPointerRows.packets_with (loader:=loader) raw locate units relocate V providers library provide marks start first
       shared actual Reports Ordinary Replies Named Checks Runtime Current Linked Services).
 Qed.
