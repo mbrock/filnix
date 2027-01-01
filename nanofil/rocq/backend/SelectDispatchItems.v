@@ -1,14 +1,14 @@
 (** A call through a pointer consumes the proof that the pointer
-    denotes a function. Fusion removes source locations between the
-    check and the call. We recover those locations because the caller
-    must resume at the right instruction. *)
+    denotes a function. Fusion ignores source locations, but the
+    [[validator]] requires the call to follow its check immediately.
+    We recover the pair and the exact point where the caller resumes. *)
 From Stdlib Require Import List Bool ZArith Lia.
-From Nanofil Require Import Term Maps Syntax Semantics Validate Dominance.
+From Nanofil Require Import Term Maps Syntax Semantics Validate Dominance Evidence Walk.
 From Backend Require Import Asm Plan Fuse Abi Layout Emit EmitInst Regs Amd64StaticUsesLines
   Amd64Survives Amd64EmitAllocation Amd64Compiled Amd64Lowering LocatedBranch SelectDriver
   SelectLayout SelectAccessSource SelectFamilies SelectWindows SelectOperands.
 From Backend Require SelectDirect SelectPacket SelectPollLayout SelectRep SelectObligations
-  SelectInvokeItems LocatedAbi Amd64FullCheck Amd64Word.
+  SelectInvokeItems LocatedAbi Amd64FullCheck Amd64Word Amd64ReuseCursor Amd64ReusePosition.
 Import ListNotations.
 Local Open Scope Z_scope.
 
@@ -53,11 +53,10 @@ Proof.
     apply name_eqb_true in Same. subst. injection Step as <- <- <- <-. eexists. reflexivity.
 Qed.
 
-Local Lemma original xs k a p d args tail :
-  skipn k (prepared_insts xs) = Let a F CheckFunction [p] :: RawCall d (Tmp a) args :: tail ->
-  In (Let a F CheckFunction [p]) xs /\ In (RawCall d (Tmp a) args) xs /\
-  exists gap rest, prepared_insts gap = [] /\ SelectDirect.seek k xs =
-    Let a F CheckFunction [p] :: gap ++ RawCall d (Tmp a) args :: rest.
+Local Lemma original xs k a p tail :
+  skipn k (prepared_insts xs) = Let a F CheckFunction [p] :: tail ->
+  exists pre rest, xs = pre ++ Let a F CheckFunction [p] :: rest /\
+    SelectDirect.seek k xs = Let a F CheckFunction [p] :: rest /\ prepared_insts rest = tail.
 Proof.
   revert k. induction xs as [|i xs IH]; intros k E; [now rewrite skipn_nil in E|].
   destruct (unlocated i) eqn:Real.
@@ -65,16 +64,35 @@ Proof.
     rewrite P in E. destruct k as [|k].
     + injection E as I Raw. destruct (Amd64FullCheck.prepared_cases i) as [->|(? & ? & ? & ? & ? & ? & -> & _)] in I;
         [subst i|discriminate].
-      destruct (split_locations xs) as (gap & [|op rest] & -> & Skip & Head);
-        unfold prepared_insts in Raw,Skip; rewrite flat_map_app,Skip in Raw; [discriminate|].
-      assert (Prep : prepared_insts (op::rest) = prepared_check op :: prepared_insts rest) by (destruct op; easy).
-      change (prepared_insts (op::rest) = RawCall d (Tmp a) args :: tail) in Raw. rewrite Prep in Raw. injection Raw as Eq _.
-      destruct (Amd64FullCheck.prepared_cases op) as [->|(? & ? & ? & ? & ? & ? & -> & _)] in Eq;
-        [subst op|discriminate].
-      split; [now left|]. split; [right; apply in_or_app; right; now left|]. exists gap,rest. now split.
-    + destruct (IH k E) as (C & R & gap & rest & G & S). split; [now right|]. split; [now right|].
-      exists gap,rest. split; [exact G|]. destruct i; easy.
-  - destruct i; try discriminate. destruct (IH k E) as (C & R & S). split; [now right|]. split; [now right|exact S].
+      exists [],xs. now repeat split.
+    + destruct (IH k E) as (pre & rest & Eq & S & T). exists (i::pre),rest.
+      split; [now rewrite Eq|]. split; [destruct i; easy|exact T].
+  - destruct (IH k ltac:(destruct i; easy)) as (pre & rest & Eq & S & T).
+    exists (i::pre),rest. split; [now rewrite Eq|]. split; [destruct i; easy|exact T].
+Qed.
+
+(** The validator may consume two instructions at once. A function
+    check cannot be the second instruction of an earlier pair, so
+    the validator must have checked the call at this position. *)
+Local Lemma adjacent md f b pre a p rest : valid md = Some true -> In (IFunc f) md ->
+  In b (fn_blocks f) -> b_insts b = pre ++ Let a F CheckFunction [p] :: rest ->
+  exists d args tail, rest = RawCall d (Tmp a) args :: tail.
+Proof.
+  intros V M B Body.
+  assert (Valid : checked_module md).
+  { split; [exact V|]. apply existsb_exists. exists (IFunc f). split; [exact M|].
+    apply existsb_exists. exists b. split; [exact B|]. apply orb_true_iff. left.
+    apply existsb_exists. exists (Let a F CheckFunction [p]). split; [rewrite Body; apply in_or_app; right; now left|reflexivity]. }
+  assert (At : skipn (length pre) (b_insts b) = Let a F CheckFunction [p] :: rest).
+  { rewrite Body,skipn_app,Nat.sub_diag,skipn_all. reflexivity. }
+  pose proof (Amd64ReuseCursor.position_step _ _ _ _ _ _ Valid M B At) as Scan.
+  inversion Scan; subst.
+  1,2: match goal with H : checked_inst_rest _ (Let _ _ _ _) _ _ = _ |- _ =>
+    destruct (checked_inst_rest_function_rest _ _ _ _ _ _ _ H) as (_ & d & args & Eq); eauto end.
+  match goal with H : checked_inst_rest _ _ (_ :: _) _ = _ |- _ =>
+    pose proof (Amd64ReusePosition.checked_width _ _ _ _ _ _ H) as Width end.
+  destruct (pass_special test); [destruct Width as (i & Eq & No); injection Eq as <-; discriminate|].
+  apply (f_equal (@length _)) in Width. cbn in Width. lia.
 Qed.
 
 Lemma signature_of d args sig : call_signature d args = Some sig ->
@@ -136,9 +154,9 @@ Theorem source_at md x j eb off idx acts p sig q ws c size cells need results :
   In (ADispatch p sig q ws c size cells need results) acts ->
   In (IFunc (fn x)) md /\ allocated_context (module_symbols md) (fn x) (lowered x) = Some (context x) /\
   rc_framed (context x) = true /\ SelectRep.depth (context x) mod 16 = 0 /\ has_dispatch (pl_blocks (lowered x)) = true /\
-  exists b a d args gap rest, nth_error (fn_blocks (fn x)) j = Some b /\
-    SelectDirect.call_suffix b eb off = Let a F CheckFunction [p] :: gap ++ RawCall d (Tmp a) args :: rest /\
-    prepared_insts gap = [] /\ In (Let a F CheckFunction [p]) (b_insts b) /\ In (RawCall d (Tmp a) args) (b_insts b) /\
+  exists b a d args rest, nth_error (fn_blocks (fn x)) j = Some b /\
+    SelectDirect.call_suffix b eb off = Let a F CheckFunction [p] :: RawCall d (Tmp a) args :: rest /\
+    In (Let a F CheckFunction [p]) (b_insts b) /\ In (RawCall d (Tmp a) args) (b_insts b) /\
     valid_use (temp_defs (fn x)) P p = true /\
     valid_inst md (temp_defs (fn x)) (RawCall d (Tmp a) args) = true /\
     call_signature d args = Some sig /\ Abi.fast_result d = Some (q,c) /\
@@ -161,8 +179,12 @@ Proof.
     destruct (SelectInvokeItems.window _ _ _ _ _ _ _ _ Low B Op) as (b & chunk & tail & fi & payload & reads & Block & Skip & Fused & L).
     destruct (origin _ _ _ _ _ _ _ _ _ _ _ _ _ _ L D) as (d & args & -> & S & R & W & Z & Cells & G & Acts).
     destruct (pair _ _ _ _ Fused) as [a ->].
-    destruct (original _ _ _ _ _ _ _ Skip) as (Check & Raw & gap & rest & Gap & Src).
-    exists b,a,d,args,gap,rest. split; [exact Block|]. split; [exact Src|]. split; [exact Gap|].
+    destruct (original _ _ _ _ _ Skip) as (pre & suffix & Body & Src & Next).
+    destruct (adjacent _ _ _ _ _ _ _ V At (nth_error_In _ _ Block) Body) as (r & xs & rest & ->).
+    change (RawCall r (Tmp a) xs :: prepared_insts rest = RawCall d (Tmp a) args :: tail) in Next.
+    injection Next as -> -> _. exists b,a,d,args,rest. split; [exact Block|]. split; [exact Src|].
+    assert (Check : In (Let a F CheckFunction [p]) (b_insts b)) by (rewrite Body; apply in_or_app; right; now left).
+    assert (Raw : In (RawCall d (Tmp a) args) (b_insts b)) by (rewrite Body; apply in_or_app; right; right; now left).
     split; [exact Check|]. split; [exact Raw|]. apply nth_error_In in Block. split.
     + pose proof (validated_inst _ _ _ _ V At Block Check) as Use.
       cbn [valid_inst op_arg_classes combine forallb] in Use. now rewrite !andb_true_iff in Use; tauto.

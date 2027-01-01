@@ -40,7 +40,7 @@ Theorem operands md x j eb off idx acts p sig q ws c size cells need results :
 Proof.
   intros V M A Inv.
   destruct (SelectDispatchItems.source_at _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ V M A Inv)
-    as (F & C & _ & _ & _ & b & a & d & args & gap & rest & _ & _ & _ & _ & _ & Ptr & Ok & S & _ & W & U & _ & _ & _ & _ & Plan).
+    as (F & C & _ & _ & _ & b & a & d & args & rest & _ & _ & _ & _ & Ptr & Ok & S & _ & W & U & _ & _ & _ & _ & Plan).
   subst ws. destruct (SelectInvokeArguments.site _ _ _ _ _ _ M A) as (Low & B & I).
   assert (Use : forall k v, In v (p :: map arg_value args) -> valid_use (temp_defs (fn x)) k v = true ->
     forall z, class_digit k = Some z -> mixed_argument x (Arg k v) = true).
@@ -92,15 +92,14 @@ Proof.
     destruct k; now try exact Mixed.
 Qed.
 
-(** The selector requires adjacency on both sides of the call.
-    The ghost home and the argument comparison follow from the source. *)
-Lemma source md x b a p gap d args rest r : valid md = Some true -> In (IFunc (fn x)) md ->
-  In b (fn_blocks (fn x)) -> In (Let a F CheckFunction [Tmp p]) (b_insts b) -> prepared_insts gap = [] ->
-  (SelectFastForm.source_ok (Let a F CheckFunction [Tmp p] :: gap ++ RawCall d (Tmp a) args :: rest)
-    (placement_of x) r p args = true <-> gap = [] /\ real_head rest /\ same_result d r = true).
+(** The validator pairs the call with its check. The selector still
+    needs the result and the instruction where the caller resumes. *)
+Lemma source md x b a p d args rest r : valid md = Some true -> In (IFunc (fn x)) md ->
+  In b (fn_blocks (fn x)) -> In (Let a F CheckFunction [Tmp p]) (b_insts b) ->
+  (SelectFastForm.source_ok (Let a F CheckFunction [Tmp p] :: RawCall d (Tmp a) args :: rest)
+    (placement_of x) r p args = true <-> real_head rest /\ same_result d r = true).
 Proof.
-  intros V M B I Gap. destruct gap as [|i gap].
-  2: { destruct i; try discriminate; split; [discriminate|intros [Bad _]; discriminate]. }
+  intros V M B I.
   assert (Def : In (a,F) (temp_defs (fn x))).
   { apply in_or_app. right. apply in_flat_map. exists b. split; [exact B|]. apply in_or_app. right.
     apply in_flat_map. eexists. split; [exact I|now left]. }

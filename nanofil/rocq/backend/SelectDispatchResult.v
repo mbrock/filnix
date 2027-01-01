@@ -75,22 +75,22 @@ Definition decoded (dynamic : bool) op idx out p sig args size cells need result
 Theorem reduction md x j eb off idx acts p sig q ws c size cells need results :
   valid md = Some true -> In x (items md) -> action x = Instruction j eb off (EPlain idx (PAbi acts)) ->
   In (ADispatch (Tmp p) sig q ws c size cells need results) acts ->
-  exists b a gap d args rest, nth_error (fn_blocks (fn x)) j = Some b /\
-    SelectDirect.call_suffix b eb off = Let a F CheckFunction [Tmp p] :: gap ++ RawCall d (Tmp a) args :: rest /\
+  exists b a d args rest, nth_error (fn_blocks (fn x)) j = Some b /\
+    SelectDirect.call_suffix b eb off = Let a F CheckFunction [Tmp p] :: RawCall d (Tmp a) args :: rest /\
     SelectPacket.unpack ws = Some args /\ call_signature d args = Some sig /\
-    forall dynamic, (Z.eqb sig never_signature = false /\ gap = [] /\ real_head rest /\ accepted dynamic d <->
+    forall dynamic, (Z.eqb sig never_signature = false /\ real_head rest /\ accepted dynamic d <->
       exists out, decoded dynamic (EPlain idx (PAbi acts)) idx out p sig args size cells need results /\
         import_destination x out = true /\
         SelectFastForm.source_ok (SelectDirect.call_suffix b eb off) (placement_of x) (binding_of (context x) out) p args = true).
 Proof.
   intros V X Act Inv.
   destruct (SelectDispatchItems.source_at _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ V X Act Inv)
-    as (M & C & _ & _ & _ & b & a & d & args & gap & rest & B & Src & Gap & Check & Raw & _ & _ & S & R & _ & U & _ & _ & _ & Acts & Plan).
-  exists b,a,gap,d,args,rest. split; [exact B|]. split; [exact Src|]. split; [exact U|]. split; [exact S|].
+    as (M & C & _ & _ & _ & b & a & d & args & rest & B & Src & Check & Raw & _ & _ & S & R & _ & U & _ & _ & _ & Acts & Plan).
+  exists b,a,d,args,rest. split; [exact B|]. split; [exact Src|]. split; [exact U|]. split; [exact S|].
   apply nth_error_In in B. intro dynamic. rewrite Src.
-  pose proof (fun r => SelectDispatchOperands.source md x b a p gap d args rest r V M B Check Gap) as Source.
+  pose proof (fun r => SelectDispatchOperands.source md x b a p d args rest r V M B Check) as Source.
   split.
-  - intros (N & G & Head & Kind). exists (SelectInvokeEntry.channel d).
+  - intros (N & Head & Kind). exists (SelectInvokeEntry.channel d).
     pose proof (destination _ _ _ _ _ _ _ _ _ _ _ _ _ _ V M X Act C B Raw (Plan [] nm_empty) R) as Dst.
     assert (Scalar : binding_of (context x) (SelectInvokeEntry.channel d) = d /\ import_destination x (SelectInvokeEntry.channel d) = true)
       by (destruct d; contradiction || exact Dst).
@@ -98,15 +98,15 @@ Proof.
     + rewrite Acts. destruct d as [|n k|rs]; [|destruct k|]; destruct dynamic; try contradiction; try discriminate;
         injection R as <- <-; cbn [decoded SelectDispatchItems.actions SelectDynamicForm.decode SelectFastForm.decode SelectInvokeEntry.channel];
         rewrite N; unfold name_eqb; rewrite ?term_eqb_refl,U; cbn [option_map]; eauto.
-    + split; [exact Dest|]. rewrite Bind,Source. split; [exact G|]. split; [exact Head|].
+    + split; [exact Dest|]. rewrite Bind,Source. split; [exact Head|].
       destruct d as [|n k|rs]; [reflexivity|destruct k|contradiction]; cbn [same_result]; unfold name_eqb; now rewrite term_eqb_refl.
-  - intros (out & Dec & _ & Ok). apply Source in Ok as (G & Head & Same). apply same_result_eq in Same. subst d.
+  - intros (out & Dec & _ & Ok). apply Source in Ok as [Head Same]. apply same_result_eq in Same. subst d.
     destruct dynamic.
     + destruct (SelectDynamicForm.decode_spec _ _ _ _ _ _ _ _ _ _ Dec) as (_ & N & Kind).
-      split; [exact N|]. split; [exact G|]. split; [exact Head|].
+      split; [exact N|]. split; [exact Head|].
       destruct out as [[[n|]|n]|[|] n|n m]; try contradiction; try easy.
       cbn [binding_of SelectResult.result_binding SelectCall.destination_result]. now destruct (temp_is_w (context x) n).
     + destruct Dec as (dst & -> & Dec). destruct (SelectFastForm.decode_spec _ _ _ _ _ _ _ _ _ _ Dec) as [_ N].
-      split; [exact N|]. split; [exact G|]. split; [exact Head|]. destruct dst as [[n|]|n]; try easy.
+      split; [exact N|]. split; [exact Head|]. destruct dst as [[n|]|n]; try easy.
       cbn [binding_of SelectResult.result_binding SelectCall.destination_result]. now destruct (temp_is_w (context x) n).
 Qed.
