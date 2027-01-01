@@ -3345,6 +3345,8 @@ ScalarFrameControl.v
 CallLocations.v
 CallLocationsControl.v
 CallNormalize.v
+DispatchLocations.v
+DispatchNormalize.v
 ScalarSaved.v
 ScalarHistory.v
 SelectResidual.v
