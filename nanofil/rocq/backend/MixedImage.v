@@ -1,12 +1,12 @@
 (** A function that received its arguments in a packet can call through
-    a pointer. The image checks cover a failed function check. If it
-    succeeds, the proof still needs a rule for each possible target:
-    the same file, another compiled file or a library. *)
+    a pointer. The image proof covers a failed check, a call to another
+    compiled file and a call to a library. The caller still needs a rule
+    for a target in its own file. *)
 From Stdlib Require Import List Bool.
 From Nanofil Require Import Values.
 From Backend Require Import SelectTerms SelectRuntime SelectCrossEdge FunctionImage ImageViews.
 From Backend Require Joint JointFamilies MixedCalls LocalSafety PointerFixedJoin PacketPointer PacketPointerRows Indirect
-  DirectManifest NextChoice Ownership Resolution Placement ImageBuild PacketManifest DirectEntry
+  PacketCross PacketOutside DirectManifest NextChoice Ownership Resolution Placement ImageBuild PacketManifest DirectEntry
   ImageEnvironment FixedActivation SelectReturn ImageExtended PacketRoot BufferedOrigin DirectBuild
   DirectGrants PrivateHeap JointBuildFacts MarkRoute LocalNested JointRoot PointerImage.
 
@@ -47,13 +47,13 @@ Theorem supplied_image_at_label :
   Joint.RuntimeAtChild_roots (extra:=extra) raw units V providers locate relocate start first ->
   Joint.Supply_roots (extra:=extra) raw units V providers locate relocate library provide marks start first ->
   (JointFamilies.BeforeRows (extra:=extra) arms raw locate units relocate V providers library provide marks start first ->
-   forall linked services i D kind, PacketPointer.instruction (extra:=extra) (arms:=arms)
-     raw locate units relocate V providers marks start first linked services i D kind) ->
+   forall linked services i D, PacketPointer.instruction (extra:=extra) (arms:=arms)
+     raw locate units relocate V providers marks start first linked services i D PacketPointer.same) ->
   ImageExtended.safe_extended_roots (extra:=extra) files locate units relocate V L start first.
 Proof.
   intros T base source listing points count Accepted choose H unit_at patches pairs V providers library provide marks start first pointer abort
     raw owner files L locate units relocate W arms Resolve Place Providers Inventory Checked Words Need Library Services Honest Fixed Outside
-    Globals Space Maps Loans Roots Reserve Load Runtime Supply Packets.
+    Globals Space Maps Loans Roots Reserve Load Runtime Supply Same.
   destruct (JointBuildFacts.world T base source listing points count Accepted choose H unit_at patches pairs V providers start first
     Resolve Place Library Outside) as (Good & Placed & Linked & Envs & Returns).
   pose proof (MixedCalls.conditions raw locate units relocate V providers library provide marks pointer abort Need (conj Good Checked)) as Conditions.
@@ -65,6 +65,13 @@ Proof.
     split; [exact (JointRoot.laws _ _ _ _ _ Reserve)|]. split; [exact Providers|]. split; [exact Inventory|].
     split; [exact Conditions|]. split; [exact Loans|]. split; [exact Load|]. split; [exact Runtime|].
     split; [exact Supply|]. split; [exact (Protect Checked Providers Good)|]. split; [intros; reflexivity|exact I]. }
+  assert (Packets : JointFamilies.BeforeRows (extra:=extra) arms raw locate units relocate V providers library provide marks start first ->
+    forall linked services i D kind, PacketPointer.instruction (extra:=extra) (arms:=arms)
+      raw locate units relocate V providers marks start first linked services i D kind).
+  { intros G linked services i D kind. destruct kind.
+    - exact (Same G linked services i D).
+    - exact (PacketCross.instruction raw locate units relocate V providers library provide marks start first G linked services i D).
+    - exact (PacketOutside.outside raw locate units relocate V providers library provide marks start first G linked services i D). }
   pose proof (PacketPointerRows.both (extra:=extra) (arms:=arms) raw locate units relocate V providers
     library provide marks start first Packets Early) as Handlers.
   destruct (MixedCalls.combine raw locate units relocate V providers library provide marks pointer abort Need (conj Good Checked) start first Words
