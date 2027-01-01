@@ -3463,4 +3463,5 @@ SelectGetterCandidate.v
 SelectGetterLink.v
 SelectDirectTarget.v
 SelectDirectPlan.v
+SelectInvokeItems.v
 ImageResume.v
