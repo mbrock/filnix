@@ -541,6 +541,7 @@ AMD64 = Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Asm Amd64Xmm Amd64Tota
   GetterRelocProbe FrozenCold ColdProvider ColdPublication ColdContents ColdCut ColdExclusive \
   ColdPermission ColdAliases ColdAddress ColdAtomic ColdWalk ColdLinked ColdProduce ColdTable ColdGetter ColdRequest ColdJoint \
   ColdAlternative ColdLocks ColdDispatch ColdCarry ColdPolicy \
+  ColdLoan ColdLoanLimit ColdLoanControl \
   ColdCursor \
   EntryOpaque OpaqueControl \
   OutsideEntry OpaqueService OpaqueIdentity ServiceRequest \
