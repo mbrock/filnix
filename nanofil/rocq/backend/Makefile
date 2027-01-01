@@ -578,7 +578,7 @@ AMD64 = Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Asm Amd64Xmm Amd64Tota
   ConvertedLive ConvertedExit RemoteSnapshot RemoteGrant RemoteAllocation RemoteStore RemoteBranch RemoteRows RemoteHistory RemoteConsumer \
   ConvertedLocal ConvertedInvoke \
   SetjmpExit SetjmpResult SetjmpExitLoop \
-  ServiceCopy ServiceBack RemoteFixed RemoteSelect RemoteShort RemoteTransfer
+  ServiceCopy ServiceBack ServiceCaller RemoteFixed RemoteSelect RemoteShort RemoteTransfer
 
 REGS = OrderProof RegsProof LivenessRounds LivenessSweep LivenessCells RegsLiveSets \
   RegsLiveTotal RegsGenKill RegsLiveFixed RegsLivePaths RegsColorChoice RegsColorSafe \

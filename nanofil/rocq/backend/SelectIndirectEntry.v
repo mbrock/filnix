@@ -23,15 +23,15 @@ Proof.
   exists data,aux. split; [exact Cell|]. destruct k,x; cbn in *; intuition auto.
 Qed.
 
-Theorem admit_indirect w md ge {rt code} (a : addresses rt code) c l site b pc links K ro arrays v symbol ys thread D
+Theorem admit_at w md ge {rt code} (a : addresses rt code) c l site b pc links K ro arrays v symbol ys thread D
     rc s u e zs (fast : bool) :
   let base := call_machine c in let k := address_of a (S pc) in let m := lc_mem l in
   let entry := push_address v k in let inner := mkFunctionCall symbol (callee b) ys m entry in
   let F := import_context md c l site b k entry links K ro arrays in let args := site_args site in
   let J := SelectCrossMap.live w K entry m in let R := home_lower w J m ro u in
-  program_ok md ge -> ready w md c -> open_reached LinkedIR.E_boundary md ge c l -> open_replay LinkedIR.E_boundary md ge c l ->
+  program_ok md ge -> ready w md c -> LocatedMemory.canonical_memory m -> regions_ok m ->
   (S pc < length code)%nat -> nth_error code pc = Some (if fast then fast_line else SelectAdapterCall.generic_line) ->
-  (exists xs, SelectMixed.mixed rc s u e R args xs zs) ->
+  (if fast then exists xs, SelectMixed.mixed rc s u e R args xs zs else True) ->
   (if fast then same_words (map fst (fn_params (callee b))) (map arg_class args) = true /\
      SelectGenericRead.adapted R (fn_params (callee b)) ys zs /\
      SelectMixedWire.packet (Abi.fast_args args) zs entry (stack entry + 8) /\
@@ -48,7 +48,7 @@ Theorem admit_indirect w md ge {rt code} (a : addresses rt code) c l site b pc l
   offered_indirect w md a c site inner pc F fast /\
   (if fast then registered_at w thread inner F D else registered_generic w thread inner F D).
 Proof.
-  intros base k m entry inner F args J R Program Ready Reach Replay Bound Line Given Wire Chain Low Align Back Heap
+  intros base k m entry inner F args J R Program Ready Bytes Replay Bound Line Given Wire Chain Low Align Back Heap
     Lock Context Reg Typed Separate Meta Strict Older Rows Pages.
   destruct (chain_bounds _ _ _ _ _ _ Chain) as (High & Limit & TLS).
   pose proof (chain_links _ _ _ _ _ _ Chain) as Prefix.
@@ -82,8 +82,8 @@ Proof.
       change (limit entry - stack_slack <= stack entry + 8 + 8*i /\ stack entry + 16 + 8*i <= stack base). lia. }
     split; [exact Limit|]. split; [exact TLS|]. split; [exact High|]. split; [exact (project_heap _ _ _ _ _ _ _ _ Heap)|].
     split; [exact Lock|]. split; [exact Prefix|]. split; [exact Typed|]. split; [exact Separate|].
-    split; [exact (open_bytes _ _ _ _ _ Program Ready Reach)|]. split; [exact (proj1 Replay)|].
-    split; [exact (proj1 (proj2 Replay))|]. split; [exact Classes|].
+    split; [exact Bytes|]. split; [exact (proj1 Replay)|].
+    split; [exact (proj2 Replay)|]. split; [exact Classes|].
     exact (proj2 (SelectIndirectWords.entry_words env _ _ _ _ _ Params (fun lw cap H => More lw cap (Move lw cap H)) Wide Read)).
   - destruct Wire as (Len & Size & Packet). split; [|exact Reg].
     assert (Length : length (buffer_args args) = length args) by (unfold buffer_args; apply length_map).
@@ -102,12 +102,42 @@ Proof.
     split; [now apply saved_address|]. split; [exact Low|]. split; [exact Align|]. split; [exact Back|].
     split; [exact Limit|]. split; [exact TLS|]. split; [exact High|]. split; [exact (project_heap _ _ _ _ _ _ _ _ Heap)|].
     split; [exact Lock|]. split; [exact Prefix|]. split; [exact Typed|]. split; [exact Separate|].
-    split; [exact (open_bytes _ _ _ _ _ Program Ready Reach)|]. split; [exact (proj1 Replay)|].
-    split; [exact (proj1 (proj2 Replay))|].
+    split; [exact Bytes|]. split; [exact (proj1 Replay)|].
+    split; [exact (proj2 Replay)|].
     split.
     { unfold inline_space. change (call_machine inner) with entry. rewrite TLS,Limit. split; [exact (proj1 Space)|].
       intros x Hit. unfold cc in Hit. rewrite TLS in Hit. destruct (proj2 Space x Hit) as [Mapped Away].
       split; [rewrite Back; [exact Mapped|right; now right]|lia]. }
     fold args. rewrite Length. split; [exact Len|]. split; [exact Size|].
     exact (relocate _ _ _ _ _ _ _ _ More _ _ _ Sent).
+Qed.
+Theorem admit_indirect w md ge {rt code} (a : addresses rt code) c l site b pc links K ro arrays v symbol ys thread D
+    rc s u e zs (fast : bool) :
+  let base := call_machine c in let k := address_of a (S pc) in let m := lc_mem l in
+  let entry := push_address v k in let inner := mkFunctionCall symbol (callee b) ys m entry in
+  let F := import_context md c l site b k entry links K ro arrays in let args := site_args site in
+  let J := SelectCrossMap.live w K entry m in let R := home_lower w J m ro u in
+  program_ok md ge -> ready w md c -> open_reached LinkedIR.E_boundary md ge c l -> open_replay LinkedIR.E_boundary md ge c l ->
+  (S pc < length code)%nat -> nth_error code pc = Some (if fast then fast_line else SelectAdapterCall.generic_line) ->
+  (exists xs, SelectMixed.mixed rc s u e R args xs zs) ->
+  (if fast then same_words (map fst (fn_params (callee b))) (map arg_class args) = true /\
+     SelectGenericRead.adapted R (fn_params (callee b)) ys zs /\
+     SelectMixedWire.packet (Abi.fast_args args) zs entry (stack entry + 8) /\
+     stack entry + 8 + SelectRelease.packet_bytes inner <= stack base
+   else (length args <= 32)%nat /\ get_reg S64 RDX v = 8 * Z.of_nat (length args) /\
+     SelectGenericSend.packet_at c R v 0 (buffer_args args) ys) ->
+  chain md base (waiting_calls l site) entry entry links -> limit base - stack_slack + 8 <= stack entry ->
+  stack entry mod 16 = 8 -> backed c entry -> retained_on w md c l entry K ro arrays ->
+  lock_state w (bytes entry) (tls base) = released -> valid_context w F inner ->
+  (if fast then registered_at w thread inner F D else registered_generic w thread inner F D) ->
+  typed (saved F) w K m ro entry -> separated (saved F) K m arrays entry ->
+  metadata_kept w u entry -> stack entry < stack base -> surviving base entry ->
+  SelectCrossMap.rows w md base entry (top entry) -> SelectMap.outer_mapped base entry ->
+  offered_indirect w md a c site inner pc F fast /\
+  (if fast then registered_at w thread inner F D else registered_generic w thread inner F D).
+Proof.
+  intros base k m entry inner F args J R Program Ready Reach Replay Bound Line Given.
+  refine (admit_at w md ge a c l site b pc links K ro arrays v symbol ys thread D rc s u e zs fast Program Ready
+    (open_bytes _ _ _ _ _ Program Ready Reach) (conj (proj1 Replay) (proj1 (proj2 Replay))) Bound Line _).
+  destruct fast; auto.
 Qed.

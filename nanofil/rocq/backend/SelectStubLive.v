@@ -12,24 +12,23 @@ From Backend Require SelectSuspended SelectMapActive SelectLibraryLocals.
 Import ListNotations.
 Local Open Scope Z_scope.
 
-Lemma after_call_needed E w md ge c l site n :
-  program_ok md ge -> ready w md c -> open_reached E md ge c l ->
+Lemma needed_at md l site n :
+  (exists state, invariant needed (layout_of md) md state l) ->
   invocation_at l site ->
   needed (lf_fn (lc_frame l)) (Exec (site_label site) (site_rest site) (site_jump site)) n ->
   ~ In n (result_names (site_result site)) -> needed (lf_fn (lc_frame l)) (lf_at (lc_frame l)) n.
 Proof.
-  intros (V & Plain & Reads & Env) Ready Reach (i & At & Kind) Need Other.
-  destruct (open_reached_live _ _ _ _ _ _ V Plain Reads Env Ready Reach) as (state & Inv & _).
+  intros [state Inv] (i & At & Kind) Need Other.
   destruct Inv as [g old st ls why pt cs ds mem fuel D M Stack R Cov A].
   cbn [fr_at c_frame config_of frame_of lc_frame lf_fn lf_at] in *. subst pt.
   eapply carry; [exact R|apply instr|exact Need|].
   destruct Kind as [->|[q ->]]; now rewrite ?call_defs,?raw_call_defs.
 Qed.
 
-Theorem stub_live E w md os {rt} (a : addresses rt (output_lines os)) ge c l site pl rc s u ls entry K ro arrays :
+Theorem stub_at w md os {rt} (a : addresses rt (output_lines os)) ge c l site pl rc s u ls entry K ro arrays :
   let outer := call_machine c in let sy := Abi.module_symbols md in let fr := lc_frame l in let f := lf_fn fr in
   let lf := resume_frame_at site fr (lf_store fr) in let cs := waiting_calls l site in let links := frame_link rc s :: ls in
-  program_ok md ge -> ready w md c -> honest w rt -> open_reached E md ge c l ->
+  program_ok md ge -> ready w md c -> honest w rt -> (exists state, invariant needed (layout_of md) md state l) ->
   invocation_at l site -> active_frame w md os a c s l u ->
   In (IFunc f) md -> SelectSuspended.call_suffix lf ->
   Abi.lower_function sy f = Some pl -> allocated_context sy f pl = Some rc -> rc_framed rc = true ->
@@ -84,7 +83,7 @@ Proof.
   intros plan ctx Lower Alloc n p Class Need Skip Read off LowSlot.
   change (Abi.lower_function sy f = Some plan) in Lower. rewrite Plan in Lower. injection Lower as <-.
   change (allocated_context sy f pl = Some ctx) in Alloc. rewrite Ctx in Alloc. injection Alloc as <-.
-  pose proof (after_call_needed _ _ _ _ _ _ site _ Program Ready Path (ex_intro _ i (conj At Kind)) Need Skip) as Live.
+  pose proof (needed_at _ _ site _ Path (ex_intro _ i (conj At Kind)) Need Skip) as Live.
   pose proof (Active n p Class Live ltac:(auto) Read off LowSlot) as Root.
   change (pm_lower (function_placement sy f) n = HSlot off) in LowSlot.
   unfold function_placement in LowSlot. rewrite Plan,Ctx in LowSlot.
@@ -94,4 +93,38 @@ Proof.
   unfold word_at. rewrite (read_at_agree S64 (bytes entry) (bytes u)).
   - eapply home_change; [exact Root|reflexivity|auto|auto|auto|exact Meta].
   - rewrite (proj1 Frame). apply Intact. left. now exists key,off.
+Qed.
+Lemma after_call_needed E w md ge c l site n :
+  program_ok md ge -> ready w md c -> open_reached E md ge c l ->
+  invocation_at l site ->
+  needed (lf_fn (lc_frame l)) (Exec (site_label site) (site_rest site) (site_jump site)) n ->
+  ~ In n (result_names (site_result site)) -> needed (lf_fn (lc_frame l)) (lf_at (lc_frame l)) n.
+Proof.
+  intros (V & Plain & Reads & Env) Ready Reach.
+  destruct (open_reached_live _ _ _ _ _ _ V Plain Reads Env Ready Reach) as (state & Inv & _).
+  exact (needed_at md l site n (ex_intro _ state Inv)).
+Qed.
+
+Theorem stub_live E w md os {rt} (a : addresses rt (output_lines os)) ge c l site pl rc s u ls entry K ro arrays :
+  let outer := call_machine c in let sy := Abi.module_symbols md in let fr := lc_frame l in let f := lf_fn fr in
+  let lf := resume_frame_at site fr (lf_store fr) in let cs := waiting_calls l site in let links := frame_link rc s :: ls in
+  program_ok md ge -> ready w md c -> honest w rt -> open_reached E md ge c l ->
+  invocation_at l site -> active_frame w md os a c s l u ->
+  In (IFunc f) md -> SelectSuspended.call_suffix lf ->
+  Abi.lower_function sy f = Some pl -> allocated_context sy f pl = Some rc -> rc_framed rc = true ->
+  chain md outer (lc_callers l) s u ls -> Forall2 (SelectSuspended.caller md rt u) (lc_callers l) ls ->
+  suspended md outer (lc_callers l) s u ls rc entry entry -> mapped entry = mapped u ->
+  (forall p, p < stack entry \/ stack u <= p -> ~ cc outer p -> bytes entry p = bytes u p) ->
+  limit outer - stack_slack <= stack entry ->
+  retained_on w md c l u K ro arrays -> active_demands w md c l u K ro -> caller_demands w md c l u K ro ->
+  backed c u -> SelectMap.mapped_slots w outer K (lc_mem l) u -> lock_state w (bytes u) (tls outer) = released ->
+  SelectMap.mapped_slots w outer K (lc_mem l) entry /\
+  retained_on w md c l entry K ro arrays /\ lock_state w (bytes entry) (tls outer) = released /\
+  Forall2 (SelectSuspended.caller md rt entry) cs links /\ callers_linked w outer entry entry /\
+  SelectLibraryLocals.prior_frames w md c l s u ls K ro /\ Forall2 (waiting w md K (lc_mem l) ro entry) cs links.
+Proof.
+  intros outer sy fr f lf cs nodes Program Ready Honest Reach.
+  pose proof Program as (V & Plain & Reads & Env).
+  destruct (open_reached_live _ _ _ _ _ _ V Plain Reads Env Ready Reach) as (state & Inv & _).
+  exact (stub_at w md os a ge c l site pl rc s u ls entry K ro arrays Program Ready Honest (ex_intro _ state Inv)).
 Qed.

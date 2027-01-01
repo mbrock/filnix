@@ -8,12 +8,13 @@ From Backend Require Import Asm Plan Layout Regs Amd64Word Amd64Machine Amd64Mem
   Amd64File Amd64Procedure Amd64AuditCompiler Amd64AllocatedHome Amd64StaticUsesLines Located LocatedAllocation Gimso
   SelectRep SelectStack SelectCall SelectDriver SelectRuntime SelectRetained SelectLiveness SelectEntry SelectInv
   SelectLocal SelectFramed SelectProjection SelectContext SelectFramedSafety OpenIR OpenLocated OpenReplay
-  SelectImport SelectImportResult SelectImportRoots SelectImportEntry SelectStubRoots SelectStubLive SelectIndirectLink.
+  SelectImport SelectImportResult SelectImportRoots SelectImportEntry SelectStubRoots SelectIndirectLink.
+From Backend Require Import SelectStubLive.
 From Backend Require SelectSuspended SelectCrossCaller SelectCrossMap SelectMapOrigin SelectRelease SelectHomes.
 Import ListNotations.
 Local Open Scope Z_scope.
 
-Theorem protect w md os {rt} (a : addresses rt (output_lines os)) ge c l site b pl rc s u ls K ro arrays v k symbol xs (fast : bool) :
+Theorem protect_at w md os {rt} (a : addresses rt (output_lines os)) ge c l site b pl rc s u ls K ro arrays v k symbol xs (fast : bool) :
   let base := call_machine c in let f := lf_fn (lc_frame l) in let m := lc_mem l in
   let entry := push_address v k in let inner := mkFunctionCall symbol (callee b) xs m entry in
   let cs := waiting_calls l site in let nodes := frame_link rc s :: ls in
@@ -21,7 +22,7 @@ Theorem protect w md os {rt} (a : addresses rt (output_lines os)) ge c l site b 
   let pop := if fast then SelectRelease.packet_bytes inner else 0 in
   let loan := if fast then lent inner else reserved entry in
   let D := snapshot md cs nodes c inner (registered_frame w) loan K in
-  program_ok md ge -> ready w md c -> honest w rt -> open_reached LinkedIR.E_boundary md ge c l ->
+  program_ok md ge -> ready w md c -> honest w rt -> (exists state, LocatedLive.invariant LocatedNeed.needed (layout_of md) md state l) ->
   invocation_at l site -> active_frame w md os a c s l u ->
   SelectLocalState.live w md c l u -> local_roots w md c l u K ro -> In (IFunc f) md ->
   SelectSuspended.call_suffix (resume_frame_at site (lc_frame l) (lf_store (lc_frame l))) ->
@@ -74,7 +75,7 @@ Proof.
   { intros x Out Away. unfold entry,push_address. cbn [bytes set_reg set_bytes].
     rewrite wrap_small by (pose proof (get_reg_range S64 RSP v); fold (stack v) in *; lia).
     unfold write_at. rewrite write_bytes_outside by (cbn; lia). apply Bytes. destruct fast; [lia|]. unfold cc. now rewrite TLS. }
-  destruct (stub_live LinkedIR.E_boundary w md os a ge c l site pl rc s u ls entry K ro arrays Program Ready Honest Reach Site State Member
+  destruct (stub_at w md os a ge c l site pl rc s u ls entry K ro arrays Program Ready Honest Reach Site State Member
     Suffix Plan Ctx Framed Chain Count Saved Map Same ltac:(fold base; lia) Heap Active Older Back Slots Free)
     as (Scan & New & Lock & Parents & Linked & Frames & All).
   assert (Back' : backed c entry) by (intros x X; change (mapped v x = mapped base x); rewrite Map; now apply Back).
@@ -163,4 +164,40 @@ Proof.
     destruct (outside_at _ _ _ _ _ _ _ _ New) as [_ Prior Old _]; split;
     [intros x cap [A|A]; [exact (Prior x cap A)|exact (Current x cap A)]|
      split; [|exact (conj Hide Alive)]; intros x [A|[A _]]; [exact (Old x A)|exact (Separate x A)]].
+Qed.
+Theorem protect w md os {rt} (a : addresses rt (output_lines os)) ge c l site b pl rc s u ls K ro arrays v k symbol xs (fast : bool) :
+  let base := call_machine c in let f := lf_fn (lc_frame l) in let m := lc_mem l in
+  let entry := push_address v k in let inner := mkFunctionCall symbol (callee b) xs m entry in
+  let cs := waiting_calls l site in let nodes := frame_link rc s :: ls in
+  let F := import_context md c l site b k entry nodes K ro arrays in
+  let pop := if fast then SelectRelease.packet_bytes inner else 0 in
+  let loan := if fast then lent inner else reserved entry in
+  let D := snapshot md cs nodes c inner (registered_frame w) loan K in
+  program_ok md ge -> ready w md c -> honest w rt -> open_reached LinkedIR.E_boundary md ge c l ->
+  invocation_at l site -> active_frame w md os a c s l u ->
+  SelectLocalState.live w md c l u -> local_roots w md c l u K ro -> In (IFunc f) md ->
+  SelectSuspended.call_suffix (resume_frame_at site (lc_frame l) (lf_store (lc_frame l))) ->
+  Abi.lower_function (Abi.module_symbols md) f = Some pl -> allocated_context (Abi.module_symbols md) f pl = Some rc ->
+  rc_framed rc = true -> depth rc mod 16 = 0 -> chain md base (lc_callers l) s u ls ->
+  Forall2 (SelectSuspended.caller md rt u) (lc_callers l) ls -> retained_on w md c l u K ro arrays ->
+  active_demands w md c l u K ro -> caller_demands w md c l u K ro -> backed c u ->
+  SelectMap.mapped_slots w base K m u -> lock_state w (bytes u) (tls base) = released ->
+  0 <= pop <= stack_slack - 16 -> pop mod 16 = 0 ->
+  mapped v = mapped u -> stack v + pop = stack u -> tls v = tls s ->
+  (forall x, (if fast then x < stack v \/ stack u <= x else ~ cc s x) -> bytes v x = bytes u x) -> get_reg S64 RBP v = get_reg S64 RBP u ->
+  (forall r, In r callee_saved_hregs -> get_reg S64 (home_register r) v = get_reg S64 (home_register r) u) ->
+  suspended md base (lc_callers l) s u ls rc entry entry /\ chain md base cs entry entry nodes /\
+  stack entry + 8 + pop = stack u /\ stack entry mod 16 = 8 /\ limit base - stack_slack + 8 <= stack entry /\
+  backed c entry /\ retained_on w md c l entry K ro arrays /\ lock_state w (bytes entry) (tls base) = released /\
+  valid_context w F inner /\ (exists thread, if fast then registered_at w thread inner F D else registered_generic w thread inner F D) /\
+  typed (saved F) w K m ro entry /\ separated (saved F) K m arrays entry /\
+  metadata_kept w u entry /\ (forall x, stack u <= x < stack base+8 -> ~ loan x) /\
+  stack entry < stack base /\ surviving base entry /\ SelectCrossMap.rows w md base entry (top entry) /\
+  SelectMap.outer_mapped base entry /\ SelectLibraryLocals.prior_frames w md c l s u ls K ro /\ Forall2 (waiting w md K m ro entry) cs nodes /\
+  active_demands w md c l u (SelectCrossMap.live w K entry m) ro.
+Proof.
+  intros base f m entry inner cs nodes F pop loan D Program Ready Honest Reach.
+  pose proof Program as (V & Plain & Reads & Env).
+  destruct (open_reached_live _ _ _ _ _ _ V Plain Reads Env Ready Reach) as (state & Inv & _).
+  exact (protect_at w md os a ge c l site b pl rc s u ls K ro arrays v k symbol xs fast Program Ready Honest (ex_intro _ state Inv)).
 Qed.
