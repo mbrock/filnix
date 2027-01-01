@@ -48,13 +48,14 @@ Qed.
     live state supplies the local bindings that the IR must invalidate.
     The adapter only has to restore its own saved words. *)
 Theorem resume E w md {rt code} (a : addresses rt code) (mode : routing a) ge cut rep c pc v inner o K ro arr
-    st ls label j m fuel u pl rc :
+    st ls label j m fuel u pl rc xs :
   let s := call_machine c in let b := call_machine inner in let f := call_function c in let r := fn_ret f in
   let l := at_inst f st ls [] label [] j m fuel in let drop := PacketRoot.drop f in
+  let first := at_inst f st ls [] label xs j m fuel in
   In (IFunc f) md -> local_requirements w md c -> SelectInv.program_ok md ge ->
-  reached md ge c l -> open_reached E md ge c l ->
+  reached md ge c first -> open_reached E md ge c l ->
   Abi.lower_function (Abi.module_symbols md) f = Some pl -> allocated_context (Abi.module_symbols md) f pl = Some rc ->
-  (local_objects f = [] -> ls = []) -> SelectLocalState.live w md c l u -> excludes_locals (lc_frame l) K ->
+  (local_objects f = [] -> ls = []) -> SelectLocalState.live w md c first u -> excludes_locals (lc_frame first) K ->
   lfinal ge (layout_of md) l o -> same_exit (Returned (caller_pc s)) o -> objects_fit (m_regions m) ->
   SelectFileExit.packet r o -> Ledger.account w (call_memory c) m ->
   preservation w md c -> inline_space c ->
@@ -71,9 +72,9 @@ Theorem resume E w md {rt code} (a : addresses rt code) (mode : routing a) ge cu
     (pc <= j < pc + List.length (SelectSnapshotLines.finish (call_label c) res drop))%nat -> cut j = false) ->
   run_by mode (OutsideStep:=E) BufferEntry.owned (result E w ge) ge (layout_of md) cut rep c false l pc v.
 Proof.
-  intros s b f r l drop Member Laws Program Reach Path Plan Ctx Empty Live Excl Final Exit Fit Packet Account
+  intros s b f r l drop first Member Laws Program Reach Path Plan Ctx Empty Live Excl Final Exit Fit Packet Account
     Preserve Space Access Kind Out Return Loan Restore Same Words Pin Heap Links Lock Back Limit Pages Open.
-  destruct (RootEndLocals.end_locals_by w md ge c f st ls [] label [] j m fuel u pl rc K
+  destruct (RootEndLocals.end_locals_by w md ge c f st ls [] label xs j m fuel u pl rc K
     Program Member Laws Reach Plan Ctx Empty Live Excl) as [[Away _] Release].
   refine (ProviderReturn.resume_by E _ w md a mode ge cut rep c l pc v inner o K ro arr Preserve Space Access
     Kind Out Return Loan Restore Same Words Pin Heap Links Lock Back Limit Pages Open _).

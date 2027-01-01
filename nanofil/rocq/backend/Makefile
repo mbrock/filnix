@@ -504,7 +504,7 @@ AMD64 = Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Asm Amd64Xmm Amd64Tota
   BufferedDirectWide BufferedThunkFinish BufferedConvert BufferedBothExit \
   BufferedNested BufferedPlainExit BufferedPairExit BufferedDispatch \
   BufferedFinish BufferedTail BufferedLinks BufferedResult \
-  BufferedPop BufferedDelivery ProviderPop BufferedReturn BufferedLeave \
+  BufferedPop BufferedDelivery ProviderPop ProviderBottom BufferedReturn BufferedLeave \
   BufferedEnd BufferedOuter BufferedFixed \
   BufferedAfter BufferedCursorHeap BufferedCursorCall BufferedCursorPointer \
   BufferedCursorScalar BufferedConsume BufferedClearAfter BufferedClearPayload \

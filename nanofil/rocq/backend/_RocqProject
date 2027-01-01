@@ -2767,6 +2767,7 @@ BufferedResult.v
 BufferedPop.v
 BufferedDelivery.v
 ProviderPop.v
+ProviderBottom.v
 BufferedReturn.v
 BufferedLeave.v
 BufferedEnd.v

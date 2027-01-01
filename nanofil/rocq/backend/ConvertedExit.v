@@ -72,7 +72,7 @@ Proof.
     _ _ first u Nonempty Here Stay (straight md os Pieces x _ X eq_refl Clear) _ _).
   - rewrite Lines. refine (RootEntry.transport a c inner ge _ _ _ _ _ _ _ _
       (conj (proj1 Return) (conj (proj1 (proj2 Return)) Loan)) _ (fun _ _ _ H => H)).
-    refine (RootEnd.loads_by w md os rt a ge c inner x st (b_label b) (b_jump b) m fuel u xs K ro _ _ X Input Preserve Typed A _
+    refine (RootEnd.loads_by w md os rt a ge c inner x st [] (b_label b) (b_jump b) m fuel u xs K ro _ _ m eq_refl X Input Preserve Typed A _
       (fun p v o F G H M Bytes L S P W => Run p v o F G H M Bytes L S P W Skip)).
     intros key ptr Class Need Free Read d Slot. refine (Demand key ptr Class _ Free Read d Slot).
     rewrite <- Entry in Member. exact (ConvertedLive.erased _ _ _ _ _ _ (proj1 Program) Member Start Erased key Need).
