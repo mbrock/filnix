@@ -77,8 +77,9 @@ Local Ltac plain op := split; [exists (Basic op); split; [reflexivity|intros p z
   rewrite file_attempted_basic in Touch; discriminate]|].
 Local Ltac advance op := plain (Ordinary op); intro; exists l; split; [apply rt_refl|]; left; split; [reflexivity|].
 
+Variable own : function_call -> Memory.mem -> machine -> Z -> Z -> rights -> Prop.
 Lemma reject_ne u v tail pc : stack v = stack u -> flags v ZF = false ->
-  fragment result a c ge lo (guard_exit u) (ins0 "jne" [sym fail] :: tail) pc l v.
+  fragment_with own result a c ge lo (guard_exit u) (ins0 "jne" [sym fail] :: tail) pc l v.
 Proof.
   intros SP Flag. plain (Jump (Some CondNE) fail). intro h.
   assert (Step : file_step a h pc (ins0 "jne" [sym fail]) v = Some (Go dst,v)).
@@ -90,17 +91,17 @@ Qed.
 (** Only the nonzero case needs permission to read the header. The
     second test compares its type bits and the last compares its low
     48 bits with the address that arrived in RAX. *)
-Definition rejected u :=
+Definition rejected_with u :=
   let b := get_reg S64 RCX u in let word := read_at S64 (bytes u) (b-8) in
   b <> 0 -> 8 <= b /\ accessible S64 (b-8) u = true /\
-    (forall h, permitted FileCall.owned a lo c l (set_flags h (binary_flags BTest S64 b b) u)
+    (forall h, permitted own a lo c l (set_flags h (binary_flags BTest S64 b b) u)
       (ins "mov" "q" [mem (-8) "rcx";reg "rdx"])) /\
     (Z.land word special_type_mask <> function_bits \/ get_reg S64 RAX u <> Z.land word aux_pointer_mask).
 
-Lemma reject u pc : rejected u ->
-  fragment result a c ge lo (guard_exit u) (function_check fail) pc l u.
+Lemma reject_with u pc : rejected_with u ->
+  fragment_with own result a c ge lo (guard_exit u) (function_check fail) pc l u.
 Proof.
-  unfold rejected. set (b := get_reg S64 RCX u). set (word := read_at S64 (bytes u) (b-8)).
+  unfold rejected_with. set (b := get_reg S64 RCX u). set (word := read_at S64 (bytes u) (b-8)).
   intro Bad. unfold function_check. advance (IBinary BTest S64 (SReg RCX) RCX).
   plain (Jump (Some CondE) fail). intro h1.
   set (v := set_flags h (binary_flags BTest S64 b b) u).
@@ -159,6 +160,10 @@ Proof.
   apply (eq_trans E). apply Mask. split; [discriminate|reflexivity].
 Qed.
 End Guard.
+Definition rejected {rt code} (a:addresses rt code) c lo l := rejected_with a c lo l FileCall.owned.
+Lemma reject {result : FileCall.exit_contract} {rt code} (a:addresses rt code) c ge lo l fail dst (Target:label_pc code fail = Some dst) u pc :
+  rejected a c lo l u -> fragment result a c ge lo (guard_exit l fail u) (function_check fail) pc l u.
+Proof. exact (reject_with a c ge lo l fail dst Target FileCall.owned u pc). Qed.
 
 (** The three branches reach the same reporter. No jump passes a
     return point, and the reporter cannot resume the caller. *)

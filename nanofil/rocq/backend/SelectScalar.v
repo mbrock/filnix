@@ -61,27 +61,34 @@ Proof.
     unfold object_cap; try destruct (ro b); repeat split; intros; discriminate.
 Qed.
 
-Lemma original_header w md c l v K ro arrays lw cap u a n obj :
+Definition header_read m u a n := exists K ro arrays lw obj, heap_on K m ro arrays u /\
+  object_region lw (m_regions m) = Some obj /\
+  lower_on K m ro u (addr lw) (object_cap lw (ro lw)) /\ addr lw - 16 <= a /\ a+n <= addr lw.
+
+Section Header.
+Variable own : function_call -> Memory.mem -> machine -> Z -> Z -> rights -> Prop.
+Hypothesis grant_header : forall c m u a n, header_read m u a n -> own c m u a n Read.
+Lemma original_header_with w md c l v K ro arrays lw cap u a n obj :
   retained_on w md c l v K ro arrays -> lower_on K (lc_mem l) ro v (addr lw) cap ->
   object_region lw (m_regions (lc_mem l)) = Some obj -> cap = object_cap lw (ro lw) ->
   bytes u = bytes v -> mapped u = mapped v -> addr lw - 16 <= a -> a+n <= addr lw ->
-  FileCall.owned c (lc_mem l) u a n Read.
+  own c (lc_mem l) u a n Read.
 Proof.
-  intros H Root Found Eq B M Lo Hi. right. right. right. left. split; [reflexivity|]. exists K,ro,arrays,lw,obj. split.
+  intros H Root Found Eq B M Lo Hi. apply grant_header. exists K,ro,arrays,lw,obj. split.
   - apply (objects_at _ _ _ _ _ _ _ _ H u M). intros x _. now rewrite B,M.
   - split; [exact Found|]. rewrite <- Eq. split; [eapply lower_same; [reflexivity|exact M|now rewrite B|exact Root]|auto].
 Qed.
 
-Lemma header_owned rt w md c l v K ro arrays lw cap u a n :
+Lemma header_owned_with rt w md c l v K ro arrays lw cap u a n :
   retained_on w md c l v K ro arrays -> lower_on K (lc_mem l) ro v lw cap ->
   linked_lower rt ro lw cap -> data_cap cap -> lw <> 0 -> bytes u = bytes v -> mapped u = mapped v ->
   0 < n -> lw - 16 <= a -> a+n <= lw ->
-  FileCall.owned c (lc_mem l) u a n Read \/ singleton_read rt (mkMemoryAccess a n Read).
+  own c (lc_mem l) u a n Read \/ singleton_read rt (mkMemoryAccess a n Read).
 Proof.
   intros H Root [Link _] Data NZ B M Pos Lo Hi.
   assert (Original : forall i obj, lw = addr i -> object_region i (m_regions (lc_mem l)) = Some obj ->
-    cap = object_cap i (ro i) -> FileCall.owned c (lc_mem l) u a n Read).
-  { intros i obj -> Found Eq. eapply original_header; eassumption. }
+    cap = object_cap i (ro i) -> own c (lc_mem l) u a n Read).
+  { intros i obj -> Found Eq. eapply original_header_with; eassumption. }
   destruct Root as [[[Root _]|(b & obj & Found & _ & _ & Eq & Cases)]|[(f & E & _)|[(x & E & _)|(k & i & E & _)]]];
     [| |now destruct (proj1 Data f E)|now destruct (proj1 (proj2 Data) x E)|now destruct (proj2 (proj2 Data) k i E)].
   - destruct Root as [|b obj Found]; [contradiction|]. left. exact (Original b obj eq_refl Found eq_refl).
@@ -89,6 +96,12 @@ Proof.
     right. split; [reflexivity|]. split; [exact Pos|]. exists (lw-16).
     split; [exact (Link b Eq Ne)|]. cbn. lia.
 Qed.
+End Header.
+
+Lemma file_header c m u a n : header_read m u a n -> FileCall.owned c m u a n Read.
+Proof. intro H. right. right. right. left. now split. Qed.
+Definition original_header := original_header_with FileCall.owned file_header.
+Definition header_owned := header_owned_with FileCall.owned file_header.
 
 (** A positive span cannot fit in an empty object. Thus a successful
     check identifies an original object whose bytes the heap still owns. *)

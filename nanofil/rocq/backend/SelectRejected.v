@@ -55,15 +55,18 @@ Qed.
 (** An address with a function capability still fails if it points
     past the start of the function object. The link must associate
     the capability's name with the same address in both machines. *)
-Theorem rejected_operand {rt code} (a : addresses rt code) w md c ge lo l v K ro arrays u cap
+Section Guard.
+Variable own : function_call -> Memory.mem -> machine -> Z -> Z -> rights -> Prop.
+Hypothesis grant_header : forall c m u a n, header_read m u a n -> own c m u a n Read.
+Theorem rejected_operand_with {rt code} (a : addresses rt code) w md c ge lo l v K ro arrays u cap
     (NotOpaque : forall b, cap <> OpaqueFn b) :
   let lw := get_reg S64 RCX u in let addr := get_reg S64 RAX u in
   retained_on w md c l v K ro arrays -> lower_on K (lc_mem l) ro v lw cap ->
   linked_lower rt ro lw cap -> guard_operand lo l lw cap -> bytes u = bytes v -> mapped u = mapped v ->
   (forall n, cap = Fn n -> function_pointer ge n = Some (mkPtr lw (Fn n))) ->
-  function_check_res ge (mkPtr addr cap) = Some (RTrap NotAFunction) -> rejected a c lo l u.
+  function_check_res ge (mkPtr addr cap) = Some (RTrap NotAFunction) -> rejected_with a c lo l own u.
 Proof.
-  intros lw addr Held Root Link Current Bytes Map Global Bad. unfold rejected. fold lw addr. intro NZ.
+  intros lw addr Held Root Link Current Bytes Map Global Bad. unfold rejected_with. fold lw addr. intro NZ.
   pose proof (retained_heap _ _ _ _ _ _ _ _ Held) as Heap.
   assert (Low : 8 <= lw) by (destruct (lower_range_on _ _ _ _ _ _ _ Heap Root) as [[E _]|[E _]]; lia).
   split; [exact Low|].
@@ -84,7 +87,7 @@ Proof.
     split; [unfold accessible; rewrite Map; exact (aux_mapped _ _ _ _ Header)|]. split.
     + intro h. exists (Basic (Ordinary (ILoad S64 (mkAddress RCX (-8)) RDX))). split; [reflexivity|].
       intros p z r Touch. rewrite file_attempted_basic in Touch. injection Touch as <- <- <-. rewrite Addr.
-      destruct (header_owned rt w md c l v K ro arrays lw cap (set_flags h (binary_flags BTest S64 lw lw) u)
+      destruct (header_owned_with own grant_header rt w md c l v K ro arrays lw cap (set_flags h (binary_flags BTest S64 lw lw) u)
         (lw-8) 8 Held Root Link Data NZ Bytes Map ltac:(lia) ltac:(lia) ltac:(lia)) as [Own|Singleton].
       * now left.
       * right. left. right. now left.
@@ -99,3 +102,5 @@ Proof.
       intro E. unfold function_check_res in Bad. cbn [ptr_cap] in Bad. rewrite (Global n eq_refl) in Bad.
       cbn [ptr_addr] in Bad. rewrite E,Z.eqb_refl in Bad. discriminate.
 Qed.
+End Guard.
+Definition rejected_operand {rt code} (a : addresses rt code) := rejected_operand_with FileCall.owned file_header a.

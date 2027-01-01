@@ -1,11 +1,11 @@
-(** A call through a pointer can start in a fixed function or in a
-    function that received a packet. The fixed case already follows
-    from the image checks. The two packet cases must work before the
-    caller can use the return cursor that depends on them. *)
+(** A function that received its arguments in a packet can call through
+    a pointer. The image checks cover a failed function check. If it
+    succeeds, the proof still needs a rule for each possible target:
+    the same file, another compiled file or a library. *)
 From Stdlib Require Import List Bool.
 From Nanofil Require Import Values.
 From Backend Require Import SelectTerms SelectRuntime SelectCrossEdge FunctionImage ImageViews.
-From Backend Require Joint JointFamilies MixedCalls LocalSafety PointerFixedJoin Rows Indirect
+From Backend Require Joint JointFamilies MixedCalls LocalSafety PointerFixedJoin PacketPointer PacketPointerRows Indirect
   DirectManifest NextChoice Ownership Resolution Placement ImageBuild PacketManifest DirectEntry
   ImageEnvironment FixedActivation SelectReturn ImageExtended PacketRoot BufferedOrigin DirectBuild
   DirectGrants PrivateHeap JointBuildFacts MarkRoute LocalNested JointRoot PointerImage.
@@ -47,9 +47,8 @@ Theorem supplied_image_at_label :
   Joint.RuntimeAtChild_roots (extra:=extra) raw units V providers locate relocate start first ->
   Joint.Supply_roots (extra:=extra) raw units V providers locate relocate library provide marks start first ->
   (JointFamilies.BeforeRows (extra:=extra) arms raw locate units relocate V providers library provide marks start first ->
-   forall linked services,
-     Rows.adapter (extra:=extra) pointer raw locate units relocate V providers start first linked services pointer /\
-     Rows.buffered (extra:=extra) pointer raw locate units relocate V providers start first linked services pointer) ->
+   forall linked services i D kind, PacketPointer.instruction (extra:=extra) (arms:=arms)
+     raw locate units relocate V providers marks start first linked services i D kind) ->
   ImageExtended.safe_extended_roots (extra:=extra) files locate units relocate V L start first.
 Proof.
   intros T base source listing points count Accepted choose H unit_at patches pairs V providers library provide marks start first pointer abort
@@ -66,9 +65,11 @@ Proof.
     split; [exact (JointRoot.laws _ _ _ _ _ Reserve)|]. split; [exact Providers|]. split; [exact Inventory|].
     split; [exact Conditions|]. split; [exact Loans|]. split; [exact Load|]. split; [exact Runtime|].
     split; [exact Supply|]. split; [exact (Protect Checked Providers Good)|]. split; [intros; reflexivity|exact I]. }
+  pose proof (PacketPointerRows.both (extra:=extra) (arms:=arms) raw locate units relocate V providers
+    library provide marks start first Packets Early) as Handlers.
   destruct (MixedCalls.combine raw locate units relocate V providers library provide marks pointer abort Need (conj Good Checked) start first Words
     (fun linked services => conj (PointerFixedJoin.fixed raw locate units relocate V providers library provide marks start first Early linked services)
-      (Packets Early linked services))) as (_ & Dynamic & Resume).
+      (Handlers linked services))) as (_ & Dynamic & Resume).
   exact (PointerImage.supplied_image_at_label (extra:=extra) T base source listing points count Accepted choose H unit_at patches pairs V providers
     library provide marks start first arms (Resume Early) Dynamic Resolve Place Providers Inventory Conditions Library Services Honest Fixed Outside
     Globals Space Maps Loans Roots Reserve Load Runtime Supply).

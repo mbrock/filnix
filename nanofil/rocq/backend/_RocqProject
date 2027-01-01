@@ -2990,4 +2990,10 @@ LocalOnlyShort.v
 LocalPromoted.v
 LocalMiss.v
 PointerFixedJoin.v
+PacketPointer.v
+PacketLoads.v
+PacketReject.v
+PacketPointerBridge.v
+PacketPointerSegment.v
+PacketPointerRows.v
 MixedImage.v
