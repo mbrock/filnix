@@ -1,6 +1,6 @@
-(** A call that passes more than four words uses the stack. The packet
-    check covers that space, and the file's strong label keeps the call
-    local. The child returns to the same converted [[frame]]. *)
+(** A converted caller must leave room for the child even when all
+    arguments fit in registers. A strong label keeps the call local,
+    and the child returns to the same converted [[frame]]. *)
 From Stdlib Require Import List Bool String ZArith Relations.
 From Stdlib Require Fin.
 From Nanofil Require Import Term Syntax Semantics ExternalMachine.
@@ -17,7 +17,7 @@ Definition entry x := match action x with
   | _ => true end.
 
 Definition accepts md listing x := RemoteRows.simple_row x ||
-  (fam_call_for true md x && BufferedCallRow.wide_call x && forallb (ImageLocalBindings.local_line listing) (emitted x)).
+  (fam_call_for true md x && BufferedCallRow.call_space md x && forallb (ImageLocalBindings.local_line listing) (emitted x)).
 
 Definition checked md listing f := forallb entry (items md) && RemoteRows.checked md f (accepts md listing).
 
@@ -51,12 +51,12 @@ Proof.
   apply andb_true_iff in Check as [Entries Rows].
   pose proof First as (_ & [x Site] & _ & _ & Name & _). pose proof Site as (X & Fn & _).
   pose proof (RemoteRows.current _ _ _ _ Rows X (eq_trans (eq_sym Fn) Name)) as Ok.
-  unfold accepts in Ok. apply orb_true_iff in Ok as [Simple|Wide].
+  unfold accepts in Ok. apply orb_true_iff in Ok as [Simple|LocalCall].
   - refine (ConvertedChild.inject E w md os a m ge c ys call _ (fun _ _ _ _ H => or_introl H) l p u
       (RemoteRows.simple_step E w md os rt a m ge c ys call K ro words rc Built Program Out Honest Stable Ready Labels Support x l p u Reach First Site Simple)).
-  - apply andb_true_iff in Wide as [Pair Lines]. apply andb_true_iff in Pair as [Call Width].
+  - apply andb_true_iff in LocalCall as [Pair Lines]. apply andb_true_iff in Pair as [Call Space].
     apply ConvertedChild.local_call.
-    refine (ConvertedInvoke.call E w md os a ge c ys m x call K ro words rc l p u Honest Built Labels Program Ready _ Call Width Site _ First).
+    refine (ConvertedInvoke.call E w md os a ge c ys m x call K ro words rc l p u Honest Built Labels Program Ready _ Call Space Site _ First).
     + intros i f pl ctx act Hit Kind Fixed. pose proof (proj1 (forallb_forall _ _) Entries _ Hit) as Good.
       destruct Kind as [->| ->]; cbn [entry fam_entry action fn lowered context] in Good; now rewrite Fixed in Good.
     + intros line InLine. apply Local. exact (proj1 (forallb_forall _ _) Lines _ InLine).

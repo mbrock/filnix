@@ -45,20 +45,19 @@ Proof.
   - rewrite Same. exact (proj1 (proj2 Old)).
 Qed.
 
-(** When the arguments need stack slots, the packet check already
-    bounds the child's frame and argument area together. This case
-    needs no depth table from an ordinary entry. *)
+(** The packet or the child's allocated frame supplies the stack
+    bound. Neither case needs a depth table from an ordinary entry. *)
 Theorem call (mode : routing a) x site0 K ro words rc l pc u :
   honest w rt -> force_pieces (module_code_allocated md) = Some os -> unique_labels (output_lines os) = true ->
   program_ok md ge -> MissEntry.entry w md c K ro site0 ys words rc ->
   (forall i f pl ctx act, In (Item i f pl ctx act) (items md) -> (act = Entry \/ act = PrivateEntry) ->
     variadic_func f = false -> entry_ok f pl ctx = true) ->
-  fam_call_for true md x = true -> BufferedCallRow.wide_call x = true -> site os md x l pc ->
+  fam_call_for true md x = true -> BufferedCallRow.call_space md x = true -> site os md x l pc ->
   stays_on mode (emitted x) -> ConvertedCut.first E w md os a ge c ys c l pc u ->
   run_by mode (OutsideStep:=E) BufferEntry.owned (ConvertedDelivery.returned E w ge site0) ge (layout_of md)
     (cuts os md) (rep os md nested) c false l pc u.
 Proof.
-  intros Honest Built Unique Program Entry0 Checks Call Wide Site Stay
+  intros Honest Built Unique Program Entry0 Checks Call Space Site Stay
     (_ & _ & Start & CS & Name & Control & Actual & Replay & Account & Spare & Backed & Roots & root & Anchor & Active).
   pose proof Entry0 as ((Parent & Label & _ & Public & Preserve & _) & _ & _ & _ & _ & NoLoc & _ & _ & Upper & _ & _ &
     (Low & Apart & Pages) & _ & Parents & _).
@@ -67,7 +66,7 @@ Proof.
       _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & Restored & _). exact (proj1 Restored). }
   refine (BufferedCallRow.call_body w md os a ge Exit mode Honest Built Unique Checks x c l pc u root nested Call Site Start _
     (running w md os a root l pc u Control (ex_intro (fun s => active_frame w md os a root s l u) _ Active) Start)
-    (or_introl NoLoc) (or_introl Wide) _ Stay).
+    (or_introl NoLoc) (or_introl Space) _ Stay).
   2: { intros next Path. exact (proj1 (ConvertedLive.typed _ _ _ _ _ _ _ _ _ _ _ Program Entry0
     (RemoteReplay.local _ _ _ _ _ _ _ _ Program Parent Replay Path))). }
   destruct Anchor as (pl & addr & resume & Plan & Zero & Fresh & Child & Return & Lookup & NoCuts & Loan & Saved & Old & Meta & Links & Bytes).

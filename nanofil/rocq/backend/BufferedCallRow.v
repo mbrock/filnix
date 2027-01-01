@@ -76,11 +76,20 @@ Proof.
     do 2 eexists. eapply SelectMixed.scalar; [exact Width|exact Word|exact RestArgs]. }
   exact (Packet args (incl_refl _) Input).
 Qed.
-(** The call starts at its first instruction. A return to the same item
-    resumes inside it and follows the separate pending-result rule. *)
-Definition wide_call x := match action x with
+(** A wide packet already checks the stack space for the child. A
+    register-only call still needs room for the return address and
+    saved frame pointer before the child can check its stack limit. *)
+Definition call_space x := match action x with
   | Instruction _ _ _ op => match decode_scalar op with
-    | Some (_,_,_,_,args) => Nat.ltb 4 (List.length (Abi.fast_args args))
+    | Some (_,_,name,_,args) =>
+        if Nat.ltb 4 (List.length (Abi.fast_args args)) then true else
+        match find_direct name md with
+        | Some (Semantics.Defined g) => match Abi.lower_function sy g with
+          | Some pl => match allocated_context sy g pl with
+            | Some ctx => depth ctx + 16 <=? stack_slack
+            | None => false end
+          | None => false end
+        | _ => false end
     | None => false end
   | _ => false end.
 
@@ -92,7 +101,7 @@ Theorem call_body {result : FileCall.exit_contract} (LocalExit : SelectCall.loca
   forall x c l pc u base after, fam_call_for true md x = true -> site os md x l pc ->
   item_start os md pc -> BufferedInvoke.launch w md os a ge base c l u after ->
   phase w md os a base l pc u -> (local_objects (call_function c) = [] \/ call_function base = call_function c) ->
-  (wide_call x = true \/ forall g spec, In (IFunc g) md -> function_interface (Abi.module_symbols md) g = Some spec ->
+  (call_space x = true \/ forall g spec, In (IFunc g) md -> function_interface (Abi.module_symbols md) g = Some spec ->
     Amd64AuditWorld.stack_depth (bounds spec) <= limit (call_machine c)) ->
   (forall next, local_path ge lo [] l next -> located_operands lo next) ->
   stays_on route (emitted x) ->
@@ -104,7 +113,7 @@ Proof.
   pose proof (BufferedAccess.public _ _ _ _ Setup) as Ready.
   unfold fam_call_for in Ok. destruct (action x) as [| |ord eb off op| |] eqn:Act; try discriminate.
   destruct (decode_scalar op) as [[[[[idx d] name] sig] args]|] eqn:Dec; [|discriminate].
-  unfold wide_call in SpaceAt. rewrite Act,Dec in SpaceAt.
+  unfold call_space in SpaceAt. rewrite Act,Dec in SpaceAt.
   apply decode_spec in Dec. subst op. set (op := scalar_op idx d name sig args) in *.
   destruct (nth_error _ _) as [b|] eqn:B; [|discriminate].
   rewrite !andb_true_iff,Z.eqb_eq in Ok. destruct Ok as [[[[[[[Eligible Linked] Depth] Dest] Input] Support] Source] Callee].
@@ -189,7 +198,10 @@ Proof.
   { destruct (packet_target_spec _ _ _ _ _ _ PacketTest) as [[Short Shim]|(Mode & Bound & Direct)].
     - assert (Zero : pop = 0) by now apply SelectDirectPacket.short_packet.
       split; [left; lia|]. split; [unfold stack_slack; lia|]. split.
-      + destruct SpaceAt as [Wide|SpaceAt]; [apply Nat.ltb_lt in Wide; lia|].
+      + destruct SpaceAt as [Room|SpaceAt].
+        { destruct (Nat.ltb _ _) eqn:Wide; [apply Nat.ltb_lt in Wide; lia|].
+          unfold sy in Room. rewrite Find,Lower,Alloc in Room. apply Z.leb_le in Room.
+          pose proof (proj1 (BufferedAccess.limits _ _ _ Ready)) as Low. lia. }
         pose proof (SpaceAt g (from_plan pl (rc_cx ctx))
           (Steps.find_direct_in _ _ _ Find) ltac:(unfold function_interface,selected_emitter; now rewrite Lower,Protocol,Alloc)) as Space.
         change (depth ctx + 8 + 16 <= limit (call_machine c)) in Space. lia.
