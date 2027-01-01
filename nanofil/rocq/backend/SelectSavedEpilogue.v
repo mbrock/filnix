@@ -1,7 +1,7 @@
 (** A buffered return writes to the caller's stack before it restores
     the callee's saved registers. The caller's loan bounds the writes.
-    The callee's frame bounds the reads, including the final return
-    address. We check both against the outer call's [[stack]]. *)
+    The callee's [[frame]] bounds the reads, including the final return
+    address. We check both against the outer call's stack. *)
 From Stdlib Require Import List String ZArith Bool Lia Relations.
 From Nanofil Require Import Term Maps Syntax Values Memory Semantics.
 From Backend Require Import Asm Plan Layout Emit Regs Amd64Word Amd64Memory Amd64Machine
