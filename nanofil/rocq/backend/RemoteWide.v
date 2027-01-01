@@ -9,6 +9,7 @@ From Backend Require Import Asm Regs Amd64Machine Amd64Flow Amd64Procedure Amd64
   Amd64Compiled Amd64Labels Amd64AuditCompiler SelectDriver Located SelectFamilies SelectInv.
 From Backend Require BufferedStoreRetained BufferedCallRow BufferedBase RemoteRows RootBridge SelectRun RemoteLoad RemoteForward BufferedPlain
   SelectAdjust SelectAddress BufferedPositionRows SelectForwardForm SelectStoreForm ImageViews FixedActivation BufferedOrigin
+  ImageExtended NativeEntry
   ConvertedLocal ConvertedChild ConvertedInvoke ConvertedReturn ConvertedResume ConvertedScalar ConvertedBranch ConvertedCut
   ConvertedDelivery BufferEntry MissEntry ImageLibraryLines ImageLocalBindings ImagePolicy RemoteCursor RootProvider.
 Import ListNotations.
@@ -45,6 +46,60 @@ Proof.
   unfold FixedActivation.admission in Initial. destruct (BufferedOrigin.fixed_buffer first).
   - exact (BufferedOrigin.scalar _ _ _ (proj1 (proj2 Initial))).
   - exact (SelectRuntime.payload_stable _ _ _ Initial).
+Qed.
+
+(** A call saves the current thread pointer with its caller. The entry
+    protocol gives the child the same pointer, even when an adapter
+    changes the arguments. A return restores the saved caller. *)
+Lemma history_tls {count : nat} {extra} (files : Fin.t count -> file) locate units relocate V L start first
+    log rest i caller D c how :
+  ImageExtended.explains_extended_roots (extra:=extra) files locate units relocate V L start first log rest i caller D c how ->
+  tls (call_machine c) = tls (call_machine first) /\
+  Forall (fun fh => tls (call_machine (parent (fst fh))) = tls (call_machine first)) rest.
+Proof.
+  induction 1; cbn zeta in *.
+  1: split; [reflexivity|constructor].
+  all: destruct IHexplains_extended_roots as [Now Saved].
+  all: try solve [split; [exact Now|constructor; [exact Now|exact Saved]]].
+  all: try solve [apply Forall_cons_iff in Saved as [Top Rest]; exact (conj Top Rest)].
+  all: split; [|constructor; [exact Now|exact Saved]].
+  - destruct H1 as (_ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & (_ & _ & _ & _ & _ & _ & TLS & _) & (_ & _ & Base & _) & _).
+    now rewrite Base,Now in TLS.
+  - destruct H0 as [(_ & _ & _ & _ & _ & _ & _ & (_ & _ & _ & _ & _ & _ & TLS & _) & (_ & _ & Base & _)) _].
+    now rewrite Base,Now in TLS.
+  - destruct H0 as (_ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & (_ & _ & Base & _) & (_ & _ & _ & _ & _ & TLS & _) & _).
+    now rewrite Base,Now in TLS.
+  - destruct H0 as [i D origin how p u j q site b xs ys m F thread d A B w k child Route Ask].
+    destruct Ask as (_ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & (_ & _ & _ & [(_ & _ & Base & _) _] & _ & _ & (_ & _ & _ & _ & _ & _ & TLS & _)) & _).
+    now rewrite Base,Now in TLS.
+  - destruct H0 as (raw & site & cfg & F & ys & words & fr & Ask & _ & -> & _).
+    destruct Ask as (_ & _ & _ & _ & _ & xs & g & symbol & sig & thread & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ &
+      _ & _ & _ & _ & _ & _ & _ & _ & _ & [(_ & _ & Base & _) _] & (_ & _ & _ & _ & _ & TLS & _) & _).
+    now rewrite Base,Now in TLS.
+  - destruct H0 as [i p u j q D o how site b xs m F thread d name A B w k child _ _ Ask _
+      |i p u j q D o how site b xs m F thread d A B w k child _ Ask _ _
+      |i p u j q D o how site b xs m F thread d r A B w k child _ Ask _ _ _].
+    + destruct Ask as (_ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & (_ & _ & _ & _ & _ & _ & TLS & _) & [(_ & _ & Base & _) _] & _).
+      now rewrite Base,Now in TLS.
+    + destruct Ask as (_ & _ & _ & _ & _ & _ & _ & (_ & _ & _ & _ & _ & _ & TLS & _) & [(_ & _ & Base & _) _] & _).
+      now rewrite Base,Now in TLS.
+    + destruct Ask as (_ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & [(_ & _ & Base & _) _] & (_ & _ & _ & _ & _ & TLS & _) & _).
+      now rewrite Base,Now in TLS.
+Qed.
+
+Lemma linked_stores {count : nat} {extra} (files : Fin.t count -> file) locate units relocate V L start first i D c how :
+  FixedActivation.admission (ImageViews.at_file V start) (files start) first ->
+  NativeEntry.called_at_roots (extra:=extra) files locate units relocate V L start first i D c how ->
+  BufferedStoreRetained.scalar (ImageViews.active_world V i D) c /\
+  BufferedStoreRetained.pointer (ImageViews.active_world V i D) c.
+Proof.
+  intros Initial (log & rest & p & _ & _ & Why).
+  pose proof (proj1 (history_tls _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ Why)) as TLS.
+  split; [exact (initial_scalar _ _ _ _ _ _ _ Initial TLS)|].
+  unfold BufferedStoreRetained.pointer. rewrite TLS.
+  unfold FixedActivation.admission in Initial. destruct (BufferedOrigin.fixed_buffer first).
+  - exact (BufferedOrigin.pointer _ _ _ (proj1 (proj2 Initial))).
+  - exact (SelectRuntime.pointer_stable _ _ _ Initial).
 Qed.
 
 Definition child_with_stores x := child_row x || match local_objects (fn x) with
