@@ -3359,6 +3359,9 @@ SelectSavedBody.v
 SelectSavedMap.v
 SelectBufferCall.v
 SelectSavedSend.v
+SelectSavedProgress.v
+SelectBufferItems.v
+SelectBufferItemsRun.v
 SelectDataChecks.v
 SelectValidExit.v
 SelectBranchChecks.v
