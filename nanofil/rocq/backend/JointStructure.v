@@ -11,7 +11,7 @@ From Backend Require DirectGetter DirectManifest Dispatch Joint JointItems Libra
   NextChoice PacketChoice ScalarInventory SelectLocalBudget SelectObligations ServiceImageJoin WeakTarget.
 From Backend Require Amd64AuditCompiler Amd64EncodeLabels DirectFrame Encode GetterSource Gimso
   ImageEnvironment SelectGetterLink SelectPlain SelectRetains SelectScope SelectValidated.
-From Backend Require SelectGetterForm SelectGetterItems SelectGetterRun SelectGetterSymbols WeakFile.
+From Backend Require SelectGetterConverse SelectGetterForm SelectGetterItems SelectGetterRun SelectGetterSymbols WeakFile.
 Import ListNotations.
 
 (** The file checker accepts both forms of a signature in one test.
@@ -222,18 +222,40 @@ Proof.
     now rewrite (Empty _ (nth_error_In _ _ (proj1 (SelectWindows.item_facts _ _ X))) Var).
 Qed.
 
-(** A silent instruction emits no code. The ordinary dispatch proof
-    covers arithmetic, memory operations and branches. For the other
-    instructions we need the actual binding or return convention. *)
+(** A request that stays in the file needs a call rule or a provider
+    for the address it fetches. A request that leaves the file must
+    leave no return address inside the item. *)
 Definition route x := match choose x with
   | Joint.reject => False
-  | Joint.internal => fam_silent x = false -> Dispatch.handles md x = false ->
-      dyn i os x = true \/
-      fam_return x = true \/
-      (SelectGetterForm.fam_get md x = true /\
-        match SelectGetterRun.external_name x with Some n => provide i n = true | None => True end) \/
-      fam_call_for true md x = true
+  | Joint.internal => dyn i os x = true \/
+      match SelectGetterRun.external_name x with Some n => provide i n = true | None => False end
   | _ => resumes os md x = [] end.
+
+(** None of the ordinary instruction rules can take the place of a
+    call rule. A call through the public entry also cannot use the
+    rule for calling a local implementation, even inside a copy filter. *)
+Local Lemma routed x : needs_route x = true -> family_with true true md x = true ->
+  fam_silent x = false /\ Dispatch.handles md x = false /\ fam_return x = false /\
+  fam_call_for true md x = false /\
+  SelectGetterForm.fam_get md x = match SelectGetterRun.external_name x with Some _ => true | None => false end.
+Proof.
+  destruct x as [ord f pl rc a]. unfold needs_route,PacketChoice.packet_request. cbn [action].
+  destruct a as [| |j eb off op|j [l phis ops jump]|]; try discriminate.
+  - destruct (decode_named (unmark op)) as [[[[idx d] [|n sig]] args]|] eqn:Dec.
+    2: { intros _ _. destruct op as [k [inst|[|h tail]]|]; try discriminate.
+         destruct h; try discriminate; try solve [destruct j; repeat split].
+         cbn [unmark] in Dec. pose proof (named_spec _ _ _ _ _ Dec) as Shape.
+         injection Shape as -> ->. destruct j; repeat split; unfold fam_call_for,decode_scalar; cbn [action]; now rewrite Dec. }
+    all: destruct op as [k [inst|[|h tail]]|]; try discriminate;
+      destruct h; try discriminate; destruct tail as [|h tail]; try discriminate;
+      destruct h; try discriminate.
+    all: try solve [destruct tail as [|h tail]; [discriminate|]; destruct h; try discriminate;
+      destruct r,j; repeat split].
+    all: destruct g,tail; try discriminate; intros _ Family; destruct j; repeat split;
+      (eapply SelectGetterConverse.only_getter; [reflexivity|exact Family]).
+  - cbn [eb_jump]. destruct jump as [p| |]; try discriminate. destruct p; try discriminate.
+    intros _ _. destruct j; repeat split.
+Qed.
 
 Section Compiled.
 Hypothesis Valid : valid md = Some true.
@@ -306,22 +328,22 @@ Proof.
   rewrite !andb_true_iff,(common _ _ Member).
   destruct (family_with true true md x) eqn:Family; [|intuition discriminate].
   rewrite (entry _ Member Family).
-  assert (Auto : needs_route x = false -> route x).
-  { intro No. destruct (no_request md x No) as [R Thunk]. unfold route,choose,Joint.choose_route.
+  destruct (needs_route x) eqn:Need.
+  - unfold route. destruct (choose x); try solve [destruct (resumes os md x); intuition discriminate].
+    destruct (routed _ Need Family) as (Silent & Plain & Return & Call & Get).
+    rewrite Silent,Plain,Return,Call,!andb_false_l,!orb_false_r,orb_true_iff,(getter _ Member),Get.
+    destruct (SelectGetterRun.external_name x); intuition discriminate.
+  - destruct (no_request md x Need) as [R Thunk]. unfold choose,Joint.choose_route.
     cbn [NextChoice.image program]. fold md. unfold Joint.outside,fam_free,thunk_family,thunk_for.
-    rewrite !Thunk,andb_false_r,R. intros Silent Plain.
-    destruct (independent _ _ No Family Silent Plain) as [Return|[Call|[Get Local]]]; auto.
-    right. right. left. rewrite Local. now split. }
-  assert (Needed : (needs_route x = true -> route x) <-> route x) by (destruct (needs_route x); intuition).
-  rewrite Needed. unfold route.
-  destruct (choose x); try solve [destruct (resumes os md x); intuition discriminate].
-  cbn [NextChoice.image code]. fold listing. rewrite !orb_true_iff,!andb_true_iff.
-  assert (Compiled : Gimso.compiles_to_amd64 md listing).
-  { exists os. rewrite Same. now repeat split. }
-  pose proof (binding _ _ _ true Valid Compiled Member) as Local.
-  pose proof (ServiceImageJoin.local_return x) as Return.
-  rewrite (getter _ Member).
-  destruct (fam_silent x),(Dispatch.handles md x); intuition discriminate.
+    rewrite !Thunk,andb_false_r,R.
+    cbn [NextChoice.image code]. fold listing. rewrite !orb_true_iff,!andb_true_iff.
+    assert (Compiled : Gimso.compiles_to_amd64 md listing).
+    { exists os. rewrite Same. now repeat split. }
+    pose proof (binding _ _ _ true Valid Compiled Member) as Local.
+    pose proof (ServiceImageJoin.local_return x) as Return.
+    rewrite (getter _ Member).
+    destruct (fam_silent x) eqn:Silent,(Dispatch.handles md x) eqn:Plain; try solve [intuition discriminate].
+    destruct (independent _ _ Need Family Silent Plain) as [Ret|[Call|[Get Here]]]; try rewrite Here; intuition discriminate.
 Qed.
 
 (** The driver omits a function from the item list if it could not
