@@ -192,7 +192,7 @@ Proof.
   destruct (recover a w md outer base g lf rs cs Ptr (continuation _ _ _ _ _ _ _ _ Frame))
     as (k & Protocol & c & pc & parent & before & l & x & v & ls & args & dest & PC & _ & Low & Ctx & _ & Old &
       Fn & Pending & Callers & Caller & Borrow & Map & Live & Framed & [N Small] & Packet & Passed & Push & Anchor &
-      Room & Susp & Place & Site).
+      Room & Susp & Place & Nest & Site).
   rewrite (ResultRow.plan_return _ _ _ Plan),Buf in Protocol. injection Protocol as <-.
   injection Pending as <-. subst g cs pc base.
   destruct Site as (idx & tag & ch & payload & reads & block & eb & b & pre & group & post & off & Saved & X & Act &
@@ -214,7 +214,7 @@ Proof.
   rewrite Saved in Cont. subst lf.
   destruct (dispatch a mode result outside w md ge allow outer parent c l before n u m rs args idx payload reads tag ch fuel
     x block eb b pre group post off (lf_locals (lc_frame l)) v p r blk sent st child_locals label left right hs next
-    Built X G Act B E Aligned Prefix Pick Head Call Lower Push Live Plan Alloc Buf Block Row Jump Origins Program Ready
+    Built X G Act B E Aligned Prefix Pick Head Call Lower Push Live Nest Plan Alloc Buf Block Row Jump Origins Program Ready
     External Origin Path Replay Back Control ltac:(destruct Frame; constructor; assumption) Roots Local Bank)
     as (after & t & events & target & Done).
   now exists after,t,events,target,(S site).

@@ -10,7 +10,8 @@ From Backend Require Import Asm Plan Abi Layout Emit Regs Amd64Word Amd64Memory 
   SelectReturn SelectEntry SelectInstall SelectHomes SelectDriver SelectInv SelectMap SelectRetained
   SelectCall ResultArea ResultExit SelectBuffer SelectRuntime SelectCopy SelectWindows SelectLayout Fuse Amd64LoopGuard.
 From Backend Require SelectSavedBody SelectSavedBuffer SelectSavedSend SelectSavedMap SelectSavedSuspend SelectSavedOpen
-  SelectSuspended SelectPoll SelectFamilies SelectMapEntry SetjmpExit LocatedLive SelectForwardWindow ResultRow SelectLocalState.
+  SelectSuspended SelectPoll SelectFamilies SelectMapEntry SetjmpExit LocatedLive SelectForwardWindow ResultRow SelectLocalState
+  SelectLocalPrefix SelectLibraryRoom Amd64ByteOpenLookup.
 Import ListNotations.
 Local Open Scope list_scope.
 Local Open Scope Z_scope.
@@ -239,7 +240,9 @@ Definition linked w md os rt (a : addresses rt (output_lines os)) outer c next s
 
 (** The caller and the callee use the same outer grant. Each machine
     that reaches the named entry carries both the saved continuation
-    and the evidence for the callee's first block. *)
+    and the evidence for the callee's first block. A callee with locals
+    witnesses nesting directly. Only an outer caller with declarations
+    left after a call to a function without locals needs the module test. *)
 Theorem through {result : FileCall.exit_contract} w md os rt (a : addresses rt (output_lines os)) ge
     x outer parent st locals cs b pre lead res g args rest m fuel u eb idx payload reads tag n ch pc K ro arrays :
   let call := Call res (Global (fn_name g)) args in let sy := module_symbols md in
@@ -269,7 +272,9 @@ Theorem through {result : FileCall.exit_contract} w md os rt (a : addresses rt (
       line_at a (caller_pc raw) = Some (S site) /\
       child result w md os rt a ge outer l (call_machine parent) u K ro arrays rc c n ws site i p r next /\
       (forall rs, res = CTuple rs -> pc = start os x -> buffered_site md x g n args rs saved l ->
-        SelectLocalState.live w md outer l u -> linked w md os rt a outer c next site))
+        SelectLocalState.live w md outer l u ->
+        (local_objects g = [] -> fn x = call_function outer -> SelectLocalPrefix.declarations rest <> [] ->
+          SelectLibraryRoom.nesting md = true) -> linked w md os rt a outer c next site))
       (lines ++ [area_call (fn_name g) tag]) pc l u.
 Proof.
   intros call sy l saved rc ws lines site name actions Program Built Unique Member Plain X Block Split Skip EB At Lower Here Framed Small
@@ -295,7 +300,7 @@ Proof.
   pose proof (enter (result:=result) w md os rt a ge outer l (call_machine parent) u K ro arrays (lowered x) rc saved (mkPending res None)
     (mkFunctionCall name g xs m raw) n ws site tag i p r im first bs fuel V Built Ready Honest State Back Heap Slots Live Caller Plan Ctx Framed
     eq_refl eq_refl Suffix eq_refl N Small Packet Run Pair Member Plain Low Alloc Ret Blocks Fits Image Test Origin Params Free Check) as Child.
-  split; [exact Child|]. intros rs Tuple Place Site Local.
+  split; [exact Child|]. intros rs Tuple Place Site Local Nest.
   set (c := mkFunctionCall name g xs m raw) in *.
   destruct Child as (_ & _ & _ & _ & _ & _ & _ & (v & links & _ & Passed & Entered & Push & Floor & Susp & Chain' & Count) & _).
   set (addr := address_of a (S site)) in *. set (base := push_address (taken v) addr) in *.
@@ -325,5 +330,13 @@ Proof.
     split; [reflexivity|]. split; [now rewrite Tuple|]. split; [reflexivity|]. split; [reflexivity|].
     split; [exact Borrow|]. split; [exact Back|]. split; [exact Local|]. split; [exact Framed|].
     split; [now split|]. split; [exact Packet|]. split; [exact Passed|]. split; [exact Push|].
-    split; [reflexivity|]. split; [exact Room|]. split; [exact Susp|]. split; [unfold site; now rewrite Place|exact Site].
+    split; [reflexivity|]. split; [exact Room|]. split; [exact Susp|]. split; [unfold site; now rewrite Place|].
+    split; [|exact Site]. intros Has Later.
+    destruct (proj1 (proj2 (Local Has))) as [Outer|Nested]; [|exact Nested].
+    destruct (local_objects g) eqn:Objects.
+    + exact (SelectLibraryRoom.nesting_sound md (fn x) Caller Has (Nest eq_refl Outer Later)).
+    + exists (fn x),b,g,res,args. split; [exact Caller|]. split; [exact Block|]. split; [exact Member|].
+      split; [rewrite Objects; discriminate|]. left. exists (fn_name g). split.
+      * rewrite Split. apply in_or_app. right. apply in_or_app. right. now left.
+      * exact (Amd64ByteOpenLookup.valid_member_direct _ _ V Member).
 Qed.

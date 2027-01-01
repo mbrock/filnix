@@ -518,6 +518,7 @@ Definition buffered_case c s f lf pd cs (prior : machine -> Prop) :=
     (8 <= stack v)%Z /\
     suspended md (call_machine c) cs (call_machine parent) before ls rc (buffer_shift (call_machine inner)) (buffer_shift (call_machine inner)) /\
     pc = S (start outputs x + S (List.length (ResultArea.area_setup rc n ws))) /\
+    (local_objects (lf_fn lf) <> [] -> SelectLocalState.remaining (lf_at lf) <> [] -> SelectRuntime.nested md) /\
     buffered_site x g n args rs lf l.
 
 (** The callee saves the caller's entry machine and the state just
