@@ -616,7 +616,7 @@ AMD64 = Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Asm Amd64Xmm Amd64Tota
   ScalarInventory ScalarInventoryControl ScalarFrame ScalarFrameControl SelectResidual SelectDischarge \
   SelectJumpRead SelectJumpInput SelectPhiChecks SelectBufferInputs SelectBufferProtect SelectBufferTail \
   SelectBufferStep SelectSavedBuffer SelectSavedCell SelectSavedCall SelectSavedOpen SelectSavedBody SelectSavedMap SelectBufferCall SelectSavedSend \
-  SelectSavedProgress SelectSavedSuspend SelectSavedChild SelectSavedReturn SelectSavedStatus SelectBufferItems SelectBufferItemsRun \
+  SelectSavedProgress SelectSavedSuspend SelectSavedChild SelectSavedFirst SelectSavedReturn SelectSavedStatus SelectBufferItems SelectBufferItemsRun \
   SelectDataChecks SelectValidExit SelectBranchChecks \
   SelectFusedChecks SelectCopyItems SelectPointerCopyItems SelectCompareItems SelectExtendItems SelectShiftItems \
   SelectLocalStructure SelectLocalBudget SelectEntryStructure \

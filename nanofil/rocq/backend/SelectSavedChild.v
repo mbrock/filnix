@@ -4,7 +4,7 @@
 From Stdlib Require Import List String ZArith Lia.
 From Nanofil Require Import Term Maps Syntax Values Memory Semantics.
 From Backend Require Import Asm Plan Abi Layout Emit Regs Amd64Word Amd64Memory Amd64Machine
-  Amd64Flow Amd64File Amd64AuditWorld Amd64AuditInterface Amd64AuditCompiler Amd64Compiled
+  Amd64Flow Amd64Procedure Amd64ProcedureLoop Amd64File Amd64AuditWorld Amd64AuditInterface Amd64AuditCompiler Amd64Compiled
   Amd64StaticUsesLines Amd64Survives Amd64EmitFrame Amd64Labels Amd64EmitListing Amd64AllocatedHome
   Located LocatedAllocation LocatedNeed Gimso SelectTerms SelectRep SelectFile SelectFragment SelectStack
   SelectReturn SelectEntry SelectInstall SelectHomes SelectDriver SelectInv SelectMap SelectRetained
@@ -132,7 +132,7 @@ Theorem enter {result : FileCall.exit_contract} w md os rt (a : addresses rt (ou
   B.image_for g p r = Some im -> B.checked r im = true -> origin_image g r im = true ->
   parameters im (allocated_placement g p r) (D.actual g n) (incoming_registers p) = true ->
   free_homes r (allocated_placement g p r) = true -> SelectMapEntry.check_entry_slots r p im (D.actual g n) = true ->
-  child result w md os rt a ge outer l parent u K ro arrays rc c n ws site i p r next.
+  callers_linked w o s s /\ child result w md os rt a ge outer l parent u K ro arrays rc c n ws site i p r next.
 Proof.
   intros o s g sy dst line grant roots next V Built Ready Honest State Back Heap Slots Live Caller Plan Ctx Framed
     Fn Store Suffix Mem N Small Packet (v & Run & Decode & Step) Pair Member Plain Low Alloc Ret Blocks Fits Image Test Origin Params Free Check.
@@ -140,6 +140,7 @@ Proof.
     (fn_name g) tag dst V Ready Honest State Back Heap Slots Caller Plan Ctx Framed Fn Store Suffix Mem N Small Packet
     Run Decode (Step _)) as ((ls & Saved & Chain & Count) & Links & Back' & Kept & Loan & Upper & Limit & TLS & Scan & Old & Meta & Passed & Entered & Floor & Align).
   pose proof (received w md outer l u c n K ro Live Meta Pair) as Args.
+  split; [exact Links|].
   split; [exact N|]. split; [exact Packet|].
   split; [exact Loan|]. split; [exact Align|]. split; [exact Limit|]. split; [exact TLS|]. split; [exact Args|].
   split.
@@ -265,10 +266,15 @@ Theorem through {result : FileCall.exit_contract} w md os rt (a : addresses rt (
   ready w md outer -> honest w rt -> backed outer u -> borrowed outer parent -> reached md ge outer l ->
   active_frame w md os a outer (call_machine parent) l u -> retained_on w md outer l u K ro arrays ->
   mapped_slots w (call_machine outer) K m u -> active_demands w md outer l u K ro ->
-  exists xs first i p r im, listing os i g p r /\ pl_return p = Buffer n /\ B.image_for g p r = Some im /\
+  exists xs first bs i p r im, fn_blocks g = first::bs /\ lower_function sy g = Some p /\
+    allocated_context sy g p = Some r /\ listing os i g p r /\ pl_return p = Buffer n /\ B.image_for g p r = Some im /\
+    In (Item i g p r Entry) (items md) /\
+    label_pc (output_lines os) name = Some (start os (Item i g p r Entry)) /\
     fragment result a outer ge (layout_of md) (fun dest next raw =>
       let c := mkFunctionCall name g xs m raw in dest = Some (Named name) /\
       next = entry_state g (D.initial_store rt c n p r im) first ((saved,mkPending res None)::cs) m fuel /\
+      lstep ge (layout_of md) (at_inst (fn x) st locals cs (b_label b) (call::rest) (b_jump b) m fuel) next /\
+      callers_linked w (call_machine outer) (entry c) (entry c) /\
       line_at a (caller_pc raw) = Some (S site) /\
       child result w md os rt a ge outer l (call_machine parent) u K ro arrays rc c n ws site i p r next /\
       (forall rs, res = CTuple rs -> pc = start os x -> buffered_site md x g n args rs saved l ->
@@ -282,14 +288,15 @@ Proof.
   destruct (SelectSavedSuspend.suspend w md os rt a ge (result:=fun _ => result outer) x outer parent st locals cs b pre lead res g args rest m fuel u
     eb idx payload reads tag n ch pc Program Built Unique Member Plain X Block Split Skip EB At Lower Here Framed Small
     ltac:(intros p r P R; destruct (Checks p r P R) as (im & E & A & _); now exists im) Ready Back Path State)
-    as (xs & zs & first & bs & i & p & r & im & _ & Blocks & Low & Alloc & Ret & Listed & Image & Packet & Steps).
+    as (xs & zs & first & bs & i & p & r & im & _ & Blocks & Low & Alloc & Ret & Listed & Image & Packet & EntryItem & Label & Steps).
   destruct (Checks _ _ Low Alloc) as (im' & E & Params & Fits & Test & Origin & Free & Check).
   assert (im' = im) by congruence. subst im'.
-  exists xs,first,i,p,r,im. split; [exact Listed|]. split; [exact Ret|]. split; [exact Image|].
+  exists xs,first,bs,i,p,r,im. split; [exact Blocks|]. split; [exact Low|]. split; [exact Alloc|].
+  split; [exact Listed|]. split; [exact Ret|]. split; [exact Image|]. split; [exact EntryItem|]. split; [exact Label|].
   destruct (suspended_at _ _ _ _ _ _ _ _ State) as (ls & Chain & _).
   refine (SelectSavedMap.lift a result outer parent ge (layout_of md) _ _ _ _ _ _
     (fun m v q z need => local_owned md outer parent cs u ls m v q z need Chain Borrow) _ Steps).
-  intros dest next raw (Dest & Next & PC & Run & Pair). split; [exact Dest|]. split; [exact Next|]. split; [exact PC|].
+  intros dest next raw (Dest & Next & Step & PC & Run & Pair). split; [exact Dest|]. split; [exact Next|]. split; [exact Step|].
   subst next. destruct (item_facts _ _ X) as (Caller & _ & Plan & Ctx & _). apply nth_error_In in Caller.
   pose proof (proj1 Program) as V.
   assert (N : 0 <= n).
@@ -299,7 +306,8 @@ Proof.
   { exists b,(pre ++ lead),call,rest. split; [exact Block|]. split; [now rewrite <- app_assoc|now split]. }
   pose proof (enter (result:=result) w md os rt a ge outer l (call_machine parent) u K ro arrays (lowered x) rc saved (mkPending res None)
     (mkFunctionCall name g xs m raw) n ws site tag i p r im first bs fuel V Built Ready Honest State Back Heap Slots Live Caller Plan Ctx Framed
-    eq_refl eq_refl Suffix eq_refl N Small Packet Run Pair Member Plain Low Alloc Ret Blocks Fits Image Test Origin Params Free Check) as Child.
+    eq_refl eq_refl Suffix eq_refl N Small Packet Run Pair Member Plain Low Alloc Ret Blocks Fits Image Test Origin Params Free Check) as [Links Child].
+  split; [exact Links|]. split; [exact PC|].
   split; [exact Child|]. intros rs Tuple Place Site Local Nest.
   set (c := mkFunctionCall name g xs m raw) in *.
   destruct Child as (_ & _ & _ & _ & _ & _ & _ & (v & links & _ & Passed & Entered & Push & Floor & Susp & Chain' & Count) & _).

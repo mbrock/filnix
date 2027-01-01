@@ -71,6 +71,7 @@ Theorem target md ge os g res args payload reads tag n ch types : let sy := modu
   map fst (fn_params g) = map arg_class args /\ 0 <= n /\
   exists first bs i pl rc, fn_blocks g = first::bs /\ lower_function sy g = Some pl /\
     allocated_context sy g pl = Some rc /\ pl_return pl = Buffer n /\ listing os i g pl rc /\
+    In (Item i g pl rc Entry) (items md) /\
     label_pc (output_lines os) (impl_symbol tag (name_text (fn_name g))) = Some (start os (Item i g pl rc Entry)).
 Proof.
   intros sy V Env Built Unique Member Plain Ok Lower.
@@ -87,6 +88,7 @@ Proof.
   pose proof (ResultRow.valid_member _ _ V Member) as Valid. unfold Validate.valid_func in Valid.
   destruct (fn_blocks g) as [|b bs]; [discriminate|]. exists b,bs,i,pl,rc.
   split; [reflexivity|]. split; [exact Plan|]. split; [exact Ctx|]. split; [exact Ret|]. split; [exact Listed|].
+  split; [apply item_origin; exists i,g,pl,rc; repeat split; try assumption; now left|].
   pose proof (SelectCallee.public_target _ _ _ _ _ Listed Unique) as Label.
   now rewrite Tag,(SelectPollStep.context_name _ _ _ _ Plan Ctx) in Label.
 Qed.
@@ -259,10 +261,13 @@ Theorem suspend {result : FileCall.exit_contract} x outer parent st locals cs b 
     fn_blocks g = first::bs /\ lower_function (module_symbols md) g = Some pl /\
     allocated_context (module_symbols md) g pl = Some r /\ pl_return pl = Buffer n /\ listing os i g pl r /\
     SelectSavedBuffer.image_for g pl r = Some im /\ packet n ws = packet n (fast_params (fn_params g)) /\
+    In (Item i g pl r Entry) (items md) /\
+    label_pc (output_lines os) name = Some (start os (Item i g pl r Entry)) /\
     fragment result a parent ge lo (fun dest next child =>
       let inner := mkFunctionCall name g xs m child in
       dest = Some (Named name) /\
       next = entry_state g (B.initial_store rt inner n pl r im) first ((saved,mkPending res None)::cs) m fuel /\
+      lstep ge lo (at_inst (fn x) st locals cs (b_label b) (call::rest) (b_jump b) m fuel) next /\
       line_at a (caller_pc child) = Some (S site) /\
       (exists v, passes a lines u v /\ file_decode (output_lines os) (area_call (fn_name g) tag) = Some (Direct (start os (Item i g pl r Entry))) /\
         forall h, file_step a h site (area_call (fn_name g) tag) v = Some (Go (start os (Item i g pl r Entry)),child)) /\
@@ -276,13 +281,14 @@ Proof.
   { apply (proj1 (forallb_forall _ _) (proj1 (proj2 (LocatedBindings.block_checks _ _ _ V Caller Block)))).
     rewrite Split. apply in_or_app. right. apply in_or_app. right. now left. }
   destruct (target _ _ _ _ _ _ _ _ _ _ _ _ V (proj1 Env) Built Unique Member Plain Ok Lower)
-    as (Find & Fixed & Classes & N & first & bs & i & pl & r & Blocks & Low & Alloc & Ret & Listed & Label).
+    as (Find & Fixed & Classes & N & first & bs & i & pl & r & Blocks & Low & Alloc & Ret & Listed & EntryItem & Label).
   destruct (Image pl r Low Alloc) as (im & Run & Params).
   pose proof (checked_inputs _ _ _ _ _ _ _ _ _ _ _ _ V Simple Keep X EB ItemAt Ok Lower) as Inputs.
   destruct (mixed_at x outer (call_machine parent) st locals cs b lead res g args rest m fuel u Program X Ready Path State Skip Inputs) as (xs & zs & Given).
   fold l roots rc in Given. destruct (P.same_packet parent _ n _ _ _ _ _ _ _ Given Classes) as [Packet Lanes].
   exists xs,zs,first,bs,i,pl,r,im. split; [exact Given|]. split; [exact Blocks|]. split; [exact Low|].
   split; [exact Alloc|]. split; [exact Ret|]. split; [exact Listed|]. split; [exact Run|]. split; [exact Packet|].
+  split; [exact EntryItem|]. split; [exact Label|].
   destruct (resume a _ _ _ _ _ _ _ _ _ Here) as [Bound Return].
   destruct (suspended_at _ _ _ _ _ _ _ _ State) as (ls & Chain & _).
   destruct (here _ _ _ _ _ _ _ _ State) as (p & q & F & C & Body).
@@ -296,10 +302,12 @@ Proof.
   assert (Pair : forall env, initial env = taken child -> paired env (fun loc cap => exists lw, incoming env loc = Some lw /\ roots lw cap)
       (B.actual g n) (bindings g xs)).
   { intros env Init. eapply bind_packet; [exact Given|exact Classes|]. rewrite <- Lanes. now apply Arrive. }
-  exists (entry_state g (B.initial_store rt inner n pl r im) first ((saved,mkPending res None)::cs) m fuel).
-  split; [|split; [reflexivity|]; split; [reflexivity|]; split; [now rewrite PC|]; split; [now exists v|exact Pair]].
-  eapply rt_trans; [exact (local_run _ _ _ _ _ (local_locations ge lo [] (fn x) st locals cs (b_label b) lead (call::rest) (b_jump b) m fuel Skip))|].
-  apply rt_step. eapply SelectCall.suspend with (g:=g) (xs:=xs)
+  set (next := entry_state g (B.initial_store rt inner n pl r im) first ((saved,mkPending res None)::cs) m fuel).
+  enough (CallStep : lstep ge lo (at_inst (fn x) st locals cs (b_label b) (call::rest) (b_jump b) m fuel) next).
+  { exists next. split.
+    - eapply rt_trans; [exact (local_run _ _ _ _ _ (local_locations ge lo [] (fn x) st locals cs (b_label b) lead (call::rest) (b_jump b) m fuel Skip))|now apply rt_step].
+    - split; [reflexivity|]. split; [reflexivity|]. split; [exact CallStep|]. split; [now rewrite PC|]. split; [now exists v|exact Pair]. }
+  unfold next. eapply SelectCall.suspend with (g:=g) (xs:=xs)
     (fr:=Semantics.mkFrame g (bindings g xs) (map (fun xs => (fst xs,None)) (local_objects g)) None (Enter (b_label first) None));
     [exact (mixed_values _ _ _ _ _ _ _ _ _ Given)|exact Find| |].
   - apply (packet_frame_at _ _ bs _); try assumption. apply (f_equal (@List.length class)) in Classes. rewrite !length_map in Classes.
