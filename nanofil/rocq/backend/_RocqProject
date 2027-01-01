@@ -2918,6 +2918,7 @@ ColdAddress.v
 ColdAtomic.v
 ColdWalk.v
 ColdLinked.v
+ColdProduce.v
 ColdTable.v
 EntryShadow.v
 EntrySpace.v
