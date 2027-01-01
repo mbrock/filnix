@@ -100,21 +100,21 @@ Local Open Scope Z_scope.
 
 (** A copy or offset can end before a string of source locations.
     We follow those silent IR steps to the next machine cut. *)
-Lemma fallthrough saved how c sites (rep : function_call -> lconfig -> nat -> machine -> Prop) x root l pc u n eb k op i : SelectRuntime.origin_links w rt -> BufferedOrigin.buffered c = true ->
-  (forall next j v, (exists y, site os md y next j) -> BufferedCut.current w md os a ge saved how true sites [] c root next j v -> OpenLocated.open_reached effect md ge c next -> Ledger.account w (call_memory c) (lc_mem next) -> rep c next j v) -> action x = Instruction n eb k op -> plain_lines x = true ->
+Lemma fallthrough x root l pc u n eb k op i contract lender :
+  action x = Instruction n eb k op -> plain_lines x = true ->
   (forall xs, source_shape op xs -> xs = [i]) ->
-  site os md x l pc -> BufferedCut.current w md os a ge saved how true sites [] c root l pc u ->
-  OpenLocated.open_reached effect md ge c l -> Ledger.account w (call_memory c) (lc_mem l) ->
+  site os md x l pc -> (phase w md os a root l pc u \/ resume_suffix md os pc) -> located_operands lo l ->
   (forall s0 st locals cs b rest j m fuel, let curr := at_inst (fn x) st locals cs b (i::rest) j m fuel in
     active_frame w md os a root s0 curr u -> active md s0 curr u -> located_operands lo curr ->
-    private_impl (fun _ => out c) md (BufferedOrigin.lender c) s0 a ge lo (reinst_lines (context x) b op) curr u
+    private_impl contract md lender s0 a ge lo (reinst_lines (context x) b op) curr u
       (fun dst next => dst = None /\ exists last, next = at_inst (fn x) last locals cs b rest j m fuel)) ->
-  run_by route (OutsideStep:=effect) BufferEntry.owned (out) ge lo (cuts os md) rep c false l pc u.
+  exists entry (successor : option target -> lconfig -> Prop), active_frame w md os a root entry l u /\
+    (forall b, lf_at (lc_frame l) <> Enter b None) /\ stays_on route (emitted x) /\ emitted x <> [] /\
+    boundaries md os ge x l pc (emitted x) successor /\ private_impl contract md lender entry a ge lo (emitted x) l u successor.
 Proof.
-  intros Origins Test Leaf Act Plain Shape Site Inv Public Account Local. pose proof Site as (X & Fn & List & Match).
+  intros Act Plain Shape Site Phase Typed Local. pose proof Site as (X & Fn & List & Match).
   destruct (plain_facts md os a x Plain) as (Nonempty & No & Stay).
-  unfold matches in Match. rewrite Act in Match. pose proof Inv as [Ready _ _ Program Path _ _ _ _ Phase _ _ _].
-  destruct Phase as [[_ Phase]|[Suffix _]].
+  unfold matches in Match. rewrite Act in Match. destruct Phase as [Phase|Suffix].
   2: { destruct (lf_at (lc_frame l)) as [|name [pred|]|]; try contradiction.
        destruct Match as [[-> _]|[Bad _]]; [now elim (fresh_cut _ _ Built _ X)|rewrite No in Bad; contradiction]. }
   destruct Phase as [inner fr st cs fuel pc u Fr _ _ _ _|l pc u Control [s0 CurrentFrame] _|l pc u r d Resume _ _|].
@@ -137,12 +137,14 @@ Proof.
     set (successor := fun (dst : option target) last => dst = None /\ exists s,
       last = at_inst (fn x) s locals cs (b_label b) rest (b_jump b) m fuel).
     assert (Code : emitted x = reinst_lines (context x) (b_label b) op) by (unfold emitted; now rewrite Act,(proj1 Aligned)).
-    refine (BufferedAdvance.lift_position effect w md os a ge route saved how c root Test sites out rep Leaf x s0 here _ u (emitted x)
-      successor (Stay route) Origins Site Inv Public Account Pos Nonempty CurrentFrame ltac:(discriminate) _
-      (straight md os Built _ _ X eq_refl No) _).
+    exists s0,successor. split; [exact CurrentFrame|]. split; [discriminate|]. split; [exact (Stay route)|].
+    split; [exact Nonempty|]. split.
+    + split; [exact Pos|]. split; [exact (straight md os Built _ _ X eq_refl No)|].
+      intros dst last j Reach [-> [s ->]] Dst. unfold destination in Dst. subst j.
+      unfold start,emitted. rewrite Act. split; [exact Cut|]. split; [now apply Next|].
+      split; [reflexivity|]. split; [exact Locals|]. split; [exact NegFuel|intros; discriminate].
     + intros Bound Active end_at.
-      pose proof (Local s0 st locals cs (b_label b) (locs ++ rest) (b_jump b) m fuel CurrentFrame Active
-        (BufferedLet.typed _ _ _ _ _ _ Program Ready Path) Bound Active) as Impl.
+      pose proof (Local s0 st locals cs (b_label b) (locs ++ rest) (b_jump b) m fuel CurrentFrame Active Typed Bound Active) as Impl.
       rewrite <- Code in Impl. unfold plain_lines in Plain.
       destruct (emitted x) as [|line tail]; [contradiction|]. intros j Placed.
       eapply settle; [exact Plain|discriminate| |exact (Impl j Placed)].
@@ -152,24 +154,20 @@ Proof.
       exists ds. split; [eapply rt_trans; [exact Steps|now apply local_locations]|].
       split; [|exact Flow]. split; [exact Names|]. split; [|exact Words].
       etransitivity; [|exact Later]. symmetry. exact (skip_declarations _ rest Empty).
-    + intros dst last j Reach [-> [s ->]] Dst. unfold destination in Dst. subst j.
-      unfold start,emitted. rewrite Act. split; [exact Cut|]. split; [now apply Next|].
-      split; [reflexivity|]. split; [exact Locals|]. split; [exact NegFuel|intros; discriminate].
   - destruct (lf_at (lc_frame l)) as [|name [pred|]|]; try contradiction.
     destruct Match as [[-> _]|[Bad _]]; [now elim (fresh_cut _ _ Built _ X)|rewrite No in Bad; contradiction].
 Qed.
 
 (** Adding an immediate changes the pointer address. The destination
     receives the same [[lower]] even when it uses another slot. *)
-Theorem flight : BufferedLet.handles (OutsideStep:=effect) w md os a ge out route fam_flight.
+Theorem flight : validated md -> BufferedLet.scalar w md os a ge route fam_flight.
 Proof.
-  intros Origins saved how x c root sites l pc u rep Test Ok Site Cut Inv Public Account Leaf. pose proof (proj1 Site) as X.
-  pose proof Inv as [_ _ _ [Valid _] _ _ _ _ _ _ _ _ _].
+  intros Valid x root l pc u Ok Site Cut Phase Typed contract lender. pose proof (proj1 Site) as X.
   destruct (flight_spec x Ok) as (n & eb & k & idx & p & d & delta & Act & Check).
   unfold flight_ok in Check. destruct (integer_immediate _ _) as [iv|] eqn:Imm; [|discriminate].
   rewrite !andb_true_iff,negb_true_iff in Check.
   destruct Check as [[[[[[NZ Input] Dest] Write] From] To] Plain].
-  refine (fallthrough saved how c sites rep x root l pc u _ _ _ _ (flight_add p d delta) Origins Test Leaf Act Plain (fun _ H => H) Site Inv Public Account _).
+  refine (fallthrough x root l pc u _ _ _ _ (flight_add p d delta) contract lender Act Plain (fun _ H => H) Site Phase Typed _).
   intros s0 st locals cs b rest j m fuel curr CurrentFrame State Reads.
   destruct (item_facts _ _ X) as (_ & _ & Plan & Ctx & _).
   assert (Pm : lo_place lo (fn x) = placement_of x).
@@ -184,7 +182,7 @@ Proof.
   { unfold read_temp in Read. destruct (st (pm_home _ _)) as [[addr| |]| |]; try discriminate.
     destruct (st (pm_lower _ _)) as [| |cap]; try discriminate. injection Read as <-. now exists addr,cap. }
   destruct Ptr as (addr & cap & ->).
-  refine (SelectFlight.immediate_flight md (BufferedOrigin.lender c) s0 a ge (lowered x) (context x) idx (fn x) st locals cs b rest j m fuel
+  refine (SelectFlight.immediate_flight md lender s0 a ge (lowered x) (context x) idx (fn x) st locals cs b rest j m fuel
     p d delta iv src dst from dest addr cap u Plan Ctx _ _ _ _ (reg_at _ _ _ Home) _ Dst _ SlotP _ SlotD _ _ _ Imm NZ).
   all: unfold lo,layout_of in Pm; try rewrite Pm; try assumption.
   intros _. split.
@@ -194,13 +192,12 @@ Qed.
 
 (** A register copy can disappear when both operands have the same
     home. The nonempty instruction check excludes that case here. *)
-Theorem copy : BufferedLet.handles (OutsideStep:=effect) w md os a ge out route fam_copy.
+Theorem copy : validated md -> BufferedLet.scalar w md os a ge route fam_copy.
 Proof.
-  intros Origins saved how x c root sites l pc u rep Test Ok Site Cut Inv Public Account Leaf. pose proof (proj1 Site) as X.
-  pose proof Inv as [_ _ _ [Valid _] _ _ _ _ _ _ _ _ _].
+  intros Valid x root l pc u Ok Site Cut Phase Typed contract lender. pose proof (proj1 Site) as X.
   destruct (copy_spec x Ok) as (n & eb & k & idx & d & half & src & Act & Check).
   unfold copy_ok in Check. rewrite !andb_true_iff in Check. destruct Check as [[[Dest Write] Input] Plain].
-  refine (fallthrough saved how c sites rep x root l pc u _ _ _ _ (Let d (if half then W else L) Copy [src]) Origins Test Leaf Act Plain _ Site Inv Public Account _).
+  refine (fallthrough x root l pc u _ _ _ _ (Let d (if half then W else L) Copy [src]) contract lender Act Plain _ Site Phase Typed _).
   { destruct half; auto. }
   intros s0 st locals cs b rest j m fuel curr CurrentFrame State Reads.
   destruct (item_facts _ _ X) as (_ & _ & Plan & Ctx & _).
@@ -217,13 +214,13 @@ Proof.
       destruct (spill_at _ _ _ Home) as [No Place]. unfold output_home. rewrite No. exists off.
       split; [exact Place|]. split; [exact Home|]. exact (free_slot w md os a _ _ _ _ _ _ _ _ X CurrentFrame eq_refl DI (or_introl (eq_sym Home))). }
   rewrite <- Pm in DI,DK,Out.
-  pose proof (memory_copy (result:=fun _ => out c) md (BufferedOrigin.lender c) s0 a ge _ _ idx _ st locals cs b rest j m fuel d half src u z Plan Ctx DI DK Value Out) as Move.
+  pose proof (memory_copy (result:=contract) md lender s0 a ge _ _ idx _ st locals cs b rest j m fuel d half src u z Plan Ctx DI DK Value Out) as Move.
   destruct src as [t| |]; [|apply Move; discriminate|contradiction].
   destruct (nm_find d (rc_reg (context x))) as [r|] eqn:Dst; [|apply Move; congruence].
   destruct (nm_find t (rc_reg (context x))) as [s|] eqn:Src; [|apply Move; congruence].
   unfold output_home in Out. rewrite Dst in Out. destruct Out as [Home Saved].
   unfold input_word in Value. rewrite Src in Value. destruct Value as [Lookup ->].
-  refine (register_copy md (BufferedOrigin.lender c) s0 a ge _ _ idx _ st locals cs b rest j m fuel d half t u s r Plan Ctx Src Dst _ DI DK Home Saved (Lookup ge)).
+  refine (register_copy md lender s0 a ge _ _ idx _ st locals cs b rest j m fuel d half t u s r Plan Ctx Src Dst _ DI DK Home Saved (Lookup ge)).
   destruct (String.eqb (hreg64 s) (hreg64 r) && (negb half || temp_is_w (context x) t)) eqn:Erased; [|reflexivity].
   unfold plain_lines,emitted in Plain. rewrite Act in Plain.
   destruct half; unfold reinst_lines,rpinst_lines,rlet_lines in Plain; rewrite Dst in Plain;

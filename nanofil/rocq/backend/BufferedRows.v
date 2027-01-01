@@ -39,8 +39,8 @@ Proof.
   constructor; [apply BufferedReal.run_parity_by; assumption|].
   constructor; [apply BufferedReal.run_truncate_by; assumption|].
   constructor; [apply BufferedPlain.fence_row; assumption|].
-  constructor; [apply BufferedPlain.flight; assumption|].
-  constructor; [apply BufferedPlain.copy; assumption|].
+  constructor; [apply BufferedLet.ordinary, BufferedPlain.flight; assumption|].
+  constructor; [apply BufferedLet.ordinary, BufferedPlain.copy; assumption|].
   constructor; [apply BufferedSpan.run_span_by; assumption|].
   constructor; [apply BufferedSplitConvert.run_unsigned_by; assumption|].
   constructor; [apply BufferedSplitConvert.run_restore_by; assumption|].

@@ -7,7 +7,7 @@ From Nanofil Require Import Term Syntax Semantics ExternalMachine.
 From Backend Require Import Asm Regs Amd64Machine Amd64Flow Amd64Procedure Amd64ProcedureLoop Amd64File Gimso
   SelectTerms SelectRuntime SelectRep SelectCrossEdge FunctionImage SelectRouting
   Amd64Compiled Amd64Labels Amd64AuditCompiler SelectDriver Located SelectFamilies SelectInv.
-From Backend Require BufferedStoreRetained BufferedCallRow BufferedBase RemoteRows RootBridge SelectRun RemoteLoad
+From Backend Require BufferedStoreRetained BufferedCallRow BufferedBase RemoteRows RootBridge SelectRun RemoteLoad BufferedPlain
   ConvertedLocal ConvertedChild ConvertedInvoke ConvertedReturn ConvertedResume ConvertedScalar ConvertedBranch ConvertedCut
   ConvertedDelivery BufferEntry MissEntry ImageLibraryLines ImageLocalBindings ImagePolicy RemoteCursor RootProvider.
 Import ListNotations.
@@ -24,7 +24,7 @@ Definition checked md listing f := forallb entry (items md) && RemoteRows.checke
 (** A branch finishes the incoming assignments before it returns to
     the driver. A block label therefore needs no separate restart.
     Other rows must pass the check for the instruction they execute. *)
-Definition child_row x := ConvertedScalar.accepts x ||
+Definition child_row x := ConvertedScalar.accepts x || fam_flight x ||
   match action x with BlockEntry _ _ => true | _ => false end ||
   match local_objects (fn x) with
   | [] => RemoteLoad.accepts_by true x || ConvertedBranch.accepts x || fam_entry x ||
@@ -96,8 +96,10 @@ Proof.
     destruct (child_row x) eqn:Row.
     2: exact (Other x l p u Site Reach Cut Child Row).
     unfold child_row in Row. apply orb_true_iff in Row as [Simple|Body].
-    { apply orb_true_iff in Simple as [Integer|Block].
+    { rewrite !orb_true_iff in Simple. destruct Simple as [[Integer|Flight]|Block].
       - exact (ConvertedScalar.integer E w md os a m ge c ys call _ _ _ _ x l p u Origins Program Ready Built Integer Site Cut Child).
+      - exact (ConvertedScalar.step E w md os a m ge c ys call _ _ _ _ _ x l p u Origins Program Ready
+          (BufferedPlain.flight w md os a ge m Built (proj1 Program)) Flight Site Cut Child).
       - destruct Site as (_ & _ & _ & Match). unfold matches in Match.
         destruct (action x); try discriminate.
         destruct Child as (_ & _ & _ & _ & _ & _ & _ & _ & _ & _ & root & _ & Phase & _).
