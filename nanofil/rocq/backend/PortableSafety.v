@@ -1,11 +1,11 @@
 (** Startup checks the caller and the loaded function objects against
     one image. The runtime must preserve those words, exclude unnamed
     targets and implement the services that the caller can select.
-    The image proof also needs the remaining body and crossing rules. *)
+    The same checks cover the adapter when the signature does not match. *)
 From Stdlib Require Import List ZArith Bool.
 From Stdlib Require Fin.
 From Nanofil Require Import Term Syntax Values Memory Semantics ExternalMachine.
-From Backend Require PointerRuntime.
+From Backend Require PointerRuntime LinkedStack.
 From Backend Require Import Amd64Word Amd64Machine SelectRep SelectTerms SelectRuntime
   SelectFootprint SelectCrossEdge FunctionImage ImageViews SelectDriver Amd64Compiled Regs
   HeapCheck Frozen Physical EntryPacket EntryBridge.
@@ -14,8 +14,7 @@ From Backend Require BufferedOrigin DirectManifest NextChoice Joint DirectBuild
   DirectGrants ImageExtended PacketWords EntryLinked EntryLoader EntryRuntime CheckedStart
   MixedImage MixedCalls JointFamilies LocalStartup IndirectStartup Indirect PortableStart
   MixedStart RemoteFixedSite PacketPointerRows PacketPointer PointerLocal LocalRule
-  SharedExit JointInvariant PointerBinding
-  RemoteJoint Amd64ProcedureLoop.
+  RemoteMiss OutsideCheck FixedSlots.
 
 Section Start.
 Context (image : LinkedSafety.linked_image) (choices : LinkedSafety.routing_choices image)
@@ -48,17 +47,6 @@ Let request := @IndirectStartup.calls count.
 Let ptr := PortableStart.pointer raw V names marks.
 Let read := RemoteFixedSite.loaded raw V names T request ptr v.
 Let arms := MixedCalls.arms raw units relocate V names ptr abort.
-Let exit := SharedExit.at_label (extra:=extra) raw V names.
-Let entry := JointInvariant.entry (extra:=extra) raw locate units relocate V names start first.
-
-(** The image proof supplies the body rule for ordinary callers.
-    The crossing rule uses it to handle every possible packet entry. *)
-Definition handlers := forall (services : direct_services files locate V) (linked : image_linked files locate units relocate),
-  (forall rest i D c how p, PointerBinding.valid c how -> entry i D c how ->
-    JointInvariant.finish (extra:=extra) raw locate V names first rest i D c how ->
-    Amd64ProcedureLoop.label_pc (code (files i)) (call_label c) = Some p ->
-    RemoteJoint.body (extra:=extra) ptr raw locate units relocate V names start first linked services exit rest i D c how p (call_machine c)) ->
-  RemoteJoint.Every (extra:=extra) ptr raw locate units relocate V names start first linked services exit.
 
 (** The service contract applies only to classified outside targets at
     enabled instructions. A matching tag requires a service at the checked
@@ -85,12 +73,12 @@ Theorem safe index ks e fs gs marker os functions sample :
   (data_links w (rt (files start)) -> EntryRuntime.facts w (rt (files start)) v -> honest w (rt (files start))) ->
   DirectBuild.stack_contract T runtime (BufferedOrigin.lender first) -> DirectGrants.guarded_grants files V first locate relocate ->
   Joint.RuntimeAtChild_roots (extra:=extra) raw units V names locate relocate start first ->
-  Joint.Supply_roots (extra:=extra) raw units V names locate relocate library provide marks start first -> handlers ->
+  Joint.Supply_roots (extra:=extra) raw units V names locate relocate library provide marks start first ->
   ImageExtended.safe_extended_roots (extra:=extra) files locate units relocate V
     (NextChoice.links files (DirectManifest.owner names)) start first.
 Proof.
   intros Selected Checked Preserve Held More Child Clear Reply Agree Pages Issued Rep Lock Empty Provider Stable Additional Keep
-    Library Honest Maps Loans Runtime Supply Handlers.
+    Library Honest Maps Loans Runtime Supply.
   unfold PortableStart.check,MixedStart.check_by in Checked. rewrite !andb_true_iff in Checked.
   destruct Checked as [[[[[[[[Resolve Place] Providers] Inventory] [Valid Loader]] JointCheck] LocalTest] Objects] Tests].
   pose proof (proj1 (forallb_forall _ _) Inventory start (Ownership.full _ start)) as Row.
@@ -112,6 +100,11 @@ Proof.
     destruct (PortableStart.supply raw locate V names marks T shared v i listing x Valid Objects Held Build Member On) as [Pass Load].
     exact (conj Pass (conj Load (conj (Clear i listing x Build Member On) (Reply i listing x Build Member On)))). }
   pose proof (RemoteFixedSite.ready raw locate V names T request ptr v Loader Held More) as Scan.
+  assert (Miss : RemoteMiss.sites raw V names locate marks read ptr).
+  { intros i listing x Build Member On.
+    pose proof (proj1 (Sites i listing x Build Member On)) as Pass.
+    unfold PortableStart.caller, OutsideCheck.check in Pass. apply andb_true_iff in Pass as [_ Check].
+    exists T, (OutsideCheck.outside raw locate V names T shared i). exact (conj Low Check). }
   pose proof (ImageBuild.sound T base _ _ points count ok (LinkedSafety.choose image choices) runtime
     (fun _ _ => None) Library) as Good.
   exact (MixedImage.portable_image_at_label (extra:=extra) T base (LinkedSafety.modules image)
@@ -124,6 +117,76 @@ Proof.
     (PacketPointerRows.checked_checks (extra:=extra) (arms:=arms) raw locate units relocate V names library provide marks
       start first shared T read Low Sites (LocalRule.raw_call raw units relocate V names) Entry Scan) Child
     (PacketPointerRows.checked_current (extra:=extra) (arms:=arms) raw locate V names marks shared T read Reg Low Sites)
-    Library Services Sound Entry Outside Globals Space Maps Loans Roots Local Packets Runtime Supply (Handlers Services)).
+    Library Services Sound Entry Outside Globals Space Maps Loans Roots Local Packets Runtime Supply read Scan Miss).
+Qed.
+
+(** A runtime that protects every frame within the entry stack can use
+    one contract for the entry file, named calls and indirect calls.
+    Each child's history puts its registered bytes inside that stack. *)
+Corollary on_stack index ks e fs gs marker os functions sample :
+  EntryLinked.select (LinkedSafety.modules image (Ownership.number count start)) index = Some (f,label) ->
+  PortableStart.check image choices runtime V start ok data hs storage v label f n a abort shared
+    extra ks e fs gs marker os functions sample = true ->
+  LocalStartup.preserved raw units relocate V names v ->
+  IndirectStartup.preserved raw V names T request v -> RemoteFixedSite.preserved raw V names T request ptr v ->
+  (forall i os x, force_pieces (module_code_allocated (program (files i))) = Some os ->
+    In x (items (program (files i))) -> ptr i os x = true -> Indirect.clear raw V names i x) ->
+  (forall i os x, force_pieces (module_code_allocated (program (files i))) = Some os ->
+    In x (items (program (files i))) -> ptr i os x = true -> forall D addr lw cap,
+    PacketPointer.classified raw V names i D PacketPointer.outside T addr lw cap ->
+    PacketPointerRows.answers (extra:=extra) (arms:=arms) raw locate V names shared i os x T cap) ->
+  EntryLoader.agrees T (Ownership.number count start) w ->
+  backed v -> authorized w (keep ks) -> represents_memory w v m ->
+  lock_state w (bytes v) (tls v) = released -> registered_frame w = empty_frame ->
+  EntryCore.provider w v -> (Joint.locals raw V names = true -> SelectRuntime.stable (shared_world V)) ->
+  EntrySeparation.additional w ks m v -> PacketWords.preserved raw V names v ->
+  ImageEnvironment.library_sound T runtime -> LinkedStack.on_stack raw V names start first ->
+  DirectBuild.stack_contract T runtime (BufferedOrigin.lender first) -> DirectGrants.guarded_grants files V first locate relocate ->
+  Joint.Supply_roots (extra:=extra) raw units V names locate relocate library provide marks start first ->
+  ImageExtended.safe_extended_roots (extra:=extra) files locate units relocate V
+    (NextChoice.links files (DirectManifest.owner names)) start first.
+Proof.
+  intros Selected Checked Preserve Held More Clear Reply Agree Pages Issued Rep Lock Empty Provider Stable Additional Keep
+    Library Stack Maps Loans.
+  refine (safe index ks e fs gs marker os functions sample Selected Checked Preserve Held More
+    (fun _ _ _ _ => PointerRuntime.on_stack (extra:=extra) raw locate units relocate V names start first Stack)
+    Clear Reply Agree Pages Issued Rep Lock Empty Provider Stable Additional Keep Library _ Maps Loans
+    (LinkedStack.child (extra:=extra) raw units V names locate relocate start first Stack)).
+  intros _ _. exact (Stack start (registered_frame w) (fun x X => or_introl X)).
+Qed.
+
+(** The loader checks every byte of each requested word. If the runtime
+    keeps those bytes mapped and unchanged, all four kinds of lookup
+    read the words that the startup check saw. *)
+Corollary fixed_slots index ks e fs gs marker os functions sample fixed :
+  EntryLinked.select (LinkedSafety.modules image (Ownership.number count start)) index = Some (f,label) ->
+  PortableStart.check image choices runtime V start ok data hs storage v label f n a abort shared
+    extra ks e fs gs marker os functions sample = true ->
+  FixedSlots.check fixed (FixedSlots.inventory raw units relocate V names T request ptr) = true ->
+  (forall t u, represents_memory (shared_world V) t u -> forall x, fixed x = true ->
+    bytes t x = bytes v x /\ mapped t x = true) ->
+  (forall i os x, force_pieces (module_code_allocated (program (files i))) = Some os ->
+    In x (items (program (files i))) -> ptr i os x = true -> Indirect.clear raw V names i x) ->
+  (forall i os x, force_pieces (module_code_allocated (program (files i))) = Some os ->
+    In x (items (program (files i))) -> ptr i os x = true -> forall D addr lw cap,
+    PacketPointer.classified raw V names i D PacketPointer.outside T addr lw cap ->
+    PacketPointerRows.answers (extra:=extra) (arms:=arms) raw locate V names shared i os x T cap) ->
+  EntryLoader.agrees T (Ownership.number count start) w ->
+  backed v -> authorized w (keep ks) -> represents_memory w v m ->
+  lock_state w (bytes v) (tls v) = released -> registered_frame w = empty_frame ->
+  EntryCore.provider w v -> (Joint.locals raw V names = true -> SelectRuntime.stable (shared_world V)) ->
+  EntrySeparation.additional w ks m v ->
+  ImageEnvironment.library_sound T runtime -> LinkedStack.on_stack raw V names start first ->
+  DirectBuild.stack_contract T runtime (BufferedOrigin.lender first) -> DirectGrants.guarded_grants files V first locate relocate ->
+  Joint.Supply_roots (extra:=extra) raw units V names locate relocate library provide marks start first ->
+  ImageExtended.safe_extended_roots (extra:=extra) files locate units relocate V
+    (NextChoice.links files (DirectManifest.owner names)) start first.
+Proof.
+  intros Selected Checked Slots Fixed Clear Reply Agree Pages Issued Rep Lock Empty Provider Stable Additional.
+  destruct (FixedSlots.preserved raw units relocate V names T request ptr start v m
+    (fun x => fixed x = true) (bytes v) Rep Fixed (proj1 (FixedSlots.check_spec _ _) Slots))
+    as (Keep & Preserve & Held & More).
+  exact (on_stack index ks e fs gs marker os functions sample Selected Checked Preserve Held More
+    Clear Reply Agree Pages Issued Rep Lock Empty Provider Stable Additional Keep).
 Qed.
 End Start.

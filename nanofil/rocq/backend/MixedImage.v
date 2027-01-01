@@ -10,8 +10,9 @@ From Backend Require Joint JointFamilies MixedCalls LocalSafety PointerFixedJoin
   PacketLocalJoin PacketCross PacketOutside DirectManifest NextChoice Ownership Resolution Placement ImageBuild PacketManifest DirectEntry
   ImageEnvironment FixedActivation SelectReturn ImageExtended PacketRoot BufferedOrigin DirectBuild
   DirectGrants PrivateHeap JointBuildFacts MarkRoute LocalNested JointRoot PointerImage.
-From Backend Require PacketPointerSegment PacketFixed PointerLocal PointerBinding JointOpen AdapterComplete JointInvariant
-  RemoteJoint RemoteConsumer SharedExit JointStart JointAdapter JointCallProof SendCut StackWindow.
+From Backend Require PacketPointerSegment PacketFixed PointerLocal JointOpen AdapterComplete
+  RemoteJoint RemoteConsumer SharedExit JointStart JointAdapter JointCallProof SendCut StackWindow
+  RemoteFixedSite RemoteVariadic RemoteMiss LocalRule PortableCrossing.
 
 Section Image.
 Context {extra : list Values.ptr}.
@@ -82,10 +83,9 @@ Proof.
     Globals Space Maps Loans Roots Reserve Load Runtime Supply).
 Qed.
 
-(** The first call has no suspended caller. Each later crossing needs
-    a handler for every possible account of that machine step. The
-    handler can use the selector for ordinary bindings and fixed packets.
-    A converted variadic packet must justify its own return. *)
+(** The first call has no suspended caller. For later calls the provider
+    scan and the checks at each pointer call let us justify every account
+    of a crossing, including a caller that received a converted packet. *)
 Theorem portable_image_at_label :
   forall T base source listing points count
     (Accepted : ImageBuild.check T base source listing points count = true)
@@ -101,7 +101,6 @@ Theorem portable_image_at_label :
   let arms := MixedCalls.arms raw units relocate V providers pointer abort in
   let portable := RemoteConsumer.portable (extra:=extra) raw V providers in
   let exit := SharedExit.at_label (extra:=extra) raw V providers in
-  let entry := JointInvariant.entry (extra:=extra) raw locate units relocate V providers start first in
   Resolution.check T base listing points count unit_at patches choose = true ->
   Placement.check T base source listing points count unit_at (Resolution.resolve T patches) pairs = true ->
   PacketManifest.providers_ok raw units V providers locate relocate = true ->
@@ -123,17 +122,14 @@ Theorem portable_image_at_label :
   Joint.LocalRoot raw V providers start first -> Joint.PacketLoad raw V providers locate relocate ->
   Joint.RuntimeAtChild_roots (extra:=extra) raw units V providers locate relocate start first ->
   Joint.Supply_roots (extra:=extra) raw units V providers locate relocate library provide marks start first ->
-  (forall linked : image_linked files locate units relocate,
-    (forall rest i D c how p, PointerBinding.valid c how -> entry i D c how ->
-      JointInvariant.finish (extra:=extra) raw locate V providers first rest i D c how ->
-      Amd64ProcedureLoop.label_pc (code (files i)) (call_label c) = Some p ->
-      RemoteJoint.body (extra:=extra) pointer raw locate units relocate V providers start first linked services exit rest i D c how p (call_machine c)) ->
-    RemoteJoint.Every (extra:=extra) pointer raw locate units relocate V providers start first linked services exit) ->
+  forall read,
+  (forall i, RemoteFixedSite.combined raw locate V providers read pointer i = true /\ RemoteVariadic.stable V read i) ->
+  RemoteMiss.sites raw V providers locate marks read pointer ->
   ImageExtended.safe_extended_roots (extra:=extra) files locate units relocate V L start first.
 Proof.
   intros T base source listing points count Accepted choose H unit_at patches pairs V providers library provide marks start first pointer abort shared
-    raw owner files L locate units relocate W arms portable exit entry Resolve Place Providers Inventory Checked Routed Words Checks Child Current
-    Library Services Honest Fixed Outside Globals Space Maps Loans Roots Reserve Load Runtime Supply Every.
+    raw owner files L locate units relocate W arms portable exit Resolve Place Providers Inventory Checked Routed Words Checks Child Current
+    Library Services Honest Fixed Outside Globals Space Maps Loans Roots Reserve Load Runtime Supply read Scan Sites.
   destruct (JointBuildFacts.world T base source listing points count Accepted choose H unit_at patches pairs V providers start first
     Resolve Place Library Outside) as (Good & Placed & Linked & Envs & Returns).
   assert (Named : SendCut.named (extra:=extra) (arms:=arms) raw V providers locate units relocate library provide marks start first).
@@ -152,9 +148,11 @@ Proof.
       start first arms i D BufferedOrigin.ordinary c p); discriminate)).
   pose proof (MixedCalls.standard (extra:=extra) raw locate units relocate V providers library provide marks pointer abort start first Words
     shared Named Checks Child Current Linked Services Loans Supply (JointCallProof.helpers raw locate relocate V providers first) Cases Direct) as Select.
+  pose proof (PortableCrossing.every (extra:=extra) (arms:=arms) raw locate units relocate V providers library provide marks
+    start first Named (LocalRule.raw_call raw units relocate V providers) read Scan Fixed Linked Services Select Sites Child Loans Supply) as Every.
   refine (RemoteJoint.safe (extra:=extra) pointer raw locate units relocate V providers start first Linked Services exit Good
     (fun i => proj1 (DirectBuild.on_helpers T H (BufferedOrigin.lender first) (Ownership.number count i)) Maps)
-    (StackWindow.physical_initial _ _ _ Fixed) _ (Every Linked Select)).
+    (StackWindow.physical_initial _ _ _ Fixed) _ Every).
   intros p At. pose proof (JointAdapter.initial (extra:=extra) raw locate units relocate V providers start first Reserve Fixed Globals p At) as Init.
   destruct (JointStart.enter (extra:=extra) raw locate units relocate V providers start first Fixed Honest Outside Returns Space Roots p Init) as [Entry Finish].
   left. split; [reflexivity|]. split; [exact (proj1 (proj2 (proj2 Init)))|].
