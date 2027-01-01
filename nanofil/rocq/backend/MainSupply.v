@@ -11,7 +11,7 @@ Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope Z_scope.
 From Backend Require Import Regs SelectContext SelectLibrary OpenIR.
-From Backend Require LinkedRequests LibraryGeneric LinkedIR LibraryMixed LinkedSupply LibraryWords.
+From Backend Require LinkedRequests LibraryGeneric EchoScalar LibraryMixed LinkedSupply LibraryWords.
 From Nanofil Require Import ExternalCalls.
 From Backend Require Import MainGrants MainDelivery.
 
@@ -45,7 +45,7 @@ Proof.
   pose proof (deliver caller (LibraryGeneric.binding_for (env (files i)) (TAtom "log") (LibraryMixed.Spec 0 8194 8193 RVoid []) impl) xs m _ u F thread D site Result eq_refl ltac:(now rewrite Base) Cont
     ltac:(rewrite Base; exact Smaller) Valid Enter Reg) as Delivered.
   unfold library_answer. cbn zeta. destruct (indices i) as [->| ->]; change (call_helper _ _ u) with (Some (empty_result u)).
-  all: exists RetVoid,m; split; [exact Delivered|]; apply LinkedIR.accept_library;
+  all: exists RetVoid,m; split; [exact Delivered|]; apply EchoScalar.unchanged;
     exists [],m,[],[],[],[]; split; [constructor|]; split; [intros s Bad; contradiction|]; split; [intros s Bad; contradiction|];
     split; [apply local_effect_refl|]; split; [exact Canon|]; split; [rewrite Result;reflexivity|constructor].
 Qed.

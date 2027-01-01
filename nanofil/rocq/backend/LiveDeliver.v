@@ -154,7 +154,7 @@ Proof.
 Qed.
 End Return.
 From Backend Require LiveRuntime.
-From Backend Require Joint LinkedIR.
+From Backend Require Joint.
 Theorem returning caller i origin how : DirectGrants.frame first (call_machine origin) ->
   Joint.buffered_generic raw V providers library i caller origin how (TAtom "inner").
 Proof.
@@ -175,6 +175,6 @@ Proof.
   destruct (deliver caller (LibraryGeneric.binding_for (env (files i)) (TAtom "inner") (LibraryMixed.Spec 0 8194 8193 (RClass Syntax.W) [Syntax.W]) impl) xs m _ u F thread D site (Const 0) Result eq_refl ltac:(now rewrite Base) Cont
     (Z.lt_le_trans _ _ _ Smaller (proj2 (proj2 (proj2 (base_frame _ Frame))))) Valid Enter Reg) as (z & Range & Delivered).
   unfold library_answer. cbn zeta. destruct (LiveRuntime.indices i) as [->| ->]; change (call_helper _ _ u) with (Some (echo u)).
-  all: exists (Ret (WInt z)),m; split; [exact Delivered|]; apply LinkedIR.accept_library;
+  all: exists (Ret (WInt z)),m; split; [exact Delivered|]; apply EchoScalar.unchanged;
     exact (EchoScalar.scalar_effect _ site xs m z Canon Result Range).
 Qed.

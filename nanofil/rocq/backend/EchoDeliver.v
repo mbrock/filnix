@@ -10,7 +10,7 @@ From Backend Require Import Asm Layout Regs Amd64Word Amd64Memory Amd64Machine A
 From Backend Require SelectNine LibraryMixed SelectMapStack DirectGrants LibraryChoice LockHeap LockHelpers.
 From Backend Require Import SelectGenericSend SelectIndirectLink SelectLibrary OpenIR.
 From Backend Require BufferedOrigin LibraryGeneric.
-From Backend Require EchoScalar EchoRuntime Joint LinkedIR Provider.
+From Backend Require EchoScalar EchoRuntime Joint Provider.
 From Backend Require Import EchoFiles EchoLinks.
 Import ListNotations.
 Local Open Scope Z_scope.
@@ -199,7 +199,7 @@ Proof.
   destruct (deliver size Enough caller (LibraryGeneric.binding_for (env (files (Some size) i)) (TAtom "inner") (LibraryMixed.Spec 0 8194 8193 (RClass Syntax.W) [Syntax.W]) impl) xs m _ u F thread D site (Const 0) Result eq_refl ltac:(now rewrite Base) Cont
     (Z.lt_le_trans _ _ _ Smaller (proj2 (proj2 (proj2 (base_frame _ Frame))))) Valid Enter Reg) as (z & Range & Delivered).
   unfold library_answer. cbn zeta. destruct (EchoRuntime.indices i) as [->| ->]; change (call_helper _ _ u) with (Some (echo size u)).
-  all: exists (Ret (WInt z)),m; split; [exact Delivered|]; apply LinkedIR.accept_library;
+  all: exists (Ret (WInt z)),m; split; [exact Delivered|]; apply EchoScalar.unchanged;
     exact (EchoScalar.scalar_effect _ site xs m z Canon Result Range).
 Qed.
 End Answer.
