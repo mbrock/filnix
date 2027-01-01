@@ -22,15 +22,15 @@ Variable first : function_call.
 Let files := NextChoice.image raw (DirectManifest.owner providers) V.
 Let L := NextChoice.links files (DirectManifest.owner providers).
 Let E := LinkedIR.E_link_roots extra L.
-Let entry := JointInvariant.entry (extra:=extra) raw locate units relocate V providers start first.
+Let entry loader := JointInvariant.entry_with (extra:=extra) (loader:=loader) raw locate units relocate V providers start first.
 
 (** The actual result fixes the outcome before conversion. The entry
     and the report agree on the converted prefix because both convert
     the same original arguments at the same call site. *)
-Theorem leave i p u j q D c how d child site cfg F ys words rc receive v body t :
+Theorem leave_with {loader} i p u j q D c how d child site cfg F ys words rc receive v body t :
   let w := active_world V i D in let dst := active_world V j d in
   let k := address_of (addr (files i)) (S p) in let ge := env (files j) in
-  LinkedRows.environments L -> entry i D c how -> entry j d child (BufferedOrigin.packet ys (call_arguments child)) ->
+  LinkedRows.environments L -> entry loader i D c how -> entry loader j d child (BufferedOrigin.packet ys (call_arguments child)) ->
   GenericMiss.generic_entry_roots files locate relocate V L extra i p u j q D c how d child site cfg F ->
   MissEntry.entry dst (program (files j)) child (SelectCrossMap.live dst (kept F) (call_machine child) (call_memory child))
     (readonly F) site ys words rc ->
@@ -56,4 +56,5 @@ Proof.
     destruct Report as (zs & conv & fr & fuel & ir & K & ro & arr & Actual & Out & _).
     rewrite Conv in Actual. now injection Actual as <- <-.
 Qed.
+Definition leave := @leave_with None.
 End Image.

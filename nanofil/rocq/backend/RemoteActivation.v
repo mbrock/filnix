@@ -3,7 +3,7 @@
     the receipt for this call, including its original binding. *)
 From Stdlib Require Import List String ZArith Lia Bool.
 From Nanofil Require Import Term Syntax Semantics Steps ExternalMachine.
-From Backend Require PointerRuntime.
+From Backend Require PointerRuntime ColdRequest.
 From Backend Require Import Asm Layout Amd64Machine Amd64Flow Amd64Procedure Amd64ProcedureLoop Amd64File Gimso
   SelectTerms SelectRep SelectRuntime SelectContext SelectImport SelectCrossEdge FunctionImage ImageViews ImageExtended FileCuts.
 From Backend Require DirectManifest NextChoice BufferedOrigin NativeEntry SelectReturn DirectEntry DirectGrants
@@ -26,11 +26,13 @@ Variable first : function_call.
 Let owner := DirectManifest.owner providers.
 Let files := NextChoice.image raw owner V.
 Let L := NextChoice.links files owner.
-Let entry := JointInvariant.entry (extra:=extra) raw locate units relocate V providers start first.
-Let history := explains_extended_roots (extra:=extra) files locate units relocate V L start first.
 Hypothesis Good : forall i, built (files i).
 Hypothesis Laws : forall i, view_laws files V i.
-Hypothesis Runtime : PointerRuntime.reached (extra:=extra) raw locate units relocate V providers start first.
+Section Loaded.
+Context {loader : option ColdRequest.snapshot}.
+Let entry := JointInvariant.entry_with (extra:=extra) (loader:=loader) raw locate units relocate V providers start first.
+Let history := explains_with (extra:=extra) (loader:=loader) files locate units relocate V L start first.
+Hypothesis Runtime : PointerRuntime.reached_with (extra:=extra) (loader:=loader) raw locate units relocate V providers start first.
 Hypothesis Initial : FixedActivation.admission (at_file V start) (files start) first.
 
 (** Both initial entry conventions map the stack and thread header. *)
@@ -44,7 +46,7 @@ Qed.
 
 (** The machine reaches the child's actual label. The history retains
     the parent's binding and the child keeps both argument lists. *)
-Theorem activate log rest i p u j q v D c how d child bound receive :
+Theorem activate_with log rest i p u j q v D c how d child bound receive :
   let md := program (files j) in let f := call_function child in let dst := active_world V j d in
   DirectInventory.check (at_file V j) md (call_machine first) = true ->
   Push.crossing files locate relocate start first (BufferedOrigin.lender first) log i p u j q v ->
@@ -87,7 +89,7 @@ Proof.
   rewrite <- Fn in Member,Label. rewrite <- Lab in Label.
   destruct Entry as (_ & _ & _ & Honest & _ & Anchor & Frame & Space & _).
   apply child_facts in Account as [Account Roots].
-  pose proof (proj1 (BackingCarry.carried files V _ _ _ _ _ _ _ _ _ _ _ _ _ initial Parent)) as Back.
+  pose proof (proj1 (BackingCarry.carried_with files V _ _ _ _ _ _ _ _ _ _ _ _ _ initial Parent)) as Back.
   destruct (FromMiss.from_miss files locate relocate V L i p u j q D c how d child bound receive first (Good j) Inventory Anchor Back
     (requirements files V j d child (Laws j) Member (proj1 (proj1 Account))) Test Event) as (Next & Var & Packet).
   split; [|exact (conj Var Packet)].
@@ -96,7 +98,7 @@ Proof.
   { unfold PacketRoot.adapter. unfold BufferEntry.label,Abi.public_object in Label. cbv zeta in Label |- *.
     destruct (Abi.adapter_return (fn_ret (call_function child))) eqn:R; [|discriminate]. cbn in Label. rewrite Var in Label. injection Label as Lbl.
     now rewrite Var,<- Lbl,String.eqb_refl. }
-  assert (Called : NativeEntry.called_at_roots (extra:=extra) files locate units relocate V L start first j d child bound).
+  assert (Called : NativeEntry.called_at_with (extra:=extra) (loader:=loader) files locate units relocate V L start first j d child bound).
   { exists (into i p u j q::log),((Suspend i (S p) D c receive,how)::rest),q; auto. }
   split; [exact Called|].
   split; [exact Account|]. split.
@@ -114,4 +116,6 @@ Proof.
       * split; [|split; [intro;exact (PointerDestination.variadic _ _ _ (Good j) Member Plain Test Link)|exact Roots]].
         intros v Full x Range. change (stack (call_machine child)+8 <= x < stack (call_machine child)+8+8*0) in Range. lia.
 Qed.
+End Loaded.
+Definition activate := @activate_with None.
 End Image.

@@ -33,7 +33,7 @@ Variable first : function_call.
 Let files := NextChoice.image raw (DirectManifest.owner providers) V.
 Let L := NextChoice.links files (DirectManifest.owner providers).
 Let E := LinkedIR.E_link_roots extra L.
-Let entry := JointInvariant.entry (extra:=extra) raw locate units relocate V providers start first.
+Let entry loader := JointInvariant.entry_with (extra:=extra) (loader:=loader) raw locate units relocate V providers start first.
 Let reason c := Returned (SelectReturn.caller_pc (call_machine c)).
 
 (** The witness comes from the crossing. We do not try to recover a
@@ -129,9 +129,9 @@ Qed.
 
 (** The receipt and the return address come from the same crossing.
     The caller resumes with its previous binding. *)
-Theorem finish rest frame prev j d child bound site v :
-  LinkedRows.environments L -> entry (owner frame) (saved frame) (parent frame) prev ->
-  entry j d child bound -> origin frame prev j d child bound site -> PacketRoot.adapter child = true ->
+Theorem finish_with {loader} rest frame prev j d child bound site v :
+  LinkedRows.environments L -> entry loader (owner frame) (saved frame) (parent frame) prev ->
+  entry loader j d child bound -> origin frame prev j d child bound site -> PacketRoot.adapter child = true ->
   (forall s, origin frame prev j d child bound s -> exists o m, at_label j d child bound s child (reason child) v o m) ->
   StackWindow.full (BufferedOrigin.lender first) v ->
   locate (SelectReturn.caller_pc (call_machine child)) = Some (owner frame,resume frame) /\
@@ -140,7 +140,7 @@ Proof.
   intros Envs Parent Child Here Adapter All Full.
   pose proof Here as (i & p & u & q & D & c & receive & cfg & F & ys & words & pl & rc & -> & -> & Ask & _ & _ & Ready & Reply).
   destruct (All site Here) as (o & m & Out). unfold at_label in Out. rewrite Adapter in Out.
-  pose proof (RemoteReceipt.leave (extra:=extra) raw locate units relocate V providers start first
+  pose proof (RemoteReceipt.leave_with (extra:=extra) raw locate units relocate V providers start first
     i p u j q D c prev d child site cfg F ys words rc receive v o m Envs Parent Child Ask Ready Reply Out Full) as [Paid _].
   split.
   - destruct Ask as (_ & _ & _ & _ & [Pc _] & xs & f & label & tag & thread & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ &
@@ -148,6 +148,7 @@ Proof.
   - exists (Suspend i (S p) D c receive),prev,rest. split; [reflexivity|]. split; [reflexivity|].
     split; [reflexivity|]. split; [exact Paid|]. intro. rewrite Adapter. split; [now exists site|exact All].
 Qed.
+Definition finish := @finish_with None.
 End Image.
 
 Section Compatibility.

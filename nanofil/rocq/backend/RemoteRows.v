@@ -2,7 +2,7 @@
     body keeps the converted arguments and the original caller's site. *)
 From Stdlib Require Import List String Bool ZArith.
 From Nanofil Require Import Term Syntax Semantics ExternalMachine.
-From Backend Require PointerRuntime.
+From Backend Require PointerRuntime ColdRequest.
 From Backend Require Import Asm Regs Amd64Machine Amd64Flow Amd64Procedure Amd64ProcedureLoop Amd64File Gimso
   SelectTerms SelectRuntime SelectRep SelectCrossEdge FunctionImage ImageViews ImageExtended SelectRouting OpenLocated
   Amd64Compiled Amd64Labels Amd64AuditCompiler SelectDriver SelectImport Located SelectFamilies.
@@ -114,13 +114,15 @@ Variable Linked : image_linked files locate units relocate.
 Variable Services : direct_services files locate V.
 Variable fallback : id -> footprint -> function_call -> FileCall.exit_contract.
 Let actual := RemoteActual.actual (extra:=extra) raw locate relocate V providers fallback.
-Let policy := JointInvariant.policy_by (extra:=extra) ptr raw locate units relocate V providers start first actual.
-Let entry := JointInvariant.entry (extra:=extra) raw locate units relocate V providers start first.
+Section Loaded.
+Context {loader : option ColdRequest.snapshot}.
+Variable policy : forall i, footprint -> JointPolicy.policy raw locate relocate V providers i.
+Let entry := JointInvariant.entry_with (extra:=extra) (loader:=loader) raw locate units relocate V providers start first.
 Let mode i D how := JointPolicy.mode (private:=extra) raw locate units relocate V providers i D how (policy i D) Linked (Services i).
 
 (** The helper borrows the physical stack at the public label. Its
     access does not depend on the converted arguments in the binding. *)
-Lemma borrow i D c how : PacketRoot.adapter c = true ->
+Lemma borrow_with i D c how : PacketRoot.adapter c = true ->
   ImagePolicy.selected_sites files locate relocate (active_world V i D) i (BufferedOrigin.lender c) ->
   loans (mode i D how) (active_world V i D) (program (files i)) c (fun x => locate x = None).
 Proof.
@@ -134,24 +136,24 @@ Qed.
 
 (** The entry item and the activation must name the same allocator
     context. Both come from lowering the same function in this file. *)
-Theorem rows library provide marks dyn local i D c ys call pl rc p K ro words :
+Theorem rows_with library provide marks dyn local i D c ys call pl rc p K ro words :
   let how := BufferedOrigin.packet ys (call_arguments c) in let md := program (files i) in let f := call_function c in
   (forall k, built (files k)) ->
   FixedActivation.admission (at_file V start) (files start) first ->
   Joint.checked_with raw units V providers locate relocate library provide marks dyn local = true ->
   DirectGrants.guarded_grants files V first locate relocate ->
-  Joint.Supply_roots (extra:=extra) raw units V providers locate relocate library provide marks start first ->
+  Joint.Supply_with (extra:=extra) (loader:=loader) raw units V providers locate relocate library provide marks start first ->
   entry i D c how -> label_pc (code (files i)) (call_label c) = Some p ->
   variadic_func f = true -> PacketRoot.adapter c = true -> MissEntry.entry (active_world V i D) md c K ro call ys words rc ->
   Abi.lower_function (Abi.module_symbols md) f = Some pl ->
   Amd64StaticUsesLines.allocated_context (Abi.module_symbols md) f pl = Some rc -> simple md f = true ->
-  RemoteCursor.rows (extra:=extra) ptr raw locate units relocate V providers start first Linked Services fallback i D c ys call rc p.
+  RemoteCursor.rows_with (extra:=extra) raw locate units relocate V providers Linked Services policy i D c ys call rc p.
 Proof.
   intros how md f Good Initial Pass Grants Supply (Called & _ & _ & Honest & Out & _ & Frame & _ & _ & Link & _) At Var Test Ready Plan Ctx Simple.
   pose proof (proj1 Ready) as Source. pose proof (proj1 Source) as Member.
   pose proof (proj1 (proj2 (Supply i D c how Called Frame Source))) as Loans.
   pose proof (JointCallProof.helpers raw locate relocate V providers first i D c Grants Frame Member Loans) as Help.
-  pose proof (borrow i D c how Test Help) as Sites.
+  pose proof (borrow_with i D c how Test Help) as Sites.
   destruct (Good i) as (Valid & [Plain Reads] & (os & Build & Code & Unique) & Env).
   pose proof (proj1 (forallb_forall _ _) Pass i (Ownership.full _ i)) as Check.
   unfold Joint.file_check_with in Check. apply andb_true_iff in Check as [_ Check]. fold owner files in Check,Build.
@@ -181,24 +183,24 @@ Qed.
 
 (** The crossing must identify a checked body at the destination.
     The proof supplies the rows and restarts the private cuts itself. *)
-Theorem missed library provide marks dyn local log rest i p u j q v D c how d child bound receive :
+Theorem missed_with library provide marks dyn local log rest i p u j q v D c how d child bound receive :
   let frame := Suspend i (S p) D c receive in let md := program (files j) in
   let f := call_function child in let dst := active_world V j d in let L := NextChoice.links files owner in
   let origin := RemoteActual.origin (extra:=extra) raw locate relocate V providers frame how j d child bound in
   (forall k, built (files k)) -> (forall k, view_laws files V k) ->
   forallb (fun k => DirectEntry.check V first k (program (files k))) (Ownership.enumerate count) = true ->
-  PointerRuntime.reached (extra:=extra) raw locate units relocate V providers start first -> FixedActivation.admission (at_file V start) (files start) first ->
+  PointerRuntime.reached_with (extra:=extra) (loader:=loader) raw locate units relocate V providers start first -> FixedActivation.admission (at_file V start) (files start) first ->
   LinkedRows.environments L ->
   Joint.checked_with raw units V providers locate relocate library provide marks dyn local = true ->
   DirectGrants.guarded_grants files V first locate relocate ->
-  Joint.Supply_roots (extra:=extra) raw units V providers locate relocate library provide marks start first ->
+  Joint.Supply_with (extra:=extra) (loader:=loader) raw units V providers locate relocate library provide marks start first ->
   Push.crossing files locate relocate start first (BufferedOrigin.lender first) log i p u j q v ->
-  explains_extended_roots (extra:=extra) files locate units relocate V L start first log rest i i D c how ->
+  explains_with (extra:=extra) (loader:=loader) files locate units relocate V L start first log rest i i D c how ->
   entry i D c how -> GenericMiss.miss_roots files locate relocate V L extra i p u j q D c how d child bound receive ->
   child_account files V L first extra j child bound ->
   Eligible.eligible md f = true -> setjmp_func f = false -> variadic_link dst md (addr (files j)) (fn_name f) f ->
   simple md f = true ->
-  RemoteJoint.inv (extra:=extra) ptr raw locate units relocate V providers start first Linked Services fallback
+  RemoteJoint.inv_with (extra:=extra) (loader:=loader) raw locate units relocate V providers start first Linked Services fallback policy
     ((frame,how)::rest) j j d child bound q v /\
   exists site, origin site /\ forall t, actual frame how j j d child bound t ->
     exists o m, ConvertedDelivery.returned E dst (env (files j)) site child
@@ -206,9 +208,14 @@ Theorem missed library provide marks dyn local log rest i p u j q v D c how d ch
 Proof.
   intros frame md f dst L origin Good Laws Check Runtime Initial Envs Pass Grants Supply Cross Parent Entry Event Account Test Plain Link Simple.
   pose proof (proj1 (andb_true_iff _ _) (proj1 (forallb_forall _ _) Check j (Ownership.full _ j))) as [Inventory _].
-  refine (RemoteCursor.missed (extra:=extra) ptr raw locate units relocate V providers start first Linked Services fallback
+  refine (RemoteCursor.missed_with (extra:=extra) raw locate units relocate V providers start first Linked Services fallback policy
     log rest i p u j q v D c how d child bound receive Good Laws Inventory Runtime Initial Envs Cross Parent Entry Event Account Test Plain Link _).
   intros site ys pl rc K ro words Here Eq Child At Var Adapter Ready Plan Ctx. rewrite Eq in Child.
-  exact (rows library provide marks dyn local j d child ys site pl rc q K ro words Good Initial Pass Grants Supply Child At Var Adapter Ready Plan Ctx Simple).
+  exact (rows_with library provide marks dyn local j d child ys site pl rc q K ro words Good Initial Pass Grants Supply Child At Var Adapter Ready Plan Ctx Simple).
 Qed.
+End Loaded.
+Let policy := JointInvariant.policy_by (extra:=extra) ptr raw locate units relocate V providers start first actual.
+Definition borrow := borrow_with policy.
+Definition rows := @rows_with None policy.
+Definition missed := @missed_with None policy.
 End Image.

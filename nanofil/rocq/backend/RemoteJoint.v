@@ -5,7 +5,7 @@ From Stdlib Require Import List String ZArith.
 From Nanofil Require Import Term Syntax Semantics ExternalMachine.
 From Backend Require Import Asm Amd64Machine Amd64Flow Amd64Procedure Amd64ProcedureLoop Amd64File
   Gimso SelectTerms SelectRep SelectRuntime SelectCrossEdge FunctionImage ImageViews ImageExtended.
-From Backend Require JointPolicy JointInvariant JointAudit DirectManifest NextChoice BufferEntry
+From Backend Require JointPolicy JointInvariant JointAudit DirectManifest NextChoice BufferEntry ColdRequest
   RemoteActual RemoteCell PushPlan Spine Push BufferedOrigin PacketRoot SelectReturn LinkedRows
   ConvertedDelivery LinkedIR StackWindow PacketDriver SharedExit PointerBinding.
 Import ListNotations.
@@ -30,18 +30,21 @@ Variable Services : direct_services files locate V.
 Variable fallback : id -> footprint -> function_call -> FileCall.exit_contract.
 Let actual := RemoteActual.actual (extra:=extra) raw locate relocate V providers fallback.
 Let origin := RemoteActual.origin (extra:=extra) raw locate relocate V providers.
-Let entry := JointInvariant.entry (extra:=extra) raw locate units relocate V providers start first.
 Let policy := JointInvariant.policy_by (extra:=extra) ptr raw locate units relocate V providers start first actual.
 Let init := JointInvariant.initial raw V providers.
 Let finish := JointInvariant.finish_by locate first actual.
-Let cur := JointInvariant.cur_by (extra:=extra) ptr raw locate units relocate V providers start first Linked Services actual.
 Let visit := JointInvariant.visit_by (extra:=extra) raw locate relocate V providers first actual.
-Definition body rest i D c how p u := entry i D c how /\ exists exit : FileCall.exit_contract,
+Section Loaded.
+Context {loader : option ColdRequest.snapshot}.
+Variable route : forall i, footprint -> JointPolicy.policy raw locate relocate V providers i.
+Let entry := JointInvariant.entry_with (extra:=extra) (loader:=loader) raw locate units relocate V providers start first.
+Definition cursor exit i D c how := JointPolicy.cursor (private:=extra) raw locate units relocate V providers i D how
+  (route i D) Linked (Services i) c (fun _ => BufferEntry.owned) (fun _ => exit) (init i c).
+Definition body_with rest i D c how p u := entry i D c how /\ exists exit : FileCall.exit_contract,
   (PointerBinding.valid c how -> exit = fallback i D c) /\
   (forall x v o m, exit c (Returned x) v o m -> x = SelectReturn.caller_pc (call_machine c)) /\
-  finish exit rest i D c how /\ cur exit i D c how p u.
-Definition inv := PushPlan.invariant raw locate relocate V providers first body visit.
-Definition Every := PushPlan.Every (extra:=extra) raw locate units relocate V providers start first body visit.
+  finish exit rest i D c how /\ cursor exit i D c how p u.
+Definition inv_with := PushPlan.invariant raw locate relocate V providers first body_with visit.
 
 (** The return address belongs to the crossing even before we learn
     whether the machine has kept the entire root stack mapped. *)
@@ -55,11 +58,11 @@ Qed.
 
 (** One cursor suffices. Each other account reads its own result from
     the same cell after proving that it started with this packet. *)
-Theorem converted rest frame prev j d c how site p v :
+Theorem converted_with rest frame prev j d c how site p v :
   let exit := ConvertedDelivery.returned E (active_world V j d) (env (files j)) site in
   LinkedRows.environments L -> entry (owner frame) (saved frame) (parent frame) prev ->
   entry j d c how -> origin frame prev j d c how site -> PacketRoot.adapter c = true ->
-  cur exit j d c how p v -> body ((frame,prev)::rest) j d c how p v.
+  cursor exit j d c how p v -> body_with ((frame,prev)::rest) j d c how p v.
 Proof.
   intros exit Envs Parent Child Here Adapter Cursor. split; [exact Child|]. exists exit.
   split.
@@ -67,13 +70,20 @@ Proof.
     specialize (Valid ltac:(unfold BufferedOrigin.fixed_buffer; now rewrite Adapter,Bool.andb_false_r)). discriminate. }
   split; [exact (RemoteCell.returning E _ _ site c)|]. split; [|exact Cursor].
   intros t (o & m & Out). rewrite (location _ _ _ _ _ _ _ Here). intro Full.
-  refine (proj2 (RemoteActual.finish (extra:=extra) raw locate units relocate V providers start first fallback
+  refine (proj2 (RemoteActual.finish_with (extra:=extra) raw locate units relocate V providers start first fallback
     rest frame prev j d c how site t Envs Parent Child Here Adapter _ Full)).
   intros s Other. exists o,m.
   pose proof (RemoteCell.all_sites extra raw locate relocate V providers frame prev j d c how site s _ t o m Here Other Out) as Read.
   destruct Here as (i & r & u & q & D & parent & recv & cfg & F & ys & words & pl & rc & _ & -> & _).
   unfold RemoteActual.at_label. now rewrite Adapter.
 Qed.
+End Loaded.
+Let entry := JointInvariant.entry (extra:=extra) raw locate units relocate V providers start first.
+Let cur := JointInvariant.cur_by (extra:=extra) ptr raw locate units relocate V providers start first Linked Services actual.
+Definition body := @body_with None policy.
+Definition inv := @inv_with None policy.
+Definition Every := PushPlan.Every (extra:=extra) raw locate units relocate V providers start first body visit.
+Definition converted := @converted_with None policy.
 
 (** A call that does not need conversion uses the shared exit. *)
 Lemma standard rest i D c how p u :
