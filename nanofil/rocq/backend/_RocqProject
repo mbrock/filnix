@@ -3432,6 +3432,7 @@ SelectSpanItems.v
 SelectPlain.v
 SelectCursorItems.v
 SelectRetains.v
+SelectForwardPipeline.v
 SelectSavedCopies.v
 SelectSavedLayout.v
 SelectPlainItems.v
@@ -3447,3 +3448,4 @@ GetterPromotion.v
 SelectGetterCandidate.v
 SelectGetterLink.v
 SelectDirectTarget.v
+SelectDirectPlan.v
