@@ -4,9 +4,12 @@
 From Stdlib Require Import List ZArith.
 From Stdlib Require Fin.
 From Nanofil Require Import Term Values.
+From Nanofil Require Semantics.
 From Backend Require Import Asm Amd64Machine Amd64Flow Amd64ProcedureLoop Amd64File Gimso
   SelectTerms SelectCrossEdge FunctionImage ImageViews ImageExtended.
 From Backend Require BufferedOrigin DirectManifest NextChoice SendCut SelectRuntime Spine StackWindow ServiceDriver.
+From Backend Require Amd64AuditCompiler Amd64Compiled Regs SelectRouting SelectDriver SelectScope SelectFamilies
+  JointFamilies JointInvariant LibraryOffer OpaqueLoader OpaqueSite.
 Import ListNotations.
 
 Section Image.
@@ -220,3 +223,65 @@ Proof.
   pose proof (unique _ _ Depth _ Zero) as Eq. subst n. contradiction.
 Qed.
 End Image.
+
+(** The first cut can precede the state that we observed. We account
+    for the service at that cut and keep the remaining steps separate.
+    Those steps need not all belong to the service. *)
+Section Dispatch.
+Context {count : nat} {extra : list ptr} {arms : JointFamilies.tests count}.
+Local Abbreviation id := (Fin.t count).
+Variable raw : id -> file.
+Variable locate : Z -> option (id * nat).
+Variable units : id -> nat.
+Variable relocate : id -> String.string -> option Z.
+Variable V : @views count.
+Variable providers : list (name * id).
+Variable root : id.
+Variable first : function_call.
+Variable evidence : @SendCut.evidence count.
+Variable library : id -> LibraryOffer.manifest.
+Variable provide : id -> name -> bool.
+Variable marks : id -> bool.
+Let files := NextChoice.image raw (DirectManifest.owner providers) V.
+Let A := files root.
+Let D := SelectRuntime.registered_frame (at_file V root).
+Let w := active_world V root D.
+Let md := program A.
+Let ordinary := BufferedOrigin.ordinary.
+Variable linked : image_linked files locate units relocate.
+Variable runtime : direct_services files locate V.
+Context (os : list (list (list line))) (a : addresses (rt A) (Amd64AuditCompiler.output_lines os))
+  (route : SelectRouting.routing a).
+Let rows := ServiceDriver.covered raw locate units relocate V providers library root os.
+
+Theorem first_dispatch s enabled initial expected (guard : nat -> machine -> Prop) later j q v :
+  SendCut.named (extra:=extra) (arms:=arms) raw V providers locate units relocate library provide marks root first ->
+  SendCut.ordinary (extra:=extra) raw V providers evidence ->
+  JointFamilies.DReturn (extra:=extra) raw locate units relocate V providers root first ->
+  JointFamilies.Pop (extra:=extra) raw V providers ->
+  JointFamilies.DirectRow (extra:=extra) raw locate units relocate V providers root first root D first ordinary ->
+  JointInvariant.entry (extra:=extra) raw locate units relocate V providers root first root D first ordinary ->
+  Amd64Compiled.force_pieces (Regs.module_code_allocated md) = Some os ->
+  A = File md (Amd64AuditCompiler.output_lines os) (rt A) a (env A) (table A) ->
+  SelectRouting.policy_of route = SelectRouting.policy_of (SendCut.mode (extra:=extra) raw V providers
+    (JointFamilies.ptr arms) locate units relocate root first evidence linked runtime root D ordinary) ->
+  SelectScope.all_on (SelectFamilies.family_with true enabled) md s = true -> s (call_function first) = true ->
+  SelectRuntime.ready w md first -> SelectRouting.services route w md first ->
+  OpaqueLoader.check files locate root initial expected (Semantics.ge_opaque (env A)) = true -> OpaqueSite.runtime a w initial ->
+  (forall p u, guard p u -> SelectDriver.cuts os md p = true) ->
+  stopped (extra:=extra) raw locate units relocate V providers root first evidence rows guard later j q v ->
+  exists log p u, guard p u /\ reaches files locate relocate root first log root p u /\ depth log O /\
+    ImageExtended.explains_extended_roots (extra:=extra) files locate units relocate V
+      (NextChoice.links files (DirectManifest.owner providers)) root first log [] root root D first ordinary /\
+    ServiceDriver.service (extra:=extra) raw locate relocate V providers root first root D first os a route log p u initial expected /\
+    suffix raw locate relocate V providers root log p u later j q v.
+Proof.
+  intros Named Exit Return Pop Direct Entry Built Listing Policy Checks Selected Ready Sites Loader Runtime Cut
+    (pc & log & p & u & At & Path & Run & Zero & Guard & Via).
+  destruct (ServiceDriver.first_service (extra:=extra) (arms:=arms) raw locate units relocate V providers root first
+    evidence library provide marks linked runtime Named Exit Return Pop root D first Direct Entry os a route Built Listing
+    Policy [] s enabled Checks Selected Ready Sites [] pc log p u initial expected At (begin_at _ _ _ _ _ _ At)
+    (start_at _ _ _ _ _ _ _ _) Path (Cut _ _ Guard) Loader Runtime) as (_ & Why & _ & Account).
+  exists log,p,u. exact (conj Guard (conj Run (conj Zero (conj Why (conj Account Via))))).
+Qed.
+End Dispatch.

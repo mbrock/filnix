@@ -9,7 +9,7 @@ From Backend Require Import Asm Plan Layout Regs Amd64Word Amd64Memory Amd64Mach
   Located Gimso SelectTerms SelectDriver SelectInv SelectRouting SelectImportLane SelectCompare
   SelectRep SelectCrossEdge FunctionImage ImageViews ImageExtended.
 From Backend Require SelectRun SelectRuntime SelectScope SelectFamilies SelectDynamicForm SelectWindows
-  OpaqueSite OpaqueService OpaqueLoader ServiceFirst ServiceBranch BufferedOrigin ImagePolicy
+  OpaqueSite OpaqueService OpaqueLoader ServiceBranch BufferedOrigin ImagePolicy
   JointFamilies JointInvariant SendCut DirectManifest NextChoice ServiceStraight ServiceImageAccess
   ServiceCallerCuts ServiceImageJoin ServiceRequest ServiceOrdinary FastRow Dispatch ReturnCut
   Joint PacketChoice ImageRedirect ImageHistory Spine StackWindow UniqueCheck JointPolicy LibraryOffer.
@@ -292,15 +292,10 @@ Proof.
   destruct End as [[_ [Paid (y & AtY & Real)]] _]. exists l,y. auto.
 Qed.
 
-(** At the first service guard we expose the actual store and item.
-    The pointer test must hold in that store. The caller need not
-    supply a second execution to justify its earlier calls. *)
-Theorem first_service log pc later r u initial expected :
-  label_pc (code A) (call_label c) = Some pc ->
-  run root first log i pc (call_machine c) -> why log rest i i D c ordinary ->
-  walk covered true i log pc (call_machine c) later r u -> cuts os md r = true ->
-  OpaqueLoader.check files locate i initial expected (ge_opaque ge) = true -> OpaqueSite.runtime a w initial ->
-  run root first later i r u /\ why later rest i i D c ordinary /\ (forall n, depth log n -> depth later n) /\
+(** A caller may read the signature at the comparison and the entry
+    address at the indirect call. We keep the instruction position in
+    the account so neither permission applies at the other instruction. *)
+Definition service later r u initial (expected : Z -> Z -> option String.string) :=
   exists l x, state c l r u /\ site os md x l r /\ SelectFamilies.fam_silent x = false /\
   forall st locals lab body jump m fuel ord eb off op idx dst p sig argv size cells need results lower n,
     l = cursor (fn x) st locals [] lab body jump m fuel -> r = start os x ->
@@ -316,15 +311,26 @@ Theorem first_service log pc later r u initial expected :
       forall svc b, SelectImport.symbol_name b = key -> ServiceBranch.supplies extra svc L w md os a ge route lower b ->
       forall j v, ServiceImageAccess.suffix raw locate relocate V providers i j v r u ->
         run root first later i j v /\ recognised (code A) j /\ progress files locate relocate i j v /\
-        ServiceImageJoin.account raw V providers i extra svc c j v lower
-          (ServiceFirst.grant extra svc L w md os a ge route c q b x eb idx p l r).
+        ServiceImageJoin.dispatch_account raw V providers i extra svc w c os a route q b x eb idx p l r j v /\
+        ServiceImageJoin.root_exit raw V providers i locate relocate extra svc D os a c q b j v.
+
+(** At the first service guard we expose the actual store and item.
+    The pointer test must hold in that store. The caller need not
+    supply a second execution to justify its earlier calls. *)
+Theorem first_service log pc later r u initial expected :
+  label_pc (code A) (call_label c) = Some pc ->
+  run root first log i pc (call_machine c) -> why log rest i i D c ordinary ->
+  walk covered true i log pc (call_machine c) later r u -> cuts os md r = true ->
+  OpaqueLoader.check files locate i initial expected (ge_opaque ge) = true -> OpaqueSite.runtime a w initial ->
+  run root first later i r u /\ why later rest i i D c ordinary /\ (forall n, depth log n -> depth later n) /\
+  service later r u initial expected.
 Proof.
   intros At Past Why Path Cut Loader Runtime.
   destruct (at_cut _ _ _ _ _ At Past Why Path Cut) as (Run & Account & Prefix & l & x & Paid & Site & Active).
   split; [exact Run|]. split; [exact Account|]. split; [exact (balanced _ _ _ _ _ _ _ _ _ Path)|].
   exists l,x. split; [exact Paid|]. split; [exact Site|]. split; [exact Active|].
   intros st locals lab body jump m fuel ord eb off op idx dst p sig argv size cells need results lower n Eq Start.
-  subst l r. exact (ServiceImageJoin.checked_run (arms:=arms) raw V providers i extra locate units relocate library provide
+  subst l r. exact (ServiceImageJoin.checked_root (arms:=arms) raw V providers i extra locate units relocate library provide
     marks root first evidence linked runtime D c initial expected os a route st locals lab body jump m fuel u x ord eb off
     op idx dst p sig argv size cells need results lower n later Named Entry Listing Loader Runtime Paid Policy Prefix Run Built Site).
 Qed.
