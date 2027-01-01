@@ -1,6 +1,7 @@
 (** A call through the procedure linkage table still looks for a
     label in the current file first. We show that the emitter keeps
-    every definition outside the runtime's namespace. *)
+    every definition outside the runtime's namespace. Every [[getter]]
+    label belongs to a definition with the same printed name. *)
 
 From Stdlib Require Import List String Ascii Bool ZArith.
 From Nanofil Require Import Term Maps Syntax.
@@ -8,7 +9,8 @@ From Backend Require Import Asm Plan Abi Fuse Layout EmitOps EmitInst EmitObject
   EmitThunk Emit EmitData Regs Amd64Labels Amd64EmitSymbols Amd64EmitDataLabels
   Amd64EmitListing Amd64StaticUsesLines Amd64Compiled Amd64AuditCompiler
   Amd64Flow Amd64ProcedureLoop Amd64Survives SelectNames.
-From Backend Require Gimso.
+From Nanofil Require Validate Semantics.
+From Backend Require Gimso Amd64WordFile Amd64WordContract.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope list_scope.
@@ -18,12 +20,26 @@ Local Open Scope list_scope.
 Definition runtime_name (s : string) :=
   match s with String c _ => Ascii.eqb c "f" || Ascii.eqb c "_" | _ => false end.
 
-Local Definition apart (s : string) := runtime_name s = false /\ s <> EmptyString.
+(** A constructor defines a forwarder, and a weak declaration only
+    emits a directive. Neither can intercept an imported getter. *)
+Definition getter_name it := match it with
+  | IFunc f => Some (fn_name f)
+  | IAlias n _ _ | IData n (LLocal | LExport | LWeak | LRo _ | LTls _) _ _ => Some n
+  | _ => None end.
+
+Section Labels.
+Variable md : Syntax.module.
+Definition owner s := exists it n, In it md /\ getter_name it = Some n /\ name_text n = s.
+Local Definition apart (s : string) := runtime_name s = false /\ forall n, s = getter_symbol n -> owner n.
 Local Definition safe_line l := match l with Label (LSym s) => apart s | _ => True end.
 Local Definition clean := Forall safe_line.
 
-Local Lemma suffix s t : apart s -> apart (s ++ t)%string.
-Proof. destruct s; intros [H N]; [contradiction|split; [exact H|discriminate]]. Qed.
+Local Definition stem s := forall t, apart (s ++ t)%string.
+Local Lemma suffix s t : stem s -> apart (s ++ t)%string.
+Proof. intro H. apply H. Qed.
+
+Local Lemma getter s : owner s -> apart (getter_symbol s).
+Proof. intro O. split; [reflexivity|]. intros n E. injection E as <-. exact O. Qed.
 
 Local Lemma joined xs ys : clean xs -> clean ys -> clean (xs ++ ys).
 Proof. intros X Y. now apply Forall_app. Qed.
@@ -49,7 +65,8 @@ Local Ltac fragment rules :=
   | |- safe_line (label ?s) => change (apart s)
   | |- safe_line (fixed_line ?m) => destruct m; exact I
   | |- safe_line _ => exact I
-  | |- apart ?s => first [split; [reflexivity|discriminate] | assumption | apply suffix]
+  | |- apart ?s => first [split; [reflexivity|intros; discriminate] | apply getter; assumption | apply suffix; assumption]
+  | |- stem _ => first [assumption | intro]
   | |- clean (match ?x with _ => _ end) => destruct x
   | |- clean ?xs => first [rules | match goal with IH : _ |- _ => simple apply IH end |
       let f := emitter xs in unfold f at 1]
@@ -58,9 +75,9 @@ Local Ltac fragment rules :=
 Local Ltac scan rules := repeat (cbn beta iota zeta; fragment rules).
 Local Ltac listing := scan ltac:(fail).
 
-Local Lemma adapter ts ls g : apart g -> clean (adapter_stack ts ls g).
+Local Lemma adapter ts ls g : stem g -> clean (adapter_stack ts ls g).
 Proof. revert ls. induction ts; intros; cbn [adapter_stack]; listing. Qed.
-Local Lemma registers ts ls g : apart g -> clean (adapter_registers ts ls g).
+Local Lemma registers ts ls g : stem g -> clean (adapter_registers ts ls g).
 Proof. revert ls. induction ts; intros; cbn [adapter_registers]; listing. Qed.
 Local Lemma stores os rs : clean (generic_reg_stores os rs).
 Proof. revert rs. induction os; intros; cbn [generic_reg_stores]; listing. Qed.
@@ -70,9 +87,9 @@ Local Lemma integers rs os : clean (generic_typed_gprs rs os).
 Proof. revert os. induction rs; intros; cbn [generic_typed_gprs]; listing. Qed.
 Local Lemma floats rs os : clean (generic_typed_xmms rs os).
 Proof. revert os. induction rs; intros; cbn [generic_typed_xmms]; listing. Qed.
-Local Lemma objects cx p impl : clean (function_object_lines cx p impl).
+Local Lemma objects cx p impl : owner (cx_name cx) -> clean (function_object_lines cx p impl).
 Proof.
-  scan ltac:(first [simple apply adapter | simple apply registers | simple apply stores |
+  intro Own. scan ltac:(first [simple apply adapter | simple apply registers | simple apply stores |
     simple apply copies | simple apply integers | simple apply floats]).
 Qed.
 
@@ -132,8 +149,8 @@ Proof.
 Qed.
 Local Lemma head_lines f pl rc : clean (allocated_head f pl rc).
 Proof. scan ltac:(first [words | simple apply shim | simple apply private_in | simple apply public_in | simple apply clear_lowers]). Qed.
-Local Lemma tail_lines f pl rc : clean (allocated_tail f pl rc).
-Proof. scan ltac:(first [words | simple apply objects]). Qed.
+Local Lemma tail_lines f pl rc : owner (cx_name (rc_cx rc)) -> clean (allocated_tail f pl rc).
+Proof. intro Own. scan ltac:(first [words | simple apply objects; exact Own]). Qed.
 
 Local Lemma stack_in rc ws ls acc : clean acc -> clean (rtyped_stack_args_acc rc ws ls acc).
 Proof. revert ls acc. induction ws; intros; cbn [rtyped_stack_args_acc]; scan words. Qed.
@@ -189,37 +206,71 @@ Proof. intro H. induction xs; [constructor|apply Forall_app; auto]. Qed.
 Local Lemma blocks rc bs : Forall apart (block_names rc bs).
 Proof.
   induction bs as [|b bs IH]; [constructor|]. cbn [block_names].
-  constructor; [split; [reflexivity|discriminate]|]. rewrite !Forall_app.
+  constructor; [split; [reflexivity|intros; discriminate]|]. rewrite !Forall_app.
   split; [apply collected; intro i; apply symbols_apart, instruction|].
   split; [apply symbols_apart, jump|exact IH].
 Qed.
 
-Local Lemma data_name n s : defines n s -> apart s.
+Local Lemma data_name n : owner n -> forall s, defines n s -> apart s.
 Proof.
-  intros H. destruct H as [s H| | |]; [destruct H| | |].
-  all: split; [reflexivity|discriminate].
+  intros O s H. destruct H as [s H| | |]; [destruct H| | |].
+  all: try (apply getter; assumption).
+  all: split; [reflexivity|intros; discriminate].
 Qed.
 
-Local Lemma item_labels sy it : Forall apart (item_names sy it).
+Local Lemma context_name sy f pl rc : lower_function sy f = Some pl ->
+  allocated_context sy f pl = Some rc -> name_text (fn_name f) = cx_name (rc_cx rc).
 Proof.
-  destruct it as [f| |n lk a xs|n lk t]; cbn [item_names].
-  - destruct (lower_function sy f) as [pl|]; [|constructor].
-    destruct (allocated_context sy f pl); [|constructor]. rewrite !Forall_app.
+  intros L C. unfold allocated_context in C. destruct (number_func_blocks _ _) as [[[tm cm] ns] count].
+  destruct (function_registers _ _ _ _ _) as [rm|]; [|discriminate]. injection C as <-.
+  rewrite <- (proj1 (Amd64WordFile.lowered_public _ _ _ L)). symmetry.
+  exact (proj2 (Amd64WordContract.assigned_labels sy f pl (rev' ns) cm rm true)).
+Qed.
+
+Local Lemma item_labels sy it : In it md -> Forall apart (item_names sy it).
+Proof.
+  intro I. destruct it as [f| |n lk a xs|n lk t]; cbn [item_names].
+  - destruct (lower_function sy f) as [pl|] eqn:L; [|constructor].
+    destruct (allocated_context sy f pl) as [rc|] eqn:C; [|constructor]. rewrite !Forall_app.
     split; [apply symbols_apart, head_lines|]. split; [apply blocks|apply symbols_apart, tail_lines].
+    exists (IFunc f),(fn_name f). split; [exact I|]. split; [reflexivity|].
+    exact (context_name _ _ _ _ L C).
   - constructor.
-  - exact (labels_weaken _ _ _ (data_name _) (data_labels n lk a xs)).
-  - exact (labels_weaken _ _ _ (data_name _) (alias_labels sy n lk t)).
+  - destruct (getter_name (IData n lk a xs)) as [x|] eqn:D.
+    + assert (x = n) by (destruct lk; inversion D; reflexivity). subst x.
+      refine (labels_weaken _ _ _ (data_name _ _) (data_labels n lk a xs)).
+      exists (IData n lk a xs),n. auto.
+    + destruct lk; try discriminate; try solve [destruct xs; constructor].
+      destruct xs as [|[| |s [| |]| |] [|i rest]]; try constructor; try discriminate.
+      unfold data_lines,init_entry. destruct (init_runtime _) as [[ctor run]|]; [|exact (Forall_nil _)].
+      destruct (init_priority _); apply Forall_cons; [split; [reflexivity|intros; discriminate]|constructor
+        |split; [reflexivity|intros; discriminate]|constructor].
+  - refine (labels_weaken _ _ _ (data_name _ _) (alias_labels sy n lk t)).
+    exists (IAlias n lk t),n. auto.
 Qed.
 
-Local Lemma skip_runtime code name : runtime_name name = true ->
+Local Lemma skip_label code name : (apart name -> False) ->
   Forall apart (symbolic_labels code) -> label_pc code name = None.
 Proof.
   intro R. induction code as [|l code IH]; intro H; [reflexivity|].
   destruct l as [[|s]| | |]; cbn [label_pc seek]; try now rewrite IH.
-  inversion H as [|? ? [S _] Tail]. destruct (String.eqb s name) eqn:E.
+  inversion H as [|? ? S Tail]. destruct (String.eqb s name) eqn:E.
   - apply String.eqb_eq in E. subst s. congruence.
   - now rewrite (IH Tail).
 Qed.
+
+Local Lemma external outputs name :
+  force_pieces (module_code_allocated md) = Some outputs ->
+  (apart name -> False) -> label_pc (output_lines outputs) name = None.
+Proof.
+  intros Built R. apply skip_label; [exact R|]. rewrite (file_names _ _ _ _ Built).
+  apply Forall_app. split.
+  { apply Forall_forall. intros s H. apply in_flat_map in H as (it & I & H).
+    exact (proj1 (Forall_forall _ _) (item_labels (module_symbols md) it I) _ H). }
+  unfold thunk_names. destruct (lower_thunks _ _); [|constructor].
+  apply collected. intro t. apply symbols_apart, thunks.
+Qed.
+End Labels.
 
 (** A call to a runtime helper cannot land in the compiled file.
     Even the adapters that the compiler appends after the last function
@@ -227,11 +278,114 @@ Qed.
 Theorem runtime_external md outputs name :
   force_pieces (module_code_allocated md) = Some outputs ->
   runtime_name name = true -> label_pc (output_lines outputs) name = None.
+Proof. intros Built R. apply (external _ _ _ Built). intros [S _]. congruence. Qed.
+
+Theorem getter_external md outputs s : force_pieces (module_code_allocated md) = Some outputs ->
+  ~ owner md s -> label_pc (output_lines outputs) (getter_symbol s) = None.
+Proof. intros Built Missing. apply (external _ _ _ Built). intros [_ H]. exact (Missing (H s eq_refl)). Qed.
+
+(** We also need the converse. Every function emits a getter, even
+    when callers must enter through its generic adapter. Both ordinary
+    data and thread-local data emit one before their slow paths. *)
+Local Definition contains s ls := In s (symbolic_labels ls).
+Local Lemma later s ls tail : contains s tail -> contains s (ls ++ tail).
+Proof. unfold contains. rewrite symbolic_labels_app. intro H. apply in_or_app. now right. Qed.
+
+Local Lemma earlier s ls tail : contains s ls -> contains s (ls ++ tail).
+Proof. unfold contains. rewrite symbolic_labels_app. intro H. apply in_or_app. now left. Qed.
+
+Local Lemma function_label cx p impl : contains (getter_symbol (cx_name cx)) (function_object_lines cx p impl).
+Proof. unfold function_object_lines. destruct (pl_object p); apply later,earlier; now left. Qed.
+
+Local Lemma tail_label f pl rc : contains (getter_symbol (cx_name (rc_cx rc))) (allocated_tail f pl rc).
+Proof. unfold allocated_tail. cbn zeta. do 6 apply later. apply earlier,function_label. Qed.
+
+Local Lemma typed_getter s ls : contains s (type_line s "function" :: label s :: ls).
+Proof. now left. Qed.
+
+Local Lemma global_label x lk a xs l flags : linkage_flags lk = Some (l,flags) ->
+  contains (getter_symbol (name_text x)) (data_object x lk a xs).
 Proof.
-  intros Built R. apply skip_runtime; [exact R|]. rewrite (file_names _ _ _ _ Built).
-  apply Forall_app. split; [apply collected, item_labels|].
-  unfold thunk_names. destruct (lower_thunks _ _); [|constructor].
-  apply collected. intro t. apply symbols_apart, thunks.
+  intro E. unfold data_object. rewrite E. destruct (payload_items _ _ _) as [[payload size] rs].
+  cbn zeta. do 10 apply later. apply earlier,typed_getter.
+Qed.
+
+Local Lemma tls_label x l a xs : contains (getter_symbol (name_text x)) (thread_local_object x l a xs).
+Proof.
+  unfold thread_local_object. cbv zeta. destruct (payload_items xs 0%Z []) as [[payload size] rs].
+  do 7 apply later. apply earlier,typed_getter.
+Qed.
+
+Local Lemma emitted md os it n : force_pieces (module_code_allocated md) = Some os ->
+  In it md -> getter_name it = Some n ->
+  In (getter_symbol (name_text n)) (item_names (module_symbols md) it).
+Proof.
+  intros Built Member Name. destruct it as [f| |x lk a xs|x lk t]; try discriminate.
+  - injection Name as <-. apply In_nth_error in Member as [i At].
+    destruct (emitted_function_piece _ _ _ _ Built At) as (pl & code & L & Emit & _).
+    destruct (allocated_body_at _ _ _ _ Emit) as (rc & post & C & _).
+    cbn [item_names]. rewrite L,C. apply in_or_app. right. apply in_or_app. right.
+    rewrite (context_name _ _ _ _ L C). apply tail_label.
+  - destruct lk; try discriminate; injection Name as <-; cbn [item_names data_lines];
+      first [apply tls_label | eapply global_label; reflexivity].
+  - injection Name as <-. cbn [item_names]. unfold alias_lines. cbn zeta. rewrite !symbolic_labels_app.
+    apply in_or_app. right. apply in_or_app. right. now left.
+Qed.
+
+Definition clear_spelling md s := negb (existsb (fun it => match getter_name it with
+  | Some n => String.eqb (name_text n) s | None => false end) md).
+
+Theorem exact_spelling md os s : force_pieces (module_code_allocated md) = Some os ->
+  clear_spelling md s = true <-> label_pc (output_lines os) (getter_symbol s) = None.
+Proof.
+  intro Built. unfold clear_spelling. rewrite negb_true_iff,<- Bool.not_true_iff_false,existsb_exists.
+  split.
+  - intro Missing. apply (getter_external _ _ _ Built). intros (it & n & M & N & E).
+    apply Missing. exists it. now rewrite N,E,String.eqb_refl.
+  - intros Absent (it & M & Here). destruct (getter_name it) as [n|] eqn:N; [|discriminate].
+    apply String.eqb_eq in Here. subst s.
+    assert (Found : In (getter_symbol (name_text n)) (symbolic_labels (output_lines os))).
+    { rewrite (file_names _ _ _ _ Built). apply in_or_app. left. apply in_flat_map.
+      exists it. split; [exact M|exact (emitted _ _ _ _ Built M N)]. }
+    revert Found Absent. generalize (getter_symbol (name_text n)) as key.
+    induction (output_lines os) as [|l ls IH]; intros key Found Absent; [contradiction|].
+    destruct l as [[|x]| | |]; cbn [label_pc seek] in Absent;
+      try (destruct (label_pc ls key) eqn:P; [discriminate|exact (IH key Found P)]).
+    destruct (String.eqb x key) eqn:E; [discriminate|]. destruct Found as [Eq|Rest].
+    + subst x. now rewrite String.eqb_refl in E.
+    + destruct (label_pc ls key) eqn:P; [discriminate|exact (IH key Rest P)].
+Qed.
+
+(** The C frontend uses atoms for global names. Dots in the names
+    of string literals and local statics do not affect the getter
+    prefix. Only definitions need a spelling check. *)
+Definition atomic_definitions md := forall it n, In it md -> Validate.defined_name it = Some n ->
+  n = TAtom (name_text n).
+
+Theorem atom_import md outputs s : force_pieces (module_code_allocated md) = Some outputs ->
+  atomic_definitions md -> Semantics.find_direct (TAtom s) md = None ->
+  Semantics.find_alias (TAtom s) md = None -> Validate.data_named md (TAtom s) = false ->
+  label_pc (output_lines outputs) (getter_symbol s) = None.
+Proof.
+  intros Built Atoms Direct Alias Data. apply (getter_external _ _ _ Built).
+  intros (it & n & Member & Getter & E).
+  assert (Def : Validate.defined_name it = Some n).
+  { destruct it as [| |x lk a xs|]; try exact Getter; try discriminate. destruct lk; discriminate || exact Getter. }
+  clear Getter. specialize (Atoms it n Member Def). rewrite E in Atoms. subst n.
+  clear Built. unfold Validate.data_named in Data.
+  induction md as [|a md IH]; [contradiction|]. destruct Member as [<-|M].
+  - destruct a as [f|x t|x lk al ds|x lk t]; cbn [Semantics.find_direct] in Direct;
+      cbn [Semantics.find_alias] in Alias; cbn [Validate.first_data_linkage] in Data.
+    + injection Def as Eq. unfold name_eqb in Direct. rewrite Eq,term_eqb_refl in Direct. discriminate.
+    + injection Def as Eq. subst x. unfold name_eqb in Direct. rewrite term_eqb_refl in Direct. discriminate.
+    + destruct lk; try discriminate; injection Def as Eq; subst x;
+        unfold name_eqb in Data; rewrite term_eqb_refl in Data; discriminate.
+    + injection Def as Eq. subst x. unfold name_eqb in Alias. rewrite term_eqb_refl in Alias. discriminate.
+  - apply IH; try assumption; destruct a as [f|x t|x lk al ds|x lk t];
+      cbn [Semantics.find_direct] in Direct; cbn [Semantics.find_alias] in Alias;
+      cbn [Validate.first_data_linkage] in Data; try assumption;
+      try destruct lk; try match goal with H : context [name_eqb ?x ?y] |- _ => destruct (name_eqb x y) end;
+      discriminate || assumption.
 Qed.
 
 Corollary compiled_external md code name :
