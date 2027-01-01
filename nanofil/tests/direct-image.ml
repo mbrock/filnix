@@ -6,7 +6,8 @@ let zero = z "0"
 let int = int_of_string
 let root = Sys.argv.(1) ^ "/"
 let dir = Sys.argv.(2) ^ "/"
-let portable = Array.length Sys.argv = 4 && Sys.argv.(3) = "portable"
+let scanned = Array.length Sys.argv = 4 && Sys.argv.(3) = "scanned"
+let portable = scanned || (Array.length Sys.argv = 4 && Sys.argv.(3) = "portable")
 let mixed = portable || (Array.length Sys.argv = 4 && Sys.argv.(3) = "mixed")
 let read p = In_channel.with_open_bin p In_channel.input_all
 let lines p = In_channel.with_open_bin (dir ^ p) In_channel.input_lines
@@ -217,8 +218,9 @@ let library id n =
 
 (* Run the driver as `driver ROOT DIR mixed` for one public entry. Use
    `portable` instead of `mixed` to check named fast entries and remote
-   variadic providers against the recorded function objects. Neither
-   mode supplies runtime services or rules out unnamed targets. ROOT
+   variadic providers against the recorded function objects. `scanned`
+   uses the same inputs but checks nested calls in the destination files.
+   No mode supplies runtime services or rules out unnamed targets. ROOT
    supplies the terms and assembly, as for a report. DIR contains the
    relocated objects, layout.tsv, calls, pairs and table plus initial
    (registers and stack limit), state (runtime labels and frame metadata),
@@ -406,7 +408,7 @@ let replay_mixed () =
     let bindings = List.filter_map (fun r -> match r.provider, table.fast r.key1 with
       | None, Some (tag,x) -> Some (x,impl_symbol tag (name_text r.key1))
       | _ -> None) (functions table) in
-    portable_start image choices helpers views start data handles storage v label
+    (if scanned then scanned_start else portable_start) image choices helpers views start data handles storage v label
       main n a (fun x -> List.assoc_opt x bindings)
   end else mixed_start image choices helpers views start data handles storage v label
     main n a (requested_calls count) in
