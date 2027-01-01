@@ -10,7 +10,7 @@ From Backend Require Import Asm Plan Layout Regs Amd64Word Amd64Machine Amd64Flo
   SelectInv SelectRouting SelectImportResult SelectFragment SelectLayout SelectMoves.
 From Backend Require ServiceBack ServiceNext ServiceFirst ServiceDispatch ServiceBoundary ServiceReach
   ServiceConsumer ServiceCut SelectWindows SelectMapFlow RootDemand BufferedLet
-  SelectRuntime ExitHistory SharedExit.
+  SelectRuntime ExitHistory SharedExit SelectFamilies BufferedOrigin PacketRoot.
 Import ListNotations.
 
 Section Scalar.
@@ -84,27 +84,82 @@ Proof.
   - intros z j t [End Reach]. exact (End Reach).
 Qed.
 
-(** The caller identifies a scalar instruction at the copy boundary
-    and a request at its successor. The selection proof for that
-    instruction supplies the intervening machine execution. *)
-Theorem then_send l s pc x eb idx p P :
+(** The caller identifies each instruction only after the previous
+    one has produced its result. At length zero the caller supplies
+    just the facts for the request or return at the current cut. *)
+Fixpoint path (n : nat) (last : lconfig -> nat -> Prop) (l : lconfig) (pc : nat) : Prop :=
+  match n with
+  | O => last l pc
+  | S k => exists fam x, BufferedLet.scalar w md os a ge route fam /\ fam x = true /\
+      site os md x l pc /\ following x l pc (fun next j _ => path k last next j)
+  end.
+
+(** The ordinary driver stops at each cut. Its leaf carries the run
+    from that cut, so the scalar prefix needs no service permissions. *)
+Fixpoint segments (n : nat) (last : lconfig -> nat -> machine -> Prop) : lconfig -> nat -> machine -> Prop :=
+  match n with
+  | O => last
+  | S k => run (fun _ => segments k last) c false
+  end.
+
+Theorem follow n l s pc facts last :
+  let continue := ServiceBack.continues extra svc L w md os a ge route c l s (call_machine c) pc in
+  SelectRuntime.origin_links w rt -> lc_callers l = [] ->
+  (forall z j v, facts z j -> cuts os md j = true -> lc_callers z = [] -> cut z j v ->
+    trace (lc_mem z) -> frame_ready z -> active_frame w md os a c (call_machine c) z v ->
+    reaches route c j v -> last z j v) ->
+  continue (fun start i _ => path n facts start i) -> continue (segments n last).
+Proof.
+  intros continue Origins Empty Finish [Begin Inputs]. split; [exact Begin|].
+  intros ev st t start Same Move Inv Trace Frame Active Prefix.
+  destruct Begin as (x & Item & At).
+  pose proof (SelectWindows.cut_member os md x pc Item (or_introl At)) as Stop.
+  assert (Plan : path n facts start pc) by exact (Inputs ev st t Same Move Inv Trace Frame Active Prefix).
+  assert (CS : lc_callers start = []) by exact Empty.
+  clear continue Inputs Same Move At Item Empty. clearbody start.
+  revert start pc t Plan Stop CS Inv Trace Frame Active Prefix.
+  induction n as [|k IH]; intros z j v Plan Stop CS Inv Trace Frame Active Prefix.
+  - exact (Finish z j v Plan Stop CS Inv Trace Frame Active Prefix).
+  - destruct Plan as (fam & y & Scalar & Ok & Site & Tail).
+    refine (step fam y z j v _ Scalar Origins Ok Site Stop CS Inv Trace Prefix _).
+    intros results next i u Local Suffix End Mem Here At Empty After History Control State Reach.
+    exact (IH next i u (Tail results next i u Local Suffix End Mem Here At Empty After History Control State Reach)
+      At Empty After History Control State Reach).
+Qed.
+
+(** Only the final guard needs an enabled request. Its packet may
+    depend on every result in the scalar prefix. *)
+Theorem then_send n l s pc x eb idx p P :
   let continue := ServiceBack.continues extra svc L w md os a ge route c l s (call_machine c) pc in
   SelectRuntime.honest w rt -> force_pieces (module_code_allocated md) = Some os ->
   unique_labels (output_lines os) = true -> lc_callers l = [] ->
-  continue (fun start i _ => exists fam y, BufferedLet.scalar w md os a ge route fam /\
-    fam y = true /\ site os md y start i /\ cuts os md i = true /\
-    following y start i (fun next j _ => exists q b,
-      ServiceFirst.enabled extra svc L w md os a ge route c q b x eb idx p P next j)) ->
-  continue (run (fun _ next j v => exists q b,
-    ServiceFirst.segment extra svc L w md os a ge route c q b x eb idx p P next j v) c false).
+  continue (fun start i _ => path n (fun next j => exists q b,
+    ServiceFirst.enabled extra svc L w md os a ge route c q b x eb idx p P next j) start i) ->
+  continue (segments n (fun next j v => exists q b,
+    ServiceFirst.segment extra svc L w md os a ge route c q b x eb idx p P next j v)).
 Proof.
-  intros continue Honest Built Unique Empty [Begin Inputs]. split; [exact Begin|].
-  intros ev st t start Same Move Inv Trace Frame Active Prefix.
-  destruct (Inputs ev st t Same Move Inv Trace Frame Active Prefix) as (fam & y & Scalar & Ok & Site & At & Request).
-  refine (step fam y start pc t _ Scalar (SelectRuntime.linked_origins _ _ Honest) Ok Site At Empty Inv Trace Prefix _).
-  intros results next j v Local Suffix End Mem Here Cut CS After History Control State Reach.
-  destruct (Request results next j v Local Suffix End Mem Here Cut CS After History Control State Reach) as (q & b & Ready).
+  intros continue Honest Built Unique Empty Plan.
+  refine (follow n l s pc _ _ (SelectRuntime.linked_origins _ _ Honest) Empty _ Plan).
+  intros next j v (q & b & Ready) _ _ After History Control State Reach.
   exists q,b. exact (ServiceFirst.send extra svc L w md os a ge route c q b x eb idx p P next j v
     Honest Built Unique After History Control State Reach Ready).
+Qed.
+
+(** An ordinary return discharges the exit contract itself. No further
+    cut may ask the caller for another continuation. *)
+Theorem then_return n l s pc :
+  let continue := ServiceBack.continues extra svc L w md os a ge route c l s (call_machine c) pc in
+  SelectRuntime.origin_links w rt -> force_pieces (module_code_allocated md) = Some os ->
+  unique_labels (output_lines os) = true -> lc_callers l = [] ->
+  BufferedOrigin.fixed_buffer c = false -> PacketRoot.adapter c = false ->
+  continue (fun start i _ => path n (fun z j => exists x,
+    SelectFamilies.fam_return x = true /\ site os md x z j /\ stays_on route (emitted x)) start i) ->
+  continue (segments n (run (fun _ _ _ _ => False) c false)).
+Proof.
+  intros continue Origins Built Unique Empty Fixed Adapter Plan.
+  refine (follow n l s pc _ _ Origins Empty _ Plan).
+  intros z j v (x & Ret & Site & Stay) Stop CS Inv Trace _ _ Reach.
+  exact (ServiceConsumer.direct_at extra svc L w md os a ge c z _ route x j v Inv Trace Built Unique
+    Origins Ret Site Stop Reach CS Stay Fixed Adapter).
 Qed.
 End Scalar.
