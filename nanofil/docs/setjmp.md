@@ -129,6 +129,17 @@ and the jump does not restore ours.
 both emitters that only the owning `setjmp` stores to the hidden word
 that holds its jump buffer at a constant offset in the frame.
 
+[Amd64SetjmpRestore.v](../rocq/backend/Amd64SetjmpRestore.v) proves for
+both emitters that the two copies fit together in every function that
+the compiler accepts. After a second return, every saved slot except the
+result holds the value it had when control reached the call, and the
+copies leave every root alone. The proof takes six facts about the
+machine at the second return as premises (`returned_again`): the frame
+pointer is the same, the frame is mapped, the runtime has restored the
+ordinary roots, the snapshot is mapped and unchanged, and the result is
+not zero. Nobody has proved yet that the real `longjmp` supplies these
+facts, and the safety theorem still refuses functions that call `setjmp`.
+
 **Compiler temporaries and phi slots get their setjmp-time values. C
 locals do not necessarily roll back.** All C locals in these functions,
 including volatile and address-taken locals, remain in heap-backed memory

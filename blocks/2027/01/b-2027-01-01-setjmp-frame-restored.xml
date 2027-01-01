@@ -1,0 +1,29 @@
+<block id="b-2027-01-01-setjmp-frame-restored" kind="milestone" actor="T-01a2c995-e37d-705c-9af4-267365381e34" created="2027-01-01T07:01:05Z" model="anthropic/claude-opus-5-6">
+  <title>A second return from setjmp brings the saved frame back</title>
+  <about path="nanofil/rocq/backend/Amd64SetjmpRestore.v"/>
+  <about path="nanofil/docs/setjmp.md"/>
+  <tag name="formal"/>
+  <tag name="gimso"/>
+  <p>A compiled pointer takes two words of the stack frame: its address and
+  its <concept ref="lower">lower</concept>. After a <c>longjmp</c>, the
+  runtime restores the lowers, and the compiled code must restore the
+  addresses. If one of the two kept a later value, the function would
+  continue with an address from one object and the bounds of another.</p>
+  <p>The compiled code copies its values into a heap object each time it
+  reaches <c>setjmp</c> and copies them back after a second return. We proved
+  that the two copies match. The same file runs a small example: with the
+  values restored in the wrong order, with one forgotten, or with none
+  restored, the pointer comes back with the wrong address.</p>
+  <claim status="proved" check="nix build .#checks.x86_64-linux.nanofil-backend.backendBuild">
+    <p>In every function that the compiler accepts, each saved value has its
+    own slot and the snapshot is large enough. After a second return, every
+    saved value except the result of <c>setjmp</c> is the one from the moment
+    control reached the call. The copies change no root.</p>
+  </claim>
+  <h3>What the proof takes from the runtime</h3>
+  <p>The proof assumes that the second return arrives with the old frame
+  pointer, a mapped frame, the restored roots, an unchanged snapshot and a
+  result other than zero. It is not yet proved that the real
+  <c>longjmp</c> provides these. The safety theorem still refuses functions
+  that call <c>setjmp</c>.</p>
+</block>
