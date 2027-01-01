@@ -10,7 +10,7 @@ From Backend Require DirectManifest NextChoice Joint JointFamilies JointInvarian
   SelectDynamicForm RemoteFixedRow RemoteVariadic RemoteFixed RemoteConsumer GenericMiss UniqueCheck
   LibraryOffer DirectEntry Ownership Indirect LinkedRows PointerBinding BufferedOrigin Push PushPlan SharedExit
   RemoteRows RemoteJoint SelectImportLane SelectImport Eligible PacketRoot DirectGrants FixedActivation
-  RemoteSelect BufferedRestart SendCut.
+  RemoteSelect BufferedRestart SendCut IndirectStartup.
 Import ListNotations.
 Local Open Scope Z_scope.
 
@@ -71,6 +71,35 @@ Definition scan both (ptr : JointInvariant.test count) i := let md := program (f
   | None => false end.
 Definition check := scan false.
 Definition combined := scan true.
+
+(** The ordinary startup inventory covers the headers. A provider can
+    lack a local caller even when another file calls its adapter. The
+    combined check reads the body word before it knows whether the
+    packet is short, so the argument count cannot filter these calls. *)
+Section Loader.
+Variable T : ImageEnvironment.table.
+Variable request ptr : JointInvariant.test count.
+Let existing := IndirectStartup.slots raw V providers T request.
+
+Definition missing :=
+  let calls := IndirectStartup.selected raw V providers
+    (fun i os x => ptr i os x && IndirectStartup.calls i os x) in
+  nodup Z.eq_dec (flat_map (fun pair : name * id => let '(n,k) := pair in
+    match function_lower (shared_world V) n, find_fn (env (files k)) n with
+    | Some _, Some (Semantics.Defined f) =>
+      if variadic_func f && existsb (fun site =>
+        match find_fn (env (files (fst site))) n with None => true | Some _ => false end) calls then
+        match linked_word (rt (files k)) (impl_symbol 0 (name_text n) ++ ".body")%string 0 with
+        | Some a => if existsb (Z.eqb a) existing then [] else [a]
+        | None => [] end
+      else []
+    | _,_ => [] end) providers).
+
+Definition preserved v := forall a, In a missing -> forall t m, represents_memory (shared_world V) t m ->
+  accessible S64 a t = true /\ word_at t a = word_at v a.
+
+Definition loaded v := startup (existing ++ missing)%list v.
+End Loader.
 
 Variable library : id -> LibraryOffer.manifest.
 Variable provide : id -> name -> bool.
@@ -210,3 +239,25 @@ Proof.
   exact (proj1 (proj1 (andb_true_iff _ _) Adapter)).
 Qed.
 End Image.
+
+(** The combined scan checks the value at each added address against
+    the private label. A missing label or an unreadable slot fails
+    that same check. *)
+Section Startup.
+Context {count : nat} (raw : Fin.t count -> file) (locate : Z -> option (Fin.t count * nat))
+  (V : @views count) (providers : list (name * Fin.t count)) (T : ImageEnvironment.table)
+  (request ptr : JointInvariant.test count) (v : machine).
+Let words := loaded raw V providers T request ptr v.
+Definition loader := forallb (combined raw locate V providers words ptr) (Ownership.enumerate count).
+
+Theorem ready : loader = true -> IndirectStartup.preserved raw V providers T request v ->
+  preserved raw V providers T request ptr v -> forall i,
+  combined raw locate V providers words ptr i = true /\ RemoteVariadic.stable V words i.
+Proof.
+  intros Check Old New i. split.
+  - exact (proj1 (forallb_forall _ _) Check i (Ownership.full _ i)).
+  - apply stable. intros a Member. apply in_app_iff in Member as [Here|Here].
+    + exact (Old a Here).
+    + exact (New a Here).
+Qed.
+End Startup.

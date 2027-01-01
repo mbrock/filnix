@@ -3,10 +3,10 @@
     variadic neighbor and check that the fixed row rejects it. *)
 From Stdlib Require Import List String ZArith.
 From Nanofil Require Import Term Syntax Semantics ExternalMachine.
-From Backend Require Import Asm Plan Layout Amd64Machine Amd64ProcedureLoop Amd64File SelectTerms
+From Backend Require Import Asm Plan Layout Amd64Word Amd64Memory Amd64Machine Amd64ProcedureLoop Amd64File SelectTerms
   SelectRuntime SelectCrossEdge ImageViews.
 From Backend Require RemoteFixedRow RemoteFixedSite RemoteVariadic MachineReplay SharedLayout ImageBuild DirectManifest Sites
-  SelectFamilies SelectDriver JointInvariant Joint.
+  SelectFamilies SelectDriver JointInvariant Joint ImageEnvironment IndirectStartup.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope Z_scope.
@@ -22,6 +22,10 @@ Definition fixed := ir_fn{ "export" "one"(L %"x") -> (RClass L) {
 } }.
 Definition var := ir_fn{ "export" "va"(L %"a") -> (RClass L) {
   @"entry": %"cursor" : P = VaArgs #8 => ret %"a"
+} }.
+Definition short := ir_fn{ "export" "short"(P %"fn") -> (RClass L) {
+  @"entry": %"q" : F = CheckFunction %"fn";
+    rawcall %"r" : L = %"q"() => ret %"r"
 } }.
 End Functions.
 Definition i : Fin.t 2 := Fin.F1.
@@ -88,3 +92,47 @@ Example all_words : combined (read generic) = true /\ combined (omit 4104) = fal
   combined (omit 4168) = false /\ combined (omit 4176) = false /\
   combined (omit (address (impl_symbol 0 "va" ++ ".body"))) = false.
 Proof. vm_compute. repeat split. Qed.
+
+(** The ordinary check accepts either value in the private slot because
+    the provider has no local call. The supplement must distinguish the
+    private entry from the public adapter. *)
+Module I := ImageEnvironment.
+Definition T := I.Table (fun _ => [])
+  [I.Row (fn_name fixed) (Some 1%nat) [O] (I.Function 4096);
+   I.Row (fn_name var) (Some 1%nat) [O] (I.Function 4160)]
+  (fun _ _ n => n) fast (fun _ => false) (fun _ => []) 2064.
+Definition cell := address (impl_symbol 0 "va" ++ ".body").
+Definition target := match read generic cell with Some x => x | None => 0 end.
+Definition input x := mkMachine (fun _ => 0) (fun _ => false)
+  (write_at S64 (write_at S64 (write_at S64 (write_at S64 (write_at S64 (fun _ => 0)
+    4096 (address (impl_symbol 135 "one"))) 4104 generic) 4112 135) 4168 adapter) cell x) (fun _ => true).
+Definition load := RemoteFixedSite.loader raw locate V providers T ptr ptr.
+Example supplement : IndirectStartup.check raw V providers T ptr (input adapter) = true /\
+  RemoteFixedSite.missing raw V providers T ptr ptr = [cell] /\
+  RemoteFixedSite.missing raw V providers T ptr Joint.disabled = [] /\
+  load (input target) = true /\ load (input adapter) = false.
+Proof. vm_compute. repeat split. Qed.
+
+(** The caller sends no arguments to a function with one fixed
+    parameter. The scan still checks the private address. *)
+Definition ls := Eval vm_compute in MachineReplay.listing [IFunc short].
+Definition empty := File [IFunc short] ls _ (SharedLayout.layout ls (points 8192 ls) ltac:(vm_compute;reflexivity))
+  (mkGenv [IFunc short] [] (fun _ _ => None)) (fun _ => None).
+Definition small k := if Fin.eq_dec k i then empty else B.
+Definition calls := @IndirectStartup.calls 2.
+Definition short_load := RemoteFixedSite.loader small locate V providers T calls calls.
+Example short_packet : RemoteFixedSite.missing small V providers T calls calls = [cell] /\
+  short_load (input target) = true /\ short_load (input adapter) = false.
+Proof. vm_compute. repeat split. Qed.
+
+(** A local call with enough arguments puts the body word in the
+    ordinary inventory. The remote caller then adds no obligation. *)
+Definition local_md := [IFunc send; IFunc var].
+Definition local_ls := Eval vm_compute in MachineReplay.listing local_md.
+Definition local_file := File local_md local_ls _
+  (SharedLayout.layout local_ls (points 65536 local_ls) ltac:(vm_compute;reflexivity))
+  (mkGenv local_md [] (fun _ _ => None)) (fun _ => None).
+Definition both k := if Fin.eq_dec k i then A else local_file.
+Example covered : RemoteFixedSite.missing both V providers T calls calls = [] /\
+  List.length (RemoteFixedSite.missing both V providers T Joint.disabled calls) = 1%nat.
+Proof. vm_compute. split; reflexivity. Qed.
