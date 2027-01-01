@@ -2,13 +2,14 @@ From Nanofil Require Import Syntax Semantics.
 From Backend Require ImageBuild ImageEnvironment ImageLines ImageViews Ownership Placement Resolution
   DirectManifest DirectSafety DirectInventory DirectEntry DirectNarrow DirectNoLocals DirectCheck DirectFrame
   DirectSelect SelectInvoke SelectScope SelectFamilies SelectDriver ImageLocalBindings SelectRuntime
-  LibraryChoice LibrarySafety DirectGetter SelectEval ImagePrivate.
+  LibraryChoice LibrarySafety DirectGetter SelectEval ImagePrivate PrivateOwners.
 
 Definition private_prepare := ImagePrivate.prepare.
 Definition private_rows := ImagePrivate.providers_ok.
 Definition private_rename := ImagePrivate.rename.
 Definition private_qualify := ImagePrivate.qualify.
 Definition private_relabel := ImagePrivate.relabel.
+Definition private_owners := @PrivateOwners.extend.
 
 (* Keep the image decisions and the individual tests that diagnose
    a refusal in the same extraction. The OCaml driver checks their agreement. *)
@@ -49,7 +50,7 @@ Definition is_flat md := DirectFrame.flat md (fun _ => true).
 Definition view := ImageEnvironment.view_of.
 Set Extraction Output Directory "extraction".
 Extraction "nanofil_backend.ml" decode_module setjmp_func Asm.rev_lines_parts module_code_allocated Amd64Compiled.force_pieces
-  private_prepare private_rows private_rename private_qualify private_relabel ImagePrivate.original
+  private_prepare private_rows private_rename private_qualify private_relabel private_owners ImagePrivate.original
   getter_file getter_compiled flat_image flat_item flat_file
   build_image resolve_image place_image manifest_image select_image inventory_image narrow_image
   provided_image library_image library_file library_route provided_op image_lookup DirectManifest.scan_by

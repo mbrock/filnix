@@ -109,7 +109,7 @@ let inventory = Hashtbl.fold (fun (j,k) readers acc ->
      end
    | Data _ -> ());
   { key1; provider=(if j<0 then None else Some j); readers; value0 }::acc) uses []
-let providers = !providers
+let public = !providers
 (* Check the original names and emitted bytes before qualifying private
    definitions. The relabelling changes names, never line addresses. *)
 let mappings = Array.of_list (Option.get (private_prepare (Array.to_list modules)))
@@ -164,6 +164,9 @@ let first = {call_label="main"; call_function=main; call_arguments=[]; call_mach
 (* Proof arguments erase. When ImageBuild refuses, the later decisions
    describe only the candidate, never an instance of DirectBuild.safe. *)
 let raw = files table zero source listing points count choose inert (fun _ _ -> None)
+(* The manifest can now identify a private function by its qualified
+   object key without adding its original name to the exports. *)
+let providers = private_owners count table source listing public
 let linked = image0 count raw views providers
 let locate = image_lookup count points zero
 let rel id = relocate (num id)
