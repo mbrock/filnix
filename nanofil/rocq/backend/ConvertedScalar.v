@@ -1,15 +1,17 @@
 (** A fixed child reads the same registers whether its caller received
     converted arguments or ordinary ones. Its arithmetic changes the
     current frame, while the caller's [[snapshot]] stays above it. *)
-From Stdlib Require Import List Relations ZArith Lia.
+From Stdlib Require Import List Relations ZArith Lia Bool.
 From Nanofil Require Import Syntax Semantics ExternalMachine.
 From Backend Require Import Asm Regs Amd64Word Amd64Machine Amd64Flow Amd64Procedure Amd64File
   Amd64AuditCompiler Amd64Compiled Located Gimso SelectTerms SelectRep SelectRuntime SelectDriver
-  SelectInv SelectRouting SelectLayout SelectWindows SelectFragment SelectFile SelectArith.
+  SelectInv SelectRouting SelectLayout SelectWindows SelectFragment SelectFile SelectArith SelectCompare SelectExtend SelectALU.
 From Backend Require BufferedAccess BufferedAdvance BufferedLet BufferedAdd BufferEntry FixedSender
   ConvertedCut ConvertedChild ConvertedInvoke ConvertedDelivery ConvertedLive RemoteSnapshot RemoteReplay
-  MissEntry PacketTransfer ProviderLoan SelectRun SelectLocalState SelectLocalKeep.
+  MissEntry PacketTransfer ProviderLoan SelectRun SelectLocalState SelectLocalKeep BufferedInteger.
 Import ListNotations.
+
+Definition accepts x := fam_add x || fam_compare x || fam_extend x || fam_alu x.
 
 Section Child.
 Context (E : OpenIR.effect) (w : world) (md : Syntax.module) (os : list (list (list line)))
@@ -92,12 +94,19 @@ Proof.
   exact (advance _ _ _ _ l pc u root s Origins Program Entry Child Anchor Direct State At First next j v Site Begin Frame After Effect).
 Qed.
 
-Theorem add K ro words rc x l pc u : origin_links w rt -> program_ok md ge ->
+(** The register rules share a single continuation. Each instruction
+    gets its operands from the child's replay and returns to a cut
+    that still records the original caller. *)
+Theorem integer K ro words rc x l pc u : origin_links w rt -> program_ok md ge ->
   MissEntry.entry w md c K ro call ys words rc -> force_pieces (module_code_allocated md) = Some os ->
-  fam_add x = true -> site os md x l pc -> cuts os md pc = true ->
+  accepts x = true -> site os md x l pc -> cuts os md pc = true ->
   ConvertedInvoke.nested E w md os a ge c ys c l pc u -> run l pc u.
 Proof.
-  intros Origins Program Entry Built. pose proof Program as (V & P & R & _).
-  exact (step _ _ _ _ _ x l pc u Origins Program Entry (BufferedAdd.scalar_add w md os a ge mode V P R Built)).
+  intros Origins Program Entry Built Ok. pose proof Program as (V & P & R & _).
+  unfold accepts in Ok. rewrite !orb_true_iff in Ok. destruct Ok as [[[Add|Cmp]|Ext]|Alu].
+  - exact (step _ _ _ _ _ x l pc u Origins Program Entry (BufferedAdd.scalar_add w md os a ge mode V P R Built) Add).
+  - exact (step _ _ _ _ _ x l pc u Origins Program Entry (BufferedInteger.run_compare_by w md os a ge mode V P R Built) Cmp).
+  - exact (step _ _ _ _ _ x l pc u Origins Program Entry (BufferedInteger.run_extend_by w md os a ge mode V P R Built) Ext).
+  - exact (step _ _ _ _ _ x l pc u Origins Program Entry (BufferedInteger.run_alu_by w md os a ge mode V P R Built) Alu).
 Qed.
 End Child.

@@ -21,12 +21,12 @@ Proof.
   intros Honest Valid Plain Keep Built Unique.
   constructor; [apply BufferedPositionRows.adjustment_row; assumption|].
   constructor; [apply BufferedPositionRows.address_row; assumption|].
-  constructor; [apply BufferedInteger.run_compare_by; assumption|].
+  constructor; [apply BufferedLet.ordinary, BufferedInteger.run_compare_by; assumption|].
   constructor; [apply BufferedCounts.run_predicate_by; assumption|].
-  constructor; [apply BufferedInteger.run_extend_by; assumption|].
+  constructor; [apply BufferedLet.ordinary, BufferedInteger.run_extend_by; assumption|].
   constructor; [apply BufferedCounts.run_widen_by; assumption|].
   constructor; [apply BufferedAdd.run_add_by; assumption|].
-  constructor; [apply BufferedInteger.run_alu_by; assumption|].
+  constructor; [apply BufferedLet.ordinary, BufferedInteger.run_alu_by; assumption|].
   constructor; [apply BufferedCounts.run_shift_by; assumption|].
   constructor; [apply BufferedMath.run_spill_by; assumption|].
   constructor; [apply BufferedMath.run_three_by; assumption|].

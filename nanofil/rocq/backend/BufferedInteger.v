@@ -21,11 +21,11 @@ Local Open Scope string_scope.
 Local Open Scope list_scope.
 Local Open Scope Z_scope.
 
-Theorem run_compare_by {result : FileCall.exit_contract} {OutsideStep : OpenIR.effect} w md outputs {rt} (a : addresses rt (output_lines outputs)) ge (route : routing a) : validated md -> plain_module md -> no_dropped_reads md ->
+Theorem run_compare_by w md outputs {rt} (a : addresses rt (output_lines outputs)) ge (route : routing a) : validated md -> plain_module md -> no_dropped_reads md ->
   force_pieces (module_code_allocated md) = Some outputs ->
-  BufferedLet.handles (OutsideStep:=OutsideStep) w md outputs a ge result route fam_compare.
+  BufferedLet.scalar w md outputs a ge route fam_compare.
 Proof.
-  intros V Plain Keep Built. apply BufferedLet.ordinary, run_let_by; [|exact (integer_sites_by w md outputs a ge route _ V Plain Keep Built (compare_form md outputs))|].
+  intros V Plain Keep Built. apply run_let_by; [|exact (integer_sites_by w md outputs a ge route _ V Plain Keep Built (compare_form md outputs))|].
   { apply let_stays. intros rc d k o args Ok. destruct k,o; try discriminate.
     destruct args as [|[n| |] [|y [|]]]; try discriminate.
     match goal with |- context [Cmp _ ?kind] => destruct kind end; discriminate || reflexivity. }
@@ -44,12 +44,12 @@ Proof.
         left dest op src Plan Context Skip Code Left Right Dest Member Unique Place Saved Input) end.
 Qed.
 
-Theorem run_extend_by {result : FileCall.exit_contract} {OutsideStep : OpenIR.effect} w md outputs {rt} (a : addresses rt (output_lines outputs)) ge (route : routing a) :
+Theorem run_extend_by w md outputs {rt} (a : addresses rt (output_lines outputs)) ge (route : routing a) :
   validated md -> plain_module md -> no_dropped_reads md ->
   force_pieces (module_code_allocated md) = Some outputs ->
-  BufferedLet.handles (OutsideStep:=OutsideStep) w md outputs a ge result route fam_extend.
+  BufferedLet.scalar w md outputs a ge route fam_extend.
 Proof.
-  intros V Plain Keep Built. apply BufferedLet.ordinary, run_let_by; [|exact (integer_sites_by w md outputs a ge route _ V Plain Keep Built (extend_form md outputs))|].
+  intros V Plain Keep Built. apply run_let_by; [|exact (integer_sites_by w md outputs a ge route _ V Plain Keep Built (extend_form md outputs))|].
   { apply let_stays. intros rc d k op args Ok.
     destruct op; try discriminate. destruct args as [|[n| |] [|]]; try discriminate. destruct k; discriminate || reflexivity. }
   intros contract c entry pl rc idx f st locals cs b locs rest j m fuel d k o args u sy lo pm Skip Ok Plan Context Member Unique Home Input.
@@ -67,12 +67,12 @@ Proof.
       Plan Context Skip Form Src Dst Member Unique Place Saved Input).
 Qed.
 
-Theorem run_alu_by {result : FileCall.exit_contract} {OutsideStep : OpenIR.effect} w md outputs {rt} (a : addresses rt (output_lines outputs)) ge (route : routing a) :
+Theorem run_alu_by w md outputs {rt} (a : addresses rt (output_lines outputs)) ge (route : routing a) :
   validated md -> plain_module md -> no_dropped_reads md ->
   force_pieces (module_code_allocated md) = Some outputs ->
-  BufferedLet.handles (OutsideStep:=OutsideStep) w md outputs a ge result route fam_alu.
+  BufferedLet.scalar w md outputs a ge route fam_alu.
 Proof.
-  intros V Plain Keep Built. apply BufferedLet.ordinary, run_let_by.
+  intros V Plain Keep Built. apply run_let_by.
   { apply let_stays. intros rc d k op args Ok.
     destruct (alu_shape _ _ _ _ _ Ok) as (half & t & n & y & x & dst & arg & src & -> & -> & -> & _).
     destruct half,t; reflexivity. }
