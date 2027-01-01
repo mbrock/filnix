@@ -7,7 +7,7 @@ From Backend Require Import Amd64Machine Amd64Flow Amd64File Gimso SelectTerms
   SelectRuntime SelectImport SelectCrossEdge ImageViews SelectDriver.
 From Backend Require BufferedOrigin ColdAdapterCases ColdAtomic ColdBuffered ColdFixedExternal ColdReply ColdRequest
   DeliveryDesign DirectGrants DirectManifest Frozen ImageEnvironment ImageRedirect
-  Joint JointInvariant LibraryChoice LibraryOffer LinkedRequests LinkedStack NextChoice
+  Joint JointInvariant LibraryChoice LibraryOffer LinkedRequests LinkedStack MissEntry NextChoice
   ColdProduce OpenIR ProviderReply Redirect RemoteListing SelectContext SelectSignatures.
 
 Section File.
@@ -164,5 +164,57 @@ Theorem buffered : (forall i D c how, supply i D c how) ->
 Proof.
   intros Supply i D c how Entry _ kind Kind x Member _.
   exact (item i D c how x kind (Supply i D c how) Entry Member Kind).
+Qed.
+
+(** The law above also covers callers that the program never reaches and
+    call sites that no instruction makes. The safety proof needs less.
+    An ordinary or buffered caller can use a [[thunk]] or a redirect. A
+    converted caller can only use a thunk, and only if startup also
+    checked the calls in its body. *)
+Definition asks (nested : bool) i D c how kind :=
+  ((how = BufferedOrigin.ordinary \/ BufferedOrigin.fixed_buffer c = true) /\ (kind = Joint.thunk \/ kind = Joint.redirect)) \/
+  (nested = true /\ kind = Joint.thunk /\ exists ys incoming K flags words ctx,
+    how = BufferedOrigin.packet ys (call_arguments c) /\
+    MissEntry.entry (active_world V i D) (program (files i)) c K flags incoming ys words ctx).
+
+(** A reply is due only after the linked run has entered the caller and
+    only for an instruction in that caller's file. The reply itself
+    fixes the chosen route, the name and the arguments of the call. *)
+Definition demands nested := forall i D c how,
+  JointInvariant.entry_with (extra:=extra) (loader:=Some (ColdRequest.Snapshot T data hs storage frames gs))
+    raw locate units relocate V providers start first i D c how ->
+  forall x, In x (items (program (files i))) -> forall kind, asks nested i D c how kind ->
+  ColdReply.reply (extra:=extra) raw locate units relocate V providers library marks i D c how kind x.
+
+(** The single demand says what the four separate demands said. Joining
+    them asks nothing new of the runtime and drops nothing. *)
+Theorem exact nested : demands nested <->
+  ColdFixedExternal.replies (extra:=extra) raw locate units relocate V providers library marks start first T data hs storage frames gs /\
+  ColdAdapterCases.replies (extra:=extra) raw locate units relocate V providers library marks start first T data hs storage frames gs /\
+  ColdBuffered.replies (extra:=extra) raw locate units relocate V providers library marks start first T data hs storage frames gs /\
+  (nested = true -> RemoteListing.replies (extra:=extra) (loader:=Some (ColdRequest.Snapshot T data hs storage frames gs))
+    raw locate units relocate V providers library marks start first).
+Proof.
+  split.
+  - intro Demand. split; [|split; [|split]].
+    + intros i D c Entry x Member kind Kind _. exact (Demand i D c _ Entry x Member kind (or_introl (conj (or_introl eq_refl) Kind))).
+    + intros i D c Entry _ kind Kind x Member _. exact (Demand i D c _ Entry x Member kind (or_introl (conj (or_introl eq_refl) Kind))).
+    + intros i D c how Entry Fixed kind Kind x Member _. exact (Demand i D c how Entry x Member kind (or_introl (conj (or_intror Fixed) Kind))).
+    + intros On i D c ys incoming K flags words ctx how Entry Miss x Member _.
+      refine (Demand i D c how Entry x Member Joint.thunk (or_intror (conj On (conj eq_refl _)))).
+      exists ys,incoming,K,flags,words,ctx. exact (conj eq_refl Miss).
+  - intros (Fixed & _ & Buffered & Nested) i D c how Entry x Member kind
+      [[[-> | Buffer] Kind]|(On & -> & ys & incoming & K & flags & words & ctx & -> & Miss)]
+      site b xs m k u F thread d v inner Grant.
+    + exact (Fixed i D c Entry x Member kind Kind (proj1 Grant) site b xs m k u F thread d v Grant).
+    + exact (Buffered i D c how Entry Buffer kind Kind x Member (proj1 Grant) site b xs m k u F thread d v Grant).
+    + exact (Nested On i D c ys incoming K flags words ctx Entry Miss x Member (proj1 Grant) site b xs m k u F thread d v Grant).
+Qed.
+
+(** A provider that can prove the wider law need not look at the plan. *)
+Theorem enough nested : (forall i D c how, supply i D c how) -> demands nested.
+Proof.
+  intros Supply i D c how Entry x Member kind Ask. apply (item i D c how x kind (Supply i D c how) Entry Member).
+  destruct Ask as [[_ Kind]|(_ & -> & _)]; [exact Kind|now left].
 Qed.
 End File.

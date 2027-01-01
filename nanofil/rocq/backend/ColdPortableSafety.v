@@ -12,9 +12,9 @@ From Backend Require BufferedOrigin DirectManifest NextChoice Joint DirectBuild
   Ownership Resolution LinkedSafety ImageBuild ImageEnvironment EntrySeparation
   DirectGrants PacketWords EntryLinked EntryLoader MixedCalls IndirectStartup Indirect
   PortableStart RemoteFixedSite RemoteVariadic RemoteMiss OutsideCheck LinkedStack
-  LocalRule DirectGetter RemoteDispatchMiss RemoteListing
+  LocalRule DirectGetter RemoteDispatchMiss
   ColdAlternative ColdRequest ColdMemory ColdStartup ColdPortable ColdNamed ColdNested
-  ColdImage ColdPublic ColdStandard ColdFixedExternal ColdAdapterCases ColdBuffered LocalStartup
+  ColdImage ColdPublic ColdStandard ColdFastSupply LocalStartup
   PacketPointer PacketPointerRows PointerFrames.
 
 Section Start.
@@ -82,14 +82,12 @@ Theorem safe nested index marker os functions sample :
     PacketPointer.classified raw V names i D PacketPointer.outside T addr lw cap ->
     PacketPointerRows.answers (extra:=extra) (arms:=arms) raw locate V names shared i listing x T cap) ->
   PointerFrames.replies (extra:=extra) (arms:=arms) (loader:=loader) raw locate V names shared ->
-  ColdFixedExternal.replies (extra:=extra) raw locate units relocate V names library marks start first T data hs storage frames gs ->
-  ColdAdapterCases.replies (extra:=extra) raw locate units relocate V names library marks start first T data hs storage frames gs ->
-  ColdBuffered.replies (extra:=extra) raw locate units relocate V names library marks start first T data hs storage frames gs ->
-  (nested = true -> RemoteListing.replies (extra:=extra) (loader:=loader) raw locate units relocate V names library marks start first) ->
+  ColdFastSupply.demands (extra:=extra) raw locate units relocate V names library marks start first T data hs storage frames gs nested ->
   ColdPublic.memory_safe (extra:=extra) (loader:=loader) files locate units relocate V L start first.
 Proof.
   intros Selected Prepared Held More Agree Pages Issued Rep Lock Empty Provider Stable Additional Keep
-    Library Stack Maps Grants Lend Supply Preserve Clear Reply Frames Fixed AdapterReplies Buffered Nested.
+    Library Stack Maps Grants Lend Supply Preserve Clear Reply Frames Demands.
+  destruct (proj1 (ColdFastSupply.exact _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ nested) Demands) as (Fixed & AdapterReplies & Buffered & Nested).
   destruct (ColdPortable.parts image choices runtime V start data hs storage machine0 label f n a ok abort shared
     extra e frames gs nested marker os functions sample ps Prepared)
     as (Start & Resolve & Place & Providers & Inventory & JointCheck & Valid & Dispatch & LocalTest & Objects).
