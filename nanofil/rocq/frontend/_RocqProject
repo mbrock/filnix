@@ -36,6 +36,7 @@ CGetterInput.v
 CInlineArgument.v
 CGlobalTerms.v
 CLowerGlobals.v
+CLowerScope.v
 CGlobalCallee.v
 CGlobalInline.v
 CGlobalCode.v
