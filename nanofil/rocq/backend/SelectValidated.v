@@ -2,17 +2,16 @@
     The validator settles the classes and destinations. The allocator
     supplies each live operand. Together these facts settle pointer
     copies and address extraction, integer choices, comparisons, shifts,
-    division and extensions. The same facts cover copies and negations
-    of single and double values and the moves on every branch.
-    The entry check bounds the
-    frame offsets that integer copies and [[poll]]s need.
+    division and extensions. The same facts cover arithmetic on singles
+    and doubles and the moves on every branch. The entry check bounds
+    the frame offsets that integer copies and [[poll]]s need.
     Once the object encoder succeeds, integer addition, subtraction,
     multiplication and bitwise operations need no further check,
     even when the emitter folds them into a comparison. *)
 From Stdlib Require Import List String Bool ZArith.
 From Nanofil Require Import Term Maps Syntax Semantics Validate Walk Invariant Dominance.
 From Backend Require Import Asm Plan Fuse Abi Layout Emit Regs Amd64StaticUsesLines
-  Amd64Survives Amd64Compiled SelectDriver SelectFamilies SelectJumpInput
+  Amd64Survives Amd64Compiled Amd64AuditCompiler SelectDriver SelectFamilies SelectJumpInput
   SelectDischarge SelectValidExit.
 From Backend Require Amd64Frame Amd64Word SelectBodyEntry.
 From Backend Require Gimso Encode SelectEntryStructure SelectPairForms SelectBinaryItems.
@@ -218,9 +217,9 @@ Qed.
 Definition simple_instruction op := match op with
   | EPlain _ (PInst (FPlain (Flight _ Copy _ _))) => true
   | EPlain _ (PInst (FPlain (Let _ _ (Select | Sar | Shr | Shl | Ext _ | Ptoi | Udiv | Rem | Urem) _))) => true
-  | EPlain _ (PInst (FPlain (Let _ k (Neg | Copy) _))) =>
+  | EPlain _ (PInst (FPlain (Let _ k (Add | Sub | Mul | Div | Neg | Copy) _))) =>
       match k with W | L | Single | Double => true | _ => false end
-  | EPlain _ (PInst (FPlain (Let _ k (Add | Sub | Mul | Div | And | Or | Xor) _)))
+  | EPlain _ (PInst (FPlain (Let _ k (And | Or | Xor) _)))
   | EPlain _ (PInst (FPlain (Let _ _ (Cmp _ k) _))) => match k with W | L => true | _ => false end
   | _ => false end.
 
@@ -236,16 +235,14 @@ Proof.
   2: { match type of Simple with context [Flight _ ?o _ _] => destruct o end; try discriminate.
        eapply SelectPointerCopyItems.enumerated; [exact V|exact Built|exact Here|exact Act]. }
   match type of Simple with context [Let _ _ ?o _] => destruct o end; try discriminate.
-  4: { eapply SelectDivideItems.enumerated; [exact V|exact Built|exact Here|exact Act|discriminate|].
-       match type of Simple with context [Let _ ?k Div _] => destruct k end; discriminate || auto. }
-  4-6: eapply SelectDivideItems.enumerated; [exact V|exact Built|exact Here|exact Act|discriminate|discriminate].
-  1-6: eapply SelectBinaryItems.enumerated; [exact V|exact Built|exact Enc|exact Here|exact Act|
-    match type of Simple with context [Let _ ?k _ _] => destruct k end; discriminate || auto|reflexivity|discriminate].
-  1-3: eapply SelectShiftItems.enumerated; [exact V|exact Built|exact Here|exact Act|discriminate].
-  1-2: match type of Simple with context [Let _ ?k _ _] => destruct k end; try discriminate;
-    try solve [eapply SelectSignItems.enumerated; [exact V|exact Built|exact Here|exact Act|now auto|now auto]].
-  1-2: eapply SelectNegItems.enumerated; [exact V|exact Built|exact Here|exact Act|auto].
-  1-2: eapply SelectCopyItems.enumerated; [exact V|exact Built|exact Here|exact Act|exact Frame|auto].
+  5-7: eapply SelectDivideItems.enumerated; [exact V|exact Built|exact Here|exact Act|discriminate|discriminate].
+  8-10: eapply SelectShiftItems.enumerated; [exact V|exact Built|exact Here|exact Act|discriminate].
+  1-9: match type of Simple with context [Let _ ?k _ _] => destruct k end; try discriminate;
+    solve [eapply SelectSignItems.enumerated; [exact V|exact Built|exact Here|exact Act|auto|auto 6]
+          |eapply SelectBinaryItems.enumerated; [exact V|exact Built|exact Enc|exact Here|exact Act|auto|reflexivity|discriminate]
+          |eapply SelectDivideItems.enumerated; [exact V|exact Built|exact Here|exact Act|discriminate|auto]
+          |eapply SelectNegItems.enumerated; [exact V|exact Built|exact Here|exact Act|auto]
+          |eapply SelectCopyItems.enumerated; [exact V|exact Built|exact Here|exact Act|exact Frame|auto]].
   { eapply SelectAddressItems.enumerated; [exact V|exact Built|exact Here|exact Act]. }
   { pose proof (SelectChoiceItems.enumerated _ _ _ _ _ _ _ _ _ _ V Built Here Act) as H.
     unfold check,family_with. rewrite H. repeat rewrite orb_true_r. reflexivity. }
