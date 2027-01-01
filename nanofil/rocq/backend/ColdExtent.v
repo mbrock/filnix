@@ -13,9 +13,9 @@ From Backend Require SelectHomes SelectCrossStack BufferedOrigin StackWindow
   ImageFold Ownership LinkedLoans.
 Local Open Scope Z_scope.
 
-(** A runtime that looks only at the machine can use any function
-    in the provider. A runtime that tracks the loan's extent needs a
-    function with at least as many incoming stack words as the caller. *)
+(** If the runtime ignores the lender's function, any function in the
+    provider will do. If it tracks the loan's extent, we need a function
+    with at least as many incoming stack words as the caller. *)
 Inductive basis := machine_only | stack_extent.
 
 Section Loans.
@@ -52,11 +52,14 @@ Proof.
   intros [Stack|Other]; [left; lia|now right].
 Qed.
 
-(** The runtime decides which loans it accepts. For the three helpers
-    we ask it to transfer a grant on the same machine. The weaker law
-    requires this only when every byte was already on loan. *)
-Definition transfer w := forall key a d v, In key ColdGetter.helpers ->
-  call_machine a = call_machine d ->
+(** The provider grants the loan with one of its own functions in
+    place of the lender's. For the three helpers we ask the runtime
+    to accept the original lender too. It can still check the label,
+    arguments, memory and machine, since none of those change. *)
+Definition with_function d f :=
+  mkFunctionCall (call_label d) f (call_arguments d) (call_memory d) (call_machine d).
+Definition transfer w := forall key f d v, In key ColdGetter.helpers ->
+  let a := with_function d f in
   (rule = stack_extent -> forall x, lent d x -> lent a x) ->
   borrows w a key v -> borrows w d key v.
 
@@ -142,12 +145,12 @@ Proof.
     destruct Ask as (log & _ & _ & Line). destruct Sound as ((m & Memory) & Site & Lock).
     destruct (ColdLockLoan.outside raw locate units relocate V providers key j r v
       (Build j) Linked (Services j) Name Line) as [Local Stay].
-    pose (a := mkFunctionCall (call_label d) f (call_arguments d) (call_memory d) (call_machine d)).
+    pose (a := with_function d f).
     rewrite <- (StackWindow.machine_of_lender c) in Frame.
     destruct (Grants j a key v m Local Stay (ColdLockLoan.listed _ _ _ _ Name Line) Frame Member Memory
       (or_introl Site) Lock Guard) as [Valid Loan].
     split; [intros _; exact Valid|intros _].
-    refine (Transfer j key a d v Name eq_refl _ Loan).
+    refine (Transfer j key f d v Name _ Loan).
     intro Extent. rewrite Extent in Words. apply Z.leb_le in Words. exact (contained a d eq_refl Words).
   - intros All i D c how j p q u r key v (Called & Frame & Source & Table & _).
     exact (All i D c how j p q u r key v (conj Called (conj Frame (conj Source Table)))).
