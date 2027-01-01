@@ -3297,6 +3297,8 @@ ColdStartupControl.v
 SelectOrigin.v
 SelectChoice.v
 SelectChoiceItems.v
+ColdImage.v
+ColdNamed.v
 ScalarInventory.v
 ScalarInventoryControl.v
 ScalarFrame.v

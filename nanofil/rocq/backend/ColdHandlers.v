@@ -76,7 +76,33 @@ Definition enters i D c how :=
 Hypothesis Named : SendCut.named_with (loader:=loader) (extra:=extra) (arms:=arms) raw V providers locate units relocate library provide marks start first.
 Hypothesis Local : PointerPlan.named_only (JointFamilies.local arms).
 Variable read : Z -> option Z.
-Hypothesis Scan : forall i, RemoteFixedSite.combined raw locate V providers read ptr i = true /\ RemoteVariadic.stable V read i.
+Variable Linked : image_linked files locate units relocate.
+Variable Services : direct_services files locate V.
+Let inv := ColdCrossing.inv (extra:=extra) raw locate units relocate V providers start first T data hs storage frames gs ptr Linked Services.
+Let guarded := ColdCrossing.guarded (extra:=extra) raw locate units relocate V providers start first T data hs storage frames gs ptr Linked Services.
+
+(** A variadic adapter can enter a body that makes another call. The
+    destination proof must start that body with the caller's real packet
+    and the tables that the history supplies at the child's entry. *)
+Definition nonfixed := forall log rest i p u j q v D c how d child bound receive,
+  PointerRuntime.reached_with (loader:=loader) (extra:=extra) raw locate units relocate V providers start first ->
+  Push.crossing files locate relocate start first (BufferedOrigin.lender first) log i p u j q v ->
+  why log rest i i D c how -> inv rest i i D c how p u -> entry i D c how ->
+  GenericMiss.miss_roots files locate relocate V L extra i p u j q D c how d child bound receive ->
+  child_account files V L first extra j child bound -> BufferedOrigin.fixed_buffer child = false ->
+  guarded ((Suspend i (S p) D c receive,how)::rest) j j d child bound q v.
+
+(** The combined scan checks simple variadic bodies at the call site.
+    The other scan checks only fixed destinations there. It obtains
+    eligibility from the sender's listing and handles nested calls in
+    the destination's own listing. *)
+Definition routes :=
+  (forall i, RemoteFixedSite.combined raw locate V providers read ptr i = true /\ RemoteVariadic.stable V read i) \/
+  (forall i, RemoteFixedSite.check raw locate V providers read ptr i = true /\ RemoteVariadic.stable V read i) /\
+  (forall i D c how k p u q B b prev recv, PacketRoot.adapter c = true ->
+    GenericMiss.miss_roots files locate relocate V L extra k p u i q B b prev D c how recv ->
+    Eligible.eligible (program (files i)) (call_function c) = true) /\ nonfixed.
+Hypothesis Scan : routes.
 
 (** A mismatched tag enters the adapter of a fixed function. The image check
     compares the adapter's word with the code it must enter, so we need from
@@ -96,7 +122,9 @@ Qed.
 
 Lemma crossed i D c how : (entry i D c how -> PointerPacket.sends raw V providers i D c how) -> MissRow i D c how.
 Proof.
-  exact (crossed_by true i D c how (proj1 (Scan i)) (proj2 (Scan i))).
+  destruct Scan as [Both|[Fixed _]].
+  - exact (crossed_by true i D c how (proj1 (Both i)) (proj2 (Both i))).
+  - exact (crossed_by false i D c how (proj1 (Fixed i)) (proj2 (Fixed i))).
 Qed.
 
 (** Every binding except a converted packet satisfies the four rules. The
@@ -170,8 +198,9 @@ Lemma received i D c how : entry i D c how -> PointerBinding.valid c how \/
     MissEntry.entry (active_world V i D) (program (files i)) c K ro site ys words rc.
 Proof.
   intro Entry. apply (received_by i D c how Entry).
+  destruct Scan as [Both|(_ & Eligible & _)]; [|exact (Eligible i D c how)].
   intros k p u q B b prev recv Adapter (a & s & cfg & F & zs & words & fr & Ask & _ & Eq & _).
-  pose proof Named as (_ & _ & _ & _ & _ & _ & _ & [Pass _] & _). destruct (Scan k) as [Rows Stable].
+  pose proof Named as (_ & _ & _ & _ & _ & _ & _ & [Pass _] & _). destruct (Both k) as [Rows Stable].
   destruct (RemoteFixedSite.chosen raw locate units relocate V providers read library provide marks arms Local Pass true
     _ _ _ _ _ _ _ _ _ _ _ _ _ Rows Stable Ask) as [_ Body].
   assert (Same : call_function c = call_function a) by now rewrite Eq. rewrite <- Same in Body.
@@ -194,10 +223,6 @@ Proof.
   - apply crossed. intros (_ & _ & _ & _ & _ & _ & Frame & _). right.
     exact (BufferedChildDirect.converted_access raw V providers start first i D c K ro site ys words rc Initial Adapter Miss Frame).
 Qed.
-Variable Linked : image_linked files locate units relocate.
-Variable Services : direct_services files locate V.
-Let inv := ColdCrossing.inv (extra:=extra) raw locate units relocate V providers start first T data hs storage frames gs ptr Linked Services.
-Let guarded := ColdCrossing.guarded (extra:=extra) raw locate units relocate V providers start first T data hs storage frames gs ptr Linked Services.
 Let sent := ColdCrossing.sent (extra:=extra) raw locate units relocate V providers start first T data hs storage frames gs ptr Linked Services.
 Let arrive := ColdCrossing.arrive (extra:=extra) raw locate units relocate V providers start first T data hs storage frames gs.
 Hypothesis Body : ColdCrossing.select (extra:=extra) raw locate units relocate V providers start first T data hs storage frames gs ptr Linked Services.
@@ -403,8 +428,9 @@ Proof.
   pose proof (proj1 (proj1 (Refusal.only_short _ _ _ _ _) Trap)) as Short.
   pose proof Named as (Good & _ & _ & _ & _ & _ & _ & [Pass _] & _).
   destruct Entry as ((l & saved & pc & _ & _ & Why) & _ & _ & Honest & _).
+  assert (Stable : RemoteVariadic.stable V read i) by (destruct Scan as [Both|[Fixed _]]; [exact (proj2 (Both i))|exact (proj2 (Fixed i))]).
   destruct (RemoteMiss.checked raw V providers locate marks read units relocate library provide ptr
-    (JointFamilies.local arms) Local Pass Sites _ _ _ _ _ _ _ _ _ _ _ _ _ Good (proj2 (Scan i)) Honest Ask)
+    (JointFamilies.local arms) Local Pass Sites _ _ _ _ _ _ _ _ _ _ _ _ _ Good Stable Honest Ask)
     as (tag & result & Miss & Facts).
   pose proof (RemoteActivation.initial raw V providers start first Initial) as Backing.
   pose proof (RemoteShort.refused files locate relocate j c units V L i p u q D how d a site cfg F tag result
@@ -483,10 +509,12 @@ Proof using All.
       * exact (fast log rest i p u j q v D c how Runtime Cross Why Inv Enter Unique Tag).
       * intros d child receive Event. destruct (ImageSeparation.fast_lines _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ Event) as [E _]. rewrite At in E. discriminate.
     + intros d child bound receive Event Account.
-      destruct (Scan i) as [Rows Stable].
       destruct (BufferedOrigin.fixed_buffer child) eqn:Fixed.
       * exact (miss log rest i p u j q v D c how d child bound receive Runtime Cross Why Inv Enter Event Account Fixed).
-      * pose proof Event as (a & s & cfg & F & ys & words & fr & Ask & _ & Eq & _).
+      * destruct Scan as [Both|(_ & _ & Nested)].
+        2: { exact (Nested log rest i p u j q v D c how d child bound receive Runtime Cross Why Inv Entry Event Account Fixed). }
+        destruct (Both i) as [Rows Stable].
+        pose proof Event as (a & s & cfg & F & ys & words & fr & Ask & _ & Eq & _).
         assert (Var : variadic_func (call_function child) = true).
         { pose proof Ask as (_ & _ & _ & _ & _ & xs & f & symbol & sig & thread & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ &
             _ & _ & _ & _ & Label & _ & Raw & _).
