@@ -2911,6 +2911,7 @@ ColdPublication.v
 ColdContents.v
 ColdCut.v
 ColdExclusive.v
+ColdPermission.v
 EntryShadow.v
 EntrySpace.v
 EntryOpaque.v
