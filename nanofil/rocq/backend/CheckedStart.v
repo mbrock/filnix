@@ -11,7 +11,7 @@ From Backend Require Import Amd64Word Amd64Machine SelectRep SelectTerms SelectR
   SelectFootprint SelectCrossEdge FunctionImage ImageViews.
 From Backend Require BufferedOrigin DirectManifest NextChoice Joint DirectBuild
   Ownership Resolution SelectReturn LinkedSafety ImageBuild ImageEnvironment PacketRoot
-  DirectGrants ImageExtended EntryTarget JointLabel.
+  DirectGrants ImageExtended EntryTarget JointLabel EntryCarry.
 From Backend Require Import HeapCheck Frozen Physical EntryPacket EntryBridge.
 From Backend Require EntryLinked EntryLoader EntryChecked EntryDecision EntryStorage EntryServices EntryRuntime ImageDataLinks.
 
@@ -65,8 +65,8 @@ Theorem safe (extra : list Values.ptr) index ks e fs gs marker os functions samp
   EntryLoader.agrees T (Ownership.number count start) w ->
   backed v -> authorized w (keep ks) -> represents_memory w v m ->
   lock_state w (bytes v) (tls v) = released -> registered_frame w = empty_frame ->
-  EntryCore.provider w (files start) first ->
-  (Joint.locals raw V names = true -> forall i, ImageExtended.view_laws files V i) ->
+  EntryCore.provider w v ->
+  (Joint.locals raw V names = true -> SelectRuntime.stable (shared_world V)) ->
   PacketRoot.stack_space w physical -> Joint.PacketLoad raw V names locate relocate ->
   ImageEnvironment.library_sound T runtime ->
   (data_links w (rt (files start)) -> EntryRuntime.facts w (rt (files start)) v -> honest w (rt (files start))) ->
@@ -77,7 +77,7 @@ Theorem safe (extra : list Values.ptr) index ks e fs gs marker os functions samp
   ImageExtended.safe_extended_roots (extra:=extra) files locate units relocate V
     (NextChoice.links files (DirectManifest.owner names)) start first.
 Proof.
-  intros Selected Checked Agree Pages Issued Rep Lock Empty Provider Laws Space Packets Library Honest.
+  intros Selected Checked Agree Pages Issued Rep Lock Empty Provider Stable Space Packets Library Honest.
   apply EntryLinked.selected in Selected as (Member & Fixed & Label & (x & y & Params) & Ret & Blocks).
   unfold check in Checked. destruct (locate (SelectReturn.caller_pc v)) eqn:Outside; [discriminate|].
   rewrite !andb_true_iff in Checked. destruct Checked as [[[[[[[Data Links] Target] Checked] Private] Imports] Locals] Services].
@@ -88,12 +88,14 @@ Proof.
   pose proof (EntryStorage.registered extra m Private) as Roots.
   pose proof (EntryStorage.globals files V data hs storage Imports) as Globals.
   pose proof (EntryStorage.local_root raw V names start label f n a data hs storage v (fst ks) e
-    Locals (proj1 Finite) Laws) as Local.
+    Locals (proj1 Finite) Stable) as Local.
+  pose proof (EntryStorage.requirements raw V names start first Member Globals Local) as Room.
+  pose proof (EntryCarry.pending files V start (registered_frame w) first Globals) as Cold.
   destruct (EntryLoader.sound _ _ _ _ _ _ _ _ _ _ Agree Loaded) as (Load & Catalog & Cover).
   pose proof (proj1 (EntryLinked.checked image choices runtime V start first passed
     Honest Member Fixed Label Rep Lock Empty) Target) as Image.
   pose proof (EntryChecked.enter w (files start) ks data hs storage v n a e fs gs marker os functions
-    label f x y Params Ret Blocks Finite Test Metadata Pages Load Catalog Cover Issued Provider Image) as Entry.
+    label f x y Params Ret Blocks Finite Test Metadata Pages Load Catalog Cover Issued Provider Cold Room Image) as Entry.
   exact (JointLabel.linked_memory_safe_at_label (extra:=extra) image choices runtime V start first passed
     Entry Outside Globals Space Roots Local Packets Library Services Honest).
 Qed.

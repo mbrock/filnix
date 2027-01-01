@@ -7,7 +7,7 @@ From Stdlib Require Fin.
 From Nanofil Require Import Term Syntax Values Memory Semantics.
 From Backend Require Import SelectTerms SelectRuntime SelectCrossEdge ImageViews Frozen.
 From Backend Require HeapCheck EntryHeap EntryPacket InitialCaps SelectLocalSpace
-  PrivateHeap ImageGlobals ImageExtended NextChoice DirectManifest Ownership Joint.
+  PrivateHeap ImageGlobals ImageExtended NextChoice DirectManifest Ownership Joint JointRoot LocalRoot.
 Import ListNotations.
 Local Open Scope Z_scope.
 
@@ -108,29 +108,55 @@ Section Image.
 Context {count : nat} (raw : Fin.t count -> file) (V : @views count)
   (names : list (name * Fin.t count)).
 Let files := NextChoice.image raw (DirectManifest.owner names) V.
+(** All files share one reserve. If any function needs it, its first
+    address must lie in the upper half of the 48-bit address space. *)
 Definition locals first := let m := call_memory first in
   negb (Joint.locals raw V names) ||
-  (vacant (local_space (shared_world V)) m (Joint.bound raw V names first) &&
+  ((2^47 <=? fst (local_space (shared_world V))) &&
+   vacant (local_space (shared_world V)) m (Joint.bound raw V names first) &&
    forallb (fun i => forallb (global_pointer m) (map snd (ge_globals (env (files i)))))
      (Ownership.enumerate count)).
 
 Theorem local_root start label f n a data hs s v ks e :
   let m := memory data hs s in let first := mkFunctionCall label f (EntryPacket.converted n a) m v in
   locals first = true -> EntryPacket.check ks m (HeapCheck.ro v) v n a e = true ->
-  (Joint.locals raw V names = true -> forall i, ImageExtended.view_laws files V i) ->
+  (Joint.locals raw V names = true -> SelectRuntime.stable (shared_world V)) ->
   Joint.LocalRoot raw V names start first.
 Proof.
-  intros m first Test Packet Laws Has. unfold locals in Test. rewrite Has in Test.
-  cbn [negb orb] in Test. apply andb_true_iff in Test as [Space All].
+  intros m first Test Packet Stable Has. unfold locals in Test. rewrite Has in Test.
+  cbn [negb orb] in Test. apply andb_true_iff in Test as [Both All].
+  apply andb_true_iff in Both as [High Space]. apply Z.leb_le in High.
   assert (Ids : Joint.identities raw V names m).
   { intros i p I. apply global_ok. exact (proj1 (forallb_forall _ _)
       (proj1 (forallb_forall _ _) All i (Ownership.full _ i)) p I). }
-  refine (conj (Laws Has) (conj (room _ _ _ Space) (conj Ids (conj (Ids start) (conj (shadow data hs s) _))))).
+  split; [intro i; split; intros _; [exact High|exact (Stable Has)]|].
+  refine (conj (room _ _ _ Space) (conj Ids (conj (Ids start) (conj (shadow data hs s) _)))).
   intros p [Bad|[Eq|[]]]; [discriminate|]. injection Eq as <-.
   unfold EntryPacket.check in Packet. apply andb_true_iff in Packet as [Packet _].
   apply andb_true_iff in Packet as [_ Arg]. unfold EntryPacket.word_ok in Arg.
   destruct (object_region a (m_regions m)) as [r|] eqn:At.
   - exact (ordinary data hs s a r At).
   - rewrite andb_false_r in Arg. discriminate.
+Qed.
+
+(** The first call can draw on the same reserve as a nested call.
+    Following a chain of calls to a local declaration shows that the
+    loader had to check the reserve, even if the first file has none. *)
+Lemma requirements start first :
+  In (IFunc (call_function first)) (program (files start)) ->
+  ImageExtended.globals files V (call_memory first) -> Joint.LocalRoot raw V names start first ->
+  local_requirements (at_file V start) (program (files start)) first.
+Proof.
+  intros Member Globals Reserve.
+  pose proof (LocalRoot.entry files V first (NextChoice.links files (DirectManifest.owner names))
+    start first Member (or_introl eq_refl) Globals) as Entry.
+  apply (ImageExtended.requirements files V start (registered_frame (at_file V start)) first
+    (JointRoot.laws raw V names start first Reserve start) Member).
+  refine (proj1 (proj1 (Entry _))).
+  intro Need. assert (Has : Joint.locals raw V names = true).
+  { clear Member Entry Reserve. induction Need as [i f Here Local|i j Edge Need IH].
+    - exact (JointRoot.local_file raw V names i f Here Local).
+    - exact IH. }
+  destruct (Reserve Has) as (_ & Space & Ids & Sources). exact (conj Space (conj Sources Ids)).
 Qed.
 End Image.

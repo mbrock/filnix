@@ -6,7 +6,7 @@ From Stdlib Require Import List Bool ZArith Lia.
 From Nanofil Require Import Term Syntax Values Memory Semantics ExternalMachine Runtime.
 From Backend Require Import Asm Layout Amd64Word Amd64Memory Amd64Machine Amd64File
   SelectRep SelectRuntime SelectTerms SelectHeap SelectCrossEdge.
-From Backend Require BufferedOrigin FixedActivation BufferBody BufferEntry EntryTarget EntryFinite MainHonest.
+From Backend Require BufferedOrigin FixedActivation BufferBody BufferEntry EntryTarget EntryFinite EntryCore MainHonest.
 From Backend Require Import MainFiles MainReplay MainCells MainRoots MainSpace MainHeap MainTables MainLaws MainProtected.
 Local Open Scope Z_scope.
 
@@ -38,7 +38,10 @@ Proof.
   split.
   { apply (proj1 (EntryTarget.checked raw V providers root first (MainHonest.runtime root empty_frame) start eq_refl)).
     vm_compute. reflexivity. }
-  split; [exact laws|]. split; [change (131072 <= 132424);lia|].
+  split.
+  { apply (EntryCore.laws W0 (source O) first keep writable writes); [vm_compute; reflexivity|intros; discriminate|].
+    intros n g flag _ _ Bad. discriminate. }
+  split; [change (131072 <= 132424);lia|].
   exists site,sent. split; [|reflexivity].
   split; [now left|]. split; [reflexivity|]. split; [reflexivity|].
   split; [exact body|]. split; [exact prior|]. split; [exact link|].

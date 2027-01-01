@@ -8,7 +8,7 @@
 
 From Stdlib Require Import List Bool ZArith Eqdep_dec Lia.
 From Backend Require Import SelectRuntime SelectTerms SelectCrossEdge ImageViews MainFiles MainReplay MainSpace MainAdmission.
-From Backend Require CheckedStart EntryLoader EntryCore Frozen MainLaws NextChoice Joint ImageExtended LinkedSafety.
+From Backend Require CheckedStart EntryLoader Frozen MainLaws NextChoice Joint ImageExtended LinkedSafety.
 From Backend Require Import MainGrants MainHonest MainSupply.
 From Backend Require BufferedOrigin FixedActivation.
 Import ListNotations.
@@ -36,11 +36,7 @@ Proof.
     [b;bw;4096] (fun _ => initial) eq_refl checked (EntryLoader.view T O model)) as Apply.
   unfold LinkedSafety.files in Apply. change (LinkedSafety.accepted linked choices H V _ accepted_image)
     with (LinkedSafety.accepted linked choices H V first accepted_image) in Apply. rewrite same in Apply.
-  assert (Provider : EntryCore.provider W0 (files root) first).
-  { constructor; [exact MainLaws.laws| |].
-    - intros s t m Hist Change. split; [exact (MainLaws.stable s t m Hist Change)|reflexivity].
-    - apply flat_locals; [reflexivity|]. intros g [E|[]]. injection E as <-. reflexivity. }
-  refine (Apply _ (fun k i bad => False_rect _ bad) start eq_refl eq_refl Provider _ stack_space packet sound
+  refine (Apply _ (fun k i bad => False_rect _ bad) start eq_refl eq_refl MainLaws.writes _ stack_space packet sound
     (from_start root empty_frame) maps guarded child supplied).
   - intros x X. change (98304 <= x < 132432) in X. change ((x <? 2^47-16) = true). apply Z.ltb_lt. lia.
   - discriminate.

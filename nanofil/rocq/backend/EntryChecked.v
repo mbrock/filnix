@@ -3,8 +3,8 @@
     a particular capture. Stack availability remains a separate promise. *)
 From Stdlib Require Import List ZArith Bool Lia.
 From Nanofil Require Import Values Memory Syntax Semantics.
-From Backend Require Import Amd64Word Amd64Machine SelectRep SelectTerms SelectRuntime SelectFootprint.
-From Backend Require FixedActivation.
+From Backend Require Import Amd64Word Amd64Machine SelectRep SelectTerms SelectRuntime SelectFootprint SelectCrossEdge.
+From Backend Require FixedActivation DirectInventory.
 From Backend Require Import HeapCheck Frozen Physical EntryPacket EntryFinite CallerChain CallerRoots
   EntryHeap EntrySpace EntryShadow EntryBridge.
 Import ListNotations.
@@ -64,13 +64,14 @@ Theorem enter w A ks data hs storage v n a e fs gs marker os functions name f x 
   finite ks m v n a e fs gs -> test ks m v fs gs marker os functions = true ->
   EntryMetadata.check v marker os functions (pairs_of gs) = true ->
   backed v -> loader w v fs gs (get_reg S64 RSI v) -> catalog w marker os functions ->
-  covers w gs v -> authorized w (keep ks) -> provider w A c -> image w A c -> FixedActivation.admission w A c.
+  covers w gs v -> authorized w (keep ks) -> provider w v -> DirectInventory.pending w (program A) c ->
+  local_requirements w (program A) c -> image w A c -> FixedActivation.admission w A c.
 Proof.
-  intros m c Params Ret Blocks (Packet & Layout & Fit & Cert) Test Metadata Pages Load Catalog Cover Issued Provider Image.
+  intros m c Params Ret Blocks (Packet & Layout & Fit & Cert) Test Metadata Pages Load Catalog Cover Issued Provider Cold Locals Image.
   pose proof (EntryHeap.frozen data hs storage) as Fresh.
   pose proof (callers w ks m v fs gs _ Load Cert Issued (proj1 Fresh)) as Roots.
   exact (EntryCore.packet w A (fst ks) (keep ks) m (ro v) v n a e name f x y marker os functions (pairs_of gs)
     Params Ret Blocks (fun i I => I) Packet (canonical data hs storage) (regions _ Fit) Pages (space c (ro v) Layout Pages)
-    Roots Catalog (fun key g flag At => proj1 (Cover key g flag At)) Metadata Provider Image
+    Roots Catalog (fun key g flag At => proj1 (Cover key g flag At)) Metadata Provider Cold Locals Image
     (heap w ks m v fs gs marker os functions Fresh (proj1 Cert) Test Catalog Cover Issued (free _ _ _ Image))).
 Qed.

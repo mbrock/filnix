@@ -4,7 +4,7 @@ From Stdlib Require Import List Bool ZArith Lia.
 From Nanofil Require Import Term Syntax Values Memory Semantics ExternalMachine.
 From Backend Require Import Asm Layout Amd64Word Amd64Memory Amd64Machine Amd64Checks Amd64NativeHeap
   SelectRep SelectRuntime SelectTerms SelectFootprint.
-From Backend Require BufferedOrigin SelectRetained.
+From Backend Require EntryCore SelectRetained.
 From Backend Require Import MainFiles MainReplay MainCells MainRoots MainSpace MainTables.
 Local Open Scope Z_scope.
 
@@ -38,14 +38,10 @@ Proof.
   - intros; discriminate.
   - intros v t m H P. split; [exact (stable _ _ _ H P)|reflexivity].
 Qed.
-Lemma laws : BufferedOrigin.laws W0 (source O) first.
+Lemma writes : EntryCore.provider W0 initial.
 Proof.
   constructor.
-  - intros n g sig [[C _] _]. contradiction (no_copy n C).
-  - intros n [(f & bl & d & args & [E|[]] & Block & Call) _]. injection E as <-.
-    destruct Block as [<-|[<-|[]]]; repeat destruct Call as [E|Call]; try contradiction;
-      injection E as <- <- <-; (split; [reflexivity|eexists;reflexivity]).
-  - intros n [C _]. contradiction (no_copy n C).
+  - intros v t m H P. split; [exact (stable _ _ _ H P)|reflexivity].
   - intros v t m K ro arr i r a z value Hist Heap Ki At _ Lo Hi Map Write. split; [|reflexivity].
     destruct (retained _ _ _ _ _ _ _ Hist Heap Ki At) as (-> & -> & _).
     change (12288 <= a) in Lo. change (a + Z.of_nat (size_bytes z) <= 12304) in Hi.
