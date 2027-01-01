@@ -6,7 +6,7 @@ From Nanofil Require Import Term Syntax.
 From Backend Require Import Plan Layout Regs Amd64Compiled SelectDriver SelectFamilies SelectCrossEdge ImageViews
   SelectLayout SelectInvoke.
 From Backend Require DirectManifest NextChoice LibraryOffer Joint DirectFrame SelectScope ImageLocalBindings
-  Ownership Dispatch ImageLibraryLines DirectGetter.
+  Ownership Dispatch ImageLibraryLines DirectGetter ScalarInventory.
 Import ListNotations.
 
 (** The numeric check accepts the marker word as a number. The extended
@@ -108,7 +108,7 @@ Lemma rows : (DirectFrame.flat md (fun _ => true) = true \/
 Proof.
   pose proof (proj1 (forallb_forall _ _) Pass i (Ownership.full _ i)) as T.
   unfold Joint.file_check_with in T. apply andb_true_iff in T as [_ T]. fold files md in T.
-  rewrite Built in T. now rewrite andb_true_iff, orb_true_iff, andb_true_iff in T.
+  rewrite Built,ScalarInventory.file_check in T. now rewrite andb_true_iff, orb_true_iff, andb_true_iff in T.
 Qed.
 
 (** The ordinary selection rules need only the common part of the check. *)
@@ -133,7 +133,7 @@ Lemma active_by x : In x (items md) -> fam_silent x = false ->
 Proof.
   intros X Active. pose proof (checked _ _ _ (proj2 rows) X) as H. unfold selected,Joint.selected_by in H.
   apply andb_true_iff in H as [_ H]. fold choose in H. destruct (choose i x).
-  { rewrite Active,orb_false_r,!orb_true_iff,!andb_true_iff in H. intuition. }
+  { rewrite ScalarInventory.checked,Active,orb_false_r,!orb_true_iff,!andb_true_iff in H. intuition. }
   all: try discriminate.
   all: do 5 right; split; [discriminate|]; split; [discriminate|]; now destruct (resumes os md x).
 Qed.

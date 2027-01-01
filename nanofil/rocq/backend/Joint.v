@@ -20,7 +20,7 @@ From Backend Require Import Asm Plan Layout Regs Amd64Word Amd64Machine Amd64Flo
 From Backend Require Resolution ImageBuild Ownership PacketRoot SelectReturn Placement ImageEnvironment ImageLines
   DirectManifest DirectGrants DirectBuild ImageExtended DirectEntry DirectGetter NativeEntry
   LibraryChoice LibraryOffer LibraryGeneric LibraryMixed DirectFrame DirectCheck
-  SelectInvoke SelectFree SelectScope SelectOutsideForm ImageLocalBindings ImageRedirect
+  SelectInvoke SelectFree SelectScope SelectOutsideForm ImageLocalBindings ScalarInventory ImageRedirect
   SelectLocalInit ImageLibraryLines Dispatch PacketManifest PacketChoice NextChoice BufferedOrigin
   BufferedEvent LinkedIR History SelectLibraryLocals SelectImportRoots InitialCaps SelectBodyEntry
   SelectVariadicSave SelectVariadicRoute SelectNamedTarget ImageFold EmitObject
@@ -200,7 +200,7 @@ Definition selected_by i os md x :=
   | internal => dyn i os x || fam_silent x || Dispatch.handles md x ||
     (fam_return x && ImageLibraryLines.ordinary (emitted x)) ||
     DirectGetter.accepts (provide i) os md x ||
-    (fam_call_for true md x && forallb (ImageLocalBindings.local_line (code (files i))) (emitted x))
+    (fam_call_for true md x && ScalarInventory.binding (code (files i)) x)
   | _ => match resumes os md x with [] => true | _ => false end end.
 (** A packet entry requires every value-only import in its file to
     denote live data. A direct call to the same name takes that name
@@ -225,7 +225,7 @@ Definition file_check_with i := let A := files i in let md := program A in
   match force_pieces (module_code_allocated md) with
   | Some os => (DirectFrame.flat md (fun _ => true) ||
       (SelectScope.closed_calls md (fun _ => true) &&
-       ImageLocalBindings.checked_by (local i os) md (code A) (fun _ => true))) &&
+       ScalarInventory.checked_by (local i os) md (code A) (fun _ => true))) &&
       all_in_family (selected_by i os) md
   | None => false end.
 (** Every file must pass. We check the allocated plan, local bindings,

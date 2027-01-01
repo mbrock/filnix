@@ -99,3 +99,19 @@ Theorem checked locals md x listing :
   fam_call_for locals md x && binding listing x =
   fam_call_for locals md x && forallb (ImageLocalBindings.local_line listing) (emitted x).
 Proof. destruct (fam_call_for locals md x) eqn:Pass; [now rewrite (scan _ _ _ listing Pass)|reflexivity]. Qed.
+
+(** The file check also visits calls in functions that have no local
+    objects. It keeps the separate test for a local variadic adapter. *)
+Definition checked_by (local : plan_item -> bool) md listing (s : func -> bool) :=
+  forallb (fun x => negb (s (fn x)) ||
+    ((local x || negb (fam_variadic md x)) && (negb (fam_call md x) || binding listing x)))
+    (items md).
+
+Theorem file_check local md listing s :
+  checked_by local md listing s = ImageLocalBindings.checked_by local md listing s.
+Proof.
+  unfold checked_by,ImageLocalBindings.checked_by.
+  induction (items md) as [|x xs IH]; [reflexivity|]. cbn [forallb]. rewrite IH.
+  rewrite <- fam_call_false. destruct (fam_call_for false md x) eqn:Pass;
+    [now rewrite (scan _ _ _ listing Pass)|reflexivity].
+Qed.
