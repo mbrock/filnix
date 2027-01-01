@@ -62,7 +62,11 @@ Proof.
     (conj (proj1 (Bridge [] _ _ _ _) Current) (conj Path Ledger)) Hit) as Run.
   apply AdapterExit.provider. apply as_tree in Run. apply as_tree.
   refine (SelectRun.carry_path a E E _ _ _ _ _ _ c _ _ _ l false l pc u (fun _ _ _ _ _ h => h) _ _ Run (rt_refl _ _ _)).
-  - intros last j v _ [Eq [At Cases]]. split; [exact Eq|]. split; [exact At|].
+  - intros last j v _ [[Eq [At Cases]]|[On [Eq Shim]]].
+    2: { right. split; [exact On|]. split; [exact Eq|].
+         destruct Shim as (idx & f & pl & rc & Site0 & Stack & Fixed & Private & Size & Types & Slots & Site1 & b & Next & Rest).
+         exists idx,f,pl,rc. do 8 (split; [assumption|]). exists b. split; [now apply Bridge|exact Rest]. }
+    left. split; [exact Eq|]. split; [exact At|].
     destruct Cases as [(b & Next & Rest)|(dest & b & Next & Rest)].
     + left. exists b. split; [now apply Bridge|exact Rest].
     + right. exists dest,b. split; [now apply Bridge|exact Rest].

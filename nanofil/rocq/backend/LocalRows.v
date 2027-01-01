@@ -129,7 +129,7 @@ Proof.
     (conj Current (conj Path Ledger)) Hit) as Run.
   apply as_tree in Run. apply as_tree.
   refine (SelectRun.carry_path a E E _ _ _ _ _ _ c _ _ _ l false l pc u (fun _ _ _ _ _ h => h) _ _ Run (rt_refl _ _ _)).
-  - intros last j v _ [At State]. split; [reflexivity|]. split; [exact At|]. left. now exists inner.
+  - intros last j v _ [At State]. left. split; [reflexivity|]. split; [exact At|]. left. now exists inner.
   - intros last why v o _ Done. unfold SharedExit.at_label. rewrite Fixed.
     unfold BufferedBase.checked,BufferedBase.result in Done. rewrite Fixed in Done. destruct why; try exact Done. now left.
 Qed.
@@ -144,7 +144,7 @@ Proof.
     (conj (proj1 (Bridge _ _ _ _) Current) (conj Path Ledger)) Hit) as Run.
   apply AdapterExit.provider. apply as_tree in Run. apply as_tree.
   refine (SelectRun.carry_path a E E _ _ _ _ _ _ c _ _ _ l false l pc u (fun _ _ _ _ _ h => h) _ _ Run (rt_refl _ _ _)).
-  - intros last j v _ [At [Next Rest]]. split; [reflexivity|]. split; [exact At|]. left. exists inner. split; [now apply Bridge|exact Rest].
+  - intros last j v _ [At [Next Rest]]. left. split; [reflexivity|]. split; [exact At|]. left. exists inner. split; [now apply Bridge|exact Rest].
   - intros last why v o _ Done. unfold BufferedBase.checked,BufferedBase.result,BufferedOrigin.fixed_buffer in Done.
     rewrite Test,andb_false_r in Done. exact Done.
 Qed.

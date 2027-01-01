@@ -4,7 +4,7 @@
     reporter. Only a successful check needs a rule for the target. *)
 From Backend Require PacketPointer PacketReject SelectIndirectSetup SelectRoutes.
 From Backend Require Import SelectAccessStep.
-From Backend Require PacketLoads.
+From Backend Require PacketLoads PacketShim.
 From Backend Require Import Emit SelectPacket SelectFastSetup.
 From Stdlib Require Import String List ZArith Bool Lia Relations.
 From Stdlib Require Fin.
@@ -58,7 +58,8 @@ Lemma segment (Run:forall kind, PacketPointer.instruction (extra:=extra) (arms:=
     forall x l pc u inner, site os md x l pc -> cuts os md pc = true -> SelectRouting.reaches route c pc u -> item_start os md pc ->
     BufferedInvoke.indexed (how:=how) w md os a ge inner E route c l pc u -> ptr i os x = true ->
     run_by route (OutsideStep:=E) BufferEntry.owned (BufferedBase.checked E w ge) ge lo (cuts os md)
-      (BufferedBase.either w md os a how E ge route c) c false l pc u.
+      (PacketShim.post os md c (BufferedBase.state w md os a how E ge route c [])
+        (ptr i os x = true) (BufferedBase.either w md os a how E ge route c)) c false l pc u.
 Proof.
   intros Entry Test Built a route Listing Policy x l pc u base (X & Fn & Listed & Match) Cut Reach AtStart Inv On.
   pose proof Gates as (All & _ & _ & _ & _ & _ & _ & (_ & _ & _ & _ & Need) & _).
@@ -167,6 +168,13 @@ Proof.
     - exists PacketPointer.cross,n. now repeat split; try assumption.
     - exists PacketPointer.outside,n. now repeat split; try assumption; try apply Outside. }
   destruct PickKind as [kind Picked].
+  enough (Branch : run_by route (OutsideStep:=E) BufferEntry.owned (BufferedBase.checked E w ge) ge lo (cuts os md)
+    (let ordinary := BufferedBase.either w md os a how E ge route c in
+     match kind with
+     | PacketPointer.same => PacketShim.post os md c (BufferedBase.state w md os a how E ge route c []) (ptr i os x = true) ordinary
+     | _ => ordinary end) c false (mkLConfig (mkLFrame (fn x) st locals None
+       (Exec (b_label b) (lead ++ check::rawcall::rest) (b_jump b))) cs m fuel) (start os x) u).
+  { destruct kind; [exact Branch|now apply PacketShim.lift|now apply PacketShim.lift]. }
   refine (Run kind c how os a route x ord eb off op idx d p sig args size cells need results st locals cs _ m fuel base s u T addr lw cap K ro arrays _
     Listing Policy Entry Test Built Unique X Listed Act At Dec On Checked (proj1 (proj2 (Full i os x On))) Reg Low Load Family Inv Control State Reach Cut Setup _ Pair Value Loc eq_refl _ _ Root Picked _ _).
   - lia.

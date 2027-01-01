@@ -470,7 +470,7 @@ AMD64 = Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Asm Amd64Xmm Amd64Tota
   ErrFiles ErrLinks ErrEntry ErrSlot ErrEffects ErrRuntime ErrDeliver ErrControl ErrReplay \
   LitFiles LitLinks LitEntry LitSlot LitEffects LitRuntime LitDeliver LitControl LitReplay \
   Inventory LocalExclude \
-  OutsideRow OutsideReplay OutsideReply Room Rows Sites SiteMarks Indirect \
+  OutsideRow OutsideReplay OutsideReply Room PacketShim Rows Sites SiteMarks Indirect \
   SelfFast ObjectWords ImageWords LocalWords WordImage WordControl VarImage VarControl \
   FastObject FastControl \
   LocalRule LocalTable LocalBad LocalRefusal \

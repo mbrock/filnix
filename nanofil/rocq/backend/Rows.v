@@ -9,7 +9,7 @@ From Backend Require Import Asm Regs Amd64Compiled Amd64Machine Amd64Flow Amd64P
   SelectCrossEdge FunctionImage ImageViews Amd64AuditCompiler SelectFile SelectRouting.
 From Backend Require DirectManifest NextChoice LinkedIR JointInvariant BufferedOrigin PacketRoot
   Lift ReturnCut RootKind RootCut AdapterCases ProviderDelivery BufferEntry Ledger OpenLocated.
-From Backend Require BufferedBase FixedSender SharedExit SelectFamilies.
+From Backend Require BufferedBase FixedSender SharedExit SelectFamilies PacketShim.
 Import ListNotations.
 Section Image.
 Context {extra : list Values.ptr}.
@@ -49,7 +49,8 @@ Definition buffered_item (arm:test) := forall x l p u inner,
   BufferedBase.current w md os a how ge (BufferedBase.support w md os a m) [] c inner l p u ->
   OpenLocated.open_reached E md ge c l -> Ledger.account w (call_memory c) (lc_mem l) -> arm i os x = true ->
   run_by m (OutsideStep:=E) BufferEntry.owned (SharedExit.at_label (extra:=extra) raw V providers i D c)
-    ge (layout_of md) (cuts os md) (BufferedBase.either w md os a how E ge m c) c false l p u.
+    ge (layout_of md) (cuts os md) (PacketShim.post os md c (BufferedBase.state w md os a how E ge m c [])
+      (pointer i os x = true) (BufferedBase.either w md os a how E ge m c)) c false l p u.
 End Packet.
 Definition buffered (arm:test) := forall i D c how os, let A := files i in
   entry i D c how -> BufferedOrigin.fixed_buffer c = true ->
@@ -86,7 +87,8 @@ Definition adapter (arm:test) := forall i D c (test:PacketRoot.adapter c = true)
   RootCut.current w md os a ge true (RootKind.support w md os a m) [] c inner l p u ->
   OpenLocated.open_reached E md ge c l -> Ledger.account w (call_memory c) (lc_mem l) -> arm i os x = true ->
   run_by m (OutsideStep:=E) BufferEntry.owned (ProviderDelivery.result E w ge) ge (layout_of md) (cuts os md)
-    (AdapterCases.either E w md os a ge m c) c false l p u.
+    (PacketShim.post os md c (AdapterCases.state E w md os a ge m c [])
+      (pointer i os x = true) (AdapterCases.either E w md os a ge m c)) c false l p u.
 (** The [ptr] test opens the cursor only for pointer calls, while
     [dyn] selects both pointer calls and local variadic calls. *)
 Definition handles arm := fixed arm /\ adapter arm /\ buffered arm.

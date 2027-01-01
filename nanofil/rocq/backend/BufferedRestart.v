@@ -4,7 +4,7 @@
 From Backend Require JointFamilies JointInvariant LinkedIR BufferedOrigin NextChoice DirectManifest
   LibraryOffer ImageLocalBindings JointItems ImageLibrary SelectRun Joint Rows SharedExit BufferEntry
   BufferedBase BufferedItems DirectGetter ImageRedirect PacketChoice LibraryMixed Redirect SelectFree
-  OutsideCases ImageLibraryLines BufferedSettle BufferedSilent BufferedWide BufferedPointer.
+  OutsideCases ImageLibraryLines BufferedSettle BufferedSilent BufferedWide BufferedPointer PacketShim.
 From Stdlib Require Import List String Bool ZArith Relations.
 From Nanofil Require Import Term Syntax Semantics ExternalMachine.
 From Backend Require Import Asm Regs Amd64Machine Amd64Flow Amd64File Amd64AuditCompiler Amd64Compiled
@@ -108,22 +108,30 @@ Proof.
   pose proof (BufferedSilent.silent how E w md os a (env A) m c Test Built) as Silent.
   assert (Same : SharedExit.at_label (extra:=extra) raw V providers i D c c = BufferedBase.result E w (env A) c).
   { unfold SharedExit.at_label,BufferedBase.result. cbv zeta. rewrite Fixed. reflexivity. }
-  exists (BufferedSettle.at_cut E w md os a (env A) m c how). split.
-  - exact (BufferedSettle.settle E w md os a (env A) m c how Silent).
+  set (ready := PacketShim.post os md c (BufferedBase.state w md os a how E (env A) m c [])
+    (exists x, In x (items md) /\ JointFamilies.ptr arms i os x = true) (BufferedSettle.at_cut E w md os a (env A) m c how)).
+  pose proof (BufferedSettle.settle E w md os a (env A) m c how Silent) as Settle.
+  exists ready. split.
+  - intros l p u Cut State. destruct (Settle l p u Cut State) as (next & Path & At).
+    exists next. split; [exact Path|now left].
   - intros l p u Prefix At. apply as_tree.
     eapply SelectRun.carry_path with (root:=l) (E:=E) (result:=BufferedBase.result E w (env A))
-      (rep:=BufferedSettle.at_cut E w md os a (env A) m c how); [auto|auto|now rewrite Same| |apply rt_refl].
-    apply as_tree. refine (BufferedSettle.again E w md os a (env A) m c how Silent _ _ l p u Prefix At).
-    2: { intro d. exact (BufferedPointer.pointer how E w md os a (env A) m c d Test Links). }
-    clear l p u Prefix At. intros x l p u inner Site Cut Prefix Active Now Path Bank.
+      (rep:=ready); [auto|auto|now rewrite Same| |apply rt_refl].
+    apply as_tree. unfold ready in *. eapply PacketShim.again; [exact Built|exact Settle| | |exact Prefix|exact At].
+    { intros x last j v Site State. split; [reflexivity|]. split; [now exists x|now left]. }
+    clear l p u Prefix At. intros l p u Prefix
+      (_ & Cut & [(x & Site & Active & inner & Now & Path & Bank)|(x & d & Site & inner & Now & Path & Bank)]).
+    2: { apply PacketShim.lift. exact (BufferedPointer.pointer how E w md os a (env A) m c d Test Links x l p u inner Site Cut Prefix I Now Path Bank). }
     destruct (BufferedSettle.position w md os a (env A) m c how inner l p u Now) as [Start|Suffix].
-    2: { exact (BufferedWide.resume how E w md os a (env A) m c Test Links Built x l p u inner Site Cut Prefix Suffix Now Path Bank). }
+    2: { apply PacketShim.lift. exact (BufferedWide.resume how E w md os a (env A) m c Test Links Built x l p u inner Site Cut Prefix Suffix Now Path Bank). }
     pose proof (Grants x (proj1 Site)) as Grant.
     destruct (JointItems.active_by raw units V providers locate relocate library provide marks (JointFamilies.dyn arms)
-      (JointFamilies.local arms) Pass i os Built x (proj1 Site) Active) as [Hit|[Step|[[Ret Stay]|[Getter|[[Call Lines]|Other]]]]].
+      (JointFamilies.local arms) Pass i os Built x (proj1 Site) Active) as [Hit|[Step|[[Ret Stay]|[Getter|[[Call Lines]|Other]]]]];
+      [|apply PacketShim.lift|apply PacketShim.lift|apply PacketShim.lift|apply PacketShim.lift|apply PacketShim.lift].
     + specialize (DynamicRow x l p u inner Site Cut Prefix Start Now Path Bank Hit).
       apply as_tree in DynamicRow. apply as_tree.
-      eapply SelectRun.carry_path with (root:=l); [| | |exact DynamicRow|apply rt_refl]; [auto|auto|now rewrite Same].
+      eapply SelectRun.carry_path with (root:=l); [| | |exact DynamicRow|apply rt_refl]; [auto| |now rewrite Same].
+      intros last j v _ [Done|[On Rest]]; [now left|]. right. split; [exists x; exact (conj (proj1 Site) On)|exact Rest].
     + exact (BufferedItems.dispatch E w md os a (env A) m how c Honest Built Unique Test Valid Plain Keep
         x l p u inner Site Cut Prefix Start Now Path Bank Step).
     + exact (BufferedItems.exit E w md os a (env A) m how c Honest Built Unique Fixed

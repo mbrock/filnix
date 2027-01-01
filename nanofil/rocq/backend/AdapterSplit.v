@@ -8,7 +8,7 @@ From Backend Require Import Asm Regs Amd64Machine Amd64Flow Amd64File Amd64Audit
 From Backend Require AdapterEntry Joint JointFamilies JointInvariant LinkedIR BufferedOrigin PacketRoot NextChoice DirectManifest LibraryOffer
   RootKind RootCut SelectInv OpenLocated Ledger ProviderDelivery BufferEntry ImageLocalBindings DirectGetter Dispatch ImageLibraryLines
   ImageRedirect SelectFree PacketChoice LibraryMixed Redirect.
-From Backend Require AdapterCases JointItems OutsideCases Rows.
+From Backend Require AdapterCases JointItems OutsideCases Rows PacketShim.
 Import ListNotations.
 Section PrivateRoots.
 Context {extra : list Values.ptr}.
@@ -50,14 +50,16 @@ Variable a : addresses (rt A) (output_lines os).
 Variable m : routing a.
 Let sites := RootKind.support w md os a m.
 Let rep := AdapterCases.either E w md os a ge m c.
-Let run := run_by m (OutsideStep:=E) BufferEntry.owned (ProviderDelivery.result E w ge) ge (layout_of md) (cuts os md) rep c false.
+Let run := run_by m (OutsideStep:=E) BufferEntry.owned (ProviderDelivery.result E w ge) ge (layout_of md) (cuts os md).
+Let post := PacketShim.post os md c (AdapterCases.state E w md os a ge m c []).
 
 (** The driver finishes return moves separately. Each instruction
     family therefore starts at the beginning of an emitted item. *)
-Definition row (P:plan_item -> Prop) := forall x l p u inner,
+Definition row_by after (P:plan_item -> Prop) := forall x l p u inner,
   site os md x l p -> cuts os md p = true -> reaches m c p u -> item_start os md p ->
   RootCut.current w md os a ge true sites [] c inner l p u ->
-  OpenLocated.open_reached E md ge c l -> Ledger.account w (call_memory c) (lc_mem l) -> P x -> run l p u.
+  OpenLocated.open_reached E md ge c l -> Ledger.account w (call_memory c) (lc_mem l) -> P x -> run (after x) c false l p u.
+Definition row := row_by (fun _ => rep).
 
 (** A named call can reach a compiled function, a runtime thunk,
     a generic runtime entry or a registered redirect. The handler
@@ -88,20 +90,28 @@ Definition branches :=
 (** The call's entry account supplies the loans for getters and named
     calls. The free rule turns its grant into the runtime links needed
     to release an object. *)
-Lemma normal : gates -> row (fun x => JointFamilies.dyn arms i os x = true) -> JointFamilies.Free (extra:=extra) raw locate units relocate V providers library marks ->
+Lemma normal : gates -> row_by (fun x => post (JointFamilies.ptr arms i os x = true) rep)
+  (fun x => JointFamilies.dyn arms i os x = true) -> JointFamilies.Free (extra:=extra) raw locate units relocate V providers library marks ->
   entry i D c BufferedOrigin.ordinary -> force_pieces (module_code_allocated md) = Some os -> branches ->
-  AdapterCases.handles E w md os a ge m c [] (fun x _ => fam_silent x = false).
+  forall l p u, reaches m c p u -> AdapterCases.at_cut E w md os a ge m c c l p u ->
+    run (post (exists x, In x (items md) /\ JointFamilies.ptr arms i os x = true) rep) c false l p u.
 Proof.
   intros (_ & _ & _ & _ & _ & _ & _ & ((Pass & _) & _) & _ & _ & _ & Supply & _ & FreeOp & _) Dynamic Free
     (Called & _ & Source & _ & _ & _ & Frame & _) Built
-    (_ & Resume & _ & Plain & Return & Get & Call & Release & Named) x l p u inner Site Cut Prefix Empty Now Path Bank.
+    (Pending & Resume & _ & Plain & Return & Get & Call & Release & Named) l p u Prefix
+    (_ & Cut & [(x & Site & Empty & inner & Now & Path & Bank)|(x & d & Site & inner & Now & Path & Bank)]).
+  2: { apply PacketShim.lift. exact (Pending d x l p u inner Site Cut Prefix I Now Path Bank). }
   destruct (AdapterCases.position w md os a ge m c inner l p u Now) as [Start|Suffix];
-    [|exact (Resume x l p u inner Site Cut Prefix Suffix Now Path Bank)].
+    [|apply PacketShim.lift; exact (Resume x l p u inner Site Cut Prefix Suffix Now Path Bank)].
   destruct (Supply i D c _ Called Frame (proj1 Source)) as (Provide & _ & Grants).
   pose proof (Grants x (proj1 Site)) as Grant.
   destruct (JointItems.active_by raw units V providers locate relocate library provide marks (JointFamilies.dyn arms) (JointFamilies.local arms) Pass i os Built x (proj1 Site) Empty)
-    as [Hit|[Step|[[Ret Stay]|[Getter|[Local|Other]]]]].
-  - exact (Dynamic x l p u inner Site Cut Prefix Start Now Path Bank Hit).
+    as [Hit|[Step|[[Ret Stay]|[Getter|[Local|Other]]]]];
+    [|apply PacketShim.lift|apply PacketShim.lift|apply PacketShim.lift|apply PacketShim.lift|apply PacketShim.lift].
+  - eapply settle_by; [|exact (Dynamic x l p u inner Site Cut Prefix Start Now Path Bank Hit)].
+    intros last j v _ [Done|[On Rest]].
+    + exists last. split; [apply Relations.Relation_Operators.rt_refl|now left].
+    + exists last. split; [apply Relations.Relation_Operators.rt_refl|]. right. split; [exists x; exact (conj (proj1 Site) On)|exact Rest].
   - exact (Plain x l p u inner Site Cut Prefix Start Now Path Bank Step).
   - exact (Return x l p u inner Site Cut Prefix Start Now Path Bank (conj Ret (ImageLibraryLines.plain m _ Stay))).
   - exact (Get x l p u inner Site Cut Prefix Start Now Path Bank (conj Getter Provide)).
@@ -127,9 +137,13 @@ Proof.
   intros Gates Dynamic Free All i D c test os A w md Entry Built a m Eq Policy sites.
   pose proof (All i D c test os Entry Built a m Eq Policy) as Rows.
   pose proof (proj1 (proj2 (proj2 Rows))) as Silent.
-  exists (AdapterCases.at_cut E w md os a (env A) m c). split.
-  - exact (AdapterCases.include E w md os a (env A) m c test Silent).
-  - exact (AdapterCases.again E w md os a (env A) m c Silent (normal i D c os a m Gates (Dynamic i D c test os Entry Built a m Eq Policy) Free Entry Built Rows) (proj1 Rows)).
+  exists (PacketShim.post os md c (AdapterCases.state E w md os a (env A) m c [])
+    (exists x, In x (items md) /\ JointFamilies.ptr arms i os x = true) (AdapterCases.at_cut E w md os a (env A) m c)). split.
+  - intros l p u Exec Body. destruct (AdapterCases.include E w md os a (env A) m c test Silent l p u Exec Body) as (next & Path & Ready).
+    exists next. split; [exact Path|now left].
+  - eapply PacketShim.again; [exact Built|exact (AdapterCases.settle E w md os a (env A) m c Silent)| |].
+    + intros x l p u Site State. split; [reflexivity|]. split; [now exists x|now left].
+    + exact (normal i D c os a m Gates (Dynamic i D c test os Entry Built a m Eq Policy) Free Entry Built Rows).
 Qed.
 End Image.
 Print Assumptions restart.

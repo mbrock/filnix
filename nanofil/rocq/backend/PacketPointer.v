@@ -2,6 +2,7 @@
     the pointer names. The target can belong to this file, to another
     compiled file or to a library. Each case must respect the same
     stack space that the caller borrowed for its argument packet. *)
+From Backend Require PacketShim.
 From Backend Require Import Emit SelectPacket SelectFastSetup.
 From Stdlib Require Import String List ZArith Bool Lia Relations.
 From Stdlib Require Fin.
@@ -90,6 +91,9 @@ Definition instruction kind := forall c how os (a:addresses (rt A) (output_lines
     (fun dest l' t => dest = (@None target) /\ l' = next /\ t = set_reg S64 RCX lw (set_reg S64 RAX addr u))
     (rflight_load (context x) (Tmp p)) pc before u ->
   run_by route (OutsideStep:=E) BufferEntry.owned (BufferedBase.checked E w ge) ge lo (cuts os md)
-    (BufferedBase.either w md os a how E ge route c) c false before pc u.
+    (let ordinary := BufferedBase.either w md os a how E ge route c in
+     match kind with
+     | same => PacketShim.post os md c (BufferedBase.state w md os a how E ge route c []) (ptr i os x = true) ordinary
+     | cross | outside => ordinary end) c false before pc u.
 
 End Run.
