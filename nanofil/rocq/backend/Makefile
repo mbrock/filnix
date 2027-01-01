@@ -609,7 +609,7 @@ AMD64 = Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Asm Amd64Xmm Amd64Tota
   ColdPortable ColdStandard ColdPortableSafety ColdExtent ColdPlan \
   CallLocations CallLocationsControl \
   ScalarInventory ScalarInventoryControl ScalarFrame ScalarFrameControl SelectResidual SelectDischarge \
-  SelectJumpRead SelectJumpInput SelectDataChecks SelectValidExit SelectBranchChecks SelectValidated
+  SelectJumpRead SelectJumpInput SelectDataChecks SelectValidExit SelectBranchChecks SelectFusedChecks SelectValidated
 
 REGS = OrderProof RegsProof LivenessRounds LivenessSweep LivenessCells RegsLiveSets \
   RegsLiveTotal RegsGenKill RegsLiveFixed RegsLivePaths RegsColorChoice RegsColorSafe \

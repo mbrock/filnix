@@ -3329,4 +3329,5 @@ SelectJumpInput.v
 SelectDataChecks.v
 SelectValidExit.v
 SelectBranchChecks.v
+SelectFusedChecks.v
 SelectValidated.v

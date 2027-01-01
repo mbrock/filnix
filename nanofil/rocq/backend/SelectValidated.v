@@ -1,13 +1,15 @@
 (** Which instructions still need a selection proof after validation?
     The validator settles the classes and destinations. The allocator
     supplies each live operand. Together these facts settle integer
-    choices and branches that need neither moves nor polls. *)
+    choices and both plain and comparison branches whose edges need
+    neither moves nor polls. *)
 From Stdlib Require Import List String Bool.
 From Nanofil Require Import Term Maps Syntax Semantics Validate Walk Invariant.
 From Backend Require Import Asm Plan Fuse Abi Layout Emit Regs Amd64StaticUsesLines
   Amd64Survives Amd64Compiled SelectDriver SelectFamilies SelectJumpInput
   SelectResidual SelectDischarge SelectValidExit.
-From Backend Require LocatedLive SelectDataChecks SelectUnreachable SelectBranchChecks SelectChoiceItems SelectObligations.
+From Backend Require LocatedLive SelectDataChecks SelectUnreachable SelectBranchChecks SelectFusedChecks
+  SelectChoiceItems SelectObligations.
 Import ListNotations.
 Local Open Scope string_scope.
 
@@ -49,7 +51,7 @@ Let check := family_with borrowed enabled md.
 
 Definition rest x eb j := match j with
   | EJumpPlain (PJump (JGoto t)) => pending (fn x) t = true -> check x = true
-  | EJumpPlain (PJump (JBranch _ t u)) =>
+  | EJumpPlain (PJump (JBranch _ t u)) | EJumpCmp _ _ _ _ t u =>
       (pending (fn x) t = true -> checked_edge x eb t "t" = true) /\
       (pending (fn x) u = true -> checked_edge x eb u "f" = true)
   | EJumpPlain (PReturnBuffer _) => False
@@ -71,10 +73,22 @@ Proof.
 Qed.
 
 Lemma terminator sy i f pl rc n eb : valid md = Some true -> In (IFunc f) md ->
-  lower_function sy f = Some pl -> allocated_context sy f pl = Some rc -> In eb (allocated_blocks pl) ->
+  lower_function sy f = Some pl -> allocated_context sy f pl = Some rc -> nth_error (allocated_blocks pl) n = Some eb ->
   let x := Item i f pl rc (Terminator n eb) in rest x eb (eb_jump eb) -> check x = true.
 Proof.
-  intros V M Low C B x Need. destruct (eb_jump eb) as [j| |] eqn:J; [|exact Need|exact Need].
+  intros V M Low C B x Need. destruct (eb_jump eb) as [j|c k q y t u|] eqn:J; [| |exact Need].
+  2: {
+    destruct (SelectFusedChecks.checks md sy i f pl rc n eb c k q y t u V M Low C B J)
+      as (Width & [code Cond] & Ghost & Left & Right & Run & Yes & No).
+    destruct Need as [T U]. fold x in Ghost,Left,Right,Run.
+    pose proof (arm md sy x eb t "t" V M Low C Yes T) as TrueEdge.
+    pose proof (arm md sy x eb u "f" V M Low C No U) as FalseEdge.
+    assert (OK : fam_fused x = true).
+    { unfold fam_fused. change (action x) with (Terminator n eb). cbn iota. rewrite J.
+      destruct Width as [->| ->]; unfold fused_ok; rewrite Cond; cbn [SelectCompare.int_class];
+        change (fn x) with f; now rewrite Ghost,Left,Right,TrueEdge,FalseEdge,Run. }
+    unfold check,family_with. rewrite OK,orb_true_r. reflexivity. }
+  apply nth_error_In in B.
   destruct (SelectJumpInput.origin md sy x V M Low C eb j B J) as (src & Eq & Protocol & Good & Use).
   change (fn x) with f in *. change (lowered x) with pl in *. subst j.
   destruct src as [t|v t u|v|vs| |].
@@ -147,6 +161,6 @@ Proof.
     apply item_origin. exists i,f,pl,rc. split; [exact At|]. split; [exact Plain|]. split; [exact L|]. split; [exact C|].
     apply SelectObligations.actions. exists (Instruction n eb k op). split; [reflexivity|].
     right. right. exists n,eb. split; [exact B|]. right. left. exists k,op. now split.
-  - intro _Auto. exact (terminator _ i f pl rc n eb V (nth_error_In _ _ At) L C (nth_error_In _ _ B) Need).
+  - intro _Auto. exact (terminator _ i f pl rc n eb V (nth_error_In _ _ At) L C B Need).
 Qed.
 End File.
