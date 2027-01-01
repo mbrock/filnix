@@ -65,4 +65,6 @@ CGlobalEdges.v
 CGlobalBypass.v
 CGlobalMerge.v
 CGlobalSimplify.v
+CGlobalLink.v
+CGlobalHandoff.v
 Extract.v

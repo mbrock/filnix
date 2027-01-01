@@ -9,7 +9,7 @@ AUDIT = CAudit CAuditCalls CAuditExamples CAuditCallExamples CAuditStore CAuditC
   CGlobalTerms CLowerGlobals CLowerScope CScopeAsm CGlobalCallee CGlobalInline CGlobalCode CGlobalRounds CGlobalInput \
   CGlobalAddress CGlobalLocal CGlobalReps CGlobalSubst CGlobalCopy CGlobalSlots CGlobalWalk CGlobalPromote CGlobalOptimizer \
   CGlobalArithmetic CGlobalBoolean CGlobalFold CGlobalFacts CGlobalOperands CGlobalInstructions CGlobalDom \
-  CGlobalPrune CGlobalLive CGlobalEdges CGlobalBypass CGlobalMerge CGlobalSimplify
+  CGlobalPrune CGlobalLive CGlobalEdges CGlobalBypass CGlobalMerge CGlobalSimplify CGlobalLink CGlobalHandoff
 
 all: nanofil-frontend
 
