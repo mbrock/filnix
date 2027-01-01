@@ -113,18 +113,14 @@ Qed.
 (** The saved call supplies the names, and the callee supplies the
     values. Validation connects the two class lists. The caller keeps
     its old locals, while the return invalidates the child's locals. *)
-Theorem returned md ge child caller cs rs args b m m' fuel T K ro c n t xs :
-  let f := lf_fn caller in let g := call_function c in let res := CTuple rs in
-  let lo := allocated_layout (module_symbols md) in let pm := lo_place lo f in
-  let hs := L.homes_for pm res in let words := C.cells (Rets xs) in
-  let l := mkLConfig child ((caller,mkPending res None)::cs) m fuel in
+Lemma tuple md f rs args b m T K ro c n t xs :
+  let g := call_function c in let res := CTuple rs in
   Validate.valid md = Some true -> In (IFunc f) md -> In (IFunc g) md ->
   In b (fn_blocks f) -> In (Call res (Global (fn_name g)) args) (b_insts b) ->
-  Semantics.step ge (config_of lo l) = return_step (config_of lo l) (Rets xs) ->
-  invalidate_locals (lf_locals child) m = Some m' -> payload T K ro m c n t (Rets xs) -> agree hs words ->
-  lstep ge lo l (mkLConfig (with_store caller (C.install (refresh (lf_store caller) t) hs words)) cs m' fuel).
+  payload T K ro m c n t (Rets xs) -> exists x y i j,
+    rs = [(x,i);(y,j)] /\ fn_ret g = RTuple [i;j] /\ incl rs (function_temps f).
 Proof.
-  intros f g res lo pm hs words l V F G Block CallIn Return Free Payload Same.
+  intros g res V F G Block CallIn Payload.
   pose proof (proj1 (forallb_forall _ _) (proj1 (proj2 (LocatedBindings.block_checks _ _ _ V F Block)))
     _ CallIn) as Ok.
   pose proof (LocatedBindings.direct_signature (fn_name g) md) as Sig.
@@ -141,11 +137,27 @@ Proof.
   apply (LocatedBindings.classes_equal [i;j] (map snd rs)) in Eq.
   destruct rs as [|[x a] [|[y d] [|z zs]]]; try discriminate.
   cbn in Eq. injection Eq as <- <-.
-  assert (Inv : pm_temps pm = function_temps f) by apply LocatedNeed.allocated_inventory.
-  assert (Defs : incl [(x,i);(y,j)] (pm_temps pm)).
-  { rewrite Inv. intros p D. apply LocatedBindings.inventory_in. apply in_or_app. right.
+  exists x,y,i,j. split; [reflexivity|]. split; [exact Ret|].
+  intros p D. apply LocatedBindings.inventory_in. apply in_or_app. right.
     apply in_flat_map. exists b. split; [exact Block|]. apply in_or_app. right.
-    apply in_flat_map. eexists. split; [exact CallIn|exact D]. }
+    apply in_flat_map. eexists. split; [exact CallIn|exact D].
+Qed.
+
+Theorem returned md ge child caller cs rs args b m m' fuel T K ro c n t xs :
+  let f := lf_fn caller in let g := call_function c in let res := CTuple rs in
+  let lo := allocated_layout (module_symbols md) in let pm := lo_place lo f in
+  let hs := L.homes_for pm res in let words := C.cells (Rets xs) in
+  let l := mkLConfig child ((caller,mkPending res None)::cs) m fuel in
+  Validate.valid md = Some true -> In (IFunc f) md -> In (IFunc g) md ->
+  In b (fn_blocks f) -> In (Call res (Global (fn_name g)) args) (b_insts b) ->
+  Semantics.step ge (config_of lo l) = return_step (config_of lo l) (Rets xs) ->
+  invalidate_locals (lf_locals child) m = Some m' -> payload T K ro m c n t (Rets xs) -> agree hs words ->
+  lstep ge lo l (mkLConfig (with_store caller (C.install (refresh (lf_store caller) t) hs words)) cs m' fuel).
+Proof.
+  intros f g res lo pm hs words l V F G Block CallIn Return Free Payload Same.
+  destruct (tuple md f rs args b m T K ro c n t xs V F G Block CallIn Payload) as (x & y & i & j & -> & Ret & Defs).
+  assert (Inv : pm_temps pm = function_temps f) by apply LocatedNeed.allocated_inventory.
+  rewrite <- Inv in Defs.
   destruct (bind pm (view pm (lf_store caller)) (refresh (lf_store caller) t) x y i j T K ro m c n t xs
     Ret Payload ltac:(rewrite Inv; exact (valid_function_temps _ _ V F)) (Defs _ (or_introl eq_refl))
     (Defs _ (or_intror (or_introl eq_refl))) Same) as (e & Bind & Writes).

@@ -631,7 +631,7 @@ AMD64 = Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Asm Amd64Xmm Amd64Tota
   SelectLoadItems SelectStoreItems SelectPointerItems SelectPointerStoreItems \
   SelectForwardItems SelectForwardSource SelectSpanItems SelectPlain SelectCursorItems SelectRetains \
   SelectForwardPipeline SelectSavedCopies SelectSavedLayout SelectSavedStep SelectSavedFrame SelectSavedDistinct SelectSavedResume \
-  SelectSavedWindow SelectSavedContinue \
+  SelectSavedRoots SelectSavedWindow SelectSavedContinue \
   SelectPlainItems SelectPlainWide SelectPlainRest SelectValidated CertifiedStructure CertifiedImage \
   GetterChecks GetterSource GetterCopies GetterPromotion SelectGetterCandidate SelectGetterLink SelectDirectTarget SelectDirectPlan \
   ImageResume

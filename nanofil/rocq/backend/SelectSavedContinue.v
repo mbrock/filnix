@@ -8,22 +8,23 @@ From Backend Require Import Asm Plan Abi Layout EmitObject Regs Fuse Amd64Machin
   Amd64Flow Amd64ProcedureLoop Amd64File Amd64AuditCompiler Amd64Compiled Amd64Survives
   Located LocatedAllocation Gimso SelectRep SelectFile SelectFragment SelectTerms SelectStack
   SelectCall SelectRelease SelectInv SelectRouting SelectLayout SelectDriver SelectWindows
-  ResultArea SelectBuffer.
+  ResultArea SelectBuffer Amd64StaticUsesLines SelectReturn SelectMap.
 From Backend Require SelectRuntime SelectBufferRet SelectSavedSuspend SelectSavedReturn
   SelectSavedStatus SelectSavedCopies SelectSavedLayout SelectSavedSend SelectSavedResume
-  SelectSavedWindow SelectRetained SelectLocalState SelectReleaseLocals LocatedReplay.
+  SelectSavedWindow SelectRetained SelectLocalState SelectReleaseLocals LocatedReplay
+  SelectSavedFrame SelectSavedStep SelectSavedRoots SelectSuspended SelectEndLocals.
 Import ListNotations.
 Local Open Scope list_scope.
 Local Open Scope nat_scope.
 Module C := SelectSavedCopies.
 
-(** The collector proof receives the exact copied machine, including
-    the lower words the child returned. It need not recover the call
-    site, identify the successor or simulate the return itself. *)
+(** The child supplies its collector state before the return stores.
+    We recover the suspended caller and update its roots with the
+    exact lower words that the copies put in its slots. *)
 Theorem ordinary {rt os} (a : addresses rt (output_lines os)) (mode : routing a)
     (result : FileCall.exit_contract) (outside : OpenIR.effect) w md ge allow
     outer parent c l before n u t T K ro m target xs rs args idx payload reads tag ch child fuel m' r
-    x block eb b pre group post off locals :
+    x block eb b pre group post off locals arrays :
   let f := fn x in let g := call_function c in let res := CTuple rs in let sy := module_symbols md in
   let rc := context x in let ws := fast_args args in let s := call_machine parent in
   let op := EPlain idx (PAbi (SelectSavedSuspend.actions g tag n args ch)) in
@@ -51,18 +52,21 @@ Theorem ordinary {rt os} (a : addresses rt (output_lines os)) (mode : routing a)
   SelectBufferStep.provenance w K m ro t c (fun p => (stack before - buffer_bytes n <= p < stack before)%Z) (Rets xs) ->
   Semantics.step ge cfg = return_step cfg (Rets xs) -> invalidate_locals (lf_locals child) m = Some m' ->
   reached md ge outer ret -> LocatedReplay.replay md ge outer ret -> SelectReleaseLocals.released_locals K m m' ->
-  (fuel < 0)%Z -> (local_objects f = [] -> locals = []) -> balance w allow outer lf (lc_callers l) m' ->
-  (forall h k j, let y := SelectSavedStatus.checked k (released (packet n ws) h t) in
-    let v := released (buffer_bytes n) j (C.replay s t (base c+8)%Z hs y) in
-    lstep ge (layout_of md) ret next -> active_frame w md os a outer s next v -> mapped v = mapped t ->
-    SelectSavedResume.result_roots w K m' ro s v hs xs ->
-    SelectRetained.resident w md outer next v /\ SelectLocalState.live w md outer next v) ->
+  (fuel < 0)%Z -> balance w allow outer lf (lc_callers l) m' ->
+  SelectSuspended.call_suffix lf -> SelectLocalState.live w md outer l before ->
+  SelectRuntime.origin_links w rt -> backed outer u ->
+  (exists p, lower_function sy (lf_fn child) = Some p /\ allocated_context sy (lf_fn child) p = Some r) ->
+  frame r (entry c) u -> exit_area r (entry c) u -> SelectRetained.retained_on w md outer ret u K ro arrays ->
+  SelectRetained.suspended_demands w md outer ret u K ro -> mapped_slots w (call_machine outer) K m u ->
+  SelectRuntime.lock_state w (bytes u) (tls (call_machine outer)) = SelectRuntime.released ->
+  SelectEndLocals.returned_rows w (lc_callers ret) m m' -> SelectRuntime.represents_memory w u m' ->
   run_by mode (OutsideStep:=outside) FileCall.owned result ge (layout_of md) (cuts os md)
     (region_post m' (rep os md (inv_by w md os a ge allow mode))) outer false ret (S site) t.
 Proof.
   intros f g res sy rc ws s op rest lf site hs st ret cfg next Built X G Act B E Aligned Prefix Pick Head Call Lower
-    Program Ready External Origin Cont Links Limit Delivered Back Reply Restored Provenance Return Free Path Replay Gone Neg Empty Bank Roots.
-  pose proof Cont as (_ & _ & _ & Fn & _). change (f = lf_fn (lc_frame l)) in Fn.
+    Program Ready External Origin Cont Links Limit Delivered Back Reply Restored Provenance Return Free Path Replay Gone Neg Bank
+    Suffix Parent Origins BackU Context Child Area Held Older Slots Lock Rows Memory.
+  pose proof Cont as (_ & _ & _ & Fn & _ & Plan & Alloc & Fr & _). change (f = lf_fn (lc_frame l)) in Fn.
   pose proof (nth_error_In _ _ (proj1 (item_facts _ _ X))) as Member. fold f in Member.
   pose proof (nth_error_In _ _ B) as Block.
   pose proof Aligned as (_ & _ & Body & Ops & _).
@@ -73,7 +77,7 @@ Proof.
   rewrite Fn in Member,Block.
   destruct (SelectSavedResume.ordinary a result w md outer parent c l before lf (lowered x) rc n site u ge t T K ro m target xs
     b rs args eb idx payload reads tag ch child fuel m' r (proj1 Program) Member G Block Source (nth_error_In _ _ E)
-    Emitted Lower Ready Cont Links Limit Delivered Back Reply Restored Provenance Gone Return Free) as (Step & ks & Eq & Run).
+    Emitted Lower Ready Cont Links Limit Delivered Back Reply Restored Provenance Gone Return Free) as (Step & ks & Eq & Distinct & Dest & Run).
   subst ch. fold ret next in Step. fold ret next in Run.
   destruct (SelectSavedWindow.window a mode md x block eb b pre group post off idx g tag n args ks
     Built X Act B E Aligned Prefix Pick Head) as (Local & Here & Interior & [Cut Start] & Site).
@@ -85,9 +89,34 @@ Proof.
   destruct lines as [|line tail]; [contradiction|].
   refine (segment_local mode outer ge (layout_of md) (cuts os md) (region_post m' (rep os md (inv_by w md os a ge allow mode)))
     _ _ ret _ (line::tail) _ _ _ Local (rt_refl _ _ _) Here eq_refl Interior Run).
-  intros dst after v pc Reach (-> & -> & Frame & Paid & Map & Results & h & k & j & ->) Dst.
+  intros dst after v pc Reach (-> & -> & Frame & Paid & Map & Results & h & k & j & EqV) Dst.
   cbn [SelectFragment.destination] in Dst. subst pc. split; [exact Cut|]. split; [reflexivity|].
-  split; [now apply Site|]. destruct (Roots h k j Step Frame Map Results) as [Resident Live].
+  split; [now apply Site|]. rewrite <- Fn in Member,Block,Plan,Alloc.
+  set (z := released (buffer_bytes n) j (released (packet n ws) h t)).
+  destruct (SelectSavedRoots.pop a w md outer parent c l before lf (mkPending res None) (lowered x) rc n ws site u
+    Ready Cont Member Suffix t T K ro arrays m m' fuel child r (Rets xs) h j (proj1 Program) Origins BackU Context
+    Child Area Held Older Slots Lock Gone Rows Memory Restored Delivered) as (Kept & Saved & Parents & Scanned & Released).
+  pose proof (SelectSavedFrame.project a w md outer parent c l before lf (lowered x) rc n ws site u t
+    Ready Cont Back Restored Links Limit T K ro m r (Rets xs) Delivered h j m' fuel) as Before.
+  pose proof (proj1 (proj2 Saved)) as Done. pose proof (proj1 Done) as Empty.
+  assert (Objects : saved_locals md outer lf (lc_callers l)).
+  { split; [exact Done|]. cbn [lf lf_fn]. fold f. rewrite Fn. intros Has.
+    destruct (Parent Has) as (Nested & Kind & _). now split. }
+  destruct (SelectSavedRoots.writers md f rs args b m T K ro c n t xs (proj1 Program) Member G Block Source
+    (proj1 (proj2 (proj2 (proj2 Reply))))) as [Writes Named].
+  assert (Both : SelectRetained.resident w md outer next v /\ SelectLocalState.live w md outer next v).
+  { refine (SelectSavedRoots.resume a w md ge outer s z t v lf child (lc_callers l) m' m fuel K ro arrays rs xs
+      (lowered x) rc Program Ready Origins Member Plan Alloc Fr Path Step ltac:(intros; discriminate) Before Frame
+      _ _ Results (SelectSavedStep.separate _ _ Distinct) _ Writes Named Objects Kept Saved Parents Scanned Released).
+    - intros p P. rewrite EqV,released_bytes. eapply SelectSavedFrame.local; [exact Dest| | |exact P].
+      + exact (body_frame _ _ _ _ _ (proj2 (proj2 (proj2 (Restored h j))))).
+      + intros q _. unfold z. rewrite released_bytes. reflexivity.
+    - unfold z. now rewrite !released_map.
+    - intros d Align Away. rewrite EqV. unfold z,contents. rewrite !released_bytes.
+      etransitivity; [exact (SelectSavedResume.untouched _ _ _ _ _ _ Dest Align Away (base c+8)%Z
+        (SelectSavedStatus.checked k (released (packet n ws) h t)))|].
+      unfold contents,SelectSavedStatus.checked. cbn [set_flags bytes]. now rewrite released_bytes. }
+  destruct Both as [Resident Live].
   constructor; try assumption.
   - destruct Path as (tick & init & first & Negative & Begin & History).
     exists tick,init,first. split; [exact Negative|]. split; [exact Begin|eapply append_core; eassumption].

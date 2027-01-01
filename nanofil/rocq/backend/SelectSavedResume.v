@@ -86,7 +86,8 @@ Theorem ordinary {rt os} (a : addresses rt (output_lines os)) (result : FileCall
   SelectBufferStep.provenance w K m ro t c (fun p => stack before - buffer_bytes n <= p < stack before) (Rets xs) ->
   SelectReleaseLocals.released_locals K m m' ->
   Semantics.step ge cfg = return_step cfg (Rets xs) -> invalidate_locals (lf_locals child) m = Some m' ->
-  lstep ge lo start next /\ exists ks, ch = ChSlots ks /\ fragment result a outer ge lo
+  lstep ge lo start next /\ exists ks, ch = ChSlots ks /\ NoDup hs /\ Forall2 (C.destination rc s t) ks hs /\
+    fragment result a outer ge lo
     (fun dst after v => dst = None /\ after = next /\ active_frame w md os a outer s next v /\
       backed outer v /\ mapped v = mapped t /\ result_roots w K m' ro s v hs xs /\ exists h k j,
       let y := SelectSavedStatus.checked k (released (packet n ws) h t) in
@@ -109,7 +110,7 @@ Proof.
     g b res args eb idx payload reads tag n ch G Block CallIn EB Emitted Lower) as (ks & Eq & Dest & Len).
   assert (D : Forall2 (C.destination rc s t) ks hs /\ Z.of_nat (List.length hs) = n).
   { unfold hs,function_placement. rewrite Fn,Plan,Alloc. auto. }
-  exists ks. split; [exact Eq|].
+  exists ks. split; [exact Eq|]. split; [exact Distinct|]. split; [exact (proj1 D)|].
   refine (C.ordinary a w md outer parent c l before lf pl rc n ws site u Ready Cont
     ge lo _ start t ks hs T K ro m target (Rets xs) Back Reply Restored (proj1 D) (proj2 D) _).
   intros h k j y v Map _ Body. exists next. split; [now apply rt_step|].
