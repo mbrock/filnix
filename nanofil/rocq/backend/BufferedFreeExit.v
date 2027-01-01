@@ -2,7 +2,7 @@
     The library can write below the thunk and in the freed object's
     header. Neither write can reach the saved registers or the caller's
     [[root]] slots. *)
-From Backend Require BufferedBase BufferedFrame BufferedPins FixedSender BufferedRecovery
+From Backend Require BufferedAccess BufferedHistory BufferedBase BufferedFrame BufferedPins FixedSender BufferedRecovery
   SelectPointerDemand SelectLibraryLocals SelectMap SelectMapLocal PacketTransfer History SelectPollStep
   BufferedFreeResume.
 From Backend Require Import SelectFootprint.
@@ -17,18 +17,18 @@ Import ListNotations.
 Local Open Scope Z_scope.
 From Backend Require Import SelectFragment SelectFreeExit.
 
-Definition resumed {result : FileCall.exit_contract} w md os {rt} (a : addresses rt (output_lines os)) ge c root l site t parent rc pc :=
+Definition resumed {result : FileCall.exit_contract} {after : lconfig -> Prop} w md os {rt} (a : addresses rt (output_lines os)) ge c root l site t parent rc pc :=
   let lf := lc_frame l in exists m, let next := resume_at l site m (refresh (lf_store lf) t) in
   lstep ge (layout_of md) l next /\ History.paid w (lc_mem l) m /\
   (balance w true c lf (lc_callers l) (lc_mem l) -> balance w true c lf (lc_callers l) m) /\
-  reached md ge c next /\ open_replay LinkedIR.E_boundary md ge c next /\ frame_ready next /\
+  after next /\ frame_ready next /\
   fragment result a root ge (layout_of md) (BufferedRecovery.resumed w md os a c root t parent next)
     (rfast_result rc Registers (SelectCall.channel None)) pc next t.
 
-Theorem free_exit {result : FileCall.exit_contract} w md os {rt} (a : addresses rt (output_lines os)) ge c root l site src p u v entry parent before
+Theorem free_exit {result : FileCall.exit_contract} {after : lconfig -> Prop} w md os {rt} (a : addresses rt (output_lines os)) ge c root l site src p u v entry parent before
     pl rc ls K ro arrays pc :
   let base := call_machine c in let f := lf_fn (lc_frame l) in let links := frame_link rc parent :: ls in
-  program_ok md ge -> BufferedBase.setup w md c root -> reached md ge c l -> open_replay LinkedIR.E_boundary md ge c l ->
+  program_ok md ge -> BufferedAccess.setup w md c root -> BufferedHistory.history md ge l after ->
   frame_ready l -> local_objects f = [] -> call_at l site -> site_result site = CVoid -> invocation md ge l site src p ->
   Abi.lower_function (Abi.module_symbols md) f = Some pl -> allocated_context (Abi.module_symbols md) f pl = Some rc ->
   rc_framed rc = true -> frame_link rc parent <> 0 -> active_frame w md os a root parent l before -> FixedSender.backed c before ->
@@ -41,18 +41,18 @@ Theorem free_exit {result : FileCall.exit_contract} w md os {rt} (a : addresses 
   lock_state w (bytes u) (tls base) = released -> offered w (PacketTransfer.physical c) K (lc_mem l) ro arrays u p ->
   returns w (PacketTransfer.physical c) K (lc_mem l) ro arrays u p v ->
   saved_words entry v /\ (forall x, BufferedFrame.window c root x -> bytes v x = bytes u x) /\
-  resumed (result:=result) w md os a ge c root l site (unwind entry v) parent rc pc.
+  resumed (result:=result) (after:=after) w md os a ge c root l site (unwind entry v) parent rc pc.
 Proof.
-  intros base f links Program Ready Reach Replay Control Objects At Void Site Plan Ctx Framed NZ State Map Suspended SP Saves
+  intros base f links Program Ready History Control Objects At Void Site Plan Ctx Framed NZ State Map Suspended SP Saves
     TLS Head Chain Linked Back Frames All Heap [Pages Words] Lock Offer (m & Free & [Conv Top] & Clear & Map' & Writes & Loan & Held & Hist & Kept).
   pose proof Offer as (Range & _ & Thread & Limit & _ & _ & _ & Home & _ & Image & _).
   pose proof Loan as (_ & Private & _ & _ & Meta & Storage & Bound & _).
   pose proof Suspended as (Tail & _ & Order & Above & Bounds & Thread' & Link & BP & _).
   destruct (chain_bounds _ _ _ _ _ _ Tail) as (High & _ & Parent).
-  destruct (BufferedBase.limits _ _ _ (BufferedBase.public _ _ _ _ Ready)) as (_ & Apart & _).
-  pose proof (proj1 (BufferedBase.private_root _ _ _ _ Ready)) as Less.
-  pose proof (BufferedBase.private_root _ _ _ _ Ready) as (_ & _ & T & Lim & Head0 & _).
-  pose proof (BufferedBase.preserve _ _ _ (BufferedBase.public _ _ _ _ Ready)) as Preserve.
+  destruct (BufferedAccess.limits _ _ _ (BufferedAccess.public _ _ _ _ Ready)) as (_ & Apart & _).
+  pose proof (proj1 (BufferedAccess.private_root _ _ _ _ Ready)) as Less.
+  pose proof (BufferedAccess.private_root _ _ _ _ Ready) as (_ & _ & T & Lim & Head0 & _).
+  pose proof (BufferedAccess.preserve _ _ _ (BufferedAccess.public _ _ _ _ Ready)) as Preserve.
   cbn [PacketTransfer.physical call_machine] in Range,Thread,Limit.
   fold base in Less,T,Lim,Head0.
   pose proof Saves as (_ & Low & _). fold base in Range,High,Apart,Parent,Thread,Limit.
@@ -92,7 +92,7 @@ Proof.
   assert (Top' : top_link entry t = top_link entry entry).
   { unfold top_link in Head |- *. unfold SelectRuntime.top in Top. rewrite Thread in Top.
     rewrite Thread',Parent,T in Head |- *. exact (eq_trans Top Head). }
-  pose proof (restored_frame w md os a root l parent before ls pl rc entry u t State (BufferedPins.backing _ _ _ _ Ready _ Map) (BufferedPins.backing _ _ _ _ Ready _ Mapped) Plan Ctx Framed NZ Suspended
+  pose proof (restored_frame w md os a root l parent before ls pl rc entry u t State (BufferedPins.backing_access _ _ _ _ Ready _ Map) (BufferedPins.backing_access _ _ _ _ Ready _ Mapped) Plan Ctx Framed NZ Suspended
     ltac:(intros; apply Bytes; lia) Frame Top' Saved Done New ltac:(congruence)
     ltac:(unfold top_link in Head,Link |- *; rewrite Thread',Parent,T in Head; rewrite Parent,T in Link |- *; congruence)
     ltac:(rewrite T,Lim; unfold limit at 1 in Limit; rewrite TLS in Limit; exact (eq_trans Bound Limit))) as Restored.
@@ -114,8 +114,9 @@ Proof.
     split; [lia|]. split; [exact NZ|]. split; [lia|now exists ls]. }
   set (next := resume_at l site m (refresh (lf_store (lc_frame l)) t)).
   destruct (SelectFreeHeap.retained_after_by w md c (PacketTransfer.physical c) l next K ro arrays u v p Preserve eq_refl Heap Prefix Free Loan Held Hist Kept) as [After Unlocked].
-  destruct (bounds_after _ _ _ _ _ _ _ _ _ Home Image Free (proj1 Replay) (proj1 (proj2 Replay))) as [Fit Empty].
-  exists m. refine (BufferedFreeResume.resume_free w md os a ge c root l site src p m t entry parent pl rc ls K ro arrays pc Program Ready Reach Replay Control
+  pose proof (BufferedHistory.regions _ _ _ _ History) as Replay.
+  destruct (bounds_after _ _ _ _ _ _ _ _ _ Home Image Free (proj1 Replay) (proj2 Replay)) as [Fit Empty].
+  exists m. refine (BufferedFreeResume.resume_free w md os a ge c root l site src p m t entry parent pl rc ls K ro arrays pc Program Ready History Control
     Objects At Void Site Free Fit Empty Plan Ctx Framed Restored Mapped Older Size _
     (retained_change_by _ _ _ _ _ t _ _ _ Preserve After eq_refl ltac:(intros; now split)) Slots (eq_trans Unlocked Lock) Clear).
   intros x cap Slot. destruct (projected_words _ _ _ _ _ _ _ _ _ _ Chain All x cap Slot) as [X Root].

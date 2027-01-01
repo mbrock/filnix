@@ -1,7 +1,7 @@
 (** Free passes a single pointer in registers. The [[thunk]] returns
     directly to the exception test. We attach the IR step to the return
     so the test sees the same allocation history as the caller. *)
-From Backend Require BufferedBase BufferedFrame BufferedSegment BufferedOrigin SelectRuntime
+From Backend Require FixedSender History BufferedAccess BufferedBase BufferedFrame BufferedSegment BufferedOrigin SelectRuntime
   RootDelivery RootSegment BufferEntry Ledger BufferedFreeExit.
 From Stdlib Require Import String List Arith Relations Lia ZArith.
 From Nanofil Require Import Term Syntax Values Memory Semantics ExternalMachine.
@@ -12,40 +12,50 @@ From Backend Require Import Asm Plan Layout Regs Amd64Machine Amd64Memory Amd64W
   SelectStack SelectRouting SelectImportSegment SelectReturn SelectCall.
 Import ListNotations.
 Local Open Scope nat_scope.
+
+(** The void result leaves the child in the same frame. The caller
+    chooses how to extend its execution from the restored registers. *)
+Definition restart w md os {rt} (a : addresses rt (output_lines os)) ge c root
+    (routed : function_call -> lconfig -> nat -> machine -> Prop) (after : lconfig -> Prop) l call parent u last :=
+  forall m st y, let next := resume_at l call m st in
+  (exists x, site os md x next last) -> item_start os md last ->
+  lstep ge (layout_of md) l next -> after next -> History.paid w (lc_mem l) m -> Ledger.account w (call_memory c) m ->
+  balance w true c (lc_frame l) (lc_callers l) m -> frame_ready next -> FixedSender.backed c y ->
+  active_frame w md os a root parent next y -> SelectRetained.resident w md c next y ->
+  SelectLocalState.live w md c next y -> (forall x, BufferedFrame.window c root x -> bytes y x = bytes u x) ->
+  routed c next last y.
+
 Section Return.
-Context {how : BufferedOrigin.binding}.
+Context {after : lconfig -> Prop}.
 Context {E : OpenIR.effect} {result : FileCall.exit_contract} (Local : local_exit result).
 Context (w : SelectRuntime.world) (md : Syntax.module) (os : list (list (list line)))
   {rt : linkage} (a : addresses rt (output_lines os)) (ge : genv) (c root : function_call) (mode : routing a).
 Let lo := layout_of md.
 Let cut := cuts os md.
-Let routed := BufferedBase.either w md os a how E ge mode c.
+Context (routed : function_call -> lconfig -> nat -> machine -> Prop).
 Let run := run_by mode (OutsideStep:=E) BufferEntry.owned result ge lo cut routed c.
 
-Theorem leave parent rc resume l call out exit pc v initial start u :
+Theorem leave parent rc resume l call out exit pc v u :
   let moves := rfast_result rc Registers (SelectCall.channel None) in
   let last := resume + length moves in
-  BufferedOrigin.buffered c = true -> BufferedBase.current w md os a how ge (BufferedBase.support w md os a mode) [] c root initial start u ->
-  open_reached E md ge c l -> Ledger.account w (call_memory c) (lc_mem l) ->
+  BufferedBase.root c root -> (exists apc, line_at a (caller_pc (call_machine root)) = Some apc) ->
+  Ledger.account w (call_memory c) (lc_mem l) ->
   balance w true c (lc_frame l) (lc_callers l) (lc_mem l) ->
   (forall x, BufferedFrame.window c root x -> bytes v x = bytes u x) ->
   stays mode fast_line v -> straight md os resume moves ->
   ordinary_cut os md last -> (forall m st, exists y, site os md y (resume_at l call m st) last) ->
   straight md os exit SelectThunkExit.epilogue -> label_pc (output_lines os) out = Some exit ->
   straight md os pc [fast_line;ins0 "jmp" [sym out]] ->
+  restart w md os a ge c root routed after l call parent u last ->
   fragment result a root ge lo (fun dst last z => dst = None /\ last = l /\
     fragment result a root ge lo (fun jmp here y => jmp = Some (Named out) /\ here = l /\
       fragment result a root ge lo (fun ret at_ret t => ret = Some (Resume resume) /\ at_ret = l /\
        (forall x, BufferedFrame.window c root x -> bytes t x = bytes v x) /\
-       BufferedFreeExit.resumed (result:=result) w md os a ge c root l call t parent rc resume)
+       BufferedFreeExit.resumed (result:=result) (after:=after) w md os a ge c root l call t parent rc resume)
       SelectThunkExit.epilogue exit here y) [ins0 "jmp" [sym out]] (S pc) last z) [fast_line] pc l v ->
   run (cut pc) l pc v.
 Proof.
-  intros moves last Adapter [Facts Outside Origin Program _ _ _ Base _ _ _ _ _] Actual Account Reserve Sent Stay [Tail Quiet] [Cut Start] Site [End Clear] Label [Pair No] FastRun.
-  pose proof (BufferedBase.start _ _ _ _ how _ _ _ Adapter Facts Base) as Setup.
-  destruct (BufferedBase.lookup _ _ _ _ how _ _ _ Base) as (apc & Addr & Lookup).
-  assert (Word : line_at a (caller_pc (call_machine root)) = Some apc) by now rewrite Addr.
-  pose proof (BufferedBase.private_root _ _ _ _ Setup) as Root.
+  intros moves last Root (apc & Word) Account Reserve Sent Stay [Tail Quiet] [Cut Start] Site [End Clear] Label [Pair No] Restart FastRun.
   destruct (placed_split _ pc [fast_line] [ins0 "jmp" [sym out]] Pair) as [Fast Jump].
   rewrite Nat.add_1_r in Jump. unfold cut. rewrite No by (cbn; lia).
   destruct (BufferedSegment.adapter_fragment Local c root a ge lo _ _ _ _ _ apc Root Word FastRun) as [Safe Step].
@@ -63,7 +73,7 @@ Proof.
     (BufferedSegment.adapter_fragment Local c root a ge lo _ _ _ _ _ apc Root Word Ret) _).
   - intros line [<-|[<-|[<-|[<-|[<-|[]]]]]] v'; apply ordinary_here; discriminate.
   - unfold SelectThunkExit.epilogue. repeat constructor.
-  - intros dst mid r j (-> & -> & Same & m & StepIR & Paid & Kept & Reach & Replay & Frame & Read) To.
+  - intros dst mid r j (-> & -> & Same & m & StepIR & Paid & Kept & After & Frame & Read) To.
     change (j = resume) in To. subst j. set (next := resume_at l call m (refresh (lf_store (lc_frame l)) r)) in *.
     exists next. split; [apply rt_step; now apply located_core|].
     unfold cut. rewrite Quiet by (unfold moves; cbn; lia).
@@ -71,16 +81,8 @@ Proof.
       (result_stays mode rc 0%Z (General (Plain None))) (rt_refl _ _ _) Tail eq_refl ltac:(intros; apply Quiet; lia)
       (BufferedSegment.adapter_fragment Local c root a ge lo _ _ _ _ _ apc Root Word Read)).
     intros dst mid y j _ (-> & -> & B & Map & State & Roots & Live) Target.
-    cbn [SelectFragment.destination] in Target. subst j. split; [exact Cut|]. split; [reflexivity|]. split; [apply Site|].
-    left. exists root. split.
-    2: { split; [|exact (Ledger.advance _ _ _ _ Account Paid)].
-      destruct Actual as (z0 & ini & first & Neg & Begin & Run). exists z0,ini,first. split; [exact Neg|].
-      split; [exact Begin|eapply rt_trans; [exact Run|apply rt_step; now apply located_core]]. }
-    constructor; try assumption.
-    + apply (BufferedFrame.carry _ _ _ _ _ _ _ _ _ Base). intros x Range.
-      rewrite B,Same,Sent by assumption. exact (proj2 (proj2 (proj2 (proj2 (proj2 (proj2 (BufferedFrame.shape _ _ _ _ _ _ _ _ Base)))))) x Range).
-    + intros _. exact Frame.
-    + left. split; [exact Start|apply running; eauto].
-    + exact (Kept Reserve).
+    cbn [SelectFragment.destination] in Target. subst j. split; [exact Cut|].
+    refine (Restart _ _ y (Site _ _) Start StepIR After Paid (Ledger.advance _ _ _ _ Account Paid) (Kept Reserve) Frame Map State Roots Live _).
+    intros x Range. now rewrite B,Same,Sent by assumption.
 Qed.
 End Return.

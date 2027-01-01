@@ -1,7 +1,7 @@
 (** The [[thunk]] passes the pointer and its lower in registers. We
     show that the library can borrow the stack below the adapter while
     the collector still sees the public caller's roots. *)
-From Backend Require BufferedBase BufferedFrame BufferedPins BufferedScan BufferedSegment FixedSender
+From Backend Require BufferedAccess BufferedHistory BufferedBase BufferedFrame BufferedPins BufferedScan BufferedSegment FixedSender
   BufferedOrigin SelectRuntime SelectSuspended SelectThunkExit SelectSpill SelectMap Ledger RootSegment
   PacketTransfer BufferEntry BufferedFreeSetup BufferedSendLinks BufferedFreeCall BufferedFreeReturn
   BufferedInvoke.
@@ -19,7 +19,7 @@ Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope Z_scope.
 Section Import.
-Context {how : BufferedOrigin.binding}.
+Context {after : lconfig -> Prop}.
 Context {OutsideStep : OpenIR.effect} {result : FileCall.exit_contract} (LocalExit : SelectCall.local_exit result).
 Context (w : SelectRuntime.world) (md : Syntax.module) (os : list (list (list line)))
   {rt : linkage} (a : addresses rt (output_lines os)) (ge : genv) (c root : function_call).
@@ -27,19 +27,20 @@ Let base := call_machine c.
 Let private := call_machine root.
 Let lo := layout_of md.
 Let cut := cuts os md.
-Let routed mode := BufferedBase.either w md os a how OutsideStep ge mode c.
-Let via mode := run_by mode (OutsideStep:=OutsideStep) BufferEntry.owned result ge lo cut (routed mode) c.
-Lemma thunk_segment_by mode l call sig addr start exit resume pl rc parent before ls entry xs zs K ro arrays initial pc src :
+Context (routed : function_call -> lconfig -> nat -> machine -> Prop).
+Let via (mode : routing a) := run_by mode (OutsideStep:=OutsideStep) BufferEntry.owned result ge lo cut routed c.
+Lemma thunk_segment_by mode l call sig addr start exit resume pl rc parent before ls entry xs zs K ro arrays src :
   let n := site_name call in let args := site_args call in let f := lf_fn (lc_frame l) in
   let pop := import_pop args in let lines := setup n sig args in let fast := (start + List.length lines)%nat in
   let moves := (release pop ++ rfast_result rc Registers (SelectCall.channel None))%list in let last := (resume + List.length moves)%nat in
   let links := frame_link rc parent :: ls in
   SelectRuntime.honest w rt ->
-  BufferedOrigin.buffered c = true -> SelectRuntime.fast_object w n = Some (sig,addr) ->
+  program_ok md ge -> BufferedAccess.setup w md c root -> FixedSender.backed c before ->
+  (exists apc, line_at a (caller_pc private) = Some apc) -> SelectRuntime.fast_object w n = Some (sig,addr) ->
   n = free_name -> args = [Arg P src] -> local_objects f = [] -> SelectFree.free_library w a ge ->
   stays_on mode lines -> (forall u, SelectRuntime.word_at u (get_reg S64 RSI u) = addr -> stays mode fast_line u) ->
-  BufferedInvoke.indexed (how:=how) w md os a ge root OutsideStep mode c initial pc before ->
-  open_reached OutsideStep md ge c l -> reached md ge c l -> open_replay LinkedIR.E_boundary md ge c l ->
+  BufferedHistory.history md ge l after ->
+  BufferedFreeReturn.restart w md os a ge c root routed after l call parent before last ->
   Ledger.account w (call_memory c) (lc_mem l) -> balance w true c (lc_frame l) (lc_callers l) (lc_mem l) ->
   frame_ready l -> call_at l call ->
   label_pc (output_lines os) (getter_symbol (name_text n)) = None ->
@@ -62,23 +63,21 @@ Lemma thunk_segment_by mode l call sig addr start exit resume pl rc parent befor
   (forall x, BufferedFrame.window c root x -> bytes entry x = bytes before x) ->
   Forall2 (waiting w md K (lc_mem l) ro entry) (waiting_calls l call) links -> via mode (cut start) l start entry.
 Proof.
-  intros n args f pop lines fast moves last links Honest Adapter Object Name Args Objects
-    (Find & Global & Free & Imported & Lowered & (target' & Obj & Local & External) & Lib) LocalSetup LocalFast Inv Actual Reach Replay Bank Reserve Control At
+  intros n args f pop lines fast moves last links Honest Program Ready Back (apc & PC) Object Name Args Objects
+    (Find & Global & Free & Imported & Lowered & (target' & Obj & Local & External) & Lib) LocalSetup LocalFast History Restart Bank Reserve Control At
     Getter [Setup Clear] Pair Label End Tail Cut Next Addr Plan Ctx Framed NZ Res State Suspended SP Floor Align Room Map
     Given Input Old Heap Slots Lock Chain Saved Linked Frames Sent All.
-  pose proof Inv as [[Facts _ _ Program _ _ Back Anchor _ _ _ _ _] _]. pose proof Program as (V & Plain & Reads & Env).
-  pose proof (BufferedBase.start _ _ _ _ how _ _ _ Adapter Facts Anchor) as Ready.
-  destruct (BufferedBase.lookup _ _ _ _ how _ _ _ Anchor) as (apc & PC & Found).
-  pose proof (BufferedBase.private_root _ _ _ _ Ready) as Root.
+  pose proof Program as (V & Plain & Reads & Env).
+  pose proof (BufferedAccess.private_root _ _ _ _ Ready) as Root.
   pose proof (proj1 Root) as Less. fold base private in Less.
   pose proof Root as (_ & _ & T & Lim0 & _). fold base private in T,Lim0.
   destruct (chain_bounds _ _ _ _ _ _ Chain) as (High & Limit & Thread). fold private in High,Limit,Thread.
-  destruct (BufferedBase.limits _ _ _ (BufferedBase.public _ _ _ _ Ready)) as (Low & Apart & _). fold base in Low,Apart.
+  destruct (BufferedAccess.limits _ _ _ (BufferedAccess.public _ _ _ _ Ready)) as (Low & Apart & _). fold base in Low,Apart.
   assert (Outside : SelectRuntime.imported w n = true /\ exists b, SelectRuntime.function_lower w n = Some b) by now rewrite Name.
   pose proof (BufferedFreeSetup.setup_run c w md a root lo l args n (prefix_name n sig ++ ".fail") sig (prefix_name n sig ++ ".generic")
-    (prefix_name n sig) addr zs entry (lc_mem l) Honest (BufferedAccess.prepared _ _ _ _ Ready) Outside Getter Object (history_at _ _ _ _ _ _ _ _ Heap)
+    (prefix_name n sig) addr zs entry (lc_mem l) Honest Ready Outside Getter Object (history_at _ _ _ _ _ _ _ _ Heap)
     Thread Limit ltac:(fold private; lia) (mixed_fit _ _ _ _ _ _ _ _ Given) Input (proj2 Floor) (proj1 Floor) Align Room ltac:(fold private;lia)
-    ltac:(intros p A B; fold private in A,B; apply (BufferedScan.stack_word _ _ _ _ _ (BufferedBase.public _ _ _ _ Ready) Map); fold base; lia)) as Trace.
+    ltac:(intros p A B; fold private in A,B; apply (BufferedScan.stack_word_access _ _ _ _ _ (BufferedAccess.public _ _ _ _ Ready) Map); fold base; lia)) as Trace.
   fold lines in Trace.
   assert (Positive : (0 < List.length lines)%nat) by apply Nat.lt_0_succ.
   assert (Run : fragment result a root ge lo (fun dst here u => dst = None /\ here = l /\ via mode (cut fast) l fast u) lines start l entry).
@@ -96,7 +95,7 @@ Proof.
       pose proof (before_push entry u k Space ltac:(lia) Saves) as SavedU.
       assert (Range : limit base - stack_slack + 8 <= stack u <= stack entry) by (unfold stack_slack; lia).
       assert (ThreadU : tls u = tls base) by exact (eq_trans TLS T).
-      destruct (BufferedSendLinks.sent_links_by w md rt c root l entry u _ _ K ro arrays V Plain Reads (BufferedAccess.prepared _ _ _ _ Ready) Honest Chain Saved Linked Map Heap Slots Lock All
+      destruct (BufferedSendLinks.sent_links_by w md rt c root l entry u _ _ K ro arrays V Plain Reads Ready Honest Chain Saved Linked Map Heap Slots Lock All
         (proj1 Range) ltac:(lia) MapU ltac:(intros;apply SameU;assumption) TLS) as (ChainU & Top & Links & BackU & HeapU & FreeU & AllU & _ & ScanU & Kept).
       assert (Meta : SelectRuntime.metadata_kept w before u).
       { intros x X. destruct (metadata_at _ _ _ _ _ _ _ _ HeapU x X) as [A B], (metadata_at _ _ _ _ _ _ _ _ Old x X) as [C D].
@@ -120,19 +119,19 @@ Proof.
           split; [exact (proj1 (proj2 (proj2 (proj2 (shadows_at _ _ _ _ _ _ _ _ HeapU)))))|].
           split; [exact (protected_at _ _ _ _ _ _ _ _ HeapU)|]. split.
           + exact (space_held _ _ _ _ _ _ _ _ (outside_at _ _ _ _ _ _ _ _ HeapU)).
-          + exact (BufferedPins.away _ _ _ (BufferedBase.public _ _ _ _ Ready)). }
+          + exact (BufferedPins.away_access _ _ _ (BufferedAccess.public _ _ _ _ Ready)). }
       assert (Classified : SelectMap.mapped_slots w base K (lc_mem l) u).
       { split; [unfold SelectMap.outer_mapped; rewrite MapU; exact (proj1 Slots)|exact (proj2 ScanU)]. }
       pose proof (BufferedFreeCall.free_call_run (result:=result) w md os a ge c root l call src p fast u entry parent before pl rc ls K ro arrays (out n sig) exit resume target'
-        Program Ready Reach Replay Control Objects At Res Site Honest Access Word Local External Label Addr Plan Ctx Framed NZ State Back
+        Program Ready History Control Objects At Res Site Honest Access Word Local External Label Addr Plan Ctx Framed NZ State Back
         Suspended ltac:(lia) SavedU ThreadU Top ChainU Links BackU Frames AllU HeapU Classified FreeU Offer (Lib _ _ _ _ _ _ _ Offer)) as Transfer.
-      unfold last,moves in Cut,Next. unfold moves in Tail. rewrite Pop in Tail,Cut,Next.
-      exact (BufferedFreeReturn.leave LocalExit w md os a ge c root mode parent rc resume l call _ exit fast u initial pc before Adapter (proj1 Inv) Actual Bank Reserve
-        ltac:(intros;rewrite Kept,Sent;auto) LocalFast Tail Cut Next End Label Pair Transfer). }
+      unfold last,moves in Cut,Next. unfold moves in Tail. rewrite Pop in Tail,Cut,Next. unfold last,moves in Restart. rewrite Pop in Restart.
+      exact (BufferedFreeReturn.leave (E:=OutsideStep) LocalExit w md os a ge c root mode routed parent rc resume l call _ exit fast u before Root (ex_intro _ apc PC) Bank Reserve
+        ltac:(intros;rewrite Kept,Sent;auto) LocalFast Tail Cut Next End Label Pair Restart Transfer). }
   rewrite Clear by lia. unfold via.
-  refine (RootSegment.placed_local (OutsideStep:=OutsideStep) mode c ge lo cut (routed mode) _ fast l _ lines start l entry
+  refine (RootSegment.placed_local (OutsideStep:=OutsideStep) mode c ge lo cut routed _ fast l _ lines start l entry
     LocalSetup (rt_refl _ _ _) Setup eq_refl ltac:(intros; apply Clear; unfold fast in *; lia)
-    (BufferedSegment.adapter_fragment LocalExit c root a ge lo _ _ _ _ _ apc Root ltac:(now rewrite PC) Run)).
+    (BufferedSegment.adapter_fragment LocalExit c root a ge lo _ _ _ _ _ apc Root PC Run)).
   intros dst here u j _ (-> & -> & Done) To. change (j = fast) in To. now subst j.
 Qed.
 End Import.

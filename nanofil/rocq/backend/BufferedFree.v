@@ -1,11 +1,11 @@
 (** A caller running under an adapter can free a pointer through a library [[thunk]].
     We check the linker's choice and follow the argument from its
     private frame to the library and the return to the public call. *)
-From Backend Require BufferedBase BufferedFrame BufferedSegment FixedSender BufferedOrigin Abi
+From Backend Require BufferedAccess BufferedHistory BufferedBase BufferedFrame BufferedSegment FixedSender BufferedOrigin Abi
   SelectImportPacket ImageViews SelectRuntime SelectCall SelectImport SelectOutsideForm SelectStubGetter
   SelectMixedCaller SelectRoutes SelectSuspended SelectCrossEdge FunctionImage ImagePolicy
   ImageLibraryLines LinkedIR SelectRun RootCallRow NextChoice DirectManifest BufferedLibraryTransmit
-  BufferedFreeSegment BufferedItems BufferedLet.
+  BufferedFreeSegment BufferedFreeReturn BufferEntry Ledger BufferedItems BufferedLet.
 From Stdlib Require Import List String Bool ZArith Lia Relations.
 From Nanofil Require Import Term Maps Syntax Values Memory Semantics Dominance ExternalMachine.
 From Backend Require Import SelectTerms SelectCrossEdge FunctionImage.
@@ -43,17 +43,29 @@ Let md := program A.
 Let ge := env A.
 Let lo := layout_of md.
 Let effect := LinkedIR.E_link_roots extra L.
-Theorem row_by how : image_linked files locate units relocate -> SelectRuntime.honest w (rt A) -> BufferedOrigin.buffered c = true ->
+
+(** The adapter determines the execution that reaches the call. The
+    same argument moves and helper steps serve either execution. *)
+Theorem row_access : image_linked files locate units relocate -> SelectRuntime.honest w (rt A) ->
   forall os (a : addresses (rt A) (output_lines os)) (mode : routing a),
     force_pieces (Regs.module_code_allocated md) = Some os ->
     A = File md (output_lines os) (rt A) a ge (table A) ->
     SelectRun.leaves (policy_of mode) = ImagePolicy.leaves files locate relocate i ->
-    BufferedItems.row effect w md os a ge mode how c (fun x => fam_free md x = true /\ resumes os md x = [] /\
-      free_at files locate units relocate i /\ ge_free ge = free_res /\ SelectFree.free_links w (addr A) md ge).
+  forall base result routed current path replay after,
+    SelectCall.local_exit result -> BufferedLibraryTransmit.history w md os a ge c base current path replay ->
+    (forall l, path l -> replay l -> located_operands lo l) ->
+    (forall l, path l -> replay l -> BufferedHistory.history md ge l after) ->
+  forall x l pc u, site os md x l pc -> item_start os md pc -> phase w md os a base l pc u ->
+    current l pc u -> Ledger.account w (call_memory c) (lc_mem l) -> balance w true c (lc_frame l) (lc_callers l) (lc_mem l) ->
+    fam_free md x = true -> (free_at files locate units relocate i /\ ge_free ge = free_res /\ SelectFree.free_links w (addr A) md ge) ->
+    (forall mid call parent last, local_path ge lo [] l mid -> active_frame w md os a base parent l u ->
+      (forall b, lf_at (lc_frame l) <> Enter b None) -> lc_callers mid = lc_callers l -> lf_fn (lc_frame mid) = lf_fn (lc_frame l) ->
+      BufferedFreeReturn.restart w md os a ge c base routed after mid call parent u last) ->
+    run_by mode (OutsideStep:=effect) BufferEntry.owned result ge lo (cuts os md) routed c false l pc u.
 Proof.
-  intros Linker Honest Test os a mode Built Listing Policy x l pc u base (X & Fn & List & Match) Cut Machine AtStart Now Actual Bank
-    (Passed & NoResume & Choice).
-  pose proof (conj Now (conj Actual Bank)) as Inv.
+  intros Linker Honest os a mode Built Listing Policy base result routed current path replay after LocalExit Trace Typed Extend
+    x l pc u (X & Fn & List & Match) AtStart Phase Inv Bank Reserve Passed Choice Restart.
+  destruct (Trace _ _ _ Inv) as (Program & Ready & PCWord & Back & Roots & Body & Follow).
   rename Passed into Ok. unfold fam_free,thunk_family,thunk_for,thunk_with in Ok.
   destruct (action x) as [| |ord eb off op| |] eqn:Act; try discriminate.
   destruct (decode_named (unmark op)) as [[[[idx d] [|name tag]] args]|] eqn:Dec; try discriminate.
@@ -69,10 +81,6 @@ Proof.
   { unfold emitted. rewrite Act. unfold rc in Lines. rewrite Lines. unfold named_op.
     cbn [reinst_lines rpinst_lines flat_map raction_lines app]. now rewrite app_nil_r. }
   unfold matches in Match. rewrite Act in Match.
-  pose proof Now as [Facts _ _ Program Path _ Back Anchor _ Phase _ LiveState Reserve].
-  destruct Phase as [[_ Phase]|[Suffix _]].
-  2: { destruct AtStart as (y & Y & Eq). rewrite Eq in Suffix. now elim (fresh_cut md os Built y Y). }
-  pose proof (BufferedBase.member w md c (conj Test (ex_intro _ how Facts))) as Public.
   destruct Phase as [inner fr st cs fuel pc u Fr _ _ _ _|l pc u Control [s State] Start|l pc u caller dest Resume [Frame (pop & Size & Window & Pending)] _|].
   4: { contradiction. }
   { unfold call_frame in Fr. destruct (_ <? _)%nat; [discriminate|]. destruct (fn_blocks (call_function inner)); [discriminate|].
@@ -92,9 +100,9 @@ Proof.
   destruct (item_facts _ _ X) as (Member & _ & Plan & Ctx & _). apply nth_error_In in Member.
   set (call := Call res (Global name) args) in *.
   pose proof (local_locations ge lo [] (fn x) st [] cs (b_label b) lead (call::rest) (b_jump b) m fuel Skip) as Loc.
-  destruct (carry_path_member _ _ _ _ _ _ Valid Plain Reads Env Public Path Loc) as (AtCall & SameFn & Keep).
+  destruct (carry_path_body _ _ _ _ _ Valid Plain Reads Env Body Loc) as (AtCall & SameFn & Keep).
   destruct (RootCallRow.packet_at_call w md os a x c base s st [] cs b lead call rest m fuel u args X
-    (BufferedLet.typed _ _ _ _ _ _ Program Facts AtCall) State Input (incl_refl _)
+    (Typed _ (proj1 (Follow _ Loc)) (proj2 (Follow _ Loc))) State Input (incl_refl _)
     ltac:(intros K ro Active n ptr Class Need Free Read z Slot;
       destruct (Keep n Need Class Free z Slot) as [Prev Same];
       exact (Active n ptr Class Prev Free Read z Slot))) as (xs & zs & Given).
@@ -146,20 +154,19 @@ Proof.
     refine (getter_here files locate i units relocate name g v Linker _ Symbol OutsideGetter). fold A; rewrite Listing; exact NoGetter. }
   assert (LocalFast : forall v, SelectRuntime.word_at v (get_reg S64 RSI v) = dst -> stays mode SelectImport.fast_line v).
   { intros v Word. unfold stays. rewrite Policy. exact (fast_here files locate i relocate v dst Word OutOfImage). }
-  apply (BufferedSegment.provider mode effect w ge).
-  refine (BufferedLibraryTransmit.transmit_by (extra:=extra) (how:=how) L w md os a ge c base (BufferedBase.checked effect w ge)
-    (BufferedBase.either w md os a how effect ge mode c) Test mode (BufferedBase.local effect w ge)
+  refine (BufferedLibraryTransmit.transmit_access (extra:=extra) L w md os a ge c base result routed Trace mode LocalExit
     s u (start os x) (fn x) st [] (b_label b) lead rest (b_jump b) cs m fuel (lowered x) rc d name target args xs zs entry
     LocalCall Honest Inv State Neg Skip Member Older Plan Ctx Linked Depth Room Given Target Len Here _ _ _).
   { intros; apply Quiet; lia. }
   { now rewrite Len. }
   intros ls child K ro arrays links Reach History Address NZ Sep State' Saved SP Base Range Aligned Map Bytes Homes Active ActiveCall Packet Heap' New Slots Scan Lock Child Parents Connected Frames All.
   rewrite Void in Moves,Quiet,Done,Next.
-  refine (BufferedFreeSegment.thunk_segment_by (how:=how) (BufferedBase.local effect w ge) w md os a ge c base mode
+  refine (BufferedFreeSegment.thunk_segment_by (OutsideStep:=effect) LocalExit w md os a ge c base routed mode
     (mkLConfig (mkLFrame (fn x) st [] None (Exec (b_label b) (call::rest) (b_jump b))) cs m fuel)
     (mkCallSite (b_label b) res name args rest (b_jump b)) sig dst entry exit
-    (SelectCall.continuation false (start os x + List.length (SelectMixedCaller.setup rc (Abi.fast_args args)))%nat) (lowered x) rc s u ls child xs zs K ro arrays _ (start os x) src
-    Honest Test Object Name Args Objects Lib LocalSetup LocalFast Inv (extend_run _ _ _ _ _ _ Actual (OpenLocated.lift_run _ _ _ _ _ (local_run _ _ _ _ _ Loc))) Reach History Bank Reserve _ eq_refl NoGetter Setup Fast Out End _ _ _
+    (SelectCall.continuation false (start os x + List.length (SelectMixedCaller.setup rc (Abi.fast_args args)))%nat) (lowered x) rc s u ls child xs zs K ro arrays src
+    Honest Program Ready Back PCWord Object Name Args Objects Lib LocalSetup LocalFast
+    (Extend _ Reach History) (Restart _ _ _ _ Loc State ltac:(intros; discriminate) eq_refl eq_refl) Bank Reserve _ eq_refl NoGetter Setup Fast Out End _ _ _
     Address Plan Ctx Linked NZ _ State' Saved (eq_trans SP Base) _ Aligned Room _ _ Packet Heap' New Scan Lock Child Parents Connected Frames _ All).
   - split; [reflexivity|]. split; [reflexivity|]. split; [exact Neg|intros; discriminate].
   - rewrite Len. split; [exact Moves|]. intros k J. apply Quiet. cbn [site_args] in J. unfold SelectImportPacket.import_pop in J.
@@ -171,6 +178,39 @@ Proof.
   - unfold FixedSender.backed. now rewrite Map.
   - eapply transfer_mixed; [exact Given|]. intros lw cap H. exact (H K ro Active).
   - intros z Z. apply Bytes. unfold BufferedFrame.window in Z. lia.
+Qed.
+Theorem row_by how : image_linked files locate units relocate -> SelectRuntime.honest w (rt A) -> BufferedOrigin.buffered c = true ->
+  forall os (a : addresses (rt A) (output_lines os)) (mode : routing a),
+    force_pieces (Regs.module_code_allocated md) = Some os ->
+    A = File md (output_lines os) (rt A) a ge (table A) ->
+    SelectRun.leaves (policy_of mode) = ImagePolicy.leaves files locate relocate i ->
+    BufferedItems.row effect w md os a ge mode how c (fun x => fam_free md x = true /\ resumes os md x = [] /\
+      free_at files locate units relocate i /\ ge_free ge = free_res /\ SelectFree.free_links w (addr A) md ge).
+Proof.
+  intros Linker Honest Test os a mode Built Listing Policy x l pc u base Site0 Cut Machine AtStart Now Actual Bank
+    (Passed & NoResume & Choice).
+  pose proof Now as [Facts _ _ Program Path _ Back Anchor _ Phase _ LiveState Reserve].
+  destruct Phase as [[_ Phase]|[Suffix _]].
+  2: { destruct AtStart as (y & Y & Eq). rewrite Eq in Suffix. now elim (fresh_cut md os Built y Y). }
+  pose proof (BufferedBase.member w md c (conj Test (ex_intro _ how Facts))) as Public.
+  apply (BufferedSegment.provider mode effect w ge).
+  refine (row_access Linker Honest os a mode Built Listing Policy base (BufferedBase.checked effect w ge)
+    (BufferedBase.either w md os a how effect ge mode c) _ _ _ _ (BufferedBase.local effect w ge)
+    (BufferedLibraryTransmit.ordinary (extra:=extra) (how:=how) L w md os a ge c base Test mode)
+    (fun _ h _ => BufferedLet.typed _ _ _ _ _ _ Program Facts h) (fun z => BufferedHistory.ordinary md ge c z Program Public)
+    x l pc u Site0 AtStart Phase (conj Now (conj Actual Bank)) Bank Reserve Passed Choice _).
+  intros mid call parent last Loc State Exec CS Fn.
+  pose proof (extend_run _ _ _ _ _ _ Actual (OpenLocated.lift_run _ _ _ _ _ (local_run _ _ _ _ _ Loc))) as Reached.
+  - intros mem store y next Site Start' StepIR [Path' Replay'] Paid Account Spare Frame Back' Current Roots Live Same.
+    split; [reflexivity|]. split; [exact Site|]. left. exists base. split.
+    2: { split; [|exact Account]. destruct Reached as (z0 & ini & first & Neg0 & Begin & Run).
+      exists z0,ini,first. split; [exact Neg0|]. split; [exact Begin|eapply rt_trans; [exact Run|apply rt_step; now apply OpenLocated.located_core]]. }
+    pose proof Now as [_ Outside Origin _ _ _ _ _ _ _ _ _ _].
+    constructor; try assumption.
+    + apply (BufferedFrame.carry _ _ _ _ _ _ _ _ _ Anchor). intros z R.
+      rewrite Same by assumption. exact (proj2 (proj2 (proj2 (proj2 (proj2 (proj2 (BufferedFrame.shape _ _ _ _ _ _ _ _ Anchor)))))) z R).
+    + intros _. exact Frame.
+    + left. split; [exact Start'|apply running; eauto].
 Qed.
 End Image.
 End PrivateRoots.

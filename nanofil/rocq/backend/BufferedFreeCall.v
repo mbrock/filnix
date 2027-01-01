@@ -1,7 +1,7 @@
 (** When free rejects a pointer, the library must report the same
     error as the IR. We check where the call goes and what happens
     on each path. Only a successful call returns to the caller. *)
-From Backend Require BufferedBase BufferedFrame FixedSender SelectRuntime SelectMap PacketTransfer
+From Backend Require BufferedAccess BufferedHistory BufferedBase BufferedFrame FixedSender SelectRuntime SelectMap PacketTransfer
   BufferedFreeExit.
 From Stdlib Require Import List String ZArith Lia Relations.
 From Nanofil Require Import Term Syntax Values Memory Semantics ExternalMachine.
@@ -15,11 +15,11 @@ Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope Z_scope.
 
-Theorem free_call_run {result : FileCall.exit_contract} w md os {rt} (a : addresses rt (output_lines os)) ge c root l site src p pc u entry parent before
+Theorem free_call_run {result : FileCall.exit_contract} {after : lconfig -> Prop} w md os {rt} (a : addresses rt (output_lines os)) ge c root l site src p pc u entry parent before
     pl rc ls K ro arrays out exit resume addr :
   let base := call_machine c in let lo := layout_of md in let f := lf_fn (lc_frame l) in
   let links := frame_link rc parent :: ls in
-  program_ok md ge -> BufferedBase.setup w md c root -> open_reached LinkedIR.E_boundary md ge c l -> open_replay LinkedIR.E_boundary md ge c l ->
+  program_ok md ge -> BufferedAccess.setup w md c root -> BufferedHistory.history md ge l after ->
   frame_ready l -> local_objects f = [] -> call_at l site -> site_result site = CVoid -> invocation md ge l site src p ->
   SelectRuntime.honest w rt -> accessible S64 (get_reg S64 RSI u) u = true ->
   SelectRuntime.word_at u (get_reg S64 RSI u) = addr -> line_at a addr = None -> external_at a addr = Some implementation ->
@@ -40,14 +40,14 @@ Theorem free_call_run {result : FileCall.exit_contract} w md os {rt} (a : addres
     fragment result a root ge lo (fun jmp here z => jmp = Some (Named out) /\ here = l /\
       fragment result a root ge lo (fun ret at_ret t => ret = Some (Resume resume) /\ at_ret = l /\
        (forall x, BufferedFrame.window c root x -> bytes t x = bytes u x) /\
-       BufferedFreeExit.resumed (result:=result) w md os a ge c root l site t parent rc resume)
+       BufferedFreeExit.resumed (result:=result) (after:=after) w md os a ge c root l site t parent rc resume)
       epilogue exit here z) [ins0 "jmp" [sym out]] (S pc) last v) [fast_line] pc l u.
 Proof.
-  intros base lo f links Program Ready Reach Replay Control Objects At Void Site Honest Access Word Local External Label Addr
+  intros base lo f links Program Ready History Control Objects At Void Site Honest Access Word Local External Label Addr
     Plan Ctx Framed NZ State Map Suspended SP Saves TLS Head Chain Linked Back Frames All Heap Slots Lock Offer Library.
   pose proof Offer as (Range & _ & _ & _ & _ & Row & _).
   change (call_machine (PacketTransfer.physical c)) with (call_machine c) in Range.
-  destruct (BufferedBase.private_root _ _ _ _ Ready) as (_ & _ & _ & Lim & _).
+  destruct (BufferedAccess.private_root _ _ _ _ Ready) as (_ & _ & _ & Lim & _).
   pose proof (proj1 (SelectRuntime.linked_functions _ _ Honest _ _ Row)) as Symbol.
   pose proof (proj1 (chain_bounds _ _ _ _ _ _ Chain)) as High.
   assert (AddrOf : effective_address (mkAddress RSI 0) u = get_reg S64 RSI u).
@@ -57,7 +57,7 @@ Proof.
     - injection Read as <- <- <-. right. left. right. right. right. split; [reflexivity|]. split; [reflexivity|].
       exists free_name,(get_reg S64 RSI u - 16). split; [exact Symbol|]. right. right. left. cbn [access_address]. lia.
     - change (Some (wrap S64 (stack u - 8),8,Syntax.Write) = Some (x,z,r)) in Write.
-      destruct (BufferedBase.limits _ _ _ (BufferedBase.public _ _ _ _ Ready)) as (Low & _).
+      destruct (BufferedAccess.limits _ _ _ (BufferedAccess.public _ _ _ _ Ready)) as (Low & _).
       pose proof Saves as (_ & Size & _).
       pose proof (get_reg_range S64 RSP u) as Fit. fold (stack u) in Fit.
       rewrite wrap_small in Write by lia. injection Write as <- <- <-. left. left. rewrite Lim. intuition lia. }
@@ -71,7 +71,7 @@ Proof.
   2: { destruct Library as (why & Stop & Allowed). unfold without_return,runtime_stop. rewrite Stop.
        destruct (stopped _ _ _ _ Allowed) as [->|(reason & Trap & Match)]; [now left|].
        right. exists l,reason. split; [apply rt_refl|]. split; [exact (refused _ _ _ _ _ _ _ Site Trap)|now left]. }
-  destruct (BufferedFreeExit.free_exit (result:=result) w md os a ge c root l site src p u v entry parent before pl rc ls K ro arrays resume Program Ready Reach Replay
+  destruct (BufferedFreeExit.free_exit (result:=result) (after:=after) w md os a ge c root l site src p u v entry parent before pl rc ls K ro arrays resume Program Ready History
     Control Objects At Void Site Plan Ctx Framed NZ State Map Suspended SP Saves TLS Head Chain Linked Back Frames All Heap Slots Lock Offer Library)
     as (Saved & Same & Done).
   exists l. split; [apply rt_refl|]. left. split; [reflexivity|]. split; [reflexivity|]. split; [reflexivity|].

@@ -1,7 +1,7 @@
 (** A call to free returns no value. We restore the caller's live
     pointers from the stack and test the exception bit. The [[region]]
     that changed keeps its identity even though its bounds are empty. *)
-From Backend Require BufferedBase FixedSender BufferedRecovery SelectRuntime SelectMap RootRecovery
+From Backend Require BufferedAccess BufferedHistory BufferedBase FixedSender BufferedRecovery SelectRuntime SelectMap RootRecovery
   History.
 From Stdlib Require Import List ZArith Relations Lia.
 From Nanofil Require Import Term Maps Syntax Values Memory Semantics Runtime Identity Single ExternalMachine.
@@ -13,10 +13,10 @@ From Backend Require Import Asm Plan Layout Regs Amd64Word Amd64Machine Amd64Flo
 Import ListNotations.
 Local Open Scope Z_scope.
 
-Theorem resume_free {result : FileCall.exit_contract} w md os {rt} (a : addresses rt (output_lines os)) ge c root l site src p m t entry parent pl rc ls K ro arrays pc :
+Theorem resume_free {result : FileCall.exit_contract} {after : lconfig -> Prop} w md os {rt} (a : addresses rt (output_lines os)) ge c root l site src p m t entry parent pl rc ls K ro arrays pc :
   let base := call_machine c in let lf := lc_frame l in let f := lf_fn lf in
   let st := refresh (lf_store lf) t in let next := resume_at l site m st in let links := frame_link rc parent :: ls in
-  program_ok md ge -> BufferedBase.setup w md c root -> reached md ge c l -> open_replay LinkedIR.E_boundary md ge c l ->
+  program_ok md ge -> BufferedAccess.setup w md c root -> BufferedHistory.history md ge l after ->
   frame_ready l -> local_objects f = [] -> call_at l site -> site_result site = CVoid -> invocation md ge l site src p ->
   free_res (WPtr p) (lc_mem l) = Some (ok,m) -> objects_fit (m_regions m) -> freed_empty (m_regions m) ->
   Abi.lower_function (Abi.module_symbols md) f = Some pl -> allocated_context (Abi.module_symbols md) f pl = Some rc ->
@@ -27,18 +27,18 @@ Theorem resume_free {result : FileCall.exit_contract} w md os {rt} (a : addresse
   Z.land (get_reg S8 RAX t) 1 = 0 ->
   lstep ge (layout_of md) l next /\ History.paid w (lc_mem l) m /\
   (balance w true c lf (lc_callers l) (lc_mem l) -> balance w true c lf (lc_callers l) m) /\
-  reached md ge c next /\ open_replay LinkedIR.E_boundary md ge c next /\ frame_ready next /\
+  after next /\ frame_ready next /\
   fragment result a root ge (layout_of md) (BufferedRecovery.resumed w md os a c root t parent next)
     (rfast_result rc Registers (SelectCall.channel None)) pc next t.
 Proof.
-  intros base lf f st next links Program Ready Reach Replay Control Objects At Void Site Free Fit Empty Plan Ctx Framed State Back
+  intros base lf f st next links Program Ready History Control Objects At Void Site Free Fit Empty Plan Ctx Framed State Back
     Chain Size Saved Heap Slots Lock Clear.
   pose proof Program as (V & Normal & Reads & Env).
   pose proof (continued _ _ _ _ _ _ t m Site Free) as Step. fold lf st next in Step.
   pose proof (located_core LinkedIR.E_boundary _ _ _ _ Step) as Open.
-  pose proof (BufferedBase.public _ _ _ _ Ready) as G.
-  pose proof (BufferedBase.member _ _ _ G) as Fn.
-  pose proof (BufferedBase.preserve _ _ _ G) as Preserve.
+  pose proof (BufferedAccess.public _ _ _ _ Ready) as G.
+  pose proof (BufferedHistory.source _ _ _ _ History) as Reach.
+  pose proof (BufferedAccess.preserve _ _ _ G) as Preserve.
   assert (Paid : History.paid w (lc_mem l) m).
   { split.
     - apply lifetime_ids_persists; [exact (free_res_lifetime _ _ _ _ Free)|].
@@ -47,20 +47,17 @@ Proof.
   split; [exact Step|]. split; [exact Paid|]. split.
   { intro Spare. exact (SelectBank.free_spare _ _ _ _ _ Spare (free_res_lifetime _ _ _ _ Free)). }
   split.
-  { destruct Reach as (fuel & init & first & Neg & Start & Path). exists fuel,init,first. split; [exact Neg|].
-    split; [exact Start|eapply rt_trans; [exact Path|now apply rt_step]]. }
-  split.
-  { exact (open_replay_member _ _ _ _ _ _ V Normal Reads Env Fn Replay Open (proj1 Paid) Fit Empty). }
+  { exact (BufferedHistory.extend _ _ _ _ History next Open (proj1 Paid) (conj Fit Empty)). }
   split.
   { destruct Control as (_ & Locals & Fuel & _). split; [reflexivity|]. split; [exact Locals|]. split; [exact Fuel|intros; discriminate]. }
   destruct (here _ _ _ _ _ _ _ _ State) as (q & r & A & B & Body).
   change (Abi.lower_function (Abi.module_symbols md) f = Some q) in A. rewrite Plan in A. injection A as <-.
   change (allocated_context (Abi.module_symbols md) f pl = Some r) in B. rewrite Ctx in B. injection B as <-.
-  pose proof (RootRecovery.import_cut _ _ _ _ _ site st m Program Fn Reach (direct_at _ _ At)) as Cut.
+  pose proof (RootRecovery.import_cut_history md l site st m ltac:(destruct Reach as (state & Inv & _); now exists state) (direct_at _ _ At)) as Cut.
   assert (Roots : resident w md c next t).
-  { refine (BufferedRecovery.recover_roots w md c root l site st m t entry parent pl rc ls K ro arrays [] 0 (BufferedBase.private_root _ _ _ _ Ready) _ (empty_locals _ _ _ next _ _ _ Objects) Plan Ctx Framed
+  { refine (BufferedRecovery.recover_roots w md c root l site st m t entry parent pl rc ls K ro arrays [] 0 (BufferedAccess.private_root _ _ _ _ Ready) _ (empty_locals _ _ _ next _ _ _ Objects) Plan Ctx Framed
       (body_frame _ _ _ _ _ Body) Chain Size Saved Heap Slots Lock _ (at_cut _ _ _ _ _ _ _ Cut)).
-    - intros n Need Class Other. apply (proj2 (carry_pointer_member md ge c l next V Normal Reads Env Fn Reach Step eq_refl) n Need Class).
+    - intros n Need Class Other. apply (proj2 (carry_pointer_body md ge l next V Normal Reads Env Reach Step eq_refl) n Need Class).
       unfold call_at in At. rewrite At,Void. easy.
     - intros. rewrite Void. easy. }
   assert (Pending : pending_result (active md parent next) rc None t).
@@ -68,10 +65,10 @@ Proof.
   eapply conclude; [exact (resume_register _ a root ge (layout_of md) _ t rc None next Pending)|].
   intros dst last v (-> & -> & Active & Bytes & Map & BP). split; [reflexivity|]. split; [reflexivity|].
   split; [intros; now rewrite Bytes|]. split; [unfold FixedSender.backed; rewrite Map; exact Back|]. split.
-  - destruct (BufferedBase.limits _ _ _ (BufferedBase.public _ _ _ _ Ready)) as (_ & Apart & _).
+  - destruct (BufferedAccess.limits _ _ _ (BufferedAccess.public _ _ _ _ Ready)) as (_ & Apart & _).
     destruct (chain_bounds _ _ _ _ _ _ Chain) as (High & Lim & TLS).
-    pose proof (proj1 (BufferedBase.private_root _ _ _ _ Ready)).
-    destruct (BufferedBase.private_root _ _ _ _ Ready) as (_ & _ & Thread & Limit & _).
+    pose proof (proj1 (BufferedAccess.private_root _ _ _ _ Ready)).
+    destruct (BufferedAccess.private_root _ _ _ _ Ready) as (_ & _ & Thread & Limit & _).
     eapply keep_frame_metadata; [|lia|exact State|exact Active|reflexivity|exact Map|reflexivity|intros x Away; now rewrite Bytes].
     intros x _. now rewrite Bytes,Map.
   - split; [|intro H; contradiction]. eapply RootRecovery.register_roots; [exact Preserve|exact Roots|intros; discriminate|exact Bytes|exact Map|exact BP].
