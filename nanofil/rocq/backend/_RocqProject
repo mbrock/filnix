@@ -3459,3 +3459,4 @@ SelectGetterCandidate.v
 SelectGetterLink.v
 SelectDirectTarget.v
 SelectDirectPlan.v
+ImageResume.v

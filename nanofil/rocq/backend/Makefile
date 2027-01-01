@@ -633,7 +633,8 @@ AMD64 = Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Asm Amd64Xmm Amd64Tota
   SelectForwardPipeline SelectSavedCopies SelectSavedLayout SelectSavedStep SelectSavedFrame SelectSavedDistinct SelectSavedResume \
   SelectSavedWindow SelectSavedContinue \
   SelectPlainItems SelectPlainWide SelectPlainRest SelectValidated CertifiedStructure CertifiedImage \
-  GetterChecks GetterSource GetterCopies GetterPromotion SelectGetterCandidate SelectGetterLink SelectDirectTarget SelectDirectPlan
+  GetterChecks GetterSource GetterCopies GetterPromotion SelectGetterCandidate SelectGetterLink SelectDirectTarget SelectDirectPlan \
+  ImageResume
 
 REGS = OrderProof RegsProof LivenessRounds LivenessSweep LivenessCells RegsLiveSets \
   RegsLiveTotal RegsGenKill RegsLiveFixed RegsLivePaths RegsColorChoice RegsColorSafe \

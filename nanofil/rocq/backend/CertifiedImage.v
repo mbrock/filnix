@@ -7,7 +7,7 @@ From Stdlib Require Import List Bool ZArith.
 From Nanofil Require Import Syntax ValidFast.
 From Backend Require Import Asm Amd64Compiled Amd64AuditCompiler Amd64Labels SelectDriver SelectReads.
 From Backend Require Amd64ProcedureLoop Certified CertifiedShared CertifiedStructure ImageBuild ImageEnvironment ImageFold
-  Encode Gimso ImageLines Regs SelectFamilies GetterSource SelectGetterLink SelectValidated.
+  Encode Gimso ImageLines ImageResume Regs SelectFamilies GetterSource SelectGetterLink SelectValidated.
 Local Open Scope Z_scope.
 
 (** The linker's replay checks the listing against the final IR. The
@@ -100,23 +100,28 @@ Qed.
 (** The ordinary compiler need not certify each file before the linker
     sees it. When the files use string names, the same symbol table
     that the linker checks also settles the compiler's global lookups.
-    We can therefore check the function bodies and placement together,
-    without assuming that either check has already passed. *)
-Theorem ordinary_image table base source listing points count :
+    The linker supplies byte offsets. We can tell whether any choice
+    of resume lines works from the layout and the function bodies. *)
+Theorem ordinary_image table base source listing offsets count :
   (forall i, (i < count)%nat -> Gimso.validated (source i) /\
     GetterSource.result SelectGetterLink.string_name (source i) /\
     (exists os, force_pieces (Regs.module_code_allocated (source i)) = Some os /\ listing i = output_lines os) /\
     (exists pad obj, Encode.encode_lines pad (listing i) = inl obj)) ->
-  (ImageBuild.check table base source listing points count = true /\
+  ((exists rows, ImageBuild.check table base source listing rows count = true /\
+      forall i, (i < count)%nat -> List.length (rows i) = List.length (offsets i) /\
+        forall n, ImageLines.offset (rows i) n = ImageLines.offset (offsets i) n) /\
     (forall i, (i < count)%nat -> CertifiedShared.checked (source i) = Some (listing i)) <->
    0 <= base < 2^48 /\ forall i, (i < count)%nat ->
-     ImageLines.checked (listing i) (points i) = true /\
+     ImageResume.fits (listing i) (offsets i) /\
      (forall n s, nth_error (listing i) n = Some (Label (LSym s)) ->
-       ImageEnvironment.symbol table i s = Some (base + ImageLines.offset (points i) n)) /\
+       ImageEnvironment.symbol table i s = Some (base + ImageLines.offset (offsets i) n)) /\
      (exists env, ImageEnvironment.candidate table ImageBuild.inert i (source i) = Some env) /\
      SelectValidated.bodies false false (source i)).
 Proof.
-  intro Compiled.
+  intro Compiled. rewrite <- (ImageResume.complete table base source listing offsets count).
+  assert (Offset : forall i n, ImageLines.offset (ImageResume.points (listing i) (offsets i)) n =
+    ImageLines.offset (offsets i) n).
+  { intro i. exact (proj2 (ImageResume.positions (ImageResume.choose (listing i) (offsets i)) (offsets i) O)). }
   assert (Bodies : forall i, (i < count)%nat ->
     (exists env, ImageEnvironment.candidate table ImageBuild.inert i (source i) = Some env) ->
     (CertifiedShared.checked (source i) = Some (listing i) <-> SelectValidated.bodies false false (source i))).
@@ -127,10 +132,14 @@ Proof.
   split.
   - intros [Image All]. apply (placement _ _ _ _ _ _ All) in Image as [Base Files].
     split; [exact Base|]. intros i I. destruct (Files i I) as (Lines & Labels & Table).
-    exact (conj Lines (conj Labels (conj Table (proj1 (Bodies i I Table) (All i I))))).
+    apply ImageResume.criterion in Lines. split; [exact Lines|]. split.
+    + intros n s At. rewrite <- Offset. now apply Labels.
+    + exact (conj Table (proj1 (Bodies i I Table) (All i I))).
   - intros [Base Files].
     assert (All : forall i, (i < count)%nat -> CertifiedShared.checked (source i) = Some (listing i)).
     { intros i I. destruct (Files i I) as (_ & _ & Table & Body). now apply (Bodies i I Table). }
     split; [apply (placement _ _ _ _ _ _ All)|exact All]. split; [exact Base|].
-    intros i I. destruct (Files i I) as (Lines & Labels & Table & _). exact (conj Lines (conj Labels Table)).
+    intros i I. destruct (Files i I) as (Lines & Labels & Table & _).
+    split; [now apply ImageResume.criterion|]. split; [|exact Table].
+    intros n s At. rewrite Offset. now apply Labels.
 Qed.
