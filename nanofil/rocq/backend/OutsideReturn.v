@@ -81,7 +81,7 @@ Proof.
 Qed.
 
 Lemma good label rest jump : Hit.good (mkCallSite label out (fn_name close) args rest jump) g.
-Proof. constructor; vm_compute; try reflexivity; try discriminate; try easy; auto 8. Qed.
+Proof. apply (Hit.of_shape false); vm_compute; reflexivity. Qed.
 
 Definition pending := MixedStart.pending OutsideStartControl.image OutsideStartControl.choices
   helpers V F.built IndirectStartup.calls.
@@ -104,7 +104,7 @@ Proof.
   unfold OutsideEvidence.row,OutsideChoice.choose. rewrite Own.
   exists g,9487424,F.service. intros D [label result target actual rest jump] Name Res Args.
   cbn [site_name site_result site_args] in Name,Res,Args. subst target result actual.
-  split; [unfold OutsideChoice.selected; do 3 (split; [vm_compute; reflexivity|]); apply good|].
+  split; [apply OutsideChoice.select; vm_compute; reflexivity|].
   intros. apply answer,good.
 Qed.
 

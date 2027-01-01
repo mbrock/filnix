@@ -35,6 +35,21 @@ Definition selected s sig g x key :=
   OutsideFast.bind files locate i w s = Some (g,sig,(x,key)) /\
   OutsideEntry.restrict files locate shared i x = Some key /\ Hit.good s g.
 
+(** The binding supplies the tag match. The caller still checks the
+    result channel and stack space, without demanding identical types. *)
+Lemma select s sig g x key : owner (site_name s) = None ->
+  OutsideFast.bind files locate i w s = Some (g,sig,(x,key)) ->
+  OutsideEntry.restrict files locate shared i x = Some key ->
+  Hit.shape false (site_name s) (site_result s) (site_args s) g = true -> selected s sig g x key.
+Proof.
+  intros Own Bind Key Shape.
+  destruct (OutsideFast.binding _ _ _ _ _ _ _ _ Bind) as (_ & _ & Match & Resolved).
+  destruct (OutsideFast.resolved _ _ _ _ _ _ _ _ Resolved) as (_ & _ & Obj & _).
+  split.
+  - unfold choose,OutsideRow.object_tag,OutsideRow.route. now rewrite Own,Obj,Z.eqb_refl.
+  - exact (conj Bind (conj Key (Hit.of_shape false s g Match Shape))).
+Qed.
+
 Lemma facts s sig g x key : selected s sig g x key ->
   NextChoice.links files owner (env (files i)) (site_name s) = None /\ fast_object w (site_name s) = Some (sig,x) /\
   0 <= SelectReservation.reservation (Abi.fast_args (site_args s)) <= stack_slack - 16.

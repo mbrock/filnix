@@ -50,6 +50,21 @@ Definition grant T os x sig cap := forall n base ord eb off op idx d p args size
       OutsideEvidence.row (extra:=extra) raw locate V providers (JointFamilies.abort arms) shared i q n base sig (binding_of (context x) d) args
   else OutsideEvidence.adapter (extra:=extra) raw locate V providers (JointFamilies.abort arms) i n base (binding_of (context x) d) args.
 
+(** Startup can supply the local grant by projecting its offer for this
+    item. The handler itself needs no rows for the other targets. *)
+Lemma from_offer T os x sig cap :
+  OutsideDispatch.grant (extra:=extra) raw locate V providers (JointFamilies.abort arms) shared i T os x ->
+  grant T os x sig cap.
+Proof.
+  intros Offer n base ord eb off op idx d p args size cells need results Eq Out Own Act Dec.
+  unfold OutsideDispatch.grant in Offer. rewrite Act,Dec in Offer.
+  destruct (OutsideDispatch.checked_pc _ _ _) as [q|] eqn:At; [|contradiction].
+  specialize (Offer n base Out Own).
+  destruct (Z.eqb_spec sig (OutsideRow.object_tag (at_file V i) n)) as [Same|Miss].
+  - exists q. now split.
+  - exact (proj1 (OutsideEvidence.mismatch raw locate V providers _ shared i q n base sig _ _ Own Miss) Offer).
+Qed.
+
 Theorem outside_by evidence checked (give : ImageEnvironment.table -> list (list (list Asm.line)) -> plan_item -> Z -> Values.cap -> Prop) loaded
     (Give : forall T os x sig cap, give T os x sig cap -> grant T os x sig cap) :
   PacketPointer.instruction_by (extra:=extra) (arms:=arms) raw locate units relocate V providers root first Linked Services i D

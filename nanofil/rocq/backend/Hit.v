@@ -82,6 +82,24 @@ Record good s f : Prop := {
  words : same_words (map fst (fn_params f)) (map SelectPacket.arg_class (site_args s)) = true
 }.
 
+(** Equal tags give the argument words even when the library declaration
+    and the caller assign different widths to an integer. *)
+Lemma of_shape exact s f : LinkedPacket.matched s f = true ->
+ shape exact (site_name s) (site_result s) (site_args s) f = true -> good s f.
+Proof.
+ intros Hit Shape. unfold shape in Shape. rewrite !andb_true_iff,negb_true_iff in Shape.
+ destruct Shape as [[[[[[[[Name Free] _] Allowed] Result] Tuple] _] Pop] Args]. apply term_eqb_eq in Name.
+ constructor; [exact Hit|exact Name|exact Free| | | | | |].
+ - intros ds E. rewrite E in Tuple. discriminate.
+ - now apply Z.leb_le.
+ - apply Forall_forall. rewrite forallb_forall in Args. intros a M. specialize (Args _ M).
+   clear -Args. destruct (SelectPacket.arg_class a);simpl in *;intuition discriminate.
+ - destruct (fn_ret f) as [[]| | |];simpl in Allowed;try discriminate;simpl;auto 8.
+ - unfold fits in Result. destruct (DirectManifest.ret_dec _ _) as [E|];[now left|].
+   destruct (fn_ret f) as [[]| | |],(Abi.result_ret (site_result s)) as [[]| | |];try discriminate;unfold compatible_result,SelectResult.compatible_result;auto.
+ - apply (proj1 (LinkedPacket.tags s f Hit ltac:(destruct (site_result s);simpl;lia || discriminate) ltac:(destruct (fn_ret f) as [[]| | |];simpl;lia || discriminate))).
+Qed.
+
 (** The machine's import table and the IR linker must agree on each
     fast entry that the caller imports from its owner. *)
 Definition agreement (L : LinkedIR.links) := forall n j f tag x,
@@ -117,17 +135,7 @@ Proof.
  destruct (Agree n j f tag x O Absent Found Obj) as [Table Link].
  split;[exact Table|].
  split;[reflexivity|]. split;[exact (conj Link (conj eq_refl Label))|]. split;[reflexivity|]. split;[exact Addr|].
- change (good s f). unfold shape in Shape. rewrite !andb_true_iff,negb_true_iff in Shape.
- destruct Shape as [[[[[[[[Name Free] _] Allowed] Result] Tuple] _] Pop] Args]. apply term_eqb_eq in Name.
- assert (Hit:LinkedPacket.matched s f = true) by (unfold LinkedPacket.matched;rewrite Sig,Public;apply Z.eqb_refl).
- constructor; [exact Hit|exact Name|exact Free| | | | | |].
- - intros ds E. rewrite E in Tuple. discriminate.
- - now apply Z.leb_le.
- - apply Forall_forall. rewrite forallb_forall in Args. intros a M. specialize (Args _ M).
-   clear -Args. destruct (SelectPacket.arg_class a);simpl in *;intuition discriminate.
- - destruct (fn_ret f) as [[]| | |];simpl in Allowed;try discriminate;simpl;auto 8.
- - unfold fits in Result. destruct (DirectManifest.ret_dec _ _) as [E|];[now left|].
-   destruct (fn_ret f) as [[]| | |],(Abi.result_ret (site_result s)) as [[]| | |];try discriminate;unfold compatible_result,SelectResult.compatible_result;auto.
- - apply (proj1 (LinkedPacket.tags s f Hit ltac:(destruct (site_result s);simpl;lia || discriminate) ltac:(destruct (fn_ret f) as [[]| | |];simpl;lia || discriminate))).
+ change (good s f). apply (of_shape exact); [|exact Shape].
+ unfold LinkedPacket.matched. rewrite Sig,Public. apply Z.eqb_refl.
 Qed.
 End Image.
