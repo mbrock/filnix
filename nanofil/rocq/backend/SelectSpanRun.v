@@ -17,11 +17,11 @@ Local Open Scope Z_scope.
 
 Definition span_code rc b idx low high p d :=
   let site := local_label (rc_cx rc) b idx in
-  address_lines rc p None ++ rlower_load rc (Tmp p) "rcx" ++
+  rload rc p L "a" ++ rlower_load rc p "rcx" ++
     span_paths (site "span0") (site "span1") low high ++ rstore_key rc "rax" (KTmp d).
 
 Lemma span_lines rc b idx low high p d :
-  rspan_test_lines rc b idx low high (Tmp p) d = span_code rc b idx low high p d.
+  rspan_test_lines rc b idx low high p d = span_code rc b idx low high p d.
 Proof.
   unfold rspan_test_lines,span_code,rflight_load,span_paths,span_tests. now rewrite <- !app_assoc.
 Qed.
@@ -48,40 +48,56 @@ Proof.
   now rewrite Value,zero_upper,Fits.
 Qed.
 
-Lemma span_run w md K ro arrays entry rc b idx low high p d src dst off cap pc u :
+Lemma span_run w md K ro arrays rc b idx low high p d x lw cap pc u :
   let lines := span_code rc b idx low high p d in let last := (pc + List.length lines)%nat in
-  let x := get_reg S64 (home_register src) u in let lw := read_at S64 (bytes u) (get_reg S64 RBP u-off) in
+  let mid := set_reg S64 RAX x u in
   let bit := probe u lw x low high in
-  nm_find p (rc_reg rc) = Some src -> nm_find d (rc_reg rc) = Some dst ->
-  slot (rc_cx rc) (KLower (KTmp p)) = Some off -> slot_access rc c entry (lc_mem l) u off S64 Read ->
+  moves a c lo l u (rload rc p L "a") mid ->
+  moves a c lo l mid (rlower_load rc p "rcx") (set_reg S64 RCX lw mid) ->
+  wrap S64 x = x -> wrap S64 lw = lw ->
   unique_labels code = true -> placed_at code pc lines -> (forall j, (pc < j < last)%nat -> cut j = false) ->
   retained_on w md c l u K ro arrays -> lower_on K (lc_mem l) ro u lw cap -> linked_lower rt ro lw cap ->
   SelectTerms.guard_operand lo l lw cap ->
-  (forall v, delivered u RAX bit v -> wrap S32 bit = bit -> exists next, lreachable ge lo l next /\
-    run (cut last) next last (set_reg S64 (home_register dst) bit v)) -> run false l pc u.
+  (forall v, delivered u RAX bit v -> wrap S32 bit = bit -> exists t next,
+    moves a c lo l v (rstore_key rc "rax" (KTmp d)) t /\ lreachable ge lo l next /\
+    run (cut last) next last t) -> run false l pc u.
 Proof.
-  intros lines last x lw bit Reg Dst Slot Access Unique Here Open Heap Root Link Current End.
+  intros lines last first bit Load Lower X Word Unique Here Open Heap Root Link Current End.
   set (site := local_label (rc_cx rc) b idx).
   set (tests := span_paths (site "span0") (site "span1") low high).
   set (tail := tests ++ rstore_key rc "rax" (KTmp d)).
-  assert (Nonempty : tail <> []) by discriminate.
-  refine (setup_segment_by a c lo l entry rc p x None 0 off u route ge cut rep pc tail l
-    (address_move a c lo l rc u p src Reg) Slot Access
-    (rt_refl _ _ _) Here Nonempty Open _).
-  intros Len Placed A C _. destruct (placed_split _ _ _ _ Placed) as [Test Move].
+  pose proof (word_load_stays a route rc p "a") as Addr.
+  pose proof (lower_stays a route rc p "rcx") as Low.
+  destruct Load as (op & suf & args & A & Permit & Step).
+  destruct Lower as (op' & suf' & args' & B & Allow & Next).
+  change (placed_at code pc (rload rc p L "a" ++ rlower_load rc p "rcx" ++ tail)) in Here.
+  rewrite A in Addr,Here. rewrite B in Low,Here. cbn [app] in Here.
+  destruct (placed_cons _ _ _ _ Here) as [At Rest]. destruct (placed_cons _ _ _ _ Rest) as [At' Placed].
+  destruct (placed_split _ _ _ _ Placed) as [Test Move].
   set (mid := (S (S pc) + List.length tests)%nat) in *.
-  change (List.length lines = S (S (List.length tail))) in Len.
-  assert (Stop : last = S mid).
-  { unfold last,mid. rewrite Len. unfold tail. rewrite length_app. unfold rstore_key. rewrite Dst. cbn [List.length]. lia. }
-  assert (Fits : raw_address x 0 = x) by (unfold raw_address; rewrite Z.add_0_r; apply Z.mod_small,get_reg_range).
-  eapply span_segment; [exact Unique|exact Test| |exact Heap|exact Root|exact Link|exact Current| |exact (eq_trans A Fits)|exact C|].
+  assert (Len : last = (mid + List.length (rstore_key rc "rax" (KTmp d)))%nat).
+  { unfold last,lines,span_code,mid,tests,site. rewrite A,B,!length_app. cbn [List.length]. lia. }
+  assert (Stop : (S (S pc) < mid < last)%nat).
+  { assert (Pos : (0 < List.length tests)%nat) by (cbn; lia).
+    rewrite Len. unfold mid,rstore_key,slot_store,with_slot. destruct (nm_find d _); [|destruct (slot _ _)]; cbn [List.length todo]; lia. }
+  eapply routed_line; [exact At|exact (Addr _ (or_introl eq_refl) u)|exact Permit|]. intro h. rewrite Step.
+  exists l. split; [apply rt_refl|]. rewrite Open by lia.
+  eapply routed_line; [exact At'|exact (Low _ (or_introl eq_refl) first)|exact Allow|]. intro h'. rewrite Next.
+  exists l. split; [apply rt_refl|]. rewrite Open by lia.
+  eapply span_segment with (x:=x); [exact Unique|exact Test| |exact Heap|exact Root|exact Link|exact Current| | | |].
   - intros j Range. apply Open. fold tests in Range. lia.
   - split; [reflexivity|]. split; [reflexivity|]. intros q [->|[->|[r ->]]] Ne; try destruct r; reflexivity.
-  - intros v Result. fold tests mid. rewrite Open by (unfold mid in *; lia).
+  - unfold first. rewrite get_set_reg_other by discriminate. now rewrite get_set_reg_same by easy.
+  - now rewrite get_set_reg_same by easy.
+  - intros v Result. fold tests mid. rewrite Open by lia.
     assert (Small : wrap S32 bit = bit).
     { unfold bit,probe,span_bit. destruct (lw =? 0); [reflexivity|]. destruct (_ && _ && _)%bool; reflexivity. }
-    destruct (result_move _ _ _ v bit Dst (proj2 Result) Small) as (op & suf & args & Eq & Safe & Step).
-    rewrite Eq in Move. destruct (placed_cons _ _ _ _ Move) as [At _].
-    eapply routed_line; [exact At|apply ordinary_here; unfold rstore_key in Eq; rewrite Dst in Eq; inversion Eq; discriminate|exact Safe|]. intro h. rewrite Step. rewrite Stop in End. now apply End.
+    destruct (End v Result Small) as (t & next & (o & s & ops & Eq & Safe & Store) & Reach & Done).
+    rewrite Eq in Move,Len. destruct (placed_cons _ _ _ _ Move) as [Save _].
+    cbn [List.length] in Len. rewrite Nat.add_1_r in Len.
+    eapply routed_line; [exact Save| |exact Safe|].
+    { apply ordinary_here. unfold rstore_key,slot_store,with_slot in Eq.
+      destruct (nm_find d _) in Eq; [|destruct (slot _ _) in Eq]; inversion Eq; discriminate. }
+    intro z. rewrite Store. exists next. rewrite <- Len. auto.
 Qed.
 End Run.

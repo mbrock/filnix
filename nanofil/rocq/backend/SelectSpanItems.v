@@ -1,6 +1,6 @@
 (** A live [[span_test]] returns a word, but neither the pointer nor
-    the result has to occupy a register. We separate what allocation
-    guarantees from the two register tests in the current rule. *)
+    the result has to occupy a register. Allocation supplies the homes
+    that the processor reads and writes. *)
 From Stdlib Require Import List Bool ZArith.
 From Nanofil Require Import Term Maps Syntax Semantics Validate Dominance.
 From Backend Require Import Plan Fuse Abi Layout Regs Amd64Survives Amd64StaticUsesLines
@@ -9,11 +9,6 @@ From Backend Require Import Plan Fuse Abi Layout Regs Amd64Survives Amd64StaticU
 From Backend Require SelectOrigin SelectParityItems SelectCopyItems SelectJumpInput
   SelectPointerCopyItems SelectObligations LocatedSharedCaps LocatedBindings.
 Import ListNotations.
-
-Definition registers rc d args := match args with
-  | [Tmp p] => match nm_find p (rc_reg rc),nm_find d (rc_reg rc) with
-    | Some _,Some _ => true | _,_ => false end
-  | _ => false end.
 
 (** A literal has no [[lower]] slot. A temporary has both a payload
     home and a lower slot, even when the payload is on the stack. *)
@@ -66,7 +61,7 @@ Qed.
 Theorem enumerated md os x n eb pos idx d k low high args :
   valid md = Some true -> force_pieces (module_code_allocated md) = Some os ->
   In x (items md) -> action x = Instruction n eb pos (EPlain idx (PInst (FPlain (Let d k (SpanTest low high) args)))) ->
-  homes x d k args /\ fam_span x = registers (context x) d args.
+  homes x d k args /\ fam_span x = true.
 Proof.
   intros V Built Member Act. assert (Facts : homes x d k args).
   { apply (SelectObligations.enumerated Built) in Member as
@@ -77,17 +72,17 @@ Proof.
     set (item := Item i f pl rc (Instruction n eb pos (EPlain idx (PInst (FPlain (Let d k (SpanTest low high) args)))))).
     exact (complete md item eb idx d k low high args V (nth_error_In _ _ At) Low C
       (nth_error_In _ _ Block) (nth_error_In _ _ Inst)). }
-  split; [exact Facts|]. destruct Facts as (-> & _ & _ & Input).
-  unfold fam_span,let_family. rewrite Act. destruct args as [|[p| |] [|]]; try contradiction; try reflexivity.
-  destruct Input as (T & K & _ & off & S). cbn [span_ok registers]. rewrite T,K,S.
-  now destruct (nm_find p (rc_reg (context x))), (nm_find d (rc_reg (context x))).
+  split; [exact Facts|]. destruct Facts as (-> & _ & Dest & Input).
+  unfold fam_span,let_family. rewrite Act. destruct args as [|[p| |] [|]]; try contradiction;
+    cbn [span_ok span_input]; rewrite Dest; try reflexivity.
+  destruct Input as (T & K & Loc & off & S). now rewrite T,K,Loc,S.
 Qed.
 
 Theorem selected borrowed enabled md os x n eb pos idx d k low high args :
   valid md = Some true -> force_pieces (module_code_allocated md) = Some os ->
   In x (items md) -> action x = Instruction n eb pos (EPlain idx (PInst (FPlain (Let d k (SpanTest low high) args)))) ->
-  registers (context x) d args = true -> family_with borrowed enabled md x = true.
+  family_with borrowed enabled md x = true.
 Proof.
-  intros V Built Here Act Regs. unfold family_with.
-  rewrite (proj2 (enumerated _ _ _ _ _ _ _ _ _ _ _ _ V Built Here Act)),Regs. repeat rewrite orb_true_r. reflexivity.
+  intros V Built Here Act. unfold family_with.
+  rewrite (proj2 (enumerated _ _ _ _ _ _ _ _ _ _ _ _ V Built Here Act)). repeat rewrite orb_true_r. reflexivity.
 Qed.
