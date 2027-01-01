@@ -8,7 +8,7 @@ From Backend Require Import Asm Plan Layout Regs EmitObject Amd64File Amd64Proce
   Amd64Labels Amd64Compiled Amd64AuditCompiler Amd64Survives Amd64StaticUsesLines Amd64EmitListing
   SelectDriver SelectLayout SelectWindows SelectReport SelectEntryLabels SelectCallee SelectFamilies.
 From Backend Require Joint ResultRow Amd64WordFile SelectPollStep SelectVariadicSave SelectVariadicRoute
-  SelectNamedTarget SelectInvoke SelectBodyEntry ImageFold.
+  SelectNamedTarget SelectInvoke SelectBodyEntry ImageFold LocatedAllocation Amd64AllocatedClasses.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope list_scope.
@@ -87,14 +87,40 @@ Proof.
       rewrite length_app in Range. cbn [length]. rewrite length_app. lia.
 Qed.
 
-(** Selection checks the variadic prologue. Only the tests on local
-    objects and the names of parameters remain in the listing check. *)
+(** Validation reserves the name of the hidden [[snapshot]]. Adding
+    that parameter to the body preserves uniqueness, so two parameters
+    with the same name cannot disagree about whether they are pointers. *)
+Lemma separate md f : valid md = Some true -> In (IFunc f) md -> SelectNamedTarget.separate f = true.
+Proof.
+  intros V F. unfold SelectNamedTarget.separate. rewrite andb_true_iff,!forallb_forall. split.
+  - intros [k n] I. apply negb_true_iff. cbn [snd].
+    destruct (name_eqb Semantics.va_snapshot n) eqn:E; [|reflexivity].
+    apply term_eqb_eq in E. subst n.
+    assert (Def : In (Semantics.va_snapshot,k) (temp_defs f)).
+    { unfold temp_defs. apply in_or_app. left. apply in_map_iff. now exists (k,Semantics.va_snapshot). }
+    discriminate (Amd64AllocatedClasses.validated_name _ _ _ _ V F Def).
+  - pose proof (LocatedAllocation.valid_function_temps _ _ V F) as Names.
+    unfold LocatedAllocation.function_temps in Names. rewrite map_app,map_map in Names.
+    apply NoDup_app_remove_r in Names. change (NoDup (map snd (Abi.body_params f))) in Names.
+    intros [k n] I. apply forallb_forall. intros [j m] J. cbn [fst snd].
+    destruct (name_eqb n m) eqn:E; [|reflexivity]. apply term_eqb_eq in E. subst m.
+    assert (Same : k = j).
+    { clear -Names I J. induction (Abi.body_params f) as [|[h t] ps IH]; [contradiction|].
+      inversion Names as [|? ? Fresh Rest]. destruct I as [A|I], J as [B|J].
+      - congruence.
+      - exfalso. apply Fresh. apply in_map_iff. exists (j,n). split; [cbn [snd]; congruence|exact J].
+      - exfalso. apply Fresh. apply in_map_iff. exists (k,n). split; [cbn [snd]; congruence|exact I].
+      - now apply IH. }
+    subst j. now destruct k.
+Qed.
+
+(** Selection checks the variadic prologue. Only the restriction on
+    local objects remains in the listing check. *)
 Theorem selected md os x borrowed enabled :
   valid md = Some true -> force_pieces (module_code_allocated md) = Some os ->
   unique_labels (output_lines os) = true -> In x (items md) -> action x = Entry ->
   variadic_func (fn x) = true -> family_with borrowed enabled md x = true ->
-  Joint.adapter_listing md (output_lines os) os x =
-    (SelectInvoke.no_local_objects (fn x) && SelectNamedTarget.separate (fn x)).
+  Joint.adapter_listing md (output_lines os) os x = SelectInvoke.no_local_objects (fn x).
 Proof.
   intros V Built U M Act Var Family.
   assert (Body : SelectBodyEntry.body_ok (fn x) (lowered x) (context x) = true).
@@ -102,7 +128,7 @@ Proof.
     destruct (entry_forms _ _ _ _ _ _ _ _ Family (or_introl eq_refl)) as [Fixed|Ok]; [|exact Ok].
     destruct (entry_spec _ _ _ Fixed) as (b & bs & im & _ & _ & _ & _ & _ & Bad & _).
     cbn [fn] in Var. congruence. }
-  destruct (item_facts _ _ M) as (_ & _ & L & _).
+  destruct (item_facts _ _ M) as (At & _ & L & _).
   destruct (Amd64WordFile.lowered_public _ _ _ L) as [_ Obj].
   destruct (pl_object _) as [tag need ws res|need ws res].
   { unfold Abi.public_object in Obj. destruct (Abi.adapter_return _); [|discriminate]. now rewrite Var in Obj. }
@@ -117,5 +143,6 @@ Proof.
     rewrite (proj1 (SelectVariadicRoute.split_adapter _ _ _ _)),length_app. cbn [length]. unfold p in J. lia. }
   unfold Joint.adapter_listing. cbv zeta. fold key. rewrite Obj,Key,Dest,Body,Nat.eqb_refl,
     (proj2 (Nat.ltb_lt _ _) Bound),EntryPoint,Next,Rows. fold p. rewrite Apart,Free.
+  rewrite (separate _ _ V (nth_error_In _ _ At)).
   destruct (list_eq_dec _ _ _); [now rewrite !andb_true_r|contradiction].
 Qed.
