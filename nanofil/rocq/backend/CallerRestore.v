@@ -27,7 +27,7 @@ Theorem back {extra} (L:LinkedIR.links) w md os {rt} (a : addresses rt (output_l
   Abi.lower_function (Abi.module_symbols md) f = Some pl -> allocated_context (Abi.module_symbols md) f pl = Some rc -> rc_framed rc = true ->
   dynamic_home pm rc dest -> site_result site = binding_of rc dest ->
   active_frame w md os a c parent l before -> backed c before ->
-  suspended md base (lc_callers l) parent before ls rc entry entry -> stack entry + 8 + 0 = stack before ->
+  suspended md base (lc_callers l) parent before ls rc entry entry -> stack entry + 8 + SelectRelease.packet_bytes inner = stack before ->
   chain md base cs entry entry links -> retained_on w md c l entry K ro arrays ->
   (forall x, stack before <= x < stack base+8 -> ~ lent inner x) ->
   SelectLibraryLocals.prior_frames w md c l parent before ls K ro ->
@@ -36,14 +36,14 @@ Theorem back {extra} (L:LinkedIR.links) w md os {rt} (a : addresses rt (output_l
   is_free_name (site_name site) = false -> SelectLibraryLocals.scoped cs (lc_mem l) m ->
   valid_context w F inner -> delivered_open_with E F (rebind w D) dst inner k v o m ->
   LinkedIR.accepted E ge site xs (lc_mem l) (observed (site_result site) o) m -> History.paid w (lc_mem l) m ->
-  compatible_result (fn_ret (callee b)) (Abi.result_ret (site_result site)) -> SelectRelease.packet_bytes inner = 0 ->
+  compatible_result (fn_ret (callee b)) (Abi.result_ret (site_result site)) -> 0 <= SelectRelease.packet_bytes inner <= stack_slack - 16 ->
   resume_suffix md os pc -> (forall st, let next := resume_at l site m st in
-    channel_window md os (lc_frame next) (lc_callers next) rc (channels_of dest) 0 pc /\ exists x, SelectDriver.site os md x next pc) ->
+    channel_window md os (lc_frame next) (lc_callers next) rc (channels_of dest) (SelectRelease.packet_bytes inner) pc /\ exists x, SelectDriver.site os md x next pc) ->
   exists next, open_lstep E ge lo l next /\ rep os md (Lift.recorded (extra:=extra) w L
     (inv_at_by w md os a ge true route (SelectIndirectRun.pending_names true dest))) c next pc v.
 Proof.
   intros base lf f inner links cs F D lo pm E Program Ready Honest Reach Replay Outside Origin Control Reserve Trace Laws
-    Plan Ctx Framed Home Res State Back Saved Pos Child Prior Away Frames Site LocalState Args Ordinary Keep Context Reply Safe Paid Match Zero Return Window.
+    Plan Ctx Framed Home Res State Back Saved Pos Child Prior Away Frames Site LocalState Args Ordinary Keep Context Reply Safe Paid Match Room Return Window.
   assert (Delivery : SelectIndirectExit.returned_at F (rebind w D) inner k v site o m true).
   { destruct Reply as (fr & fuel & ir & J & flags & arr & _ & _ & _ & _ & _ & _ & _ & _ & _ & Rest).
     now exists J,flags,arr. }
@@ -53,7 +53,7 @@ Proof.
     object_region d (m_regions m) = Some (mkRegion d e Stack Live)).
   { intros d e Found. apply (proj1 (LinkedIR.lifetimes site (lc_mem l) _ m (proj2 Safe (conj (proj1 Replay) (proj1 (proj2 Replay))))) d _ Found). left. discriminate. }
   destruct (SelectIndirectExit.restore_with_room w md os a c l site b ys o m parent before pl rc ls K ro arrays k entry symbol v true
-    Ready Plan Ctx Framed State Back Saved ltac:(fold inner; now rewrite Zero) Child Prior Away Frames (SelectFreeLocated.invocation _ _ _ _ Site) LocalState
+    Ready Plan Ctx Framed State Back Saved Pos Child Prior Away Frames (SelectFreeLocated.invocation _ _ _ _ Site) LocalState
     (fun _ => Keep) (fun H _ => FastRoom.pending c w _ _ Paid (proj1 (Laws H)) (proj2 (Laws H))) OldKeep Context Delivery Stacks)
     as (Current & Map & Old & K' & ro' & arrays' & Waiting & Saved' & Restored & World & Scan & Lock & Space & Words & Root).
   assert (OpenSite : open_site ge (config_of lo l) site).
@@ -70,9 +70,8 @@ Proof.
     { destruct (site_result site) as [|d ty|]; try exact Eq. destruct ty; try exact Eq.
       destruct o as [[x| |]| | | | | | | |]; exact Eq || discriminate. }
     subst o. exact Root. }
-  fold inner in Current. rewrite Zero in Current.
-  destruct (CallerPending.resume_fast w md os a route ge c l site xs (observed (site_result site) o) m v entry parent pl rc ls K' ro' arrays' dest k pc 0 Reserve Program Ready
-    Reach Replay Outside Origin Control Restored OpenSite Args Safe Plan Ctx Framed Home Res ltac:(unfold stack_slack; lia) Current Map Old Waiting
+  destruct (CallerPending.resume_fast w md os a route ge c l site xs (observed (site_result site) o) m v entry parent pl rc ls K' ro' arrays' dest k pc (SelectRelease.packet_bytes inner) Reserve Program Ready
+    Reach Replay Outside Origin Control Restored OpenSite Args Safe Plan Ctx Framed Home Res Room Current Map Old Waiting
     Saved' World Scan Lock (linked_origins _ _ Honest) Read Held Return Window) as (next & Memory & Step & Point & Inv).
   exists next. split; [exact Step|]. split; [exact Point|]. split; [|exact Inv].
   pose proof (ExitHistory.returned w E _ _ _ _ _ _ _ Trace Safe Paid) as Advance.

@@ -26,11 +26,12 @@ Definition protected w F m v := let base := outer F in
  typed (saved F) w (kept F) m (readonly F) v /\ separated (saved F) (kept F) m (arrays F) v /\
  LocatedMemory.canonical_memory m /\ Runtime.objects_fit (m_regions m) /\ Runtime.freed_empty (m_regions m).
 
-(** Since this check accepts no stack arguments, the register layout
-    accounts for every word that the callee will read. *)
+(** The packet starts above the saved return address. Each stack input
+    must fit below the original caller's stack pointer. *)
 Lemma packet w F s b m u k rc parent before e xs zs :
  let v := push_address u k in let R := roots_at w F v m in let f := callee b in
  Hit.good s f -> protected w F m v -> caller_pc v = continuation F -> wire F = args_of f ->
+ stack v + 8 + SelectReservation.reservation (Abi.fast_params (fn_params f)) <= stack (outer F) ->
  SelectMixed.mixed rc parent before e R (site_args s) xs zs ->
  SelectMixedWire.packet (Abi.fast_args (site_args s)) zs v (stack v+8) ->
  exists ys, let c := invoke b ys m u k in
@@ -38,8 +39,8 @@ Lemma packet w F s b m u k rc parent before e xs zs :
  SelectCrossMap.argument_sources w F c /\ entered F w c.
 Proof.
  intros v R f Good
-  (Low & Align & Back & Limit & TLS & Strict & Heap & Lock & Prefix & Typed & Sep & Canon & Fit & Freed) PC Wire Given Send.
- pose proof (Hit.words _ _ Good) as Match. pose proof (Hit.no_spill _ _ Good) as Pop.
+  (Low & Align & Back & Limit & TLS & Strict & Heap & Lock & Prefix & Typed & Sep & Canon & Fit & Freed) PC Wire Space Given Send.
+ pose proof (Hit.words _ _ Good) as Match.
  destruct (SelectIndirectWords.fast_values _ _ _ _ _ _ _ _ _ _ Given (Hit.supported _ _ Good)
    (Hit.returns _ _ Good) (Hit.compatible _ _ Good) Match) as (ys & Conv & Sent).
  exists ys. split;[exact Conv|].
@@ -51,7 +52,8 @@ Proof.
  split;[apply SelectCrossCaller.paired_sources;exact Paired|].
  split;[exact PC|]. split;[exact Low|]. split;[exact Align|]. split;[exact Back|]. split.
  { right. intros idx Stack. destruct (SelectMixedWire.wire_layout (Abi.fast_params (fn_params f))) as (_ & _ & _ & _ & Slots).
-   specialize (Slots idx Stack). rewrite (proj1 (SelectIndirectWords.matching_layout _ _ Match)),Pop in Slots. lia. }
+   specialize (Slots idx Stack).
+   change (limit v - stack_slack <= stack v + 8 + 8*idx /\ stack v + 16 + 8*idx <= stack (outer F)). lia. }
  split;[exact Limit|]. split;[exact TLS|]. split;[exact (Z.lt_le_incl _ _ Strict)|]. split;[exact Heap|].
  split;[exact Lock|]. split;[exact Prefix|]. split;[exact Typed|]. split;[exact Sep|]. split;[exact Canon|].
  split;[exact Fit|]. split;[exact Freed|]. split;[exact Classes|].
@@ -89,7 +91,8 @@ Theorem produce exact names D origin how p u h j q v s cfg tag K ro F thread B r
  continuation F = k -> outer F = call_machine origin -> loan F = BufferedOrigin.lent origin ->
  protected w F m v -> surviving (outer F) v -> SelectCrossMap.rows w (program A) (outer F) v (top v) ->
  SelectMap.outer_mapped (outer F) v ->
- (forall b, table A n = Some b -> wire F = args_of (callee b) /\ forall ys, let c := invoke b ys m u k in
+ (forall b, table A n = Some b -> wire F = args_of (callee b) /\
+   stack v + 8 + SelectReservation.reservation (Abi.fast_params (fn_params (callee b))) <= stack (outer F) /\ forall ys, let c := invoke b ys m u k in
    valid_context w F c /\ registered_at w thread c F B) ->
  globals files V m -> (forall f, In (IFunc f) (program (files j)) -> local_objects f = []) ->
  exists b ys, let c := invoke b ys m u k in table A n = Some b /\ call_machine c = v /\
@@ -103,8 +106,8 @@ Proof.
  destruct (HitMachine.target files locate rel i owner L V exact names D p u h j q v s tag K ro m
    Agree Complete Check Honest Zero Rep Root Sig Match Step)
    as (Foreign & Bound & Push & Ne & Pin & Obj & Access & b & Table & Found & Route & Symbol & Addr & Good).
- destruct (Register b Table) as [Wire Reg]. change (v = push_address u k) in Push. subst v.
- destruct (packet w F s b m u k _ _ _ _ _ _ Good Protected ltac:(rewrite Cont;apply saved_address;exact Bound) Wire Given Send)
+ destruct (Register b Table) as (Wire & Space & Reg). change (v = push_address u k) in Push. subst v.
+ destruct (packet w F s b m u k _ _ _ _ _ _ Good Protected ltac:(rewrite Cont;apply saved_address;exact Bound) Wire Space Given Send)
   as (ys & Conv & Sources & Entry).
  destruct (Reg ys) as [Context Registered].
  exists b,ys. split;[exact Table|]. split;[reflexivity|]. split;[exact Conv|]. split;[exact (Hit.compatible _ _ Good)|].

@@ -41,7 +41,8 @@ Theorem offer i D c how j q l site b xs ys p u F thread d :
   body_edge files L i j -> (exists os x, JointFamilies.ptr arms i os x = true) ->
   FastEvent.fast_ask_roots extra L w A B c how site b xs ys m p u F thread d q ->
   compatible_result (fn_ret (callee b)) (Abi.result_ret (site_result site)) ->
-  pushable files i p u -> unique_line files locate i (S p) -> limit u <= stack u ->
+  pushable files i p u -> unique_line files locate i (S p) ->
+  limit u <= stack u + SelectReservation.reservation (Abi.fast_params (fn_params (callee b))) ->
   JointInvariant.offer (extra:=extra) raw locate units relocate V providers start first i D j q how c p fast_line u
     (fun t => SelectCrossProtect.slots_at (BufferedOrigin.lender c) t /\ exists o z,
       SelectFramedSafety.delivered_open_with (LinkedIR.E_link_roots extra L) F (rebind w d) (env B) child k t o z /\

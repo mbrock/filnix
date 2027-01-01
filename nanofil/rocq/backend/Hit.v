@@ -17,14 +17,14 @@ Definition fits (a b:ret_type) := if DirectManifest.ret_dec a b then true else
  match a,b with RClass W,RClass L | RClass L,RClass W => true | _,_ => false end.
 
 (** Exact mode also requires the declared argument and result classes
-    to agree. Both modes currently require all arguments in registers. *)
+    to agree. The outgoing packet must leave room for the return address. *)
 Definition shape (exact:bool) n d args f := let r := fn_ret f in
  name_eqb (fn_name f) n && negb (is_free_name n) &&
  (if exact then DirectManifest.abi f d args else true) &&
  match r with RVoid | RClass (W|L|P|Single|Double) => true | _ => false end &&
  fits r (Abi.result_ret d) &&
  match d with CTuple _ => false | _ => true end &&
- (List.length args <=? 32)%nat && (SelectReservation.reservation (Abi.fast_args args) =? 0) &&
+ (List.length args <=? 32)%nat && (SelectReservation.reservation (Abi.fast_args args) <=? stack_slack - 16) &&
  forallb (fun a => match SelectPacket.arg_class a with W|L|P|Double => true | _ => false end) args.
 Section Image.
 Context {count:nat}.
@@ -75,7 +75,7 @@ Record good s f : Prop := {
  named : fn_name f = site_name s;
  not_free : is_free_name (site_name s) = false;
  scalar : forall ds, site_result s <> CTuple ds;
- no_spill : SelectReservation.reservation (Abi.fast_args (site_args s)) = 0;
+ room : SelectReservation.reservation (Abi.fast_args (site_args s)) <= stack_slack - 16;
  supported : SelectIndirectWords.supported (site_args s);
  returns : In (fn_ret f) [RVoid;RClass W;RClass L;RClass P;RClass Single;RClass Double];
  compatible : compatible_result (fn_ret f) (Abi.result_ret (site_result s));
@@ -122,7 +122,7 @@ Proof.
  assert (Hit:LinkedPacket.matched s f = true) by (unfold LinkedPacket.matched;rewrite Sig,Public;apply Z.eqb_refl).
  constructor; [exact Hit|exact Name|exact Free| | | | | |].
  - intros ds E. rewrite E in Tuple. discriminate.
- - now apply Z.eqb_eq.
+ - now apply Z.leb_le.
  - apply Forall_forall. rewrite forallb_forall in Args. intros a M. specialize (Args _ M).
    clear -Args. destruct (SelectPacket.arg_class a);simpl in *;intuition discriminate.
  - destruct (fn_ret f) as [[]| | |];simpl in Allowed;try discriminate;simpl;auto 8.

@@ -85,7 +85,7 @@ Theorem run os (a : addresses (rt A) (output_lines os)) (route:routing a) c priv
   SelectRouting.reaches route c start initial ->
   channel_exit md os resume (lc_callers l) (SelectWindows.finish os x) ->
   resume_suffix md os (hit + List.length send)%nat ->
-  (forall st m, let next := resume_at l call m st in channel_window md os (lc_frame next) (lc_callers next) rc (channels_of out) 0 (hit + List.length send)%nat /\
+  (forall st m, let next := resume_at l call m st in channel_window md os (lc_frame next) (lc_callers next) rc (channels_of out) (SelectReservation.reservation (Abi.fast_args args)) (hit + List.length send)%nat /\
     exists y, SelectDriver.site os md y next (hit + List.length send)%nat) ->
   run_by route (OutsideStep:=E) BufferEntry.owned (BufferedBase.checked E w ge) ge lo (cuts os md)
     (BufferedBase.either w md os a how E ge route c) c false before start initial.
@@ -99,8 +99,7 @@ Proof.
   destruct (PacketCrossInputs.inputs raw locate V providers marks _ ptr i D os a x ord eb pos op idx out p0 sig size cells need results call c priv l parent xs how
     Need On Act Dec Item Current Program Facts Reach Site Args) as (Fits & Types & Len & Mixed).
   destruct (CallerTag.split raw locate V providers marks _ ptr i D os x ord eb pos op idx out p0 sig size cells need results call j base Need On Act Dec Res Pin Diff Owner Absent)
-    as (Zero & tag & entry & Obj & Match).
-  fold args in Zero.
+    as (Room & tag & entry & Obj & Match).
   destruct (linked_fast w _ Honest n tag entry Obj) as (b0 & generic & Lower & _ & _ & Read).
   rewrite Pin in Lower. injection Lower as <-.
   destruct (linked_functions _ _ Honest _ _ Pin) as [Link Header].
@@ -128,17 +127,22 @@ Proof.
     destruct (Z.eqb_spec tag sig) as [Same|Mismatch].
     + destruct (Match Same) as (q & b & Loc & Away & Table & Find & Route & Symbol & Addr & Good). subst tag.
       refine (PacketSendFast.fast_segment w md os a ge route c priv parent u l hit pl rc aux base _ (R u) args xs zs _ Ready Anchor2 Back' Live At Plan Ctx Framed Slot Range Word Given _ Send _ _).
-      * rewrite Zero. unfold stack_slack. lia.
+      * exact Room.
       * intros h H. apply Inside. unfold hit,send in *. lia.
-      * intros pc v t EndPC Hist (_ & Map & BP & Regs) SP _ Bytes Packet Line Quiet.
-        rewrite Zero,Z.add_0_r in SP. destruct (Read _ _ Hist) as (Access & Target & _ & Tag & _).
+      * intros pc v t EndPC Hist (_ & Map & BP & Regs) SP Bytes _ Packet Line Quiet.
+        destruct (Read _ _ Hist) as (Access & Target & _ & Tag & _).
         assert (Base : get_reg S64 RSI t = base).
         { unfold t,prepare_fast. rewrite get_set_reg_same by easy. apply wrap_small. pose proof (proj1 Header). change (0 <= base < 2^64). lia. }
         fold send in EndPC. rewrite <- EndPC in Window,Suf.
-        assert (Test : nth_error code (S pc) = Some (ins "test" "b" [imm 1; reg "al"])).
+        assert (Test : FastEvent.result_guard code pc args).
         { pose proof (proj1 (proj1 (Window (lf_store lf) (lc_mem l)))) as Here.
-          rewrite <- Nat.add_0_r at 1. apply Here. destruct (channels_of out); reflexivity. }
-        assert (Bound : (S pc < List.length code)%nat) by (apply nth_error_Some; congruence).
+          intros h op' AtOp. apply Here. unfold SelectReservation.release in AtOp |- *.
+          destruct (_ >? _) in AtOp |- *; destruct h as [|[|[|h]]]; try discriminate;
+            destruct (channels_of out); exact AtOp. }
+        assert (Bound : (S pc < List.length code)%nat).
+        { apply nth_error_Some. specialize (Test 0%nat). rewrite Nat.add_0_r in Test.
+          unfold SelectReservation.release in Test. destruct (_ >? _) in Test;
+            specialize (Test _ eq_refl); congruence. }
         set (off := (pc-start)%nat).
         assert (Eq : pc = (SelectDriver.start os x + off)%nat) by (fold start; unfold off,hit in *; lia).
         assert (Offset : (off < List.length (emitted x))%nat).
@@ -150,7 +154,7 @@ Proof.
         refine (PacketMatch.run raw locate units relocate V providers library provide marks root first Gates Linked Services i D os a route c priv l call j base sig pc t x off
           ord eb pos op idx out p0 size cells need results parent u pl rc out xs zs q b Listing Policy Called Cut Trace Actual Laws Facts Anchor2 (conj Valid (conj Plain (conj Reads Env)))
           Ready Honest Reach Replay Outside Origin At Back' Live Control Cells Member Suffix Plan Ctx Framed Depth Home Res Act Dec Res Pin Diff Owner Tag Built Item On Eq Here
-          Given Base Hist Map SP _ (Bytes Zero) BP _ Bound Line (Packet _) Obj ActualWord _ Table Find Route Symbol Good (proj2 (FastEvent.guard_zero _ _ _ Zero) Test) Suf Window).
+          Given Base Hist Map SP _ Bytes BP _ Bound Line (Packet _) Obj ActualWord _ Table Find Route Symbol Good Test Suf Window).
         -- change (get_reg S64 RDI (set_reg S64 RDI (tls parent) v) = tls parent). rewrite get_set_reg_same by easy. apply wrap_wrap.
         -- intros r _. destruct r; apply Regs.
         -- fold files. unfold foreign,FunctionImage.destination,FunctionImage.lookup.

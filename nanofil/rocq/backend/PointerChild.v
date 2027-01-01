@@ -40,7 +40,8 @@ Qed.
 Lemma fast i D c how p u j q site b xs ys m F thread d :
   let A := files i in let B := files j in let w := active_world V i D in
   let k := address_of (addr A) (S p) in let child := invoke b ys m u k in
-  entry i D c how -> pushable files i p u -> i <> j -> unique_line files locate i (S p) -> limit u <= stack u ->
+  entry i D c how -> pushable files i p u -> i <> j -> unique_line files locate i (S p) ->
+  limit u <= stack u + SelectReservation.reservation (Abi.fast_params (fn_params (callee b))) ->
   FastEvent.fast_ask_roots extra L w A B c how site b xs ys m p u F thread d q ->
   child_account files V L first extra j child BufferedOrigin.ordinary -> called j d child BufferedOrigin.ordinary ->
   SelectReturn.caller_pc (call_machine child) = k /\ locate k = Some (i,S p) /\ BufferedOrigin.buffered child = false /\ entry j d child BufferedOrigin.ordinary.
@@ -90,23 +91,26 @@ Hypothesis Envs : LinkedRows.environments L.
 Lemma push log i p u j q v rest D c how :
   Push.crossing files locate relocate start first (BufferedOrigin.lender first) log i p u j q v ->
   explains_extended_roots (extra:=extra) files locate units relocate V L start first log rest i i D c how -> entry i D c how ->
-  pushable files i p u -> unique_line files locate i (S p) -> limit u <= stack u ->
-  HitCursor.tag_checked files locate V L i u -> Push.fast (extra:=extra) files locate relocate V L first inv i p u j q v rest D c how.
+  pushable files i p u -> unique_line files locate i (S p) ->
+  JointInvariant.checked raw locate V providers i u -> Push.fast (extra:=extra) files locate relocate V L first inv i p u j q v rest D c how.
 Proof.
-  intros (Run & _ & _ & op & suf & args & h & At & Step) Parent Entry Room Unique Floor Tag d child receive Event Account.
+  intros (Run & _ & _ & op & suf & args & h & At & Step) Parent Entry Room Unique Tag d child receive Event Account.
   destruct Event as [i D c how p u j q site b xs ys m F thread d A B w k C Route Ask].
   pose proof Ask as (_ & _ & _ & _ & _ & _ & (_ & _ & Label) & (t & _ & _ & Lower & Obj & Word) & _ & Addr & Conv &
     (_ & _ & _ & [Prov _] & Line & _) & _ & _ & Scalar).
   unfold A in Line. rewrite Line in At. injection At as <- <- <-.
   destruct (HitMachine.crossing files locate relocate i _ _ _ _ _ _ Step) as (_ & _ & Pushed & Ne & Where).
-  assert (Match : compatible_result (fn_ret (callee b)) (Abi.result_ret (site_result site))).
-  { destruct Tag as (o & names & exact & ret & args & tag & Agree & Complete & CheckTag & Sig & Value).
+  assert (Both : compatible_result (fn_ret (callee b)) (Abi.result_ret (site_result site)) /\
+    limit u <= stack u + SelectReservation.reservation (Abi.fast_params (fn_params (callee b)))).
+  { destruct Tag as (o & names & ret & args & tag & Agree & Complete & CheckTag & Sig & Value & Enough).
     rewrite Value in Word. subst t. rewrite Addr in Where.
     pose (s := mkCallSite (site_label site) ret (site_name site) args (site_rest site) (site_jump site)).
-    destruct (Hit.sound files o V locate i L exact names s tag _ j q Agree CheckTag (Complete _ _ Lower) Sig Obj Where Ne)
+    destruct (Hit.sound files o V locate i L true names s tag _ j q Agree CheckTag (Complete _ _ Lower) Sig Obj Where Ne)
       as (b' & Tab' & _ & _ & _ & _ & OK).
     pose proof Ask as (_ & _ & _ & _ & Tab & _). change (table A (site_name site) = Some b') in Tab'.
-    rewrite Tab in Tab'. injection Tab' as <-. exact (HitCursor.compatible _ _ _ _ (Hit.returns _ _ OK) Scalar Conv). }
+    rewrite Tab in Tab'. injection Tab' as <-. split; [exact (HitCursor.compatible _ _ _ _ (Hit.returns _ _ OK) Scalar Conv)|].
+    rewrite (proj1 (SelectIndirectWords.matching_layout _ _ (Hit.words _ _ OK))). exact Enough. }
+  destruct Both as [Match Floor].
   change (v = call_machine C) in Pushed. subst v.
   assert (Reached : called j d C BufferedOrigin.ordinary).
   { exists (into i p u j q::log),((Suspend i (S p) D c (FastEvent.fast_receives_roots extra L A B w d F C k site xs m),how)::rest),q.

@@ -54,8 +54,9 @@ Lemma transfer B k os x off l p u j q d site b xs ys F thread :
   ptr i os x = true -> p = (SelectDriver.start os x + off)%nat -> nth_error (emitted x) off = Some fast_line ->
   PointerCut.cut (extra:=extra) raw V providers i D how c l site xs ->
   ImageExtended.body_edge files L i j -> foreign files locate relocate i fast_line u = Some (j,q) ->
-  pushable files i p u -> unique_line files locate i (S p) -> limit u <= stack u ->
-  HitCursor.tag_checked files locate V L i u ->
+  pushable files i p u -> unique_line files locate i (S p) ->
+  limit u <= stack u + SelectReservation.reservation (Abi.fast_params (fn_params (callee b))) ->
+  JointInvariant.checked raw locate V providers i u ->
   FastEvent.fast_ask_roots extra L w A (files j) c how site b xs ys (lc_mem l) p u F thread d q ->
   compatible_result (fn_ret (callee b)) (Abi.result_ret (site_result site)) ->
   (forall t o z, SelectCrossProtect.slots_at (BufferedOrigin.lender c) t ->
@@ -70,7 +71,7 @@ Proof.
     (_ & _ & _ & [Prov _] & Line & _ & Enter) & Guard & _).
   assert (Physical : JointInvariant.physical ptr raw locate relocate V providers i D j q how c p fast_line u).
   { split; [right|split; [intros n; discriminate|auto]]. exists os,x,off. cbn zeta.
-    repeat first [assumption|split]. left. split; [reflexivity|]. split; [exact Floor|]. split; [exact Checked|].
+    repeat first [assumption|split]. left. split; [reflexivity|]. split; [exact Checked|].
     exact (FastEvent.guard_no_jump _ _ _ Guard). }
   set (base := get_reg S64 RSI u) in *.
   assert (Allow : permitted owned (addr A) (layout_of (program A)) c l u fast_line).

@@ -9,7 +9,7 @@ From Backend Require Import Asm Layout Amd64Machine Amd64Flow Amd64Procedure Amd
 From Backend Require BufferedOrigin DirectManifest NextChoice Push Spine FixedActivation SharedExit SelectReturn ImagePolicy
   DirectInventory NativeEntry PacketRoot DirectGrants StackWindow ImageHistory BufferEntry Joint LinkedIR.
 From Backend Require Import Amd64Word SelectRep SelectImport.
-From Backend Require SelectIndirectLink GenericMiss HitCursor.
+From Backend Require SelectIndirectLink GenericMiss Hit SelectReservation.
 From Backend Require PushPlan JointPolicy DirectArms GetterCut.
 Import ListNotations.
 Local Open Scope string_scope.
@@ -69,6 +69,14 @@ Definition form i D j q x u := let w := active_world V i D in
   (x = SelectIndirectLink.generic_line /\ exists n b, table (files i) n = Some b /\
     function_lower w n = Some (get_reg S64 RSI u) /\ fast_object w n = None /\
     symbol_name b = impl_symbol 0 (name_text n) /\ label_pc (code (files j)) (symbol_name b) = Some q).
+(** The same checked signature determines the packet size and the possible callees.
+    A different explanation of the same machine call must respect that size. *)
+Definition checked i u := exists owner names d args tag,
+  Hit.agreement files owner V i L /\ Hit.complete V i names /\
+  Hit.check files owner V locate i true names d args = true /\ Abi.call_signature d args = Some tag /\
+  word_at u (get_reg S64 RSI u + function_object_signature) = tag /\
+  (limit u <= stack u + SelectReservation.reservation (Abi.fast_args args))%Z.
+
 (** The caller records the instruction it reached and the space for
     its return address. On a tag match it also records the checked
     signature. On a miss the adapter must differ from a named call. *)
@@ -76,7 +84,7 @@ Definition window i j q p l u := exists os x off, let A := files i in let md := 
   Amd64Compiled.force_pieces (Regs.module_code_allocated md) = Some os /\ In x (items md) /\ ptr i os x = true /\
   p = (SelectDriver.start os x + off)%nat /\ nth_error (emitted x) off = Some l /\
   nth_error (code A) p = Some l /\ pushable files i p u /\ unique_line files locate i (S p) /\
-  ((l = fast_line /\ (limit u <= stack u)%Z /\ HitCursor.tag_checked files locate V L i u /\
+  ((l = fast_line /\ checked i u /\
       (forall out, nth_error (code A) (S p) <> Some (ins0 "jmp" [sym out]))) \/
    (l = SelectIndirectLink.generic_line /\ GenericMiss.no_named_generic_row files V i u j q)).
 Definition physical i D j q how c p x u := (form i D j q x u \/ window i j q p x u) /\

@@ -40,11 +40,12 @@ Theorem protect w md os {rt} (a : addresses rt (output_lines os)) ge c l site b 
   SelectMixed.mixed rc s u e (fun lw cap => forall A B, active_demands w md c l u A B -> home_lower w A m B u lw cap) (site_args site) xs zs ->
   HitPush.protected w F m entry /\ surviving base entry /\ SelectCrossMap.rows w md base entry (top entry) /\
   SelectMap.outer_mapped base entry /\ SelectMixed.mixed rc s u e (HitPush.roots_at w F entry m) (site_args site) xs zs /\
+  stack entry + 8 + pop <= stack base /\
   exists thread, forall ys, let child := SelectImport.invoke b ys m v k in valid_context w F child /\ registered_at w thread child F D.
 Proof.
   intros symbol base f m entry inner cs nodes F pop loan D Program Ready Honest Reach Replay Site State Locals Homes Member Suffix Plan Ctx Framed Depth Chain Count Heap Active Older Back Slots Free Room Even Map SP Thread Bytes BP Regs Given.
   destruct (SelectIndirectFrame.protect w md os a ge c l site b pl rc s u ls K ro arrays v k symbol [] true Program Ready Honest Reach Site State Locals Homes Member Suffix Plan Ctx Framed Depth Chain Count Heap Active Older Back Slots Free Room Even Map SP Thread Bytes BP Regs)
-    as (_ & Child & _ & Align & Low & Back' & Prior & Lock & Context & [thread Reg] & Typed & Apart & Meta & _ & Strict & Past & Rows & Pages & _ & _ & Live).
+    as (Saved & Child & Pos & Align & Low & Back' & Prior & Lock & Context & [thread Reg] & Typed & Apart & Meta & _ & Strict & Past & Rows & Pages & _ & _ & Live).
   fold entry in Child,Align,Low,Back',Prior,Lock,Context,Reg,Typed,Apart,Meta,Strict,Past,Rows,Pages,Live.
   destruct (chain_bounds _ _ _ _ _ _ Child) as (_ & Limit & TLS).
   pose proof (chain_links _ _ _ _ _ _ Child) as Prefix.
@@ -58,5 +59,12 @@ Proof.
   - split;[exact Past|]. split;[exact Rows|]. split;[exact Pages|]. split.
     + clear -Given Live Meta. induction Given;[constructor|now apply SelectMixed.scalar|].
       apply SelectMixed.pointer;auto. eapply home_change;[exact (H2 _ _ Live)|reflexivity|auto|auto|auto|exact Meta].
-    + exists thread. intros ys. exact (conj Context Reg).
+    + split; [|exists thread; intros ys; exact (conj Context Reg)].
+      pose proof (proj1 (chain_bounds _ _ _ _ _ _ Chain)) as High.
+      destruct (here _ _ _ _ _ _ _ _ State) as (p & z & P0 & A0 & Body).
+      change (Abi.lower_function (Abi.module_symbols md) f = Some p) in P0. rewrite Plan in P0. injection P0 as <-.
+      change (allocated_context (Abi.module_symbols md) f pl = Some z) in A0. rewrite Ctx in A0. injection A0 as <-.
+      pose proof (proj1 (call_space _ _ _ _ _ _ _ _ Ready Back Chain (body_frame _ _ _ _ _ Body)
+        (area _ _ _ _ _ _ _ _ State _ _ Plan Ctx) Framed (entry_aligned _ _ _ _ _ _ _ _ State) Depth)) as Range.
+      change (stack entry + 8 + pop = stack u) in Pos. rewrite Pos. exact (Z.le_trans _ _ _ (proj2 Range) High).
 Qed.

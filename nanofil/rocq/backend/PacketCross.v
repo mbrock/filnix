@@ -72,9 +72,6 @@ Proof.
   assert (Laws : local_objects (fn x) <> [] -> 2^47 <= fst (local_space w) /\ stable w).
   { intro Has.
     destruct (View i) as [High Stable]. split; [exact (High (ex_intro _ _ (conj Member Has)))|exact (Stable (ex_intro _ _ (conj Member Has)))]. }
-  destruct (CallerTag.split raw locate V providers marks _ ptr i D os x ord eb off op idx d p sig size cells need results call j lw
-    Need On Act Dec eq_refl Pin Diff Owner Find) as [Zero _].
-  change (SelectReservation.reservation (Abi.fast_args args) = 0) in Zero. rewrite Zero in Window.
   refine (PacketBoth.run raw locate units relocate V providers library provide marks root first Gates Linked Services i D os a route
     c inner l call j lw sig x aux _ ord eb off op idx d p size cells need results parent before u (lowered x) xs
     Listing Policy Called Cut Trace Reached Laws Facts Anchor Program Ready AtCall CallReplay Outside Origin State Back Roots _ Live Member Older Path Steps

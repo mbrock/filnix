@@ -21,7 +21,7 @@ Lemma cross L i j D origin how A B site b xs ys m p u F thread D' q :
   let c := invoke b ys m u (address_of (addr A) (S p)) in
   DirectEntry.check V root j md = true -> built B -> DirectInventory.anchor w root origin ->
   FastEvent.fast_ask_roots extra L w A B origin how site b xs ys m p u F thread D' q ->
-  FixedSender.ready w (program A) origin how -> honest w (rt A) -> limit u <= stack u ->
+  FixedSender.ready w (program A) origin how -> honest w (rt A) -> limit u <= stack u + reservation (fast_params (fn_params (callee b))) ->
   8 <= stack u -> DirectInventory.pending t md c -> local_requirements t md c ->
   cross_file_entry t md origin c /\ DirectInventory.anchor (active_world V j D') root c.
 Proof.

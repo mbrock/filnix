@@ -58,12 +58,12 @@ Proof.
   unfold Push.handlers. split; [|split; [|split; [|split; [|split; [|split; [|split; [|split]]]]]]].
   - intros s b xs m F t d n child _ (_ & _ & _ & _ & _ & _ & E & _). rewrite At in E. destruct Line as [->| ->]; discriminate.
   - intros s b xs m F t d child [[_ [E [[out Jump] _]]] _]. rewrite At in E.
-    destruct Kind as [(_ & _ & _ & Next)|[-> _]]; [exfalso; exact (Next out Jump)|discriminate].
+    destruct Kind as [(_ & _ & Next)|[-> _]]; [exfalso; exact (Next out Jump)|discriminate].
   - intros s b xs m F t d r child (Row & Fast & _ & Pin & _ & _ & _ & E & _) _ _ (_ & _ & _ & Label & Pc).
     destruct Kind as [[-> _]|[_ Away]]; [rewrite At in E; discriminate|exfalso;exact (Away _ _ Row Pin Fast Label Pc)].
   - intros n receive a _ E Form. rewrite At in E. injection E as <-. destruct Line as [->| ->]; discriminate Form.
-  - destruct Kind as [(_ & Floor & Tag & _)|[-> _]].
-    + exact (PointerChild.push (extra:=extra) raw locate units relocate V providers start first PlainBinding Good Laws Check Runtime ptr Linked Services Select Envs log i p u j q v rest D c how Cross Why Entry Room Unique Floor Tag).
+  - destruct Kind as [(_ & Tag & _)|[-> _]].
+    + exact (PointerChild.push (extra:=extra) raw locate units relocate V providers start first PlainBinding Good Laws Check Runtime ptr Linked Services Select Envs log i p u j q v rest D c how Cross Why Entry Room Unique Tag).
     + intros d child receive Event. destruct (ImageSeparation.fast_lines _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ Event) as [E _]. rewrite At in E. discriminate.
   - destruct Line as [->| ->]; [|exact (Miss _ _ _ _ _ _ _ _ _ _ _ Cross Why Entry Window)].
     intros d child bound receive (a & s & cfg & F & ys & words & fr & [E _] & _). rewrite At in E. discriminate.
@@ -77,7 +77,7 @@ Proof.
     + unfold foreign in Route. destruct (destination _ _ _ _ _ _) as [[k r]|]; [|discriminate]. destruct (Fin.eq_dec i k); [discriminate|]. congruence.
     + pose proof Event as (d' & a' & s' & z & F' & (_ & _ & _ & _ & _ & xs & f & symbol & sig & thread & Reach & _) & _).
       eapply PointerVisit.visit; [exact (Short _ _ _ _ _ _ _ _ _ Entry Event)|exact Reach].
-  - intros d child receive Out. exfalso. destruct Kind as [(-> & _ & _ & Next)|[-> Away]].
+  - intros d child receive Out. exfalso. destruct Kind as [(-> & _ & Next)|[-> Away]].
     + eapply ImageSeparation.outgoing_not_fast; eassumption.
     + inversion Out; subst; cbn zeta in *.
       * match goal with H : BufferedOrigin.direct_ask _ _ _ _ _ _ _ _ _ _ _ _ _ _ |- _ => destruct H as (_ & _ & _ & _ & _ & _ & E & _) end. discriminate (eq_trans (eq_sym E) At).

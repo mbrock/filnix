@@ -205,9 +205,6 @@ Proof.
          eq_refl eq_refl eq_refl eq_refl ltac:(intros; discriminate) ltac:(intros; discriminate) Only Pending Pair Plan Ctx Framed Depth Home Act Dec eq_refl
          Pin NoLink (Row D) (not_eq_sym Miss) eq_refl Built X On Code Free Placed Unique Inside Slot Aux Machine Exit Actual).
        destruct Control as (_ & Empty & Neg & _). split; [reflexivity|]. split; [exact Empty|]. split; [exact Neg|intros; discriminate]. }
-  destruct (CallerTag.split raw locate V providers marks _ ptr i D os x ord eb off op idx d p sig size cells need results call j lw
-    Need On Act Dec eq_refl Pin Diff Owner Find) as [Zero _].
-  change (SelectReservation.reservation (Abi.fast_args args) = 0) in Zero. rewrite Zero in Window.
   refine (CallerBoth.run raw locate units relocate V providers library provide marks root first Gates Linked Services i D LocalExit os a route
     c l call j lw sig x aux _ ord eb off op idx d p size cells need results parent before u (lowered x) xs
     Listing Policy Called Cut Trace Laws Program Ready AtCall CallReplay Outside Origin State Back Roots _ Live Member Older Path Steps

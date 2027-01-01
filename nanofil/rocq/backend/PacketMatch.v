@@ -10,10 +10,11 @@ From Backend Require Import SelectTerms Layout Regs Amd64Word Amd64Machine Amd64
   SelectImportResult SelectImportRoots SelectImportEntry SelectStubRoots SelectIndirectFrame
   SelectIndirectEntry SelectImportLane SelectRouting SelectCrossEdge FunctionImage ImageViews FileCuts.
 From Backend Require SelectSuspended SelectFreeLocated SelectMixed CallerHit CallerRestore PointerClass Hit
-  HitCursor Sites FastEvent SelectMixedWire SelectIndirectWords SelectRelease SelectIndirectRun
+  SelectReservation Sites FastEvent SelectMixedWire SelectIndirectWords SelectRelease SelectIndirectRun
   ImageExtended BufferedOrigin BufferedEvent Lift ExitHistory SelectRun DirectManifest NextChoice
   JointFamilies JointInvariant LibraryOffer PointerCut LiveReturn Amd64Compiled SelectDynamicForm.
 From Backend Require PacketAdmit PacketProtect PacketFastBack FixedSender BufferedBase BufferedPush BufferEntry Ledger SelectProjection SelectContext.
+From Backend Require BufferedScan.
 Import ListNotations.
 Local Open Scope Z_scope.
 Section Run.
@@ -68,8 +69,8 @@ Theorem run os (a : addresses (rt A) (output_lines os)) (route:routing a) c priv
   pc = (SelectDriver.start os x + off)%nat -> nth_error (emitted x) off = Some fast_line ->
   SelectMixed.mixed rc parent u (view pm (lf_store lf)) R args xs zs ->
   get_reg S64 RSI v = base -> represents_memory w v (lc_mem l) ->
-  mapped v = mapped u -> stack v = stack u -> tls v = tls parent ->
-  bytes v = bytes u -> get_reg S64 RBP v = get_reg S64 RBP u ->
+  mapped v = mapped u -> stack v + SelectReservation.reservation (Abi.fast_args args) = stack u -> tls v = tls parent ->
+  (forall x, x < stack v \/ stack u <= x -> bytes v x = bytes u x) -> get_reg S64 RBP v = get_reg S64 RBP u ->
   (forall r, In r callee_saved_hregs -> get_reg S64 (home_register r) v = get_reg S64 (home_register r) u) ->
   (S pc < length code)%nat -> nth_error code pc = Some fast_line ->
   SelectMixedWire.packet (Abi.fast_args args) zs entry (stack entry + 8) ->
@@ -78,7 +79,7 @@ Theorem run os (a : addresses (rt A) (output_lines os)) (route:routing a) c priv
   table A n = Some b -> find_fn (env (files j)) n = Some (Semantics.Defined (callee b)) ->
   direct_route L A (files j) call b q -> symbol_name b = impl_symbol sig (name_text n) -> Hit.good call (callee b) ->
   FastEvent.result_guard code pc args -> resume_suffix md os (S pc) ->
-  (forall st m, let next := resume_at l call m st in channel_window md os (lc_frame next) (lc_callers next) rc (channels_of dest) 0 (S pc) /\
+  (forall st m, let next := resume_at l call m st in channel_window md os (lc_frame next) (lc_callers next) rc (channels_of dest) (SelectReservation.reservation (Abi.fast_args args)) (S pc) /\
     exists y, SelectDriver.site os md y next (S pc)) ->
   run_by route (OutsideStep:=E) BufferEntry.owned (BufferedBase.checked E w ge) ge lo (cuts os md)
     (BufferedBase.either w md os a how E ge route c) c false l pc v.
@@ -87,7 +88,7 @@ Proof.
     State Back (K & ro & arrays & Heap & Homes & [Active _] & Older & Slots & Lock) Control LocalState Member Suffix Plan Ctx
     Framed Depth Home Res Act Dec BindingOk Pin Diff Owner Tag Built Item On Eq At Given Base Hist Map SP Thread Bytes BP Regs Bound Line
     Send Obj Word Foreign Table Find Route Symbol Good Guard Return Window.
-  destruct Good as [Matched Name Ordinary Scalar Zero Supported Allowed Match Params].
+  destruct Good as [Matched Name Ordinary Scalar Max Supported Allowed Match Params].
   pose proof Gates as (_ & _ & _ & _ & _ & _ & _ & (_ & _ & _ & _ & Need) & _).
   destruct (Need (ex_intro _ i (ex_intro _ os (ex_intro _ x On)))) as (T & _ & _ & Lower & _ & Full).
   pose proof (proj1 (Full i os x On)) as Ok. unfold Sites.full,Sites.check in Ok. do 2 apply andb_true_iff in Ok as [Ok _].
@@ -95,24 +96,24 @@ Proof.
   unfold Sites.site_ok in Ok. apply andb_true_iff in Ok as [_ Ok]. rewrite Act,Dec,<- BindingOk in Ok.
   destruct (Abi.call_signature _ _) as [actual|] eqn:Sig; [|discriminate].
   rewrite !andb_true_iff in Ok. destruct Ok as [[[[Equal _] _] Hits] _]. apply Z.eqb_eq in Equal. subst actual.
-  assert (Checked : HitCursor.tag_checked files locate V L i v).
-  { do 6 eexists. split; [exact (PointerClass.agreement raw V providers i)|]. split; [exact (PointerClass.complete V T i Lower)|].
-    split; [exact Hits|]. split; [exact Sig|]. rewrite Base. exact Tag. }
   destruct (linked_fast w _ Honest n sig _ Obj) as (addr0 & gen & Lower0 & _ & _ & Read).
   rewrite Pin in Lower0. injection Lower0 as <-. pose proof (proj1 (Read _ _ Hist)) as Access.
   pose proof (proj1 (proj2 Cut)) as Site.
   destruct (suspended_at _ _ _ _ _ _ _ _ State) as (ls & Chain & Count).
   destruct (SelectIndirectWords.fast_values _ _ _ _ _ _ _ _ _ _ Given Supported Allowed Match Params) as (ys & Conv & Sent).
   set (key := symbol_name b). set (inner := mkFunctionCall key (callee b) ys (lc_mem l) entry).
-  assert (Amount : SelectRelease.packet_bytes inner = 0) by exact (eq_trans (proj1 (SelectIndirectWords.matching_layout _ _ Params)) Zero).
+  assert (Amount : SelectRelease.packet_bytes inner = SelectReservation.reservation (Abi.fast_args args))
+    by exact (proj1 (SelectIndirectWords.matching_layout _ _ Params)).
+  destruct (SelectMixedWire.wire_layout (Abi.fast_args args)) as (_ & _ & Even & Nonneg & _).
+  assert (Room : 0 <= SelectRelease.packet_bytes inner <= stack_slack - 16) by (rewrite Amount; exact (conj Nonneg Max)).
   destruct (PacketProtect.protect w md os a ge c priv l call b pl rc parent u ls K ro arrays v k key ys true Program Ready (BufferedBase.prior _ _ _ _ Ready) Honest Reach
     (SelectFreeLocated.invocation _ _ _ _ Site) State LocalState Homes Member Suffix Plan Ctx Framed Depth Chain Count Heap Active Older Back Slots Lock
-    ltac:(fold entry inner; rewrite Amount; unfold stack_slack; lia) ltac:(fold entry inner; now rewrite Amount) Map
-    ltac:(fold entry inner; now rewrite Amount,Z.add_0_r) Thread ltac:(intros; now rewrite Bytes) BP Regs)
+    Room ltac:(fold entry inner; now rewrite Amount) Map
+    ltac:(fold entry inner; now rewrite Amount) Thread Bytes BP Regs)
     as (Saved & Child & Pos & Align & Low & Back' & Prior & Clear & Links & Context & [thread Reg]
       & Typed & Apart & Meta & Away & Frames & Preserved & Strict & Past & Rows & Pages & Live).
   fold entry in Saved,Child,Pos,Align,Low,Back',Prior,Clear,Context,Reg,Typed,Meta,Away,Live.
-  fold inner in Pos. rewrite Amount in Pos.
+  fold inner in Pos.
   pose proof (SelectMixed.mixed_values _ _ _ _ _ _ _ _ ge Given) as Args.
   set (J := SelectCrossMap.live w K entry (lc_mem l)) in Live.
   assert (Packet : SelectMixed.mixed rc parent u (view pm (lf_store lf)) (home_lower w J (lc_mem l) ro u) args xs zs).
@@ -122,8 +123,12 @@ Proof.
   assert (Nonnegative : 0 <= stack entry) by (apply (proj1 (get_reg_range S64 RSP entry))).
   pose proof (proj1 (BufferedBase.private_root _ _ _ _ Ready)) as Less. fold outer in Less.
   pose proof (proj1 (chain_bounds _ _ _ _ _ _ Chain)) as High. fold outer in High,Low.
-  pose proof Saved as (_ & _ & [Above _] & _).
-  assert (Fit : stack entry + 8 + SelectRelease.packet_bytes inner <= stack outer) by (rewrite Amount; lia).
+  destruct (here _ _ _ _ _ _ _ _ State) as (p & z & P0 & A0 & Body).
+  change (Abi.lower_function (Abi.module_symbols md) f = Some p) in P0. rewrite Plan in P0. injection P0 as <-.
+  change (allocated_context (Abi.module_symbols md) f pl = Some z) in A0. rewrite Ctx in A0. injection A0 as <-.
+  destruct (BufferedPush.call_space _ _ _ _ _ _ _ _ _ Ready Back Chain (body_frame _ _ _ _ _ Body)
+    (area _ _ _ _ _ _ _ _ State _ _ Plan Ctx) Framed (entry_aligned _ _ _ _ _ _ _ _ State) Depth) as (Range & Floor & _).
+  assert (Fit : stack entry + 8 + SelectRelease.packet_bytes inner <= stack outer) by lia.
   destruct (PacketAdmit.admit_indirect w md ge a c priv l call b pc (frame_link rc parent::ls) K ro arrays v key ys thread _
     rc parent u _ zs true Program Facts Ready Reach Replay Bound Line (ex_intro _ xs Packet)
     (conj Params (conj Adapted (conj Send Fit))) Child Low Align Back' Prior Clear Context Reg Typed Apart Meta Strict Past Rows Pages)
@@ -145,24 +150,33 @@ Proof.
     split; [exists sig; exact (conj Sig (conj Symbol (conj Pin (conj Obj Tag))))|].
     exact (conj Access (conj Word (conj Conv (conj (conj Cont (conj Bound (conj Valid (conj Source (conj Line (conj Wire Enter))))))
       (conj Guard (conj Registered Scalar)))))). }
-  destruct (here _ _ _ _ _ _ _ _ State) as (p & z & P0 & A0 & Body).
-  change (Abi.lower_function (Abi.module_symbols md) f = Some p) in P0. rewrite Plan in P0. injection P0 as <-.
-  change (allocated_context (Abi.module_symbols md) f pl = Some z) in A0. rewrite Ctx in A0. injection A0 as <-.
-  destruct (BufferedPush.call_space _ _ _ _ _ _ _ _ _ Ready Back Chain (body_frame _ _ _ _ _ Body)
-    (area _ _ _ _ _ _ _ _ State _ _ Plan Ctx) Framed (entry_aligned _ _ _ _ _ _ _ _ State) Depth) as (_ & Floor & _ & Push & _).
+  destruct (chain_bounds _ _ _ _ _ _ Chain) as (_ & EqLimit & EqTLS).
+  destruct (BufferedBase.private_root _ _ _ _ Ready) as (_ & _ & Th0 & Lim0 & _).
+  destruct (BufferedBase.limits _ _ _ (BufferedBase.public _ _ _ _ Ready)) as (_ & ApartTLS & _).
+  rewrite Th0 in EqTLS. rewrite Lim0 in EqLimit. fold outer in EqTLS,EqLimit,ApartTLS.
+  assert (Enough : limit v <= stack v + SelectReservation.reservation (Abi.fast_args args)).
+  { rewrite SP.
+    assert (Same : limit v = limit parent).
+    { unfold limit at 1. rewrite Thread, <- (SelectInv.current_limit _ _ _ _ _ _ _ _ State).
+      apply Amd64Memory.read_at_agree. intros byte Index. apply Bytes. change (0 <= byte < 8) in Index. lia. }
+    lia. }
+  assert (Checked : JointInvariant.checked raw locate V providers i v).
+  { do 5 eexists. split; [exact (PointerClass.agreement raw V providers i)|]. split; [exact (PointerClass.complete V T i Lower)|].
+    split; [exact Hits|]. split; [exact Sig|]. split; [rewrite Base; exact Tag|exact Enough]. }
   apply as_tree. rewrite Policy.
   refine (CallerHit.transfer raw locate units relocate V providers library provide marks root first Gates Linked Services i D _ c (BufferedBase.checked E w ge) _ _ BufferEntry.owned
     _ k os x off l pc v j q childD call b xs ys F thread Listing eq_refl Called (or_intror eq_refl) _ Built Item On Eq At Cut Edge Foreign _ One _ Checked Ask Match _).
   - fold outer. lia.
-  - unfold pushable. fold files A. rewrite Listing. split; [exact Bound|]. split; [lia|]. unfold accessible. now rewrite Map,SP.
-  - unfold limit at 1. rewrite Thread,SP,Bytes. change (word_at u (tls parent) <= stack u). now rewrite (SelectInv.current_limit _ _ _ _ _ _ _ _ State).
+  - unfold pushable. fold files A. rewrite Listing. split; [exact Bound|]. split; [lia|]. unfold accessible. rewrite Map.
+    eapply BufferedScan.stack_word; [exact (BufferedBase.public _ _ _ _ Ready)|exact Back|fold outer; lia|fold outer; lia].
+  - rewrite (proj1 (SelectIndirectWords.matching_layout _ _ Params)). exact Enough.
   - intros t o m _ Delivery Paid _.
     destruct (PointerCut.live raw V providers i locate units relocate library provide marks root first D c _ l call xs Gates Called Cut Ordinary) as (_ & _ & Waiting).
     destruct (LiveReturn.resume raw V providers i D c l call xs _ m Waiting Paid) as [Reserve Keep].
     destruct Paid as (Safe & Payment & _).
     destruct (PacketFastBack.back L w md os a ge route c priv l call b xs ys o m parent u pl rc ls K ro arrays k entry key t dest (S pc) (env (files j))
       Facts Anchor Links Preserved Program Ready Honest Reach Replay Outside Origin Control Reserve Trace Actual Laws Plan Ctx Framed Home Res State Back Saved Pos Child Prior Away Frames
-      Site LocalState Args Ordinary Keep Context Delivery Safe Payment Match Amount Return (fun st => Window st m)) as (next & Step & Done).
+      Site LocalState Args Ordinary Keep Context Delivery Safe Payment Match Room Return ltac:(fold inner; rewrite Amount; exact (fun st => Window st m))) as (next & Step & Done).
     exists next. split; [now apply rt_step|]. destruct Return as (y & Y & InR & _).
     assert (Stop : cuts os md (S pc) = true).
     { apply existsb_exists. exists y. split; [exact Y|]. apply existsb_exists. exists (S pc). split; [now right|apply Nat.eqb_refl]. }

@@ -91,7 +91,7 @@ Definition site_ok os x := SelectFamilies.fam_dynamic_for true (program A) x &&
   | Instruction _ _ _ op => match SelectDynamicForm.decode op with
     | Some (_,out,_,tag,args,_,_,_,_) => let d := SelectImportLane.binding_of (context x) out in
       match Abi.call_signature d args with
-      | Some actual => (actual =? tag) && (SelectReservation.reservation (Abi.fast_args args) =? 0) &&
+      | Some actual => (actual =? tag) && (SelectReservation.reservation (Abi.fast_args args) <=? SelectRep.stack_slack - 16) &&
         OutsideRow.misses (at_file V i) T d args && Hit.check files owner V locate i true names d args &&
         forallb (row d args tag) names
       | None => false end

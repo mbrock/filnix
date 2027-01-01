@@ -25,7 +25,7 @@ Lemma split i D os x ord eb pos op idx out p sig size cells need results s j bas
   SelectDynamicForm.decode op = Some (idx,out,p,sig,site_args s,size,cells,need,results) ->
   site_result s = SelectImportLane.binding_of (context x) out ->
   function_lower w n = Some base -> i <> j -> owner n = Some j -> find_fn (env A) n = None ->
-  SelectReservation.reservation (Abi.fast_args (site_args s)) = 0 /\
+  0 <= SelectReservation.reservation (Abi.fast_args (site_args s)) <= SelectRep.stack_slack - 16 /\
   exists tag entry, fast_object w n = Some (tag,entry) /\
   (tag = sig -> exists q b, locate entry = Some (j,q) /\ line_at (addr A) entry = None /\
     table A n = Some b /\ find_fn (env (files j)) n = Some (Semantics.Defined (callee b)) /\
@@ -39,8 +39,10 @@ Proof.
   unfold Sites.full,Sites.check,Sites.site_ok in Ok. do 2 apply andb_true_iff in Ok as [Ok _].
   apply andb_true_iff in Ok as [_ Ok]. rewrite Act,Dec,<- Res in Ok.
   destruct (Abi.call_signature _ _) as [actual|] eqn:Sig; [|discriminate].
-  rewrite !andb_true_iff in Ok. destruct Ok as [[[[Eq Zero] _] Hits] Rows].
-  apply Z.eqb_eq in Eq. subst actual. split; [now apply Z.eqb_eq|].
+  rewrite !andb_true_iff in Ok. destruct Ok as [[[[Eq Room] _] Hits] Rows].
+  apply Z.eqb_eq in Eq. subst actual. split.
+  { destruct (SelectMixedWire.wire_layout (Abi.fast_args (site_args s))) as (_ & _ & _ & Pos & _).
+    split; [exact Pos|now apply Z.leb_le]. }
   apply forallb_forall with (x:=n) in Rows; [|exact InNames].
   unfold Sites.row in Rows. fold owner files in Rows. rewrite Owner in Rows.
   destruct (find_fn (env (files j)) n) as [[f|]|] eqn:Find; try discriminate.
