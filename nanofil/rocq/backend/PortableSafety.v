@@ -139,9 +139,9 @@ Definition scanned_safe := safe_by true.
 (** A runtime that protects every frame within the entry stack can use
     one contract for the entry file, named calls and indirect calls.
     Each child's history puts its registered bytes inside that stack. *)
-Corollary on_stack index ks e fs gs marker os functions sample :
+Corollary on_stack_by nested index ks e fs gs marker os functions sample :
   EntryLinked.select (LinkedSafety.modules image (Ownership.number count start)) index = Some (f,label) ->
-  PortableStart.check image choices runtime V start ok data hs storage v label f n a abort shared
+  PortableStart.check_by image choices runtime V start ok nested data hs storage v label f n a abort shared
     extra ks e fs gs marker os functions sample = true ->
   LocalStartup.preserved raw units relocate V names v ->
   IndirectStartup.preserved raw V names T request v -> RemoteFixedSite.preserved raw V names T request ptr v ->
@@ -164,12 +164,15 @@ Corollary on_stack index ks e fs gs marker os functions sample :
 Proof.
   intros Selected Checked Preserve Held More Clear Reply Agree Pages Issued Rep Lock Empty Provider Stable Additional Keep
     Library Stack Maps Loans.
-  refine (safe index ks e fs gs marker os functions sample Selected Checked Preserve Held More
+  refine (safe_by nested index ks e fs gs marker os functions sample Selected Checked Preserve Held More
     (fun _ _ _ _ => PointerRuntime.on_stack (extra:=extra) raw locate units relocate V names start first Stack)
     Clear Reply Agree Pages Issued Rep Lock Empty Provider Stable Additional Keep Library _ Maps Loans
     (LinkedStack.child (extra:=extra) raw units V names locate relocate start first Stack)).
   intros _ _. exact (Stack start (registered_frame w) (fun x X => or_introl X)).
 Qed.
+
+Definition on_stack := on_stack_by false.
+Definition scanned_on_stack := on_stack_by true.
 
 (** The loader checks every byte of each requested word. If the runtime
     keeps those bytes mapped and unchanged, all four kinds of lookup
@@ -209,9 +212,9 @@ Qed.
 (** The loader can omit the words that the runtime already fixes for
     registered functions. It still checks the remaining addresses, such
     as the private word that a variadic adapter reads. *)
-Corollary residual_slots index ks e fs gs marker os functions sample fixed :
+Corollary residual_slots_by nested index ks e fs gs marker os functions sample fixed :
   EntryLinked.select (LinkedSafety.modules image (Ownership.number count start)) index = Some (f,label) ->
-  PortableStart.check image choices runtime V start ok data hs storage v label f n a abort shared
+  PortableStart.check_by image choices runtime V start ok nested data hs storage v label f n a abort shared
     extra ks e fs gs marker os functions sample = true ->
   FixedSlots.check fixed (FixedSlots.remaining w (map fst names)
     (FixedSlots.inventory raw units relocate V names T request ptr)) = true ->
@@ -238,7 +241,10 @@ Proof.
   pose proof (Stack start (registered_frame w) (fun x X => or_introl X)) as Honest.
   destruct (FixedSlots.from_words raw units relocate V names T request ptr v
     (FixedSlots.residual w _ (map fst names) _ v m fixed Honest Rep Slots Fixed)) as (Keep & Preserve & Held & More).
-  exact (on_stack index ks e fs gs marker os functions sample Selected Checked Preserve Held More
+  exact (on_stack_by nested index ks e fs gs marker os functions sample Selected Checked Preserve Held More
     Clear Reply Agree Pages Issued Rep Lock Empty Provider Stable Additional Keep Library Stack).
 Qed.
+
+Definition residual_slots := residual_slots_by false.
+Definition scanned_residual_slots := residual_slots_by true.
 End Start.
