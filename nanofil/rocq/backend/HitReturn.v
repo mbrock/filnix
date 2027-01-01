@@ -9,7 +9,7 @@ From Backend Require Import Amd64Word Amd64Machine Amd64Procedure Amd64File Sele
   SelectRuntime SelectRetained SelectMap SelectContext SelectFramed SelectFramedSafety SelectImport SelectAdmission
   SelectRebind SelectCrossProtect SelectFileExit SelectMapKeep SelectAuxKeep.
 From Backend Require Import SelectCrossRestore SelectCrossEdge FunctionImage.
-From Backend Require BufferedOrigin ColdOrigin FastEvent LinkedIR LinkedRows Ledger ExitHistory History ThroughExit.
+From Backend Require BufferedOrigin ColdOrigin FastEvent LinkedIR LinkedRows Ledger ExitHistory History ThroughExit ThroughPacket.
 Import ListNotations.
 Local Open Scope Z_scope.
 
@@ -34,9 +34,12 @@ Proof.
 Qed.
 
 (** The machine return, the linked call and the allocation history
-    all use the memory left after the callee frees its locals. *)
-Theorem through {extra} L w A B origin how s b xs ys m p u F thread D q v o last child initial :
- let E := LinkedIR.E_link_roots extra L in let k := address_of (addr A) (S p) in let c := invoke b ys m u k in
+    all use the memory left after the callee frees its locals.
+    We keep the callee's effect when we restore the caller. Only the
+    proof of the memory boundary needs the weaker linked effect. *)
+Theorem through_effect {extra} L E (Erase : LinkedIR.includes E (LinkedIR.E_link_roots extra L))
+ (Close : ThroughPacket.closes L E) w A B origin how s b xs ys m p u F thread D q v o last child initial :
+ let k := address_of (addr A) (S p) in let c := invoke b ys m u k in
  let lender := BufferedOrigin.lender origin in
  LinkedRows.environments L -> FastEvent.fast_ask_roots extra L w A B origin how s b xs ys m p u F thread D q ->
  compatible_result (fn_ret (callee b)) (Abi.result_ret (site_result s)) ->
@@ -46,7 +49,7 @@ Theorem through {extra} L w A B origin how s b xs ys m p u F thread D q v o last
  LinkedIR.accepted E (env A) s xs m (LinkedIR.observed (site_result s) o) t /\
  History.paid w m t /\ ExitHistory.trace w E initial t.
 Proof.
- intros E k c lender Envs Ask Match Space Slots Before Account [_ Done].
+ intros k c lender Envs Ask Match Space Slots Before Account [_ Done].
  destruct (Done k eq_refl) as (t & Given & Fit & Typed & Pop).
  pose proof Ask as (_ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & (_ & _ & Context & [(Valid & Source & Base & Loan & _ & Links & _) _] & _ & _ & Entry) & _ & Reg & _).
  assert (Roots:exists K, caller_roots w K (call_machine lender) (call_memory lender)).
@@ -59,10 +62,12 @@ Proof.
  pose proof (restore_by E w lender c F thread D (env B) k v o t Roots Space (fun _ => Slots) Base' Loan' Context Entry Links Reg Given) as Delivery.
  destruct Entry as (_ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & Bytes & _ & Empty & _).
  pose proof (result _ _ _ Match Typed) as Packet.
- pose proof (FastEvent.same_exit_effect _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ Ask Delivery Packet) as Effect.
- pose proof (LinkedRows.E_link_boundary_roots extra _ _ _ _ _ _ _ Envs Effect Bytes Empty Fit Packet) as Bound.
+ pose proof (FastEvent.same_exit_effect L E Close _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ Ask Delivery Packet) as Effect.
+ pose proof (LinkedRows.E_link_boundary_roots extra _ _ _ _ _ _ _ Envs (Erase _ _ _ _ _ _ Effect) Bytes Empty Fit Packet) as Bound.
  assert (Accepted : LinkedIR.accepted E (env A) s xs m (LinkedIR.observed (site_result s) o) t) by exact (conj Effect (fun _ => Bound)).
  pose proof (ThroughExit.refund _ _ _ _ _ Account Pop (LinkedIR.lifetimes _ _ _ _ Bound)) as Carry.
  pose proof (History.finish _ _ _ _ _ Carry Pop) as Paid.
  exists t. exact (conj Delivery (conj Accepted (conj Paid (ExitHistory.returned w E _ _ _ _ _ _ _ Before Accepted Paid)))).
 Qed.
+Definition through {extra} L := through_effect (extra:=extra) L _ (fun _ _ _ _ _ _ h => h)
+  (LinkedIR.compiled_return_roots extra L).

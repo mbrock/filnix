@@ -8,7 +8,7 @@ From Nanofil Require Import Term Syntax Values Memory Runtime Semantics External
 From Backend Require Import Asm Layout Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Flow
   Amd64Procedure Amd64ProcedureLoop Amd64File Gimso SelectTerms SelectRep SelectRuntime
   SelectContext SelectFramedSafety SelectImport SelectCrossEdge FunctionImage.
-From Backend Require LinkedIR LinkedExact LinkedPacket SelectPacket ImageViews BufferedOrigin Abi Amd64LoopGuard SelectReservation.
+From Backend Require LinkedIR LinkedExact LinkedPacket SelectPacket ImageViews BufferedOrigin Abi Amd64LoopGuard SelectReservation ThroughPacket.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope list_scope.
@@ -118,18 +118,18 @@ Qed.
 
 (** When the child returns, its execution supplies the linked effect.
     The call itself makes no promise that the child will return. *)
-Lemma same_exit_effect {extra} L w A B origin how site b xs ys m p u F thread D' q v raw t :
+Lemma same_exit_effect {extra} L E (Close : ThroughPacket.closes L E) w A B origin how site b xs ys m p u F thread D' q v raw t :
   fast_ask_roots extra L w A B origin how site b xs ys m p u F thread D' q ->
   let k := address_of (addr A) (S p) in
-  delivered_open_with (LinkedIR.E_link_roots extra L) F (rebind w D') (env B) (invoke b ys m u k) k v raw t ->
+  delivered_open_with E F (rebind w D') (env B) (invoke b ys m u k) k v raw t ->
   (exists zs, OpenIR.result_packet (site_result site) (LinkedIR.observed (site_result site) raw) zs) ->
-  LinkedIR.E_link_roots extra L (env A) site xs m (LinkedIR.observed (site_result site) raw) t.
+  E (env A) site xs m (LinkedIR.observed (site_result site) raw) t.
 Proof.
   intros (Hit & Name & _ & _ & _ & Found & [Route _] & _ & _ & _ & Conv & _) k
     (fr & fuel & ir & K & ro & arr & Start & Neg & Path & End & Last & _ & Clean & _) [zs Packet].
   assert (Fixed : variadic_func (callee b) = false).
-  { destruct (variadic_func (callee b)) eqn:E; [rewrite (LinkedPacket.variadic_unmatched _ _ E) in Hit; discriminate|reflexivity]. }
-  refine (LinkedIR.compiled_return_roots extra _ _ _ _ _ _ _ _ _ Route Name Found _).
+  { destruct (variadic_func (callee b)) eqn:Var; [rewrite (LinkedPacket.variadic_unmatched _ _ Var) in Hit; discriminate|reflexivity]. }
+  refine (Close _ _ _ _ _ _ _ _ Route Name Found _).
   exists ys,None,fr,fuel,ir,raw. split; [exact Conv|]. rewrite fixed_frame by exact Fixed.
   split; [exact Start|]. split; [exact Neg|]. split; [exact Path|]. split; [exact End|].
   split; [exact Last|]. split; [exact Clean|].
