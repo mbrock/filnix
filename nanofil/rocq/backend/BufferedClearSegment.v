@@ -23,7 +23,7 @@ From Backend Require Import BufferedStoreState BufferedStoreSlow BufferedStoreMo
 From Backend Require BufferedStoreRetained SelectLiveness.
 Import ListNotations.
 Local Open Scope Z_scope.
-Theorem clear_segment_by {OutsideStep : OpenIR.effect} {result : FileCall.exit_contract} (Failure : RootReport.accepts result) w md os {rt} (a : addresses rt (output_lines os)) (mode : routing a) ge rep x c inner s st locals cs b lead locs
+Theorem clear_segment_with source (proof : supplies source) {OutsideStep : OpenIR.effect} {result : FileCall.exit_contract} (Failure : RootReport.accepts result) w md os {rt} (a : addresses rt (output_lines os)) (mode : routing a) ge rep x c inner s st locals cs b lead locs
     trail rest j m fuel u K ro arrays p addr d atomic cap q n block index pc side prior :
   let f := fn x in let rc := context x in let lo := layout_of md in let pm := lo_place lo f in
   let raw := RawStorePointer 0 n (Tmp q) (pointer_effects atomic) in
@@ -53,7 +53,7 @@ Theorem clear_segment_by {OutsideStep : OpenIR.effect} {result : FileCall.exit_c
   read_temp pm st p P = Some (WPtr (mkPtr addr cap)) ->
   prepared_insts lead = [] -> prepared_insts locs = [] -> prepared_insts trail = [] ->
   In (q,A) (pm_temps pm) -> pm_home pm q = HGhost q false -> (forall k, In (q,k) (pm_temps pm) -> k = A) ->
-  reuse_at md ge l side prior -> placed_at (output_lines os) pc lines -> (forall i, (pc < i < endpc)%nat -> cut i = false) ->
+  source md ge l side prior -> placed_at (output_lines os) pc lines -> (forall i, (pc < i < endpc)%nat -> cut i = false) ->
   stored_source x n -> (forall z, local_path ge lo [] l z -> located_operands lo z) ->
   (forall last t value tag, let next := cursor f last locals cs b rest j (pointer_write atomic m addr value tag) fuel in
     local_path ge lo [] l next -> BufferedFrame.intact c inner t -> FixedSender.backed c t -> active_frame w md os a inner s next t -> resident w md c next t ->
@@ -83,7 +83,7 @@ Proof.
   destruct (saved_move a (PacketTransfer.physical c) lo first x pm s st u p addr cap Pm Saved (BufferedClearAfter.loan_bounds _ _ _ _ _ Ready (bounds_at _ _ _ _ _ _ _ _ Active))
     (or_introl Body) RoomP Bits) as [Move Fits].
   pose proof (retained_heap _ _ _ _ _ _ _ _ H) as Heap.
-  destruct (access_path ge md f st locals cs b [] locs (raw :: trail ++ rest) j m fuel p p None 0 q addr cap side 8 Write 8 prior
+  destruct (access_path_by source proof ge md f st locals cs b [] locs (raw :: trail ++ rest) j m fuel p p None 0 q addr cap side 8 Write 8 prior
     K ro arrays u base Earlier Heap Root eq_refl eq_refl Skip eq_refl
     Input Low Fits ltac:(lia) Q Class Ghost Inventory) as [Half Path].
   refine (RootAccessRun.checked_prefix_by Failure os md x a mode ge lo rep w c s first l u K ro arrays p addr d None 0 cap side 8 Write 8 pc tail
@@ -216,3 +216,7 @@ Proof.
            destruct (Z.eqb_spec y addr); [lia|]. destruct (_ && _) eqn:Test; [|now split].
            rewrite andb_true_iff,Z.leb_le,Z.ltb_lt in Test. lia.
 Qed.
+
+Definition clear_segment_by {OutsideStep : OpenIR.effect} {result : FileCall.exit_contract} (Failure : RootReport.accepts result)
+    w md os {rt} (a : addresses rt (output_lines os)) :=
+  clear_segment_with reuse_at ordinary_guard (OutsideStep:=OutsideStep) Failure w md os a.

@@ -16,7 +16,7 @@ From Backend Require SelectMap SelectSuspended LocatedCuts LocatedFrameDemand.
 From Backend Require Import SelectRouting SelectTerms SelectLiveness RootAccessPath.
 From Backend Require Import SelectStore RootAccessRun RootStoreSegment.
 From Backend Require BufferedAccess BufferedScan BufferedStore BufferedStoreRetained BufferedClearPayload BufferedClearAfter
-  ConvertedInvoke ConvertedCut ConvertedChild ConvertedDelivery ConvertedLive RemoteReplay RemoteSnapshot RemoteLoad
+  ConvertedInvoke ConvertedCut ConvertedChild ConvertedDelivery ConvertedLive RemoteReplay RemoteSnapshot RemoteStore
   MissEntry SelectForwardKeep ProviderLoan PacketTransfer BufferEntry Ledger History SelectBank FixedSender.
 Import ListNotations.
 Local Open Scope Z_scope.
@@ -230,7 +230,7 @@ Proof.
       Root Link
       (report_at w md os a c inner entry _ u K m ro (lc_frame cur) p _ slotP _ _ _ _
         Loan Thread Active Plan Ctx Body Current PI Use Bits LP)
-      (RemoteLoad.guard _ _ _ _ _ _ _ _ _ _ _ _ _ Program Entry Now Count)
+      (RemoteStore.guard _ _ _ _ _ _ _ _ _ _ _ _ _ Program Entry Now Count)
       (ProviderLoan.retained _ _ _ _ _ _ _ _ H) Sub Chain Body Room _ Placed Interior _).
     { intros next More. exact (proj1 (ConvertedLive.typed_after _ _ _ _ _ _ _ _ _ _ _ _ Program Entry Now More)). }
     intros last v addr val id obj next More Saved State Mapping Store EqId Kept Found Alive Low High.

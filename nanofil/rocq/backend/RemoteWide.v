@@ -9,7 +9,7 @@ From Backend Require Import Asm Regs Amd64Machine Amd64Flow Amd64Procedure Amd64
   Amd64Compiled Amd64Labels Amd64AuditCompiler SelectDriver Located SelectFamilies SelectInv.
 From Backend Require BufferedStoreRetained BufferedCallRow BufferedBase RemoteRows RootBridge SelectRun RemoteLoad RemoteForward BufferedPlain
   SelectAdjust SelectAddress BufferedPositionRows SelectForwardForm SelectStoreForm ImageViews FixedActivation BufferedOrigin
-  ImageExtended NativeEntry
+  ImageExtended NativeEntry SelectClearForm
   ConvertedLocal ConvertedChild ConvertedInvoke ConvertedReturn ConvertedResume ConvertedScalar ConvertedBranch ConvertedCut
   ConvertedDelivery BufferEntry MissEntry ImageLibraryLines ImageLocalBindings ImagePolicy RemoteCursor RootProvider.
 Import ListNotations.
@@ -102,7 +102,8 @@ Proof.
   - exact (SelectRuntime.pointer_stable _ _ _ Initial).
 Qed.
 
-Definition child_with_stores x := child_row x || match local_objects (fn x) with
+Definition child_with_stores x := child_row x || (SelectClearForm.fam_variable x || SelectClearForm.fam_clear x) ||
+  match local_objects (fn x) with
   | [] => SelectForwardForm.fam_forward x || SelectStoreForm.fam_store x
   | _ => false end.
 
@@ -156,15 +157,19 @@ Definition remaining := forall x l p u, site os md x l p -> reaches m c p u -> c
 Definition remaining_with_stores := forall x l p u, site os md x l p -> reaches m c p u -> cuts os md p = true ->
   ConvertedInvoke.nested E w md os a ge c ys c l p u -> child_with_stores x = false -> run false l p u.
 
-(** A caller with the payload guarantee can discharge both kinds of
-    scalar write before handing the other rows to the driver. *)
+(** The initial call supplies both write guarantees. A pointer store
+    can also call the collector, so it uses the same helper contract
+    as the original body. *)
 Lemma stores K ro words rc : force_pieces (module_code_allocated md) = Some os -> program_ok md ge ->
-  honest w rt -> BufferedStoreRetained.scalar w c -> MissEntry.entry w md c K ro call ys words rc ->
+  honest w rt -> BufferedStoreRetained.scalar w c /\ BufferedStoreRetained.pointer w c ->
+  returns_outside a c /\ BufferedBase.support w md os a m c -> MissEntry.entry w md c K ro call ys words rc ->
   unique_labels (output_lines os) = true -> remaining_with_stores -> remaining.
 Proof.
-  intros Built Program Honest Stable Ready Labels Other x l p u Site Reach Cut Child Row.
+  intros Built Program Honest [Stable Pointer] Outside Ready Labels Other x l p u Site Reach Cut Child Row.
   destruct (child_with_stores x) eqn:Test; [|exact (Other x l p u Site Reach Cut Child Test)].
   unfold child_with_stores in Test. rewrite Row in Test. cbn [orb] in Test.
+  apply orb_true_iff in Test as [Write|Test].
+  { exact (ConvertedScalar.pointer_store E w md os a m ge c ys call _ _ _ _ x l p u Honest Program Ready Built Labels Outside Pointer Write Site Reach Child). }
   destruct (local_objects (fn x)) eqn:No; [|discriminate].
   refine (ConvertedScalar.access E w md os a m ge c ys call _ _ _ _ x l p u Honest Program Ready Built Labels _ Site No Child).
   right. apply orb_true_iff in Test as [Forward|Store].

@@ -16,8 +16,7 @@ From Backend Require Import Asm Plan Layout Regs Fuse Amd64Word Amd64Memory Amd6
   RootAccessPath RootAccessRun RootLoadSegment RootPointerSegment.
 From Backend Require LocatedCuts LocatedFrameDemand ConvertedCut ConvertedDelivery RemoteSnapshot
   RemoteReplay MissEntry ConvertedLive BufferEntry PacketTransfer ProviderLoan ProviderRoot
-  SelectForwardKeep SelectPointerDemand RemoteStore BufferedClearPayload RootReuse LocatedBindings
-  LocatedMemory SelectTyped BufferBody.
+  SelectForwardKeep SelectPointerDemand RemoteStore BufferedClearPayload BufferBody.
 Import ListNotations.
 Local Open Scope Z_scope.
 
@@ -32,32 +31,6 @@ Definition accepts_by reuse x := access_family true item x && match action x wit
     | Some b => forallb (ordinary reuse) (b_insts b) | None => false end
   | _ => false end.
 Definition accepts := accepts_by false.
-
-(** The converted packet starts a typed execution. At a reused check,
-    the replay of that execution supplies the earlier capability and
-    rules out an unchecked alias failure. *)
-Lemma guard w md ge c ys call before flags0 words rc0 l side prior :
-  program_ok md ge -> MissEntry.entry w md c before flags0 call ys words rc0 ->
-  RemoteReplay.replay LinkedIR.E_boundary md ge c ys l -> prior_count side prior -> guard_at md ge l side prior.
-Proof.
-  intros Program Entry Replay Count. split; [exact Count|]. intros _ next Path.
-  pose proof (RemoteReplay.local _ _ _ _ _ _ _ _ Program (proj1 (proj1 Entry)) Replay Path) as Later.
-  pose proof (proj1 (RemoteSnapshot.pointers _ _ _ _ _ _ _ _ _ _ _ Program Entry Later)) as Past.
-  pose proof (ConvertedLive.parameters _ _ _ _ _ _ _ _ _ Entry) as Params.
-  destruct Entry as ((Member & _ & _ & Body & _) & _).
-  destruct Program as (V & Plain & Reads & Env). pose proof Env as [G Canon].
-  destruct Later as (Fit & Empty & fuel & fr & st & _ & Frame & _ & _ & Witness).
-  refine (RootReuse.current_reuse md ge next V Plain Reads Env Past Fit Empty _).
-  intro Checked. destruct (Witness Checked) as (state & Run & Link & Inv).
-  exists state. split; [exact Link|]. split; [exact Inv|].
-  assert (Initial : LocatedBindings.state_form md (mkConfig fr [] (call_memory c) fuel)).
-  { split; [exact I|exact (LocatedBindings.entry_form md _ (ys,call_arguments c) fr V Member Params Frame)]. }
-  assert (Bytes : LocatedMemory.canonical_memory (c_mem (mkConfig fr [] (call_memory c) fuel)))
-    by exact (BufferBody.memory_ok _ _ _ Body).
-  enough (LocatedMemory.canonical_memory (c_mem state) /\ LocatedBindings.state_form md state) by tauto.
-  clear -Run V G Canon Initial Bytes. induction Run; [eapply SelectTyped.import_step; eassumption|auto|].
-  destruct (IHRun1 Initial Bytes). now apply IHRun2.
-Qed.
 
 (** Both kinds of load start with the same address calculation and
     check. The raw instruction determines which result the frame saves. *)
@@ -181,7 +154,7 @@ Proof.
   assert (U : forall n k j, In (n,k) (pm_temps pm) -> In (n,j) (pm_temps pm) -> j = k).
   { rewrite Inventory. intros name cls j I J. exact (LocatedCuts.unique_class _ _ _ _ Unique J I). }
   assert (Last : prepared_insts (trail ++ extra) = []) by (unfold prepared_insts in *; now rewrite flat_map_app,Trail,Extra).
-  pose proof (guard _ _ _ _ _ _ _ _ _ _ _ _ _ Program Entry Now Count) as Earlier.
+  pose proof (RemoteStore.guard _ _ _ _ _ _ _ _ _ _ _ _ _ Program Entry Now Count) as Earlier.
   assert (HereHeap : retained_on w md c cur u K ro arrays) by (destruct Heap; now constructor).
   refine (ProviderLoan.transfer a mode E (ConvertedDelivery.returned E w ge call) ge lo c (cuts os md)
     rep (cuts os md) (fun _ H => H) false _ (start os x) u _).
