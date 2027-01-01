@@ -20,17 +20,18 @@ Local Abbreviation id := (Fin.t count).
 Lemma cross L i j D origin how A B site b xs ys m p u F thread D' q :
   let w := active_world V i D in let t := active_world V j D in let md := program B in
   let c := invoke b ys m u (address_of (addr A) (S p)) in
-  DirectEntry.check V root j md = true -> built B -> DirectInventory.anchor w root origin ->
+  DirectInventory.check (at_file V j) md (call_machine root) = true ->
+  DirectEntry.target (shared_world V) md (IFunc (callee b)) = true ->
+  In (IFunc (callee b)) md -> DirectInventory.anchor w root origin ->
   FastEvent.fast_ask_roots extra L w A B origin how site b xs ys m p u F thread D' q ->
   (FixedSender.ready w (program A) origin how \/ BufferedAccess.ready w (program A) origin) ->
   honest w (rt A) -> limit u <= stack u + reservation (fast_params (fn_params (callee b))) ->
   8 <= stack u -> DirectInventory.pending t md c -> local_requirements t md c ->
   cross_file_entry t md origin c /\ DirectInventory.anchor (active_world V j D') root c.
 Proof.
-  intros w t md c Check Built [Limit Keep] Ask Ready Honest Floor Push Cold Locals.
-  apply andb_true_iff in Check as [Test Targets].
+  intros w t md c Test Target Member [Limit Keep] Ask Ready Honest Floor Push Cold Locals.
   change (DirectInventory.check t md (call_machine root) = true) in Test.
-  destruct Ask as (_ & Named & _ & _ & _ & Found & _ & (sig & _ & Label & _ & Fast & _) & _ & _ & _ &
+  destruct Ask as (_ & Named & _ & _ & _ & _ & _ & (sig & _ & Label & _ & Fast & _) & _ & _ & _ &
       (_ & _ & _ & [(_ & _ & Base & Loan & _) _] & _ & _ & Enter) & _). fold c in Enter.
   change (fast_object (shared_world V) (site_name site) = Some (sig,address_of (addr B) q)) in Fast.
   pose proof Enter as (_ & _ & _ & _ & _ & Lim & _ & _ & State & _).
@@ -50,10 +51,8 @@ Proof.
     { intros n g flag Row. destruct (ViewTransport.row V D j i n _ Row) as [k R]. exact (published _ _ _ _ _ _ _ State _ _ _ R). }
     intros n Val. destruct (DirectInventory.values t md root Test c _ _ Cache Cold n Val) as [(g & flag & G & obj & O)|Fn];
       [left; exists g,flag,obj;auto|now right]. }
-  split; [exact Locals|]. pose proof (find_fn_in _ _ _ Found) as Member.
-  rewrite (proj1 (environment_base _ _ _ (proj2 (proj2 (proj2 Built))))) in Member.
-  split; [exact Member|]. pose proof (proj1 (forallb_forall _ _) Targets _ Member) as H.
-  cbn [DirectEntry.target] in H. rewrite Named,Fast in H. apply andb_true_iff in H as [Fixed H].
+  split; [exact Locals|]. split; [exact Member|].
+  cbn [DirectEntry.target] in Target. rewrite Named,Fast in Target. apply andb_true_iff in Target as [Fixed H].
   split; [now apply negb_true_iff in Fixed|]. destruct (function_interface _ _) as [spec|] eqn:E; [|discriminate].
   rewrite !andb_true_iff,String.eqb_eq,!Z.leb_le in H. destruct H as [[Sym Low] Fits].
   exists spec. split; [reflexivity|]. split; [exact (eq_trans Label (eq_sym Sym))|]. split; [exact Low|].
