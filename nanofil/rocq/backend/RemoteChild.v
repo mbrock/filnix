@@ -41,9 +41,7 @@ Lemma step K ro words rc x l pc u : MissEntry.entry w md c K ro call ys words rc
   exists next, lreachable ge lo l next /\ combined c next pc u /\ (remaining next < remaining l)%nat.
 Proof.
   intros Entry (X & Fn & List & Match) Inv Ok.
-  destruct (silent_spec x Ok) as (n & eb & k & idx & d & width & src & o & args & Act & SameOp & Test).
-  unfold silent_word in Test. rewrite !andb_true_iff in Test. destruct Test as [[[D S] Share] Empty].
-  destruct (emitted x) eqn:Lines; [|discriminate].
+  destruct (silent_spec x Ok) as (n & eb & k & idx & i & Act & Lines & Case).
   assert (No : resumes os md x = []) by (unfold resumes; now rewrite Lines).
   unfold matches in Match. rewrite Act in Match.
   pose proof Inv as (_ & _ & _ & Replay & _ & _ & _ & _ & _ & Begin & root & Anchor & Phase & Direct).
@@ -60,47 +58,19 @@ Proof.
     pose proof (SelectInv.here _ _ _ _ _ _ _ _ CurrentFrame) as State.
     destruct Match as [[-> At]|[Bad _]]; [|rewrite No in Bad; contradiction].
     destruct At as (b & pre & g & post & B & E & Aligned & Prefix & Pick & Point & Form).
-    set (cls := match width with Some true => W | _ => L end) in *.
-    set (i := Let d cls o args) in *.
-    assert (Src : source g = [i]) by (destruct width as [[]|]; exact Form).
+    assert (Src : source g = [i]) by (destruct Case as [d [[]|] src o args cls Same Test|]; exact Form).
     rewrite Src in Point. injection Point as -> -> ->.
     assert (Al : aligned (lowered x) b eb ((pre ++ [g]) ++ post)) by (rewrite <- app_assoc; exact Aligned).
     destruct (suffix_site os md x X List n b eb (pre ++ [g]) post B E Al) as (_ & locs & rest & Parts & Skip & Next).
     rewrite <- app_assoc in Parts. cbn [app] in Parts. rewrite Parts in *.
     rewrite flat_map_app,Prefix in Next. cbn [flat_map] in Next. rewrite Pick,app_nil_r,flat_map_app in Next.
     unfold emitted in Lines. rewrite Act in Lines. cbn [flat_map] in Next. rewrite Lines,!app_nil_r in Next.
-    destruct (item_facts _ _ X) as (Member & _ & Plan & Ctx & _). apply nth_error_In in Member.
-    assert (Pm : lo_place lo (fn x) = placement_of x).
-    { change (function_placement (Abi.module_symbols md) (fn x) = placement_of x). unfold function_placement. now rewrite Plan,Ctx. }
-    destruct (temp_at md (proj1 Program) _ _ _ X D) as [DI DK]. destruct (temp_at md (proj1 Program) _ _ _ X S) as [SI _].
-    unfold shared_register in Share. destruct (pm_home _ d) as [r| |] eqn:Dst; try discriminate.
-    destruct (pm_home _ src) as [s| |] eqn:From; try discriminate.
-    assert (Same : r = s) by (destruct r,s; discriminate || reflexivity). subst s.
+    pose proof (nth_error_In _ _ (proj1 (item_facts _ _ X))) as Member.
     set (here := at_inst (fn x) st locals cs (b_label b) (i :: locs ++ rest) (b_jump b) m fuel).
     set (last := at_inst (fn x) st locals cs (b_label b) rest (b_jump b) m fuel).
     pose proof (proj1 (ConvertedLive.typed _ _ _ _ _ _ _ _ _ _ _ Program Entry Replay)) as Reads.
-    assert (Local : local_path ge lo [] here last).
-    { eapply rt_trans; [|exact (local_locations ge lo [] _ st locals cs _ locs rest _ m fuel Skip)].
-      eapply scalar_local with (d:=d) (k:=cls); [|reflexivity|reflexivity|reflexivity|rewrite <- Pm in DK; exact DK|destruct width as [[]|]; discriminate].
-      destruct width as [half|].
-      2: { destruct SameOp as [-> ->]. rewrite <- Pm in DI,DK,SI,Dst,From.
-           destruct (Reads src P (or_introl eq_refl) SI) as (v & Value & Read & _).
-           eapply ptoi_step; [exact DI|exact DK|exact (eq_trans Dst (eq_sym From))|exists v; now split]. }
-      pose proof (proj1 (same_spec half o args src d SameOp)) as Used.
-      assert (Input : word_input x cls (Tmp src) = true) by (unfold word_input,register_input; now rewrite From,S).
-      destruct (input_at md x s0 st locals cs (b_label b) (i :: locs ++ rest) (b_jump b) m fuel u half (Tmp src) X Input
-        ltac:(intros t off Eq _ Home; injection Eq as Eq; subst t; congruence)
-        ltac:(intros t Eq; injection Eq as Eq; subst t; exact Used) State Reads) as [raw [Lookup _]].
-      set (z := wrap (width half) raw).
-      specialize (Lookup ge).
-      rewrite <- Pm in DI,DK,SI,Dst,From. destruct (Reads src cls Used SI) as (v & Value & Read & Canon).
-      change (lookup src (view (lo_place (layout_of md) (fn x)) st) = Some v) in Value.
-      assert (Eq : v = WInt z).
-      { unfold value_x in Lookup. rewrite Value in Lookup. change (word_at_class cls v = Some (WInt z)) in Lookup. congruence. }
-      subst v.
-      eapply identity_step with (half:=half) (x:=z); [exact SameOp|exact Lookup|apply wrap_wrap|exact DI|exact DK|].
-      change (read_temp (lo_place lo (fn x)) st src cls = Some (WInt z)) in Read.
-      unfold cls in *. unfold lo,layout_of in Dst,From. destruct half; cbn [SelectCompare.int_class read_temp] in Read |- *; now rewrite Dst, <- From. }
+    destruct (silent_path w md os a ge (proj1 Program) x root s0 st locals cs b locs rest m fuel u i
+      X Case Skip CurrentFrame Reads) as (results & Local & Flow).
     assert (Site : exists y, site os md y last (start os x)) by (unfold start; rewrite Act; now apply Next).
     pose proof (local_run _ _ _ _ _ Local) as Steps.
     exists last. split; [exact Steps|]. split.
@@ -110,10 +80,10 @@ Proof.
       * split.
         -- split; [reflexivity|]. split; [reflexivity|]. split; [intros h cap H _; now exists h|].
            split; [reflexivity|split; [reflexivity|intros p Away; reflexivity]].
-        -- exists []. split; [exact Local|]. split; [|now apply fixed_slots].
+        -- exists results. split; [exact Local|]. split; [|exact Flow].
            split; [reflexivity|]. split; [|now apply unchanged_words].
-           change (SelectLocalPrefix.declarations rest = SelectLocalPrefix.declarations (locs ++ rest)).
-           symmetry. now apply skip_declarations.
+           destruct Case; change (SelectLocalPrefix.declarations rest = SelectLocalPrefix.declarations (locs ++ rest));
+           symmetry; now apply skip_declarations.
     + cbn [remaining last at_inst lf_at lc_frame List.length]. rewrite length_app. lia.
   - contradiction.
 Qed.

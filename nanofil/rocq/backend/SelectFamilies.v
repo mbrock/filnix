@@ -50,6 +50,7 @@ From Backend Require SelectFastSource SelectFastForm SelectFastWindow SelectFast
 From Backend Require SelectDynamicForm SelectDynamicEntry SelectDynamicWindow SelectDynamicTarget SelectDynamicReject
   SelectRejected SelectGenericLocal SelectGenericSetup SelectGenericStack SelectIndirectRun SelectFastSetup SelectAdapterFrame OpenIR.
 From Backend Require SelectIndirectSetup SelectIndirectLocal SelectIndirectWords SelectGenericWords SelectGenericRead.
+From Backend Require SelectSilentFlight SelectFlow SelectFlightInputs.
 From Nanofil Require ExternalMachine.
 Import ListNotations.
 Local Open Scope string_scope.
@@ -263,6 +264,7 @@ Definition silent_word x d k src input := has_temp x d k && has_temp x src input
   match emitted x with [] => true | _ => false end.
 
 Definition fam_silent x := match action x with
+  | Instruction _ _ _ (EPlain _ (PInst (FPlain (Flight d Copy [arg] lw)))) => SelectSilentFlight.accepts x d arg lw
   | Instruction _ _ _ (EPlain _ (PInst (FPlain (Let d W o args)))) =>
       match same_input true o args with Some src => silent_word x d W src W | None => false end
   | Instruction _ _ _ (EPlain _ (PInst (FPlain (Let d L o args)))) =>
@@ -3130,69 +3132,51 @@ Proof.
     + apply name_eqb_false in Eq. destruct Write as [[->|[]]|Changed]; congruence.
 Qed.
 
-Lemma silent_spec x : fam_silent x = true -> exists n eb k idx d (width : option bool) src o args,
-  let cls := match width with Some true => W | _ => L end in
-  action x = Instruction n eb k (EPlain idx (PInst (FPlain (Let d cls o args)))) /\
-  (match width with Some half => same_input half o args = Some src | None => o = Ptoi /\ args = [Tmp src] end) /\
-  silent_word x d cls src (match width with Some _ => cls | None => P end) = true.
+Inductive silent_case x : inst -> Prop :=
+| silent_scalar d (width : option bool) src o args :
+    let cls := match width with Some true => W | _ => L end in
+    (match width with Some half => same_input half o args = Some src | None => o = Ptoi /\ args = [Tmp src] end) ->
+    silent_word x d cls src (match width with Some _ => cls | None => P end) = true ->
+    silent_case x (Let d cls o args)
+| silent_pointer d arg lw :
+    SelectAdjust.adjust_ok x d SelectOffset.Unchanged arg arg lw = true ->
+    SelectSilentFlight.shared (context x) d arg lw -> silent_case x (Flight d Copy [arg] lw).
+
+Lemma silent_spec x : fam_silent x = true -> exists n eb k idx i,
+  action x = Instruction n eb k (EPlain idx (PInst (FPlain i))) /\ emitted x = [] /\ silent_case x i.
 Proof.
   unfold fam_silent. repeat match goal with |- context [match ?t with _ => _ end] =>
-    destruct t eqn:?; try discriminate end; intro Test; do 5 eexists;
-    [exists (Some true)|exists (Some false)|exists None].
-  all: do 3 eexists; split; [reflexivity|split; [|exact Test]]; auto.
+    destruct t eqn:?; try discriminate end; intro Test; do 5 eexists; split; try reflexivity.
+  4: { apply SelectSilentFlight.accepts_spec in Test as [Lines [Ok Share]]. split; [exact Lines|now constructor]. }
+  all: split; [unfold silent_word in Test; apply andb_true_iff in Test as [_ Empty]; now destruct (emitted x)|].
+  - eapply silent_scalar with (width:=Some true); [eassumption|exact Test].
+  - eapply silent_scalar with (width:=Some false); [eassumption|exact Test].
+  - eapply silent_scalar with (width:=None); [auto|exact Test].
 Qed.
 
-(** ## Restarting at the same address
-
-    When two temporaries share a register, the compiler can omit a
-    copy. We advance the IR past the copy without moving the program
-    counter or changing which calls the runtime must answer. *)
-Section Restart.
-Context (sites : function_call -> Prop).
-Let current := inv_with w md os a ge borrowed sites [].
-
-(** The IR writes a temporary without touching memory. A linked caller
-    can therefore keep its allocation history at the same machine address. *)
-Lemma silent_preserving (Origins : SelectRuntime.origin_links w rt) x c l pc u : site os md x l pc -> current c l pc u -> fam_silent x = true ->
-  exists y next, lreachable ge lo l next /\ site os md y next pc /\ current c next pc u /\
-    lc_mem next = lc_mem l /\ (remaining next < remaining l)%nat.
+(** A scalar leaves the root demands unchanged. A pointer can introduce
+    a new demand even though neither of its two words moves. The path
+    names the result whose lower slot the next instruction can use. *)
+Lemma silent_path x c s0 st locals cs b locs rest m fuel u i :
+  let here := at_inst (fn x) st locals cs (b_label b) (i :: locs ++ rest) (b_jump b) m fuel in
+  let last := at_inst (fn x) st locals cs (b_label b) rest (b_jump b) m fuel in
+  In x (items md) -> silent_case x i -> prepared_insts locs = [] ->
+  active_frame w md os a c s0 here u -> located_operands lo here ->
+  exists results, local_path ge lo results here last /\ slot_flow lo s0 here u st u results.
 Proof.
-  intros (X & Fn & List & Match) Inv Ok.
-  destruct (silent_spec x Ok) as (n & eb & k & idx & d & width & src & o & args & Act & SameOp & Test).
-  unfold silent_word in Test. rewrite !andb_true_iff in Test. destruct Test as [[[D S] Share] Empty].
-  destruct (emitted x) eqn:Lines; [|discriminate].
-  assert (No : resumes os md x = []) by (unfold resumes; now rewrite Lines).
-  unfold matches in Match. rewrite Act in Match. pose proof Inv as [Ready Outside Origin Path Replay Back Phase Roots Program _ ReserveSpace].
-  destruct Phase as [inner fr st cs fuel pc u Fr _ _ _ _|l pc u Control [s0 CurrentFrame] _|l pc u r z Resume _ _|].
-  4: { contradiction. }
-  - unfold call_frame in Fr. destruct (_ <? _)%nat; [discriminate|]. destruct (fn_blocks _); [discriminate|].
-    injection Fr as <-. cbn [lc_frame placed lf_at fr_at] in Match. now destruct (variadic_func _).
-  - destruct l as [[f st locals doom pt] cs m fuel]. pose proof Control as (Doom & Locals & Neg & _).
-    cbn [lc_frame lc_callers lf_doomed lf_locals lf_fn lf_at] in Fn,Match,Doom,Locals.
-    subst f doom. destruct pt as [|name [pred|]|]; try contradiction.
-    pose proof (SelectInv.here _ _ _ _ _ _ _ _ CurrentFrame) as State.
-    destruct Match as [[-> At]|[Bad _]]; [|rewrite No in Bad; contradiction].
-    destruct At as (b & pre & g & post & B & E & Aligned & Prefix & Pick & Point & Form).
-    set (cls := match width with Some true => W | _ => L end) in *.
-    set (i := Let d cls o args) in *.
-    assert (Src : source g = [i]) by (destruct width as [[]|]; exact Form).
-    rewrite Src in Point. injection Point as -> -> ->.
-    assert (Al : aligned (lowered x) b eb ((pre ++ [g]) ++ post)) by (rewrite <- app_assoc; exact Aligned).
-    destruct (suffix_site os md x X List n b eb (pre ++ [g]) post B E Al) as (_ & locs & rest & Parts & Skip & Next).
-    rewrite <- app_assoc in Parts. cbn [app] in Parts. rewrite Parts in *.
-    rewrite flat_map_app,Prefix in Next. cbn [flat_map] in Next. rewrite Pick,app_nil_r,flat_map_app in Next.
-    unfold emitted in Lines. rewrite Act in Lines. cbn [flat_map] in Next. rewrite Lines,!app_nil_r in Next.
-    destruct (item_facts _ _ X) as (_ & _ & Plan & Ctx & _).
-    assert (Pm : lo_place lo (fn x) = placement_of x).
-    { change (function_placement (Abi.module_symbols md) (fn x) = placement_of x). unfold function_placement. now rewrite Plan,Ctx. }
+  intros here last X Case Skip CurrentFrame Reads.
+  pose proof (SelectInv.here _ _ _ _ _ _ _ _ CurrentFrame) as State.
+  destruct (item_facts _ _ X) as (_ & _ & Plan & Ctx & _).
+  assert (Pm : lo_place lo (fn x) = placement_of x).
+  { change (function_placement (Abi.module_symbols md) (fn x) = placement_of x). unfold function_placement. now rewrite Plan,Ctx. }
+  destruct Case as [d width src o args cls SameOp Test|d arg lw Ok Share].
+  - set (i := Let d cls o args) in *.
+    unfold silent_word in Test. rewrite !andb_true_iff in Test. destruct Test as [[[D S] Share] Empty].
+    exists []. split; [|now apply fixed_slots].
     destruct (temp_at _ _ _ X D) as [DI DK]. destruct (temp_at _ _ _ X S) as [SI _].
     unfold shared_register in Share. destruct (pm_home _ d) as [r| |] eqn:Dst; try discriminate.
     destruct (pm_home _ src) as [s| |] eqn:From; try discriminate.
     assert (Same : r = s) by (destruct r,s; discriminate || reflexivity). subst s.
-    set (here := at_inst (fn x) st locals cs (b_label b) (i :: locs ++ rest) (b_jump b) m fuel).
-    set (last := at_inst (fn x) st locals cs (b_label b) rest (b_jump b) m fuel).
-    pose proof (Typed _ here Ready Path) as Reads.
-    assert (Local : local_path ge lo [] here last).
     { eapply rt_trans; [|exact (local_locations ge lo [] _ st locals cs _ locs rest _ m fuel Skip)].
       eapply scalar_local with (d:=d) (k:=cls); [|reflexivity|reflexivity|reflexivity|rewrite <- Pm in DK; exact DK|destruct width as [[]|]; discriminate].
       destruct width as [half|].
@@ -3214,6 +3198,65 @@ Proof.
       eapply identity_step with (half:=half) (x:=z); [exact SameOp|exact Lookup|apply wrap_wrap|exact DI|exact DK|].
       change (read_temp (lo_place lo (fn x)) st src cls = Some (WInt z)) in Read.
       unfold cls in *. unfold lo,layout_of in Dst,From. destruct half; cbn [SelectCompare.int_class read_temp] in Read |- *; now rewrite Dst, <- From. }
+  - set (i := Flight d Copy [arg] lw) in *.
+    assert (D : has_temp x d P = true).
+    { pose proof Ok as Check. unfold SelectAdjust.adjust_ok in Check. cbn zeta in Check.
+      repeat match type of Check with context [match ?t with _ => _ end] => destruct t eqn:?; try discriminate end.
+      rewrite !andb_true_iff in Check. destruct Check as [[[[[[[[_ D] _] _] _] _] _] _] _]. exact D. }
+    destruct (temp_at _ _ _ X D) as [_ DK].
+    assert (Body : body (placement_of x) (context x) s0 st u).
+    { destruct State as (pl & rc & P0 & C0 & H).
+      change (Abi.lower_function (Abi.module_symbols md) (fn x) = Some pl) in P0. rewrite Plan in P0. injection P0 as <-.
+      change (allocated_context (Abi.module_symbols md) (fn x) (lowered x) = Some rc) in C0. rewrite Ctx in C0. injection C0 as <-.
+      now rewrite <- Pm. }
+    assert (Free : SelectFlightInputs.frame_slots (placement_of x) (context x) s0 u).
+    { intros name h off T Occ. exact (SelectInv.slots _ _ _ _ _ _ _ _ CurrentFrame _ _ name h off Plan Ctx T Occ). }
+    assert (Operands : SelectFlightInputs.operand_reads (placement_of x) st i) by (rewrite <- Pm; exact Reads).
+    exists [d]. exact (SelectSilentFlight.rename md ge x c s0 u st locals cs (b_label b) locs rest (b_jump b) m fuel d arg lw
+      Pm Skip DK Ok Share (bounds_at _ _ _ _ _ _ _ _ CurrentFrame) Body Free Operands).
+Qed.
+
+
+(** ## Restarting at the same address
+
+    When two temporaries share a register, the compiler can omit a
+    copy. We advance the IR past the copy without moving the program
+    counter or changing which calls the runtime must answer. *)
+Section Restart.
+Context (sites : function_call -> Prop).
+Let current := inv_with w md os a ge borrowed sites [].
+
+(** The IR writes a temporary without touching memory. A linked caller
+    can therefore keep its allocation history at the same machine address. *)
+Lemma silent_preserving (Origins : SelectRuntime.origin_links w rt) x c l pc u : site os md x l pc -> current c l pc u -> fam_silent x = true ->
+  exists y next, lreachable ge lo l next /\ site os md y next pc /\ current c next pc u /\
+    lc_mem next = lc_mem l /\ (remaining next < remaining l)%nat.
+Proof.
+  intros (X & Fn & List & Match) Inv Ok.
+  destruct (silent_spec x Ok) as (n & eb & k & idx & i & Act & Lines & Case).
+  assert (No : resumes os md x = []) by (unfold resumes; now rewrite Lines).
+  unfold matches in Match. rewrite Act in Match. pose proof Inv as [Ready Outside Origin Path Replay Back Phase Roots Program _ ReserveSpace].
+  destruct Phase as [inner fr st cs fuel pc u Fr _ _ _ _|l pc u Control [s0 CurrentFrame] _|l pc u r z Resume _ _|].
+  4: { contradiction. }
+  - unfold call_frame in Fr. destruct (_ <? _)%nat; [discriminate|]. destruct (fn_blocks _); [discriminate|].
+    injection Fr as <-. cbn [lc_frame placed lf_at fr_at] in Match. now destruct (variadic_func _).
+  - destruct l as [[f st locals doom pt] cs m fuel]. pose proof Control as (Doom & Locals & Neg & _).
+    cbn [lc_frame lc_callers lf_doomed lf_locals lf_fn lf_at] in Fn,Match,Doom,Locals.
+    subst f doom. destruct pt as [|name [pred|]|]; try contradiction.
+    pose proof (SelectInv.here _ _ _ _ _ _ _ _ CurrentFrame) as State.
+    destruct Match as [[-> At]|[Bad _]]; [|rewrite No in Bad; contradiction].
+    destruct At as (b & pre & g & post & B & E & Aligned & Prefix & Pick & Point & Form).
+    assert (Src : source g = [i]) by (destruct Case as [d [[]|] src o args cls Same Test|]; exact Form).
+    rewrite Src in Point. injection Point as -> -> ->.
+    assert (Al : aligned (lowered x) b eb ((pre ++ [g]) ++ post)) by (rewrite <- app_assoc; exact Aligned).
+    destruct (suffix_site os md x X List n b eb (pre ++ [g]) post B E Al) as (_ & locs & rest & Parts & Skip & Next).
+    rewrite <- app_assoc in Parts. cbn [app] in Parts. rewrite Parts in *.
+    rewrite flat_map_app,Prefix in Next. cbn [flat_map] in Next. rewrite Pick,app_nil_r,flat_map_app in Next.
+    unfold emitted in Lines. rewrite Act in Lines. cbn [flat_map] in Next. rewrite Lines,!app_nil_r in Next.
+    set (here := at_inst (fn x) st locals cs (b_label b) (i :: locs ++ rest) (b_jump b) m fuel).
+    set (last := at_inst (fn x) st locals cs (b_label b) rest (b_jump b) m fuel).
+    destruct (silent_path x c s0 st locals cs b locs rest m fuel u i X Case Skip CurrentFrame
+      (Typed _ here Ready Path)) as (results & Local & Flow).
     assert (Site : exists y, site os md y last (start os x)) by (unfold start; rewrite Act; now apply Next).
     pose proof (local_run _ _ _ _ _ Local) as Steps.
     destruct Site as [y Site]. exists y,last. split; [exact Steps|]. split; [exact Site|]. split.
@@ -3228,11 +3271,12 @@ Proof.
            split; [reflexivity|split; [reflexivity|intros p Away; reflexivity]].
         -- intros. now apply fixed_row.
         -- intros K ro Meta Old. destruct Program as (_ & Plain & Keep & Env).
-           exact (proj2 (SelectForwardKeep.follow_body _ _ _ _ _ _ K ro u Valid Plain Keep Env Ready Path Local Old)).
+           exact (SelectFlow.local_demands w md ge c s0 here u last u K ro results Valid Plain Keep Env Ready Path
+             Local Flow State State Meta eq_refl Old).
       * destruct Inv as [_ _ _ _ _ _ _ _ _ LocalState].
         eapply SelectLocalJump.by_moves; [exact CurrentFrame|exact LocalState|discriminate|discriminate|reflexivity|reflexivity|reflexivity|reflexivity| |intros off _ _; reflexivity|exact State].
-        intro Once. change (SelectLocalPrefix.declarations rest = SelectLocalPrefix.declarations (locs ++ rest)).
-        symmetry. now apply skip_declarations.
+        intro Once. destruct Case; change (SelectLocalPrefix.declarations rest = SelectLocalPrefix.declarations (locs ++ rest));
+        symmetry; now apply skip_declarations.
     + split; [reflexivity|]. cbn [remaining last at_inst lf_at lc_frame List.length]. rewrite length_app. lia.
   - destruct (lf_at (lc_frame l)) as [|name [pred|]|]; try contradiction.
     destruct Match as [[-> _]|[Bad _]]; [now elim (fresh_cut _ X)|rewrite No in Bad; contradiction].
