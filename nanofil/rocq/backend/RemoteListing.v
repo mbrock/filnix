@@ -11,7 +11,8 @@ From Backend Require Import Asm Amd64Machine Amd64Flow Amd64ProcedureLoop Amd64F
   SelectDriver Located SelectFamilies SelectInv SelectRouting.
 From Backend Require SelectInvoke BufferedCallRow ImageLocalBindings JointItems ConvertedChild.
 From Backend Require ConvertedGetter DirectGetter ImageGet.
-From Backend Require RemoteFree SelectRun.
+From Backend Require RemoteFree SelectRun BufferedBase ColdLinked ColdReply ColdRequest ColdChosen ColdCrossing
+  Frozen ImageEnvironment JointPolicy ChosenCall LinkedIR OpenIR Amd64AuditCompiler.
 From Backend Require RemoteCompiled RemoteExternal LiveReturn JointReceipt.
 From Backend Require DirectManifest NextChoice BufferedOrigin PointerRuntime DirectGrants Ownership
   PointerPlan Joint JointFamilies JointInvariant Push SendCut FixedActivation PointerBinding SharedExit
@@ -84,7 +85,8 @@ Definition children md := match targets md variadic_func with
   | [] => []
   | roots => let es := edges md in
       visit (index_calls es) (List.length roots + List.length es) roots nm_empty [] end.
-Definition check j := check_with j (children (program (files j))).
+Definition check j := let md := program (files j) in let names := children md in
+  forallb (fun x => negb (inside names (fn x)) || supported j x) (items md).
 
 Lemma outgoing_cons n a b es : outgoing (index_calls ((a,b)::es)) n =
   if name_eqb n a then b::outgoing (index_calls es) n else outgoing (index_calls es) n.
@@ -195,11 +197,33 @@ Proof.
     + apply in_app_or in Named as [H|H]; [now apply Roots|exact H].
 Qed.
 
+(** Discovery already includes the first callees and closes every
+    edge. The scan need only check the instructions in those bodies. *)
+Theorem check_discovered j : check j = check_with j (children (program (files j))).
+Proof.
+  unfold check,check_with. set (md := program (files j)).
+  set (names := List.app (targets md variadic_func) (children md)).
+  assert (Same : forall f, inside names f = true <-> inside (children md) f = true).
+  { set (all := List.app (targets md variadic_func) (map snd (edges md))).
+    assert (Closed : follows (edges md) all).
+    { intros a b Edge _. apply in_or_app. right. exact (in_map snd _ _ Edge). }
+    destruct (discovery md all Closed ltac:(apply incl_appl; apply incl_refl)) as (Roots & _).
+    intro f. rewrite !member. unfold names. rewrite in_app_iff. specialize (Roots (fn_name f)). tauto. }
+  apply Bool.eq_true_iff_eq. rewrite orb_true_iff,!forallb_forall. split.
+  - intros Rows. left. intros x X. destruct (inside names (fn x)) eqn:H; [|reflexivity].
+    specialize (Rows x X). rewrite (proj1 (Same _) H) in Rows.
+    exact (proj2 (andb_true_iff _ _) (conj (children_closed md x X H) Rows)).
+  - intros [Rows|All] x X.
+    + specialize (Rows x X). destruct (inside (children md) (fn x)) eqn:H; [|reflexivity].
+      rewrite (proj2 (Same _) H) in Rows. exact (proj2 (proj1 (andb_true_iff _ _) Rows)).
+    + rewrite (All x X). apply orb_true_r.
+Qed.
+
 (** Whenever a caller could supply a successful list, the automatic
     search also succeeds. It never adds an unrelated fixed body. *)
 Theorem automatic j more : check_with j more = true -> check j = true.
 Proof.
-  unfold check,check_with. set (md := program (files j)).
+  rewrite check_discovered. unfold check_with. set (md := program (files j)).
   set (names := List.app (targets md variadic_func) more).
   intro Ok. apply orb_true_iff in Ok as [Ok|All]; apply orb_true_iff; [left|now right].
   assert (Rows : forall x, In x (items md) -> inside names (fn x) = true ->
@@ -223,7 +247,7 @@ Qed.
 (** Checking every fixed body also suffices when the file is small. *)
 Lemma all_bodies j : forallb (supported j) (items (program (files j))) = true -> check j = true.
 Proof.
-  intro All. unfold check,check_with. apply orb_true_iff. now right.
+  intro All. rewrite check_discovered. unfold check_with. apply orb_true_iff. now right.
 Qed.
 
 Lemma covered md names c root f cs level :
@@ -251,22 +275,57 @@ Hypothesis Body : forall rest i D c how p, PointerBinding.valid c how -> entry i
 Hypothesis Grants : DirectGrants.guarded_grants files V first locate relocate.
 Hypothesis Supply : Joint.Supply_roots (extra:=extra) raw units V providers locate relocate library provide marks start first.
 
+(** A library owes a reply only for a converted entry and an instruction
+    that the linker routes to the library's thunk. *)
+Definition replies {loader} := forall i D c ys incoming K flags words ctx,
+  let how := BufferedOrigin.packet ys (call_arguments c) in
+  JointInvariant.entry_with (extra:=extra) (loader:=loader) raw locate units relocate V providers start first i D c how ->
+  MissEntry.entry (active_world V i D) (program (files i)) c K flags incoming ys words ctx ->
+  forall x, Joint.choose_route raw units V providers locate relocate library marks i x = Joint.thunk ->
+  ColdReply.reply (extra:=extra) raw locate units relocate V providers library marks i D c how Joint.thunk x.
+
+Section Loaded.
+Context {loader : option ColdRequest.snapshot}.
+Variable plain : id -> name -> bool.
+Hypothesis Facts : SendCut.named_with (loader:=loader) (extra:=extra) (arms:=arms) raw V providers locate units relocate library provide marks start first.
+Hypothesis Available : Joint.Supply_with (loader:=loader) (extra:=extra) raw units V providers locate relocate library plain marks start first.
+Variable E : OpenIR.effect.
+Hypothesis Erase : LinkedIR.includes E (LinkedIR.E_link_roots extra L).
+Hypothesis Leaf : LinkedIR.includes (ColdLinked.framed extra L) E.
+Hypothesis Reply : E = LinkedIR.E_link_roots extra L \/ replies (loader:=loader).
+Variable evidence : @SendCut.evidence count.
+Hypothesis Returns : SendCut.ordinary_by raw V providers E evidence.
+Variable chosen : bool.
+Hypothesis Framed : chosen = true -> E = ColdLinked.framed extra L.
+Variable policy : forall i, footprint -> JointPolicy.policy raw locate relocate V providers i.
+Let route i D how := JointPolicy.mode (private:=extra) raw locate units relocate V providers i D how (policy i D) Linked (Services i).
+Hypothesis Promote : forall i D how origin pc line u accept,
+  JointPolicy.request (private:=extra) raw locate units relocate V providers i D how
+    (ChosenCall.policy_with (extra:=extra) (loader:=loader) chosen ptr raw locate units relocate V providers start first evidence i D) origin pc line u accept ->
+  SelectRun.request (policy_of (route i D how)) origin pc line u accept.
+Hypothesis Receipt : JointReceipt.report_with (loader:=loader) (extra:=extra) raw locate units relocate V providers start first E.
+
 (** The item at the current program counter belongs to the active
     function. The direct call put a fixed function in that frame, so
     the scan cannot have skipped its instructions. *)
-Theorem nested_with j more os d child site ys K ro words rc :
+Theorem nested_by j more os d child site ys K ro words rc :
   check_with j more = true -> Amd64Compiled.force_pieces (Regs.module_code_allocated (program (files j))) = Some os ->
-  entry j d child (BufferedOrigin.packet ys (call_arguments child)) ->
+  JointInvariant.entry_with (loader:=loader) (extra:=extra) raw locate units relocate V providers start first j d child (BufferedOrigin.packet ys (call_arguments child)) ->
   MissEntry.entry (active_world V j d) (program (files j)) child K ro site ys words rc ->
-  RemoteDispatchMiss.nested (extra:=extra) raw locate units relocate V providers start first arms Linked Services j d child ys site os.
+  let A := files j in forall (a : addresses (rt A) (Amd64AuditCompiler.output_lines os)) (m : routing a),
+    A = File (program A) (Amd64AuditCompiler.output_lines os) (rt A) a (env A) (table A) ->
+    policy_of m = policy_of (route j d (BufferedOrigin.packet ys (call_arguments child))) ->
+    returns_outside a child /\ BufferedBase.support (active_world V j d) (program A) os a m child ->
+    RemoteWide.remaining_with_stores E (active_world V j d) (program A) os a m (env A) child ys site.
 Proof.
-  intros Check Built Entry Miss a m Listing Policy Support.
-  pose proof Named as (Good & _ & _ & Targets & _ & _ & All & [Pass _] & _).
+  intros Check Built Entry Miss A a m Listing Policy Support.
+  pose proof Facts as (Good & _ & _ & Targets & _ & _ & All & [Pass _] & _).
   pose proof (proj1 (proj1 (andb_true_iff _ _) (proj1 (forallb_forall _ _) All j (Ownership.full _ j)))) as Inventory.
-  refine (RemoteThunk.remaining (extra:=extra) (arms:=arms) raw locate units relocate V providers j d child ys site library start first
-    (RemoteActual.actual (extra:=extra) raw locate relocate V providers shared) Linked Services
-    (SendCut.named_image raw V providers _ _ _ _ _ _ _ _ Named) provide marks Supply Inventory
+  pose proof (SendCut.named_image_with raw V providers _ _ _ _ _ _ _ _ Facts) as Image.
+  refine (RemoteThunk.remaining_with (extra:=extra) (arms:=arms) raw locate units relocate V providers j d child ys site library start first
+    Linked Services plain marks Inventory (policy j d) E Erase Leaf _ Image Available
     K ro words rc os a m Entry Miss Built Listing Policy _).
+  { intros x Way. destruct Reply as [Old|Fresh]; [now left|]. right. exact (Fresh j d child ys site K ro words rc Entry Miss x Way). }
   intros x l p u Site Reach Cut Nested Other Thunk.
   pose proof Site as (X & Fn & _).
   pose proof Nested as (_ & Nonempty & _ & _ & _ & _ & _ & _ & _ & _ & base & Anchor & _ & Direct).
@@ -290,16 +349,15 @@ Proof.
   fold owner files in Build,Code,Unique. rewrite Built in Build. injection Build as <-. rewrite Code in Unique.
   pose proof Entry as (_ & _ & _ & Honest & _).
   apply orb_true_iff in Row as [Row|Cross].
-  2: { exact (RemoteCompiled.row (extra:=extra) (arms:=arms) raw locate units relocate V providers j d child ys site
-         library start first (RemoteActual.actual (extra:=extra) raw locate relocate V providers shared)
-         (fun _ _ _ _ _ _ H => H) Linked Services provide marks Named
+  2: { exact (RemoteCompiled.row_with (extra:=extra) (arms:=arms) raw locate units relocate V providers j d child ys site
+         library start first evidence Linked Services provide marks
          (fun k _ _ _ _ _ => proj1 (forallb_forall _ _) All k (Ownership.full _ k))
          (fun k b a l s xs o t => LiveReturn.pop (extra:=extra) raw V providers k b a l s xs o t Targets)
-         (JointReceipt.direct (extra:=extra) raw locate units relocate V providers start first)
+         E Erase Returns chosen Framed (policy j d) (Promote j d _) Facts Receipt
          K ro words rc Entry Initial Miss os a m Built Listing Policy x l p u Site Nested Cross). }
   apply orb_true_iff in Row as [Row|Free].
-  2: { exact (RemoteFree.row (extra:=extra) raw locate units relocate V providers j d child ys site library start first
-         Linked (SendCut.named_image raw V providers _ _ _ _ _ _ _ _ Named) marks provide Supply K ro words rc
+  2: { exact (RemoteFree.row_with (extra:=extra) raw locate units relocate V providers j d child ys site library start first
+         Linked marks plain E Image Available K ro words rc
          Entry Miss os a m Built Listing (f_equal SelectRun.leaves Policy) x l p u Site Nested Free). }
   apply orb_true_iff in Row as [Row|Get].
   2: { refine (ConvertedGetter.row _ _ _ a _ m child ys site K ro words rc Honest Env
@@ -322,13 +380,55 @@ Proof.
     exact (proj1 (forallb_forall _ _) Lines _ InLine).
   - rewrite Fn. unfold SelectInvoke.no_local_objects in Empty. destruct (local_objects (fn x)); [reflexivity|discriminate].
 Qed.
+End Loaded.
+
+Theorem nested_with j more os d child site ys K ro words rc :
+  check_with j more = true -> Amd64Compiled.force_pieces (Regs.module_code_allocated (program (files j))) = Some os ->
+  entry j d child (BufferedOrigin.packet ys (call_arguments child)) ->
+  MissEntry.entry (active_world V j d) (program (files j)) child K ro site ys words rc ->
+  RemoteDispatchMiss.nested (extra:=extra) raw locate units relocate V providers start first arms Linked Services j d child ys site os.
+Proof.
+  pose (actual := RemoteActual.actual (extra:=extra) raw locate relocate V providers shared).
+  exact (@nested_by None provide Named Supply _ (fun _ _ _ _ _ _ h => h) (ColdLinked.linked extra L) (or_introl eq_refl)
+    actual (fun _ _ _ _ _ _ H => H eq_refl) false (fun Bad => ltac:(discriminate Bad))
+    (JointInvariant.policy_by (extra:=extra) ptr raw locate units relocate V providers start first actual)
+    (fun _ _ _ _ _ _ _ _ ask => ask) (JointReceipt.direct (extra:=extra) raw locate units relocate V providers start first)
+    j more os d child site ys K ro words rc).
+Qed.
+
+(** The loader keeps the same snapshot across the call and its return.
+    The choice of a compiled target retains the original packet path. *)
+Theorem framed (T : ImageEnvironment.table) (data : list Frozen.object) (hs : list Frozen.handle)
+    (storage : Frozen.store) (frames : list Frozen.frame) (gs : list Frozen.global) plain :
+  let loader := Some (ColdRequest.Snapshot T data hs storage frames gs) in
+  let actual := ColdCrossing.actual (extra:=extra) raw locate relocate V providers in
+  let policy i D := ColdChosen.policy (extra:=extra) raw locate units relocate V providers start first T data hs storage frames gs i D ptr actual in
+  SendCut.named_with (loader:=loader) (extra:=extra) (arms:=arms) raw V providers locate units relocate library provide marks start first ->
+  Joint.Supply_with (loader:=loader) (extra:=extra) raw units V providers locate relocate library plain marks start first ->
+  replies (loader:=loader) -> forall j, (exists more, check_with j more = true) ->
+  forall os d child call ys K ro words rc, let A := files j in let how := BufferedOrigin.packet ys (call_arguments child) in
+    Amd64Compiled.force_pieces (Regs.module_code_allocated (program A)) = Some os ->
+    JointInvariant.entry_with (loader:=loader) (extra:=extra) raw locate units relocate V providers start first j d child how ->
+    MissEntry.entry (active_world V j d) (program A) child K ro call ys words rc ->
+    forall (a : addresses (rt A) (Amd64AuditCompiler.output_lines os)) (m : routing a),
+      A = File (program A) (Amd64AuditCompiler.output_lines os) (rt A) a (env A) (table A) ->
+      policy_of m = policy_of (JointPolicy.mode (private:=extra) raw locate units relocate V providers j d how (policy j d) Linked (Services j)) ->
+      returns_outside a child /\ BufferedBase.support (active_world V j d) (program A) os a m child ->
+      RemoteWide.remaining_with_stores (ColdLinked.framed extra L) (active_world V j d) (program A) os a m (env A) child ys call.
+Proof.
+  intros loader actual policy Facts Available Reply j [more Check] os d child call ys K ro words rc.
+  exact (@nested_by loader plain Facts Available _ (ColdLinked.linked extra L) (fun _ _ _ _ _ _ h => h) (or_intror Reply)
+    actual (fun _ _ _ _ _ _ H => H eq_refl) true (fun _ => eq_refl) policy
+    (fun i D => ColdChosen.previous (extra:=extra) raw locate units relocate V providers start first T data hs storage frames gs i D ptr actual)
+    (JointReceipt.framed_with (extra:=extra) raw locate units relocate V providers start first) j more os d child call ys K ro words rc Check).
+Qed.
 
 Theorem nested j os d child site ys K ro words rc :
   check j = true -> Amd64Compiled.force_pieces (Regs.module_code_allocated (program (files j))) = Some os ->
   entry j d child (BufferedOrigin.packet ys (call_arguments child)) ->
   MissEntry.entry (active_world V j d) (program (files j)) child K ro site ys words rc ->
   RemoteDispatchMiss.nested (extra:=extra) raw locate units relocate V providers start first arms Linked Services j d child ys site os.
-Proof. exact (nested_with j (children (program (files j))) os d child site ys K ro words rc). Qed.
+Proof. rewrite check_discovered. exact (nested_with j (children (program (files j))) os d child site ys K ro words rc). Qed.
 
 (** The loader checks the crossing and the destination file checks
     its fixed bodies. Neither check needs to predict which instruction

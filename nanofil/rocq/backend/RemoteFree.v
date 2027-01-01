@@ -7,7 +7,7 @@ From Nanofil Require Import Term Syntax Values Memory Semantics ExternalMachine.
 From Backend Require Import Asm Regs Amd64Machine Amd64Flow Amd64Procedure Amd64File
   Amd64Compiled Amd64AuditCompiler Located LocatedAllocation Gimso SelectTerms SelectRep SelectDriver
   SelectInv SelectRouting SelectFamilies SelectReturn SelectCrossEdge FunctionImage OpenLocated.
-From Backend Require BufferedFree BufferedOrigin BufferedLibraryTransmit BufferEntry BufferedAccess
+From Backend Require OpenIR ColdRequest BufferedFree BufferedOrigin BufferedLibraryTransmit BufferEntry BufferedAccess
   ConvertedChild ConvertedScalar ConvertedInvoke ConvertedDelivery ConvertedLive MissEntry
   RemoteReturn RemoteReplay RemoteSnapshot RemoteWide ImageViews ImagePolicy SelectRun SelectRuntime
   LinkedIR NextChoice DirectManifest Joint JointInvariant SendCut LibraryChoice LibraryFree LibraryOffer.
@@ -39,8 +39,6 @@ Variable root : id.
 Variable first : function_call.
 Variable Linker : image_linked files locate units relocate.
 Hypothesis Gates : SendCut.image_facts (extra:=extra) raw V providers locate units relocate root first.
-Let effect := LinkedIR.E_link_roots extra L.
-Let result := ConvertedDelivery.returned effect w ge incoming.
 Variable marks : id -> bool.
 Variable provide : id -> name -> bool.
 Hypothesis Supply : Joint.Supply_roots (extra:=extra) raw units V providers locate relocate library provide marks root first.
@@ -49,8 +47,14 @@ Hypothesis Supply : Joint.Supply_roots (extra:=extra) raw units V providers loca
     also place the getter and implementation outside its compiled code. *)
 Definition accepts x := LibraryChoice.enabled raw locate relocate V providers library i && fam_free md x.
 
-Theorem row K flags words ctx :
-  JointInvariant.entry (extra:=extra) raw locate units relocate V providers root first i D c how ->
+Section Loaded.
+Context {loader : option ColdRequest.snapshot}.
+Variable effect : OpenIR.effect.
+Let result := ConvertedDelivery.returned effect w ge incoming.
+Hypothesis Facts : SendCut.image_with (loader:=loader) (extra:=extra) raw V providers locate units relocate root first.
+Hypothesis Available : Joint.Supply_with (loader:=loader) (extra:=extra) raw units V providers locate relocate library provide marks root first.
+Theorem row_with K flags words ctx :
+  JointInvariant.entry_with (loader:=loader) (extra:=extra) raw locate units relocate V providers root first i D c how ->
   MissEntry.entry w md c K flags incoming ys words ctx ->
   forall os (a : addresses (rt A) (output_lines os)) (mode : routing a),
     force_pieces (Regs.module_code_allocated md) = Some os ->
@@ -62,14 +66,14 @@ Theorem row K flags words ctx :
 Proof.
   intros (Called & _ & [Source _] & Honest & _ & _ & Frame0 & _) Miss os a mode Built Listing Policy x l pc u Site
     (_ & Nonempty & Actual & Replay & Account & Bank & Back & Roots & Live & Start & base & Anchor & Phase & Direct) Accepted.
-  pose proof (proj2 (proj2 (Supply i D c how Called Frame0 Source)) x (proj1 Site)) as Grant.
+  pose proof (proj2 (proj2 (Available i D c how Called Frame0 Source)) x (proj1 Site)) as Grant.
   unfold Joint.grant_roots,Joint.choose_route in Grant. cbv zeta in Grant. fold files A md in Grant.
   unfold accepts in Accepted. rewrite Accepted in Grant. apply andb_true_iff in Accepted as [On Free].
   assert (Away : free_at files locate units relocate i).
   { unfold LibraryChoice.enabled in On. destruct (library i free_name) as [r|]; [|discriminate].
     destruct (DirectManifest.owner providers free_name); [discriminate|].
     exact (LibraryFree.routing files locate relocate i w units r On). }
-  destruct Gates as (Good & _ & _ & _ & _ & _ & Op).
+  destruct Facts as (Good & _ & _ & _ & _ & _ & Op).
   destruct (Good i) as (Vld & [Plain Reads] & _ & Env).
   assert (Program : program_ok md ge) by exact (conj Vld (conj Plain (conj Reads (environment_base _ _ _ Env)))).
   pose proof (proj1 (proj1 Miss)) as Public.
@@ -81,7 +85,7 @@ Proof.
       (conj Back (conj Roots (conj (proj1 (RemoteSnapshot.pointers _ _ _ _ _ _ _ _ _ _ _ Program Miss Replay)) _)))))).
     intros next Steps. exact (conj (RemoteReplay.local _ _ _ _ _ _ _ _ Program Public Actual Steps)
       (RemoteReplay.local _ _ _ _ _ _ _ _ Program Public Replay Steps)). }
-  refine (BufferedFree.row_access (extra:=extra) raw locate units relocate V providers i D c Linker Honest os a mode Built Listing Policy
+  refine (BufferedFree.row_access_effect raw locate units relocate V providers i D c effect Linker Honest os a mode Built Listing Policy
     base result (ConvertedChild.combined effect w md os a mode ge c ys incoming) current _ replay replay
     (ConvertedChild.local_exit effect w ge incoming) Trace
     (fun _ _ h => proj1 (ConvertedLive.typed _ _ _ _ _ _ _ _ _ _ _ Program Miss h))
@@ -101,6 +105,10 @@ Proof.
   change (lc_callers next) with (lc_callers mid). change (lf_fn (lc_frame next)) with (lf_fn (lc_frame mid)).
   rewrite CS,Fn. exact Direct.
 Qed.
+End Loaded.
+Let effect := LinkedIR.E_link_roots extra L.
+Let result := ConvertedDelivery.returned effect w ge incoming.
+Definition row := @row_with None effect Gates Supply.
 
 (** The remaining cases include calls whose image does not enable the
     free helper. They still need an independent route. *)

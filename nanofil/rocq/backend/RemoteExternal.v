@@ -17,7 +17,7 @@ From Backend Require Import Asm Plan Layout Emit Regs Fuse Amd64Word Amd64Memory
   Amd64Compiled Amd64File Located LocatedAllocation LocatedTyped Gimso SelectRep SelectFile SelectLayout
   SelectMoves SelectReturn SelectDriver SelectInv SelectWindows SelectRouting SelectInvoke SelectDirect
   SelectReservation SelectImportLane SelectFamilies SelectImportRun ImageLibrary.
-From Backend Require SendCut.
+From Backend Require SendCut ColdRequest ChosenCall ColdLinked JointPolicy JointReceipt.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope list_scope.
@@ -61,16 +61,14 @@ Hypothesis Gates : SendCut.image_facts (extra:=extra) raw V providers locate uni
 Hypothesis Targets : BufferedChildDirect.targets raw V providers first i.
 Hypothesis Pop : JointFamilies.Pop (extra:=extra) raw V providers.
 Hypothesis DirectReturn : JointFamilies.DReturn (extra:=extra) raw locate units relocate V providers root first.
-Let effect := LinkedIR.E_link_roots extra L.
-Let result := ConvertedDelivery.returned effect w ge incoming.
 (** A packet entry came from a signature miss. Its registration bounds
     the private bytes by the sender's stack, even after the caller
     resumes from another child. *)
-Lemma bounded : JointInvariant.entry (extra:=extra) raw locate units relocate V providers root first i D c how ->
+Lemma bounded_with {loader} : JointInvariant.entry_with (loader:=loader) (extra:=extra) raw locate units relocate V providers root first i D c how ->
   BufferedRegister.bounded w c.
 Proof.
   intros ((log & rest & pc & _ & _ & Why) & _).
-  destruct (proj1 (RemoteHistory.history (extra:=extra) raw locate units relocate V providers root first log rest i i D c how Why) eq_refl)
+  destruct (proj1 (RemoteHistory.history_with (loader:=loader) (extra:=extra) raw locate units relocate V providers root first log rest i i D c how Why) eq_refl)
     as [Bad|(j & p & u & q & d & parent & prev & receive & tail & zs & xs & _ & _ & Miss & _)]; [discriminate|].
   destruct Miss as (call & site & cfg & F & sent & words & fr & Ask & _ & -> & _).
   destruct Ask as (_ & _ & _ & _ & _ & args & f & symbol & sig & thread & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ &
@@ -80,6 +78,7 @@ Proof.
   - exists (call_machine call). split; [apply Z.le_refl|]. intros x X.
     pose proof (proj1 (Bound x X)). lia.
 Qed.
+Definition bounded := @bounded_with None.
 
 (** A library fallback or a missing owner cannot justify a transfer to
     a compiled entry. The route check verifies the override in the same link unit. *)
@@ -89,14 +88,32 @@ Definition accepts x := Joint.outside md x && match ImageRedirect.request x with
     | _,_ => false end
   | None => false end.
 
-Theorem row K0 flags words ctx :
-  JointInvariant.entry (extra:=extra) raw locate units relocate V providers root first i D c how ->
+Section Loaded.
+Context {loader : option ColdRequest.snapshot}.
+Variable chosen : bool.
+Variable route : JointPolicy.policy raw locate relocate V providers i.
+Variable effect : OpenIR.effect.
+Let result := ConvertedDelivery.returned effect w ge incoming.
+Hypothesis ChosenPath : chosen = true -> effect = ColdLinked.framed extra L.
+Hypothesis Erase : LinkedIR.includes effect (LinkedIR.E_link_roots extra L).
+Hypothesis Receipt : SendCut.ordinary_by raw V providers effect evidence.
+Hypothesis Promote : forall origin pc line u accept,
+  JointPolicy.request (private:=extra) raw locate units relocate V providers i D how
+    (ChosenCall.policy_with (extra:=extra) (loader:=loader) chosen (JointFamilies.ptr arms) raw locate units relocate V providers root first evidence i D) origin pc line u accept ->
+  SelectRun.request (policy_of (JointPolicy.mode (private:=extra) raw locate units relocate V providers i D how route Linker (Services i))) origin pc line u accept.
+Hypothesis Image : SendCut.image_with (loader:=loader) (extra:=extra) raw V providers locate units relocate root first.
+Hypothesis Report : JointReceipt.report_with (loader:=loader) (extra:=extra) raw locate units relocate V providers root first effect.
+
+(** The ordinary caller cut forgets the loader's frame. We retain the
+    original converted execution to justify the chosen packet as well. *)
+Theorem row_with K0 flags words ctx :
+  JointInvariant.entry_with (loader:=loader) (extra:=extra) raw locate units relocate V providers root first i D c how ->
   FixedActivation.admission (ImageViews.at_file V root) (files root) first ->
   MissEntry.entry w md c K0 flags incoming ys words ctx ->
   forall os (a : addresses (rt A) (output_lines os)) (mode : routing a),
     force_pieces (Regs.module_code_allocated md) = Some os ->
     A = File md (output_lines os) (rt A) a ge (table A) ->
-    policy_of mode = policy_of (SendCut.mode (extra:=extra) raw V providers (JointFamilies.ptr arms) locate units relocate root first evidence Linker Services i D how) ->
+    policy_of mode = policy_of (JointPolicy.mode (private:=extra) raw locate units relocate V providers i D how route Linker (Services i)) ->
     forall x l pc u, site os md x l pc -> ConvertedCut.first effect w md os a ge c ys c l pc u ->
     accepts x = true ->
     run_by mode (OutsideStep:=effect) BufferEntry.owned result ge lo (cuts os md)
@@ -109,11 +126,11 @@ Proof.
   destruct (ImageRedirect.request x) as [[[[n z] out] params]|] eqn:Req; [|discriminate].
   destruct (provider n) as [j|] eqn:Owner; [|discriminate].
   destruct (SelectRuntime.fast_object (ImageViews.shared_world V) n) as [pair|] eqn:Fast0; [|discriminate].
-  pose proof (bounded Entry) as Bounded.
-  pose proof Gates as (Good & Place & _ & _ & Laws & Runtime & _).
+  pose proof (bounded_with Entry) as Bounded.
+  pose proof Image as (Good & Place & _ & _ & Laws & Runtime & _).
   assert (Adapter : PacketRoot.adapter c = true).
   { destruct Anchor as (pl & addr & resume & _ & _ & _ & _ & Return & _). exact (proj1 Return). }
-  pose proof (BufferedChildDirect.converted (extra:=extra) raw locate units relocate V providers root first
+  pose proof (BufferedChildDirect.converted_with (loader:=loader) (extra:=extra) raw locate units relocate V providers root first
     Good Place Laws Runtime i D c K0 flags incoming ys words ctx Targets Initial Adapter Miss) as DirectChild.
   destruct (Good i) as (Vld & [Plain0 Reads0] & _ & Env0).
   assert (Program : program_ok md ge) by exact (conj Vld (conj Plain0 (conj Reads0 (environment_base _ _ _ Env0)))).
@@ -201,11 +218,24 @@ Proof.
   assert (Caller : CallerCut.cut (extra:=extra) raw V providers i D how c atcall site0 xs).
   { split.
     - destruct (RemoteReplay.path _ _ _ _ _ _ Reached) as (z0 & fr & seed & Neg0 & Frame & Load & Run).
-      eexists. split; [exists fr,seed,z0; exact (conj Neg0 (conj Frame (conj Load eq_refl)))|exact Run].
+      eexists. split; [exists fr,seed,z0; exact (conj Neg0 (conj Frame (conj Load eq_refl)))|].
+      clear -Run Erase. induction Run.
+      + apply rt_step. destruct H; [now apply located_core|].
+        eapply located_import; [eassumption|eassumption|eassumption|apply Erase; eassumption|eassumption..].
+      + apply rt_refl.
+      + eapply rt_trans; eassumption.
     - split; [reflexivity|]. split; [exact (SelectMixed.mixed_values _ _ _ _ _ _ _ _ _ Given)|].
       unfold SelectInv.balance,LiveReturn.waiting,atcall. cbn [lc_frame lc_callers lf_locals].
       cbn [lc_callers] in CS. rewrite CS. cbn [flat_map]. rewrite app_nil_r. split; [exact Bank|].
       rewrite (Local NoLoc). intros p Bad. contradiction. }
+  assert (Sent : find_fn ge name = None -> external_target ge name = true -> is_free_name name = false ->
+    ChosenCall.sent extra chosen raw V providers i how c site0 xs (lc_mem atcall)).
+  { intros Find Global Free On. exists atcall. split.
+    - rewrite (ChosenPath On) in Reached.
+      destruct (RemoteReplay.path _ _ _ _ _ _ Reached) as (z0 & fr & seed & Neg0 & Frame & Load & Run).
+      eexists. split; [exists fr,seed,z0; exact (conj Neg0 (conj Frame (conj Load eq_refl)))|exact Run].
+    - split; [left; exact (conj eq_refl (conj eq_refl (conj Find (conj Global Free))))|].
+      exact (conj (proj1 (proj2 (proj2 Caller))) eq_refl). }
   assert (Outside : SelectRuntime.outside_name md name).
   { split; [exists (fn x),b,res,args; auto|]. apply negb_true_iff in Kind. exact (conj Direct (conj Alias (conj GetName (conj Data Kind)))). }
   assert (Residents : SelectRetained.resident w md c atcall u).
@@ -227,9 +257,9 @@ Proof.
     assert (Label : label_pc (output_lines os) target <> None) by congruence.
     assert (Empty : LiveReturn.waiting atcall = []).
     { unfold LiveReturn.waiting,atcall. cbn [lc_frame lc_callers lf_locals] in CS |- *. now rewrite CS,(Local NoLoc). }
-    refine (BufferedCompiled.cross_by (extra:=extra) (arms:=arms) (result:=result) raw locate units relocate V providers i D c how library root first evidence Ordinary Linker Services
-      DirectReturn DirectChild Pop Entry os a mode Listing Policy rel rel x sig j pair base atcall site0 (lowered x) rc s u v p xs zs d
-      Request Packet Owner Fast0 Outside Sig Caller Gates (fun _ _ _ => or_introl Empty) (fun _ _ _ H => proj2 H) _ Residents Alive Range Honest State2 ReadyAt
+    refine (BufferedCompiled.cross_by_with (extra:=extra) (arms:=arms) (loader:=loader) (result:=result) raw locate units relocate V providers i D c how library root first evidence Linker Services
+      effect Erase Receipt chosen route Promote Report DirectChild Pop Entry os a mode Listing Policy rel rel x sig j pair base atcall site0 (lowered x) rc s u v p xs zs d
+      Request Packet Owner Fast0 Outside Sig Caller Sent Image (fun _ _ _ => or_introl Empty) (fun _ _ _ H => proj2 H) _ Residents Alive Range Honest State2 ReadyAt
       Member Older Plan Ctx Linked Depth Home eq_refl eq_refl Given Space Prepared Bound Line Label Open _ _ _).
     + intros binding inner Site Ret Params Amount Even.
       refine (RemoteReturn.push (E:=effect) Exit w md os a ge mode c base atcall site0 binding (lowered x) rc u v (S p) xs zs d K0 flags incoming ys words ctx
@@ -243,5 +273,11 @@ Proof.
     + rewrite <- Resume,Len; cbn [site0 site_args]. exact Done.
     + rewrite <- Resume,Len; cbn [site0 site_args]. intros; apply Next; reflexivity.
 Qed.
+End Loaded.
+
+Definition row := @row_with None false
+  (JointInvariant.policy_by (extra:=extra) (JointFamilies.ptr arms) raw locate units relocate V providers root first evidence i D)
+  (LinkedIR.E_link_roots extra L) (fun Bad => ltac:(discriminate Bad)) (fun _ _ _ _ _ _ h => h)
+  (SendCut.ordinary_return (extra:=extra) raw V providers evidence Ordinary) (fun _ _ _ _ _ ask => ask) Gates DirectReturn.
 End Image.
 End PrivateRoots.

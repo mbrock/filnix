@@ -603,6 +603,7 @@ AMD64 = Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Asm Amd64Xmm Amd64Tota
   ColdOutsideProvider ColdPointerCut ColdPointerPass PointerEdge PointerMode ColdDynamic \
   SelectObligations ColdStartup ColdStartupControl SelectOrigin SelectChoice SelectChoiceItems \
   ColdImage ColdNamed FixedPolicy ColdFixedExternal \
+  ColdRemoteExternal ColdNested \
   CallLocations CallLocationsControl \
   ScalarInventory ScalarInventoryControl ScalarFrame ScalarFrameControl SelectResidual SelectDischarge \
   SelectJumpRead SelectJumpInput SelectDataChecks SelectValidExit SelectBranchChecks SelectValidated
@@ -621,7 +622,7 @@ CHECKS = HalfCheckProof CheckReuseProof CheckRenewProof CheckGuardProof CheckHoi
 PROOFS = $(REGS:=.vo) NfbProof.vo NfbTotal.vo $(PIZLONATE:=.vo) $(CHECKS:=.vo) $(AMD64:=.vo) \
   SelectOutside.vo SelectIndirectLink.vo PacketRoot.vo PacketBodyCut.vo ImageCold.vo NextRequest.vo Eligible.vo \
   PushPlan.vo DirectArms.vo GetterCut.vo JointInvariant.vo ReturnRows.vo SelectSignatures.vo JointLocalCalls.vo JointFamilies.vo PacketChild.vo RootGetCore.vo Catalog.vo PointerCatalog.vo \
-  Frozen.vo ColdActual.vo LocalBridgeCases.vo PacketPointer.vo PacketLocalCases.vo PointerFrames.vo
+  Frozen.vo ColdActual.vo LocalBridgeCases.vo PacketPointer.vo PacketLocalCases.vo PointerFrames.vo ColdNestedRows.vo
 
 all: nanofil-backend RegsProof.vo SelectOutside.vo .regs-assumptions .pizlonate-assumptions .checks-assumptions .amd64-assumptions
 

@@ -51,9 +51,9 @@ Qed.
 (** A call saves the current thread pointer with its caller. The entry
     protocol gives the child the same pointer, even when an adapter
     changes the arguments. A return restores the saved caller. *)
-Lemma history_tls {count : nat} {extra} (files : Fin.t count -> file) locate units relocate V L start first
+Lemma history_tls_with {count : nat} {extra loader} (files : Fin.t count -> file) locate units relocate V L start first
     log rest i caller D c how :
-  ImageExtended.explains_extended_roots (extra:=extra) files locate units relocate V L start first log rest i caller D c how ->
+  ImageExtended.explains_with (extra:=extra) (loader:=loader) files locate units relocate V L start first log rest i caller D c how ->
   tls (call_machine c) = tls (call_machine first) /\
   Forall (fun fh => tls (call_machine (parent (fst fh))) = tls (call_machine first)) rest.
 Proof.
@@ -87,14 +87,15 @@ Proof.
       now rewrite Base,Now in TLS.
 Qed.
 
-Lemma linked_stores {count : nat} {extra} (files : Fin.t count -> file) locate units relocate V L start first i D c how :
+Definition history_tls {count extra} := @history_tls_with count extra None.
+Lemma linked_stores_with {count : nat} {extra loader} (files : Fin.t count -> file) locate units relocate V L start first i D c how :
   FixedActivation.admission (ImageViews.at_file V start) (files start) first ->
-  NativeEntry.called_at_roots (extra:=extra) files locate units relocate V L start first i D c how ->
+  NativeEntry.called_at_with (extra:=extra) (loader:=loader) files locate units relocate V L start first i D c how ->
   BufferedStoreRetained.scalar (ImageViews.active_world V i D) c /\
   BufferedStoreRetained.pointer (ImageViews.active_world V i D) c.
 Proof.
   intros Initial (log & rest & p & _ & _ & Why).
-  pose proof (proj1 (history_tls _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ Why)) as TLS.
+  pose proof (proj1 (history_tls_with _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ Why)) as TLS.
   split; [exact (initial_scalar _ _ _ _ _ _ _ Initial TLS)|].
   unfold BufferedStoreRetained.pointer. rewrite TLS.
   unfold FixedActivation.admission in Initial. destruct (BufferedOrigin.fixed_buffer first).
@@ -102,6 +103,7 @@ Proof.
   - exact (SelectRuntime.pointer_stable _ _ _ Initial).
 Qed.
 
+Definition linked_stores {count extra} := @linked_stores_with count extra None.
 Definition child_with_stores x := child_row x || (SelectClearForm.fam_variable x || SelectClearForm.fam_clear x) ||
   match local_objects (fn x) with
   | [] => SelectForwardForm.fam_forward x || SelectStoreForm.fam_store x

@@ -11,7 +11,8 @@ From Backend Require Import Asm Regs Amd64Machine Amd64Flow Amd64ProcedureLoop A
 From Backend Require BufferedStoreRetained BufferedBase BufferedOrigin ConvertedChild RemoteChild ConvertedInvoke
   ConvertedCut ConvertedDelivery BufferEntry MissEntry RemoteRows RemoteCursor RemoteWide RemoteExternal
   RootProvider DirectManifest NextChoice LinkedIR JointFamilies JointInvariant SharedExit RemoteActual
-  SendCut FixedActivation LibraryOffer BufferedChildDirect AdapterRows Joint PacketRoot ImagePolicy SelectFastCall.
+  SendCut FixedActivation LibraryOffer BufferedChildDirect AdapterRows Joint PacketRoot ImagePolicy SelectFastCall
+  JointPolicy ColdRequest.
 
 Section Image.
 Context {extra : list Values.ptr} {count : nat}.
@@ -25,7 +26,7 @@ Variable providers : list (name * id).
 Variable library : id -> LibraryOffer.manifest.
 Let owner := DirectManifest.owner providers.
 Let files := NextChoice.image raw owner V.
-Let E := LinkedIR.E_link_roots extra (NextChoice.links files owner).
+Let linked := LinkedIR.E_link_roots extra (NextChoice.links files owner).
 Variable root : id.
 Variable first : function_call.
 Variable arms : JointFamilies.tests count.
@@ -48,10 +49,21 @@ Let A := files i.
 Let md := program A.
 Let ge := env A.
 Let w := active_world V i D.
-Let route := SendCut.mode (extra:=extra) raw V providers (JointFamilies.ptr arms)
-  locate units relocate root first actual Linked Services i D how.
 Hypothesis Entry : JointInvariant.entry (extra:=extra) raw locate units relocate V providers root first i D c how.
 Variable os : list (list (list line)).
+Section Effect.
+Variable E : OpenIR.effect.
+Variable policy : forall j, footprint -> JointPolicy.policy raw locate relocate V providers j.
+Let route := JointPolicy.mode (private:=extra) raw locate units relocate V providers i D how (policy i D) Linked (Services i).
+Definition external := forall K ro words rc, MissEntry.entry w md c K ro call ys words rc ->
+  forall (a : addresses (rt A) (output_lines os)) (m : routing a),
+  force_pieces (module_code_allocated md) = Some os ->
+  A = File md (output_lines os) (rt A) a ge (table A) -> policy_of m = policy_of route ->
+  forall x l p u, site os md x l p -> ConvertedCut.first E w md os a ge c ys c l p u ->
+  RemoteExternal.accepts raw locate units relocate V providers i library x = true ->
+  run_by m (OutsideStep:=E) BufferEntry.owned (ConvertedDelivery.returned E w ge call) ge (layout_of md)
+    (cuts os md) (ConvertedCut.first E w md os a ge c ys) c false l p u.
+Hypothesis ExternalRow : external.
 Section Listing.
 Variable a : addresses (rt A) (output_lines os).
 Variable m : routing a.
@@ -63,7 +75,7 @@ Definition accepts x := RemoteWide.accepts md (output_lines os) x ||
 
 (** The listing supplies the local labels. An external call instead
     uses the shared return contract at the provider's public label. *)
-Theorem select dst x b bs im ws res address outside K ro words rc :
+Theorem select_by dst x b bs im ws res address outside K ro words rc :
   SelectDriver.context x = rc -> RootProvider.rows w md os a m ge c dst x b bs im ws res address outside ->
   BufferedStoreRetained.pointer w c -> MissEntry.entry w md c K ro call ys words rc ->
   forallb RemoteWide.entry (items md) = true -> RemoteRows.checked md (call_function c) accepts = true ->
@@ -92,15 +104,15 @@ Proof.
     + intros line InLine. apply Local. exact (proj1 (forallb_forall _ _) Lines _ InLine).
   - refine (ConvertedChild.inject E w md os a m ge c ys call (ConvertedCut.first E w md os a ge c ys)
       (fun _ _ _ _ H => or_introl (or_introl H)) l p u _).
-    exact (RemoteExternal.row (extra:=extra) (arms:=arms) raw locate units relocate V providers i D c ys call
-      library root first actual (fun _ _ _ _ _ _ H => H) Linked Services Image Targets Pop Return K ro words rc
-      Entry Initial Ready os a m Built Listing Policy y l p u Site First External).
+    exact (ExternalRow K ro words rc Ready a m Built Listing Policy y l p u Site First External).
 Qed.
 End Listing.
 
 (** The adapter check belongs to the public entry of this function.
     The caller supplies the helper sites for its physical packet. *)
-Theorem rows dst x K ro words rc :
+Theorem rows_by {loader} (Good : built A)
+  (Child : JointInvariant.entry_with (extra:=extra) (loader:=loader) raw locate units relocate V providers root first i D c how)
+  dst x K ro words rc :
   force_pieces (module_code_allocated md) = Some os ->
   label_pc (code A) (call_label c) = Some dst -> PacketRoot.adapter c = true ->
   In x (items md) -> fn x = call_function c -> action x = SelectDriver.Entry ->
@@ -112,15 +124,14 @@ Theorem rows dst x K ro words rc :
     A = File md (output_lines os) (rt A) a ge (table A) -> policy_of m = policy_of route ->
     returns_outside a c /\ BufferedBase.support w md os a m c ->
     RemoteWide.remaining_with_stores E w md os a m ge c ys call) ->
-  RemoteCursor.rows (extra:=extra) (JointFamilies.ptr arms) raw locate units relocate V providers root first
-    Linked Services shared i D c ys call rc dst.
+  RemoteCursor.selected E w md (rt A) ge c ys call rc dst (code A) (addr A) route.
 Proof.
   intros Built At Test X Fn Act C Ok Ready Helpers Entries Check Other.
-  pose proof Entry as (Called & _ & _ & Honest & Out & _ & _ & _ & _ & Link & _).
-  destruct (proj1 Image i) as (Valid & [Plain Reads] & (os' & Build & Code & Unique) & Env).
-  assert (Same : os' = os) by (unfold md,A,files,owner in Built; congruence). subst os'.
-  pose proof (RemoteRows.borrow (extra:=extra) (JointFamilies.ptr arms) raw locate units relocate V providers root first
-    Linked Services shared i D c how Test Helpers) as Sites.
+  pose proof Child as (Called & _ & _ & Honest & Out & _ & _ & _ & _ & Link & _).
+  destruct Good as (Valid & [Plain Reads] & (os' & Build & Code & Unique) & Env).
+  assert (Same : Some os' = Some os) by exact (eq_trans (eq_sym Build) Built). injection Same as ->.
+  pose proof (RemoteRows.borrow_with (extra:=extra) raw locate units relocate V providers
+    Linked Services policy i D c how Test Helpers) as Sites.
   refine (RemoteRows.listing E A route c ys call rc dst os w _ Code Out Sites _ _).
   { unfold RemoteRows.supported,BufferedOrigin.lender,BufferedOrigin.buffered. rewrite Test.
     unfold RemoteRows.loans,ImageOrigin.lender in Sites. rewrite Test in Sites. exact Sites. }
@@ -132,9 +143,20 @@ Proof.
   assert (Program : program_ok md ge) by exact (conj Valid (conj Plain (conj Reads (environment_base _ _ _ Env)))).
   destruct (AdapterRows.prepared_rows raw V providers i os md _ _ a m _ c _ dst x Code eq_refl Test Honest Program Built Unique At Outside Site X Fn Act Ok Link Local)
     as (b & bs & im & ws & res & address & Prepared).
-  pose proof (RemoteWide.linked_stores files locate units relocate V _ root first i D c how Initial Called) as Stable.
-  refine (select a m Eq Policy dst x b bs im ws res address _ K ro words rc C Prepared (proj2 Stable) Ready Entries Check Support _).
+  pose proof (RemoteWide.linked_stores_with files locate units relocate V _ root first i D c how Initial Called) as Stable.
+  refine (select_by a m Eq Policy dst x b bs im ws res address _ K ro words rc C Prepared (proj2 Stable) Ready Entries Check Support _).
   exact (RemoteWide.stores E w md os a m ge c ys call K ro words rc Built Program Honest Stable
     (conj Outside Support) Ready Unique (Other a m Eq Policy (conj Outside Support))).
 Qed.
+End Effect.
+Let ordinary := JointInvariant.policy_by (extra:=extra) (JointFamilies.ptr arms) raw locate units relocate V providers root first actual.
+Local Lemma ordinary_row : external linked ordinary.
+Proof.
+  intros K ro words rc Ready a m Built Listing Policy.
+  exact (RemoteExternal.row (extra:=extra) (arms:=arms) raw locate units relocate V providers i D c ys call
+    library root first actual (fun _ _ _ _ _ _ H => H) Linked Services Image Targets Pop Return K ro words rc
+    Entry Initial Ready os a m Built Listing Policy).
+Qed.
+Definition select := select_by linked ordinary ordinary_row.
+Definition rows := rows_by linked ordinary ordinary_row (proj1 Image i) Entry.
 End Image.
