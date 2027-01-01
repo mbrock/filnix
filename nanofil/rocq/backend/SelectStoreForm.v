@@ -41,6 +41,10 @@ Definition store_item x e := match e with
   | EPlain _ (PInst (FFused (HalfCheck _ 0 n Write al) (AStore w 0 d (AtValue (Tmp p)))))
   | EPlain _ (PInst (FFused (Check 0 n Write al) (AStore w 0 d (AtValue (Tmp p))))) =>
       store_ok x p p None n al d w
+  | EFlightFused _ _ ptr Copy [FValue bits] (LowerOf (Tmp p)) ck
+      (AStore w 0 d (AtValue (Tmp use))) =>
+      name_eqb ptr use && ck_write ck &&
+      store_ok x p ptr (Some (SelectOffset.Unchanged,bits)) (ck_size ck) (ck_align ck) d w
   | EFlightFused _ _ ptr Add [FAddress (Tmp p); FValue delta] (LowerOf (Tmp base)) ck
       (AStore w 0 d (AtValue (Tmp use))) =>
       name_eqb p base && name_eqb ptr use && ck_write ck &&
@@ -61,7 +65,8 @@ Lemma store_shape x e : store_item x e = true -> exists p ptr delta side n al d 
 Proof.
   unfold store_item. repeat match goal with |- (match ?v with _ => _ end) = _ -> _ => destruct v; try discriminate end.
   all: try match goal with ck : check_kind |- _ => destruct ck as [width [] alignment]; cbn [ck_size ck_write ck_align] end.
-  all: try (rewrite !andb_true_iff, !name_eqb_true; intros [[[-> ->] WriteOK] Good]; try discriminate WriteOK).
+  all: try (rewrite !andb_true_iff, !name_eqb_true; intros [[Names WriteOK] Good];
+    try discriminate WriteOK; lazymatch type of Names with _ /\ _ => destruct Names as [-> ->] | _ => subst end).
   all: try intro Good.
   all: lazymatch type of Good with store_ok _ ?p ?ptr ?delta ?n ?al ?d ?w = true =>
     let side := match goal with |- context [FFused (HalfCheck ?bd _ _ _ _) _] => constr:(Some bd) | _ => constr:(@None bound) end in
