@@ -3307,6 +3307,7 @@ ColdImage.v
 ColdNamed.v
 FixedPolicy.v
 ColdFixedExternal.v
+ColdFastSupply.v
 ColdNestedRows.v
 ColdRemoteExternal.v
 ColdNested.v

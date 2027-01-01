@@ -6,7 +6,7 @@
 From Stdlib Require Import List ZArith Bool.
 From Stdlib Require Fin.
 From Nanofil Require Import Term Syntax Values Memory Semantics ExternalMachine.
-From Backend Require Import Amd64Machine SelectRep SelectTerms SelectRuntime
+From Backend Require Import Amd64Machine Amd64Compiled Regs SelectDriver SelectRep SelectTerms SelectRuntime
   SelectFootprint SelectCrossEdge FunctionImage ImageViews HeapCheck Frozen Physical EntryPacket EntryBridge.
 From Backend Require BufferedOrigin DirectManifest NextChoice Joint DirectBuild
   Ownership Resolution LinkedSafety ImageBuild ImageEnvironment EntrySeparation
@@ -14,7 +14,8 @@ From Backend Require BufferedOrigin DirectManifest NextChoice Joint DirectBuild
   PortableStart RemoteFixedSite RemoteVariadic RemoteMiss OutsideCheck LinkedStack
   LocalRule DirectGetter FixedActivation SendCut PortableCrossing RemoteDispatchMiss
   ColdAlternative ColdRequest ColdMemory ColdStartup ColdPortable ColdNamed ColdHandlers
-  ColdImage ColdCrossing ColdPublic.
+  ColdImage ColdPublic ColdStandard ColdFixedExternal ColdAdapterCases ColdBuffered LocalStartup
+  PacketPointer PacketPointerRows PointerFrames.
 
 Section Start.
 Context (image : LinkedSafety.linked_image) (choices : LinkedSafety.routing_choices image)
@@ -73,8 +74,17 @@ Theorem safe nested index marker os functions sample :
   DirectGrants.guarded_grants files V first locate relocate ->
   ColdImage.lends (extra:=extra) raw locate units relocate V names start first T data hs storage frames gs ->
   Joint.Supply_with (extra:=extra) (loader:=loader) raw units V names locate relocate library plain marks start first ->
-  (forall Linked Services, named -> FixedActivation.admission w (files start) first ->
-    ColdCrossing.select (extra:=extra) raw locate units relocate V names start first T data hs storage frames gs ptr Linked Services) ->
+  LocalStartup.preserved raw units relocate V names v ->
+  (forall i listing x, force_pieces (module_code_allocated (program (files i))) = Some listing ->
+    In x (items (program (files i))) -> ptr i listing x = true -> Indirect.clear raw V names i x) ->
+  (forall i listing x, force_pieces (module_code_allocated (program (files i))) = Some listing ->
+    In x (items (program (files i))) -> ptr i listing x = true -> forall D addr lw cap,
+    PacketPointer.classified raw V names i D PacketPointer.outside T addr lw cap ->
+    PacketPointerRows.answers (extra:=extra) (arms:=arms) raw locate V names shared i listing x T cap) ->
+  PointerFrames.replies (extra:=extra) (arms:=arms) (loader:=loader) raw locate V names shared ->
+  ColdFixedExternal.replies (extra:=extra) raw locate units relocate V names library marks start first T data hs storage frames gs ->
+  ColdAdapterCases.replies (extra:=extra) raw locate units relocate V names library marks start first T data hs storage frames gs ->
+  ColdBuffered.replies (extra:=extra) raw locate units relocate V names library marks start first T data hs storage frames gs ->
   (nested = true -> forall Linked Services, named -> FixedActivation.admission w (files start) first ->
     PortableCrossing.loader raw locate units relocate V names library read ptr = true ->
     PortableStart.listings raw locate units relocate V names library marks read = true ->
@@ -83,10 +93,14 @@ Theorem safe nested index marker os functions sample :
   ColdPublic.memory_safe (extra:=extra) (loader:=loader) files locate units relocate V L start first.
 Proof.
   intros Selected Prepared Held More Agree Pages Issued Rep Lock Empty Provider Stable Additional Keep
-    Library Stack Maps Grants Lend Supply Select Nested.
+    Library Stack Maps Grants Lend Supply Preserve Clear Reply Frames Fixed AdapterReplies Buffered Nested.
   destruct (ColdPortable.parts image choices runtime V start data hs storage machine0 label f n a ok abort shared
     extra e frames gs nested marker os functions sample ps Prepared)
-    as (Start & Resolve & Place & Providers & Inventory & JointCheck & Valid & Dispatch & _ & Objects).
+    as (Start & Resolve & Place & Providers & Inventory & JointCheck & Valid & Dispatch & LocalTest & Objects).
+  pose proof (Indirect.build T base (LinkedSafety.modules image) (LinkedSafety.listings image) points count ok
+    (LinkedSafety.choose image choices) runtime V names start) as Reg.
+  assert (Low : forall name, function_lower (shared_world V) name = ImageEnvironment.lower T name).
+  { intro name. exact (f_equal (fun lower => lower name) (proj1 (proj2 Agree))). }
   destruct (ColdStartup.entry image choices runtime V start data hs storage machine0 label f n a ok extra e frames gs
     ps index marker os functions sample Selected Start Agree Pages Issued Rep Lock Empty Provider Stable Additional Keep
     Library (fun _ _ => Stack start (registered_frame w) (fun x X => or_introl X)))
@@ -97,7 +111,9 @@ Proof.
     start first T data hs storage frames gs Linked Services Admission Outside Globals Space Roots Local Tables Named
     (LocalRule.raw_call raw units relocate V names) _ _ Stack
     (fun i => proj1 (DirectBuild.on_helpers T runtime (BufferedOrigin.lender first) (Ownership.number count i)) Maps)
-    Grants Lend Supply (Select Linked Services Named Admission)).
+    Grants Lend Supply (ColdStandard.select (extra:=extra) raw locate units relocate V names library marks start first
+      T data hs storage frames gs abort shared v nested Linked Services Named Admission Grants Supply Stack Reg Low
+      Valid Dispatch LocalTest Objects Preserve Held More Clear Reply Frames Fixed AdapterReplies Buffered)).
   - destruct nested.
     + apply andb_true_iff in Dispatch as [Load Listings].
       pose proof (RemoteFixedSite.stable_loaded raw V names T request ptr v Held More) as Stays.
@@ -114,7 +130,6 @@ Proof.
   - intros i listing x Build Member On.
     pose proof (proj1 (PortableStart.supply raw locate V names marks T shared v i listing x Valid Objects Held Build Member On)) as Pass.
     unfold PortableStart.caller,OutsideCheck.check in Pass. apply andb_true_iff in Pass as [_ Check].
-    exists T,(OutsideCheck.outside raw locate V names T shared i). split; [|exact Check].
-    intro name. exact (f_equal (fun lower => lower name) (proj1 (proj2 Agree))).
+    exists T,(OutsideCheck.outside raw locate V names T shared i). exact (conj Low Check).
 Qed.
 End Start.
