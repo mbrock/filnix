@@ -2930,6 +2930,10 @@ ColdOverlap.v
 ColdCrossing.v
 ColdHandlers.v
 ColdRows.v
+ColdDirect.v
+ColdBuffer.v
+ColdAdapter.v
+ColdSelect.v
 ColdLoan.v
 ColdLoanLimit.v
 ColdLoanControl.v
