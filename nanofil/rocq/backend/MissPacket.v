@@ -4,7 +4,7 @@
 
 From Stdlib Require Import List String ZArith Lia.
 From Nanofil Require Import Term Maps Syntax Values Memory Semantics ExternalMachine.
-From Backend Require FixedActivation FixedSender FixedScan FixedLimits.
+From Backend Require FixedActivation FixedSender FixedScan FixedLimits BufferedAccess BufferedChildScan BufferedChildFixed.
 From Backend Require BufferBody BufferEntry BufferedOrigin LocatedTyped.
 From Backend Require Import Plan Abi Layout Amd64Machine Amd64Flow Amd64File Amd64Procedure Gimso SelectRep
   Amd64Word Amd64Memory Amd64NativeHeap Amd64AuditWorld Amd64AuditInterface SelectHeap SelectFootprint
@@ -44,12 +44,14 @@ Section Transfer.
 Context {count : nat} (V : @views count) (old : footprint).
 Local Abbreviation W i := (active_world V i old).
 (** The callee can start with the stack and arguments it received.
-    We do not need to know which library routines it calls later. *)
+    We do not need to know which library routines it calls later.
+    The sender can itself be a variadic function that received a converted
+    packet. Its public entry still maps the stack that it lends. *)
 Theorem cross_packet i j src md o how F c thread D caller_rt site ys words fr :
   let w := W i in let dst := W j in
   let base := call_machine o in let v := call_machine c in
   let f := call_function c in let args := site_args site in let child := BufferedOrigin.with_arguments c ys in
-  validated src -> FixedSender.ready w src o how -> honest w caller_rt -> static_link dst md base (limit base) ->
+  validated src -> (FixedSender.ready w src o how \/ BufferedAccess.ready w src o) -> honest w caller_rt -> static_link dst md base (limit base) ->
   (forall n lk a items, In (IData n lk a items) md -> existsb (name_eqb n) (imported_data_names dst) = false) ->
   local_requirements dst md child -> In (IFunc f) md -> variadic_func f = false -> BufferEntry.label f = Some (call_label c) ->
   BufferEntry.check f site = true -> (List.length (fn_params f) <= List.length args)%nat ->
@@ -62,7 +64,8 @@ Theorem cross_packet i j src md o how F c thread D caller_rt site ys words fr :
 Proof.
   intros srcw w base v f args child Valid Ready Honest Static Local Locals Member FixedArity Label Check Enough Convert Frame Pointers Canon
     Base Loan Nested Start Links Rows Slots Sources ((Bound & OldNumbers & OldCaches & Typed & Space & Hidden & Active) & _ & _ & _ & Pins & HPins).
-  pose proof (FixedSender.preservation _ _ _ _ Ready) as Pres.
+  assert (Pres : preservation srcw src o)
+    by (destruct Ready as [R|R]; [exact (FixedSender.preservation _ _ _ _ R)|exact (BufferedAccess.preserve _ _ _ R)]).
   assert (Outer : forall x, metadata w x -> mapped base x = true /\ ~ reserved base x).
   { intros x X. exact (proj2 (proj2 (entry_origins _ _ _ Pres)) x (meta V old j i x X)). }
   pose proof (PacketCore.entered_view V old i j _ _ (enter _ _ _ _ Start)) as Entry.
@@ -86,7 +89,14 @@ Proof.
   pose proof (metadata_intact _ _ _ _ _ _ _ State) as Meta. rewrite Base in Meta,Limit,Thread,Back,Depth. rewrite Loan in Back.
   rewrite Limit in Low. fold v in Low,Thread,Depth.
   assert (OldMeta : metadata_kept srcw base v) by (intros x X; exact (Meta x (meta V old i j x X))).
-  destruct (FixedScan.cross_scan srcw src o how v _ _ Valid Ready Back Links OldMeta ltac:(fold base; lia) Thread Rows Slots) as ([Shape Cells] & Aux & Cover).
+  assert (Scanned : all_slots srcw (kept F) (call_memory c) v (tls v) (stack v+8) (top v) (saved_origin v) /\
+    aux_rows srcw (kept F) (call_memory c) v (tls v) (stack v+8) (top v) (saved_origin v) /\
+    (forall x, outer_word v x -> reserved base x \/ outer_word base x)).
+  { assert (Within : limit base - stack_slack <= stack v <= stack base) by (fold base; lia).
+    destruct Ready as [R|R].
+    - exact (FixedScan.cross_scan srcw src o how v _ _ Valid R Back Links OldMeta Within Thread Rows Slots).
+    - exact (BufferedChildScan.cross_scan srcw src o v _ _ Valid R Back Links OldMeta Within Thread Rows Slots). }
+  destruct Scanned as ([Shape Cells] & Aux & Cover).
   pose proof (conj (shape V old i j _ _ _ _ _ Shape) Cells : all_slots w (kept F) (call_memory c) v (tls v) (stack v+8) (top v) (saved_origin v)) as Scan.
   change (aux_rows w (kept F) (call_memory c) v (tls v) (stack v+8) (top v) (saved_origin v)) in Aux. clear Cells.
   fold base in Cover. rewrite <- Base in Cover. pose proof (cross_apart _ _ _ Entry Cover) as Apart.
@@ -96,8 +106,14 @@ Proof.
     (marked w (kept F) v (saved_origin v) (call_memory c)) Apart Heap) as Small.
   pose proof Start as (_ & _ & Align & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & Inline & _ & Count & _).
   pose proof (BufferEntry.buffer_loan child Label) as Reserved.
-  destruct (FixedLimits.limits _ _ _ _ _ _ _ Ready Honest (enter _ _ _ _ Start) Base Loan) as (SP & TLS & Floor & Sep & Map).
-  fold base in SP,Floor,Sep,Map.
+  assert (Lends : stack base + 8 <= size_modulus S64 /\ tls base + 24 <= size_modulus S64 /\ 0 <= limit base - stack_slack /\
+    (tls base + 24 <= limit base - stack_slack \/ stack base + 8 <= tls base) /\
+    forall x, limit base - stack_slack <= x < stack base + 8 \/ tls base <= x < tls base + 24 -> mapped v x = true).
+  { destruct Ready as [R|R].
+    - exact (FixedLimits.limits _ _ _ _ _ _ _ R Honest (enter _ _ _ _ Start) Base Loan).
+    - pose proof (BufferedChildFixed.limits _ _ _ _ _ _ R Honest (enter _ _ _ _ Start) Base Loan) as H.
+      change (outer (erase F)) with (outer F) in H. rewrite Base in H. exact H. }
+  destruct Lends as (SP & TLS & Floor & Sep & Map).
   pose proof (cross_origins _ _ _ (erase F) _ Static Outer Base Entry) as Origins.
   split; [exact Member|]. split; [exact FixedArity|]. split; [exact Label|].
   assert (Stable : forall h t mem, represents_memory (rebind w D) h mem -> private_change v h t ->

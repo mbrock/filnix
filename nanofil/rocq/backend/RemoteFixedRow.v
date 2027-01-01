@@ -9,7 +9,7 @@ From Backend Require Import Asm Layout Amd64Word Amd64Machine Amd64Procedure Amd
   ImageExtended Amd64StaticUsesLines.
 From Backend Require DirectManifest NextChoice BufferedOrigin NativeEntry DirectEntry Ownership
   JointInvariant Indirect PointerBinding PointerPacket GenericMiss RemoteVariadic Sites BufferEntry
-  FixedActivation Room FromMiss SelectVariadicDepth SelectHomes.
+  FixedActivation Room FromMiss PointerChild SelectVariadicDepth SelectHomes.
 Local Open Scope Z_scope.
 Section Image.
 Context {extra : list Values.ptr} {count:nat}.
@@ -87,7 +87,8 @@ Lemma activate i p u j q D c how d child bound receive :
 Proof.
   intros Good Laws Check Runtime Stable Entry Binding Event Account On Rows.
   refine (PointerPacket.activate (extra:=extra) raw locate units relocate V providers start first Good Laws Check Runtime
-    i p u j q D c how d child bound receive Entry Binding Event Account On _).
+    i p u j q D c how d child bound receive Entry
+    (or_introl (PointerChild.sender_for raw locate units relocate V providers start first _ _ _ _ Binding Entry)) Event Account On _).
   intros a s cfg F ys words Ask Conv Fixed Eq. rewrite Eq.
   exact (destination _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ Stable Ask Conv Fixed (Rows _ _ _ _ _ _ Ask Conv Eq)).
 Qed.

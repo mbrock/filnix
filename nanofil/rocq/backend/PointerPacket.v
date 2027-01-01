@@ -30,15 +30,25 @@ Let called := NativeEntry.called_at_roots (extra:=extra) files locate units relo
 From Backend Require Import SelectRetained SelectContext Amd64Procedure.
 From Backend Require DirectInventory ViewTransport ColdOrigin BufferCells BufferEntry FromMiss GenericMiss
   PointerChild PointerBinding PointerMiss MissPacket MissHeap PacketTransfer SelectCrossProtect Room
-  PointerDestination LibraryOffer PointerPlan Joint.
+  PointerDestination LibraryOffer PointerPlan Joint BufferedAccess BufferedChildFixed.
 Hypothesis Good : forall i, built (files i).
 Hypothesis Laws : forall i, view_laws files V i.
 Hypothesis Check : forallb (fun i => DirectEntry.check V first i (program (files i))) (Ownership.enumerate count) = true.
 Hypothesis Runtime : PointerRuntime.reached (extra:=extra) raw locate units relocate V providers start first.
+
+(** The sender lends its stack in one of two ways. A caller with a valid
+    binding has the contract of a fixed entry. A variadic caller that
+    received a converted packet has its public stack bounds, and the first
+    call of the image supplies the laws for the thread's lock. *)
+Definition sends i D c how := let w := active_world V i D in let md := program (files i) in
+  FixedSender.ready w md c how \/ BufferedAccess.ready w md c /\ BufferedChildFixed.stores V D i md c.
+
+(** The packet carries the converted arguments to the fixed entry. The
+    child inherits the sender's stack limits and thread header. *)
 Lemma packet i j D d c how p u q a s cfg F ys words fr :
   let w := active_world V i D in let dst := active_world V j d in let A := files i in let B := files j in
   let child := BufferedOrigin.with_arguments a ys in let bound := BufferedOrigin.packet ys (call_arguments a) in
-  entry i D c how -> PointerBinding.valid c how ->
+  entry i D c how -> sends i D c how ->
   GenericMiss.generic_entry_roots files locate relocate V L extra i p u j q D c how d a s cfg F ->
   variadic_func (call_function a) = false ->
   indirect_call_conv (call_function a) (site_result s) (site_args s) (call_arguments a) = Some (Converted ys words) ->
@@ -46,9 +56,11 @@ Lemma packet i j D d c how p u q a s cfg F ys words fr :
   child_account files V L first extra j child bound -> called j d child bound ->
   FixedActivation.target dst B child -> Room.fits (program B) (call_function a) (site_args s) = true -> entry j d child bound.
 Proof.
-  intros w dst A B child bound Entry Binding Ask Fixed Conv Bind Account Called Target Fits.
+  intros w dst A B child bound Entry Ready Ask Fixed Conv Bind Account Called Target Fits.
   pose proof Ask as Event.
-  pose proof (PointerChild.sender_for raw locate units relocate V providers start first _ _ _ _ Binding Entry) as Ready.
+  assert (Access : FixedSender.ready w (program A) c how \/ BufferedAccess.ready w (program A) c) by (unfold sends in Ready; cbv zeta in Ready; tauto).
+  assert (Pres : preservation w (program A) c)
+    by (destruct Access as [R|R]; [exact (FixedSender.preservation _ _ _ _ R)|exact (BufferedAccess.preserve _ _ _ R)]).
   destruct Entry as (_ & _ & _ & Honest & _ & [Limit Keep] & Frame & Space & _).
   destruct Ask as (_ & _ & Route & _ & [Unique Outside] & xs & f & symbol & sig & thread & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ &
     _ & Found & _ & Test & Label & Pc & Raw & Cont & Context & [(Valid & _ & Base & Loan & Less & Links & Rows & Map) Args] & Enter & Reg & _).
@@ -67,23 +79,33 @@ Proof.
   assert (Static : static_link (active_world V j D) (program B) (call_machine c) (limit (call_machine c))).
   { apply (DirectInventory.static _ _ first c Inventory).
     - split; [exact Limit|]. intros x H. exact (Keep x (ViewTransport.meta V D j i x H)).
-    - intros z info Listed. apply (proj1 (proj2 (entry_origins _ _ _ (FixedSender.preservation _ _ _ _ Ready)))). exact (ViewTransport.origin V D j i _ _ Listed). }
+    - intros z info Listed. apply (proj1 (proj2 (entry_origins _ _ _ Pres))). exact (ViewTransport.origin V D j i _ _ Listed). }
   apply child_facts in Account as [Account Roots].
   destruct (proj1 Account) as [Local Global].
   destruct Context as (_ & _ & _ & _ & Slots). rewrite Base in Slots.
   pose proof (MissPacket.cross_packet V D i j (program A) (program B) c how F a thread d (rt A) s ys words fr
-    Valid Ready Honest Static (DirectInventory.own _ _ first Inventory)
+    Valid Access Honest Static (DirectInventory.own _ _ first Inventory)
     (requirements files V j D child (Laws j) Member Local) Member Fixed Label Test Enough Conv Bind Pointers Canon Base Loan Less Enter Links Rows (conj Map Slots) Args Reg) as Packet.
   pose proof Enter as (Ret & Low & Align & _ & Lim & TLS & _ & State & _). rewrite Base in Lim,TLS.
   assert (Law : BufferedOrigin.laws dst (program B) child).
-  { pose proof (FixedSender.cases _ _ _ _ Ready) as Either. constructor.
+  { assert (Either : (ImageOrigin.source w (program A) c \/ BufferedOrigin.laws w (program A) c) \/
+      exists h B0 root, FixedActivation.admission (at_file V h) B0 root /\ tls (call_machine c) = tls (call_machine root)).
+    { destruct Ready as [R|[_ [R|R]]]; [|left; now right|now right]. left.
+      destruct (FixedSender.cases _ _ _ _ R) as [[S _]|[S _]]; [now left|now right]. }
+    constructor.
     - exact (DirectInventory.fast dst _ first Inventory).
     - exact (DirectInventory.imports dst _ first Inventory).
     - destruct Packet as (_ & _ & _ & _ & _ & _ & _ & _ & _ & z & K & ro & he & _ & _ & _ & _ & _ & _ & Cache & _).
       intros n Val. destruct (DirectInventory.values dst _ first Inventory child K ro Cache (EntryCarry.pending files V j d child Global) n Val) as [(g & flag & G & obj & O)|Fn0]; [left; exists g,flag,obj;auto|now right].
-    - change (tls (call_machine child) = tls (call_machine c)) in TLS. rewrite TLS. destruct Either as [[R _]|[[R _] _]]; [|exact (BufferedOrigin.scalar _ _ _ R)].
+    - change (tls (call_machine child) = tls (call_machine c)) in TLS. rewrite TLS. destruct Either as [[R|R]|(h & B0 & root & R & Same)]; [|exact (BufferedOrigin.scalar _ _ _ R)|].
+      2: { rewrite Same. unfold FixedActivation.admission in R. destruct (BufferedOrigin.fixed_buffer root).
+        - exact (BufferedOrigin.scalar _ _ _ (proj1 (proj2 R))).
+        - exact (payload_stable _ _ _ R). }
       apply ColdOrigin.source_entry in R as [R|R]; [exact (payload_stable _ _ _ R)|exact (PacketRoot.Generic.payload_stable _ _ _ R)].
-    - change (tls (call_machine child) = tls (call_machine c)) in TLS. rewrite TLS. destruct Either as [[R _]|[[R _] _]]; [|exact (BufferedOrigin.pointer _ _ _ R)].
+    - change (tls (call_machine child) = tls (call_machine c)) in TLS. rewrite TLS. destruct Either as [[R|R]|(h & B0 & root & R & Same)]; [|exact (BufferedOrigin.pointer _ _ _ R)|].
+      2: { rewrite Same. unfold FixedActivation.admission in R. destruct (BufferedOrigin.fixed_buffer root).
+        - exact (BufferedOrigin.pointer _ _ _ (proj1 (proj2 R))).
+        - exact (pointer_stable _ _ _ R). }
       apply ColdOrigin.source_entry in R as [R|R]; [exact (pointer_stable _ _ _ R)|exact (PacketRoot.Generic.pointer_stable _ _ _ R)]. }
   pose proof (Room.missed files locate relocate V L i p u j q D c how d a s cfg F ys Event Packet Fits) as Room.
   split; [exact Called|]. split; [exact Account|]. split; [exact (PointerMiss.activation files V j d a ys s Target Law Room Packet)|].
@@ -104,11 +126,11 @@ Proof.
         intros v Full x Range. change (stack (call_machine a)+8 <= x < stack (call_machine a)+8+8*0) in Range. lia.
 Qed.
 
-(** The caller needs a valid binding only for this invocation. The
+(** We need the sender's contract only for this invocation. The
     destination check supplies the adapter and its stack bound for the
     arguments that the machine actually sent. *)
 Lemma activate i p u j q D c how d child bound receive :
-  entry i D c how -> PointerBinding.valid c how ->
+  entry i D c how -> sends i D c how ->
   GenericMiss.miss_roots files locate relocate V L extra i p u j q D c how d child bound receive ->
   child_account files V L first extra j child bound -> BufferedOrigin.fixed_buffer child = true ->
   (forall a s cfg F ys words,
@@ -118,7 +140,7 @@ Lemma activate i p u j q D c how d child bound receive :
     FixedActivation.target (active_world V j d) (files j) child /\ Room.fits (program (files j)) (call_function a) (site_args s) = true) ->
   called j d child bound -> entry j d child bound.
 Proof.
-  intros Entry Binding (a & s & cfg & F & ys & words & fr & Ask & Conv & Eq & -> & Frame & _) Account On Dest Called.
+  intros Entry Ready (a & s & cfg & F & ys & words & fr & Ask & Conv & Eq & -> & Frame & _) Account On Dest Called.
   assert (Fixed : variadic_func (call_function a) = false).
   { rewrite Eq in On. unfold BufferedOrigin.fixed_buffer, BufferEntry.buffer, PacketRoot.adapter in On.
     cbn [BufferedOrigin.with_arguments call_function call_label] in On.
@@ -126,7 +148,7 @@ Proof.
     destruct (Abi.adapter_return _); [|discriminate]. destruct (variadic_func (call_function a)); [|reflexivity].
     cbn in On. destruct (String.eqb _ _); discriminate. }
   rewrite Fixed in Eq. destruct (Dest _ _ _ _ _ _ Ask Conv Fixed Eq) as [Target Fits]. subst child.
-  exact (packet i j D d c how p u q a s cfg F ys words fr Entry Binding Ask Fixed Conv Frame Account Called Target Fits).
+  exact (packet i j D d c how p u q a s cfg F ys words fr Entry Ready Ask Fixed Conv Frame Account Called Target Fits).
 Qed.
 
 (** The current image check supplies both facts without a new row. *)
@@ -142,7 +164,8 @@ Proof.
   intros Local Pass Need Entry Event Account On.
   pose proof (PointerBinding.ordinary (extra:=extra) raw units V providers locate relocate library provide marks
     (JointFamilies.ptr arms) (JointFamilies.local arms) (JointFamilies.abort arms) Local Pass Need start first i D c how (proj1 Entry)) as Binding.
-  refine (activate _ _ _ _ _ _ _ _ _ _ _ _ Entry Binding Event Account On _).
+  refine (activate _ _ _ _ _ _ _ _ _ _ _ _ Entry
+    (or_introl (PointerChild.sender_for raw locate units relocate V providers start first _ _ _ _ Binding Entry)) Event Account On _).
   intros a s cfg F ys words Ask Conv _ Eq. pose proof Entry as (_ & _ & _ & Honest & _).
   rewrite Eq. exact (proj2 (PointerDestination.destination (extra:=extra) raw units V providers locate relocate library provide marks
     (JointFamilies.ptr arms) (JointFamilies.local arms) (JointFamilies.abort arms) Local Pass Need i p u j q D c how d a s cfg F ys
