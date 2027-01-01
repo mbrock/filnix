@@ -581,7 +581,7 @@ AMD64 = Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Asm Amd64Xmm Amd64Tota
   ConvertedLocal ConvertedInvoke ConvertedChild ConvertedReturn ConvertedResume \
   RemotePayload RemoteForward ConvertedScalar ConvertedBranch RemoteWide RemoteReturn RemoteExternal RemoteDispatch \
   SetjmpExit SetjmpResult SetjmpExitLoop ResultRow ResultArea ResultExit ResultRun \
-  ResultCheck ResultCheckRun \
+  ResultCheck ResultCheckRun ResultFused ResultFusedRun \
   ServiceCopy ServiceBack ServiceCaller ServiceSetup ServiceGuard ServiceNext ServiceGuardControl ServiceDispatch ServiceBranch ServiceFirst ServicePrefix \
   ServiceScalar \
   ServiceCallerCuts ServiceInstall ServiceReturn \

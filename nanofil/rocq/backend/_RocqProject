@@ -3175,6 +3175,8 @@ ResultExit.v
 ResultRun.v
 ResultCheck.v
 ResultCheckRun.v
+ResultFused.v
+ResultFusedRun.v
 ServiceCopy.v
 ServiceBack.v
 ServiceCaller.v
