@@ -173,19 +173,34 @@ Qed.
 (** One mixed check supplies the remote scan and all three instruction
     cases. The check says nothing about unnamed pointers, so the caller
     must still exclude them at each enabled site. *)
-Theorem checked_packets T read
-    (Gates : SendCut.named (extra:=extra) (arms:=arms) raw V providers locate units relocate library provide marks root first)
-    (Local : PointerPlan.named_only (JointFamilies.local arms))
-    (Initial : FixedActivation.admission (at_file V root) (files root) first)
-    (Scan : forall i, RemoteFixedSite.combined raw locate V providers read ptr i = true /\ RemoteVariadic.stable V read i)
-    (Runtime : forall i os x, ptr i os x = true -> Indirect.child_runtime raw V providers)
+Section Checked.
+Context (T : ImageEnvironment.table) (read : _)
     (Reg : Indirect.registry raw V providers T)
     (Low : forall n, function_lower (shared_world V) n = ImageEnvironment.lower T n)
     (Supply : forall i os x, force_pieces (module_code_allocated (program (files i))) = Some os ->
       In x (items (program (files i))) -> ptr i os x = true ->
       OutsideCheck.check raw locate V providers marks T shared i (CallerTag.mixed raw locate V providers marks read i) os x = true /\
       PointerLocal.loaded raw V providers T i x /\ Indirect.clear raw V providers i x /\
-      forall D addr lw cap, PacketPointer.classified raw V providers i D PacketPointer.outside T addr lw cap -> answers i os x T cap)
+      forall D addr lw cap, PacketPointer.classified raw V providers i D PacketPointer.outside T addr lw cap -> answers i os x T cap).
+
+Lemma checked_current : forall i D, PacketPointerSegment.current (arms:=arms) raw locate V providers marks i D
+    (PacketLocalJoin.mixed raw locate V providers marks i) (fun T _ x => PointerLocal.loaded raw V providers T i x) (grant i).
+Proof.
+  intros i D os x Build Item On. destruct (Supply i os x Build Item On) as (Check & Load & Clear & Reply).
+  pose proof Check as Site. unfold OutsideCheck.check in Site. apply andb_true_iff in Site as [_ Site].
+  exists T,(CallerTag.mixed raw locate V providers marks read i),(OutsideCheck.outside raw locate V providers T shared i).
+  refine (conj Reg (conj Low (conj Site (conj Clear (conj _ (conj Load _)))))).
+  - exists read,(OutsideCheck.outside raw locate V providers T shared i). exact Site.
+  - intros kind addr lw cap ord eb pos op idx out p sig args size cells need results Act Dec Target.
+    destruct kind; [exact I|exact I|exact (authorize i os x T _ sig cap Check (Reply D addr lw cap Target))].
+Qed.
+
+Theorem checked_packets
+    (Gates : SendCut.named (extra:=extra) (arms:=arms) raw V providers locate units relocate library provide marks root first)
+    (Local : PointerPlan.named_only (JointFamilies.local arms))
+    (Initial : FixedActivation.admission (at_file V root) (files root) first)
+    (Scan : forall i, RemoteFixedSite.combined raw locate V providers read ptr i = true /\ RemoteVariadic.stable V read i)
+    (Runtime : forall i os x, ptr i os x = true -> Indirect.child_runtime raw V providers)
     linked services :
   Rows.adapter_by (extra:=extra) ptr raw locate units relocate V providers root first linked services portable ptr /\
   Rows.buffered_by (extra:=extra) ptr raw locate units relocate V providers root first linked services portable ptr.
@@ -195,14 +210,9 @@ Proof.
     intros i os x Build Item On. pose proof (proj1 (Supply i os x Build Item On)) as Check.
     unfold OutsideCheck.check in Check. apply andb_true_iff in Check as [_ Site].
     exists T,(OutsideCheck.outside raw locate V providers T shared i). exact (conj Low Site).
-  - intros i D os x Build Item On. destruct (Supply i os x Build Item On) as (Check & Load & Clear & Reply).
-    pose proof Check as Site. unfold OutsideCheck.check in Site. apply andb_true_iff in Site as [_ Site].
-    exists T,(CallerTag.mixed raw locate V providers marks read i),(OutsideCheck.outside raw locate V providers T shared i).
-    refine (conj Reg (conj Low (conj Site (conj Clear (conj _ (conj Load _)))))).
-    + exists read,(OutsideCheck.outside raw locate V providers T shared i). exact Site.
-    + intros kind addr lw cap ord eb pos op idx out p sig args size cells need results Act Dec Target.
-      destruct kind; [exact I|exact I|exact (authorize i os x T _ sig cap Check (Reply D addr lw cap Target))].
+  - exact checked_current.
 Qed.
+End Checked.
 
 (** The image proof can use the two calling conventions as soon as it
     has a rule for each kind of successful call. *)
