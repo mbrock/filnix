@@ -163,18 +163,19 @@ Qed.
 (** A scalar return may overwrite a scratch register and the result's
     own home. The allocator preserves both halves of each pointer that
     the caller still needs after the call. *)
-Theorem return_pointer_member md ge c l next :
+Theorem return_pointer_body md ge l next :
   validated md -> plain_module md -> no_dropped_reads md -> program_environment md ge ->
-  In (IFunc (call_function c)) md -> reached md ge c l -> lstep ge (layout_of md) l next ->
+  body_history md l -> lstep ge (layout_of md) l next ->
   forall caller pd, lc_callers l = (caller,pd) :: lc_callers next ->
   let f := lf_fn caller in let pm := lo_place (layout_of md) f in
   forall n, needed f (lf_at caller) n -> In (n,P) (function_temps f) ->
     ~ In n (Single.result_names (pd_res pd)) ->
     read_temp pm (lf_store (lc_frame next)) n P = read_temp pm (lf_store caller) n P.
 Proof.
-  intros V Plain Reads Env Ready Reach Step caller pd Same.
+  intros V Plain Reads Env (state & Inv & Tracked) Step caller pd Same.
   pose proof (needed_layout md V Plain Reads) as Layout.
-  destruct (reached_live_member _ _ _ _ V Plain Reads Env Ready Reach) as (state & Inv & History & _).
+  assert (History : forall d, step_rel ge state d -> let fr := c_frame d in active_history md (fr_fn fr) (fr_at fr) (fr_env fr))
+    by (intros d S; exact (proj2 (track_step _ _ _ _ V Plain (proj1 Env) S Tracked))).
   destruct Env as [G _]. subst md. set (lo := layout_of (ge_module ge)) in *.
   destruct Step as [| |lf saved result ds m fuel d s1 s2 pm S Callers L W];
     try solve [cbn [lc_callers] in Same; apply (f_equal (@length _)) in Same; simpl in Same; lia].
@@ -199,6 +200,18 @@ Proof.
   rewrite <- (Done n (conj Bound Live)), (H15 n), (H12 n Old); [reflexivity|].
   left. split; [destruct Bound; tauto|]. inversion H11; subst.
   eapply carry; [exact H0|apply instr|exact Live|]. rewrite H. exact Old.
+Qed.
+
+Theorem return_pointer_member md ge c l next :
+  validated md -> plain_module md -> no_dropped_reads md -> program_environment md ge ->
+  In (IFunc (call_function c)) md -> reached md ge c l -> lstep ge (layout_of md) l next ->
+  forall caller pd, lc_callers l = (caller,pd) :: lc_callers next ->
+  let f := lf_fn caller in let pm := lo_place (layout_of md) f in
+  forall n, needed f (lf_at caller) n -> In (n,P) (function_temps f) ->
+    ~ In n (Single.result_names (pd_res pd)) ->
+    read_temp pm (lf_store (lc_frame next)) n P = read_temp pm (lf_store caller) n P.
+Proof.
+  intros V P R G M Path. exact (return_pointer_body _ _ _ _ V P R G (reached_body _ _ _ _ V P R G M Path)).
 Qed.
 
 Theorem return_pointer w md ge c l next :

@@ -3128,6 +3128,9 @@ RemoteHistory.v
 RemoteConsumer.v
 ConvertedLocal.v
 ConvertedInvoke.v
+ConvertedChild.v
+ConvertedReturn.v
+ConvertedResume.v
 SetjmpExit.v
 SetjmpResult.v
 SetjmpExitLoop.v

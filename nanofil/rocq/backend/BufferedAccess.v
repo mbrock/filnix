@@ -1,10 +1,16 @@
 (** The collector borrows stack pages and follows registered roots.
     Neither operation depends on which arguments the adapter converted. *)
 From Stdlib Require Import List ZArith Lia.
-From Nanofil Require Import Syntax.
-From Backend Require Import Amd64Word Amd64Machine SelectTerms SelectRuntime SelectRep SelectRetained SelectFootprint.
+From Nanofil Require Import Syntax Semantics.
+From Backend Require Import Asm Amd64Word Amd64Machine Located SelectTerms SelectRuntime SelectRep SelectRetained SelectFootprint.
 From Backend Require BufferedBase BufferedOrigin BufferBody BufferEntry FixedSender PacketRoot.
 Local Open Scope Z_scope.
+
+(** The stack pointer identifies the return slot on entry. Once the
+    prologue has saved the old frame pointer, RBP points one word below it. *)
+Definition level l v := match lf_at (lc_frame l) with
+  | Enter _ None => stack v
+  | _ => get_reg S64 RBP v + 8 end.
 
 Definition pages c := let s := call_machine c in
   0 <= limit s - stack_slack /\ (tls s + 24 <= limit s - stack_slack \/ stack s + 8 <= tls s) /\

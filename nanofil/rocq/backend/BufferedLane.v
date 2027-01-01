@@ -24,20 +24,23 @@ Context (w : SelectRuntime.world) (md : Syntax.module) (os : list (list (list li
   {rt : linkage} (a : addresses rt (output_lines os)) (ge : genv).
 Let lo := layout_of md.
 
-Lemma keep_private c root s l u next v : BufferedBase.setup w md c root -> active_frame w md os a root s l u ->
+Lemma keep_access c root s l u next v : BufferedAccess.setup w md c root -> active_frame w md os a root s l u ->
   active md s next v -> lc_callers next = lc_callers l -> mapped v = mapped u ->
   lf_fn (lc_frame next) = lf_fn (lc_frame l) -> local_bytes s u v -> active_frame w md os a root s next v.
 Proof.
   intros Ready State Active CS Map FnEq Bytes.
   destruct (suspended_at _ _ _ _ _ _ _ _ State) as (ls & Chain & _).
-  destruct (BufferedBase.limits _ _ _ (BufferedBase.public _ _ _ _ Ready)) as (_ & Apart & _).
+  destruct (BufferedAccess.limits _ _ _ (BufferedAccess.public _ _ _ _ Ready)) as (_ & Apart & _).
   destruct (chain_bounds _ _ _ _ _ _ Chain) as (High & Lim & TLS).
-  pose proof (proj1 (BufferedBase.private_root _ _ _ _ Ready)).
-  destruct (BufferedBase.private_root _ _ _ _ Ready) as (_ & _ & Thread & Limit & _).
+  pose proof (proj1 (BufferedAccess.private_root _ _ _ _ Ready)).
+  destruct (BufferedAccess.private_root _ _ _ _ Ready) as (_ & _ & Thread & Limit & _).
   eapply keep_frame_metadata; [|lia|exact State|exact Active|exact CS|exact Map|exact FnEq|exact Bytes].
-  apply (SelectRetained.private_metadata_by _ _ _ _ _ (BufferedBase.preserve _ _ _ (BufferedBase.public _ _ _ _ Ready))).
+  apply (SelectRetained.private_metadata_by _ _ _ _ _ (BufferedAccess.preserve _ _ _ (BufferedAccess.public _ _ _ _ Ready))).
   exact (outer_change c s u v ltac:(unfold within;lia) Map Bytes).
 Qed.
+
+Definition keep_private c root s l u next v setup :=
+  keep_access c root s l u next v (BufferedAccess.prepared _ _ _ _ setup).
 
 (** The exception test and the copy from XMM0 preserve the caller's
     homes. A spill can overwrite a word, so we also prove that the

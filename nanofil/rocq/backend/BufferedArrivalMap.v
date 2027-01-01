@@ -1,7 +1,7 @@
 (** The collector follows the private caller's links but the public
     caller owns the stack. We extend the collector's map with the new
     [[frame]] and its incoming pointer arguments. *)
-From Backend Require BufferedEntryArrays.
+From Backend Require BufferedEntryArrays BufferedAccess.
 From Backend Require BufferedBase BufferedSegment BufferedFrame FixedSender BufferedLoan BufferedScan BufferedSaved.
 From Backend Require BufferedOrigin.
 From Stdlib Require Import String List ZArith Lia.
@@ -16,10 +16,10 @@ Import ListNotations.
 Local Open Scope Z_scope.
 From Backend Require RootScan RootSaved PacketRoot ProviderRoot ArrivalArrays.
 
-Lemma install_map w md rt c root inner cs ls f pl rc im v K ro src e :
+Lemma install_map_access w md rt c root inner cs ls f pl rc im v K ro src e :
   let base := call_machine c in let s := call_machine inner in let m := call_memory inner in
   let env := Amd64AuditWorld.World s m ro (fun _ => CNone) in
-  validated md -> BufferedBase.setup w md c root -> origin_links w rt -> FixedSender.backed c s ->
+  validated md -> BufferedAccess.setup w md c root -> origin_links w rt -> FixedSender.backed c s ->
   surviving base s -> metadata_kept w base s -> chain md (call_machine root) cs s s ls ->
   Forall2 (SelectSuspended.caller md rt s) cs ls -> limit base - stack_slack <= stack s+8 ->
   mapped_slots w base K m s -> metadata_kept w s v -> mapped v = mapped s -> SelectEntry.untouched s v ->
@@ -30,12 +30,12 @@ Lemma install_map w md rt c root inner cs ls f pl rc im v K ro src e :
 Proof.
   intros base s m env Valid Ready Origins Back Links Init Chain Count Floor (Pages & Words & Arrays) Meta Map Safe Fn Plan Frame Area Align Origin Args Image Test.
   destruct (chain_bounds _ _ _ _ _ _ Chain) as (Max & Lim & TLS).
-  pose proof (BufferedBase.public _ _ _ _ Ready) as G.
-  pose proof (proj1 (BufferedBase.private_root _ _ _ _ Ready)) as Low.
-  destruct (BufferedBase.private_root _ _ _ _ Ready) as (_ & _ & T & L & _).
+  pose proof (BufferedAccess.public _ _ _ _ Ready) as G.
+  pose proof (proj1 (BufferedAccess.private_root _ _ _ _ Ready)) as Low.
+  destruct (BufferedAccess.private_root _ _ _ _ Ready) as (_ & _ & T & L & _).
   rewrite T in TLS. rewrite L in Lim. fold base in TLS,Lim,Low.
-  destruct (BufferedBase.limits _ _ _ (BufferedBase.public _ _ _ _ Ready)) as (_ & Apart & _). fold base in Apart.
-  pose proof (proj1 (BufferedScan.suspended_shape w md rt root c cs s s ls (stack s+8) Valid Ready Origins Back Links Pages Init Chain Count (conj Floor (Z.le_refl _)) ltac:(fold base; unfold thread_reserve; lia))) as Shape.
+  destruct (BufferedAccess.limits _ _ _ G) as (_ & Apart & _). fold base in Apart.
+  pose proof (proj1 (BufferedScan.suspended_shape_access w md rt root c cs s s ls (stack s+8) Valid Ready Origins Back Links Pages Init Chain Count (conj Floor (Z.le_refl _)) ltac:(fold base; unfold thread_reserve; lia))) as Shape.
   assert (NZ : rc_framed rc = true -> frame_link rc s <> 0).
   { intro H. pose proof (proj1 (exit_link _ _ _ Area H)). pose proof (exit_low _ _ _ Area). unfold frame_link,at_slot. lia. }
   assert (Full : metadata_kept w base v).
@@ -45,7 +45,7 @@ Proof.
        - intro Framed.
          exact (BufferedEntryArrays.entry_arrays w md c K m f pl rc rt inner im src v _ G
            Apart ltac:(fold s base; lia) Lim Align Area Image Test Framed
-           (BufferedScan.loaded_origin _ _ _ _ v _ _ "c"%string _ G Origins Full Fn Plan (or_intror (or_introl eq_refl)) (Origin Framed))).
+           (BufferedScan.loaded_origin_access _ _ _ _ v _ _ "c"%string _ G Origins Full Fn Plan (or_intror (or_introl eq_refl)) (Origin Framed))).
        - eapply private_aux with (low:=stack s+8) (u:=s); [| | |exact Meta|exact Map|].
          + lia.
          + exact Shape.
@@ -53,7 +53,7 @@ Proof.
          + intros x X Away _. apply Safe; [right; lia|now rewrite TLS]. }
   apply (frame_words _ _ _ _ _ _ _ _ TLS Frame eq_refl NZ). split.
   - intros Framed i I.
-    destruct (BufferedScan.loaded_origin _ _ _ _ v _ _ "c"%string _ G Origins Full Fn Plan (or_intror (or_introl eq_refl)) (Origin Framed))
+    destruct (BufferedScan.loaded_origin_access _ _ _ _ v _ _ "c"%string _ G Origins Full Fn Plan (or_intror (or_introl eq_refl)) (Origin Framed))
       as (_ & _ & _ & _ & Total & _).
     eapply classified_more with (K:=K); [exact Meta| |exact (fun _ _ H => H)|eapply SelectMapEntry.entry_words; [exact Args|exact Image|exact Test|exact Framed|]].
     + intros x obj Live At. split; [exact Live|now exists obj].
@@ -65,3 +65,5 @@ Proof.
     + now rewrite TLS.
     + unfold top_link in *. now rewrite TLS.
 Qed.
+Definition install_map w md rt c root inner cs ls f pl rc im v K ro src e valid setup :=
+  install_map_access w md rt c root inner cs ls f pl rc im v K ro src e valid (BufferedAccess.prepared _ _ _ _ setup).

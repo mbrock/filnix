@@ -140,9 +140,10 @@ Proof.
   assert (Pm : lo_place lo f = allocated_placement f pl rc).
   { change (function_placement (Abi.module_symbols md) f = allocated_placement f pl rc). unfold function_placement. now rewrite P,R. }
   fold lo in Store. rewrite Pm in Store.
-  refine (BufferedArrivalSetup.setup_run_by w md os a ge route Built c baseCall sites inner i f pl rc act b bs st cs fuel v0 (private_body f) rs im world [] ls (SelectRetained.body_sources f)
-    (CallBounds (depth rc + 24) (incoming_registers pl)) rep Honest X List BodyEntry Adapter Nonempty Inv Blocks Phis Layout Credit _ Ret Pos Fits Words Free F Setup Image Saved OriginTest Slots Params
-    Store Load _ Negative (or_intror (conj Borrow (ex_intro _ resume Target))) Chain Callers Links Cont Align eq_refl Stack Extent Room Top Thread Mapping Place Reach Account NextCut).
+  destruct (BufferedArrivalSetup.ordinary w md os a ge _ _ _ _ _ _ _ Adapter Inv Reach Account NextCut) as [Start0 Continue].
+  refine (BufferedArrivalSetup.setup_run_by w md os a ge route Built result LocalExit c baseCall inner i f pl rc act b bs st cs fuel v0 (private_body f) rs im world [] ls (SelectRetained.body_sources f)
+    (CallBounds (depth rc + 24) (incoming_registers pl)) rep Honest X List BodyEntry Adapter Nonempty Start0 Blocks Phis Layout Credit _ Ret Pos Fits Words Free F Setup Image Saved OriginTest Slots Params
+    Store Load _ Negative (or_intror (conj Borrow (ex_intro _ resume Target))) Chain Callers Links Cont Align eq_refl Stack Extent Room Top Thread Mapping Place Continue).
   - intros _ Has. now apply Nested.
   - destruct cs; [contradiction|]. rewrite Var. split; [reflexivity|]. split; [reflexivity|]. split; [exact Packet|].
     unfold entry_state. cbn [lc_frame]. intros K ro. eapply SelectBodyShim.recover; eassumption.

@@ -288,18 +288,24 @@ Qed.
 
 (** The caller resumes immediately after the call that suspended it.
     No check from before the call can authorize a reuse here. *)
-Lemma caller_cut_member md ge c fr caller pd cs m fuel :
-  validated md -> plain_module md -> no_dropped_reads md -> program_environment md ge ->
-  In (IFunc (call_function c)) md -> reached md ge c (mkLConfig fr ((caller,pd)::cs) m fuel) ->
+Lemma caller_cut_body md fr caller pd cs m fuel :
+  body_history md (mkLConfig fr ((caller,pd)::cs) m fuel) ->
   vacant (lf_fn caller) (lf_at caller).
 Proof.
-  intros V Plain Reads Env Ready Reach.
-  destruct (reached_live_member _ _ _ _ V Plain Reads Env Ready Reach) as (state & Inv & _).
+  intros (state & Inv & _).
   destruct caller as [g st ls why pt]. cbn [lf_fn lf_at].
   inversion Inv as [f e s locals bad point cs0 ds mem t D M Stack R Cov A]; subst.
   cbn [callers_of frame_of map fst snd lf_fn lf_at lf_store lf_locals lf_doomed] in Stack.
   inversion Stack; subst. match goal with Site : call_site _ _ _ _ _ |- _ => inversion Site; subst end.
   eapply helper_cut; [eassumption|]. destruct i; contradiction || discriminate.
+Qed.
+
+Lemma caller_cut_member md ge c fr caller pd cs m fuel :
+  validated md -> plain_module md -> no_dropped_reads md -> program_environment md ge ->
+  In (IFunc (call_function c)) md -> reached md ge c (mkLConfig fr ((caller,pd)::cs) m fuel) ->
+  vacant (lf_fn caller) (lf_at caller).
+Proof.
+  intros V P R G M Path. exact (caller_cut_body _ _ _ _ _ _ _ (reached_body _ _ _ _ V P R G M Path)).
 Qed.
 
 Lemma caller_cut w md ge c fr caller pd cs m fuel :

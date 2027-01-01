@@ -3,8 +3,8 @@
     executions still start with the original public [[snapshot]]. *)
 From Stdlib Require Import List ZArith Lia.
 From Nanofil Require Import Syntax Semantics ExternalMachine.
-From Backend Require Import Asm Regs Amd64Machine Amd64Flow Amd64Procedure Amd64File Amd64Compiled
-  Amd64AuditCompiler Amd64Labels Located Gimso SelectTerms SelectRep SelectRuntime SelectDriver
+From Backend Require Import Asm Regs Layout Amd64Word Amd64Machine Amd64Flow Amd64Procedure Amd64File Amd64Compiled
+  Amd64AuditCompiler Amd64StaticUsesLines Amd64Labels Located Gimso SelectTerms SelectRep SelectRuntime SelectDriver
   SelectInv SelectRouting SelectFamilies SelectLiveness.
 From Backend Require BufferedAccess BufferedOrigin BufferedInvoke BufferedCallRow FixedSender
   BufferBody BufferEntry ConvertedCut ConvertedDelivery ConvertedLive RemoteSnapshot RemoteReplay
@@ -17,6 +17,13 @@ Context (E : OpenIR.effect) (w : world) (md : Syntax.module) (os : list (list (l
   {rt : linkage} (a : addresses rt (output_lines os)) (ge : genv)
   (c : function_call) (ys : list Values.word).
 
+(** A direct call puts only its arguments and return address between
+    the two frames. An adapter would need two more saved words. *)
+Definition direct base l v := exists lf pd pl rc, lc_callers l = [(lf,pd)] /\ lf_fn lf = call_function c /\
+  Abi.lower_function (Abi.module_symbols md) (lf_fn lf) = Some pl /\
+  allocated_context (Abi.module_symbols md) (lf_fn lf) pl = Some rc /\ variadic_func (lf_fn (lc_frame l)) = false /\
+  BufferedAccess.level l v + 8 + stack_bytes (SelectHomes.stack_words (lf_fn (lc_frame l))) = at_slot (call_machine base) (depth rc).
+
 (** A child starts with a pending result in its caller. The adapter's
     saved registers stay above both frames. The collector can still
     find the caller's live pointers while the child runs. *)
@@ -24,7 +31,7 @@ Definition nested origin l pc v := origin = c /\ lc_callers l <> [] /\
   RemoteReplay.replay E md ge c ys l /\ RemoteReplay.replay LinkedIR.E_boundary md ge c ys l /\
   Ledger.account w (call_memory c) (lc_mem l) /\ balance w true c (lc_frame l) (lc_callers l) (lc_mem l) /\
   FixedSender.backed c v /\ SelectRetained.resident w md c l v /\ SelectLocalState.live w md c l v /\
-  item_start os md pc /\ exists base, ConvertedCut.anchor w md os a c ys base v /\ phase w md os a base l pc v.
+  item_start os md pc /\ exists base, ConvertedCut.anchor w md os a c ys base v /\ phase w md os a base l pc v /\ direct base l v.
 
 Lemma suspend effect l mid next : program_ok md ge -> In (IFunc (call_function c)) md ->
   RemoteReplay.replay effect md ge c ys l -> local_path ge (layout_of md) [] l mid ->
@@ -77,12 +84,15 @@ Proof.
     (conj (proj1 (RemoteSnapshot.pointers _ _ _ _ _ _ _ _ _ _ _ Program Entry0 Replay)) (conj Roots (conj _ (conj _ _)))))))).
   - intro Has. elim Has. now rewrite Name.
   - unfold balance. rewrite CS. cbn [flat_map]. now rewrite app_nil_r.
-  - intros mid next p v Prefix Step Same Mem Nonempty _ Above Mapped At Phase New Live Budget.
+  - intros mid next p v Prefix Step Same Mem Nonempty _ Above Mapped At Phase New Live Budget Direct.
     refine (conj eq_refl (conj Nonempty (conj (suspend _ _ _ _ Program Parent Actual Prefix Step Same)
       (conj (suspend _ _ _ _ Program Parent Replay Prefix Step Same) (conj _ (conj Budget (conj Mapped
-        (conj New (conj Live (conj At (ex_intro _ root (conj _ Phase)))))))))))).
+        (conj New (conj Live (conj At (ex_intro _ root (conj _ (conj Phase _))))))))))))).
     + now rewrite Mem.
     + exists pl,addr,resume. repeat first [assumption | split].
       intros p0 Range. rewrite Above by lia. now apply Bytes.
+    + destruct (Direct CS) as (lf & pd & plan & ctx & Stack & Fn & Lower & Alloc & Fixed & Level).
+      exists lf,pd,plan,ctx. split; [exact Stack|]. split; [congruence|]. split; [exact Lower|]. split; [exact Alloc|].
+      exact (conj Fixed Level).
 Qed.
 End Call.

@@ -25,11 +25,11 @@ Section File.
 Context (w : SelectRuntime.world) (md : Syntax.module) (outputs : list (list (list line)))
   {rt : linkage} (a : addresses rt (output_lines outputs)) (ge : genv).
 Let lo := layout_of md.
-Lemma result_roots_by skip c root l u v s pl rc t :
+Lemma result_roots_access skip c root l u v s pl rc t :
   SelectLocalState.live w md c l u ->
   (local_objects (lf_fn (lc_frame l)) <> [] -> get_reg S64 RBP t = get_reg S64 RBP u /\
     SelectLocalKeep.local_words rc (allocated_placement (lf_fn (lc_frame l)) pl rc) s u v) ->
-  BufferedBase.setup w md c root -> frame_ready l -> SelectForwardWindow.vacant (lf_fn (lc_frame l)) (lf_at (lc_frame l)) ->
+  BufferedAccess.setup w md c root -> frame_ready l -> SelectForwardWindow.vacant (lf_fn (lc_frame l)) (lf_at (lc_frame l)) ->
   SelectRetained.resident_with skip w md c l u ->
   Abi.lower_function (Abi.module_symbols md) (lf_fn (lc_frame l)) = Some pl ->
   allocated_context (Abi.module_symbols md) (lf_fn (lc_frame l)) pl = Some rc ->
@@ -53,10 +53,10 @@ Proof.
        refine (SelectLocalState.carry w md c l u l v s Live eq_refl eq_refl eq_refl (fun b => Point b None) (fun b => Point b None) eq_refl (fun _ _ H => H) Base After _ Has).
        intros p r f P R x n Test. unfold f in *. rewrite Plan in P. injection P as <-. rewrite Ctx in R. injection R as <-.
        exact (SelectLocalKeep.kept_binding _ _ _ _ _ _ _ _ _ _ Test Area Words). }
-  pose proof (proj1 (BufferedBase.private_root _ _ _ _ Ready)) as Below.
-  destruct (BufferedBase.private_root _ _ _ _ Ready) as (_ & _ & Thread & Limit & Top & _).
+  pose proof (proj1 (BufferedAccess.private_root _ _ _ _ Ready)) as Below.
+  destruct (BufferedAccess.private_root _ _ _ _ Ready) as (_ & _ & Thread & Limit & Top & _).
   assert (Wide : within c s) by (destruct (bounds_at _ _ _ _ _ _ _ _ State);unfold within;lia).
-  pose proof (BufferedBase.preserve _ _ _ (BufferedBase.public _ _ _ _ Ready)) as Preserve.
+  pose proof (BufferedAccess.preserve _ _ _ (BufferedAccess.public _ _ _ _ Ready)) as Preserve.
   eapply RootRecovery.change_roots; [exact Preserve|exact Roots|reflexivity|exact Map|exact (outer_change _ _ _ _ Wide Map Local)|reflexivity|reflexivity| |].
   { intros K ro Meta Homes. destruct (local_objects (lf_fn (lc_frame l))) eqn:Objs; [now apply SelectLocalHomes.absent|].
     specialize (Base ltac:(discriminate)). specialize (Kept ltac:(discriminate)) as [_ Keep].
@@ -98,6 +98,9 @@ Proof.
     apply Move in Seen.
     rewrite (SelectRetained.prefix_unique _ _ _ _ _ Seen Prefix (eq_trans (eq_sym (Forall2_length Count)) (Forall2_length (SelectRetained.waiting_all_temps _ _ _ _ _ _ _ _ All)))). exact All.
 Qed.
+
+Definition result_roots_by skip c root l u v s pl rc t live kept setup :=
+  result_roots_access skip c root l u v s pl rc t live kept (BufferedAccess.prepared _ _ _ _ setup).
 
 Lemma adapter_pointer_roots c root l u v d s off pl rc t mid :
   let pm := lo_place lo (lf_fn (lc_frame l)) in
@@ -151,9 +154,9 @@ Proof.
     + pose proof (slot_align _ _ _ _ Slot). unfold at_slot. cbn. pose proof (Z.div_mod e 8 ltac:(lia)). pose proof (Z.div_mod off 8 ltac:(lia)). lia.
 Qed.
 
-Lemma numeric_roots c root l u s pl rc t v :
+Lemma numeric_access c root l u s pl rc t v :
   SelectLocalState.live w md c l u -> SelectLocalKeep.local_words rc (allocated_placement (lf_fn (lc_frame l)) pl rc) s u v ->
-  BufferedBase.setup w md c root -> frame_ready l -> SelectForwardWindow.vacant (lf_fn (lc_frame l)) (lf_at (lc_frame l)) ->
+  BufferedAccess.setup w md c root -> frame_ready l -> SelectForwardWindow.vacant (lf_fn (lc_frame l)) (lf_at (lc_frame l)) ->
   SelectRetained.resident w md c l u ->
   Abi.lower_function (Abi.module_symbols md) (lf_fn (lc_frame l)) = Some pl ->
   allocated_context (Abi.module_symbols md) (lf_fn (lc_frame l)) pl = Some rc ->
@@ -164,7 +167,7 @@ Lemma numeric_roots c root l u s pl rc t v :
   SelectRetained.resident w md c l v /\ SelectLocalState.live w md c l v.
 Proof.
   intros Live Kept Ready Frame Empty Roots Plan Ctx Write Before Local Bytes Map BP Origins Program Fn Stable.
-  refine (result_roots_by [] _ _ _ _ _ _ _ _ _ Live (fun _ => conj BP Kept) Ready Frame Empty Roots Plan Ctx Write Before Bytes Local Map Origins Program Fn _ _).
+  refine (result_roots_access [] _ _ _ _ _ _ _ _ _ Live (fun _ => conj BP Kept) Ready Frame Empty Roots Plan Ctx Write Before Bytes Local Map Origins Program Fn _ _).
   - intros K ro Meta _ i Al Away Old.
     rewrite (Stable i Al (or_introl (fun n => Away (KTmp n) (or_intror (ex_intro _ n eq_refl))))).
     eapply SelectMapKeep.classified_more; [exact Meta| |intros k0 i0 h0; exact h0|exact Old].
@@ -185,9 +188,12 @@ Proof.
     eapply SelectRetained.home_change; [exact Old|reflexivity|auto|auto|auto|exact Meta].
 Qed.
 
-Lemma adapter_scalar_roots c root l u s pl rc t e v z :
+Definition numeric_roots c root l u s pl rc t v live kept setup :=
+  numeric_access c root l u s pl rc t v live kept (BufferedAccess.prepared _ _ _ _ setup).
+
+Lemma scalar_access c root l u s pl rc t e v z :
   SelectLocalState.live w md c l u ->
-  BufferedBase.setup w md c root -> frame_ready l -> SelectForwardWindow.vacant (lf_fn (lc_frame l)) (lf_at (lc_frame l)) ->
+  BufferedAccess.setup w md c root -> frame_ready l -> SelectForwardWindow.vacant (lf_fn (lc_frame l)) (lf_at (lc_frame l)) ->
   SelectRetained.resident w md c l u ->
   Abi.lower_function (Abi.module_symbols md) (lf_fn (lc_frame l)) = Some pl ->
   allocated_context (Abi.module_symbols md) (lf_fn (lc_frame l)) pl = Some rc ->
@@ -201,7 +207,7 @@ Lemma adapter_scalar_roots c root l u s pl rc t e v z :
   SelectRetained.resident w md c l v /\ SelectLocalState.live w md c l v.
 Proof.
   intros Live Ready Frame Empty Roots Plan Ctx Write Before Good Cell Bytes Map BP Stored Origins Program Fn (n & kind & Slot & Temp & Home).
-  refine (numeric_roots _ _ _ _ _ _ _ _ _ Live _ Ready Frame Empty Roots Plan Ctx Write Before _ Bytes Map BP Origins Program Fn _).
+  refine (numeric_access _ _ _ _ _ _ _ _ _ Live _ Ready Frame Empty Roots Plan Ctx Write Before _ Bytes Map BP Origins Program Fn _).
   - intros i Safe Free _. unfold lo,layout_of in Temp,Home. cbn [allocated_layout lo_place] in Temp,Home.
     unfold function_placement in Temp,Home. rewrite Plan,Ctx in Temp,Home.
     assert (Ne : i <> e) by (intros ->; apply (Free n kind Temp); left; auto).
@@ -214,4 +220,6 @@ Proof.
     pose proof (spill_other s t e z i Ne Al (slot_align _ _ _ _ Good)) as Kept.
     unfold contents in Kept |- *. cbn [set_bytes bytes] in Kept. now rewrite Stored,Kept,Bytes.
 Qed.
+Definition adapter_scalar_roots c root l u s pl rc t e v z live setup :=
+  scalar_access c root l u s pl rc t e v z live (BufferedAccess.prepared _ _ _ _ setup).
 End File.

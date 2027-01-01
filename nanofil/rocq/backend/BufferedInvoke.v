@@ -58,7 +58,12 @@ Definition launch base c l u (post : function_call -> lconfig -> nat -> machine 
     (forall x, stack (call_machine base) <= x -> bytes v x = bytes u x) ->
     FixedSender.backed c v -> item_start os md p -> phase w md os a base next p v ->
     SelectRetained.resident w md c next v -> SelectLocalState.live w md c next v ->
-    balance w true c (lc_frame next) (lc_callers next) (lc_mem next) -> post c next p v.
+    balance w true c (lc_frame next) (lc_callers next) (lc_mem next) ->
+    (lc_callers l = [] -> exists lf pd pl rc, lc_callers next = [(lf,pd)] /\ lf_fn lf = lf_fn (lc_frame l) /\
+      Abi.lower_function sy (lf_fn lf) = Some pl /\ allocated_context sy (lf_fn lf) pl = Some rc /\
+      variadic_func (lf_fn (lc_frame next)) = false /\
+      BufferedAccess.level next v + 8 + stack_bytes (stack_words (lf_fn (lc_frame next))) = at_slot (call_machine base) (depth rc)) ->
+    post c next p v.
 
 Lemma ordinary base c l pc u route : BufferedOrigin.buffered c = true -> indexed base OutsideStep route c l pc u ->
   launch base c l u (indexed base OutsideStep route).
@@ -70,7 +75,7 @@ Proof.
   refine (conj Program (conj (BufferedAccess.prepared _ _ _ _ Setup)
     (conj (BufferedBase.lookup _ _ _ _ how _ _ _ Exit) (conj Back (conj (reached_body _ _ _ _ V P R Env M Path)
       (conj Roots (conj Live (conj Bank _)))))))).
-  intros mid next p v Prefix Step Same Mem Nonempty Change _ Map Start Phase New Local Budget.
+  intros mid next p v Prefix Step Same Mem Nonempty Change _ Map Start Phase New Local Budget _.
   assert (Run : lreachable ge lo l next) by (eapply rt_trans; [exact (local_run _ _ _ _ _ Prefix)|now apply rt_step]).
   split.
   - constructor; try assumption.
@@ -225,10 +230,13 @@ Proof.
     pl rc s u ls entry entry Done Framed (fun _ => conj Live Alive) (Single.call_defs _ _ _) Valid Plain Reads Env Ready Path Roots Skip Blocks Plan Ctx Body Chain (ex_intro _ rt Count)
     Saved eq_refl Child Map Change (fun p P _ => Same p P) (ex_intro _ os (ex_intro _ rt (ex_intro _ a
       (conj (SelectRuntime.linked_origins _ _ Honest) (conj Back (conj Member State)))))) Incoming) as NextRoots.
+  assert (Packet : packet_bytes (mkFunctionCall target g xs m entry) = pop).
+  { change (stack_bytes (stack_words g) = pop). unfold stack_words,typed_locations.
+    now rewrite (SelectMixed.mixed_classes _ _ _ _ _ _ _ _ _ Given Params). }
   assert (Arrive : incoming_frame w md os a base (mkFunctionCall target g xs m entry) callers fuel).
   2: { refine (ResumeAt _ (entry_state g (init entry) first callers m fuel) dst entry
         (local_locations ge lo [] f st locals cs b lead (call::rest) j m fuel Skip)
-        _ eq_refl eq_refl ltac:(discriminate) Change _ Back' (ex_intro _ x (conj Item Start)) _ NextRoots _ _).
+        _ eq_refl eq_refl ltac:(discriminate) Change _ Back' (ex_intro _ x (conj Item Start)) _ NextRoots _ _ _).
     - eapply SelectCall.suspend with (g:=g) (xs:=xs)
         (fr:=Semantics.mkFrame g (bindings g xs) (SelectLocalStart.pending g) None (Enter (b_label first) None));
         [|exact Find|exact (SelectCall.packet_frame_at _ _ _ _ Size Blocks Fixed)|exact (Load entry Args)].
@@ -241,12 +249,14 @@ Proof.
       + split; [reflexivity|]. intro H. right. split; [discriminate|exact (Shim K H)].
       + unfold SelectInstall.before_setup,SelectEntry.same_base. repeat split; reflexivity.
     - intros Has. destruct (Nested Has) as [Kind0 N]. split; [intros; exact Kind0|]. split; [now right|discriminate].
-    - apply SelectReserved.extend. exact Bank. }
+    - apply SelectReserved.extend. exact Bank.
+    - intro Nil. change (cs = []) in Nil. subst cs. exists lf,(mkPending res None),pl,rc.
+      split; [reflexivity|]. split; [reflexivity|]. split; [exact Plan|]. split; [exact Ctx|]. split; [exact Fixed|].
+      change (s = call_machine base) in Cont. change (stack_bytes (stack_words g) = pop) in Packet.
+      change (stack entry + 8 + stack_bytes (stack_words g) = at_slot (call_machine base) (depth rc)).
+      rewrite <- Cont,Packet,SP,(proj1 (proj2 Frame)). lia. }
   destruct NextRoots as (K & ro & arrays & Heap & _).
   pose proof (proj1 (proj2 (proj2 (proj2 (proj2 (proj2 Saved)))))) as Thread.
-  assert (Packet : packet_bytes (mkFunctionCall target g xs m entry) = pop).
-  { change (stack_bytes (stack_words g) = pop). unfold stack_words,typed_locations.
-    now rewrite (SelectMixed.mixed_classes _ _ _ _ _ _ _ _ _ Given Params). }
   assert (Slots : forall i, In (LocStack i) (inputs g) -> 0 <= i /\ 8*i + 8 <= pop).
   { unfold inputs,typed_locations. rewrite (SelectMixed.mixed_classes _ _ _ _ _ _ _ _ _ Given Params). exact Indices. }
   pose proof (proj1 (proj2 (chain_bounds _ _ _ _ _ _ Child))) as EntryLimit. fold outer in EntryLimit.

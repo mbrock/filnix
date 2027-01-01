@@ -27,10 +27,10 @@ Section File.
 Context (w : SelectRuntime.world) (md : Syntax.module) (outputs : list (list (list line)))
   {rt : linkage} (a : addresses rt (output_lines outputs)) (ge : genv).
 Let lo := layout_of md.
-Lemma adapter_return_roots b c s parent u v caller pl pd skip lf cs m fuel st fr K ro arrays links {prior : Memory.mem} :
+Lemma return_access b c s parent u v caller pl pd skip lf cs m fuel st fr K ro arrays links {prior : Memory.mem} :
   let l := mkLConfig fr ((lf,pd)::cs) prior fuel in let next := mkLConfig (with_store lf st) cs m fuel in
   validated md -> plain_module md -> no_dropped_reads md -> program_environment md ge ->
-  BufferedBase.setup w md c b -> reached md ge c l -> lstep ge lo l next ->
+  BufferedAccess.setup w md c b -> body_history md l -> lstep ge lo l next ->
   chain md (call_machine b) ((lf,pd)::cs) s u links ->
   SelectRetained.waiting_all w md K m ro u ((lf,pd)::cs) links ->
   SelectRetained.retained_on w md c (mkLConfig fr ((lf,pd)::cs) m fuel) u K ro arrays ->
@@ -55,12 +55,11 @@ Proof.
   assert (BP : get_reg S64 RBP v = (stack parent - 8)%Z) by (rewrite <- SameBP; exact (proj1 Frame)).
   assert (Top : top_link (call_machine c) v = frame_link caller parent).
   { pose proof (frame_top _ _ _ Frame) as T. rewrite Framed in T. unfold top_link in *. now rewrite <- TLS,<- SameBytes. }
-  assert (Pres : preservation w md c) by (exact (BufferedBase.preserve _ _ _ (BufferedBase.public _ _ _ _ Ready))).
+  assert (Pres : preservation w md c) by (exact (BufferedAccess.preserve _ _ _ (BufferedAccess.public _ _ _ _ Ready))).
   pose proof (private_metadata_by _ _ _ _ _ Pres Private) as Meta.
-  pose proof (BufferedBase.member _ _ _ (BufferedBase.public _ _ _ _ Ready)) as Member.
   pose proof (SelectRetained.waiting_change _ _ _ _ _ _ _ _ _ _ _ m Chain Waiting eq_refl (SelectRetained.same_rows _ _) Meta Same) as Updated.
   pose proof (chain_links _ _ _ _ _ _ (SelectPoll.suspended_bytes _ _ _ _ _ _ _ Chain Same)) as Prefix.
-  destruct (BufferedBase.private_root _ _ _ _ Ready) as (_ & _ & Thread & _ & BaseHead & _).
+  destruct (BufferedAccess.private_root _ _ _ _ Ready) as (_ & _ & Thread & _ & BaseHead & _).
   assert (EqHead : top_link (call_machine b) (call_machine b) = top_link (call_machine c) (call_machine c)) by
     (unfold top_link in *; now rewrite Thread).
   rewrite EqHead in Prefix.
@@ -80,7 +79,7 @@ Proof.
         pose proof (Unique _ Class Not) as Old.
         rewrite (LocatedNeed.allocated_inventory (Abi.module_symbols md) (lf_fn lf)) in Class.
         rewrite BP. replace (stack parent - 8)%Z with (frame_link caller parent + cx_base (rc_cx caller))%Z by (unfold frame_link,at_slot; lia).
-        pose proof (SelectLiveness.return_pointer_member md ge c l next Valid Plain Keep Env Member Path Step lf pd eq_refl n Need Class Old) as ReadEq.
+        pose proof (SelectLiveness.return_pointer_body md ge l next Valid Plain Keep Env Path Step lf pd eq_refl n Need Class Old) as ReadEq.
         unfold next in ReadEq. cbn [lf_store lc_frame with_store] in ReadEq. rewrite ReadEq in Read.
         exact (First _ _ Plan Ctx n ptr Class Need Old Read off Low).
     + unfold SelectRetained.caller_demands,next. cbn [lc_frame with_store lf_at].
@@ -90,4 +89,10 @@ Proof.
     + split; [exact (Slots (eq_trans Top (eq_sym Head)) Meta)|].
       exact (eq_trans (proj2 (entry_stable _ _ _ Pres _ _ _ (SelectRetained.history_at _ _ _ _ _ _ _ _ Roots) Private)) Free).
 Qed.
+Definition adapter_return_roots b c s parent u v caller pl pd skip lf cs m fuel st fr K ro arrays links {prior : Memory.mem}
+    valid plain reads env setup path :=
+  return_access b c s parent u v caller pl pd skip lf cs m fuel st fr K ro arrays links (prior:=prior)
+    valid plain reads env (BufferedAccess.prepared _ _ _ _ setup)
+    (reached_body md ge c (mkLConfig fr ((lf,pd)::cs) prior fuel) valid plain reads env
+      (BufferedBase.member _ _ _ (BufferedBase.public _ _ _ _ setup)) path).
 End File.

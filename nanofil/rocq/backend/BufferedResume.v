@@ -37,8 +37,8 @@ Qed.
 
 (** The collector can still follow the older frames because the
     epilogue only changed the thread’s top link. *)
-Lemma restore c root s parent before lf cs m fuel rc pl ls u v st pd links :
-  BufferedBase.setup w md c root -> chain md (call_machine root) ((lf,pd)::cs) s u links ->
+Lemma restore_access c root s parent before lf cs m fuel rc pl ls u v st pd links :
+  BufferedAccess.setup w md c root -> chain md (call_machine root) ((lf,pd)::cs) s u links ->
   callers_linked w (call_machine root) s u -> SelectRuntime.word_at u (tls s) = limit s ->
   (stack (call_machine root) + 8 <= tls s \/ tls s + 24 <= stack s)%Z ->
   suspended md (call_machine root) cs parent before ls rc s s ->
@@ -53,13 +53,16 @@ Lemma restore c root s parent before lf cs m fuel rc pl ls u v st pd links :
 Proof.
   intros Ready Chain Child Limit Apart Susp Plan Ctx Framed NZ Map Back Private Same.
   refine (restore_frame w md os a root s parent before lf cs m fuel rc pl ls u v st pd links s Chain _ _ Susp
-    (Z.le_refl _) eq_refl (fun _ _ => eq_refl) Plan Ctx Framed NZ Map (BufferedPins.backing _ _ _ _ Ready _ Back) _).
+    (Z.le_refl _) eq_refl (fun _ _ => eq_refl) Plan Ctx Framed NZ Map (BufferedPins.backing_access _ _ _ _ Ready _ Back) _).
   - eapply (keep_nodes_metadata w root s u); [|exact Child|].
-    + exact (SelectRetained.private_metadata_by _ _ _ _ _ (BufferedBase.preserve _ _ _ (BufferedBase.public _ _ _ _ Ready)) Private).
+    + exact (SelectRetained.private_metadata_by _ _ _ _ _ (BufferedAccess.preserve _ _ _ (BufferedAccess.public _ _ _ _ Ready)) Private).
     + intros p o x Node X. destruct (Child _ _ Node) as (Hi & Sep & _). apply Same; lia.
   - rewrite <- Limit. apply read_at_agree. intros i I. cbn in I. apply Same. lia.
   - intros. apply Same. lia.
 Qed.
+
+Definition restore c root s parent before lf cs m fuel rc pl ls u v st pd links setup :=
+  restore_access c root s parent before lf cs m fuel rc pl ls u v st pd links (BufferedAccess.prepared _ _ _ _ setup).
 
 (** Even when the compiler erased the last source locations, the IR
     path must cross them before it can release the callee’s objects. *)

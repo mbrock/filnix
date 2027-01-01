@@ -18,7 +18,7 @@ From Backend Require Import SelectInvoke SelectCallee SelectDirect SelectReserva
 From Backend Require Import Amd64Checks Text.
 From Backend Require Import SelectFamilies.
 From Backend Require RootCarry RootSegment PacketRoot ImageOrigin OpenIR SelectRuntime SelectLocalStart SelectRetained.
-From Backend Require SelectGenericStack.
+From Backend Require SelectGenericStack SelectCall BufferEntry.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope list_scope.
@@ -29,9 +29,14 @@ Context {OutsideStep : OpenIR.effect}.
 Context (w : SelectRuntime.world) (md : Syntax.module) (os : list (list (list line)))
   {rt : linkage} (a : addresses rt (output_lines os)) (ge : genv) (route : routing a).
 
-Theorem entry : BufferedArrivalSetup.handler (how:=how) (OutsideStep:=OutsideStep) w md os a ge route fam_entry.
+Theorem fixed exit (Exit : SelectCall.local_exit exit) x c baseCall l pc u rep :
+  SelectRuntime.honest w rt -> force_pieces (module_code_allocated md) = Some os ->
+  BufferedOrigin.buffered c = true -> fam_entry x = true -> site os md x l pc ->
+  BufferedArrivalSetup.start_state w md os a ge c baseCall l u -> lc_callers l <> [] ->
+  phase w md os a baseCall l pc u -> BufferedArrivalSetup.continuation w md os a ge c baseCall l u rep ->
+  run_by route (OutsideStep:=OutsideStep) BufferEntry.owned exit ge (layout_of md) (cuts os md) rep c false l pc u.
 Proof.
-  intros Honest Built [i f pl rc act] c baseCall sites l pc u rep Adapter Ok (X & Fn & List & Match) Cut Inv Reach Account NextCut.
+  destruct x as [i f pl rc act]. intros Honest Built Adapter Ok (X & Fn & List & Match) Inv NE Phase NextCut.
   assert (Kind : act = Entry \/ act = PrivateEntry) by (destruct act; try discriminate; auto).
   assert (Check : entry_ok f pl rc = true) by (destruct Kind as [-> | ->]; exact Ok).
   destruct (item_facts _ _ X) as (Index & Plain & P & R & MemberItem).
@@ -42,9 +47,7 @@ Proof.
   { destruct Kind as [-> | ->]; destruct (lf_at _) as [|name [pred|]|]; try contradiction;
       split; [exact (proj1 Match)|eauto|exact (proj1 Match)|eauto]. }
   destruct Start as [Start [name Entered]].
-  pose proof Inv as [Facts Outside Origin Program Path Replay Map Anchor Body Phase Roots StateLocals ReserveSpace].
-  assert (NE : lc_callers l <> []) by (intro Nil; exact (proj2 (proj2 (proj2 (Body Nil))) name None Entered)).
-  destruct Phase as [[_ Phase]|[Suffix _]]; [|subst pc; now elim (fresh_cut md os Built _ X)].
+  pose proof Inv as [Ready Lookup Program Map Roots StateLocals ReserveSpace Objects].
   destruct Phase as [inner fr st cs fuel pc v0 Fr Load Seed Incoming (other & Other & Same & Before)|l pc u (_ & _ & _ & Block) State _|l pc u r d Resume _ _|inner g first st cs fuel pc v0 (_ & _ & Var & _)].
   4: { change (g = f) in Fn. subst g. destruct (entry_spec _ _ _ Check) as (_ & _ & _ & _ & _ & _ & _ & _ & Fixed & _). congruence. }
   2: { now elim (Block name None Entered). }
@@ -91,9 +94,9 @@ Proof.
             rewrite Only in Next,Here. specialize (Here 0%nat _ eq_refl). rewrite Nat.add_0_r in Here.
             cbn [List.length] in Next. rewrite Nat.add_1_r in Next.
             eapply routed_skip; [exact Here|]. rewrite Next,(cut_member os md y _ Y (or_introl eq_refl)).
-            apply RootSegment.local_leaf. apply NextCut; [| |exact Reach|exact Account].
+            apply RootSegment.local_leaf. apply NextCut; [|apply rt_refl|reflexivity|exact NE|intros; now split|intros; reflexivity|exact Map|now exists y| |exact Roots|exact StateLocals|exact ReserveSpace|reflexivity|reflexivity|reflexivity].
             - exists y. split; [exact Y|]. split; [reflexivity|]. split; [exact List|]. split; [reflexivity|now exists b,bs].
-            - constructor; try assumption. left. split; [now exists y|]. apply arriving; try assumption; [now rewrite F,First|].
+            - apply arriving; try assumption; [now rewrite F,First|].
               exists y. split; [exact Y|]. split; [reflexivity|]. destruct cs; [contradiction|].
               unfold before_setup,same_base. repeat split; reflexivity. }
   destruct cs as [|caller cs]; [now elim NE|].
@@ -106,22 +109,33 @@ Proof.
       rewrite F,P in Lower. injection Lower as <-. rewrite F,R in Alloc. injection Alloc as <-.
       rewrite F in I,CheckAt,Store. unfold direct_check in CheckAt. rewrite !andb_true_iff in CheckAt.
   destruct Incoming as [Credit [(_ & Nil & _)|(Neg & Borrow & Local & [ls [Chain Callers]] & Links & Cont & Room & Align & [Indices Extent] & Args & _)]]; [discriminate|].
-  pose proof (BufferedBase.start _ _ _ _ how _ _ _ Adapter Facts Anchor) as Ready.
   assert (Back : FixedSender.backed c (call_machine inner)).
   {
     intros p H; rewrite <- (proj1 (proj2 (proj1 Setup))); now apply Map. }
-  destruct (BufferedArrivalStack.stack_inputs w md c baseCall inner rc (fun _ => false) _ ls Ready Chain Borrow Back Align Indices Pos)
+  destruct (BufferedArrivalStack.stack_inputs_access w md c baseCall inner rc (fun _ => false) _ ls Ready Chain Borrow Back Align Indices Pos)
     as (Stack & Top & Thread & Mapping & Place).
   rewrite F in Extent,Cont,Args,Credit.
   rewrite F in Load.
-  refine (BufferedArrivalSetup.setup_run_by w md os a ge route Built c baseCall sites inner i f pl rc act b bs st _ fuel v0 f Original actual
+  refine (BufferedArrivalSetup.setup_run_by w md os a ge route Built exit Exit c baseCall inner i f pl rc act b bs st _ fuel v0 f Original actual
     (World (call_machine inner) (call_memory inner) (fun _ => false) (fun _ => CNone)) [] ls (direct_args md f)
     (CallBounds (depth rc + 24) (RSI :: RAX :: incoming_registers pl)) rep Honest X List BodyEntry Adapter NE Inv Blocks Phis Locals Credit _ Ret Pos Fits Words Free F Setup I
-    ltac:(apply CheckAt) ltac:(apply CheckAt) ltac:(apply CheckAt) ltac:(apply CheckAt) Store Load _ Neg (or_intror (conj Borrow Local)) Chain Callers Links Cont Align eq_refl Stack (Extent _ _ P R) Room Top Thread Mapping Place Reach Account NextCut).
+    ltac:(apply CheckAt) ltac:(apply CheckAt) ltac:(apply CheckAt) ltac:(apply CheckAt) Store Load _ Neg (or_intror (conj Borrow Local)) Chain Callers Links Cont Align eq_refl Stack (Extent _ _ P R) Room Top Thread Mapping Place NextCut).
   { intros Nonempty Has. destruct (proj1 (StateLocals Has) Nonempty) as [Bad|(_ & Nested & Paid)].
     - change (variadic_func f = true) in Bad. congruence.
     - exact Nested. }
   rewrite Var,(SelectRetained.fixed_body_params _ Var). split; [reflexivity|]. split; [reflexivity|].
   split; [exact Args|]. intros K ro. apply (proj1 (SelectGenericStack.setup_roots rt inner v0 w md K _ ro _ Setup)).
+Qed.
+
+Theorem entry : BufferedArrivalSetup.handler (how:=how) (OutsideStep:=OutsideStep) w md os a ge route fam_entry.
+Proof.
+  intros Honest Built x c baseCall sites l pc u rep Adapter Ok Site Cut Inv Reach Account NextCut.
+  destruct (BufferedArrivalSetup.ordinary w md os a ge _ _ _ _ _ _ _ Adapter Inv Reach Account NextCut) as [Start Continue].
+  refine (fixed _ (BufferedBase.local OutsideStep w ge) x c baseCall l pc u rep Honest Built Adapter Ok Site Start _ _ Continue).
+  all: destruct Inv as [_ _ _ _ _ _ _ _ Body Phase _ _ _]; destruct Site as (X & _ & _ & Match);
+    destruct x as [i f pl rc act]; destruct act; try discriminate;
+    destruct (lf_at _) as [|name [pred|]|] eqn:At; try contradiction.
+  all: try (intro Nil; exact (proj2 (proj2 (proj2 (Body Nil))) name None At)).
+  all: destruct Phase as [[_ Phase]|[Suffix _]]; [exact Phase|rewrite (proj1 Match) in Suffix; now elim (fresh_cut md os Built _ X)].
 Qed.
 End Setup.

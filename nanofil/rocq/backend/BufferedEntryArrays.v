@@ -11,10 +11,10 @@ Local Open Scope Z_scope.
 From Backend Require PacketRoot.
 From Backend Require Import SelectAuxEntry.
 
-From Backend Require BufferedBase BufferedArrivalArrays.
+From Backend Require BufferedAccess BufferedArrivalArrays.
 Lemma entry_arrays w md c K m f pl rc rt inner im src v o :
   let s := call_machine inner in let base := call_machine c in
-  BufferedBase.ready w md c -> (tls base+24 <= limit base-stack_slack \/ stack base+8 <= tls base) ->
+  BufferedAccess.ready w md c -> (tls base+24 <= limit base-stack_slack \/ stack base+8 <= tls base) ->
   stack s <= stack base -> limit s = limit base -> stack s mod 16 = 8 ->
   exit_area rc s v -> agrees rt rc inner im v -> check_entry_slots rc pl im src = true ->
   rc_framed rc = true -> SelectMapOrigin.loaded w v o (entry_plan f pl) ->
@@ -32,7 +32,7 @@ Proof.
     pose proof (exit_low _ _ _ Area); pose proof (exit_limit _ _ _ Area);
     assert (Read : accessible S64 (at_slot s d) v = true) by (apply (exit_map _ _ _ Area); left; unfold at_slot; lia);
     pose proof (Z.div_mod (stack s) 16 ltac:(lia)); pose proof (Z.div_mod d 8 ltac:(lia));
-    destruct (BufferedArrivalArrays.stack_array_word w md c v (at_slot s d) Ready Sep ltac:(unfold stack_slack,at_slot,base,s in *; lia)
+    destruct (BufferedArrivalArrays.stack_array_word_access w md c v (at_slot s d) Ready Sep ltac:(unfold stack_slack,at_slot,base,s in *; lia)
       ltac:(unfold at_slot,base,s in *; lia) ltac:(unfold at_slot,s in *; lia)
       ltac:(apply Z.mod_divide; [lia|exists (2*(stack s/16)-d/8); unfold at_slot; lia]) Read) as [Word Safe];
     split; [split; [exact Word|now left]|]; split; [intros q [->|[Bad _]]; [exact Safe|contradiction]|contradiction].

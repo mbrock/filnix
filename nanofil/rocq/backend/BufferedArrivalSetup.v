@@ -3,7 +3,7 @@
     callees run the same prologue once we know where each argument is. *)
 From Backend Require BufferedArrivalMap BufferedArrivalStack BufferedArrivalSpace.
 From Backend Require BufferedBase BufferedSegment BufferedFrame FixedSender BufferedLoan BufferedScan BufferedSaved.
-From Backend Require BufferedOrigin.
+From Backend Require BufferedOrigin BufferedAccess.
 From Stdlib Require Import List Bool String ZArith Relations Lia.
 From Nanofil Require Import Term Maps Syntax Values Memory Semantics Dominance.
 From Backend Require Import Asm Plan Layout Emit Regs Fuse Amd64Word Amd64Memory Amd64Machine Amd64AllocatedHome
@@ -49,16 +49,63 @@ Definition handler (fam : plan_item -> bool) :=
 
 Hypothesis Built : force_pieces (module_code_allocated md) = Some os.
 
+(** Only a callee with local objects needs the ordinary allocation
+    history. The prologue otherwise needs just the stack loan and roots. *)
+Record start_state c baseCall l u : Prop := {
+  ready : BufferedAccess.setup w md c baseCall;
+  lookup_pc : exists pc, caller_pc (call_machine baseCall) = address_of a pc /\ line_at a (address_of a pc) = Some pc;
+  program : program_ok md ge;
+  mapping : FixedSender.backed c u;
+  retained : SelectRetained.resident w md c l u;
+  live_state : SelectLocalState.live w md c l u;
+  budget : balance w true c (lc_frame l) (lc_callers l) (lc_mem l);
+  objects : local_objects (lf_fn (lc_frame l)) <> [] -> BufferedBase.setup w md c baseCall /\
+    SelectRuntime.local_credit baseCall <= SelectRuntime.local_credit c /\ reached md ge c l
+}.
+
+Definition continuation c baseCall l u (rep : function_call -> lconfig -> nat -> machine -> Prop) :=
+  forall next j v, (exists y, site os md y next j) -> local_path ge lo [] l next ->
+    lc_mem next = lc_mem l -> lc_callers next <> [] -> private_change (call_machine baseCall) u v ->
+    (forall p, stack (call_machine baseCall) <= p < stack (call_machine c) + 8 -> bytes v p = bytes u p) ->
+    FixedSender.backed c v -> item_start os md j -> phase w md os a baseCall next j v ->
+    SelectRetained.resident w md c next v -> SelectLocalState.live w md c next v ->
+    balance w true c (lc_frame next) (lc_callers next) (lc_mem next) ->
+    lc_callers next = lc_callers l -> lf_fn (lc_frame next) = lf_fn (lc_frame l) ->
+    BufferedAccess.level next v = BufferedAccess.level l u -> rep c next j v.
+
+Lemma ordinary c baseCall sites l pc u rep : BufferedOrigin.buffered c = true ->
+  BufferedBase.current w md os a how ge sites [] c baseCall l pc u ->
+  OpenLocated.open_reached OutsideStep md ge c l -> Ledger.account w (call_memory c) (lc_mem l) ->
+  (forall next j v, (exists y, site os md y next j) -> BufferedBase.current w md os a how ge sites [] c baseCall next j v ->
+    OpenLocated.open_reached OutsideStep md ge c next -> Ledger.account w (call_memory c) (lc_mem next) -> rep c next j v) ->
+  start_state c baseCall l u /\ continuation c baseCall l u rep.
+Proof.
+  intros Adapter [Facts Outside Origin Program Path Replay Map Anchor _ _ Roots StateLocals ReserveSpace] OpenPath Account Resume.
+  pose proof (BufferedBase.start _ _ _ _ how _ _ _ Adapter Facts Anchor) as Ready.
+  split.
+  - constructor; try assumption.
+    + now apply BufferedAccess.prepared.
+    + exact (BufferedBase.lookup _ _ _ _ how _ _ _ Anchor).
+    + intros _. exact (conj Ready (conj (BufferedLoan.credit _ _ _ _ _ _ _ _ Anchor) Path)).
+  - intros next j v Site Steps Mem Nonempty Private _ Back At Phase New Live Bank _ _ _.
+    destruct (RootEntry.paths _ _ _ _ _ _ _ Program (BufferedBase.member _ _ _ (BufferedBase.public _ _ _ _ Ready)) Steps Path Replay OpenPath) as (Path' & Replay' & Open').
+    apply Resume; [exact Site| |exact Open'|now rewrite Mem].
+    constructor; try assumption.
+    + exact (BufferedBase.carry _ _ _ _ how _ _ _ _ Adapter Facts Anchor (rt_step _ _ _ _ (BufferedSaved.spill _ _ _ _ _ _ Private))).
+    + contradiction.
+    + left. now split.
+Qed.
+
 (** The prologue links the new frame to the private caller. The public
     call still supplies the stack mapping and the space for local objects. *)
-Lemma setup_run_by c baseCall sites inner i f pl rc act b bs st cs fuel v0 g start_regs actual world regs ls srcs checked
+Lemma setup_run_by (exit : FileCall.exit_contract) (Exit : SelectCall.local_exit exit) c baseCall inner i f pl rc act b bs st cs fuel v0 g start_regs actual world regs ls srcs checked
     (rep : function_call -> lconfig -> nat -> machine -> Prop) :
   let s := call_machine inner in let xs := call_arguments inner in
   let l := entry_state f st b cs (call_memory inner) fuel in
   SelectRuntime.honest w rt -> In (Item i f pl rc act) (items md) -> listing os i f pl rc ->
   act = (if has_private_entry (entry_plan f pl) then PrivateEntry else Entry) ->
   BufferedOrigin.buffered c = true -> cs <> [] ->
-  BufferedBase.current w md os a how ge sites [] c baseCall l (start os (Item i f pl rc act)) v0 ->
+  start_state c baseCall l v0 ->
   fn_blocks f = b::bs -> b_phis b = [] -> (no_local_objects f || SelectLocalInit.locals_ok f pl rc) = true ->
   SelectLocalState.entry_credit w md baseCall s f cs -> (cs <> [] -> local_objects f <> [] -> SelectRuntime.nested md) ->
   pl_return pl = Plan.Registers -> 0 <= depth rc -> fits_signed S32 (depth rc) = true -> 0 <= stack_words g ->
@@ -84,23 +131,19 @@ Lemma setup_run_by c baseCall sites inner i f pl rc act b bs st cs fuel v0 g sta
   backing (limit (initial world) - stack_slack) world ->
   (limit (initial world) < Amd64AuditWorld.sp world - 8 - depth rc ->
     placed_call (SelectRuntime.function_lower w) (CallBounds (depth rc + 8 + 16) regs) world) ->
-  OpenLocated.open_reached OutsideStep md ge c l -> Ledger.account w (call_memory c) (lc_mem l) ->
-  (forall next j v, (exists y, site os md y next j) -> BufferedBase.current w md os a how ge sites [] c baseCall next j v ->
-    OpenLocated.open_reached OutsideStep md ge c next -> Ledger.account w (call_memory c) (lc_mem next) -> rep c next j v) ->
-  run_by route (OutsideStep:=OutsideStep) BufferEntry.owned result ge lo (cuts os md) rep c false l (start os (Item i f pl rc act)) v0.
+  continuation c baseCall l v0 rep ->
+  run_by route (OutsideStep:=OutsideStep) BufferEntry.owned exit ge lo (cuts os md) rep c false l (start os (Item i f pl rc act)) v0.
 Proof.
-  intros s xs l Honest X List BodyEntry Adapter Nonempty [Facts Outside Origin Program Path Replay Map Anchor _ Phase Roots StateLocals ReserveSpace]
+  intros s xs l Honest X List BodyEntry Adapter Nonempty [Ready [apc [Addr Lookup0]] Program Map Roots StateLocals ReserveSpace Objects]
     Blocks Phis Locals Credit TargetSize Ret Pos Fits Words Free F Setup Run Saves ActualOrigin SlotTest Checked Store Load Args
-    Negative Local Chain Callers Links Cont Align Machine Stack Extent Room Top Thread Mapping Place OpenPath Account Resume.
+    Negative Local Chain Callers Links Cont Align Machine Stack Extent Room Top Thread Mapping Place Resume.
   subst s xs. rename srcs into sources.
   destruct (item_facts _ _ X) as (Index & Plain & P & R & MemberItem).
   cbn [index fn lowered context] in Index,Plain,P,R,MemberItem.
   assert (Member : In (IFunc f) md) by (now apply nth_error_In in Index).
   assert (PublicItem : In (Item i f pl rc Entry) (items md)).
   { apply item_origin. exists i,f,pl,rc. repeat split; try assumption. now left. }
-  pose proof (BufferedBase.start _ _ _ _ how _ _ _ Adapter Facts Anchor) as Ready.
-  pose proof (BufferedBase.private_root _ _ _ _ Ready) as Root.
-  destruct (BufferedBase.lookup _ _ _ _ how _ _ _ Anchor) as (apc & Addr & Lookup0).
+  pose proof (BufferedAccess.private_root _ _ _ _ Ready) as Root.
   pose proof (proj1 Root) as Less.
   pose proof Root as (_ & _ & TLS0 & Lim0 & Top0 & _).
   assert (Backed : FixedSender.backed c (call_machine inner)).
@@ -131,7 +174,7 @@ Proof.
       (linked_tail _ _ _ a _ _ _ Built Member Plain P R) Free Run Saves ActualOrigin (origin_address md os a Built x "c" X (or_introl eq_refl)) Checked Setup Open).
     intros k InK. rewrite Machine. destruct (Stack k InK) as (Nonneg & Bound & Granted).
     split; [exact Nonneg|]. split; [exact Bound|]. intros p Inside. exact (proj2 (Granted p Inside)). }
-  destruct (prologue (functions:=SelectRuntime.function_lower w) (result:=result) md inner a ge i f pl rc b bs st cs fuel (start os x) (transfers f pl rc)
+  destruct (prologue (functions:=SelectRuntime.function_lower w) (result:=exit) md inner a ge i f pl rc b bs st cs fuel (start os x) (transfers f pl rc)
     bound v0 world (fun v => installed_bits mode (lo_place lo f) (call_machine inner) st v /\ agrees rt rc inner actual v) Machine Stack Extent Room
     Top Thread Mapping Place P R List Blocks eq_refl Pos Fits (proj1 Setup) Lines Moves)
     as (Label & _ & Steps). rewrite Lines in Steps.
@@ -154,21 +197,23 @@ Proof.
     untouched (call_machine inner) v /\ origin_set rt f rc (call_machine inner) v /\ active md (call_machine inner) l v /\
     (installed_bits mode (lo_place lo f) (call_machine inner) st v /\ agrees rt rc inner actual v) /\ frame_space (SelectRuntime.function_lower w) bound world).
   pose proof (enter ge lo f st b bs cs fuel (call_memory inner) locs rest Negative Blocks Phis Insts Empty) as EntrySteps.
-  refine (placed_by route BufferEntry.owned result ge lo (cuts os md) rep c
+  refine (placed_by route BufferEntry.owned exit ge lo (cuts os md) rep c
     (fun dst last v => dst = None /\ last = next /\ exists prev, post prev v) (S (List.length (head os i f pl rc))) l _ lines
     (start os x) l v0 (OpenLocated.lift_run _ _ _ _ _ (rt_refl _ _ _)) Here _ _ _).
   - intros dst last v j Reach [-> [-> (prev & _ & M & Safe & Installed & Active & [Bits Agrees] & Space)]] Dst.
     change (j = S (List.length (head os i f pl rc))) in Dst. subst j.
-    destruct (BufferedArrivalStack.setup_chain _ _ _ _ _ _ _ _ _ Ready Chain Callers Links
+    destruct (BufferedArrivalStack.setup_chain_access _ _ _ _ _ _ _ _ _ Ready Chain Callers Links
       ltac:(rewrite Machine; exact Room) M Safe) as (Older & Parents & Linked & Private).
-    destruct (RootEntry.paths _ _ _ _ _ _ _ Program (BufferedBase.member _ _ _ (BufferedBase.public _ _ _ _ Ready)) EntrySteps Path Replay OpenPath) as (Path' & Replay' & Open').
-    rewrite End. apply RootSegment.local_leaf. apply Resume; [now apply Site| |exact Open'|exact Account].
-    constructor; try assumption.
+    rewrite End. apply RootSegment.local_leaf. apply Resume; [now apply Site|exact EntrySteps|reflexivity|exact Nonempty| | | |exact Begin| | | |exact ReserveSpace|reflexivity|reflexivity|].
+    7: { change (get_reg S64 RBP v + 8 = stack v0). rewrite (SelectLocalState.active_base _ _ _ _ Active).
+         unfold stack. rewrite (proj1 (proj2 (proj2 (proj1 Setup)))). lia. }
+    + intros p Away. rewrite (proj1 (proj1 Setup)),(proj1 (proj2 (proj1 Setup))). now apply Private.
+    + intros p Range. rewrite (proj1 (proj1 Setup)). apply Safe.
+      * destruct (SelectStack.chain_bounds _ _ _ _ _ _ Chain) as (High & _). lia.
+      * destruct (BufferedAccess.limits _ _ _ (BufferedAccess.public _ _ _ _ Ready)) as (_ & Sep & _).
+        destruct (SelectStack.chain_bounds _ _ _ _ _ _ Chain) as (_ & _ & TLS). destruct Root as (_ & Floor & _). lia.
     + intros p H. rewrite M,<- (proj1 (proj2 (proj1 Setup))). now apply Map.
-    + refine (BufferedBase.carry _ _ _ _ how _ _ _ _ Adapter Facts Anchor (rt_step _ _ _ _ (BufferedSaved.spill _ _ _ _ _ _ _))).
-      intros p Away. rewrite (proj1 (proj1 Setup)),(proj1 (proj2 (proj1 Setup))). now apply Private.
-    + intros Nil. exact (False_rect _ (Nonempty Nil)).
-    + left. split; [exact Begin|]. apply running; [| |exact Begin].
+    + apply running; [| |exact Begin].
       { split; [reflexivity|]. split; [intro Absent; change (local_objects f = []) in Absent;
           unfold next,at_inst,SelectLocalStart.pending; now rewrite Absent|].
         split; [change (fuel-1 < 0); lia|intros; discriminate]. }
@@ -198,7 +243,7 @@ Proof.
         rewrite P in Plan. injection Plan as <-. change (allocated_context sy f pl = Some ctx) in Context.
         rewrite R in Context. injection Context as <-. exists "c". split; [right; now left|now apply Installed].
     + destruct Setup as [(Bytes & M0 & _) _].
-      pose proof (FixedSender.preservation _ _ _ _ Facts) as Preserve.
+      pose proof (BufferedAccess.preserve _ _ _ (BufferedAccess.public _ _ _ _ Ready)) as Preserve.
       eapply RootRecovery.change_roots; [exact Preserve|exact Roots|reflexivity|congruence| |reflexivity|reflexivity| |].
       { apply (BufferedLoan.private _ _ _ _ Root). intros p Ex. rewrite Bytes,M0. now apply Private. }
       { intros K ro Meta Homes pl' rc' P' C' F' y n base obj slotY MemberY Lookup.
@@ -215,7 +260,7 @@ Proof.
         rewrite R in Ctx. injection Ctx as <-.
         assert (Back : backed inner v) by (intros p _; now rewrite M).
         rewrite <- F in Words.
-        refine (BufferedArrivalMap.install_map w md rt c baseCall inner cs ls f pl rc actual v K ro sources (bindings g (call_arguments inner)) (proj1 Program) Ready
+        refine (BufferedArrivalMap.install_map_access w md rt c baseCall inner cs ls f pl rc actual v K ro sources (bindings g (call_arguments inner)) (proj1 Program) Ready
           (SelectRuntime.linked_origins _ _ Honest) Backed _ _ Chain Callers _ _ _ M Safe Member P (body_frame _ _ _ _ _ Body)
           (exit_image rc inner world regs v actual Pos Fits Saves Words Machine Space Back) Align Installed _ Agrees SlotTest).
         - intros p o Link. specialize (Survive p o Link). unfold SelectRuntime.same_word,SelectRuntime.word_at,accessible in *.
@@ -270,7 +315,7 @@ Proof.
         eapply (SelectRetained.waiting_intro w md baseCall next v K ro); [exact Older|exact Active|].
         eapply SelectRetained.waiting_change; [exact Chain0|exact Wait|reflexivity|apply SelectRetained.same_rows|exact Meta|].
         intros addr Range. rewrite Bytes. apply Safe; [lia|].
-        destruct (BufferedBase.limits _ _ _ (BufferedBase.public _ _ _ _ Ready)) as (_ & Sep & _).
+        destruct (BufferedAccess.limits _ _ _ (BufferedAccess.public _ _ _ _ Ready)) as (_ & Sep & _).
         unfold stack_slack in Sep. destruct (SelectStack.chain_bounds _ _ _ _ _ _ Chain) as (_ & Lim & TLS).
         change (limit (initial world) - stack_slack + 8 <= stack (initial world)) in Room.
         rewrite <- Machine in Room. unfold stack_slack in Room. lia.
@@ -282,7 +327,8 @@ Proof.
       { pose proof (TargetSize Nonempty Has) as Nested.
           assert (Back : backed inner v) by (intros p _; now rewrite M).
           rewrite <- F in Words.
-          refine (BufferedArrivalSpace.nested_space w md ge c baseCall (call_machine inner) f _ st b _ fuel pl rc v0 ls Ready (BufferedLoan.credit _ _ _ _ _ _ _ _ Anchor) Nested _ P R
+          destruct (Objects Has) as (Ordinary & Paid & Path).
+          refine (BufferedArrivalSpace.nested_space w md ge c baseCall (call_machine inner) f _ st b _ fuel pl rc v0 ls Ordinary Paid Nested _ P R
             (chain_bytes _ _ _ _ _ _ v0 Chain (proj1 (proj1 Setup))) Roots Program Path ReserveSpace).
           + refine (SelectRest.credit_after_check _ _ _ _ _ _ v Credit _).
             intros plan ctx Plan Context. unfold sy in P,R. rewrite P in Plan. injection Plan as <-.
@@ -302,11 +348,11 @@ Proof.
       { intros [| |op suf args|] H; try exact I. intro state. now apply (ordinary_here route). }
       unfold lines,body. apply Forall_app. split; [|repeat constructor].
       apply Forall_app. split; [repeat constructor; discriminate|eapply local_transfers; exact Run]. }
-    apply (BufferedSegment.adapter_fragment LocalExit c baseCall a ge lo _ _ _ _ _ apc Root ltac:(now rewrite Addr)).
+    apply (BufferedSegment.adapter_fragment Exit c baseCall a ge lo _ _ _ _ _ apc Root ltac:(now rewrite Addr)).
     apply (through_label a baseCall ge lo post body); [discriminate| | |].
     + unfold body. apply Forall_app. split; [repeat constructor|exact Forms].
     + intros last v [-> _]. exact (local_run _ _ _ _ _ EntrySteps).
     + destruct Local as [->|[Borrow [resume Target]]]; [exact Steps|].
-      eapply (SelectCall.nested_fragment LocalExit); eassumption.
+      eapply (SelectCall.nested_fragment Exit); eassumption.
 Qed.
 End Setup.
