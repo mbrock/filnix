@@ -8,7 +8,7 @@ From Backend Require Import Asm Plan Layout EmitInst Regs Amd64Word Amd64Memory 
   Amd64Flow Amd64ProcedureLoop Amd64StaticUsesLines Amd64AuditCompiler Amd64File Located LocatedAllocation Gimso
   SelectRep SelectFile SelectFragment SelectMoves SelectReturn SelectPacket SelectALU SelectSpill
   SelectFootprint SelectFastGuard SelectAccessStep SelectDriver SelectInv SelectFlow SelectLiveness SelectAuxSlot.
-From Backend Require SelectCarry SelectStoreState SelectRuntime SelectRetained.
+From Backend Require SelectCarry SelectStoreState SelectRuntime SelectRetained RootDemand.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope list_scope.
@@ -52,11 +52,11 @@ Qed.
 
 (** The processor saves the function address in a stack slot. We
     show that this slot holds no pointer the collector still needs. *)
-Lemma saved_guard w md os {rt} (a : addresses rt (output_lines os)) ge c s l next u v pl rc d base :
+Lemma saved_guard_body w md os {rt} (a : addresses rt (output_lines os)) ge c s l next u v pl rc d base :
   let f := lf_fn (lc_frame l) in let sy := Abi.module_symbols md in let pm := function_placement sy f in
   let t := set_bytes (write_at S64 (bytes v) (at_slot s d) base) v in
   validated md -> plain_module md -> no_dropped_reads md -> program_environment md ge ->
-  SelectRuntime.ready w md c -> reached md ge c l -> active_frame w md os a c s l u ->
+  SelectRuntime.ready w md c -> body_history md l -> active_frame w md os a c s l u ->
   backed c u -> SelectRetained.resident w md c l u -> local_path ge (layout_of md) [] l next ->
   lc_mem next = lc_mem l -> lc_callers next = lc_callers l -> lf_fn (lc_frame next) = f ->
   lf_locals (lc_frame next) = lf_locals (lc_frame l) ->
@@ -101,8 +101,9 @@ Proof.
        intros p q g Lower Alloc x n Test. change (Abi.lower_function sy f = Some p) in Lower. rewrite Plan in Lower. injection Lower as <-.
        change (allocated_context sy f pl = Some q) in Alloc. rewrite Ctx in Alloc. injection Alloc as <-.
        rewrite Mem. exact (SelectLocalKeep.kept_binding _ _ _ _ _ _ _ _ _ _ Test (area _ _ _ _ _ _ _ _ State _ _ Plan Ctx) Words). }
-  eapply private_roots_except_aux; [exact Ready|exact State|exact Active|exact Roots|exact Effect|exact Locals|exact First|exact Last|
-    exact Origins|exact (conj V (conj Plain (conj Reads Env)))|exact Path|exact Alive| | |].
+  eapply private_roots_except_aux_member; [exact Ready|exact State|exact Active|exact Roots|exact Effect|exact Locals|exact First|exact Last|
+    exact Origins|exact (conj V (conj Plain (conj Reads Env)))| |exact Alive| | |].
+  { destruct Path as (state & Link & _). inversion Link; subst. assumption. }
   { intros p q g Lower Alloc. change (Abi.lower_function sy f = Some p) in Lower. rewrite Plan in Lower. injection Lower as <-.
     change (allocated_context sy f pl = Some q) in Alloc. rewrite Ctx in Alloc. now injection Alloc as <-. }
   { intros K ro p q g Lower Alloc Meta _ _ i Al Away Old.
@@ -115,7 +116,7 @@ Proof.
       unfold contents. now rewrite Bytes. }
   intros K ro Meta Old.
   assert (Before : SelectRep.active md s next u) by (exists pl,rc; rewrite Fn; auto).
-  destruct (local_demands _ _ _ _ _ _ _ _ _ K ro [] V Plain Reads Env Ready Path Steps
+  destruct (RootDemand.local_demands_body _ _ _ _ _ _ _ _ K ro [] V Plain Reads Env Path Steps
     (fixed_slots _ _ _ _ _ _ eq_refl) (here _ _ _ _ _ _ _ _ State) Before ltac:(intros; now split) Mem Old) as [Live Forward].
   split.
   2: { split; [|exact (proj2 Forward)]. intros p q ptr Win off Low.
@@ -129,4 +130,28 @@ Proof.
   rewrite (proj1 (body_frame _ _ _ _ _ Mid)) in Live.
   change (SelectRetained.demands w md K (lc_mem next) ro t (lc_frame next) (get_reg S64 RBP v) []). rewrite (proj1 Frame).
   eapply SelectStoreState.slot_demands with (u:=u); [rewrite Fn; exact Slots|exact Meta|exact Live].
+Qed.
+
+(** Ordinary calls supply the same live names through their execution
+    from the start of the function. *)
+Lemma saved_guard w md os {rt} (a : addresses rt (output_lines os)) ge c s l next u v pl rc d base :
+  let f := lf_fn (lc_frame l) in let sy := Abi.module_symbols md in let pm := function_placement sy f in
+  let t := set_bytes (write_at S64 (bytes v) (at_slot s d) base) v in
+  validated md -> plain_module md -> no_dropped_reads md -> program_environment md ge ->
+  SelectRuntime.ready w md c -> reached md ge c l -> active_frame w md os a c s l u ->
+  backed c u -> SelectRetained.resident w md c l u -> local_path ge (layout_of md) [] l next ->
+  lc_mem next = lc_mem l -> lc_callers next = lc_callers l -> lf_fn (lc_frame next) = f ->
+  lf_locals (lc_frame next) = lf_locals (lc_frame l) ->
+  (forall b, lf_at (lc_frame l) <> Enter b None) -> (forall b, lf_at (lc_frame next) <> Enter b None) ->
+  only_ghosts (lf_store (lc_frame l)) (lf_store (lc_frame next)) ->
+  Abi.lower_function sy f = Some pl -> allocated_context sy f pl = Some rc ->
+  body pm rc s (lf_store (lc_frame l)) u -> aux_slot rc pm d = true -> unchanged u v RAX ->
+  SelectRuntime.origin_links w rt -> slot (rc_cx rc) KAux = Some d -> SelectLocalState.live w md c l u ->
+  pending_locals next = pending_locals l ->
+  active_frame w md os a c s next t /\ backed c t /\ SelectRetained.resident w md c next t /\
+  SelectLocalState.live w md c next t /\ contents s t d = wrap S64 base.
+Proof.
+  intros f sy pm t V Plain Reads Env Ready Path.
+  exact (saved_guard_body w md os a ge c s l next u v pl rc d base V Plain Reads Env Ready
+    (reached_body md ge c l V Plain Reads Env (proj1 (proj1 (SelectRuntime.ready_at _ _ _ Ready))) Path)).
 Qed.

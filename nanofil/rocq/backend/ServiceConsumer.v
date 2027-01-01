@@ -1,6 +1,6 @@
-(** A service that returns just before a direct exit supplies both
-    the execution and the allocation history that the exit consumes.
-    The machine proof supplies the delivered homes and the stack frame. *)
+(** After the caller copies a service reply, the next instruction needs
+    the execution and allocation history of that reply. The machine
+    proof supplies the delivered homes and the stack frame. *)
 From Stdlib Require Import List Relations ZArith.
 From Nanofil Require Import Syntax Values Memory Semantics Machine Identity Single.
 From Backend Require Import Asm Amd64Flow Regs Amd64Compiled Amd64Labels LocatedTyped Amd64Machine
@@ -27,6 +27,18 @@ Proof.
   - split; [exact (eq_trans (proj1 B) (proj1 A))|exact (fun H => proj2 B (proj2 A H))].
 Qed.
 
+(** A local instruction extends the checked path without recording a
+    service reply. Both the return and the next guard use this fact. *)
+Lemma local extra svc L md ge c l next :
+  ServiceTyped.reached extra svc (ServiceTyped.checked extra svc L) md ge c l ->
+  lreachable ge (layout_of md) l next ->
+  ServiceTyped.reached extra svc (ServiceTyped.checked extra svc L) md ge c next.
+Proof.
+  intros (fuel & init & first & Neg & Start & Run) Tail. exists fuel,init,first.
+  split; [exact Neg|]. split; [exact Start|]. eapply rt_trans; [exact Run|].
+  clear -Tail. induction Tail; [apply rt_step; exists None; now apply OpenLocated.located_core|apply rt_refl|eapply rt_trans; eassumption].
+Qed.
+
 Lemma view extra svc L w md ge c l : program_ok md ge -> SelectRuntime.ready w md c ->
   ServiceTyped.reached extra svc (ServiceTyped.checked extra svc L) md ge c l ->
   ServiceReplay.replay extra svc (ServiceLink.linked extra svc L) md ge c l -> lc_callers l = [] ->
@@ -49,14 +61,36 @@ Proof.
     split; [exact (eq_trans First (proj1 (call_frame_entry (call_function c) (call_arguments c,call_arguments c) fr Call)))|exact Bound]. }
   destruct Frame as [First Names]. split; [exact First|]. split; [exact Names|]. split; [exact (proj1 Replay)|].
   intros next Tail.
-  assert (Later : ServiceTyped.reached extra svc (ServiceTyped.checked extra svc L) md ge c next).
-  { destruct Path as (fuel & init & first & Neg & Start & Run). exists fuel,init,first.
-    split; [exact Neg|]. split; [exact Start|]. eapply rt_trans; [exact Run|].
-    clear -Tail. induction Tail; [apply rt_step; exists None; now apply OpenLocated.located_core|apply rt_refl|eapply rt_trans; eassumption]. }
+  pose proof (local extra svc L md ge c l next Path Tail) as Later.
   split; [exact (ServiceTyped.typed extra svc _ (ServiceTyped.checked_boundary extra svc L) w md ge Program c next Ready Later)|].
   destruct (ServiceReach.live_member extra svc L md ge c next Program M
     (ServiceTyped.linked_reach _ _ _ _ _ _ _ Later)) as (d & Link & _).
   inversion Link; subst. eexists; eassumption.
+Qed.
+
+(** The next instruction can use the restored frame without knowing
+    whether the service kept the regions or released one of them. *)
+Lemma post_copy extra svc L w md os {rt : linkage} (a : addresses rt (output_lines os)) ge
+    skip c l pc u next ev (route : routing a) q v :
+  let E := ServiceBoundary.effect extra svc L in
+  ServiceReach.cut extra svc L md ge w os a true (services route w md) skip c l pc u ->
+  ExitHistory.trace w E (call_memory c) (lc_mem l) ->
+  lstep_with extra E svc ge (layout_of md) (Some ev) l next ->
+  (m_regions (after ev) = m_regions (lc_mem l) \/ exists p, free_res p (lc_mem l) = Some (ok,after ev)) ->
+  backed c v -> phase w md os a c next q v ->
+  SelectRetained.resident w md c next v -> SelectLocalState.live w md c next v ->
+  ServiceReach.cut extra svc L md ge w os a true (services route w md) [] c next q v /\
+  ExitHistory.trace w E (call_memory c) (lc_mem next).
+Proof.
+  intros E Cut Prior Step Op Map Phase Roots Live.
+  destruct (ServiceCutReach.advance extra svc L md ge w os a true _ skip c l pc u next ev Cut Prior Step Op)
+    as (Path & _ & Replay & Trace & _).
+  destruct Cut as [Ready Outside Origin _ _ _ _ _ Program _ Bank].
+  split; [|exact Trace]. constructor; try assumption.
+  destruct Step as (s0 & s1 & s2 & e & _ & _ & _ & _ & ->).
+  destruct Op as [Same|[p Free]].
+  - exact (SelectBank.change _ _ _ _ _ Bank Same).
+  - exact (SelectBank.free_spare _ _ _ _ _ Bank (Runtime.free_res_lifetime _ _ _ _ Free)).
 Qed.
 
 Lemma direct_after extra svc L w md os {rt : linkage} (a : addresses rt (output_lines os)) ge
@@ -76,16 +110,9 @@ Lemma direct_after extra svc L w md os {rt : linkage} (a : addresses rt (output_
     ge (layout_of md) (cuts os md) leaf c false next q v.
 Proof.
   intros E Cut Prior Step Op Built Unique Origins Ret Site At Prefix Map Phase Roots Live Empty Stay Fixed Adapter.
-  destruct (ServiceCutReach.advance extra svc L md ge w os a true _ skip c l pc u next ev Cut Prior Step Op)
-    as (Path & _ & Replay & Trace & _).
-  destruct Cut as [Ready Outside Origin _ _ _ _ _ Program _ Bank].
-  assert (Balance : balance w true c (lc_frame next) (lc_callers next) (lc_mem next)).
-  { destruct Step as (s0 & s1 & s2 & e & _ & _ & _ & _ & ->).
-    destruct Op as [Same|[p Free]].
-    - exact (SelectBank.change _ _ _ _ _ Bank Same).
-    - exact (SelectBank.free_spare _ _ _ _ _ Bank (Runtime.free_res_lifetime _ _ _ _ Free)). }
-  assert (Inv : ServiceReach.cut extra svc L md ge w os a true (services route w md) [] c next q v)
-    by (constructor; assumption).
+  destruct (post_copy extra svc L w md os a ge skip c l pc u next ev route q v Cut Prior Step Op Map Phase Roots Live)
+    as [Inv Trace].
+  pose proof Inv as [Ready _ _ Path Replay _ _ _ Program _ _].
   pose proof (view extra svc L w md ge c next Program Ready Path Replay Empty) as View.
   destruct Program as (V & Plain & Reads & Env).
   assert (Typed : forall b p, SelectRuntime.ready w md b -> reached md ge b p -> located_operands (layout_of md) p).

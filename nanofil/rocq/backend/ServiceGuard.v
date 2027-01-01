@@ -131,7 +131,7 @@ Qed.
 
 (** The machine path stops at the first instruction of the generic
     sender. The local IR path has only bound the checked pointer. *)
-Theorem generic {result : FileCall.exit_contract} {OutsideStep : OpenIR.effect}
+Theorem generic_body {result : FileCall.exit_contract} {OutsideStep : OpenIR.effect}
     (own : function_call -> Memory.mem -> machine -> Z -> Z -> rights -> Prop)
     (More : forall f m v p n r, FileCall.owned f m v p n r -> own f m v p n r)
     w md os {rt} (a : addresses rt (output_lines os)) ge (route:routing a) c st locals m fuel q u
@@ -141,7 +141,8 @@ Theorem generic {result : FileCall.exit_contract} {OutsideStep : OpenIR.effect}
   let l := cursor f st locals [] (label q) (check :: raw) (branch q) m fuel in
   let run := run_by route (OutsideStep:=OutsideStep) own result ge lo (cuts os md) after c false in
   let pc := start os x in let lab := local_label (rc_cx rc) (eb_label eb) (decimal idx) "generic" in
-  program_ok md ge -> SelectRuntime.honest w rt -> SelectRuntime.ready w md c -> reached md ge c l ->
+  program_ok md ge -> SelectRuntime.honest w rt -> SelectRuntime.ready w md c ->
+  LocatedTyped.located_operands lo l -> body_history md l ->
   active_frame w md os a c s l u -> backed c u -> SelectRetained.resident w md c l u ->
   SelectLocalState.live w md c l u -> reaches route c pc u ->
   force_pieces (module_code_allocated md) = Some os -> unique_labels (output_lines os) = true ->
@@ -164,7 +165,7 @@ Theorem generic {result : FileCall.exit_contract} {OutsideStep : OpenIR.effect}
     SelectRuntime.outside_function w (base q) -> function_header z (base q) -> OpaqueRoute.tagged z (base q) tag -> run next first z) ->
   run l pc u.
 Proof.
-  intros f rc s lo check raw l run pc lab (V & Plain & Reads & Env) Honest Ready Path State Back Roots Alive Reach Built Unique
+  intros f rc s lo check raw l run pc lab (V & Plain & Reads & Env) Honest Ready Typed Path State Back Roots Alive Reach Built Unique
     X Act Dec Ok Res Placed Source Input Registered Miss Grant Tags Exit.
   pose proof (proj1 (OpaqueRoute.emitted _ _ _ _ _ _ _ _ _ _ _ _ _ _ Act Dec)) as Fast.
   unfold SelectFamilies.fam_dynamic_for,SelectDynamicForm.admits in Ok. rewrite Act,Dec in Ok.
@@ -185,11 +186,6 @@ Proof.
     Temps Ghost Input Registered) as (Steps & Only & Lower).
   set (last := checked_store st q) in *.
   set (next := cursor f last locals [] (label q) raw (branch q) m fuel) in *.
-  assert (Typed : LocatedTyped.located_operands lo l).
-  { destruct Path as (n & init & first & Neg & Start & Run).
-    exact (SelectTyped.open_operands md ge _ _ _ _ _ _ V Plain Reads (proj1 Env)
-      (proj1 (proj1 (SelectRuntime.ready_at _ _ _ Ready))) Start
-      (SelectTyped.typed_call w md V ge c n init first Env Ready Neg Start) l Run). }
   destruct (SelectFamilies.pair_at w md false false x s st locals [] (label q) (check::raw) (branch q) m fuel u (Tmp p)
     X Ptr (here _ _ _ _ _ _ _ _ State) Typed ltac:(intros n E; injection E as <-; now left))
     as (addr & lw & cap & Pair & Value & _ & Root).
@@ -243,7 +239,7 @@ Proof.
     + repeat destruct Test as [<-|Test]; try contradiction; apply ordinary_here; discriminate.
     + unfold slot_store,with_slot in Store. unfold rc in Slot. rewrite Slot in Store. destruct Store as [<-|[]]. apply ordinary_here; discriminate.
   - intros t To (v & Same & Reg & ->).
-    destruct (saved_guard w md os a ge c s l next u v (lowered x) rc d (base q) V Plain Reads Env Ready Path State Back Roots Steps
+    destruct (saved_guard_body w md os a ge c s l next u v (lowered x) rc d (base q) V Plain Reads Env Ready Path State Back Roots Steps
       eq_refl eq_refl eq_refl eq_refl ltac:(intros; discriminate) ltac:(intros; discriminate) Only Plan Ctx Body Aux Same
       (SelectRuntime.linked_origins _ _ Honest) Slot Alive eq_refl) as (AtNext & Back' & Live & Cells & Word).
     set (t := set_bytes (write_at S64 (bytes v) (at_slot s d) (base q)) v) in *.
@@ -273,4 +269,50 @@ Proof.
       * exact Outside.
       * exact (proj2 (SelectMapKeep.keep_opaque _ _ _ _ Meta (conj Outside Header))).
       * unfold OpaqueRoute.tagged,accessible in *. now rewrite Bytes,Map.
+Qed.
+
+(** Before the first service call, the ordinary path supplies both the
+    operand types and the history of the live names. *)
+Theorem generic {result : FileCall.exit_contract} {OutsideStep : OpenIR.effect}
+    (own : function_call -> Memory.mem -> machine -> Z -> Z -> rights -> Prop)
+    (More : forall f m v p n r, FileCall.owned f m v p n r -> own f m v p n r)
+    w md os {rt} (a : addresses rt (output_lines os)) ge (route:routing a) c st locals m fuel q u
+    x ord eb off op idx dst p sig size cells need results tag after :
+  let f := fn x in let rc := context x in let s := call_machine c in let lo := layout_of md in
+  let check := Let (operand q) F CheckFunction [Tmp p] in let raw := code q :: rest q in
+  let l := cursor f st locals [] (label q) (check :: raw) (branch q) m fuel in
+  let run := run_by route (OutsideStep:=OutsideStep) own result ge lo (cuts os md) after c false in
+  let pc := start os x in let lab := local_label (rc_cx rc) (eb_label eb) (decimal idx) "generic" in
+  program_ok md ge -> SelectRuntime.honest w rt -> SelectRuntime.ready w md c -> reached md ge c l ->
+  active_frame w md os a c s l u -> backed c u -> SelectRetained.resident w md c l u ->
+  SelectLocalState.live w md c l u -> reaches route c pc u ->
+  force_pieces (module_code_allocated md) = Some os -> unique_labels (output_lines os) = true ->
+  In x (items md) -> SelectDriver.action x = Instruction ord eb off op ->
+  SelectDynamicForm.decode op = Some (idx,dst,p,sig,args q,size,cells,need,results) ->
+  SelectFamilies.fam_dynamic_for true md x = true -> dest q = binding_of rc dst ->
+  placed_at (output_lines os) pc (emitted x) ->
+  (forall block, nth_error (fn_blocks f) ord = Some block -> SelectDirect.call_suffix block eb off = check :: raw) ->
+  lookup p (view (lo_place lo f) st) = Some (WPtr (OpaqueService.pointer (base q))) -> In (base q) (ge_opaque ge) ->
+  tag <> sig ->
+  (Abi.call_signature (dest q) (args q) = Some sig -> sig <> Abi.never_signature ->
+    forall v addr n r, reaches route c (S (pc + List.length (guard_lines rc p))) v ->
+      OpaqueMachine.tag_access (base q) addr n r -> own c m v addr n r) ->
+  (SelectRuntime.outside_function w (base q) -> Abi.call_signature (dest q) (args q) = Some sig ->
+    forall v, SelectRuntime.represents_memory w v m -> OpaqueRoute.tagged v (base q) tag) ->
+  (forall first z, let next := cursor f (checked_store st q) locals [] (label q) raw (branch q) m fuel in
+    local_path ge lo [] l next -> at_lower ge (config_of lo next) q -> label_pc (output_lines os) lab = Some first ->
+    reaches route c first z -> active_frame w md os a c s next z -> backed c z -> SelectRetained.resident w md c next z ->
+    SelectLocalState.live w md c next z -> (forall d, slot (rc_cx rc) KAux = Some d -> contents s z d = base q) ->
+    SelectRuntime.outside_function w (base q) -> function_header z (base q) -> OpaqueRoute.tagged z (base q) tag -> run next first z) ->
+  run l pc u.
+Proof.
+  intros f rc s lo check raw l run pc lab Program Honest Ready Path.
+  refine (generic_body (result:=result) (OutsideStep:=OutsideStep) own More w md os a ge route c st locals m fuel q u
+    x ord eb off op idx dst p sig size cells need results tag after Program Honest Ready _ _).
+  - destruct Program as (V & Plain & Reads & Env). destruct Path as (n & init & first & Neg & Start & Run).
+    exact (SelectTyped.open_operands md ge _ _ _ _ _ _ V Plain Reads (proj1 Env)
+      (proj1 (proj1 (SelectRuntime.ready_at _ _ _ Ready))) Start
+      (SelectTyped.typed_call w md V ge c n init first Env Ready Neg Start) l Run).
+  - destruct Program as (V & Plain & Reads & Env).
+    exact (reached_body md ge c l V Plain Reads Env (proj1 (proj1 (SelectRuntime.ready_at _ _ _ Ready))) Path).
 Qed.
