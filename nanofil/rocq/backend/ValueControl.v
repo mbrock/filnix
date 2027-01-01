@@ -4,7 +4,7 @@
 From Stdlib Require Import List Bool String ZArith Eqdep_dec Lia.
 From Nanofil Require Import Term Syntax Values Memory Semantics.
 From Backend Require Import Asm Amd64Machine Amd64Flow Amd64ProcedureLoop SelectTerms SelectRuntime SelectCrossEdge SelectDriver ImageViews.
-From Backend Require ResolutionControl DirectGrants DirectGetter DirectManifest NextChoice Joint ImageRedirect SelectFree NativeEntry BufferedOrigin SelectGetterRun.
+From Backend Require ResolutionControl DirectGrants DirectGetter DirectManifest NextChoice Joint LinkedRequests SelectFree NativeEntry BufferedOrigin SelectGetterRun.
 From Backend Require LinkedSafety LinkedStack ValueEntry ValueDeliver.
 From Backend Require Import ValueFiles ValueRuntime.
 Import ListNotations.
@@ -44,23 +44,13 @@ Local Abbreviation loc := (Ownership.locate 2 points 0).
 Local Abbreviation rel := (fun i : Fin.t 2 => Resolution.resolve T patch (Ownership.number 2 i)).
 Definition route := Joint.choose_route built unit_map V providers loc rel library below.
 Local Abbreviation grant := (Joint.grant built unit_map V providers loc rel library below).
-Definition permitted i x := match route i x with
-  | Joint.internal | Joint.release => true
-  | Joint.generic => match ImageRedirect.request x with Some (n,_,_,_) => name_eqb n (TAtom "inner") | _ => false end
-  | _ => false end.
-Lemma scan i : forallb (permitted i) (items (program (files i))) = true.
-Proof. destruct (indices i) as [->| ->]; vm_compute; reflexivity. Qed.
 Lemma grants i D c how x : DirectGrants.frame first (call_machine c) -> In x (items (program (files i))) -> grant i D c how x.
 Proof.
-  intros Frame Member. pose proof (proj1 (forallb_forall _ _) (scan i) x Member) as Good.
-  unfold permitted,route in Good. unfold Joint.grant. cbn zeta.
-  destruct (Joint.choose_route _ _ _ _ _ _ _ _ _ _); try discriminate; try exact I.
-  - destruct (ImageRedirect.request x) as [[[[n tag] d] args]|]; [|discriminate].
-    apply term_eqb_eq in Good. subst n. destruct (BufferedOrigin.buffered c) eqn:B.
-    + exact (ValueDeliver.returning D i c how Frame).
-    + intros r obj key R L K. destruct (ValueDeliver.returning D i c BufferedOrigin.ordinary Frame r obj key R L K) as [H A].
-      split; [exact H|]. intros site b xs m p u F thread delta Ask.
-      apply A with (thread:=thread). now apply (proj2 (BufferedOrigin.generic_ask_fixed _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ B)).
+  intros Frame Member. refine (proj2 (LinkedRequests.exact_requests (extra:=[]) built unit_map V providers
+    loc rel library below i D c how) _ x Member).
+  intros r Used. assert (LinkedRequests.Generic (TAtom "inner") = r \/ LinkedRequests.Free = r) as [<-|<-]
+    by (destruct (indices i) as [->| ->]; vm_compute in Used |- *; tauto).
+  - apply ValueDeliver.returning. exact Frame.
   - exact (ValueRuntime.free D i).
 Qed.
 Lemma getter i n : provide i n = true -> DirectGetter.provided image_files loc rel V i n = true.

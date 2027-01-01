@@ -5,10 +5,9 @@ From Backend Require Import Asm Plan Abi Layout Regs Amd64Flow Amd64Step Amd64Pr
   Amd64AuditDecode Amd64File Amd64Compiled Amd64AuditCompiler Amd64AuditInterface Amd64AuditWorld
   Amd64AuditTransfer Amd64AuditRegisters Amd64Checks Amd64Poll Amd64Published
   Gimso SelectRuntime Amd64NativeHeap Amd64Machine Amd64Word Amd64Memory
-  Amd64Procedure SelectRep SelectFootprint SelectTerms SelectFree SelectCrossEdge FunctionImage ImageViews.
+  Amd64Procedure SelectRep SelectFootprint SelectTerms SelectCrossEdge FunctionImage ImageViews.
 From Backend Require Ownership ImageEnvironment ImageGraft DirectBuild DirectGrants SelectFreeExample.
 From Backend Require Import LitFiles LitLinks.
-From Backend Require LitEffects.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope Z_scope.
@@ -107,16 +106,4 @@ Qed.
 Lemma services : direct_services files locate V.
 Proof.
   apply classified; exact scanned.
-Qed.
-Lemma free i : free_links (active_world V i empty_frame) (SelectCrossEdge.addr (files i)) (program (files i)) (env (files i)).
-Proof.
-  intro Site. destruct (indices i) as [->| ->].
-  2: { destruct Site as (_ & _ & _ & _ & f & b & src & [E|[]] & B & I & _). injection E as <-. destruct B as [<-|[]]. contradiction. }
-  split; [reflexivity|]. split; [reflexivity|]. split; [reflexivity|].
-  split; [reflexivity|]. split; [now exists 5120|]. split; [exists 8201; repeat split|].
-  intros c K m ro arrays v p Offer.
-  change (match take v with
-    | Some t => SelectFree.returns LitEffects.w c K m ro arrays v p t
-    | None => exists stop, Some Exhausted = Some stop /\ stops_at m v p stop end).
-  exists Exhausted; split; [reflexivity|now left].
 Qed.

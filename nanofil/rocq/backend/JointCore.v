@@ -4,7 +4,7 @@
 From Stdlib Require Import List String Bool ZArith Lia.
 From Nanofil Require Import Term Syntax Values Memory Semantics ExternalMachine.
 From Backend Require Import Asm Layout Amd64Machine Amd64Step Amd64Flow Amd64File Gimso SelectRep SelectRuntime SelectLocalSpace SelectTerms ImageViews SelectCrossEdge FunctionImage SelectImport SelectDriver SelectContext.
-From Backend Require DirectGrants LinkedStack LinkedFrames.
+From Backend Require DirectGrants LinkedStack LinkedFrames LinkedRequests.
 From Backend Require Import JointFiles JointWorld JointBase Joint.
 From Backend Require JointSpace JointEntry JointHonest JointDeliver JointPacket.
 Import ListNotations.
@@ -20,12 +20,11 @@ Proof. apply (JointHonest.runtime available root empty_frame). intros x Bad. con
 Lemma grants (available : bool) i D c how : DirectGrants.frame first (call_machine c) -> forall x, In x (items (program ((files available) i))) ->
   grant (raw available) units V providers locate relocate library below i D c how x.
 Proof.
-  intros Frame x Member. unfold grant. cbn zeta.
-  assert (All : forallb (fun y => match choose_route (raw available) units V providers locate relocate library below i y with
-    | internal | compiled | redirect => true | _ => false end) (items (program ((files available) i))) = true)
-    by (destruct (indices i) as [->|[->|[->| ->]]]; vm_compute; reflexivity).
-  apply forallb_forall with (x:=x) in All; [|exact Member]. destruct (choose_route _ _ _ _ _ _ _ _ _ _); try discriminate; try exact I.
-  intros n sig d args _ _. exact (JointDeliver.returning available D i c how n Frame).
+  intro Frame. apply (proj2 (LinkedRequests.exact_requests (extra:=[]) (raw available) units V providers
+    locate relocate library below i D c how)).
+  intros r Used. assert (LinkedRequests.Fast (TAtom "inner") = r)
+    by (destruct (indices i) as [->|[->|[->| ->]]]; vm_compute in Used |- *; tauto).
+  subst r. exact (JointDeliver.returning available D i c how (TAtom "inner") Frame).
 Qed.
 Lemma child (available : bool) : RuntimeAtChild (raw available) units V providers locate relocate root first.
 Proof.

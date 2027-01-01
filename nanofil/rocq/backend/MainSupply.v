@@ -11,7 +11,7 @@ Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope Z_scope.
 From Backend Require Import Regs SelectContext SelectLibrary OpenIR.
-From Backend Require ImageRedirect LibraryGeneric LinkedIR LibraryMixed LinkedLoans.
+From Backend Require LinkedRequests LibraryGeneric LinkedIR LibraryMixed LinkedLoans.
 From Nanofil Require Import ExternalCalls.
 From Backend Require Import MainGrants MainDelivery.
 
@@ -39,13 +39,6 @@ Proof.
     exists [],m,[],[],[],[]; split; [constructor|]; split; [intros s Bad; contradiction|]; split; [intros s Bad; contradiction|];
     split; [apply local_effect_refl|]; split; [exact Canon|]; split; [rewrite Result;reflexivity|constructor].
 Qed.
-Definition route := Joint.choose_route raw units V providers locate relocate library marks.
-Definition permitted i x := match route i x with
-  | Joint.internal | Joint.compiled => true
-  | Joint.generic => match ImageRedirect.request x with Some (n,_,_,_) => name_eqb n (TAtom "log") | _ => false end
-  | _ => false end.
-Lemma scan i : forallb (permitted i) (items (program (files i))) = true.
-Proof. destruct (indices i) as [->| ->]; vm_compute; reflexivity. Qed.
 
 (** The same logging function serves callers that use an argument buffer and
     callers that pass their arguments in registers. *)
@@ -54,13 +47,8 @@ Proof.
   intros i D c how A _ Frame Source. split; [intros n Bad;discriminate|]. split.
   { intro Buffered. exact (LinkedLoans.loans raw V providers first locate relocate i D c how guarded
       (fun _ _ _ H => H) Frame Source). }
-  intros x Member. pose proof (proj1 (forallb_forall _ _) (scan i) x Member) as Good.
-  unfold permitted,route in Good. unfold Joint.grant_roots. cbn zeta.
-  destruct (Joint.choose_route _ _ _ _ _ _ _ _ _ _); try discriminate; try exact I.
-  destruct (ImageRedirect.request x) as [[[[n tag] d] args]|]; [|discriminate].
-  apply term_eqb_eq in Good. subst n. destruct (BufferedOrigin.buffered c) eqn:B.
-  - exact (returning D i c how Frame).
-  - intros r obj key R L K. destruct (returning D i c BufferedOrigin.ordinary Frame r obj key R L K) as [Header Answer].
-    split; [exact Header|]. intros site b xs m p u F thread delta Ask.
-    apply Answer with (thread:=thread). now apply (proj2 (BufferedOrigin.generic_ask_fixed _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ B)).
+  apply (proj2 (LinkedRequests.exact_requests (extra:=[]) raw units V providers locate relocate library marks i D c how)).
+  intros r Used. assert (LinkedRequests.Generic (TAtom "log") = r)
+    by (destruct (indices i) as [->| ->]; vm_compute in Used |- *; tauto).
+  subst r. apply returning. exact Frame.
 Qed.
