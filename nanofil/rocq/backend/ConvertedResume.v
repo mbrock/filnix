@@ -56,6 +56,7 @@ Proof.
        { destruct (suspended_at _ _ _ _ _ _ _ _ Body) as (ls & Chain & _).
          pose proof (proj1 (chain_bounds _ _ _ _ _ _ Chain)).
          eapply ConvertedChild.keep; [exact Anchor|]. intros p Range. apply Local. lia. }
+       assert (Live : SelectLocalState.live w md c l v) by (intro Has; contradiction).
        destruct (lc_callers l) as [|pair cs] eqn:CS.
        - left. left. pose proof (SelectInv.continuation _ _ _ _ _ _ _ _ Body) as Parent. rewrite CS in Parent.
          change (s = call_machine inner) in Parent. subst s.
@@ -63,12 +64,12 @@ Proof.
          split; [reflexivity|]. split; [exact Site|]. split; [exact Start|]. split; [exact CS|]. split; [exact Fn|].
          split; [exact Frame|]. split; [exact Actual|]. split; [exact Replay|]. split; [exact Bank|].
          split; [unfold balance in Spare; cbn [flat_map] in Spare; now rewrite app_nil_r in Spare|].
-         split; [|exact (conj Kept (ex_intro _ inner (conj Keep Body)))].
+         split; [|exact (conj Kept (conj Live (ex_intro _ inner (conj Keep Body))))].
          intros p H. rewrite Same. apply Map. unfold BufferedOrigin.lent. rewrite (proj1 (BufferedAccess.public _ _ _ _ Setup)).
          destruct Anchor as (pl & base & addr & _ & _ & _ & _ & [Test _] & _). exact (proj1 (PacketTransfer.physical_loan _ _ Test) H).
        - right. left. split; [exact Site|]. split; [reflexivity|]. split; [congruence|].
          split; [exact Actual|]. split; [exact Replay|]. split; [exact Bank|]. split; [now rewrite CS|].
-         split; [unfold FixedSender.backed; now rewrite Same|]. split; [exact Kept|]. split; [intro Has; contradiction|].
+         split; [unfold FixedSender.backed; now rewrite Same|]. split; [exact Kept|]. split; [exact Live|].
          split; [exact Start|]. exists inner. split; [exact Keep|]. split; [apply running; eauto|].
          unfold ConvertedInvoke.direct,BufferedAccess.level in Direct |- *.
          destruct (lf_at (lc_frame l)) as [|b [pred|]|] eqn:Point; try (now rewrite BP).

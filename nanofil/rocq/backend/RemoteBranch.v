@@ -60,7 +60,8 @@ Lemma arm ro words rc x eb t tag base stop next inner curr pc u :
   MissEntry.entry w md c K ro call ys words rc -> In x (items md) ->
   listing os (index x) (fn x) (lowered x) (context x) -> direct x eb t tag = true ->
   ConvertedCut.first E w md os a ge c ys c curr pc u -> ConvertedCut.anchor w md os a c ys inner u ->
-  active_frame w md os a inner s curr u -> lf_fn (lc_frame curr) = fn x ->
+  active_frame w md os a inner s curr u ->
+  (forall b, find_block (edge_label t) (fn_blocks (fn x)) = Some b -> SelectLocalPrefix.declarations (b_insts b) = []) ->
   (forall j, (base < j < stop)%nat -> cuts os md j = false) ->
   (forall j, label_pc (output_lines os) (edge_name (context x) t) = Some j -> to_next t next = true ->
     cuts os md stop = false /\ nth_error (output_lines os) stop = Some (label (edge_name (context x) t)) /\ j = S stop) ->
@@ -72,13 +73,13 @@ Lemma arm ro words rc x eb t tag base stop next inner curr pc u :
     RootRoutes.arm_by (OutsideStep:=E) (result:=result) a mode ge lo (cuts os md) initial c mid base stop v
       (redge_moves (context x) (eb_label eb) t tag) (edge_name (context x) t) j (to_next t next).
 Proof.
-  intros s Entry X Listed Ok First Anchor Frame Fn Inside Fall. unfold direct in Ok.
+  intros s Entry X Listed Ok First Anchor Frame Clear Inside Fall. unfold direct in Ok.
   destruct t as [dst|dst].
   2: { change (SelectPollStep.accepts_edge x (eb_label eb) dst tag = true) in Ok.
        destruct (find_block dst (fn_blocks (fn x))) as [target|] eqn:Found.
        2: { unfold SelectPollStep.accepts_edge in Ok. rewrite Found in Ok. discriminate. }
        destruct (SelectPhi.target_site os md Unique x dst target X Listed Found) as (j & _ & _ & Label & _).
-       exists j. split; [exact Label|]. intros st locals cs m fuel v mid Neg Objects Local Bytes Same _ Mid Eff.
+       exists j. split; [exact Label|]. intros st locals cs m fuel v mid Neg Objects Local Bytes Same Pending Mid Eff.
        assert (Positive : (0 < List.length (redge_moves (context x) (eb_label eb) (Poll dst) tag))%nat).
        { rewrite RootPollWindow.poll_lines. unfold rpollcheck. rewrite !length_app. cbn [List.length app]. lia. }
        split; [exact Label|]. split; [intro Nil; rewrite Nil in Positive; now elim (Nat.lt_irrefl 0%nat)|].
@@ -86,13 +87,12 @@ Proof.
        rewrite (Inside k ltac:(destruct skip; lia)).
        refine (RemotePoll.run E w md os a mode ge c ys call K Built Unique Honest Program ro words rc x inner curr pc u
          (eb_label eb) tag dst st locals cs m fuel v k mid Entry Outside X Listed Ok First Anchor Frame Neg Objects
-         Local Bytes Same Mid Eff Machine eq_refl (rt_refl _ _ _) _).
+         Local Bytes Same Pending Mid Eff Machine eq_refl (rt_refl _ _ _) _).
        intros q d Slot Target. exact (RootPollWindow.arm_window_by os md a ge mode Unique (context x) (eb_label eb) tag dst
          q d c initial base stop k skip Slot Target Inside (Nat.lt_le_incl _ _ Start) (fun E => Fall _ Target (Taken E)) Here Range). }
-  pose proof First as (_ & _ & _ & _ & Name & _ & _ & Replay & _).
-  pose proof Entry as (_ & _ & _ & _ & _ & No & _). rewrite <- Name,Fn in No.
+  pose proof First as (_ & _ & _ & _ & _ & _ & _ & Replay & _).
   refine (ConvertedEdge.arm E w md os a mode ge c ys call K initial Built Unique Program ro words rc x eb (To dst) tag
-    base stop next s curr u Entry X Listed Ok No Replay _ Inside Fall).
+    base stop next s curr u Entry X Listed Ok Clear Replay _ Inside Fall).
   intros l j y Site Begin Control After Step. left.
   refine (ConvertedLive.advance E w md os a ge c ys curr pc u l j y _ _ _ _ _ Program
     (SelectRuntime.linked_origins _ _ Honest) Entry First Site Begin Control _). now exists inner.
@@ -106,7 +106,7 @@ Lemma plain_run ro words rc x l pc u :
   run_by mode (OutsideStep:=E) BufferEntry.owned result ge lo (cuts os md) initial c false l pc u.
 Proof.
   intros Entry (X & Fn & Listed & Match) Ok Machine First.
-  pose proof First as (_ & _ & _ & _ & _ & (Doom & Objects & Neg & _) & _ & Replay & _ & _ & _ & _ & _ & inner & Anchor & Frame).
+  pose proof First as (_ & _ & _ & _ & _ & (Doom & Objects & Neg & _) & _ & Replay & _ & _ & _ & _ & Live & inner & Anchor & Frame).
   unfold plain in Ok. destruct (action x) as [| | |n eb|] eqn:Act; try discriminate.
   destruct (eb_jump eb) as [p| |] eqn:Jump; try discriminate. destruct p; try discriminate.
   match type of Jump with context [PJump ?j] => rename j into term end.
@@ -119,8 +119,9 @@ Proof.
   assert (Same : b_jump b = term).
   { destruct (b_jump b),term; try contradiction; cbn [Abi.lower_jump] in J;
       repeat match type of J with context [match ?q with _ => _ end] => destruct q end; congruence. }
-  rewrite Same,Name in First,Frame,Replay |- *.
+  rewrite Same,Name in First,Frame,Replay,Live |- *.
   set (xs := flat_map SelectLayout.source post ++ residual b (pre ++ post)) in *.
+  pose proof (ConvertedEdge.successors Program Entry Replay Live) as Clear.
   assert (Erased : prepared_insts xs = []).
   { apply Forall_app in Groups as [_ Groups]. apply intervals_cover in Groups. rewrite Empty in Groups.
     unfold xs,prepared_insts in *. rewrite flat_map_app,Tail,app_nil_r. inversion Groups. reflexivity. }
@@ -133,9 +134,10 @@ Proof.
   { destruct t as [target|dst].
     2: { apply andb_true_iff in Ok as [Check Calls].
          pose proof (goto_local md ge (fn x) st locals cs (eb_label eb) xs (Poll dst) m fuel Erased) as Local.
+         assert (Pending : SelectLocalPrefix.declarations xs = []) by (rewrite SelectLocalJump.prepared,Erased;reflexivity).
          refine (RemotePoll.run E w md os a mode ge c ys call K Built Unique Honest Program ro words rc x inner _ _ u
            (eb_label eb) "j" dst st locals cs m fuel u (start os x) (at_inst (fn x) st locals cs (eb_label eb) xs (JGoto (Poll dst)) m fuel) Entry Outside X Listed Check First Anchor Frame Neg Objects
-           Local eq_refl eq_refl State _ Machine eq_refl (local_run _ _ _ _ _ Local) _).
+           Local eq_refl eq_refl Pending State _ Machine eq_refl (local_run _ _ _ _ _ Local) _).
          - split; [reflexivity|]. split; [reflexivity|]. split; [intros h cap Cell _; now exists h|].
            split; [reflexivity|]. split; [reflexivity|intros p Away; reflexivity].
          - intros j d. exact (RootPollWindow.poll_window_by os md a ge mode Unique Built x n eb b (pre ++ post) dst j d c initial
@@ -143,7 +145,7 @@ Proof.
     set (t := To target) in *. rewrite !andb_true_iff in Ok. destruct Ok as [[Fall Direct] Nil].
     destruct (redge_moves _ _ _ _) eqn:Moves in Nil; [|discriminate].
     pose proof (goto_local md ge (fn x) st locals cs (eb_label eb) xs t m fuel Erased) as Local.
-    destruct (arm _ _ _ x eb t "j" (start os x) (start os x) None _ _ _ _ Entry X Listed Direct First Anchor Frame eq_refl
+    destruct (arm _ _ _ x eb t "j" (start os x) (start os x) None _ _ _ _ Entry X Listed Direct First Anchor Frame (Clear t (or_introl eq_refl))
       ltac:(intros; lia) ltac:(intros; discriminate)) as (dst & Label & Land).
     assert (Pending : SelectLocalPrefix.declarations xs = []) by (rewrite SelectLocalJump.prepared,Erased;reflexivity).
     specialize (Land st locals cs m fuel u Neg Objects Local eq_refl eq_refl Pending State).
@@ -177,8 +179,8 @@ Proof.
   { unfold emitted. rewrite Act,Jump. destruct src; reflexivity. }
   destruct (SelectFused.branch_window os md x n eb b (pre ++ post) prefix Ne "ne" t f Built Unique X Listed Act At Aligned Plain Code
     Nonempty eq_refl) as (Open & Inside & Fall).
-  destruct (arm _ _ _ x eb t "t" _ _ _ _ _ _ _ Entry X Listed Yes First Anchor Frame eq_refl Inside (Fall t)) as (jt & T & TrueArm).
-  destruct (arm _ _ _ x eb f "f" _ _ _ _ _ _ _ Entry X Listed No First Anchor Frame eq_refl Inside (Fall f)) as (jf & F & FalseArm).
+  destruct (arm _ _ _ x eb t "t" _ _ _ _ _ _ _ Entry X Listed Yes First Anchor Frame (Clear t (or_introl eq_refl)) Inside (Fall t)) as (jt & T & TrueArm).
+  destruct (arm _ _ _ x eb f "f" _ _ _ _ _ _ _ Entry X Listed No First Anchor Frame (Clear f (or_intror (or_introl eq_refl))) Inside (Fall f)) as (jf & F & FalseArm).
   rewrite Code in Here. destruct (SelectRoutes.placed_split _ _ _ _ Here) as [PrefixAt Branch].
   assert (LocalTest : stays_on mode prefix).
   { unfold prefix,test_lines. destruct src; try destruct (nm_find _ _);
@@ -211,7 +213,7 @@ Proof.
     (fun d => [Let q k o args; Let d W (Cmp cc (SelectCompare.int_class half)) [Tmp q;y]]) Act
     (fun b gs A => SelectPair.pair_suffix _ _ _ _ _ _ _ _ _ _ _ _ _ A Jump) Site Hidden)
     as (b & gs & d & xs & -> & At & Aligned & Here & Point & Prepared & Ghost & Member).
-  pose proof First as (_ & _ & _ & _ & _ & (Doom & Objects & Neg & _) & _ & Replay & _ & _ & _ & _ & _ & inner & Anchor & Frame).
+  pose proof First as (_ & _ & _ & _ & _ & (Doom & Objects & Neg & _) & _ & Replay & _ & _ & _ & _ & Live & inner & Anchor & Frame).
   destruct l as [[func st locals doom pt] cs m fuel].
   cbn [lc_frame lc_callers lf_doomed lf_locals lf_fn lf_at lc_fuel] in Fn,Point,Doom,Objects,Neg.
   subst func doom pt.
@@ -222,8 +224,9 @@ Proof.
   { change (function_placement (Abi.module_symbols md) (fn x) = placement_of x). unfold function_placement. now rewrite Plan,Ctx. }
   destruct (SelectPair.pair_window os md x n eb b gs q k o args cc half y t f suffix
     Built Unique X Listed Act At Aligned Calls Jump Cond) as (Code & Open & Inside & Fall).
-  destruct (arm _ _ _ x eb t "t" _ _ _ _ _ _ _ Entry X Listed Yes First Anchor Frame eq_refl Inside (Fall t)) as (jt & T & TrueArm).
-  destruct (arm _ _ _ x eb f "f" _ _ _ _ _ _ _ Entry X Listed No First Anchor Frame eq_refl Inside (Fall f)) as (jf & F & FalseArm).
+  pose proof (ConvertedEdge.successors Program Entry Replay Live) as Clear.
+  destruct (arm _ _ _ x eb t "t" _ _ _ _ _ _ _ Entry X Listed Yes First Anchor Frame (Clear t (or_introl eq_refl)) Inside (Fall t)) as (jt & T & TrueArm).
+  destruct (arm _ _ _ x eb f "f" _ _ _ _ _ _ _ Entry X Listed No First Anchor Frame (Clear f (or_intror (or_introl eq_refl))) Inside (Fall f)) as (jf & F & FalseArm).
   destruct (here _ _ _ _ _ _ _ _ Frame) as (pl & ctx & P & C & Body).
   change (Abi.lower_function (Abi.module_symbols md) (fn x) = Some pl) in P. rewrite Plan in P. injection P as <-.
   change (allocated_context (Abi.module_symbols md) (fn x) (lowered x) = Some ctx) in C. rewrite Ctx in C. injection C as <-.
@@ -274,7 +277,7 @@ Proof.
   rewrite !andb_true_iff in Check. destruct Check as [[[[[Hidden A] B] _] _] Calls].
   destruct (SelectFused.fused_site _ _ _ _ _ _ _ _ _ _ _ _ _ _ Act Jump Site Hidden)
     as (b & gs & d & xs & -> & At & Aligned & Here & Point & Prepared & Ghost & Member).
-  pose proof First as (_ & _ & _ & _ & _ & (Doom & Objects & Neg & _) & _ & Replay & _ & _ & _ & _ & _ & inner & Anchor & Frame).
+  pose proof First as (_ & _ & _ & _ & _ & (Doom & Objects & Neg & _) & _ & Replay & _ & _ & _ & _ & Live & inner & Anchor & Frame).
   destruct l as [[func st locals doom pt] cs m fuel].
   cbn [lc_frame lc_callers lf_doomed lf_locals lf_fn lf_at lc_fuel] in Fn,Point,Doom,Objects,Neg.
   subst func doom pt.
@@ -303,8 +306,9 @@ Proof.
     by (unfold emitted; now rewrite Act,Jump).
   destruct (SelectFused.branch_window os md x n eb b gs prefix cc suffix t f Built Unique X Listed Act At Aligned Calls Code
     Nonempty Cond) as (Open & Inside & Fall).
-  destruct (arm _ _ _ x eb t "t" _ _ _ _ _ _ _ Entry X Listed Yes First Anchor Frame eq_refl Inside (Fall t)) as (jt & T & TrueArm).
-  destruct (arm _ _ _ x eb f "f" _ _ _ _ _ _ _ Entry X Listed No First Anchor Frame eq_refl Inside (Fall f)) as (jf & F & FalseArm).
+  pose proof (ConvertedEdge.successors Program Entry Replay Live) as Clear.
+  destruct (arm _ _ _ x eb t "t" _ _ _ _ _ _ _ Entry X Listed Yes First Anchor Frame (Clear t (or_introl eq_refl)) Inside (Fall t)) as (jt & T & TrueArm).
+  destruct (arm _ _ _ x eb f "f" _ _ _ _ _ _ _ Entry X Listed No First Anchor Frame (Clear f (or_intror (or_introl eq_refl))) Inside (Fall f)) as (jf & F & FalseArm).
   destruct State as (pl & ctx & P & C & Body).
   change (Abi.lower_function (Abi.module_symbols md) (fn x) = Some pl) in P. rewrite Plan in P. injection P as <-.
   change (allocated_context (Abi.module_symbols md) (fn x) (lowered x) = Some ctx) in C. rewrite Ctx in C. injection C as <-.

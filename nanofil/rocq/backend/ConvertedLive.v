@@ -90,25 +90,21 @@ Proof.
   exact (IH _ (LocatedSharedCaps.route_ready _ _ _ _ _ _ V M Ready (instr _ _ _ _ _)) Empty n Need).
 Qed.
 
-From Backend Require Import Amd64Word Amd64StaticUsesLines SelectMapFlow SelectStack SelectFlow SelectWindows.
-From Backend Require ProviderRoot RootRecovery SelectLocalHomes SelectAuxPrivate RootDemand.
+From Backend Require Import Amd64Word Amd64StaticUsesLines SelectStack SelectFlow SelectWindows.
+From Backend Require ProviderRoot BufferedAdvance SelectLocalState SelectLocalKeep.
 Local Open Scope Z_scope.
 
 (** The packet binds converted parameters and saves the original
     words for later reads. The allocator needs only the history of
     writes to the resulting frame, regardless of the calling convention. *)
-Lemma local_demands E w md ge c ys s l u next v K ro results :
-  let lo := layout_of md in
+Lemma history E md ge c ys l :
   program_ok md ge -> In (IFunc (call_function c)) md -> RemoteReplay.replay E md ge c ys l ->
-  local_path ge lo results l next -> slot_flow lo s l u (lf_store (lc_frame next)) v results ->
-  SelectRep.active md s l u -> SelectRep.active md s next v -> metadata_kept w u v -> lc_mem next = lc_mem l ->
-  body_demands w md l u K ro -> body_demands w md next v K ro.
+  body_history md l.
 Proof.
-  intros lo (V & Plain & Reads & Env) Member Replay.
+  intros (V & Plain & Reads & Env) Member Replay.
   destruct (RemoteReplay.path _ _ _ _ _ _ Replay) as (fuel & fr & st & _ & Frame & Load & Path).
   destruct (PacketRun.packet_run _ _ V Plain Reads ge _ (ys,call_arguments c) _ _ _ _ (proj1 Env) Member Frame Load l Path)
     as (state & Run & Link & _).
-  refine (RootDemand.local_demands_body w md ge s l u next v K ro results V Plain Reads Env _).
   exists state. split; [exact Link|].
   exact (PacketRun.packet_history _ _ _ _ (ys,call_arguments c) _ _ _ _ V Plain (proj1 Env) Member Frame Run).
 Qed.
@@ -118,7 +114,7 @@ Qed.
     Both replays follow the same instructions to the next cut. *)
 Lemma during E w md os {rt} (a : addresses rt (output_lines os)) ge c ys l u next v inner results before flags call words ctx :
   program_ok md ge -> origin_links w rt -> MissEntry.entry w md c before flags call ys words ctx ->
-  lc_callers l = [] -> lf_fn (lc_frame l) = call_function c ->
+  lf_fn (lc_frame l) = call_function c -> SelectLocalState.live w md c l u ->
   (forall b, lf_at (lc_frame l) <> Enter b None) -> (forall b, lf_at (lc_frame next) <> Enter b None) ->
   RemoteReplay.replay E md ge c ys l -> resident w md c l u ->
   ConvertedCut.anchor w md os a c ys inner u -> active_frame w md os a inner (call_machine inner) l u ->
@@ -128,40 +124,18 @@ Lemma during E w md os {rt} (a : addresses rt (output_lines os)) ge c ys l u nex
   slot_flow (layout_of md) (call_machine inner) l u (lf_store (lc_frame next)) v results ->
   resident w md c next v /\ active_frame w md os a inner (call_machine inner) next v /\ ConvertedCut.anchor w md os a c ys inner v.
 Proof.
-  intros Program Origins ((Member & _ & _ & _ & Preserve & _) & _ & _ & _ & _ & No & _ & _ & _ & _ & _ & (_ & Apart & _) & _)
-    CS Fn Before Control Actual Old Anchor Frame After (Mem & Callers & _ & Map & Same & Bytes) Path Locals Words Slots.
+  intros Program Origins ((Member & _ & _ & _ & Preserve & _) & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & (_ & Apart & _) & _)
+    Fn Alive Before Control Actual Old Anchor Frame After Effect Path Locals Words Slots.
   pose proof Anchor as (pl0 & base0 & resume0 & _ & _ & _ & _ & Return0 & _ & _ & Loan0 & _).
   assert (Root : ProviderRoot.root c inner) by exact (conj (proj1 Return0) (conj (proj1 (proj2 Return0)) Loan0)).
   pose proof (ProviderRoot.below _ _ Root) as Low.
-  destruct Root as (_ & (_ & _ & _ & _ & TLS & Lim & _) & _).
-  pose proof (outer_change c _ u v (conj (Z.lt_le_incl _ _ Low) Lim) Map Bytes) as Private.
-  pose proof (private_metadata_by _ _ _ _ _ Preserve Private) as Metadata.
-  assert (Active : active_frame w md os a inner (call_machine inner) next v).
-  { change (tls (call_machine c) + 24 <= limit (call_machine c) - stack_slack \/ stack (call_machine c) + 8 <= tls (call_machine c)) in Apart.
-    eapply keep_frame_metadata; [exact Metadata|lia|exact Frame|exact After|exact Callers|exact Map|exact Same|exact Bytes]. }
-  assert (Roots : resident w md c next v).
-  { eapply RootRecovery.change_roots; [exact Preserve|exact Old|exact Mem|exact Map|exact Private|exact Same|exact Locals| |].
-    - intros. apply SelectLocalHomes.absent. now rewrite Same,Fn.
-    - intros K ro _ [Demand Forward] _ Init Scan.
-      apply (proj1 (in_body w md c l u K ro Before)) in Demand.
-      destruct (in_body w md c next v K ro Control) as [Next Waiting].
-      split.
-      + destruct (here _ _ _ _ _ _ _ _ Frame) as (pl & rc & Plan & Ctx & Body).
-        pose proof (body_frame _ _ _ _ _ Body) as Prior.
-        refine (local_map_by w md os a c inner _ next u v u pl rc K (Z.lt_le_incl _ _ Low) TLS
-          (SelectInv.links _ _ _ _ _ _ _ _ Frame) Preserve Origins (proj1 Program) _ _ _ Active Prior eq_refl Bytes Map Init Metadata _ _ _).
-        * now rewrite Same,Fn.
-        * now rewrite Same.
-        * now rewrite Same.
-        * rewrite Same. eapply SelectAuxPrivate.private_arrays; [exact (proj1 Program)|now rewrite Fn|exact Plan|exact Ctx|exact Metadata|exact Map| |exact (area _ _ _ _ _ _ _ _ Frame _ _ Plan Ctx)|].
-          -- intros _ x n H. now rewrite Fn,No in H.
-          -- unfold layout_of in Words. cbn [allocated_layout lo_place] in Words. unfold function_placement in Words. rewrite Plan,Ctx in Words.
-             intros d Good Free _. exact (Words _ (SelectMoves.slot_align _ _ _ _ Good) Free).
-        * rewrite Mem. rewrite (proj1 Prior) in Demand. intros d _. exact (flow_row _ _ _ _ _ _ _ _ _ _ _ _ Plan Ctx Slots Metadata Demand d).
-        * now rewrite Mem.
-      + destruct (local_demands E w md ge c ys _ l u next v K ro results Program Member Actual Path Slots
-          (here _ _ _ _ _ _ _ _ Frame) After Metadata Mem (conj Demand Forward)) as [Live More].
-        split; [exact (conj (proj2 Next Live) More)|apply Waiting]. exists []. rewrite Callers,CS. now split. }
+  destruct Root as (_ & (_ & _ & _ & _ & TLS & Lim & Top & _) & _).
+  destruct (BufferedAdvance.edge_roots_body w md os a ge c inner (call_machine inner) l u next v next
+    Origins Preserve Program (history _ _ _ _ _ _ Program Member Actual) Apart
+    (conj Low (conj TLS (conj Lim Top))) Old Alive Frame ltac:(now rewrite Fn) Before After
+    (conj Effect (ex_intro _ results (conj Path Slots))) After Effect Control Locals Words (fun _ _ H => H))
+    as [Active Roots].
+  destruct Effect as (_ & _ & _ & _ & _ & Bytes).
   split; [exact Roots|]. split; [exact Active|].
   destruct Anchor as (pl & base & resume & Plan & Empty & Fresh & Child & Return & Addr & Tail & Loan & B & Prior & Meta & Links & Keep).
   exists pl,base,resume. repeat first [assumption|split]. intros p Range. rewrite Bytes; [now apply Keep|right;left;lia].
@@ -180,7 +154,7 @@ Proof.
     Site Begin Control (inner & Anchor & Frame & After & Effect & results & Path & Keep & Slots).
   pose proof Keep as (Locals & _ & Words).
   pose proof (proj1 (proj1 Entry)) as Member.
-  destruct (during E w md os a ge c ys l u next v inner results _ _ _ _ _ Program Origins Entry CS Fn
+  destruct (during E w md os a ge c ys l u next v inner results _ _ _ _ _ Program Origins Entry Fn Alive
     (fun b => proj2 (proj2 (proj2 Before)) b None) (fun b => proj2 (proj2 (proj2 Control)) b None)
     Actual Old Anchor Frame After Effect Path Locals Words Slots) as (Roots & Active & Saved).
   destruct Effect as (Mem & Callers & _ & Map & Same & Bytes).

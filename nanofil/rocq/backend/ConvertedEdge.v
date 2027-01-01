@@ -10,7 +10,7 @@ From Backend Require Import Asm Plan Layout Emit Regs Fuse Amd64Word Amd64Memory
   SelectTerms SelectPhiBindings SelectLiveness Amd64Step Amd64Asm Amd64Procedure Amd64LoopGuard Amd64AuditDecode
   Amd64Survives SelectIdentity.
 From Backend Require SelectLocalPrefix SelectRuntime RootRoutes BufferEntry ConvertedDelivery RemoteReplay MissEntry
-  SelectRun SelectPhi SelectGoto RootPhi SelectEdgeState LinkedIR RemotePoll.
+  SelectRun SelectPhi SelectGoto RootPhi SelectEdgeState LinkedIR RemotePoll ConvertedLive SelectLocalState SelectLocalJump.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope list_scope.
@@ -37,10 +37,32 @@ Hypothesis Built : force_pieces (module_code_allocated md) = Some os.
 Hypothesis Unique : unique_labels (output_lines os) = true.
 Hypothesis Program : program_ok md ge.
 
+(** The replay identifies the source jump. When the function has local
+    objects, its live [[frame]] guarantees that only the first block
+    declares them and that no jump can return there. *)
+Lemma successors ro words rc f st locals cs label ins j m fuel u :
+  let l := at_inst f st locals cs label ins j m fuel in
+  MissEntry.entry w md c K ro call ys words rc -> RemoteReplay.replay LinkedIR.E_boundary md ge c ys l ->
+  SelectLocalState.live w md c l u -> forall t, In t (jump_targets j) ->
+  forall b, find_block (edge_label t) (fn_blocks f) = Some b -> SelectLocalPrefix.declarations (b_insts b) = [].
+Proof.
+  intros l Entry Replay Live t Edge b Found.
+  destruct (local_objects f) as [|obj rest] eqn:Objects.
+  - destruct (SelectLocalPrefix.declarations (b_insts b)) as [|o tail] eqn:Decl; [reflexivity|].
+    assert (In o (local_objects f)).
+    { apply in_flat_map. exists b. split; [exact (proj1 (Walk.find_block_in _ _ _ Found))|].
+      change (In o (SelectLocalPrefix.declarations (b_insts b))). rewrite Decl. now left. }
+    now rewrite Objects in H.
+  - destruct (proj2 (ConvertedLive.typed _ _ _ _ _ _ _ _ _ _ _ Program Entry Replay)) as [D Ready].
+    destruct (Live ltac:(change (local_objects f <> []); rewrite Objects; discriminate)) as (_ & _ & Once & _).
+    exact (SelectLocalJump.destination f D label ins j t Ready Edge Once b Found).
+Qed.
+
 Lemma arm ro words rc x eb t tag base stop next s curr u :
   MissEntry.entry w md c K ro call ys words rc -> In x (items md) ->
   listing os (index x) (fn x) (lowered x) (context x) -> direct x eb t tag = true ->
-  local_objects (fn x) = [] -> RemoteReplay.replay LinkedIR.E_boundary md ge c ys curr ->
+  (forall b, find_block (edge_label t) (fn_blocks (fn x)) = Some b -> SelectLocalPrefix.declarations (b_insts b) = []) ->
+  RemoteReplay.replay LinkedIR.E_boundary md ge c ys curr ->
   (forall l j y, (exists i, site os md i l j) -> item_start os md j -> frame_ready l ->
     active md s l y -> private_step ge lo s curr u l y -> initial c l j y) ->
   (forall j, (base < j < stop)%nat -> cuts os md j = false) ->
@@ -54,7 +76,7 @@ Lemma arm ro words rc x eb t tag base stop next s curr u :
     RootRoutes.arm_by (OutsideStep:=E) (result:=result) a mode ge lo (cuts os md) initial c mid base stop v
       (redge_moves (context x) (eb_label eb) t tag) (edge_name (context x) t) j (to_next t next).
 Proof.
-  intros Entry X Listed Ok No Replay Advance Inside Fall. unfold direct in Ok.
+  intros Entry X Listed Ok Clear Replay Advance Inside Fall. unfold direct in Ok.
   destruct t as [dst|]; [|discriminate]. cbn [edge_label] in Ok.
   destruct (find_block _ _) as [b|] eqn:Found; [|discriminate].
   destruct (pointers (b_phis b)) eqn:Scalar; [|discriminate].
@@ -93,11 +115,7 @@ Proof.
         split; [exact Same|]. split; [|now apply unchanged_words]. rewrite Pending.
         change (SelectLocalPrefix.declarations rest = []).
         rewrite <- (skip_declarations locs rest Empty),<- Insts.
-        destruct (SelectLocalPrefix.declarations (b_insts b)) as [|o os'] eqn:D; [reflexivity|].
-        assert (In o (local_objects (fn x))).
-        { apply in_flat_map. exists b. split; [exact (proj1 (Walk.find_block_in _ _ _ Found))|].
-          change (In o (SelectLocalPrefix.declarations (b_insts b))). rewrite D. now left. }
-        now rewrite No in H. }
+        exact (Clear b eq_refl). }
   apply orb_true_iff in Ok as [Silent|Moves].
   - unfold simple_edge in Silent. cbn [edge_label] in Silent. rewrite Found in Silent.
     destruct (redge_moves _ _ _ _); [|discriminate].
@@ -124,3 +142,5 @@ Proof.
         rewrite Home. exact (SelectPhi.phi_body pm _ _ _ _ (eb_label eb) (b_phis b) _ Body Change Sim).
 Qed.
 End Branch.
+
+Arguments successors {w md ge c ys call K} _ {ro words rc f st locals cs label ins j m fuel u} _ _ _ t _ b _.

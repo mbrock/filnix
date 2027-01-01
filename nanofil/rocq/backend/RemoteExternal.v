@@ -1,7 +1,7 @@
 (** The variadic caller still holds the original packet when a named
     call crosses into a fixed function in another file. The linker
     must route that call to the provider's fast entry. *)
-From Backend Require RemoteHistory BufferedChildDirect FixedActivation.
+From Backend Require RemoteHistory BufferedChildDirect FixedActivation RootJump.
 From Backend Require BufferedAccess BufferedCompiled BufferedSplitSetup BufferedRegister BufferedOrigin
   RemoteReturn RemoteReplay RemoteSnapshot ConvertedChild ConvertedCut ConvertedLive ConvertedDelivery MissEntry
   PacketTransfer PacketRoot FixedSender BufferEntry CallerCut SelectCopy SelectImportSegment Abi
@@ -120,7 +120,7 @@ Theorem row_with K0 flags words ctx :
       (ConvertedCut.first effect w md os a ge c ys) c false l pc u.
 Proof.
   intros Entry Initial Miss os a mode Built Listing Policy x l pc u (X & Fn & List & Match)
-    (_ & _ & Start & CS & Name & Control & Actual & Replay & Account & Bank & Backed & Roots & _ & base & Anchor & State)
+    (_ & _ & Start & CS & Name & Control & Actual & Replay & Account & Bank & Backed & Roots & Live & base & Anchor & State)
     Passed.
   unfold accepts in Passed. apply andb_true_iff in Passed as [Passed Packet].
   destruct (ImageRedirect.request x) as [[[[n z] out] params]|] eqn:Req; [|discriminate].
@@ -176,7 +176,6 @@ Proof.
   pose proof (local_locations ge lo [] (fn x) st locals cs (b_label b) lead (call::rest) (b_jump b) m fuel Skip) as Loc.
   pose proof (RemoteReplay.local _ _ _ _ _ _ _ _ Program Public Replay Loc) as AtCall.
   pose proof (RemoteReplay.local _ _ _ _ _ _ _ _ Program Public Actual Loc) as Reached.
-  cbn [lc_frame lf_fn] in Name.
   set (atcall := mkLConfig (mkLFrame (fn x) st locals None (Exec (b_label b) (call::rest) (b_jump b))) cs m fuel).
   assert (State2 : active_frame w md os a base s atcall u) by (destruct State; constructor; assumption).
   destruct (RootCallRow.packet_at_call w md os a x c base s st locals cs b [] call rest m fuel u args X
@@ -213,8 +212,11 @@ Proof.
   destruct (call_successor os md x ord eb b pre group post off op X List Act Index E Align Prefix Pick Real) as [Done Next].
   rewrite <- Rest in Next. unfold finish in Done,Next. rewrite Code,length_app,Nat.add_assoc in Done,Next.
   set (site0 := mkCallSite (b_label b) res name args rest (b_jump b)).
-  assert (NoLoc : local_objects (fn x) = []) by (now rewrite Name).
-  assert (Alive : SelectLocalState.live w md c atcall u) by (intro Bad; elim (Bad NoLoc)).
+  assert (NoLoc : local_objects (fn x) = []) by (cbn [lc_frame lf_fn] in Name; now rewrite Name).
+  assert (Alive : SelectLocalState.live w md c atcall u).
+  { eapply RootJump.local_live; [exact State|exact Live|discriminate|discriminate|reflexivity|reflexivity|reflexivity|reflexivity| |
+      exact (SelectFragment.unchanged_words _ _ _ _ eq_refl)|exact (here _ _ _ _ _ _ _ _ State2)].
+    intro. symmetry. exact (SelectFragment.skip_declarations _ _ Skip). }
   assert (Caller : CallerCut.cut (extra:=extra) raw V providers i D how c atcall site0 xs).
   { split.
     - destruct (RemoteReplay.path _ _ _ _ _ _ Reached) as (z0 & fr & seed & Neg0 & Frame & Load & Run).
@@ -240,7 +242,7 @@ Proof.
   { split; [exists (fn x),b,res,args; auto|]. apply negb_true_iff in Kind. exact (conj Direct (conj Alias (conj GetName (conj Data Kind)))). }
   assert (Residents : SelectRetained.resident w md c atcall u).
   { refine (proj1 (ConvertedLive.during _ _ _ _ a _ _ _ _ _ atcall u base [] _ _ _ _ _ Program
-      (SelectRuntime.linked_origins _ _ Honest) Miss CS Name ltac:(intros; discriminate) ltac:(intros; discriminate)
+      (SelectRuntime.linked_origins _ _ Honest) Miss Name Live ltac:(intros; discriminate) ltac:(intros; discriminate)
       Actual Roots Anchor State (here _ _ _ _ _ _ _ _ State2) _ Loc eq_refl (SelectFragment.unchanged_words _ _ _ _ eq_refl)
       (SelectFragment.fixed_slots _ _ _ _ _ _ eq_refl))).
     split; [reflexivity|]. split; [reflexivity|]. split; [intros h cap Eq _; now exists h|].

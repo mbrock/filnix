@@ -200,6 +200,9 @@ Proof.
   - exact (ConvertedChild.inject E w md os a m ge c ys call _ (fun _ _ _ _ H => or_introl H) l p u
       (RootBridge.promote E md os a m ge c result _ l p u Saved)).
   - pose proof (linked_origins _ _ Honest) as Origins.
+    destruct (ConvertedBranch.accepts x) eqn:Branch.
+    { exact (ConvertedBranch.branch E w md os a m ge c ys call K Built Labels Honest Program (conj Out Support) ro words rc x l p u
+        Ready Site Branch Reach Child). }
     destruct (child_row x) eqn:Row.
     2: exact (Other x l p u Site Reach Cut Child Row).
     unfold child_row in Row. apply orb_true_iff in Row as [Simple|Body].
@@ -227,10 +230,8 @@ Proof.
         + destruct (lf_at (lc_frame l)) as [|name [pred|]|] eqn:At; try contradiction. now elim (Exec name (Some pred)).
         + contradiction. }
     destruct (local_objects (fn x)) as [|obj rest] eqn:Objects in Body; [|discriminate].
-    rewrite !orb_true_iff in Body. destruct Body as [[[Load|Branch]|Enter]|End].
+    rewrite Branch,orb_false_r,!orb_true_iff in Body. destruct Body as [[Load|Enter]|End].
     { apply orb_true_iff in Load. exact (ConvertedScalar.load E w md os a m ge c ys call _ _ _ _ x l p u Honest Program Ready Built Labels Load Site Objects Child). }
-    { exact (ConvertedBranch.branch E w md os a m ge c ys call K Built Labels Honest Program (conj Out Support) ro words rc x l p u
-        Ready Site Branch Objects Reach Child). }
     { refine (ConvertedChild.enter E w md os a m ge c ys call _ _ _ _ x l p u Honest Built Program Ready Enter Site _ Child).
       now rewrite (proj1 (proj2 Site)). }
     rewrite !andb_true_iff in End. destruct End as [[Ret Lines] Word].

@@ -14,7 +14,7 @@ From Backend Require SelectLocalJump SelectLocalPrefix SelectRuntime SelectFused
   ProviderRoot SelectRun SelectPhi SelectGoto RootPhi SelectEdgeState SelectHomes LocatedBindings
   LocatedMemory LocatedNeed LocatedLive LocatedCuts PacketRun SelectTyped BufferBody LinkedIR
   BufferedOrigin BufferedBase BufferedAccess BufferedPollCompose BufferedPhiMoves FixedSender
-  RootPollWindow SelectPollRun SelectForwardWindow SelectLocalState BufferedAdvance RemoteSnapshot.
+  RootPollWindow SelectPollRun SelectForwardWindow SelectLocalState BufferedAdvance RootJump.
 From Backend Require Import SelectRetained SelectRuntimePoll SelectPollStep SelectPollDemand SelectStack.
 Import ListNotations.
 Local Open Scope string_scope.
@@ -91,6 +91,29 @@ Proof.
     intros n k T Write. destruct (Bound n k T) as [R|[Miss SameCell]]; tauto.
 Qed.
 
+(** A [[poll]] follows an edge of the source function. The check that
+    confines declarations to the first block also forbids edges back
+    to that block, so the successor cannot restart a declaration. *)
+Lemma poll_clear f p dst : polls_into f p dst = true -> SelectLocalJump.clear f dst.
+Proof.
+  unfold polls_into. destruct (find_block p _) as [src|] eqn:From; [|discriminate].
+  intros Polls Once target Found. apply existsb_exists in Polls as ([q|q] & Edge & Eq); try discriminate.
+  apply Dominance.name_eqb_true in Eq. subst q.
+  pose proof (proj1 (Walk.find_block_in _ _ _ From)) as Source.
+  destruct (Walk.find_block_in _ _ _ Found) as [Member Label].
+  destruct (fn_blocks f) as [|first blocks] eqn:Blocks; [contradiction|].
+  destruct (SelectLocalPrefix.entry_only _ _ _ Once Blocks) as [Only Avoid].
+  destruct Member as [<-|Member].
+  - exfalso. apply (Avoid src (Poll dst)); [now rewrite Blocks|exact Edge|exact (eq_sym Label)].
+  - unfold local_objects in Only. rewrite Blocks in Only. cbn [flat_map] in Only.
+    assert (Empty : flat_map (fun b => SelectLocalPrefix.declarations (b_insts b)) blocks = []).
+    { apply (app_inv_head (SelectLocalPrefix.declarations (b_insts first))). now rewrite app_nil_r. }
+    destruct (SelectLocalPrefix.declarations (b_insts target)) as [|o rest] eqn:Decl; [reflexivity|].
+    assert (In o (flat_map (fun b => SelectLocalPrefix.declarations (b_insts b)) blocks)).
+    { apply in_flat_map. exists target. rewrite Decl. now auto with datatypes. }
+    now rewrite Empty in H.
+Qed.
+
 (** The branch has already selected its successor. We replay the
     assignments before scanning the stack, but choose which registers
     the IR loses only after the flag test and the possible call. *)
@@ -98,7 +121,7 @@ Lemma scan (post : function_call -> lconfig -> nat -> machine -> Prop) ro words 
   let f := fn x in let rc := context x in let entry := enter_at f st locals cs p (Poll dst) m fuel in
   MissEntry.entry w md c K ro call ys words ctx -> returns_outside a c /\ BufferedBase.support w md os a mode c ->
   In x (items md) -> listing os (index x) f (lowered x) rc -> accepts_edge x p dst tag = true ->
-  local_objects f = [] -> fuel < 0 -> BufferedAccess.setup w md c inner -> FixedSender.backed c v ->
+  SelectLocalState.live w md c entry v -> fuel < 0 -> BufferedAccess.setup w md c inner -> FixedSender.backed c v ->
   RemoteReplay.replay LinkedIR.E_boundary md ge c ys entry -> active_frame w md os a inner s entry v ->
   resident w md c entry v -> reaches mode c start v -> lc_mem source = m -> lreachable ge lo source entry ->
   (forall j d, slot (rc_cx rc) KThread = Some d -> label_pc (output_lines os) (block_label (rc_cx rc) dst) = Some j ->
@@ -111,7 +134,7 @@ Lemma scan (post : function_call -> lconfig -> nat -> machine -> Prop) ro words 
     active_frame w md os a inner s out z -> resident w md c out z -> SelectLocalState.live w md c out z -> post c out j z) ->
   run_by mode (OutsideStep:=E) BufferEntry.owned result ge lo (cuts os md) post c false source start v.
 Proof.
-  intros f rc entry Entry Outside X Listed Check No Neg Setup Map Replay State Roots Machine Equal BeforePoll Window Finish.
+  intros f rc entry Entry Outside X Listed Check Alive Neg Setup Map Replay State Roots Machine Equal BeforePoll Window Finish.
   pose proof (proj1 Program) as Valid.
   pose proof (BufferedAccess.public _ _ _ _ Setup) as Ready.
   pose proof (BufferedAccess.private_root _ _ _ _ Setup) as (Low & _ & TLS & Limit & Top & _).
@@ -120,7 +143,7 @@ Proof.
   assert (Bound : within (PacketTransfer.physical c) s).
   { change (stack s <= stack (call_machine c) /\ limit s = limit (call_machine c)). lia. }
   destruct (proj2 (ConvertedLive.typed _ _ _ _ _ _ _ _ _ _ _ Program Entry Replay)) as [D R].
-  pose proof (proj1 (RemoteSnapshot.pointers _ _ _ _ _ _ _ _ _ _ _ Program Entry Replay)) as History.
+  pose proof (ConvertedLive.history _ _ _ _ _ _ Program (proj1 (proj1 Entry)) Replay) as History.
   unfold accepts_edge in Check. fold f rc in Check.
   destruct (find_block dst (fn_blocks f)) as [b|] eqn:Found; [|discriminate].
   rewrite !andb_true_iff in Check. destruct Check as [[Polls Test] Prefix].
@@ -130,13 +153,19 @@ Proof.
   pose proof (fun d k pairs n => incoming _ _ _ _ _ _ _ _ _ _ _ _ d k pairs n Entry Replay Found) as Read.
   set (exec := fun t => at_inst f t locals cs dst (b_insts b) (b_jump b) m (fuel-1)).
   set (test := (start + List.length (redge_moves rc p (To dst) tag))%nat).
+  assert (Advance : forall t y, untouched_words (lo_place lo f) s v y -> active md s (exec t) y ->
+    SelectLocalState.live w md c (exec t) y).
+  { intros t y Words Rep. eapply RootJump.local_live; [exact State|exact Alive|discriminate|discriminate|
+      reflexivity|reflexivity|reflexivity|reflexivity| |exact Words|exact Rep].
+    intro Once. exact (poll_clear _ _ _ Polls Once b Found). }
   enough (Suffix : forall t y, reaches mode c test y -> FixedSender.backed c y -> local_bytes s v y ->
-    active_frame w md os a inner s (exec t) y -> resident w md c (exec t) y ->
+    active_frame w md os a inner s (exec t) y -> SelectLocalState.live w md c (exec t) y -> resident w md c (exec t) y ->
     (forall z, loses (lo_poll lo f) t z -> lstep ge lo entry (exec z)) ->
     run_by mode (OutsideStep:=E) BufferEntry.owned result ge lo (cuts os md) post c false source test y).
   { destruct (redge_moves rc p (To dst) tag) eqn:Moves in Prefix.
     - unfold test in Suffix. rewrite Moves,Nat.add_0_r in Suffix.
-      refine (Suffix st v Machine Map (fun _ _ => eq_refl) _ _ _).
+      refine (Suffix st v Machine Map (fun _ _ => eq_refl) _ (Advance st v (unchanged_words _ _ _ _ eq_refl)
+        (here _ _ _ _ _ _ _ _ State)) _ _).
       + destruct State. now constructor.
       + destruct Roots as (T & flags & arrays & Kept & Exclude & [Active _] & Older & Free).
         exists T,flags,arrays. split; [destruct Kept; now constructor|]. split; [exact Exclude|]. split; [|now split].
@@ -165,16 +194,16 @@ Proof.
           exact (conj eq_refl (conj eq_refl (conj Keep (conj Mapped (conj eq_refl Private))))).
         destruct (BufferedAdvance.edge_roots_body w md os a ge c inner s entry v (exec last) y (exec last)
           (SelectRuntime.linked_origins _ _ Honest) (BufferedAccess.preserve _ _ _ Ready) Program History Apart
-          (conj Low (conj TLS (conj Limit Top))) Roots (fun H => False_rect _ (H No)) State At ltac:(discriminate)
+          (conj Low (conj TLS (conj Limit Top))) Roots Alive State At ltac:(discriminate)
           After (conj Effect (ex_intro _ _ (conj Path Flow))) After Effect ltac:(discriminate) eq_refl Words (fun _ _ H => H)) as [New Live].
-        refine (Suffix last y (Reach Machine) _ Private New Live Step). unfold FixedSender.backed. now rewrite Mapped. }
-  intros t y Reach Backed Held Active Live Step.
+        refine (Suffix last y (Reach Machine) _ Private New (Advance last y Words After) Live Step). unfold FixedSender.backed. now rewrite Mapped. }
+  intros t y Reach Backed Held Active Locals Live Step.
   refine (BufferedPollCompose.collect E w md os a ge mode result x c inner s start p tag dst st locals cs m fuel b D source post t y
     Program Honest Built Unique X Listed Found Polls Test Window Setup Outside R History Equal BeforePoll Reach Backed Active
-    (fun H => False_rect _ (H No)) Live _ _).
+    Locals Live _ _).
   - intros z last [->| ->]; apply Step; [apply loses_same|apply poll_loses].
-  - intros j z last rest out Site Begin Written Strip Mapped Keep Resume Resident Alive.
-    refine (Finish b j z last rest Site Begin Written Strip Mapped _ Resume Resident Alive).
+  - intros j z last rest out Site Begin Written Strip Mapped Keep Resume Resident Resumed.
+    refine (Finish b j z last rest Site Begin Written Strip Mapped _ Resume Resident Resumed).
     intros q Range. rewrite Keep by assumption. apply Held. right. left. lia.
 Qed.
 
@@ -187,24 +216,26 @@ Theorem run ro words ctx x inner curr pc u p tag dst st locals cs m fuel v start
   In x (items md) -> listing os (index x) f (lowered x) rc -> accepts_edge x p dst tag = true ->
   ConvertedCut.first E w md os a ge c ys c curr pc u -> ConvertedCut.anchor w md os a c ys inner u ->
   active_frame w md os a inner s curr u -> fuel < 0 -> (local_objects f = [] -> locals = []) ->
-  local_path ge lo [] curr entry -> bytes v = bytes u -> locals = lf_locals (lc_frame curr) ->
+  local_path ge lo [] curr entry -> bytes v = bytes u -> locals = lf_locals (lc_frame curr) -> pending_locals curr = [] ->
   active md s entry v -> private_effect s curr u entry v -> reaches mode c start v ->
   lc_mem source = m -> lreachable ge lo source entry ->
   (forall j d, slot (rc_cx rc) KThread = Some d -> label_pc (output_lines os) (block_label (rc_cx rc) dst) = Some j ->
     RootPollWindow.interval_by (OutsideStep:=E) (result:=result) os md a ge mode rc p tag dst j c initial start) ->
   run_by mode (OutsideStep:=E) BufferEntry.owned result ge lo (cuts os md) initial c false source start v.
 Proof.
-  intros f rc s entry Entry Outside X Listed Check First Original Frame Neg Objects Jump Bytes Same Mid Effect Machine Equal BeforePoll Window.
+  intros f rc s entry Entry Outside X Listed Check First Original Frame Neg Objects Jump Bytes Same Pending Mid Effect Machine Equal BeforePoll Window.
   pose proof Program as (Valid & Plain & Reads & Env).
-  pose proof First as (_ & _ & _ & Empty & Name & (_ & _ & _ & Before) & Actual & Types & Account & Bank & Back & Old & _).
+  pose proof First as (_ & _ & _ & Empty & Name & (_ & _ & _ & Before) & Actual & Types & Account & Bank & Back & Old & Live & _).
   pose proof Effect as (Mem & Callers & _ & Map0 & Fn & _).
+  pose proof (RootJump.local_live w md os a c inner s curr u entry v Frame Live (fun b => Before b None)
+    ltac:(discriminate) Mem Callers Fn Same ltac:(now rewrite Pending) (unchanged_words _ _ _ _ Bytes) Mid) as AtEntry.
   destruct (ConvertedLive.during E w md os a ge c ys curr u entry v inner [] _ _ _ _ _ Program
-    (SelectRuntime.linked_origins _ _ Honest) Entry Empty Name (fun b => Before b None) ltac:(discriminate)
+    (SelectRuntime.linked_origins _ _ Honest) Entry Name Live (fun b => Before b None) ltac:(discriminate)
     Actual Old Original Frame Mid Effect Jump Same (unchanged_words _ _ _ _ Bytes) (fixed_slots _ _ _ _ _ _ Bytes))
     as (Roots & State & Anchor).
   change (f = lf_fn (lc_frame curr)) in Fn. rewrite Name in Fn.
   change (cs = lc_callers curr) in Callers. rewrite Empty in Callers. change (m = lc_mem curr) in Mem.
-  pose proof Entry as ((Parent & Label & _ & Public & Preserve & _) & _ & _ & _ & _ & No & _ & _ & Upper & _ & _ &
+  pose proof Entry as ((Parent & Label & _ & Public & Preserve & _) & _ & _ & _ & _ & _ & _ & _ & Upper & _ & _ &
     (Low & Apart & Pages) & _ & Parents & _).
   pose proof Anchor as (pl & addr & resume & _ & _ & _ & _ & Return & _ & _ & Loan & Saved & _).
   pose proof Return as (Adapter & (Pop & _ & SP & Floor & Thread & Lim & Head & _) & _).
@@ -221,7 +252,7 @@ Proof.
   pose proof (RemoteReplay.local _ _ _ _ _ _ _ _ Program Parent Actual Jump) as Run.
   pose proof (RemoteReplay.local _ _ _ _ _ _ _ _ Program Parent Types Jump) as Replay.
   refine (scan initial ro words ctx x inner s p tag dst st locals cs m fuel v start source Entry Outside X Listed Check
-    ltac:(change (local_objects f = []); now rewrite Fn) Neg Setup Map Replay State Roots Machine Equal BeforePoll Window _).
+    AtEntry Neg Setup Map Replay State Roots Machine Equal BeforePoll Window _).
   intros b j z last rest out Site Begin Written Strip Mapped Keep Resume Resident Alive.
     left. split; [reflexivity|]. split; [exact Site|]. split; [exact Begin|]. split; [exact Callers|]. split; [exact Fn|].
     split; [split; [reflexivity|split; [exact Objects|split; [change (fuel-1 < 0); lia|discriminate]]]|].
