@@ -33,7 +33,8 @@ Definition checks :=
   JointFamilies.BeforeRows (extra:=extra) arms raw locate units relocate V providers library provide marks root first \/
   exists read, PointerPlan.named_only (JointFamilies.local arms) /\ FixedActivation.admission (at_file V root) (files root) first /\
     RemoteMiss.sites raw V providers locate marks read (JointFamilies.ptr arms) /\
-    forall i, RemoteFixedSite.combined raw locate V providers read (JointFamilies.ptr arms) i = true /\ RemoteVariadic.stable V read i.
+    forall i, (exists both, RemoteFixedSite.scan raw locate V providers read both (JointFamilies.ptr arms) i = true) /\
+      RemoteVariadic.stable V read i.
 Hypothesis Checks : checks.
 Variable evidence : @SendCut.evidence count.
 Variable Linked : image_linked files locate units relocate.

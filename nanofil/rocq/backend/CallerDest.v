@@ -37,8 +37,8 @@ Qed.
 (** A fixed mismatch reads the adapter word even if the other
     functions at this site have no fast entry. The provider scan
     compares that word with the actual label in the owning file. *)
-Lemma adapter read i os x ord eb pos op idx out p tag size cells need results s j f base key q :
-  RemoteFixedSite.combined raw locate V providers read ptr i = true -> RemoteVariadic.stable V read i ->
+Lemma adapter read both i os x ord eb pos op idx out p tag size cells need results s j f base key q :
+  RemoteFixedSite.scan raw locate V providers read both ptr i = true -> RemoteVariadic.stable V read i ->
   Amd64Compiled.force_pieces (module_code_allocated (program (files i))) = Some os -> In x (items (program (files i))) ->
   ptr i os x = true -> SelectDriver.action x = Instruction ord eb pos op ->
   SelectDynamicForm.decode op = Some (idx,out,p,tag,site_args s,size,cells,need,results) ->
@@ -49,7 +49,7 @@ Lemma adapter read i os x ord eb pos op idx out p tag size cells need results s 
   accessible S64 (base+8) v = true /\ word_at v (base+8) = address_of (addr (files j)) q.
 Proof.
   intros Scan Stable Built Item On Act Dec Pin Own Absent Find Name Fixed Label Pc.
-  unfold RemoteFixedSite.combined,RemoteFixedSite.scan in Scan. cbv zeta in Scan. fold owner files in Scan. rewrite Built in Scan.
+  unfold RemoteFixedSite.scan in Scan. cbv zeta in Scan. fold owner files in Scan. rewrite Built in Scan.
   apply forallb_forall with (x:=x) in Scan; [|exact Item]. rewrite On in Scan. cbn [negb orb] in Scan.
   unfold RemoteFixedSite.site in Scan. rewrite Act,Dec in Scan. set (n := site_name s) in *.
   assert (Member : In (n,j) providers).
@@ -67,7 +67,7 @@ Lemma resolve i D os x off ord eb pos op idx out p tag size cells need results s
   let pc := (start os x + off)%nat in
   (Indirect.requires_roots raw locate V providers extra marks abort ptr \/
     exists read, RemoteMiss.site raw V providers locate marks read i os x /\
-      RemoteFixedSite.combined raw locate V providers read ptr i = true /\ RemoteVariadic.stable V read i /\ built (files j)) ->
+      (exists both, RemoteFixedSite.scan raw locate V providers read both ptr i = true) /\ RemoteVariadic.stable V read i /\ built (files j)) ->
   Amd64Compiled.force_pieces (module_code_allocated (program A)) = Some os -> In x (items (program A)) ->
   ptr i os x = true -> nth_error (emitted x) off = Some generic_line ->
   SelectDriver.action x = Instruction ord eb pos op ->
@@ -91,7 +91,7 @@ Proof.
     forall f key q, find_fn (env (files j)) n = Some (Semantics.Defined f) -> Syntax.fn_name f = n ->
       Syntax.variadic_func f = false -> BufferEntry.label f = Some key -> label_pc (code (files j)) key = Some q ->
       accessible S64 (base+8) v = true /\ word_at v (base+8) = address_of (addr (files j)) q).
-  { destruct Need as [Need|(read & (T & outside & Low & Check) & Scan & Stable & Good)].
+  { destruct Need as [Need|(read & (T & outside & Low & Check) & [both Scan] & Stable & Good)].
     - destruct (Need (ex_intro _ i (ex_intro _ os (ex_intro _ x On)))) as (T & _ & _ & Low & Load & Full).
       pose proof (proj1 (Full i os x On)) as Check.
       pose proof (ImageWords.adapter raw locate V providers marks T ptr i os x (conj Built (conj Member (conj On Check))) Load) as Words.
@@ -100,7 +100,7 @@ Proof.
       intros f key q Find _ _ Label Pc. change (function_lower (shared_world V) n = Some base) in Pin. rewrite Low in Pin.
       exact (Words i j n base f key q Pin Owner Find Label Pc v m Rep).
     - do 3 eexists. split; [exact Low|]. split; [exact Check|]. split; [right; exists read; auto|].
-      intros f key q Find Name Fixed Label Pc. exact (adapter read i os x ord eb pos op idx out p tag size cells need results s j f base key q
+      intros f key q Find Name Fixed Label Pc. exact (adapter read both i os x ord eb pos op idx out p tag size cells need results s j f base key q
         Scan Stable Built Member On Act Dec Pin Owner Absent Find Name Fixed Label Pc v m Rep). }
   destruct Common as (T & row & outside & Low & Check & Kind & Words).
   pose proof (PointerClass.complete V T i Low n base Pin) as InNames.

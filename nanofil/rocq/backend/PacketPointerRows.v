@@ -202,7 +202,8 @@ Lemma checked_checks
     (Scan : forall i, RemoteFixedSite.combined raw locate V providers read ptr i = true /\ RemoteVariadic.stable V read i) :
   PacketFixed.checks (extra:=extra) (arms:=arms) raw locate units relocate V providers library provide marks root first.
 Proof.
-  right. exists read. split; [exact Local|]. split; [exact Initial|]. split; [|exact Scan].
+  right. exists read. split; [exact Local|]. split; [exact Initial|]. split.
+  2: { intro i. split; [exists true; exact (proj1 (Scan i))|exact (proj2 (Scan i))]. }
   intros i os x Build Item On. pose proof (proj1 (Supply i os x Build Item On)) as Check.
   unfold OutsideCheck.check in Check. apply andb_true_iff in Check as [_ Site].
   exists T,(OutsideCheck.outside raw locate V providers T shared i). exact (conj Low Site).
