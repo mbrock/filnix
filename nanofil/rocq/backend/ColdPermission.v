@@ -96,12 +96,13 @@ Lemma present_table ge xs m : exposed ge p -> Marked.sources_ok mark ge xs m ->
   exists r, object_region (global_id p) (m_regions m) = Some r.
 Proof. intros E [G _]. destruct (G _ E) as (r & F & _). now exists r. Qed.
 
-Lemma returned extra ge site xs m o t : exposed ge p -> Marked.sources_ok mark ge xs m ->
+Lemma returned_at extra ge site xs m o t :
+  (exists r, object_region (global_id p) (m_regions m) = Some r) -> Marked.sources_ok mark ge xs m ->
   (forall q, In q extra -> Marked.ordinary mark m (ptr_cap q)) -> E_roots extra ge site xs m o t ->
   persists m t /\ exists ys, result_packet (site_result site) o ys /\ Marked.sources_ok mark ge ys t.
 Proof.
   intros E Good Roots (bs & u & src & wr & rel & ys & Grow & Offer & _ & Local & _ & Packet & Results).
-  destruct (grew _ _ _ Grow (present_table _ _ _ E Good) (proj1 (proj2 Good))) as (P & Aux & Born).
+  destruct (grew _ _ _ Grow E (proj1 (proj2 Good))) as (P & Aux & Born).
   pose proof (kept_ids_persists _ _ (local_effect_kept _ _ _ _ _ _ Local) (proj1 Local)) as Q.
   pose proof (persists_trans _ _ _ P Q) as Later.
   assert (Src : forall s, In s src -> Marked.ordinary mark u (ptr_cap (span_ptr s))).
@@ -115,6 +116,11 @@ Proof.
     + intros q I. eapply Marked.transport; [exact Q|]. rewrite Forall_forall in Results.
       exact (available _ _ _ _ _ (proj1 (proj2 Good)) P Src Born (Results _ I)).
 Qed.
+
+Lemma returned extra ge site xs m o t : exposed ge p -> Marked.sources_ok mark ge xs m ->
+  (forall q, In q extra -> Marked.ordinary mark m (ptr_cap q)) -> E_roots extra ge site xs m o t ->
+  persists m t /\ exists ys, result_packet (site_result site) o ys /\ Marked.sources_ok mark ge ys t.
+Proof. intros E G. exact (returned_at _ _ _ _ _ _ _ (present_table _ _ _ E G) G). Qed.
 
 (** A private root may refer to the table with read permission. A
     writable private root must name a heap object instead. *)
@@ -131,16 +137,17 @@ Qed.
 Definition state extra ge c := canonical_memory (c_mem c) /\ state_form (ge_module ge) c /\
   Marked.safe_state mark ge c /\ (forall q, In q extra -> Marked.ordinary mark (c_mem c) (ptr_cap q)).
 
-Lemma run extra ge first last : exposed ge p -> valid (ge_module ge) = Some true ->
-  ge_free ge = free_res -> canonical_environment ge -> open_reachable (E_roots extra) ge first last ->
-  state extra ge first -> state extra ge last.
+(** A callee need not import the table by name. Its identity still
+    prevents an allocation from creating a writable alias. *)
+Lemma core_at extra ge c d : (exists r, object_region (global_id p) (m_regions (c_mem c)) = Some r) ->
+  valid (ge_module ge) = Some true -> ge_free ge = free_res -> canonical_environment ge ->
+  state extra ge c -> step_rel ge c d -> state extra ge d.
 Proof.
-  intros E V Free Env Run. induction Run as [c d Step|c|c u d L IH R J]; [|auto|auto].
-  intros (Mem & Form & Safe & Roots). destruct Step as [c d S|c site xs o t e Site X Effect Bind].
-  - split; [exact (memory_step _ _ _ Env Mem S)|].
+  intros E V Free Env (Mem & Form & Safe & Roots) S.
+    split; [exact (memory_step _ _ _ Env Mem S)|].
     split; [exact (state_step _ _ _ _ V eq_refl Env Mem S Form)|]. split.
     + eapply Marked.clean_step; [exact V|unfold Marked.deallocator; now rewrite Free|exact Mem| |exact Form|exact Safe|exact S].
-      intro b. apply fresh_mark. exact (present_table _ _ _ E (proj1 (proj1 Safe))).
+      intro b. now apply fresh_mark.
     + intros q I. eapply Marked.transport; [|exact (Roots q I)].
       destruct S as [c d S|c req k b S B].
       * apply kept_ids_persists.
@@ -148,9 +155,19 @@ Proof.
         -- eapply step_next_ids; [rewrite Free; exact InterpIdentity.R_free_ids|exact S].
       * eapply persists_trans; [exact (allocated_persists _ req b)|].
         apply persists_same. exact (step_fresh_regions _ _ _ _ S b).
-  - pose proof (Marked.site_sources _ _ _ _ _ _ V Form (proj1 Safe) Site X) as Good.
-    destruct (returned _ _ _ _ _ _ _ E Good Roots Effect) as (Later & ys & Packet & G & Aux & Results).
-    destruct Effect as (bs & u & src & wr & rel & zs & _ & _ & _ & _ & Bytes & _).
+Qed.
+
+(** Library results use their declared packet. A compiled callee can
+    instead deliver words that the caller converts to its own classes. *)
+Definition response site o := (exists ys, result_packet (site_result site) o ys) \/
+  exists ys, o = words_outcome ys /\ (site_result site = CVoid \/ Forall2 accepts (result_words (site_result site)) ys).
+
+Lemma resume extra ge c site o t e : valid (ge_module ge) = Some true -> state extra ge c ->
+  open_site ge c site -> returned_env (site_result site) o (fr_env (c_frame c)) = Some e ->
+  persists (c_mem c) t -> canonical_memory t -> Marked.clean_aux mark t -> Marked.good_out mark t o ->
+  response site o -> state extra ge (resume_external c site e t).
+Proof.
+  intros V (_ & Form & Safe & Roots) Site Bind Later Bytes Aux Good Result.
     split; [exact Bytes|]. split.
     + destruct Form as (Stack & M & B & D & R & Pr).
       destruct (site_instruction _ _ _ Site) as (_ & i & At & Kind).
@@ -161,15 +178,41 @@ Proof.
         intros z Z. apply inventory_in. apply in_or_app. right. apply in_flat_map. exists b.
         split; [exact (proj1 (find_block_in _ _ _ F))|]. apply in_or_app. right. apply in_flat_map.
         exists i. split; [exact (nth_error_In _ _ (proj1 (skipn_cons _ _ _ _ _ K)))|exact Z]. }
-      destruct Kind as [->|[q ->]]; rewrite ?call_defs, ?raw_call_defs in Next;
-        destruct (SelectTyped.import_form _ _ (site_result site) _ _ _ _ _ V M Defs B Pr Packet Bind) as [After Present];
+      destruct Kind as [->|[q ->]]; rewrite ?call_defs, ?raw_call_defs in Next.
+      all: destruct Result as [(ys & Packet)|(ys & -> & Accept)];
+        [destruct (SelectTyped.import_form _ _ (site_result site) _ _ _ _ _ V M Defs B Pr Packet Bind) as [After Present]
+        |destruct (returned_form _ _ (site_result site) _ _ _ _ V M Defs B Pr Accept Bind) as [After Present]];
         exact (conj M (conj After (ex_intro _ _ (conj Next Present)))).
     + split; [|intros q I; exact (Marked.transport _ _ _ _ _ Later (Roots q I))].
-      destruct Safe as ((_ & (Old & _) & Stack) & Points). split; [|exact Points].
-      split; [exact (conj G (conj Aux (fun _ H => False_rect _ H)))|]. split.
-      * split; [|exact I]. eapply Marked.clean_result; [exact (Marked.safe_later _ _ _ _ _ Later Old)|exact Packet| |exact Bind].
-        apply Forall_forall. intros [n|q|a b] Member; [exact I|now apply Results|exact I].
-      * eapply Forall_impl; [|exact Stack]. intros [fr pd] S. exact (Marked.safe_later _ _ _ _ _ Later S).
+      destruct Safe as (((G & _) & (Old & _) & Stack) & Points). split; [|exact Points]. split.
+      * split; [intros q I; exact (Marked.transport _ _ _ _ _ Later (G q I))|]. split; [exact Aux|contradiction].
+      * split.
+        -- split; [|exact I]. exact (Marked.clean_returned _ _ _ _ _ _ _ (Marked.safe_later _ _ _ _ _ Later Old) Good Bind).
+        -- eapply Forall_impl; [|exact Stack]. intros [fr pd] S. exact (Marked.safe_later _ _ _ _ _ Later S).
+Qed.
+
+Lemma packet_out ge site o t ys : result_packet (site_result site) o ys ->
+  Marked.sources_ok mark ge ys t -> Marked.good_out mark t o.
+Proof.
+  intros Packet (_ & _ & Args). assert (All : Forall (Marked.clean mark t) ys).
+  { apply Forall_forall. intros [n|q|a b] Member; [exact I|now apply Args|exact I]. }
+  destruct (site_result site),o; try contradiction; try exact I;
+    destruct Packet as [-> _]; [now inversion All|exact All].
+Qed.
+
+Lemma run extra ge first last : exposed ge p -> valid (ge_module ge) = Some true ->
+  ge_free ge = free_res -> canonical_environment ge -> open_reachable (E_roots extra) ge first last ->
+  state extra ge first -> state extra ge last.
+Proof.
+  intros E V Free Env Run. induction Run as [c d Step|c|c u d L IH R J]; [|auto|auto].
+  intros Start. pose proof Start as (Mem & Form & Safe & Roots).
+  destruct Step as [c d S|c site xs o t e Site X Effect Bind].
+  - exact (core_at _ _ _ _ (present_table _ _ _ E (proj1 (proj1 Safe))) V Free Env Start S).
+  - pose proof (Marked.site_sources _ _ _ _ _ _ V Form (proj1 Safe) Site X) as Good.
+    destruct (returned _ _ _ _ _ _ _ E Good Roots Effect) as (Later & ys & Packet & After).
+    destruct Effect as (bs & u & src & wr & rel & zs & _ & _ & _ & _ & Bytes & _).
+    exact (resume _ _ _ _ _ _ _ V Start Site Bind Later Bytes (proj1 (proj2 After))
+      (packet_out _ site _ _ _ Packet After) (or_introl (ex_intro _ ys Packet))).
 Qed.
 
 (** The existing entry policy asks aliases to agree on their permission.
