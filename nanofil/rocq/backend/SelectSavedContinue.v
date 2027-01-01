@@ -12,7 +12,7 @@ From Backend Require Import Asm Plan Abi Layout EmitObject Regs Fuse Amd64Machin
 From Backend Require SelectRuntime SelectBufferRet SelectSavedSuspend SelectSavedReturn
   SelectSavedStatus SelectSavedCopies SelectSavedLayout SelectSavedSend SelectSavedResume
   SelectSavedWindow SelectRetained SelectLocalState SelectReleaseLocals LocatedReplay
-  SelectSavedFrame SelectSavedStep SelectSavedRoots SelectSuspended SelectEndLocals.
+  SelectSavedFrame SelectSavedStep SelectSavedRoots SelectSuspended SelectEndLocals SelectReserved SelectRest.
 Import ListNotations.
 Local Open Scope list_scope.
 Local Open Scope nat_scope.
@@ -54,6 +54,7 @@ Theorem ordinary {rt os} (a : addresses rt (output_lines os)) (mode : routing a)
   reached md ge outer ret -> LocatedReplay.replay md ge outer ret -> SelectReleaseLocals.released_locals K m m' ->
   (fuel < 0)%Z -> balance w allow outer lf (lc_callers l) m' ->
   SelectSuspended.call_suffix lf -> SelectLocalState.live w md outer l before ->
+  (local_objects f <> [] -> SelectLocalState.remaining (lf_at lf) <> [] -> SelectRuntime.nested md) ->
   SelectRuntime.origin_links w rt -> backed outer u ->
   (exists p, lower_function sy (lf_fn child) = Some p /\ allocated_context sy (lf_fn child) p = Some r) ->
   frame r (entry c) u -> exit_area r (entry c) u -> SelectRetained.retained_on w md outer ret u K ro arrays ->
@@ -65,7 +66,7 @@ Theorem ordinary {rt os} (a : addresses rt (output_lines os)) (mode : routing a)
 Proof.
   intros f g res sy rc ws s op rest lf site hs st ret cfg next Built X G Act B E Aligned Prefix Pick Head Call Lower
     Program Ready External Origin Cont Links Limit Delivered Back Reply Restored Provenance Return Free Path Replay Gone Neg Bank
-    Suffix Parent Origins BackU Context Child Area Held Older Slots Lock Rows Memory.
+    Suffix Parent Nest Origins BackU Context Child Area Held Older Slots Lock Rows Memory.
   pose proof Cont as (_ & _ & _ & Fn & _ & Plan & Alloc & Fr & _). change (f = lf_fn (lc_frame l)) in Fn.
   pose proof (nth_error_In _ _ (proj1 (item_facts _ _ X))) as Member. fold f in Member.
   pose proof (nth_error_In _ _ B) as Block.
@@ -95,19 +96,26 @@ Proof.
   set (z := released (buffer_bytes n) j (released (packet n ws) h t)).
   destruct (SelectSavedRoots.pop a w md outer parent c l before lf (mkPending res None) (lowered x) rc n ws site u
     Ready Cont Member Suffix t T K ro arrays m m' fuel child r (Rets xs) h j (proj1 Program) Origins BackU Context
-    Child Area Held Older Slots Lock Gone Rows Memory Restored Delivered) as (Kept & Saved & Parents & Scanned & Released).
+    Child Area Held Older Slots Lock Gone Rows Memory Restored Delivered) as (Waiting & Kept & Saved & Parents & Scanned & Released).
   pose proof (SelectSavedFrame.project a w md outer parent c l before lf (lowered x) rc n ws site u t
     Ready Cont Back Restored Links Limit T K ro m r (Rets xs) Delivered h j m' fuel) as Before.
-  pose proof (proj1 (proj2 Saved)) as Done. pose proof (proj1 Done) as Empty.
+  pose proof (proj1 (proj1 (proj2 Saved))) as Empty.
   assert (Objects : saved_locals md outer lf (lc_callers l)).
-  { split; [exact Done|]. cbn [lf lf_fn]. fold f. rewrite Fn. intros Has.
-    destruct (Parent Has) as (Nested & Kind & _). now split. }
+  { split.
+    - split; [exact Empty|]. intros Has Later.
+      destruct Program as (Valid & Plain & Reads & Env).
+      pose proof (SelectReserved.older_names _ _ _ _ _ Valid Plain Reads Env Ready Path) as Names.
+      exact (proj2 (SelectRest.save_credit w md outer s lf (lc_callers l) (lowered x) rc Empty
+        (Nest Has Later) (Forall_inv Names) (Forall_inv_tail Names) (paid _ _ _ _ _ _ _ _ Before) Plan Alloc) Has Later).
+    - cbn [lf lf_fn]. fold f. rewrite Fn. intros Has.
+      destruct (Parent Has) as (Nested & Kind & _). now split. }
   destruct (SelectSavedRoots.writers md f rs args b m T K ro c n t xs (proj1 Program) Member G Block Source
     (proj1 (proj2 (proj2 (proj2 Reply))))) as [Writes Named].
   assert (Both : SelectRetained.resident w md outer next v /\ SelectLocalState.live w md outer next v).
   { refine (SelectSavedRoots.resume a w md ge outer s z t v lf child (lc_callers l) m' m fuel K ro arrays rs xs
       (lowered x) rc Program Ready Origins Member Plan Alloc Fr Path Step ltac:(intros; discriminate) Before Frame
-      _ _ Results (SelectSavedStep.separate _ _ Distinct) _ Writes Named Objects Kept Saved Parents Scanned Released).
+      _ _ Results (SelectSavedStep.separate _ _ Distinct) _ Writes Named Objects
+      (balance_base w allow outer lf (lc_callers l) m' Bank) Waiting Kept Saved Parents Scanned Released).
     - intros p P. rewrite EqV,released_bytes. eapply SelectSavedFrame.local; [exact Dest| | |exact P].
       + exact (body_frame _ _ _ _ _ (proj2 (proj2 (proj2 (Restored h j))))).
       + intros q _. unfold z. rewrite released_bytes. reflexivity.

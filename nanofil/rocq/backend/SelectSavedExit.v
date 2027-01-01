@@ -85,6 +85,7 @@ Theorem dispatch {rt os} (a : addresses rt (output_lines os)) (mode : routing a)
   lower_inst sy payload reads (FPlain (Call res (Global (fn_name g)) args)) =
     Some (PAbi (SelectSavedSuspend.actions g tag n args ch)) ->
   call_machine c = push_address v addr -> SelectLocalState.live w md outer l before ->
+  (local_objects f <> [] -> SelectLocalState.remaining (lf_at lf) <> [] -> SelectRuntime.nested md) ->
   lower_function sy g = Some p -> allocated_context sy g p = Some r -> pl_return p = Buffer n ->
   In blk (pl_blocks p) -> pb_jump blk = PReturnBuffer sent -> lower_jump (fn_ret g) (Buffer n) j = PReturnBuffer sent ->
   SelectRuntime.origin_links w rt -> program_ok md ge -> SelectRuntime.ready w md outer ->
@@ -100,7 +101,7 @@ Theorem dispatch {rt os} (a : addresses rt (output_lines os)) (mode : routing a)
       (region_post m' (rep os md (inv_by w md os a ge allow mode))) outer false ret (S site) t.
 Proof.
   intros f g res sy rc ws op rest lf site addr anchor pd j ret saved Built X G Act B E Aligned Prefix Pick Head Call Lower
-    Push Parent Plan Alloc Buf Block Row Jump Origins Program Ready External Origin Path Replay Back (_ & Empty & Neg & _)
+    Push Parent Nest Plan Alloc Buf Block Row Jump Origins Program Ready External Origin Path Replay Back (_ & Empty & Neg & _)
     [(q & rc' & Low & Chosen & Body) _ Area _ (ls & Chain & Count) Links Cont _ Limit _]
     (K & ro & arrays & Heap & [Excluded _] & [Live _] & Older & Slots & Lock) Local Bank.
   pose proof (Area p r Plan Alloc) as Room.
@@ -144,6 +145,6 @@ Proof.
     (SelectRuntime.function_lower w) K ro m target vals rs args idx payload reads tag ch (lc_frame ret) fuel after r
     x block eb b pre group post off locals arrays Built X G Act B E Aligned Prefix Pick Head Call Lower
     Program Ready External Origin Now Links Limit Delivered Paid Reply Restored Source Step Pop Path Replay Gone Neg Refund
-    Suffix Parent Origins Back (ex_intro _ p (conj Plan Alloc)) (body_frame _ _ _ _ _ State) Exit Heap Older Slots Lock
+    Suffix Parent Nest Origins Back (ex_intro _ p (conj Plan Alloc)) (body_frame _ _ _ _ _ State) Exit Heap Older Slots Lock
     (Rows after Pop) History).
 Qed.

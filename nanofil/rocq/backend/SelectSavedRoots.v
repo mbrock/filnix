@@ -11,7 +11,7 @@ From Backend Require Import Asm Plan Abi Layout Regs Amd64Word Amd64Memory Amd64
 From Backend Require LocatedBindings LocatedCuts LocatedSlots LocatedNeed SelectSavedCopies
   SelectSavedReturn SelectSavedStatus SelectSavedLayout SelectSavedResume SelectSavedStep SelectSavedFrame
   SelectRuntime SelectRetained SelectLocalState SelectLocalKeep SelectLocalHomes SelectForwardTrace
-  SelectMapKeep SelectAuxPrivate SelectRest SelectThunkFinish SelectEndLocals SelectReleaseLocals
+  SelectMapKeep SelectAuxPrivate SelectRest SelectBank SelectThunkFinish SelectEndLocals SelectReleaseLocals
   SelectPoll SelectSuspended SelectBufferCall SelectBufferRet SelectBufferPop SelectMapActive SelectAuxRow.
 Import ListNotations.
 Local Open Scope Z_scope.
@@ -144,20 +144,25 @@ Qed.
     callers lie above every copy. We check the ordinary and auxiliary
     parts of the collector map separately. *)
 Theorem resume : saved_locals md outer lf cs ->
+  SelectBank.base_spare w outer (lf_locals lf ++ flat_map (fun p => lf_locals (fst p)) cs) m ->
+  (exists b u ls, chain md o ((lf,pd)::cs) b u (frame_link rc s::ls) /\
+    H.waiting_all w md K m ro u ((lf,pd)::cs) (frame_link rc s::ls)) ->
   H.retained_on w md outer first z K ro arrays ->
   H.resting w md K m ro z (SelectLocalState.local_cursor (fst (W.local_space w)) cs) (lf,pd) (frame_link rc s) ->
   H.suspended_demands w md outer first z K ro -> mapped_slots w o K m z ->
   W.lock_state w (bytes z) (tls o) = W.released ->
   H.resident w md outer next v /\ SelectLocalState.live w md outer next v.
 Proof.
-  intros Objects Held Saved Older Slots Free.
+  intros Objects Bank (b0 & u0 & ls0 & Stack & Waiting) Held Saved Older Slots Free.
   pose proof (here _ _ _ _ _ _ _ _ Before) as A. pose proof (here _ _ _ _ _ _ _ _ After) as B.
   pose proof (SelectLocalState.active_base _ _ _ _ A) as BP.
   assert (Base : SelectRest.linked_bp md f z (frame_link rc s)).
   { intros p r P Q. unfold sy in Plan,Ctx. rewrite Plan in P. injection P as <-. rewrite Ctx in Q. injection Q as <-.
     split; [exact Framed|unfold frame_link,at_slot; lia]. }
-  destruct (SelectRest.resume_local w md outer first z K ro pd _ lf Point eq_refl eq_refl
-    (proj1 Objects) (proj2 Objects) Base Saved) as (Live & Homes & Excluded).
+  pose proof (SelectRest.resume_room w md outer K m ro u0 lf pd cs o b0 _ _ _ pl rc
+    (W.initial_locals _ _ _ Ready) (proj1 Objects) Bank Stack Waiting Plan Ctx) as Room.
+  destruct (SelectRest.resume_local w md outer first z K ro pd _ lf Point eq_refl eq_refl eq_refl
+    Room (proj2 Objects) Base Saved) as (Live & Homes & Excluded).
   pose proof (outer_change _ _ _ _ (bounds_at _ _ _ _ _ _ _ _ Before) Map Local) as Private.
   pose proof (H.private_metadata _ _ _ _ _ Ready Private) as Meta.
   pose proof (SelectInv.area _ _ _ _ _ _ _ _ Before pl rc Plan Ctx) as Area.
@@ -274,6 +279,8 @@ Theorem pop t T K ro arrays prior m fuel child r out h j :
   SelectReleaseLocals.released_locals K prior m -> SelectEndLocals.returned_rows w ((lf,pd)::cs) prior m ->
   W.represents_memory w u m -> SelectSavedReturn.restored md outer parent c l lf rc n ws t ->
   SelectBufferRet.delivered T K ro prior c n u r (fun p => stack before - buffer_bytes n <= p < stack before) t out ->
+  (exists b v ls, chain md o ((lf,pd)::cs) b v (frame_link rc s::ls) /\
+    H.waiting_all w md K m ro v ((lf,pd)::cs) (frame_link rc s::ls)) /\
   H.retained_on w md outer first z K ro arrays /\
   H.resting w md K m ro z (SelectLocalState.local_cursor (fst (W.local_space w)) cs) (lf,pd) (frame_link rc s) /\
   H.suspended_demands w md outer first z K ro /\ mapped_slots w o K m z /\
@@ -293,6 +300,7 @@ Proof.
         (Forall2_length (H.waiting_all_temps _ _ _ _ _ _ _ _ All)))); exact All. }
   destruct (SelectThunkFinish.pop_roots w md outer child _ prior m fuel u K ro arrays _ Gone Rows History Roots Wait)
     as (Waiting & Held & Grow).
+  split; [now exists b,u,ls|].
   assert (SavedMap : return_map w K prior o b u).
   { assert (NZ : rc_framed r = true -> frame_link r e <> 0).
     { intros Fr. pose proof (proj1 (exit_link _ _ _ Area Fr)). pose proof (exit_low _ _ _ Area). unfold frame_link,at_slot. lia. }
