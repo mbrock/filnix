@@ -3387,6 +3387,7 @@ SelectTruncateItems.v
 SelectGetterItems.v
 SelectGetterSymbols.v
 SelectGetterAlias.v
+SelectGetterSource.v
 SelectAllocItems.v
 SelectIntToFloatItems.v
 SelectFloatItems.v
@@ -3418,3 +3419,4 @@ SelectCursorItems.v
 SelectRetains.v
 SelectValidated.v
 CertifiedStructure.v
+CertifiedImage.v

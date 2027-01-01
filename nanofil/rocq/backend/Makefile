@@ -619,14 +619,14 @@ AMD64 = Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Asm Amd64Xmm Amd64Tota
   SelectFusedChecks SelectCopyItems SelectPointerCopyItems SelectCompareItems SelectExtendItems SelectShiftItems \
   SelectLocalStructure SelectEntryStructure \
   SelectAddressItems SelectItopItems SelectDivideItems SelectNegItems SelectSignItems SelectParityItems SelectTruncateItems \
-  SelectGetterItems SelectGetterSymbols SelectGetterAlias SelectAllocItems SelectIntToFloatItems SelectFloatItems \
+  SelectGetterItems SelectGetterSymbols SelectGetterAlias SelectGetterSource SelectAllocItems SelectIntToFloatItems SelectFloatItems \
   SelectImagePrefix SelectImageMoves SelectImageHeader SelectImageOrdinary \
   SelectImageLoad SelectImageBank SelectImageExecution \
   SelectParameterHomes SelectParameterCount SelectOrdinaryInputs \
   SelectPairChecks SelectPairEncoding SelectPairForms SelectBinaryForms SelectBinaryItems \
   SelectOffsetForms SelectAdjustItems SelectAccessItems SelectAccessOrigin SelectAccessInputs \
   SelectLoadItems SelectStoreItems SelectSpanItems SelectPlain SelectCursorItems SelectRetains \
-  SelectValidated CertifiedStructure
+  SelectValidated CertifiedStructure CertifiedImage
 
 REGS = OrderProof RegsProof LivenessRounds LivenessSweep LivenessCells RegsLiveSets \
   RegsLiveTotal RegsGenKill RegsLiveFixed RegsLivePaths RegsColorChoice RegsColorSafe \

@@ -18,7 +18,7 @@ From Backend Require Import Asm Plan Fuse Abi Layout Emit Regs Amd64StaticUsesLi
 From Backend Require Amd64Frame Amd64Word SelectBodyEntry.
 From Backend Require SelectLayout SelectWindows SelectLocalSource SelectLocalPrefix SelectLocalInit SelectInvoke Amd64FullCheck.
 From Backend Require Gimso Encode SelectEntryStructure SelectPairForms SelectBinaryItems.
-From Backend Require SelectGetterItems SelectAllocItems SelectIntToFloatItems SelectFloatItems SelectCursorItems SelectSpanItems.
+From Backend Require SelectGetterSource SelectAllocItems SelectIntToFloatItems SelectFloatItems SelectCursorItems SelectSpanItems.
 From Backend Require SelectLoadItems SelectStoreItems.
 From Backend Require Located LocatedLive SelectOrigin SelectPollStep SelectPollLayout SelectFused
   SelectDataChecks SelectUnreachable SelectBranchChecks SelectFusedChecks
@@ -268,12 +268,10 @@ Proof.
   unfold check,family_with. rewrite Local. repeat rewrite orb_true_r. reflexivity.
 Qed.
 
-(** For a [[getter]], we check which symbol the file requests. The
-    compiler already determines the position of the original copy
-    and the homes of both words of the returned pointer. *)
+(** Validation and encoding suffice for these instructions once the
+    function meets its entry convention. None needs a symbol lookup. *)
 Definition simple_instruction op := match op with
   | EPlain _ (PAbi [AInitializeLocal _]) => true
-  | EPlain _ (PAbi [AOrigin; AGetter k _]) => SelectGetterItems.linkage_ok md k
   | EPlain _ (PInst (FPlain (Flight _ (Copy | Add | Sub) _ _))) => true
   | EPlain _ (PInst (FPlain (Let _ _ (SpanTest _ _) _))) => true
   | EPlain _ (PInst (FPlain (Let _ _ (Select | Sar | Shr | Shl | Ext _ | Ptoi | Itop | Udiv | Rem | Urem | Alloc _) _))) => true
@@ -296,11 +294,8 @@ Proof.
   pose proof (entry_frame _ _ _ _ EntryOK) as Frame.
   destruct op as [idx [[i| | |]|acts]|]; try discriminate.
   2: { destruct acts as [|a tail]; [discriminate|]. destruct a; try discriminate.
-       - destruct tail as [|a tail]; [discriminate|]. destruct a; try discriminate.
-         destruct tail; [|discriminate].
-         eapply SelectGetterItems.enumerated; [exact V|exact Built|exact Here|exact Act|exact Frame|exact Simple].
-       - destruct tail; [|discriminate].
-         eapply initialize; [exact V|exact Here|exact EntryOK|exact Act]. }
+       destruct tail; [|discriminate].
+       eapply initialize; [exact V|exact Here|exact EntryOK|exact Act]. }
   destruct i; try discriminate.
   2: { match type of Simple with context [Flight _ ?o _ _] => destruct o end; try discriminate.
        all: try solve [eapply SelectAdjustItems.enumerated; [exact V|exact Built|exact Here|exact Act|exact Frame|auto]].
@@ -339,12 +334,15 @@ Definition access x := SelectLoadItems.residual x || SelectPointerForm.fam_point
   SelectTouch.fam_touch x || SelectLocalForm.fam_local_access x || SelectClearForm.fam_clear x ||
   SelectClearForm.fam_variable x || SelectClearForm.fam_atomic_store x.
 
-(** Taking a snapshot needs no further check. Consuming an argument
+(** A [[getter]] needs only a lookup in the final IR. The compiler
+    determines the position of the copy and the homes of both words.
+    Taking a snapshot needs no further check. Consuming an argument
     requires a temporary cursor and a caller without local objects.
     The entry check already rules out an extended result, but the
     cursor rule also excludes singles. *)
 Definition residual x := match action x with
   | Instruction _ _ _ (EPlain _ (PInst (FFused _ _)) | EFlightFused _ _ _ _ _ _ _ _) => access x = true
+  | Instruction _ _ _ (EPlain _ (PAbi [AOrigin; AGetter k _])) => SelectGetterSource.target md k = true
   | Instruction _ _ _ (EPlain _ (PAbi [ASnapshotCursor _ _])) => True
   | Instruction _ _ _ (EPlain _ (PAbi [AOrigin; AConsumeVa k v _ _])) =>
       (exists q, v = Tmp q) /\ k <> Single /\ SelectInvoke.no_local_objects (fn x) = true
@@ -368,8 +366,11 @@ Proof.
   1,3: change (check x = true <-> access x = true); unfold access; rewrite <- Load,<- Store;
     unfold check,family_with; destruct n; repeat rewrite orb_false_r; reflexivity.
   destruct acts as [|a tail]; [reflexivity|]. destruct a; try reflexivity.
-  - destruct tail as [|a tail]; [reflexivity|]. destruct a; try reflexivity. destruct tail; [|reflexivity].
-    exact (SelectCursorItems.family md borrowed enabled i f pl rc n eb pos idx _ _ _ _ V M Low C EntryOK B Op).
+  - destruct tail as [|a tail]; [reflexivity|]. destruct a; try reflexivity; destruct tail; try reflexivity.
+    + transitivity (SelectGetterForm.fam_get md x = true).
+      2: { exact (SelectGetterSource.site Built Enc V x n eb pos idx _ _ Member eq_refl). }
+      unfold check,family_with. destruct n; repeat rewrite orb_false_r; reflexivity.
+    + exact (SelectCursorItems.family md borrowed enabled i f pl rc n eb pos idx _ _ _ _ V M Low C EntryOK B Op).
   - destruct tail; [|reflexivity]. split; [now intros|]. intro _H.
     pose proof (SelectCursorItems.snapshot md x V M Low C n eb pos idx _ _ B Op eq_refl) as Snapshot.
     unfold check,family_with. rewrite Snapshot. repeat rewrite orb_true_r. reflexivity.
