@@ -12,9 +12,9 @@ From Backend Require SelectRuntime LocatedLive.
 Import ListNotations.
 From Backend Require Import LocatedForward.
 From Backend Require RootPush.
-Definition forward_at md ge c l := forall b i rest j q x off need p,
+Definition forward_at md l := forall b i rest j q x off need p,
   let fr := frame_of (layout_of md) (lc_frame l) in
-  In (IFunc (call_function c)) md -> reached md ge c l -> fr_doomed fr = None ->
+  fr_doomed fr = None ->
   fr_at fr = Exec b (i::rest) j -> raw_access i = Some (q,x,off,need) ->
   source (fr_fn fr) q p = true ->
   exists ptr, lookup q (fr_env fr) = Some (WPtr ptr) /\
@@ -25,12 +25,14 @@ Definition forward_at md ge c l := forall b i rest j q x off need p,
 (** The raw access tells us that the validator ran its check pass.
     We use the same IR frame to recover permission and to identify
     the original pointer. *)
-Theorem current_forward md ge c l : validated md -> plain_module md -> no_dropped_reads md ->
-  program_environment md ge -> (In (IFunc (call_function c)) md -> reached md ge c l ->
-    checked_module md -> replay md ge c l) -> forward_at md ge c l.
+Theorem body_forward md ge l : validated md -> body_history md l ->
+  (checked_module md -> objects_fit (m_regions (lc_mem l)) /\ exists state, LocatedLive.invariant needed (layout_of md) md state l /\
+    OpenReplay.justified ge md state) -> forward_at md l.
 Proof.
-  intros V Plain Reads Env Replay b i rest j q x off need p fr Ready Run Good At Raw Test.
-  destruct (RootPush.reached_ready _ _ _ _ V Plain Reads Env Ready Run) as [InFile [Defined Site]].
+  intros V (s & Relation & _) Replay b i rest j q x off need p fr Good At Raw Test.
+  assert (Here : In (IFunc (lf_fn (lc_frame l))) md /\ exists D, LocatedLive.ready (lf_fn (lc_frame l)) D (lf_at (lc_frame l))).
+  { inversion Relation; subst. split; [assumption|eexists; eassumption]. }
+  destruct Here as [InFile [Defined Site]].
   assert (Valid : checked_module md).
   { split; [exact V|]. change (lf_at (lc_frame l) = Exec b (i::rest) j) in At. rewrite At in Site.
     inversion Site as [| |blk k ins Found Reach Suffix Bound Scope]; subst.
@@ -40,8 +42,7 @@ Proof.
     - destruct (skipn_cons _ _ _ _ _ Suffix) as (N & _). now apply nth_error_In in N.
     - destruct i as [d cls op vs| | | | | | | | | | ]; try reflexivity; try discriminate Raw.
       destruct op; reflexivity || discriminate Raw. }
-  destruct (Replay Ready Run Valid) as (Fit & _ & Witness).
-  destruct (Witness Valid) as (state & fuel & init & first & _ & _ & Link & [Running _] & [(_ & _ & Point) _] & _).
+  destruct (Replay Valid) as (Fit & state & Link & [Running _] & [(_ & _ & Point) _] & _).
   subst fr. destruct Link as [f e st ls why pt cs ds m fuel' D Member Stack Here Names Agree].
   set (ir := mkFrame f e ls why pt).
   change (fr_doomed ir = None) in Good. change (fr_at ir = Exec b (i::rest) j) in At.
@@ -56,4 +57,22 @@ Proof.
   { apply operand. change (In q (next_uses (fr_at ir))). rewrite At. exact (raw_access_uses _ _ _ _ _ Raw). }
   exists ptr. split; [exact (eq_trans (eq_sym (Agree q (conj Dq Use))) Q)|].
   split; [intro Live; exact (eq_trans (eq_sym (Agree p (conj Dp Live))) Pval)|exact Permit].
+Qed.
+
+Theorem current_forward md ge c l : validated md -> plain_module md -> no_dropped_reads md ->
+  program_environment md ge -> (In (IFunc (call_function c)) md -> reached md ge c l ->
+    checked_module md -> replay md ge c l) -> forall b i rest j q x off need p,
+  In (IFunc (call_function c)) md -> reached md ge c l ->
+  let fr := frame_of (layout_of md) (lc_frame l) in
+  fr_doomed fr = None -> fr_at fr = Exec b (i::rest) j -> raw_access i = Some (q,x,off,need) ->
+  source (fr_fn fr) q p = true ->
+  exists ptr, lookup q (fr_env fr) = Some (WPtr ptr) /\
+    (needed (fr_fn fr) (fr_at fr) p -> lookup p (fr_env fr) = Some (WPtr ptr)) /\
+    access_res (lc_mem l) (raw_address (ptr_addr ptr) off) (ptr_cap ptr)
+      (fst (access_size_align x)) need (snd (access_size_align x)) = Some ok.
+Proof.
+  intros V Plain Reads Env Replay b i rest j q x off need p Ready Run.
+  refine (body_forward md ge l V (reached_body _ _ _ _ V Plain Reads Env Ready Run) _ b i rest j q x off need p).
+  intro Valid. destruct (Replay Ready Run Valid) as (Fit & _ & Witness). split; [exact Fit|].
+  destruct (Witness Valid) as (s & fuel & init & first & _ & _ & H). now exists s.
 Qed.

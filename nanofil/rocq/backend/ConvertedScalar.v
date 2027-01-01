@@ -9,7 +9,7 @@ From Backend Require Import Asm Regs Amd64Word Amd64Machine Amd64Flow Amd64Proce
 From Backend Require BufferedAccess BufferedAdvance BufferedLet BufferedAdd BufferEntry FixedSender
   ConvertedCut ConvertedChild ConvertedInvoke ConvertedDelivery ConvertedLive RemoteSnapshot RemoteReplay
   MissEntry PacketTransfer ProviderLoan SelectRun SelectLocalState SelectLocalKeep BufferedInteger
-  RemoteLoad SelectLoadForm.
+  RemoteLoad RemoteForward SelectLoadForm.
 Import ListNotations.
 
 Definition accepts x := fam_add x || fam_compare x || fam_extend x || fam_alu x.
@@ -116,7 +116,7 @@ Qed.
     Neither read changes the suspended caller or its packet. *)
 Theorem load K ro words rc x l pc u : honest w rt -> program_ok md ge ->
   MissEntry.entry w md c K ro call ys words rc -> force_pieces (module_code_allocated md) = Some os ->
-  unique_labels (output_lines os) = true -> RemoteLoad.accepts_by true x = true ->
+  unique_labels (output_lines os) = true -> (RemoteLoad.accepts_by true x || RemoteForward.accepts x) = true ->
   site os md x l pc -> local_objects (fn x) = [] ->
   ConvertedInvoke.nested E w md os a ge c ys c l pc u -> run l pc u.
 Proof.
@@ -125,8 +125,12 @@ Proof.
   pose proof Site as (X & Fn & _ & Match). destruct (item_facts _ _ X) as (At & _).
   apply nth_error_In in At. rewrite <- Fn in At.
   assert (Running : frame_ready l /\ exists s, active_frame w md os a root s l u).
-  { apply andb_true_iff in Ok as [Access _].
-    destruct (SelectLoadForm.access_site true RemoteLoad.item os md x Access) as (ord & eb & off & e & Act & _ & Empty & _).
+  { assert (Access : exists test, SelectLoadForm.access_family true test x = true).
+    { apply orb_true_iff in Ok as [Load|Forward].
+      - exists RemoteLoad.item. exact (proj1 (proj1 (andb_true_iff _ _) Load)).
+      - now exists RemoteForward.item. }
+    destruct Access as [test Access].
+    destruct (SelectLoadForm.access_site true test os md x Access) as (ord & eb & off & e & Act & _ & Empty & _).
     unfold matches in Match. rewrite Act in Match.
     assert (Start : pc = start os x /\ instruction_at x ord eb off e (lf_at (lc_frame l))).
     { destruct (lf_at _) as [|name [pred|]|]; try contradiction. destruct Match as [H|[Bad _]]; [exact H|now rewrite Empty in Bad]. }
@@ -140,10 +144,13 @@ Proof.
     - discriminate. }
   destruct Running as [Frame [s Active]].
   pose proof (fun b => proj2 (proj2 (proj2 Frame)) b None) as First.
-  refine (RemoteLoad.read E w md os a ge mode x c ys call _ _ _ _ l pc u root s true combined
-    Honest Built Labels Program Entry Ok Site No Frame Replay Roots Anchor Active _ _).
-  - exact (advance _ _ _ _ l pc u root s (linked_origins _ _ Honest) Program Entry Child Anchor Direct Active At First).
-  - intros next j v d Next Begin Ready Path Mem CS Same Keep M Bytes New After.
+  pose proof (advance _ _ _ _ l pc u root s (linked_origins _ _ Honest) Program Entry Child Anchor Direct Active At First) as Scalar.
+  assert (Pointer : forall next j v d, (exists y, site os md y next j) -> item_start os md j -> frame_ready next ->
+    local_path ge lo [d] l next -> lc_mem next = lc_mem l -> lc_callers next = lc_callers l ->
+    lf_fn (lc_frame next) = lf_fn (lc_frame l) -> preserves_locals lo s l u next v ->
+    mapped v = mapped u -> local_bytes s u v -> SelectRetained.resident w md c next v ->
+    active_frame w md os a root s next v -> combined c next j v).
+  { intros next j v d Next Begin Ready Path Mem CS Same Keep M Bytes New After.
     pose proof (proj1 (proj1 Entry)) as Member. pose proof (proj1 Keep) as Locals.
     pose proof (fun b => proj2 (proj2 (proj2 Ready)) b None) as Last.
     right. left. split; [exact Next|]. split; [reflexivity|]. split; [now rewrite CS|].
@@ -158,6 +165,11 @@ Proof.
         pose proof (proj1 (bounds_at _ _ _ _ _ _ _ _ Active)). lia.
       * split; [apply running; [exact Ready|now exists s|exact Begin]|].
         unfold ConvertedInvoke.direct in *. rewrite CS,Same,(level _ _ _ (here _ _ _ _ _ _ _ _ After) Last).
-        now rewrite (level _ _ _ (here _ _ _ _ _ _ _ _ Active) First) in Direct.
+        now rewrite (level _ _ _ (here _ _ _ _ _ _ _ _ Active) First) in Direct. }
+  apply orb_true_iff in Ok as [Load|Forward].
+  - exact (RemoteLoad.read E w md os a ge mode x c ys call _ _ _ _ l pc u root s true combined
+      Honest Built Labels Program Entry Load Site No Frame Replay Roots Anchor Active Scalar Pointer).
+  - exact (RemoteForward.read E w md os a ge mode x c ys call _ _ _ _ l pc u root s combined
+      Honest Built Labels Program Entry Forward Site No Frame Replay Roots Anchor Active Scalar Pointer).
 Qed.
 End Child.

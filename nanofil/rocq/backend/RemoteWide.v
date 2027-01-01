@@ -7,7 +7,8 @@ From Nanofil Require Import Term Syntax Semantics ExternalMachine.
 From Backend Require Import Asm Regs Amd64Machine Amd64Flow Amd64Procedure Amd64ProcedureLoop Amd64File Gimso
   SelectTerms SelectRuntime SelectRep SelectCrossEdge FunctionImage SelectRouting
   Amd64Compiled Amd64Labels Amd64AuditCompiler SelectDriver Located SelectFamilies SelectInv.
-From Backend Require BufferedStoreRetained BufferedCallRow BufferedBase RemoteRows RootBridge SelectRun RemoteLoad BufferedPlain
+From Backend Require BufferedStoreRetained BufferedCallRow BufferedBase RemoteRows RootBridge SelectRun RemoteLoad RemoteForward BufferedPlain
+  SelectAdjust SelectAddress BufferedPositionRows
   ConvertedLocal ConvertedChild ConvertedInvoke ConvertedReturn ConvertedResume ConvertedScalar ConvertedBranch ConvertedCut
   ConvertedDelivery BufferEntry MissEntry ImageLibraryLines ImageLocalBindings ImagePolicy RemoteCursor RootProvider.
 Import ListNotations.
@@ -24,10 +25,10 @@ Definition checked md listing f := forallb entry (items md) && RemoteRows.checke
 (** A branch finishes the incoming assignments before it returns to
     the driver. A block label therefore needs no separate restart.
     Other rows must pass the check for the instruction they execute. *)
-Definition child_row x := ConvertedScalar.accepts x || fam_flight x ||
+Definition child_row x := ConvertedScalar.accepts x || fam_flight x || fam_copy x || SelectAdjust.fam_adjust x || SelectAddress.fam_address x ||
   match action x with BlockEntry _ _ => true | _ => false end ||
   match local_objects (fn x) with
-  | [] => RemoteLoad.accepts_by true x || ConvertedBranch.accepts x || fam_entry x ||
+  | [] => (RemoteLoad.accepts_by true x || RemoteForward.accepts x) || ConvertedBranch.accepts x || fam_entry x ||
       (fam_return x && ImageLibraryLines.ordinary (emitted x) &&
        match fn_ret (fn x) with RClass W => true | _ => false end)
   | _ => false end.
@@ -79,27 +80,37 @@ Qed.
 Definition remaining := forall x l p u, site os md x l p -> reaches m c p u -> cuts os md p = true ->
   ConvertedInvoke.nested E w md os a ge c ys c l p u -> child_row x = false -> run false l p u.
 
-Theorem restart K ro words rc : force_pieces (module_code_allocated md) = Some os -> program_ok md ge -> returns_outside a c ->
+(** The caller chooses how to restart the original body. The nested
+    frames and pending results still use the same return contract. *)
+Theorem restart_by K ro words rc : force_pieces (module_code_allocated md) = Some os -> program_ok md ge -> returns_outside a c ->
   honest w rt -> BufferedStoreRetained.pointer w c -> MissEntry.entry w md c K ro call ys words rc ->
-  checked md (output_lines os) (call_function c) = true -> unique_labels (output_lines os) = true ->
+  (forall l p u, reaches m c p u -> ConvertedCut.first E w md os a ge c ys c l p u -> run false l p u) ->
+  unique_labels (output_lines os) = true ->
   BufferedBase.support w md os a m c ->
   (forall line, ImageLocalBindings.local_line (output_lines os) line = true -> forall u, stays m line u) -> remaining ->
   forall l p u, reaches m c p u -> run (cuts os md p) l p u -> run false l p u.
 Proof.
-  intros Built Program Out Honest Stable Ready Check Labels Support Local Other l p u Reach Steps.
+  intros Built Program Out Honest Stable Ready Start Labels Support Local Other l p u Reach Steps.
   destruct (cuts os md p) eqn:Cut; [|exact Steps]. apply as_tree in Steps. inversion Steps; subst.
   match goal with H : combined _ _ _ _ |- _ => destruct H as [[First|Saved]|[([x Site] & Child)|Pending]] end.
-  - exact (first _ _ _ _ Built Program Out Honest Stable Ready Check Labels Support Local l p u Reach First).
+  - exact (Start l p u Reach First).
   - exact (ConvertedChild.inject E w md os a m ge c ys call _ (fun _ _ _ _ H => or_introl H) l p u
       (RootBridge.promote E md os a m ge c result _ l p u Saved)).
   - pose proof (linked_origins _ _ Honest) as Origins.
     destruct (child_row x) eqn:Row.
     2: exact (Other x l p u Site Reach Cut Child Row).
     unfold child_row in Row. apply orb_true_iff in Row as [Simple|Body].
-    { rewrite !orb_true_iff in Simple. destruct Simple as [[Integer|Flight]|Block].
+    { rewrite !orb_true_iff in Simple. destruct Simple as [[[[[Integer|Flight]|Copy]|Adjust]|Address]|Block].
       - exact (ConvertedScalar.integer E w md os a m ge c ys call _ _ _ _ x l p u Origins Program Ready Built Integer Site Cut Child).
       - exact (ConvertedScalar.step E w md os a m ge c ys call _ _ _ _ _ x l p u Origins Program Ready
           (BufferedPlain.flight w md os a ge m Built (proj1 Program)) Flight Site Cut Child).
+      - exact (ConvertedScalar.step E w md os a m ge c ys call _ _ _ _ _ x l p u Origins Program Ready
+          (BufferedPlain.copy w md os a ge m Built (proj1 Program)) Copy Site Cut Child).
+      - exact (ConvertedScalar.step E w md os a m ge c ys call _ _ _ _ _ x l p u Origins Program Ready
+          (BufferedPositionRows.adjustment_row w md os a ge m Built (proj1 Program)) Adjust Site Cut Child).
+      - pose proof Program as (V & Plain & Reads & _).
+        exact (ConvertedScalar.step E w md os a m ge c ys call _ _ _ _ _ x l p u Origins Program Ready
+          (BufferedPositionRows.address_row w md os a ge m Built V Plain Reads) Address Site Cut Child).
       - destruct Site as (_ & _ & _ & Match). unfold matches in Match.
         destruct (action x); try discriminate.
         destruct Child as (_ & _ & _ & _ & _ & _ & _ & _ & _ & _ & root & _ & Phase & _).
@@ -111,7 +122,7 @@ Proof.
         + contradiction. }
     destruct (local_objects (fn x)) as [|obj rest] eqn:Objects in Body; [|discriminate].
     rewrite !orb_true_iff in Body. destruct Body as [[[Load|Branch]|Enter]|End].
-    { exact (ConvertedScalar.load E w md os a m ge c ys call _ _ _ _ x l p u Honest Program Ready Built Labels Load Site Objects Child). }
+    { apply orb_true_iff in Load. exact (ConvertedScalar.load E w md os a m ge c ys call _ _ _ _ x l p u Honest Program Ready Built Labels Load Site Objects Child). }
     { exact (ConvertedBranch.branch E w md os a m ge c ys call K Built Labels Honest Program (conj Out Support) ro words rc x l p u
         Ready Site Branch Objects Reach Child). }
     { refine (ConvertedChild.enter E w md os a m ge c ys call _ _ _ _ x l p u Honest Built Program Ready Enter Site _ Child).
@@ -121,6 +132,18 @@ Proof.
     exact (ConvertedReturn.leave E w md os a m ge c ys call _ _ _ _ x l p u Built Origins Program Ready Site Ret
       (ImageLibraryLines.plain m _ Lines) Width Objects Child).
   - exact (ConvertedResume.resume E w md os a m ge c ys call _ _ _ _ l p u (linked_origins _ _ Honest) Program Ready Pending).
+Qed.
+
+Theorem restart K ro words rc : force_pieces (module_code_allocated md) = Some os -> program_ok md ge -> returns_outside a c ->
+  honest w rt -> BufferedStoreRetained.pointer w c -> MissEntry.entry w md c K ro call ys words rc ->
+  checked md (output_lines os) (call_function c) = true -> unique_labels (output_lines os) = true ->
+  BufferedBase.support w md os a m c ->
+  (forall line, ImageLocalBindings.local_line (output_lines os) line = true -> forall u, stays m line u) -> remaining ->
+  forall l p u, reaches m c p u -> run (cuts os md p) l p u -> run false l p u.
+Proof.
+  intros Built Program Out Honest Stable Ready Check Labels Support Local.
+  exact (restart_by K ro words rc Built Program Out Honest Stable Ready
+    (first K ro words rc Built Program Out Honest Stable Ready Check Labels Support Local) Labels Support Local).
 Qed.
 
 (** The adapter enters at an original cut. The same cursor can then

@@ -19,8 +19,8 @@ Lemma rows : honest w rt -> validated md -> plain_module md -> no_dropped_reads 
   Forall (BufferedLet.handles (OutsideStep:=E) w md os a ge result m) shared.
 Proof.
   intros Honest Valid Plain Keep Built Unique.
-  constructor; [apply BufferedPositionRows.adjustment_row; assumption|].
-  constructor; [apply BufferedPositionRows.address_row; assumption|].
+  constructor; [apply BufferedLet.ordinary, BufferedPositionRows.adjustment_row; assumption|].
+  constructor; [apply BufferedLet.ordinary, BufferedPositionRows.address_row; assumption|].
   constructor; [apply BufferedLet.ordinary, BufferedInteger.run_compare_by; assumption|].
   constructor; [apply BufferedCounts.run_predicate_by; assumption|].
   constructor; [apply BufferedLet.ordinary, BufferedInteger.run_extend_by; assumption|].
