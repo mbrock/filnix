@@ -3,7 +3,7 @@
     definition, whether the caller received ordinary or buffered arguments. *)
 From Backend Require DirectManifest NextChoice BufferedOrigin BufferedEvent UniqueCheck SelectReturn
   StructureCheck DirectEntry DirectGrants Joint Ownership StackWindow EntryCarry JointFamilies
-  FixedActivation BufferedChildTarget BufferedChildFixed BufferedBase.
+  FixedActivation BufferedChildTarget BufferedChildFixed BufferedBase BufferedAccess MissEntry BufferBody.
 From Stdlib Require Import List String ZArith Lia.
 From Nanofil Require Import Term Syntax Semantics Steps ExternalMachine.
 From Backend Require Import Asm Layout Amd64Machine Amd64Flow Amd64ProcedureLoop Amd64File Gimso
@@ -40,12 +40,15 @@ Proof.
     unfold BufferedOrigin.buffered. now rewrite B,Bool.orb_true_r.
   - exists how. split; [exact (proj1 E)|]. destruct how; [exact I|exact R].
 Qed.
-Lemma direct : forall i D c how, BufferedOrigin.fixed_buffer c = true -> JointFamilies.DirectRow (extra:=extra) raw locate units relocate V providers start first i D c how.
+Lemma direct_access : forall i D c how,
+  (FixedActivation.entry (active_world V i D) (files i) c how -> DirectGrants.frame first (call_machine c) ->
+    BufferedAccess.ready (active_world V i D) (program (files i)) c /\ BufferedChildFixed.stores V D i (program (files i)) c) ->
+  JointFamilies.DirectRow (extra:=extra) raw locate units relocate V providers start first i D c how.
 Proof.
   intros i D c how FixedEntry p u j q site b xs m F thread d name A B w k child
     Entry Room Over Route Ask Account Reached.
   destruct Entry as (Called & _ & Source & Honest & _ & Anchor & Frame & Space & _).
-  destruct (source _ _ _ _ Source FixedEntry) as [Public Law].
+  destruct (FixedEntry Source Frame) as [Public Law].
   assert (Honest2 : honest (active_world V j d) (rt B)).
   { apply (Runtime i D c how p u j q d child Frame Called); [|exact Reached].
     destruct Ask as [Ord|[Buf Ask]].
@@ -102,6 +105,30 @@ Proof.
     unfold BufferedOrigin.lender at 2. rewrite Off. eapply StackWindow.child; [exact Fixed|rewrite StackWindow.machine_of_lender; exact (proj1 Anchor2)|exact Enter|exact Base|exact Less|].
     rewrite StackWindow.machine_of_lender.
     destruct Frame as [->|(_ & _ & [_ High] & _)]; lia.
+Qed.
+
+Lemma direct : forall i D c how, BufferedOrigin.fixed_buffer c = true -> JointFamilies.DirectRow (extra:=extra) raw locate units relocate V providers start first i D c how.
+Proof.
+  intros i D c how Fixed. apply direct_access. intros Entry _.
+  destruct (source _ _ _ _ Entry Fixed) as [Public Law].
+  exact (conj (BufferedAccess.ordinary _ _ _ Public) (or_introl Law)).
+Qed.
+
+(** The converted prefix and the original packet travel together.
+    The child gets the same stack loan as any other buffered call. *)
+Lemma converted i D c K ro site ys words rc :
+  FixedActivation.admission (at_file V start) (files start) first ->
+  PacketRoot.adapter c = true -> MissEntry.entry (active_world V i D) (program (files i)) c K ro site ys words rc ->
+  JointFamilies.DirectRow (extra:=extra) raw locate units relocate V providers start first i D c
+    (BufferedOrigin.packet ys (call_arguments c)).
+Proof.
+  intros Initial Test ((Parent & Label & _ & Public & Preserve & _) & _ & _ & _ & _ & _ & _ & _ & Upper & _ & _ &
+    (Low & Apart & Pages) & _ & Parents & _).
+  apply direct_access. intros _ Frame. split.
+  - assert (Buffered : BufferedOrigin.buffered c = true) by (unfold BufferedOrigin.buffered; now rewrite Test).
+    exact (conj Buffered (conj Preserve (conj (conj Low (conj Apart (conj Pages
+      (conj (BufferBody.arrays_at_entry _ _ _ Public) Upper)))) (conj (ex_intro _ K Parents) (or_intror (conj Label Public)))))).
+  - right. exists start,(files start),first. split; [exact Initial|]. destruct Frame as [Same|(_ & Same & _)]; congruence.
 Qed.
 End Image.
 End PrivateRoots.

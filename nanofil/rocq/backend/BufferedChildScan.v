@@ -1,6 +1,7 @@
 (** A buffered caller receives a buffer instead of stack arguments.
     Its entry still maps every word the collector reads while tracing
     a [[root]] through a suspended call. *)
+From Backend Require BufferedAccess.
 From Backend Require SelectAuxKeep BufferedBase BufferedScan FixedSender.
 From Stdlib Require Import List ZArith Lia.
 From Nanofil Require Import Term Maps Syntax Values Memory Semantics.
@@ -11,7 +12,7 @@ From Backend Require Import Plan Layout Regs Amd64Machine Amd64Word Amd64Memory 
 From Backend Require Import SelectCrossMap Amd64Step Amd64Layout Amd64Lowering.
 Local Open Scope Z_scope.
 Theorem cross_scan w md c v K m : let base := call_machine c in
-  validated md -> BufferedBase.ready w md c -> FixedSender.backed c v -> surviving base v -> metadata_kept w base v ->
+  validated md -> BufferedAccess.ready w md c -> FixedSender.backed c v -> surviving base v -> metadata_kept w base v ->
   limit base - stack_slack <= stack v <= stack base -> tls v = tls base ->
   rows w md base v (top v) -> mapped_slots w base K m v ->
   all_slots w K m v (tls v) (stack v+8) (top v) (saved_origin v) /\
@@ -20,15 +21,15 @@ Theorem cross_scan w md c v K m : let base := call_machine c in
 Proof.
   intros base Valid Ready Back Links Meta Range TLS Rows Slots.
   destruct Slots as (Pages & Words & Arrays & Protected).
-  destruct (BufferedBase.callers _ _ _ Ready) as [K0 Roots].
-  destruct (BufferedBase.limits _ _ _ Ready) as (_ & Sep & _).
+  destruct (BufferedAccess.callers _ _ _ Ready) as [K0 Roots].
+  destruct (BufferedAccess.limits _ _ _ Ready) as (_ & Sep & _).
   change (tls base + 24 <= limit base - stack_slack \/ stack base + 8 <= tls base) in Sep.
   assert (Shape : forall h, rows w md base v h -> covered_shape w base v (stack v+8) h (word_at v (h+8))).
   { intros h R. induction R as [|f pl rc s p Fn Plan Ctx NZ Origin Low High Tail IH].
     - destruct (outer_shape _ _ _ (proj1 (proj1 (proj1 (import_map _ _ _ _) Roots))) Links Pages Meta) as [Map Cover].
       split; [eapply lower_floor; [|exact Map]; unfold base in *; lia|exact Cover].
     - apply add_row; [exact NZ| |exact IH].
-      eapply BufferedScan.linked_row; [exact Valid|exact Fn|exact Plan|exact Ctx|exact Ready|exact Back|exact Origin|unfold base in *; lia|exact High|].
+      eapply BufferedScan.linked_row_access; [exact Valid|exact Fn|exact Plan|exact Ctx|exact Ready|exact Back|exact Origin|unfold base in *; lia|exact High|].
       unfold base,thread_reserve in *. lia. }
   destruct (Shape _ Rows) as [[End Frames] Cover].
   assert (Path : forall p o, linked_frame v (saved_origin v) p o -> frame_chain v (top v) (word_at v (top v+8)) p o).

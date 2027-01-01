@@ -1,6 +1,7 @@
 (** The callee subtracts its frame size before testing the stack limit.
     We must show that this subtraction cannot wrap, even when the
     caller has already reserved space for arguments on the stack. *)
+From Backend Require BufferedAccess.
 From Backend Require ViewTransport SelectImportPacket SelectStack DirectInventory BufferedOrigin
   BufferedChildFixed BufferedBase BufferedScan.
 From Stdlib Require Import List String ZArith Bool Lia.
@@ -12,7 +13,7 @@ From Backend Require Import DirectEntry.
 Import ListNotations.
 Local Open Scope Z_scope.
 Lemma room w md rt origin b xs m u k F pop depth : let c := invoke b xs m u k in
-  BufferedBase.ready w md origin -> honest w rt -> outer F = call_machine origin -> loan F = BufferedOrigin.lent origin -> entered F w c ->
+  BufferedAccess.ready w md origin -> honest w rt -> outer F = call_machine origin -> loan F = BufferedOrigin.lent origin -> entered F w c ->
   8 <= stack u -> limit u <= stack u + pop -> depth + pop <= stack_slack -> depth <= stack (call_machine c)+16.
 Proof.
   intros c Ready Honest Base Loan Enter Push Floor Fits.
@@ -41,7 +42,7 @@ Local Abbreviation id := (Fin.t count).
 Lemma cross i j D origin how A B site b xs m p u F thread D' name :
   let w := active_world V i D in let t := active_world V j D in let md := program B in
   let c := invoke b xs m u (address_of (addr A) (S p)) in
-  BufferedBase.ready w (program A) origin -> check V root j md = true -> built B -> DirectInventory.anchor w root origin -> honest w (rt A) ->
+  BufferedAccess.ready w (program A) origin -> check V root j md = true -> built B -> DirectInventory.anchor w root origin -> honest w (rt A) ->
   BufferedOrigin.direct_ask w A origin how site b xs m p u F thread D' name ->
   find_fn (env B) (site_name site) = Some (Semantics.Defined (callee b)) ->
   (exists sig x, fast_object (shared_world V) (site_name site) = Some (sig,x) /\
@@ -62,7 +63,7 @@ Proof.
        destruct Keep,Meta. split; congruence. }
   split.
   { apply (DirectInventory.static t md root origin Test); [split; [exact Limit|intros a H; apply Keep,Transfer,H]|].
-    intros o info Listed. apply (proj1 (proj2 (BufferedScan.origins _ _ _ Ready))). exact (ViewTransport.origin V D j i _ _ Listed). }
+    intros o info Listed. apply (proj1 (proj2 (BufferedScan.origins_access _ _ _ Ready))). exact (ViewTransport.origin V D j i _ _ Listed). }
   split; [exact (DirectInventory.fast t md root Test)|]. split; [exact (DirectInventory.imports t md root Test)|].
   split; [exact (DirectInventory.own t md root Test)|]. split.
   { assert (Cache : cache_state t (kept F) (call_memory c) (readonly F) (call_machine c)).

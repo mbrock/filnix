@@ -1,6 +1,7 @@
 (** The receiver can enter the adapter even when its caller also
     received a packet. The call supplies the [[root]]s; the loader
     need only describe the image. *)
+From Backend Require BufferedAccess.
 From Backend Require PacketAdmission SelectLibrary SelectStack PacketRoot PacketTransfer
   BufferedChildFixed BufferedChildCore BufferedOrigin BufferedBase.
 From Stdlib Require Import List String ZArith Lia Bool.
@@ -38,7 +39,7 @@ Proof.
     destruct (Abi.result_ret _) as [cl| |ks|]; try (destruct cl); try discriminate; cbn; auto. }
   assert (Same : limit (call_machine child) = limit u).
   { pose proof Enter as (_ & Low & _ & _ & Limit & Thread & _). rewrite Base in Limit,Thread.
-    destruct (BufferedChildFixed.limits _ _ _ _ _ _ Ready Honest (PacketTransfer.enter _ _ _ _ Enter) Base Loan)
+    destruct (BufferedChildFixed.limits _ _ _ _ _ _ (BufferedAccess.ordinary _ _ _ Ready) Honest (PacketTransfer.enter _ _ _ _ Enter) Base Loan)
       as (_ & _ & _ & Apart & _).
     change (outer F = call_machine c) in Base. cbn [PacketTransfer.erase outer] in Apart. rewrite Base in Apart.
     change (limit (push_address u k) = limit u). unfold limit. rewrite SelectStack.pushed_tls.
