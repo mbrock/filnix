@@ -76,9 +76,9 @@ Proof.
         destruct Room as (Range & Align & Limit & Low & Sep & Access).
         left. left. fold (stack u). rewrite wrap_small; [unfold stack_slack; lia|]. pose proof (get_reg_range S64 RSP u). unfold stack in *. lia.
     + intros t Accepted _. exists l. split; [apply OpenLocated.lift_run,rt_refl|]. apply as_tree. exact (Continue t (Resume t Accepted)).
-  - destruct Kind as [Data|Fn].
+  - destruct (RootFunction.classify _ _ _ n Ready Kind) as [[Data Row]|Fn].
     + destruct Room as (Range & Align & Limit & Low & Sep & Access).
-      exact (RootData.call w md a m ge rep c l p u n K ro arr Ready Honest ltac:(exists os; auto) Out Env Data Reach At Away Missing (conj Low (proj2 Range)) Align State Roots Continue).
+      exact (RootData.call w md a m ge rep c l p u n K ro arr Ready Honest ltac:(exists os; auto) Out Env Data Row Reach At Away Missing (conj Low (proj2 Range)) Align State Roots Continue).
     + exact (RootFunction.call w md a m ge rep c l p u n K ro arr Ready Honest Fn Function At Away Missing Room State Roots Keep Continue).
 Qed.
 

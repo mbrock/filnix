@@ -1,14 +1,14 @@
 (** This variant of [JointFiles] copies the leaf's address in a variadic
-    function without calling the leaf. The loader supplies the leaf's [[getter]],
-    but the packet entry rule would require a live data object instead. *)
+    function without calling the leaf. The loader must still supply the
+    leaf's [[getter]] and agree with the IR about its address. *)
 From Stdlib Require Import List String Bool ZArith.
 From Stdlib Require Fin.
 From Nanofil Require Import Term Syntax Semantics ExternalMachine.
 From Backend Require Import Asm Layout Regs Amd64Word Amd64Machine Amd64Flow Amd64File Amd64Compiled
   Amd64AuditCompiler Gimso SelectTerms SelectRep SelectRuntime SelectCrossEdge FunctionImage ImageViews
-  SelectDriver JointFiles.
+  JointFiles.
 From Backend Require Joint JointWorld ResolutionControl Resolution Placement ImageBuild ImageEnvironment
-  ImageLines PacketManifest DirectEntry Ownership PacketRoot DirectFrame SelectScope ImageLocalBindings
+  ImageLines PacketManifest DirectEntry Ownership DirectGetter
   DirectManifest NextChoice SelectReturn LockHeap.
 Import ListNotations.
 Local Open Scope string_scope.
@@ -51,7 +51,6 @@ Definition objects := firstn 2 JointFiles.objects ++
 Definition labels (_:nat) := List.concat locals ++ [("filc_free_singleton",2048);("filc_current_marking_state",32);(impl,8193);("pizlonated_inner",8194)].
 Definition T := ImageEnvironment.Table labels objects (fun _ _ n => n) fast (fun _ => false) (fun _ => origins) 2064.
 Definition patch i := if Nat.eqb i 1 then [("pizlonated_leaf",at_label 3 "pizlonated_leaf")] else JointFiles.patch i.
-Definition provide (i:Fin.t 4) n := Fin.eqb i vi && name_eqb n leaf.
 Definition locate := Ownership.locate 4 points 0.
 Definition relocate i := Resolution.resolve T patch (Ownership.number 4 i).
 Lemma accepted : ImageBuild.check T 0 source lines points 4 = true.
@@ -71,34 +70,30 @@ Definition initial := fold_right (fun r m => Amd64Memory.write_at S64 m (fst r) 
 Definition first := mkFunctionCall (impl_symbol 1 "root") Body.main [] PublishedData.memory
   (mkMachine (regs ArenaEntry.s) (fun _ => false) initial (fun x => x <? 2^47-16)).
 
-(** Keep the old file test here so that a refusal in an unrelated
-    check cannot make the regression pass. *)
-Definition previous i := let A := image i in let md := program A in
-  negb (below i && Joint.has raw view providers i) &&
-  match force_pieces (module_code_allocated md) with
-  | Some os => (DirectFrame.flat md (fun _ => true) ||
-      (SelectScope.closed_calls md (fun _ => true) && ImageLocalBindings.checked md (code A) (fun _ => true))) &&
-      all_in_family (Joint.selected raw units view providers locate relocate library provide below i os) md
-  | None => false end.
-Example refused :
+Definition provide := DirectGetter.provided image locate relocate view.
+Example copied_function :
   Resolution.check T 0 lines points 4 ResolutionControl.same patch choose = true /\
   Placement.check T 0 source lines points 4 ResolutionControl.same (Resolution.resolve T patch) [] = true /\
   PacketManifest.providers_ok raw units view providers locate relocate = true /\
   forallb (fun i => DirectEntry.check view first i (program (image i))) (Ownership.enumerate 4) = true /\
   locate (SelectReturn.caller_pc (call_machine first)) = None /\
-  forallb previous (Ownership.enumerate 4) = true /\
-  Joint.packet_values (at_file view vi) (source 1) = false /\
-  Joint.JointChecked raw units view providers locate relocate library provide below = false.
-Proof. do 7 (split; [vm_compute; reflexivity|]); vm_compute; reflexivity. Qed.
+  provide vi leaf = true /\
+  Joint.JointChecked raw units view providers locate relocate library provide below = true.
+Proof. do 6 (split; [vm_compute; reflexivity|]); vm_compute; reflexivity. Qed.
 
-Lemma impossible D c : ~ PacketRoot.Generic.ready (active_world view vi D) (source 1) c.
+(** Removing only the evidence for the copied address must still
+    make the checker reject the same image. *)
+Example missing_provider :
+  Joint.JointChecked raw units view providers locate relocate library
+    (fun i n => provide i n && negb (Fin.eqb i vi && name_eqb n leaf)) below = false.
+Proof. vm_compute. reflexivity. Qed.
+
+Lemma only_copied : value_only_import (source 1) leaf.
 Proof.
-  assert (Copy : value_only_import (source 1) leaf).
-  { split; [|repeat split]. exists CopyLeaf.varg,(hd (mkBlock (TAtom "entry") [] [] JRetVoid)
-      (fn_blocks CopyLeaf.varg)),(TAtom "fn"). repeat split; cbn; tauto. }
-  intro Ready. destruct (PacketRoot.Generic.initial_imported_value _ _ _ Ready _ Copy) as (g & flag & o & Row & _).
-  discriminate.
+  split; [|repeat split]. exists CopyLeaf.varg,(hd (mkBlock (TAtom "entry") [] [] JRetVoid)
+    (fn_blocks CopyLeaf.varg)),(TAtom "fn"). repeat split; cbn; tauto.
 Qed.
 Print Assumptions accepted.
-Print Assumptions refused.
-Print Assumptions impossible.
+Print Assumptions copied_function.
+Print Assumptions missing_provider.
+Print Assumptions only_copied.

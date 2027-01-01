@@ -62,8 +62,7 @@ Theorem cross_packet i j src md o F c thread D caller_rt args pl rc :
   (forall n g sig, local_fast md n g sig -> exists entry, fast_object dst n = Some (sig,entry)) ->
   (forall n, outside_name md n -> imported dst n = true /\ exists b, function_lower dst n = Some b) ->
   (forall n lk a items, In (IData n lk a items) md -> existsb (name_eqb n) (imported_data_names dst) = false) ->
-  (forall n, value_only_import md n -> exists g flag obj, imported_data dst n = Some (g,flag) /\
-    object_region (global_id (payload_base g)) (m_regions (call_memory c)) = Some obj /\ r_kind obj = GlobalData /\ r_life obj = Live) ->
+  value_imports dst md c ->
   local_requirements dst md c -> In (IFunc f) md -> PacketRoot.adapter c = true -> local_objects f = [] ->
   In (fn_ret f) [RVoid;RClass Syntax.W;RClass L;RClass P] -> SelectNamedTarget.separate f = true ->
   SelectFunctionGet.function_ok md (fn_name f) = true -> function_lower dst (fn_name f) = Some (get_reg S64 RSI v) ->

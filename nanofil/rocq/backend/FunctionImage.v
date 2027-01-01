@@ -495,8 +495,7 @@ Definition generic_static W B origin child :=
   let md := program B in let s := call_machine origin in
   static_link W md s (limit s) /\
   (forall n lk a items, In (IData n lk a items) md -> existsb (name_eqb n) (imported_data_names W) = false) /\
-  (forall n, value_only_import md n -> exists g flag obj, imported_data W n = Some (g,flag) /\
-    object_region (global_id (payload_base g)) (m_regions (call_memory child)) = Some obj /\ r_kind obj = GlobalData /\ r_life obj = Live) /\
+  value_imports W md child /\
   adapter_link W B (call_function child) /\
   local_requirements W md child /\
   (forall n g sig, local_fast md n g sig -> exists entry, fast_object W n = Some (sig,entry)) /\

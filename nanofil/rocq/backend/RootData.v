@@ -21,6 +21,7 @@ Theorem call {E : OpenIR.effect} {result : FileCall.exit_contract} w md {rt os}
   let d := PacketTransfer.physical c in let s := call_machine c in let name := getter_symbol (name_text n) in
   PacketRoot.Generic.ready w md c -> honest w rt -> compiles_to_amd64 md (output_lines os) ->
   returns_outside a c /\ RootKind.support w md os a mode c -> environment_of md rt ge -> value_only_import md n ->
+  (exists g flag, imported_data w n = Some (g,flag)) ->
   reaches mode c pc u -> nth_error (output_lines os) pc = Some (ins0 "call" [plt name]) ->
   stays mode (ins0 "call" [plt name]) u -> label_pc (output_lines os) name = None ->
   limit s <= stack u <= stack s -> stack u mod 16 = 0 ->
@@ -28,8 +29,7 @@ Theorem call {E : OpenIR.effect} {result : FileCall.exit_contract} w md {rt os}
   (forall t, SelectGetterRoots.getter_return w md ge d n u l K ro t ->
     run (cuts os md (S pc)) l (S pc) t) -> run false l pc u.
 Proof.
-  intros run d s name Ready H Comp [Out Sites] Env Value Reach Here Route External Range Align State Roots Next.
-  destruct (PacketRoot.Generic.initial_imported_value _ _ _ Ready n Value) as (g & flag & obj & Row & _).
+  intros run d s name Ready H Comp [Out Sites] Env Value (g & flag & Row) Reach Here Route External Range Align State Roots Next.
   pose proof Roots as (Thread & Free & Frame & _ & _ & Prefix & _ & Live).
   assert (Site : data_getter_site w d name u).
   { split; [exact (classified _ _ _ _ Row)|]. split; [exact Range|now split]. }

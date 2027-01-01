@@ -75,9 +75,9 @@ Proof.
     destruct (Term.lookup _ _) as [[v cap]|]; [|discriminate]. destruct cap; try discriminate.
     rewrite !andb_true_iff,Z.eqb_eq in Agree. destruct Agree as [[_ ->] NameEq]. apply term_eqb_eq in NameEq. now subst. }
   destruct (SelectRun.leaves (policy_of m) line u) eqn:Away.
-  2: { destruct Kind as [Data|Fn].
+  2: { destruct (RootFunction.classify _ _ _ n Ready Kind) as [[Data Row]|Fn].
     - destruct Room as (Range & Align & Limit & Low & Sep & Access).
-      exact (RootData.call (E:=E) (result:=result) w md a m ge rep c l p u n K ro arr Ready Honest ltac:(exists os; auto) Out Env Data Reach At Away Missing (conj Low (proj2 Range)) Align State Roots Continue).
+      exact (RootData.call (E:=E) (result:=result) w md a m ge rep c l p u n K ro arr Ready Honest ltac:(exists os; auto) Out Env Data Row Reach At Away Missing (conj Low (proj2 Range)) Align State Roots Continue).
     - exact (RootFunction.call w md a m ge rep c l p u n K ro arr Ready Honest Fn Function At Away Missing Room State Roots Keep Continue). }
   assert (Send : exists accept, SelectRun.request (policy_of mode) c p line u accept /\
     forall t, accept t -> SelectGetterRoots.getter_return w md ge (PacketTransfer.physical c) n u l K ro t).

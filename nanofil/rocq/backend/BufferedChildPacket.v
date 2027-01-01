@@ -73,7 +73,7 @@ Proof.
     - apply (DirectInventory.static t (program B) first c Test); [split; [exact Limit|intros a H; apply Keep,Transfer,H]|].
       intros o info Listed. apply (proj1 (proj2 (BufferedScan.origins_access _ _ _ Public))). exact (ViewTransport.origin V D j i _ _ Listed).
     - split; [exact (DirectInventory.own t (program B) first Test)|]. split.
-      + exact (JointValues.imported_value raw locate units relocate V providers library provide mark first j d child (proj1 Pass) Inventory InG Var Globals).
+      + exact (JointValues.imported_value files V first j d child Test Globals).
       + split; [exact (Adapter d)|]. split; [exact (requirements files V j d child (Laws j) InG Room)|].
         split; [exact (DirectInventory.fast t (program B) first Test)|exact (DirectInventory.imports t (program B) first Test)]. }
   split.

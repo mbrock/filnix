@@ -126,9 +126,7 @@ Record ready (w : world) md c : Prop := {
   (** The link must supply a function for every direct outside call.
       A data definition in another file cannot satisfy this requirement. *)
   initial_import : forall n, outside_name md n -> imported w n = true /\ exists b, function_lower w n = Some b;
-  initial_imported_value : forall n, value_only_import md n -> exists g flag obj,
-    imported_data w n = Some (g,flag) /\ object_region (global_id (payload_base g)) (m_regions (call_memory c)) = Some obj /\
-    r_kind obj = GlobalData /\ r_life obj = Live;
+  initial_imported_value : value_imports w md c;
   private_stable : forall v t m, represents_memory w v m -> private_change (call_machine c) v t ->
     represents_memory w t m /\
     lock_state w (bytes t) (tls (call_machine c)) = lock_state w (bytes v) (tls (call_machine c));

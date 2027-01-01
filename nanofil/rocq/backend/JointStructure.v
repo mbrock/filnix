@@ -415,7 +415,6 @@ End Compiled.
     decides which files may keep local objects across calls. *)
 Definition bindings :=
   (protected_leaf i = true -> Joint.has raw V providers i = false) /\
-  Joint.packet_values (at_file V i) md = true /\
   (forall x, In x (items md) -> fam_variadic md x = true -> local i os x = true) /\
   forall x, In x (items md) -> needs_route x = true -> route x.
 

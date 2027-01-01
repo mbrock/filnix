@@ -92,7 +92,7 @@ Proof.
   - exact (functions _ _ _ _ Static).
   - exact (BufferedOrigin.fast_names _ _ _ Laws).
   - exact (BufferedOrigin.imports _ _ _ Laws).
-  - rewrite Mem. exact (BufferedOrigin.imported_values _ _ _ Laws).
+  - unfold value_imports. rewrite Mem. exact (BufferedOrigin.imported_values _ _ _ Laws).
   - intros v t mem H C. fold u. rewrite TLS. exact (entry_stable _ _ _ Stable _ _ _ H (private_inside _ _ _ _ _ Entry C)).
   - fold u. rewrite TLS. exact (BufferedOrigin.scalar _ _ _ Laws).
   - fold u. rewrite TLS. exact (BufferedOrigin.pointer _ _ _ Laws).

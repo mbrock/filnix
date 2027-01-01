@@ -12,11 +12,26 @@ From Backend Require PacketRoot PacketTransfer ProviderLoan BufferEntry ColdOrig
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope Z_scope.
+
+(** A direct call fixes the kind of its target. For a name that the
+    file only copies, the entry inventory tells the [[getter]] which
+    kind of pointer to return. *)
+Lemma classify w md c n : PacketRoot.Generic.ready w md c -> value_only_import md n \/ outside_name md n ->
+  (value_only_import md n /\ exists g flag, imported_data w n = Some (g,flag)) \/
+  (imported w n = true /\ exists b, function_lower w n = Some b).
+Proof.
+  intros Ready [Value|Outside].
+  - destruct (PacketRoot.Generic.initial_imported_value _ _ _ Ready n Value) as [(g & flag & obj & Row & _)|Fn].
+    + left. split; [exact Value|now exists g,flag].
+    + now right.
+  - right. exact (PacketRoot.Generic.initial_import _ _ _ Ready n Outside).
+Qed.
+
 Theorem call {E : OpenIR.effect} {result : FileCall.exit_contract} w md {rt os}
     (a : addresses rt (output_lines os)) (mode : routing a) ge rep c l pc u n K ro arrays :
   let run := run_by mode (OutsideStep:=E) BufferEntry.owned result ge (layout_of md) (cuts os md) rep c in
   let d := PacketTransfer.physical c in let s := call_machine c in let name := getter_symbol (name_text n) in
-  PacketRoot.Generic.ready w md c -> honest w rt -> outside_name md n ->
+  PacketRoot.Generic.ready w md c -> honest w rt -> (imported w n = true /\ exists b, function_lower w n = Some b) ->
   (forall b, function_lower w n = Some b -> Term.lookup n (ge_globals ge) = Some (mkPtr b (Fn n))) ->
   nth_error (output_lines os) pc = Some (ins0 "call" [plt name]) ->
   stays mode (ins0 "call" [plt name]) u -> label_pc (output_lines os) name = None ->
@@ -25,8 +40,7 @@ Theorem call {E : OpenIR.effect} {result : FileCall.exit_contract} w md {rt os}
     (forall x, ~ (limit s - stack_slack <= x < stack u) -> bytes t x = bytes u x) -> intact w d u t) ->
   (forall t, getter_return w md ge d n u l K ro t -> run (cuts os md (S pc)) l (S pc) t) -> run false l pc u.
 Proof.
-  intros run d s name Ready H Outside Lookup Here Route External (Range & Align & Limit & Low & Sep & Access) State Roots Keep Next.
-  destruct (PacketRoot.Generic.initial_import _ _ _ Ready n Outside) as (Import & b & Row).
+  intros run d s name Ready H (Import & b & Row) Lookup Here Route External (Range & Align & Limit & Low & Sep & Access) State Roots Keep Next.
   pose proof (history_at _ _ _ _ _ _ _ _ State) as Hist.
   destruct (external_get _ _ H n b u _ Import Row Hist Align ltac:(lia) (Access 8 ltac:(now left)))
     as (t & Call & Map & Bytes & Saved & AX & DX).
