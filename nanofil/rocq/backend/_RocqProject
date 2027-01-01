@@ -3299,5 +3299,7 @@ SelectChoice.v
 SelectChoiceItems.v
 ScalarInventory.v
 ScalarInventoryControl.v
+ScalarFrame.v
+ScalarFrameControl.v
 SelectResidual.v
 SelectDischarge.v
