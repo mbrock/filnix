@@ -52,14 +52,14 @@ Local Ltac stay := exists l; split; [apply rt_refl|]; left; split; [reflexivity|
 (** The two memory accesses are the push below RSP and the read of
     the limit through the original RSI. The frame's separation from
     the thread ensures that the push cannot change the comparison. *)
-Theorem prefix {result : FileCall.exit_contract} rc pl n post tail pc :
+Theorem checked_prefix {result : FileCall.exit_contract} rc pl n post tail pc :
   let s := entry c in let f := call_function c in
   pl_return pl = Buffer n -> 0 <= depth rc -> fits_signed S32 (depth rc) = true ->
   depth rc + 8 <= stack s -> stack s + 8 <= size_modulus S64 -> tls s + 24 <= size_modulus S64 ->
-  limit s < stack s - 8 - depth rc ->
+  limit s - stack_slack + 8 <= stack s ->
   (tls s + 24 <= stack s - 8 \/ stack s + 8 <= tls s) ->
   (forall x, (stack s - 8 <= x < stack s \/ tls s <= x < tls s + 8) -> mapped s x = true) ->
-  (forall u, opened rc s u -> fragment result a (B.view c) ge lo post tail (7 + pc) l u) ->
+  (forall u, limit s < stack s - 8 - depth rc -> opened rc s u -> fragment result a (B.view c) ge lo post tail (7 + pc) l u) ->
   fragment result a (B.view c) ge lo post (firstn 7 (rentry_lines rc (entry_plan f pl)) ++ tail)
     pc l (call_machine c).
 Proof.
@@ -68,7 +68,7 @@ Proof.
   { unfold entry_plan,share_param_lowers. destruct (shared_flights f); exact Large. }
   destruct (taken_facts (call_machine c)) as (Sp & Th & Bp & Bytes & Maps).
   unfold s,entry,limit in Room,High,Top,Enough,Apart,Map.
-  rewrite Sp in Room,High. rewrite Th in Top. rewrite Sp,Th,Bytes in Enough.
+  rewrite Sp in Room,High. rewrite Th in Top. rewrite Sp,Th,Bytes in Enough. unfold stack_slack in Enough.
   rewrite Sp,Th in Apart. rewrite Sp,Th,Maps in Map. unfold stack in *.
   pose proof (get_reg_range S64 RSI (call_machine c)) as Thread.
   unfold rentry_lines. rewrite Ret. cbn [entry_regs_shift firstn app]. unfold ins,ins0. fold (depth rc).
@@ -89,11 +89,29 @@ Proof.
   lazymatch op with Some ?base => run base end. stay. simplify.
   run Overflow.
   match goal with |- context [if ?condition then _ else _] => destruct condition eqn:Safe end.
+  { exact I. }
+  stay. apply Rest.
   { unfold condition_holds in Safe. erewrite flags_set_flags_defined in Safe by reflexivity.
     rewrite Z.add_0_r, read_write_at_apart in Safe by (cbn; lia).
-    apply Bool.negb_true_iff,Z.ltb_ge in Safe. lia. }
-  stay. apply Rest. constructor; try reflexivity; unfold pushed,at_slot,stack,s,entry,taken; intros;
+    apply Bool.negb_false_iff,Z.ltb_lt in Safe. unfold s,entry,limit,stack. rewrite Sp,Th,Bytes. exact Safe. }
+  constructor; try reflexivity; unfold pushed,at_slot,stack,s,entry,taken; intros;
     try match goal with r : gpr |- _ => destruct r; try contradiction end; simplify; reflexivity.
+Qed.
+
+Lemma prefix {result : FileCall.exit_contract} rc pl n post tail pc :
+  let s := entry c in let f := call_function c in
+  pl_return pl = Buffer n -> 0 <= depth rc -> fits_signed S32 (depth rc) = true ->
+  depth rc + 8 <= stack s -> stack s + 8 <= size_modulus S64 -> tls s + 24 <= size_modulus S64 ->
+  limit s < stack s - 8 - depth rc ->
+  (tls s + 24 <= stack s - 8 \/ stack s + 8 <= tls s) ->
+  (forall x, (stack s - 8 <= x < stack s \/ tls s <= x < tls s + 8) -> mapped s x = true) ->
+  (forall u, opened rc s u -> fragment result a (B.view c) ge lo post tail (7 + pc) l u) ->
+  fragment result a (B.view c) ge lo post (firstn 7 (rentry_lines rc (entry_plan f pl)) ++ tail)
+    pc l (call_machine c).
+Proof.
+  intros s f Ret Pos Fits Room High Top Enough Apart Map Rest.
+  exact (checked_prefix rc pl n post tail pc Ret Pos Fits Room High Top
+    ltac:(fold s; unfold stack_slack; lia) Apart Map (fun u _ => Rest u)).
 Qed.
 End Prefix.
 

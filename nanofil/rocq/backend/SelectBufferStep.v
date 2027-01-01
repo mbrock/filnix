@@ -119,6 +119,7 @@ Theorem ordinary r lend hs from next :
   exists vals t events, Semantics.step ge cfg = return_step cfg (Rets vals) /\
     run_from rt hs (rpjump_lines rc from next (PReturnBuffer sent)) 0 None u =
       Some (Returned (SelectReturn.caller_pc s),t,events) /\
+    SelectBufferRet.delivered (SelectRuntime.function_lower r) K ro m c n u rc lend t (Rets vals) /\
     SelectBuffer.reply (SelectRuntime.function_lower r) K ro m c n (SelectReturn.caller_pc s) t (Rets vals).
 Proof.
   intros Init State Roots Area Safe Upper Layout Fits Loan Map Frame.

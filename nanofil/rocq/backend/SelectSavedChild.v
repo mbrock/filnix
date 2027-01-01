@@ -9,7 +9,7 @@ From Backend Require Import Asm Plan Abi Layout Emit Regs Amd64Word Amd64Memory 
   Located LocatedAllocation LocatedNeed Gimso SelectTerms SelectRep SelectFile SelectFragment SelectStack
   SelectReturn SelectEntry SelectInstall SelectHomes SelectDriver SelectInv SelectMap SelectRetained
   SelectCall ResultArea ResultExit SelectBuffer SelectRuntime SelectCopy SelectWindows SelectLayout Fuse Amd64LoopGuard.
-From Backend Require SelectSavedBody SelectSavedBuffer SelectSavedSend SelectSavedMap SelectSavedSuspend
+From Backend Require SelectSavedBody SelectSavedBuffer SelectSavedSend SelectSavedMap SelectSavedSuspend SelectSavedOpen
   SelectSuspended SelectPoll SelectFamilies SelectMapEntry SetjmpExit LocatedLive SelectForwardWindow ResultRow.
 Import ListNotations.
 Local Open Scope list_scope.
@@ -40,22 +40,25 @@ Qed.
 Lemma space w md outer c n lend ro rc : let s := entry c in let o := call_machine outer in
   ready w md outer -> backed outer s -> loan lend c n -> base c <= stack o ->
   limit s = limit o -> tls s = tls o -> stack s mod 16 = 8 -> 0 <= depth rc ->
-  limit s < stack s - 8 - depth rc ->
-  frame_space (function_lower w) (CallBounds (depth rc + 8 + 16) []) (D.bank c ro).
+  stack s + 8 <= size_modulus S64 /\ tls s + 24 <= size_modulus S64 /\
+  backing (limit s - stack_slack) (D.bank c ro) /\
+  (limit s < stack s - 8 - depth rc ->
+    frame_space (function_lower w) (CallBounds (depth rc + 8 + 16) []) (D.bank c ro)).
 Proof.
-  intros s o Ready Back Loan Upper Limit TLS Align Pos Room.
+  intros s o Ready Back Loan Upper Limit TLS Align Pos.
   destruct (ready_at _ _ _ Ready) as [(_ & spec & env & _ & _ & _ & Init & (Layout & _ & _ & Low & Apart & Map) & _) _].
   pose proof (FileCall.entry_top Layout) as High. pose proof (FileCall.entry_thread_top Layout) as Top.
   unfold Amd64AuditWorld.sp,Amd64AuditWorld.thread in *. rewrite <- Init in High,Top,Low,Apart,Map.
   fold o (stack o) (tls o) in High,Top,Low,Apart,Map.
   pose proof (SelectBuffer.placement _ _ _ Loan) as Place. fold s in Place.
   pose proof (proj1 (packet_range n (incoming_words c))).
-  unfold frame_space,backing. split.
+  assert (Map' : backing (limit s - stack_slack) (D.bank c ro)).
+  { unfold backing,Amd64AuditWorld.sp,Amd64AuditWorld.thread. cbn [D.bank initial]. fold s (stack s) (tls s). repeat split; try lia.
+    intros x X. rewrite Back; [apply Map; lia|]. destruct X; [apply SelectPoll.lent_stack; fold o; lia|right; left; fold o; lia]. }
+  split; [lia|]. split; [lia|]. split; [exact Map'|]. intro Room. split.
   - constructor; unfold Amd64AuditWorld.sp,Amd64AuditWorld.thread; cbn [D.bank initial stack_depth root_registers]; fold s (stack s) (tls s);
-      unfold stack_slack in *; try lia; try contradiction.
-    all: intros r Bad; contradiction.
-  - unfold Amd64AuditWorld.sp,Amd64AuditWorld.thread. cbn [D.bank initial stack_depth]. fold s (stack s) (tls s). repeat split; try lia.
-    intros x X. rewrite Back; [apply Map; lia|]. destruct X; [apply SelectPoll.lent_stack; fold o; lia|right; left; fold o; lia].
+      unfold stack_slack in *; try lia. intros r Bad. contradiction.
+  - split; [change (limit s < stack s - (depth rc + 8 + 16) + 16); lia|exact Map'].
 Qed.
 
 (** After the last move we read the allocated homes, rather than
@@ -84,13 +87,14 @@ Definition child (result : FileCall.exit_contract) w md os rt (a : addresses rt 
     outer l parent u K ro arrays rc c n ws site i p r next :=
   let o := call_machine outer in let s := entry c in let g := call_function c in
   let dst := start os (Item i g p r Entry) in let grant := fun x => stack u - buffer_bytes n <= x < stack u in
+  0 <= n /\ ResultArea.packet n ws = ResultArea.packet n (incoming_words c) /\
   loan grant c n /\ stack s mod 16 = 8 /\ limit s = limit o /\ tls s = tls o /\
   paired (D.bank c ro) (D.lower w c K ro) (D.actual g n) (bindings g (call_arguments c)) /\
-  (exists v ls, passes a (SelectSavedSend.setup rc n ws) u v /\
-    suspended md o (lc_callers l) parent u ls rc (push_address (taken v) (address_of a (S site))) s /\
+  (exists v ls, passes a (SelectSavedSend.setup rc n ws) u v /\ area_passed rc n ws u v /\ enters v (call_machine c) /\
+    suspended md o (lc_callers l) parent u ls rc s s /\
     chain md o (lc_callers next) (push_address (taken v) (address_of a (S site))) s (frame_link rc parent::ls) /\
     Forall2 (SelectSuspended.caller md rt s) (lc_callers next) (frame_link rc parent::ls)) /\
-  (limit s < stack s - 8 - depth r ->
+  (depth r + 8 <= stack s ->
     fragment result a outer ge (layout_of md) (fun dest after t => dest = None /\ after = next /\
       mapped t = mapped s /\ untouched s t /\ origin_set rt g r s t /\ SelectRep.active md s next t /\
       SetjmpExit.returns_at r s t (base c) /\ exit_area r s t /\ backed outer t /\
@@ -132,14 +136,26 @@ Proof.
     Fn Store Suffix Mem N Small Packet (v & Run & Decode & Step) Pair Member Plain Low Alloc Ret Blocks Fits Image Test Origin Params Free Check.
   destruct (SelectSavedSend.send w md os rt a outer l parent u K ro arrays pl rc lf pd c n ws v (fun _ => false) site
     (fn_name g) tag dst V Ready Honest State Back Heap Slots Caller Plan Ctx Framed Fn Store Suffix Mem N Small Packet
-    Run Decode (Step _)) as ((ls & Saved & Chain & Count) & Links & Back' & Kept & Loan & Upper & Limit & TLS & Scan & Old & Meta & Align).
+    Run Decode (Step _)) as ((ls & Saved & Chain & Count) & Links & Back' & Kept & Loan & Upper & Limit & TLS & Scan & Old & Meta & Passed & Entered & Floor & Align).
   pose proof (received w md outer l u c n K ro Live Meta Pair) as Args.
+  split; [exact N|]. split; [exact Packet|].
   split; [exact Loan|]. split; [exact Align|]. split; [exact Limit|]. split; [exact TLS|]. split; [exact Args|].
-  split; [exists v,ls; auto|]. intro Room.
+  split; [exists v,ls; auto 8|]. intro Range.
   destruct (base_bounds _ _ (context_frame _ _ _ _ _ V Member Low Alloc)) as [Cnt Bound]. fold (depth r) in Bound.
+  destruct (space w md outer c n grant ro r Ready Back' Loan Upper Limit TLS Align ltac:(lia)) as (High & Top & Map0 & Space).
+  destruct (Z_lt_ge_dec (limit s) (stack s - 8 - depth r)) as [Room|Overflow].
+  2: { refine (SelectSavedMap.lift a result outer (B.view c) ge (layout_of md) _ _ (rentry_lines r (entry_plan g p)) dst next (call_machine c)
+         (SelectSavedMap.outer_owned _ _ _ _ Loan Upper Limit TLS ltac:(lia)) (fun _ _ _ H => H) _).
+       rewrite <- (firstn_skipn 7 (rentry_lines r (entry_plan g p))).
+       destruct Map0 as (_ & Apart & Map0).
+       change (tls s + 24 <= limit s - stack_slack \/ stack s + 8 <= tls s) in Apart. fold s in Floor.
+       apply (SelectSavedOpen.checked_prefix a c ge (layout_of md) next r p n _ _ dst Ret ltac:(lia) Fits Range High Top Floor).
+       - fold s. lia.
+       - intros x X'. apply Map0. change (limit s - stack_slack <= x < stack s + 8 \/ tls s <= x < tls s + 24). fold s in X'. lia.
+       - intros t Good. fold s in Good. lia. }
   assert (Prep : D.prepared w grant md c n K ro p r).
   { split; [exact V|]. split; [exact Member|]. split; [exact N|]. split; [exact Ret|]. split; [exact Loan|]. split; [exact Args|].
-    exists (fun _ => CNone),[]. exact (space w md outer c n grant ro r Ready Back' Loan Upper Limit TLS Align ltac:(lia) Room). }
+    exists (fun _ => CNone),[]. exact (Space Room). }
   destruct (In_nth_error _ _ Member) as (j & At).
   assert (X : In (Item j g p r Entry) (items md)).
   { apply item_origin. exists j,g,p,r. split; [exact At|]. split; [exact Plain|]. split; [exact Low|]. split; [exact Alloc|now left]. }

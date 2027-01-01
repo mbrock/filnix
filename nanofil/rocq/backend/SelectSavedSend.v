@@ -83,13 +83,14 @@ Theorem send w md os rt (a : addresses rt (output_lines os)) outer l parent u K 
   packet n ws = packet n (incoming_words c) -> passes a (setup rc n ws) u v ->
   file_decode (output_lines os) (area_call g sig) = Some (Direct dst) ->
   file_step a h pc (area_call g sig) v = Some (Go dst,call_machine c) ->
-  (exists ls, suspended md o cs parent u ls rc t s /\
+  (exists ls, suspended md o cs parent u ls rc s s /\
     chain md o ((lf,pd)::cs) t s (frame_link rc parent::ls) /\
     Forall2 (SelectSuspended.caller md rt s) ((lf,pd)::cs) (frame_link rc parent::ls)) /\
   callers_linked w o s s /\ backed outer s /\ retained_on w md outer l s K ro arrays /\
   loan grant c n /\ base c <= stack o /\ limit s = limit o /\ tls s = tls o /\
   scan_shape w s (tls s) (stack s+8) (top_link s s) (SelectRuntime.word_at s (top_link s s+8)) /\
-  mapped_slots w o K (call_memory c) s /\ SelectRuntime.metadata_kept w u s /\ stack s mod 16 = 8.
+  mapped_slots w o K (call_memory c) s /\ SelectRuntime.metadata_kept w u s /\
+  area_passed rc n ws u v /\ enters v (call_machine c) /\ limit s - stack_slack + 8 <= stack s /\ stack s mod 16 = 8.
 Proof.
   intros o f cs s t grant Valid Ready Honest State Back Heap Slots Member Plan Ctx Framed Fn Store Suffix Mem N Small Packet Run Decode Step.
   destruct (suspended_at _ _ _ _ _ _ _ _ State) as (ls & Chain & Parents).
@@ -150,11 +151,19 @@ Proof.
   { rewrite Mem. refine (SelectMapActive.push_map w md os rt a outer parent l u K ro arrays s Valid Ready
       (SelectRuntime.linked_origins _ _ Honest) Back Member State Heap Slots Map Meta _ (fun x X _ => Same x (or_intror X))).
     apply read_at_agree. intros i I. cbn in I. apply Same. lia. }
+  assert (Actual : suspended md o cs parent u ls rc s s).
+  { destruct At as (Tail & Intact & Order & Old & Slots' & Th & Link' & BP & Saves).
+    split; [exact Tail|]. split; [exact Intact|]. split; [now rewrite <- SP'|].
+    split; [now rewrite <- Bytes|]. split; [exact Slots'|]. split; [congruence|].
+    split; [unfold top_link; now rewrite <- Bytes|].
+    unfold s,entry. rewrite Push. split; [exact BP|]. intros r I. specialize (Saves r I). destruct r; exact Saves. }
   split; [exists ls; auto|]. split; [exact Linked|]. split; [exact Back'|]. split; [exact New|].
   split; [exact Loan|]. split.
   - specialize (Bounds (base c) ltac:(unfold SelectBuffer.area,SetjmpResult.space; lia)). lia.
   - split; [exact Limit|]. split; [exact TLS|]. split.
     2: { split; [exact Keep|]. split; [exact Meta|].
+         split; [exact Passed|]. split; [exact Entered|]. split.
+         { unfold stack_slack,buffer_bytes,round16,packet,stack_bytes,sixteen in Small,SP |- *. lia. }
          assert (Align : stack u mod 16 = 0).
          { rewrite (proj1 (proj2 Frame)). unfold at_slot.
            rewrite Zminus_mod,(SelectPollLayout.aligned _ _ _ _ Ctx),(Zminus_mod (stack parent) 8),

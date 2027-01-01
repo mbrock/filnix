@@ -195,14 +195,15 @@ Theorem located_from w md outer l arrays sy pl block ws T K ro c n u src lend rt
   frame rc s u -> SelectRetained.retained_on w md outer l u K ro arrays ->
   tls s = tls a -> limit s = limit a -> (forall x, area c n x -> x < stack a) ->
   exists t events, run_from rt hs (rpjump_lines rc from next (PReturnBuffer ws)) 0 None u =
-    Some (Returned (SelectReturn.caller_pc s),t,events) /\ reply T K ro m c n (SelectReturn.caller_pc s) t o.
+    Some (Returned (SelectReturn.caller_pc s),t,events) /\ delivered T K ro m c n u rc lend t o /\
+    reply T K ro m c n (SelectReturn.caller_pc s) t o.
 Proof.
   intros View s a m V M Low Protocol Block Row Layout Fits Loan Cell Map Bp Placed Inputs Area Apart Frame State Th Lim Upper.
   pose proof Frame as (_ & _ & _ & _ & Words).
   destruct (returned_from md sy pl block ws T K ro m c n u src lend rt hs rc o from next View V M Low Protocol Block Row
     Layout Fits Loan Cell Map Bp Placed Inputs Area (Words _ _ (or_intror (or_introl (conj eq_refl eq_refl))))
-    (Words _ _ (or_introl (conj eq_refl eq_refl))) Apart) as (t & ev & Go & _ & _ & _ & _ & Reply).
-  exists t,ev. split; [exact Go|].
+    (Words _ _ (or_introl (conj eq_refl eq_refl))) Apart) as (t & ev & Go & _ & _ & Stores & _ & Reply).
+  exists t,ev. split; [exact Go|]. split; [exact Stores|].
   refine (Reply (frame_saves _ _ _ Frame) _ a arrays Th Lim Upper (SelectRetained.objects_at _ _ _ _ _ _ _ _ State)).
   intro F. fold s. rewrite (SelectStack.frame_top _ _ _ Frame),F. reflexivity.
 Qed.
@@ -220,7 +221,8 @@ Theorem located_reply w md outer l arrays sy pl block ws T K ro c n u lend rt hs
   frame rc s u -> SelectRetained.retained_on w md outer l u K ro arrays ->
   tls s = tls a -> limit s = limit a -> (forall x, area c n x -> x < stack a) ->
   exists t events, run_from rt hs (rpjump_lines rc from next (PReturnBuffer ws)) 0 None u =
-    Some (Returned (SelectReturn.caller_pc s),t,events) /\ reply T K ro m c n (SelectReturn.caller_pc s) t o.
+    Some (Returned (SelectReturn.caller_pc s),t,events) /\ delivered T K ro m c n u rc lend t o /\
+    reply T K ro m c n (SelectReturn.caller_pc s) t o.
 Proof.
   apply (located_from w md outer l arrays sy pl block ws T K ro c n u u lend rt hs rc o from next).
   constructor; reflexivity.
