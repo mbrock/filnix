@@ -3404,4 +3404,8 @@ SelectBinaryForms.v
 SelectBinaryItems.v
 SelectOffsetForms.v
 SelectAdjustItems.v
+SelectAccessItems.v
+SelectAccessOrigin.v
+SelectAccessInputs.v
+SelectLoadItems.v
 SelectValidated.v

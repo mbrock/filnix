@@ -212,17 +212,30 @@ Qed.
     well. A temporary in either position was already read there. *)
 From Backend Require Import SelectFamilies.
 
-Lemma material sy f pl n h : lower_function sy f = Some pl -> paid pl n ->
+(** A fused access and a plain instruction both retain the reads of
+    the instruction that the ABI pass put in the plan. *)
+Lemma material_input sy f pl n h src action : lower_function sy f = Some pl ->
+  In src (pl_blocks pl) -> In (PInst action) (pb_insts src) -> In n (finst_uses action) ->
+  (In n (flat_map before_defs (pl_blocks pl)) -> In n (flat_map after_defs (allocated_blocks pl))) ->
   In (n,h) (function_temps f) -> proof_class h = false -> In n (materialized f (allocated_blocks pl)).
 Proof.
-  intros Plan [(src & action & Block & Op & Use) Keep] Def Class.
+  intros Plan Block Op Use Keep Def Class.
   assert (Origin : exists fs payload, fused_blocks (fn_params f) (fn_blocks f) = Some fs /\
     all_some (lower_block sy payload (fn_ret f) (pl_return pl) (auxiliary_reads fs)) fs = Some (pl_blocks pl)).
   { unfold lower_function in Plan. repeat match type of Plan with
     | (match ?v with _ => _ end) = _ => destruct v eqn:?
     end; try discriminate. injection Plan as <-. cbn [pl_blocks pl_return]. eauto. }
   destruct Origin as (fs & payload & Fuse & All).
-  pose proof (source_read _ _ _ _ _ _ _ _ n All Block Op Use) as Read.
+  assert (Read : In n (flat_map fused_reads fs)).
+  { destruct (all_some_out _ _ _ _ All Block) as (fb & Member & Lower).
+    unfold lower_block in Lower. destruct (all_some _ _) as [pis|] eqn:Run in Lower; [|discriminate].
+    injection Lower as <-. destruct (all_some_out _ _ _ _ Run Op) as (fi & Here & Step).
+    assert (Fi : fi = action).
+    { unfold lower_inst in Step. repeat match type of Step with
+      | (match ?v with _ => _ end) = _ => destruct v
+      end; try discriminate; injection Step as <-; reflexivity. }
+    subst fi. apply in_flat_map. exists fb. split; [exact Member|]. unfold fused_reads.
+    apply in_or_app. right. apply in_or_app. right. apply in_flat_map. now exists action. }
   assert (Value : In (n,h) (Amd64AllocatedDefs.values_of (Amd64AllocatedDefs.original_temps (body_params f) (fn_blocks f)))).
   { apply filter_In. split; [exact Def|]. cbn [snd]. now rewrite Class. }
   rewrite (Amd64AllocatedDefs.fused_results_preserved _ _ _ _ Fuse) in Value.
@@ -240,6 +253,13 @@ Proof.
       { apply Keep. apply in_flat_map. eexists. split; [exact P|]. apply in_flat_map. exists p. split; [exact H|].
         eapply SelectJumpRead.result; [exact Here|exact I|exact L|exact Read|]. apply in_map_iff. now exists (n,h). }
       apply in_flat_map in Survives as (e & E & D). apply in_flat_map. exists e. split; [exact E|]. apply in_or_app. now right.
+Qed.
+
+Lemma material sy f pl n h : lower_function sy f = Some pl -> paid pl n ->
+  In (n,h) (function_temps f) -> proof_class h = false -> In n (materialized f (allocated_blocks pl)).
+Proof.
+  intros Plan [(src & action & Block & Op & Use) Keep].
+  exact (material_input _ _ _ _ _ _ _ Plan Block Op Use Keep).
 Qed.
 
 Local Definition safe := uninterrupted SelectExternal.runtime_name.
