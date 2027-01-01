@@ -1,7 +1,7 @@
 (** A variadic call can use a thunk and a getter without leaving its file.
     We check their destinations and ask the loader for the words the
     thunk and adapter read from the function object. *)
-From Stdlib Require Import List String Bool ZArith.
+From Stdlib Require Import List String Bool ZArith Relations.
 From Stdlib Require Fin.
 From Nanofil Require Import Term Syntax Values Memory Semantics.
 From Backend Require Import Asm Plan Layout Regs Amd64Word Amd64Machine Amd64Flow
@@ -141,8 +141,10 @@ Proof.
     unfold Joint.selected_by in H. apply andb_true_iff in H as [H _]. now apply andb_true_iff in H as [H _]. }
   pose proof (loader i os x Words Build (proj1 Site) Hit) as Load.
   apply andb_true_iff in Hit as [Hit _]. apply andb_true_iff in Hit as [Call Pick].
-  refine (SameFileVariadicRow.row files locate units relocate V L i D c false (fun _ => true)
-    (Built i) Linked Honest Family os a m Build Eq (f_equal SelectRun.leaves Policy) x l pc u eq_refl _ _ Pick Load Site Cut Reach Track).
+  eapply settle_by; [|refine
+    (SameFileVariadicRow.row files locate units relocate V L i D c false (fun _ => true)
+      (Built i) Linked Honest Family os a m Build Eq (f_equal SelectRun.leaves Policy) x l pc u eq_refl _ _ Pick Load Site Cut Reach Track)].
+  - intros last j v _ [Point Done]. exists last. exact (conj (rt_refl _ _ _) (conj Point (or_introl Done))).
   - destruct (Built i) as (_ & [Plain Reads] & _). rewrite SelectScope.all_functions in Family.
     destruct (proj2 (SelectScope.whole (family_with true false) md) (conj Plain (conj Reads Family))) as (_ & _ & Closed & _).
     exact (SelectScope.outgoing_at _ _ _ Closed (proj1 Site) eq_refl).

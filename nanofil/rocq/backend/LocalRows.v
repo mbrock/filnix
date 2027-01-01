@@ -67,8 +67,10 @@ Proof.
   pose proof (LocalRule.loader raw units relocate V providers i os x Words Build (proj1 Site) Hit) as Load.
   unfold arm,LocalRule.arm in Hit. apply andb_true_iff in Hit as [Hit _]. apply andb_true_iff in Hit as [Call Pick].
   pose proof (proj1 Gates i) as Built.
-  refine (LocalFixedRow.row (extra:=extra) files locate units relocate V L i D c false (fun _ => true)
-    Built Linked Honest Family os a m Build Eq (f_equal SelectRun.leaves Policy) x l pc u eq_refl _ _ Pick Load Site Cut Reach Track).
+  eapply settle_by; [|refine
+    (LocalFixedRow.row (extra:=extra) files locate units relocate V L i D c false (fun _ => true)
+      Built Linked Honest Family os a m Build Eq (f_equal SelectRun.leaves Policy) x l pc u eq_refl _ _ Pick Load Site Cut Reach Track)].
+  - intros last j v _ [Point Done]. exists last. exact (conj (rt_refl _ _ _) (conj Point (or_introl Done))).
   - destruct Built as (_ & [Plain Reads] & _). rewrite SelectScope.all_functions in Family.
     destruct (proj2 (SelectScope.whole (family_with true false) md) (conj Plain (conj Reads Family))) as (_ & _ & Closed & _).
     exact (SelectScope.outgoing_at _ _ _ Closed (proj1 Site) eq_refl).

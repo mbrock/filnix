@@ -95,8 +95,8 @@ Proof.
   set (settled := fun d l j v => (track normal d l j v /\ exists y, site os md y l j /\ fam_silent y = false) \/
     exists dest, track (pending dest) d l j v).
   set (step := fun inv => run_by m (OutsideStep:=E) FileCall.owned result ge lo (cuts os md) (rep os md inv) c false).
-  assert (Embed : forall inv l pc u, (forall last j v, track inv c last j v -> state c last j v) ->
-    step (track inv) l pc u -> step settled l pc u).
+  assert (Embed : forall (inv:function_call -> lconfig -> nat -> machine -> Prop) l pc u, (forall last j v, inv c last j v -> state c last j v) ->
+    step inv l pc u -> step settled l pc u).
   { intros inv l pc u Into Tree. unfold step in *. eapply settle_by; [|exact Tree].
     intros last j v _ [Y S]. destruct (Into _ _ _ S) as [N|P].
     - destruct (DirectFrame.settle (extra:=extra) L w md os a ge m Built Typed Valid (SelectRuntime.linked_origins _ _ Honest)
@@ -106,7 +106,7 @@ Proof.
   assert (Carry : forall inv l pc u, (forall last j v, track inv c last j v -> state c last j v) ->
     forall mem, ExitHistory.trace w E (call_memory c) mem -> open_reached E md ge c l ->
     run_by m (OutsideStep:=E) FileCall.owned result ge lo (cuts os md) (region_post mem (rep os md inv)) c false l pc u -> step settled l pc u).
-  { intros inv l pc u Into mem H Actual Tree. apply (Embed inv _ _ _ Into).
+  { intros inv l pc u Into mem H Actual Tree. apply (Embed (track inv) _ _ _ Into).
     exact (track_by a m ge (fun _ => True) _ _ _ _ _ _ result result (fun _ _ _ _ _ h => h)
       (Lift.from_memory (extra:=extra) m E _ result ge lo _ os md inv c l pc u w L mem Tree H) I Actual). }
   set (branch := SelectRun.tree a E (policy_of m) FileCall.owned result ge lo c (cuts os md) (rep os md settled)).
@@ -119,9 +119,9 @@ Proof.
     pose proof State as [[Trace Inv] [_ Actual]].
     destruct (JointItems.active_by raw units V providers locate relocate library provide marks (JointFamilies.dyn arms) (JointFamilies.local arms) Pass i os Built x (proj1 Site) Active)
       as [Hit|[Ok|[[Ret Local]|[Get|[[Call Cert]|Out]]]]].
-    - apply (Embed normal _ _ _ (fun _ _ _ h => or_introl h)).
-      exact (Dynamic i D c os Entry Ready Built a m Eq Policy x l pc u Site Cut Prefix State Hit).
-    - exact (Embed normal _ _ _ (fun _ _ _ h => or_introl h) (Run x c l pc u Ok Site Cut Prefix State)).
+    - refine (Embed _ _ _ _ _ (Dynamic i D c os Entry Ready Built a m Eq Policy x l pc u Site Cut Prefix State Hit)).
+      intros last j v [Done|[_ Pending]]; [now left|now right].
+    - exact (Embed (track normal) _ _ _ (fun _ _ _ h => or_introl h) (Run x c l pc u Ok Site Cut Prefix State)).
     - pose proof (return_preserving (OutsideStep:=E) w md os a ge (fun _ _ _ => false) true false Built Unique Typed m
         (SelectRuntime.linked_origins _ _ Honest) Valid Plain Reads Base x c l pc u Ret Site Cut Prefix Inv Actual
         (ImageLibraryLines.plain m _ Local) result (ReturnCut.local (extra:=extra) L w ge)
@@ -144,7 +144,7 @@ Proof.
       refine (call_preserving (OutsideStep:=E) w md os a ge (fun _ _ _ => false) true false Built Unique Typed Valid s Family
         (ReturnCut.local (extra:=extra) L w ge) m Honest x c l pc u (SelectScope.outgoing_at _ _ _ Closed (proj1 Site) eq_refl) Call Site Cut Prefix Inv _).
       exact (LocalLine.certified files locate units relocate i m x Linked (ltac:(rewrite Policy; reflexivity)) Cert).
-    - apply (Embed normal _ _ _ (fun _ _ _ h => or_introl h)). exact (Other i D c os Entry Ready Built a m Eq Policy x l pc u Site Cut Prefix State Out). }
+    - apply (Embed (track normal) _ _ _ (fun _ _ _ h => or_introl h)). exact (Other i D c os Entry Ready Built a m Eq Policy x l pc u Site Cut Prefix State Out). }
   destruct (Seed c p (conj Ready eq_refl) (conj O Service) At) as (fr & st & fuel & Frame & _ & _ & Cut & Init).
   exists (cuts os md),(rep os md settled), (mkLConfig (Located.placed fr st) [] (call_memory c) fuel).
   split; [exact Restart|]. split; [exact (proj2 (proj2 (proj2 Init)))|].

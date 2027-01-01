@@ -58,6 +58,9 @@ Definition buffered (arm:test) := forall i D c how os, let A := files i in
   forall (a:addresses (rt A) (output_lines os)) (m:routing a),
     A = File (program A) (output_lines os) (rt A) a (env A) (table A) ->
     policy_of m = policy_of (mode i D how) -> buffered_item i D c how os a m arm.
+(** The fast return cut precedes the instructions that save a pointer's
+    [[lower]]. Only a pointer call can leave one such result pending.
+    Both alternatives retain the caller's history and reachable IR state. *)
 Definition fixed (arm:test) := forall i D c os, let A := files i in let md := program A in let ge := env A in
   let w := active_world V i D in
   entry i D c BufferedOrigin.ordinary -> ready w md c -> force_pieces (module_code_allocated md) = Some os ->
@@ -68,7 +71,10 @@ Definition fixed (arm:test) := forall i D c os, let A := files i in let md := pr
     tracking E md ge (fun _ => True) (Lift.recorded (extra:=extra) w L (inv_by w md os a ge true m)) c l pc u ->
     arm i os x = true ->
     run_by m (OutsideStep:=E) FileCall.owned (ReturnCut.result (extra:=extra) L w ge) ge (layout_of md) (cuts os md)
-      (rep os md (tracking E md ge (fun _ => True) (Lift.recorded (extra:=extra) w L (inv_by w md os a ge true m)))) c false l pc u.
+      (rep os md (fun d last j v =>
+        tracking E md ge (fun _ => True) (Lift.recorded (extra:=extra) w L (inv_by w md os a ge true m)) d last j v \/
+        pointer i os x = true /\ exists dest,
+          tracking E md ge (fun _ => True) (Lift.recorded (extra:=extra) w L (inv_at_by w md os a ge true m [dest])) d last j v)) c false l pc u.
 Definition adapter (arm:test) := forall i D c (test:PacketRoot.adapter c = true) os, let A := files i in
   let md := program A in let ge := env A in let w := active_world V i D in
   entry i D c BufferedOrigin.ordinary -> force_pieces (module_code_allocated md) = Some os ->
