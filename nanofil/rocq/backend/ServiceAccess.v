@@ -35,12 +35,14 @@ Inductive suffix (j : nat) (v : machine) : nat -> machine -> Prop :=
     file_step a (hs tick pc) pc (Ins op suf args) u = Some (Halt why,t) ->
     resumes_at a (call_machine c) why t = Some i -> suffix j v i t -> suffix j v pc u.
 
-Definition safe own pc u := forall j v, suffix j v pc u -> forall op suf args,
-  nth_error code j = Some (Ins op suf args) ->
-  (forall tick, exists act t, file_step a (hs tick j) j (Ins op suf args) v = Some (act,t)) /\
+Definition audited own j v :=
   recognised code j /\ exists fr fuel ir, call_frame (call_function c) (call_arguments c) = Some fr /\
     R ge (mkConfig fr [] (call_memory c) fuel) ir /\ forall access, amd64_attempts a j v access ->
       owns own rt code c ir v access \/ capability_permits ir access.
+
+Definition safe own pc u := forall j v, suffix j v pc u -> forall op suf args,
+  nth_error code j = Some (Ins op suf args) ->
+  (forall tick, exists act t, file_step a (hs tick j) j (Ins op suf args) v = Some (act,t)) /\ audited own j v.
 
 Lemma extend l next : reached l -> open_lreachable E ge lo l next -> reached next.
 Proof.
@@ -56,6 +58,23 @@ Section Audit.
 Hypothesis Program : program_ok md ge.
 Hypothesis Member : In (IFunc (call_function c)) md.
 
+Lemma inspect own l pc u op suf args : reached l -> nth_error code pc = Some (Ins op suf args) ->
+  line_permission own a ge lo c l u (Ins op suf args) -> audited own pc u.
+Proof.
+  intros Path At Allow. destruct (permission_at _ _ _ _ _ _ _ _ Allow) as (last & Move & Permit).
+  destruct (extend _ _ Path (lift_run _ _ _ _ _ Move)) as (fuel & init & first & _ & Start & Log).
+  destruct Program as (V & Plain & Reads & [Module _]).
+  destruct (ServiceReplay.allocated extra svc (ServiceLink.linked extra svc L) md V Plain Reads ge _ _ _ _ _ _
+    Module Member Start last Log) as (ir & log & Exec & _ & Inv & Snapshot).
+  rewrite <- Module in Inv,V,Plain,Reads.
+  pose proof (proj1 (observe _ _ ge _ _ (needed_layout _ V Plain Reads) V Inv)) as Match.
+  rewrite Module in Match.
+  destruct (PacketAccess.matched own lo a c _ _ last ir Match Snapshot
+    ltac:(intros o s xs Line; rewrite At in Line; injection Line as <- <- <-; exact Permit)) as [Known Safe].
+  split; [exact Known|]. destruct Start as (fr & st & Frame & _ & -> & _).
+  exists fr,fuel,ir. split; [exact Frame|]. split; [now exists log|exact Safe].
+Qed.
+
 Lemma consume own (rep : function_call -> lconfig -> nat -> machine -> Prop) :
   (forall l pc u, reached l -> rep c l pc u -> safe own pc u) ->
   forall stop l pc u, SelectFile.segment (OutsideStep:=E) own result a hs ge lo (cuts os md) rep c stop l pc u ->
@@ -68,18 +87,7 @@ Proof.
     eapply (IH _ _ _ _ Tail (extend _ _ Path (lift_run _ _ _ _ _ Steps))); eassumption.
   - intros j v Via. inversion Via as [| |p z o s xs tick i t Line Step More|p z o s xs tick why t i Line Step Back More]; subst; try congruence.
     + intros o s xs Line. rewrite At in Line. injection Line as <- <- <-. split; [exact Progress|].
-      destruct (permission_at _ _ _ _ _ _ _ _ Allow) as (last & Move & Permit).
-      destruct (extend _ _ Path (lift_run _ _ _ _ _ Move)) as (fuel & init & first & _ & Start & Log).
-      destruct Program as (V & Plain & Reads & [Module _]).
-      destruct (ServiceReplay.allocated extra svc (ServiceLink.linked extra svc L) md V Plain Reads ge _ _ _ _ _ _
-        Module Member Start last Log) as (ir & log & Exec & _ & Inv & Snapshot).
-      rewrite <- Module in Inv,V,Plain,Reads.
-      pose proof (proj1 (observe _ _ ge _ _ (needed_layout _ V Plain Reads) V Inv)) as Match.
-      rewrite Module in Match.
-      destruct (PacketAccess.matched own lo a c _ _ last ir Match Snapshot
-        ltac:(intros o s xs Line; rewrite At in Line; injection Line as <- <- <-; exact Permit)) as [Known Safe].
-      split; [exact Known|]. destruct Start as (fr & st & Frame & _ & -> & _).
-      exists fr,fuel,ir. split; [exact Frame|]. split; [now exists log|exact Safe].
+      exact (inspect _ _ _ _ _ _ _ Path At Allow).
     + rewrite At in Line. injection Line as <- <- <-.
       destruct (Next _ _ _ Step) as (m & Steps & Tail).
       exact (IH _ _ _ _ Tail (extend _ _ Path Steps) _ _ More).

@@ -3196,6 +3196,8 @@ ServiceScalar.v
 ServiceAccess.v
 ServiceImmediate.v
 ServiceStraight.v
+ServiceImageAccess.v
+ServiceImageJoin.v
 ServicePrefix.v
 ServiceCallerCuts.v
 ServiceFirstSite.v
