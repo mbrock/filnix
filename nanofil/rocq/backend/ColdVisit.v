@@ -222,7 +222,8 @@ Proof.
   intros Protect Req. eapply (visit_for source [begin_name;end_name] n l K ro arrays g flag receive Protect);
     [simpl; auto|simpl; auto|].
   unfold request_by,request_for in *. repeat (destruct Req as [? Req]; split; [assumption|]).
-  destruct Req as [(lk & a & items & fs & Member & Flags & Flag & Empty) Rest]. split; [|exact Rest].
+  destruct Req as [(lk & a & items & fs & Member & Flags & Flag & Empty) [Sites Rest]].
+  split; [|split; [intros log r name v m Depth Reach Line Name Memory Site Lock _; exact (Sites log r name v m Depth Reach Line Name Memory Site Lock)|exact Rest]].
   exists lk,a,items,fs. split; [exact Member|]. split; [exact Flags|]. split; [exact Flag|].
   rewrite Empty. split; [reflexivity|]. intros Bad. now elim Bad.
 Qed.

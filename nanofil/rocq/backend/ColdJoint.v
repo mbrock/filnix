@@ -85,13 +85,13 @@ Proof.
 Qed.
 
 Lemma permissions q p u : built B -> image_linked files locate units relocate -> services_at files locate V j ->
-  provider_sites files locate relocate W i d j q p u -> batch q p u ->
+  ImageCold.permissions files locate relocate V D i d [Amd64GetterCold.begin_name;Amd64GetterCold.end_name] j q p u -> batch q p u ->
   ImageCold.permissions files locate relocate V D i d ColdGetter.helpers j q p u.
 Proof.
-  intros Build Linked Services Pair Grant log r key v m Depth Run Line Names Memory Site Lock.
+  intros Build Linked Services Pair Grant log r key v m Depth Run Line Names Memory Site Lock Guard.
   unfold ColdGetter.helpers in Names. destruct Names as [<-|[<-|[<-|[]]]].
-  - exact (Pair _ _ _ _ _ Depth Run Line (or_introl eq_refl) Memory Site Lock).
-  - exact (Pair _ _ _ _ _ Depth Run Line (or_intror (or_introl eq_refl)) Memory Site Lock).
+  - exact (Pair _ _ _ _ _ Depth Run Line (or_introl eq_refl) Memory Site Lock Guard).
+  - exact (Pair _ _ _ _ _ Depth Run Line (or_intror (or_introl eq_refl)) Memory Site Lock Guard).
   - destruct (Grant _ _ _ _ Depth Run Line Memory Site Lock) as [Valid Loan].
     split; [exact (proj2 (outside r v Build Linked Services Line))|].
     split; [exact Valid|]. split; [exact Loan|]. unfold d. now rewrite lender.
@@ -182,7 +182,7 @@ Theorem visit {loader} how log rest n q p u v l K ro arr g a its :
   value_only_import (program A) n -> ColdGetter.request files locate relocate V T data hs s frames gs i n j q g a its l u ->
   room c u -> SelectRetained.retained_on w (program A) c l u K ro arr -> SelectCold.entry_roots w c l K u ->
   LinkedStack.on_stack raw V providers start first -> image_linked files locate units relocate -> services_at files locate V j ->
-  provider_sites files locate relocate W i d j q p u -> batch q p u ->
+  ImageCold.permissions files locate relocate V D i d [Amd64GetterCold.begin_name;Amd64GetterCold.end_name] j q p u -> batch q p u ->
   JointInvariant.visit (extra:=extra) raw locate relocate V providers first
     ((Suspend i (S p) D c (reply l K ro u g),how)::rest) j i D c how q v.
 Proof.

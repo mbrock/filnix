@@ -86,7 +86,11 @@ Proof.
     { eapply retained_change_by; [exact (proj1 Ready)|exact State|reflexivity|]. intros a _. split; reflexivity. }
     assert (SP := intact_sp _ _ _ _ U).
     eapply (invoke_helper files locate relocate V D i c j p u receive names q _ x end_name _ ltac:(now rewrite SP) H Comp Sites R4);
-      [row 1%nat|exact Finish|simpl; auto|now rewrite SP|now rewrite SP|exact T|discriminate|exact (history_at _ _ _ _ _ _ _ _ After)|exact (locks_at _ _ _ _ _ _ _ _ After)|].
+      [row 1%nat|exact Finish|simpl; auto|now rewrite SP|now rewrite SP|exact T|discriminate|exact (history_at _ _ _ _ _ _ _ _ After)|exact (locks_at _ _ _ _ _ _ _ _ After)| |].
+    { intros _. rewrite T. split.
+      - change (SelectRuntime.active (lock_state w (bytes t) (tls s)) <> []). rewrite Held. discriminate.
+      - split; [exact (caches_at _ _ _ _ _ _ _ _ After)|]. unfold reg64_at.
+        rewrite (intact_regs _ _ _ _ U RBP) by (simpl; intuition discriminate). exact (proj2 High). }
     intros y Valid' Loan' Physical' Call' Storage' R5.
     assert (Slot : stack_word x 0 None (top x+8)).
     { rewrite Head. change (stack x + 0 <= top v + 8 /\ top v + 8 + 8 <= reg64_at x RBP + 16 /\ True).
@@ -110,7 +114,7 @@ Proof.
         * intros b obj New Found Kind. apply (MS b obj); try assumption. exact (GS b obj New Found Kind). }
   clear EndRows.
   eapply (invoke_helper files locate relocate V D i c j p u receive names q pc v begin_name _ Low H Comp Sites Reach);
-    [clear Batch; row 0%nat|exact Start|now left|exact Range|exact Align|exact Thread|auto|exact (history_at _ _ _ _ _ _ _ _ Ret)|exact (locks_at _ _ _ _ _ _ _ _ Ret)|].
+    [clear Batch; row 0%nat|exact Start|now left|exact Range|exact Align|exact Thread|auto|exact (history_at _ _ _ _ _ _ _ _ Ret)|exact (locks_at _ _ _ _ _ _ _ _ Ret)|discriminate|].
   intros t Valid Loan Physical Call Storage R1.
   destruct (ColdViews.begin_return files V D i c j Ready H _ _ _ _ _ _ Prefix Valid Loan Physical Call Ret Roots NZ) as (Conv & Saved & State).
   rewrite <- Thread in Free. destruct (first_owner _ _ _ _ _ _ _ _ H Valid Storage Call Provider Pair Cold Free) as [Own Held].
@@ -145,7 +149,7 @@ Proof.
     assert (After : retained_on w (program A) c l x K ro arrays).
     { eapply retained_change_by; [exact (proj1 Ready)|exact State|reflexivity|]. intros b _. split; reflexivity. }
     eapply (invoke_helper files locate relocate V D i c j p u receive names q _ x relocator _ ltac:(now rewrite SP) H Comp Sites At);
-      [exact Line|exact Member|simpl; auto|now rewrite SP|now rewrite SP|exact T|discriminate|exact (history_at _ _ _ _ _ _ _ _ After)|exact (locks_at _ _ _ _ _ _ _ _ After)|].
+      [exact Line|exact Member|simpl; auto|now rewrite SP|now rewrite SP|exact T|discriminate|exact (history_at _ _ _ _ _ _ _ _ After)|exact (locks_at _ _ _ _ _ _ _ _ After)|discriminate|].
     intros y Valid' Loan' Physical' Call' Storage' R4.
     assert (Head : top x = top v) by (unfold top at 1; rewrite T; exact (intact_top _ _ _ _ U)).
     assert (Origin : word_at x (top x+8) = passed v) by (rewrite Head; exact Saved).

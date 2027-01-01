@@ -7,7 +7,7 @@ From Stdlib Require Fin.
 From Nanofil Require Import Term Syntax Values Memory Semantics ExternalMachine.
 From Backend Require Import Asm Layout Amd64Machine Amd64Flow Amd64File Amd64ProcedureLoop
   Amd64GetterCold Gimso SelectTerms SelectRep SelectRuntime SelectCrossEdge FunctionImage ImageViews.
-From Backend Require BufferedOrigin DirectManifest DirectGrants NextChoice ColdJoint ImageRoutes
+From Backend Require BufferedOrigin DirectManifest DirectGrants NextChoice ImageCold ColdJoint ImageRoutes
   ImagePolicy SelectExternal StackWindow.
 Import ListNotations.
 Local Open Scope string_scope.
@@ -32,15 +32,16 @@ Let d := BufferedOrigin.lender c.
 
 (** A data-only provider has no function to use with the ordinary
     grant. The runtime can supply validity directly in that case.
-    For the release helper the grant also needs evidence that the
-    lock is held and the cache is clear of the caller's stack. *)
+    The visit hands over [helper_input], which says that the provider
+    holds the lock it releases and that the cache is clear of the
+    caller's stack. *)
 Definition locks q p u := forall log r key v m, depth log O ->
   reaches files locate relocate i d (into i p u j q :: log) j r v ->
   nth_error (code B) r = Some (ins0 "call" [plt key]) -> In key [begin_name;end_name] ->
   represents_memory W v m -> site (call_machine d) key v ->
-  coherent v (lock_state W (bytes v) (tls (call_machine d))) ->
+  coherent v (lock_state W (bytes v) (tls (call_machine d))) -> helper_input W (call_machine d) key v ->
   (valid_call W key v /\ borrows W d key v) \/
-  ((exists f, In (IFunc f) (program B)) /\ helper_input W (call_machine d) key v /\
+  ((exists f, In (IFunc f) (program B)) /\
     (forall other, call_machine other = call_machine d -> borrows W other key v -> borrows W d key v)).
 
 (** The linker excludes both local and cross-file destinations for
@@ -48,10 +49,10 @@ Definition locks q p u := forall log r key v m, depth log O ->
     of the lender, even if the public entry received a packet. *)
 Theorem pair q p u : built B -> image_linked files locate units relocate -> services_at files locate V j ->
   DirectGrants.guarded_grants files V first locate relocate -> DirectGrants.frame first (call_machine c) ->
-  locks q p u -> provider_sites files locate relocate W i d j q p u.
+  locks q p u -> ImageCold.permissions files locate relocate V D i d [begin_name;end_name] j q p u.
 Proof.
-  intros (_ & _ & Comp & _) Linked Services Grants Frame Allow log r key v m Depth Run Line Names Memory Site Lock.
-  specialize (Allow _ _ _ _ _ Depth Run Line Names Memory Site Lock).
+  intros (_ & _ & Comp & _) Linked Services Grants Frame Allow log r key v m Depth Run Line Names Memory Site Lock Guard.
+  specialize (Allow _ _ _ _ _ Depth Run Line Names Memory Site Lock Guard).
   assert (Helper : SelectExternal.runtime_name key = true) by (destruct Names as [<-|[<-|[]]]; reflexivity).
   pose proof (SelectExternal.compiled_external _ _ _ Comp Helper) as Local.
   pose proof (ImageRoutes.runtime files locate units relocate V j Linked Services r key v Line Local Helper) as Here.
@@ -59,7 +60,7 @@ Proof.
   assert (Stay : foreign files locate relocate j (ins0 "call" [plt key]) v = None).
   { destruct (foreign _ _ _ _ _ _); [discriminate|reflexivity]. }
   assert (Granted : valid_call W key v /\ borrows W d key v).
-  { destruct Allow as [Direct|[[f Member] [Guard Transfer]]]; [exact Direct|].
+  { destruct Allow as [Direct|[[f Member] Transfer]]; [exact Direct|].
     pose (witness := mkFunctionCall (call_label c) f (call_arguments c) (call_memory c) (call_machine d)).
     assert (Scan : In key (DirectGrants.names B (at_file V j))).
     { unfold DirectGrants.names. apply in_flat_map. exists (ins0 "call" [plt key]).

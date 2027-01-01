@@ -139,15 +139,15 @@ Lemma invoke_helper pc v name m : 8 <= stack v -> honest W (rt B) ->
   nth_error (code B) pc = Some (ins0 "call" [plt name]) -> In name names -> In name [begin_name;end_name;relocator] ->
   limit s-32 <= stack v <= stack s -> stack v mod 16 = 0 -> reg64_at v RDI = tls s ->
   (name = begin_name -> reg64_at v RSI = reg64_at u RSI) -> represents_memory w v m ->
-  coherent v (lock_state w (bytes v) (tls s)) ->
+  coherent v (lock_state w (bytes v) (tls s)) -> helper_input W s name v ->
   (forall t, valid_call W name v -> borrows W c name v -> borrows W (ImageOrigin.lender c) name v ->
     call_helper (rt B) name v = Some t ->
     borrowed_storage W c name v t -> at_pc (S pc) t -> run (S pc) t) -> run pc v.
 Proof.
-  intros Low H Comp Sites (log & Depth & Reach) At Member Names Range Align Thread Origin Hist Lock Next.
+  intros Low H Comp Sites (log & Depth & Reach) At Member Names Range Align Thread Origin Hist Lock Guard Next.
   assert (Site : site s name v).
   { destruct Names as [<-|[<-|[<-|[]]]]; (split; [exact Range|split; [exact Align|split; [now left|right; right; simpl; auto 6]]]). }
-  destruct (Sites _ _ _ _ _ Depth Reach At Member Hist Site Lock) as (Foreign & Valid & Loan & Physical).
+  destruct (Sites _ _ _ _ _ Depth Reach At Member Hist Site Lock Guard) as (Foreign & Valid & Loan & Physical).
   assert (Local : label_pc (code B) name = None).
   { eapply SelectExternal.compiled_external; [exact Comp|]. destruct Names as [<-|[<-|[<-|[]]]]; reflexivity. }
   assert (Input : checked_input W name v) by (destruct Names as [<-|[<-|[<-|[]]]]; exact Valid).

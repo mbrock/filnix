@@ -51,13 +51,15 @@ Definition request_by source j q n p u l K ro arrays g flag :=
 Definition request := request_by (ImageOrigin.source w (program A) c).
 
 (** The provider borrows both the logical frame and its physical backing.
-    Only a getter with a relocation table needs the third helper. *)
+    Only a getter with a relocation table needs the third helper. The
+    visit proves [helper_input] before it asks for a permission, so
+    nobody has to permit the release of a lock that is free. *)
 Definition permissions names j q p u := let W := active_world V j D in
   forall log r name v m, depth log O ->
     reaches files locate relocate i c (into i p u j q :: log) j r v ->
     nth_error (code (files j)) r = Some (ins0 "call" [plt name]) ->
     In name names -> represents_memory W v m -> site s name v ->
-    coherent v (lock_state W (bytes v) (tls s)) ->
+    coherent v (lock_state W (bytes v) (tls s)) -> helper_input W s name v ->
     foreign files locate relocate j (ins0 "call" [plt name]) v = None /\
     valid_call W name v /\ borrows W c name v /\ borrows W (ImageOrigin.lender c) name v.
 

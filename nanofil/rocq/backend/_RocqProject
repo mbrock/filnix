@@ -2932,6 +2932,8 @@ ColdHandlers.v
 ColdLoan.v
 ColdLoanLimit.v
 ColdLoanControl.v
+ColdLockLoan.v
+ColdLockLimit.v
 ColdAddress.v
 ColdAtomic.v
 ColdWalk.v
