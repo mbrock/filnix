@@ -3383,6 +3383,7 @@ SelectSignItems.v
 SelectParityItems.v
 SelectTruncateItems.v
 SelectGetterItems.v
+SelectGetterSymbols.v
 SelectIntToFloatItems.v
 SelectFloatItems.v
 SelectImagePrefix.v
