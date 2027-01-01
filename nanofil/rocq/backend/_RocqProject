@@ -2922,6 +2922,8 @@ ColdJoint.v
 ColdAlternative.v
 ColdLocks.v
 ColdDispatch.v
+ColdCarry.v
+ColdPolicy.v
 ColdAddress.v
 ColdAtomic.v
 ColdWalk.v
