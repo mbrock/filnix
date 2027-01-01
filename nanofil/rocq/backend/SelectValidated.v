@@ -4,11 +4,11 @@
     copies and address extraction, integer choices, comparisons, shifts,
     division and extensions. They also cover arithmetic on singles and
     doubles, conversions to integers and the moves on every branch.
-    The entry check bounds the frame offsets that integer copies and
-    [[poll]]s need.
-    Once the object encoder succeeds, integer addition, subtraction,
-    multiplication and bitwise operations need no further check,
-    even when the emitter folds them into a comparison. *)
+    The entry check covers local initialization and bounds the frame
+    offsets that integer copies and [[poll]]s need. Once the encoder
+    succeeds, conversions from integers and integer arithmetic need
+    no further check, even when the emitter folds arithmetic into a
+    comparison. *)
 From Stdlib Require Import List String Bool ZArith.
 From Nanofil Require Import Term Maps Syntax Semantics Validate Walk Invariant Dominance.
 From Backend Require Import Asm Plan Fuse Abi Layout Emit Regs Amd64StaticUsesLines
@@ -17,6 +17,7 @@ From Backend Require Import Asm Plan Fuse Abi Layout Emit Regs Amd64StaticUsesLi
 From Backend Require Amd64Frame Amd64Word SelectBodyEntry.
 From Backend Require SelectLayout SelectWindows SelectLocalSource SelectLocalPrefix SelectLocalInit SelectInvoke Amd64FullCheck.
 From Backend Require Gimso Encode SelectEntryStructure SelectPairForms SelectBinaryItems.
+From Backend Require SelectGetterItems SelectIntToFloatItems.
 From Backend Require Located LocatedLive SelectOrigin SelectPollStep SelectPollLayout SelectFused
   SelectDataChecks SelectUnreachable SelectBranchChecks SelectFusedChecks
   SelectPairChecks SelectChoiceItems SelectCopyItems SelectCompareItems SelectObligations
@@ -265,12 +266,15 @@ Proof.
   unfold check,family_with. rewrite Local. repeat rewrite orb_true_r. reflexivity.
 Qed.
 
-(** We recognize the operation alone. Validation and allocation must
-    establish the operand count, widths and homes for every such item. *)
+(** For a [[getter]], we check which symbol the file requests. The
+    compiler already determines the position of the original copy
+    and the homes of both words of the returned pointer. *)
 Definition simple_instruction op := match op with
   | EPlain _ (PAbi [AInitializeLocal _]) => true
+  | EPlain _ (PAbi [AOrigin; AGetter k _]) => SelectGetterItems.linkage_ok md k
   | EPlain _ (PInst (FPlain (Flight _ Copy _ _))) => true
   | EPlain _ (PInst (FPlain (Let _ _ (Select | Sar | Shr | Shl | Ext _ | Ptoi | Itop | Udiv | Rem | Urem) _))) => true
+  | EPlain _ (PInst (FPlain (Let _ k (IntToFloat _ _) _))) => match k with Single | Double => true | _ => false end
   | EPlain _ (PInst (FPlain (Let _ _ (FloatToInt (Single | Double) _) _))) => true
   | EPlain _ (PInst (FPlain (Let _ k (Add | Sub | Mul | Div | Neg | Copy) _)))
   | EPlain _ (PInst (FPlain (Let _ _ (Cmp _ k) _))) =>
@@ -288,8 +292,11 @@ Proof.
   pose proof (entry_frame _ _ _ _ EntryOK) as Frame.
   destruct op as [idx [[i| | |]|acts]|]; try discriminate.
   2: { destruct acts as [|a tail]; [discriminate|]. destruct a; try discriminate.
-       destruct tail; [|discriminate].
-       eapply initialize; [exact V|exact Here|exact EntryOK|exact Act]. }
+       - destruct tail as [|a tail]; [discriminate|]. destruct a; try discriminate.
+         destruct tail; [|discriminate].
+         eapply SelectGetterItems.enumerated; [exact V|exact Built|exact Here|exact Act|exact Frame|exact Simple].
+       - destruct tail; [|discriminate].
+         eapply initialize; [exact V|exact Here|exact EntryOK|exact Act]. }
   destruct i; try discriminate.
   2: { match type of Simple with context [Flight _ ?o _ _] => destruct o end; try discriminate.
        eapply SelectPointerCopyItems.enumerated; [exact V|exact Built|exact Here|exact Act]. }
@@ -310,8 +317,10 @@ Proof.
       solve [eapply SelectCompareItems.enumerated; [exact V|exact Built|exact Here|exact Act|auto]
             |eapply SelectParityItems.enumerated; [exact V|exact Built|exact Here|exact Act|auto]]. }
   { eapply SelectExtendItems.enumerated; [exact V|exact Built|exact Here|exact Act]. }
-  eapply SelectTruncateItems.enumerated; [exact V|exact Built|exact Here|exact Act|].
-  match type of Simple with context [FloatToInt ?k _] => destruct k end; discriminate || auto.
+  { eapply SelectTruncateItems.enumerated; [exact V|exact Built|exact Here|exact Act|].
+    match type of Simple with context [FloatToInt ?k _] => destruct k end; discriminate || auto. }
+  eapply SelectIntToFloatItems.enumerated; [exact V|exact Built|exact Enc|exact Here|exact Act|].
+  match type of Simple with context [Let _ ?k _ _] => destruct k end; discriminate || auto.
 Qed.
 
 Definition instructions i f pl rc n eb :=

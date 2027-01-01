@@ -3381,6 +3381,8 @@ SelectNegItems.v
 SelectSignItems.v
 SelectParityItems.v
 SelectTruncateItems.v
+SelectGetterItems.v
+SelectIntToFloatItems.v
 SelectImagePrefix.v
 SelectImageMoves.v
 SelectImageHeader.v
