@@ -45,14 +45,14 @@ Qed.
 Lemma fast i D c how p u j q site b xs ys m F thread d :
   let A := files i in let B := files j in let w := active_world V i D in
   let k := address_of (addr A) (S p) in let child := invoke b ys m u k in
-  entry i D c how -> pushable files i p u -> i <> j -> unique_line files locate i (S p) ->
+  entry i D c how -> FixedSender.ready w (program A) c how ->
+  pushable files i p u -> i <> j -> unique_line files locate i (S p) ->
   limit u <= stack u + SelectReservation.reservation (Abi.fast_params (fn_params (callee b))) ->
   FastEvent.fast_ask_roots extra L w A B c how site b xs ys m p u F thread d q ->
   child_account files V L first extra j child BufferedOrigin.ordinary -> called j d child BufferedOrigin.ordinary ->
   SelectReturn.caller_pc (call_machine child) = k /\ locate k = Some (i,S p) /\ BufferedOrigin.buffered child = false /\ entry j d child BufferedOrigin.ordinary.
 Proof.
-  intros A B w k child Entry Room Ne Unique Floor Ask Account Reached.
-  pose proof (sender _ _ _ _ Entry) as Ready.
+  intros A B w k child Entry Ready Room Ne Unique Floor Ask Account Reached.
   destruct Entry as (Called & _ & _ & Honest & _ & Anchor & Frame & Space & _).
   pose proof Ask as (_ & _ & _ & _ & _ & Found & (_ & _ & Label) & _ & _ & _ & _ &
     (Cont & _ & Context & [(Valid & _ & Base & Loan & Less & Links & Rows & Map) Args] & _ & Wire & Enter) & _ & Reg & _).
@@ -121,7 +121,7 @@ Proof.
   { exists (into i p u j q::log),((Suspend i (S p) D c (FastEvent.fast_receives_roots extra L A B w d F C k site xs m),how)::rest),q.
     split; [exact (execute files locate relocate start first log i p u _ _ _ h j q (Some (into i p u j q)) _ Run Line Step)|].
     split; [exact Label|]. eapply fast_call; [exact Parent|econstructor; [exact Route|exact Ask]|exact Account]. }
-  destruct (fast i D c how p u j q site b xs ys m F thread d Entry Room Ne Unique Floor Ask Account Reached) as (Pc & Here & Off & Child).
+  destruct (fast i D c how p u j q site b xs ys m F thread d Entry (sender _ _ _ _ Entry) Room Ne Unique Floor Ask Account Reached) as (Pc & Here & Off & Child).
   left. split; [reflexivity|]. split.
   - split; [exact I|]. split; [exact Pc|]. exists []. split; [apply begin_at; exact Label|constructor].
   - split; [exact Child|]. split; [|exact (Select j d C _ q Child Label)].

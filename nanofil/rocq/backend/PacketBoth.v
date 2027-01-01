@@ -15,6 +15,7 @@ From Backend Require SelectSuspended BufferedOrigin Lift ExitHistory DirectManif
   SelectExternal SelectWindows PacketSendFast CallerTag PacketSlow PacketCrossInputs PacketPrefix
   SelectFastWindow SelectIndirectSetup SelectRoutes PacketMatch FastEvent.
 From Backend Require PacketAdmit PacketProtect PacketFastBack FixedSender BufferedBase BufferedPush BufferEntry Ledger SelectProjection SelectContext.
+From Backend Require SendCut PushPlan RemoteSite Sites.
 Import ListNotations.
 Local Open Scope Z_scope.
 Section Run.
@@ -151,9 +152,14 @@ Proof.
         { apply nth_error_Some in Offset. destruct (nth_error (emitted x) off) as [y|] eqn:AtY; [|congruence].
           pose proof (Placed _ _ AtY) as AtCode. rewrite <- Eq in AtCode. exact (eq_trans (eq_sym AtCode) Line). }
         rewrite Addr in Obj,Target. pose proof Target as ActualWord. rewrite <- Addr in Target.
-        refine (PacketMatch.run raw locate units relocate V providers library provide marks root first Gates Linked Services i D os a route c priv l call j base sig pc t x off
+        destruct (Need (ex_intro _ i (ex_intro _ os (ex_intro _ x On)))) as (T & Runtime & _ & Low & _ & Full).
+        pose proof (proj1 (Full i os x On)) as Checked. rewrite RemoteSite.original in Checked.
+        refine (PacketMatch.run raw locate units relocate V providers library provide marks root first
+          (SendCut.named_before raw V providers _ _ _ _ _ _ _ _ Gates) Runtime (PushPlan.actual (extra:=extra) raw V providers)
+          (fun _ _ _ _ _ _ proof => proof) Linked Services i D os a route c priv l call j base sig pc t x off
           ord eb pos op idx out p0 size cells need results parent u pl rc out xs zs q b Listing Policy Called Cut Trace Actual Laws Facts Anchor2 (conj Valid (conj Plain (conj Reads Env)))
-          Ready Honest Reach Replay Outside Origin At Back' Live Control Cells Member Suffix Plan Ctx Framed Depth Home Res Act Dec Res Pin Diff Owner Tag Built Item On Eq Here
+          Ready Honest Reach Replay Outside Origin At Back' Live Control Cells Member Suffix Plan Ctx Framed Depth Home Res Act Dec Res Pin Diff Owner Tag Built Item On
+          (ex_intro _ T (ex_intro _ _ (conj Low Checked))) Eq Here
           Given Base Hist Map SP _ Bytes BP _ Bound Line (Packet _) Obj ActualWord _ Table Find Route Symbol Good Test Suf Window).
         -- change (get_reg S64 RDI (set_reg S64 RDI (tls parent) v) = tls parent). rewrite get_set_reg_same by easy. apply wrap_wrap.
         -- intros r _. destruct r; apply Regs.

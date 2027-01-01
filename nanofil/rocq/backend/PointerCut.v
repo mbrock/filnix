@@ -8,7 +8,7 @@ From Backend Require Import SelectTerms LocatedLive InitialCaps SelectCrossEdge 
   ImageViews ImageExtended.
 From Backend Require BufferedOrigin LinkedRows PacketRun LocalPath SelectLiveness SelectImportRoots
   DirectManifest NextChoice LinkedIR JointFamilies JointInvariant LiveReturn LiveCut FlatSlots JointPolicy
-  SelectImport SelectInv SelectReserved PrivateHeap PrivateCalls.
+  SelectImport SelectInv SelectReserved PrivateHeap PrivateCalls SendCut.
 Import ListNotations.
 
 (** The source facts about an argument depend on its binding and memory,
@@ -35,15 +35,15 @@ Definition cut D how c l site xs := let w := active_world V i D in
   map_option (arg_x ge (fr_env (c_frame (config_of (layout_of md) l)))) (site_args site) = Some xs /\
   SelectInv.balance w true c (lc_frame l) (lc_callers l) (lc_mem l) /\
   SelectReserved.local_rows w (lc_mem l) (LiveReturn.waiting l).
-Theorem live locate units relocate library provide marks root first D c how l site xs :
-  JointFamilies.BeforeRows (extra:=extra) arms raw locate units relocate V providers library provide marks root first ->
+Theorem live_named locate units relocate library provide marks root first D c how l site xs :
+  SendCut.named (extra:=extra) (arms:=arms) raw V providers locate units relocate library provide marks root first ->
   JointInvariant.entry (extra:=extra) raw locate units relocate V providers root first i D c how ->
   cut D how c l site xs -> is_free_name (site_name site) = false ->
   globals files V (lc_mem l) /\
   ((forall f, In (IFunc f) md -> local_objects f = []) -> LiveReturn.waiting l = []) /\
   LiveReturn.suspended (extra:=extra) raw V providers i D c l site xs.
 Proof.
-  intros (Good & _ & Envs & Targets & _ & _ & _ & _ & _ & _ & _ & _ & _ & Free & _)
+  intros (Good & _ & Envs & Targets & _ & _ & _ & _ & _ & _ & _ & Free)
     (_ & Account & Src & _ & _ & _ & _ & _ & _ & _ & Roots) ((initial & (fr & st & fuel & _ & F & Load & ->) & Path) & Call & Args & Bank & Rows) Target.
   destruct (Good i) as (Valid & (Plain & Reads) & _ & Env).
   destruct (environment_base _ _ _ Env) as [Module Canon].
@@ -90,8 +90,18 @@ Proof.
     + exact (LiveCut.members _ _ _ _ Stack _ (in_map (fun p => (frame_of (layout_of md) (fst p), snd p)) ds (lf,pd) Tail)).
 Qed.
 
-Lemma reached locate units relocate library provide marks root first D c how l site xs :
+Theorem live locate units relocate library provide marks root first D c how l site xs :
   JointFamilies.BeforeRows (extra:=extra) arms raw locate units relocate V providers library provide marks root first ->
+  JointInvariant.entry (extra:=extra) raw locate units relocate V providers root first i D c how ->
+  cut D how c l site xs -> is_free_name (site_name site) = false ->
+  globals files V (lc_mem l) /\
+  ((forall f, In (IFunc f) md -> local_objects f = []) -> LiveReturn.waiting l = []) /\
+  LiveReturn.suspended (extra:=extra) raw V providers i D c l site xs.
+Proof.
+  intro G. exact (live_named _ _ _ _ _ _ _ _ _ _ _ _ _ _ (SendCut.named_before raw V providers _ _ _ _ _ _ _ _ G)).
+Qed.
+Lemma reached_named locate units relocate library provide marks root first D c how l site xs :
+  SendCut.named (extra:=extra) (arms:=arms) raw V providers locate units relocate library provide marks root first ->
   JointInvariant.entry (extra:=extra) raw locate units relocate V providers root first i D c how ->
   cut D how c l site xs -> exists cfg,
   BufferedOrigin.reaches_from how (LinkedIR.E_link_roots extra L) ge c cfg /\
@@ -119,6 +129,16 @@ Proof.
        rewrite <- (firstn_skipn k (b_insts block)),Skip. apply in_or_app. right. now left. }
   split; [reflexivity|]. exists q,ptr. split; [reflexivity|]. split; [|auto].
   exact (eq_trans (LocatedLive.values ge _ _ _ Same _ (or_introl eq_refl) Syntax.F) Value).
+Qed.
+Lemma reached locate units relocate library provide marks root first D c how l site xs :
+  JointFamilies.BeforeRows (extra:=extra) arms raw locate units relocate V providers library provide marks root first ->
+  JointInvariant.entry (extra:=extra) raw locate units relocate V providers root first i D c how ->
+  cut D how c l site xs -> exists cfg,
+  BufferedOrigin.reaches_from how (LinkedIR.E_link_roots extra L) ge c cfg /\
+  SelectImport.indirect_site ge cfg site /\ map_option (arg_x ge (fr_env (c_frame cfg))) (site_args site) = Some xs /\ c_mem cfg = lc_mem l /\
+  exists h block tmp, In (IFunc h) md /\ In block (fn_blocks h) /\ In (RawCall (site_result site) (Tmp tmp) (site_args site)) (b_insts block).
+Proof.
+  intro G. exact (reached_named _ _ _ _ _ _ _ _ _ _ _ _ _ _ (SendCut.named_before raw V providers _ _ _ _ _ _ _ _ G)).
 Qed.
 Lemma outside locate units relocate library provide marks root first D c how l site xs :
   JointFamilies.BeforeRows (extra:=extra) arms raw locate units relocate V providers library provide marks root first ->

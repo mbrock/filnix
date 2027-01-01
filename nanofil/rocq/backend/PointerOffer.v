@@ -10,6 +10,7 @@ From Backend Require DirectManifest NextChoice BufferedOrigin NativeEntry Select
   JointInvariant JointFamilies DirectGrants LocalRoot LiveReturn SelectBank SelectLocalSpace MarkRoute
   SelectCrossProtect SelectFramedSafety LinkedIR PacketNamed PointerCut PointerChild LocalPush HitMachine
   HitReturn JointReceipt ViewTransport SharedExit SelectFileExit ExitHistory FastEvent.
+From Backend Require SendCut FixedSender Indirect.
 Import ListNotations.
 Local Open Scope Z_scope.
 Local Open Scope string_scope.
@@ -33,29 +34,30 @@ Variable first : function_call.
 Let owner := DirectManifest.owner providers.
 Let files := NextChoice.image raw owner V.
 Let L := NextChoice.links files owner.
-Hypothesis Gates : JointFamilies.BeforeRows (extra:=extra) arms raw locate units relocate V providers library provide mark start first.
+Hypothesis Gates : SendCut.named (extra:=extra) (arms:=arms) raw V providers locate units relocate library provide mark start first.
+Hypothesis Runtime : Indirect.child_runtime raw V providers.
+Variable evidence : @SendCut.evidence count.
+Hypothesis OrdinaryExit : SendCut.ordinary (extra:=extra) raw V providers evidence.
 Theorem offer i D c how j q l site b xs ys p u F thread d :
   let A := files i in let w := active_world V i D in
   let B := files j in let m := lc_mem l in let k := address_of (addr A) (S p) in let child := invoke b ys m u k in
   PointerCut.cut (extra:=extra) raw V providers i D how c l site xs ->
-  body_edge files L i j -> (exists os x, JointFamilies.ptr arms i os x = true) ->
+  body_edge files L i j -> FixedSender.ready w (program A) c how ->
   FastEvent.fast_ask_roots extra L w A B c how site b xs ys m p u F thread d q ->
   compatible_result (fn_ret (callee b)) (Abi.result_ret (site_result site)) ->
   pushable files i p u -> unique_line files locate i (S p) ->
   limit u <= stack u + SelectReservation.reservation (Abi.fast_params (fn_params (callee b))) ->
-  JointInvariant.offer (extra:=extra) raw locate units relocate V providers start first i D j q how c p fast_line u
+  JointInvariant.offer_by (extra:=extra) raw locate units relocate V providers start first evidence i D j q how c p fast_line u
     (fun t => SelectCrossProtect.slots_at (BufferedOrigin.lender c) t /\ exists o z,
       SelectFramedSafety.delivered_open_with (LinkedIR.E_link_roots extra L) F (rebind w d) (env B) child k t o z /\
       Joint.receipt (extra:=extra) raw V providers i D l site xs (LinkedIR.observed (site_result site) o) z).
 Proof.
-  intros A w B m k child Cut Edge Enabled Ask Match Room Unique Floor log rest v Cross Line Why Entry Prefix.
-  pose proof Gates as (Built & Place & Envs & Targets & Laws & Scan & Check & (Pass & _ & Routed & _ & NeedPtr) & _).
-  destruct (NeedPtr (ex_intro _ i Enabled)) as (T & Runtime & _).
-  pose proof (JointFamilies.bindings_before arms _ _ _ _ _ _ _ _ _ _ _ Gates) as PlainBinding.
+  intros A w B m k child Cut Edge Ready Ask Match Room Unique Floor log rest v Cross Line Why Entry Prefix.
+  pose proof Gates as (Built & Place & Envs & Targets & Laws & Scan & Check & Pass & Routed & _).
   pose proof Ask as (_ & _ & Ordinary & _ & _ & Find & (_ & _ & Label) & _ & _ & _ & Conv &
     (_ & _ & _ & [Prov _] & _ & _ & Enter) & _).
   pose proof Prov as (_ & _ & Base & _ & Less & _).
-  destruct (PointerCut.live (extra:=extra) raw V providers i locate units relocate library provide mark start first D c _ l site xs Gates Entry Cut Ordinary)
+  destruct (PointerCut.live_named (extra:=extra) raw V providers i locate units relocate library provide mark start first D c _ l site xs Gates Entry Cut Ordinary)
     as (Globals & Clear & Saved).
   assert (Account : child_account files V L first extra j child BufferedOrigin.ordinary).
   { apply child_facts. split; [|destruct Saved; assumption].
@@ -75,7 +77,7 @@ Proof.
         intros ptr InY. apply (proj1 (LocalPush.unmarked _ _ _)). exact (proj1 (Forall_forall _ _) Clean (Values.WPtr ptr) InY). }
       pose proof (Clear (MarkRoute.predecessor raw locate units relocate V providers library provide mark (JointFamilies.dyn arms) (JointFamilies.local arms) Routed (proj1 Pass) Scan Built i j Edge Need)) as Empty.
       change (SelectBank.spare (shared_world V) c (LiveReturn.waiting l) m) in Bank. rewrite Empty in Bank.
-      destruct (PacketNamed.reserve_before (extra:=extra) raw locate units relocate V providers library provide mark start first Gates j Need) as [High Stable].
+      destruct (PacketNamed.reserve_named (extra:=extra) raw locate units relocate V providers library provide mark start first Gates j Need) as [High Stable].
       pose proof (proj1 (proj2 Parent Here)) as Before.
       change (SelectLocalSpace.room (local_space (shared_world V)) (call_memory c) (bound files first)) in Before.
       change (SelectLocalSpace.room (local_space (shared_world V)) m (bound files first)).
@@ -95,12 +97,12 @@ Proof.
   assert (Called : NativeEntry.called_at_roots (extra:=extra) files locate units relocate V L start first j d child BufferedOrigin.ordinary).
   { exists (into i p u j q::log),((frame,how)::rest),q. split; [|exact (conj Label Next)].
     exact (execute files locate relocate start first log i p u _ _ _ h j q (Some (into i p u j q)) _ Run Line Step). }
-  destruct (PointerChild.fast (extra:=extra) raw locate units relocate V providers start first PlainBinding Built Laws Check Runtime
-    i D c how p u j q site b xs ys m F thread d Entry Room Ne Unique Floor Ask Account Called) as (Pc & Here & Off & Child).
+  destruct (PointerChild.fast (extra:=extra) raw locate units relocate V providers start first Built Laws Check Runtime
+    i D c how p u j q site b xs ys m F thread d Entry Ready Room Ne Unique Floor Ask Account Called) as (Pc & Here & Off & Child).
   do 5 eexists. split; [exact Next|]. intros y _ Actual Full _.
   destruct Entry as (_ & _ & _ & _ & _ & _ & _ & Space & Within & _).
   destruct (JointReceipt.lender _ _ _ _ _ _ Prov Space) as (_ & Loan & _).
-  destruct (Actual eq_refl) as (o & last & Exit). unfold SharedExit.at_label in Exit. cbn zeta in Exit.
+  destruct (OrdinaryExit _ _ _ _ _ _ Actual eq_refl) as (o & last & Exit). unfold SharedExit.at_label in Exit. cbn zeta in Exit.
   change (BufferedOrigin.buffered child = false) in Off.
   change (SelectReturn.caller_pc (call_machine child) = k) in Pc.
   unfold BufferedOrigin.buffered in Off. apply Bool.orb_false_iff in Off as [Ad Buf].

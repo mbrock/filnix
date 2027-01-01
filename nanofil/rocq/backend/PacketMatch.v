@@ -15,6 +15,7 @@ From Backend Require SelectSuspended SelectFreeLocated SelectMixed CallerHit Cal
   JointFamilies JointInvariant LibraryOffer PointerCut LiveReturn Amd64Compiled SelectDynamicForm.
 From Backend Require PacketAdmit PacketProtect PacketFastBack FixedSender BufferedBase BufferedPush BufferEntry Ledger SelectProjection SelectContext.
 From Backend Require BufferedScan.
+From Backend Require SendCut RemoteSite ImageEnvironment Indirect.
 Import ListNotations.
 Local Open Scope Z_scope.
 Section Run.
@@ -26,7 +27,10 @@ Context (raw:id -> file) (locate:Z -> option (id * nat)) (units:id -> nat) (relo
   (marks:id -> bool) (root:id) (first:function_call).
 Let files := NextChoice.image raw (DirectManifest.owner providers) V.
 Let L := NextChoice.links files (DirectManifest.owner providers).
-Hypothesis Gates : JointFamilies.BeforeRows (extra:=extra) arms raw locate units relocate V providers library provide marks root first.
+Hypothesis Gates : SendCut.named (extra:=extra) (arms:=arms) raw V providers locate units relocate library provide marks root first.
+Hypothesis Runtime : Indirect.child_runtime raw V providers.
+Variable evidence : @SendCut.evidence count.
+Hypothesis OrdinaryExit : SendCut.ordinary (extra:=extra) raw V providers evidence.
 Variable Linked : image_linked files locate units relocate.
 Variable Services : direct_services files locate V.
 Variable i : id.
@@ -34,7 +38,7 @@ Variable D : footprint.
 Let w := active_world V i D.
 Let ptr := JointFamilies.ptr arms.
 Context {how : BufferedOrigin.binding}.
-Let pol := policy_of (JointInvariant.mode (extra:=extra) ptr raw locate units relocate V providers root first Linked Services i D how).
+Let pol := policy_of (SendCut.mode (extra:=extra) raw V providers ptr locate units relocate root first evidence Linked Services i D how).
 Let A := files i.
 Let ge := env A.
 Let md := program A.
@@ -66,6 +70,8 @@ Theorem run os (a : addresses (rt A) (output_lines os)) (route:routing a) c priv
   function_lower w n = Some base -> i <> j -> DirectManifest.owner providers n = Some j ->
   word_at v (base+16) = sig ->
   Amd64Compiled.force_pieces (module_code_allocated md) = Some os -> In x (items md) -> ptr i os x = true ->
+  (exists T row, (forall n, function_lower (shared_world V) n = ImageEnvironment.lower T n) /\
+    RemoteSite.check raw V providers locate marks T i row os x = true) ->
   pc = (SelectDriver.start os x + off)%nat -> nth_error (emitted x) off = Some fast_line ->
   SelectMixed.mixed rc parent u (view pm (lf_store lf)) R args xs zs ->
   get_reg S64 RSI v = base -> represents_memory w v (lc_mem l) ->
@@ -86,16 +92,12 @@ Theorem run os (a : addresses (rt A) (output_lines os)) (route:routing a) c priv
 Proof.
   intros outer lf f pm args n code k entry resume R Listing Policy Called Cut Trace Actual Laws Facts Anchor Program Ready Honest Reach Replay Outside Origin
     State Back (K & ro & arrays & Heap & Homes & [Active _] & Older & Slots & Lock) Control LocalState Member Suffix Plan Ctx
-    Framed Depth Home Res Act Dec BindingOk Pin Diff Owner Tag Built Item On Eq At Given Base Hist Map SP Thread Bytes BP Regs Bound Line
+    Framed Depth Home Res Act Dec BindingOk Pin Diff Owner Tag Built Item On (T & row & Lower & Ok) Eq At Given Base Hist Map SP Thread Bytes BP Regs Bound Line
     Send Obj Word Foreign Table Find Route Symbol Good Guard Return Window.
   destruct Good as [Matched Name Ordinary Scalar Max Supported Allowed Match Params].
-  pose proof Gates as (_ & _ & _ & _ & _ & _ & _ & (_ & _ & _ & _ & Need) & _).
-  destruct (Need (ex_intro _ i (ex_intro _ os (ex_intro _ x On)))) as (T & _ & _ & Lower & _ & Full).
-  pose proof (proj1 (Full i os x On)) as Ok. unfold Sites.full,Sites.check in Ok. do 2 apply andb_true_iff in Ok as [Ok _].
-  pose proof (Sites.saved raw V providers locate marks T _ i os x off _ Ok At (or_introl eq_refl)) as One. rewrite <- Eq in One.
-  unfold Sites.site_ok in Ok. apply andb_true_iff in Ok as [_ Ok]. rewrite Act,Dec,<- BindingOk in Ok.
-  destruct (Abi.call_signature _ _) as [actual|] eqn:Sig; [|discriminate].
-  rewrite !andb_true_iff in Ok. destruct Ok as [[[[Equal _] _] Hits] _]. apply Z.eqb_eq in Equal. subst actual.
+  pose proof (RemoteSite.saved raw V providers locate marks T i row os x off _ Ok At (or_introl eq_refl)) as One. rewrite <- Eq in One.
+  destruct (RemoteSite.decoded raw V providers locate marks T i row os x ord eb pos op idx out p0 sig _ size cells need results _
+    Ok Act Dec BindingOk) as (Sig & _ & _ & Hits & _).
   destruct (linked_fast w _ Honest n sig _ Obj) as (addr0 & gen & Lower0 & _ & _ & Read).
   rewrite Pin in Lower0. injection Lower0 as <-. pose proof (proj1 (Read _ _ Hist)) as Access.
   pose proof (proj1 (proj2 Cut)) as Site.
@@ -133,7 +135,7 @@ Proof.
     rc parent u _ zs true Program Facts Ready Reach Replay Bound Line (ex_intro _ xs Packet)
     (conj Params (conj Adapted (conj Send Fit))) Child Low Align Back' Prior Clear Context Reg Typed Apart Meta Strict Past Rows Pages)
     as [(Cont & _ & Valid & Source & _ & Wire & Enter) Registered].
-  destruct (PointerCut.reached raw V providers i locate units relocate library provide marks root first D c _ l call xs Gates Called Cut)
+  destruct (PointerCut.reached_named raw V providers i locate units relocate library provide marks root first D c _ l call xs Gates Called Cut)
     as (cfg & Path & Invoke & Values & Mem & h & block & tmp & Member0 & Block & Raw).
   assert (Edge : ImageExtended.body_edge files L i j).
   { exists h,block,n,(callee b). split; [exact Member0|]. split; [exact Block|]. split; [|exact (proj1 Route)].
@@ -164,14 +166,14 @@ Proof.
   { do 5 eexists. split; [exact (PointerClass.agreement raw V providers i)|]. split; [exact (PointerClass.complete V T i Lower)|].
     split; [exact Hits|]. split; [exact Sig|]. split; [rewrite Base; exact Tag|exact Enough]. }
   apply as_tree. rewrite Policy.
-  refine (CallerHit.transfer raw locate units relocate V providers library provide marks root first Gates Linked Services i D _ c (BufferedBase.checked E w ge) _ _ BufferEntry.owned
-    _ k os x off l pc v j q childD call b xs ys F thread Listing eq_refl Called (or_intror eq_refl) _ Built Item On Eq At Cut Edge Foreign _ One _ Checked Ask Match _).
+  refine (CallerHit.transfer raw locate units relocate V providers library provide marks root first Gates Runtime evidence OrdinaryExit Linked Services i D _ c (BufferedBase.checked E w ge) _ _ BufferEntry.owned
+    _ k os x off l pc v j q childD call b xs ys F thread Listing eq_refl Called Facts (or_intror eq_refl) _ Built Item On Eq At Cut Edge Foreign _ One _ Checked Ask Match _).
   - fold outer. lia.
   - unfold pushable. fold files A. rewrite Listing. split; [exact Bound|]. split; [lia|]. unfold accessible. rewrite Map.
     eapply BufferedScan.stack_word; [exact (BufferedBase.public _ _ _ _ Ready)|exact Back|fold outer; lia|fold outer; lia].
   - rewrite (proj1 (SelectIndirectWords.matching_layout _ _ Params)). exact Enough.
   - intros t o m _ Delivery Paid _.
-    destruct (PointerCut.live raw V providers i locate units relocate library provide marks root first D c _ l call xs Gates Called Cut Ordinary) as (_ & _ & Waiting).
+    destruct (PointerCut.live_named raw V providers i locate units relocate library provide marks root first D c _ l call xs Gates Called Cut Ordinary) as (_ & _ & Waiting).
     destruct (LiveReturn.resume raw V providers i D c l call xs _ m Waiting Paid) as [Reserve Keep].
     destruct Paid as (Safe & Payment & _).
     destruct (PacketFastBack.back L w md os a ge route c priv l call b xs ys o m parent u pl rc ls K ro arrays k entry key t dest (S pc) (env (files j))

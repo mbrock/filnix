@@ -10,6 +10,7 @@ From Backend Require Import SelectTerms Amd64Word Amd64Machine Amd64Step Amd64Fi
 From Backend Require DirectManifest NextChoice BufferedOrigin SelectRun LinkedIR ImagePolicy JointInvariant
   JointFamilies Joint LibraryOffer PointerCut BufferEntry SelectCrossProtect SelectStack Amd64Compiled Regs
   PointerOffer HitCursor FastEvent SelectFramedSafety ImageExtended.
+From Backend Require SendCut FixedSender Indirect.
 Import ListNotations.
 Local Open Scope Z_scope.
 Section Image.
@@ -29,7 +30,10 @@ Variable first : function_call.
 Let files := NextChoice.image raw (DirectManifest.owner providers) V.
 Let L := NextChoice.links files (DirectManifest.owner providers).
 Let E := LinkedIR.E_link_roots extra L.
-Hypothesis Gates : JointFamilies.BeforeRows (extra:=extra) arms raw locate units relocate V providers library provide mark start first.
+Hypothesis Gates : SendCut.named (extra:=extra) (arms:=arms) raw V providers locate units relocate library provide mark start first.
+Hypothesis Runtime : Indirect.child_runtime raw V providers.
+Variable evidence : @SendCut.evidence count.
+Hypothesis OrdinaryExit : SendCut.ordinary (extra:=extra) raw V providers evidence.
 Variable Linked : image_linked files locate units relocate.
 Variable Services : direct_services files locate V.
 Variable i : id.
@@ -39,7 +43,7 @@ Variable c : function_call.
 Let A := files i.
 Let w := active_world V i D.
 Let ptr := JointFamilies.ptr arms.
-Let pol := policy_of (JointInvariant.mode (extra:=extra) ptr raw locate units relocate V providers start first Linked Services i D how).
+Let pol := policy_of (SendCut.mode (extra:=extra) raw V providers ptr locate units relocate start first evidence Linked Services i D how).
 Variable result : FileCall.exit_contract.
 Variable cut : nat -> bool.
 Variable rep : function_call -> lconfig -> nat -> machine -> Prop.
@@ -48,6 +52,7 @@ Let run B := SelectRun.tree (addr B) E pol owned result (env A) (layout_of (prog
 Lemma transfer B k os x off l p u j q d site b xs ys F thread :
   A = B -> address_of (addr B) (S p) = k ->
   JointInvariant.entry (extra:=extra) raw locate units relocate V providers start first i D c how ->
+  FixedSender.ready w (program A) c how ->
   (owned = FileCall.owned \/ owned = BufferEntry.owned) ->
   stack u <= stack (call_machine c) ->
   Amd64Compiled.force_pieces (Regs.module_code_allocated (program A)) = Some os -> In x (items (program A)) ->
@@ -66,7 +71,7 @@ Lemma transfer B k os x off l p u j q d site b xs ys F thread :
     exists next, open_lreachable E (env A) (layout_of (program A)) l next /\ run B (cut (S p)) next (S p) t) ->
   run B false l p u.
 Proof.
-  intros <- <- Entry Kind Top Built Member On Eq At Cut Edge Away Push Unique Floor Checked Ask Match Resume.
+  intros <- <- Entry Ready Kind Top Built Member On Eq At Cut Edge Away Push Unique Floor Checked Ask Match Resume.
   pose proof Ask as (_ & _ & _ & _ & _ & _ & _ & (tag & _ & _ & Pin & _) & _ & _ & _ &
     (_ & _ & _ & [Prov _] & Line & _ & Enter) & Guard & _).
   assert (Physical : JointInvariant.physical ptr raw locate relocate V providers i D j q how c p fast_line u).
@@ -91,8 +96,8 @@ Proof.
       destruct Kind as [->| ->]; left; left; intuition lia. }
   assert (Leaves : SelectRun.leaves pol fast_line u = true).
   { change (ImagePolicy.leaves files locate relocate i fast_line u = true). unfold ImagePolicy.leaves. now rewrite Away. }
-  pose proof (PointerOffer.offer raw locate units relocate V providers library provide mark start first Gates i D c how j q l site b xs ys p u F thread d Cut Edge
-    (ex_intro _ os (ex_intro _ x On)) Ask Match Push Unique Floor) as Offer.
+  pose proof (PointerOffer.offer raw locate units relocate V providers library provide mark start first Gates Runtime evidence OrdinaryExit i D c how j q l site b xs ys p u F thread d Cut Edge
+    Ready Ask Match Push Unique Floor) as Offer.
   eapply SelectRun.transfer; [exact Line|exact Allow|exact Leaves| |].
   - left. right. exists j,q. exact (conj Away (conj Push (conj Physical Offer))).
   - intros t (Slots & o & z & Done & Paid) Prefix. exact (Resume t o z Slots Done Paid Prefix).
