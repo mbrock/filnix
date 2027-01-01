@@ -4,11 +4,13 @@ SOURCES = $(shell grep '\.v$$' _RocqProject)
 MODEL = $(shell find ../theories -name '*.v' | sort)
 BACKEND = $(shell awk '/\.v$$/' ../backend/_RocqProject | sed 's|^|../backend/|')
 OPT = $(shell awk '/\.v$$/' ../opt/_RocqProject | sed 's|^|../opt/|')
+AUDIT = CAudit CAuditCalls CAuditExamples CAuditCallExamples CAuditStore CAuditComparison \
+  CKeys CTopKeys CLinkKeys CModuleKeys COptFunctions COptKeys CGetterInput CInlineArgument
 
 all: nanofil-frontend
 
-audit-proofs: words CAudit.vo CAuditCalls.vo CAuditExamples.vo CAuditCallExamples.vo CAuditStore.vo CAuditComparison.vo
-	sh ../backend/closed.sh --namespace Frontend "CAudit CAuditCalls CAuditExamples CAuditCallExamples CAuditStore CAuditComparison" $(FLAGS)
+audit-proofs: words $(addsuffix .vo,$(AUDIT))
+	sh ../backend/closed.sh --namespace Frontend "$(AUDIT)" $(FLAGS)
 
 words:
 	@if grep -nwE 'Admitted|Axiom|Axioms|Parameter|Conjecture' $(SOURCES) $(OPT); then \

@@ -26,4 +26,12 @@ CAuditExamples.v
 CAuditCallExamples.v
 CAuditStore.v
 CAuditComparison.v
+CKeys.v
+CTopKeys.v
+CLinkKeys.v
+CModuleKeys.v
+COptFunctions.v
+COptKeys.v
+CGetterInput.v
+CInlineArgument.v
 Extract.v
