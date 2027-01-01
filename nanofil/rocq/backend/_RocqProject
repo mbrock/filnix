@@ -3447,6 +3447,8 @@ SelectSavedRoots.v
 SelectSavedWindow.v
 SelectSavedContinue.v
 SelectSavedExit.v
+SelectConsumeSource.v
+SelectConsumeControl.v
 SelectPlainItems.v
 SelectPlainWide.v
 SelectPlainRest.v

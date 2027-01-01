@@ -14,11 +14,13 @@ Local Open Scope list_scope.
 (** Fusion can consume the next instruction only when it is an access
     or an indirect call. The ABI therefore sees the original copy. *)
 Local Lemma planned_copy xs p d n : planned xs p -> In (Let d P Copy [Global n]) xs ->
-  exists sy, p = PAbi [AOrigin; AGetter (getter_target sy n) d].
+  exists acts, p = PAbi acts /\ exists k, acts = [AOrigin; AGetter k d] /\ global k = n.
 Proof.
   intros (fi & sy & payload & reads & Fusion & Low).
   destruct Fusion as [single pr i rest fi take Step]. intros [Eq|Next].
-  - subst i. injection Step as <- <-. injection Low as <-. now exists sy.
+  - subst i. injection Step as <- <-. injection Low as <-. eexists. split; [reflexivity|].
+    exists (getter_target sy n). split; [reflexivity|].
+    unfold getter_target; destruct (_ && _)%bool, (Maps.nm_mem n (sy_weak sy)); reflexivity.
   - destruct take; [|contradiction]. destruct rest as [|j rest]; [contradiction|].
     destruct Next as [Eq|[]]. subst j. unfold fused_step in Step.
     match type of Step with (match ?v with _ => _ end) = _ => destruct v as [[[q off] a]|] end.
@@ -30,42 +32,59 @@ Proof.
       end; discriminate.
 Qed.
 
-Local Lemma selected xs es d n : covers selected_chunk xs es -> In (Let d P Copy [Global n]) xs ->
-  exists idx k, global k = n /\ In (get idx k d) es.
+(** Both a global copy and a variadic read produce ABI actions.
+    Once we know which actions an instruction produces, neither
+    flight fusion nor a branch can hide them from the checker. *)
+Section Actions.
+Variable src : inst.
+Variable accepts : list Plan.action -> Prop.
+Hypothesis emits : forall xs p, planned xs p -> In src xs ->
+  exists acts, p = PAbi acts /\ accepts acts.
+
+Local Lemma selected xs es : covers selected_chunk xs es -> In src xs ->
+  exists idx acts, accepts acts /\ In (EPlain idx (PAbi acts)) es.
 Proof.
   intro C. induction C as [|ys e rest tail Pick More IH]; [contradiction|].
   rewrite in_app_iff. intros [Here|Later].
   - destruct Pick as [ys idx p Plan|a b reads idx p q e A B Flight].
-    + destruct (planned_copy _ _ _ _ Plan Here) as [sy ->]. exists idx,(getter_target sy n).
-      split; [unfold getter_target; destruct (_ && _)%bool, (Maps.nm_mem n (sy_weak sy)); reflexivity|now left].
+    + destruct (emits _ _ Plan Here) as (acts & -> & Ok). exists idx,acts. split; [exact Ok|now left].
     + apply in_app_iff in Here as [First|Second].
-      * destruct (planned_copy _ _ _ _ A First) as [sy ->]. discriminate.
-      * destruct (planned_copy _ _ _ _ B Second) as [sy ->]. unfold try_fuse_flight in Flight.
+      * destruct (emits _ _ A First) as (acts & -> & _). discriminate.
+      * destruct (emits _ _ B Second) as (acts & -> & _). unfold try_fuse_flight in Flight.
         repeat match type of Flight with (match ?v with _ => _ end) = _ => destruct v end; discriminate.
   - destruct (IH Later) as (idx & k & Eq & Member). exists idx,k. split; [exact Eq|now right].
 Qed.
 
 (** The branch can take a comparison and its input from the end of
-    the block. It leaves every getter in the instruction list. *)
-Local Lemma retained full j body ej idx k d : branch_form full j body ej ->
-  In (get idx k d) full -> In (get idx k d) body.
+    the block. It leaves every ABI action in the instruction list. *)
+Local Lemma retained full j body ej idx acts : branch_form full j body ej ->
+  In (EPlain idx (PAbi acts)) full -> In (EPlain idx (PAbi acts)) body.
 Proof. destruct 1; cbn [In]; intuition discriminate. Qed.
+
+Lemma abi_block pl b eb gs : aligned pl b eb gs -> In src (prepared_insts (b_insts b)) ->
+  exists idx acts, accepts acts /\ In (EPlain idx (PAbi acts)) (eb_insts eb).
+Proof.
+  intros (_ & _ & Src & Code & _ & End & Groups) Prep.
+  rewrite Src in Prep. unfold prepared_insts in Prep. rewrite flat_map_app in Prep.
+  apply in_app_iff in Prep as [Body|Tail].
+  - rewrite Code. exact (selected _ _ (intervals_cover _ Groups) Body).
+  - unfold ending in End. destruct (eb_jump eb).
+    { destruct End as [_ Empty]. unfold prepared_insts in Empty. rewrite Empty in Tail. contradiction. }
+    all: destruct End as (hidden & Cover & Branch);
+      destruct (selected _ _ Cover Tail) as (idx & k & Eq & Here);
+      exists idx,k; split; [exact Eq|]; apply (proj2 (in_rev _ _));
+      eapply retained; [exact Branch|]; apply (proj1 (in_rev _ _)),in_or_app; now right.
+Qed.
+End Actions.
 
 Local Lemma block pl b eb gs d n : aligned pl b eb gs -> In (Let d P Copy [Global n]) (b_insts b) ->
   exists idx k, global k = n /\ In (get idx k d) (eb_insts eb).
 Proof.
-  intros (_ & _ & Src & Code & _ & End & Groups) CopyAt.
-  assert (Prep : In (Let d P Copy [Global n]) (prepared_insts (b_insts b))).
-  { apply in_flat_map. exists (Let d P Copy [Global n]). split; [exact CopyAt|now left]. }
-  rewrite Src in Prep. unfold prepared_insts in Prep. rewrite flat_map_app in Prep.
-  apply in_app_iff in Prep as [Body|Tail].
-  - rewrite Code. exact (selected _ _ _ _ (intervals_cover _ Groups) Body).
-  - unfold ending in End. destruct (eb_jump eb).
-    { destruct End as [_ Empty]. unfold prepared_insts in Empty. rewrite Empty in Tail. contradiction. }
-    all: destruct End as (hidden & Cover & Branch);
-      destruct (selected _ _ _ _ Cover Tail) as (idx & k & Eq & Here);
-      exists idx,k; split; [exact Eq|]; apply (proj2 (in_rev _ _));
-      eapply retained; [exact Branch|]; apply (proj1 (in_rev _ _)),in_or_app; now right.
+  intros Al CopyAt. set (src := Let d P Copy [Global n]).
+  assert (Prep : In src (prepared_insts (b_insts b))) by (apply in_flat_map; exists src; split; [exact CopyAt|now left]).
+  destruct (abi_block src (fun acts => exists k, acts = [AOrigin; AGetter k d] /\ global k = n)
+    (fun xs p => planned_copy xs p d n) _ _ _ _ Al Prep) as (idx & acts & (k & -> & Eq) & Here).
+  now exists idx,k.
 Qed.
 
 Local Lemma only_getter borrowed enabled md x j eb pos idx k d :
