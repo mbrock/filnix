@@ -3149,6 +3149,8 @@ ResultRow.v
 ResultArea.v
 ResultExit.v
 ResultRun.v
+ResultCheck.v
+ResultCheckRun.v
 ServiceCopy.v
 ServiceBack.v
 ServiceCaller.v
