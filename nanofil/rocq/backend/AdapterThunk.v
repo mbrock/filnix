@@ -23,7 +23,7 @@ From Backend Require RootCut Ledger RootRecovery BufferedOrigin SelectIndirectEx
 From Backend Require Import SelectTerms SelectCrossEdge FunctionImage Amd64AuditDecode Amd64AuditTransfer Amd64Step Amd64ProcedureLoop SelectFile.
 From Backend Require Joint JointInvariant JointFamilies NextChoice ImageViews DirectManifest LibraryOffer LibraryMixed
   LibraryGeneric LibraryChoice ImageRedirect SelectOutsideForm Redirect DeliveryDesign DeliveryGrant CallerCut AdapterCases
-  SelectRun BufferEntry ImagePolicy.
+  SelectRun BufferEntry ImagePolicy ColdLinked ColdProduce.
 Local Open Scope string_scope.
 Section PrivateRoots.
 Context {extra : list Values.ptr}.
@@ -56,7 +56,17 @@ Variable startFile : id.
 Variable first : function_call.
 Variable Linker : image_linked files locate units relocate.
 Variable Services : direct_services files locate V.
-Let E := LinkedIR.E_link_roots extra L.
+Let linked := LinkedIR.E_link_roots extra L.
+(** On a successful call the provider must give one delivery whose
+    memory also preserves the atomic entries of unmodified globals.
+    A stopped helper owes no such memory. *)
+Definition reply x := forall site b xs m k v F thread childD y,
+  let inner := SelectImport.invoke b xs m v k in
+  SelectSignatures.grant (extra:=extra) raw locate units relocate V providers library marks i D c BufferedOrigin.ordinary x Joint.thunk site ->
+  DeliveryDesign.entry w (addr A) ge (LibraryChoice.named library i (site_name site)) md c BufferedOrigin.ordinary site b xs m k v F ->
+  registered_at w thread inner F childD -> call_helper (rt A) (symbol_name b) v = Some y ->
+  exists o t, LibraryOffer.delivery F (rebind w childD) inner k y o t /\ ColdProduce.leaf extra ge site xs m o t.
+
 Variable evidence : @SendCut.evidence count.
 Hypothesis Gates : SendCut.named (extra:=extra) (arms:=arms) raw V providers locate units relocate library provide marks startFile first.
 Hypothesis Entry : JointInvariant.entry (extra:=extra) raw locate units relocate V providers startFile first i D c BufferedOrigin.ordinary.
@@ -67,13 +77,53 @@ Hypothesis Listing : A = File md (output_lines os) (rt A) a ge (table A).
 Hypothesis Policy : policy_of mode = policy_of (SendCut.mode (extra:=extra) raw V providers (JointFamilies.ptr arms) locate units relocate startFile first evidence Linker Services i D BufferedOrigin.ordinary).
 Hypothesis Runtime : JointFamilies.Thunk (extra:=extra) raw locate units relocate V providers library marks startFile first Linker Services (JointFamilies.ptr arms).
 Variable root : function_call.
+Section Effect.
+Variable E : OpenIR.effect.
+Hypothesis Leaf : LinkedIR.includes (ColdLinked.framed extra L) E.
+
+(** A step to the next instruction identifies the successful helper
+    call. We choose the delivery and its history together, before
+    restoring registers or charging the call to the ledger. *)
+Lemma delivered x site b xs m k v F thread childD y h fast dst :
+  let inner := SelectImport.invoke b xs m v k in
+  E = linked \/ reply x ->
+  SelectSignatures.grant (extra:=extra) raw locate units relocate V providers library marks i D c BufferedOrigin.ordinary x Joint.thunk site ->
+  DeliveryDesign.entry w a ge (LibraryChoice.named library i (site_name site)) md c BufferedOrigin.ordinary site b xs m k v F ->
+  registered_at w thread inner F childD -> L ge (site_name site) = None ->
+  accessible S64 (get_reg S64 RSI v) v = true -> word_at v (get_reg S64 RSI v) = dst ->
+  external_at (addr A) dst = Some (symbol_name b) -> entry_for (addr A) dst (symbol_name b) ->
+  file_step (addr A) h fast fast_line v = Some (Amd64File.Go (S fast),y) ->
+  DeliveryDesign.receive (extra:=extra) w ge site xs m F childD inner k y ->
+  exists o t, LibraryOffer.delivery F (rebind w childD) inner k y o t /\ E_roots extra ge site xs m o t /\ E ge site xs m o t.
+Proof.
+  intros inner Support Grant Call Reg Lookup Access Word Ext Key Go Old.
+  destruct Support as [Eq|Fresh].
+  - destruct Old as (o & t & Delivery & Safe). exists o,t. split; [exact Delivery|]. split; [exact Safe|].
+    rewrite Eq. exists O. exact (conj Lookup Safe).
+  - assert (Returned : call_helper (rt A) (symbol_name b) v = Some y).
+    { destruct Key as (No & key & Hit & Report & Ne & _). rewrite Ext in Hit. injection Hit as <-.
+      assert (BaseAddr : effective_address (mkAddress RSI 0) v = get_reg S64 RSI v).
+      { unfold effective_address. cbn [address_base address_displacement]. rewrite Z.add_0_r. apply wrap_small,get_reg_range. }
+      unfold word_at in Word. rewrite (indirect_external (addr A) h fast fast_line (mkAddress RSI 0) v
+        (symbol_name b) eq_refl ltac:(now rewrite BaseAddr) ltac:(now rewrite BaseAddr,Word)
+        ltac:(now rewrite BaseAddr,Word)),Report in Go.
+      apply String.eqb_neq in Ne. rewrite Ne in Go. unfold helper_result in Go.
+      destruct (call_helper _ _ _) as [z|]; [congruence|].
+      unfold without_return,runtime_stop in Go. destruct (helper_stop _ _ _); [discriminate|].
+      destruct (helper_resume _ _ _); discriminate. }
+    specialize (Fresh site b xs m k v F thread childD y Grant). cbn zeta in Fresh.
+    rewrite Listing in Fresh.
+    destruct (Fresh Call Reg Returned) as (o & t & Delivery & Safe).
+    exists o,t. split; [exact Delivery|]. split; [exact (proj1 Safe)|]. apply Leaf. exists O.
+    cbn [ColdLinked.depth]. rewrite Lookup. exact Safe.
+Qed.
 Local Abbreviation result := (AdapterExit.checked E w ge).
 Local Abbreviation local_result := (AdapterExit.local E w ge).
 Local Open Scope list_scope.
 Local Abbreviation target := SelectOutsideForm.target.
 Local Abbreviation out := SelectOutsideForm.out.
 Local Abbreviation straight := SelectImportSegment.straight.
-Theorem segment x s u pc f st locals label lead rest j cs m fuel pl rc d n sig args xs zs start exit :
+Theorem segment_by x (Support : E = linked \/ reply x) s u pc f st locals label lead rest j cs m fuel pl rc d n sig args xs zs start exit :
   let code := output_lines os in let base := call_machine c in let cut := cuts os md in
   let res := binding_of rc d in let call := mkCallSite label res n args rest j in
   let body := Call res (Global n) args :: rest in
@@ -187,9 +237,12 @@ Proof.
       - change (Some (wrap S64 (stack v - 8),8,Syntax.Write) = Some (p,z,rights)) in Write.
         pose proof (get_reg_range S64 RSP v) as Span. fold (stack v) in Span. rewrite wrap_small in Write by lia.
         injection Write as <- <- <-. left. left. pose proof (pushed_stack v k Space) as SPV. fold child in SPV. fold base. intuition lia. }
-    intro h. specialize (Step h). rewrite StepEq in Step. destruct Step as [(y & Go & o & t & Delivery & Safe)|(reason & Halt & Stop)].
+    intro h. specialize (Step h). rewrite StepEq in Step. destruct Step as [(y & Go & RawReply)|(reason & Halt & Stop)].
     2: { change (file_step a h fast fast_line v = Some (Amd64File.Halt (RuntimeStop (symbol_name b) reason),v)) in Halt. unfold fast_line,ins in Halt. rewrite Halt. now left. }
-    change (file_step a h fast fast_line v = Some (Amd64File.Go (S fast),y)) in Go. unfold fast_line,ins in Go. rewrite Go.
+    change (file_step a h fast fast_line v = Some (Amd64File.Go (S fast),y)) in Go.
+    destruct (delivered x call b xs m k v F thread childD y h fast _ Support Grant Call Reg Lookup Access Word Ext Key
+      (eq_trans (StepEq h) Go) RawReply) as (o & t & Delivery & Safe & Effect).
+    unfold fast_line,ins in Go. rewrite Go.
     exists l. split; [apply rt_refl|]. rewrite Quiet by (cbn;lia).
     refine (RootSegment.placed_local mode c ge lo cut rel _ (S (S fast)) l _ [ins0 "jmp" [sym (out n sig)]] (S fast) l y
       ltac:(intros line [<-|[]] u'; apply ordinary_here; discriminate) (rt_refl _ _ _) Jump ltac:(cbn;lia) ltac:(intros;lia)
@@ -197,7 +250,8 @@ Proof.
         (jump_line a root ge lo (fun dst mid z => dst = Some (Named (out n sig)) /\ mid = l /\ z = y) _ _ _ _ l (ex_intro _ exit Label) (rt_refl _ _ _) (conj eq_refl (conj eq_refl eq_refl))))).
     intros dst mid z j' _ (-> & -> & ->) To. change (label_pc code (out n sig) = Some j') in To. rewrite Label in To. injection To as <-.
     destruct (BufferedPaid.receive (extra:=extra) raw locate units relocate V providers i D c BufferedOrigin.ordinary library provide marks startFile first l call xs o t
-      Gates Entry Caller Member Lookup (conj Find (conj Global Free)) Safe) as (Accepted & Paid & Scope & Balance & Pending).
+      Gates Entry Caller Member Lookup (conj Find (conj Global Free)) Safe) as ([_ Boundary] & Paid & Scope & Balance & Pending).
+    assert (Accepted : LinkedIR.accepted E ge call xs m o t) by exact (conj Effect Boundary).
     destruct Delivery as (K' & ro' & arrays' & _ & (_ & _ & BP & Regs & Top) & Links & (Words & Ptr) & Heap' & Lock' & Back' & Limit' & Slots' & Held).
     assert (Kind : fn_ret (callee b) = type_of rc d).
     { change (fn_ret (callee b) = Abi.result_ret res) in Result. rewrite Result. unfold res. destruct d as [[[dst|]|dst]|p dst|x1 x2]; reflexivity. }
@@ -223,5 +277,7 @@ Proof.
     (RootSegment.adapter_fragment local_result c root a ge lo _ _ _ _ _ apc Root Lookup0 Run)).
   intros dst mid v j' _ (-> & -> & Done) To. change (j' = fast) in To. now subst j'.
 Qed.
+End Effect.
+Definition segment x := segment_by linked (ColdLinked.linked extra L) x (or_introl eq_refl).
 End Image.
 End PrivateRoots.
