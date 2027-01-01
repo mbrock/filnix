@@ -29,15 +29,14 @@ Proof.
     intros im Eq; rewrite Eq in Test; now apply negb_true_iff.
 Qed.
 
-(** The register call rule checks every destination of the caller.
-    We give that rule a separate set of functions, since a buffered
-    entry cannot pass the ordinary register check. *)
+(** A register call must resolve to a function in the register scope.
+    Other calls in the same block may return through a buffer. *)
 Definition accepts os regs md x :=
   (F.family md x || shifted md x || SelectBufferItems.accepts x || SelectSavedPacket.check os md false x) &&
   negb (F.fam_dynamic_for false md x) &&
   (negb (existsb (fun test => test x) (F.linked_tests md false false)) &&
    (negb (F.fam_call_for false md x) ||
-    forallb (fun b => forallb (SelectScope.stays md regs) (b_insts b)) (fn_blocks (fn x)))).
+    match F.register_target md x with Some (Semantics.Defined g) => regs g | _ => false end)).
 
 Definition checked s regs md f := s f = true /\ SelectScope.all_on F.family md regs = true /\
   exists os, force_pieces (module_code_allocated md) = Some os /\ SelectScope.covered_on (accepts os regs) md s.
@@ -93,9 +92,11 @@ Proof.
     + intros x c l pc u Link Path Call Site Cut Machine Inv.
       specialize (Here x (proj1 Site) (F.site_selected _ _ _ _ _ _ _ _ _ Bound Link Path Site)).
       unfold accepts in Here. rewrite !andb_true_iff,Call in Here. destruct Here as [_ [_ Out]].
-      refine (F.call_run_by w md os a ge hs false false Built Unique Typed Valid regs Registers (FileRun a hs)
+      apply (forget_regions (FileRun a hs)).
+      refine (F.call_preserving_at w md os a ge hs false false Built Unique Typed Valid regs Registers
+        (SelectFileExit.local_result E w ge) (FileRun a hs)
         Honest x c l pc u _ Call Site Cut Machine Inv (file_stays a hs _)).
-      intros b i B I. exact (proj1 (forallb_forall _ _) (proj1 (forallb_forall _ _) Out b B) i I).
+      intros b r name args g _ _ _ Target. rewrite Target in Out. exact Out.
     + apply Forall_forall. intros test T. eapply F.unreached_row; [exact Bound|].
       intros x X On. specialize (Here x X On). unfold accepts in Here.
       rewrite !andb_true_iff in Here. destruct Here as [_ [None _]].

@@ -3797,11 +3797,22 @@ Proof.
 Qed.
 
 
+(** A function may call both a register callee and a buffered callee.
+    Only the target of this instruction needs a register entry. *)
+Definition register_target x := match action x with
+  | Instruction _ _ _ op =>
+    match decode_scalar op with
+    | Some (_,_,name,_,_) => find_direct name md
+    | None => None end
+  | _ => None end.
+
 (** A local call pushes a frame without allocating any objects. The
     callee starts with the caller's regions and the same exit contract. *)
-Theorem call_preserving {result : FileCall.exit_contract} (LocalExit : SelectCall.local_exit result)
+Theorem call_preserving_at {result : FileCall.exit_contract} (LocalExit : SelectCall.local_exit result)
     (route : routing a) : SelectRuntime.honest w rt -> forall x c l pc u,
-  SelectScope.outgoing md scope (fn x) -> fam_call_for borrowed md x = true -> site os md x l pc ->
+  (forall b r name args g, In b (fn_blocks (fn x)) -> In (Call r (Global name) args) (b_insts b) ->
+    find_direct name md = Some (Semantics.Defined g) -> register_target x = Some (Semantics.Defined g) -> scope g = true) ->
+  fam_call_for borrowed md x = true -> site os md x l pc ->
   cuts os md pc = true -> reaches route c pc u -> inv_by w md os a ge borrowed route c l pc u ->
   stays_on route (emitted x) ->
   run_by route (OutsideStep:=OutsideStep) FileCall.owned result ge lo (cuts os md)
@@ -3810,6 +3821,7 @@ Proof.
   intros Honest x c l pc u Calls Ok (X & Fn & List & Match) Cut Machine Inv Stay.
   unfold fam_call_for in Ok. destruct (action x) as [| |ord eb off op| |] eqn:Act; try discriminate.
   destruct (decode_scalar op) as [[[[[idx d] name] sig] args]|] eqn:Dec; [|discriminate].
+  assert (Resolved : register_target x = find_direct name md) by (unfold register_target; now rewrite Act,Dec).
   apply decode_spec in Dec. subst op. set (op := scalar_op idx d name sig args) in *.
   destruct (nth_error _ _) as [b|] eqn:B; [|discriminate].
   rewrite !andb_true_iff,Z.eqb_eq in Ok. destruct Ok as [[[[[[[Eligible Linked] Depth] Dest] Input] Support] Source] Callee].
@@ -3875,7 +3887,7 @@ Proof.
   assert (InCall : In call (b_insts b)).
   { rewrite (proj1 (proj2 (proj2 Align))),flat_map_app. cbn [flat_map]. rewrite Src,<- !app_assoc.
     cbn [app]. apply in_or_app. right. apply in_or_app. right. now left. }
-  pose proof (SelectScope.direct _ _ _ _ _ _ _ _ Calls (nth_error_In _ _ B) InCall Find) as Chosen.
+  pose proof (Calls _ _ _ _ _ (nth_error_In _ _ B) InCall Find (eq_trans Resolved Find)) as Chosen.
   pose proof (checked_entry _ _ _ _ _ (SelectScope.checked_on _ _ _ _ Checks Y Chosen) ltac:(destruct (has_private_entry _); auto) NonVar) as Ok.
   destruct (entry_spec _ _ _ Ok) as (first & bs & im & Blocks & _ & _ & Protocol & _ & Fixed & _ & _ & _ & _ & Image & Saves & TargetOrigin & TargetSlots & Inputs).
   assert (Floor : limit (call_machine c) <= stack u).
@@ -3969,6 +3981,20 @@ Proof.
       * refine (push_balance c (mkLFrame (fn x) st locals None (Exec (b_label b) rest (b_jump b))) cs m _ _ ReserveSpace _).
         intro Off. rewrite Off in Eligible. rewrite andb_false_l,orb_false_r in Eligible.
         unfold no_local_objects in Eligible. destruct (local_objects (fn x)) eqn:NoneHere; [split; [exact NoneHere|exact (Local eq_refl)]|discriminate].
+Qed.
+
+(** The ordinary file driver checks all outgoing calls together. Its
+    scope therefore includes the target of this particular call. *)
+Corollary call_preserving {result : FileCall.exit_contract} (LocalExit : SelectCall.local_exit result)
+    (route : routing a) : SelectRuntime.honest w rt -> forall x c l pc u,
+  SelectScope.outgoing md scope (fn x) -> fam_call_for borrowed md x = true -> site os md x l pc ->
+  cuts os md pc = true -> reaches route c pc u -> inv_by w md os a ge borrowed route c l pc u ->
+  stays_on route (emitted x) ->
+  run_by route (OutsideStep:=OutsideStep) FileCall.owned result ge lo (cuts os md)
+    (region_post (lc_mem l) (rep os md (inv_by w md os a ge borrowed route))) c false l pc u.
+Proof.
+  intros Honest x c l pc u Calls. apply (call_preserving_at LocalExit route Honest).
+  intros b r name args g B I Find _. exact (SelectScope.direct _ _ _ _ _ _ _ _ Calls B I Find).
 Qed.
 
 Corollary call_run_by (route : routing a) : SelectRuntime.honest w rt -> forall x c l pc u,
