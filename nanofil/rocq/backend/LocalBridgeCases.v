@@ -2,6 +2,7 @@
     Both signature checks must preserve the caller's history, even when
     execution stops at the public entry before the shim loads arguments. *)
 
+From Backend Require ColdRequest PointerMode Rows.
 From Stdlib Require Import String List ZArith Bool Lia Relations.
 From Stdlib Require Fin.
 From Nanofil Require Import Term Syntax Values Semantics.
@@ -18,6 +19,7 @@ Local Open Scope Z_scope.
 
 Section Run.
 Context {extra : list Values.ptr}.
+Context {loader : option ColdRequest.snapshot}.
 Context {count:nat} {arms:JointFamilies.tests count}.
 Local Abbreviation id := (Fin.t count).
 Context (raw:id -> file) (locate:Z -> option (id * nat)) (units:id -> nat) (relocate:id -> string -> option Z)
@@ -31,12 +33,12 @@ Variable i : id.
 Variable D : footprint.
 Let w := active_world V i D.
 Let ptr := JointFamilies.ptr arms.
-Let pol := policy_of (SendCut.mode (extra:=extra) raw V providers ptr locate units relocate root first evidence Linked Services i D BufferedOrigin.ordinary).
+Let pol := policy_of (PointerMode.mode (loader:=loader) (extra:=extra) raw V providers ptr locate units relocate root first evidence Linked Services i D BufferedOrigin.ordinary).
 Let A := files i.
 Let ge := env A.
 Let md := program A.
 Let lo := layout_of md.
-Let E := LinkedIR.E_link_roots extra L.
+Let E := Rows.effect loader extra L.
 
 (** The signature comparison chooses which call sequence runs. Only a
     pointer call can leave a result pending or stop at the shim. *)
@@ -45,7 +47,7 @@ Definition residual (hit:bool) := forall (result:FileCall.exit_contract), Select
   let before := mkLConfig (mkLFrame (fn x) st locals None pt) cs m fuel in
   let pc := start os x in
   A = File md (output_lines os) (rt A) a ge (table A) -> policy_of route = pol ->
-  JointInvariant.entry (extra:=extra) raw locate units relocate V providers root first i D c BufferedOrigin.ordinary ->
+  JointInvariant.entry_with (loader:=loader) (extra:=extra) raw locate units relocate V providers root first i D c BufferedOrigin.ordinary ->
   (local_objects (fn x) <> [] -> 2^47 <= fst (local_space w) /\ stable w) ->
   Amd64Compiled.force_pieces (module_code_allocated md) = Some os -> unique_labels (output_lines os) = true ->
   In x (items md) -> listing os (index x) (fn x) (lowered x) (context x) ->

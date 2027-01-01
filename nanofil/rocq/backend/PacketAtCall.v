@@ -1,5 +1,6 @@
 (** Both remote routes start at the same raw call. Only the ghost bindings
     have changed since the caller loaded the pointer. *)
+From Backend Require ColdRequest PointerMode Rows ColdPointerCut.
 From Stdlib Require Import String List ZArith Lia Relations Bool.
 From Stdlib Require Fin.
 From Nanofil Require Import Term Maps Syntax Values Semantics ExternalMachine.
@@ -24,7 +25,8 @@ Context (raw:id -> file) (locate:Z -> option (id * nat)) (units:id -> nat) (relo
 Let files := NextChoice.image raw (DirectManifest.owner providers) V.
 Let L := NextChoice.links files (DirectManifest.owner providers).
 Section Named.
-Hypothesis Gates : SendCut.named (extra:=extra) (arms:=arms) raw V providers locate units relocate library provide marks root first.
+Context {loader : option ColdRequest.snapshot}.
+Hypothesis Gates : SendCut.named_with (loader:=loader) (extra:=extra) (arms:=arms) raw V providers locate units relocate library provide marks root first.
 Variable i : id.
 Variable D : footprint.
 Let w := active_world V i D.
@@ -32,7 +34,7 @@ Let A := files i.
 Let ge := env A.
 Let md := program A.
 Let lo := layout_of md.
-Let E := LinkedIR.E_link_roots extra L.
+Let E := Rows.effect loader extra L.
 Local Open Scope string_scope.
 Local Open Scope list_scope.
 Theorem cut_named os (a:addresses (rt A) (output_lines os)) (route:routing a) c how priv parent u x st locals cs pt m fuel b q rest last d n args :
@@ -74,7 +76,7 @@ Proof.
   pose proof (SelectMixed.mixed_values _ _ _ _ _ _ _ _ ge Given) as Args.
   destruct Roots as (K & ro & arrays & _ & _ & _ & Wait & _).
   destruct (LiveRows.invocation (extra:=extra) raw locate units relocate V providers library provide marks i D c l call u Pass Program
-    Public AtCall Reached (ex_intro _ K (ex_intro _ ro Wait)) Alive Bank
+    Public AtCall ltac:(destruct loader; [exact (ColdPointerCut.forget extra raw V providers i c l Reached)|exact Reached]) (ex_intro _ K (ex_intro _ ro Wait)) Alive Bank
     ltac:(exists ins; split; [reflexivity|right; now exists q])) as [Start RestRows].
   exists xs. split; [|exact (conj Site (conj Args RestRows))].
   destruct how as [|ys raw0]; [exact Start|].
@@ -86,5 +88,5 @@ Proof.
 Qed.
 End Named.
 Definition cut (Gates : JointFamilies.BeforeRows (extra:=extra) arms raw locate units relocate V providers library provide marks root first) :=
-  cut_named (SendCut.named_before raw V providers _ _ _ _ _ _ _ _ Gates).
+  cut_named (loader:=None) (SendCut.named_before raw V providers _ _ _ _ _ _ _ _ Gates).
 End Run.

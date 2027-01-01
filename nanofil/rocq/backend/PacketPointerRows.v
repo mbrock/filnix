@@ -1,7 +1,7 @@
 (** A fixed function and a variadic function can both receive arguments
     in a packet. They share the proof of a call through a pointer but
     use different rules to return to their callers. *)
-From Backend Require PointerRuntime.
+From Backend Require PointerRuntime PointerMode PointerEdge PointerFrames ColdRequest.
 From Backend Require PacketPointer PacketPointerSegment SendCut PushPlan ImageWords.
 From Backend Require PacketLocalJoin PointerLocal PacketCross PacketOutside PacketFixed RemoteConsumer.
 From Backend Require OutsideCheck OutsideChoice OutsideDispatch OutsideEvidence OutsideRow OutsideService CallerTag
@@ -30,6 +30,7 @@ Local Open Scope list_scope.
 Local Open Scope Z_scope.
 
 Section Run.
+Context {loader : option ColdRequest.snapshot}.
 Context {extra : list Values.ptr}.
 Context {count:nat} {arms:JointFamilies.tests count}.
 Local Abbreviation id := (Fin.t count).
@@ -41,22 +42,23 @@ Let L := NextChoice.links files (DirectManifest.owner providers).
 Variable Linked : image_linked files locate units relocate.
 Variable Services : direct_services files locate V.
 Let ptr := JointFamilies.ptr arms.
-Let E := LinkedIR.E_link_roots extra L.
+Let E := Rows.effect loader extra L.
 Variable evidence : @SendCut.evidence count.
+Let policy := PointerMode.policy (loader:=loader) (extra:=extra) raw V providers ptr locate units relocate root first evidence.
 Local Abbreviation lines := (list (list (list line))).
 Variable checked loaded : id -> ImageEnvironment.table -> lines -> plan_item -> Prop.
 Variable grant : id -> PacketPointer.target_kind -> ImageEnvironment.table -> lines -> plan_item -> Z -> Values.cap -> Prop.
 Hypothesis Built : forall i, built (files i).
 Hypothesis Supply : forall i D, PacketPointerSegment.current (arms:=arms) raw locate V providers marks i D
   (checked i) (loaded i) (grant i).
-Hypothesis Step : forall i D kind, PacketPointer.instruction_by (extra:=extra) (arms:=arms) raw locate units relocate V providers root first
+Hypothesis Step : forall i D kind, PacketPointer.instruction_with (loader:=loader) (extra:=extra) (arms:=arms) raw locate units relocate V providers root first
   Linked Services i D evidence (checked i) (grant i kind) (loaded i) kind.
 
 (** Both entry conventions use the same call proof. Only the return
     changes when the caller entered through an adapter. *)
-Let segment i D := PacketPointerSegment.segment_by raw locate units relocate V providers marks root first Linked Services i D
+Let segment i D := PacketPointerSegment.segment_with (loader:=loader) raw locate units relocate V providers marks root first Linked Services i D
   evidence (checked i) (loaded i) (grant i) (Built i) (Supply i D) (Step i D).
-Lemma buffered_by : Rows.buffered_by (extra:=extra) ptr raw locate units relocate V providers root first Linked Services evidence ptr.
+Lemma buffered_by : Rows.buffered_with (loader:=loader) (extra:=extra) ptr raw locate units relocate V providers root first Linked Services policy ptr.
 Proof.
   intros i D c how os A Entry Fixed Ready Build a m Listing Policy x l pc u inner Site Cut Reach Start Current Path Ledger Hit.
   assert (Test : BufferedOrigin.buffered c = true).
@@ -66,10 +68,12 @@ Proof.
   apply as_tree in Run. apply as_tree.
   refine (SelectRun.carry_path a E E _ _ _ _ _ _ c _ _ _ l false l pc u (fun _ _ _ _ _ h => h) _ _ Run (rt_refl _ _ _)).
   - intros last j v _ Done. exact Done.
-  - intros last why v o _ Done. unfold SharedExit.at_label. rewrite Fixed.
+  - intros last why v o _ Done. destruct loader.
+    + unfold BufferedBase.checked,BufferedBase.result in Done. unfold BufferedBase.result. rewrite Fixed in Done |- *. destruct why; try exact Done. now left.
+    + unfold SharedExit.at_label. rewrite Fixed.
     unfold BufferedBase.checked,BufferedBase.result in Done. rewrite Fixed in Done. destruct why; try exact Done. now left.
 Qed.
-Lemma adapter_by : Rows.adapter_by (extra:=extra) ptr raw locate units relocate V providers root first Linked Services evidence ptr.
+Lemma adapter_by : Rows.adapter_with (loader:=loader) (extra:=extra) ptr raw locate units relocate V providers root first Linked Services policy ptr.
 Proof.
   intros i D c Test os A md ge w Entry Build a m Listing Policy x l pc u inner Site Cut Reach Start Current Path Ledger Hit.
   assert (Buffer : BufferedOrigin.buffered c = true) by (unfold BufferedOrigin.buffered; now rewrite Test).
@@ -90,9 +94,9 @@ Proof.
   - intros last why v o _ Done. unfold BufferedBase.checked,BufferedBase.result,BufferedOrigin.fixed_buffer in Done.
     rewrite Test,andb_false_r in Done. exact Done.
 Qed.
-Theorem both_by :
-  Rows.adapter_by (extra:=extra) ptr raw locate units relocate V providers root first Linked Services evidence ptr /\
-  Rows.buffered_by (extra:=extra) ptr raw locate units relocate V providers root first Linked Services evidence ptr.
+Theorem both_with :
+  Rows.adapter_with (loader:=loader) (extra:=extra) ptr raw locate units relocate V providers root first Linked Services policy ptr /\
+  Rows.buffered_with (loader:=loader) (extra:=extra) ptr raw locate units relocate V providers root first Linked Services policy ptr.
 Proof. exact (conj adapter_by buffered_by). Qed.
 End Run.
 Section Consumer.
@@ -113,6 +117,29 @@ Definition grant i kind T os x sig cap := match kind with
   | PacketPointer.outside => PacketOutside.grant (extra:=extra) (arms:=arms) raw locate V providers i shared T os x sig cap
   | _ => True end.
 Let portable := RemoteConsumer.portable (extra:=extra) raw V providers.
+Theorem packets_with {loader : option ColdRequest.snapshot} evidence
+    (Reports : PointerEdge.reports (loader:=loader) (extra:=extra) raw locate relocate V providers evidence)
+    (Ordinary : SendCut.ordinary_by raw V providers (Rows.effect loader extra (NextChoice.links files (DirectManifest.owner providers))) evidence)
+    (Replies : PointerFrames.replies (arms:=arms) (loader:=loader) (extra:=extra) raw locate V providers shared)
+    (Gates : SendCut.named_with (loader:=loader) (extra:=extra) (arms:=arms) raw V providers locate units relocate library provide marks root first)
+    (Checks : PacketFixed.checks_with (snapshot:=loader) (extra:=extra) (arms:=arms) raw locate units relocate V providers library provide marks root first)
+    (Runtime : forall i os x, ptr i os x = true -> PointerRuntime.reached_with (loader:=loader) (extra:=extra) raw locate units relocate V providers root first)
+    (Supply : forall i D, PacketPointerSegment.current (arms:=arms) raw locate V providers marks i D
+      (PacketLocalJoin.mixed raw locate V providers marks i) (fun T _ x => PointerLocal.loaded raw V providers T i x) (grant i))
+    linked services :
+  Rows.adapter_with (loader:=loader) (extra:=extra) ptr raw locate units relocate V providers root first linked services (PointerMode.policy (loader:=loader) (extra:=extra) raw V providers ptr locate units relocate root first evidence) ptr /\
+  Rows.buffered_with (loader:=loader) (extra:=extra) ptr raw locate units relocate V providers root first linked services (PointerMode.policy (loader:=loader) (extra:=extra) raw V providers ptr locate units relocate root first evidence) ptr.
+Proof.
+  refine (both_with (loader:=loader) raw locate units relocate V providers marks root first linked services evidence
+    (PacketLocalJoin.mixed raw locate V providers marks) (fun i T _ x => PointerLocal.loaded raw V providers T i x)
+    grant (proj1 Gates) Supply _).
+  intros i D kind. destruct kind.
+  - exact (PacketLocalJoin.instruction_by raw locate units relocate V providers library provide marks root first linked services i D Gates evidence _).
+  - exact (PacketCross.instruction_by raw locate units relocate V providers library provide marks root first linked services i D Gates Checks
+      (Runtime i) evidence Reports Ordinary _ _ _).
+  - exact (PacketOutside.outside_by raw locate units relocate V providers library provide marks root first Gates linked services i D shared
+      evidence _ (grant i PacketPointer.outside) _ Replies (fun _ _ _ _ _ Given => Given)).
+Qed.
 Theorem packets
     (Gates : SendCut.named (extra:=extra) (arms:=arms) raw V providers locate units relocate library provide marks root first)
     (Checks : PacketFixed.checks (extra:=extra) (arms:=arms) raw locate units relocate V providers library provide marks root first)
@@ -122,17 +149,7 @@ Theorem packets
     linked services :
   Rows.adapter_by (extra:=extra) ptr raw locate units relocate V providers root first linked services portable ptr /\
   Rows.buffered_by (extra:=extra) ptr raw locate units relocate V providers root first linked services portable ptr.
-Proof.
-  refine (both_by raw locate units relocate V providers marks root first linked services portable
-    (PacketLocalJoin.mixed raw locate V providers marks) (fun i T _ x => PointerLocal.loaded raw V providers T i x)
-    grant (proj1 Gates) Supply _).
-  intros i D kind. destruct kind.
-  - exact (PacketLocalJoin.instruction_by raw locate units relocate V providers library provide marks root first linked services i D Gates portable _).
-  - exact (PacketCross.instruction_by raw locate units relocate V providers library provide marks root first linked services i D Gates Checks
-      (Runtime i) portable (fun _ _ _ _ _ _ Exit => Exit (fun _ => eq_refl)) _ _ _).
-  - exact (PacketOutside.outside_by raw locate units relocate V providers library provide marks root first Gates linked services i D shared
-      portable _ (grant i PacketPointer.outside) _ (fun _ _ _ _ _ Given => Given)).
-Qed.
+Proof. exact (packets_with (loader:=None) portable I (SendCut.ordinary_return raw V providers portable (fun _ _ _ _ _ _ Exit => Exit (fun _ => eq_refl))) I Gates Checks Runtime Supply linked services). Qed.
 
 (** The check identifies the entry but cannot say how a library routine
     changes memory. The runtime owes a reply at the checked PC on a
@@ -232,7 +249,7 @@ Theorem both
   Rows.buffered (extra:=extra) ptr raw locate units relocate V providers root first linked services ptr.
 Proof.
   intros G linked services.
-  exact (both_by raw locate units relocate V providers marks root first linked services
+  exact (both_with (loader:=None) raw locate units relocate V providers marks root first linked services
     (PushPlan.actual (extra:=extra) raw V providers)
     (fun i T os x => Sites.full raw V providers locate marks T i os x = true)
     (fun _ T _ _ => ImageWords.targets raw locate V providers marks T ptr)

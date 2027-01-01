@@ -4,7 +4,7 @@
 From Stdlib Require Import List String ZArith Lia.
 From Stdlib Require Fin.
 From Nanofil Require Import Term Syntax Semantics ExternalMachine Steps.
-From Backend Require PointerRuntime ColdRequest.
+From Backend Require PointerRuntime ColdRequest PointerEdge ColdPointerPass Rows.
 From Backend Require Import SelectTerms Amd64File Gimso SelectRuntime SelectImport SelectCrossEdge
   FunctionImage ImageViews ImageExtended FileCuts Located Amd64Procedure SelectRep.
 From Backend Require DirectManifest NextChoice BufferedOrigin NativeEntry SelectReturn Joint LibraryOffer
@@ -37,25 +37,28 @@ Let files := NextChoice.image raw owner V.
 Let L := NextChoice.links files owner.
 Section History.
 Context {loader : option ColdRequest.snapshot}.
+Let E := Rows.effect loader extra L.
 Hypothesis Gates : SendCut.named_with (extra:=extra) (loader:=loader) (arms:=arms) raw V providers locate units relocate library provide mark start first.
 Hypothesis Runtime : PointerRuntime.reached_with (extra:=extra) (loader:=loader) raw locate units relocate V providers start first.
 Variable evidence : @SendCut.evidence count.
-Hypothesis OrdinaryExit : SendCut.ordinary (extra:=extra) raw V providers evidence.
+Hypothesis OrdinaryExit : SendCut.ordinary_by raw V providers E evidence.
 Theorem offer_with i D c how j q l site b xs ys p u F thread d :
   let A := files i in let w := active_world V i D in
   let B := files j in let m := lc_mem l in let k := address_of (addr A) (S p) in let child := invoke b ys m u k in
   PointerCut.cut (extra:=extra) raw V providers i D how c l site xs ->
+  PointerEdge.sent (extra:=extra) (loader:=loader) raw V providers i how c site xs m ->
   body_edge files L i j -> FixedSender.ready w (program A) c how ->
   FastEvent.fast_ask_roots extra L w A B c how site b xs ys m p u F thread d q ->
   compatible_result (fn_ret (callee b)) (Abi.result_ret (site_result site)) ->
   pushable files i p u -> unique_line files locate i (S p) ->
   limit u <= stack u + SelectReservation.reservation (Abi.fast_params (fn_params (callee b))) ->
-  JointInvariant.offer_with (extra:=extra) (loader:=loader) raw locate units relocate V providers start first evidence i D j q how c p fast_line u
+  PointerEdge.offer (extra:=extra) (loader:=loader) raw locate units relocate V providers start first evidence i D j q how c p fast_line u
     (fun t => SelectCrossProtect.slots_at (BufferedOrigin.lender c) t /\ exists o z,
-      SelectFramedSafety.delivered_open_with (LinkedIR.E_link_roots extra L) F (rebind w d) (env B) child k t o z /\
+      SelectFramedSafety.delivered_open_with E F (rebind w d) (env B) child k t o z /\
+      LinkedIR.accepted E (env A) site xs m (LinkedIR.observed (site_result site) o) z /\
       Joint.receipt (extra:=extra) raw V providers i D l site xs (LinkedIR.observed (site_result site) o) z).
 Proof.
-  intros A w B m k child Cut Edge Ready Ask Match Room Unique Floor log rest v Cross Line Why Entry Prefix.
+  intros A w B m k child Cut Sent Edge Ready Ask Match Room Unique Floor log rest v Cross Line Why Entry Prefix.
   pose proof Gates as (Built & Place & Envs & Targets & Laws & Scan & Check & Pass & Routed & _).
   pose proof Ask as (_ & _ & Ordinary & _ & _ & Find & (_ & _ & Label) & _ & _ & _ & Conv &
     (_ & _ & _ & [Prov _] & _ & _ & Enter) & _).
@@ -103,20 +106,24 @@ Proof.
     exact (execute files locate relocate start first log i p u _ _ _ h j q (Some (into i p u j q)) _ Run Line Step). }
   destruct (PointerChild.fast_with (extra:=extra) raw locate units relocate V providers start first Built Laws Check Runtime
     i D c how p u j q site b xs ys m F thread d Entry Ready Room Ne Unique Floor Ask Account Called) as (Pc & Here & Off & Child).
-  do 5 eexists. split; [exact Next|]. intros y _ Actual Full _.
+  do 5 eexists. split; [exact Next|]. split.
+  { destruct loader; [exact (ColdPointerPass.fast raw V providers i D c how j q d site b xs ys m p u F thread Ask Sent)|exact I]. }
+  intros y _ Actual Full _.
   destruct Entry as (_ & _ & _ & _ & _ & _ & _ & Space & Within & _).
   destruct (JointReceipt.lender _ _ _ _ _ _ Prov Space) as (_ & Loan & _).
-  destruct (OrdinaryExit _ _ _ _ _ _ Actual eq_refl) as (o & last & Exit). unfold SharedExit.at_label in Exit. cbn zeta in Exit.
+  destruct (OrdinaryExit _ _ _ _ _ _ Actual) as (o & last & Exit). unfold SharedExit.at_label_by in Exit. cbn zeta in Exit.
   change (BufferedOrigin.buffered child = false) in Off.
   change (SelectReturn.caller_pc (call_machine child) = k) in Pc.
   unfold BufferedOrigin.buffered in Off. apply Bool.orb_false_iff in Off as [Ad Buf].
   unfold BufferedOrigin.fixed_buffer in Exit. rewrite Buf,Ad,Pc in Exit. destruct Exit as (ls & [Result Clean] & Book).
-  assert (Moved : SelectFileExit.cleanup_result (LinkedIR.E_link_roots extra L) (rebind w d) (env B) ls child (Returned k) y o last).
+  assert (Moved : SelectFileExit.cleanup_result E (rebind w d) (env B) ls child (Returned k) y o last).
   { split; [exact Result|]. intros z Eq. destruct (Clean _ Eq) as (t0 & Delivery & Rest). exists t0.
     exact (conj (ViewTransport.transport V d j i _ _ _ _ _ _ _ Delivery) Rest). }
-  destruct (HitReturn.through (extra:=extra) L w A B c how site b xs ys m p u F thread d q y o last ls m Envs Ask Match Loan
+  destruct (HitReturn.through_effect (extra:=extra) L E (PointerEdge.erase loader extra L) (PointerEdge.close loader extra L) w A B c how site b xs ys m p u F thread d q y o last ls m Envs Ask Match Loan
     (Within y Full) (ExitHistory.begin _ _ m) (Book k eq_refl) Moved) as (t0 & Given & Accepted & Paid & _).
-  split; [exact (Within y Full)|]. exists o,t0. split; [exact Given|exact (LiveReturn.pop (extra:=extra) raw V providers i D c l site xs _ _ Targets Saved Accepted Paid)].
+  split; [exact (Within y Full)|]. exists o,t0. split; [exact Given|]. split; [exact Accepted|].
+  exact (LiveReturn.pop (extra:=extra) raw V providers i D c l site xs _ _ Targets Saved
+    (conj (PointerEdge.erase loader extra L _ _ _ _ _ _ (proj1 Accepted)) (proj2 Accepted)) Paid).
 Qed.
 End History.
 Definition offer := @offer_with None.

@@ -50,7 +50,8 @@ Let mode := JointPolicy.mode (private:=extra) raw locate units relocate V provid
 Definition checked j a site := exists tag result,
   (forall t need ws res, Abi.public_object (call_function a) = Some (FastAndGeneric t need ws res) -> t <> tag) /\
   SelectDynamicForm.path_facts (program (files j)) tag (site_args site) result (site_name site) (call_function a).
-Lemma stop p u j q d a site cfg F : entry i D c how ->
+Lemma stop_with {loader} p u j q d a site cfg F :
+  JointInvariant.entry_with (loader:=loader) (extra:=extra) raw locate units relocate V providers start first i D c how ->
   GenericMiss.generic_entry_roots files locate relocate V L extra i p u j q D c how d a site cfg F ->
   checked j a site -> (List.length (site_args site) < List.length (fn_params (call_function a)))%nat ->
   PointerPath.path files locate relocate j c q (call_machine a).
@@ -58,8 +59,9 @@ Proof.
   intros [(log & rest & pc & _ & _ & Why) _] Ask (tag & result & Miss & Facts).
   pose proof (RemoteActivation.initial raw V providers start first Initial) as Back.
   exact (RemoteShort.refused files locate relocate j c units V L i p u q D how d a site cfg F tag result
-    Linked Services (Good j) (proj1 (BackingCarry.carried files V _ _ _ _ _ _ _ _ _ _ _ _ _ Back Why)) Ask Miss Facts).
+    Linked Services (Good j) (proj1 (BackingCarry.carried_with files V _ _ _ _ _ _ _ _ _ _ _ _ _ Back Why)) Ask Miss Facts).
 Qed.
+Definition stop := @stop_with None.
 
 (** Every explanation of a refusal must justify the same machine
     steps. A visit cannot return from the provider's body. *)
@@ -121,7 +123,7 @@ Proof.
   intros run Entry Top Built Member On Eq At Live Mem Ask Test Prefix Path Restart Resume.
   apply ProviderCursor.handoff. split; [exact Prefix|]. exists cut,rep,l. split; [exact Restart|]. split; [exact Path|].
   exact (CallerMiss.transfer_by (extra:=extra) (arms:=arms) raw locate units relocate V providers start first Linked Services
-    i D how c portable Good Targets Flat Reserve (shared i D c) cut rep BufferEntry.owned A _ os x off l p u j q d a site cfg F
+    i D how c portable Good Targets Flat Reserve (shared i D c) cut rep BufferEntry.owned A _ os x off l p u j q d a site cfg F I I
     eq_refl eq_refl Entry (or_intror eq_refl) Top Built Member On Eq At Live Mem Ask
     (fun H => stop _ _ _ _ _ _ _ _ _ Entry Ask (Test H) H) Resume).
 Qed.

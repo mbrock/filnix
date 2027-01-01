@@ -599,7 +599,8 @@ AMD64 = Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Asm Amd64Xmm Amd64Tota
   ServiceScalar ServiceAccess ServiceImmediate ServiceStraight ServiceOrdinary \
   ServiceImageAccess ServiceImageJoin ServiceDriver ServiceWalk \
   ServiceCallerCuts ServiceFirstSite ServiceFirstLocals ServiceSiteAccess ServiceLinkedGuard ServiceInstall ServiceReturn \
-  RemoteFixed RemoteSelect RemoteFixedSite SenderHistory PortableCrossing RemoteListing FixedSlots PortableStart PortableSafety RemoteFixedControl FixedSlotsControl RemoteShort RemoteTransfer
+  RemoteFixed RemoteSelect RemoteFixedSite SenderHistory PortableCrossing RemoteListing FixedSlots PortableStart PortableSafety RemoteFixedControl FixedSlotsControl RemoteShort RemoteTransfer \
+  ColdOutsideProvider ColdPointerCut ColdPointerPass PointerEdge PointerMode ColdDynamic
 
 REGS = OrderProof RegsProof LivenessRounds LivenessSweep LivenessCells RegsLiveSets \
   RegsLiveTotal RegsGenKill RegsLiveFixed RegsLivePaths RegsColorChoice RegsColorSafe \
@@ -615,7 +616,7 @@ CHECKS = HalfCheckProof CheckReuseProof CheckRenewProof CheckGuardProof CheckHoi
 PROOFS = $(REGS:=.vo) NfbProof.vo NfbTotal.vo $(PIZLONATE:=.vo) $(CHECKS:=.vo) $(AMD64:=.vo) \
   SelectOutside.vo SelectIndirectLink.vo PacketRoot.vo PacketBodyCut.vo ImageCold.vo NextRequest.vo Eligible.vo \
   PushPlan.vo DirectArms.vo GetterCut.vo JointInvariant.vo ReturnRows.vo SelectSignatures.vo JointLocalCalls.vo JointFamilies.vo PacketChild.vo RootGetCore.vo Catalog.vo PointerCatalog.vo \
-  Frozen.vo ColdActual.vo LocalBridgeCases.vo PacketPointer.vo PacketLocalCases.vo
+  Frozen.vo ColdActual.vo LocalBridgeCases.vo PacketPointer.vo PacketLocalCases.vo PointerFrames.vo
 
 all: nanofil-backend RegsProof.vo SelectOutside.vo .regs-assumptions .pizlonate-assumptions .checks-assumptions .amd64-assumptions
 

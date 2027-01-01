@@ -3284,3 +3284,10 @@ RemoteFixedControl.v
 FixedSlotsControl.v
 RemoteShort.v
 RemoteTransfer.v
+ColdOutsideProvider.v
+ColdPointerCut.v
+ColdPointerPass.v
+PointerEdge.v
+PointerMode.v
+PointerFrames.v
+ColdDynamic.v

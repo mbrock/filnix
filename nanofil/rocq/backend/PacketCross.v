@@ -1,5 +1,6 @@
 (** The owner of a compiled function pointer determines the remote file.
     The signature test then selects either its fast or its generic entry. *)
+From Backend Require ColdRequest PointerMode Rows PointerEdge ColdPointerCut.
 From Stdlib Require Import String List ZArith Lia Relations Bool.
 From Stdlib Require Fin.
 From Nanofil Require Import Term Maps Syntax Values Semantics ExternalMachine.
@@ -36,13 +37,13 @@ Let A := files i.
 Let ge := env A.
 Let md := program A.
 Let lo := layout_of md.
-Let E := LinkedIR.E_link_roots extra L.
-Theorem instruction_by
-    (Gates:SendCut.named (extra:=extra) (arms:=arms) raw V providers locate units relocate library provide marks root first)
-    (Checks:PacketFixed.checks (extra:=extra) (arms:=arms) raw locate units relocate V providers library provide marks root first)
-    (Runtime:forall os x, ptr i os x = true -> PointerRuntime.reached (extra:=extra) raw locate units relocate V providers root first)
-    evidence (OrdinaryExit:SendCut.ordinary (extra:=extra) raw V providers evidence) checked grant loaded :
-  PacketPointer.instruction_by (extra:=extra) (arms:=arms) raw locate units relocate V providers root first Linked Services i D
+Theorem instruction_by {loader : option ColdRequest.snapshot}
+    (Gates:SendCut.named_with (loader:=loader) (extra:=extra) (arms:=arms) raw V providers locate units relocate library provide marks root first)
+    (Checks:PacketFixed.checks_with (snapshot:=loader) (extra:=extra) (arms:=arms) raw locate units relocate V providers library provide marks root first)
+    (Runtime:forall os x, ptr i os x = true -> PointerRuntime.reached_with (loader:=loader) (extra:=extra) raw locate units relocate V providers root first)
+    evidence (Reports:PointerEdge.reports (extra:=extra) (loader:=loader) raw locate relocate V providers evidence)
+    (OrdinaryExit:SendCut.ordinary_by raw V providers (Rows.effect loader extra L) evidence) checked grant loaded :
+  PacketPointer.instruction_with (loader:=loader) (extra:=extra) (arms:=arms) raw locate units relocate V providers root first Linked Services i D
     evidence checked grant loaded PacketPointer.cross.
 Proof.
   intros c how os a route x ord eb off op idx d p sig args size cells need results st locals cs pt m fuel inner parent u T addr lw cap K ro arrays next before pc
@@ -79,11 +80,12 @@ Proof.
   assert (Laws : local_objects (fn x) <> [] -> 2^47 <= fst (local_space w) /\ stable w).
   { intro Has.
     destruct (View i) as [High Stable]. split; [exact (High (ex_intro _ _ (conj Member Has)))|exact (Stable (ex_intro _ _ (conj Member Has)))]. }
-  refine (PacketBoth.run raw locate units relocate V providers library provide marks root first Gates Checks (Runtime os x On) evidence OrdinaryExit Linked Services i D os a route
+  refine (PacketBoth.run raw locate units relocate V providers library provide marks root first Gates Checks (Runtime os x On) evidence Reports OrdinaryExit Linked Services i D os a route
     c inner l call j lw sig x aux _ ord eb off op idx d p size cells need results parent before u (lowered x) xs
-    Listing Policy Called Cut Trace Reached Laws Facts Anchor Program Ready AtCall CallReplay Outside Origin State Back Roots _ Live Member Older Path Steps
+    Listing Policy Called Cut _ Trace Reached Laws Facts Anchor Program Ready AtCall CallReplay Outside Origin State Back Roots _ Live Member Older Path Steps
     eq_refl eq_refl eq_refl eq_refl ltac:(intros; discriminate) ltac:(intros; discriminate) Only Pending Pair Plan Ctx Framed Depth Home Act Dec eq_refl
     Pin Diff Owner eq_refl Built X On Family Code Free Placed Unique Inside Slot Aux Machine Exit Suffix _).
+  - intro Ordinary. destruct loader; [|exact I]. exact (ColdPointerCut.sent extra raw V providers i D how c l call xs Facts Reached Cut Ordinary).
   - destruct Control as (_ & Empty & Neg & _). split; [reflexivity|]. split; [exact Empty|]. split; [exact Neg|intros; discriminate].
   - intros store mem. split; [exact (proj1 (Window store mem))|exists x; exact (proj2 (Window store mem))].
 Qed.
@@ -91,8 +93,8 @@ Theorem instruction :
   PacketPointer.instruction (extra:=extra) (arms:=arms) raw locate units relocate V providers marks root first Linked Services i D PacketPointer.cross.
 Proof.
   unfold PacketPointer.instruction.
-  refine (instruction_by (SendCut.named_before raw V providers _ _ _ _ _ _ _ _ Old) (or_introl Old) _ (PushPlan.actual (extra:=extra) raw V providers)
-    (fun _ _ _ _ _ _ proof => proof) _ _ _).
+  refine (instruction_by (loader:=None) (SendCut.named_before raw V providers _ _ _ _ _ _ _ _ Old) (or_introl Old) _ (PushPlan.actual (extra:=extra) raw V providers)
+    I (SendCut.ordinary_return raw V providers _ (fun _ _ _ _ _ _ proof => proof)) _ _ _).
   intros os x On. destruct Old as (_ & _ & _ & _ & _ & _ & _ & (_ & _ & _ & _ & Need) & _).
   destruct (Need (ex_intro _ i (ex_intro _ os (ex_intro _ x On)))) as (T & Runtime & _). now apply PointerRuntime.legacy.
 Qed.

@@ -10,7 +10,7 @@ From Backend Require Import Asm Plan Layout Amd64Memory Amd64Word Amd64Machine A
 From Backend Require ImageOutside SameFileVariadic ImageLibraryLines ImageLibrary SelectRuntime ImageViews
   SelectScope SelectRun Regs LinkedIR ImagePolicy ExitHistory ReturnCut Lift.
 From Backend Require Import ImageViews SelectRuntime Regs Amd64Procedure SelectInvoke MarkCall.
-From Backend Require LocalFixedRow LocalWords.
+From Backend Require LocalFixedRow LocalWords ColdRequest JointPolicy.
 From Stdlib Require Import Relations.
 From Backend Require Joint JointItems LibraryOffer Ownership JointInvariant DirectManifest NextChoice LocalRule LocalItem
   LocalBridge BufferedInvoke BufferedBase BufferedOrigin BufferEntry AdapterExit PacketRoot RootCut SharedExit Rows.
@@ -30,7 +30,6 @@ Let owner := DirectManifest.owner providers.
 Let files := NextChoice.image raw owner V.
 Let L := NextChoice.links files owner.
 Context {extra : list Values.ptr}.
-Let E := LinkedIR.E_link_roots extra L.
 Let arm := LocalRule.arm raw units relocate V providers.
 Variable marks : id -> bool.
 Local Abbreviation listing := (list (list (list line))).
@@ -53,7 +52,14 @@ Lemma family i os : let A := files i in let md := program A in
 Proof.
   exact (JointItems.family raw units V providers locate relocate library provide marks dyn arm (proj2 Gates) i os).
 Qed.
-Lemma fixed_by evidence : Rows.fixed_by (extra:=extra) pointer raw locate units relocate V providers root first Linked Services evidence arm.
+(** A local call only tests whether the instruction leaves the file.
+    The loader can change the requests that the image accepts without
+    changing this test. *)
+Section Policy.
+Context {loader : option ColdRequest.snapshot}.
+Let E := Rows.effect loader extra L.
+Variable policy : forall i, footprint -> JointPolicy.policy raw locate relocate V providers i.
+Lemma fixed_with : Rows.fixed_with (extra:=extra) (loader:=loader) pointer raw locate units relocate V providers root first Linked Services policy arm.
 Proof.
   intros i D c os A md ge w Entry Ready Build a m Eq Policy x l pc u Site Cut Reach Track Hit.
   destruct Entry as (_ & _ & _ & Honest & _).
@@ -62,7 +68,7 @@ Proof.
   unfold arm,LocalRule.arm in Hit. apply andb_true_iff in Hit as [Hit _]. apply andb_true_iff in Hit as [Call Pick].
   pose proof (proj1 Gates i) as Built.
   eapply settle_by; [|refine
-    (LocalFixedRow.row (extra:=extra) files locate units relocate V L i D c true (fun _ => true)
+    (LocalFixedRow.row (extra:=extra) files locate units relocate V L i D c E true (fun _ => true)
       Built Linked Honest Family os a m Build Eq (f_equal SelectRun.leaves Policy) x l pc u eq_refl _ _ Pick Load Site Cut Reach Track)].
   - intros last j v _ [Point Done]. exists last. exact (conj (rt_refl _ _ _) (conj Point (or_introl Done))).
   - destruct Built as (_ & [Plain Reads] & _). rewrite SelectScope.all_functions in Family.
@@ -113,7 +119,7 @@ Proof.
            destruct (accessible S64 _ _); [destruct (Fin.eq_dec i i); [reflexivity|contradiction]|reflexivity].
 Qed.
 
-Lemma buffered_by evidence : Rows.buffered_by (extra:=extra) pointer raw locate units relocate V providers root first Linked Services evidence arm.
+Lemma buffered_with : Rows.buffered_with (extra:=extra) (loader:=loader) pointer raw locate units relocate V providers root first Linked Services policy arm.
 Proof.
   intros i D c how os A Entry Fixed Ready Build a m Listing Policy x l pc u inner Site Cut Reach Start Current Path Ledger Hit.
   destruct Entry as (_ & _ & _ & Honest & _).
@@ -124,10 +130,10 @@ Proof.
   apply as_tree in Run. apply as_tree.
   refine (SelectRun.carry_path a E E _ _ _ _ _ _ c _ _ _ l false l pc u (fun _ _ _ _ _ h => h) _ _ Run (rt_refl _ _ _)).
   - intros last j v _ [At State]. left. split; [reflexivity|]. split; [exact At|]. left. now exists inner.
-  - intros last why v o _ Done. unfold SharedExit.at_label. rewrite Fixed.
-    unfold BufferedBase.checked,BufferedBase.result in Done. rewrite Fixed in Done. destruct why; try exact Done. now left.
+  - intros last why v o _ Done. destruct loader; [unfold BufferedBase.result; rewrite Fixed|unfold SharedExit.at_label; rewrite Fixed];
+    unfold BufferedBase.checked,BufferedBase.result in Done; rewrite Fixed in Done; destruct why; try exact Done; now left.
 Qed.
-Lemma adapter_by evidence : Rows.adapter_by (extra:=extra) pointer raw locate units relocate V providers root first Linked Services evidence arm.
+Lemma adapter_with : Rows.adapter_with (extra:=extra) (loader:=loader) pointer raw locate units relocate V providers root first Linked Services policy arm.
 Proof.
   intros i D c Test os A md ge w Entry Build a m Listing Policy x l pc u inner Site Cut Reach Start Current Path Ledger Hit.
   destruct Entry as (_ & _ & _ & Honest & _).
@@ -142,6 +148,11 @@ Proof.
   - intros last why v o _ Done. unfold BufferedBase.checked,BufferedBase.result,BufferedOrigin.fixed_buffer in Done.
     rewrite Test,andb_false_r in Done. exact Done.
 Qed.
+End Policy.
+Let prior := JointInvariant.policy_by (extra:=extra) pointer raw locate units relocate V providers root first.
+Definition fixed_by evidence := fixed_with (loader:=None) (prior evidence).
+Definition buffered_by evidence := buffered_with (loader:=None) (prior evidence).
+Definition adapter_by evidence := adapter_with (loader:=None) (prior evidence).
 Definition fixed := fixed_by (PushPlan.actual (extra:=extra) raw V providers).
 Definition adapter := adapter_by (PushPlan.actual (extra:=extra) raw V providers).
 Definition buffered := buffered_by (PushPlan.actual (extra:=extra) raw V providers).

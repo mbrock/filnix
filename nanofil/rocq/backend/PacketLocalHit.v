@@ -1,6 +1,7 @@
 (** A matching tag can send a call to a function in the same file. The caller preserves its history whether
     execution reaches the public entry or continues into the private shim. *)
 
+From Backend Require ColdRequest PointerMode Rows.
 From Stdlib Require Import String List ZArith Lia Relations Bool.
 From Stdlib Require Fin.
 From Nanofil Require Import Term Maps Syntax Values Memory Semantics Steps.
@@ -23,6 +24,7 @@ Import ListNotations.
 Local Open Scope Z_scope.
 Section Run.
 Context {extra : list Values.ptr}.
+Context {loader : option ColdRequest.snapshot}.
 Context {count:nat} {arms:JointFamilies.tests count}.
 Local Abbreviation id := (Fin.t count).
 Context (raw:id -> file) (locate:Z -> option (id * nat)) (units:id -> nat) (relocate:id -> string -> option Z)
@@ -30,7 +32,7 @@ Context (raw:id -> file) (locate:Z -> option (id * nat)) (units:id -> nat) (relo
   (marks:id -> bool) (root:id) (first:function_call).
 Let files := NextChoice.image raw (DirectManifest.owner providers) V.
 Let L := NextChoice.links files (DirectManifest.owner providers).
-Hypothesis Gates : SendCut.named (extra:=extra) (arms:=arms) raw V providers locate units relocate library provide marks root first.
+Hypothesis Gates : SendCut.named_with (loader:=loader) (extra:=extra) (arms:=arms) raw V providers locate units relocate library provide marks root first.
 Variable Linked : image_linked files locate units relocate.
 Variable Services : direct_services files locate V.
 Variable i : id.
@@ -39,17 +41,17 @@ Let w := active_world V i D.
 Let ptr := JointFamilies.ptr arms.
 Context (how:BufferedOrigin.binding).
 Variable evidence : @SendCut.evidence count.
-Let pol := policy_of (SendCut.mode (extra:=extra) raw V providers ptr locate units relocate root first evidence Linked Services i D how).
+Let pol := policy_of (PointerMode.mode (loader:=loader) (extra:=extra) raw V providers ptr locate units relocate root first evidence Linked Services i D how).
 Let A := files i.
 Let ge := env A.
 Let md := program A.
 Let lo := layout_of md.
-Let E := LinkedIR.E_link_roots extra L.
+Let E := Rows.effect loader extra L.
 Local Open Scope string_scope.
 Local Open Scope list_scope.
 Local Open Scope Z_scope.
 Let sy := Abi.module_symbols md.
-Theorem run : PacketLocalCases.residual (extra:=extra) (arms:=arms) raw locate units relocate V providers root first Linked Services i D how evidence true.
+Theorem run : PacketLocalCases.residual (loader:=loader) (extra:=extra) (arms:=arms) raw locate units relocate V providers root first Linked Services i D how evidence true.
 Proof.
   unfold PacketLocalCases.residual. intros os a route
     c priv x ord eb off op idx d p sig args size cells need results st locals cs pt m fuel s u

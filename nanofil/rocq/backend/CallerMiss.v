@@ -7,7 +7,7 @@ From Nanofil Require Import Term Syntax Values Memory Semantics ExternalMachine 
 From Backend Require Import SelectTerms Amd64Word Amd64Machine Amd64Step Amd64File Gimso SelectRuntime
   SelectRep SelectFile SelectCrossEdge SelectIndirectLink FunctionImage ImageViews Located OpenLocated
   SelectDriver SelectRouting ImageExtended.
-From Backend Require JointPolicy LocalNested LiveReturn MarkRoute PacketNamed PushPlan PointerPath ColdRequest.
+From Backend Require JointPolicy LocalNested LiveReturn MarkRoute PacketNamed PushPlan PointerPath ColdRequest PointerMode PointerEdge Rows.
 From Backend Require DirectManifest NextChoice BufferedOrigin SelectRun LinkedIR ImagePolicy JointInvariant
   JointFamilies Joint LibraryOffer PointerCut PacketOffer PointerShort GenericMiss Refusal BufferCells
   BufferEntry Receipt SelectCrossProtect SelectStack Amd64Compiled Regs.
@@ -29,7 +29,6 @@ Variable start : id.
 Variable first : function_call.
 Let files := NextChoice.image raw (DirectManifest.owner providers) V.
 Let L := NextChoice.links files (DirectManifest.owner providers).
-Let E := LinkedIR.E_link_roots extra L.
 Hypothesis Gates : JointFamilies.BeforeRows (extra:=extra) arms raw locate units relocate V providers library provide mark start first.
 Variable Linked : image_linked files locate units relocate.
 Variable Services : direct_services files locate V.
@@ -42,9 +41,10 @@ Let w := active_world V i D.
 Let ptr := JointFamilies.ptr arms.
 Section Indexed.
 Context {loader : option ColdRequest.snapshot}.
+Let E := Rows.effect loader extra L.
 Variable evidence : @suspended count -> BufferedOrigin.binding -> id -> id -> footprint -> function_call -> BufferedOrigin.binding -> machine -> Prop.
-Let pol := policy_of (JointPolicy.mode (private:=extra) raw locate units relocate V providers i D how
-  (JointInvariant.policy_with (extra:=extra) (loader:=loader) ptr raw locate units relocate V providers start first evidence i D) Linked (Services i)).
+Let pol := policy_of (PointerMode.mode (extra:=extra) (loader:=loader) raw V providers ptr locate units relocate start first evidence Linked Services i D how).
+Let prior := PointerMode.send (loader:=loader) (extra:=extra) raw V providers ptr locate units relocate start first evidence i D how.
 Hypothesis Good : forall k, built (files k).
 Hypothesis Targets : LocalNested.targets files L.
 Hypothesis Flat : forall h j, body_edge files L h j -> needs files L j ->
@@ -56,6 +56,8 @@ Variable rep : function_call -> lconfig -> nat -> machine -> Prop.
 Variable owned : function_call -> Memory.mem -> machine -> Z -> Z -> rights -> Prop.
 Let run B := SelectRun.tree (addr B) E pol owned result (env A) (layout_of (program A)) c cut rep.
 Lemma transfer_with B k os x off l p u j q d a site cfg F :
+  PointerEdge.reports (extra:=extra) (loader:=loader) raw locate relocate V providers evidence ->
+  PointerEdge.sent (extra:=extra) (loader:=loader) raw V providers i how c site (call_arguments a) (lc_mem l) ->
   A = B -> address_of (addr B) (S p) = k ->
   JointInvariant.entry_with (extra:=extra) (loader:=loader) raw locate units relocate V providers start first i D c how ->
   (owned = FileCall.owned \/ owned = BufferEntry.owned) ->
@@ -75,7 +77,7 @@ Lemma transfer_with B k os x off l p u j q d a site cfg F :
     exists next, open_lreachable E (env A) (layout_of (program A)) l next /\ run B (cut (S p)) next (S p) t) ->
   run B false l p u.
 Proof.
-  intros <- <-.
+  intros Reports Sent <- <-.
   intros Entry Kind Top Built Member On Eq At Cut Mem Ask Stop Resume.
   pose proof Ask as (Line & Exclude & Away & Push & Unique & xs & f & sym & sig & thread & _ & _ & _ & _ & _ & Pin & _ & _ & _ & Bound & _ & _ & _ & Find & _ & Test & _ & _ & Raw & _ & _ & [Prov _] & Enter & _).
   assert (Physical : JointInvariant.physical ptr raw locate relocate V providers i D j q how c p generic_line u).
@@ -102,9 +104,9 @@ Proof.
   { change (ImagePolicy.leaves files locate relocate i generic_line u = true). unfold ImagePolicy.leaves. now rewrite Away. }
   destruct (Nat.lt_ge_cases (List.length (site_args site)) (List.length (fn_params (call_function a)))) as [Short|Enough].
   - eapply SelectRun.transfer with (accept:=fun _ => False); [exact Line|exact Allow|exact Leaves| |intros t Bad; contradiction].
-    left. right. exists j,q. split; [exact Away|]. split; [exact Push|]. split; [exact Physical|].
+    refine (prior _ _ _ _ _ j q Away Push Physical _).
     intros log rest v Cross Here Why Called Prefix.
-    exists (fun _ => False),i,D,c,how. split; [|intros y Impossible; contradiction].
+    exists (fun _ => False),i,D,c,how. split; [|split; [destruct loader; [left; repeat split|exact I]|intros y Impossible; contradiction]].
     apply refused_call; [exact Why|]. exists d,a,site,cfg,F. split; [exact Ask|].
     split; [apply Refusal.only_short; auto|]. split; [apply PointerPath.forget; exact (Stop Short)|reflexivity].
   - assert (Fn : call_function a = f) by now rewrite Raw. rewrite <- Fn in Test,Find.
@@ -120,12 +122,13 @@ Proof.
       destruct (fn_blocks _); [discriminate|eexists; reflexivity]. }
     destruct Frame as [fr Bind].
     pose proof (PacketOffer.offer_with (loader:=loader) raw locate units relocate V providers start first Good Targets Flat Reserve evidence
-      i D c how j q l site _ p u F d a cfg ys words fr (fun _ => Cut) Ask eq_refl Mem Conv Bind) as Offer.
+      i D c how j q l site _ p u F d a cfg ys words fr Reports Sent (fun _ => Cut) Ask eq_refl Mem Conv Bind) as Offer.
     eapply SelectRun.transfer; [exact Line|exact Allow|exact Leaves| |].
-    + left. right. exists j,q. exact (conj Away (conj Push (conj Physical Offer))).
+    + exact (prior _ _ _ _ _ j q Away Push Physical Offer).
     + intros t (Slots & o & z & Done & Paid) Prefix. exact (Resume t o z Slots Done Paid Prefix).
 Qed.
 End Indexed.
+Let E := LinkedIR.E_link_roots extra L.
 Definition transfer_by := @transfer_with None.
 
 (** The existing selector proves the fixed adapter path from its
@@ -158,7 +161,7 @@ Proof.
     (MarkRoute.predecessor raw locate units relocate V providers library provide mark (JointFamilies.dyn arms) (JointFamilies.local arms)
       Routed Pass Scan Good)
     (PacketNamed.reserve_before (extra:=extra) raw locate units relocate V providers library provide mark start first Gates)
-    result cut rep owned B k os x off l p u j q d a site cfg F Eq Addr Entry Kind Top Built Member On Pos At
+    result cut rep owned B k os x off l p u j q d a site cfg F I I Eq Addr Entry Kind Top Built Member On Pos At
     (PointerCut.live raw V providers i locate units relocate library provide mark start first D c how l site _ Gates Entry Cut)
     Mem Ask (PointerShort.path raw locate units relocate V providers library provide mark start first Gates Linked Services
       _ _ _ _ _ _ _ _ _ _ _ _ _ Ask Entry)).

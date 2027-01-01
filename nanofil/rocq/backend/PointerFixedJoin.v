@@ -3,7 +3,7 @@
 From Stdlib Require Import String List ZArith Relations.
 From Stdlib Require Fin.
 From Nanofil Require Import Term Syntax Values.
-From Backend Require PointerRuntime.
+From Backend Require PointerRuntime PointerEdge PointerFrames PointerMode ColdRequest Gimso.
 From Backend Require Import SelectTerms Regs Located SelectDriver SelectRouting FunctionImage ImageViews
   SelectCrossEdge SelectRuntime SelectWindows.
 From Backend Require Rows CallerCursor LocalHit LocalMiss LocalBridgeCases ReturnCut JointFamilies
@@ -24,16 +24,18 @@ Hypothesis Old : JointFamilies.BeforeRows (extra:=extra) arms raw locate units r
 Variable Linked : image_linked files locate units relocate.
 Variable Services : direct_services files locate V.
 Let ptr := JointFamilies.ptr arms.
-Lemma fixed_by shared evidence
-    (Gates : SendCut.named (extra:=extra) (arms:=arms) raw V providers locate units relocate library provide marks root first)
-    (Checks : PacketFixed.checks (extra:=extra) (arms:=arms) raw locate units relocate V providers library provide marks root first)
-    (Ordinary : SendCut.ordinary (extra:=extra) raw V providers evidence)
-    (Runtime : forall i os x, ptr i os x = true -> PointerRuntime.reached (extra:=extra) raw locate units relocate V providers root first)
+Lemma fixed_with {loader:option ColdRequest.snapshot} shared evidence
+    (Reports : PointerEdge.reports (loader:=loader) (extra:=extra) raw locate relocate V providers evidence)
+    (Replies : PointerFrames.replies (arms:=arms) (loader:=loader) (extra:=extra) raw locate V providers shared)
+    (Gates : SendCut.named_with (loader:=loader) (extra:=extra) (arms:=arms) raw V providers locate units relocate library provide marks root first)
+    (Checks : PacketFixed.checks_with (snapshot:=loader) (extra:=extra) (arms:=arms) raw locate units relocate V providers library provide marks root first)
+    (Ordinary : SendCut.ordinary_by raw V providers (Rows.effect loader extra L) evidence)
+    (Runtime : forall i os x, ptr i os x = true -> PointerRuntime.reached_with (loader:=loader) (extra:=extra) raw locate units relocate V providers root first)
     (Supply : forall i D, CallerBranches.current (extra:=extra) (arms:=arms) raw locate V providers marks i D shared) :
-  Rows.fixed_by (extra:=extra) ptr raw locate units relocate V providers root first Linked Services evidence ptr.
+  Rows.fixed_with (loader:=loader) (extra:=extra) ptr raw locate units relocate V providers root first Linked Services (PointerMode.policy (loader:=loader) (extra:=extra) raw V providers ptr locate units relocate root first evidence) ptr.
 Proof.
   intros i D c os A md ge w Called Ready Built a route Listing Policy x l pc u Site Cut Machine Tracked On.
-  destruct (CallerCursor.item raw locate units relocate V providers library provide marks root first Gates Checks evidence Ordinary Linked Services i D shared (Supply i D) (Runtime i)
+  destruct (CallerCursor.item raw locate units relocate V providers library provide marks root first Gates Checks evidence Reports Ordinary Linked Services i D shared Replies (Supply i D) (Runtime i)
     c os a route x l pc u Listing Policy Called Built Site Cut Machine Tracked On)
     as [(ord & eb & off & op & idx & d & p & sig & args & size & cells & need & results & parent & n & lw & g &
       -> & Act & At & Dec & Control & State & Pair & Value & Pin & Global & Own & Found & Find & Facts & Family & Words & Private)|Run].
@@ -49,16 +51,28 @@ Proof.
   assert (Laws : local_objects (fn x) <> [] -> 2^47 <= fst (local_space w) /\ stable w).
   { intro Has. pose proof (nth_error_In _ _ (proj1 (item_facts _ _ X))) as Member.
     destruct (View i) as [High Stable]. split; [exact (High (ex_intro _ _ (conj Member Has)))|exact (Stable (ex_intro _ _ (conj Member Has)))]. }
-  assert (Both : forall hit, LocalBridgeCases.residual (extra:=extra) (arms:=arms) raw locate units relocate V providers root first evidence Linked Services i D hit).
+  assert (Both : forall hit, LocalBridgeCases.residual (loader:=loader) (extra:=extra) (arms:=arms) raw locate units relocate V providers root first evidence Linked Services i D hit).
   { intros [|].
     - exact (LocalHit.run raw locate units relocate V providers library provide marks root first Gates evidence Linked Services i D).
     - exact (LocalMiss.run raw locate units relocate V providers library provide marks root first Gates evidence Linked Services i D). }
-  exact (Both _ _ (ReturnCut.local (extra:=extra) L w ge) os a route c x ord eb off op idx d p sig args size cells need results st locals cs pt m fuel parent u
+  exact (Both _ _ (ReturnCut.local_by (Gimso.ir_runs (Rows.effect loader extra L)) w ge) os a route c x ord eb off op idx d p sig args size cells need results st locals cs pt m fuel parent u
     Listing Policy Called Laws Built Unique X Listed Act At Dec On Tracked Control State Machine n lw g Pair Value Pin Global Own Found Find Facts Family Words Private eq_refl).
 Qed.
 
 (** A direct caller can use the same inventory as a packet caller.
     Only a call into another file can select the new variadic row. *)
+Lemma inventory shared
+    (Current : forall i D, PacketPointerSegment.current (arms:=arms) raw locate V providers marks i D
+      (PacketLocalJoin.mixed raw locate V providers marks i) (fun T _ x => PointerLocal.loaded raw V providers T i x)
+      (PacketPointerRows.grant (extra:=extra) (arms:=arms) raw locate V providers shared i)) :
+  forall i D, CallerBranches.current (extra:=extra) (arms:=arms) raw locate V providers marks i D shared.
+Proof.
+  intros i D os x Build Item On.
+  destruct (Current i D os x Build Item On) as (T & row & outside & Reg & Low & Site & Clear & (read & test & Check) & Load & Give).
+  exists T,row,outside. refine (conj Reg (conj Low (conj Site (conj Clear (conj _ (conj Load Give)))))).
+  do 2 eexists. split; [exact Check|]. intros d args sig n Own. unfold CallerTag.mixed. rewrite Own.
+  destruct (fast_object _ _); [tauto|]. destruct (Fin.eq_dec i i); [tauto|contradiction].
+Qed.
 Theorem portable shared
     (Named : SendCut.named (extra:=extra) (arms:=arms) raw V providers locate units relocate library provide marks root first)
     (Checks : PacketFixed.checks (extra:=extra) (arms:=arms) raw locate units relocate V providers library provide marks root first)
@@ -69,18 +83,14 @@ Theorem portable shared
   Rows.fixed_by (extra:=extra) ptr raw locate units relocate V providers root first Linked Services
     (RemoteConsumer.portable (extra:=extra) raw V providers) ptr.
 Proof.
-  refine (fixed_by shared (RemoteConsumer.portable (extra:=extra) raw V providers) Named Checks (fun _ _ _ _ _ _ Exit => Exit (fun _ => eq_refl)) Runtime _).
-  intros i D os x Build Item On.
-  destruct (Current i D os x Build Item On) as (T & row & outside & Reg & Low & Site & Clear & (read & test & Check) & Load & Give).
-  exists T,row,outside. refine (conj Reg (conj Low (conj Site (conj Clear (conj _ (conj Load Give)))))).
-  do 2 eexists. split; [exact Check|]. intros d args sig n Own. unfold CallerTag.mixed. rewrite Own.
-  destruct (fast_object _ _); [tauto|]. destruct (Fin.eq_dec i i); [tauto|contradiction].
+  exact (fixed_with (loader:=None) shared (RemoteConsumer.portable (extra:=extra) raw V providers) I I Named Checks
+    (SendCut.ordinary_return raw V providers (RemoteConsumer.portable (extra:=extra) raw V providers) (fun _ _ _ _ _ _ Exit => Exit (fun _ => eq_refl))) Runtime (inventory shared Current)).
 Qed.
 
 Theorem fixed : Rows.fixed (extra:=extra) ptr raw locate units relocate V providers root first Linked Services ptr.
 Proof.
-  refine (fixed_by (fun _ => None) (PushPlan.actual (extra:=extra) raw V providers)
-    (SendCut.named_before raw V providers _ _ _ _ _ _ _ _ Old) (or_introl Old) (fun _ _ _ _ _ _ H => H) _ _).
+  refine (fixed_with (loader:=None) (fun _ => None) (PushPlan.actual (extra:=extra) raw V providers) I I
+    (SendCut.named_before raw V providers _ _ _ _ _ _ _ _ Old) (or_introl Old) (SendCut.ordinary_return raw V providers (PushPlan.actual (extra:=extra) raw V providers) (fun _ _ _ _ _ _ H => H)) _ _).
   - intros i os x On. pose proof Old as (_ & _ & _ & _ & _ & _ & _ & (_ & _ & _ & _ & Need) & _).
     destruct (Need (ex_intro _ i (ex_intro _ os (ex_intro _ x On)))) as (_ & Runtime & _). now apply PointerRuntime.legacy.
   - intros i D os x Build Item On.

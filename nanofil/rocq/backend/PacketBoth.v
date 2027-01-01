@@ -1,6 +1,7 @@
 (** A call into another file can use either entry of the same function. The caller compares the tag before
     choosing how to pass its arguments. *)
 
+From Backend Require ColdRequest PointerMode Rows PointerEdge.
 From Stdlib Require Import String List ZArith Lia Relations Bool.
 From Stdlib Require Fin.
 From Nanofil Require Import Term Syntax Values Semantics ExternalMachine Dominance.
@@ -30,6 +31,7 @@ Proof. intros [Fast|(? & _ & _ & Pos)]; [exact Fast|lia]. Qed.
 
 Section Run.
 Context {extra : list Values.ptr}.
+Context {loader : option ColdRequest.snapshot}.
 Context {count:nat} {arms:JointFamilies.tests count}.
 Local Abbreviation id := (Fin.t count).
 Context (raw:id -> file) (locate:Z -> option (id * nat)) (units:id -> nat) (relocate:id -> string -> option Z)
@@ -37,11 +39,13 @@ Context (raw:id -> file) (locate:Z -> option (id * nat)) (units:id -> nat) (relo
   (marks:id -> bool) (root:id) (first:function_call).
 Let files := NextChoice.image raw (DirectManifest.owner providers) V.
 Let L := NextChoice.links files (DirectManifest.owner providers).
-Hypothesis Gates : SendCut.named (extra:=extra) (arms:=arms) raw V providers locate units relocate library provide marks root first.
-Hypothesis Checks : PacketFixed.checks (extra:=extra) (arms:=arms) raw locate units relocate V providers library provide marks root first.
-Hypothesis Runtime : PointerRuntime.reached (extra:=extra) raw locate units relocate V providers root first.
+Let E := Rows.effect loader extra L.
+Hypothesis Gates : SendCut.named_with (loader:=loader) (extra:=extra) (arms:=arms) raw V providers locate units relocate library provide marks root first.
+Hypothesis Checks : PacketFixed.checks_with (snapshot:=loader) (extra:=extra) (arms:=arms) raw locate units relocate V providers library provide marks root first.
+Hypothesis Runtime : PointerRuntime.reached_with (loader:=loader) (extra:=extra) raw locate units relocate V providers root first.
 Variable evidence : @SendCut.evidence count.
-Hypothesis OrdinaryExit : SendCut.ordinary (extra:=extra) raw V providers evidence.
+Hypothesis Reports : PointerEdge.reports (extra:=extra) (loader:=loader) raw locate relocate V providers evidence.
+Hypothesis OrdinaryExit : SendCut.ordinary_by raw V providers E evidence.
 Variable Linked : image_linked files locate units relocate.
 Variable Services : direct_services files locate V.
 Variable i : id.
@@ -49,12 +53,11 @@ Variable D : footprint.
 Let w := active_world V i D.
 Let ptr := JointFamilies.ptr arms.
 Context {how : BufferedOrigin.binding}.
-Let pol := policy_of (SendCut.mode (extra:=extra) raw V providers ptr locate units relocate root first evidence Linked Services i D how).
+Let pol := policy_of (PointerMode.mode (loader:=loader) (extra:=extra) raw V providers ptr locate units relocate root first evidence Linked Services i D how).
 Let A := files i.
 Let ge := env A.
 Let md := program A.
 Let lo := layout_of md.
-Let E := LinkedIR.E_link_roots extra L.
 Local Open Scope string_scope.
 Local Open Scope list_scope.
 Lemma selection os x ord eb pos op idx out p sig size cells need results s j base :
@@ -74,8 +77,9 @@ Lemma selection os x ord eb pos op idx out p sig size cells need results s j bas
       entry = address_of (addr (files j)) q /\ Hit.good s (callee b)).
 Proof.
   intros n owner Built Item On Act Dec Res Pin Diff Own Absent.
+  clear pol Runtime OrdinaryExit Reports evidence.
   destruct Checks as [Old|(read & _ & _ & Test & Load)].
-  - destruct Old as (_ & _ & _ & _ & _ & _ & _ & (_ & _ & _ & _ & Need) & _).
+  - destruct loader; [contradiction|]. destruct Old as (_ & _ & _ & _ & _ & _ & _ & (_ & _ & _ & _ & Need) & _).
     destruct (CallerTag.split raw locate V providers marks _ ptr i D os x ord eb pos op idx out p sig size cells need results s j base Need On Act Dec Res Pin Diff Own Absent)
       as (Room & tag & entry & Obj & Match).
     destruct (Need (ex_intro _ i (ex_intro _ os (ex_intro _ x On)))) as (T & _ & _ & Low & _ & Full).
@@ -124,8 +128,9 @@ Theorem run os (a : addresses (rt A) (output_lines os)) (route:routing a) c priv
   let R := fun u lw cap => forall K ro, active_demands w md c l u K ro -> home_lower w K (lc_mem l) ro u lw cap in
   A = File md code (rt A) a ge (table A) ->
   policy_of route = pol ->
-  JointInvariant.entry (extra:=extra) raw locate units relocate V providers root first i D c how ->
-  PointerCut.cut (extra:=extra) raw V providers i D how c l call xs -> Ledger.account w (call_memory c) (lc_mem l) -> open_reached E md ge c l ->
+  JointInvariant.entry_with (loader:=loader) (extra:=extra) raw locate units relocate V providers root first i D c how ->
+  PointerCut.cut (extra:=extra) raw V providers i D how c l call xs ->
+  (is_free_name (site_name call) = false -> PointerEdge.sent (extra:=extra) (loader:=loader) raw V providers i how c call xs (lc_mem l)) -> Ledger.account w (call_memory c) (lc_mem l) -> open_reached E md ge c l ->
   (local_objects f <> [] -> 2^47 <= fst (local_space w) /\ stable w) ->
   FixedSender.ready w md c how -> BufferedBase.anchor w md os a how c priv initial ->
   program_ok md ge -> BufferedBase.setup w md c priv -> open_reached LinkedIR.E_boundary md ge c l -> open_replay LinkedIR.E_boundary md ge c l ->
@@ -158,7 +163,7 @@ Theorem run os (a : addresses (rt A) (output_lines os)) (route:routing a) c priv
   run_by route (OutsideStep:=E) BufferEntry.owned (BufferedBase.checked E w ge) ge lo (cuts os md)
     (BufferedBase.either w md os a how E ge route c) c false before start initial.
 Proof.
-  intros outer lf f pm args n code rc guard send fast slow start hit dst resume R Listing Policy Called Cut Trace Actual Laws Facts Anchor Program Ready Reach Replay Outside Origin
+  intros outer lf f pm args n code rc guard send fast slow start hit dst resume R Listing Policy Called Cut OriginSent Trace Actual Laws Facts Anchor Program Ready Reach Replay Outside Origin
     State Back Roots Control LocalState Member Suffix Path Steps Mem CS Fn Locals First Last Ghost Pending Pair Plan Ctx Framed Depth Home Act Dec Res Pin Diff Owner Current
     Built Item On Family Code Free Placed Unique Inside Slot Aux Machine Exit Suf Window.
   pose proof Called as (_ & _ & _ & Honest & _).
@@ -223,7 +228,7 @@ Proof.
         rewrite Addr in Obj,Target. pose proof Target as ActualWord. rewrite <- Addr in Target.
         refine (PacketMatch.run raw locate units relocate V providers library provide marks root first
           Gates Runtime evidence OrdinaryExit Linked Services i D os a route c priv l call j base sig pc t x off
-          ord eb pos op idx out p0 size cells need results parent u pl rc out xs zs q b Listing Policy Called Cut Trace Actual Laws Facts Anchor2 (conj Valid (conj Plain (conj Reads Env)))
+          ord eb pos op idx out p0 size cells need results parent u pl rc out xs zs q b Listing Policy Called Cut OriginSent Trace Actual Laws Facts Anchor2 (conj Valid (conj Plain (conj Reads Env)))
           Ready Honest Reach Replay Outside Origin At Back' Live Control Cells Member Suffix Plan Ctx Framed Depth Home Res Act Dec Res Pin Diff Owner Tag Built Item On
           Checked Eq Here
           Given Base Hist Map SP _ Bytes BP _ Bound Line (Packet _) Obj ActualWord _ Table Find Route Symbol Good Test Suf Window).
@@ -238,9 +243,9 @@ Proof.
     + pose proof Live as (K' & ro' & ar' & Kept & _).
       destruct (PacketPrefix.read_tag _ _ _ _ _ _ Honest Pin Row _ _ (history_at _ _ _ _ _ _ _ _ Kept)) as [_ Tag].
       exact (PacketSlow.run raw locate units relocate V providers library provide marks root first
-        Gates Checks evidence
+        Gates Checks evidence Reports
         Linked Services i D os a route c priv l call j base sig x aux fast ret
-        ord eb pos op idx out p0 size cells need results parent u pl xs zs Listing Policy Called Cut Trace Actual Laws Facts Anchor2 (conj Valid (conj Plain (conj Reads Env)))
+        ord eb pos op idx out p0 size cells need results parent u pl xs zs Listing Policy Called Cut OriginSent Trace Actual Laws Facts Anchor2 (conj Valid (conj Plain (conj Reads Env)))
         Ready Honest Reach Replay Outside Origin At Back' Live Control Cells Member Suffix Plan Ctx Framed Depth Home Act Dec Res Pin Diff Owner Absent
         ltac:(now rewrite Tag) Built Item On Code Free Placed Unique Given Slot Range Word Types Len Exit).
 Qed.

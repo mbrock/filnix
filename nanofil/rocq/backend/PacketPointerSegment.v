@@ -6,6 +6,7 @@ From Backend Require PacketPointer PacketReject SelectIndirectSetup SelectRoutes
 From Backend Require Import SelectAccessStep.
 From Backend Require PacketLoads PacketShim SendCut PushPlan ImageWords RemoteSite OutsideRow.
 From Backend Require Import Emit SelectPacket SelectFastSetup.
+From Backend Require ColdRequest PointerMode Rows.
 From Stdlib Require Import String List ZArith Bool Lia Relations.
 From Stdlib Require Fin.
 From Nanofil Require Import Term Maps Syntax Values Memory Semantics Steps.
@@ -44,12 +45,11 @@ Variable i : id.
 Variable D : footprint.
 Let w := active_world V i D.
 Let ptr := JointFamilies.ptr arms.
-Let pol evidence how := policy_of (SendCut.mode (extra:=extra) raw V providers ptr locate units relocate root first evidence Linked Services i D how).
+Let pol (loader : option ColdRequest.snapshot) evidence how := policy_of (PointerMode.mode (loader:=loader) (extra:=extra) raw V providers ptr locate units relocate root first evidence Linked Services i D how).
 Let A := files i.
 Let ge := env A.
 Let md := program A.
 Let lo := layout_of md.
-Let E := LinkedIR.E_link_roots extra L.
 (** The site supplies its own row test and outside test. Once the
     pointer has passed the check, only the selected branch needs to
     grant that target at this instruction. *)
@@ -66,13 +66,16 @@ Definition current (checked loaded : ImageEnvironment.table -> lines -> plan_ite
       SelectDynamicForm.decode op = Some (idx,d,p,sig,args,size,cells,need,results) ->
       PacketPointer.classified raw V providers i D kind T addr lw cap -> grant kind T os x sig cap.
 
-Lemma segment_by evidence checked loaded grant (All : built (files i)) (Supply : current checked loaded grant)
-    (Run:forall kind, PacketPointer.instruction_by (extra:=extra) (arms:=arms) raw locate units relocate V providers root first Linked Services i D
+Section History.
+Context {loader : option ColdRequest.snapshot}.
+Let E := Rows.effect loader extra L.
+Lemma segment_with evidence checked loaded grant (All : built (files i)) (Supply : current checked loaded grant)
+    (Run:forall kind, PacketPointer.instruction_with (loader:=loader) (extra:=extra) (arms:=arms) raw locate units relocate V providers root first Linked Services i D
       evidence checked (grant kind) loaded kind) c how os :
-  JointInvariant.entry (extra:=extra) raw locate units relocate V providers root first i D c how ->
+  JointInvariant.entry_with (loader:=loader) (extra:=extra) raw locate units relocate V providers root first i D c how ->
   BufferedOrigin.buffered c = true -> force_pieces (module_code_allocated md) = Some os ->
   forall (a:addresses (rt A) (output_lines os)) (route:routing a),
-    A = File md (output_lines os) (rt A) a ge (table A) -> policy_of route = pol evidence how ->
+    A = File md (output_lines os) (rt A) a ge (table A) -> policy_of route = pol loader evidence how ->
     forall x l pc u inner, site os md x l pc -> cuts os md pc = true -> SelectRouting.reaches route c pc u -> item_start os md pc ->
     BufferedInvoke.indexed (how:=how) w md os a ge inner E route c l pc u -> ptr i os x = true ->
     run_by route (OutsideStep:=E) BufferEntry.owned (BufferedBase.checked E w ge) ge lo (cuts os md)
@@ -203,6 +206,8 @@ Proof.
       Setup Anchor State Area (proj1 Frame) Pair (local_run _ _ _ _ _ Loc)).
 Qed.
 
+End History.
+Definition segment_by := @segment_with None.
 Lemma legacy : current (fun T os x => Sites.full raw V providers locate marks T i os x = true)
     (fun T _ _ => ImageWords.targets raw locate V providers marks T ptr)
     (fun _ T _ x _ _ => Indirect.outside (extra:=extra) raw locate V providers T (JointFamilies.abort arms) i x).

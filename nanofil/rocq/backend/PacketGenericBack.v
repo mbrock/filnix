@@ -15,14 +15,14 @@ From Backend Require Import SelectIndirectLink SelectStack SelectAdapterCopy Amd
 From Backend Require Receipt BufferedChannel PacketGeneric BufferEntry SelectRun.
 Import ListNotations.
 Local Open Scope Z_scope.
-Theorem back {extra how} (L:LinkedIR.links) w md os {rt} (a : addresses rt (output_lines os)) ge (route:routing a) c root l site b xs o m parent before
+Theorem back {how} (E:OpenIR.effect) w md os {rt} (a : addresses rt (output_lines os)) ge (route:routing a) c root l site b xs o m parent before
     pl rc ls K ro arrays k entry symbol v dest pc exc retok finish dst :
   let base := call_machine c in let lf := lc_frame l in let f := lf_fn lf in
   let inner := mkFunctionCall symbol (callee b) xs (lc_mem l) entry in
   let links := frame_link rc parent :: ls in let cs := waiting_calls l site in
   let F := Context base (BufferedOrigin.lent c) k links (local_projection md cs links (lc_mem l) base entry) K ro arrays (args_of (callee b)) in
   let D := snapshot md cs links c inner (registered_frame w) (reserved entry) K in
-  let lo := layout_of md in let pm := lo_place lo f in let E := LinkedIR.E_link_roots extra L in
+  let lo := layout_of md in let pm := lo_place lo f in
   let lines := copy_lines rc dest exc retok finish in let last := (pc + length lines)%nat in
   let resume := resume_frame_at site lf (lf_store lf) in
   FixedSender.ready w md c how -> BufferedBase.anchor w md os a how c root before ->
@@ -47,7 +47,7 @@ Theorem back {extra how} (L:LinkedIR.links) w md os {rt} (a : addresses rt (outp
   run_by route (OutsideStep:=E) BufferEntry.owned (BufferedBase.checked E w ge) ge lo (cuts os md)
     (BufferedBase.either w md os a how E ge route c) c (cuts os md pc) l pc v.
 Proof.
-  intros base lf f inner links cs F D lo pm E lines last resume Facts Anchor Links Sent Program Ready Honest Reach Replay Outside Origin Control Reserve Trace Actual Laws
+  intros base lf f inner links cs F D lo pm lines last resume Facts Anchor Links Sent Program Ready Honest Reach Replay Outside Origin Control Reserve Trace Actual Laws
     Plan Ctx Framed Home Res State Back Saved Pos Child Prior Away Frames Site LocalState Args Ordinary Keep Context Reply Unique Here Inside Exit.
   destruct Reply as (ys & conv & raw & fr & fuel & ir & J & flags & arr & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & Cont & Rest & Linked &
     (Zero & Size & Cell) & Heap & Lock0 & Map0 & Limit & Slots & Held & Safe & Paid).

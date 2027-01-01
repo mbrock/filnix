@@ -26,7 +26,8 @@ Let A := files i.
 Let md := program A.
 Let ge := env A.
 Context {extra : list Values.ptr}.
-Let E := LinkedIR.E_link_roots extra L.
+Variable E : OpenIR.effect.
+Let history := LinkedIR.E_link_roots extra L.
 Let w := ImageViews.active_world V i D.
 
 (** When the adapter allocates a copy, we add it to the history.
@@ -42,7 +43,7 @@ Theorem row enabled s : built A -> image_linked files locate units relocate ->
     SameFileVariadic.loader files V i x ->
     site os md x l pc -> cuts os md pc = true -> reaches mode c pc u ->
     let state := tracking E md ge (fun _ => True) (Lift.recorded (extra:=extra) w L (inv_by w md os a ge true mode)) in
-    state c l pc u -> run_by mode (OutsideStep:=E) FileCall.owned (ReturnCut.result (extra:=extra) L w ge) ge (layout_of md)
+    state c l pc u -> run_by mode (OutsideStep:=E) FileCall.owned (ReturnCut.result_by (ir_runs E) w ge) ge (layout_of md)
       (cuts os md) (rep os md state) c false l pc u.
 Proof.
   intros Good Linked Honest All os a mode Built Listing Policy x l pc u Scope Calls Pass Pick Load Site Cut Machine
@@ -52,11 +53,11 @@ Proof.
   set (record := Lift.recorded (extra:=extra) w L (inv_by w md os a ge true mode)).
   refine (track_by a mode ge (fun _ => True) record c false l pc u _ _ (fun _ _ _ _ _ H => H) _ I Actual).
   refine (thunk_to (OutsideStep:=E) w md os a ge (fun _ _ _ => false) true enabled Built Unique Typed Valid s All mode
-    (table A) false false true _ (rep os md record) (ReturnCut.local L w ge) ltac:(discriminate) Honest x c l pc u
+    (table A) false false true _ (rep os md record) (ReturnCut.local_by (ir_runs E) w ge) ltac:(discriminate) Honest x c l pc u
     _ _ Scope Calls ltac:(discriminate) _ ltac:(discriminate) Pass Site Cut Machine Inv).
   - intros xs base Fresh Room t j v Eq [At Next]. split; [exact At|]. split; [|exact Next].
-    rewrite Eq. exact (ExitHistory.copied w E _ _ _ _ Before Fresh Room).
-  - intros t j v [Same [At Next]]. exact (conj At (conj (ExitHistory.same w E _ _ _ Before Same) Next)).
+    rewrite Eq. exact (ExitHistory.copied w history _ _ _ _ Before Fresh Room).
+  - intros t j v [Same [At Next]]. exact (conj At (conj (ExitHistory.same w history _ _ _ Before Same) Next)).
   - intros _ ord eb off op idx dest name sig args g Act Decode Direct.
     destruct (SameFileVariadic.binding files locate units relocate V i D x Pick Load _ _ _ _ _ _ _ _ _ _ Act Decode Direct) as
       ((p & Label & Size & Local & Inside) & (q & Get & Last & Here & Getter) & Link).

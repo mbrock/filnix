@@ -1,6 +1,7 @@
 (** A pointer call can reach the same instruction with a result still waiting for its lower bound. The
     caller finishes that result before it starts another call. *)
 
+From Backend Require ColdRequest PointerMode Rows PointerFrames PointerEdge ColdPointerCut PointerChild.
 From Stdlib Require Import String List ZArith Lia Relations Bool.
 From Stdlib Require Fin.
 From Nanofil Require Import Term Syntax Values Semantics.
@@ -15,6 +16,7 @@ Import ListNotations.
 Local Open Scope Z_scope.
 Section Run.
 Context {extra : list Values.ptr}.
+Context {loader : option ColdRequest.snapshot}.
 Context {count:nat} {arms:JointFamilies.tests count}.
 Local Abbreviation id := (Fin.t count).
 Context (raw:id -> file) (locate:Z -> option (id * nat)) (units:id -> nat) (relocate:id -> string -> option Z)
@@ -22,10 +24,12 @@ Context (raw:id -> file) (locate:Z -> option (id * nat)) (units:id -> nat) (relo
   (marks:id -> bool) (root:id) (first:function_call).
 Let files := NextChoice.image raw (DirectManifest.owner providers) V.
 Let L := NextChoice.links files (DirectManifest.owner providers).
-Hypothesis Gates : SendCut.named (extra:=extra) (arms:=arms) raw V providers locate units relocate library provide marks root first.
-Hypothesis Checks : PacketFixed.checks (extra:=extra) (arms:=arms) raw locate units relocate V providers library provide marks root first.
+Let E := Rows.effect loader extra L.
+Hypothesis Gates : SendCut.named_with (loader:=loader) (extra:=extra) (arms:=arms) raw V providers locate units relocate library provide marks root first.
+Hypothesis Checks : PacketFixed.checks_with (snapshot:=loader) (extra:=extra) (arms:=arms) raw locate units relocate V providers library provide marks root first.
 Variable evidence : @SendCut.evidence count.
-Hypothesis OrdinaryExit : SendCut.ordinary (extra:=extra) raw V providers evidence.
+Hypothesis Reports : PointerEdge.reports (extra:=extra) (loader:=loader) raw locate relocate V providers evidence.
+Hypothesis OrdinaryExit : SendCut.ordinary_by raw V providers E evidence.
 Variable Linked : image_linked files locate units relocate.
 Variable Services : direct_services files locate V.
 Variable i : id.
@@ -33,19 +37,19 @@ Variable D : footprint.
 Let w := active_world V i D.
 Let ptr := JointFamilies.ptr arms.
 Variable shared : Z -> option string.
+Hypothesis Replies : PointerFrames.replies (arms:=arms) (loader:=loader) (extra:=extra) raw locate V providers shared.
 Hypothesis Supply : CallerBranches.current (extra:=extra) (arms:=arms) raw locate V providers marks i D shared.
-Hypothesis Runtime : forall os x, ptr i os x = true -> PointerRuntime.reached (extra:=extra) raw locate units relocate V providers root first.
-Let pol := policy_of (SendCut.mode (extra:=extra) raw V providers ptr locate units relocate root first evidence Linked Services i D BufferedOrigin.ordinary).
+Hypothesis Runtime : forall os x, ptr i os x = true -> PointerRuntime.reached_with (loader:=loader) (extra:=extra) raw locate units relocate V providers root first.
+Let pol := policy_of (PointerMode.mode (loader:=loader) (extra:=extra) raw V providers ptr locate units relocate root first evidence Linked Services i D BufferedOrigin.ordinary).
 Let A := files i.
 Let ge := env A.
 Let md := program A.
 Let lo := layout_of md.
-Let E := LinkedIR.E_link_roots extra L.
 Local Open Scope string_scope.
 Local Open Scope list_scope.
 Theorem item c os (a:addresses (rt A) (output_lines os)) (route:routing a) x l pc u :
   A = File md (output_lines os) (rt A) a ge (table A) -> policy_of route = pol ->
-  JointInvariant.entry (extra:=extra) raw locate units relocate V providers root first i D c BufferedOrigin.ordinary ->
+  JointInvariant.entry_with (loader:=loader) (extra:=extra) raw locate units relocate V providers root first i D c BufferedOrigin.ordinary ->
   Amd64Compiled.force_pieces (module_code_allocated md) = Some os ->
   SelectDriver.site os md x l pc -> cuts os md pc = true -> SelectRouting.reaches route c pc u ->
   tracking E md ge (fun _ => True) (Lift.recorded (extra:=extra) w L (inv_by w md os a ge true route)) c l pc u ->
@@ -62,7 +66,7 @@ Theorem item c os (a:addresses (rt A) (output_lines os)) (route:routing a) x l p
     SelectDynamicForm.path_facts md sig args (Abi.result_ret (binding_of (context x) d)) n g /\
     fam_dynamic_for true md x = true /\ PointerLocal.entries raw V providers i n lw g sig D /\
     PointerLocal.private raw V providers i n g args) \/
-  run_by route (OutsideStep:=E) FileCall.owned (ReturnCut.result (extra:=extra) L w ge) ge lo (cuts os md)
+  run_by route (OutsideStep:=E) FileCall.owned (ReturnCut.result_by (Gimso.ir_runs E) w ge) ge lo (cuts os md)
     (rep os md (fun d last h v =>
       tracking E md ge (fun _ => True) (Lift.recorded (extra:=extra) w L (inv_by w md os a ge true route)) d last h v \/
       ptr i os x = true /\ exists dest,
@@ -83,7 +87,7 @@ Proof.
     destruct (fn_blocks (call_function inner)); [discriminate|].
     injection Fr as <-. cbn [lc_frame placed lf_at fr_at] in Match. now destruct (variadic_func (call_function inner)). }
   2: { right. pose proof Called as (_ & _ & _ & Honest & _).
-       set (result := ReturnCut.result (extra:=extra) L w ge).
+       set (result := ReturnCut.result_by (Gimso.ir_runs E) w ge).
        pose proof (finish_pending_preserving (OutsideStep:=E) (result:=result) w md os a ge true route c l pc u caller dest pop
          (linked_origins _ _ Honest) Inv Frame Size Window Pending) as Run.
        pose proof (Lift.lift route E _ _ _ _ _ _ _ _ _ _ _ _ _ _ Run Trace) as Next.
@@ -105,8 +109,8 @@ Proof.
   assert (Laws : local_objects (fn x) <> [] -> 2^47 <= fst (local_space w) /\ stable w).
   { intro Has. pose proof (nth_error_In _ _ (proj1 (item_facts _ _ X))) as Member.
     destruct (View i) as [High Stable]. split; [exact (High (ex_intro _ _ (conj Member Has)))|exact (Stable (ex_intro _ _ (conj Member Has)))]. }
-  destruct (CallerBranches.active raw locate units relocate V providers library provide marks root first Gates Checks evidence OrdinaryExit Linked Services i D shared Supply Runtime
-    (ReturnCut.local (extra:=extra) L w ge) os a route c x ord eb off op idx d p sig args size cells need results st locals cs _ m fuel parent u
+  destruct (CallerBranches.active raw locate units relocate V providers library provide marks root first Gates Checks evidence Reports OrdinaryExit Linked Services i D shared Replies Supply Runtime
+    (ReturnCut.local_by (Gimso.ir_runs E) w ge) os a route c x ord eb off op idx d p sig args size cells need results st locals cs _ m fuel parent u
     Listing Policy Called Laws Built Unique X Listed Act At Dec On Tracked Control State Machine) as [(n & lw & g & Rest)|Run]; [|now right].
   left. exists ord,eb,off,op,idx,d,p,sig,args,size,cells,need,results,parent,n,lw,g.
   exact (conj eq_refl (conj eq_refl (conj At (conj Dec (conj Control (conj State Rest)))))).

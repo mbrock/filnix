@@ -12,17 +12,17 @@ From Backend Require SelectFreeLocated FastRoom Lift ExitHistory History CallerP
   SelectIndirectExit SelectRelease.
 Import ListNotations.
 Local Open Scope Z_scope.
-Theorem back {extra} (L:LinkedIR.links) w md os {rt} (a : addresses rt (output_lines os)) ge (route:routing a) c l site b xs ys o m parent before
+Theorem back {extra} (L:LinkedIR.links) (E:OpenIR.effect) (Erase:LinkedIR.includes E (LinkedIR.E_link_roots extra L)) w md os {rt} (a : addresses rt (output_lines os)) ge (route:routing a) c l site b xs ys o m parent before
     pl rc ls K ro arrays k entry symbol v dest pc dst :
   let base := call_machine c in let lf := lc_frame l in let f := lf_fn lf in
   let inner := mkFunctionCall symbol (callee b) ys (lc_mem l) entry in
   let links := frame_link rc parent :: ls in let cs := waiting_calls l site in
   let F := import_context md c l site b k entry links K ro arrays in
   let D := snapshot md cs links c inner (registered_frame w) (lent inner) K in
-  let lo := layout_of md in let pm := lo_place lo f in let E := LinkedIR.E_link_roots extra L in
+  let lo := layout_of md in let pm := lo_place lo f in
   program_ok md ge -> ready w md c -> honest w rt -> open_reached LinkedIR.E_boundary md ge c l -> open_replay LinkedIR.E_boundary md ge c l ->
   returns_outside a c /\ services route w md c -> (exists start, label_pc (output_lines os) (call_label c) = Some start) ->
-  SelectInv.frame_ready l -> balance w true c lf (lc_callers l) m -> ExitHistory.trace w E (call_memory c) (lc_mem l) ->
+  SelectInv.frame_ready l -> balance w true c lf (lc_callers l) m -> ExitHistory.trace w (LinkedIR.E_link_roots extra L) (call_memory c) (lc_mem l) ->
   (local_objects f <> [] -> 2^47 <= fst (local_space w) /\ stable w) ->
   Abi.lower_function (Abi.module_symbols md) f = Some pl -> allocated_context (Abi.module_symbols md) f pl = Some rc -> rc_framed rc = true ->
   dynamic_home pm rc dest -> site_result site = binding_of rc dest ->
@@ -42,7 +42,7 @@ Theorem back {extra} (L:LinkedIR.links) w md os {rt} (a : addresses rt (output_l
   exists next, open_lstep E ge lo l next /\ rep os md (Lift.recorded (extra:=extra) w L
     (inv_at_by w md os a ge true route (SelectIndirectRun.pending_names true dest))) c next pc v.
 Proof.
-  intros base lf f inner links cs F D lo pm E Program Ready Honest Reach Replay Outside Origin Control Reserve Trace Laws
+  intros base lf f inner links cs F D lo pm Program Ready Honest Reach Replay Outside Origin Control Reserve Trace Laws
     Plan Ctx Framed Home Res State Back Saved Pos Child Prior Away Frames Site LocalState Args Ordinary Keep Context Reply Safe Paid Match Room Return Window.
   assert (Delivery : SelectIndirectExit.returned_at F (rebind w D) inner k v site o m true).
   { destruct Reply as (fr & fuel & ir & J & flags & arr & _ & _ & _ & _ & _ & _ & _ & _ & _ & Rest).
@@ -74,6 +74,6 @@ Proof.
     Reach Replay Outside Origin Control Restored OpenSite Args Safe Plan Ctx Framed Home Res Room Current Map Old Waiting
     Saved' World Scan Lock (linked_origins _ _ Honest) Read Held Return Window) as (next & Memory & Step & Point & Inv).
   exists next. split; [exact Step|]. split; [exact Point|]. split; [|exact Inv].
-  pose proof (ExitHistory.returned w E _ _ _ _ _ _ _ Trace Safe Paid) as Advance.
+  pose proof (ExitHistory.returned w _ _ _ _ _ _ _ _ Trace (conj (Erase _ _ _ _ _ _ (proj1 Safe)) (proj2 Safe)) Paid) as Advance.
   now rewrite Memory.
 Qed.

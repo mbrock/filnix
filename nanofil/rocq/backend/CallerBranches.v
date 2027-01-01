@@ -2,6 +2,7 @@
     needs a local proof. Other targets either cross a file boundary, enter a library adapter or fail the
     pointer check. *)
 
+From Backend Require ColdRequest PointerMode Rows PointerFrames PointerEdge ColdPointerCut PointerChild.
 From Stdlib Require Import String List ZArith Lia Relations Bool.
 From Stdlib Require Fin.
 From Nanofil Require Import Term Maps Syntax Values Semantics ExternalMachine.
@@ -22,6 +23,7 @@ Import ListNotations.
 Local Open Scope Z_scope.
 Section Run.
 Context {extra : list Values.ptr}.
+Context {loader : option ColdRequest.snapshot}.
 Context {count:nat} {arms:JointFamilies.tests count}.
 Local Abbreviation id := (Fin.t count).
 Context (raw:id -> file) (locate:Z -> option (id * nat)) (units:id -> nat) (relocate:id -> string -> option Z)
@@ -29,10 +31,12 @@ Context (raw:id -> file) (locate:Z -> option (id * nat)) (units:id -> nat) (relo
   (marks:id -> bool) (root:id) (first:function_call).
 Let files := NextChoice.image raw (DirectManifest.owner providers) V.
 Let L := NextChoice.links files (DirectManifest.owner providers).
-Hypothesis Gates : SendCut.named (extra:=extra) (arms:=arms) raw V providers locate units relocate library provide marks root first.
-Hypothesis Checks : PacketFixed.checks (extra:=extra) (arms:=arms) raw locate units relocate V providers library provide marks root first.
+Let E := Rows.effect loader extra L.
+Hypothesis Gates : SendCut.named_with (loader:=loader) (extra:=extra) (arms:=arms) raw V providers locate units relocate library provide marks root first.
+Hypothesis Checks : PacketFixed.checks_with (snapshot:=loader) (extra:=extra) (arms:=arms) raw locate units relocate V providers library provide marks root first.
 Variable evidence : @SendCut.evidence count.
-Hypothesis OrdinaryExit : SendCut.ordinary (extra:=extra) raw V providers evidence.
+Hypothesis Reports : PointerEdge.reports (extra:=extra) (loader:=loader) raw locate relocate V providers evidence.
+Hypothesis OrdinaryExit : SendCut.ordinary_by raw V providers E evidence.
 Variable Linked : image_linked files locate units relocate.
 Variable Services : direct_services files locate V.
 Variable i : id.
@@ -40,6 +44,7 @@ Variable D : footprint.
 Let w := active_world V i D.
 Let ptr := JointFamilies.ptr arms.
 Variable shared : Z -> option string.
+Hypothesis Replies : PointerFrames.replies (arms:=arms) (loader:=loader) (extra:=extra) raw locate V providers shared.
 
 (** Both inventories check the same row for a function in this file.
     The caller does not need to know how they checked other files. *)
@@ -51,13 +56,12 @@ Definition current := PacketPointerSegment.current (arms:=arms) raw locate V pro
   local_rows (fun T _ x => PointerLocal.loaded raw V providers T i x)
   (PacketPointerRows.grant (extra:=extra) (arms:=arms) raw locate V providers shared i).
 Hypothesis Supply : current.
-Hypothesis Runtime : forall os x, ptr i os x = true -> PointerRuntime.reached (extra:=extra) raw locate units relocate V providers root first.
-Let pol := policy_of (SendCut.mode (extra:=extra) raw V providers ptr locate units relocate root first evidence Linked Services i D BufferedOrigin.ordinary).
+Hypothesis Runtime : forall os x, ptr i os x = true -> PointerRuntime.reached_with (loader:=loader) (extra:=extra) raw locate units relocate V providers root first.
+Let pol := policy_of (PointerMode.mode (loader:=loader) (extra:=extra) raw V providers ptr locate units relocate root first evidence Linked Services i D BufferedOrigin.ordinary).
 Let A := files i.
 Let ge := env A.
 Let md := program A.
 Let lo := layout_of md.
-Let E := LinkedIR.E_link_roots extra L.
 Local Open Scope string_scope.
 Local Open Scope list_scope.
 Theorem active {result:FileCall.exit_contract} (LocalExit:SelectCall.local_exit result) os (a:addresses (rt A) (output_lines os)) (route:routing a)
@@ -65,7 +69,7 @@ Theorem active {result:FileCall.exit_contract} (LocalExit:SelectCall.local_exit 
   let before := mkLConfig (mkLFrame (fn x) st locals None pt) cs m fuel in
   let pc := start os x in
   A = File md (output_lines os) (rt A) a ge (table A) -> policy_of route = pol ->
-  JointInvariant.entry (extra:=extra) raw locate units relocate V providers root first i D c BufferedOrigin.ordinary ->
+  JointInvariant.entry_with (loader:=loader) (extra:=extra) raw locate units relocate V providers root first i D c BufferedOrigin.ordinary ->
   (local_objects (fn x) <> [] -> 2^47 <= fst (local_space w) /\ stable w) ->
   Amd64Compiled.force_pieces (module_code_allocated md) = Some os -> unique_labels (output_lines os) = true ->
   In x (items md) -> listing os (index x) (fn x) (lowered x) (context x) ->
@@ -207,7 +211,7 @@ Proof.
   pose proof (SelectMixed.mixed_values _ _ _ _ _ _ _ _ ge Given) as Args.
   assert (Cut : PointerCut.cut (extra:=extra) raw V providers i D BufferedOrigin.ordinary c l call xs).
   { destruct (LiveRows.invocation (extra:=extra) raw locate units relocate V providers library provide marks i D c l call u Pass Program
-      (proj1 (proj1 (ready_at _ _ _ Ready))) AtCall Reached (ex_intro _ K (ex_intro _ ro Wait)) Alive Bank
+      (proj1 (proj1 (ready_at _ _ _ Ready))) AtCall ltac:(destruct loader; [exact (ColdPointerCut.forget extra raw V providers i c l Reached)|exact Reached]) (ex_intro _ K (ex_intro _ ro Wait)) Alive Bank
       ltac:(exists ins; split; [reflexivity|right; now exists q'])) as [Start RestRows].
     exact (conj Start (conj Site (conj Args RestRows))). }
   destruct (item_facts _ _ X) as (Member & _ & Plan & Ctx & _). apply nth_error_In in Member.
@@ -229,9 +233,26 @@ Proof.
        { pose proof Grant as (q0 & AtPC & Row).
          destruct (OutsideEvidence.hit raw locate V providers _ shared i q0 n lw sig _ _ Own Same Row) as (g & entry & key & Offer).
          pose proof (proj1 (Offer D call eq_refl eq_refl eq_refl)) as Ordinary.
-         pose proof (PointerCut.outside_named raw V providers i locate units relocate library provide marks root first D c _ l call xs Gates Called Cut Ordinary) as Sources.
+         pose proof (PointerCut.outside_named_with raw V providers i locate units relocate library provide marks root first D c _ l call xs Gates Called Cut Ordinary) as Sources.
          pose proof Cut as (_ & _ & Values & Reserve & _). pose proof Called as (_ & _ & _ & Honest & _).
          rewrite Code in Placed.
+         destruct loader.
+         { destruct (OutsideDispatch.exact_pc _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ Act Dec AtPC) as [-> _].
+         pose proof (OutsideDispatch.fixed_framed (extra:=extra) raw locate V providers i D shared (JointFamilies.abort arms) OpaqueService.disabled
+           relocate os a route c before l call xs parent u (lowered x) x d ord off eb op p idx aux lw sig size need cells results
+           Listing (fun line t => f_equal (fun r => SelectRun.leaves r line t) Policy) Reserve Sources Laws Program Honest AtCall CallReplay Origin Roots
+           Frame Live Member Older Path Steps eq_refl eq_refl eq_refl eq_refl ltac:(intros; discriminate) Only Pending Pair Plan Ctx Framed Depth Home eq_refl Site Pin
+           Family Act Dec X eq_refl Values Own Grant (proj1 (SelectRoutes.placed_split _ _ _ _ Placed)) Inside Slot Aux Machine Suffix
+           (fun st' m' => conj (proj1 (Window st' m')) (ex_intro _ x (proj2 (Window st' m'))))
+           LocalExit (fun f addr k => proj2 Replies i D _ n lw sig call BufferedOrigin.ordinary c l xs f addr k Own eq_refl Row) Ready Outside State Back Trace) as Run.
+         change (sig = OutsideRow.object_tag (at_file V i) (site_name call)) in Same.
+         rewrite <- Same,Z.eqb_refl in Run. apply as_tree in Run.
+         eapply settle_by; [|refine (track_by a route ge (fun _ => True) (Lift.recorded (extra:=extra) w L
+           (inv_at_by w md os a ge true route (SelectIndirectRun.pending_names true d))) _ _ _ _ _ result result (fun _ _ _ _ _ h => h) _ I Actual)].
+         - intros next0 h v _ [Y [[H Inv0] PathEnd]]. exists next0. split; [apply rt_refl|]. split; [exact Y|].
+           destruct d as [[dest|dest]|r dest|e g0]; try (left; exact (conj (conj H Inv0) PathEnd)).
+           right. split; [exact On|]. exists dest. exact (conj (conj H Inv0) PathEnd).
+         - apply as_tree. exact Run. }
          set (F := ServiceBoundary.effect extra OpaqueService.disabled L).
          assert (Hist : ExitHistory.trace w F (call_memory c) (lc_mem l)).
          { refine (CallerOutside.history _ E F _ _ _ Trace). intros src s ys m0 o t H.
@@ -258,13 +279,16 @@ Proof.
          c l call g generic key lw sig x aux _ ord eb off op idx d p size cells need results parent before u (lowered x) xs
          Listing Policy Called Cut Trace Laws Program Ready AtCall CallReplay Outside Origin State Back Roots _ Live Member Older Path Steps
          eq_refl eq_refl eq_refl eq_refl ltac:(intros; discriminate) ltac:(intros; discriminate) Only Pending Pair Plan Ctx Framed Depth Home Act Dec eq_refl
-         Pin NoLink (Row D) (not_eq_sym Miss) eq_refl Built X On Family Code Free Placed Unique Inside Slot Aux Machine Exit Actual).
+         Pin NoLink (Row D) ltac:(destruct loader; [exact (proj1 Replies i D n lw g generic key _ _ Own (Row D))|exact I]) (not_eq_sym Miss) eq_refl Built X On Family Code Free Placed Unique Inside Slot Aux Machine Exit Actual).
        exact Frame. }
-  refine (CallerBoth.run raw locate units relocate V providers library provide marks root first Gates Checks (Runtime os x On) evidence OrdinaryExit Linked Services i D LocalExit os a route
+  refine (CallerBoth.run raw locate units relocate V providers library provide marks root first Gates Checks (Runtime os x On) evidence Reports OrdinaryExit Linked Services i D LocalExit os a route
     c l call j lw sig x aux _ ord eb off op idx d p size cells need results parent before u (lowered x) xs
-    Listing Policy Called Cut Trace Laws Program Ready AtCall CallReplay Outside Origin State Back Roots _ Live Member Older Path Steps
+    Listing Policy Called Cut _ Trace Laws Program Ready AtCall CallReplay Outside Origin State Back Roots _ Live Member Older Path Steps
     eq_refl eq_refl eq_refl eq_refl ltac:(intros; discriminate) ltac:(intros; discriminate) Only Pending Pair Plan Ctx Framed Depth Home Act Dec eq_refl
     Pin Diff Owner eq_refl Built X On Family Code Free Placed Unique Inside Slot Aux Machine Exit Suffix _ Actual).
+  - intro Ordinary. destruct loader; [|exact I].
+    exact (ColdPointerCut.sent extra raw V providers i D _ c l call xs
+      (PointerChild.sender_with raw locate units relocate V providers root first i D c _ (fun _ => eq_refl) Called) Reached Cut Ordinary).
   - exact Frame.
   - intros store mem. split; [exact (proj1 (Window store mem))|exists x; exact (proj2 (Window store mem))].
 Qed.

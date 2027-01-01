@@ -2,6 +2,7 @@
     this function pointer. We recover those addresses from the checked
     row and show that each jump stays in the caller's file. *)
 
+From Backend Require ColdRequest PointerMode.
 From Stdlib Require Import String List ZArith Bool Lia Relations.
 From Stdlib Require Fin.
 From Nanofil Require Import Term Syntax Values Semantics.
@@ -17,6 +18,7 @@ Local Open Scope Z_scope.
 
 Section Run.
 Context {extra : list Values.ptr}.
+Context {loader : option ColdRequest.snapshot}.
 Context {count:nat} {arms:JointFamilies.tests count}.
 Local Abbreviation id := (Fin.t count).
 Context (raw:id -> file) (locate:Z -> option (id * nat)) (units:id -> nat) (relocate:id -> string -> option Z)
@@ -30,7 +32,7 @@ Let w := active_world V i D.
 Let ptr := JointFamilies.ptr arms.
 Context (how:BufferedOrigin.binding).
 Variable evidence : @SendCut.evidence count.
-Let pol := policy_of (SendCut.mode (extra:=extra) raw V providers ptr locate units relocate root first evidence Linked Services i D how).
+Let pol := policy_of (PointerMode.mode (loader:=loader) (extra:=extra) raw V providers ptr locate units relocate root first evidence Linked Services i D how).
 Let A := files i.
 Let ge := env A.
 Let md := program A.

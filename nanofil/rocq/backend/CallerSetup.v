@@ -1,6 +1,7 @@
 (** A failed tag comparison sends the caller through the generic entry. The caller builds a packet before
     it transfers control to the adapter. *)
 
+From Backend Require ColdRequest PointerMode Rows PointerEdge.
 From Stdlib Require Import String List ZArith Lia Relations.
 From Stdlib Require Fin.
 From Nanofil Require Import Term Syntax Values Semantics ExternalMachine.
@@ -18,6 +19,7 @@ Import ListNotations.
 Local Open Scope Z_scope.
 Section Run.
 Context {extra : list Values.ptr}.
+Context {loader : option ColdRequest.snapshot}.
 Context {count:nat} {arms:JointFamilies.tests count}.
 Local Abbreviation id := (Fin.t count).
 Context (raw:id -> file) (locate:Z -> option (id * nat)) (units:id -> nat) (relocate:id -> string -> option Z)
@@ -25,21 +27,22 @@ Context (raw:id -> file) (locate:Z -> option (id * nat)) (units:id -> nat) (relo
   (marks:id -> bool) (root:id) (first:function_call).
 Let files := NextChoice.image raw (DirectManifest.owner providers) V.
 Let L := NextChoice.links files (DirectManifest.owner providers).
-Hypothesis Gates : SendCut.named (extra:=extra) (arms:=arms) raw V providers locate units relocate library provide marks root first.
-Hypothesis Checks : PacketFixed.checks (extra:=extra) (arms:=arms) raw locate units relocate V providers library provide marks root first.
+Let E := Rows.effect loader extra L.
+Hypothesis Gates : SendCut.named_with (loader:=loader) (extra:=extra) (arms:=arms) raw V providers locate units relocate library provide marks root first.
+Hypothesis Checks : PacketFixed.checks_with (snapshot:=loader) (extra:=extra) (arms:=arms) raw locate units relocate V providers library provide marks root first.
 Variable evidence : @SendCut.evidence count.
+Hypothesis Reports : PointerEdge.reports (extra:=extra) (loader:=loader) raw locate relocate V providers evidence.
 Variable Linked : image_linked files locate units relocate.
 Variable Services : direct_services files locate V.
 Variable i : id.
 Variable D : footprint.
 Let w := active_world V i D.
 Let ptr := JointFamilies.ptr arms.
-Let pol := policy_of (SendCut.mode (extra:=extra) raw V providers ptr locate units relocate root first evidence Linked Services i D BufferedOrigin.ordinary).
+Let pol := policy_of (PointerMode.mode (loader:=loader) (extra:=extra) raw V providers ptr locate units relocate root first evidence Linked Services i D BufferedOrigin.ordinary).
 Let A := files i.
 Let ge := env A.
 Let md := program A.
 Let lo := layout_of md.
-Let E := LinkedIR.E_link_roots extra L.
 Local Open Scope string_scope.
 Local Open Scope list_scope.
 Theorem run {result:FileCall.exit_contract} (LocalExit:SelectCall.local_exit result) os (a : addresses (rt A) (output_lines os)) (route:routing a) c l call j base sig x aux fast ret
@@ -54,8 +57,9 @@ Theorem run {result:FileCall.exit_contract} (LocalExit:SelectCall.local_exit res
   let R := fun lw cap => forall K ro, active_demands w md c l u K ro -> home_lower w K (lc_mem l) ro u lw cap in
   A = File md code (rt A) a ge (table A) ->
   policy_of route = pol ->
-  JointInvariant.entry (extra:=extra) raw locate units relocate V providers root first i D c BufferedOrigin.ordinary ->
-  PointerCut.cut (extra:=extra) raw V providers i D BufferedOrigin.ordinary c l call xs -> ExitHistory.trace w E (call_memory c) (lc_mem l) ->
+  JointInvariant.entry_with (loader:=loader) (extra:=extra) raw locate units relocate V providers root first i D c BufferedOrigin.ordinary ->
+  PointerCut.cut (extra:=extra) raw V providers i D BufferedOrigin.ordinary c l call xs ->
+  (is_free_name (site_name call) = false -> PointerEdge.sent (extra:=extra) (loader:=loader) raw V providers i BufferedOrigin.ordinary c call xs (lc_mem l)) -> ExitHistory.trace w (LinkedIR.E_link_roots extra L) (call_memory c) (lc_mem l) ->
   (local_objects f <> [] -> 2^47 <= fst (local_space w) /\ stable w) ->
   program_ok md ge -> ready w md c -> honest w (rt A) -> open_reached LinkedIR.E_boundary md ge c l -> open_replay LinkedIR.E_boundary md ge c l ->
   returns_outside a c /\ services route w md c -> (exists start, label_pc code (call_label c) = Some start) ->
@@ -78,7 +82,7 @@ Theorem run {result:FileCall.exit_contract} (LocalExit:SelectCall.local_exit res
   run_by route (OutsideStep:=E) FileCall.owned result ge lo (cuts os md)
     (rep os md (Lift.recorded (extra:=extra) w L (inv_by w md os a ge true route))) c false l dst u.
 Proof.
-  intros outer lf f pm args n code rc slow dst resume R Listing Policy Called Cut Trace Laws Program Ready Honest Reach Replay Outside Origin
+  intros outer lf f pm args n code rc slow dst resume R Listing Policy Called Cut OriginSent Trace Laws Program Ready Honest Reach Replay Outside Origin
     State Back Roots Control LocalState Member Suffix Plan Ctx Framed Depth Home Act Dec Res Pin Diff Owner Absent Miss
     Built Item On Code Free Placed Unique Given Slot Range Word Types Len Machine Exit.
   destruct (SelectDynamicWindow.slow_window os md x fast ret (eb_label eb) idx args out Built Unique Item Code Free Placed)
@@ -101,10 +105,10 @@ Proof.
     Len Setup _ Machine _).
   - intros h H. apply Open. unfold pc,setup in *. lia.
   - intros v _ (Map & Thread & Base & Count & Bytes & Regs) Packet _ Hist Line.
-    refine (CallerFixed.run raw locate units relocate V providers library provide marks root first Gates Checks evidence Linked Services i D os a route c l call j base sig pc v x off
+    refine (CallerFixed.run raw locate units relocate V providers library provide marks root first Gates Checks evidence Reports Linked Services i D os a route c l call j base sig pc v x off
       ord eb pos op idx out p0 size cells need results parent u pl rc out xs zs (special_label (rc_cx rc) "exc")
       (local_label (rc_cx rc) (eb_label eb) (decimal idx) "retok") (local_label (rc_cx rc) (eb_label eb) (decimal idx) "done")
-      Listing Policy Called Cut Trace Laws Program Ready Honest Reach Replay Outside Origin State Back Roots Control LocalState Member Suffix Plan Ctx
+      Listing Policy Called Cut OriginSent Trace Laws Program Ready Honest Reach Replay Outside Origin State Back Roots Control LocalState Member Suffix Plan Ctx
       Framed Depth Home Res Act Dec Res Pin Diff Owner Absent Different Built Item On Eq At Given Base Hist Map _ Thread Bytes _ _ Bound Line Unique Len Count Packet Tail _ Exit).
     + apply Regs. now left.
     + apply Regs. right. now left.

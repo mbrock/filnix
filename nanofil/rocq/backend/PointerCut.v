@@ -90,9 +90,10 @@ Proof.
     + exact (LiveCut.members _ _ _ _ Stack _ (in_map (fun p => (frame_of (layout_of md) (fst p), snd p)) ds (lf,pd) Tail)).
 Qed.
 
-Definition live_named locate units relocate library provide marks root first D c how l site xs
-    (G : SendCut.named (extra:=extra) (arms:=arms) raw V providers locate units relocate library provide marks root first) :=
-  live_with locate units relocate root first D c how l site xs (SendCut.named_image raw V providers _ _ _ _ _ _ _ _ G).
+Definition live_named_with {loader} locate units relocate library provide marks root first D c how l site xs
+    (G : SendCut.named_with (extra:=extra) (loader:=loader) (arms:=arms) raw V providers locate units relocate library provide marks root first) :=
+  live_with locate units relocate root first D c how l site xs (SendCut.named_image_with raw V providers _ _ _ _ _ _ _ _ G).
+Definition live_named := @live_named_with None.
 
 Theorem live locate units relocate library provide marks root first D c how l site xs :
   JointFamilies.BeforeRows (extra:=extra) arms raw locate units relocate V providers library provide marks root first ->
@@ -104,9 +105,9 @@ Theorem live locate units relocate library provide marks root first D c how l si
 Proof.
   intro G. exact (live_named _ _ _ _ _ _ _ _ _ _ _ _ _ _ (SendCut.named_before raw V providers _ _ _ _ _ _ _ _ G)).
 Qed.
-Lemma reached_named locate units relocate library provide marks root first D c how l site xs :
-  SendCut.named (extra:=extra) (arms:=arms) raw V providers locate units relocate library provide marks root first ->
-  JointInvariant.entry (extra:=extra) raw locate units relocate V providers root first i D c how ->
+Lemma reached_named_with {loader} locate units relocate library provide marks root first D c how l site xs :
+  SendCut.named_with (loader:=loader) (extra:=extra) (arms:=arms) raw V providers locate units relocate library provide marks root first ->
+  JointInvariant.entry_with (loader:=loader) (extra:=extra) raw locate units relocate V providers root first i D c how ->
   cut D how c l site xs -> exists cfg,
   BufferedOrigin.reaches_from how (LinkedIR.E_link_roots extra L) ge c cfg /\
   SelectImport.indirect_site ge cfg site /\ map_option (arg_x ge (fr_env (c_frame cfg))) (site_args site) = Some xs /\ c_mem cfg = lc_mem l /\
@@ -134,6 +135,7 @@ Proof.
   split; [reflexivity|]. exists q,ptr. split; [reflexivity|]. split; [|auto].
   exact (eq_trans (LocatedLive.values ge _ _ _ Same _ (or_introl eq_refl) Syntax.F) Value).
 Qed.
+Definition reached_named := @reached_named_with None.
 Lemma reached locate units relocate library provide marks root first D c how l site xs :
   JointFamilies.BeforeRows (extra:=extra) arms raw locate units relocate V providers library provide marks root first ->
   JointInvariant.entry (extra:=extra) raw locate units relocate V providers root first i D c how ->
@@ -144,18 +146,19 @@ Lemma reached locate units relocate library provide marks root first D c how l s
 Proof.
   intro G. exact (reached_named _ _ _ _ _ _ _ _ _ _ _ _ _ _ (SendCut.named_before raw V providers _ _ _ _ _ _ _ _ G)).
 Qed.
-Lemma outside_named locate units relocate library provide marks root first D c how l site xs :
-  SendCut.named (extra:=extra) (arms:=arms) raw V providers locate units relocate library provide marks root first ->
-  JointInvariant.entry (extra:=extra) raw locate units relocate V providers root first i D c how ->
+Lemma outside_named_with {loader} locate units relocate library provide marks root first D c how l site xs :
+  SendCut.named_with (loader:=loader) (extra:=extra) (arms:=arms) raw V providers locate units relocate library provide marks root first ->
+  JointInvariant.entry_with (loader:=loader) (extra:=extra) raw locate units relocate V providers root first i D c how ->
   cut D how c l site xs -> is_free_name (site_name site) = false -> forall b,
   SelectProjection.saved_row (SelectImportRoots.waiting_calls l site) b ->
   InitialCaps.sources_ok ge (map WPtr extra ++ xs)%list (lc_mem l).
 Proof.
   intros G E C Ordinary b Saved.
-  destruct (live_named _ _ _ _ _ _ _ _ _ _ _ _ _ _ G E C Ordinary) as (_ & _ & [_ _ Src Need Registered]).
+  destruct (live_named_with _ _ _ _ _ _ _ _ _ _ _ _ _ _ G E C Ordinary) as (_ & _ & [_ _ Src Need Registered]).
   destruct (Src (Need b Saved)) as (_ & _ & _ & Good & _).
   exact (PrivateHeap.sources _ _ _ _ Registered Good).
 Qed.
+Definition outside_named := @outside_named_with None.
 Definition outside locate units relocate library provide marks root first D c how l site xs
     (G : JointFamilies.BeforeRows (extra:=extra) arms raw locate units relocate V providers library provide marks root first) :=
   outside_named locate units relocate library provide marks root first D c how l site xs

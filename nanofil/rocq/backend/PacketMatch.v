@@ -1,6 +1,7 @@
 (** The fast entry receives the arguments when the signature matches. Its return must restore the caller
     even when the caller still needs to install a pointer result. *)
 
+From Backend Require ColdRequest PointerMode Rows PointerEdge.
 From Stdlib Require Import String Bool List ZArith Lia Relations.
 From Stdlib Require Fin.
 From Nanofil Require Import Term Syntax Values Semantics ExternalMachine.
@@ -21,6 +22,7 @@ Import ListNotations.
 Local Open Scope Z_scope.
 Section Run.
 Context {extra : list Values.ptr}.
+Context {loader : option ColdRequest.snapshot}.
 Context {count:nat} {arms:JointFamilies.tests count}.
 Local Abbreviation id := (Fin.t count).
 Context (raw:id -> file) (locate:Z -> option (id * nat)) (units:id -> nat) (relocate:id -> string -> option Z)
@@ -28,10 +30,11 @@ Context (raw:id -> file) (locate:Z -> option (id * nat)) (units:id -> nat) (relo
   (marks:id -> bool) (root:id) (first:function_call).
 Let files := NextChoice.image raw (DirectManifest.owner providers) V.
 Let L := NextChoice.links files (DirectManifest.owner providers).
-Hypothesis Gates : SendCut.named (extra:=extra) (arms:=arms) raw V providers locate units relocate library provide marks root first.
-Hypothesis Runtime : PointerRuntime.reached (extra:=extra) raw locate units relocate V providers root first.
+Let E := Rows.effect loader extra L.
+Hypothesis Gates : SendCut.named_with (loader:=loader) (extra:=extra) (arms:=arms) raw V providers locate units relocate library provide marks root first.
+Hypothesis Runtime : PointerRuntime.reached_with (loader:=loader) (extra:=extra) raw locate units relocate V providers root first.
 Variable evidence : @SendCut.evidence count.
-Hypothesis OrdinaryExit : SendCut.ordinary (extra:=extra) raw V providers evidence.
+Hypothesis OrdinaryExit : SendCut.ordinary_by raw V providers E evidence.
 Variable Linked : image_linked files locate units relocate.
 Variable Services : direct_services files locate V.
 Variable i : id.
@@ -39,12 +42,11 @@ Variable D : footprint.
 Let w := active_world V i D.
 Let ptr := JointFamilies.ptr arms.
 Context {how : BufferedOrigin.binding}.
-Let pol := policy_of (SendCut.mode (extra:=extra) raw V providers ptr locate units relocate root first evidence Linked Services i D how).
+Let pol := policy_of (PointerMode.mode (loader:=loader) (extra:=extra) raw V providers ptr locate units relocate root first evidence Linked Services i D how).
 Let A := files i.
 Let ge := env A.
 Let md := program A.
 Let lo := layout_of md.
-Let E := LinkedIR.E_link_roots extra L.
 Theorem run os (a : addresses (rt A) (output_lines os)) (route:routing a) c priv l call j base sig pc v x off
     ord eb pos op idx out p0 size cells need results
     parent u pl rc dest xs zs q b :
@@ -55,8 +57,9 @@ Theorem run os (a : addresses (rt A) (output_lines os)) (route:routing a) c priv
   let R := fun lw cap => forall K ro, active_demands w md c l u K ro -> home_lower w K (lc_mem l) ro u lw cap in
   A = File md code (rt A) a ge (table A) ->
   policy_of route = pol ->
-  JointInvariant.entry (extra:=extra) raw locate units relocate V providers root first i D c how ->
-  PointerCut.cut (extra:=extra) raw V providers i D how c l call xs -> Ledger.account w (call_memory c) (lc_mem l) -> open_reached E md ge c l ->
+  JointInvariant.entry_with (loader:=loader) (extra:=extra) raw locate units relocate V providers root first i D c how ->
+  PointerCut.cut (extra:=extra) raw V providers i D how c l call xs ->
+  (is_free_name (site_name call) = false -> PointerEdge.sent (extra:=extra) (loader:=loader) raw V providers i how c call xs (lc_mem l)) -> Ledger.account w (call_memory c) (lc_mem l) -> open_reached E md ge c l ->
   (local_objects f <> [] -> 2^47 <= fst (local_space w) /\ stable w) ->
   FixedSender.ready w md c how -> BufferedBase.anchor w md os a how c priv u ->
   program_ok md ge -> BufferedBase.setup w md c priv -> honest w (rt A) -> open_reached LinkedIR.E_boundary md ge c l -> open_replay LinkedIR.E_boundary md ge c l ->
@@ -91,7 +94,7 @@ Theorem run os (a : addresses (rt A) (output_lines os)) (route:routing a) c priv
   run_by route (OutsideStep:=E) BufferEntry.owned (BufferedBase.checked E w ge) ge lo (cuts os md)
     (BufferedBase.either w md os a how E ge route c) c false l pc v.
 Proof.
-  intros outer lf f pm args n code k entry resume R Listing Policy Called Cut Trace Actual Laws Facts Anchor Program Ready Honest Reach Replay Outside Origin
+  intros outer lf f pm args n code k entry resume R Listing Policy Called Cut OriginSent Trace Actual Laws Facts Anchor Program Ready Honest Reach Replay Outside Origin
     State Back (K & ro & arrays & Heap & Homes & [Active _] & Older & Slots & Lock) Control LocalState Member Suffix Plan Ctx
     Framed Depth Home Res Act Dec BindingOk Pin Diff Owner Tag Built Item On (T & row & outside & Lower & Ok) Eq At Given Base Hist Map SP Thread Bytes BP Regs Bound Line
     Send Obj Word Foreign Table Find Route Symbol Good Guard Return Window.
@@ -136,7 +139,7 @@ Proof.
     rc parent u _ zs true Program Facts Ready Reach Replay Bound Line (ex_intro _ xs Packet)
     (conj Params (conj Adapted (conj Send Fit))) Child Low Align Back' Prior Clear Context Reg Typed Apart Meta Strict Past Rows Pages)
     as [(Cont & _ & Valid & Source & _ & Wire & Enter) Registered].
-  destruct (PointerCut.reached_named raw V providers i locate units relocate library provide marks root first D c _ l call xs Gates Called Cut)
+  destruct (PointerCut.reached_named_with raw V providers i locate units relocate library provide marks root first D c _ l call xs Gates Called Cut)
     as (cfg & Path & Invoke & Values & Mem & h & block & tmp & Member0 & Block & Raw).
   assert (Edge : ImageExtended.body_edge files L i j).
   { exists h,block,n,(callee b). split; [exact Member0|]. split; [exact Block|]. split; [|exact (proj1 Route)].
@@ -168,18 +171,18 @@ Proof.
     split; [exact Hits|]. split; [exact Sig|]. split; [rewrite Base; exact Tag|exact Enough]. }
   apply as_tree. rewrite Policy.
   refine (CallerHit.transfer raw locate units relocate V providers library provide marks root first Gates Runtime evidence OrdinaryExit Linked Services i D _ c (BufferedBase.checked E w ge) _ _ BufferEntry.owned
-    _ k os x off l pc v j q childD call b xs ys F thread Listing eq_refl Called Facts (or_intror eq_refl) _ Built Item On Eq At Cut Edge Foreign _ One _ Checked Ask Match _).
+    _ k os x off l pc v j q childD call b xs ys F thread Listing eq_refl Called Facts (or_intror eq_refl) _ Built Item On Eq At Cut (OriginSent Ordinary) Edge Foreign _ One _ Checked Ask Match _).
   - fold outer. lia.
   - unfold pushable. fold files A. rewrite Listing. split; [exact Bound|]. split; [lia|]. unfold accessible. rewrite Map.
     eapply BufferedScan.stack_word; [exact (BufferedBase.public _ _ _ _ Ready)|exact Back|fold outer; lia|fold outer; lia].
   - rewrite (proj1 (SelectIndirectWords.matching_layout _ _ Params)). exact Enough.
-  - intros t o m _ Delivery Paid _.
-    destruct (PointerCut.live_named raw V providers i locate units relocate library provide marks root first D c _ l call xs Gates Called Cut Ordinary) as (_ & _ & Waiting).
+  - intros t o m _ Delivery Accepted Paid _.
+    destruct (PointerCut.live_named_with raw V providers i locate units relocate library provide marks root first D c _ l call xs Gates Called Cut Ordinary) as (_ & _ & Waiting).
     destruct (LiveReturn.resume raw V providers i D c l call xs _ m Waiting Paid) as [Reserve Keep].
     destruct Paid as (Safe & Payment & _).
-    destruct (PacketFastBack.back L w md os a ge route c priv l call b xs ys o m parent u pl rc ls K ro arrays k entry key t dest (S pc) (env (files j))
+    destruct (PacketFastBack.back E w md os a ge route c priv l call b xs ys o m parent u pl rc ls K ro arrays k entry key t dest (S pc) (env (files j))
       Facts Anchor Links Preserved Program Ready Honest Reach Replay Outside Origin Control Reserve Trace Actual Laws Plan Ctx Framed Home Res State Back Saved Pos Child Prior Away Frames
-      Site LocalState Args Ordinary Keep Context Delivery Safe Payment Match Room Return ltac:(fold inner; rewrite Amount; exact (fun st => Window st m))) as (next & Step & Done).
+      Site LocalState Args Ordinary Keep Context Delivery Accepted Payment Match Room Return ltac:(fold inner; rewrite Amount; exact (fun st => Window st m))) as (next & Step & Done).
     exists next. split; [now apply rt_step|]. destruct Return as (y & Y & InR & _).
     assert (Stop : cuts os md (S pc) = true).
     { apply existsb_exists. exists y. split; [exact Y|]. apply existsb_exists. exists (S pc). split; [now right|apply Nat.eqb_refl]. }

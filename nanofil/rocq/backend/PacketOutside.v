@@ -1,5 +1,6 @@
 (** An outside function has no compiled body in this image. The library
     row supplies an adapter only when the signature test misses. *)
+From Backend Require ColdRequest PointerMode Rows PointerFrames.
 From Stdlib Require Import String List ZArith Lia Relations Bool.
 From Stdlib Require Fin.
 From Nanofil Require Import Term Maps Syntax Values Semantics ExternalMachine.
@@ -23,7 +24,8 @@ Context (raw:id -> file) (locate:Z -> option (id * nat)) (units:id -> nat) (relo
 Let files := NextChoice.image raw (DirectManifest.owner providers) V.
 Let L := NextChoice.links files (DirectManifest.owner providers).
 Section Named.
-Hypothesis Gates : SendCut.named (extra:=extra) (arms:=arms) raw V providers locate units relocate library provide marks root first.
+Context {loader : option ColdRequest.snapshot}.
+Hypothesis Gates : SendCut.named_with (loader:=loader) (extra:=extra) (arms:=arms) raw V providers locate units relocate library provide marks root first.
 Variable Linked : image_linked files locate units relocate.
 Variable Services : direct_services files locate V.
 Variable i : id.
@@ -34,7 +36,7 @@ Let A := files i.
 Let ge := env A.
 Let md := program A.
 Let lo := layout_of md.
-Let E := LinkedIR.E_link_roots extra L.
+Let E := Rows.effect loader extra L.
 Local Open Scope string_scope.
 Local Open Scope list_scope.
 Variable shared : Z -> option string.
@@ -66,8 +68,9 @@ Proof.
 Qed.
 
 Theorem outside_by evidence checked (give : ImageEnvironment.table -> list (list (list Asm.line)) -> plan_item -> Z -> Values.cap -> Prop) loaded
+    (Replies : PointerFrames.replies (arms:=arms) (loader:=loader) (extra:=extra) raw locate V providers shared)
     (Give : forall T os x sig cap, give T os x sig cap -> grant T os x sig cap) :
-  PacketPointer.instruction_by (extra:=extra) (arms:=arms) raw locate units relocate V providers root first Linked Services i D
+  PacketPointer.instruction_with (loader:=loader) (extra:=extra) (arms:=arms) raw locate units relocate V providers root first Linked Services i D
     evidence checked give loaded PacketPointer.outside.
 Proof.
   intros c how os a route x ord eb off op idx d p sig args size cells need results st locals cs pt m fuel priv parent u T addr lw cap K ro arrays next
@@ -110,9 +113,20 @@ Proof.
   { pose proof Grant as (q & AtPC & Row).
     destruct (OutsideEvidence.hit raw locate V providers _ shared i q n lw sig _ _ Own Same Row) as (g & entry & key & Offer).
     pose proof (proj1 (Offer D call eq_refl eq_refl eq_refl)) as Ordinary.
-    pose proof (PointerCut.outside_named raw V providers i locate units relocate library provide marks root first D c how l call xs Gates Called Cut Ordinary) as Sources.
+    pose proof (PointerCut.outside_named_with raw V providers i locate units relocate library provide marks root first D c how l call xs Gates Called Cut Ordinary) as Sources.
     pose proof Cut as (_ & _ & Args & Reserve & _). pose proof Called as (_ & _ & _ & Honest & _).
     rewrite Code in Placed.
+    destruct loader.
+    { destruct (OutsideDispatch.exact_pc _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ Act Dec AtPC) as [-> _].
+    pose proof (OutsideDispatch.buffered_framed (extra:=extra) raw locate V providers i D shared (JointFamilies.abort arms) OpaqueService.disabled
+      relocate os a route c before l call xs parent u (lowered x) x d ord off eb op p idx aux lw sig size need cells results
+      Listing (fun line t => f_equal (fun r => SelectRun.leaves r line t) Policy) Reserve Sources Laws Program Honest AtCall CallReplay Origin Roots
+      Frame Live Member Older Path Steps eq_refl eq_refl eq_refl eq_refl First Only Pending Pair Plan Ctx Framed Depth Home eq_refl Site Pin
+      Family Act Dec X eq_refl Args Own Grant (proj1 (SelectRoutes.placed_split _ _ _ _ Placed)) Inside Slot Aux Machine Suffix
+      (fun st' m' => conj (proj1 (Window st' m')) (ex_intro _ x (proj2 (Window st' m'))))
+      priv how (fun f addr k => proj2 Replies i D _ n lw sig call how c l xs f addr k Own eq_refl Row) Facts Anchor Ready Outside State Back Trace Reached) as Run.
+    change (sig = OutsideRow.object_tag (at_file V i) (site_name call)) in Same.
+    rewrite <- Same,Z.eqb_refl in Run. exact Run. }
     pose proof (OutsideDispatch.buffered (extra:=extra) raw locate V providers i D shared (JointFamilies.abort arms) OpaqueService.disabled
       relocate os a route c before l call xs parent u (lowered x) x d ord off eb op p idx aux lw sig size need cells results
       Listing (fun line t => f_equal (fun r => SelectRun.leaves r line t) Policy) Reserve Sources Laws Program Honest AtCall CallReplay Origin Roots
@@ -127,15 +141,15 @@ Proof.
     c priv l call g generic key lw sig x aux _ ord eb off op idx d p size cells need results parent before u (lowered x) xs
     Listing Policy Called Cut Trace Reached Laws Facts Anchor Program Ready AtCall CallReplay Outside Origin State Back Roots Frame Live Member Older Path Steps
     eq_refl eq_refl eq_refl eq_refl First ltac:(intros; discriminate) Only Pending Pair Plan Ctx Framed Depth Home Act Dec eq_refl
-    Pin NoLink (Row D) (not_eq_sym Miss) eq_refl Built X Family Code Free Placed Unique Inside Slot Aux Machine Exit).
+    Pin NoLink (Row D) ltac:(destruct loader; [exact (proj1 Replies i D n lw g generic key _ _ Own (Row D))|exact I]) (not_eq_sym Miss) eq_refl Built X Family Code Free Placed Unique Inside Slot Aux Machine Exit).
 Qed.
 End Named.
 
 Theorem outside (Gates : JointFamilies.BeforeRows (extra:=extra) arms raw locate units relocate V providers library provide marks root first)
     Linked Services i D : PacketPointer.instruction (extra:=extra) (arms:=arms) raw locate units relocate V providers marks root first Linked Services i D PacketPointer.outside.
 Proof.
-  refine (outside_by (SendCut.named_before raw V providers _ _ _ _ _ _ _ _ Gates) Linked Services i D (fun _ => None)
-    (PushPlan.actual (extra:=extra) raw V providers) _ _ _ _).
+  refine (outside_by (loader:=None) (SendCut.named_before raw V providers _ _ _ _ _ _ _ _ Gates) Linked Services i D (fun _ => None)
+    (PushPlan.actual (extra:=extra) raw V providers) _ _ _ I _).
   intros T os x sig cap Old n base ord eb off op idx d p args size cells need results Eq Out Own Act Dec.
   unfold Indirect.outside in Old. rewrite Act,Dec in Old.
   destruct (Old n base Out) as (g & arm & generic & key & Decl & Route & Rows).

@@ -12,19 +12,19 @@ From Backend Require SelectLibrary SelectFreeLocated OutsideRestore FastRoom Ind
   ExitHistory SelectRun Receipt.
 Import ListNotations.
 Local Open Scope Z_scope.
-Theorem back {extra} {result:FileCall.exit_contract} (L:LinkedIR.links) w md os {rt} (a : addresses rt (output_lines os)) ge (route:routing a) c l site b xs o m parent before
+Theorem back {extra} {result:FileCall.exit_contract} (L:LinkedIR.links) (E:OpenIR.effect) (Erase:LinkedIR.includes E (LinkedIR.E_link_roots extra L)) w md os {rt} (a : addresses rt (output_lines os)) ge (route:routing a) c l site b xs o m parent before
     pl rc ls K ro arrays k entry symbol v dest pc exc retok finish dst :
   let base := call_machine c in let lf := lc_frame l in let f := lf_fn lf in
   let inner := mkFunctionCall symbol (callee b) xs (lc_mem l) entry in
   let links := frame_link rc parent :: ls in let cs := waiting_calls l site in
   let F := import_context md c l site b k entry links K ro arrays in
   let D := snapshot md cs links c inner (registered_frame w) (reserved entry) K in
-  let lo := layout_of md in let pm := lo_place lo f in let E := LinkedIR.E_link_roots extra L in
+  let lo := layout_of md in let pm := lo_place lo f in
   let lines := copy_lines rc dest exc retok finish in let last := (pc + length lines)%nat in
   let resume := resume_frame_at site lf (lf_store lf) in
   program_ok md ge -> ready w md c -> honest w rt -> open_reached LinkedIR.E_boundary md ge c l -> open_replay LinkedIR.E_boundary md ge c l ->
   returns_outside a c /\ services route w md c -> (exists start, label_pc (output_lines os) (call_label c) = Some start) ->
-  SelectInv.frame_ready l -> balance w true c lf (lc_callers l) m -> ExitHistory.trace w E (call_memory c) (lc_mem l) ->
+  SelectInv.frame_ready l -> balance w true c lf (lc_callers l) m -> ExitHistory.trace w (LinkedIR.E_link_roots extra L) (call_memory c) (lc_mem l) ->
   (local_objects f <> [] -> 2^47 <= fst (local_space w) /\ stable w) ->
   Abi.lower_function (Abi.module_symbols md) f = Some pl -> allocated_context (Abi.module_symbols md) f pl = Some rc -> rc_framed rc = true ->
   dynamic_home pm rc dest -> site_result site = binding_of rc dest ->
@@ -42,11 +42,11 @@ Theorem back {extra} {result:FileCall.exit_contract} (L:LinkedIR.links) w md os 
   run_by route (OutsideStep:=E) FileCall.owned result ge lo (cuts os md)
     (rep os md (Lift.recorded (extra:=extra) w L (inv_by w md os a ge true route))) c (cuts os md pc) l pc v.
 Proof.
-  intros base lf f inner links cs F D lo pm E lines last resume Program Ready Honest Reach Replay Outside Origin Control Reserve Trace Laws
+  intros base lf f inner links cs F D lo pm lines last resume Program Ready Honest Reach Replay Outside Origin Control Reserve Trace Laws
     Plan Ctx Framed Home Res State Back Saved Pos Child Prior Away Frames Site LocalState Args Ordinary Keep Context Reply Unique Here Inside Exit.
-  pose proof (proj2 (Receipt.return_same _ _ _ _ _ _ inner _ _ _ _ _ _ Trace Reply)) as Advance.
   destruct Reply as (ys & conv & raw & fr & fuel & ir & J & flags & arr & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & Cont & Rest & Linked &
     (Zero & Size & Cell) & Heap & Lock0 & Map0 & Limit & Slots & Held & Safe & Paid).
+  pose proof (ExitHistory.returned w _ _ _ _ _ _ _ _ Trace (conj (Erase _ _ _ _ _ _ (proj1 Safe)) (proj2 Safe)) Paid) as Advance.
   pose proof (FastRoom.pending c w (lc_mem l) m Paid) as Room.
   assert (Delivery : SelectLibrary.library_delivery F (rebind w D) inner k v site o m).
   { exists J,flags,arr. refine (conj Cont (conj Rest (conj Linked (conj (clear_bit _ Zero) (conj _
