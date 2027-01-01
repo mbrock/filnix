@@ -4,7 +4,7 @@
     itself, or any line if the offset contains no instruction. *)
 From Stdlib Require Import List String Bool ZArith Lia FMapPositive.
 From Backend Require Import Asm Amd64File ImageLines.
-From Backend Require Amd64Labels Encode ImageBuild.
+From Backend Require Amd64Labels Amd64Flow Amd64ProcedureLoop Amd64EncodeLabels Encode ImageBuild.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope Z_scope.
@@ -214,6 +214,61 @@ Theorem criterion code xs : checked code (points code xs) = true <-> fits code x
 Proof.
   split; [|apply sufficient]. intro Ok. destruct (positions (choose code xs) xs O) as [Len Eq].
   exact (same_offsets _ _ _ Len Eq (necessary _ _ Ok)).
+Qed.
+
+(** A successful encoding rules out duplicate labels. Each address
+    that the listing takes therefore pins the same successor in the
+    machine model as in the loader's table. *)
+Local Lemma forced {rt code} (a : addresses rt code) p :
+  Amd64Labels.unique_labels code = true -> pin code p -> (p < List.length code)%nat ->
+  line_at a (address_of a p) = Some p.
+Proof.
+  intros Unique (k & l & -> & At & Mark) B.
+  destruct l as [[|s]| |op suf args|]; try discriminate.
+  - destruct (nth_error_split _ _ At) as (pre & post & Code & Len).
+    apply (enters_at _ _ a s); [rewrite <- Len; now apply (Amd64ProcedureLoop.label_pc_at _ _ _ post)|exact B|exact Mark].
+  - cbn [anchor] in Mark.
+    repeat match type of Mark with context [match ?v with _ => _ end] => destruct v; try discriminate end.
+    exact (returns_to _ _ a k suf args At B).
+Qed.
+
+(** The machine model allows a call at the very end of a file to
+    have no return line. The loader requires a successor and uses
+    one small offset per line. Under these format restrictions, the
+    table accepts exactly the layouts the machine model can use. *)
+Theorem layout code xs pad obj base rt :
+  Encode.encode_lines pad code = inl obj -> 0 <= base < 2^48 ->
+  List.length code = List.length xs ->
+  (forall p, pin code p -> (p < List.length code)%nat) ->
+  (forall p, (p < List.length code)%nat -> offset xs p < 2^48) ->
+  (forall s p, Amd64ProcedureLoop.label_pc code s = Some p ->
+    Amd64Flow.symbol_address rt s = Some (base + offset xs p)) ->
+  (checked code (points code xs) = true <->
+   exists a : addresses rt code, assembled a /\ forall p, address_of a p = base + offset xs p).
+Proof.
+  intros Enc Base Len Next Small Linked. split.
+  - intro Ok. pose proof (proj2 (positions (choose code xs) xs O)) as Eq. fold (points code xs) in Eq.
+    assert (Link : forall s p, Amd64ProcedureLoop.label_pc code s = Some p ->
+      Amd64Flow.symbol_address rt s = Some (base + offset (points code xs) p)).
+    { intros s p At. rewrite Eq. now apply Linked. }
+    exists (ImageLines.build _ _ Ok base Base rt (fun _ => None) (fun _ _ H => ltac:(discriminate)) Link).
+    split; [apply ImageLines.faithful|]. intro p.
+    change (base + offset (points code xs) p = base + offset xs p). now rewrite Eq.
+  - intros (a & Real & At). apply sufficient.
+    pose proof (Amd64EncodeLabels.encode_lines_unique _ _ _ Enc) as Unique.
+    assert (Hit : forall p, pin code p -> line_at a (address_of a p) = Some p)
+      by (intros p P; exact (forced a p Unique P (Next p P))).
+    assert (Run : forall p, executes code p -> exists r, line_at a (address_of a p) = Some r /\ skips code r p).
+    { intros p X. assert (B : (p < List.length code)%nat).
+      { apply nth_error_Some. destruct X as (op & s & args & E). congruence. }
+      destruct (covers _ _ a p B) as (r & H & S). exists r. split; [exact H|now apply S]. }
+    constructor; [exact Len|exact Next|exact Small| | | |].
+    + intros p l L. specialize (Real p l L). rewrite !At in Real. lia.
+    + intros p q P Q E. apply (anchored_unique a _ _ (Hit p P) (Hit q Q)). now rewrite !At,E.
+    + intros p q P Q E. destruct (Run p P) as (r & H & A), (Run q Q) as (t & I & B).
+      rewrite !At in H,I. rewrite E,I in H. injection H as ->. apply Nat.le_antisymm; eapply first; eassumption.
+    + intros p q P Q E. destruct (Run q Q) as (r & H & A). specialize (Hit p P).
+      rewrite !At in H,Hit. rewrite <- E,Hit in H. now injection H as <-.
 Qed.
 
 (** The loader need not guess which lines to mark. If any marking of
