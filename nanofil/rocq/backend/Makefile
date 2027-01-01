@@ -304,12 +304,13 @@ AMD64 = Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Asm Amd64Xmm Amd64Tota
   SelectAdapterRead SelectAdapterTail SelectAdapterBind SelectAdapterCopy SelectAdapterResume \
   SelectAdapterRoots SelectAdapterFinish SelectThunkBack SelectThunkBind SelectThunkFinish SelectAdapterReturn SelectAdapterExample SelectFloatLink \
   SelectGoto SelectPhi SelectPhiLiteral SelectPhiBindings SelectMoveLine SelectEval SelectMoveSchedule SelectMoveCells \
-  SelectMoveBindings SelectPhiMoves SelectPhiTable SelectMoveExamples SelectEdgeState SelectRoutes SelectFused SelectPair SelectConstPhi SelectRoots SelectDemand SelectTrace \
+  SelectMoveBindings SelectPhiMoves SelectPhiTable SelectMoveAgreement SelectPhiAgreement \
+  SelectMoveExamples SelectEdgeState SelectRoutes SelectFused SelectPair SelectConstPhi SelectRoots SelectDemand SelectTrace \
   SelectMap SelectMapStack SelectMapKeep SelectMapEntry SelectMapOuter SelectMapOrigin SelectMapBounds SelectMapChain \
   SelectAuxLayout SelectAuxIndex SelectAuxEntry SelectAuxKeep SelectAuxOrigin SelectAuxRow \
   SelectAuxPrivate SelectAuxCut SelectAuxLocal SelectAuxGetter SelectAuxDelivery \
   SelectMapPayload SelectMapMove SelectMapFlow SelectMapLocal SelectMapActive SelectMapHelper SelectMapPoll \
-  SelectCollect SelectPollFrame SelectPollLayout SelectStoreHelper SelectStoreState SelectStoreSlow SelectStoreMoves \
+  SelectCollect SelectPollFrame SelectPollLayout SelectFrameEncoding SelectStoreHelper SelectStoreState SelectStoreSlow SelectStoreMoves \
   SelectStoreBarrier SelectStoreEnsure SelectStoreInterval SelectPollWindow SelectPollLinks SelectPollStep SelectPollDemand SelectPollRoots \
   SelectPollPath SelectPollRun \
   SelectShadow SelectShadowLine SelectShadowBranch SelectPointerRead SelectPointerWrite SelectPointerForm SelectPointerResult \

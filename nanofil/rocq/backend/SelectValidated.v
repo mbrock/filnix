@@ -1,14 +1,15 @@
 (** Which instructions still need a selection proof after validation?
     The validator settles the classes and destinations. The allocator
     supplies each live operand. Together these facts settle integer
-    choices and branches whose edges need no moves. A [[poll]] on
-    such an edge needs only a signed displacement to the origin word.
+    choices and branches whose edges need no moves. The entry check
+    already bounds the frame offsets that a [[poll]] needs.
     Arithmetic folded into a comparison can still need a separate check. *)
 From Stdlib Require Import List String Bool ZArith.
 From Nanofil Require Import Term Maps Syntax Semantics Validate Walk Invariant Dominance.
 From Backend Require Import Asm Plan Fuse Abi Layout Emit Regs Amd64StaticUsesLines
   Amd64Survives Amd64Compiled SelectDriver SelectFamilies SelectJumpInput
   SelectResidual SelectDischarge SelectValidExit.
+From Backend Require Amd64Frame Amd64Word SelectBodyEntry.
 From Backend Require Located LocatedLive SelectOrigin SelectPollStep SelectPollLayout SelectFused
   SelectDataChecks SelectUnreachable SelectBranchChecks SelectFusedChecks
   SelectPairChecks SelectChoiceItems SelectObligations.
@@ -38,16 +39,14 @@ Proof.
   split; [now rewrite Targets in Edge|apply name_eqb_refl].
 Qed.
 
-(** The caller still has to justify the moves for a [[phi]] block.
-    Otherwise only a poll needs a bound. Its origin word lies eight
-    bytes closer to the frame pointer than the base of the link. *)
+(** An edge needs a separate proof only when its target has [[phi]]
+    nodes. The emitter has no assignments to make on other edges. *)
 Definition need x t (moves : Prop) := match find_block (edge_label t) (fn_blocks (fn x)) with
-  | Some b => match b_phis b with
-    | [] => match t with To _ => True | Poll _ => (cx_base (rc_cx (context x)) <= 2147483656)%Z end
-    | _ => moves end
+  | Some b => match b_phis b with [] => True | _ => moves end
   | None => True end.
 
-Lemma edge md sy x eb t tag (moves : Prop) : valid md = Some true -> In (IFunc (fn x)) md ->
+Lemma edge md sy x eb (fits : Amd64Frame.frame_encodable (rc_cx (context x))) t tag (moves : Prop) :
+  valid md = Some true -> In (IFunc (fn x)) md ->
   lower_function sy (fn x) = Some (lowered x) -> allocated_context sy (fn x) (lowered x) = Some (context x) ->
   In eb (allocated_blocks (lowered x)) -> In t (ejump_targets (eb_jump eb)) ->
   Validate.mem (edge_label t) (labels (fn x)) = true -> need x t moves ->
@@ -62,23 +61,36 @@ Proof.
   destruct t as [l|l]; [exact (simple sy x eb l tag Low C Empty)|].
   cbn [edge_label] in B,Empty. unfold SelectPollStep.accepts_edge. cbn zeta.
   rewrite B,(polling _ _ _ _ _ _ V M Low Block Edge),(no_moves _ _ _ _ _ (eb_label eb) tag Low C Empty),Phis.
-  pose proof (SelectPollLayout.linked _ _ _ _ _ _ C Block Edge) as Frame.
-  now rewrite (proj2 (SelectPollLayout.structural _ _ _ _ _ V M Low C) (conj Frame Need)).
+  now rewrite (SelectPollLayout.emitted _ _ _ _ _ _ _ V M Low C Block Edge fits).
 Qed.
 
-Lemma arm md sy x eb t tag : valid md = Some true -> In (IFunc (fn x)) md ->
+Lemma arm md sy x eb (fits : Amd64Frame.frame_encodable (rc_cx (context x))) t tag :
+  valid md = Some true -> In (IFunc (fn x)) md ->
   lower_function sy (fn x) = Some (lowered x) -> allocated_context sy (fn x) (lowered x) = Some (context x) ->
   In eb (allocated_blocks (lowered x)) -> In t (ejump_targets (eb_jump eb)) ->
   Validate.mem (edge_label t) (labels (fn x)) = true ->
   need x t (checked_edge x eb t tag = true) -> checked_edge x eb t tag = true.
 Proof.
-  intros V M Low C B E Target Need. destruct (edge md sy x eb t tag _ V M Low C B E Target Need) as [Done|OK]; auto.
+  intros V M Low C B E Target Need. destruct (edge md sy x eb fits t tag _ V M Low C B E Target Need) as [Done|OK]; auto.
   unfold checked_edge. apply orb_true_iff. destruct t; [now left|now right].
 Qed.
 
 Section File.
 Context (borrowed enabled : bool) (md : Syntax.module).
 Let check := family_with borrowed enabled md.
+
+(** Both the ordinary entry and the private body of a variadic function
+    subtract the frame size from the stack pointer. Either entry check
+    bounds this immediate before we consider any branch. *)
+Lemma entry_frame i f pl rc : check (Item i f pl rc Entry) = true ->
+  Amd64Frame.frame_encodable (rc_cx rc).
+Proof.
+  intro OK. destruct (entry_forms md borrowed enabled i f pl rc Entry OK (or_introl eq_refl)) as [Fixed|Body].
+  - destruct (entry_spec _ _ _ Fixed) as (b & bs & im & _ & _ & _ & _ & _ & _ & _ & Fit & _).
+    apply Amd64Word.fits_signed_iff in Fit. exact (Z.lt_le_incl _ _ (proj2 Fit)).
+  - destruct (SelectBodyEntry.body_spec _ _ _ Body) as (b & bs & im & rs & _ & _ & _ & _ & _ & _ & _ & _ & Fit & _).
+    apply Amd64Word.fits_signed_iff in Fit. exact (Z.lt_le_incl _ _ (proj2 Fit)).
+Qed.
 
 Definition pending_edges x eb t u :=
   need x t (checked_edge x eb t "t" = true) /\ need x u (checked_edge x eb u "f" = true).
@@ -106,10 +118,11 @@ Qed.
 
 Lemma terminator sy i f pl rc n eb : valid md = Some true -> In (IFunc f) md ->
   lower_function sy f = Some pl -> allocated_context sy f pl = Some rc -> nth_error (allocated_blocks pl) n = Some eb ->
+  Amd64Frame.frame_encodable (rc_cx rc) ->
   let x := Item i f pl rc (Terminator n eb) in rest x eb (eb_jump eb) -> check x = true.
 Proof.
-  intros V M Low C B x Need.
-  pose proof (arm md sy x eb) as Arm. pose proof (nth_error_In _ _ B) as Block.
+  intros V M Low C B Fits x Need.
+  pose proof (arm md sy x eb Fits) as Arm. pose proof (nth_error_In _ _ B) as Block.
   destruct (eb_jump eb) as [j|c k q y t u|q h o args c k y t u] eqn:J.
   3: {
     destruct (SelectPairChecks.checks md sy i f pl rc n eb q h o args c k y t u V M Low C B J)
@@ -137,7 +150,7 @@ Proof.
   destruct (SelectJumpInput.origin md sy x V M Low C eb j B J) as (src & Eq & Protocol & Good & Use).
   change (fn x) with f in *. change (lowered x) with pl in *. subst j.
   destruct src as [t|v t u|v|vs| |].
-  - destruct (edge md sy x eb t "j" (check x = true) V M Low C B ltac:(rewrite J; now left) Good Need)
+  - destruct (edge md sy x eb Fits t "j" (check x = true) V M Low C B ltac:(rewrite J; now left) Good Need)
       as [Done|OK]; [exact Done|]. destruct t as [l|l].
     + apply selected. right. left. unfold fam_jump. change (action x) with (Terminator n eb). cbn iota.
       rewrite J. exact OK.
@@ -212,6 +225,6 @@ Proof.
     apply item_origin. exists i,f,pl,rc. split; [exact At|]. split; [exact Plain|]. split; [exact L|]. split; [exact C|].
     apply SelectObligations.actions. exists (Instruction n eb k op). split; [reflexivity|].
     right. right. exists n,eb. split; [exact B|]. right. left. exists k,op. now split.
-  - intro _Auto. exact (terminator _ i f pl rc n eb V (nth_error_In _ _ At) L C B Need).
+  - intro _Auto. exact (terminator _ i f pl rc n eb V (nth_error_In _ _ At) L C B (entry_frame _ _ _ _ EntryOK) Need).
 Qed.
 End File.

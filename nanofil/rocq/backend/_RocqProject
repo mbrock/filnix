@@ -1505,6 +1505,8 @@ SelectMoveCells.v
 SelectMoveBindings.v
 SelectPhiMoves.v
 SelectPhiTable.v
+SelectMoveAgreement.v
+SelectPhiAgreement.v
 SelectMoveExamples.v
 SelectEdgeState.v
 SelectConstPhi.v
@@ -1583,6 +1585,7 @@ SelectMapPoll.v
 SelectCollect.v
 SelectPollFrame.v
 SelectPollLayout.v
+SelectFrameEncoding.v
 SelectStoreHelper.v
 SelectStoreState.v
 SelectStoreSlow.v
