@@ -1503,6 +1503,7 @@ SelectEval.v
 SelectMoveSchedule.v
 SelectMoveCells.v
 SelectMoveBindings.v
+SelectMoveChecked.v
 SelectPhiMoves.v
 SelectPhiTable.v
 SelectMoveAgreement.v

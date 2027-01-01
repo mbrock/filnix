@@ -7,11 +7,84 @@ From Nanofil Require Import Term Maps Syntax Semantics Validate Cfg Walk Dominan
 From Backend Require Import Plan Fuse Abi Layout Emit EmitInst Regs Amd64Survives
   Amd64StaticUsesLines Amd64EmitAllocation Amd64Lowering Amd64AllocatedState
   Located LocatedAllocation SelectLayout SelectDriver SelectFamilies SelectOperands
-  SelectMoveSchedule SelectMoveBindings.
+  SelectMoveSchedule SelectMoveBindings RegsProof.
 From Backend Require Amd64AllocatedClasses Amd64AllocatedDestination Amd64AllocatedDefs
   LocatedBindings LocatedCuts LocatedSlots SelectDemand SelectJumpInput SelectJumpRead
-  SelectPhiTable SelectPhiHomes SelectOrigin.
+  SelectPhiTable SelectPhiHomes SelectOrigin SelectPhi SelectHomes.
 Import ListNotations.
+
+(** Once the scheduler emits a line, every later step retains it.
+    A ready move emits at least one line. Breaking a cycle does too,
+    since a physical destination cannot be the cycle temporary. *)
+Lemma prefix fuel ms acc : compile_pmoves_fuel fuel ms acc = [] -> acc = [].
+Proof.
+  revert ms acc. induction fuel as [|fuel IH]; intros [|m ms] acc H;
+    cbn [compile_pmoves_fuel] in H.
+  - unfold rev' in H. rewrite <- rev_alt in H. now rewrite <- (rev_involutive acc),H.
+  - rewrite rev_append_rev in H. apply app_eq_nil in H as [_ Bad]. discriminate.
+  - unfold rev' in H. rewrite <- rev_alt in H. now rewrite <- (rev_involutive acc),H.
+  - destruct (pick_ready_pmove _ _) as [[a rest]|] in H;
+      apply IH in H; rewrite rev_append_rev in H; now apply app_eq_nil in H as [_ H].
+Qed.
+
+Lemma emitted m : emit_one_pmove m <> [].
+Proof.
+  destruct m as [[] w [] [[]|z|g]]; try discriminate;
+    cbn [emit_one_pmove pmv_half pmv_dst pmv_src negb]; try discriminate.
+  all: try destruct (integer_immediate false z); try discriminate;
+    unfold load_const_reg; repeat match goal with |- context [if ?c then _ else _] => destruct c end; discriminate.
+Qed.
+
+Lemma silent ops : forallb real ops = true -> compile_pmoves (map move ops) = [] ->
+  forall op, In op ops -> pmove_is_nop (move op) = true.
+Proof.
+  intros Real Empty op Member. destruct (pmove_is_nop (move op)) eqn:E; [reflexivity|].
+  exfalso. unfold compile_pmoves in Empty. rewrite drop_nop_pmoves_acc_eq in Empty. cbn [rev app] in Empty.
+  assert (InMove : In (move op) (filter (fun m => negb (pmove_is_nop m)) (map move ops))).
+  { apply filter_In. split; [now apply in_map|now rewrite E]. }
+  destruct (filter _ _) as [|m ms] eqn:Keep; [contradiction|].
+  cbn [compile_pmoves_fuel] in Empty. destruct (pick_ready_pmove _ _) as [[a rest]|] in Empty;
+    apply prefix in Empty; rewrite <- rev_alt in Empty; apply (f_equal (@rev _)) in Empty; rewrite rev_involutive in Empty.
+  - exact (emitted a Empty).
+  - assert (Head : In m (map move ops)).
+    { assert (I : In m (filter (fun q => negb (pmove_is_nop q)) (map move ops))) by (rewrite Keep; now left).
+      now apply filter_In in I as [I _]. }
+    apply in_map_iff in Head as ([h o] & <- & I). apply forallb_forall with (x:=(h,o)) in Real; [|exact I].
+    destruct h,o; discriminate.
+Qed.
+
+Lemma same h g half : real (h,Source half g) = true ->
+  pmove_is_nop (move (h,Source half g)) = true -> SelectHomes.same_home h g = true.
+Proof.
+  intros Real Nop. apply andb_true_iff in Real as [H _]. apply andb_true_iff in Nop as [Eq _].
+  apply pm_loc_eqb_spec in Eq. assert (h = g) by (apply loc_eq; assumption). subst g.
+  destruct h as [r|off|]; [now destruct r|apply BinInt.Z.eqb_refl|discriminate].
+Qed.
+
+(** A constant or a narrowing conversion always needs a move.
+    A pointer can stay in place only if both halves stay in place. *)
+Lemma coalesced pm p ps : forallb (supports pm p) ps = true -> forallb real (operations pm p ps) = true ->
+  compile_pmoves (map move (operations pm p ps)) = [] -> forallb (SelectPhi.coalesced pm p) ps = true.
+Proof.
+  intros Support Real Empty. apply forallb_forall. intros [d k pairs] I.
+  apply forallb_forall with (x:=Phi d k pairs) in Support; [|exact I].
+  assert (Each : forall op, In op (requests pm p (Phi d k pairs)) ->
+    real op = true /\ pmove_is_nop (move op) = true).
+  { intros op O. assert (InOp : In op (operations pm p ps)) by (apply request_in; now exists (Phi d k pairs)).
+    split; [exact (proj1 (forallb_forall _ _) Real _ InOp)|exact (silent _ Real Empty _ InOp)]. }
+  unfold supports in Support. apply andb_true_iff in Support as [Kinds Use].
+  apply andb_true_iff in Kinds as [Dst Kind]. unfold requests in Each. unfold SelectPhi.coalesced.
+  destruct (lookup p pairs) as [[n|z|g]|]; try discriminate.
+  - fold (typed pm n k) (typed pm d k). rewrite Dst.
+    pose proof (Each _ (or_introl eq_refl)) as [R N].
+    destruct (typed pm n k); [|unfold pmove_is_nop in N; cbn [move pmv_src pmv_dst pmv_half pmv_src_w] in N; rewrite andb_false_r in N; discriminate].
+    destruct k; try discriminate; cbn [primary] in R,N;
+      try solve [rewrite (same _ _ _ R N); reflexivity].
+    + destruct (Each _ (or_intror (or_introl eq_refl))) as [L M].
+      rewrite (same _ _ _ R N),(same _ _ _ L M). reflexivity.
+    + unfold pmove_is_nop in N. cbn [move pmv_src pmv_dst pmv_half pmv_src_w] in N. rewrite andb_false_r in N. discriminate.
+  - pose proof (Each _ (or_introl eq_refl)) as [_ N]. destruct k; discriminate.
+Qed.
 
 Section Edge.
 Context (md : Syntax.module) (x : plan_item).
@@ -166,22 +239,23 @@ Qed.
 End Incoming.
 
 (** An allocated branch keeps the targets of its source jump, even
-    when it absorbs a comparison. Its ordinary edge therefore needs
-    no extra hypothesis about the destination block or its operands. *)
-Theorem ordinary eb l tag : In eb (allocated_blocks pl) -> In (To l) (ejump_targets (eb_jump eb)) ->
+    when it absorbs a comparison. We use the ordinary edge to name
+    just the moves that precede a possible poll. *)
+Theorem ordinary eb t tag : In eb (allocated_blocks pl) -> In t (ejump_targets (eb_jump eb)) ->
+  let l := edge_label t in
   exists b, find_block l (fn_blocks f) = Some b /\
     forallb (supports pm (eb_label eb)) (b_phis b) = true /\
     forallb real (operations pm (eb_label eb) (b_phis b)) = true /\
     redge_moves rc (eb_label eb) (To l) tag = compile_pmoves (map move (operations pm (eb_label eb) (b_phis b))).
 Proof.
-  intros Block Target.
+  intros Block Target l.
   destruct (SelectOrigin.block_source _ _ _ _ Lw Block) as (pred & gs & Pr & Label & _ & _ & _ & Targets & _).
   rewrite Targets in Target. rewrite <- Label.
   assert (Member : In l (labels f)).
-  { destruct (LocatedBindings.block_checks _ _ _ V M Pr) as (_ & _ & Jump).
+  { unfold l. destruct (LocatedBindings.block_checks _ _ _ V M Pr) as (_ & _ & Jump).
     apply mem_in. destruct (b_jump pred); try contradiction; cbn [valid_jump] in Jump;
       repeat rewrite andb_true_iff in Jump; cbn [jump_targets In] in Target;
-      repeat destruct Target as [->|Target]; cbn [edge_label] in Jump; tauto. }
+      repeat destruct Target as [<-|Target]; tauto. }
   assert (Found : exists b, find_block l (fn_blocks f) = Some b).
   { unfold labels in Member. clear -Member. induction (fn_blocks f) as [|b bs IH]; [contradiction|].
     cbn [find_block]. destruct (name_eqb (b_label b) l) eqn:E; [eexists; reflexivity|].
@@ -191,5 +265,13 @@ Proof.
   { rewrite Name. exact (in_map edge_label _ _ Target). }
   exists b. split; [exact Found|]. destruct (checks pred b Pr B EdgeIn) as [Support Real].
   split; [exact Support|]. split; [exact Real|]. exact (lines pred b Pr B EdgeIn l tag Found).
+Qed.
+
+Theorem zero eb t tag b : In eb (allocated_blocks pl) -> In t (ejump_targets (eb_jump eb)) ->
+  find_block (edge_label t) (fn_blocks f) = Some b -> redge_moves rc (eb_label eb) (To (edge_label t)) tag = [] ->
+  forallb (SelectPhi.coalesced pm (eb_label eb)) (b_phis b) = true.
+Proof.
+  intros Block Target Found Empty. destruct (ordinary eb t tag Block Target) as (dst & F & S & R & Lines).
+  rewrite Found in F. injection F as <-. apply coalesced; congruence.
 Qed.
 End Edge.

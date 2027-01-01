@@ -8,7 +8,9 @@ Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope list_scope.
 
-Local Definition safe := uninterrupted SelectExternal.runtime_name.
+Section Moves.
+Variable allow : string -> bool.
+Let safe := uninterrupted allow.
 
 Lemma moves fuel ms acc : forallb safe acc = true -> forallb safe (compile_pmoves_fuel fuel ms acc) = true.
 Proof.
@@ -27,11 +29,14 @@ Proof.
       end; reflexivity.
   - destruct (pmv_dst m); reflexivity.
 Qed.
+End Moves.
+
+Local Definition safe := uninterrupted SelectExternal.runtime_name.
 
 Lemma edge rc from t tag : forallb safe (redge_moves rc from t tag) = true.
 Proof.
   unfold redge_moves. rewrite forallb_app. apply andb_true_iff. split.
-  - destruct (build_phi_pmoves_acc _ _ _ _); [apply moves|]; reflexivity.
+  - destruct (build_phi_pmoves_acc _ _ _ _); [apply (moves SelectExternal.runtime_name)|]; reflexivity.
   - destruct t; [reflexivity|]. unfold rpollcheck,slot_load,with_slot. destruct (slot _ _); reflexivity.
 Qed.
 

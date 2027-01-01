@@ -1,18 +1,19 @@
 (** Which instructions still need a selection proof after validation?
     The validator settles the classes and destinations. The allocator
     supplies each live operand. Together these facts settle integer
-    choices and branches whose edges need no moves. The entry check
+    choices and the moves on every branch. The entry check
     bounds the frame offsets that integer copies and [[poll]]s need.
     Arithmetic folded into a comparison can still need a separate check. *)
 From Stdlib Require Import List String Bool ZArith.
 From Nanofil Require Import Term Maps Syntax Semantics Validate Walk Invariant Dominance.
 From Backend Require Import Asm Plan Fuse Abi Layout Emit Regs Amd64StaticUsesLines
   Amd64Survives Amd64Compiled SelectDriver SelectFamilies SelectJumpInput
-  SelectResidual SelectDischarge SelectValidExit.
+  SelectDischarge SelectValidExit.
 From Backend Require Amd64Frame Amd64Word SelectBodyEntry.
 From Backend Require Located LocatedLive SelectOrigin SelectPollStep SelectPollLayout SelectFused
   SelectDataChecks SelectUnreachable SelectBranchChecks SelectFusedChecks
-  SelectPairChecks SelectChoiceItems SelectCopyItems SelectObligations.
+  SelectPairChecks SelectChoiceItems SelectCopyItems SelectObligations
+  SelectPhiChecks SelectPhiHomes SelectMoveChecked SelectPhiMoves SelectConstPhi.
 Import ListNotations.
 Local Open Scope string_scope.
 
@@ -39,40 +40,52 @@ Proof.
   split; [now rewrite Targets in Edge|apply name_eqb_refl].
 Qed.
 
-(** An edge needs a separate proof only when its target has [[phi]]
-    nodes. The emitter has no assignments to make on other edges. *)
-Definition need x t (moves : Prop) := match find_block (edge_label t) (fn_blocks (fn x)) with
-  | Some b => match b_phis b with [] => True | _ => moves end
-  | None => True end.
-
-Lemma edge md sy x eb (fits : Amd64Frame.frame_encodable (rc_cx (context x))) t tag (moves : Prop) :
+(** Each [[phi]] reads a value on the incoming edge. If the scheduler
+    emits no moves, all those values are already in place. Otherwise
+    the distinct destinations let us check the entire schedule at once. *)
+Lemma edge md x eb (fits : Amd64Frame.frame_encodable (rc_cx (context x))) t tag :
   valid md = Some true -> In (IFunc (fn x)) md ->
-  lower_function sy (fn x) = Some (lowered x) -> allocated_context sy (fn x) (lowered x) = Some (context x) ->
+  lower_function (module_symbols md) (fn x) = Some (lowered x) ->
+  allocated_context (module_symbols md) (fn x) (lowered x) = Some (context x) ->
   In eb (allocated_blocks (lowered x)) -> In t (ejump_targets (eb_jump eb)) ->
-  Validate.mem (edge_label t) (labels (fn x)) = true -> need x t moves ->
-  moves \/ match t with To _ => simple_edge x eb t tag = true
-    | Poll l => SelectPollStep.accepts_edge x (eb_label eb) l tag = true end.
+  match t with
+  | To l => simple_edge x eb t tag = true \/
+      exists b, find_block l (fn_blocks (fn x)) = Some b /\ b_phis b <> [] /\
+        let lines := redge_moves (context x) (eb_label eb) t tag in
+        lines <> [] /\ forallb (uninterrupted (fun _ => false)) lines = true /\
+        SelectPhiMoves.edge_ok (placement_of x) (context x) (eb_label eb) (b_phis b) lines = true
+  | Poll l => SelectPollStep.accepts_edge x (eb_label eb) l tag = true end.
 Proof.
-  intros V M Low C Block Edge Target Need. destruct (found _ _ Target) as [b B].
-  unfold need in Need. rewrite B in Need. destruct (b_phis b) eqn:Phis; [right|now left].
-  assert (Empty : empty_target (fn x) (edge_label t)).
-  { split; [now exists b|]. intros c I Name. destruct (LocatedLive.facts _ _ V M) as (_ & _ & _ & _ & Unique & _).
-    now rewrite (find_block_unique _ _ _ _ Unique B I Name). }
-  destruct t as [l|l]; [exact (simple sy x eb l tag Low C Empty)|].
-  cbn [edge_label] in B,Empty. unfold SelectPollStep.accepts_edge. cbn zeta.
-  rewrite B,(polling _ _ _ _ _ _ V M Low Block Edge),(no_moves _ _ _ _ _ (eb_label eb) tag Low C Empty),Phis.
-  now rewrite (SelectPollLayout.emitted _ _ _ _ _ _ _ V M Low C Block Edge fits).
+  intros V M Low C Block Edge.
+  destruct (SelectPhiChecks.ordinary md x V M Low C eb t tag Block Edge) as (b & B & S & R & Lines).
+  pose proof (SelectPhiChecks.zero md x V M Low C eb t tag b Block Edge B) as Empty.
+  pose proof (SelectPhiHomes.destinations _ _ _ _ _ V M Low C (proj1 (find_block_in _ _ _ B)) (eb_label eb)) as D.
+  assert (OK : SelectPhiMoves.edge_ok (placement_of x) (context x) (eb_label eb) (b_phis b)
+    (redge_moves (context x) (eb_label eb) (To (edge_label t)) tag) = true).
+  { unfold SelectPhiMoves.edge_ok,placement_of. apply orb_true_iff. right. rewrite Lines,S.
+    exact (SelectMoveChecked.schedule _ _ _ S R D). }
+  destruct t as [l|l]; cbn [edge_label] in B,Empty,Lines,OK.
+  - destruct (redge_moves (context x) (eb_label eb) (To l) tag) eqn:E.
+    + left. unfold simple_edge. cbn [edge_label]. rewrite B,E. now apply Empty.
+    + right. exists b. split; [exact B|]. split; [intro Nil; rewrite Nil in Lines; discriminate|].
+      cbn zeta. split; [discriminate|]. split; [|exact OK].
+      rewrite Lines. apply (SelectBranchChecks.moves (fun _ => false)). reflexivity.
+  - unfold SelectPollStep.accepts_edge. cbn zeta.
+    rewrite B,(polling _ _ _ _ _ _ V M Low Block Edge),(SelectPollLayout.emitted _ _ _ _ _ _ _ V M Low C Block Edge fits).
+    destruct (redge_moves _ _ _ _); [now apply Empty|exact OK].
 Qed.
 
-Lemma arm md sy x eb (fits : Amd64Frame.frame_encodable (rc_cx (context x))) t tag :
+Lemma arm md x eb (fits : Amd64Frame.frame_encodable (rc_cx (context x))) t tag :
   valid md = Some true -> In (IFunc (fn x)) md ->
-  lower_function sy (fn x) = Some (lowered x) -> allocated_context sy (fn x) (lowered x) = Some (context x) ->
+  lower_function (module_symbols md) (fn x) = Some (lowered x) ->
+  allocated_context (module_symbols md) (fn x) (lowered x) = Some (context x) ->
   In eb (allocated_blocks (lowered x)) -> In t (ejump_targets (eb_jump eb)) ->
-  Validate.mem (edge_label t) (labels (fn x)) = true ->
-  need x t (checked_edge x eb t tag = true) -> checked_edge x eb t tag = true.
+  checked_edge x eb t tag = true.
 Proof.
-  intros V M Low C B E Target Need. destruct (edge md sy x eb fits t tag _ V M Low C B E Target Need) as [Done|OK]; auto.
-  unfold checked_edge. apply orb_true_iff. destruct t; [now left|now right].
+  intros V M Low C B E. pose proof (edge md x eb fits t tag V M Low C B E) as OK.
+  unfold checked_edge. apply orb_true_iff. destruct t; [|now right].
+  destruct OK as [Simple|(b & Found & _ & _ & _ & Moves)]; [now left|].
+  right. rewrite Found. apply orb_true_iff. now right.
 Qed.
 
 Section File.
@@ -92,15 +105,10 @@ Proof.
     apply Amd64Word.fits_signed_iff in Fit. exact (Z.lt_le_incl _ _ (proj2 Fit)).
 Qed.
 
-Definition pending_edges x eb t u :=
-  need x t (checked_edge x eb t "t" = true) /\ need x u (checked_edge x eb u "f" = true).
-
-Definition rest x eb j := match j with
-  | EJumpPlain (PJump (JGoto t)) => need x t (check x = true)
-  | EJumpPlain (PJump (JBranch _ t u)) | EJumpCmp _ _ _ _ t u => pending_edges x eb t u
-  | EJumpLetCmp _ h o args _ _ _ t u => SelectPairChecks.remaining (context x) h o args /\ pending_edges x eb t u
+Definition rest rc j := match j with
+  | EJumpLetCmp _ h o args _ _ _ _ _ => SelectPairChecks.remaining rc h o args
   | EJumpPlain (PReturnBuffer _) => False
-  | EJumpPlain _ => True end.
+  | _ => True end.
 
 (** The current family has no rule for a return through a buffer.
     No choice of entry policy changes this rejection. *)
@@ -116,20 +124,20 @@ Proof.
   unfold check,family_with. intros [H|[H|[H|[H|H]]]]; rewrite H; repeat rewrite orb_true_r; reflexivity.
 Qed.
 
-Lemma terminator sy i f pl rc n eb : valid md = Some true -> In (IFunc f) md ->
+Lemma terminator i f pl rc n eb : let sy := module_symbols md in valid md = Some true -> In (IFunc f) md ->
   lower_function sy f = Some pl -> allocated_context sy f pl = Some rc -> nth_error (allocated_blocks pl) n = Some eb ->
   Amd64Frame.frame_encodable (rc_cx rc) ->
-  let x := Item i f pl rc (Terminator n eb) in rest x eb (eb_jump eb) -> check x = true.
+  let x := Item i f pl rc (Terminator n eb) in rest rc (eb_jump eb) -> check x = true.
 Proof.
-  intros V M Low C B Fits x Need.
-  pose proof (arm md sy x eb Fits) as Arm. pose proof (nth_error_In _ _ B) as Block.
+  intros sy V M Low C B Fits x Need.
+  pose proof (arm md x eb Fits) as Arm. pose proof (nth_error_In _ _ B) as Block.
   destruct (eb_jump eb) as [j|c k q y t u|q h o args c k y t u] eqn:J.
   3: {
     destruct (SelectPairChecks.checks md sy i f pl rc n eb q h o args c k y t u V M Low C B J)
       as (Width & [code Cond] & Ghost & Run & Yes & No & [Pair _]).
-    destruct Need as [Prefix [T U]]. specialize (Pair Prefix). fold x in Ghost,Run,Pair.
-    pose proof (Arm t "t" V M Low C Block (or_introl eq_refl) Yes T) as TrueEdge.
-    pose proof (Arm u "f" V M Low C Block (or_intror (or_introl eq_refl)) No U) as FalseEdge.
+    specialize (Pair Need). fold x in Ghost,Run,Pair.
+    pose proof (Arm t "t" V M Low C Block (or_introl eq_refl)) as TrueEdge.
+    pose proof (Arm u "f" V M Low C Block (or_intror (or_introl eq_refl))) as FalseEdge.
     assert (OK : SelectPair.fam_pair checked_edge x = true).
     { unfold SelectPair.fam_pair. change (action x) with (Terminator n eb). cbn iota. rewrite J.
       destruct Width as [->| ->]; unfold SelectPair.accepts_pair; rewrite Cond; fold (placement_of x);
@@ -138,9 +146,9 @@ Proof.
   2: {
     destruct (SelectFusedChecks.checks md sy i f pl rc n eb c k q y t u V M Low C B J)
       as (Width & [code Cond] & Ghost & Left & Right & Run & Yes & No).
-    destruct Need as [T U]. fold x in Ghost,Left,Right,Run.
-    pose proof (Arm t "t" V M Low C Block (or_introl eq_refl) Yes T) as TrueEdge.
-    pose proof (Arm u "f" V M Low C Block (or_intror (or_introl eq_refl)) No U) as FalseEdge.
+    fold x in Ghost,Left,Right,Run.
+    pose proof (Arm t "t" V M Low C Block (or_introl eq_refl)) as TrueEdge.
+    pose proof (Arm u "f" V M Low C Block (or_intror (or_introl eq_refl))) as FalseEdge.
     assert (OK : fam_fused x = true).
     { unfold fam_fused. change (action x) with (Terminator n eb). cbn iota. rewrite J.
       destruct Width as [->| ->]; unfold fused_ok; rewrite Cond; cbn [SelectCompare.int_class];
@@ -150,10 +158,21 @@ Proof.
   destruct (SelectJumpInput.origin md sy x V M Low C eb j B J) as (src & Eq & Protocol & Good & Use).
   change (fn x) with f in *. change (lowered x) with pl in *. subst j.
   destruct src as [t|v t u|v|vs| |].
-  - destruct (edge md sy x eb Fits t "j" (check x = true) V M Low C B ltac:(rewrite J; now left) Good Need)
-      as [Done|OK]; [exact Done|]. destruct t as [l|l].
-    + apply selected. right. left. unfold fam_jump. change (action x) with (Terminator n eb). cbn iota.
-      rewrite J. exact OK.
+  - pose proof (edge md x eb Fits t "j" V M Low C B ltac:(rewrite J; now left)) as OK.
+    destruct t as [l|l].
+    + destruct OK as [Simple|(b & Found & Phis & Active & Safe & Moves)].
+      { apply selected. right. left. unfold fam_jump. change (action x) with (Terminator n eb). cbn iota.
+        rewrite J. exact Simple. }
+      assert (Goto : SelectConstPhi.fam_goto_phi x = true).
+      { unfold SelectConstPhi.fam_goto_phi. change (action x) with (Terminator n eb). cbn iota.
+        rewrite J. cbn [lower_jump]. rewrite Found. destruct (b_phis b) eqn:Ps; [contradiction|].
+        unfold SelectConstPhi.goto_edge. cbn zeta. rewrite <- Ps in Moves. unfold placement_of in Moves.
+        rewrite Moves. unfold SelectFused.no_calls,SelectFused.allowed_calls,emitted.
+        cbn [x action context lowered]. rewrite J. cbn [lower_jump rejump_lines rpjump_lines].
+        change (context x) with rc in Safe,Active. unfold rselected_edge,redge.
+        destruct (redge_moves rc (eb_label eb) (To l) "j"); [contradiction|].
+        destruct (to_next _ _); [exact Safe|]. now rewrite forallb_app,Safe. }
+      unfold check,family_with. rewrite Goto. repeat rewrite orb_true_r. reflexivity.
     + assert (PollOK : SelectPollStep.accepts x = true).
       { unfold SelectPollStep.accepts. change (action x) with (Terminator n eb). cbn iota. rewrite J.
         cbn [lower_jump]. rewrite OK. unfold SelectFused.runtime_only,SelectFused.allowed_calls,emitted.
@@ -162,10 +181,10 @@ Proof.
       unfold check,family_with. rewrite PollOK,orb_true_r. reflexivity.
   - cbn [valid_jump] in Good. rewrite !andb_true_iff in Good. destruct Good as [[Test Target] Other].
     specialize (Use v W (incl_refl _) Test). apply selected. right. right. left.
-    destruct Need as [T U]. unfold fam_branch. change (action x) with (Terminator n eb). cbn iota.
+    unfold fam_branch. change (action x) with (Terminator n eb). cbn iota.
     change (integer_source x W v = true) in Use. rewrite J. cbn [lower_jump].
-    rewrite Use,(Arm t "t" V M Low C B (or_introl eq_refl) Target T),
-      (Arm u "f" V M Low C B (or_intror (or_introl eq_refl)) Other U).
+    rewrite Use,(Arm t "t" V M Low C B (or_introl eq_refl)),
+      (Arm u "f" V M Low C B (or_intror (or_introl eq_refl))).
     exact (SelectBranchChecks.runtime i f pl rc n eb v t u J).
   - cbn [valid_jump] in Good. destruct (fn_ret f) as [k| |ks|] eqn:R; try discriminate.
     + specialize (Use v k (incl_refl _) Good). apply selected. left. unfold fam_return.
@@ -214,7 +233,7 @@ Definition remaining i f pl rc :=
     (forall k op, nth_error (eb_insts eb) k = Some op ->
       let x := Item i f pl rc (Instruction n eb k op) in
       SelectFence.fam_fence x = false -> simple_instruction op = false -> check x = true) /\
-    rest (Item i f pl rc (Terminator n eb)) eb (eb_jump eb).
+    rest rc (eb_jump eb).
 
 Theorem complete os : valid md = Some true -> force_pieces (module_code_allocated md) = Some os ->
   (forall i f pl rc, nth_error md i = Some (IFunc f) -> lower_function (module_symbols md) f = Some pl ->
@@ -229,6 +248,6 @@ Proof.
     apply item_origin. exists i,f,pl,rc. split; [exact At|]. split; [exact Plain|]. split; [exact L|]. split; [exact C|].
     apply SelectObligations.actions. exists (Instruction n eb k op). split; [reflexivity|].
     right. right. exists n,eb. split; [exact B|]. right. left. exists k,op. now split.
-  - intro _Auto. exact (terminator _ i f pl rc n eb V (nth_error_In _ _ At) L C B (entry_frame _ _ _ _ EntryOK) Need).
+  - intro _Auto. exact (terminator i f pl rc n eb V (nth_error_In _ _ At) L C B (entry_frame _ _ _ _ EntryOK) Need).
 Qed.
 End File.
