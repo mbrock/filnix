@@ -31,7 +31,7 @@ Variable relocate : id -> string -> option Z.
 Let provider := DirectManifest.owner providers.
 Let files := NextChoice.image raw provider V.
 Let L := NextChoice.links files provider.
-Let E := LinkedIR.E_link_roots extra L.
+Variable E : OpenIR.effect.
 Variable i : id.
 Variable D : footprint.
 Let A := files i.

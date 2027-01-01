@@ -122,11 +122,12 @@ Proof.
   intros c base s <- Honest Ready Cut Ask Len Map Low Range Resume.
   assert (Push : pushable files i p u) by exact (conj Len (conj (proj1 Range) Map)).
   apply (proj2 (BufferedOrigin.generic_ask_fixed _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ (BufferedEvent.fixed _ _ _ Ready))) in Ask.
-  destruct (BufferedTransmit.adapter (extra:=extra) raw units V providers locate relocate i D BufferedOrigin.ordinary site sig entry send Built Check Load At Send start first evidence Ordinary library provide marks Gates Return Pop origin l u b xs F thread childD ChildRow Cut Ask Push) as (j & Owner0 & Remote).
+  destruct (BufferedTransmit.adapter (extra:=extra) raw units V providers locate relocate E (fun _ _ _ _ _ _ h => h) i D BufferedOrigin.ordinary site sig entry send Built Check Load At Send start first evidence
+    (SendCut.ordinary_return (extra:=extra) raw V providers evidence Ordinary) library provide marks Gates Return Pop origin l u b xs F thread childD ChildRow Cut Ask Push) as (j & Owner0 & Remote).
   pose proof Remote as (dst0 & q & Away & _).
   set (m:=lc_mem l) in *.
   destruct Ask as (Row & _ & Member & Pin & Mem & Access & _ & Call & Test & Room & Cont & _ & Context & Source & Cells & Reg).
-  eapply SelectRun.transfer with (accept:=BufferedTransmit.answer (extra:=extra) raw V providers i D site send origin l u b xs F childD j); [exact Call| | | |].
+  eapply SelectRun.transfer with (accept:=BufferedTransmit.answer raw V providers E i D site send origin l u b xs F childD j); [exact Call| | | |].
   - pose proof (proj1 (linked_functions _ _ Honest _ _ Pin)) as Object.
     destruct static as (dst & binding & point & r & obj & _ & _ & Lower & Owner & _ & _ & _ & _ & (_ & _ & Found & Label & Pc) & _).
     rewrite Label in Pc. destruct (Load Check dst obj (callee binding) point Owner Lower Found Pc) as [[Bound _] _].

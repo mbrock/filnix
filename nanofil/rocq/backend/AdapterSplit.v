@@ -58,10 +58,13 @@ Let post := PacketShim.post os md c (AdapterCases.state E w md os a ge m c []).
 
 (** The driver finishes return moves separately. Each instruction
     family therefore starts at the beginning of an emitted item. *)
-Definition row_by after (P:plan_item -> Prop) := forall x l p u inner,
+Definition row_effect effect after (P:plan_item -> Prop) := forall x l p u inner,
   site os md x l p -> cuts os md p = true -> reaches m c p u -> item_start os md p ->
   RootCut.current w md os a ge true sites [] c inner l p u ->
-  OpenLocated.open_reached E md ge c l -> Ledger.account w (call_memory c) (lc_mem l) -> P x -> run (after x) c false l p u.
+  OpenLocated.open_reached effect md ge c l -> Ledger.account w (call_memory c) (lc_mem l) -> P x ->
+  run_by m (OutsideStep:=effect) BufferEntry.owned (ProviderDelivery.result effect w ge) ge (layout_of md) (cuts os md) (after x) c false l p u.
+Definition row_by := row_effect E.
+Definition with_effect effect := row_effect effect (fun _ => AdapterCases.either effect w md os a ge m c).
 Definition row := row_by (fun _ => rep).
 
 (** A named call can reach a compiled function, a runtime thunk,

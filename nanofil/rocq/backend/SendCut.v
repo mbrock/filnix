@@ -9,7 +9,7 @@ From Backend Require BufferedOrigin LinkedRows PacketRun LocalLinked LocalPath S
 From Backend Require JointFamilies JointInvariant LiveReturn LibraryOffer.
 From Backend Require LiveCut FlatSlots.
 From Backend Require CallerCut.
-From Backend Require PacketManifest DirectEntry Ownership MarkRoute Joint PushPlan JointPolicy.
+From Backend Require PacketManifest DirectEntry Ownership MarkRoute Joint PushPlan JointPolicy SharedExit PacketRoot ProviderDelivery.
 Import ListNotations.
 
 (** The source facts about an argument depend on its binding and memory,
@@ -77,9 +77,56 @@ Definition mode pointer locate units relocate root first (proof : evidence) link
   JointPolicy.mode (private:=extra) raw locate units relocate V providers i D how
     (JointInvariant.policy_by (extra:=extra) pointer raw locate units relocate V providers root first proof i D)
     linked (services i).
+Definition ordinary_by effect (evidence : evidence) :=
+  forall frame prev j d child t, evidence frame prev j j d child BufferedOrigin.ordinary t ->
+    JointFamilies.Returns.returned_by raw V providers effect j d child t.
 Definition ordinary (evidence : evidence) :=
   forall frame prev j d child t, evidence frame prev j j d child BufferedOrigin.ordinary t ->
     PushPlan.actual (extra:=extra) raw V providers frame prev j j d child BufferedOrigin.ordinary t.
+Lemma ordinary_return evidence : ordinary evidence -> ordinary_by (LinkedIR.E_link_roots extra L) evidence.
+Proof. intros H frame prev j d child t Done. exact (H frame prev j d child t Done eq_refl). Qed.
+
+(** A return to the caller's own file carries the execution of the child.
+    A getter can forget the stronger history without changing the result,
+    the cleanup memory or the ledger. *)
+Definition actual_by effect : evidence := fun _ _ i caller d child _ v =>
+  caller = i -> JointFamilies.Returns.returned_by raw V providers effect i d child v.
+Lemma ordinary_actual effect : ordinary_by effect (actual_by effect).
+Proof. intros frame prev j d child t Done. exact (Done eq_refl). Qed.
+
+Lemma erase_actual effect (Erase : LinkedIR.includes effect (LinkedIR.E_link_roots extra L))
+    frame prev i caller d child how v : actual_by effect frame prev i caller d child how v ->
+  PushPlan.actual (extra:=extra) raw V providers frame prev i caller d child how v.
+Proof.
+  intros Report Eq. destruct (Report Eq) as (o & last & Done). exists o,last.
+  unfold SharedExit.at_label_by in Done. unfold SharedExit.at_label.
+  destruct (BufferedOrigin.fixed_buffer child).
+  - destruct Done as (t & [Packet Fit] & Paid). exists t. split; [split; [|exact Fit]|exact Paid].
+    destruct Packet as (fr & fuel & ir & K & ro & arrays & Frame & Neg & Path & Rest).
+    exists fr,fuel,ir,K,ro,arrays. exact (conj Frame (conj Neg (conj (LinkedIR.lift_path _ _ Erase _ _ _ Path) Rest))).
+  - destruct (PacketRoot.adapter child) eqn:Test.
+    + unfold ProviderDelivery.result,PacketRoot.result in Done |- *. rewrite Test in Done |- *.
+      destruct Done as [[Packet Fit] Paid]. split; [split; [|exact Fit]|exact Paid].
+      destruct Packet as (fr & fuel & ir & K & ro & arrays & Frame & Neg & Path & Rest).
+      exists fr,fuel,ir,K,ro,arrays. exact (conj Frame (conj Neg (conj (LinkedIR.lift_path _ _ Erase _ _ _ Path) Rest))).
+    + destruct Done as (ls & [Value Clean] & Paid). exists ls. split; [split; [exact Value|]|exact Paid].
+      intros k Ret. destruct (Clean k Ret) as (t & Packet & Fit). exists t. split; [|exact Fit].
+      destruct Packet as (fr & fuel & ir & K & ro & arrays & Frame & Neg & Path & Rest).
+      exists fr,fuel,ir,K,ro,arrays. exact (conj Frame (conj Neg (conj (LinkedIR.lift_path _ _ Erase _ _ _ Path) Rest))).
+Qed.
+
+Lemma request_actual effect (Erase : LinkedIR.includes effect (LinkedIR.E_link_roots extra L))
+    pointer locate units relocate root first linked services i D how c p line u accept :
+  JointInvariant.request (extra:=extra) pointer raw locate units relocate V providers root first i D how c p line u accept ->
+  SelectRun.request (SelectRouting.policy_of (mode pointer locate units relocate root first (actual_by effect) linked services i D how)) c p line u accept.
+Proof.
+  intros [[Old|(j & q & Away & Push & Physical & Offer)]|Local]; [left; left; exact Old| |now right].
+  left. right. exists j,q. split; [exact Away|]. split; [exact Push|]. split; [exact Physical|].
+  intros log rest v Cross Line Why Entry Prefix.
+  destruct (Offer log rest v Cross Line Why Entry Prefix) as (receive & who & d & child & bound & Next & Resume).
+  exists receive,who,d,child,bound. split; [exact Next|]. intros t Back Report.
+  exact (Resume t Back (erase_actual _ Erase _ _ _ _ _ _ _ _ Report)).
+Qed.
 Variable i : Fin.t count.
 Let A := files i.
 Let ge := env A.

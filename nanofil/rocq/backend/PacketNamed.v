@@ -52,7 +52,10 @@ Proof. destruct Early as (_ & _ & _ & _ & Laws & _). exact (reserve_from Laws j)
 (** We pass the free space to the provider at the checked continuation.
     When the provider returns, its receipt lets us restore the caller. *)
 Variable evidence : @SendCut.evidence count.
-Hypothesis Ordinary : SendCut.ordinary (extra:=extra) raw V providers evidence.
+Variable E : OpenIR.effect.
+Hypothesis Erase : LinkedIR.includes E (LinkedIR.E_link_roots extra L).
+Hypothesis Ordinary : SendCut.ordinary_by raw V providers E evidence.
+Hypothesis Report : JointFamilies.packet_return (extra:=extra) raw locate units relocate V providers start first E.
 Theorem offer_by : forall i D c how j q r l site b xs p u F thread d,
   let A := files i in let w := active_world V i D in
   let B := files j in let m := lc_mem l in let k := address_of (addr A) (S p) in let child := invoke b xs m u k in
@@ -63,8 +66,8 @@ Theorem offer_by : forall i D c how j q r l site b xs p u F thread d,
   unique_line files locate i (S p) ->
   JointInvariant.offer_by (extra:=extra) raw locate units relocate V providers start first evidence i D j q how c p SelectIndirectLink.generic_line u
     (fun t => SelectCrossProtect.slots_at (BufferedOrigin.lender c) t /\ exists o z,
-      PacketRoot.packet_delivery (LinkedIR.E_link_roots extra L) (fun K => SelectFramedSafety.returned_slots (rebind w d) F child t K z)
-        F (rebind w d) (env B) child k t o z /\ Joint.receipt (extra:=extra) raw V providers i D l site xs o z).
+      PacketRoot.packet_delivery E (fun K => SelectFramedSafety.returned_slots (rebind w d) F child t K z)
+        F (rebind w d) (env B) child k t o z /\ Joint.receipt_by raw V providers E i D l site xs o z).
 Proof.
   intros i D c how j q r l site b xs p u F thread d A w B m k child PushChild Cut Ask Get Def Route Unique
     log rest v Cross Line Why Entry Prefix.
@@ -108,9 +111,10 @@ Proof.
   { destruct (BufferedOrigin.buffered c) eqn:Buf; [now right|]. left.
     pose proof (LocalExclude.ordinary _ _ _ _ (proj1 (proj1 (proj2 (proj2 Entry)))) Buf) as Eq. subst how.
     now apply BufferedOrigin.generic_ask_fixed in Ask. }
-  destruct (Return i D c _ j q p u site b xs m F thread d r t Envs Scan Entry Child Get Def Route Event (Ordinary _ _ _ _ _ _ Actual eq_refl) Full)
+  destruct (Report i D c _ j q p u site b xs m F thread d r t Envs Scan Entry Child Get Def Route Event (Ordinary _ _ _ _ _ _ Actual) Full)
     as (Slots & o & z & Delivery & Accepted & Paid).
-  split; [exact Slots|]. exists o,z. split; [exact Delivery|exact (Pop i D c l site xs o z Saved Accepted Paid)].
+  split; [exact Slots|]. exists o,z. split; [exact Delivery|]. split; [exact Accepted|].
+  exact (proj2 (Pop i D c l site xs o z Saved (conj (Erase _ _ _ _ _ _ (proj1 Accepted)) (proj2 Accepted)) Paid)).
 Qed.
 End BeforeCursor.
 
@@ -133,7 +137,7 @@ Theorem offer : forall i D c how j q r l site b xs p u F thread d,
 Proof.
   intros i D c how j q r l site b xs p u F thread d.
   exact (offer_by (SendCut.named_before (extra:=extra) (arms:=arms) raw V providers _ _ _ _ _ _ _ _ (JointFamilies.before_rows arms _ _ _ _ _ _ _ _ _ _ _ Gates))
-    (PushPlan.actual (extra:=extra) raw V providers) (fun _ _ _ _ _ _ proof => proof) i D c how j q r l site b xs p u F thread d
+    (PushPlan.actual (extra:=extra) raw V providers) _ (fun _ _ _ _ _ _ h => h) (fun _ _ _ _ _ _ proof => proof eq_refl) Return i D c how j q r l site b xs p u F thread d
     (PacketStep.push (extra:=extra) raw locate units relocate V providers library provide mark start first Gates i D c how)).
 Qed.
 

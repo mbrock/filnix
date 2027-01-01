@@ -11,10 +11,15 @@ Section PrivateRoots.
 Context {extra : list Values.ptr}.
 Section Return.
 Variable L : LinkedIR.links.
-Local Abbreviation E := (LinkedIR.E_link_roots extra L).
 Variable w : world.
 
-Theorem through_by origin inner F thread D src dst site j v o t m args :
+Definition closes (E : OpenIR.effect) := forall ge s xs m o t dst f,
+  L ge (site_name s) = Some (dst,f) -> fn_name f = site_name s ->
+  find_fn dst (site_name s) = Some (Semantics.Defined f) ->
+  LinkedIR.crossing E dst f s xs m o t -> E ge s xs m o t.
+
+Theorem through_effect E (Erase : LinkedIR.includes E (LinkedIR.E_link_roots extra L)) (Close : closes E)
+    origin inner F thread D src dst site j v o t m args :
   LinkedRows.environments L -> L src (site_name site) = Some (dst,call_function inner) ->
   fn_name (call_function inner) = site_name site -> find_fn dst (site_name site) = Some (Semantics.Defined (call_function inner)) ->
   fn_ret (call_function inner) = Abi.result_ret (site_result site) ->
@@ -35,19 +40,21 @@ Proof.
   destruct Enter as (_ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & Bytes & _ & Empty & _).
   destruct Given as [(fr & fuel & ir & K & ro & arr & Frame & Neg & Path & Stack & Final & _ & Clean & _) [Fit Typed]].
   assert (Effect : E src site (call_arguments inner) (call_memory inner) o t).
-  { refine (LinkedIR.compiled_return_roots extra _ _ _ _ _ _ _ _ _ Link Name Found _).
+  { refine (Close _ _ _ _ _ _ _ _ Link Name Found _).
     apply (proj2 (LinkedExact.identity_prefix E dst (call_function inner) site (call_arguments inner)
       (call_memory inner) o t Sig Conv)).
     exists fr,fuel,ir,o. split; [exact Frame|]. split; [exact Neg|]. split; [exact Path|].
     split; [exact Stack|]. split; [exact Final|]. split; [exact Clean|].
     destruct (Typed _ Sig) as [ys Packet]. destruct (site_result site),o; try contradiction; reflexivity. }
-  pose proof (LinkedRows.E_link_boundary_roots extra _ _ _ _ _ _ _ Envs Effect Bytes Empty Fit (Typed _ Sig)) as Bound.
+  pose proof (LinkedRows.E_link_boundary_roots extra _ _ _ _ _ _ _ Envs (Erase _ _ _ _ _ _ Effect) Bytes Empty Fit (Typed _ Sig)) as Bound.
   assert (Accepted : LinkedIR.accepted E src site (call_arguments inner) (call_memory inner) o t)
     by exact (conj Effect (fun _ => Bound)).
   pose proof (ThroughExit.refund w _ t [] t Account eq_refl (LinkedIR.lifetimes _ _ _ _ Bound)) as Paid.
   exact (conj Accepted (conj Paid (ExitHistory.returned w E _ _ _ _ _ _ _ Before Accepted Paid))).
 Qed.
 
+Local Abbreviation E := (LinkedIR.E_link_roots extra L).
+Definition through_by := through_effect E (fun _ _ _ _ _ _ h => h) (LinkedIR.compiled_return_roots extra L).
 Theorem through md origin inner F thread D src dst site j v o t m args :
   LinkedRows.environments L -> L src (site_name site) = Some (dst,call_function inner) ->
   fn_name (call_function inner) = site_name site -> find_fn dst (site_name site) = Some (Semantics.Defined (call_function inner)) ->

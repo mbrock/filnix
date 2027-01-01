@@ -305,12 +305,13 @@ Definition account := ImageExtended.entry_account files V L first.
 (** After cleanup, a caller that can reach local storage needs its saved
     rows and the sources of returned pointers. The induction must prove
     this receipt rather than assume it at the root. *)
-Definition receipt i D l site xs o t := let m := lc_mem l in
-  LinkedIR.accepted (LinkedIR.E_link_roots extra L) (env (files i)) site xs m o t /\
+Definition receipt_by E i D l site xs o t := let m := lc_mem l in
+  LinkedIR.accepted E (env (files i)) site xs m o t /\
   History.paid (active_world V i D) m t /\ (ImageExtended.needs files L i ->
   SelectLibraryLocals.scoped (SelectImportRoots.waiting_calls l site) m t /\ identities t /\
   (forall a, InitialCaps.ordinary t (m_aux t a)) /\
   match o with Ret x => words t [x] | Rets ys => words t ys | RetVoid => True | _ => False end).
+Definition receipt := receipt_by (LinkedIR.E_link_roots extra L).
 
 (** For a checked packet call, the function header must point to the
     public adapter and its private body word must select the checked body.

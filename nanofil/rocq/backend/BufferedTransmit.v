@@ -28,7 +28,8 @@ Variable relocate : id -> string -> option Z.
 Let provider := DirectManifest.owner providers.
 Let files := NextChoice.image raw provider V.
 Let L := NextChoice.links files provider.
-Let E := LinkedIR.E_link_roots extra L.
+Variable E : OpenIR.effect.
+Hypothesis Erase : LinkedIR.includes E (LinkedIR.E_link_roots extra L).
 Variable i : id.
 Variable D : footprint.
 Variable how : BufferedOrigin.binding.
@@ -50,13 +51,13 @@ Hypothesis Send : SelectLibrarySpan.send_pc (code A) n tag args entry = Some sen
 Variable start : id.
 Variable first : function_call.
 Variable evidence : @SendCut.evidence count.
-Hypothesis Ordinary : SendCut.ordinary (extra:=extra) raw V providers evidence.
+Hypothesis Ordinary : SendCut.ordinary_by raw V providers E evidence.
 
 Definition answer c l u b xs F childD j (v : machine) :=
       SelectCrossProtect.slots_at (BufferedOrigin.lender c) v /\ exists o t,
       let child := invoke b xs (lc_mem l) u k in
       PacketRoot.packet_delivery E (fun K => SelectFramedSafety.returned_slots (rebind w childD) F child v K t)
-        F (rebind w childD) (env (files j)) child k v o t /\ Joint.receipt (extra:=extra) raw V providers i D l site xs o t.
+        F (rebind w childD) (env (files j)) child k v o t /\ Joint.receipt_by raw V providers E i D l site xs o t.
 
 Definition sent c l u b xs F childD := exists j, provider n = Some j /\
   JointInvariant.remote_by (extra:=extra) (JointFamilies.ptr arms) raw locate units relocate V providers start first evidence i D how c p generic_line u
@@ -99,7 +100,7 @@ Qed.
 
 Theorem adapter library provide marks
     (G : SendCut.named (extra:=extra) (arms:=arms) raw V providers locate units relocate library provide marks start first)
-    (Return : JointFamilies.PReturn (extra:=extra) raw locate units relocate V providers start first)
+    (Return : JointFamilies.packet_return (extra:=extra) raw locate units relocate V providers start first E)
     (Pop : JointFamilies.Pop (extra:=extra) raw V providers) c l u b xs F thread childD :
   JointFamilies.PacketRow (extra:=extra) raw locate units relocate V providers start first i D c how ->
   CallerCut.cut (extra:=extra) raw V providers i D how c l site xs ->
@@ -108,7 +109,7 @@ Theorem adapter library provide marks
 Proof.
   intros Child Cut Ask Push. refine (transmit _ _ _ _ _ _ _ _ Ask Push _).
   intros j q r. exact (PacketNamed.offer_by (extra:=extra) raw locate units relocate V providers library provide marks start first
-    Return Pop G evidence Ordinary i D c how j q r l site b xs p u F thread childD Child Cut Ask).
+    Pop G evidence E Erase Ordinary Return i D c how j q r l site b xs p u F thread childD Child Cut Ask).
 Qed.
 End Send.
 End PrivateRoots.

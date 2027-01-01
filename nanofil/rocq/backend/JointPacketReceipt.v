@@ -10,7 +10,7 @@ From Backend Require BufferedOrigin BufferedEvent PacketRoot JointFamilies Direc
   ViewTransport LinkedIR LinkedExact LinkedRows ThroughPacket ExitHistory PacketManifest NextBranch LinkedPacket
   MarkCall MarkRoute Ownership LibraryOffer.
 From Backend Require Import SelectFamilies Amd64Compiled.
-From Backend Require JointReceipt PacketStatic.
+From Backend Require JointReceipt PacketStatic ColdProduce ColdLinked.
 Section PrivateRoots.
 Context {extra : list Values.ptr}.
 Section Image.
@@ -69,7 +69,8 @@ Qed.
 (** The physical argument cells agree with the provider's fixed
     prefix. The caller can therefore accept the adapter's result
     without converting any of those arguments. *)
-Theorem packet : JointFamilies.PReturn (extra:=extra) raw locate units relocate V providers start first.
+Theorem packet_by E (Erase : LinkedIR.includes E (LinkedIR.E_link_roots extra L)) (Close : ThroughPacket.closes L E) :
+  JointFamilies.packet_return (extra:=extra) raw locate units relocate V providers start first E.
 Proof.
   intros i D c how j q p u site b xs m F thread d r v k child Envs Scan
     (_ & _ & _ & _ & _ & _ & _ & Space & Within & _) _ _ _ (Link & _ & Found & Label & _) Ask (o & last & Done) Full.
@@ -89,16 +90,20 @@ Proof.
   assert (Adapter : PacketRoot.adapter child = true).
   { unfold PacketRoot.adapter,child. cbn [call_function call_label invoke]. rewrite Var,Label,Name,String.eqb_refl. reflexivity. }
   assert (Pc : SelectReturn.caller_pc (call_machine child) = k) by exact (eq_trans (proj1 Enter) Cont).
-  unfold PacketDriver.result,SharedExit.at_label,BufferedOrigin.fixed_buffer in Done. rewrite Adapter,Bool.andb_false_r,Pc in Done. destruct Done as [Result Book].
+  unfold SharedExit.at_label_by,BufferedOrigin.fixed_buffer in Done. rewrite Adapter,Bool.andb_false_r,Pc in Done. destruct Done as [Result Book].
   pose proof (ViewTransport.packet_returned V d j i _ _ _ _ _ _ _ Result) as Report.
   unfold PacketRoot.result in Report. rewrite Adapter in Report.
   unfold buffer_args in Len. rewrite length_map in Len.
   pose proof (LinkedExact.converted _ _ _ _ _ Len (LinkedExact.equal_result _ _ _ Ret Code)
     (LinkedPacket.wire _ _ _ _ _ _ _ Same Cells)) as Conv.
-  destruct (ThroughPacket.through_by (extra:=extra) L w (BufferedOrigin.lender c) child F thread d (env (files i)) (env (files j)) site k v o last m _
+  destruct (ThroughPacket.through_effect (extra:=extra) L w E Erase Close (BufferedOrigin.lender c) child F thread d (env (files i)) (env (files j)) site k v o last m _
     Envs Link Name Found Ret Conv Roots Room Slots Base Loan Valid Enter Survive Reg (ExitHistory.begin _ _ m) (Book k eq_refl) Report)
     as (Delivery & Accepted & Paid & _).
   exists o,last. exact (conj Delivery (conj Accepted Paid)).
 Qed.
+Corollary packet : JointFamilies.PReturn (extra:=extra) raw locate units relocate V providers start first.
+Proof. exact (packet_by _ (fun _ _ _ _ _ _ h => h) (LinkedIR.compiled_return_roots extra L)). Qed.
+Corollary framed_packet : JointFamilies.packet_return (extra:=extra) raw locate units relocate V providers start first (ColdLinked.framed extra L).
+Proof. exact (packet_by _ (ColdLinked.linked extra L) (ColdProduce.compiled extra L)). Qed.
 End Image.
 End PrivateRoots.

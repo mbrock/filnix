@@ -231,7 +231,7 @@ Proof.
     - intros e send Label Send gpc v Line Size Quiet0 Limit Mem Page Range Floor Aligned Import Next0.
       destruct Route as [[_ Checked]|(r & key & g & _ & _ & _ & _ & _ & Symbol & Away & _)].
       + apply as_tree. rewrite Policy.
-        refine (JointGetter.visit (extra:=extra) (pointer:=JointFamilies.ptr arms) raw units V providers locate relocate i D site0 sig e send All Checked
+        refine (JointGetter.visit (extra:=extra) (pointer:=JointFamilies.ptr arms) raw units V providers locate relocate effect i D site0 sig e send All Checked
           ltac:(fold provider files A; rewrite Listing; exact Label) ltac:(fold provider files A; rewrite Listing; exact Send)
           root first Offer Linker Services c how result (cuts os md) rel evidence B atcall v obj (Get _ name v) Listing Outside Import Pin
           Line Size Quiet0 Limit Mem Page Range Floor _).

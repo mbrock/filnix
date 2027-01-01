@@ -161,7 +161,9 @@ Qed.
 Lemma bindings : Gates -> binding_ok.
 Proof. intro G. exact (bindings_before (before_rows G)). Qed.
 Definition DReturn := forall i D c how, Returns.Direct (extra:=extra) raw locate units relocate V providers start first i D c how.
-Definition PReturn := forall i D c how, Returns.Packet (extra:=extra) raw locate units relocate V providers start first i D c how.
+Definition packet_return effect := forall i D c how,
+  Returns.packet_by (extra:=extra) raw locate units relocate V providers start first i D c how effect.
+Definition PReturn := packet_return (LinkedIR.E_link_roots extra L).
 Definition GetOffer := forall i D c how, Returns.Offer (extra:=extra) raw locate units relocate V providers start first i D c how.
 Definition GetVisit := forall i D c how, Returns.Visit (extra:=extra) raw locate units relocate V providers start first i D c how.
 Definition Pop := forall i D c l site xs o t, Locals.suspended (extra:=extra) raw V providers i D c l site xs ->

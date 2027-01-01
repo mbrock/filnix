@@ -96,7 +96,7 @@ Proof.
   destruct (FixedSend.adapter (extra:=extra) raw units V providers locate relocate i D site sig entry send Built Check (Load i site sig)
     At Send start first library provide marks G Return Pop c l u b xs F thread childD Cut Ask (conj Bound (conj (proj1 Range) Page)))
     as (j & Owner & Remote).
-  refine (JointGetter.transfer (extra:=extra) (pointer:=JointFamilies.ptr arms) raw units V providers locate relocate i D start first Linked Services c BufferedOrigin.ordinary
+  refine (JointGetter.transfer (extra:=extra) (pointer:=JointFamilies.ptr arms) raw units V providers locate relocate E i D start first Linked Services c BufferedOrigin.ordinary
     result cut rep (PushPlan.actual (extra:=extra) raw V providers) A l p u _ _ _ _ (PushPlan.actual (extra:=extra) raw V providers) Call _ Remote (fun r => r) _).
   - exact (access l u obj dest Honest Lower Header Pin Range Low).
   - intros v [_ (o & t & Packet & Receipt)]. apply Next.

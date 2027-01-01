@@ -10,7 +10,7 @@ From Backend Require Import Asm Layout Amd64Machine Amd64Flow Amd64Procedure Amd
 From Backend Require BufferedOrigin BufferedGetter DirectManifest NextChoice PacketDriver SelectReturn
   LinkedRows LinkedIR SelectFramedSafety SelectCrossProtect PacketRoot SelectLibrary History StackWindow
   ImagePolicy Push Joint PacketManifest.
-From Backend Require JointInvariant GetterCut.
+From Backend Require JointInvariant GetterCut SharedExit.
 Import ListNotations.
 Local Open Scope string_scope.
 Section PrivateRoots.
@@ -49,17 +49,21 @@ Definition Direct := forall j q p u site b xs m F thread d name v,
   returned j d child v -> StackWindow.full (BufferedOrigin.lender first) v ->
   SelectCrossProtect.slots_at (BufferedOrigin.lender c) v /\ exists o t,
     SelectFramedSafety.delivered_open_with E F (rebind w d) (env (files j)) child k v o t /\ paid site xs m o t.
-Definition Packet := forall j q p u site b xs m F thread d r v,
+Definition returned_by effect j d child v := exists o last,
+  SharedExit.at_label_by (ir_runs effect) effect (active_world V j d) (env (files j)) child child
+    (Returned (SelectReturn.caller_pc (call_machine child))) v o last.
+Definition packet_by effect := forall j q p u site b xs m F thread d r v,
   let k := address_of (addr A) (S p) in let child := invoke b xs m u k in
   LinkedRows.environments L -> PacketManifest.providers_ok raw units V providers locate relocate = true ->
   entry i D c how -> entry j d child BufferedOrigin.ordinary ->
   getter_route files locate i j r (site_name site) -> defines_packet (files j) site -> generic_route L A (files j) site b q ->
   (SelectLibrary.generic_ask w (program A) (addr A) (table A) c site b xs m p u F thread d \/
     (BufferedOrigin.buffered c = true /\ BufferedOrigin.generic_ask w (program A) (addr A) (table A) c how site b xs m p u F thread d)) ->
-  returned j d child v -> StackWindow.full (BufferedOrigin.lender first) v ->
+  returned_by effect j d child v -> StackWindow.full (BufferedOrigin.lender first) v ->
   SelectCrossProtect.slots_at (BufferedOrigin.lender c) v /\ exists o t,
-    PacketRoot.packet_delivery E (fun K => SelectFramedSafety.returned_slots (rebind w d) F child v K t)
-      F (rebind w d) (env (files j)) child k v o t /\ paid site xs m o t.
+    PacketRoot.packet_delivery effect (fun K => SelectFramedSafety.returned_slots (rebind w d) F child v K t)
+      F (rebind w d) (env (files j)) child k v o t /\ LinkedIR.accepted effect (env A) site xs m o t /\ History.paid w m t.
+Definition Packet := packet_by E.
 Definition requested j n x u receive := getter_request files w c i j n x u receive \/
   (x = ins0 "call" [plt (getter_symbol (name_text n))] /\ BufferedGetter.request files w c how i j n u receive).
 Definition Offer := forall j q p x u n receive,
