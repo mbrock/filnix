@@ -105,8 +105,7 @@ index 8ab96601..b79bd450 100644
      bool time_phases = false;
      bool time_json = false;
      bool strict_std = false;
-@@ -1133,6 +1137,10 @@ Options parse_args(int argc, char** argv) {
-             else if (l == "assembler-with-cpp") o.lang = Options::Lang::AsmCpp;
+@@ -1321,4 +1325,8 @@
              else option_error("'-x %s': expected c, c++, assembler or assembler-with-cpp", l.c_str());
          } else if (a == "--emit-ir") o.emit_ir = true;
 +        else if (a == "--emit-ptr-ir") o.emit_ptr_ir = o.emit_ir = true;
@@ -115,18 +114,15 @@ index 8ab96601..b79bd450 100644
 +        else if (a == "--pizlo-object") o.pizlo_stack = o.pizlo_object = o.link.pie = true;
          else if (a.starts_with("-I") && (a.size() > 2 || i + 1 < argc))
              o.include_dirs.push_back(a.size() > 2 ? a.substr(2) : String(argv[++i]));
-         else if (a.starts_with("--embed-dir=") || a.starts_with("--embed-directory=")
-@@ -3369,6 +3377,10 @@ int compile(Options& opt, Vec<Unit>* units, const char* object) {
-         emitters = Plugin::with_hook(lx.plugins_used, true);
-     Plugin::whole_program = !object;
+@@ -3883,4 +3891,8 @@
      parse_setup.main_optional = opt.assembly || object || opt.reactor;
+ #endif
 +    if (opt.pizlo_stack && opt.link.glibc_bridge)
 +        Ftl::fatal("-fdlopen is incompatible with checked pointers");
 +    parse_setup.keep_ptr = opt.emit_ptr_ir || opt.pizlo_stack;
 +    parse_setup.pizlo_stack = opt.pizlo_stack;
      Program prog = parse(lx, user_start, cxx);
      if (opt.test_crash == 1) raise(SIGSEGV);
-     if (opt.test_crash == 2) Ftl::fatal("internal: a check failed (--test-crash=internal)");
 @@ -3454,11 +3466,11 @@ int compile(Options& opt, Vec<Unit>* units, const char* object) {
  
      IR::LowerOptions lo;
@@ -142,15 +138,15 @@ index 8ab96601..b79bd450 100644
      Vec<String> unit_names;
      if (units && units->size() > 1) {
          String cwd = current_dir();
-@@ -3474,10 +3486,28 @@ int compile(Options& opt, Vec<Unit>* units, const char* object) {
-     Vec<IR::UndefinedUse> undefined_uses;
-     lo.undefined = &undefined_uses;
-     lo.link = !opt.assembly;
+@@ -4014,4 +4026,5 @@
+     if (Cuda::device()) lo.link = false;
+ #endif
 +    lo.keep_ptr = opt.emit_ptr_ir || opt.pizlo_stack;
      static const Program* linked = nullptr;
      linked = &prog;
-     if (!dropped_members.empty()) IR::undefined_vars_hook = [] { link_again(*linked, {}); };
-     IR::Module mod = IR::lower(prog, lo);
+@@ -4022,4 +4035,21 @@
+     if (Cuda::on()) finish_host_pass(opt, mod, deps, system_deps, !emitters.empty());
+ #endif
 +    if (opt.pizlo_stack) {
 +        if (opt.emit_ptr_ir) fatal("--pizlo-stack: use --emit-ir to inspect the instrumented program");
 +        // A macro can hide an archive reference from source_names. Retry
@@ -170,7 +166,6 @@ index 8ab96601..b79bd450 100644
 +    }
      if (opt.pgo != Options::Pgo::None) {
          String path = opt.profile.empty() ? opt.output + ".ftlprof" : opt.profile;
-         if (String cwd = current_dir(); !path.starts_with("/") && !cwd.empty()) path = cwd + "/" + path;
 @@ -3532,12 +3562,13 @@ int compile(Options& opt, Vec<Unit>* units, const char* object) {
      co.stack_protector = Ftl::stack_protector;
      co.frame_pointer = opt.link.frame_pointer;
@@ -207,10 +202,9 @@ index 7254e95..f1ebc2f 100644
      };
      RareBox<Rare> rare;
  
-@@ -761,9 +762,32 @@ inline MethodList::AllIter MethodList::All::begin() const {
- 
+@@ -800,4 +801,26 @@
  inline bool const_lref_obj(const Func* f) { return f->const_method && !f->vol_method; }
- 
+
 +// Tree and glob helpers retain application pointers and call user callbacks.
 +inline bool pizlo_callbacks(StringView name) {
 +    return name.starts_with("__pz_checked_") || name.starts_with("__ftl_ts_") ||
@@ -233,13 +227,14 @@ index 7254e95..f1ebc2f 100644
 +    return "__pz_checked_" + String(name);
 +}
 +
- struct Program {
+ #if FTLC_CUDA
+ #include "cuda/front/program.h"
+@@ -808,4 +831,5 @@
      Vec<Func*> funcs;
      Vec<Var*> globals;
 +    UnorderedSet<const Var*> runtime_data;
      Vec<Var*> global_aliases;
      Vec<Pair<Func*, Var*>> weak_addrs;
-     Vec<Pair<Var*, u32>> section_vars;
 diff --git a/src/front/parse_decls.cpp b/src/front/parse_decls.cpp
 index b51d2c2..0904ac1 100644
 --- a/src/front/parse_decls.cpp
@@ -290,8 +285,7 @@ diff --git a/src/front/parser.cpp b/src/front/parser.cpp
 index 54d8572..df339eb 100644
 --- a/src/front/parser.cpp
 +++ b/src/front/parser.cpp
-@@ -95,6 +95,90 @@ Program Parser::run() {
-             prog_.globals.erase(it), prog_.globals.push_back(g);
+@@ -165,4 +165,88 @@
      if (diag_errors()) diag_finish();
      prog_.roots.push_back(rt(HookId::rt_exit));
 +    if (parse_setup.pizlo_stack) {
@@ -380,20 +374,17 @@ index 54d8572..df339eb 100644
 +    }
      if (!target_start_hook.empty() && runtime_func(target_start_hook))
          prog_.roots.push_back(rt(target_start_hook));
-     if (profiling)
 diff --git a/src/front/parser.h b/src/front/parser.h
 index c879d0d..3c27e22 100644
 --- a/src/front/parser.h
 +++ b/src/front/parser.h
-@@ -21,6 +21,8 @@ struct ParseSetup {
-     const Vec<u8>* unit_langs = nullptr;
+@@ -31,4 +31,6 @@
      usize c_lib_begin = 0, c_lib_end = 0;
      bool main_optional = false;
 +    bool keep_ptr = false;
 +    bool pizlo_stack = false;
  };
  extern ParseSetup parse_setup;
- 
 diff --git a/src/front/parser_impl.h b/src/front/parser_impl.h
 index 68ee827..27a9040 100644
 --- a/src/front/parser_impl.h
@@ -483,8 +474,7 @@ index 0e6cd38..8d358a2 100644
      usize nslots = extra;
      for (usize j = 0; j < extra; ++j) {
          const Type* t = args[fixed + j]->ty;
-@@ -430,6 +435,9 @@ Vec<Expr*> Parser::pack_varargs(Vec<Expr*> args, usize fixed, SrcLoc loc) {
-             ++at;
+@@ -451,4 +456,7 @@
          } else if (x->ty->is_float()) {
              seq = comma(seq, assign(pun(deref(cast(addr_of(slot), ptr(double_type)), loc)), cast(x, double_type)));
 +        } else if (parse_setup.keep_ptr && x->ty->is_ptr()) {
@@ -492,7 +482,6 @@ index 0e6cd38..8d358a2 100644
 +            seq = comma(seq, assign(pun(deref(cast(addr_of(slot), ptr(x->ty)), loc)), x));
          } else if (x->ty->is_scalar()) {
              seq = comma(seq, assign(slot, cast(x, long_type)));
-         } else if (x->ty->is_struct() && (x->ty->size <= 8 || !cxx())) {
 diff --git a/src/front/sema_funcptr.cpp b/src/front/sema_funcptr.cpp
 index 3340ce44..85afbb95 100644
 --- a/src/front/sema_funcptr.cpp
@@ -547,47 +536,44 @@ index 3340ce44..85afbb95 100644
      Func* d = internal_func(name, fty->base, ps);
      d->ty->variadic = fty->variadic && !wrapper;
      d->hidden = sret ? 1 : 0;
-@@ -997,7 +1014,8 @@ Expr* Parser::call_dispatcher(Func* d, Expr* fp, Vec<Expr*> a, SrcLoc loc) {
-         pre = assign(var_ref(t, loc), fp);
-         fp = var_ref(t, loc);
-     }
+@@ -1121,5 +1138,6 @@
+     a.insert(a.begin() + (d->fp_id - d->hidden), id);
+ #else
 -    a.insert(a.begin() + (d->fp_id - d->hidden), cast(fp, long_type));
 +    Type* target = d->params[d->fp_id]->ty;
 +    a.insert(a.begin() + (d->fp_id - d->hidden), target == long_type ? cast(fp, long_type) : un(ExprKind::Cast, target, fp));
+ #endif
      Expr* c = call_func(d, std::move(a), loc);
-     if (!pre) return c;
-     if (c->kind != ExprKind::Comma) {
-@@ -1849,7 +1867,7 @@ bool Parser::build_fn_dispatchers() {
-         for (auto& [k, fs] : addr_taken_)
+@@ -2015,5 +2033,5 @@
              if (auto f = find_if(fs, [](Func* f) { return !f->cls || f->is_static; }); f != fs.end())
                  by_bare[bare(visible_func_type(*f))].push_back(k);
 -    if (peek().kind == Tok::Eof) changed |= build_fp_wide();
 +    if (!parse_setup.pizlo_stack && peek().kind == Tok::Eof) changed |= build_fp_wide();
      changed |= build_callbacks();
      bool cands_checked = false;
-     auto data_sigs = fp_to_data_ ? fp_cast_from_.find(String()) : fp_cast_from_.end();
-@@ -1864,8 +1882,10 @@ bool Parser::build_fn_dispatchers() {
-             info.sk = sig_key(&t);
-         }
+@@ -2048,5 +2066,7 @@
          const String& sk = info.sk;
+ #if !FTLC_CUDA
 -        bool open = info.noproto || (!info.wrapper && !info.fty->variadic && fp_open_.contains(sk));
--        bool data_in = !info.wrapper && data_sigs != fp_cast_from_.end() && data_sigs->second.contains(sk);
 +        bool checked = key.starts_with("Z:");
 +        bool open = (!parse_setup.pizlo_stack || (checked && !mfp_bases_.contains(sk))) &&
 +                    (info.noproto || (!info.wrapper && !info.fty->variadic && fp_open_.contains(sk)));
+ #endif
+ #if FTLC_CUDA
+@@ -2057,5 +2077,5 @@
+         bool data_in = !info.wrapper && among(data_keys);
+ #else
+-        bool data_in = !info.wrapper && data_sigs != fp_cast_from_.end() && data_sigs->second.contains(sk);
 +        bool data_in = !parse_setup.pizlo_stack && !info.wrapper && data_sigs != fp_cast_from_.end() && data_sigs->second.contains(sk);
+ #endif
          if (open) {
-             if (fp_cands_.size() != func_by_id_.size()) {
-                 usize from = fp_cands_.size();
-@@ -1942,7 +1962,7 @@ bool Parser::build_fn_dispatchers() {
-             return upcast(v, cls);
-         };
+@@ -2138,5 +2158,5 @@
          auto& cls = wrapper_users_[info.wrapper ? wrap_key(info.fty) : sk];
+ #if !FTLC_CUDA
 -        bool from_data = asm_code_addrs_ || loads_libraries() || fp_raw_.contains(sk);
 +        bool from_data = !parse_setup.pizlo_stack && (asm_code_addrs_ || loads_libraries() || fp_raw_.contains(sk));
-         bool data_other = data_in && any_of(fp_data_fns_, [&](Func* f) { return vt_key(visible_func_type(f)) != sk; });
-         usize to_wide = open ? !fp_wide_fns_.empty() : data_other ? 2 + fp_data_fns_.size() : 0;
-         if (info.built_fns == fns.size() && info.built_cls == cls.size() && info.built_raw == from_data
+ #endif
+ #if FTLC_CUDA
 @@ -1974,7 +1994,8 @@ bool Parser::build_fn_dispatchers() {
          usize args_end = id_last ? d->fp_id : d->params.size();
          Var* idv = d->params[d->fp_id];
@@ -731,10 +717,9 @@ diff --git a/src/front/sema_overload.cpp b/src/front/sema_overload.cpp
 index ffbb1e3..add3912 100644
 --- a/src/front/sema_overload.cpp
 +++ b/src/front/sema_overload.cpp
-@@ -724,6 +724,11 @@ Func* Parser::declare_func_impl(u32 name, Type* ty, SrcLoc loc, Vec<Var*>& param
-                         overload_index_.erase(head);
-                         return nf;
-                     }
+@@ -857,4 +857,9 @@
+                 }
+ #endif
 +                // Native C can merge declarations that use the same registers.
 +                // A checked dispatcher needs the definition's actual signature.
 +                if (parse_setup.pizlo_stack && !cxx() && !in_runtime() && !f->runtime &&
@@ -742,7 +727,6 @@ index ffbb1e3..add3912 100644
 +                    fatal(loc, "--pizlo-stack: incompatible declarations of '{}'", interner().name(name));
                  if (!cxx() && tu_main_lines_ && !in_runtime() && !ty->noproto && !f->ty->noproto
                      && !ty->variadic && !f->ty->variadic && (f->link || f->ty->params.size() != ty->params.size())
-                     && !tu_funcs_.contains(f) && same_register_classes(f->ty, ty)) {
 diff --git a/src/ir/ir.h b/src/ir/ir.h
 index 72c9d0f..e79067f 100644
 --- a/src/ir/ir.h
@@ -772,15 +756,13 @@ index 72c9d0f..e79067f 100644
      X(Br) X(CondBr) X(Switch) X(Ret) X(Unreachable)
  
  enum class Op : u8 {
-@@ -839,6 +841,8 @@ struct Global {
-     bool tls = false;
-     bool lazy_guard = false;
-     bool readonly = false;
+@@ -951,4 +953,6 @@
+     Cuda::FileOf of{};
+ #endif
 +    bool runtime_data = false;
 +    bool code_token = false;
      struct Reloc {
          u32 offset;
-         i32 string_index;
 @@ -882,6 +886,7 @@ struct Module {
      bool avx512 = false;
      u64 isa = 0;
@@ -855,15 +837,13 @@ index eb8d2489..c106a96c 100644
      Function* f_ = nullptr;
      Func* src_ = nullptr;
      Vec<Pair<Inst*, String>> ub_sites_;
-@@ -775,7 +789,7 @@ class Lowerer {
-                     irf->arg_pieces.push_back(
+@@ -807,5 +821,5 @@
                          {static_cast<u8>(i), u8(max<u32>(p->align, 8)), rp});
              }
 -        if (f->va) irf->params.push_back(Ty::I64);
 +        if (f->va) irf->params.push_back(abi_ty(f->va->ty));
-         irf->is_runtime = f->runtime;
-         irf->c_runtime = f->c_runtime;
-         irf->grows = f->runtime && f->name && (f->name == prog_.vec_grow[0] || f->name == prog_.vec_grow[1]);
+ #if FTLC_CUDA
+         if (Cuda::device()) [[unlikely]] device_function(f, irf);
 @@ -871,7 +885,7 @@ class Lowerer {
      }
      Inst* global_addr(i64 id) {
@@ -882,14 +862,12 @@ index eb8d2489..c106a96c 100644
          a->imm = size ? size : 1;
          a->set_align(align ? align : 1);
          entry_->insert_at(alloca_count_++, a);
-@@ -1089,6 +1103,7 @@ class Lowerer {
-     Inst* load(const Type* t, Inst* addr, u8 tb = TbaaAny, bool vol = false) {
+@@ -1143,4 +1157,5 @@
          if (barrier_access(t, vol)) {
              Ty ft = t->kind == TypeKind::Double ? Ty::F64 : t->kind == TypeKind::Float ? Ty::F32 : Ty::I64;
 +            if (typed_ptr(t)) ft = Ty::Ptr;
              Inst* r = asm_op(AsmOp::AtomicLoad, access_width(t), {iconst(0, Ty::I64), addr}, ft);
              if (ft == Ty::F64) return r;
-             if (ft == Ty::F32) return emit(Op::FExt, Ty::F64, {r});
 @@ -1096,7 +1111,7 @@ class Lowerer {
          }
          if (t->vol || vol) asm_barrier({addr});
@@ -945,15 +923,13 @@ index eb8d2489..c106a96c 100644
      }
      void asm_barrier(InitList<Inst*> addrs) {
          Inst* bar = emit(Op::Syscall, Ty::I64, addrs);
-@@ -2655,7 +2671,7 @@ class Lowerer {
-         switch (e->kind) {
+@@ -2854,5 +2870,5 @@
              case ExprKind::Var:
                  if (e->var->weak_undef) [[unlikely]]
 -                    return iconst(0, ptr_ty);
 +                    return iconst(0, addr_ty_);
                  if (e->var->undefined && !names_statics(e->var->ty)) [[unlikely]]
                      refs_.undefined.push_back(e->var);
-                 return e->var->global ? var_addr(e->var) : var_slot(e->var);
 @@ -2668,7 +2684,7 @@ class Lowerer {
              case ExprKind::Str: {
                  refs_.strings.push_back(i32(e->ival));

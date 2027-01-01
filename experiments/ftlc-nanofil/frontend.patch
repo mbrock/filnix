@@ -51,11 +51,13 @@ Match glibc's SIG_IGN value and reserve the same space for jmp_buf.
  };
 --- a/src/front/ast.h
 +++ b/src/front/ast.h
-@@ -437,3 +437,3 @@
-     static constexpr u8 closure_const = 8;
+@@ -439,5 +439,5 @@
+     static constexpr u8 grid_constant = 16;
+ #endif
 -    bool global = false;
 +    bool global : 1 = false, filc_data : 1 = false, filc_local : 1 = false;
      bool tls = false;
+     bool tls_dyn = false;
 @@ -720,3 +720,4 @@
      struct Rare {
 +        Var* filc_symbol = nullptr;
@@ -174,20 +176,22 @@ Match glibc's SIG_IGN value and reserve the same space for jmp_buf.
              if (Expr* e = sprintf_call(args, loc, n)) return e;
 --- a/src/ir/ir.h
 +++ b/src/ir/ir.h
-@@ -8,3 +8,4 @@
+@@ -12,4 +12,5 @@
+ #endif
  #include "arch/x64/isa_bits.h"
 +namespace Ftl { struct Func; struct Expr; }
 
  namespace Ftl::IR {
-@@ -180,5 +181,5 @@
-     bool call_copy : 1 = false;
-     bool musttail : 1 = false;
+@@ -213,5 +214,5 @@
+ #if FTLC_CUDA
+ #else
 -    bool spare : 1 = false;
 +    bool pointer_mem : 1 = false;
      bool fresh = false;
      bool lifetime = false;
-@@ -445,4 +446,7 @@
+@@ -518,6 +519,9 @@
      ThinVec<u8> no_capture;
+ #endif
 -    void* code = nullptr;
 -    void* memo = nullptr;
 +    // Only the native backend uses code and memo. Fil-C emission returns
@@ -196,6 +200,7 @@ Match glibc's SIG_IGN value and reserve the same space for jmp_buf.
 +    union { void* code = nullptr; const Func* source; };
 +    union { void* memo = nullptr; VariadicCalls* variadic_calls; };
      i64 text_pos = -1, table_pos = -1;
+ #if !FTLC_CUDA
 --- a/src/ir/lower.cpp
 +++ b/src/ir/lower.cpp
 @@ -479,3 +479,4 @@
@@ -225,9 +230,12 @@ Match glibc's SIG_IGN value and reserve the same space for jmp_buf.
          s->mem = mem_ty(t);
 +        s->pointer_mem = t->kind == TypeKind::Ptr;
          s->tbaa = tb;
-@@ -1119,2 +1122,2 @@
+@@ -1306,5 +1316,5 @@
+                 store(p->ty->kind == TypeKind::Ref ? ref_word() : p->ty, slots_[p->id], args[i]);
+ #else
 -            store(p->ty->kind == TypeKind::Ref ? ref_word() : p->ty, slots_[p->id], args[i]);
 +            store(p->ty->kind == TypeKind::Ref ? Types::char_ptr_type : p->ty, slots_[p->id], args[i]);
+ #endif
          }
 @@ -3220,2 +3229,6 @@
                  c->callee = callee;
@@ -254,20 +262,26 @@ Match glibc's SIG_IGN value and reserve the same space for jmp_buf.
          } else if (a == "--emit-ir") o.emit_ir = true;
 +        else if (a == "--emit-filc") o.emit_ir = o.filc = true;
          else if (a.starts_with("-I") && (a.size() > 2 || i + 1 < argc))
-@@ -3140,2 +3143,3 @@
+@@ -3883,4 +3886,5 @@
      parse_setup.main_optional = opt.assembly || object || opt.reactor;
+ #endif
 +    parse_setup.filc = opt.filc;
      Program prog = parse(lx, user_start, cxx);
-@@ -3201,3 +3205,3 @@
-     }
+     if (opt.test_crash == 1) raise(SIGSEGV);
+@@ -3963,5 +3967,5 @@
+     if (!prog.main && !Cuda::device())
+ #else
 -    if (!prog.main)
 +    if (!prog.main || opt.filc)
+ #endif
      {
-@@ -3234,2 +3238,7 @@
-     IR::Module mod = IR::lower(prog, lo);
+@@ -4022,4 +4026,9 @@
+     if (Cuda::on()) finish_host_pass(opt, mod, deps, system_deps, !emitters.empty());
+ #endif
 +    if (opt.filc) {
 +        if (cxx || !opt.assembly || opt.opt_level) fatal("Fil-C emission requires C, -S and -O0");
 +        IR::emit_filc(mod, prog);
 +        return 0;
 +    }
      if (opt.pgo != Options::Pgo::None) {
+         String path = opt.profile.empty() ? opt.output + ".ftlprof" : opt.profile;

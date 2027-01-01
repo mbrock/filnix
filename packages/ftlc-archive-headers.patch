@@ -8,29 +8,24 @@
      String defs, undefs;
      bool c_before_c23 = false, gnu89_inline = false, zmm = false;
      u8 contracts = 0;
-@@ -2140,6 +2141,10 @@
-     if (u.quote_count) put_field(out, "quotedirs", std::to_string(u.quote_count));
+@@ -2504,4 +2505,8 @@
      put_field(out, "predefs", u.predefs);
      for (const String& h : u.headers) put_field(out, "header", h);
 +    for (const auto& [path, text] : u.snapshots) {
 +        put_field(out, "snapshot-path", path);
 +        put_field(out, "snapshot-text", text);
 +    }
-     put_field(out, "defs", u.defs), put_field(out, "undefs", u.undefs);
-     put_field(out, "source", u.src);
-     return out;
-@@ -2191,6 +2196,8 @@
-         else if (key == "predefs") u.predefs = std::move(v);
+ #if FTLC_CUDA
+     if (!host) put_field(out, "defs", u.defs), put_field(out, "undefs", u.undefs);
+@@ -2573,4 +2578,6 @@
          else if (key == "source") u.src = std::move(v);
          else if (key == "header") u.headers.push_back(std::move(v));
 +        else if (key == "snapshot-path") u.snapshots.emplace_back(std::move(v), "");
 +        else if (key == "snapshot-text" && !u.snapshots.empty()) u.snapshots.back().second = std::move(v);
          else if (key == "defs") u.defs = std::move(v), u.summarized = true;
          else if (key == "undefs") u.undefs = std::move(v);
-     }
-@@ -2361,8 +2368,19 @@
-                 Ftl::target_name().c_str()
-             );
+@@ -2813,6 +2820,17 @@
+ #else
          static UnorderedMap<String, u64> hashes;
 +        for (auto& [path, text] : u.snapshots) {
 +            u64 hash = Ftl::fnv1a(text);
@@ -47,7 +42,6 @@
 +            if (saved != archived_headers.end() && saved->second.contains(std::strtoull(h.c_str(), nullptr, 16))) continue;
              auto [it, fresh] = hashes.try_emplace(file, 0);
              if (fresh && !file_exists(file))
-                 Ftl::fatal("'%s' was compiled with '%s', which is gone: compile it again", what.c_str(), file.c_str());
 @@ -2455,10 +2473,24 @@
          const Unit& u = units[k];
          own[k] = u.predefs;
@@ -75,8 +69,7 @@
          String forced = take_forced_includes(own[k]);
          IncludeFiles inc{u.include_dirs, u.quote_count};
          resolve_forced(forced, inc, u.cxx);
-@@ -3414,9 +3446,12 @@
-             for (const String& h : *list)
+@@ -3928,6 +3960,9 @@
                  if (struct stat st; seen.insert(h).second && stat(h.c_str(), &st) == 0
                      && S_ISREG(st.st_mode)) {
 -                    std::snprintf(hex, sizeof hex, "%016llx ", static_cast<unsigned long long>(Ftl::fnv1a(read_file(h.c_str()))));
@@ -87,9 +80,7 @@
 +                    u.headers.push_back(hex + path);
 +                    if (!path.starts_with("/nix/store/")) u.snapshots.emplace_back(path, std::move(text));
                  }
-         if (cache_session) cache_session->inputs_done();
-         link_summary(prog, cxx, u);
-         String obj = Ftl::Backend::object_file(serialize_unit(u));
+ #if FTLC_CUDA
 --- a/src/front/include_expand.cpp
 +++ b/src/front/include_expand.cpp
 @@ -3,6 +3,7 @@
@@ -100,8 +91,7 @@
  #include <sys/stat.h>
  #include <unistd.h>
 
-@@ -121,7 +122,26 @@
-     return got == n;
+@@ -137,5 +138,24 @@
  }
 
 -StringView read_included_file(const char* path, String& owned) {
@@ -125,20 +115,17 @@
 +            if (text) return StringView(*text).substr(bom_size(text->data(), text->size()));
 +        }
 +    }
-     StringView got;
-     if (read_small_file(path, [&](usize n) {
-             char* buf = static_cast<char*>(Ftl::arena().alloc(n, 1));
-@@ -134,8 +154,8 @@
- }
+ #if FTLC_CUDA
+     if (const Ftl::Own::File* f = Ftl::Own::file(path)) return StringView(f->text, f->size);
+@@ -153,6 +173,6 @@
 
  String (*included_text_filter)(StringView) = nullptr;
 -StringView read_included(const char* path, String& owned) {
 -    StringView s = read_included_file(path, owned);
 +StringView read_included(const char* path, String& owned, const HeaderVersions* versions = nullptr) {
 +    StringView s = read_included_file(path, owned, versions);
-     if (included_text_filter) owned = included_text_filter(s), s = owned;
-     return s;
- }
+ #if FTLC_CUDA
+     if (Ftl::Cuda::on() && !StringView(path).starts_with(Ftl::Cuda::embedded_root)) Ftl::Cuda::note_names(s);
 @@ -162,6 +182,10 @@
      bool tracked = Ftl::Track::on();
      String observed, id = found ? Ftl::Track::file_identity(st, tracked ? &observed : nullptr) : String();
@@ -150,14 +137,12 @@
      if (id.empty()) return id;
      if (size && S_ISREG(st.st_mode) && st.st_size > 0 && st.st_size < (i64{1} << 31)) *size = usize(st.st_size);
      return id;
-@@ -195,6 +219,7 @@
-     }
+@@ -234,4 +258,5 @@
      UnorderedMap<String, bool> subdirs{};
      bool absent(usize k, StringView name) {
 +        if (!archived_headers.empty()) return false;
          usize slash = name.find('/');
          if (slash == StringView::npos) return false;
-         String a(name.substr(0, slash));
 @@ -612,6 +637,14 @@
      Vec<Unique<String>> late_owned;
      Vec<u32> head_lines;
@@ -182,15 +167,13 @@
              if (first) id_file.push_back(it->second);
              id.push_back(c->second);
          }
-@@ -692,7 +725,7 @@
-                         - p->late_files[twin - n].second;
+@@ -797,5 +830,5 @@
              } else {
                  String& owned = *p->late_owned.emplace_back(std::make_unique<String>());
 -                body = read_included(found.c_str(), owned);
 +                body = p->read_header(file, owned);
                  if (owned.empty()) owned = String(body);
                  body = owned;
-                 lines = u32(std::ranges::count(owned, '\n')) + 2;
 @@ -986,10 +1019,10 @@
                      i32 t = target_of(c.file, name, angle, c.next, true, &dir_at, &found);
                      if (t == Builtin) builtins += "#include <" + name + ">\n";

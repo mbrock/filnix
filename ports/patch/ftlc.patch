@@ -106,7 +106,7 @@ the worker template, so put its definition with the other parallel helpers.
  #include "driver/cache.cpp"
  #include "driver/include_report.cpp"
 @@ -139,3 +146,4 @@
- #include "libimage_embed.cpp"
+ #endif
  static_assert(Ftl::lib_image_layout == Ftl::layout_hash);
  #include "front/unsupported.cpp"
 +#endif

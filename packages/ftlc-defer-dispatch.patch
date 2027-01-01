@@ -31,9 +31,9 @@
          library_demand_keys(lx_.lib_load, keys);
 --- a/src/front/sema_funcptr.cpp
 +++ b/src/front/sema_funcptr.cpp
-@@ -1609,4 +1609,5 @@
+@@ -1981,4 +1981,5 @@
+
  bool Parser::build_fn_dispatchers() {
 +    if (defer_dispatchers_) return false;
      bool changed = build_callable_manager();
-     auto bare = [&](Type* t) {
-         Override c_enums(c_enum_keys_, true);
+ #if FTLC_CUDA

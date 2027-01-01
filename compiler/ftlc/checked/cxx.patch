@@ -102,15 +102,15 @@
 +    bool fast = !parse_setup.pizlo_stack && !et->is_enum
          && (et->kind == TypeKind::Int || et->kind == TypeKind::Long || et->kind == TypeKind::UInt || et->kind == TypeKind::ULong
              || (et->kind == TypeKind::Double && !lex_options.strict_std) || et->is_string());
-@@ -3999,5 +4005,7 @@
+@@ -4240,5 +4246,7 @@
          return vec_convert(v, to, loc);
      }
--    if (nullary("__builtin_ftl_optimizing")) return int_lit(lex_options.optimize ? 1 : 0, bool_type, loc);
+-    if (nullary("__builtin_ftl_fast_maps")) return int_lit(lex_options.fast_maps ? 1 : 0, bool_type, loc);
 +    if (nullary("__builtin_ftl_checked")) return int_lit(parse_setup.pizlo_stack, bool_type, loc);
 +    // The optimized B-tree encodes its iterator position in pointer bits.
-+    if (nullary("__builtin_ftl_optimizing")) return int_lit(lex_options.optimize && !parse_setup.pizlo_stack, bool_type, loc);
-     if (nullary("__builtin_ftl_cxx26")) return int_lit(lex_options.cxx26 ? 1 : 0, bool_type, loc);
-     if (name == "__builtin_ftl_callback" && peek(1).kind == Tok::LParen) {
++    if (nullary("__builtin_ftl_fast_maps")) return int_lit(lex_options.fast_maps && !parse_setup.pizlo_stack, bool_type, loc);
+ #if FTLC_CUDA
+     if (nullary("__builtin_ftl_device")) return int_lit(Cuda::device(), bool_type, loc);
 --- a/src/front/sema_exceptions.cpp
 +++ b/src/front/sema_exceptions.cpp
 @@ -36,5 +36,5 @@

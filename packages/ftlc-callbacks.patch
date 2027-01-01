@@ -1,8 +1,8 @@
 --- a/src/front/parser.cpp
 +++ b/src/front/parser.cpp
-@@ -258,4 +258,9 @@
-     prog_.first_fn_id = first_func_id;
-     prog_.fn_by_id = func_by_id_;
+@@ -358,4 +358,9 @@
+     if (FTLC_CUDA && !func_of_number_.empty()) name_numbers();
+ #endif
 +    // An initializer can take a callback's address without calling it in
 +    // this unit. Include that dependency in the object's link summary.
 +    if (!Plugin::whole_program)
