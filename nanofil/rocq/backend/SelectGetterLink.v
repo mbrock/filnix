@@ -77,9 +77,26 @@ Proof.
 Qed.
 End File.
 
-(** With string names and an accepted table, certification of the
-    encoded listing depends only on the function bodies. The body
-    rules already require every function to use the ordinary backend. *)
+(** Both the standalone checker and the linker can use the same
+    argument about names. Their rules for calls differ, but both
+    require every function to use the ordinary backend. *)
+Lemma body_names borrowed enabled {T H i md ge rt os} :
+  candidate T H i md = Some (ge,rt) -> valid md = Some true ->
+  force_pieces (Regs.module_code_allocated md) = Some os ->
+  SelectExternal.atomic_definitions md ->
+  (forall n, Gimso.copies_global md n -> getter_target (module_symbols md) n = GetExternal n ->
+    n = TAtom (name_text n)) ->
+  (SelectGetterSource.covered md = true /\ SelectValidated.bodies borrowed enabled md <->
+    SelectValidated.bodies borrowed enabled md).
+Proof.
+  intros Table V Built Definitions Imports. split; [apply proj2|].
+  intro Bodies. split; [|exact Bodies].
+  refine (atomic Table V Built _ Definitions Imports).
+  intros f M. destruct (In_nth_error _ _ M) as [j At].
+  destruct (SelectObligations.function_at Built j f At) as (pl & rc & code & L & C & _).
+  exact (proj1 (Bodies j f pl rc At L C)).
+Qed.
+
 Theorem certification {T H i md ge rt os pad obj} :
   candidate T H i md = Some (ge,rt) -> valid md = Some true ->
   force_pieces (Regs.module_code_allocated md) = Some os ->
@@ -89,13 +106,8 @@ Theorem certification {T H i md ge rt os pad obj} :
     n = TAtom (name_text n)) ->
   (CertifiedShared.checked md = Some (output_lines os) <-> SelectValidated.bodies false false md).
 Proof.
-  intros Table V Built Enc Definitions Imports.
-  rewrite (CertifiedStructure.checked _ _ _ _ V Built Enc). split; [apply proj2|].
-  intro Bodies. split; [|exact Bodies].
-  refine (atomic Table V Built _ Definitions Imports).
-  intros f M. destruct (In_nth_error _ _ M) as [j At].
-  destruct (SelectObligations.function_at Built j f At) as (pl & rc & code & L & C & _).
-  exact (proj1 (Bodies j f pl rc At L C)).
+  intros Table V Built Enc. rewrite (CertifiedStructure.checked _ _ _ _ V Built Enc).
+  exact (body_names false false Table V Built).
 Qed.
 
 (** We can check the names before the compiler inserts or removes
@@ -103,20 +115,28 @@ Qed.
     the final IR names an object that the input already mentioned. *)
 Definition string_name (n : name) := n = TAtom (name_text n).
 
-Lemma named_module {T H i md ge rt os pad obj} :
+Lemma named_bodies borrowed enabled {T H i md ge rt os} :
   GetterSource.result string_name md -> candidate T H i md = Some (ge,rt) -> valid md = Some true ->
-  force_pieces (Regs.module_code_allocated md) = Some os -> Encode.encode_lines pad (output_lines os) = inl obj ->
-  (CertifiedStructure.remaining md <-> SelectValidated.bodies false false md).
+  force_pieces (Regs.module_code_allocated md) = Some os ->
+  (SelectGetterSource.covered md = true /\ SelectValidated.bodies borrowed enabled md <->
+    SelectValidated.bodies borrowed enabled md).
 Proof.
-  intros Keys Table V Built Enc.
+  intros Keys Table V Built.
   assert (Definitions : SelectExternal.atomic_definitions md).
   { intros it n M D. pose proof (proj1 (GetterSource.member _ _ _ Keys M)) as Key.
     destruct it as [| |x lk a xs|]; try destruct lk; try discriminate; injection D as <-; exact Key. }
   assert (Imports : forall n, Gimso.copies_global md n -> getter_target (module_symbols md) n = GetExternal n ->
     string_name n).
   { intros n (f & b & d & F & B & Copy) _. exact (GetterSource.copied _ _ _ _ _ _ Keys F B Copy). }
-  rewrite <- (CertifiedStructure.checked _ _ _ _ V Built Enc).
-  exact (certification Table V Built Enc Definitions Imports).
+  exact (body_names borrowed enabled Table V Built Definitions Imports).
+Qed.
+
+Lemma named_module {T H i md ge rt os} :
+  GetterSource.result string_name md -> candidate T H i md = Some (ge,rt) -> valid md = Some true ->
+  force_pieces (Regs.module_code_allocated md) = Some os ->
+  (CertifiedStructure.remaining md <-> SelectValidated.bodies false false md).
+Proof.
+  exact (named_bodies false false (T:=T) (H:=H) (i:=i) (ge:=ge) (rt:=rt) (os:=os)).
 Qed.
 
 Theorem copied {T H i md ge rt mode src ps os pad obj} :
@@ -130,7 +150,7 @@ Proof.
   rewrite (CertifiedStructure.copied _ _ _ _ _ _ Ordinary Built Enc),Final.
   destruct (checked_allocated_valid _ _ _ Ordinary) as (m & Same & V & ->).
   rewrite Final in Same. injection Same as <-.
-  rewrite <- (named_module (GetterSource.checked _ _ _ _ Names Final) Table V Built Enc).
+  rewrite <- (named_module (GetterSource.checked _ _ _ _ Names Final) Table V Built).
   split.
   - intros [m [E R]]. now injection E as <-.
   - intro R. now exists md.
@@ -150,7 +170,7 @@ Proof.
   rewrite (CertifiedStructure.full _ _ _ _ _ _ Ordinary Built Enc),Final.
   destruct (allocated_valid _ _ _ Ordinary) as (m & Same & V & ->).
   rewrite Final in Same. injection Same as <-.
-  rewrite <- (named_module (GetterPromotion.final _ _ _ _ Names Final) Table V Built Enc).
+  rewrite <- (named_module (GetterPromotion.final _ _ _ _ Names Final) Table V Built).
   split.
   - intros [m [E R]]. now injection E as <-.
   - intro R. now exists md.

@@ -128,7 +128,7 @@ Proof.
   { intros i I [[ge rt] Table].
     destruct (Compiled i I) as (V & Names & (os & Built & Same) & pad & obj & Enc).
     rewrite Same in Enc |- *. rewrite (CertifiedStructure.checked _ _ _ _ V Built Enc).
-    exact (SelectGetterLink.named_module Names Table V Built Enc). }
+    exact (SelectGetterLink.named_module Names Table V Built). }
   split.
   - intros [Image All]. apply (placement _ _ _ _ _ _ All) in Image as [Base Files].
     split; [exact Base|]. intros i I. destruct (Files i I) as (Lines & Labels & Table).
