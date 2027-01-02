@@ -33,7 +33,7 @@
       <p>When you change one line of C++, how long do you wait to see what it did? Fil-C uses LLVM to compile your program with memory checks. Even a small program can take seconds to build that way.</p>
       <p><a href="https://github.com/rysana-os/ftlc">FTLC</a> has its own optimizer and code generator. It builds the C++ compressor <code>lzip</code> in 0.16 seconds on a machine where Fil-C takes 6.33 seconds. But plain FTLC lets a bad pointer write past the end of a buffer.</p>
       <p>Can we catch that write without going through LLVM? In Filnix we’re trying just that. We call our experimental compiler checked FTLC.</p>
-      <p>We also taught our fork of plain FTLC to <a href="#incremental">replace C++ functions in a running game</a>. How much less work could it do on each save? We tried a small experiment with <a href="#dependencies">Zig’s incremental compiler</a> to find out.</p>
+      <p>We also taught our fork of plain FTLC to <a href="#incremental">replace C++ functions in a running game</a>. We looked at <a href="#dependencies">how Zig decides what to rebuild</a> and tried compiling <a href="#shaders">one function for both the CPU and the GPU</a>.</p>
     </div>
     <figure class="hero-media">
       <video controls playsinline preload="none" width="1080" height="1080" poster="poster.jpg" src="pkgsFtlc.mp4" aria-label="How to try a package with FTLC, with 20 builds at actual speed, a GCC comparison and a failed build"></video>
@@ -284,6 +284,33 @@ make CC=ftlc-checked</pre>
         <h3>Can the game use the result?</h3>
         <p><a href="https://learn.microsoft.com/en-us/cpp/build/reference/incremental-link-incrementally?view=msvc-170">Microsoft’s incremental linker</a> leaves room for functions to grow and can redirect jumps when they move. But if a flower grows from 16 to 24 bytes, who resizes the existing array? <a href="https://dev.epicgames.com/documentation/en-us/unreal-engine/using-live-coding-to-recompile-unreal-engine-applications-at-runtime">Unreal’s Live Coding</a> can replace objects the engine knows about through reflection. Our loader has no such knowledge, so we’d still restart for that edit.</p>
         <p>We haven’t raced the two compilers yet. We’d replay equivalent edits on the same machine, check the results against clean builds and time both the compiler update and the wait from save to the first frame showing the change.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="dependencies" id="shaders">
+  <div class="page-frame">
+    <h2>Can FTLC compile the shader too?</h2>
+    <div class="pair">
+      <div class="prose">
+        <p>In the <a href="#incremental">flower experiment</a> we changed a colour that the game sent to the graphics card. The shader, the program that draws the flowers, stayed the same.</p>
+        <p>Now take the boat. In Moppe, waves die away as the water gets shallower. The <a href="https://github.com/mbrock/moppe/blob/master/moppe/terrain/sea_waves.hh#L85-L89">C++ simulation</a> uses the depth to decide how high to lift the boat. A <a href="https://github.com/mbrock/moppe/blob/master/moppe/renderer/shaders/world/water.lisp#L183-L191">shader written in Lisp</a> uses the same rule to draw the water. Change just the simulation and the boat can ride a wave you can’t see.</p>
+        <p>In a separate test program we wrote the rule once in C++. We taught FTLC to read the function after it checks the types and before it turns pointers into integers. From the same function it now produces both native code and SPIR-V, the instructions Vulkan accepts for a shader.</p>
+        <h3>How does the shader find the water?</h3>
+        <p>We borrowed an idea from Sebastian Aaltonen’s <a href="https://github.com/sebbbi/NoGraphicsAPI/blob/main/docs/slang.md">NoGraphicsAPI</a>. Give the shader one pointer to the world. The world points to the water, and the water points to an array of samples.</p>
+        <p>We keep two copies of the world. A field of type <code>Gpu&lt;Water&gt;</code> holds a C++ pointer in one copy. When we fill in the other, we put the device address of the water in the same eight bytes. Filip Pizlo proposes a similar trick for <a href="https://fil-c.org/extern_fil">passing objects between Rust and Fil-C</a>.</p>
+        <p>Our <a href="https://github.com/mbrock/filnix/tree/main/compiler/ftlc/checked#what-the-loop-keeps">checked compiler</a> already distinguishes pointers from integers. Here we also need to know what a pointer points to. That’s how FTLC knows to advance 16 bytes to reach the next sample.</p>
+      </div>
+      <div class="prose">
+        <h3>What if only half the edit works?</h3>
+        <p>We changed the depth at which the waves start to shrink from four metres to eight. At two metres, a wave that used to reach half its full height now reached just under a sixth. Both copies agreed down to the last bit on all 4,099 samples.</p>
+        <p>Then we deliberately left the shader out of an update. Following <a href="https://github.com/mbrock/luv/blob/main/hal/live-artifact.lisp">Luv’s example</a>, the loader waits until it has a working replacement for both programs before it switches either one. It kept the eight-metre rule on both sides. Later we restored the original rule without rewinding the waves.</p>
+        <p>We timed 20 more edits on Linux with Mesa running Vulkan on the CPU. The median was <strong>22 ms</strong> from saving the file to checking the new answers, including 3 ms in FTLC. This little program computes wave heights. It doesn’t draw a frame of Moppe.</p>
+        <h3>Does it work on a Mac?</h3>
+        <p>We took three versions of the shader to a Mac. First we used <a href="https://github.com/KhronosGroup/SPIRV-Cross">SPIRV-Cross</a> to translate each one to Metal source. Then we wrote a translator that skips Apple’s C++ compiler and goes straight from SPIR-V to AIR, Apple’s intermediate language. We still needed Apple’s assembler and linker. Both routes gave the same answers on Apple’s virtual GPU.</p>
+        <p>We’d start with Metal source. Apple can change AIR under us, and its compiler already accepted translations of all 236 shader stages in Moppe’s world renderer. We haven’t drawn the world with them yet.</p>
+        <p><a href="https://github.com/rysana-os/ftlc/blob/master/docs/cuda.md">Upstream FTLC’s CUDA compiler</a> compiled the same function for NVIDIA. We haven’t run that version. You can <a href="waves.patch" download>download the experiment and instructions</a> to try it yourself.</p>
       </div>
     </div>
   </div>

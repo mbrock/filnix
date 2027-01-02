@@ -1,0 +1,1014 @@
+Try the experiment from https://filnix.org/ftlc/#shaders
+
+Save waves.patch beside the directory where you clone FTLC. On x86-64 Linux:
+
+    git clone -b experiment/live-link https://github.com/mbrock/ftlc.git ftlc-wave
+    cd ftlc-wave
+    git switch --detach 3dc938cbfb884ab5df2da5cfdf8e82c891e9cb7a
+    git apply ../waves.patch
+    cat examples/waves/README.md
+
+The README has the prerequisites, commands and expected results. The compiler
+extension is off unless built with FTLC_LIVE_GPU. Use this experiment only
+with trusted inputs. It does not check bounds on device addresses.
+
+diff --git a/examples/live/host.c b/examples/live/host.c
+index d66bfac..8458899 100644
+--- a/examples/live/host.c
++++ b/examples/live/host.c
+@@ -14,6 +14,13 @@ static Word seen;
+ static void *pending;
+ static Word *dispatch, *slots;
+
++#ifdef FTLC_LIVE_GPU
++// The shader and the native patch travel in the same immutable image.
++const void *ftl_live_pending_symbol(const char *name) {
++    return pending ? dlsym(pending, name) : NULL;
++}
++#endif
++
+ // The producer atomically renames a symlink to an immutable, numbered
+ // image inside a private build directory. Never load a path from the link.
+ Word ftl_live_prepare(Word *state, void *anchor, const char *dir) {
+diff --git a/examples/waves/README.md b/examples/waves/README.md
+new file mode 100644
+index 0000000..cb200f4
+--- /dev/null
++++ b/examples/waves/README.md
+@@ -0,0 +1,117 @@
++# One edit changes both copies of the water
++
++This experiment adds one compute entry point to the `--live` compiler at
++`mbrock/ftlc` revision `3dc938cbfb884ab5df2da5cfdf8e82c891e9cb7a`.
++Start with `waves.cc`. The smoothstep is a scalar adaptation of Moppe's
++`sea_wave_scale`. The running height, synthetic water and test loop belong
++to this example. The game and its unit types are not dependencies.
++
++## Run it on x86-64 Linux
++
++Use FTLC 0.5.9 as `ftlc` on PATH, SPIRV-Headers, SPIRV-Tools, Python 3.9+,
++GNU binutils, a C and C++20 toolchain, Vulkan headers and loader, and a
++Vulkan 1.2 device with buffer device address and coherent host-visible
++memory. We used Mesa lavapipe. From the root of the patched checkout:
++
++```sh
++mkdir -p build/gen
++ftlc -std=c++23 -O3 src/tools/mkembed.cpp -o build/mkembed
++build/mkembed src build/gen
++ftlc -std=c++23 -O3 -Isrc -Ibuild/gen src/tools/mkimage.cpp -o build/mkimage
++build/mkimage build/gen/libimage.bin build/gen/libimage_embed.cpp
++ln -s "${SPIRV_HEADERS:-/usr/include}/spirv" build/gen/spirv
++ftlc -std=c++23 -Isrc -Ibuild/gen \
++  -DFTLC_LIVE_GPU -O0 src/unity.cpp -o build/ftlc
++export FTLC=$PWD/build/ftlc WAVE_OUTPUT=$PWD/build
++python3 examples/waves/check.py
++cmp build/wave0.spv build/wave5.spv
++```
++
++`SPIRV_HEADERS` points to the directory containing `spirv/unified1/spirv.hpp`.
++Set `CXX` for a host compiler other than `g++`. Use a private build directory
++and trusted inputs. This code runs native patches and unchecked device pointers.
++Do not run the test with Python assertions disabled.
++
++One compiler and one process stay alive. Each edit produces a fresh native
++patch relative to the startup executable and a complete SPIR-V module. The
++test validates the shader and links both into one numbered shared object.
++The host prepares the native dispatch table, then creates the new pipeline.
++Only after both succeed does it commit at a point with no calls or GPU work
++in flight. This is a single-threaded test, not an atomic swap across workers.
++
++At two metres the first sample's scale goes from 0.5 to 0.15625. Expect a
++diagnostic about `double` (revision 2) and a deliberately missing shader
++(revision 3). Both must leave revision 1 active. Revision 4 sets the scale to
++1. Undo at revision 5 restores 0.5 but leaves a different running height.
++Then the test replaces smoothstep with a linear ramp and times 20 different
++gains. It checks the accumulated first sample independently, compares every
++byte of 4,099 samples and checks all 61 spare lanes after every dispatch.
++
++The reported interval begins before writing the file and includes validation,
++packing, linking, loading, pipeline creation, execution and readback. Our
++22.1 ms median used the Khronos validation layer and `MESA_SHADER_CACHE_DISABLE=true`.
++The median compiler request alone took 3.1 ms. These are not game frame times.
++
++## Try both Metal routes
++
++After the Linux check, use SPIRV-Cross and SPIRV-Tools to produce both inputs:
++
++```sh
++for i in 0 1 4; do
++  python3 examples/waves/air.py build/wave$i.spv > build/wave$i.ll
++  spirv-cross build/wave$i.spv --msl --msl-version 30000 --output build/wave$i.metal
++done
++```
++
++Take those six files and `examples/waves/metal.swift` to the same directory
++on a Mac with Xcode 27.3 and its Metal toolchain. Run there:
++
++```sh
++for i in 0 1 4; do
++  xcrun metal-as wave$i.ll -o wave$i.air
++  xcrun -sdk macosx metallib wave$i.air -o wave$i.metallib
++  xcrun -sdk macosx metal -std=metal3.0 -c wave$i.metal -o cross$i.air
++  xcrun -sdk macosx metallib cross$i.air -o cross$i.metallib
++done
++swiftc metal.swift -o check
++./check wave0.metallib:4 wave1.metallib:8 wave4.metallib:2 \
++        cross0.metallib:4 cross1.metallib:8 cross4.metallib:2
++```
++
++Each dispatch starts fresh and compares to a Swift reference, with a 1e-6
++absolute tolerance. The Apple Paravirtual device reported zero error for all
++six. This checks execution, not live replacement on Metal. The AIR route
++skips the Metal source compiler. It depends on a particular AIR version,
++Apple's assembler and linker, and the driver. With the tools resolved once
++and inputs already translated, median wall time over ten warm invocations
++was 9.4 ms to assemble and link versus 19.4 ms to compile and link MSL.
++This excludes translation, library loading and pipeline creation.
++
++## Compare CUDA
++
++Use the separate upstream `ftlc-cuda` 0.6.2 binary on Linux:
++
++```sh
++ftlc-cuda -ptx -arch=sm_90 examples/waves/cuda.cu -o build/waves.ptx
++```
++
++We inspected the PTX, not an NVIDIA dispatch. The two pointer loads, the
++16-byte stride and fused operations are visible there. The live branch
++predates CUDA. No CUDA compiler or runtime is needed for the Vulkan test.
++
++## What this deliberately leaves open
++
++`src/driver/live_gpu.cpp` reads the typed tree before native lowering. It
++handles the example's plain records, unsigned indices, float expressions,
++immutable locals, scalar stores, branches and nonrecursive helpers. It
++recognizes `Gpu` by name and the host writes both device addresses by hand.
++It has no general layout verifier, lifetime checks, resource reflection,
++loops, textures, graphics stages or broad C++ diagnostics. `air.py` accepts
++only this emitter's small dialect. Neither pass is safe for arbitrary input.
++No claim of floating-point identity extends beyond the cases tested here.
++
++A renderer needs to track the helpers each shader reads, prepare only affected
++pipelines off the frame thread, reject incompatible layouts and retain old
++resources until their fences signal. For WebGPU and portable HLSL, plan a
++separate lowering to buffer bindings and offsets. SPIRV-Cross rejects this
++physical addressing model for HLSL even at shader model 6.6.
+diff --git a/examples/waves/air.py b/examples/waves/air.py
+new file mode 100644
+index 0000000..c6a9467
+--- /dev/null
++++ b/examples/waves/air.py
+@@ -0,0 +1,97 @@
++"""Translate just live_gpu.cpp's validated compute dialect to Xcode 27.3 AIR.
++
++One constant buffer holds one device address. Preserve explicit member offsets
++and pointer strides, including host padding, rather than inferring a new layout.
++"""
++import struct, subprocess, sys
++
++ops = {'FAdd':'fadd', 'FSub':'fsub', 'FMul':'fmul', 'FDiv':'fdiv',
++       'IAdd':'add', 'ISub':'sub', 'IMul':'mul', 'UDiv':'udiv',
++       'ULessThan':'icmp ult', 'UGreaterThan':'icmp ugt',
++       'FOrdLessThan':'fcmp olt', 'FOrdGreaterThan':'fcmp ogt'}
++device = 'i8 addrspace(1)*'
++types, pointee, offsets, strides, ty, values = {}, {}, {}, {}, {}, {}
++def name(i): return values.get(i, '%v' + i[1:])
++def label(i): return '%b' + i[1:]
++def emit(text): print('  ' + text)
++
++print('target triple = "air64_v29-apple-macosx27.3.0"')
++text = subprocess.check_output(['spirv-dis', '--raw-id', '--no-header', sys.argv[1]], text=True)
++for line in text.splitlines():
++    parts = line.split()
++    if not parts: continue
++    result = None
++    if parts[0].startswith('%'):
++        result, _, *parts = parts
++    op, *args = parts
++    op = op.removeprefix('Op')
++    if op in ('Capability','MemoryModel','EntryPoint','ExecutionMode','SelectionMerge','TypeVoid','TypeFunction','TypeStruct'):
++        continue
++    if op == 'MemberDecorate':
++        rec, member, kind, offset = args
++        assert kind == 'Offset'
++        offsets[rec, member] = int(offset)
++    elif op == 'Decorate':
++        if args[1] == 'ArrayStride': strides[args[0]] = int(args[2])
++    elif op == 'TypePointer':
++        pointee[result] = args[1]
++        types[result] = device
++    elif op in ('TypeFloat','TypeInt','TypeBool','TypeVector'):
++        types[result] = {'TypeFloat':'float','TypeInt':'i32','TypeBool':'i1','TypeVector':'<3 x i32>'}[op]
++    elif op == 'Variable':
++        ty[result] = args[0]
++        values[result] = {'PushConstant':'%arg','Input':'%gid'}[args[1]]
++    elif op == 'Function': print('define void @main0(i64 addrspace(2)* %arg, <3 x i32> %gid) {')
++    elif op == 'Label': print(label(result)[1:] + ':')
++    elif op == 'Branch': emit('br label ' + label(args[0]))
++    elif op == 'BranchConditional': emit(f'br i1 {name(args[0])}, label {label(args[1])}, label {label(args[2])}')
++    elif op == 'Return': emit('ret void')
++    elif op == 'FunctionEnd': print('}')
++    elif op == 'Store':
++        ptr, val, mode, align = args
++        assert mode == 'Aligned'
++        t = types[ty[val]]
++        temp = '%store' + ptr[1:]
++        emit(f'{temp} = bitcast {device} {name(ptr)} to {t} addrspace(1)*')
++        emit(f'store {t} {name(val)}, {t} addrspace(1)* {temp}, align {align}')
++    else:
++        ty[result], *a = args
++        t, dst = types[ty[result]], name(result)
++        x = name(a[0])
++        if op == 'Constant':
++            if t == 'float':
++                f = struct.unpack('f', struct.pack('f', float(a[0])))[0]
++                values[result] = '0x' + struct.pack('>d', f).hex()
++            else: values[result] = a[0]
++        elif op == 'Load' and x == '%gid': values[result] = x
++        elif op == 'CompositeExtract': emit(f'{dst} = extractelement <3 x i32> {x}, i32 {a[1]}')
++        elif op == 'AccessChain':
++            off = offsets[pointee[ty[a[0]]], name(a[1])]
++            if off == 0: values[result] = x
++            else: emit(f'{dst} = getelementptr i8, {device} {x}, i64 {off}')
++        elif op == 'PtrAccessChain':
++            emit(f'{dst}i = zext i32 {name(a[1])} to i64')
++            emit(f'{dst}off = mul i64 {dst}i, {strides[ty[result]]}')
++            emit(f'{dst} = getelementptr i8, {device} {x}, i64 {dst}off')
++        elif op == 'Load' and x == '%arg':
++            emit(f'{dst}a = load i64, i64 addrspace(2)* %arg, align 8')
++            emit(f'{dst} = inttoptr i64 {dst}a to {device}')
++        elif op == 'Load':
++            assert a[1] == 'Aligned'
++            emit(f'{dst}p = bitcast {device} {x} to {t} addrspace(1)*')
++            emit(f'{dst} = load {t}, {t} addrspace(1)* {dst}p, align {a[2]}')
++        elif op == 'Phi': emit(f'{dst} = phi {t} [{x}, {label(a[1])}], [{name(a[2])}, {label(a[3])}]')
++        elif op == 'FNegate': emit(f'{dst} = fneg float {x}')
++        elif op in ops: emit(f'{dst} = {ops[op]} {types[ty[a[0]]]} {x}, {name(a[1])}')
++        else: raise ValueError(line)
++
++print('''!air.version = !{!0}
++!air.language_version = !{!1}
++!air.kernel = !{!2}
++!0 = !{i32 2, i32 9, i32 0}
++!1 = !{!"Metal", i32 3, i32 0, i32 0}
++!2 = !{void (i64 addrspace(2)*, <3 x i32>)* @main0, !3, !4}
++!3 = !{}
++!4 = !{!5, !6}
++!5 = !{i32 0, !"air.buffer", !"air.buffer_size", i32 8, !"air.location_index", i32 0, i32 1, !"air.read", !"air.address_space", i32 2, !"air.arg_type_size", i32 8, !"air.arg_type_align_size", i32 8, !"air.arg_type_name", !"ulong", !"air.arg_name", !"root"}
++!6 = !{i32 1, !"air.thread_position_in_grid", !"air.arg_type_name", !"uint3", !"air.arg_name", !"gid"}''')
+diff --git a/examples/waves/check.py b/examples/waves/check.py
+new file mode 100644
+index 0000000..4e4d0a4
+--- /dev/null
++++ b/examples/waves/check.py
+@@ -0,0 +1,98 @@
++"""Run one FTLC edit session and one Vulkan process. Linux x86-64."""
++from pathlib import Path
++import os, select, statistics, struct, subprocess as sp, tempfile, time
++
++here = Path(__file__).resolve().parent
++live = here.parent / 'live'
++ftlc = Path(os.environ['FTLC']).resolve()
++cxx = os.environ.get('CXX', 'g++')
++original = (here / 'waves.cc').read_text()
++with tempfile.TemporaryDirectory() as tmp:
++    out = Path(tmp)
++    def run(*cmd):
++        sp.run(cmd, cwd=out, check=True)
++
++    run('cc', '-DFTLC_LIVE_GPU', '-O2', '-c', live / 'host.c')
++    run(cxx, '-std=c++20', '-O2', '-c', here / 'vulkan.cc')
++    (out / 'shader.S').write_text('''.section .rodata
++.balign 4
++.global shader_start, shader_end
++shader_start: .incbin "wave.spv"
++shader_end:
++.section .note.GNU-stack,"",@progbits
++''')
++    source = out / 'waves.cc'
++    args = [ftlc, '--live', '-O0', '-std=c++23', f'-I{live}', f'-I{here}',
++            f'-DFTLC_LIVE_DIR="{out}"', '--native-object', here / 'main.cc', source, '-o', 'game.o']
++    source.write_text(original)
++    with sp.Popen(args, cwd=out, env=dict(os.environ, FTLC_GPU_ENTRY='advance'),
++                  stdin=sp.PIPE, stdout=sp.PIPE, text=True) as compiler:
++        assert compiler.stdout.readline() == 'ready\n'
++        def build(rev, text, expected=0, omit=False):
++            source.write_text(text)
++            obj = 'game.o.update' if rev else 'game.o'
++            binary = out / (obj + '.spv')
++            binary.unlink(missing_ok=True)
++            t = time.perf_counter()
++            compiler.stdin.write('update\n' if rev else 'build\n')
++            compiler.stdin.flush()
++            response = compiler.stdout.readline().strip()
++            print(f'{rev}: FTLC {(time.perf_counter()-t)*1000:.3f} ms, {response}', flush=True)
++            assert response == f'result {expected}', response
++            if expected:
++                return
++            binary.replace(out / 'wave.spv')
++            run('spirv-val', '--target-env', 'vulkan1.2', 'wave.spv')
++            if 'WAVE_OUTPUT' in os.environ:
++                (Path(os.environ['WAVE_OUTPUT']) / f'wave{rev}.spv').write_bytes((out / 'wave.spv').read_bytes())
++            run('as', 'shader.S', '-o', 'shader.o')
++            if rev:
++                run('ld', '-shared', '-z', 'defs', obj, *([] if omit else ['shader.o']), '-o', str(rev))
++                (out / 'next').symlink_to(str(rev))
++                (out / 'next').replace(out / 'current')
++            else:
++                run(cxx, obj, 'host.o', 'vulkan.o', 'shader.o', '-lvulkan', '-ldl', '-pthread', '-o', 'game')
++
++        build(0, original)
++        with sp.Popen([out / 'game'], stdin=sp.PIPE, stdout=sp.PIPE, text=True) as game:
++            height = 0
++            def turn(rev, scale):
++                global height
++                game.stdin.write('.')
++                game.stdin.flush()
++                if not select.select([game.stdout], [], [], 15)[0]:
++                    game.kill()
++                    raise SystemExit('host timeout')
++                line = game.stdout.readline().strip()
++                print(f'active, scale, height: {line}', flush=True)
++                height = struct.unpack('f', struct.pack('f', (height + scale) * 0.5))[0]
++                assert line == f'{rev} {scale:.9g} {height:.9g}', (rev, scale, height, line)
++
++            turn(0, 0.5)
++            wide = original.replace('4.0f', '8.0f')
++            build(1, wide)
++            turn(1, 0.15625)
++            build(2, original.replace('float x', 'double x'), expected=1)
++            turn(1, 0.15625)
++            build(3, original.replace('4.0f', '1.0f'), omit=True)
++            turn(1, 0.15625)
++            build(4, original.replace('4.0f', '2.0f'))
++            turn(4, 1)
++            build(5, original)
++            turn(5, 0.5)
++            # Change the expression tree, then sweep 20 distinct linear ramps.
++            times = []
++            for i in range(1, 21):
++                gain = i / 32
++                linear = original.replace('t * t * (3.0f - 2.0f * t)', f't * {gain}f')
++                start = time.perf_counter()
++                build(5 + i, linear)
++                turn(5 + i, gain / 2)
++                times.append((time.perf_counter() - start) * 1000)
++            print('save through checked dispatch (ms):', times)
++            print('median ms:', statistics.median(times))
++            game.stdin.write('q')
++            game.stdin.flush()
++            assert game.wait(timeout=5) == 0
++        compiler.stdin.close()
++        assert compiler.wait(timeout=5) == 0
+diff --git a/examples/waves/cuda.cu b/examples/waves/cuda.cu
+new file mode 100644
+index 0000000..93c015e
+--- /dev/null
++++ b/examples/waves/cuda.cu
+@@ -0,0 +1,7 @@
++// MIT License, see LICENSE
++#include <cuda_runtime.h>
++#include "waves.cc"
++
++__global__ void step(World* world) {
++    advance(world, blockIdx.x * blockDim.x + threadIdx.x);
++}
+diff --git a/examples/waves/main.cc b/examples/waves/main.cc
+new file mode 100644
+index 0000000..a0db5e4
+--- /dev/null
++++ b/examples/waves/main.cc
+@@ -0,0 +1,34 @@
++// MIT License, see LICENSE
++#include "host.hh"
++#include "waves.hh"
++#include <cstdio>
++
++void advance(World*, unsigned);
++extern "C" World* start();
++extern "C" bool prepare_pipeline(unsigned long revision);
++extern "C" void finish_pipeline(bool accepted);
++extern "C" void dispatch_and_compare(unsigned long revision);
++extern "C" void stop();
++
++int main() {
++    World* world = start();
++    unsigned long current = 0, attempted = 0;
++    for (;;) {
++        int command = getchar();
++        if (command == EOF || command == 'q') break;
++        // No calls or GPU work span this boundary. After commit, the only
++        // step left is swapping handles, which cannot fail.
++        auto revision = ftl::live::prepare();
++        if (revision && revision != attempted) {
++            attempted = revision;
++            if (prepare_pipeline(revision)) {
++                bool ok = ftl::live::commit(revision);
++                finish_pipeline(ok);
++                if (ok) current = revision;
++            }
++        }
++        for (unsigned i = 0; i < world->count; ++i) advance(world, i);
++        dispatch_and_compare(current);
++    }
++    stop();
++}
+diff --git a/examples/waves/metal.swift b/examples/waves/metal.swift
+new file mode 100644
+index 0000000..1e9a9a3
+--- /dev/null
++++ b/examples/waves/metal.swift
+@@ -0,0 +1,54 @@
++// MIT License, see LICENSE
++import Foundation
++import Metal
++
++let device = MTLCreateSystemDefaultDevice()!
++print(device.name)
++let queue = device.makeCommandQueue()!
++let count = 4099, lanes = 4160
++for argument in CommandLine.arguments.dropFirst() {
++    let parts = argument.split(separator: ":")
++    let path = String(parts[0]), fade = Float(parts[1])!
++    let lib = try device.makeLibrary(URL: URL(fileURLWithPath: path))
++    let pipeline = try device.makeComputePipelineState(function: lib.makeFunction(name: "main0")!)
++    let b = device.makeBuffer(length: 256 + lanes * 16, options: .storageModeShared)!
++    let p = b.contents()
++    var address = b.gpuAddress
++    p.storeBytes(of: UInt32(count), as: UInt32.self)
++    p.storeBytes(of: address + 96, toByteOffset: 8, as: UInt64.self)
++    p.storeBytes(of: Float(0.5), toByteOffset: 16, as: Float.self)
++    p.storeBytes(of: address + 256, toByteOffset: 96, as: UInt64.self)
++    p.storeBytes(of: Float(0.25), toByteOffset: 104, as: Float.self)
++    let samples = p.advanced(by: 256).bindMemory(to: SIMD4<Float>.self, capacity: lanes)
++    var reference = (0..<lanes).map { i in
++        SIMD4<Float>(Float(i % 301) / 17 - 3, Float(i % 47) / 46, -7, -0.125)
++    }
++    reference[0] = SIMD4<Float>(1.75, 1, -7, 0)
++    for i in 0..<lanes { samples[i] = reference[i] }
++    let cmd = queue.makeCommandBuffer()!
++    let enc = cmd.makeComputeCommandEncoder()!
++    enc.setComputePipelineState(pipeline)
++    enc.setBytes(&address, length: 8, index: 0)
++    enc.useResource(b, usage: [.read, .write])
++    enc.dispatchThreadgroups(MTLSize(width: lanes / 64, height: 1, depth: 1),
++                             threadsPerThreadgroup: MTLSize(width: 64, height: 1, depth: 1))
++    enc.endEncoding()
++    cmd.commit()
++    cmd.waitUntilCompleted()
++    guard cmd.status == .completed else { fatalError(String(describing: cmd.error)) }
++    var error: Float = 0
++    for i in 0..<lanes {
++        var v = reference[i]
++        if i < count {
++            let t = max(0, min(1, (v.x + 0.25) / fade))
++            v.z = v.y * v.y * t * t * (3 - 2 * t)
++            v.w += (v.z - v.w) * 0.5
++        }
++        let result = samples[i]
++        precondition(result.x == v.x && result.y == v.y && result.z.isFinite && result.w.isFinite)
++        if i >= count { precondition(result == v) }
++        error = max(error, abs(result.z - v.z), abs(result.w - v.w))
++    }
++    print(path, samples[0], count, "samples, max absolute error", error, lanes - count, "guards intact")
++    precondition(error < 1e-6)
++}
+diff --git a/examples/waves/vulkan.cc b/examples/waves/vulkan.cc
+new file mode 100644
+index 0000000..fd45898
+--- /dev/null
++++ b/examples/waves/vulkan.cc
+@@ -0,0 +1,182 @@
++// MIT License, see LICENSE
++// Linux test host. Only this translation unit needs the Vulkan SDK.
++#include "waves.hh"
++#include <vulkan/vulkan.h>
++#include <chrono>
++#include <cmath>
++#include <cstddef>
++#include <cstdio>
++#include <cstdlib>
++#include <cstring>
++
++extern "C" const unsigned char shader_start[], shader_end[];
++extern "C" const void* ftl_live_pending_symbol(const char*);
++
++namespace {
++constexpr unsigned n = 4099, lanes = (n + 63) / 64 * 64;
++Sample cpu[lanes];
++Water water{{cpu}, 0.25f};
++World world{n, {&water}, 0.5f};
++VkInstance instance;
++VkDevice device;
++VkQueue queue;
++VkCommandPool pool;
++VkCommandBuffer cmd;
++VkPipelineLayout layout;
++VkPipeline active, candidate;
++VkBuffer buffer;
++VkDeviceMemory memory;
++VkDeviceAddress root;
++unsigned char* mapped;
++constexpr size_t water_at = 96, points_at = 256;
++static_assert(offsetof(World, water) == 8 && offsetof(World, blend) == 16 && offsetof(Water, tide) == 8);
++
++void check(VkResult r) {
++    if (r != VK_SUCCESS) { fprintf(stderr, "Vulkan error %d\n", r); exit(1); }
++}
++}
++
++extern "C" bool prepare_pipeline(unsigned long revision) {
++    auto begin = std::chrono::steady_clock::now();
++    const void* first = revision ? ftl_live_pending_symbol("shader_start") : shader_start;
++    const void* end = revision ? ftl_live_pending_symbol("shader_end") : shader_end;
++    if (!first || !end) {
++        fprintf(stderr, "revision %lu: missing shader, retaining both halves\n", revision);
++        return false;
++    }
++    VkShaderModuleCreateInfo info{VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO};
++    info.pCode = static_cast<const uint32_t*>(first);
++    info.codeSize = uintptr_t(end) - uintptr_t(first);
++    VkShaderModule shader;
++    if (vkCreateShaderModule(device, &info, nullptr, &shader) != VK_SUCCESS) return false;
++    VkComputePipelineCreateInfo ci{VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO};
++    ci.layout = layout;
++    ci.stage = {VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, nullptr, 0,
++                VK_SHADER_STAGE_COMPUTE_BIT, shader, "main"};
++    VkResult r = vkCreateComputePipelines(device, {}, 1, &ci, nullptr, &candidate);
++    vkDestroyShaderModule(device, shader, nullptr);
++    auto elapsed = std::chrono::steady_clock::now() - begin;
++    fprintf(stderr, "revision %lu: pipeline %.3f ms, result %d\n", revision,
++            std::chrono::duration<double, std::milli>(elapsed).count(), r);
++    return r == VK_SUCCESS;
++}
++
++extern "C" void finish_pipeline(bool accepted) {
++    vkDestroyPipeline(device, accepted ? active : candidate, nullptr);
++    if (accepted) active = candidate;
++    candidate = {};
++}
++
++extern "C" World* start() {
++    VkApplicationInfo app{VK_STRUCTURE_TYPE_APPLICATION_INFO};
++    app.apiVersion = VK_API_VERSION_1_2;
++    VkInstanceCreateInfo ii{VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO};
++    ii.pApplicationInfo = &app;
++    check(vkCreateInstance(&ii, nullptr, &instance));
++    VkPhysicalDevice gpu{};
++    uint32_t count = 1;
++    VkResult r = vkEnumeratePhysicalDevices(instance, &count, &gpu);
++    if (r != VK_INCOMPLETE) check(r);
++    if (!gpu) exit(1);
++    VkPhysicalDeviceProperties props;
++    vkGetPhysicalDeviceProperties(gpu, &props);
++    fprintf(stderr, "%s: %u samples, %u spare lanes\n", props.deviceName, n, lanes - n);
++    VkQueueFamilyProperties families[32];
++    count = 32;
++    vkGetPhysicalDeviceQueueFamilyProperties(gpu, &count, families);
++    uint32_t family = 0;
++    while (family < count && !(families[family].queueFlags & VK_QUEUE_COMPUTE_BIT)) ++family;
++    if (family == count) exit(1);
++    float priority = 1;
++    VkDeviceQueueCreateInfo q{VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO, nullptr, 0, family, 1, &priority};
++    VkPhysicalDeviceBufferDeviceAddressFeatures addr{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_BUFFER_DEVICE_ADDRESS_FEATURES};
++    addr.bufferDeviceAddress = true;
++    VkDeviceCreateInfo di{VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO, &addr, 0, 1, &q};
++    check(vkCreateDevice(gpu, &di, nullptr, &device));
++    vkGetDeviceQueue(device, family, 0, &queue);
++    VkCommandPoolCreateInfo pi{VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO, nullptr, 0, family};
++    check(vkCreateCommandPool(device, &pi, nullptr, &pool));
++    VkCommandBufferAllocateInfo ca{VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO, nullptr, pool, VK_COMMAND_BUFFER_LEVEL_PRIMARY, 1};
++    check(vkAllocateCommandBuffers(device, &ca, &cmd));
++    VkPushConstantRange range{VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(root)};
++    VkPipelineLayoutCreateInfo li{VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO, nullptr, 0, 0, nullptr, 1, &range};
++    check(vkCreatePipelineLayout(device, &li, nullptr, &layout));
++    if (!prepare_pipeline(0)) exit(1);
++    finish_pipeline(true);
++
++    VkBufferCreateInfo bi{VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO};
++    bi.size = points_at + sizeof(cpu);
++    bi.usage = VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT | VK_BUFFER_USAGE_STORAGE_BUFFER_BIT;
++    check(vkCreateBuffer(device, &bi, nullptr, &buffer));
++    VkMemoryRequirements req;
++    vkGetBufferMemoryRequirements(device, buffer, &req);
++    VkPhysicalDeviceMemoryProperties mem;
++    vkGetPhysicalDeviceMemoryProperties(gpu, &mem);
++    constexpr unsigned flags = VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
++    unsigned k = 0;
++    while (k < mem.memoryTypeCount && (!(req.memoryTypeBits & (1u << k)) || (mem.memoryTypes[k].propertyFlags & flags) != flags)) ++k;
++    if (k == mem.memoryTypeCount) exit(1);
++    VkMemoryAllocateFlagsInfo af{VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_FLAGS_INFO, nullptr, VK_MEMORY_ALLOCATE_DEVICE_ADDRESS_BIT};
++    VkMemoryAllocateInfo ai{VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO, &af, req.size, k};
++    check(vkAllocateMemory(device, &ai, nullptr, &memory));
++    check(vkBindBufferMemory(device, buffer, memory, 0));
++    void* data;
++    check(vkMapMemory(device, memory, 0, VK_WHOLE_SIZE, 0, &data));
++    mapped = static_cast<unsigned char*>(data);
++    VkBufferDeviceAddressInfo ba{VK_STRUCTURE_TYPE_BUFFER_DEVICE_ADDRESS_INFO, nullptr, buffer};
++    root = vkGetBufferDeviceAddress(device, &ba);
++    for (unsigned i = 0; i < lanes; ++i)
++        cpu[i] = {float(i % 301) / 17 - 3, float(i % 47) / 46, -7, -0.125f};
++    cpu[0] = {1.75f, 1, -7, 0};
++    // Replace both pointer fields with device addresses, never cast a host pointer.
++    VkDeviceAddress w = root + water_at, s = root + points_at;
++    memcpy(mapped + offsetof(World, count), &world.count, sizeof(world.count));
++    memcpy(mapped + offsetof(World, water), &w, sizeof(w));
++    memcpy(mapped + offsetof(World, blend), &world.blend, sizeof(world.blend));
++    memcpy(mapped + water_at + offsetof(Water, samples), &s, sizeof(s));
++    memcpy(mapped + water_at + offsetof(Water, tide), &water.tide, sizeof(water.tide));
++    memcpy(mapped + points_at, cpu, sizeof(cpu));
++    return &world;
++}
++
++extern "C" void dispatch_and_compare(unsigned long revision) {
++    check(vkResetCommandPool(device, pool, 0));
++    VkCommandBufferBeginInfo begin{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
++    check(vkBeginCommandBuffer(cmd, &begin));
++    vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, active);
++    vkCmdPushConstants(cmd, layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(root), &root);
++    vkCmdDispatch(cmd, lanes / 64, 1, 1);
++    VkMemoryBarrier barrier{VK_STRUCTURE_TYPE_MEMORY_BARRIER, nullptr, VK_ACCESS_SHADER_WRITE_BIT,
++                            VK_ACCESS_HOST_READ_BIT | VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT};
++    vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
++                         VK_PIPELINE_STAGE_HOST_BIT | VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
++                         0, 1, &barrier, 0, nullptr, 0, nullptr);
++    check(vkEndCommandBuffer(cmd));
++    VkSubmitInfo submit{VK_STRUCTURE_TYPE_SUBMIT_INFO};
++    submit.commandBufferCount = 1;
++    submit.pCommandBuffers = &cmd;
++    check(vkQueueSubmit(queue, 1, &submit, VK_NULL_HANDLE));
++    check(vkQueueWaitIdle(queue));
++    for (unsigned i = 0; i < lanes; ++i) {
++        Sample actual;
++        memcpy(&actual, mapped + points_at + i * sizeof(Sample), sizeof(Sample));
++        if (memcmp(&actual, cpu + i, sizeof(Sample)) || !std::isfinite(actual.height) || (i < n && actual.scale < 0)) {
++            fprintf(stderr, "lane %u: CPU %.9g %.9g, Vulkan %.9g %.9g\n", i,
++                    cpu[i].scale, cpu[i].height, actual.scale, actual.height);
++            exit(1);
++        }
++    }
++    printf("%lu %.9g %.9g\n", revision, cpu[0].scale, cpu[0].height);
++    fflush(stdout);
++}
++
++extern "C" void stop() {
++    vkUnmapMemory(device, memory);
++    vkDestroyBuffer(device, buffer, nullptr);
++    vkFreeMemory(device, memory, nullptr);
++    vkDestroyCommandPool(device, pool, nullptr);
++    vkDestroyPipeline(device, active, nullptr);
++    vkDestroyPipelineLayout(device, layout, nullptr);
++    vkDestroyDevice(device, nullptr);
++    vkDestroyInstance(instance, nullptr);
++}
+diff --git a/examples/waves/waves.cc b/examples/waves/waves.cc
+new file mode 100644
+index 0000000..695f0ff
+--- /dev/null
++++ b/examples/waves/waves.cc
+@@ -0,0 +1,20 @@
++// MIT License, see LICENSE
++#include "waves.hh"
++
++// Moppe's sea_wave_scale: square the wave lane, then fade in over four metres.
++BOTH float wave_scale(float amplitude, float depth) {
++    float x = depth / 4.0f;
++    float t = x < 0.0f ? 0.0f : (x > 1.0f ? 1.0f : x);
++    return amplitude * amplitude * t * t * (3.0f - 2.0f * t);
++}
++
++BOTH void advance(World* world, unsigned i) {
++    if (i < world->count) {
++        Sample* points = world->water.data->samples.data;
++        float depth = points[i].depth + world->water.data->tide;
++        float scale = wave_scale(points[i].amplitude, depth);
++        points[i].scale = scale;
++        float old = points[i].height;
++        points[i].height = old + (scale - old) * world->blend;
++    }
++}
+diff --git a/examples/waves/waves.hh b/examples/waves/waves.hh
+new file mode 100644
+index 0000000..10640fe
+--- /dev/null
++++ b/examples/waves/waves.hh
+@@ -0,0 +1,26 @@
++// MIT License, see LICENSE
++#pragma once
++
++#ifdef __CUDACC__
++#define BOTH __host__ __device__
++#else
++#define BOTH
++#endif
++
++// A T* in the CPU mirror. The Vulkan uploader writes the corresponding
++// device address into the same eight bytes in a separate device record.
++template<class T> struct Gpu { T* data; };
++
++struct Sample {
++    float depth, amplitude, scale, height;
++};
++struct Water {
++    Gpu<Sample> samples;
++    float tide;
++};
++struct World {
++    unsigned count;
++    Gpu<Water> water;
++    float blend;
++};
++static_assert(sizeof(Sample) == 16 && sizeof(Water) == 16 && sizeof(World) == 24);
+diff --git a/src/driver/live_gpu.cpp b/src/driver/live_gpu.cpp
+new file mode 100644
+index 0000000..070e9ce
+--- /dev/null
++++ b/src/driver/live_gpu.cpp
+@@ -0,0 +1,262 @@
++// MIT License, see LICENSE
++// A compute-only experiment. Read the checked C++ tree before the native
++// lowerer discards element types, structure layouts and structured branches.
++#include <spirv/unified1/spirv.hpp>
++
++namespace LiveGpu {
++using namespace Ftl;
++using namespace spv;
++using E = ExprKind;
++using T = TypeKind;
++using Words = Vec<u32>;
++
++void put(Words& w, Op op, std::initializer_list<u32> operands) {
++    w.push_back((u32(operands.size() + 1) << 16) | u32(op));
++    for (u32 n : operands) w.push_back(n);
++}
++
++struct Module {
++    Words annotations, types, code;
++    u32 next = 1, fp = next++, ui = next++, boolean = next++, block = 0;
++    UnorderedMap<StructDef*, u32> records;
++    UnorderedMap<u32, u32> pointers;
++    UnorderedMap<Var*, u32> locals;
++    UnorderedSet<Func*> active;
++
++    u32 pointer(u32 element, u32 stride) {
++        if (auto it = pointers.find(element); it != pointers.end()) return it->second;
++        u32 id = next++;
++        put(types, OpTypePointer, {id, StorageClassPhysicalStorageBuffer, element});
++        put(annotations, OpDecorate, {id, DecorationArrayStride, stride});
++        return pointers[element] = id;
++    }
++
++    u32 type(Type* t) {
++        if (t->kind == T::Float) return fp;
++        if (t->kind == T::UInt) return ui;
++        if (t->kind == T::Bool) return boolean;
++        if (t->kind == T::Ptr) return pointer(type(t->base), t->base->size);
++        StructDef* sd = t->sd;
++        if (t->kind != T::Struct || !sd || sd->is_union || !sd->bases.empty() || sd->polymorphic || sd->packed_layout)
++            fatal("GPU: unsupported type {}", str(t));
++        if (auto it = records.find(sd); it != records.end()) {
++            if (!it->second) fatal("GPU: recursive record {}", str(t));
++            return it->second;
++        }
++        records[sd] = 0;
++        u32 id = next++;
++        Words members;
++        for (const auto& f : sd->fields) {
++            if (f.ty->kind == T::Ptr && !(sd->tmpl && interner().name(sd->tmpl->name) == "Gpu"))
++                fatal("GPU: raw pointer field '{}'; use Gpu<T>", interner().name(f.name));
++            if (f.bit_width || f.offset % f.ty->align || f.ty->kind == T::Bool)
++                fatal("GPU: unsupported layout of '{}'", interner().name(f.name));
++            put(annotations, OpMemberDecorate, {id, u32(members.size()), DecorationOffset, f.offset});
++            members.push_back(type(f.ty));
++        }
++        types.push_back((u32(members.size() + 2) << 16) | OpTypeStruct);
++        types.push_back(id);
++        for (u32 member : members) types.push_back(member);
++        return records[sd] = id;
++    }
++
++    u32 constant(u32 ty, u32 bits) {
++        u32 id = next++;
++        put(types, OpConstant, {ty, id, bits});
++        return id;
++    }
++
++    void label(u32 id) { put(code, OpLabel, {block = id}); }
++
++    u32 address(Expr* e) {
++        if (e->kind == E::Deref) return value(e->a);
++        if (e->kind != E::Member || !e->a->ty->sd) fatal(e->loc, "GPU: expected a record field");
++        auto& fields = e->a->ty->sd->fields;
++        for (u32 i = 0; i < fields.size(); ++i) {
++            if (fields[i].offset != e->ival) continue;
++            u32 parent = address(e->a), id = next++;
++            put(code, OpAccessChain, {pointer(type(e->ty), e->ty->size), id, parent, constant(ui, i)});
++            return id;
++        }
++        fatal(e->loc, "GPU: unknown field offset");
++    }
++
++    // The C++ parser has already multiplied the index by sizeof(T). Keep
++    // the element stride in the SPIR-V pointer type instead of adding bytes.
++    u32 index(Expr* offset, u32 stride) {
++        if (offset->kind == E::Int && offset->ival >= 0 && offset->ival % stride == 0 && offset->ival / stride <= UINT32_MAX)
++            return constant(ui, u32(offset->ival / stride));
++        if (offset->kind == E::Mul && offset->b->kind == E::Int && offset->b->ival == stride) {
++            Expr* i = offset->a;
++            if (i->kind == E::Cast && i->a->ty->kind == T::UInt) return value(i->a);
++        }
++        fatal(offset->loc, "GPU: expected an unsigned element index");
++    }
++
++    u32 value(Expr* e) {
++        u32 id = next++;
++        switch (e->kind) {
++            case E::Float:
++                if (e->ty->kind != T::Float) fatal(e->loc, "GPU: use a float literal");
++                return constant(fp, std::bit_cast<u32>(float(e->fval)));
++            case E::Int:
++                if (e->ty->kind != T::UInt) fatal(e->loc, "GPU: use an unsigned literal");
++                return constant(ui, u32(e->ival));
++            case E::Var:
++                if (auto it = locals.find(e->var); it != locals.end()) return it->second;
++                fatal(e->loc, "GPU: unknown local or host global");
++            case E::Member: case E::Deref: {
++                u32 p = address(e);
++                put(code, OpLoad, {type(e->ty), id, p, MemoryAccessAlignedMask, e->ty->align});
++                return id;
++            }
++            case E::Cast:
++                if (e->ty->kind == e->a->ty->kind && !e->ty->is_ptr()) return value(e->a);
++                fatal(e->loc, "GPU: unsupported conversion from {} to {}", str(e->a->ty), str(e->ty));
++            case E::Call: {
++                Func* f = e->fn;
++                if (!f || !f->body || e->cargs().size() != f->params.size() || !active.insert(f).second)
++                    fatal(e->loc, "GPU: expected a nonrecursive helper with a definition");
++                Vec<u32> args;
++                for (Expr* arg : e->cargs()) args.push_back(value(arg));
++                for (usize i = 0; i < args.size(); ++i) locals[f->params[i]] = args[i];
++                u32 result = statement(f->body);
++                active.erase(f);
++                if (!result) fatal(e->loc, "GPU: helper must end with a value");
++                return result;
++            }
++            case E::Cond: {
++                u32 test = value(e->a), yes = next++, no = next++, end = next++;
++                put(code, OpSelectionMerge, {end, 0});
++                put(code, OpBranchConditional, {test, yes, no});
++                label(yes);
++                u32 a = value(e->b), left = block;
++                put(code, OpBranch, {end});
++                label(no);
++                u32 b = value(e->c), right = block;
++                put(code, OpBranch, {end});
++                label(end);
++                put(code, OpPhi, {type(e->ty), id, a, left, b, right});
++                return id;
++            }
++            case E::Neg:
++                if (e->ty->kind != T::Float) fatal(e->loc, "GPU: expected float negation");
++                put(code, OpFNegate, {fp, id, value(e->a)});
++                return id;
++            case E::Add: case E::Sub: case E::Mul: case E::Div: case E::Lt: case E::Gt: {
++                u32 a = value(e->a);
++                if (e->kind == E::Add && e->ty->is_ptr()) {
++                    put(code, OpPtrAccessChain, {type(e->ty), id, a, index(e->b, e->ty->base->size)});
++                    return id;
++                }
++                bool floats = e->a->ty->kind == T::Float;
++                if ((!floats && e->a->ty->kind != T::UInt) || e->a->ty->kind != e->b->ty->kind)
++                    fatal(e->loc, "GPU: expected matching float or unsigned operands");
++                Op op = e->kind == E::Lt ? (floats ? OpFOrdLessThan : OpULessThan)
++                    : e->kind == E::Gt ? (floats ? OpFOrdGreaterThan : OpUGreaterThan)
++                    : e->kind == E::Add ? (floats ? OpFAdd : OpIAdd)
++                    : e->kind == E::Sub ? (floats ? OpFSub : OpISub)
++                    : e->kind == E::Mul ? (floats ? OpFMul : OpIMul) : (floats ? OpFDiv : OpUDiv);
++                put(code, op, {type(e->ty), id, a, value(e->b)});
++                if (e->ty->kind == T::Float) put(annotations, OpDecorate, {id, DecorationNoContraction});
++                return id;
++            }
++            default: fatal(e->loc, "GPU: unsupported expression {}", int(e->kind));
++        }
++    }
++
++    u32 statement(Stmt* s) {
++        switch (s->kind) {
++            case StmtKind::Block:
++                for (auto* item : s->clist()) if (u32 v = statement(item)) return v;
++                return 0;
++            case StmtKind::Decl:
++                if (!s->expr || s->expr->kind != E::Assign || s->expr->a->kind != E::Var || s->expr->a->var != s->var)
++                    fatal(s->loc, "GPU: initialize locals at declaration");
++                locals[s->var] = value(s->expr->b);
++                return 0;
++            case StmtKind::If: {
++                if (s->els) fatal(s->loc, "GPU: use a conditional expression for two alternatives");
++                u32 test = value(s->expr), yes = next++, end = next++;
++                put(code, OpSelectionMerge, {end, 0});
++                put(code, OpBranchConditional, {test, yes, end});
++                label(yes);
++                if (statement(s->body)) fatal(s->loc, "GPU: conditional return");
++                put(code, OpBranch, {end});
++                label(end);
++                return 0;
++            }
++            case StmtKind::Expr: {
++                Expr* e = s->expr;
++                if (e->kind != E::Assign || (e->a->ty->kind != T::Float && e->a->ty->kind != T::UInt))
++                    fatal(e->loc, "GPU: expected a scalar store");
++                u32 v = value(e->b), p = address(e->a);
++                put(code, OpStore, {p, v, MemoryAccessAlignedMask, e->a->ty->align});
++                return 0;
++            }
++            case StmtKind::Return:
++                if (s->expr) return value(s->expr);
++                fatal(s->loc, "GPU: early return");
++            case StmtKind::Empty: return 0;
++            default: fatal(s->loc, "GPU: unsupported statement {}", int(s->kind));
++        }
++    }
++
++    void generate(Func* entry, const String& path) {
++        if (entry->params.size() != 2 || !entry->params[0]->ty->is_ptr() || !entry->params[0]->ty->base->is_struct()
++            || entry->params[1]->ty->kind != T::UInt || entry->ty->base->kind != T::Void)
++            fatal(entry->loc, "GPU: expected void kernel(Record*, unsigned)");
++        Words out{MagicNumber, 0x00010500, 0, 0, 0};
++        u32 fn = next++, gid = next++, args = next++, v = next++, sig = next++;
++        put(out, OpCapability, {CapabilityShader});
++        put(out, OpCapability, {CapabilityPhysicalStorageBufferAddresses});
++        put(out, OpMemoryModel, {AddressingModelPhysicalStorageBuffer64, MemoryModelGLSL450});
++        put(out, OpEntryPoint, {ExecutionModelGLCompute, fn, 0x6e69616d, 0, gid, args}); // "main"
++        put(out, OpExecutionMode, {fn, ExecutionModeLocalSize, 64, 1, 1});
++        put(annotations, OpDecorate, {gid, DecorationBuiltIn, BuiltInGlobalInvocationId});
++        put(types, OpTypeFloat, {fp, 32});
++        put(types, OpTypeInt, {ui, 32, 0});
++        put(types, OpTypeBool, {boolean});
++        put(types, OpTypeVoid, {v});
++        put(types, OpTypeFunction, {sig, v});
++        u32 vec = next++, input = next++, root = type(entry->params[0]->ty);
++        u32 push = next++, pushPtr = next++, argPtr = next++;
++        put(types, OpTypeVector, {vec, ui, 3});
++        put(types, OpTypePointer, {input, StorageClassInput, vec});
++        put(types, OpTypeStruct, {push, root});
++        put(annotations, OpDecorate, {push, DecorationBlock});
++        put(annotations, OpMemberDecorate, {push, 0, DecorationOffset, 0});
++        put(types, OpTypePointer, {pushPtr, StorageClassPushConstant, push});
++        put(types, OpTypePointer, {argPtr, StorageClassPushConstant, root});
++        put(code, OpVariable, {input, gid, StorageClassInput});
++        put(code, OpVariable, {pushPtr, args, StorageClassPushConstant});
++        put(code, OpFunction, {v, fn, 0, sig});
++        label(next++);
++        u32 xyz = next++, x = next++, slot = next++, base = next++;
++        put(code, OpLoad, {vec, xyz, gid});
++        put(code, OpCompositeExtract, {ui, x, xyz, 0});
++        put(code, OpAccessChain, {argPtr, slot, args, constant(ui, 0)});
++        put(code, OpLoad, {root, base, slot});
++        locals[entry->params[0]] = base;
++        locals[entry->params[1]] = x;
++        active.insert(entry);
++        statement(entry->body);
++        put(code, OpReturn, {});
++        put(code, OpFunctionEnd, {});
++        out[3] = next;
++        for (auto* section : {&annotations, &types, &code})
++            for (u32 word : *section) out.push_back(word);
++        write_output_file(path.c_str(), {StringView(reinterpret_cast<const char*>(out.data()), out.size() * 4)}, false);
++    }
++};
++
++void compile(const Vec<Func*>& functions, StringView name, const String& path) {
++    Func* kernel = nullptr;
++    for (auto* f : functions) if (interner().name(f->name) == name) {
++        if (kernel) fatal(f->loc, "GPU: ambiguous entry {}", name);
++        kernel = f;
++    }
++    if (!kernel) fatal("GPU: no live function named {}", name);
++    Module{}.generate(kernel, path);
++}
++}
+diff --git a/src/driver/main.cpp b/src/driver/main.cpp
+index a2e9a56..f20ef23 100644
+--- a/src/driver/main.cpp
++++ b/src/driver/main.cpp
+@@ -3094,6 +3094,9 @@ static void report_missed_tail_calls(const ThinVec<Ftl::IR::MustTail>& list) {
+ }
+
+ #include "driver/live.cpp"
++#ifdef FTLC_LIVE_GPU
++#include "driver/live_gpu.cpp"
++#endif
+ #include "driver/edit.cpp"
+ static EditSession* editing = nullptr;
+
+@@ -3557,6 +3560,10 @@ int compile(Options& opt, Vec<Unit>* units, const char* object) {
+     linked = &prog;
+     if (!dropped_members.empty()) IR::undefined_vars_hook = [] { link_again(*linked, {}); };
+     if (opt.live) editing->live.scan(prog, lo);
++#ifdef FTLC_LIVE_GPU
++    if (opt.live && std::getenv("FTLC_GPU_ENTRY"))
++        LiveGpu::compile(editing->live.definitions, std::getenv("FTLC_GPU_ENTRY"), opt.output + ".spv");
++#endif
+     IR::Module mod = IR::lower(prog, lo);
+     if (opt.live) editing->live.bind(prog, mod, undefined_uses);
+     if (opt.pgo != Options::Pgo::None) {
