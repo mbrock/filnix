@@ -5,12 +5,12 @@
 }:
 stdenv.mkDerivation (finalAttrs: {
   pname = "ftlc";
-  version = "0.6.1";
+  version = "0.6.2";
   src = fetchFromGitHub {
     owner = "rysana-os";
     repo = "ftlc";
     tag = finalAttrs.version;
-    hash = "sha256-UXzWKjpyCRCUwOlCSv2rsrRJBeqMN9WdiWd1lrkUl3U=";
+    hash = "sha256-s0uxyTw16H0Qw1Y6t4sva8Cs7/ZGKD5GWmKpewOHSWA=";
   };
 
   # Stop before self-hosting so the installed compiler keeps stdenv's instrumentation.

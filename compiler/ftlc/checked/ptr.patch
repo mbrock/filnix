@@ -1403,15 +1403,13 @@ diff --git a/src/rt/runtime/input.c b/src/rt/runtime/input.c
 index ab320064..9af300ba 100644
 --- a/src/rt/runtime/input.c
 +++ b/src/rt/runtime/input.c
-@@ -285,7 +285,7 @@ void __ftl_scan_lit(int ch) {
- }
- 
- struct __ftl_fsave { char* src; struct __ftl_stream* file; long pos, len, hits; int eof; struct __ftl_flock* lock; };
+@@ -289,5 +289,5 @@
+ struct __ftl_flock { _Alignas(64) int owner; int depth, waiters; };
+ //@else
 -struct __ftl_flock { int owner, depth, waiters; };
 +struct __ftl_flock { _Alignas(64) int owner; int depth, waiters; };
+ //@end-cuda
  extern struct __ftl_flock __ftl_flocks[__FTL_STREAMS + 1];
- extern __thread int __ftl_tid;
- __attribute__((always_inline)) static struct __ftl_flock* __ftl_flock_take(FILE* fp) {
 diff --git a/src/rt/runtime/posix.c b/src/rt/runtime/posix.c
 index 44311351..8641e696 100644
 --- a/src/rt/runtime/posix.c
@@ -1470,15 +1468,13 @@ diff --git a/src/rt/runtime/printf.c b/src/rt/runtime/printf.c
 index 17421352..7afc4791 100644
 --- a/src/rt/runtime/printf.c
 +++ b/src/rt/runtime/printf.c
-@@ -331,7 +331,7 @@ int sprintf(char* buf, const char* f, ...) {
- #define __FTL_STREAMS 1024
- #endif
- struct __ftl_stream {
+@@ -335,5 +335,5 @@
+   _Alignas(128) int wmu;
+ //@else
 -  int wmu;
 +  _Alignas(64) int wmu;
+ //@end-cuda
    int orient;
-   char *data, *base;
-   long len, pos, boff, cap, bufsz;
 @@ -362,10 +362,17 @@ int __ftl_wflush(long fd, struct __ftl_stream* rf) {
    if (locked) __ftl_mutex_unlock(&rf->wmu);
    return off == n ? 0 : -1;
@@ -1502,15 +1498,13 @@ diff --git a/src/rt/runtime/threads.c b/src/rt/runtime/threads.c
 index a575b09b..1522144f 100644
 --- a/src/rt/runtime/threads.c
 +++ b/src/rt/runtime/threads.c
-@@ -404,7 +404,7 @@ void __ftl_fork_after(int child) {
-     __ftl_out_mu = 0;
-     __ftl_tid = 0;
-     __ftl_par_workers = -1, __ftl_par_users = 0, __ftl_par_lock = 0, __ftl_par_cur = 0;
+@@ -408,5 +408,5 @@
+     extern struct __ftl_flock { _Alignas(64) int owner; int depth, waiters; } __ftl_flocks[__FTL_STREAMS + 1];
+ //@else
 -    extern struct __ftl_flock { int owner, depth, waiters; } __ftl_flocks[__FTL_STREAMS + 1];
 +    extern struct __ftl_flock { _Alignas(64) int owner; int depth, waiters; } __ftl_flocks[__FTL_STREAMS + 1];
+ //@end-cuda
      memset(__ftl_flocks, 0, sizeof __ftl_flocks);
-     if (__ftl_threaded)
-       for (int i = 0; i < __FTL_STREAMS; i++) __ftl_files[i].wmu = 0;
 diff --git a/src/rt/runtime/string.c b/src/rt/runtime/string.c
 --- a/src/rt/runtime/string.c
 +++ b/src/rt/runtime/string.c
