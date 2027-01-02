@@ -129,6 +129,7 @@
 .checked-arch .page-frame,
 .checked-packages .page-frame,
 .benchmarks .page-frame,
+.incremental .page-frame,
 .paths {
   padding-block: clamp(44px, 5vw, 84px);
 }
@@ -417,7 +418,32 @@
   margin-bottom: 0;
 }
 
-/* Band 6: Where the pieces live (warm ivory). */
+/* Keep the film after the opening paragraph on a narrow screen. */
+
+.incremental {
+  background: var(--sage);
+}
+
+.incremental .hero-media figcaption {
+  color: #314957;
+  font-size: .86em;
+}
+
+.incremental .hero-media a {
+  color: var(--accent);
+}
+
+@media (min-width: 1021px) {
+  .incremental .pair {
+    grid-template-rows: auto 1fr;
+  }
+  .incremental .hero-media {
+    grid-column: 2;
+    grid-row: 1 / span 2;
+  }
+}
+
+/* Where the pieces live (warm ivory). */
 
 .paths-intro {
   max-width: 68ch;
@@ -464,6 +490,12 @@
   .pair {
     grid-template-columns: minmax(0, 1fr);
     gap: 1.8em;
+  }
+  .incremental .pair {
+    gap: 1em;
+  }
+  .incremental p:last-child {
+    margin-bottom: 0;
   }
 }
 

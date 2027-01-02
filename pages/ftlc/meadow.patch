@@ -1,0 +1,111 @@
+Try the dawn shot from https://filnix.org/ftlc/#incremental
+
+This patch adds a camera path and two inputs to Moppe's flower shader.
+The shader builds once. During the shot we only edit the C++ function
+dawn_meadow in moppe/renderer/world/grass_pass.cc. We left the per-frame
+logging out of this patch.
+
+Use a fresh checkout on x86-64 Linux with Vulkan, Nix and Python 3.9+.
+Save meadow.patch next to the directory where you clone Moppe. In the
+first terminal, run:
+
+    git clone https://github.com/mbrock/moppe.git moppe-dawn
+    cd moppe-dawn
+    git switch --detach e52c7e359d9d5ac6b5c581ed74554264fa6361a2
+    git apply ../meadow.patch
+    nix develop
+    tools/fetch-land 4096 play 123 80
+    make ftlc FTLC_LIVE=moppe/renderer/world/grass_pass.cc
+
+Wait for "Live host ready". In the second terminal, enter moppe-dawn,
+run nix develop and start the game:
+
+    MOPPE_SILENT=1 MOPPE_HUD=none MOPPE_CUSTOMIZER=off \
+    MOPPE_SEASON=summer MOPPE_RIGA_DATE=2026-06-22 MOPPE_DAY=0 \
+    MOPPE_WEATHER=clear MOPPE_CLOCK=6.35 MOPPE_OPENING="$PWD/ftlc-dawn.shots" \
+      ./build-ftlc/ftlc-linux/moppe-live --windowed --window-size 1920x1080 \
+      --seed 123 --world-size 80 --terrain-resolution 4096 \
+      --graphics-quality cinematic
+
+The first launch can take several minutes. The shot lasts 31 seconds.
+Increase hold in ftlc-dawn.shots before launching if you want more time.
+Change wildflowers to 1.20f and save. Set blue_petals to sky_blue and
+save again. The compiler rejects that name and the flowers stay orange.
+Replace sky_blue with 1.0f and save. To restore the opening view, set the
+two constants back to 0.12f and 0.0f and save. Quit the game before typing
+quit in the first terminal.
+
+We recorded one continuous run on a Radeon RX 6600 XT, at 60 frames per
+second of game time. The compiler timings below are wall-clock times from
+that run, independent of the camera clock. The script saved after frames
+299, 599, 839 and 1319. Frame numbers start at zero.
+
+    edit          compile   link   first changed frame   functions lowered
+    density        131 ms  13 ms          307                     1
+    sky_blue        65 ms      -            -              rejected
+    blue petals    147 ms  13 ms          847                     1
+    undo           138 ms  16 ms         1327                     0
+
+diff --git a/ftlc-dawn.shots b/ftlc-dawn.shots
+new file mode 100644
+index 00000000..7fd20a7f
+--- /dev/null
++++ b/ftlc-dawn.shots
+@@ -0,0 +1,2 @@
++world seed 123 resolution 4096 profile play km 80
++shot amber eye 36452.77 154 34614.52 above 1.04 heading 111 pitch 2 fov 46 hold 31 sway .48 truck 1.32 push .54 rise .06 pan 4 tilt -3 zoom 3 fade 0
+diff --git a/moppe/renderer/shaders/world/grass.lisp b/moppe/renderer/shaders/world/grass.lisp
+index 0f79430b..2378444a 100644
+--- a/moppe/renderer/shaders/world/grass.lisp
++++ b/moppe/renderer/shaders/world/grass.lisp
+@@ -2629,4 +2629,6 @@
+                                     (woody-root ground-cover verge first-id)))
+-                     (pres (* ground-cover
+-                              (if use-anem anem-pres meadow-pres)))
++                     (pres (* ground-cover (swizzle habitat :z)
++                              (+ 0.38 (* 0.62 (value-noise (* centre 0.41))))
++                              (- 1.0 (smoothstep 36.0 225.0
++                                       (dot (- world eye) (- world eye))))))
+                      (duff (* ground-cover (step 0.001 (swizzle habitat :y))
+@@ -2646,5 +2648,4 @@
+                                      (* 1.34 (- 0.23 wet)))))
+-                     (sp (if use-anem (uint 4)
+-                             (min (uint (+ (flower-drift-species drift) 0.5))
+-                                  (uint 3))))
++                     (sp (if (< (plant-hash cid (uint 24)) 0.65)
++                             (uint 0) (uint 3)))
+                      (delta (- world eye))
+@@ -2731,3 +2732,4 @@
+                                                (swizzle pxz :y)))
+-                                   (growth flower-size)
++                                   (growth (if (or fallen bush) flower-size
++                                               (* 1.32 flower-size)))
+                                    (yaw (* 6.2831853 (plant-hash fid (uint 5))))
+@@ -3127,4 +3129,7 @@
+                       base-col (+ sky (* sun-light cast)))
+-                   sss spec wax)))
+-      (set-output color (vec4 (hazed lit world-position eye fog-color
++                   sss spec wax))
++           (bloom (mix (vec3 1.0 0.26 0.055) (vec3 0.06 0.42 1.0)
++                       (swizzle stand-field :w)))
++           (dyed (if is-petal (* bloom (+ (vec3 0.46 0.46 0.46) lit)) lit)))
++      (set-output color (vec4 (hazed dyed world-position eye fog-color
+                                      (swizzle sky-sun :xyz) relief)
+diff --git a/moppe/renderer/world/grass_pass.cc b/moppe/renderer/world/grass_pass.cc
+index 3988bbf7..052a18d8 100644
+--- a/moppe/renderer/world/grass_pass.cc
++++ b/moppe/renderer/world/grass_pass.cc
+@@ -14,2 +14,9 @@
+ namespace moppe::nhal::world {
++  void dawn_meadow (float& density, float& blue) {
++    const float wildflowers = 0.12f;
++    const float blue_petals = 0.0f;
++    density = wildflowers;
++    blue = blue_petals;
++  }
++
+   namespace {
+@@ -332,2 +339,3 @@ namespace moppe::nhal::world {
+     flowers.habitat[0] = meters_value (flower_reach);
++    dawn_meadow (flowers.habitat[2], flowers.stand_field[3]);
+     m_flower_block = flowers;

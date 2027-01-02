@@ -5,12 +5,12 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Building with FTLC · Filnix</title>
 <link rel="canonical" href="https://filnix.org/ftlc/">
-<meta name="description" content="Try plain and checked FTLC on Nixpkgs, see how checked FTLC adds Fil-C bounds checks and FUGC without LLVM, and see what runs today.">
+<meta name="description" content="Try plain and checked FTLC on Nixpkgs. See how the Filnix fork compiles C++ edits and links them into a running game between frames.">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Filnix">
 <meta property="og:url" content="https://filnix.org/ftlc/">
 <meta property="og:title" content="Building with FTLC">
-<meta property="og:description" content="Try plain and checked FTLC on Nixpkgs, see how checked FTLC adds Fil-C bounds checks and FUGC without LLVM, and see what runs today.">
+<meta property="og:description" content="Try plain and checked FTLC on Nixpkgs. See how the Filnix fork compiles C++ edits and links them into a running game between frames.">
 <meta property="og:image" content="https://filnix.org/ftlc/share.jpg">
 <meta name="twitter:card" content="summary_large_image">
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -30,6 +30,7 @@
       <p>When you change one line of C++, how long do you wait to see what it did? Fil-C uses LLVM to compile your program with memory checks. Even a small program can take seconds to build that way.</p>
       <p><a href="https://github.com/rysana-os/ftlc">FTLC</a> has its own optimizer and code generator. It builds the C++ compressor <code>lzip</code> in 0.16 seconds on a machine where Fil-C takes 6.33 seconds. But plain FTLC lets a bad pointer write past the end of a buffer.</p>
       <p>Can we catch that write without going through LLVM? In Filnix we’re trying just that. We call our experimental compiler checked FTLC.</p>
+      <p>Our fork of plain FTLC can also <a href="#incremental">edit a running game</a>. You save a C++ file and the game switches to the new code between frames.</p>
     </div>
     <figure class="hero-media">
       <video controls playsinline preload="none" width="1080" height="1080" poster="poster.jpg" src="pkgsFtlc.mp4" aria-label="How to try a package with FTLC, with 20 builds at actual speed, a GCC comparison and a failed build"></video>
@@ -166,7 +167,8 @@ make CC=ftlc-checked</pre>
   <div class="page-frame">
     <h2>How fast is it?</h2>
     <div class="prose">
-      <p>Does plain FTLC still compile quickly when the program is a whole game? With <a href="https://github.com/mbrock/ftlc/tree/filnix-patches/examples/moppe">patches for Moppe</a>, we compiled all 460 C and C++ files in one invocation in 35 seconds. Clang’s unity build took 375 seconds, though it shared the machine with other work. Both builds rendered the same first frame, byte for byte.</p>
+      <p>Our fork of plain FTLC compiled all 460 C and C++ files in the Linux build of <a href="https://github.com/mbrock/moppe">Moppe</a> in one invocation. It spent much of that time instantiating C++ templates to work out, for example, that metres divided by seconds give a speed.</p>
+      <p>FTLC already knows how to do some of the standard library’s work directly. We used the same idea for <a href="https://github.com/mbrock/ftlc/tree/experiment/live-link/examples/moppe#use-the-native-units-replacement">the part of mp-units that Moppe uses</a>. A compiler builtin adds and subtracts dimension exponents. C++ types still distinguish a slope from a probability, even though both are dimensionless. With the same compiler and flags, swapping the patched mp-units headers for this library cut the median <a href="https://github.com/mbrock/moppe/tree/experiment/ftlc-live/tools/ftlc#where-rebuild-time-goes">compile and link time</a> from 17.81 to 11.71 seconds.</p>
       <p>That game ran without memory checks. When we turn checks on, the cost shows up at run time. In one compression test, <code>lzip</code> took 80 ms plain and 246 ms checked. A single SQLite client spent more than twenty times as long on the same updates.</p>
       <p>Seeing the whole program helps the compiler avoid some of that work. For example, if no call in a loop can change a buffer’s bounds and no other thread or signal can interfere, the compiler can load the bounds once and still check every access. Our <a href="https://github.com/mbrock/filnix/commit/14c26f4f">first round of optimizations</a> cut median time on a 4 MiB LZ4 test by 12% with FUGC and 19% with the small collector. Other programs saw smaller, less consistent gains.</p>
     </div>
@@ -218,6 +220,27 @@ make CC=ftlc-checked</pre>
     </div>
 
     <p class="method-note">The parallel SQLite and libc measurements come from our stream notes <a href="../stream/b-2026-12-29-parallel-checked-ftlc.html">Checked FTLC threads now run in parallel</a> and <a href="../stream/b-2026-12-29-parallel-checked-libc.html">Checked FTLC threads can call libc in parallel</a>, where SQLite medians vary by about 10% across batches. You can also try the standalone in-memory SQLite demo with <code>nix build github:mbrock/filnix#ftlc-demo-sqlite</code>, and set <code>FTLC_SERIAL=1</code> to serialize FUGC workers when debugging.</p>
+  </div>
+</section>
+
+<section class="incremental" id="incremental">
+  <div class="page-frame pair">
+    <div>
+      <h2>Editing a running game</h2>
+      <p>You find a clearing in Moppe just as the sun comes through the trees. Would the flowers look better in blue? You change one line of C++. Even if the compiler took no time at all, restarting the game would cost you that moment.</p>
+    </div>
+    <figure class="hero-media">
+      <video controls playsinline preload="none" width="1080" height="1080" poster="live.jpg" src="live.mp4" aria-label="Live C++ edits in a dawn forest in Moppe, including a rejected edit and an undo"></video>
+      <figcaption>We added two inputs to the flower shader before filming. A script then edited the C++ that sets them during one continuous shot on a Radeon RX 6600 XT. The captions replay the edits and show the compiler’s wall-clock times. The camera runs on game time.<br><a href="live.mp4" download>Download MP4</a> · <a href="meadow.patch" download>Scene patch and instructions</a></figcaption>
+    </figure>
+    <div>
+      <p>On our <a href="https://github.com/mbrock/ftlc/tree/experiment/live-link">development branch</a> of plain FTLC, we put the file we’re editing last. Just after its includes, the compiler keeps the parser and active macros in memory. On each save it forks a worker to parse the rest of the file. Even if the worker fails, the next save starts from the same checkpoint.</p>
+      <p>With <code>--edit</code>, the worker reuses machine code for unchanged functions but still links a new executable. With <code>--live</code>, it <a href="https://github.com/mbrock/ftlc/blob/experiment/live-link/src/driver/live.cpp">compares each body’s expanded tokens</a> with the startup build. It compiles only the bodies that still differ and any helpers they now call that the executable left out.</p>
+      <p>Why don’t the callers need recompiling? FTLC never inlines an editable function. Instead it gives each one a fixed entry point that looks up the current body in a table. The <a href="https://github.com/mbrock/ftlc/blob/experiment/live-link/src/backend/live.cpp">incremental linker</a> builds a small native module with the new code and a replacement table. The new code still uses the running game’s globals and thread-local storage.</p>
+      <p>Between frames, Moppe loads the module and <a href="https://github.com/mbrock/ftlc/blob/experiment/live-link/examples/live/host.c">atomically switches one pointer</a> to the new table. A failed build leaves the old table in place. Undo points back at the original code. Each save stands on its own, but the more functions you change since startup, the more work each save takes.</p>
+      <p>For the shot here, FTLC lowered 77,715 functions to its intermediate representation at startup, one for the first edit and none for the undo. In a separate test of <a href="https://github.com/mbrock/ftlc/tree/experiment/live-link/examples/live#scope-and-cost">12 edits on a virtual Apple M6</a>, the median was <strong>577 ms</strong> to rebuild a warm executable and <strong>86 ms</strong> to publish a live module. Neither time includes drawing the next frame.</p>
+      <p>You can try this <a href="https://github.com/mbrock/moppe/tree/experiment/ftlc-live/tools/ftlc#change-the-running-game">in Moppe</a> or <a href="https://github.com/mbrock/ftlc/tree/experiment/live-link/examples/live">in a terminal</a> on x86-64 Linux or Apple Silicon. For now, stick to ordinary function bodies in one file at <code>-O0</code>. Changes to headers, types or exception handling can require a restart. Old modules stay mapped until exit so earlier calls can finish.</p>
+    </div>
   </div>
 </section>
 
