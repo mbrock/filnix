@@ -9,9 +9,12 @@
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Filnix">
 <meta property="og:url" content="https://filnix.org/ftlc/">
-<meta property="og:title" content="Building with FTLC">
-<meta property="og:description" content="Try plain and checked FTLC on Nixpkgs. See how the Filnix fork compiles C++ edits and links them into a running game between frames.">
+<meta property="og:title" content="How FTLC changes C++ between frames">
+<meta property="og:description" content="We taught our fork of FTLC to replace one function in a running game. What would it take to beat Zig’s incremental compiler?">
 <meta property="og:image" content="https://filnix.org/ftlc/share.jpg">
+<meta property="og:image:alt" content="FTLC --live: Edit C++ in a running game. Blue flowers in the morning light in Moppe.">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
 <meta name="twitter:card" content="summary_large_image">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -30,7 +33,7 @@
       <p>When you change one line of C++, how long do you wait to see what it did? Fil-C uses LLVM to compile your program with memory checks. Even a small program can take seconds to build that way.</p>
       <p><a href="https://github.com/rysana-os/ftlc">FTLC</a> has its own optimizer and code generator. It builds the C++ compressor <code>lzip</code> in 0.16 seconds on a machine where Fil-C takes 6.33 seconds. But plain FTLC lets a bad pointer write past the end of a buffer.</p>
       <p>Can we catch that write without going through LLVM? In Filnix we’re trying just that. We call our experimental compiler checked FTLC.</p>
-      <p>Our fork of plain FTLC can also <a href="#incremental">edit a running game</a>. You save a C++ file and the game switches to the new code between frames.</p>
+      <p>We also taught our fork of plain FTLC to <a href="#incremental">replace C++ functions in a running game</a>. How much less work could it do on each save? We tried a small experiment with <a href="#dependencies">Zig’s incremental compiler</a> to find out.</p>
     </div>
     <figure class="hero-media">
       <video controls playsinline preload="none" width="1080" height="1080" poster="poster.jpg" src="pkgsFtlc.mp4" aria-label="How to try a package with FTLC, with 20 builds at actual speed, a GCC comparison and a failed build"></video>
@@ -226,20 +229,62 @@ make CC=ftlc-checked</pre>
 <section class="incremental" id="incremental">
   <div class="page-frame pair">
     <div>
-      <h2>Editing a running game</h2>
-      <p>You find a clearing in Moppe just as the sun comes through the trees. Would the flowers look better in blue? You change one line of C++. Even if the compiler took no time at all, restarting the game would cost you that moment.</p>
+      <h2>Editing a running game with FTLC</h2>
+      <p>You find a clearing in <a href="https://github.com/mbrock/moppe">Moppe</a> just as the sun comes through the trees. Would the flowers look better in blue? Even an instant rebuild would cost you that moment if you had to restart the game.</p>
+      <p>We taught <a href="https://github.com/mbrock/ftlc/tree/experiment/live-link">our fork of FTLC</a> to compile the function that sets the colour and let the game decide when to switch to it. In this shot FTLC lowered 77,715 functions to its intermediate representation at startup, <strong>one</strong> for the first edit and <strong>none</strong> for the undo.</p>
     </div>
     <figure class="hero-media">
       <video controls playsinline preload="none" width="1080" height="1080" poster="live.jpg" src="live.mp4" aria-label="Live C++ edits in a dawn forest in Moppe, including a rejected edit and an undo"></video>
       <figcaption>We added two inputs to the flower shader before filming. A script then edited the C++ that sets them during one continuous shot on a Radeon RX 6600 XT. The captions replay the edits and show the compiler’s wall-clock times. The camera runs on game time.<br><a href="live.mp4" download>Download MP4</a> · <a href="meadow.patch" download>Scene patch and instructions</a></figcaption>
     </figure>
     <div>
-      <p>On our <a href="https://github.com/mbrock/ftlc/tree/experiment/live-link">development branch</a> of plain FTLC, we put the file we’re editing last. Just after its includes, the compiler keeps the parser and active macros in memory. On each save it forks a worker to parse the rest of the file. Even if the worker fails, the next save starts from the same checkpoint.</p>
-      <p>With <code>--edit</code>, the worker reuses machine code for unchanged functions but still links a new executable. With <code>--live</code>, it <a href="https://github.com/mbrock/ftlc/blob/experiment/live-link/src/driver/live.cpp">compares each body’s expanded tokens</a> with the startup build. It compiles only the bodies that still differ and any helpers they now call that the executable left out.</p>
-      <p>Why don’t the callers need recompiling? FTLC never inlines an editable function. Instead it gives each one a fixed entry point that looks up the current body in a table. The <a href="https://github.com/mbrock/ftlc/blob/experiment/live-link/src/backend/live.cpp">incremental linker</a> builds a small native module with the new code and a replacement table. The new code still uses the running game’s globals and thread-local storage.</p>
-      <p>Between frames, Moppe loads the module and <a href="https://github.com/mbrock/ftlc/blob/experiment/live-link/examples/live/host.c">atomically switches one pointer</a> to the new table. A failed build leaves the old table in place. Undo points back at the original code. Each save stands on its own, but the more functions you change since startup, the more work each save takes.</p>
-      <p>For the shot here, FTLC lowered 77,715 functions to its intermediate representation at startup, one for the first edit and none for the undo. In a separate test of <a href="https://github.com/mbrock/ftlc/tree/experiment/live-link/examples/live#scope-and-cost">12 edits on a virtual Apple M6</a>, the median was <strong>577 ms</strong> to rebuild a warm executable and <strong>86 ms</strong> to publish a live module. Neither time includes drawing the next frame.</p>
-      <p>You can try this <a href="https://github.com/mbrock/moppe/tree/experiment/ftlc-live/tools/ftlc#change-the-running-game">in Moppe</a> or <a href="https://github.com/mbrock/ftlc/tree/experiment/live-link/examples/live">in a terminal</a> on x86-64 Linux or Apple Silicon. For now, stick to ordinary function bodies in one file at <code>-O0</code>. Changes to headers, types or exception handling can require a restart. Old modules stay mapped until exit so earlier calls can finish.</p>
+      <h3>What happens when you save?</h3>
+      <p>FTLC sees the whole program in one invocation. We put the file you’re editing last and <a href="https://github.com/mbrock/ftlc/blob/experiment/live-link/src/driver/edit.cpp">keep the parser and macros in memory</a> just after its includes. Each save forks a worker that checks the other inputs and parses the rest of the file. A failed edit can’t spoil the next worker’s starting point.</p>
+      <p>With <code>--edit</code>, the worker reuses machine code but still links a new executable. With <code>--live</code>, it <a href="https://github.com/mbrock/ftlc/blob/experiment/live-link/src/driver/live.cpp">compares the tokens after macro expansion</a> with the startup build. It compiles the bodies that still differ, plus any helpers they now call that the executable left out.</p>
+      <p>FTLC keeps editable functions out of the inliner. Each has a fixed entry point that jumps through a table, so callers can stay put. The <a href="https://github.com/mbrock/ftlc/blob/experiment/live-link/src/backend/live.cpp">linker</a> puts the new code and a complete table in a small shared object on Linux or a Mach-O bundle on macOS.</p>
+      <p>Between frames, Moppe loads the module and <a href="https://github.com/mbrock/ftlc/blob/experiment/live-link/examples/live/host.c">atomically switches one pointer</a>. New calls use the new code with the game’s existing globals and thread-local storage. When we typed <code>sky_blue</code> without declaring it, the build failed and the flowers stayed orange. Undo selects the original code without rewinding the game.</p>
+      <p>In a separate test of <a href="https://github.com/mbrock/ftlc/tree/experiment/live-link/examples/live#scope-and-cost">12 edits on a virtual Apple M6</a>, the median was <strong>577 ms</strong> to rebuild a warm executable and <strong>86 ms</strong> to publish a live module. FTLC still spent 63 ms in its parse phase. Neither build time includes drawing the next frame.</p>
+    </div>
+    <div class="limits">
+      <h3>What requires a restart?</h3>
+      <p>You can edit ordinary function bodies in one file at <code>-O0</code> without debug info. A header change invalidates the checkpoint. Changing a signature or how a function throws can leave old callers incompatible with the new code. In those cases, rebuild the host. The compiler catches some incompatible edits, but it can’t prove every swap is safe.</p>
+      <p>The switch doesn’t stop other threads. We keep old modules mapped until exit because a return address or a string can still point into one. Each save recompiles every body that still differs from startup, even if the last save already compiled it.</p>
+      <p>Try the <a href="https://github.com/mbrock/ftlc/tree/experiment/live-link/examples/live">terminal example</a> or <a href="https://github.com/mbrock/moppe/tree/experiment/ftlc-live/tools/ftlc#change-the-running-game">run Moppe</a> on x86-64 Linux or Apple Silicon. This experiment uses plain FTLC without memory checks.</p>
+    </div>
+  </div>
+</section>
+
+<section class="dependencies" id="dependencies">
+  <div class="page-frame">
+    <h2>Could FTLC beat Zig’s incremental compiler?</h2>
+    <div class="pair">
+      <div class="prose">
+        <p>Suppose we move the flower colour into a header. Editing that header ends our session, even if we only change the spelling of a constant. <a href="https://mlugg.co.uk/posts/incremental-compilation-internals">Zig tracks what each caller used</a>. If the caller needed the value of a constant, Zig can recompute it and stop when the value and type stay the same.</p>
+        <p>Does that also work for a function you call at compile time? We gave Zig’s compiler server 1,000 callers in one file. Each reads a constant and makes three calls: one ordinary, one <code>inline</code> and one <code>comptime</code>. We edited one definition at a time in a second file.</p>
+        <table>
+          <caption>How many of the 1,000 callers did Zig regenerate?</caption>
+          <thead><tr><th scope="col">Edit</th><th scope="col">Callers</th><th scope="col">Bytes changed in <code>.text</code></th></tr></thead>
+          <tbody>
+            <tr><th scope="row">Ordinary return: <code>32</code> to <code>33</code></th><td>0</td><td>1</td></tr>
+            <tr><th scope="row">Constant: <code>10</code> to <code>5 + 5</code></th><td>0</td><td>0</td></tr>
+            <tr><th scope="row">Constant: <code>5 + 5</code> to <code>5 + 6</code></th><td>1,000</td><td>1,000</td></tr>
+            <tr><th scope="row">Inline return: <code>2</code> to <code>3</code></th><td>1,000</td><td>1,000</td></tr>
+            <tr><th scope="row">Inline return: <code>3</code> to <code>1 + 2</code></th><td>1,000</td><td>0</td></tr>
+            <tr><th scope="row">Comptime return: <code>4</code> to <code>2 + 2</code></th><td>1,000</td><td>0</td></tr>
+            <tr><th scope="row">Comptime return: <code>2 + 2</code> to <code>2 + 3</code></th><td>1,000</td><td>1,000</td></tr>
+          </tbody>
+        </table>
+        <p class="source">We ran <a href="zig-probe.py" download>this Python probe</a> with Zig 0.18.0-dev.2087 on x86-64 Linux, using the native Debug backend. It reads the compiler’s time report, runs each executable and compares the machine code with the previous build.</p>
+      </div>
+      <div class="prose">
+        <h3>Where could we do less work?</h3>
+        <p>Rewriting <code>4</code> as <code>2 + 2</code> in the compile-time function made Zig regenerate all 1,000 callers without changing a byte of machine code. In <a href="https://codeberg.org/ziglang/zig/src/commit/e861c5192/src/Sema.zig#L7228-L7242">this version of Zig</a>, each caller depends on the whole function body. The authors point out what it would take to cache the result: give the call itself a place in the dependency graph.</p>
+        <p>That’s the experiment we’d try in FTLC. Suppose 1,000 places compute the flower colour with the same pure C++ <code>constexpr</code> call. We’d group calls with identical arguments and context, evaluate once after an edit and stop if the value and type stayed the same. A caller that inlines code for use at run time still depends on the body.</p>
+        <p>As FTLC checks each definition, we’d record what it used. On a save we’d follow those dependencies backwards, starting with the changed definitions. We’d track macros, visible overloads and even names we looked for and didn’t find. Adding an overload can change what an unchanged call means. Where we can’t account for all the inputs, we’d rebuild.</p>
+        <h3>Can the game use the result?</h3>
+        <p><a href="https://learn.microsoft.com/en-us/cpp/build/reference/incremental-link-incrementally?view=msvc-170">Microsoft’s incremental linker</a> leaves room for functions to grow and can redirect jumps when they move. But if a flower grows from 16 to 24 bytes, who resizes the existing array? <a href="https://dev.epicgames.com/documentation/en-us/unreal-engine/using-live-coding-to-recompile-unreal-engine-applications-at-runtime">Unreal’s Live Coding</a> can replace objects the engine knows about through reflection. Our loader has no such knowledge, so we’d still restart for that edit.</p>
+        <p>We haven’t raced the two compilers yet. We’d replay equivalent edits on the same machine, check the results against clean builds and time both the compiler update and the wait from save to the first frame showing the change.</p>
+      </div>
     </div>
   </div>
 </section>

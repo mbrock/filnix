@@ -130,6 +130,7 @@
 .checked-packages .page-frame,
 .benchmarks .page-frame,
 .incremental .page-frame,
+.dependencies .page-frame,
 .paths {
   padding-block: clamp(44px, 5vw, 84px);
 }
@@ -435,12 +436,70 @@
 
 @media (min-width: 1021px) {
   .incremental .pair {
-    grid-template-rows: auto 1fr;
+    grid-template-rows: max-content min-content 1fr;
   }
   .incremental .hero-media {
     grid-column: 2;
     grid-row: 1 / span 2;
   }
+  .incremental .hero-media + div {
+    grid-column: 1;
+    grid-row: 2 / span 2;
+  }
+  .incremental .limits {
+    grid-column: 2;
+    grid-row: 3;
+    padding-top: 1.4em;
+  }
+}
+
+/* The Zig experiment and the proposed C++ counterpart. */
+
+.dependencies {
+  background: var(--sand);
+}
+
+.dependencies table {
+  display: table;
+  width: 100%;
+  margin: 1.6em 0 .8em;
+  font-size: clamp(14px, 1.24vw, 21px);
+  font-variant-numeric: tabular-nums;
+}
+
+.dependencies caption {
+  text-align: start;
+  font-weight: 700;
+  font-size: 1.1em;
+  padding-bottom: .5em;
+}
+
+.dependencies :is(th, td) {
+  color: var(--ink);
+  padding: .56em 0 .56em .7em;
+  border-bottom-color: #13293a40;
+  text-align: end;
+  vertical-align: middle;
+}
+
+.dependencies th:first-child {
+  padding-left: 0;
+  text-align: start;
+  width: 55%;
+}
+
+.dependencies thead th {
+  font-weight: 700;
+  vertical-align: bottom;
+}
+
+.dependencies td {
+  font-family: var(--mono-font);
+}
+
+.dependencies p.source {
+  font-size: .86em;
+  color: #314957;
 }
 
 /* Where the pieces live (warm ivory). */
